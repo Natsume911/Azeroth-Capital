@@ -8,6 +8,7 @@ The addon's section is also its release notes on CurseForge.
 ### Easier to use
 - **Today**, the new home page: what to do now to make gold, in plain words. *Your cycle* lists what to buy (and where in game), what to craft and what to sell, with the expected profit and the gold to spend; then today's best bargains, what to do with your stock and the next event. Each block opens its detail.
 - **A shorter sidebar with plain names**: Today, Production, Market and Character on top; Overview (the former Dashboard), Bargains (the former Trading Desk), Demand, Portfolio, Accounting and Maps under *More*.
+- **Bargains** says in one sentence what each tab is for, starts with the sure profit (*Resell to a vendor*), and speaks plainly (*Usual price*, *Return*).
 - **Production** (the former Crafting Lab) opens on the **Plan**, then *Your stock*, then *All recipes*, and remembers the tab you chose.
 
 ### Addon
@@ -40,7 +41,7 @@ The addon's section is also its release notes on CurseForge.
 - **Your stock, more careful about crafting**: a craft is advised only for products the market is seen buying, never for more than your share of two days of their sales (one long auction, the planner's rule), not when the market already lists more than a week of them, and its gain counts the price falling as you add supply. The advice says how many the market buys a day, and what to do with the material the crafts do not use.
 - **Planner, no crumbs**: a recipe whose whole batch would earn less than 50 silver (or 5 % of the cash to spend, if less) is left out and the plan is made again without it, so its materials are not on the shopping list; the plan says which and why.
 - **Planner**: a product the market already lists more than a week of sales of is left out, and the plan says so (your crafts would wait behind the rest).
-- **Trading Desk**: a cross-faction spread is shown only where the other side is seen buying the item at least once a day.
+- **Bargains**: a cross-faction spread is shown only where the other side is seen buying the item at least once a day.
 - **Addon post queue**: an item nobody is seen buying yet is offered one stack at a time, and items a vendor pays about as much for are left to the vendor.
 - **Your stock, selling**: a sale is advised only for what the market is seen buying, and the days to sell count what is already listed (buyers spread over everything on sale), not only your own units.
 
