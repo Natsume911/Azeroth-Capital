@@ -24,7 +24,14 @@ local function rowText(e)
 		return mark .. string.format("%s ×%d", e.name, e.need), ns.Money(e.mine)
 	end
 	local tag = e.kind == "deal" and ns.T(" (occasione)", " (bargain)") or ""
-	return string.format("%s ×%d%s", e.name, e.need, tag), "≤ " .. ns.Money(e.max)
+	local right = "≤ " .. ns.Money(e.max)
+	-- Once searched: how many are on sale within the ceiling.
+	if e.results and (e.available or 0) > 0 then
+		right = string.format("|cff60ff60%d|r ≤ %s", e.available, ns.Money(e.max))
+	elseif e.results then
+		right = "|cff9d9d9d" .. ns.T("niente ", "none ") .. right .. "|r"
+	end
+	return string.format("%s ×%d%s", e.name, e.need, tag), right
 end
 
 function UI.Refresh()
@@ -71,7 +78,14 @@ function UI.Refresh()
 	else
 		f.duration:Hide()
 	end
-	if Q.mode == "cancel" then f.checkAll:Show() else f.checkAll:Hide() end
+	if Q.mode == "cancel" or Q.mode == "buy" then
+		f.checkAll:SetText(Q.mode == "buy" and ns.T("Cerca tutte", "Search all") or ns.T("Controlla tutte", "Check all"))
+		f.checkAll:Show()
+		-- Pressing it again while searching starts the search over.
+		if busy then f.checkAll:Disable() else f.checkAll:Enable() end
+	else
+		f.checkAll:Hide()
+	end
 end
 ns.OnQueueChanged = function() ns.Safe(UI.Refresh) end
 

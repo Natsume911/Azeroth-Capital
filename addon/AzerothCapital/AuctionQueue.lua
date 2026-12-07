@@ -332,8 +332,27 @@ local function continueScan()
 			return
 		end
 	end
-	-- Done: keep only the undercut auctions, biggest gap first.
 	Q.scanAll = false
+	if Q.mode == "buy" then
+		-- Done: what can be bought within its ceiling first (the biggest
+		-- spend first), lines with nothing under it at the end.
+		local ready, none = {}, {}
+		for _, e in ipairs(Q.entries) do
+			if (e.available or 0) > 0 then
+				ready[#ready + 1] = e
+			else
+				none[#none + 1] = e
+			end
+		end
+		table.sort(ready, function(a, b) return a.need * a.max > b.need * b.max end)
+		for _, e in ipairs(none) do ready[#ready + 1] = e end
+		Q.entries, Q.index = ready, 1
+		local n = #ready - #none
+		setStatus(string.format(ns.T("Lista cercata: %d righe da comprare entro il prezzo massimo, %d senza offerte buone oggi (in fondo).", "List searched: %d lines to buy within their ceiling, %d with no good offer today (at the end)."), n, #none))
+		if ns.OnQueueChanged then ns.OnQueueChanged() end
+		return
+	end
+	-- Done: keep only the undercut auctions, biggest gap first.
 	local undercut = {}
 	for _, e in ipairs(Q.entries) do
 		if e.undercut then undercut[#undercut + 1] = e end
@@ -348,10 +367,12 @@ local function continueScan()
 	end
 end
 
--- Checks every own auction in a row. Searches are not restricted, so one
--- click starts them all; cancelling stays one click per auction.
+-- Searches every line in a row: every own auction on the Undercut tab,
+-- every material on the Buy tab (as Auctionator searches a whole shopping
+-- list). Searches are not restricted, so one click starts them all; buying
+-- and cancelling stay one click per action.
 function Q.CheckAll()
-	if Q.mode ~= "cancel" or #Q.entries == 0 then return false end
+	if (Q.mode ~= "cancel" and Q.mode ~= "buy") or #Q.entries == 0 or Q.pending then return false end
 	Q.scanAll = true
 	Q.index = 1
 	for _, e in ipairs(Q.entries) do e.results = nil end
@@ -374,7 +395,11 @@ local function analyse(e, rows)
 		for _, r in ipairs(rows) do
 			if r.unit <= e.max and not r.own then units = units + r.qty end
 		end
-		e.available = units
+		e.available, e.cheapest = units, competitor
+		if Q.scanAll then
+			setStatus(string.format(ns.T("Cerco la lista: %d di %d…", "Searching the list: %d of %d…"), Q.index, #Q.entries))
+			return continueScan()
+		end
 		setStatus(units > 0
 			and string.format(ns.T("%s: %d disponibili entro %s (minimo %s).", "%s: %d available within %s (lowest %s)."), e.name, units, ns.Money(e.max), ns.Money(competitor))
 			or string.format(ns.T("%s: niente sotto %s.", "%s: nothing under %s."), e.name, ns.Money(e.max)))
@@ -718,6 +743,7 @@ end
 -- The next step of the queue: its action ("search", "buy", "confirm",
 -- "post", "confirm-post", "cancel", "next", "wait" or "done").
 function Q.NextStep()
+	if Q.scanAll then return "wait" end
 	local e = Q.Current()
 	if Q.mode == "post" and Q.postWarning and Q.postWarning.awaitingConfirm then return "confirm-post" end
 	if not e then return "done" end

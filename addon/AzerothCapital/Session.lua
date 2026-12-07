@@ -10,6 +10,8 @@ ns.Session = S
 local GOLD = "|cffd9b866"
 local ROWS = 8
 local WIDTH = 270
+-- Beyond this many hours the app's prices are called old.
+local STALE_HOURS = 12
 
 local function positive(v)
 	return type(v) == "number" and v == v and v > 0 and v < 1e15
@@ -124,14 +126,24 @@ function S.Steps()
 	end
 	local soon = ns.NextEvent and ns.NextEvent()
 	if soon then step(steps, ns.T("Evento:", "Event:"), soon) end
+	local age = S.DataAgeHours()
+	if age and age > STALE_HOURS then
+		steps[#steps + 1] = string.format("|cffff9030" .. ns.T("Dati dell'app di %d ore fa: apri l'app (o il companion) e /reload.", "The app's data is %d hours old: open the app (or the companion) and /reload.") .. "|r", math.floor(age))
+	end
 	if S.KeyHint then steps[#steps + 1] = "|cff9d9d9d" .. S.KeyHint() .. "|r" end
 	return steps
 end
 
 -- ---------------------------------------------------------- one key
 
--- Where the player stands, from the game's own window events.
+-- Where the player stands, from the game's own window events. Several
+-- windows can be open at once (the profession beside the auction house):
+-- the last one opened that is still open counts.
 S.at = nil
+local opened = {}
+local function settle()
+	S.at = opened[#opened]
+end
 for place, events in pairs({
 	auction = { "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED" },
 	craft = { "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE" },
@@ -139,8 +151,15 @@ for place, events in pairs({
 	merchant = { "MERCHANT_SHOW", "MERCHANT_CLOSED" },
 	bank = { "BANKFRAME_OPENED", "BANKFRAME_CLOSED" },
 }) do
-	ns.On(events[1], function() S.at = place end)
-	ns.On(events[2], function() if S.at == place then S.at = nil end end)
+	ns.On(events[1], function()
+		for i = #opened, 1, -1 do if opened[i] == place then table.remove(opened, i) end end
+		opened[#opened + 1] = place
+		settle()
+	end)
+	ns.On(events[2], function()
+		for i = #opened, 1, -1 do if opened[i] == place then table.remove(opened, i) end end
+		settle()
+	end)
 end
 
 -- The next planned batch the bags allow: the selected one, or else the
@@ -156,6 +175,15 @@ local function nextCraft(C)
 	return entries[C.selected]
 end
 
+-- Hours since the app wrote its prices and lists (nil without them).
+function S.DataAgeHours()
+	local d = ns.AppData()
+	local at = d and tonumber(d.generated)
+	if not at then return nil end
+	return math.max(0, (ns.Now() - at) / 3600)
+end
+ns.On("AUCTION_HOUSE_CLOSED", function() S.staleOk = nil end)
+
 -- One key (or /click AzerothCapitalNextButton) does the next step where
 -- you are: at the auction house the queue's next action (search, buy a
 -- whole line, confirm); at the profession window a whole planned batch;
@@ -166,12 +194,33 @@ function ns.NextAction()
 	local at = S.at
 	if at == "auction" then
 		local UI, Q = ns.AuctionUI, ns.Queue
+		-- Old prices: the first press of the visit warns, the next goes on.
+		local age = S.DataAgeHours()
+		if age and age > STALE_HOURS and not S.staleOk and Q.mode ~= "cancel" then
+			S.staleOk = true
+			ns.Alert(string.format(ns.T("Prezzi e liste dell'app di %d ore fa: i prezzi possono essere cambiati. Premi di nuovo per continuare.", "The app's prices and lists are %d hours old: prices may have moved. Press again to go on."), math.floor(age)))
+			return "stale"
+		end
+		-- Another addon may hide the game's auction window and show its own:
+		-- the panel then moves to the screen, so the key never acts unseen.
+		if UI.frame and UI.frame:IsShown() and UI.frame.IsVisible and UI.frame:IsVisible() == false then
+			UI.frame:SetParent(UIParent)
+			UI.frame:Show()
+		end
 		if not (UI.frame and UI.frame:IsShown()) then
 			-- With Auctionator the panel stays closed: the key opens it on
 			-- the shopping list; the next press starts.
 			UI.Build():Show()
 			UI.SetMode("buy")
 			return "opened"
+		end
+		-- The shopping list not searched yet: one press searches it all.
+		local searched = false
+		for _, e in ipairs(Q.entries) do if e.results then searched = true break end end
+		if Q.mode == "buy" and not searched and not Q.scanAll and #Q.entries > 1 then
+			local did = Q.CheckAll()
+			UI.Refresh()
+			return did and "scan" or "idle"
 		end
 		local did = Q.Primary()
 		UI.Refresh()
@@ -206,6 +255,8 @@ function AzerothCapital_Next()
 	ns.Safe(S.Refresh)
 end
 local nextButton = CreateFrame("Button", "AzerothCapitalNextButton", UIParent)
+-- A macro bound to a key may click on key down or key up: both count.
+nextButton:RegisterForClicks("AnyUp", "AnyDown")
 nextButton:SetScript("OnClick", AzerothCapital_Next)
 nextButton:Hide()
 

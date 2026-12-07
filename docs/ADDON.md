@@ -46,7 +46,7 @@ Set a key once in **Options → Keybindings → AddOns → Azeroth Capital → N
 
 | Where | One press |
 |---|---|
-| Auction house | the queue's next action: search a line, buy **the whole line** within its price ceiling (a commodity line is one purchase however many units), confirm. After a purchase the next line is searched by itself, so buying the plan takes about two presses per material. With Auctionator the first press opens the addon's panel on the shopping list. |
+| Auction house | first, **search the whole list** (every material in a row; what can be bought within its ceiling comes first). Then the queue's next action: buy **the whole line** within its price ceiling (a commodity line is one purchase however many units), confirm: about two presses per material. With Auctionator the first press opens the addon's panel on the shopping list. When the app's data is over 12 hours old, the first press warns. |
 | Profession window | the next planned craft the bags allow, **the whole batch** (*Craft 45*): the game makes all of them; the next press starts the next recipe |
 | Mailbox | collect the auction house mail |
 | Merchant | buy the plan's merchant reagents |

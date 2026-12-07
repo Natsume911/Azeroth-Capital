@@ -222,6 +222,14 @@ end)
 ns.On("TRADE_SKILL_LIST_UPDATE", function() ns.Debounce("craftrefresh", 0.4, refresh) end)
 ns.On("BAG_UPDATE_DELAYED", function() refresh() end)
 ns.On("TRADE_SKILL_ITEM_CRAFTED_RESULT", function() C.OnCrafted() refresh() end)
-ns.On("UNIT_SPELLCAST_INTERRUPTED", function(_, unit) if unit == "player" and C.pending then C.pending = nil refresh() end end)
-ns.On("UNIT_SPELLCAST_FAILED", function(_, unit) if unit == "player" and C.pending then C.pending = nil refresh() end end)
+-- Only the batch's own spell ends it: a failed cast of anything else (a
+-- mount, a buff) leaves the count alone.
+local function castEnded(_, unit, _, spellID)
+	if unit == "player" and C.pending and (spellID == nil or spellID == C.pending.spell) then
+		C.pending = nil
+		refresh()
+	end
+end
+ns.On("UNIT_SPELLCAST_INTERRUPTED", castEnded)
+ns.On("UNIT_SPELLCAST_FAILED", castEnded)
 ns.On("TRADE_SKILL_CLOSE", function() C.pending = nil if C.frame then C.frame:Hide() end end)

@@ -597,6 +597,8 @@ do
 		crafts = { { spell = 2330, n = 5, profit = 300, name = "Minor Healing Potion" } },
 		posts = {}, deals = {}, routes = {}, notices = {},
 	}
+	-- Windows earlier tests left open are closed first.
+	for _, e in ipairs({ "TRADE_SKILL_CLOSE", "MAIL_CLOSED", "MERCHANT_CLOSED", "BANKFRAME_CLOSED", "AUCTION_HOUSE_CLOSED" }) do mock.fire(e) end
 	local position = mock.position
 	mock.position = nil -- back in a faction city
 	mock.fire("AUCTION_HOUSE_SHOW")
@@ -613,6 +615,30 @@ do
 	check(mock.lastCall()[1] == "ConfirmCommoditiesPurchase", "next press confirms")
 	mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
 	check(Q.Current() == nil and press() == "idle", "list bought: the key has nothing left to do there")
+	-- A list of two: the first press searches them all, as Auctionator does.
+	AzerothCapitalAppData.generated = mock.now - 30
+	AzerothCapitalAppData.shopping = {
+		{ i = 765, n = 10, cost = 100, max = 10, vendor = false, name = "Silverleaf" },
+		{ i = 2447, n = 20, cost = 2000, max = 110, vendor = false, name = "Peacebloom" },
+	}
+	mock.now = mock.now + 5
+	UI.SetMode("buy")
+	mock.commodityResults[765] = { { itemID = 765, unitPrice = 50, quantity = 80, numOwnerItems = 0 } }
+	mock.commodityResults[2447] = { { itemID = 2447, unitPrice = 100, quantity = 50, numOwnerItems = 0 } }
+	local searched = #mock.searches
+	check(press() == "scan" and mock.searches[searched + 1] == 765, "first press: the whole list is searched")
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
+	check(mock.searches[searched + 2] == 2447 and Q.NextStep() == "wait", "on to the next line by itself")
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
+	check(Q.Current().i == 2447 and Q.entries[2].i == 765, "what can be bought first, nothing under the ceiling at the end")
+	check(Q.status:find("1 righe da comprare", 1, true) ~= nil, "says how the list stands: " .. tostring(Q.status))
+	press()
+	check(mock.lastCall()[1] == "StartCommoditiesPurchase" and mock.lastCall()[2] == 2447 and mock.lastCall()[3] == 20, "next press buys the line that can be bought")
+	mock.fire("COMMODITY_PRICE_UPDATED", 100, 2000)
+	press()
+	mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
+	check(Q.Current().i == 765 and Q.NextStep() == "next", "the line with nothing under its ceiling is skipped, not bought")
+
 	mock.fire("AUCTION_HOUSE_CLOSED")
 	check(S.at == nil, "left the auction house")
 
@@ -621,6 +647,11 @@ do
 	mock.crafted = {}
 	check(press() == "craft" and mock.crafted[1][1] == 2330 and mock.crafted[1][2] == 4, "key at the profession: the whole batch the bags allow")
 	check(press() == "busy" and #mock.crafted == 1, "no second cast while crafting")
+	mock.fire("UNIT_SPELLCAST_FAILED", "player", "cast-1", 458)
+	check(ns.CraftQueue.pending ~= nil, "another spell failing does not end the batch")
+	mock.fire("AUCTION_HOUSE_SHOW")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	check(S.at == "craft", "closing the auction house leaves the profession window in charge")
 	for _ = 1, 4 do mock.fire("TRADE_SKILL_ITEM_CRAFTED_RESULT") end
 	check(ns.CraftQueue.pending == nil and ns.CraftQueue.Done(2330) == 4, "batch done")
 	mock.fire("TRADE_SKILL_CLOSE")
@@ -632,6 +663,19 @@ do
 	InCombatLockdown = function() return true end
 	check(press() == "combat", "nothing in combat")
 	InCombatLockdown = nil
+
+	-- Prices of yesterday: the first press at the auction house warns.
+	AzerothCapitalAppData.generated = mock.now - 20 * 3600
+	mock.fire("AUCTION_HOUSE_SHOW")
+	mock.onScreen = {}
+	check(press() == "stale" and #mock.onScreen == 1 and mock.onScreen[1]:find("20 ore", 1, true) ~= nil, "old data: the first press warns")
+	check(press() ~= "stale", "the next press goes on")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(press() == "stale", "and again at the next visit")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	check(table.concat(S.Steps(), " "):find("20 ore fa", 1, true) ~= nil, "the Next step panel says so too")
+	AzerothCapitalAppData.generated = mock.now - 60
 	check(type(AzerothCapital_Next) == "function" and AzerothCapitalNextButton ~= nil and BINDING_NAME_AZEROTHCAPITAL_NEXT ~= nil, "key binding and macro button (/click AzerothCapitalNextButton)")
 	AzerothCapitalAppData, mock.position = saved, position
 
