@@ -166,9 +166,14 @@ struct PlannerView: View {
                     if !p.crafts.isEmpty { cycle(p) }
                     Panel(title: L("Produzione", "Production")) {
                         ForEach(p.crafts) { c in
-                            HStack {
+                            HStack(alignment: .firstTextBaseline) {
                                 Text("\(c.crafts)×").monospacedDigit().frame(width: 44, alignment: .trailing)
-                                Text(c.name)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(c.name)
+                                    if let note = c.eventNote {
+                                        Label(note, systemImage: "flag.2.crossed").font(.caption).foregroundStyle(Color.gold)
+                                    }
+                                }
                                 Spacer()
                                 Text(L("spesa ", "spend ") + Fmt.money(c.cash)).font(.caption).foregroundStyle(.secondary)
                                 MoneyText(copper: c.expectedProfit, signed: true)
@@ -191,6 +196,9 @@ struct PlannerView: View {
                                     }
                                     if !s.usedFor.isEmpty {
                                         Text(L("per ", "for ") + s.usedFor.prefix(3).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    if let note = s.eventNote {
+                                        Label(note, systemImage: "flag.2.crossed").font(.caption).foregroundStyle(Color.gold)
                                     }
                                 }
                                 Spacer()

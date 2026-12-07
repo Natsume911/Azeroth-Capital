@@ -598,6 +598,14 @@ impl AzerothEngine {
                 s.name = n.clone();
             }
         }
+        // What a coming event does to the products and the reagents.
+        let notes = self.inner.event_notes(&key, now()).unwrap_or_default();
+        for c in &mut plan.crafts {
+            c.event_note = notes.get(&c.product_id).cloned();
+        }
+        for s in &mut plan.shopping {
+            s.event_note = notes.get(&s.item_id).cloned();
+        }
         if let Some(c) = self.inner.planning_character(&key, character_id.as_deref())? {
             plan.character_name = Some(c.name.clone());
             let sections: &[&str] = if include_bank { &["bags", "bank", "mail"] } else { &["bags"] };

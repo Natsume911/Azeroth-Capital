@@ -313,6 +313,8 @@ pub struct PlannedCraft {
     pub cash: i64,
     pub expected_profit: i64,
     pub units: f64,
+    /// A coming game event moves the product ("demand rising: …").
+    pub event_note: Option<String>,
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
@@ -324,6 +326,8 @@ pub struct ShoppingLine {
     pub from_vendor: bool,
     /// The planned crafts this purchase is for, the biggest share first.
     pub used_for: Vec<String>,
+    /// A coming game event moves this reagent.
+    pub event_note: Option<String>,
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
@@ -1015,12 +1019,13 @@ impl From<&ProductionPlan> for Plan {
                     cash: c.cash,
                     expected_profit: c.expected_profit,
                     units: c.units,
+                    event_note: None,
                 })
                 .collect(),
             shopping: p
                 .shopping
                 .iter()
-                .map(|s| ShoppingLine { item_id: s.item_id, name: s.name.clone(), quantity: s.quantity, cost: s.cost, from_vendor: s.from_vendor, used_for: s.used_for.clone() })
+                .map(|s| ShoppingLine { item_id: s.item_id, name: s.name.clone(), quantity: s.quantity, cost: s.cost, from_vendor: s.from_vendor, used_for: s.used_for.clone(), event_note: None })
                 .collect(),
             from_stock: p.from_stock.iter().map(|(i, q)| StockUse { item_id: *i, name: format!("Item #{i}"), quantity: *q }).collect(),
             character_name: None,

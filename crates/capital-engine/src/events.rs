@@ -118,7 +118,40 @@ pub struct GameEvent {
     pub items: Vec<EventItem>,
 }
 
+/// `2 d 11 h`, `5 h`, in the user's language.
+fn duration(settings: &crate::Settings, seconds: Timestamp) -> String {
+    let (d, h) = (seconds / DAY, (seconds % DAY) / 3_600);
+    match (d, h) {
+        (0, h) => tr(settings, &format!("{h} h"), &format!("{h} h")),
+        (d, 0) => tr(settings, &format!("{d} g"), &format!("{d} d")),
+        (d, h) => tr(settings, &format!("{d} g {h} h"), &format!("{d} d {h} h")),
+    }
+}
+
 impl Engine {
+    /// A short note for each item a coming event moves, for the planner's
+    /// lines: "rising before: Raids open… (in 2 d 11 h)".
+    pub fn event_notes(&self, market: &MarketKey, now: Timestamp) -> Result<std::collections::HashMap<ItemId, String>> {
+        let settings = self.settings()?;
+        let mut notes = std::collections::HashMap::new();
+        for e in self.upcoming_events(market, now)?.into_iter().filter(|e| e.kind == "raid") {
+            let when = if e.starts_at > now {
+                tr(&settings, &format!("tra {}", duration(&settings, e.starts_at - now)), &format!("in {}", duration(&settings, e.starts_at - now)))
+            } else {
+                tr(&settings, "in corso", "under way")
+            };
+            for i in e.items {
+                let Some(id) = i.item_id else { continue };
+                let note = match i.expect {
+                    Expect::Up => tr(&settings, &format!("domanda in salita: {} ({when})", e.title), &format!("demand rising: {} ({when})", e.title)),
+                    Expect::Down => tr(&settings, &format!("prezzo in calo intorno a: {} ({when})", e.title), &format!("price falling around: {} ({when})", e.title)),
+                };
+                notes.entry(id).or_insert(note);
+            }
+        }
+        Ok(notes)
+    }
+
     /// Events from two days ago to three weeks ahead, soonest first, with
     /// the prices now of the items they move on `market`.
     pub fn upcoming_events(&self, market: &MarketKey, now: Timestamp) -> Result<Vec<GameEvent>> {
@@ -183,6 +216,16 @@ mod tests {
         // Right after a reset, the next one is a week later.
         let eu = next_reset(Region::Eu, monday);
         assert_eq!(next_reset(Region::Eu, eu), eu + WEEK);
+    }
+
+    #[test]
+    fn durations_in_both_languages() {
+        let it = crate::Settings { language: "it".into(), ..Default::default() };
+        let en = crate::Settings::default();
+        assert_eq!(duration(&it, 2 * DAY + 11 * 3_600), "2 g 11 h");
+        assert_eq!(duration(&en, 2 * DAY + 11 * 3_600), "2 d 11 h");
+        assert_eq!(duration(&en, 5 * 3_600 + 59), "5 h");
+        assert_eq!(duration(&en, 3 * DAY), "3 d");
     }
 
     #[test]

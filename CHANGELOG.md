@@ -14,6 +14,7 @@ The addon's section is also its release notes on CurseForge.
 - **Coming up** on the Dashboard: the raid opening (2026-12-09 23:00 UTC, the same moment in every region) and the next weekly reset, with a countdown, and the items they move (consumables, flask herbs, bars, cloth) with their price and 7-day change.
 - **Stats as ratings**: hit, crit, haste and expertise are weighed per rating point, scaled by the character's level; hit counts for spells too; Stamina is worth more (15 health per point on Forever).
 - The build comes first from the game's own tree names; talent names are only a fallback.
+- **Crafting Lab**: crafts and reagents a coming event moves carry a note, e.g. *demand rising: Raids open… (in 2 d 11 h)*.
 
 ## 0.3.0
 

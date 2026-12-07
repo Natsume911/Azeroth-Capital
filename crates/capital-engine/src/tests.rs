@@ -562,3 +562,12 @@ fn calendar_lists_the_raid_opening_and_the_reset() {
     // Three weeks later the opening is history.
     assert!(e.upcoming_events(&market, monday + 30 * 86_400).unwrap().iter().all(|x| x.kind != "raid"));
 }
+
+#[test]
+fn event_notes_only_for_items_on_sale() {
+    let e = engine_with(Arc::new(MockClient::new()));
+    e.seed_demo(NOW).unwrap();
+    let market = e.active_market().unwrap();
+    // The fictional demo market sells none of the watched items.
+    assert!(e.event_notes(&market, 1_796_644_800).unwrap().is_empty());
+}
