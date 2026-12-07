@@ -125,7 +125,9 @@ The companion (`capital.exe sync`) runs minimized and starts with Windows. It do
 
 ## Quick start (macOS)
 
-You need macOS 14+, **Xcode 15+** and **Rust** (`curl https://sh.rustup.rs -sSf | sh`).
+Download **AzerothCapital-<version>.dmg** from the [latest release](https://github.com/Natsume911/Azeroth-Capital/releases/latest) (Apple silicon, macOS 14+), open it and drag the app into Applications. The first time, macOS asks you to confirm it in **System Settings → Privacy & Security → Open Anyway** (the app is not notarized yet).
+
+To build it yourself you need macOS 14+, **Xcode 15+** and **Rust** (`curl https://sh.rustup.rs -sSf | sh`).
 
 ```bash
 git clone https://github.com/Natsume911/Azeroth-Capital.git

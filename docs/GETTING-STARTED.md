@@ -4,8 +4,10 @@ A complete run on your Mac, from installation to the auction panel in game. It t
 
 ## 1. Download the app
 
-1. On GitHub, open **Actions** → the latest green run of **CI** on `main` → at the bottom, the **Artifacts** section → **AzerothCapital-macOS**.
-2. The downloaded file is a zip that contains another zip: open both. Drag **Azeroth Capital.app** into **Applications**.
+1. Open the [latest release](https://github.com/Natsume911/Azeroth-Capital/releases/latest) and download **AzerothCapital-<version>.dmg** (no GitHub account needed).
+2. Open the `.dmg` and drag **Azeroth Capital.app** into **Applications**.
+
+Builds newer than the latest release are on GitHub under **Actions** → the latest green run of **CI** on `main` → **Artifacts** → **AzerothCapital-macOS** (a GitHub login is needed; the file is a zip inside a zip). Once installed, the app updates itself from there (see [Updating the app](#updating-the-app)).
 
 > This build is for **Macs with Apple Silicon** (M1 or later). On a Mac with an Intel processor, build the app from source: `scripts/build-macos.sh --universal` produces an app for both Apple Silicon and Intel.
 
