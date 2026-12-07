@@ -4,8 +4,9 @@
 //! * **craft**: a recipe some character knows turns it into more than the
 //!   materials would fetch (owned materials are valued at what selling them
 //!   would net, missing ones at their purchase price);
-//! * **sell**: on the auction house, net of the cut, if the market absorbs
-//!   the quantity in reasonable time;
+//! * **sell**: on the auction house, net of the cut, if the market is seen
+//!   buying it and absorbs the quantity, after what is already listed, in
+//!   reasonable time;
 //! * **vendor**: a merchant pays more than the auction house would;
 //! * **keep**: no price, or too little demand to sell now.
 
@@ -61,6 +62,9 @@ pub struct CraftAdvice {
     pub needs_buying: bool,
     /// Units of the product the market sells a day.
     pub product_sold_per_day: f64,
+    /// Units of the material these crafts use (the rest is advised as the
+    /// material alone would be).
+    pub material_used: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -112,7 +116,10 @@ impl Engine {
             let net_unit = book.net_sell_price(item);
             let sold = quote.and_then(|q| q.sold_per_day).filter(|s| *s > 0.0);
             let sell_net = net_unit.map(|u| u.saturating_mul(quantity as i64));
-            let days_to_sell = sold.map(|s| quantity as f64 / s);
+            // Buyers spread over everything on sale: ours goes at the pace
+            // the market clears what is listed now plus ours.
+            let listed_now = quote.map(|q| q.quantity as f64).unwrap_or(0.0);
+            let days_to_sell = sold.map(|s| (listed_now + quantity as f64) / s);
             let vendor_value = info.and_then(|i| i.vendor_sell).filter(|v| *v > 0).map(|v| v.saturating_mul(quantity as i64));
 
             // The best recipe that uses it, among those someone knows.
@@ -185,13 +192,15 @@ impl Engine {
                     total_gain: total,
                     needs_buying,
                     product_sold_per_day: product_sold,
+                    material_used: (per_craft * crafts).min(quantity),
                 };
                 if best.as_ref().map(|b| candidate.total_gain > b.total_gain).unwrap_or(true) {
                     best = Some(candidate);
                 }
             }
 
-            let sellable = sell_net.filter(|v| *v > 0 && days_to_sell.map(|d| d <= MAX_DAYS_TO_SELL).unwrap_or(true));
+            // Nobody seen buying it: no sale to advise, whatever its price.
+            let sellable = sell_net.filter(|v| *v > 0 && days_to_sell.is_some_and(|d| d <= MAX_DAYS_TO_SELL));
             let (action, value) = if let Some(c) = &best {
                 // Crafting adds its gain to what the materials are worth.
                 ("craft", c.total_gain.saturating_add(sell_net.unwrap_or(0)))
@@ -278,6 +287,15 @@ mod tests {
             assert!(c.gain_per_craft > 0);
             assert!(c.product_sold_per_day > 0.0, "no advice without sales data");
             assert!(c.crafts as f64 <= (c.product_sold_per_day * 7.0 * 0.10).max(1.0), "{} crafts for {}/day", c.crafts, c.product_sold_per_day);
+        }
+        // A sale is advised only where the market is seen buying, within two
+        // weeks of its pace counting what is already listed.
+        for a in advice.iter().filter(|a| a.action == "sell") {
+            assert!(a.days_to_sell.is_some_and(|d| d <= 14.0), "{}: {:?}", a.name, a.days_to_sell);
+        }
+        for a in advice.iter().filter(|a| a.action == "craft") {
+            let c = a.craft.as_ref().unwrap();
+            assert!(c.material_used > 0 && c.material_used <= a.quantity);
         }
         // A material sold by vendors for more than the auction pays.
         let vial = advice.iter().find(|a| a.item_id == 900_003);

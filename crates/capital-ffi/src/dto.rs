@@ -732,6 +732,8 @@ pub struct CraftAdviceInfo {
     pub needs_buying: bool,
     /// Units of the product the market sells a day.
     pub product_sold_per_day: f64,
+    /// Units of the material these crafts use.
+    pub material_used: u64,
 }
 
 /// Best use of one owned material: `craft`, `sell`, `vendor` or `keep`.
@@ -770,7 +772,7 @@ impl From<engine::StockAdvice> for StockAdviceInfo {
                 crafts: c.crafts,
                 total_gain: c.total_gain,
                 needs_buying: c.needs_buying,
-                product_sold_per_day: c.product_sold_per_day,
+                product_sold_per_day: c.product_sold_per_day, material_used: c.material_used,
             }),
             value: a.value,
         }

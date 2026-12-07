@@ -393,6 +393,15 @@ struct StockAdviceView: View {
             let sold = Fmt.number(c.productSoldPerDay)
             var s = L("Crea \(c.crafts)× \(c.recipe) con \(c.crafter): +\(Fmt.money(c.totalGain)) rispetto a vendere. Il mercato ne compra circa \(sold) al giorno: di più non conviene.",
                       "Craft \(c.crafts)× \(c.recipe) with \(c.crafter): +\(Fmt.money(c.totalGain)) over selling. The market buys about \(sold) a day: more does not pay.")
+            if c.materialUsed < a.quantity {
+                let rest = a.quantity - c.materialUsed
+                let used = c.materialUsed
+                if let d = a.daysToSell, d <= 14 {
+                    s += " " + L("Usa \(used) di questo materiale: gli altri \(rest) vendili all'asta.", "It uses \(used) of this material: sell the other \(rest) at auction.")
+                } else {
+                    s += " " + L("Usa \(used) di questo materiale: gli altri \(rest) tienili.", "It uses \(used) of this material: keep the other \(rest).")
+                }
+            }
             if c.shipToCrafter { s += " " + L("Spediscilo prima a \(c.crafter).", "Mail it to \(c.crafter) first.") }
             if c.needsBuying { s += " " + L("Serve comprare altri reagenti.", "Other reagents must be bought.") }
             return s
@@ -400,10 +409,13 @@ struct StockAdviceView: View {
             return L("Il mercante paga più della casa d'aste.", "A vendor pays more than the auction house.")
         case "sell":
             let days = a.daysToSell.map { Fmt.days($0) } ?? "—"
-            return L("Vendila all'asta: il mercato la assorbe in \(days).", "Sell it at auction: the market absorbs it in \(days).")
+            return L("Vendila all'asta: al ritmo a cui il mercato compra, con quelle già in vendita, se ne va in \(days).", "Sell it at auction: at the pace the market buys, with what is already listed, it goes in \(days).")
         default:
             if let d = a.daysToSell, d > 14 {
-                return L("Tienila: servirebbero \(Fmt.days(d)) per venderla tutta.", "Keep it: selling it all would take \(Fmt.days(d)).")
+                return L("Tienila: con quelle già in vendita servirebbero \(Fmt.days(d)) per venderla tutta.", "Keep it: with what is already listed, selling it all would take \(Fmt.days(d)).")
+            }
+            if a.sellNet != nil {
+                return L("Tienila: nessuno la sta comprando all'asta in questo momento.", "Keep it: nobody is buying it at auction right now.")
             }
             return L("Tienila: nessun prezzo affidabile al momento.", "Keep it: no reliable price right now.")
         }
