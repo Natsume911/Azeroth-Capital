@@ -3,6 +3,11 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## 0.3.2
+
+### Desktop app
+- **Your stock, more careful about crafting**: a craft is advised only for products the market is seen buying, never for more than your share of a week of their sales (as the planner), not when the market already lists more than a week of them, and its gain counts the price falling as you add supply. The advice says how many the market buys a day.
+
 ## 0.3.1
 
 ### Addon

@@ -26,6 +26,15 @@ use crate::{Engine, Result};
 const MAX_DAYS_TO_SELL: f64 = 14.0;
 /// Smallest craft gain worth advising (50 silver).
 const MIN_CRAFT_GAIN: Copper = 5_000;
+/// Days of the product's sales a batch may aim at (at the user's share of
+/// the market, as the planner).
+const CRAFT_DAYS: f64 = 7.0;
+/// The product's price drops linearly to this much lower at the batch's cap
+/// (as the planner): a batch sells on average half of it lower.
+const IMPACT_AT_CAP: f64 = 0.10;
+/// A product with more than this many days of sales already listed is no
+/// place for more.
+const MAX_LISTED_DAYS: f64 = 7.0;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StockHolder {
@@ -50,6 +59,8 @@ pub struct CraftAdvice {
     pub total_gain: Copper,
     /// Some other reagent has to be bought.
     pub needs_buying: bool,
+    /// Units of the product the market sells a day.
+    pub product_sold_per_day: f64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -118,13 +129,21 @@ impl Engine {
                 if !e.complete {
                     continue;
                 }
-                // How many crafts this material supports, within what the
-                // market buys in a week and what the cooldown allows.
-                let per_craft = e.reagents.iter().find(|g| g.item_id == item).map(|g| u64::from(g.quantity.max(1))).unwrap_or(1);
-                let mut crafts = quantity / per_craft;
-                if let Some(s) = e.sold_per_day {
-                    crafts = crafts.min(((s * 7.0) / e.expected_yield.max(1.0)).ceil().max(1.0) as u64);
+                // A product nobody is seen buying is no advice, however good
+                // its price looks.
+                let Some(product_sold) = e.sold_per_day.filter(|s| *s > 0.0) else { continue };
+                // Already more on sale than a week of sales: no room.
+                let listed = book.quote(e.product_id).map(|q| q.quantity as f64).unwrap_or(0.0);
+                if listed / product_sold > MAX_LISTED_DAYS {
+                    continue;
                 }
+                // How many crafts this material supports, within the user's
+                // share of a week of the product's sales (the planner's
+                // rule) and what the cooldown allows.
+                let per_craft = e.reagents.iter().find(|g| g.item_id == item).map(|g| u64::from(g.quantity.max(1))).unwrap_or(1);
+                let share = settings.market_share.clamp(0.01, 1.0);
+                let cap = ((product_sold * CRAFT_DAYS * share) / e.expected_yield.max(1.0)).floor().max(1.0) as u64;
+                let mut crafts = (quantity / per_craft).min(cap);
                 if let Some(cd) = r.cooldown_secs.filter(|c| *c > 0) {
                     crafts = crafts.min((7 * 86_400 / u64::from(cd)).max(1));
                 }
@@ -142,7 +161,11 @@ impl Engine {
                     cost = cost.saturating_add(unit.unwrap_or(0).saturating_mul(i64::from(g.quantity)));
                     needs_buying |= !owned;
                 }
-                let gain = e.revenue_net - cost;
+                // The more of it put on sale, the lower it sells: on average
+                // half the drop at the cap.
+                let impact = IMPACT_AT_CAP * (crafts as f64 / cap as f64) * 0.5;
+                let revenue = (e.revenue_net as f64 * (1.0 - impact)).round() as Copper;
+                let gain = revenue - cost;
                 let total = gain.saturating_mul(crafts as i64);
                 // Not worth the effort for crumbs: at least 50 silver and 3 %
                 // over selling the material.
@@ -161,6 +184,7 @@ impl Engine {
                     crafts,
                     total_gain: total,
                     needs_buying,
+                    product_sold_per_day: product_sold,
                 };
                 if best.as_ref().map(|b| candidate.total_gain > b.total_gain).unwrap_or(true) {
                     best = Some(candidate);
@@ -247,9 +271,13 @@ mod tests {
         }
         let essence = advice.iter().find(|a| a.item_id == 900_010).unwrap();
         assert_ne!(essence.action, "craft", "a few coppers of gain are not advised");
-        // Crafts advised only when they beat selling the materials.
+        // Crafts advised only when they beat selling the materials, and only
+        // as many as the user's share of a week of the product's sales.
         for a in advice.iter().filter(|a| a.action == "craft") {
-            assert!(a.craft.as_ref().unwrap().gain_per_craft > 0);
+            let c = a.craft.as_ref().unwrap();
+            assert!(c.gain_per_craft > 0);
+            assert!(c.product_sold_per_day > 0.0, "no advice without sales data");
+            assert!(c.crafts as f64 <= (c.product_sold_per_day * 7.0 * 0.10).max(1.0), "{} crafts for {}/day", c.crafts, c.product_sold_per_day);
         }
         // A material sold by vendors for more than the auction pays.
         let vial = advice.iter().find(|a| a.item_id == 900_003);

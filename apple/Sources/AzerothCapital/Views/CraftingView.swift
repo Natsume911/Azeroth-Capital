@@ -390,8 +390,9 @@ struct StockAdviceView: View {
         switch a.action {
         case "craft":
             guard let c = a.craft else { return "" }
-            var s = L("Crea \(c.crafts)× \(c.recipe) con \(c.crafter): +\(Fmt.money(c.totalGain)) rispetto a vendere.",
-                      "Craft \(c.crafts)× \(c.recipe) with \(c.crafter): +\(Fmt.money(c.totalGain)) over selling.")
+            let sold = Fmt.number(c.productSoldPerDay)
+            var s = L("Crea \(c.crafts)× \(c.recipe) con \(c.crafter): +\(Fmt.money(c.totalGain)) rispetto a vendere. Il mercato ne compra circa \(sold) al giorno: di più non conviene.",
+                      "Craft \(c.crafts)× \(c.recipe) with \(c.crafter): +\(Fmt.money(c.totalGain)) over selling. The market buys about \(sold) a day: more does not pay.")
             if c.shipToCrafter { s += " " + L("Spediscilo prima a \(c.crafter).", "Mail it to \(c.crafter) first.") }
             if c.needsBuying { s += " " + L("Serve comprare altri reagenti.", "Other reagents must be bought.") }
             return s
