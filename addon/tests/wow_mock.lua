@@ -64,6 +64,8 @@ function Widget:Disable() self.enabled = false end
 function Widget:IsEnabled() return self.enabled end
 function Widget:CreateFontString() return M.widget() end
 function Widget:CreateTexture() return M.widget() end
+function Widget:CreateLine() return M.widget() end
+function Widget:GetPoint() return self.point end
 -- A click is a hardware event: restricted calls are allowed inside it,
 -- one per click.
 function Widget:Click()

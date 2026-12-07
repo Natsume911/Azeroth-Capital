@@ -13,9 +13,18 @@ local _, ns = ...
 local T = { tab = "today" }
 ns.Terminal = T
 
+-- The app's look: warm near-black surfaces, gold accents.
 local GOLD = { 0.85, 0.72, 0.4 }
+local CANVAS = { 0.055, 0.047, 0.039, 0.96 }
+local SURFACE = { 0.09, 0.078, 0.063, 0.92 }
+local EDGE = { 0.85, 0.72, 0.4, 0.45 }
+local HAIRLINE = { 0.85, 0.72, 0.4, 0.18 }
+local WHITE8 = "Interface\\Buttons\\WHITE8X8"
+-- Frames with a backdrop, where the client has the template (it always
+-- does on the current engine; a plain frame with a texture otherwise).
+local BACKDROP = BackdropTemplateMixin and "BackdropTemplate" or nil
 local GREEN, RED, GREY = "|cff3fbf7f", "|cffe0604a", "|cff9d9d9d"
-local W, H = 760, 480
+local W, H = 780, 500
 local ROWS = 12
 
 local function positive(v)
@@ -175,23 +184,68 @@ local function text(parent, template, width, justify)
 	return fs
 end
 
--- A titled column of clickable rows: left text, right text, an item to
--- open in the Market tab when clicked.
+-- A flat surface with a thin border, in the app's colours.
+local function surface(f, bg, border)
+	if f.SetBackdrop then
+		f:SetBackdrop({ bgFile = WHITE8, edgeFile = WHITE8, edgeSize = 1 })
+		f:SetBackdropColor(bg[1], bg[2], bg[3], bg[4])
+		f:SetBackdropBorderColor(border[1], border[2], border[3], border[4])
+	else
+		local t = f:CreateTexture(nil, "BACKGROUND")
+		t:SetAllPoints(f)
+		t:SetColorTexture(bg[1], bg[2], bg[3], bg[4])
+	end
+end
+
+local function hairline(parent, x, y, width)
+	local t = parent:CreateTexture(nil, "ARTWORK")
+	t:SetColorTexture(HAIRLINE[1], HAIRLINE[2], HAIRLINE[3], HAIRLINE[4])
+	t:SetSize(width, 1)
+	t:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+	return t
+end
+
+-- An item's icon, when the client knows it.
+local function iconOf(id)
+	if not id then return nil end
+	if C_Item and C_Item.GetItemIconByID then return C_Item.GetItemIconByID(id) end
+	if GetItemIcon then return GetItemIcon(id) end
+	return nil
+end
+
+-- A section of clickable rows: a gold title over a hairline, then rows with
+-- the item's icon, a left and a right text; hovering shows the game's own
+-- tooltip (with this addon's prices), clicking opens the item in Market.
 local function column(parent, title, x, y, width, rows)
 	local col = { rows = {} }
-	col.title = text(parent, "GameFontNormal", width)
+	col.title = text(parent, "GameFontNormalSmall", width)
 	col.title:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
-	col.title:SetText(title)
+	col.title:SetText(string.upper(title))
 	col.title:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+	hairline(parent, x, y - 14, width)
 	for r = 1, rows do
 		local b = CreateFrame("Button", nil, parent)
-		b:SetSize(width, 18)
-		b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y - 18 - (r - 1) * 19)
-		b.left = text(b, "GameFontHighlightSmall", width - 110)
-		b.left:SetPoint("LEFT", b, "LEFT", 0, 0)
+		b:SetSize(width, 19)
+		b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y - 20 - (r - 1) * 20)
+		local hl = b:CreateTexture(nil, "HIGHLIGHT")
+		hl:SetAllPoints(b)
+		hl:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.08)
+		b.icon = b:CreateTexture(nil, "ARTWORK")
+		b.icon:SetSize(16, 16)
+		b.icon:SetPoint("LEFT", b, "LEFT", 2, 0)
+		b.left = text(b, "GameFontHighlightSmall", width - 132)
+		b.left:SetPoint("LEFT", b, "LEFT", 22, 0)
 		b.right = text(b, "GameFontHighlightSmall", 108, "RIGHT")
-		b.right:SetPoint("RIGHT", b, "RIGHT", 0, 0)
+		b.right:SetPoint("RIGHT", b, "RIGHT", -2, 0)
 		b:SetScript("OnClick", function(self) if self.item then ns.Safe(T.ShowItem, self.item) end end)
+		b:SetScript("OnEnter", function(self)
+			if self.item and GameTooltip and GameTooltip.SetItemByID then
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:SetItemByID(self.item)
+				GameTooltip:Show()
+			end
+		end)
+		b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 		col.rows[r] = b
 	end
 	function col:Fill(lines, empty)
@@ -201,11 +255,14 @@ local function column(parent, title, x, y, width, rows)
 				b.left:SetText(l[1] or "")
 				b.right:SetText(l[2] or "")
 				b.item = l[3]
+				local icon = iconOf(l[3])
+				if icon then b.icon:SetTexture(icon) b.icon:Show() else b.icon:Hide() end
 				b:Show()
 			elseif r == 1 and empty then
 				b.left:SetText(GREY .. empty .. "|r")
 				b.right:SetText("")
 				b.item = nil
+				b.icon:Hide()
 				b:Show()
 			else
 				b:Hide()
@@ -295,21 +352,31 @@ local function buildMarket(p)
 	p.prices:SetPoint("TOPLEFT", p, "TOPLEFT", 16, -64)
 	p.change = text(p, "GameFontHighlightSmall", 360)
 	p.change:SetPoint("TOPLEFT", p, "TOPLEFT", 16, -82)
-	-- A week of prices as bars.
-	p.chart = CreateFrame("Frame", nil, p)
-	p.chart:SetSize(340, 110)
-	p.chart:SetPoint("TOPLEFT", p, "TOPLEFT", 16, -104)
-	p.bars = {}
+	-- A week of prices: a gold line over faint columns, on a dark card.
+	p.chart = CreateFrame("Frame", nil, p, BACKDROP)
+	p.chart:SetSize(346, 116)
+	p.chart:SetPoint("TOPLEFT", p, "TOPLEFT", 14, -102)
+	surface(p.chart, SURFACE, HAIRLINE)
+	p.bars, p.lines = {}, {}
 	for i = 1, BARS do
-		local bar = p.chart:CreateTexture(nil, "ARTWORK")
-		bar:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.8)
-		bar:SetWidth(9)
-		bar:SetPoint("BOTTOMLEFT", p.chart, "BOTTOMLEFT", (i - 1) * 12, 0)
+		local bar = p.chart:CreateTexture(nil, "BORDER")
+		bar:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.14)
+		bar:SetWidth(10)
+		bar:SetPoint("BOTTOMLEFT", p.chart, "BOTTOMLEFT", 4 + (i - 1) * 12, 4)
 		bar:Hide()
 		p.bars[i] = bar
+		-- The line between this point and the next, where the client can
+		-- draw lines.
+		local line = i < BARS and p.chart.CreateLine and p.chart:CreateLine(nil, "ARTWORK")
+		if line then
+			line:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1)
+			if line.SetThickness then line:SetThickness(2) end
+			line:Hide()
+			p.lines[i] = line
+		end
 	end
 	p.range = text(p, "GameFontDisableSmall", 340)
-	p.range:SetPoint("TOPLEFT", p.chart, "BOTTOMLEFT", 0, -4)
+	p.range:SetPoint("TOPLEFT", p.chart, "BOTTOMLEFT", 2, -4)
 	p.notes = {}
 	for r = 1, 5 do
 		local n = text(p, "GameFontHighlightSmall", 350)
@@ -318,7 +385,7 @@ local function buildMarket(p)
 	end
 	p.trend = text(p, "GameFontHighlightSmall", 340)
 	p.trend:SetPoint("TOPLEFT", p, "TOPLEFT", 384, -48)
-	p.movers = column(p, ns.T("Si muovono di più (24 h)", "Moving most (24 h)"), 384, -70, 340, 7)
+	p.movers = column(p, ns.T("Si muovono di più (24 h)", "Moving most (24 h)"), 384, -70, 340, 6)
 	p.best = column(p, ns.T("Più scambiati (oro al giorno)", "Most traded (gold a day)"), 384, -222, 340, 7)
 end
 
@@ -332,9 +399,20 @@ function T.FillItem(p, id)
 	if item.change7 then parts[#parts + 1] = ns.T("7 giorni ", "7 days ") .. pct(item.change7) end
 	p.change:SetText(#parts > 0 and table.concat(parts, "   ") or GREY .. ns.T("Nessuno storico per questo oggetto nei dati dell'app.", "No history for this item in the app's data.") .. "|r")
 	local heights, lo, hi = T.Bars(item.week)
+	local top = 104
 	for i, bar in ipairs(p.bars) do
 		local h = heights[i]
-		if h then bar:SetHeight(math.max(2, 110 * h)) bar:Show() else bar:Hide() end
+		if h then bar:SetHeight(math.max(2, top * h)) bar:Show() else bar:Hide() end
+		local line, nextH = p.lines[i], heights[i + 1]
+		if line then
+			if h and nextH then
+				line:SetStartPoint("BOTTOMLEFT", p.chart, 9 + (i - 1) * 12, 4 + top * h)
+				line:SetEndPoint("BOTTOMLEFT", p.chart, 9 + i * 12, 4 + top * nextH)
+				line:Show()
+			else
+				line:Hide()
+			end
+		end
 	end
 	p.range:SetText(lo and string.format(ns.T("Ultimi 7 giorni: da %s a %s", "Last 7 days: from %s to %s"), money(lo), money(hi)) or "")
 	for r, n in ipairs(p.notes) do n:SetText(item.notes[r] or "") end
@@ -420,38 +498,84 @@ local TABS = {
 
 -- ------------------------------------------------------------------ window
 
+-- A tab: its label, gold and underlined when chosen.
+local function tabButton(f, label, x)
+	local b = CreateFrame("Button", nil, f)
+	b:SetSize(118, 26)
+	b:SetPoint("TOPLEFT", f, "TOPLEFT", x, -34)
+	b.label = text(b, "GameFontNormal", 118, "CENTER")
+	b.label:SetPoint("CENTER", b, "CENTER", 0, 1)
+	b.label:SetText(label)
+	b.underline = b:CreateTexture(nil, "ARTWORK")
+	b.underline:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1)
+	b.underline:SetSize(118, 2)
+	b.underline:SetPoint("BOTTOM", b, "BOTTOM", 0, 0)
+	local hl = b:CreateTexture(nil, "HIGHLIGHT")
+	hl:SetAllPoints(b)
+	hl:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.07)
+	function b:SetChosen(on)
+		if on then
+			self.label:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+			self.underline:Show()
+		else
+			self.label:SetTextColor(0.62, 0.6, 0.56)
+			self.underline:Hide()
+		end
+	end
+	return b
+end
+
+local function savePosition(f)
+	local point, _, relative, x, y = f:GetPoint()
+	if point and ns.db then ns.db.settings.terminalPos = { point, relative, x, y } end
+end
+
 local function build()
-	local f = CreateFrame("Frame", "AzerothCapitalTerminal", UIParent, "BasicFrameTemplateWithInset")
+	local f = CreateFrame("Frame", "AzerothCapitalTerminal", UIParent, BACKDROP)
 	f:SetSize(W, H)
-	f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+	local pos = ns.db and ns.db.settings.terminalPos
+	if type(pos) == "table" and type(pos[1]) == "string" then
+		f:SetPoint(pos[1], UIParent, pos[2] or pos[1], tonumber(pos[3]) or 0, tonumber(pos[4]) or 0)
+	else
+		f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+	end
 	f:SetFrameStrata("HIGH")
 	f:SetClampedToScreen(true)
 	f:SetMovable(true)
 	f:EnableMouse(true)
 	f:RegisterForDrag("LeftButton")
 	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
-	f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+	f:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		ns.Safe(savePosition, self)
+	end)
+	surface(f, CANVAS, EDGE)
 	f:Hide()
 	-- Escape closes it, as the game's own windows.
 	if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "AzerothCapitalTerminal") end
-	local title = text(f, "GameFontHighlight", 300, "CENTER")
-	title:SetPoint("TOP", f, "TOP", 0, -6)
-	title:SetText("Azeroth Capital")
+	-- Header: the name in gold, the market and the close button.
+	local title = text(f, "GameFontNormalLarge", 260)
+	title:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -10)
+	title:SetText("AZEROTH CAPITAL")
+	title:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+	f.market = text(f, "GameFontDisableSmall", 300, "RIGHT")
+	f.market:SetPoint("TOPRIGHT", f, "TOPRIGHT", -36, -14)
+	local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+	close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 2, 2)
 	f.tabs, T.panes = {}, {}
 	for i, tab in ipairs(TABS) do
-		local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-		b:SetSize(120, 24)
-		b:SetPoint("TOPLEFT", f, "TOPLEFT", 14 + (i - 1) * 124, -30)
-		b:SetText(ns.T(tab.label[1], tab.label[2]))
+		local b = tabButton(f, ns.T(tab.label[1], tab.label[2]), 14 + (i - 1) * 122)
 		b:SetScript("OnClick", function() ns.Safe(T.Select, tab.id) end)
 		f.tabs[tab.id] = b
 		local pane = CreateFrame("Frame", nil, f)
-		pane:SetSize(W - 20, H - 110)
-		pane:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -62)
+		pane:SetSize(W - 20, H - 112)
+		pane:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -70)
 		pane:Hide()
 		tab.build(pane)
 		T.panes[tab.id] = pane
 	end
+	hairline(f, 12, -61, W - 24)
+	hairline(f, 12, -(H - 32), W - 24)
 	f.footer = text(f, "GameFontDisableSmall", W - 30)
 	f.footer:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 12)
 	T.frame = f
@@ -479,13 +603,15 @@ function T.Refresh()
 		local pane = T.panes[tab.id]
 		if tab.id == T.tab then
 			pane:Show()
-			f.tabs[tab.id]:Disable()
+			f.tabs[tab.id]:SetChosen(true)
 			tab.fill(pane)
 		else
 			pane:Hide()
-			f.tabs[tab.id]:Enable()
+			f.tabs[tab.id]:SetChosen(false)
 		end
 	end
+	local d = data()
+	f.market:SetText(d and tostring(d.market or "") or "")
 	f.footer:SetText(T.Footer())
 end
 
