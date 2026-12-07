@@ -491,16 +491,22 @@ fn post_lines(c: &capital_core::character::Character, book: &capital_core::prici
             continue;
         }
         let free = held.saturating_sub(reserved.get(&item).copied().unwrap_or(0));
+        let info = book.item(item);
         // Never list more than the market absorbs in about a day and a
-        // half: the rest would expire and lose its deposit.
+        // half: the rest would expire and lose its deposit. Without sales
+        // data, one stack tests the market.
         let qty = match q.sold_per_day {
             Some(sold) => free.min(((sold * POST_DAYS).ceil() as u64).max(1)),
-            None => free,
+            None => free.min(u64::from(info.and_then(|i| i.max_stack).unwrap_or(20).max(1))),
         };
         if qty == 0 {
             continue;
         }
-        let vendor = book.item(item).and_then(|i| i.vendor_sell).unwrap_or(0);
+        let vendor = info.and_then(|i| i.vendor_sell).unwrap_or(0);
+        // A vendor pays about as much: no auction (nor its deposit and cut).
+        if (vendor as f64 * 1.05) >= q.market_value as f64 {
+            continue;
+        }
         let floor = ((q.market_value as f64) * 0.75).round() as i64;
         let min_unit = floor.max((vendor as f64 * 1.05).ceil() as i64).max(1);
         let normal_unit = q.market_value.max(min_unit);
@@ -647,4 +653,50 @@ mod tests {
         assert!(payload.shopping.iter().all(|l| l.max_unit >= 1));
     }
 
+    #[test]
+    fn post_queue_tests_unknown_demand_and_leaves_vendor_items() {
+        use capital_core::auctions::{MarketSnapshot, PriceQuote, SourceKind};
+        use capital_core::character::{Holding, Location};
+        use capital_core::fees::FeeSchedule;
+        use std::sync::Arc;
+        let quote = |item_id, price, sold_per_day| PriceQuote {
+            item_id,
+            variant: String::new(),
+            min_buyout: price,
+            market_value: price,
+            median: price,
+            quantity: 50,
+            auctions: 1,
+            sold_per_day,
+            change_24h: None,
+            depth: vec![],
+        };
+        use capital_core::item::ItemInfo;
+        use capital_core::market::{House, MarketKey, Region};
+        let market = MarketKey::new(Region::Eu, "normal", House::Alliance);
+        let snapshot = MarketSnapshot {
+            market: market.clone(),
+            source: SourceKind::Demo,
+            taken_at: 1_000,
+            // 1: no sales data; 2: a vendor pays about as much; 3: sells 10 a day.
+            quotes: vec![quote(1, 1_000, None), quote(2, 100, Some(50.0)), quote(3, 500, Some(10.0))],
+        };
+        let mut unknown = ItemInfo::named(1, "Unknown demand");
+        unknown.max_stack = Some(20);
+        let mut vendored = ItemInfo::named(2, "Vendor pays");
+        vendored.vendor_sell = Some(98);
+        let book = capital_core::pricing::PriceBook::new(&snapshot, &[unknown, vendored, ItemInfo::named(3, "Sells")], FeeSchedule::FACTION);
+        let e = Engine::in_memory(Arc::new(capital_sources::http::MockClient::new())).unwrap();
+        e.seed_demo(1_796_400_000).unwrap();
+        let mut c = e.characters().unwrap().remove(0);
+        c.holdings = [1, 2, 3]
+            .into_iter()
+            .map(|item_id| Holding { item_id, variant: String::new(), quantity: 200, location: Location::Bags, bound: false, listed_unit_price: None, expires_at: None, listed_house: None })
+            .collect();
+        let posts = post_lines(&c, &book, None);
+        let qty = |id| posts.iter().find(|l| l.item_id == id).map(|l| l.quantity);
+        assert_eq!(qty(1), Some(20), "one stack where nobody is seen buying yet");
+        assert_eq!(qty(2), None, "the vendor pays about as much");
+        assert_eq!(qty(3), Some(15), "a day and a half of sales");
+    }
 }
