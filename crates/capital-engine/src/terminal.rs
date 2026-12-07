@@ -97,7 +97,7 @@ fn median(mut v: Vec<i64>) -> Option<i64> {
 }
 
 /// Weighted median of `(value, weight)` pairs.
-fn weighted_median(mut v: Vec<(f64, f64)>) -> Option<f64> {
+pub(crate) fn weighted_median(mut v: Vec<(f64, f64)>) -> Option<f64> {
     v.retain(|(x, w)| x.is_finite() && w.is_finite() && *w > 0.0);
     if v.is_empty() {
         return None;

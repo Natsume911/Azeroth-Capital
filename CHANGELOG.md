@@ -12,6 +12,7 @@ The addon's section is also its release notes on CurseForge.
 - **Search the whole list**: on the Buy tab, *Search all* searches every material in a row, as Auctionator does with a shopping list; then the lines that can be bought within their ceiling come first and those with nothing under it go to the end. The key's first press at the auction house does it.
 - **Old data warned**: when the app's prices and lists are over 12 hours old, the key's first press at the auction house says so (the next goes on), and the Next step panel says it too.
 - The key works with the profession window and the auction house open together, moves the panel on screen when another addon hides the game's auction window, and works from a `/click` macro on key down or up; a failed cast of another spell no longer ends a craft batch.
+- **Cooldowns in the Next step panel**: transmutes, Mooncloth and other cooldown recipes ready again are listed.
 - **Gear points only for what you can wear**: no points in tooltips for armor your class cannot wear (plate before 40, shields…).
 - A post the server refuses goes back in the Sell queue.
 - **Crafts are remembered across /reload**: batches made since the app's last export are kept in the saved variables, so the craft queue and the key never make a batch twice.
@@ -20,6 +21,7 @@ The addon's section is also its release notes on CurseForge.
 
 ### Desktop app
 - **Undercuts judged fairly**: another of your own listings is no competitor (the app no longer suggests undercutting yourself), and in game *Undercut* offers to cancel only when it pays: not when the repost would go below your floor, nor when the few cheaper units will sell soon anyway (cancelling loses the deposit, and the panel says so).
+- **Events against the market**: an event's measured effect is shown next to the whole market's move over the same days (the turnover-weighted median of its 300 most traded items), so an item falling less than everything else reads as lifted by the event.
 - **Honest forecast confidence**: a forecast is *high* only when its model beat "the price stays where it is" clearly and in every backtest, not by luck on noise; scores are now relative to that naive forecast. Short histories are still backtested (one or two folds), seasonal models only compete with enough history, and the recent-trend model uses the median step and fades over the horizon.
 - **One sell window**: the planner and *Your stock* both aim at your share of two days of sales (one long auction), so they no longer disagree on the same recipe.
 - **Your stock**: a vendor is advised only against a real auction price (an item nobody lists is kept, not sold to a vendor); owned reagents a vendor sells are valued at most at the vendor's price; a recipe whose reagent has few units on sale is still evaluated, at an estimated price.

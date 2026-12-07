@@ -36,7 +36,8 @@ A small panel (top right, drag it where you like) says what to do now in the pla
 2. **Mail**: when the auction house has sent purchases or gold.
 3. **Craft**: the most profitable craft the reagents in your bags allow now, and how many more.
 4. **Sell**: the queued items your bags hold, to post at the app's price.
-5. **Event**: the next game event within four days, with a countdown.
+5. **Cooldown**: cooldown recipes ready again (transmutes, Mooncloth…).
+6. **Event**: the next game event within four days, with a countdown.
 
 Its title shows the gold the session made. It follows bags, money and mail as they change. Closing it is remembered; `/ac hud` shows it again. Without data from the app it says how to start.
 

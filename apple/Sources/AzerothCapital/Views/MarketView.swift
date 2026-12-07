@@ -221,8 +221,12 @@ struct ItemDetailView: View {
                 // expectation checked against this auction house.
                 if let c = i.changeRunUp {
                     let since = Date(timeIntervalSince1970: TimeInterval(e.runUpFrom)).formatted(date: .abbreviated, time: .omitted)
+                    // Against the whole market: an item falling less than
+                    // everything else is still lifted by the event.
+                    let relative = e.marketChange.map { c - $0 }
                     Text(L("Misurato qui dal \(since): ", "Measured here since \(since): ") + Fmt.percent(c)
-                         + ((i.expect == "up") == (c >= 0) ? "" : L(" (finora il contrario)", " (the opposite so far)")))
+                         + (e.marketChange.map { L(" (mercato \(Fmt.percent($0)))", " (market \(Fmt.percent($0)))") } ?? "")
+                         + ((i.expect == "up") == ((relative ?? c) >= 0) ? "" : L(" · finora il contrario", " · the opposite so far")))
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
             }

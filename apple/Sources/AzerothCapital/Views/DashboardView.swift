@@ -132,7 +132,11 @@ struct DashboardView: View {
         var parts: [String] = []
         if let u = e.measuredUp { parts.append(L("attesi in salita \(Fmt.percent(u))", "expected to rise \(Fmt.percent(u))")) }
         if let d = e.measuredDown { parts.append(L("attesi in calo \(Fmt.percent(d))", "expected to fall \(Fmt.percent(d))")) }
-        return L("Misurato su questa casa d'aste dal \(since) (mediana): ", "Measured on this auction house since \(since) (median): ") + parts.joined(separator: ", ") + "."
+        var text = L("Misurato su questa casa d'aste dal \(since) (mediana): ", "Measured on this auction house since \(since) (median): ") + parts.joined(separator: ", ")
+        if let m = e.marketChange {
+            text += L("; il mercato nel complesso \(Fmt.percent(m))", "; the market as a whole \(Fmt.percent(m))")
+        }
+        return text + "."
     }
 
     /// `in 2 d 5 h`, `in 3 h`, `started 2 d ago`.

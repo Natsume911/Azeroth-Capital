@@ -137,7 +137,15 @@ pub struct GameEvent {
     pub measured_up: Option<f64>,
     #[serde(default)]
     pub measured_down: Option<f64>,
+    /// The whole market over the same days (turnover-weighted median change
+    /// of its most traded items): an item is moved by the event only as far
+    /// as it moved apart from this.
+    #[serde(default)]
+    pub market_change: Option<f64>,
 }
+
+/// Items the market index is made of: the most traded ones.
+const INDEX_ITEMS: u32 = 300;
 
 /// The market value at `at`: the last point at or before it, if no older
 /// than `tolerance`.
@@ -194,6 +202,20 @@ impl Engine {
         Ok(notes)
     }
 
+    /// How the whole market moved from `since` to now: the turnover-weighted
+    /// median change of its most traded items' market values.
+    fn market_change_since(&self, market: &MarketKey, since: Timestamp, now: Timestamp) -> Result<Option<f64>> {
+        let table = self.market_table_filtered(market, "", &MarketFilter::default(), MarketSort::Turnover, INDEX_ITEMS, now)?;
+        let mut changes = Vec::new();
+        for r in table.rows.iter().filter(|r| r.market_value > 0) {
+            let history = self.db().history(market, r.item_id, since - 2 * DAY)?;
+            if let Some(c) = change(value_at(&history, since, 2 * DAY), Some(r.market_value)) {
+                changes.push((c, r.market_value as f64 * r.sold_per_day.unwrap_or(0.0)));
+            }
+        }
+        Ok(crate::terminal::weighted_median(changes))
+    }
+
     /// Events from two weeks ago to three weeks ahead, soonest first, with
     /// the prices now of the items they move on `market`.
     pub fn upcoming_events(&self, market: &MarketKey, now: Timestamp) -> Result<Vec<GameEvent>> {
@@ -201,6 +223,7 @@ impl Engine {
         let mut out = Vec::new();
         for e in EVENTS.iter().filter(|e| e.at >= now - SINCE && e.at <= now + AHEAD) {
             let run_up_from = e.at - RUN_UP;
+            let market_change = if now > run_up_from { self.market_change_since(market, run_up_from, now)? } else { None };
             let mut items = Vec::new();
             for w in e.watch {
                 let table = self.market_table_filtered(market, w.name, &MarketFilter::default(), MarketSort::Turnover, 20, now)?;
@@ -243,6 +266,7 @@ impl Engine {
                 detail: tr(&settings, e.detail_it, e.detail_en),
                 measured_up: measured(Expect::Up),
                 measured_down: measured(Expect::Down),
+                market_change,
                 run_up_from,
                 items,
             });
@@ -262,6 +286,7 @@ impl Engine {
             run_up_from: reset,
             measured_up: None,
             measured_down: None,
+            market_change: None,
         });
         out.sort_by_key(|e| e.starts_at);
         Ok(out)

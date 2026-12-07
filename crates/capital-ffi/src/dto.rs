@@ -1524,6 +1524,8 @@ pub struct GameEventInfo {
     /// Median run-up change of the items expected to rise / to fall.
     pub measured_up: Option<f64>,
     pub measured_down: Option<f64>,
+    /// The whole market over the same days.
+    pub market_change: Option<f64>,
 }
 
 impl From<capital_engine::events::GameEvent> for GameEventInfo {
@@ -1537,6 +1539,7 @@ impl From<capital_engine::events::GameEvent> for GameEventInfo {
             run_up_from: e.run_up_from,
             measured_up: e.measured_up,
             measured_down: e.measured_down,
+            market_change: e.market_change,
             items: e
                 .items
                 .into_iter()

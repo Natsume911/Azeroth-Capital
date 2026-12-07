@@ -581,6 +581,14 @@ do
 	check(steps:find("Posta:", 1, true) ~= nil, "mail waiting")
 	check(steps:find("4× Minor Healing Potion", 1, true) ~= nil, "craft step: as many as the bags allow (4 of 5): " .. steps)
 	check(steps:find("Vendi:|r 1 oggetto ", 1, true) ~= nil, "sell step: queued items in the bags")
+	do
+		local me = ns.Char()
+		local saved = me.cooldowns
+		me.cooldowns = { [2330] = mock.now - 10, [3170] = mock.now + 3600 }
+		local text = table.concat(S.Steps(), "\n")
+		check(text:find("pronti Minor Healing Potion.", 1, true) ~= nil and text:find("Lion", 1, true) == nil, "cooldowns ready again, not those still running")
+		me.cooldowns = saved
+	end
 	local order = { steps:find("Compra", 1, true), steps:find("Posta", 1, true), steps:find("Crea", 1, true), steps:find("Vendi", 1, true) }
 	check(order[1] < order[2] and order[2] < order[3] and order[3] < order[4], "steps in the order of the cycle")
 

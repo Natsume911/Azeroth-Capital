@@ -111,6 +111,21 @@ function S.Steps()
 		step(steps, ns.T("Crea:", "Craft:"), string.format(ns.T("%s in attesa dei reagenti: guarda in banca e nella posta.", "%s waiting for reagents: check the bank and the mail."), count(waiting, "craft", "craft", "craft", "crafts")))
 	end
 
+	-- Cooldown recipes ready again (transmutes, Mooncloth…): free value
+	-- waiting, as the game itself does not remind.
+	local c = ns.Char and ns.Char()
+	local ready = {}
+	for id, at in pairs(c and c.cooldowns or {}) do
+		if type(at) == "number" and at <= ns.Now() then
+			local sch = ns.db.schematics and ns.db.schematics[id]
+			ready[#ready + 1] = ns.Plain((sch and sch.name) or ("#" .. tostring(id)))
+		end
+	end
+	if #ready > 0 then
+		table.sort(ready)
+		step(steps, ns.T("Cooldown:", "Cooldown:"), string.format(ns.T("pronti %s.", "ready: %s."), table.concat(ready, ", ")))
+	end
+
 	-- 4. Sell: queued items the bags hold.
 	local post = 0
 	for _, l in ipairs(lists.posts or {}) do
