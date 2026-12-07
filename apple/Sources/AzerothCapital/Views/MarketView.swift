@@ -217,6 +217,14 @@ struct ItemDetailView: View {
                 Text(e.title + " · " + DashboardView.countdown(e.startsAt)).font(.callout.weight(.semibold))
                 Text((i.expect == "up" ? L("Domanda in salita", "Demand rising") : L("Prezzo in calo", "Price falling")) + ": " + i.why)
                     .font(.caption).foregroundStyle(i.expect == "up" ? Color.profit : Color.loss)
+                // What the market actually did since the run-up began: the
+                // expectation checked against this auction house.
+                if let c = i.changeRunUp {
+                    let since = Date(timeIntervalSince1970: TimeInterval(e.runUpFrom)).formatted(date: .abbreviated, time: .omitted)
+                    Text(L("Misurato qui dal \(since): ", "Measured here since \(since): ") + Fmt.percent(c)
+                         + ((i.expect == "up") == (c >= 0) ? "" : L(" (finora il contrario)", " (the opposite so far)")))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
             }
             Spacer()
         }
@@ -335,6 +343,15 @@ struct ItemDetailView: View {
                 RuleMark(x: .value("t", Date(timeIntervalSince1970: TimeInterval(now))))
                     .foregroundStyle(Color.hairline)
                     .annotation(position: .top, alignment: .leading) { Text(L("ora", "now")).font(.caption2).foregroundStyle(.secondary) }
+                // The event this item moves, where it falls on the axis.
+                if let e = event, e.startsAt >= since, e.startsAt <= max(now, points.last?.at ?? now) {
+                    RuleMark(x: .value("t", Date(timeIntervalSince1970: TimeInterval(e.startsAt))))
+                        .foregroundStyle(Color.gold.opacity(0.7))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                        .annotation(position: .top, alignment: .trailing) {
+                            Image(systemName: "flag.2.crossed.fill").font(.caption2).foregroundStyle(Color.gold)
+                        }
+                }
             }
             .chartXScale(domain: start...end)
             .chartForegroundStyleScale([
@@ -376,6 +393,43 @@ struct ItemDetailView: View {
         }
     }
 
+    static func modelName(_ label: String) -> String {
+        switch label {
+        case "Naive": return L("Prezzo fermo", "Naive")
+        case "Recent trend (drift)": return L("Tendenza recente", "Recent trend (drift)")
+        case "Seasonal naive": return L("Ritmo ripetuto", "Seasonal naive")
+        case "Exponential smoothing": return L("Livellamento esponenziale", "Exponential smoothing")
+        case "Damped trend (Holt)": return L("Tendenza smorzata (Holt)", "Damped trend (Holt)")
+        case "Holt-Winters (seasonal)": return L("Holt-Winters (stagionale)", "Holt-Winters (seasonal)")
+        default: return label
+        }
+    }
+
+    /// What the chosen model says, in plain words: a flat line is a finding
+    /// (no trend held up on the past), not a missing forecast.
+    static func modelMeaning(_ f: PriceForecast, event: GameEventInfo?) -> String {
+        let end = f.points.last?.mean ?? 0
+        let lastSeen = (f.points.first?.at ?? 0) - f.stepSecs
+        var s: String
+        switch f.model {
+        case "Naive", "Exponential smoothing":
+            s = L("Nessuna tendenza ha retto sui dati passati: la previsione migliore è che il prezzo resti intorno a \(Fmt.money(end)). La fascia dice quanto può muoversi.",
+                  "No trend held up on the past data: the best forecast is that the price stays around \(Fmt.money(end)). The band says how far it may move.")
+        case "Recent trend (drift)":
+            s = L("Segue la tendenza delle ultime due settimane, che sui dati passati ha previsto meglio di un prezzo fermo: \(Fmt.percent(f.expectedChangePct)) a fine periodo.",
+                  "It follows the trend of the last two weeks, which forecast better than a still price on the past data: \(Fmt.percent(f.expectedChangePct)) by the end of the period.")
+        case "Damped trend (Holt)":
+            s = L("Una tendenza che rallenta: \(Fmt.percent(f.expectedChangePct)) a fine periodo.", "A trend that slows down: \(Fmt.percent(f.expectedChangePct)) by the end of the period.")
+        default:
+            s = L("Un ritmo che si ripete (ore della sera, giorni di reset): la linea lo segue.", "A rhythm that repeats (evening hours, reset days): the line follows it.")
+        }
+        if let e = event, let last = f.points.last?.at, e.startsAt > lastSeen, e.startsAt <= last {
+            s += " " + L("Il modello guarda solo i prezzi: non sa che \(e.title.lowercased()) cade in questo periodo.",
+                         "The model only sees prices: it does not know that \(e.title) falls in this period.")
+        }
+        return s
+    }
+
     private func forecastSummary(_ f: PriceForecast) -> some View {
         let last = f.points.last
         let confidence: String = {
@@ -400,14 +454,16 @@ struct ItemDetailView: View {
                 }
                 Spacer()
                 VStack(alignment: .trailing) {
-                    Text(f.model).font(.caption.weight(.medium))
+                    Text(Self.modelName(f.model)).font(.caption.weight(.medium))
                     Text(L("affidabilità ", "confidence ") + confidence + (f.mase.map { String(format: " · MASE %.2f", $0) } ?? ""))
                         .font(.caption2).foregroundStyle(.secondary)
                 }
             }
+            Text(Self.modelMeaning(f, event: event))
+                .font(.caption).fixedSize(horizontal: false, vertical: true)
             Text(L(
-                "Modello scelto con backtest sullo storico locale (MASE < 1 batte la previsione ingenua). Le bande mostrano l'incertezza: non è una garanzia.",
-                "Model chosen by backtesting on local history (MASE < 1 beats the naive forecast). Bands show the uncertainty: not a guarantee."
+                "Modello scelto con backtest sullo storico locale (MASE < 1 batte la previsione ingenua). La fascia mostra l'incertezza: non è una garanzia.",
+                "Model chosen by backtesting on local history (MASE < 1 beats the naive forecast). The band shows the uncertainty: not a guarantee."
             ))
             .font(.caption2).foregroundStyle(.secondary)
         }

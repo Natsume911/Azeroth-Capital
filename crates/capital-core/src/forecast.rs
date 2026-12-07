@@ -12,8 +12,9 @@
 //!    go negative.
 //! 3. **Clean outliers** with a Hampel filter (rolling median ± 3 scaled
 //!    MAD), so one silly listing does not bend the model.
-//! 4. Fit several classic, well-understood models — naive, seasonal naive,
-//!    simple exponential smoothing, damped-trend Holt, and additive
+//! 4. Fit several classic, well-understood models — naive, naive with
+//!    drift (the recent trend carried on), seasonal naive, simple
+//!    exponential smoothing, damped-trend Holt, and additive
 //!    damped Holt-Winters with the natural season (24 h or 7 days) — with
 //!    parameters chosen by grid search on one-step-ahead error.
 //! 5. **Select** the model by rolling-origin backtesting on the series'
@@ -38,6 +39,10 @@ use crate::Timestamp;
 #[serde(rename_all = "snake_case")]
 pub enum ModelKind {
     Naive,
+    /// Naive with drift: the last price moved by the average change of the
+    /// recent steps. Wins on markets that keep sliding (or climbing), such
+    /// as the weeks after a launch.
+    Drift,
     SeasonalNaive,
     SimpleExponential,
     DampedHolt,
@@ -48,6 +53,7 @@ impl ModelKind {
     pub fn label(self) -> &'static str {
         match self {
             ModelKind::Naive => "Naive",
+            ModelKind::Drift => "Recent trend (drift)",
             ModelKind::SeasonalNaive => "Seasonal naive",
             ModelKind::SimpleExponential => "Exponential smoothing",
             ModelKind::DampedHolt => "Damped trend (Holt)",
@@ -149,7 +155,7 @@ pub fn forecast(points: &[PricePoint], spec: ForecastSpec) -> Option<Forecast> {
     let last_price = raw[raw.len() - 1].exp().round() as Copper;
 
     let season = if spec.season >= 2 && y.len() >= 2 * spec.season + horizon { spec.season } else { 0 };
-    let mut candidates = vec![ModelKind::Naive, ModelKind::SimpleExponential, ModelKind::DampedHolt];
+    let mut candidates = vec![ModelKind::Naive, ModelKind::Drift, ModelKind::SimpleExponential, ModelKind::DampedHolt];
     if season > 0 {
         candidates.push(ModelKind::SeasonalNaive);
         if y.len() >= 3 * season {
@@ -157,15 +163,21 @@ pub fn forecast(points: &[PricePoint], spec: ForecastSpec) -> Option<Forecast> {
         }
     }
 
-    // Rolling-origin backtest.
+    // Rolling-origin backtest. Seasonal models need two seasons to train on;
+    // the others only a few points, so a short history (a month of daily
+    // closes) still compares them instead of falling back untested.
     let folds = 3usize;
-    let min_train = (2 * season).max(8);
-    let can_backtest = y.len() >= min_train + horizon + (folds - 1) * horizon.min(y.len() / 4).max(1);
+    let min_train_of = |m: ModelKind| match m {
+        ModelKind::SeasonalNaive | ModelKind::HoltWinters => (2 * season).max(8),
+        _ => 8,
+    };
     let fold_step = horizon.min(y.len() / 4).max(1);
+    let can_backtest = y.len() >= 8 + horizon + (folds - 1) * fold_step;
     let mut scores = Vec::new();
     let mut errors_by_model: Vec<(ModelKind, Vec<Vec<f64>>, f64, f64)> = Vec::new(); // (model, per-fold log errors, mase, smape)
     if can_backtest {
         for &model in &candidates {
+            let min_train = min_train_of(model);
             let mut mases = Vec::new();
             let mut smapes = Vec::new();
             let mut fold_errors = Vec::new();
@@ -209,12 +221,14 @@ pub fn forecast(points: &[PricePoint], spec: ForecastSpec) -> Option<Forecast> {
     let chosen = match scores.first() {
         Some(best) => {
             let tolerance = best.mase * 1.02;
+            // A trend is believed only when it beats the flat models.
             let simplicity = |m: ModelKind| match m {
                 ModelKind::Naive => 0,
                 ModelKind::SeasonalNaive => 1,
                 ModelKind::SimpleExponential => 2,
-                ModelKind::DampedHolt => 3,
-                ModelKind::HoltWinters => 4,
+                ModelKind::Drift => 3,
+                ModelKind::DampedHolt => 4,
+                ModelKind::HoltWinters => 5,
             };
             scores.iter().filter(|s| s.mase <= tolerance).min_by_key(|s| simplicity(s.model)).map(|s| s.model).unwrap_or(best.model)
         }
@@ -421,6 +435,7 @@ impl Fitted {
                     self.history[n - m + (step - 1) % m]
                 }
                 ModelKind::SimpleExponential => self.level,
+                ModelKind::Drift => self.level + step as f64 * self.trend,
                 ModelKind::DampedHolt => self.level + damped_sum(self.phi, step) * self.trend,
                 ModelKind::HoltWinters => {
                     let m = self.season;
@@ -460,6 +475,19 @@ fn fit(kind: ModelKind, y: &[f64], season: usize) -> Option<Fitted> {
             let mut f = base(kind);
             f.history = y.to_vec();
             f.residuals = y.windows(2).map(|w| w[1] - w[0]).collect();
+            Some(f)
+        }
+        ModelKind::Drift => {
+            // The average step over the last two weeks of the grid (or what
+            // there is): recent enough to follow the market's slide, long
+            // enough not to chase one jump.
+            let n = y.len();
+            let window = (n - 1).min(14);
+            let drift = (y[n - 1] - y[n - 1 - window]) / window as f64;
+            let mut f = base(kind);
+            f.level = y[n - 1];
+            f.trend = drift;
+            f.residuals = y[n - 1 - window..].windows(2).map(|w| w[1] - w[0] - drift).collect();
             Some(f)
         }
         ModelKind::SeasonalNaive => {
@@ -622,6 +650,23 @@ mod tests {
         assert_eq!(f.direction, Direction::Up, "{f:?}");
         assert!(f.expected_change_pct > 3.0);
         assert!(f.points.last().unwrap().mean > f.last_price);
+    }
+
+    #[test]
+    fn a_market_sliding_after_launch_is_forecast_to_keep_sliding() {
+        // Thirty daily closes falling about 2 % a day, with noise: the weeks
+        // after a launch. A flat forecast would say nothing.
+        let mut rng = Lcg(5);
+        let points: Vec<PricePoint> = (0..30)
+            .map(|d| PricePoint { at: 1_700_000_000 + d * 86_400, price: (20_000.0 * (-0.02 * d as f64 + 0.01 * rng.normal()).exp()).round() as Copper })
+            .collect();
+        let f = forecast(&points, ForecastSpec::DAILY).unwrap();
+        assert!(matches!(f.model, ModelKind::Drift | ModelKind::DampedHolt), "{:?} {:?}", f.model, f.scores);
+        assert_eq!(f.direction, Direction::Down, "{f:?}");
+        assert!(f.expected_change_pct < -5.0, "{}", f.expected_change_pct);
+        let drift = f.scores.iter().find(|s| s.model == ModelKind::Drift).unwrap();
+        let naive = f.scores.iter().find(|s| s.model == ModelKind::Naive).unwrap();
+        assert!(drift.mase < naive.mase, "{:?}", f.scores);
     }
 
     #[test]

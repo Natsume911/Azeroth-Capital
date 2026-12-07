@@ -22,10 +22,14 @@ end
 
 local function money(copper)
 	if GetCoinTextureString then return GetCoinTextureString(copper) end
+	copper = math.floor(copper + 0.5)
 	local g = math.floor(copper / 10000)
 	local s = math.floor(copper / 100) % 100
 	local c = copper % 100
-	return string.format("%dg %02ds %02dc", g, s, c)
+	-- No leading zero units: "90s 87c", not "0g 90s 87c".
+	if g > 0 then return string.format("%dg %02ds %02dc", g, s, c) end
+	if s > 0 then return string.format("%ds %02dc", s, c) end
+	return string.format("%dc", c)
 end
 ns.Money = money
 

@@ -85,6 +85,15 @@ local function refresh()
 	if not f or not f:IsShown() then return end
 	local entries = C.Entries()
 	if C.selected > #entries then C.selected = math.max(1, #entries) end
+	-- Until a row is picked, the selection moves to the first craft the bags
+	-- allow when the chosen one has no reagents yet, so the button does not
+	-- wait on a blocked row.
+	local chosen = entries[C.selected]
+	if not C.picked and chosen and math.min(chosen.n, chosen.craftable) <= 0 then
+		for idx, e in ipairs(entries) do
+			if math.min(e.n, e.craftable) > 0 then C.selected = idx break end
+		end
+	end
 	for r = 1, ROWS do
 		local row, e = f.rows[r], entries[r]
 		if e then
@@ -113,8 +122,10 @@ function C.Build()
 	if C.frame then return C.frame end
 	local parent = ProfessionsFrame or TradeSkillFrame or UIParent
 	local f = CreateFrame("Frame", "AzerothCapitalCraftPanel", parent, "BasicFrameTemplateWithInset")
-	f:SetSize(300, 300)
-	f:SetPoint("TOPLEFT", parent, "TOPRIGHT", 2, 0)
+	f:SetSize(340, 300)
+	-- Clear of the profession tabs the game draws along the window's right
+	-- edge (and that must stay clickable).
+	f:SetPoint("TOPLEFT", parent, "TOPRIGHT", 48, 0)
 	f:Hide()
 	local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	title:SetPoint("TOP", f, "TOP", 0, -6)
@@ -122,22 +133,29 @@ function C.Build()
 	f.rows = {}
 	for r = 1, ROWS do
 		local row = CreateFrame("Button", nil, f)
-		row:SetSize(272, 22)
+		row:SetSize(312, 22)
 		row:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -34 - (r - 1) * 24)
+		-- Name and figures in their own columns: a long recipe name is cut
+		-- short instead of running under the profit.
 		row.left = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 		row.left:SetPoint("LEFT", row, "LEFT", 0, 0)
+		row.left:SetWidth(186)
 		row.left:SetJustifyH("LEFT")
+		row.left:SetWordWrap(false)
 		row.right = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 		row.right:SetPoint("RIGHT", row, "RIGHT", 0, 0)
-		row:SetScript("OnClick", function() C.selected = r refresh() end)
+		row.right:SetWidth(122)
+		row.right:SetJustifyH("RIGHT")
+		row.right:SetWordWrap(false)
+		row:SetScript("OnClick", function() C.selected, C.picked = r, true refresh() end)
 		f.rows[r] = row
 	end
 	f.status = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	f.status:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 50)
-	f.status:SetWidth(272)
+	f.status:SetWidth(312)
 	f.status:SetJustifyH("LEFT")
 	f.craft = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-	f.craft:SetSize(272, 28)
+	f.craft:SetSize(312, 28)
 	f.craft:SetPoint("BOTTOM", f, "BOTTOM", 0, 14)
 	f.craft:SetScript("OnClick", function() ns.Safe(C.CraftSelected) refresh() end)
 	C.frame = f
@@ -152,7 +170,10 @@ local function show()
 	refresh()
 end
 
-ns.On("TRADE_SKILL_SHOW", function() ns.Debounce("craftpanel", 0.6, show) end)
+ns.On("TRADE_SKILL_SHOW", function()
+	C.picked = false
+	ns.Debounce("craftpanel", 0.6, show)
+end)
 ns.On("TRADE_SKILL_LIST_UPDATE", function() ns.Debounce("craftrefresh", 0.4, refresh) end)
 ns.On("BAG_UPDATE_DELAYED", function() refresh() end)
 ns.On("TRADE_SKILL_ITEM_CRAFTED_RESULT", function() C.OnCrafted() refresh() end)
