@@ -43,6 +43,16 @@ pub struct PlannerParams {
     pub min_profit: Copper,
     /// Only plan recipes the character knows.
     pub known_only: bool,
+    /// A recipe whose whole batch would earn less than this is left out
+    /// (its materials are not bought): crumbs cost more time at the auction
+    /// house than they earn. Capped at 5 % of the cash available, so a small
+    /// budget still gets a plan.
+    #[serde(default = "default_min_batch_profit")]
+    pub min_batch_profit: Copper,
+}
+
+fn default_min_batch_profit() -> Copper {
+    5_000
 }
 
 impl Default for PlannerParams {
@@ -56,6 +66,7 @@ impl Default for PlannerParams {
             impact_at_cap: 0.10,
             min_profit: 1,
             known_only: true,
+            min_batch_profit: default_min_batch_profit(),
         }
     }
 }
@@ -109,6 +120,12 @@ pub struct ProductionPlan {
     /// product than it buys in [`MAX_LISTED_DAYS`].
     #[serde(default)]
     pub saturated: Vec<String>,
+    /// Recipes left out because their batch would earn less than
+    /// `crumbs_below`.
+    #[serde(default)]
+    pub crumbs: Vec<String>,
+    #[serde(default)]
+    pub crumbs_below: Copper,
 }
 
 /// A product with more than this many days of sales already on sale is no
@@ -116,8 +133,39 @@ pub struct ProductionPlan {
 pub const MAX_LISTED_DAYS: f64 = 7.0;
 
 /// Builds a plan from the evaluations produced by
-/// [`crate::crafting::evaluate_all`].
+/// [`crate::crafting::evaluate_all`]. Recipes whose batch would earn crumbs
+/// are left out and the plan is made again without them, so their
+/// materials are not bought and the budget goes to the others.
 pub fn plan(
+    book: &PriceBook,
+    recipes: &[Recipe],
+    evaluations: &[CraftEvaluation],
+    stock: &BTreeMap<ItemId, u64>,
+    params: &PlannerParams,
+) -> ProductionPlan {
+    let mut p = plan_once(book, recipes, evaluations, stock, params);
+    let below = params.min_batch_profit.min((p.cash_available as f64 * 0.05) as Copper).max(0);
+    let mut crumbs: Vec<String> = Vec::new();
+    let mut excluded: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    // Freed budget can bring in other small recipes: a few rounds at most.
+    for _ in 0..4 {
+        let small: Vec<&PlannedCraft> = p.crafts.iter().filter(|c| c.expected_profit < below).collect();
+        if small.is_empty() {
+            break;
+        }
+        for c in small {
+            excluded.insert(c.spell_id);
+            crumbs.push(c.name.clone());
+        }
+        let kept: Vec<CraftEvaluation> = evaluations.iter().filter(|e| !excluded.contains(&e.spell_id)).cloned().collect();
+        p = plan_once(book, recipes, &kept, stock, params);
+    }
+    p.crumbs = crumbs;
+    p.crumbs_below = below;
+    p
+}
+
+fn plan_once(
     book: &PriceBook,
     recipes: &[Recipe],
     evaluations: &[CraftEvaluation],
@@ -301,6 +349,8 @@ pub fn plan(
         no_volume,
         low_demand,
         saturated,
+        crumbs: Vec::new(),
+        crumbs_below: 0,
     }
 }
 
@@ -352,7 +402,10 @@ mod tests {
         // 400 sold/day × 10 % = 40 crafts max over one day.
         let p = run(10_000_000, &[], |_| {});
         assert_eq!(p.crafts[0].crafts, 40);
-        let p = run(10_000_000, &[], |p| p.max_crafts_per_recipe = 5);
+        let p = run(10_000_000, &[], |p| {
+            p.max_crafts_per_recipe = 5;
+            p.min_batch_profit = 0;
+        });
         assert_eq!(p.crafts[0].crafts, 5);
     }
 
@@ -396,6 +449,24 @@ mod tests {
         assert_eq!(p.saturated, vec![evals[0].name.clone()]);
         // The demo book lists less than half a day: planned as usual.
         assert!(run(10_000_000, &[], |_| {}).saturated.is_empty());
+    }
+
+    #[test]
+    fn crumbs_are_left_out_and_their_materials_not_bought() {
+        // Five elixirs earn about 17s: crumbs next to a 50s floor.
+        let p = run(10_000_000, &[], |p| p.max_crafts_per_recipe = 5);
+        assert!(p.crafts.is_empty(), "{:?}", p.crafts);
+        assert!(p.shopping.is_empty(), "no materials bought for crumbs");
+        assert_eq!((p.crumbs.len(), p.crumbs_below), (1, 5_000));
+        // Forty of them earn over a gold: planned.
+        let big = run(10_000_000, &[], |_| {});
+        assert_eq!(big.crafts[0].crafts, 40);
+        assert!(big.crumbs.is_empty());
+        // A small budget lowers the floor to 5 % of the cash (75 copper of
+        // 1 500): its plan stays.
+        let small = run(2_000, &[], |p| p.max_crafts_per_recipe = 5);
+        assert_eq!(small.crafts.len(), 1, "{:?}", small);
+        assert_eq!(small.crumbs_below, 75);
     }
 
     #[test]

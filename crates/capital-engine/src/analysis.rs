@@ -187,6 +187,18 @@ pub(crate) fn tr(settings: &Settings, it: &str, en: &str) -> String {
 
 /// The planner's exclusions in the user's language, one line per reason
 /// instead of one per recipe.
+/// `50s`, `1g 20s`, `35c`: as the game writes amounts.
+fn coins(copper: i64) -> String {
+    let (g, s, c) = (copper / 10_000, (copper / 100) % 100, copper % 100);
+    match (g, s, c) {
+        (0, 0, c) => format!("{c}c"),
+        (0, s, 0) => format!("{s}s"),
+        (0, s, c) => format!("{s}s {c}c"),
+        (g, 0, _) => format!("{g}g"),
+        (g, s, _) => format!("{g}g {s}s"),
+    }
+}
+
 pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String> {
     let list = |names: &[String]| {
         let shown = names.iter().take(4).map(String::as_str).collect::<Vec<_>>().join(", ");
@@ -227,6 +239,18 @@ pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String>
                 _ => tr(settings, &format!("{n} ricette escluse perché all'asta c'è già più di una settimana di vendite del prodotto"), &format!("{n} recipes left out: more than a week of the product's sales is already listed")),
             },
             list(&p.saturated)
+        ));
+    }
+    if !p.crumbs.is_empty() {
+        let n = p.crumbs.len();
+        let below = coins(p.crumbs_below);
+        notes.push(format!(
+            "{}: {}.",
+            match n {
+                1 => tr(settings, &format!("1 ricetta esclusa perché il suo lotto renderebbe meno di {below} (non vale il tempo all'asta)"), &format!("1 recipe left out: its batch would earn less than {below} (not worth the time at the auction house)")),
+                _ => tr(settings, &format!("{n} ricette escluse perché il loro lotto renderebbe meno di {below} (non vale il tempo all'asta)"), &format!("{n} recipes left out: their batch would earn less than {below} (not worth the time at the auction house)")),
+            },
+            list(&p.crumbs)
         ));
     }
     if p.crafts.is_empty() && notes.is_empty() {
