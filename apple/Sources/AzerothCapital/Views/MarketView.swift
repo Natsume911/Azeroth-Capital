@@ -105,22 +105,26 @@ struct MarketView: View {
     private var filters: some View {
         HStack {
             Picker(L("Categoria", "Category"), selection: $category) {
-                Text(L("Tutte", "All")).tag("")
+                Text(L("Tutte le categorie", "All categories")).tag("")
                 ForEach(table?.categories ?? [], id: \.self) { c in Text(Fmt.category(c)).tag(c) }
             }
-            .frame(width: 200)
+            .labelsHidden()
+            .frame(width: 160)
+            .help(L("Categoria", "Category"))
             Toggle(L("Solo liquidi", "Liquid only"), isOn: $liquidOnly)
                 .fixedSize()
                 .help(L("Solo oggetti venduti almeno una volta al giorno.", "Only items sold at least once a day."))
             Picker(L("Prime 500 per", "Top 500 by"), selection: $sort) {
-                Text(L("Giro d'affari", "Turnover")).tag("turnover")
-                Text(L("Vendite/g", "Sold/day")).tag("velocity")
-                Text(L("Quantità", "Quantity")).tag("quantity")
-                Text(L("Variazione", "Change")).tag("change")
-                Text(L("Prezzo", "Price")).tag("price")
-                Text(L("Nome", "Name")).tag("name")
+                Text(L("Per giro d'affari", "By turnover")).tag("turnover")
+                Text(L("Per vendite/g", "By sold/day")).tag("velocity")
+                Text(L("Per quantità", "By quantity")).tag("quantity")
+                Text(L("Per variazione", "By change")).tag("change")
+                Text(L("Per prezzo", "By price")).tag("price")
+                Text(L("Per nome", "By name")).tag("name")
             }
-            .frame(width: 210)
+            .labelsHidden()
+            .frame(width: 160)
+            .help(L("Le prime 500 righe, in quest'ordine", "The top 500 rows, in this order"))
             Spacer(minLength: 0)
         }
     }
