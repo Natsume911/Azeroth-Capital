@@ -7,6 +7,8 @@ The addon's section is also its release notes on CurseForge.
 
 ### Desktop app
 - **Your stock, more careful about crafting**: a craft is advised only for products the market is seen buying, never for more than your share of a week of their sales (as the planner), not when the market already lists more than a week of them, and its gain counts the price falling as you add supply. The advice says how many the market buys a day, and what to do with the material the crafts do not use.
+- **Planner**: a product the market already lists more than a week of sales of is left out, and the plan says so (your crafts would wait behind the rest).
+- **Trading Desk**: a cross-faction spread is shown only where the other side is seen buying the item at least once a day.
 - **Your stock, selling**: a sale is advised only for what the market is seen buying, and the days to sell count what is already listed (buyers spread over everything on sale), not only your own units.
 
 ## 0.3.1

@@ -321,14 +321,17 @@ fn planner_notes_are_one_line_per_reason_in_the_users_language() {
         notes: vec![],
         no_volume: (1..=6).map(|i| format!("R{i}")).collect(),
         low_demand: vec!["L1".into()],
+        saturated: vec!["S1".into()],
     };
     let s = crate::Settings { language: "it".into(), ..Default::default() };
     let notes = crate::analysis::plan_notes(&s, &p);
-    assert_eq!(notes.len(), 2);
+    assert_eq!(notes.len(), 3);
+    assert_eq!(notes[2], "1 ricetta esclusa perché all'asta c'è già più di una settimana di vendite del prodotto: S1.");
     assert_eq!(notes[0], "6 ricette escluse perché il prodotto non ha dati sui volumi di vendita: R1, R2, R3, R4 e altre 2.");
     assert!(notes[1].starts_with("1 ricetta esclusa perché la domanda") && notes[1].ends_with(": L1."));
     p.no_volume.clear();
     p.low_demand.clear();
+    p.saturated.clear();
     let en = crate::Settings { language: "en".into(), ..Default::default() };
     assert_eq!(crate::analysis::plan_notes(&en, &p), vec!["No profitable, known recipe fits the budget with the current prices.".to_string()]);
 }

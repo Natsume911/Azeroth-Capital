@@ -105,7 +105,15 @@ pub struct ProductionPlan {
     /// Recipes left out because demand allows not even one craft.
     #[serde(default)]
     pub low_demand: Vec<String>,
+    /// Recipes left out because the market already lists more of the
+    /// product than it buys in [`MAX_LISTED_DAYS`].
+    #[serde(default)]
+    pub saturated: Vec<String>,
 }
+
+/// A product with more than this many days of sales already on sale is no
+/// place for more: ours would wait behind the rest.
+pub const MAX_LISTED_DAYS: f64 = 7.0;
 
 /// Builds a plan from the evaluations produced by
 /// [`crate::crafting::evaluate_all`].
@@ -122,6 +130,7 @@ pub fn plan(
     let mut notes = Vec::new();
     let mut no_volume = Vec::new();
     let mut low_demand = Vec::new();
+    let mut saturated = Vec::new();
 
     struct Candidate<'a> {
         eval: &'a CraftEvaluation,
@@ -146,6 +155,12 @@ pub fn plan(
             no_volume.push(e.name.clone());
             continue;
         };
+        let listed = book.quote(e.product_id).map(|q| q.quantity as f64).unwrap_or(0.0);
+        if listed / sold > MAX_LISTED_DAYS {
+            notes.push(format!("{}: {:.0} days of sales already listed, excluded", e.name, listed / sold));
+            saturated.push(e.name.clone());
+            continue;
+        }
         let share = params.max_market_share.clamp(0.0, 1.0);
         let mut cap = (sold * share * params.horizon_days.max(0.0) / e.expected_yield.max(1e-9)).floor() as u32;
         // A recipe on a cooldown is crafted once, then waits (an hour for
@@ -285,6 +300,7 @@ pub fn plan(
         notes,
         no_volume,
         low_demand,
+        saturated,
     }
 }
 
@@ -356,6 +372,30 @@ mod tests {
         let p = plan(&book, &recipes, &evals, &BTreeMap::new(), &PlannerParams { budget: 100_000, ..Default::default() });
         assert!(p.crafts.is_empty());
         assert!(!p.notes.is_empty());
+    }
+
+    #[test]
+    fn saturated_products_are_left_out() {
+        use crate::auctions::{MarketSnapshot, SourceKind};
+        use crate::fees::FeeSchedule;
+        use crate::item::ItemInfo;
+        use crate::market::{House, MarketKey, Region};
+        // 5 000 elixirs listed, 400 sold a day: 12 days of sales on sale.
+        let s = MarketSnapshot {
+            market: MarketKey::new(Region::Eu, "normal", House::Alliance),
+            source: SourceKind::Demo,
+            taken_at: 1_000,
+            quotes: vec![quote(1, 200, 220, 1_000, Some(300.0)), quote(2, 20, 20, 500, Some(500.0)), quote(3, 900, 950, 5_000, Some(400.0))],
+        };
+        let book = PriceBook::new(&s, &[ItemInfo::named(1, "Demo Herb"), ItemInfo::named(2, "Demo Vial"), ItemInfo::named(3, "Demo Elixir")], FeeSchedule::FACTION);
+        let recipes = vec![elixir_recipe()];
+        let known: HashSet<u32> = [11].into_iter().collect();
+        let evals = evaluate_all(&book, &recipes, &known, &CraftingParams::default());
+        let p = plan(&book, &recipes, &evals, &BTreeMap::new(), &PlannerParams { budget: 10_000_000, ..Default::default() });
+        assert!(p.crafts.is_empty(), "{:?}", p.crafts);
+        assert_eq!(p.saturated, vec![evals[0].name.clone()]);
+        // The demo book lists less than half a day: planned as usual.
+        assert!(run(10_000_000, &[], |_| {}).saturated.is_empty());
     }
 
     #[test]

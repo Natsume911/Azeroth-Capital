@@ -134,6 +134,7 @@ mod tests {
             notes: vec![],
             no_volume: vec![],
             low_demand: vec![],
+            saturated: vec![],
         };
         assert_eq!(plan_csv(&plan), "item_id,item,quantity,cost_copper,cost_gold,source\n3371,Empty Vial,20,80,0.0080,vendor\n");
         let e = LedgerEntry {

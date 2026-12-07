@@ -174,13 +174,19 @@ pub struct ArbitrageOpportunity {
 /// which takes its (high) cut. The transfer is modelled as listing at the
 /// purchase price, the lowest price that does not lose value to the cut
 /// itself; the risk that a third party buys the transfer listing is not
-/// priced and is shown as a warning in the UI.
+/// priced and is shown as a warning in the UI. Only items the destination
+/// is seen buying at least once a day are listed: a spread nobody buys
+/// into is no trade.
+/// Units a day the destination must be seen buying.
+const MIN_SOLD_AT_DESTINATION: f64 = 1.0;
+
 pub fn cross_faction(from: &PriceBook, to: &PriceBook, from_house: House, to_house: House, min_margin: f64) -> Vec<ArbitrageOpportunity> {
     let neutral = FeeSchedule::NEUTRAL;
     let mut out = Vec::new();
     for q in from.quotes() {
         let Some(buy) = from.acquire(q.item_id, 1) else { continue };
         let Some(sell_net) = to.net_sell_price(q.item_id) else { continue };
+        let Some(sold) = to.sold_per_day(q.item_id).filter(|s| s.is_finite() && *s >= MIN_SOLD_AT_DESTINATION) else { continue };
         let transfer = apply_bps(buy.unit, neutral.cut_bps);
         let profit = sell_net - buy.unit - transfer;
         let margin = if buy.unit > 0 { profit as f64 / buy.unit as f64 } else { 0.0 };
@@ -197,11 +203,11 @@ pub fn cross_faction(from: &PriceBook, to: &PriceBook, from_house: House, to_hou
             sell_unit_net: sell_net,
             profit_unit: profit,
             margin,
-            sold_per_day_at_destination: to.sold_per_day(q.item_id),
+            sold_per_day_at_destination: Some(sold),
         });
     }
     out.sort_by(|a, b| {
-        let score = |o: &ArbitrageOpportunity| o.profit_unit as f64 * o.sold_per_day_at_destination.unwrap_or(0.1).min(50.0);
+        let score = |o: &ArbitrageOpportunity| o.profit_unit as f64 * o.sold_per_day_at_destination.unwrap_or(0.0).min(50.0);
         score(b).partial_cmp(&score(a)).unwrap_or(std::cmp::Ordering::Equal)
     });
     out
@@ -258,5 +264,10 @@ mod tests {
         assert_eq!(arb[0].sell_unit_net, 1_900);
         assert_eq!(arb[0].profit_unit, 750);
         assert!(cross_faction(&h, &a, House::Horde, House::Alliance, 0.0).is_empty());
+        // The same spread where the destination is not seen buying.
+        for sold in [None, Some(0.3)] {
+            let h = book(House::Horde, vec![quote(1, 2_001, 2_500, 5, sold)]);
+            assert!(cross_faction(&a, &h, House::Alliance, House::Horde, 0.1).is_empty(), "{sold:?}");
+        }
     }
 }

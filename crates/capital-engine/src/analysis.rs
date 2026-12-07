@@ -218,6 +218,17 @@ pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String>
             list(&p.low_demand)
         ));
     }
+    if !p.saturated.is_empty() {
+        let n = p.saturated.len();
+        notes.push(format!(
+            "{}: {}.",
+            match n {
+                1 => tr(settings, "1 ricetta esclusa perché all'asta c'è già più di una settimana di vendite del prodotto", "1 recipe left out: more than a week of the product's sales is already listed"),
+                _ => tr(settings, &format!("{n} ricette escluse perché all'asta c'è già più di una settimana di vendite del prodotto"), &format!("{n} recipes left out: more than a week of the product's sales is already listed")),
+            },
+            list(&p.saturated)
+        ));
+    }
     if p.crafts.is_empty() && notes.is_empty() {
         notes.push(tr(settings, "Nessuna ricetta nota e redditizia rientra nel budget con i prezzi attuali.", "No profitable, known recipe fits the budget with the current prices."));
     }
