@@ -70,7 +70,32 @@ pub struct AddonExport {
     pub item_stats: Vec<(String, BTreeMap<String, f64>)>,
     /// What `/ac selftest` found and the errors the addon caught.
     pub diagnostics: AddonDiagnostics,
+    /// The last full auction house scan made in game, if any.
+    pub scan: Option<AuctionScan>,
     pub warnings: Vec<String>,
+}
+
+/// A full auction house scan made in game: per item, the lowest unit price,
+/// the units and auctions on sale, a market value and the cheapest price
+/// levels.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct AuctionScan {
+    pub at: Timestamp,
+    /// `eu/normal/alliance`, as the app names markets.
+    pub market: String,
+    pub listings: u64,
+    pub items: Vec<ScannedItem>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScannedItem {
+    pub item_id: u32,
+    pub min_unit: i64,
+    pub quantity: u64,
+    pub auctions: u32,
+    pub market_value: i64,
+    /// (unit price, units), cheapest first.
+    pub levels: Vec<(i64, u64)>,
 }
 
 /// The addon's own health, for the app's Settings.
@@ -233,6 +258,47 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
             if let Some(r) = spell.and_then(|id| schematic(id, t)) {
                 out.recipes.push(r);
             }
+        }
+    }
+
+    // scan = { at, market, listings, items = { [id] = { min, qty, auctions, mv, { p1, q1, p2, q2, … } } } }
+    if let Some(t) = db.get("scan").and_then(LuaValue::as_table) {
+        let at = t.get("at").and_then(LuaValue::as_i64).unwrap_or(0);
+        let market = t.get("market").and_then(LuaValue::as_str).unwrap_or("").to_string();
+        let valid_market = market.split('/').count() == 3 && market.len() <= 64 && market.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'/' || b == b'-');
+        if at > 0 && valid_market {
+            let mut scan = AuctionScan { at, market, listings: t.get("listings").and_then(LuaValue::as_i64).unwrap_or(0).max(0) as u64, items: Vec::new() };
+            if let Some(items) = t.get("items").and_then(LuaValue::as_table) {
+                for (key, value) in items.entries.iter().take(60_000) {
+                    let (crate::lua::LuaKey::Int(id), Some(row)) = (key, value.as_table()) else { continue };
+                    let Some(item_id) = u32::try_from(*id).ok().filter(|i| *i > 0) else { continue };
+                    let num = |i: i64| row.get_index(i).and_then(LuaValue::as_i64);
+                    let (Some(min), Some(qty)) = (num(1).filter(|v| *v > 0 && *v < 1_000_000_000_000), num(2).filter(|v| *v > 0)) else { continue };
+                    let mut levels = Vec::new();
+                    if let Some(flat) = row.get_index(5).and_then(LuaValue::as_table) {
+                        let mut i = 1;
+                        while let (Some(p), Some(q)) = (flat.get_index(i).and_then(LuaValue::as_i64), flat.get_index(i + 1).and_then(LuaValue::as_i64)) {
+                            if p > 0 && q > 0 {
+                                levels.push((p, q as u64));
+                            }
+                            i += 2;
+                            if i > 40 {
+                                break;
+                            }
+                        }
+                    }
+                    scan.items.push(ScannedItem {
+                        item_id,
+                        min_unit: min,
+                        quantity: qty as u64,
+                        auctions: num(3).and_then(|v| u32::try_from(v).ok()).unwrap_or(1),
+                        market_value: num(4).filter(|v| *v > 0).unwrap_or(min),
+                        levels,
+                    });
+                }
+            }
+            scan.items.sort_by_key(|i| i.item_id);
+            out.scan = Some(scan);
         }
     }
 

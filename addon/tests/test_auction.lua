@@ -723,6 +723,51 @@ do
 	HasNewMail, C_Item.GetItemCount = nil, count
 end
 
+-- ------------------------------------------------------------- full scan
+do
+	local S = ns.Scan
+	local saved = AzerothCapitalAppData
+	for _, e in ipairs({ "AUCTION_HOUSE_CLOSED", "MAIL_CLOSED", "TRADE_SKILL_CLOSE" }) do mock.fire(e) end
+	mock.position = nil
+	ns.db.scan = nil
+	S.requested = nil
+	check(not S.Start() and S.status:find("Apri la casa d'aste", 1, true) ~= nil, "a scan needs the auction house open")
+	mock.fire("AUCTION_HOUSE_SHOW")
+	mock.replicate = {
+		{ itemID = 2447, count = 20, buyout = 2000 },
+		{ itemID = 2447, count = 10, buyout = 1500 },
+		{ itemID = 765, count = 5, buyout = 400 },
+		{ itemID = 2447, count = 1, buyout = 50000 }, -- an absurd listing
+	}
+	local before = mock.replicateRequests
+	check(S.Start() and mock.replicateRequests == before + 1, "one request to the server")
+	mock.fire("REPLICATE_ITEM_LIST_UPDATE")
+	local scan = ns.db.scan
+	check(scan and scan.listings == 4 and scan.market == "eu/normal/alliance", "every listing read, for this house")
+	local p = scan and scan.items[2447]
+	check(p and p[1] == 100 and p[2] == 31 and p[3] == 3 and p[4] == 100, "lowest 1s, 31 units in 3 auctions, market value from the cheapest units")
+	check(p and p[5][1] == 100 and p[5][2] == 20 and p[5][5] == 50000, "price levels kept, cheapest first")
+	-- The scan is newer than the app's data for this house: tooltips use it.
+	AzerothCapitalAppData = { version = 2, generated = mock.now - 3600, market = "eu/normal/alliance", prices = { [2447] = { 95, 120, 2500 } } }
+	local min, market, sold = ns.GetPrice(2447)
+	check(min == 100 and market == 100 and sold == 250, "scan prices, the app's sales a day")
+	check(ns.PriceFromScan(2447) and S.AgeText():find("min fa", 1, true) ~= nil, "the tooltip says the prices are the player's scan")
+	AzerothCapitalAppData.market = "eu/normal/horde"
+	check(ns.GetPrice(2447) == 95, "a scan of another house is not used for this one")
+	AzerothCapitalAppData.market, AzerothCapitalAppData.generated = "eu/normal/alliance", mock.now + 60
+	check(ns.GetPrice(2447) == 95, "newer app data wins")
+	check(not S.Start() and S.status:find("15 minuti", 1, true) ~= nil, "one scan every 15 minutes")
+	-- Another addon's scan, once ours would be allowed again: read too.
+	mock.now = mock.now + 16 * 60
+	S.requested = nil
+	mock.replicate = { { itemID = 765, count = 2, buyout = 180 } }
+	mock.fire("REPLICATE_ITEM_LIST_UPDATE")
+	check(ns.db.scan.listings == 1 and ns.db.scan.items[765][1] == 90, "another addon's scan is read as well")
+	ns.Command("scan")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	AzerothCapitalAppData = saved
+end
+
 -- ------------------------------------------------------------- terminal
 do
 	local T = ns.Terminal

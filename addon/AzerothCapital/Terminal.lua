@@ -274,9 +274,20 @@ local function buildMarket(p)
 		if id then ns.Safe(T.ShowItem, id) else T.panes.market.name:SetText(GREY .. ns.T("Oggetto non trovato: scrivi il nome esatto o l'ID.", "Item not found: type its exact name or ID.") .. "|r") end
 	end)
 	p.search:SetScript("OnEscapePressed", function(self) if self.ClearFocus then self:ClearFocus() end end)
-	p.hint = text(p, "GameFontDisableSmall", 200)
+	p.hint = text(p, "GameFontDisableSmall", 130)
 	p.hint:SetPoint("LEFT", p.search, "RIGHT", 10, 0)
 	p.hint:SetText(ns.T("nome o ID, poi Invio", "name or ID, then Enter"))
+	-- The full scan of the house, from here too.
+	p.scan = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+	p.scan:SetSize(150, 22)
+	p.scan:SetPoint("TOPRIGHT", p, "TOPRIGHT", -16, -6)
+	p.scan:SetText(ns.T("Scansiona l'asta", "Scan the auction house"))
+	p.scan:SetScript("OnClick", function()
+		ns.Safe(ns.Scan.Start)
+		T.Refresh()
+	end)
+	p.scanStatus = text(p, "GameFontDisableSmall", 340, "RIGHT")
+	p.scanStatus:SetPoint("TOPRIGHT", p, "TOPRIGHT", -16, -30)
 
 	p.name = text(p, "GameFontNormalLarge", 360)
 	p.name:SetPoint("TOPLEFT", p, "TOPLEFT", 16, -40)
@@ -306,9 +317,9 @@ local function buildMarket(p)
 		p.notes[r] = n
 	end
 	p.trend = text(p, "GameFontHighlightSmall", 340)
-	p.trend:SetPoint("TOPLEFT", p, "TOPLEFT", 384, -24)
-	p.movers = column(p, ns.T("Si muovono di più (24 h)", "Moving most (24 h)"), 384, -48, 340, 8)
-	p.best = column(p, ns.T("Più scambiati (oro al giorno)", "Most traded (gold a day)"), 384, -218, 340, 8)
+	p.trend:SetPoint("TOPLEFT", p, "TOPLEFT", 384, -48)
+	p.movers = column(p, ns.T("Si muovono di più (24 h)", "Moving most (24 h)"), 384, -70, 340, 7)
+	p.best = column(p, ns.T("Più scambiati (oro al giorno)", "Most traded (gold a day)"), 384, -222, 340, 7)
 end
 
 function T.FillItem(p, id)
@@ -331,6 +342,9 @@ end
 
 local function fillMarket(p)
 	local t = term()
+	local scan = ns.Scan
+	if scan.atAuctionHouse and not scan.running and scan.Wait() == 0 then p.scan:Enable() else p.scan:Disable() end
+	p.scanStatus:SetText(scan.status or (scan.AgeText() and (ns.T("Ultima: ", "Last: ") .. scan.AgeText())) or ns.T("All'asta: prezzi di questo momento.", "At the auction house: prices of this moment."))
 	if t.trend then
 		p.trend:SetText(string.format(ns.T("Mercato oggi %s · in salita %d · in calo %d · stabili %d", "Market today %s · rising %d · falling %d · flat %d"),
 			pct(tonumber(t.trend.index)), tonumber(t.trend.up) or 0, tonumber(t.trend.down) or 0, tonumber(t.trend.flat) or 0))
@@ -453,6 +467,8 @@ function T.Footer()
 	local s = ns.T("Dati dall'app: ", "Data from the app: ") .. age .. " · " .. tostring(d.market or "")
 	if type(d.attribution) == "string" and d.attribution ~= "" then s = s .. " · " .. ns.Plain(d.attribution) end
 	if hours > 12 then s = RED .. s .. "|r" end
+	local scan = ns.Scan and ns.Scan.AgeText()
+	if scan then s = s .. " · " .. scan end
 	return s
 end
 

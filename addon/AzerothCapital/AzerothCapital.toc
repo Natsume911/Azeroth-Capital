@@ -21,6 +21,7 @@ Routes.lua
 AuctionQueue.lua
 AuctionUI.lua
 Auctionator.lua
+Scan.lua
 Crafting.lua
 Errands.lua
 Session.lua

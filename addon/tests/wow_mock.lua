@@ -280,7 +280,16 @@ local function itemAt(location)
 	return c and c[location.slot] and c[location.slot].itemID
 end
 
+-- The full scan: the listings the server would replicate.
+M.replicate, M.replicateRequests = {}, 0
 C_AuctionHouse = {
+	ReplicateItems = function() M.replicateRequests = M.replicateRequests + 1 end,
+	GetNumReplicateItems = function() return #M.replicate end,
+	GetReplicateItemInfo = function(i)
+		local r = M.replicate[i + 1]
+		if not r then return nil end
+		return "Item", 0, r.count, 1, true, 1, 0, 0, 0, r.buyout, 0, false, nil, "Seller", nil, 0, r.itemID, true
+	end,
 	QueryOwnedAuctions = function() M.ownedQueried = M.ownedQueried + 1 end,
 	GetOwnedAuctions = function() return M.owned end,
 	MakeItemKey = function(id) return { itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 } end,

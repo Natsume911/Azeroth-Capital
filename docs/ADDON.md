@@ -41,6 +41,12 @@ Data reaches the app **after `/reload` or logout**: the game decides when to wri
 
 The footer says how old the app's data is (red after 12 hours) and its source.
 
+## Full auction house scan
+
+At the auction house, `/ac scan` (or *Scan the auction house* in the terminal's Market tab) asks the server for every listing of the house you stand at, Blackwater included. The server allows one scan about every 15 minutes; a scan another addon makes is read too. The listings are read in slices, so the game does not stall, and summed up per item: lowest unit price, units and auctions on sale, a market value (the mean of the cheapest 15 % of units) and the five cheapest price levels.
+
+Tooltips and the terminal use the scan's prices at once when they are newer than the app's data for that house (the tooltip says *scan 5 min ago*). At the next save the app imports the scan as prices of that house, keeping the sales a day it already knew (one scan cannot tell sales).
+
 ## Next step panel
 
 A small panel (top right, drag it where you like) says what to do now in the plan's cycle, in order:
@@ -110,6 +116,7 @@ Three helpers appear next to the game's windows, only when they are needed. Each
 |---|---|
 | `/ac` | the terminal on/off |
 | `/ac help` | help |
+| `/ac scan` | full scan of the auction house you stand at (one about every 15 minutes) |
 | `/ac status` | what has been recorded and when, data received from the app |
 | `/ac price <link or ID>` | minimum, market value and sales/day from the app |
 | `/ac shop` | shopping list of the production plan, with how much you already have |

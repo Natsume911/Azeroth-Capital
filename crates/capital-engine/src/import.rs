@@ -4,6 +4,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use capital_core::auctions::{MarketSnapshot, SourceKind};
+use capital_core::market::MarketKey;
+
 use crate::{Engine, EngineError, Result};
 
 /// Largest SavedVariables file accepted (the addon writes a few hundred KB).
@@ -22,6 +25,63 @@ pub struct ImportReport {
     pub warnings: Vec<String>,
     pub addon_version: Option<String>,
     pub client_build: Option<String>,
+    /// Items priced by a full auction house scan made in game (0 when the
+    /// save had none newer than the prices already known).
+    pub scanned_items: u32,
+}
+
+/// The in-game scan as a market snapshot of its house. One scan cannot tell
+/// sales: each item keeps the sales a day (and 24 h change) the previous
+/// snapshot knew. An item the previous snapshot listed and the scan did not
+/// find is sold out: kept, at its last market value, with nothing on sale.
+pub(crate) fn scan_snapshot(scan: &capital_savedvars::export::AuctionScan, market: &MarketKey, previous: Option<&MarketSnapshot>) -> MarketSnapshot {
+    use capital_core::auctions::{PriceLevel, PriceQuote};
+    let before: std::collections::HashMap<u32, &PriceQuote> =
+        previous.map(|p| p.quotes.iter().filter(|q| q.variant.is_empty()).map(|q| (q.item_id, q)).collect()).unwrap_or_default();
+    let mut quotes: Vec<PriceQuote> = scan
+        .items
+        .iter()
+        .map(|i| {
+            let old = before.get(&i.item_id);
+            // The median of the units seen (levels beyond the kept ones count
+            // at the last kept price).
+            let half = i.quantity.div_ceil(2);
+            let mut seen = 0;
+            let mut median = i.market_value;
+            for (p, q) in &i.levels {
+                seen += q;
+                if seen >= half {
+                    median = *p;
+                    break;
+                }
+            }
+            PriceQuote {
+                item_id: i.item_id,
+                variant: String::new(),
+                min_buyout: i.min_unit,
+                market_value: i.market_value,
+                median,
+                quantity: i.quantity,
+                auctions: i.auctions,
+                sold_per_day: old.and_then(|o| o.sold_per_day),
+                change_24h: old.and_then(|o| o.change_24h),
+                depth: i.levels.iter().map(|(p, q)| PriceLevel { price: *p, quantity: *q }).collect(),
+            }
+        })
+        .collect();
+    let found: std::collections::HashSet<u32> = scan.items.iter().map(|i| i.item_id).collect();
+    for (id, q) in before {
+        if !found.contains(&id) && q.market_value > 0 {
+            let mut gone = (*q).clone();
+            gone.quantity = 0;
+            gone.auctions = 0;
+            gone.depth.clear();
+            gone.min_buyout = q.market_value;
+            quotes.push(gone);
+        }
+    }
+    quotes.sort_by_key(|q| q.item_id);
+    MarketSnapshot { market: market.clone(), source: SourceKind::AddonScan, taken_at: scan.at, quotes }
 }
 
 /// Setting: the addon's self-test and caught errors from the last import.
@@ -88,6 +148,19 @@ impl Engine {
             let known = db.setting(crate::addon_data::BASIS_KEY)?.and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
             if saved > known {
                 db.set_setting(crate::addon_data::BASIS_KEY, &saved.to_string())?;
+            }
+        }
+        // A full auction house scan made in game, newer than the prices
+        // known for its house: a snapshot of its own.
+        if let Some(scan) = &export.scan {
+            if let Ok(market) = scan.market.parse::<MarketKey>() {
+                let newer = db.latest_snapshot_info(&market)?.map(|i| i.taken_at < scan.at).unwrap_or(true);
+                if newer && !scan.items.is_empty() {
+                    let previous = db.latest_snapshot(&market)?;
+                    let snapshot = scan_snapshot(scan, &market, previous.as_ref());
+                    db.insert_snapshot(&snapshot, now)?;
+                    report.scanned_items = scan.items.len() as u32;
+                }
             }
         }
         // The addon's health, shown in Settings.
@@ -175,5 +248,40 @@ impl Engine {
         }
         total.warnings.extend(failures);
         Ok(total)
+    }
+}
+
+#[cfg(test)]
+mod scan_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn an_in_game_scan_becomes_prices_of_its_house_and_keeps_known_sales() {
+        let e = Engine::in_memory(Arc::new(capital_sources::http::MockClient::new())).unwrap();
+        let now = 1_796_400_000;
+        e.seed_demo(now).unwrap();
+        let market = e.active_market().unwrap();
+        let before = e.db().latest_snapshot(&market).unwrap().unwrap();
+        let sold = before.quotes.iter().find(|q| q.item_id == 900_002).and_then(|q| q.sold_per_day);
+        let text = format!(
+            "AzerothCapitalDB = {{ schema = 2, characters = {{}}, scan = {{ at = {}, market = \"{}\", listings = 3, items = {{ [900002] = {{ 77, 31, 3, 80, {{ 77, 20, 90, 10, 5000, 1 }} }} }} }} }}",
+            now + 600,
+            market.id()
+        );
+        let report = e.import_saved_variables(&text, now + 700).unwrap();
+        assert_eq!(report.scanned_items, 1);
+        let after = e.db().latest_snapshot(&market).unwrap().unwrap();
+        assert_eq!((after.source, after.taken_at), (SourceKind::AddonScan, now + 600));
+        let q = after.quotes.iter().find(|q| q.item_id == 900_002).unwrap();
+        assert_eq!((q.min_buyout, q.market_value, q.quantity, q.auctions, q.median), (77, 80, 31, 3, 77));
+        assert_eq!(q.depth.len(), 3);
+        assert_eq!(q.sold_per_day, sold, "sales a day kept from the previous prices");
+        // An item the scan did not find is sold out, not forgotten.
+        let gone = after.quotes.iter().find(|q| q.item_id == 900_001).unwrap();
+        assert_eq!((gone.quantity, gone.depth.len()), (0, 0));
+        assert_eq!(after.quotes.len(), before.quotes.len());
+        // The same save again: nothing new.
+        assert_eq!(e.import_saved_variables(&text, now + 800).unwrap().scanned_items, 0);
     }
 }

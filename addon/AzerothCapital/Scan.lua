@@ -1,0 +1,186 @@
+-- Azeroth Capital — the full auction house scan: every listing of the house
+-- you stand at, in one request (the server allows one about every 15
+-- minutes), summed up per item: the lowest unit price, the units and
+-- auctions on sale, a market value and the cheapest price levels. Tooltips
+-- and the terminal use it at once when it is newer than the app's data; the
+-- app imports it at the next save as a price source of its own.
+--
+-- Reading 80 000 listings at once would freeze the game for a moment: they
+-- are read in slices, one per frame.
+
+local _, ns = ...
+local S = {}
+ns.Scan = S
+
+local COOLDOWN = 15 * 60
+local SLICE = 1500   -- listings read per frame
+local LEVELS = 5     -- cheapest price levels kept per item
+local CHEAPEST = 0.15 -- share of the cheapest units the market value is made of
+
+local function now() return ns.Now() end
+
+function S.Last()
+	local s = ns.db and ns.db.scan
+	return type(s) == "table" and type(s.items) == "table" and s or nil
+end
+
+-- Seconds until the server accepts another scan (0: now).
+function S.Wait()
+	local last = S.Last()
+	local at = math.max(last and tonumber(last.at) or 0, S.requested or 0)
+	return math.max(0, at + COOLDOWN - now())
+end
+
+-- The house the player stands at, as the app names markets
+-- (`eu/normal/alliance`).
+function S.Market()
+	local c = ns.Char()
+	local region = (ns.db and ns.db.client and ns.db.client.region) or (c and c.region) or "eu"
+	local ruleset = (c and c.ruleset ~= "auto" and c.ruleset) or "normal"
+	local house = ns.CurrentHouse and ns.CurrentHouse() == "neutral" and "neutral" or ((UnitFactionGroup and UnitFactionGroup("player")) or "alliance"):lower()
+	return string.format("%s/%s/%s", region, ruleset, house)
+end
+
+-- Starts a scan; only at the auction house.
+function S.Start()
+	if not (C_AuctionHouse and C_AuctionHouse.ReplicateItems and C_AuctionHouse.GetNumReplicateItems) then
+		S.status = ns.T("Questo client non permette la scansione completa.", "This client does not allow a full scan.")
+		return false
+	end
+	if not S.atAuctionHouse then
+		S.status = ns.T("Apri la casa d'aste per la scansione.", "Open the auction house to scan.")
+		return false
+	end
+	if S.running then
+		S.status = ns.T("Scansione in corso…", "Scanning…")
+		return false
+	end
+	local wait = S.Wait()
+	if wait > 0 then
+		S.status = string.format(ns.T("Il server permette una scansione ogni 15 minuti: riprova tra %d min.", "The server allows a scan every 15 minutes: try again in %d min."), math.ceil(wait / 60))
+		return false
+	end
+	S.running, S.requested, S.market = true, now(), S.Market()
+	C_AuctionHouse.ReplicateItems()
+	S.status = ns.T("Scansione richiesta: il server risponde in pochi secondi…", "Scan requested: the server answers in a few seconds…")
+	if ns.Print then ns.Print(S.status) end
+	return true
+end
+
+-- The market value of an item from its price levels: the weighted mean of
+-- its cheapest units (15 % of those on sale, at least one), so a few
+-- absurd listings at the top move nothing.
+function S.MarketValue(levels, total)
+	local want = math.max(1, math.floor(total * CHEAPEST + 0.5))
+	local units, sum = 0, 0
+	for _, l in ipairs(levels) do
+		local take = math.min(l[2], want - units)
+		units, sum = units + take, sum + take * l[1]
+		if units >= want then break end
+	end
+	return units > 0 and math.floor(sum / units + 0.5) or nil
+end
+
+-- Sums up the listings read: { [itemID] = { [unitPrice] = units } } and
+-- auctions per item.
+local function summarise(acc, auctions)
+	local items, count = {}, 0
+	for id, byPrice in pairs(acc) do
+		local levels, total = {}, 0
+		for price, units in pairs(byPrice) do
+			levels[#levels + 1] = { price, units }
+			total = total + units
+		end
+		table.sort(levels, function(a, b) return a[1] < b[1] end)
+		local flat = {}
+		for i = 1, math.min(LEVELS, #levels) do
+			flat[#flat + 1] = levels[i][1]
+			flat[#flat + 1] = levels[i][2]
+		end
+		items[id] = { levels[1][1], total, auctions[id] or 0, S.MarketValue(levels, total), flat }
+		count = count + 1
+	end
+	return items, count
+end
+
+local function finish()
+	local items, count = summarise(S.acc, S.auctions)
+	ns.db.scan = { at = now(), market = S.market, listings = S.read, items = items }
+	S.running, S.acc, S.auctions = false, nil, nil
+	S.status = string.format(ns.T("Scansione completa: %d inserzioni, %d oggetti. Prezzi aggiornati nei tooltip e nel terminale.", "Scan complete: %d listings, %d items. Prices updated in tooltips and the terminal."), S.read, count)
+	if ns.Print then ns.Print(S.status) end
+	if ns.Terminal and ns.Terminal.Refresh then ns.Safe(ns.Terminal.Refresh) end
+end
+
+-- Reads one slice of the listings, then the next on the next frame.
+local function readSlice()
+	if not S.running then return end
+	local last = math.min(S.total, S.index + SLICE) - 1
+	for i = S.index, last do
+		local _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = C_AuctionHouse.GetReplicateItemInfo(i)
+		if itemID and type(buyout) == "number" and buyout > 0 and type(count) == "number" and count > 0 then
+			local unit = math.floor(buyout / count)
+			local byPrice = S.acc[itemID]
+			if not byPrice then byPrice = {} S.acc[itemID] = byPrice end
+			byPrice[unit] = (byPrice[unit] or 0) + count
+			S.auctions[itemID] = (S.auctions[itemID] or 0) + 1
+			S.read = S.read + 1
+		end
+	end
+	S.index = last + 1
+	S.status = string.format(ns.T("Leggo le inserzioni: %d di %d…", "Reading the listings: %d of %d…"), S.index, S.total)
+	if S.index >= S.total then
+		finish()
+	elseif C_Timer and C_Timer.After then
+		C_Timer.After(0, function() ns.Safe(readSlice) end)
+	else
+		readSlice()
+	end
+end
+
+-- The server's answer: the listings are ready to read.
+function S.OnReplicate()
+	if S.acc then return end
+	-- Another addon's scan (Auctionator, the game's own) is read too, when
+	-- ours would be allowed: the same listings, for free.
+	if not S.running then
+		if not S.atAuctionHouse or S.Wait() > 0 then return end
+		S.running, S.requested, S.market = true, now(), S.Market()
+	end
+	S.total = C_AuctionHouse.GetNumReplicateItems() or 0
+	S.index, S.read, S.acc, S.auctions = 0, 0, {}, {}
+	if S.total == 0 then
+		S.running, S.acc = false, nil
+		S.status = ns.T("La casa d'aste non ha risposto: riprova tra qualche minuto.", "The auction house did not answer: try again in a few minutes.")
+		return
+	end
+	readSlice()
+end
+
+-- The scan's prices for an item, when the scan is of the house the app's
+-- data is for (or there is none) and newer than it: lowest, market value.
+function S.Price(itemID)
+	local s = S.Last()
+	local p = s and itemID and s.items[itemID]
+	if type(p) ~= "table" then return nil end
+	local d = ns.AppData()
+	if d and (type(d.market) ~= "string" or d.market ~= s.market or (tonumber(d.generated) or 0) >= (tonumber(s.at) or 0)) then return nil end
+	return p[1], p[4] or p[1], p[2]
+end
+
+-- "scan 5 min ago" / "scansione di 5 min fa" (nil without a scan).
+function S.AgeText()
+	local s = S.Last()
+	if not s then return nil end
+	local minutes = math.floor((now() - (tonumber(s.at) or now())) / 60)
+	if minutes < 60 then return string.format(ns.T("scansione di %d min fa", "scan %d min ago"), minutes) end
+	return string.format(ns.T("scansione di %d h fa", "scan %d h ago"), math.floor(minutes / 60))
+end
+
+ns.On("AUCTION_HOUSE_SHOW", function() S.atAuctionHouse = true end)
+ns.On("AUCTION_HOUSE_CLOSED", function()
+	S.atAuctionHouse = false
+	-- The listings go with the window: a scan not read yet is dropped.
+	if S.running and not S.acc then S.running = false end
+end)
+ns.On("REPLICATE_ITEM_LIST_UPDATE", function() ns.Safe(S.OnReplicate) end)

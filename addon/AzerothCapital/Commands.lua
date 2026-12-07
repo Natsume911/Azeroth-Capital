@@ -8,6 +8,7 @@ local function help()
 	ns.Print(ns.T("comandi:", "commands:"))
 	print("  /ac — " .. ns.T("apre o chiude il terminale (Oggi, Mercato, Produzione, Vendi)", "opens or closes the terminal (Today, Market, Production, Sell)"))
 	print("  /ac help — " .. ns.T("questo elenco", "this list"))
+	print("  /ac scan — " .. ns.T("scansione completa della casa d'aste (all'asta, una ogni 15 min)", "full auction house scan (at the auction house, one every 15 min)"))
 	print("  /ac status — " .. ns.T("cosa è stato registrato", "what has been recorded"))
 	print("  /ac price <item> — " .. ns.T("prezzi dall'app", "prices from the app"))
 	print("  /ac shop — " .. ns.T("lista della spesa del piano di produzione", "shopping list of the production plan"))
@@ -103,6 +104,9 @@ local function handler(msg)
 		ns.Terminal.Toggle()
 	elseif cmd == "help" then
 		help()
+	elseif cmd == "scan" then
+		ns.Scan.Start()
+		ns.Print(ns.Scan.status or "")
 	elseif cmd == "status" then
 		status()
 	elseif cmd == "price" then

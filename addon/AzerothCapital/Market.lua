@@ -10,14 +10,28 @@ local function appData()
 end
 ns.AppData = appData
 
--- minBuyout, marketValue, soldPerDay (nil when unknown) in copper.
+-- minBuyout, marketValue, soldPerDay (nil when unknown) in copper. A full
+-- scan of this house newer than the app's data gives the prices; sales a
+-- day stay the app's (one scan cannot tell them).
 function ns.GetPrice(itemID)
 	local d = appData()
 	local p = d and itemID and d.prices[itemID]
+	local sold
+	if type(p) == "table" then
+		sold = p[3]
+		if type(sold) ~= "number" or sold < 0 then sold = nil else sold = sold / 10 end
+	end
+	if ns.Scan then
+		local min, market = ns.Scan.Price(itemID)
+		if min then return min, market, sold end
+	end
 	if type(p) ~= "table" then return nil end
-	local sold = p[3]
-	if type(sold) ~= "number" or sold < 0 then sold = nil else sold = sold / 10 end
 	return p[1], p[2], sold
+end
+
+-- Whether the prices shown come from the player's own scan.
+function ns.PriceFromScan(itemID)
+	return ns.Scan ~= nil and ns.Scan.Price(itemID) ~= nil
 end
 
 local function money(copper)
@@ -115,8 +129,9 @@ local function addLines(tooltip, itemID, link)
 	if link and ns.Fit then gain, changes, role = ns.Fit(link) end
 	if not min and not gain and not (ns.EventFor and ns.EventFor(itemID)) then return end
 	local d = appData() or {}
+	local scanned = ns.PriceFromScan(itemID)
 	tooltip:AddLine(" ")
-	tooltip:AddDoubleLine("|cffd9b866Azeroth Capital|r", "|cff888888" .. ageText(d.generated) .. "|r")
+	tooltip:AddDoubleLine("|cffd9b866Azeroth Capital|r", "|cff888888" .. (scanned and ns.Scan.AgeText() or ageText(d.generated)) .. "|r")
 	if gain then fitLines(tooltip, gain, changes or {}, role) end
 	planLines(tooltip, itemID)
 	-- A coming event that moves this item.
@@ -133,7 +148,9 @@ local function addLines(tooltip, itemID, link)
 		if sold then
 			tooltip:AddDoubleLine(ns.T("Venduti al giorno", "Sold per day"), string.format("%.1f", sold), 1, 1, 1, 1, 1, 1)
 		end
-		if d.attribution and d.attribution ~= "" then
+		if scanned then
+			tooltip:AddLine("|cff666666" .. ns.T("Dati: la tua scansione in gioco", "Data: your in-game scan") .. "|r")
+		elseif d.attribution and d.attribution ~= "" then
 			tooltip:AddLine("|cff666666" .. d.attribution .. "|r")
 		end
 	end

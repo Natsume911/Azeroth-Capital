@@ -11,6 +11,7 @@ Every auction house action stays **one click of yours**: the addon never buys, p
 - **Auctionator shopping lists**: with Auctionator installed, your plan becomes the lists *Azeroth Capital · Shopping* and *Azeroth Capital · Bargains*, each line with the quantity still to buy and a price ceiling, so Auctionator only shows listings worth buying.
 - **Purchases tracked**: everything you buy at the auction house, with any window, is recorded and leaves the list.
 - **The plan in tooltips**: materials show how many are still to buy and the most to pay; your crafted goods show the price to sell at and the floor not to go below.
+- **Full auction house scan** (`/ac scan`, about every 15 minutes): current prices of the house you stand at, Blackwater included, used at once in tooltips and the terminal.
 - **The terminal** (`/ac`): one in-game window with *Today* (your cycle, the plan's expected profit, bargains, stock, the next event), *Market* (search any item: prices, sales a day, a week of prices as a chart, what your plan says about it; the market's move and most traded items), *Production* (crafts and shopping list) and *Sell* (what to post and at what price, undercut auctions).
 - **Next step panel**: a small, movable panel that tells you what to do now: materials still to buy (and the most they cost), mail to collect, the best craft your bags allow, items to post, the next event, and the gold this session made.
 - **One key for the whole cycle**: bind *Next step* (Options → Keybindings → AddOns → Azeroth Capital) and each press does the next action where you are: buy the next shopping line in one purchase within its price ceiling, confirm, craft the next planned batch, collect the mail, buy merchant reagents. One press, one action, as Blizzard's add-on rules require. Macro: `/click AzerothCapitalNextButton`.
@@ -34,6 +35,7 @@ Without the desktop app the addon still records your data, collects mail and che
 |---|---|
 | `/ac` | Open or close the terminal |
 | `/ac help` | Help |
+| `/ac scan` | Full auction house scan |
 | `/ac status` | What the addon knows: app data, lists, character |
 | `/ac ah` | Show or hide the auction panel |
 | `/ac hud` | Show or hide the Next step panel |
