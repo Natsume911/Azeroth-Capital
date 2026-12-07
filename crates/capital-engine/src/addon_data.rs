@@ -156,9 +156,19 @@ pub struct AddonPayload {
     /// Lists by character (the top-level ones are the default character's,
     /// for older addons).
     pub characters: Vec<CharacterLists>,
-    /// Coming game events (raid openings): when, and what, in the app's
-    /// language. The addon reminds them at login.
-    pub events: Vec<(Timestamp, String)>,
+    /// Coming game events (raid openings): the addon reminds them at login
+    /// and marks the items they move in tooltips.
+    pub events: Vec<EventLine>,
+}
+
+/// A coming event for the addon.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EventLine {
+    pub at: Timestamp,
+    /// In the app's language.
+    pub title: String,
+    /// Items it moves: +1 rising, -1 falling.
+    pub items: Vec<(u32, i8)>,
 }
 
 /// Days of sales a post queue line may hold.
@@ -277,8 +287,12 @@ pub fn render(p: &AddonPayload) -> String {
         s.push_str("\t\t\t},\n\t\t},\n");
     }
     s.push_str("\t},\n\tevents = {\n");
-    for (at, title) in p.events.iter().take(10) {
-        let _ = writeln!(s, "\t\t{{ at = {at}, title = {} }},", lua_string(title));
+    for e in p.events.iter().take(10) {
+        let _ = write!(s, "\t\t{{ at = {}, title = {}, items = {{", e.at, lua_string(&e.title));
+        for (id, dir) in e.items.iter().take(60) {
+            let _ = write!(s, " [{id}] = {dir},");
+        }
+        s.push_str(" } },\n");
     }
     s.push_str("\t},\n\tnotices = {\n");
     for n in &p.notices {
@@ -349,8 +363,21 @@ impl Engine {
             self.db().characters()?.into_iter().filter(|c| !c.profile_only() && c.trades_in(market)).take(MAX_LIST_CHARACTERS).collect();
         let plans: Vec<Option<ProductionPlan>> = players.iter().map(|c| self.addon_plan(market, Some(&c.id)).ok()).collect();
         let sheets: Vec<Option<crate::sheet::CharacterSheet>> = players.iter().map(|c| self.character_sheet(market, Some(&c.id), None, None, now).ok().flatten()).collect();
-        let events: Vec<(Timestamp, String)> =
-            self.upcoming_events(market, now).unwrap_or_default().into_iter().filter(|e| e.kind == "raid" && e.starts_at > now).map(|e| (e.starts_at, e.title)).collect();
+        let events: Vec<EventLine> = self
+            .upcoming_events(market, now)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|e| e.kind == "raid" && e.starts_at > now - 2 * 86_400)
+            .map(|e| EventLine {
+                at: e.starts_at,
+                title: e.title,
+                items: e
+                    .items
+                    .iter()
+                    .filter_map(|i| Some((i.item_id?, if i.expect == crate::events::Expect::Up { 1 } else { -1 })))
+                    .collect(),
+            })
+            .collect();
         let basis = self.db().setting(BASIS_KEY)?.and_then(|v| v.parse::<Timestamp>().ok());
         let trading = self.trading(market, None, now).ok();
         let routes: Vec<RoutePlan> = zones.iter().filter_map(|z| self.route(z, None).ok()).filter(|r| !r.points.is_empty()).collect();
@@ -551,7 +578,7 @@ mod tests {
                 weights: vec![("AGILITY".into(), 1.0), ("STAMINA".into(), 0.6), ("bad key".into(), 9.0)],
                 want: vec![4368, 15210],
             }],
-            events: vec![(1_796_857_200, "Raids \"open\"".into())],
+            events: vec![EventLine { at: 1_796_857_200, title: "Raids \"open\"".into(), items: vec![(13468, 1), (12360, -1)] }],
         };
         let text = render(&payload);
         let vars = capital_savedvars::lua::parse_file(&text).unwrap();
@@ -571,6 +598,8 @@ mod tests {
         assert_eq!(mine.get("want").unwrap().as_table().unwrap().len(), 2);
         let ev = t.get("events").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
         assert_eq!((ev.get("at").unwrap().as_i64(), ev.get("title").unwrap().as_str()), (Some(1_796_857_200), Some("Raids \"open\"")));
+        let items = ev.get("items").unwrap().as_table().unwrap();
+        assert_eq!((items.get_index(13468).unwrap().as_i64(), items.get_index(12360).unwrap().as_i64()), (Some(1), Some(-1)));
         let prices = t.get("prices").unwrap().as_table().unwrap();
         let p = prices.get_index(2447).unwrap().as_table().unwrap();
         assert_eq!(p.get_index(3).unwrap().as_i64(), Some(33));

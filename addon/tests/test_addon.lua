@@ -196,6 +196,11 @@ AzerothCapitalAppData.events = { { at = mock.now + 2 * 86400 + 11 * 3600 + 60, t
 check(ns.NextEvent() == "Raids open: tra 2 g 11 h.", "the next event and when: " .. tostring(ns.NextEvent()))
 AzerothCapitalAppData.events = { { at = mock.now + 9 * 86400, title = "Later" } }
 check(ns.NextEvent() == nil, "nothing beyond four days")
+-- The items an event moves, in their tooltip.
+AzerothCapitalAppData.events = { { at = mock.now + 2 * 86400 + 11 * 3600 + 60, title = "Raids open", items = { [2447] = 1 } } }
+local ev = mock.newTooltip()
+mock.tooltipHooks[1](ev, { id = 2447 })
+check(table.concat(ev.lines, "\n"):find("Evento | domanda in salita · tra 2 g 11 h", 1, true) ~= nil, "the event in the tooltip: " .. table.concat(ev.lines, " / "))
 AzerothCapitalAppData.events = nil
 -- The plan in the tooltip: what is still to buy, the price to sell at.
 AzerothCapitalAppData.shopping[#AzerothCapitalAppData.shopping + 1] = { i = 2447, n = 12, cost = 1200, max = 110, vendor = false, name = "Peacebloom" }

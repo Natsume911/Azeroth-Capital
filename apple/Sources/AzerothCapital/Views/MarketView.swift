@@ -162,12 +162,16 @@ struct ItemDetailView: View {
     @State private var horizon = "7d"
     @State private var alertBelow: Int64?
     @State private var alertAbove: Int64?
+    /// A coming event that moves this item, and how.
+    @State private var event: GameEventInfo?
+    @State private var eventItem: EventItemInfo?
 
     var body: some View {
         ScrollView {
             if let d = detail {
                 VStack(alignment: .leading, spacing: 14) {
                     header(d)
+                    if let e = event, let i = eventItem { eventNote(e, i) }
                     chart(d)
                     if let f = (horizon == "24h" ? d.forecast24h : d.forecast7d) { forecastSummary(f) }
                     if !refs.isEmpty { referencesPanel }
@@ -197,6 +201,23 @@ struct ItemDetailView: View {
         refs = await model.call { try $0.priceReferences(market: market, itemId: id) } ?? []
         alertBelow = detail?.alertBelow
         alertAbove = detail?.alertAbove
+        let events = await model.call { try $0.upcomingEvents(market: market) } ?? []
+        event = events.first { e in e.items.contains { $0.itemId == id } }
+        eventItem = event?.items.first { $0.itemId == id }
+    }
+
+    private func eventNote(_ e: GameEventInfo, _ i: EventItemInfo) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "flag.2.crossed.fill").foregroundStyle(Color.gold)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(e.title + " · " + DashboardView.countdown(e.startsAt)).font(.callout.weight(.semibold))
+                Text((i.expect == "up" ? L("Domanda in salita", "Demand rising") : L("Prezzo in calo", "Price falling")) + ": " + i.why)
+                    .font(.caption).foregroundStyle(i.expect == "up" ? Color.profit : Color.loss)
+            }
+            Spacer()
+        }
+        .padding(10)
+        .background(Color.gold.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func header(_ d: ItemDetail) -> some View {

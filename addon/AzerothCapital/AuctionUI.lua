@@ -270,15 +270,28 @@ function ns.NextEvent()
 		end
 	end
 	if not best then return nil end
-	local left = best.at - now
+	return ns.Plain(best.title) .. ": " .. ns.Until(best.at) .. "."
+end
+
+-- "tra 2 g 11 h" / "in 2 d 11 h", or "in corso" once started.
+function ns.Until(at)
+	local left = at - ns.Now()
+	if left <= 0 then return ns.T("in corso", "under way") end
 	local days, hours, minutes = math.floor(left / 86400), math.floor(left % 86400 / 3600), math.floor(left % 3600 / 60)
-	local when
-	if days > 0 then
-		when = string.format(ns.T("tra %d g %d h", "in %d d %d h"), days, hours)
-	elseif hours > 0 then
-		when = string.format(ns.T("tra %d h %d min", "in %d h %d min"), hours, minutes)
-	else
-		when = string.format(ns.T("tra %d min", "in %d min"), minutes)
+	if days > 0 then return string.format(ns.T("tra %d g %d h", "in %d d %d h"), days, hours) end
+	if hours > 0 then return string.format(ns.T("tra %d h %d min", "in %d h %d min"), hours, minutes) end
+	return string.format(ns.T("tra %d min", "in %d min"), minutes)
+end
+
+-- What a coming event (within two weeks, or started in the last two days)
+-- does to `itemID`: 1 rising, -1 falling, with the event.
+function ns.EventFor(itemID)
+	local d = ns.AppData()
+	local now = ns.Now()
+	for _, e in ipairs(d and d.events or {}) do
+		local at = tonumber(e.at)
+		local dir = type(e.items) == "table" and tonumber(e.items[itemID])
+		if at and dir and at > now - 2 * 86400 and at - now <= 14 * 86400 then return dir, e end
 	end
-	return ns.Plain(best.title) .. ": " .. when .. "."
+	return nil
 end

@@ -109,12 +109,20 @@ local function addLines(tooltip, itemID, link)
 	if link and ns.LearnStats then ns.LearnStats(link) end
 	local gain, changes, role
 	if link and ns.Fit then gain, changes, role = ns.Fit(link) end
-	if not min and not gain then return end
+	if not min and not gain and not (ns.EventFor and ns.EventFor(itemID)) then return end
 	local d = appData() or {}
 	tooltip:AddLine(" ")
 	tooltip:AddDoubleLine("|cffd9b866Azeroth Capital|r", "|cff888888" .. ageText(d.generated) .. "|r")
 	if gain then fitLines(tooltip, gain, changes or {}, role) end
 	planLines(tooltip, itemID)
+	-- A coming event that moves this item.
+	local dir, event
+	if ns.EventFor then dir, event = ns.EventFor(itemID) end
+	if dir and event then
+		local what = dir > 0 and ns.T("domanda in salita", "demand rising") or ns.T("prezzo in calo", "price falling")
+		tooltip:AddDoubleLine(ns.T("Evento", "Event"), what .. " · " .. ns.Until(tonumber(event.at)), 1, 0.82, 0, dir > 0 and 0.3 or 1, dir > 0 and 1 or 0.35, dir > 0 and 0.3 or 0.35)
+		tooltip:AddLine("|cff888888" .. ns.Plain(event.title) .. "|r")
+	end
 	if min then
 		tooltip:AddDoubleLine(ns.T("Valore di mercato", "Market value"), money(market), 1, 1, 1, 1, 1, 1)
 		tooltip:AddDoubleLine(ns.T("Prezzo minimo", "Min buyout"), money(min), 1, 1, 1, 1, 1, 1)
