@@ -723,6 +723,53 @@ do
 	HasNewMail, C_Item.GetItemCount = nil, count
 end
 
+-- ------------------------------------------------------------- terminal
+do
+	local T = ns.Terminal
+	local saved, count = AzerothCapitalAppData, C_Item.GetItemCount
+	C_Item.GetItemCount = function(id) return ({ [765] = 7 })[id] or 0 end
+	AzerothCapitalAppData = {
+		version = 2, generated = mock.now - 2 * 3600, basis = mock.now + 1, market = "eu/normal/alliance", attribution = "Data by Umbral Market",
+		prices = { [2447] = { 95, 100, 2500 }, [765] = { 50, 60, 120 } },
+		shopping = { { i = 2447, n = 30, cost = 3000, max = 110, vendor = false, name = "Peacebloom" } },
+		crafts = { { spell = 2330, n = 5, profit = 300, name = "Minor Healing Potion" } },
+		posts = { { i = 765, n = 7, min = 40, normal = 60, max = 90, name = "Silverleaf" } },
+		deals = { { i = 4368, n = 1, max = 1000, sell = 1800, name = "Flying Tiger Goggles" } },
+		notices = { { kind = "undercut", i = 118, text = "Minor Healing Potion: superata da 40s" } },
+		plan = { profit = 4321, cash = 3300 },
+		routes = {},
+		terminal = {
+			trend = { up = 3, down = 2, flat = 9, index = -1.5 },
+			movers = { { i = 2447, name = "Peacebloom", pct = 12.5, mv = 100 } },
+			best = { { i = 765, name = "Silverleaf", day = 7200 } },
+			history = { [2447] = { 80, 90, 100 } },
+			stock = { { i = 765, n = 7, action = "sell", value = 380, name = "Silverleaf", text = "Vendila all'asta: se ne va in 1 giorni." } },
+		},
+	}
+	ns.Command("")
+	check(AzerothCapitalTerminal and AzerothCapitalTerminal:IsShown() and T.tab == "today", "/ac opens the terminal on Today")
+	local c = T.Cycle()
+	check(c.buy == 1 and c.cost == 3300 and c.profit == 4321 and c.cash == 3300 and c.posts == 1 and #c.crafts == 1, "the cycle: one line to buy, the plan's totals, one item to post, one craft")
+	check(T.Find("2447") == 2447 and T.Find("Peacebloom") == 2447 and T.Find("peace") == 2447 and T.Find("silver") == 765, "search by ID, whole name or part of it")
+	check(T.Find("nothing like it") == nil and T.Find("") == nil, "nothing found says nothing")
+	local item = T.Item(2447)
+	check(item.market == 100 and item.change24 == 12.5 and math.abs(item.change7 - 25) < 1e-9, "item: prices, 24 h and 7-day change")
+	check(item.notes[1] and item.notes[1]:find("compra 30", 1, true) ~= nil, "item: what the plan says about it")
+	check(T.Item(765).notes[1]:find("Da vendere", 1, true) ~= nil, "item: the price to sell it at")
+	local bars = T.Bars({ 100, 110, 120 })
+	check(math.abs(bars[1] - 0.12) < 1e-9 and math.abs(bars[3] - 1) < 1e-9, "chart bars from the lowest to the highest price")
+	T.ShowItem(2447)
+	check(T.tab == "market" and T.panes.market.name:GetText() == T.Name(2447), "clicking an item opens it in the Market tab")
+	for _, tab in ipairs({ "production", "sell", "today", "market" }) do T.Select(tab) end
+	check(T.Footer():find("2 h fa", 1, true) ~= nil and T.Footer():find("Umbral", 1, true) ~= nil, "the footer says how old the app's data is, and its source")
+	AzerothCapitalAppData = nil
+	check(T.Footer():find("Nessun dato", 1, true) ~= nil, "without the app: how to get data")
+	AzerothCapitalAppData = saved
+	check(not T.Toggle() and not AzerothCapitalTerminal:IsShown(), "toggled closed")
+	check(#ns.MissingFiles() == 0, "every file loaded, the terminal's included")
+	C_Item.GetItemCount = count
+end
+
 check(#mock.violations == 0, "restricted calls only in clicks, one per click: " .. table.concat(mock.violations, "; "))
 
 io.write(string.format("auction panel tests: %d passed, %d failed\n", passed, failures))

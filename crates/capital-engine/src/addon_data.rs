@@ -128,6 +128,41 @@ pub struct CharacterLists {
     /// Items on sale for this character's slots whose stats the addon is to
     /// read (the app has not seen them yet).
     pub want: Vec<u32>,
+    /// The plan's expected profit and the gold it spends.
+    pub plan_profit: i64,
+    pub plan_cash: i64,
+}
+
+/// What the in-game terminal shows beyond the lists: the market's move, its
+/// best sellers, a week of prices for the items the player deals in, and
+/// the advice on everything the characters own.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TerminalData {
+    pub rising: u32,
+    pub falling: u32,
+    pub stable: u32,
+    /// Turnover-weighted median change of the market over 24 h, percent.
+    pub index_24h: Option<f64>,
+    /// (item, name, change over 24 h in percent, market value)
+    pub movers: Vec<(u32, String, f64, i64)>,
+    /// (item, name, gold traded a day: market value × sold per day)
+    pub best_sellers: Vec<(u32, String, i64)>,
+    /// A week of market values (oldest first, at most 28 points).
+    pub history: Vec<(u32, Vec<i64>)>,
+    pub stock: Vec<StockLine>,
+}
+
+/// One piece of stock advice for the terminal, its sentence already in the
+/// app's language.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StockLine {
+    pub item_id: u32,
+    pub name: String,
+    pub quantity: u64,
+    /// `craft`, `sell`, `vendor` or `keep`.
+    pub action: String,
+    pub text: String,
+    pub value: i64,
 }
 
 /// Characters with lists of their own in one export.
@@ -159,6 +194,7 @@ pub struct AddonPayload {
     /// Coming game events (raid openings): the addon reminds them at login
     /// and marks the items they move in tooltips.
     pub events: Vec<EventLine>,
+    pub terminal: TerminalData,
 }
 
 /// A coming event for the addon.
@@ -169,6 +205,17 @@ pub struct EventLine {
     pub title: String,
     /// Items it moves: +1 rising, -1 falling.
     pub items: Vec<(u32, i8)>,
+}
+
+/// Items the terminal gets a week of prices for.
+const MAX_HISTORY_ITEMS: usize = 250;
+
+/// A finite number for Lua, or `nil`.
+fn lua_number(v: Option<f64>) -> String {
+    match v.filter(|x| x.is_finite()) {
+        Some(x) => format!("{:.2}", x),
+        None => "nil".into(),
+    }
 }
 
 /// Days of sales a post queue line may hold.
@@ -275,7 +322,8 @@ pub fn render(p: &AddonPayload) -> String {
         for id in c.want.iter().take(200) {
             let _ = write!(s, " {id},");
         }
-        s.push_str(" },\n\t\t},\n");
+        let _ = writeln!(s, " }},\n\t\t\tplan = {{ profit = {}, cash = {} }},", c.plan_profit, c.plan_cash);
+        s.push_str("\t\t},\n");
     }
     s.push_str("\t},\n\troutes = {\n");
     for r in &p.routes {
@@ -294,6 +342,39 @@ pub fn render(p: &AddonPayload) -> String {
         }
         s.push_str(" } },\n");
     }
+    // The in-game terminal.
+    let t = &p.terminal;
+    let _ = writeln!(s, "\t}},\n\tterminal = {{\n\t\ttrend = {{ up = {}, down = {}, flat = {}, index = {} }},", t.rising, t.falling, t.stable, lua_number(t.index_24h));
+    s.push_str("\t\tmovers = {\n");
+    for (id, name, change, mv) in t.movers.iter().take(20) {
+        let _ = writeln!(s, "\t\t\t{{ i = {id}, name = {}, pct = {}, mv = {mv} }},", lua_string(name), lua_number(Some(*change)));
+    }
+    s.push_str("\t\t},\n\t\tbest = {\n");
+    for (id, name, gold) in t.best_sellers.iter().take(10) {
+        let _ = writeln!(s, "\t\t\t{{ i = {id}, name = {}, day = {gold} }},", lua_string(name));
+    }
+    s.push_str("\t\t},\n\t\thistory = {\n");
+    for (id, values) in t.history.iter().take(MAX_HISTORY_ITEMS) {
+        let _ = write!(s, "\t\t\t[{id}] = {{");
+        for v in values.iter().take(28) {
+            let _ = write!(s, " {v},");
+        }
+        s.push_str(" },\n");
+    }
+    s.push_str("\t\t},\n\t\tstock = {\n");
+    for l in t.stock.iter().take(25) {
+        let _ = writeln!(
+            s,
+            "\t\t\t{{ i = {}, n = {}, action = {}, value = {}, name = {}, text = {} }},",
+            l.item_id,
+            l.quantity,
+            lua_string(&l.action),
+            l.value,
+            lua_string(&l.name),
+            lua_string(&l.text)
+        );
+    }
+    s.push_str("\t\t},\n");
     s.push_str("\t},\n\tnotices = {\n");
     for n in &p.notices {
         let _ = writeln!(
@@ -382,9 +463,12 @@ impl Engine {
         let trading = self.trading(market, None, now).ok();
         let routes: Vec<RoutePlan> = zones.iter().filter_map(|z| self.route(z, None).ok()).filter(|r| !r.points.is_empty()).collect();
         let notices = self.undercut_notices(market, now).unwrap_or_default();
+        // The terminal's data, before the database guard below (each call
+        // takes it on its own).
+        let terminal = self.terminal_data(market, plan.as_ref(), trading.as_ref(), &players, now).unwrap_or_default();
         let db = self.db();
         let Some((snapshot, book)) = book_for(&db, &settings, market)? else {
-            return Ok(AddonPayload { market: market.id(), generated: now, basis, language: settings.language.clone(), routes, notices, events, ..Default::default() });
+            return Ok(AddonPayload { market: market.id(), generated: now, basis, language: settings.language.clone(), routes, notices, events, terminal, ..Default::default() });
         };
         let mut prices: Vec<(u32, i64, i64, Option<f64>)> =
             book.quotes().filter(|q| q.quantity > 0).map(|q| (q.item_id, q.min_buyout, q.market_value, q.sold_per_day)).collect();
@@ -434,6 +518,8 @@ impl Engine {
                 role: sheet.as_ref().and_then(|s| s.role.clone()),
                 weights: sheet.as_ref().map(|s| s.weights.iter().map(|w| (w.key.clone(), w.value)).collect()).unwrap_or_default(),
                 want: sheet.map(|s| s.wanted).unwrap_or_default(),
+                plan_profit: p.as_ref().map(|p| p.expected_profit).unwrap_or(0),
+                plan_cash: p.as_ref().map(|p| p.cash_needed).unwrap_or(0),
             });
         }
 
@@ -452,7 +538,117 @@ impl Engine {
             notices,
             characters: lists,
             events,
+            terminal,
         })
+    }
+
+    /// The in-game terminal's data: the market's move and best sellers, a
+    /// week of prices for the items the player deals in, and the stock
+    /// advice in the app's language.
+    fn terminal_data(
+        &self,
+        market: &MarketKey,
+        plan: Option<&ProductionPlan>,
+        trading: Option<&crate::analysis::TradingView>,
+        players: &[capital_core::character::Character],
+        now: Timestamp,
+    ) -> Result<TerminalData> {
+        let settings = self.settings()?;
+        let mut t = TerminalData::default();
+        if let Ok(trend) = self.market_trend(market, now) {
+            t.rising = trend.rising;
+            t.falling = trend.falling;
+            t.stable = trend.stable;
+            t.index_24h = trend.index_change_24h;
+            t.movers = trend.gainers.iter().chain(trend.losers.iter()).map(|m| (m.item_id, m.name.clone(), m.change_24h, m.market_value)).collect();
+        }
+        let table = self.market_table_filtered(market, "", &crate::views::MarketFilter::default(), crate::views::MarketSort::Turnover, 60, now)?;
+        t.best_sellers = table
+            .rows
+            .iter()
+            .take(10)
+            .map(|r| (r.item_id, r.name.clone(), (r.market_value as f64 * r.sold_per_day.unwrap_or(0.0)).round() as i64))
+            .collect();
+        let stock = self.stock_advice(market, now).unwrap_or_default();
+        t.stock = stock.iter().filter(|a| a.action != "keep").take(25).map(|a| StockLine {
+            item_id: a.item_id,
+            name: a.name.clone(),
+            quantity: a.quantity,
+            action: a.action.clone(),
+            text: stock_text(&settings, a),
+            value: a.value,
+        }).collect();
+
+        // A week of prices: the best sellers' from the table, then every
+        // item the player deals in (plan, bargains, stock, bags, movers).
+        let mut seen = std::collections::HashSet::new();
+        for r in &table.rows {
+            if r.sparkline.len() >= 2 && seen.insert(r.item_id) {
+                t.history.push((r.item_id, r.sparkline.clone()));
+            }
+        }
+        let mut wanted: Vec<u32> = Vec::new();
+        if let Some(p) = plan {
+            wanted.extend(p.shopping.iter().map(|l| l.item_id));
+            wanted.extend(p.crafts.iter().map(|c| c.product_id));
+        }
+        if let Some(tr) = trading {
+            wanted.extend(tr.flips.iter().map(|f| f.item_id));
+            wanted.extend(tr.vendor_flips.iter().map(|f| f.item_id));
+        }
+        wanted.extend(stock.iter().map(|a| a.item_id));
+        wanted.extend(t.movers.iter().map(|m| m.0));
+        for c in players {
+            wanted.extend(c.stock(&[capital_core::character::Location::Bags, capital_core::character::Location::Auctions]).into_keys());
+        }
+        for id in wanted {
+            if t.history.len() >= MAX_HISTORY_ITEMS {
+                break;
+            }
+            if !seen.insert(id) {
+                continue;
+            }
+            let rows = self.db().history(market, id, now - 7 * 86_400)?;
+            let week = week_of(&rows, now);
+            if week.len() >= 2 {
+                t.history.push((id, week));
+            }
+        }
+        Ok(t)
+    }
+}
+
+/// A week of market values in 28 six-hour steps (the last value of each
+/// step; steps without a value are skipped).
+fn week_of(rows: &[capital_store::HistoryRow], now: Timestamp) -> Vec<i64> {
+    let start = now - 7 * 86_400;
+    let mut steps: Vec<Option<i64>> = vec![None; 28];
+    for r in rows.iter().filter(|r| r.at >= start && r.market_value > 0) {
+        let i = (((r.at - start) / (6 * 3_600)) as usize).min(27);
+        steps[i] = Some(r.market_value);
+    }
+    steps.into_iter().flatten().collect()
+}
+
+/// One sentence of stock advice in the app's language.
+fn stock_text(settings: &crate::Settings, a: &crate::stock::StockAdvice) -> String {
+    use capital_core::money::format_money;
+    use crate::analysis::tr;
+    match a.action.as_str() {
+        "craft" => match &a.craft {
+            Some(c) => tr(
+                settings,
+                &format!("Crea {}× {} con {}: +{} rispetto a vendere.", c.crafts, c.recipe, c.crafter, format_money(c.total_gain)),
+                &format!("Craft {}× {} with {}: +{} over selling.", c.crafts, c.recipe, c.crafter, format_money(c.total_gain)),
+            ),
+            None => tr(settings, "Creala.", "Craft it."),
+        },
+        "sell" => {
+            let days = a.days_to_sell.map(|d| if d < 1.0 { tr(settings, "meno di un giorno", "under a day") } else { tr(settings, &format!("{:.0} giorni", d), &format!("{:.0} days", d)) }).unwrap_or_default();
+            tr(settings, &format!("Vendila all'asta: se ne va in {days}."), &format!("Sell it at auction: it goes in {days}."))
+        }
+        "vendor" => tr(settings, &format!("Il mercante paga di più: {}.", format_money(a.value)), &format!("A vendor pays more: {}.", format_money(a.value))),
+        _ => tr(settings, "Tienila.", "Keep it."),
     }
 }
 
@@ -600,8 +796,20 @@ mod tests {
                 role: Some("agility".into()),
                 weights: vec![("AGILITY".into(), 1.0), ("STAMINA".into(), 0.6), ("bad key".into(), 9.0)],
                 want: vec![4368, 15210],
+                plan_profit: 1234,
+                plan_cash: 99,
             }],
             events: vec![EventLine { at: 1_796_857_200, title: "Raids \"open\"".into(), items: vec![(13468, 1), (12360, -1)] }],
+            terminal: TerminalData {
+                rising: 3,
+                falling: 2,
+                stable: 9,
+                index_24h: Some(-1.5),
+                movers: vec![(5, "Up\"x".into(), 12.5, 300)],
+                best_sellers: vec![(6, "Best".into(), 50_000)],
+                history: vec![(5, vec![100, 110, 120])],
+                stock: vec![StockLine { item_id: 7, name: "Herb".into(), quantity: 40, action: "sell".into(), text: "Sell it\n]]".into(), value: 900 }],
+            },
         };
         let text = render(&payload);
         let vars = capital_savedvars::lua::parse_file(&text).unwrap();
@@ -619,6 +827,17 @@ mod tests {
         assert_eq!(w.get("STAMINA").and_then(|v| v.as_f64()), Some(0.6));
         assert_eq!(w.len(), 2, "only stat names go into the file");
         assert_eq!(mine.get("want").unwrap().as_table().unwrap().len(), 2);
+        let plan = mine.get("plan").unwrap().as_table().unwrap();
+        assert_eq!((plan.get("profit").unwrap().as_i64(), plan.get("cash").unwrap().as_i64()), (Some(1234), Some(99)));
+        // The terminal: trend, movers, best sellers, a week of prices, stock.
+        let term = t.get("terminal").unwrap().as_table().unwrap();
+        let trend = term.get("trend").unwrap().as_table().unwrap();
+        assert_eq!((trend.get("up").unwrap().as_i64(), trend.get("index").unwrap().as_f64()), (Some(3), Some(-1.5)));
+        let mover = term.get("movers").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
+        assert_eq!((mover.get("name").unwrap().as_str(), mover.get("pct").unwrap().as_f64()), (Some("Up\"x"), Some(12.5)));
+        assert_eq!(term.get("history").unwrap().as_table().unwrap().get_index(5).unwrap().as_table().unwrap().len(), 3);
+        let stock = term.get("stock").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
+        assert_eq!((stock.get("action").unwrap().as_str(), stock.get("text").unwrap().as_str()), (Some("sell"), Some("Sell it\n]]")));
         let ev = t.get("events").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
         assert_eq!((ev.get("at").unwrap().as_i64(), ev.get("title").unwrap().as_str()), (Some(1_796_857_200), Some("Raids \"open\"")));
         let items = ev.get("items").unwrap().as_table().unwrap();

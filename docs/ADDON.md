@@ -28,6 +28,19 @@ Data reaches the app **after `/reload` or logout**: the game decides when to wri
 
 **Points in the tooltip.** When you hover over a piece of gear (in your bags, in loot, at the auction house, Auctionator results included), the tooltip shows *For you (role): +N points*, that is, how much it is worth compared with the piece you wear in that slot, with the stats that change underneath. The stat weights and the role come from the app (the **Character** page, where you can change role); without data from the app the line does not appear.
 
+## The terminal
+
+`/ac` (or a key: **Options → Keybindings → AddOns → Azeroth Capital → Open or close the terminal**) opens one window with what the app worked out, so nothing needs the desktop while you play. Escape closes it.
+
+| Tab | What it shows |
+|---|---|
+| **Today** | your cycle: the plan's expected profit and the gold it spends, the gold this session made, what is left to buy, craft and post; today's bargains; what to do with your stock; the next event |
+| **Market** | any item, searched by name or ID (or clicked in another tab): lowest price, market value, sales a day, a week of prices as a chart, the 24-hour and 7-day change, and what your plan, bargains and stock say about it; the market's move today (rising, falling, flat) and its most traded items |
+| **Production** | the planned crafts still to make, with their profit; the shopping list, with what is already bought |
+| **Sell** | what your bags can post, at the app's price and never below its floor; undercut auctions |
+
+The footer says how old the app's data is (red after 12 hours) and its source.
+
 ## Next step panel
 
 A small panel (top right, drag it where you like) says what to do now in the plan's cycle, in order:
@@ -95,7 +108,8 @@ Three helpers appear next to the game's windows, only when they are needed. Each
 
 | Command | Effect |
 |---|---|
-| `/ac` | help |
+| `/ac` | the terminal on/off |
+| `/ac help` | help |
 | `/ac status` | what has been recorded and when, data received from the app |
 | `/ac price <link or ID>` | minimum, market value and sales/day from the app |
 | `/ac shop` | shopping list of the production plan, with how much you already have |

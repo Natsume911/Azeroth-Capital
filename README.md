@@ -65,6 +65,7 @@ The app opens on **Today**: what to do now to make gold, in plain words. *Your c
 
   Every action is a click of yours, within a spending limit: the plan's budget, counting every purchase since the app's last export (a reload does not reset it). Every auction house purchase is recorded, whichever window made it (this panel, Auctionator or the game's own), and purchases still on their way in the mail already count as yours, so no list buys twice.
 - **With Auctionator**: the app's lists become Auctionator shopping lists (*Azeroth Capital · Shopping* and *Azeroth Capital · Bargains*), with quantity and price ceiling. Our panel stays closed (`/ac ah` opens it).
+- **The terminal in game** (`/ac`): one window with four tabs. *Today*: your cycle (buy, craft, sell) with the plan's expected profit, today's bargains, your stock and the next event. *Market*: search any item by name or ID for its prices, sales a day, a week of prices as a chart and what your plan says about it, plus the market's move and its most traded items. *Production*: what is left to craft and to buy. *Sell*: what your bags can post and at what price, and undercut auctions. The numbers are the app's; nothing needs the desktop while you play.
 - **Next step panel**: what to do now in the cycle (buy, collect the mail, craft, sell), the gold this session made and the next event; it follows bags, money and mail as you play (`/ac hud`).
 - **One key for the next step** (Options → Keybindings → AddOns): each press does one action where you are. At the auction house it buys the plan line by line (a whole line per purchase, about two presses per material), at the profession window it crafts a whole planned batch, at the mailbox, merchant and bank it runs their errand. Every press is one action of yours, as Blizzard requires; `/click AzerothCapitalNextButton` for macros.
 - **Craft queue** beside the profession window, one click per batch.
@@ -159,6 +160,8 @@ Just want to look around? Settings → *Demo mode (fictional data)* (a made-up m
 ## Addon
 
 ```
+/ac                   the terminal (Today, Market, Production, Sell)
+/ac help              all commands
 /ac status            what has been recorded
 /ac price <item>      prices from the app
 /ac shop              shopping list

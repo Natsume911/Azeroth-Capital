@@ -2,4 +2,7 @@
 	<Binding name="AZEROTHCAPITAL_NEXT" header="AZEROTHCAPITAL" category="ADDONS">
 		AzerothCapital_Next()
 	</Binding>
+	<Binding name="AZEROTHCAPITAL_TERMINAL" category="ADDONS">
+		AzerothCapital_Terminal()
+	</Binding>
 </Bindings>

@@ -6,6 +6,8 @@ local RULESETS = { auto = true, normal = true, pvp = true, rp = true, ["rp-pvp"]
 
 local function help()
 	ns.Print(ns.T("comandi:", "commands:"))
+	print("  /ac — " .. ns.T("apre o chiude il terminale (Oggi, Mercato, Produzione, Vendi)", "opens or closes the terminal (Today, Market, Production, Sell)"))
+	print("  /ac help — " .. ns.T("questo elenco", "this list"))
 	print("  /ac status — " .. ns.T("cosa è stato registrato", "what has been recorded"))
 	print("  /ac price <item> — " .. ns.T("prezzi dall'app", "prices from the app"))
 	print("  /ac shop — " .. ns.T("lista della spesa del piano di produzione", "shopping list of the production plan"))
@@ -96,7 +98,10 @@ local function handler(msg)
 	msg = msg or ""
 	local cmd, rest = msg:match("^%s*(%S*)%s*(.-)%s*$")
 	cmd = (cmd or ""):lower()
-	if cmd == "" or cmd == "help" then
+	if cmd == "" or cmd == "terminal" then
+		-- The terminal: everything the app worked out, in one window.
+		ns.Terminal.Toggle()
+	elseif cmd == "help" then
 		help()
 	elseif cmd == "status" then
 		status()

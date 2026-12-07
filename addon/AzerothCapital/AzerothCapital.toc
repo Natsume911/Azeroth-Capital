@@ -24,5 +24,6 @@ Auctionator.lua
 Crafting.lua
 Errands.lua
 Session.lua
+Terminal.lua
 Selftest.lua
 Commands.lua
