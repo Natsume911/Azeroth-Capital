@@ -1,11 +1,15 @@
 name: Release
 
-# Push a tag like v0.3.1 to build the universal app, the DMG, the addon zip
-# and the Windows companion, and publish them as a GitHub release (the
-# download links of the README and the website point to the latest one).
+# Publish a release (`gh release create v0.3.1 --target main …`) or push a
+# tag like v0.3.1: this builds the universal app, the DMG, the addon zip and
+# the Windows companion and attaches them to the release (the download links
+# of the README and the website point to the latest one). By hand: run it on
+# the tag from the Actions tab.
 on:
   push:
     tags: ["v*"]
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
