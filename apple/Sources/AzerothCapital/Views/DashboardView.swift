@@ -63,7 +63,7 @@ struct DashboardView: View {
     /// What the calendar brings (raid openings, the weekly reset) and the
     /// items each event moves, with their prices now.
     private var eventsPanel: some View {
-        Panel(title: L("Prossimi eventi", "Coming up")) {
+        Panel(title: L("Eventi", "Events")) {
             VStack(alignment: .leading, spacing: 14) {
                 ForEach(events, id: \.id) { e in
                     VStack(alignment: .leading, spacing: 6) {
@@ -76,6 +76,9 @@ struct DashboardView: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Text(e.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        if let m = Self.measured(e) {
+                            Text(m).font(.caption.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                        }
                         if !e.items.isEmpty {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 10, alignment: .leading)], alignment: .leading, spacing: 4) {
                                 ForEach(Array(e.items.enumerated()), id: \.offset) { _, i in eventItem(i) }
@@ -98,7 +101,11 @@ struct DashboardView: View {
                 }
                 Spacer(minLength: 6)
                 if let v = i.marketValue { Text(coins: v).font(.caption) }
-                if let c = i.change7d {
+                if let c = i.changeRunUp {
+                    Text(Fmt.percent(c)).font(.caption2.monospacedDigit()).foregroundStyle(Color.signed(c))
+                        .help(L("dall'inizio della corsa (2 settimane prima dell'evento)", "since the run-up began (2 weeks before the event)")
+                              + (i.changeSinceStart.map { " · " + L("dall'inizio: ", "since it started: ") + Fmt.percent($0) } ?? ""))
+                } else if let c = i.change7d {
                     Text(Fmt.percent(c)).font(.caption2.monospacedDigit()).foregroundStyle(Color.signed(c)).help(L("ultimi 7 giorni", "last 7 days"))
                 } else if i.itemId == nil {
                     Text(L("non in vendita", "not on sale")).font(.caption2).foregroundStyle(.tertiary)
@@ -111,9 +118,22 @@ struct DashboardView: View {
         .help(i.name + " — " + i.why)
     }
 
-    /// `in 2 d 5 h`, `in 3 h`, `now`.
+    /// What the market did, measured on this auction house: the median
+    /// change since the run-up began of the items expected to rise and of
+    /// those expected to fall.
+    static func measured(_ e: GameEventInfo) -> String? {
+        guard e.measuredUp != nil || e.measuredDown != nil else { return nil }
+        let since = Date(timeIntervalSince1970: TimeInterval(e.runUpFrom)).formatted(date: .abbreviated, time: .omitted)
+        var parts: [String] = []
+        if let u = e.measuredUp { parts.append(L("attesi in salita \(Fmt.percent(u))", "expected to rise \(Fmt.percent(u))")) }
+        if let d = e.measuredDown { parts.append(L("attesi in calo \(Fmt.percent(d))", "expected to fall \(Fmt.percent(d))")) }
+        return L("Misurato su questa casa d'aste dal \(since) (mediana): ", "Measured on this auction house since \(since) (median): ") + parts.joined(separator: ", ") + "."
+    }
+
+    /// `in 2 d 5 h`, `in 3 h`, `started 2 d ago`.
     static func countdown(_ at: Int64) -> String {
         let left = at - Int64(Date().timeIntervalSince1970)
+        if left <= -86_400 { return L("iniziato da \(-left / 86_400) g", "started \(-left / 86_400) d ago") }
         if left <= 0 { return L("in corso", "under way") }
         let days = left / 86_400, hours = (left % 86_400) / 3_600, minutes = (left % 3_600) / 60
         if days > 0 { return L("tra \(days) g \(hours) h", "in \(days) d \(hours) h") }

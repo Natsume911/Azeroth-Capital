@@ -663,8 +663,9 @@ impl AzerothEngine {
         Ok(Portfolio::from(&self.inner.portfolio(now())?))
     }
 
-    /// Events from two days ago to three weeks ahead (raid openings, the
-    /// next weekly reset), with the prices of the items they move.
+    /// Events from two weeks ago to three weeks ahead (raid openings, the
+    /// next weekly reset), with the prices of the items they move and what
+    /// they were measured to do.
     pub fn upcoming_events(&self, market: MarketId) -> Result<Vec<GameEventInfo>> {
         Ok(self.inner.upcoming_events(&market_key(&market)?, now())?.into_iter().map(Into::into).collect())
     }

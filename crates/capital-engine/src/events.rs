@@ -14,9 +14,13 @@ use crate::{Engine, Result};
 
 const DAY: Timestamp = 86_400;
 const WEEK: Timestamp = 7 * DAY;
-/// Events this far ahead are listed (and those started this recently).
+/// Events this far ahead are listed, and those started this recently (with
+/// what they were measured to do).
 const AHEAD: Timestamp = 21 * DAY;
-const SINCE: Timestamp = 2 * DAY;
+const SINCE: Timestamp = 14 * DAY;
+/// The run-up starts this long before an event: its prices then are the
+/// base its effect is measured from.
+const RUN_UP: Timestamp = 14 * DAY;
 
 /// What an event is expected to do to an item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,6 +109,14 @@ pub struct EventItem {
     /// Percent change over the last 7 days of history (as `change_24h`),
     /// when there is enough of it.
     pub change_7d: Option<f64>,
+    /// Percent change of the market value from the start of the run-up
+    /// (two weeks before the event) to now: what the event did so far,
+    /// measured on this market.
+    #[serde(default)]
+    pub change_run_up: Option<f64>,
+    /// Percent change since the event started, once it has.
+    #[serde(default)]
+    pub change_since_start: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -116,6 +128,36 @@ pub struct GameEvent {
     pub title: String,
     pub detail: String,
     pub items: Vec<EventItem>,
+    /// When the run-up began (the base of `change_run_up`).
+    #[serde(default)]
+    pub run_up_from: Timestamp,
+    /// Median `change_run_up` of the items expected to rise, and of those
+    /// expected to fall: whether the market did what was expected.
+    #[serde(default)]
+    pub measured_up: Option<f64>,
+    #[serde(default)]
+    pub measured_down: Option<f64>,
+}
+
+/// The market value at `at`: the last point at or before it, if no older
+/// than `tolerance`.
+fn value_at(history: &[capital_store::HistoryRow], at: Timestamp, tolerance: Timestamp) -> Option<i64> {
+    history.iter().rev().find(|h| h.at <= at).filter(|h| at - h.at <= tolerance && h.market_value > 0).map(|h| h.market_value)
+}
+
+/// Percent change from `from` to `to`.
+fn change(from: Option<i64>, to: Option<i64>) -> Option<f64> {
+    let (from, to) = (from.filter(|v| *v > 0)?, to?);
+    Some((to - from) as f64 / from as f64 * 100.0)
+}
+
+fn median(mut values: Vec<f64>) -> Option<f64> {
+    if values.is_empty() {
+        return None;
+    }
+    values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let n = values.len();
+    Some(if n % 2 == 1 { values[n / 2] } else { (values[n / 2 - 1] + values[n / 2]) / 2.0 })
 }
 
 /// `2 d 11 h`, `5 h`, in the user's language.
@@ -152,12 +194,13 @@ impl Engine {
         Ok(notes)
     }
 
-    /// Events from two days ago to three weeks ahead, soonest first, with
+    /// Events from two weeks ago to three weeks ahead, soonest first, with
     /// the prices now of the items they move on `market`.
     pub fn upcoming_events(&self, market: &MarketKey, now: Timestamp) -> Result<Vec<GameEvent>> {
         let settings = self.settings()?;
         let mut out = Vec::new();
         for e in EVENTS.iter().filter(|e| e.at >= now - SINCE && e.at <= now + AHEAD) {
+            let run_up_from = e.at - RUN_UP;
             let mut items = Vec::new();
             for w in e.watch {
                 let table = self.market_table_filtered(market, w.name, &MarketFilter::default(), MarketSort::Turnover, 20, now)?;
@@ -166,6 +209,19 @@ impl Engine {
                     let (first, last) = (*r.sparkline.first()?, *r.sparkline.last()?);
                     (r.sparkline.len() >= 4 && first > 0).then(|| (last - first) as f64 / first as f64 * 100.0)
                 });
+                // What it did, from this market's own history: the price at
+                // the start of the run-up (within two days) and at the start.
+                let (mut change_run_up, mut change_since_start) = (None, None);
+                if let Some(r) = &row {
+                    let history = self.db().history(market, r.item_id, run_up_from - 2 * DAY)?;
+                    let now_value = Some(r.market_value);
+                    if now > run_up_from {
+                        change_run_up = change(value_at(&history, run_up_from, 2 * DAY), now_value);
+                    }
+                    if now > e.at {
+                        change_since_start = change(value_at(&history, e.at, DAY), now_value);
+                    }
+                }
                 items.push(EventItem {
                     item_id: row.as_ref().map(|r| r.item_id),
                     name: w.name.to_string(),
@@ -174,14 +230,20 @@ impl Engine {
                     market_value: row.as_ref().map(|r| r.market_value),
                     change_24h: row.as_ref().and_then(|r| r.change_24h),
                     change_7d,
+                    change_run_up,
+                    change_since_start,
                 });
             }
+            let measured = |expect: Expect| median(items.iter().filter(|i| i.expect == expect).filter_map(|i| i.change_run_up).collect());
             out.push(GameEvent {
                 id: e.id.to_string(),
                 kind: "raid".into(),
                 starts_at: e.at,
                 title: tr(&settings, e.title_it, e.title_en),
                 detail: tr(&settings, e.detail_it, e.detail_en),
+                measured_up: measured(Expect::Up),
+                measured_down: measured(Expect::Down),
+                run_up_from,
                 items,
             });
         }
@@ -197,6 +259,9 @@ impl Engine {
                 "Raid lockouts reset: consumable demand for the week comes back after it.",
             ),
             items: Vec::new(),
+            run_up_from: reset,
+            measured_up: None,
+            measured_down: None,
         });
         out.sort_by_key(|e| e.starts_at);
         Ok(out)
@@ -226,6 +291,23 @@ mod tests {
         assert_eq!(duration(&en, 2 * DAY + 11 * 3_600), "2 d 11 h");
         assert_eq!(duration(&en, 5 * 3_600 + 59), "5 h");
         assert_eq!(duration(&en, 3 * DAY), "3 d");
+    }
+
+    #[test]
+    fn effects_are_measured_from_history() {
+        let row = |at, market_value| capital_store::HistoryRow { at, min_buyout: market_value, market_value, quantity: 10 };
+        let start = 1_000 * DAY;
+        let history = vec![row(start - 15 * DAY, 90), row(start - 14 * DAY - 3_600, 100), row(start - 3_600, 150), row(start + DAY, 140)];
+        let base = value_at(&history, start - RUN_UP, 2 * DAY);
+        assert_eq!(base, Some(100), "the last point before the run-up starts");
+        assert_eq!(change(base, Some(130)), Some(30.0));
+        assert_eq!(value_at(&history, start, DAY), Some(150));
+        // History that starts after the run-up began measures nothing.
+        assert_eq!(value_at(&history[2..], start - RUN_UP, 2 * DAY), None);
+        assert_eq!(change(None, Some(1)), None);
+        assert_eq!(median(vec![30.0, -10.0, 50.0]), Some(30.0));
+        assert_eq!(median(vec![10.0, 20.0]), Some(15.0));
+        assert_eq!(median(vec![]), None);
     }
 
     #[test]

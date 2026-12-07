@@ -35,7 +35,7 @@ The app and the addon speak English and Italian. The app follows your system lan
 - **24-hour and 7-day forecasts** with 80% and 95% bands:
   - the model is chosen with a backtest on your own history;
   - its reliability is stated.
-- **Coming up**: the next raid opening and weekly reset with a countdown, and the items they move (consumables, flask herbs, bars, cloth) with their price and 7-day change. The addon reminds you at login.
+- **Events**: the next raid opening and weekly reset with a countdown, and the items they move (consumables, flask herbs, bars, cloth) with their price, and what the event did on your auction house, measured from the price two weeks before it (kept for two weeks after it starts). The addon reminds you at login.
 - **Price references** for each item: minimum, market value, 24-hour and 7-day medians, the other auction houses, the vendor.
 - **Demand by level**:
   - where the players are, deduced from real sales;

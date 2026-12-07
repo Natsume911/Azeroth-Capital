@@ -1505,6 +1505,10 @@ pub struct EventItemInfo {
     pub market_value: Option<i64>,
     pub change_24h: Option<f64>,
     pub change_7d: Option<f64>,
+    /// Percent change from the start of the run-up (two weeks before) to now.
+    pub change_run_up: Option<f64>,
+    /// Percent change since the event started.
+    pub change_since_start: Option<f64>,
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
@@ -1516,6 +1520,10 @@ pub struct GameEventInfo {
     pub title: String,
     pub detail: String,
     pub items: Vec<EventItemInfo>,
+    pub run_up_from: i64,
+    /// Median run-up change of the items expected to rise / to fall.
+    pub measured_up: Option<f64>,
+    pub measured_down: Option<f64>,
 }
 
 impl From<capital_engine::events::GameEvent> for GameEventInfo {
@@ -1526,6 +1534,9 @@ impl From<capital_engine::events::GameEvent> for GameEventInfo {
             starts_at: e.starts_at,
             title: e.title,
             detail: e.detail,
+            run_up_from: e.run_up_from,
+            measured_up: e.measured_up,
+            measured_down: e.measured_down,
             items: e
                 .items
                 .into_iter()
@@ -1540,6 +1551,8 @@ impl From<capital_engine::events::GameEvent> for GameEventInfo {
                     market_value: i.market_value,
                     change_24h: i.change_24h,
                     change_7d: i.change_7d,
+                    change_run_up: i.change_run_up,
+                    change_since_start: i.change_since_start,
                 })
                 .collect(),
         }
