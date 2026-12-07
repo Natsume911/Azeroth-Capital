@@ -39,7 +39,7 @@ local MODULES = {
 	{ "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
 	{ "Market.lua", "GetPrice" }, { "Routes.lua", "Mark" }, { "AuctionQueue.lua", "Queue" },
 	{ "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Crafting.lua", "CraftQueue" },
-	{ "Errands.lua", "Errands" }, { "Commands.lua", "Command" },
+	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Commands.lua", "Command" },
 }
 
 function ns.MissingFiles()

@@ -11,6 +11,7 @@ Every auction house action stays **one click of yours**: the addon never buys, p
 - **Auctionator shopping lists**: with Auctionator installed, your plan becomes the lists *Azeroth Capital · Shopping* and *Azeroth Capital · Bargains*, each line with the quantity still to buy and a price ceiling, so Auctionator only shows listings worth buying.
 - **Purchases tracked**: everything you buy at the auction house, with any window, is recorded and leaves the list.
 - **The plan in tooltips**: materials show how many are still to buy and the most to pay; your crafted goods show the price to sell at and the floor not to go below.
+- **Next step panel**: a small, movable panel that tells you what to do now: materials still to buy (and the most they cost), mail to collect, the best craft your bags allow, items to post, the next event, and the gold this session made.
 - **Craft queue** beside the profession window: the planned crafts, how many your bags allow, one click per batch.
 - **Auction panel** (when you do not use Auctionator): buy within a price ceiling, post in the right price band, find and cancel undercut auctions.
 - **Helpers**: collect all auction mail in one click, take the plan's reagents from the bank, buy vendor reagents at the merchant.
@@ -32,6 +33,7 @@ Without the desktop app the addon still records your data, collects mail and che
 | `/ac` | Help |
 | `/ac status` | What the addon knows: app data, lists, character |
 | `/ac ah` | Show or hide the auction panel |
+| `/ac hud` | Show or hide the Next step panel |
 | `/ac shop` | Print the shopping list |
 | `/ac selftest` | Check which game functions the addon can use on your client |
 | `/ac lang en` / `it` / `auto` | Addon language |

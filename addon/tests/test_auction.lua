@@ -514,6 +514,66 @@ do
 	Auctionator, mock.addons.Auctionator = nil, nil
 end
 
+-- ------------------------------------------------------ next step panel
+do
+	local S = ns.Session
+	local saved, count = AzerothCapitalAppData, C_Item.GetItemCount
+	local bags = { [765] = 7, [2447] = 4 }
+	C_Item.GetItemCount = function(id) return bags[id] or 0 end
+	ns.db.schematics[2330] = { name = "Minor Healing Potion", r = { { 2447, 1 }, { 765, 1 } } }
+	ns.CraftQueue.done[2330] = nil -- crafted in an earlier test
+	AzerothCapitalAppData = {
+		version = 2, generated = mock.now - 60, basis = mock.now + 1, market = "eu/normal/alliance", prices = {},
+		shopping = {
+			{ i = 2447, n = 30, cost = 3000, max = 110, vendor = false, name = "Peacebloom" },
+			{ i = 3371, n = 20, cost = 400, max = 21, vendor = true, name = "Empty Vial" },
+		},
+		crafts = { { spell = 2330, n = 5, profit = 300, name = "Minor Healing Potion" } },
+		posts = { { i = 765, n = 7, min = 40, normal = 60, max = 90, name = "Silverleaf" } },
+		deals = {}, routes = {}, notices = {},
+	}
+	HasNewMail = function() return true end
+	local steps = table.concat(S.Steps(), "\n")
+	check(steps:find("Compra:|r 1 materiale,", 1, true) ~= nil, "buy step: the auction lines still to buy")
+	check(steps:find("Mercante:|r 1 reagente ", 1, true) ~= nil, "merchant reagents apart")
+	check(steps:find("Posta:", 1, true) ~= nil, "mail waiting")
+	check(steps:find("4× Minor Healing Potion", 1, true) ~= nil, "craft step: as many as the bags allow (4 of 5): " .. steps)
+	check(steps:find("Vendi:|r 1 oggetto ", 1, true) ~= nil, "sell step: queued items in the bags")
+	local order = { steps:find("Compra", 1, true), steps:find("Posta", 1, true), steps:find("Crea", 1, true), steps:find("Vendi", 1, true) }
+	check(order[1] < order[2] and order[2] < order[3] and order[3] < order[4], "steps in the order of the cycle")
+
+	-- Everything bought and crafted: only selling is left.
+	HasNewMail = function() return false end
+	AzerothCapitalAppData.shopping, AzerothCapitalAppData.crafts = {}, {}
+	steps = S.Steps()
+	check(#steps == 1 and steps[1]:find("Vendi", 1, true) ~= nil, "only what is left to do")
+	AzerothCapitalAppData.posts = {}
+	check(S.Steps()[1]:find("Fatto", 1, true) ~= nil, "nothing to do says so")
+
+	-- Another market's lists, or none at all.
+	AzerothCapitalAppData.market = "us/normal/alliance"
+	check(S.Steps()[1]:find("Altro mercato", 1, true) ~= nil, "lists of another market are not followed")
+	AzerothCapitalAppData = nil
+	check(S.Steps()[1]:find("Inizia", 1, true) ~= nil, "without the app: how to start")
+	AzerothCapitalAppData = saved
+
+	-- The session's gold, and the panel shown, hidden and remembered.
+	S.Start()
+	mock.player.money = mock.player.money + 12345
+	check((S.SessionGold() or ""):sub(1, 1) == "+", "session gold up")
+	mock.player.money = mock.player.money - 12345
+	check(S.SessionGold() == nil, "no change, no figure")
+	S.Show()
+	check(AzerothCapitalNextStep:IsShown() and AzerothCapitalNextStep.title:GetText():find("Prossimo passo", 1, true) ~= nil, "panel shown with its title")
+	ns.Command("hud")
+	check(not AzerothCapitalNextStep:IsShown() and AzerothCapitalDB.settings.hud == false, "/ac hud hides it, remembered")
+	ns.Command("hud")
+	check(AzerothCapitalNextStep:IsShown() and AzerothCapitalDB.settings.hud == true, "/ac hud shows it again")
+	check(#ns.MissingFiles() == 0, "every file loaded, the panel's included")
+
+	HasNewMail, C_Item.GetItemCount = nil, count
+end
+
 check(#mock.violations == 0, "restricted calls only in clicks, one per click: " .. table.concat(mock.violations, "; "))
 
 io.write(string.format("auction panel tests: %d passed, %d failed\n", passed, failures))

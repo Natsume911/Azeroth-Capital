@@ -62,6 +62,7 @@ The app and the addon speak English and Italian. The app follows your system lan
 
   Every action is a click of yours, within a spending limit: the plan's budget, counting every purchase since the app's last export (a reload does not reset it). Every auction house purchase is recorded, whichever window made it (this panel, Auctionator or the game's own), and purchases still on their way in the mail already count as yours, so no list buys twice.
 - **With Auctionator**: the app's lists become Auctionator shopping lists (*Azeroth Capital · Shopping* and *Azeroth Capital · Bargains*), with quantity and price ceiling. Our panel stays closed (`/ac ah` opens it).
+- **Next step panel**: what to do now in the cycle (buy, collect the mail, craft, sell), the gold this session made and the next event; it follows bags, money and mail as you play (`/ac hud`).
 - **Craft queue** beside the profession window, one click per batch.
 - **Errands** beside the game's windows: buy the plan's vendor reagents at the merchant, collect the auction house mail, take the plan's reagents out of the bank.
 - **Gathering routes** with TomTom or the map pin. Herb, ore and fishing nodes record themselves when you loot them.
@@ -161,6 +162,7 @@ Just want to look around? Settings → *Demo mode (fictional data)* (a made-up m
 /ac tooltip           tooltip prices on/off
 /ac ah                auction house panel on/off
 /ac craft             craft queue beside the profession on/off
+/ac hud               Next step panel on/off
 /ac notices           notices from the app (undercut auctions…)
 /ac sound             alert sound on/off
 /ac lang it|en|auto   addon language (auto: the app's)

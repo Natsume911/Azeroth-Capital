@@ -56,14 +56,15 @@ You will find it under **Settings → World of Warcraft**, with the time of the 
 ## 6. From the app to the game
 
 1. After the sync, type `/reload` in game.
-2. Hover over an item: the tooltip shows the prices.
-3. Open the auction house.
+2. The **Next step** panel (top right) says what to do now: buy, collect the mail, craft, sell.
+3. Hover over an item: the tooltip shows the prices.
+4. Open the auction house.
    - **With Auctionator**: in its *Shopping* tab you will find the lists **Azeroth Capital · Shopping** and **Azeroth Capital · Bargains**, with quantity and maximum price already set. Buy from there as usual: the addon records the purchases. Our panel stays closed; `/ac ah` reopens it.
    - **Without Auctionator**: the **Azeroth Capital panel** appears on the right, with the **Buy**, **Sell** and **Undercut** tabs.
    - **First try: a single small purchase.** *Search*, check the maximum price, buy one unit, then confirm.
    - **Sell**: press *Search* and check the suggested price before posting.
    - **Undercut**: *Check all* searches your auctions. Cancelling takes one click per auction (*Cancel auction*).
-4. Open a profession: if the plan includes crafts, the **craft queue** (**Azeroth Capital — to craft**) appears next to it.
+5. Open a profession: if the plan includes crafts, the **craft queue** (**Azeroth Capital — to craft**) appears next to it.
 
 ## 7. Optional: Battle.net account
 

@@ -13,6 +13,7 @@ local function help()
 	print("  /ac route [zona|next|clear|list] — " .. ns.T("percorso di farming (TomTom o pin della mappa)", "farming route (TomTom or map pin)"))
 	print("  /ac ruleset <auto|normal|pvp|rp|rp-pvp> — " .. ns.T("forza il ruleset se non rilevato", "force the ruleset if not detected"))
 	print("  /ac tooltip — " .. ns.T("attiva/disattiva i prezzi nei tooltip", "toggle tooltip prices"))
+	print("  /ac hud — " .. ns.T("mostra/nascondi il riquadro Prossimo passo", "show/hide the Next step panel"))
 	print("  /ac ah — " .. ns.T("attiva/disattiva il pannello della casa d'aste", "toggle the auction house panel"))
 	print("  /ac notices — " .. ns.T("avvisi dell'app (aste superate…)", "notices from the app (undercut auctions…)"))
 	print("  /ac sound — " .. ns.T("attiva/disattiva il suono degli avvisi", "toggle the alert sound"))
@@ -132,6 +133,9 @@ local function handler(msg)
 	elseif cmd == "ah" then
 		local on = ns.AuctionUI.Toggle()
 		ns.Print(on and ns.T("Pannello d'asta attivo.", "Auction panel on.") or ns.T("Pannello d'asta disattivato.", "Auction panel off."))
+	elseif cmd == "hud" then
+		local on = ns.Session.Toggle()
+		ns.Print(on and ns.T("Riquadro Prossimo passo attivo (trascinalo dove vuoi).", "Next step panel on (drag it where you like).") or ns.T("Riquadro Prossimo passo nascosto: /ac hud per riaprirlo.", "Next step panel hidden: /ac hud to show it again."))
 	elseif cmd == "notices" then
 		if ns.ShowNotices() == 0 then ns.Print(ns.T("Nessun avviso dall'app.", "No notices from the app.")) end
 	elseif cmd == "craft" then

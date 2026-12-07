@@ -1,0 +1,224 @@
+-- Azeroth Capital — "Next step": a small panel that says what to do now in
+-- the buy → craft → sell cycle of the app's plan, the gold this session
+-- made and the next game event. It only reads: every action stays in the
+-- game's windows and the addon's panels, one click of yours each.
+
+local _, ns = ...
+local S = {}
+ns.Session = S
+
+local GOLD = "|cffd9b866"
+local ROWS = 7
+local WIDTH = 270
+
+local function positive(v)
+	return type(v) == "number" and v == v and v > 0 and v < 1e15
+end
+
+local function bagCount(itemID)
+	return (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, false)) or 0
+end
+
+-- The gold at login, for the session's change.
+function S.Start()
+	S.startMoney = GetMoney and GetMoney() or nil
+end
+
+-- "+1g 20s", "-35s" (nil before the session started).
+function S.SessionGold()
+	if not (S.startMoney and GetMoney) then return nil end
+	local delta = GetMoney() - S.startMoney
+	if delta == 0 then return nil end
+	return (delta > 0 and "+" or "-") .. ns.Money(math.abs(delta))
+end
+
+-- "1 materiale" / "3 materiali", "1 material" / "3 materials".
+local function count(n, it1, itN, en1, enN)
+	return n .. " " .. (n == 1 and ns.T(it1, en1) or ns.T(itN, enN))
+end
+
+local function step(list, label, text)
+	list[#list + 1] = GOLD .. label .. "|r " .. text
+end
+
+-- What to do now, in the order of the cycle: buy at the auction house and
+-- at the merchant, collect the mail, craft, post; then the next event.
+function S.Steps()
+	local steps = {}
+	local d = ns.AppData()
+	if not d then
+		step(steps, ns.T("Inizia:", "Start:"), ns.T("apri l'app Azeroth Capital (o il companion su Windows), poi /reload.", "open the Azeroth Capital app (or the Windows companion), then /reload."))
+		return steps
+	end
+	local other = ns.Queue and ns.Queue.OtherEconomy and ns.Queue.OtherEconomy()
+	if other then
+		step(steps, ns.T("Altro mercato:", "Other market:"), string.format(ns.T("le liste dell'app sono per %s.", "the app's lists are for %s."), other))
+		return steps
+	end
+	local lists = ns.Lists()
+	local bought = (ns.Queue and ns.Queue.Ledger and ns.Queue.Ledger().bought) or {}
+
+	-- 1. Buy: auction lines still to buy and the most they cost; merchant
+	-- reagents apart.
+	local auction, cost, merchant = 0, 0, 0
+	for _, l in ipairs(lists.shopping or {}) do
+		local need = positive(l.n) and l.n - (bought[l.i] or 0) or 0
+		if need > 0 then
+			if l.vendor then
+				merchant = merchant + 1
+			elseif positive(l.max) then
+				auction, cost = auction + 1, cost + need * l.max
+			end
+		end
+	end
+	if auction > 0 then
+		local where = ns.Auctionator and ns.Auctionator.Present() and string.format(ns.T("lista Auctionator «%s»", "Auctionator list “%s”"), ns.Auctionator.SHOP[ns.T(1, 2)])
+			or ns.T("casa d'aste, pannello Azeroth Capital", "auction house, Azeroth Capital panel")
+		step(steps, ns.T("Compra:", "Buy:"), string.format(ns.T("%s, al massimo %s (%s).", "%s, at most %s (%s)."), count(auction, "materiale", "materiali", "material", "materials"), ns.Money(cost), where))
+	end
+	if merchant > 0 then
+		step(steps, ns.T("Mercante:", "Merchant:"), string.format(ns.T("%s da un mercante (un clic dal pannello accanto).", "%s from a merchant (one click from the panel beside it)."), count(merchant, "reagente", "reagenti", "reagent", "reagents")))
+	end
+
+	-- 2. Mail: what the auction house sent.
+	if HasNewMail and HasNewMail() then
+		step(steps, ns.T("Posta:", "Mail:"), ns.T("ritira acquisti e oro alla cassetta (un clic: Ritira tutto).", "collect purchases and gold at a mailbox (one click: Collect all)."))
+	end
+
+	-- 3. Craft: what the bags allow now, the most profitable first.
+	local craftNow, waiting, best = 0, 0, nil
+	for _, line in ipairs(lists.crafts or {}) do
+		local done = ns.CraftQueue and ns.CraftQueue.done[line.spell] or 0
+		local left = math.max(0, (tonumber(line.n) or 0) - done)
+		if left > 0 then
+			local can = math.min(left, ns.CraftQueue and ns.CraftQueue.Craftable(line.spell) or 0)
+			if can > 0 then
+				craftNow = craftNow + can
+				local profit = tonumber(line.profit) or 0
+				if not best or profit > best.profit then best = { name = ns.Plain(line.name or ""), n = can, profit = profit } end
+			else
+				waiting = waiting + left
+			end
+		end
+	end
+	if best then
+		local more = craftNow - best.n
+		step(steps, ns.T("Crea:", "Craft:"), string.format(ns.T("%d× %s%s (finestra della professione).", "%d× %s%s (profession window)."), best.n, best.name,
+			more > 0 and string.format(ns.T(" e altri %d", " and %d more"), more) or ""))
+	elseif waiting > 0 and auction == 0 and merchant == 0 then
+		step(steps, ns.T("Crea:", "Craft:"), string.format(ns.T("%s in attesa dei reagenti: guarda in banca e nella posta.", "%s waiting for reagents: check the bank and the mail."), count(waiting, "craft", "craft", "craft", "crafts")))
+	end
+
+	-- 4. Sell: queued items the bags hold.
+	local post = 0
+	for _, l in ipairs(lists.posts or {}) do
+		if bagCount(l.i) > 0 then post = post + 1 end
+	end
+	if post > 0 then
+		local where = ns.AuctionUI and ns.AuctionUI.Enabled and not ns.AuctionUI.Enabled() and ns.T("/ac ah, scheda Vendi", "/ac ah, Sell tab") or ns.T("pannello d'asta, scheda Vendi", "auction panel, Sell tab")
+		step(steps, ns.T("Vendi:", "Sell:"), string.format(ns.T("%s nelle borse, al prezzo dell'app (%s).", "%s in your bags, at the app's price (%s)."), count(post, "oggetto", "oggetti", "item", "items"), where))
+	end
+
+	if #steps == 0 then
+		step(steps, ns.T("Fatto:", "Done:"), ns.T("niente da fare ora. Nuove liste dall'app al prossimo /reload.", "nothing to do now. New lists from the app at the next /reload."))
+	end
+	local soon = ns.NextEvent and ns.NextEvent()
+	if soon then step(steps, ns.T("Evento:", "Event:"), soon) end
+	return steps
+end
+
+-- ------------------------------------------------------------------ panel
+
+local function savePosition(f)
+	local point, _, relative, x, y = f:GetPoint()
+	if point then ns.db.settings.hudPos = { point, relative, x, y } end
+end
+
+local function build()
+	local f = CreateFrame("Frame", "AzerothCapitalNextStep", UIParent, "BasicFrameTemplateWithInset")
+	f:SetSize(WIDTH, 60)
+	f:SetFrameStrata("MEDIUM")
+	f:SetClampedToScreen(true)
+	f:SetMovable(true)
+	f:EnableMouse(true)
+	f:RegisterForDrag("LeftButton")
+	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+	f:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		ns.Safe(savePosition, self)
+	end)
+	local pos = ns.db.settings.hudPos
+	if type(pos) == "table" and type(pos[1]) == "string" then
+		f:SetPoint(pos[1], UIParent, pos[2] or pos[1], tonumber(pos[3]) or 0, tonumber(pos[4]) or 0)
+	else
+		f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -24, -250)
+	end
+	f.title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	f.title:SetPoint("TOP", f, "TOP", 0, -5)
+	f.lines = {}
+	for r = 1, ROWS do
+		local l = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		l:SetWidth(WIDTH - 24)
+		l:SetJustifyH("LEFT")
+		f.lines[r] = l
+	end
+	-- Closing it is remembered; /ac hud shows it again.
+	if type(f.CloseButton) == "table" and f.CloseButton.HookScript then
+		f.CloseButton:HookScript("OnClick", function() ns.db.settings.hud = false end)
+	end
+	f:Hide()
+	return f
+end
+
+function S.Refresh()
+	local f = S.frame
+	if not (f and f:IsShown()) then return end
+	local gold = S.SessionGold()
+	f.title:SetText(ns.T("Prossimo passo", "Next step") .. (gold and ("  ·  " .. gold) or ""))
+	local steps = S.Steps()
+	local y = -30
+	for r = 1, ROWS do
+		local l = f.lines[r]
+		if steps[r] then
+			l:ClearAllPoints()
+			l:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+			l:SetText(steps[r])
+			l:Show()
+			y = y - ((l.GetStringHeight and l:GetStringHeight()) or 12) - 5
+		else
+			l:SetText("")
+			l:Hide()
+		end
+	end
+	f:SetHeight(-y + 8)
+end
+
+function S.Show()
+	S.frame = S.frame or build()
+	S.frame:Show()
+	S.Refresh()
+end
+
+-- /ac hud: shows or hides the panel, remembered.
+function S.Toggle()
+	local on = not (S.frame and S.frame:IsShown())
+	ns.db.settings.hud = on
+	if on then S.Show() elseif S.frame then S.frame:Hide() end
+	return on
+end
+
+local function refreshSoon()
+	if ns.Debounce then ns.Debounce("session", 0.5, S.Refresh) else S.Refresh() end
+end
+
+ns.On("PLAYER_LOGIN", function()
+	S.Start()
+	if ns.db.settings.hud ~= false then
+		if C_Timer and C_Timer.After then C_Timer.After(7, function() ns.Safe(S.Show) end) else S.Show() end
+	end
+	-- The countdown and the session's gold move on their own.
+	if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(30, function() ns.Safe(S.Refresh) end) end
+end)
+for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "UPDATE_PENDING_MAIL", "MAIL_CLOSED", "AUCTION_HOUSE_CLOSED", "MERCHANT_CLOSED", "TRADE_SKILL_ITEM_CRAFTED_RESULT" }) do
+	ns.On(event, refreshSoon)
+end

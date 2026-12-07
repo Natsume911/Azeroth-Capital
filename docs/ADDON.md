@@ -28,6 +28,18 @@ Data reaches the app **after `/reload` or logout**: the game decides when to wri
 
 **Points in the tooltip.** When you hover over a piece of gear (in your bags, in loot, at the auction house, Auctionator results included), the tooltip shows *For you (role): +N points*, that is, how much it is worth compared with the piece you wear in that slot, with the stats that change underneath. The stat weights and the role come from the app (the **Character** page, where you can change role); without data from the app the line does not appear.
 
+## Next step panel
+
+A small panel (top right, drag it where you like) says what to do now in the plan's cycle, in order:
+
+1. **Buy**: how many materials are still to buy at the auction house and the most they cost, and where (the Auctionator list or the addon's panel); merchant reagents apart.
+2. **Mail**: when the auction house has sent purchases or gold.
+3. **Craft**: the most profitable craft the reagents in your bags allow now, and how many more.
+4. **Sell**: the queued items your bags hold, to post at the app's price.
+5. **Event**: the next game event within four days, with a countdown.
+
+Its title shows the gold the session made. It follows bags, money and mail as they change. Closing it is remembered; `/ac hud` shows it again. Without data from the app it says how to start.
+
 ## Auction house panel
 
 When you open the auction house, the **Azeroth Capital** panel appears to the right of the window, with three tabs. A single large button runs the next step; every game action (buying, posting, cancelling) is **your click**, as the game requires (`PlaceBid`, `StartCommoditiesPurchase`, `ConfirmCommoditiesPurchase`, `PostItem`, `PostCommodity`, `CancelAuction` are restricted to hardware events). Searches are not.
@@ -80,6 +92,7 @@ Three helpers appear next to the game's windows, only when they are needed. Each
 | `/ac notices` | notices from the app's last export (undercut auctions…) |
 | `/ac sound` | alert sound on/off |
 | `/ac craft` | craft queue beside the profession window on/off |
+| `/ac hud` | the Next step panel on/off |
 | `/ac lang it\|en\|auto` | addon language (automatic: the app's) |
 | `/ac nodes` | automatic recording of gathering nodes on/off (on by default: herbs, ore and fishing spots are marked on their own as you gather) |
 | `/ac selftest` | checks the game functions the addon uses; after `/reload` the result and the recorded errors appear in the app's Settings |
