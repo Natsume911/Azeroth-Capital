@@ -615,6 +615,10 @@ function Q.OnPurchased(ok, recorded)
 			if e.commodity then e.results = nil end
 			if e.need <= 0 then Q.Next() end
 		end
+		-- The next line (or the rest of this one) is searched right away, so
+		-- the next click buys: searching needs no click of yours.
+		local nextEntry = Q.Current()
+		if Q.mode == "buy" and nextEntry and nextEntry.results == nil then Q.SearchCurrent() end
 		setStatus(string.format(ns.T("Comprati %d. Speso in questa sessione: %s di %s.", "Bought %d. Spent this session: %s of %s."), p.qty, ns.Money(Q.spent), ns.Money(Q.budget)))
 	else
 		if e then e.results = nil end

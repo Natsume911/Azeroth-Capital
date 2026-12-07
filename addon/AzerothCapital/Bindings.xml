@@ -1,0 +1,5 @@
+<Bindings>
+	<Binding name="AZEROTHCAPITAL_NEXT" header="AZEROTHCAPITAL" category="ADDONS">
+		AzerothCapital_Next()
+	</Binding>
+</Bindings>

@@ -40,6 +40,21 @@ A small panel (top right, drag it where you like) says what to do now in the pla
 
 Its title shows the gold the session made. It follows bags, money and mail as they change. Closing it is remembered; `/ac hud` shows it again. Without data from the app it says how to start.
 
+## One key for the next step
+
+Set a key once in **Options → Keybindings → AddOns → Azeroth Capital → Next step**. Each press does one action, where you are:
+
+| Where | One press |
+|---|---|
+| Auction house | the queue's next action: search a line, buy **the whole line** within its price ceiling (a commodity line is one purchase however many units), confirm. After a purchase the next line is searched by itself, so buying the plan takes about two presses per material. With Auctionator the first press opens the addon's panel on the shopping list. |
+| Profession window | the next planned craft the bags allow, **the whole batch** (*Craft 45*): the game makes all of them; the next press starts the next recipe |
+| Mailbox | collect the auction house mail |
+| Merchant | buy the plan's merchant reagents |
+| Bank | take the plan's reagents out |
+| Anywhere else | show the Next step panel |
+
+For the mouse wheel or a macro: `/click AzerothCapitalNextButton`. Blizzard's rules allow an addon to buy, post, cancel or craft only on a key press or click of yours, one action each: the key never runs on its own, and does nothing in combat.
+
 ## Auction house panel
 
 When you open the auction house, the **Azeroth Capital** panel appears to the right of the window, with three tabs. A single large button runs the next step; every game action (buying, posting, cancelling) is **your click**, as the game requires (`PlaceBid`, `StartCommoditiesPurchase`, `ConfirmCommoditiesPurchase`, `PostItem`, `PostCommodity`, `CancelAuction` are restricted to hardware events). Searches are not.

@@ -162,8 +162,7 @@ check(mock.lastCall()[1] == "ConfirmCommoditiesPurchase" and mock.lastCall()[3] 
 mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
 check(Q.spent == 3060 and Q.index == 2, "spending recorded, next line")
 
-f.primary:Click()
-check(mock.searches[#mock.searches] == 4368, "bargain searched")
+check(mock.searches[#mock.searches] == 4368, "the next line is searched by itself after the purchase")
 mock.itemResults[4368] = {
 	{ auctionID = 77, buyoutAmount = 800, quantity = 1, containsOwnerItem = false },
 	{ auctionID = 78, buyoutAmount = 2000, quantity = 1, containsOwnerItem = false },
@@ -546,7 +545,11 @@ do
 	HasNewMail = function() return false end
 	AzerothCapitalAppData.shopping, AzerothCapitalAppData.crafts = {}, {}
 	steps = S.Steps()
-	check(#steps == 1 and steps[1]:find("Vendi", 1, true) ~= nil, "only what is left to do")
+	check(#steps == 2 and steps[1]:find("Vendi", 1, true) ~= nil, "only what is left to do")
+	check(steps[2]:find("Opzioni → Tasti", 1, true) ~= nil, "how to set the one key")
+	GetBindingKey = function(action) return action == "AZEROTHCAPITAL_NEXT" and "F" or nil end
+	check(S.Steps()[2]:find("Tasto F", 1, true) ~= nil, "the key once set")
+	GetBindingKey = nil
 	AzerothCapitalAppData.posts = {}
 	check(S.Steps()[1]:find("Fatto", 1, true) ~= nil, "nothing to do says so")
 
@@ -570,6 +573,56 @@ do
 	ns.Command("hud")
 	check(AzerothCapitalNextStep:IsShown() and AzerothCapitalDB.settings.hud == true, "/ac hud shows it again")
 	check(#ns.MissingFiles() == 0, "every file loaded, the panel's included")
+
+	-- One key: each press is one action where the player stands.
+	local function press()
+		mock.hardware, mock.clickCalls = true, 0
+		local r = ns.NextAction()
+		mock.hardware = false
+		return r
+	end
+	AzerothCapitalAppData = {
+		version = 2, generated = mock.now - 60, basis = mock.now + 1, market = "eu/normal/alliance", prices = {},
+		shopping = { { i = 2447, n = 30, cost = 3000, max = 110, vendor = false, name = "Peacebloom" } },
+		crafts = { { spell = 2330, n = 5, profit = 300, name = "Minor Healing Potion" } },
+		posts = {}, deals = {}, routes = {}, notices = {},
+	}
+	local position = mock.position
+	mock.position = nil -- back in a faction city
+	mock.fire("AUCTION_HOUSE_SHOW")
+	UI.frame:Hide() -- as next to Auctionator
+	check(press() == "opened" and UI.frame:IsShown() and Q.mode == "buy", "key at the auction house: the panel opens on the shopping list")
+	local calls = #mock.calls
+	check(press() == "auction" and mock.searches[#mock.searches] == 2447 and #mock.calls == calls, "next press searches the line")
+	mock.commodityResults[2447] = { { itemID = 2447, unitPrice = 100, quantity = 50, numOwnerItems = 0 } }
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
+	press()
+	check(mock.lastCall()[1] == "StartCommoditiesPurchase" and mock.lastCall()[3] == 30, "next press buys the whole line")
+	mock.fire("COMMODITY_PRICE_UPDATED", 100, 3000)
+	press()
+	check(mock.lastCall()[1] == "ConfirmCommoditiesPurchase", "next press confirms")
+	mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
+	check(Q.Current() == nil and press() == "idle", "list bought: the key has nothing left to do there")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	check(S.at == nil, "left the auction house")
+
+	mock.fire("TRADE_SKILL_SHOW")
+	mock.crafted = {}
+	check(press() == "craft" and mock.crafted[1][1] == 2330 and mock.crafted[1][2] == 4, "key at the profession: the whole batch the bags allow")
+	check(press() == "busy" and #mock.crafted == 1, "no second cast while crafting")
+	for _ = 1, 4 do mock.fire("TRADE_SKILL_ITEM_CRAFTED_RESULT") end
+	check(ns.CraftQueue.pending == nil and ns.CraftQueue.done[2330] == 4, "batch done")
+	mock.fire("TRADE_SKILL_CLOSE")
+
+	mock.fire("MAIL_SHOW")
+	check(press() == "mail", "key at the mailbox: collect")
+	mock.fire("MAIL_CLOSED")
+	check(press() == "idle" and AzerothCapitalNextStep:IsShown(), "anywhere else: the Next step panel")
+	InCombatLockdown = function() return true end
+	check(press() == "combat", "nothing in combat")
+	InCombatLockdown = nil
+	check(type(AzerothCapital_Next) == "function" and AzerothCapitalNextButton ~= nil and BINDING_NAME_AZEROTHCAPITAL_NEXT ~= nil, "key binding and macro button (/click AzerothCapitalNextButton)")
+	AzerothCapitalAppData, mock.position = saved, position
 
 	HasNewMail, C_Item.GetItemCount = nil, count
 end

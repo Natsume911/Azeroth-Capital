@@ -58,7 +58,7 @@ You will find it under **Settings → World of Warcraft**, with the time of the 
 ## 6. From the app to the game
 
 1. After the sync, type `/reload` in game.
-2. The **Next step** panel (top right) says what to do now: buy, collect the mail, craft, sell.
+2. The **Next step** panel (top right) says what to do now: buy, collect the mail, craft, sell. Set a key for it in **Options → Keybindings → AddOns → Azeroth Capital**: each press then does the next action where you are (at the auction house it buys the plan line by line; at the profession window it crafts a whole planned batch).
 3. Hover over an item: the tooltip shows the prices.
 4. Open the auction house.
    - **With Auctionator**: in its *Shopping* tab you will find the lists **Azeroth Capital · Shopping** and **Azeroth Capital · Bargains**, with quantity and maximum price already set. Buy from there as usual: the addon records the purchases. Our panel stays closed; `/ac ah` reopens it.

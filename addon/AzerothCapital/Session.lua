@@ -8,7 +8,7 @@ local S = {}
 ns.Session = S
 
 local GOLD = "|cffd9b866"
-local ROWS = 7
+local ROWS = 8
 local WIDTH = 270
 
 local function positive(v)
@@ -124,7 +124,98 @@ function S.Steps()
 	end
 	local soon = ns.NextEvent and ns.NextEvent()
 	if soon then step(steps, ns.T("Evento:", "Event:"), soon) end
+	if S.KeyHint then steps[#steps + 1] = "|cff9d9d9d" .. S.KeyHint() .. "|r" end
 	return steps
+end
+
+-- ---------------------------------------------------------- one key
+
+-- Where the player stands, from the game's own window events.
+S.at = nil
+for place, events in pairs({
+	auction = { "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED" },
+	craft = { "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE" },
+	mail = { "MAIL_SHOW", "MAIL_CLOSED" },
+	merchant = { "MERCHANT_SHOW", "MERCHANT_CLOSED" },
+	bank = { "BANKFRAME_OPENED", "BANKFRAME_CLOSED" },
+}) do
+	ns.On(events[1], function() S.at = place end)
+	ns.On(events[2], function() if S.at == place then S.at = nil end end)
+end
+
+-- The next planned batch the bags allow: the selected one, or else the
+-- most profitable that can be made.
+local function nextCraft(C)
+	local entries = C.Entries()
+	local chosen = entries[C.selected]
+	if not chosen or math.min(chosen.n, chosen.craftable) <= 0 then
+		for idx, e in ipairs(entries) do
+			if math.min(e.n, e.craftable) > 0 then C.selected = idx break end
+		end
+	end
+	return entries[C.selected]
+end
+
+-- One key (or /click AzerothCapitalNextButton) does the next step where
+-- you are: at the auction house the queue's next action (search, buy a
+-- whole line, confirm); at the profession window a whole planned batch;
+-- at the mailbox, the merchant and the bank their errand. Every press is
+-- one action of yours, as Blizzard's rules ask; nothing runs by itself.
+function ns.NextAction()
+	if InCombatLockdown and InCombatLockdown() then return "combat" end
+	local at = S.at
+	if at == "auction" then
+		local UI, Q = ns.AuctionUI, ns.Queue
+		if not (UI.frame and UI.frame:IsShown()) then
+			-- With Auctionator the panel stays closed: the key opens it on
+			-- the shopping list; the next press starts.
+			UI.Build():Show()
+			UI.SetMode("buy")
+			return "opened"
+		end
+		local did = Q.Primary()
+		UI.Refresh()
+		return did and "auction" or "idle"
+	elseif at == "craft" then
+		local C = ns.CraftQueue
+		if C.pending then return "busy" end
+		local e = nextCraft(C)
+		local did = e and C.CraftSelected()
+		if C.Refresh then C.Refresh() end
+		return did and "craft" or "idle"
+	elseif at == "mail" and ns.Errands then
+		if not ns.Errands.mailRunning then ns.Errands.ToggleCollect() end
+		return "mail"
+	elseif at == "merchant" and ns.Errands and #ns.Errands.VendorList() > 0 then
+		ns.Errands.BuyNext()
+		if ns.Errands.RefreshMerchant then ns.Errands.RefreshMerchant() end
+		return "merchant"
+	elseif at == "bank" and ns.Errands and not ns.Errands.bankRunning and ns.Errands.BankNeeds and #ns.Errands.BankNeeds() > 0 then
+		ns.Errands.ToggleBank()
+		return "bank"
+	end
+	S.Show()
+	return "idle"
+end
+
+-- Key bindings (Options → Keybindings → AddOns) and macros.
+BINDING_HEADER_AZEROTHCAPITAL = "Azeroth Capital"
+BINDING_NAME_AZEROTHCAPITAL_NEXT = ns.T("Prossimo passo (asta, craft, posta, mercante, banca)", "Next step (auction, craft, mail, merchant, bank)")
+function AzerothCapital_Next()
+	ns.Safe(ns.NextAction)
+	ns.Safe(S.Refresh)
+end
+local nextButton = CreateFrame("Button", "AzerothCapitalNextButton", UIParent)
+nextButton:SetScript("OnClick", AzerothCapital_Next)
+nextButton:Hide()
+
+-- "the F key", or how to set one.
+function S.KeyHint()
+	local key = GetBindingKey and GetBindingKey("AZEROTHCAPITAL_NEXT")
+	if key then
+		return string.format(ns.T("Tasto %s: fa il prossimo passo (asta, craft, posta).", "Key %s: does the next step (auction, craft, mail)."), (GetBindingText and GetBindingText(key)) or key)
+	end
+	return ns.T("Un tasto per tutto: Opzioni → Tasti → AddOn → Azeroth Capital.", "One key for it all: Options → Keybindings → AddOns → Azeroth Capital.")
 end
 
 -- ------------------------------------------------------------------ panel

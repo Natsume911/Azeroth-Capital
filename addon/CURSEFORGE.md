@@ -12,6 +12,7 @@ Every auction house action stays **one click of yours**: the addon never buys, p
 - **Purchases tracked**: everything you buy at the auction house, with any window, is recorded and leaves the list.
 - **The plan in tooltips**: materials show how many are still to buy and the most to pay; your crafted goods show the price to sell at and the floor not to go below.
 - **Next step panel**: a small, movable panel that tells you what to do now: materials still to buy (and the most they cost), mail to collect, the best craft your bags allow, items to post, the next event, and the gold this session made.
+- **One key for the whole cycle**: bind *Next step* (Options → Keybindings → AddOns → Azeroth Capital) and each press does the next action where you are: buy the next shopping line in one purchase within its price ceiling, confirm, craft the next planned batch, collect the mail, buy merchant reagents. One press, one action, as Blizzard's add-on rules require. Macro: `/click AzerothCapitalNextButton`.
 - **Craft queue** beside the profession window: the planned crafts, how many your bags allow, one click per batch.
 - **Auction panel** (when you do not use Auctionator): buy within a price ceiling, post in the right price band, find and cancel undercut auctions.
 - **Helpers**: collect all auction mail in one click, take the plan's reagents from the bank, buy vendor reagents at the merchant.
@@ -46,7 +47,7 @@ Without the desktop app the addon still records your data, collects mail and che
 
 **Is it an alternative to TradeSkillMaster on WoW: Forever?** It covers similar ground (prices, crafting profit, shopping lists, auction tracking) with a different approach: a desktop app does the analysis and the addon stays light. It needs no TSM account.
 
-**Does it automate the auction house?** No. Buying, posting and cancelling are always your click, one action per click.
+**Does it automate the auction house?** No. Buying, posting, cancelling and crafting are always your click or key press, one action each. The *Next step* key makes that one press per action: a whole shopping line per purchase, a whole craft batch per press.
 
 **Where do the prices come from?** From Umbral Market (hourly prices for WoW: Forever, credited in every tooltip) and, if you add your own Battle.net API key in the app, from Blizzard's official auction data, which the app also uses to measure sales in your own auction house.
 

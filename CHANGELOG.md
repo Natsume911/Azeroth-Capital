@@ -6,7 +6,10 @@ The addon's section is also its release notes on CurseForge.
 ## 0.3.2
 
 ### Addon
-- **Next step panel**: a small panel, movable, that says what to do now in the plan's cycle: materials still to buy (and the most they cost, with the Auctionator list or the addon's panel), merchant reagents, mail to collect, the best craft your bags allow now, the items to post, and the next event; its title shows the gold the session made. `/ac hud` shows or hides it. A new file: restart the game after updating (`/reload` is not enough).
+- **Next step panel**: a small panel, movable, that says what to do now in the plan's cycle: materials still to buy (and the most they cost, with the Auctionator list or the addon's panel), merchant reagents, mail to collect, the best craft your bags allow now, the items to post, and the next event; its title shows the gold the session made. `/ac hud` shows or hides it.
+- **One key for the next step** (Options → Keybindings → AddOns → Azeroth Capital): each press does one action where you are. At the auction house: search, buy a whole shopping line within its ceiling, confirm; the next line is then searched by itself, so the plan takes about two presses per material (next to Auctionator, the first press opens the addon's panel on the shopping list). At the profession window: the next planned craft the bags allow, the whole batch. At the mailbox, merchant and bank: their errand. Macro: `/click AzerothCapitalNextButton`. Nothing in combat, nothing on its own.
+- After a purchase the panel searches the next line by itself.
+- New files: restart the game after updating (`/reload` is not enough).
 
 ### Desktop app
 - **Events, measured**: each item an event moves shows its change since the run-up began (two weeks before the event) on your auction house, and the event says how the items expected to rise and to fall actually moved (median). Events stay on the Dashboard two weeks after they start.
