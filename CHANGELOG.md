@@ -3,6 +3,18 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## 0.3.1
+
+### Addon
+- **Talent trees as the game shows them.** On WoW: Forever the three trees of each class are groups of one talent tree; the addon now reads each group's name and points from the game, so the app knows the build without guessing from talent names.
+- **The next event at login**: for example *Raids open: Barrow Deeps, Hyjal Summit, Onyxia's Lair: in 2 d 11 h.*
+- Gear points use the app's weights per rating point (hit, crit, haste and expertise are ratings on Forever).
+
+### Desktop app
+- **Coming up** on the Dashboard: the raid opening (2026-12-09 23:00 UTC, the same moment in every region) and the next weekly reset, with a countdown, and the items they move (consumables, flask herbs, bars, cloth) with their price and 7-day change.
+- **Stats as ratings**: hit, crit, haste and expertise are weighed per rating point, scaled by the character's level; hit counts for spells too; Stamina is worth more (15 health per point on Forever).
+- The build comes first from the game's own tree names; talent names are only a fallback.
+
 ## 0.3.0
 
 ### Addon

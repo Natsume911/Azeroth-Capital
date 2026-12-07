@@ -499,9 +499,9 @@ fn character_sheet_weighs_stats_for_the_role() {
     assert!(sheet.slots[0].score.is_some());
     let heads: Vec<_> = sheet.upgrades.iter().filter(|u| u.slot == 1).collect();
     // Healer: 12 Int + 6 Spi × 0.7 + 40 Armor × 0.01 = 16.6, against the
-    // goggles' 3 Sta × 0.4 + 40 × 0.01 = 1.6 (Agility is worth nothing).
+    // goggles' 3 Sta × 0.5 + 40 × 0.01 = 1.9 (Agility is worth nothing).
     let int = heads.iter().find(|u| u.item_id == 900_004).expect("the healer's head");
-    assert!((int.score_gain.unwrap() - 15.0).abs() < 1e-9, "{:?}", int.score_gain);
+    assert!((int.score_gain.unwrap() - 14.7).abs() < 1e-9, "{:?}", int.score_gain);
     assert_eq!(int.stats_source, "game");
     assert_eq!(int.deltas[0].key, "INTELLECT");
     assert!(int.deltas.iter().any(|d| d.key == "STAMINA" && d.value == -3.0), "the stamina lost is said: {:?}", int.deltas);
@@ -543,4 +543,22 @@ fn character_sheet_weighs_stats_for_the_role() {
     e.set_character_role(&priest.id, None).unwrap();
     let auto = e.character_sheet(&market, Some(&priest.id), None, None, now).unwrap().unwrap();
     assert_eq!(auto.role_source.as_deref(), Some("talents"), "back to automatic");
+}
+
+#[test]
+fn calendar_lists_the_raid_opening_and_the_reset() {
+    let e = engine_with(Arc::new(MockClient::new()));
+    e.seed_demo(NOW).unwrap();
+    let market = e.active_market().unwrap();
+    // Monday 2026-12-07 12:00 UTC: the raids open in 59 hours.
+    let monday = 1_796_644_800;
+    let events = e.upcoming_events(&market, monday).unwrap();
+    let raid = events.iter().find(|x| x.kind == "raid").expect("the raid opening");
+    assert_eq!(raid.starts_at - monday, 59 * 3_600);
+    assert!(raid.items.iter().any(|i| i.name == "Black Lotus" && i.expect == crate::events::Expect::Up));
+    assert!(raid.items.iter().all(|i| i.item_id.is_none()), "the demo market sells none of them");
+    assert!(events.iter().any(|x| x.kind == "reset"));
+    assert!(events.windows(2).all(|w| w[0].starts_at <= w[1].starts_at), "soonest first");
+    // Three weeks later the opening is history.
+    assert!(e.upcoming_events(&market, monday + 30 * 86_400).unwrap().iter().all(|x| x.kind != "raid"));
 }

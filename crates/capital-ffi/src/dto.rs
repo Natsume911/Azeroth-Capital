@@ -1482,3 +1482,56 @@ pub struct AddonDiagnosticsInfo {
     pub notes: Vec<String>,
     pub errors: Vec<AddonErrorInfo>,
 }
+
+// ------------------------------------------------------------- calendar
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct EventItemInfo {
+    pub item_id: Option<u32>,
+    pub name: String,
+    /// `up` or `down`: what the event tends to do to it.
+    pub expect: String,
+    pub why: String,
+    pub market_value: Option<i64>,
+    pub change_24h: Option<f64>,
+    pub change_7d: Option<f64>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct GameEventInfo {
+    pub id: String,
+    /// `raid` or `reset`.
+    pub kind: String,
+    pub starts_at: i64,
+    pub title: String,
+    pub detail: String,
+    pub items: Vec<EventItemInfo>,
+}
+
+impl From<capital_engine::events::GameEvent> for GameEventInfo {
+    fn from(e: capital_engine::events::GameEvent) -> Self {
+        GameEventInfo {
+            id: e.id,
+            kind: e.kind,
+            starts_at: e.starts_at,
+            title: e.title,
+            detail: e.detail,
+            items: e
+                .items
+                .into_iter()
+                .map(|i| EventItemInfo {
+                    item_id: i.item_id,
+                    name: i.name,
+                    expect: match i.expect {
+                        capital_engine::events::Expect::Up => "up".into(),
+                        capital_engine::events::Expect::Down => "down".into(),
+                    },
+                    why: i.why,
+                    market_value: i.market_value,
+                    change_24h: i.change_24h,
+                    change_7d: i.change_7d,
+                })
+                .collect(),
+        }
+    }
+}

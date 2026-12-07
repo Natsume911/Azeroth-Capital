@@ -655,6 +655,12 @@ impl AzerothEngine {
         Ok(Portfolio::from(&self.inner.portfolio(now())?))
     }
 
+    /// Events from two days ago to three weeks ahead (raid openings, the
+    /// next weekly reset), with the prices of the items they move.
+    pub fn upcoming_events(&self, market: MarketId) -> Result<Vec<GameEventInfo>> {
+        Ok(self.inner.upcoming_events(&market_key(&market)?, now())?.into_iter().map(Into::into).collect())
+    }
+
     pub fn alerts(&self, market: MarketId) -> Result<Vec<AlertItem>> {
         Ok(self.inner.alerts(&market_key(&market)?, now())?.iter().map(AlertItem::from).collect())
     }

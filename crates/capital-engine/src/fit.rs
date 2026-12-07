@@ -66,17 +66,47 @@ impl RoleSource {
     }
 }
 
-/// Points per unit of each stat for `role`; `class` is the client's token
-/// (`DRUID`), for the class's own quirks. Stats not listed are worth 0.
-pub fn weights(role: Role, class: &str) -> Vec<(&'static str, f64)> {
+/// Combat ratings to the percent at level 60 (Forever's hit, crit, haste
+/// and expertise are ratings; hit is one stat for melee, ranged and spells).
+/// From one community source; below 60 fewer points give a percent.
+fn rating_per_percent(key: &str) -> Option<f64> {
+    Some(match key {
+        "HIT_RATING" | "HIT_SPELL_RATING" => 10.0,
+        "CRIT_RATING" | "CRIT_SPELL_RATING" => 14.0,
+        "HASTE_RATING" | "HASTE_SPELL_RATING" => 10.0,
+        "EXPERTISE_RATING" => 8.0,
+        "DODGE_RATING" => 12.0,
+        "PARRY_RATING" => 15.0,
+        "BLOCK_RATING" => 5.0,
+        _ => return None,
+    })
+}
+
+/// How a rating's worth scales with level (the scaling ratings have had in
+/// the game: (level − 8) / 52 between 10 and 60).
+fn level_scale(level: u32) -> f64 {
+    match level {
+        0..=10 => 2.0 / 52.0,
+        11..=59 => (f64::from(level) - 8.0) / 52.0,
+        _ => 1.0,
+    }
+}
+
+/// Points per unit of each stat for `role` at `level`; `class` is the
+/// client's token (`DRUID`), for the class's own quirks. Ratings are given
+/// per rating point (the table holds them per percent). Stats not listed are
+/// worth 0.
+pub fn weights(role: Role, class: &str, level: u32) -> Vec<(&'static str, f64)> {
     let mut w: Vec<(&'static str, f64)> = match role {
         Role::Strength => vec![
             ("STRENGTH", 1.0),
             ("AGILITY", 0.7),
-            ("STAMINA", 0.6),
+            ("STAMINA", 0.75),
             ("ATTACK_POWER", 0.5),
             ("CRIT_RATING", 12.0),
             ("HIT_RATING", 12.0),
+            ("HASTE_RATING", 10.0),
+            ("EXPERTISE_RATING", 8.0),
             ("DAMAGE_PER_SECOND", 3.0),
             ("ARMOR", 0.02),
             ("SPIRIT", 0.1),
@@ -85,10 +115,12 @@ pub fn weights(role: Role, class: &str) -> Vec<(&'static str, f64)> {
         Role::Agility => vec![
             ("AGILITY", 1.0),
             ("STRENGTH", 0.6),
-            ("STAMINA", 0.6),
+            ("STAMINA", 0.75),
             ("ATTACK_POWER", 0.5),
             ("CRIT_RATING", 12.0),
             ("HIT_RATING", 12.0),
+            ("HASTE_RATING", 10.0),
+            ("EXPERTISE_RATING", 8.0),
             ("DAMAGE_PER_SECOND", 3.0),
             ("ARMOR", 0.03),
             ("SPIRIT", 0.1),
@@ -96,12 +128,13 @@ pub fn weights(role: Role, class: &str) -> Vec<(&'static str, f64)> {
         ],
         Role::Ranged => vec![
             ("AGILITY", 1.0),
-            ("STAMINA", 0.5),
+            ("STAMINA", 0.65),
             ("INTELLECT", 0.3),
             ("RANGED_ATTACK_POWER", 0.5),
             ("ATTACK_POWER", 0.25),
             ("CRIT_RATING", 12.0),
             ("HIT_RATING", 12.0),
+            ("HASTE_RATING", 10.0),
             ("DAMAGE_PER_SECOND", 2.0),
             ("SPIRIT", 0.15),
             ("MANA_REGENERATION", 1.0),
@@ -109,7 +142,7 @@ pub fn weights(role: Role, class: &str) -> Vec<(&'static str, f64)> {
             ("ARMOR", 0.02),
         ],
         Role::Tank => vec![
-            ("STAMINA", 1.0),
+            ("STAMINA", 1.2),
             ("ARMOR", 0.1),
             ("DEFENSE_SKILL_RATING", 1.5),
             ("DODGE_RATING", 15.0),
@@ -119,6 +152,7 @@ pub fn weights(role: Role, class: &str) -> Vec<(&'static str, f64)> {
             ("AGILITY", 0.7),
             ("STRENGTH", 0.6),
             ("HIT_RATING", 8.0),
+            ("EXPERTISE_RATING", 8.0),
             ("DAMAGE_PER_SECOND", 1.0),
             ("ATTACK_POWER", 0.2),
         ],
@@ -126,8 +160,11 @@ pub fn weights(role: Role, class: &str) -> Vec<(&'static str, f64)> {
             ("INTELLECT", 1.0),
             ("SPELL_POWER", 0.9),
             ("SPELL_DAMAGE_DONE", 0.9),
-            ("STAMINA", 0.5),
+            ("STAMINA", 0.6),
             ("SPIRIT", 0.5),
+            ("HIT_RATING", 10.0),
+            ("CRIT_RATING", 10.0),
+            ("HASTE_RATING", 9.0),
             ("CRIT_SPELL_RATING", 10.0),
             ("HIT_SPELL_RATING", 10.0),
             ("MANA_REGENERATION", 1.5),
@@ -140,7 +177,9 @@ pub fn weights(role: Role, class: &str) -> Vec<(&'static str, f64)> {
             ("SPELL_HEALING_DONE", 0.6),
             ("SPELL_POWER", 0.6),
             ("MANA_REGENERATION", 2.0),
-            ("STAMINA", 0.4),
+            ("STAMINA", 0.5),
+            ("CRIT_RATING", 8.0),
+            ("HASTE_RATING", 8.0),
             ("CRIT_SPELL_RATING", 8.0),
             ("ARMOR", 0.01),
         ],
@@ -157,24 +196,21 @@ pub fn weights(role: Role, class: &str) -> Vec<(&'static str, f64)> {
         }
         w.push(("FERAL_ATTACK_POWER", 0.5));
     }
+    // Ratings: from points per percent to points per rating point.
+    let scale = level_scale(level);
+    for e in &mut w {
+        if let Some(per) = rating_per_percent(e.0) {
+            e.1 /= per * scale;
+        }
+    }
     w.retain(|e| e.1 > 0.0);
     w
 }
 
-/// Percent stats (`+1% critical strike`): a value above a few points is a
-/// rating, about 14 to the percent.
-fn is_percent(key: &str) -> bool {
-    matches!(key, "CRIT_RATING" | "HIT_RATING" | "CRIT_SPELL_RATING" | "HIT_SPELL_RATING" | "DODGE_RATING" | "PARRY_RATING" | "BLOCK_RATING")
-}
-
-/// Points per unit of `key` at `value`.
-pub fn weight_of(weights: &[(&'static str, f64)], key: &str, value: f64) -> f64 {
-    let w = weights.iter().find(|e| e.0 == key).map_or(0.0, |e| e.1);
-    if is_percent(key) && value.abs() > 4.0 {
-        w / 14.0
-    } else {
-        w
-    }
+/// Points per unit of `key` (`_value` is kept for callers comparing
+/// amounts; every stat is linear now that combat stats are ratings).
+pub fn weight_of(weights: &[(&'static str, f64)], key: &str, _value: f64) -> f64 {
+    weights.iter().find(|e| e.0 == key).map_or(0.0, |e| e.1)
 }
 
 pub fn score(stats: &Stats, weights: &[(&'static str, f64)]) -> f64 {
@@ -352,14 +388,16 @@ fn points_by_tree(class: &str, talents: &[(String, u32)]) -> Vec<(&'static str, 
 /// tell the tree. Needs 5 points to say anything.
 pub fn build_from_talents(class: &str, trees: &[(String, u32, Vec<(String, u32)>)]) -> Option<Build> {
     let all: Vec<(String, u32)> = trees.iter().flat_map(|t| t.2.iter().cloned()).collect();
-    let named = trees.len() > 1;
-    let tree: String = if named {
-        let best = trees.iter().filter(|t| t.1 >= 5).max_by_key(|t| t.1)?;
-        best.0.clone()
-    } else {
-        let by_name = points_by_tree(class, &all);
-        let best = by_name.into_iter().filter(|t| t.1 >= 5).max_by_key(|t| t.1)?;
-        best.0.to_string()
+    // Trees the client named (Forever names its talent groups, even when the
+    // points are all in one of them), else the talents' own names.
+    let named = trees.iter().filter(|t| t.1 >= 5 && role_for_spec(&t.0).is_some()).max_by_key(|t| t.1);
+    let tree: String = match named {
+        Some(best) => best.0.clone(),
+        None => {
+            let by_name = points_by_tree(class, &all);
+            let best = by_name.into_iter().filter(|t| t.1 >= 5).max_by_key(|t| t.1)?;
+            best.0.to_string()
+        }
     };
     let mut role = role_for_spec(&tree)?;
     let mut variant = None;
@@ -443,25 +481,31 @@ mod tests {
     fn scores_follow_the_role() {
         let monkey = stats(&[("AGILITY", 7.0), ("STAMINA", 7.0), ("ARMOR", 90.0)]);
         let owl = stats(&[("INTELLECT", 7.0), ("SPIRIT", 7.0), ("ARMOR", 90.0)]);
-        let feral = weights(Role::Agility, "DRUID");
-        let balance = weights(Role::Caster, "DRUID");
+        let feral = weights(Role::Agility, "DRUID", 60);
+        let balance = weights(Role::Caster, "DRUID", 60);
         assert!(score(&monkey, &feral) > score(&owl, &feral));
         assert!(score(&owl, &balance) > score(&monkey, &balance));
         // Weapon damage is no use in animal form.
         assert_eq!(weight_of(&feral, "DAMAGE_PER_SECOND", 10.0), 0.0);
-        assert!(weight_of(&weights(Role::Agility, "ROGUE"), "DAMAGE_PER_SECOND", 10.0) > 0.0);
+        assert!(weight_of(&weights(Role::Agility, "ROGUE", 60), "DAMAGE_PER_SECOND", 10.0) > 0.0);
     }
 
     #[test]
-    fn percent_stats_and_ratings() {
-        let w = weights(Role::Strength, "WARRIOR");
-        assert_eq!(weight_of(&w, "CRIT_RATING", 1.0), 12.0, "+1% crit");
-        assert!((weight_of(&w, "CRIT_RATING", 14.0) - 12.0 / 14.0).abs() < 1e-9, "14 rating is about 1%");
+    fn ratings_by_level() {
+        let at60 = weights(Role::Strength, "WARRIOR", 60);
+        assert!((weight_of(&at60, "CRIT_RATING", 14.0) - 12.0 / 14.0).abs() < 1e-9, "14 crit rating is 1% at 60");
+        assert!((weight_of(&at60, "HIT_RATING", 10.0) - 12.0 / 10.0).abs() < 1e-9);
+        // At 38 fewer points make a percent: each is worth more.
+        let at38 = weights(Role::Strength, "WARRIOR", 38);
+        assert!(weight_of(&at38, "CRIT_RATING", 1.0) > weight_of(&at60, "CRIT_RATING", 1.0));
+        assert_eq!(weight_of(&at38, "STRENGTH", 1.0), 1.0, "primary stats do not scale");
+        // Hit is one stat for spells too.
+        assert!(weight_of(&weights(Role::Caster, "MAGE", 60), "HIT_RATING", 1.0) > 0.0);
     }
 
     #[test]
     fn deltas_put_what_counts_first() {
-        let w = weights(Role::Agility, "ROGUE");
+        let w = weights(Role::Agility, "ROGUE", 60);
         let worn = stats(&[("AGILITY", 3.0), ("INTELLECT", 5.0), ("ARMOR", 80.0)]);
         let new = stats(&[("AGILITY", 9.0), ("STAMINA", 4.0), ("ARMOR", 85.0)]);
         let d = deltas(&new, &worn, &w, 4);
@@ -503,6 +547,10 @@ mod tests {
         // The client's tree names, when it gives several trees.
         let named = vec![("Discipline".to_string(), 5, t(&[])), ("Holy".to_string(), 21, t(&[])), ("Shadow".to_string(), 0, t(&[]))];
         assert_eq!(build_from_talents("PRIEST", &named).unwrap().role, Role::Healer);
+        // Forever: the named group even when it is the only one with points.
+        let only = vec![("Feral Combat".to_string(), 12, t(&[("Some New Talent", 5), ("Another", 7)]))];
+        let b = build_from_talents("DRUID", &only).unwrap();
+        assert_eq!((b.tree.as_str(), b.role, b.variant), ("Feral Combat", Role::Agility, Some("cat")));
         assert!(build_from_talents("DRUID", &[("Talents".to_string(), 3, t(&[("Ferocity", 3)]))]).is_none(), "too few points");
         // Every class: a combat rogue with swords.
         let rogue = vec![("Talents".to_string(), 20, t(&[("Improved Sinister Strike", 2), ("Precision", 5), ("Dual Wield Specialization", 5), ("Sword Specialization", 5), ("Malice", 3)]))];

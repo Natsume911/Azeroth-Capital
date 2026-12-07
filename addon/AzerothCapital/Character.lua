@@ -200,14 +200,36 @@ local function spellName(id)
 	return nil
 end
 
+-- The named groups of a trait tree: on Forever the three Classic trees
+-- (Balance, Feral Combat, Restoration…) are groups of one tree, as the
+-- game's own talent frame shows them (C_Traits.GetGroupDisplayInfoByTreeID).
+local function groupNames(treeIDs)
+	local names, order = {}, {}
+	if not C_Traits.GetGroupDisplayInfoByTreeID then return names, order end
+	for _, treeID in ipairs(treeIDs) do
+		local ok, infos = pcall(C_Traits.GetGroupDisplayInfoByTreeID, treeID)
+		if ok and type(infos) == "table" then
+			for _, g in ipairs(infos) do
+				if g.groupID and type(g.displayName) == "string" and g.displayName ~= "" then
+					names[g.groupID] = g.displayName
+					order[g.groupID] = tonumber(g.orderIndex) or 0
+				end
+			end
+		end
+	end
+	return names, order
+end
+
 -- Forever builds its Classic-style trees on the trait system: every node
--- with points, grouped by sub-tree when the client tells them apart.
+-- with points, grouped by tree (the named group the node is in, else the
+-- sub-tree when the client tells them apart).
 local function traitTrees()
 	if not (C_ClassTalents and C_ClassTalents.GetActiveConfigID and C_Traits and C_Traits.GetConfigInfo) then return nil end
 	local config = C_ClassTalents.GetActiveConfigID()
 	local info = config and C_Traits.GetConfigInfo(config)
 	if not (info and info.treeIDs) then return nil end
 	local trees, byKey, free = {}, {}, nil
+	local names, order = groupNames(info.treeIDs)
 	for _, treeID in ipairs(info.treeIDs) do
 		if C_Traits.GetTreeCurrencyInfo and free == nil then
 			local currency = C_Traits.GetTreeCurrencyInfo(config, treeID, false)
@@ -220,11 +242,18 @@ local function traitTrees()
 				local entry = C_Traits.GetEntryInfo(config, node.activeEntry.entryID)
 				local def = entry and entry.definitionID and C_Traits.GetDefinitionInfo(entry.definitionID)
 				local name = def and (def.overrideName or spellName(def.spellID))
-				local key = node.subTreeID or treeID
+				local key, groupName
+				for _, g in ipairs(node.groupIDs or {}) do
+					if names[g] then
+						key, groupName = "g" .. g, names[g]
+						break
+					end
+				end
+				key = key or node.subTreeID or treeID
 				local tree = byKey[key]
 				if not tree then
-					local sub = node.subTreeID and C_Traits.GetSubTreeInfo and C_Traits.GetSubTreeInfo(config, node.subTreeID)
-					tree = { n = (sub and sub.name) or ns.T("Talenti", "Talents"), p = 0, t = {} }
+					local sub = not groupName and node.subTreeID and C_Traits.GetSubTreeInfo and C_Traits.GetSubTreeInfo(config, node.subTreeID)
+					tree = { n = groupName or (sub and sub.name) or ns.T("Talenti", "Talents"), p = 0, t = {}, o = groupName and order[tonumber(key:match("%d+"))] or nil }
 					byKey[key] = tree
 					trees[#trees + 1] = tree
 				end
@@ -233,6 +262,9 @@ local function traitTrees()
 			end
 		end
 	end
+	-- In the game's order (left to right on the talent frame).
+	table.sort(trees, function(a, b) return (a.o or 99) < (b.o or 99) end)
+	for _, t in ipairs(trees) do t.o = nil end
 	return trees, free
 end
 
@@ -275,8 +307,13 @@ function ns.TalentShape()
 	local nsub = 0
 	for _ in pairs(subs) do nsub = nsub + 1 end
 	table.sort(keys)
-	return string.format("talents: config type %s, trees %d, nodes %d (%d taken), subtrees %d, x %s..%s, spec %s, node keys %s",
-		tostring(info.type), #info.treeIDs, nodes, taken, nsub, tostring(minX), tostring(maxX), tostring(ns.SpecName()), table.concat(keys, ","):sub(1, 160))
+	local names = groupNames(info.treeIDs)
+	local groups = {}
+	for _, n in pairs(names) do groups[#groups + 1] = n end
+	table.sort(groups)
+	return string.format("talents: config type %s, trees %d, nodes %d (%d taken), subtrees %d, groups %s, x %s..%s, spec %s, node keys %s",
+		tostring(info.type), #info.treeIDs, nodes, taken, nsub, #groups > 0 and table.concat(groups, "/") or "none",
+		tostring(minX), tostring(maxX), tostring(ns.SpecName()), table.concat(keys, ","):sub(1, 160))
 end
 
 -- Talent trees: points per tree and the talents taken, plus unspent points.
@@ -363,17 +400,13 @@ local FIT_SLOTS = {
 	INVTYPE_HOLDABLE = { 17 }, INVTYPE_RANGED = { 18 }, INVTYPE_RANGEDRIGHT = { 18 }, INVTYPE_THROWN = { 18 },
 	INVTYPE_RELIC = { 18 },
 }
-local PERCENT = { CRIT_RATING = true, HIT_RATING = true, CRIT_SPELL_RATING = true, HIT_SPELL_RATING = true, DODGE_RATING = true, PARRY_RATING = true, BLOCK_RATING = true }
-
--- Same rule as the app: a percent stat above a few points is a rating.
+-- The app's points per unit of each stat (ratings already per rating
+-- point, for this character's level).
 local function points(stats, w)
 	local total = 0
 	for k, v in pairs(stats) do
 		local wk = tonumber(w[k])
-		if wk then
-			if PERCENT[k] and math.abs(v) > 4 then wk = wk / 14 end
-			total = total + wk * v
-		end
+		if wk then total = total + wk * v end
 	end
 	return total
 end

@@ -305,7 +305,7 @@ impl Engine {
         let worn_stats_known = !worn.is_empty();
         let stored = chosen_roles(&db)?.remove(&c.id);
         let resolved = resolve_role(role.or(stored.as_deref()), build.as_ref().map(|b| b.role), c.spec.as_deref(), &class, &worn);
-        let weights = resolved.map(|(r, _)| fit::weights(r, &class)).unwrap_or_default();
+        let weights = resolved.map(|(r, _)| fit::weights(r, &class, c.level)).unwrap_or_default();
         let score_of = |stats: &Stats| (!weights.is_empty() && !stats.is_empty()).then(|| fit::score(stats, &weights));
         // A weapon of a type the talents improve is worth that much more.
         let talent_bonus = |subclass: Option<&str>, points: f64| -> f64 {

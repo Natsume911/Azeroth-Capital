@@ -191,6 +191,12 @@ local quiet = mock.newTooltip()
 mock.tooltipHooks[1](quiet, { id = 2447 })
 check(#quiet.lines == 0, "tooltip can be turned off")
 ns.db.settings.tooltip = true
+-- The app's calendar: the next event within four days, said at login.
+AzerothCapitalAppData.events = { { at = mock.now + 2 * 86400 + 11 * 3600 + 60, title = "Raids open" }, { at = mock.now + 9 * 86400, title = "Later" } }
+check(ns.NextEvent() == "Raids open: tra 2 g 11 h.", "the next event and when: " .. tostring(ns.NextEvent()))
+AzerothCapitalAppData.events = { { at = mock.now + 9 * 86400, title = "Later" } }
+check(ns.NextEvent() == nil, "nothing beyond four days")
+AzerothCapitalAppData.events = nil
 -- The plan in the tooltip: what is still to buy, the price to sell at.
 AzerothCapitalAppData.shopping[#AzerothCapitalAppData.shopping + 1] = { i = 2447, n = 12, cost = 1200, max = 110, vendor = false, name = "Peacebloom" }
 AzerothCapitalAppData.posts = { { i = 4368, n = 1, min = 3500, normal = 4400, max = 6000, name = "Flying Tiger Goggles" } }
@@ -299,6 +305,24 @@ do
 	ns.CaptureTalents()
 	check(#c.talents == 2 and c.talents[1].n == "Holy" and c.talents[1].p == 3 and c.talents[1].t[1].n == "Def110", "talents from the trait system")
 	check(c.freeTalents == 2, "unspent points from the trait currency")
+	-- Forever: one tree, the Classic trees as named groups of it, in the
+	-- game's order whatever order the nodes come in.
+	C_Traits.GetTreeNodes = function() return { 1, 2, 3, 4 } end
+	C_Traits.GetNodeInfo = function(_, id)
+		return ({ { activeRank = 5, maxRanks = 5, activeEntry = { entryID = 11 }, groupIDs = { 302 } },
+			{ activeRank = 0, maxRanks = 1, groupIDs = { 301 } },
+			{ activeRank = 2, maxRanks = 3, activeEntry = { entryID = 13 }, groupIDs = { 999, 301 } },
+			{ activeRank = 3, maxRanks = 3, activeEntry = { entryID = 14 }, groupIDs = { 302 } } })[id]
+	end
+	C_Traits.GetGroupDisplayInfoByTreeID = function()
+		return { { groupID = 301, orderIndex = 1, displayName = "Balance" }, { groupID = 302, orderIndex = 2, displayName = "Feral Combat" },
+			{ groupID = 303, orderIndex = 3, displayName = "Restoration" } }
+	end
+	ns.CaptureTalents()
+	check(#c.talents == 2 and c.talents[1].n == "Balance" and c.talents[1].p == 2 and c.talents[2].n == "Feral Combat" and c.talents[2].p == 8,
+		"Forever's trees from the talent groups, named and in order")
+	check(c.talents[1].o == nil, "no ordering key left in the saved data")
+	check(ns.TalentShape():find("groups Balance/Feral Combat/Restoration", 1, true) ~= nil, "the self-test names the groups")
 	GetNumTalentTabs, C_ClassTalents, C_Traits = tabs, nil, nil
 	ns.CaptureTalents()
 end

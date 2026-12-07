@@ -35,6 +35,7 @@ The app and the addon speak English and Italian. The app follows your system lan
 - **24-hour and 7-day forecasts** with 80% and 95% bands:
   - the model is chosen with a backtest on your own history;
   - its reliability is stated.
+- **Coming up**: the next raid opening and weekly reset with a countdown, and the items they move (consumables, flask herbs, bars, cloth) with their price and 7-day change. The addon reminds you at login.
 - **Price references** for each item: minimum, market value, 24-hour and 7-day medians, the other auction houses, the vendor.
 - **Demand by level**:
   - where the players are, deduced from real sales;
@@ -74,7 +75,7 @@ The app and the addon speak English and Italian. The app follows your system lan
 
 ### Character
 - **Gear** slot by slot with item level, missing enchants and market value, and the stats as the game reports them.
-- **Points for your role**: the role comes from your talents (for every class, cat or bear for feral druids), or you choose it on the page; weapon specialization talents make those weapons worth more. Every piece on sale is rated in points against the one you wear, with the stats that change. Stats of the pieces on sale come from the game and, with Battle.net credentials, from Blizzard's Game Data API.
+- **Points for your role**: the role comes from your talents, read from the game's own trees (for every class, cat or bear for feral druids), or you choose it on the page. Hit, crit, haste and expertise count as ratings, scaled by your level. Every piece on sale is rated in points against the one you wear, with the stats that change. Stats of the pieces on sale come from the game and, with Battle.net credentials, from Blizzard's Game Data API.
 - **Upgrades on the auction house**: for each slot, the pieces on sale now that your class can wear at your level, within your gold. *Buy these first* picks the pieces that improve the character most for the gold they cost; *The auction house's best for your build* shows the best piece for each slot across the whole market, at any price.
 - **Talents** (trees, points, talents taken, unspent points) and **stats**, read by the addon.
 

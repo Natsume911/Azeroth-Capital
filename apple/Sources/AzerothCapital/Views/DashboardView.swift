@@ -9,6 +9,7 @@ struct DashboardView: View {
     @State private var cooldowns: [CooldownInfo] = []
     @State private var wealth: [MoneyPoint] = []
     @State private var stock: [StockAdviceInfo] = []
+    @State private var events: [GameEventInfo] = []
     @State private var wealthDays: UInt32 = 30
     @AppStorage("setupDismissed") private var setupDismissed = false
 
@@ -18,6 +19,7 @@ struct DashboardView: View {
                 VStack(alignment: .leading, spacing: Theme.gap) {
                     if !setupDismissed, !model.demoMode, !setupDone(d) { setupPanel(d) }
                     kpis(d)
+                    if events.contains(where: { $0.kind == "raid" }) { eventsPanel }
                     if wealth.count >= 2 { wealthPanel }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 380), spacing: Theme.gap, alignment: .top)], alignment: .leading, spacing: Theme.gap) {
                         alerts(d)
@@ -39,6 +41,7 @@ struct DashboardView: View {
                 trend = await model.call { try $0.marketTrend(market: market) }
                 cooldowns = await model.call { try $0.cooldowns(market: market) } ?? []
                 stock = await model.call { try $0.stockAdvice(market: market) } ?? []
+                events = await model.call { try $0.upcomingEvents(market: market) } ?? []
                 await loadWealth()
             }
             .onChange(of: wealthDays) { Task { await loadWealth() } }
@@ -53,6 +56,69 @@ struct DashboardView: View {
                 action: (L("Aggiorna il mercato", "Refresh the market"), { Task { await model.refresh(force: true) } })
             )
         }
+    }
+
+    // ---------------------------------------------------------------- events
+
+    /// What the calendar brings (raid openings, the weekly reset) and the
+    /// items each event moves, with their prices now.
+    private var eventsPanel: some View {
+        Panel(title: L("Prossimi eventi", "Coming up")) {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(events, id: \.id) { e in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Image(systemName: e.kind == "raid" ? "flag.2.crossed.fill" : "arrow.clockwise").foregroundStyle(Color.gold)
+                            Text(e.title).font(.callout.weight(.semibold))
+                            Spacer()
+                            Text(Self.countdown(e.startsAt)).font(.callout.monospacedDigit()).foregroundStyle(Color.gold)
+                            Text(Date(timeIntervalSince1970: TimeInterval(e.startsAt)).formatted(date: .abbreviated, time: .shortened))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Text(e.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        if !e.items.isEmpty {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 10, alignment: .leading)], alignment: .leading, spacing: 4) {
+                                ForEach(Array(e.items.enumerated()), id: \.offset) { _, i in eventItem(i) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func eventItem(_ i: EventItemInfo) -> some View {
+        Button { if let id = i.itemId { model.openItem(id) } } label: {
+            HStack(spacing: 6) {
+                Image(systemName: i.expect == "up" ? "arrow.up.right" : "arrow.down.right")
+                    .foregroundStyle(i.expect == "up" ? Color.profit : Color.loss).font(.caption)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(i.name).lineLimit(1)
+                    Text(i.why).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                if let v = i.marketValue { Text(coins: v).font(.caption) }
+                if let c = i.change7d {
+                    Text(Fmt.percent(c)).font(.caption2.monospacedDigit()).foregroundStyle(Color.signed(c)).help(L("ultimi 7 giorni", "last 7 days"))
+                } else if i.itemId == nil {
+                    Text(L("non in vendita", "not on sale")).font(.caption2).foregroundStyle(.tertiary)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(i.itemId == nil)
+        .help(i.name + " — " + i.why)
+    }
+
+    /// `in 2 d 5 h`, `in 3 h`, `now`.
+    static func countdown(_ at: Int64) -> String {
+        let left = at - Int64(Date().timeIntervalSince1970)
+        if left <= 0 { return L("in corso", "under way") }
+        let days = left / 86_400, hours = (left % 86_400) / 3_600, minutes = (left % 3_600) / 60
+        if days > 0 { return L("tra \(days) g \(hours) h", "in \(days) d \(hours) h") }
+        if hours > 0 { return L("tra \(hours) h \(minutes) min", "in \(hours) h \(minutes) min") }
+        return L("tra \(minutes) min", "in \(minutes) min")
     }
 
     // ------------------------------------------------------------ first steps

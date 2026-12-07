@@ -252,6 +252,33 @@ ns.On("PLAYER_LOGIN", function()
 			ns.Alert(string.format(ns.T("%d aste superate secondo l'app: apri la casa d'aste.", "%d auctions undercut according to the app: visit the auction house."), undercut))
 		end
 		ns.ShowNotices(5)
+		local soon = ns.NextEvent and ns.NextEvent()
+		if soon then ns.Print(soon) end
 	end
 	if C_Timer and C_Timer.After then C_Timer.After(6, function() ns.Safe(show) end) else ns.Safe(show) end
 end)
+
+-- The next game event the app knows of within four days, as a sentence:
+-- "Raids open: …: in 2 d 11 h." (nil when none).
+function ns.NextEvent()
+	local d = ns.AppData()
+	local now, best = ns.Now(), nil
+	for _, e in ipairs(d and d.events or {}) do
+		local at = tonumber(e.at)
+		if at and at > now and at - now <= 4 * 86400 and type(e.title) == "string" and (not best or at < best.at) then
+			best = { at = at, title = e.title }
+		end
+	end
+	if not best then return nil end
+	local left = best.at - now
+	local days, hours, minutes = math.floor(left / 86400), math.floor(left % 86400 / 3600), math.floor(left % 3600 / 60)
+	local when
+	if days > 0 then
+		when = string.format(ns.T("tra %d g %d h", "in %d d %d h"), days, hours)
+	elseif hours > 0 then
+		when = string.format(ns.T("tra %d h %d min", "in %d h %d min"), hours, minutes)
+	else
+		when = string.format(ns.T("tra %d min", "in %d min"), minutes)
+	end
+	return ns.Plain(best.title) .. ": " .. when .. "."
+end
