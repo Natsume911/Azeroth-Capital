@@ -353,18 +353,20 @@ struct StockAdviceView: View {
                                 .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
-                    .width(min: 180, ideal: 240)
-                    TableColumn(L("Quantità", "Qty")) { a in Text("\(a.quantity)").numeric() }.width(70)
+                    .width(min: 160, ideal: 200, max: 260)
+                    TableColumn(L("Quantità", "Qty")) { a in Text("\(a.quantity)").numeric() }.width(56)
                     TableColumn(L("Consiglio", "Advice")) { a in
                         Chip(text: Fmt.stockAction(a.action), color: Fmt.stockColor(a.action))
                     }
-                    .width(90)
+                    .width(80)
+                    // The advice takes the room left, on up to four lines.
                     TableColumn(L("Cosa fare", "What to do")) { a in
-                        Text(StockAdviceView.detail(a)).font(.callout).lineLimit(2)
+                        Text(StockAdviceView.detail(a)).font(.callout).lineLimit(4).fixedSize(horizontal: false, vertical: true)
+                            .help(StockAdviceView.detail(a))
                     }
-                    .width(min: 240, ideal: 380)
-                    TableColumn(L("Valore", "Value")) { a in Text(coins: a.value).numeric() }
-                    TableColumn(L("Venduto subito", "Sold as is")) { a in Text(coins: a.sellNet).numeric().foregroundStyle(.secondary) }
+                    .width(min: 260)
+                    TableColumn(L("Valore", "Value")) { a in Text(coins: a.value).numeric() }.width(90)
+                    TableColumn(L("Venduto subito", "Sold as is")) { a in Text(coins: a.sellNet).numeric().foregroundStyle(.secondary) }.width(90)
                 }
             } else if loaded {
                 EmptyState(icon: "shippingbox", title: L("Nessuna scorta da valutare", "No stock to assess"),

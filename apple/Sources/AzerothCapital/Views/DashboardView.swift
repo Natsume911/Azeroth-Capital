@@ -79,10 +79,17 @@ struct DashboardView: View {
                         if let m = Self.measured(e) {
                             Text(m).font(.caption.weight(.medium)).fixedSize(horizontal: false, vertical: true)
                         }
-                        if !e.items.isEmpty {
+                        let onSale = e.items.filter { $0.itemId != nil }
+                        let missing = e.items.filter { $0.itemId == nil }.map(\.name)
+                        if !onSale.isEmpty {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 10, alignment: .leading)], alignment: .leading, spacing: 4) {
-                                ForEach(Array(e.items.enumerated()), id: \.offset) { _, i in eventItem(i) }
+                                ForEach(Array(onSale.enumerated()), id: \.offset) { _, i in eventItem(i) }
                             }
+                        }
+                        // Items not on sale here: one line, not a wall of empty rows.
+                        if !missing.isEmpty {
+                            Text(L("Non in vendita su questa casa d'aste: ", "Not on sale on this auction house: ") + missing.joined(separator: ", ") + ".")
+                                .font(.caption2).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
@@ -107,8 +114,6 @@ struct DashboardView: View {
                               + (i.changeSinceStart.map { " · " + L("dall'inizio: ", "since it started: ") + Fmt.percent($0) } ?? ""))
                 } else if let c = i.change7d {
                     Text(Fmt.percent(c)).font(.caption2.monospacedDigit()).foregroundStyle(Color.signed(c)).help(L("ultimi 7 giorni", "last 7 days"))
-                } else if i.itemId == nil {
-                    Text(L("non in vendita", "not on sale")).font(.caption2).foregroundStyle(.tertiary)
                 }
             }
             .contentShape(Rectangle())
