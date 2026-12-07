@@ -12,20 +12,23 @@ struct TradingView: View {
             HStack {
                 // The sure profit first (a vendor always pays), then resale.
                 Picker("", selection: $tab) {
-                    Text(L("Rivendi al mercante", "Resell to a vendor")).tag("vendor")
-                    Text(L("Rivendi all'asta", "Resell at auction")).tag("flips")
-                    Text("Merchant's Favor").tag("favor")
+                    Text(L("Al mercante", "To a vendor")).tag("vendor")
+                    Text(L("All'asta", "At auction")).tag("flips")
+                    Text("Favor").tag("favor")
                     Text(L("Tra fazioni", "Across factions")).tag("arbitrage")
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 620)
+                .fixedSize()
                 Spacer()
                 MoneyField(title: L("Budget", "Budget"), copper: $budget)
                 Button(L("Calcola", "Compute")) { Task { await load() } }
             }
             .padding(10)
+            // A bounded line count: a text free to grow would make the
+            // window taller than the screen.
             Text(Self.explain(tab)).font(.callout).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 12).padding(.bottom, 8)
+                .lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12).padding(.bottom, 8)
             if let d = data, !d.historyBacked {
                 Label(L("Storico locale ancora scarso: il riferimento è la mediana attuale, meno affidabile. Lascia l'app aggiornare per qualche giorno.",
                         "Little local history yet: the reference is the current median, less reliable. Let the app refresh for a few days."),
