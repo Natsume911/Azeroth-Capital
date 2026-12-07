@@ -409,7 +409,7 @@ impl Engine {
                     item_id: f.item_id,
                     name: f.name.clone(),
                     quantity: f.quantity,
-                    max_unit: ((f.reference.price as f64) * (1.0 - settings.flip_min_discount)).floor() as i64,
+                    max_unit: f.max_buy,
                     sell_unit: f.sell_unit,
                 });
                 let mut seen = std::collections::HashSet::new();
@@ -456,19 +456,28 @@ impl Engine {
     }
 }
 
-/// Shopping list of a plan: never pay more than 10 % above the planned
-/// unit cost.
+/// Shopping list of a plan. The ceiling allows paying a little more than
+/// the planned unit cost (prices move between the export and the purchase),
+/// at most 10 %, and never more than half of what the thinnest craft the
+/// line is for earns over its cost: paying every reagent at the ceiling
+/// still leaves a profit.
 fn shop_lines(p: &ProductionPlan) -> Vec<ShopLine> {
+    let margin_of = |name: &String| {
+        p.crafts.iter().find(|c| &c.name == name).filter(|c| c.cash > 0).map(|c| c.expected_profit.max(0) as f64 / c.cash as f64)
+    };
     p.shopping
         .iter()
         .map(|l| {
             let unit = (l.cost as f64 / l.quantity.max(1) as f64).ceil() as i64;
+            let thinnest = l.used_for.iter().filter_map(margin_of).fold(f64::INFINITY, f64::min);
+            let headroom = if thinnest.is_finite() { (thinnest * 0.5).min(0.10) } else { 0.10 };
             ShopLine {
                 item_id: l.item_id,
                 name: l.name.clone(),
                 quantity: l.quantity,
                 cost: l.cost,
-                max_unit: ((unit as f64) * 1.10).ceil() as i64 + 1,
+                // (A hair under, so 10 % of 100 is 110, not 111 from rounding.)
+                max_unit: ((unit as f64) * (1.0 + headroom) - 1e-6).ceil() as i64 + 1,
                 from_vendor: l.from_vendor,
             }
         })
@@ -503,12 +512,20 @@ fn post_lines(c: &capital_core::character::Character, book: &capital_core::prici
             continue;
         }
         let vendor = info.and_then(|i| i.vendor_sell).unwrap_or(0);
-        // A vendor pays about as much: no auction (nor its deposit and cut).
-        if (vendor as f64 * 1.05) >= q.market_value as f64 {
+        // The lowest price worth posting at: what a vendor pays, and what
+        // the planned crafts of it cost per unit, once the auction house has
+        // taken its cut and the deposit.
+        let cut = 1.0 - book.fees.net_of_cut(1_000_000) as f64 / 1_000_000.0;
+        let deposit = book.fees.deposit(info.and_then(|i| i.vendor_sell), 1, capital_core::fees::AuctionDuration::Long);
+        let cost = plan.and_then(|p| p.crafts.iter().find(|c| c.product_id == item)).filter(|c| c.units > 0.0).map(|c| (c.cash as f64 / c.units).ceil() as i64).unwrap_or(0);
+        let breakeven = ((vendor.max(cost) + deposit) as f64 / (1.0 - cut).max(0.01)).ceil() as i64;
+        // A vendor (or the cost) is about as much as the market pays: no
+        // auction.
+        if breakeven as f64 * 1.05 >= q.market_value as f64 && vendor >= cost {
             continue;
         }
         let floor = ((q.market_value as f64) * 0.75).round() as i64;
-        let min_unit = floor.max((vendor as f64 * 1.05).ceil() as i64).max(1);
+        let min_unit = floor.max(breakeven).max(1);
         let normal_unit = q.market_value.max(min_unit);
         posts.push(PostLine {
             item_id: item,
@@ -654,6 +671,34 @@ mod tests {
     }
 
     #[test]
+    fn ceilings_leave_a_profit_and_floors_cover_the_cost() {
+        use capital_core::planner::{PlannedCraft, ShoppingLine};
+        let craft = |name: &str, cash, profit| PlannedCraft { spell_id: 1, name: name.into(), product_id: 50, product_name: "P".into(), crafts: 10, cash, expected_profit: profit, units: 10.0 };
+        let line = |used: &str| ShoppingLine { item_id: 9, name: "Herb".into(), quantity: 100, cost: 10_000, from_vendor: false, used_for: vec![used.into()] };
+        let mut p = ProductionPlan {
+            crafts: vec![craft("Thin", 10_000, 400), craft("Fat", 10_000, 5_000)],
+            shopping: vec![line("Thin"), line("Fat")],
+            from_stock: vec![],
+            cash_needed: 0,
+            cash_available: 0,
+            expected_profit: 0,
+            notes: vec![],
+            no_volume: vec![],
+            low_demand: vec![],
+            saturated: vec![],
+            owned: vec![],
+            crumbs: vec![],
+            crumbs_below: 0,
+        };
+        let lines = shop_lines(&p);
+        // 100 copper a unit: a 4 % margin allows 2 % more, a 50 % one 10 %.
+        assert_eq!(lines[0].max_unit, 103, "half the thin craft's margin");
+        assert_eq!(lines[1].max_unit, 111, "at most 10 %");
+        p.shopping[0].used_for = vec!["Thin".into(), "Fat".into()];
+        assert_eq!(shop_lines(&p)[0].max_unit, 103, "the thinnest craft the line is for decides");
+    }
+
+    #[test]
     fn post_queue_tests_unknown_demand_and_leaves_vendor_items() {
         use capital_core::auctions::{MarketSnapshot, PriceQuote, SourceKind};
         use capital_core::character::{Holding, Location};
@@ -697,6 +742,8 @@ mod tests {
         let qty = |id| posts.iter().find(|l| l.item_id == id).map(|l| l.quantity);
         assert_eq!(qty(1), Some(20), "one stack where nobody is seen buying yet");
         assert_eq!(qty(2), None, "the vendor pays about as much");
+        let three = posts.iter().find(|l| l.item_id == 3).unwrap();
+        assert!(three.min_unit >= 375, "never under three quarters of the market");
         assert_eq!(qty(3), Some(15), "a day and a half of sales");
     }
 }

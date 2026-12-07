@@ -319,6 +319,7 @@ AzerothCapitalAppData.crafts = {
 	{ spell = 3170, n = 2, profit = 900, name = "Elixir of Lion's Strength" },
 	{ spell = 777, n = 1, profit = 50, name = "Recipe the addon never saw" },
 }
+AzerothCapitalAppData.basis = mock.now - 60 -- the app counted the stock a minute ago
 mock.fire("TRADE_SKILL_SHOW")
 local cp = AzerothCapitalCraftPanel
 check(cp ~= nil and cp:IsShown(), "craft panel beside the profession window")
@@ -336,7 +337,14 @@ local last = mock.crafted[#mock.crafted]
 check(last and last[1] == 2330 and last[2] == 3 and last[3] == true, "one batch started by the click")
 check(not cp.craft:IsEnabled(), "waits while crafting")
 for _ = 1, 3 do mock.fire("TRADE_SKILL_ITEM_CRAFTED_RESULT") end
-check(CQ.done[2330] == 3 and CQ.pending == nil, "crafted units counted")
+check(CQ.Done(2330) == 3 and CQ.pending == nil, "crafted units counted")
+do
+	local saved = AzerothCapitalDB.crafted
+	check(#saved == 1 and saved[1].s == 2330 and saved[1].n == 3 and saved[1].c == mock.player.guid, "the batch is in the saved variables: a /reload keeps it")
+	AzerothCapitalAppData.basis = mock.now + 60
+	check(CQ.Done(2330) == 0, "a new export from the app (it counted the products) starts again")
+	AzerothCapitalAppData.basis = mock.now - 60
+end
 check(CQ.Entries()[2].n == 2, "two crafts left in the plan")
 for _, c in ipairs(mock.crafted) do check(c[3], "crafting only from a click") end
 mock.fire("TRADE_SKILL_CLOSE")
@@ -522,7 +530,7 @@ do
 	local bags = { [765] = 7, [2447] = 4 }
 	C_Item.GetItemCount = function(id) return bags[id] or 0 end
 	ns.db.schematics[2330] = { name = "Minor Healing Potion", r = { { 2447, 1 }, { 765, 1 } } }
-	ns.CraftQueue.done[2330] = nil -- crafted in an earlier test
+	AzerothCapitalDB.crafted = {} -- crafted in an earlier test
 	AzerothCapitalAppData = {
 		version = 2, generated = mock.now - 60, basis = mock.now + 1, market = "eu/normal/alliance", prices = {},
 		shopping = {
@@ -608,12 +616,13 @@ do
 	mock.fire("AUCTION_HOUSE_CLOSED")
 	check(S.at == nil, "left the auction house")
 
+	mock.now = mock.now + 10 -- after the export's basis
 	mock.fire("TRADE_SKILL_SHOW")
 	mock.crafted = {}
 	check(press() == "craft" and mock.crafted[1][1] == 2330 and mock.crafted[1][2] == 4, "key at the profession: the whole batch the bags allow")
 	check(press() == "busy" and #mock.crafted == 1, "no second cast while crafting")
 	for _ = 1, 4 do mock.fire("TRADE_SKILL_ITEM_CRAFTED_RESULT") end
-	check(ns.CraftQueue.pending == nil and ns.CraftQueue.done[2330] == 4, "batch done")
+	check(ns.CraftQueue.pending == nil and ns.CraftQueue.Done(2330) == 4, "batch done")
 	mock.fire("TRADE_SKILL_CLOSE")
 
 	mock.fire("MAIL_SHOW")

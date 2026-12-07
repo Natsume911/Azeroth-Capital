@@ -49,6 +49,10 @@ pub struct PlannerParams {
     /// budget still gets a plan.
     #[serde(default = "default_min_batch_profit")]
     pub min_batch_profit: Copper,
+    /// Units of each product the player already has to sell (bags, bank,
+    /// mail, on auction): they take their share of the demand first.
+    #[serde(default)]
+    pub own_supply: BTreeMap<ItemId, u64>,
 }
 
 fn default_min_batch_profit() -> Copper {
@@ -67,6 +71,7 @@ impl Default for PlannerParams {
             min_profit: 1,
             known_only: true,
             min_batch_profit: default_min_batch_profit(),
+            own_supply: BTreeMap::new(),
         }
     }
 }
@@ -120,6 +125,10 @@ pub struct ProductionPlan {
     /// product than it buys in [`MAX_LISTED_DAYS`].
     #[serde(default)]
     pub saturated: Vec<String>,
+    /// Recipes left out because the player already has enough of the
+    /// product to sell.
+    #[serde(default)]
+    pub owned: Vec<String>,
     /// Recipes left out because their batch would earn less than
     /// `crumbs_below`.
     #[serde(default)]
@@ -179,6 +188,7 @@ fn plan_once(
     let mut no_volume = Vec::new();
     let mut low_demand = Vec::new();
     let mut saturated = Vec::new();
+    let mut owned = Vec::new();
 
     struct Candidate<'a> {
         eval: &'a CraftEvaluation,
@@ -210,7 +220,15 @@ fn plan_once(
             continue;
         }
         let share = params.max_market_share.clamp(0.0, 1.0);
-        let mut cap = (sold * share * params.horizon_days.max(0.0) / e.expected_yield.max(1e-9)).floor() as u32;
+        // What the player already has to sell takes its share first.
+        let have = params.own_supply.get(&e.product_id).copied().unwrap_or(0) as f64;
+        let room = sold * share * params.horizon_days.max(0.0);
+        if have > 0.0 && room - have < e.expected_yield.max(1e-9) {
+            notes.push(format!("{}: {} already owned or on sale, excluded", e.name, have));
+            owned.push(e.name.clone());
+            continue;
+        }
+        let mut cap = ((room - have) / e.expected_yield.max(1e-9)).floor() as u32;
         // A recipe on a cooldown is crafted once, then waits (an hour for
         // Iron to Gold, days for Arcanite): a plan is what to do now.
         if recipe.has_cooldown() {
@@ -349,6 +367,7 @@ fn plan_once(
         no_volume,
         low_demand,
         saturated,
+        owned,
         crumbs: Vec::new(),
         crumbs_below: 0,
     }
@@ -467,6 +486,21 @@ mod tests {
         let small = run(2_000, &[], |p| p.max_crafts_per_recipe = 5);
         assert_eq!(small.crafts.len(), 1, "{:?}", small);
         assert_eq!(small.crumbs_below, 75);
+    }
+
+    #[test]
+    fn products_already_owned_take_their_share_first() {
+        // 400 sold a day at 10 %: room for 40. With 30 elixirs in the bags
+        // and on sale, 10 more; with 40, none.
+        let p = run(10_000_000, &[], |p| {
+            p.own_supply.insert(3, 30);
+            p.min_batch_profit = 0;
+        });
+        assert_eq!(p.crafts[0].crafts, 10);
+        let p = run(10_000_000, &[], |p| {
+            p.own_supply.insert(3, 40);
+        });
+        assert!(p.crafts.is_empty() && p.owned.len() == 1, "{:?}", p.owned);
     }
 
     #[test]

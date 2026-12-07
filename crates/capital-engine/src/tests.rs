@@ -322,6 +322,7 @@ fn planner_notes_are_one_line_per_reason_in_the_users_language() {
         no_volume: (1..=6).map(|i| format!("R{i}")).collect(),
         low_demand: vec!["L1".into()],
         saturated: vec!["S1".into()],
+        owned: vec![],
         crumbs: vec!["C1".into(), "C2".into()],
         crumbs_below: 5_000,
     };

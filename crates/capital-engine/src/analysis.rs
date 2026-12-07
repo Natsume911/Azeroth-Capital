@@ -241,6 +241,17 @@ pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String>
             list(&p.saturated)
         ));
     }
+    if !p.owned.is_empty() {
+        let n = p.owned.len();
+        notes.push(format!(
+            "{}: {}.",
+            match n {
+                1 => tr(settings, "1 ricetta esclusa perché hai già abbastanza prodotto da vendere (borse, banca, posta o all'asta)", "1 recipe left out: you already have enough of the product to sell (bags, bank, mail or on auction)"),
+                _ => tr(settings, &format!("{n} ricette escluse perché hai già abbastanza prodotto da vendere (borse, banca, posta o all'asta)"), &format!("{n} recipes left out: you already have enough of the product to sell (bags, bank, mail or on auction)")),
+            },
+            list(&p.owned)
+        ));
+    }
     if !p.crumbs.is_empty() {
         let n = p.crumbs.len();
         let below = coins(p.crumbs_below);
@@ -348,6 +359,8 @@ impl Engine {
             max_market_share: settings.market_share,
             max_crafts_per_recipe: settings.planner_max_crafts,
             known_only: character.is_some(),
+            // Products waiting to be sold, wherever they are.
+            own_supply: character.map(|c| c.stock(&[Location::Bags, Location::Bank, Location::Mail, Location::Auctions])).unwrap_or_default(),
             ..Default::default()
         };
         let mut p = plan(&book, &recipes, &evaluations, &stock, &params);

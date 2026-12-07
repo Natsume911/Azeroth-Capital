@@ -67,6 +67,9 @@ pub struct FlipOpportunity {
     pub quantity_estimated: bool,
     pub reference: Reference,
     pub sell_unit: Copper,
+    /// Highest unit price worth paying (the bargain threshold).
+    #[serde(default)]
+    pub max_buy: Copper,
     pub net_per_unit: Copper,
     pub total_cost: Copper,
     pub total_profit: Copper,
@@ -94,13 +97,17 @@ pub fn find_flips(
         if reference.price <= 0 {
             continue;
         }
-        let discount = 1.0 - q.min_buyout as f64 / reference.price as f64;
+        // A market sliding below its own history is no bargain: the discount
+        // and the resale are measured on the lower of the reference and
+        // today's market value.
+        let base = if q.market_value > 0 { reference.price.min(q.market_value) } else { reference.price };
+        let discount = 1.0 - q.min_buyout as f64 / base as f64;
         if discount < params.min_discount {
             continue;
         }
-        // Resell slightly under the reference.
-        let sell_unit = ((reference.price as f64) * 0.98).floor() as Copper;
-        let threshold = ((reference.price as f64) * (1.0 - params.min_discount)).floor() as Copper;
+        // Resell slightly under it.
+        let sell_unit = ((base as f64) * 0.98).floor() as Copper;
+        let threshold = ((base as f64) * (1.0 - params.min_discount)).floor() as Copper;
         let vendor_sell = book.item(q.item_id).and_then(|i| i.vendor_sell);
         let deposit_loss_unit = book.fees.expected_deposit_loss(vendor_sell, 1, params.duration, book.sell_through(q.item_id));
         let net_per_unit = book.fees.net_of_cut(sell_unit) - deposit_loss_unit - q.min_buyout;
@@ -135,6 +142,7 @@ pub fn find_flips(
             quantity_estimated: estimated,
             reference,
             sell_unit,
+            max_buy: threshold,
             net_per_unit,
             total_cost,
             total_profit,
@@ -227,7 +235,8 @@ mod tests {
 
     #[test]
     fn finds_flip_with_history_reference() {
-        let mut q = quote(1, 600, 650, 100, Some(40.0));
+        // Today's market value is still 10s: one cheap batch is the bargain.
+        let mut q = quote(1, 600, 1_000, 100, Some(40.0));
         q.depth = vec![PriceLevel { price: 600, quantity: 6 }, PriceLevel { price: 1_000, quantity: 94 }];
         let b = book(House::Alliance, vec![q, quote(2, 100, 100, 10, Some(40.0))]);
         let refs: HashMap<ItemId, Reference> =
@@ -244,8 +253,27 @@ mod tests {
     }
 
     #[test]
+    fn a_market_sliding_below_its_history_is_no_bargain() {
+        // History median 1g, market value today 60s, cheapest 58s: buying at
+        // 58s to resell at 98s is a loss, not a bargain.
+        let mut q = quote(7, 5_800, 6_000, 300, Some(100.0));
+        q.median = 6_000;
+        let b = book(House::Alliance, vec![q]);
+        let mut refs = HashMap::new();
+        refs.insert(7, Reference { price: 10_000, kind: ReferenceKind::HistoryMedian });
+        let flips = find_flips(&b, &refs, &FlipParams { budget: 10_000_000, ..Default::default() });
+        assert!(flips.is_empty(), "{flips:?}");
+        // The same listing at 40s under a 60s market is one, resold under 60s.
+        let mut q = quote(7, 4_000, 6_000, 300, Some(100.0));
+        q.median = 6_000;
+        let b = book(House::Alliance, vec![q]);
+        let f = &find_flips(&b, &refs, &FlipParams { budget: 10_000_000, ..Default::default() })[0];
+        assert!(f.sell_unit <= 6_000 && f.max_buy <= 4_800, "{f:?}");
+    }
+
+    #[test]
     fn flips_fit_budget() {
-        let b = book(House::Alliance, vec![quote(1, 600, 600, 100, Some(40.0))]);
+        let b = book(House::Alliance, vec![quote(1, 600, 1_000, 100, Some(40.0))]);
         let refs: HashMap<ItemId, Reference> =
             [(1, Reference { price: 1_000, kind: ReferenceKind::HistoryMedian })].into_iter().collect();
         let flips = find_flips(&b, &refs, &FlipParams { budget: 2_000, ..Default::default() });

@@ -4,8 +4,53 @@
 -- on its own.
 
 local _, ns = ...
-local C = { done = {} }
+local C = {}
 ns.CraftQueue = C
+
+-- Crafts made since the app last counted the character's stock (its
+-- export's basis), kept in the saved variables: a /reload or a disconnect
+-- does not forget them, so a batch is never made twice. The app's next
+-- export counts the products themselves.
+local LOG_MAX, LOG_DAYS = 300, 7
+function C.Log()
+	local db = ns.db
+	if type(db.crafted) ~= "table" then db.crafted = {} end
+	return db.crafted
+end
+
+function C.Done(spell)
+	local d = ns.AppData()
+	local basis = d and (tonumber(d.basis) or tonumber(d.generated)) or 0
+	local guid = UnitGUID and UnitGUID("player")
+	local n = 0
+	for _, e in ipairs(C.Log()) do
+		if type(e) == "table" and e.s == spell and (tonumber(e.at) or 0) > basis and (not e.c or e.c == guid) then
+			n = n + (tonumber(e.n) or 0)
+		end
+	end
+	return n
+end
+
+local function record(spell)
+	local log = C.Log()
+	local oldest = ns.Now() - LOG_DAYS * 86400
+	local guid = UnitGUID and UnitGUID("player")
+	local last = log[#log]
+	-- One entry per batch: units of the same recipe a moment apart add up.
+	if type(last) == "table" and last.s == spell and last.c == guid and ns.Now() - (tonumber(last.at) or 0) < 120 then
+		last.n, last.at = (tonumber(last.n) or 0) + 1, ns.Now()
+		return
+	end
+	log[#log + 1] = { at = ns.Now(), c = guid, s = spell, n = 1 }
+	if #log > LOG_MAX or (tonumber(log[1].at) or 0) < oldest then
+		local keep = {}
+		for _, e in ipairs(log) do
+			if type(e) == "table" and (tonumber(e.at) or 0) >= oldest then keep[#keep + 1] = e end
+		end
+		while #keep > LOG_MAX do table.remove(keep, 1) end
+		ns.db.crafted = keep
+	end
+end
 
 local ROWS = 8
 
@@ -40,7 +85,7 @@ function C.Entries()
 	for _, line in ipairs(d and ns.Lists().crafts or {}) do
 		local s = ns.db.schematics[line.spell]
 		if s and (not prof or not s.prof or s.prof == prof) then
-			local left = math.max(0, (line.n or 0) - (C.done[line.spell] or 0))
+			local left = math.max(0, (line.n or 0) - C.Done(line.spell))
 			if left > 0 then
 				out[#out + 1] = { spell = line.spell, name = ns.Plain(line.name or s.name), n = left, profit = tonumber(line.profit) or 0, craftable = C.Craftable(line.spell) or 0 }
 			end
@@ -73,7 +118,7 @@ end
 function C.OnCrafted()
 	local p = C.pending
 	if not p then return end
-	C.done[p.spell] = (C.done[p.spell] or 0) + 1
+	record(p.spell)
 	p.count = p.count - 1
 	if p.count <= 0 then C.pending = nil end
 end

@@ -108,6 +108,14 @@ impl Engine {
             }
         }
         let known: Vec<(String, HashSet<u32>)> = characters.iter().map(|c| (c.name.clone(), c.known_recipe_set())).collect();
+        // Units already on auction, per item: with what is in the bags, banks
+        // and mail, the product the player already has to sell.
+        let mut on_sale: BTreeMap<ItemId, u64> = BTreeMap::new();
+        for c in &characters {
+            for (item, n) in c.stock(&[Location::Auctions]) {
+                *on_sale.entry(item).or_insert(0) += n;
+            }
+        }
 
         let mut out = Vec::new();
         for (&item, &quantity) in &pool {
@@ -149,7 +157,14 @@ impl Engine {
                 // rule) and what the cooldown allows.
                 let per_craft = e.reagents.iter().find(|g| g.item_id == item).map(|g| u64::from(g.quantity.max(1))).unwrap_or(1);
                 let share = settings.market_share.clamp(0.01, 1.0);
-                let cap = ((product_sold * CRAFT_DAYS * share) / e.expected_yield.max(1.0)).floor().max(1.0) as u64;
+                // The product the player already has to sell takes its share
+                // of the demand first.
+                let have = (pool.get(&e.product_id).copied().unwrap_or(0) + on_sale.get(&e.product_id).copied().unwrap_or(0)) as f64;
+                let room = product_sold * CRAFT_DAYS * share - have;
+                if have > 0.0 && room < e.expected_yield.max(1.0) {
+                    continue;
+                }
+                let cap = (room / e.expected_yield.max(1.0)).floor().max(1.0) as u64;
                 let mut crafts = (quantity / per_craft).min(cap);
                 if let Some(cd) = r.cooldown_secs.filter(|c| *c > 0) {
                     crafts = crafts.min((7 * 86_400 / u64::from(cd)).max(1));

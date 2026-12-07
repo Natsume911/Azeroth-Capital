@@ -88,7 +88,7 @@ function S.Steps()
 	-- 3. Craft: what the bags allow now, the most profitable first.
 	local craftNow, waiting, best = 0, 0, nil
 	for _, line in ipairs(lists.crafts or {}) do
-		local done = ns.CraftQueue and ns.CraftQueue.done[line.spell] or 0
+		local done = ns.CraftQueue and ns.CraftQueue.Done(line.spell) or 0
 		local left = math.max(0, (tonumber(line.n) or 0) - done)
 		if left > 0 then
 			local can = math.min(left, ns.CraftQueue and ns.CraftQueue.Craftable(line.spell) or 0)
