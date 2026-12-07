@@ -83,21 +83,34 @@ struct MarketView: View {
         if let id = model.selectedItem { selection = id; model.selectedItem = nil }
     }
 
+    /// Search on its own row, filters below: nothing gets squeezed when
+    /// the item's detail takes half the window.
     private var toolbar: some View {
-        HStack {
-            TextField(L("Cerca per nome o ID", "Search by name or ID"), text: $query)
-                .textFieldStyle(.roundedBorder)
-            if !query.isEmpty {
-                Button(L("Mostra tutto", "Show all")) { query = "" }
-                    .buttonStyle(GoldLink())
-                    .help(L("Togli la ricerca e torna a tutto il mercato", "Clear the search and show the whole market"))
+        VStack(spacing: 8) {
+            HStack {
+                TextField(L("Cerca per nome o ID", "Search by name or ID"), text: $query)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(minWidth: 180)
+                if !query.isEmpty {
+                    Button(L("Mostra tutto", "Show all")) { query = "" }
+                        .buttonStyle(GoldLink())
+                        .help(L("Togli la ricerca e torna a tutto il mercato", "Clear the search and show the whole market"))
+                }
             }
+            filters
+        }
+        .padding(10)
+    }
+
+    private var filters: some View {
+        HStack {
             Picker(L("Categoria", "Category"), selection: $category) {
                 Text(L("Tutte", "All")).tag("")
                 ForEach(table?.categories ?? [], id: \.self) { c in Text(Fmt.category(c)).tag(c) }
             }
             .frame(width: 200)
             Toggle(L("Solo liquidi", "Liquid only"), isOn: $liquidOnly)
+                .fixedSize()
                 .help(L("Solo oggetti venduti almeno una volta al giorno.", "Only items sold at least once a day."))
             Picker(L("Prime 500 per", "Top 500 by"), selection: $sort) {
                 Text(L("Giro d'affari", "Turnover")).tag("turnover")
@@ -108,8 +121,8 @@ struct MarketView: View {
                 Text(L("Nome", "Name")).tag("name")
             }
             .frame(width: 210)
+            Spacer(minLength: 0)
         }
-        .padding(10)
     }
 
     private func footer(_ t: MarketTable) -> some View {

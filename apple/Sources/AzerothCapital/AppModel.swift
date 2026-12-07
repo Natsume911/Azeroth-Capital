@@ -149,7 +149,9 @@ final class AppModel: ObservableObject {
         if defaults.bool(forKey: "AzerothCapitalDemo") {
             if let raw = defaults.string(forKey: "AzerothCapitalPage"), let p = Page(rawValue: raw) { page = p }
             let item = defaults.integer(forKey: "AzerothCapitalItem")
-            if item > 0 { openItem(UInt32(item)) }
+            // The item's detail is ready on the market page, whatever page
+            // the demo opens on (no navigation, no filter).
+            if item > 0 { selectedItem = UInt32(item) }
             Task {
                 await loadSettings()
                 await setDemo(true)
