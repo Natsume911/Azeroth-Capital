@@ -283,6 +283,8 @@ do
 	local joined = table.concat(tt.lines, "\n")
 	check(joined:find("Per te (fisico, Agilità)", 1, true) and joined:find("punti", 1, true) and joined:find("Agilità -4", 1, true), "the tooltip says the points and why: " .. joined)
 	check(ns.Fit(mock.link(4368)) == nil, "the worn piece is not compared with itself")
+	mock.cachedItems[15212] = true
+	check(ns.Fit(mock.link(15212)) == nil, "a plate helm gives a priest no points, however good its stats")
 	AzerothCapitalAppData.chars = nil
 	check(ns.Fit(cap) == nil, "no points without the app's weights")
 end

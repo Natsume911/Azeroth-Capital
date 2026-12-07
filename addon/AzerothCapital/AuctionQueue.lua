@@ -281,7 +281,7 @@ function Q.OnOwnedAuctions()
 	Q.BuildCancel()
 	for _, e in ipairs(Q.entries) do
 		local old = checked[e.auctionID]
-		if old then e.results, e.competitor, e.undercut = old.results, old.competitor, old.undercut end
+		if old then e.results, e.competitor, e.undercut, e.hold = old.results, old.competitor, old.undercut, old.hold end
 	end
 	Q.index = math.max(1, math.min(index, #Q.entries))
 	if ns.OnQueueChanged then ns.OnQueueChanged() end
@@ -352,16 +352,21 @@ local function continueScan()
 		if ns.OnQueueChanged then ns.OnQueueChanged() end
 		return
 	end
-	-- Done: keep only the undercut auctions, biggest gap first.
-	local undercut = {}
+	-- Done: keep only the undercut auctions worth cancelling, biggest gap
+	-- first.
+	local undercut, held = {}, 0
 	for _, e in ipairs(Q.entries) do
-		if e.undercut then undercut[#undercut + 1] = e end
+		if e.undercut and not e.hold then undercut[#undercut + 1] = e end
+		if e.hold then held = held + 1 end
 	end
 	table.sort(undercut, function(a, b) return (a.mine - a.competitor) > (b.mine - b.competitor) end)
 	Q.entries, Q.index = undercut, 1
 	if #undercut > 0 then
-		setStatus(string.format(ns.T("%d aste superate: annullale un clic alla volta, poi ripubblica.", "%d auctions undercut: cancel them one click at a time, then repost."), #undercut))
+		setStatus(string.format(ns.T("%d aste superate: annullale un clic alla volta, poi ripubblica.", "%d auctions undercut: cancel them one click at a time, then repost."), #undercut)
+			.. (held > 0 and string.format(ns.T(" Altre %d meglio lasciarle: annullare perderebbe il deposito senza guadagnare.", " %d more are better left: cancelling would lose the deposit for nothing."), held) or ""))
 		if ns.Alert then ns.Alert(string.format(ns.T("%d aste superate", "%d auctions undercut"), #undercut)) end
+	elseif held > 0 then
+		setStatus(string.format(ns.T("%d aste superate, ma conviene lasciarle: ripubblicare andrebbe sotto il minimo o le unità più economiche si vendono presto.", "%d auctions undercut, but better left: a repost would go below the floor, or the cheaper units sell soon."), held))
 	else
 		setStatus(ns.T("Tutte le tue aste sono le più economiche.", "All your auctions are the cheapest."))
 	end
@@ -435,10 +440,34 @@ local function analyse(e, rows)
 			end
 		end
 		e.undercut = competitor ~= nil and competitor < e.mine
+		-- Cancelling loses the deposit: worth it only when the repost stays
+		-- above the floor and the cheaper units are not about to sell anyway.
+		e.hold, e.ahead = nil, 0
+		if e.undercut then
+			for _, r in ipairs(rows) do
+				if not r.own and r.unit < e.mine then e.ahead = e.ahead + r.qty end
+			end
+			local market, _, sold = ns.GetPrice(e.i)
+			local floor = market and math.floor(market * 0.75) or nil
+			for _, l in ipairs(ns.Lists().posts or {}) do
+				if l.i == e.i and positive(l.min) then floor = l.min end
+			end
+			if floor and competitor - 1 < floor then
+				e.hold, e.floor = "floor", floor
+			elseif sold and sold > 0 and e.ahead <= sold / 4 then
+				e.hold, e.sold = "soon", sold
+			end
+		end
 		if not Q.scanAll then
-			setStatus(e.undercut
-				and string.format(ns.T("%s: superata (%s contro il tuo %s).", "%s: undercut (%s vs your %s)."), e.name, ns.Money(competitor), ns.Money(e.mine))
-				or string.format(ns.T("%s: sei ancora il più economico.", "%s: you are still the cheapest."), e.name))
+			if e.hold == "floor" then
+				setStatus(string.format(ns.T("%s: superata a %s, sotto il tuo minimo %s: meglio aspettare (annullare perde il deposito).", "%s: undercut at %s, below your floor %s: better wait (cancelling loses the deposit)."), e.name, ns.Money(competitor), ns.Money(e.floor)))
+			elseif e.hold == "soon" then
+				setStatus(string.format(ns.T("%s: superata, ma davanti ci sono solo %d unità e se ne vendono circa %d al giorno: meglio aspettare (annullare perde il deposito).", "%s: undercut, but only %d units are ahead and about %d sell a day: better wait (cancelling loses the deposit)."), e.name, e.ahead, math.floor(e.sold + 0.5)))
+			else
+				setStatus(e.undercut
+					and string.format(ns.T("%s: superata (%s contro il tuo %s). Annullare perde il deposito.", "%s: undercut (%s vs your %s). Cancelling loses the deposit."), e.name, ns.Money(competitor), ns.Money(e.mine))
+					or string.format(ns.T("%s: sei ancora il più economico.", "%s: you are still the cheapest."), e.name))
+			end
 		end
 		continueScan()
 	end
@@ -677,8 +706,25 @@ function Q.PostCurrent()
 		C_AuctionHouse.PostItem(location, Q.duration, 1, nil, e.price)
 	end
 	e.need = e.need - qty
+	-- Taken back if the server refuses it (an error before the auction is
+	-- created).
+	Q.lastPost = { e = e, qty = qty }
 	setStatus(string.format(ns.T("Pubblicati %d × %s a %s.", "Posted %d × %s at %s."), qty, e.name, ns.Money(e.price)))
 	if e.need <= 0 then Q.Next() end
+	return true
+end
+
+-- The server refused the last post: its units are to post again.
+function Q.OnPostFailed()
+	local last = Q.lastPost
+	Q.lastPost = nil
+	if not last then return false end
+	last.e.need = last.e.need + last.qty
+	for idx, e in ipairs(Q.entries) do
+		if e == last.e then Q.index = math.min(Q.index, idx) break end
+	end
+	setStatus(string.format(ns.T("%s: pubblicazione non riuscita, riprova.", "%s: the post failed, try again."), last.e.name))
+	if ns.OnQueueChanged then ns.OnQueueChanged() end
 	return true
 end
 
@@ -705,7 +751,7 @@ end
 
 function Q.CancelCurrent()
 	local e = Q.Current()
-	if not e or not e.auctionID or not e.undercut then return false end
+	if not e or not e.auctionID or not e.undercut or e.hold then return false end
 	C_AuctionHouse.CancelAuction(e.auctionID)
 	e.cancelled = true
 	setStatus(string.format(ns.T("Annullata %s: torna per posta, poi ripubblicala dalla scheda Vendi.", "Cancelled %s: it comes back by mail, then repost it from the Sell tab."), e.name))
@@ -758,7 +804,7 @@ function Q.NextStep()
 	end
 	if Q.scanAll then return "wait" end
 	if e.results == nil then return "search" end
-	return e.undercut and "cancel" or "next"
+	return (e.undercut and not e.hold) and "cancel" or "next"
 end
 
 -- Label of the main button and whether it is enabled.
@@ -808,7 +854,9 @@ ns.On("COMMODITY_PURCHASE_FAILED", function()
 	Q.OnPurchased(false)
 end)
 ns.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function(_, auctionID) Q.OnPurchased(true, Q.TrackAuction(auctionID)) end)
-ns.On("AUCTION_HOUSE_SHOW_ERROR", function() if Q.pending then Q.OnPurchased(false) end end)
+ns.On("AUCTION_HOUSE_SHOW_ERROR", function()
+	if Q.pending then Q.OnPurchased(false) elseif Q.mode == "post" then Q.OnPostFailed() end
+end)
 ns.On("AUCTION_HOUSE_THROTTLED_SYSTEM_READY", function() ns.Safe(Q.Resume) end)
 -- A query the client dropped for being too fast: wait and send it again.
 ns.On("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", function()
@@ -819,7 +867,7 @@ ns.On("COMMODITY_PRICE_UNAVAILABLE", function()
 	if Q.pending and not Q.pending.auctionID then Q.OnPurchased(false) end
 end)
 ns.On("AUCTION_HOUSE_POST_WARNING", function() Q.OnPostWarning() end)
-ns.On("AUCTION_HOUSE_AUCTION_CREATED", function() Q.postWarning = nil end)
+ns.On("AUCTION_HOUSE_AUCTION_CREATED", function() Q.postWarning, Q.lastPost = nil, nil end)
 ns.On("AUCTION_HOUSE_CLOSED", function()
 	-- A commodity purchase not yet confirmed is dropped with the window; a
 	-- bid already sent stays pending until the server answers.

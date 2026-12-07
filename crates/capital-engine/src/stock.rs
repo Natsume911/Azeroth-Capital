@@ -27,9 +27,9 @@ use crate::{Engine, Result};
 const MAX_DAYS_TO_SELL: f64 = 14.0;
 /// Smallest craft gain worth advising (50 silver).
 const MIN_CRAFT_GAIN: Copper = 5_000;
-/// Days of the product's sales a batch may aim at (at the user's share of
-/// the market, as the planner).
-const CRAFT_DAYS: f64 = 7.0;
+/// Days of the product's sales a batch may aim at, at the user's share of
+/// the market: the planner's rule (one long auction).
+const CRAFT_DAYS: f64 = capital_core::planner::SELL_WINDOW_DAYS;
 /// The product's price drops linearly to this much lower at the batch's cap
 /// (as the planner): a batch sells on average half of it lower.
 const IMPACT_AT_CAP: f64 = 0.10;
@@ -153,7 +153,7 @@ impl Engine {
                     continue;
                 }
                 // How many crafts this material supports, within the user's
-                // share of a week of the product's sales (the planner's
+                // share of two days of the product's sales (the planner's
                 // rule) and what the cooldown allows.
                 let per_craft = e.reagents.iter().find(|g| g.item_id == item).map(|g| u64::from(g.quantity.max(1))).unwrap_or(1);
                 let share = settings.market_share.clamp(0.01, 1.0);
@@ -219,8 +219,11 @@ impl Engine {
             let (action, value) = if let Some(c) = &best {
                 // Crafting adds its gain to what the materials are worth.
                 ("craft", c.total_gain.saturating_add(sell_net.unwrap_or(0)))
-            } else if let (Some(v), true) = (vendor_value, vendor_value.unwrap_or(0) >= sell_net.unwrap_or(0)) {
-                ("vendor", v)
+            } else if let (Some(v), Some(net)) = (vendor_value, sell_net.filter(|_| sold.is_some())) {
+                // The vendor wins only against a real auction price: an item
+                // nobody lists or buys (a rare recipe, a material sold out)
+                // is kept, not given away.
+                if v >= net { ("vendor", v) } else if let Some(v) = sellable { ("sell", v) } else { ("keep", sell_net.unwrap_or(v)) }
             } else if let Some(v) = sellable {
                 ("sell", v)
             } else {
@@ -296,12 +299,12 @@ mod tests {
         let essence = advice.iter().find(|a| a.item_id == 900_010).unwrap();
         assert_ne!(essence.action, "craft", "a few coppers of gain are not advised");
         // Crafts advised only when they beat selling the materials, and only
-        // as many as the user's share of a week of the product's sales.
+        // as many as the user's share of two days of the product's sales.
         for a in advice.iter().filter(|a| a.action == "craft") {
             let c = a.craft.as_ref().unwrap();
             assert!(c.gain_per_craft > 0);
             assert!(c.product_sold_per_day > 0.0, "no advice without sales data");
-            assert!(c.crafts as f64 <= (c.product_sold_per_day * 7.0 * 0.10).max(1.0), "{} crafts for {}/day", c.crafts, c.product_sold_per_day);
+            assert!(c.crafts as f64 <= (c.product_sold_per_day * 2.0 * 0.10).max(1.0), "{} crafts for {}/day", c.crafts, c.product_sold_per_day);
         }
         // A sale is advised only where the market is seen buying, within two
         // weeks of its pace counting what is already listed.
@@ -311,6 +314,10 @@ mod tests {
         for a in advice.iter().filter(|a| a.action == "craft") {
             let c = a.craft.as_ref().unwrap();
             assert!(c.material_used > 0 && c.material_used <= a.quantity);
+        }
+        // The vendor is advised only against a real auction price.
+        for a in advice.iter().filter(|a| a.action == "vendor") {
+            assert!(a.sell_net.is_some(), "{}", a.name);
         }
         // A material sold by vendors for more than the auction pays.
         let vial = advice.iter().find(|a| a.item_id == 900_003);

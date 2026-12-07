@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use capital_core::character::Location;
 use capital_core::liquidity::{liquidity, queue_status, Liquidity, OwnAuction, QueueState, QueueStatus};
 use capital_core::market::{House, MarketKey};
-use capital_core::money::format_money;
+use capital_core::auctions::PriceQuote;
+use capital_core::money::{format_money, Copper};
 use capital_core::pricing::PriceBook;
 use capital_core::{ItemId, Timestamp};
 
@@ -33,6 +34,33 @@ pub struct OwnAuctionView {
     pub liquidity: Option<Liquidity>,
 }
 
+/// `q` without the units of `others` (our other listings of the item). With
+/// the order book's depth they are taken out level by level; without it, a
+/// cheapest price that is one of ours is no competitor, so the market's
+/// minimum becomes our own price.
+fn without_own(q: &PriceQuote, others: &[(Copper, u64)], ours: Copper) -> PriceQuote {
+    let mut q = q.clone();
+    if others.is_empty() {
+        return q;
+    }
+    if q.depth.is_empty() {
+        if others.iter().any(|(p, _)| *p == q.min_buyout) && q.min_buyout < ours {
+            q.min_buyout = ours;
+        }
+        return q;
+    }
+    for (price, n) in others {
+        if let Some(level) = q.depth.iter_mut().find(|l| l.price == *price) {
+            level.quantity = level.quantity.saturating_sub(*n);
+        }
+    }
+    q.depth.retain(|l| l.quantity > 0);
+    if let Some(first) = q.depth.iter().map(|l| l.price).min() {
+        q.min_buyout = first;
+    }
+    q
+}
+
 impl Engine {
     /// Every own auction still running, compared with the latest snapshot
     /// of the house it was listed in.
@@ -42,6 +70,17 @@ impl Engine {
         let characters = db.characters()?;
         let mut books: HashMap<String, Option<PriceBook>> = HashMap::new();
         let mut out = Vec::new();
+        // Every own listing (all characters), per house and item: one of
+        // them cheaper than another is no competitor.
+        let mut own: HashMap<(String, ItemId), Vec<(Copper, u64)>> = HashMap::new();
+        for c in &characters {
+            let Some(home) = c.home_market() else { continue };
+            for h in c.holdings.iter().filter(|h| h.location == Location::Auctions && h.variant.is_empty()) {
+                let (Some(price), false) = (h.listed_unit_price, h.expires_at.map(|e| e <= now).unwrap_or(false)) else { continue };
+                let market: MarketKey = if h.listed_house.as_deref() == Some("neutral") { home.with_house(House::Neutral) } else { home.clone() };
+                own.entry((market.id(), h.item_id)).or_default().push((price, h.quantity));
+            }
+        }
         for c in &characters {
             let Some(home) = c.home_market() else { continue };
             for h in c.holdings.iter().filter(|h| h.location == Location::Auctions && h.variant.is_empty()) {
@@ -56,9 +95,18 @@ impl Engine {
                     books.insert(key.clone(), book);
                 }
                 let book = books.get(&key).and_then(|b| b.as_ref());
-                let quote = book.and_then(|b| b.quote(h.item_id));
                 let hours_left = h.expires_at.map(|e| (e - now).max(0) as f64 / 3_600.0);
                 let auction = OwnAuction { item_id: h.item_id, quantity: h.quantity, unit_price, hours_left };
+                // The market as the competition sees it: without our other
+                // listings of the item (this one stays, so ties still count).
+                let quote = book.and_then(|b| b.quote(h.item_id)).map(|q| {
+                    let mut others = own.get(&(key.clone(), h.item_id)).cloned().unwrap_or_default();
+                    if let Some(i) = others.iter().position(|(p, n)| *p == unit_price && *n == h.quantity) {
+                        others.remove(i);
+                    }
+                    without_own(q, &others, unit_price)
+                });
+                let quote = quote.as_ref();
                 // The name and icon from the catalogue, even without prices.
                 let info = db.item(h.item_id)?;
                 out.push(OwnAuctionView {
@@ -182,5 +230,32 @@ mod tests {
         assert!(alerts.iter().any(|a| a.kind == AlertKind::Undercut && a.item_id == Some(900_004)));
         let notices = e.undercut_notices(&market, now).unwrap();
         assert!(!notices.is_empty() && notices[0].text.contains("Repost"));
+    }
+}
+
+#[cfg(test)]
+mod own_tests {
+    use super::*;
+    use capital_core::auctions::PriceLevel;
+
+    fn quote(min: Copper, depth: Vec<PriceLevel>) -> PriceQuote {
+        PriceQuote { item_id: 1, variant: String::new(), min_buyout: min, market_value: 100, median: 100, quantity: 30, auctions: 3, sold_per_day: Some(10.0), change_24h: None, depth }
+    }
+
+    #[test]
+    fn our_own_cheaper_listing_is_no_competitor() {
+        // Ours at 80 (5 units) and at 90 (5 units); someone else at 95.
+        let q = quote(80, vec![PriceLevel { price: 80, quantity: 5 }, PriceLevel { price: 90, quantity: 5 }, PriceLevel { price: 95, quantity: 20 }]);
+        let seen = without_own(&q, &[(80, 5)], 90);
+        assert_eq!(seen.min_buyout, 90, "the 90 listing is leading the others");
+        let status = queue_status(&OwnAuction { item_id: 1, quantity: 5, unit_price: 90, hours_left: Some(10.0) }, Some(&seen));
+        assert_ne!(status.state, QueueState::Undercut, "{status:?}");
+        assert!(status.suggested_price.is_none(), "no repost at 89 against ourselves");
+        // Without depth: the cheapest price is one of ours.
+        let seen = without_own(&quote(80, vec![]), &[(80, 5)], 90);
+        assert_eq!(seen.min_buyout, 90);
+        // Someone else really cheaper still undercuts.
+        let q = quote(70, vec![PriceLevel { price: 70, quantity: 2 }, PriceLevel { price: 80, quantity: 5 }, PriceLevel { price: 90, quantity: 5 }]);
+        assert_eq!(without_own(&q, &[(80, 5)], 90).min_buyout, 70);
     }
 }

@@ -113,7 +113,14 @@ pub fn evaluate(book: &PriceBook, recipe: &Recipe, known: bool, params: &Craftin
     let mut complete = true;
 
     for r in recipe.normalized_reagents() {
-        let acq = book.acquire(r.item_id, r.quantity as u64);
+        // Fewer units on sale than one craft needs (owned ones may cover
+        // it): priced at the market value, as an estimate, rather than
+        // leaving the recipe out.
+        let acq = book.acquire(r.item_id, r.quantity as u64).or_else(|| {
+            let q = book.quote(r.item_id).filter(|q| q.market_value > 0)?;
+            let total = q.market_value.saturating_mul(r.quantity as Copper);
+            Some(crate::pricing::Acquisition { total, unit: q.market_value, source: PriceSource::Estimate })
+        });
         if acq.is_none() {
             complete = false;
             warnings.push(CraftWarning::MissingReagentPrice(r.item_id));

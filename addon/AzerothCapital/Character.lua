@@ -420,11 +420,35 @@ local function weights()
 	return w, mine.role
 end
 
+-- Heaviest armor each class wears (cloth 1, leather 2, mail 3, plate 4):
+-- hunters and shamans learn mail, warriors and paladins plate, at 40.
+local ARMOR = {
+	WARRIOR = { 3, 4 }, PALADIN = { 3, 4 }, HUNTER = { 2, 3 }, SHAMAN = { 2, 3 },
+	ROGUE = { 2, 2 }, DRUID = { 2, 2 }, MAGE = { 1, 1 }, PRIEST = { 1, 1 }, WARLOCK = { 1, 1 },
+}
+local SHIELDS = { WARRIOR = true, PALADIN = true, SHAMAN = true }
+
+-- False for armor this character cannot wear (too heavy, or a shield it
+-- cannot use): no points for it.
+local function canWear(link)
+	if not (C_Item and C_Item.GetItemInfoInstant and UnitClass) then return true end
+	local _, _, _, _, _, classID, subclassID = C_Item.GetItemInfoInstant(link)
+	if classID ~= 4 then return true end
+	local _, class = UnitClass("player")
+	local limits = ARMOR[class]
+	if subclassID == 6 then return SHIELDS[class] == true end
+	if not limits or not subclassID or subclassID < 1 or subclassID > 4 then return true end
+	local level = UnitLevel and UnitLevel("player") or 60
+	return subclassID <= (level >= 40 and limits[2] or limits[1])
+end
+ns.CanWear = canWear
+
 -- gain (points over the worn piece), the changes that count most, the role.
--- nil when the app sent no weights, the item is no gear, or not loaded yet.
+-- nil when the app sent no weights, the item is no gear, not loaded yet, or
+-- armor the class cannot wear.
 function ns.Fit(link)
 	local w, role = weights()
-	if not w or type(link) ~= "string" then return nil end
+	if not w or type(link) ~= "string" or not canWear(link) then return nil end
 	local loc = equipLocOf(link)
 	local slots = loc and FIT_SLOTS[loc]
 	local new = slots and ns.ItemStats(link)

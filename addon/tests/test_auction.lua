@@ -128,6 +128,36 @@ mock.commodityResults[118] = {
 mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 118)
 check(#Q.entries == 0 and Q.status:find("più economiche") ~= nil, "still the cheapest: nothing to cancel")
 
+-- Undercut, but cancelling would not pay: the deposit is kept.
+do
+	AzerothCapitalAppData.prices[118] = { 5000, 4500, 200 } -- market 50s, 20 sold a day
+	UI.SetMode("cancel")
+	f.checkAll:Click()
+	mock.commodityResults[118] = {
+		{ itemID = 118, unitPrice = 3000, quantity = 40, numOwnerItems = 0 },
+		{ itemID = 118, unitPrice = 4500, quantity = 5, numOwnerItems = 5 },
+	}
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 118)
+	check(#Q.entries == 0 and Q.status:find("conviene lasciarle", 1, true) ~= nil, "a repost under the floor (37s) is not worth a cancel: " .. tostring(Q.status))
+	UI.SetMode("cancel")
+	f.checkAll:Click()
+	mock.commodityResults[118] = {
+		{ itemID = 118, unitPrice = 4400, quantity = 3, numOwnerItems = 0 },
+		{ itemID = 118, unitPrice = 4500, quantity = 5, numOwnerItems = 5 },
+	}
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 118)
+	check(#Q.entries == 0, "three cheaper units when twenty sell a day: they go first anyway")
+	UI.SetMode("cancel")
+	f.checkAll:Click()
+	mock.commodityResults[118] = {
+		{ itemID = 118, unitPrice = 4400, quantity = 30, numOwnerItems = 0 },
+		{ itemID = 118, unitPrice = 4500, quantity = 5, numOwnerItems = 5 },
+	}
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 118)
+	check(#Q.entries == 1 and Q.NextStep() == "cancel", "thirty cheaper units above the floor: cancel and repost")
+	AzerothCapitalAppData.prices[118] = nil
+end
+
 -- --------------------------------------------------------------- buy tab
 f.tabs.buy:Click()
 check(Q.mode == "buy" and #Q.entries == 2, "shopping line (vendor item skipped) and bargain")
@@ -253,6 +283,9 @@ mock.fire("AUCTION_HOUSE_POST_WARNING")
 check(f.primary:GetText() == "Conferma pubblicazione", "the game asks to confirm")
 f.primary:Click()
 check(mock.lastCall()[1] == "ConfirmPostCommodity" and mock.lastCall()[4] == 7, "post confirmed with another click")
+mock.fire("AUCTION_HOUSE_SHOW_ERROR")
+check(Q.Current() and Q.Current().i == 765 and Q.Current().need == 7 and Q.status:find("non riuscita", 1, true) ~= nil, "a post the server refuses goes back in the queue")
+mock.fire("AUCTION_HOUSE_AUCTION_CREATED")
 
 UI.SetMode("post")
 f.primary:Click()

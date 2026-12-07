@@ -156,9 +156,15 @@ impl PriceBook {
     }
 
     /// Opportunity value of one unit already owned: what we would net by
-    /// selling it, or what it would cost to buy if it cannot be sold.
+    /// selling it, or what it would cost to buy if it cannot be sold. A unit
+    /// a vendor sells is never worth more than the vendor's price: it can be
+    /// bought back there.
     pub fn opportunity_value(&self, item: ItemId) -> Option<Copper> {
-        self.net_sell_price(item).or_else(|| self.acquire(item, 1).map(|a| a.unit))
+        let value = self.net_sell_price(item).or_else(|| self.acquire(item, 1).map(|a| a.unit));
+        match (value, self.items.get(&item).and_then(|i| i.vendor_price())) {
+            (Some(v), Some(vendor)) => Some(v.min(vendor)),
+            (v, vendor) => v.or(vendor),
+        }
     }
 
     /// Estimated units sold per day, if any source provides it.
@@ -221,6 +227,19 @@ mod tests {
         let a = b.acquire(3371, 10).unwrap();
         assert_eq!(a.total, 40);
         assert_eq!(a.source, PriceSource::Vendor);
+    }
+
+    #[test]
+    fn owned_vendor_reagents_are_worth_at_most_the_vendor_price() {
+        // Vials sell for 30c at auction but a vendor sells them for 4c: one
+        // in the bank is worth 4c to a craft, not 30c.
+        let mut vial = ItemInfo::named(3371, "Empty Vial");
+        vial.vendor_buy = Some(4);
+        vial.sold_by_vendor = true;
+        let b = book(vec![quote(3371, 30, 30, 500)], vec![vial]);
+        assert_eq!(b.opportunity_value(3371), Some(4));
+        let b = book(vec![quote(1, 30, 30, 500)], vec![]);
+        assert!(b.opportunity_value(1).unwrap() > 4, "no vendor: what selling nets");
     }
 
     #[test]

@@ -377,8 +377,8 @@ struct StockAdviceView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            Text(L("Somma le scorte di tutti i personaggi di questa casa d'aste. Un craft è consigliato solo se rende almeno 50 argento e il 3% più che vendere i materiali, entro una settimana di vendite e di cooldown. I craft condividono i reagenti: per un piano completo usa il Pianificatore.",
-                   "Adds up the stock of every character of this auction house. A craft is advised only when it beats selling the materials by at least 50 silver and 3%, within a week of sales and cooldowns. Crafts share reagents: for a complete plan use the Planner."))
+            Text(L("Somma le scorte di tutti i personaggi di questa casa d'aste. Un craft è consigliato solo se rende almeno 50 argento e il 3% più che vendere i materiali, entro due giorni di vendite (un'asta lunga) e i cooldown. I craft condividono i reagenti: per un piano completo usa il Pianificatore.",
+                   "Adds up the stock of every character of this auction house. A craft is advised only when it beats selling the materials by at least 50 silver and 3%, within two days of sales (one long auction) and cooldowns. Crafts share reagents: for a complete plan use the Planner."))
                 .font(.caption2).foregroundStyle(.secondary).padding(8).frame(maxWidth: .infinity).background(.bar)
         }
         .task(id: "\(model.revision)|\(model.market.house)") {

@@ -64,7 +64,7 @@ impl Default for PlannerParams {
         PlannerParams {
             budget: 0,
             reserve: 0.25,
-            horizon_days: 1.0,
+            horizon_days: SELL_WINDOW_DAYS,
             max_market_share: 0.10,
             max_crafts_per_recipe: 50,
             impact_at_cap: 0.10,
@@ -140,6 +140,11 @@ pub struct ProductionPlan {
 /// A product with more than this many days of sales already on sale is no
 /// place for more: ours would wait behind the rest.
 pub const MAX_LISTED_DAYS: f64 = 7.0;
+
+/// The days of sales a batch aims at, at the player's share of the market:
+/// one long auction (48 h), so the batch can sell before its listings
+/// expire. The planner and the stock advice use the same rule.
+pub const SELL_WINDOW_DAYS: f64 = 2.0;
 
 /// Builds a plan from the evaluations produced by
 /// [`crate::crafting::evaluate_all`]. Recipes whose batch would earn crumbs
@@ -418,8 +423,11 @@ mod tests {
 
     #[test]
     fn respects_demand_cap() {
-        // 400 sold/day × 10 % = 40 crafts max over one day.
+        // 400 sold/day × 10 % × 2 days = 80 crafts at most, capped at 50
+        // a recipe.
         let p = run(10_000_000, &[], |_| {});
+        assert_eq!(p.crafts[0].crafts, 50);
+        let p = run(10_000_000, &[], |p| p.horizon_days = 1.0);
         assert_eq!(p.crafts[0].crafts, 40);
         let p = run(10_000_000, &[], |p| {
             p.max_crafts_per_recipe = 5;
@@ -478,7 +486,7 @@ mod tests {
         assert!(p.shopping.is_empty(), "no materials bought for crumbs");
         assert_eq!((p.crumbs.len(), p.crumbs_below), (1, 5_000));
         // Forty of them earn over a gold: planned.
-        let big = run(10_000_000, &[], |_| {});
+        let big = run(10_000_000, &[], |p| p.horizon_days = 1.0);
         assert_eq!(big.crafts[0].crafts, 40);
         assert!(big.crumbs.is_empty());
         // A small budget lowers the floor to 5 % of the cash (75 copper of
@@ -490,15 +498,17 @@ mod tests {
 
     #[test]
     fn products_already_owned_take_their_share_first() {
-        // 400 sold a day at 10 %: room for 40. With 30 elixirs in the bags
+        // 400 sold a day at 10 % over one day: room for 40. With 30 elixirs in the bags
         // and on sale, 10 more; with 40, none.
         let p = run(10_000_000, &[], |p| {
             p.own_supply.insert(3, 30);
             p.min_batch_profit = 0;
+            p.horizon_days = 1.0;
         });
         assert_eq!(p.crafts[0].crafts, 10);
         let p = run(10_000_000, &[], |p| {
             p.own_supply.insert(3, 40);
+            p.horizon_days = 1.0;
         });
         assert!(p.crafts.is_empty() && p.owned.len() == 1, "{:?}", p.owned);
     }

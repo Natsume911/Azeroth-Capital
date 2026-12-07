@@ -44,8 +44,10 @@ What Azeroth Capital already does, and what is coming.
 - [ ] **More languages** (German, French, Spanish…), and item names in the chosen language.
 - [x] **Alerts through Discord webhooks or ntfy** (set up by you and kept in the Keychain, no server in between, one message per alert every 12 hours).
 - [x] **Gear advice**: stat weights for your character's role, and the upgrades on sale within your gold (the Character page).
+- [x] **Next step panel and one key** in game: what to do now in the cycle, and one key press per action (search the list, buy a whole line, craft a batch, collect the mail).
 - [ ] **Production accounting**: reagent costs assigned to the batches you craft, the real profit per recipe.
-- [ ] **Event calendar** (raids, phases, resets) and a stock plan for consumables.
+- [x] **Event calendar**: raid openings and weekly resets, the items they move, and their measured effect on your auction house.
+- [ ] **Event stock plan**: how many consumables to prepare before an event, from the effect measured at the previous one.
 - [ ] **Volume alerts**: supply crashes, buying waves.
 - [ ] **Complete recipe catalogue** with where each recipe comes from and its trainer cost, and how many crafts it takes to pay back learning it.
 - [ ] **Azeroth Commerce Authority and Durotar Supply and Logistics contracts**: gold per Merchant's Favor, cheapest reputation path.
