@@ -1,0 +1,197 @@
+#!/bin/bash
+# Azeroth Capital: installs the latest build on this Mac.
+#
+#   bash "/Applications/Azeroth Capital.app/Contents/Resources/update-mac.sh"
+#
+# The app itself shows this command in Settings, with a Copy button.
+#
+# Downloads the macOS build of the newest green CI run on main with GitHub
+# CLI (GitHub asks for a sign-in to download build artifacts: `gh auth login` once), checks it, quits
+# the app, replaces it and opens it again. Your data lives outside the app
+# (~/Library/Containers/com.natsume911.AzerothCapital) and stays.
+#
+# CI builds are signed ad hoc, so to the Keychain every build looks like a
+# different app and it asks again for the saved credentials. The script
+# re-signs each build with one certificate that exists only in this Mac's
+# login keychain, created on first use: from then on the Keychain
+# recognises every update. If that fails, the CI signature is kept.
+#
+# Options (for testing): --zip FILE (skip the download), --dest APP,
+# --no-open, --force. AC_KEYCHAIN / AC_KEYCHAIN_PASSWORD: keychain for
+# the signing identity (default: the login keychain).
+set -euo pipefail
+
+REPO="Natsume911/Azeroth-Capital"
+WORKFLOW="ci.yml"
+ARTIFACT="AzerothCapital-macOS"
+BUNDLE_ID="com.natsume911.AzerothCapital"
+APP_NAME="Azeroth Capital.app"
+IDENTITY_NAME="Azeroth Capital Local Signing"
+
+say() { printf '%s\n' "$*"; }
+fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+
+[[ "$(uname -s)" == "Darwin" ]] || fail "this script updates the macOS app and must run on a Mac."
+
+ZIP=""
+DEST=""
+OPEN=1
+FORCE=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --zip) ZIP="$2"; shift 2 ;;
+    --dest) DEST="$2"; shift 2 ;;
+    --no-open) OPEN=0; shift ;;
+    --force) FORCE=1; shift ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    *) fail "unknown option: $1" ;;
+  esac
+done
+
+# Run from inside the app: update that copy of the app.
+if [[ -z "$DEST" ]]; then
+  case "$0" in
+    *"/$APP_NAME/Contents/Resources/"*) DEST="${0%%/Contents/Resources/*}" ;;
+    *) DEST="/Applications/$APP_NAME" ;;
+  esac
+fi
+
+TMP="$(mktemp -d -t azerothcapital-update)"
+trap 'rm -rf "$TMP"' EXIT
+
+plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null || true; }
+
+# ---------------------------------------------------------------- download
+if [[ -z "$ZIP" ]]; then
+  if ! command -v gh >/dev/null 2>&1; then
+    say "GitHub CLI is needed (one-time setup):"
+    say "  brew install gh        (or the installer from https://cli.github.com)"
+    say "  gh auth login          (sign in with your GitHub account)"
+    say "Then run this command again."
+    exit 1
+  fi
+  if ! gh auth status -h github.com >/dev/null 2>&1; then
+    say "Sign in to GitHub (only once):"
+    gh auth login -h github.com -w
+  fi
+
+  say "Looking for the latest verified build…"
+  RUN=""
+  while read -r id number sha; do
+    [[ -n "$id" ]] || continue
+    has="$(gh api "repos/$REPO/actions/runs/$id/artifacts" --jq ".artifacts[] | select(.name == \"$ARTIFACT\" and .expired == false) | .id" 2>/dev/null | head -1)"
+    if [[ -n "$has" ]]; then RUN="$id"; RUN_NUMBER="$number"; RUN_SHA="$sha"; break; fi
+  done < <(gh api "repos/$REPO/actions/workflows/$WORKFLOW/runs?branch=main&status=success&per_page=10" \
+             --jq '.workflow_runs[] | "\(.id) \(.run_number) \(.head_sha[0:7])"')
+  [[ -n "$RUN" ]] || fail "no build available on GitHub (builds are kept for 14 days)."
+
+  INSTALLED=""
+  if [[ -d "$DEST" ]]; then INSTALLED="$(plist "$DEST" CFBundleVersion)"; fi
+  if [[ "$INSTALLED" == "$RUN_NUMBER" && $FORCE == 0 ]]; then
+    say "You already have the latest version (build $RUN_NUMBER, $RUN_SHA)."
+    exit 0
+  fi
+  say "Downloading build $RUN_NUMBER ($RUN_SHA)…"
+  gh run download "$RUN" -R "$REPO" -n "$ARTIFACT" -D "$TMP/download"
+  ZIP="$TMP/download/$ARTIFACT.zip"
+fi
+[[ -f "$ZIP" ]] || fail "archive not found: $ZIP"
+
+# ------------------------------------------------------------------ checks
+ditto -x -k "$ZIP" "$TMP/new"
+NEW="$TMP/new/$APP_NAME"
+[[ -d "$NEW" ]] || fail "the archive does not contain $APP_NAME."
+[[ "$(plist "$NEW" CFBundleIdentifier)" == "$BUNDLE_ID" ]] || fail "the archive does not contain Azeroth Capital."
+codesign --verify --strict "$NEW" || fail "the downloaded build's signature is not valid."
+xattr -dr com.apple.quarantine "$NEW" 2>/dev/null || true
+
+# ------------------------------------------------- stable local signature
+KEYCHAIN="${AC_KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
+
+identity_hash() {
+  security find-certificate -c "$IDENTITY_NAME" -Z "$KEYCHAIN" 2>/dev/null | awk '/SHA-1 hash:/ { print $NF; exit }'
+}
+
+create_identity() {
+  local dir="$TMP/identity" pass
+  mkdir -p "$dir"
+  pass="$(/usr/bin/openssl rand -hex 16)"
+  cat > "$dir/req.cnf" <<EOF
+[req]
+distinguished_name = dn
+prompt = no
+[dn]
+CN = $IDENTITY_NAME
+[ext]
+basicConstraints = critical, CA:false
+keyUsage = critical, digitalSignature
+extendedKeyUsage = critical, codeSigning
+EOF
+  # The system's LibreSSL: its PKCS#12 encoding is the one `security` reads.
+  /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config "$dir/req.cnf" -extensions ext \
+    -keyout "$dir/key.pem" -out "$dir/cert.pem" 2>/dev/null
+  /usr/bin/openssl pkcs12 -export -inkey "$dir/key.pem" -in "$dir/cert.pem" -name "$IDENTITY_NAME" \
+    -out "$dir/id.p12" -passout "pass:$pass"
+  # Only codesign may use the key without asking.
+  security import "$dir/id.p12" -k "$KEYCHAIN" -f pkcs12 -P "$pass" -T /usr/bin/codesign >/dev/null
+  if [[ -n "${AC_KEYCHAIN_PASSWORD:-}" ]]; then
+    security set-key-partition-list -S apple-tool:,apple: -s -k "$AC_KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+  fi
+  rm -f "$dir/key.pem" "$dir/id.p12"
+}
+
+SIGN_LOG="$TMP/sign.log"
+
+local_sign() {
+  local app="$1" hash
+  hash="$(identity_hash)"
+  if [[ -z "$hash" ]]; then
+    say "Creating this Mac's signing certificate (only once)…"
+    create_identity >> "$SIGN_LOG" 2>&1 || return 1
+    hash="$(identity_hash)"
+    [[ -n "$hash" ]] || { echo "certificate not found in $KEYCHAIN" >> "$SIGN_LOG"; return 1; }
+  fi
+  codesign -d --entitlements - --xml "$app" > "$TMP/entitlements.plist" 2>> "$SIGN_LOG" || return 1
+  grep -q "com.apple.security.app-sandbox" "$TMP/entitlements.plist" || { echo "entitlements missing" >> "$SIGN_LOG"; return 1; }
+  # codesign looks for the identity in the keychain search list, where the
+  # login keychain always is (a --keychain outside that list is ignored).
+  codesign --force --options runtime --timestamp=none --entitlements "$TMP/entitlements.plist" \
+    --sign "$hash" "$app" >> "$SIGN_LOG" 2>&1 || return 1
+  codesign --verify --strict "$app" >> "$SIGN_LOG" 2>&1 || return 1
+  codesign -d --entitlements - --xml "$app" 2>> "$SIGN_LOG" | grep -q "com.apple.security.app-sandbox"
+}
+
+mkdir -p "$TMP/signed"
+ditto "$NEW" "$TMP/signed/$APP_NAME"
+if local_sign "$TMP/signed/$APP_NAME"; then
+  NEW="$TMP/signed/$APP_NAME"
+else
+  say "Note: local signing failed, keeping the build's own signature (the Keychain may ask for permission again)."
+  if [[ -s "$SIGN_LOG" ]]; then sed 's/^/  /' "$SIGN_LOG" | tail -5; fi
+fi
+
+# ----------------------------------------------------------------- replace
+if pgrep -f "$DEST/Contents/MacOS/AzerothCapital" >/dev/null 2>&1; then
+  say "Quitting Azeroth Capital…"
+  osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
+  for _ in $(seq 1 20); do
+    pgrep -f "$DEST/Contents/MacOS/AzerothCapital" >/dev/null 2>&1 || break
+    sleep 0.5
+  done
+  pkill -f "$DEST/Contents/MacOS/AzerothCapital" 2>/dev/null || true
+fi
+
+OLD="$DEST.previous"
+rm -rf "$OLD"
+if [[ -d "$DEST" ]]; then
+  mv "$DEST" "$OLD" || fail "cannot replace $DEST: check the folder's permissions."
+fi
+if ! ditto "$NEW" "$DEST"; then
+  rm -rf "$DEST"
+  [[ -d "$OLD" ]] && mv "$OLD" "$DEST"
+  fail "copy failed: the previous version has been restored."
+fi
+rm -rf "$OLD"
+
+say "Azeroth Capital updated: $(plist "$DEST" CFBundleShortVersionString) (build $(plist "$DEST" CFBundleVersion))."
+if [[ $OPEN == 1 ]]; then open "$DEST"; fi

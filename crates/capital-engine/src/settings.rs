@@ -1,0 +1,151 @@
+//! User settings, stored as one JSON document in the `settings` table.
+//! Unknown or missing fields fall back to defaults, so older and newer
+//! versions of the app can share a database.
+
+use serde::{Deserialize, Serialize};
+
+use capital_core::crafting::CraftingParams;
+use capital_core::fees::FeeSchedule;
+use capital_core::market::{ruleset, House, MarketKey, Region};
+use capital_core::pricing::SellStrategy;
+use capital_sources::houses::HouseMap;
+
+use crate::{Engine, EngineError, Result};
+
+const KEY: &str = "settings.v1";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SourcePreference {
+    /// Umbral Market (volumes and history at once); Blizzard only by choice.
+    #[default]
+    Auto,
+    Blizzard,
+    Umbral,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub region: Region,
+    pub ruleset: String,
+    pub house: House,
+    pub source: SourcePreference,
+    pub sell_strategy: SellStrategy,
+    pub crafting: CraftingParams,
+    /// Fraction of gold always kept in reserve by the planner.
+    pub planner_reserve: f64,
+    /// Share of daily volume the planner and flips target.
+    pub market_share: f64,
+    pub planner_max_crafts: u32,
+    pub flip_min_discount: f64,
+    pub flip_min_sold_per_day: f64,
+    pub fees_faction: FeeSchedule,
+    pub fees_neutral: FeeSchedule,
+    pub house_map: HouseMap,
+    /// `_forever_` folder of the game installation.
+    pub wow_path: Option<String>,
+    /// Minimum minutes between two downloads of the same house.
+    pub refresh_interval_minutes: u32,
+    /// Days of market history kept. Defaults to 30 for every source: data
+    /// from the community feeds is derived from the Blizzard API, whose
+    /// terms cap retention at 30 days.
+    pub history_days: u32,
+    pub notifications: bool,
+    /// `it` or `en`.
+    pub language: String,
+    /// Whether the user acknowledged the data-source terms (shown once).
+    pub terms_acknowledged: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            region: Region::Eu,
+            ruleset: ruleset::NORMAL.to_string(),
+            house: House::Alliance,
+            source: SourcePreference::Auto,
+            sell_strategy: SellStrategy::Conservative,
+            crafting: CraftingParams::default(),
+            planner_reserve: 0.25,
+            market_share: 0.10,
+            planner_max_crafts: 50,
+            flip_min_discount: 0.20,
+            flip_min_sold_per_day: 5.0,
+            fees_faction: FeeSchedule::FACTION,
+            fees_neutral: FeeSchedule::NEUTRAL,
+            house_map: HouseMap::default(),
+            wow_path: None,
+            refresh_interval_minutes: 60,
+            history_days: 30,
+            notifications: true,
+            // The welcome screen sets the system's language; English until then.
+            language: "en".into(),
+            terms_acknowledged: false,
+        }
+    }
+}
+
+impl Settings {
+    pub fn market(&self) -> MarketKey {
+        MarketKey::new(self.region, &self.ruleset, self.house)
+    }
+
+    pub fn fees_for(&self, house: House) -> FeeSchedule {
+        match house {
+            House::Neutral => self.fees_neutral.clone(),
+            _ => self.fees_faction.clone(),
+        }
+    }
+
+    /// Rejects values that would make the analytics meaningless.
+    pub fn validate(&self) -> Result<()> {
+        let frac = |v: f64, name: &str| {
+            if v.is_finite() && (0.0..=1.0).contains(&v) {
+                Ok(())
+            } else {
+                Err(EngineError::Invalid(format!("{name} must be between 0 and 1")))
+            }
+        };
+        frac(self.planner_reserve, "planner reserve")?;
+        frac(self.market_share, "market share")?;
+        frac(self.flip_min_discount, "flip discount")?;
+        frac(self.crafting.market_share, "crafting market share")?;
+        for f in [&self.fees_faction, &self.fees_neutral] {
+            if f.cut_bps > 5_000 || f.deposit_bps.iter().any(|d| *d > 100_000) || f.duration_hours.iter().any(|h| *h == 0 || *h > 72) {
+                return Err(EngineError::Invalid("auction house fees out of range".into()));
+            }
+        }
+        if ruleset::normalize(&self.ruleset).is_empty() {
+            return Err(EngineError::Invalid("ruleset is empty".into()));
+        }
+        if !(15..=24 * 60).contains(&self.refresh_interval_minutes) {
+            return Err(EngineError::Invalid("refresh interval must be between 15 minutes and 24 hours".into()));
+        }
+        if !(7..=400).contains(&self.history_days) {
+            return Err(EngineError::Invalid("history must be kept between 7 and 400 days".into()));
+        }
+        if !matches!(self.language.as_str(), "it" | "en") {
+            return Err(EngineError::Invalid("language must be `it` or `en`".into()));
+        }
+        Ok(())
+    }
+}
+
+impl Engine {
+    pub fn settings(&self) -> Result<Settings> {
+        match self.db().setting(KEY)? {
+            Some(json) => Ok(serde_json::from_str(&json).unwrap_or_default()),
+            None => Ok(Settings::default()),
+        }
+    }
+
+    pub fn save_settings(&self, settings: &Settings) -> Result<()> {
+        settings.validate()?;
+        let mut s = settings.clone();
+        s.ruleset = ruleset::normalize(&s.ruleset);
+        let json = serde_json::to_string(&s).map_err(|e| EngineError::Invalid(e.to_string()))?;
+        self.db().set_setting(KEY, &json)?;
+        Ok(())
+    }
+}

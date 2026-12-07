@@ -1,0 +1,520 @@
+-- Tests of the auction house panel (AuctionQueue.lua + AuctionUI.lua)
+-- against the simulated client, with Lua 5.1:
+--
+--   cd addon/tests && lua5.1 test_auction.lua
+--
+-- The mock fails any restricted call (buy, post, cancel) made outside a
+-- click, or a second one within the same click.
+
+package.path = "./?.lua;" .. package.path
+local mock = dofile("wow_mock.lua")
+
+local failures, passed = 0, 0
+local function check(cond, msg)
+	if cond then
+		passed = passed + 1
+	else
+		failures = failures + 1
+		io.stderr:write("FAIL: " .. msg .. "\n")
+	end
+end
+
+local ns = mock.loadAddon("../AzerothCapital")
+mock.fire("ADDON_LOADED", "AzerothCapital")
+mock.fire("PLAYER_LOGIN")
+local Q, UI = ns.Queue, ns.AuctionUI
+check(AzerothCapitalDB.settings.auctionPanel == nil and UI.Enabled() and AzerothCapitalDB.settings.alertSound == true, "panel (no Auctionator) and sound on by default")
+
+AzerothCapitalAppData = {
+	version = 2, generated = mock.now - 3600, market = "eu/normal/alliance", attribution = "Data by Umbral Market",
+	prices = { [2447] = { 95, 100, 2500 } },
+	shopping = {
+		{ i = 2447, n = 30, cost = 3000, max = 110, vendor = false, name = "Peacebloom" },
+		{ i = 3371, n = 20, cost = 400, max = 21, vendor = true, name = "Empty Vial" },
+	},
+	deals = { { i = 4368, n = 1, max = 1000, sell = 1800, name = "Flying Tiger Goggles" } },
+	posts = { { i = 765, n = 7, min = 40, normal = 60, max = 90, name = "Silverleaf" } },
+	crafts = {},
+	routes = {},
+	notices = { { kind = "undercut", i = 118, text = "Minor Healing Potion: superata da 40s" } },
+}
+
+-- -------------------------------------------------------- login notices
+mock.printed, mock.onScreen, mock.sounds = {}, {}, 0
+mock.fire("PLAYER_LOGIN")
+check(#mock.onScreen == 1 and mock.onScreen[1]:find("1 aste superate") ~= nil, "undercut alert on screen at login")
+check(mock.sounds == 1, "alert sound")
+local printedNotice = false
+for _, l in ipairs(mock.printed) do if l:find("superata da 40s", 1, true) then printedNotice = true end end
+check(printedNotice, "app notice printed in chat")
+
+-- ------------------------------------------------------ undercut tab
+mock.fire("AUCTION_HOUSE_SHOW")
+local f = AzerothCapitalAuctionPanel
+check(f ~= nil and f:IsShown(), "panel shown with the auction house")
+check(Q.mode == "cancel", "opens on the undercut tab when the app reported one")
+check(not f.tabs.cancel:IsEnabled() and f.tabs.buy:IsEnabled(), "active tab marked")
+check(#Q.entries == 1 and Q.entries[1].mine == 4500 and Q.entries[1].auctionID == 1, "active own auction listed, sold one skipped")
+
+-- Our auctions arriving after the tab opened fill it (before, only another
+-- addon's scan did).
+do
+	local owned, asked = mock.owned, mock.ownedQueried
+	mock.owned = {}
+	UI.SetMode("cancel")
+	check(#Q.entries == 0 and mock.ownedQueried > asked, "tab asks the server for our auctions")
+	mock.owned = owned
+	mock.fire("OWNED_AUCTIONS_UPDATED")
+	check(#Q.entries == 1 and Q.entries[1].auctionID == 1, "the list follows when they arrive")
+end
+
+-- A busy auction house (another addon scanning): the check waits and
+-- goes on by itself instead of giving up.
+do
+	local timer = C_Timer.After
+	local later
+	C_Timer.After = function(_, fn) later = fn end
+	mock.throttled = true
+	local before = #mock.searches
+	check(f.checkAll:Click() and Q.waiting and #mock.searches == before, "busy: waiting, nothing sent")
+	check(Q.status:find("riprendo da solo", 1, true) ~= nil, "says it will resume")
+	mock.throttled = false
+	mock.fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+	check(not Q.waiting and #mock.searches == before + 1, "resumed when the client was ready")
+	C_Timer.After = timer
+	if later then later() end
+	check(#mock.searches == before + 1, "the fallback timer does not search twice")
+end
+check(f.checkAll:Click(), "check all")
+check(mock.searches[#mock.searches] == 118 and #mock.calls == 0, "checking only searches")
+mock.commodityResults[118] = {
+	{ itemID = 118, unitPrice = 4000, quantity = 3, numOwnerItems = 0 },
+	{ itemID = 118, unitPrice = 4500, quantity = 5, numOwnerItems = 5 },
+}
+mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 118)
+check(#Q.entries == 1 and Q.entries[1].undercut and Q.entries[1].competitor == 4000, "undercut detected")
+check(f.primary:GetText() == "Annulla asta" and f.primary:IsEnabled(), "cancel button")
+f.primary:Click()
+check(mock.lastCall()[1] == "CancelAuction" and mock.lastCall()[2] == 1, "auction cancelled with one click")
+check(f.primary:GetText() == "Fine", "nothing left")
+
+check(AzerothCapitalDB.ownPricePerUnit == true, "confirmed: this client reports owned stacks per unit")
+
+-- A client that reports an owned stack's price for the whole stack:
+-- learned from the search, so the undercut is still found.
+do
+	local saved = mock.owned[1].buyoutAmount
+	mock.owned[1].buyoutAmount = 22500
+	UI.SetMode("cancel")
+	check(Q.entries[1].mine == 22500, "before learning: the per-unit reading")
+	f.checkAll:Click()
+	mock.commodityResults[118] = {
+		{ itemID = 118, unitPrice = 4000, quantity = 3, numOwnerItems = 0 },
+		{ itemID = 118, unitPrice = 4500, quantity = 5, numOwnerItems = 5 },
+	}
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 118)
+	check(Q.entries[1].mine == 4500 and Q.entries[1].undercut, "whole-stack price learned from the search, undercut found")
+	check(AzerothCapitalDB.ownPricePerUnit == false and ns.OwnUnitPrice(22500, 5) == 4500, "remembered for the next reads")
+	mock.owned[1].buyoutAmount = saved
+	AzerothCapitalDB.ownPricePerUnit = nil
+end
+
+UI.SetMode("cancel")
+f.checkAll:Click()
+mock.commodityResults[118] = {
+	{ itemID = 118, unitPrice = 4500, quantity = 5, numOwnerItems = 5 },
+	{ itemID = 118, unitPrice = 4800, quantity = 10, numOwnerItems = 0 },
+}
+mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 118)
+check(#Q.entries == 0 and Q.status:find("più economiche") ~= nil, "still the cheapest: nothing to cancel")
+
+-- --------------------------------------------------------------- buy tab
+f.tabs.buy:Click()
+check(Q.mode == "buy" and #Q.entries == 2, "shopping line (vendor item skipped) and bargain")
+check(Q.budget == 30 * 110 + 1000, "session budget from the ceilings")
+local before = #mock.calls
+check(f.primary:GetText() == "Cerca", "search first")
+f.primary:Click()
+check(mock.searches[#mock.searches] == 2447 and #mock.calls == before, "search is not a restricted call")
+mock.commodityResults[2447] = {
+	{ itemID = 2447, unitPrice = 100, quantity = 20, numOwnerItems = 0 },
+	{ itemID = 2447, unitPrice = 105, quantity = 50, numOwnerItems = 0 },
+	{ itemID = 2447, unitPrice = 150, quantity = 100, numOwnerItems = 0 },
+}
+mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
+check(Q.Current().available == 70, "units within the price ceiling")
+check(f.primary:GetText() == "Compra 30", "buy label")
+f.primary:Click()
+check(mock.lastCall()[1] == "StartCommoditiesPurchase" and mock.lastCall()[2] == 2447 and mock.lastCall()[3] == 30, "purchase started")
+check(not f.primary:IsEnabled(), "button waits for the final price")
+
+mock.fire("COMMODITY_PRICE_UPDATED", 120, 3600)
+check(mock.lastCall()[1] == "CancelCommoditiesPurchase" and Q.pending == nil, "price above the ceiling: purchase dropped")
+check(Q.Current().results == nil and f.primary:GetText() == "Cerca", "a new search is needed")
+
+f.primary:Click()
+mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
+f.primary:Click()
+mock.fire("COMMODITY_PRICE_UPDATED", 102, 3060)
+check(f.primary:GetText() == "Conferma acquisto", "confirm label")
+f.primary:Click()
+check(mock.lastCall()[1] == "ConfirmCommoditiesPurchase" and mock.lastCall()[3] == 30, "confirmed with a second click")
+mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
+check(Q.spent == 3060 and Q.index == 2, "spending recorded, next line")
+
+f.primary:Click()
+check(mock.searches[#mock.searches] == 4368, "bargain searched")
+mock.itemResults[4368] = {
+	{ auctionID = 77, buyoutAmount = 800, quantity = 1, containsOwnerItem = false },
+	{ auctionID = 78, buyoutAmount = 2000, quantity = 1, containsOwnerItem = false },
+}
+mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 4368 })
+check(Q.NextStep() == "buy" and f.primary:GetText():find("800") ~= nil, "listing under the ceiling offered")
+f.primary:Click()
+local call = mock.lastCall()
+check(call[1] == "PlaceBid" and call[2] == 77 and call[3] == 800, "bought the listing under the ceiling")
+mock.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 77)
+check(Q.spent == 3860 and Q.Current() == nil, "list completed")
+check(f.primary:GetText() == "Fine" and not f.primary:IsEnabled(), "done")
+
+-- Switching tabs or coming back never buys the same list twice.
+f.tabs.post:Click()
+f.tabs.buy:Click()
+check(#Q.entries == 0 and Q.spent == 3860, "purchases remembered across tabs: nothing left to buy")
+local log = AzerothCapitalDB.purchases.log
+check(#log == 2 and log[1].i == 2447 and log[1].n == 30 and log[1].s == 3060 and log[1].c == "Player-1403-0A1B2C3D" and log[2].i == 4368, "purchase log saved with time and character")
+
+-- A new export that has not seen the purchases yet (the game was not
+-- saved since): they stay subtracted, nothing is bought twice.
+mock.now = mock.now + 120
+AzerothCapitalAppData.generated = mock.now
+AzerothCapitalAppData.basis = mock.now - 3600
+UI.SetMode("buy")
+check(#Q.entries == 0 and Q.spent == 3860, "export older than the purchases: still nothing to buy")
+
+-- Once the app imported a save made after them, its list includes them.
+AzerothCapitalAppData.generated = mock.now + 60
+AzerothCapitalAppData.basis = mock.now
+UI.SetMode("buy")
+check(#Q.entries == 2 and Q.spent == 0, "new list from the app")
+check(Q.entries[1].need == 30, "the app's quantity is not reduced again by the bags")
+Q.budget = 50
+f.primary:Click()
+mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
+before = #mock.calls
+f.primary:Click()
+check(#mock.calls == before and Q.status:find("Limite di spesa") ~= nil, "session spending limit enforced")
+
+-- The final total must match what the search showed.
+UI.SetMode("buy")
+f.primary:Click()
+mock.commodityResults[2447] = {
+	{ itemID = 2447, unitPrice = 10, quantity = 28, numOwnerItems = 0 },
+	{ itemID = 2447, unitPrice = 105, quantity = 2, numOwnerItems = 0 },
+}
+mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
+f.primary:Click()
+check(mock.lastCall()[1] == "StartCommoditiesPurchase", "purchase started")
+check(not f.skip:IsEnabled() and not f.tabs.post:IsEnabled(), "skip and tabs locked while a purchase is in flight")
+f.skip:Click()
+check(Q.pending ~= nil, "a purchase in flight is never dropped")
+-- The cheap units went to someone else: the average (100) is under the
+-- ceiling, but the total is far above what the search showed.
+mock.fire("COMMODITY_PRICE_UPDATED", 100, 3000)
+check(mock.lastCall()[1] == "CancelCommoditiesPurchase" and Q.pending == nil, "total above the expected cost refused")
+mock.fire("COMMODITY_PRICE_UPDATED", nil, nil)
+check(Q.pending == nil, "no purchase without a final price")
+check(f.skip:IsEnabled(), "unlocked again")
+
+-- Listings bigger than what is still needed are left alone.
+UI.SetMode("buy")
+Q.Next()
+check(Q.Current().kind == "deal", "on the bargain")
+f.primary:Click()
+mock.itemResults[4368] = { { auctionID = 90, buyoutAmount = 700, quantity = 5, containsOwnerItem = false } }
+mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 4368 })
+check(Q.NextStep() == "next", "a stack of 5 is not bought for a need of 1")
+
+-- Names from data files cannot carry the game's escape codes.
+check(ns.Plain("|cffff0000[Blizzard]|r whispers\n|T:400|t") == "||cffff0000[Blizzard]||r whispers ||T:400||t", "escape codes neutralised")
+
+-- -------------------------------------------------------------- sell tab
+f.tabs.post:Click()
+check(Q.mode == "post" and #Q.entries == 1 and Q.Current().need == 7, "post line limited to what the bags hold")
+f.primary:Click()
+mock.commodityResults[765] = { { itemID = 765, unitPrice = 55, quantity = 10, numOwnerItems = 0 } }
+mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
+check(Q.Current().price == 54, "one copper under the cheapest competitor")
+check(Q.status:find("Deposito") ~= nil, "deposit shown")
+f.primary:Click()
+call = mock.lastCall()
+check(call[1] == "PostCommodity" and call[3] == 3 and call[4] == 7 and call[5] == 54, "posted 7 at 54 for the long duration")
+check(call[2].bag == 0 and call[2].slot == 3, "from the right bag slot")
+mock.fire("AUCTION_HOUSE_POST_WARNING")
+check(f.primary:GetText() == "Conferma pubblicazione", "the game asks to confirm")
+f.primary:Click()
+check(mock.lastCall()[1] == "ConfirmPostCommodity" and mock.lastCall()[4] == 7, "post confirmed with another click")
+
+UI.SetMode("post")
+f.primary:Click()
+mock.commodityResults[765] = { { itemID = 765, unitPrice = 30, quantity = 10, numOwnerItems = 0 } }
+mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
+check(Q.Current().price == nil and Q.NextStep() == "next", "never below the minimum")
+
+UI.SetMode("post")
+f.primary:Click()
+mock.commodityResults[765] = { { itemID = 765, unitPrice = 500, quantity = 10, numOwnerItems = 0 } }
+mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
+check(Q.Current().price == 90, "never above the maximum")
+
+UI.SetMode("post")
+f.primary:Click()
+mock.commodityResults[765] = {}
+mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
+check(Q.Current().price == 60, "market value without competition")
+f.duration:Click()
+check(Q.duration == 1 and f.duration:GetText() == "Durata 2 h", "duration cycles")
+
+-- ---------------------------------------------------------- house check
+AzerothCapitalAppData.market = "eu/normal/horde"
+UI.SetMode("buy")
+check(#Q.entries == 0 and Q.status:find("Orda") ~= nil, "prices of another house refused")
+AzerothCapitalAppData.market = "eu/pvp/alliance"
+UI.SetMode("buy")
+check(#Q.entries == 0 and Q.status:find("questo personaggio è su eu/normal", 1, true) ~= nil, "prices of another ruleset refused, saying which: " .. tostring(Q.status))
+AzerothCapitalAppData.market = "eu/normal/neutral"
+AzerothCapitalAppData.generated = AzerothCapitalAppData.generated + 60
+mock.position = { map = 1434, x = 0.5, y = 0.5, name = "Stranglethorn Vale" }
+UI.SetMode("buy")
+check(#Q.entries == 2, "Blackwater prices accepted in a goblin town")
+
+-- ---------------------------------------------------------------- toggles
+ns.Command("ah")
+check(AzerothCapitalDB.settings.auctionPanel == false and not f:IsShown(), "panel turned off")
+ns.Command("ah")
+check(AzerothCapitalDB.settings.auctionPanel == true and f:IsShown(), "panel turned on")
+mock.fire("AUCTION_HOUSE_CLOSED")
+check(not f:IsShown() and Q.pending == nil, "hidden with the auction house")
+ns.Command("sound")
+check(AzerothCapitalDB.settings.alertSound == false, "sound toggled")
+
+-- Language: the app's export wins over the client's locale, /ac lang over both.
+check(ns.T("it", "en") == "it", "Italian client")
+AzerothCapitalAppData.lang = "en"
+ns.SetLanguage(nil)
+check(ns.T("it", "en") == "en", "the app's language wins over the client's")
+ns.Command("lang it")
+check(AzerothCapitalDB.settings.lang == "it" and ns.T("it", "en") == "it", "/ac lang it")
+ns.Command("lang auto")
+check(AzerothCapitalDB.settings.lang == nil and ns.T("it", "en") == "en", "/ac lang auto follows the app again")
+AzerothCapitalAppData.lang = nil
+ns.SetLanguage(nil)
+check(ns.T("it", "en") == "it", "back to the client's locale")
+
+-- ------------------------------------------------------------ craft queue
+local counts = { [2447] = 3, [765] = 10, [3371] = 65, [2449] = 1 }
+local originalCount = C_Item.GetItemCount
+C_Item.GetItemCount = function(id) return counts[id] or 0 end
+AzerothCapitalAppData.crafts = {
+	{ spell = 2330, n = 5, profit = 300, name = "Minor Healing Potion" },
+	{ spell = 3170, n = 2, profit = 900, name = "Elixir of Lion's Strength" },
+	{ spell = 777, n = 1, profit = 50, name = "Recipe the addon never saw" },
+}
+mock.fire("TRADE_SKILL_SHOW")
+local cp = AzerothCapitalCraftPanel
+check(cp ~= nil and cp:IsShown(), "craft panel beside the profession window")
+local CQ = ns.CraftQueue
+local entries = CQ.Entries()
+check(#entries == 2 and entries[1].spell == 3170, "planned crafts of this profession, most profitable first, unknown schematics skipped")
+check(entries[1].craftable == 0 and entries[2].craftable == 3, "craftable counts from the bags")
+check(not cp.craft:IsEnabled() and cp.craft:GetText() == "Mancano reagenti", "nothing to craft without reagents")
+cp.rows[2]:Click()
+check(CQ.selected == 2 and cp.craft:GetText() == "Crea 3" and cp.craft:IsEnabled(), "row selected, button ready")
+cp.craft:Click()
+local last = mock.crafted[#mock.crafted]
+check(last and last[1] == 2330 and last[2] == 3 and last[3] == true, "one batch started by the click")
+check(not cp.craft:IsEnabled(), "waits while crafting")
+for _ = 1, 3 do mock.fire("TRADE_SKILL_ITEM_CRAFTED_RESULT") end
+check(CQ.done[2330] == 3 and CQ.pending == nil, "crafted units counted")
+check(CQ.Entries()[2].n == 2, "two crafts left in the plan")
+for _, c in ipairs(mock.crafted) do check(c[3], "crafting only from a click") end
+mock.fire("TRADE_SKILL_CLOSE")
+check(not cp:IsShown(), "hidden with the profession window")
+ns.Command("craft")
+check(AzerothCapitalDB.settings.craftPanel == false, "craft queue toggled off")
+mock.fire("TRADE_SKILL_SHOW")
+check(not cp:IsShown(), "stays hidden when turned off")
+ns.Command("craft")
+C_Item.GetItemCount = originalCount
+
+-- ------------------------------------------------- lists per character
+do
+	local guid = mock.player.guid
+	AzerothCapitalAppData.chars = {
+		[guid] = { shopping = { { i = 2447, n = 4, cost = 400, max = 110, vendor = false, name = "Peacebloom" } }, posts = {}, crafts = {} },
+		["Player-1-OTHER"] = { shopping = { { i = 765, n = 9, cost = 90, max = 11, vendor = false, name = "Silverleaf" } }, posts = {}, crafts = {} },
+	}
+	AzerothCapitalAppData.generated = AzerothCapitalAppData.generated + 5
+	mock.position = { map = 1434, x = 0.5, y = 0.5, name = "Stranglethorn Vale" }
+	UI.SetMode("buy")
+	local shops = {}
+	for _, e in ipairs(Q.entries) do if e.kind == "shop" then shops[#shops + 1] = e end end
+	check(#shops == 1 and shops[1].i == 2447 and shops[1].need == 4, "the lists of the character played")
+	AzerothCapitalAppData.chars[guid] = nil
+	UI.SetMode("buy")
+	shops = {}
+	for _, e in ipairs(Q.entries) do if e.kind == "shop" then shops[#shops + 1] = e end end
+	check(#shops == 0, "no lists for this character: none, not someone else's")
+	AzerothCapitalAppData.chars = nil
+end
+
+-- ------------------------------------------------------------- errands
+local E = ns.Errands
+mock.now = mock.now + 30
+
+-- Merchant: the plan's merchant reagents, one purchase per click.
+local spentBefore = Q.Ledger().spent
+mock.fire("MERCHANT_SHOW")
+local mp = AzerothCapitalMerchantPanel
+check(mp ~= nil and mp:IsShown(), "merchant panel for the plan's reagents")
+local vl = E.VendorList()
+check(#vl == 1 and vl[1].i == 3371 and vl[1].need == 20, "Empty Vial ×20 to buy here")
+check(mp.button:GetText():find("Compra 20", 1, true) ~= nil, "buy label: " .. tostring(mp.button:GetText()))
+mp.button:Click()
+check(mock.bought[1] and mock.bought[1][1] == 3371 and mock.bought[1][2] == 20, "20 vials bought with one click")
+check(#E.VendorList() == 0 and not mp.button:IsEnabled(), "nothing left to buy here")
+local logged = AzerothCapitalDB.purchases.log[#AzerothCapitalDB.purchases.log]
+check(logged.v == true and logged.i == 3371 and logged.n == 20 and logged.s == 400, "merchant purchase logged as such")
+check(Q.Ledger().spent == spentBefore, "not counted against the auction budget")
+mock.fire("MERCHANT_CLOSED")
+check(not mp:IsShown(), "hidden with the merchant")
+
+-- Mail: the auction house letters, never a player's letter.
+mock.mail[#mock.mail + 1] = { money = 1000, daysLeft = 10, items = {}, player = true }
+mock.fire("MAIL_SHOW")
+local mailp = AzerothCapitalMailPanel
+check(mailp ~= nil and mailp:IsShown() and E.MailCount() == 3, "three auction house letters to collect")
+mailp.button:Click()
+check(E.MailCount() == 0 and #mock.mail == 1 and mock.mail[1].player, "collected all but the player's letter")
+local vc = AzerothCapitalDB.characters[mock.player.guid]
+check(vc.invoices and #vc.invoices >= 2, "invoices read before the letters went")
+mock.fire("MAIL_CLOSED")
+check(not mailp:IsShown() and not E.mailRunning, "hidden and stopped with the mailbox")
+
+-- Bank: the plan's reagents that are only in the bank.
+mock.containers[8] = { { itemID = 2449, stackCount = 10 } }
+mock.fire("BANKFRAME_OPENED")
+local bp = AzerothCapitalBankPanel
+check(bp ~= nil and bp:IsShown(), "bank panel for the plan's reagents")
+check(bp.button:IsEnabled(), "a reagent of the plan is in the bank")
+bp.button:Click()
+check(mock.used and mock.used[1] and mock.used[1][1] == 8 and mock.used[1][2] == 1, "moved the stack to the bags")
+check(not E.bankRunning and not bp.button:IsEnabled(), "nothing more in the bank")
+mock.fire("BANKFRAME_CLOSED")
+check(not bp:IsShown(), "hidden with the bank")
+
+-- ------------------------------------------- purchases from another window
+-- Auctionator's buy windows call the same game functions: each purchase
+-- goes into the ledger, once.
+do
+	local click = function(f)
+		local b = mock.widget()
+		b.OnClick = f
+		b:Click()
+	end
+	mock.fire("AUCTION_HOUSE_SHOW")
+	local before = #AzerothCapitalDB.purchases.log
+	-- A commodity: start, price, confirm, success.
+	click(function() C_AuctionHouse.StartCommoditiesPurchase(2449, 12) end)
+	mock.fire("COMMODITY_PRICE_UPDATED", 50, 600)
+	click(function() C_AuctionHouse.ConfirmCommoditiesPurchase(2449, 12) end)
+	mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
+	local log = AzerothCapitalDB.purchases.log
+	local e = log[#log]
+	check(#log == before + 1 and e.i == 2449 and e.n == 12 and e.s == 600 and not e.v, "commodity bought in another window logged")
+	-- Started but never confirmed: nothing bought.
+	click(function() C_AuctionHouse.StartCommoditiesPurchase(2449, 5) end)
+	mock.fire("COMMODITY_PRICE_UPDATED", 50, 250)
+	mock.fire("COMMODITY_PURCHASE_FAILED")
+	check(#log == before + 1, "a failed purchase is not logged")
+	-- An item: the auction comes from a search result, bought at its buyout.
+	local key = C_AuctionHouse.MakeItemKey(4368)
+	mock.itemResults[4368] = { { auctionID = 9001, quantity = 1, buyoutAmount = 900, itemKey = key } }
+	mock.fire("ITEM_SEARCH_RESULTS_UPDATED", key)
+	click(function() C_AuctionHouse.PlaceBid(9001, 900) end)
+	mock.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 9001)
+	e = log[#log]
+	check(#log == before + 2 and e.i == 4368 and e.n == 1 and e.s == 900, "item bought in another window logged")
+	-- A bid under the buyout is not a purchase.
+	mock.itemResults[4368] = { { auctionID = 9002, quantity = 1, buyoutAmount = 900, itemKey = key } }
+	mock.fire("ITEM_SEARCH_RESULTS_UPDATED", key)
+	click(function() C_AuctionHouse.PlaceBid(9002, 300) end)
+	mock.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 9002)
+	check(#log == before + 2, "a bid is not logged as a purchase")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+end
+
+-- ------------------------------------------------------------ Auctionator
+do
+	-- Auctionator.API.v1 as release 358 has it (ShoppingLists.lua).
+	local lists, callers = {}, {}
+	Auctionator = { API = { v1 = {
+		ConvertToSearchString = function(_, t)
+			local q = t.isExact and ('"' .. t.searchString .. '"') or t.searchString
+			return table.concat({ q, "", "", "", "", "", "", "", "",
+				t.maxPrice and tostring(t.maxPrice / 10000) or "", "", "#", "", t.quantity and tostring(t.quantity) or "" }, ";")
+		end,
+		CreateShoppingList = function(caller, name, terms)
+			callers[#callers + 1] = caller
+			lists[name] = terms
+		end,
+	} } }
+	mock.addons.Auctionator = true
+	AzerothCapitalDB.settings.auctionPanel = nil
+	check(ns.Auctionator.Present() and not UI.Enabled(), "with Auctionator the panel stays closed")
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(not (UI.frame and UI.frame:IsShown()), "not shown at the auction house")
+	check(next(lists) == nil, "no list while the auction house is open (Auctionator would search it)")
+	mock.now = mock.now + 60
+	AzerothCapitalAppData.chars = nil
+	AzerothCapitalAppData.market = "eu/normal/alliance"
+	AzerothCapitalAppData.generated, AzerothCapitalAppData.basis = mock.now, mock.now
+	AzerothCapitalAppData.shopping = {
+		{ i = 2447, n = 30, cost = 3000, max = 110, vendor = false, name = "Peacebloom" },
+		{ i = 3371, n = 20, cost = 400, max = 21, vendor = true, name = "Empty Vial" },
+		{ i = 765, n = 4, cost = 40, max = 12, vendor = false, name = "Silverleaf" },
+	}
+	AzerothCapitalAppData.deals = { { i = 4368, n = 1, max = 1000, sell = 1800, name = "Flying Tiger Goggles" } }
+	mock.now = mock.now + 1
+	Q.Record(765, 4, 48)
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	local shop, deals = lists["Azeroth Capital · Spesa"], lists["Azeroth Capital · Occasioni"]
+	check(shop and #shop == 1 and shop[1] == '"Peacebloom";;;;;;;;;0.011;;#;;30', "shopping list with ceiling and quantity: " .. tostring(shop and shop[1]))
+	check(deals and #deals == 1 and deals[1] == '"Flying Tiger Goggles";;;;;;;;;0.1;;#;;1', "bargains list: " .. tostring(deals and deals[1]))
+	check(callers[1] == "AzerothCapital", "calls Auctionator as AzerothCapital")
+	local r = AzerothCapitalDB.auctionator
+	check(r and r.shop == 1 and r.deals == 1 and r.err == nil, "push recorded for the self-test")
+	-- Everything bought: the lists are emptied, not left stale.
+	Q.Record(2447, 30, 3000)
+	Q.Record(4368, 1, 900)
+	ns.Auctionator.Push()
+	check(#lists["Azeroth Capital · Spesa"] == 0 and #lists["Azeroth Capital · Occasioni"] == 0, "bought lines leave the lists")
+	-- Prices of another ruleset: no lists rather than wrong ones.
+	AzerothCapitalAppData.shopping[1].n = 99
+	AzerothCapitalAppData.market = "eu/pvp/alliance"
+	ns.Auctionator.Push()
+	check(#lists["Azeroth Capital · Spesa"] == 0, "no lists from another ruleset's prices")
+	AzerothCapitalAppData.market = "eu/normal/alliance"
+	-- An Auctionator that fails: recorded, the game goes on.
+	Auctionator.API.v1.CreateShoppingList = function() error("boom") end
+	local ok = ns.Auctionator.Push()
+	check(not ok and AzerothCapitalDB.auctionator.err:find("boom", 1, true) ~= nil, "a failing Auctionator is recorded, not raised")
+	ns.Command("ah")
+	check(AzerothCapitalDB.settings.auctionPanel == true and UI.Enabled(), "/ac ah opens the panel next to Auctionator")
+	Auctionator, mock.addons.Auctionator = nil, nil
+end
+
+check(#mock.violations == 0, "restricted calls only in clicks, one per click: " .. table.concat(mock.violations, "; "))
+
+io.write(string.format("auction panel tests: %d passed, %d failed\n", passed, failures))
+if failures > 0 then os.exit(1) end

@@ -1,0 +1,257 @@
+-- Azeroth Capital — panel docked to the auction house: Buy, Sell and
+-- Undercut tabs over the queues of AuctionQueue.lua. One big button runs
+-- the next step; every game action is one click on it.
+
+local _, ns = ...
+local Q = ns.Queue
+local UI = {}
+ns.AuctionUI = UI
+
+local ROWS = 9
+local GOLD = { 0.85, 0.72, 0.4 }
+
+local function tabLabel(mode)
+	if mode == "buy" then return ns.T("Compra", "Buy") end
+	if mode == "post" then return ns.T("Vendi", "Sell") end
+	return ns.T("Superate", "Undercut")
+end
+
+local function rowText(e)
+	if e.kind == "post" then
+		return string.format("%s ×%d", e.name, e.need), e.price and ns.Money(e.price) or ns.Money(e.normal)
+	elseif e.kind == "cancel" then
+		local mark = e.undercut and "|cffff6060▼|r " or (e.results and "|cff60ff60✓|r " or "")
+		return mark .. string.format("%s ×%d", e.name, e.need), ns.Money(e.mine)
+	end
+	local tag = e.kind == "deal" and ns.T(" (occasione)", " (bargain)") or ""
+	return string.format("%s ×%d%s", e.name, e.need, tag), "≤ " .. ns.Money(e.max)
+end
+
+function UI.Refresh()
+	local f = UI.frame
+	if not f or not f:IsShown() then return end
+	local busy = Q.Busy()
+	for mode, tab in pairs(f.tabs) do
+		if mode == Q.mode or busy then tab:Disable() else tab:Enable() end
+	end
+	if busy then f.skip:Disable() else f.skip:Enable() end
+	for r = 1, ROWS do
+		local row = f.rows[r]
+		local e = Q.entries[Q.index + r - 1]
+		if e then
+			local left, right = rowText(e)
+			row.left:SetText(left)
+			row.right:SetText(right)
+			if r == 1 then
+				row.left:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+			else
+				row.left:SetTextColor(0.85, 0.85, 0.85)
+			end
+		else
+			row.left:SetText(r == 1 and ns.T("— fine della lista —", "— end of the list —") or "")
+			row.right:SetText("")
+			row.left:SetTextColor(0.5, 0.5, 0.5)
+		end
+	end
+	f.status:SetText(Q.status or "")
+	local label, enabled = Q.PrimaryLabel()
+	f.primary:SetText(label)
+	if enabled then f.primary:Enable() else f.primary:Disable() end
+	local remaining = math.max(0, #Q.entries - Q.index + 1)
+	if Q.mode == "buy" then
+		f.footer:SetText(string.format(ns.T("Speso %s di %s · %d da fare", "Spent %s of %s · %d to go"), ns.Money(Q.spent), ns.Money(Q.budget), remaining))
+	else
+		f.footer:SetText(string.format(ns.T("%d da fare", "%d to go"), remaining))
+	end
+	if Q.mode == "post" then
+		f.duration:Show()
+		local hours = 24
+		for _, d in ipairs(Q.DURATIONS) do if d.id == Q.duration then hours = d.hours end end
+		f.duration:SetText(string.format(ns.T("Durata %d h", "Duration %d h"), hours))
+	else
+		f.duration:Hide()
+	end
+	if Q.mode == "cancel" then f.checkAll:Show() else f.checkAll:Hide() end
+end
+ns.OnQueueChanged = function() ns.Safe(UI.Refresh) end
+
+function UI.SetMode(mode)
+	if mode == "buy" then
+		Q.BuildBuy()
+	elseif mode == "post" then
+		Q.BuildPost()
+	else
+		Q.BuildCancel()
+		-- Fresh list from the server; the tab updates when it arrives.
+		if ns.RequestOwnedAuctions then ns.RequestOwnedAuctions() end
+	end
+	UI.Refresh()
+end
+
+local function button(parent, width, text, onClick)
+	local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+	b:SetSize(width, 22)
+	b:SetText(text)
+	b:SetScript("OnClick", function() ns.Safe(onClick) UI.Refresh() end)
+	return b
+end
+
+function UI.Build()
+	if UI.frame then return UI.frame end
+	local parent = AuctionHouseFrame or UIParent
+	local f = CreateFrame("Frame", "AzerothCapitalAuctionPanel", parent, "BasicFrameTemplateWithInset")
+	f:SetSize(330, 446)
+	f:SetPoint("TOPLEFT", parent, "TOPRIGHT", 2, 0)
+	f:Hide()
+	local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	title:SetPoint("TOP", f, "TOP", 0, -6)
+	title:SetText("Azeroth Capital")
+
+	f.tabs = {}
+	local x = 12
+	for _, mode in ipairs({ "buy", "post", "cancel" }) do
+		local tab = button(f, 100, tabLabel(mode), function() UI.SetMode(mode) end)
+		tab:SetPoint("TOPLEFT", f, "TOPLEFT", x, -32)
+		f.tabs[mode] = tab
+		x = x + 102
+	end
+
+	f.rows = {}
+	for r = 1, ROWS do
+		local left = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		left:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -62 - (r - 1) * 18)
+		left:SetWidth(200)
+		left:SetJustifyH("LEFT")
+		local right = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		right:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, -62 - (r - 1) * 18)
+		right:SetJustifyH("RIGHT")
+		f.rows[r] = { left = left, right = right }
+	end
+
+	f.status = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	f.status:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -232)
+	f.status:SetWidth(298)
+	f.status:SetJustifyH("LEFT")
+	f.status:SetWordWrap(true)
+
+	f.primary = button(f, 196, "", function() Q.Primary() end)
+	f.primary:SetHeight(30)
+	f.primary:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 40)
+
+	f.skip = button(f, 100, ns.T("Salta", "Skip"), function() Q.Next() end)
+	f.skip:SetHeight(30)
+	f.skip:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -14, 40)
+
+	f.duration = button(f, 120, "", function()
+		Q.duration = Q.duration % #Q.DURATIONS + 1
+		local e = Q.Current()
+		if e then e.results = nil end -- the deposit depends on the duration
+	end)
+	f.duration:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 76)
+
+	f.checkAll = button(f, 140, ns.T("Controlla tutte", "Check all"), function() Q.CheckAll() end)
+	f.checkAll:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 76)
+
+	-- Two lines: what was spent, then the data attribution.
+	f.footer = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	f.footer:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 26)
+	f.footer:SetWidth(298)
+	f.footer:SetJustifyH("LEFT")
+
+	local attribution = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	attribution:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 10)
+	attribution:SetWidth(298)
+	attribution:SetJustifyH("LEFT")
+	if attribution.SetWordWrap then attribution:SetWordWrap(false) end
+	local d = ns.AppData()
+	attribution:SetText(d and ns.Plain(d.attribution) or "")
+
+	UI.frame = f
+	return f
+end
+
+-- The tab with something to do: undercut auctions reported by the app
+-- first, then the shopping list, then the goods to sell.
+local function preferredMode()
+	local d = ns.AppData()
+	if d then
+		for _, n in ipairs(d.notices or {}) do
+			if n.kind == "undercut" then return "cancel" end
+		end
+		local lists = ns.Lists()
+		if #(lists.shopping or {}) > 0 or #(d.deals or {}) > 0 then return "buy" end
+		if #(lists.posts or {}) > 0 then return "post" end
+	end
+	return "cancel"
+end
+
+-- Automatic: with Auctionator the panel stays closed (its lists carry the
+-- app's), and /ac ah opens it for good; without, it opens.
+function UI.Enabled()
+	local s = ns.db and ns.db.settings
+	if not s then return false end
+	if s.auctionPanel ~= nil then return s.auctionPanel end
+	return not (ns.Auctionator and ns.Auctionator.Present())
+end
+
+function UI.Show()
+	if not UI.Enabled() then return end
+	local f = UI.Build()
+	f:Show()
+	UI.SetMode(preferredMode())
+end
+
+function UI.Toggle()
+	ns.db.settings.auctionPanel = not UI.Enabled()
+	if ns.db.settings.auctionPanel and AuctionHouseFrame and AuctionHouseFrame:IsShown() then
+		UI.Show()
+	elseif UI.frame then
+		UI.frame:Hide()
+	end
+	return ns.db.settings.auctionPanel
+end
+
+ns.On("AUCTION_HOUSE_SHOW", function() UI.Show() end)
+ns.On("AUCTION_HOUSE_CLOSED", function() if UI.frame then UI.frame:Hide() end end)
+
+-- ----------------------------------------------------------------- alerts
+
+-- An alert in chat, in the middle of the screen and with a short sound.
+function ns.Alert(text)
+	ns.Print("|cffff9030" .. text .. "|r")
+	if UIErrorsFrame and UIErrorsFrame.AddMessage then UIErrorsFrame:AddMessage(text, 1, 0.6, 0.2) end
+	if ns.db and ns.db.settings.alertSound ~= false and PlaySound and SOUNDKIT and SOUNDKIT.TELL_MESSAGE then
+		PlaySound(SOUNDKIT.TELL_MESSAGE)
+	end
+end
+
+-- Notices the app wrote at its last export (undercut auctions, …).
+function ns.ShowNotices(limit)
+	local d = ns.AppData()
+	local list = d and d.notices or {}
+	if #list == 0 then return 0 end
+	local hours = math.floor((ns.Now() - (d.generated or ns.Now())) / 3600)
+	ns.Print(string.format(ns.T("dall'app (%d h fa):", "from the app (%d h ago):"), hours))
+	for k = 1, math.min(#list, limit or #list) do
+		print("  |cffff9030•|r " .. ns.Plain(list[k].text))
+	end
+	if limit and #list > limit then
+		print("  " .. string.format(ns.T("…e altri %d: /ac notices", "…and %d more: /ac notices"), #list - limit))
+	end
+	return #list
+end
+
+ns.On("PLAYER_LOGIN", function()
+	local function show()
+		local d = ns.AppData()
+		local undercut = 0
+		for _, n in ipairs(d and d.notices or {}) do
+			if n.kind == "undercut" then undercut = undercut + 1 end
+		end
+		if undercut > 0 then
+			ns.Alert(string.format(ns.T("%d aste superate secondo l'app: apri la casa d'aste.", "%d auctions undercut according to the app: visit the auction house."), undercut))
+		end
+		ns.ShowNotices(5)
+	end
+	if C_Timer and C_Timer.After then C_Timer.After(6, function() ns.Safe(show) end) else ns.Safe(show) end
+end)

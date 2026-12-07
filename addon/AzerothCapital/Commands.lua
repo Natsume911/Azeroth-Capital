@@ -1,0 +1,172 @@
+-- Azeroth Capital — slash commands (/ac, /azerothcapital).
+
+local _, ns = ...
+
+local RULESETS = { auto = true, normal = true, pvp = true, rp = true, ["rp-pvp"] = true, hardcore = true }
+
+local function help()
+	ns.Print(ns.T("comandi:", "commands:"))
+	print("  /ac status — " .. ns.T("cosa è stato registrato", "what has been recorded"))
+	print("  /ac price <item> — " .. ns.T("prezzi dall'app", "prices from the app"))
+	print("  /ac shop — " .. ns.T("lista della spesa del piano di produzione", "shopping list of the production plan"))
+	print("  /ac mark <nome> [tipo] — " .. ns.T("segna la posizione per le mappe", "mark your position for maps"))
+	print("  /ac route [zona|next|clear|list] — " .. ns.T("percorso di farming (TomTom o pin della mappa)", "farming route (TomTom or map pin)"))
+	print("  /ac ruleset <auto|normal|pvp|rp|rp-pvp> — " .. ns.T("forza il ruleset se non rilevato", "force the ruleset if not detected"))
+	print("  /ac tooltip — " .. ns.T("attiva/disattiva i prezzi nei tooltip", "toggle tooltip prices"))
+	print("  /ac ah — " .. ns.T("attiva/disattiva il pannello della casa d'aste", "toggle the auction house panel"))
+	print("  /ac notices — " .. ns.T("avvisi dell'app (aste superate…)", "notices from the app (undercut auctions…)"))
+	print("  /ac sound — " .. ns.T("attiva/disattiva il suono degli avvisi", "toggle the alert sound"))
+	print("  /ac craft — " .. ns.T("attiva/disattiva la coda dei craft accanto alla professione", "toggle the craft queue beside the profession window"))
+	print("  /ac lang <it|en|auto> — " .. ns.T("lingua dell'addon (automatica: quella dell'app)", "addon language (automatic: the app's)"))
+	print("  /ac selftest — " .. ns.T("verifica le funzioni del gioco usate dall'addon", "check the game functions the addon uses"))
+	print("  /ac nodes — " .. ns.T("registrazione automatica dei nodi di raccolta on/off", "automatic gathering node recording on/off"))
+	print("  " .. ns.T("I dati arrivano all'app dopo /reload o logout.", "Data reaches the app after /reload or logout."))
+end
+
+local function age(ts)
+	if not ts then return ns.T("mai", "never") end
+	local m = math.floor((ns.Now() - ts) / 60)
+	if m < 60 then return m .. " min" end
+	if m < 2880 then return math.floor(m / 60) .. " h" end
+	return math.floor(m / 1440) .. " d"
+end
+
+local function status()
+	local c = ns.Char()
+	if not c then return end
+	local function count(list) return list and #list or 0 end
+	local recipes = 0
+	for _ in pairs(c.recipes or {}) do recipes = recipes + 1 end
+	ns.Print(string.format("%s — %s %s — %s", tostring(c.name), tostring(c.region or "?"), tostring(c.ruleset or "?"), tostring(c.faction)))
+	print(string.format("  %s: %s", ns.T("Borse", "Bags"), count(c.bags) .. " (" .. age(c.seen.bags) .. ")"))
+	print(string.format("  %s: %s", ns.T("Banca", "Bank"), count(c.bank) .. " (" .. age(c.seen.bank) .. ")"))
+	print(string.format("  %s: %s", ns.T("Posta", "Mail"), count(c.mail) .. " (" .. age(c.seen.mail) .. ")"))
+	print(string.format("  %s: %s", ns.T("Aste", "Auctions"), count(c.auctions) .. " (" .. age(c.seen.auctions) .. ")"))
+	print(string.format("  %s: %d", ns.T("Ricette note", "Known recipes"), recipes))
+	print(string.format("  %s: %d", ns.T("Fatture d'asta", "Auction invoices"), count(c.invoices)))
+	local d = ns.AppData()
+	if d then
+		local n = 0
+		for _ in pairs(d.prices) do n = n + 1 end
+		print(string.format("  %s: %d %s, %s %s", ns.T("Dati dall'app", "App data"), n, ns.T("prezzi", "prices"), tostring(d.market), age(d.generated)))
+	else
+		print("  " .. ns.T("Nessun dato dall'app: esporta dall'app e /reload.", "No app data: export from the app and /reload."))
+	end
+	if ns.lastError then print("  |cffff5555" .. ns.lastError .. "|r") end
+end
+
+local function price(arg)
+	local id = tonumber(arg) or (arg and tonumber(arg:match("item:(%d+)")))
+	if not id then
+		ns.Print(ns.T("Uso: /ac price <link o ID>", "Usage: /ac price <link or ID>"))
+		return
+	end
+	local min, market, sold = ns.GetPrice(id)
+	if not min then
+		ns.Print(ns.T("Nessun prezzo per questo oggetto.", "No price for this item."))
+		return
+	end
+	ns.Print(string.format("#%d  %s %s  %s %s%s", id, ns.T("mercato", "market"), ns.Money(market), ns.T("min", "min"), ns.Money(min), sold and string.format("  %.1f/%s", sold, ns.T("giorno", "day")) or ""))
+end
+
+local function shop()
+	local d = ns.AppData()
+	local shopping = ns.Lists().shopping
+	if not d or type(shopping) ~= "table" or #shopping == 0 then
+		ns.Print(ns.T("Lista vuota: crea un piano di produzione nell'app ed esportalo.", "Empty list: create a production plan in the app and export it."))
+		return
+	end
+	ns.Print(ns.T("Lista della spesa:", "Shopping list:"))
+	-- The app's quantities already count bags, bank and mail; what was
+	-- bought since comes from the purchase log.
+	local bought = ns.Queue and ns.Queue.Ledger and ns.Queue.Ledger().bought or {}
+	local total = 0
+	for _, line in ipairs(shopping) do
+		local got = bought[line.i] or 0
+		local missing = math.max(0, (line.n or 0) - got)
+		total = total + (line.cost or 0)
+		print(string.format("  %s × %d%s  ≈ %s%s", ns.Plain(line.name), line.n or 0, got > 0 and string.format(" (%s %d)", ns.T("comprati", "bought"), got) or "", ns.Money(line.cost or 0), line.vendor and ns.T("  [mercante]", "  [vendor]") or ""))
+		if missing == 0 then print("    |cff55ff55✓|r") end
+	end
+	print(string.format("  %s %s", ns.T("Totale stimato:", "Estimated total:"), ns.Money(total)))
+end
+
+local function handler(msg)
+	msg = msg or ""
+	local cmd, rest = msg:match("^%s*(%S*)%s*(.-)%s*$")
+	cmd = (cmd or ""):lower()
+	if cmd == "" or cmd == "help" then
+		help()
+	elseif cmd == "status" then
+		status()
+	elseif cmd == "price" then
+		price(rest)
+	elseif cmd == "shop" then
+		shop()
+	elseif cmd == "mark" then
+		local name, kind = rest:match("^(.-)%s+%[(%w+)%]$")
+		ns.Mark(name or rest, kind)
+	elseif cmd == "route" then
+		local arg = rest:lower()
+		if arg == "clear" then
+			ns.ClearRoute()
+		elseif arg == "next" then
+			ns.NextPoint()
+		elseif arg == "list" then
+			ns.ListRoutes()
+		else
+			ns.ShowRoute(rest)
+		end
+	elseif cmd == "ruleset" then
+		local r = rest:lower()
+		if RULESETS[r] then
+			ns.db.settings.ruleset = r
+			local c = ns.Char()
+			ns.Print(ns.T("Ruleset: ", "Ruleset: ") .. tostring(c and c.ruleset))
+		else
+			ns.Print("/ac ruleset auto|normal|pvp|rp|rp-pvp")
+		end
+	elseif cmd == "tooltip" then
+		ns.db.settings.tooltip = not ns.db.settings.tooltip
+		ns.Print(ns.db.settings.tooltip and ns.T("Prezzi nei tooltip attivi.", "Tooltip prices on.") or ns.T("Prezzi nei tooltip disattivati.", "Tooltip prices off."))
+	elseif cmd == "ah" then
+		local on = ns.AuctionUI.Toggle()
+		ns.Print(on and ns.T("Pannello d'asta attivo.", "Auction panel on.") or ns.T("Pannello d'asta disattivato.", "Auction panel off."))
+	elseif cmd == "notices" then
+		if ns.ShowNotices() == 0 then ns.Print(ns.T("Nessun avviso dall'app.", "No notices from the app.")) end
+	elseif cmd == "craft" then
+		ns.db.settings.craftPanel = ns.db.settings.craftPanel == false
+		if not ns.db.settings.craftPanel and ns.CraftQueue.frame then ns.CraftQueue.frame:Hide() end
+		ns.Print(ns.db.settings.craftPanel and ns.T("Coda dei craft attiva.", "Craft queue on.") or ns.T("Coda dei craft disattivata.", "Craft queue off."))
+	elseif cmd == "nodes" then
+		ns.db.settings.autoNodes = ns.db.settings.autoNodes == false
+		ns.Print(ns.db.settings.autoNodes and ns.T("Registrazione automatica dei nodi di raccolta attiva.", "Automatic gathering node recording on.") or ns.T("Registrazione automatica dei nodi disattivata.", "Automatic node recording off."))
+	elseif cmd == "selftest" then
+		ns.Selftest()
+	elseif cmd == "lang" then
+		local want = (rest or ""):lower()
+		if want == "it" or want == "en" then
+			ns.db.settings.lang = want
+		elseif want == "auto" then
+			ns.db.settings.lang = nil
+		else
+			ns.Print("/ac lang it|en|auto")
+			return
+		end
+		local now = ns.SetLanguage(ns.db.settings.lang)
+		ns.Print(ns.T("Lingua: italiano. /reload per i pannelli già aperti.", "Language: English. /reload for panels already open.") .. " (" .. now .. ")")
+	elseif cmd == "sound" then
+		ns.db.settings.alertSound = ns.db.settings.alertSound == false
+		ns.Print(ns.db.settings.alertSound and ns.T("Suono degli avvisi attivo.", "Alert sound on.") or ns.T("Suono degli avvisi disattivato.", "Alert sound off."))
+	elseif cmd == "debug" then
+		ns.debug = not ns.debug
+		ns.Print("debug " .. tostring(ns.debug))
+	else
+		help()
+	end
+end
+
+SLASH_AZEROTHCAPITAL1 = "/ac"
+SLASH_AZEROTHCAPITAL2 = "/azerothcapital"
+SlashCmdList.AZEROTHCAPITAL = function(msg) ns.Safe(handler, msg) end
+ns.Command = handler

@@ -1,0 +1,115 @@
+# Architecture
+
+## Principles
+
+1. **One engine**: all the logic (economy, data, analysis, sources) is in Rust, shared by macOS, the future Windows app and the CLI.
+2. **Thin native interfaces**: SwiftUI displays ready-made data; no economic calculations in the interface.
+3. **Local first**: SQLite on the user's disk, works offline, no server.
+4. **Pure domain**: `capital-core` does no I/O and always receives "now" as a parameter → deterministic and testable.
+5. **Data as configuration**: fees, the auction house map and tables that Blizzard may change live in the settings, not in the code.
+
+## Modules
+
+```
+                    ┌─────────────────────────┐      ┌──────────────────────┐
+                    │  apple/ (SwiftUI)       │      │  WinUI 3 (future)    │
+                    └───────────┬─────────────┘      └──────────┬───────────┘
+                                │ Swift (generated)              │ C# (generated)
+                    ┌───────────▼───────────────────────────────▼───────────┐
+                    │ capital-ffi   UniFFI: AzerothEngine object + records    │
+                    ├─────────────────────────────────────────────────────────┤
+ capital-cli ──────►│ capital-engine  settings, import, refresh, views,       │
+                    │                 analysis, AppData export, WoW folders   │
+                    ├───────────────┬───────────────┬─────────────────────────┤
+                    │ capital-store │ capital-sources│ capital-savedvars      │
+                    │ SQLite        │ Blizzard,Umbral│ Lua parser + schema    │
+                    ├───────────────┴───────────────┴─────────────────────────┤
+                    │ capital-core  pure domain: money, markets, fees,        │
+                    │ pricing, crafting, planner, trading, portfolio, ledger, │
+                    │ statistics, forecasts, inferred sales, routes           │
+                    └─────────────────────────────────────────────────────────┘
+```
+
+| Crate | Main dependencies | Notes |
+|---|---|---|
+| `capital-core` | serde, thiserror | no I/O, 55+ tests |
+| `capital-savedvars` | core | hand-written Lua parser, with size and depth limits |
+| `capital-store` | rusqlite (bundled SQLite) | WAL, migrations with `user_version`, transactions |
+| `capital-sources` | ureq + rustls (bundled Mozilla roots) | replaceable `HttpClient` trait, mocks for the tests |
+| `capital-engine` | all of the above | synchronous, thread-safe API |
+| `capital-ffi` | uniffi 0.33 | staticlib + cdylib; `uniffi-bindgen` binary |
+| `capital-cli` | clap | same commands as the engine |
+
+## Data flows
+
+**Prices**
+```
+Umbral /items ─┐                           ┌─► detailed snapshot (last 3 per house)
+               ├─► MarketSnapshot ─► store ─┼─► price_history (compacted to 1 point/day after 14 days)
+Blizzard AH ───┘     │                      └─► sales (inferred sales, 30 days)
+     │               └─ item catalogue (names, quality, icons)
+     └─► last_scan (for the comparison with the next hour's scan)
+```
+- One request per house per hour (Umbral); conditional `If-Modified-Since` requests no more than once every 10 minutes (Blizzard).
+- After an error the app retries after 5 minutes; the next allowed time is recorded in `fetch_log`.
+
+**Player**
+```
+Addon (in game) ─► SavedVariables (logout / reload) ─► parser ─► characters, ledger, points, recipes (addon)
+```
+
+**To the game**
+```
+engine.export_addon_data ─► Interface/AddOns/AzerothCapital/Data/AppData.lua (atomic write) ─► /reload
+```
+
+## Database (SQLite)
+
+`settings`, `items`, `recipes` (key `source:id`, so the addon and the catalogues do not overwrite each other), `recipe_reagents`, `snapshots`, `quotes`, `price_history` (with `source` for retention), `last_scan`, `sales`, `sales_intervals`, `characters` (JSON), `ledger` (deterministic IDs for deduplication), `points`, `watchlist`, `fetch_log`.
+
+Paths:
+- macOS (sandboxed app): `~/Library/Containers/com.natsume911.AzerothCapital/Data/Library/Application Support/AzerothCapital/capital.sqlite`; the demo uses `demo.sqlite` in the same folder. The CLI finds this path on its own.
+- Windows: `%APPDATA%\AzerothCapital\capital.sqlite`.
+- Linux: `~/.local/share/azeroth-capital/capital.sqlite`.
+
+## Concurrency
+
+`Engine` holds a `Mutex<Store>` and a shared HTTP client.
+- Network calls do **not** hold the database lock: read the state, release, download, lock again to write.
+- A poisoned lock can be reused, because every write is transactional.
+- On macOS every call runs on a dedicated queue (`EngineClient`), never on the main thread.
+
+## FFI boundary
+
+- `capital-ffi` exposes "flat" records designed for display; enums travel as stable lowercase strings (`"updated"`, `"alliance"`, `"order_book"`…) and money always in copper (`i64`).
+- Errors fall into four categories with a readable message: `Invalid`, `Authentication`, `Network`, `Storage`.
+- UniFFI catches panics and turns them into errors.
+- Regenerating the bindings: `scripts/build-macos.sh` does it by itself; by hand,
+  `cargo run -p capital-ffi --features bindgen --bin uniffi-bindgen -- generate --library <libcapital_ffi.dylib> --language swift --out-dir <dir>`.
+
+## macOS build
+
+`scripts/build-macos.sh`:
+1. Rust engine for `aarch64`/`x86_64-apple-darwin`;
+2. Swift bindings;
+3. static `CapitalCoreFFI` XCFramework;
+4. `swift build` of the `apple/` package;
+5. `.app` bundle with `Info.plist`, icon and bundled addon;
+6. signing with hardened runtime and sandbox entitlements;
+7. optional DMG and notarization.
+
+## Porting to Windows
+
+- The engine builds and passes its tests on Windows in CI.
+- The WinUI 3 (C#) interface will use the same records:
+  - **option A**: [uniffi-bindgen-cs](https://github.com/NordSecurity/uniffi-bindgen-cs), kept in step with the UniFFI version;
+  - **option B**: a minimal C ABI with `cbindgen`, called through P/Invoke.
+- Credentials in the Windows Credential Manager (`PasswordVault`).
+- Typical game folder `C:\Program Files (x86)\World of Warcraft\_forever_` (already handled by `wow::default_install_candidates`).
+- MSIX distribution.
+
+## Extending
+
+- **New source**: a module in `capital-sources` that returns `MarketFetch`, a branch in `refresh.rs`, the host in `ALLOWED_HOSTS`, fixtures and tests.
+- **New analysis**: a pure function in `capital-core` with tests, exposed in `capital-engine`, a record in `capital-ffi`, a SwiftUI view.
+- **New data from the addon**: a field in the schema (`docs/ADDON.md`), capture in `Capture.lua`, tests in `addon/tests`, decoding in `capital-savedvars/export.rs`, an update of the golden file `fixtures/addon_harness_output.lua`.

@@ -1,0 +1,285 @@
+//! Item metadata (the catalogue), independent of any market.
+
+use serde::{Deserialize, Serialize};
+
+use crate::money::Copper;
+use crate::ItemId;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Quality {
+    Poor,
+    Common,
+    Uncommon,
+    Rare,
+    Epic,
+    Legendary,
+    Artifact,
+}
+
+impl Quality {
+    pub fn from_index(i: u8) -> Option<Quality> {
+        Some(match i {
+            0 => Quality::Poor,
+            1 => Quality::Common,
+            2 => Quality::Uncommon,
+            3 => Quality::Rare,
+            4 => Quality::Epic,
+            5 => Quality::Legendary,
+            6 => Quality::Artifact,
+            _ => return None,
+        })
+    }
+
+    /// Parses the uppercase type names used by the Blizzard API
+    /// (`"UNCOMMON"`) as well as lowercase names.
+    pub fn parse(s: &str) -> Option<Quality> {
+        Some(match s.trim().to_ascii_lowercase().as_str() {
+            "poor" => Quality::Poor,
+            "common" => Quality::Common,
+            "uncommon" => Quality::Uncommon,
+            "rare" => Quality::Rare,
+            "epic" => Quality::Epic,
+            "legendary" => Quality::Legendary,
+            "artifact" => Quality::Artifact,
+            _ => return None,
+        })
+    }
+
+    pub fn index(self) -> u8 {
+        self as u8
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Binding {
+    None,
+    OnPickup,
+    OnEquip,
+    OnUse,
+    Quest,
+}
+
+impl Binding {
+    pub fn parse(s: &str) -> Option<Binding> {
+        Some(match s.trim().to_ascii_uppercase().as_str() {
+            "NONE" | "" => Binding::None,
+            "ON_ACQUIRE" | "ON_PICKUP" | "BIND_ON_PICKUP" => Binding::OnPickup,
+            "ON_EQUIP" | "BIND_ON_EQUIP" => Binding::OnEquip,
+            "ON_USE" | "BIND_ON_USE" => Binding::OnUse,
+            "QUEST" => Binding::Quest,
+            _ => return None,
+        })
+    }
+
+    /// The client's `bindType` (C_Item.GetItemInfo).
+    pub fn from_client(bind_type: i64) -> Option<Binding> {
+        Some(match bind_type {
+            0 => Binding::None,
+            1 => Binding::OnPickup,
+            2 => Binding::OnEquip,
+            3 => Binding::OnUse,
+            4 => Binding::Quest,
+            _ => return None,
+        })
+    }
+
+    /// Whether the item can ever be listed on the auction house.
+    pub fn tradeable(self) -> bool {
+        !matches!(self, Binding::OnPickup | Binding::Quest)
+    }
+}
+
+/// English names of the game's item classes the engine reads (armor types
+/// for the demand forecast), from the client's numeric class and subclass.
+/// The client's inventory type number (Umbral's `inv`) as the slot name the
+/// client's item functions return (`INVTYPE_HEAD`…).
+pub fn inventory_type(n: i64) -> Option<&'static str> {
+    Some(match n {
+        1 => "INVTYPE_HEAD",
+        2 => "INVTYPE_NECK",
+        3 => "INVTYPE_SHOULDER",
+        4 => "INVTYPE_BODY",
+        5 => "INVTYPE_CHEST",
+        6 => "INVTYPE_WAIST",
+        7 => "INVTYPE_LEGS",
+        8 => "INVTYPE_FEET",
+        9 => "INVTYPE_WRIST",
+        10 => "INVTYPE_HAND",
+        11 => "INVTYPE_FINGER",
+        12 => "INVTYPE_TRINKET",
+        13 => "INVTYPE_WEAPON",
+        14 => "INVTYPE_SHIELD",
+        15 => "INVTYPE_RANGED",
+        16 => "INVTYPE_CLOAK",
+        17 => "INVTYPE_2HWEAPON",
+        18 => "INVTYPE_BAG",
+        19 => "INVTYPE_TABARD",
+        20 => "INVTYPE_ROBE",
+        21 => "INVTYPE_WEAPONMAINHAND",
+        22 => "INVTYPE_WEAPONOFFHAND",
+        23 => "INVTYPE_HOLDABLE",
+        24 => "INVTYPE_AMMO",
+        25 => "INVTYPE_THROWN",
+        26 => "INVTYPE_RANGEDRIGHT",
+        27 => "INVTYPE_QUIVER",
+        28 => "INVTYPE_RELIC",
+        _ => return None,
+    })
+}
+
+/// Weapon subclasses as the client numbers them.
+pub fn weapon_subclass(sub: i64) -> Option<&'static str> {
+    Some(match sub {
+        0 => "Axe (1H)",
+        1 => "Axe (2H)",
+        2 => "Bow",
+        3 => "Gun",
+        4 => "Mace (1H)",
+        5 => "Mace (2H)",
+        6 => "Polearm",
+        7 => "Sword (1H)",
+        8 => "Sword (2H)",
+        10 => "Staff",
+        13 => "Fist Weapon",
+        15 => "Dagger",
+        16 => "Thrown",
+        18 => "Crossbow",
+        19 => "Wand",
+        20 => "Fishing Pole",
+        _ => return None,
+    })
+}
+
+pub fn class_names(class: Option<i64>, sub: Option<i64>) -> (Option<&'static str>, Option<&'static str>) {
+    match (class, sub) {
+        (Some(4), Some(1)) => (Some("Armor"), Some("Cloth")),
+        (Some(4), Some(2)) => (Some("Armor"), Some("Leather")),
+        (Some(4), Some(3)) => (Some("Armor"), Some("Mail")),
+        (Some(4), Some(4)) => (Some("Armor"), Some("Plate")),
+        (Some(4), Some(6)) => (Some("Armor"), Some("Shield")),
+        (Some(4), _) => (Some("Armor"), None),
+        (Some(2), Some(sub)) => (Some("Weapon"), weapon_subclass(sub)),
+        (Some(2), _) => (Some("Weapon"), None),
+        (Some(0), _) => (Some("Consumable"), None),
+        (Some(7), _) => (Some("Tradeskill"), None),
+        (Some(9), _) => (Some("Recipe"), None),
+        _ => (None, None),
+    }
+}
+
+/// What we know about an item. Every field except `id` and `name` is
+/// optional because sources disagree and many Forever items are not yet
+/// resolved by the official item API.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ItemInfo {
+    pub id: ItemId,
+    pub name: String,
+    #[serde(default)]
+    pub quality: Option<Quality>,
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// Price a vendor pays for one unit (basis of AH deposits).
+    #[serde(default)]
+    pub vendor_sell: Option<Copper>,
+    /// Price a vendor charges, when the item is sold by an NPC.
+    #[serde(default)]
+    pub vendor_buy: Option<Copper>,
+    /// True when some NPC vendor sells the item (vials, threads, flux…).
+    #[serde(default)]
+    pub sold_by_vendor: bool,
+    #[serde(default)]
+    pub max_stack: Option<u32>,
+    #[serde(default)]
+    pub binding: Option<Binding>,
+    #[serde(default)]
+    pub item_level: Option<u32>,
+    #[serde(default)]
+    pub required_level: Option<u32>,
+    #[serde(default)]
+    pub class_name: Option<String>,
+    #[serde(default)]
+    pub subclass_name: Option<String>,
+    /// Where it is worn, as the client names it (`INVTYPE_HEAD`, …).
+    #[serde(default)]
+    pub equip_slot: Option<String>,
+}
+
+impl ItemInfo {
+    pub fn named(id: ItemId, name: impl Into<String>) -> ItemInfo {
+        ItemInfo {
+            id,
+            name: name.into(),
+            quality: None,
+            icon: None,
+            vendor_sell: None,
+            vendor_buy: None,
+            sold_by_vendor: false,
+            max_stack: None,
+            binding: None,
+            item_level: None,
+            required_level: None,
+            class_name: None,
+            subclass_name: None,
+            equip_slot: None,
+        }
+    }
+
+    /// Merges `other` into `self`, keeping existing values where `other`
+    /// has none. Lets several partial sources build one record.
+    pub fn merge_from(&mut self, other: &ItemInfo) {
+        if !other.name.is_empty() && (self.name.is_empty() || self.name.starts_with("Item #")) {
+            self.name = other.name.clone();
+        }
+        macro_rules! fill {
+            ($($f:ident),*) => { $( if other.$f.is_some() { self.$f = other.$f.clone(); } )* };
+        }
+        fill!(quality, icon, vendor_sell, vendor_buy, max_stack, binding, item_level, required_level, class_name, subclass_name, equip_slot);
+        self.sold_by_vendor |= other.sold_by_vendor;
+    }
+
+    /// The cheapest way to obtain one unit from an NPC, if any.
+    pub fn vendor_price(&self) -> Option<Copper> {
+        if self.sold_by_vendor {
+            self.vendor_buy.filter(|p| *p > 0)
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merge_keeps_known_fields() {
+        let mut a = ItemInfo::named(1, "Item #1");
+        a.vendor_sell = Some(10);
+        let mut b = ItemInfo::named(1, "Peacebloom");
+        b.quality = Some(Quality::Common);
+        a.merge_from(&b);
+        assert_eq!(a.name, "Peacebloom");
+        assert_eq!(a.vendor_sell, Some(10));
+        assert_eq!(a.quality, Some(Quality::Common));
+    }
+
+    #[test]
+    fn parses_enums() {
+        assert_eq!(Quality::parse("UNCOMMON"), Some(Quality::Uncommon));
+        assert_eq!(Quality::from_index(4), Some(Quality::Epic));
+        assert_eq!(Binding::parse("ON_ACQUIRE"), Some(Binding::OnPickup));
+        assert!(!Binding::OnPickup.tradeable());
+        assert!(Binding::OnEquip.tradeable());
+    }
+
+    #[test]
+    fn vendor_price_requires_vendor_flag() {
+        let mut i = ItemInfo::named(3371, "Empty Vial");
+        i.vendor_buy = Some(4);
+        assert_eq!(i.vendor_price(), None);
+        i.sold_by_vendor = true;
+        assert_eq!(i.vendor_price(), Some(4));
+    }
+}

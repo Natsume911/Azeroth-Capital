@@ -1,0 +1,136 @@
+import SwiftUI
+import CapitalCore
+
+struct AccountingView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var days = 30
+    @State private var report: ProfitAndLoss?
+    @State private var entries: [LedgerLine] = []
+    @State private var showAdd = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Picker(L("Periodo", "Period"), selection: $days) {
+                    Text(L("7 giorni", "7 days")).tag(7)
+                    Text(L("30 giorni", "30 days")).tag(30)
+                    Text(L("90 giorni", "90 days")).tag(90)
+                    Text(L("1 anno", "1 year")).tag(365)
+                }
+                .frame(width: 220)
+                Spacer()
+                Button {
+                    Task {
+                        let to = Int64(Date().timeIntervalSince1970)
+                        let from = to - Int64(days) * 86_400
+                        if let csv = await model.call({ try $0.ledgerCsv(from: from, to: to) }),
+                           GameFolder.saveText(csv, suggestedName: L("contabilita.csv", "ledger.csv")) {
+                            model.status = L("Contabilità esportata.", "Ledger exported.")
+                        }
+                    }
+                } label: { Label(L("Esporta CSV", "Export CSV"), systemImage: "square.and.arrow.up") }
+                Button { showAdd = true } label: { Label(L("Registra movimento", "Add entry"), systemImage: "plus") }
+            }
+            .padding(10)
+            if let r = report {
+                TileGrid {
+                    MetricTile(title: L("Entrate", "Income"), value: Fmt.gold(r.income), tint: .profit)
+                    MetricTile(title: L("Uscite", "Expenses"), value: Fmt.gold(r.expenses), tint: .loss)
+                    MetricTile(title: L("Flusso netto", "Net flow"), value: Fmt.gold(r.netCashFlow), tint: Color.signed(r.netCashFlow))
+                    MetricTile(title: L("Tagli d'asta pagati", "Auction cuts paid"), value: Fmt.gold(r.feesPaid))
+                    MetricTile(title: L("Profitto realizzato (FIFO)", "Realised profit (FIFO)"), value: Fmt.gold(r.realizedProfit),
+                               detail: L("per oggetto comprato e rivenduto", "per item bought and resold"), tint: Color.signed(r.realizedProfit))
+                }
+                .padding(.horizontal, 10)
+            }
+            Table(entries) {
+                TableColumn(L("Data", "Date")) { e in Text(Fmt.date(e.at)) }.width(150)
+                TableColumn(L("Tipo", "Type")) { e in Text(kind(e.kind)) }.width(110)
+                TableColumn(L("Oggetto", "Item")) { e in Text(e.itemName) }
+                TableColumn(L("Qtà", "Qty")) { e in Text("\(e.quantity)").numeric() }.width(50)
+                TableColumn(L("Importo", "Amount")) { e in MoneyText(copper: e.amount, signed: true) }
+                TableColumn(L("Taglio", "Cut")) { e in Text(e.fee > 0 ? Fmt.money(e.fee) : "").numeric() }
+                TableColumn(L("Controparte", "Counterparty")) { e in
+                    // The invoice does not always name the buyer (commodities
+                    // sold to several players, for one).
+                    Text(e.counterparty ?? L("non indicato", "not given")).foregroundStyle(e.counterparty == nil ? Color.secondary.opacity(0.6) : Color.secondary)
+                        .help(e.counterparty == nil ? L("La fattura del gioco non riporta sempre l'acquirente, per esempio quando una merce va a più compratori.", "The game's invoice does not always name the buyer, for instance when a commodity goes to several buyers.") : "")
+                }
+                TableColumn("") { e in
+                    Button { Task { _ = await model.call { try $0.deleteLedgerEntry(id: e.id) }; await load() } } label: { Image(systemName: "trash") }
+                        .buttonStyle(.borderless)
+                }
+                .width(30)
+            }
+            .padding(10)
+            Text(L("Le vendite e gli acquisti all'asta arrivano dalle fatture nella posta in gioco (apri la cassetta postale con l'addon attivo). Il profitto per oggetto usa il costo FIFO degli acquisti registrati.",
+                   "Auction sales and purchases come from the invoices in your in-game mailbox (open the mailbox with the addon enabled). Per-item profit uses the FIFO cost of recorded purchases."))
+                .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.bottom, 10)
+        }
+        .sheet(isPresented: $showAdd) { AddEntrySheet { await load() }.environmentObject(model) }
+        .task(id: "\(model.revision)|\(days)") { await load() }
+    }
+
+    private func kind(_ k: String) -> String {
+        switch k {
+        case "sale": return L("Vendita", "Sale")
+        case "purchase": return L("Acquisto", "Purchase")
+        case "deposit_lost": return L("Deposito perso", "Deposit lost")
+        case "vendor_purchase": return L("Acquisto mercante", "Vendor purchase")
+        case "vendor_sale": return L("Vendita mercante", "Vendor sale")
+        default: return L("Altro", "Other")
+        }
+    }
+
+    private func load() async {
+        let to = Int64(Date().timeIntervalSince1970)
+        let from = to - Int64(days) * 86_400
+        report = await model.call { try $0.profitAndLoss(from: from, to: to) }
+        entries = await model.call { try $0.ledgerEntries(from: from, to: to) } ?? []
+    }
+}
+
+struct AddEntrySheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let onSave: () async -> Void
+    @State private var kind = "sale"
+    @State private var item = ""
+    @State private var quantity = 1
+    @State private var amount: Int64?
+    @State private var note = ""
+
+    var body: some View {
+        Form {
+            Picker(L("Tipo", "Type"), selection: $kind) {
+                Text(L("Vendita", "Sale")).tag("sale")
+                Text(L("Acquisto", "Purchase")).tag("purchase")
+                Text(L("Acquisto mercante", "Vendor purchase")).tag("vendor_purchase")
+                Text(L("Vendita mercante", "Vendor sale")).tag("vendor_sale")
+                Text(L("Altro", "Other")).tag("manual")
+            }
+            TextField(L("Oggetto", "Item"), text: $item)
+            Stepper(L("Quantità: \(quantity)", "Quantity: \(quantity)"), value: $quantity, in: 1...10_000)
+            MoneyField(title: L("Importo (es. 12g 50s)", "Amount (e.g. 12g 50s)"), copper: $amount)
+            TextField(L("Nota", "Note"), text: $note)
+            HStack {
+                Spacer()
+                Button(L("Annulla", "Cancel")) { dismiss() }
+                Button(L("Salva", "Save")) {
+                    Task {
+                        guard let a = amount, a > 0, !item.isEmpty else { return }
+                        let signed = ["purchase", "vendor_purchase"].contains(kind) ? -a : a
+                        let k = kind, name = item, q = UInt64(quantity), n = note.isEmpty ? nil : note
+                        _ = await model.call { try $0.addLedgerEntry(characterId: "manual", kind: k, itemName: name, itemId: nil, quantity: q, amount: signed, note: n) }
+                        await onSave()
+                        dismiss()
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(Theme.page)
+        .frame(width: 420)
+    }
+}

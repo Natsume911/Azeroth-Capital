@@ -1,0 +1,137 @@
+//! # capital-sources
+//!
+//! Market data providers for WoW Forever.
+//!
+//! * [`blizzard`]: the official Game Data API. Undocumented for Forever but
+//!   stable since launch; requires the **user's own** Battle.net API client
+//!   (client credentials), stored in the OS keychain by the front-end and
+//!   passed per call. Raw auctions are aggregated locally and diffed hour
+//!   by hour to infer sales.
+//! * [`umbral`]: Umbral Market, a free community API with pre-aggregated
+//!   prices for every house, item metadata, recipes and daily history. No
+//!   key; visible attribution required.
+//!
+//! Providers never persist anything: they return domain values and the
+//! engine decides what to store. All requests go to a fixed allowlist of
+//! HTTPS hosts (see [`ALLOWED_HOSTS`]).
+
+pub mod blizzard;
+pub mod http;
+pub mod houses;
+pub mod notify;
+pub mod profile;
+pub mod umbral;
+
+use capital_core::auctions::MarketSnapshot;
+use capital_core::item::ItemInfo;
+use capital_core::recipe::Recipe;
+use capital_core::velocity::RawAuction;
+
+/// The only hosts the providers may contact.
+pub const ALLOWED_HOSTS: &[&str] = &[
+    "oauth.battle.net",
+    "eu.api.blizzard.com",
+    "us.api.blizzard.com",
+    "kr.api.blizzard.com",
+    "tw.api.blizzard.com",
+    "umbralmarket.com",
+    // Notifications the player sets up (webhook URLs stay in the keychain).
+    "discord.com",
+    "ntfy.sh",
+];
+
+/// User agent sent with every request (Umbral requires naming the tool).
+pub const USER_AGENT: &str = concat!("AzerothCapital/", env!("CARGO_PKG_VERSION"), " (desktop app; +https://github.com/Natsume911/Azeroth-Capital)");
+
+#[derive(Debug, thiserror::Error)]
+pub enum SourceError {
+    #[error(transparent)]
+    Http(#[from] http::HttpError),
+    #[error("{service} answered HTTP {status} for {what}")]
+    Status { service: &'static str, status: u16, what: String },
+    #[error("Battle.net authentication failed: {0}. Check the client ID and secret in Settings.")]
+    Auth(String),
+    #[error("rate limited by {service}; retry in {retry_after_secs} s")]
+    RateLimited { service: &'static str, retry_after_secs: u64 },
+    #[error("unexpected response from {service}: {detail}")]
+    Schema { service: &'static str, detail: String },
+    #[error("{0}")]
+    Unsupported(String),
+    #[error("refusing to contact non-allowlisted host in {0}")]
+    HostNotAllowed(String),
+}
+
+pub type Result<T> = std::result::Result<T, SourceError>;
+
+/// A market download.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FetchedMarket {
+    pub snapshot: MarketSnapshot,
+    /// Item metadata learned along the way (names, quality, icons…).
+    pub items: Vec<ItemInfo>,
+    /// Raw auctions, when the source provides them (for sales inference).
+    pub raw: Option<Vec<RawAuction>>,
+    /// HTTP validators to send next time (`If-Modified-Since`).
+    pub validators: Vec<(String, String)>,
+    /// Names of random suffixes by variant key (`u:12718` → `of the Eagle`).
+    pub suffixes: Vec<(String, String)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum MarketFetch {
+    /// The source has nothing newer than what we have.
+    NotModified,
+    Fetched(Box<FetchedMarket>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FetchedRecipes {
+    pub recipes: Vec<Recipe>,
+    pub items: Vec<ItemInfo>,
+}
+
+/// Checks a URL against [`ALLOWED_HOSTS`] and requires HTTPS.
+pub fn check_url(url: &str) -> Result<()> {
+    let denied = || SourceError::HostNotAllowed(url.to_string());
+    let rest = url.strip_prefix("https://").ok_or_else(denied)?;
+    // The authority ends at the first path, query or fragment delimiter.
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    // No user info (`host@other`), no backslashes or spaces, no ports but 443.
+    if authority.contains(['@', '\\', ' ', '%']) {
+        return Err(denied());
+    }
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((h, p)) => (h, Some(p)),
+        None => (authority, None),
+    };
+    if port.is_some_and(|p| p != "443") {
+        return Err(denied());
+    }
+    if ALLOWED_HOSTS.contains(&host) {
+        Ok(())
+    } else {
+        Err(denied())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn url_allowlist() {
+        assert!(check_url("https://eu.api.blizzard.com/data/wow/ruleset/index").is_ok());
+        assert!(check_url("https://umbralmarket.com/api/forever/v1/items?region=eu").is_ok());
+        assert!(check_url("http://umbralmarket.com/").is_err(), "plain HTTP refused");
+        assert!(check_url("https://umbralmarket.com.evil.test/").is_err());
+        assert!(check_url("https://discord.com:443@evil.test/").is_err(), "user info");
+        assert!(check_url("https://discord.com@evil.test/").is_err());
+        assert!(check_url("https://ntfy.sh:8080/").is_err(), "other ports");
+        assert!(check_url("https://ntfy.sh:443/x").is_ok());
+        assert!(check_url("https://NTFY.SH/").is_err(), "exact host only");
+        assert!(check_url("https://ntfy.sh./").is_err(), "trailing dot");
+        assert!(check_url("https://ntfy.sh\\@evil.test/").is_err());
+        assert!(check_url("http://ntfy.sh/").is_err(), "HTTPS only");
+        assert!(check_url("https://evil.test/?u=https://umbralmarket.com").is_err());
+    }
+}

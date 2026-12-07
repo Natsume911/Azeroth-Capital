@@ -1,0 +1,487 @@
+//! Downloading market data: source selection, polite polling, sales
+//! inference and catalogue enrichment.
+
+use std::collections::{BTreeMap, HashMap};
+
+use serde::{Deserialize, Serialize};
+
+use capital_core::auctions::SourceKind;
+use capital_core::market::MarketKey;
+use capital_core::velocity::{infer_sales, scan_anomaly};
+use capital_core::{Timestamp, DAY};
+use capital_sources::blizzard::{AccessToken, Blizzard, Credentials};
+use capital_sources::umbral::Umbral;
+use capital_sources::{MarketFetch, SourceError};
+use capital_store::{FetchLog, HistoryRow};
+
+use crate::settings::SourcePreference;
+use crate::{CachedToken, Engine, EngineError, Result};
+
+/// Umbral asks for at most one request per house per hour.
+const UMBRAL_MIN_INTERVAL: i64 = 3_600;
+/// Conditional requests to Blizzard are cheap; never poll more often.
+const BLIZZARD_MIN_INTERVAL: i64 = 10 * 60;
+/// The sales scan beside Umbral: Blizzard publishes hourly.
+const SALES_SCAN_INTERVAL: i64 = 50 * 60;
+/// Hours of own scans below which they are not used at all.
+const OWN_SALES_MIN_HOURS: f64 = 6.0;
+/// After a failure, wait this long before trying again.
+const FAILURE_BACKOFF: i64 = 5 * 60;
+/// Catalogue downloads (recipes, history backfill) at most daily.
+const DAILY: i64 = DAY;
+/// Item lookups per refresh, to stay far below Blizzard's rate limits.
+const ITEM_LOOKUPS_PER_REFRESH: usize = 40;
+/// Gear stats asked of the Game Data API per refresh.
+const STATS_LOOKUPS_PER_REFRESH: usize = 60;
+/// Setting: items the API previews no stats for (not asked again).
+const NO_STATS_KEY: &str = "items.nostats";
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum RefreshOutcome {
+    Updated,
+    /// The source had nothing newer.
+    NotModified,
+    /// Skipped to respect the polling interval.
+    Throttled { next_allowed_at: Timestamp },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RefreshReport {
+    pub market: String,
+    pub source: SourceKind,
+    pub outcome: RefreshOutcome,
+    pub taken_at: Option<Timestamp>,
+    pub quotes: u32,
+    pub items_learned: u32,
+    pub sales_items: u32,
+}
+
+/// Fetch log of the sales scans beside Umbral.
+const SALES_SCAN_LOG: &str = "blizzard-scan";
+
+/// Setting: names of random suffixes by variant key, as JSON.
+pub(crate) const SUFFIXES_KEY: &str = "item.suffixes";
+
+/// The names of random suffixes (`u:12718` → `of the Eagle`).
+pub(crate) fn suffix_names(db: &capital_store::Store) -> Result<HashMap<String, String>> {
+    Ok(db.setting(SUFFIXES_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+}
+
+fn remember_suffixes(db: &capital_store::Store, found: &[(String, String)]) -> Result<()> {
+    let mut known = suffix_names(db)?;
+    let before = known.len();
+    for (variant, name) in found {
+        if known.len() < 5_000 || known.contains_key(variant) {
+            known.insert(variant.clone(), name.clone());
+        }
+    }
+    if known.len() != before || found.iter().any(|(v, n)| known.get(v) != Some(n)) {
+        db.set_setting(SUFFIXES_KEY, &serde_json::to_string(&known).unwrap_or_default())?;
+    }
+    Ok(())
+}
+
+/// Setting: when the last raw scan of a house was taken.
+fn scan_key(market: &MarketKey) -> String {
+    format!("scan.at:{}", market.id())
+}
+
+/// Setting: the last scan left out of the sales, and why (`partial@time`,
+/// `reset@time`).
+pub(crate) fn skipped_key(market: &MarketKey) -> String {
+    format!("scan.skipped:{}", market.id())
+}
+
+/// Sales per day from our own scans of this house, combined with the
+/// source's estimate (TradeSkillMaster's regional figure, through Umbral)
+/// item by item: the estimate counts as `PRIOR_DAYS` days of observation,
+/// so `rate = (estimate × PRIOR_DAYS + units seen) / (PRIOR_DAYS + days
+/// observed)`. Our own sales take over as the days add up, and an item not
+/// seen selling for a while drifts down instead of dropping to zero.
+pub(crate) fn blend_own_sales(db: &capital_store::Store, market: &MarketKey, quotes: &mut [capital_core::auctions::PriceQuote], now: Timestamp) -> Result<()> {
+    const PRIOR_DAYS: f64 = 2.0;
+    let (observed, rates) = db.sales_observation(market, now - 7 * DAY)?;
+    let hours = observed as f64 / 3_600.0;
+    if hours < OWN_SALES_MIN_HOURS {
+        return Ok(());
+    }
+    let days = hours / 24.0;
+    for q in quotes.iter_mut().filter(|q| q.is_base()) {
+        let seen = rates.get(&q.item_id).copied().unwrap_or(0.0) * days;
+        q.sold_per_day = Some(match q.sold_per_day {
+            Some(estimate) if estimate.is_finite() && estimate >= 0.0 => (estimate * PRIOR_DAYS + seen) / (PRIOR_DAYS + days),
+            _ => seen / days,
+        });
+    }
+    Ok(())
+}
+
+impl Engine {
+    /// Which source a refresh would use, given whether credentials exist.
+    ///
+    /// Automatic means Umbral Market: sales volumes, 24 h changes and
+    /// history from the first refresh. The Blizzard feed is first-party but
+    /// carries listings only; the app infers sales from its own hourly
+    /// scans, which takes hours, so it is used only when chosen.
+    pub fn market_source(&self, has_credentials: bool) -> Result<SourceKind> {
+        Ok(match (self.settings()?.source, has_credentials) {
+            (SourcePreference::Umbral | SourcePreference::Auto, _) => SourceKind::Umbral,
+            (SourcePreference::Blizzard, false) => {
+                return Err(EngineError::Invalid("Battle.net API credentials are required for the Blizzard source (Settings → Data sources)".into()))
+            }
+            (SourcePreference::Blizzard, true) => SourceKind::Blizzard,
+        })
+    }
+
+    /// Downloads the latest prices of `market` if the polling policy allows.
+    /// `force` bypasses the user's interval but never the sources' own
+    /// minimums.
+    pub fn refresh_market(&self, market: &MarketKey, credentials: Option<&Credentials>, now: Timestamp, force: bool) -> Result<RefreshReport> {
+        // Prices from Umbral, sales of this very house from our own scans of
+        // the official feed (when the account is linked). A failed scan
+        // never fails the refresh.
+        if let Some(creds) = credentials {
+            if self.market_source(true)? == SourceKind::Umbral {
+                let _ = self.scan_sales(market, creds, now);
+            }
+            // Stats of the gear on sale for the characters here, ahead of
+            // the addon (which reads the rest in game).
+            let _ = self.fetch_gear_stats(market, creds, now);
+        }
+        let report = self.refresh_market_inner(market, credentials, now, force)?;
+        if report.outcome == RefreshOutcome::Updated {
+            // The demand forecast's input; a failure here must not fail the
+            // refresh.
+            let _ = self.record_demand_profile(market, now);
+        }
+        Ok(report)
+    }
+
+    fn refresh_market_inner(&self, market: &MarketKey, credentials: Option<&Credentials>, now: Timestamp, force: bool) -> Result<RefreshReport> {
+        let settings = self.settings()?;
+        let source = self.market_source(credentials.is_some())?;
+        let key = market.id();
+        let log = self.db().fetch_log(source.as_str(), &key)?;
+
+        let floor = if source == SourceKind::Umbral { UMBRAL_MIN_INTERVAL } else { BLIZZARD_MIN_INTERVAL };
+        let interval = if force { floor } else { floor.max(settings.refresh_interval_minutes as i64 * 60) };
+        let next = match (log.last_attempt, log.last_error.is_some()) {
+            (Some(t), true) => t + FAILURE_BACKOFF,
+            (Some(t), false) => t + interval,
+            (None, _) => now,
+        };
+        let report = |outcome, taken_at, quotes, items, sales| RefreshReport {
+            market: key.clone(),
+            source: source.clone(),
+            outcome,
+            taken_at,
+            quotes,
+            items_learned: items,
+            sales_items: sales,
+        };
+        if now < next {
+            return Ok(report(RefreshOutcome::Throttled { next_allowed_at: next }, None, 0, 0, 0));
+        }
+
+        let validators: Vec<(String, String)> = log.last_modified.as_deref().and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default();
+        let result = match source {
+            SourceKind::Blizzard => {
+                let creds = credentials.expect("checked by market_source");
+                self.blizzard_token(market, creds, now).and_then(|token| {
+                    Blizzard::new(self.http.as_ref(), market.region)
+                        .fetch_market(&token, market, &settings.house_map, &validators)
+                        .map_err(EngineError::from)
+                        .map(|f| (f, Some(token)))
+                })
+            }
+            _ => Umbral::new(self.http.as_ref()).fetch_market(market, &settings.house_map).map_err(EngineError::from).map(|f| (f, None)),
+        };
+
+        let (fetch, token) = match result {
+            Ok(r) => r,
+            Err(e) => {
+                if matches!(e, EngineError::Source(SourceError::Auth(_))) {
+                    self.clear_session();
+                }
+                let failed = FetchLog { last_attempt: Some(now), last_error: Some(e.to_string()), ..log };
+                self.db().put_fetch_log(source.as_str(), &key, &failed)?;
+                return Err(e);
+            }
+        };
+
+        let fetched = match fetch {
+            MarketFetch::NotModified => {
+                let ok = FetchLog { last_attempt: Some(now), last_error: None, ..log };
+                self.db().put_fetch_log(source.as_str(), &key, &ok)?;
+                return Ok(report(RefreshOutcome::NotModified, None, 0, 0, 0));
+            }
+            MarketFetch::Fetched(f) => f,
+        };
+        let mut snapshot = fetched.snapshot;
+        let mut sales_items = 0u32;
+        {
+            let mut db = self.db();
+            if let Some(raw) = &fetched.raw {
+                // Infer sales against the previous raw scan of this house.
+                let previous = db.latest_snapshot_info(market)?.filter(|i| i.source == SourceKind::Blizzard);
+                if let Some(prev) = previous {
+                    let elapsed = snapshot.taken_at - prev.taken_at;
+                    let prev_scan = db.last_scan(market)?;
+                    if let Some(why) = scan_anomaly(&prev_scan, raw) {
+                        db.set_setting(&skipped_key(market), &format!("{why}@{}", snapshot.taken_at))?;
+                    } else if elapsed > 0 && !prev_scan.is_empty() {
+                        let sales = infer_sales(&prev_scan, raw, elapsed);
+                        if elapsed < 12 * 3_600 {
+                            sales_items = sales.len() as u32;
+                            db.record_sales(market, snapshot.taken_at, elapsed, &sales)?;
+                        }
+                    }
+                }
+                db.replace_last_scan(market, raw)?;
+                db.set_setting(&scan_key(market), &snapshot.taken_at.to_string())?;
+                if let Some(velocity) = db.sold_per_day(market, now - 7 * DAY, 6)? {
+                    for q in snapshot.quotes.iter_mut().filter(|q| q.is_base()) {
+                        q.sold_per_day = Some(velocity.get(&q.item_id).copied().unwrap_or(0.0));
+                    }
+                }
+            }
+            if fetched.raw.is_none() {
+                blend_own_sales(&db, market, &mut snapshot.quotes, now)?;
+            }
+            if !fetched.suffixes.is_empty() {
+                remember_suffixes(&db, &fetched.suffixes)?;
+            }
+            let learned = db.upsert_items(&fetched.items, now)? as u32;
+            db.insert_snapshot(&snapshot, now)?;
+            let ok = FetchLog {
+                last_attempt: Some(now),
+                last_success: Some(now),
+                last_modified: (!fetched.validators.is_empty()).then(|| serde_json::to_string(&fetched.validators).unwrap_or_default()),
+                etag: None,
+                last_error: None,
+            };
+            db.put_fetch_log(source.as_str(), &key, &ok)?;
+            drop(db);
+            let mut learned = learned;
+            if let Some(token) = token {
+                learned += self.resolve_item_names(market, &token, now).unwrap_or(0);
+            }
+            Ok(report(RefreshOutcome::Updated, Some(snapshot.taken_at), snapshot.quotes.len() as u32, learned, sales_items))
+        }
+    }
+
+    /// Scans the official auction feed of `market`, at most hourly, and
+    /// records the sales inferred against the previous scan. Prices are left
+    /// to the price source. Returns the items seen selling.
+    pub fn scan_sales(&self, market: &MarketKey, creds: &Credentials, now: Timestamp) -> Result<u32> {
+        let key = market.id();
+        let log = self.db().fetch_log(SALES_SCAN_LOG, &key)?;
+        let wait = if log.last_error.is_some() { FAILURE_BACKOFF } else { SALES_SCAN_INTERVAL };
+        if log.last_attempt.is_some_and(|t| now - t < wait) {
+            return Ok(0);
+        }
+        let settings = self.settings()?;
+        let validators: Vec<(String, String)> = log.last_modified.as_deref().and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default();
+        let fetched = self.blizzard_token(market, creds, now).and_then(|token| {
+            Blizzard::new(self.http.as_ref(), market.region).fetch_market(&token, market, &settings.house_map, &validators).map_err(EngineError::from)
+        });
+        let fetched = match fetched {
+            Ok(MarketFetch::Fetched(f)) => f,
+            Ok(MarketFetch::NotModified) => {
+                self.db().put_fetch_log(SALES_SCAN_LOG, &key, &FetchLog { last_attempt: Some(now), last_error: None, ..log })?;
+                return Ok(0);
+            }
+            Err(e) => {
+                self.db().put_fetch_log(SALES_SCAN_LOG, &key, &FetchLog { last_attempt: Some(now), last_error: Some(e.to_string()), ..log })?;
+                return Err(e);
+            }
+        };
+        let Some(raw) = fetched.raw.as_ref() else { return Ok(0) };
+        let taken = fetched.snapshot.taken_at;
+        let mut db = self.db();
+        let mut seen = 0;
+        let previous = db.setting(&scan_key(market))?.and_then(|v| v.parse::<Timestamp>().ok());
+        let prev_scan = db.last_scan(market)?;
+        if let Some(why) = scan_anomaly(&prev_scan, raw) {
+            // Keep the last good scan: the next one is compared with it.
+            db.set_setting(&skipped_key(market), &format!("{why}@{taken}"))?;
+        } else {
+            if let Some(prev) = previous {
+                let elapsed = taken - prev;
+                // Longer gaps hide sales behind expirations: not counted.
+                if elapsed > 0 && elapsed < 12 * 3_600 && !prev_scan.is_empty() {
+                    let sales = infer_sales(&prev_scan, raw, elapsed);
+                    seen = sales.len() as u32;
+                    db.record_sales(market, taken, elapsed, &sales)?;
+                }
+            }
+            db.replace_last_scan(market, raw)?;
+            db.set_setting(&scan_key(market), &taken.to_string())?;
+        }
+        let ok = FetchLog {
+            last_attempt: Some(now),
+            last_success: Some(now),
+            last_modified: (!fetched.validators.is_empty()).then(|| serde_json::to_string(&fetched.validators).unwrap_or_default()),
+            etag: None,
+            last_error: None,
+        };
+        db.put_fetch_log(SALES_SCAN_LOG, &key, &ok)?;
+        Ok(seen)
+    }
+
+    fn blizzard_token(&self, market: &MarketKey, creds: &Credentials, now: Timestamp) -> Result<AccessToken> {
+        self.app_token(market.region, creds, now)
+    }
+
+    /// The app's client-credentials token for `region`, cached in memory.
+    pub(crate) fn app_token(&self, region: capital_core::market::Region, creds: &Credentials, now: Timestamp) -> Result<AccessToken> {
+        let mut cache = self.token.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(c) = cache.as_ref() {
+            if c.region == region && c.client_id == creds.client_id && c.token.is_valid(now) {
+                return Ok(c.token.clone());
+            }
+        }
+        let token = Blizzard::new(self.http.as_ref(), region).request_token(creds, now)?;
+        *cache = Some(CachedToken { region, client_id: creds.client_id.clone(), token: token.clone() });
+        Ok(token)
+    }
+
+    /// Asks the Game Data API for the stats of the gear on sale that the
+    /// character pages compare and nobody has read yet. The game's own
+    /// reading (the addon's) is never replaced; items the API previews no
+    /// stats for are not asked again. Returns the items learned.
+    pub fn fetch_gear_stats(&self, market: &MarketKey, creds: &Credentials, now: Timestamp) -> Result<u32> {
+        let ids: Vec<u32> = {
+            let characters = self.db().characters()?;
+            let mut wanted: Vec<u32> = Vec::new();
+            for c in characters.iter().filter(|c| !c.gear.is_empty() && c.trades_in(market)).take(12) {
+                if let Some(sheet) = self.character_sheet(market, Some(&c.id), None, None, now)? {
+                    wanted.extend(sheet.wanted);
+                }
+            }
+            let db = self.db();
+            let tried: std::collections::HashSet<u32> = db.setting(NO_STATS_KEY)?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+            let cache = crate::import::item_stats(&db)?;
+            let mut seen = std::collections::HashSet::new();
+            wanted.into_iter().filter(|id| !tried.contains(id) && !cache.contains_key(&id.to_string()) && seen.insert(*id)).take(STATS_LOOKUPS_PER_REFRESH).collect()
+        };
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let token = self.app_token(market.region, creds, now)?;
+        let api = Blizzard::new(self.http.as_ref(), market.region);
+        let mut learned: Vec<(u32, BTreeMap<String, f64>)> = Vec::new();
+        let mut empty = Vec::new();
+        for id in ids {
+            match api.item_with_stats(&token, id) {
+                Ok(Some((_, stats))) => {
+                    if stats.is_empty() {
+                        empty.push(id);
+                    } else {
+                        learned.push((id, stats));
+                    }
+                }
+                Ok(None) => empty.push(id),
+                Err(_) => break,
+            }
+        }
+        let db = self.db();
+        if !learned.is_empty() {
+            let mut cache = crate::import::item_stats(&db)?;
+            for (id, stats) in &learned {
+                cache.entry(id.to_string()).or_insert_with(|| stats.clone());
+            }
+            db.set_setting(crate::import::ITEM_STATS_KEY, &serde_json::to_string(&cache).unwrap_or_default())?;
+        }
+        if !empty.is_empty() {
+            let mut tried: Vec<u32> = db.setting(NO_STATS_KEY)?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+            tried.extend(empty);
+            tried.sort_unstable();
+            tried.dedup();
+            db.set_setting(NO_STATS_KEY, &serde_json::to_string(&tried).unwrap_or_default())?;
+        }
+        Ok(learned.len() as u32)
+    }
+
+    /// Looks up names of the most traded items still missing from the
+    /// catalogue (the Blizzard auction feed carries ids only).
+    fn resolve_item_names(&self, market: &MarketKey, token: &AccessToken, now: Timestamp) -> Result<u32> {
+        let missing: Vec<u32> = {
+            let db = self.db();
+            let Some(snap) = db.latest_snapshot(market)? else { return Ok(0) };
+            let known: std::collections::HashSet<u32> = db.items()?.into_iter().filter(|i| !i.name.starts_with("Item #")).map(|i| i.id).collect();
+            let tried: std::collections::HashSet<u32> = db
+                .setting("items.unresolvable")?
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
+            let mut quotes: Vec<_> = snap.quotes.iter().filter(|q| q.is_base() && !known.contains(&q.item_id) && !tried.contains(&q.item_id)).collect();
+            quotes.sort_by_key(|q| std::cmp::Reverse(q.quantity));
+            quotes.into_iter().take(ITEM_LOOKUPS_PER_REFRESH).map(|q| q.item_id).collect()
+        };
+        let api = Blizzard::new(self.http.as_ref(), market.region);
+        let mut found = Vec::new();
+        let mut unresolvable = Vec::new();
+        for id in missing {
+            match api.item(token, id) {
+                Ok(Some(info)) => found.push(info),
+                Ok(None) => unresolvable.push(id),
+                Err(_) => break,
+            }
+        }
+        let db = self.db();
+        if !unresolvable.is_empty() {
+            let mut tried: Vec<u32> = db.setting("items.unresolvable")?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+            tried.extend(unresolvable);
+            tried.sort_unstable();
+            tried.dedup();
+            db.set_setting("items.unresolvable", &serde_json::to_string(&tried).unwrap_or_default())?;
+        }
+        drop(db);
+        Ok(self.db().upsert_items(&found, now)? as u32)
+    }
+
+    /// Downloads the community recipe catalogue (at most once a day).
+    pub fn refresh_recipes(&self, now: Timestamp, force: bool) -> Result<u32> {
+        let log = self.db().fetch_log("umbral", "recipes")?;
+        if !force && log.last_success.map(|t| now - t < DAILY).unwrap_or(false) {
+            return Ok(0);
+        }
+        let result = Umbral::new(self.http.as_ref()).fetch_recipes();
+        let mut db = self.db();
+        match result {
+            Ok(r) => {
+                let n = db.replace_recipes("umbral", &r.recipes, now)?;
+                db.upsert_items(&r.items, now)?;
+                db.put_fetch_log("umbral", "recipes", &FetchLog { last_attempt: Some(now), last_success: Some(now), ..Default::default() })?;
+                Ok(n as u32)
+            }
+            Err(e) => {
+                db.put_fetch_log("umbral", "recipes", &FetchLog { last_attempt: Some(now), last_error: Some(e.to_string()), ..log })?;
+                Err(e.into())
+            }
+        }
+    }
+
+    /// Imports daily history for the market so charts and forecasts work
+    /// from the first day (at most once a day per market).
+    pub fn backfill_history(&self, market: &MarketKey, now: Timestamp, force: bool) -> Result<u32> {
+        let key = format!("history:{}", market.id());
+        let log = self.db().fetch_log("umbral", &key)?;
+        if !force && log.last_success.map(|t| now - t < DAILY).unwrap_or(false) {
+            return Ok(0);
+        }
+        let settings = self.settings()?;
+        let points = Umbral::new(self.http.as_ref()).fetch_history(market, &settings.house_map)?;
+        let oldest = now - settings.history_days as i64 * DAY;
+        let rows: Vec<(u32, HistoryRow)> = points
+            .into_iter()
+            .filter(|p| p.at >= oldest)
+            .map(|p| (p.item_id, HistoryRow { at: p.at, min_buyout: p.min_buyout, market_value: p.market_value, quantity: p.quantity }))
+            .collect();
+        let mut db = self.db();
+        let n = db.import_history(market, SourceKind::Umbral, &rows)?;
+        db.put_fetch_log("umbral", &key, &FetchLog { last_attempt: Some(now), last_success: Some(now), ..Default::default() })?;
+        Ok(n as u32)
+    }
+}

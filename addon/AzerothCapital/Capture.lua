@@ -1,0 +1,423 @@
+-- Azeroth Capital — capture of the player's own data.
+-- Every section records when it was last observed: the bank, the mailbox
+-- and the auction house can only be read while their window is open.
+
+local _, ns = ...
+
+local MAX_INVOICES = 1000
+local AH_MAIL_DAYS = 30 -- auction house mail expires after 30 days
+
+-- ------------------------------------------------------------ containers
+
+local function readContainers(bagIDs)
+	local out = {}
+	if not (C_Container and C_Container.GetContainerNumSlots) then return out, 0 end
+	local slots = 0
+	for _, bag in ipairs(bagIDs) do
+		local n = C_Container.GetContainerNumSlots(bag) or 0
+		slots = slots + n
+		for slot = 1, n do
+			local info = C_Container.GetContainerItemInfo(bag, slot)
+			if info and info.itemID then
+				if ns.NoteItem then ns.NoteItem(info.itemID) end
+				local entry = { i = info.itemID, n = info.stackCount or 1 }
+				if info.isBound then entry.b = true end
+				local v = ns.VariantFromLink(info.hyperlink)
+				if v ~= "" then entry.v = v end
+				out[#out + 1] = entry
+				-- Gear in the bags: its stats for the app's comparisons.
+				if ns.LearnStats and info.hyperlink then ns.LearnStats(info.hyperlink) end
+			end
+		end
+	end
+	return out, slots
+end
+
+local function bagIDs()
+	local ids = { 0, 1, 2, 3, 4 }
+	if Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag then
+		ids[#ids + 1] = Enum.BagIndex.ReagentBag
+	end
+	return ids
+end
+
+local function bankIDs()
+	local ids = {}
+	local seen = {}
+	if Enum and Enum.BagIndex then
+		for i = 1, 9 do
+			local id = Enum.BagIndex["CharacterBankTab_" .. i]
+			if id and not seen[id] then
+				ids[#ids + 1] = id
+				seen[id] = true
+			end
+		end
+		local legacy = Enum.BagIndex.Bank
+		if legacy and not seen[legacy] then ids[#ids + 1] = legacy end
+	end
+	if #ids == 0 then ids = { -1, 6, 7, 8, 9, 10, 11, 12, 13, 14 } end
+	return ids
+end
+ns.BagIDs, ns.BankIDs = bagIDs, bankIDs
+
+-- Gold over time, for "gold earned today": one point when the amount
+-- changes, at most every 10 minutes (and always at login), last 300 kept.
+local MONEY_STEP, MONEY_POINTS = 600, 300
+function ns.LogMoney(c, force)
+	local money = GetMoney()
+	c.moneyLog = c.moneyLog or {}
+	local log = c.moneyLog
+	local last = log[#log]
+	local now = ns.Now()
+	if last and last[2] == money and not force then return end
+	if last and not force and now - last[1] < MONEY_STEP then
+		last[2] = money -- same window: keep the latest amount
+		return
+	end
+	log[#log + 1] = { now, money }
+	while #log > MONEY_POINTS do table.remove(log, 1) end
+end
+
+function ns.CaptureBags()
+	local c = ns.Char()
+	if not c then return end
+	c.bags = readContainers(bagIDs())
+	c.money = GetMoney()
+	ns.LogMoney(c)
+	ns.Seen(c, "bags")
+	ns.Seen(c, "money")
+end
+
+local bankOpen = false
+function ns.CaptureBank()
+	if not bankOpen then return end
+	local c = ns.Char()
+	if not c then return end
+	local items, slots = readContainers(bankIDs())
+	if slots > 0 then
+		c.bank = items
+		ns.Seen(c, "bank")
+	end
+end
+
+function ns.CaptureEquipment()
+	local c = ns.Char()
+	if not c or not GetInventoryItemID then return end
+	local out = {}
+	for slot = 1, 19 do
+		local id = GetInventoryItemID("player", slot)
+		if id then
+			local entry = { i = id, n = 1, b = true }
+			local v = ns.VariantFromLink(GetInventoryItemLink and GetInventoryItemLink("player", slot))
+			if v ~= "" then entry.v = v end
+			out[#out + 1] = entry
+		end
+	end
+	c.equipped = out
+	ns.Seen(c, "equipped")
+end
+
+-- ---------------------------------------------------- currencies and rep
+
+local FAVOR_CURRENCY = 3402        -- Merchant's Favor
+local COMMERCE_FACTIONS = { 2586, 2587 } -- Azeroth Commerce Authority / Durotar Supply and Logistics
+
+function ns.CaptureCurrencies()
+	local c = ns.Char()
+	if not c then return end
+	local list = {}
+	if C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo then
+		local info = C_CurrencyInfo.GetCurrencyInfo(FAVOR_CURRENCY)
+		if info and info.name then
+			list[#list + 1] = { id = FAVOR_CURRENCY, name = info.name, n = info.quantity or 0 }
+		end
+	end
+	c.currencies = list
+	local reps = {}
+	if C_Reputation and C_Reputation.GetFactionDataByID then
+		for _, id in ipairs(COMMERCE_FACTIONS) do
+			local f = C_Reputation.GetFactionDataByID(id)
+			if f and f.name then
+				local low = f.currentReactionThreshold or 0
+				local high = f.nextReactionThreshold or low
+				reps[#reps + 1] = {
+					id = id,
+					name = f.name,
+					reaction = f.reaction or 0,
+					value = (f.currentStanding or 0) - low,
+					max = high - low,
+				}
+			end
+		end
+	end
+	c.reputations = reps
+	ns.Seen(c, "currencies")
+end
+
+-- ----------------------------------------------------------- professions
+
+function ns.CaptureProfessionLevels()
+	local c = ns.Char()
+	if not c or not GetProfessions then return end
+	local out = {}
+	for _, index in ipairs({ GetProfessions() }) do
+		if index then
+			local name, _, rank, maxRank = GetProfessionInfo(index)
+			if name then out[#out + 1] = { name = name, rank = rank or 0, max = maxRank or 0 } end
+		end
+	end
+	c.professions = out
+	ns.Seen(c, "professions")
+end
+
+-- Reads the open profession window: which recipes the character knows and
+-- the schematic of each known recipe (product, yield, reagents). This is
+-- the first-party recipe catalogue the desktop app plans with.
+function ns.CaptureRecipes()
+	local T = C_TradeSkillUI
+	if not (T and T.GetAllRecipeIDs and T.GetRecipeInfo) then return end
+	if T.IsTradeSkillLinked and T.IsTradeSkillLinked() then return end
+	if T.IsTradeSkillGuild and T.IsTradeSkillGuild() then return end
+	if T.IsNPCCrafting and T.IsNPCCrafting() then return end
+	local c = ns.Char()
+	if not c then return end
+	c.recipes = c.recipes or {}
+	local profession
+	if T.GetBaseProfessionInfo then
+		local info = T.GetBaseProfessionInfo()
+		profession = info and info.professionName
+	end
+	local learned = 0
+	local now = ns.Now()
+	for _, id in ipairs(T.GetAllRecipeIDs() or {}) do
+		local info = T.GetRecipeInfo(id)
+		if info then
+			if info.learned then
+				c.recipes[id] = true
+				learned = learned + 1
+				-- Cooldowns (transmutes, Mooncloth…): when the recipe is
+				-- ready again. A recipe seen on cooldown and now at 0 is ready.
+				if T.GetRecipeCooldown then
+					local cd = T.GetRecipeCooldown(id)
+					if type(cd) == "number" and cd > 0 then
+						c.cooldowns = c.cooldowns or {}
+						c.cooldowns[id] = now + math.floor(cd)
+					elseif c.cooldowns and c.cooldowns[id] and c.cooldowns[id] > now then
+						c.cooldowns[id] = now
+					end
+				end
+				if T.GetRecipeSchematic and not ns.db.schematics[id] then
+					local s = T.GetRecipeSchematic(id, false)
+					if s and s.outputItemID then
+						local reagents = {}
+						for _, slot in ipairs(s.reagentSlotSchematics or {}) do
+							local basic = (slot.reagentType == nil) or (Enum and Enum.CraftingReagentType and slot.reagentType == Enum.CraftingReagentType.Basic) or slot.required
+							local first = slot.reagents and slot.reagents[1]
+							if basic and first and first.itemID and (slot.quantityRequired or 0) > 0 then
+								reagents[#reagents + 1] = { first.itemID, slot.quantityRequired }
+							end
+						end
+						if #reagents > 0 then
+							ns.db.schematics[id] = {
+								name = info.name,
+								prof = profession,
+								out = s.outputItemID,
+								min = s.quantityMin or 1,
+								max = s.quantityMax or s.quantityMin or 1,
+								r = reagents,
+							}
+						end
+					end
+				end
+			else
+				c.recipes[id] = nil
+			end
+		end
+	end
+	if learned > 0 then ns.Seen(c, "recipes") end
+end
+
+-- ------------------------------------------------------------------ mail
+
+local mailOpen = false
+
+local function invoiceTime(daysLeft)
+	-- Auction mail lives 30 days: received ≈ now − (30 − daysLeft) days.
+	local left = tonumber(daysLeft) or AH_MAIL_DAYS
+	return ns.Now() - math.floor((AH_MAIL_DAYS - left) * 86400)
+end
+
+local function invoiceKey(e)
+	-- Hour-bucketed so the same mail read again maps to the same key.
+	return table.concat({ e.kind, e.item or "", tostring(e.n or 1), tostring(e.amount), e.who or "", tostring(math.floor(e.at / 3600)) }, "|")
+end
+
+function ns.CaptureMail()
+	if not mailOpen then return end
+	local c = ns.Char()
+	if not c or not GetInboxNumItems then return end
+	local holdings, money = {}, 0
+	c.invoices = c.invoices or {}
+	-- Identical letters (five auctions of 20 at one price, sold in the same
+	-- hour) are counted apart: the k-th copy in the mailbox gets "#k".
+	local known, copies = {}, {}
+	for _, e in ipairs(c.invoices) do known[e.id or invoiceKey(e)] = true end
+	local count = GetInboxNumItems() or 0
+	for i = 1, count do
+		local _, _, _, _, mailMoney, _, daysLeft, itemCount = GetInboxHeaderInfo(i)
+		money = money + (mailMoney or 0)
+		if itemCount and itemCount > 0 and GetInboxItem then
+			for a = 1, (ATTACHMENTS_MAX_RECEIVE or 16) do
+				local _, itemID, _, n = GetInboxItem(i, a)
+				if itemID then holdings[#holdings + 1] = { i = itemID, n = n or 1 } end
+			end
+		end
+		if GetInboxInvoiceInfo then
+			local kind, itemName, player, bid, _, _, consignment, _, _, _, qty = GetInboxInvoiceInfo(i)
+			local entry
+			if kind == "seller" and bid and bid > 0 then
+				local cut = consignment or 0
+				entry = { kind = "sale", item = itemName, n = qty or 1, amount = bid - cut, cut = cut, who = player }
+			elseif kind == "buyer" and bid and bid > 0 then
+				entry = { kind = "purchase", item = itemName, n = qty or 1, amount = bid, who = player }
+			end
+			if entry then
+				entry.at = invoiceTime(daysLeft)
+				local key = invoiceKey(entry)
+				copies[key] = (copies[key] or 0) + 1
+				entry.id = key .. "#" .. copies[key]
+				-- Records saved before ids existed match their first copy.
+				local legacy = copies[key] == 1 and known[key]
+				if not known[entry.id] and not legacy then
+					known[entry.id] = true
+					-- The item id, when the client knows the name (any language).
+					local id = itemName and C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(itemName)
+					if type(id) == "number" then entry.itemId = id end
+					c.invoices[#c.invoices + 1] = entry
+				end
+			end
+		end
+	end
+	while #c.invoices > MAX_INVOICES do table.remove(c.invoices, 1) end
+	c.mail = holdings
+	c.mailMoney = money
+	ns.Seen(c, "mail")
+end
+
+-- ---------------------------------------------------------- own auctions
+
+local ahOpen = false
+
+-- Blackwater (neutral) auction houses are in the goblin towns: Booty Bay
+-- (Stranglethorn), Gadgetzan (Tanaris) and Everlook (Winterspring).
+local GOBLIN_ZONES = { [1434] = true, [1446] = true, [1452] = true }
+function ns.CurrentHouse()
+	local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+	if map and C_Map.GetMapInfo then
+		-- Walk up to the zone (towns are sub-maps of their zone).
+		local info = C_Map.GetMapInfo(map)
+		local guard = 0
+		while info and guard < 5 do
+			if GOBLIN_ZONES[info.mapID or map] then return "neutral" end
+			if not info.parentMapID or info.parentMapID == 0 then break end
+			info = C_Map.GetMapInfo(info.parentMapID)
+			guard = guard + 1
+		end
+	end
+	return "faction"
+end
+
+-- The client answers with OWNED_AUCTIONS_UPDATED. It wants a sort, like
+-- its own Auctions tab sends.
+function ns.RequestOwnedAuctions()
+	if ahOpen and C_AuctionHouse and C_AuctionHouse.QueryOwnedAuctions then
+		local order = Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Name or 0
+		pcall(C_AuctionHouse.QueryOwnedAuctions, { { sortOrder = order, reverseSort = false } })
+	end
+end
+
+function ns.CaptureOwnedAuctions()
+	if not (ahOpen and C_AuctionHouse and C_AuctionHouse.GetOwnedAuctions) then return end
+	local c = ns.Char()
+	if not c then return end
+	local list = C_AuctionHouse.GetOwnedAuctions()
+	if type(list) ~= "table" then return end
+	local house = ns.CurrentHouse()
+	-- Keep the auctions of the other house type: each auction house only
+	-- lists its own.
+	local out = {}
+	for _, old in ipairs(c.auctions or {}) do
+		local oldHouse = old.h == "neutral" and "neutral" or "faction"
+		if oldHouse ~= house then out[#out + 1] = old end
+	end
+	for _, a in ipairs(list) do
+		local id = a.itemKey and a.itemKey.itemID
+		-- status 1 = sold, waiting for the mail: no longer ours to sell.
+		if id and a.status ~= 1 then
+			local qty = a.quantity or 1
+			local entry = { i = id, n = qty }
+			if a.buyoutAmount and a.buyoutAmount > 0 and qty > 0 then
+				entry.p = ns.OwnUnitPrice(a.buyoutAmount, qty)
+			end
+			local v = ns.VariantFromLink(a.itemLink)
+			if v ~= "" then entry.v = v end
+			if a.timeLeftSeconds and a.timeLeftSeconds > 0 then entry.t = a.timeLeftSeconds end
+			if house == "neutral" then entry.h = "neutral" end
+			out[#out + 1] = entry
+		end
+	end
+	c.auctions = out
+	ns.Seen(c, "auctions")
+end
+
+-- ---------------------------------------------------------------- wiring
+
+ns.On("PLAYER_LOGIN", function()
+	ns.CaptureBags()
+	ns.CaptureEquipment()
+	ns.CaptureCurrencies()
+	ns.CaptureProfessionLevels()
+end)
+ns.On("BAG_UPDATE_DELAYED", function() ns.Debounce("bags", 1, ns.CaptureBags) end)
+ns.On("PLAYER_MONEY", function() ns.Debounce("bags", 1, ns.CaptureBags) end)
+ns.On("PLAYER_EQUIPMENT_CHANGED", function() ns.Debounce("equip", 1, ns.CaptureEquipment) end)
+ns.On("CURRENCY_DISPLAY_UPDATE", function() ns.Debounce("currency", 2, ns.CaptureCurrencies) end)
+ns.On("UPDATE_FACTION", function() ns.Debounce("currency", 2, ns.CaptureCurrencies) end)
+ns.On("SKILL_LINES_CHANGED", function() ns.Debounce("profs", 2, ns.CaptureProfessionLevels) end)
+
+ns.On("BANKFRAME_OPENED", function() bankOpen = true; ns.Debounce("bank", 0.5, ns.CaptureBank) end)
+ns.On("BANKFRAME_CLOSED", function() bankOpen = false end)
+ns.On("PLAYERBANKSLOTS_CHANGED", function() ns.Debounce("bank", 0.5, ns.CaptureBank) end)
+ns.On("BAG_UPDATE", function() if bankOpen then ns.Debounce("bank", 0.5, ns.CaptureBank) end end)
+
+ns.On("TRADE_SKILL_SHOW", function() ns.Debounce("recipes", 0.5, ns.CaptureRecipes) end)
+ns.On("TRADE_SKILL_LIST_UPDATE", function() ns.Debounce("recipes", 0.5, ns.CaptureRecipes) end)
+ns.On("NEW_RECIPE_LEARNED", function() ns.Debounce("recipes", 0.5, ns.CaptureRecipes) end)
+
+ns.On("MAIL_SHOW", function() mailOpen = true end)
+ns.On("MAIL_INBOX_UPDATE", function() ns.Debounce("mail", 0.5, ns.CaptureMail) end)
+ns.On("MAIL_CLOSED", function() mailOpen = false end)
+
+ns.On("AUCTION_HOUSE_SHOW", function()
+	ahOpen = true
+	ns.RequestOwnedAuctions()
+	-- The client may ignore a query the instant the window opens.
+	if C_Timer and C_Timer.After then C_Timer.After(1.5, function() ns.Safe(ns.RequestOwnedAuctions) end) end
+end)
+ns.On("OWNED_AUCTIONS_UPDATED", function()
+	ns.Debounce("auctions", 0.5, function()
+		ns.CaptureOwnedAuctions()
+		if ns.Queue and ns.Queue.OnOwnedAuctions then ns.Queue.OnOwnedAuctions() end
+	end)
+end)
+ns.On("AUCTION_HOUSE_CLOSED", function() ahOpen = false end)
+
+-- Last chance before the client writes SavedVariables.
+ns.On("PLAYER_LOGOUT", function()
+	local c = ns.Char()
+	if c then
+		c.money = GetMoney()
+		ns.LogMoney(c)
+		c.updated = ns.Now()
+	end
+end)

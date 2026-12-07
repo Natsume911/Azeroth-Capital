@@ -1,0 +1,108 @@
+# Getting started
+
+A complete run on your Mac, from installation to the auction panel in game. It takes about 20 minutes.
+
+## 1. Download the app
+
+1. On GitHub, open **Actions** → the latest green run of **CI** on `main` → at the bottom, the **Artifacts** section → **AzerothCapital-macOS**.
+2. The downloaded file is a zip that contains another zip: open both. Drag **Azeroth Capital.app** into **Applications**.
+
+> This build is for **Macs with Apple Silicon** (M1 or later). On a Mac with an Intel processor, build the app from source: `scripts/build-macos.sh --universal` produces an app for both Apple Silicon and Intel.
+
+## 2. First launch
+
+The app is not yet signed with an Apple Developer account, so macOS blocks it the first time.
+
+- Open it. When the warning appears, go to **System Settings → Privacy & Security** and press **Open Anyway**.
+- Alternatively, from Terminal:
+  ```bash
+  xattr -dr com.apple.quarantine "/Applications/Azeroth Capital.app"
+  ```
+
+If macOS asks for access to the **Keychain**, choose **Always Allow**. With this temporary signature it may ask again after an update.
+
+## 3. Market
+
+1. On the welcome screen, choose language, region, ruleset and faction (your auction house), then accept the note on data sources.
+2. Press **Refresh** (⌘R). Prices come from Umbral Market, no keys needed.
+3. Check the Dashboard, **Market** (select an item: the panel on the right opens) and **Demand**.
+
+## 4. Addon
+
+The **First steps** panel on the Dashboard follows these steps and has a button for each one.
+
+1. **Choose…** and select the `_forever_` folder, usually `/Applications/World of Warcraft/_forever_`.
+2. Press **Install**.
+3. In game, on the character screen, open **AddOns** and enable **Azeroth Capital**. If it says "Out of date", tick **Load out of date AddOns**.
+4. Log in with a character, then:
+   - open the **bank**, the **mailbox**, a **profession** window and the **auction house**;
+   - open a **vendor**, ideally the Merchant's Favor quartermaster;
+   - type `/reload`.
+5. Type `/ac status`: it should show recorded bags, bank, mail, auctions and recipes.
+
+## 5. Automatic sync
+
+No buttons needed. Every time the game saves (`/reload`, logout or quitting), the app imports the data within about ten seconds and prepares the new lists for the addon. The same happens after every market refresh. In game, a `/reload` is all it takes to load them. When you update the app, the addon updates itself too.
+
+You will find it under **Settings → World of Warcraft**, with the time of the last imported save. *Import now* and *Export now* are still available.
+
+1. After the `/reload` in step 4, "Synced with the game" appears in the bar at the bottom of the app.
+2. Check:
+   - **Dashboard**: gold, characters, cooldowns;
+   - **Portfolio**: items and auctions;
+   - **Crafting Lab**: the recipes you know and the **Your stock** tab;
+   - **Accounting**: auction sales from the mail.
+
+## 6. From the app to the game
+
+1. After the sync, type `/reload` in game.
+2. Hover over an item: the tooltip shows the prices.
+3. Open the auction house.
+   - **With Auctionator**: in its *Shopping* tab you will find the lists **Azeroth Capital · Shopping** and **Azeroth Capital · Bargains**, with quantity and maximum price already set. Buy from there as usual: the addon records the purchases. Our panel stays closed; `/ac ah` reopens it.
+   - **Without Auctionator**: the **Azeroth Capital panel** appears on the right, with the **Buy**, **Sell** and **Undercut** tabs.
+   - **First try: a single small purchase.** *Search*, check the maximum price, buy one unit, then confirm.
+   - **Sell**: press *Search* and check the suggested price before posting.
+   - **Undercut**: *Check all* searches your auctions. Cancelling takes one click per auction (*Cancel auction*).
+4. Open a profession: if the plan includes crafts, the **craft queue** (**Azeroth Capital — to craft**) appears next to it.
+
+## 7. Optional: Battle.net account
+
+1. Create a client at [develop.battle.net](https://develop.battle.net/access/clients). Under *Redirect URLs*, add `http://127.0.0.1:47615/callback`.
+2. In **Settings**, paste the Client ID and Secret and press **Save to Keychain**.
+3. Press **Link Battle.net account** and sign in in the browser. Back in the app, you will find all your characters.
+
+## Updating the app
+
+From the second time on, you no longer need to download the zip.
+
+1. Once only, install GitHub CLI and sign in:
+   ```bash
+   brew install gh
+   ```
+   ```bash
+   gh auth login
+   ```
+   Without Homebrew: download the package from [cli.github.com](https://cli.github.com).
+2. In **Settings → Version and updates**, press **Copy**, paste the command into Terminal and press Return.
+
+The command:
+
+- finds the latest verified build;
+- downloads it and checks its signature;
+- quits the app, replaces it and opens it again.
+
+Your data stays where it is. If you already have the latest version, it tells you so and touches nothing.
+
+**Keychain.** The first time, the script creates a signing certificate that stays on this Mac only. macOS may ask for your password to let `codesign` use it: choose **Always Allow**. From then on, the Keychain recognises every update as the same app and no longer asks for permission to use the credentials.
+
+## If something goes wrong
+
+When you report a problem, these help:
+
+- In game, `/ac selftest`, then `/reload`. In the app, **Settings → World of Warcraft → Addon health → Copy the report**, and paste it into your report. It lists the game functions available, the errors the addon caught and a few useful readings, for example how the game reports the price of your auctions.
+- `/ac debug`, then repeat the action: the error appears in chat. Copy it.
+- `/ac status`.
+- A screenshot of the screen that looks wrong, in the app or in game.
+- The app's error message, if there is one.
+
+Everything the addon records is in the file `WTF/Account/<ACCOUNT>/SavedVariables/AzerothCapital.lua`. It contains only game data, but it describes your characters: share it privately, never in a public issue.

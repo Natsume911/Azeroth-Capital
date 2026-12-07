@@ -1,0 +1,16 @@
+[package]
+name = "capital-core"
+description = "Azeroth Capital economic domain: markets, prices, crafting, planning, trading, accounting. Pure logic, no I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

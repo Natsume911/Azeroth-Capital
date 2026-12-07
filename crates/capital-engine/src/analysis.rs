@@ -1,0 +1,672 @@
+//! Analytics exposed to the front-ends: crafting, planning, trading,
+//! portfolio, accounting, alerts, routes.
+//!
+//! Locking rule: read the settings first, then take the database lock once;
+//! never call another `Engine` method while holding it (the mutex is not
+//! re-entrant).
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use serde::{Deserialize, Serialize};
+
+use capital_core::auctions::MarketSnapshot;
+use capital_core::character::{Character, Location};
+use capital_core::crafting::{evaluate_all, CraftEvaluation};
+use capital_core::forecast::{forecast, ForecastSpec};
+use capital_core::ledger::{pnl, EntryKind, LedgerEntry, PnlReport};
+use capital_core::market::MarketKey;
+use capital_core::planner::{plan, PlannerParams, ProductionPlan};
+use capital_core::portfolio::{value_characters, PortfolioSummary, ValuationParams};
+use capital_core::pricing::PriceBook;
+use capital_core::recipe::Recipe;
+use capital_core::routes::{loop_length, plan_loop, Waypoint};
+use capital_core::stats::{analyze, PricePoint};
+use capital_core::trading::{cross_faction, find_flips, ArbitrageOpportunity, FlipOpportunity, FlipParams, Reference, ReferenceKind};
+use capital_core::{ItemId, Timestamp, DAY};
+use capital_savedvars::MapPoint;
+use capital_store::{Store, WatchEntry};
+
+use crate::settings::Settings;
+use crate::{Engine, EngineError, Result};
+
+/// Window used for reference prices ("normal" price of an item).
+const REFERENCE_WINDOW: i64 = 14 * DAY;
+
+/// Builds the price book of a market from its latest snapshot.
+pub(crate) fn book_for(db: &Store, settings: &Settings, market: &MarketKey) -> Result<Option<(MarketSnapshot, PriceBook)>> {
+    let Some(snapshot) = db.latest_snapshot(market)? else { return Ok(None) };
+    let items = db.items()?;
+    let book = PriceBook::new(&snapshot, &items, settings.fees_for(market.house)).with_strategy(settings.sell_strategy);
+    Ok(Some((snapshot, book)))
+}
+
+/// Recipes from every source, de-duplicated: when the addon and a
+/// catalogue describe the same craft (same product and reagents), the
+/// addon's version wins because its id is the one the client reports as
+/// known.
+pub(crate) fn merged_recipes(db: &Store) -> Result<Vec<Recipe>> {
+    let mut by_signature: BTreeMap<String, (Recipe, bool)> = BTreeMap::new();
+    for (r, source) in db.recipes_with_source()? {
+        let sig = format!(
+            "{}|{}",
+            r.product_id,
+            r.normalized_reagents().iter().map(|g| format!("{}x{}", g.item_id, g.quantity)).collect::<Vec<_>>().join(",")
+        );
+        let from_addon = source == "addon";
+        match by_signature.get_mut(&sig) {
+            // Same craft from another source: remember its id as an alias,
+            // so a recipe known under either id counts as known.
+            Some((kept, kept_from_addon)) => {
+                let mut other = r;
+                if from_addon && !*kept_from_addon {
+                    std::mem::swap(kept, &mut other);
+                    *kept_from_addon = true;
+                }
+                for id in std::iter::once(other.spell_id).chain(other.aliases) {
+                    if id != kept.spell_id && !kept.aliases.contains(&id) {
+                        kept.aliases.push(id);
+                    }
+                }
+                if kept.cooldown_secs.is_none() {
+                    kept.cooldown_secs = other.cooldown_secs;
+                }
+                if kept.skill_required.is_none() {
+                    kept.skill_required = other.skill_required;
+                }
+            }
+            None => {
+                by_signature.insert(sig, (r, from_addon));
+            }
+        }
+    }
+    Ok(by_signature.into_values().map(|(r, _)| r).collect())
+}
+
+/// The character asked for, or the one a view of `market` is about: of the
+/// characters trading there, the one that knows the most recipes (the
+/// crafter), then the most recent. Not simply the last one played, which
+/// may be a level-8 alt of the other faction.
+fn pick_character<'a>(characters: &'a [Character], id: Option<&str>, market: &MarketKey) -> Option<&'a Character> {
+    match id {
+        Some(id) => characters.iter().find(|c| c.id == id),
+        None => characters
+            .iter()
+            .filter(|c| c.trades_in(market))
+            .max_by_key(|c| (c.known_recipe_set().len(), c.updated_at))
+            .or_else(|| characters.first()),
+    }
+}
+
+/// Recipes known by any character trading in `market` (by every character
+/// when none does).
+fn known_in_market(characters: &[Character], market: &MarketKey) -> HashSet<u32> {
+    let traders: Vec<&Character> = characters.iter().filter(|c| c.trades_in(market)).collect();
+    let pool: Vec<&Character> = if traders.is_empty() { characters.iter().collect() } else { traders };
+    pool.iter().flat_map(|c| c.known_recipe_set()).collect()
+}
+
+/// Reference prices from local history: the median market value over the
+/// last two weeks, when at least 24 observations exist.
+pub(crate) fn references(db: &Store, market: &MarketKey, now: Timestamp) -> Result<HashMap<ItemId, Reference>> {
+    let series = db.market_value_series(market, now - REFERENCE_WINDOW)?;
+    Ok(series
+        .into_iter()
+        .filter(|(_, pts)| pts.len() >= 24)
+        .filter_map(|(item, pts)| {
+            let s = analyze(&pts, REFERENCE_WINDOW)?;
+            Some((item, Reference { price: s.median, kind: ReferenceKind::HistoryMedian }))
+        })
+        .collect())
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CraftingView {
+    pub market: String,
+    pub character_name: Option<String>,
+    pub evaluations: Vec<CraftEvaluation>,
+    pub professions: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TradingView {
+    pub market: String,
+    pub flips: Vec<FlipOpportunity>,
+    pub arbitrage: Vec<ArbitrageOpportunity>,
+    /// Listings cheaper than what a vendor pays for them.
+    #[serde(default)]
+    pub vendor_flips: Vec<capital_core::merchant::VendorFlip>,
+    /// Gold per Merchant's Favor point, through each sellable reward.
+    #[serde(default)]
+    pub favor_values: Vec<capital_core::merchant::FavorValue>,
+    /// True when references come from local history (otherwise from the
+    /// current order book only, which is much less reliable).
+    pub history_backed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AlertKind {
+    /// One of the player's auctions has cheaper competition.
+    Undercut,
+    BelowTarget,
+    AboveTarget,
+    Bargain,
+    StaleMarket,
+    StaleCharacter,
+    ForecastMove,
+    /// A profession cooldown is ready again.
+    CooldownReady,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Alert {
+    pub kind: AlertKind,
+    pub item_id: Option<ItemId>,
+    pub title: String,
+    pub detail: String,
+    pub price: Option<i64>,
+    pub reference: Option<i64>,
+    /// 1 = info, 2 = opportunity, 3 = needs attention.
+    pub severity: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RoutePlan {
+    pub zone: String,
+    pub map_id: Option<u32>,
+    pub points: Vec<MapPoint>,
+    /// Loop length in map-percent units.
+    pub length: f64,
+    /// `/way` commands (TomTom syntax), one per point, in visiting order.
+    pub way_commands: Vec<String>,
+}
+
+pub(crate) fn tr(settings: &Settings, it: &str, en: &str) -> String {
+    if settings.language == "en" { en.to_string() } else { it.to_string() }
+}
+
+/// The planner's exclusions in the user's language, one line per reason
+/// instead of one per recipe.
+pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String> {
+    let list = |names: &[String]| {
+        let shown = names.iter().take(4).map(String::as_str).collect::<Vec<_>>().join(", ");
+        match names.len().saturating_sub(4) {
+            0 => shown,
+            more => format!("{shown} {}", tr(settings, &format!("e altre {more}"), &format!("and {more} more"))),
+        }
+    };
+    let mut notes = Vec::new();
+    if !p.no_volume.is_empty() {
+        let n = p.no_volume.len();
+        notes.push(format!(
+            "{}: {}.",
+            match n {
+                1 => tr(settings, "1 ricetta esclusa perché il prodotto non ha dati sui volumi di vendita", "1 recipe left out: no sales volume data for the product"),
+                _ => tr(settings, &format!("{n} ricette escluse perché il prodotto non ha dati sui volumi di vendita"), &format!("{n} recipes left out: no sales volume data for the product")),
+            },
+            list(&p.no_volume)
+        ));
+    }
+    if !p.low_demand.is_empty() {
+        let n = p.low_demand.len();
+        notes.push(format!(
+            "{}: {}.",
+            match n {
+                1 => tr(settings, "1 ricetta esclusa perché la domanda non basta per un solo craft con la quota di mercato scelta", "1 recipe left out: demand too low for one craft at the chosen market share"),
+                _ => tr(settings, &format!("{n} ricette escluse perché la domanda non basta per un solo craft con la quota di mercato scelta"), &format!("{n} recipes left out: demand too low for one craft at the chosen market share")),
+            },
+            list(&p.low_demand)
+        ));
+    }
+    if p.crafts.is_empty() && notes.is_empty() {
+        notes.push(tr(settings, "Nessuna ricetta nota e redditizia rientra nel budget con i prezzi attuali.", "No profitable, known recipe fits the budget with the current prices."));
+    }
+    notes
+}
+
+impl Engine {
+    /// Profit of one craft of every recipe, ranked by daily potential.
+    pub fn crafting(&self, market: &MarketKey, character_id: Option<&str>) -> Result<CraftingView> {
+        let settings = self.settings()?;
+        let db = self.db();
+        let Some((_, book)) = book_for(&db, &settings, market)? else {
+            return Ok(CraftingView { market: market.id(), character_name: None, evaluations: vec![], professions: vec![] });
+        };
+        let characters = db.characters()?;
+        // One character when asked; otherwise everything the account's
+        // characters of this faction can craft.
+        let character = character_id.and_then(|id| characters.iter().find(|c| c.id == id));
+        let known: HashSet<u32> = match character {
+            Some(c) => c.known_recipe_set(),
+            None => known_in_market(&characters, market),
+        };
+        let recipes = merged_recipes(&db)?;
+        let evaluations = evaluate_all(&book, &recipes, &known, &settings.crafting);
+        let mut professions: Vec<String> = evaluations.iter().map(|e| e.profession.clone()).collect();
+        professions.sort();
+        professions.dedup();
+        Ok(CraftingView { market: market.id(), character_name: character.map(|c| c.name.clone()), evaluations, professions })
+    }
+
+    /// Production plan for a character: how to spend `budget` (defaults to
+    /// the character's gold).
+    pub fn production_plan(&self, market: &MarketKey, character_id: Option<&str>, budget: Option<i64>, include_bank: bool) -> Result<ProductionPlan> {
+        // With the bank, the mail too (and purchases on their way): all the
+        // character owns, as the export to the game counts it.
+        if include_bank {
+            self.plan_with_stock(market, character_id, budget, |c| c.stock_with_deliveries())
+        } else {
+            self.plan_with_stock(market, character_id, budget, |c| c.stock(&[Location::Bags]))
+        }
+    }
+
+    /// The character a plan of `market` is for (asked, or the market's
+    /// crafter).
+    pub fn planning_character(&self, market: &MarketKey, character_id: Option<&str>) -> Result<Option<Character>> {
+        let characters = self.db().characters()?;
+        Ok(pick_character(&characters, character_id, market).cloned())
+    }
+
+    /// Item names for display (the catalogue's, else `Item #id`).
+    pub fn item_names(&self, ids: &[u32]) -> Result<HashMap<u32, String>> {
+        let db = self.db();
+        let mut out = HashMap::new();
+        for id in ids {
+            let name = db.item(*id)?.map(|i| i.name).unwrap_or_else(|| format!("Item #{id}"));
+            out.insert(*id, name);
+        }
+        Ok(out)
+    }
+
+    /// The plan the addon receives: everything the character owns or has on
+    /// its way counts (bags, bank, mail and purchases not yet collected), so
+    /// the in-game shopping list never buys twice.
+    pub fn addon_plan(&self, market: &MarketKey, character_id: Option<&str>) -> Result<ProductionPlan> {
+        self.plan_with_stock(market, character_id, None, |c| c.stock_with_deliveries())
+    }
+
+    fn plan_with_stock(
+        &self,
+        market: &MarketKey,
+        character_id: Option<&str>,
+        budget: Option<i64>,
+        stock_of: impl Fn(&Character) -> BTreeMap<u32, u64>,
+    ) -> Result<ProductionPlan> {
+        let settings = self.settings()?;
+        let db = self.db();
+        let Some((_, book)) = book_for(&db, &settings, market)? else {
+            return Err(EngineError::Invalid(tr(&settings, "Nessun dato di mercato: aggiorna il mercato.", "No market data: refresh the market first.")));
+        };
+        let characters = db.characters()?;
+        let character = pick_character(&characters, character_id, market);
+        let known: HashSet<u32> = character.map(|c| c.known_recipe_set()).unwrap_or_default();
+        let recipes = merged_recipes(&db)?;
+        let evaluations = evaluate_all(&book, &recipes, &known, &settings.crafting);
+        // A cooldown craft that is not ready yet is no plan for now.
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        let waiting: HashSet<u32> = character.map(|c| c.cooldowns.iter().filter(|(_, ready)| **ready > now).map(|(id, _)| *id).collect()).unwrap_or_default();
+        let evaluations: Vec<CraftEvaluation> = evaluations.into_iter().filter(|e| !waiting.contains(&e.spell_id)).collect();
+        let stock = character.map(stock_of).unwrap_or_default();
+        let params = PlannerParams {
+            budget: budget.unwrap_or_else(|| character.map(|c| c.money).unwrap_or(0)).max(0),
+            reserve: settings.planner_reserve,
+            max_market_share: settings.market_share,
+            max_crafts_per_recipe: settings.planner_max_crafts,
+            known_only: character.is_some(),
+            ..Default::default()
+        };
+        let mut p = plan(&book, &recipes, &evaluations, &stock, &params);
+        p.notes = plan_notes(&settings, &p);
+        Ok(p)
+    }
+
+    /// Bargains to buy and relist, plus cross-faction spreads.
+    pub fn trading(&self, market: &MarketKey, budget: Option<i64>, now: Timestamp) -> Result<TradingView> {
+        let settings = self.settings()?;
+        let db = self.db();
+        let Some((_, book)) = book_for(&db, &settings, market)? else {
+            return Ok(TradingView { market: market.id(), flips: vec![], arbitrage: vec![], vendor_flips: vec![], favor_values: vec![], history_backed: false });
+        };
+        let refs = references(&db, market, now)?;
+        let budget = budget.unwrap_or_else(|| {
+            db.characters().ok().map(|cs| cs.iter().filter(|c| c.trades_in(market)).map(|c| c.money).sum()).unwrap_or(0)
+        });
+        let params = FlipParams {
+            budget: budget.max(0),
+            min_discount: settings.flip_min_discount,
+            min_sold_per_day: settings.flip_min_sold_per_day,
+            max_share: settings.market_share.max(0.05) * 2.5,
+            ..Default::default()
+        };
+        let mut flips = find_flips(&book, &refs, &params);
+        flips.truncate(200);
+
+        let mut arbitrage = Vec::new();
+        if let Some(other) = market.house.opposite() {
+            let other_market = market.with_house(other);
+            if let Some((_, other_book)) = book_for(&db, &settings, &other_market)? {
+                arbitrage = cross_faction(&book, &other_book, market.house, other, 0.15);
+                arbitrage.extend(cross_faction(&other_book, &book, other, market.house, 0.15));
+                arbitrage.truncate(200);
+            }
+        }
+        // Vendor resale: instant profit, no auction cut, no risk.
+        let vendor_flips = capital_core::merchant::vendor_flips(&book, |id| book.item(id).and_then(|i| i.vendor_sell), 100);
+        // Merchant's Favor rewards of this side's quartermasters.
+        let house = market.house.as_str();
+        let offers: Vec<_> = db
+            .merchant_offers()?
+            .into_iter()
+            .filter(|o| market.house == capital_core::market::House::Neutral || o.faction.as_deref().map(|f| f == house).unwrap_or(true))
+            .collect();
+        let favor_values =
+            capital_core::merchant::favor_values(&book, &offers, |id| book.item(id).and_then(|i| i.binding).map(|b| b.tradeable()).unwrap_or(true));
+        Ok(TradingView { market: market.id(), flips, arbitrage, vendor_flips, favor_values, history_backed: !refs.is_empty() })
+    }
+
+    /// Net worth of all characters, each valued in its own faction market.
+    pub fn portfolio(&self, now: Timestamp) -> Result<PortfolioSummary> {
+        let settings = self.settings()?;
+        let db = self.db();
+        let characters = db.characters()?;
+        let mut groups: BTreeMap<String, (MarketKey, Vec<&Character>)> = BTreeMap::new();
+        for c in &characters {
+            if let Some(m) = c.home_market() {
+                groups.entry(m.id()).or_insert_with(|| (m.clone(), Vec::new())).1.push(c);
+            }
+        }
+        let params = ValuationParams { liquidation_days: 7.0, market_share: settings.market_share.max(0.05) * 2.5, now, ..Default::default() };
+        let mut total = PortfolioSummary::default();
+        for (_, (market, chars)) in groups {
+            let part = match book_for(&db, &settings, &market)? {
+                Some((_, book)) => value_characters(&book, &chars, &params),
+                None => {
+                    // No prices for this market: count the gold only.
+                    PortfolioSummary {
+                        gold: chars.iter().map(|c| c.money.max(0)).sum(),
+                        unvalued_units: chars.iter().flat_map(|c| &c.holdings).map(|h| h.quantity).sum(),
+                        ..Default::default()
+                    }
+                }
+            };
+            total.gold += part.gold;
+            total.goods_market_value += part.goods_market_value;
+            total.goods_liquidation_value += part.goods_liquidation_value;
+            total.unvalued_units += part.unvalued_units;
+            for (k, v) in part.by_location {
+                *total.by_location.entry(k).or_default() += v;
+            }
+            total.positions.extend(part.positions);
+            total.stale_sections.extend(part.stale_sections);
+        }
+        total.positions.sort_by_key(|p| std::cmp::Reverse(p.market_value));
+        Ok(total)
+    }
+
+    // -------------------------------------------------------------- ledger
+
+    pub fn profit_and_loss(&self, from: Timestamp, to: Timestamp) -> Result<PnlReport> {
+        let entries = self.db().ledger(i64::MIN / 2, to)?;
+        Ok(pnl(&entries, from, to))
+    }
+
+    pub fn ledger_entries(&self, from: Timestamp, to: Timestamp) -> Result<Vec<LedgerEntry>> {
+        Ok(self.db().ledger(from, to)?)
+    }
+
+    /// Records a manual ledger entry. Positive `amount` = income.
+    pub fn add_ledger_entry(&self, character_id: &str, kind: EntryKind, item_name: &str, item_id: Option<ItemId>, quantity: u64, amount: i64, at: Timestamp, note: Option<String>) -> Result<String> {
+        if item_name.chars().count() > 120 || note.as_ref().map(|n| n.chars().count() > 500).unwrap_or(false) {
+            return Err(EngineError::Invalid("text too long".into()));
+        }
+        if amount.abs() > 10_000_000_000 {
+            return Err(EngineError::Invalid("amount out of range".into()));
+        }
+        let id = format!("manual-{at}-{:08x}", (amount as u64).wrapping_mul(2654435761) ^ quantity);
+        let entry = LedgerEntry {
+            id: id.clone(),
+            at,
+            character_id: character_id.to_string(),
+            kind,
+            item_id,
+            item_name: item_name.trim().to_string(),
+            quantity,
+            amount,
+            fee: 0,
+            counterparty: None,
+            note,
+        };
+        self.db().insert_ledger(&[entry])?;
+        Ok(id)
+    }
+
+    pub fn delete_ledger_entry(&self, id: &str) -> Result<bool> {
+        Ok(self.db().delete_ledger_entry(id)?)
+    }
+
+    // ----------------------------------------------------------- characters
+
+    pub fn characters(&self) -> Result<Vec<Character>> {
+        Ok(self.db().characters()?)
+    }
+
+    pub fn delete_character(&self, id: &str) -> Result<bool> {
+        Ok(self.db().delete_character(id)?)
+    }
+
+    // ------------------------------------------------------------ watchlist
+
+    pub fn watch(&self, market: &MarketKey, item: ItemId, below: Option<i64>, above: Option<i64>, now: Timestamp) -> Result<()> {
+        self.db().set_watch(&WatchEntry { market: market.id(), item_id: item, alert_below: below, alert_above: above, note: None, created_at: now })?;
+        Ok(())
+    }
+
+    pub fn unwatch(&self, market: &MarketKey, item: ItemId) -> Result<bool> {
+        Ok(self.db().remove_watch(&market.id(), item)?)
+    }
+
+    pub fn watchlist(&self) -> Result<Vec<WatchEntry>> {
+        Ok(self.db().watchlist()?)
+    }
+
+    /// Alerts for the market: watchlist thresholds, large bargains on
+    /// watched or held items, stale data.
+    pub fn alerts(&self, market: &MarketKey, now: Timestamp) -> Result<Vec<Alert>> {
+        let settings = self.settings()?;
+        // Own auctions first, then cooldowns that came back in the last
+        // day (each takes the database lock on its own).
+        let mut out = self.undercut_alerts(market, now)?;
+        for cd in self.cooldowns(market, now)? {
+            if !cd.ready_at.is_some_and(|at| at <= now && now - at <= DAY) {
+                continue;
+            }
+            out.push(Alert {
+                kind: AlertKind::CooldownReady,
+                item_id: None,
+                title: tr(&settings, &format!("{} pronto", cd.name), &format!("{} ready", cd.name)),
+                detail: match cd.profit {
+                    Some(p) if p > 0 => tr(
+                        &settings,
+                        &format!("{}: cooldown terminato, profitto atteso {} a craft.", cd.character, capital_core::money::format_money(p)),
+                        &format!("{}: cooldown over, expected profit {} per craft.", cd.character, capital_core::money::format_money(p)),
+                    ),
+                    _ => tr(&settings, &format!("{}: cooldown terminato.", cd.character), &format!("{}: cooldown over.", cd.character)),
+                },
+                price: None,
+                reference: cd.profit,
+                severity: 2,
+            });
+        }
+        let db = self.db();
+        let Some((snapshot, book)) = book_for(&db, &settings, market)? else { return Ok(out) };
+        if snapshot.age(now) > 6 * 3_600 {
+            out.push(Alert {
+                kind: AlertKind::StaleMarket,
+                item_id: None,
+                title: tr(&settings, "Prezzi non aggiornati", "Prices are out of date"),
+                detail: tr(
+                    &settings,
+                    &format!("L'ultimo snapshot ha {} ore.", snapshot.age(now) / 3_600),
+                    &format!("The latest snapshot is {} hours old.", snapshot.age(now) / 3_600),
+                ),
+                price: None,
+                reference: None,
+                severity: 3,
+            });
+        }
+        let refs = references(&db, market, now)?;
+        let held: HashSet<ItemId> = db.characters()?.iter().flat_map(|c| c.holdings.iter().map(|h| h.item_id)).collect();
+        for w in db.watchlist()?.iter().filter(|w| w.market == market.id()) {
+            let Some(q) = book.quote(w.item_id) else { continue };
+            let name = book.name(w.item_id);
+            if let Some(t) = w.alert_below.filter(|t| q.min_buyout <= *t) {
+                out.push(Alert {
+                    kind: AlertKind::BelowTarget,
+                    item_id: Some(w.item_id),
+                    title: tr(&settings, &format!("{name} sotto la soglia"), &format!("{name} below target")),
+                    detail: format!("{} ≤ {}", capital_core::money::format_money(q.min_buyout), capital_core::money::format_money(t)),
+                    price: Some(q.min_buyout),
+                    reference: Some(t),
+                    severity: 2,
+                });
+            }
+            if let Some(t) = w.alert_above.filter(|t| q.min_buyout >= *t) {
+                out.push(Alert {
+                    kind: AlertKind::AboveTarget,
+                    item_id: Some(w.item_id),
+                    title: tr(&settings, &format!("{name} sopra la soglia"), &format!("{name} above target")),
+                    detail: format!("{} ≥ {}", capital_core::money::format_money(q.min_buyout), capital_core::money::format_money(t)),
+                    price: Some(q.min_buyout),
+                    reference: Some(t),
+                    severity: 2,
+                });
+            }
+        }
+        let watched: HashSet<ItemId> = db.watchlist()?.iter().filter(|w| w.market == market.id()).map(|w| w.item_id).collect();
+        for (item, r) in &refs {
+            if !(watched.contains(item) || held.contains(item)) {
+                continue;
+            }
+            let Some(q) = book.quote(*item) else { continue };
+            if q.min_buyout > 0 && (q.min_buyout as f64) < r.price as f64 * 0.7 && q.sold_per_day.unwrap_or(0.0) >= 1.0 {
+                out.push(Alert {
+                    kind: AlertKind::Bargain,
+                    item_id: Some(*item),
+                    title: tr(&settings, &format!("Occasione: {}", book.name(*item)), &format!("Bargain: {}", book.name(*item))),
+                    detail: tr(
+                        &settings,
+                        &format!("Minimo {} contro una mediana a 14 giorni di {}.", capital_core::money::format_money(q.min_buyout), capital_core::money::format_money(r.price)),
+                        &format!("Minimum {} against a 14-day median of {}.", capital_core::money::format_money(q.min_buyout), capital_core::money::format_money(r.price)),
+                    ),
+                    price: Some(q.min_buyout),
+                    reference: Some(r.price),
+                    severity: 2,
+                });
+            }
+        }
+        // Forecast moves on watched items (hourly model, next 24 h).
+        for item in &watched {
+            let pts: Vec<PricePoint> = db.history(market, *item, now - 21 * DAY)?.iter().map(|h| PricePoint { at: h.at, price: h.market_value }).collect();
+            if let Some(f) = forecast(&pts, ForecastSpec::HOURLY) {
+                if f.confidence != capital_core::forecast::Confidence::Low && f.expected_change_pct.abs() >= 10.0 {
+                    out.push(Alert {
+                        kind: AlertKind::ForecastMove,
+                        item_id: Some(*item),
+                        title: tr(&settings, &format!("Previsione: {}", book.name(*item)), &format!("Forecast: {}", book.name(*item))),
+                        detail: format!("{:+.1}% / 24h ({})", f.expected_change_pct, f.model.label()),
+                        price: Some(f.last_price),
+                        reference: f.points.last().map(|p| p.mean),
+                        severity: 1,
+                    });
+                }
+            }
+        }
+        for c in db.characters()? {
+            if now - c.updated_at > 7 * DAY && c.trades_in(market) {
+                out.push(Alert {
+                    kind: AlertKind::StaleCharacter,
+                    item_id: None,
+                    title: tr(&settings, &format!("{}: dati vecchi", c.name), &format!("{}: data is old", c.name)),
+                    detail: tr(&settings, "Entra con il personaggio e fai /reload per aggiornare.", "Log in with the character and /reload to update."),
+                    price: None,
+                    reference: None,
+                    severity: 1,
+                });
+            }
+        }
+        out.sort_by_key(|a| std::cmp::Reverse(a.severity));
+        Ok(out)
+    }
+
+    // --------------------------------------------------------------- routes
+
+    pub fn map_points(&self) -> Result<Vec<MapPoint>> {
+        Ok(self.db().points()?.into_iter().map(|(p, _)| p).collect())
+    }
+
+    pub fn delete_map_point(&self, id: &str) -> Result<bool> {
+        Ok(self.db().delete_point(id)?)
+    }
+
+    /// Imports points from JSON (`[{zone, map_id, x, y, name, kind}]`), e.g.
+    /// a route shared by another player.
+    pub fn import_map_points_json(&self, json: &str, now: Timestamp) -> Result<u32> {
+        #[derive(Deserialize)]
+        struct P {
+            zone: String,
+            #[serde(default)]
+            map_id: Option<u32>,
+            x: f64,
+            y: f64,
+            name: String,
+            #[serde(default)]
+            kind: Option<String>,
+        }
+        if json.len() > 4 * 1024 * 1024 {
+            return Err(EngineError::Invalid("file too large".into()));
+        }
+        let list: Vec<P> = serde_json::from_str(json).map_err(|e| EngineError::Invalid(format!("invalid points file: {e}")))?;
+        let points: Vec<MapPoint> = list
+            .into_iter()
+            .enumerate()
+            .filter(|(_, p)| (0.0..=100.0).contains(&p.x) && (0.0..=100.0).contains(&p.y) && p.zone.chars().count() <= 80 && p.name.chars().count() <= 80)
+            .map(|(i, p)| MapPoint {
+                id: format!("import-{now}-{i}"),
+                zone: p.zone,
+                map_id: p.map_id,
+                x: p.x,
+                y: p.y,
+                name: p.name,
+                kind: p.kind.unwrap_or_else(|| "manual".into()),
+                at: now,
+                character_id: None,
+            })
+            .collect();
+        Ok(self.db().upsert_points(&points, "import")? as u32)
+    }
+
+    /// A closed farming loop over the points of one zone.
+    pub fn route(&self, zone: &str, kind: Option<&str>) -> Result<RoutePlan> {
+        let points: Vec<MapPoint> = self
+            .map_points()?
+            .into_iter()
+            .filter(|p| p.zone == zone && kind.map(|k| p.kind == k).unwrap_or(true))
+            .collect();
+        let wps: Vec<Waypoint> = points.iter().map(|p| Waypoint { x: p.x, y: p.y }).collect();
+        let order = plan_loop(&wps, 0);
+        let length = loop_length(&wps, &order);
+        let ordered: Vec<MapPoint> = order.iter().map(|i| points[*i].clone()).collect();
+        let way_commands = ordered.iter().map(way_command).collect();
+        Ok(RoutePlan { zone: zone.to_string(), map_id: ordered.first().and_then(|p| p.map_id), points: ordered, length, way_commands })
+    }
+}
+
+/// `/way` command in TomTom syntax (`/way #mapID x y title` when the map id
+/// is known). Titles are reduced to safe characters.
+pub fn way_command(p: &MapPoint) -> String {
+    let title: String = p.name.chars().filter(|c| c.is_alphanumeric() || " '-".contains(*c)).take(60).collect();
+    match p.map_id {
+        Some(id) => format!("/way #{id} {:.2} {:.2} {title}", p.x, p.y),
+        None => format!("/way {:.2} {:.2} {title}", p.x, p.y),
+    }
+}

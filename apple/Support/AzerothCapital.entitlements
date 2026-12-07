@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Least privilege: sandboxed, outbound HTTPS only, and only the
+	     folders the user picks (the WoW _forever_ folder, via a
+	     security-scoped bookmark). No camera, microphone, contacts,
+	     location or arbitrary file access. -->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<!-- Inbound only for the Battle.net account link: a listener on
+	     127.0.0.1 port 47615, open for at most five minutes while the
+	     browser returns from Blizzard's login, never on other interfaces. -->
+	<key>com.apple.security.network.server</key>
+	<true/>
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
+	<key>com.apple.security.files.bookmarks.app-scope</key>
+	<true/>
+</dict>
+</plist>

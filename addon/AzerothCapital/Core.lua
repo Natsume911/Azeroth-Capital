@@ -1,0 +1,303 @@
+-- Azeroth Capital — core: namespace, saved data, events, helpers.
+--
+-- Design rules:
+--  * No automation. The addon observes and suggests; buying, posting and
+--    cancelling at the auction house happen only when the player clicks
+--    the panel's button, one game action per click (the game enforces
+--    this for those functions, and the addon never works around it).
+--  * No network and no hidden data. Everything recorded is visible in
+--    WTF/Account/<ACCOUNT>/SavedVariables/AzerothCapital.lua, which the
+--    desktop app reads after a logout or /reload.
+--  * Cheap: work happens on events, batched with a short timer, never in
+--    OnUpdate loops; nothing heavy runs in combat.
+
+local ADDON_NAME, ns = ...
+ns = ns or {}
+ns.name = ADDON_NAME or "AzerothCapital"
+ns.version = "0.3.0"
+-- The app build this copy came with, stamped when the app is packaged
+-- ("<build> · <commit>"): the self-test tells which code the game runs.
+ns.build = "dev"
+ns.SCHEMA = 2
+
+local L = {}
+ns.L = L
+local isItalian = (GetLocale and GetLocale() == "itIT")
+function ns.T(it, en)
+	if isItalian then return it end
+	return en
+end
+
+-- A translated client can still report enUS: the app's language wins over
+-- the client's, and /ac lang wins over both ("it", "en", nil = automatic).
+function ns.SetLanguage(lang)
+	if lang == "it" then
+		isItalian = true
+	elseif lang == "en" then
+		isItalian = false
+	else
+		local d = AzerothCapitalAppData
+		if type(d) == "table" and (d.lang == "it" or d.lang == "en") then
+			isItalian = d.lang == "it"
+		else
+			isItalian = (GetLocale and GetLocale() == "itIT") or false
+		end
+	end
+	return isItalian and "it" or "en"
+end
+ns.SetLanguage(nil)
+
+-- ------------------------------------------------------------- utilities
+
+function ns.Now()
+	if GetServerTime then return GetServerTime() end
+	return time()
+end
+
+function ns.Print(msg)
+	print("|cffd9b866Azeroth Capital|r: " .. tostring(msg))
+end
+
+-- Calls f safely: a broken API on one client build must never break the
+-- rest of the addon.
+-- Errors never break the game's own windows: they are caught, kept (the
+-- last 20, with how often they happened) for the app's diagnostics, and
+-- printed with /ac debug.
+local MAX_ERRORS = 20
+function ns.RecordError(err)
+	local msg = tostring(err):sub(1, 300)
+	ns.lastError = msg
+	if ns.debug then ns.Print("|cffff5555error|r " .. msg) end
+	local db = ns.db
+	if not db then return end
+	db.errors = db.errors or {}
+	for _, e in ipairs(db.errors) do
+		if e.m == msg then
+			e.n, e.at = (e.n or 1) + 1, ns.Now()
+			return
+		end
+	end
+	db.errors[#db.errors + 1] = { at = ns.Now(), m = msg, n = 1, v = ns.version }
+	while #db.errors > MAX_ERRORS do table.remove(db.errors, 1) end
+end
+
+-- The app's lists (shopping, posts, crafts) for the character you are
+-- playing. Exports since version 3 carry one set per character (`chars`);
+-- a character the app has no lists for gets none rather than someone
+-- else's. Older exports: one set for everyone.
+local NO_LISTS = { shopping = {}, posts = {}, crafts = {} }
+function ns.Lists()
+	local d = ns.AppData()
+	if not d then return NO_LISTS end
+	if type(d.chars) == "table" then
+		local guid = UnitGUID and UnitGUID("player")
+		local mine = guid and d.chars[guid]
+		return type(mine) == "table" and mine or NO_LISTS
+	end
+	return d
+end
+
+-- The unit price of one of your own auctions. Forever reports an owned
+-- stack's buyoutAmount per unit (25s for 51 potions at 25s each, checked
+-- against Auctionator in game); the Undercut check still verifies it on
+-- search results that mark your units and remembers the answer
+-- (ownPricePerUnit = false switches to the whole-stack reading).
+function ns.OwnUnitPrice(buyout, quantity)
+	if quantity <= 1 or not (ns.db and ns.db.ownPricePerUnit == false) then return buyout end
+	return math.floor(buyout / quantity)
+end
+
+function ns.Safe(f, ...)
+	local ok, err = pcall(f, ...)
+	if not ok then ns.RecordError(err) end
+	return ok
+end
+
+-- Runs f once after `delay` seconds, coalescing repeated requests with
+-- the same key (bag updates arrive in bursts).
+local pending = {}
+function ns.Debounce(key, delay, f)
+	if pending[key] then return end
+	pending[key] = true
+	local run = function()
+		pending[key] = nil
+		ns.Safe(f)
+	end
+	if C_Timer and C_Timer.After then
+		C_Timer.After(delay, run)
+	else
+		run()
+	end
+end
+
+-- Text from data files shown in chat or on the UI: the game's escape
+-- sequences (|c colours, |H links, |T textures) and control characters are
+-- neutralised, so names cannot fake links, whispers or images.
+function ns.Plain(s)
+	if s == nil then return "" end
+	s = tostring(s):gsub("|", "||"):gsub("%c", " ")
+	if #s > 200 then s = s:sub(1, 200) .. "…" end
+	return s
+end
+
+function ns.InCombat()
+	return InCombatLockdown and InCombatLockdown() or false
+end
+
+-- Variant key of an item link, matching the desktop app's format:
+-- "" for plain items, "b:<sorted bonus ids>" when bonus ids are present
+-- (random suffixes "of the Bear"… are bonus ids in this client).
+function ns.VariantFromLink(link)
+	if type(link) ~= "string" then return "" end
+	local data = link:match("item:([%-%d:]+)")
+	if not data then return "" end
+	local fields = {}
+	for v in (data .. ":"):gmatch("([^:]*):") do
+		fields[#fields + 1] = v
+	end
+	-- item:id:enchant:gem1:gem2:gem3:gem4:suffix:unique:level:spec:mods:context:numBonus:bonus...
+	local numBonus = tonumber(fields[13] or "") or 0
+	if numBonus <= 0 then
+		local suffix = tonumber(fields[7] or "") or 0
+		if suffix ~= 0 then return "s:" .. suffix end
+		return ""
+	end
+	local bonus = {}
+	for i = 1, numBonus do
+		local b = tonumber(fields[13 + i] or "")
+		if b then bonus[#bonus + 1] = b end
+	end
+	if #bonus == 0 then return "" end
+	table.sort(bonus)
+	return "b:" .. table.concat(bonus, ",")
+end
+
+-- ------------------------------------------------------------ saved data
+
+local function regionSlug()
+	local r = GetCurrentRegionName and GetCurrentRegionName()
+	if type(r) == "string" and r ~= "" then return r:lower() end
+	return nil
+end
+
+-- Forever has no realms: the ruleset is read from the game rules.
+function ns.DetectRuleset()
+	local db = AzerothCapitalDB
+	if db and db.settings and db.settings.ruleset and db.settings.ruleset ~= "auto" then
+		return db.settings.ruleset
+	end
+	if not (C_GameRules and C_GameRules.IsGameRuleActive and Enum and Enum.GameRule) then return nil end
+	local function active(rule)
+		if rule == nil then return false end
+		local ok, v = pcall(C_GameRules.IsGameRuleActive, rule)
+		return ok and v == true
+	end
+	local pvp = active(Enum.GameRule.PvPRuleset)
+	local rp = active(Enum.GameRule.RPRuleset)
+	local hardcore = active(Enum.GameRule.HardcoreRuleset)
+	if hardcore then return "hardcore" end
+	if pvp and rp then return "rp-pvp" end
+	if rp then return "rp" end
+	if pvp then return "pvp" end
+	return "normal"
+end
+
+function ns.InitDB()
+	if type(AzerothCapitalDB) ~= "table" or (AzerothCapitalDB.schema or 0) < ns.SCHEMA then
+		-- Schema 1 (prototype) stored a hex-encoded string: start over.
+		AzerothCapitalDB = { schema = ns.SCHEMA, characters = {}, schematics = {}, points = {}, settings = {} }
+	end
+	local db = AzerothCapitalDB
+	db.schema = ns.SCHEMA
+	db.addon = ns.version
+	db.characters = db.characters or {}
+	db.schematics = db.schematics or {}
+	db.points = db.points or {}
+	db.items = db.items or {}
+	db.merchants = db.merchants or {}
+	db.settings = db.settings or {}
+	if db.settings.tooltip == nil then db.settings.tooltip = true end
+	-- auctionPanel: nil = automatic (shown unless Auctionator is there).
+	if db.settings.alertSound == nil then db.settings.alertSound = true end
+	if db.settings.craftPanel == nil then db.settings.craftPanel = true end
+	if type(db.purchases) ~= "table" then db.purchases = {} end
+	local build, _, _, interface = nil, nil, nil, nil
+	if GetBuildInfo then build, _, _, interface = GetBuildInfo() end
+	db.client = {
+		interface = interface,
+		build = build,
+		locale = GetLocale and GetLocale() or nil,
+		region = regionSlug(),
+	}
+	ns.db = db
+end
+
+-- The record of the logged-in character, created on first use.
+function ns.Char()
+	local db = ns.db
+	if not db then return nil end
+	local guid = UnitGUID and UnitGUID("player")
+	if not guid then return nil end
+	local c = db.characters[guid]
+	if not c then
+		c = { guid = guid, seen = {} }
+		db.characters[guid] = c
+	end
+	local name, surname = UnitName("player")
+	c.name = name or c.name
+	if type(surname) == "string" and surname ~= "" then c.surname = surname end
+	c.faction = (UnitFactionGroup and UnitFactionGroup("player")) or c.faction
+	local _, race = UnitRace("player")
+	c.race = race or c.race
+	local _, class = UnitClass("player")
+	c.class = class or c.class
+	c.level = UnitLevel("player") or c.level
+	c.region = regionSlug() or c.region
+	c.ruleset = ns.DetectRuleset() or c.ruleset
+	c.seen = c.seen or {}
+	c.updated = ns.Now()
+	return c
+end
+
+function ns.Seen(c, section)
+	c.seen[section] = ns.Now()
+	c.updated = ns.Now()
+end
+
+-- ---------------------------------------------------------------- events
+
+local frame = CreateFrame("Frame")
+ns.frame = frame
+local handlers = {}
+
+-- Registers `fn` for `event`. Events this client does not know are
+-- skipped instead of raising an error.
+function ns.On(event, fn)
+	if not handlers[event] then
+		handlers[event] = {}
+		local valid = true
+		if C_EventUtils and C_EventUtils.IsEventValid then
+			valid = C_EventUtils.IsEventValid(event)
+		end
+		if valid then pcall(frame.RegisterEvent, frame, event) end
+	end
+	table.insert(handlers[event], fn)
+end
+
+frame:SetScript("OnEvent", function(_, event, ...)
+	local list = handlers[event]
+	if not list then return end
+	for _, fn in ipairs(list) do
+		ns.Safe(fn, event, ...)
+	end
+end)
+
+ns.On("ADDON_LOADED", function(_, name)
+	if name ~= ns.name then return end
+	ns.InitDB()
+	ns.SetLanguage(ns.db.settings.lang)
+	if ns.OnLoad then ns.OnLoad() end
+end)
+
+-- The namespace stays private; Market.lua publishes a small read-only API
+-- (AzerothCapitalAPI) for other addons.

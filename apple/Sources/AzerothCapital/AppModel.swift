@@ -1,0 +1,635 @@
+import AppKit
+import Foundation
+import SwiftUI
+import UserNotifications
+import CapitalCore
+
+/// Runs engine calls off the main thread. The engine is thread-safe;
+/// every call is synchronous and may touch the network or the disk.
+final class EngineClient: @unchecked Sendable {
+    let engine: AzerothEngine
+    let databaseURL: URL
+    private let queue = DispatchQueue(label: "com.natsume911.AzerothCapital.engine", qos: .userInitiated, attributes: .concurrent)
+
+    init(databaseURL: URL) throws {
+        self.databaseURL = databaseURL
+        try FileManager.default.createDirectory(at: databaseURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        engine = try AzerothEngine.open(databasePath: databaseURL.path)
+    }
+
+    func run<T>(_ work: @escaping (AzerothEngine) throws -> T) async throws -> T {
+        let engine = self.engine
+        return try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                do {
+                    continuation.resume(returning: try work(engine))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+}
+
+enum Page: String, CaseIterable, Identifiable, Hashable {
+    case dashboard, market, demand, crafting, trading, character, portfolio, accounting, maps, settings
+    /// The page itself, so list rows are tagged with the same type as the
+    /// sidebar selection.
+    var id: Page { self }
+
+    var title: String {
+        switch self {
+        case .dashboard: return L("Dashboard", "Dashboard")
+        case .market: return L("Mercato", "Market")
+        case .demand: return L("Domanda", "Demand")
+        case .crafting: return L("Crafting Lab", "Crafting Lab")
+        case .trading: return L("Trading Desk", "Trading Desk")
+        case .character: return L("Personaggio", "Character")
+        case .portfolio: return L("Patrimonio", "Portfolio")
+        case .accounting: return L("Contabilità", "Accounting")
+        case .maps: return L("Mappe", "Maps")
+        case .settings: return L("Impostazioni", "Settings")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .dashboard: return "gauge.with.dots.needle.67percent"
+        case .market: return "chart.line.uptrend.xyaxis"
+        case .demand: return "chart.bar.xaxis"
+        case .crafting: return "flask"
+        case .trading: return "arrow.left.arrow.right"
+        case .character: return "person.crop.rectangle"
+        case .portfolio: return "shippingbox"
+        case .accounting: return "list.bullet.rectangle"
+        case .maps: return "map"
+        case .settings: return "gearshape"
+        }
+    }
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+    /// The page shown. A page chosen in the sidebar starts afresh; one
+    /// reached through a link (`go(to:)`) can go back.
+    @Published var page: Page? = .dashboard {
+        didSet { if !following, oldValue != page { backStack.removeAll() } }
+    }
+    /// Pages left through a link, the latest last: the toolbar's Back.
+    @Published private(set) var backStack: [Page] = []
+    private var following = false
+    @Published var settings: AppSettings?
+    @Published var market = MarketId(region: "eu", ruleset: "normal", house: "alliance")
+    @Published var dashboard: Dashboard?
+    @Published var status: String = ""
+    @Published var busy = false
+    @Published var errorMessage: String?
+    @Published var demoMode = false
+    @Published var hasCredentials = CredentialStore.hasCredentials
+    @Published var wowFolder: URL? = GameFolder.resolve()
+    @Published var lastRefresh: RefreshResult?
+    @Published var showOnboarding = false
+    @Published var linkingBattleNet = false
+    /// Bumped after every data change so views reload.
+    @Published var revision = 0
+    @Published var selectedItem: UInt32?
+    /// The search the market page opens with (an item's id, from a link
+    /// elsewhere): the table shows that item, not the whole market.
+    @Published var marketQuery: String?
+    /// The character the Crafting Lab shows (nil: every character).
+    @Published var craftingCharacter: String?
+    /// The character the Character page shows (nil: the one played last).
+    @Published var sheetCharacter: String?
+    /// The slot open on the character page, kept while visiting other pages.
+    @Published var characterSlot: UInt8?
+    /// The faction house of the character played last, as the addon saw it.
+    @Published var playedMarket: MarketId?
+
+    /// Keeps app and game in step without buttons (see `checkGame`).
+    @Published var autoSync: Bool = UserDefaults.standard.object(forKey: "autoSyncGame") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(autoSync, forKey: "autoSyncGame")
+            scheduleGameWatch()
+        }
+    }
+    /// Modification time of the last SavedVariables file imported.
+    @Published var lastGameSync: Date? = UserDefaults.standard.object(forKey: "lastGameSync") as? Date
+    /// The installed addon against the bundled one: missing, outdated, current.
+    @Published var addonStatus = "unknown"
+    /// The addon was updated with files added or removed: the game reads its
+    /// file list only when it starts, so it needs a restart, not /reload.
+    /// Cleared by the first report from this build's addon with every file.
+    @Published var gameRestartNeeded = UserDefaults.standard.bool(forKey: "gameRestartNeeded") {
+        didSet { UserDefaults.standard.set(gameRestartNeeded, forKey: "gameRestartNeeded") }
+    }
+    var addonInstalled: Bool { wowFolder != nil && (addonStatus == "current" || addonStatus == "outdated") }
+
+    private(set) var client: EngineClient?
+    private var timer: Timer?
+    private var gameWatch: Timer?
+    private var syncing = false
+    private var addonChecked = false
+    private var notifiedAlerts = Set<String>()
+
+    // ------------------------------------------------------------ startup
+
+    func start() {
+        guard client == nil else { return }
+        do {
+            client = try EngineClient(databaseURL: Self.databaseURL(demo: false))
+        } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
+        // Launch options for demos and screenshots (passed as
+        // `-AzerothCapitalDemo YES -AzerothCapitalPage market
+        // -AzerothCapitalItem 900004`): start straight into the fictional
+        // demo market on the given page.
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: "AzerothCapitalDemo") {
+            if let raw = defaults.string(forKey: "AzerothCapitalPage"), let p = Page(rawValue: raw) { page = p }
+            let item = defaults.integer(forKey: "AzerothCapitalItem")
+            if item > 0 { openItem(UInt32(item)) }
+            Task {
+                await loadSettings()
+                await setDemo(true)
+            }
+            return
+        }
+        Task {
+            await loadSettings()
+            _ = try? await client?.run { try $0.maintenance() }
+            if settings?.termsAcknowledged == true {
+                await refresh(force: false)
+            } else {
+                showOnboarding = true
+            }
+            await reload()
+            scheduleTimer()
+            scheduleGameWatch()
+        }
+    }
+
+    static func databaseURL(demo: Bool) -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+        return base.appendingPathComponent("AzerothCapital", isDirectory: true)
+            .appendingPathComponent(demo ? "demo.sqlite" : "capital.sqlite")
+    }
+
+    func loadSettings() async {
+        guard let client else { return }
+        do {
+            let s = try await client.run { try $0.settings() }
+            settings = s
+            Lang.current = s.language
+            market = MarketId(region: s.region, ruleset: s.ruleset, house: s.house)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func save(_ new: AppSettings) async {
+        guard let client else { return }
+        do {
+            try await client.run { try $0.saveSettings(settings: new) }
+            await loadSettings()
+            revision += 1
+            scheduleTimer()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func scheduleTimer() {
+        timer?.invalidate()
+        let minutes = Double(settings?.refreshIntervalMinutes ?? 60)
+        timer = Timer.scheduledTimer(withTimeInterval: max(15, minutes) * 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.refresh(force: false) }
+        }
+    }
+
+    // --------------------------------------------------------------- data
+
+    /// Downloads prices (respecting each source's polling limits), the
+    /// recipe catalogue and history backfill (daily), then reloads views.
+    func refresh(force: Bool) async {
+        guard let client, !busy else { return }
+        if demoMode {
+            status = L("Modalità demo: dati fittizi, nessun download.", "Demo mode: fictional data, no downloads.")
+            return
+        }
+        busy = true
+        defer { busy = false }
+        let market = self.market
+        let credentials = CredentialStore.load()
+        var exportAfterRefresh = false
+        status = L("Aggiornamento del mercato…", "Refreshing the market…")
+        do {
+            let r = try await client.run { try $0.refreshMarket(market: market, credentials: credentials, force: force) }
+            lastRefresh = r
+            switch r.outcome {
+            case "updated":
+                status = L("Aggiornato: \(r.quotes) prezzi da \(Fmt.source(r.source)).", "Updated: \(r.quotes) prices from \(Fmt.source(r.source)).")
+                exportAfterRefresh = true
+            case "not_modified":
+                status = L("Nessun dato più recente.", "No newer data.")
+            default:
+                status = L("Prossimo aggiornamento \(Fmt.age(r.nextAllowedAt)).", "Next update \(Fmt.age(r.nextAllowedAt)).")
+            }
+            _ = try? await client.run { try $0.refreshRecipes(force: false) }
+            _ = try? await client.run { try $0.backfillHistory(market: market, force: false) }
+            if let credentials {
+                // Levels, professions and known recipes of the characters,
+                // at most every six hours.
+                _ = try? await client.run { try $0.syncProfiles(region: market.region, credentials: credentials, force: false) }
+            }
+            await pushAlerts()
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+            status = L("Aggiornamento non riuscito.", "Refresh failed.")
+        }
+        await reload()
+        // Fresh prices reach the addon at its next /reload.
+        if exportAfterRefresh, autoSync, addonInstalled {
+            let before = status
+            if await exportAddonData(quiet: true) { status = before + " " + L("Dati per l'addon pronti: /reload in gioco.", "Data for the addon ready: /reload in game.") }
+        }
+    }
+
+    func reload() async {
+        guard let client else { return }
+        let market = self.market
+        do {
+            let d = try await client.run { try $0.dashboard(market: market) }
+            dashboard = d
+            notify(d.alerts)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        playedMarket = (try? await client.run { try $0.lastPlayedMarket() }) ?? nil
+        revision += 1
+    }
+
+    /// Follows a link to another page; Back returns here.
+    func go(to target: Page) {
+        guard target != page else { return }
+        following = true
+        if let current = page { backStack.append(current) }
+        if backStack.count > 20 { backStack.removeFirst() }
+        page = target
+        following = false
+    }
+
+    func goBack() {
+        guard let previous = backStack.popLast() else { return }
+        following = true
+        page = previous
+        following = false
+    }
+
+    /// The market page on one item: the table filtered to it, its detail open.
+    func openItem(_ id: UInt32) {
+        selectedItem = id
+        marketQuery = String(id)
+        go(to: .market)
+    }
+
+    func call<T>(_ work: @escaping (AzerothEngine) throws -> T) async -> T? {
+        guard let client else { return nil }
+        do {
+            return try await client.run(work)
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    // ---------------------------------------------------------- game folder
+
+    func chooseGameFolder() {
+        if let url = GameFolder.choose() {
+            // Only a real _forever_ folder is remembered.
+            guard GameFolder.withAccess(url, { looksLikeWowInstall(path: $0.path) }) else {
+                GameFolder.forget()
+                errorMessage = L("Questa cartella non sembra _forever_ di WoW Forever: scegli la cartella _forever_ dentro World of Warcraft.", "This folder does not look like WoW Forever's _forever_: choose the _forever_ folder inside World of Warcraft.")
+                return
+            }
+            wowFolder = url
+            addonChecked = false
+            Task { await checkGame() }
+        }
+    }
+
+    /// The remembered game folder, or asks for it.
+    func ensureFolder() -> URL? {
+        if wowFolder == nil { chooseGameFolder() }
+        return wowFolder
+    }
+
+    /// Imports the addon's SavedVariables. `quiet`: from the automatic sync,
+    /// never asks for the folder.
+    @discardableResult
+    func importFromGame(quiet: Bool = false) async -> Bool {
+        guard let folder = quiet ? wowFolder : ensureFolder() else { return false }
+        let granted = folder.startAccessingSecurityScopedResource()
+        defer { if granted { folder.stopAccessingSecurityScopedResource() } }
+        let path = folder.path
+        guard let r = await call({ try $0.importFromGameFolder(foreverRoot: path) }) else { return false }
+        status = quiet
+            ? L("Sincronizzato col gioco: \(r.charactersUpdated) personaggi, \(r.ledgerNew) movimenti.", "Synced with the game: \(r.charactersUpdated) characters, \(r.ledgerNew) ledger entries.")
+            : L(
+                "Importati \(r.charactersUpdated) personaggi, \(r.ledgerNew) movimenti, \(r.recipes) ricette.",
+                "Imported \(r.charactersUpdated) characters, \(r.ledgerNew) ledger entries, \(r.recipes) recipes."
+            )
+        if !r.warnings.isEmpty { errorMessage = r.warnings.joined(separator: "\n") }
+        if gameRestartNeeded, let d = await call({ try $0.addonDiagnostics() }) ?? nil,
+           d.addonBuild == AppInfo.addonBuild, !d.checks.contains(where: { !$0.ok && ($0.detail ?? "").contains(".lua") }) {
+            gameRestartNeeded = false
+        }
+        await reload()
+        return true
+    }
+
+    func installAddon(quiet: Bool = false) async {
+        guard let source = GameFolder.bundledAddon else {
+            if !quiet { errorMessage = L("Addon non incluso in questa build.", "Addon not bundled in this build.") }
+            return
+        }
+        guard let folder = quiet ? wowFolder : ensureFolder() else { return }
+        let granted = folder.startAccessingSecurityScopedResource()
+        defer { if granted { folder.stopAccessingSecurityScopedResource() } }
+        do {
+            let r = try CapitalCore.installAddon(sourceDir: source.path, foreverRoot: folder.path)
+            addonStatus = "current"
+            if r.restartGame { gameRestartNeeded = true }
+            status = !r.replacedPrevious
+                ? L("Addon installato. Riavvia WoW e abilitalo.", "Addon installed. Restart WoW and enable it.")
+                : r.restartGame
+                ? L("Addon aggiornato con file nuovi: chiudi e riapri WoW.", "Addon updated with new files: quit and restart WoW.")
+                : L("Addon aggiornato alla versione dell'app. Fai /reload in gioco.", "Addon updated to the app's version. /reload in game.")
+            if !quiet { await exportAddonData(quiet: true) }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Writes Data/AppData.lua for the addon. `quiet`: from the automatic
+    /// sync, never asks for the folder and keeps the status line short.
+    @discardableResult
+    func exportAddonData(characterId: String? = nil, quiet: Bool = false) async -> Bool {
+        guard !demoMode, let folder = quiet ? wowFolder : ensureFolder() else { return false }
+        let granted = folder.startAccessingSecurityScopedResource()
+        defer { if granted { folder.stopAccessingSecurityScopedResource() } }
+        // The automatic sync serves the character being played: its own
+        // faction house, whatever house the app is showing.
+        var market = self.market
+        if quiet, let played = await call({ try $0.lastPlayedMarket() }) ?? nil,
+           played.region == market.region, played.ruleset == market.ruleset {
+            market = played
+        }
+        let path = folder.path
+        let zones = await call { try $0.zones() } ?? []
+        guard let r = await call({ try $0.exportAddonData(foreverRoot: path, market: market, characterId: characterId, zones: zones) }) else { return false }
+        if !quiet {
+            status = L(
+                "Esportati \(r.pricedItems) prezzi, \(r.shoppingLines) righe di spesa, \(r.routes) percorsi. Fai /reload in gioco.",
+                "Exported \(r.pricedItems) prices, \(r.shoppingLines) shopping lines, \(r.routes) routes. /reload in game."
+            )
+        }
+        return true
+    }
+
+    // ------------------------------------------------------------ game sync
+
+    /// Watches the game folder: whenever the client writes the addon's
+    /// SavedVariables (logout, /reload, quitting) the app imports them and
+    /// writes fresh lists for the addon. Prices follow every market refresh.
+    private func scheduleGameWatch() {
+        gameWatch?.invalidate()
+        gameWatch = nil
+        guard !demoMode else { return }
+        if autoSync {
+            gameWatch = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+                Task { @MainActor in await self?.checkGame() }
+            }
+        }
+        Task { await checkGame() }
+    }
+
+    /// Newest modification time of the addon's SavedVariables files.
+    private func savedVariablesDate(_ folder: URL) -> Date? {
+        GameFolder.withAccess(folder) { url in
+            findSavedVariables(foreverRoot: url.path)
+                .compactMap { (try? FileManager.default.attributesOfItem(atPath: $0))?[.modificationDate] as? Date }
+                .max()
+        }
+    }
+
+    func checkGame() async {
+        guard !demoMode, !syncing, let folder = wowFolder, client != nil else { return }
+        syncing = true
+        defer { syncing = false }
+        if !addonChecked, let source = GameFolder.bundledAddon {
+            // Once per launch: an addon older than the app is replaced, so an
+            // app update brings the addon along.
+            addonChecked = true
+            addonStatus = GameFolder.withAccess(folder) { addonState(sourceDir: source.path, foreverRoot: $0.path) }
+            if addonStatus == "outdated" {
+                await installAddon(quiet: true)
+                await exportAddonData(quiet: true)
+            }
+        }
+        guard autoSync, let saved = savedVariablesDate(folder), saved > (lastGameSync ?? .distantPast),
+              Date().timeIntervalSince(saved) > 3 else { return }
+        // The same file is never retried: a broken one reports its error once.
+        lastGameSync = saved
+        UserDefaults.standard.set(saved, forKey: "lastGameSync")
+        if await importFromGame(quiet: true), addonInstalled {
+            await exportAddonData(quiet: true)
+        }
+    }
+
+    // ---------------------------------------------------------------- demo
+
+    func setDemo(_ on: Bool) async {
+        do {
+            let url = Self.databaseURL(demo: on)
+            if on { try? FileManager.default.removeItem(at: url) }
+            let newClient = try EngineClient(databaseURL: url)
+            if on {
+                // The demo database starts from the user's market choice.
+                if let s = settings { try await newClient.run { try $0.saveSettings(settings: s) } }
+                try await newClient.run { try $0.seedDemo() }
+            }
+            client = newClient
+            demoMode = on
+            scheduleGameWatch()
+            dashboard = nil
+            await loadSettings()
+            await reload()
+            status = on ? L("Demo: mercato fittizio, oggetti inventati.", "Demo: fictional market, invented items.") : L("Dati reali.", "Real data.")
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // ---------------------------------------------------------- credentials
+
+    func saveCredentials(id: String, secret: String) -> Bool {
+        let creds = BattleNetCredentials(clientId: id.trimmingCharacters(in: .whitespacesAndNewlines), clientSecret: secret.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard credentialsLookValid(credentials: creds) else {
+            errorMessage = L("ID o segreto non validi.", "Invalid client ID or secret.")
+            return false
+        }
+        let ok = CredentialStore.save(clientId: creds.clientId, clientSecret: creds.clientSecret)
+        client?.engine.clearSession()
+        hasCredentials = CredentialStore.hasCredentials
+        return ok
+    }
+
+    func deleteCredentials() {
+        CredentialStore.delete()
+        client?.engine.clearSession()
+        hasCredentials = false
+    }
+
+    // -------------------------------------------- notifications elsewhere
+
+    /// Sends new alerts to the Discord / ntfy channels, if any are set up.
+    func pushAlerts() async {
+        guard let client, !demoMode else { return }
+        let urls = ChannelStore.load()
+        guard !urls.isEmpty else { return }
+        let market = self.market
+        if let r = try? await client.run({ try $0.pushAlerts(market: market, channelUrls: urls) }), !r.errors.isEmpty {
+            errorMessage = L("Notifiche non inviate: ", "Notifications not sent: ") + r.errors.joined(separator: "; ")
+        }
+    }
+
+    func saveChannels(_ urls: [String]) -> Bool {
+        let clean = urls.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard clean.allSatisfy({ notificationChannelValid(url: $0) }) else {
+            errorMessage = L("Indirizzo non valido: usa un webhook Discord o https://ntfy.sh/argomento.", "Invalid address: use a Discord webhook or https://ntfy.sh/topic.")
+            return false
+        }
+        return ChannelStore.save(clean)
+    }
+
+    func testChannel(_ url: String) async {
+        guard let client else { return }
+        let u = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            try await client.run { try $0.testNotificationChannel(url: u) }
+            status = L("Messaggio di prova inviato.", "Test message sent.")
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // ---------------------------------------------------- Battle.net link
+
+    /// Opens Battle.net's login in the browser and imports every character
+    /// of the account when the browser comes back.
+    func linkBattleNet() async {
+        guard let client, !linkingBattleNet else { return }
+        guard let credentials = CredentialStore.load() else {
+            errorMessage = L("Salva prima le credenziali Battle.net qui sopra.", "Save your Battle.net credentials above first.")
+            return
+        }
+        linkingBattleNet = true
+        defer { linkingBattleNet = false }
+        let region = market.region
+        do {
+            let url = try await client.run { try $0.beginBattlenetLink(region: region, credentials: credentials) }
+            guard let u = URL(string: url), u.scheme == "https", u.host == "oauth.battle.net" else {
+                client.engine.cancelBattlenetLink()
+                return
+            }
+            NSWorkspace.shared.open(u)
+            status = L("Accedi a Battle.net nel browser…", "Log in to Battle.net in your browser…")
+            let r = try await client.run { try $0.completeBattlenetLink(timeoutSecs: 300) }
+            NSApp.activate(ignoringOtherApps: true)
+            status = L(
+                "Account collegato: \(r.accountCharacters) personaggi (\(r.added) nuovi), \(r.knownRecipes) ricette note.",
+                "Account linked: \(r.accountCharacters) characters (\(r.added) new), \(r.knownRecipes) known recipes."
+            )
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+            status = L("Collegamento non completato.", "Link not completed.")
+        }
+        await reload()
+    }
+
+    /// Switches the app to another market (region, ruleset and house) and
+    /// downloads its prices.
+    func switchMarket(to m: MarketId) async {
+        guard var s = settings else { return }
+        s.region = m.region
+        s.ruleset = m.ruleset
+        s.house = m.house
+        await save(s)
+        await refresh(force: false)
+    }
+
+    /// Opens the Crafting Lab on one character, in its faction's house.
+    func openCrafting(characterId: String, faction: String) {
+        craftingCharacter = characterId
+        go(to: .crafting)
+        let house = faction.lowercased()
+        if house == "alliance" || house == "horde", market.house != "neutral", market.house != house, var s = settings {
+            s.house = house
+            Task {
+                await save(s)
+                await refresh(force: false)
+            }
+        }
+    }
+
+    func cancelBattleNetLink() {
+        client?.engine.cancelBattlenetLink()
+    }
+
+    /// Refreshes levels, professions and known recipes from Battle.net now.
+    func syncProfiles() async {
+        guard let client, let credentials = CredentialStore.load() else { return }
+        let region = market.region
+        do {
+            if let r = try await client.run({ try $0.syncProfiles(region: region, credentials: credentials, force: true) }) {
+                status = L(
+                    "Profili aggiornati: \(r.updated) personaggi, \(r.knownRecipes) ricette note.",
+                    "Profiles refreshed: \(r.updated) characters, \(r.knownRecipes) known recipes."
+                )
+                if r.hidden > 0 {
+                    status += " " + L("\(r.hidden) senza profilo pubblico (sotto il livello 10 o nascosti).", "\(r.hidden) without a public profile (below level 10 or hidden).")
+                }
+            }
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        await reload()
+    }
+
+    // -------------------------------------------------------- notifications
+
+    private func notify(_ alerts: [AlertItem]) {
+        guard settings?.notifications == true, !demoMode, Bundle.main.bundleIdentifier != nil else { return }
+        let fresh = alerts.filter { $0.severity >= 2 && !notifiedAlerts.contains($0.id) }
+        guard !fresh.isEmpty else { return }
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            for a in fresh.prefix(3) {
+                let content = UNMutableNotificationContent()
+                content.title = a.title
+                content.body = a.detail
+                center.add(UNNotificationRequest(identifier: "ac-\(a.id)-\(Int(Date().timeIntervalSince1970))", content: content, trigger: nil))
+            }
+        }
+        fresh.forEach { notifiedAlerts.insert($0.id) }
+    }
+}

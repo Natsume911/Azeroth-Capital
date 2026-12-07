@@ -1,0 +1,608 @@
+//! Data the desktop app hands to the addon.
+//!
+//! WoW only lets an addon read files that ship inside its folder, and only
+//! at login or `/reload`; the client also overwrites SavedVariables on
+//! logout, so the app must never write those. The app therefore generates
+//! `Interface/AddOns/AzerothCapital/Data/AppData.lua`, loaded by the addon
+//! at start-up: market prices for tooltips, the shopping list of the
+//! current production plan and farming routes (shown with TomTom when it
+//! is installed).
+//!
+//! Every string written is escaped with [`lua_string`]: names come from
+//! third parties and must never be able to inject Lua code.
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use capital_core::planner::ProductionPlan;
+use capital_core::market::MarketKey;
+use capital_core::Timestamp;
+
+use crate::analysis::{book_for, RoutePlan};
+use crate::{Engine, EngineError, Result};
+
+/// Maximum number of items with prices written for tooltips.
+pub const MAX_PRICED_ITEMS: usize = 20_000;
+pub const FILE_NAME: &str = "AppData.lua";
+/// Setting: the newest addon save imported (the `updated` time the addon
+/// writes at logout or /reload).
+pub const BASIS_KEY: &str = "addon.basis";
+
+/// Escapes any text as a double-quoted Lua 5.1 string literal: printable
+/// ASCII except `"` and `\` is kept, everything else is written as
+/// decimal escapes, byte by byte (so UTF-8 survives untouched).
+pub fn lua_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for b in s.bytes() {
+        match b {
+            b'"' => out.push_str("\\\""),
+            b'\\' => out.push_str("\\\\"),
+            0x20..=0x7e => out.push(b as char),
+            _ => {
+                let _ = write!(out, "\\{b:03}");
+            }
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AppDataSummary {
+    pub path: String,
+    pub priced_items: u32,
+    pub shopping_lines: u32,
+    pub routes: u32,
+    pub bytes: u64,
+}
+
+/// One line of the in-game shopping list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShopLine {
+    pub item_id: u32,
+    pub name: String,
+    pub quantity: u64,
+    /// Estimated total cost.
+    pub cost: i64,
+    /// Highest unit price the addon will offer to buy at.
+    pub max_unit: i64,
+    pub from_vendor: bool,
+}
+
+/// A bargain to buy and resell.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DealLine {
+    pub item_id: u32,
+    pub name: String,
+    pub quantity: u64,
+    /// Bargain threshold: buy only at or below this unit price.
+    pub max_unit: i64,
+    /// Expected resale unit price.
+    pub sell_unit: i64,
+}
+
+/// An item in the bags to post, with the price band of the post queue
+/// (TSM-style minimum / normal / maximum).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PostLine {
+    pub item_id: u32,
+    pub name: String,
+    pub quantity: u64,
+    /// Never post below this unit price.
+    pub min_unit: i64,
+    /// Price when there is no competition.
+    pub normal_unit: i64,
+    /// Never post above this unit price.
+    pub max_unit: i64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CraftLine {
+    pub spell_id: u32,
+    pub name: String,
+    pub crafts: u32,
+    pub profit: i64,
+}
+
+/// A message the addon shows at login (e.g. undercut auctions).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Notice {
+    pub kind: String,
+    pub item_id: Option<u32>,
+    pub text: String,
+}
+
+/// The lists of one character: what its plan buys, what its bags can post,
+/// what it crafts. The addon picks the lists of the character played.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CharacterLists {
+    pub character_id: String,
+    pub shopping: Vec<ShopLine>,
+    pub posts: Vec<PostLine>,
+    pub crafts: Vec<CraftLine>,
+    /// The role gear is weighed for and its points per stat: the addon's
+    /// tooltip scores any piece against the worn one with them.
+    pub role: Option<String>,
+    pub weights: Vec<(String, f64)>,
+    /// Items on sale for this character's slots whose stats the addon is to
+    /// read (the app has not seen them yet).
+    pub want: Vec<u32>,
+}
+
+/// Characters with lists of their own in one export.
+const MAX_LIST_CHARACTERS: usize = 12;
+
+/// Everything handed to the addon.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AddonPayload {
+    pub market: String,
+    pub attribution: String,
+    pub generated: Timestamp,
+    /// The newest addon save imported before this export: the lists already
+    /// account for every purchase up to then.
+    pub basis: Option<Timestamp>,
+    /// The app's language (`it`, `en`): the addon speaks it too, whatever
+    /// the client reports.
+    pub language: String,
+    /// (item, min buyout, market value, sold per day)
+    pub prices: Vec<(u32, i64, i64, Option<f64>)>,
+    pub shopping: Vec<ShopLine>,
+    pub deals: Vec<DealLine>,
+    pub posts: Vec<PostLine>,
+    pub crafts: Vec<CraftLine>,
+    pub routes: Vec<RoutePlan>,
+    pub notices: Vec<Notice>,
+    /// Lists by character (the top-level ones are the default character's,
+    /// for older addons).
+    pub characters: Vec<CharacterLists>,
+}
+
+/// Days of sales a post queue line may hold.
+const POST_DAYS: f64 = 1.5;
+
+/// Builds the content of `AppData.lua`.
+pub fn render(p: &AddonPayload) -> String {
+    let mut s = String::with_capacity(256 + p.prices.len() * 32);
+    s.push_str("-- Generated by the Azeroth Capital desktop app. Do not edit: it is\n");
+    s.push_str("-- overwritten on every export. Loaded at login or /reload.\n");
+    s.push_str("AzerothCapitalAppData = {\n");
+    // 3: lists by character (`chars`).
+    let _ = writeln!(s, "\tversion = 3,\n\tgenerated = {},", p.generated);
+    if let Some(b) = p.basis {
+        let _ = writeln!(s, "\tbasis = {b},");
+    }
+    if p.language == "it" || p.language == "en" {
+        let _ = writeln!(s, "\tlang = \"{}\",", p.language);
+    }
+    let _ = writeln!(s, "\tmarket = {},\n\tattribution = {},", lua_string(&p.market), lua_string(&p.attribution));
+    // Prices: [itemID] = { minBuyout, marketValue, soldPerDay×10 }
+    s.push_str("\tprices = {\n");
+    for (id, min, mv, sold) in p.prices.iter().take(MAX_PRICED_ITEMS) {
+        let sold10 = sold.map(|v| (v * 10.0).round().clamp(0.0, 1e12) as i64).unwrap_or(-1);
+        let _ = writeln!(s, "\t\t[{id}] = {{ {min}, {mv}, {sold10} }},");
+    }
+    s.push_str("\t},\n\tshopping = {\n");
+    for l in &p.shopping {
+        let _ = writeln!(
+            s,
+            "\t\t{{ i = {}, n = {}, cost = {}, max = {}, vendor = {}, name = {} }},",
+            l.item_id,
+            l.quantity,
+            l.cost,
+            l.max_unit,
+            l.from_vendor,
+            lua_string(&l.name)
+        );
+    }
+    s.push_str("\t},\n\tdeals = {\n");
+    for d in &p.deals {
+        let _ = writeln!(s, "\t\t{{ i = {}, n = {}, max = {}, sell = {}, name = {} }},", d.item_id, d.quantity, d.max_unit, d.sell_unit, lua_string(&d.name));
+    }
+    s.push_str("\t},\n\tposts = {\n");
+    for l in &p.posts {
+        let _ = writeln!(
+            s,
+            "\t\t{{ i = {}, n = {}, min = {}, normal = {}, max = {}, name = {} }},",
+            l.item_id,
+            l.quantity,
+            l.min_unit,
+            l.normal_unit,
+            l.max_unit,
+            lua_string(&l.name)
+        );
+    }
+    s.push_str("\t},\n\tcrafts = {\n");
+    for c in &p.crafts {
+        let _ = writeln!(s, "\t\t{{ spell = {}, n = {}, profit = {}, name = {} }},", c.spell_id, c.crafts, c.profit, lua_string(&c.name));
+    }
+    s.push_str("\t},\n\tchars = {\n");
+    for c in &p.characters {
+        let _ = writeln!(s, "\t\t[{}] = {{", lua_string(&c.character_id));
+        s.push_str("\t\t\tshopping = {\n");
+        for l in &c.shopping {
+            let _ = writeln!(
+                s,
+                "\t\t\t\t{{ i = {}, n = {}, cost = {}, max = {}, vendor = {}, name = {} }},",
+                l.item_id,
+                l.quantity,
+                l.cost,
+                l.max_unit,
+                l.from_vendor,
+                lua_string(&l.name)
+            );
+        }
+        s.push_str("\t\t\t},\n\t\t\tposts = {\n");
+        for l in &c.posts {
+            let _ = writeln!(
+                s,
+                "\t\t\t\t{{ i = {}, n = {}, min = {}, normal = {}, max = {}, name = {} }},",
+                l.item_id,
+                l.quantity,
+                l.min_unit,
+                l.normal_unit,
+                l.max_unit,
+                lua_string(&l.name)
+            );
+        }
+        s.push_str("\t\t\t},\n\t\t\tcrafts = {\n");
+        for k in &c.crafts {
+            let _ = writeln!(s, "\t\t\t\t{{ spell = {}, n = {}, profit = {}, name = {} }},", k.spell_id, k.crafts, k.profit, lua_string(&k.name));
+        }
+        s.push_str("\t\t\t},\n");
+        if let Some(role) = &c.role {
+            let _ = writeln!(s, "\t\t\trole = {},", lua_string(role));
+        }
+        // Points per stat; keys are the client's upper-case stat names.
+        s.push_str("\t\t\tw = {");
+        for (k, v) in c.weights.iter().filter(|(k, v)| v.is_finite() && !k.is_empty() && k.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')) {
+            let _ = write!(s, " {k} = {v},");
+        }
+        s.push_str(" },\n\t\t\twant = {");
+        for id in c.want.iter().take(200) {
+            let _ = write!(s, " {id},");
+        }
+        s.push_str(" },\n\t\t},\n");
+    }
+    s.push_str("\t},\n\troutes = {\n");
+    for r in &p.routes {
+        let _ = writeln!(s, "\t\t{{\n\t\t\tzone = {},\n\t\t\tmap = {},", lua_string(&r.zone), r.map_id.map(|m| m.to_string()).unwrap_or_else(|| "nil".into()));
+        s.push_str("\t\t\tpoints = {\n");
+        for pt in &r.points {
+            let _ = writeln!(s, "\t\t\t\t{{ {:.2}, {:.2}, {} }},", pt.x.clamp(0.0, 100.0), pt.y.clamp(0.0, 100.0), lua_string(&pt.name));
+        }
+        s.push_str("\t\t\t},\n\t\t},\n");
+    }
+    s.push_str("\t},\n\tnotices = {\n");
+    for n in &p.notices {
+        let _ = writeln!(
+            s,
+            "\t\t{{ kind = {}, i = {}, text = {} }},",
+            lua_string(&n.kind),
+            n.item_id.map(|i| i.to_string()).unwrap_or_else(|| "nil".into()),
+            lua_string(&n.text)
+        );
+    }
+    s.push_str("\t},\n}\n");
+    s
+}
+
+/// Path of the data file inside a `_forever_` installation.
+pub fn data_file(forever_root: &Path) -> PathBuf {
+    crate::wow::addon_dir(forever_root).join("Data").join(FILE_NAME)
+}
+
+/// Writes `content` atomically (temporary file + rename) so the game never
+/// reads a half-written file.
+pub fn write_atomic(path: &Path, content: &str) -> Result<u64> {
+    let dir = path.parent().ok_or_else(|| EngineError::Io("invalid path".into()))?;
+    std::fs::create_dir_all(dir).map_err(|e| EngineError::Io(format!("{}: {e}", dir.display())))?;
+    // A fresh, randomly named file created exclusively (O_EXCL): a symlink
+    // planted in the folder can never redirect the write.
+    let mut tmp = tempfile::Builder::new()
+        .prefix(".AppData.")
+        .suffix(".tmp")
+        .tempfile_in(dir)
+        .map_err(|e| EngineError::Io(format!("{}: {e}", dir.display())))?;
+    std::io::Write::write_all(&mut tmp, content.as_bytes()).map_err(|e| EngineError::Io(e.to_string()))?;
+    tmp.persist(path).map_err(|e| EngineError::Io(format!("{}: {e}", path.display())))?;
+    Ok(content.len() as u64)
+}
+
+impl Engine {
+    /// Generates `AppData.lua` for the addon in the given installation.
+    /// Requires the addon to be installed there.
+    pub fn export_addon_data(&self, forever_root: &Path, market: &MarketKey, character_id: Option<&str>, zones: &[String], now: Timestamp) -> Result<AppDataSummary> {
+        let addon = crate::wow::addon_dir(forever_root);
+        if !addon.join("AzerothCapital.toc").is_file() {
+            return Err(EngineError::Invalid(format!("the addon is not installed in {}", addon.display())));
+        }
+        let payload = self.addon_payload(market, character_id, zones, now)?;
+        let content = render(&payload);
+        let path = data_file(forever_root);
+        let bytes = write_atomic(&path, &content)?;
+        Ok(AppDataSummary {
+            path: path.display().to_string(),
+            priced_items: payload.prices.len() as u32,
+            shopping_lines: payload.shopping.len() as u32,
+            routes: payload.routes.len() as u32,
+            bytes,
+        })
+    }
+
+    /// Assembles what the addon receives: prices for tooltips, the shopping
+    /// list with price ceilings, bargains with thresholds, a post queue for
+    /// the character's bags, the craft queue, routes and notices.
+    pub fn addon_payload(&self, market: &MarketKey, character_id: Option<&str>, zones: &[String], now: Timestamp) -> Result<AddonPayload> {
+        let settings = self.settings()?;
+        let plan = self.addon_plan(market, character_id).ok();
+        // Every character the addon has seen that trades here gets its own
+        // plan (each locks the database on its own: computed before).
+        let players: Vec<capital_core::character::Character> =
+            self.db().characters()?.into_iter().filter(|c| !c.profile_only() && c.trades_in(market)).take(MAX_LIST_CHARACTERS).collect();
+        let plans: Vec<Option<ProductionPlan>> = players.iter().map(|c| self.addon_plan(market, Some(&c.id)).ok()).collect();
+        let sheets: Vec<Option<crate::sheet::CharacterSheet>> = players.iter().map(|c| self.character_sheet(market, Some(&c.id), None, None, now).ok().flatten()).collect();
+        let basis = self.db().setting(BASIS_KEY)?.and_then(|v| v.parse::<Timestamp>().ok());
+        let trading = self.trading(market, None, now).ok();
+        let routes: Vec<RoutePlan> = zones.iter().filter_map(|z| self.route(z, None).ok()).filter(|r| !r.points.is_empty()).collect();
+        let notices = self.undercut_notices(market, now).unwrap_or_default();
+        let db = self.db();
+        let Some((snapshot, book)) = book_for(&db, &settings, market)? else {
+            return Ok(AddonPayload { market: market.id(), generated: now, basis, language: settings.language.clone(), routes, notices, ..Default::default() });
+        };
+        let mut prices: Vec<(u32, i64, i64, Option<f64>)> =
+            book.quotes().filter(|q| q.quantity > 0).map(|q| (q.item_id, q.min_buyout, q.market_value, q.sold_per_day)).collect();
+        prices.sort_by(|a, b| b.3.unwrap_or(0.0).total_cmp(&a.3.unwrap_or(0.0)));
+        prices.truncate(MAX_PRICED_ITEMS);
+        prices.sort_by_key(|x| x.0);
+
+        let shopping = plan.as_ref().map(shop_lines).unwrap_or_default();
+
+        let deals: Vec<DealLine> = trading
+            .as_ref()
+            .map(|t| {
+                // Vendor resale first (certain profit), then bargains.
+                let vendor = t.vendor_flips.iter().take(20).map(|f| DealLine {
+                    item_id: f.item_id,
+                    name: f.name.clone(),
+                    quantity: f.quantity,
+                    max_unit: f.max_unit,
+                    sell_unit: f.vendor_sell,
+                });
+                let flips = t.flips.iter().take(40).map(|f| DealLine {
+                    item_id: f.item_id,
+                    name: f.name.clone(),
+                    quantity: f.quantity,
+                    max_unit: ((f.reference.price as f64) * (1.0 - settings.flip_min_discount)).floor() as i64,
+                    sell_unit: f.sell_unit,
+                });
+                let mut seen = std::collections::HashSet::new();
+                vendor.chain(flips).filter(|d| d.max_unit > 0 && seen.insert(d.item_id)).collect()
+            })
+            .unwrap_or_default();
+
+        let characters = db.characters()?;
+        let character = match character_id {
+            Some(id) => characters.iter().find(|c| c.id == id),
+            None => characters.iter().find(|c| c.trades_in(market)),
+        };
+        let posts = character.map(|c| post_lines(c, &book, plan.as_ref())).unwrap_or_default();
+        let crafts = plan.as_ref().map(craft_lines).unwrap_or_default();
+        let mut lists: Vec<CharacterLists> = Vec::with_capacity(players.len());
+        for ((c, p), sheet) in players.iter().zip(&plans).zip(sheets) {
+            lists.push(CharacterLists {
+                character_id: c.id.clone(),
+                shopping: p.as_ref().map(shop_lines).unwrap_or_default(),
+                posts: post_lines(c, &book, p.as_ref()),
+                crafts: p.as_ref().map(craft_lines).unwrap_or_default(),
+                role: sheet.as_ref().and_then(|s| s.role.clone()),
+                weights: sheet.as_ref().map(|s| s.weights.iter().map(|w| (w.key.clone(), w.value)).collect()).unwrap_or_default(),
+                want: sheet.map(|s| s.wanted).unwrap_or_default(),
+            });
+        }
+
+        Ok(AddonPayload {
+            market: market.id(),
+            attribution: snapshot.source.attribution().to_string(),
+            generated: now,
+            basis,
+            language: settings.language.clone(),
+            prices,
+            shopping,
+            deals,
+            posts,
+            crafts,
+            routes,
+            notices,
+            characters: lists,
+        })
+    }
+}
+
+/// Shopping list of a plan: never pay more than 10 % above the planned
+/// unit cost.
+fn shop_lines(p: &ProductionPlan) -> Vec<ShopLine> {
+    p.shopping
+        .iter()
+        .map(|l| {
+            let unit = (l.cost as f64 / l.quantity.max(1) as f64).ceil() as i64;
+            ShopLine {
+                item_id: l.item_id,
+                name: l.name.clone(),
+                quantity: l.quantity,
+                cost: l.cost,
+                max_unit: ((unit as f64) * 1.10).ceil() as i64 + 1,
+                from_vendor: l.from_vendor,
+            }
+        })
+        .collect()
+}
+
+fn craft_lines(p: &ProductionPlan) -> Vec<CraftLine> {
+    p.crafts.iter().map(|c| CraftLine { spell_id: c.spell_id, name: c.name.clone(), crafts: c.crafts, profit: c.expected_profit }).collect()
+}
+
+/// Post queue: tradeable items in the character's bags, with a price band
+/// around the market value. The floor never goes below what a vendor pays,
+/// so posting is never worse than vendoring; the plan's reagents stay.
+fn post_lines(c: &capital_core::character::Character, book: &capital_core::pricing::PriceBook, plan: Option<&ProductionPlan>) -> Vec<PostLine> {
+    let reserved: std::collections::HashMap<u32, u64> = plan.map(|p| p.from_stock.iter().copied().collect()).unwrap_or_default();
+    let mut posts = Vec::new();
+    for (item, held) in c.stock(&[capital_core::character::Location::Bags]) {
+        let Some(q) = book.quote(item) else { continue };
+        if q.market_value <= 0 || q.sold_per_day.map(|s| s < 0.2).unwrap_or(false) {
+            continue;
+        }
+        let free = held.saturating_sub(reserved.get(&item).copied().unwrap_or(0));
+        // Never list more than the market absorbs in about a day and a
+        // half: the rest would expire and lose its deposit.
+        let qty = match q.sold_per_day {
+            Some(sold) => free.min(((sold * POST_DAYS).ceil() as u64).max(1)),
+            None => free,
+        };
+        if qty == 0 {
+            continue;
+        }
+        let vendor = book.item(item).and_then(|i| i.vendor_sell).unwrap_or(0);
+        let floor = ((q.market_value as f64) * 0.75).round() as i64;
+        let min_unit = floor.max((vendor as f64 * 1.05).ceil() as i64).max(1);
+        let normal_unit = q.market_value.max(min_unit);
+        posts.push(PostLine {
+            item_id: item,
+            name: book.name(item),
+            quantity: qty,
+            min_unit,
+            normal_unit,
+            max_unit: ((normal_unit as f64) * 1.5).round() as i64,
+        });
+    }
+    posts.sort_by_key(|l| std::cmp::Reverse(l.normal_unit.saturating_mul(l.quantity as i64)));
+    posts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use capital_core::market::{House, Region};
+
+    #[test]
+    fn escapes_hostile_strings() {
+        assert_eq!(lua_string("plain"), "\"plain\"");
+        assert_eq!(lua_string("a\"b\\c"), "\"a\\\"b\\\\c\"");
+        assert_eq!(lua_string("x\n]]os.exit()--"), "\"x\\010]]os.exit()--\"");
+        assert_eq!(lua_string("é"), "\"\\195\\169\"");
+        // The escaped form must parse back to the original with our strict
+        // Lua parser.
+        for s in ["\"); os.execute(\"rm\")--", "tab\there", "\0nul", "Ünïcödé ✓", "\\\\\""] {
+            let parsed = capital_savedvars::lua::parse_value(&lua_string(s)).unwrap();
+            assert_eq!(parsed.as_str(), Some(s));
+        }
+    }
+
+    #[test]
+    fn renders_parseable_lua() {
+        let market = MarketKey::new(Region::Eu, "normal", House::Alliance);
+        let route = RoutePlan {
+            zone: "Elwynn \"Forest\"".into(),
+            map_id: Some(1429),
+            points: vec![capital_savedvars::MapPoint {
+                id: "a".into(),
+                zone: "Elwynn".into(),
+                map_id: Some(1429),
+                x: 41.256,
+                y: 120.0,
+                name: "Peace\"bloom".into(),
+                kind: "herb".into(),
+                at: 0,
+                character_id: None,
+            }],
+            length: 0.0,
+            way_commands: vec![],
+        };
+        let payload = AddonPayload {
+            market: market.id(),
+            attribution: "Data by Umbral Market".into(),
+            generated: 42,
+            basis: Some(40),
+            language: "it".into(),
+            prices: vec![(2447, 10, 12, Some(3.25)), (765, 5, 6, None)],
+            shopping: vec![ShopLine { item_id: 3371, name: "Vial\"x".into(), quantity: 5, cost: 100, max_unit: 23, from_vendor: false }],
+            deals: vec![DealLine { item_id: 1, name: "D".into(), quantity: 2, max_unit: 50, sell_unit: 90 }],
+            posts: vec![PostLine { item_id: 2, name: "P".into(), quantity: 3, min_unit: 10, normal_unit: 20, max_unit: 30 }],
+            crafts: vec![],
+            routes: vec![route],
+            notices: vec![Notice { kind: "undercut".into(), item_id: Some(2), text: "x\n]]".into() }],
+            characters: vec![CharacterLists {
+                character_id: "Player-1-A\"B".into(),
+                shopping: vec![ShopLine { item_id: 1, name: "S".into(), quantity: 2, cost: 10, max_unit: 6, from_vendor: false }],
+                posts: vec![],
+                crafts: vec![CraftLine { spell_id: 7, name: "C".into(), crafts: 1, profit: 5 }],
+                role: Some("agility".into()),
+                weights: vec![("AGILITY".into(), 1.0), ("STAMINA".into(), 0.6), ("bad key".into(), 9.0)],
+                want: vec![4368, 15210],
+            }],
+        };
+        let text = render(&payload);
+        let vars = capital_savedvars::lua::parse_file(&text).unwrap();
+        let t = vars["AzerothCapitalAppData"].as_table().unwrap();
+        assert_eq!(t.get("generated").unwrap().as_i64(), Some(42));
+        assert_eq!(t.get("basis").unwrap().as_i64(), Some(40));
+        assert_eq!(t.get("lang").and_then(|v| v.as_str()), Some("it"));
+        // Lists by character, keyed by GUID (escaped like every string).
+        let chars = t.get("chars").unwrap().as_table().unwrap();
+        let mine = chars.get("Player-1-A\"B").unwrap().as_table().unwrap();
+        assert_eq!(mine.get("shopping").unwrap().as_table().unwrap().len(), 1);
+        assert_eq!(mine.get("crafts").unwrap().as_table().unwrap().len(), 1);
+        assert_eq!(mine.get("role").and_then(|v| v.as_str()), Some("agility"));
+        let w = mine.get("w").unwrap().as_table().unwrap();
+        assert_eq!(w.get("STAMINA").and_then(|v| v.as_f64()), Some(0.6));
+        assert_eq!(w.len(), 2, "only stat names go into the file");
+        assert_eq!(mine.get("want").unwrap().as_table().unwrap().len(), 2);
+        let prices = t.get("prices").unwrap().as_table().unwrap();
+        let p = prices.get_index(2447).unwrap().as_table().unwrap();
+        assert_eq!(p.get_index(3).unwrap().as_i64(), Some(33));
+        assert_eq!(prices.get_index(765).unwrap().as_table().unwrap().get_index(3).unwrap().as_i64(), Some(-1));
+        let shop = t.get("shopping").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
+        assert_eq!(shop.get("max").unwrap().as_i64(), Some(23));
+        assert_eq!(shop.get("name").unwrap().as_str(), Some("Vial\"x"));
+        let post = t.get("posts").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
+        assert_eq!(post.get("normal").unwrap().as_i64(), Some(20));
+        let notice = t.get("notices").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
+        assert_eq!(notice.get("text").unwrap().as_str(), Some("x\n]]"));
+        let routes = t.get("routes").unwrap().as_table().unwrap();
+        let r = routes.get_index(1).unwrap().as_table().unwrap();
+        assert_eq!(r.get("zone").unwrap().as_str(), Some("Elwynn \"Forest\""));
+        let pt = r.get("points").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
+        assert_eq!(pt.get_index(2).unwrap().as_f64(), Some(100.0), "coordinates clamped");
+    }
+
+    #[test]
+    fn atomic_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("a/b").join(FILE_NAME);
+        write_atomic(&p, "x = 1\n").unwrap();
+        write_atomic(&p, "x = 2\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "x = 2\n");
+        assert_eq!(std::fs::read_dir(p.parent().unwrap()).unwrap().count(), 1, "no temp file left");
+    }
+
+    #[test]
+    fn post_queue_keeps_plan_reagents_and_respects_absorption() {
+        use std::sync::Arc;
+        let e = Engine::in_memory(Arc::new(capital_sources::http::MockClient::new())).unwrap();
+        let now = 1_796_400_000;
+        e.seed_demo(now).unwrap();
+        let market = e.active_market().unwrap();
+        let plan = e.production_plan(&market, None, None, false).unwrap();
+        let payload = e.addon_payload(&market, None, &[], now).unwrap();
+        let character = e.characters().unwrap().into_iter().find(|c| c.trades_in(&market)).unwrap();
+        let bags: std::collections::HashMap<u32, u64> = character.stock(&[capital_core::character::Location::Bags]).into_iter().collect();
+        for line in &payload.posts {
+            let reserved = plan.from_stock.iter().find(|(i, _)| *i == line.item_id).map(|(_, q)| *q).unwrap_or(0);
+            assert!(line.quantity + reserved <= bags[&line.item_id], "{} posts reserved reagents", line.name);
+            assert!(line.min_unit <= line.normal_unit && line.normal_unit <= line.max_unit);
+        }
+        assert!(payload.shopping.iter().all(|l| l.max_unit >= 1));
+    }
+
+}

@@ -1,0 +1,125 @@
+-- Azeroth Capital — facts the game client knows about items and merchants.
+--
+--   items     : sell price, required level, class, binding of every item seen
+--               in the bags and bank (C_Item.GetItemInfo);
+--   merchants : what each merchant you open sells, for gold or for
+--               Merchant's Favor (currency 3402).
+--
+-- The desktop app uses them for vendor resale, the value of a Favor point,
+-- vendor-bought reagents and the demand forecast. Read-only.
+
+local _, ns = ...
+
+local FAVOR = 3402
+local MAX_ITEMS = 20000
+local MAX_MERCHANTS = 300
+local REFRESH = 30 * 86400 -- item facts older than this are read again
+
+local pending = {}
+local itemCount
+
+local function countItems()
+	local n = 0
+	for _ in pairs(ns.db.items) do n = n + 1 end
+	return n
+end
+
+-- Records the facts of one item, now or when the client has loaded it.
+function ns.NoteItem(itemID)
+	if not (ns.db and itemID and C_Item and C_Item.GetItemInfo) then return end
+	ns.db.items = ns.db.items or {}
+	local known = ns.db.items[itemID]
+	if known and ns.Now() - (known.t or 0) < REFRESH then return end
+	itemCount = itemCount or countItems()
+	if not known and itemCount >= MAX_ITEMS then return end
+	local name, _, quality, level, minLevel, _, _, stack, equipLoc, _, sellPrice, classID, subclassID, bindType = C_Item.GetItemInfo(itemID)
+	if not name then
+		-- Not in the client cache yet: GET_ITEM_INFO_RECEIVED follows.
+		if not pending[itemID] and C_Item.RequestLoadItemDataByID then
+			pending[itemID] = true
+			C_Item.RequestLoadItemDataByID(itemID)
+		end
+		return
+	end
+	pending[itemID] = nil
+	if not known then itemCount = itemCount + 1 end
+	ns.db.items[itemID] = {
+		s = sellPrice or 0,
+		r = minLevel or 0,
+		c = classID,
+		u = subclassID,
+		q = quality,
+		st = stack,
+		b = bindType,
+		l = (level or 0) > 0 and level or nil,
+		e = (type(equipLoc) == "string" and equipLoc ~= "") and equipLoc or nil,
+		t = ns.Now(),
+	}
+end
+
+ns.On("GET_ITEM_INFO_RECEIVED", function(_, itemID, success)
+	if success and pending[itemID] then
+		pending[itemID] = nil
+		ns.NoteItem(itemID)
+	end
+end)
+
+-- ------------------------------------------------------------- merchants
+
+local merchantOpen = false
+
+local function npcID()
+	local guid = UnitGUID and UnitGUID("npc")
+	if type(guid) ~= "string" then return nil end
+	local kind, _, _, _, _, id = strsplit("-", guid)
+	if kind ~= "Creature" and kind ~= "Vehicle" then return nil end
+	return tonumber(id)
+end
+
+local function favorCost(index)
+	if not (GetMerchantItemCostInfo and GetMerchantItemCostItem) then return nil end
+	for j = 1, (GetMerchantItemCostInfo(index) or 0) do
+		local _, value, link = GetMerchantItemCostItem(index, j)
+		local currency = type(link) == "string" and tonumber(link:match("currency:(%d+)"))
+		if currency == FAVOR and value and value > 0 then return value end
+	end
+	return nil
+end
+
+function ns.CaptureMerchant()
+	if not merchantOpen or not (C_MerchantFrame and C_MerchantFrame.GetItemInfo and GetMerchantNumItems) then return end
+	local id = npcID()
+	if not id then return end
+	ns.db.merchants = ns.db.merchants or {}
+	local list = {}
+	for i = 1, (GetMerchantNumItems() or 0) do
+		local info = C_MerchantFrame.GetItemInfo(i)
+		local itemID = GetMerchantItemID and GetMerchantItemID(i)
+		if info and itemID then
+			local entry = { i = itemID, n = info.stackCount or 1 }
+			if (info.price or 0) > 0 then entry.p = info.price end
+			if info.numAvailable and info.numAvailable >= 0 then entry.a = info.numAvailable end
+			if info.hasExtendedCost then entry.f = favorCost(i) end
+			if entry.p or entry.f then list[#list + 1] = entry end
+			ns.NoteItem(itemID)
+		end
+	end
+	if #list == 0 then return end
+	local name = UnitName and UnitName("npc")
+	local c = ns.Char()
+	ns.db.merchants[id] = { name = name, at = ns.Now(), faction = c and c.faction, items = list }
+	-- Keep the most recently visited merchants.
+	local ids = {}
+	for k, m in pairs(ns.db.merchants) do ids[#ids + 1] = { k, m.at or 0 } end
+	if #ids > MAX_MERCHANTS then
+		table.sort(ids, function(a, b) return a[2] < b[2] end)
+		for k = 1, #ids - MAX_MERCHANTS do ns.db.merchants[ids[k][1]] = nil end
+	end
+end
+
+ns.On("MERCHANT_SHOW", function()
+	merchantOpen = true
+	ns.Debounce("merchant", 0.5, ns.CaptureMerchant)
+end)
+ns.On("MERCHANT_UPDATE", function() ns.Debounce("merchant", 0.5, ns.CaptureMerchant) end)
+ns.On("MERCHANT_CLOSED", function() merchantOpen = false end)

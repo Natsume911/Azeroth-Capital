@@ -1,0 +1,51 @@
+name: Addon release
+
+# Packages the addon and, once CurseForge is configured, publishes it there.
+#
+# One-time setup (Settings → Secrets and variables → Actions):
+#   secret   CURSEFORGE_API_TOKEN         CurseForge account → API tokens
+#   variable CURSEFORGE_PROJECT_ID        the project's numeric id
+#   variable CURSEFORGE_GAME_VERSION_IDS  optional, if the game version is not
+#                                         found by name (comma-separated ids)
+#
+# To release: raise "## Version" in addon/AzerothCapital/AzerothCapital.toc,
+# add its section to CHANGELOG.md, push, then push the tag addon-v<version>
+# (or run this workflow by hand).
+on:
+  push:
+    tags: ["addon-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  addon:
+    runs-on: ubuntu-latest
+    env:
+      CF_TOKEN: ${{ secrets.CURSEFORGE_API_TOKEN }}
+      PROJECT: ${{ vars.CURSEFORGE_PROJECT_ID }}
+      GAME_VERSIONS: ${{ vars.CURSEFORGE_GAME_VERSION_IDS }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Addon tests
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1 >/dev/null
+          cd addon/tests && lua5.1 test_addon.lua && lua5.1 test_auction.lua
+      - name: Package
+        id: pkg
+        run: |
+          version="$(sed -n 's/^## Version: *//p' addon/AzerothCapital/AzerothCapital.toc | tr -d '\r' | head -1)"
+          if [[ "$GITHUB_REF" == refs/tags/addon-v* && "${GITHUB_REF#refs/tags/addon-v}" != "$version" ]]; then
+            echo "The tag ${GITHUB_REF#refs/tags/} does not match the TOC version $version" >&2
+            exit 1
+          fi
+          scripts/package-addon.sh dist
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: AzerothCapital-${{ steps.pkg.outputs.version }}
+          path: dist/AzerothCapital-*.zip
+      - name: Publish to CurseForge
+        if: env.CF_TOKEN != '' && env.PROJECT != ''
+        run: scripts/curseforge-upload.sh "dist/AzerothCapital-${{ steps.pkg.outputs.version }}.zip"

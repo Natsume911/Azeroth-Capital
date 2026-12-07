@@ -1,0 +1,803 @@
+-- Azeroth Capital — auction house queues (logic; the panel is AuctionUI.lua).
+--
+--   buy    : shopping list and bargains exported by the app, bought only at
+--            or below the price ceiling the app computed, within a session
+--            spending limit;
+--   post   : goods in the bags, posted one copper under the cheapest
+--            competitor, never below the minimum nor above the maximum;
+--   cancel : own auctions that cheaper competitors have undercut.
+--
+-- Searching is a normal query. Buying, posting and cancelling are
+-- restricted by the game to hardware events: each one happens only inside
+-- the click handler of the panel's button, one game action per click.
+-- Nothing here loops over restricted calls or acts on its own.
+
+local _, ns = ...
+local Q = {}
+ns.Queue = Q
+
+Q.mode = "buy"
+Q.entries = {}
+Q.index = 1
+Q.spent = 0
+Q.budget = 0
+Q.status = ""
+Q.pending = nil     -- purchase in progress
+Q.postWarning = nil -- last post, kept in case the game asks to confirm it
+Q.scanAll = false   -- cancel mode: checking every auction in a row
+
+-- Auction durations of this client: 1 = short, 2 = medium, 3 = long.
+Q.DURATIONS = { { id = 1, hours = 2 }, { id = 2, hours = 8 }, { id = 3, hours = 24 } }
+Q.duration = 3
+
+local function setStatus(text)
+	Q.status = text
+	if ns.OnQueueChanged then ns.OnQueueChanged() end
+end
+Q.SetStatus = setStatus
+
+function Q.Current()
+	return Q.entries[Q.index]
+end
+
+-- The house of the exported data ("eu/normal/alliance") must be the one
+-- the player is standing at: prices differ between houses.
+local function slug(s)
+	return type(s) == "string" and s:lower():gsub("[^%w]", "") or nil
+end
+
+-- The exported market is eu/normal/alliance: the region and ruleset must be
+-- the character's too, or the prices are of another economy.
+function Q.OtherEconomy()
+	local d = ns.AppData()
+	local c = ns.Char()
+	if not (d and c and type(d.market) == "string") then return nil end
+	local region, ruleset = d.market:match("^([^/]+)/([^/]+)/")
+	-- The app already gave this character lists: it trades here.
+	local guid = UnitGUID and UnitGUID("player")
+	if type(d.chars) == "table" and guid and d.chars[guid] then return nil end
+	local mine = tostring(c.region or region) .. "/" .. tostring(c.ruleset or ruleset)
+	if region and c.region and slug(region) ~= slug(c.region) then return region .. "/" .. ruleset, mine end
+	if ruleset and c.ruleset and c.ruleset ~= "auto" and slug(ruleset) ~= slug(c.ruleset) then return region .. "/" .. ruleset, mine end
+	return nil
+end
+
+function Q.HouseMatches()
+	local d = ns.AppData()
+	if not d or type(d.market) ~= "string" then return false, nil, nil end
+	if Q.OtherEconomy() then return false, d.market, nil end
+	local exported = d.market:match("(%a+)$")
+	local here
+	if ns.CurrentHouse and ns.CurrentHouse() == "neutral" then
+		here = "neutral"
+	else
+		here = ((UnitFactionGroup and UnitFactionGroup("player")) or ""):lower()
+	end
+	return exported == here, exported, here
+end
+
+local function houseName(h)
+	if h == "neutral" then return ns.T("Blackwater (neutrale)", "Blackwater (neutral)") end
+	if h == "alliance" then return ns.T("Alleanza", "Alliance") end
+	if h == "horde" then return ns.T("Orda", "Horde") end
+	return tostring(h)
+end
+
+local function wrongHouse()
+	local ok, exported, here = Q.HouseMatches()
+	if ok then return false end
+	Q.entries, Q.index = {}, 1
+	local other, mine = Q.OtherEconomy()
+	if other then
+		setStatus(string.format(ns.T("I prezzi esportati sono di %s, ma questo personaggio è su %s: nell'app passa al mercato %s (c'è un pulsante nella Dashboard), poi /reload.",
+			"The exported prices are for %s, but this character is on %s: in the app switch to the %s market (there is a button on the Dashboard), then /reload."), other, mine, mine:upper()))
+	elseif exported then
+		setStatus(string.format(ns.T("I prezzi esportati sono della casa %s, ma sei alla casa %s: esporta dall'app per questa casa e /reload.",
+			"The exported prices are for the %s house, but you are at the %s house: export from the app for this house and /reload."),
+			houseName(exported), houseName(here)))
+	else
+		setStatus(ns.T("Nessun dato dall'app: esporta dall'app e /reload.", "No app data: export from the app and /reload."))
+	end
+	return true
+end
+
+-- ------------------------------------------------------------- building
+
+-- What was bought that the app's list does not know about yet. The app
+-- exports `basis`, the newest save of this addon it had imported: every
+-- purchase up to then is already in its list (bags, bank, mail, or
+-- purchases still on their way). Purchases after it are subtracted here,
+-- across tabs, visits and reloads. They arrive by mail, so the bags alone
+-- cannot tell.
+local LOG_MAX, LOG_DAYS = 500, 30
+
+function Q.Log()
+	local db = ns.db
+	db.purchases = db.purchases or {}
+	local p = db.purchases
+	if type(p.log) ~= "table" then
+		-- Ledger of version 1 (totals per list): kept as one purchase now,
+		-- until the app has seen it.
+		p.log = {}
+		local at = ns.Now()
+		for i, n in pairs(type(p.bought) == "table" and p.bought or {}) do
+			if type(i) == "number" and type(n) == "number" and n > 0 then
+				p.log[#p.log + 1] = { at = at, i = i, n = n, s = 0 }
+			end
+		end
+		if p.log[1] and type(p.spent) == "number" then p.log[1].s = p.spent end
+		p.bought, p.spent = nil, nil
+	end
+	return p
+end
+
+-- Purchases older than the mail they arrive in, or beyond the cap, go.
+local function prune(log)
+	local oldest = ns.Now() - LOG_DAYS * 86400
+	local keep = {}
+	for _, e in ipairs(log) do
+		if type(e) == "table" and (tonumber(e.at) or 0) >= oldest then keep[#keep + 1] = e end
+	end
+	while #keep > LOG_MAX do table.remove(keep, 1) end
+	return keep
+end
+
+function Q.Ledger()
+	local d = ns.AppData()
+	local db = ns.db
+	if not (d and db) then return { spent = 0, bought = {} } end
+	local p = Q.Log()
+	if p.generated ~= d.generated then
+		p.generated, p.since = d.generated, ns.Now()
+		p.log = prune(p.log)
+	end
+	-- An export without a basis (older app) counts from the moment the
+	-- list was first seen.
+	local basis = tonumber(d.basis)
+	-- With lists per character, only this character's purchases count.
+	local guid = type(d.chars) == "table" and UnitGUID and UnitGUID("player")
+	local spent, bought = 0, {}
+	for _, e in ipairs(p.log) do
+		local at = tonumber(e.at) or 0
+		local mine = not guid or not e.c or e.c == guid
+		if mine and ((basis and at > basis) or (not basis and at >= (p.since or 0))) then
+			-- Merchant purchases count as bought, not against the auction budget.
+			if not e.v then spent = spent + (tonumber(e.s) or 0) end
+			bought[e.i] = (bought[e.i] or 0) + (tonumber(e.n) or 0)
+		end
+	end
+	return { spent = spent, bought = bought }
+end
+
+-- `vendor`: bought from a merchant (straight into the bags, not by mail).
+function Q.Record(itemID, quantity, copper, vendor)
+	local p = Q.Log()
+	local c = ns.Char()
+	p.log[#p.log + 1] = { at = ns.Now(), c = c and c.guid, i = itemID, n = quantity, s = copper, v = vendor or nil }
+	if #p.log > LOG_MAX then p.log = prune(p.log) end
+end
+
+local function positive(v)
+	return type(v) == "number" and v == v and v > 0 and v < 1e15
+end
+
+function Q.BuildBuy()
+	Q.mode = "buy"
+	if wrongHouse() then return end
+	local d = ns.AppData()
+	local ledger = Q.Ledger()
+	local list, budget = {}, 0
+	for _, l in ipairs(ns.Lists().shopping or {}) do
+		if not l.vendor and positive(l.max) and positive(l.n) then
+			budget = budget + l.n * l.max
+			-- The app already counted bags, bank and mail at `basis`.
+			local need = l.n - (ledger.bought[l.i] or 0)
+			if need > 0 then
+				list[#list + 1] = { kind = "shop", i = l.i, name = ns.Plain(l.name), need = need, max = l.max }
+			end
+		end
+	end
+	for _, l in ipairs(d.deals or {}) do
+		if positive(l.max) and positive(l.n) then
+			budget = budget + l.n * l.max
+			local need = l.n - (ledger.bought[l.i] or 0)
+			if need > 0 then
+				list[#list + 1] = { kind = "deal", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, sell = l.sell }
+			end
+		end
+	end
+	Q.entries, Q.index, Q.budget, Q.spent = list, 1, budget, ledger.spent
+	setStatus(#list > 0 and string.format(ns.T("%d oggetti da comprare, al massimo %s in totale.", "%d items to buy, at most %s in total."), #list, ns.Money(budget))
+		or ns.T("Niente da comprare: crea un piano o cerca occasioni nell'app, poi esporta.", "Nothing to buy: make a plan or look for bargains in the app, then export."))
+end
+
+-- First unbound, plain (no random suffix) bag slot holding the item, and
+-- how many such units the bags hold.
+local function findInBags(itemID)
+	if not C_Container then return nil, 0 end
+	local total, first = 0, nil
+	for bag = 0, 5 do
+		for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
+			local info = C_Container.GetContainerItemInfo(bag, slot)
+			if info and info.itemID == itemID and not info.isBound and ns.VariantFromLink(info.hyperlink) == "" then
+				total = total + (info.stackCount or 1)
+				first = first or { bag = bag, slot = slot }
+			end
+		end
+	end
+	return first, total
+end
+Q.FindInBags = findInBags
+
+function Q.BuildPost()
+	Q.mode, Q.postWarning = "post", nil
+	if wrongHouse() then return end
+	local d = ns.AppData()
+	local list = {}
+	for _, l in ipairs(ns.Lists().posts or {}) do
+		local slot, count = findInBags(l.i)
+		local qty = math.min(positive(l.n) and l.n or count, count)
+		-- A malformed band is never posted.
+		local band = positive(l.min) and positive(l.normal) and positive(l.max) and l.min <= l.normal and l.normal <= l.max
+		if slot and qty > 0 and band then
+			list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name), need = qty, min = l.min, normal = l.normal, max = l.max }
+		end
+	end
+	Q.entries, Q.index = list, 1
+	setStatus(#list > 0 and string.format(ns.T("%d oggetti da pubblicare.", "%d items to post."), #list)
+		or ns.T("Niente da pubblicare: nessun oggetto della coda è nelle borse.", "Nothing to post: no queued item is in your bags."))
+end
+
+function Q.BuildCancel()
+	Q.mode, Q.scanAll = "cancel", false
+	local list = {}
+	local owned = C_AuctionHouse and C_AuctionHouse.GetOwnedAuctions and C_AuctionHouse.GetOwnedAuctions() or {}
+	for _, a in ipairs(owned) do
+		local id = a.itemKey and a.itemKey.itemID
+		-- status 1 = sold, waiting for the mail.
+		if id and a.status ~= 1 and a.buyoutAmount and a.buyoutAmount > 0 then
+			local qty = a.quantity or 1
+			list[#list + 1] = {
+				kind = "cancel", i = id, auctionID = a.auctionID, need = qty, itemKey = a.itemKey,
+				name = ns.Plain((C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or ("#" .. id)),
+				mine = ns.OwnUnitPrice(a.buyoutAmount, qty), buyout = a.buyoutAmount,
+			}
+		end
+	end
+	Q.entries, Q.index = list, 1
+	setStatus(#list > 0 and string.format(ns.T("%d aste attive: premi Controlla tutte.", "%d active auctions: press Check all."), #list)
+		or ns.T("Nessuna asta attiva in questa casa d'aste.", "No active auctions at this auction house."))
+end
+
+-- Our auctions arrived or changed (the client answers a query, a sale, a
+-- cancellation): the Undercut list follows, keeping what was checked.
+function Q.OnOwnedAuctions()
+	if Q.mode ~= "cancel" or Q.scanAll or Q.Busy() then return end
+	local checked = {}
+	for _, e in ipairs(Q.entries) do
+		if e.auctionID then checked[e.auctionID] = e end
+	end
+	local index = Q.index
+	Q.BuildCancel()
+	for _, e in ipairs(Q.entries) do
+		local old = checked[e.auctionID]
+		if old then e.results, e.competitor, e.undercut = old.results, old.competitor, old.undercut end
+	end
+	Q.index = math.max(1, math.min(index, #Q.entries))
+	if ns.OnQueueChanged then ns.OnQueueChanged() end
+end
+
+-- ------------------------------------------------------------- searching
+
+local function sorts()
+	if Enum and Enum.AuctionHouseSortOrder then
+		return { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } }
+	end
+	return {}
+end
+
+-- `force`: send even if the client still reports its message system busy
+-- (it is asked again after the wait, and a dropped query is retried).
+function Q.SearchCurrent(force)
+	local e = Q.Current()
+	if not e or not C_AuctionHouse then return false end
+	if not force and C_AuctionHouse.IsThrottledMessageSystemReady and not C_AuctionHouse.IsThrottledMessageSystemReady() then
+		-- Busy (another addon's scan, the game's own queries): wait for the
+		-- client to say it is ready, or two seconds, then go on by itself.
+		Q.waiting = true
+		setStatus(ns.T("La casa d'aste è occupata: riprendo da solo appena è pronta…", "The auction house is busy: resuming by itself as soon as it is ready…"))
+		if C_Timer and C_Timer.After then C_Timer.After(2, function() ns.Safe(Q.Resume) end) end
+		return true
+	end
+	Q.waiting = false
+	e.key = e.itemKey or (C_AuctionHouse.MakeItemKey and C_AuctionHouse.MakeItemKey(e.i)) or { itemID = e.i }
+	e.results = nil
+	C_AuctionHouse.SendSearchQuery(e.key, sorts(), true)
+	setStatus(string.format(ns.T("Cerco %s…", "Searching %s…"), tostring(e.name)))
+	return true
+end
+
+local function continueScan()
+	if not Q.scanAll then return end
+	for idx = Q.index + 1, #Q.entries do
+		if Q.entries[idx].results == nil then
+			Q.index = idx
+			if C_Timer and C_Timer.After then
+				C_Timer.After(0.25, function()
+					if not Q.SearchCurrent() then Q.scanAll = false end
+				end)
+			else
+				Q.SearchCurrent()
+			end
+			return
+		end
+	end
+	-- Done: keep only the undercut auctions, biggest gap first.
+	Q.scanAll = false
+	local undercut = {}
+	for _, e in ipairs(Q.entries) do
+		if e.undercut then undercut[#undercut + 1] = e end
+	end
+	table.sort(undercut, function(a, b) return (a.mine - a.competitor) > (b.mine - b.competitor) end)
+	Q.entries, Q.index = undercut, 1
+	if #undercut > 0 then
+		setStatus(string.format(ns.T("%d aste superate: annullale un clic alla volta, poi ripubblica.", "%d auctions undercut: cancel them one click at a time, then repost."), #undercut))
+		if ns.Alert then ns.Alert(string.format(ns.T("%d aste superate", "%d auctions undercut"), #undercut)) end
+	else
+		setStatus(ns.T("Tutte le tue aste sono le più economiche.", "All your auctions are the cheapest."))
+	end
+end
+
+-- Checks every own auction in a row. Searches are not restricted, so one
+-- click starts them all; cancelling stays one click per auction.
+function Q.CheckAll()
+	if Q.mode ~= "cancel" or #Q.entries == 0 then return false end
+	Q.scanAll = true
+	Q.index = 1
+	for _, e in ipairs(Q.entries) do e.results = nil end
+	local ok = Q.SearchCurrent()
+	if not ok then Q.scanAll = false end
+	return ok
+end
+
+-- Normalised result rows: { unit, qty, own, auctionID, buyout }
+local function analyse(e, rows)
+	table.sort(rows, function(a, b) return a.unit < b.unit end)
+	e.results = rows
+	local competitor
+	for _, r in ipairs(rows) do
+		if not r.own then competitor = r.unit break end
+	end
+	e.competitor = competitor
+	if e.kind == "shop" or e.kind == "deal" then
+		local units = 0
+		for _, r in ipairs(rows) do
+			if r.unit <= e.max and not r.own then units = units + r.qty end
+		end
+		e.available = units
+		setStatus(units > 0
+			and string.format(ns.T("%s: %d disponibili entro %s (minimo %s).", "%s: %d available within %s (lowest %s)."), e.name, units, ns.Money(e.max), ns.Money(competitor))
+			or string.format(ns.T("%s: niente sotto %s.", "%s: nothing under %s."), e.name, ns.Money(e.max)))
+	elseif e.kind == "post" then
+		local price = competitor and (competitor - 1) or e.normal
+		if price < e.min then
+			e.price = nil
+			setStatus(string.format(ns.T("%s: concorrenza a %s, sotto il tuo minimo %s. Meglio aspettare.", "%s: competition at %s, below your minimum %s. Better wait."), e.name, ns.Money(competitor), ns.Money(e.min)))
+			return
+		end
+		e.price = math.max(e.min, math.min(price, e.max))
+		local deposit = ""
+		if e.commodity and C_AuctionHouse.CalculateCommodityDeposit then
+			local dep = C_AuctionHouse.CalculateCommodityDeposit(e.i, Q.duration, e.need)
+			if dep then deposit = string.format(ns.T(" Deposito %s.", " Deposit %s."), ns.Money(dep)) end
+		end
+		setStatus(string.format(ns.T("%s: pubblica %d a %s.%s", "%s: post %d at %s.%s"), e.name, e.need, ns.Money(e.price), deposit))
+	elseif e.kind == "cancel" then
+		-- Your own price, as the search shows it: your auction's row for an
+		-- item, your units at the matching price for a commodity. It also
+		-- tells how this client reports owned stacks.
+		for _, r in ipairs(rows) do
+			if r.own and e.auctionID and r.auctionID == e.auctionID then e.mine = r.unit end
+		end
+		if e.buyout and (e.need or 1) > 1 then
+			local perUnit, perStack = e.buyout, math.floor(e.buyout / e.need)
+			for _, r in ipairs(rows) do
+				if r.own and r.unit == perUnit and r.unit ~= perStack then
+					e.mine, ns.db.ownPricePerUnit = perUnit, true
+				elseif r.own and r.unit == perStack and r.unit ~= perUnit then
+					e.mine, ns.db.ownPricePerUnit = perStack, false
+				end
+			end
+		end
+		e.undercut = competitor ~= nil and competitor < e.mine
+		if not Q.scanAll then
+			setStatus(e.undercut
+				and string.format(ns.T("%s: superata (%s contro il tuo %s).", "%s: undercut (%s vs your %s)."), e.name, ns.Money(competitor), ns.Money(e.mine))
+				or string.format(ns.T("%s: sei ancora il più economico.", "%s: you are still the cheapest."), e.name))
+		end
+		continueScan()
+	end
+end
+Q.Analyse = analyse
+
+function Q.OnCommodityResults(itemID)
+	local e = Q.Current()
+	if not e or e.i ~= itemID then return end
+	local rows = {}
+	for idx = 1, (C_AuctionHouse.GetNumCommoditySearchResults(itemID) or 0) do
+		local r = C_AuctionHouse.GetCommoditySearchResultInfo(itemID, idx)
+		if r and r.unitPrice then
+			local mine = r.numOwnerItems or 0
+			local others = (r.quantity or 0) - mine
+			if others > 0 then rows[#rows + 1] = { unit = r.unitPrice, qty = others, own = false } end
+			if mine > 0 then rows[#rows + 1] = { unit = r.unitPrice, qty = mine, own = true } end
+		end
+	end
+	e.commodity = true
+	analyse(e, rows)
+end
+
+function Q.OnItemResults(itemKey)
+	local e = Q.Current()
+	if not e or type(itemKey) ~= "table" or itemKey.itemID ~= e.i then return end
+	local rows = {}
+	for idx = 1, (C_AuctionHouse.GetNumItemSearchResults(itemKey) or 0) do
+		local r = C_AuctionHouse.GetItemSearchResultInfo(itemKey, idx)
+		if r and r.buyoutAmount and r.buyoutAmount > 0 then
+			local qty = r.quantity or 1
+			rows[#rows + 1] = { unit = math.floor(r.buyoutAmount / qty), qty = qty, own = r.containsOwnerItem == true, auctionID = r.auctionID, buyout = r.buyoutAmount }
+		end
+	end
+	e.commodity = false
+	analyse(e, rows)
+end
+
+-- --------------------------------------------------------------- actions
+-- Each function below makes at most one restricted call and runs only
+-- from the panel's click handler.
+
+local function overBudget(amount)
+	if Q.spent + amount > Q.budget then
+		setStatus(ns.T("Limite di spesa della sessione raggiunto: ricostruisci la lista per continuare.", "Session spending limit reached: rebuild the list to continue."))
+		return true
+	end
+	return false
+end
+
+local function nextListing(e)
+	for _, r in ipairs(e.results or {}) do
+		if not r.own and not r.bought and r.unit <= e.max and r.auctionID and r.qty <= e.need then return r end
+	end
+	return nil
+end
+
+function Q.BuyCurrent()
+	local e = Q.Current()
+	if not e or Q.pending then return false end
+	if e.commodity then
+		local qty = math.min(e.need, e.available or 0)
+		if qty <= 0 then setStatus(ns.T("Niente da comprare a questo prezzo.", "Nothing to buy at this price.")) return false end
+		if overBudget(qty * e.max) then return false end
+		-- What the cheapest units within the ceiling cost at search time:
+		-- the final price must not exceed it (beyond a small tolerance).
+		local expected, left = 0, qty
+		for _, r in ipairs(e.results or {}) do
+			if left <= 0 then break end
+			if not r.own and r.unit <= e.max then
+				local take = math.min(left, r.qty)
+				expected, left = expected + take * r.unit, left - take
+			end
+		end
+		Q.pending = { i = e.i, qty = qty, max = e.max, expected = expected, started = ns.Now() }
+		C_AuctionHouse.StartCommoditiesPurchase(e.i, qty)
+		setStatus(string.format(ns.T("Verifico il prezzo finale di %d…", "Checking the final price of %d…"), qty))
+		return true
+	end
+	local r = nextListing(e)
+	if not r then
+		setStatus(ns.T("Nessuna inserzione sotto il prezzo massimo.", "No listing under the price ceiling."))
+		return false
+	end
+	if overBudget(r.buyout) then return false end
+	Q.pending = { i = e.i, qty = r.qty, auctionID = r.auctionID, total = r.buyout, row = r, started = ns.Now() }
+	C_AuctionHouse.PlaceBid(r.auctionID, r.buyout)
+	setStatus(string.format(ns.T("Compro %s a %s…", "Buying %s at %s…"), e.name, ns.Money(r.buyout)))
+	return true
+end
+
+-- The game reports the final price of a commodity purchase before it is
+-- confirmed: confirming (another click) is offered only within the ceiling.
+function Q.OnCommodityPrice(unitPrice, totalPrice)
+	local p = Q.pending
+	if not p or p.auctionID then return end
+	local limit = math.floor((p.expected or 0) * 1.01) + p.qty
+	local tooHigh = type(unitPrice) ~= "number" or type(totalPrice) ~= "number"
+		or unitPrice > p.max or totalPrice > p.qty * p.max or totalPrice > limit
+	if tooHigh then
+		if C_AuctionHouse.CancelCommoditiesPurchase then C_AuctionHouse.CancelCommoditiesPurchase() end
+		Q.pending = nil
+		local e = Q.Current()
+		if e then e.results = nil end
+		setStatus(string.format(ns.T("Prezzo salito a %s, oltre il massimo %s: acquisto annullato.", "Price rose to %s, above the ceiling %s: purchase cancelled."), ns.Money(unitPrice or 0), ns.Money(p.max)))
+		return
+	end
+	p.total = totalPrice
+	p.awaitingConfirm = true
+	setStatus(string.format(ns.T("Conferma: %d a %s l'uno, totale %s.", "Confirm: %d at %s each, total %s."), p.qty, ns.Money(unitPrice), ns.Money(totalPrice or 0)))
+end
+
+function Q.ConfirmCurrent()
+	local p = Q.pending
+	if not (p and p.awaitingConfirm) then return false end
+	p.awaitingConfirm = false
+	C_AuctionHouse.ConfirmCommoditiesPurchase(p.i, p.qty)
+	return true
+end
+
+-- ------------------------------------------------------ purchase tracker
+-- Every purchase at the auction house goes into the ledger, whichever
+-- window made it: this panel, Auctionator or the game's own. The game's
+-- purchase functions are watched after they run (hooksecurefunc taints
+-- nothing); a purchase counts once the server confirms it.
+
+local watch = { auctions = {}, bids = {} }
+Q.watch = watch
+
+-- Auction id -> item, from any item search result the client receives.
+function Q.RememberAuctions(itemKey)
+	if type(itemKey) ~= "table" or not itemKey.itemID then return end
+	for idx = 1, (C_AuctionHouse.GetNumItemSearchResults(itemKey) or 0) do
+		local r = C_AuctionHouse.GetItemSearchResultInfo(itemKey, idx)
+		if r and r.auctionID then
+			watch.auctions[r.auctionID] = { i = itemKey.itemID, n = r.quantity or 1, buyout = r.buyoutAmount }
+		end
+		-- Gear on sale, suffix and all: its stats for the app's comparisons.
+		if r and r.itemLink and ns.LearnStats then ns.LearnStats(r.itemLink) end
+	end
+end
+
+local function hookAH(name, fn)
+	if hooksecurefunc and C_AuctionHouse and type(C_AuctionHouse[name]) == "function" then
+		hooksecurefunc(C_AuctionHouse, name, function(...) ns.Safe(fn, ...) end)
+		return true
+	end
+	return false
+end
+
+Q.tracking = hookAH("StartCommoditiesPurchase", function(itemID, quantity)
+	watch.commodity = { i = itemID, n = quantity }
+end)
+hookAH("ConfirmCommoditiesPurchase", function(itemID, quantity)
+	local c = watch.commodity
+	if c and c.i == itemID then
+		c.n, c.confirmed = quantity or c.n, true
+	end
+end)
+hookAH("PlaceBid", function(auctionID, amount)
+	local a = watch.auctions[auctionID]
+	-- A bid below the buyout is not a purchase yet.
+	if a and type(amount) == "number" and (not a.buyout or a.buyout == 0 or amount >= a.buyout) then
+		watch.bids[auctionID] = { i = a.i, n = a.n, s = amount }
+	end
+end)
+
+-- Returns true when the purchase went into the ledger.
+function Q.TrackCommodity(ok)
+	local c = watch.commodity
+	watch.commodity = nil
+	if ok and c and c.confirmed and c.i and c.n then
+		Q.Record(c.i, c.n, c.total or 0)
+		return true
+	end
+	return false
+end
+
+function Q.TrackAuction(auctionID)
+	local b = auctionID and watch.bids[auctionID]
+	if not b then return false end
+	watch.bids[auctionID] = nil
+	watch.auctions[auctionID] = nil
+	Q.Record(b.i, b.n, b.s)
+	return true
+end
+
+-- `recorded`: the tracker already put it in the ledger.
+function Q.OnPurchased(ok, recorded)
+	local p, e = Q.pending, Q.Current()
+	Q.pending = nil
+	if not p then return end
+	if ok then
+		if not recorded then Q.Record(p.i, p.qty, p.total or p.qty * (p.max or 0)) end
+		Q.spent = Q.Ledger().spent
+		if p.row then p.row.bought = true end
+		if e and e.i == p.i then
+			e.need = e.need - p.qty
+			if e.commodity then e.results = nil end
+			if e.need <= 0 then Q.Next() end
+		end
+		setStatus(string.format(ns.T("Comprati %d. Speso in questa sessione: %s di %s.", "Bought %d. Spent this session: %s of %s."), p.qty, ns.Money(Q.spent), ns.Money(Q.budget)))
+	else
+		if e then e.results = nil end
+		setStatus(ns.T("Acquisto non riuscito: qualcuno è stato più veloce. Cerca di nuovo.", "Purchase failed: someone was faster. Search again."))
+	end
+end
+
+function Q.PostCurrent()
+	local e = Q.Current()
+	if not e or not e.price then return false end
+	local slot, count = findInBags(e.i)
+	if not slot or not ItemLocation then
+		setStatus(ns.T("Oggetto non più nelle borse.", "Item no longer in your bags."))
+		Q.Next()
+		return false
+	end
+	local location = ItemLocation:CreateFromBagAndSlot(slot.bag, slot.slot)
+	local commodity = e.commodity
+	if C_AuctionHouse.GetItemCommodityStatus and Enum and Enum.ItemCommodityStatus then
+		local st = C_AuctionHouse.GetItemCommodityStatus(location)
+		if st == Enum.ItemCommodityStatus.Commodity then commodity = true elseif st == Enum.ItemCommodityStatus.Item then commodity = false end
+	end
+	local qty = 1
+	if commodity then
+		qty = math.min(e.need, count)
+		if C_AuctionHouse.GetAvailablePostCount then qty = math.min(qty, C_AuctionHouse.GetAvailablePostCount(location) or qty) end
+		Q.postWarning = { commodity = true, location = location, duration = Q.duration, qty = qty, price = e.price }
+		C_AuctionHouse.PostCommodity(location, Q.duration, qty, e.price)
+	else
+		Q.postWarning = { commodity = false, location = location, duration = Q.duration, qty = 1, price = e.price }
+		C_AuctionHouse.PostItem(location, Q.duration, 1, nil, e.price)
+	end
+	e.need = e.need - qty
+	setStatus(string.format(ns.T("Pubblicati %d × %s a %s.", "Posted %d × %s at %s."), qty, e.name, ns.Money(e.price)))
+	if e.need <= 0 then Q.Next() end
+	return true
+end
+
+-- The game may ask to confirm a post (for example a price far from the
+-- usual one): the panel then offers a Confirm click.
+function Q.OnPostWarning()
+	if Q.postWarning then
+		Q.postWarning.awaitingConfirm = true
+		setStatus(ns.T("Il gioco chiede di confermare la pubblicazione.", "The game asks to confirm the post."))
+	end
+end
+
+function Q.ConfirmPost()
+	local w = Q.postWarning
+	if not (w and w.awaitingConfirm) then return false end
+	Q.postWarning = nil
+	if w.commodity then
+		C_AuctionHouse.ConfirmPostCommodity(w.location, w.duration, w.qty, w.price)
+	else
+		C_AuctionHouse.ConfirmPostItem(w.location, w.duration, w.qty, nil, w.price)
+	end
+	return true
+end
+
+function Q.CancelCurrent()
+	local e = Q.Current()
+	if not e or not e.auctionID or not e.undercut then return false end
+	C_AuctionHouse.CancelAuction(e.auctionID)
+	e.cancelled = true
+	setStatus(string.format(ns.T("Annullata %s: torna per posta, poi ripubblicala dalla scheda Vendi.", "Cancelled %s: it comes back by mail, then repost it from the Sell tab."), e.name))
+	Q.Next()
+	return true
+end
+
+-- True while a purchase is in flight: skipping or switching lists would
+-- lose track of it, so the panel blocks them.
+-- The client is ready again (or the wait is over): repeat the search.
+function Q.Resume()
+	if not Q.waiting then return end
+	Q.waiting = false
+	Q.SearchCurrent(true)
+end
+
+function Q.Busy()
+	local p = Q.pending
+	if p and p.started and ns.Now() - p.started > 60 then
+		-- No answer from the server in a minute: give up on it.
+		Q.pending = nil
+		return false
+	end
+	return p ~= nil
+end
+
+function Q.Next()
+	if Q.Busy() then return end
+	if Q.index <= #Q.entries then Q.index = Q.index + 1 end
+	if ns.OnQueueChanged then ns.OnQueueChanged() end
+end
+
+-- ------------------------------------------------------ the main button
+
+-- The next step of the queue: its action ("search", "buy", "confirm",
+-- "post", "confirm-post", "cancel", "next", "wait" or "done").
+function Q.NextStep()
+	local e = Q.Current()
+	if Q.mode == "post" and Q.postWarning and Q.postWarning.awaitingConfirm then return "confirm-post" end
+	if not e then return "done" end
+	if Q.mode == "buy" then
+		if Q.pending then return Q.pending.awaitingConfirm and "confirm" or "wait" end
+		if e.results == nil then return "search" end
+		if e.commodity then return (e.available or 0) > 0 and "buy" or "next" end
+		return nextListing(e) and "buy" or "next"
+	elseif Q.mode == "post" then
+		if e.results == nil then return "search" end
+		return e.price and "post" or "next"
+	end
+	if Q.scanAll then return "wait" end
+	if e.results == nil then return "search" end
+	return e.undercut and "cancel" or "next"
+end
+
+-- Label of the main button and whether it is enabled.
+function Q.PrimaryLabel()
+	local step, e = Q.NextStep(), Q.Current()
+	if step == "done" then return ns.T("Fine", "Done"), false end
+	if step == "wait" then return ns.T("Attendi…", "Wait…"), false end
+	if step == "search" then return ns.T("Cerca", "Search"), true end
+	if step == "confirm" then return ns.T("Conferma acquisto", "Confirm purchase"), true end
+	if step == "confirm-post" then return ns.T("Conferma pubblicazione", "Confirm post"), true end
+	if step == "next" then return ns.T("Avanti", "Next"), true end
+	if step == "cancel" then return ns.T("Annulla asta", "Cancel auction"), true end
+	if step == "post" then return string.format(ns.T("Pubblica a %s", "Post at %s"), ns.Money(e.price)), true end
+	if e.commodity then return string.format(ns.T("Compra %d", "Buy %d"), math.min(e.need, e.available)), true end
+	return ns.T("Compra a ", "Buy at ") .. ns.Money(nextListing(e).buyout), true
+end
+
+-- Runs the next step. Called only from the button's OnClick: at most one
+-- restricted call per click.
+function Q.Primary()
+	local step = Q.NextStep()
+	if step == "search" then return Q.SearchCurrent() end
+	if step == "buy" then return Q.BuyCurrent() end
+	if step == "confirm" then return Q.ConfirmCurrent() end
+	if step == "post" then return Q.PostCurrent() end
+	if step == "confirm-post" then return Q.ConfirmPost() end
+	if step == "cancel" then return Q.CancelCurrent() end
+	if step == "next" then Q.Next() end
+	return false
+end
+
+-- ----------------------------------------------------------------- events
+
+ns.On("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, itemID) Q.OnCommodityResults(itemID) end)
+ns.On("ITEM_SEARCH_RESULTS_UPDATED", function(_, itemKey)
+	Q.RememberAuctions(itemKey)
+	Q.OnItemResults(itemKey)
+end)
+ns.On("ITEM_SEARCH_RESULTS_ADDED", function(_, itemKey) Q.RememberAuctions(itemKey) end)
+ns.On("COMMODITY_PRICE_UPDATED", function(_, unit, total)
+	if watch.commodity and type(total) == "number" then watch.commodity.total = total end
+	Q.OnCommodityPrice(unit, total)
+end)
+ns.On("COMMODITY_PURCHASE_SUCCEEDED", function() Q.OnPurchased(true, Q.TrackCommodity(true)) end)
+ns.On("COMMODITY_PURCHASE_FAILED", function()
+	Q.TrackCommodity(false)
+	Q.OnPurchased(false)
+end)
+ns.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function(_, auctionID) Q.OnPurchased(true, Q.TrackAuction(auctionID)) end)
+ns.On("AUCTION_HOUSE_SHOW_ERROR", function() if Q.pending then Q.OnPurchased(false) end end)
+ns.On("AUCTION_HOUSE_THROTTLED_SYSTEM_READY", function() ns.Safe(Q.Resume) end)
+-- A query the client dropped for being too fast: wait and send it again.
+ns.On("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", function()
+	if Q.Current() and Q.Current().results == nil then Q.waiting = true end
+end)
+ns.On("COMMODITY_PRICE_UNAVAILABLE", function()
+	watch.commodity = nil
+	if Q.pending and not Q.pending.auctionID then Q.OnPurchased(false) end
+end)
+ns.On("AUCTION_HOUSE_POST_WARNING", function() Q.OnPostWarning() end)
+ns.On("AUCTION_HOUSE_AUCTION_CREATED", function() Q.postWarning = nil end)
+ns.On("AUCTION_HOUSE_CLOSED", function()
+	-- A commodity purchase not yet confirmed is dropped with the window; a
+	-- bid already sent stays pending until the server answers.
+	if Q.pending and not Q.pending.auctionID and C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then
+		C_AuctionHouse.CancelCommoditiesPurchase()
+		Q.pending = nil
+	end
+	Q.postWarning, Q.scanAll = nil, false
+	-- Search results go with the window; bids sent stay until answered.
+	watch.auctions, watch.commodity = {}, nil
+end)

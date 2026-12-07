@@ -1,0 +1,374 @@
+//! The "terminal" read-outs of the home screen: profession cooldowns, gold
+//! earned today, the market's trend, and the price references of one item.
+
+use std::collections::HashSet;
+
+use serde::{Deserialize, Serialize};
+
+use capital_core::crafting::evaluate;
+use capital_core::ledger::EntryKind;
+use capital_core::market::{House, MarketKey};
+use capital_core::money::Copper;
+use capital_core::stats::PricePoint;
+use capital_core::{ItemId, Timestamp, DAY};
+
+use crate::analysis::{book_for, merged_recipes};
+use crate::{Engine, Result};
+
+/// Items with fewer sales a day are left out of the trend (too noisy).
+const TREND_MIN_SOLD: f64 = 3.0;
+/// ... and so are items with fewer units listed.
+const TREND_MIN_LISTED: u64 = 10;
+/// Moves beyond +200 % in a day are thin-market artefacts (the only cheap
+/// listing sold, a mis-post), not a trend: left out.
+const TREND_MAX_MOVE: f64 = 200.0;
+/// ... and so are falls beyond −90 %: a traded item does not lose nine
+/// tenths of its value in a day, a single listing at a wrong price does.
+const TREND_MAX_FALL: f64 = 90.0;
+/// Moves within ±3 % count as stable.
+const TREND_BAND: f64 = 3.0;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CooldownView {
+    pub character_id: String,
+    pub character: String,
+    pub spell_id: u32,
+    pub name: String,
+    pub cooldown_secs: Option<u32>,
+    /// When it is ready again; `None` when never seen on cooldown (it is
+    /// then assumed ready).
+    pub ready_at: Option<Timestamp>,
+    pub ready: bool,
+    /// Expected profit of one craft in the active market.
+    pub profit: Option<Copper>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct GoldToday {
+    /// Gold of all characters at the start of the day (as logged).
+    pub start: Copper,
+    pub now: Copper,
+    pub change: Copper,
+    /// Auction sales (net of the cut) and purchases recorded today.
+    pub sales: Copper,
+    pub purchases: Copper,
+    /// Characters whose gold was logged today or before.
+    pub characters: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TrendMover {
+    pub item_id: ItemId,
+    pub name: String,
+    pub change_24h: f64,
+    pub market_value: Copper,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MarketTrend {
+    pub rising: u32,
+    pub falling: u32,
+    pub stable: u32,
+    /// Median 24 h change of the liquid items, weighted by daily turnover,
+    /// percent.
+    pub index_change_24h: Option<f64>,
+    pub gainers: Vec<TrendMover>,
+    pub losers: Vec<TrendMover>,
+}
+
+/// One reference price of an item: `kind` is a stable key the front-end
+/// translates (`min`, `market`, `median_listed`, `median_24h`, `median_7d`,
+/// `house_alliance`, `house_horde`, `house_neutral`, `vendor_sell`,
+/// `vendor_buy`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PriceRef {
+    pub kind: String,
+    pub value: Copper,
+}
+
+/// Median of the values; `None` when empty.
+fn median(mut v: Vec<i64>) -> Option<i64> {
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_unstable();
+    let n = v.len();
+    Some(if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2 })
+}
+
+/// Weighted median of `(value, weight)` pairs.
+fn weighted_median(mut v: Vec<(f64, f64)>) -> Option<f64> {
+    v.retain(|(x, w)| x.is_finite() && w.is_finite() && *w > 0.0);
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let half = v.iter().map(|(_, w)| w).sum::<f64>() / 2.0;
+    let mut acc = 0.0;
+    for (x, w) in &v {
+        acc += w;
+        if acc >= half {
+            return Some(*x);
+        }
+    }
+    v.last().map(|(x, _)| *x)
+}
+
+/// 24 h change from a price series, percent: the median of the last day
+/// against the median of the day before, so one odd snapshot moves nothing.
+/// Without points the day before, the last one before it.
+pub(crate) fn change_from_series(pts: &[PricePoint], now: Timestamp) -> Option<f64> {
+    let last = median(pts.iter().filter(|p| p.at > now - DAY && p.at <= now).map(|p| p.price).collect())?;
+    let base = median(pts.iter().filter(|p| p.at > now - 2 * DAY && p.at <= now - DAY).map(|p| p.price).collect())
+        .or_else(|| pts.iter().rev().find(|p| p.at <= now - DAY).map(|p| p.price))?;
+    (base > 0).then(|| (last as f64 / base as f64 - 1.0) * 100.0)
+}
+
+/// Gold at `at` from a log `(time, copper)` sorted by time: the last point
+/// at or before it, else the first one after.
+fn money_at(log: &[(Timestamp, Copper)], at: Timestamp) -> Option<Copper> {
+    log.iter().rev().find(|(t, _)| *t <= at).or_else(|| log.first()).map(|(_, m)| *m)
+}
+
+impl Engine {
+    /// Recipes with a cooldown known by each character: ready ones first.
+    pub fn cooldowns(&self, market: &MarketKey, now: Timestamp) -> Result<Vec<CooldownView>> {
+        let settings = self.settings()?;
+        let db = self.db();
+        let recipes = merged_recipes(&db)?;
+        let book = book_for(&db, &settings, market)?;
+        let mut out = Vec::new();
+        for c in db.characters()? {
+            let known = c.known_recipe_set();
+            let mut seen: HashSet<u32> = HashSet::new();
+            for r in recipes.iter().filter(|r| r.has_cooldown() && r.is_known_by(&known)) {
+                let ready_at = std::iter::once(r.spell_id).chain(r.aliases.iter().copied()).find_map(|id| c.cooldowns.get(&id).copied());
+                seen.extend(std::iter::once(r.spell_id).chain(r.aliases.iter().copied()));
+                out.push(CooldownView {
+                    character_id: c.id.clone(),
+                    character: c.name.clone(),
+                    spell_id: r.spell_id,
+                    name: r.name.clone(),
+                    cooldown_secs: r.cooldown_secs,
+                    ready: ready_at.map(|t| t <= now).unwrap_or(true),
+                    ready_at,
+                    profit: book.as_ref().and_then(|(_, b)| evaluate(b, r, true, &settings.crafting)).map(|e| e.profit),
+                });
+            }
+            // Cooldowns the client reported for recipes missing from the
+            // catalogue.
+            for (id, at) in c.cooldowns.iter().filter(|(id, _)| !seen.contains(id)) {
+                out.push(CooldownView {
+                    character_id: c.id.clone(),
+                    character: c.name.clone(),
+                    spell_id: *id,
+                    name: format!("#{id}"),
+                    cooldown_secs: None,
+                    ready_at: Some(*at),
+                    ready: *at <= now,
+                    profit: None,
+                });
+            }
+        }
+        out.sort_by(|a, b| {
+            b.ready
+                .cmp(&a.ready)
+                .then_with(|| a.ready_at.unwrap_or(0).cmp(&b.ready_at.unwrap_or(0)))
+                .then_with(|| b.profit.unwrap_or(i64::MIN).cmp(&a.profit.unwrap_or(i64::MIN)))
+        });
+        Ok(out)
+    }
+
+    /// Gold earned since `day_start` (the front-end's local midnight).
+    pub fn gold_today(&self, day_start: Timestamp, now: Timestamp) -> Result<GoldToday> {
+        let db = self.db();
+        let mut g = GoldToday::default();
+        for c in db.characters()?.iter().filter(|c| !c.profile_only()) {
+            g.now += c.money;
+            let start = money_at(&c.money_log, day_start).unwrap_or(c.money);
+            g.start += start;
+            if !c.money_log.is_empty() {
+                g.characters += 1;
+            }
+        }
+        g.change = g.now - g.start;
+        for e in db.ledger(day_start, now)? {
+            match e.kind {
+                EntryKind::Sale => g.sales += e.amount,
+                EntryKind::Purchase => g.purchases += -e.amount,
+                _ => {}
+            }
+        }
+        Ok(g)
+    }
+
+    /// Gold of all characters over time (from the addon's money log), at
+    /// most `max_points` points, oldest first.
+    pub fn gold_history(&self, since: Timestamp, now: Timestamp, max_points: usize) -> Result<Vec<(Timestamp, Copper)>> {
+        let chars: Vec<_> = self.db().characters()?.into_iter().filter(|c| !c.profile_only()).collect();
+        let mut times: Vec<Timestamp> = chars.iter().flat_map(|c| c.money_log.iter().map(|(t, _)| *t)).filter(|t| *t >= since && *t <= now).collect();
+        if times.is_empty() {
+            return Ok(Vec::new());
+        }
+        times.push(now);
+        times.sort_unstable();
+        times.dedup();
+        let step = times.len().div_ceil(max_points.max(2));
+        let mut picked: Vec<Timestamp> = times.iter().step_by(step.max(1)).copied().collect();
+        if picked.last() != times.last() {
+            picked.push(*times.last().expect("not empty"));
+        }
+        Ok(picked
+            .into_iter()
+            .map(|t| {
+                let total = chars
+                    .iter()
+                    .map(|c| if t >= now { c.money } else { money_at(&c.money_log, t).unwrap_or(c.money) })
+                    .sum();
+                (t, total)
+            })
+            .collect())
+    }
+
+    /// How the liquid part of the market moved over 24 hours.
+    pub fn market_trend(&self, market: &MarketKey, now: Timestamp) -> Result<MarketTrend> {
+        let settings = self.settings()?;
+        let db = self.db();
+        let Some((_, book)) = book_for(&db, &settings, market)? else { return Ok(MarketTrend::default()) };
+        let series = db.market_value_series(market, now - 2 * DAY)?;
+        let mut t = MarketTrend::default();
+        let mut weighted = Vec::new();
+        let mut movers = Vec::new();
+        for q in book.quotes().filter(|q| q.is_base()) {
+            let sold = q.sold_per_day.unwrap_or(0.0);
+            if sold < TREND_MIN_SOLD || q.quantity < TREND_MIN_LISTED || q.market_value <= 0 {
+                continue;
+            }
+            // Our own market-value history first (robust); the source's
+            // figure (often the change of the minimum price) only without it.
+            let Some(change) = series.get(&q.item_id).and_then(|pts| change_from_series(pts, now)).or(q.change_24h) else { continue };
+            if !change.is_finite() || !(-TREND_MAX_FALL..=TREND_MAX_MOVE).contains(&change) {
+                continue;
+            }
+            match change {
+                c if c > TREND_BAND => t.rising += 1,
+                c if c < -TREND_BAND => t.falling += 1,
+                _ => t.stable += 1,
+            }
+            weighted.push((change, q.market_value as f64 * sold));
+            movers.push(TrendMover { item_id: q.item_id, name: book.name(q.item_id), change_24h: change, market_value: q.market_value });
+        }
+        t.index_change_24h = weighted_median(weighted);
+        movers.sort_by(|a, b| b.change_24h.total_cmp(&a.change_24h));
+        t.gainers = movers.iter().filter(|m| m.change_24h > TREND_BAND).take(5).cloned().collect();
+        t.losers = movers.iter().rev().filter(|m| m.change_24h < -TREND_BAND).take(5).cloned().collect();
+        Ok(t)
+    }
+
+    /// Every reference price of an item: the live book, recent medians,
+    /// the other auction houses of the same region and ruleset, vendors.
+    pub fn price_references(&self, market: &MarketKey, item_id: ItemId, now: Timestamp) -> Result<Vec<PriceRef>> {
+        let settings = self.settings()?;
+        let db = self.db();
+        let mut refs = Vec::new();
+        let mut push = |kind: &str, value: Option<Copper>| {
+            if let Some(v) = value.filter(|v| *v > 0) {
+                refs.push(PriceRef { kind: kind.into(), value: v });
+            }
+        };
+        if let Some((_, book)) = book_for(&db, &settings, market)? {
+            if let Some(q) = book.quote(item_id) {
+                push("min", Some(q.min_buyout));
+                push("market", Some(q.market_value));
+                push("median_listed", Some(q.median));
+            }
+        }
+        let history = db.history(market, item_id, now - 7 * DAY)?;
+        push("median_24h", median(history.iter().filter(|h| h.at > now - DAY).map(|h| h.market_value).collect()));
+        push("median_7d", median(history.iter().map(|h| h.market_value).collect()));
+        for house in House::ALL.into_iter().filter(|h| *h != market.house) {
+            let other = market.with_house(house);
+            let quote = db
+                .latest_snapshot(&other)?
+                .filter(|s| now - s.taken_at <= 2 * DAY)
+                .and_then(|s| s.quotes.into_iter().find(|q| q.item_id == item_id && q.is_base()));
+            push(&format!("house_{}", house.as_str()), quote.map(|q| q.market_value));
+        }
+        if let Some(item) = db.item(item_id)? {
+            push("vendor_sell", item.vendor_sell);
+            push("vendor_buy", item.vendor_buy);
+        }
+        Ok(refs)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    use capital_sources::http::MockClient;
+
+    #[test]
+    fn helpers() {
+        assert_eq!(median(vec![]), None);
+        assert_eq!(median(vec![5, 1, 3]), Some(3));
+        assert_eq!(median(vec![4, 1, 3, 2]), Some(2));
+        assert_eq!(weighted_median(vec![(1.0, 1.0), (10.0, 5.0), (-4.0, 1.0)]), Some(10.0));
+        assert_eq!(weighted_median(vec![(1.0, 0.0)]), None);
+        let log = [(100, 10), (200, 20), (300, 30)];
+        assert_eq!(money_at(&log, 250), Some(20));
+        assert_eq!(money_at(&log, 50), Some(10), "first point when the log starts later");
+        assert_eq!(money_at(&[], 50), None);
+        let pts = [PricePoint { at: 0, price: 100 }, PricePoint { at: DAY + 10, price: 110 }];
+        assert!((change_from_series(&pts, DAY + 20).unwrap() - 10.0).abs() < 1e-9);
+        assert_eq!(change_from_series(&pts, 3 * DAY), None, "stale");
+        // One odd snapshot on either day moves nothing.
+        let spiky = [
+            PricePoint { at: 10, price: 100 },
+            PricePoint { at: 20, price: 99_000 },
+            PricePoint { at: 30, price: 100 },
+            PricePoint { at: DAY + 40, price: 110 },
+            PricePoint { at: DAY + 50, price: 1 },
+            PricePoint { at: DAY + 60, price: 110 },
+        ];
+        assert!((change_from_series(&spiky, DAY + 70).unwrap() - 10.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn demo_read_outs() {
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        let now = 1_796_400_000;
+        e.seed_demo(now).unwrap();
+        let market = e.active_market().unwrap();
+
+        let cds = e.cooldowns(&market, now).unwrap();
+        assert!(!cds.is_empty(), "the demo knows a cooldown recipe");
+        assert!(cds.windows(2).all(|w| w[0].ready >= w[1].ready), "ready first");
+
+        // Gold: the demo character had less gold this morning.
+        let mut c = e.characters().unwrap().remove(0);
+        let day_start = now - 10 * 3_600;
+        c.money_log = vec![(day_start - 3_600, c.money - 50_000), (now - 60, c.money)];
+        e.db().upsert_character(&c).unwrap();
+        let g = e.gold_today(day_start, now).unwrap();
+        assert_eq!(g.change, 50_000);
+        assert_eq!(g.characters, 1);
+        let h = e.gold_history(now - 7 * DAY, now, 100).unwrap();
+        assert_eq!(h.first().unwrap().1, c.money - 50_000);
+        assert_eq!(h.last().unwrap(), &(now, c.money));
+
+        let t = e.market_trend(&market, now).unwrap();
+        assert!(t.rising + t.falling + t.stable > 0, "{t:?}");
+        assert!(t.gainers.iter().all(|m| m.change_24h > TREND_BAND));
+        assert!(t.losers.iter().all(|m| m.change_24h < -TREND_BAND));
+        assert!(t.gainers.iter().all(|m| m.change_24h <= TREND_MAX_MOVE));
+        assert!(t.losers.iter().all(|m| m.change_24h >= -TREND_MAX_FALL));
+
+        let item = e.market_table(&market, "", crate::MarketSort::Turnover, 1, now).unwrap().rows[0].item_id;
+        let refs = e.price_references(&market, item, now).unwrap();
+        let kinds: Vec<&str> = refs.iter().map(|r| r.kind.as_str()).collect();
+        assert!(kinds.contains(&"min") && kinds.contains(&"market") && kinds.contains(&"median_7d"), "{kinds:?}");
+        assert!(kinds.iter().any(|k| k.starts_with("house_")), "the demo has the other faction's house: {kinds:?}");
+    }
+}

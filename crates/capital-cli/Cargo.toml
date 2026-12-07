@@ -1,0 +1,19 @@
+[package]
+name = "capital-cli"
+description = "Azeroth Capital command-line interface: the full engine without the GUI (development, diagnostics, Linux)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "capital"
+path = "src/main.rs"
+
+[dependencies]
+capital-core.workspace = true
+capital-engine.workspace = true
+capital-sources.workspace = true
+clap.workspace = true

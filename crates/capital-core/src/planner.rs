@@ -1,0 +1,369 @@
+//! Production planner: how to spend a limited budget across recipes.
+//!
+//! The planner allocates crafts one at a time to the recipe with the best
+//! *marginal* return on cash, so budget, owned reagents and order-book depth
+//! are shared between recipes instead of being counted once per recipe.
+//!
+//! Two effects make each extra craft less attractive, which keeps the plan
+//! realistic:
+//! * **Price impact on the output**: every unit we add to the market lowers
+//!   the price we can expect. We model it as a linear decay of the sale
+//!   price, reaching `impact_at_cap` when we reach our demand cap.
+//! * **Walking the reagent book**: buying more reagents costs more per unit
+//!   when depth is known.
+//!
+//! Owned reagents are consumed first and are valued at their opportunity
+//! cost (what we would get by selling them), so the plan never pretends
+//! they are free; but they don't consume cash.
+
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
+
+use crate::crafting::CraftEvaluation;
+use crate::money::Copper;
+use crate::pricing::PriceBook;
+use crate::recipe::Recipe;
+use crate::ItemId;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlannerParams {
+    /// Cash the player is willing to spend.
+    pub budget: Copper,
+    /// Fraction of the budget always kept in reserve (0.25 = 25 %).
+    pub reserve: f64,
+    /// Planning horizon in days: how much of the daily volume we target.
+    pub horizon_days: f64,
+    /// Maximum share of the product's daily volume we plan to supply.
+    pub max_market_share: f64,
+    /// Hard cap on crafts per recipe.
+    pub max_crafts_per_recipe: u32,
+    /// Price decay at the demand cap (0.10 = −10 %).
+    pub impact_at_cap: f64,
+    /// Minimum expected profit per craft to consider a recipe.
+    pub min_profit: Copper,
+    /// Only plan recipes the character knows.
+    pub known_only: bool,
+}
+
+impl Default for PlannerParams {
+    fn default() -> Self {
+        PlannerParams {
+            budget: 0,
+            reserve: 0.25,
+            horizon_days: 1.0,
+            max_market_share: 0.10,
+            max_crafts_per_recipe: 50,
+            impact_at_cap: 0.10,
+            min_profit: 1,
+            known_only: true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlannedCraft {
+    pub spell_id: u32,
+    pub name: String,
+    pub product_id: ItemId,
+    pub product_name: String,
+    pub crafts: u32,
+    /// Cash spent on reagents for these crafts.
+    pub cash: Copper,
+    /// Expected profit including price impact and opportunity cost of owned
+    /// reagents.
+    pub expected_profit: Copper,
+    /// Expected units produced.
+    pub units: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ShoppingLine {
+    pub item_id: ItemId,
+    pub name: String,
+    pub quantity: u64,
+    pub cost: Copper,
+    pub from_vendor: bool,
+    /// The planned crafts this purchase is for, the biggest share first.
+    #[serde(default)]
+    pub used_for: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ProductionPlan {
+    pub crafts: Vec<PlannedCraft>,
+    pub shopping: Vec<ShoppingLine>,
+    /// Owned reagents the plan consumes.
+    pub from_stock: Vec<(ItemId, u64)>,
+    pub cash_needed: Copper,
+    pub cash_available: Copper,
+    pub expected_profit: Copper,
+    /// Human-readable reasons why some candidates were excluded.
+    pub notes: Vec<String>,
+    /// Recipes left out because their product has no sales volume data.
+    #[serde(default)]
+    pub no_volume: Vec<String>,
+    /// Recipes left out because demand allows not even one craft.
+    #[serde(default)]
+    pub low_demand: Vec<String>,
+}
+
+/// Builds a plan from the evaluations produced by
+/// [`crate::crafting::evaluate_all`].
+pub fn plan(
+    book: &PriceBook,
+    recipes: &[Recipe],
+    evaluations: &[CraftEvaluation],
+    stock: &BTreeMap<ItemId, u64>,
+    params: &PlannerParams,
+) -> ProductionPlan {
+    let reserve = if params.reserve.is_finite() { params.reserve.clamp(0.0, 0.95) } else { 0.25 };
+    let cash_available = ((params.budget.max(0) as f64) * (1.0 - reserve)).floor() as Copper;
+    let recipes_by_spell: HashMap<u32, &Recipe> = recipes.iter().map(|r| (r.spell_id, r)).collect();
+    let mut notes = Vec::new();
+    let mut no_volume = Vec::new();
+    let mut low_demand = Vec::new();
+
+    struct Candidate<'a> {
+        eval: &'a CraftEvaluation,
+        recipe: &'a Recipe,
+        cap: u32,
+        done: u32,
+        cash: Copper,
+        profit: Copper,
+    }
+
+    let mut candidates: Vec<Candidate> = Vec::new();
+    for e in evaluations {
+        if !e.complete || e.profit < params.min_profit {
+            continue;
+        }
+        if params.known_only && !e.known {
+            continue;
+        }
+        let Some(recipe) = recipes_by_spell.get(&e.spell_id) else { continue };
+        let Some(sold) = e.sold_per_day.filter(|s| *s > 0.0) else {
+            notes.push(format!("{}: no sales volume data, excluded", e.name));
+            no_volume.push(e.name.clone());
+            continue;
+        };
+        let share = params.max_market_share.clamp(0.0, 1.0);
+        let mut cap = (sold * share * params.horizon_days.max(0.0) / e.expected_yield.max(1e-9)).floor() as u32;
+        // A recipe on a cooldown is crafted once, then waits (an hour for
+        // Iron to Gold, days for Arcanite): a plan is what to do now.
+        if recipe.has_cooldown() {
+            cap = cap.min(1);
+        }
+        cap = cap.min(params.max_crafts_per_recipe);
+        if cap == 0 {
+            notes.push(format!("{}: demand too low for even one craft at the chosen market share", e.name));
+            low_demand.push(e.name.clone());
+            continue;
+        }
+        candidates.push(Candidate { eval: e, recipe, cap, done: 0, cash: 0, profit: 0 });
+    }
+
+    let mut stock = stock.clone();
+    let mut bought: BTreeMap<ItemId, u64> = BTreeMap::new();
+    let mut used_stock: BTreeMap<ItemId, u64> = BTreeMap::new();
+    // Units bought for each candidate: what each purchase is for.
+    let mut bought_for: BTreeMap<ItemId, BTreeMap<usize, u64>> = BTreeMap::new();
+    let mut cash_left = cash_available;
+
+    // Marginal cost of the next craft of a candidate, given current state.
+    let marginal = |c: &Candidate, stock: &BTreeMap<ItemId, u64>, bought: &BTreeMap<ItemId, u64>| -> Option<(Copper, Copper, Vec<(ItemId, u64, u64)>)> {
+        let mut cash: Copper = 0;
+        let mut opportunity: Copper = 0;
+        let mut usage = Vec::new(); // (item, from_stock, to_buy)
+        for r in c.recipe.normalized_reagents() {
+            let need = r.quantity as u64;
+            let have = stock.get(&r.item_id).copied().unwrap_or(0);
+            let from_stock = need.min(have);
+            let to_buy = need - from_stock;
+            if from_stock > 0 {
+                let v = book.opportunity_value(r.item_id)?;
+                opportunity = opportunity.saturating_add(v.saturating_mul(from_stock as Copper));
+            }
+            if to_buy > 0 {
+                let already = bought.get(&r.item_id).copied().unwrap_or(0);
+                let before = book.acquire(r.item_id, already)?.total;
+                let after = book.acquire(r.item_id, already + to_buy)?.total;
+                cash = cash.saturating_add(after - before);
+            }
+            usage.push((r.item_id, from_stock, to_buy));
+        }
+        Some((cash, opportunity, usage))
+    };
+
+    loop {
+        let mut best: Option<(usize, f64, Copper, Copper, Vec<(ItemId, u64, u64)>)> = None;
+        for (idx, c) in candidates.iter().enumerate() {
+            if c.done >= c.cap {
+                continue;
+            }
+            let Some((cash, opportunity, usage)) = marginal(c, &stock, &bought) else { continue };
+            if cash > cash_left {
+                continue;
+            }
+            // Price impact: the k-th craft sells at a price reduced linearly.
+            let progress = (c.done as f64 + 0.5) / c.cap as f64;
+            let impact = 1.0 - params.impact_at_cap.clamp(0.0, 0.9) * progress;
+            let revenue = (c.eval.revenue_net as f64 * impact).round() as Copper;
+            let profit = revenue - cash - opportunity;
+            if profit < params.min_profit {
+                continue;
+            }
+            // Rank by profit per copper of total economic cost (cash +
+            // opportunity), so stock-backed crafts are not treated as free.
+            let cost = (cash + opportunity).max(1) as f64;
+            let ratio = profit as f64 / cost;
+            if best.as_ref().map(|b| ratio > b.1).unwrap_or(true) {
+                best = Some((idx, ratio, cash, profit, usage));
+            }
+        }
+        let Some((idx, _, cash, profit, usage)) = best else { break };
+        for (item, from_stock, to_buy) in usage {
+            if from_stock > 0 {
+                *stock.get_mut(&item).expect("item in stock") -= from_stock;
+                *used_stock.entry(item).or_default() += from_stock;
+            }
+            if to_buy > 0 {
+                *bought.entry(item).or_default() += to_buy;
+                *bought_for.entry(item).or_default().entry(idx).or_default() += to_buy;
+            }
+        }
+        cash_left -= cash;
+        let c = &mut candidates[idx];
+        c.done += 1;
+        c.cash += cash;
+        c.profit += profit;
+    }
+
+    let crafts: Vec<PlannedCraft> = candidates
+        .iter()
+        .filter(|c| c.done > 0)
+        .map(|c| PlannedCraft {
+            spell_id: c.eval.spell_id,
+            name: c.eval.name.clone(),
+            product_id: c.eval.product_id,
+            product_name: c.eval.product_name.clone(),
+            crafts: c.done,
+            cash: c.cash,
+            expected_profit: c.profit,
+            units: c.eval.expected_yield * c.done as f64,
+        })
+        .collect();
+
+    let shopping: Vec<ShoppingLine> = bought
+        .iter()
+        .filter_map(|(item, qty)| {
+            let a = book.acquire(*item, *qty)?;
+            let mut uses: Vec<(usize, u64)> = bought_for.get(item).map(|m| m.iter().map(|(i, n)| (*i, *n)).collect()).unwrap_or_default();
+            uses.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+            Some(ShoppingLine {
+                item_id: *item,
+                name: book.name(*item),
+                quantity: *qty,
+                cost: a.total,
+                from_vendor: a.source == crate::pricing::PriceSource::Vendor,
+                used_for: uses.into_iter().map(|(i, _)| candidates[i].eval.name.clone()).collect(),
+            })
+        })
+        .collect();
+
+    let cash_needed = shopping.iter().map(|s| s.cost).sum();
+    let expected_profit = crafts.iter().map(|c| c.expected_profit).sum();
+    if crafts.is_empty() && notes.is_empty() {
+        notes.push("No profitable, known recipe fits the budget with the current prices.".into());
+    }
+    ProductionPlan {
+        crafts,
+        shopping,
+        from_stock: used_stock.into_iter().collect(),
+        cash_needed,
+        cash_available,
+        expected_profit,
+        notes,
+        no_volume,
+        low_demand,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::crafting::fixtures::*;
+    use crate::crafting::{evaluate_all, CraftingParams};
+    use std::collections::HashSet;
+
+    #[test]
+    fn cooldown_recipes_are_planned_once() {
+        let book = demo_book();
+        let mut recipe = elixir_recipe();
+        recipe.cooldown_secs = Some(3_600);
+        let recipes = vec![recipe];
+        let known: HashSet<u32> = [11].into_iter().collect();
+        let evals = evaluate_all(&book, &recipes, &known, &CraftingParams::default());
+        let p = plan(&book, &recipes, &evals, &BTreeMap::new(), &PlannerParams { budget: 10_000_000, ..Default::default() });
+        assert!(p.crafts.iter().all(|c| c.crafts <= 1), "{:?}", p.crafts);
+    }
+
+    fn run(budget: Copper, stock: &[(ItemId, u64)], tweak: impl Fn(&mut PlannerParams)) -> ProductionPlan {
+        let book = demo_book();
+        let recipes = vec![elixir_recipe()];
+        let known: HashSet<u32> = [11].into_iter().collect();
+        let evals = evaluate_all(&book, &recipes, &known, &CraftingParams::default());
+        let mut p = PlannerParams { budget, ..Default::default() };
+        tweak(&mut p);
+        plan(&book, &recipes, &evals, &stock.iter().copied().collect(), &p)
+    }
+
+    #[test]
+    fn respects_budget_and_reserve() {
+        let p = run(10_000, &[], |_| {});
+        assert_eq!(p.cash_available, 7_500);
+        assert!(p.cash_needed <= 7_500, "{}", p.cash_needed);
+        assert_eq!(p.crafts.len(), 1);
+        // 460 per craft → 16 crafts fit in 7 500
+        assert_eq!(p.crafts[0].crafts, 16);
+        assert_eq!(p.cash_needed, 16 * 460);
+        let herbs = p.shopping.iter().find(|s| s.item_id == 1).unwrap();
+        assert_eq!(herbs.quantity, 32);
+        assert_eq!(herbs.used_for, vec![p.crafts[0].name.clone()], "each purchase says what it is for");
+    }
+
+    #[test]
+    fn respects_demand_cap() {
+        // 400 sold/day × 10 % = 40 crafts max over one day.
+        let p = run(10_000_000, &[], |_| {});
+        assert_eq!(p.crafts[0].crafts, 40);
+        let p = run(10_000_000, &[], |p| p.max_crafts_per_recipe = 5);
+        assert_eq!(p.crafts[0].crafts, 5);
+    }
+
+    #[test]
+    fn uses_stock_first_without_spending_cash() {
+        let p = run(0, &[(1, 4), (2, 2)], |_| {});
+        assert_eq!(p.crafts[0].crafts, 2, "two crafts from stock, no cash");
+        assert_eq!(p.cash_needed, 0);
+        assert_eq!(p.from_stock, vec![(1, 4), (2, 2)]);
+    }
+
+    #[test]
+    fn unknown_recipes_excluded_by_default() {
+        let book = demo_book();
+        let recipes = vec![elixir_recipe()];
+        let evals = evaluate_all(&book, &recipes, &HashSet::new(), &CraftingParams::default());
+        let p = plan(&book, &recipes, &evals, &BTreeMap::new(), &PlannerParams { budget: 100_000, ..Default::default() });
+        assert!(p.crafts.is_empty());
+        assert!(!p.notes.is_empty());
+    }
+
+    #[test]
+    fn price_impact_reduces_marginal_profit() {
+        let p = run(10_000_000, &[], |_| {});
+        let c = &p.crafts[0];
+        let base = demo_book();
+        let evals = evaluate_all(&base, &[elixir_recipe()], &[11].into_iter().collect(), &CraftingParams::default());
+        assert!(c.expected_profit < evals[0].profit * c.crafts as Copper);
+    }
+}

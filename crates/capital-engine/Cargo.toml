@@ -1,0 +1,22 @@
+[package]
+name = "capital-engine"
+description = "Azeroth Capital application engine: orchestrates store, sources and analytics behind a platform-neutral API."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+capital-core.workspace = true
+capital-savedvars.workspace = true
+capital-store.workspace = true
+capital-sources.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+getrandom.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]

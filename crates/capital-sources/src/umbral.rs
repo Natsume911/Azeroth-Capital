@@ -1,0 +1,376 @@
+//! Umbral Market (https://umbralmarket.com/forever): free hourly prices for
+//! every WoW Forever auction house, read from Blizzard's API.
+//!
+//! Terms (summarised from https://umbralmarket.com/forever/developers#terms,
+//! the `terms` link in the API's answers): free for hobby and commercial use
+//! provided that a visible "Data by Umbral Market" link is shown
+//! wherever prices appear, item names link to the item's Umbral page, the
+//! client asks at most once per house per hour, sends a User-Agent naming
+//! the tool, and never re-sells or re-publishes the data as a feed. The
+//! `sold_per_day`, `sale_rate` and `avg_sale` fields are TradeSkillMaster
+//! region data passed through: credit TSM as well when showing them.
+
+use serde::Deserialize;
+use serde_json::Value;
+
+use capital_core::auctions::{MarketSnapshot, PriceQuote, SourceKind};
+use capital_core::item::{ItemInfo, Quality};
+use capital_core::market::{House, MarketKey};
+use capital_core::recipe::{known_cooldown, Reagent, Recipe};
+use capital_core::{ItemId, Timestamp};
+
+use crate::houses::HouseMap;
+use crate::http::{HttpClient, HttpRequest, HttpResponse};
+use crate::{check_url, FetchedMarket, FetchedRecipes, MarketFetch, Result, SourceError};
+
+const SERVICE: &str = "Umbral Market";
+pub const BASE: &str = "https://umbralmarket.com/api/forever/v1";
+pub const HOME: &str = "https://umbralmarket.com/forever";
+
+/// Page of an item on Umbral (attribution requires linking item names).
+pub fn item_url(id: ItemId) -> String {
+    format!("{HOME}/item/{id}")
+}
+
+/// One day of history for one item.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DailyPoint {
+    pub item_id: ItemId,
+    pub at: Timestamp,
+    pub min_buyout: i64,
+    pub market_value: i64,
+    pub quantity: u64,
+}
+
+pub struct Umbral<'a> {
+    http: &'a dyn HttpClient,
+}
+
+impl<'a> Umbral<'a> {
+    pub fn new(http: &'a dyn HttpClient) -> Self {
+        Umbral { http }
+    }
+
+    fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<HttpResponse> {
+        let url = format!("{BASE}{path}");
+        check_url(&url)?;
+        let resp = self.http.send(&HttpRequest::get(url).query(query).header("Accept-Encoding", "gzip"))?;
+        match resp.status {
+            200 => Ok(resp),
+            429 => Err(SourceError::RateLimited {
+                service: SERVICE,
+                retry_after_secs: resp.header("retry-after").and_then(|v| v.trim().parse().ok()).unwrap_or(60),
+            }),
+            s => Err(SourceError::Status { service: SERVICE, status: s, what: path.to_string() }),
+        }
+    }
+
+    /// Every price of one auction house.
+    pub fn fetch_market(&self, market: &MarketKey, houses: &HouseMap) -> Result<MarketFetch> {
+        let set = houses
+            .get(&market.ruleset)
+            .map(|r| r.umbral_set.clone())
+            .ok_or_else(|| SourceError::Unsupported(format!("Umbral set unknown for ruleset `{}`", market.ruleset)))?;
+        let resp = self.get("/items", &[("region", market.region.as_str()), ("set", &set), ("faction", faction_param(market.house))])?;
+        let (snapshot, items, suffixes) = parse_items(&resp.body, market)?;
+        Ok(MarketFetch::Fetched(Box::new(FetchedMarket { snapshot, items, raw: None, validators: Vec::new(), suffixes })))
+    }
+
+    /// The recipe catalogue of every profession.
+    pub fn fetch_recipes(&self) -> Result<FetchedRecipes> {
+        let resp = self.get("/recipes", &[])?;
+        parse_recipes(&resp.body)
+    }
+
+    /// Daily history (up to ~90 days) of every item of one house: used to
+    /// bootstrap charts and forecasts on first launch.
+    pub fn fetch_history(&self, market: &MarketKey, houses: &HouseMap) -> Result<Vec<DailyPoint>> {
+        let house = houses
+            .get(&market.ruleset)
+            .map(|r| r.house_id(market.house))
+            .ok_or_else(|| SourceError::Unsupported(format!("no house known for ruleset `{}`", market.ruleset)))?;
+        let resp = self.get("/history", &[("region", market.region.as_str()), ("house", &house.to_string())])?;
+        parse_history(&resp.body)
+    }
+}
+
+fn faction_param(house: House) -> &'static str {
+    match house {
+        House::Alliance => "alliance",
+        House::Horde => "horde",
+        House::Neutral => "blackwater",
+    }
+}
+
+fn schema(detail: impl Into<String>) -> SourceError {
+    SourceError::Schema { service: SERVICE, detail: detail.into() }
+}
+
+/// Parses `/items`. Rows are positional, described by `fields`, so the
+/// parser locates columns by name and tolerates new or missing ones.
+/// Also returns the names of random suffixes by variant key.
+#[allow(clippy::type_complexity)]
+pub fn parse_items(body: &[u8], market: &MarketKey) -> Result<(MarketSnapshot, Vec<ItemInfo>, Vec<(String, String)>)> {
+    #[derive(Deserialize)]
+    struct Doc {
+        region: String,
+        faction: String,
+        ts: i64,
+        fields: Vec<String>,
+        rows: Vec<Vec<Value>>,
+    }
+    let doc: Doc = serde_json::from_slice(body).map_err(|e| schema(format!("items: {e}")))?;
+    if !doc.region.eq_ignore_ascii_case(market.region.as_str()) || !doc.faction.eq_ignore_ascii_case(faction_param(market.house)) {
+        return Err(schema(format!("asked for {} but received {}/{}", market, doc.region, doc.faction)));
+    }
+    if doc.ts <= 0 {
+        return Err(schema("missing timestamp"));
+    }
+    let col = |name: &str| doc.fields.iter().position(|f| f == name);
+    let (Some(c_id), Some(c_min)) = (col("id"), col("minp")) else {
+        return Err(schema("required columns id/minp missing"));
+    };
+    let c = |n: &str| col(n);
+    let (c_bkey, c_name, c_q, c_icon, c_ilvl, c_req) = (c("bkey"), c("name"), c("q"), c("icon"), c("ilvl"), c("req"));
+    let (c_cls, c_sub, c_inv, c_sfx) = (c("cls"), c("sub"), c("inv"), c("sfx"));
+    let mut described = std::collections::HashSet::new();
+    let mut suffixes: Vec<(String, String)> = Vec::new();
+    let (c_mkt, c_med, c_qty, c_n, c_chg, c_sold) = (c("mkt"), c("med"), c("qty"), c("n"), c("chg24"), c("sold_per_day"));
+
+    let mut quotes = Vec::with_capacity(doc.rows.len());
+    let mut items = Vec::new();
+    for row in &doc.rows {
+        let get = |i: Option<usize>| i.and_then(|i| row.get(i));
+        let int = |i: Option<usize>| get(i).and_then(Value::as_i64);
+        let Some(id) = int(Some(c_id)).and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0) else { continue };
+        let Some(min) = int(Some(c_min)).filter(|v| *v > 0 && *v < 1_000_000_000_000) else { continue };
+        let variant = get(c_bkey).and_then(Value::as_str).filter(|s| !s.is_empty()).map(|s| format!("u:{s}")).unwrap_or_default();
+        let market_value = int(c_mkt).filter(|v| *v > 0).unwrap_or(min);
+        quotes.push(PriceQuote {
+            item_id: id,
+            variant: variant.clone(),
+            min_buyout: min,
+            market_value,
+            median: int(c_med).filter(|v| *v > 0).unwrap_or(market_value),
+            quantity: int(c_qty).unwrap_or(0).max(0) as u64,
+            auctions: int(c_n).unwrap_or(0).clamp(0, u32::MAX as i64) as u32,
+            sold_per_day: get(c_sold).and_then(Value::as_f64).filter(|v| v.is_finite() && *v >= 0.0),
+            change_24h: get(c_chg).and_then(Value::as_f64).filter(|v| v.is_finite()),
+            depth: Vec::new(),
+        });
+        if let Some(sfx) = get(c_sfx).and_then(Value::as_str).filter(|s| !s.is_empty() && s.len() <= 64) {
+            if !variant.is_empty() && suffixes.len() < 5_000 {
+                suffixes.push((variant.clone(), sfx.to_string()));
+            }
+        }
+        // The item itself, once: from any of its rows (an item can be on
+        // sale only with random suffixes).
+        if described.insert(id) {
+            if let Some(name) = get(c_name).and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                let mut info = ItemInfo::named(id, name);
+                info.quality = int(c_q).and_then(|q| u8::try_from(q).ok()).and_then(Quality::from_index);
+                info.icon = get(c_icon).and_then(Value::as_str).filter(|s| is_safe_icon(s)).map(str::to_string);
+                info.item_level = int(c_ilvl).and_then(|v| u32::try_from(v).ok());
+                info.required_level = int(c_req).and_then(|v| u32::try_from(v).ok());
+                let (class, sub) = capital_core::item::class_names(int(c_cls), int(c_sub));
+                info.class_name = class.map(str::to_string);
+                info.subclass_name = sub.map(str::to_string);
+                info.equip_slot = int(c_inv).and_then(capital_core::item::inventory_type).map(str::to_string);
+                items.push(info);
+            }
+        }
+    }
+    if quotes.is_empty() {
+        return Err(schema("no usable price rows"));
+    }
+    suffixes.sort();
+    suffixes.dedup();
+    Ok((MarketSnapshot { market: market.clone(), source: SourceKind::Umbral, taken_at: doc.ts, quotes }, items, suffixes))
+}
+
+/// Icon names are file names (`inv_misc_herb_16`): anything else is
+/// rejected so the UI never builds a URL from untrusted text.
+fn is_safe_icon(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 96 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+pub fn parse_recipes(body: &[u8]) -> Result<FetchedRecipes> {
+    let v: Value = serde_json::from_slice(body).map_err(|e| schema(format!("recipes: {e}")))?;
+    let rows = v["recipes"].as_array().ok_or_else(|| schema("`recipes` missing"))?;
+    let mut recipes = Vec::with_capacity(rows.len());
+    for r in rows {
+        let num = |k: &str| r.get(k).and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok());
+        let Some(id) = num("recipe").or_else(|| num("spell")).filter(|v| *v > 0) else { continue };
+        let Some(product) = num("product").filter(|v| *v > 0) else { continue };
+        let name = r.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
+        let reagents: Vec<Reagent> = r
+            .get("reagents")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| {
+                        let pair = x.as_array()?;
+                        Some(Reagent {
+                            item_id: u32::try_from(pair.first()?.as_u64()?).ok()?,
+                            quantity: u32::try_from(pair.get(1)?.as_u64()?).ok()?,
+                        })
+                    })
+                    .filter(|g| g.item_id > 0 && g.quantity > 0)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if reagents.is_empty() {
+            continue;
+        }
+        let qty = num("qty").unwrap_or(1).max(1);
+        let profession = r
+            .get("profession")
+            .and_then(Value::as_str)
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_else(|| "unknown".to_string());
+        recipes.push(Recipe {
+            spell_id: id,
+            cooldown_secs: known_cooldown(&name),
+            aliases: Vec::new(),
+            name,
+            profession,
+            product_id: product,
+            yield_min: num("qty_min").unwrap_or(qty),
+            yield_max: num("qty_max").unwrap_or(qty),
+            reagents,
+            recipe_item_id: num("recipe_item"),
+            taught_by: Vec::new(),
+            skill_required: num("skill").or_else(|| num("skill_req")).or_else(|| num("learn")),
+        });
+    }
+    if recipes.is_empty() {
+        return Err(schema("no usable recipes"));
+    }
+    Ok(FetchedRecipes { recipes, items: Vec::new() })
+}
+
+/// Upper bound of daily points read from one history document.
+const MAX_HISTORY_POINTS: usize = 2_000_000;
+
+pub fn parse_history(body: &[u8]) -> Result<Vec<DailyPoint>> {
+    #[derive(Deserialize)]
+    struct Doc {
+        days: Vec<i64>,
+        fields: Vec<String>,
+        // A day without listings is `null`.
+        items: std::collections::BTreeMap<String, Vec<Value>>,
+    }
+    let doc: Doc = serde_json::from_slice(body).map_err(|e| schema(format!("history: {e}")))?;
+    let col = |n: &str| doc.fields.iter().position(|f| f == n);
+    let (Some(c_min), c_mkt, c_qty) = (col("minp"), col("mkt"), col("qty")) else {
+        return Err(schema("history without minp"));
+    };
+    let mut out = Vec::new();
+    for (key, rows) in &doc.items {
+        if out.len() >= MAX_HISTORY_POINTS {
+            break;
+        }
+        let Ok(item_id) = key.parse::<ItemId>() else { continue };
+        for (day, row) in doc.days.iter().zip(rows) {
+            let Some(row) = row.as_array() else { continue };
+            let int = |i: Option<usize>| i.and_then(|i| row.get(i)).and_then(Value::as_i64).unwrap_or(0);
+            let min = int(Some(c_min));
+            if min <= 0 {
+                continue;
+            }
+            out.push(DailyPoint {
+                item_id,
+                at: *day,
+                min_buyout: min,
+                market_value: Some(int(c_mkt)).filter(|v| *v > 0).unwrap_or(min),
+                quantity: int(c_qty).max(0) as u64,
+            });
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http::MockClient;
+    use capital_core::market::Region;
+
+    const ITEMS: &str = include_str!("../../../fixtures/umbral/items.json");
+    const HISTORY: &str = include_str!("../../../fixtures/umbral/history.json");
+    const RECIPES: &str = include_str!("../../../fixtures/umbral/recipes.json");
+
+    fn market() -> MarketKey {
+        MarketKey::new(Region::Us, "pvp", House::Horde)
+    }
+
+    #[test]
+    fn parses_items() {
+        let (s, items, suffixes) = parse_items(ITEMS.as_bytes(), &market()).unwrap();
+        assert_eq!(s.taken_at, 1_796_400_000);
+        assert_eq!(s.source, SourceKind::Umbral);
+        assert_eq!(s.quotes.len(), 4, "broken and zero-id rows skipped");
+        let bar = s.quotes.iter().find(|q| q.item_id == 12359).unwrap();
+        assert_eq!((bar.min_buyout, bar.market_value, bar.median, bar.quantity, bar.auctions), (1446, 1446, 1499, 4765, 72));
+        assert_eq!(bar.sold_per_day, Some(1839.74));
+        assert_eq!(bar.change_24h, Some(-3.9));
+        let sword = s.quotes.iter().find(|q| q.item_id == 15210).unwrap();
+        assert_eq!(sword.variant, "u:x1019");
+        assert_eq!(sword.sold_per_day, None);
+        // An item on sale only with a random suffix still enters the
+        // catalogue, once, from its variant row.
+        assert_eq!(items.len(), 4);
+        assert_eq!(items.iter().filter(|i| i.id == 15210).count(), 1);
+        assert!(suffixes.iter().all(|(v, _)| v.starts_with("u:")));
+        let crystal = items.iter().find(|i| i.id == 12363).unwrap();
+        assert_eq!(crystal.quality, Some(Quality::Uncommon));
+        assert_eq!(crystal.icon.as_deref(), Some("inv_misc_gem_topaz_01"));
+    }
+
+    #[test]
+    fn rejects_wrong_market() {
+        let other = MarketKey::new(Region::Eu, "pvp", House::Horde);
+        assert!(parse_items(ITEMS.as_bytes(), &other).is_err());
+        assert!(parse_items(b"{}", &market()).is_err());
+    }
+
+    #[test]
+    fn fetches_with_correct_query() {
+        let m = MockClient::new();
+        m.route(&format!("{BASE}/items"), 200, ITEMS);
+        let u = Umbral::new(&m);
+        assert!(matches!(u.fetch_market(&market(), &HouseMap::default()).unwrap(), MarketFetch::Fetched(_)));
+        let url = m.requests.lock().unwrap()[0].url.clone();
+        assert_eq!(url, format!("{BASE}/items?region=us&set=A&faction=horde"));
+        m.route(&format!("{BASE}/items"), 429, "");
+    }
+
+    #[test]
+    fn parses_recipes_with_cooldowns() {
+        let r = parse_recipes(RECIPES.as_bytes()).unwrap().recipes;
+        assert_eq!(r.len(), 3);
+        let arcanite = r.iter().find(|x| x.product_id == 12360).unwrap();
+        assert_eq!(arcanite.cooldown_secs, Some(169_200));
+        assert_eq!(arcanite.skill_required, Some(275));
+        let moon = r.iter().find(|x| x.name == "Mooncloth").unwrap();
+        assert_eq!(moon.cooldown_secs, Some(342_000));
+        assert_eq!(moon.reagents, vec![Reagent { item_id: 14256, quantity: 2 }]);
+        assert!(r.iter().find(|x| x.spell_id == 3448).unwrap().cooldown_secs.is_none());
+    }
+
+    #[test]
+    fn parses_history() {
+        let h = parse_history(HISTORY.as_bytes()).unwrap();
+        assert_eq!(h.len(), 6, "empty and null days skipped");
+        assert!(h.iter().any(|p| p.item_id == 2589 && p.at == 1_794_355_200 && p.min_buyout == 30));
+        let p = h.iter().find(|p| p.item_id == 12359 && p.at == 1_794_441_600).unwrap();
+        assert_eq!((p.min_buyout, p.market_value, p.quantity), (1420, 1446, 4765));
+    }
+
+    #[test]
+    fn icon_names_are_sanitised() {
+        assert!(is_safe_icon("inv_misc_herb_16"));
+        assert!(!is_safe_icon("../../etc/passwd"));
+        assert!(!is_safe_icon("x\" onerror=\"alert(1)"));
+    }
+}

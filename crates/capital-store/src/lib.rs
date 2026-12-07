@@ -1,0 +1,969 @@
+//! # capital-store
+//!
+//! The local, offline database of Azeroth Capital (SQLite, WAL mode).
+//! Everything the app knows is here: item catalogue, recipes, market
+//! snapshots, long-term price history, characters, ledger, map points,
+//! watchlist and settings. No credentials are ever stored in it: secrets
+//! live in the operating system keychain, managed by the front-end.
+
+#![allow(clippy::too_many_arguments, clippy::type_complexity)]
+
+mod schema;
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+
+use capital_core::auctions::{MarketSnapshot, PriceLevel, PriceQuote, SourceKind};
+use capital_core::character::Character;
+use capital_core::item::{Binding, ItemInfo, Quality};
+use capital_core::ledger::{EntryKind, LedgerEntry};
+use capital_core::market::MarketKey;
+use capital_core::recipe::{Reagent, Recipe};
+use capital_core::stats::PricePoint;
+use capital_core::velocity::{RawAuction, SalesEstimate, TimeLeft};
+use capital_core::{ItemId, Timestamp, DAY};
+use capital_savedvars::MapPoint;
+use rusqlite::{params, Connection, OptionalExtension, Row};
+
+pub use rusqlite;
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("database error: {0}")]
+    Sql(#[from] rusqlite::Error),
+    #[error("serialisation error: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("database schema version {found} is newer than this app ({supported}); update Azeroth Capital")]
+    TooNew { found: i64, supported: i64 },
+    #[error("invalid stored value: {0}")]
+    Invalid(String),
+}
+
+pub type Result<T> = std::result::Result<T, StoreError>;
+
+/// Detailed snapshots kept per market (older ones survive only as compact
+/// history).
+pub const DETAILED_SNAPSHOTS_KEPT: i64 = 3;
+/// History is kept at full resolution for this long, then thinned to one
+/// point per day.
+pub const FULL_RESOLUTION_SECS: i64 = 14 * DAY;
+/// Maximum retention of anything obtained from the Blizzard API.
+pub const BLIZZARD_TTL_SECS: i64 = 30 * DAY;
+/// Longest history the user may choose to keep (other sources).
+pub const MAX_HISTORY_SECS: i64 = 400 * DAY;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SnapshotInfo {
+    pub id: i64,
+    pub market: String,
+    pub source: SourceKind,
+    pub taken_at: Timestamp,
+    pub fetched_at: Timestamp,
+    pub quote_count: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct WatchEntry {
+    pub market: String,
+    pub item_id: ItemId,
+    pub alert_below: Option<i64>,
+    pub alert_above: Option<i64>,
+    pub note: Option<String>,
+    pub created_at: Timestamp,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct FetchLog {
+    pub last_attempt: Option<Timestamp>,
+    pub last_success: Option<Timestamp>,
+    pub last_modified: Option<String>,
+    pub etag: Option<String>,
+    pub last_error: Option<String>,
+}
+
+pub struct Store {
+    conn: Connection,
+}
+
+impl Store {
+    pub fn open(path: &Path) -> Result<Store> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| StoreError::Invalid(format!("cannot create {}: {e}", dir.display())))?;
+        }
+        let conn = Connection::open(path)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        Self::init(conn)
+    }
+
+    pub fn open_in_memory() -> Result<Store> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(conn: Connection) -> Result<Store> {
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        let mut store = Store { conn };
+        store.migrate()?;
+        Ok(store)
+    }
+
+    fn migrate(&mut self) -> Result<()> {
+        let version: i64 = self.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        let supported = schema::MIGRATIONS.len() as i64;
+        if version > supported {
+            return Err(StoreError::TooNew { found: version, supported });
+        }
+        for (i, sql) in schema::MIGRATIONS.iter().enumerate().skip(version as usize) {
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(sql)?;
+            tx.pragma_update(None, "user_version", (i + 1) as i64)?;
+            tx.commit()?;
+        }
+        Ok(())
+    }
+
+    pub fn schema_version(&self) -> Result<i64> {
+        Ok(self.conn.pragma_query_value(None, "user_version", |r| r.get(0))?)
+    }
+
+    // ---------------------------------------------------------------- settings
+
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0))
+            .optional()?)
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO settings(key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_setting(&self, key: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM settings WHERE key = ?1", [key])?;
+        Ok(())
+    }
+
+    // ------------------------------------------------------------------- items
+
+    /// Inserts or merges item records: known fields are never overwritten
+    /// with unknown ones.
+    pub fn upsert_items(&mut self, items: &[ItemInfo], now: Timestamp) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        {
+            let mut get = tx.prepare_cached(&format!("SELECT {ITEM_COLUMNS} FROM items WHERE id = ?1"))?;
+            let mut put = tx.prepare_cached(
+                "INSERT OR REPLACE INTO items(id, name, quality, icon, vendor_sell, vendor_buy, sold_by_vendor,
+                    max_stack, binding, item_level, required_level, class_name, subclass_name, updated_at, equip_slot)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+            )?;
+            for item in items {
+                let mut merged = get.query_row([item.id], item_from_row).optional()?.unwrap_or_else(|| ItemInfo::named(item.id, ""));
+                merged.merge_from(item);
+                if merged.name.is_empty() {
+                    merged.name = format!("Item #{}", item.id);
+                }
+                put.execute(params![
+                    merged.id,
+                    merged.name,
+                    merged.quality.map(|q| q.index()),
+                    merged.icon,
+                    merged.vendor_sell,
+                    merged.vendor_buy,
+                    merged.sold_by_vendor,
+                    merged.max_stack,
+                    merged.binding.map(binding_str),
+                    merged.item_level,
+                    merged.required_level,
+                    merged.class_name,
+                    merged.subclass_name,
+                    now,
+                    merged.equip_slot
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(items.len())
+    }
+
+    pub fn item(&self, id: ItemId) -> Result<Option<ItemInfo>> {
+        Ok(self
+            .conn
+            .query_row(&format!("SELECT {ITEM_COLUMNS} FROM items WHERE id = ?1"), [id], item_from_row)
+            .optional()?)
+    }
+
+    pub fn items(&self) -> Result<Vec<ItemInfo>> {
+        let mut stmt = self.conn.prepare_cached(&format!("SELECT {ITEM_COLUMNS} FROM items ORDER BY id"))?;
+        let rows = stmt.query_map([], item_from_row)?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Case-insensitive search by name, or exact id when `query` is numeric.
+    pub fn search_items(&self, query: &str, limit: u32) -> Result<Vec<ItemInfo>> {
+        let q = query.trim();
+        if let Ok(id) = q.parse::<ItemId>() {
+            return Ok(self.item(id)?.into_iter().collect());
+        }
+        let pattern = format!("%{}%", q.replace('%', "\\%").replace('_', "\\_"));
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {ITEM_COLUMNS} FROM items WHERE name LIKE ?1 ESCAPE '\\' COLLATE NOCASE ORDER BY length(name), name LIMIT ?2"
+        ))?;
+        let rows = stmt.query_map(params![pattern, limit], item_from_row)?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn item_count(&self) -> Result<i64> {
+        Ok(self.conn.query_row("SELECT COUNT(*) FROM items", [], |r| r.get(0))?)
+    }
+
+    // ----------------------------------------------------------------- recipes
+
+    /// Replaces all recipes coming from `source` with `recipes`.
+    pub fn replace_recipes(&mut self, source: &str, recipes: &[Recipe], now: Timestamp) -> Result<usize> {
+        self.write_recipes(source, recipes, now, true)
+    }
+
+    /// Inserts or updates recipes without removing others of the source.
+    pub fn upsert_recipes(&mut self, source: &str, recipes: &[Recipe], now: Timestamp) -> Result<usize> {
+        self.write_recipes(source, recipes, now, false)
+    }
+
+    fn write_recipes(&mut self, source: &str, recipes: &[Recipe], now: Timestamp, replace: bool) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        if replace {
+            tx.execute("DELETE FROM recipes WHERE source = ?1", [source])?;
+        }
+        {
+            let mut put = tx.prepare_cached(
+                "INSERT OR REPLACE INTO recipes(key, spell_id, name, profession, product_id, yield_min, yield_max,
+                    recipe_item_id, taught_by, skill_required, cooldown_secs, source, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            )?;
+            let mut del = tx.prepare_cached("DELETE FROM recipe_reagents WHERE recipe_key = ?1")?;
+            let mut reag = tx.prepare_cached("INSERT INTO recipe_reagents(recipe_key, item_id, quantity) VALUES (?1, ?2, ?3)")?;
+            for r in recipes {
+                let key = format!("{source}:{}", r.spell_id);
+                put.execute(params![
+                    key,
+                    r.spell_id,
+                    r.name,
+                    r.profession,
+                    r.product_id,
+                    r.yield_min,
+                    r.yield_max,
+                    r.recipe_item_id,
+                    serde_json::to_string(&r.taught_by)?,
+                    r.skill_required,
+                    r.cooldown_secs,
+                    source,
+                    now
+                ])?;
+                del.execute([&key])?;
+                for g in r.normalized_reagents() {
+                    reag.execute(params![key, g.item_id, g.quantity])?;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(recipes.len())
+    }
+
+    /// All recipes with their source (`addon`, `umbral`…).
+    pub fn recipes_with_source(&self) -> Result<Vec<(Recipe, String)>> {
+        let mut reagents: HashMap<String, Vec<Reagent>> = HashMap::new();
+        {
+            let mut stmt = self.conn.prepare_cached("SELECT recipe_key, item_id, quantity FROM recipe_reagents ORDER BY recipe_key, item_id")?;
+            let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, Reagent { item_id: r.get(1)?, quantity: r.get(2)? })))?;
+            for row in rows {
+                let (key, reagent) = row?;
+                reagents.entry(key).or_default().push(reagent);
+            }
+        }
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT spell_id, name, profession, product_id, yield_min, yield_max, recipe_item_id, taught_by,
+                    skill_required, cooldown_secs, key, source
+             FROM recipes ORDER BY profession, name",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let taught: String = r.get(7)?;
+            let key: String = r.get(10)?;
+            let source: String = r.get(11)?;
+            Ok((key, source, Recipe {
+                spell_id: r.get(0)?,
+                name: r.get(1)?,
+                profession: r.get(2)?,
+                product_id: r.get(3)?,
+                yield_min: r.get(4)?,
+                yield_max: r.get(5)?,
+                reagents: Vec::new(),
+                recipe_item_id: r.get(6)?,
+                taught_by: serde_json::from_str(&taught).unwrap_or_default(),
+                skill_required: r.get(8)?,
+                cooldown_secs: r.get(9)?,
+                aliases: Vec::new(),
+            }))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (key, source, mut recipe) = row?;
+            recipe.reagents = reagents.remove(&key).unwrap_or_default();
+            out.push((recipe, source));
+        }
+        Ok(out)
+    }
+
+    pub fn recipes(&self) -> Result<Vec<Recipe>> {
+        Ok(self.recipes_with_source()?.into_iter().map(|(r, _)| r).collect())
+    }
+
+    pub fn recipe_count(&self) -> Result<i64> {
+        Ok(self.conn.query_row("SELECT COUNT(*) FROM recipes", [], |r| r.get(0))?)
+    }
+
+    // --------------------------------------------------------------- snapshots
+
+    /// Stores a snapshot and its compact history. Returns `None` if the same
+    /// snapshot (market, source, taken_at) is already stored.
+    pub fn insert_snapshot(&mut self, snapshot: &MarketSnapshot, fetched_at: Timestamp) -> Result<Option<i64>> {
+        let market = snapshot.market.id();
+        let tx = self.conn.transaction()?;
+        let inserted = tx.execute(
+            "INSERT OR IGNORE INTO snapshots(market, source, taken_at, fetched_at, quote_count) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![market, snapshot.source.as_str(), snapshot.taken_at, fetched_at, snapshot.quotes.len() as i64],
+        )?;
+        if inserted == 0 {
+            return Ok(None);
+        }
+        let id = tx.last_insert_rowid();
+        {
+            let mut q = tx.prepare_cached(
+                "INSERT OR REPLACE INTO quotes(snapshot_id, item_id, variant, min_buyout, market_value, median, quantity,
+                    auctions, sold_per_day, change_24h, depth)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            )?;
+            let mut h = tx.prepare_cached(
+                "INSERT OR REPLACE INTO price_history(market, item_id, at, min_buyout, market_value, quantity, source)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            for quote in &snapshot.quotes {
+                let depth = if quote.depth.is_empty() {
+                    None
+                } else {
+                    Some(serde_json::to_string(&quote.depth.iter().map(|l| [l.price, l.quantity as i64]).collect::<Vec<_>>())?)
+                };
+                q.execute(params![
+                    id,
+                    quote.item_id,
+                    quote.variant,
+                    quote.min_buyout,
+                    quote.market_value,
+                    quote.median,
+                    quote.quantity as i64,
+                    quote.auctions,
+                    quote.sold_per_day,
+                    quote.change_24h,
+                    depth
+                ])?;
+                if quote.is_base() {
+                    h.execute(params![
+                        market,
+                        quote.item_id,
+                        snapshot.taken_at,
+                        quote.min_buyout,
+                        quote.market_value,
+                        quote.quantity as i64,
+                        snapshot.source.as_str()
+                    ])?;
+                }
+            }
+        }
+        // Keep only the most recent detailed snapshots for this market.
+        tx.execute(
+            "DELETE FROM snapshots WHERE market = ?1 AND id NOT IN (
+                SELECT id FROM snapshots WHERE market = ?1 ORDER BY taken_at DESC, id DESC LIMIT ?2)",
+            params![market, DETAILED_SNAPSHOTS_KEPT],
+        )?;
+        tx.commit()?;
+        Ok(Some(id))
+    }
+
+    pub fn latest_snapshot_info(&self, market: &MarketKey) -> Result<Option<SnapshotInfo>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, market, source, taken_at, fetched_at, quote_count FROM snapshots
+                 WHERE market = ?1 ORDER BY taken_at DESC, id DESC LIMIT 1",
+                [market.id()],
+                snapshot_info_from_row,
+            )
+            .optional()?)
+    }
+
+    pub fn snapshot_infos(&self) -> Result<Vec<SnapshotInfo>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT id, market, source, taken_at, fetched_at, quote_count FROM snapshots ORDER BY market, taken_at DESC",
+        )?;
+        let rows = stmt.query_map([], snapshot_info_from_row)?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn latest_snapshot(&self, market: &MarketKey) -> Result<Option<MarketSnapshot>> {
+        let Some(info) = self.latest_snapshot_info(market)? else { return Ok(None) };
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT item_id, variant, min_buyout, market_value, median, quantity, auctions, sold_per_day, change_24h, depth
+             FROM quotes WHERE snapshot_id = ?1",
+        )?;
+        let rows = stmt.query_map([info.id], |r| {
+            let depth: Option<String> = r.get(9)?;
+            Ok(PriceQuote {
+                item_id: r.get(0)?,
+                variant: r.get(1)?,
+                min_buyout: r.get(2)?,
+                market_value: r.get(3)?,
+                median: r.get(4)?,
+                quantity: r.get::<_, i64>(5)?.max(0) as u64,
+                auctions: r.get(6)?,
+                sold_per_day: r.get(7)?,
+                change_24h: r.get(8)?,
+                depth: depth
+                    .and_then(|d| serde_json::from_str::<Vec<[i64; 2]>>(&d).ok())
+                    .map(|v| v.into_iter().map(|[p, q]| PriceLevel { price: p, quantity: q.max(0) as u64 }).collect())
+                    .unwrap_or_default(),
+            })
+        })?;
+        Ok(Some(MarketSnapshot {
+            market: market.clone(),
+            source: info.source,
+            taken_at: info.taken_at,
+            quotes: rows.collect::<std::result::Result<_, _>>()?,
+        }))
+    }
+
+    // ----------------------------------------------------------------- history
+
+    /// `(at, min_buyout)` and `(at, market_value)` series for an item.
+    pub fn history(&self, market: &MarketKey, item: ItemId, since: Timestamp) -> Result<Vec<HistoryRow>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT at, min_buyout, market_value, quantity FROM price_history
+             WHERE market = ?1 AND item_id = ?2 AND at >= ?3 ORDER BY at",
+        )?;
+        let rows = stmt.query_map(params![market.id(), item, since], |r| {
+            Ok(HistoryRow { at: r.get(0)?, min_buyout: r.get(1)?, market_value: r.get(2)?, quantity: r.get::<_, i64>(3)?.max(0) as u64 })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Market-value series for many items at once (for reference prices).
+    pub fn market_value_series(&self, market: &MarketKey, since: Timestamp) -> Result<BTreeMap<ItemId, Vec<PricePoint>>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT item_id, at, market_value FROM price_history WHERE market = ?1 AND at >= ?2 ORDER BY item_id, at",
+        )?;
+        let mut out: BTreeMap<ItemId, Vec<PricePoint>> = BTreeMap::new();
+        let rows = stmt.query_map(params![market.id(), since], |r| Ok((r.get::<_, ItemId>(0)?, PricePoint { at: r.get(1)?, price: r.get(2)? })))?;
+        for row in rows {
+            let (item, point) = row?;
+            out.entry(item).or_default().push(point);
+        }
+        Ok(out)
+    }
+
+    pub fn history_span(&self, market: &MarketKey) -> Result<Option<(Timestamp, Timestamp, i64)>> {
+        Ok(self.conn.query_row(
+            "SELECT MIN(at), MAX(at), COUNT(DISTINCT at) FROM price_history WHERE market = ?1",
+            [market.id()],
+            |r| Ok(r.get::<_, Option<i64>>(0)?.zip(r.get::<_, Option<i64>>(1)?).map(|(a, b)| (a, b, r.get(2).unwrap_or(0)))),
+        )?)
+    }
+
+    /// Imports daily history points (e.g. a provider's backfill) without
+    /// overwriting points we observed ourselves.
+    pub fn import_history(&mut self, market: &MarketKey, source: SourceKind, rows: &[(ItemId, HistoryRow)]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        {
+            let mut stmt = tx.prepare_cached(
+                "INSERT OR IGNORE INTO price_history(market, item_id, at, min_buyout, market_value, quantity, source)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            for (item, r) in rows {
+                if r.min_buyout <= 0 && r.market_value <= 0 {
+                    continue;
+                }
+                n += stmt.execute(params![market.id(), item, r.at, r.min_buyout, r.market_value, r.quantity as i64, source.as_str()])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// Applies the data-retention policy:
+    /// * everything derived from the Blizzard API (snapshots, history,
+    ///   inferred sales) older than [`BLIZZARD_TTL_SECS`] is deleted, as the
+    ///   Blizzard Developer API Terms require;
+    /// * other history older than `keep_secs` (the user's setting, capped
+    ///   at [`MAX_HISTORY_SECS`]) is deleted.
+    pub fn enforce_retention(&mut self, now: Timestamp, keep_secs: i64) -> Result<usize> {
+        let ttl = now - BLIZZARD_TTL_SECS;
+        let keep = keep_secs.clamp(DAY, MAX_HISTORY_SECS);
+        let tx = self.conn.transaction()?;
+        let mut n = tx.execute("DELETE FROM price_history WHERE source = 'blizzard' AND at < ?1", [ttl])?;
+        n += tx.execute("DELETE FROM price_history WHERE at < ?1", [now - keep])?;
+        n += tx.execute("DELETE FROM snapshots WHERE source = 'blizzard' AND taken_at < ?1", [ttl])?;
+        n += tx.execute("DELETE FROM sales WHERE at < ?1", [ttl])?;
+        n += tx.execute("DELETE FROM sales_intervals WHERE at < ?1", [ttl])?;
+        n += tx.execute("DELETE FROM demand_profile WHERE at < ?1", [now - keep])?;
+        tx.commit()?;
+        Ok(n)
+    }
+
+    // ------------------------------------------------------ merchant offers
+
+    /// Replaces the inventory of each merchant present in `offers` when the
+    /// observation is at least as recent as the stored one.
+    pub fn upsert_merchant_offers(&mut self, offers: &[capital_core::merchant::MerchantOffer]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        {
+            let mut npcs: Vec<(u32, i64)> = offers.iter().map(|o| (o.npc_id, o.seen_at)).collect();
+            npcs.sort_unstable();
+            npcs.dedup_by_key(|(id, _)| *id);
+            let mut newest = tx.prepare_cached("SELECT MAX(seen_at) FROM merchant_offers WHERE npc_id = ?1")?;
+            let mut clear = tx.prepare_cached("DELETE FROM merchant_offers WHERE npc_id = ?1")?;
+            let mut put = tx.prepare_cached(
+                "INSERT OR REPLACE INTO merchant_offers(npc_id, item_id, merchant, faction, price, stack, available, favor, seen_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            )?;
+            for (npc, _) in npcs {
+                let seen = offers.iter().filter(|o| o.npc_id == npc).map(|o| o.seen_at).max().unwrap_or(0);
+                let stored: Option<i64> = newest.query_row([npc], |r| r.get(0))?;
+                if stored.is_some_and(|s| s > seen) {
+                    continue;
+                }
+                clear.execute([npc])?;
+                for o in offers.iter().filter(|o| o.npc_id == npc) {
+                    n += put.execute(params![o.npc_id, o.item_id, o.merchant, o.faction, o.price, o.stack, o.available, o.favor, o.seen_at])?;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    pub fn merchant_offers(&self) -> Result<Vec<capital_core::merchant::MerchantOffer>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT npc_id, item_id, merchant, faction, price, stack, available, favor, seen_at FROM merchant_offers ORDER BY npc_id, item_id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(capital_core::merchant::MerchantOffer {
+                npc_id: r.get(0)?,
+                item_id: r.get(1)?,
+                merchant: r.get(2)?,
+                faction: r.get(3)?,
+                price: r.get(4)?,
+                stack: r.get(5)?,
+                available: r.get(6)?,
+                favor: r.get(7)?,
+                seen_at: r.get(8)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    // ------------------------------------------------------- demand profile
+
+    /// Stores one demand profile (`key` → units sold per day).
+    pub fn insert_demand_profile(&mut self, market: &MarketKey, at: Timestamp, entries: &BTreeMap<String, f64>) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        {
+            let mut put = tx.prepare_cached("INSERT OR REPLACE INTO demand_profile(market, at, key, units) VALUES (?1, ?2, ?3, ?4)")?;
+            for (k, v) in entries.iter().filter(|(_, v)| v.is_finite() && **v >= 0.0) {
+                put.execute(params![market.id(), at, k, v])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Demand profiles since `since`, oldest first.
+    pub fn demand_profiles(&self, market: &MarketKey, since: Timestamp) -> Result<Vec<(Timestamp, BTreeMap<String, f64>)>> {
+        let mut stmt = self.conn.prepare_cached("SELECT at, key, units FROM demand_profile WHERE market = ?1 AND at >= ?2 ORDER BY at, key")?;
+        let rows = stmt.query_map(params![market.id(), since], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, f64>(2)?)))?;
+        let mut out: Vec<(Timestamp, BTreeMap<String, f64>)> = Vec::new();
+        for row in rows {
+            let (at, k, v) = row?;
+            match out.last_mut() {
+                Some((t, m)) if *t == at => {
+                    m.insert(k, v);
+                }
+                _ => out.push((at, BTreeMap::from([(k, v)]))),
+            }
+        }
+        Ok(out)
+    }
+
+    // ------------------------------------------------------------ raw scans
+
+    pub fn last_scan(&self, market: &MarketKey) -> Result<Vec<RawAuction>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT auction_id, item_id, variant, quantity, unit_price, time_left FROM last_scan WHERE market = ?1",
+        )?;
+        let rows = stmt.query_map([market.id()], |r| {
+            let tl: String = r.get(5)?;
+            Ok(RawAuction {
+                id: r.get::<_, i64>(0)? as u64,
+                item_id: r.get(1)?,
+                variant: r.get(2)?,
+                quantity: r.get::<_, i64>(3)?.max(0) as u64,
+                unit_price: r.get(4)?,
+                time_left: TimeLeft::parse(&tl).unwrap_or(TimeLeft::Short),
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn replace_last_scan(&mut self, market: &MarketKey, auctions: &[RawAuction]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM last_scan WHERE market = ?1", [market.id()])?;
+        {
+            let mut stmt = tx.prepare_cached(
+                "INSERT OR IGNORE INTO last_scan(market, auction_id, item_id, variant, quantity, unit_price, time_left)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            let m = market.id();
+            for a in auctions {
+                stmt.execute(params![m, a.id as i64, a.item_id, a.variant, a.quantity as i64, a.unit_price, a.time_left.as_str()])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Records the sales inferred over an interval ending at `at`.
+    pub fn record_sales(&mut self, market: &MarketKey, at: Timestamp, seconds: i64, sales: &[SalesEstimate]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT OR REPLACE INTO sales_intervals(market, at, seconds) VALUES (?1, ?2, ?3)",
+            params![market.id(), at, seconds],
+        )?;
+        {
+            let mut stmt = tx.prepare_cached("INSERT OR REPLACE INTO sales(market, item_id, at, units, value) VALUES (?1, ?2, ?3, ?4, ?5)")?;
+            for s in sales {
+                stmt.execute(params![market.id(), s.item_id, at, s.units as i64, s.value])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Units sold per day per item, from inferred sales since `since`
+    /// (total units over the total observed interval time). Items with no
+    /// inferred sale get 0 when at least `min_hours` of intervals exist.
+    pub fn sold_per_day(&self, market: &MarketKey, since: Timestamp, min_hours: i64) -> Result<Option<HashMap<ItemId, f64>>> {
+        let (observed, rates) = self.sales_observation(market, since)?;
+        Ok((observed >= min_hours * 3_600).then_some(rates))
+    }
+
+    /// Seconds of market observed by consecutive scans since `since`, and
+    /// the units sold per day of every item seen selling in them.
+    pub fn sales_observation(&self, market: &MarketKey, since: Timestamp) -> Result<(i64, HashMap<ItemId, f64>)> {
+        let observed: i64 = self.conn.query_row(
+            "SELECT COALESCE(SUM(seconds), 0) FROM sales_intervals WHERE market = ?1 AND at >= ?2",
+            params![market.id(), since],
+            |r| r.get(0),
+        )?;
+        if observed <= 0 {
+            return Ok((0, HashMap::new()));
+        }
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT item_id, SUM(units) FROM sales WHERE market = ?1 AND at >= ?2 GROUP BY item_id",
+        )?;
+        let rows = stmt.query_map(params![market.id(), since], |r| Ok((r.get::<_, ItemId>(0)?, r.get::<_, i64>(1)?)))?;
+        let mut out = HashMap::new();
+        for row in rows {
+            let (item, units) = row?;
+            out.insert(item, units as f64 * DAY as f64 / observed as f64);
+        }
+        Ok((observed, out))
+    }
+
+    /// Thins history older than [`FULL_RESOLUTION_SECS`] to the last point
+    /// of each UTC day. Returns the number of rows removed.
+    pub fn compact_history(&mut self, now: Timestamp) -> Result<usize> {
+        let cutoff = now - FULL_RESOLUTION_SECS;
+        let removed = self.conn.execute(
+            "DELETE FROM price_history WHERE at < ?1 AND EXISTS (
+                SELECT 1 FROM price_history AS later
+                WHERE later.market = price_history.market
+                  AND later.item_id = price_history.item_id
+                  AND later.at > price_history.at
+                  AND later.at / 86400 = price_history.at / 86400)",
+            [cutoff],
+        )?;
+        Ok(removed)
+    }
+
+    // -------------------------------------------------------------- characters
+
+    /// Stores a character unless the stored copy is newer.
+    pub fn upsert_character(&self, c: &Character) -> Result<bool> {
+        let changed = self.conn.execute(
+            "INSERT INTO characters(id, data, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at
+             WHERE excluded.updated_at >= characters.updated_at",
+            params![c.id, serde_json::to_string(c)?, c.updated_at],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn characters(&self) -> Result<Vec<Character>> {
+        let mut stmt = self.conn.prepare_cached("SELECT data FROM characters ORDER BY updated_at DESC")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(serde_json::from_str(&row?)?);
+        }
+        Ok(out)
+    }
+
+    pub fn delete_character(&self, id: &str) -> Result<bool> {
+        Ok(self.conn.execute("DELETE FROM characters WHERE id = ?1", [id])? > 0)
+    }
+
+    // ------------------------------------------------------------------ ledger
+
+    /// Inserts entries, ignoring ids already present. Returns how many were
+    /// new.
+    pub fn insert_ledger(&mut self, entries: &[LedgerEntry]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        {
+            let mut stmt = tx.prepare_cached(
+                "INSERT OR IGNORE INTO ledger(id, at, character_id, kind, item_id, item_name, quantity, amount, fee, counterparty, note)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            )?;
+            for e in entries {
+                n += stmt.execute(params![
+                    e.id,
+                    e.at,
+                    e.character_id,
+                    e.kind.as_str(),
+                    e.item_id,
+                    e.item_name,
+                    e.quantity as i64,
+                    e.amount,
+                    e.fee,
+                    e.counterparty,
+                    e.note
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    pub fn ledger(&self, from: Timestamp, to: Timestamp) -> Result<Vec<LedgerEntry>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT id, at, character_id, kind, item_id, item_name, quantity, amount, fee, counterparty, note
+             FROM ledger WHERE at BETWEEN ?1 AND ?2 ORDER BY at DESC",
+        )?;
+        let rows = stmt.query_map(params![from, to], |r| {
+            let kind: String = r.get(3)?;
+            Ok(LedgerEntry {
+                id: r.get(0)?,
+                at: r.get(1)?,
+                character_id: r.get(2)?,
+                kind: EntryKind::parse(&kind).unwrap_or(EntryKind::Manual),
+                item_id: r.get(4)?,
+                item_name: r.get(5)?,
+                quantity: r.get::<_, i64>(6)?.max(0) as u64,
+                amount: r.get(7)?,
+                fee: r.get(8)?,
+                counterparty: r.get(9)?,
+                note: r.get(10)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn delete_ledger_entry(&self, id: &str) -> Result<bool> {
+        Ok(self.conn.execute("DELETE FROM ledger WHERE id = ?1", [id])? > 0)
+    }
+
+    // ------------------------------------------------------------------ points
+
+    pub fn upsert_points(&mut self, points: &[MapPoint], source: &str) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        {
+            let mut stmt = tx.prepare_cached(
+                "INSERT OR REPLACE INTO points(id, zone, map_id, x, y, name, kind, at, character_id, source)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            )?;
+            for p in points {
+                stmt.execute(params![p.id, p.zone, p.map_id, p.x, p.y, p.name, p.kind, p.at, p.character_id, source])?;
+            }
+        }
+        tx.commit()?;
+        Ok(points.len())
+    }
+
+    pub fn points(&self) -> Result<Vec<(MapPoint, String)>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT id, zone, map_id, x, y, name, kind, at, character_id, source FROM points ORDER BY zone, name",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                MapPoint {
+                    id: r.get(0)?,
+                    zone: r.get(1)?,
+                    map_id: r.get(2)?,
+                    x: r.get(3)?,
+                    y: r.get(4)?,
+                    name: r.get(5)?,
+                    kind: r.get(6)?,
+                    at: r.get(7)?,
+                    character_id: r.get(8)?,
+                },
+                r.get(9)?,
+            ))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn delete_point(&self, id: &str) -> Result<bool> {
+        Ok(self.conn.execute("DELETE FROM points WHERE id = ?1", [id])? > 0)
+    }
+
+    // --------------------------------------------------------------- watchlist
+
+    pub fn set_watch(&self, w: &WatchEntry) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO watchlist(market, item_id, alert_below, alert_above, note, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![w.market, w.item_id, w.alert_below, w.alert_above, w.note, w.created_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn remove_watch(&self, market: &str, item: ItemId) -> Result<bool> {
+        Ok(self.conn.execute("DELETE FROM watchlist WHERE market = ?1 AND item_id = ?2", params![market, item])? > 0)
+    }
+
+    pub fn watchlist(&self) -> Result<Vec<WatchEntry>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT market, item_id, alert_below, alert_above, note, created_at FROM watchlist ORDER BY market, item_id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(WatchEntry {
+                market: r.get(0)?,
+                item_id: r.get(1)?,
+                alert_below: r.get(2)?,
+                alert_above: r.get(3)?,
+                note: r.get(4)?,
+                created_at: r.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    // --------------------------------------------------------------- fetch log
+
+    pub fn fetch_log(&self, source: &str, key: &str) -> Result<FetchLog> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT last_attempt, last_success, last_modified, etag, last_error FROM fetch_log WHERE source = ?1 AND key = ?2",
+                params![source, key],
+                |r| Ok(FetchLog { last_attempt: r.get(0)?, last_success: r.get(1)?, last_modified: r.get(2)?, etag: r.get(3)?, last_error: r.get(4)? }),
+            )
+            .optional()?
+            .unwrap_or_default())
+    }
+
+    pub fn put_fetch_log(&self, source: &str, key: &str, log: &FetchLog) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO fetch_log(source, key, last_attempt, last_success, last_modified, etag, last_error)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![source, key, log.last_attempt, log.last_success, log.last_modified, log.etag, log.last_error],
+        )?;
+        Ok(())
+    }
+
+    /// Size statistics for the settings screen.
+    pub fn stats(&self) -> Result<BTreeMap<String, i64>> {
+        let mut out = BTreeMap::new();
+        for table in ["items", "recipes", "snapshots", "quotes", "price_history", "sales", "characters", "ledger", "points", "watchlist"] {
+            let n: i64 = self.conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))?;
+            out.insert(table.to_string(), n);
+        }
+        Ok(out)
+    }
+
+    /// Reclaims space after large deletions.
+    pub fn vacuum(&self) -> Result<()> {
+        self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HistoryRow {
+    pub at: Timestamp,
+    pub min_buyout: i64,
+    pub market_value: i64,
+    pub quantity: u64,
+}
+
+const ITEM_COLUMNS: &str = "id, name, quality, icon, vendor_sell, vendor_buy, sold_by_vendor, max_stack, binding,
+    item_level, required_level, class_name, subclass_name, equip_slot";
+
+fn item_from_row(r: &Row<'_>) -> rusqlite::Result<ItemInfo> {
+    let binding: Option<String> = r.get(8)?;
+    Ok(ItemInfo {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        quality: r.get::<_, Option<u8>>(2)?.and_then(Quality::from_index),
+        icon: r.get(3)?,
+        vendor_sell: r.get(4)?,
+        vendor_buy: r.get(5)?,
+        sold_by_vendor: r.get(6)?,
+        max_stack: r.get(7)?,
+        binding: binding.as_deref().and_then(Binding::parse),
+        item_level: r.get(9)?,
+        required_level: r.get(10)?,
+        class_name: r.get(11)?,
+        subclass_name: r.get(12)?,
+        equip_slot: r.get(13)?,
+    })
+}
+
+fn binding_str(b: Binding) -> &'static str {
+    match b {
+        Binding::None => "NONE",
+        Binding::OnPickup => "ON_PICKUP",
+        Binding::OnEquip => "ON_EQUIP",
+        Binding::OnUse => "ON_USE",
+        Binding::Quest => "QUEST",
+    }
+}
+
+fn snapshot_info_from_row(r: &Row<'_>) -> rusqlite::Result<SnapshotInfo> {
+    let source: String = r.get(2)?;
+    Ok(SnapshotInfo {
+        id: r.get(0)?,
+        market: r.get(1)?,
+        source: SourceKind::parse(&source).unwrap_or(SourceKind::Import),
+        taken_at: r.get(3)?,
+        fetched_at: r.get(4)?,
+        quote_count: r.get(5)?,
+    })
+}
+
+#[cfg(test)]
+mod tests;

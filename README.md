@@ -1,0 +1,218 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.png">
+    <img src="docs/brand/logo-light.png" width="420" alt="Azeroth Capital">
+  </picture>
+</p>
+
+<p align="center">
+  <b>The financial terminal for the World of Warcraft: Forever economy.</b><br>
+  Native macOS app · free · your data stays on your Mac
+</p>
+
+<p align="center">
+  <a href="https://github.com/Natsume911/Azeroth-Capital/actions/workflows/ci.yml"><img src="https://github.com/Natsume911/Azeroth-Capital/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/dashboard-light.jpg">
+    <img src="docs/screenshots/dashboard-dark.jpg" width="900" alt="The Azeroth Capital dashboard">
+  </picture>
+</p>
+
+> Independent project, not affiliated with or endorsed by Blizzard Entertainment. No automation: the addon prepares purchases, posts and cancellations, but each one starts only from a click of yours (one game action per click, as the game requires). The screenshots show the demo market, with made-up items and prices.
+
+---
+
+## Features
+
+The app and the addon speak English and Italian. The app follows your system language (you can change it in Settings); the addon uses the app's language, or the game's (`/ac lang` to choose).
+
+### Market and forecasts
+- **Prices from your auction house** (Alliance, Horde, Blackwater): from **Umbral Market** with no keys, or from the **official Blizzard API** with your own credentials. In the second case the app computes the statistics itself and **derives real sales** by comparing the hourly scans.
+- **Robust market value and liquidity** for every item: sales per day, days of supply, liquidity grade. Plus the 24-hour **market trend** with a weighted index.
+- **24-hour and 7-day forecasts** with 80% and 95% bands:
+  - the model is chosen with a backtest on your own history;
+  - its reliability is stated.
+- **Price references** for each item: minimum, market value, 24-hour and 7-day medians, the other auction houses, the vendor.
+- **Demand by level**:
+  - where the players are, deduced from real sales;
+  - which level ranges are growing;
+  - which materials will be needed two weeks from now.
+
+### Production
+- **Crafting Lab**: the real profit of every recipe, counting the auction house cut, the expected deposit, the chance of selling and cooldowns.
+- **Planner**: uses your stock first, then builds the shopping list with the most to pay for each reagent; each line says which crafts it is for. The plan is laid out in three steps, *The cycle: buy, craft, sell*, with where each one happens in the game.
+- **Your stock**: for every material in the bags, banks and mail of *all* your characters, it tells you what to do with it:
+  - craft it, with which character and how much more it earns than selling it;
+  - sell it;
+  - sell it to a vendor;
+  - keep it.
+- **Profession cooldowns**, ready or coming up, with the profit per craft.
+
+### In game (addon)
+- **Automatic sync**: when the game saves (`/reload`, logout), the app imports the data and prepares the new lists for the addon, also after every market refresh. The addon updates together with the app; when an update adds new files, the app tells you to quit and restart WoW, because `/reload` is not enough.
+- **Prices in item tooltips**, and the plan where it applies: *To buy* (how many are left, at most at what price) and *Sell at* (with the floor not to go below). On gear, *For you*: the points the piece gains or loses for your character over the one you wear, and the stats that change.
+- **Auction house panel**:
+  - buy within the price ceiling, checking the final total;
+  - post in the right price range;
+  - cancel undercut auctions.
+
+  Every action is a click of yours, within a spending limit: the plan's budget, counting every purchase since the app's last export (a reload does not reset it). Every auction house purchase is recorded, whichever window made it (this panel, Auctionator or the game's own), and purchases still on their way in the mail already count as yours, so no list buys twice.
+- **With Auctionator**: the app's lists become Auctionator shopping lists (*Azeroth Capital · Shopping* and *Azeroth Capital · Bargains*), with quantity and price ceiling. Our panel stays closed (`/ac ah` opens it).
+- **Craft queue** beside the profession window, one click per batch.
+- **Errands** beside the game's windows: buy the plan's vendor reagents at the merchant, collect the auction house mail, take the plan's reagents out of the bank.
+- **Gathering routes** with TomTom or the map pin. Herb, ore and fishing nodes record themselves when you loot them.
+- **Self-test** at every login: the app shows the result in Settings → *Addon health* (`/ac selftest` runs it in game).
+
+### Trading
+- **Bargains** below the historical median.
+- **Vendor resale**: auctions priced below what a vendor pays.
+- **Merchant's Favor value** for every reward.
+- **Cross-faction arbitrage** between Alliance and Horde through Blackwater.
+
+### Character
+- **Gear** slot by slot with item level, missing enchants and market value, and the stats as the game reports them.
+- **Points for your role**: the role comes from your talents (for every class, cat or bear for feral druids), or you choose it on the page; weapon specialization talents make those weapons worth more. Every piece on sale is rated in points against the one you wear, with the stats that change. Stats of the pieces on sale come from the game and, with Battle.net credentials, from Blizzard's Game Data API.
+- **Upgrades on the auction house**: for each slot, the pieces on sale now that your class can wear at your level, within your gold. *Buy these first* picks the pieces that improve the character most for the gold they cost; *The auction house's best for your build* shows the best piece for each slot across the whole market, at any price.
+- **Talents** (trees, points, talents taken, unspent points) and **stats**, read by the addon.
+
+### Portfolio and accounting
+- **Portfolio** at market and liquidation value, **gold over time**, **gold earned today**.
+- **Your auctions**: position in the queue, chance of selling before they expire, suggested price to repost.
+- **Accounting** from the auction house invoices in your mail, FIFO profit, CSV export.
+
+### Alerts and account
+- **Alerts** for undercut auctions, ready cooldowns, bargains and price thresholds. They reach you:
+  - in the app;
+  - in game;
+  - on **Discord** or your **phone** (ntfy), once per alert.
+- **Link your Battle.net account**: from the first launch you see all your characters, with levels, professions and known recipes.
+- **Native Mac app**: light and dark theme following the system, menu bar, Keychain, sandbox. Links between pages open the market filtered to the item, and **Back** (⌘[) returns to the previous page.
+
+## Screenshots
+
+| Market and forecasts | Demand by level |
+|---|---|
+| ![Market](docs/screenshots/market-dark.jpg) | ![Demand](docs/screenshots/demand-light.jpg) |
+| **Your stock** | **Portfolio and auctions** |
+| ![Your stock](docs/screenshots/crafting-stock-dark.jpg) | ![Portfolio](docs/screenshots/portfolio-dark.jpg) |
+
+## Layout
+
+```
+crates/          Rust engine: economic core, SavedVariables parser, SQLite, data sources, engine, FFI, CLI
+apple/           SwiftUI app for macOS
+addon/           addon for WoW Forever (Lua 5.1) and its tests
+docs/            getting started, addon, architecture, security, roadmap, brand
+site/            static website (English and Italian)
+fixtures/        synthetic test data and sample API responses
+scripts/         app build, full test run, addon install
+```
+
+## Quick start (macOS)
+
+You need macOS 14+, **Xcode 15+** and **Rust** (`curl https://sh.rustup.rs -sSf | sh`).
+
+```bash
+git clone https://github.com/Natsume911/Azeroth-Capital.git
+cd Azeroth-Capital
+scripts/build-macos.sh
+open "dist/Azeroth Capital.app"
+```
+
+`scripts/build-macos.sh --universal --dmg` builds an app for Apple Silicon and Intel, and a `.dmg`. The signature is ad hoc (it works on your Mac); to distribute the app, set `CODESIGN_IDENTITY` and `NOTARY_PROFILE` (see the script).
+
+For development: after the first build, open `apple/Package.swift` in Xcode.
+
+## First launch
+
+A step-by-step guide to your first run, from the download to the auction house panel in game: [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md).
+
+1. Choose language, region, ruleset and faction, and accept the notes on the data sources.
+2. **Prices**: they work right away with Umbral Market. For the Blizzard API, create a free client at [develop.battle.net](https://develop.battle.net/access/clients) and paste the Client ID and Client Secret in Settings: they stay in the Keychain.
+3. **Addon**: follow the *First steps* panel on the Dashboard. Choose the `_forever_` folder and install the addon. In game, enable "Azeroth Capital", open your bank, mailbox and professions, then `/reload`.
+4. From here on everything is automatic: the app imports every game save and prepares prices and lists for the addon. In game, `/reload` is all it takes.
+5. **Updates**: Settings → *Version and updates* → *Copy*, then paste the command into Terminal. You need GitHub CLI, once.
+
+Just want to look around? Settings → *Demo mode (fictional data)* (a made-up market and items).
+
+## Addon
+
+```
+/ac status            what has been recorded
+/ac price <item>      prices from the app
+/ac shop              shopping list
+/ac mark NAME [herb]  mark your position for the maps
+/ac route [zone|next|clear|list]
+/ac ruleset auto|normal|pvp|rp|rp-pvp
+/ac tooltip           tooltip prices on/off
+/ac ah                auction house panel on/off
+/ac craft             craft queue beside the profession on/off
+/ac notices           notices from the app (undercut auctions…)
+/ac sound             alert sound on/off
+/ac lang it|en|auto   addon language (auto: the app's)
+/ac selftest          check the game functions the addon uses
+/ac nodes             automatic gathering node recording on/off
+```
+
+Details and data format in [`docs/ADDON.md`](docs/ADDON.md).
+
+## Command line
+
+The same engine, without the interface (also on Linux and Windows):
+
+```bash
+cargo run -p capital-cli -- demo
+cargo run -p capital-cli -- market --limit 20
+cargo run -p capital-cli -- item 12360
+cargo run -p capital-cli -- plan --budget 250g --bank
+cargo run -p capital-cli -- refresh --market eu/normal/alliance --catalogue
+```
+
+For the CLI, pass the Blizzard credentials in `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET`.
+
+## Tests
+
+```bash
+scripts/test-all.sh
+```
+
+The command runs:
+- the Rust tests (core, store, sources with recorded responses, engine, FFI) and clippy;
+- the addon tests in Lua 5.1, with the client's API simulated;
+- two **contract tests** between Lua and Rust, in both directions;
+- the generation of the Swift bindings.
+
+CI runs everything on Linux, tests the engine on Windows and builds the app on macOS.
+
+## Privacy and security
+
+Everything stays on your Mac:
+- **no telemetry and no account**;
+- Battle.net credentials and notification addresses are kept only in the Keychain;
+- the app talks only to a fixed list of hosts, over HTTPS, without following redirects;
+- market history is kept for 30 days (configurable), as Blizzard's terms require;
+- the app is sandboxed with minimal permissions;
+- game files are read, never executed.
+
+Details, threat model and the latest audit (with fixes) in [`docs/SECURITY.md`](docs/SECURITY.md).
+
+## Sources and attribution
+
+- Prices: **[Data by Umbral Market](https://umbralmarket.com/forever)**; estimated sales volumes: TradeSkillMaster (through Umbral Market).
+- Blizzard Entertainment data through the Battle.net API, with the user's own credentials.
+- World of Warcraft and Blizzard are trademarks of Blizzard Entertainment, Inc.
+
+## Documentation
+
+- [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md) — step-by-step first run, from the download to the auction house panel in game
+- [`docs/ADDON.md`](docs/ADDON.md) — addon guide: commands, SavedVariables schema, `AppData.lua`
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — modules, data flows, database, Windows port
+- [`docs/SECURITY.md`](docs/SECURITY.md) — threat model and controls
+- [`docs/ROADMAP.md`](docs/ROADMAP.md) — what is done and what is coming
+
+## License
+
+© 2026 Natsume911. All rights reserved, unless stated otherwise. The addon's code is visible, as Blizzard's addon policy requires.

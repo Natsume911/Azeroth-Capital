@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    # Documentation, brand and website changes do not rebuild the app.
+    paths-ignore: ["**.md", "docs/**", "site/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Engine, store, sources, FFI, CLI + addon (Lua 5.1) + contract tests.
+  linux:
+    name: Engine and addon (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Lua 5.1 (the game's Lua version)
+        run: sudo apt-get update -q && sudo apt-get install -y -q lua5.1
+      - name: All checks
+        run: scripts/test-all.sh
+
+  # The shared engine must keep building and passing on Windows (future
+  # WinUI front-end).
+  windows:
+    name: Engine (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --locked
+
+  # Native macOS app: Rust XCFramework + SwiftUI + bundle + signature.
+  macos:
+    name: macOS app
+    runs-on: macos-15
+    needs: linux
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Xcode version
+        run: xcodebuild -version && swift --version
+      - name: Build Azeroth Capital.app
+        run: scripts/build-macos.sh
+      - name: Smoke test (bundle, signature, entitlements)
+        run: |
+          APP="dist/Azeroth Capital.app"
+          test -x "$APP/Contents/MacOS/AzerothCapital"
+          test -f "$APP/Contents/Resources/Addon/AzerothCapital/AzerothCapital.toc"
+          test -x "$APP/Contents/Resources/update-mac.sh"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Contents/Info.plist" | grep -qx "$GITHUB_RUN_NUMBER"
+          codesign --display --entitlements - "$APP" | grep -q app-sandbox
+          lipo -info "$APP/Contents/MacOS/AzerothCapital"
+      - name: Screenshots (fictional demo market)
+        run: scripts/screenshots-macos.sh dist/screenshots --log
+        continue-on-error: true
+      - uses: actions/upload-artifact@v5
+        with:
+          name: screenshots
+          path: dist/screenshots
+          retention-days: 14
+      - name: Package
+        run: ditto -c -k --keepParent "dist/Azeroth Capital.app" dist/AzerothCapital-macOS.zip
+      - uses: actions/upload-artifact@v5
+        with:
+          name: AzerothCapital-macOS
+          path: dist/AzerothCapital-macOS.zip
+          retention-days: 14
+      - name: Update script (install the package, re-signed on a throwaway keychain)
+        run: |
+          KC="$RUNNER_TEMP/update-test.keychain-db"
+          security create-keychain -p test "$KC"
+          security unlock-keychain -p test "$KC"
+          security set-keychain-settings "$KC"
+          # Like a login keychain: in the search list, where codesign looks.
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          DEST="$RUNNER_TEMP/Azeroth Capital.app"
+          export AC_KEYCHAIN="$KC" AC_KEYCHAIN_PASSWORD=test
+          scripts/update-mac.sh --zip dist/AzerothCapital-macOS.zip --dest "$DEST" --no-open | tee "$RUNNER_TEMP/first.log"
+          if grep -q "local signing failed" "$RUNNER_TEMP/first.log"; then exit 1; fi
+          codesign --verify --strict "$DEST"
+          codesign -dvv "$DEST" 2>&1 | grep -q "Authority=Azeroth Capital Local Signing"
+          codesign -d --entitlements - --xml "$DEST" | grep -q com.apple.security.app-sandbox
+          codesign -d -r- "$DEST" 2>&1 | tee "$RUNNER_TEMP/req1.txt"
+          # A second update reuses the same identity: the same designated
+          # requirement, so the Keychain recognises the new build.
+          scripts/update-mac.sh --zip dist/AzerothCapital-macOS.zip --dest "$DEST" --no-open
+          codesign -d -r- "$DEST" 2>&1 | diff "$RUNNER_TEMP/req1.txt" -
+          test "$(security find-certificate -a -c "Azeroth Capital Local Signing" "$KC" | grep -c 'labl')" = 1
+          security delete-keychain "$KC"

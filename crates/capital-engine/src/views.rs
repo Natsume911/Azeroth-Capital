@@ -1,0 +1,374 @@
+//! Ready-to-display views: market table, item detail, dashboard.
+
+use std::collections::HashSet;
+
+use serde::{Deserialize, Serialize};
+
+use capital_core::auctions::{PriceQuote, SourceKind};
+use capital_core::character::Location;
+use capital_core::crafting::{evaluate, CraftEvaluation};
+use capital_core::forecast::{forecast, mean_reversion_half_life, Forecast, ForecastSpec};
+use capital_core::item::ItemInfo;
+use capital_core::market::MarketKey;
+use capital_core::stats::{analyze, downsample, PricePoint, SeriesStats};
+use capital_core::trading::FlipOpportunity;
+use capital_core::{ItemId, Timestamp, DAY};
+use capital_store::WatchEntry;
+
+use crate::analysis::{book_for, merged_recipes, Alert};
+use crate::{Engine, Result};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MarketSort {
+    /// Units listed (default: what is actively traded).
+    #[default]
+    Quantity,
+    /// Estimated units sold per day.
+    Velocity,
+    /// Market value × daily volume (gold turnover).
+    Turnover,
+    /// 24 h change, largest moves first.
+    Change,
+    Name,
+    Price,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MarketRow {
+    pub item_id: ItemId,
+    pub name: String,
+    pub quality: Option<u8>,
+    pub icon: Option<String>,
+    pub min_buyout: i64,
+    pub market_value: i64,
+    pub median: i64,
+    pub quantity: u64,
+    pub auctions: u32,
+    pub sold_per_day: Option<f64>,
+    pub change_24h: Option<f64>,
+    /// Market value over the last 7 days, oldest first (≤ 28 points).
+    pub sparkline: Vec<i64>,
+    pub watched: bool,
+    pub liquidity: capital_core::liquidity::Liquidity,
+    /// Item class (`Trade Goods`, `Armor`, …), when the catalogue knows it.
+    pub category: Option<String>,
+}
+
+/// Narrows the market table beyond the search text.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MarketFilter {
+    /// An item class as listed in `MarketTable::categories`; empty: all.
+    pub category: String,
+    /// Only items that sell at least once a day.
+    pub liquid_only: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MarketTable {
+    pub market: String,
+    pub source: Option<SourceKind>,
+    pub attribution: String,
+    pub taken_at: Option<Timestamp>,
+    pub total_items: u32,
+    pub rows: Vec<MarketRow>,
+    /// Every item class of the market, for the filter.
+    #[serde(default)]
+    pub categories: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HistoryPoint {
+    pub at: Timestamp,
+    pub min_buyout: i64,
+    pub market_value: i64,
+    pub quantity: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HoldingLine {
+    pub character: String,
+    pub location: Location,
+    pub quantity: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ItemDetail {
+    pub item: ItemInfo,
+    pub market: String,
+    pub quote: Option<PriceQuote>,
+    pub liquidity: Option<capital_core::liquidity::Liquidity>,
+    pub history: Vec<HistoryPoint>,
+    pub stats_14d: Option<SeriesStats>,
+    /// Next 24 hours from hourly data.
+    pub forecast_24h: Option<Forecast>,
+    /// Next 7 days from daily closes.
+    pub forecast_7d: Option<Forecast>,
+    /// Half-life of price deviations, hours (mean reversion).
+    pub half_life_hours: Option<f64>,
+    /// Recipes producing this item, evaluated in this market.
+    pub crafted_by: Vec<CraftEvaluation>,
+    /// Names of recipes that use it as a reagent.
+    pub used_in: Vec<String>,
+    pub holdings: Vec<HoldingLine>,
+    pub watch: Option<WatchEntry>,
+    /// Page of the item on the market data provider (attribution link).
+    pub source_url: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CharacterSummary {
+    pub id: String,
+    pub name: String,
+    pub level: u32,
+    pub class: Option<String>,
+    pub faction: String,
+    pub market: Option<String>,
+    pub money: i64,
+    pub updated_at: Timestamp,
+    pub professions: Vec<String>,
+    /// Linked to a Battle.net character profile.
+    pub linked: bool,
+    /// Known only from Battle.net: gold, bags and auctions need the addon.
+    pub profile_only: bool,
+    pub known_recipes: u32,
+    /// Last Battle.net profile refresh.
+    pub profile_synced_at: Option<Timestamp>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Dashboard {
+    pub market: String,
+    pub source: Option<SourceKind>,
+    pub attribution: String,
+    pub snapshot_at: Option<Timestamp>,
+    pub quote_count: u32,
+    pub gold: i64,
+    pub goods_market_value: i64,
+    pub goods_liquidation_value: i64,
+    /// Net auction/vendor cash flow recorded in the ledger (income −
+    /// expenses) over 7 and 30 days.
+    pub net_flow_7d: i64,
+    pub net_flow_30d: i64,
+    pub top_crafts: Vec<CraftEvaluation>,
+    pub top_flips: Vec<FlipOpportunity>,
+    pub alerts: Vec<Alert>,
+    pub characters: Vec<CharacterSummary>,
+    pub recipe_count: u32,
+    pub history_days: f64,
+}
+
+impl Engine {
+    /// The market table, filtered by `query` (name or id) and sorted.
+    pub fn market_table(&self, market: &MarketKey, query: &str, sort: MarketSort, limit: u32, now: Timestamp) -> Result<MarketTable> {
+        self.market_table_filtered(market, query, &MarketFilter::default(), sort, limit, now)
+    }
+
+    pub fn market_table_filtered(&self, market: &MarketKey, query: &str, filter: &MarketFilter, sort: MarketSort, limit: u32, now: Timestamp) -> Result<MarketTable> {
+        let settings = self.settings()?;
+        let db = self.db();
+        let watched: HashSet<ItemId> = db.watchlist()?.into_iter().filter(|w| w.market == market.id()).map(|w| w.item_id).collect();
+        let Some((snapshot, book)) = book_for(&db, &settings, market)? else {
+            return Ok(MarketTable { market: market.id(), source: None, attribution: String::new(), taken_at: None, total_items: 0, rows: vec![], categories: vec![] });
+        };
+        let q = query.trim().to_lowercase();
+        let id_query: Option<ItemId> = q.parse().ok();
+        let class_of = |id: ItemId| book.item(id).and_then(|i| i.class_name.clone());
+        let mut categories: Vec<String> = book.quotes().filter_map(|quote| class_of(quote.item_id)).collect();
+        categories.sort();
+        categories.dedup();
+        let category = filter.category.trim();
+        let mut rows: Vec<MarketRow> = book
+            .quotes()
+            .filter(|quote| {
+                q.is_empty() || id_query == Some(quote.item_id) || book.name(quote.item_id).to_lowercase().contains(&q)
+            })
+            .filter(|quote| category.is_empty() || class_of(quote.item_id).is_some_and(|c| c.eq_ignore_ascii_case(category)))
+            .filter(|quote| !filter.liquid_only || quote.sold_per_day.is_some_and(|s| s >= 1.0))
+            .map(|quote| {
+                let info = book.item(quote.item_id);
+                MarketRow {
+                    item_id: quote.item_id,
+                    name: book.name(quote.item_id),
+                    quality: info.and_then(|i| i.quality).map(|q| q.index()),
+                    icon: info.and_then(|i| i.icon.clone()),
+                    min_buyout: quote.min_buyout,
+                    market_value: quote.market_value,
+                    median: quote.median,
+                    quantity: quote.quantity,
+                    auctions: quote.auctions,
+                    sold_per_day: quote.sold_per_day,
+                    change_24h: quote.change_24h,
+                    sparkline: Vec::new(),
+                    watched: watched.contains(&quote.item_id),
+                    liquidity: capital_core::liquidity::liquidity(quote),
+                    category: info.and_then(|i| i.class_name.clone()),
+                }
+            })
+            .collect();
+        let total_items = rows.len() as u32;
+        let turnover = |r: &MarketRow| r.market_value as f64 * r.sold_per_day.unwrap_or(0.0);
+        match sort {
+            MarketSort::Quantity => rows.sort_by_key(|r| std::cmp::Reverse(r.quantity)),
+            MarketSort::Velocity => rows.sort_by(|a, b| b.sold_per_day.unwrap_or(-1.0).total_cmp(&a.sold_per_day.unwrap_or(-1.0))),
+            MarketSort::Turnover => rows.sort_by(|a, b| turnover(b).total_cmp(&turnover(a))),
+            MarketSort::Change => rows.sort_by(|a, b| b.change_24h.unwrap_or(0.0).abs().total_cmp(&a.change_24h.unwrap_or(0.0).abs())),
+            MarketSort::Name => rows.sort_by_key(|a| a.name.to_lowercase()),
+            MarketSort::Price => rows.sort_by_key(|r| std::cmp::Reverse(r.market_value)),
+        }
+        // Watched items first.
+        rows.sort_by_key(|r| !r.watched);
+        rows.truncate(limit.clamp(1, 5_000) as usize);
+        for r in rows.iter_mut().take(300) {
+            let pts: Vec<PricePoint> = db
+                .history(market, r.item_id, now - 7 * DAY)?
+                .iter()
+                .map(|h| PricePoint { at: h.at, price: h.market_value })
+                .collect();
+            if r.change_24h.is_none() {
+                // Derive the 24 h change from local history when the source
+                // does not provide it.
+                if let (Some(base), Some(last)) = (pts.iter().rev().find(|p| p.at <= now - DAY), pts.last()) {
+                    if base.price > 0 && last.at > now - DAY {
+                        r.change_24h = Some((last.price as f64 / base.price as f64 - 1.0) * 100.0);
+                    }
+                }
+            }
+            r.sparkline = downsample(&pts, 28).into_iter().map(|p| p.price).collect();
+        }
+        Ok(MarketTable {
+            market: market.id(),
+            source: Some(snapshot.source.clone()),
+            attribution: snapshot.source.attribution().to_string(),
+            taken_at: Some(snapshot.taken_at),
+            total_items,
+            rows,
+            categories,
+        })
+    }
+
+    /// Everything about one item in one market, with forecasts.
+    pub fn item_detail(&self, market: &MarketKey, item_id: ItemId, now: Timestamp) -> Result<ItemDetail> {
+        let settings = self.settings()?;
+        let db = self.db();
+        let item = db.item(item_id)?.unwrap_or_else(|| ItemInfo::named(item_id, format!("Item #{item_id}")));
+        let rows = db.history(market, item_id, now - 30 * DAY)?;
+        let history: Vec<HistoryPoint> = rows
+            .iter()
+            .map(|h| HistoryPoint { at: h.at, min_buyout: h.min_buyout, market_value: h.market_value, quantity: h.quantity })
+            .collect();
+        let mv: Vec<PricePoint> = rows.iter().map(|h| PricePoint { at: h.at, price: h.market_value }).collect();
+        let book = book_for(&db, &settings, market)?;
+        let quote = book.as_ref().and_then(|(_, b)| b.quote(item_id).cloned());
+        let recipes = merged_recipes(&db)?;
+        let characters = db.characters()?;
+        let known: std::collections::HashSet<u32> = characters.iter().flat_map(|c| c.known_recipes.iter().copied()).collect();
+        let crafted_by = match &book {
+            Some((_, b)) => recipes
+                .iter()
+                .filter(|r| r.product_id == item_id)
+                .filter_map(|r| evaluate(b, r, r.is_known_by(&known), &settings.crafting))
+                .collect(),
+            None => Vec::new(),
+        };
+        let mut used_in: Vec<String> = recipes
+            .iter()
+            .filter(|r| r.reagents.iter().any(|g| g.item_id == item_id))
+            .map(|r| r.name.clone())
+            .collect();
+        used_in.sort();
+        used_in.dedup();
+        let holdings = characters
+            .iter()
+            .flat_map(|c| {
+                c.holdings
+                    .iter()
+                    .filter(|h| h.item_id == item_id)
+                    .map(|h| HoldingLine { character: c.name.clone(), location: h.location, quantity: h.quantity })
+            })
+            .collect();
+        let watch = db.watchlist()?.into_iter().find(|w| w.market == market.id() && w.item_id == item_id);
+        let source_url = match book.as_ref().map(|(s, _)| s.source.clone()) {
+            Some(SourceKind::Umbral) | None => Some(capital_sources::umbral::item_url(item_id)),
+            _ => None,
+        };
+        Ok(ItemDetail {
+            item,
+            market: market.id(),
+            liquidity: quote.as_ref().map(capital_core::liquidity::liquidity),
+            quote,
+            history,
+            stats_14d: analyze(&mv, 14 * DAY),
+            forecast_24h: forecast(&mv, ForecastSpec::HOURLY),
+            forecast_7d: forecast(&mv, ForecastSpec::DAILY),
+            half_life_hours: mean_reversion_half_life(&mv, ForecastSpec::HOURLY),
+            crafted_by,
+            used_in,
+            holdings,
+            watch,
+            source_url,
+        })
+    }
+
+    pub fn character_summaries(&self) -> Result<Vec<CharacterSummary>> {
+        Ok(self
+            .db()
+            .characters()?
+            .into_iter()
+            .map(|c| CharacterSummary {
+                linked: c.battlenet_id.is_some(),
+                profile_only: c.profile_only(),
+                known_recipes: c.known_recipe_set().len() as u32,
+                profile_synced_at: c.observed.get("battlenet").copied(),
+                market: c.home_market().map(|m| m.id()),
+                professions: c.professions.iter().map(|p| format!("{} {}/{}", p.name, p.rank, p.max_rank)).collect(),
+                id: c.id,
+                name: c.name,
+                level: c.level,
+                class: c.class,
+                faction: c.faction,
+                money: c.money,
+                updated_at: c.updated_at,
+            })
+            .collect())
+    }
+
+    /// The home screen.
+    pub fn dashboard(&self, market: &MarketKey, now: Timestamp) -> Result<Dashboard> {
+        let portfolio = self.portfolio(now)?;
+        let crafting = self.crafting(market, None)?;
+        let trading = self.trading(market, None, now)?;
+        let alerts = self.alerts(market, now)?;
+        let pnl7 = self.profit_and_loss(now - 7 * DAY, now)?;
+        let pnl30 = self.profit_and_loss(now - 30 * DAY, now)?;
+        let characters = self.character_summaries()?;
+        let db = self.db();
+        let info = db.latest_snapshot_info(market)?;
+        let span = db.history_span(market)?;
+        let recipe_count = db.recipe_count()? as u32;
+        drop(db);
+        Ok(Dashboard {
+            market: market.id(),
+            source: info.as_ref().map(|i| i.source.clone()),
+            attribution: info.as_ref().map(|i| i.source.attribution().to_string()).unwrap_or_default(),
+            snapshot_at: info.as_ref().map(|i| i.taken_at),
+            quote_count: info.as_ref().map(|i| i.quote_count as u32).unwrap_or(0),
+            gold: portfolio.gold,
+            goods_market_value: portfolio.goods_market_value,
+            goods_liquidation_value: portfolio.goods_liquidation_value,
+            // Cash flow, not FIFO "realised" profit: crafted goods sold
+            // have no recorded purchase, so per-item FIFO would overstate.
+            net_flow_7d: pnl7.net_cash_flow,
+            net_flow_30d: pnl30.net_cash_flow,
+            top_crafts: {
+                let no_characters = characters.is_empty();
+                crafting.evaluations.into_iter().filter(|e| e.complete && e.profit > 0 && (e.known || no_characters)).take(5).collect()
+            },
+            top_flips: trading.flips.into_iter().take(5).collect(),
+            alerts,
+            characters,
+            recipe_count,
+            history_days: span.map(|(a, b, _)| (b - a) as f64 / DAY as f64).unwrap_or(0.0),
+        })
+    }
+}

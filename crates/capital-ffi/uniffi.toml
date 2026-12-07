@@ -1,0 +1,4 @@
+[bindings.swift]
+module_name = "CapitalCore"
+ffi_module_name = "CapitalCoreFFI"
+ffi_module_filename = "CapitalCoreFFI"

@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Runs every test that does not need a Mac: Rust workspace (engine, store,
+# sources, FFI), clippy, the addon suite under Lua 5.1 and the cross-language
+# contract checks. Requires Rust and lua5.1/luac5.1.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+echo "==> Rust tests"
+cargo test --workspace --locked
+echo "==> Clippy"
+cargo clippy --workspace --all-targets --locked -- -D warnings
+
+LUA="${LUA:-lua5.1}"
+LUAC="${LUAC:-luac5.1}"
+echo "==> Addon syntax (Lua 5.1)"
+for f in addon/AzerothCapital/*.lua addon/AzerothCapital/Data/*.lua; do "$LUAC" -p "$f"; done
+echo "==> Addon tests"
+(cd addon/tests && "$LUA" test_addon.lua && "$LUA" test_auction.lua)
+
+echo "==> Contract: addon output = golden file read by the engine tests"
+diff -u fixtures/addon_harness_output.lua addon/tests/out/AzerothCapital.lua
+
+echo "==> Contract: engine-generated AppData.lua loads in Lua 5.1"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$TMP/_forever_/Interface/AddOns" "$TMP/_forever_/WTF"
+cargo run --quiet --locked -p capital-cli -- --db "$TMP/db.sqlite" install-addon addon/AzerothCapital "$TMP/_forever_"
+cargo run --quiet --locked -p capital-cli -- --db "$TMP/db.sqlite" demo
+cargo run --quiet --locked -p capital-cli -- --db "$TMP/db.sqlite" export-addon "$TMP/_forever_"
+"$LUA" addon/tests/test_appdata.lua "$TMP/_forever_/Interface/AddOns/AzerothCapital/Data/AppData.lua"
+
+echo "==> Swift bindings generate"
+cargo build --quiet --locked -p capital-ffi --lib
+LIB="target/debug/libcapital_ffi.so"
+[[ "$(uname -s)" == "Darwin" ]] && LIB="target/debug/libcapital_ffi.dylib"
+cargo run --quiet --locked -p capital-ffi --features bindgen --bin uniffi-bindgen -- generate --library "$LIB" --language swift --out-dir "$TMP/bindings"
+test -s "$TMP/bindings/CapitalCore.swift"
+
+echo
+echo "All checks passed."

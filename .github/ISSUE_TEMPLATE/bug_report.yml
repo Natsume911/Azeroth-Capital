@@ -1,0 +1,44 @@
+name: Bug report
+description: Something in the app or the addon does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting! The more precise the steps, the faster the fix.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - Addon (in game)
+        - Desktop app
+        - Both / not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Open the auction house\n2. …"
+  - type: textarea
+    id: selftest
+    attributes:
+      label: Addon report
+      description: In the app, Settings → Addon health → Copy the report (or in game, the output of /ac selftest).
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: App version (Settings → Version) and ruleset (Normal, PvP, RP, RP-PvP).
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Optional. Please hide character names you do not want to share.

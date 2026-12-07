@@ -1,0 +1,158 @@
+-- Azeroth Capital — market data handed over by the desktop app
+-- (Data/AppData.lua): prices in item tooltips and a small read-only API.
+
+local _, ns = ...
+
+local function appData()
+	local d = AzerothCapitalAppData
+	if type(d) == "table" and type(d.prices) == "table" then return d end
+	return nil
+end
+ns.AppData = appData
+
+-- minBuyout, marketValue, soldPerDay (nil when unknown) in copper.
+function ns.GetPrice(itemID)
+	local d = appData()
+	local p = d and itemID and d.prices[itemID]
+	if type(p) ~= "table" then return nil end
+	local sold = p[3]
+	if type(sold) ~= "number" or sold < 0 then sold = nil else sold = sold / 10 end
+	return p[1], p[2], sold
+end
+
+local function money(copper)
+	if GetCoinTextureString then return GetCoinTextureString(copper) end
+	local g = math.floor(copper / 10000)
+	local s = math.floor(copper / 100) % 100
+	local c = copper % 100
+	return string.format("%dg %02ds %02dc", g, s, c)
+end
+ns.Money = money
+
+local function ageText(generated)
+	if not generated then return "" end
+	local hours = math.floor((ns.Now() - generated) / 3600)
+	if hours < 1 then return ns.T("aggiornato ora", "updated just now") end
+	return string.format(ns.T("%d h fa", "%d h ago"), hours)
+end
+
+local STAT_NAMES = {
+	STRENGTH = { "Forza", "Strength" }, AGILITY = { "Agilità", "Agility" }, STAMINA = { "Tempra", "Stamina" },
+	INTELLECT = { "Intelletto", "Intellect" }, SPIRIT = { "Spirito", "Spirit" }, ARMOR = { "Armatura", "Armor" },
+	ATTACK_POWER = { "Potenza d'attacco", "Attack power" }, RANGED_ATTACK_POWER = { "Potenza a distanza", "Ranged attack power" },
+	DAMAGE_PER_SECOND = { "DPS dell'arma", "Weapon DPS" }, CRIT_RATING = { "Critico", "Crit" }, HIT_RATING = { "Colpire", "Hit" },
+	SPELL_POWER = { "Potere magico", "Spell power" }, SPELL_DAMAGE_DONE = { "Danni magici", "Spell damage" },
+	SPELL_HEALING_DONE = { "Cure", "Healing" }, MANA_REGENERATION = { "Mana ogni 5 s", "Mana per 5 s" },
+	DEFENSE_SKILL_RATING = { "Difesa", "Defense" }, DODGE_RATING = { "Schivata", "Dodge" },
+}
+local ROLE_NAMES = {
+	strength = { "fisico, Forza", "physical, Strength" }, agility = { "fisico, Agilità", "physical, Agility" },
+	ranged = { "a distanza", "ranged" }, tank = { "tank", "tank" }, caster = { "incantatore", "caster" }, healer = { "guaritore", "healer" },
+}
+local function statName(k)
+	local n = STAT_NAMES[k]
+	if n then return ns.T(n[1], n[2]) end
+	return (k:lower():gsub("_", " "))
+end
+local function number(v)
+	if math.abs(v - math.floor(v + 0.5)) < 0.05 then return string.format("%+d", math.floor(v + 0.5)) end
+	return string.format("%+.1f", v)
+end
+
+-- The piece against the one worn in its slot, in the app's points for this
+-- character's role: what to buy (or keep) at a glance.
+local function fitLines(tooltip, gain, changes, role)
+	local r = ROLE_NAMES[role or ""]
+	local label = r and string.format(ns.T("Per te (%s)", "For you (%s)"), ns.T(r[1], r[2])) or ns.T("Per te", "For you")
+	if math.abs(gain) < 0.5 then
+		tooltip:AddDoubleLine(label, ns.T("come quello che indossi", "same as what you wear"), 1, 1, 1, 0.6, 0.6, 0.6)
+	else
+		local green = gain > 0
+		tooltip:AddDoubleLine(label, string.format(ns.T("%s punti", "%s points"), number(gain)), 1, 1, 1, green and 0.3 or 1, green and 1 or 0.35, green and 0.3 or 0.35)
+	end
+	local parts = {}
+	for i = 1, math.min(3, #changes) do
+		parts[#parts + 1] = statName(changes[i].k) .. " " .. number(changes[i].d)
+	end
+	if #parts > 0 then tooltip:AddLine("|cffaaaaaa" .. table.concat(parts, " · ") .. "|r") end
+end
+
+-- The plan, where it matters: how many are still to buy (and the most to
+-- pay), or the price to sell at and the floor.
+local function planLines(tooltip, itemID)
+	local lists = ns.Lists and ns.Lists()
+	if type(lists) ~= "table" then return false end
+	for _, l in ipairs(lists.posts or {}) do
+		if l.i == itemID and tonumber(l.normal) and tonumber(l.min) then
+			tooltip:AddDoubleLine(ns.T("Vendi a", "Sell at"), money(l.normal) .. "  |cff888888" .. ns.T("non sotto ", "not below ") .. money(l.min) .. "|r", 1, 0.82, 0, 1, 1, 1)
+			return true
+		end
+	end
+	for _, l in ipairs(lists.shopping or {}) do
+		if l.i == itemID and not l.vendor and tonumber(l.n) then
+			local ledger = ns.Queue and ns.Queue.Ledger and ns.Queue.Ledger()
+			local need = l.n - (ledger and ledger.bought[itemID] or 0)
+			if need > 0 then
+				tooltip:AddDoubleLine(ns.T("Da comprare", "To buy"), string.format("%d  |cff888888%s %s|r", need, ns.T("al massimo", "at most"), money(tonumber(l.max) or 0)), 1, 0.82, 0, 1, 1, 1)
+			else
+				tooltip:AddDoubleLine(ns.T("Da comprare", "To buy"), ns.T("fatto", "done"), 1, 0.82, 0, 0.3, 1, 0.3)
+			end
+			return true
+		end
+	end
+	return false
+end
+
+local function addLines(tooltip, itemID, link)
+	if not (ns.db and ns.db.settings.tooltip) or not itemID then return end
+	local min, market, sold = ns.GetPrice(itemID)
+	if link and ns.LearnStats then ns.LearnStats(link) end
+	local gain, changes, role
+	if link and ns.Fit then gain, changes, role = ns.Fit(link) end
+	if not min and not gain then return end
+	local d = appData() or {}
+	tooltip:AddLine(" ")
+	tooltip:AddDoubleLine("|cffd9b866Azeroth Capital|r", "|cff888888" .. ageText(d.generated) .. "|r")
+	if gain then fitLines(tooltip, gain, changes or {}, role) end
+	planLines(tooltip, itemID)
+	if min then
+		tooltip:AddDoubleLine(ns.T("Valore di mercato", "Market value"), money(market), 1, 1, 1, 1, 1, 1)
+		tooltip:AddDoubleLine(ns.T("Prezzo minimo", "Min buyout"), money(min), 1, 1, 1, 1, 1, 1)
+		if sold then
+			tooltip:AddDoubleLine(ns.T("Venduti al giorno", "Sold per day"), string.format("%.1f", sold), 1, 1, 1, 1, 1, 1)
+		end
+		if d.attribution and d.attribution ~= "" then
+			tooltip:AddLine("|cff666666" .. d.attribution .. "|r")
+		end
+	end
+	tooltip:Show()
+end
+ns.TooltipLines = addLines
+
+local function tooltipLink(tooltip)
+	if not (tooltip and tooltip.GetItem) then return nil end
+	local ok, _, link = pcall(tooltip.GetItem, tooltip)
+	if ok and type(link) == "string" then return link end
+	return nil
+end
+
+function ns.OnLoad()
+	if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
+		TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
+			if data and data.id then ns.Safe(addLines, tooltip, data.id, tooltipLink(tooltip)) end
+		end)
+	elseif GameTooltip and GameTooltip.HookScript then
+		GameTooltip:HookScript("OnTooltipSetItem", function(tooltip)
+			local _, link = tooltip:GetItem()
+			local id = link and tonumber(link:match("item:(%d+)"))
+			ns.Safe(addLines, tooltip, id, link)
+		end)
+	end
+end
+
+-- Read-only API for other addons: AzerothCapitalAPI.GetPrice(itemID)
+-- returns minBuyout, marketValue, soldPerDay (copper; nil when unknown).
+AzerothCapitalAPI = {
+	version = ns.version,
+	GetPrice = function(itemID) return ns.GetPrice(tonumber(itemID)) end,
+}

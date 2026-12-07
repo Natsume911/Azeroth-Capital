@@ -1,0 +1,260 @@
+//! "What do I do with what I own?": every material in the bags, banks and
+//! mailboxes of all the characters of a market, with its best use.
+//!
+//! * **craft**: a recipe some character knows turns it into more than the
+//!   materials would fetch (owned materials are valued at what selling them
+//!   would net, missing ones at their purchase price);
+//! * **sell**: on the auction house, net of the cut, if the market absorbs
+//!   the quantity in reasonable time;
+//! * **vendor**: a merchant pays more than the auction house would;
+//! * **keep**: no price, or too little demand to sell now.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use serde::{Deserialize, Serialize};
+
+use capital_core::character::Location;
+use capital_core::crafting::evaluate;
+use capital_core::market::MarketKey;
+use capital_core::money::Copper;
+use capital_core::{ItemId, Timestamp};
+
+use crate::analysis::{book_for, merged_recipes};
+use crate::{Engine, Result};
+
+/// Beyond this many days of sales, selling now is not advised.
+const MAX_DAYS_TO_SELL: f64 = 14.0;
+/// Smallest craft gain worth advising (50 silver).
+const MIN_CRAFT_GAIN: Copper = 5_000;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StockHolder {
+    pub character: String,
+    pub location: Location,
+    pub quantity: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CraftAdvice {
+    pub spell_id: u32,
+    pub recipe: String,
+    pub product_name: String,
+    /// The character who knows the recipe.
+    pub crafter: String,
+    /// The material must be mailed to the crafter first.
+    pub ship_to_crafter: bool,
+    /// Gain of one craft over selling the materials used.
+    pub gain_per_craft: Copper,
+    /// Crafts this stock allows.
+    pub crafts: u64,
+    pub total_gain: Copper,
+    /// Some other reagent has to be bought.
+    pub needs_buying: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StockAdvice {
+    pub item_id: ItemId,
+    pub name: String,
+    pub quantity: u64,
+    pub holders: Vec<StockHolder>,
+    /// `craft`, `sell`, `vendor` or `keep`.
+    pub action: String,
+    /// What selling the whole quantity on the auction house nets.
+    pub sell_net: Option<Copper>,
+    pub vendor_value: Option<Copper>,
+    pub days_to_sell: Option<f64>,
+    pub craft: Option<CraftAdvice>,
+    /// Value of the advised use.
+    pub value: Copper,
+}
+
+impl Engine {
+    pub fn stock_advice(&self, market: &MarketKey, _now: Timestamp) -> Result<Vec<StockAdvice>> {
+        let settings = self.settings()?;
+        let db = self.db();
+        let Some((_, book)) = book_for(&db, &settings, market)? else { return Ok(Vec::new()) };
+        let characters: Vec<_> = db.characters()?.into_iter().filter(|c| c.trades_in(market) && !c.profile_only()).collect();
+        let recipes = merged_recipes(&db)?;
+        drop(db);
+
+        // Pool: unbound base items in bags, banks and mail.
+        let places = [Location::Bags, Location::Bank, Location::Mail];
+        let mut pool: BTreeMap<ItemId, u64> = BTreeMap::new();
+        let mut holders: HashMap<ItemId, Vec<StockHolder>> = HashMap::new();
+        for c in &characters {
+            let mut per: BTreeMap<(ItemId, Location), u64> = BTreeMap::new();
+            for h in c.holdings.iter().filter(|h| h.variant.is_empty() && !h.bound && places.contains(&h.location)) {
+                *per.entry((h.item_id, h.location)).or_insert(0) += h.quantity;
+            }
+            for ((item, location), quantity) in per {
+                *pool.entry(item).or_insert(0) += quantity;
+                holders.entry(item).or_default().push(StockHolder { character: c.name.clone(), location, quantity });
+            }
+        }
+        let known: Vec<(String, HashSet<u32>)> = characters.iter().map(|c| (c.name.clone(), c.known_recipe_set())).collect();
+
+        let mut out = Vec::new();
+        for (&item, &quantity) in &pool {
+            let quote = book.quote(item);
+            let info = book.item(item);
+            let net_unit = book.net_sell_price(item);
+            let sold = quote.and_then(|q| q.sold_per_day).filter(|s| *s > 0.0);
+            let sell_net = net_unit.map(|u| u.saturating_mul(quantity as i64));
+            let days_to_sell = sold.map(|s| quantity as f64 / s);
+            let vendor_value = info.and_then(|i| i.vendor_sell).filter(|v| *v > 0).map(|v| v.saturating_mul(quantity as i64));
+
+            // The best recipe that uses it, among those someone knows.
+            let mut best: Option<CraftAdvice> = None;
+            for r in recipes.iter().filter(|r| r.reagents.iter().any(|g| g.item_id == item)) {
+                let Some(crafter) = known
+                    .iter()
+                    .filter(|(_, k)| r.is_known_by(k))
+                    .max_by_key(|(name, _)| holders.get(&item).map(|hs| hs.iter().filter(|h| &h.character == name).map(|h| h.quantity).sum::<u64>()).unwrap_or(0))
+                else {
+                    continue;
+                };
+                let Some(e) = evaluate(&book, r, true, &settings.crafting) else { continue };
+                if !e.complete {
+                    continue;
+                }
+                // How many crafts this material supports, within what the
+                // market buys in a week and what the cooldown allows.
+                let per_craft = e.reagents.iter().find(|g| g.item_id == item).map(|g| u64::from(g.quantity.max(1))).unwrap_or(1);
+                let mut crafts = quantity / per_craft;
+                if let Some(s) = e.sold_per_day {
+                    crafts = crafts.min(((s * 7.0) / e.expected_yield.max(1.0)).ceil().max(1.0) as u64);
+                }
+                if let Some(cd) = r.cooldown_secs.filter(|c| *c > 0) {
+                    crafts = crafts.min((7 * 86_400 / u64::from(cd)).max(1));
+                }
+                if crafts == 0 {
+                    continue;
+                }
+                // Owned materials count at what selling them would net,
+                // missing ones at their purchase price.
+                let mut cost: Copper = 0;
+                let mut needs_buying = false;
+                for g in &e.reagents {
+                    let need = u64::from(g.quantity.max(1)) * crafts;
+                    let owned = pool.get(&g.item_id).copied().unwrap_or(0) >= need;
+                    let unit = if owned { book.opportunity_value(g.item_id).or(g.unit_cost) } else { g.unit_cost };
+                    cost = cost.saturating_add(unit.unwrap_or(0).saturating_mul(i64::from(g.quantity)));
+                    needs_buying |= !owned;
+                }
+                let gain = e.revenue_net - cost;
+                let total = gain.saturating_mul(crafts as i64);
+                // Not worth the effort for crumbs: at least 50 silver and 3 %
+                // over selling the material.
+                if gain <= 0 || total < MIN_CRAFT_GAIN.max((sell_net.unwrap_or(0) as f64 * 0.03) as i64) {
+                    continue;
+                }
+                let crafter_has: u64 = holders.get(&item).map(|hs| hs.iter().filter(|h| h.character == crafter.0).map(|h| h.quantity).sum()).unwrap_or(0);
+                let ship = crafter_has < per_craft * crafts;
+                let candidate = CraftAdvice {
+                    spell_id: r.spell_id,
+                    recipe: r.name.clone(),
+                    product_name: e.product_name.clone(),
+                    crafter: crafter.0.clone(),
+                    ship_to_crafter: ship,
+                    gain_per_craft: gain,
+                    crafts,
+                    total_gain: total,
+                    needs_buying,
+                };
+                if best.as_ref().map(|b| candidate.total_gain > b.total_gain).unwrap_or(true) {
+                    best = Some(candidate);
+                }
+            }
+
+            let sellable = sell_net.filter(|v| *v > 0 && days_to_sell.map(|d| d <= MAX_DAYS_TO_SELL).unwrap_or(true));
+            let (action, value) = if let Some(c) = &best {
+                // Crafting adds its gain to what the materials are worth.
+                ("craft", c.total_gain.saturating_add(sell_net.unwrap_or(0)))
+            } else if let (Some(v), true) = (vendor_value, vendor_value.unwrap_or(0) >= sell_net.unwrap_or(0)) {
+                ("vendor", v)
+            } else if let Some(v) = sellable {
+                ("sell", v)
+            } else {
+                ("keep", sell_net.or(vendor_value).unwrap_or(0))
+            };
+            if value <= 0 && best.is_none() {
+                continue;
+            }
+            out.push(StockAdvice {
+                item_id: item,
+                name: book.name(item),
+                quantity,
+                holders: holders.remove(&item).unwrap_or_default(),
+                action: action.into(),
+                sell_net,
+                vendor_value,
+                days_to_sell,
+                craft: best,
+                value,
+            });
+        }
+        out.sort_by_key(|a| std::cmp::Reverse(a.value));
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    use capital_core::character::Holding;
+    use capital_sources::http::MockClient;
+
+    #[test]
+    fn advises_every_owned_material_across_characters() {
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        let now = 1_796_400_000;
+        e.seed_demo(now).unwrap();
+        let market = e.active_market().unwrap();
+
+        // An alt with herbs in the bank and no recipes.
+        let mut alt = e.characters().unwrap().remove(0);
+        alt.id = "Player-alt".into();
+        alt.name = "Herbalist (demo)".into();
+        alt.known_recipes.clear();
+        alt.holdings = vec![Holding {
+            item_id: 900_002,
+            variant: String::new(),
+            quantity: 200,
+            location: Location::Bank,
+            bound: false,
+            listed_unit_price: None,
+            expires_at: None,
+            listed_house: None,
+        }];
+        alt.money_log.clear();
+        e.db().upsert_character(&alt).unwrap();
+
+        let advice = e.stock_advice(&market, now).unwrap();
+        assert!(!advice.is_empty());
+        assert!(advice.windows(2).all(|w| w[0].value >= w[1].value), "most valuable first");
+        assert!(advice.iter().all(|a| ["craft", "sell", "vendor", "keep"].contains(&a.action.as_str())));
+
+        let sunthistle = advice.iter().find(|a| a.item_id == 900_002).unwrap();
+        assert!(sunthistle.quantity >= 200, "the alt's bank counts");
+        assert!(sunthistle.holders.iter().any(|h| h.character == "Herbalist (demo)" && h.location == Location::Bank));
+        if let Some(c) = &sunthistle.craft {
+            assert_eq!(c.crafter, "Liraen (demo)", "only she knows the recipes");
+            assert!(c.gain_per_craft > 0 && c.crafts > 0 && c.total_gain == c.gain_per_craft * c.crafts as i64);
+            assert!(c.ship_to_crafter, "most of it is in the alt's bank");
+        }
+        let essence = advice.iter().find(|a| a.item_id == 900_010).unwrap();
+        assert_ne!(essence.action, "craft", "a few coppers of gain are not advised");
+        // Crafts advised only when they beat selling the materials.
+        for a in advice.iter().filter(|a| a.action == "craft") {
+            assert!(a.craft.as_ref().unwrap().gain_per_craft > 0);
+        }
+        // A material sold by vendors for more than the auction pays.
+        let vial = advice.iter().find(|a| a.item_id == 900_003);
+        if let Some(v) = vial {
+            assert!(v.action != "sell" || v.vendor_value.unwrap_or(0) < v.sell_net.unwrap_or(0));
+        }
+    }
+}

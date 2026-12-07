@@ -1,0 +1,62 @@
+# Azeroth Capital: auction house and gold-making companion for WoW: Forever
+
+**Azeroth Capital** is a free addon for **World of Warcraft: Forever** (client 1.60, interface 16001) that helps you make gold at the auction house: it shows market prices and gear upgrade points in tooltips, turns your crafting plan into **Auctionator** shopping lists, and guides each step of buying, crafting and selling. It pairs with the free **Azeroth Capital desktop app**, which downloads hourly prices, plans what to craft and works out what to buy.
+
+Every auction house action stays **one click of yours**: the addon never buys, posts or cancels on its own, as Blizzard's add-on rules require.
+
+## What it does
+
+- **Prices in tooltips**: market value, cheapest listing and sales per day for the item under the mouse, with the data source credited.
+- **Gear upgrade points**: hover any piece of gear (in bags, loot, the auction house or Auctionator's results) to see *For you (role): +N points* against what you wear in that slot, and which stats change. The role comes from your talents (every class; a feral druid is told cat or bear).
+- **Auctionator shopping lists**: with Auctionator installed, your plan becomes the lists *Azeroth Capital · Shopping* and *Azeroth Capital · Bargains*, each line with the quantity still to buy and a price ceiling, so Auctionator only shows listings worth buying.
+- **Purchases tracked**: everything you buy at the auction house, with any window, is recorded and leaves the list.
+- **The plan in tooltips**: materials show how many are still to buy and the most to pay; your crafted goods show the price to sell at and the floor not to go below.
+- **Craft queue** beside the profession window: the planned crafts, how many your bags allow, one click per batch.
+- **Auction panel** (when you do not use Auctionator): buy within a price ceiling, post in the right price band, find and cancel undercut auctions.
+- **Helpers**: collect all auction mail in one click, take the plan's reagents from the bank, buy vendor reagents at the merchant.
+- **Records for the app**: gold, bags, bank, mail, professions and recipes, auction invoices, gear and talents, so the desktop app can plan with what you actually own.
+- **Languages**: English and Italian.
+
+## How it works
+
+1. Install the addon (this page) and the desktop app.
+2. Play: the addon records what the app needs. When the game saves (`/reload` or logout), the app imports it and writes your prices and lists back into the addon.
+3. In game, follow the cycle: buy the materials (Auctionator list), collect the mail, craft (craft queue), sell (tooltip prices).
+
+Without the desktop app the addon still records your data, collects mail and checks your auctions, but prices, lists and gear points come from the app.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/ac` | Help |
+| `/ac status` | What the addon knows: app data, lists, character |
+| `/ac ah` | Show or hide the auction panel |
+| `/ac shop` | Print the shopping list |
+| `/ac selftest` | Check which game functions the addon can use on your client |
+| `/ac lang en` / `it` / `auto` | Addon language |
+
+## Frequently asked questions
+
+**Is Azeroth Capital free?** Yes: the addon and the desktop app are free, with no account, subscription or ads.
+
+**Does it work with Auctionator?** Yes. It fills Auctionator's shopping lists and records the purchases you make in Auctionator's window. Auctionator's own selling and undercut features keep working as usual.
+
+**Is it an alternative to TradeSkillMaster on WoW: Forever?** It covers similar ground (prices, crafting profit, shopping lists, auction tracking) with a different approach: a desktop app does the analysis and the addon stays light. It needs no TSM account.
+
+**Does it automate the auction house?** No. Buying, posting and cancelling are always your click, one action per click.
+
+**Where do the prices come from?** From Umbral Market (hourly prices for WoW: Forever, credited in every tooltip) and, if you add your own Battle.net API key in the app, from Blizzard's official auction data, which the app also uses to measure sales in your own auction house.
+
+**Which game versions does it support?** World of Warcraft: Forever (interface 16001), every ruleset (Normal, PvP, RP, RP-PvP) and both factions plus the neutral auction house.
+
+**Which computers does the desktop app run on?** macOS today. A Windows version is planned; the addon itself works on any computer.
+
+**Is my data shared?** No. Everything stays on your computer; the addon has no network access, as no addon does.
+
+**How do I report a bug?** Open an issue on GitHub: <https://github.com/Natsume911/Azeroth-Capital/issues>. Include the output of `/ac selftest`.
+
+## Links
+
+- Source code and desktop app: <https://github.com/Natsume911/Azeroth-Capital>
+- Price data: Data by Umbral Market, <https://umbralmarket.com/forever>

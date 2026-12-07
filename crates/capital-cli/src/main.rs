@@ -1,0 +1,324 @@
+//! `capital` — the Azeroth Capital engine from the terminal.
+//!
+//! Battle.net credentials are read from the environment variables
+//! `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET` (the desktop app keeps
+//! them in the keychain instead). They are never printed or stored.
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use capital_core::market::MarketKey;
+use capital_core::money::{format_money, parse_money};
+use capital_engine::{Engine, MarketSort, RefreshOutcome};
+use capital_sources::blizzard::Credentials;
+use clap::{Parser, Subcommand};
+
+#[derive(Parser)]
+#[command(name = "capital", version, about = "Azeroth Capital — WoW Forever market terminal (CLI)")]
+struct Cli {
+    /// Database file (default: the desktop app's database).
+    #[arg(long, global = true)]
+    db: Option<PathBuf>,
+    /// Market as region/ruleset/house, e.g. eu/normal/alliance (default:
+    /// the one in the settings).
+    #[arg(long, short, global = true)]
+    market: Option<String>,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Fill the database with fictional demo data.
+    Demo,
+    /// Import an AzerothCapital.lua SavedVariables file, or every one found
+    /// under a _forever_ folder.
+    Import { path: PathBuf },
+    /// Download the latest prices (Umbral Market; the Blizzard API when the
+    /// settings choose it and credentials are set in the environment).
+    Refresh {
+        #[arg(long)]
+        force: bool,
+        /// Also download recipes and daily history (Umbral Market).
+        #[arg(long)]
+        catalogue: bool,
+    },
+    /// Market table, optionally filtered.
+    Market {
+        query: Option<String>,
+        #[arg(long, default_value = "turnover")]
+        sort: String,
+        #[arg(long, default_value_t = 25)]
+        limit: u32,
+    },
+    /// Price history statistics and forecasts of one item.
+    Item { id: u32 },
+    /// Most profitable crafts.
+    Crafting {
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
+    /// Production plan for a budget (e.g. "250g"); defaults to the
+    /// character's gold.
+    Plan {
+        #[arg(long)]
+        budget: Option<String>,
+        #[arg(long)]
+        bank: bool,
+    },
+    /// Bargains and cross-faction spreads.
+    Trading {
+        #[arg(long)]
+        budget: Option<String>,
+    },
+    /// Net worth of all imported characters.
+    Portfolio,
+    /// Realised profit and loss over the last N days.
+    Pnl {
+        #[arg(long, default_value_t = 30)]
+        days: i64,
+    },
+    /// Write Data/AppData.lua for the addon into a _forever_ folder.
+    ExportAddon { forever_root: PathBuf },
+    /// Install the addon from a source folder into a _forever_ folder.
+    InstallAddon { source: PathBuf, forever_root: PathBuf },
+    /// Retention policy, history thinning and database statistics.
+    Maintenance,
+}
+
+fn default_db() -> PathBuf {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    if cfg!(target_os = "macos") {
+        // The sandboxed app keeps its database in its container.
+        let container = home.join("Library/Containers/com.natsume911.AzerothCapital/Data/Library/Application Support/AzerothCapital/capital.sqlite");
+        if container.exists() {
+            return container;
+        }
+        home.join("Library/Application Support/AzerothCapital/capital.sqlite")
+    } else if cfg!(target_os = "windows") {
+        std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or(home).join("AzerothCapital").join("capital.sqlite")
+    } else {
+        std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/share")).join("azeroth-capital").join("capital.sqlite")
+    }
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+fn credentials() -> Option<Credentials> {
+    let id = std::env::var("BLIZZARD_CLIENT_ID").ok()?;
+    let secret = std::env::var("BLIZZARD_CLIENT_SECRET").ok()?;
+    Some(Credentials { client_id: id, client_secret: secret })
+}
+
+fn money_arg(s: &Option<String>) -> Result<Option<i64>, String> {
+    s.as_ref().map(|v| parse_money(v).ok_or_else(|| format!("invalid amount `{v}` (use e.g. 250g, 12g 50s, 1.5g)"))).transpose()
+}
+
+fn pct(v: Option<f64>) -> String {
+    v.map(|x| format!("{x:+.1}%")).unwrap_or_else(|| "—".into())
+}
+
+fn run(cli: Cli) -> Result<(), String> {
+    let db = cli.db.clone().unwrap_or_else(default_db);
+    let engine = Engine::open(&db).map_err(|e| e.to_string())?;
+    let market: MarketKey = match &cli.market {
+        Some(m) => m.parse().map_err(|e: capital_core::market::MarketError| e.to_string())?,
+        None => engine.active_market().map_err(|e| e.to_string())?,
+    };
+    let t = now();
+    let e = |x: capital_engine::EngineError| x.to_string();
+    match cli.command {
+        Command::Demo => {
+            engine.seed_demo(t).map_err(e)?;
+            println!("Demo data written to {} (fictional items, ids ≥ 900001).", db.display());
+        }
+        Command::Import { path } => {
+            let r = if path.is_dir() { engine.import_from_game_folder(&path, t) } else { engine.import_saved_variables_file(&path, t) }.map_err(e)?;
+            println!(
+                "{} characters updated ({} older skipped), {} new ledger entries, {} map points, {} recipes.",
+                r.characters_updated, r.characters_skipped_older, r.ledger_new, r.points, r.recipes
+            );
+            for w in r.warnings {
+                println!("  ! {w}");
+            }
+        }
+        Command::Refresh { force, catalogue } => {
+            let creds = credentials();
+            let r = engine.refresh_market(&market, creds.as_ref(), t, force).map_err(e)?;
+            match r.outcome {
+                RefreshOutcome::Updated => println!("{}: {} prices from {} (snapshot {}).", r.market, r.quotes, r.source.attribution(), r.taken_at.unwrap_or(0)),
+                RefreshOutcome::NotModified => println!("{}: no newer data.", r.market),
+                RefreshOutcome::Throttled { next_allowed_at } => println!("{}: next download allowed in {} min.", r.market, (next_allowed_at - t).max(0) / 60),
+            }
+            if r.sales_items > 0 {
+                println!("Sales inferred for {} items.", r.sales_items);
+            }
+            if catalogue {
+                println!("Recipes: {}", engine.refresh_recipes(t, force).map_err(e)?);
+                println!("History points: {}", engine.backfill_history(&market, t, force).map_err(e)?);
+            }
+        }
+        Command::Market { query, sort, limit } => {
+            let sort = match sort.as_str() {
+                "quantity" => MarketSort::Quantity,
+                "velocity" => MarketSort::Velocity,
+                "change" => MarketSort::Change,
+                "name" => MarketSort::Name,
+                "price" => MarketSort::Price,
+                _ => MarketSort::Turnover,
+            };
+            let table = engine.market_table(&market, query.as_deref().unwrap_or(""), sort, limit, t).map_err(e)?;
+            println!("{} — {} items — {}", table.market, table.total_items, table.attribution);
+            println!("{:>7}  {:<34} {:>14} {:>14} {:>8} {:>9} {:>8}", "id", "item", "min", "market", "qty", "sold/day", "24h");
+            for r in table.rows {
+                println!(
+                    "{:>7}  {:<34} {:>14} {:>14} {:>8} {:>9} {:>8}",
+                    r.item_id,
+                    r.name.chars().take(34).collect::<String>(),
+                    format_money(r.min_buyout),
+                    format_money(r.market_value),
+                    r.quantity,
+                    r.sold_per_day.map(|v| format!("{v:.1}")).unwrap_or_else(|| "—".into()),
+                    pct(r.change_24h)
+                );
+            }
+        }
+        Command::Item { id } => {
+            let d = engine.item_detail(&market, id, t).map_err(e)?;
+            println!("{} (#{}) — {}", d.item.name, d.item.id, d.market);
+            if let Some(q) = &d.quote {
+                println!("  min {}  market {}  median {}  qty {}  sold/day {}", format_money(q.min_buyout), format_money(q.market_value), format_money(q.median), q.quantity, q.sold_per_day.map(|v| format!("{v:.1}")).unwrap_or("—".into()));
+            }
+            if let Some(s) = &d.stats_14d {
+                println!(
+                    "  14d: median {}  range {}–{}  volatility {}  trend {}/day  z {:.2}",
+                    format_money(s.median),
+                    format_money(s.min),
+                    format_money(s.max),
+                    s.volatility.map(|v| format!("{:.1}%", v * 100.0)).unwrap_or("—".into()),
+                    pct(s.trend_pct_per_day),
+                    s.z_score.unwrap_or(0.0)
+                );
+            }
+            if let Some(h) = d.half_life_hours {
+                println!("  mean reversion half-life: {h:.1} h");
+            }
+            for (label, f) in [("24h", &d.forecast_24h), ("7d", &d.forecast_7d)] {
+                if let Some(f) = f {
+                    let last = f.points.last().expect("non-empty");
+                    println!(
+                        "  forecast {label}: {} → {} (80%: {}–{})  {:+.1}%  model {} MASE {}  confidence {:?}",
+                        format_money(f.last_price),
+                        format_money(last.mean),
+                        format_money(last.lo80),
+                        format_money(last.hi80),
+                        f.expected_change_pct,
+                        f.model.label(),
+                        f.mase.map(|m| format!("{m:.2}")).unwrap_or("—".into()),
+                        f.confidence
+                    );
+                }
+            }
+            for c in &d.crafted_by {
+                println!("  crafted by {}: cost {}  profit {}", c.name, format_money(c.cost), format_money(c.profit));
+            }
+        }
+        Command::Crafting { limit } => {
+            let v = engine.crafting(&market, None).map_err(e)?;
+            println!("{} — {}", v.market, v.character_name.unwrap_or_else(|| "no character imported".into()));
+            for c in v.evaluations.iter().filter(|c| c.complete).take(limit) {
+                println!(
+                    "{} {:<36} cost {:>14} profit {:>14} margin {:>6.1}%  per day {}",
+                    if c.known { "✓" } else { " " },
+                    c.name.chars().take(36).collect::<String>(),
+                    format_money(c.cost),
+                    format_money(c.profit),
+                    c.margin * 100.0,
+                    c.daily_potential.map(format_money).unwrap_or("—".into())
+                );
+            }
+        }
+        Command::Plan { budget, bank } => {
+            let p = engine.production_plan(&market, None, money_arg(&budget)?, bank).map_err(e)?;
+            println!("Cash available {} — needed {} — expected profit {}", format_money(p.cash_available), format_money(p.cash_needed), format_money(p.expected_profit));
+            for c in &p.crafts {
+                println!("  {:>3} × {:<36} cash {:>14} profit {:>14}", c.crafts, c.name, format_money(c.cash), format_money(c.expected_profit));
+            }
+            println!("Shopping list:");
+            for s in &p.shopping {
+                println!("  {:>5} × {:<34} {:>14}{}", s.quantity, s.name, format_money(s.cost), if s.from_vendor { "  (vendor)" } else { "" });
+            }
+            for n in &p.notes {
+                println!("  · {n}");
+            }
+        }
+        Command::Trading { budget } => {
+            let v = engine.trading(&market, money_arg(&budget)?, t).map_err(e)?;
+            if !v.history_backed {
+                println!("(no local history yet: references are the current median, less reliable)");
+            }
+            println!("Bargains:");
+            for f in v.flips.iter().take(20) {
+                println!("  {:<34} buy {:>5} × {:>12}  ref {:>12}  profit {:>14}", f.name.chars().take(34).collect::<String>(), f.quantity, format_money(f.buy_unit), format_money(f.reference.price), format_money(f.total_profit));
+            }
+            println!("Cross-faction:");
+            for a in v.arbitrage.iter().take(20) {
+                println!("  {:<34} {} → {}  +{} /unit ({:.0}%)", a.name.chars().take(34).collect::<String>(), a.buy_house, a.sell_house, format_money(a.profit_unit), a.margin * 100.0);
+            }
+        }
+        Command::Portfolio => {
+            let p = engine.portfolio(t).map_err(e)?;
+            println!("Gold {}  goods {} (liquidation {})", format_money(p.gold), format_money(p.goods_market_value), format_money(p.goods_liquidation_value));
+            for pos in p.positions.iter().take(25) {
+                println!("  {:<34} {:>6}  {:>14}", pos.name.chars().take(34).collect::<String>(), pos.quantity, format_money(pos.market_value));
+            }
+            for s in &p.stale_sections {
+                println!("  ! stale: {s}");
+            }
+        }
+        Command::Pnl { days } => {
+            let r = engine.profit_and_loss(t - days * 86_400, t).map_err(e)?;
+            println!(
+                "Last {days} days: income {}  expenses {}  fees {}  deposits lost {}  realised profit {}",
+                format_money(r.income),
+                format_money(r.expenses),
+                format_money(r.fees_paid),
+                format_money(r.deposits_lost),
+                format_money(r.realized_profit)
+            );
+        }
+        Command::ExportAddon { forever_root } => {
+            let zones: Vec<String> = {
+                let mut z: Vec<String> = engine.map_points().map_err(e)?.into_iter().map(|p| p.zone).collect();
+                z.sort();
+                z.dedup();
+                z
+            };
+            let r = engine.export_addon_data(&forever_root, &market, None, &zones, t).map_err(e)?;
+            println!("Wrote {} ({} prices, {} shopping lines, {} routes, {} bytes). /reload in game to load it.", r.path, r.priced_items, r.shopping_lines, r.routes, r.bytes);
+        }
+        Command::InstallAddon { source, forever_root } => {
+            let r = capital_engine::wow::install_addon(&source, &forever_root).map_err(e)?;
+            println!("Installed {} files into {}{}", r.files, r.path, if r.replaced_previous { " (updated)" } else { "" });
+        }
+        Command::Maintenance => {
+            println!("Removed {} rows.", engine.maintenance(t).map_err(e)?);
+            for (table, n) in engine.database_stats().map_err(e)? {
+                println!("  {table:<14} {n}");
+            }
+        }
+    }
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    match run(Cli::parse()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(msg) => {
+            eprintln!("error: {msg}");
+            ExitCode::FAILURE
+        }
+    }
+}

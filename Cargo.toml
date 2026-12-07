@@ -1,0 +1,42 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/capital-core",
+    "crates/capital-savedvars",
+    "crates/capital-store",
+    "crates/capital-sources",
+    "crates/capital-engine",
+    "crates/capital-ffi",
+    "crates/capital-cli",
+]
+
+[workspace.package]
+version = "0.3.0"
+edition = "2021"
+rust-version = "1.80"
+authors = ["Natsume911"]
+license = "LicenseRef-Proprietary"
+repository = "https://github.com/Natsume911/Azeroth-Capital"
+publish = false
+
+[workspace.dependencies]
+capital-core = { path = "crates/capital-core" }
+capital-savedvars = { path = "crates/capital-savedvars" }
+capital-store = { path = "crates/capital-store" }
+capital-sources = { path = "crates/capital-sources" }
+capital-engine = { path = "crates/capital-engine" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+rusqlite = { version = "0.43", features = ["bundled"] }
+ureq = { version = "3", default-features = false, features = ["rustls", "json", "gzip"] }
+uniffi = "0.33"
+clap = { version = "4", features = ["derive"] }
+tempfile = "3"
+getrandom = "0.2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"

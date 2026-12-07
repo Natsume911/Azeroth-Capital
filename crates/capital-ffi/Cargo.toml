@@ -1,0 +1,31 @@
+[package]
+name = "capital-ffi"
+description = "Azeroth Capital engine exposed to Swift (macOS) and other front-ends through UniFFI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib", "cdylib", "lib"]
+name = "capital_ffi"
+
+[[bin]]
+# Bindings generator: cargo run -p capital-ffi --bin uniffi-bindgen -- generate ...
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+capital-core.workspace = true
+capital-engine.workspace = true
+capital-sources.workspace = true
+capital-savedvars.workspace = true
+capital-store.workspace = true
+thiserror.workspace = true
+uniffi.workspace = true

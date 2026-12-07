@@ -1,0 +1,297 @@
+//! Locating the game installation, its SavedVariables and installing the
+//! addon. Cross-platform: only `std::fs`.
+
+use std::path::{Path, PathBuf};
+
+use crate::{EngineError, Result};
+
+pub const ADDON_NAME: &str = "AzerothCapital";
+pub const SAVED_VARIABLES_FILE: &str = "AzerothCapital.lua";
+
+/// Usual locations of the `_forever_` folder.
+pub fn default_install_candidates() -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    if cfg!(target_os = "macos") {
+        v.push(PathBuf::from("/Applications/World of Warcraft/_forever_"));
+        if let Some(home) = std::env::var_os("HOME") {
+            v.push(PathBuf::from(home).join("Applications/World of Warcraft/_forever_"));
+        }
+    } else if cfg!(target_os = "windows") {
+        for base in ["C:\\Program Files (x86)", "C:\\Program Files", "D:\\Games", "C:\\Games"] {
+            v.push(PathBuf::from(base).join("World of Warcraft").join("_forever_"));
+        }
+    }
+    v
+}
+
+/// Returns the first candidate that looks like a Forever installation.
+pub fn detect_install() -> Option<PathBuf> {
+    default_install_candidates().into_iter().find(|p| looks_like_install(p))
+}
+
+/// A `_forever_` folder contains `Interface` or `WTF` (created on first run).
+pub fn looks_like_install(path: &Path) -> bool {
+    path.is_dir() && (path.join("Interface").is_dir() || path.join("WTF").is_dir())
+}
+
+pub fn addon_dir(forever_root: &Path) -> PathBuf {
+    forever_root.join("Interface").join("AddOns").join(ADDON_NAME)
+}
+
+/// Every `WTF/Account/<ACCOUNT>/SavedVariables/AzerothCapital.lua` (one
+/// Battle.net login can have several game accounts).
+pub fn find_saved_variables(forever_root: &Path) -> Vec<PathBuf> {
+    let accounts = forever_root.join("WTF").join("Account");
+    let Ok(entries) = std::fs::read_dir(&accounts) else { return Vec::new() };
+    let mut out: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+        .map(|e| e.path().join("SavedVariables").join(SAVED_VARIABLES_FILE))
+        .filter(|p| p.is_file())
+        .collect();
+    out.sort();
+    out
+}
+
+/// Files the addon is made of: anything else in the source folder is
+/// ignored when installing.
+fn allowed_addon_file(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    !lower.starts_with('.') && [".toc", ".lua", ".xml", ".md", ".txt", ".tga", ".blp"].iter().any(|ext| lower.ends_with(ext))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstallReport {
+    pub path: String,
+    pub files: u32,
+    pub replaced_previous: bool,
+    /// The .toc changed (a file added or removed): the game reads it only
+    /// when it starts, so /reload is not enough.
+    pub restart_game: bool,
+}
+
+/// Installs (or updates) the addon from `source` (a folder containing
+/// `AzerothCapital.toc`) into the game's AddOns folder.
+///
+/// The copy goes to a temporary sibling folder first and is swapped in
+/// with a rename, so a failure never leaves a half-installed addon.
+/// Symbolic links are never followed and only addon file types are copied.
+/// The generated `Data/AppData.lua` of a previous installation is kept.
+pub fn install_addon(source: &Path, forever_root: &Path) -> Result<InstallReport> {
+    if !source.join("AzerothCapital.toc").is_file() {
+        return Err(EngineError::Invalid(format!("{} does not contain AzerothCapital.toc", source.display())));
+    }
+    if !looks_like_install(forever_root) {
+        return Err(EngineError::Invalid(format!("{} does not look like a WoW Forever folder (_forever_)", forever_root.display())));
+    }
+    let addons = forever_root.join("Interface").join("AddOns");
+    std::fs::create_dir_all(&addons).map_err(io)?;
+    let target = addons.join(ADDON_NAME);
+    let staging = addons.join(format!(".{ADDON_NAME}.installing"));
+    if staging.exists() {
+        std::fs::remove_dir_all(&staging).map_err(io)?;
+    }
+    let files = copy_tree(source, &staging, 0)?;
+    let previous_data = target.join("Data").join(crate::addon_data::FILE_NAME);
+    if previous_data.is_file() {
+        let dst = staging.join("Data").join(crate::addon_data::FILE_NAME);
+        std::fs::create_dir_all(dst.parent().expect("has parent")).map_err(io)?;
+        std::fs::copy(&previous_data, &dst).map_err(io)?;
+    }
+    let replaced = target.exists();
+    let toc = |dir: &Path| std::fs::read(dir.join("AzerothCapital.toc")).ok();
+    let restart_game = replaced && toc(&target) != toc(source);
+    if replaced {
+        let old = addons.join(format!(".{ADDON_NAME}.old"));
+        if old.exists() {
+            std::fs::remove_dir_all(&old).map_err(io)?;
+        }
+        std::fs::rename(&target, &old).map_err(io)?;
+        if let Err(e) = std::fs::rename(&staging, &target) {
+            let _ = std::fs::rename(&old, &target);
+            return Err(io(e));
+        }
+        let _ = std::fs::remove_dir_all(&old);
+    } else {
+        std::fs::rename(&staging, &target).map_err(io)?;
+    }
+    Ok(InstallReport { path: target.display().to_string(), files, replaced_previous: replaced, restart_game })
+}
+
+/// Where the installed addon stands against the copy bundled with the app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AddonState {
+    Missing,
+    Outdated,
+    Current,
+}
+
+impl AddonState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AddonState::Missing => "missing",
+            AddonState::Outdated => "outdated",
+            AddonState::Current => "current",
+        }
+    }
+}
+
+/// `## Version: 1.2.3` of a TOC, as numbers.
+fn toc_version(dir: &Path) -> Option<(u32, u32, u32)> {
+    let text = std::fs::read_to_string(dir.join("AzerothCapital.toc")).ok()?;
+    let v = text.lines().find_map(|l| l.trim().strip_prefix("## Version:"))?.trim().to_string();
+    let mut parts = v.split('.').map(|p| p.trim().parse::<u32>().ok());
+    Some((parts.next()??, parts.next().flatten().unwrap_or(0), parts.next().flatten().unwrap_or(0)))
+}
+
+/// Compares the installed addon with `source`, file by file. The generated
+/// `Data/AppData.lua` is the app's export, not part of the addon. A newer
+/// version installed another way (an addon manager such as CurseForge) is
+/// current: the app never puts an older copy over it.
+pub fn addon_state(source: &Path, forever_root: &Path) -> AddonState {
+    let target = forever_root.join("Interface").join("AddOns").join(ADDON_NAME);
+    if !target.join("AzerothCapital.toc").is_file() {
+        return AddonState::Missing;
+    }
+    if let (Some(installed), Some(bundled)) = (toc_version(&target), toc_version(source)) {
+        if installed > bundled {
+            return AddonState::Current;
+        }
+    }
+    if same_tree(source, &target, 0) {
+        AddonState::Current
+    } else {
+        AddonState::Outdated
+    }
+}
+
+fn same_tree(from: &Path, to: &Path, depth: u32) -> bool {
+    if depth > 4 {
+        return true;
+    }
+    let Ok(entries) = std::fs::read_dir(from) else { return false };
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else { return false };
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if kind.is_symlink() || name_str.starts_with('.') || name_str == crate::addon_data::FILE_NAME {
+            continue;
+        }
+        if kind.is_dir() {
+            if !same_tree(&entry.path(), &to.join(&name), depth + 1) {
+                return false;
+            }
+        } else if kind.is_file() && allowed_addon_file(&name_str) {
+            match (std::fs::read(entry.path()), std::fs::read(to.join(&name))) {
+                (Ok(a), Ok(b)) if a == b => {}
+                _ => return false,
+            }
+        }
+    }
+    true
+}
+
+fn copy_tree(from: &Path, to: &Path, depth: u32) -> Result<u32> {
+    if depth > 4 {
+        return Ok(0);
+    }
+    std::fs::create_dir_all(to).map_err(io)?;
+    let mut n = 0;
+    for entry in std::fs::read_dir(from).map_err(io)? {
+        let entry = entry.map_err(io)?;
+        let kind = entry.file_type().map_err(io)?; // does not follow symlinks
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if kind.is_symlink() || name_str.starts_with('.') {
+            continue;
+        }
+        if kind.is_dir() {
+            n += copy_tree(&entry.path(), &to.join(&name), depth + 1)?;
+        } else if kind.is_file() && allowed_addon_file(&name_str) {
+            std::fs::copy(entry.path(), to.join(&name)).map_err(io)?;
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
+fn io(e: std::io::Error) -> EngineError {
+    EngineError::Io(e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fake_install(root: &Path) {
+        std::fs::create_dir_all(root.join("Interface/AddOns")).unwrap();
+        for acc in ["12345#1", "12345#2", "EMPTY"] {
+            std::fs::create_dir_all(root.join("WTF/Account").join(acc).join("SavedVariables")).unwrap();
+        }
+        for acc in ["12345#1", "12345#2"] {
+            std::fs::write(root.join("WTF/Account").join(acc).join("SavedVariables").join(SAVED_VARIABLES_FILE), "x").unwrap();
+        }
+    }
+
+    #[test]
+    fn finds_saved_variables_of_every_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("_forever_");
+        fake_install(&root);
+        assert!(looks_like_install(&root));
+        assert_eq!(find_saved_variables(&root).len(), 2);
+        assert!(find_saved_variables(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn installs_and_updates_addon_safely() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("_forever_");
+        fake_install(&root);
+        let src = dir.path().join("src");
+        std::fs::create_dir_all(src.join("Data")).unwrap();
+        std::fs::write(src.join("AzerothCapital.toc"), "## Interface: 16001").unwrap();
+        std::fs::write(src.join("Core.lua"), "-- core").unwrap();
+        std::fs::write(src.join("evil.sh"), "rm -rf /").unwrap();
+        std::fs::write(src.join(".hidden.lua"), "x").unwrap();
+        std::fs::write(src.join("Data/AppData.lua"), "AzerothCapitalAppData = {}").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("/etc/passwd", src.join("link.lua")).unwrap();
+
+        assert_eq!(addon_state(&src, &root), AddonState::Missing);
+        let r = install_addon(&src, &root).unwrap();
+        assert!(!r.replaced_previous);
+        assert_eq!(addon_state(&src, &root), AddonState::Current);
+        let target = addon_dir(&root);
+        assert!(target.join("Core.lua").is_file());
+        assert!(!target.join("evil.sh").exists());
+        assert!(!target.join(".hidden.lua").exists());
+        assert!(!target.join("link.lua").exists());
+
+        // The user's generated data survives an update.
+        std::fs::write(target.join("Data/AppData.lua"), "AzerothCapitalAppData = { version = 1 }").unwrap();
+        let r = install_addon(&src, &root).unwrap();
+        assert!(r.replaced_previous);
+        assert!(!r.restart_game, "same file list: /reload is enough");
+        assert!(std::fs::read_to_string(target.join("Data/AppData.lua")).unwrap().contains("version = 1"));
+        assert_eq!(addon_state(&src, &root), AddonState::Current, "the app's export is not part of the addon");
+        std::fs::write(src.join("Core.lua"), "-- core, new version").unwrap();
+        assert_eq!(addon_state(&src, &root), AddonState::Outdated);
+        std::fs::write(src.join("AzerothCapital.toc"), "## Interface: 16001\nCore.lua\nNew.lua").unwrap();
+        assert!(install_addon(&src, &root).unwrap().restart_game, "a file added to the .toc needs a restart");
+        // A newer version from an addon manager is left alone.
+        std::fs::write(target.join("AzerothCapital.toc"), "## Interface: 16001\n## Version: 0.4.0\nCore.lua").unwrap();
+        std::fs::write(src.join("AzerothCapital.toc"), "## Interface: 16001\n## Version: 0.3.9\nCore.lua").unwrap();
+        assert_eq!(addon_state(&src, &root), AddonState::Current, "never downgraded");
+        std::fs::write(src.join("AzerothCapital.toc"), "## Interface: 16001\n## Version: 0.4.1\nCore.lua").unwrap();
+        assert_eq!(addon_state(&src, &root), AddonState::Outdated, "the app's newer copy replaces it");
+        let leftovers: Vec<_> = std::fs::read_dir(root.join("Interface/AddOns")).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
+        assert_eq!(leftovers.len(), 1, "{leftovers:?}");
+    }
+
+    #[test]
+    fn rejects_bad_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(install_addon(dir.path(), dir.path()).is_err());
+    }
+}

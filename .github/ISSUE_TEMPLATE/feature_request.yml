@@ -1,0 +1,23 @@
+name: Idea or improvement
+description: Something that would make the app or the addon more useful while you play.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you are trying to do
+      description: The situation in game or in the app, and what gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - Addon (in game)
+        - Desktop app
+        - Both

@@ -1,0 +1,546 @@
+use std::sync::Arc;
+
+use capital_core::auctions::SourceKind;
+use capital_core::ledger::EntryKind;
+use capital_core::market::{House, MarketKey, Region};
+use capital_sources::blizzard::Credentials;
+use capital_sources::http::MockClient;
+
+use super::*;
+
+const NOW: i64 = 1_796_400_000;
+
+fn engine_with(mock: Arc<MockClient>) -> Engine {
+    Engine::in_memory(mock).unwrap()
+}
+
+fn demo() -> (Engine, MarketKey) {
+    let e = engine_with(Arc::new(MockClient::new()));
+    e.seed_demo(NOW).unwrap();
+    let m = e.active_market().unwrap();
+    (e, m)
+}
+
+#[test]
+fn settings_round_trip_and_validation() {
+    let e = engine_with(Arc::new(MockClient::new()));
+    let mut s = e.settings().unwrap();
+    assert_eq!(s.market().id(), "eu/normal/alliance");
+    s.ruleset = "RPPVP".into();
+    s.house = House::Horde;
+    e.save_settings(&s).unwrap();
+    assert_eq!(e.active_market().unwrap().id(), "eu/rp-pvp/horde");
+    s.planner_reserve = 2.0;
+    assert!(e.save_settings(&s).is_err());
+    s.planner_reserve = 0.2;
+    s.fees_faction.cut_bps = 9_000;
+    assert!(e.save_settings(&s).is_err());
+}
+
+#[test]
+fn demo_drives_every_view() {
+    let (e, m) = demo();
+    let d = e.dashboard(&m, NOW).unwrap();
+    assert_eq!(d.source, Some(SourceKind::Demo));
+    assert!(d.quote_count >= 10);
+    assert!(d.gold > 0 && d.goods_market_value > 0);
+    assert!(d.history_days > 20.0);
+    assert!(d.net_flow_7d > 0, "demo ledger has profitable sales");
+    assert!(e.market_table(&m, "", MarketSort::Name, 3, NOW).unwrap().rows.iter().all(|r| r.change_24h.is_some()));
+    assert!(!d.characters.is_empty());
+
+    let table = e.market_table(&m, "", MarketSort::Turnover, 50, NOW).unwrap();
+    assert_eq!(table.rows.len(), 11);
+    assert!(table.rows[0].watched, "watched items first");
+    assert!(table.rows.iter().all(|r| r.sparkline.len() >= 20));
+    assert_eq!(e.market_table(&m, "starsilk", MarketSort::Name, 50, NOW).unwrap().rows.len(), 2);
+    assert_eq!(e.market_table(&m, "900003", MarketSort::Name, 50, NOW).unwrap().rows.len(), 1);
+    // Filters: liquid items only, one item class.
+    let liquid = e.market_table_filtered(&m, "", &MarketFilter { liquid_only: true, ..Default::default() }, MarketSort::Name, 50, NOW).unwrap();
+    assert!(liquid.rows.iter().all(|r| r.sold_per_day.is_some_and(|s| s >= 1.0)));
+    if let Some(cat) = table.categories.first() {
+        let only = e.market_table_filtered(&m, "", &MarketFilter { category: cat.to_lowercase(), ..Default::default() }, MarketSort::Name, 50, NOW).unwrap();
+        assert!(!only.rows.is_empty() && only.rows.iter().all(|r| r.category.as_deref() == Some(cat.as_str())));
+        assert_eq!(only.categories, table.categories, "every class stays offered");
+    }
+
+    let detail = e.item_detail(&m, 900_004, NOW).unwrap();
+    assert!(detail.quote.is_some());
+    assert!(detail.history.len() > 400);
+    let f = detail.forecast_24h.expect("hourly forecast");
+    assert_eq!(f.points.len(), 24);
+    assert!(f.mase.is_some());
+    assert!(detail.forecast_7d.is_some());
+    assert!(detail.stats_14d.is_some());
+    assert_eq!(detail.crafted_by.len(), 1);
+    assert!(detail.holdings.iter().any(|h| h.quantity == 15));
+
+    let crafting = e.crafting(&m, None).unwrap();
+    assert!(crafting.evaluations.iter().any(|x| x.known && x.complete));
+    assert!(crafting.professions.contains(&"alchemy".to_string()));
+
+    let plan = e.production_plan(&m, None, None, true).unwrap();
+    assert!(plan.cash_needed <= plan.cash_available);
+
+    let trading = e.trading(&m, Some(5_000_000), NOW).unwrap();
+    assert!(trading.history_backed);
+    assert!(!trading.arbitrage.is_empty(), "horde prices are 18% higher in the demo");
+
+    let p = e.portfolio(NOW).unwrap();
+    assert!(p.goods_liquidation_value <= p.goods_market_value);
+
+    let alerts = e.alerts(&m, NOW).unwrap();
+    assert!(alerts.iter().all(|a| !a.title.is_empty()));
+
+    let route = e.route("Whisperwind Vale (demo)", None).unwrap();
+    assert_eq!(route.points.len(), 7);
+    assert!(route.way_commands[0].starts_with("/way "));
+    assert!(e.maintenance(NOW).is_ok());
+}
+
+#[test]
+fn imports_saved_variables() {
+    let e = engine_with(Arc::new(MockClient::new()));
+    let r = e.import_saved_variables(include_str!("../../../fixtures/AzerothCapital.sample.lua"), NOW).unwrap();
+    assert_eq!(r.characters_updated, 2);
+    assert_eq!(r.ledger_new, 2);
+    assert_eq!(r.points, 1);
+    assert_eq!(r.recipes, 2);
+    let again = e.import_saved_variables(include_str!("../../../fixtures/AzerothCapital.sample.lua"), NOW).unwrap();
+    assert_eq!(again.ledger_new, 0, "idempotent");
+    assert_eq!(e.characters().unwrap().len(), 2);
+    // The newest save becomes the basis of the next exports, and purchases
+    // not yet seen in the mailbox count as owned.
+    assert_eq!(e.db().setting(crate::addon_data::BASIS_KEY).unwrap().as_deref(), Some("1765003600"));
+    let v = e.characters().unwrap().into_iter().find(|c| c.name == "Liraen").unwrap();
+    let bags = v.stock(&[capital_core::character::Location::Bags]).get(&2447).copied().unwrap_or(0);
+    assert_eq!(v.stock_with_deliveries().get(&2447).copied().unwrap_or(0), bags + 10);
+    let market = capital_core::market::MarketKey::new(capital_core::market::Region::Eu, "normal", capital_core::market::House::Alliance);
+    let payload = e.addon_payload(&market, None, &[], NOW).unwrap();
+    assert_eq!(payload.basis, Some(1_765_003_600));
+    assert!(crate::addon_data::render(&payload).contains("\tbasis = 1765003600,\n"));
+    assert!(e.import_saved_variables("Foo = 1", NOW).is_err());
+}
+
+#[test]
+fn refreshes_from_umbral_with_throttling() {
+    let mock = Arc::new(MockClient::new());
+    mock.route("https://umbralmarket.com/api/forever/v1/items", 200, include_str!("../../../fixtures/umbral/items.json"));
+    let e = engine_with(mock.clone());
+    let m = MarketKey::new(Region::Us, "pvp", House::Horde);
+    let r = e.refresh_market(&m, None, NOW, false).unwrap();
+    assert_eq!(r.outcome, RefreshOutcome::Updated);
+    assert_eq!(r.source, SourceKind::Umbral);
+    assert_eq!(r.quotes, 4);
+    assert!(r.items_learned >= 3);
+    let again = e.refresh_market(&m, None, NOW + 60, true).unwrap();
+    assert!(matches!(again.outcome, RefreshOutcome::Throttled { next_allowed_at } if next_allowed_at == NOW + 3_600), "Umbral: once per hour even when forced");
+    assert_eq!(mock.requests.lock().unwrap().len(), 1);
+    let table = e.market_table(&m, "thorium", MarketSort::Name, 10, NOW).unwrap();
+    assert_eq!(table.rows[0].name, "Thorium Bar");
+    assert_eq!(table.attribution, "Data by Umbral Market");
+}
+
+#[test]
+fn failed_refresh_backs_off_briefly() {
+    let mock = Arc::new(MockClient::new());
+    mock.route("https://umbralmarket.com/", 503, "");
+    let e = engine_with(mock);
+    let m = MarketKey::new(Region::Us, "pvp", House::Horde);
+    assert!(e.refresh_market(&m, None, NOW, false).is_err());
+    let r = e.refresh_market(&m, None, NOW + 60, false).unwrap();
+    assert!(matches!(r.outcome, RefreshOutcome::Throttled { next_allowed_at } if next_allowed_at == NOW + 300));
+    assert!(e.refresh_market(&m, None, NOW + 301, false).is_err(), "retried after the backoff");
+}
+
+#[test]
+fn refreshes_from_blizzard_and_infers_sales() {
+    let mock = Arc::new(MockClient::new());
+    mock.route(capital_sources::blizzard::TOKEN_URL, 200, include_str!("../../../fixtures/blizzard/token.json"));
+    let base = "https://us.api.blizzard.com/data/wow/ruleset/2/auctions/114";
+    mock.route_with_headers(base, 200, include_str!("../../../fixtures/blizzard/auctions.json"), &[("Last-Modified", "Fri, 6 Nov 2026 14:17:20 GMT")]);
+    mock.route_with_headers(&format!("{base}/commodities"), 200, include_str!("../../../fixtures/blizzard/commodities.json"), &[("Last-Modified", "Fri, 6 Nov 2026 14:17:15 GMT")]);
+    let e = engine_with(mock.clone());
+    let m = MarketKey::new(Region::Us, "normal", House::Horde);
+    let creds = Credentials { client_id: "abc".into(), client_secret: "def".into() };
+    let now = 1_793_978_000;
+    assert_eq!(e.market_source(true).unwrap(), SourceKind::Umbral, "automatic: Umbral, even with credentials");
+    let mut s = e.settings().unwrap();
+    s.source = SourcePreference::Blizzard;
+    e.save_settings(&s).unwrap();
+    let r = e.refresh_market(&m, Some(&creds), now, false).unwrap();
+    assert_eq!(r.outcome, RefreshOutcome::Updated);
+    assert_eq!(r.source, SourceKind::Blizzard);
+    assert_eq!(r.sales_items, 0, "first scan: nothing to compare");
+
+    // One hour later: the 200-unit ore auction is gone (it was MEDIUM, so
+    // it could have expired: not counted) and the VERY_LONG pair sold.
+    let auctions2 = include_str!("../../../fixtures/blizzard/auctions.json").replace(
+        r#"{"buyout":1200,"id":1419762,"item":{"id":2854},"quantity":2,"time_left":"VERY_LONG"},"#,
+        "",
+    ).replace(r#",{"buyout":1200,"id":1419762,"item":{"id":2854},"quantity":2,"time_left":"VERY_LONG"}"#, "");
+    let mock2 = Arc::new(MockClient::new());
+    mock2.route(capital_sources::blizzard::TOKEN_URL, 200, include_str!("../../../fixtures/blizzard/token.json"));
+    mock2.route_with_headers(base, 200, auctions2, &[("Last-Modified", "Fri, 6 Nov 2026 15:17:20 GMT")]);
+    mock2.route_with_headers(&format!("{base}/commodities"), 200, include_str!("../../../fixtures/blizzard/commodities.json"), &[("Last-Modified", "Fri, 6 Nov 2026 15:17:15 GMT")]);
+    // Same database, new transport.
+    let e2 = Engine { store: e.store, http: mock2.clone(), token: std::sync::Mutex::new(None), link: std::sync::Mutex::new(None), link_cancel: Default::default() };
+    let r2 = e2.refresh_market(&m, Some(&creds), now + 3_700, true).unwrap();
+    assert_eq!(r2.outcome, RefreshOutcome::Updated);
+    assert_eq!(r2.sales_items, 1);
+    let ims = mock2.requests.lock().unwrap().iter().filter(|r| r.headers.iter().any(|(k, _)| k == "If-Modified-Since")).count();
+    assert_eq!(ims, 2, "validators from the first download are sent back");
+
+    // Blizzard data is purged after 30 days.
+    e2.maintenance(now + 31 * capital_core::DAY).unwrap();
+    assert!(e2.market_table(&m, "", MarketSort::Name, 10, now).unwrap().rows.is_empty());
+}
+
+#[test]
+fn blizzard_source_requires_credentials() {
+    let e = engine_with(Arc::new(MockClient::new()));
+    let mut s = e.settings().unwrap();
+    s.source = SourcePreference::Blizzard;
+    e.save_settings(&s).unwrap();
+    assert!(e.refresh_market(&s.market(), None, NOW, false).is_err());
+}
+
+#[test]
+fn manual_ledger_and_pnl() {
+    let e = engine_with(Arc::new(MockClient::new()));
+    e.add_ledger_entry("c", EntryKind::Purchase, "Herb", Some(1), 10, -1_000, NOW - 100, None).unwrap();
+    let id = e.add_ledger_entry("c", EntryKind::Sale, "Herb", Some(1), 10, 3_000, NOW, Some("ok".into())).unwrap();
+    let r = e.profit_and_loss(NOW - 1_000, NOW).unwrap();
+    assert_eq!(r.realized_profit, 2_000);
+    assert!(e.delete_ledger_entry(&id).unwrap());
+    assert!(e.add_ledger_entry("c", EntryKind::Manual, &"x".repeat(500), None, 1, 1, NOW, None).is_err());
+}
+
+#[test]
+fn imports_points_json_safely() {
+    let e = engine_with(Arc::new(MockClient::new()));
+    let n = e
+        .import_map_points_json(r#"[{"zone":"Z","x":10,"y":20,"name":"A"},{"zone":"Z","x":500,"y":20,"name":"bad"}]"#, NOW)
+        .unwrap();
+    assert_eq!(n, 1);
+    assert!(e.import_map_points_json("not json", NOW).is_err());
+}
+
+#[test]
+fn merchants_and_item_facts_from_the_addon_feed_trading() {
+    let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+    let now = 1_796_400_000;
+    e.seed_demo(now).unwrap();
+    let market = e.active_market().unwrap();
+    let text = r#"
+AzerothCapitalDB = {
+    ["schema"] = 2,
+    ["characters"] = {},
+    ["items"] = {
+        [900003] = { ["s"] = 10000, ["c"] = 7, ["st"] = 20, ["b"] = 0, ["t"] = 1 },
+        [900005] = { ["r"] = 36, ["c"] = 0, ["b"] = 0, ["t"] = 1 },
+    },
+    ["merchants"] = {
+        [256389] = {
+            ["name"] = "Supply Officer (demo)",
+            ["faction"] = "Alliance",
+            ["at"] = 5,
+            ["items"] = {
+                { ["i"] = 900011, ["n"] = 1, ["f"] = 100 },
+                { ["i"] = 900001, ["n"] = 5, ["p"] = 50 },
+                { ["i"] = 900002, ["n"] = 1, ["p"] = 30, ["a"] = 3 },
+            },
+        },
+    },
+}
+"#;
+    let r = e.import_saved_variables(text, now).unwrap();
+    assert_eq!(r.merchant_offers, 3);
+    assert!(r.items >= 3);
+    let db = e.db();
+    let vial = db.item(900_003).unwrap().unwrap();
+    assert_eq!(vial.vendor_sell, Some(10_000));
+    assert!(vial.name.contains("demo"), "the client's facts never erase the name");
+    assert_eq!(db.item(900_001).unwrap().unwrap().vendor_price(), Some(10), "unlimited vendor item, price per unit");
+    assert_eq!(db.item(900_002).unwrap().unwrap().vendor_price(), None, "limited supply is not a vendor item");
+    assert_eq!(db.item(900_005).unwrap().unwrap().required_level, Some(36));
+    drop(db);
+
+    let t = e.trading(&market, None, now).unwrap();
+    let flip = t.vendor_flips.iter().find(|f| f.item_id == 900_003).expect("vials listed below what a vendor pays");
+    assert!(flip.profit > 0 && flip.max_unit == 9_999);
+    let favor = t.favor_values.iter().find(|v| v.item_id == 900_011).expect("Favor reward valued");
+    assert!(favor.gold_per_favor > 0 && favor.gold_per_favor < 41_000 * 2);
+
+    // Horde quartermasters are not offered to the Alliance market and
+    // vice versa.
+    let horde = market.with_house(capital_core::market::House::Horde);
+    assert!(e.trading(&horde, None, now).unwrap().favor_values.is_empty());
+}
+
+#[test]
+fn views_follow_the_markets_crafter_not_the_last_alt_played() {
+    let e = engine_with(Arc::new(MockClient::new()));
+    let now = 1_796_400_000;
+    e.seed_demo(now).unwrap();
+    let market = e.active_market().unwrap();
+    let crafter = e.characters().unwrap().remove(0);
+    assert!(!crafter.known_recipe_set().is_empty());
+    let before = e.dashboard(&market, now).unwrap().top_crafts.len();
+    assert!(before > 0, "the demo has profitable known crafts");
+
+    // A level-8 alt of the other faction, played a minute ago.
+    let mut alt = crafter.clone();
+    alt.id = "Player-0000-ALT".into();
+    alt.name = "Alt".into();
+    alt.level = 8;
+    alt.faction = if crafter.faction == "horde" { "alliance".into() } else { "horde".into() };
+    alt.known_recipes.clear();
+    alt.profile_recipes.clear();
+    alt.updated_at = now - 60;
+    e.db().upsert_character(&alt).unwrap();
+    assert_eq!(e.characters().unwrap()[0].id, alt.id, "the alt is the most recent");
+
+    assert_eq!(e.dashboard(&market, now).unwrap().top_crafts.len(), before, "crafts still known by the crafter");
+    let view = e.crafting(&market, None).unwrap();
+    assert!(view.evaluations.iter().any(|v| v.known));
+    assert!(e.crafting(&market, Some("Player-0000-ALT")).unwrap().evaluations.iter().all(|v| !v.known));
+    let plan = e.production_plan(&market, None, Some(1_000_000), false).unwrap();
+    assert!(!plan.crafts.is_empty(), "planned with the crafter's recipes");
+}
+
+#[test]
+fn planner_notes_are_one_line_per_reason_in_the_users_language() {
+    let mut p = capital_core::planner::ProductionPlan {
+        crafts: vec![],
+        shopping: vec![],
+        from_stock: vec![],
+        cash_needed: 0,
+        cash_available: 0,
+        expected_profit: 0,
+        notes: vec![],
+        no_volume: (1..=6).map(|i| format!("R{i}")).collect(),
+        low_demand: vec!["L1".into()],
+    };
+    let s = crate::Settings { language: "it".into(), ..Default::default() };
+    let notes = crate::analysis::plan_notes(&s, &p);
+    assert_eq!(notes.len(), 2);
+    assert_eq!(notes[0], "6 ricette escluse perché il prodotto non ha dati sui volumi di vendita: R1, R2, R3, R4 e altre 2.");
+    assert!(notes[1].starts_with("1 ricetta esclusa perché la domanda") && notes[1].ends_with(": L1."));
+    p.no_volume.clear();
+    p.low_demand.clear();
+    let en = crate::Settings { language: "en".into(), ..Default::default() };
+    assert_eq!(crate::analysis::plan_notes(&en, &p), vec!["No profitable, known recipe fits the budget with the current prices.".to_string()]);
+}
+
+#[test]
+fn scans_own_sales_beside_umbral() {
+    let routes = |auctions: String, hour: &str| {
+        let mock = Arc::new(MockClient::new());
+        mock.route(capital_sources::blizzard::TOKEN_URL, 200, include_str!("../../../fixtures/blizzard/token.json"));
+        mock.route("https://umbralmarket.com/api/forever/v1/items", 200, include_str!("../../../fixtures/umbral/items.json"));
+        let base = "https://us.api.blizzard.com/data/wow/ruleset/1/auctions/113";
+        let modified = format!("Fri, 6 Nov 2026 {hour}:17:20 GMT");
+        mock.route_with_headers(base, 200, auctions.as_str(), &[("Last-Modified", modified.as_str())]);
+        mock.route_with_headers(&format!("{base}/commodities"), 200, include_str!("../../../fixtures/blizzard/commodities.json"), &[("Last-Modified", modified.as_str())]);
+        mock
+    };
+    let m = MarketKey::new(Region::Us, "pvp", House::Horde);
+    let creds = Credentials { client_id: "abc".into(), client_secret: "def".into() };
+    let first = include_str!("../../../fixtures/blizzard/auctions.json").to_string();
+    let mock = routes(first.clone(), "14");
+    let e = engine_with(mock.clone());
+    let r = e.refresh_market(&m, Some(&creds), NOW, false).unwrap();
+    assert_eq!(r.source, SourceKind::Umbral, "prices from Umbral");
+    assert!(mock.requests.lock().unwrap().iter().any(|q| q.url.contains("/auctions/113")), "the official feed is scanned too");
+
+    // An hour later the VERY_LONG pair is gone: sold, in this very house.
+    let second = first
+        .replace(r#"{"buyout":1200,"id":1419762,"item":{"id":2854},"quantity":2,"time_left":"VERY_LONG"},"#, "")
+        .replace(r#",{"buyout":1200,"id":1419762,"item":{"id":2854},"quantity":2,"time_left":"VERY_LONG"}"#, "");
+    let mock2 = routes(second, "15");
+    let e2 = Engine { store: e.store, http: mock2.clone(), token: std::sync::Mutex::new(None), link: std::sync::Mutex::new(None), link_cancel: Default::default() };
+    assert_eq!(e2.scan_sales(&m, &creds, NOW + 3_700).unwrap(), 1);
+    let (observed, rates) = e2.db().sales_observation(&m, 0).unwrap();
+    assert_eq!(observed, 3_600);
+    assert!(rates.get(&2854).is_some_and(|r| *r > 0.0));
+    let before = mock2.requests.lock().unwrap().len();
+    assert_eq!(e2.scan_sales(&m, &creds, NOW + 3_800).unwrap(), 0, "at most hourly");
+    assert_eq!(mock2.requests.lock().unwrap().len(), before);
+}
+
+#[test]
+fn own_sales_replace_the_estimate_gradually() {
+    let e = engine_with(Arc::new(MockClient::new()));
+    let m = MarketKey::new(Region::Eu, "normal", House::Alliance);
+    let quote = |id: u32, sold: Option<f64>| capital_core::auctions::PriceQuote {
+        item_id: id,
+        variant: String::new(),
+        min_buyout: 100,
+        market_value: 100,
+        median: 100,
+        quantity: 10,
+        auctions: 1,
+        sold_per_day: sold,
+        change_24h: None,
+        depth: vec![],
+    };
+    let mut quotes = vec![quote(1, Some(10.0)), quote(2, None)];
+    // Under six hours of scans: the estimate stays.
+    {
+        let mut db = e.db();
+        for k in 0..5 {
+            db.record_sales(&m, NOW - k * 3_600, 3_600, &[capital_core::velocity::SalesEstimate { item_id: 1, units: 1, value: 100 }]).unwrap();
+        }
+    }
+    crate::refresh::blend_own_sales(&e.db(), &m, &mut quotes, NOW).unwrap();
+    assert_eq!(quotes[0].sold_per_day, Some(10.0));
+    // 36 hours (1.5 days, 1 unit an hour = 36 units): the estimate counts
+    // as two days, so (10 × 2 + 36) / 3.5 = 16.
+    {
+        let mut db = e.db();
+        for k in 5..36 {
+            db.record_sales(&m, NOW - k * 3_600, 3_600, &[capital_core::velocity::SalesEstimate { item_id: 1, units: 1, value: 100 }]).unwrap();
+        }
+    }
+    crate::refresh::blend_own_sales(&e.db(), &m, &mut quotes, NOW).unwrap();
+    assert!((quotes[0].sold_per_day.unwrap() - 16.0).abs() < 1e-9, "{:?}", quotes[0].sold_per_day);
+    assert_eq!(quotes[1].sold_per_day, Some(0.0), "never seen selling in 36 hours");
+}
+
+#[test]
+fn character_sheet_finds_upgrades_on_the_market() {
+    let e = engine_with(Arc::new(MockClient::new()));
+    let now = NOW;
+    e.seed_demo(now).unwrap();
+    let market = e.active_market().unwrap();
+    e.import_saved_variables(include_str!("../../../fixtures/addon_harness_output.lua"), now).unwrap();
+    let priest = e.characters().unwrap().into_iter().find(|c| !c.gear.is_empty()).expect("the harness character has gear");
+    assert!(priest.trades_in(&market), "{market:?}");
+
+    // Two demo items become heads: cloth (a priest wears it) and plate (not).
+    let mut cloth = capital_core::item::ItemInfo::named(900_004, "");
+    cloth.equip_slot = Some("INVTYPE_HEAD".into());
+    cloth.item_level = Some(40);
+    cloth.required_level = Some(35);
+    cloth.class_name = Some("Armor".into());
+    cloth.subclass_name = Some("Cloth".into());
+    let mut plate = cloth.clone();
+    plate.id = 900_005;
+    plate.subclass_name = Some("Plate".into());
+    e.db().upsert_items(&[cloth, plate], now).unwrap();
+
+    let sheet = e.character_sheet(&market, None, Some(100_000_000), None, now).unwrap().unwrap();
+    assert_eq!(sheet.character_id, priest.id, "the character with gear");
+    assert_eq!(sheet.spec.as_deref(), Some("Holy"));
+    assert_eq!(sheet.unspent_talents, Some(3));
+    assert_eq!(sheet.slots.len(), 1);
+    assert_eq!(sheet.slots[0].item_level, Some(28));
+    assert_eq!(sheet.average_item_level, Some(28.0));
+    let heads: Vec<_> = sheet.upgrades.iter().filter(|u| u.slot == 1).collect();
+    assert_eq!(heads.len(), 1, "{:?}", sheet.upgrades);
+    assert_eq!((heads[0].item_id, heads[0].gain), (900_004, 12));
+
+    assert_eq!(e.last_played_market().unwrap(), priest.home_market(), "the priest saved last");
+
+    // Lists of their own for every character the addon saw here.
+    let payload = e.addon_payload(&market, None, &[], now).unwrap();
+    assert!(payload.characters.iter().any(|c| c.character_id == priest.id), "{:?}", payload.characters.iter().map(|c| &c.character_id).collect::<Vec<_>>());
+
+    // With a copper of budget the upgrade is still shown, flagged.
+    let poor = e.character_sheet(&market, Some(&priest.id), Some(1), None, now).unwrap().unwrap();
+    assert!(!poor.upgrades.is_empty() && poor.upgrades.iter().all(|u| !u.within_budget));
+    assert_eq!(poor.slots[0].name.as_deref(), Some("Flying Tiger Goggles"), "the name from the game when the catalogue lacks it");
+}
+
+#[test]
+fn character_sheet_weighs_stats_for_the_role() {
+    // The Game Data API previews the stats of one head on sale; it knows not
+    // the others.
+    let mock = Arc::new(MockClient::new());
+    mock.route(capital_sources::blizzard::TOKEN_URL, 200, include_str!("../../../fixtures/blizzard/token.json"));
+    for region in ["eu", "us"] {
+        mock.route(&format!("https://{region}.api.blizzard.com/data/wow/item/"), 404, "");
+        mock.route(
+            &format!("https://{region}.api.blizzard.com/data/wow/item/900006"),
+            200,
+            r#"{"id": 900006, "name": "Hood", "preview_item": {"stats": [{"type": {"type": "INTELLECT"}, "value": 3}], "armor": {"value": 30}}}"#,
+        );
+    }
+    let e = engine_with(mock.clone());
+    let now = NOW;
+    e.seed_demo(now).unwrap();
+    let market = e.active_market().unwrap();
+    e.import_saved_variables(include_str!("../../../fixtures/addon_harness_output.lua"), now).unwrap();
+    let priest = e.characters().unwrap().into_iter().find(|c| !c.gear.is_empty()).unwrap();
+    // The worn head, as the game computed it: Agility 4, Stamina 3, Armor 40.
+    assert_eq!(priest.gear[0].stats.get("AGILITY"), Some(&4.0), "{:?}", priest.gear[0].stats);
+
+    // Three cloth heads on sale: one for a healer, one for a fighter, one
+    // whose stats the addon has not read.
+    let head = |id: u32| {
+        let mut i = capital_core::item::ItemInfo::named(id, "");
+        i.equip_slot = Some("INVTYPE_HEAD".into());
+        i.item_level = Some(30);
+        i.required_level = Some(25);
+        i.class_name = Some("Armor".into());
+        i.subclass_name = Some("Cloth".into());
+        i
+    };
+    e.db().upsert_items(&[head(900_004), head(900_005), head(900_006)], now).unwrap();
+    let mut cache = crate::import::item_stats(&e.db()).unwrap();
+    cache.insert("900004".into(), [("INTELLECT".to_string(), 12.0), ("SPIRIT".to_string(), 6.0), ("ARMOR".to_string(), 40.0)].into_iter().collect());
+    cache.insert("900005".into(), [("STRENGTH".to_string(), 15.0), ("ARMOR".to_string(), 40.0)].into_iter().collect());
+    e.db().set_setting(crate::import::ITEM_STATS_KEY, &serde_json::to_string(&cache).unwrap()).unwrap();
+
+    let sheet = e.character_sheet(&market, Some(&priest.id), Some(100_000_000), None, now).unwrap().unwrap();
+    assert_eq!((sheet.role.as_deref(), sheet.role_source.as_deref()), (Some("healer"), Some("talents")), "Holy has the most points");
+    assert!(sheet.worn_stats_known);
+    assert!(sheet.slots[0].score.is_some());
+    let heads: Vec<_> = sheet.upgrades.iter().filter(|u| u.slot == 1).collect();
+    // Healer: 12 Int + 6 Spi × 0.7 + 40 Armor × 0.01 = 16.6, against the
+    // goggles' 3 Sta × 0.4 + 40 × 0.01 = 1.6 (Agility is worth nothing).
+    let int = heads.iter().find(|u| u.item_id == 900_004).expect("the healer's head");
+    assert!((int.score_gain.unwrap() - 15.0).abs() < 1e-9, "{:?}", int.score_gain);
+    assert_eq!(int.stats_source, "game");
+    assert_eq!(int.deltas[0].key, "INTELLECT");
+    assert!(int.deltas.iter().any(|d| d.key == "STAMINA" && d.value == -3.0), "the stamina lost is said: {:?}", int.deltas);
+    assert!(heads.iter().all(|u| u.item_id != 900_005), "strength is no upgrade for a healer");
+    let unknown = heads.iter().find(|u| u.item_id == 900_006).expect("unknown stats: by item level");
+    assert_eq!((unknown.score_gain, unknown.gain), (None, 2));
+    assert_eq!(heads[0].item_id, 900_004, "known points first");
+    assert!(sheet.picks.iter().any(|p| p.item_id == 900_004) && int.top_pick, "the best buy");
+    assert!(sheet.wanted.contains(&900_006), "the addon is asked to read it");
+    // The whole market's best head for a healer, whatever the price.
+    let best_head: Vec<_> = sheet.market_best.iter().filter(|u| u.slot == 1).collect();
+    assert_eq!(best_head.len(), 1);
+    assert_eq!(best_head[0].item_id, 900_004);
+
+    // The API fills what the addon has not read; asked once.
+    let creds = capital_sources::blizzard::Credentials { client_id: "abc".into(), client_secret: "def".into() };
+    assert_eq!(e.fetch_gear_stats(&market, &creds, now).unwrap(), 1);
+    let cache = crate::import::item_stats(&e.db()).unwrap();
+    assert_eq!(cache["900006"].get("INTELLECT"), Some(&3.0));
+    let asked = mock.requests.lock().unwrap().len();
+    assert_eq!(e.fetch_gear_stats(&market, &creds, now).unwrap(), 0);
+    assert_eq!(mock.requests.lock().unwrap().len(), asked, "known or unknown to the API: not asked again");
+    let filled = e.character_sheet(&market, Some(&priest.id), Some(100_000_000), None, now).unwrap().unwrap();
+    let hood = filled.upgrades.iter().find(|u| u.item_id == 900_006).expect("now with points");
+    assert!(hood.score_gain.is_some() && hood.stats_source == "game");
+
+    // Chosen as a fighter, the strength head wins.
+    e.set_character_role(&priest.id, Some("strength")).unwrap();
+    let fighter = e.character_sheet(&market, Some(&priest.id), Some(100_000_000), None, now).unwrap().unwrap();
+    assert_eq!(fighter.role_source.as_deref(), Some("chosen"));
+    let best = fighter.upgrades.iter().find(|u| u.slot == 1).unwrap();
+    assert_eq!(best.item_id, 900_005, "{:?}", fighter.upgrades);
+    // The addon gets the same role and weights, and what to read.
+    let payload = e.addon_payload(&market, None, &[], now).unwrap();
+    let mine = payload.characters.iter().find(|c| c.character_id == priest.id).unwrap();
+    assert_eq!(mine.role.as_deref(), Some("strength"));
+    assert!(mine.weights.iter().any(|(k, v)| k == "STRENGTH" && *v == 1.0));
+    assert!(!mine.want.contains(&900_006), "known from the API: the addon is not asked");
+    e.set_character_role(&priest.id, None).unwrap();
+    let auto = e.character_sheet(&market, Some(&priest.id), None, None, now).unwrap().unwrap();
+    assert_eq!(auto.role_source.as_deref(), Some("talents"), "back to automatic");
+}

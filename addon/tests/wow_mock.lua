@@ -1,0 +1,534 @@
+-- Minimal simulation of the WoW Forever client API (Interface 16001) used
+-- by the Azeroth Capital addon. Only what the addon calls is modelled;
+-- every value is synthetic.
+
+local M = { events = {}, frames = {}, printed = {}, now = 1765000000 }
+
+-- ----------------------------------------------------------- environment
+
+function print(...)
+	local parts = {}
+	for i = 1, select("#", ...) do parts[#parts + 1] = tostring((select(i, ...))) end
+	M.printed[#M.printed + 1] = table.concat(parts, " ")
+end
+
+function GetServerTime() return M.now end
+function GetLocale() return "itIT" end
+function GetBuildInfo() return "1.60.1", "71309", "Dec 5 2026", 16001 end
+function GetCurrentRegionName() return "EU" end
+function InCombatLockdown() return false end
+function IsShiftKeyDown() return false end
+
+Enum = {
+	BagIndex = { Backpack = 0, ReagentBag = 5, Bank = -1, CharacterBankTab_1 = 6, CharacterBankTab_2 = 7, CharacterBankTab_3 = 8 },
+	GameRule = { PvPRuleset = 101, RPRuleset = 102, HardcoreRuleset = 103 },
+	CraftingReagentType = { Basic = 1, Optional = 0 },
+	TooltipDataType = { Item = 0 },
+	AuctionHouseSortOrder = { Price = 0, Name = 1 },
+	ItemCommodityStatus = { Unknown = 0, Item = 1, Commodity = 2 },
+}
+
+M.rules = {}
+M.crafted = {}
+C_GameRules = { IsGameRuleActive = function(rule) return M.rules[rule] == true end }
+
+C_Timer = { After = function(_, f) f() end }
+-- A post-hook, as the game's: runs after the original, with its arguments.
+function hooksecurefunc(t, name, fn)
+	if type(t) == "string" then t, name, fn = _G, t, name end
+	local original = t[name]
+	t[name] = function(...)
+		local r = { original(...) }
+		fn(...)
+		return unpack(r)
+	end
+end
+M.addons = {}
+C_AddOns = { IsAddOnLoaded = function(name) return M.addons[name] == true end }
+C_EventUtils = { IsEventValid = function(e) return e ~= "EVENT_NOT_IN_THIS_CLIENT" end }
+
+-- ---------------------------------------------------------------- frames
+
+-- Widgets accept any method (layout calls are no-ops) and model what the
+-- tests look at: events, scripts, text, visibility, enabled state, clicks.
+local Widget = {}
+function Widget:RegisterEvent(e) self.registered[e] = true end
+function Widget:SetScript(name, fn) self[name] = fn end
+function Widget:Show() self.shown = true end
+function Widget:Hide() self.shown = false end
+function Widget:IsShown() return self.shown end
+function Widget:SetText(t) self.text = t end
+function Widget:GetText() return self.text end
+function Widget:Enable() self.enabled = true end
+function Widget:Disable() self.enabled = false end
+function Widget:IsEnabled() return self.enabled end
+function Widget:CreateFontString() return M.widget() end
+-- A click is a hardware event: restricted calls are allowed inside it,
+-- one per click.
+function Widget:Click()
+	if not self.enabled or not rawget(self, "OnClick") then return false end
+	M.hardware, M.clickCalls = true, 0
+	self.OnClick(self, "LeftButton")
+	M.hardware = false
+	return true
+end
+local noop = function() end
+local widgetMeta = { __index = function(_, k) return Widget[k] or noop end }
+
+function M.widget()
+	return setmetatable({ registered = {}, shown = true, enabled = true }, widgetMeta)
+end
+
+function CreateFrame(_, name)
+	local f = M.widget()
+	M.frames[#M.frames + 1] = f
+	if name then _G[name] = f end
+	return f
+end
+
+function M.fire(event, ...)
+	for _, f in ipairs(M.frames) do
+		local handler = rawget(f, "OnEvent")
+		if f.registered[event] and handler then handler(f, event, ...) end
+	end
+end
+
+-- ------------------------------------------------------------------ unit
+
+M.player = { guid = "Player-1403-0A1B2C3D", name = "Liraen", surname = "Ashwood", faction = "Alliance", race = "Human", class = "PRIEST", level = 38, money = 312045 }
+M.npc = nil -- { guid, name } of the targeted NPC
+function UnitGUID(unit)
+	if unit == "npc" then return M.npc and M.npc.guid end
+	return M.player.guid
+end
+function UnitName(unit)
+	if unit == "npc" then return M.npc and M.npc.name end
+	return M.player.name, M.player.surname
+end
+function strsplit(sep, s)
+	local out = {}
+	for part in (s .. sep):gmatch("(.-)" .. sep:gsub("%p", "%%%0")) do out[#out + 1] = part end
+	return unpack(out)
+end
+function UnitFactionGroup() return M.player.faction end
+function UnitRace() return M.player.race, M.player.race:upper() end
+function UnitClass() return "Priest", M.player.class end
+function UnitLevel() return M.player.level end
+function GetMoney() return M.player.money end
+
+-- ------------------------------------------------------------ containers
+
+-- The link shows the item's name, with its random suffix when given.
+local function link(id, bonus, suffix)
+	local d = M.itemInfo and M.itemInfo[id]
+	local name = (d and d[1] or "Item") .. (suffix and (" " .. suffix) or "")
+	if bonus then
+		return "|cff1eff00|Hitem:" .. id .. "::::::::38::::" .. #bonus .. ":" .. table.concat(bonus, ":") .. "|h[" .. name .. "]|h|r"
+	end
+	return "|cffffffff|Hitem:" .. id .. "::::::::38::::::|h[" .. name .. "]|h|r"
+end
+M.link = link
+
+M.containers = {
+	[0] = { { itemID = 2447, stackCount = 20 }, { itemID = 2447, stackCount = 20 }, { itemID = 765, stackCount = 7 } },
+	[1] = { { itemID = 6948, stackCount = 1, isBound = true }, { itemID = 7909, stackCount = 1, bonus = { 12743 } } },
+	[5] = { { itemID = 3371, stackCount = 5 } },
+	[6] = { { itemID = 3371, stackCount = 60 } },
+	[7] = { { itemID = 12360, stackCount = 2 } },
+}
+C_Container = {
+	GetContainerNumSlots = function(bag)
+		local c = M.containers[bag]
+		return c and (#c + 2) or 0
+	end,
+	GetContainerNumFreeSlots = function() return M.freeSlots or 10 end,
+	UseContainerItem = function(bag, slot)
+		M.used = M.used or {}
+		M.used[#M.used + 1] = { bag, slot }
+		local c = M.containers[bag]
+		if c then table.remove(c, slot) end
+	end,
+	GetContainerItemInfo = function(bag, slot)
+		local c = M.containers[bag]
+		local e = c and c[slot]
+		if not e then return nil end
+		return { itemID = e.itemID, stackCount = e.stackCount, isBound = e.isBound or false, hyperlink = link(e.itemID, e.bonus) }
+	end,
+}
+
+function GetInventoryItemID(_, slot)
+	if slot == 1 then return 4368 end
+	return nil
+end
+function GetInventoryItemLink(_, slot)
+	if slot == 1 then return link(4368) end
+	return nil
+end
+
+-- ------------------------------------------------------------- economy
+
+C_CurrencyInfo = { GetCurrencyInfo = function(id) if id == 3402 then return { name = "Merchant's Favor", quantity = 37 } end end }
+C_Reputation = {
+	GetFactionDataByID = function(id)
+		if id == 2586 then
+			return { name = "Azeroth Commerce Authority", reaction = 5, currentStanding = 4200, currentReactionThreshold = 3000, nextReactionThreshold = 9000 }
+		end
+	end,
+}
+function GetProfessions() return 1, 2, nil, nil, nil end
+function GetProfessionInfo(i)
+	if i == 1 then return "Alchimia", 1, 165, 225 end
+	if i == 2 then return "Erbalismo", 2, 170, 225 end
+end
+
+C_TradeSkillUI = {
+	IsTradeSkillLinked = function() return false end,
+	IsTradeSkillGuild = function() return false end,
+	GetBaseProfessionInfo = function() return { professionName = "Alchemy" } end,
+	GetAllRecipeIDs = function() return { 2330, 2332, 3170, 9999 } end,
+	CraftRecipe = function(id, n) M.crafted[#M.crafted + 1] = { id, n, M.hardware == true } end,
+	GetRecipeCooldown = function(id) if id == 3170 then return M.cooldown3170 or 72000, true, 0, 0 end return 0 end,
+	GetRecipeInfo = function(id)
+		local names = { [2330] = "Minor Healing Potion", [2332] = "Minor Rejuvenation Potion", [3170] = "Elixir of Lion's Strength", [9999] = "Unknown Recipe" }
+		return { recipeID = id, name = names[id], learned = id ~= 9999 }
+	end,
+	GetRecipeSchematic = function(id)
+		if id == 2330 then
+			return { outputItemID = 118, quantityMin = 1, quantityMax = 1, reagentSlotSchematics = {
+				{ reagentType = 1, quantityRequired = 1, reagents = { { itemID = 2447 } } },
+				{ reagentType = 1, quantityRequired = 1, reagents = { { itemID = 765 } } },
+				{ reagentType = 1, quantityRequired = 1, reagents = { { itemID = 3371 } } },
+				{ reagentType = 0, quantityRequired = 1, reagents = { { itemID = 99999 } } }, -- optional: ignored
+			} }
+		elseif id == 3170 then
+			return { outputItemID = 2454, quantityMin = 1, quantityMax = 1, reagentSlotSchematics = {
+				{ reagentType = 1, quantityRequired = 2, reagents = { { itemID = 2449 } } },
+			} }
+		end
+		return { outputItemID = nil }
+	end,
+}
+
+-- ------------------------------------------------------------------ mail
+
+M.mail = {
+	{ money = 42750 + 900, daysLeft = 29.5, items = {}, invoice = { "seller", "Elixir of Lion's Strength", "Somebuyer", 45000, 45000, 900, 2250, 0, 0, 0, 5 } },
+	{ money = 0, daysLeft = 20, items = { { itemID = 2447, count = 10 } }, invoice = { "buyer", "Peacebloom", "Someseller", 6000, 6000, 0, 0, 0, 0, 0, 20 } },
+	{ money = 500, daysLeft = 3, items = {} },
+}
+function GetInboxNumItems() return #M.mail end
+function GetInboxHeaderInfo(i)
+	local m = M.mail[i]
+	if not m then return nil end
+	-- …, wasRead, wasReturned, textCreated, canReply (letters from players)
+	return nil, nil, m.sender or "Sender", "Subject", m.money, m.cod or 0, m.daysLeft, #m.items, false, false, false, m.player or false
+end
+M.taken = {}
+local function dropEmptyMail(i)
+	local m = M.mail[i]
+	if m and m.money == 0 and #m.items == 0 then table.remove(M.mail, i) end
+end
+function TakeInboxMoney(i)
+	M.taken[#M.taken + 1] = { "money", M.mail[i].money }
+	M.mail[i].money = 0
+	dropEmptyMail(i)
+end
+function TakeInboxItem(i, a)
+	local it = table.remove(M.mail[i].items, a)
+	M.taken[#M.taken + 1] = { "item", it and it.itemID }
+	dropEmptyMail(i)
+end
+function GetInboxItem(i, a)
+	local it = M.mail[i].items[a]
+	if not it then return nil end
+	return "Item", it.itemID, nil, it.count
+end
+function GetInboxInvoiceInfo(i)
+	local inv = M.mail[i].invoice
+	if not inv then return nil end
+	return unpack(inv)
+end
+
+-- ------------------------------------------------------------ auctions
+
+M.owned = {
+	-- Forever reports an owned stack's buyoutAmount per unit.
+	{ auctionID = 1, itemKey = { itemID = 118 }, quantity = 5, buyoutAmount = 4500, status = 0, timeLeftSeconds = 43200 },
+	{ auctionID = 2, itemKey = { itemID = 2454 }, quantity = 1, buyoutAmount = 9000, status = 1 },
+}
+M.ownedQueried = 0
+M.calls, M.violations, M.searches = {}, {}, {}
+M.commodityResults, M.itemResults = {}, {}
+M.commodities = { [118] = true, [2447] = true, [765] = true, [3371] = true }
+
+-- Restricted functions: only inside a click, at most one per click.
+local function restricted(name)
+	return function(...)
+		if not M.hardware then
+			M.violations[#M.violations + 1] = name .. " outside a click"
+		else
+			M.clickCalls = M.clickCalls + 1
+			if M.clickCalls > 1 then M.violations[#M.violations + 1] = name .. ": second restricted call in one click" end
+		end
+		M.calls[#M.calls + 1] = { name, ... }
+	end
+end
+
+local function itemAt(location)
+	local c = M.containers[location.bag]
+	return c and c[location.slot] and c[location.slot].itemID
+end
+
+C_AuctionHouse = {
+	QueryOwnedAuctions = function() M.ownedQueried = M.ownedQueried + 1 end,
+	GetOwnedAuctions = function() return M.owned end,
+	MakeItemKey = function(id) return { itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 } end,
+	IsThrottledMessageSystemReady = function() return not M.throttled end,
+	SendSearchQuery = function(key) M.searches[#M.searches + 1] = key.itemID end,
+	GetNumCommoditySearchResults = function(id) return #(M.commodityResults[id] or {}) end,
+	GetCommoditySearchResultInfo = function(id, i) return M.commodityResults[id][i] end,
+	GetNumItemSearchResults = function(key) return #(M.itemResults[key.itemID] or {}) end,
+	GetItemSearchResultInfo = function(key, i) return M.itemResults[key.itemID][i] end,
+	GetItemCommodityStatus = function(location) return M.commodities[itemAt(location)] and 2 or 1 end,
+	GetAvailablePostCount = function(location)
+		local id, n = itemAt(location), 0
+		for _, bag in pairs(M.containers) do
+			for _, e in pairs(bag) do if e.itemID == id then n = n + e.stackCount end end
+		end
+		return n
+	end,
+	CalculateCommodityDeposit = function(_, _, qty) return 15 * qty end,
+	CancelCommoditiesPurchase = function() M.calls[#M.calls + 1] = { "CancelCommoditiesPurchase" } end,
+	StartCommoditiesPurchase = restricted("StartCommoditiesPurchase"),
+	ConfirmCommoditiesPurchase = restricted("ConfirmCommoditiesPurchase"),
+	PlaceBid = restricted("PlaceBid"),
+	PostItem = restricted("PostItem"),
+	PostCommodity = restricted("PostCommodity"),
+	ConfirmPostItem = restricted("ConfirmPostItem"),
+	ConfirmPostCommodity = restricted("ConfirmPostCommodity"),
+	CancelAuction = restricted("CancelAuction"),
+}
+ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end }
+AuctionHouseFrame = M.widget()
+ProfessionsFrame = M.widget()
+UIParent = M.widget()
+M.onScreen, M.sounds = {}, 0
+UIErrorsFrame = { AddMessage = function(_, text) M.onScreen[#M.onScreen + 1] = text end }
+SOUNDKIT = { TELL_MESSAGE = 3081 }
+function PlaySound() M.sounds = M.sounds + 1 end
+
+-- Last restricted call, or nil.
+function M.lastCall()
+	return M.calls[#M.calls]
+end
+
+-- ------------------------------------------------------------- merchant
+
+M.merchant = {
+	{ itemID = 3371, price = 20, stackCount = 1, numAvailable = -1 },
+	{ itemID = 4368, price = 18000, stackCount = 1, numAvailable = 2 },
+	{ itemID = 271621, price = 0, stackCount = 1, numAvailable = -1, hasExtendedCost = true, cost = { { 1000, "|cffffffff|Hcurrency:3402:0|h[Merchant's Favor]|h|r" } } },
+	{ itemID = 262902, price = 0, stackCount = 1, numAvailable = -1, hasExtendedCost = true, cost = { { 15, "|cffffffff|Hcurrency:3402:0|h[Merchant's Favor]|h|r" } } },
+	{ itemID = 9999, price = 0, stackCount = 1, numAvailable = -1, hasExtendedCost = true, cost = { { 3, "|cffffffff|Hitem:2447::::::|h[Peacebloom]|h|r" } } },
+}
+function GetMerchantNumItems() return #M.merchant end
+function GetMerchantItemMaxStack() return 20 end
+M.bought = {}
+function BuyMerchantItem(i, qty)
+	M.bought[#M.bought + 1] = { M.merchant[i].itemID, qty or 1 }
+	M.player.money = M.player.money - M.merchant[i].price * (qty or 1)
+end
+function GetMerchantItemID(i) return M.merchant[i] and M.merchant[i].itemID end
+function GetMerchantItemCostInfo(i) return M.merchant[i].cost and #M.merchant[i].cost or 0 end
+function GetMerchantItemCostItem(i, j)
+	local c = M.merchant[i].cost[j]
+	return 0, c[1], c[2], "Cost"
+end
+C_MerchantFrame = {
+	GetItemInfo = function(i)
+		local m = M.merchant[i]
+		if not m then return nil end
+		return { price = m.price, stackCount = m.stackCount, numAvailable = m.numAvailable, hasExtendedCost = m.hasExtendedCost or false }
+	end,
+}
+
+-- ------------------------------------------------------------------- map
+
+M.position = { map = 1429, x = 0.4125, y = 0.655, name = "Elwynn Forest" }
+-- ------------------------------------------------------------------ loot
+
+M.loot = {}
+M.fishing = false
+function GetNumLootItems() return #M.loot end
+function GetLootSlotLink(i) return M.loot[i] and M.loot[i].link end
+function GetLootSourceInfo(i) return M.loot[i] and M.loot[i].source end
+function IsFishingLoot() return M.fishing end
+
+C_Map = {
+	GetBestMapForUnit = function() return M.position and M.position.map end,
+	GetPlayerMapPosition = function()
+		if not M.position then return nil end
+		return { GetXY = function() return M.position.x, M.position.y end }
+	end,
+	GetMapInfo = function(id) return { mapID = id, name = M.position and M.position.name or "?", parentMapID = 0 } end,
+	SetUserWaypoint = function(p) M.userWaypoint = p end,
+	ClearUserWaypoint = function() M.userWaypoint = nil end,
+}
+UiMapPoint = { CreateFromCoordinates = function(map, x, y) return { map = map, x = x, y = y } end }
+C_SuperTrack = { SetSuperTrackedUserWaypoint = function() end }
+-- name, link, quality, ilvl, minLevel, type, subtype, stack, equipLoc,
+-- icon, sellPrice, classID, subclassID, bindType
+M.itemInfo = {
+	[2447] = { "Peacebloom", 1, 5, 0, 20, 5, 7, 9, 0 },
+	[765] = { "Silverleaf", 1, 5, 0, 20, 4, 7, 9, 0 },
+	[3371] = { "Empty Vial", 1, 1, 0, 20, 1, 7, 11, 0 },
+	[6948] = { "Hearthstone", 1, 1, 0, 1, 0, 15, 0, 1 },
+	[7909] = { "Aquamarine", 2, 30, 0, 20, 500, 7, 4, 0 },
+	[12360] = { "Arcanite Bar", 2, 55, 0, 20, 2000, 7, 7, 0 },
+	[4368] = { "Flying Tiger Goggles", 2, 28, 23, 1, 1012, 4, 2, 2, "INVTYPE_HEAD" },
+	[15210] = { "Raider Shortsword", 2, 20, 15, 1, 900, 2, 7, 2, "INVTYPE_WEAPON" },
+	[15211] = { "Gnoll Skull Basher Cap", 2, 33, 28, 1, 700, 4, 2, 2, "INVTYPE_HEAD" },
+	[271621] = { "Alchemy Certification", 3, 1, 0, 1, 0, 15, 0, 1 },
+	[262902] = { "Forged Delivery Receipt", 1, 1, 0, 20, 0, 15, 0, 0 },
+}
+M.itemStats = {
+	[4368] = { ITEM_MOD_AGILITY_SHORT = 4, ITEM_MOD_STAMINA_SHORT = 3, RESISTANCE0_NAME = 40 },
+	[15210] = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 9.5 },
+	[15211] = { RESISTANCE0_NAME = 45 },
+}
+M.suffixStats = { ["of the Monkey"] = { ITEM_MOD_AGILITY_SHORT = 5, ITEM_MOD_STAMINA_SHORT = 5 } }
+M.cachedItems = { [2447] = true, [765] = true, [3371] = true, [6948] = true, [12360] = true, [4368] = true, [271621] = true, [262902] = true }
+M.loadRequests = {}
+local function itemID(x)
+	if type(x) == "string" then return tonumber(x:match("item:(%d+)")) end
+	return x
+end
+C_Item = {
+	GetItemInfo = function(x)
+		local id = itemID(x)
+		local d = M.itemInfo[id]
+		if not d or not M.cachedItems[id] then return nil end
+		return d[1], "|Hitem:" .. id .. "|h", d[2], d[3], d[4], "Type", "Sub", d[5], d[10] or "", 0, d[6], d[7], d[8], d[9]
+	end,
+	GetItemInfoInstant = function(x)
+		local id = itemID(x)
+		local d = M.itemInfo[id]
+		if not d then return nil end
+		return id, "Type", "Sub", d[10] or "", 0, d[7], d[8]
+	end,
+	GetDetailedItemLevelInfo = function(x)
+		local d = M.itemInfo[itemID(x)]
+		return d and d[3]
+	end,
+	RequestLoadItemDataByID = function(id) M.loadRequests[#M.loadRequests + 1] = id end,
+	-- The game's stats of an item (its random suffix included), for a link
+	-- or "item:ID"; nil while the item is not loaded.
+	GetItemStats = function(x)
+		local id = itemID(x)
+		if not M.cachedItems[id] then return nil end
+		local out = {}
+		for k, v in pairs(M.itemStats[id] or {}) do out[k] = v end
+		local suffix = type(x) == "string" and x:match("|h%[.- (of [^%]]+)%]|h")
+		for k, v in pairs(suffix and M.suffixStats[suffix] or {}) do out[k] = (out[k] or 0) + v end
+		return out
+	end,
+	GetItemCount = function(id) if id == 3371 then return 65 end return 0 end,
+	GetItemNameByID = function(id) return ({ [118] = "Minor Healing Potion", [2447] = "Peacebloom" })[id] end,
+}
+
+-- -------------------------------------------------------------- character
+
+local TALENTS = {
+	{ "Discipline", 5, { { "Unbreakable Will", 1, 1, 5, 5 } } },
+	{ "Holy", 21, { { "Healing Focus", 1, 1, 2, 2 }, { "Spiritual Healing", 3, 2, 5, 5 } } },
+	{ "Shadow", 0, {} },
+}
+function GetNumTalentTabs() return #TALENTS end
+function GetTalentTabInfo(tab) return TALENTS[tab][1], "icon", TALENTS[tab][2] end
+function GetNumTalents(tab) return #TALENTS[tab][3] end
+function GetTalentInfo(tab, t)
+	local x = TALENTS[tab][3][t]
+	return x[1], "icon", x[2], x[3], x[4], x[5]
+end
+function UnitCharacterPoints() return 3 end
+function UnitStat(_, k) return 40 + k, 50 + k end
+function UnitArmor() return 300, 320 end
+function UnitAttackPower() return 50, 4, 0 end
+function GetCritChance() return 5.25 end
+function GetSpellCritChance() return 7.5 end
+function GetSpellBonusDamage() return 30 end
+function GetSpellBonusHealing() return 120 end
+function UnitHealthMax() return 1500 end
+function UnitPowerMax() return 2100 end
+
+-- --------------------------------------------------------------- tooltip
+
+M.tooltipHooks = {}
+TooltipDataProcessor = { AddTooltipPostCall = function(_, fn) M.tooltipHooks[#M.tooltipHooks + 1] = fn end }
+-- A tooltip, showing `link` when given (GetItem returns name and link).
+function M.newTooltip(link)
+	local t = { lines = {} }
+	function t:GetItem() return link and "Item", link end
+	function t:AddLine(l) self.lines[#self.lines + 1] = l end
+	function t:AddDoubleLine(a, b) self.lines[#self.lines + 1] = tostring(a) .. " | " .. tostring(b) end
+	function t:Show() self.shown = true end
+	return t
+end
+function GetCoinTextureString(c) return tostring(c) .. "c" end
+
+SlashCmdList = {}
+
+-- ------------------------------------------------------- addon loading
+
+-- Loads the addon files listed in the .toc, in order, like the client.
+function M.loadAddon(dir)
+	local ns = {}
+	local toc = assert(io.open(dir .. "/AzerothCapital.toc")):read("*a")
+	for line in toc:gmatch("[^\r\n]+") do
+		if not line:match("^%s*#") and line:match("%.lua%s*$") then
+			local path = dir .. "/" .. line:gsub("\\", "/"):gsub("%s+$", "")
+			local chunk = assert(loadfile(path))
+			chunk("AzerothCapital", ns)
+		end
+	end
+	return ns
+end
+
+-- Writes a table the way the client writes SavedVariables.
+function M.serialize(name, value)
+	local out = {}
+	local function key(k)
+		if type(k) == "number" then return "[" .. k .. "]" end
+		return "[" .. string.format("%q", k) .. "]"
+	end
+	local function emit(v, indent)
+		local t = type(v)
+		if t == "table" then
+			out[#out + 1] = "{\n"
+			local keys = {}
+			for k in pairs(v) do keys[#keys + 1] = k end
+			table.sort(keys, function(a, b)
+				if type(a) == type(b) then return a < b end
+				return type(a) == "number"
+			end)
+			for _, k in ipairs(keys) do
+				out[#out + 1] = indent .. "\t" .. key(k) .. " = "
+				emit(v[k], indent .. "\t")
+				out[#out + 1] = ",\n"
+			end
+			out[#out + 1] = indent .. "}"
+		elseif t == "string" then
+			out[#out + 1] = string.format("%q", v)
+		elseif t == "number" or t == "boolean" then
+			out[#out + 1] = tostring(v)
+		else
+			out[#out + 1] = "nil"
+		end
+	end
+	out[#out + 1] = name .. " = "
+	emit(value, "")
+	out[#out + 1] = "\n"
+	return table.concat(out)
+end
+
+return M

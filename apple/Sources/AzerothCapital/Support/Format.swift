@@ -1,0 +1,422 @@
+import AppKit
+import SwiftUI
+import CapitalCore
+
+enum Fmt {
+    /// `12g 34s 56c`
+    static func money(_ copper: Int64) -> String { formatMoney(copper: copper) }
+    static func money(_ copper: Int64?) -> String { copper.map(money) ?? "—" }
+
+    /// `1 234.56g`
+    static func gold(_ copper: Int64) -> String { formatGoldCompact(copper: copper) }
+
+    static func percent(_ value: Double?, signed: Bool = true, digits: Int = 1) -> String {
+        guard let v = value, v.isFinite else { return "—" }
+        let s = String(format: "%.\(digits)f%%", v)
+        return signed && v > 0 ? "+" + s : s
+    }
+
+    static func ratio(_ value: Double) -> String {
+        percent(value * 100, signed: false, digits: 0)
+    }
+
+    static func number(_ value: Double?, digits: Int = 1) -> String {
+        guard let v = value, v.isFinite else { return "—" }
+        return String(format: "%.\(digits)f", v)
+    }
+
+    static func date(_ unix: Int64?) -> String {
+        guard let u = unix else { return "—" }
+        return Date(timeIntervalSince1970: TimeInterval(u)).formatted(date: .abbreviated, time: .shortened)
+    }
+
+    static func age(_ unix: Int64?) -> String {
+        guard let u = unix else { return L("mai", "never") }
+        let seconds = max(0, Date().timeIntervalSince1970 - TimeInterval(u))
+        let f = RelativeDateTimeFormatter()
+        f.locale = Locale(identifier: Lang.current == "it" ? "it_IT" : "en_US")
+        f.unitsStyle = .short
+        return f.localizedString(fromTimeInterval: -seconds)
+    }
+
+    static func market(_ id: MarketId) -> String {
+        let house: String
+        switch id.house {
+        case "alliance": house = L("Alleanza", "Alliance")
+        case "horde": house = L("Orda", "Horde")
+        default: house = "Blackwater"
+        }
+        return "\(id.region.uppercased()) · \(ruleset(id.ruleset)) · \(house)"
+    }
+
+    static func ruleset(_ slug: String) -> String {
+        switch slug {
+        case "normal": return "Normal"
+        case "pvp": return "PvP"
+        case "rp": return "RP"
+        case "rp-pvp": return "RP-PvP"
+        default: return slug.capitalized
+        }
+    }
+
+    static func location(_ slug: String) -> String {
+        switch slug {
+        case "bags": return L("Borse", "Bags")
+        case "bank": return L("Banca", "Bank")
+        case "mail": return L("Posta", "Mail")
+        case "auctions": return L("Aste", "Auctions")
+        case "equipped": return L("Equipaggiato", "Equipped")
+        default: return slug
+        }
+    }
+
+    static func source(_ slug: String?) -> String {
+        switch slug {
+        case "blizzard": return "Blizzard API"
+        case "umbral": return "Umbral Market"
+        case "demo": return "DEMO"
+        case "addon_scan": return L("Scansione in gioco", "In-game scan")
+        case .some(let s): return s
+        case .none: return "—"
+        }
+    }
+
+    /// Equipment slot 1–19, as the client numbers them.
+    static func slot(_ n: UInt8) -> String {
+        switch n {
+        case 1: return L("Testa", "Head")
+        case 2: return L("Collo", "Neck")
+        case 3: return L("Spalle", "Shoulders")
+        case 4: return L("Camicia", "Shirt")
+        case 5: return L("Torso", "Chest")
+        case 6: return L("Cintura", "Waist")
+        case 7: return L("Gambe", "Legs")
+        case 8: return L("Piedi", "Feet")
+        case 9: return L("Polsi", "Wrists")
+        case 10: return L("Mani", "Hands")
+        case 11: return L("Anello 1", "Ring 1")
+        case 12: return L("Anello 2", "Ring 2")
+        case 13: return L("Monile 1", "Trinket 1")
+        case 14: return L("Monile 2", "Trinket 2")
+        case 15: return L("Mantello", "Back")
+        case 16: return L("Mano primaria", "Main hand")
+        case 17: return L("Mano secondaria", "Off hand")
+        case 18: return L("A distanza", "Ranged")
+        case 19: return L("Tabarro", "Tabard")
+        default: return "#\(n)"
+        }
+    }
+
+    /// A symbol for an equipment slot, while its icon loads or when unknown.
+    static func slotSymbol(_ n: UInt8) -> String {
+        switch n {
+        case 1: return "crown"
+        case 2: return "circle.dotted"
+        case 11, 12: return "circle.circle"
+        case 13, 14: return "sparkle"
+        case 15: return "wind"
+        case 16, 17: return "bolt"
+        case 18: return "scope"
+        case 4, 19: return "tshirt"
+        default: return "shield"
+        }
+    }
+
+    /// `PRIEST` → Sacerdote / Priest.
+    static func className(_ token: String) -> String {
+        let key = token.uppercased().filter { $0.isLetter }
+        let names: [String: (String, String)] = [
+            "WARRIOR": ("Guerriero", "Warrior"), "PALADIN": ("Paladino", "Paladin"), "HUNTER": ("Cacciatore", "Hunter"),
+            "ROGUE": ("Ladro", "Rogue"), "PRIEST": ("Sacerdote", "Priest"), "SHAMAN": ("Sciamano", "Shaman"),
+            "MAGE": ("Mago", "Mage"), "WARLOCK": ("Stregone", "Warlock"), "DRUID": ("Druido", "Druid"),
+        ]
+        guard let n = names[key] else { return token.capitalized }
+        return L(n.0, n.1)
+    }
+
+    /// A gear stat as the game names it (`AGILITY`, `ARMOR`…).
+    static func itemStat(_ key: String) -> String {
+        let names: [String: (String, String)] = [
+            "STRENGTH": ("Forza", "Strength"), "AGILITY": ("Agilità", "Agility"), "STAMINA": ("Tempra", "Stamina"),
+            "INTELLECT": ("Intelletto", "Intellect"), "SPIRIT": ("Spirito", "Spirit"), "ARMOR": ("Armatura", "Armor"),
+            "ATTACK_POWER": ("Potenza d'attacco", "Attack power"), "RANGED_ATTACK_POWER": ("Potenza a distanza", "Ranged attack power"),
+            "FERAL_ATTACK_POWER": ("Potenza ferina", "Feral attack power"), "DAMAGE_PER_SECOND": ("DPS dell'arma", "Weapon DPS"),
+            "CRIT_RATING": ("Critico", "Crit"), "HIT_RATING": ("Colpire", "Hit"), "CRIT_SPELL_RATING": ("Critico magico", "Spell crit"),
+            "HIT_SPELL_RATING": ("Colpire magico", "Spell hit"), "SPELL_POWER": ("Potere magico", "Spell power"),
+            "SPELL_DAMAGE_DONE": ("Danni magici", "Spell damage"), "SPELL_HEALING_DONE": ("Cure", "Healing"),
+            "MANA_REGENERATION": ("Mana ogni 5 s", "Mana per 5 s"), "HEALTH_REGEN": ("Salute ogni 5 s", "Health per 5 s"),
+            "DEFENSE_SKILL_RATING": ("Difesa", "Defense"), "DODGE_RATING": ("Schivata", "Dodge"), "PARRY_RATING": ("Parata", "Parry"),
+            "BLOCK_RATING": ("Blocco", "Block"), "BLOCK_VALUE": ("Valore di blocco", "Block value"),
+        ]
+        if key == "WEAPON_TALENT" { return L("talento dell'arma (punti)", "weapon talent (points)") }
+        if let n = names[key] { return L(n.0, n.1) }
+        return key.replacingOccurrences(of: "_", with: " ").capitalized
+    }
+
+    /// The build in words: `Feral Combat · gatto (DPS)`.
+    static func build(spec: String?, variant: String?) -> String? {
+        guard let spec else { return nil }
+        switch variant {
+        case "cat": return spec + L(" · gatto (DPS)", " · cat (DPS)")
+        case "bear": return spec + L(" · orso (tank)", " · bear (tank)")
+        default: return spec
+        }
+    }
+
+    /// `+6 Agilità`, `-2 Spirito`, `+0.5 DPS dell'arma`.
+    static func statChange(_ key: String, _ delta: Double) -> String {
+        "\(points(delta)) \(itemStat(key))"
+    }
+
+    /// `Agilità 7 · Tempra 7 · Armatura 90`: the stats that count for the
+    /// role first, then the rest.
+    static func statLine(_ stats: [StatInfo], weights: [StatInfo], max: Int = 5) -> String {
+        let weight = Dictionary(weights.map { ($0.key, $0.value) }, uniquingKeysWith: { a, _ in a })
+        let sorted = stats.sorted { (weight[$0.key] ?? 0) * abs($0.value) > (weight[$1.key] ?? 0) * abs($1.value) }
+        return sorted.prefix(max).map { "\(itemStat($0.key)) \(plain($0.value))" }.joined(separator: " · ")
+    }
+
+    /// Points with a sign: `+14`, `+2.5`, `-3`.
+    static func points(_ v: Double) -> String {
+        v.formatted(.number.precision(.fractionLength(abs(v) >= 10 ? 0...0 : 0...1)).sign(strategy: .always(includingZero: false)))
+    }
+
+    private static func plain(_ v: Double) -> String {
+        v.formatted(.number.precision(.fractionLength(0...1)))
+    }
+
+    /// What a role means, in a few words.
+    static func role(_ key: String) -> String {
+        switch key {
+        case "strength": return L("Fisico · Forza", "Physical · Strength")
+        case "agility": return L("Fisico · Agilità", "Physical · Agility")
+        case "ranged": return L("A distanza", "Ranged")
+        case "tank": return L("Tank", "Tank")
+        case "caster": return L("Incantatore", "Caster")
+        case "healer": return L("Guaritore", "Healer")
+        default: return key
+        }
+    }
+
+    private static let statKeys = ["health", "mana", "str", "agi", "sta", "int", "spi", "armor", "ap", "crit", "hit", "spellPower", "healing", "spellCrit"]
+
+    static func statOrder(_ key: String) -> Int { statKeys.firstIndex(of: key) ?? statKeys.count }
+
+    static func stat(_ key: String) -> String {
+        switch key {
+        case "health": return L("Salute", "Health")
+        case "mana": return L("Mana", "Mana")
+        case "str": return L("Forza", "Strength")
+        case "agi": return L("Agilità", "Agility")
+        case "sta": return L("Tempra", "Stamina")
+        case "int": return L("Intelletto", "Intellect")
+        case "spi": return L("Spirito", "Spirit")
+        case "armor": return L("Armatura", "Armor")
+        case "ap": return L("Potenza d'attacco", "Attack power")
+        case "crit": return L("Critico", "Crit")
+        case "hit": return L("Colpire", "Hit")
+        case "spellPower": return L("Potere magico", "Spell power")
+        case "healing": return L("Bonus di cura", "Healing bonus")
+        case "spellCrit": return L("Critico magico", "Spell crit")
+        default: return key
+        }
+    }
+
+    static func statValue(_ key: String, _ value: Double) -> String {
+        ["crit", "hit", "spellCrit"].contains(key) ? String(format: "%.2f%%", value) : String(format: "%.0f", value)
+    }
+
+    /// An item class from the catalogue, in the app's language.
+    static func category(_ name: String) -> String {
+        guard Lang.current == "it" else { return name }
+        switch name.lowercased() {
+        case "armor": return "Armature"
+        case "weapon": return "Armi"
+        case "consumable": return "Consumabili"
+        case "trade goods", "tradeskill": return "Materiali"
+        case "recipe": return "Ricette"
+        case "container": return "Contenitori"
+        case "gem": return "Gemme"
+        case "reagent": return "Reagenti"
+        case "projectile": return "Proiettili"
+        case "quiver": return "Faretre"
+        case "quest": return "Missioni"
+        case "key": return "Chiavi"
+        case "miscellaneous": return "Varie"
+        case "glyph": return "Glifi"
+        case "item enhancement": return "Potenziamenti"
+        default: return name
+        }
+    }
+
+    static func liquidity(_ grade: String) -> String {
+        switch grade {
+        case "high": return L("alta", "high")
+        case "medium": return L("media", "medium")
+        case "low": return L("bassa", "low")
+        default: return "—"
+        }
+    }
+
+    static func queueState(_ state: String) -> String {
+        switch state {
+        case "leading": return L("primo", "leading")
+        case "tied": return L("a pari prezzo", "tied")
+        case "undercut": return L("superata", "undercut")
+        default: return L("sconosciuto", "unknown")
+        }
+    }
+
+    /// Time left until `unix`: `in 2 d 3 h`.
+    static func until(_ unix: Int64) -> String {
+        let s = max(0, Int(TimeInterval(unix) - Date().timeIntervalSince1970))
+        let d = s / 86_400, h = (s % 86_400) / 3_600, m = (s % 3_600) / 60
+        if d > 0 { return L("tra \(d) g \(h) h", "in \(d) d \(h) h") }
+        if h > 0 { return L("tra \(h) h \(m) min", "in \(h) h \(m) min") }
+        return L("tra \(m) min", "in \(m) min")
+    }
+
+    static func stockAction(_ a: String) -> String {
+        switch a {
+        case "craft": return L("Crea", "Craft")
+        case "sell": return L("Vendi", "Sell")
+        case "vendor": return L("Mercante", "Vendor")
+        default: return L("Tieni", "Keep")
+        }
+    }
+
+    static func stockColor(_ a: String) -> Color {
+        switch a {
+        case "craft": return .gold
+        case "sell": return .profit
+        case "vendor": return .caution
+        default: return .secondary
+        }
+    }
+
+    static func quality(_ q: UInt8) -> String {
+        switch q {
+        case 0: return L("Scadente", "Poor")
+        case 1: return L("Comune", "Common")
+        case 2: return L("Non comune", "Uncommon")
+        case 3: return L("Raro", "Rare")
+        case 4: return L("Epico", "Epic")
+        case 5: return L("Leggendario", "Legendary")
+        default: return ""
+        }
+    }
+
+    static func armor(_ kind: String) -> String {
+        switch kind {
+        case "cloth": return L("Stoffa", "Cloth")
+        case "leather": return L("Cuoio", "Leather")
+        case "mail": return L("Maglia", "Mail")
+        case "plate": return L("Piastre", "Plate")
+        default: return kind
+        }
+    }
+
+    /// Label of a reference price kind from the engine.
+    static func priceRef(_ kind: String) -> String {
+        switch kind {
+        case "min": return L("Minimo attuale", "Current minimum")
+        case "market": return L("Valore di mercato", "Market value")
+        case "median_listed": return L("Mediana in vendita", "Listed median")
+        case "median_24h": return L("Mediana 24 h", "24 h median")
+        case "median_7d": return L("Mediana 7 giorni", "7-day median")
+        case "house_alliance": return L("Casa dell'Alleanza", "Alliance house")
+        case "house_horde": return L("Casa dell'Orda", "Horde house")
+        case "house_neutral": return L("Casa Blackwater", "Blackwater house")
+        case "vendor_sell": return L("Il mercante paga", "Vendor pays")
+        case "vendor_buy": return L("Dal mercante", "From vendor")
+        default: return kind
+        }
+    }
+
+    static func days(_ d: Double?) -> String {
+        guard let d, d.isFinite else { return "—" }
+        if d < 1 { return String(format: L("%.0f h", "%.0f h"), d * 24) }
+        return String(format: L("%.1f g", "%.1f d"), d)
+    }
+
+    static func warning(_ code: String) -> String {
+        switch code {
+        case "no_volume": return L("volume sconosciuto", "unknown volume")
+        case "illiquid": return L("poco liquido", "illiquid")
+        case "cooldown": return L("cooldown", "cooldown")
+        case "random_yield": return L("resa variabile", "random yield")
+        case "estimated_prices": return L("prezzi stimati", "estimated prices")
+        default:
+            if code.hasPrefix("missing_reagent:") { return L("reagente senza prezzo", "unpriced reagent") }
+            return code
+        }
+    }
+}
+
+extension Color {
+    // Brand and meaning colours live in Theme.swift.
+
+    /// WoW item quality colours.
+    static func quality(_ q: UInt8?) -> Color {
+        switch q {
+        case 0: return Color(red: 0.62, green: 0.62, blue: 0.62)
+        case 2: return Color(red: 0.12, green: 0.85, blue: 0.0)
+        case 3: return Color(red: 0.0, green: 0.44, blue: 0.87)
+        case 4: return Color(red: 0.64, green: 0.21, blue: 0.93)
+        case 5: return Color(red: 1.0, green: 0.50, blue: 0.0)
+        default: return .primary
+        }
+    }
+
+    static func liquidity(_ grade: String) -> Color {
+        switch grade {
+        case "high": return .profit
+        case "medium": return .gold
+        case "low": return .loss
+        default: return .secondary
+        }
+    }
+
+    static func queue(_ state: String) -> Color {
+        switch state {
+        case "leading": return .profit
+        case "tied": return .gold
+        case "undercut": return .loss
+        default: return .secondary
+        }
+    }
+
+    static func signed(_ v: Int64) -> Color { v > 0 ? .profit : (v < 0 ? .loss : .secondary) }
+    static func signed(_ v: Double?) -> Color {
+        guard let v else { return .secondary }
+        return v > 0 ? .profit : (v < 0 ? .loss : .secondary)
+    }
+}
+
+extension MarketRow: Identifiable { public var id: UInt32 { itemId } }
+extension Craft: Identifiable { public var id: UInt32 { spellId } }
+extension Flip: Identifiable { public var id: UInt32 { itemId } }
+extension Arbitrage: Identifiable { public var id: String { "\(itemId)-\(buyHouse)" } }
+extension ShoppingLine: Identifiable { public var id: UInt32 { itemId } }
+extension PlannedCraft: Identifiable { public var id: UInt32 { spellId } }
+extension Position: Identifiable { public var id: UInt32 { itemId } }
+extension LedgerLine: Identifiable {}
+extension OwnAuctionInfo: Identifiable { public var id: String { "\(character)-\(itemId)-\(unitPrice)-\(quantity)" } }
+extension AlertItem: Identifiable { public var id: String { "\(kind)-\(itemId.map(String.init) ?? title)" } }
+extension CharacterSummary: Identifiable {}
+extension MapPointRecord: Identifiable {}
+extension ReagentLine: Identifiable { public var id: UInt32 { itemId } }
+extension DemandItemInfo: Identifiable { public var id: UInt32 { itemId } }
+extension VendorFlipInfo: Identifiable { public var id: UInt32 { itemId } }
+extension FavorValueInfo: Identifiable { public var id: UInt32 { itemId } }
+extension StockAdviceInfo: Identifiable { public var id: UInt32 { itemId } }
+extension ItemProfit: Identifiable { public var id: String { itemId.map(String.init) ?? itemName } }
+
+extension MarketId {
+    /// From the engine's market id, `eu/rp/alliance`.
+    init?(path: String) {
+        let parts = path.split(separator: "/").map(String.init)
+        guard parts.count == 3 else { return nil }
+        self.init(region: parts[0], ruleset: parts[1], house: parts[2])
+    }
+}

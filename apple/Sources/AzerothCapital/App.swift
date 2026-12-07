@@ -1,0 +1,307 @@
+import AppKit
+import SwiftUI
+import CapitalCore
+
+@main
+struct AzerothCapitalApp: App {
+    @StateObject private var model = AppModel()
+    @AppStorage("appearance") private var appearance = "system"
+
+    init() {
+        // Item icons are fetched once and kept: room for a few thousand.
+        URLCache.shared = URLCache(memoryCapacity: 32 * 1024 * 1024, diskCapacity: 256 * 1024 * 1024)
+    }
+
+    var body: some Scene {
+        WindowGroup("Azeroth Capital", id: "main") {
+            RootView()
+                .environmentObject(model)
+                .frame(minWidth: 900, minHeight: 600)
+                .preferredColorScheme(appearance == "dark" ? .dark : (appearance == "light" ? .light : nil))
+                .tint(Color.gold)
+                .task { model.start() }
+        }
+        .defaultSize(width: 1400, height: 880)
+        .commands {
+            CommandGroup(replacing: .newItem) {}
+            CommandMenu(L("Mercato", "Market")) {
+                Button(L("Aggiorna", "Refresh")) { Task { await model.refresh(force: true) } }
+                    .keyboardShortcut("r", modifiers: .command)
+                Button(L("Importa dal gioco", "Import from the game")) { Task { await model.importFromGame() } }
+                    .keyboardShortcut("i", modifiers: [.command, .shift])
+                Button(L("Esporta all'addon", "Export to the addon")) { Task { await model.exportAddonData() } }
+                    .keyboardShortcut("e", modifiers: [.command, .shift])
+            }
+        }
+
+        MenuBarExtra {
+            MenuBarView().environmentObject(model)
+        } label: {
+            Image(systemName: "diamond.circle")
+        }
+        .menuBarExtraStyle(.window)
+    }
+}
+
+struct RootView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: $model.page) {
+                Section(L("Mercato", "Market")) {
+                    row(.dashboard); row(.market); row(.demand); row(.trading)
+                }
+                Section(L("Produzione", "Production")) {
+                    row(.crafting); row(.maps)
+                }
+                Section(L("Patrimonio", "Wealth")) {
+                    row(.character); row(.portfolio); row(.accounting)
+                }
+                Section {
+                    row(.settings)
+                }
+            }
+            .listStyle(.sidebar)
+            .safeAreaInset(edge: .top) {
+                BrandLockup(markSize: 30)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 6)
+                    .padding(.bottom, 10)
+            }
+            .safeAreaInset(edge: .bottom) { SidebarFooter() }
+            .navigationSplitViewColumnWidth(min: 200, ideal: 224)
+        } detail: {
+            VStack(spacing: 0) {
+                EconomyBanner()
+                RestartBanner()
+                Group {
+                    switch model.page ?? .dashboard {
+                    case .dashboard: DashboardView()
+                    case .market: MarketView()
+                    case .demand: DemandView()
+                    case .crafting: CraftingView()
+                    case .trading: TradingView()
+                    case .character: CharacterView()
+                    case .portfolio: PortfolioView()
+                    case .accounting: AccountingView()
+                    case .maps: MapsView()
+                    case .settings: SettingsView()
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                Divider()
+                StatusBar()
+            }
+            .background(Color.canvas)
+            .navigationTitle((model.page ?? .dashboard).title)
+            .navigationSubtitle(Fmt.market(model.market))
+            .toolbar { toolbarContent }
+        }
+        .sheet(isPresented: $model.showOnboarding) { OnboardingView().environmentObject(model) }
+        .alert(L("Attenzione", "Attention"), isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
+            Button("OK") { model.errorMessage = nil }
+        } message: {
+            Text(model.errorMessage ?? "")
+        }
+        .onAppear(perform: applyWindowFrameArgument)
+    }
+
+    /// Toolbar of the main window: house, data freshness, refresh.
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            if let previous = model.backStack.last {
+                Button { model.goBack() } label: {
+                    Label(L("Torna a \(previous.title)", "Back to \(previous.title)"), systemImage: "chevron.left")
+                        .labelStyle(.titleAndIcon)
+                }
+                .keyboardShortcut("[", modifiers: .command)
+                .help(L("Torna alla pagina di prima (⌘[)", "Back to the previous page (⌘[)"))
+            }
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            if model.demoMode {
+                Text("DEMO")
+                    .font(.caption2.weight(.bold)).tracking(1)
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(Color.caution.opacity(0.18), in: Capsule())
+                    .foregroundStyle(Color.caution)
+                    .help(L("Mercato fittizio: nessun dato reale.", "Fictional market: no real data."))
+            }
+            MarketPicker()
+            if let d = model.dashboard, let at = d.snapshotAt {
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(Fmt.source(d.source)).font(.caption2.weight(.medium))
+                    Text(Fmt.age(at)).font(.caption2).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            Button {
+                Task { await model.refresh(force: true) }
+            } label: {
+                if model.busy { ProgressView().controlSize(.small) } else { Label(L("Aggiorna", "Refresh"), systemImage: "arrow.clockwise") }
+            }
+            .disabled(model.busy)
+            .help(L("Scarica i prezzi più recenti (⌘R)", "Download the latest prices (⌘R)"))
+        }
+    }
+
+    private func row(_ page: Page) -> some View {
+        Label(page.title, systemImage: page.icon).tag(page)
+    }
+
+    /// `-AzerothCapitalWindow 1024x740` sizes the window (screenshots).
+    private func applyWindowFrameArgument() {
+        guard let arg = UserDefaults.standard.string(forKey: "AzerothCapitalWindow") else { return }
+        let parts = arg.split(separator: "x").compactMap { Double($0) }
+        guard parts.count == 2 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }), let screen = window.screen else { return }
+            let frame = screen.visibleFrame
+            window.setFrame(NSRect(x: frame.minX, y: frame.maxY - parts[1], width: min(parts[0], frame.width), height: min(parts[1], frame.height)), display: true)
+        }
+    }
+}
+
+struct MarketPicker: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Picker("", selection: Binding(get: { model.market.house }, set: { h in switchHouse(h) })) {
+                Text(L("Alleanza", "Alliance")).tag("alliance")
+                Text(L("Orda", "Horde")).tag("horde")
+                Text("Blackwater").tag("neutral")
+            }
+            .pickerStyle(.segmented)
+            .fixedSize()
+            .help(L("Casa d'aste", "Auction house"))
+        }
+    }
+
+    private func switchHouse(_ house: String) {
+        guard var s = model.settings, s.house != house else { return }
+        s.house = house
+        Task {
+            await model.save(s)
+            await model.refresh(force: false)
+        }
+    }
+}
+
+/// Shown when the character played last is on another region or ruleset
+/// than the market on screen: the lists sent to the game would be another
+/// economy's, and the stock and planner would leave it out.
+struct EconomyBanner: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        if let played = model.playedMarket, !model.demoMode,
+           played.region != model.market.region || played.ruleset != model.market.ruleset {
+            HStack(spacing: 12) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.caution)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L("Il personaggio che giochi è su \(Fmt.market(played)), ma stai guardando \(Fmt.market(model.market)).",
+                           "The character you play is on \(Fmt.market(played)), but you are viewing \(Fmt.market(model.market))."))
+                        .font(.callout.weight(.medium))
+                    Text(L("Prezzi, scorte e liste per il gioco vanno presi dalla sua economia.", "Prices, stock and in-game lists must come from its economy."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(L("Passa a \(Fmt.market(played))", "Switch to \(Fmt.market(played))")) { Task { await model.switchMarket(to: played) } }
+                    .buttonStyle(.borderedProminent)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Color.caution.opacity(0.12))
+            Divider()
+        }
+    }
+}
+
+/// After an addon update that added files: the game must be restarted.
+struct RestartBanner: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        if model.gameRestartNeeded, !model.demoMode {
+            HStack(spacing: 12) {
+                Image(systemName: "arrow.clockwise.circle.fill").foregroundStyle(Color.caution)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L("Addon aggiornato con file nuovi: chiudi e riapri WoW.", "Addon updated with new files: quit and restart WoW."))
+                        .font(.callout.weight(.medium))
+                    Text(L("Il gioco legge l'elenco dei file solo all'avvio, /reload non basta. L'avviso sparisce al primo salvataggio dopo il riavvio.",
+                           "The game reads its file list only when it starts, /reload is not enough. This goes away at the first save after the restart."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(L("Fatto", "Done")) { model.gameRestartNeeded = false }.buttonStyle(.bordered)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Color.caution.opacity(0.12))
+            Divider()
+        }
+    }
+}
+
+struct StatusBar: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if model.busy { ProgressView().controlSize(.mini) }
+            Text(model.status.isEmpty ? L("Pronto.", "Ready.") : model.status)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer()
+            AttributionLink(source: model.dashboard?.source)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+    }
+}
+
+/// Visible attribution required by the data providers' terms.
+struct AttributionLink: View {
+    let source: String?
+
+    var body: some View {
+        switch source {
+        case "umbral":
+            HStack(spacing: 6) {
+                Link("Data by Umbral Market", destination: URL(string: "https://umbralmarket.com/forever")!)
+                Text("· " + L("volumi: TradeSkillMaster", "volumes: TradeSkillMaster")).foregroundStyle(.secondary)
+            }
+            .font(.caption)
+        case "blizzard":
+            Text(L("Dati: Blizzard Entertainment (API). Non affiliato né approvato da Blizzard.", "Data: Blizzard Entertainment (API). Not affiliated with or endorsed by Blizzard."))
+                .font(.caption).foregroundStyle(.secondary)
+        case "demo":
+            Text(L("DEMO — dati sintetici", "DEMO — synthetic data")).font(.caption).foregroundStyle(.orange)
+        default:
+            EmptyView()
+        }
+    }
+}
+
+struct SidebarFooter: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if let d = model.dashboard {
+                Text(L("Patrimonio", "Net worth")).font(.system(size: 10, weight: .semibold)).tracking(1).textCase(.uppercase).foregroundStyle(.secondary)
+                Text(Fmt.gold(d.gold + d.goodsMarketValue)).font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(Color.gold)
+            }
+            Text("v\(engineVersion())").font(.caption2).foregroundStyle(.tertiary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(alignment: .top) { Divider() }
+    }
+}

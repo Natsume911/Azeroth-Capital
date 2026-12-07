@@ -1,0 +1,789 @@
+//! Decoding of the Azeroth Capital addon's SavedVariables
+//! (`AzerothCapitalDB`, schema 2) into domain types.
+//!
+//! The schema is documented in `docs/ADDON.md`. Decoding is tolerant: a
+//! missing or malformed field never discards the whole character, it is
+//! skipped and reported in [`AddonExport::warnings`].
+
+use std::collections::BTreeMap;
+
+use capital_core::character::{
+    Character, CurrencyAmount, Holding, Location, ProfessionSkill, ReputationStanding,
+};
+use capital_core::item::{class_names, Binding, ItemInfo, Quality};
+use capital_core::ledger::{invoice_id, invoice_id_from_key, EntryKind, LedgerEntry};
+use capital_core::merchant::MerchantOffer;
+use capital_core::market::{ruleset, Region};
+use capital_core::recipe::{known_cooldown, Reagent, Recipe};
+use capital_core::Timestamp;
+use serde::{Deserialize, Serialize};
+
+use crate::lua::{LuaTable, LuaValue};
+
+/// Name of the global table the addon saves.
+pub const DB_VARIABLE: &str = "AzerothCapitalDB";
+/// Highest schema version this reader understands.
+pub const SCHEMA: i64 = 2;
+
+/// A map point the player marked in game (`/ac mark`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MapPoint {
+    pub id: String,
+    pub zone: String,
+    pub map_id: Option<u32>,
+    /// Map coordinates in percent (0–100).
+    pub x: f64,
+    pub y: f64,
+    pub name: String,
+    pub kind: String,
+    pub at: Timestamp,
+    pub character_id: Option<String>,
+}
+
+/// Client information recorded by the addon.
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+pub struct ClientInfo {
+    pub interface: Option<u32>,
+    pub build: Option<String>,
+    pub locale: Option<String>,
+    pub region: Option<String>,
+    pub addon_version: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct AddonExport {
+    pub schema: i64,
+    pub client: ClientInfo,
+    pub characters: Vec<Character>,
+    pub ledger: Vec<LedgerEntry>,
+    pub points: Vec<MapPoint>,
+    /// Recipe schematics read from the client's profession window: the
+    /// first-party recipe catalogue of everything the player can craft.
+    pub recipes: Vec<Recipe>,
+    /// Item facts from the client (vendor sell price, required level,
+    /// class, binding). Names are left empty: they come from the catalogue.
+    pub items: Vec<ItemInfo>,
+    /// Merchant inventories the player opened.
+    pub merchant_offers: Vec<MerchantOffer>,
+    /// Item stats the game computed: `"<id>"` for the plain item,
+    /// `"<id>|<suffix>"` for a random-suffix variant (`"15210|of the Monkey"`).
+    pub item_stats: Vec<(String, BTreeMap<String, f64>)>,
+    /// What `/ac selftest` found and the errors the addon caught.
+    pub diagnostics: AddonDiagnostics,
+    pub warnings: Vec<String>,
+}
+
+/// The addon's own health, for the app's Settings.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AddonDiagnostics {
+    pub selftest_at: Option<Timestamp>,
+    /// The app build the addon that ran the self-test came with
+    /// ("<build>-<commit>", "dev" when not packaged).
+    pub addon_build: Option<String>,
+    pub passed: u32,
+    pub total: u32,
+    /// (feature, works, missing functions or detail)
+    pub checks: Vec<(String, bool, Option<String>)>,
+    pub notes: Vec<String>,
+    pub errors: Vec<AddonError>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AddonError {
+    pub at: Timestamp,
+    pub message: String,
+    pub count: u32,
+    pub version: Option<String>,
+}
+
+/// Stats as the client reports them: short upper-case names, finite values.
+fn stat_table(t: &crate::lua::LuaTable) -> BTreeMap<String, f64> {
+    t.entries
+        .iter()
+        .filter_map(|(k, v)| match k {
+            crate::lua::LuaKey::Str(name) if !name.is_empty() && name.len() <= 40 && name.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_') => {
+                Some((name.clone(), v.as_f64().filter(|x| x.is_finite() && x.abs() < 1e6)?))
+            }
+            _ => None,
+        })
+        .take(40)
+        .collect()
+}
+
+/// `"<id>"` or `"<id>|<suffix>"`, the suffix in plain words.
+fn valid_stats_key(key: &str) -> bool {
+    let (id, suffix) = key.split_once('|').map_or((key, None), |(a, b)| (a, Some(b)));
+    id.parse::<u32>().is_ok_and(|i| i > 0)
+        && suffix.map_or(true, |s| !s.is_empty() && s.len() <= 48 && s.chars().all(|c| c.is_alphanumeric() || c == ' ' || c == '\'' || c == '-'))
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ExportError {
+    #[error(transparent)]
+    Parse(#[from] crate::lua::ParseError),
+    #[error("`{DB_VARIABLE}` not found: is this the AzerothCapital.lua SavedVariables file? Log out or /reload after installing the addon.")]
+    Missing,
+    #[error("`{DB_VARIABLE}` is not a table")]
+    NotATable,
+    #[error("unsupported export schema {0} (this version reads up to {SCHEMA}); update Azeroth Capital")]
+    UnsupportedSchema(i64),
+}
+
+/// Parses the text of `WTF/Account/<ACCOUNT>/SavedVariables/AzerothCapital.lua`.
+pub fn decode_file(text: &str) -> Result<AddonExport, ExportError> {
+    let vars = crate::lua::parse_file(text)?;
+    let db = vars.get(DB_VARIABLE).ok_or(ExportError::Missing)?;
+    decode_db(db.as_table().ok_or(ExportError::NotATable)?)
+}
+
+pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
+    let schema = db.get("schema").and_then(LuaValue::as_i64).unwrap_or(0);
+    if schema > SCHEMA || schema < 2 {
+        return Err(ExportError::UnsupportedSchema(schema));
+    }
+    let mut out = AddonExport { schema, ..Default::default() };
+
+    if let Some(c) = db.get("client").and_then(LuaValue::as_table) {
+        out.client = ClientInfo {
+            interface: int(c, "interface").and_then(|v| u32::try_from(v).ok()),
+            build: string(c, "build"),
+            locale: string(c, "locale"),
+            region: string(c, "region"),
+            addon_version: string(db, "addon"),
+        };
+    } else {
+        out.client.addon_version = string(db, "addon");
+    }
+    let default_region = out.client.region.clone();
+    let default_ruleset = db
+        .get("settings")
+        .and_then(LuaValue::as_table)
+        .and_then(|s| string(s, "ruleset"));
+
+    if let Some(chars) = db.get("characters").and_then(LuaValue::as_table) {
+        for (key, value) in &chars.entries {
+            let Some(t) = value.as_table() else { continue };
+            match decode_character(&key.to_string(), t, default_region.as_deref(), default_ruleset.as_deref()) {
+                Ok((c, ledger, mut warnings)) => {
+                    out.ledger.extend(ledger);
+                    out.warnings.append(&mut warnings);
+                    out.characters.push(c);
+                }
+                Err(w) => out.warnings.push(w),
+            }
+        }
+    }
+
+    // Auction house purchases: { log = { { at, c = GUID, i, n, s }, … } }
+    if let Some(log) = db.get("purchases").and_then(LuaValue::as_table).and_then(|p| p.get("log")).and_then(LuaValue::as_table) {
+        for e in log.entries.values().filter_map(LuaValue::as_table).take(1_000) {
+            let (Some(at), Some(owner), Some(item), Some(n)) = (int(e, "at"), string(e, "c"), int(e, "i"), int(e, "n")) else { continue };
+            let (Ok(item_id), Ok(quantity)) = (u32::try_from(item), u64::try_from(n)) else { continue };
+            if at <= 0 || item_id == 0 || quantity == 0 || quantity > 1_000_000 {
+                continue;
+            }
+            if let Some(c) = out.characters.iter_mut().find(|c| c.id == owner) {
+                let copper = int(e, "s").unwrap_or(0).clamp(0, i64::MAX / 4);
+                let vendor = e.get("v").and_then(LuaValue::as_bool).unwrap_or(false);
+                c.purchases.push(capital_core::character::Purchase { at, item_id, quantity, copper, vendor });
+            }
+        }
+        for c in &mut out.characters {
+            c.purchases.sort_by_key(|p| p.at);
+        }
+    }
+
+    let text = |v: &LuaValue, max: usize| v.as_str().map(|s| s.chars().take(max).collect::<String>());
+    if let Some(st) = db.get("selftest").and_then(LuaValue::as_table) {
+        let d = &mut out.diagnostics;
+        d.selftest_at = int(st, "at");
+        d.addon_build = st.get("b").and_then(|v| text(v, 60));
+        d.passed = int(st, "ok").and_then(|v| u32::try_from(v).ok()).unwrap_or(0);
+        d.total = int(st, "total").and_then(|v| u32::try_from(v).ok()).unwrap_or(0);
+        d.checks = list(st, "r")
+            .take(60)
+            .filter_map(|r| Some((string(r, "n")?.chars().take(80).collect(), r.get("ok").and_then(LuaValue::as_bool).unwrap_or(false), string(r, "x").map(|x| x.chars().take(300).collect()))))
+            .collect();
+        d.notes = st.get("notes").and_then(LuaValue::as_table).map(|n| n.entries.values().filter_map(|v| text(v, 300)).take(20).collect()).unwrap_or_default();
+    }
+    if let Some(errors) = db.get("errors").and_then(LuaValue::as_table) {
+        out.diagnostics.errors = errors
+            .entries
+            .values()
+            .filter_map(LuaValue::as_table)
+            .take(20)
+            .filter_map(|e| {
+                Some(AddonError {
+                    at: int(e, "at").unwrap_or(0),
+                    message: e.get("m").and_then(|m| text(m, 300))?,
+                    count: int(e, "n").and_then(|v| u32::try_from(v).ok()).unwrap_or(1),
+                    version: string(e, "v"),
+                })
+            })
+            .collect();
+    }
+
+    if let Some(schematics) = db.get("schematics").and_then(LuaValue::as_table) {
+        for (key, value) in &schematics.entries {
+            let Some(t) = value.as_table() else { continue };
+            let spell = match key {
+                crate::lua::LuaKey::Int(i) => u32::try_from(*i).ok(),
+                _ => None,
+            };
+            if let Some(r) = spell.and_then(|id| schematic(id, t)) {
+                out.recipes.push(r);
+            }
+        }
+    }
+
+    // { ["<id>"] or ["<id>|<suffix>"] = { at, s = { AGILITY = 7, … } } }
+    if let Some(cache) = db.get("itemStats").and_then(LuaValue::as_table) {
+        for (key, value) in cache.entries.iter().take(6_000) {
+            let crate::lua::LuaKey::Str(key) = key else { continue };
+            let Some(stats) = value.as_table().and_then(|t| t.get("s")).and_then(LuaValue::as_table) else { continue };
+            if valid_stats_key(key) {
+                out.item_stats.push((key.clone(), stat_table(stats)));
+            }
+        }
+    }
+    if let Some(items) = db.get("items").and_then(LuaValue::as_table) {
+        for (key, value) in items.entries.iter().take(50_000) {
+            let (crate::lua::LuaKey::Int(id), Some(t)) = (key, value.as_table()) else { continue };
+            let Some(id) = u32::try_from(*id).ok().filter(|i| *i > 0) else { continue };
+            let mut info = ItemInfo::named(id, "");
+            info.vendor_sell = int(t, "s").filter(|v| *v > 0 && *v < 1_000_000_000_000);
+            info.required_level = int(t, "r").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0 && *v <= 100);
+            let (class, sub) = class_names(int(t, "c"), int(t, "u"));
+            info.class_name = class.map(str::to_string);
+            info.subclass_name = sub.map(str::to_string);
+            info.quality = int(t, "q").and_then(|q| u8::try_from(q).ok()).and_then(Quality::from_index);
+            info.max_stack = int(t, "st").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0);
+            info.binding = int(t, "b").and_then(Binding::from_client);
+            info.item_level = int(t, "l").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0 && *v < 10_000);
+            info.equip_slot = string(t, "e").filter(|e| valid_slot(e));
+            out.items.push(info);
+        }
+    }
+    // { [item] = "INVTYPE_…" }: the slot of the items the app prices.
+    if let Some(slots) = db.get("slots").and_then(LuaValue::as_table) {
+        for (key, value) in slots.entries.iter().take(50_000) {
+            let (crate::lua::LuaKey::Int(id), Some(slot)) = (key, value.as_str()) else { continue };
+            let Some(id) = u32::try_from(*id).ok().filter(|i| *i > 0) else { continue };
+            if valid_slot(slot) {
+                let mut info = ItemInfo::named(id, "");
+                info.equip_slot = Some(slot.to_string());
+                out.items.push(info);
+            }
+        }
+    }
+
+    if let Some(merchants) = db.get("merchants").and_then(LuaValue::as_table) {
+        for (key, value) in merchants.entries.iter().take(1_000) {
+            let (crate::lua::LuaKey::Int(npc), Some(m)) = (key, value.as_table()) else { continue };
+            let Some(npc_id) = u32::try_from(*npc).ok() else { continue };
+            let merchant = string(m, "name").unwrap_or_else(|| format!("NPC {npc_id}"));
+            let faction = string(m, "faction").map(|f| f.to_ascii_lowercase());
+            let seen_at = int(m, "at").unwrap_or(0);
+            for line in list(m, "items").take(500) {
+                let Some(item_id) = int(line, "i").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0) else { continue };
+                let price = int(line, "p").filter(|v| *v > 0);
+                let favor = int(line, "f").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0);
+                if price.is_none() && favor.is_none() {
+                    continue;
+                }
+                out.merchant_offers.push(MerchantOffer {
+                    npc_id,
+                    merchant: merchant.clone(),
+                    faction: faction.clone(),
+                    item_id,
+                    price,
+                    stack: int(line, "n").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0).unwrap_or(1),
+                    available: int(line, "a").and_then(|v| u32::try_from(v).ok()),
+                    favor,
+                    seen_at,
+                });
+            }
+        }
+    }
+
+    if let Some(points) = db.get("points").and_then(LuaValue::as_table) {
+        for (i, p) in points.entries.values().enumerate() {
+            let Some(p) = p.as_table() else { continue };
+            let (Some(x), Some(y)) = (num(p, "x"), num(p, "y")) else { continue };
+            if !(0.0..=100.0).contains(&x) || !(0.0..=100.0).contains(&y) {
+                out.warnings.push(format!("point {} ignored: coordinates out of range", i + 1));
+                continue;
+            }
+            let at = int(p, "at").unwrap_or(0);
+            let character_id = string(p, "by");
+            out.points.push(MapPoint {
+                id: string(p, "id").unwrap_or_else(|| format!("{}:{}:{}", character_id.clone().unwrap_or_default(), at, i + 1)),
+                zone: string(p, "zone").unwrap_or_else(|| "?".into()),
+                map_id: int(p, "map").and_then(|v| u32::try_from(v).ok()),
+                x,
+                y,
+                name: string(p, "name").unwrap_or_default(),
+                kind: string(p, "kind").unwrap_or_else(|| "manual".into()),
+                at,
+                character_id,
+            });
+        }
+    }
+    Ok(out)
+}
+
+type Decoded = (Character, Vec<LedgerEntry>, Vec<String>);
+
+fn decode_character(key: &str, t: &LuaTable, default_region: Option<&str>, default_ruleset: Option<&str>) -> Result<Decoded, String> {
+    let mut warnings = Vec::new();
+    let id = string(t, "guid").unwrap_or_else(|| key.to_string());
+    let first = string(t, "name").ok_or_else(|| format!("character {id} ignored: no name"))?;
+    // Forever characters have a surname; names are unique per region only
+    // together with it.
+    let name = match string(t, "surname") {
+        Some(surname) => format!("{first} {surname}"),
+        None => first,
+    };
+    let region_raw = string(t, "region").or(default_region.map(str::to_string));
+    let region: Region = match region_raw.as_deref().map(str::parse) {
+        Some(Ok(r)) => r,
+        _ => {
+            warnings.push(format!("{name}: unknown region, assuming EU (set it with /ac region)"));
+            Region::Eu
+        }
+    };
+    let ruleset_raw = string(t, "ruleset").or(default_ruleset.map(str::to_string));
+    let ruleset_slug = match ruleset_raw {
+        Some(r) => ruleset::normalize(&r),
+        None => {
+            warnings.push(format!("{name}: ruleset not set, assuming Normal (set it with /ac ruleset)"));
+            ruleset::NORMAL.to_string()
+        }
+    };
+    let faction = string(t, "faction").unwrap_or_default().to_ascii_lowercase();
+
+    let mut holdings = Vec::new();
+    for loc in Location::ALL {
+        if let Some(list) = t.get(loc.as_str()).and_then(LuaValue::as_table) {
+            for entry in list.entries.values() {
+                let seen_at = t.get("seen").and_then(LuaValue::as_table).and_then(|s| int(s, loc.as_str()));
+                if let Some(h) = entry.as_table().and_then(|e| holding(e, loc, seen_at)) {
+                    holdings.push(h);
+                }
+            }
+        }
+    }
+
+    let professions = list(t, "professions")
+        .filter_map(|p| {
+            Some(ProfessionSkill {
+                name: string(p, "name")?,
+                rank: int(p, "rank").unwrap_or(0).max(0) as u32,
+                max_rank: int(p, "max").unwrap_or(0).max(0) as u32,
+            })
+        })
+        .collect();
+
+    let mut known_recipes: Vec<u32> = match t.get("recipes").and_then(LuaValue::as_table) {
+        // Either a list of ids or a set { [id] = true }.
+        Some(r) if r.is_sequence() => r.entries.values().filter_map(|v| v.as_i64()).filter_map(|v| u32::try_from(v).ok()).collect(),
+        Some(r) => r
+            .entries
+            .iter()
+            .filter(|(_, v)| v.as_bool().unwrap_or(false))
+            .filter_map(|(k, _)| match k {
+                crate::lua::LuaKey::Int(i) => u32::try_from(*i).ok(),
+                _ => None,
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    known_recipes.sort_unstable();
+    known_recipes.dedup();
+
+    let currencies = list(t, "currencies")
+        .filter_map(|c| {
+            Some(CurrencyAmount {
+                id: u32::try_from(int(c, "id")?).ok()?,
+                name: string(c, "name").unwrap_or_default(),
+                quantity: int(c, "n").unwrap_or(0).max(0) as u64,
+            })
+        })
+        .collect();
+
+    let reputations = list(t, "reputations")
+        .filter_map(|r| {
+            Some(ReputationStanding {
+                faction_id: u32::try_from(int(r, "id")?).ok()?,
+                name: string(r, "name").unwrap_or_default(),
+                reaction: int(r, "reaction").unwrap_or(0).clamp(0, 8) as u8,
+                value: int(r, "value").unwrap_or(0),
+                max: int(r, "max").unwrap_or(0),
+            })
+        })
+        .collect();
+
+    let mut observed = BTreeMap::new();
+    if let Some(seen) = t.get("seen").and_then(LuaValue::as_table) {
+        for (k, v) in &seen.entries {
+            if let Some(ts) = v.as_i64() {
+                observed.insert(k.to_string(), ts);
+            }
+        }
+    }
+
+    let ledger: Vec<LedgerEntry> = list(t, "invoices").filter_map(|i| invoice(&id, i)).collect();
+
+    // { [recipeID] = readyAt }
+    let cooldowns: BTreeMap<u32, i64> = t
+        .get("cooldowns")
+        .and_then(LuaValue::as_table)
+        .map(|cd| {
+            cd.entries
+                .iter()
+                .filter_map(|(k, v)| match k {
+                    crate::lua::LuaKey::Int(i) => Some((u32::try_from(*i).ok()?, v.as_i64().filter(|t| *t > 0)?)),
+                    _ => None,
+                })
+                .take(500)
+                .collect()
+        })
+        .unwrap_or_default();
+    // { { time, copper }, … }
+    let mut money_log: Vec<(i64, i64)> = t
+        .get("moneyLog")
+        .and_then(LuaValue::as_table)
+        .map(|log| {
+            log.entries
+                .values()
+                .filter_map(|p| {
+                    let p = p.as_table()?;
+                    Some((p.get_index(1)?.as_i64()?, p.get_index(2)?.as_i64()?.max(0)))
+                })
+                .filter(|(at, _)| *at > 0)
+                .collect()
+        })
+        .unwrap_or_default();
+    money_log.sort_by_key(|(at, _)| *at);
+    money_log.dedup_by_key(|(at, _)| *at);
+    if money_log.len() > 1_000 {
+        money_log.drain(..money_log.len() - 1_000);
+    }
+
+    // { { s = slot, i = item, l = level, e = enchant, g = { gems }, q } }
+    let gear: Vec<capital_core::character::GearPiece> = list(t, "gear")
+        .filter_map(|g| {
+            let slot = u8::try_from(int(g, "s")?).ok().filter(|s| (1..=19).contains(s))?;
+            let item_id = u32::try_from(int(g, "i")?).ok().filter(|i| *i > 0)?;
+            let gems = g
+                .get("g")
+                .and_then(LuaValue::as_table)
+                .map(|gs| gs.entries.values().filter_map(|v| v.as_i64().and_then(|x| u32::try_from(x).ok())).take(4).collect())
+                .unwrap_or_default();
+            Some(capital_core::character::GearPiece {
+                slot,
+                item_id,
+                name: string(g, "n").map(|n| n.chars().take(80).collect()),
+                item_level: int(g, "l").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0 && *v < 10_000),
+                enchant: int(g, "e").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0),
+                gems,
+                quality: int(g, "q").and_then(|v| u8::try_from(v).ok()),
+                stats: g.get("st").and_then(LuaValue::as_table).map(stat_table).unwrap_or_default(),
+            })
+        })
+        .take(19)
+        .collect();
+    // { { n = tree, p = points, t = { { n, r, m, y, x } } } }
+    let talents: Vec<capital_core::character::TalentTree> = list(t, "talents")
+        .filter_map(|tree| {
+            let name = string(tree, "n")?;
+            let talents = list(tree, "t")
+                .filter_map(|x| {
+                    Some(capital_core::character::Talent {
+                        name: string(x, "n")?,
+                        rank: u32::try_from(int(x, "r")?).ok()?,
+                        max_rank: int(x, "m").and_then(|v| u32::try_from(v).ok()).unwrap_or(1),
+                        tier: int(x, "y").and_then(|v| u32::try_from(v).ok()).unwrap_or(0),
+                        column: int(x, "x").and_then(|v| u32::try_from(v).ok()).unwrap_or(0),
+                    })
+                })
+                .take(60)
+                .collect();
+            Some(capital_core::character::TalentTree { name, points: int(tree, "p").and_then(|v| u32::try_from(v).ok()).unwrap_or(0), talents })
+        })
+        .take(5)
+        .collect();
+    let stats: BTreeMap<String, f64> = t
+        .get("stats")
+        .and_then(LuaValue::as_table)
+        .map(|s| {
+            s.entries
+                .iter()
+                .filter_map(|(k, v)| match k {
+                    crate::lua::LuaKey::Str(name) if name.len() <= 20 => Some((name.clone(), v.as_f64().filter(|x| x.is_finite())?)),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let character = Character {
+        id: id.clone(),
+        name,
+        region,
+        ruleset: ruleset_slug,
+        faction,
+        race: string(t, "race"),
+        class: string(t, "class"),
+        level: int(t, "level").unwrap_or(0).clamp(0, 1_000) as u32,
+        money: int(t, "money").unwrap_or(0).max(0),
+        holdings,
+        professions,
+        known_recipes,
+        profile_recipes: Vec::new(),
+        battlenet_id: None,
+        cooldowns,
+        money_log,
+        currencies,
+        reputations,
+        observed,
+        gear,
+        talents,
+        unspent_talents: int(t, "freeTalents").and_then(|v| u32::try_from(v).ok()).filter(|v| *v <= 100),
+        spec: string(t, "spec").map(|s| s.chars().take(40).collect()),
+        stats,
+        purchases: Vec::new(),
+        updated_at: int(t, "updated").unwrap_or(0),
+    };
+    Ok((character, ledger, warnings))
+}
+
+/// `INVTYPE_` followed by capitals and underscores.
+fn valid_slot(s: &str) -> bool {
+    s.len() <= 32 && s.strip_prefix("INVTYPE_").is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_uppercase() || b == b'_' || b.is_ascii_digit()))
+}
+
+fn schematic(spell_id: u32, t: &LuaTable) -> Option<Recipe> {
+    let product_id = u32::try_from(int(t, "out")?).ok().filter(|v| *v > 0)?;
+    let reagents: Vec<Reagent> = t
+        .get("r")
+        .and_then(LuaValue::as_table)?
+        .entries
+        .values()
+        .filter_map(|v| {
+            let pair = v.as_table()?;
+            Some(Reagent {
+                item_id: u32::try_from(pair.get_index(1)?.as_i64()?).ok()?,
+                quantity: u32::try_from(pair.get_index(2)?.as_i64()?).ok()?,
+            })
+        })
+        .filter(|r| r.item_id > 0 && r.quantity > 0)
+        .collect();
+    if reagents.is_empty() {
+        return None;
+    }
+    let name = string(t, "name").unwrap_or_else(|| format!("Recipe #{spell_id}"));
+    let yield_min = int(t, "min").and_then(|v| u32::try_from(v).ok()).unwrap_or(1).max(1);
+    let yield_max = int(t, "max").and_then(|v| u32::try_from(v).ok()).unwrap_or(yield_min).max(yield_min);
+    Some(Recipe {
+        spell_id,
+        cooldown_secs: int(t, "cd").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0).or_else(|| known_cooldown(&name)),
+        aliases: Vec::new(),
+        name,
+        profession: string(t, "prof").unwrap_or_else(|| "unknown".into()).to_ascii_lowercase(),
+        product_id,
+        yield_min,
+        yield_max,
+        reagents,
+        recipe_item_id: None,
+        taught_by: Vec::new(),
+        skill_required: None,
+    })
+}
+
+/// `seen_at`: when the section was observed (own auctions record the
+/// seconds left at that moment in `t`).
+fn holding(e: &LuaTable, location: Location, seen_at: Option<Timestamp>) -> Option<Holding> {
+    let item_id = u32::try_from(int(e, "i")?).ok().filter(|i| *i > 0)?;
+    let quantity = int(e, "n").unwrap_or(1).max(0) as u64;
+    if quantity == 0 {
+        return None;
+    }
+    Some(Holding {
+        item_id,
+        variant: string(e, "v").unwrap_or_default(),
+        quantity,
+        location,
+        bound: e.get("b").and_then(LuaValue::as_bool).unwrap_or(false),
+        listed_unit_price: int(e, "p").filter(|p| *p > 0),
+        expires_at: match (int(e, "t"), seen_at) {
+            (Some(t), Some(seen)) if t > 0 => Some(seen + t),
+            _ => None,
+        },
+        listed_house: string(e, "h"),
+    })
+}
+
+fn invoice(character_id: &str, i: &LuaTable) -> Option<LedgerEntry> {
+    let kind = match string(i, "kind")?.as_str() {
+        "sale" | "seller" => EntryKind::Sale,
+        "purchase" | "buyer" => EntryKind::Purchase,
+        "expired" | "cancelled" | "deposit_lost" => EntryKind::DepositLost,
+        _ => return None,
+    };
+    let at = int(i, "at")?;
+    let item_name = string(i, "item").unwrap_or_default();
+    let raw_amount = int(i, "amount").unwrap_or(0).max(0);
+    let amount = match kind {
+        EntryKind::Sale => raw_amount,
+        _ => -raw_amount,
+    };
+    Some(LedgerEntry {
+        id: string(i, "id")
+            .map(|key| invoice_id_from_key(character_id, &key))
+            .unwrap_or_else(|| invoice_id(character_id, kind, &item_name, amount, at)),
+        at,
+        character_id: character_id.to_string(),
+        kind,
+        item_id: int(i, "itemId").and_then(|v| u32::try_from(v).ok()),
+        item_name,
+        quantity: int(i, "n").unwrap_or(1).max(0) as u64,
+        amount,
+        fee: int(i, "cut").unwrap_or(0).max(0),
+        counterparty: string(i, "who"),
+        note: None,
+    })
+}
+
+fn string(t: &LuaTable, key: &str) -> Option<String> {
+    match t.get(key)? {
+        LuaValue::String(s) if !s.is_empty() => Some(s.clone()),
+        LuaValue::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+fn int(t: &LuaTable, key: &str) -> Option<i64> {
+    t.get(key)?.as_i64()
+}
+
+fn num(t: &LuaTable, key: &str) -> Option<f64> {
+    t.get(key)?.as_f64().filter(|v| v.is_finite())
+}
+
+fn list<'a>(t: &'a LuaTable, key: &str) -> impl Iterator<Item = &'a LuaTable> + 'a {
+    t.get(key)
+        .and_then(LuaValue::as_table)
+        .into_iter()
+        .flat_map(|l| l.entries.values())
+        .filter_map(LuaValue::as_table)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = include_str!("../../../fixtures/AzerothCapital.sample.lua");
+
+    #[test]
+    fn decodes_sample_export() {
+        let e = decode_file(SAMPLE).unwrap();
+        assert_eq!(e.schema, 2);
+        assert_eq!(e.client.interface, Some(16001));
+        assert_eq!(e.characters.len(), 2);
+        let v = e.characters.iter().find(|c| c.name == "Liraen").unwrap();
+        assert_eq!(v.region, Region::Eu);
+        assert_eq!(v.ruleset, "normal");
+        assert_eq!(v.faction, "alliance");
+        assert_eq!(v.money, 312_045);
+        assert_eq!(v.known_recipes, vec![2330, 2332, 3170, 7836]);
+        assert_eq!(v.stock(&[Location::Bags]).get(&2447), Some(&40));
+        assert_eq!(
+            v.purchases,
+            vec![
+                capital_core::character::Purchase { at: 1_765_002_500, item_id: 2447, quantity: 10, copper: 1000, vendor: false },
+                capital_core::character::Purchase { at: 1_765_002_800, item_id: 3371, quantity: 20, copper: 400, vendor: true },
+            ],
+            "own purchases only, invalid ones dropped"
+        );
+        assert!(v.holdings.iter().any(|h| h.location == Location::Bank && h.item_id == 3371));
+        assert!(v.holdings.iter().any(|h| h.bound));
+        assert!(v.holdings.iter().any(|h| !h.variant.is_empty()));
+        let auction = v.holdings.iter().find(|h| h.location == Location::Auctions).unwrap();
+        assert_eq!(auction.listed_unit_price, Some(4_500));
+        assert_eq!(auction.expires_at, Some(1_765_002_000 + 43_200));
+        assert_eq!(auction.listed_house, None);
+        assert_eq!(v.currency(3402), Some(37));
+        assert_eq!(v.observed_at("bank"), Some(1_765_000_000));
+        assert_eq!(e.ledger.len(), 2);
+        let sale = e.ledger.iter().find(|l| l.kind == EntryKind::Sale).unwrap();
+        assert_eq!(sale.amount, 42_750);
+        assert_eq!(sale.fee, 2_250);
+        assert_eq!(e.points.len(), 1, "out-of-range point skipped");
+        assert!(!e.warnings.is_empty());
+        assert_eq!(e.recipes.len(), 2, "schematic without reagents skipped");
+        let r = e.recipes.iter().find(|r| r.spell_id == 2330).unwrap();
+        assert_eq!(r.product_id, 118);
+        assert_eq!(r.profession, "alchemy");
+        assert_eq!(r.reagents.len(), 3);
+        let t = e.recipes.iter().find(|r| r.spell_id == 7836).unwrap();
+        assert_eq!((t.yield_min, t.yield_max), (1, 3));
+        let alt = e.characters.iter().find(|c| c.name == "Gorvash").unwrap();
+        assert_eq!(alt.ruleset, "rp-pvp");
+        assert_eq!(alt.faction, "horde");
+    }
+
+    /// Output of the addon's own test harness (addon/tests), regenerated in
+    /// CI and compared with this golden file: the Lua writer and the Rust
+    /// reader must agree on the schema.
+    #[test]
+    fn decodes_addon_harness_output() {
+        let e = decode_file(include_str!("../../../fixtures/addon_harness_output.lua")).unwrap();
+        assert_eq!(e.client.interface, Some(16001));
+        let c = &e.characters[0];
+        assert_eq!(c.name, "Liraen Ashwood");
+        assert_eq!((c.region, c.ruleset.as_str(), c.faction.as_str()), (Region::Eu, "normal", "alliance"));
+        assert_eq!(c.known_recipes, vec![2330, 2332, 3170]);
+        assert_eq!(c.stock(&[Location::Bags]).get(&2447), Some(&40));
+        assert_eq!(c.stock(&[Location::Bank]).get(&3371), Some(&60));
+        assert!(c.holdings.iter().any(|h| h.variant == "b:12743"));
+        assert_eq!(c.currency(3402), Some(37));
+        assert_eq!(c.cooldowns.get(&3170), Some(&1_765_072_000));
+        assert_eq!(c.gear.len(), 1);
+        assert_eq!((c.gear[0].slot, c.gear[0].item_id, c.gear[0].item_level, c.gear[0].enchant), (1, 4368, Some(28), None));
+        assert_eq!(c.talents.iter().map(|t| (t.name.as_str(), t.points)).collect::<Vec<_>>(), vec![("Discipline", 5), ("Holy", 21), ("Shadow", 0)]);
+        assert_eq!(c.talents[1].talents[1].name, "Spiritual Healing");
+        assert_eq!(c.unspent_talents, Some(3));
+        assert!(e.diagnostics.total >= 10 && e.diagnostics.passed >= 1 && e.diagnostics.checks.len() as u32 == e.diagnostics.total);
+        assert_eq!(e.diagnostics.addon_build.as_deref(), Some("dev"), "the unpackaged addon says so");
+        assert_eq!(c.stats.get("int"), Some(&54.0));
+        assert!(e.items.iter().any(|i| i.id == 4368 && i.equip_slot.as_deref() == Some("INVTYPE_HEAD")));
+        assert_eq!(c.money_log, vec![(1_765_000_000, 312_100), (1_765_000_700, 312_045)]);
+        let peacebloom = e.items.iter().find(|i| i.id == 2447).unwrap();
+        assert_eq!((peacebloom.vendor_sell, peacebloom.class_name.as_deref(), peacebloom.max_stack), (Some(5), Some("Tradeskill"), Some(20)));
+        let goggles = e.items.iter().find(|i| i.id == 4368).unwrap();
+        assert_eq!((goggles.required_level, goggles.subclass_name.as_deref(), goggles.binding), (Some(23), Some("Leather"), Some(Binding::OnEquip)));
+        assert_eq!(e.items.iter().find(|i| i.id == 6948).unwrap().binding, Some(Binding::OnPickup));
+        assert_eq!(e.merchant_offers.len(), 4);
+        let vial = e.merchant_offers.iter().find(|o| o.item_id == 3371).unwrap();
+        assert_eq!((vial.npc_id, vial.price, vial.available, vial.faction.as_deref()), (256_389, Some(20), None, Some("alliance")));
+        assert_eq!(e.merchant_offers.iter().find(|o| o.item_id == 271_621).unwrap().favor, Some(1_000));
+        assert_eq!(e.recipes.len(), 2);
+        // Two identical sales in the same hour stay two, with distinct ids.
+        assert_eq!(e.ledger.iter().map(|l| l.amount).sum::<i64>(), 2 * 42_750 - 6_000);
+        let ids: std::collections::HashSet<_> = e.ledger.iter().map(|l| l.id.as_str()).collect();
+        assert_eq!(ids.len(), e.ledger.len());
+        // One marked by hand, one herb node the addon recorded by itself.
+        assert_eq!(e.points.len(), 2);
+        assert!(e.points.iter().any(|p| p.name == "Peacebloom" && p.kind == "herb"), "{:?}", e.points);
+        assert!(e.warnings.is_empty(), "{:?}", e.warnings);
+    }
+
+    #[test]
+    fn rejects_other_files() {
+        assert!(matches!(decode_file("Foo = {}"), Err(ExportError::Missing)));
+        assert!(matches!(decode_file("AzerothCapitalDB = 3"), Err(ExportError::NotATable)));
+        assert!(matches!(decode_file("AzerothCapitalDB = { schema = 99 }"), Err(ExportError::UnsupportedSchema(99))));
+        assert!(matches!(decode_file("AzerothCapitalDB = { schema = 1 }"), Err(ExportError::UnsupportedSchema(1))));
+    }
+}

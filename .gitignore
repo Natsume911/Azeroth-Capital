@@ -1,0 +1,25 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Apple build products
+/apple/.build/
+/apple/Generated/
+/apple/Frameworks/
+/dist/
+*.xcframework
+xcuserdata/
+DerivedData/
+.swiftpm/
+
+# Local data and secrets
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.env
+.env.*
+
+# OS
+.DS_Store
+addon/tests/out/
+site/dist/

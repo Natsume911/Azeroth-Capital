@@ -1,0 +1,74 @@
+# Roadmap
+
+What Azeroth Capital already does, and what is coming.
+
+## 0.2 — Foundations
+
+- [x] Engine:
+  - economic core, forecasts, sales deduced from the auction house scans;
+  - local database with limited history;
+  - prices from Blizzard and Umbral Market;
+  - command line.
+- [x] Addon:
+  - records gold, bags, bank, mail, professions and recipe reagents;
+  - auction house invoices;
+  - prices in tooltips;
+  - shopping list;
+  - TomTom routes and map pins.
+- [x] macOS app:
+  - dashboard, market with forecasts, crafting and planner;
+  - trading and arbitrage;
+  - portfolio, accounting, maps;
+  - settings, first-launch setup, menu bar, notifications, demo.
+- [x] Security: sandbox, Keychain, HTTPS to a fixed list of hosts, game files read and never executed.
+- [x] Automated tests for the engine and the addon, run on Linux, Windows and macOS.
+
+## 0.3 — Your game, better (current version)
+
+- [x] Market history kept for 30 days by default (all sources).
+- [x] CSV export of the shopping list and the accounting (safe to open in a spreadsheet).
+- [x] **Buying in game**: auction house panel that searches and buys within the price ceiling, one click per purchase, with a session spending limit.
+- [x] **Posting and cancelling in game**: a queue with the price range from the app (never the plan's reagents), a check for undercut auctions, one click per action.
+- [x] **Liquidity and undercut auctions**: sales per day, days of supply, your auctions' position in the queue, chance of selling, alerts in the app and in game.
+- [x] **Link your Battle.net account**: every character on the account from the first launch, with levels, professions and known recipes updated from the profile.
+- [x] **Profession cooldowns** that are ready, with the profit per craft and an alert when they come back.
+- [x] **More price references per item** (minimum, market value, 24-hour and 7-day medians, the other auction houses, vendor), **market trend** (rising, falling, steady, weighted index, best and worst) and **gold earned today**.
+- [x] **Demand forecast** from the level spread deduced from real sales: buyers' median level and how fast it moves, level ranges today, 7 days ago and 14 days from now, the armor type in demand, materials and items with their expected demand.
+- [x] **Vendor deals**: auctions below the vendor price (also in the in-game panel), vendor reagents at the real price read in game.
+- [x] **Stock advice**: for every material in the bags, banks and mail of all your characters, whether to craft it (with whom, how much more than selling it, whether it needs mailing), sell it, sell it to a vendor or keep it.
+- [x] **New look**: obsidian, gold and emerald monogram, light and dark theme following the system, native sidebar and toolbar, market inspector, gold chart.
+- [x] **Craft queue in game**: beside the profession window, the plan's crafts with how many you can make and one click per batch.
+- [x] **Website** in English and Italian, with a privacy notice (not online yet).
+- [ ] **iPhone and iPad app** with iCloud sync (postponed).
+- [x] **Merchant's Favor value**: gold per Favor point for every quartermaster reward you can sell.
+- [ ] **More languages** (German, French, Spanish…), and item names in the chosen language.
+- [x] **Alerts through Discord webhooks or ntfy** (set up by you and kept in the Keychain, no server in between, one message per alert every 12 hours).
+- [x] **Gear advice**: stat weights for your character's role, and the upgrades on sale within your gold (the Character page).
+- [ ] **Production accounting**: reagent costs assigned to the batches you craft, the real profit per recipe.
+- [ ] **Event calendar** (raids, phases, resets) and a stock plan for consumables.
+- [ ] **Volume alerts**: supply crashes, buying waves.
+- [ ] **Complete recipe catalogue** with where each recipe comes from and its trainer cost, and how many crafts it takes to pay back learning it.
+- [ ] **Azeroth Commerce Authority and Durotar Supply and Logistics contracts**: gold per Merchant's Favor, cheapest reputation path.
+
+## 0.4 — More data, fewer dependencies
+
+- [ ] Full auction house scan in game, as a price source that needs no keys (Blackwater included).
+- [ ] Disenchant value.
+- [ ] Gathering nodes from openly licensed data, and routes ranked by gold per hour.
+
+## 0.5 — Distribution
+
+- [x] **Free**, with no paid features.
+- [ ] Signed and notarized app, DMG download, automatic updates.
+- [ ] Privacy notice and support page.
+
+## 1.0 — Windows
+
+- [ ] Windows app on the same engine.
+- [ ] Credentials in the Windows Credential Manager, game folder detection, installer.
+
+## Under consideration
+
+- Item groups, with pricing and posting rules shared by the whole group.
+- Forecasts from trained models, once there are months of history and tagged events.
+- Official population data, if a source with an API and a suitable license becomes available (today it is estimated from the market).

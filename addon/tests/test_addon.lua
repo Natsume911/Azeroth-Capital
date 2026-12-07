@@ -1,0 +1,340 @@
+-- Test suite of the Azeroth Capital addon, run with Lua 5.1 (the game's
+-- Lua version) against the simulated client API:
+--
+--   cd addon/tests && lua5.1 test_addon.lua
+--
+-- It also writes out/AzerothCapital.lua in the client's SavedVariables
+-- format; CI imports that file with the desktop engine, so the addon and
+-- the app can never drift apart silently.
+
+package.path = "./?.lua;" .. package.path
+local mock = dofile("wow_mock.lua")
+
+local failures, passed = 0, 0
+local function check(cond, msg)
+	if cond then
+		passed = passed + 1
+	else
+		failures = failures + 1
+		io.stderr:write("FAIL: " .. msg .. "\n")
+	end
+end
+local function count(t) local n = 0 for _ in pairs(t or {}) do n = n + 1 end return n end
+
+-- Load like the client: files in .toc order, then ADDON_LOADED, login.
+local ns = mock.loadAddon("../AzerothCapital")
+check(AzerothCapitalAppData == nil, "placeholder AppData is nil")
+check(type(SlashCmdList.AZEROTHCAPITAL) == "function", "slash command registered")
+mock.fire("ADDON_LOADED", "SomeOtherAddon")
+check(AzerothCapitalDB == nil, "ignores other addons' ADDON_LOADED")
+mock.fire("ADDON_LOADED", "AzerothCapital")
+check(type(AzerothCapitalDB) == "table" and AzerothCapitalDB.schema == 2, "database initialised with schema 2")
+check(AzerothCapitalDB.client.interface == 16001 and AzerothCapitalDB.client.region == "eu", "client info recorded")
+mock.fire("PLAYER_LOGIN")
+
+local c = AzerothCapitalDB.characters[mock.player.guid]
+check(c ~= nil, "character created")
+check(c.name == "Liraen" and c.surname == "Ashwood", "name and surname")
+check(c.region == "eu" and c.ruleset == "normal", "region and ruleset detected")
+check(c.money == 312045, "money")
+check(#c.bags == 6, "bags + reagent bag captured: " .. #c.bags)
+local bound, variant = false, nil
+for _, e in ipairs(c.bags) do
+	if e.b then bound = true end
+	if e.v then variant = e.v end
+end
+check(bound, "bound flag")
+check(variant == "b:12743", "variant key from bonus ids: " .. tostring(variant))
+check(#c.equipped == 1 and c.equipped[1].i == 4368, "equipment")
+check(c.currencies[1].id == 3402 and c.currencies[1].n == 37, "Merchant's Favor")
+check(c.reputations[1].value == 1200 and c.reputations[1].max == 6000, "reputation progress within the standing")
+check(#c.professions == 2 and c.professions[1].rank == 165, "profession levels")
+check(c.seen.bags == mock.now, "observation timestamps")
+
+-- Item facts from the client, as items are seen.
+local items = AzerothCapitalDB.items
+check(items[2447] and items[2447].s == 5 and items[2447].c == 7 and items[2447].st == 20, "item facts recorded from the bags")
+check(items[6948] and items[6948].b == 1, "binding recorded")
+check(items[7909] == nil and mock.loadRequests[1] == 7909, "uncached item requested from the client")
+mock.cachedItems[7909] = true
+mock.fire("GET_ITEM_INFO_RECEIVED", 7909, true)
+check(items[7909] and items[7909].s == 500, "recorded once the client has it")
+
+-- Ruleset detection from game rules, and manual override.
+mock.rules[Enum.GameRule.PvPRuleset] = true
+mock.rules[Enum.GameRule.RPRuleset] = true
+check(ns.DetectRuleset() == "rp-pvp", "RP-PvP detected from game rules")
+mock.rules = {}
+ns.Command("ruleset pvp")
+check(ns.Char().ruleset == "pvp", "manual ruleset override")
+ns.Command("ruleset auto")
+check(ns.Char().ruleset == "normal", "back to automatic detection")
+ns.Command("ruleset bogus")
+check(ns.Char().ruleset == "normal", "invalid ruleset ignored")
+
+-- Bank: only while open.
+mock.fire("PLAYERBANKSLOTS_CHANGED")
+check(c.bank == nil, "bank not read while closed")
+mock.fire("BANKFRAME_OPENED")
+check(c.bank and #c.bank == 2, "bank tabs captured")
+mock.fire("BANKFRAME_CLOSED")
+
+-- Professions and schematics.
+mock.fire("TRADE_SKILL_SHOW")
+check(c.recipes[2330] and c.recipes[3170] and not c.recipes[9999], "known recipes")
+local s = AzerothCapitalDB.schematics[2330]
+check(s and s.out == 118 and #s.r == 3 and s.prof == "Alchemy", "schematic with basic reagents only")
+check(AzerothCapitalDB.schematics[3170].r[1][2] == 2, "reagent quantity")
+check(AzerothCapitalDB.schematics[2332] == nil, "schematic without output skipped")
+check(c.cooldowns and c.cooldowns[3170] == mock.now + 72000 and c.cooldowns[2330] == nil, "cooldown recorded as ready time")
+mock.cooldown3170 = 0
+mock.fire("TRADE_SKILL_LIST_UPDATE")
+check(c.cooldowns[3170] == mock.now, "cooldown over: ready now")
+mock.cooldown3170 = nil
+mock.fire("TRADE_SKILL_LIST_UPDATE")
+
+-- Money log: one point per change, at most every 10 minutes.
+check(#c.moneyLog == 1 and c.moneyLog[1][2] == 312045, "money logged at login")
+mock.player.money = 312100
+ns.CaptureBags()
+check(#c.moneyLog == 1 and c.moneyLog[1][2] == 312100, "same window: latest amount kept")
+mock.now = mock.now + 700
+mock.player.money = 300000
+ns.CaptureBags()
+check(#c.moneyLog == 2 and c.moneyLog[2][1] == mock.now, "new point after 10 minutes")
+mock.now = mock.now - 700
+mock.player.money = 312045
+ns.CaptureBags()
+
+-- Mail: invoices de-duplicated across reads.
+mock.fire("MAIL_INBOX_UPDATE")
+check(c.invoices == nil, "mail not read while closed")
+mock.fire("MAIL_SHOW")
+mock.fire("MAIL_INBOX_UPDATE")
+mock.fire("MAIL_INBOX_UPDATE")
+check(#c.invoices == 2, "two invoices, no duplicates: " .. #(c.invoices or {}))
+local sale = c.invoices[1]
+check(sale.kind == "sale" and sale.amount == 42750 and sale.cut == 2250 and sale.n == 5, "sale invoice net of the cut")
+check(c.invoices[2].kind == "purchase" and c.invoices[2].amount == 6000, "purchase invoice")
+check(#c.mail == 1 and c.mail[1].n == 10, "mail attachments")
+check(sale.id and sale.id:find("#1$") ~= nil, "invoice keyed by its copy number")
+-- Two identical letters (same item, amount, buyer, hour) are two sales.
+table.insert(mock.mail, 2, { money = 42750 + 900, daysLeft = 29.5, items = {}, invoice = { "seller", "Elixir of Lion's Strength", "Somebuyer", 45000, 45000, 900, 2250, 0, 0, 0, 5 } })
+mock.fire("MAIL_INBOX_UPDATE")
+mock.fire("MAIL_INBOX_UPDATE")
+check(#c.invoices == 3 and c.invoices[3].id:find("#2$") ~= nil, "identical letters counted apart, once each: " .. #c.invoices)
+table.remove(mock.mail, 2)
+mock.fire("MAIL_CLOSED")
+
+-- Own auctions.
+mock.fire("AUCTION_HOUSE_SHOW")
+check(mock.ownedQueried >= 1, "owned auctions requested")
+mock.fire("OWNED_AUCTIONS_UPDATED")
+check(#c.auctions == 1 and c.auctions[1].p == 4500, "active own auctions with unit price, sold ones skipped")
+check(c.auctions[1].t == 43200 and c.auctions[1].h == nil, "seconds left and faction house recorded")
+mock.fire("AUCTION_HOUSE_CLOSED")
+
+-- Merchants: gold prices and Merchant's Favor costs.
+mock.npc = { guid = "Creature-0-1403-0-1-256389-0000ABCDEF", name = "Supply Officer Tamelyn Aldridge" }
+mock.fire("MERCHANT_SHOW")
+local m = AzerothCapitalDB.merchants[256389]
+check(m and m.name == "Supply Officer Tamelyn Aldridge" and m.faction == "Alliance", "merchant recorded by NPC id")
+check(m and #m.items == 4, "items for gold or Favor kept, other currencies skipped: " .. (m and #m.items or 0))
+check(m.items[1].i == 3371 and m.items[1].p == 20 and m.items[1].a == nil, "unlimited vendor item with its price")
+check(m.items[2].a == 2, "limited supply recorded")
+check(m.items[3].f == 1000 and m.items[3].p == nil, "Favor cost")
+check(AzerothCapitalDB.items[271621] and AzerothCapitalDB.items[271621].b == 1, "merchant items' facts recorded")
+mock.fire("MERCHANT_CLOSED")
+mock.npc = nil
+
+-- Map points.
+ns.Command("mark Peacebloom [herb]")
+local p = AzerothCapitalDB.points[1]
+check(p and p.name == "Peacebloom" and p.kind == "herb" and p.map == 1429 and p.x == 41.25, "map point marked")
+mock.position = nil
+check(ns.Mark("Somewhere") == false, "no position inside instances")
+mock.position = { map = 1429, x = 0.5, y = 0.5, name = "Elwynn Forest" }
+check(ns.Mark(string.rep("x", 80)) == false, "overlong names refused")
+
+-- Gathering nodes record themselves from the loot of a game object.
+do
+	local before = #AzerothCapitalDB.points
+	mock.loot = { { link = mock.link(2447), source = "GameObject-0-1-2-3-1617-0000" } }
+	mock.fire("LOOT_OPENED")
+	local p = AzerothCapitalDB.points[#AzerothCapitalDB.points]
+	check(#AzerothCapitalDB.points == before + 1 and p.name == "Peacebloom" and p.kind == "herb", "herb node recorded by itself")
+	mock.fire("LOOT_OPENED")
+	check(#AzerothCapitalDB.points == before + 1, "the same node is not recorded twice")
+	mock.loot = { { link = mock.link(2447), source = "Creature-0-1-2-3-299-0000" } }
+	mock.fire("LOOT_OPENED")
+	check(#AzerothCapitalDB.points == before + 1, "loot from a creature is no node")
+	mock.loot = {}
+end
+
+-- App data: tooltip, price, shopping list, routes.
+AzerothCapitalAppData = {
+	version = 1, generated = mock.now - 7200, market = "eu/normal/alliance", attribution = "Data by Umbral Market",
+	prices = { [2447] = { 95, 100, 2500 }, [118] = { 900, 950, -1 }, [4368] = { 4000, 4500, 3 } },
+	shopping = { { i = 3371, n = 20, cost = 400, vendor = true, name = "Empty Vial" } },
+	crafts = {},
+	routes = { { zone = "Elwynn Forest", map = 1429, points = { { 41.2, 65.5, "Peacebloom" }, { 50, 50, "Silverleaf" } } } },
+}
+local min, market, sold = AzerothCapitalAPI.GetPrice(2447)
+check(min == 95 and market == 100 and sold == 250, "public API prices")
+check(select(3, AzerothCapitalAPI.GetPrice(118)) == nil, "unknown volume is nil")
+local tip = mock.newTooltip()
+mock.tooltipHooks[1](tip, { id = 2447 })
+check(tip.shown and #tip.lines >= 5, "tooltip lines added")
+check(tip.lines[#tip.lines]:find("Umbral") ~= nil, "attribution in tooltip")
+ns.db.settings.tooltip = false
+local quiet = mock.newTooltip()
+mock.tooltipHooks[1](quiet, { id = 2447 })
+check(#quiet.lines == 0, "tooltip can be turned off")
+ns.db.settings.tooltip = true
+-- The plan in the tooltip: what is still to buy, the price to sell at.
+AzerothCapitalAppData.shopping[#AzerothCapitalAppData.shopping + 1] = { i = 2447, n = 12, cost = 1200, max = 110, vendor = false, name = "Peacebloom" }
+AzerothCapitalAppData.posts = { { i = 4368, n = 1, min = 3500, normal = 4400, max = 6000, name = "Flying Tiger Goggles" } }
+local planned = mock.newTooltip()
+mock.tooltipHooks[1](planned, { id = 2447 })
+check(table.concat(planned.lines, "\n"):find("Da comprare | 12", 1, true) ~= nil, "still to buy, in the tooltip: " .. table.concat(planned.lines, " / "))
+local selling = mock.newTooltip()
+mock.tooltipHooks[1](selling, { id = 4368 })
+check(table.concat(selling.lines, "\n"):find("Vendi a | 4400c", 1, true) ~= nil, "the price to sell at, in the tooltip: " .. table.concat(selling.lines, " / "))
+AzerothCapitalAppData.posts = nil
+table.remove(AzerothCapitalAppData.shopping)
+
+mock.printed = {}
+ns.Command("shop")
+check(#mock.printed >= 3, "shopping list printed")
+ns.Command("price 2447")
+check(mock.printed[#mock.printed]:find("#2447") ~= nil, "price command")
+
+ns.Command("route")
+check(mock.userWaypoint and mock.userWaypoint.map == 1429 and math.abs(mock.userWaypoint.x - 0.412) < 1e-9, "map pin without TomTom")
+ns.Command("route next")
+check(mock.userWaypoint.x == 0.5, "next point")
+ns.Command("route clear")
+check(mock.userWaypoint == nil, "route cleared")
+
+local added = {}
+TomTom = {
+	AddWaypoint = function(self, map, x, y, opts) added[#added + 1] = { map, x, y, opts.title } return #added end,
+	RemoveWaypoint = function(self, uid) added[uid] = nil end,
+}
+ns.Command("route elwynn")
+check(#added == 2 and added[1][1] == 1429 and added[1][4] == "1. Peacebloom", "TomTom waypoints")
+ns.Command("route clear")
+check(count(added) == 0, "TomTom waypoints removed")
+TomTom = nil
+
+-- Robustness.
+check(ns.VariantFromLink(mock.link(2447)) == "", "plain link has no variant")
+check(ns.VariantFromLink(mock.link(1, { 30, 10 })) == "b:10,30", "bonus ids sorted")
+check(ns.VariantFromLink("|Hitem:15210::::::1019::38::::::|h") == "s:1019", "legacy suffix id")
+check(ns.VariantFromLink(nil) == "", "nil link")
+ns.On("EVENT_NOT_IN_THIS_CLIENT", function() end)
+check(true, "unknown events do not raise")
+mock.fire("PLAYER_LOGOUT")
+check(c.updated == mock.now, "logout stamp")
+
+-- Character sheet: gear, talents, stats, and the slot of priced items.
+check(c.gear and #c.gear == 1 and c.gear[1].s == 1 and c.gear[1].i == 4368 and c.gear[1].l == 28 and c.gear[1].e == nil, "gear with item level, no enchant")
+local st = c.gear[1].st
+check(st and st.AGILITY == 4 and st.STAMINA == 3 and st.ARMOR == 40, "the worn piece's stats, as the game computes them")
+check(c.gear[1].n == "Flying Tiger Goggles", "the name from the link")
+check(AzerothCapitalDB.itemStats and AzerothCapitalDB.itemStats["4368"] and AzerothCapitalDB.itemStats["4368"].s.ARMOR == 40, "worn stats kept for the app")
+
+-- Gear stats for the app: asked by it, learned in game, and the tooltip's
+-- points for the character's role.
+do
+	local guid = mock.player.guid
+	AzerothCapitalAppData.chars = { [guid] = { shopping = {}, posts = {}, crafts = {}, role = "agility",
+		w = { AGILITY = 1, STAMINA = 0.6, ARMOR = 0.03, DAMAGE_PER_SECOND = 3 }, want = { 15211, 15210, 4368 } } }
+	mock.loadRequests = {}
+	local asked = ns.ReadWantedStats()
+	check(asked == 2 and #mock.loadRequests == 2, "the items the app asked about are loaded (the known one is not)")
+	mock.cachedItems[15211] = true
+	mock.fire("GET_ITEM_INFO_RECEIVED", 15211, true)
+	check(AzerothCapitalDB.itemStats["15211"] and AzerothCapitalDB.itemStats["15211"].s.ARMOR == 45, "stats read when the item arrives")
+	-- A random suffix shown in a tooltip.
+	mock.cachedItems[15210] = true
+	local sword = mock.link(15210, nil, "of the Monkey")
+	mock.tooltipHooks[1](mock.newTooltip(sword), { id = 15210 })
+	local monkey = AzerothCapitalDB.itemStats["15210|of the Monkey"]
+	check(monkey and monkey.s.AGILITY == 5 and monkey.s.DAMAGE_PER_SECOND == 9.5, "suffix stats learned from a tooltip")
+	-- The worn head (Agility 4, Stamina 3, Armor 40) against a cap with
+	-- Armor 45 only: 1.35 - 7 = -5.65 points.
+	local cap = mock.link(15211)
+	local gain, changes = ns.Fit(cap)
+	check(gain and math.abs(gain + 5.65) < 1e-6 and changes[1].k == "AGILITY" and changes[1].d == -4, "points against the worn piece: " .. tostring(gain))
+	local tt = mock.newTooltip(cap)
+	mock.tooltipHooks[1](tt, { id = 15211 })
+	local joined = table.concat(tt.lines, "\n")
+	check(joined:find("Per te (fisico, Agilità)", 1, true) and joined:find("punti", 1, true) and joined:find("Agilità -4", 1, true), "the tooltip says the points and why: " .. joined)
+	check(ns.Fit(mock.link(4368)) == nil, "the worn piece is not compared with itself")
+	AzerothCapitalAppData.chars = nil
+	check(ns.Fit(cap) == nil, "no points without the app's weights")
+end
+check(c.talents and #c.talents == 3 and c.talents[2].n == "Holy" and c.talents[2].p == 21 and #c.talents[2].t == 2, "talent trees and talents taken")
+check(c.freeTalents == 3, "unspent talent points")
+check(c.stats and c.stats.int == 54 and c.stats.armor == 320 and c.stats.ap == 54, "stats")
+-- Forever's trait-based talents, when the classic functions are absent.
+do
+	local tabs = GetNumTalentTabs
+	GetNumTalentTabs = nil
+	C_ClassTalents = { GetActiveConfigID = function() return 7 end }
+	C_Traits = {
+		GetConfigInfo = function() return { treeIDs = { 900 } } end,
+		GetTreeCurrencyInfo = function() return { { quantity = 2 } } end,
+		GetTreeNodes = function() return { 1, 2, 3 } end,
+		GetNodeInfo = function(_, id)
+			return ({ { activeRank = 3, maxRanks = 5, activeEntry = { entryID = 11 }, subTreeID = 41 },
+				{ activeRank = 0, maxRanks = 1 },
+				{ activeRank = 1, maxRanks = 1, activeEntry = { entryID = 13 }, subTreeID = 42 } })[id]
+		end,
+		GetEntryInfo = function(_, e) return { definitionID = e * 10 } end,
+		GetDefinitionInfo = function(d) return { overrideName = "Def" .. d } end,
+		GetSubTreeInfo = function(_, id) return { name = id == 41 and "Holy" or "Shadow" } end,
+	}
+	ns.CaptureTalents()
+	check(#c.talents == 2 and c.talents[1].n == "Holy" and c.talents[1].p == 3 and c.talents[1].t[1].n == "Def110", "talents from the trait system")
+	check(c.freeTalents == 2, "unspent points from the trait currency")
+	GetNumTalentTabs, C_ClassTalents, C_Traits = tabs, nil, nil
+	ns.CaptureTalents()
+end
+local id, enchant, gems = ns.ParseItemLink("|cff1eff00|Hitem:4368:15:7909::::::38::::::|h[Goggles]|h|r")
+check(id == 4368 and enchant == 15 and #gems == 1 and gems[1] == 7909, "enchant and gems from the link")
+check(AzerothCapitalDB.items[4368] == nil or AzerothCapitalDB.items[4368].e == "INVTYPE_HEAD", "item facts carry the slot")
+
+-- Self-test and the error log.
+check(AzerothCapitalDB.selftest ~= nil and AzerothCapitalDB.selftest.b == "dev", "self-test ran by itself at login, with the addon's build")
+check(#ns.MissingFiles() == 0 and AzerothCapitalDB.selftest.r[1].ok, "every file of the addon loaded")
+local stOk, stTotal = ns.Selftest()
+check(stTotal >= 10 and stOk >= 1 and AzerothCapitalDB.selftest.total == stTotal, "self-test saved: " .. stOk .. "/" .. stTotal)
+do
+	-- A file the game did not load (added by an update, before a restart).
+	local saved = ns.Auctionator
+	ns.Auctionator = nil
+	ns.Selftest(true)
+	local r = AzerothCapitalDB.selftest.r[1]
+	check(not r.ok and r.x:find("Auctionator.lua", 1, true) ~= nil, "a file not loaded is named, with what to do: " .. tostring(r.x))
+	ns.Auctionator = saved
+	ns.Selftest(true)
+end
+local function boomer() error("boom") end
+ns.Safe(boomer)
+ns.Safe(boomer)
+local boom
+for _, e in ipairs(AzerothCapitalDB.errors) do if e.m:find("boom", 1, true) then boom = e end end
+check(boom and boom.n == 2, "errors kept once, counted")
+for _, e in ipairs(AzerothCapitalDB.errors) do if e ~= boom then io.stderr:write("recorded error: " .. e.m .. "\n") end end
+AzerothCapitalDB.errors = nil
+
+-- SavedVariables output for the cross-language contract test.
+os.execute("mkdir -p out")
+local f = assert(io.open("out/AzerothCapital.lua", "w"))
+f:write(mock.serialize("AzerothCapitalDB", AzerothCapitalDB))
+f:close()
+
+io.write(string.format("addon tests: %d passed, %d failed\n", passed, failures))
+if failures > 0 then os.exit(1) end

@@ -1,0 +1,413 @@
+import SwiftUI
+import CapitalCore
+
+/// The character page: gear slot by slot, what the auction house sells now
+/// to improve each slot, talents and stats. Click a slot to see its piece
+/// and only its upgrades.
+struct CharacterView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var sheet: CharacterSheetInfo?
+    @State private var loaded = false
+    @State private var budgetText = ""
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                CharacterPicker(selection: $model.sheetCharacter, noneLabel: L("Ultimo giocato", "Last played"))
+                Spacer()
+                TextField(L("Budget (vuoto = oro del personaggio)", "Budget (empty = the character's gold)"), text: $budgetText)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 260)
+                    .onSubmit { Task { await load() } }
+            }
+            .padding(10)
+            if let s = sheet {
+                ScrollView { content(s).padding(Theme.page) }
+            } else if loaded {
+                EmptyState(icon: "person.crop.rectangle", title: L("Nessun personaggio", "No character"),
+                           message: L("Entra in gioco con l'addon e fai /reload: l'app legge equipaggiamento, talenti e statistiche.", "Log in with the addon and /reload: the app reads gear, talents and stats."))
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task(id: "\(model.revision)|\(model.sheetCharacter ?? "")|\(model.market.house)") { await load() }
+    }
+
+    private func load() async {
+        let market = model.market
+        let id = model.sheetCharacter
+        let text = budgetText.trimmingCharacters(in: .whitespaces)
+        let budget: Int64? = text.isEmpty ? nil : parseMoney(text: text)
+        sheet = await model.call { try $0.characterSheet(market: market, characterId: id, budget: budget) } ?? nil
+        loaded = true
+    }
+
+    @ViewBuilder
+    private func content(_ s: CharacterSheetInfo) -> some View {
+        let best = s.picks.first
+        VStack(alignment: .leading, spacing: Theme.gap) {
+            TileGrid {
+                MetricTile(title: s.name, value: "\(L("Livello", "Level")) \(s.level)",
+                           detail: [s.race, s.class.map(Fmt.className), s.spec].compactMap { $0 }.joined(separator: " · "), icon: "person.fill")
+                MetricTile(title: L("Livello oggetti", "Item level"), value: s.averageItemLevel.map { String(format: "%.1f", $0) } ?? "—",
+                           detail: L("media dei pezzi indossati", "average of the worn pieces"), icon: "shield.lefthalf.filled")
+                MetricTile(title: L("Incantamenti mancanti", "Missing enchants"), value: "\(s.missingEnchants)",
+                           detail: L("slot incantabili senza incantamento", "enchantable slots without one"), tint: s.missingEnchants > 0 ? Color.caution : Color.primary, icon: "sparkles")
+                if let best, let g = best.scoreGain {
+                    MetricTile(title: L("Miglior acquisto", "Best buy"), value: "\(Fmt.points(g)) " + L("punti", "points"),
+                               detail: best.name + " · " + Fmt.money(best.price), tint: Color.profit, icon: "star.fill")
+                } else {
+                    MetricTile(title: L("Pezzi migliori in vendita", "Better pieces on sale"), value: "\(s.upgrades.filter { $0.withinBudget }.count)",
+                               detail: L("entro ", "within ") + Fmt.gold(s.budget), tint: s.upgrades.contains { $0.withinBudget } ? Color.profit : Color.primary, icon: "arrow.up.circle")
+                }
+            }
+            roleBar(s)
+            if s.gearSeenAt == nil {
+                Label(L("Equipaggiamento mai visto dall'addon: entra con questo personaggio e fai /reload.", "Gear never seen by the addon: log in with this character and /reload."), systemImage: "info.circle")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else if !s.wornStatsKnown {
+                Label(L("Mancano le statistiche dei pezzi: le legge l'addon aggiornato. Entra in gioco e fai /reload (chiudi e riapri il gioco se l'avviso in alto lo chiede). Intanto il confronto è per livello oggetto.",
+                        "The pieces' stats are missing: the updated addon reads them. Log in and /reload (restart the game if the banner above asks). Meanwhile pieces are compared by item level."),
+                      systemImage: "info.circle")
+                    .font(.callout).foregroundStyle(Color.caution)
+            }
+            if model.characterSlot == nil, !s.picks.isEmpty { picksPanel(s) }
+            if model.characterSlot == nil, !s.marketBest.isEmpty { marketBestPanel(s) }
+            HStack(alignment: .top, spacing: Theme.gap) {
+                gearPanel(s).frame(maxWidth: .infinity)
+                upgradesPanel(s).frame(maxWidth: .infinity)
+            }
+            HStack(alignment: .top, spacing: Theme.gap) {
+                talentsPanel(s).frame(maxWidth: .infinity)
+                statsPanel(s).frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- role
+
+    /// Which role the points are for, why, and the choice to change it.
+    private func roleBar(_ s: CharacterSheetInfo) -> some View {
+        let source: String = {
+            switch s.roleSource {
+            case "chosen": return L("scelto da te", "chosen by you")
+            case "talents": return L("dai talenti: ", "from the talents: ") + (Fmt.build(spec: s.spec, variant: s.buildVariant) ?? "")
+            case "spec": return L("dalla specializzazione", "from the specialization")
+            case "gear": return L("dall'equipaggiamento che indossi", "from the gear you wear")
+            case "class": return L("ruolo tipico della classe", "the class's usual role")
+            default: return L("non determinato: scegli il ruolo", "unknown: choose the role")
+            }
+        }()
+        return Panel(title: L("Come valuto i pezzi", "How pieces are rated")) {
+            HStack(spacing: 12) {
+                Picker(L("Ruolo", "Role"), selection: Binding(
+                    get: { s.roleSource == "chosen" ? (s.role ?? "") : "" },
+                    set: { value in Task { await setRole(s.characterId, value.isEmpty ? nil : value) } }
+                )) {
+                    Text(L("Automatico", "Automatic") + (s.roleSource != "chosen" ? s.role.map { " (\(Fmt.role($0)))" } ?? "" : "")).tag("")
+                    ForEach(["strength", "agility", "ranged", "tank", "caster", "healer"], id: \.self) { r in Text(Fmt.role(r)).tag(r) }
+                }
+                .frame(width: 320)
+                Text(source).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+            }
+            if !s.buildWeapons.isEmpty {
+                Text(L("I tuoi talenti migliorano: ", "Your talents improve: ") + s.buildWeapons.map(Fmt.category).joined(separator: ", ")
+                     + L(" (un'arma di questo tipo vale il 10% in più)", " (such a weapon is worth 10% more)"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if !s.weights.isEmpty {
+                Text(L("Punti per ogni unità: ", "Points per unit: ") + s.weights.prefix(6).map { "\(Fmt.itemStat($0.key)) \($0.value.formatted(.number.precision(.fractionLength(0...2))))" }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Text(L("Ogni pezzo in vendita è confrontato con quello che indossi nello stesso slot: i punti in più sono la somma delle statistiche guadagnate (o perse) moltiplicate per questi pesi. Gli stessi punti compaiono nel tooltip in gioco.",
+                   "Every piece on sale is compared with the one you wear in the same slot: the extra points are the stats gained (or lost) times these weights. The same points show in the in-game tooltip."))
+                .font(.caption).foregroundStyle(.secondary)
+            if s.statsPending > 0 {
+                Text(L("\(s.statsPending) pezzi in vendita non hanno ancora statistiche: l'addon le legge al prossimo login o /reload.", "\(s.statsPending) pieces on sale have no stats yet: the addon reads them at the next login or /reload."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func setRole(_ id: String, _ role: String?) async {
+        _ = await model.call { try $0.setCharacterRole(characterId: id, role: role) }
+        await load()
+        await model.exportAddonData(quiet: true)
+    }
+
+    // ------------------------------------------------------------ picks
+
+    private func picksPanel(_ s: CharacterSheetInfo) -> some View {
+        Panel(title: L("Da comprare prima", "Buy these first")) {
+            Text(L("I pezzi che migliorano di più il personaggio per l'oro che costano, uno per slot, entro il budget.",
+                   "The pieces that improve the character most for the gold they cost, one per slot, within the budget."))
+                .font(.caption).foregroundStyle(.secondary)
+            VStack(spacing: 2) {
+                ForEach(Array(s.picks.enumerated()), id: \.offset) { _, u in upgradeRow(u, s, showSlot: true) }
+            }
+        }
+    }
+
+    // ------------------------------------------------------- market best
+
+    /// The best of the whole auction house for the build, slot by slot,
+    /// whatever it costs: what to aim for.
+    private func marketBestPanel(_ s: CharacterSheetInfo) -> some View {
+        let title = L("Il meglio dell'asta per la tua build", "The auction house's best for your build")
+        return Panel(title: title) {
+            Text(L("Per ogni slot il pezzo con più punti per il ruolo, su tutta la casa d'aste e a qualunque prezzo, tra quelli che puoi già indossare. Verde: migliora ciò che indossi; grigio: hai già di meglio.",
+                   "For each slot the piece with the most points for the role, across the whole auction house and at any price, among those you can already wear. Green: better than what you wear; grey: you already have better."))
+                .font(.caption).foregroundStyle(.secondary)
+            VStack(spacing: 2) {
+                ForEach(Array(s.marketBest.enumerated()), id: \.offset) { _, u in
+                    Button { model.openItem(u.itemId) } label: {
+                        HStack(spacing: 10) {
+                            Text(Fmt.slot(u.slot)).font(.caption).foregroundStyle(.secondary).frame(width: 84, alignment: .leading)
+                            ItemIcon(icon: u.icon, quality: u.quality, size: 26, fallback: Fmt.slotSymbol(u.slot))
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(u.name).foregroundStyle(u.quality.map { Color.quality($0) } ?? Color.primary).lineLimit(1)
+                                Text(Fmt.statLine(u.stats, weights: s.weights, max: 4) + (u.statsSource == "estimate" ? L(" · stima", " · estimate") : ""))
+                                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer(minLength: 8)
+                            if let g = u.scoreGain {
+                                Text(g > 0.5 ? "\(Fmt.points(g)) " + L("punti", "pts") : L("hai già di meglio", "you have better"))
+                                    .font(.caption.monospacedDigit().weight(.semibold))
+                                    .foregroundStyle(g > 0.5 ? Color.profit : Color.secondary)
+                            }
+                            VStack(alignment: .trailing, spacing: 1) {
+                                Text(coins: u.price)
+                                if !u.withinBudget { Text(L("oltre il budget", "over budget")).font(.caption2).foregroundStyle(Color.caution) }
+                            }
+                            .frame(minWidth: 86, alignment: .trailing)
+                        }
+                        .padding(.vertical, 4)
+                        .padding(.horizontal, 6)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- gear
+
+    private func gearPanel(_ s: CharacterSheetInfo) -> some View {
+        Panel(title: L("Equipaggiamento", "Gear")) {
+            if s.slots.isEmpty {
+                Text(L("Nessun pezzo registrato.", "No piece recorded.")).font(.callout).foregroundStyle(.secondary)
+            }
+            VStack(spacing: 2) {
+                ForEach(s.slots, id: \.slot) { slot in
+                    let options = s.upgrades.filter { $0.slot == slot.slot && $0.withinBudget }
+                    let bestGain = options.compactMap(\.scoreGain).max()
+                    Button {
+                        model.characterSlot = model.characterSlot == slot.slot ? nil : slot.slot
+                    } label: {
+                        HStack(spacing: 10) {
+                            ItemIcon(icon: slot.icon, quality: slot.quality, size: 30, fallback: Fmt.slotSymbol(slot.slot))
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(slot.name ?? (slot.itemId.map { "#\($0)" } ?? "—"))
+                                    .foregroundStyle(slot.quality.map { Color.quality($0) } ?? Color.primary)
+                                    .lineLimit(1)
+                                HStack(spacing: 6) {
+                                    Text(Fmt.slot(slot.slot))
+                                    if let l = slot.itemLevel { Text("· ilvl \(l)") }
+                                    if slot.enchantable && !slot.enchanted { Text("· " + L("senza incantamento", "no enchant")).foregroundStyle(Color.caution) }
+                                }
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                if !slot.stats.isEmpty {
+                                    Text(Fmt.statLine(slot.stats, weights: s.weights, max: 4)).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+                                }
+                            }
+                            Spacer(minLength: 8)
+                            if let g = bestGain {
+                                Chip(text: L("fino a \(Fmt.points(g)) punti", "up to \(Fmt.points(g)) points"), color: .green)
+                                    .help(L("Il pezzo migliore in vendita entro il budget vale \(Fmt.points(g)) punti più di questo. Clic per vederli.",
+                                            "The best piece on sale within the budget is worth \(Fmt.points(g)) points more than this one. Click to see them."))
+                            } else if !options.isEmpty {
+                                Chip(text: L("\(options.count) in vendita", "\(options.count) on sale"), color: .green)
+                                    .help(L("Pezzi di livello oggetto più alto in vendita entro il budget. Clic per vederli.", "Pieces of a higher item level on sale within the budget. Click to see them."))
+                            }
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                        }
+                        .padding(.vertical, 5)
+                        .padding(.horizontal, 6)
+                        .background(model.characterSlot == slot.slot ? Color.gold.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(slot.name ?? "")
+                }
+            }
+        }
+    }
+
+    // --------------------------------------------------------- upgrades
+
+    private func upgradesPanel(_ s: CharacterSheetInfo) -> some View {
+        let list = s.upgrades.filter { model.characterSlot == nil || $0.slot == model.characterSlot }
+        let current = s.slots.first { $0.slot == model.characterSlot }
+        let title = model.characterSlot.map { L("Aggiornamenti · ", "Upgrades · ") + Fmt.slot($0) } ?? L("Aggiornamenti all'asta", "Upgrades on the auction house")
+        let trailing: AnyView? = model.characterSlot == nil ? nil : AnyView(Button(L("Tutti gli slot", "All slots")) { model.characterSlot = nil }.buttonStyle(GoldLink()))
+        return Panel(title: title, trailing: trailing) {
+            if let current {
+                currentPiece(current, s)
+                Divider()
+            }
+            if list.isEmpty {
+                Text(model.characterSlot == nil
+                     ? L("Nessun pezzo migliore in vendita per la tua classe e il tuo livello.", "No better piece on sale for your class and level.")
+                     : L("Nessun pezzo migliore in vendita per questo slot.", "No better piece on sale for this slot."))
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            VStack(spacing: 2) {
+                ForEach(Array(list.enumerated()), id: \.offset) { _, u in upgradeRow(u, s, showSlot: model.characterSlot == nil) }
+            }
+            Text(L(
+                "Punti: quanto il pezzo migliora il personaggio rispetto a quello che indossi, per il ruolo scelto sopra; sotto, le statistiche che cambiano. \"stima\": suffisso casuale non ancora visto in gioco, valori stimati dal livello oggetto (esatti appena lo vedi in un tooltip o all'asta). Senza statistiche il confronto è per livello oggetto (ilvl). Clic su un pezzo per il mercato.",
+                "Points: how much the piece improves the character over the one you wear, for the role chosen above; below, the stats that change. \"estimate\": a random suffix not yet seen in game, values estimated from the item level (exact once you see it in a tooltip or at the auction house). Without stats pieces are compared by item level (ilvl). Click a piece for the market."
+            ))
+            .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func upgradeRow(_ u: UpgradeInfo, _ s: CharacterSheetInfo, showSlot: Bool) -> some View {
+        Button { model.openItem(u.itemId) } label: {
+            HStack(alignment: .top, spacing: 10) {
+                ItemIcon(icon: u.icon, quality: u.quality, size: 30, fallback: Fmt.slotSymbol(u.slot))
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(u.name).foregroundStyle(u.quality.map { Color.quality($0) } ?? Color.primary).lineLimit(1)
+                        if u.topPick { Chip(text: L("consigliato", "recommended"), color: Color.gold) }
+                    }
+                    Text([showSlot ? Fmt.slot(u.slot) : nil, u.kind.map(Fmt.category), u.requiredLevel.map { L("liv. \($0)", "lvl \($0)") }, "ilvl \(u.itemLevel)"]
+                            .compactMap { $0 }.joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    if !u.deltas.isEmpty {
+                        HStack(spacing: 8) {
+                            ForEach(Array(u.deltas.enumerated()), id: \.offset) { _, d in
+                                Text(Fmt.statChange(d.key, d.value)).foregroundStyle(d.value >= 0 ? Color.profit : Color.loss)
+                            }
+                            if u.statsSource == "estimate" { Text(L("stima", "estimate")).foregroundStyle(Color.caution) }
+                        }
+                        .font(.caption2)
+                    } else if u.scoreGain == nil {
+                        Text(L("statistiche non ancora lette: confronto per livello oggetto", "stats not read yet: compared by item level"))
+                            .font(.caption2).foregroundStyle(.tertiary)
+                    }
+                }
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 1) {
+                    if let g = u.scoreGain {
+                        Text("\(Fmt.points(g)) " + L("punti", "pts")).font(.callout.monospacedDigit().weight(.semibold)).foregroundStyle(Color.profit)
+                    } else {
+                        Text("ilvl +\(u.gain)").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(minWidth: 70, alignment: .trailing)
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(coins: u.price)
+                    if !u.withinBudget {
+                        Text(L("oltre il budget", "over budget")).font(.caption2).foregroundStyle(Color.caution)
+                    }
+                }
+                .frame(minWidth: 86, alignment: .trailing)
+            }
+            .padding(.vertical, 5)
+            .padding(.horizontal, 6)
+            .opacity(u.withinBudget ? 1 : 0.7)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(u.name + " — " + L("clic per il mercato di questo pezzo", "click for this piece's market"))
+    }
+
+    private func currentPiece(_ slot: SheetSlotInfo, _ s: CharacterSheetInfo) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            ItemIcon(icon: slot.icon, quality: slot.quality, size: 44, fallback: Fmt.slotSymbol(slot.slot))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(slot.name ?? "—").font(.headline).foregroundStyle(slot.quality.map { Color.quality($0) } ?? Color.primary)
+                Text([L("Indossato", "Worn"), slot.itemLevel.map { "ilvl \($0)" }, slot.enchantable ? (slot.enchanted ? L("incantato", "enchanted") : L("senza incantamento", "no enchant")) : nil,
+                      slot.score.map { L("\(Fmt.points($0).replacingOccurrences(of: "+", with: "")) punti", "\(Fmt.points($0).replacingOccurrences(of: "+", with: "")) points") }]
+                        .compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary)
+                if !slot.stats.isEmpty {
+                    Text(Fmt.statLine(slot.stats, weights: s.weights, max: 8)).font(.caption)
+                }
+                if let v = slot.value {
+                    HStack(spacing: 4) {
+                        Text(L("Ricomprarlo costa", "Buying it again costs")).font(.caption).foregroundStyle(.secondary)
+                        Text(coins: v).font(.caption)
+                    }
+                }
+            }
+            Spacer()
+            if slot.value != nil, let id = slot.itemId {
+                Button(L("Mercato", "Market")) { model.openItem(id) }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------- talents
+
+    private func talentsPanel(_ s: CharacterSheetInfo) -> some View {
+        Panel(title: L("Talenti", "Talents"), trailing: s.unspentTalents.map { n in
+            AnyView(Text(n > 0 ? L("\(n) punti liberi", "\(n) unspent points") : L("tutti spesi", "all spent"))
+                        .foregroundStyle(n > 0 ? Color.caution : Color.secondary))
+        }) {
+            if s.talents.isEmpty {
+                Text(L("Talenti non ancora letti dall'addon: entra con questo personaggio e fai /reload.", "Talents not read by the addon yet: log in with this character and /reload.")).font(.callout).foregroundStyle(.secondary)
+            }
+            ForEach(s.talents, id: \.name) { tree in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(tree.name).font(.callout.weight(.semibold))
+                        Spacer()
+                        Text(L("\(tree.points) punti", "\(tree.points) points")).monospacedDigit().foregroundStyle(tree.name == s.spec ? Color.gold : .secondary)
+                    }
+                    FlowChips(items: tree.talents.map { "\($0.name) \($0.rank)/\($0.maxRank)" })
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ stats
+
+    private func statsPanel(_ s: CharacterSheetInfo) -> some View {
+        Panel(title: L("Statistiche", "Stats")) {
+            if s.stats.isEmpty {
+                Text(L("Statistiche non ancora lette dall'addon.", "Stats not read by the addon yet.")).font(.callout).foregroundStyle(.secondary)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], alignment: .leading, spacing: 8) {
+                ForEach(s.stats.sorted(by: { Fmt.statOrder($0.key) < Fmt.statOrder($1.key) }), id: \.key) { stat in
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(Fmt.stat(stat.key)).font(.caption).foregroundStyle(.secondary)
+                        Text(Fmt.statValue(stat.key, stat.value)).font(.callout.monospacedDigit())
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Small labels that wrap onto as many lines as they need.
+struct FlowChips: View {
+    let items: [String]
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 6, alignment: .leading)], alignment: .leading, spacing: 6) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, text in
+                Text(text)
+                    .font(.caption)
+                    .lineLimit(1)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.well, in: Capsule())
+                    .help(text)
+            }
+        }
+    }
+}

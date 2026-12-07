@@ -1,0 +1,152 @@
+//! # capital-engine
+//!
+//! The application layer of Azeroth Capital. Front-ends (SwiftUI on macOS,
+//! WinUI on Windows, the CLI) talk only to [`Engine`]: it owns the
+//! database, calls the data providers, runs the analytics and returns
+//! ready-to-display results. Everything is synchronous and thread-safe;
+//! front-ends call it from a background thread.
+//!
+//! Security model:
+//! * secrets (Battle.net client credentials) are passed in per call by the
+//!   front-end, which keeps them in the OS keychain; the engine keeps only
+//!   the short-lived access token, in memory; the user token of the
+//!   account link is used once and dropped ([`battlenet`]);
+//! * network access is limited to an allowlist of HTTPS hosts
+//!   ([`capital_sources::ALLOWED_HOSTS`]);
+//! * SavedVariables are parsed, never executed; files written for the addon
+//!   contain only escaped literals ([`addon_data`]).
+
+#![allow(clippy::too_many_arguments, clippy::type_complexity)]
+
+pub mod addon_data;
+mod analysis;
+pub mod battlenet;
+pub mod demand;
+mod demo;
+pub mod exports;
+pub mod fit;
+mod import;
+pub mod notify;
+mod own_auctions;
+mod refresh;
+mod settings;
+pub mod sheet;
+pub mod stock;
+pub mod terminal;
+mod views;
+pub mod wow;
+
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use capital_core::market::{MarketKey, Region};
+use capital_sources::blizzard::AccessToken;
+use capital_sources::http::HttpClient;
+use capital_store::Store;
+
+pub use analysis::*;
+pub use battlenet::ProfileSyncReport;
+pub use demand::{DemandItem, DemandView};
+pub use notify::PushReport;
+pub use import::ImportReport;
+pub use own_auctions::OwnAuctionView;
+pub use refresh::{RefreshOutcome, RefreshReport};
+pub use settings::{Settings, SourcePreference};
+pub use sheet::{CharacterSheet, SheetSlot, StatValue, Upgrade};
+pub use stock::{CraftAdvice, StockAdvice, StockHolder};
+pub use terminal::{CooldownView, GoldToday, MarketTrend, PriceRef, TrendMover};
+pub use views::*;
+
+#[derive(Debug, thiserror::Error)]
+pub enum EngineError {
+    #[error(transparent)]
+    Store(#[from] capital_store::StoreError),
+    #[error(transparent)]
+    Source(#[from] capital_sources::SourceError),
+    #[error(transparent)]
+    Import(#[from] capital_savedvars::ExportError),
+    #[error("{0}")]
+    Invalid(String),
+    #[error("{0}")]
+    Io(String),
+}
+
+pub type Result<T> = std::result::Result<T, EngineError>;
+
+pub struct Engine {
+    store: Mutex<Store>,
+    http: Arc<dyn HttpClient>,
+    token: Mutex<Option<CachedToken>>,
+    link: Mutex<Option<battlenet::LinkSession>>,
+    link_cancel: std::sync::atomic::AtomicBool,
+}
+
+struct CachedToken {
+    region: Region,
+    client_id: String,
+    token: AccessToken,
+}
+
+impl Engine {
+    /// Opens (or creates) the database at `path` with the production HTTP
+    /// client.
+    pub fn open(path: &Path) -> Result<Engine> {
+        Self::with_http(Store::open(path)?, Arc::new(capital_sources::http::UreqClient::new(capital_sources::USER_AGENT)))
+    }
+
+    pub fn open_with_http(path: &Path, http: Arc<dyn HttpClient>) -> Result<Engine> {
+        Self::with_http(Store::open(path)?, http)
+    }
+
+    pub fn in_memory(http: Arc<dyn HttpClient>) -> Result<Engine> {
+        Self::with_http(Store::open_in_memory()?, http)
+    }
+
+    fn with_http(store: Store, http: Arc<dyn HttpClient>) -> Result<Engine> {
+        Ok(Engine { store: Mutex::new(store), http, token: Mutex::new(None), link: Mutex::new(None), link_cancel: Default::default() })
+    }
+
+    fn db(&self) -> MutexGuard<'_, Store> {
+        // A panic while holding the lock leaves SQLite consistent (every
+        // write is transactional), so a poisoned lock is safe to reuse.
+        self.store.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// The market the user is looking at.
+    pub fn active_market(&self) -> Result<MarketKey> {
+        Ok(self.settings()?.market())
+    }
+
+    /// The faction house of the character played last (the newest save of
+    /// the addon): where the in-game lists are needed now.
+    pub fn last_played_market(&self) -> Result<Option<MarketKey>> {
+        Ok(self.db().characters()?.into_iter().find(|c| !c.profile_only()).and_then(|c| c.home_market()))
+    }
+
+    /// Database statistics for the settings screen.
+    pub fn database_stats(&self) -> Result<Vec<(String, i64)>> {
+        Ok(self.db().stats()?.into_iter().collect())
+    }
+
+    /// Housekeeping: retention policy (30-day TTL on Blizzard data),
+    /// history thinning, vacuum. Call at launch and once a day.
+    pub fn maintenance(&self, now: i64) -> Result<usize> {
+        let keep = self.settings()?.history_days as i64 * capital_core::DAY;
+        let mut db = self.db();
+        let removed = db.enforce_retention(now, keep)? + db.compact_history(now)?;
+        if removed > 10_000 {
+            db.vacuum()?;
+        }
+        drop(db);
+        Ok(removed + self.expire_profile_data(now)?)
+    }
+
+    /// Forgets the cached Battle.net access token (e.g. after the user
+    /// changes credentials).
+    pub fn clear_session(&self) {
+        *self.token.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,1484 @@
+//! Records exchanged with the front-ends. They are flat, display-oriented
+//! views of the engine's types: enums travel as lowercase strings so the
+//! contract stays stable when the core evolves, and money is always copper
+//! (`i64`).
+
+use std::collections::HashMap;
+
+use capital_core::auctions::PriceQuote;
+use capital_core::crafting::{CraftEvaluation, CraftWarning};
+use capital_core::forecast::{Confidence, Direction, Forecast};
+use capital_core::ledger::{ItemPnl, LedgerEntry, PnlReport};
+use capital_core::planner::ProductionPlan;
+use capital_core::portfolio::{PortfolioSummary, PositionValue};
+use capital_core::pricing::PriceSource;
+use capital_core::stats::SeriesStats;
+use capital_core::trading::{ArbitrageOpportunity, FlipOpportunity, ReferenceKind};
+use capital_engine as engine;
+use capital_savedvars::MapPoint;
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct MarketId {
+    pub region: String,
+    pub ruleset: String,
+    pub house: String,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct BattleNetCredentials {
+    pub client_id: String,
+    pub client_secret: String,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct AppSettings {
+    pub region: String,
+    pub ruleset: String,
+    pub house: String,
+    /// `auto`, `blizzard` or `umbral`.
+    pub source: String,
+    /// `conservative`, `undercut_min` or `market_value`.
+    pub sell_strategy: String,
+    /// `short`, `medium` or `long`.
+    pub listing_duration: String,
+    pub market_share: f64,
+    pub planner_reserve: f64,
+    pub planner_max_crafts: u32,
+    pub flip_min_discount: f64,
+    pub flip_min_sold_per_day: f64,
+    pub faction_cut_bps: u32,
+    pub neutral_cut_bps: u32,
+    pub faction_deposit_bps: Vec<u32>,
+    pub neutral_deposit_bps: Vec<u32>,
+    pub wow_path: Option<String>,
+    pub refresh_interval_minutes: u32,
+    /// Days of market history kept (default 30).
+    pub history_days: u32,
+    pub notifications: bool,
+    pub language: String,
+    pub terms_acknowledged: bool,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct RefreshResult {
+    pub market: String,
+    pub source: String,
+    /// `updated`, `not_modified` or `throttled`.
+    pub outcome: String,
+    pub next_allowed_at: Option<i64>,
+    pub taken_at: Option<i64>,
+    pub quotes: u32,
+    pub items_learned: u32,
+    pub sales_items: u32,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct ImportResult {
+    pub characters_updated: u32,
+    pub characters_skipped_older: u32,
+    pub ledger_new: u32,
+    pub points: u32,
+    pub recipes: u32,
+    pub warnings: Vec<String>,
+    pub addon_version: Option<String>,
+    pub client_build: Option<String>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct MarketRow {
+    pub item_id: u32,
+    pub name: String,
+    pub quality: Option<u8>,
+    pub icon: Option<String>,
+    pub min_buyout: i64,
+    pub market_value: i64,
+    pub median: i64,
+    pub quantity: u64,
+    pub auctions: u32,
+    pub sold_per_day: Option<f64>,
+    pub change_24h: Option<f64>,
+    pub sparkline: Vec<i64>,
+    pub watched: bool,
+    pub liquidity: LiquidityInfo,
+    /// Item class (`Trade Goods`, `Armor`, …), when known.
+    pub category: Option<String>,
+}
+
+/// Turnover metrics of an item.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct LiquidityInfo {
+    pub sold_per_day: Option<f64>,
+    pub turnover_per_day: Option<i64>,
+    pub days_of_supply: Option<f64>,
+    /// `high`, `medium`, `low` or `unknown`.
+    pub grade: String,
+}
+
+/// One of the player's auctions and where it stands.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct OwnAuctionInfo {
+    pub character: String,
+    pub market: String,
+    pub item_id: u32,
+    pub name: String,
+    pub icon: Option<String>,
+    /// Prices of the auction's house are on this computer.
+    pub priced: bool,
+    pub quantity: u64,
+    pub unit_price: i64,
+    pub hours_left: Option<f64>,
+    /// `leading`, `tied`, `undercut` or `unknown`.
+    pub state: String,
+    pub market_min: Option<i64>,
+    pub units_ahead: Option<u64>,
+    pub units_tied: Option<u64>,
+    pub days_to_reach: Option<f64>,
+    pub sell_probability: Option<f64>,
+    pub suggested_price: Option<i64>,
+    pub liquidity: Option<LiquidityInfo>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct MarketTable {
+    pub market: String,
+    pub source: Option<String>,
+    pub attribution: String,
+    pub taken_at: Option<i64>,
+    pub total_items: u32,
+    pub rows: Vec<MarketRow>,
+    /// Every item class of the market, for the filter.
+    pub categories: Vec<String>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct ItemInfo {
+    pub id: u32,
+    pub name: String,
+    pub quality: Option<u8>,
+    pub icon: Option<String>,
+    pub vendor_sell: Option<i64>,
+    pub vendor_buy: Option<i64>,
+    pub item_level: Option<u32>,
+    pub required_level: Option<u32>,
+    pub class_name: Option<String>,
+    pub subclass_name: Option<String>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct Quote {
+    pub min_buyout: i64,
+    pub market_value: i64,
+    pub median: i64,
+    pub quantity: u64,
+    pub auctions: u32,
+    pub sold_per_day: Option<f64>,
+    pub change_24h: Option<f64>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct HistoryPoint {
+    pub at: i64,
+    pub min_buyout: i64,
+    pub market_value: i64,
+    pub quantity: u64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct SeriesSummary {
+    pub points: u32,
+    pub last: i64,
+    pub min: i64,
+    pub max: i64,
+    pub mean: f64,
+    pub median: i64,
+    pub ema: f64,
+    pub volatility: Option<f64>,
+    pub trend_pct_per_day: Option<f64>,
+    pub z_score: Option<f64>,
+    pub change_1d: Option<f64>,
+    pub change_7d: Option<f64>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct ForecastPoint {
+    pub at: i64,
+    pub mean: i64,
+    pub lo80: i64,
+    pub hi80: i64,
+    pub lo95: i64,
+    pub hi95: i64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct ModelScore {
+    pub model: String,
+    pub mase: f64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct PriceForecast {
+    pub model: String,
+    pub step_secs: i64,
+    pub observations: u32,
+    pub outliers: u32,
+    pub mase: Option<f64>,
+    pub smape: Option<f64>,
+    pub expected_change_pct: f64,
+    /// `up`, `down` or `flat`.
+    pub direction: String,
+    /// `low`, `medium` or `high`.
+    pub confidence: String,
+    pub points: Vec<ForecastPoint>,
+    pub scores: Vec<ModelScore>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct ReagentLine {
+    pub item_id: u32,
+    pub name: String,
+    pub quantity: u32,
+    pub unit_cost: Option<i64>,
+    pub total_cost: Option<i64>,
+    /// `order_book`, `estimate`, `vendor` or none when unpriced.
+    pub source: Option<String>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct Craft {
+    pub spell_id: u32,
+    pub name: String,
+    pub profession: String,
+    pub product_id: u32,
+    pub product_name: String,
+    pub expected_yield: f64,
+    pub reagents: Vec<ReagentLine>,
+    pub complete: bool,
+    pub cost: i64,
+    pub sale_unit: i64,
+    pub expected_deposit_loss: i64,
+    pub revenue_net: i64,
+    pub profit: i64,
+    pub margin: f64,
+    pub sold_per_day: Option<f64>,
+    pub sell_through: f64,
+    pub daily_potential: Option<i64>,
+    pub known: bool,
+    /// Codes: `missing_reagent:<id>`, `no_volume`, `illiquid`, `cooldown`,
+    /// `random_yield`, `estimated_prices`.
+    pub warnings: Vec<String>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct HoldingLine {
+    pub character: String,
+    pub location: String,
+    pub quantity: u64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct ItemDetail {
+    pub item: ItemInfo,
+    pub market: String,
+    pub quote: Option<Quote>,
+    pub liquidity: Option<LiquidityInfo>,
+    pub history: Vec<HistoryPoint>,
+    pub stats_14d: Option<SeriesSummary>,
+    pub forecast_24h: Option<PriceForecast>,
+    pub forecast_7d: Option<PriceForecast>,
+    pub half_life_hours: Option<f64>,
+    pub crafted_by: Vec<Craft>,
+    pub used_in: Vec<String>,
+    pub holdings: Vec<HoldingLine>,
+    pub watched: bool,
+    pub alert_below: Option<i64>,
+    pub alert_above: Option<i64>,
+    pub source_url: Option<String>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct CraftingView {
+    pub market: String,
+    pub character_name: Option<String>,
+    pub crafts: Vec<Craft>,
+    pub professions: Vec<String>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct PlannedCraft {
+    pub spell_id: u32,
+    pub name: String,
+    pub product_id: u32,
+    pub product_name: String,
+    pub crafts: u32,
+    pub cash: i64,
+    pub expected_profit: i64,
+    pub units: f64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct ShoppingLine {
+    pub item_id: u32,
+    pub name: String,
+    pub quantity: u64,
+    pub cost: i64,
+    pub from_vendor: bool,
+    /// The planned crafts this purchase is for, the biggest share first.
+    pub used_for: Vec<String>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct StockUse {
+    pub item_id: u32,
+    pub name: String,
+    pub quantity: u64,
+}
+
+/// When the addon last saw one part of the character's stock.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct StockSeen {
+    /// `bags`, `bank` or `mail`.
+    pub section: String,
+    pub at: Option<i64>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct Plan {
+    pub crafts: Vec<PlannedCraft>,
+    pub shopping: Vec<ShoppingLine>,
+    pub from_stock: Vec<StockUse>,
+    pub cash_needed: i64,
+    pub cash_available: i64,
+    pub expected_profit: i64,
+    pub notes: Vec<String>,
+    /// The character the plan is for, and when its stock was last seen.
+    pub character_name: Option<String>,
+    pub stock_seen: Vec<StockSeen>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct Flip {
+    pub item_id: u32,
+    pub name: String,
+    pub buy_unit: i64,
+    pub quantity: u64,
+    pub quantity_estimated: bool,
+    pub reference_price: i64,
+    /// `history_median` or `snapshot_median`.
+    pub reference_kind: String,
+    pub sell_unit: i64,
+    pub net_per_unit: i64,
+    pub total_cost: i64,
+    pub total_profit: i64,
+    pub roi: f64,
+    pub discount: f64,
+    pub sold_per_day: f64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct Arbitrage {
+    pub item_id: u32,
+    pub name: String,
+    pub buy_house: String,
+    pub sell_house: String,
+    pub buy_unit: i64,
+    pub transfer_unit: i64,
+    pub sell_unit_net: i64,
+    pub profit_unit: i64,
+    pub margin: f64,
+    pub sold_per_day_at_destination: Option<f64>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct TradingView {
+    pub market: String,
+    pub flips: Vec<Flip>,
+    pub arbitrage: Vec<Arbitrage>,
+    pub vendor_flips: Vec<VendorFlipInfo>,
+    pub favor_values: Vec<FavorValueInfo>,
+    pub history_backed: bool,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct Position {
+    pub item_id: u32,
+    pub name: String,
+    pub quantity: u64,
+    pub locations: Vec<String>,
+    pub unit_market: i64,
+    pub market_value: i64,
+    pub liquidation_value: i64,
+    pub days_to_liquidate: Option<f64>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct Portfolio {
+    pub gold: i64,
+    pub goods_market_value: i64,
+    pub goods_liquidation_value: i64,
+    pub by_location: HashMap<String, i64>,
+    pub positions: Vec<Position>,
+    pub unvalued_units: u64,
+    pub stale_sections: Vec<String>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct ItemProfit {
+    pub item_id: Option<u32>,
+    pub item_name: String,
+    pub units_bought: u64,
+    pub units_sold: u64,
+    pub spent: i64,
+    pub revenue: i64,
+    pub realized: i64,
+    pub open_units: u64,
+    pub open_cost: i64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct ProfitAndLoss {
+    pub from: i64,
+    pub to: i64,
+    pub income: i64,
+    pub expenses: i64,
+    pub net_cash_flow: i64,
+    pub fees_paid: i64,
+    pub deposits_lost: i64,
+    pub realized_profit: i64,
+    pub items: Vec<ItemProfit>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct LedgerLine {
+    pub id: String,
+    pub at: i64,
+    pub character_id: String,
+    pub kind: String,
+    pub item_id: Option<u32>,
+    pub item_name: String,
+    pub quantity: u64,
+    pub amount: i64,
+    pub fee: i64,
+    pub counterparty: Option<String>,
+    pub note: Option<String>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct AlertItem {
+    pub kind: String,
+    pub item_id: Option<u32>,
+    pub title: String,
+    pub detail: String,
+    pub price: Option<i64>,
+    pub reference: Option<i64>,
+    pub severity: u8,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct CharacterSummary {
+    pub id: String,
+    pub name: String,
+    pub level: u32,
+    pub class: Option<String>,
+    pub faction: String,
+    pub market: Option<String>,
+    pub money: i64,
+    pub updated_at: i64,
+    pub professions: Vec<String>,
+    pub linked: bool,
+    pub profile_only: bool,
+    pub known_recipes: u32,
+    pub profile_synced_at: Option<i64>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct CooldownInfo {
+    pub character_id: String,
+    pub character: String,
+    pub spell_id: u32,
+    pub name: String,
+    pub cooldown_secs: Option<u32>,
+    pub ready_at: Option<i64>,
+    pub ready: bool,
+    pub profit: Option<i64>,
+}
+
+impl From<engine::CooldownView> for CooldownInfo {
+    fn from(c: engine::CooldownView) -> Self {
+        CooldownInfo {
+            character_id: c.character_id,
+            character: c.character,
+            spell_id: c.spell_id,
+            name: c.name,
+            cooldown_secs: c.cooldown_secs,
+            ready_at: c.ready_at,
+            ready: c.ready,
+            profit: c.profit,
+        }
+    }
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct GoldTodayInfo {
+    pub start: i64,
+    pub now: i64,
+    pub change: i64,
+    pub sales: i64,
+    pub purchases: i64,
+    pub characters: u32,
+}
+
+impl From<engine::GoldToday> for GoldTodayInfo {
+    fn from(g: engine::GoldToday) -> Self {
+        GoldTodayInfo { start: g.start, now: g.now, change: g.change, sales: g.sales, purchases: g.purchases, characters: g.characters }
+    }
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct TrendMoverInfo {
+    pub item_id: u32,
+    pub name: String,
+    pub change_24h: f64,
+    pub market_value: i64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct MarketTrendInfo {
+    pub rising: u32,
+    pub falling: u32,
+    pub stable: u32,
+    pub index_change_24h: Option<f64>,
+    pub gainers: Vec<TrendMoverInfo>,
+    pub losers: Vec<TrendMoverInfo>,
+}
+
+impl From<engine::MarketTrend> for MarketTrendInfo {
+    fn from(t: engine::MarketTrend) -> Self {
+        let mover = |m: engine::TrendMover| TrendMoverInfo { item_id: m.item_id, name: m.name, change_24h: m.change_24h, market_value: m.market_value };
+        MarketTrendInfo {
+            rising: t.rising,
+            falling: t.falling,
+            stable: t.stable,
+            index_change_24h: t.index_change_24h,
+            gainers: t.gainers.into_iter().map(mover).collect(),
+            losers: t.losers.into_iter().map(mover).collect(),
+        }
+    }
+}
+
+/// A reference price; `kind` is `min`, `market`, `median_listed`,
+/// `median_24h`, `median_7d`, `house_alliance`, `house_horde`,
+/// `house_neutral`, `vendor_sell` or `vendor_buy`.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct PriceRefInfo {
+    pub kind: String,
+    pub value: i64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct PushResult {
+    pub sent: u32,
+    pub skipped: u32,
+    pub channels: u32,
+    pub errors: Vec<String>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct BracketInfo {
+    pub label: String,
+    pub units: f64,
+    pub share: f64,
+    pub share_before: Option<f64>,
+    pub projected_share: f64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct ArmorShareInfo {
+    pub kind: String,
+    pub share: f64,
+    pub share_before: Option<f64>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct LevelForecastInfo {
+    pub brackets: Vec<BracketInfo>,
+    pub armor: Vec<ArmorShareInfo>,
+    pub median_level: Option<f64>,
+    pub median_level_before: Option<f64>,
+    pub level_velocity: Option<f64>,
+    pub projected_median: Option<f64>,
+    pub total_factor: f64,
+    pub window_days: f64,
+    pub horizon_days: f64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct DemandItemInfo {
+    pub item_id: u32,
+    pub name: String,
+    pub sold_per_day: Option<f64>,
+    pub market_value: i64,
+    pub outlook: f64,
+    pub main_bracket: String,
+    pub daily_flow: i64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct LevelPoint {
+    pub at: i64,
+    pub level: f64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct DemandInfo {
+    pub market: String,
+    pub levels: Option<LevelForecastInfo>,
+    pub median_series: Vec<LevelPoint>,
+    pub materials: Vec<DemandItemInfo>,
+    pub rising_items: Vec<DemandItemInfo>,
+    pub profiles: u32,
+    pub history_days: f64,
+}
+
+impl From<engine::DemandView> for DemandInfo {
+    fn from(v: engine::DemandView) -> Self {
+        let item = |i: engine::DemandItem| DemandItemInfo {
+            item_id: i.item_id,
+            name: i.name,
+            sold_per_day: i.sold_per_day,
+            market_value: i.market_value,
+            outlook: i.outlook,
+            main_bracket: i.main_bracket,
+            daily_flow: i.daily_flow,
+        };
+        DemandInfo {
+            market: v.market,
+            levels: v.levels.map(|f| LevelForecastInfo {
+                brackets: f
+                    .brackets
+                    .into_iter()
+                    .map(|b| BracketInfo { label: b.label, units: b.units, share: b.share, share_before: b.share_before, projected_share: b.projected_share })
+                    .collect(),
+                armor: f.armor.into_iter().map(|a| ArmorShareInfo { kind: a.kind, share: a.share, share_before: a.share_before }).collect(),
+                median_level: f.median_level,
+                median_level_before: f.median_level_before,
+                level_velocity: f.level_velocity,
+                projected_median: f.projected_median,
+                total_factor: f.total_factor,
+                window_days: f.window_days,
+                horizon_days: f.horizon_days,
+            }),
+            median_series: v.median_series.into_iter().map(|(at, level)| LevelPoint { at, level }).collect(),
+            materials: v.materials.into_iter().map(item).collect(),
+            rising_items: v.rising_items.into_iter().map(item).collect(),
+            profiles: v.profiles,
+            history_days: v.history_days,
+        }
+    }
+}
+
+/// Auction listings cheaper than what a vendor pays.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct VendorFlipInfo {
+    pub item_id: u32,
+    pub name: String,
+    pub vendor_sell: i64,
+    pub quantity: u64,
+    pub cost: i64,
+    pub profit: i64,
+    pub max_unit: i64,
+}
+
+/// Gold per Merchant's Favor point through one sellable reward.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct FavorValueInfo {
+    pub item_id: u32,
+    pub name: String,
+    pub favor: u32,
+    pub stack: u32,
+    pub sale_value: i64,
+    pub gold_per_favor: i64,
+    pub sold_per_day: Option<f64>,
+    pub merchant: String,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct MoneyPoint {
+    pub at: i64,
+    pub copper: i64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct StockHolderInfo {
+    pub character: String,
+    /// `bags`, `bank` or `mail`.
+    pub location: String,
+    pub quantity: u64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct CraftAdviceInfo {
+    pub spell_id: u32,
+    pub recipe: String,
+    pub product_name: String,
+    pub crafter: String,
+    pub ship_to_crafter: bool,
+    pub gain_per_craft: i64,
+    pub crafts: u64,
+    pub total_gain: i64,
+    pub needs_buying: bool,
+}
+
+/// Best use of one owned material: `craft`, `sell`, `vendor` or `keep`.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct StockAdviceInfo {
+    pub item_id: u32,
+    pub name: String,
+    pub quantity: u64,
+    pub holders: Vec<StockHolderInfo>,
+    pub action: String,
+    pub sell_net: Option<i64>,
+    pub vendor_value: Option<i64>,
+    pub days_to_sell: Option<f64>,
+    pub craft: Option<CraftAdviceInfo>,
+    pub value: i64,
+}
+
+impl From<engine::StockAdvice> for StockAdviceInfo {
+    fn from(a: engine::StockAdvice) -> Self {
+        StockAdviceInfo {
+            item_id: a.item_id,
+            name: a.name,
+            quantity: a.quantity,
+            holders: a.holders.into_iter().map(|h| StockHolderInfo { character: h.character, location: h.location.as_str().into(), quantity: h.quantity }).collect(),
+            action: a.action,
+            sell_net: a.sell_net,
+            vendor_value: a.vendor_value,
+            days_to_sell: a.days_to_sell,
+            craft: a.craft.map(|c| CraftAdviceInfo {
+                spell_id: c.spell_id,
+                recipe: c.recipe,
+                product_name: c.product_name,
+                crafter: c.crafter,
+                ship_to_crafter: c.ship_to_crafter,
+                gain_per_craft: c.gain_per_craft,
+                crafts: c.crafts,
+                total_gain: c.total_gain,
+                needs_buying: c.needs_buying,
+            }),
+            value: a.value,
+        }
+    }
+}
+
+/// Outcome of a Battle.net account link or profile refresh.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct ProfileSync {
+    pub account_characters: u32,
+    pub added: u32,
+    pub updated: u32,
+    pub hidden: u32,
+    pub known_recipes: u32,
+}
+
+impl From<engine::ProfileSyncReport> for ProfileSync {
+    fn from(r: engine::ProfileSyncReport) -> Self {
+        ProfileSync { account_characters: r.account_characters, added: r.added, updated: r.updated, hidden: r.hidden, known_recipes: r.known_recipes }
+    }
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct Dashboard {
+    pub market: String,
+    pub source: Option<String>,
+    pub attribution: String,
+    pub snapshot_at: Option<i64>,
+    pub quote_count: u32,
+    pub gold: i64,
+    pub goods_market_value: i64,
+    pub goods_liquidation_value: i64,
+    pub net_flow_7d: i64,
+    pub net_flow_30d: i64,
+    pub top_crafts: Vec<Craft>,
+    pub top_flips: Vec<Flip>,
+    pub alerts: Vec<AlertItem>,
+    pub characters: Vec<CharacterSummary>,
+    pub recipe_count: u32,
+    pub history_days: f64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct MapPointRecord {
+    pub id: String,
+    pub zone: String,
+    pub map_id: Option<u32>,
+    pub x: f64,
+    pub y: f64,
+    pub name: String,
+    pub kind: String,
+    pub at: i64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct Route {
+    pub zone: String,
+    pub map_id: Option<u32>,
+    pub points: Vec<MapPointRecord>,
+    pub length: f64,
+    pub way_commands: Vec<String>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct WatchItem {
+    pub market: String,
+    pub item_id: u32,
+    pub alert_below: Option<i64>,
+    pub alert_above: Option<i64>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct AddonExportResult {
+    pub path: String,
+    pub priced_items: u32,
+    pub shopping_lines: u32,
+    pub routes: u32,
+    pub bytes: u64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct AddonInstallResult {
+    pub path: String,
+    pub files: u32,
+    pub replaced_previous: bool,
+    /// Files were added or removed: the game needs a restart, not /reload.
+    pub restart_game: bool,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct TableCount {
+    pub table: String,
+    pub rows: i64,
+}
+
+// ------------------------------------------------------------ conversions
+
+impl From<&PriceQuote> for Quote {
+    fn from(q: &PriceQuote) -> Self {
+        Quote {
+            min_buyout: q.min_buyout,
+            market_value: q.market_value,
+            median: q.median,
+            quantity: q.quantity,
+            auctions: q.auctions,
+            sold_per_day: q.sold_per_day,
+            change_24h: q.change_24h,
+        }
+    }
+}
+
+impl From<&capital_core::item::ItemInfo> for ItemInfo {
+    fn from(i: &capital_core::item::ItemInfo) -> Self {
+        ItemInfo {
+            id: i.id,
+            name: i.name.clone(),
+            quality: i.quality.map(|q| q.index()),
+            icon: i.icon.clone(),
+            vendor_sell: i.vendor_sell,
+            vendor_buy: i.vendor_buy,
+            item_level: i.item_level,
+            required_level: i.required_level,
+            class_name: i.class_name.clone(),
+            subclass_name: i.subclass_name.clone(),
+        }
+    }
+}
+
+impl From<&SeriesStats> for SeriesSummary {
+    fn from(s: &SeriesStats) -> Self {
+        SeriesSummary {
+            points: s.points as u32,
+            last: s.last,
+            min: s.min,
+            max: s.max,
+            mean: s.mean,
+            median: s.median,
+            ema: s.ema,
+            volatility: s.volatility,
+            trend_pct_per_day: s.trend_pct_per_day,
+            z_score: s.z_score,
+            change_1d: s.change_1d,
+            change_7d: s.change_7d,
+        }
+    }
+}
+
+impl From<&Forecast> for PriceForecast {
+    fn from(f: &Forecast) -> Self {
+        PriceForecast {
+            model: f.model.label().to_string(),
+            step_secs: f.step_secs,
+            observations: f.observations as u32,
+            outliers: f.outliers as u32,
+            mase: f.mase,
+            smape: f.smape,
+            expected_change_pct: f.expected_change_pct,
+            direction: match f.direction {
+                Direction::Up => "up",
+                Direction::Down => "down",
+                Direction::Flat => "flat",
+            }
+            .into(),
+            confidence: match f.confidence {
+                Confidence::Low => "low",
+                Confidence::Medium => "medium",
+                Confidence::High => "high",
+            }
+            .into(),
+            points: f
+                .points
+                .iter()
+                .map(|p| ForecastPoint { at: p.at, mean: p.mean, lo80: p.lo80, hi80: p.hi80, lo95: p.lo95, hi95: p.hi95 })
+                .collect(),
+            scores: f.scores.iter().map(|s| ModelScore { model: s.model.label().to_string(), mase: s.mase }).collect(),
+        }
+    }
+}
+
+fn price_source(s: PriceSource) -> String {
+    match s {
+        PriceSource::OrderBook => "order_book",
+        PriceSource::Estimate => "estimate",
+        PriceSource::Vendor => "vendor",
+    }
+    .into()
+}
+
+impl From<&CraftEvaluation> for Craft {
+    fn from(e: &CraftEvaluation) -> Self {
+        Craft {
+            spell_id: e.spell_id,
+            name: e.name.clone(),
+            profession: e.profession.clone(),
+            product_id: e.product_id,
+            product_name: e.product_name.clone(),
+            expected_yield: e.expected_yield,
+            reagents: e
+                .reagents
+                .iter()
+                .map(|r| ReagentLine {
+                    item_id: r.item_id,
+                    name: r.name.clone(),
+                    quantity: r.quantity,
+                    unit_cost: r.unit_cost,
+                    total_cost: r.total_cost,
+                    source: r.source.map(price_source),
+                })
+                .collect(),
+            complete: e.complete,
+            cost: e.cost,
+            sale_unit: e.sale_unit,
+            expected_deposit_loss: e.expected_deposit_loss,
+            revenue_net: e.revenue_net,
+            profit: e.profit,
+            margin: e.margin,
+            sold_per_day: e.sold_per_day,
+            sell_through: e.sell_through,
+            daily_potential: e.daily_potential,
+            known: e.known,
+            warnings: e
+                .warnings
+                .iter()
+                .map(|w| match w {
+                    CraftWarning::MissingReagentPrice(id) => format!("missing_reagent:{id}"),
+                    CraftWarning::NoVolumeData => "no_volume".into(),
+                    CraftWarning::Illiquid => "illiquid".into(),
+                    CraftWarning::Cooldown => "cooldown".into(),
+                    CraftWarning::RandomYield => "random_yield".into(),
+                    CraftWarning::EstimatedPrices => "estimated_prices".into(),
+                })
+                .collect(),
+        }
+    }
+}
+
+impl From<&ProductionPlan> for Plan {
+    fn from(p: &ProductionPlan) -> Self {
+        Plan {
+            crafts: p
+                .crafts
+                .iter()
+                .map(|c| PlannedCraft {
+                    spell_id: c.spell_id,
+                    name: c.name.clone(),
+                    product_id: c.product_id,
+                    product_name: c.product_name.clone(),
+                    crafts: c.crafts,
+                    cash: c.cash,
+                    expected_profit: c.expected_profit,
+                    units: c.units,
+                })
+                .collect(),
+            shopping: p
+                .shopping
+                .iter()
+                .map(|s| ShoppingLine { item_id: s.item_id, name: s.name.clone(), quantity: s.quantity, cost: s.cost, from_vendor: s.from_vendor, used_for: s.used_for.clone() })
+                .collect(),
+            from_stock: p.from_stock.iter().map(|(i, q)| StockUse { item_id: *i, name: format!("Item #{i}"), quantity: *q }).collect(),
+            character_name: None,
+            stock_seen: Vec::new(),
+            cash_needed: p.cash_needed,
+            cash_available: p.cash_available,
+            expected_profit: p.expected_profit,
+            notes: p.notes.clone(),
+        }
+    }
+}
+
+impl From<&FlipOpportunity> for Flip {
+    fn from(f: &FlipOpportunity) -> Self {
+        Flip {
+            item_id: f.item_id,
+            name: f.name.clone(),
+            buy_unit: f.buy_unit,
+            quantity: f.quantity,
+            quantity_estimated: f.quantity_estimated,
+            reference_price: f.reference.price,
+            reference_kind: match f.reference.kind {
+                ReferenceKind::HistoryMedian => "history_median",
+                ReferenceKind::SnapshotMedian => "snapshot_median",
+            }
+            .into(),
+            sell_unit: f.sell_unit,
+            net_per_unit: f.net_per_unit,
+            total_cost: f.total_cost,
+            total_profit: f.total_profit,
+            roi: f.roi,
+            discount: f.discount,
+            sold_per_day: f.sold_per_day,
+        }
+    }
+}
+
+impl From<&ArbitrageOpportunity> for Arbitrage {
+    fn from(a: &ArbitrageOpportunity) -> Self {
+        Arbitrage {
+            item_id: a.item_id,
+            name: a.name.clone(),
+            buy_house: a.buy_house.as_str().into(),
+            sell_house: a.sell_house.as_str().into(),
+            buy_unit: a.buy_unit,
+            transfer_unit: a.transfer_unit,
+            sell_unit_net: a.sell_unit_net,
+            profit_unit: a.profit_unit,
+            margin: a.margin,
+            sold_per_day_at_destination: a.sold_per_day_at_destination,
+        }
+    }
+}
+
+impl From<&PositionValue> for Position {
+    fn from(p: &PositionValue) -> Self {
+        Position {
+            item_id: p.item_id,
+            name: p.name.clone(),
+            quantity: p.quantity,
+            locations: p.locations.iter().map(|l| l.as_str().to_string()).collect(),
+            unit_market: p.unit_market,
+            market_value: p.market_value,
+            liquidation_value: p.liquidation_value,
+            days_to_liquidate: p.days_to_liquidate,
+        }
+    }
+}
+
+impl From<&PortfolioSummary> for Portfolio {
+    fn from(p: &PortfolioSummary) -> Self {
+        Portfolio {
+            gold: p.gold,
+            goods_market_value: p.goods_market_value,
+            goods_liquidation_value: p.goods_liquidation_value,
+            by_location: p.by_location.iter().map(|(k, v)| (k.clone(), *v)).collect(),
+            positions: p.positions.iter().map(Position::from).collect(),
+            unvalued_units: p.unvalued_units,
+            stale_sections: p.stale_sections.clone(),
+        }
+    }
+}
+
+impl From<&ItemPnl> for ItemProfit {
+    fn from(i: &ItemPnl) -> Self {
+        ItemProfit {
+            item_id: i.item_id,
+            item_name: i.item_name.clone(),
+            units_bought: i.units_bought,
+            units_sold: i.units_sold,
+            spent: i.spent,
+            revenue: i.revenue,
+            realized: i.realized,
+            open_units: i.open_units,
+            open_cost: i.open_cost,
+        }
+    }
+}
+
+impl From<&PnlReport> for ProfitAndLoss {
+    fn from(r: &PnlReport) -> Self {
+        ProfitAndLoss {
+            from: r.from,
+            to: r.to,
+            income: r.income,
+            expenses: r.expenses,
+            net_cash_flow: r.net_cash_flow,
+            fees_paid: r.fees_paid,
+            deposits_lost: r.deposits_lost,
+            realized_profit: r.realized_profit,
+            items: r.items.iter().map(ItemProfit::from).collect(),
+        }
+    }
+}
+
+impl From<&LedgerEntry> for LedgerLine {
+    fn from(e: &LedgerEntry) -> Self {
+        LedgerLine {
+            id: e.id.clone(),
+            at: e.at,
+            character_id: e.character_id.clone(),
+            kind: e.kind.as_str().into(),
+            item_id: e.item_id,
+            item_name: e.item_name.clone(),
+            quantity: e.quantity,
+            amount: e.amount,
+            fee: e.fee,
+            counterparty: e.counterparty.clone(),
+            note: e.note.clone(),
+        }
+    }
+}
+
+impl From<&engine::Alert> for AlertItem {
+    fn from(a: &engine::Alert) -> Self {
+        AlertItem {
+            kind: match a.kind {
+                engine::AlertKind::Undercut => "undercut",
+                engine::AlertKind::BelowTarget => "below_target",
+                engine::AlertKind::AboveTarget => "above_target",
+                engine::AlertKind::Bargain => "bargain",
+                engine::AlertKind::StaleMarket => "stale_market",
+                engine::AlertKind::StaleCharacter => "stale_character",
+                engine::AlertKind::ForecastMove => "forecast_move",
+                engine::AlertKind::CooldownReady => "cooldown_ready",
+            }
+            .into(),
+            item_id: a.item_id,
+            title: a.title.clone(),
+            detail: a.detail.clone(),
+            price: a.price,
+            reference: a.reference,
+            severity: a.severity,
+        }
+    }
+}
+
+impl From<&engine::CharacterSummary> for CharacterSummary {
+    fn from(c: &engine::CharacterSummary) -> Self {
+        CharacterSummary {
+            id: c.id.clone(),
+            name: c.name.clone(),
+            level: c.level,
+            class: c.class.clone(),
+            faction: c.faction.clone(),
+            market: c.market.clone(),
+            money: c.money,
+            updated_at: c.updated_at,
+            professions: c.professions.clone(),
+            linked: c.linked,
+            profile_only: c.profile_only,
+            known_recipes: c.known_recipes,
+            profile_synced_at: c.profile_synced_at,
+        }
+    }
+}
+
+impl From<&MapPoint> for MapPointRecord {
+    fn from(p: &MapPoint) -> Self {
+        MapPointRecord { id: p.id.clone(), zone: p.zone.clone(), map_id: p.map_id, x: p.x, y: p.y, name: p.name.clone(), kind: p.kind.clone(), at: p.at }
+    }
+}
+
+impl From<&engine::RoutePlan> for Route {
+    fn from(r: &engine::RoutePlan) -> Self {
+        Route {
+            zone: r.zone.clone(),
+            map_id: r.map_id,
+            points: r.points.iter().map(MapPointRecord::from).collect(),
+            length: r.length,
+            way_commands: r.way_commands.clone(),
+        }
+    }
+}
+
+impl From<&capital_core::liquidity::Liquidity> for LiquidityInfo {
+    fn from(l: &capital_core::liquidity::Liquidity) -> Self {
+        use capital_core::liquidity::LiquidityGrade as G;
+        LiquidityInfo {
+            sold_per_day: l.sold_per_day,
+            turnover_per_day: l.turnover_per_day,
+            days_of_supply: l.days_of_supply,
+            grade: match l.grade {
+                G::High => "high",
+                G::Medium => "medium",
+                G::Low => "low",
+                G::Unknown => "unknown",
+            }
+            .into(),
+        }
+    }
+}
+
+impl From<&engine::OwnAuctionView> for OwnAuctionInfo {
+    fn from(a: &engine::OwnAuctionView) -> Self {
+        use capital_core::liquidity::QueueState as Q;
+        OwnAuctionInfo {
+            character: a.character.clone(),
+            market: a.market.clone(),
+            item_id: a.item_id,
+            name: a.name.clone(),
+            icon: a.icon.clone(),
+            priced: a.priced,
+            quantity: a.quantity,
+            unit_price: a.unit_price,
+            hours_left: a.hours_left,
+            state: match a.status.state {
+                Q::Leading => "leading",
+                Q::Tied => "tied",
+                Q::Undercut => "undercut",
+                Q::Unknown => "unknown",
+            }
+            .into(),
+            market_min: a.status.market_min,
+            units_ahead: a.status.units_ahead,
+            units_tied: a.status.units_tied,
+            days_to_reach: a.status.days_to_reach,
+            sell_probability: a.status.sell_probability,
+            suggested_price: a.status.suggested_price,
+            liquidity: a.liquidity.as_ref().map(LiquidityInfo::from),
+        }
+    }
+}
+
+// ----------------------------------------------------------- character sheet
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct SheetSlotInfo {
+    pub slot: u8,
+    pub item_id: Option<u32>,
+    pub name: Option<String>,
+    pub icon: Option<String>,
+    pub item_level: Option<u32>,
+    pub quality: Option<u8>,
+    pub enchanted: bool,
+    pub enchantable: bool,
+    pub value: Option<i64>,
+    /// The piece's stats as the game computed them (empty: not read yet).
+    pub stats: Vec<StatInfo>,
+    /// Its points for the character's role.
+    pub score: Option<f64>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct UpgradeInfo {
+    pub slot: u8,
+    pub item_id: u32,
+    /// Random-suffix variant, empty for the plain item.
+    pub variant: String,
+    pub name: String,
+    pub item_level: u32,
+    pub gain: u32,
+    pub required_level: Option<u32>,
+    pub price: i64,
+    pub quality: Option<u8>,
+    pub kind: Option<String>,
+    pub icon: Option<String>,
+    pub within_budget: bool,
+    /// Points over the worn piece for the character's role (`None`: stats
+    /// unknown on one side; `gain`, in item levels, is the measure then).
+    pub score_gain: Option<f64>,
+    /// `game`, `estimate` (random suffix sized from the item level) or empty.
+    pub stats_source: String,
+    pub stats: Vec<StatInfo>,
+    /// What changes against the worn piece, what counts most first.
+    pub deltas: Vec<StatInfo>,
+    /// Among the best buys across slots.
+    pub top_pick: bool,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct TalentInfo {
+    pub name: String,
+    pub rank: u32,
+    pub max_rank: u32,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct TalentTreeInfo {
+    pub name: String,
+    pub points: u32,
+    pub talents: Vec<TalentInfo>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct StatInfo {
+    pub key: String,
+    pub value: f64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct CharacterSheetInfo {
+    pub character_id: String,
+    pub name: String,
+    pub class: Option<String>,
+    pub race: Option<String>,
+    pub level: u32,
+    pub faction: String,
+    pub spec: Option<String>,
+    pub unspent_talents: Option<u32>,
+    pub talents: Vec<TalentTreeInfo>,
+    pub stats: Vec<StatInfo>,
+    pub slots: Vec<SheetSlotInfo>,
+    pub average_item_level: Option<f64>,
+    pub missing_enchants: u32,
+    pub upgrades: Vec<UpgradeInfo>,
+    pub budget: i64,
+    pub gear_seen_at: Option<i64>,
+    /// `strength`, `agility`, `ranged`, `tank`, `caster`, `healer`; `None`
+    /// when nothing tells it.
+    pub role: Option<String>,
+    /// `chosen`, `spec`, `gear` or `class`.
+    pub role_source: Option<String>,
+    /// Points per stat for the role, heaviest first.
+    pub weights: Vec<StatInfo>,
+    /// The addon has read the worn pieces' stats.
+    pub worn_stats_known: bool,
+    /// The best buys across slots, most points for the gold first.
+    pub picks: Vec<UpgradeInfo>,
+    /// Pieces on sale whose stats the addon reads at the next login.
+    pub stats_pending: u32,
+    /// `cat` or `bear` for a feral druid, from the talents.
+    pub build_variant: Option<String>,
+    /// Weapon types the talents improve.
+    pub build_weapons: Vec<String>,
+    /// The best piece on the whole auction house for each slot, whatever it
+    /// costs.
+    pub market_best: Vec<UpgradeInfo>,
+}
+
+fn stat_list(m: std::collections::BTreeMap<String, f64>) -> Vec<StatInfo> {
+    m.into_iter().map(|(key, value)| StatInfo { key, value }).collect()
+}
+
+impl From<engine::Upgrade> for UpgradeInfo {
+    fn from(u: engine::Upgrade) -> Self {
+        UpgradeInfo {
+            slot: u.slot,
+            item_id: u.item_id,
+            variant: u.variant,
+            name: u.name,
+            item_level: u.item_level,
+            gain: u.gain,
+            required_level: u.required_level,
+            price: u.price,
+            quality: u.quality,
+            kind: u.kind,
+            icon: u.icon,
+            within_budget: u.within_budget,
+            score_gain: u.score_gain,
+            stats_source: u.stats_source,
+            stats: stat_list(u.stats),
+            deltas: u.deltas.into_iter().map(|d| StatInfo { key: d.key, value: d.value }).collect(),
+            top_pick: u.top_pick,
+        }
+    }
+}
+
+impl From<engine::CharacterSheet> for CharacterSheetInfo {
+    fn from(s: engine::CharacterSheet) -> Self {
+        CharacterSheetInfo {
+            character_id: s.character_id,
+            name: s.name,
+            class: s.class,
+            race: s.race,
+            level: s.level,
+            faction: s.faction,
+            spec: s.spec,
+            unspent_talents: s.unspent_talents,
+            talents: s
+                .talents
+                .into_iter()
+                .map(|t| TalentTreeInfo {
+                    name: t.name,
+                    points: t.points,
+                    talents: t.talents.into_iter().map(|x| TalentInfo { name: x.name, rank: x.rank, max_rank: x.max_rank }).collect(),
+                })
+                .collect(),
+            stats: s.stats.into_iter().map(|(key, value)| StatInfo { key, value }).collect(),
+            slots: s
+                .slots
+                .into_iter()
+                .map(|x| SheetSlotInfo {
+                    slot: x.slot,
+                    item_id: x.item_id,
+                    name: x.name,
+                    icon: x.icon,
+                    item_level: x.item_level,
+                    quality: x.quality,
+                    enchanted: x.enchanted,
+                    enchantable: x.enchantable,
+                    value: x.value,
+                    stats: stat_list(x.stats),
+                    score: x.score,
+                })
+                .collect(),
+            average_item_level: s.average_item_level,
+            missing_enchants: s.missing_enchants,
+            upgrades: s.upgrades.into_iter().map(Into::into).collect(),
+            budget: s.budget,
+            gear_seen_at: s.gear_seen_at,
+            role: s.role,
+            role_source: s.role_source,
+            weights: s.weights.into_iter().map(|w| StatInfo { key: w.key, value: w.value }).collect(),
+            worn_stats_known: s.worn_stats_known,
+            picks: s.picks.into_iter().map(Into::into).collect(),
+            stats_pending: s.wanted.len() as u32,
+            build_variant: s.build_variant,
+            build_weapons: s.build_weapons,
+            market_best: s.market_best.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+// --------------------------------------------------------- addon diagnostics
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct AddonCheckInfo {
+    pub name: String,
+    pub ok: bool,
+    pub detail: Option<String>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct AddonErrorInfo {
+    pub at: i64,
+    pub message: String,
+    pub count: u32,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct AddonDiagnosticsInfo {
+    pub selftest_at: Option<i64>,
+    /// "<build>-<commit>" of the addon that ran the self-test.
+    pub addon_build: Option<String>,
+    pub passed: u32,
+    pub total: u32,
+    pub checks: Vec<AddonCheckInfo>,
+    pub notes: Vec<String>,
+    pub errors: Vec<AddonErrorInfo>,
+}

@@ -1,0 +1,153 @@
+# "Azeroth Capital" addon for WoW Forever
+
+Interface **16001** (client 1.60.x, "Camelot" project). Lua 5.1. No required dependencies; **TomTom** is optional.
+
+## Installation
+
+- **From the app**: Settings → World of Warcraft → *Install / update the addon*.
+- **Manually**: copy `addon/AzerothCapital` into `World of Warcraft/_forever_/Interface/AddOns/`, or use `scripts/install-addon.sh "/Applications/World of Warcraft/_forever_"`.
+- In game: character screen → AddOns → enable "Azeroth Capital".
+
+## Usage
+
+| When | What it records |
+|---|---|
+| Login, bag changes, money | Bags (including the reagent bag), gold, equipment, Merchant's Favor, commerce reputations, profession levels |
+| Bank open | Every tab of the character's bank |
+| Profession window open | Known recipes and their **full schematic** (product, minimum/maximum yield, base reagents); when cooldown recipes (Mooncloth, transmutes…) are ready again |
+| Items seen in bags and bank | Vendor sell price, required level, class, binding (from the client, once every 30 days per item) |
+| Vendor open | What it sells, at what price in gold or Merchant's Favor, and whether stock is limited |
+| Gold changes | One point every 10 minutes at most (last 300), for "gold earned today" |
+| Mailbox open | Auction invoices (sales net of the cut, purchases), attachments, coins in the mail |
+| Auction house open | Your active auctions with unit price, seconds left and house (faction or Blackwater) |
+| `/ac mark` | A map point at your current position |
+| Equipment, bags, tooltips, auction results | The **stats** of each piece as the game computes them, random suffix included (`GetItemStats`): the app compares upgrades with what you wear |
+| Login | The pieces for sale whose stats the app asks for, and the self-test |
+
+Data reaches the app **after `/reload` or logout**: the game decides when to write the files.
+
+**Points in the tooltip.** When you hover over a piece of gear (in your bags, in loot, at the auction house, Auctionator results included), the tooltip shows *For you (role): +N points*, that is, how much it is worth compared with the piece you wear in that slot, with the stats that change underneath. The stat weights and the role come from the app (the **Character** page, where you can change role); without data from the app the line does not appear.
+
+## Auction house panel
+
+When you open the auction house, the **Azeroth Capital** panel appears to the right of the window, with three tabs. A single large button runs the next step; every game action (buying, posting, cancelling) is **your click**, as the game requires (`PlaceBid`, `StartCommoditiesPurchase`, `ConfirmCommoditiesPurchase`, `PostItem`, `PostCommodity`, `CancelAuction` are restricted to hardware events). Searches are not.
+
+| Tab | What it does |
+|---|---|
+| **Buy** | The plan's shopping list (excluding vendor reagents) and the app's bargains. *Search* → *Buy N* → the game reports the final price → *Confirm purchase* only if it stays within the **maximum price** computed by the app (+10 % over the planned cost; for bargains, the minimum discount you set). If the price rises above it, the purchase is cancelled. A **session spending limit** (the sum of the maximums) blocks any purchase beyond what was planned. |
+| **Sell** | Items in your bags that the app suggests selling (never reagents the plan will use; quantity capped at about a day and a half of sales, so you do not lose deposits). Price: one copper below the cheapest competitor, never below the **minimum** (75 % of market value, and never less than the vendor price) nor above the **maximum** (150 %). Shows the deposit; selectable duration (2, 8, 24 h). If the game asks for confirmation, *Confirm post* appears. |
+| **Undercut** | *Check all* searches every one of your active auctions (one click starts all the searches) and keeps only those with a cheaper competitor, largest gap first; *Cancel auction* takes one click per auction. The item comes back by mail and you repost it from *Sell*. |
+
+### With Auctionator
+
+If you use **Auctionator**, the addon hands it the app's lists and our panel stays closed (`/ac ah` reopens it and keeps it open).
+
+- In Auctionator's **Shopping** tab you will find **Azeroth Capital · Shopping** and **Azeroth Capital · Bargains**. Each line is an exact search with the **quantity** you are missing and the app's **maximum price**: Auctionator shows only the listings within that price, and pre-fills the quantity in the purchase window.
+- The lists are updated at login and when the auction house closes, never while it is open: Auctionator would immediately search a list that has just arrived and drop the search you are running.
+- Purchases made with Auctionator, or with the game's own window, go into the addon's log just like those made from the panel. They leave the list on your next visit and the app counts them at the next import.
+- Only its public API is used (`Auctionator.API.v1`: `ConvertToSearchString`, `CreateShoppingList`). Every call is guarded: if Auctionator changes, the game does not break and `/ac selftest` reports it.
+
+### Craft queue
+
+Next to the profession window, **Azeroth Capital — to craft** appears: the crafts from the production plan the app exported for that profession, most profitable first, with how many the reagents in your bags allow. Select a row and press **Craft N**: one click starts a batch. Crafted items are deducted from the plan. `/ac craft` shows or hides it.
+
+The panel only uses prices from the **same house** you are at: if you exported Alliance data and you are in Booty Bay (Blackwater), it refuses and asks you to export for that house.
+
+### Vendor, mail and bank
+
+Three helpers appear next to the game's windows, only when they are needed. Each one starts from your click.
+
+- **Vendor.** If the vendor sells reagents from the shopping list (vials, thread…), **Plan reagents** appears: each click buys the quantity needed, within the vendor's limit and your gold. Vendor purchases do not count against the auction budget.
+- **Mail.** **Collect all** takes the gold and items from system letters: sales, purchases, expired or cancelled auctions. Letters from players and COD letters stay where they are. It reads the invoices first, so the accounting misses nothing. A second click (**Stop**) stops collecting.
+- **Bank.** **Take from the bank** moves into your bags the stacks of reagents that the plan's crafts are missing.
+
+**Notices**: at login, if the app has flagged undercut auctions, an alert appears in the centre of the screen with a short sound, and the list is printed in chat (`/ac notices` to see it again). When you open the auction house, the panel opens on the tab that has something to do.
+
+## Commands
+
+| Command | Effect |
+|---|---|
+| `/ac` | help |
+| `/ac status` | what has been recorded and when, data received from the app |
+| `/ac price <link or ID>` | minimum, market value and sales/day from the app |
+| `/ac shop` | shopping list of the production plan, with how much you already have |
+| `/ac mark NAME [type]` | marks your position, e.g. `/ac mark Peacebloom [herb]` |
+| `/ac route [zone]` | shows the route: with TomTom every point, otherwise the map pin |
+| `/ac route next` / `clear` / `list` | next point, remove, list of routes |
+| `/ac ruleset auto\|normal\|pvp\|rp\|rp-pvp` | forces the ruleset if it is not detected |
+| `/ac tooltip` | prices in tooltips on/off |
+| `/ac ah` | auction house panel on/off (default: open, closed if Auctionator is installed) |
+| `/ac notices` | notices from the app's last export (undercut auctions…) |
+| `/ac sound` | alert sound on/off |
+| `/ac craft` | craft queue beside the profession window on/off |
+| `/ac lang it\|en\|auto` | addon language (automatic: the app's) |
+| `/ac nodes` | automatic recording of gathering nodes on/off (on by default: herbs, ore and fishing spots are marked on their own as you gather) |
+| `/ac selftest` | checks the game functions the addon uses; after `/reload` the result and the recorded errors appear in the app's Settings |
+
+Alias: `/azerothcapital`.
+
+## SavedVariables (`AzerothCapitalDB`, schema 2)
+
+File: `_forever_/WTF/Account/<ACCOUNT>/SavedVariables/AzerothCapital.lua` (one per game account; the app reads them all).
+
+```lua
+AzerothCapitalDB = {
+  schema = 2, addon = "0.2.0",
+  client = { interface = 16001, build = "1.60.1", locale = "itIT", region = "eu" },
+  settings = { ruleset = "auto", tooltip = true, auctionPanel = nil, alertSound = true, craftPanel = true },
+  characters = {
+    ["Player-…"] = {
+      guid, name, surname, faction, race, class, level, money, region, ruleset, updated,
+      seen = { bags = <unix>, bank = <unix>, mail = …, auctions = …, recipes = …, … },
+      bags     = { { i = itemID, n = qty, b = true|nil (bound), v = "b:…"|nil (variant) }, … },
+      bank     = { … }, mail = { … }, equipped = { … },
+      auctions = { { i, n, p = unit price, t = seconds left, h = "neutral"|nil }, … },
+      professions = { { name, rank, max }, … },
+      recipes  = { [recipeID] = true, … },
+      cooldowns = { [recipeID] = <unix: ready at>, … },
+      moneyLog = { { <unix>, copper }, … },  -- max 300
+      currencies  = { { id = 3402, name, n }, … },
+      reputations = { { id = 2586|2587, name, reaction, value, max }, … },
+      invoices = { { kind = "sale"|"purchase", item, n, amount, cut, who, at }, … },  -- max 1000
+    },
+  },
+  schematics = { [recipeID] = { name, prof, out = itemID, min, max, r = { { itemID, qty }, … } } },
+  points = { { id, zone, map = uiMapID, x, y (0–100), name, kind, at, by = guid }, … },  -- max 2000
+  items = { [itemID] = { s = vendor sell price, r = required level, c = class, u = subclass, q, st = stack size, b = binding, t }, … },  -- max 20 000
+  merchants = { [npcID] = { name, at, faction, items = { { i, n = stack, p = price in copper, a = available, f = Favor }, … } }, … },  -- max 300
+}
+```
+
+- **Variants**: key `b:<sorted bonus ids>` taken from the item link, the same key the engine uses for Blizzard auctions. Base market prices are never applied to variants.
+- **Invoices**: the time is estimated from the days left before the mail expires (30 days) and rounded to the hour, so that the same invoice read again gets the same key (deduplicated both in the addon and in the database).
+
+## Data from the app (`Data/AppData.lua`)
+
+Generated by the app (*Export to the addon*) and loaded at login or on `/reload`. It contains only literals, with every string escaped.
+
+```lua
+AzerothCapitalAppData = {
+  version = 2, generated = <unix>, market = "eu/normal/alliance", attribution = "Data by Umbral Market",
+  prices   = { [itemID] = { minBuyout, marketValue, soldPerDay×10 (-1 if unknown) }, … },  -- max 20 000 items
+  shopping = { { i, n, cost, max = maximum unit price, vendor, name }, … },
+  deals    = { { i, n, max, sell = expected resale price, name }, … },
+  posts    = { { i, n, min, normal, max, name }, … },
+  crafts   = { { spell, n, profit, name }, … },
+  routes   = { { zone, map, points = { { x, y, name }, … } }, … },
+  notices  = { { kind = "undercut", i = itemID, text }, … },
+}
+```
+
+API for other addons: `AzerothCapitalAPI.GetPrice(itemID)` → `minBuyout, marketValue, soldPerDay` in copper (`nil` if unknown).
+
+## Tests
+
+```bash
+cd addon/tests && lua5.1 test_addon.lua && lua5.1 test_auction.lua
+```
+
+The suite simulates the client APIs (bags, bank, professions, mail, auctions, map, tooltips, TomTom, and auction house search, purchase, posting and cancelling) and checks more than 100 behaviours. The simulator fails any restricted call made outside a click, as well as a second call within the same click. It also writes `out/AzerothCapital.lua` in the game's format; that file must match `fixtures/addon_harness_output.lua`, which the Rust engine reads in its tests. `test_appdata.lua` loads an `AppData.lua` generated by the engine into an empty Lua environment.
+
+## Blizzard policy
+
+The addon is free, with its source code visible, and has no ads or donation requests in game. It automates nothing: every auction action is your click, one per click, and no loop or timer runs restricted actions.
