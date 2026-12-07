@@ -18,8 +18,8 @@ mkdir -p "$OUT"
 defaults write com.apple.dock autohide -bool true 2>/dev/null && killall Dock 2>/dev/null || true
 
 capture() { # theme page [crafting tab]
-  local theme=$1 page=$2 tab=${3:-lab} file="$OUT/$2-$1.png"
-  [[ "$tab" != "lab" ]] && file="$OUT/$2-$tab-$1.png"
+  local theme=$1 page=$2 tab=${3:-planner} file="$OUT/$2-$1.png"
+  [[ "$tab" != "planner" ]] && file="$OUT/$2-$tab-$1.png"
   pkill -x AzerothCapital 2>/dev/null || true
   sleep 1
   open -n "$APP" --args -AppleLanguages "(en)" -AzerothCapitalDemo YES -AzerothCapitalPage "$page" -AzerothCapitalItem 900004 \
@@ -40,13 +40,14 @@ capture() { # theme page [crafting tab]
   fi
 }
 
-for page in dashboard market demand crafting trading portfolio accounting maps settings; do
+for page in today dashboard market demand crafting trading portfolio accounting maps settings; do
   capture dark "$page"
 done
-for page in dashboard market trading settings; do
+for page in today dashboard market trading settings; do
   capture light "$page"
 done
 capture dark crafting stock
+capture dark crafting lab
 capture light demand
 pkill -x AzerothCapital 2>/dev/null || true
 ls -la "$OUT"

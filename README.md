@@ -29,6 +29,9 @@
 
 The app and the addon speak English and Italian. The app follows your system language (you can change it in Settings); the addon uses the app's language, or the game's (`/ac lang` to choose).
 
+### Today
+The app opens on **Today**: what to do now to make gold, in plain words. *Your cycle*: what to buy (and where in game), what to craft, what to sell, with the expected profit and the gold to spend; then today's best bargains, what to do with your stock, and the next event. Each block opens its detail. The sidebar keeps the everyday pages on top (Today, Production, Market, Character) and the analysis under *More*.
+
 ### Market and forecasts
 - **Prices from your auction house** (Alliance, Horde, Blackwater): from **Umbral Market** with no keys, or from the **official Blizzard API** with your own credentials. In the second case the app computes the statistics itself and **derives real sales** by comparing the hourly scans.
 - **Robust market value and liquidity** for every item: sales per day, days of supply, liquidity grade. Plus the 24-hour **market trend** with a weighted index.
@@ -43,9 +46,9 @@ The app and the addon speak English and Italian. The app follows your system lan
   - which materials will be needed two weeks from now.
 
 ### Production
-- **Crafting Lab**: the real profit of every recipe, counting the auction house cut, the expected deposit, the chance of selling and cooldowns.
-- **Planner**: uses your stock first, then builds the shopping list with the most to pay for each reagent; each line says which crafts it is for. The plan is laid out in three steps, *The cycle: buy, craft, sell*, with where each one happens in the game.
-- **Your stock**: for every material in the bags, banks and mail of *all* your characters, it tells you what to do with it:
+- **Production → All recipes**: the real profit of every recipe, counting the auction house cut, the expected deposit, the chance of selling and cooldowns.
+- **Production → Plan**: uses your stock first, then builds the shopping list with the most to pay for each reagent; each line says which crafts it is for. The plan is laid out in three steps, *The cycle: buy, craft, sell*, with where each one happens in the game.
+- **Production → Your stock**: for every material in the bags, banks and mail of *all* your characters, it tells you what to do with it:
   - craft it, with which character and how much more it earns than selling it;
   - sell it;
   - sell it to a vendor;
@@ -147,7 +150,7 @@ A step-by-step guide to your first run, from the download to the auction house p
 
 1. Choose language, region, ruleset and faction, and accept the notes on the data sources.
 2. **Prices**: they work right away with Umbral Market. For the Blizzard API, create a free client at [develop.battle.net](https://develop.battle.net/access/clients) and paste the Client ID and Client Secret in Settings: they stay in the Keychain.
-3. **Addon**: follow the *First steps* panel on the Dashboard. Choose the `_forever_` folder and install the addon. In game, enable "Azeroth Capital", open your bank, mailbox and professions, then `/reload`.
+3. **Addon**: follow the *To start* panel on Today. Choose the `_forever_` folder and install the addon. In game, enable "Azeroth Capital", open your bank, mailbox and professions, then `/reload`.
 4. From here on everything is automatic: the app imports every game save and prepares prices and lists for the addon. In game, `/reload` is all it takes.
 5. **Updates**: Settings → *Version and updates* → *Copy*, then paste the command into Terminal. You need GitHub CLI, once.
 

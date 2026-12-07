@@ -486,7 +486,7 @@ struct DashboardView: View {
 
 /// One line of the First steps checklist: a tick when done, otherwise what
 /// to do and its button.
-private struct SetupStep<Action: View>: View {
+struct SetupStep<Action: View>: View {
     let done: Bool
     let title: String
     let detail: String

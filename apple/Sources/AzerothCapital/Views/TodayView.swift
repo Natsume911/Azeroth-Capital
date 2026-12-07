@@ -1,0 +1,273 @@
+import SwiftUI
+import CapitalCore
+
+/// The home page: what to do now to make gold, in the order of the game's
+/// cycle (buy, craft, sell) and in plain words, as the addon's Next step
+/// panel says it in game. Every block links to its detail page.
+struct TodayView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var plan: Plan?
+    @State private var stock: [StockAdviceInfo] = []
+    @State private var deals: CapitalCore.TradingView?
+    @State private var events: [GameEventInfo] = []
+    @State private var gold: GoldTodayInfo?
+    @State private var loaded = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.gap) {
+                header
+                if !ready { setup }
+                cyclePanel
+                HStack(alignment: .top, spacing: Theme.gap) {
+                    dealsPanel
+                    stockPanel
+                }
+                if let e = events.first(where: { $0.kind == "raid" }) { eventPanel(e) }
+                Text(L("Per l'analisi completa del mercato: Mercato e, sotto Altro, Panoramica, Domanda e Occasioni.",
+                       "For the full market analysis: Market and, under More, Overview, Demand and Bargains."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(Theme.page)
+        }
+        .task(id: "\(model.revision)|\(model.market.house)") { await load() }
+    }
+
+    private func load() async {
+        let market = model.market
+        let character = model.craftingCharacter
+        let dayStart = Int64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)
+        plan = await model.call { try $0.productionPlan(market: market, characterId: character, budget: nil, includeBank: true) }
+        stock = await model.call { try $0.stockAdvice(market: market) } ?? []
+        deals = await model.call { try $0.trading(market: market, budget: nil) }
+        events = await model.call { try $0.upcomingEvents(market: market) } ?? []
+        gold = await model.call { try $0.goldToday(dayStart: dayStart) }
+        loaded = true
+    }
+
+    // ------------------------------------------------------------- header
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(L("Cosa fare oggi", "What to do today")).font(.title2.weight(.semibold))
+                Text(L("Il giro che fa oro: compra i materiali, crea, vendi. In gioco lo stesso elenco è nel riquadro Prossimo passo, e un tasto fa ogni passo.",
+                       "The cycle that makes gold: buy the materials, craft, sell. In game the same list is in the Next step panel, and one key does each step."))
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            if let g = gold, g.characters > 0 {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(L("Oro oggi", "Gold today")).font(.caption).foregroundStyle(.secondary)
+                    Text((g.change >= 0 ? "+" : "−") + Fmt.money(abs(g.change))).font(.title3.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(g.change >= 0 ? Color.profit : Color.loss)
+                }
+            }
+        }
+    }
+
+    // -------------------------------------------------------------- setup
+
+    /// Ready when prices are in, the addon is installed and the game has
+    /// been read once.
+    private var ready: Bool {
+        (model.dashboard?.quoteCount ?? 0) > 0 && model.addonStatus == "current" && model.lastGameSync != nil || model.demoMode
+    }
+
+    private var setup: some View {
+        Panel(title: L("Per iniziare", "To start")) {
+            VStack(alignment: .leading, spacing: 10) {
+                SetupStep(done: (model.dashboard?.quoteCount ?? 0) > 0, title: L("Prezzi del mercato scaricati", "Market prices downloaded"),
+                          detail: L("Premi Aggiorna (⌘R).", "Press Refresh (⌘R).")) {
+                    Button(L("Aggiorna", "Refresh")) { Task { await model.refresh(force: true) } }
+                }
+                SetupStep(done: model.addonStatus == "current", title: L("Addon installato", "Addon installed"),
+                          detail: L("Scegli la cartella _forever_ del gioco e installa; poi attivalo in AddOns nella schermata dei personaggi.", "Choose the game's _forever_ folder and install; then enable it under AddOns on the character screen.")) {
+                    if model.wowFolder == nil {
+                        Button(L("Scegli…", "Choose…")) { model.chooseGameFolder() }
+                    } else {
+                        Button(L("Installa", "Install")) { Task { await model.installAddon() } }
+                    }
+                }
+                SetupStep(done: model.lastGameSync != nil, title: L("Il gioco letto una volta", "The game read once"),
+                          detail: L("Entra con un personaggio, apri banca, posta e professioni, poi scrivi /reload: l'app legge tutto da sola.", "Log in with a character, open the bank, mailbox and professions, then type /reload: the app reads everything by itself.")) {
+                    EmptyView()
+                }
+            }
+        }
+        .card()
+    }
+
+    // -------------------------------------------------------------- cycle
+
+    private var cyclePanel: some View {
+        Panel(title: L("Il tuo giro", "Your cycle"), trailing: AnyView(
+            Button(L("Apri il piano", "Open the plan")) { model.openProduction("planner") }.buttonStyle(GoldLink())
+        )) {
+            if let p = plan, !p.crafts.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(alignment: .firstTextBaseline, spacing: 18) {
+                        figure(L("Guadagno atteso", "Expected profit"), Fmt.money(p.expectedProfit), Color.profit)
+                        figure(L("Da spendere", "To spend"), Fmt.money(p.cashNeeded), Color.primary)
+                        if let who = p.characterName { figure(L("Per", "For"), who, Color.primary) }
+                    }
+                    step(1, L("Compra", "Buy"), buyText(p), L("In gioco: il tasto Prossimo passo all'asta, o la lista di Auctionator «Azeroth Capital · Spesa».", "In game: the Next step key at the auction house, or Auctionator's list “Azeroth Capital · Shopping”."))
+                    step(2, L("Crea", "Craft"), craftText(p), L("In gioco: alla finestra della professione, un lotto per pressione.", "In game: at the profession window, one batch per press."))
+                    step(3, L("Vendi", "Sell"), sellText(p), L("In gioco: pannello d'asta, scheda Vendi, al prezzo dell'app.", "In game: auction panel, Sell tab, at the app's price."))
+                }
+            } else if let p = plan {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(L("Nessun craft conviene adesso.", "No craft pays right now.")).font(.callout.weight(.medium))
+                    ForEach(p.notes.prefix(3), id: \.self) { Text("· " + $0).font(.caption).foregroundStyle(.secondary) }
+                    Text(L("Guarda le occasioni e le tue scorte qui sotto: spesso rendono di più.", "Look at the bargains and your stock below: they often pay more."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            } else if loaded {
+                Text(L("Il piano ha bisogno dei prezzi del mercato e delle ricette dei tuoi personaggi.", "The plan needs market prices and your characters' recipes."))
+                    .font(.callout).foregroundStyle(.secondary)
+            } else {
+                ProgressView()
+            }
+        }
+        .card()
+    }
+
+    private func figure(_ title: String, _ value: String, _ tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.title3.monospacedDigit().weight(.semibold)).foregroundStyle(tint)
+        }
+    }
+
+    private func step(_ n: Int, _ title: String, _ text: String, _ where_: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text("\(n)").font(.headline.monospacedDigit()).foregroundStyle(Color.gold)
+                .frame(width: 26, height: 26).background(Color.gold.opacity(0.14), in: Circle())
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.headline)
+                Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(where_).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func buyText(_ p: Plan) -> String {
+        let auction = p.shopping.filter { !$0.fromVendor }
+        let vendor = p.shopping.filter { $0.fromVendor }
+        if auction.isEmpty && vendor.isEmpty {
+            return L("Niente da comprare: i materiali li hai già.", "Nothing to buy: you already have the materials.")
+        }
+        let names = auction.prefix(3).map { "\($0.quantity)× \($0.name)" }.joined(separator: ", ")
+        var s = L("\(auction.count) materiali all'asta", "\(auction.count) materials at the auction house")
+        if !names.isEmpty { s += " (" + names + (auction.count > 3 ? L(" e altri", " and more") : "") + ")" }
+        if !vendor.isEmpty { s += L(", \(vendor.count) dal mercante", ", \(vendor.count) from a merchant") }
+        return s + "."
+    }
+
+    private func craftText(_ p: Plan) -> String {
+        let top = p.crafts.sorted { $0.expectedProfit > $1.expectedProfit }.prefix(3)
+        let names = top.map { "\($0.crafts)× \($0.name) (+\(Fmt.money($0.expectedProfit)))" }.joined(separator: ", ")
+        let more = p.crafts.count > 3 ? L(" e altri \(p.crafts.count - 3)", " and \(p.crafts.count - 3) more") : ""
+        return names + more + "."
+    }
+
+    private func sellText(_ p: Plan) -> String {
+        let units = p.crafts.reduce(0.0) { $0 + $1.units }
+        return L("Metti all'asta i \(Fmt.number(units, digits: 0)) prodotti, mai sotto il minimo che il pannello mostra: copre costo, commissione e deposito.",
+                 "Post the \(Fmt.number(units, digits: 0)) products, never below the floor the panel shows: it covers cost, cut and deposit.")
+    }
+
+    // ------------------------------------------------------------ bargains
+
+    private var dealsPanel: some View {
+        Panel(title: L("Occasioni di oggi", "Today's bargains"), trailing: AnyView(
+            Button(L("Tutte", "All")) { model.go(to: .trading) }.buttonStyle(GoldLink())
+        )) {
+            let vendor = (deals?.vendorFlips ?? []).prefix(2)
+            let flips = (deals?.flips ?? []).prefix(3 - vendor.count)
+            if vendor.isEmpty && flips.isEmpty {
+                Text(loaded ? L("Nessuna occasione sicura adesso.", "No safe bargain right now.") : "…")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(vendor), id: \.itemId) { v in
+                        line(v.itemId, v.name, L("Compra \(v.quantity) a ≤ \(Fmt.money(v.maxUnit)) e vendili al mercante.", "Buy \(v.quantity) at ≤ \(Fmt.money(v.maxUnit)) and sell them to a vendor."), v.profit)
+                    }
+                    ForEach(Array(flips), id: \.itemId) { f in
+                        line(f.itemId, f.name, L("Compra \(f.quantity) a \(Fmt.money(f.buyUnit)), rivendi a \(Fmt.money(f.sellUnit)).", "Buy \(f.quantity) at \(Fmt.money(f.buyUnit)), resell at \(Fmt.money(f.sellUnit))."), f.totalProfit)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .card()
+    }
+
+    private func line(_ id: UInt32, _ name: String, _ text: String, _ profit: Int64) -> some View {
+        Button { model.openItem(id) } label: {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(.callout.weight(.medium)).lineLimit(1)
+                    Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Text("+" + Fmt.money(profit)).font(.callout.monospacedDigit()).foregroundStyle(Color.profit)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // ---------------------------------------------------------------- stock
+
+    private var stockPanel: some View {
+        Panel(title: L("Le tue scorte", "Your stock"), trailing: AnyView(
+            Button(L("Tutte", "All")) { model.openProduction("stock") }.buttonStyle(GoldLink())
+        )) {
+            let useful = stock.filter { $0.action != "keep" }.prefix(3)
+            if useful.isEmpty {
+                Text(loaded ? L("Niente da fare con quello che hai in borsa, banca e posta.", "Nothing to do with what is in your bags, bank and mail.") : "…")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(useful), id: \.itemId) { a in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Chip(text: Fmt.stockAction(a.action), color: Fmt.stockColor(a.action))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(a.quantity)× \(a.name)").font(.callout.weight(.medium)).lineLimit(1)
+                                Text(StockAdviceView.detail(a)).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .card()
+    }
+
+    // ---------------------------------------------------------------- event
+
+    private func eventPanel(_ e: GameEventInfo) -> some View {
+        Panel(title: L("Prossimo evento", "Next event"), trailing: AnyView(
+            Button(L("Dettagli", "Details")) { model.go(to: .dashboard) }.buttonStyle(GoldLink())
+        )) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline) {
+                    Image(systemName: "flag.2.crossed.fill").foregroundStyle(Color.gold)
+                    Text(e.title).font(.callout.weight(.semibold))
+                    Spacer()
+                    Text(DashboardView.countdown(e.startsAt)).font(.callout.monospacedDigit()).foregroundStyle(Color.gold)
+                }
+                let up = e.items.filter { $0.expect == "up" && $0.itemId != nil }.prefix(4).map(\.name)
+                if !up.isEmpty {
+                    Text(L("Domanda in salita per: ", "Demand rising for: ") + up.joined(separator: ", ") + ".")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if let m = DashboardView.measured(e) { Text(m).font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+        .card()
+    }
+}

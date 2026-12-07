@@ -49,14 +49,12 @@ struct RootView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $model.page) {
-                Section(L("Mercato", "Market")) {
-                    row(.dashboard); row(.market); row(.demand); row(.trading)
+                // What a player uses every session first; analysis below.
+                Section {
+                    row(.today); row(.crafting); row(.market); row(.character)
                 }
-                Section(L("Produzione", "Production")) {
-                    row(.crafting); row(.maps)
-                }
-                Section(L("Patrimonio", "Wealth")) {
-                    row(.character); row(.portfolio); row(.accounting)
+                Section(L("Altro", "More")) {
+                    row(.dashboard); row(.trading); row(.demand); row(.portfolio); row(.accounting); row(.maps)
                 }
                 Section {
                     row(.settings)
@@ -77,7 +75,8 @@ struct RootView: View {
                 EconomyBanner()
                 RestartBanner()
                 Group {
-                    switch model.page ?? .dashboard {
+                    switch model.page ?? .today {
+                    case .today: TodayView()
                     case .dashboard: DashboardView()
                     case .market: MarketView()
                     case .demand: DemandView()
@@ -95,7 +94,7 @@ struct RootView: View {
                 StatusBar()
             }
             .background(Color.canvas)
-            .navigationTitle((model.page ?? .dashboard).title)
+            .navigationTitle((model.page ?? .today).title)
             .navigationSubtitle(Fmt.market(model.market))
             .toolbar { toolbarContent }
         }

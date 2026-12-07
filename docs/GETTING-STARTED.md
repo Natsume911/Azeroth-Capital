@@ -27,11 +27,11 @@ If macOS asks for access to the **Keychain**, choose **Always Allow**. With this
 
 1. On the welcome screen, choose language, region, ruleset and faction (your auction house), then accept the note on data sources.
 2. Press **Refresh** (⌘R). Prices come from Umbral Market, no keys needed.
-3. Check the Dashboard, **Market** (select an item: the panel on the right opens) and **Demand**.
+3. The app opens on **Today**: what to buy, craft and sell, today's bargains and your stock. **Market** has every item (select one: its detail opens on the right).
 
 ## 4. Addon
 
-The **First steps** panel on the Dashboard follows these steps and has a button for each one.
+The **To start** panel on Today follows these steps and has a button for each one.
 
 1. **Choose…** and select the `_forever_` folder, usually `/Applications/World of Warcraft/_forever_`.
 2. Press **Install**.
@@ -50,10 +50,9 @@ You will find it under **Settings → World of Warcraft**, with the time of the 
 
 1. After the `/reload` in step 4, "Synced with the game" appears in the bar at the bottom of the app.
 2. Check:
-   - **Dashboard**: gold, characters, cooldowns;
-   - **Portfolio**: items and auctions;
-   - **Crafting Lab**: the recipes you know and the **Your stock** tab;
-   - **Accounting**: auction sales from the mail.
+   - **Today**: your cycle (buy, craft, sell) and your stock;
+   - **Production**: the plan, your stock and every recipe you know;
+   - under **More**: **Overview** (gold, characters, cooldowns, events), **Portfolio** (items and auctions), **Accounting** (auction sales from the mail).
 
 ## 6. From the app to the game
 

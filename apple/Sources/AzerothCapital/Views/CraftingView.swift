@@ -9,18 +9,21 @@ struct CraftingView: View {
     @State private var profession = ""
     @State private var knownOnly = true
     @State private var selection: UInt32?
-    @State private var tab = UserDefaults.standard.string(forKey: "AzerothCapitalCraftingTab") ?? "lab"
+    @State private var tab = UserDefaults.standard.string(forKey: "AzerothCapitalCraftingTab") ?? "planner"
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
+                // The plan first: what to buy, craft and sell; then what to do
+                // with what you own; every recipe last.
                 Picker("", selection: $tab) {
-                    Text(L("Laboratorio", "Lab")).tag("lab")
-                    Text(L("Pianificatore", "Planner")).tag("planner")
+                    Text(L("Piano", "Plan")).tag("planner")
                     Text(L("Le tue scorte", "Your stock")).tag("stock")
+                    Text(L("Tutte le ricette", "All recipes")).tag("lab")
                 }
                 .pickerStyle(.segmented)
                 .fixedSize()
+                .onChange(of: tab) { UserDefaults.standard.set(tab, forKey: "AzerothCapitalCraftingTab") }
                 Spacer()
                 CharacterPicker(selection: $model.craftingCharacter)
             }
@@ -377,8 +380,8 @@ struct StockAdviceView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            Text(L("Somma le scorte di tutti i personaggi di questa casa d'aste. Un craft è consigliato solo se rende almeno 50 argento e il 3% più che vendere i materiali, entro due giorni di vendite (un'asta lunga) e i cooldown. I craft condividono i reagenti: per un piano completo usa il Pianificatore.",
-                   "Adds up the stock of every character of this auction house. A craft is advised only when it beats selling the materials by at least 50 silver and 3%, within two days of sales (one long auction) and cooldowns. Crafts share reagents: for a complete plan use the Planner."))
+            Text(L("Somma le scorte di tutti i personaggi di questa casa d'aste. Un craft è consigliato solo se rende almeno 50 argento e il 3% più che vendere i materiali, entro due giorni di vendite (un'asta lunga) e i cooldown. I craft condividono i reagenti: per un piano completo usa la scheda Piano.",
+                   "Adds up the stock of every character of this auction house. A craft is advised only when it beats selling the materials by at least 50 silver and 3%, within two days of sales (one long auction) and cooldowns. Crafts share reagents: for a complete plan use the Plan tab."))
                 .font(.caption2).foregroundStyle(.secondary).padding(8).frame(maxWidth: .infinity).background(.bar)
         }
         .task(id: "\(model.revision)|\(model.market.house)") {

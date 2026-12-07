@@ -32,18 +32,19 @@ final class EngineClient: @unchecked Sendable {
 }
 
 enum Page: String, CaseIterable, Identifiable, Hashable {
-    case dashboard, market, demand, crafting, trading, character, portfolio, accounting, maps, settings
+    case today, dashboard, market, demand, crafting, trading, character, portfolio, accounting, maps, settings
     /// The page itself, so list rows are tagged with the same type as the
     /// sidebar selection.
     var id: Page { self }
 
     var title: String {
         switch self {
-        case .dashboard: return L("Dashboard", "Dashboard")
+        case .today: return L("Oggi", "Today")
+        case .dashboard: return L("Panoramica", "Overview")
         case .market: return L("Mercato", "Market")
         case .demand: return L("Domanda", "Demand")
-        case .crafting: return L("Crafting Lab", "Crafting Lab")
-        case .trading: return L("Trading Desk", "Trading Desk")
+        case .crafting: return L("Produzione", "Production")
+        case .trading: return L("Occasioni", "Bargains")
         case .character: return L("Personaggio", "Character")
         case .portfolio: return L("Patrimonio", "Portfolio")
         case .accounting: return L("Contabilità", "Accounting")
@@ -54,6 +55,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
 
     var icon: String {
         switch self {
+        case .today: return "checklist"
         case .dashboard: return "gauge.with.dots.needle.67percent"
         case .market: return "chart.line.uptrend.xyaxis"
         case .demand: return "chart.bar.xaxis"
@@ -72,7 +74,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
 final class AppModel: ObservableObject {
     /// The page shown. A page chosen in the sidebar starts afresh; one
     /// reached through a link (`go(to:)`) can go back.
-    @Published var page: Page? = .dashboard {
+    @Published var page: Page? = .today {
         didSet { if !following, oldValue != page { backStack.removeAll() } }
     }
     /// Pages left through a link, the latest last: the toolbar's Back.
@@ -96,7 +98,7 @@ final class AppModel: ObservableObject {
     /// The search the market page opens with (an item's id, from a link
     /// elsewhere): the table shows that item, not the whole market.
     @Published var marketQuery: String?
-    /// The character the Crafting Lab shows (nil: every character).
+    /// The character the Production page shows (nil: every character).
     @Published var craftingCharacter: String?
     /// The character the Character page shows (nil: the one played last).
     @Published var sheetCharacter: String?
@@ -289,6 +291,12 @@ final class AppModel: ObservableObject {
         following = true
         page = previous
         following = false
+    }
+
+    /// The Production page on one of its tabs (`planner`, `stock`, `lab`).
+    func openProduction(_ tab: String) {
+        UserDefaults.standard.set(tab, forKey: "AzerothCapitalCraftingTab")
+        go(to: .crafting)
     }
 
     /// The market page on one item: the table filtered to it, its detail open.
@@ -577,7 +585,7 @@ final class AppModel: ObservableObject {
         await refresh(force: false)
     }
 
-    /// Opens the Crafting Lab on one character, in its faction's house.
+    /// Opens the Production page on one character, in its faction's house.
     func openCrafting(characterId: String, faction: String) {
         craftingCharacter = characterId
         go(to: .crafting)

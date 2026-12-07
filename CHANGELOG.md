@@ -5,6 +5,11 @@ The addon's section is also its release notes on CurseForge.
 
 ## 0.3.2
 
+### Easier to use
+- **Today**, the new home page: what to do now to make gold, in plain words. *Your cycle* lists what to buy (and where in game), what to craft and what to sell, with the expected profit and the gold to spend; then today's best bargains, what to do with your stock and the next event. Each block opens its detail.
+- **A shorter sidebar with plain names**: Today, Production, Market and Character on top; Overview (the former Dashboard), Bargains (the former Trading Desk), Demand, Portfolio, Accounting and Maps under *More*.
+- **Production** (the former Crafting Lab) opens on the **Plan**, then *Your stock*, then *All recipes*, and remembers the tab you chose.
+
 ### Addon
 - **Next step panel**: a small panel, movable, that says what to do now in the plan's cycle: materials still to buy (and the most they cost, with the Auctionator list or the addon's panel), merchant reagents, mail to collect, the best craft your bags allow now, the items to post, and the next event; its title shows the gold the session made. `/ac hud` shows or hides it.
 - **One key for the next step** (Options → Keybindings → AddOns → Azeroth Capital): each press does one action where you are. At the auction house: search, buy a whole shopping line within its ceiling, confirm; the next line is then searched by itself, so the plan takes about two presses per material (next to Auctionator, the first press opens the addon's panel on the shopping list). At the profession window: the next planned craft the bags allow, the whole batch. At the mailbox, merchant and bank: their errand. Macro: `/click AzerothCapitalNextButton`. Nothing in combat, nothing on its own.
