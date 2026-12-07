@@ -37,11 +37,11 @@ struct TodayView: View {
         let market = model.market
         let character = model.craftingCharacter
         let dayStart = Int64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)
-        plan = await model.call { try $0.productionPlan(market: market, characterId: character, budget: nil, includeBank: true) }
-        stock = await model.call { try $0.stockAdvice(market: market) } ?? []
-        deals = await model.call { try $0.trading(market: market, budget: nil) }
-        events = await model.call { try $0.upcomingEvents(market: market) } ?? []
-        gold = await model.call { try $0.goldToday(dayStart: dayStart) }
+        plan = await model.quietCall { try $0.productionPlan(market: market, characterId: character, budget: nil, includeBank: true) }
+        stock = await model.quietCall { try $0.stockAdvice(market: market) } ?? []
+        deals = await model.quietCall { try $0.trading(market: market, budget: nil) }
+        events = await model.quietCall { try $0.upcomingEvents(market: market) } ?? []
+        gold = await model.quietCall { try $0.goldToday(dayStart: dayStart) }
         loaded = true
     }
 

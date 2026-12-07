@@ -140,7 +140,7 @@ final class AppModel: ObservableObject {
         do {
             client = try EngineClient(databaseURL: Self.databaseURL(demo: false))
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = readableError(error)
             return
         }
         // Launch options for demos and screenshots (passed as
@@ -189,7 +189,7 @@ final class AppModel: ObservableObject {
             Lang.current = s.language
             market = MarketId(region: s.region, ruleset: s.ruleset, house: s.house)
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = readableError(error)
         }
     }
 
@@ -201,7 +201,7 @@ final class AppModel: ObservableObject {
             revision += 1
             scheduleTimer()
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = readableError(error)
         }
     }
 
@@ -251,7 +251,7 @@ final class AppModel: ObservableObject {
             await pushAlerts()
             errorMessage = nil
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = readableError(error)
             status = L("Aggiornamento non riuscito.", "Refresh failed.")
         }
         await reload()
@@ -270,7 +270,7 @@ final class AppModel: ObservableObject {
             dashboard = d
             notify(d.alerts)
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = readableError(error)
         }
         playedMarket = (try? await client.run { try $0.lastPlayedMarket() }) ?? nil
         revision += 1
@@ -311,9 +311,17 @@ final class AppModel: ObservableObject {
         do {
             return try await client.run(work)
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = readableError(error)
             return nil
         }
+    }
+
+    /// As `call`, without an alert: for pages that load in the background
+    /// and say in place what is missing (the home page at launch, before
+    /// the market has prices).
+    func quietCall<T>(_ work: @escaping (AzerothEngine) throws -> T) async -> T? {
+        guard let client else { return nil }
+        return try? await client.run(work)
     }
 
     // ---------------------------------------------------------- game folder
@@ -381,7 +389,7 @@ final class AppModel: ObservableObject {
                 : L("Addon aggiornato alla versione dell'app. Fai /reload in gioco.", "Addon updated to the app's version. /reload in game.")
             if !quiet { await exportAddonData(quiet: true) }
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = readableError(error)
         }
     }
 
@@ -481,7 +489,7 @@ final class AppModel: ObservableObject {
             await reload()
             status = on ? L("Demo: mercato fittizio, oggetti inventati.", "Demo: fictional market, invented items.") : L("Dati reali.", "Real data.")
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = readableError(error)
         }
     }
 
@@ -535,7 +543,7 @@ final class AppModel: ObservableObject {
             status = L("Messaggio di prova inviato.", "Test message sent.")
             errorMessage = nil
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = readableError(error)
         }
     }
 
@@ -568,7 +576,7 @@ final class AppModel: ObservableObject {
             )
             errorMessage = nil
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = readableError(error)
             status = L("Collegamento non completato.", "Link not completed.")
         }
         await reload()
@@ -619,7 +627,7 @@ final class AppModel: ObservableObject {
             }
             errorMessage = nil
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = readableError(error)
         }
         await reload()
     }
@@ -642,4 +650,16 @@ final class AppModel: ObservableObject {
         }
         fresh.forEach { notifiedAlerts.insert($0.id) }
     }
+}
+
+/// The message of an error as the engine wrote it for the user. Engine
+/// errors describe themselves as `CapitalCore.CapitalError.Invalid(message:
+/// "…")`: only the message is kept.
+func readableError(_ error: Error) -> String {
+    let text = error.localizedDescription
+    if let start = text.range(of: "(message: \""), text.hasSuffix("\")"), start.upperBound <= text.index(text.endIndex, offsetBy: -2) {
+        let inner = String(text[start.upperBound..<text.index(text.endIndex, offsetBy: -2)])
+        return inner.replacingOccurrences(of: "\\\"", with: "\"").replacingOccurrences(of: "\\n", with: "\n")
+    }
+    return text
 }

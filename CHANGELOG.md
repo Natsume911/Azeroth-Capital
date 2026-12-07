@@ -8,6 +8,7 @@ The addon's section is also its release notes on CurseForge.
 ### Easier to use
 - **Today**, the new home page: what to do now to make gold, in plain words. *Your cycle* lists what to buy (and where in game), what to craft and what to sell, with the expected profit and the gold to spend; then today's best bargains, what to do with your stock and the next event. Each block opens its detail.
 - **A shorter sidebar with plain names**: Today, Production, Market and Character on top; Overview (the former Dashboard), Bargains (the former Trading Desk), Demand, Portfolio, Accounting and Maps under *More*.
+- Error messages read as sentences (no more *CapitalCore.CapitalError.Invalid(…)*), and Today never pops one up at launch: it says in place what is missing.
 - **Bargains** says in one sentence what each tab is for, starts with the sure profit (*Resell to a vendor*), and speaks plainly (*Usual price*, *Return*).
 - **Production** (the former Crafting Lab) opens on the **Plan**, then *Your stock*, then *All recipes*, and remembers the tab you chose.
 
