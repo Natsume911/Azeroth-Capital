@@ -240,8 +240,8 @@ def index(t, prefix):
 </section>
 <section class="shot">
   <picture>
-    <source media="(prefers-color-scheme: light)" srcset="{prefix}assets/shot-dashboard-light.jpg">
-    <img src="{prefix}assets/shot-dashboard-dark.jpg" alt="Dashboard" loading="lazy">
+    <source media="(prefers-color-scheme: light)" srcset="{prefix}assets/shot-today-light.jpg">
+    <img src="{prefix}assets/shot-today-dark.jpg" alt="Today" loading="lazy">
   </picture>
 </section>
 <section id="features" class="features">

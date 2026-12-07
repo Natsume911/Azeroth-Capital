@@ -16,8 +16,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/dashboard-light.jpg">
-    <img src="docs/screenshots/dashboard-dark.jpg" width="900" alt="The Azeroth Capital dashboard">
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/today-light.jpg">
+    <img src="docs/screenshots/today-dark.jpg" width="900" alt="Azeroth Capital: what to do today">
   </picture>
 </p>
 
@@ -103,7 +103,7 @@ The app opens on **Today**: what to do now to make gold, in plain words. *Your c
 |---|---|
 | ![Market](docs/screenshots/market-dark.jpg) | ![Demand](docs/screenshots/demand-light.jpg) |
 | **Your stock** | **Portfolio and auctions** |
-| ![Your stock](docs/screenshots/crafting-stock-dark.jpg) | ![Portfolio](docs/screenshots/portfolio-dark.jpg) |
+| ![Your stock](docs/screenshots/crafting-stock-dark.jpg) | ![Overview](docs/screenshots/dashboard-dark.jpg) |
 
 ## Layout
 
