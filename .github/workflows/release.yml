@@ -35,3 +35,22 @@ jobs:
             dist/*.dmg
             dist/AzerothCapital-addon.zip
             dist/SHA256SUMS.txt
+
+  # The Windows companion, attached to the same release.
+  windows:
+    runs-on: windows-latest
+    needs: release
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Windows companion
+        shell: bash
+        run: scripts/package-windows.sh
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          draft: true
+          files: dist/AzerothCapital-Windows.zip

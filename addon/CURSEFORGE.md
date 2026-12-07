@@ -19,7 +19,7 @@ Every auction house action stays **one click of yours**: the addon never buys, p
 
 ## How it works
 
-1. Install the addon (this page) and the desktop app.
+1. Install the addon (this page) and the desktop app (macOS) or the Windows companion (both free, from GitHub).
 2. Play: the addon records what the app needs. When the game saves (`/reload` or logout), the app imports it and writes your prices and lists back into the addon.
 3. In game, follow the cycle: buy the materials (Auctionator list), collect the mail, craft (craft queue), sell (tooltip prices).
 
@@ -50,7 +50,7 @@ Without the desktop app the addon still records your data, collects mail and che
 
 **Which game versions does it support?** World of Warcraft: Forever (interface 16001), every ruleset (Normal, PvP, RP, RP-PvP) and both factions plus the neutral auction house.
 
-**Which computers does the desktop app run on?** macOS today. A Windows version is planned; the addon itself works on any computer.
+**Which computers does it run on?** The desktop app runs on macOS. On Windows a small companion (`capital.exe`, installed with a double-click) keeps the addon's prices, lists and gear points up to date in the background; a full Windows app is planned. The addon itself works on any computer.
 
 **Is my data shared?** No. Everything stays on your computer; the addon has no network access, as no addon does.
 

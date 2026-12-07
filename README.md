@@ -112,6 +112,16 @@ fixtures/        synthetic test data and sample API responses
 scripts/         app build, full test run, addon install
 ```
 
+## Windows
+
+The desktop app is macOS-only for now; on Windows a small **companion** gives the addon everything it needs while you play: prices and gear points in tooltips, Auctionator lists, the plan, coming events.
+
+1. Download `AzerothCapital-Windows.zip` from the [latest release](https://github.com/Natsume911/Azeroth-Capital/releases) and extract it.
+2. Double-click `install.cmd` and answer four questions (region, ruleset, faction, language). Windows may warn about an unknown publisher: choose *More info*, then *Run anyway*.
+3. In game, enable **Azeroth Capital** under AddOns, log in and `/reload`.
+
+The companion (`capital.exe sync`) runs minimized and starts with Windows. It downloads prices every hour and, each time the game saves (`/reload`, logout), imports your characters and writes the addon's prices and lists. The same `capital.exe` is the [command line](#command-line) (`capital.exe plan`, `capital.exe market <name>`…).
+
 ## Quick start (macOS)
 
 You need macOS 14+, **Xcode 15+** and **Rust** (`curl https://sh.rustup.rs -sSf | sh`).

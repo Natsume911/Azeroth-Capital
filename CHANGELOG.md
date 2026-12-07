@@ -11,6 +11,9 @@ The addon's section is also its release notes on CurseForge.
 - **Events in tooltips**: an item a coming event moves says so, e.g. *Event: demand rising · in 2 d 11 h*.
 - Gear points use the app's weights per rating point (hit, crit, haste and expertise are ratings on Forever).
 
+### Windows
+- **Windows companion**: `AzerothCapital-Windows.zip` with `install.cmd`. It installs the addon, asks your market once, and runs `capital.exe sync` minimized at every Windows login: prices every hour, and after each game save (`/reload`, logout) your data imported and the addon's prices, lists and gear weights written. New commands: `capital setup`, `capital sync`.
+
 ### Desktop app
 - **Coming up** on the Dashboard: the raid opening (2026-12-09 23:00 UTC, the same moment in every region) and the next weekly reset, with a countdown, and the items they move (consumables, flask herbs, bars, cloth) with their price and 7-day change.
 - **Stats as ratings**: hit, crit, haste and expertise are weighed per rating point, scaled by the character's level; hit counts for spells too; Stamina is worth more (15 health per point on Forever).

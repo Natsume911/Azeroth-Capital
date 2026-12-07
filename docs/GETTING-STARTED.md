@@ -1,6 +1,6 @@
 # Getting started
 
-A complete run on your Mac, from installation to the auction panel in game. It takes about 20 minutes.
+A complete run on your Mac, from installation to the auction panel in game. It takes about 20 minutes. On Windows, see [Windows](#windows) at the end.
 
 ## 1. Download the app
 
@@ -106,3 +106,12 @@ When you report a problem, these help:
 - The app's error message, if there is one.
 
 Everything the addon records is in the file `WTF/Account/<ACCOUNT>/SavedVariables/AzerothCapital.lua`. It contains only game data, but it describes your characters: share it privately, never in a public issue.
+
+## Windows
+
+1. Download `AzerothCapital-Windows.zip` from the latest release (or, for the newest build, from **Actions** → the latest green run of **CI** → **AzerothCapital-Windows**) and extract it.
+2. Double-click **install.cmd**. Windows may warn about an unknown publisher: choose *More info*, then *Run anyway*. Answer the four questions: region (`eu`), ruleset (`normal`, `pvp`, `rp` or `rp-pvp`), faction, language. If the game is not in a usual place, give the path of its `_forever_` folder.
+3. The companion starts minimized (and with every Windows login). Start the game, enable **Azeroth Capital** under AddOns, log in with a character, open the bank and the mailbox, then `/reload`.
+4. The companion's window shows what it does: "game saved: … imported", "addon data written". After that `/reload` again: tooltips show prices and gear points, Auctionator gets the lists, and the addon reminds coming events at login.
+
+To update, extract the new zip and run **install.cmd** again. To stop the companion, close its window; to remove it, delete the *Azeroth Capital sync* shortcut from your Startup folder and the folder `%LOCALAPPDATA%\AzerothCapital`.

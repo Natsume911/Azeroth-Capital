@@ -34,8 +34,8 @@ jobs:
       - name: All checks
         run: scripts/test-all.sh
 
-  # The shared engine must keep building and passing on Windows (future
-  # WinUI front-end).
+  # The shared engine on Windows, and the Windows companion package
+  # (background sync, command line, addon, installer).
   windows:
     name: Engine (Windows)
     runs-on: windows-latest
@@ -44,6 +44,27 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --locked
+      - name: Windows companion
+        shell: bash
+        run: scripts/package-windows.sh
+      - name: Smoke test (setup and one sync round on a demo game folder)
+        shell: bash
+        run: |
+          set -e
+          D="$RUNNER_TEMP/forever/_forever_"
+          mkdir -p "$D/Interface/AddOns" "$D/WTF/Account/ACC/SavedVariables"
+          cp fixtures/addon_harness_output.lua "$D/WTF/Account/ACC/SavedVariables/AzerothCapital.lua"
+          EXE=dist/AzerothCapital-Windows/capital.exe
+          "$EXE" --db "$RUNNER_TEMP/c.sqlite" --market eu/normal/alliance setup --game "$D" --language en
+          "$EXE" --db "$RUNNER_TEMP/c.sqlite" demo
+          "$EXE" --db "$RUNNER_TEMP/c.sqlite" sync --once
+          test -f "$D/Interface/AddOns/AzerothCapital/AzerothCapital.toc"
+          test -f "$D/Interface/AddOns/AzerothCapital/Data/AppData.lua"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: AzerothCapital-Windows
+          path: dist/AzerothCapital-Windows.zip
+          retention-days: 14
 
   # Native macOS app: Rust XCFramework + SwiftUI + bundle + signature.
   macos:

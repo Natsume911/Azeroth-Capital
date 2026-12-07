@@ -84,6 +84,102 @@ enum Command {
     InstallAddon { source: PathBuf, forever_root: PathBuf },
     /// Retention policy, history thinning and database statistics.
     Maintenance,
+    /// Set your market and game folder once, e.g.
+    /// `capital setup --market eu/rp/alliance --language en`.
+    Setup {
+        /// The `_forever_` folder (found automatically when omitted).
+        #[arg(long)]
+        game: Option<PathBuf>,
+        /// Language of the addon's texts: `en` or `it`.
+        #[arg(long)]
+        language: Option<String>,
+    },
+    /// Keep the game in sync, in the background: install or update the addon,
+    /// download prices every hour, and each time the game saves (/reload,
+    /// logout) import its data and write the addon's prices and lists.
+    /// Stop it with Ctrl-C.
+    Sync {
+        /// The `_forever_` folder (default: the one set up, else found).
+        #[arg(long)]
+        game: Option<PathBuf>,
+        /// One round, then exit (for a scheduled task).
+        #[arg(long)]
+        once: bool,
+    },
+}
+
+/// The addon bundled beside the program (`Addon/AzerothCapital`), if any.
+fn bundled_addon() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    [dir.join("Addon").join("AzerothCapital"), dir.join("AzerothCapital")].into_iter().find(|p| p.join("AzerothCapital.toc").is_file())
+}
+
+/// The game folder: the argument, else the one set up, else the usual
+/// install locations.
+fn game_folder(engine: &Engine, arg: Option<PathBuf>) -> Result<PathBuf, String> {
+    if let Some(p) = arg {
+        return if capital_engine::wow::looks_like_install(&p) { Ok(p) } else { Err(format!("{} is not a WoW Forever folder (_forever_)", p.display())) };
+    }
+    if let Some(p) = engine.settings().map_err(|e| e.to_string())?.wow_path.map(PathBuf::from).filter(|p| capital_engine::wow::looks_like_install(p)) {
+        return Ok(p);
+    }
+    capital_engine::wow::detect_install().ok_or_else(|| "WoW Forever not found: pass --game \"<path to _forever_>\" or run `capital setup --game …`".to_string())
+}
+
+/// Newest modification time of the addon's SavedVariables files.
+fn saved_at(game: &std::path::Path) -> Option<std::time::SystemTime> {
+    capital_engine::wow::find_saved_variables(game).iter().filter_map(|p| std::fs::metadata(p).ok()?.modified().ok()).max()
+}
+
+fn stamp() -> String {
+    let t = now();
+    format!("{:02}:{:02} UTC", (t % 86_400) / 3_600, (t % 3_600) / 60)
+}
+
+/// One round of the sync: what changed since `last_save`. `wait_settle`:
+/// leave a save written in the last seconds for the next round (the game
+/// may still be writing it); a single round imports it at once.
+fn sync_round(engine: &Engine, game: &std::path::Path, market: &MarketKey, last_save: &mut Option<std::time::SystemTime>, last_refresh: &mut i64, wait_settle: bool) -> Result<(), String> {
+    let e = |x: capital_engine::EngineError| x.to_string();
+    let t = now();
+    let mut export = false;
+    // The game wrote its save (a few seconds ago, so the file is complete).
+    if let Some(saved) = saved_at(game) {
+        let settled = !wait_settle || saved.elapsed().map(|d| d.as_secs() >= 3).unwrap_or(true);
+        if settled && last_save.map_or(true, |l| saved > l) {
+            *last_save = Some(saved);
+            let r = engine.import_from_game_folder(game, t).map_err(e)?;
+            println!("[{}] game saved: {} characters, {} ledger entries imported", stamp(), r.characters_updated, r.ledger_new);
+            export = true;
+        }
+    }
+    // The prices of the house the character plays in (same region and
+    // ruleset as set up).
+    let target = match engine.last_played_market().map_err(e)? {
+        Some(p) if p.region == market.region && p.ruleset == market.ruleset => p,
+        _ => market.clone(),
+    };
+    let interval = i64::from(engine.settings().map_err(e)?.refresh_interval_minutes.max(15)) * 60;
+    if t - *last_refresh >= interval {
+        *last_refresh = t;
+        match engine.refresh_market(&target, credentials().as_ref(), t, false) {
+            Ok(r) if r.outcome == RefreshOutcome::Updated => {
+                println!("[{}] {}: {} prices", stamp(), r.market, r.quotes);
+                export = true;
+            }
+            Ok(_) => {}
+            Err(err) => println!("[{}] prices not updated: {err}", stamp()),
+        }
+    }
+    if export {
+        let mut zones: Vec<String> = engine.map_points().map_err(e)?.into_iter().map(|p| p.zone).collect();
+        zones.sort();
+        zones.dedup();
+        let r = engine.export_addon_data(game, &target, None, &zones, t).map_err(e)?;
+        println!("[{}] addon data written: {} prices, {} shopping lines (/reload in game)", stamp(), r.priced_items, r.shopping_lines);
+    }
+    Ok(())
 }
 
 fn default_db() -> PathBuf {
@@ -302,6 +398,56 @@ fn run(cli: Cli) -> Result<(), String> {
         Command::InstallAddon { source, forever_root } => {
             let r = capital_engine::wow::install_addon(&source, &forever_root).map_err(e)?;
             println!("Installed {} files into {}{}", r.files, r.path, if r.replaced_previous { " (updated)" } else { "" });
+        }
+        Command::Setup { game, language } => {
+            let mut s = engine.settings().map_err(e)?;
+            if let Some(m) = &cli.market {
+                let key: MarketKey = m.parse().map_err(|x: capital_core::market::MarketError| x.to_string())?;
+                s.region = key.region;
+                s.ruleset = key.ruleset.clone();
+                s.house = key.house;
+            }
+            let folder = game_folder(&engine, game)?;
+            s.wow_path = Some(folder.display().to_string());
+            if let Some(l) = language {
+                s.language = l;
+            }
+            // Running the command is the user's acknowledgement of the data
+            // sources' terms, shown here.
+            s.terms_acknowledged = true;
+            engine.save_settings(&s).map_err(e)?;
+            println!("Market {}, game folder {}, language {}.", s.market().id(), folder.display(), s.language);
+            println!("Prices: Data by Umbral Market (https://umbralmarket.com/forever). Now run: capital sync");
+        }
+        Command::Sync { game, once } => {
+            let game = game_folder(&engine, game)?;
+            if let Some(source) = bundled_addon() {
+                match capital_engine::wow::addon_state(&source, &game) {
+                    capital_engine::wow::AddonState::Current => {}
+                    state => {
+                        let r = capital_engine::wow::install_addon(&source, &game).map_err(e)?;
+                        println!(
+                            "[{}] addon {} ({} files){}",
+                            stamp(),
+                            if state == capital_engine::wow::AddonState::Missing { "installed: enable it in game under AddOns" } else { "updated" },
+                            r.files,
+                            if r.restart_game { ": quit and restart the game, /reload is not enough" } else { "" }
+                        );
+                    }
+                }
+            }
+            println!("[{}] keeping {} in sync with {} (Ctrl-C to stop)", stamp(), game.display(), market.id());
+            let mut last_save = None;
+            let mut last_refresh = 0;
+            loop {
+                if let Err(err) = sync_round(&engine, &game, &market, &mut last_save, &mut last_refresh, !once) {
+                    println!("[{}] {err}", stamp());
+                }
+                if once {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(10));
+            }
         }
         Command::Maintenance => {
             println!("Removed {} rows.", engine.maintenance(t).map_err(e)?);
