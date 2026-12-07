@@ -1,19 +1,26 @@
 name: Release
 
-# Publish a release (`gh release create v0.3.1 --target main …`) or push a
-# tag like v0.3.1: this builds the universal app, the DMG, the addon zip and
-# the Windows companion and attaches them to the release (the download links
-# of the README and the website point to the latest one). By hand: run it on
-# the tag from the Actions tab.
+# Publish a release (`gh release create v0.3.2 --target main …`) or push a
+# tag like v0.3.2: this builds the macOS app (Apple silicon) and its DMG, the
+# addon zip and the Windows companion, and attaches them to the release (the
+# download links of the README and the website point to the latest one).
+# By hand: run it from the Actions tab with the release's tag as input.
 on:
   push:
     tags: ["v*"]
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and attach to (e.g. v0.3.1)"
+        required: true
 
 permissions:
   contents: write
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
 jobs:
   release:
@@ -21,20 +28,23 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ env.TAG }}
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin, x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
-      - name: Build universal app and DMG
-        run: scripts/build-macos.sh --universal --dmg
+      # Apple silicon only: Xcode's linker crashes on the universal build
+      # (Intel Macs can build from source with --universal).
+      - name: Build the app and DMG
+        run: scripts/build-macos.sh --dmg
       - name: Addon zip
-        run: cd addon && zip -r ../dist/AzerothCapital-addon.zip AzerothCapital -x '*/.*'
+        run: |
+          scripts/package-addon.sh dist/addon
+          mv dist/addon/AzerothCapital-*.zip dist/AzerothCapital-addon.zip
       - name: Checksums
         run: cd dist && shasum -a 256 *.dmg *.zip > SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
         with:
+          tag_name: ${{ env.TAG }}
           draft: false
           files: |
             dist/*.dmg
@@ -47,6 +57,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ env.TAG }}
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -54,7 +65,7 @@ jobs:
         shell: bash
         run: scripts/package-windows.sh
       - uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/')
         with:
+          tag_name: ${{ env.TAG }}
           draft: false
           files: dist/AzerothCapital-Windows.zip
