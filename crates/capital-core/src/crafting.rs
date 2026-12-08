@@ -106,6 +106,11 @@ pub fn evaluate_all(
 }
 
 pub fn evaluate(book: &PriceBook, recipe: &Recipe, known: bool, params: &CraftingParams) -> Option<CraftEvaluation> {
+    // A recipe with no materials is one the source read badly: its whole
+    // price would pass for profit.
+    if recipe.normalized_reagents().is_empty() {
+        return None;
+    }
     let sale_unit = book.sell_price(recipe.product_id)?;
     let mut warnings = Vec::new();
     let mut reagents = Vec::new();

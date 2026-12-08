@@ -36,10 +36,23 @@ pub struct Recipe {
     /// Cooldown between crafts in seconds (transmutes, cloth cooldowns).
     #[serde(default)]
     pub cooldown_secs: Option<u32>,
-    /// Other ids of the same craft: the client reports spell ids, the
-    /// Battle.net profile and catalogues use Web API recipe ids.
+    /// Other ids of the same craft. Recipes are numbered twice: the game
+    /// client by spell, the Battle.net profile and the catalogues by Web
+    /// API recipe. The two numberings overlap on different recipes (spell
+    /// 10487 is Thick Armor Kit, recipe 10487 is Mooncloth), so an id of
+    /// the second kind is kept tagged ([`api_id`]) and never equals a
+    /// spell.
     #[serde(default)]
     pub aliases: Vec<u32>,
+}
+
+/// The tag of a Web API recipe id among spell ids (the game's spell ids
+/// stay far below it).
+pub const API_ID: u32 = 0x8000_0000;
+
+/// A Web API recipe id, told apart from every spell id.
+pub fn api_id(id: u32) -> u32 {
+    id | API_ID
 }
 
 impl Recipe {
@@ -67,13 +80,12 @@ impl Recipe {
             || self.name.to_ascii_lowercase().starts_with("transmute")
     }
 
-    /// True if the character knows this recipe, given the ids the addon or
-    /// the profile API reported (spell ids, and recipe item ids as some
-    /// sources use those).
+    /// True if the character knows this recipe: `known` holds the spell
+    /// ids the game reported and the profile's recipe ids tagged with
+    /// [`api_id`] (see `Character::known_recipe_set`). An id is only ever
+    /// compared with ids of its own numbering.
     pub fn is_known_by(&self, known: &std::collections::HashSet<u32>) -> bool {
-        known.contains(&self.spell_id)
-            || self.aliases.iter().any(|a| known.contains(a))
-            || self.recipe_item_id.map(|i| known.contains(&i)).unwrap_or(false)
+        known.contains(&self.spell_id) || self.aliases.iter().any(|a| known.contains(a))
     }
 }
 
@@ -133,8 +145,15 @@ mod tests {
         assert_eq!(r.normalized_reagents(), vec![Reagent { item_id: 1, quantity: 3 }]);
         assert!((r.expected_yield() - 2.0).abs() < 1e-9);
         assert!(r.has_cooldown());
-        let known: std::collections::HashSet<u32> = [99].into_iter().collect();
-        assert!(r.is_known_by(&known));
+        // The item that teaches a recipe is no proof of knowing it, and a
+        // recipe id of the Web API is not a spell id.
+        let item: std::collections::HashSet<u32> = [99].into_iter().collect();
+        assert!(!r.is_known_by(&item));
+        let mut r = r;
+        r.aliases = vec![api_id(77)];
+        assert!(!r.is_known_by(&[77].into_iter().collect()), "spell 77 is another recipe");
+        assert!(r.is_known_by(&[api_id(77)].into_iter().collect()));
+        assert!(r.is_known_by(&[r.spell_id].into_iter().collect()));
     }
 
     #[test]

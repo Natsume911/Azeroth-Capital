@@ -710,10 +710,13 @@ mod tests {
         let merged = crate::analysis::merged_recipes(&e.db()).unwrap();
         assert_eq!(merged.len(), 1);
         assert_eq!(merged[0].spell_id, 11_449, "the addon's id is kept");
-        assert_eq!(merged[0].aliases, vec![3448]);
+        // The catalogue's number is kept as a Web API recipe id, apart
+        // from the game's spell ids.
+        assert_eq!(merged[0].aliases, vec![capital_core::recipe::api_id(3448)]);
         assert_eq!(merged[0].skill_required, Some(165));
-        assert!(merged[0].is_known_by(&[3448].into_iter().collect()), "known from the Battle.net profile");
+        assert!(merged[0].is_known_by(&[capital_core::recipe::api_id(3448)].into_iter().collect()), "known from the Battle.net profile");
         assert!(merged[0].is_known_by(&[11_449].into_iter().collect()), "known from the addon");
+        assert!(!merged[0].is_known_by(&[3448].into_iter().collect()), "the game's spell 3448 is another recipe");
     }
 
 }

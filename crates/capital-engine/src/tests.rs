@@ -1003,3 +1003,78 @@ fn a_trainers_window_read_in_game_replaces_the_estimate() {
     e.db().upsert_trainer_lines(&[capital_core::leveling::TrainerLine { skill: 10, seen_at: NOW - 86_400, ..line }]).unwrap();
     assert_eq!(e.db().trainer_lines("alchemy").unwrap()[0].skill, 250);
 }
+
+#[test]
+fn a_spell_of_the_game_is_not_the_catalogues_recipe_of_the_same_number() {
+    use capital_core::recipe::{Reagent, Recipe};
+    // As on a real account: the game numbers recipes by spell, the
+    // catalogue by Web API recipe, and the numbers overlap. Spell 990_001 is
+    // the demo character's elixir; the catalogue's recipe 990_001 is a
+    // cloth with a four-day cooldown it has never learned.
+    let (e, m) = demo();
+    let cloth = Recipe {
+        spell_id: 990_001,
+        name: "Mooncloth".into(),
+        profession: "tailoring".into(),
+        product_id: 900_011,
+        yield_min: 1,
+        yield_max: 1,
+        reagents: vec![Reagent { item_id: 900_008, quantity: 2 }],
+        recipe_item_id: None,
+        taught_by: vec![],
+        skill_required: Some(250),
+        cooldown_secs: Some(342_000),
+        aliases: vec![],
+    };
+    e.db().upsert_recipes("umbral", std::slice::from_ref(&cloth), NOW).unwrap();
+    let merged = crate::analysis::merged_recipes(&e.db()).unwrap();
+    let catalogue = merged.iter().find(|r| r.name == "Mooncloth").expect("the catalogue's recipe is there");
+    assert_ne!(catalogue.spell_id, 990_001, "it does not take the number of a spell of the game");
+    assert_eq!(merged.iter().filter(|r| r.spell_id == 990_001).count(), 1, "one recipe per number");
+    let crafter = e.characters().unwrap().remove(0);
+    assert!(crafter.known_recipes.contains(&990_001));
+    assert!(!catalogue.is_known_by(&crafter.known_recipe_set()), "knowing spell 990001 is not knowing recipe 990001");
+    // The plan and the stock advice stay what the character can make.
+    let plan = e.production_plan(&m, None, Some(50_000_000), false).unwrap();
+    assert!(plan.crafts.iter().all(|c| c.name != "Mooncloth"), "{:?}", plan.crafts.iter().map(|c| &c.name).collect::<Vec<_>>());
+    let view = e.crafting(&m, Some(&crafter.id)).unwrap();
+    assert!(view.evaluations.iter().filter(|v| v.name == "Mooncloth").all(|v| !v.known));
+    // A Battle.net profile that lists recipe 990_001 does know the cloth,
+    // and a cooldown recipe is planned once.
+    let mut tailor = crafter.clone();
+    tailor.profile_recipes = vec![990_001];
+    e.db().upsert_character(&tailor).unwrap();
+    assert!(catalogue.is_known_by(&e.characters().unwrap().iter().find(|c| c.id == tailor.id).unwrap().known_recipe_set()));
+    let plan = e.production_plan(&m, Some(&tailor.id), Some(50_000_000), false).unwrap();
+    assert!(plan.crafts.iter().filter(|c| c.name == "Mooncloth").all(|c| c.crafts == 1), "{:?}", plan.crafts.iter().map(|c| (&c.name, c.crafts)).collect::<Vec<_>>());
+
+    // When the catalogue says which spell its recipe is, it takes that
+    // number, and merges with what the game reports under it.
+    let mut skills = e.db().skill_recipes(None).unwrap();
+    skills.push(capital_core::leveling::SkillRecipe {
+        spell_id: 18_560,
+        recipe_id: Some(990_001),
+        name: "Mooncloth".into(),
+        profession: "tailoring".into(),
+        product_id: 900_011,
+        yield_min: 1,
+        yield_max: 1,
+        reagents: cloth.reagents.clone(),
+        taught_by: vec![],
+        learn: None,
+        yellow: 250,
+        grey: 290,
+        cooldown_secs: Some(342_000),
+    });
+    e.db().replace_skill_recipes(&skills, NOW).unwrap();
+    // The client lists it with other materials and in Italian, with no
+    // word of the cooldown: one recipe, the client's materials, the
+    // catalogue's cooldown.
+    let seen = Recipe { spell_id: 18_560, name: "Tessuto Lunare".into(), profession: "sartoria".into(), reagents: vec![Reagent { item_id: 900_008, quantity: 3 }], cooldown_secs: None, ..cloth.clone() };
+    e.db().upsert_recipes("addon", &[seen], NOW).unwrap();
+    let merged = crate::analysis::merged_recipes(&e.db()).unwrap();
+    let both: Vec<_> = merged.iter().filter(|r| r.spell_id == 18_560).collect();
+    assert_eq!(both.len(), 1);
+    assert_eq!((both[0].name.as_str(), both[0].reagents[0].quantity, both[0].cooldown_secs), ("Tessuto Lunare", 3, Some(342_000)));
+    assert!(both[0].has_cooldown() && both[0].aliases.contains(&capital_core::recipe::api_id(990_001)));
+}

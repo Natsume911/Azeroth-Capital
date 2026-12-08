@@ -25,6 +25,7 @@ The addon's section is also its release notes on CurseForge.
 - **A recipe whose source is not known is left out**: see *Fixed* below.
 
 ### Fixed
+- **A plan worth hundreds of gold that was not there.** The game numbers recipes by spell, the catalogue and the Battle.net profile by Web API recipe, and the two numberings overlap on different recipes (spell 10487 is *Thick Armor Kit*, recipe 10487 is *Mooncloth*). A character who knew the first was taken to know the second: the plan could list crafts of professions the character does not have, with another recipe's materials and without its cooldown (*16 × Mooncloth, +726g* for a leatherworker). The two numberings are now kept apart everywhere a recipe is matched to what a character knows; a recipe with no materials is never valued; and when the client and the catalogue list the same spell with different materials, it is one recipe (the client's materials, the catalogue's cooldown).
 - **Blackwater prices could not be downloaded** from the community feed (the request named the house wrongly and was refused).
 - **Bargains at auction showed a loss.** Without the order book, a bargain's cost was counted at the market value for several units and its profit from the lowest price: every line came out negative. A bargain is now the one listing the price summary vouches for, and none is listed at a loss; in game the ceiling still buys what is really there.
 - The old *Across factions* tab of Bargains listed spreads a character without an alt on the other side could not use; the Cross-market page replaces it.

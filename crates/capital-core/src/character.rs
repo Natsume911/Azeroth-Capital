@@ -244,8 +244,11 @@ impl Character {
             && (market.house == House::Neutral || Some(market.house) == self.house())
     }
 
+    /// The recipes the character knows: the spell ids the game reported,
+    /// and the Battle.net profile's recipe ids tagged as such (the two
+    /// numberings overlap on different recipes: see `recipe::api_id`).
     pub fn known_recipe_set(&self) -> HashSet<u32> {
-        self.known_recipes.iter().chain(self.profile_recipes.iter()).copied().collect()
+        self.known_recipes.iter().copied().chain(self.profile_recipes.iter().map(|id| crate::recipe::api_id(*id))).collect()
     }
 
     /// Known only from the Battle.net profile: the addon has never seen it,

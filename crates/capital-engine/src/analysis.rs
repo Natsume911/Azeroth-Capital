@@ -41,18 +41,62 @@ pub(crate) fn book_for(db: &Store, settings: &Settings, market: &MarketKey) -> R
 }
 
 /// Recipes from every source, de-duplicated: when the addon and a
-/// catalogue describe the same craft (same product and reagents), the
-/// addon's version wins because its id is the one the client reports as
-/// known.
+/// catalogue describe the same craft (same product and reagents, or the
+/// same spell), the addon's version wins because it is what the client
+/// reports.
+///
+/// The sources number recipes differently: the addon (and the demo) by the
+/// game's spell, the catalogues by Web API recipe. The two numberings
+/// overlap on different recipes, so a catalogue's recipe is given the
+/// game's spell when the catalogue says which it is, and its own number is
+/// kept as a tagged alias (`recipe::api_id`): a character who knows spell
+/// 10487 (Thick Armor Kit) does not thereby know recipe 10487 (Mooncloth).
 pub(crate) fn merged_recipes(db: &Store) -> Result<Vec<Recipe>> {
+    use capital_core::recipe::api_id;
+    // What the leveling catalogue says of each number: the game's spell of
+    // a Web API recipe id, and the recipes it lists by their spell alone.
+    // The name settles which recipe a number is (the numbers overlap).
+    let mut spell_of: HashMap<(u32, String), u32> = HashMap::new();
+    for r in db.skill_recipes(None)? {
+        spell_of.insert((r.recipe_id.unwrap_or(r.spell_id), r.name.to_lowercase()), r.spell_id);
+    }
+    let fold = |kept: &mut Recipe, other: Recipe| {
+        for id in std::iter::once(other.spell_id).chain(other.aliases) {
+            if id != kept.spell_id && !kept.aliases.contains(&id) {
+                kept.aliases.push(id);
+            }
+        }
+        if kept.cooldown_secs.is_none() {
+            kept.cooldown_secs = other.cooldown_secs;
+        }
+        if kept.skill_required.is_none() {
+            kept.skill_required = other.skill_required;
+        }
+        // The addon's version does not say which item teaches it.
+        if kept.recipe_item_id.is_none() {
+            kept.recipe_item_id = other.recipe_item_id;
+        }
+        for id in other.taught_by {
+            if !kept.taught_by.contains(&id) {
+                kept.taught_by.push(id);
+            }
+        }
+    };
     let mut by_signature: BTreeMap<String, (Recipe, bool)> = BTreeMap::new();
-    for (r, source) in db.recipes_with_source()? {
+    for (mut r, source) in db.recipes_with_source()? {
+        let from_addon = source == "addon";
+        if !from_addon && source != "demo" {
+            let api = r.spell_id;
+            r.spell_id = spell_of.get(&(api, r.name.to_lowercase())).copied().unwrap_or_else(|| api_id(api));
+            if !r.aliases.contains(&api_id(api)) {
+                r.aliases.push(api_id(api));
+            }
+        }
         let sig = format!(
             "{}|{}",
             r.product_id,
             r.normalized_reagents().iter().map(|g| format!("{}x{}", g.item_id, g.quantity)).collect::<Vec<_>>().join(",")
         );
-        let from_addon = source == "addon";
         match by_signature.get_mut(&sig) {
             // Same craft from another source: remember its id as an alias,
             // so a recipe known under either id counts as known.
@@ -62,33 +106,35 @@ pub(crate) fn merged_recipes(db: &Store) -> Result<Vec<Recipe>> {
                     std::mem::swap(kept, &mut other);
                     *kept_from_addon = true;
                 }
-                for id in std::iter::once(other.spell_id).chain(other.aliases) {
-                    if id != kept.spell_id && !kept.aliases.contains(&id) {
-                        kept.aliases.push(id);
-                    }
-                }
-                if kept.cooldown_secs.is_none() {
-                    kept.cooldown_secs = other.cooldown_secs;
-                }
-                if kept.skill_required.is_none() {
-                    kept.skill_required = other.skill_required;
-                }
-                // The addon's version does not say which item teaches it.
-                if kept.recipe_item_id.is_none() {
-                    kept.recipe_item_id = other.recipe_item_id;
-                }
-                for id in other.taught_by {
-                    if !kept.taught_by.contains(&id) {
-                        kept.taught_by.push(id);
-                    }
-                }
+                fold(kept, other);
             }
             None => {
                 by_signature.insert(sig, (r, from_addon));
             }
         }
     }
-    Ok(by_signature.into_values().map(|(r, _)| r).collect())
+    // The same spell under two lists of materials (the catalogue and the
+    // client disagree): one recipe, the client's materials.
+    let mut out: Vec<(Recipe, bool)> = Vec::new();
+    let mut at: HashMap<u32, usize> = HashMap::new();
+    for (r, from_addon) in by_signature.into_values() {
+        match at.get(&r.spell_id).copied() {
+            Some(i) => {
+                let (kept, kept_from_addon) = &mut out[i];
+                let mut other = r;
+                if from_addon && !*kept_from_addon {
+                    std::mem::swap(kept, &mut other);
+                    *kept_from_addon = true;
+                }
+                fold(kept, other);
+            }
+            None => {
+                at.insert(r.spell_id, out.len());
+                out.push((r, from_addon));
+            }
+        }
+    }
+    Ok(out.into_iter().map(|(r, _)| r).collect())
 }
 
 /// The character asked for, or the one a view of `market` is about: of the
