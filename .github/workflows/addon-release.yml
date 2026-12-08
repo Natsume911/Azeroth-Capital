@@ -8,12 +8,16 @@ name: Addon release
 #   variable CURSEFORGE_GAME_VERSION_IDS  optional, if the game version is not
 #                                         found by name (comma-separated ids)
 #
-# To release: raise "## Version" in addon/AzerothCapital/AzerothCapital.toc,
-# add its section to CHANGELOG.md, push, then push the tag addon-v<version>
-# (or run this workflow by hand).
+# It runs when a release is published (`gh release create v<version> …`, the
+# same command that builds the desktop app), so one release puts the addon
+# on CurseForge too. An addon-only update: raise "## Version" in
+# addon/AzerothCapital/AzerothCapital.toc, add its section to CHANGELOG.md,
+# push, then push the tag addon-v<version> (or run this workflow by hand).
 on:
   push:
     tags: ["addon-v*"]
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -36,7 +40,14 @@ jobs:
         id: pkg
         run: |
           version="$(sed -n 's/^## Version: *//p' addon/AzerothCapital/AzerothCapital.toc | tr -d '\r' | head -1)"
-          if [[ "$GITHUB_REF" == refs/tags/addon-v* && "${GITHUB_REF#refs/tags/addon-v}" != "$version" ]]; then
+          # A tag (addon-v0.5.1, or a release's v0.5.1) must name the
+          # version the TOC carries: nothing is published under another.
+          want=""
+          case "$GITHUB_REF" in
+            refs/tags/addon-v*) want="${GITHUB_REF#refs/tags/addon-v}" ;;
+            refs/tags/v*) want="${GITHUB_REF#refs/tags/v}" ;;
+          esac
+          if [[ -n "$want" && "$want" != "$version" ]]; then
             echo "The tag ${GITHUB_REF#refs/tags/} does not match the TOC version $version" >&2
             exit 1
           fi
