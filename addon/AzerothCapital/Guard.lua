@@ -261,16 +261,33 @@ end
 -- price of its book (bait skipped) when one is known, else the cheapest
 -- listing unless it sits far under today's value. Then today's value (what
 -- buying a batch costs), the sales a day and where the prices come from.
+-- A sale price no higher than what the item usually sold for at this
+-- house, times the ceiling: the only Elixir of Fire Power listed at 1g 11s,
+-- when it sells for 72c, says what one seller asks, not what a craft
+-- brings. The app's usual prices count only at the house they are for.
+local function heldToUsual(itemID, ask, ctx)
+	local usual = ask and ns.Usual and ns.Usual(itemID)
+	if not usual then return ask end
+	local here = ctx and ctx.house
+	if here == nil then
+		here = not (ns.Queue and ns.Queue.HouseMatches) or ns.Queue.HouseMatches() and true or false
+		if ctx then ctx.house = here end
+	end
+	if not here then return ask end
+	return math.min(ask, math.floor(usual * ns.USUAL_CEILING + 0.5))
+end
+G.HeldToUsual = heldToUsual
+
 function G.Ask(itemID, ctx)
 	local value, sold, source = valueHere(itemID, ctx)
 	local book, bookSource = G.BookFor(itemID, sold)
 	-- A book searched just now says what buying costs better than any
 	-- value worked out earlier.
-	if book and book.first then return book.first, (bookSource == "live" and book.real) or value or book.real, sold, bookSource end
+	if book and book.first then return heldToUsual(itemID, book.first, ctx), (bookSource == "live" and book.real) or value or book.real, sold, bookSource end
 	if not value then return nil, nil, sold, nil end
 	local min = ns.GetPrice(itemID)
-	if min and min >= value * (1 - GAP_COMMODITY) then return math.min(min, value), value, sold, source end
-	return value, value, sold, source
+	if min and min >= value * (1 - GAP_COMMODITY) then return heldToUsual(itemID, math.min(min, value), ctx), value, sold, source end
+	return heldToUsual(itemID, value, ctx), value, sold, source
 end
 
 -- The advice for posting `qty` of an item at `price` each, from everything

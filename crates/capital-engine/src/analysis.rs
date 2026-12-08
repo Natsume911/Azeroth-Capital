@@ -36,7 +36,12 @@ const REFERENCE_WINDOW: i64 = 14 * DAY;
 pub(crate) fn book_for(db: &Store, settings: &Settings, market: &MarketKey) -> Result<Option<(MarketSnapshot, PriceBook)>> {
     let Some(snapshot) = db.latest_snapshot(market)? else { return Ok(None) };
     let items = db.items()?;
-    let book = PriceBook::new(&snapshot, &items, settings.fees_for(market.house)).with_strategy(settings.sell_strategy);
+    // What each item sold for this past week here: no sale is expected far
+    // above it (a lone auction at ten times the price is no market).
+    let usual = db.usual_prices(market, snapshot.taken_at)?;
+    let book = PriceBook::new(&snapshot, &items, settings.fees_for(market.house))
+        .with_strategy(settings.sell_strategy)
+        .with_usual((*usual).clone());
     Ok(Some((snapshot, book)))
 }
 

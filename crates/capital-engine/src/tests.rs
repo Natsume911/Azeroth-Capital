@@ -1193,3 +1193,36 @@ fn a_zones_real_map_is_drawn_from_the_game_installed() {
     e.import_saved_variables(&more, NOW + 60).unwrap();
     assert_eq!(e.db().map_art(1429).unwrap().unwrap().overlays.len(), 2, "explored areas add up");
 }
+
+#[test]
+fn a_lone_auction_far_above_the_usual_price_makes_no_profit_in_the_plan() {
+    // As at a real house on 8 December 2026: the only Elixir of Fire Power
+    // on sale was one seller's 40 at 1g 10s 99c, when it had sold for about
+    // 72c all week; the plan counted 1g of profit a craft.
+    let (e, m) = demo();
+    let elixir = 900_004;
+    let before = e.crafting(&m, None).unwrap().evaluations.into_iter().find(|v| v.product_id == elixir).unwrap();
+    let mut snap = e.db().latest_snapshot(&m).unwrap().unwrap();
+    let usual = *e.db().usual_prices(&m, snap.taken_at + 3_600).unwrap().get(&elixir).expect("three weeks of demo history");
+    snap.taken_at += 3_600;
+    let lone = usual * 20;
+    for q in snap.quotes.iter_mut().filter(|q| q.item_id == elixir) {
+        q.min_buyout = lone;
+        q.market_value = lone;
+        q.median = lone;
+        q.quantity = 40;
+        q.auctions = 1;
+        q.depth = vec![capital_core::auctions::PriceLevel { price: lone, quantity: 40 }];
+    }
+    e.db().insert_snapshot(&snap, snap.taken_at).unwrap();
+    let after = e.crafting(&m, None).unwrap().evaluations.into_iter().find(|v| v.product_id == elixir).unwrap();
+    assert!(after.sale_unit <= (usual as f64 * capital_core::pricing::USUAL_CEILING).round() as i64, "{} against a usual {usual}", after.sale_unit);
+    assert!(after.profit < before.profit + usual, "{} then {}", before.profit, after.profit);
+    // The plan's craft lines agree, and the addon learns the usual price.
+    let plan = e.production_plan(&m, None, Some(50_000_000), false).unwrap();
+    for c in plan.crafts.iter().filter(|c| c.product_id == elixir) {
+        assert!(c.expected_profit / c.crafts.max(1) as i64 <= after.profit.max(0), "{c:?}");
+    }
+    let payload = e.addon_payload(&m, None, &[], snap.taken_at).unwrap();
+    assert_eq!(payload.usual.iter().find(|u| u.0 == elixir).map(|u| u.1), Some(usual));
+}

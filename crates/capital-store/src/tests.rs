@@ -208,3 +208,34 @@ fn a_snapshot_dated_in_the_future_is_refused_and_one_stored_before_goes() {
     s.insert_snapshot(&snapshot(now + 3_000, 120), now + 2_000).unwrap();
     assert_eq!(s.latest_snapshot_info(&market()).unwrap().unwrap().taken_at, now + 3_000, "the honest snapshot is the latest again");
 }
+
+#[test]
+fn usual_prices_are_the_median_of_the_last_days_and_ignore_a_lone_spike() {
+    let mut s = Store::open_in_memory().unwrap();
+    let until = 100 * DAY;
+    let row = |at, mv| HistoryRow { at, min_buyout: mv, market_value: mv, quantity: 5 };
+    let mut rows = Vec::new();
+    // Six days at about 70c, then the last hours at 1g 11s (one seller's
+    // lone auction): the usual price stays where the sales were.
+    for d in 1..=6 {
+        rows.push((6373, row(until - d * DAY, 68 + d)));
+        rows.push((6373, row(until - d * DAY + 3_600, 70)));
+    }
+    for h in 1..=6 {
+        rows.push((6373, row(until - h * 3_600, 11_099)));
+    }
+    // Two days are not enough; older than the week does not count.
+    rows.push((2447, row(until - DAY, 50)));
+    rows.push((2447, row(until - 2 * DAY, 50)));
+    rows.push((2447, row(until - 9 * DAY, 50)));
+    // At `until` itself: today's snapshot, not its own reference.
+    rows.push((2447, row(until, 50)));
+    s.import_history(&market(), SourceKind::Umbral, &rows).unwrap();
+    let usual = s.usual_prices(&market(), until).unwrap();
+    assert_eq!(usual.get(&6373), Some(&71), "days of 70–72c and one day of the spike");
+    assert_eq!(usual.get(&2447), None);
+    // Kept, then worked out again once the history changes.
+    assert!(std::sync::Arc::ptr_eq(&usual, &s.usual_prices(&market(), until).unwrap()));
+    s.import_history(&market(), SourceKind::Umbral, &[(2447, row(until - 3 * DAY, 60))]).unwrap();
+    assert_eq!(s.usual_prices(&market(), until).unwrap().get(&2447), Some(&50));
+}

@@ -287,6 +287,9 @@ pub struct AddonPayload {
     pub language: String,
     /// (item, min buyout, market value, sold per day)
     pub prices: Vec<(u32, i64, i64, Option<f64>)>,
+    /// What the priced items usually sold for here lately (those with a
+    /// known usual price): a sale is not expected far above it.
+    pub usual: Vec<(u32, i64)>,
     pub shopping: Vec<ShopLine>,
     pub deals: Vec<DealLine>,
     pub posts: Vec<PostLine>,
@@ -354,6 +357,11 @@ pub fn render(p: &AddonPayload) -> String {
     for (id, min, mv, sold) in p.prices.iter().take(MAX_PRICED_ITEMS) {
         let sold10 = sold.map(|v| (v * 10.0).round().clamp(0.0, 1e12) as i64).unwrap_or(-1);
         let _ = writeln!(s, "\t\t[{id}] = {{ {min}, {mv}, {sold10} }},");
+    }
+    // Usual prices: [itemID] = copper (no sale is expected above 1.5 times).
+    s.push_str("\t},\n\tusual = {\n");
+    for (id, usual) in p.usual.iter().filter(|(_, u)| *u > 0).take(MAX_PRICED_ITEMS) {
+        let _ = writeln!(s, "\t\t[{id}] = {usual},");
     }
     s.push_str("\t},\n\tshopping = {\n");
     for l in &p.shopping {
@@ -793,6 +801,7 @@ impl Engine {
         prices.sort_by(|a, b| b.3.unwrap_or(0.0).total_cmp(&a.3.unwrap_or(0.0)));
         prices.truncate(MAX_PRICED_ITEMS);
         prices.sort_by_key(|x| x.0);
+        let usual: Vec<(u32, i64)> = prices.iter().filter_map(|p| Some((p.0, book.usual(p.0)?))).collect();
 
         let shopping = plan.as_ref().map(shop_lines).unwrap_or_default();
 
@@ -860,6 +869,7 @@ impl Engine {
             basis,
             language: settings.language.clone(),
             prices,
+            usual,
             shopping,
             deals,
             posts,
@@ -1115,6 +1125,7 @@ mod tests {
             basis: Some(40),
             language: "it".into(),
             prices: vec![(2447, 10, 12, Some(3.25)), (765, 5, 6, None)],
+            usual: vec![(2447, 11)],
             shopping: vec![ShopLine { item_id: 3371, name: "Vial\"x".into(), quantity: 5, cost: 100, max_unit: 23, from_vendor: false }],
             deals: vec![DealLine { item_id: 1, name: "D".into(), quantity: 2, max_unit: 50, sell_unit: 90, vendor: true }],
             posts: vec![PostLine { item_id: 2, name: "P".into(), quantity: 3, min_unit: 10, normal_unit: 20, max_unit: 30 }],
@@ -1203,6 +1214,9 @@ mod tests {
         let p = prices.get_index(2447).unwrap().as_table().unwrap();
         assert_eq!(p.get_index(3).unwrap().as_i64(), Some(33));
         assert_eq!(prices.get_index(765).unwrap().as_table().unwrap().get_index(3).unwrap().as_i64(), Some(-1));
+        let usual = t.get("usual").unwrap().as_table().unwrap();
+        assert_eq!(usual.get_index(2447).unwrap().as_i64(), Some(11));
+        assert!(usual.get_index(765).is_none());
         let shop = t.get("shopping").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
         assert_eq!(shop.get("max").unwrap().as_i64(), Some(23));
         assert_eq!(shop.get("name").unwrap().as_str(), Some("Vial\"x"));

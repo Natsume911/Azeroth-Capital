@@ -135,6 +135,14 @@ check(#recipes == 2 and recipes[1].profit ~= nil and recipes[2].profit ~= nil, "
 -- The elixir: asks 150, nets 142; two herbs at 32.
 local elixir = recipes[1].spell == 3170 and recipes[1] or recipes[2]
 check(elixir.net == 142 and elixir.cost == 64 and elixir.profit == 78 and elixir.sold == 12, "profit and sales a day from the app's data")
+-- One seller's lone auction far above what the elixir sold for all week
+-- is no sale price: held to 1.5 times the usual price the app sends.
+AzerothCapitalAppData.usual = { [2454] = 60 }
+local held = C.Value(3170)
+check(held.ask == 90 and held.net == 85 and held.profit == 21, "the sale price held to 1.5 times the usual price")
+AzerothCapitalAppData.usual = { [2454] = 200 }
+check(C.Value(3170).ask == 150, "a price within the usual range stands")
+AzerothCapitalAppData.usual = nil
 -- The vial at the plan's merchant price when no merchant was visited.
 local potion = recipes[1].spell == 2330 and recipes[1] or recipes[2]
 check(potion.reagents[3].vendor == true and potion.reagents[3].unit == 4, "a merchant reagent priced from the app's shopping list")

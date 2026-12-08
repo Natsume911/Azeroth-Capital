@@ -51,6 +51,10 @@ pub const DETAILED_SNAPSHOTS_KEPT: i64 = 3;
 /// History is kept at full resolution for this long, then thinned to one
 /// point per day.
 pub const FULL_RESOLUTION_SECS: i64 = 14 * DAY;
+/// The days an item's usual price is worked out over.
+pub const USUAL_WINDOW_SECS: i64 = 7 * DAY;
+/// Days with a price an item needs in that window to have a usual price.
+pub const USUAL_MIN_DAYS: usize = 3;
 /// Maximum retention of anything obtained from the Blizzard API.
 pub const BLIZZARD_TTL_SECS: i64 = 30 * DAY;
 /// Longest history the user may choose to keep (other sources).
@@ -87,6 +91,9 @@ pub struct FetchLog {
 
 pub struct Store {
     conn: Connection,
+    /// The last usual prices worked out: (market, until, prices). Dropped
+    /// whenever the history changes.
+    usual: std::cell::RefCell<Option<(String, Timestamp, std::sync::Arc<HashMap<ItemId, i64>>)>>,
 }
 
 impl Store {
@@ -107,7 +114,7 @@ impl Store {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        let mut store = Store { conn };
+        let mut store = Store { conn, usual: std::cell::RefCell::new(None) };
         store.migrate()?;
         Ok(store)
     }
@@ -437,6 +444,7 @@ impl Store {
             return Err(StoreError::Invalid(format!("prices dated {} s in the future", snapshot.taken_at - fetched_at)));
         }
         let market = snapshot.market.id();
+        self.usual.replace(None);
         let tx = self.conn.transaction()?;
         // One stored before this rule (from a feed or a game save) goes.
         tx.execute("DELETE FROM snapshots WHERE market = ?1 AND taken_at > ?2", params![market, fetched_at.saturating_add(MAX_CLOCK_AHEAD)])?;
@@ -580,6 +588,69 @@ impl Store {
         Ok(out)
     }
 
+    /// What each item of a market usually sold for in the week before
+    /// `until`: the median over the days of each day's median market value,
+    /// for the items priced on at least [`USUAL_MIN_DAYS`] of them. A price
+    /// of the last hours alone (one seller's lone auction) does not move
+    /// it. Worked out once for each market and time, until the history
+    /// changes.
+    pub fn usual_prices(&self, market: &MarketKey, until: Timestamp) -> Result<std::sync::Arc<HashMap<ItemId, i64>>> {
+        let id = market.id();
+        if let Some((m, at, prices)) = self.usual.borrow().as_ref() {
+            if *m == id && *at == until {
+                return Ok(prices.clone());
+            }
+        }
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT item_id, at, market_value FROM price_history
+             WHERE market = ?1 AND at >= ?2 AND at < ?3 AND market_value > 0 ORDER BY item_id, at",
+        )?;
+        let rows = stmt.query_map(params![id, until - USUAL_WINDOW_SECS, until], |r| Ok((r.get::<_, ItemId>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?;
+        fn median(v: &mut [i64]) -> i64 {
+            v.sort_unstable();
+            let n = v.len();
+            if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2 }
+        }
+        let mut out: HashMap<ItemId, i64> = HashMap::new();
+        let mut item: Option<ItemId> = None;
+        let mut day: Option<i64> = None;
+        let mut today: Vec<i64> = Vec::new();
+        let mut days: Vec<i64> = Vec::new();
+        let mut close = |item: Option<ItemId>, days: &mut Vec<i64>, today: &mut Vec<i64>| {
+            if !today.is_empty() {
+                days.push(median(today));
+                today.clear();
+            }
+            if let Some(item) = item {
+                if days.len() >= USUAL_MIN_DAYS {
+                    out.insert(item, median(days));
+                }
+            }
+            days.clear();
+        };
+        for row in rows {
+            let (i, at, price) = row?;
+            if item != Some(i) {
+                close(item, &mut days, &mut today);
+                item = Some(i);
+                day = None;
+            }
+            let d = at.div_euclid(DAY);
+            if day != Some(d) {
+                if !today.is_empty() {
+                    days.push(median(&mut today));
+                    today.clear();
+                }
+                day = Some(d);
+            }
+            today.push(price);
+        }
+        close(item, &mut days, &mut today);
+        let prices = std::sync::Arc::new(out);
+        self.usual.replace(Some((id, until, prices.clone())));
+        Ok(prices)
+    }
+
     pub fn history_span(&self, market: &MarketKey) -> Result<Option<(Timestamp, Timestamp, i64)>> {
         Ok(self.conn.query_row(
             "SELECT MIN(at), MAX(at), COUNT(DISTINCT at) FROM price_history WHERE market = ?1",
@@ -591,6 +662,7 @@ impl Store {
     /// Imports daily history points (e.g. a provider's backfill) without
     /// overwriting points we observed ourselves.
     pub fn import_history(&mut self, market: &MarketKey, source: SourceKind, rows: &[(ItemId, HistoryRow)]) -> Result<usize> {
+        self.usual.replace(None);
         let tx = self.conn.transaction()?;
         let mut n = 0;
         {
@@ -618,6 +690,7 @@ impl Store {
     pub fn enforce_retention(&mut self, now: Timestamp, keep_secs: i64) -> Result<usize> {
         let ttl = now - BLIZZARD_TTL_SECS;
         let keep = keep_secs.clamp(DAY, MAX_HISTORY_SECS);
+        self.usual.replace(None);
         let tx = self.conn.transaction()?;
         let mut n = tx.execute("DELETE FROM price_history WHERE source = 'blizzard' AND at < ?1", [ttl])?;
         n += tx.execute("DELETE FROM price_history WHERE at < ?1", [now - keep])?;
@@ -803,6 +876,7 @@ impl Store {
     /// of each UTC day. Returns the number of rows removed.
     pub fn compact_history(&mut self, now: Timestamp) -> Result<usize> {
         let cutoff = now - FULL_RESOLUTION_SECS;
+        self.usual.replace(None);
         let removed = self.conn.execute(
             "DELETE FROM price_history WHERE at < ?1 AND EXISTS (
                 SELECT 1 FROM price_history AS later

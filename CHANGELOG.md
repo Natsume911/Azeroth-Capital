@@ -20,6 +20,9 @@ The addon's section is also its release notes on CurseForge.
 - **A recipe to learn is said, priced and put on the list.** A step whose recipe you do not know now reads *learn* in its row; the status line and the tooltip open with what to do about it (*First buy “Recipe: …” at the auction house (about 95s) and use it*, or the trainer with the skill and price asked, or that the item is already in your bags); and **Shopping** sends the items that teach those recipes to the Buy tab too, at the top, each with its price ceiling. Before, it sent the materials alone. When a trainer's window you opened lists what is taught at that level and not the recipe, an estimated "from the trainer" says so.
 - **Recipes by the name your game gives them**: the path's rows name each recipe as the profession window does, in your client's language.
 
+### Fixed
+- **A lone auction far above the usual price is no profit.** When a house's only listing of an item was one seller's few units at ten or a hundred times its price (*Elixir of Fire Power*: 40 at 1g 11s, when it had sold for about 72c all week), the plan, the recipe profits and the stock's value took that price as the sale price: *2 × Elixir of Fire Power, +2g 04s* for a craft that loses money. The app now works out what each item usually sold for at your house over the past week (the median of its days, so the last hours alone do not move it), and no sale is expected above **1.5 times** that price; without a week of history, the price of the day before (from the feed's 24-hour change) stands in. The addon gets the same usual prices and holds its own figures to them at that house: the profession window's profits, the path to 300 and the terminal's *Sell* list. Buying is not affected: what is listed is what you pay.
+
 ## 0.5.1
 
 ### Addon

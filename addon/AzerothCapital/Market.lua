@@ -34,6 +34,18 @@ function ns.GetPrice(itemID)
 	return p[1], p[2], sold
 end
 
+-- What an item usually sold for at the app's house this past week (nil
+-- when the app does not know it). No sale is expected above USUAL_CEILING
+-- times it: a lone auction far above it is one seller's asking price, not
+-- what the item sells for.
+ns.USUAL_CEILING = 1.5
+function ns.Usual(itemID)
+	local d = appData()
+	local u = d and itemID and type(d.usual) == "table" and d.usual[itemID]
+	if type(u) == "number" and u > 0 then return u end
+	return nil
+end
+
 -- Where the prices of an item come from: "scan" (the player's own),
 -- "app", "auctionator", or nil when there are none.
 function ns.PriceSource(itemID)

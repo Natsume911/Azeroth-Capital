@@ -15,7 +15,14 @@ use crate::item::ItemInfo;
 use crate::money::{times, Copper};
 use crate::ItemId;
 
-/// How the expected sale price of an item is derived from its quote.
+/// How far above its usual price a sale is still expected: a listing
+/// higher than this is one auction nobody has bought yet (a reset, bait
+/// or a mistake), not what a new post of the item sells for.
+pub const USUAL_CEILING: f64 = 1.5;
+
+/// How the expected sale price of an item is derived from its quote. Each
+/// is then held to [`USUAL_CEILING`] times the item's usual price, when
+/// one is known ([`PriceBook::usual`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum SellStrategy {
@@ -55,6 +62,9 @@ pub struct PriceBook {
     pub fees: FeeSchedule,
     pub sell_strategy: SellStrategy,
     pub taken_at: i64,
+    /// What each item usually sold for at this house lately (the engine's
+    /// median of the last days), for the items with enough history.
+    usual: HashMap<ItemId, Copper>,
 }
 
 impl PriceBook {
@@ -65,7 +75,28 @@ impl PriceBook {
             fees,
             sell_strategy: SellStrategy::default(),
             taken_at: snapshot.taken_at,
+            usual: HashMap::new(),
         }
+    }
+
+    /// The usual prices of the items, from the house's own history.
+    pub fn with_usual(mut self, usual: HashMap<ItemId, Copper>) -> PriceBook {
+        self.usual = usual.into_iter().filter(|(_, p)| *p > 0).collect();
+        self
+    }
+
+    /// What an item usually sells for here: its recent history's median,
+    /// else, for an item whose price rose in the last day, the price it
+    /// had a day ago (the feed's 24-hour change says it). `None` when
+    /// neither is known.
+    pub fn usual(&self, item: ItemId) -> Option<Copper> {
+        if let Some(p) = self.usual.get(&item) {
+            return Some(*p);
+        }
+        let q = self.quotes.get(&item)?;
+        let change = q.change_24h.filter(|c| c.is_finite() && *c > 0.0)?;
+        let before = (q.market_value.max(q.min_buyout) as f64 / (1.0 + change / 100.0)).round() as Copper;
+        (before > 0).then_some(before)
     }
 
     pub fn with_strategy(mut self, s: SellStrategy) -> PriceBook {
@@ -138,7 +169,11 @@ impl PriceBook {
         })
     }
 
-    /// Expected gross sale price for one unit, before the auction house cut.
+    /// Expected gross sale price for one unit, before the auction house
+    /// cut. Never above [`USUAL_CEILING`] times the usual price: a lone
+    /// auction far above it says what one seller asks, not what the item
+    /// sells for (the house's only Elixir of Fire Power listed at 1g 11s,
+    /// when it sells for 72c, is no 1g of profit a craft).
     pub fn sell_price(&self, item: ItemId) -> Option<Copper> {
         let q = self.quotes.get(&item)?;
         let undercut = (q.min_buyout - 1).max(1);
@@ -147,7 +182,18 @@ impl PriceBook {
             SellStrategy::UndercutMin => undercut,
             SellStrategy::MarketValue => q.market_value.max(1),
         };
-        Some(p)
+        Some(match self.usual(item) {
+            Some(usual) => p.min((usual as f64 * USUAL_CEILING).round() as Copper).max(1),
+            None => p,
+        })
+    }
+
+    /// Whether today's sale price of an item stands above what it usually
+    /// sells for (and is held down to it).
+    pub fn above_usual(&self, item: ItemId) -> bool {
+        let Some(q) = self.quotes.get(&item) else { return false };
+        let Some(usual) = self.usual(item) else { return false };
+        q.min_buyout.min(q.market_value.max(1)) as f64 > usual as f64 * USUAL_CEILING
     }
 
     /// Net proceeds for one unit after the cut.
@@ -268,6 +314,31 @@ mod tests {
         assert_eq!(b.net_sell_price(2), Some(95));
         let b = b.with_strategy(SellStrategy::MarketValue);
         assert_eq!(b.sell_price(2), Some(150));
+    }
+
+    #[test]
+    fn a_lone_listing_far_above_the_usual_price_is_not_the_sale_price() {
+        // The house's only Elixir of Fire Power: 40 at 1g 10s 99c, when it
+        // sold for about 72c all week (seen live on 8 December 2026).
+        let mut q = quote(6373, 11_099, 11_099, 40);
+        q.change_24h = Some(21_662.7);
+        let b = book(vec![q.clone()], vec![]);
+        assert_eq!(b.usual(6373), Some(51), "a day ago, from the 24-hour change");
+        assert_eq!(b.sell_price(6373), Some(77));
+        assert!(b.above_usual(6373));
+        let b = b.with_usual(HashMap::from([(6373, 72)]));
+        assert_eq!(b.usual(6373), Some(72), "the house's own history first");
+        assert_eq!(b.sell_price(6373), Some(108));
+        assert_eq!(b.net_sell_price(6373), Some(103));
+        // Within half again the usual price, today's price stands.
+        let b = book(vec![quote(1, 100, 100, 10)], vec![]).with_usual(HashMap::from([(1, 80)]));
+        assert_eq!(b.sell_price(1), Some(99));
+        assert!(!b.above_usual(1));
+        // A price that fell, or no history at all, changes nothing.
+        let mut q = quote(2, 100, 100, 10);
+        q.change_24h = Some(-40.0);
+        assert_eq!(book(vec![q], vec![]).sell_price(2), Some(99));
+        assert_eq!(book(vec![quote(3, 100, 100, 10)], vec![]).usual(3), None);
     }
 
     #[test]

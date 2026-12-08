@@ -92,7 +92,7 @@ house, or that there are not that many at a known price.
 For `q` units bought at one house and sold at another:
 
 ```text
-sell price        just under the cheapest listing where it is sold, never over the market value
+sell price        just under the cheapest listing where it is sold, never over the market value nor 1.5 × the usual price there
 gross             q × sell price
 cut               gross × the destination's cut
 net revenue       gross − cut
