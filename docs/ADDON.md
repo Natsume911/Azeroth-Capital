@@ -39,6 +39,8 @@ Data reaches the app **after `/reload` or logout**: the game decides when to wri
 | **Production** | the planned crafts still to make, with their profit; the shopping list, with what is already bought; a button per profession of the plan that opens its window |
 | **Sell** | what your bags can post, at the app's price and never below its floor; undercut auctions |
 
+**Without the desktop app** the terminal uses what the addon knows by itself (its scan, your recipes, your bags): *Today* lists the three steps to start and where each stands, the recipes worth crafting now and what to sell from your bags and where it pays more (at auction net of the cut, or to a merchant); *Production* lists the recipes that pay; *Sell* lists the bags at today's prices; the search finds what your bags hold and what your recipes use. An item's page in *Market* also lists its cheapest price levels from your last scan.
+
 The footer says how old the app's data is (red after 12 hours) and its source. A round button with the logo on the minimap's edge opens it too (right click: the Next step panel; drag it along the edge to move it; `/ac minimap` hides it). The terminal closes when combat starts and opens out of combat (its profession buttons are secure buttons).
 
 ## Full auction house scan

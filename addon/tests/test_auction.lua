@@ -872,7 +872,7 @@ do
 	for _, tab in ipairs({ "production", "sell", "today", "market" }) do T.Select(tab) end
 	check(T.Footer():find("2 h fa", 1, true) ~= nil and T.Footer():find("Umbral", 1, true) ~= nil, "the footer says how old the app's data is, and its source")
 	AzerothCapitalAppData = nil
-	check(T.Footer():find("Nessun dato", 1, true) ~= nil, "without the app: how to get data")
+	check(T.Footer():find("Nessun dato", 1, true) ~= nil or T.Footer():find("Senza app: prezzi dalla tua scansione", 1, true) ~= nil, "without the app: how to get data, or where the prices come from")
 	AzerothCapitalAppData = saved
 	check(not T.Toggle() and not AzerothCapitalTerminal:IsShown(), "toggled closed")
 	check(#ns.MissingFiles() == 0, "every file loaded, the terminal's included")

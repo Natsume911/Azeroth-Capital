@@ -58,6 +58,29 @@ local function knownNames()
 	end
 	local d, lists, t = data(), ns.Lists(), term()
 	add(lists.shopping) add(lists.posts) add(d and d.deals) add(t.movers) add(t.best) add(t.stock)
+	-- What the bags hold and what the known recipes make and use: the
+	-- search finds them without the app too.
+	local function known(id)
+		if id and not names[id] then
+			local n = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+			if not n and C_Item and C_Item.GetItemInfo then n = C_Item.GetItemInfo(id) end
+			if type(n) == "string" then names[id] = ns.Plain(n) end
+		end
+	end
+	if C_Container then
+		for bag = 0, 5 do
+			for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
+				local info = C_Container.GetContainerItemInfo(bag, slot)
+				known(info and info.itemID)
+			end
+		end
+	end
+	for _, sch in pairs(ns.db and ns.db.schematics or {}) do
+		if type(sch) == "table" then
+			known(sch.out)
+			for _, r in ipairs(type(sch.r) == "table" and sch.r or {}) do known(r[1]) end
+		end
+	end
 	return names
 end
 
@@ -122,6 +145,66 @@ function T.Cycle()
 	return c
 end
 
+-- What the bags hold that can be sold, from the addon's own prices: at the
+-- auction house when that nets more than a merchant pays, else to a
+-- merchant. The most valuable first. Only items with a price here.
+function T.LocalStock(limit)
+	local G = ns.Guard
+	if not (C_Container and G) then return {} end
+	local count, order = {}, {}
+	for bag = 0, 5 do
+		for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
+			local info = C_Container.GetContainerItemInfo(bag, slot)
+			if info and info.itemID and not info.isBound and ns.VariantFromLink(info.hyperlink) == "" then
+				if not count[info.itemID] then order[#order + 1] = info.itemID end
+				count[info.itemID] = (count[info.itemID] or 0) + (info.stackCount or 1)
+			end
+		end
+	end
+	local cut, out = G.Cut(), {}
+	for _, id in ipairs(order) do
+		local ask = G.Ask(id)
+		local net = ask and math.floor(ask * (1 - cut))
+		if net then
+			local vendor = G.VendorPrice(id)
+			local toVendor = vendor ~= nil and vendor >= net
+			out[#out + 1] = { i = id, n = count[id], action = toVendor and "vendor" or "sell", unit = toVendor and vendor or ask,
+				value = (toVendor and vendor or net) * count[id], name = T.Name(id) }
+		end
+	end
+	table.sort(out, function(a, b) return a.value > b.value end)
+	while limit and #out > limit do table.remove(out) end
+	return out
+end
+
+-- The recipes this character knows that pay at today's prices, the best
+-- first (see Crafting.lua for the sum).
+function T.Recipes(limit)
+	local out = {}
+	for _, v in ipairs((ns.CraftQueue and ns.CraftQueue.Recipes and ns.CraftQueue.Recipes()) or {}) do
+		if v.profit and v.profit > 0 and (not limit or #out < limit) then out[#out + 1] = v end
+	end
+	return out
+end
+
+local function recipeLines(limit)
+	local lines = {}
+	for _, v in ipairs(T.Recipes(limit)) do
+		lines[#lines + 1] = { v.name, GREEN .. "+" .. money(v.profit) .. "|r" .. (v.craftable > 0 and string.format(" · %d", v.craftable) or ""), v.out }
+	end
+	return lines
+end
+
+local function stockLines(limit, only)
+	local lines = {}
+	for _, l in ipairs(T.LocalStock()) do
+		if (not only or l.action == only) and #lines < limit then
+			lines[#lines + 1] = { string.format("%d× %s", l.n, l.name), (l.action == "vendor" and ns.T("al mercante", "to a merchant") or ns.T("all'asta", "at auction")) .. " · " .. money(l.unit), l.i }
+		end
+	end
+	return lines
+end
+
 -- What the terminal knows of one item.
 function T.Item(id)
 	local d = data()
@@ -153,6 +236,16 @@ function T.Item(id)
 	if ns.EventFor then dir, event = ns.EventFor(id) end
 	if dir and event then
 		item.notes[#item.notes + 1] = (dir > 0 and ns.T("Evento, domanda in salita: ", "Event, demand rising: ") or ns.T("Evento, prezzo in calo: ", "Event, price falling: ")) .. ns.Plain(event.title)
+	end
+	-- What is on sale, cheapest first, from the last scan of this house.
+	local scan = ns.Scan and ns.Scan.Last()
+	local p = scan and scan.items[id]
+	if type(p) == "table" and type(p[5]) == "table" and scan.market == ns.Scan.Market() then
+		local levels = {}
+		for i = 1, math.min(#p[5] - 1, 7), 2 do levels[#levels + 1] = string.format("%d %s %s", p[5][i + 1], ns.T("a", "at"), money(p[5][i])) end
+		if #levels > 0 then
+			item.notes[#item.notes + 1] = string.format(ns.T("In vendita (%s): %s. In tutto %d.", "On sale (%s): %s. %d in all."), ns.Scan.AgeText() or "", table.concat(levels, " · "), tonumber(p[2]) or 0)
+		end
 	end
 	return item
 end
@@ -248,6 +341,7 @@ local function column(parent, title, x, y, width, rows)
 		b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 		col.rows[r] = b
 	end
+	function col:SetTitle(t) self.title:SetText(string.upper(t)) end
 	function col:Fill(lines, empty)
 		for r, b in ipairs(self.rows) do
 			local l = lines[r]
@@ -283,7 +377,34 @@ local function buildToday(p)
 	if p.event.SetWordWrap then p.event:SetWordWrap(true) end
 end
 
+-- Without the app the addon still knows prices (its scan), the recipes
+-- and the bags: Today says what to do with them, and what the app adds.
+local function fillTodayAlone(p)
+	local scan = ns.Scan and ns.Scan.AgeText()
+	local recipes = (ns.CraftQueue and ns.CraftQueue.Recipes and #ns.CraftQueue.Recipes()) or 0
+	local todo = GREY .. ns.T("da fare", "to do") .. "|r"
+	local lines = {
+		{ "1. " .. ns.T("Apri la casa d'aste: leggo i prezzi", "Open the auction house: I read the prices"), scan and (GREEN .. scan .. "|r") or todo },
+		{ "2. " .. ns.T("Apri una professione: profitto per ricetta", "Open a profession: profit per recipe"), recipes > 0 and (GREEN .. string.format(ns.T("%d ricette", "%d recipes"), recipes) .. "|r") or todo },
+		{ "3. " .. ns.T("Vendi: ti avviso se il prezzo è un'esca", "Sell: I warn you if the price is bait"), (ns.Guard and ns.Guard.Enabled()) and (GREEN .. ns.T("attiva", "on") .. "|r") or GREY .. ns.T("spenta", "off") .. "|r" },
+	}
+	local gold = ns.Session and ns.Session.SessionGold and ns.Session.SessionGold()
+	if gold then lines[#lines + 1] = { ns.T("Oro in questa sessione", "Gold this session"), gold } end
+	lines[#lines + 1] = { GREY .. ns.T("Con l'app gratuita: piano, occasioni, previsioni", "With the free app: plan, bargains, forecasts") .. "|r", "" }
+	p.cycle:SetTitle(ns.T("Per cominciare", "To start"))
+	p.cycle:Fill(lines)
+	p.deals:SetTitle(ns.T("Da creare con profitto", "Worth crafting"))
+	p.deals:Fill(recipeLines(5), scan and ns.T("Apri una professione per vedere le ricette.", "Open a profession to see the recipes.") or ns.T("Servono i prezzi: apri la casa d'aste.", "Prices needed: open the auction house."))
+	p.stock:SetTitle(ns.T("Da vendere dalle borse", "To sell from your bags"))
+	p.stock:Fill(stockLines(6), scan and ns.T("Niente di valore nelle borse.", "Nothing of value in your bags.") or ns.T("Servono i prezzi: apri la casa d'aste.", "Prices needed: open the auction house."))
+	p.event:SetText("")
+end
+
 local function fillToday(p)
+	if not data() then return fillTodayAlone(p) end
+	p.cycle:SetTitle(ns.T("Il tuo giro", "Your cycle"))
+	p.deals:SetTitle(ns.T("Occasioni di oggi", "Today's bargains"))
+	p.stock:SetTitle(ns.T("Le tue scorte", "Your stock"))
 	local c = T.Cycle()
 	local lines = {}
 	if c.profit then lines[#lines + 1] = { ns.T("Guadagno atteso del piano", "The plan's expected profit"), GREEN .. money(c.profit) .. "|r" } end
@@ -475,7 +596,19 @@ function T.Professions()
 			count[prof] = (count[prof] or 0) + left
 		end
 	end
-	table.sort(order, function(a, b) return count[a] > count[b] end)
+	if #order == 0 and not data() then
+		-- No plan: the professions of the recipes this character knows.
+		local c = ns.Char()
+		for spell in pairs(c and c.recipes or {}) do
+			local sch = ns.db.schematics and ns.db.schematics[spell]
+			local prof = sch and type(sch.prof) == "string" and sch.prof
+			if prof then
+				if not count[prof] then order[#order + 1] = prof end
+				count[prof] = (count[prof] or 0) + 1
+			end
+		end
+	end
+	table.sort(order, function(a, b) if count[a] ~= count[b] then return count[a] > count[b] end return a < b end)
 	local out = {}
 	for _, prof in ipairs(order) do out[#out + 1] = { name = prof, crafts = count[prof] } end
 	return out
@@ -487,7 +620,14 @@ local function fillProduction(p)
 	for _, k in ipairs(c.crafts) do
 		crafts[#crafts + 1] = { string.format("%d× %s", k.n, k.name), GREEN .. "+" .. money(k.profit) .. "|r" }
 	end
-	p.crafts:Fill(crafts, ns.T("Niente da creare: il piano è fatto.", "Nothing to craft: the plan is done."))
+	if data() then
+		p.crafts:SetTitle(ns.T("Da creare", "To craft"))
+		p.crafts:Fill(crafts, ns.T("Niente da creare: il piano è fatto.", "Nothing to craft: the plan is done."))
+	else
+		-- No plan without the app: the recipes that pay, per craft.
+		p.crafts:SetTitle(ns.T("Ricette che rendono (per craft · pronti)", "Recipes that pay (per craft · ready)"))
+		p.crafts:Fill(recipeLines(15), ns.T("Apri una professione, e la casa d'aste per i prezzi.", "Open a profession, and the auction house for prices."))
+	end
 	local bought = (ns.Queue and ns.Queue.Ledger and ns.Queue.Ledger().bought) or {}
 	local shop = {}
 	for _, l in ipairs(ns.Lists().shopping or {}) do
@@ -496,7 +636,7 @@ local function fillProduction(p)
 		local right = need <= 0 and GREEN .. ns.T("comprato", "bought") .. "|r" or (l.vendor and ns.T("mercante", "merchant") or ("≤ " .. money(l.max)))
 		shop[#shop + 1] = { left, right, l.i }
 	end
-	p.shop:Fill(shop, ns.T("Niente da comprare.", "Nothing to buy."))
+	p.shop:Fill(shop, data() and ns.T("Niente da comprare.", "Nothing to buy.") or ns.T("La lista della spesa nasce dal piano dell'app.", "The shopping list comes from the app's plan."))
 	-- Secure buttons change only out of combat.
 	if not (InCombatLockdown and InCombatLockdown()) then
 		local profs = T.Professions()
@@ -526,12 +666,18 @@ local function fillSell(p)
 			posts[#posts + 1] = { string.format("%d× %s", math.min(n, l.n or n), ns.Plain(l.name or "")), money(l.normal) .. GREY .. " ≥ " .. money(l.min) .. "|r", l.i }
 		end
 	end
-	p.posts:Fill(posts, ns.T("Niente da mettere all'asta nelle borse.", "Nothing to post in your bags."))
+	if data() then
+		p.posts:SetTitle(ns.T("Da mettere all'asta", "To post"))
+		p.posts:Fill(posts, ns.T("Niente da mettere all'asta nelle borse.", "Nothing to post in your bags."))
+	else
+		p.posts:SetTitle(ns.T("Dalle borse: dove rende di più", "From your bags: where it pays more"))
+		p.posts:Fill(stockLines(18), ns.T("Servono i prezzi: apri la casa d'aste.", "Prices needed: open the auction house."))
+	end
 	local notices = {}
 	for _, n in ipairs((data() or {}).notices or {}) do
 		if n.kind == "undercut" then notices[#notices + 1] = { ns.Plain(n.text or ""), "", n.i } end
 	end
-	p.notices:Fill(notices, ns.T("Nessuna asta superata.", "No undercut auctions."))
+	p.notices:Fill(notices, data() and ns.T("Nessuna asta superata.", "No undercut auctions.") or ns.T("All'asta: la scheda Superate del pannello le controlla.", "At the auction house: the panel's Undercut tab checks them."))
 end
 
 local TABS = {
@@ -643,7 +789,11 @@ end
 -- "Data from the app: 3 h ago · eu/normal/alliance · Data by Umbral Market"
 function T.Footer()
 	local d = data()
-	if not d then return ns.T("Nessun dato dall'app: aprila (o il companion su Windows), poi /reload.", "No data from the app: open it (or the Windows companion), then /reload.") end
+	if not d then
+		local scan = ns.Scan and ns.Scan.AgeText()
+		if scan then return string.format(ns.T("Senza app: prezzi dalla tua %s. L'app gratuita aggiunge piano, occasioni e previsioni.", "Without the app: prices from your %s. The free app adds the plan, bargains and forecasts."), scan) end
+		return ns.T("Nessun dato dall'app né scansione: apri la casa d'aste (la scansione parte da sola), o l'app e poi /reload.", "No data from the app and no scan: open the auction house (the scan starts by itself), or the app and then /reload.")
+	end
 	local hours = math.max(0, (ns.Now() - (tonumber(d.generated) or ns.Now())) / 3600)
 	local age = hours < 1 and ns.T("meno di un'ora fa", "less than an hour ago") or string.format(ns.T("%d h fa", "%d h ago"), math.floor(hours))
 	local s = ns.T("Dati dall'app: ", "Data from the app: ") .. age .. " · " .. tostring(d.market or "")

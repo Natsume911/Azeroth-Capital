@@ -278,6 +278,72 @@ do
 	mock.fire("AUCTION_HOUSE_CLOSED")
 end
 
+-- ------------------------------------- the terminal without the app
+do
+	local T = ns.Terminal
+	local saved = AzerothCapitalAppData
+	AzerothCapitalAppData = nil
+	AzerothCapitalDB.merchants = {}
+	AzerothCapitalDB.scan = { at = mock.now - 300, market = ns.Scan.Market(), listings = 9, items = {
+		[118] = { 300, 2000, 40, 310, { 300, 500, 305, 700, 310, 800 } },
+		[2447] = { 95, 9000, 90, 100, { 95, 2000, 100, 3000, 101, 4000 } },
+		[765] = { 58, 7000, 70, 60, { 58, 3000, 60, 2000, 61, 2000 } },
+		[3371] = { 1, 900, 9, 1, { 1, 900 } },
+	} }
+	ns.Guard.live = {}
+
+	-- The bags, at the addon's own prices: the most valuable first, and
+	-- where each pays more.
+	local stock = T.LocalStock()
+	check(#stock == 3 and stock[1].i == 2447 and stock[1].n == 40 and stock[1].action == "sell" and stock[1].unit == 95 and stock[1].value == 40 * 90, "herbs to the auction house, net of the cut")
+	check(stock[2].i == 765 and stock[2].action == "sell", "the next most valuable")
+	check(stock[3].i == 3371 and stock[3].action == "vendor" and stock[3].unit == 1, "what a merchant pays more for goes to the merchant")
+	check(#T.LocalStock(2) == 2, "as many lines as asked")
+	-- Bound items, variants and items with no price here are left out.
+	for _, l in ipairs(stock) do check(l.i ~= 6948 and l.i ~= 7909, "no bound item nor variant: " .. l.i) end
+
+	-- The recipes that pay.
+	local pay = T.Recipes()
+	check(#pay == 1 and pay[1].spell == 2330 and pay[1].profit > 0, "only recipes with a profit, those with a missing price left out")
+
+	T.Show()
+	T.Select("today")
+	local today = T.panes.today
+	check(today.cycle.title:GetText() == "PER COMINCIARE" and has(today.cycle.rows[1].left:GetText(), "1. Apri la casa d'aste"), "Today starts with the three steps")
+	check(has(today.cycle.rows[1].right:GetText(), "scansione di 5 min fa") and has(today.cycle.rows[2].right:GetText(), "2 ricette") and has(today.cycle.rows[3].right:GetText(), "attiva"), "each step says where it stands")
+	check(today.deals.title:GetText() == "DA CREARE CON PROFITTO" and today.deals.rows[1].left:GetText() == "Minor Healing Potion" and has(today.deals.rows[1].right:GetText(), "+"), "what is worth crafting")
+	check(today.stock.title:GetText() == "DA VENDERE DALLE BORSE" and today.stock.rows[1].left:GetText() == "40× Peacebloom" and has(today.stock.rows[1].right:GetText(), "all'asta · 95c"), "what to sell from the bags")
+	check(has(today.stock.rows[3].right:GetText(), "al mercante · 1c"), "and where")
+	check(has(T.Footer(), "Senza app: prezzi dalla tua scansione di 5 min fa"), "the footer says where the prices come from")
+
+	-- The search finds what the bags hold; the item says what is on sale.
+	check(T.Find("peace") == 2447 and T.Find("Silverleaf") == 765, "search by name without the app")
+	local item = T.Item(2447)
+	check(item.min == 95 and item.market == 100, "prices from the scan")
+	check(has(item.notes[1], "In vendita (scansione di 5 min fa): 2000 a 95c · 3000 a 100c · 4000 a 101c. In tutto 9000."), "the cheapest levels on sale: " .. tostring(item.notes[1]))
+
+	T.Select("production")
+	local prod = T.panes.production
+	check(has(prod.crafts.title:GetText(), "RICETTE CHE RENDONO") and prod.crafts.rows[1].left:GetText() == "Minor Healing Potion", "Production lists the recipes that pay")
+	check(has(prod.shop.rows[1].left:GetText(), "piano dell'app"), "and says what the app adds")
+	local profs = T.Professions()
+	check(#profs == 1 and profs[1].name == "Alchemy" and profs[1].crafts == 2, "the professions of the recipes known, to open from the terminal")
+	T.Select("sell")
+	check(has(T.panes.sell.posts.title:GetText(), "DALLE BORSE") and T.panes.sell.posts.rows[1].left:GetText() == "40× Peacebloom", "Sell lists the bags at today's prices")
+
+	-- No scan either: it says how to get prices.
+	AzerothCapitalDB.scan = nil
+	T.Select("today")
+	check(has(today.cycle.rows[1].right:GetText(), "da fare") and has(today.stock.rows[1].left:GetText(), "Servono i prezzi"), "with no prices it says what to do")
+	check(has(T.Footer(), "Nessun dato dall'app né scansione"), "and so does the footer")
+
+	-- With the app back, the lists are the plan's again.
+	AzerothCapitalAppData = saved
+	T.Select("today")
+	check(today.cycle.title:GetText() == "IL TUO GIRO" and today.deals.title:GetText() == "OCCASIONI DI OGGI", "with the app, Today is the plan again")
+	T.Toggle()
+end
+
 check(#ns.MissingFiles() == 0, "every file loaded")
 check(#(AzerothCapitalDB.errors or {}) == 0, "no errors recorded: " .. tostring((AzerothCapitalDB.errors or {})[1] and AzerothCapitalDB.errors[1].e))
 check(#mock.violations == 0, "restricted calls only in clicks: " .. table.concat(mock.violations, "; "))

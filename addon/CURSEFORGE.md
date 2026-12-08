@@ -30,7 +30,7 @@ Every auction house action stays **one click of yours**: the addon never buys, p
 2. Play: the addon records what the app needs. When the game saves (`/reload` or logout), the app imports it and writes your prices and lists back into the addon.
 3. In game, follow the cycle: buy the materials (Auctionator list), collect the mail, craft (craft queue), sell (tooltip prices).
 
-Without the desktop app the addon still guards your posts, shows the profit of every recipe you know, scans the auction house for tooltip prices, records your data, collects mail and checks your auctions; the plan, the lists and gear points come from the app.
+Without the desktop app the addon still guards your posts, shows the profit of every recipe you know, tells you what to sell from your bags and where it pays more, scans the auction house for tooltip prices, records your data, collects mail and checks your auctions; the plan, the lists and gear points come from the app.
 
 ## Commands
 
