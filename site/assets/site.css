@@ -88,3 +88,11 @@ footer p { margin: 6px 0; max-width: 60em; }
   .trust-grid { grid-template-columns: 1fr 1fr; }
   nav a:not(.lang) { display: none; }
 }
+.doc.wide { max-width: 860px; padding-bottom: 8px; }
+.doc ul { color: var(--muted); padding-left: 22px; } .doc li { margin: 6px 0; }
+.doc table { width: 100%; border-collapse: collapse; margin: 8px 0 0; }
+.doc td { border-bottom: 1px solid var(--hair); padding: 9px 12px 9px 0; color: var(--muted); vertical-align: top; }
+.doc td:first-child { white-space: nowrap; color: var(--text); }
+.doc code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; }
+.trust-grid.two { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.ctas.center { margin-top: 28px; }

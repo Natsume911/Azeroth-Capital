@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <b>The financial terminal for the World of Warcraft: Forever economy.</b><br>
-  Native macOS app · free · your data stays on your Mac
+  <b>Auction house addon and gold-making terminal for World of Warcraft: Forever.</b><br>
+  In-game addon · native macOS app · Windows companion · free · your data stays on your computer
 </p>
 
 <p align="center">
@@ -24,6 +24,15 @@
 > Independent project, not affiliated with or endorsed by Blizzard Entertainment. No automation: the addon prepares purchases, posts and cancellations, but each one starts only from a click of yours (one game action per click, as the game requires). The screenshots show the demo market, with made-up items and prices.
 
 ---
+
+## In short
+
+- **What it is**: a free auction house and gold-making tool for World of Warcraft: Forever (the classic-era game launched in November 2026): an in-game addon, a native macOS app and a small Windows companion.
+- **What the addon does**: it advises at the moment you act. Before you post it warns when the price is bait, below a merchant's or far under today's value; before you buy a recipe it says in how many crafts it pays for itself; beside the profession window it shows the profit of every recipe and what a skill point costs; before you buy materials it checks the margins again.
+- **Does the addon need the app?** No. On its own it guards your posts, scans the auction house for prices (or reads Auctionator's), values your recipes and your bags. The app adds what needs history and sales: the production plan, the quantities the market buys, the recipes worth buying, forecasts and alerts.
+- **Does it automate?** No: one click or key press per action, as Blizzard's add-on policy requires; no sniper, no fast buying.
+- **Works with** Auctionator (shopping lists, prices, selling tab). No TradeSkillMaster account, groups or operations needed.
+- **Cost**: free, no account, no ads; your data stays on your computer.
 
 ## How it plays by the rules
 
