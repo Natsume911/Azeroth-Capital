@@ -27,3 +27,7 @@ The address the site is served at is `SITE` in `build.py` (the GitHub Pages addr
   3. so that search engines find it: add the site in [Google Search Console](https://search.google.com/search-console) and [Bing Webmaster Tools](https://www.bing.com/webmasters) (property type *URL prefix*, verification by *HTML tag*), put the two codes in the repository variables `GOOGLE_SITE_VERIFICATION` and `BING_SITE_VERIFICATION`, run the workflow again, press *Verify*, then submit `sitemap.xml` in both.
 
   On the free plan GitHub Pages requires a public repository. Alternatively, `site/dist` can be uploaded as it is to any static host (Cloudflare Pages, Netlify).
+
+## Download buttons
+
+The *Download* section links straight to the files of the latest release (the macOS `.dmg`, the Windows zip, the addon zip). The site workflow asks GitHub for that release's files before building (`site/release.json`, not committed) and runs again when the Release workflow finishes. While a release is still being built, and in a local build, the buttons go to the releases page or to the fixed file names under `/releases/latest/download/`.

@@ -96,3 +96,16 @@ footer p { margin: 6px 0; max-width: 60em; }
 .doc code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; }
 .trust-grid.two { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 .ctas.center { margin-top: 28px; }
+
+/* Download: one card per system, each with its own direct link. */
+.download h2 { text-align: center; }
+.dl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 18px; }
+.dl { background: var(--surface); border: 1px solid var(--hair); border-radius: var(--radius); padding: 26px 24px; display: flex; flex-direction: column; align-items: flex-start; }
+.dl h3 { margin: 8px 0 2px; font-size: 21px; }
+.dl p { margin: 0; color: var(--muted); font-size: 15px; }
+.dl .needs { margin-bottom: 18px; }
+.dl .btn { margin-bottom: 8px; }
+.dl .file { font-size: 13px; margin-bottom: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sub.after { margin: 28px 0 0; }
+.dl .kicker { color: var(--gold); }
+section[id] { scroll-margin-top: 84px; }

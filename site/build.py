@@ -27,6 +27,47 @@ SITE = os.environ.get("SITE_URL", "https://natsume911.github.io/Azeroth-Capital/
 VERIFY = [("google-site-verification", os.environ.get("GOOGLE_SITE_VERIFICATION", "")), ("msvalidate.01", os.environ.get("BING_SITE_VERIFICATION", ""))]
 
 
+def release():
+    """The latest release's files, by kind: {"tag", "mac", "win", "addon"},
+    each file a (url, megabytes) pair.
+
+    The site workflow writes site/release.json from GitHub's API before the
+    build, so every button points at a file that exists. Without it (a local
+    build) the two fixed names are linked through /releases/latest/download
+    and the macOS button, whose file name carries the version, goes to the
+    releases page."""
+    out = {
+        "tag": "",
+        "mac": (DOWNLOAD, 0),
+        "win": (DOWNLOAD + "/download/AzerothCapital-Windows.zip", 0),
+        "addon": (DOWNLOAD + "/download/AzerothCapital-addon.zip", 0),
+    }
+    try:
+        with open(os.path.join(HERE, "release.json"), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return out
+    if not isinstance(data, dict):
+        return out
+    found = {}
+    for a in data.get("assets") or []:
+        name, url = str(a.get("name", "")), str(a.get("url", ""))
+        if not url.startswith(REPO + "/releases/download/"):
+            continue
+        kind = "mac" if name.endswith(".dmg") else {"AzerothCapital-Windows.zip": "win", "AzerothCapital-addon.zip": "addon"}.get(name)
+        if kind:
+            found[kind] = (url, round(float(a.get("size") or 0) / 1_048_576))
+    # A release still being built has some files and not others: until it
+    # has them all, every button goes to the releases page, where what
+    # exists is listed.
+    if len(found) == 3:
+        out.update(found)
+        out["tag"] = str(data.get("tag") or "")
+    elif found:
+        out.update({k: (DOWNLOAD, 0) for k in ("mac", "win", "addon")})
+    return out
+
+
 def version():
     """The version in Cargo.toml (the app's and the addon's)."""
     with open(os.path.join(HERE, "..", "Cargo.toml"), encoding="utf-8") as f:
@@ -53,6 +94,15 @@ T = {
         "hero_title": "L'addon per la casa d'aste<br>che ti dice se conviene.",
         "hero_text": "Prima di pubblicare ti avvisa se il prezzo è un'esca. Prima di comprare una ricetta ti dice in quanti craft si ripaga. Accanto alla finestra di professione, il profitto di ogni ricetta e quanto costa un punto di abilità. L'app aggiunge il piano: cosa creare, quante, e cosa comprare, entro quello che il mercato compra davvero.",
         "cta": "Scarica (macOS e Windows)",
+        "dl_title": "Scarica",
+        "dl_text": "Gratis, senza account.",
+        "dl_items": [
+            ("mac", "macOS", "App per Mac", "Apple silicon, macOS 14 o successivo", "Apri il .dmg e trascina l'app in Applicazioni. Al primo avvio macOS chiede conferma: Impostazioni di Sistema → Privacy e sicurezza → Apri comunque (l'app non è ancora autenticata da Apple). L'addon lo installa l'app."),
+            ("win", "Windows", "Companion per Windows", "Windows 10 o successivo", "Estrai lo zip e avvia install.cmd: installa l'addon e ne tiene aggiornati prezzi e liste in background."),
+            ("addon", "Addon", "Solo l'addon", "Per chi non vuole installare altro", "Copia la cartella AzerothCapital in World of Warcraft/_forever_/Interface/AddOns. Funziona da solo: prezzi dalla scansione in gioco."),
+        ],
+        "dl_button": "Scarica",
+        "dl_all": "Tutte le versioni, le impronte dei file e il codice sono su GitHub",
         "cta2": "Scopri le funzioni",
         "cta_note": "App per macOS 14 o successivo · companion per Windows 10 e 11",
         "features_title": "Tutto quello che serve per fare oro, senza fogli di calcolo",
@@ -105,7 +155,7 @@ T = {
             ("Funziona su Windows?", "Sì: un piccolo companion tiene aggiornati in background prezzi, liste e punti dell'equipaggiamento dell'addon. Si installa con un doppio clic. L'app completa per Windows è in sviluppo sullo stesso motore."),
             ("E su iPhone?", "Per ora no: il lavoro va all'addon, all'app per Mac e al companion per Windows."),
             ("Da dove arrivano i prezzi?", "Dalla scansione in gioco della casa d'aste in cui sei, da Umbral Market (prezzi orari aggregati, volumi da TradeSkillMaster), dall'API di Blizzard con le tue credenziali, o dai prezzi che Auctionator ha già."),
-            ("Dove si scarica?", "Dalla pagina delle versioni su GitHub: l'app per macOS, il companion per Windows e lo zip dell'addon. L'app installa l'addon con un clic."),
+            ("Dove si scarica?", "Da questo sito, alla sezione Scarica: l'app per macOS (.dmg), il companion per Windows (.zip) o il solo addon (.zip). L'app e il companion installano l'addon da soli."),
         ],
         "addon_title": "L'addon Azeroth Capital per WoW: Forever",
         "addon_h1": "Addon per la casa d'aste di WoW: Forever",
@@ -182,6 +232,15 @@ T = {
         "hero_title": "The auction house addon<br>that tells you if it pays.",
         "hero_text": "Before you post, it warns you when the price is bait. Before you buy a recipe, it tells you in how many crafts it pays for itself. Beside the profession window, the profit of every recipe and what a skill point costs. The desktop app adds the plan: what to craft, how many, and what to buy, within what the market really buys.",
         "cta": "Download (macOS and Windows)",
+        "dl_title": "Download",
+        "dl_text": "Free, no account.",
+        "dl_items": [
+            ("mac", "macOS", "Mac app", "Apple silicon, macOS 14 or later", "Open the .dmg and drag the app into Applications. On first launch macOS asks to confirm: System Settings → Privacy & Security → Open Anyway (the app is not notarized by Apple yet). The app installs the addon for you."),
+            ("win", "Windows", "Windows companion", "Windows 10 or later", "Extract the zip and run install.cmd: it installs the addon and keeps its prices and lists up to date in the background."),
+            ("addon", "Addon", "Addon only", "If you want nothing else installed", "Copy the AzerothCapital folder into World of Warcraft/_forever_/Interface/AddOns. It works on its own: prices from the in-game scan."),
+        ],
+        "dl_button": "Download",
+        "dl_all": "All versions, file checksums and the source are on GitHub",
         "cta2": "See the features",
         "cta_note": "App for macOS 14 or later · companion for Windows 10 and 11",
         "features_title": "Everything you need to make gold, without spreadsheets",
@@ -234,7 +293,7 @@ T = {
             ("Does it run on Windows?", "Yes: a small companion keeps the addon's prices, lists and gear points up to date in the background. It installs with a double-click. The full Windows app is being built on the same engine."),
             ("And on iPhone?", "Not for now: the work goes into the addon, the Mac app and the Windows companion."),
             ("Where do prices come from?", "From the in-game scan of the auction house you stand at, from Umbral Market (hourly aggregated prices, volumes from TradeSkillMaster), from the Blizzard API with your own credentials, or from the prices Auctionator already has."),
-            ("Where do I download it?", "From the releases page on GitHub: the macOS app, the Windows companion and the addon's zip. The app installs the addon with one click."),
+            ("Where do I download it?", "From this site, in the Download section: the macOS app (.dmg), the Windows companion (.zip) or the addon alone (.zip). The app and the companion install the addon for you."),
         ],
         "addon_title": "The Azeroth Capital addon for WoW: Forever",
         "addon_h1": "Auction house addon for WoW: Forever",
@@ -430,6 +489,31 @@ def footer(t, prefix):
 """
 
 
+def downloads(t):
+    """The download section: one direct link per system."""
+    rel = release()
+    tag = rel["tag"].lstrip("v")
+    cards = ""
+    for kind, system, name, needs, how in t["dl_items"]:
+        url, size = rel[kind]
+        file = url.rsplit("/", 1)[-1] if "/download/" in url else ""
+        meta = " · ".join(x for x in (file, f"{size} MB" if size else "") if x)
+        cards += (
+            f'<article class="dl"><p class="kicker">{html.escape(system)}</p><h3>{html.escape(name)}</h3><p class="needs">{html.escape(needs)}</p>'
+            f'<a class="btn primary" href="{html.escape(url)}">{html.escape(t["dl_button"])}</a>'
+            + (f'<p class="file">{html.escape(meta)}</p>' if meta else "")
+            + f"<p>{html.escape(how)}</p></article>"
+        )
+    sub = t["dl_text"] + (f" {'Versione' if t['lang'] == 'it' else 'Version'} {tag}." if tag else "")
+    return f"""<section id="download" class="download">
+  <h2>{html.escape(t['dl_title'])}</h2>
+  <p class="sub">{html.escape(sub)}</p>
+  <div class="dl-grid">{cards}</div>
+  <p class="sub after"><a href="{DOWNLOAD}">{html.escape(t['dl_all'])}</a></p>
+</section>
+"""
+
+
 def index(t, prefix):
     feats = "".join(
         f'<article class="feature"><div class="ficon">{icon(k)}</div><h3>{html.escape(a)}</h3><p>{html.escape(b)}</p></article>' for k, a, b in t["features"]
@@ -447,7 +531,7 @@ def index(t, prefix):
     <p class="kicker">{html.escape(t['hero_kicker'])}</p>
     <h1>{t['hero_title']}</h1>
     <p class="lead">{html.escape(t['hero_text'])}</p>
-    <div class="ctas"><a class="btn primary" href="{DOWNLOAD}">{t['cta']}</a><a class="btn" href="#features">{t['cta2']}</a></div>
+    <div class="ctas"><a class="btn primary" href="#download">{t['cta']}</a><a class="btn" href="#features">{t['cta2']}</a></div>
     <p class="note">{html.escape(t['cta_note'])}</p>
   </div>
   <div class="hero-mark"><img src="{prefix}assets/icon-1024.png" alt="Azeroth Capital" width="420" height="420"></div>
@@ -479,9 +563,8 @@ def index(t, prefix):
 <section class="steps">
   <h2>{html.escape(t['steps_title'])}</h2>
   <ol>{steps}</ol>
-  <div class="ctas center"><a class="btn primary" href="{DOWNLOAD}">{t['cta']}</a></div>
 </section>
-<section id="faq" class="faq">
+{downloads(t)}<section id="faq" class="faq">
   <h2>{html.escape(t['faq_title'])}</h2>
   {faq}
 </section>
@@ -513,13 +596,13 @@ def addon(t, prefix):
 <section class="doc wide">
   <h1>{html.escape(t['addon_h1'])}</h1>
   <p class="lead">{html.escape(t['addon_intro'])}</p>
-  <div class="ctas"><a class="btn primary" href="{DOWNLOAD}">{t['cta']}</a><a class="btn" href="{link(t['lang'], t['lang'], 'bait-listings.html')}">{t['nav_guide']}</a></div>
+  <div class="ctas"><a class="btn primary" href="#download">{t['cta']}</a><a class="btn" href="{link(t['lang'], t['lang'], 'bait-listings.html')}">{t['nav_guide']}</a></div>
 </section>
 <section class="features">
   <h2>{html.escape(t['addon_features_title'])}</h2>
   <div class="grid">{feats}</div>
 </section>
-<section class="trust">
+{downloads(t)}<section class="trust">
   <h2>{html.escape(t['alone_title'])}</h2>
   <div class="trust-grid two">{alone}</div>
 </section>
@@ -591,6 +674,7 @@ def llms(full):
     """llms.txt: a short account of the project for language models, with
     links to its documents in Markdown. `full`: everything on one page."""
     t = T["en"]
+    rel = release()
     out = [
         "# Azeroth Capital",
         "",
@@ -602,7 +686,8 @@ def llms(full):
         "- It does not automate: buying, posting, cancelling and crafting need one click or key press each, as Blizzard's add-on policy requires. It has no sniper or fast-buy feature.",
         "- Data stays on the player's computer. Prices come from the in-game scan, Umbral Market, the Blizzard API with the player's own credentials, or Auctionator's own prices.",
         "- The addon works on its own; the app adds the production plan, sales a day, forecasts and alerts.",
-        f"- Download: {DOWNLOAD}",
+        f"- Download: {SITE}#download (direct links: macOS app {rel['mac'][0]} ; Windows companion {rel['win'][0]} ; addon only {rel['addon'][0]})",
+        f"- All versions: {DOWNLOAD}",
         f"- Source: {REPO}",
         "",
     ]

@@ -8,6 +8,11 @@ on:
   push:
     branches: [main]
     paths: ["site/**", "docs/brand/**", "Cargo.toml", ".github/workflows/site.yml"]
+  # A release gets its files from the Release workflow, minutes after it is
+  # published: build again then, so the download buttons point at them.
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -24,6 +29,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      # The download buttons link straight to the latest release's files.
+      # Without this file (the request failed) they fall back to the
+      # releases page.
+      - name: Latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" \
+            --jq '{tag: .tag_name, assets: [.assets[] | {name, url: .browser_download_url, size}]}' > site/release.json \
+            || rm -f site/release.json
       - name: Build
         run: python3 site/build.py
         env:
