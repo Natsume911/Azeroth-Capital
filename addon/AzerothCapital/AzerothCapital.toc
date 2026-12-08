@@ -5,6 +5,7 @@
 ## Author: Natsume911
 ## Version: 0.3.2
 ## SavedVariables: AzerothCapitalDB
+## IconTexture: Interface\AddOns\AzerothCapital\Media\Logo
 ## OptionalDeps: TomTom, Auctionator
 ## Category-enUS: Auctions
 ## Category-itIT: Aste
@@ -26,5 +27,6 @@ Crafting.lua
 Errands.lua
 Session.lua
 Terminal.lua
+Minimap.lua
 Selftest.lua
 Commands.lua

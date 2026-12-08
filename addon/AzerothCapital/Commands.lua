@@ -9,6 +9,8 @@ local function help()
 	print("  /ac — " .. ns.T("apre o chiude il terminale (Oggi, Mercato, Produzione, Vendi)", "opens or closes the terminal (Today, Market, Production, Sell)"))
 	print("  /ac help — " .. ns.T("questo elenco", "this list"))
 	print("  /ac scan — " .. ns.T("scansione completa della casa d'aste (all'asta, una ogni 15 min)", "full auction house scan (at the auction house, one every 15 min)"))
+	print("  /ac autoscan — " .. ns.T("scansione automatica all'apertura dell'asta on/off", "automatic scan when opening the auction house on/off"))
+	print("  /ac minimap — " .. ns.T("pulsante sulla minimappa on/off", "minimap button on/off"))
 	print("  /ac status — " .. ns.T("cosa è stato registrato", "what has been recorded"))
 	print("  /ac price <item> — " .. ns.T("prezzi dall'app", "prices from the app"))
 	print("  /ac shop — " .. ns.T("lista della spesa del piano di produzione", "shopping list of the production plan"))
@@ -104,6 +106,12 @@ local function handler(msg)
 		ns.Terminal.Toggle()
 	elseif cmd == "help" then
 		help()
+	elseif cmd == "minimap" then
+		local on = ns.MinimapButton.Toggle()
+		ns.Print(on and ns.T("Pulsante sulla minimappa attivo.", "Minimap button on.") or ns.T("Pulsante sulla minimappa nascosto: /ac minimap per riaverlo.", "Minimap button hidden: /ac minimap to bring it back."))
+	elseif cmd == "autoscan" then
+		ns.db.settings.autoScan = ns.db.settings.autoScan == false
+		ns.Print(ns.db.settings.autoScan and ns.T("Scansione automatica all'apertura dell'asta attiva.", "Automatic scan when opening the auction house on.") or ns.T("Scansione automatica disattivata: /ac scan all'asta.", "Automatic scan off: /ac scan at the auction house."))
 	elseif cmd == "scan" then
 		ns.Scan.Start()
 		ns.Print(ns.Scan.status or "")

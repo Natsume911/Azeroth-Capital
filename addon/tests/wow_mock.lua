@@ -89,6 +89,8 @@ function CreateFrame(_, name)
 	return f
 end
 
+Minimap = M.widget()
+
 function M.fire(event, ...)
 	for _, f in ipairs(M.frames) do
 		local handler = rawget(f, "OnEvent")

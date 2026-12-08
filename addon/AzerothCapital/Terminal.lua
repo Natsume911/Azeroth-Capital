@@ -445,9 +445,40 @@ local function fillMarket(p)
 	end
 end
 
+local PROFESSION_BUTTONS = 4
 local function buildProduction(p)
-	p.crafts = column(p, ns.T("Da creare", "To craft"), 16, -8, 340, 18)
-	p.shop = column(p, ns.T("Da comprare", "To buy"), 384, -8, 340, 18)
+	p.crafts = column(p, ns.T("Da creare", "To craft"), 16, -8, 340, 15)
+	p.shop = column(p, ns.T("Da comprare", "To buy"), 384, -8, 340, 15)
+	-- One button per profession of the plan: it opens its window (a secure
+	-- button that casts the profession, as clicking it in the spellbook).
+	p.open = {}
+	for i = 1, PROFESSION_BUTTONS do
+		local b = CreateFrame("Button", nil, p, "SecureActionButtonTemplate,UIPanelButtonTemplate")
+		b:SetSize(176, 24)
+		b:SetPoint("TOPLEFT", p, "TOPLEFT", 16 + (i - 1) * 182, -348)
+		b:RegisterForClicks("AnyUp", "AnyDown")
+		b:SetAttribute("type", "spell")
+		b:Hide()
+		p.open[i] = b
+	end
+end
+
+-- The professions of the planned crafts still to make, most crafts first.
+function T.Professions()
+	local count, order = {}, {}
+	for _, line in ipairs(ns.Lists().crafts or {}) do
+		local left = (tonumber(line.n) or 0) - (ns.CraftQueue and ns.CraftQueue.Done(line.spell) or 0)
+		local sch = ns.db and ns.db.schematics and ns.db.schematics[line.spell]
+		local prof = sch and type(sch.prof) == "string" and sch.prof
+		if prof and left > 0 then
+			if not count[prof] then order[#order + 1] = prof end
+			count[prof] = (count[prof] or 0) + left
+		end
+	end
+	table.sort(order, function(a, b) return count[a] > count[b] end)
+	local out = {}
+	for _, prof in ipairs(order) do out[#out + 1] = { name = prof, crafts = count[prof] } end
+	return out
 end
 
 local function fillProduction(p)
@@ -466,6 +497,20 @@ local function fillProduction(p)
 		shop[#shop + 1] = { left, right, l.i }
 	end
 	p.shop:Fill(shop, ns.T("Niente da comprare.", "Nothing to buy."))
+	-- Secure buttons change only out of combat.
+	if not (InCombatLockdown and InCombatLockdown()) then
+		local profs = T.Professions()
+		for i, b in ipairs(p.open) do
+			local prof = profs[i]
+			if prof then
+				b:SetAttribute("spell", prof.name)
+				b:SetText(string.format(ns.T("Apri %s (%d)", "Open %s (%d)"), prof.name, prof.crafts))
+				b:Show()
+			else
+				b:Hide()
+			end
+		end
+	end
 end
 
 local function buildSell(p)
@@ -628,6 +673,11 @@ function T.ShowItem(id)
 end
 
 function T.Show()
+	-- It holds secure buttons (open a profession): it opens out of combat.
+	if InCombatLockdown and InCombatLockdown() then
+		ns.Print(ns.T("Il terminale si apre fuori dal combattimento.", "The terminal opens out of combat."))
+		return
+	end
 	T.frame = T.frame or build()
 	T.frame:Show()
 	T.Refresh()
@@ -642,6 +692,10 @@ end
 -- Key binding (Options → Keybindings → AddOns) and /click macros.
 BINDING_NAME_AZEROTHCAPITAL_TERMINAL = ns.T("Apri o chiudi il terminale", "Open or close the terminal")
 function AzerothCapital_Terminal() ns.Safe(T.Toggle) end
+
+-- Combat begins: the terminal closes (the game lets it, just before the
+-- lockdown).
+ns.On("PLAYER_REGEN_DISABLED", function() if T.frame and T.frame:IsShown() then T.frame:Hide() end end)
 
 for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "AUCTION_HOUSE_CLOSED", "TRADE_SKILL_ITEM_CRAFTED_RESULT" }) do
 	ns.On(event, function() if ns.Debounce then ns.Debounce("terminal", 0.5, T.Refresh) else T.Refresh() end end)

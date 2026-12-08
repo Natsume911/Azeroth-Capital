@@ -32,6 +32,26 @@ pub struct OwnAuctionView {
     pub hours_left: Option<f64>,
     pub status: QueueStatus,
     pub liquidity: Option<Liquidity>,
+    /// The item's market value in that house, when priced.
+    #[serde(default)]
+    pub market_value: Option<i64>,
+}
+
+/// Listings worth less than this in all are not worth an alert: reposting
+/// costs a deposit and a trip for a few coppers.
+const ALERT_MIN_VALUE: i64 = 2_000;
+
+/// Whether an undercut auction is worth cancelling and reposting: worth
+/// something, and the repost not below three quarters of the market value
+/// (the addon's floor).
+fn worth_reposting(a: &OwnAuctionView) -> bool {
+    if a.unit_price.saturating_mul(a.quantity as i64) < ALERT_MIN_VALUE {
+        return false;
+    }
+    match (a.status.suggested_price, a.market_value) {
+        (Some(repost), Some(mv)) if mv > 0 => repost as f64 >= mv as f64 * 0.75,
+        _ => true,
+    }
 }
 
 /// `q` without the units of `others` (our other listings of the item). With
@@ -125,6 +145,7 @@ impl Engine {
                     hours_left,
                     status: queue_status(&auction, quote),
                     liquidity: quote.map(liquidity),
+                    market_value: quote.map(|q| q.market_value).filter(|v| *v > 0),
                 });
             }
         }
@@ -147,19 +168,31 @@ impl Engine {
         Ok(self
             .own_auctions(now)?
             .into_iter()
-            .filter(|a| a.market == market.id() && a.status.state == QueueState::Undercut)
+            .filter(|a| a.market == market.id() && a.status.state == QueueState::Undercut && worth_reposting(a))
             .map(|a| {
-                let ahead = a.status.units_ahead.map(|u| u.to_string()).unwrap_or_else(|| "?".into());
-                let p = a.status.sell_probability.map(|p| format!("{:.0}%", p * 100.0)).unwrap_or_else(|| "?".into());
+                // Only what is known: without the order book the units ahead
+                // and the chance to sell are left out, not shown as "?".
+                let mut facts_it = Vec::new();
+                let mut facts_en = Vec::new();
+                if let Some(u) = a.status.units_ahead {
+                    facts_it.push(format!("{u} unità più economiche davanti"));
+                    facts_en.push(format!("{u} cheaper units ahead"));
+                }
+                if let Some(p) = a.status.sell_probability {
+                    facts_it.push(format!("probabilità di vendita {:.0}%", p * 100.0));
+                    facts_en.push(format!("chance to sell {:.0}%", p * 100.0));
+                }
                 let repost = a.status.suggested_price.map(format_money).unwrap_or_default();
+                let (head_it, head_en) = (format!("{} a {}", a.character, format_money(a.unit_price)), format!("{} at {}", a.character, format_money(a.unit_price)));
+                let join = |head: String, facts: &[String], tail: String| if facts.is_empty() { format!("{head}. {tail}") } else { format!("{head}: {}. {tail}", facts.join(", ")) };
                 Alert {
                     kind: AlertKind::Undercut,
                     item_id: Some(a.item_id),
                     title: tr(&settings, &format!("Asta superata: {}", a.name), &format!("Auction undercut: {}", a.name)),
                     detail: tr(
                         &settings,
-                        &format!("{} di {}: {ahead} unità più economiche davanti, probabilità di vendita {p}. Ripubblica a {repost}.", a.character, format_money(a.unit_price)),
-                        &format!("{} at {}: {ahead} cheaper units ahead, chance to sell {p}. Repost at {repost}.", a.character, format_money(a.unit_price)),
+                        &join(head_it, &facts_it, format!("Ripubblica a {repost}.")),
+                        &join(head_en, &facts_en, format!("Repost at {repost}.")),
                     ),
                     price: Some(a.unit_price),
                     reference: a.status.market_min,

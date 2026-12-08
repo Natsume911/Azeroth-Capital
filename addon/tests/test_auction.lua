@@ -732,6 +732,7 @@ do
 	ns.db.scan = nil
 	S.requested = nil
 	check(not S.Start() and S.status:find("Apri la casa d'aste", 1, true) ~= nil, "a scan needs the auction house open")
+	ns.db.settings.autoScan = false -- started by hand here; the automatic one below
 	mock.fire("AUCTION_HOUSE_SHOW")
 	mock.replicate = {
 		{ itemID = 2447, count = 20, buyout = 2000 },
@@ -765,7 +766,44 @@ do
 	check(ns.db.scan.listings == 1 and ns.db.scan.items[765][1] == 90, "another addon's scan is read as well")
 	ns.Command("scan")
 	mock.fire("AUCTION_HOUSE_CLOSED")
+	-- Opening the auction house scans by itself when the last scan is over
+	-- half an hour old, and not again soon after.
+	ns.Command("autoscan")
+	check(ns.db.settings.autoScan == true, "/ac autoscan turns it back on")
+	mock.now = mock.now + 31 * 60
+	local asked = mock.replicateRequests
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(mock.replicateRequests == asked + 1 and S.running, "opening the auction house started a scan")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(mock.replicateRequests == asked + 1, "not again within 15 minutes")
+	mock.fire("AUCTION_HOUSE_CLOSED")
 	AzerothCapitalAppData = saved
+end
+
+-- ------------------------------------------------------------ minimap
+do
+	local button = AzerothCapitalMinimapButton
+	check(button ~= nil and button:IsShown(), "the logo on the minimap's edge")
+	button.OnClick(button, "LeftButton")
+	check(AzerothCapitalTerminal and AzerothCapitalTerminal:IsShown(), "a click opens the terminal")
+	button.OnClick(button, "LeftButton")
+	check(not AzerothCapitalTerminal:IsShown(), "another closes it")
+	local panel = AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown()
+	button.OnClick(button, "RightButton")
+	check((AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown()) ~= panel, "a right click shows or hides the Next step panel")
+	ns.Command("minimap")
+	check(not button:IsShown() and ns.db.settings.minimap == false, "/ac minimap hides it, remembered")
+	ns.Command("minimap")
+	check(button:IsShown(), "and brings it back")
+	-- Combat closes the terminal, and it does not open in combat.
+	ns.Terminal.Show()
+	mock.fire("PLAYER_REGEN_DISABLED")
+	check(not AzerothCapitalTerminal:IsShown(), "combat closes the terminal")
+	InCombatLockdown = function() return true end
+	ns.Terminal.Show()
+	check(not AzerothCapitalTerminal:IsShown(), "and it does not open in combat")
+	InCombatLockdown = nil
 end
 
 -- ------------------------------------------------------------- terminal
@@ -805,6 +843,11 @@ do
 	check(math.abs(bars[1] - 0.12) < 1e-9 and math.abs(bars[3] - 1) < 1e-9, "chart bars from the lowest to the highest price")
 	T.ShowItem(2447)
 	check(T.tab == "market" and T.panes.market.name:GetText() == T.Name(2447), "clicking an item opens it in the Market tab")
+	ns.db.schematics[2330] = ns.db.schematics[2330] or { name = "Minor Healing Potion", r = {} }
+	ns.db.schematics[2330].prof = "Alchimia"
+	AzerothCapitalDB.crafted = {}
+	local profs = T.Professions()
+	check(#profs == 1 and profs[1].name == "Alchimia" and profs[1].crafts == 5, "the plan's professions, to open from the terminal")
 	for _, tab in ipairs({ "production", "sell", "today", "market" }) do T.Select(tab) end
 	check(T.Footer():find("2 h fa", 1, true) ~= nil and T.Footer():find("Umbral", 1, true) ~= nil, "the footer says how old the app's data is, and its source")
 	AzerothCapitalAppData = nil

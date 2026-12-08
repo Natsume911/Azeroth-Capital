@@ -35,7 +35,8 @@ Without the desktop app the addon still records your data, collects mail and che
 |---|---|
 | `/ac` | Open or close the terminal |
 | `/ac help` | Help |
-| `/ac scan` | Full auction house scan |
+| `/ac scan` | Full auction house scan (also automatic when you open the auction house) |
+| `/ac minimap` | Show or hide the minimap button |
 | `/ac status` | What the addon knows: app data, lists, character |
 | `/ac ah` | Show or hide the auction panel |
 | `/ac hud` | Show or hide the Next step panel |

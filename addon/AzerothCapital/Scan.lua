@@ -177,7 +177,23 @@ function S.AgeText()
 	return string.format(ns.T("scansione di %d h fa", "scan %d h ago"), math.floor(minutes / 60))
 end
 
-ns.On("AUCTION_HOUSE_SHOW", function() S.atAuctionHouse = true end)
+-- Opening the auction house scans it by itself (a few seconds later, so
+-- the window and other addons settle first), when the last scan is over
+-- half an hour old. /ac autoscan turns it off.
+local AUTO_AFTER = 30 * 60
+function S.AutoScanDue()
+	if not (ns.db and ns.db.settings.autoScan ~= false) or S.running or S.Wait() > 0 then return false end
+	local last = S.Last()
+	return not last or now() - (tonumber(last.at) or 0) >= AUTO_AFTER
+end
+
+ns.On("AUCTION_HOUSE_SHOW", function()
+	S.atAuctionHouse = true
+	if S.AutoScanDue() then
+		local go = function() if S.atAuctionHouse and S.AutoScanDue() then S.Start() end end
+		if C_Timer and C_Timer.After then C_Timer.After(3, function() ns.Safe(go) end) else go() end
+	end
+end)
 ns.On("AUCTION_HOUSE_CLOSED", function()
 	S.atAuctionHouse = false
 	-- The listings go with the window: a scan not read yet is dropped.

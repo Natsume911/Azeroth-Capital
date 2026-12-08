@@ -265,7 +265,7 @@ ns.On("PLAYER_LOGIN", function()
 		if undercut > 0 then
 			ns.Alert(string.format(ns.T("%d aste superate secondo l'app: apri la casa d'aste.", "%d auctions undercut according to the app: visit the auction house."), undercut))
 		end
-		ns.ShowNotices(5)
+		ns.ShowNotices(3)
 		local soon = ns.NextEvent and ns.NextEvent()
 		if soon then ns.Print(soon) end
 	end
