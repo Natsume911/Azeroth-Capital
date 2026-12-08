@@ -102,23 +102,25 @@ struct MarketsView: View {
     private func houseTile(_ h: CrossHouse) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text(h.name).font(.headline)
+                Text(h.name).font(.headline).lineLimit(1).fixedSize()
+                Spacer(minLength: 4)
                 accessChip(h.access)
-                Spacer()
-                Text(L("dati \(h.confidence)/100", "data \(h.confidence)/100")).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                    .help(L("Affidabilità dei dati: freschezza, origine delle vendite, storico, numero di aste.",
-                            "Data confidence: freshness, where the sales come from, history, number of auctions."))
             }
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .top, spacing: 8) {
                 fact(L("In vendita", "Listed"), Fmt.gold(h.listedValue))
-                fact(L("Scambi al giorno", "Turnover a day"), h.turnoverPerDay.map { Fmt.gold($0) } ?? "—", note: Self.salesName(h.sales))
-                fact(L("Giorni di offerta", "Days of supply"), Fmt.number(h.daysOfSupply))
+                fact(L("Scambi/giorno", "Sold a day"), h.turnoverPerDay.map { Fmt.gold($0) } ?? "—", note: Self.salesName(h.sales))
+                fact(L("Offerta", "Supply"), Fmt.days(h.daysOfSupply))
             }
-            HStack(alignment: .top, spacing: 10) {
-                fact(L("Prezzi 24 h / 7 g", "Prices 24 h / 7 d"), "\(Fmt.percent(h.change24h.map { $0 * 100 })) / \(Fmt.percent(h.change7d.map { $0 * 100 }))")
+            HStack(alignment: .top, spacing: 8) {
+                fact("24 h · 7 " + L("g", "d"), "\(Fmt.percent(h.change24h.map { $0 * 100 })) · \(Fmt.percent(h.change7d.map { $0 * 100 }))")
                 fact(L("Aste", "Auctions"), "\(h.auctions)", note: L("\(h.items) oggetti", "\(h.items) items"))
-                fact(L("Taglio", "Cut"), Fmt.percent(h.cutPercent, signed: false, digits: 0), note: Fmt.age(Int64(Date().timeIntervalSince1970) - h.ageSecs))
+                fact(L("Taglio", "Cut"), Fmt.percent(h.cutPercent, signed: false, digits: 0))
             }
+            Text(L("Dati \(h.confidence)/100 · prezzi di \(Fmt.age(Int64(Date().timeIntervalSince1970) - h.ageSecs))",
+                   "Data \(h.confidence)/100 · prices from \(Fmt.age(Int64(Date().timeIntervalSince1970) - h.ageSecs))"))
+                .font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+                .help(L("Affidabilità dei dati: freschezza, origine delle vendite, storico, numero di aste.",
+                        "Data confidence: freshness, where the sales come from, history, number of auctions."))
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -136,9 +138,9 @@ struct MarketsView: View {
 
     private func accessChip(_ access: String) -> some View {
         switch access {
-        case "direct": return Chip(text: L("ci arrivi", "you trade here"), color: .profit)
-        case "with_alt": return Chip(text: L("con un altro personaggio", "with another character"), color: .caution)
-        default: return Chip(text: L("non raggiungibile", "out of reach"), color: .secondary)
+        case "direct": return Chip(text: L("ci arrivi", "in reach"), color: .profit)
+        case "with_alt": return Chip(text: L("con un alt", "with an alt"), color: .caution)
+        default: return Chip(text: L("fuori portata", "out of reach"), color: .secondary)
         }
     }
 
@@ -218,20 +220,20 @@ struct MarketsView: View {
                 EmptyState(icon: "arrow.triangle.swap", title: emptyTitle, message: emptyMessage)
             } else {
                 Table(rows, selection: $selected) {
-                    TableColumn(L("Punti", "Score")) { o in ScoreBadge(score: o.score) }.width(50)
-                    TableColumn(L("Oggetto", "Item")) { o in Text(o.name).lineLimit(1) }.width(min: 150, ideal: 210)
-                    TableColumn(L("Percorso", "Route")) { o in Text(Self.route(o)).lineLimit(1) }.width(min: 120, ideal: 160)
-                    TableColumn(L("Tipo", "Kind")) { o in Chip(text: o.kindName, color: Self.kindColor(o.kind)) }.width(min: 110, ideal: 150)
-                    TableColumn(L("Quantità", "Qty")) { o in Text("\(o.quantity)").numeric() }.width(60)
-                    TableColumn(L("Capitale", "Capital")) { o in Text(coins: o.capital).numeric() }
-                    TableColumn(L("Profitto netto", "Net profit")) { o in MoneyText(copper: o.netProfit, signed: true) }
-                    TableColumn(L("Resa", "Return")) { o in Text(Fmt.ratio(o.roi)).numeric() }.width(56)
-                    TableColumn(L("Tempo", "Time")) { o in Text(Fmt.days(o.daysToSell)).numeric() }.width(60)
-                    TableColumn(L("Dati", "Data")) { o in Text("\(o.confidence)").numeric() }.width(44)
+                    TableColumn(L("Punti", "Score")) { o in ScoreBadge(score: o.score) }.width(42)
+                    TableColumn(L("Oggetto", "Item")) { o in Text(o.name).lineLimit(1) }.width(min: 130, ideal: 180)
+                    TableColumn(L("Percorso", "Route")) { o in Text(Self.route(o)).lineLimit(1) }.width(min: 110, ideal: 140)
+                    TableColumn(L("Q.tà", "Qty")) { o in Text("\(o.quantity)").numeric() }.width(40)
+                    TableColumn(L("Profitto netto", "Net profit")) { o in MoneyText(copper: o.netProfit, signed: true) }.width(min: 84, ideal: 96)
+                    TableColumn(L("Capitale", "Capital")) { o in Text(coins: o.capital).numeric() }.width(min: 76, ideal: 88)
+                    TableColumn(L("Resa", "Return")) { o in Text(Fmt.ratio(o.roi)).numeric() }.width(46)
+                    TableColumn(L("Tempo", "Time")) { o in Text(Fmt.days(o.daysToSell)).numeric() }.width(50)
+                    TableColumn(L("Tipo", "Kind")) { o in Chip(text: o.kindName, color: Self.kindColor(o.kind)) }.width(min: 96, ideal: 130)
+                    TableColumn(L("Dati", "Data")) { o in Text("\(o.confidence)").numeric() }.width(36)
                 }
                 if let o = rows.first(where: { $0.id == selected }) {
                     Divider()
-                    tradeDetail(o).frame(width: 370)
+                    tradeDetail(o).frame(width: 330)
                 }
             }
         }
@@ -315,12 +317,12 @@ struct MarketsView: View {
                                       "Where to sell what you hold appears here: your own house, Blackwater or a merchant. It takes the addon, which reads bags, bank and mail."))
             } else {
                 Table(d.stock) {
-                    TableColumn(L("Oggetto", "Item")) { l in Text(l.name).lineLimit(1) }.width(min: 150, ideal: 200)
-                    TableColumn(L("Quantità", "Qty")) { l in Text("\(l.quantity)").numeric() }.width(60)
-                    TableColumn(L("Vendi a", "Sell at")) { l in Text(Self.sellAt(l)).lineLimit(1) }.width(min: 90, ideal: 110)
-                    TableColumn(L("Netto", "Net")) { l in Text(coins: Self.bestNet(l)).numeric() }
-                    TableColumn(L("Alla tua casa", "At your house")) { l in Text(coins: l.homeNet).numeric() }
-                    TableColumn(L("In più", "Gain")) { l in MoneyText(copper: l.gain, signed: true) }
+                    TableColumn(L("Oggetto", "Item")) { l in Text(l.name).lineLimit(1) }.width(min: 130, ideal: 180)
+                    TableColumn(L("Q.tà", "Qty")) { l in Text("\(l.quantity)").numeric() }.width(44)
+                    TableColumn(L("Vendi a", "Sell at")) { l in Text(Self.sellAt(l)).lineLimit(1) }.width(min: 80, ideal: 96)
+                    TableColumn(L("Netto", "Net")) { l in Text(coins: Self.bestNet(l)).numeric() }.width(min: 76, ideal: 90)
+                    TableColumn(L("A casa tua", "At home")) { l in Text(coins: l.homeNet).numeric() }.width(min: 76, ideal: 90)
+                    TableColumn(L("In più", "Gain")) { l in MoneyText(copper: l.gain, signed: true) }.width(min: 70, ideal: 84)
                     TableColumn(L("Consiglio", "Advice")) { l in
                         Text(l.line).font(.callout).foregroundStyle(.secondary).lineLimit(2).help(l.line)
                     }.width(min: 260, ideal: 440)
