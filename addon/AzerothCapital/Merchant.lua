@@ -117,6 +117,26 @@ function ns.CaptureMerchant()
 	end
 end
 
+-- What a merchant charges for one unit of an item, from the merchants
+-- visited (gold prices of goods in unlimited supply) or, failing that, the
+-- app's shopping list. nil when no merchant is known to sell it.
+function ns.VendorBuyPrice(itemID)
+	local best
+	for _, m in pairs(ns.db and ns.db.merchants or {}) do
+		for _, e in ipairs(type(m) == "table" and m.items or {}) do
+			if e.i == itemID and tonumber(e.p) and not e.f and not e.a then
+				local unit = e.p / math.max(1, tonumber(e.n) or 1)
+				if not best or unit < best then best = unit end
+			end
+		end
+	end
+	if best then return best end
+	for _, l in ipairs((ns.Lists and ns.AppData and ns.AppData() and ns.Lists().shopping) or {}) do
+		if l.i == itemID and l.vendor and tonumber(l.max) then return tonumber(l.max) end
+	end
+	return nil
+end
+
 ns.On("MERCHANT_SHOW", function()
 	merchantOpen = true
 	ns.Debounce("merchant", 0.5, ns.CaptureMerchant)

@@ -16,6 +16,7 @@ Every auction house action stays **one click of yours**: the addon never buys, p
 - **The terminal** (`/ac`): one in-game window with *Today* (your cycle, the plan's expected profit, bargains, stock, the next event), *Market* (search any item: prices, sales a day, a week of prices as a chart, what your plan says about it; the market's move and most traded items), *Production* (crafts and shopping list) and *Sell* (what to post and at what price, undercut auctions).
 - **Next step panel**: a small, movable panel that tells you what to do now: materials still to buy (and the most they cost), mail to collect, the best craft your bags allow, items to post, the next event, and the gold this session made.
 - **One key for the whole cycle**: bind *Next step* (Options → Keybindings → AddOns → Azeroth Capital) and each press does the next action where you are: buy the next shopping line in one purchase within its price ceiling, confirm, craft the next planned batch, collect the mail, buy merchant reagents. One press, one action, as Blizzard's add-on rules require. Macro: `/click AzerothCapitalNextButton`.
+- **Profit on every recipe**: beside the profession window, every recipe you know with its profit per craft at today's prices (product net of the house's cut, reagents at a merchant's or the auction house's price), the sales a day when known, and a note when selling the reagents pays more. No desktop app needed.
 - **Craft queue** beside the profession window: the planned crafts, how many your bags allow, one click per batch.
 - **Auction panel** (when you do not use Auctionator): buy within a price ceiling, post in the right price band, find and cancel undercut auctions.
 - **Helpers**: collect all auction mail in one click, take the plan's reagents from the bank, buy vendor reagents at the merchant.
@@ -28,7 +29,7 @@ Every auction house action stays **one click of yours**: the addon never buys, p
 2. Play: the addon records what the app needs. When the game saves (`/reload` or logout), the app imports it and writes your prices and lists back into the addon.
 3. In game, follow the cycle: buy the materials (Auctionator list), collect the mail, craft (craft queue), sell (tooltip prices).
 
-Without the desktop app the addon still guards your posts, scans the auction house for tooltip prices, records your data, collects mail and checks your auctions; the plan, the lists and gear points come from the app.
+Without the desktop app the addon still guards your posts, shows the profit of every recipe you know, scans the auction house for tooltip prices, records your data, collects mail and checks your auctions; the plan, the lists and gear points come from the app.
 
 ## Commands
 

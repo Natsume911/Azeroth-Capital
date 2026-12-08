@@ -246,6 +246,20 @@ local function valueHere(itemID)
 	return market or min, sold, (market or min) and "app" or nil
 end
 
+-- What a new post of the item can ask today at this house: the first real
+-- price of its book (bait skipped) when one is known, else the cheapest
+-- listing unless it sits far under today's value. Then today's value (what
+-- buying a batch costs), the sales a day and where the prices come from.
+function G.Ask(itemID)
+	local value, sold, source = valueHere(itemID)
+	local book, bookSource = G.BookFor(itemID, sold)
+	if book and book.first then return book.first, value or book.real, sold, bookSource end
+	if not value then return nil, nil, sold, nil end
+	local min = ns.GetPrice(itemID)
+	if min and min >= value * (1 - GAP_COMMODITY) then return math.min(min, value), value, sold, source end
+	return value, value, sold, source
+end
+
 -- The advice for posting `qty` of an item at `price` each, from everything
 -- known now. `o`: link, commodity, deposit, duration (1, 2, 3).
 function G.Evaluate(itemID, price, qty, o)

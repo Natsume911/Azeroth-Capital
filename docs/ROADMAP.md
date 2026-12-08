@@ -49,7 +49,8 @@ What Azeroth Capital already does, and what is coming.
 - [x] **Seller's guard**: a warning in the auction window, before you post, when the price copies a bait listing, is below a merchant's or far under today's; it needs no desktop app.
 - [ ] **Sales a day measured at your own auction house**, with where each number comes from and its range, instead of the regional average.
 - [ ] **Live margin check**: the plan's crafts priced again on the auction house's book a moment before you buy.
-- [ ] **Profit on every recipe** in the profession window, and a profession leveling path that knows your skill, your stock and the book.
+- [x] **Profit on every recipe** in the profession window, worked out in game with or without the desktop app.
+- [ ] **Profession leveling path** that knows your skill, your stock and the book.
 - [ ] **Production accounting**: reagent costs assigned to the batches you craft, the real profit per recipe, and what was planned against what was made.
 - [x] **Event calendar**: raid openings and weekly resets, the items they move, and their measured effect on your auction house.
 - [x] **A calendar that updates itself**: events are a data file the app refreshes daily, with each region's weekly reset and dates Blizzard did not announce marked as such.
