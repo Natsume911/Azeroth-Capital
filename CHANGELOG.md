@@ -17,6 +17,12 @@ The addon's section is also its release notes on CurseForge.
 - **In game**: at the auction house the **Buy** tab lists what to buy *in that house* and sell at another, with its price ceiling: at Blackwater what to bring home (before, the panel only said the prices were another house's). The tooltip of such an item says where to buy it, up to which price, and where to sell it.
 - The app and the companion now download the three houses of your ruleset at each refresh.
 
+### The path of a profession, more honest about what it does not know
+- **An average is not a shopping list.** The crafts of each stretch are expected values: enough little more than one time in two where the recipe is not orange all the way (82 crafts from 263 to 300 on a green recipe are enough 56 times in 100). Each step now says how often its crafts are enough and how many make it sure 19 times in 20 and 99 in 100, and the path how many that is in all. In game the **Shopping** button sends the quantities that are enough **19 times in 20** on every stretch, and says how many crafts over the average that is (what is left over can be sold again); `/ac level average`, `95` or `99` chooses.
+- **What the ranks cost** beyond the crafts: the book of a rank (at the auction house's price when the merchant's is not known) and the items its quest asks for, priced at your house and said in the rank's step and in the path's notes, apart from the net of the crafts.
+- **A trainer's recipe, two estimates instead of one.** The game's files do not say at which skill a trainer teaches a recipe. The path still counts on the cautious guess, and now also says the skill at which recipes of that profession are usually taught, to ask the trainer from then (Cooking: 40 points before yellow).
+- **A recipe whose source is not known is left out**: see *Fixed* below.
+
 ### Fixed
 - **Blackwater prices could not be downloaded** from the community feed (the request named the house wrongly and was refused).
 - **Bargains at auction showed a loss.** Without the order book, a bargain's cost was counted at the market value for several units and its profit from the lowest price: every line came out negative. A bargain is now the one listing the price summary vouches for, and none is listed at a loss; in game the ceiling still buys what is really there.

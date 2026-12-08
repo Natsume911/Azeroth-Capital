@@ -511,7 +511,7 @@ struct MarketsView: View {
                 points.append(HousePoint(day: i - (n - 1), value: Double(v) / 10_000, house: h.name))
             }
         }
-        let scale = MarketView.yScale(points.map(\.value))
+        let scale = ItemDetailView.yScale(points.map(\.value))
         return Group {
             if points.count >= 2 {
                 Chart(points) { p in

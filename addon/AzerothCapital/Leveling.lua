@@ -55,6 +55,50 @@ function L.Crafts(yellow, grey, from, to)
 	return n
 end
 
+-- The fewest crafts that are enough `sure` of the times (0.95: nineteen in
+-- twenty) to go from `from` to `to`: the expected number is an average,
+-- short about half the times. nil when the recipe turns grey on the way.
+local sureCache = {}
+function L.SureCrafts(yellow, grey, from, to, sure)
+	yellow, grey, from, to, sure = num(yellow), num(grey), num(from), num(to), num(sure)
+	local points = to - from
+	if points <= 0 then return 0 end
+	if sure <= 0 or sure >= 1 then return nil end
+	local key = yellow .. ":" .. grey .. ":" .. from .. ":" .. to .. ":" .. sure
+	if sureCache[key] ~= nil then return sureCache[key] or nil end
+	local p = {}
+	for s = from, to - 1 do
+		p[#p + 1] = L.Chance(yellow, grey, s)
+		if p[#p] <= 0 then
+			sureCache[key] = false
+			return nil
+		end
+	end
+	-- at[j]: the chance of standing j points up after the crafts so far.
+	local at = { [0] = 1 }
+	for j = 1, points do at[j] = 0 end
+	local n = 0
+	while at[points] < sure and n < 20000 do
+		for j = points - 1, 0, -1 do
+			local moved = at[j] * p[j + 1]
+			at[j + 1] = at[j + 1] + moved
+			at[j] = at[j] - moved
+		end
+		n = n + 1
+	end
+	sureCache[key] = n
+	return n
+end
+
+-- How sure the shopping list is to be enough for each stretch: 0.95 by
+-- default (0: the average number of crafts and no more).
+function L.Sure()
+	local s = ns.db and ns.db.settings and ns.db.settings.levelSure
+	if s == nil then return 0.95 end
+	s = tonumber(s) or 0
+	return (s > 0 and s < 1) and s or 0
+end
+
 -- 0 orange, 1 yellow, 2 green, 3 grey: as the game colours the recipe.
 function L.Colour(yellow, grey, skill)
 	yellow, grey = num(yellow), num(grey)
@@ -137,16 +181,27 @@ end
 
 -- What the rest of the path still has to buy, by item: at the auction
 -- house (with the most to pay for a unit: a tenth over the app's price) and
--- from merchants.
-function L.Shopping(path, rows)
-	local need = {}
+-- from merchants. With `sure` (0.95), the materials of the crafts that make
+-- each stretch enough that often are added to the average ones. Third
+-- value: those crafts over the average.
+function L.Shopping(path, rows, sure)
+	local need, spare = {}, 0
 	for _, r in ipairs(rows) do
 		if r.kind == "c" then
+			local extra = 0
+			if num(sure) > 0 and r.crafts then
+				local n = L.SureCrafts(r.step.y, r.step.g, r.from, r.to, sure)
+				if n and n > r.crafts then extra = n - r.crafts end
+			end
+			spare = spare + extra
 			for _, m in ipairs(type(r.step.m) == "table" and r.step.m or {}) do
 				local buy = num(m[4])
-				if buy > 0 and m[7] ~= "craft" then
+				-- Every craft over the average takes its full materials.
+				local per = num(r.step.x) > 0 and num(m[2]) / num(r.step.x) or 0
+				local n = math.ceil(buy * r.share - 1e-9) + math.ceil(extra * per - 1e-9)
+				if n > 0 and m[7] ~= "craft" then
 					local e = need[m[1]] or { i = m[1], n = 0, name = m[9], vendor = m[7] == "vendor" }
-					e.n = e.n + math.ceil(buy * r.share - 1e-9)
+					e.n = e.n + n
 					need[m[1]] = e
 				end
 			end
@@ -168,7 +223,7 @@ function L.Shopping(path, rows)
 	local byName = function(a, b) return tostring(a.name) < tostring(b.name) end
 	table.sort(auction, byName)
 	table.sort(vendor, byName)
-	return auction, vendor
+	return auction, vendor, spare
 end
 
 -- The materials sent to the auction panel (kept per character).
@@ -179,15 +234,17 @@ local function sent()
 end
 
 -- Sends what the rest of the open profession's path buys at the auction
--- house to the Buy tab. Returns how many items went and the merchant ones.
+-- house to the Buy tab, in the quantities that are enough as often as
+-- `L.Sure()` says. Returns how many items went, the merchant ones, and the
+-- crafts counted over the average.
 function L.SendToBuy(path, slug, rows)
 	local c = ns.Char and ns.Char()
-	if type(c) ~= "table" then return 0, {} end
-	local auction, vendor = L.Shopping(path, rows)
+	if type(c) ~= "table" then return 0, {}, 0 end
+	local auction, vendor, spare = L.Shopping(path, rows, L.Sure())
 	local items = {}
 	for _, e in ipairs(auction) do items[e.i] = { n = e.n, max = e.max, name = e.name } end
 	c.levelBuy = #auction > 0 and { at = ns.Now(), prof = slug, items = items } or nil
-	return #auction, vendor
+	return #auction, vendor, spare
 end
 
 function L.ClearBuy()
@@ -240,6 +297,11 @@ function L.Explain(row, skill)
 	local s, lines = row.step, {}
 	if row.kind == "c" and row.current and row.from > num(s.a) then
 		lines[#lines + 1] = string.format(ns.T("Da dove sei (%d): circa %d creazioni fino a %d.", "From where you are (%d): about %d crafts to %d."), row.from, row.crafts or 0, row.to)
+		-- The average from here, and what makes it sure.
+		local sure = row.crafts and L.SureCrafts(s.y, s.g, row.from, row.to, 0.95)
+		if sure and sure > row.crafts then
+			lines[#lines + 1] = string.format(ns.T("È una media: per starci 19 volte su 20 contane %d.", "That is an average: to be sure 19 times in 20 count %d."), sure)
+		end
 	end
 	for _, line in ipairs(type(s.t) == "table" and s.t or {}) do lines[#lines + 1] = tostring(line) end
 	if row.kind == "c" then

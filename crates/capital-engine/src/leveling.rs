@@ -134,6 +134,13 @@ pub struct LevelingStep {
     pub recipe_cost: i64,
     pub recovered: i64,
     pub net: i64,
+    /// The chance that `crafts` are enough, and the crafts that are enough
+    /// 19 times in 20 and 99 in 100.
+    pub enough: f64,
+    pub crafts_95: u64,
+    pub crafts_99: u64,
+    /// For a rank: what its book or its quest's items cost at the house.
+    pub extra_cost: i64,
     /// `known`, `trainer` (seen in a trainer's window), `trainer_estimated`,
     /// `vendor` or `auction` (an item to buy).
     pub learn: String,
@@ -188,6 +195,11 @@ pub struct LevelingView {
     pub recovered: i64,
     pub net: i64,
     pub crafts: u64,
+    /// What the ranks on the way ask for beyond the crafts: a book, the
+    /// items of a quest, at the house's prices (0 when none is priced).
+    pub rank_costs: i64,
+    /// Crafts over the average that make every stretch sure 19 times in 20.
+    pub spare_crafts: u64,
     /// Why the path ends before the target, in words (empty when it does not).
     pub stop: String,
     pub notes: Vec<String>,
@@ -262,6 +274,10 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
     let plan = core::plan(book, &input, &params);
     let names: HashMap<u32, &str> = recipes.iter().map(|r| (r.spell_id, r.name.as_str())).collect();
     let t = |it: &str, en: &str| tr(settings, it, en);
+    let usual = core::trainer_usual_lead(recipes, profession).unwrap_or(lead).max(lead);
+    // An item of the house by its name (a rank's book, a quest's items).
+    let by_name = |name: &str| book.quotes().find(|q| book.name(q.item_id).eq_ignore_ascii_case(name)).map(|q| q.item_id);
+    let (mut rank_costs, mut spare_crafts) = (0i64, 0u64);
 
     let mut steps = Vec::new();
     for s in &plan.steps {
@@ -270,6 +286,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                 let how = overrides.ranks.get(&r.rank.key);
                 let places: Vec<Place> = how.map(|h| h.places.iter().filter(|p| p.faction == "both" || p.faction == who.faction || who.faction.is_empty()).cloned().collect()).unwrap_or_default();
                 let name = rank_name(settings, &r.rank.key);
+                let mut extra_cost = 0i64;
                 let mut lines = vec![if r.rank.level > 1 {
                     format!("{} ({} {}): {} {}, {} {}.", name, t("fino a", "up to"), r.rank.cap, t("dal livello", "from level"), r.rank.level, t("da abilità", "from skill"), r.rank.from_skill)
                 } else {
@@ -278,13 +295,56 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                 let listed = places.iter().map(place_text).collect::<Vec<_>>().join("; ");
                 match how {
                     Some(h) if h.how == "book" => {
-                        lines.push(format!("{} «{}»: {}.", t("Si impara da un libro venduto da un mercante,", "Learned from a book sold by a merchant,"), h.what.clone().unwrap_or_default(), listed));
+                        let what = h.what.clone().unwrap_or_default();
+                        lines.push(format!("{} «{}»: {}.", t("Si impara da un libro venduto da un mercante,", "Learned from a book sold by a merchant,"), what, listed));
+                        // The merchant's price is not in the data; the house's is.
+                        if let Some(a) = by_name(&what).and_then(|id| book.acquire(id, 1)) {
+                            extra_cost += a.total;
+                            lines.push(format!(
+                                "{} {} {}",
+                                t("Il libro oggi costa", "The book costs"),
+                                coins(a.total),
+                                if a.source == capital_core::pricing::PriceSource::Vendor {
+                                    t("dal mercante.", "at the merchant.")
+                                } else {
+                                    t("all'asta (il prezzo del mercante non è nei dati: di solito è più basso).", "at the auction house today (the merchant's price is not in the data: it is usually lower).")
+                                }
+                            ));
+                        }
                     }
                     Some(h) if h.how == "quest" => {
                         lines.push(format!("{} «{}»: {}.", t("Si impara con la missione", "Learned with the quest"), h.what.clone().unwrap_or_default(), listed));
                         if !h.needs.is_empty() {
-                            let needs = h.needs.iter().map(|(n, q)| format!("{q} × {n}")).collect::<Vec<_>>().join(", ");
+                            let mut priced = true;
+                            let needs = h
+                                .needs
+                                .iter()
+                                .map(|(n, q)| {
+                                    let have = by_name(n).map(|id| who.stock.get(&id).copied().unwrap_or(0)).unwrap_or(0).min(*q as u64);
+                                    let buy = *q as u64 - have;
+                                    match by_name(n).and_then(|id| book.acquire(id, buy)) {
+                                        Some(a) if buy > 0 => {
+                                            extra_cost += a.total;
+                                            format!("{q} × {n} ({})", coins(a.total))
+                                        }
+                                        Some(_) => format!("{q} × {n} ({})", t("li hai", "you have them")),
+                                        None => {
+                                            priced = false;
+                                            format!("{q} × {n}")
+                                        }
+                                    }
+                                })
+                                .collect::<Vec<_>>()
+                                .join(", ");
                             lines.push(format!("{}: {}.", t("La missione chiede", "The quest asks for"), needs));
+                            if extra_cost > 0 {
+                                lines.push(format!(
+                                    "{} {}{}",
+                                    t("In tutto, ai prezzi di oggi:", "In all, at today's prices:"),
+                                    coins(extra_cost),
+                                    if priced { ".".to_string() } else { t(", più ciò che l'asta non ha in vendita.", ", plus what the house does not list.") }
+                                ));
+                            }
                         }
                     }
                     Some(_) if !listed.is_empty() => lines.push(format!("{}: {}.", t("Dall'istruttore", "From the trainer"), listed)),
@@ -307,8 +367,10 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                     places,
                     basis,
                     lines,
+                    extra_cost,
                     ..Default::default()
                 });
+                rank_costs += extra_cost;
             }
             Step::Craft(c) => {
                 let mut lines = Vec::new();
@@ -353,15 +415,49 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                         end_chance
                     )
                 });
+                // An average is short about half the times: say how often
+                // these crafts are enough, and how many make it sure.
+                if c.crafts_95 > c.crafts {
+                    spare_crafts += c.crafts_95 - c.crafts;
+                    lines.push(format!(
+                        "{} {} {}% {}; {} {} ({} {}). {}",
+                        c.crafts,
+                        t("è la media: bastano circa nel", "is the average: enough about"),
+                        (c.enough * 100.0).round() as u32,
+                        t("dei casi", "of the times"),
+                        t("per starci 19 volte su 20 contane", "to be sure 19 times in 20 count"),
+                        c.crafts_95,
+                        t("99 su 100:", "99 in 100:"),
+                        c.crafts_99,
+                        t("I materiali che avanzano si rivendono.", "The materials left over can be sold again.")
+                    ));
+                }
                 let (learn, learn_skill, learn_item) = match &c.source {
                     RecipeSource::Known => ("known".to_string(), 0, 0),
                     RecipeSource::Trainer { skill, estimated: true, .. } => {
-                        lines.push(format!(
-                            "{} {} ({}).",
-                            t("La ricetta: dall'istruttore, intorno ad abilità", "The recipe: from the trainer, around skill"),
-                            skill,
-                            t("stima: i file del gioco non dicono a che abilità la insegna; la finestra di un istruttore sì", "an estimate: the game's files do not say at which skill it is taught; a trainer's window does")
-                        ));
+                        // The game's files do not say at which skill a
+                        // trainer teaches: the path counts on the cautious
+                        // guess, and says the usual one to ask from.
+                        let early = c.yellow.saturating_sub(usual).max(1);
+                        lines.push(if early < *skill {
+                            format!(
+                                "{} {} {} {} {} {} ({}).",
+                                t("La ricetta: dall'istruttore. Chiedila da abilità", "The recipe: from the trainer. Ask for it from skill"),
+                                early,
+                                t("(le ricette di questa professione si imparano di solito", "(recipes of this profession are usually learned"),
+                                usual,
+                                t("punti prima di diventare gialle); il percorso conta di averla al più tardi a", "points before they turn yellow); the path counts on having it by"),
+                                skill,
+                                t("stime: i file del gioco non dicono a che abilità la insegna", "estimates: the game's files do not say at which skill it is taught")
+                            )
+                        } else {
+                            format!(
+                                "{} {} ({}).",
+                                t("La ricetta: dall'istruttore, intorno ad abilità", "The recipe: from the trainer, around skill"),
+                                skill,
+                                t("stima: i file del gioco non dicono a che abilità la insegna", "an estimate: the game's files do not say at which skill it is taught")
+                            )
+                        });
                         ("trainer_estimated".to_string(), *skill, 0)
                     }
                     RecipeSource::Trainer { skill, cost, .. } => {
@@ -449,6 +545,9 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                     recipe_cost: c.recipe_cost,
                     recovered: c.recovered,
                     net,
+                    enough: c.enough,
+                    crafts_95: c.crafts_95,
+                    crafts_99: c.crafts_99,
                     learn,
                     learn_skill,
                     learn_item,
@@ -507,6 +606,22 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
             "The path counts 50c for the time of each craft and 10s for each change of recipe, so it does not hop between recipes to save a few coppers. A product counts at the auction price only when at least two sell a day, and for as many as your house takes in a week; the others go to a merchant.",
         ));
     }
+    if rank_costs > 0 {
+        notes.push(format!(
+            "{} {} {}",
+            t("Oltre alle creazioni, i ranghi sul percorso chiedono un libro o gli oggetti di una missione:", "Beyond the crafts, the ranks on the way ask for a book or the items of a quest:"),
+            coins(rank_costs),
+            t("ai prezzi di oggi, non contati nel netto qui sopra (sono nel passo di ogni rango).", "at today's prices, not counted in the net above (they are in each rank's step).")
+        ));
+    }
+    if spare_crafts > 0 {
+        notes.push(format!(
+            "{} {} {}",
+            t("Le creazioni sono medie: con i soli materiali della lista un tratto non tutto arancione riesce poco più di una volta su due. Per riuscire 19 volte su 20 in ogni tratto servono in tutto", "The crafts are averages: with the list's materials alone a stretch that is not orange all the way succeeds little more than one time in two. To succeed 19 times in 20 on every stretch it takes"),
+            plural(settings, spare_crafts, "creazione in più", "creazioni in più", "more craft", "more crafts"),
+            t("(nel dettaglio di ogni passo); quello che avanza si rivende.", "in all (in each step's detail); what is left over can be sold again.")
+        ));
+    }
     if plan.estimated > 0 {
         notes.push(format!(
             "{} {} {} {} {}",
@@ -556,6 +671,8 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
         recovered: plan.recovered,
         net: plan.net(),
         crafts: plan.crafts,
+        rank_costs,
+        spare_crafts,
         stop,
         notes,
         market: market.id(),

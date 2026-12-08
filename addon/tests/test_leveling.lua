@@ -110,6 +110,20 @@ check(#mock.crafted == 1 and mock.crafted[1][1] == 2330 and mock.crafted[1][2] =
 mock.fire("TRADE_SKILL_ITEM_CRAFTED_RESULT")
 mock.fire("UNIT_SPELLCAST_INTERRUPTED", "player", nil, 2330)
 
+-- ------------------------------------------- an average is not a sure thing
+check(L.SureCrafts(100, 200, 50, 90, 0.95) == 40, "orange all the way: the average is sure")
+check(L.SureCrafts(100, 200, 150, 151, 0.95) == 5 and L.SureCrafts(100, 200, 150, 151, 0.99) == 7, "one point at one chance in two: five crafts for 19 in 20, seven for 99 in 100")
+do
+	local average = math.ceil(L.Crafts(265, 305, 263, 300) - 1e-9)
+	local safe, surer = L.SureCrafts(265, 305, 263, 300, 0.95), L.SureCrafts(265, 305, 263, 300, 0.99)
+	check(average == 82 and safe >= 100 and safe <= 110 and surer > safe and surer <= 124, "a long green stretch: 82 on average, about 105 to be sure: " .. tostring(safe) .. " " .. tostring(surer))
+	check(L.SureCrafts(265, 305, 263, 300, 0.95) == safe, "asked again: the same answer")
+end
+check(L.SureCrafts(100, 200, 150, 201, 0.95) == nil and L.SureCrafts(100, 200, 150, 150, 0.95) == 0 and L.SureCrafts(100, 200, 150, 160, 1) == nil, "no way through grey; nothing to do; never certain")
+check(L.Sure() == 0.95, "the shopping list is sure 19 times in 20 unless told otherwise")
+ns.Command("level media")
+check(L.Sure() == 0, "/ac level media: the averages alone")
+
 -- ---------------------------------------------------------- materials
 local auction, vendor = L.Shopping(p, rows)
 local byId = {}
@@ -139,6 +153,32 @@ check(inQueue[2447].need == byId[2447].n - 10, "what was bought since is not ask
 mock.fire("AUCTION_HOUSE_CLOSED")
 cp.shop:Click()
 check(L.Sent() == nil and #L.BuyLines(Q.BoughtSince) == 0 and cp.shop:GetText() == "Spesa all'asta", "a second click takes them off the Buy tab")
+
+-- The same list made sure 19 times in 20: every craft over the average
+-- takes its full materials, also of what the bags covered.
+do
+	ns.Command("level 95")
+	check(L.Sure() == 0.95, "/ac level 95")
+	local sureAuction, sureVendor, spare = L.Shopping(p, rows, L.Sure())
+	local sure = {}
+	for _, e in ipairs(sureAuction) do sure[e.i] = e end
+	local extra = {}
+	for k, r in ipairs(rows) do
+		if r.kind == "c" then extra[k] = math.max(0, (L.SureCrafts(r.step.y, r.step.g, r.from, r.to, 0.95) or r.crafts) - r.crafts) end
+	end
+	check(extra[1] > 0 and extra[3] > 0 and extra[4] > 0 and spare == extra[1] + extra[3] + extra[4], "crafts over the average on every stretch that is not orange all the way: " .. tostring(spare))
+	check(sure[2450].n == 60 + extra[4] and sure[2449].n == 88 + extra[3] * 2, "one more craft, its materials more: " .. tostring(sure[2450].n) .. " " .. tostring(sure[2449].n))
+	check(sure[2447].n == byId[2447].n + extra[1] + extra[3] and sure[765].n == byId[765].n + extra[1], "an item of two steps takes the spare crafts of both")
+	check(sureVendor[1].n == 44 + extra[1] + extra[3], "the vials of the spare crafts too, though the bags covered the first step's")
+	cp.shop:Click()
+	check(has(cp.status:GetText(), "Quantità per riuscire 95 volte su 100 in ogni tratto") and has(cp.status:GetText(), tostring(spare) .. " creazioni oltre la media"), "the status says the list is a sure one: " .. tostring(cp.status:GetText()))
+	local lines = {}
+	for _, l in ipairs(L.BuyLines(Q.BoughtSince)) do lines[l.i] = l end
+	check(lines[2450].n == sure[2450].n, "and that is what goes to the Buy tab")
+	cp.shop:Click()
+	check(L.Sent() == nil, "taken back")
+	C.status = ""
+end
 
 -- ------------------------------------------------------------- progress
 -- At the cap: the rank comes first, with where to learn it.

@@ -794,6 +794,16 @@ fn the_path_of_a_profession_in_words_and_in_the_addons_file() {
     assert!(crafts.windows(2).all(|w| w[0].to == w[1].from), "the steps follow each other");
     assert_eq!(v.crafts, crafts.iter().map(|s| s.crafts).sum::<u64>());
     assert_eq!(v.net, v.cost_materials + v.cost_recipes - v.recovered);
+    // The crafts are averages: each step says how often they are enough and
+    // how many make it sure, and the path how many that is in all.
+    assert!(crafts.iter().all(|s| s.crafts_95 >= s.crafts && s.crafts_99 >= s.crafts_95 && s.enough > 0.0 && s.enough <= 1.0), "{crafts:#?}");
+    assert_eq!(v.spare_crafts, crafts.iter().map(|s| s.crafts_95 - s.crafts).sum::<u64>());
+    assert!(v.spare_crafts > 0, "not every stretch is orange all the way");
+    for s in crafts.iter().filter(|s| s.crafts_95 > s.crafts) {
+        assert!(s.enough < 0.95 && s.lines.iter().any(|l| l.contains("19 volte su 20") || l.contains("19 times in 20")), "{:?}", s.lines);
+    }
+    assert!(v.notes.iter().any(|n| n.contains("19 volte su 20") || n.contains("19 times in 20")), "{:?}", v.notes);
+    assert_eq!(v.rank_costs, 0, "the demo's rank is a trainer's: no book, no quest");
     // The rank comes where the cap is, with where an Alliance character learns it.
     let rank = v.steps.iter().find(|s| s.kind == "rank").expect("the artisan rank");
     assert_eq!((rank.rank.as_str(), rank.from, rank.to, rank.level, rank.how.as_str(), rank.basis.as_str()), ("artisan", 225, 300, 35, "trainer", "guides"));

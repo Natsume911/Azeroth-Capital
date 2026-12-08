@@ -707,12 +707,18 @@ function C.ToggleShopping()
 		C.status = ns.T("Materiali del percorso tolti dalla scheda Compra.", "The path's materials are off the Buy tab.")
 		return
 	end
-	local n, vendor = L.SendToBuy(p.path, p.slug, p.rows)
+	local n, vendor, spare = L.SendToBuy(p.path, p.slug, p.rows)
 	if n == 0 and #vendor == 0 then
 		C.status = ns.T("Niente da comprare per il resto del percorso.", "Nothing to buy for the rest of the path.")
 		return
 	end
 	local text = string.format(ns.T("%d materiali nella scheda Compra dell'asta.", "%d materials on the auction panel's Buy tab."), n)
+	-- The crafts shown are averages: the list buys what makes each stretch
+	-- sure, and says so.
+	if (spare or 0) > 0 then
+		text = text .. " " .. string.format(ns.T("Quantità per riuscire %d volte su 100 in ogni tratto: %d creazioni oltre la media (quello che avanza si rivende; /ac level media per le sole medie).",
+			"Quantities to succeed %d times in 100 on every stretch: %d crafts over the average (what is left over can be sold again; /ac level average for the averages alone)."), math.floor(L.Sure() * 100 + 0.5), spare)
+	end
 	if #vendor > 0 then
 		local names = {}
 		for k = 1, math.min(3, #vendor) do names[k] = string.format("%d × %s", vendor[k].n, tostring(vendor[k].name)) end

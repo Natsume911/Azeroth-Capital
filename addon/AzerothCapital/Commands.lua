@@ -165,6 +165,14 @@ local function handler(msg)
 	elseif cmd == "hud" then
 		local on = ns.Session.Toggle()
 		ns.Print(on and ns.T("Riquadro Prossimo passo attivo (trascinalo dove vuoi).", "Next step panel on (drag it where you like).") or ns.T("Riquadro Prossimo passo nascosto: /ac hud per riaprirlo.", "Next step panel hidden: /ac hud to show it again."))
+	elseif cmd == "level" then
+		-- How sure the path's shopping list is to be enough: the average
+		-- number of crafts, or what is enough 95 or 99 times in 100.
+		local arg = rest:lower()
+		local sure = (arg == "99" and 0.99) or ((arg == "media" or arg == "average" or arg == "0") and 0) or 0.95
+		ns.db.settings.levelSure = sure
+		ns.Print(sure == 0 and ns.T("Spesa del percorso: le creazioni medie (bastano poco più di una volta su due nei tratti non arancioni).", "Path shopping: the average crafts (enough little more than one time in two on stretches that are not orange).")
+			or string.format(ns.T("Spesa del percorso: quantità per riuscire %d volte su 100 in ogni tratto. /ac level media, 95 o 99.", "Path shopping: quantities to succeed %d times in 100 on every stretch. /ac level average, 95 or 99."), math.floor(sure * 100 + 0.5)))
 	elseif cmd == "windows" then
 		ns.Windows.Reset()
 		ns.Print(ns.T("Finestre rimesse al loro posto. Ogni pannello si trascina dalla barra del titolo e resta dove lo lasci.", "Windows back in their places. Every panel drags by its title bar and stays where you leave it."))

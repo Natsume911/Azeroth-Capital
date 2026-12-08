@@ -431,6 +431,12 @@ fn run(cli: Cli) -> Result<(), String> {
                 }
             }
             println!("Materials {} + recipes {} − sold {} = net {}  ({} crafts)", format_money(v.cost_materials), format_money(v.cost_recipes), format_money(v.recovered), format_money(v.net), v.crafts);
+            if v.rank_costs > 0 {
+                println!("Ranks (book, quest items): {} more.", format_money(v.rank_costs));
+            }
+            if v.spare_crafts > 0 {
+                println!("To be sure 19 times in 20 on every stretch: {} more crafts.", v.spare_crafts);
+            }
             if !v.stop.is_empty() {
                 println!("{}", v.stop);
             }

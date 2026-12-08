@@ -132,6 +132,48 @@ pub fn expected_crafts(yellow: u32, grey: u32, from: u32, to: u32, bonus: f64) -
     (from..to).map(|s| 1.0 / chance(yellow, grey, s, bonus)).sum()
 }
 
+/// The chance that `crafts` crafts on one recipe are enough to go from
+/// `from` to `to`: each craft at a skill gives a point with that skill's
+/// chance, independently of the others.
+pub fn chance_of_reaching(yellow: u32, grey: u32, from: u32, to: u32, bonus: f64, crafts: u64) -> f64 {
+    reach(yellow, grey, from, to, bonus, |n, _| n >= crafts).1
+}
+
+/// The fewest crafts that reach `to` from `from` at least `sure` of the
+/// times (0.95: nineteen times in twenty). `None` when the recipe turns
+/// grey on the way, or `sure` is not a chance below 1.
+pub fn crafts_for(yellow: u32, grey: u32, from: u32, to: u32, bonus: f64, sure: f64) -> Option<u64> {
+    if !(0.0..1.0).contains(&sure) || (from..to).any(|s| chance(yellow, grey, s, bonus) <= 0.0) {
+        return None;
+    }
+    let (n, p) = reach(yellow, grey, from, to, bonus, |_, done| done >= sure);
+    (p >= sure).then_some(n)
+}
+
+/// Crafts one after the other, keeping the chance of standing at each skill:
+/// stops when `stop(crafts made, chance of being at `to`)` says so. Returns
+/// the crafts made and that chance.
+fn reach(yellow: u32, grey: u32, from: u32, to: u32, bonus: f64, stop: impl Fn(u64, f64) -> bool) -> (u64, f64) {
+    let points = to.saturating_sub(from) as usize;
+    if points == 0 {
+        return (0, 1.0);
+    }
+    let p: Vec<f64> = (from..to).map(|s| chance(yellow, grey, s, bonus)).collect();
+    let mut at = vec![0.0; points + 1];
+    at[0] = 1.0;
+    let mut n = 0u64;
+    // Far more crafts than any stretch takes: a guard, not a limit met.
+    while !stop(n, at[points]) && n < 200_000 {
+        for j in (0..points).rev() {
+            let moved = at[j] * p[j];
+            at[j + 1] += moved;
+            at[j] -= moved;
+        }
+        n += 1;
+    }
+    (n, at[points])
+}
+
 /// A rank of a profession: it caps the skill at `cap`, can be learned from
 /// `from_skill` and needs the character at `level`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -259,6 +301,15 @@ pub struct CraftStep {
     pub expected_crafts: f64,
     /// `expected_crafts` rounded up: what the shopping list counts.
     pub crafts: u64,
+    /// The chance that those crafts are enough (an average is short about
+    /// half the times), and the crafts that are enough 19 times in 20 and
+    /// 99 in 100.
+    #[serde(default)]
+    pub enough: f64,
+    #[serde(default)]
+    pub crafts_95: u64,
+    #[serde(default)]
+    pub crafts_99: u64,
     pub source: RecipeSource,
     /// What learning the recipe costs when it is known (0 otherwise).
     pub recipe_cost: Copper,
@@ -700,6 +751,9 @@ pub fn plan(book: &PriceBook, input: &LevelingInput, params: &LevelingParams) ->
                 grey: o.recipe.grey,
                 expected_crafts: expected,
                 crafts,
+                enough: chance_of_reaching(o.recipe.yellow, o.recipe.grey, a, b, params.chance_bonus, crafts),
+                crafts_95: crafts_for(o.recipe.yellow, o.recipe.grey, a, b, params.chance_bonus, 0.95).unwrap_or(crafts),
+                crafts_99: crafts_for(o.recipe.yellow, o.recipe.grey, a, b, params.chance_bonus, 0.99).unwrap_or(crafts),
                 source: o.source.clone(),
                 recipe_cost: 0,
                 reagents: Vec::new(),
@@ -877,6 +931,22 @@ pub fn trainer_lead(recipes: &[SkillRecipe], profession: &str) -> Option<u32> {
     Some(leads[(leads.len() - 1) / 4])
 }
 
+/// The same lead at the middle of them: what is usual for the profession
+/// (half of its recipe items have more). Said beside the cautious one, so
+/// the player asks the trainer from the earlier skill.
+pub fn trainer_usual_lead(recipes: &[SkillRecipe], profession: &str) -> Option<u32> {
+    let mut leads: Vec<u32> = recipes
+        .iter()
+        .filter(|r| r.profession == profession && !r.taught_by.is_empty())
+        .filter_map(|r| r.learn.filter(|l| *l < MAX_SKILL).map(|l| r.yellow.saturating_sub(l)))
+        .collect();
+    if leads.len() < 8 {
+        return None;
+    }
+    leads.sort_unstable();
+    Some(leads[(leads.len() - 1) / 2])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1041,6 +1111,33 @@ mod tests {
         assert_eq!((c[0].to, c[1].from), (40, 40));
         assert_eq!(c[1].source, RecipeSource::Trainer { skill: 40, estimated: false, cost: Some(200) });
         assert_eq!((p.estimated, p.cost_recipes), (0, 200));
+    }
+
+    #[test]
+    fn an_average_number_of_crafts_is_short_half_the_times() {
+        // Orange all the way: every craft gives a point, the average is sure.
+        assert_eq!(crafts_for(100, 200, 50, 90, 0.0, 0.95), Some(40));
+        assert_eq!(chance_of_reaching(100, 200, 50, 90, 0.0, 40), 1.0);
+        assert_eq!(chance_of_reaching(100, 200, 50, 90, 0.0, 39), 0.0);
+        // One point at one chance in two: 1 craft is enough half the times,
+        // 5 crafts 31 times in 32.
+        assert!((chance_of_reaching(100, 200, 150, 151, 0.0, 1) - 0.5).abs() < 1e-12);
+        assert!((chance_of_reaching(100, 200, 150, 151, 0.0, 5) - 31.0 / 32.0).abs() < 1e-12);
+        assert_eq!(crafts_for(100, 200, 150, 151, 0.0, 0.95), Some(5), "1 − 0.5⁵ = 96.9 %; four crafts give 93.75 %");
+        assert_eq!(crafts_for(100, 200, 150, 151, 0.0, 0.99), Some(7));
+        // A long green stretch (yellow 265, grey 305, from 263 to 300): the
+        // average of 82 crafts is enough little more than half the times.
+        let expected = expected_crafts(265, 305, 263, 300, 0.0);
+        assert!((expected - 81.8).abs() < 0.1, "{expected}");
+        let enough = chance_of_reaching(265, 305, 263, 300, 0.0, 82);
+        assert!((0.52..0.60).contains(&enough), "{enough}");
+        let (safe, sure) = (crafts_for(265, 305, 263, 300, 0.0, 0.95).unwrap(), crafts_for(265, 305, 263, 300, 0.0, 0.99).unwrap());
+        assert!((100..=110).contains(&safe) && (113..=124).contains(&sure) && safe < sure, "{safe} {sure}");
+        assert!(chance_of_reaching(265, 305, 263, 300, 0.0, safe) >= 0.95 && chance_of_reaching(265, 305, 263, 300, 0.0, safe - 1) < 0.95);
+        // Grey on the way: no number of crafts gets there.
+        assert_eq!(crafts_for(100, 200, 150, 201, 0.0, 0.95), None);
+        assert_eq!(crafts_for(100, 200, 150, 160, 0.0, 1.0), None, "never sure");
+        assert_eq!(crafts_for(100, 200, 150, 150, 0.0, 0.95), Some(0));
     }
 
     #[test]
