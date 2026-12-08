@@ -472,8 +472,9 @@ AzerothCapitalDB = {
 		["notes"] = {
 			[1] = "owned #118: quantity 5, buyoutAmount 4500",
 			[2] = "purchases from any window: tracked",
-			[3] = "client 1.60.1 (71309), interface 16001",
-			[4] = "locale itIT",
+			[3] = "seller's guard: on, no sell window met yet (open the auction house)",
+			[4] = "client 1.60.1 (71309), interface 16001",
+			[5] = "locale itIT",
 		},
 		["ok"] = 14,
 		["r"] = {

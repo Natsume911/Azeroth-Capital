@@ -450,6 +450,15 @@ C_Item = {
 		for k, v in pairs(suffix and M.suffixStats[suffix] or {}) do out[k] = (out[k] or 0) + v end
 		return out
 	end,
+	GetItemID = function(location)
+		local c = type(location) == "table" and M.containers[location.bag]
+		return c and c[location.slot] and c[location.slot].itemID or nil
+	end,
+	GetItemLink = function(location)
+		local c = type(location) == "table" and M.containers[location.bag]
+		local e = c and c[location.slot]
+		return e and M.link(e.itemID, e.bonus, e.suffix) or nil
+	end,
 	GetItemCount = function(id) if id == 3371 then return 65 end return 0 end,
 	GetItemNameByID = function(id) return ({ [118] = "Minor Healing Potion", [2447] = "Peacebloom" })[id] end,
 }

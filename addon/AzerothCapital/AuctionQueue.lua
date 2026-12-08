@@ -409,6 +409,18 @@ local function analyse(e, rows)
 			and string.format(ns.T("%s: %d disponibili entro %s (minimo %s).", "%s: %d available within %s (lowest %s)."), e.name, units, ns.Money(e.max), ns.Money(competitor))
 			or string.format(ns.T("%s: niente sotto %s.", "%s: nothing under %s."), e.name, ns.Money(e.max)))
 	elseif e.kind == "post" then
+		-- A few units far below everything else are bait, not competition:
+		-- the price goes under the first real level.
+		local bait = ""
+		if competitor and ns.Guard then
+			local levels, total = ns.Guard.Levels(rows)
+			local _, _, sold = ns.GetPrice(e.i)
+			local book = ns.Guard.Book(levels, total, { commodity = e.commodity, sold = sold })
+			if book and book.headUnits > 0 and book.first and book.total >= 20 then
+				bait = string.format(ns.T(" Ignorate %d unità a %s: sembrano un'esca.", " Skipped %d units at %s: they look like bait."), book.headUnits, ns.Money(book.headLow))
+				competitor = book.first
+			end
+		end
 		local price = competitor and (competitor - 1) or e.normal
 		if price < e.min then
 			e.price = nil
@@ -421,7 +433,7 @@ local function analyse(e, rows)
 			local dep = C_AuctionHouse.CalculateCommodityDeposit(e.i, Q.duration, e.need)
 			if dep then deposit = string.format(ns.T(" Deposito %s.", " Deposit %s."), ns.Money(dep)) end
 		end
-		setStatus(string.format(ns.T("%s: pubblica %d a %s.%s", "%s: post %d at %s.%s"), e.name, e.need, ns.Money(e.price), deposit))
+		setStatus(string.format(ns.T("%s: pubblica %d a %s.%s%s", "%s: post %d at %s.%s%s"), e.name, e.need, ns.Money(e.price), deposit, bait))
 	elseif e.kind == "cancel" then
 		-- Your own price, as the search shows it: your auction's row for an
 		-- item, your units at the matching price for a commodity. It also
@@ -474,9 +486,8 @@ local function analyse(e, rows)
 end
 Q.Analyse = analyse
 
-function Q.OnCommodityResults(itemID)
-	local e = Q.Current()
-	if not e or e.i ~= itemID then return end
+-- The search results the client holds for an item, as rows.
+function Q.CommodityRows(itemID)
 	local rows = {}
 	for idx = 1, (C_AuctionHouse.GetNumCommoditySearchResults(itemID) or 0) do
 		local r = C_AuctionHouse.GetCommoditySearchResultInfo(itemID, idx)
@@ -487,13 +498,10 @@ function Q.OnCommodityResults(itemID)
 			if mine > 0 then rows[#rows + 1] = { unit = r.unitPrice, qty = mine, own = true } end
 		end
 	end
-	e.commodity = true
-	analyse(e, rows)
+	return rows
 end
 
-function Q.OnItemResults(itemKey)
-	local e = Q.Current()
-	if not e or type(itemKey) ~= "table" or itemKey.itemID ~= e.i then return end
+function Q.ItemRows(itemKey)
 	local rows = {}
 	for idx = 1, (C_AuctionHouse.GetNumItemSearchResults(itemKey) or 0) do
 		local r = C_AuctionHouse.GetItemSearchResultInfo(itemKey, idx)
@@ -502,8 +510,21 @@ function Q.OnItemResults(itemKey)
 			rows[#rows + 1] = { unit = math.floor(r.buyoutAmount / qty), qty = qty, own = r.containsOwnerItem == true, auctionID = r.auctionID, buyout = r.buyoutAmount }
 		end
 	end
+	return rows
+end
+
+function Q.OnCommodityResults(itemID)
+	local e = Q.Current()
+	if not e or e.i ~= itemID then return end
+	e.commodity = true
+	analyse(e, Q.CommodityRows(itemID))
+end
+
+function Q.OnItemResults(itemKey)
+	local e = Q.Current()
+	if not e or type(itemKey) ~= "table" or itemKey.itemID ~= e.i then return end
 	e.commodity = false
-	analyse(e, rows)
+	analyse(e, Q.ItemRows(itemKey))
 end
 
 -- --------------------------------------------------------------- actions

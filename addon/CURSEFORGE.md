@@ -6,6 +6,7 @@ Every auction house action stays **one click of yours**: the addon never buys, p
 
 ## What it does
 
+- **Seller's guard**: the game's sell window fills in the lowest price on sale, so a single unit listed at half price makes the next seller post a whole stack at that price. When you sell, in the game's window or in Auctionator's, the guard reads your price before you post and says it plainly: *this looks like bait: only 1 at 50s, then 4,200 at 1g*, *the merchant pays more*, *this looks low*, with the net after the house's cut and the deposit. One click takes the advised price; posting stays your click. No desktop app needed.
 - **Prices in tooltips**: market value, cheapest listing and sales per day for the item under the mouse, with the data source credited.
 - **Gear upgrade points**: hover any piece of gear (in bags, loot, the auction house or Auctionator's results) to see *For you (role): +N points* against what you wear in that slot, and which stats change. The role comes from your talents (every class; a feral druid is told cat or bear).
 - **Auctionator shopping lists**: with Auctionator installed, your plan becomes the lists *Azeroth Capital · Shopping* and *Azeroth Capital · Bargains*, each line with the quantity still to buy and a price ceiling, so Auctionator only shows listings worth buying.
@@ -27,7 +28,7 @@ Every auction house action stays **one click of yours**: the addon never buys, p
 2. Play: the addon records what the app needs. When the game saves (`/reload` or logout), the app imports it and writes your prices and lists back into the addon.
 3. In game, follow the cycle: buy the materials (Auctionator list), collect the mail, craft (craft queue), sell (tooltip prices).
 
-Without the desktop app the addon still records your data, collects mail and checks your auctions, but prices, lists and gear points come from the app.
+Without the desktop app the addon still guards your posts, scans the auction house for tooltip prices, records your data, collects mail and checks your auctions; the plan, the lists and gear points come from the app.
 
 ## Commands
 
@@ -37,6 +38,7 @@ Without the desktop app the addon still records your data, collects mail and che
 | `/ac help` | Help |
 | `/ac scan` | Full auction house scan (also automatic when you open the auction house) |
 | `/ac minimap` | Show or hide the minimap button |
+| `/ac guard` | Turn the seller's guard off or on |
 | `/ac status` | What the addon knows: app data, lists, character |
 | `/ac ah` | Show or hide the auction panel |
 | `/ac hud` | Show or hide the Next step panel |
@@ -51,6 +53,8 @@ Without the desktop app the addon still records your data, collects mail and che
 **Does it work with Auctionator?** Yes. It fills Auctionator's shopping lists and records the purchases you make in Auctionator's window. Auctionator's own selling and undercut features keep working as usual.
 
 **Is it an alternative to TradeSkillMaster on WoW: Forever?** It covers similar ground (prices, crafting profit, shopping lists, auction tracking) with a different approach: a desktop app does the analysis and the addon stays light. It needs no TSM account.
+
+**Does it protect me from bait listings?** Yes: the seller's guard compares the price you are about to post with what is really on sale (the search your sell window just made, or your last scan) and warns when a few cheap units are far below everything else, when a merchant pays more, or when the price is far under today's. It only advises.
 
 **Does it automate the auction house?** No. Buying, posting, cancelling and crafting are always your click or key press, one action each. The *Next step* key makes that one press per action: a whole shopping line per purchase, a whole craft batch per press.
 

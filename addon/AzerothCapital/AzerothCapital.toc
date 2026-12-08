@@ -23,6 +23,7 @@ AuctionQueue.lua
 AuctionUI.lua
 Auctionator.lua
 Scan.lua
+Guard.lua
 Crafting.lua
 Errands.lua
 Session.lua

@@ -38,7 +38,7 @@ local CHECKS = {
 local MODULES = {
 	{ "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
 	{ "Market.lua", "GetPrice" }, { "Routes.lua", "Mark" }, { "AuctionQueue.lua", "Queue" },
-	{ "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Scan.lua", "Scan" }, { "Crafting.lua", "CraftQueue" },
+	{ "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Scan.lua", "Scan" }, { "Guard.lua", "Guard" }, { "Crafting.lua", "CraftQueue" },
 	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Terminal.lua", "Terminal" }, { "Minimap.lua", "MinimapButton" }, { "Commands.lua", "Command" },
 }
 
@@ -103,6 +103,10 @@ function ns.Selftest(quiet)
 			r and tostring(r.deals) or "-", r and r.err and (", error " .. r.err) or "")
 	end
 	notes[#notes + 1] = "purchases from any window: " .. ((ns.Queue and ns.Queue.tracking) and "tracked" or "only this panel's")
+	if ns.Guard then
+		local beside = ns.Guard.Status()
+		notes[#notes + 1] = "seller's guard: " .. (ns.Guard.Enabled() and "on" or "off") .. ", " .. (beside ~= "" and ("beside " .. beside) or "no sell window met yet (open the auction house)")
+	end
 	if GetBuildInfo then
 		local version, build, _, interface = GetBuildInfo()
 		notes[#notes + 1] = string.format("client %s (%s), interface %s", tostring(version), tostring(build), tostring(interface))

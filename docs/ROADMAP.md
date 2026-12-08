@@ -45,7 +45,12 @@ What Azeroth Capital already does, and what is coming.
 - [x] **Alerts through Discord webhooks or ntfy** (set up by you and kept in the Keychain, no server in between, one message per alert every 12 hours).
 - [x] **Gear advice**: stat weights for your character's role, and the upgrades on sale within your gold (the Character page).
 - [x] **Next step panel and one key** in game: what to do now in the cycle, and one key press per action (search the list, buy a whole line, craft a batch, collect the mail).
-- [ ] **Production accounting**: reagent costs assigned to the batches you craft, the real profit per recipe.
+- [x] **The terminal in game** (`/ac`): Today, Market, Production and Sell in one window, with a minimap button.
+- [x] **Seller's guard**: a warning in the auction window, before you post, when the price copies a bait listing, is below a merchant's or far under today's; it needs no desktop app.
+- [ ] **Sales a day measured at your own auction house**, with where each number comes from and its range, instead of the regional average.
+- [ ] **Live margin check**: the plan's crafts priced again on the auction house's book a moment before you buy.
+- [ ] **Profit on every recipe** in the profession window, and a profession leveling path that knows your skill, your stock and the book.
+- [ ] **Production accounting**: reagent costs assigned to the batches you craft, the real profit per recipe, and what was planned against what was made.
 - [x] **Event calendar**: raid openings and weekly resets, the items they move, and their measured effect on your auction house.
 - [ ] **Event stock plan**: how many consumables to prepare before an event, from the effect measured at the previous one.
 - [ ] **Volume alerts**: supply crashes, buying waves.
@@ -54,7 +59,7 @@ What Azeroth Capital already does, and what is coming.
 
 ## 0.4 — More data, fewer dependencies
 
-- [ ] Full auction house scan in game, as a price source that needs no keys (Blackwater included).
+- [x] Full auction house scan in game, as a price source that needs no keys (Blackwater included).
 - [ ] Disenchant value.
 - [ ] Gathering nodes from openly licensed data, and routes ranked by gold per hour.
 

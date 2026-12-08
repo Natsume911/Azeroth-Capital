@@ -1,0 +1,301 @@
+-- Tests of the seller's guard (Guard.lua) against the simulated client,
+-- with Lua 5.1:
+--
+--   cd addon/tests && lua5.1 test_guard.lua
+
+package.path = "./?.lua;" .. package.path
+local mock = dofile("wow_mock.lua")
+
+local failures, passed = 0, 0
+local function check(cond, msg)
+	if cond then
+		passed = passed + 1
+	else
+		failures = failures + 1
+		io.stderr:write("FAIL: " .. msg .. "\n")
+	end
+end
+local function has(text, part) return type(text) == "string" and text:find(part, 1, true) ~= nil end
+
+local ns = mock.loadAddon("../AzerothCapital")
+mock.fire("ADDON_LOADED", "AzerothCapital")
+mock.fire("PLAYER_LOGIN")
+local G = ns.Guard
+AzerothCapitalDB.settings.autoScan = false
+
+-- ------------------------------------------------------------- the book
+do
+	-- One unit at half price in front of thousands: the bait.
+	local levels, total = G.Levels({ { unit = 100, qty = 4200 }, { unit = 50, qty = 1 }, { unit = 101, qty = 3000 }, { unit = 40, qty = 9, own = true } })
+	check(#levels == 3 and levels[1][1] == 50 and total == 7201, "levels: other sellers' units by price, cheapest first, own left out")
+	local book = G.Book(levels, total, {})
+	check(book.real == 100 and book.realQty == 4200 and book.first == 100, "the real price is where a meaningful quantity is on sale")
+	check(book.headUnits == 1 and book.headLow == 50 and book.headTop == 50, "the unit far below it is the head")
+
+	-- An ordinary ladder of undercuts has no bait.
+	local ladder = G.Book({ { 100, 20 }, { 101, 50 }, { 102, 300 }, { 105, 5000 } }, 5370, {})
+	check(ladder.real == 102 and ladder.headUnits == 0 and ladder.first == 100, "an ordinary ladder: no head, the first price is the cheapest")
+	check(G.Ahead(ladder, 102) == 70 and G.Ahead(ladder, 100) == 0, "units ahead of a price")
+
+	-- Known sales raise the wall: two hours of them.
+	local busy = G.Book({ { 80, 30 }, { 100, 4000 } }, 4030, { sold = 1200 })
+	check(busy.wall == 100 and busy.real == 100 and busy.headUnits == 30, "with sales known, less than two hours of them is no wall")
+	check(G.Book({ { 80, 30 }, { 100, 4000 } }, 4030, {}).wall == 81, "without them, 2 % of the units on sale")
+
+	-- Only the cheapest levels known (a scan): the market value stands in.
+	local partial = G.Book({ { 100, 1 }, { 150, 2 }, { 19000, 5 } }, 100000, { mv = 20000 })
+	check(partial.real == 20000 and partial.realQty == nil and partial.headUnits == 3 and partial.first == 19000, "levels short of the wall: the market value is the real price")
+
+	-- One listing alone says nothing.
+	local single = G.Book({ { 500, 1 } }, 1, {})
+	check(single.real == nil and single.headUnits == 0, "a single unit on sale is no reference")
+	check(G.Book({}, 0, {}) == nil, "no levels, no book")
+
+	-- Gear needs a wider gap than materials.
+	local gear = G.Book({ { 800, 1 }, { 1000, 1 }, { 1100, 1 } }, 3, { commodity = false })
+	check(gear.real == 1000 and gear.headUnits == 0, "gear 20 % cheaper than the next is competition, not bait")
+end
+
+-- ----------------------------------------------------------- the advice
+do
+	local bait = G.Book({ { 50, 1 }, { 100, 4200 }, { 101, 3000 } }, 7201, {})
+	local a = G.Assess({ price = 49, qty = 200, book = bait, vendor = 5, cut = 0.05 })
+	check(a.level == "bad" and has(a.lines[1].text, "esca") and has(a.lines[1].text, "solo 1 a 50c") and has(a.lines[1].text, "4200 a 100c"), "copying a bait is said in plain words")
+	check(has(a.lines[1].text, "51%"), "with what it costs")
+	check(a.suggest == 99 and a.net == 46, "the advised price is just under the first real one")
+	check(has(a.netLine, "46c") and has(a.netLine, "5%"), "the net after the cut")
+
+	a = G.Assess({ price = 99, qty = 200, book = bait, vendor = 5, cut = 0.05, sold = 250 })
+	check(a.level == "ok" and a.suggest == nil and has(a.lines[1].text, "Davanti hai 1 unità"), "a fair price: only what is ahead of you")
+
+	a = G.Assess({ price = 70, qty = 10, mv = 100, cut = 0.05 })
+	check(a.level == "warn" and has(a.lines[1].text, "Sembra basso") and has(a.lines[1].text, "30%") and a.suggest == 99, "no book: against today's value")
+
+	a = G.Assess({ price = 5, qty = 20, vendor = 5, cut = 0.05 })
+	check(a.level == "bad" and has(a.lines[1].text, "Al mercante rende di più") and has(a.lines[1].text, "4c netti"), "the merchant pays more than the auction nets")
+
+	a = G.Assess({ price = 100, qty = 20, book = bait, cut = 0.05, floor = 120 })
+	check(a.level == "warn" and has(a.lines[1].text, "Sotto il tuo minimo di 120c"), "under the floor the app worked out")
+
+	a = G.Assess({ price = 49, qty = 20, book = bait, cut = 0.05, floor = 120 })
+	check(a.suggest == 120, "the advised price never goes under the floor")
+
+	local deep = G.Book({ { 100, 5000 }, { 110, 5000 } }, 10000, {})
+	a = G.Assess({ price = 110, qty = 20, book = deep, cut = 0.05, sold = 400, hours = 24 })
+	check(a.level == "warn" and has(a.lines[1].text, "5000 unità più economiche") and has(a.lines[1].text, "400 al giorno") and has(a.lines[1].text, "24 ore"), "more units ahead than sell in the auction's time")
+	a = G.Assess({ price = 140, qty = 20, book = deep, cut = 0.05 })
+	check(a.level == "warn" and has(a.lines[1].text, "40% sopra"), "far over the cheapest, without sales data")
+
+	a = G.Assess({ price = 100, qty = 20, book = deep, cut = 0.15, deposit = 600 })
+	check(a.net == 85 and a.level == "warn" and has(a.lines[1].text, "Deposito alto: 600c") and has(a.lines[1].text, "35%"), "a deposit that eats the takings (Blackwater)")
+	check(has(a.netLine, "15%") and has(a.netLine, "deposito 600c"), "the net line carries the cut and the deposit")
+
+	a = G.Assess({ price = 100, qty = 20, book = deep, cut = 0.05 })
+	check(a.level == "ok" and has(a.lines[1].text, "In linea"), "a price in line says so")
+
+	a = G.Assess({ price = 100, qty = 1, cut = 0.05 })
+	check(a.level == "none" and #a.lines == 0 and a.net == 95, "nothing to compare with: only the net")
+	check(G.Assess({ price = 0 }) == nil, "no price, no advice")
+	a = G.Assess({ price = 400, qty = 1, book = G.Book({ { 500, 1 } }, 1, {}), cut = 0.05 })
+	check(a.level == "none" and has(a.lines[1].text, "Solo 1 in vendita (da 500c)"), "a lone listing is said to be no reference")
+
+	-- A thin market: a low price on its own is said, not called bait.
+	local thin = G.Book({ { 50, 1 }, { 100, 2 }, { 110, 3 } }, 6, {})
+	a = G.Assess({ price = 49, qty = 1, book = thin, cut = 0.05 })
+	check(a.level == "warn" and has(a.lines[1].text, "Prezzo isolato") and a.suggest == 99, "few units on sale: a price on its own")
+end
+
+-- ------------------------------------------- from the client's own data
+AzerothCapitalAppData = nil
+do
+	-- Nothing from the app, no scan: the search the sell window just made.
+	mock.commodityResults[2447] = {
+		{ unitPrice = 50, quantity = 1, numOwnerItems = 0 },
+		{ unitPrice = 100, quantity = 4200, numOwnerItems = 0 },
+		{ unitPrice = 101, quantity = 3000, numOwnerItems = 0 },
+	}
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
+	local a = G.Evaluate(2447, 49, 20, { commodity = true, duration = 3 })
+	check(a.level == "bad" and a.source == "live" and a.suggest == 99, "without the app: the live book finds the bait")
+	check(has(G.SourceText(a.source), "in questo momento"), "and says where the comparison comes from")
+
+	-- The live book goes stale; the last scan of this house takes over.
+	mock.now = mock.now + 600
+	AzerothCapitalDB.scan = { at = mock.now - 300, market = ns.Scan.Market(), listings = 3, items = {
+		[765] = { 30, 5000, 40, 62, { 30, 2, 60, 900, 61, 1200 } },
+		[12360] = { 100, 100000, 50, 20000, { 100, 1, 150, 2, 19000, 5, 19500, 5, 19900, 5 } },
+	} }
+	a = G.Evaluate(765, 30, 7, { commodity = true })
+	check(a.level == "bad" and a.source == "scan" and has(a.lines[1].text, "solo 2 a 30c") and a.suggest == 59, "the scan's price levels find it too")
+	check(has(G.SourceText("scan"), "scansione di 5 min fa"), "with the scan's age")
+	a = G.Evaluate(12360, 100, 2, { commodity = true })
+	check(a.level == "bad" and #a.lines == 2 and has(a.lines[1].text .. a.lines[2].text, "Al mercante") and has(a.lines[1].text .. a.lines[2].text, "valore di oggi è 20000c"), "under the merchant's price and far under the value")
+	check(a.suggest == 18999, "advised: under the first real level")
+	a = G.Evaluate(2447, 49, 20, { commodity = true })
+	check(a.source == "none" and a.level == "none", "a search too old is not used")
+
+	-- A scan of another house says nothing here.
+	AzerothCapitalDB.scan.market = "eu/normal/horde"
+	check(G.Evaluate(765, 30, 7, { commodity = true }).source == "none", "another house's scan is no reference")
+	AzerothCapitalDB.scan = nil
+
+	-- Only the merchant's price is known: still worth saying.
+	a = G.Evaluate(765, 4, 7, { commodity = true })
+	check(a.level == "bad" and has(a.lines[1].text, "Al mercante rende di più: 4c"), "with no price data at all, the merchant's price still guards")
+
+	-- Blackwater takes 15 %.
+	mock.position = { map = 1434, x = 0.5, y = 0.5, name = "Stranglethorn Vale" }
+	check(G.Cut() == 0.15 and G.Evaluate(765, 100, 7, {}).net == 85, "the neutral house's cut")
+	mock.position = nil
+	check(G.Cut() == 0.05, "the faction house's cut")
+end
+
+-- With the app's data: its prices when nothing fresher, sales and floor.
+AzerothCapitalAppData = {
+	version = 2, generated = mock.now - 3 * 3600, market = "eu/normal/alliance", attribution = "Data by Umbral Market",
+	prices = { [2447] = { 95, 100, 2500 }, [765] = { 58, 60, 400 } },
+	shopping = {}, deals = {}, crafts = {}, routes = {}, notices = {},
+	posts = { { i = 765, n = 7, min = 40, normal = 60, max = 90, name = "Silverleaf" } },
+}
+do
+	G.live = {}
+	local a = G.Evaluate(2447, 70, 20, { commodity = true })
+	check(a.source == "app" and a.level == "warn" and has(a.lines[1].text, "30%"), "the app's prices when there is no search and no scan")
+	check(has(G.SourceText("app"), "3 h fa"), "with their age")
+	a = G.Evaluate(765, 35, 7, { commodity = true })
+	check(has(a.lines[1].text .. (a.lines[2] and a.lines[2].text or ""), "Sotto il tuo minimo di 40c"), "the plan's floor for this item")
+
+	-- A variant ("of the …") is not compared with the others.
+	local link = mock.link(7909, { 12743 })
+	a = G.Evaluate(7909, 100, 1, { link = link, commodity = false })
+	check(a.source == "variant" and a.level == "none" and has(G.SourceText("variant"), "variante"), "an item with a variant gets no comparison")
+end
+
+-- ------------------------------------------------- beside the sell window
+do
+	local state = { loc = { bag = 0, slot = 1 }, price = 49, qty = 20, duration = 3 }
+	local sell = mock.widget()
+	sell.GetItem = function() return state.loc end
+	sell.PriceInput = { GetAmount = function() return state.price end, SetAmount = function(_, v) state.price = v end }
+	sell.GetQuantity = function() return state.qty end
+	sell.GetDuration = function() return state.duration end
+	sell.GetDepositAmount = function() return 15 * state.qty end
+	AuctionHouseFrame.CommoditiesSellFrame = sell
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(#G.adapters == 1 and G.Status() == "game:commodities", "the guard stands beside the game's sell frame")
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(#G.adapters == 1, "once")
+	local adapter = G.adapters[1]
+	local box = adapter.box
+
+	-- The window searched the item: the bait is there.
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
+	adapter.ticker.OnUpdate(adapter.ticker, 0.3)
+	check(box:IsShown() and has(box.title:GetText(), "attenzione"), "the box shows with the warning")
+	check(has(box.text:GetText(), "Sembra un'esca") and has(box.text:GetText(), "Netto se vende: 46c"), "the bait and the net")
+	check(has(box.source:GetText(), "in questo momento"), "and the source")
+	check(box.use:IsShown() and has(box.use:GetText(), "Usa 99c"), "a button offers the advised price")
+
+	-- One click puts it in the price field; posting stays the game's button.
+	box.use:Click()
+	check(state.price == 99, "the advised price goes in the price field")
+	check(has(box.title:GetText(), "in linea") and not box.use:IsShown(), "and the box follows")
+	check(#mock.calls == 0, "nothing was posted, bought or cancelled by the guard")
+
+	-- Typing another price is read at the next tick.
+	state.price = 60
+	adapter.ticker.OnUpdate(adapter.ticker, 0.3)
+	check(has(box.text:GetText(), "Sembra basso") or has(box.text:GetText(), "esca"), "a new price is read by itself")
+
+	-- An empty slot hides it; so does /ac guard.
+	state.loc = nil
+	G.Update(adapter)
+	check(not box:IsShown(), "no item, no box")
+	state.loc, state.price = { bag = 0, slot = 1 }, 49
+	G.Update(adapter)
+	check(box:IsShown(), "back with the item")
+	SlashCmdList.AZEROTHCAPITAL("guard")
+	check(AzerothCapitalDB.settings.guard == false and not box:IsShown(), "/ac guard turns it off")
+	SlashCmdList.AZEROTHCAPITAL("guard")
+	check(AzerothCapitalDB.settings.guard == true and box:IsShown(), "and on again")
+
+	-- A window that changes shape breaks nothing.
+	sell.PriceInput.GetAmount = function() error("gone") end
+	G.Update(adapter)
+	check(not box:IsShown() and #(AzerothCapitalDB.errors or {}) == 0, "a failing read hides the box, without errors")
+	sell.PriceInput.GetAmount = function() return state.price end
+
+	-- A post from another window at a bait price: said right after.
+	state.loc = nil
+	G.Update(adapter)
+	mock.onScreen = {}
+	local other = mock.widget()
+	other.OnClick = function() C_AuctionHouse.PostCommodity({ bag = 0, slot = 1 }, 3, 20, 49) end
+	other:Click()
+	check(#mock.onScreen == 1 and has(mock.onScreen[1], "Peacebloom") and has(mock.onScreen[1], "esca"), "a bait price posted from another window is said at once")
+	-- Not when the box is already showing that item, nor for a fair price.
+	state.loc = { bag = 0, slot = 1 }
+	G.Update(adapter)
+	mock.onScreen = {}
+	other:Click()
+	check(#mock.onScreen == 0, "no second warning when the box shows it")
+	state.loc = nil
+	G.Update(adapter)
+	other.OnClick = function() C_AuctionHouse.PostCommodity({ bag = 0, slot = 1 }, 3, 20, 99) end
+	other:Click()
+	check(#mock.onScreen == 0, "a fair price posted elsewhere is left alone")
+
+	-- Auctionator's selling tab, when it is there.
+	local aState = { price = 30 }
+	AuctionatorSaleItemFrame = mock.widget()
+	AuctionatorSaleItemFrame.itemInfo = { itemKey = { itemID = 765 }, location = { bag = 0, slot = 3 } }
+	AuctionatorSaleItemFrame.Price = { GetAmount = function() return aState.price end, SetAmount = function(_, v) aState.price = v end }
+	AuctionatorSaleItemFrame.Quantity = { GetNumber = function() return 7 end }
+	mock.commodityResults[765] = {
+		{ unitPrice = 30, quantity = 1, numOwnerItems = 0 },
+		{ unitPrice = 60, quantity = 900, numOwnerItems = 0 },
+		{ unitPrice = 61, quantity = 1200, numOwnerItems = 0 },
+	}
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(#G.adapters == 2 and G.Status() == "game:commodities, auctionator", "and beside Auctionator's sale box")
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
+	local ab = G.adapters[2]
+	G.Update(ab)
+	check(ab.box:IsShown() and has(ab.box.text:GetText(), "Sembra un'esca") and has(ab.box.use:GetText(), "Usa 59c"), "the same advice there")
+	ab.box.use:Click()
+	check(aState.price == 59, "and the same button")
+	AuctionatorSaleItemFrame = nil
+
+	-- The self-test says where the guard stands.
+	ns.Selftest(true)
+	local noted = false
+	for _, n in ipairs(AzerothCapitalDB.selftest.notes) do if has(n, "seller's guard: on, beside game:commodities, auctionator") then noted = true end end
+	check(noted, "the self-test reports the guard")
+end
+
+-- ----------------------------------------------- our own Sell tab too
+do
+	local Q = ns.Queue
+	mock.fire("AUCTION_HOUSE_SHOW")
+	ns.AuctionUI.SetMode("post")
+	check(#Q.entries == 1 and Q.entries[1].i == 765, "Silverleaf is to post")
+	Q.SearchCurrent()
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
+	local e = Q.Current()
+	check(e.price == 59, "the Sell tab prices under the first real level, not under the bait")
+	check(has(Q.status, "Ignorate 1 unità a 30c"), "and says what it skipped")
+	-- A thin book keeps the old rule: the cheapest competitor.
+	mock.commodityResults[765] = { { unitPrice = 50, quantity = 1, numOwnerItems = 0 }, { unitPrice = 80, quantity = 3, numOwnerItems = 0 } }
+	e.results = nil
+	Q.SearchCurrent()
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
+	check(Q.Current().price == 49 and not has(Q.status, "Ignorate"), "few units on sale: plain undercut of the cheapest")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+end
+
+check(#ns.MissingFiles() == 0, "every file loaded, the guard's included")
+check(#(AzerothCapitalDB.errors or {}) == 0, "no errors recorded")
+check(#mock.violations == 0, "restricted calls only in clicks: " .. table.concat(mock.violations, "; "))
+
+io.write(string.format("seller's guard tests: %d passed, %d failed\n", passed, failures))
+if failures > 0 then os.exit(1) end
