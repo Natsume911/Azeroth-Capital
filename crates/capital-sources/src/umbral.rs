@@ -223,6 +223,12 @@ pub fn parse_recipes(body: &[u8]) -> Result<FetchedRecipes> {
             continue;
         }
         let qty = num("qty").unwrap_or(1).max(1);
+        // The items that teach it (recipe scrolls, patterns, plans…).
+        let taught_by: Vec<u32> = r
+            .get("taught_by")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(|x| x.as_u64().and_then(|v| u32::try_from(v).ok())).filter(|v| *v > 0).take(8).collect())
+            .unwrap_or_default();
         let profession = r
             .get("profession")
             .and_then(Value::as_str)
@@ -238,8 +244,8 @@ pub fn parse_recipes(body: &[u8]) -> Result<FetchedRecipes> {
             yield_min: num("qty_min").unwrap_or(qty),
             yield_max: num("qty_max").unwrap_or(qty),
             reagents,
-            recipe_item_id: num("recipe_item"),
-            taught_by: Vec::new(),
+            recipe_item_id: num("recipe_item").or_else(|| taught_by.first().copied()),
+            taught_by,
             skill_required: num("skill").or_else(|| num("skill_req")).or_else(|| num("learn")),
         });
     }
@@ -356,6 +362,11 @@ mod tests {
         assert_eq!(moon.cooldown_secs, Some(342_000));
         assert_eq!(moon.reagents, vec![Reagent { item_id: 14256, quantity: 2 }]);
         assert!(r.iter().find(|x| x.spell_id == 3448).unwrap().cooldown_secs.is_none());
+        // The items that teach each recipe: the first is its recipe item.
+        assert_eq!((arcanite.recipe_item_id, arcanite.taught_by.clone()), (Some(12958), vec![12958]));
+        assert_eq!((moon.recipe_item_id, moon.taught_by.clone()), (Some(14526), vec![14526, 99999]), "a zero id is dropped");
+        let potion = r.iter().find(|x| x.spell_id == 3448).unwrap();
+        assert!(potion.recipe_item_id.is_none() && potion.taught_by.is_empty(), "taught by a trainer");
     }
 
     #[test]

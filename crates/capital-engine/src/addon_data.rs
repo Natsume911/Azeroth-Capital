@@ -105,6 +105,70 @@ pub struct CraftLine {
     pub profit: i64,
 }
 
+/// An item that teaches a recipe, valued before it is bought: what one
+/// craft of the recipe earns at today's prices and how fast the product
+/// sells. The addon shows it on the item's tooltip.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecipeItemLine {
+    /// The item that teaches (recipe, pattern, plans, formula…).
+    pub item_id: u32,
+    pub product_id: u32,
+    /// What it teaches.
+    pub name: String,
+    /// Profession slug (`alchemy`, `tailoring`…).
+    pub profession: String,
+    /// Skill needed to learn it.
+    pub skill: Option<u32>,
+    /// Profit of one craft, after the cut and the expected deposit loss;
+    /// `None` when the product or a reagent has no price here.
+    pub profit: Option<i64>,
+    /// Units of the product sold a day.
+    pub sold_per_day: Option<f64>,
+    /// One craft per cooldown period.
+    pub cooldown: bool,
+    /// The account's characters that already know it.
+    pub known_by: Vec<String>,
+}
+
+/// Recipe items exported at most.
+const MAX_RECIPE_ITEMS: usize = 3_000;
+
+/// Every item that teaches a recipe of the catalogue, with the recipe's
+/// value on `book`.
+fn recipe_item_lines(db: &capital_store::Store, book: &capital_core::pricing::PriceBook, settings: &crate::Settings) -> Result<Vec<RecipeItemLine>> {
+    let characters = db.characters()?;
+    let known: Vec<(String, std::collections::HashSet<u32>)> = characters.iter().map(|c| (c.name.clone(), c.known_recipe_set())).filter(|(_, k)| !k.is_empty()).collect();
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for r in crate::analysis::merged_recipes(db)? {
+        let mut teachers: Vec<u32> = r.recipe_item_id.into_iter().chain(r.taught_by.iter().copied()).collect();
+        teachers.sort_unstable();
+        teachers.dedup();
+        if teachers.is_empty() {
+            continue;
+        }
+        let eval = capital_core::crafting::evaluate(book, &r, false, &settings.crafting);
+        let known_by: Vec<String> = known.iter().filter(|(_, k)| k.contains(&r.spell_id) || r.aliases.iter().any(|a| k.contains(a))).map(|(n, _)| n.clone()).collect();
+        for item_id in teachers {
+            if out.len() < MAX_RECIPE_ITEMS && seen.insert(item_id) {
+                out.push(RecipeItemLine {
+                    item_id,
+                    product_id: r.product_id,
+                    name: r.name.clone(),
+                    profession: r.profession.clone(),
+                    skill: r.skill_required,
+                    profit: eval.as_ref().filter(|e| e.complete).map(|e| e.profit),
+                    sold_per_day: eval.as_ref().and_then(|e| e.sold_per_day).or_else(|| book.quote(r.product_id).and_then(|q| q.sold_per_day)),
+                    cooldown: r.cooldown_secs.is_some(),
+                    known_by: known_by.clone(),
+                });
+            }
+        }
+    }
+    out.sort_by_key(|l| l.item_id);
+    Ok(out)
+}
+
 /// A message the addon shows at login (e.g. undercut auctions).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Notice {
@@ -195,6 +259,8 @@ pub struct AddonPayload {
     /// and marks the items they move in tooltips.
     pub events: Vec<EventLine>,
     pub terminal: TerminalData,
+    /// Items that teach recipes, valued (see [`RecipeItemLine`]).
+    pub recipe_items: Vec<RecipeItemLine>,
 }
 
 /// A coming event for the addon.
@@ -375,6 +441,29 @@ pub fn render(p: &AddonPayload) -> String {
         );
     }
     s.push_str("\t\t},\n");
+    // Items that teach recipes: [item] = { o = product, n = name, f =
+    // profession, k = skill, p = profit of a craft, d = sold a day, cd =
+    // cooldown, w = who knows it }.
+    s.push_str("\t},\n\trecipes = {\n");
+    for l in p.recipe_items.iter().take(MAX_RECIPE_ITEMS) {
+        let _ = write!(s, "\t\t[{}] = {{ o = {}, n = {}, f = {}", l.item_id, l.product_id, lua_string(&l.name), lua_string(&l.profession));
+        if let Some(k) = l.skill {
+            let _ = write!(s, ", k = {k}");
+        }
+        if let Some(profit) = l.profit {
+            let _ = write!(s, ", p = {profit}");
+        }
+        if let Some(d) = l.sold_per_day.filter(|d| d.is_finite() && *d >= 0.0) {
+            let _ = write!(s, ", d = {d:.2}");
+        }
+        if l.cooldown {
+            s.push_str(", cd = true");
+        }
+        if !l.known_by.is_empty() {
+            let _ = write!(s, ", w = {}", lua_string(&l.known_by.join(", ")));
+        }
+        s.push_str(" },\n");
+    }
     s.push_str("\t},\n\tnotices = {\n");
     for n in &p.notices {
         let _ = writeln!(
@@ -474,6 +563,7 @@ impl Engine {
         let Some((snapshot, book)) = book_for(&db, &settings, market)? else {
             return Ok(AddonPayload { market: market.id(), generated: now, basis, language: settings.language.clone(), routes, notices, events, terminal, ..Default::default() });
         };
+        let recipe_items = recipe_item_lines(&db, &book, &settings).unwrap_or_default();
         let mut prices: Vec<(u32, i64, i64, Option<f64>)> =
             book.quotes().filter(|q| q.quantity > 0).map(|q| (q.item_id, q.min_buyout, q.market_value, q.sold_per_day)).collect();
         prices.sort_by(|a, b| b.3.unwrap_or(0.0).total_cmp(&a.3.unwrap_or(0.0)));
@@ -543,6 +633,7 @@ impl Engine {
             characters: lists,
             events,
             terminal,
+            recipe_items,
         })
     }
 
@@ -814,6 +905,20 @@ mod tests {
                 history: vec![(5, vec![100, 110, 120])],
                 stock: vec![StockLine { item_id: 7, name: "Herb".into(), quantity: 40, action: "sell".into(), text: "Sell it\n]]".into(), value: 900 }],
             },
+            recipe_items: vec![
+                RecipeItemLine {
+                    item_id: 13517,
+                    product_id: 13503,
+                    name: "Alchemist's \"Stone\"".into(),
+                    profession: "alchemy".into(),
+                    skill: Some(275),
+                    profit: Some(-1234),
+                    sold_per_day: Some(2.5),
+                    cooldown: true,
+                    known_by: vec!["Liraen".into(), "Other".into()],
+                },
+                RecipeItemLine { item_id: 13518, product_id: 1, name: "Bare".into(), profession: "tailoring".into(), skill: None, profit: None, sold_per_day: None, cooldown: false, known_by: vec![] },
+            ],
         };
         let text = render(&payload);
         let vars = capital_savedvars::lua::parse_file(&text).unwrap();
@@ -857,6 +962,15 @@ mod tests {
         assert_eq!(post.get("normal").unwrap().as_i64(), Some(20));
         let notice = t.get("notices").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
         assert_eq!(notice.get("text").unwrap().as_str(), Some("x\n]]"));
+        // Items that teach recipes, by their own id.
+        let recipes = t.get("recipes").unwrap().as_table().unwrap();
+        let stone = recipes.get_index(13517).unwrap().as_table().unwrap();
+        assert_eq!((stone.get("o").unwrap().as_i64(), stone.get("n").unwrap().as_str(), stone.get("f").unwrap().as_str()), (Some(13503), Some("Alchemist's \"Stone\""), Some("alchemy")));
+        assert_eq!((stone.get("k").unwrap().as_i64(), stone.get("p").unwrap().as_i64(), stone.get("d").unwrap().as_f64()), (Some(275), Some(-1234), Some(2.5)));
+        assert_eq!(stone.get("w").unwrap().as_str(), Some("Liraen, Other"));
+        assert!(stone.get("cd").is_some());
+        let bare = recipes.get_index(13518).unwrap().as_table().unwrap();
+        assert!(bare.get("p").is_none() && bare.get("k").is_none() && bare.get("d").is_none() && bare.get("w").is_none() && bare.get("cd").is_none(), "what is unknown is left out");
         let routes = t.get("routes").unwrap().as_table().unwrap();
         let r = routes.get_index(1).unwrap().as_table().unwrap();
         assert_eq!(r.get("zone").unwrap().as_str(), Some("Elwynn \"Forest\""));

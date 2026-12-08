@@ -1,0 +1,160 @@
+-- Tests of the advice on items that teach recipes (RecipeItems.lua), with
+-- Lua 5.1:
+--
+--   cd addon/tests && lua5.1 test_recipes.lua
+
+package.path = "./?.lua;" .. package.path
+local mock = dofile("wow_mock.lua")
+
+local failures, passed = 0, 0
+local function check(cond, msg)
+	if cond then
+		passed = passed + 1
+	else
+		failures = failures + 1
+		io.stderr:write("FAIL: " .. msg .. "\n")
+	end
+end
+local function has(text, part) return type(text) == "string" and text:find(part, 1, true) ~= nil end
+
+local ns = mock.loadAddon("../AzerothCapital")
+mock.fire("ADDON_LOADED", "AzerothCapital")
+mock.fire("PLAYER_LOGIN")
+local R = ns.RecipeItems
+AzerothCapitalDB.settings.autoScan = false
+ns.Char().professions = { { name = "Alchemy", rank = 180, max = 225 } }
+
+AzerothCapitalAppData = {
+	version = 2, generated = mock.now - 3600, market = "eu/normal/alliance", attribution = "Data by Umbral Market",
+	prices = { [13517] = { 5000, 5200, 10 }, [50003] = { 100000, 100000, 10 }, [50004] = { 5000, 5000, 10 }, [50005] = { 5000, 5000, 10 }, [118] = { 300, 310, 4000 } },
+	shopping = {}, deals = {}, posts = {}, crafts = {}, routes = {}, notices = {},
+	recipes = {
+		[13517] = { o = 118, n = "Minor Healing Potion", f = "alchemy", k = 55, p = 121, d = 400 },
+		[13518] = { o = 2454, n = "Elixir of Lion's Strength", f = "alchemy", k = 250, p = -40, d = 12 },
+		[50001] = { o = 9, n = "Thin Product", f = "tailoring", p = 500, d = 0.1 },
+		[50002] = { o = 10, n = "Mystery", f = "alchemy" },
+		[50003] = { o = 11, n = "Cooldown Thing", f = "alchemy", p = 20000, d = 50, cd = true, w = "Other Alt" },
+		[50004] = { o = 12, n = "Slow One", f = "alchemy", p = 10, d = 20 },
+		[50005] = { o = 13, n = "Middling", f = "alchemy", p = 100, d = 50 },
+		[50006] = { o = 14, n = "No Price Known", f = "alchemy", p = 100, d = 50 },
+	},
+}
+
+-- ------------------------------------------------------------ the advice
+check(R.Advice(2447) == nil, "an item that teaches nothing gets no advice")
+
+-- A recipe that pays and sells: bought back in days.
+local a = R.Advice(13517)
+check(a.teaches == "Minor Healing Potion" and a.profit == 121 and a.sold == 400, "what it teaches, the profit of a craft, the sales a day")
+check(a.price == 5000 and a.crafts == 42 and math.abs(a.days - 42 / 40) < 1e-9, "42 crafts to pay for it; a tenth of the sales is yours")
+check(a.level == "good" and has(a.verdict, "A 5000c al minimo d'asta si ripaga in 42 craft: circa 2 giorni vendendo la tua parte."), "the verdict in a sentence: " .. a.verdict)
+check(a.lines[1][1] == "Insegna" and a.lines[1][2] == "Minor Healing Potion", "the first line says what it teaches")
+local text = ""
+for _, l in ipairs(a.lines) do text = text .. l[1] .. " | " .. l[2] .. "\n" end
+check(has(text, "Richiede | Alchimia 55 (tu 180)") and has(text, "Profitto per craft | +121c") and has(text, "Se ne vendono | 400.0 al giorno"), "skill needed next to yours, profit, sales: " .. text)
+
+-- At a merchant its price there counts, limited supply included.
+AzerothCapitalDB.merchants = { [7] = { name = "Recipe Seller", at = mock.now, items = { { i = 13517, n = 1, p = 2000, a = 1 } } } }
+a = R.Advice(13517)
+check(a.price == 2000 and a.crafts == 17 and has(a.verdict, "A 2000c dal mercante si ripaga in 17 craft"), "the merchant's price when a merchant sells it")
+AzerothCapitalDB.merchants = {}
+
+-- A recipe whose craft loses money.
+a = R.Advice(13518)
+check(a.level == "bad" and has(a.verdict, "Non rende: ogni craft perde 40c"), "a recipe that does not pay says so")
+local skillLine
+for _, l in ipairs(a.lines) do if l[1] == "Richiede" then skillLine = l end end
+check(skillLine and skillLine[2] == "Alchimia 250 (tu 180)" and skillLine[3] == "slow", "a skill you do not have yet is marked")
+
+-- A product that hardly sells.
+a = R.Advice(50001)
+check(a.level == "slow" and has(a.verdict, "si vende poco"), "profit on paper, no buyers")
+for _, l in ipairs(a.lines) do if l[1] == "Richiede" then skillLine = l end end
+check(has(skillLine[2], "Sartoria") and has(skillLine[2], "non è una tua professione"), "a profession you do not have")
+
+-- Nothing known about its value.
+a = R.Advice(50002)
+check(a.level == "unknown" and a.profit == nil and has(a.verdict, "Non so dire se rende"), "no price, no verdict made up")
+
+-- A cooldown recipe, known by another of your characters.
+a = R.Advice(50003)
+check(a.level == "slow" and a.crafts == 5 and has(a.verdict, "uno per cooldown") and a.days == nil, "a cooldown recipe pays back one craft per cooldown")
+text = ""
+for _, l in ipairs(a.lines) do text = text .. l[1] .. " | " .. l[2] .. "\n" end
+check(has(text, "La conosce già | Other Alt") and not a.known, "who of yours already knows it")
+
+-- Slow and too slow.
+a = R.Advice(50005)
+check(a.level == "slow" and a.crafts == 50 and has(a.verdict, "circa 10 giorni, lenta"), "ten days is slow: " .. a.verdict)
+a = R.Advice(50004)
+check(a.level == "bad" and a.crafts == 500 and has(a.verdict, "più di un mese"), "over a month is a no")
+a = R.Advice(50006)
+check(a.level == "good" and a.price == nil and has(a.verdict, "non conosco il prezzo della ricetta"), "a recipe that pays with no price known for it")
+
+-- The app says this character knows it (by name), or the game does (by product).
+AzerothCapitalAppData.recipes[50006].w = "Other Alt, " .. ns.Char().name
+a = R.Advice(50006)
+check(a.known and a.level == "known" and has(a.verdict, "La conosci già"), "your own name among those who know it")
+
+-- ------------------------------------------------------------ the tooltip
+local tip = mock.newTooltip()
+mock.tooltipHooks[1](tip, { id = 13517 })
+text = table.concat(tip.lines, "\n")
+check(has(text, "Insegna | Minor Healing Potion") and has(text, "Profitto per craft | +121c") and has(text, "si ripaga in 42 craft"), "the advice is on the item's tooltip: " .. text)
+-- A recipe with no auction price (a merchant's) still gets its lines.
+tip = mock.newTooltip()
+mock.tooltipHooks[1](tip, { id = 13518 })
+text = table.concat(tip.lines, "\n")
+check(has(text, "Insegna | Elixir of Lion's Strength") and has(text, "Non rende"), "also for a recipe that is not on sale at the auction house")
+tip = mock.newTooltip()
+mock.tooltipHooks[1](tip, { id = 765 })
+check(not has(table.concat(tip.lines, "\n"), "Insegna"), "nothing on other items")
+
+-- The game knows a recipe that makes the same product: it is known.
+mock.fire("TRADE_SKILL_SHOW")
+a = R.Advice(13517)
+check(a.known and a.level == "known" and a.lines[2][1] == "La conosci già", "a recipe you already know is said to be known")
+-- The terminal's item page says it too.
+check(has(table.concat(ns.Terminal.Item(50004).notes, "\n"), "Insegna Slow One. A 5000c al minimo d'asta si ripaga in 500 craft: più di un mese"), "the terminal's item page carries the verdict")
+mock.fire("TRADE_SKILL_CLOSE")
+
+-- ------------------------------------------------------- without the app
+do
+	AzerothCapitalAppData = nil
+	-- The profession window lists the elixir as not learned yet.
+	local info = C_TradeSkillUI.GetRecipeInfo
+	C_TradeSkillUI.GetRecipeInfo = function(id)
+		local r = info(id)
+		if r and id == 3170 then r.learned = false end
+		return r
+	end
+	AzerothCapitalDB.schematics[3170] = nil
+	ns.Char().recipes[3170] = nil
+	mock.fire("TRADE_SKILL_SHOW")
+	check(AzerothCapitalDB.unlearned and AzerothCapitalDB.unlearned[3170] and AzerothCapitalDB.unlearned[3170].out == 2454, "a recipe the window lists but you have not learned is kept")
+	check(AzerothCapitalDB.schematics[3170] == nil and ns.Char().recipes[3170] == nil, "apart from the ones you know")
+	-- Prices from a scan of this house.
+	AzerothCapitalDB.scan = { at = mock.now - 300, market = ns.Scan.Market(), listings = 4, items = {
+		[2454] = { 500, 900, 20, 510, { 500, 300, 510, 600 } },
+		[2449] = { 30, 9000, 90, 32, { 30, 4000, 32, 5000 } },
+		[13518] = { 900, 3, 3, 900, { 900, 3 } },
+	} }
+	a = R.Advice(13518)
+	-- 500 less 5 % = 475; two herbs at today's value of 32.
+	check(a ~= nil and a.teaches == "Elixir of Lion's Strength" and a.profit == 411, "matched by its name and valued in game: " .. tostring(a and a.profit))
+	check(a.price == 900 and a.crafts == 3 and a.level == "slow" and has(a.verdict, "si vende poco o non si sa quanto"), "without sales data it says so rather than promise")
+	a = R.Advice(13517)
+	check(a ~= nil and a.known, "a recipe you know is matched by name too")
+	check(R.Advice(271621) == nil and R.Advice(2447) == nil, "items that are not recipes are left alone")
+	-- Learned since: no longer among the unlearned.
+	C_TradeSkillUI.GetRecipeInfo = info
+	mock.fire("TRADE_SKILL_LIST_UPDATE")
+	check(AzerothCapitalDB.unlearned[3170] == nil and AzerothCapitalDB.schematics[3170] ~= nil, "once learned it moves to the recipes you know")
+	mock.fire("TRADE_SKILL_CLOSE")
+end
+
+check(#ns.MissingFiles() == 0, "every file loaded, this one included")
+check(#(AzerothCapitalDB.errors or {}) == 0, "no errors recorded: " .. tostring((AzerothCapitalDB.errors or {})[1] and AzerothCapitalDB.errors[1].e))
+
+io.write(string.format("recipe item tests: %d passed, %d failed\n", passed, failures))
+if failures > 0 then os.exit(1) end

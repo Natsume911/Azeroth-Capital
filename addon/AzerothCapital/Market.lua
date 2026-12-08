@@ -142,7 +142,8 @@ local function addLines(tooltip, itemID, link)
 	if link and ns.LearnStats then ns.LearnStats(link) end
 	local gain, changes, role
 	if link and ns.Fit then gain, changes, role = ns.Fit(link) end
-	if not min and not gain and not (ns.EventFor and ns.EventFor(itemID)) then return end
+	local teaches = ns.RecipeItems and ns.RecipeItems.Entry(itemID) ~= nil
+	if not min and not gain and not teaches and not (ns.EventFor and ns.EventFor(itemID)) then return end
 	local d = appData() or {}
 	local source = ns.PriceSource(itemID)
 	local scanned = source == "scan"
@@ -151,6 +152,8 @@ local function addLines(tooltip, itemID, link)
 	tooltip:AddLine(" ")
 	tooltip:AddDoubleLine("|cffd9b866Azeroth Capital|r", "|cff888888" .. age .. "|r")
 	if gain then fitLines(tooltip, gain, changes or {}, role) end
+	-- An item that teaches a recipe: whether the recipe is worth buying.
+	if teaches then ns.RecipeItems.Tooltip(tooltip, itemID) end
 	planLines(tooltip, itemID)
 	-- A coming event that moves this item.
 	local dir, event

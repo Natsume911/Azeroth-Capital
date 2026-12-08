@@ -1,0 +1,207 @@
+-- Azeroth Capital — a recipe before you buy it. On the tooltip of an item
+-- that teaches a recipe (at the auction house, at a merchant, in the bags):
+-- what it teaches, what one craft earns at today's prices, how many of the
+-- product sell a day, in how many crafts the recipe pays for itself, who of
+-- yours already knows it, and the skill it needs.
+--
+-- The figures come from the desktop app, which knows which item teaches
+-- which recipe (the public catalogue says) and values every recipe as its
+-- Production page does. Without the app, a recipe the profession window
+-- has listed is matched by its name and valued in game.
+
+local _, ns = ...
+local R = {}
+ns.RecipeItems = R
+
+local SHARE = 0.10 -- the part of a product's sales one seller can count on
+local THIN = 0.2   -- sold a day below which a product hardly sells
+
+-- Profession names by the catalogue's slug.
+local PROFESSIONS = {
+	alchemy = { "Alchimia", "Alchemy" }, blacksmithing = { "Forgiatura", "Blacksmithing" }, cooking = { "Cucina", "Cooking" },
+	enchanting = { "Incantamento", "Enchanting" }, engineering = { "Ingegneria", "Engineering" }, ["first-aid"] = { "Primo soccorso", "First Aid" },
+	leatherworking = { "Conciatura", "Leatherworking" }, tailoring = { "Sartoria", "Tailoring" }, mining = { "Estrazione", "Mining" },
+	fishing = { "Pesca", "Fishing" }, herbalism = { "Erbalismo", "Herbalism" }, skinning = { "Scuoiatura", "Skinning" },
+}
+
+local function professionName(slug)
+	local p = PROFESSIONS[slug or ""]
+	if p then return ns.T(p[1], p[2]) end
+	return slug and slug ~= "" and slug or nil
+end
+
+-- This character's skill in a profession (by either of its names), or nil
+-- when it does not have it; second value: whether its professions are known.
+local function ownSkill(slug)
+	local c = ns.Char()
+	local list = c and c.professions
+	if type(list) ~= "table" or #list == 0 then return nil, false end
+	local names = PROFESSIONS[slug or ""] or { slug or "", slug or "" }
+	for _, p in ipairs(list) do
+		local name = type(p.name) == "string" and p.name:lower() or ""
+		if name == names[1]:lower() or name == names[2]:lower() then return tonumber(p.rank) or 0, true end
+	end
+	return nil, true
+end
+
+-- Whether this character already makes `product` with a recipe it knows.
+local function makes(product)
+	local c = ns.Char()
+	for spell in pairs(c and c.recipes or {}) do
+		local sch = ns.db.schematics and ns.db.schematics[spell]
+		if sch and sch.out == product then return true end
+	end
+	return false
+end
+
+-- Without the app: an item named "Recipe: X" (in any language: the part
+-- after the colon) against the recipes the profession window listed.
+local function byName(itemID)
+	if not (C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfo) then return nil end
+	local _, _, _, _, _, class = C_Item.GetItemInfoInstant(itemID)
+	if class ~= 9 then return nil end
+	local name = C_Item.GetItemInfo(itemID)
+	local taught = type(name) == "string" and name:match("^[^:]+:%s*(.+)$")
+	if not taught then return nil end
+	taught = ns.Plain(taught):lower()
+	for _, set in ipairs({ ns.db.unlearned or {}, ns.db.schematics or {} }) do
+		for spell, sch in pairs(set) do
+			if type(sch) == "table" and type(sch.name) == "string" and ns.Plain(sch.name):lower() == taught then
+				local v = ns.CraftQueue and ns.CraftQueue.Value and ns.CraftQueue.Value(spell)
+				return { o = sch.out, n = sch.name, p = v and v.profit or nil, d = v and v.sold or nil, local_ = true }
+			end
+		end
+	end
+	return nil
+end
+
+-- What the app (or the game) knows of the recipe an item teaches.
+function R.Entry(itemID)
+	local d = ns.AppData()
+	local r = d and type(d.recipes) == "table" and d.recipes[itemID]
+	if type(r) == "table" and r.o then return r end
+	return byName(itemID)
+end
+
+-- What the recipe costs to buy: a merchant's price when one sells it, else
+-- the cheapest at the auction house.
+function R.Price(itemID)
+	for _, m in pairs(ns.db and ns.db.merchants or {}) do
+		for _, e in ipairs(type(m) == "table" and m.items or {}) do
+			if e.i == itemID and tonumber(e.p) and not e.f then return e.p / math.max(1, tonumber(e.n) or 1), "merchant" end
+		end
+	end
+	local min = ns.GetPrice(itemID)
+	if min then return min, "auction" end
+	return nil
+end
+
+-- The advice on an item that teaches a recipe; nil for any other item.
+--   level   "good" | "slow" | "bad" | "known" | "unknown"
+--   lines   { { left, right, level } … } for the tooltip
+--   verdict one sentence
+function R.Advice(itemID)
+	local r = R.Entry(itemID)
+	if not r then return nil end
+	local a = { level = "unknown", lines = {}, teaches = ns.Plain(r.n or ""), product = r.o, profit = tonumber(r.p), sold = tonumber(r.d) }
+	local function line(left, right, level) a.lines[#a.lines + 1] = { left, right, level } end
+	line(ns.T("Insegna", "Teaches"), a.teaches)
+
+	-- Who knows it already.
+	local mine = makes(r.o)
+	local c = ns.Char()
+	local others = type(r.w) == "string" and r.w or nil
+	if not mine and others and c and type(c.name) == "string" then
+		for name in others:gmatch("[^,]+") do
+			if name:gsub("^%s+", ""):gsub("%s+$", "") == c.name then mine = true end
+		end
+	end
+	a.known = mine
+	if mine then
+		line(ns.T("La conosci già", "You already know it"), ns.T("non serve comprarla", "no need to buy it"), "known")
+	elseif others then
+		line(ns.T("La conosce già", "Already known by"), ns.Plain(others), "known")
+	end
+
+	-- The skill it needs, next to yours.
+	local prof = professionName(r.f)
+	if prof then
+		local need = tonumber(r.k)
+		local have, sure = ownSkill(r.f)
+		local right, level = prof .. (need and (" " .. need) or ""), nil
+		if have then
+			right = right .. string.format(ns.T(" (tu %d)", " (you %d)"), have)
+			if need and have < need then level = "slow" end
+		elseif sure then
+			right, level = right .. ns.T(" · non è una tua professione", " · not a profession of yours"), "slow"
+		end
+		line(ns.T("Richiede", "Needs"), right, level)
+	end
+
+	-- What a craft earns and how fast the product sells.
+	if a.profit then
+		line(ns.T("Profitto per craft", "Profit per craft"), (a.profit < 0 and "-" or "+") .. ns.Money(math.abs(a.profit)), a.profit > 0 and "good" or "bad")
+	else
+		line(ns.T("Profitto per craft", "Profit per craft"), ns.T("sconosciuto: manca un prezzo", "unknown: a price is missing"), "unknown")
+	end
+	if a.sold then line(ns.T("Se ne vendono", "Sold a day"), string.format(ns.T("%.1f al giorno", "%.1f"), a.sold)) end
+
+	-- In how many crafts it pays for itself.
+	local price, from = R.Price(itemID)
+	a.price = price
+	if a.profit and a.profit > 0 and price then
+		a.crafts = math.ceil(price / a.profit)
+		-- A cooldown recipe is made once per cooldown, whatever the sales.
+		local perDay = 0
+		if not r.cd then perDay = (a.sold or 0) * SHARE end
+		if perDay > 0 then a.days = a.crafts / perDay end
+	end
+
+	if mine then
+		a.level, a.verdict = "known", ns.T("La conosci già.", "You already know it.")
+	elseif not a.profit then
+		a.verdict = ns.T("Non so dire se rende: il prodotto o un reagente non ha un prezzo qui.", "Cannot tell whether it pays: the product or a reagent has no price here.")
+	elseif a.profit <= 0 then
+		a.level = "bad"
+		a.verdict = string.format(ns.T("Non rende: ogni craft perde %s ai prezzi di oggi.", "It does not pay: every craft loses %s at today's prices."), ns.Money(-a.profit))
+	elseif not a.sold or a.sold < THIN then
+		a.level = "slow"
+		a.verdict = ns.T("Rende sulla carta, ma il prodotto si vende poco o non si sa quanto.", "It pays on paper, but the product hardly sells, or it is not known how much.")
+	elseif not price then
+		a.level = "good"
+		a.verdict = ns.T("Ogni craft rende; non conosco il prezzo della ricetta.", "Every craft pays; the recipe's price is not known.")
+	else
+		local where = from == "merchant" and ns.T("dal mercante", "at the merchant") or ns.T("al minimo d'asta", "at the lowest auction")
+		local head = string.format(ns.T("A %s %s si ripaga in %d craft", "At %s %s it pays for itself in %d crafts"), ns.Money(math.floor(price + 0.5)), where, a.crafts)
+		if r.cd then
+			a.level = "slow"
+			a.verdict = head .. ns.T(", uno per cooldown.", ", one per cooldown.")
+		elseif a.days <= 7 then
+			a.level = "good"
+			a.verdict = head .. string.format(ns.T(": circa %d giorni vendendo la tua parte.", ": about %d days selling your share."), math.max(1, math.ceil(a.days)))
+		elseif a.days <= 30 then
+			a.level = "slow"
+			a.verdict = head .. string.format(ns.T(": circa %d giorni, lenta.", ": about %d days, slow."), math.ceil(a.days))
+		else
+			a.level = "bad"
+			a.verdict = head .. ns.T(": più di un mese al ritmo di oggi.", ": over a month at today's pace.")
+		end
+	end
+	return a
+end
+
+local COLOR = { good = { 0.4, 0.86, 0.5 }, slow = { 1, 0.76, 0.3 }, bad = { 1, 0.36, 0.33 }, known = { 0.62, 0.62, 0.62 }, unknown = { 0.62, 0.62, 0.62 } }
+
+-- Adds the advice to an item tooltip; false when the item teaches nothing
+-- known.
+function R.Tooltip(tooltip, itemID)
+	local a = R.Advice(itemID)
+	if not a then return false end
+	for _, l in ipairs(a.lines) do
+		local c = COLOR[l[3] or ""] or { 1, 1, 1 }
+		tooltip:AddDoubleLine(l[1], l[2], 1, 0.82, 0, c[1], c[2], c[3])
+	end
+	local c = COLOR[a.level] or COLOR.unknown
+	tooltip:AddLine(a.verdict, c[1], c[2], c[3], true)
+	return true
+end

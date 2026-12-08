@@ -73,6 +73,15 @@ pub(crate) fn merged_recipes(db: &Store) -> Result<Vec<Recipe>> {
                 if kept.skill_required.is_none() {
                     kept.skill_required = other.skill_required;
                 }
+                // The addon's version does not say which item teaches it.
+                if kept.recipe_item_id.is_none() {
+                    kept.recipe_item_id = other.recipe_item_id;
+                }
+                for id in other.taught_by {
+                    if !kept.taught_by.contains(&id) {
+                        kept.taught_by.push(id);
+                    }
+                }
             }
             None => {
                 by_signature.insert(sig, (r, from_addon));

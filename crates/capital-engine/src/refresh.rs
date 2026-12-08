@@ -87,6 +87,11 @@ fn scan_key(market: &MarketKey) -> String {
     format!("scan.at:{}", market.id())
 }
 
+/// Setting: what the stored recipe catalogue holds (raised when the parser
+/// reads more of it, so the catalogue is fetched again after an update).
+const RECIPES_FORMAT_KEY: &str = "recipes.format";
+const RECIPES_FORMAT: &str = "2";
+
 /// Setting: the last scan left out of the sales, and why (`partial@time`,
 /// `reset@time`).
 pub(crate) fn skipped_key(market: &MarketKey) -> String {
@@ -447,7 +452,10 @@ impl Engine {
     /// Downloads the community recipe catalogue (at most once a day).
     pub fn refresh_recipes(&self, now: Timestamp, force: bool) -> Result<u32> {
         let log = self.db().fetch_log("umbral", "recipes")?;
-        if !force && log.last_success.map(|t| now - t < DAILY).unwrap_or(false) {
+        // A catalogue stored by a version that did not read which items
+        // teach each recipe is fetched again at once.
+        let current = self.db().setting(RECIPES_FORMAT_KEY)?.as_deref() == Some(RECIPES_FORMAT);
+        if !force && current && log.last_success.map(|t| now - t < DAILY).unwrap_or(false) {
             return Ok(0);
         }
         let result = Umbral::new(self.http.as_ref()).fetch_recipes();
@@ -455,6 +463,7 @@ impl Engine {
         match result {
             Ok(r) => {
                 let n = db.replace_recipes("umbral", &r.recipes, now)?;
+                db.set_setting(RECIPES_FORMAT_KEY, RECIPES_FORMAT)?;
                 db.upsert_items(&r.items, now)?;
                 db.put_fetch_log("umbral", "recipes", &FetchLog { last_attempt: Some(now), last_success: Some(now), ..Default::default() })?;
                 Ok(n as u32)

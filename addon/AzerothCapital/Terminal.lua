@@ -232,6 +232,11 @@ function T.Item(id)
 	for _, l in ipairs(term().stock or {}) do
 		if l.i == id and type(l.text) == "string" then item.notes[#item.notes + 1] = ns.T("Le tue scorte: ", "Your stock: ") .. ns.Plain(l.text) end
 	end
+	-- An item that teaches a recipe: whether it is worth buying.
+	local advice = ns.RecipeItems and ns.RecipeItems.Advice(id)
+	if advice then
+		item.notes[#item.notes + 1] = string.format(ns.T("Insegna %s. %s", "Teaches %s. %s"), advice.teaches, advice.verdict)
+	end
 	local dir, event = nil, nil
 	if ns.EventFor then dir, event = ns.EventFor(id) end
 	if dir and event then

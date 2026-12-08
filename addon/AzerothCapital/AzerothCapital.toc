@@ -25,6 +25,7 @@ Auctionator.lua
 Scan.lua
 Guard.lua
 Crafting.lua
+RecipeItems.lua
 Errands.lua
 Session.lua
 Terminal.lua

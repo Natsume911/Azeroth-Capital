@@ -59,7 +59,8 @@ What Azeroth Capital already does, and what is coming.
 - [ ] **Event stock plan**: how many consumables to prepare before an event, from the effect measured at the previous one.
 - [x] **"Probably sold" alerts** for your auctions while the game is closed, with the gold waiting in the mail.
 - [ ] **Volume alerts**: supply crashes, buying waves.
-- [ ] **Complete recipe catalogue** with where each recipe comes from and its trainer cost, and how many crafts it takes to pay back learning it.
+- [x] **Is this recipe worth buying?** On the tooltip of an item that teaches a recipe: profit per craft, sales a day, in how many crafts it pays for itself, who already knows it.
+- [ ] **Complete recipe catalogue** with where each recipe comes from and its trainer cost.
 - [ ] **Azeroth Commerce Authority and Durotar Supply and Logistics contracts**: gold per Merchant's Favor, cheapest reputation path.
 
 ## 0.4 — More data, fewer dependencies

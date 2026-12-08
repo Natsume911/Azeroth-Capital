@@ -406,6 +406,8 @@ M.itemInfo = {
 	[15211] = { "Gnoll Skull Basher Cap", 2, 33, 28, 1, 700, 4, 1, 2, "INVTYPE_HEAD" },
 	[15212] = { "Ironforged Helm", 2, 33, 28, 1, 900, 4, 4, 2, "INVTYPE_HEAD" },
 	[271621] = { "Alchemy Certification", 3, 1, 0, 1, 0, 15, 0, 1 },
+	[13517] = { "Recipe: Minor Healing Potion", 2, 10, 0, 1, 250, 9, 6, 0 },
+	[13518] = { "Recipe: Elixir of Lion's Strength", 2, 10, 0, 1, 250, 9, 6, 0 },
 	[262902] = { "Forged Delivery Receipt", 1, 1, 0, 20, 0, 15, 0, 0 },
 }
 M.itemStats = {
@@ -415,7 +417,7 @@ M.itemStats = {
 	[15212] = { RESISTANCE0_NAME = 300, STAMINA = 20 },
 }
 M.suffixStats = { ["of the Monkey"] = { ITEM_MOD_AGILITY_SHORT = 5, ITEM_MOD_STAMINA_SHORT = 5 } }
-M.cachedItems = { [2447] = true, [765] = true, [3371] = true, [6948] = true, [12360] = true, [4368] = true, [271621] = true, [262902] = true }
+M.cachedItems = { [2447] = true, [765] = true, [3371] = true, [6948] = true, [12360] = true, [4368] = true, [271621] = true, [262902] = true, [13517] = true, [13518] = true }
 M.loadRequests = {}
 local function itemID(x)
 	if type(x) == "string" then return tonumber(x:match("item:(%d+)")) end

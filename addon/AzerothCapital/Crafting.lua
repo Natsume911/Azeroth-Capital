@@ -139,7 +139,7 @@ end
 -- `memo`: prices already asked in this pass (a list of recipes shares its
 -- reagents), so each item is priced once.
 function C.Value(spell, memo)
-	local s = ns.db and ns.db.schematics and ns.db.schematics[spell]
+	local s = ns.db and ((ns.db.schematics and ns.db.schematics[spell]) or (ns.db.unlearned and ns.db.unlearned[spell]))
 	local G = ns.Guard
 	if not (s and s.out and type(s.r) == "table" and G) then return nil end
 	local function priceOf(id)

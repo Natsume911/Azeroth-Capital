@@ -173,6 +173,31 @@ end
 -- Reads the open profession window: which recipes the character knows and
 -- the schematic of each known recipe (product, yield, reagents). This is
 -- the first-party recipe catalogue the desktop app plans with.
+-- What a recipe makes and from what, as the game's schematic tells it
+-- (nil when it has no product or no fixed reagents).
+local function schematicOf(T, id, name, profession)
+	local s = T.GetRecipeSchematic(id, false)
+	if not (s and s.outputItemID) then return nil end
+	local reagents = {}
+	for _, slot in ipairs(s.reagentSlotSchematics or {}) do
+		local basic = (slot.reagentType == nil) or (Enum and Enum.CraftingReagentType and slot.reagentType == Enum.CraftingReagentType.Basic) or slot.required
+		local first = slot.reagents and slot.reagents[1]
+		if basic and first and first.itemID and (slot.quantityRequired or 0) > 0 then
+			reagents[#reagents + 1] = { first.itemID, slot.quantityRequired }
+		end
+	end
+	if #reagents == 0 then return nil end
+	return { name = name, prof = profession, out = s.outputItemID, min = s.quantityMin or 1, max = s.quantityMax or s.quantityMin or 1, r = reagents }
+end
+
+-- Recipes not learned yet are kept up to this many (every profession's).
+local MAX_UNLEARNED = 2000
+local function unlearnedCount()
+	local n = 0
+	for _ in pairs(ns.db.unlearned or {}) do n = n + 1 end
+	return n
+end
+
 function ns.CaptureRecipes()
 	local T = C_TradeSkillUI
 	if not (T and T.GetAllRecipeIDs and T.GetRecipeInfo) then return end
@@ -207,30 +232,21 @@ function ns.CaptureRecipes()
 					end
 				end
 				if T.GetRecipeSchematic and not ns.db.schematics[id] then
-					local s = T.GetRecipeSchematic(id, false)
-					if s and s.outputItemID then
-						local reagents = {}
-						for _, slot in ipairs(s.reagentSlotSchematics or {}) do
-							local basic = (slot.reagentType == nil) or (Enum and Enum.CraftingReagentType and slot.reagentType == Enum.CraftingReagentType.Basic) or slot.required
-							local first = slot.reagents and slot.reagents[1]
-							if basic and first and first.itemID and (slot.quantityRequired or 0) > 0 then
-								reagents[#reagents + 1] = { first.itemID, slot.quantityRequired }
-							end
-						end
-						if #reagents > 0 then
-							ns.db.schematics[id] = {
-								name = info.name,
-								prof = profession,
-								out = s.outputItemID,
-								min = s.quantityMin or 1,
-								max = s.quantityMax or s.quantityMin or 1,
-								r = reagents,
-							}
-						end
-					end
+					ns.db.schematics[id] = schematicOf(T, id, info.name, profession)
 				end
+				if ns.db.unlearned then ns.db.unlearned[id] = nil end
 			else
 				c.recipes[id] = nil
+				-- A recipe the window lists but this character has not
+				-- learned: its reagents are kept too, so the item that
+				-- teaches it can be valued before it is bought.
+				if T.GetRecipeSchematic and not ns.db.schematics[id] and not (ns.db.unlearned and ns.db.unlearned[id]) and unlearnedCount() < MAX_UNLEARNED then
+					local sch = schematicOf(T, id, info.name, profession)
+					if sch then
+						ns.db.unlearned = ns.db.unlearned or {}
+						ns.db.unlearned[id] = sch
+					end
+				end
 			end
 		end
 	end

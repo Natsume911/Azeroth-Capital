@@ -697,6 +697,73 @@ fn events_are_studied_and_the_study_is_kept() {
 }
 
 #[test]
+fn recipe_items_are_valued_before_they_are_bought() {
+    use capital_core::recipe::{Reagent, Recipe};
+    let e = engine_with(Arc::new(MockClient::new()));
+    e.seed_demo(NOW).unwrap();
+    let market = e.active_market().unwrap();
+    let recipe = |spell_id, name: &str, product_id, reagents: Vec<(u32, u32)>, taught_by: Vec<u32>| Recipe {
+        spell_id,
+        name: name.into(),
+        profession: "alchemy".into(),
+        product_id,
+        yield_min: 1,
+        yield_max: 1,
+        reagents: reagents.into_iter().map(|(item_id, quantity)| Reagent { item_id, quantity }).collect(),
+        recipe_item_id: taught_by.first().copied(),
+        taught_by,
+        skill_required: Some(120),
+        cooldown_secs: None,
+        aliases: vec![],
+    };
+    // A catalogue: a demo craft taught by two scrolls, one whose product is
+    // not on sale here, and one a trainer teaches.
+    e.db()
+        .upsert_recipes(
+            "umbral",
+            &[
+                recipe(555_001, "Elixir of Fortitude (demo)", 900_004, vec![(900_001, 2), (900_002, 1), (900_003, 1)], vec![800_001, 800_002]),
+                recipe(555_002, "Unsold thing", 987_654, vec![(900_001, 1)], vec![800_003]),
+                recipe(555_003, "Trainer taught", 900_005, vec![(900_001, 3)], vec![]),
+            ],
+            NOW,
+        )
+        .unwrap();
+    let payload = e.addon_payload(&market, None, &[], NOW).unwrap();
+    let line = |id: u32| payload.recipe_items.iter().find(|l| l.item_id == id);
+    let scroll = line(800_001).expect("the scroll");
+    assert_eq!((scroll.product_id, scroll.name.as_str(), scroll.profession.as_str(), scroll.skill), (900_004, "Elixir of Fortitude (demo)", "alchemy", Some(120)));
+    // The same craft as the demo's own recipe: valued as the Crafting Lab values it.
+    let lab = e.crafting(&market, None).unwrap().evaluations.into_iter().find(|x| x.product_id == 900_004).unwrap();
+    assert_eq!(scroll.profit, Some(lab.profit));
+    assert!(scroll.sold_per_day.is_some_and(|d| d > 0.0));
+    assert!(!scroll.known_by.is_empty(), "the demo character knows this craft (under its own id): {:?}", scroll.known_by);
+    assert_eq!(line(800_002).map(|l| l.profit), Some(scroll.profit), "every scroll of a recipe gets its value");
+    let unsold = line(800_003).unwrap();
+    assert!(unsold.profit.is_none() && unsold.known_by.is_empty(), "no price for the product: the profit is unknown, not zero");
+    assert!(payload.recipe_items.iter().all(|l| l.product_id != 900_005 || l.item_id != 0), "a trainer's recipe has no item");
+    assert!(payload.recipe_items.windows(2).all(|w| w[0].item_id < w[1].item_id), "sorted by item");
+    // And it reaches the file the addon reads.
+    let text = crate::addon_data::render(&payload);
+    assert!(text.contains("[800001] = { o = 900004, n = \"Elixir of Fortitude (demo)\", f = \"alchemy\", k = 120, p = "), "{}", text.lines().find(|l| l.contains("800001")).unwrap_or("missing"));
+    assert!(text.contains("[800003] = { o = 987654, n = \"Unsold thing\", f = \"alchemy\", k = 120 },"));
+}
+
+#[test]
+fn the_recipe_catalogue_is_fetched_again_once_after_the_update() {
+    let mock = Arc::new(MockClient::new());
+    mock.route("https://umbralmarket.com/api/forever/v1/recipes", 200, include_str!("../../../fixtures/umbral/recipes.json"));
+    let e = engine_with(mock.clone());
+    // As an older version left it: fetched an hour ago, without the format mark.
+    e.db().put_fetch_log("umbral", "recipes", &capital_store::FetchLog { last_attempt: Some(NOW - 3_600), last_success: Some(NOW - 3_600), ..Default::default() }).unwrap();
+    assert!(e.refresh_recipes(NOW, false).unwrap() > 0, "fetched again although a day has not passed");
+    assert_eq!(e.refresh_recipes(NOW + 60, false).unwrap(), 0, "then once a day as before");
+    assert_eq!(mock.requests.lock().unwrap().len(), 1);
+    let stored = e.db().recipes_with_source().unwrap();
+    assert!(stored.iter().any(|(r, _)| r.recipe_item_id == Some(12958) && r.taught_by == vec![12958]), "the teaching items are stored");
+}
+
+#[test]
 fn event_notes_only_for_items_on_sale() {
     let e = engine_with(Arc::new(MockClient::new()));
     e.seed_demo(NOW).unwrap();
