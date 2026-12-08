@@ -181,6 +181,18 @@ local function positive(v)
 	return type(v) == "number" and v == v and v > 0 and v < 1e15
 end
 
+-- Units of each item this character bought at auction since `at`.
+function Q.BoughtSince(at)
+	local guid = UnitGUID and UnitGUID("player")
+	local out = {}
+	for _, e in ipairs(Q.Log().log) do
+		if (tonumber(e.at) or 0) >= at and not e.v and (not e.c or not guid or e.c == guid) then
+			out[e.i] = (out[e.i] or 0) + (tonumber(e.n) or 0)
+		end
+	end
+	return out
+end
+
 function Q.BuildBuy()
 	Q.mode = "buy"
 	if wrongHouse() then return end
@@ -195,6 +207,19 @@ function Q.BuildBuy()
 			if need > 0 then
 				list[#list + 1] = { kind = "shop", i = l.i, name = ns.Plain(l.name), need = need, max = l.max }
 			end
+		end
+	end
+	-- The materials of a profession's path, when sent from the profession
+	-- window (an item the plan buys too is one line, at the lower ceiling).
+	local level = ns.Leveling and ns.Leveling.BuyLines and ns.Leveling.BuyLines(Q.BoughtSince) or {}
+	for _, l in ipairs(level) do
+		budget = budget + l.n * l.max
+		local same
+		for _, e in ipairs(list) do if e.kind == "shop" and e.i == l.i then same = e end end
+		if same then
+			same.need, same.max = same.need + l.n, math.min(same.max, l.max)
+		else
+			list[#list + 1] = { kind = "shop", i = l.i, name = ns.Plain(l.name), need = l.n, max = l.max, level = true }
 		end
 	end
 	for _, l in ipairs(d.deals or {}) do

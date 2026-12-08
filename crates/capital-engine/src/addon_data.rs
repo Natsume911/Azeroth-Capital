@@ -203,6 +203,8 @@ pub struct CharacterLists {
     /// The plan's expected profit and the gold it spends.
     pub plan_profit: i64,
     pub plan_cash: i64,
+    /// The path to 300 of each profession it has not finished.
+    pub leveling: Vec<crate::LevelingView>,
 }
 
 /// What the in-game terminal shows beyond the lists: the market's move, its
@@ -403,6 +405,7 @@ pub fn render(p: &AddonPayload) -> String {
             let _ = write!(s, " {id},");
         }
         let _ = writeln!(s, " }},\n\t\t\tplan = {{ profit = {}, cash = {} }},", c.plan_profit, c.plan_cash);
+        render_leveling(&mut s, &c.leveling);
         s.push_str("\t\t},\n");
     }
     s.push_str("\t},\n\troutes = {\n");
@@ -501,6 +504,111 @@ pub fn render(p: &AddonPayload) -> String {
 }
 
 /// Path of the data file inside a `_forever_` installation.
+/// Steps of a path handed to the addon.
+const MAX_LEVELING_STEPS: usize = 90;
+
+/// The paths to 300 of one character, by profession slug. A craft step:
+/// `k = "c"`, the recipe's spell `id` and name `n`, from `a` to `b`, its
+/// thresholds `y` and `g`, the crafts `x`, what the materials cost `c`, the
+/// recipe `r`, what comes back `v`, how the recipe is learned `l` (with the
+/// skill `ls` or the item `li`), the product `p` with the units made, kept,
+/// sold at the house and to a merchant, the materials `m` (item, quantity,
+/// have, buy, missing on sale, cost, source, the reagent it is for, name)
+/// and the sentences `t`. A rank step: `k = "r"`, the rank, its name `n`,
+/// the skill it is needed at `a`, its cap `b`, the level `lv` and skill
+/// `fs` it asks, how it is learned, what that rests on, the places (faction,
+/// who, zone, area) and the sentences.
+fn render_leveling(s: &mut String, paths: &[crate::LevelingView]) {
+    s.push_str("\t\t\tleveling = {\n");
+    for v in paths {
+        let _ = writeln!(
+            s,
+            "\t\t\t\t[{}] = {{ name = {}, from = {}, to = {}, target = {}, crafts = {}, cost = {}, recipes = {}, back = {}, net = {}, at = {}, stop = {},",
+            lua_string(&v.profession),
+            lua_string(&v.profession_name),
+            v.skill,
+            v.to,
+            v.target,
+            v.crafts,
+            v.cost_materials,
+            v.cost_recipes,
+            v.recovered,
+            v.net,
+            v.priced_at,
+            lua_string(&v.stop)
+        );
+        s.push_str("\t\t\t\t\tnotes = {");
+        for n in v.notes.iter().take(6) {
+            let _ = write!(s, " {},", lua_string(n));
+        }
+        s.push_str(" },\n\t\t\t\t\tsteps = {\n");
+        for step in v.steps.iter().take(MAX_LEVELING_STEPS) {
+            let lines = step.lines.iter().take(8).map(|l| lua_string(l)).collect::<Vec<_>>().join(", ");
+            if step.kind == "rank" {
+                let places = step
+                    .places
+                    .iter()
+                    .take(6)
+                    .map(|p| format!("{{ {}, {}, {}, {} }}", lua_string(&p.faction), lua_string(&p.npc), lua_string(&p.zone), lua_string(p.area.as_deref().unwrap_or(""))))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let _ = writeln!(
+                    s,
+                    "\t\t\t\t\t\t{{ k = \"r\", rank = {}, n = {}, a = {}, b = {}, lv = {}, fs = {}, how = {}, basis = {}, places = {{ {} }}, t = {{ {} }} }},",
+                    lua_string(&step.rank),
+                    lua_string(&step.title),
+                    step.from,
+                    step.to,
+                    step.level,
+                    step.from_skill,
+                    lua_string(&step.how),
+                    lua_string(&step.basis),
+                    places,
+                    lines
+                );
+                continue;
+            }
+            let materials = step
+                .reagents
+                .iter()
+                .take(16)
+                .map(|r| format!("{{ {}, {}, {}, {}, {}, {}, {}, {}, {} }}", r.item_id, r.quantity, r.have, r.buy, r.short, r.cost, lua_string(&r.source), r.via, lua_string(&r.name)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let _ = writeln!(
+                s,
+                "\t\t\t\t\t\t{{ k = \"c\", id = {}, n = {}, a = {}, b = {}, y = {}, g = {}, x = {}, c = {}, r = {}, v = {}, l = {}, ls = {}, li = {}, p = {}, made = {}, kept = {}, ah = {}, ve = {}, m = {{ {} }}, t = {{ {} }} }},",
+                step.spell_id,
+                lua_string(&step.title),
+                step.from,
+                step.to,
+                step.yellow,
+                step.grey,
+                step.crafts,
+                step.cost,
+                step.recipe_cost,
+                step.recovered,
+                lua_string(&step.learn),
+                step.learn_skill,
+                step.learn_item,
+                step.product_id,
+                step.made,
+                step.kept,
+                step.to_auction,
+                step.to_vendor,
+                materials,
+                lines
+            );
+        }
+        s.push_str("\t\t\t\t\t},\n\t\t\t\t\tbuy = {");
+        for b in v.shopping.iter().take(80) {
+            let _ = write!(s, " {{ {}, {}, {}, {}, {}, {} }},", b.item_id, b.quantity, b.short, b.total, b.vendor, lua_string(&b.name));
+        }
+        s.push_str(" },\n\t\t\t\t},\n");
+    }
+    s.push_str("\t\t\t},\n");
+}
+
 pub fn data_file(forever_root: &Path) -> PathBuf {
     crate::wow::addon_dir(forever_root).join("Data").join(FILE_NAME)
 }
@@ -555,6 +663,7 @@ impl Engine {
             self.db().characters()?.into_iter().filter(|c| !c.profile_only() && c.trades_in(market)).take(MAX_LIST_CHARACTERS).collect();
         let plans: Vec<Option<ProductionPlan>> = players.iter().map(|c| self.addon_plan(market, Some(&c.id)).ok()).collect();
         let sheets: Vec<Option<crate::sheet::CharacterSheet>> = players.iter().map(|c| self.character_sheet(market, Some(&c.id), None, None, now).ok().flatten()).collect();
+        let mut paths: Vec<Vec<crate::LevelingView>> = players.iter().map(|c| self.leveling_paths(market, Some(&c.id)).unwrap_or_default()).collect();
         let events: Vec<EventLine> = self
             .upcoming_events(market, now)
             .unwrap_or_default()
@@ -629,7 +738,7 @@ impl Engine {
         let posts = character.map(|c| post_lines(c, &book, plan.as_ref())).unwrap_or_default();
         let crafts = plan.as_ref().map(craft_lines).unwrap_or_default();
         let mut lists: Vec<CharacterLists> = Vec::with_capacity(players.len());
-        for ((c, p), sheet) in players.iter().zip(&plans).zip(sheets) {
+        for (((c, p), sheet), leveling) in players.iter().zip(&plans).zip(sheets).zip(paths.drain(..)) {
             lists.push(CharacterLists {
                 character_id: c.id.clone(),
                 shopping: p.as_ref().map(shop_lines).unwrap_or_default(),
@@ -640,6 +749,7 @@ impl Engine {
                 want: sheet.map(|s| s.wanted).unwrap_or_default(),
                 plan_profit: p.as_ref().map(|p| p.expected_profit).unwrap_or(0),
                 plan_cash: p.as_ref().map(|p| p.cash_needed).unwrap_or(0),
+                leveling,
             });
         }
 
@@ -927,6 +1037,7 @@ mod tests {
                 want: vec![4368, 15210],
                 plan_profit: 1234,
                 plan_cash: 99,
+                leveling: Vec::new(),
             }],
             events: vec![EventLine { at: 1_796_857_200, title: "Raids \"open\"".into(), items: vec![(13468, 1), (12360, -1)] }],
             terminal: TerminalData {

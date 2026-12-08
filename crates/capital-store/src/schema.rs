@@ -211,4 +211,25 @@ CREATE TABLE merchant_offers (
     r#"
 ALTER TABLE items ADD COLUMN equip_slot TEXT;
 "#,
+    // The leveling path's catalogue: every recipe with its skill
+    // thresholds, enchantments (which make no item) included.
+    r#"
+CREATE TABLE skill_recipes (
+    spell_id      INTEGER PRIMARY KEY,
+    recipe_id     INTEGER,
+    name          TEXT    NOT NULL,
+    profession    TEXT    NOT NULL,
+    product_id    INTEGER NOT NULL DEFAULT 0,
+    yield_min     INTEGER NOT NULL DEFAULT 1,
+    yield_max     INTEGER NOT NULL DEFAULT 1,
+    reagents      TEXT    NOT NULL DEFAULT '[]',
+    taught_by     TEXT    NOT NULL DEFAULT '[]',
+    learn         INTEGER,
+    yellow        INTEGER NOT NULL,
+    grey          INTEGER NOT NULL,
+    cooldown_secs INTEGER,
+    updated_at    INTEGER NOT NULL
+);
+CREATE INDEX skill_recipes_profession ON skill_recipes(profession);
+"#,
 ];

@@ -1,0 +1,420 @@
+{
+  "version": 1,
+  "updated": "2026-12-08",
+  "about": "How profession ranks are learned. `basis` says where each fact comes from: `game` (Forever's own data or Blizzard's texts), `guides` (Forever guides report it; read as search excerpts in December 2026, not checked in game), `original` (the original game's rule, not confirmed on Forever). What a player's own trainer window shows always wins over this file. `starter` lists the recipes that come with the profession itself (the game's skill table marks them as learned with the skill).",
+  "ranks": [
+    {
+      "key": "apprentice",
+      "cap": 75,
+      "from_skill": 1,
+      "level": 1
+    },
+    {
+      "key": "journeyman",
+      "cap": 150,
+      "from_skill": 50,
+      "level": 10
+    },
+    {
+      "key": "expert",
+      "cap": 225,
+      "from_skill": 125,
+      "level": 20
+    },
+    {
+      "key": "artisan",
+      "cap": 300,
+      "from_skill": 200,
+      "level": 35
+    }
+  ],
+  "caps_basis": "game",
+  "requirements_basis": "guides",
+  "professions": {
+    "alchemy": {
+      "ranks": {
+        "expert": {
+          "how": "trainer",
+          "basis": "guides",
+          "places": [
+            {
+              "faction": "alliance",
+              "npc": "Ainethil",
+              "zone": "Darnassus"
+            },
+            {
+              "faction": "horde",
+              "npc": "Doctor Herbert Halsey",
+              "zone": "Undercity"
+            }
+          ]
+        },
+        "artisan": {
+          "how": "trainer",
+          "basis": "guides",
+          "places": [
+            {
+              "faction": "alliance",
+              "npc": "Kylanna Windwhisper",
+              "zone": "Feralas",
+              "area": "Feathermoon Stronghold"
+            },
+            {
+              "faction": "horde",
+              "npc": "Rogvar",
+              "zone": "Swamp of Sorrows",
+              "area": "Stonard"
+            },
+            {
+              "faction": "both",
+              "npc": "Master Mycologist Shurome",
+              "zone": "Felwood",
+              "area": "Emerald Sanctuary"
+            }
+          ]
+        }
+      },
+      "starter": [
+        7183,
+        1245246,
+        1245250
+      ]
+    },
+    "blacksmithing": {
+      "ranks": {
+        "expert": {
+          "how": "trainer",
+          "basis": "guides",
+          "places": [
+            {
+              "faction": "alliance",
+              "npc": "Bengus Deepforge",
+              "zone": "Ironforge"
+            },
+            {
+              "faction": "horde",
+              "npc": "Saru Steelfury",
+              "zone": "Orgrimmar"
+            }
+          ]
+        },
+        "artisan": {
+          "how": "trainer",
+          "basis": "guides",
+          "places": [
+            {
+              "faction": "both",
+              "npc": "Brikk Keencraft",
+              "zone": "Stranglethorn Vale",
+              "area": "Booty Bay"
+            }
+          ]
+        }
+      },
+      "starter": [
+        2660,
+        2663,
+        3115,
+        12260,
+        1245287
+      ]
+    },
+    "enchanting": {
+      "ranks": {
+        "expert": {
+          "how": "trainer",
+          "basis": "guides",
+          "places": [
+            {
+              "faction": "alliance",
+              "npc": "Kitta Firewind",
+              "zone": "Elwynn Forest",
+              "area": "Tower of Azora"
+            },
+            {
+              "faction": "horde",
+              "npc": "Hgarth",
+              "zone": "Stonetalon Mountains",
+              "area": "Sun Rock Retreat"
+            }
+          ]
+        },
+        "artisan": {
+          "how": "trainer",
+          "basis": "guides",
+          "places": [
+            {
+              "faction": "both",
+              "npc": "Annora",
+              "zone": "Uldaman",
+              "area": "inside the dungeon"
+            }
+          ]
+        }
+      },
+      "starter": [
+        7418,
+        7421,
+        7428,
+        1245320,
+        1245321
+      ]
+    },
+    "engineering": {
+      "ranks": {
+        "expert": {
+          "how": "trainer",
+          "basis": "guides",
+          "places": [
+            {
+              "faction": "alliance",
+              "npc": "Springspindle Fizzlegear",
+              "zone": "Ironforge"
+            },
+            {
+              "faction": "horde",
+              "npc": "Roxxik",
+              "zone": "Orgrimmar"
+            }
+          ]
+        },
+        "artisan": {
+          "how": "trainer",
+          "basis": "guides",
+          "places": [
+            {
+              "faction": "both",
+              "npc": "Buzzek Bracketswing",
+              "zone": "Tanaris",
+              "area": "Gadgetzan"
+            },
+            {
+              "faction": "both",
+              "npc": "Kaylaena Springwhisper",
+              "zone": "Mount Hyjal"
+            }
+          ]
+        }
+      },
+      "starter": [
+        3918,
+        3919,
+        3920
+      ]
+    },
+    "leatherworking": {
+      "ranks": {
+        "expert": {
+          "how": "trainer",
+          "basis": "guides",
+          "places": [
+            {
+              "faction": "alliance",
+              "npc": "Telonis",
+              "zone": "Darnassus"
+            },
+            {
+              "faction": "horde",
+              "npc": "Una",
+              "zone": "Thunder Bluff"
+            }
+          ]
+        },
+        "artisan": {
+          "how": "trainer",
+          "basis": "guides",
+          "places": [
+            {
+              "faction": "alliance",
+              "npc": "Drakk Stonehand",
+              "zone": "The Hinterlands",
+              "area": "Aerie Peak"
+            },
+            {
+              "faction": "horde",
+              "npc": "Hahrana Ironhide",
+              "zone": "Feralas",
+              "area": "Camp Mojache"
+            }
+          ]
+        }
+      },
+      "starter": [
+        2149,
+        2152,
+        2881,
+        7126,
+        9058,
+        9059
+      ]
+    },
+    "tailoring": {
+      "ranks": {
+        "expert": {
+          "how": "trainer",
+          "basis": "guides",
+          "places": [
+            {
+              "faction": "alliance",
+              "npc": "Georgio Bolero",
+              "zone": "Stormwind City"
+            },
+            {
+              "faction": "horde",
+              "npc": "Josef Gregorian",
+              "zone": "Undercity"
+            }
+          ]
+        },
+        "artisan": {
+          "how": "trainer",
+          "basis": "guides",
+          "places": [
+            {
+              "faction": "alliance",
+              "npc": "Timothy Worthington",
+              "zone": "Dustwallow Marsh",
+              "area": "Theramore Isle"
+            },
+            {
+              "faction": "horde",
+              "npc": "Daryl Stack",
+              "zone": "Hillsbrad Foothills",
+              "area": "Tarren Mill"
+            }
+          ]
+        }
+      },
+      "starter": [
+        2387,
+        2963,
+        3755,
+        3915,
+        12044
+      ]
+    },
+    "cooking": {
+      "ranks": {
+        "expert": {
+          "how": "book",
+          "basis": "guides",
+          "what": "Expert Cookbook",
+          "places": [
+            {
+              "faction": "alliance",
+              "npc": "Shandrina",
+              "zone": "Ashenvale",
+              "area": "Mystral Lake"
+            },
+            {
+              "faction": "horde",
+              "npc": "Wulan",
+              "zone": "Desolace",
+              "area": "Shadowprey Village"
+            }
+          ]
+        },
+        "artisan": {
+          "how": "quest",
+          "basis": "guides",
+          "from_skill": 225,
+          "what": "Clamlette Surprise",
+          "needs": [
+            [
+              "Giant Egg",
+              12
+            ],
+            [
+              "Zesty Clam Meat",
+              10
+            ],
+            [
+              "Alterac Swiss",
+              20
+            ]
+          ],
+          "places": [
+            {
+              "faction": "both",
+              "npc": "Dirge Quikcleave",
+              "zone": "Tanaris",
+              "area": "Gadgetzan"
+            }
+          ]
+        }
+      },
+      "starter": [
+        2538,
+        2540,
+        1229737
+      ]
+    },
+    "first-aid": {
+      "ranks": {
+        "expert": {
+          "how": "book",
+          "basis": "guides",
+          "what": "Expert First Aid - Under Wraps",
+          "places": [
+            {
+              "faction": "alliance",
+              "npc": "Deneb Walker",
+              "zone": "Arathi Highlands",
+              "area": "Stromgarde Keep"
+            },
+            {
+              "faction": "horde",
+              "npc": "Balai Lok'Wein",
+              "zone": "Dustwallow Marsh",
+              "area": "Brackenwall Village"
+            }
+          ]
+        },
+        "artisan": {
+          "how": "quest",
+          "basis": "guides",
+          "from_skill": 225,
+          "what": "Triage",
+          "places": [
+            {
+              "faction": "alliance",
+              "npc": "Doctor Gustaf VanHowzen",
+              "zone": "Dustwallow Marsh",
+              "area": "Theramore Isle"
+            },
+            {
+              "faction": "horde",
+              "npc": "Doctor Gregory Victor",
+              "zone": "Arathi Highlands",
+              "area": "Hammerfall"
+            }
+          ]
+        }
+      },
+      "starter": [
+        3275
+      ]
+    },
+    "mining": {
+      "ranks": {},
+      "starter": [
+        2657
+      ]
+    }
+  },
+  "starter_basis": "game",
+  "rank_notes": {
+    "apprentice": {
+      "it": "Le guide non concordano sul livello minimo (1 o 5).",
+      "en": "Guides differ on the minimum level (1 or 5)."
+    },
+    "journeyman": {
+      "it": "Non da ogni istruttore: quelli delle zone iniziali si fermano ad Apprendista. In città, un istruttore insegna fino al rango sotto quello del suo titolo (un «Esperto» insegna Lavorante).",
+      "en": "Not from every trainer: those of the starting areas stop at Apprentice. In a city, a trainer teaches up to the rank below the one in their title (an “Expert” teaches Journeyman)."
+    },
+    "expert": {
+      "it": "Il titolo dell'istruttore è di un rango più alto: chi insegna Esperto ha il titolo «Artigiano».",
+      "en": "The trainer's title is one rank higher: whoever teaches Expert is titled “Artisan”."
+    }
+  }
+}

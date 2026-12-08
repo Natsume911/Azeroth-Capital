@@ -16,6 +16,7 @@ use serde_json::Value;
 use capital_core::auctions::{MarketSnapshot, PriceQuote, SourceKind};
 use capital_core::item::{ItemInfo, Quality};
 use capital_core::market::{House, MarketKey};
+use capital_core::leveling::SkillRecipe;
 use capital_core::recipe::{known_cooldown, Reagent, Recipe};
 use capital_core::{ItemId, Timestamp};
 
@@ -198,10 +199,10 @@ pub fn parse_recipes(body: &[u8]) -> Result<FetchedRecipes> {
     let v: Value = serde_json::from_slice(body).map_err(|e| schema(format!("recipes: {e}")))?;
     let rows = v["recipes"].as_array().ok_or_else(|| schema("`recipes` missing"))?;
     let mut recipes = Vec::with_capacity(rows.len());
+    let mut skills = Vec::with_capacity(rows.len());
     for r in rows {
         let num = |k: &str| r.get(k).and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok());
         let Some(id) = num("recipe").or_else(|| num("spell")).filter(|v| *v > 0) else { continue };
-        let Some(product) = num("product").filter(|v| *v > 0) else { continue };
         let name = r.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
         let reagents: Vec<Reagent> = r
             .get("reagents")
@@ -222,6 +223,7 @@ pub fn parse_recipes(body: &[u8]) -> Result<FetchedRecipes> {
         if reagents.is_empty() {
             continue;
         }
+        let product = num("product").unwrap_or(0);
         let qty = num("qty").unwrap_or(1).max(1);
         // The items that teach it (recipe scrolls, patterns, plans…).
         let taught_by: Vec<u32> = r
@@ -234,6 +236,30 @@ pub fn parse_recipes(body: &[u8]) -> Result<FetchedRecipes> {
             .and_then(Value::as_str)
             .map(|s| s.to_ascii_lowercase())
             .unwrap_or_else(|| "unknown".to_string());
+        // The leveling path's view: every recipe that has its thresholds,
+        // an enchantment (which makes no item) included, under the spell
+        // id the client reports.
+        if let (Some(yellow), Some(grey)) = (num("yellow"), num("grey")) {
+            let spell = num("spell").filter(|v| *v > 0).unwrap_or(id);
+            skills.push(SkillRecipe {
+                spell_id: spell,
+                recipe_id: num("recipe").filter(|v| *v > 0 && *v != spell),
+                name: name.clone(),
+                profession: profession.clone(),
+                product_id: product,
+                yield_min: num("qty_min").unwrap_or(qty),
+                yield_max: num("qty_max").unwrap_or(qty),
+                reagents: reagents.clone(),
+                taught_by: taught_by.clone(),
+                learn: if taught_by.is_empty() { None } else { num("skill") },
+                yellow,
+                grey,
+                cooldown_secs: known_cooldown(&name),
+            });
+        }
+        if product == 0 {
+            continue;
+        }
         recipes.push(Recipe {
             spell_id: id,
             cooldown_secs: known_cooldown(&name),
@@ -252,7 +278,7 @@ pub fn parse_recipes(body: &[u8]) -> Result<FetchedRecipes> {
     if recipes.is_empty() {
         return Err(schema("no usable recipes"));
     }
-    Ok(FetchedRecipes { recipes, items: Vec::new() })
+    Ok(FetchedRecipes { recipes, items: Vec::new(), skills })
 }
 
 /// Upper bound of daily points read from one history document.
@@ -354,7 +380,7 @@ mod tests {
     #[test]
     fn parses_recipes_with_cooldowns() {
         let r = parse_recipes(RECIPES.as_bytes()).unwrap().recipes;
-        assert_eq!(r.len(), 3);
+        assert_eq!(r.len(), 4);
         let arcanite = r.iter().find(|x| x.product_id == 12360).unwrap();
         assert_eq!(arcanite.cooldown_secs, Some(169_200));
         assert_eq!(arcanite.skill_required, Some(275));
@@ -367,6 +393,27 @@ mod tests {
         assert_eq!((moon.recipe_item_id, moon.taught_by.clone()), (Some(14526), vec![14526, 99999]), "a zero id is dropped");
         let potion = r.iter().find(|x| x.spell_id == 3448).unwrap();
         assert!(potion.recipe_item_id.is_none() && potion.taught_by.is_empty(), "taught by a trainer");
+    }
+
+    #[test]
+    fn parses_the_skill_thresholds_of_every_recipe() {
+        let all = parse_recipes(RECIPES.as_bytes()).unwrap();
+        let s = &all.skills;
+        // An enchantment makes no item: no recipe to price, but a way to
+        // level. It is taught by a trainer, so no skill to learn it is given.
+        let enchant = s.iter().find(|x| x.name.starts_with("Enchant Chest")).unwrap();
+        assert_eq!((enchant.spell_id, enchant.recipe_id, enchant.product_id, enchant.yellow, enchant.grey, enchant.learn), (7420, Some(7421), 0, 70, 110, None));
+        assert!(!all.recipes.iter().any(|r| r.name.starts_with("Enchant Chest")));
+        // The client's spell id is the key; the Web API's recipe id is kept
+        // beside it when it differs.
+        let guards = s.iter().find(|x| x.product_id == 250584).unwrap();
+        assert_eq!((guards.spell_id, guards.recipe_id, guards.learn, guards.yellow, guards.grey), (1252333, Some(54796), Some(225), 250, 275));
+        assert_eq!(guards.taught_by, vec![251436]);
+        let arcanite = s.iter().find(|x| x.product_id == 12360).unwrap();
+        assert_eq!((arcanite.spell_id, arcanite.recipe_id, arcanite.cooldown_secs), (17187, None, Some(169_200)));
+        let potion = s.iter().find(|x| x.spell_id == 3448).unwrap();
+        assert_eq!((potion.learn, potion.yellow, potion.grey), (None, 185, 225));
+        assert_eq!(s.len(), 5, "a recipe without thresholds or reagents is left out");
     }
 
     #[test]

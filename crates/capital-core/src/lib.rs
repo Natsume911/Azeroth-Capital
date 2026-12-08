@@ -22,6 +22,7 @@ pub mod fees;
 pub mod forecast;
 pub mod item;
 pub mod ledger;
+pub mod leveling;
 pub mod liquidity;
 pub mod market;
 pub mod merchant;

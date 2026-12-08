@@ -22,6 +22,7 @@ local function help()
 	print("  /ac ruleset <auto|normal|pvp|rp|rp-pvp> — " .. ns.T("forza il ruleset se non rilevato", "force the ruleset if not detected"))
 	print("  /ac tooltip — " .. ns.T("attiva/disattiva i prezzi nei tooltip", "toggle tooltip prices"))
 	print("  /ac hud — " .. ns.T("mostra/nascondi il riquadro Prossimo passo", "show/hide the Next step panel"))
+	print("  /ac windows — " .. ns.T("rimette al loro posto le finestre spostate", "puts the windows you moved back in their places"))
 	print("  /ac ah — " .. ns.T("attiva/disattiva il pannello della casa d'aste", "toggle the auction house panel"))
 	print("  /ac notices — " .. ns.T("avvisi dell'app (aste superate…)", "notices from the app (undercut auctions…)"))
 	print("  /ac sound — " .. ns.T("attiva/disattiva il suono degli avvisi", "toggle the alert sound"))
@@ -164,6 +165,9 @@ local function handler(msg)
 	elseif cmd == "hud" then
 		local on = ns.Session.Toggle()
 		ns.Print(on and ns.T("Riquadro Prossimo passo attivo (trascinalo dove vuoi).", "Next step panel on (drag it where you like).") or ns.T("Riquadro Prossimo passo nascosto: /ac hud per riaprirlo.", "Next step panel hidden: /ac hud to show it again."))
+	elseif cmd == "windows" then
+		ns.Windows.Reset()
+		ns.Print(ns.T("Finestre rimesse al loro posto. Ogni pannello si trascina dalla barra del titolo e resta dove lo lasci.", "Windows back in their places. Every panel drags by its title bar and stays where you leave it."))
 	elseif cmd == "notices" then
 		if ns.ShowNotices() == 0 then ns.Print(ns.T("Nessun avviso dall'app.", "No notices from the app.")) end
 	elseif cmd == "craft" then

@@ -91,6 +91,9 @@ pub enum MarketFetch {
 pub struct FetchedRecipes {
     pub recipes: Vec<Recipe>,
     pub items: Vec<ItemInfo>,
+    /// Every recipe with its skill thresholds, enchantments included (the
+    /// leveling path's view of the catalogue).
+    pub skills: Vec<capital_core::leveling::SkillRecipe>,
 }
 
 /// Checks a URL against [`ALLOWED_HOSTS`] and requires HTTPS.

@@ -66,6 +66,19 @@ enum Command {
         #[arg(long)]
         bank: bool,
     },
+    /// The cheapest path of a profession to 300 at today's prices, for your
+    /// character (or, with --from, for anyone starting at that skill).
+    Leveling {
+        /// alchemy, blacksmithing, cooking, enchanting, engineering,
+        /// first-aid, leatherworking, mining, tailoring.
+        profession: String,
+        /// Start at this skill with no recipe known (0: not learned yet).
+        #[arg(long)]
+        from: Option<u32>,
+        /// Print every step's sentences.
+        #[arg(long)]
+        detail: bool,
+    },
     /// Bargains and cross-faction spreads.
     Trading {
         #[arg(long)]
@@ -360,6 +373,43 @@ fn run(cli: Cli) -> Result<(), String> {
                 println!("  {:>5} × {:<34} {:>14}{}", s.quantity, s.name, format_money(s.cost), if s.from_vendor { "  (vendor)" } else { "" });
             }
             for n in &p.notes {
+                println!("  · {n}");
+            }
+        }
+        Command::Leveling { profession, from, detail } => {
+            let Some(v) = engine.leveling(&market, None, &profession, from).map_err(e)? else {
+                println!("No path: unknown profession, no prices for {} yet, or no recipe catalogue (run `capital refresh --catalogue`).", market.id());
+                return Ok(());
+            };
+            let who = if v.character.is_empty() { "a new character".to_string() } else { format!("{} (level {})", v.character, v.level) };
+            println!("{} for {}: {} → {} of {}", v.profession_name, who, v.skill.max(1), v.to, v.target);
+            for s in &v.steps {
+                if s.kind == "rank" {
+                    println!("  [{:>3}] ── {} ──", s.from, s.lines.join(" "));
+                } else {
+                    println!("  {:>3}–{:<3} {:>4} × {:<38} net {:>12}{}", s.from, s.to, s.crafts, s.title.chars().take(38).collect::<String>(), format_money(s.net), match s.learn.as_str() {
+                        "known" => "",
+                        "trainer" => "  (trainer)",
+                        "trainer_estimated" => "  (trainer, estimated skill)",
+                        "vendor" => "  (recipe from a merchant)",
+                        _ => "  (recipe at the auction house)",
+                    });
+                    if detail {
+                        for l in &s.lines {
+                            println!("          {l}");
+                        }
+                    }
+                }
+            }
+            println!("Materials {} + recipes {} − sold {} = net {}  ({} crafts)", format_money(v.cost_materials), format_money(v.cost_recipes), format_money(v.recovered), format_money(v.net), v.crafts);
+            if !v.stop.is_empty() {
+                println!("{}", v.stop);
+            }
+            println!("Shopping list:");
+            for b in &v.shopping {
+                println!("  {:>5} × {:<34} {:>14}{}{}", b.quantity, b.name.chars().take(34).collect::<String>(), format_money(b.total), if b.vendor { "  (merchant)" } else { "" }, if b.short > 0 { format!("  ({} not on sale now)", b.short) } else { String::new() });
+            }
+            for n in &v.notes {
                 println!("  · {n}");
             }
         }

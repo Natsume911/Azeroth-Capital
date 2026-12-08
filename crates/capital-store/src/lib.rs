@@ -20,6 +20,7 @@ use capital_core::ledger::{EntryKind, LedgerEntry};
 use capital_core::market::MarketKey;
 use capital_core::recipe::{Reagent, Recipe};
 use capital_core::stats::PricePoint;
+use capital_core::leveling::SkillRecipe;
 use capital_core::velocity::{RawAuction, SalesEstimate, TimeLeft};
 use capital_core::{ItemId, Timestamp, DAY};
 use capital_savedvars::MapPoint;
@@ -321,6 +322,70 @@ impl Store {
 
     pub fn recipes(&self) -> Result<Vec<Recipe>> {
         Ok(self.recipes_with_source()?.into_iter().map(|(r, _)| r).collect())
+    }
+
+    /// Replaces the leveling catalogue.
+    pub fn replace_skill_recipes(&mut self, recipes: &[SkillRecipe], now: Timestamp) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM skill_recipes", [])?;
+        {
+            let mut put = tx.prepare_cached(
+                "INSERT OR REPLACE INTO skill_recipes(spell_id, recipe_id, name, profession, product_id, yield_min, yield_max,
+                    reagents, taught_by, learn, yellow, grey, cooldown_secs, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+            )?;
+            for r in recipes {
+                let reagents: Vec<(ItemId, u32)> = r.reagents.iter().map(|g| (g.item_id, g.quantity)).collect();
+                put.execute(params![
+                    r.spell_id,
+                    r.recipe_id,
+                    r.name,
+                    r.profession,
+                    r.product_id,
+                    r.yield_min,
+                    r.yield_max,
+                    serde_json::to_string(&reagents)?,
+                    serde_json::to_string(&r.taught_by)?,
+                    r.learn,
+                    r.yellow,
+                    r.grey,
+                    r.cooldown_secs,
+                    now
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(recipes.len())
+    }
+
+    /// The leveling catalogue of one profession (of all with `None`).
+    pub fn skill_recipes(&self, profession: Option<&str>) -> Result<Vec<SkillRecipe>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT spell_id, recipe_id, name, profession, product_id, yield_min, yield_max, reagents, taught_by,
+                    learn, yellow, grey, cooldown_secs
+             FROM skill_recipes WHERE ?1 IS NULL OR profession = ?1 ORDER BY profession, yellow, name",
+        )?;
+        let rows = stmt.query_map([profession], |r| {
+            let reagents: String = r.get(7)?;
+            let taught: String = r.get(8)?;
+            let reagents: Vec<(ItemId, u32)> = serde_json::from_str(&reagents).unwrap_or_default();
+            Ok(SkillRecipe {
+                spell_id: r.get(0)?,
+                recipe_id: r.get(1)?,
+                name: r.get(2)?,
+                profession: r.get(3)?,
+                product_id: r.get(4)?,
+                yield_min: r.get(5)?,
+                yield_max: r.get(6)?,
+                reagents: reagents.into_iter().map(|(item_id, quantity)| Reagent { item_id, quantity }).collect(),
+                taught_by: serde_json::from_str(&taught).unwrap_or_default(),
+                learn: r.get(9)?,
+                yellow: r.get(10)?,
+                grey: r.get(11)?,
+                cooldown_secs: r.get(12)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     pub fn recipe_count(&self) -> Result<i64> {

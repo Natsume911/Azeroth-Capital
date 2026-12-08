@@ -362,15 +362,109 @@ function C.ExplainPoint(v)
 	return lines
 end
 
+-- The app's path of the open profession, when it has one.
+local function openPath()
+	local T = C_TradeSkillUI
+	local info = T and T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
+	if not (ns.Leveling and type(info) == "table") then return nil end
+	return ns.Leveling.Path(info.professionName)
+end
+
+-- The craft button beside the materials button (the path), or alone.
+local function layoutButtons(f, withShop)
+	f.craft:ClearAllPoints()
+	if withShop then
+		f.craft:SetSize(200, 28)
+		f.craft:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 14)
+		f.shop:Show()
+	else
+		f.craft:SetSize(312, 28)
+		f.craft:SetPoint("BOTTOM", f, "BOTTOM", 0, 14)
+		f.shop:Hide()
+	end
+end
+
+-- The Level up tab with the app's path: the steps still ahead of the
+-- skill, the first row switching to the recipes of right now.
+local function refreshPath(f, path, slug, skill, max)
+	local L = ns.Leveling
+	local rows = L.Rows(path, skill, max)
+	local list = { { toggle = "now" } }
+	for _, r in ipairs(rows) do list[#list + 1] = r end
+	C.shown, C.path = list, { path = path, slug = slug, rows = rows, skill = skill }
+	C.offset = math.max(0, math.min(C.offset, math.max(0, #list - ROWS)))
+	-- The recipe the button crafts: the one picked, else the current step's.
+	local current
+	for _, r in ipairs(rows) do
+		if r.kind == "c" then
+			if r.step.id == C.recipe then current = r break end
+			current = current or r
+		end
+	end
+	if current and current.step.id ~= C.recipe then
+		local picked = false
+		for _, r in ipairs(rows) do if r.kind == "c" and r.step.id == C.recipe then picked = true end end
+		if not picked then C.recipe = current.step.id end
+	end
+	for r = 1, ROWS do
+		local row, v = f.rows[r], list[C.offset + r]
+		row.value = v
+		if v and v.toggle then
+			row.left:SetText("|cffd9b866" .. string.format(ns.T("Percorso fino a %d", "Path to %d"), tonumber(path.target) or 300) .. "|r")
+			row.right:SetText(ns.T("clic: ricette di adesso", "click: recipes right now"))
+			row.left:SetTextColor(0.85, 0.72, 0.4)
+			row:Show()
+		elseif v then
+			local left, right = L.RowText(v, skill)
+			row.left:SetText(left)
+			row.right:SetText(right)
+			if v.kind == "c" and v.step.id == C.recipe then row.left:SetTextColor(0.85, 0.72, 0.4) else row.left:SetTextColor(0.85, 0.85, 0.85) end
+			row:Show()
+		else
+			row:Hide()
+		end
+	end
+	layoutButtons(f, true)
+	f.shop:SetText(L.Sent() == slug and ns.T("Togli spesa", "Clear list") or ns.T("Spesa all'asta", "Shopping"))
+	local ready = current and current.known and C.Craftable(current.step.id) or nil
+	if current and not current.known then
+		f.craft:SetText(ns.T("Ricetta da imparare", "Recipe to learn"))
+		f.craft:Disable()
+	elseif current then
+		f.craft:SetText((ready or 0) > 0 and string.format(ns.T("Crea 1 (%d pronti)", "Craft 1 (%d ready)"), ready) or ns.T("Mancano reagenti", "Missing reagents"))
+		if (ready or 0) > 0 and not C.pending then f.craft:Enable() else f.craft:Disable() end
+	else
+		f.craft:SetText(ns.T("Niente da creare", "Nothing to craft"))
+		f.craft:Disable()
+	end
+	f.status:SetText(C.status ~= "" and C.status or L.Status(path, rows, skill, max))
+end
+
 local function refreshLevel(f)
+	local path, slug = openPath()
+	local skillNow, maxNow = C.Skill()
+	if path and skillNow and C.levelMode ~= "now" then return refreshPath(f, path, slug, skillNow, maxNow or 0) end
+	C.path = nil
+	layoutButtons(f, false)
 	local recipes = C.Leveling()
+	-- With a path from the app, the first row leads back to it.
+	if path and skillNow then
+		local list = { { toggle = "path" } }
+		for _, v in ipairs(recipes) do list[#list + 1] = v end
+		recipes = list
+	end
 	C.shown = recipes
 	C.offset = math.max(0, math.min(C.offset, math.max(0, #recipes - ROWS)))
 	local picked
 	for r = 1, ROWS do
 		local row, v = f.rows[r], recipes[C.offset + r]
 		row.value = v
-		if v then
+		if v and v.toggle then
+			row.left:SetText("|cffd9b866" .. ns.T("Ricette di adesso", "Recipes right now") .. "|r")
+			row.right:SetText(ns.T("clic: percorso fino a 300", "click: the path to 300"))
+			row.left:SetTextColor(0.85, 0.72, 0.4)
+			row:Show()
+		elseif v then
 			row.left:SetText((RANK_COLOR[v.rank] or "") .. v.name .. "|r")
 			row.right:SetText(pointText(v))
 			row.left:SetTextColor(0.85, 0.85, 0.85)
@@ -396,10 +490,10 @@ local function refreshLevel(f)
 		status = C.status
 	elseif skill and max and skill >= max then
 		status = string.format(ns.T("Abilità %d di %d: sei al massimo, passa dall'istruttore.", "Skill %d of %d: at the cap, visit the trainer."), skill, max)
-	elseif #recipes == 0 then
+	elseif #C.Leveling() == 0 then
 		status = ns.T("Nessuna ricetta che dia punti con un prezzo noto: impara ricette nuove dall'istruttore, o fai una scansione all'asta.", "No recipe that gives skill with a known price: learn new recipes at the trainer, or scan the auction house.")
 	else
-		local best = recipes[1]
+		local best = C.Leveling()[1]
 		status = (skill and max and string.format(ns.T("Abilità %d di %d. ", "Skill %d of %d. "), skill, max) or "")
 			.. string.format(ns.T("Il punto più economico adesso: %s.", "The cheapest point right now: %s."), best.name)
 	end
@@ -451,8 +545,9 @@ local function refresh()
 	for view, tab in pairs(f.tabs) do
 		if view == C.view then tab:Disable() else tab:Enable() end
 	end
-	if C.view == "recipes" then return refreshRecipes(f) end
 	if C.view == "level" then return refreshLevel(f) end
+	layoutButtons(f, false)
+	if C.view == "recipes" then return refreshRecipes(f) end
 	local entries = C.Entries()
 	if C.selected > #entries then C.selected = math.max(1, #entries) end
 	-- Until a row is picked, the selection moves to the first craft the bags
@@ -496,9 +591,13 @@ function C.Build()
 	local parent = ProfessionsFrame or TradeSkillFrame or UIParent
 	local f = CreateFrame("Frame", "AzerothCapitalCraftPanel", parent, "BasicFrameTemplateWithInset")
 	f:SetSize(340, 326)
-	-- Clear of the profession tabs the game draws along the window's right
-	-- edge (and that must stay clickable).
-	f:SetPoint("TOPLEFT", parent, "TOPRIGHT", 48, 0)
+	-- Beside the profession window, clear of the tabs the game draws along
+	-- its right edge (and that must stay clickable); on the screen when
+	-- that window is another addon's. Dragged, it stays where it is put.
+	ns.Windows.Attach(f, "craft", "craft", function(frame, host)
+		if host then frame:SetPoint("TOPLEFT", host, "TOPRIGHT", 48, 0) else frame:SetPoint("RIGHT", UIParent, "RIGHT", -40, 0) end
+	end)
+	ns.Windows.Place("craft")
 	f:Hide()
 	local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	title:SetPoint("TOP", f, "TOP", 0, -6)
@@ -540,10 +639,16 @@ function C.Build()
 		row:SetScript("OnClick", function()
 			if C.view ~= "plan" then
 				local v = row.value
-				if v then
-					C.recipe, C.status = v.spell, ""
+				if v and v.toggle then
+					-- The first row of Level up: the app's path, or the recipes of now.
+					C.levelMode, C.status, C.offset = v.toggle, "", 0
+				elseif v and v.kind == "r" then
+					C.status = ""
+				elseif v then
+					local spell = v.kind == "c" and v.step.id or v.spell
+					C.recipe, C.status = spell, ""
 					-- The game's own window shows the recipe too.
-					if C_TradeSkillUI and C_TradeSkillUI.OpenRecipe then pcall(C_TradeSkillUI.OpenRecipe, v.spell) end
+					if C_TradeSkillUI and C_TradeSkillUI.OpenRecipe then pcall(C_TradeSkillUI.OpenRecipe, spell) end
 				end
 			else
 				C.selected, C.picked = r, true
@@ -554,8 +659,17 @@ function C.Build()
 			local v = self.value
 			if not (v and GameTooltip) then return end
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			GameTooltip:AddLine(v.name, 0.85, 0.72, 0.4)
-			for _, line in ipairs((C.view == "level" and v.point) and C.ExplainPoint(v) or C.Explain(v)) do GameTooltip:AddLine(line, 1, 1, 1, true) end
+			if v.toggle then
+				GameTooltip:AddLine(ns.T("Per salire", "Level up"), 0.85, 0.72, 0.4)
+				GameTooltip:AddLine(ns.T("Il percorso fino a 300 lo calcola l'app ai prezzi della tua asta; «ricette di adesso» guarda solo quelle che conosci, ai prezzi di questo momento.", "The path to 300 is worked out by the app at your auction house's prices; “recipes right now” looks only at the ones you know, at this moment's prices."), 1, 1, 1, true)
+				for _, line in ipairs((C.path and type(C.path.path.notes) == "table") and C.path.path.notes or {}) do GameTooltip:AddLine(tostring(line), 0.75, 0.75, 0.75, true) end
+			elseif v.kind then
+				GameTooltip:AddLine(tostring(v.step.n), 0.85, 0.72, 0.4)
+				for _, line in ipairs(ns.Leveling.Explain(v, C.path and C.path.skill or 0)) do GameTooltip:AddLine(line, 1, 1, 1, true) end
+			else
+				GameTooltip:AddLine(v.name, 0.85, 0.72, 0.4)
+				for _, line in ipairs((C.view == "level" and v.point) and C.ExplainPoint(v) or C.Explain(v)) do GameTooltip:AddLine(line, 1, 1, 1, true) end
+			end
 			GameTooltip:Show()
 		end)
 		row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -572,8 +686,39 @@ function C.Build()
 		if C.view == "plan" then ns.Safe(C.CraftSelected) else ns.Safe(C.CraftRecipe) end
 		refresh()
 	end)
+	-- With the path: what is left of it to buy goes to the auction panel's
+	-- Buy tab (a second click takes it back). Nothing is bought here.
+	f.shop = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	f.shop:SetSize(108, 28)
+	f.shop:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -14, 14)
+	f.shop:SetScript("OnClick", function() ns.Safe(C.ToggleShopping) refresh() end)
+	f.shop:Hide()
 	C.frame = f
 	return f
+end
+
+-- Sends what the rest of the path buys at the auction house to the Buy
+-- tab, or takes it back.
+function C.ToggleShopping()
+	local L, p = ns.Leveling, C.path
+	if not (L and p) then return end
+	if L.Sent() == p.slug then
+		L.ClearBuy()
+		C.status = ns.T("Materiali del percorso tolti dalla scheda Compra.", "The path's materials are off the Buy tab.")
+		return
+	end
+	local n, vendor = L.SendToBuy(p.path, p.slug, p.rows)
+	if n == 0 and #vendor == 0 then
+		C.status = ns.T("Niente da comprare per il resto del percorso.", "Nothing to buy for the rest of the path.")
+		return
+	end
+	local text = string.format(ns.T("%d materiali nella scheda Compra dell'asta.", "%d materials on the auction panel's Buy tab."), n)
+	if #vendor > 0 then
+		local names = {}
+		for k = 1, math.min(3, #vendor) do names[k] = string.format("%d × %s", vendor[k].n, tostring(vendor[k].name)) end
+		text = text .. " " .. ns.T("Dal mercante: ", "From a merchant: ") .. table.concat(names, ", ") .. (#vendor > 3 and "…" or ".")
+	end
+	C.status = text
 end
 
 function C.SetView(view)
@@ -590,6 +735,7 @@ local function show()
 	local f = C.Build()
 	if not f:IsShown() then
 		C.view, C.offset = planned and "plan" or "recipes", 0
+		ns.Windows.Place("craft")
 		f:Show()
 	end
 	refresh()

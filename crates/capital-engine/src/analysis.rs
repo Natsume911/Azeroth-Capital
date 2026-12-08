@@ -200,7 +200,7 @@ pub(crate) fn tr(settings: &Settings, it: &str, en: &str) -> String {
 /// The planner's exclusions in the user's language, one line per reason
 /// instead of one per recipe.
 /// `50s`, `1g 20s`, `35c`: as the game writes amounts.
-fn coins(copper: i64) -> String {
+pub(crate) fn coins(copper: i64) -> String {
     let (g, s, c) = (copper / 10_000, (copper / 100) % 100, copper % 100);
     match (g, s, c) {
         (0, 0, c) => format!("{c}c"),

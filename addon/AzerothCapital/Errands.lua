@@ -26,10 +26,14 @@ end
 
 -- A small panel beside `anchor` (or on the left of the screen when another
 -- addon replaces that window): a title, a few lines, one button.
-local function panel(name, title, onClick)
+local function panel(name, title, onClick, station)
 	local f = CreateFrame("Frame", name, UIParent, "BasicFrameTemplateWithInset")
 	f:SetSize(260, 190)
 	f:SetFrameStrata("HIGH")
+	-- Dragged, it stays where it is put; it closes with its game window.
+	ns.Windows.Attach(f, station, station, function(frame, host)
+		if host then frame:SetPoint("TOPLEFT", host, "TOPRIGHT", 2, 0) else frame:SetPoint("LEFT", UIParent, "LEFT", 20, 60) end
+	end)
 	f:Hide()
 	local t = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	t:SetPoint("TOP", f, "TOP", 0, -6)
@@ -51,15 +55,6 @@ local function panel(name, title, onClick)
 	f.button:SetPoint("BOTTOM", f, "BOTTOM", 0, 14)
 	f.button:SetScript("OnClick", function() ns.Safe(onClick) end)
 	return f
-end
-
-local function place(f, anchor)
-	f:ClearAllPoints()
-	if anchor and anchor.IsShown and anchor:IsShown() then
-		f:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 2, 0)
-	else
-		f:SetPoint("LEFT", UIParent, "LEFT", 20, 60)
-	end
 end
 
 local function setLines(f, lines)
@@ -154,9 +149,9 @@ ns.On("MERCHANT_SHOW", function()
 	E.merchantFrame = E.merchantFrame or panel("AzerothCapitalMerchantPanel", ns.T("Reagenti del piano", "Plan reagents"), function()
 		E.BuyNext()
 		refreshMerchant()
-	end)
+	end, "merchant")
 	E.merchantStatus = ""
-	place(E.merchantFrame, MerchantFrame)
+	ns.Windows.Place("merchant")
 	E.merchantFrame:Show()
 	refreshMerchant()
 end)
@@ -267,9 +262,9 @@ function E.ToggleCollect()
 end
 
 ns.On("MAIL_SHOW", function()
-	E.mailFrame = E.mailFrame or panel("AzerothCapitalMailPanel", ns.T("Posta delle aste", "Auction mail"), E.ToggleCollect)
+	E.mailFrame = E.mailFrame or panel("AzerothCapitalMailPanel", ns.T("Posta delle aste", "Auction mail"), E.ToggleCollect, "mail")
 	E.mailFrame.status:SetText("")
-	place(E.mailFrame, MailFrame)
+	ns.Windows.Place("mail")
 	E.mailFrame:Show()
 	refreshMail()
 end)
@@ -367,9 +362,9 @@ end
 
 ns.On("BANKFRAME_OPENED", function()
 	if #E.BankNeeds() == 0 then return end
-	E.bankFrame = E.bankFrame or panel("AzerothCapitalBankPanel", ns.T("Reagenti dalla banca", "Reagents from the bank"), E.ToggleBank)
+	E.bankFrame = E.bankFrame or panel("AzerothCapitalBankPanel", ns.T("Reagenti dalla banca", "Reagents from the bank"), E.ToggleBank, "bank")
 	E.bankFrame.status:SetText("")
-	place(E.bankFrame, BankFrame)
+	ns.Windows.Place("bank")
 	E.bankFrame:Show()
 	refreshBank()
 end)

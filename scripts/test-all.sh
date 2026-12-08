@@ -16,7 +16,7 @@ LUAC="${LUAC:-luac5.1}"
 echo "==> Addon syntax (Lua 5.1)"
 for f in addon/AzerothCapital/*.lua addon/AzerothCapital/Data/*.lua; do "$LUAC" -p "$f"; done
 echo "==> Addon tests"
-(cd addon/tests && "$LUA" test_addon.lua && "$LUA" test_auction.lua && "$LUA" test_guard.lua && "$LUA" test_crafting.lua && "$LUA" test_recipes.lua)
+(cd addon/tests && "$LUA" test_addon.lua && "$LUA" test_auction.lua && "$LUA" test_guard.lua && "$LUA" test_crafting.lua && "$LUA" test_recipes.lua && "$LUA" test_leveling.lua && "$LUA" test_windows.lua)
 
 echo "==> Contract: addon output = golden file read by the engine tests"
 diff -u fixtures/addon_harness_output.lua addon/tests/out/AzerothCapital.lua

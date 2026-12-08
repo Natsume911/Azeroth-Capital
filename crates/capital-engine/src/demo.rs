@@ -43,6 +43,49 @@ const ITEMS: &[(u32, &str, Quality, f64, f64, i64)] = &[
     (900_011, "Transmuted Emberstone (demo)", Quality::Rare, 41_000.0, 8.0, 2_000),
 ];
 
+/// The demo recipes as the leveling path sees them: thresholds, and a
+/// philter the trainer teaches later.
+fn skill_recipes() -> Vec<capital_core::leveling::SkillRecipe> {
+    let thresholds = [(990_001, 215, 245), (990_002, 245, 290), (990_003, 100, 150), (990_004, 150, 190), (990_005, 275, 285)];
+    let mut out: Vec<capital_core::leveling::SkillRecipe> = recipes()
+        .into_iter()
+        .filter_map(|r| {
+            let (_, yellow, grey) = thresholds.iter().find(|t| t.0 == r.spell_id)?;
+            Some(capital_core::leveling::SkillRecipe {
+                spell_id: r.spell_id,
+                recipe_id: None,
+                name: r.name,
+                profession: r.profession,
+                product_id: r.product_id,
+                yield_min: r.yield_min,
+                yield_max: r.yield_max,
+                reagents: r.reagents,
+                taught_by: Vec::new(),
+                learn: None,
+                yellow: *yellow,
+                grey: *grey,
+                cooldown_secs: r.cooldown_secs,
+            })
+        })
+        .collect();
+    out.push(capital_core::leveling::SkillRecipe {
+        spell_id: 990_006,
+        recipe_id: None,
+        name: "Philter of Dawn (demo)".into(),
+        profession: "alchemy".into(),
+        product_id: 900_005,
+        yield_min: 1,
+        yield_max: 1,
+        reagents: vec![Reagent { item_id: 900_002, quantity: 3 }, Reagent { item_id: 900_003, quantity: 1 }],
+        taught_by: Vec::new(),
+        learn: None,
+        yellow: 285,
+        grey: 320,
+        cooldown_secs: None,
+    });
+    out
+}
+
 fn recipes() -> Vec<Recipe> {
     let r = |spell: u32, name: &str, prof: &str, product: u32, reagents: &[(u32, u32)], cd: Option<u32>| Recipe {
         spell_id: spell,
@@ -97,6 +140,7 @@ impl Engine {
         let mut db = self.db();
         db.upsert_items(&items, now)?;
         db.replace_recipes("demo", &recipes(), now)?;
+        db.replace_skill_recipes(&skill_recipes(), now)?;
 
         let hours = 21 * 24;
         let start = (now - hours * 3_600).div_euclid(3_600) * 3_600;

@@ -160,6 +160,10 @@ Prices come from your last scan when it is newer than the app's data, else from 
 
 **Level up**: the recipes that still give skill, by what one skill point costs at today's prices, the cheapest first, each in the colour the game's list gives it. For one craft: the reagents, less what the product brings back, divided by the points the craft is expected to give. An orange recipe gives a point at every craft; the game does not say where in its range a yellow or green recipe stands, so they count as 3 points in 4 crafts and 1 in 4 (marked as estimates). The product counts at its auction price, net of the cut, only when the app's data says it sells at least once a day; otherwise at what a merchant pays, so the figure is what the point costs for sure (the tooltip shows both). A recipe that pays for itself reads *at a profit*. The status line shows your skill and the cheapest point right now, and says when you are at the cap and need the trainer. It tells the next step with the recipes you know; it does not plan the recipes still to learn.
 
+**The path to 300.** When the desktop app (or the Windows companion) has sent one, *Level up* shows the whole way from your skill to 300 instead: one row for each stretch (*120–135 Recipe name ×18 · 2g 91s*: the skills, the crafts left from where you stand, what is left of its net cost), in the colour the recipe has at your skill, and a row for each rank to learn where your skill meets its cap, with where to learn it for your faction. Hover a row for the sum and the sentences behind it. The first row switches to the recipes of right now and back. **Shopping** sends what the rest of the path buys at the auction house to the auction panel's Buy tab (a second click takes it back); the big button crafts one of the current step's recipe, one craft per click.
+
+The app works the path out at your house's prices: it follows each recipe's thresholds (the game's data), takes what you have first, buys a recipe only where it saves more than it costs, and stops where your level does not allow the next rank. Three things in it are not the game's own data, and it says so where they appear: the crafts between yellow and grey are *expected* by the original game's rule (the addon counts your own yellow and green crafts and says how they compare); the skill at which a trainer teaches a recipe is an estimate until the game's files or a trainer's window say otherwise; where ranks are learned is what Forever guides report.
+
 The panel only uses prices from the **same house** you are at: if you exported Alliance data and you are in Booty Bay (Blackwater), it refuses and asks you to export for that house.
 
 ### Vendor, mail and bank
@@ -172,12 +176,17 @@ Three helpers appear next to the game's windows, only when they are needed. Each
 
 **Notices**: at login, if the app has flagged undercut auctions, an alert appears in the centre of the screen with a short sound, and the list is printed in chat (`/ac notices` to see it again). When you open the auction house, the panel opens on the tab that has something to do.
 
+## Windows
+
+Every panel of the addon is a window you can move: drag it by its title bar (or any empty part) and it stays there, also after a reload. Each panel that opens with a game window (auction house, profession, mail, merchant, bank) closes with it: when the game says the visit is over, when the game's window is no longer on screen, or when you are no longer at that NPC, whichever comes first. `/ac windows` puts every window back where it opens by default. The *Next step* panel and the terminal stay until you close them (`/ac hud`, `/ac`).
+
 ## Commands
 
 | Command | Effect |
 |---|---|
 | `/ac` | the terminal on/off |
 | `/ac help` | help |
+| `/ac windows` | puts every window you moved back in its place |
 | `/ac sync` | save and reload to exchange data with the app: once to send, once more (the addon says when) to receive |
 | `/ac scan` | full scan of the auction house you stand at (one about every 15 minutes) |
 | `/ac autoscan` | automatic scan when opening the auction house on/off |
@@ -260,10 +269,10 @@ API for other addons: `AzerothCapitalAPI.GetPrice(itemID)` → `minBuyout, marke
 ## Tests
 
 ```bash
-cd addon/tests && lua5.1 test_addon.lua && lua5.1 test_auction.lua && lua5.1 test_guard.lua && lua5.1 test_crafting.lua && lua5.1 test_recipes.lua
+cd addon/tests && lua5.1 test_addon.lua && lua5.1 test_auction.lua && lua5.1 test_guard.lua && lua5.1 test_crafting.lua && lua5.1 test_recipes.lua && lua5.1 test_leveling.lua && lua5.1 test_windows.lua
 ```
 
-The suite simulates the client APIs (bags, bank, professions, mail, auctions, map, tooltips, TomTom, and auction house search, purchase, posting and cancelling) and checks about 400 behaviours. The simulator fails any restricted call made outside a click, as well as a second call within the same click. It also writes `out/AzerothCapital.lua` in the game's format; that file must match `fixtures/addon_harness_output.lua`, which the Rust engine reads in its tests. `test_appdata.lua` loads an `AppData.lua` generated by the engine into an empty Lua environment.
+The suite simulates the client APIs (bags, bank, professions, mail, auctions, map, tooltips, TomTom, and auction house search, purchase, posting and cancelling) and checks about 660 behaviours. The simulator fails any restricted call made outside a click, as well as a second call within the same click. It also writes `out/AzerothCapital.lua` in the game's format; that file must match `fixtures/addon_harness_output.lua`, which the Rust engine reads in its tests. `test_appdata.lua` loads an `AppData.lua` generated by the engine into an empty Lua environment.
 
 ## Blizzard policy
 

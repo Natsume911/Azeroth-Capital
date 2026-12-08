@@ -117,7 +117,12 @@ function UI.Build()
 	local parent = AuctionHouseFrame or UIParent
 	local f = CreateFrame("Frame", "AzerothCapitalAuctionPanel", parent, "BasicFrameTemplateWithInset")
 	f:SetSize(330, 446)
-	f:SetPoint("TOPLEFT", parent, "TOPRIGHT", 2, 0)
+	-- Beside the auction window; on the screen when another addon shows
+	-- its own instead. Dragged, it stays where it is put.
+	ns.Windows.Attach(f, "auction", "auction", function(frame, host)
+		if host then frame:SetPoint("TOPLEFT", host, "TOPRIGHT", 2, 0) else frame:SetPoint("RIGHT", UIParent, "RIGHT", -40, 0) end
+	end)
+	ns.Windows.Place("auction")
 	f:Hide()
 	local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	title:SetPoint("TOP", f, "TOP", 0, -6)
@@ -213,6 +218,7 @@ end
 function UI.Show()
 	if not UI.Enabled() then return end
 	local f = UI.Build()
+	ns.Windows.Place("auction")
 	f:Show()
 	UI.SetMode(preferredMode())
 end

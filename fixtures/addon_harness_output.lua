@@ -1,5 +1,5 @@
 AzerothCapitalDB = {
-	["addon"] = "0.4.0",
+	["addon"] = "0.5.0",
 	["characters"] = {
 		["Player-1403-0A1B2C3D"] = {
 			["auctions"] = {
@@ -473,8 +473,12 @@ AzerothCapitalDB = {
 			[1] = "owned #118: quantity 5, buyoutAmount 4500",
 			[2] = "purchases from any window: tracked",
 			[3] = "seller's guard: on, no sell window met yet (open the auction house)",
-			[4] = "client 1.60.1 (71309), interface 16001",
-			[5] = "locale itIT",
+			[4] = "game windows: auction AuctionHouseFrame, bank ?, craft ProfessionsFrame, mail ?, merchant ?; visit state not readable",
+			[5] = "panel auction: closed, beside AuctionHouseFrame, game window AuctionHouseFrame",
+			[6] = "panel craft: open, beside ProfessionsFrame, game window ProfessionsFrame",
+			[7] = "panel mail: closed, on screen, game window not on screen",
+			[8] = "client 1.60.1 (71309), interface 16001",
+			[9] = "locale itIT",
 		},
 		["ok"] = 14,
 		["r"] = {
@@ -537,12 +541,14 @@ AzerothCapitalDB = {
 			},
 		},
 		["total"] = 14,
-		["v"] = "0.4.0",
+		["v"] = "0.5.0",
 	},
 	["settings"] = {
 		["alertSound"] = true,
 		["craftPanel"] = true,
 		["ruleset"] = "auto",
 		["tooltip"] = true,
+		["windows"] = {
+		},
 	},
 }

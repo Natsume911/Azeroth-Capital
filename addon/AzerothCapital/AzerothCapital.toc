@@ -3,7 +3,7 @@
 ## Notes: Gold-making companion for WoW Forever: market prices and gear upgrade points in tooltips, Auctionator shopping lists from your crafting plan, buy/craft/sell queues, mail and bank helpers. Pairs with the free Azeroth Capital desktop app. Every auction action is one click of yours.
 ## Notes-itIT: Compagno per fare oro su WoW Forever: prezzi e punti degli equipaggiamenti nei tooltip, liste di Auctionator dal piano di crafting, code per comprare, creare e vendere, aiuti per posta e banca. Si abbina all'app desktop gratuita Azeroth Capital. Ogni azione d'asta è un tuo clic.
 ## Author: Natsume911
-## Version: 0.4.0
+## Version: 0.5.0
 ## SavedVariables: AzerothCapitalDB
 ## IconTexture: Interface\AddOns\AzerothCapital\Media\Logo
 ## OptionalDeps: TomTom, Auctionator
@@ -14,6 +14,7 @@
 
 Data\AppData.lua
 Core.lua
+Windows.lua
 Capture.lua
 Character.lua
 Merchant.lua
@@ -25,6 +26,7 @@ Auctionator.lua
 Scan.lua
 Guard.lua
 Crafting.lua
+Leveling.lua
 RecipeItems.lua
 Errands.lua
 Session.lua

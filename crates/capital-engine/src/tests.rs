@@ -781,3 +781,41 @@ fn event_notes_only_for_items_on_sale() {
     // The fictional demo market sells none of the watched items.
     assert!(e.event_notes(&market, 1_796_644_800).unwrap().is_empty());
 }
+
+#[test]
+fn the_path_of_a_profession_in_words_and_in_the_addons_file() {
+    let (e, m) = demo();
+    // The demo character: Alchemy 210 of 225, level 42, Alliance.
+    let v = e.leveling(&m, None, "Alchimia", None).unwrap().expect("a path");
+    assert_eq!((v.profession.as_str(), v.skill, v.cap, v.to, v.target), ("alchemy", 210, 225, 300, 300));
+    assert!(v.stop.is_empty(), "{}", v.stop);
+    let crafts: Vec<&crate::LevelingStep> = v.steps.iter().filter(|s| s.kind == "craft").collect();
+    assert_eq!(crafts.first().map(|s| s.from), Some(210));
+    assert_eq!(crafts.last().map(|s| s.to), Some(300));
+    assert!(crafts.windows(2).all(|w| w[0].to == w[1].from), "the steps follow each other");
+    assert_eq!(v.crafts, crafts.iter().map(|s| s.crafts).sum::<u64>());
+    assert_eq!(v.net, v.cost_materials + v.cost_recipes - v.recovered);
+    // The rank comes where the cap is, with where an Alliance character learns it.
+    let rank = v.steps.iter().find(|s| s.kind == "rank").expect("the artisan rank");
+    assert_eq!((rank.rank.as_str(), rank.from, rank.to, rank.level, rank.how.as_str(), rank.basis.as_str()), ("artisan", 225, 300, 35, "trainer", "guides"));
+    assert!(rank.places.iter().all(|p| p.faction != "horde") && rank.places.iter().any(|p| p.npc == "Kylanna Windwhisper"), "{:?}", rank.places);
+    assert!(rank.lines.iter().any(|l| l.contains("Feralas")), "{:?}", rank.lines);
+    // The bags come first: the first step takes the herbs the character has.
+    assert!(crafts[0].reagents.iter().any(|r| r.have > 0), "{:?}", crafts[0].reagents);
+    assert!(crafts[0].lines.iter().any(|l| l.contains("li hai") || l.contains("you have")), "{:?}", crafts[0].lines);
+    // A trainer's recipe not seen at a trainer is said to be an estimate.
+    let philter = crafts.iter().find(|s| s.title.starts_with("Philter")).expect("the philter");
+    assert_eq!(philter.learn, "trainer_estimated");
+    assert!(v.notes.iter().any(|n| n.contains("stimata") || n.contains("estimated")), "{:?}", v.notes);
+    // Every profession the character has and has not finished.
+    let all = e.leveling_paths(&m, None).unwrap();
+    assert_eq!(all.iter().map(|p| p.profession.as_str()).collect::<Vec<_>>(), vec!["alchemy"], "herbalism has no recipes to level with");
+    // Anyone's path from nothing: the first rank is part of it.
+    let fresh = e.leveling(&m, None, "alchemy", Some(0)).unwrap().expect("a path");
+    assert!(fresh.character.is_empty() && fresh.steps.first().is_some_and(|s| s.kind == "rank" && s.rank == "apprentice"), "{:?}", fresh.steps.first());
+    assert!(e.leveling(&m, None, "herbalism", None).unwrap().is_none());
+    // The addon's file carries the path of each character.
+    let lua = crate::addon_data::render(&e.addon_payload(&m, None, &[], NOW).unwrap());
+    assert!(lua.contains("leveling = {") && lua.contains("[\"alchemy\"] = { name = "), "{}", &lua[..lua.len().min(400)]);
+    assert!(lua.contains("k = \"r\", rank = \"artisan\"") && lua.contains("k = \"c\", id = 990002"));
+}

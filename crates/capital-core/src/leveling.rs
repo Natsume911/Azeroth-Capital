@@ -1,0 +1,1201 @@
+//! Leveling a profession: the cheapest way from a skill to a target at
+//! today's prices.
+//!
+//! What the path rests on, and how sure each part is:
+//!
+//! * **Thresholds** (game data). Every recipe has the skill at which it
+//!   turns yellow and the skill at which it turns grey. Below yellow it is
+//!   orange and every craft gives a point; from grey on it gives none.
+//! * **The chance in between** (a rule of the original game, not measured
+//!   on Forever). Between yellow and grey the chance of a point falls in a
+//!   straight line, `(grey − skill) / (grey − yellow)`: players worked it
+//!   out on the original game and Blizzard never published it. The addon
+//!   counts the player's own crafts, so the figure can be checked.
+//! * **When a recipe can be learned.** An item that teaches a recipe states
+//!   the skill it needs (game data). The game's files do not say at which
+//!   skill a trainer teaches one: that comes from a trainer's window once
+//!   the player has opened it ([`TrainerFact`]), and until then from an
+//!   estimate ([`LevelingParams::trainer_lead`] points before yellow),
+//!   marked as such.
+//! * **Ranks.** A profession is capped by its rank; the next rank needs a
+//!   character level. The path stops where the level does not allow more.
+//!
+//! The path is found in two passes. The first is a dynamic programme over
+//! skill points with constant prices per craft: `best[s]` is the least net
+//! cost to reach `s`, and a stretch on one recipe costs its recipe (when it
+//! has to be bought) plus its net cost per craft times the crafts the
+//! stretch is expected to take. A recipe that has to be bought is therefore
+//! used only where it saves more than it costs. The second pass walks the
+//! chosen stretches in order with real quantities: it takes what the
+//! character already has, then what earlier steps made, buys the rest up
+//! the order book, and sells what is left where it nets more (the auction
+//! house for as many as it will take, a merchant for the others).
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use serde::{Deserialize, Serialize};
+
+use crate::money::Copper;
+use crate::pricing::{PriceBook, PriceSource};
+use crate::recipe::Reagent;
+use crate::ItemId;
+
+/// The highest skill of a profession.
+pub const MAX_SKILL: u32 = 300;
+
+/// A recipe as the leveling path sees it. Unlike [`crate::recipe::Recipe`]
+/// it may make no item (an enchantment) and carries the skill thresholds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SkillRecipe {
+    /// The spell the client casts (the id a character's known recipes carry).
+    pub spell_id: u32,
+    /// The Web API's recipe id, when it differs.
+    #[serde(default)]
+    pub recipe_id: Option<u32>,
+    pub name: String,
+    /// Lowercase profession slug.
+    pub profession: String,
+    /// 0 when the craft makes no item.
+    #[serde(default)]
+    pub product_id: ItemId,
+    pub yield_min: u32,
+    pub yield_max: u32,
+    pub reagents: Vec<Reagent>,
+    /// The items that teach it; empty when a trainer does.
+    #[serde(default)]
+    pub taught_by: Vec<ItemId>,
+    /// The skill its recipe item needs. `None` for a trainer's recipe.
+    #[serde(default)]
+    pub learn: Option<u32>,
+    pub yellow: u32,
+    pub grey: u32,
+    #[serde(default)]
+    pub cooldown_secs: Option<u32>,
+}
+
+impl SkillRecipe {
+    pub fn expected_yield(&self) -> f64 {
+        let lo = self.yield_min.max(1) as f64;
+        let hi = self.yield_max.max(self.yield_min).max(1) as f64;
+        (lo + hi) / 2.0
+    }
+
+    /// Whether a character knows it: `spells` are the ids the client
+    /// reports, `recipes` the Web API's (a Battle.net profile). The two
+    /// number the same crafts differently and overlap, so each is matched
+    /// against its own.
+    pub fn is_known_by(&self, spells: &HashSet<u32>, recipes: &HashSet<u32>) -> bool {
+        spells.contains(&self.spell_id) || recipes.contains(&self.recipe_id.unwrap_or(self.spell_id))
+    }
+}
+
+/// The colour the game gives a recipe at a skill.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Colour {
+    Orange,
+    Yellow,
+    Green,
+    Grey,
+}
+
+/// The colour of a recipe with these thresholds at `skill`. Green starts
+/// halfway between yellow and grey.
+pub fn colour(yellow: u32, grey: u32, skill: u32) -> Colour {
+    if skill >= grey {
+        Colour::Grey
+    } else if skill < yellow {
+        Colour::Orange
+    } else if skill < yellow + (grey - yellow) / 2 {
+        Colour::Yellow
+    } else {
+        Colour::Green
+    }
+}
+
+/// The chance that a craft at `skill` gives a skill point. `bonus` is added
+/// as a share of the chance (0.2 = one fifth more), for perks that raise
+/// it; an orange recipe stays at 1.
+pub fn chance(yellow: u32, grey: u32, skill: u32, bonus: f64) -> f64 {
+    if skill >= grey {
+        0.0
+    } else if skill < yellow {
+        1.0
+    } else {
+        (((grey - skill) as f64 / (grey - yellow) as f64) * (1.0 + bonus.max(0.0))).min(1.0)
+    }
+}
+
+/// The crafts expected to go from `from` to `to` on one recipe (infinite
+/// when the recipe turns grey on the way).
+pub fn expected_crafts(yellow: u32, grey: u32, from: u32, to: u32, bonus: f64) -> f64 {
+    (from..to).map(|s| 1.0 / chance(yellow, grey, s, bonus)).sum()
+}
+
+/// A rank of a profession: it caps the skill at `cap`, can be learned from
+/// `from_skill` and needs the character at `level`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Rank {
+    /// `apprentice`, `journeyman`, `expert`, `artisan`.
+    pub key: String,
+    pub cap: u32,
+    pub from_skill: u32,
+    pub level: u32,
+}
+
+/// What a trainer's window said about a recipe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrainerFact {
+    /// The skill the trainer asks for.
+    pub skill: u32,
+    #[serde(default)]
+    pub cost: Option<Copper>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LevelingParams {
+    pub target: u32,
+    /// How many points before yellow a trainer's recipe is taken to be
+    /// learnable when no trainer's window has been seen. The engine takes
+    /// it from the profession's own recipe items (a low quartile of their
+    /// lead), so the estimate errs on the late side.
+    pub trainer_lead: u32,
+    /// Share of a product's daily sales counted as the player's.
+    pub share: f64,
+    /// Days over which the products are sold.
+    pub sale_days: f64,
+    /// A product selling less than this a day goes to the merchant.
+    pub min_sold_per_day: f64,
+    /// What a craft's time is counted as, in copper: without it the path
+    /// would take a hundred green crafts to save a few coppers.
+    pub craft_effort: f64,
+    /// What a change of recipe is counted as, in copper (new materials to
+    /// buy, other products to sell): without it the path would hop between
+    /// recipes for two crafts each.
+    pub step_effort: f64,
+    /// Recipes with a longer cooldown are left out.
+    pub max_cooldown_secs: u32,
+    /// Added share of the skill-up chance (the Working Overtime perk).
+    pub chance_bonus: f64,
+}
+
+impl Default for LevelingParams {
+    fn default() -> Self {
+        LevelingParams { target: MAX_SKILL, trainer_lead: 5, share: 0.10, sale_days: 7.0, min_sold_per_day: 2.0, craft_effort: 50.0, step_effort: 1_000.0, max_cooldown_secs: 600, chance_bonus: 0.0 }
+    }
+}
+
+pub struct LevelingInput<'a> {
+    pub profession: &'a str,
+    /// Current skill (0 when the profession is not learned yet).
+    pub skill: u32,
+    /// The cap of the rank the character has (0 when not learned).
+    pub cap: u32,
+    pub level: u32,
+    pub recipes: &'a [SkillRecipe],
+    /// Known recipes by the client's spell id.
+    pub known: &'a HashSet<u32>,
+    /// Known recipes by the Web API's recipe id (a Battle.net profile).
+    pub known_recipes: &'a HashSet<u32>,
+    /// Ranks in any order.
+    pub ranks: &'a [Rank],
+    /// Recipes seen in a trainer's window, by spell id.
+    pub trainer: &'a HashMap<u32, TrainerFact>,
+    /// Units the character already has, by item.
+    pub stock: &'a HashMap<ItemId, u64>,
+}
+
+/// How a recipe of the path is obtained.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RecipeSource {
+    Known,
+    /// From a trainer at `skill`; `estimated` when no trainer's window told.
+    Trainer { skill: u32, estimated: bool, cost: Option<Copper> },
+    /// From an item, bought from a merchant or at the auction house.
+    Item { item_id: ItemId, price: Copper, vendor: bool },
+}
+
+/// Where a reagent of a step comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReagentSource {
+    Auction,
+    Vendor,
+    /// Made with another recipe of the profession (`StepReagent::made_with`).
+    Craft,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StepReagent {
+    pub item_id: ItemId,
+    /// Units one craft takes (0 for the materials of a reagent made on the
+    /// way, listed after it with `via`).
+    pub per_craft: u32,
+    pub quantity: u64,
+    /// Taken from what the character has or from an earlier step.
+    pub have: u64,
+    pub buy: u64,
+    /// Units the house does not list right now, of those to buy.
+    pub short: u64,
+    pub cost: Copper,
+    pub source: ReagentSource,
+    /// The recipe the reagent is made with, when it is made on the way.
+    #[serde(default)]
+    pub made_with: Option<u32>,
+    /// The reagent this material is for, when it is not the step's own.
+    #[serde(default)]
+    pub via: Option<ItemId>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CraftStep {
+    pub spell_id: u32,
+    pub name: String,
+    pub from: u32,
+    pub to: u32,
+    pub yellow: u32,
+    pub grey: u32,
+    pub expected_crafts: f64,
+    /// `expected_crafts` rounded up: what the shopping list counts.
+    pub crafts: u64,
+    pub source: RecipeSource,
+    /// What learning the recipe costs when it is known (0 otherwise).
+    pub recipe_cost: Copper,
+    pub reagents: Vec<StepReagent>,
+    /// What the materials cost (what is bought, at the house's prices).
+    pub cost: Copper,
+    pub product_id: ItemId,
+    pub made: u64,
+    /// Units a later step uses.
+    pub kept: u64,
+    pub to_auction: u64,
+    pub to_vendor: u64,
+    pub recovered: Copper,
+}
+
+impl CraftStep {
+    pub fn net(&self) -> Copper {
+        self.cost + self.recipe_cost - self.recovered
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RankStep {
+    pub rank: Rank,
+    /// The skill at which the path needs it (the cap of the rank before).
+    pub at: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "step", rename_all = "snake_case")]
+pub enum Step {
+    Craft(CraftStep),
+    Rank(RankStep),
+}
+
+/// Why the path ends before the target.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "why", rename_all = "snake_case")]
+pub enum Stop {
+    /// The next rank needs a higher character level.
+    Level { rank: String, needs: u32, have: u32, cap: u32 },
+    /// No recipe that can be learned and priced gives points at `skill`.
+    NoRecipe { skill: u32 },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ShoppingItem {
+    pub item_id: ItemId,
+    pub quantity: u64,
+    /// Units the house does not list right now.
+    pub short: u64,
+    pub total: Copper,
+    pub vendor: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LevelingPlan {
+    pub profession: String,
+    pub from: u32,
+    /// Where the path arrives (the target, or where it stops).
+    pub to: u32,
+    pub target: u32,
+    pub steps: Vec<Step>,
+    /// Everything to buy for the whole path, materials only.
+    pub shopping: Vec<ShoppingItem>,
+    pub cost_materials: Copper,
+    pub cost_recipes: Copper,
+    pub recovered: Copper,
+    pub crafts: u64,
+    pub stop: Option<Stop>,
+    /// Steps whose recipe comes from a trainer at an estimated skill.
+    pub estimated: u32,
+    pub trainer_lead: u32,
+}
+
+impl LevelingPlan {
+    pub fn net(&self) -> Copper {
+        self.cost_materials + self.cost_recipes - self.recovered
+    }
+}
+
+/// Numbers of crafts at which a recipe's materials are priced for the first
+/// pass (the cost in between is read off the line through them): buying
+/// more walks up the order book.
+const GRID: [u64; 10] = [1, 2, 5, 10, 20, 40, 80, 160, 320, 640];
+
+/// A recipe ready for the first pass.
+struct Candidate<'a> {
+    recipe: &'a SkillRecipe,
+    /// First skill at which it can be used.
+    avail: u32,
+    source: RecipeSource,
+    fixed: f64,
+    /// What the materials of `GRID[i]` crafts cost.
+    curve: Vec<f64>,
+    /// What a unit of the product brings at a merchant and at the auction
+    /// house, how many the house takes, and the units a craft makes.
+    vendor: f64,
+    auction: f64,
+    cap: f64,
+    per: f64,
+    effort: f64,
+}
+
+impl Candidate<'_> {
+    /// What the first `n` crafts of the recipe cost net of what their
+    /// products bring: the house takes `cap` units at its price, a merchant
+    /// the others. Selling to a merchant never counts for more than the
+    /// materials cost (a price that says otherwise is a wrong price, not a
+    /// way to make gold). Each craft also counts for its time.
+    ///
+    /// A stretch of the path is priced as the difference of this between
+    /// its two ends, counting crafts from the first skill the recipe can be
+    /// used at: so the house's appetite and the cheap end of the order book
+    /// are there once, for the first crafts, and leaving a recipe to come
+    /// back to it later wins nothing.
+    fn net(&self, n: f64) -> f64 {
+        let materials = match GRID.iter().position(|g| *g as f64 >= n) {
+            Some(0) => self.curve[0] * n,
+            Some(i) => {
+                let (lo, hi) = (GRID[i - 1] as f64, GRID[i] as f64);
+                self.curve[i - 1] + (self.curve[i] - self.curve[i - 1]) * (n - lo) / (hi - lo)
+            }
+            None => self.curve[GRID.len() - 1] * n / GRID[GRID.len() - 1] as f64,
+        };
+        let units = self.per * n;
+        (materials - units * self.vendor).max(0.0) - (self.auction - self.vendor).max(0.0) * self.cap.min(units) + self.effort * n
+    }
+}
+
+struct Pricer<'a> {
+    book: &'a PriceBook,
+    params: &'a LevelingParams,
+    /// Recipes of the profession by the item they make.
+    makers: HashMap<ItemId, Vec<&'a SkillRecipe>>,
+    /// First skill at which each recipe can be used (missing: never).
+    avail: HashMap<u32, u32>,
+}
+
+impl<'a> Pricer<'a> {
+    fn usable(&self, r: &SkillRecipe) -> bool {
+        r.cooldown_secs.unwrap_or(0) <= self.params.max_cooldown_secs && !r.reagents.is_empty()
+    }
+
+    /// What `n` units cost, whether a merchant sells them, and how many of
+    /// them the house does not list right now (those are counted at the
+    /// dearest price listed: they will not cost less). `None` when the item
+    /// has no price at all.
+    fn buy_total(&self, item: ItemId, n: u64) -> Option<(Copper, bool, u64)> {
+        if n == 0 {
+            return Some((0, false, 0));
+        }
+        if let Some(a) = self.book.acquire(item, n) {
+            return Some((a.total, a.source == PriceSource::Vendor, 0));
+        }
+        let q = self.book.quote(item)?;
+        let last = q.depth.last().map(|l| l.price).unwrap_or(0).max(q.min_buyout).max(q.market_value);
+        if last <= 0 {
+            return None;
+        }
+        let listed = q.quantity.min(n);
+        let known = if listed == 0 { 0 } else { self.book.acquire(item, listed).map(|a| a.total).unwrap_or(last * listed as Copper) };
+        Some((known + last * (n - listed) as Copper, false, n - listed))
+    }
+
+    /// Price of one unit when buying `batch`.
+    fn buy_unit(&self, item: ItemId, batch: u64) -> Option<f64> {
+        let batch = batch.max(1);
+        self.buy_total(item, batch).map(|(total, _, _)| total as f64 / batch as f64)
+    }
+
+    /// The recipe to make `item` with at skill `at`, when making it costs
+    /// less than buying it (or it cannot be bought), and the cost per unit.
+    fn make_unit(&self, item: ItemId, at: u32, batch: u64, depth: u8, user: u32) -> Option<(f64, &'a SkillRecipe)> {
+        if depth == 0 {
+            return None;
+        }
+        let mut best: Option<(f64, &'a SkillRecipe)> = None;
+        for q in self.makers.get(&item).into_iter().flatten().copied() {
+            if q.spell_id == user || !self.usable(q) || self.avail.get(&q.spell_id).map_or(true, |a| *a > at) {
+                continue;
+            }
+            let per = q.expected_yield();
+            let crafts = (batch as f64 / per).ceil().max(1.0);
+            let mut total = 0.0;
+            let mut ok = true;
+            for g in &q.reagents {
+                match self.unit(g.item_id, at, (crafts as u64).saturating_mul(g.quantity as u64), depth - 1, q.spell_id) {
+                    Some((u, _)) => total += u * g.quantity as f64,
+                    None => {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if ok {
+                let unit = total / per;
+                if best.as_ref().map_or(true, |b| unit < b.0) {
+                    best = Some((unit, q));
+                }
+            }
+        }
+        best
+    }
+
+    /// The cheapest way to have one unit of `item` at skill `at`: its cost,
+    /// and the recipe when that way is making it.
+    fn unit(&self, item: ItemId, at: u32, batch: u64, depth: u8, user: u32) -> Option<(f64, Option<&'a SkillRecipe>)> {
+        let buy = self.buy_unit(item, batch);
+        let make = self.make_unit(item, at, batch, depth, user);
+        match (buy, make) {
+            (Some(b), Some((m, q))) if m < b => Some((m, Some(q))),
+            (Some(b), _) => Some((b, None)),
+            (None, Some((m, q))) => Some((m, Some(q))),
+            (None, None) => None,
+        }
+    }
+
+    /// What one unit of a product brings at a merchant and at the auction
+    /// house (net of the cut), and how many units the house takes.
+    fn outlets(&self, item: ItemId) -> (Copper, Copper, u64) {
+        if item == 0 {
+            return (0, 0, 0);
+        }
+        let info = self.book.item(item);
+        let vendor = info.and_then(|i| i.vendor_sell).unwrap_or(0).max(0);
+        let tradeable = info.and_then(|i| i.binding).map_or(true, |b| b.tradeable());
+        let sold = self.book.sold_per_day(item).unwrap_or(0.0);
+        let net = self.book.net_sell_price(item).unwrap_or(0);
+        if !tradeable || sold < self.params.min_sold_per_day || net <= vendor {
+            return (vendor, 0, 0);
+        }
+        let cap = (sold * self.params.share * self.params.sale_days).floor().max(1.0) as u64;
+        (vendor, net, cap)
+    }
+}
+
+/// Depth of reagents made on the way (a bolt from cloth; not a bolt from
+/// cloth from something else again).
+const MAKE_DEPTH: u8 = 2;
+
+/// The cheapest path for `input` at the prices of `book`.
+pub fn plan(book: &PriceBook, input: &LevelingInput, params: &LevelingParams) -> LevelingPlan {
+    let target = params.target.min(MAX_SKILL);
+    let from = input.skill.max(1).min(target);
+    let mut out = LevelingPlan {
+        profession: input.profession.to_string(),
+        from,
+        to: from,
+        target,
+        steps: Vec::new(),
+        shopping: Vec::new(),
+        cost_materials: 0,
+        cost_recipes: 0,
+        recovered: 0,
+        crafts: 0,
+        stop: None,
+        estimated: 0,
+        trainer_lead: params.trainer_lead,
+    };
+
+    // ------------------------------------------------------------- ranks
+    let mut ranks: Vec<&Rank> = input.ranks.iter().collect();
+    ranks.sort_by_key(|r| r.cap);
+    let mut reach = if ranks.is_empty() { target } else { input.cap };
+    let mut to_learn: Vec<(&Rank, u32)> = Vec::new(); // the rank and the cap before it
+    for rank in ranks.iter().filter(|r| r.cap > input.cap) {
+        if reach >= target {
+            break;
+        }
+        if input.level < rank.level {
+            out.stop = Some(Stop::Level { rank: rank.key.clone(), needs: rank.level, have: input.level, cap: reach });
+            break;
+        }
+        to_learn.push((rank, reach));
+        reach = rank.cap;
+    }
+    let goal = target.min(reach.max(from));
+
+    // ----------------------------------------------------------- recipes
+    let recipes: Vec<&SkillRecipe> = input.recipes.iter().filter(|r| r.profession == input.profession && r.grey > 0).collect();
+    let mut sources: HashMap<u32, (u32, RecipeSource, f64)> = HashMap::new();
+    for r in &recipes {
+        let entry = if r.is_known_by(input.known, input.known_recipes) {
+            Some((0, RecipeSource::Known, 0.0))
+        } else if let Some(fact) = input.trainer.get(&r.spell_id) {
+            Some((fact.skill, RecipeSource::Trainer { skill: fact.skill, estimated: false, cost: fact.cost }, fact.cost.unwrap_or(0) as f64))
+        } else if r.taught_by.is_empty() {
+            let skill = r.yellow.saturating_sub(params.trainer_lead).max(1);
+            Some((skill, RecipeSource::Trainer { skill, estimated: true, cost: None }, 0.0))
+        } else {
+            // The cheapest of the items that teach it and can be bought.
+            r.taught_by
+                .iter()
+                .filter_map(|item| book.acquire(*item, 1).map(|a| (*item, a.total, a.source == PriceSource::Vendor)))
+                .min_by_key(|(_, price, _)| *price)
+                .map(|(item_id, price, vendor)| (r.learn.unwrap_or_else(|| r.yellow.saturating_sub(params.trainer_lead)).max(1), RecipeSource::Item { item_id, price, vendor }, price as f64))
+        };
+        if let Some(e) = entry {
+            sources.insert(r.spell_id, e);
+        }
+    }
+    let mut makers: HashMap<ItemId, Vec<&SkillRecipe>> = HashMap::new();
+    for r in recipes.iter().filter(|r| r.product_id > 0) {
+        makers.entry(r.product_id).or_default().push(r);
+    }
+    let pricer = Pricer { book, params, makers, avail: sources.iter().map(|(id, s)| (*id, s.0)).collect() };
+
+    let span = (goal - from) as usize;
+    let mut options: Vec<Candidate> = Vec::new();
+    for r in &recipes {
+        let Some((avail, source, fixed)) = sources.get(&r.spell_id).cloned() else { continue };
+        if !pricer.usable(r) || avail >= goal || r.grey <= from.max(avail) {
+            continue;
+        }
+        let at = avail.max(from);
+        let mut curve = Vec::with_capacity(GRID.len());
+        for n in GRID {
+            let mut cost = Some(0.0);
+            for g in &r.reagents {
+                let units = n * g.quantity as u64;
+                cost = cost.zip(pricer.unit(g.item_id, at, units, MAKE_DEPTH, r.spell_id)).map(|(c, (unit, _))| c + unit * units as f64);
+            }
+            match cost {
+                Some(c) => curve.push(c),
+                None => break,
+            }
+        }
+        if curve.len() < GRID.len() {
+            continue; // a material has no price
+        }
+        let (vendor, auction, cap) = pricer.outlets(r.product_id);
+        options.push(Candidate { recipe: r, avail: at, source, fixed, curve, vendor: vendor as f64, auction: auction as f64, cap: cap as f64, per: r.expected_yield(), effort: params.craft_effort.max(0.01) });
+    }
+
+    // -------------------------------------------- first pass: the stretches
+    // best[i]: least cost to stand at the i-th skill of the path. A stretch
+    // on a recipe from a to b costs the recipe (when it has to be bought)
+    // plus net(crafts up to b) − net(crafts up to a), crafts counted from
+    // the first skill the recipe can be used at: so the best start for each
+    // recipe is a running minimum, and the whole pass is one sweep.
+    let mut best = vec![f64::INFINITY; span + 1];
+    let mut via: Vec<Option<(usize, usize)>> = vec![None; span + 1]; // (candidate, index it starts at)
+    best[0] = 0.0;
+    struct Run {
+        /// Least of `best[start] − net(crafts up to start)` so far.
+        start: f64,
+        start_at: usize,
+        /// Crafts expected from the recipe's first usable skill to here.
+        crafts: f64,
+    }
+    let mut runs: Vec<Run> = options.iter().map(|_| Run { start: f64::INFINITY, start_at: 0, crafts: 0.0 }).collect();
+    for i in 0..span {
+        let s = from + i as u32;
+        for (k, o) in options.iter().enumerate() {
+            if o.avail > s || o.recipe.grey <= s {
+                continue;
+            }
+            let run = &mut runs[k];
+            let so_far = o.net(run.crafts);
+            if best[i].is_finite() && best[i] - so_far < run.start {
+                run.start = best[i] - so_far;
+                run.start_at = i;
+            }
+            run.crafts += 1.0 / chance(o.recipe.yellow, o.recipe.grey, s, params.chance_bonus);
+            let total = run.start + o.net(run.crafts) + o.fixed + params.step_effort;
+            if total < best[i + 1] {
+                best[i + 1] = total;
+                via[i + 1] = Some((k, run.start_at));
+            }
+        }
+    }
+    let mut end = span;
+    while end > 0 && !best[end].is_finite() {
+        end -= 1;
+    }
+    if end < span {
+        // Stuck before the rank's cap: that comes first.
+        out.stop = Some(Stop::NoRecipe { skill: from + end as u32 });
+    }
+    let mut stretches: Vec<(usize, u32, u32)> = Vec::new(); // (candidate, from, to)
+    let mut i = end;
+    while i > 0 {
+        let Some((k, start)) = via[i] else { break };
+        // Two stretches in a row on one recipe are one.
+        match stretches.last_mut() {
+            Some(last) if last.0 == k && last.1 == from + i as u32 => last.1 = from + start as u32,
+            _ => stretches.push((k, from + start as u32, from + i as u32)),
+        }
+        i = start;
+    }
+    stretches.reverse();
+    out.to = from + end as u32;
+
+    // ------------------------------------- second pass: real quantities
+    let mut have: HashMap<ItemId, u64> = input.stock.clone();
+    let mut bought: BTreeMap<ItemId, (u64, u64, Copper, bool)> = BTreeMap::new(); // quantity, short, total, vendor
+    let mut made_by: HashMap<ItemId, Vec<usize>> = HashMap::new(); // product → the craft steps that made it
+    let mut learned: HashSet<u32> = HashSet::new();
+    for (k, a, b) in stretches {
+        let o = &options[k];
+        // A stretch that crosses the cap of a rank is cut there.
+        let mut cuts = vec![a];
+        cuts.extend(to_learn.iter().map(|(_, before)| *before).filter(|before| *before > a && *before < b));
+        cuts.push(b);
+        for w in cuts.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            if a >= b {
+                continue;
+            }
+            let expected = expected_crafts(o.recipe.yellow, o.recipe.grey, a, b, params.chance_bonus);
+            let crafts = (expected - 1e-9).ceil().max(1.0) as u64;
+            let mut step = CraftStep {
+                spell_id: o.recipe.spell_id,
+                name: o.recipe.name.clone(),
+                from: a,
+                to: b,
+                yellow: o.recipe.yellow,
+                grey: o.recipe.grey,
+                expected_crafts: expected,
+                crafts,
+                source: o.source.clone(),
+                recipe_cost: 0,
+                reagents: Vec::new(),
+                cost: 0,
+                product_id: o.recipe.product_id,
+                made: 0,
+                kept: 0,
+                to_auction: 0,
+                to_vendor: 0,
+                recovered: 0,
+            };
+            if learned.insert(o.recipe.spell_id) {
+                step.recipe_cost = o.fixed.round() as Copper;
+                if matches!(o.source, RecipeSource::Trainer { estimated: true, .. }) {
+                    out.estimated += 1;
+                }
+            } else if !matches!(o.source, RecipeSource::Known) {
+                step.source = RecipeSource::Known;
+            }
+            for g in &o.recipe.reagents {
+                obtain(&pricer, &mut have, &mut bought, &mut made_by, &mut out.steps, &mut step, g.item_id, crafts * g.quantity as u64, g.quantity, None, a, MAKE_DEPTH, o.recipe.spell_id);
+            }
+            step.cost = step.reagents.iter().map(|r| r.cost).sum();
+            if o.recipe.product_id > 0 {
+                step.made = (crafts as f64 * o.recipe.expected_yield()).floor() as u64;
+                *have.entry(o.recipe.product_id).or_default() += step.made;
+                made_by.entry(o.recipe.product_id).or_default().push(out.steps.len());
+            }
+            out.steps.push(Step::Craft(step));
+        }
+    }
+    // The ranks the path goes through, each before the first craft that
+    // needs it.
+    let ranks_needed: Vec<RankStep> = to_learn.iter().filter(|(_, before)| out.to > *before).map(|(rank, before)| RankStep { rank: (*rank).clone(), at: (*before).max(from) }).collect();
+    order_ranks(&mut out.steps, ranks_needed);
+
+    // What the steps made and no later step used is sold.
+    let mut left: HashMap<ItemId, u64> = HashMap::new();
+    for s in &out.steps {
+        if let Step::Craft(c) = s {
+            if c.product_id > 0 {
+                *left.entry(c.product_id).or_default() += c.made - c.kept;
+            }
+        }
+    }
+    let mut taken: HashMap<ItemId, u64> = HashMap::new();
+    for s in out.steps.iter_mut() {
+        let Step::Craft(c) = s else { continue };
+        if c.product_id == 0 {
+            continue;
+        }
+        let free = c.made - c.kept;
+        let (vendor, auction, cap) = pricer.outlets(c.product_id);
+        let used = taken.entry(c.product_id).or_default();
+        c.to_auction = free.min(cap.saturating_sub(*used));
+        *used += c.to_auction;
+        c.to_vendor = if vendor > 0 { free - c.to_auction } else { 0 };
+        c.recovered = c.to_auction as Copper * auction + c.to_vendor as Copper * vendor;
+    }
+
+    for s in &out.steps {
+        if let Step::Craft(c) = s {
+            out.cost_materials += c.cost;
+            out.cost_recipes += c.recipe_cost;
+            out.recovered += c.recovered;
+            out.crafts += c.crafts;
+        }
+    }
+    out.shopping = bought.into_iter().filter(|(_, v)| v.0 > 0).map(|(item_id, (quantity, short, total, vendor))| ShoppingItem { item_id, quantity, short, total, vendor }).collect();
+    out
+}
+
+/// Puts each rank right before the first craft step that starts at or
+/// after the skill it is needed at (at the end when none does).
+fn order_ranks(steps: &mut Vec<Step>, mut ranks: Vec<RankStep>) {
+    ranks.sort_by_key(|r| r.at);
+    let mut ranks = ranks.into_iter().peekable();
+    for c in std::mem::take(steps) {
+        if let Step::Craft(ref step) = c {
+            while let Some(r) = ranks.next_if(|r| r.at <= step.from) {
+                steps.push(Step::Rank(r));
+            }
+        }
+        steps.push(c);
+    }
+    steps.extend(ranks.map(Step::Rank));
+}
+
+/// Gets `quantity` of `item` for `step`: from what is there, then by making
+/// it when that is the cheaper way, then by buying it up the order book.
+#[allow(clippy::too_many_arguments)]
+fn obtain(
+    pricer: &Pricer,
+    have: &mut HashMap<ItemId, u64>,
+    bought: &mut BTreeMap<ItemId, (u64, u64, Copper, bool)>,
+    made_by: &mut HashMap<ItemId, Vec<usize>>,
+    steps: &mut [Step],
+    step: &mut CraftStep,
+    item: ItemId,
+    quantity: u64,
+    per_craft: u32,
+    via: Option<ItemId>,
+    at: u32,
+    depth: u8,
+    user: u32,
+) {
+    let mut line = StepReagent { item_id: item, per_craft, quantity, have: 0, buy: 0, short: 0, cost: 0, source: ReagentSource::Auction, made_with: None, via };
+    // What is there: the character's stock, or what an earlier step made.
+    let there = have.get(&item).copied().unwrap_or(0).min(quantity);
+    if there > 0 {
+        *have.get_mut(&item).expect("counted") -= there;
+        line.have = there;
+        let mut owed = there;
+        for index in made_by.get(&item).into_iter().flatten() {
+            if let Step::Craft(c) = &mut steps[*index] {
+                let free = (c.made - c.kept).min(owed);
+                c.kept += free;
+                owed -= free;
+            }
+        }
+    }
+    let need = quantity - there;
+    if need == 0 {
+        step.reagents.push(line);
+        return;
+    }
+    let buy = pricer.buy_unit(item, need);
+    let make = pricer.make_unit(item, at, need, depth, user);
+    if let Some((_, q)) = make.filter(|(m, _)| buy.map_or(true, |b| *m < b)) {
+        // Made on the way: the line carries no cost of its own, its
+        // materials, listed after it, do.
+        line.source = ReagentSource::Craft;
+        line.made_with = Some(q.spell_id);
+        step.reagents.push(line);
+        let crafts = (need as f64 / q.expected_yield()).ceil().max(1.0) as u64;
+        for g in &q.reagents {
+            obtain(pricer, have, bought, made_by, steps, step, g.item_id, crafts * g.quantity as u64, 0, Some(item), at, depth - 1, q.spell_id);
+        }
+        let made = (crafts as f64 * q.expected_yield()).floor() as u64;
+        if made > need {
+            *have.entry(item).or_default() += made - need;
+        }
+        return;
+    }
+    // Bought: the units after those the path already took of this item.
+    let entry = bought.entry(item).or_insert((0, 0, 0, false));
+    let before = pricer.buy_total(item, entry.0).unwrap_or((0, false, 0));
+    let after = pricer.buy_total(item, entry.0 + need).unwrap_or((before.0, false, before.2 + need));
+    let (cost, short, vendor) = (after.0 - before.0, after.2 - before.2, after.1);
+    entry.0 += need;
+    entry.1 += short;
+    entry.2 += cost;
+    entry.3 = vendor;
+    line.buy = need;
+    line.short = short;
+    line.cost = cost;
+    line.source = if vendor { ReagentSource::Vendor } else { ReagentSource::Auction };
+    step.reagents.push(line);
+}
+
+/// The lead a profession's recipe items have: how many points before
+/// turning yellow they can be learned, at the low quartile (a quarter of
+/// them have less). Used for trainers' recipes, whose skill the game's
+/// files do not give. `None` with fewer than eight recipes to judge from.
+pub fn trainer_lead(recipes: &[SkillRecipe], profession: &str) -> Option<u32> {
+    let mut leads: Vec<u32> = recipes
+        .iter()
+        .filter(|r| r.profession == profession && !r.taught_by.is_empty())
+        .filter_map(|r| r.learn.filter(|l| *l < MAX_SKILL).map(|l| r.yellow.saturating_sub(l)))
+        .collect();
+    if leads.len() < 8 {
+        return None;
+    }
+    leads.sort_unstable();
+    Some(leads[(leads.len() - 1) / 4])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::auctions::{MarketSnapshot, PriceLevel, PriceQuote, SourceKind};
+    use crate::crafting::fixtures::quote;
+    use crate::fees::FeeSchedule;
+    use crate::item::{Binding, ItemInfo};
+    use crate::market::{House, MarketKey, Region};
+
+    fn recipe(id: u32, name: &str, product: ItemId, reagents: &[(ItemId, u32)], yellow: u32, grey: u32) -> SkillRecipe {
+        SkillRecipe {
+            spell_id: id,
+            recipe_id: None,
+            name: name.into(),
+            profession: "tailoring".into(),
+            product_id: product,
+            yield_min: 1,
+            yield_max: 1,
+            reagents: reagents.iter().map(|(item_id, quantity)| Reagent { item_id: *item_id, quantity: *quantity }).collect(),
+            taught_by: Vec::new(),
+            learn: None,
+            yellow,
+            grey,
+            cooldown_secs: None,
+        }
+    }
+
+    fn book(quotes: Vec<PriceQuote>, items: Vec<ItemInfo>) -> PriceBook {
+        let s = MarketSnapshot { market: MarketKey::new(Region::Eu, "normal", House::Alliance), source: SourceKind::Demo, taken_at: 1_000, quotes };
+        PriceBook::new(&s, &items, FeeSchedule::FACTION)
+    }
+
+    fn ranks() -> Vec<Rank> {
+        vec![
+            Rank { key: "apprentice".into(), cap: 75, from_skill: 1, level: 5 },
+            Rank { key: "journeyman".into(), cap: 150, from_skill: 50, level: 10 },
+            Rank { key: "expert".into(), cap: 225, from_skill: 125, level: 20 },
+            Rank { key: "artisan".into(), cap: 300, from_skill: 200, level: 35 },
+        ]
+    }
+
+    struct Case {
+        recipes: Vec<SkillRecipe>,
+        known: HashSet<u32>,
+        effort: f64,
+        trainer: HashMap<u32, TrainerFact>,
+        stock: HashMap<ItemId, u64>,
+        ranks: Vec<Rank>,
+        skill: u32,
+        cap: u32,
+        level: u32,
+    }
+
+    impl Case {
+        fn new(recipes: Vec<SkillRecipe>) -> Case {
+            let known = recipes.iter().map(|r| r.spell_id).collect();
+            Case { recipes, known, effort: 0.0, trainer: HashMap::new(), stock: HashMap::new(), ranks: Vec::new(), skill: 1, cap: 300, level: 60 }
+        }
+        fn run(&self, book: &PriceBook, target: u32) -> LevelingPlan {
+            let none = HashSet::new();
+            let input = LevelingInput { profession: "tailoring", skill: self.skill, cap: self.cap, level: self.level, recipes: &self.recipes, known: &self.known, known_recipes: &none, ranks: &self.ranks, trainer: &self.trainer, stock: &self.stock };
+            plan(book, &input, &LevelingParams { target, craft_effort: self.effort, step_effort: 0.0, min_sold_per_day: 0.5, ..Default::default() })
+        }
+    }
+
+    fn crafts(p: &LevelingPlan) -> Vec<&CraftStep> {
+        p.steps.iter().filter_map(|s| if let Step::Craft(c) = s { Some(c) } else { None }).collect()
+    }
+
+    #[test]
+    fn colours_and_chances() {
+        // Yellow at 55, grey at 95: orange to 54, yellow to 74, green to 94.
+        assert_eq!(colour(55, 95, 54), Colour::Orange);
+        assert_eq!(colour(55, 95, 55), Colour::Yellow);
+        assert_eq!(colour(55, 95, 75), Colour::Green);
+        assert_eq!(colour(55, 95, 95), Colour::Grey);
+        assert_eq!(chance(55, 95, 10, 0.0), 1.0);
+        assert_eq!(chance(55, 95, 55, 0.0), 1.0);
+        assert_eq!(chance(55, 95, 75, 0.0), 0.5);
+        assert_eq!(chance(55, 95, 95, 0.0), 0.0);
+        assert!((chance(55, 95, 75, 0.2) - 0.6).abs() < 1e-9, "the perk adds a fifth");
+        assert_eq!(chance(55, 95, 56, 0.2), 1.0, "and never passes certainty");
+        // Ten orange points are ten crafts; the last yellow point before
+        // green costs two.
+        assert_eq!(expected_crafts(55, 95, 40, 50, 0.0), 10.0);
+        assert!((expected_crafts(55, 95, 74, 75, 0.0) - 40.0 / 21.0).abs() < 1e-9);
+        assert!(expected_crafts(55, 95, 90, 96, 0.0).is_infinite());
+        // A recipe that turns grey where it turns yellow is orange, then grey.
+        assert_eq!(colour(175, 175, 174), Colour::Orange);
+        assert_eq!(chance(175, 175, 174, 0.0), 1.0);
+        assert_eq!(chance(175, 175, 175, 0.0), 0.0);
+    }
+
+    #[test]
+    fn the_cheaper_point_wins_and_the_recipe_changes_where_it_turns() {
+        // Cloth 10c. A: 1 cloth, yellow 30, grey 50. B: 3 cloth, yellow 60,
+        // grey 80. A is a third of B's price while orange; in its yellow and
+        // green it takes more and more crafts, until B's sure point is
+        // cheaper: at the skill where A's chance falls under a third.
+        let b = book(vec![quote(1, 10, 10, 100_000, Some(1_000.0))], vec![ItemInfo::named(1, "Cloth")]);
+        let case = Case::new(vec![recipe(11, "A", 0, &[(1, 1)], 30, 50), recipe(12, "B", 0, &[(1, 3)], 60, 80)]);
+        let p = case.run(&b, 60);
+        let c = crafts(&p);
+        assert_eq!(c.len(), 2, "{p:#?}");
+        assert_eq!((c[0].name.as_str(), c[0].from, c[1].name.as_str(), c[1].to), ("A", 1, "B", 60));
+        // chance(A, s) = (50 − s) / 20 < 1/3 from s = 44.
+        assert_eq!(c[0].to, 44, "{:?}", (c[0].to, c[1].from));
+        assert_eq!(c[1].from, 44);
+        assert_eq!(c[1].crafts, 16);
+        assert_eq!(p.to, 60);
+        assert!(p.stop.is_none());
+        assert_eq!(p.cost_materials, c[0].cost + c[1].cost);
+        assert_eq!(c[1].cost, 16 * 3 * 10);
+        // 29 orange crafts, then 14 points on the slope.
+        let expected = 29.0 + expected_crafts(30, 50, 30, 44, 0.0);
+        assert!((c[0].expected_crafts - expected).abs() < 1e-9);
+        assert_eq!(c[0].crafts, expected.ceil() as u64);
+        assert_eq!(p.shopping, vec![ShoppingItem { item_id: 1, quantity: c[0].crafts + 48, short: 0, total: (c[0].crafts as i64 + 48) * 10, vendor: false }]);
+    }
+
+    #[test]
+    fn a_recipe_to_buy_is_used_only_where_it_saves_more_than_it_costs() {
+        let items = vec![ItemInfo::named(1, "Cloth"), ItemInfo::named(50, "Pattern")];
+        let mut cheap = recipe(12, "Cheap", 0, &[(1, 1)], 100, 120);
+        cheap.taught_by = vec![50];
+        cheap.learn = Some(1);
+        let dear = recipe(11, "Dear", 0, &[(1, 2)], 100, 120);
+        let mut case = Case::new(vec![dear, cheap]);
+        case.known = [11].into_iter().collect();
+        // Forty points save 40 × 10c = 4s: a pattern at 3s is worth it…
+        let b = book(vec![quote(1, 10, 10, 100_000, None), quote(50, 300, 300, 3, None)], items.clone());
+        let p = case.run(&b, 41);
+        let c = crafts(&p);
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].name, "Cheap");
+        assert_eq!(c[0].source, RecipeSource::Item { item_id: 50, price: 300, vendor: false });
+        assert_eq!((c[0].recipe_cost, p.cost_recipes, p.cost_materials), (300, 300, 400));
+        // …one at 5s is not.
+        let b = book(vec![quote(1, 10, 10, 100_000, None), quote(50, 500, 500, 3, None)], items.clone());
+        assert_eq!(crafts(&case.run(&b, 41))[0].name, "Dear");
+        // Not on sale at all: it is not counted on.
+        let b = book(vec![quote(1, 10, 10, 100_000, None)], items);
+        assert_eq!(crafts(&case.run(&b, 41))[0].name, "Dear");
+    }
+
+    #[test]
+    fn a_trainer_recipe_waits_for_the_skill_the_trainer_asks() {
+        let b = book(vec![quote(1, 10, 10, 100_000, None)], vec![ItemInfo::named(1, "Cloth")]);
+        let mut case = Case::new(vec![recipe(11, "Old", 0, &[(1, 4)], 20, 200), recipe(12, "New", 0, &[(1, 1)], 60, 100)]);
+        case.known = [11].into_iter().collect();
+        // Nothing seen at a trainer: taken as learnable five points before
+        // yellow, and said to be an estimate.
+        let p = case.run(&b, 80);
+        let c = crafts(&p);
+        assert_eq!((c[0].name.as_str(), c[0].to, c[1].name.as_str()), ("Old", 55, "New"), "{c:#?}");
+        assert_eq!(c[1].source, RecipeSource::Trainer { skill: 55, estimated: true, cost: None });
+        assert_eq!(p.estimated, 1);
+        // The trainer's window said 40, for 2s: used from 40, and paid.
+        case.trainer.insert(12, TrainerFact { skill: 40, cost: Some(200) });
+        let p = case.run(&b, 80);
+        let c = crafts(&p);
+        assert_eq!((c[0].to, c[1].from), (40, 40));
+        assert_eq!(c[1].source, RecipeSource::Trainer { skill: 40, estimated: false, cost: Some(200) });
+        assert_eq!((p.estimated, p.cost_recipes), (0, 200));
+    }
+
+    #[test]
+    fn ranks_cut_the_path_and_a_low_level_stops_it() {
+        let b = book(vec![quote(1, 10, 10, 1_000_000, None)], vec![ItemInfo::named(1, "Cloth")]);
+        let mut case = Case::new(vec![recipe(11, "Bolt", 0, &[(1, 1)], 400, 500)]);
+        case.ranks = ranks();
+        case.skill = 60;
+        case.cap = 75;
+        case.level = 22;
+        let p = case.run(&b, 300);
+        // 60 → 75, journeyman, 75 → 150, expert, 150 → 225, and no artisan
+        // at level 22.
+        let kinds: Vec<String> = p
+            .steps
+            .iter()
+            .map(|s| match s {
+                Step::Craft(c) => format!("{}-{}", c.from, c.to),
+                Step::Rank(r) => format!("{}@{}", r.rank.key, r.at),
+            })
+            .collect();
+        assert_eq!(kinds, vec!["60-75", "journeyman@75", "75-150", "expert@150", "150-225"]);
+        assert_eq!(p.to, 225);
+        assert_eq!(p.stop, Some(Stop::Level { rank: "artisan".into(), needs: 35, have: 22, cap: 225 }));
+        // The recipe is paid for (or learned) once, however the path is cut.
+        assert!(crafts(&p).iter().skip(1).all(|c| c.source == RecipeSource::Known));
+        // A profession not learned yet starts with its first rank.
+        case.skill = 0;
+        case.cap = 0;
+        case.level = 60;
+        let p = case.run(&b, 100);
+        assert!(matches!(&p.steps[0], Step::Rank(r) if r.rank.key == "apprentice" && r.at <= 1), "{:#?}", p.steps[0]);
+        assert_eq!((p.from, p.to), (1, 100));
+        // Too young for the first rank: nothing to do.
+        case.level = 3;
+        let p = case.run(&b, 100);
+        assert!(p.steps.is_empty());
+        assert!(matches!(p.stop, Some(Stop::Level { needs: 5, .. })));
+    }
+
+    #[test]
+    fn what_a_step_makes_feeds_the_next_and_the_rest_is_sold() {
+        // Bolt = 2 cloth (sure points to 30). Shirt = 2 bolts + 1 thread,
+        // from the trainer at 30. Bolts are not on sale: the shirts take the
+        // ones the first step made, and the missing ones are made on the way.
+        let mut bolt_info = ItemInfo::named(2, "Bolt");
+        bolt_info.vendor_sell = Some(5);
+        let mut shirt_info = ItemInfo::named(3, "Shirt");
+        shirt_info.vendor_sell = Some(30);
+        let mut thread = ItemInfo::named(4, "Thread");
+        thread.vendor_buy = Some(8);
+        thread.sold_by_vendor = true;
+        let b = book(vec![quote(1, 10, 10, 100_000, None), quote(3, 200, 200, 50, Some(20.0))], vec![ItemInfo::named(1, "Cloth"), bolt_info, shirt_info, thread]);
+        let mut case = Case::new(vec![recipe(11, "Bolt", 2, &[(1, 2)], 30, 40), recipe(12, "Shirt", 3, &[(2, 2), (4, 1)], 60, 80)]);
+        case.known = [11].into_iter().collect();
+        case.trainer.insert(12, TrainerFact { skill: 30, cost: None });
+        let p = case.run(&b, 50);
+        let c = crafts(&p);
+        assert_eq!(c.iter().map(|c| (c.name.as_str(), c.from, c.to)).collect::<Vec<_>>(), vec![("Bolt", 1, 30), ("Shirt", 30, 50)], "{:?}", p.stop);
+        assert_eq!((c[0].crafts, c[0].made, c[1].crafts), (29, 29, 20));
+        assert_eq!(c[0].kept, 29, "the bolts made go into the shirts");
+        assert_eq!((c[0].to_auction, c[0].to_vendor, c[0].recovered), (0, 0, 0));
+        // 40 bolts: 29 are there, 11 are made on the way from 22 cloth,
+        // listed under the bolts.
+        let bolts = &c[1].reagents[0];
+        assert_eq!((bolts.item_id, bolts.per_craft, bolts.quantity, bolts.have, bolts.buy, bolts.cost), (2, 2, 40, 29, 0, 0));
+        assert_eq!((bolts.source, bolts.made_with), (ReagentSource::Craft, Some(11)));
+        let cloth = &c[1].reagents[1];
+        assert_eq!((cloth.item_id, cloth.via, cloth.quantity, cloth.buy, cloth.cost), (1, Some(2), 22, 22, 220));
+        let thread_line = &c[1].reagents[2];
+        assert_eq!((thread_line.item_id, thread_line.source, thread_line.cost), (4, ReagentSource::Vendor, 160));
+        assert_eq!(c[1].cost, 380);
+        // Shirts sell 20 a day: a tenth of a week's sales go to the house
+        // (net of its cut), the others to the merchant.
+        let net = b.net_sell_price(3).unwrap();
+        assert_eq!((c[1].to_auction, c[1].to_vendor), (14, 6));
+        assert_eq!(c[1].recovered, 14 * net + 6 * 30);
+        assert_eq!(p.net(), p.cost_materials + p.cost_recipes - p.recovered);
+        assert_eq!(p.crafts, 49);
+        // Only cloth and thread are bought.
+        assert_eq!(
+            p.shopping,
+            vec![ShoppingItem { item_id: 1, quantity: 58 + 22, short: 0, total: 800, vendor: false }, ShoppingItem { item_id: 4, quantity: 20, short: 0, total: 160, vendor: true }]
+        );
+    }
+
+    #[test]
+    fn the_house_takes_only_so_many_and_no_recipe_comes_back_for_more() {
+        // Hats cost 100c to make and sell for 200 at the house, which takes
+        // 7 of them (a tenth of a week at 10 a day); a merchant pays 20.
+        // Socks cost 60c and nobody buys them. Hats are yellow from the
+        // start and green soon: a few are worth making, not a hundred.
+        let mut hat = ItemInfo::named(2, "Hat");
+        hat.vendor_sell = Some(20);
+        let b = book(vec![quote(1, 10, 10, 1_000_000, None), quote(2, 200, 200, 30, Some(10.0))], vec![ItemInfo::named(1, "Cloth"), hat]);
+        let case = Case::new(vec![recipe(11, "Hat", 2, &[(1, 10)], 1, 41), recipe(12, "Socks", 0, &[(1, 6)], 400, 500)]);
+        let p = case.run(&b, 41);
+        let c = crafts(&p);
+        let hats: Vec<&&CraftStep> = c.iter().filter(|s| s.name == "Hat").collect();
+        assert_eq!(hats.len(), 1, "one stretch of hats, not one before and one after the socks: {:?}", c.iter().map(|s| (s.name.as_str(), s.from, s.to, s.crafts)).collect::<Vec<_>>());
+        assert_eq!(hats[0].from, 1);
+        assert!(hats[0].to_auction <= 7, "{}", hats[0].to_auction);
+        // The hats beyond the house's seven lose 80c each: socks, at 60c a
+        // sure point, take over within a few points of the seventh hat.
+        assert!(hats[0].crafts <= 12, "{} hats", hats[0].crafts);
+        assert!(c.iter().any(|s| s.name == "Socks" && s.to == 41));
+        // What the path says it gets back is what the house can take.
+        assert_eq!(p.recovered, hats[0].to_auction as i64 * b.net_sell_price(2).unwrap() + hats[0].to_vendor as i64 * 20);
+    }
+
+    #[test]
+    fn stock_comes_first_and_a_thin_market_is_said() {
+        let mut q = quote(1, 10, 12, 30, None);
+        q.depth = vec![PriceLevel { price: 10, quantity: 10 }, PriceLevel { price: 20, quantity: 20 }];
+        let b = book(vec![q], vec![ItemInfo::named(1, "Cloth")]);
+        let mut case = Case::new(vec![recipe(11, "Bolt", 0, &[(1, 1)], 400, 500)]);
+        case.stock.insert(1, 15);
+        let p = case.run(&b, 61);
+        let c = crafts(&p);
+        let line = &c[0].reagents[0];
+        // 60 crafts: 15 from the bags, 45 to buy, of which the house has 30
+        // (10 at 10c, 20 at 20c) and 15 are missing, counted at the last price.
+        assert_eq!((line.quantity, line.have, line.buy, line.short), (60, 15, 45, 15));
+        assert_eq!(line.cost, 10 * 10 + 20 * 20 + 15 * 20);
+        assert_eq!(p.shopping, vec![ShoppingItem { item_id: 1, quantity: 45, short: 15, total: 800, vendor: false }]);
+    }
+
+    #[test]
+    fn a_soulbound_product_and_one_nobody_buys_go_to_the_merchant() {
+        let mut bound = ItemInfo::named(2, "Bound");
+        bound.vendor_sell = Some(7);
+        bound.binding = Some(Binding::OnPickup);
+        let mut slow = ItemInfo::named(3, "Slow");
+        slow.vendor_sell = Some(9);
+        let b = book(vec![quote(1, 10, 10, 100_000, None), quote(2, 500, 500, 10, Some(50.0)), quote(3, 500, 500, 10, Some(0.1))], vec![ItemInfo::named(1, "Cloth"), bound, slow]);
+        for (product, vendor) in [(2, 7), (3, 9)] {
+            let case = Case::new(vec![recipe(11, "Thing", product, &[(1, 1)], 400, 500)]);
+            let p = case.run(&b, 11);
+            let c = crafts(&p);
+            assert_eq!((c[0].to_auction, c[0].to_vendor, c[0].recovered), (0, 10, 10 * vendor));
+        }
+    }
+
+    #[test]
+    fn it_says_where_nothing_gives_points() {
+        let b = book(vec![quote(1, 10, 10, 100_000, None)], vec![ItemInfo::named(1, "Cloth")]);
+        // Grey at 40, and the next recipe has a reagent with no price.
+        let case = Case::new(vec![recipe(11, "A", 0, &[(1, 1)], 30, 40), recipe(12, "B", 0, &[(9, 1)], 60, 80)]);
+        let p = case.run(&b, 60);
+        assert_eq!(p.to, 40);
+        assert_eq!(p.stop, Some(Stop::NoRecipe { skill: 40 }));
+        // A recipe on a long cooldown is no way to level.
+        let mut slow = recipe(12, "Transmute", 0, &[(1, 1)], 60, 80);
+        slow.cooldown_secs = Some(82_800);
+        let case = Case::new(vec![recipe(11, "A", 0, &[(1, 1)], 30, 40), slow]);
+        assert_eq!(case.run(&b, 60).to, 40);
+        // Already at the target.
+        let mut case = Case::new(vec![recipe(11, "A", 0, &[(1, 1)], 30, 40)]);
+        case.skill = 300;
+        let p = case.run(&b, 300);
+        assert!(p.steps.is_empty() && p.stop.is_none());
+        assert_eq!((p.from, p.to), (300, 300));
+    }
+
+    #[test]
+    fn the_lead_of_a_professions_recipe_items() {
+        let mut rs = Vec::new();
+        for (i, lead) in [0u32, 5, 5, 10, 20, 20, 25, 40].into_iter().enumerate() {
+            let mut r = recipe(100 + i as u32, "R", 0, &[(1, 1)], 100, 120);
+            r.taught_by = vec![1];
+            r.learn = Some(100 - lead);
+            rs.push(r);
+        }
+        assert_eq!(trainer_lead(&rs, "tailoring"), Some(5));
+        assert_eq!(trainer_lead(&rs[..7], "tailoring"), None, "too few to judge");
+        assert_eq!(trainer_lead(&rs, "alchemy"), None);
+    }
+}

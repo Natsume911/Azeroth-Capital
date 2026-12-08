@@ -38,7 +38,7 @@ local CHECKS = {
 local MODULES = {
 	{ "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
 	{ "Market.lua", "GetPrice" }, { "Routes.lua", "Mark" }, { "AuctionQueue.lua", "Queue" },
-	{ "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Scan.lua", "Scan" }, { "Guard.lua", "Guard" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
+	{ "Windows.lua", "Windows" }, { "Leveling.lua", "Leveling" }, { "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Scan.lua", "Scan" }, { "Guard.lua", "Guard" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
 	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Terminal.lua", "Terminal" }, { "Minimap.lua", "MinimapButton" }, { "Commands.lua", "Command" },
 }
 
@@ -108,6 +108,19 @@ function ns.Selftest(quiet)
 	if ns.Guard then
 		local beside = ns.Guard.Status()
 		notes[#notes + 1] = "seller's guard: " .. (ns.Guard.Enabled() and "on" or "off") .. ", " .. (beside ~= "" and ("beside " .. beside) or "no sell window met yet (open the auction house)")
+	end
+	-- Which game windows this client has for the panels to follow, and how
+	-- it tells that a visit is over.
+	if ns.Windows then
+		local names = {}
+		for station, hosts in pairs(ns.Windows.HOSTS) do
+			local found
+			for _, name in ipairs(hosts) do if type(_G[name]) == "table" then found = name break end end
+			names[#names + 1] = station .. " " .. (found or "?")
+		end
+		table.sort(names)
+		notes[#notes + 1] = "game windows: " .. table.concat(names, ", ") .. "; visit state " .. ((C_PlayerInteractionManager and C_PlayerInteractionManager.IsInteractingWithNpcOfType) and "readable" or "not readable")
+		for _, line in ipairs(ns.Windows.Status()) do notes[#notes + 1] = "panel " .. line end
 	end
 	if GetBuildInfo then
 		local version, build, _, interface = GetBuildInfo()

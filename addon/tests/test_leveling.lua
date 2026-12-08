@@ -1,0 +1,197 @@
+-- Tests of the path to 300 beside the profession window (Leveling.lua and
+-- the Level up tab of Crafting.lua), with Lua 5.1:
+--
+--   cd addon/tests && lua5.1 test_leveling.lua
+
+package.path = "./?.lua;" .. package.path
+local mock = dofile("wow_mock.lua")
+
+local failures, passed = 0, 0
+local function check(cond, msg)
+	if cond then
+		passed = passed + 1
+	else
+		failures = failures + 1
+		io.stderr:write("FAIL: " .. msg .. "\n")
+	end
+end
+local function has(text, part) return type(text) == "string" and text:find(part, 1, true) ~= nil end
+
+local ns = mock.loadAddon("../AzerothCapital")
+mock.fire("ADDON_LOADED", "AzerothCapital")
+mock.fire("PLAYER_LOGIN")
+local C, L, Q = ns.CraftQueue, ns.Leveling, ns.Queue
+AzerothCapitalDB.settings.autoScan = false
+local counts = { [2447] = 3, [765] = 10, [3371] = 65 }
+C_Item.GetItemCount = function(id) return counts[id] or 0 end
+
+-- ------------------------------------------------------- the game's rule
+check(L.Chance(55, 95, 10) == 1 and L.Chance(55, 95, 55) == 1 and L.Chance(55, 95, 75) == 0.5 and L.Chance(55, 95, 95) == 0, "sure below yellow, a straight line to grey, nothing from grey")
+check(L.Crafts(55, 95, 40, 50) == 10, "ten orange points are ten crafts")
+check(math.abs(L.Crafts(55, 95, 74, 75) - 40 / 21) < 1e-9, "the last yellow point costs about two")
+check(L.Crafts(55, 95, 90, 96) == math.huge, "no way through grey")
+check(L.Colour(55, 95, 54) == 0 and L.Colour(55, 95, 55) == 1 and L.Colour(55, 95, 75) == 2 and L.Colour(55, 95, 95) == 3, "the colours of a recipe")
+check(ns.ProfessionSlug("Alchimia") == "alchemy" and ns.ProfessionSlug("First Aid") == "first-aid" and ns.ProfessionSlug("Nope") == nil, "a profession's key from its name in either language")
+
+-- ------------------------------------------------------ the app's path
+local guid = UnitGUID("player")
+local function path()
+	return {
+		name = "Alchemy", from = 60, to = 150, target = 300, crafts = 126, cost = 16200, recipes = 750, back = 1400, net = 15550, at = mock.now - 3600,
+		stop = "Il percorso si ferma a 150: il rango Esperto chiede il livello 20 (sei al 12).",
+		notes = { "Le creazioni sono attese, non certe." },
+		steps = {
+			{ k = "c", id = 2330, n = "Minor Healing Potion", a = 60, b = 75, y = 55, g = 95, x = 22, c = 2200, r = 0, v = 400, l = "known", ls = 0, li = 0, p = 118, made = 22, kept = 0, ah = 5, ve = 17,
+				m = { { 2447, 22, 3, 19, 0, 1900, "auction", 0, "Peacebloom" }, { 765, 22, 10, 12, 0, 700, "auction", 0, "Silverleaf" }, { 3371, 22, 22, 0, 0, 0, "vendor", 0, "Empty Vial" } },
+				t = { "Da 60 a 75: circa 22 creazioni (15 punti).", "Materiali: 22 × Peacebloom." } },
+			{ k = "r", rank = "journeyman", n = "Lavorante", a = 75, b = 150, lv = 10, fs = 50, how = "trainer", basis = "guides", places = {},
+				t = { "Lavorante (fino a 150): dal livello 10, da abilità 50.", "Da un istruttore della professione.", "Così lo riportano le guide su Forever; non verificato in gioco." } },
+			{ k = "c", id = 3170, n = "Elixir of Lion's Strength", a = 75, b = 110, y = 90, g = 130, x = 44, c = 5000, r = 250, v = 0, l = "trainer_estimated", ls = 85, li = 0, p = 2454, made = 44, kept = 0, ah = 0, ve = 44,
+				m = { { 2447, 44, 0, 44, 0, 4400, "auction", 0, "Peacebloom" }, { 2449, 88, 0, 88, 10, 600, "auction", 0, "Earthroot" }, { 3371, 44, 0, 44, 0, 880, "vendor", 0, "Empty Vial" } },
+				t = { "Da 75 a 110: circa 44 creazioni (35 punti)." } },
+			{ k = "c", id = 9999, n = "Elixir of Wisdom", a = 110, b = 150, y = 120, g = 160, x = 60, c = 9000, r = 500, v = 1000, l = "auction", ls = 0, li = 4567, p = 3383, made = 60, kept = 0, ah = 4, ve = 56,
+				m = { { 2450, 60, 0, 60, 0, 9000, "auction", 0, "Briarthorn" } }, t = { "Da 110 a 150: circa 60 creazioni (40 punti)." } },
+		},
+		buy = { { 2447, 63, 0, 6300, false, "Peacebloom" }, { 765, 12, 0, 700, false, "Silverleaf" }, { 2449, 88, 10, 600, false, "Earthroot" }, { 2450, 60, 0, 9000, false, "Briarthorn" }, { 3371, 44, 0, 880, true, "Empty Vial" } },
+	}
+end
+AzerothCapitalAppData = { generated = mock.now - 600, market = ns.Scan.Market(), prices = {}, deals = {}, chars = { [guid] = { shopping = {}, posts = {}, crafts = {}, leveling = { alchemy = path() } } } }
+local skill, cap = 62, 75
+C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionName = "Alchemy", skillLevel = skill, maxSkillLevel = cap } end
+local learned = { [2330] = true }
+C_TradeSkillUI.GetRecipeInfo = function(id)
+	local names = { [2330] = "Minor Healing Potion", [3170] = "Elixir of Lion's Strength" }
+	if not names[id] then return nil end
+	return { recipeID = id, name = names[id], learned = learned[id] == true, relativeDifficulty = 1, numSkillUps = 1 }
+end
+
+local p, slug = L.Path("Alchimia")
+check(p ~= nil and slug == "alchemy" and #p.steps == 4, "the path of the open profession, by its name in the game")
+check(L.Path("Sartoria") == nil, "no path for a profession the app sent none for")
+
+-- From 62 with the Apprentice cap: what is left of the first step, the
+-- rank, then the rest.
+local rows = L.Rows(p, skill, cap)
+check(#rows == 4 and rows[1].kind == "c" and rows[2].kind == "r" and rows[3].kind == "c" and rows[4].kind == "c", "the steps ahead, the rank among them")
+local left = L.Crafts(55, 95, 62, 75)
+check(rows[1].from == 62 and rows[1].to == 75 and rows[1].crafts == math.ceil(left - 1e-9) and rows[1].current, "the current step from where you stand")
+check(math.abs(rows[1].share - left / L.Crafts(55, 95, 60, 75)) < 1e-9, "its share of the whole step")
+check(math.abs(rows[1].net - (2200 - 400) * rows[1].share) < 1e-6, "what is left of its cost")
+check(rows[2].due == false and rows[3].known == false and rows[3].net == 5000 + 250, "a rank not yet needed; a recipe to learn counts its price")
+local crafts, net, steps = L.Remaining(rows)
+check(steps == 3 and crafts == rows[1].crafts + rows[3].crafts + rows[4].crafts and math.abs(net - (rows[1].net + rows[3].net + rows[4].net)) < 1e-6, "what is left of the whole path")
+
+-- ------------------------------------------------------------ the panel
+mock.fire("TRADE_SKILL_SHOW")
+local cp = AzerothCapitalCraftPanel
+check(cp ~= nil and cp:IsShown(), "the panel opens beside the profession window")
+cp.tabs.level:Click()
+check(C.view == "level", "the Level up tab")
+check(has(cp.rows[1].left:GetText(), "Percorso fino a 300") and has(cp.rows[1].right:GetText(), "ricette di adesso"), "the first row names the path and leads to the recipes of now")
+check(has(cp.rows[2].left:GetText(), "62–75 Minor Healing Potion") and has(cp.rows[2].left:GetText(), "|cffffff00"), "the current step, in the colour it has now: " .. tostring(cp.rows[2].left:GetText()))
+check(has(cp.rows[2].right:GetText(), "×" .. rows[1].crafts), "with the crafts left: " .. tostring(cp.rows[2].right:GetText()))
+check(has(cp.rows[3].left:GetText(), "Lavorante") and has(cp.rows[3].right:GetText(), "istruttore"), "the rank to learn next")
+check(has(cp.rows[4].left:GetText(), "75–110 Elixir of Lion's Strength") and has(cp.rows[4].left:GetText(), "|cffff8040"), "a later step, orange when you get there")
+check(has(cp.rows[5].left:GetText(), "110–150 Elixir of Wisdom") and not cp.rows[6]:IsShown(), "to the end of the path")
+check(has(cp.status:GetText(), "Abilità 62 di 75.") and has(cp.status:GetText(), "Fino a 150: 3 passi") and has(cp.status:GetText(), "si ferma a 150"), "the status: where you are, what is left, where it stops: " .. tostring(cp.status:GetText()))
+check(C.recipe == 2330 and cp.craft:GetText() == "Crea 1 (3 pronti)" and cp.craft:IsEnabled(), "the button crafts the current step's recipe: " .. tostring(cp.craft:GetText()))
+check(cp.shop:IsShown() and cp.shop:GetText() == "Spesa all'asta", "the materials button is there")
+
+-- The tooltip of a step: where you are, the app's sentences, the bags.
+local lines = table.concat(L.Explain(rows[1], skill), "\n")
+check(has(lines, "Da dove sei (62): circa " .. rows[1].crafts .. " creazioni fino a 75.") and has(lines, "Da 60 a 75: circa 22 creazioni") and has(lines, "Con i materiali nelle borse: 3 creazioni."), "a step's tooltip: " .. lines)
+check(has(table.concat(L.Explain(rows[3], skill), "\n"), "Non conosci ancora questa ricetta."), "a recipe still to learn says so")
+check(has(table.concat(L.Explain(rows[2], skill), "\n"), "Così lo riportano le guide su Forever"), "a rank's tooltip says what it rests on")
+
+-- One craft per click, as everywhere.
+mock.crafted = {}
+cp.craft:Click()
+check(#mock.crafted == 1 and mock.crafted[1][1] == 2330 and mock.crafted[1][2] == 1, "one craft per click")
+mock.fire("TRADE_SKILL_ITEM_CRAFTED_RESULT")
+mock.fire("UNIT_SPELLCAST_INTERRUPTED", "player", nil, 2330)
+
+-- ---------------------------------------------------------- materials
+local auction, vendor = L.Shopping(p, rows)
+local byId = {}
+for _, e in ipairs(auction) do byId[e.i] = e end
+local firstShare = rows[1].share
+check(byId[2447] and byId[2447].n == math.ceil(19 * firstShare - 1e-9) + 44 and byId[2447].max == 111, "an item of two steps is one line, a tenth over the app's price at most")
+check(byId[765] and byId[765].n == math.ceil(12 * firstShare - 1e-9) and byId[2449].n == 88 and byId[2450].n == 60, "what each step still buys")
+check(#vendor == 1 and vendor[1].i == 3371 and vendor[1].n == 44, "merchant materials apart")
+
+cp.shop:Click()
+check(L.Sent() == "alchemy" and has(cp.status:GetText(), "4 materiali nella scheda Compra dell'asta.") and has(cp.status:GetText(), "Dal mercante: 44 × Empty Vial."), "the materials go to the Buy tab: " .. tostring(cp.status:GetText()))
+check(cp.shop:GetText() == "Togli spesa", "the button now takes them back")
+local buy = L.BuyLines(Q.BoughtSince)
+check(#buy == 4 and buy[1].name == "Briarthorn" and buy[1].n == 60, "the lines for the auction panel")
+mock.fire("AUCTION_HOUSE_SHOW")
+Q.BuildBuy()
+local inQueue = {}
+for _, e in ipairs(Q.entries) do inQueue[e.i] = e end
+check(inQueue[2447] and inQueue[2447].kind == "shop" and inQueue[2447].need == byId[2447].n and inQueue[2447].max == 111, "the Buy tab lists them, with their ceiling")
+check(Q.budget >= byId[2447].n * 111, "and they count in the session's spending limit")
+-- Bought since: no longer asked for.
+Q.Record(2447, 10, 1000)
+Q.BuildBuy()
+inQueue = {}
+for _, e in ipairs(Q.entries) do inQueue[e.i] = e end
+check(inQueue[2447].need == byId[2447].n - 10, "what was bought since is not asked for again")
+mock.fire("AUCTION_HOUSE_CLOSED")
+cp.shop:Click()
+check(L.Sent() == nil and #L.BuyLines(Q.BoughtSince) == 0 and cp.shop:GetText() == "Spesa all'asta", "a second click takes them off the Buy tab")
+
+-- ------------------------------------------------------------- progress
+-- At the cap: the rank comes first, with where to learn it.
+skill = 75
+C.status = ""
+C.Refresh()
+check(has(cp.rows[2].left:GetText(), "Ora:") and has(cp.rows[2].left:GetText(), "Lavorante"), "at the cap the rank is the next thing to do")
+check(has(cp.status:GetText(), "Sei al massimo del rango: Da un istruttore della professione."), "and the status says where: " .. tostring(cp.status:GetText()))
+-- Journeyman learned, a recipe not known yet.
+skill, cap = 80, 150
+C.recipe = nil
+C.Refresh()
+check(has(cp.rows[2].left:GetText(), "80–110 Elixir of Lion's Strength") and not has(cp.rows[2].left:GetText(), "Lavorante"), "the rank learned is no longer a step")
+check(cp.craft:GetText() == "Ricetta da imparare" and not cp.craft:IsEnabled(), "a recipe to learn cannot be crafted yet")
+-- Once learned (the profession window lists it as known) it can.
+learned[3170] = true
+ns.CaptureRecipes()
+counts[2449] = 4
+C.Refresh()
+check(cp.craft:GetText() == "Crea 1 (2 pronti)" and cp.craft:IsEnabled(), "learned: the button crafts it: " .. tostring(cp.craft:GetText()))
+
+-- The first row switches to the recipes of now, and back.
+cp.rows[1]:Click()
+check(C.levelMode == "now" and has(cp.rows[1].left:GetText(), "Ricette di adesso") and not cp.shop:IsShown(), "the recipes of right now, one click away")
+cp.rows[1]:Click()
+check(C.levelMode == "path" and has(cp.rows[1].left:GetText(), "Percorso fino a 300") and cp.shop:IsShown(), "and back to the path")
+
+-- Past the end of the app's path: it says why it ends.
+skill, cap = 150, 150
+C.status = ""
+C.Refresh()
+check(not cp.rows[2]:IsShown() and has(cp.status:GetText(), "Abilità 150 di 150.") and has(cp.status:GetText(), "si ferma a 150"), "at the end of the path it says why it stops: " .. tostring(cp.status:GetText()))
+
+-- Without a path from the app the tab is the list of right now, as before.
+AzerothCapitalAppData.chars[guid].leveling = nil
+skill, cap = 80, 150
+C.levelMode = nil
+C.Refresh()
+local first = cp.rows[1]:IsShown() and cp.rows[1].left:GetText() or ""
+check(not has(first, "Percorso") and not has(first, "Ricette di adesso") and not cp.shop:IsShown(), "no path: the recipes of right now, and no first row: " .. first)
+
+-- ------------------------------------------------ your crafts, counted
+AzerothCapitalAppData.chars[guid].leveling = { alchemy = path() }
+p = L.Path("Alchemy")
+check(L.Measured() == nil, "nothing to say before there is enough")
+for _ = 1, 10 do L.Count(p, 2330, 40, 41) end
+check((AzerothCapitalDB.skillups and AzerothCapitalDB.skillups.n or 0) == 0, "an orange craft is no evidence: it always gives a point")
+for k = 1, 24 do L.Count(p, 2330, 75, k <= 14 and 76 or 75) end
+local t = AzerothCapitalDB.skillups
+check(t.n == 24 and t.up == 14 and math.abs(t.exp - 12) < 1e-9, "yellow and green crafts are counted against the rule")
+check(has(L.Measured(), "14 punti su 24; la regola ne prevedeva 12."), "and the count is said: " .. tostring(L.Measured()))
+L.Count(p, 424242, 75, 76)
+check(t.n == 24, "a craft that is not of the path is left out")
+
+io.write(string.format("leveling tests: %d passed, %d failed\n", passed, failures))
+if failures > 0 then os.exit(1) end

@@ -21,14 +21,41 @@ for _, l in ipairs(d.deals) do assert(type(l.i) == "number" and l.max > 0 and l.
 for _, l in ipairs(d.posts) do assert(l.min <= l.normal and l.normal <= l.max, "post band") end
 for _, n in ipairs(d.notices) do assert(type(n.text) == "string", "notice") end
 assert(type(d.chars) == "table", "lists by character")
+local paths
 for guid, lists in pairs(d.chars) do
 	assert(type(guid) == "string" and type(lists.shopping) == "table" and type(lists.posts) == "table" and type(lists.crafts) == "table", "character lists")
 	for _, l in ipairs(lists.posts) do assert(l.min <= l.normal and l.normal <= l.max, "character post band") end
+	-- The path to 300 of each profession: craft steps that follow each
+	-- other, ranks with somewhere to go, materials that add up.
+	assert(type(lists.leveling) == "table", "paths by profession")
+	for slug, path in pairs(lists.leveling) do
+		assert(type(slug) == "string" and type(path.name) == "string" and path.from <= path.to and path.to <= path.target, "path header")
+		assert(type(path.notes) == "table" and type(path.buy) == "table" and type(path.stop) == "string", "path notes, materials and stop")
+		local at
+		for _, s in ipairs(path.steps) do
+			assert(s.k == "c" or s.k == "r", "step kind")
+			assert(type(s.n) == "string" and type(s.t) == "table" and #s.t > 0 and s.a <= s.b, "step name, sentences and range")
+			if s.k == "c" then
+				assert(type(s.id) == "number" and s.x >= 1 and s.y >= 0 and s.g >= s.y and type(s.l) == "string", "craft step")
+				assert(not at or s.a == at, "craft steps follow each other")
+				at = s.b
+				for _, m in ipairs(s.m) do
+					assert(#m == 9 and type(m[1]) == "number" and m[2] >= m[3] and m[4] >= m[5] and type(m[7]) == "string" and type(m[9]) == "string", "material line")
+				end
+			else
+				assert(type(s.rank) == "string" and type(s.how) == "string" and type(s.basis) == "string" and type(s.places) == "table", "rank step")
+				for _, place in ipairs(s.places) do assert(#place == 4 and type(place[2]) == "string" and type(place[3]) == "string", "a place to learn the rank") end
+			end
+		end
+		for _, b in ipairs(path.buy) do assert(#b == 6 and b[2] >= 1 and b[4] >= 0 and type(b[5]) == "boolean" and type(b[6]) == "string", "material to buy") end
+		paths = (paths or 0) + 1
+	end
 end
 for _, r in ipairs(d.routes) do
 	assert(type(r.zone) == "string" and type(r.points) == "table", "route")
 	for _, p in ipairs(r.points) do assert(p[1] >= 0 and p[1] <= 100 and p[2] >= 0 and p[2] <= 100, "coordinates") end
 end
+assert((paths or 0) > 0, "the demo character has a profession to level: its path must be in the file")
 local extra = 0
 for k in pairs(env) do if k ~= "AzerothCapitalAppData" then extra = extra + 1 end end
 assert(extra == 0, "AppData.lua defined unexpected globals")
