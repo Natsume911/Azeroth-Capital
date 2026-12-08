@@ -253,7 +253,9 @@ end
 function G.Ask(itemID)
 	local value, sold, source = valueHere(itemID)
 	local book, bookSource = G.BookFor(itemID, sold)
-	if book and book.first then return book.first, value or book.real, sold, bookSource end
+	-- A book searched just now says what buying costs better than any
+	-- value worked out earlier.
+	if book and book.first then return book.first, (bookSource == "live" and book.real) or value or book.real, sold, bookSource end
 	if not value then return nil, nil, sold, nil end
 	local min = ns.GetPrice(itemID)
 	if min and min >= value * (1 - GAP_COMMODITY) then return math.min(min, value), value, sold, source end

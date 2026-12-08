@@ -317,6 +317,128 @@ function Q.SearchCurrent(force)
 	return true
 end
 
+-- ---------------------------------------------------------- live margins
+-- The app's plan is made from prices an hour old or more. After the
+-- materials, the products of the planned crafts are searched too: with
+-- both books in hand each craft is priced again as it stands right now,
+-- and what is bought only for crafts that would lose money is left.
+-- Searches are not restricted actions; nothing is bought here.
+
+-- The planned crafts still to make, with their product.
+function Q.Products()
+	local out, seen = {}, {}
+	for _, line in ipairs((ns.AppData() and ns.Lists().crafts) or {}) do
+		local sch = ns.db.schematics and ns.db.schematics[line.spell]
+		local n = tonumber(line.n) or 0
+		local left = n - (ns.CraftQueue and ns.CraftQueue.Done(line.spell) or 0)
+		if sch and sch.out and left > 0 and not seen[line.spell] then
+			seen[line.spell] = true
+			out[#out + 1] = { spell = line.spell, i = sch.out, n = left, name = ns.Plain(line.name or sch.name or ""), plan = (tonumber(line.profit) and n > 0) and line.profit / n or nil }
+		end
+	end
+	return out
+end
+
+-- Each of them at the prices known now (the books just searched first):
+-- `now` is the profit of one craft, nil when a price is missing.
+function Q.Margins()
+	local out = {}
+	for _, p in ipairs(Q.Products()) do
+		local v = ns.CraftQueue and ns.CraftQueue.Value and ns.CraftQueue.Value(p.spell)
+		out[#out + 1] = { spell = p.spell, name = p.name, n = p.n, plan = p.plan, now = v and v.profit or nil }
+	end
+	return out
+end
+
+local PROBE_WAIT = 3 -- seconds a product's search may take before the next press goes on
+
+local probeNext
+
+-- The whole list is searched: what can be bought within its ceiling first
+-- (the biggest spend first), lines with nothing under it after, and last
+-- what is not worth buying at today's prices.
+local function finishBuy()
+	Q.scanAll, Q.probing = false, nil
+	local margins = Q.Margins()
+	Q.margins = { at = ns.Now(), list = margins }
+	local losing, gaining, names = {}, 0, {}
+	for _, m in ipairs(margins) do
+		if m.now and m.now < 0 then
+			losing[m.spell] = true
+			names[#names + 1] = string.format("%s (-%s)", m.name, ns.Money(-m.now))
+		elseif m.now then
+			gaining = gaining + 1
+		end
+	end
+	-- Who uses each material: one bought only for losing crafts is left.
+	local users = {}
+	for _, m in ipairs(margins) do
+		local sch = ns.db.schematics[m.spell]
+		for _, r in ipairs(sch and sch.r or {}) do
+			local u = users[r[1]] or { all = 0, losing = 0 }
+			u.all = u.all + 1
+			if losing[m.spell] then u.losing, u.name = u.losing + 1, m.name end
+			users[r[1]] = u
+		end
+	end
+	local ready, none, left = {}, {}, {}
+	for _, e in ipairs(Q.entries) do
+		if e.kind == "shop" then
+			local u = users[e.i]
+			e.loss = (u and u.all > 0 and u.losing == u.all) and string.format(ns.T("solo per %s, ora in perdita", "only for %s, at a loss now"), u.name) or nil
+		end
+		if e.loss then
+			left[#left + 1] = e
+		elseif (e.available or 0) > 0 then
+			ready[#ready + 1] = e
+		else
+			none[#none + 1] = e
+		end
+	end
+	table.sort(ready, function(a, b) return a.need * a.max > b.need * b.max end)
+	local n = #ready
+	for _, e in ipairs(none) do ready[#ready + 1] = e end
+	for _, e in ipairs(left) do ready[#ready + 1] = e end
+	Q.entries, Q.index = ready, 1
+	local text = string.format(ns.T("Lista cercata: %d righe da comprare entro il prezzo massimo, %d senza offerte buone oggi (in fondo).", "List searched: %d lines to buy within their ceiling, %d with no good offer today (at the end)."), n, #none)
+	if #names > 0 then
+		local warn = string.format(ns.T("Ai prezzi di adesso %d craft del piano sono in perdita: %s.", "At the prices right now %d planned crafts lose money: %s."), #names, table.concat(names, ", "))
+		if #left > 0 then warn = warn .. string.format(ns.T(" %d materiali che servono solo a loro restano in fondo e non si comprano.", " %d materials needed only for them stay at the end and are not bought."), #left) end
+		text = text .. " " .. warn
+		if ns.Alert then ns.Alert(warn) end
+	elseif gaining > 0 then
+		text = text .. " " .. string.format(ns.T("Margini controllati adesso: %d craft del piano in guadagno.", "Margins checked right now: %d planned crafts still pay."), gaining)
+	end
+	setStatus(text)
+end
+
+-- Searches the next product; the answer comes back through the search
+-- events.
+probeNext = function()
+	local p = Q.probing
+	if not p then return end
+	p.index = p.index + 1
+	local item = p.list[p.index]
+	if not item then return finishBuy() end
+	p.item, p.sent = item.i, ns.Now()
+	-- A book of this product searched a moment ago is still good.
+	local live = ns.Guard and ns.Guard.live[item.i]
+	if live and ns.Now() - live.at < 60 then return probeNext() end
+	local key = (C_AuctionHouse.MakeItemKey and C_AuctionHouse.MakeItemKey(item.i)) or { itemID = item.i }
+	C_AuctionHouse.SendSearchQuery(key, sorts(), true)
+	setStatus(string.format(ns.T("Controllo i margini: %s (%d di %d)…", "Checking the margins: %s (%d of %d)…"), item.name, p.index, #p.list))
+end
+
+-- A search answered while the products are being checked.
+function Q.OnProbeResult(itemID, rows, commodity)
+	local p = Q.probing
+	if not p or p.item ~= itemID then return false end
+	if ns.Guard then ns.Guard.Remember(itemID, rows, commodity) end
+	p.item = nil
+	if C_Timer and C_Timer.After then C_Timer.After(0.25, function() ns.Safe(probeNext) end) else probeNext() end
+	return true
+end
+
 local function continueScan()
 	if not Q.scanAll then return end
 	for idx = Q.index + 1, #Q.entries do
@@ -332,26 +454,13 @@ local function continueScan()
 			return
 		end
 	end
-	Q.scanAll = false
 	if Q.mode == "buy" then
-		-- Done: what can be bought within its ceiling first (the biggest
-		-- spend first), lines with nothing under it at the end.
-		local ready, none = {}, {}
-		for _, e in ipairs(Q.entries) do
-			if (e.available or 0) > 0 then
-				ready[#ready + 1] = e
-			else
-				none[#none + 1] = e
-			end
-		end
-		table.sort(ready, function(a, b) return a.need * a.max > b.need * b.max end)
-		for _, e in ipairs(none) do ready[#ready + 1] = e end
-		Q.entries, Q.index = ready, 1
-		local n = #ready - #none
-		setStatus(string.format(ns.T("Lista cercata: %d righe da comprare entro il prezzo massimo, %d senza offerte buone oggi (in fondo).", "List searched: %d lines to buy within their ceiling, %d with no good offer today (at the end)."), n, #none))
-		if ns.OnQueueChanged then ns.OnQueueChanged() end
-		return
+		-- The materials are searched: now the products of the planned
+		-- crafts, then the margins as they stand.
+		Q.probing = { list = Q.Products(), index = 0 }
+		return probeNext()
 	end
+	Q.scanAll = false
 	-- Done: keep only the undercut auctions worth cancelling, biggest gap
 	-- first.
 	local undercut, held = {}, 0
@@ -378,7 +487,7 @@ end
 -- and cancelling stay one click per action.
 function Q.CheckAll()
 	if (Q.mode ~= "cancel" and Q.mode ~= "buy") or #Q.entries == 0 or Q.pending then return false end
-	Q.scanAll = true
+	Q.scanAll, Q.probing = true, nil
 	Q.index = 1
 	for _, e in ipairs(Q.entries) do e.results = nil end
 	local ok = Q.SearchCurrent()
@@ -401,13 +510,31 @@ local function analyse(e, rows)
 			if r.unit <= e.max and not r.own then units = units + r.qty end
 		end
 		e.available, e.cheapest = units, competitor
+		if e.kind == "deal" and ns.Guard then
+			-- A bargain is one while the item still sells for more: not when
+			-- the price everyone asks has come down to it, nor when the next
+			-- listing up nets no more than the ceiling.
+			local levels, total = ns.Guard.Levels(rows)
+			local book = ns.Guard.Book(levels, total, { commodity = e.commodity })
+			local cut, above = ns.Guard.Cut(), nil
+			for _, r in ipairs(rows) do
+				if not r.own and r.unit > e.max then above = r.unit break end
+			end
+			local fallen = book and book.real and book.total >= 20 and book.real <= e.max and book.real
+			local thin = above and math.floor(above * (1 - cut)) <= e.max and above
+			e.loss = (fallen or thin) and string.format(ns.T("ora si vende a %s: rivenderlo non rende più", "it sells at %s now: reselling no longer pays"), ns.Money(fallen or thin)) or nil
+		end
 		if Q.scanAll then
 			setStatus(string.format(ns.T("Cerco la lista: %d di %d…", "Searching the list: %d of %d…"), Q.index, #Q.entries))
 			return continueScan()
 		end
-		setStatus(units > 0
-			and string.format(ns.T("%s: %d disponibili entro %s (minimo %s).", "%s: %d available within %s (lowest %s)."), e.name, units, ns.Money(e.max), ns.Money(competitor))
-			or string.format(ns.T("%s: niente sotto %s.", "%s: nothing under %s."), e.name, ns.Money(e.max)))
+		if e.loss then
+			setStatus(string.format("%s: %s.", e.name, e.loss))
+		else
+			setStatus(units > 0
+				and string.format(ns.T("%s: %d disponibili entro %s (minimo %s).", "%s: %d available within %s (lowest %s)."), e.name, units, ns.Money(e.max), ns.Money(competitor))
+				or string.format(ns.T("%s: niente sotto %s.", "%s: nothing under %s."), e.name, ns.Money(e.max)))
+		end
 	elseif e.kind == "post" then
 		-- A few units far below everything else are bait, not competition:
 		-- the price goes under the first real level.
@@ -514,6 +641,7 @@ function Q.ItemRows(itemKey)
 end
 
 function Q.OnCommodityResults(itemID)
+	if Q.probing and Q.OnProbeResult(itemID, Q.CommodityRows(itemID), true) then return end
 	local e = Q.Current()
 	if not e or e.i ~= itemID then return end
 	e.commodity = true
@@ -521,8 +649,10 @@ function Q.OnCommodityResults(itemID)
 end
 
 function Q.OnItemResults(itemKey)
+	if type(itemKey) ~= "table" then return end
+	if Q.probing and Q.OnProbeResult(itemKey.itemID, Q.ItemRows(itemKey), false) then return end
 	local e = Q.Current()
-	if not e or type(itemKey) ~= "table" or itemKey.itemID ~= e.i then return end
+	if not e or itemKey.itemID ~= e.i then return end
 	e.commodity = false
 	analyse(e, Q.ItemRows(itemKey))
 end
@@ -810,6 +940,7 @@ end
 -- The next step of the queue: its action ("search", "buy", "confirm",
 -- "post", "confirm-post", "cancel", "next", "wait" or "done").
 function Q.NextStep()
+	if Q.probing and ns.Now() - (Q.probing.sent or 0) > PROBE_WAIT then return "probe" end
 	if Q.scanAll then return "wait" end
 	local e = Q.Current()
 	if Q.mode == "post" and Q.postWarning and Q.postWarning.awaitingConfirm then return "confirm-post" end
@@ -817,6 +948,7 @@ function Q.NextStep()
 	if Q.mode == "buy" then
 		if Q.pending then return Q.pending.awaitingConfirm and "confirm" or "wait" end
 		if e.results == nil then return "search" end
+		if e.loss then return "next" end
 		if e.commodity then return (e.available or 0) > 0 and "buy" or "next" end
 		return nextListing(e) and "buy" or "next"
 	elseif Q.mode == "post" then
@@ -833,6 +965,7 @@ function Q.PrimaryLabel()
 	local step, e = Q.NextStep(), Q.Current()
 	if step == "done" then return ns.T("Fine", "Done"), false end
 	if step == "wait" then return ns.T("Attendi…", "Wait…"), false end
+	if step == "probe" then return ns.T("Continua", "Go on"), true end
 	if step == "search" then return ns.T("Cerca", "Search"), true end
 	if step == "confirm" then return ns.T("Conferma acquisto", "Confirm purchase"), true end
 	if step == "confirm-post" then return ns.T("Conferma pubblicazione", "Confirm post"), true end
@@ -847,6 +980,8 @@ end
 -- restricted call per click.
 function Q.Primary()
 	local step = Q.NextStep()
+	-- A product whose search got no answer: on to the next.
+	if step == "probe" then probeNext() return true end
 	if step == "search" then return Q.SearchCurrent() end
 	if step == "buy" then return Q.BuyCurrent() end
 	if step == "confirm" then return Q.ConfirmCurrent() end
@@ -896,7 +1031,7 @@ ns.On("AUCTION_HOUSE_CLOSED", function()
 		C_AuctionHouse.CancelCommoditiesPurchase()
 		Q.pending = nil
 	end
-	Q.postWarning, Q.scanAll = nil, false
+	Q.postWarning, Q.scanAll, Q.probing = nil, false, nil
 	-- Search results go with the window; bids sent stay until answered.
 	watch.auctions, watch.commodity = {}, nil
 end)

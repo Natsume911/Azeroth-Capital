@@ -93,7 +93,9 @@ function C.Entries()
 		if s and (not prof or not s.prof or s.prof == prof) then
 			local left = math.max(0, (line.n or 0) - C.Done(line.spell))
 			if left > 0 then
-				out[#out + 1] = { spell = line.spell, name = ns.Plain(line.name or s.name), n = left, profit = tonumber(line.profit) or 0, craftable = C.Craftable(line.spell) or 0 }
+				-- `now`: one craft at the prices known this minute (nil when one is missing).
+				local v = C.Value and C.Value(line.spell)
+				out[#out + 1] = { spell = line.spell, name = ns.Plain(line.name or s.name), n = left, profit = tonumber(line.profit) or 0, craftable = C.Craftable(line.spell) or 0, now = v and v.profit or nil }
 			end
 		end
 	end
@@ -322,7 +324,9 @@ local function refresh()
 		row.value = nil
 		if e then
 			row.left:SetText(string.format("%s ×%d", e.name, e.n))
-			row.right:SetText(string.format("%s · %d %s", ns.Money(e.profit), e.craftable, ns.T("pronti", "ready")))
+			-- A planned craft that would lose money at the prices of now says so.
+			local profit = (e.now and e.now < 0) and ("|cffff5c54" .. ns.T("ora in perdita", "at a loss now") .. "|r") or ns.Money(e.profit)
+			row.right:SetText(string.format("%s · %d %s", profit, e.craftable, ns.T("pronti", "ready")))
 			if r == C.selected then row.left:SetTextColor(0.85, 0.72, 0.4) else row.left:SetTextColor(0.85, 0.85, 0.85) end
 			row:Show()
 		else

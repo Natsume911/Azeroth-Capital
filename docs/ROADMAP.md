@@ -48,7 +48,7 @@ What Azeroth Capital already does, and what is coming.
 - [x] **The terminal in game** (`/ac`): Today, Market, Production and Sell in one window, with a minimap button.
 - [x] **Seller's guard**: a warning in the auction window, before you post, when the price copies a bait listing, is below a merchant's or far under today's; it needs no desktop app.
 - [ ] **Sales a day measured at your own auction house**, with where each number comes from and its range, instead of the regional average.
-- [ ] **Live margin check**: the plan's crafts priced again on the auction house's book a moment before you buy.
+- [x] **Live margin check**: the plan's crafts priced again on the auction house's book a moment before you buy.
 - [x] **Profit on every recipe** in the profession window, worked out in game with or without the desktop app.
 - [ ] **Profession leveling path** that knows your skill, your stock and the book.
 - [ ] **Production accounting**: reagent costs assigned to the batches you craft, the real profit per recipe, and what was planned against what was made.

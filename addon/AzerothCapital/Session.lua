@@ -235,7 +235,7 @@ function ns.NextAction()
 		-- The shopping list not searched yet: one press searches it all.
 		local searched = false
 		for _, e in ipairs(Q.entries) do if e.results then searched = true break end end
-		if Q.mode == "buy" and not searched and not Q.scanAll and #Q.entries > 1 then
+		if Q.mode == "buy" and not searched and not Q.scanAll and (#Q.entries > 1 or (#Q.entries == 1 and #Q.Products() > 0)) then
 			local did = Q.CheckAll()
 			UI.Refresh()
 			return did and "scan" or "idle"

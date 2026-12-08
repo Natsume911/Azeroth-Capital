@@ -105,6 +105,17 @@ When you open the auction house, the **Azeroth Capital** panel appears to the ri
 | **Sell** | Items in your bags that the app suggests selling (never reagents the plan will use; quantity capped at about a day and a half of sales, so you do not lose deposits). Price: one copper below the cheapest competitor, never below the **minimum** (75 % of market value, and never less than the vendor price) nor above the **maximum** (150 %). Shows the deposit; selectable duration (2, 8, 24 h). If the game asks for confirmation, *Confirm post* appears. |
 | **Undercut** | *Check all* searches every one of your active auctions (one click starts all the searches) and keeps only those with a cheaper competitor, largest gap first; *Cancel auction* takes one click per auction. The item comes back by mail and you repost it from *Sell*. |
 
+### Margins checked before buying
+
+The plan comes from prices an hour old or more; prices at the auction house move within minutes. On the Buy tab, *Search all* (also the key's first press at the auction house) searches every material of the shopping list and then the **product of each planned craft**. With both books just read, each craft is priced again: the product at the first real price of its book (bait skipped) less the house's cut, each reagent at the price a meaningful quantity is on sale for right now (a merchant's price for what merchants sell).
+
+- The panel says how many planned crafts still pay.
+- A craft that would now lose money is named with its loss per craft, in the panel and on screen. Materials needed **only** for such crafts go to the end of the list, marked *not worth it*, and the button only skips them; a material another paying craft needs stays to buy.
+- A product whose search gets no answer does not block: after three seconds the button reads *Go on* and the margins are worked out from the prices already known.
+- **Bargains**: when the price a meaningful quantity sells for has come down to the bargain's ceiling, or the next listing above it nets no more than the ceiling, the line says what it sells at now and is skipped.
+
+Nothing is bought, posted or cancelled by the check: searching is not a restricted action. The same figure marks the plan's rows beside the profession window (*at a loss now*).
+
 ### With Auctionator
 
 If you use **Auctionator**, the addon hands it the app's lists and our panel stays closed (`/ac ah` reopens it and keeps it open).

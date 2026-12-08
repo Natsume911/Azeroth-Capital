@@ -26,7 +26,9 @@ local function rowText(e)
 	local tag = e.kind == "deal" and ns.T(" (occasione)", " (bargain)") or ""
 	local right = "≤ " .. ns.Money(e.max)
 	-- Once searched: how many are on sale within the ceiling.
-	if e.results and (e.available or 0) > 0 then
+	if e.loss then
+		right = "|cffff6060" .. ns.T("non conviene", "not worth it") .. "|r"
+	elseif e.results and (e.available or 0) > 0 then
 		right = string.format("|cff60ff60%d|r ≤ %s", e.available, ns.Money(e.max))
 	elseif e.results then
 		right = "|cff9d9d9d" .. ns.T("niente ", "none ") .. right .. "|r"

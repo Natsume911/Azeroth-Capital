@@ -140,6 +140,16 @@ check(has(cp.status:GetText(), "Prezzi dell'app di 1 h fa"), "prices from the ap
 check(has(table.concat(C.Explain(elixir), "\n"), "Se ne vendono circa 12 al giorno"), "the tooltip says how many sell")
 cp.tabs.plan:Click()
 check(C.view == "plan" and has(cp.rows[1].left:GetText(), "×5"), "back to the plan")
+-- A planned craft that would lose money at the prices of now is marked.
+do
+	local price = AzerothCapitalAppData.prices[118]
+	AzerothCapitalAppData.prices[118] = { 150, 155, 4000 }
+	C.Refresh()
+	check(has(cp.rows[1].right:GetText(), "ora in perdita"), "the plan's row warns when the craft no longer pays")
+	AzerothCapitalAppData.prices[118] = price
+	C.Refresh()
+	check(not has(cp.rows[1].right:GetText(), "ora in perdita"), "and not when it does")
+end
 -- The key still crafts the plan's batch, whatever the tab.
 cp.tabs.recipes:Click()
 mock.crafted = {}
@@ -155,6 +165,118 @@ mock.fire("TRADE_SKILL_SHOW")
 check(not cp:IsShown(), "/ac craft turns the panel off")
 ns.Command("craft")
 mock.fire("TRADE_SKILL_CLOSE")
+
+-- ------------------------------------- live margins at the auction house
+do
+	local Q, UI, G = ns.Queue, ns.AuctionUI, ns.Guard
+	local function plan(crafts, shopping, deals)
+		AzerothCapitalAppData.crafts, AzerothCapitalAppData.shopping, AzerothCapitalAppData.deals = crafts, shopping, deals or {}
+		AzerothCapitalAppData.generated = mock.now - 3600
+		AzerothCapitalAppData.basis = mock.now - 60
+		AzerothCapitalDB.crafted, AzerothCapitalDB.purchases = {}, nil
+		G.live = {}
+	end
+	local function book(id, levels)
+		local rows = {}
+		for i = 1, #levels, 2 do rows[#rows + 1] = { unitPrice = levels[i], quantity = levels[i + 1], numOwnerItems = 0 } end
+		mock.commodityResults[id] = rows
+	end
+	-- Answers the searches the queue sends, one by one, until it stops asking.
+	local function answer(skip)
+		local done = 0
+		while done < #mock.searches do
+			done = done + 1
+			local id = mock.searches[done]
+			if not (skip and skip[id]) then mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", id) end
+		end
+	end
+	local potion = { spell = 2330, n = 5, profit = 300, name = "Minor Healing Potion" }
+	local herbs = {
+		{ i = 2447, n = 4, cost = 400, max = 110, vendor = false, name = "Peacebloom" },
+		{ i = 765, n = 5, cost = 300, max = 70, vendor = false, name = "Silverleaf" },
+		{ i = 3371, n = 5, cost = 20, max = 4, vendor = true, name = "Empty Vial" },
+	}
+
+	-- The plan still pays at the prices of this minute.
+	plan({ potion }, herbs)
+	book(2447, { 100, 5000 }) book(765, { 60, 4000 }) book(118, { 300, 500, 305, 700 })
+	mock.fire("AUCTION_HOUSE_SHOW")
+	UI.SetMode("buy")
+	check(#Q.entries == 2 and #Q.Products() == 1 and Q.Products()[1].i == 118, "two materials to buy, one product to check")
+	mock.searches, mock.onScreen = {}, {}
+	check(Q.CheckAll() == true, "one press searches the list")
+	answer()
+	check(#mock.searches == 3 and mock.searches[3] == 118, "the materials, then the product of the planned craft")
+	check(not Q.scanAll and Q.probing == nil, "the check ends by itself")
+	local m = Q.margins.list[1]
+	-- 300 less 5 % = 285; herbs at the book just read (100 + 60) and a vial at the merchant's 4.
+	check(m.spell == 2330 and m.now == 121 and m.plan == 60 and m.n == 5, "the craft priced again on the books just read")
+	check(has(Q.status, "Margini controllati adesso: 1 craft del piano in guadagno"), "the panel says the plan still pays")
+	check(Q.NextStep() == "buy" and #mock.onScreen == 0, "and buying goes on")
+
+	-- The product fell since the app planned: its materials are left.
+	plan({ potion }, herbs)
+	book(118, { 150, 2000 })
+	UI.SetMode("buy")
+	mock.searches, mock.onScreen = {}, {}
+	Q.CheckAll()
+	answer()
+	check(Q.margins.list[1].now == -22, "a craft that loses money at today's prices")
+	check(has(Q.status, "1 craft del piano sono in perdita: Minor Healing Potion (-22c)") and has(Q.status, "2 materiali che servono solo a loro"), "said in the panel")
+	check(#mock.onScreen == 1 and has(mock.onScreen[1], "in perdita"), "and on screen")
+	check(Q.entries[1].loss ~= nil and Q.entries[2].loss ~= nil and Q.NextStep() == "next", "their materials are not offered to buy")
+	local calls = #mock.calls
+	local press = mock.widget()
+	press.OnClick = function() Q.Primary() Q.Primary() Q.Primary() end
+	press:Click()
+	check(#mock.calls == calls and Q.NextStep() == "done", "pressing on only skips them: nothing is bought")
+	UI.Refresh()
+	check(has(AzerothCapitalAuctionPanel.rows[1].right:GetText() or "", "non conviene") or Q.index > #Q.entries, "the rows say why")
+
+	-- A material shared with a craft that still pays stays on the list.
+	AzerothCapitalDB.schematics[5555] = { name = "Test Tonic", prof = "Alchemy", out = 2454, min = 1, max = 1, r = { { 2447, 1 } } }
+	plan({ potion, { spell = 5555, n = 3, profit = 600, name = "Test Tonic" } }, herbs)
+	book(2454, { 500, 900 })
+	UI.SetMode("buy")
+	mock.searches, mock.onScreen = {}, {}
+	Q.CheckAll()
+	answer()
+	check(#mock.searches == 4, "both products checked")
+	local shared, own
+	for _, e in ipairs(Q.entries) do if e.i == 2447 then shared = e else own = e end end
+	check(shared.loss == nil and own.loss ~= nil and Q.entries[#Q.entries] == own, "the shared herb is still to buy; the other waits at the end")
+	check(Q.NextStep() == "buy" and Q.Current() == shared, "buying starts from what pays")
+	AzerothCapitalDB.schematics[5555] = nil
+
+	-- A product whose search gets no answer: the next press goes on, with
+	-- the prices already known.
+	plan({ potion }, herbs)
+	book(118, { 300, 500 })
+	UI.SetMode("buy")
+	mock.searches = {}
+	Q.CheckAll()
+	answer({ [118] = true })
+	check(Q.probing ~= nil and Q.NextStep() == "wait", "waiting for the product's search")
+	mock.now = mock.now + 5
+	check(Q.NextStep() == "probe" and select(1, Q.PrimaryLabel()) == "Continua", "after a few seconds the button goes on")
+	Q.Primary()
+	check(Q.probing == nil and Q.margins.list[1].now ~= nil and Q.NextStep() == "buy", "the margins are worked out from what is known")
+
+	-- A bargain that is none any more: the next listing up nets no more
+	-- than the ceiling.
+	plan({}, {}, { { i = 4368, n = 1, max = 1000, sell = 1800, name = "Flying Tiger Goggles" } })
+	UI.SetMode("buy")
+	mock.itemResults[4368] = { { buyoutAmount = 900, quantity = 1, auctionID = 71 }, { buyoutAmount = 1020, quantity = 1, auctionID = 72 } }
+	Q.SearchCurrent()
+	mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 4368 })
+	check(Q.Current().loss ~= nil and has(Q.status, "ora si vende a 1020c") and Q.NextStep() == "next", "a bargain whose resale fell is skipped")
+	mock.itemResults[4368] = { { buyoutAmount = 900, quantity = 1, auctionID = 71 }, { buyoutAmount = 1800, quantity = 1, auctionID = 72 } }
+	Q.Current().results = nil
+	Q.SearchCurrent()
+	mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 4368 })
+	check(Q.Current().loss == nil and Q.NextStep() == "buy", "one that still resells higher is bought")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+end
 
 check(#ns.MissingFiles() == 0, "every file loaded")
 check(#(AzerothCapitalDB.errors or {}) == 0, "no errors recorded: " .. tostring((AzerothCapitalDB.errors or {})[1] and AzerothCapitalDB.errors[1].e))
