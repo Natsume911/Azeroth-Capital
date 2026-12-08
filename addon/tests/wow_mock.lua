@@ -90,6 +90,8 @@ function CreateFrame(_, name)
 end
 
 Minimap = M.widget()
+M.reloads = 0
+function ReloadUI() M.reloads = M.reloads + 1 end
 
 function M.fire(event, ...)
 	for _, f in ipairs(M.frames) do

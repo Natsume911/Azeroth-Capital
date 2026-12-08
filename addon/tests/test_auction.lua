@@ -781,6 +781,27 @@ do
 	AzerothCapitalAppData = saved
 end
 
+-- --------------------------------------------------------------- sync
+do
+	local saved = AzerothCapitalAppData
+	AzerothCapitalAppData = { version = 2, generated = mock.now - 3600, market = "eu/normal/alliance", prices = {} }
+	local reloads = mock.reloads
+	ns.Command("sync")
+	check(mock.reloads == reloads + 1 and AzerothCapitalDB.sync and AzerothCapitalDB.sync.at == mock.now, "sync: saves and reloads")
+	-- After the reload the app's data is still the old one: a moment later
+	-- the addon says the new one is worth loading.
+	mock.printed = {}
+	mock.fire("PLAYER_LOGIN")
+	check(ns.Session.syncReady == true and table.concat(mock.printed, " "):find("dati nuovi", 1, true) ~= nil, "then says when the app's new data is ready to load")
+	check(table.concat(ns.Session.Steps(), " "):find("/ac sync", 1, true) ~= nil, "the Next step panel says it too")
+	-- The second reload loaded data newer than the save: done.
+	AzerothCapitalAppData.generated = mock.now + 20
+	mock.printed = {}
+	mock.fire("PLAYER_LOGIN")
+	check(AzerothCapitalDB.sync == nil and ns.Session.syncReady == nil and table.concat(mock.printed, " "):find("aggiornati", 1, true) ~= nil, "new data loaded: the sync is over")
+	AzerothCapitalAppData = saved
+end
+
 -- ------------------------------------------------------------ minimap
 do
 	local button = AzerothCapitalMinimapButton

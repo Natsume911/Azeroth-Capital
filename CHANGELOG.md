@@ -13,6 +13,7 @@ The addon's section is also its release notes on CurseForge.
 - **Production** (the former Crafting Lab) opens on the **Plan**, then *Your stock*, then *All recipes*, and remembers the tab you chose.
 
 ### Addon
+- **Sync in two clicks**: the game hands its data to the app only when it saves and reads the app's only when it loads (there is no live link, for any addon). *Sync with the app* in the terminal (or `/ac sync`) saves and reloads; a few seconds later the addon says the app's new data is ready, and a second click loads it. Everything in the game itself (purchases, crafts, gold, bags, scans) is live in the terminal and the Next step panel.
 - **Logo and minimap button**: the addon has its icon in the AddOns list, and a round button with the logo on the minimap's edge: a click opens the terminal, a right click the Next step panel; drag it along the edge to move it (`/ac minimap` hides it).
 - **The scan starts by itself** a few seconds after you open the auction house, when the last one is over half an hour old (`/ac autoscan` turns it off). The server only answers auction house requests while its window is open, for every addon.
 - **Open your professions from the terminal**: the Production tab has a button for each profession of the plan (*Open Alchemy (5)*), as clicking it in the spellbook. The terminal closes when combat starts and opens out of combat.

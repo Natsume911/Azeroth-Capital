@@ -8,6 +8,7 @@ local function help()
 	ns.Print(ns.T("comandi:", "commands:"))
 	print("  /ac — " .. ns.T("apre o chiude il terminale (Oggi, Mercato, Produzione, Vendi)", "opens or closes the terminal (Today, Market, Production, Sell)"))
 	print("  /ac help — " .. ns.T("questo elenco", "this list"))
+	print("  /ac sync — " .. ns.T("salva e ricarica per scambiare i dati con l'app (due volte: manda, poi riceve)", "save and reload to exchange data with the app (twice: send, then receive)"))
 	print("  /ac scan — " .. ns.T("scansione completa della casa d'aste (all'asta, una ogni 15 min)", "full auction house scan (at the auction house, one every 15 min)"))
 	print("  /ac autoscan — " .. ns.T("scansione automatica all'apertura dell'asta on/off", "automatic scan when opening the auction house on/off"))
 	print("  /ac minimap — " .. ns.T("pulsante sulla minimappa on/off", "minimap button on/off"))
@@ -106,6 +107,8 @@ local function handler(msg)
 		ns.Terminal.Toggle()
 	elseif cmd == "help" then
 		help()
+	elseif cmd == "sync" then
+		ns.Sync()
 	elseif cmd == "minimap" then
 		local on = ns.MinimapButton.Toggle()
 		ns.Print(on and ns.T("Pulsante sulla minimappa attivo.", "Minimap button on.") or ns.T("Pulsante sulla minimappa nascosto: /ac minimap per riaverlo.", "Minimap button hidden: /ac minimap to bring it back."))

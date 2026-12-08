@@ -141,6 +141,9 @@ function S.Steps()
 	end
 	local soon = ns.NextEvent and ns.NextEvent()
 	if soon then step(steps, ns.T("Evento:", "Event:"), soon) end
+	if S.syncReady then
+		steps[#steps + 1] = "|cff3fbf7f" .. ns.T("Dati nuovi pronti nell'app: /ac sync per caricarli.", "New data ready in the app: /ac sync to load it.") .. "|r"
+	end
 	local age = S.DataAgeHours()
 	if age and age > STALE_HOURS then
 		steps[#steps + 1] = string.format("|cffff9030" .. ns.T("Dati dell'app di %d ore fa: apri l'app (o il companion) e /reload.", "The app's data is %d hours old: open the app (or the companion) and /reload.") .. "|r", math.floor(age))
@@ -379,3 +382,51 @@ end)
 for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "UPDATE_PENDING_MAIL", "MAIL_CLOSED", "AUCTION_HOUSE_CLOSED", "MERCHANT_CLOSED", "TRADE_SKILL_ITEM_CRAFTED_RESULT" }) do
 	ns.On(event, refreshSoon)
 end
+
+-- ------------------------------------------------------------------- sync
+
+-- The game hands its data to the app only when it saves (a reload, a
+-- logout), and reads the app's only when it loads: there is no live link,
+-- for any addon. Sync makes it two clicks: the first saves and reloads;
+-- the app imports the save and writes the new lists in a few seconds; the
+-- second loads them. The addon says when the second is worth it.
+local SYNC_WAIT = 15
+
+function S.SyncPending()
+	local sync = ns.db and ns.db.sync
+	return type(sync) == "table" and ns.Now() - (tonumber(sync.at) or 0) < 600
+end
+
+function ns.Sync()
+	if InCombatLockdown and InCombatLockdown() then
+		ns.Print(ns.T("Non in combattimento.", "Not in combat."))
+		return false
+	end
+	if not ReloadUI then return false end
+	ns.db.sync = { at = ns.Now() }
+	ReloadUI()
+	return true
+end
+
+ns.On("PLAYER_LOGIN", function()
+	S.syncReady = nil
+	if not S.SyncPending() then
+		if ns.db then ns.db.sync = nil end
+		return
+	end
+	local d = ns.AppData()
+	if d and (tonumber(d.generated) or 0) >= (tonumber(ns.db.sync.at) or 0) then
+		-- The app's data is newer than the save that asked for it: loaded.
+		ns.db.sync = nil
+		ns.Print(ns.T("Dati dell'app aggiornati.", "The app's data is up to date."))
+		return
+	end
+	local ready = function()
+		if not S.SyncPending() then return end
+		S.syncReady = true
+		ns.Print(ns.T("L'app ha avuto il tempo di preparare i dati nuovi: premi Sincronizza (o /ac sync) per caricarli.", "The app has had time to prepare the new data: press Sync (or /ac sync) to load it."))
+		S.Refresh()
+		if ns.Terminal and ns.Terminal.Refresh then ns.Terminal.Refresh() end
+	end
+	if C_Timer and C_Timer.After then C_Timer.After(SYNC_WAIT, function() ns.Safe(ready) end) else ready() end
+end)

@@ -24,7 +24,7 @@ Interface **16001** (client 1.60.x, "Camelot" project). Lua 5.1. No required dep
 | Equipment, bags, tooltips, auction results | The **stats** of each piece as the game computes them, random suffix included (`GetItemStats`): the app compares upgrades with what you wear |
 | Login | The pieces for sale whose stats the app asks for, and the self-test |
 
-Data reaches the app **after `/reload` or logout**: the game decides when to write the files.
+Data reaches the app **after `/reload` or logout**: the game decides when to write the files, and reads the app's only when it loads. *Sync with the app* in the terminal (or `/ac sync`) makes it two clicks: the first saves and reloads, and a few seconds later the addon says the app's new data is ready for the second.
 
 **Points in the tooltip.** When you hover over a piece of gear (in your bags, in loot, at the auction house, Auctionator results included), the tooltip shows *For you (role): +N points*, that is, how much it is worth compared with the piece you wear in that slot, with the stats that change underneath. The stat weights and the role come from the app (the **Character** page, where you can change role); without data from the app the line does not appear.
 
@@ -116,6 +116,7 @@ Three helpers appear next to the game's windows, only when they are needed. Each
 |---|---|
 | `/ac` | the terminal on/off |
 | `/ac help` | help |
+| `/ac sync` | save and reload to exchange data with the app: once to send, once more (the addon says when) to receive |
 | `/ac scan` | full scan of the auction house you stand at (one about every 15 minutes) |
 | `/ac autoscan` | automatic scan when opening the auction house on/off |
 | `/ac minimap` | the minimap button on/off |

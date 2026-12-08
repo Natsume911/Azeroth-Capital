@@ -621,8 +621,21 @@ local function build()
 	end
 	hairline(f, 12, -61, W - 24)
 	hairline(f, 12, -(H - 32), W - 24)
-	f.footer = text(f, "GameFontDisableSmall", W - 30)
+	f.footer = text(f, "GameFontDisableSmall", W - 220)
 	f.footer:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 12)
+	-- Sync with the app: save and reload, then load what it prepared.
+	f.sync = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	f.sync:SetSize(180, 22)
+	f.sync:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 6)
+	f.sync:SetScript("OnClick", function() ns.Safe(ns.Sync) end)
+	f.sync:SetScript("OnEnter", function(self)
+		if not GameTooltip then return end
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine(ns.T("Sincronizza con l'app", "Sync with the app"), 0.85, 0.72, 0.4)
+		GameTooltip:AddLine(ns.T("Il gioco passa i dati all'app solo quando salva. Il primo clic salva e ricarica; dopo pochi secondi l'app ha preparato i dati nuovi e un secondo clic li carica.", "The game hands its data to the app only when it saves. The first click saves and reloads; a few seconds later the app has prepared the new data and a second click loads it."), 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	f.sync:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	T.frame = f
 	return f
 end
@@ -656,6 +669,7 @@ function T.Refresh()
 		end
 	end
 	local d = data()
+	f.sync:SetText(ns.Session and ns.Session.syncReady and ns.T("Carica i dati nuovi", "Load the new data") or ns.T("Sincronizza con l'app", "Sync with the app"))
 	f.market:SetText(d and tostring(d.market or "") or "")
 	f.footer:SetText(T.Footer())
 end
