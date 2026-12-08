@@ -50,10 +50,11 @@ The app and the addon speak English and Italian. The app follows your system lan
 The app opens on **Today**: what to do now to make gold, in plain words. *Your cycle*: what to buy (and where in game), what to craft, what to sell, with the expected profit and the gold to spend; then today's best bargains, what to do with your stock, and the next event. Each block opens its detail. The sidebar keeps the everyday pages on top (Today, Production, Market, Character) and the analysis under *More*.
 
 ### Market and forecasts
-- **Prices from your auction house** (Alliance, Horde, Blackwater): from **Umbral Market** with no keys, or from the **official Blizzard API** with your own credentials. In the second case the app computes the statistics itself and **derives real sales** by comparing the hourly scans.
+- **Prices from your auction house** (Alliance, Horde, Blackwater): from **Umbral Market** with no keys, or from the **official Blizzard API** with your own credentials. In the second case the app computes the statistics itself and **derives real sales** by comparing the hourly scans (an auction cancelled to be posted again cheaper is not counted as sold).
 - **Robust market value and liquidity** for every item: sales per day, days of supply, liquidity grade. Plus the 24-hour **market trend** with a weighted index.
 - **24-hour and 7-day forecasts** with 80% and 95% bands:
-  - the model is chosen with a backtest on your own history;
+  - the model is chosen with a backtest on your own history, each test knowing only what was known at the time;
+  - a weekly rhythm (raid nights, reset day) is looked for from four weeks of history;
   - its reliability is stated.
 - **Events**: the next raid opening and weekly reset with a countdown, and the items they move (consumables, flask herbs, bars, cloth) with their price, and what the event did on your auction house, measured from the price two weeks before it (kept for two weeks after it starts). The addon reminds you at login.
 - **Price references** for each item: minimum, market value, 24-hour and 7-day medians, the other auction houses, the vendor.
@@ -156,6 +157,12 @@ The companion (`capital.exe sync`) runs minimized and starts with Windows. It do
 ## Quick start (macOS)
 
 Download **AzerothCapital-<version>.dmg** from the [latest release](https://github.com/Natsume911/Azeroth-Capital/releases/latest) (Apple silicon, macOS 14+), open it and drag the app into Applications. The first time, macOS asks you to confirm it in **System Settings → Privacy & Security → Open Anyway** (the app is not notarized yet).
+
+To check that a download was built by this repository's own workflow, with [GitHub CLI](https://cli.github.com):
+
+```bash
+gh attestation verify AzerothCapital-<version>.dmg -R Natsume911/Azeroth-Capital
+```
 
 To build it yourself you need macOS 14+, **Xcode 15+** and **Rust** (`curl https://sh.rustup.rs -sSf | sh`).
 

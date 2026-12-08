@@ -11,7 +11,10 @@
 //! 2. Work on **log prices**, so errors are relative and forecasts can never
 //!    go negative.
 //! 3. **Clean outliers** with a Hampel filter (rolling median ± 3 scaled
-//!    MAD), so one silly listing does not bend the model.
+//!    MAD), so one silly listing does not bend the model. The latest point
+//!    is never touched: it may be the start of a real move. Neither is a
+//!    point that stands out the same way one season earlier or later: that
+//!    is the rhythm (two dear raid nights a week), not an outlier.
 //! 4. Fit several classic, well-understood models — naive, naive with
 //!    drift (the recent trend carried on), seasonal naive, simple
 //!    exponential smoothing, damped-trend Holt, and additive
@@ -19,7 +22,10 @@
 //!    parameters chosen by grid search on one-step-ahead error.
 //! 5. **Select** the model by rolling-origin backtesting on the series'
 //!    own recent past, scored with MASE (mean absolute scaled error; < 1
-//!    means better than the naive benchmark).
+//!    means better than the naive benchmark). Each fold is trained on what
+//!    was known at its origin and nothing later: its series is cleaned on
+//!    its own. It is scored against the cleaned prices that followed, since
+//!    a one-off spike is not what a forecast of the price level is for.
 //! 6. Report **prediction intervals** (80 % and 95 %) from the larger of
 //!    the backtest errors and the in-sample residual spread, back-transformed
 //!    from log space.
@@ -141,6 +147,28 @@ impl ForecastSpec {
     pub const DAILY: ForecastSpec = ForecastSpec { step_secs: 86_400, horizon: 7, season: 7, max_gap: 2 };
 }
 
+/// How far a model tested on fewer folds than the others must beat the
+/// best of them to be chosen (its score at most this share of theirs).
+const SHORT_TEST_MARGIN: f64 = 0.9;
+
+/// One model's rolling-origin backtest.
+#[derive(Clone, Debug)]
+struct Backtest {
+    model: ModelKind,
+    /// The folds it could be trained for (0 is the most recent).
+    folds: Vec<usize>,
+    /// Log errors per fold, one per step of the horizon.
+    errors: Vec<Vec<f64>>,
+    mases: Vec<f64>,
+    smapes: Vec<f64>,
+    /// Mean MASE, then relative to the naive forecast on the same folds.
+    score: f64,
+}
+
+fn mean_abs(e: &[f64]) -> f64 {
+    e.iter().map(|x| x.abs()).sum::<f64>() / e.len().max(1) as f64
+}
+
 /// Forecasts a price series. Returns `None` with fewer than 8 usable grid
 /// points.
 pub fn forecast(points: &[PricePoint], spec: ForecastSpec) -> Option<Forecast> {
@@ -152,102 +180,130 @@ pub fn forecast(points: &[PricePoint], spec: ForecastSpec) -> Option<Forecast> {
     }
     let last_at = grid.last()?.0;
     let raw: Vec<f64> = grid.iter().map(|(_, v)| *v).collect();
-    let (y, outliers) = hampel(&raw, 3, 3.0);
+    let (y, outliers) = hampel_seasonal(&raw, 3, 3.0, spec.season);
     let last_price = raw[raw.len() - 1].exp().round() as Copper;
 
-    // Seasonal models only with enough history to be backtested on the same
-    // three folds as the others (five weeks of daily closes): scored on
-    // fewer folds, they win by luck.
-    let season = if spec.season >= 2 && y.len() >= 2 * spec.season + horizon + 2 * horizon.min(y.len() / 4).max(1) { spec.season } else { 0 };
+    // Seasonal models need two seasons to train on and at least two folds
+    // to be judged on: four weeks of daily closes, which the 30 days of
+    // history kept by default allow. (Asking for three folds, as before,
+    // needed five weeks: no market ever had them.)
+    let fold_step = horizon.min(y.len() / 4).max(1);
+    let season = if spec.season >= 2 && y.len() >= 2 * spec.season + horizon + fold_step { spec.season } else { 0 };
     let mut candidates = vec![ModelKind::Naive, ModelKind::Drift, ModelKind::SimpleExponential, ModelKind::DampedHolt];
     if season > 0 {
         candidates.push(ModelKind::SeasonalNaive);
-        if y.len() >= 3 * season {
+        // Holt-Winters trains on three seasons: with two folds at least, or
+        // it is not listed at all.
+        if y.len() >= 3 * season + horizon + fold_step {
             candidates.push(ModelKind::HoltWinters);
         }
     }
 
-    // Rolling-origin backtest. Seasonal models need two seasons to train on;
-    // the others only a few points, so a short history (a month of daily
-    // closes) still compares them instead of falling back untested.
-    let folds = 3usize;
+    // Rolling-origin backtest. The others need only a few points to train
+    // on, so a short history (a month of daily closes) still compares them
+    // instead of falling back untested.
     let min_train_of = |m: ModelKind| match m {
-        ModelKind::SeasonalNaive | ModelKind::HoltWinters => (2 * season).max(8),
+        ModelKind::SeasonalNaive => (2 * season).max(8),
+        ModelKind::HoltWinters => (3 * season).max(8),
         _ => 8,
     };
-    let fold_step = horizon.min(y.len() / 4).max(1);
     // As many folds (up to three) as the history allows: a short one still
     // gets one or two instead of none.
     let can_backtest = y.len() >= 8 + horizon;
-    let folds = if can_backtest { ((y.len() - 8 - horizon) / fold_step + 1).min(folds) } else { 0 };
-    let mut scores = Vec::new();
-    let mut errors_by_model: Vec<(ModelKind, Vec<Vec<f64>>, f64, f64)> = Vec::new(); // (model, per-fold log errors, mase, smape)
-    if can_backtest {
-        for &model in &candidates {
-            let min_train = min_train_of(model);
-            let mut mases = Vec::new();
-            let mut smapes = Vec::new();
-            let mut fold_errors = Vec::new();
-            for k in 0..folds {
-                let origin = y.len() - horizon - k * fold_step;
-                if origin < min_train {
-                    continue;
-                }
-                let train = &y[..origin];
-                let actual = &y[origin..origin + horizon];
-                let Some(pred) = fit(model, train, season).map(|f| f.forecast(horizon)) else { continue };
-                let scale = naive_scale(train, season);
-                let errs: Vec<f64> = actual.iter().zip(&pred).map(|(a, p)| a - p).collect();
-                let mae = errs.iter().map(|e| e.abs()).sum::<f64>() / errs.len() as f64;
-                mases.push(mae / scale);
-                let sm = actual
-                    .iter()
-                    .zip(&pred)
-                    .map(|(a, p)| {
-                        let (a, p) = (a.exp(), p.exp());
-                        2.0 * (a - p).abs() / (a.abs() + p.abs()).max(1e-9)
-                    })
-                    .sum::<f64>()
-                    / actual.len() as f64
-                    * 100.0;
-                smapes.push(sm);
-                fold_errors.push(errs);
+    let folds = if can_backtest { ((y.len() - 8 - horizon) / fold_step + 1).min(3) } else { 0 };
+    // Each fold knows only what was known at its origin: its training
+    // series is cleaned on its own, so no point is judged an outlier with
+    // the help of prices that came later, and its last point is kept as it
+    // was (as the last point of the real series is). Cleaning the whole
+    // series first would hide from the backtest the very case the forecast
+    // meets live: a spike on the latest price.
+    let origins: Vec<usize> = (0..folds).map(|k| y.len() - horizon - k * fold_step).collect();
+    let trains: Vec<Vec<f64>> = origins.iter().map(|&o| hampel_seasonal(&raw[..o], 3, 3.0, spec.season).0).collect();
+    let mut tested: Vec<Backtest> = Vec::new();
+    for &model in &candidates {
+        let min_train = min_train_of(model);
+        let mut b = Backtest { model, folds: Vec::new(), errors: Vec::new(), mases: Vec::new(), smapes: Vec::new(), score: 0.0 };
+        for (k, (&origin, train)) in origins.iter().zip(&trains).enumerate() {
+            if origin < min_train {
+                continue;
             }
-            if !mases.is_empty() {
-                let mase = mases.iter().sum::<f64>() / mases.len() as f64;
-                let smape = smapes.iter().sum::<f64>() / smapes.len() as f64;
-                scores.push(ModelScore { model, mase });
-                errors_by_model.push((model, fold_errors, mase, smape));
-            }
+            // Scored against the cleaned prices: a one-off spike is not
+            // what a forecast of the price level is for.
+            let actual = &y[origin..origin + horizon];
+            let Some(pred) = fit(model, train, season).map(|f| f.forecast(horizon)) else { continue };
+            let scale = naive_scale(train, season);
+            let errs: Vec<f64> = actual.iter().zip(&pred).map(|(a, p)| a - p).collect();
+            let mae = errs.iter().map(|e| e.abs()).sum::<f64>() / errs.len() as f64;
+            let sm = actual
+                .iter()
+                .zip(&pred)
+                .map(|(a, p)| {
+                    let (a, p) = (a.exp(), p.exp());
+                    2.0 * (a - p).abs() / (a.abs() + p.abs()).max(1e-9)
+                })
+                .sum::<f64>()
+                / actual.len() as f64
+                * 100.0;
+            b.folds.push(k);
+            b.mases.push(mae / scale);
+            b.smapes.push(sm);
+            b.errors.push(errs);
+        }
+        if !b.folds.is_empty() {
+            b.score = b.mases.iter().sum::<f64>() / b.mases.len() as f64;
+            tested.push(b);
         }
     }
     // Scores relative to the naive forecast on the same folds: < 1 beats
-    // "the price stays where it is", whatever the season of the scale.
-    if let Some(naive) = scores.iter().find(|s| s.model == ModelKind::Naive).map(|s| s.mase).filter(|m| *m > 0.0) {
-        for s in &mut scores {
-            s.mase /= naive;
-        }
-        for e in &mut errors_by_model {
-            e.2 /= naive;
+    // "the price stays where it is", whatever the season of the scale. A
+    // model tested on fewer folds is compared with the naive one on those
+    // folds only, so skipping a hard fold earns it nothing.
+    if let Some(naive) = tested.iter().find(|b| b.model == ModelKind::Naive).cloned().filter(|n| n.score > 0.0) {
+        for b in &mut tested {
+            let on_same: Vec<f64> = b.folds.iter().filter_map(|k| naive.folds.iter().position(|n| n == k).map(|i| naive.mases[i])).collect();
+            let base = on_same.iter().sum::<f64>() / on_same.len().max(1) as f64;
+            if base > 0.0 {
+                b.score /= base;
+            }
         }
     }
-    scores.sort_by(|a, b| a.mase.total_cmp(&b.mase));
+    tested.sort_by(|a, b| a.score.total_cmp(&b.score));
+    let scores: Vec<ModelScore> = tested.iter().map(|b| ModelScore { model: b.model, mase: b.score }).collect();
 
     // Pick the best backtested model; prefer simpler models on near-ties
     // (within 2 %), which generalise better.
-    let chosen = match scores.first() {
-        Some(best) => {
-            let tolerance = best.mase * 1.02;
-            // A trend is believed only when it beats the flat models.
-            let simplicity = |m: ModelKind| match m {
-                ModelKind::Naive => 0,
-                ModelKind::SeasonalNaive => 1,
-                ModelKind::SimpleExponential => 2,
-                ModelKind::Drift => 3,
-                ModelKind::DampedHolt => 4,
-                ModelKind::HoltWinters => 5,
-            };
-            scores.iter().filter(|s| s.mase <= tolerance).min_by_key(|s| simplicity(s.model)).map(|s| s.model).unwrap_or(best.model)
+    // A trend is believed only when it beats the flat models.
+    let simplicity = |m: ModelKind| match m {
+        ModelKind::Naive => 0,
+        ModelKind::SeasonalNaive => 1,
+        ModelKind::SimpleExponential => 2,
+        ModelKind::Drift => 3,
+        ModelKind::DampedHolt => 4,
+        ModelKind::HoltWinters => 5,
+    };
+    let pick = |pool: &[&Backtest]| -> Option<ModelKind> {
+        let best = pool.iter().map(|b| b.score).min_by(|a, b| a.total_cmp(b))?;
+        pool.iter().filter(|b| b.score <= best * 1.02).min_by_key(|b| simplicity(b.model)).map(|b| b.model)
+    };
+    let complete: Vec<&Backtest> = tested.iter().filter(|b| b.folds.len() == folds).collect();
+    let chosen = match pick(&complete) {
+        Some(steady) => {
+            // A model tested on fewer folds than the others (a seasonal one
+            // on a short history) had fewer chances to fail: it takes over
+            // only with two folds at least, a clearly better score and a
+            // win in each of its folds.
+            let steady_test = tested.iter().find(|b| b.model == steady);
+            let partial: Vec<&Backtest> = tested
+                .iter()
+                .filter(|b| b.folds.len() >= 2 && b.folds.len() < folds)
+                .filter(|b| {
+                    steady_test.is_some_and(|s| {
+                        b.score <= s.score * SHORT_TEST_MARGIN
+                            && b.folds.iter().zip(&b.errors).all(|(k, e)| s.folds.iter().position(|f| f == k).is_some_and(|i| mean_abs(e) < mean_abs(&s.errors[i])))
+                    })
+                })
+                .collect();
+            pick(&partial).unwrap_or(steady)
         }
         None => ModelKind::SimpleExponential,
     };
@@ -255,13 +311,13 @@ pub fn forecast(points: &[PricePoint], spec: ForecastSpec) -> Option<Forecast> {
     let fitted = fit(chosen, &y, season).or_else(|| fit(ModelKind::Naive, &y, 0))?;
     let path = fitted.forecast(horizon);
     let sigma1 = fitted.residual_sd();
-    let chosen_errors = errors_by_model.iter().find(|e| e.0 == chosen);
+    let chosen_test = tested.iter().find(|b| b.model == chosen);
 
     let mut out_points = Vec::with_capacity(horizon);
     for h in 1..=horizon {
         let mut sd = sigma1 * (h as f64).sqrt();
-        if let Some((_, folds_err, _, _)) = chosen_errors {
-            let errs: Vec<f64> = folds_err.iter().filter_map(|f| f.get(h - 1).copied()).collect();
+        if let Some(b) = chosen_test {
+            let errs: Vec<f64> = b.errors.iter().filter_map(|f| f.get(h - 1).copied()).collect();
             if !errs.is_empty() {
                 let rms = (errs.iter().map(|e| e * e).sum::<f64>() / errs.len() as f64).sqrt();
                 sd = sd.max(rms);
@@ -293,15 +349,15 @@ pub fn forecast(points: &[PricePoint], spec: ForecastSpec) -> Option<Forecast> {
     } else {
         Direction::Down
     };
-    let mase = chosen_errors.map(|e| e.2);
+    let mase = chosen_test.map(|b| b.score);
     // Confidence is how clearly the model beat the naive forecast in the
     // backtests: on a random walk nothing does, and it says so.
     // High also needs it to win in every fold, not just on average: the best
-    // of several models beats the naive one on average by luck alone.
-    let fold_mae = |e: &(ModelKind, Vec<Vec<f64>>, f64, f64)| -> Vec<f64> { e.1.iter().map(|f| f.iter().map(|x| x.abs()).sum::<f64>() / f.len().max(1) as f64).collect() };
-    let naive_folds = errors_by_model.iter().find(|e| e.0 == ModelKind::Naive).map(fold_mae);
-    let wins_every_fold = match (chosen_errors.map(fold_mae), naive_folds) {
-        (Some(c), Some(n)) if c.len() >= 2 && c.len() == n.len() => c.iter().zip(&n).all(|(a, b)| a < b),
+    // of several models beats the naive one on average by luck alone. A
+    // model tested on fewer folds than the naive one is never high.
+    let naive_test = tested.iter().find(|b| b.model == ModelKind::Naive);
+    let wins_every_fold = match (chosen_test, naive_test) {
+        (Some(c), Some(n)) if c.folds.len() >= 2 && c.folds == n.folds => c.errors.iter().zip(&n.errors).all(|(a, b)| mean_abs(a) < mean_abs(b)),
         _ => false,
     };
     let confidence = match mase {
@@ -320,7 +376,7 @@ pub fn forecast(points: &[PricePoint], spec: ForecastSpec) -> Option<Forecast> {
         points: out_points,
         scores,
         mase,
-        smape: chosen_errors.map(|e| e.3),
+        smape: chosen_test.map(|b| b.smapes.iter().sum::<f64>() / b.smapes.len().max(1) as f64),
         expected_change_pct,
         direction,
         confidence,
@@ -335,7 +391,7 @@ pub fn mean_reversion_half_life(points: &[PricePoint], spec: ForecastSpec) -> Op
     if grid.len() < 10 {
         return None;
     }
-    let (y, _) = hampel(&grid.iter().map(|(_, v)| *v).collect::<Vec<_>>(), 3, 3.0);
+    let (y, _) = hampel_seasonal(&grid.iter().map(|(_, v)| *v).collect::<Vec<_>>(), 3, 3.0, spec.season);
     let xs = &y[..y.len() - 1];
     let ys = &y[1..];
     let n = xs.len() as f64;
@@ -394,6 +450,16 @@ pub fn resample(points: &[PricePoint], step: i64, max_gap: usize) -> Vec<(Timest
 /// rolling median (window `2k+1`) with that median. Returns the cleaned
 /// series and the number of replacements.
 pub fn hampel(y: &[f64], k: usize, t: f64) -> (Vec<f64>, usize) {
+    hampel_seasonal(y, k, t, 0)
+}
+
+/// The Hampel filter for a series with a rhythm of `season` steps: a point
+/// that stands out from its neighbours stays when the same step of the
+/// season before or after stood out as well (at least half as far, the
+/// same way). Two dear raid nights a week are a week's shape, not two
+/// silly listings: without this the filter flattens them before any
+/// seasonal model sees them. `season` under 2 is the plain filter.
+pub fn hampel_seasonal(y: &[f64], k: usize, t: f64, season: usize) -> (Vec<f64>, usize) {
     let n = y.len();
     let mut out = y.to_vec();
     let mut replaced = 0;
@@ -410,8 +476,16 @@ pub fn hampel(y: &[f64], k: usize, t: f64) -> (Vec<f64>, usize) {
         // Never treat the most recent point as an outlier: it may be the
         // start of a real move, and the forecast must react to it.
         if i + 1 < n && mad > 1e-9 && (y[i] - med).abs() > t * mad {
-            out[i] = med;
-            replaced += 1;
+            let away = y[i] - med;
+            let recurs = season >= 2
+                && [i.checked_sub(season), Some(i + season).filter(|j| *j < n)]
+                    .into_iter()
+                    .flatten()
+                    .any(|j| (y[j] - med) * away > 0.0 && (y[j] - y[i]).abs() <= 0.5 * away.abs());
+            if !recurs {
+                out[i] = med;
+                replaced += 1;
+            }
         }
     }
     (out, replaced)
@@ -726,6 +800,74 @@ mod tests {
     }
 
     #[test]
+    fn the_backtest_knows_only_what_was_known_at_its_origin() {
+        // A calm market with one silly listing on the last hour before the
+        // most recent fold. Live, that is the latest price: nothing says yet
+        // that it is a spike, and "the price stays where it is" carries it a
+        // whole day forward. Cleaned with the prices that came later, the
+        // backtest would never meet that case and every model would tie.
+        let mut rng = Lcg(21);
+        let mut values: Vec<f64> = (0..120).map(|_| 10_000.0 * (0.01 * rng.normal()).exp()).collect();
+        let origin = values.len() - 24;
+        values[origin - 1] = 50_000.0;
+        let f = forecast(&hourly(&values), ForecastSpec::HOURLY).unwrap();
+        assert!(f.outliers >= 1, "the spike is cleaned from the final fit");
+        assert_ne!(f.model, ModelKind::Naive, "{:?}", f.scores);
+        assert!(f.mase.unwrap() < 0.7, "a smoothing model must beat the naive one clearly: {:?}", f.scores);
+        assert!((f.points[0].mean as f64 / 10_000.0 - 1.0).abs() < 0.05, "{}", f.points[0].mean);
+    }
+
+    fn weekly(days: i64, swing: f64, noise: f64, seed: u64) -> Vec<PricePoint> {
+        let mut rng = Lcg(seed);
+        (0..days)
+            .map(|d| {
+                // Two dear days a week: the raid nights.
+                let lift = if matches!(d % 7, 2 | 3) { swing } else { 0.0 };
+                PricePoint { at: 1_700_000_000 + d * 86_400, price: (10_000.0 * (lift + noise * rng.normal()).exp()).round() as Copper }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_weekly_rhythm_is_found_in_the_month_of_history_that_is_kept() {
+        // History is kept 30 days: the weekly model must be able to run on
+        // that, or it never runs at all.
+        let points = weekly(30, 0.25, 0.01, 13);
+        let f = forecast(&points, ForecastSpec::DAILY).unwrap();
+        assert_eq!(f.model, ModelKind::SeasonalNaive, "{:?}", f.scores);
+        // Tested on two folds where the others had three: never high.
+        assert_ne!(f.confidence, Confidence::High);
+        for (h, p) in f.points.iter().enumerate() {
+            let same_day_last_week = points[points.len() - 7 + h].price as f64;
+            assert!((p.mean as f64 / same_day_last_week - 1.0).abs() < 0.03, "h={h} {} vs {same_day_last_week}", p.mean);
+        }
+        // With less there are not two folds to judge it on.
+        let short = forecast(&weekly(26, 0.25, 0.01, 13), ForecastSpec::DAILY).unwrap();
+        assert!(!short.scores.iter().any(|s| s.model == ModelKind::SeasonalNaive), "{:?}", short.scores);
+    }
+
+    #[test]
+    fn a_weekly_model_does_not_win_on_noise() {
+        // Random walks of a month: with two folds only, the weekly model
+        // must not be picked by luck more than now and then.
+        let mut rng = Lcg(77);
+        let mut seasonal = 0;
+        for _ in 0..100 {
+            let mut v = 10_000.0f64;
+            let points: Vec<PricePoint> = (0..30)
+                .map(|d| {
+                    v *= (0.04 * rng.normal()).exp();
+                    PricePoint { at: 1_700_000_000 + d * 86_400, price: v.round() as Copper }
+                })
+                .collect();
+            if matches!(forecast(&points, ForecastSpec::DAILY).unwrap().model, ModelKind::SeasonalNaive | ModelKind::HoltWinters) {
+                seasonal += 1;
+            }
+        }
+        assert!(seasonal <= 10, "{seasonal} of 100 random walks given a weekly rhythm");
+    }
+
+    #[test]
     fn a_short_history_is_still_backtested() {
         let points: Vec<PricePoint> = (0..20).map(|d| PricePoint { at: 1_700_000_000 + d * 86_400, price: 10_000 + d * 50 }).collect();
         let f = forecast(&points, ForecastSpec::DAILY).unwrap();
@@ -763,6 +905,27 @@ mod tests {
         let f = forecast(&hourly(&noisy), ForecastSpec::HOURLY).unwrap();
         assert!(f.outliers >= 1);
         assert!((f.points[0].mean as f64 / 1_000.0 - 1.0).abs() < 0.05, "{}", f.points[0].mean);
+    }
+
+    #[test]
+    fn a_peak_that_comes_back_every_season_is_no_outlier() {
+        let mut y = vec![0.0; 28];
+        for (i, v) in y.iter_mut().enumerate() {
+            *v = 0.01 * ((i * 7 % 5) as f64 - 2.0) + if i % 7 == 2 { 0.3 } else { 0.0 };
+        }
+        let (plain, n) = hampel(&y, 3, 3.0);
+        assert_eq!(n, 4, "the plain filter takes the weekly peak for four silly listings");
+        assert!(plain[9].abs() < 0.05);
+        let (kept, n) = hampel_seasonal(&y, 3, 3.0, 7);
+        assert_eq!(n, 0);
+        assert_eq!(kept, y);
+        // A spike of one day only is still cleaned, and so is one the other
+        // way on the day of the peak.
+        y[12] = 0.4;
+        y[23] = -0.3;
+        let (cleaned, n) = hampel_seasonal(&y, 3, 3.0, 7);
+        assert_eq!(n, 2);
+        assert!(cleaned[12].abs() < 0.05 && cleaned[23].abs() < 0.05, "{cleaned:?}");
     }
 
     #[test]

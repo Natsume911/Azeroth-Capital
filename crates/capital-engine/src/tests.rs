@@ -153,6 +153,10 @@ fn failed_refresh_backs_off_briefly() {
     assert!(e.refresh_market(&m, None, NOW + 301, false).is_err(), "retried after the backoff");
 }
 
+/// The cheapest listing of the fixture's item 2854. While it stands, a
+/// dearer one that goes was withdrawn, not bought.
+const CHEAPER_SINGLE: &str = r#"{"buyout":500,"id":1441797,"item":{"id":2854},"quantity":1,"time_left":"MEDIUM"},"#;
+
 #[test]
 fn refreshes_from_blizzard_and_infers_sales() {
     let mock = Arc::new(MockClient::new());
@@ -173,9 +177,10 @@ fn refreshes_from_blizzard_and_infers_sales() {
     assert_eq!(r.source, SourceKind::Blizzard);
     assert_eq!(r.sales_items, 0, "first scan: nothing to compare");
 
-    // One hour later: the 200-unit ore auction is gone (it was MEDIUM, so
-    // it could have expired: not counted) and the VERY_LONG pair sold.
-    let auctions2 = include_str!("../../../fixtures/blizzard/auctions.json").replace(
+    // One hour later: the cheapest single is gone (it was MEDIUM, so it
+    // could have expired: not counted) and so is the VERY_LONG pair, with
+    // nothing cheaper left standing: sold.
+    let auctions2 = include_str!("../../../fixtures/blizzard/auctions.json").replace(CHEAPER_SINGLE, "").replace(
         r#"{"buyout":1200,"id":1419762,"item":{"id":2854},"quantity":2,"time_left":"VERY_LONG"},"#,
         "",
     ).replace(r#",{"buyout":1200,"id":1419762,"item":{"id":2854},"quantity":2,"time_left":"VERY_LONG"}"#, "");
@@ -362,8 +367,10 @@ fn scans_own_sales_beside_umbral() {
     assert_eq!(r.source, SourceKind::Umbral, "prices from Umbral");
     assert!(mock.requests.lock().unwrap().iter().any(|q| q.url.contains("/auctions/113")), "the official feed is scanned too");
 
-    // An hour later the VERY_LONG pair is gone: sold, in this very house.
+    // An hour later the VERY_LONG pair is gone, and nothing cheaper is left
+    // standing: sold, in this very house.
     let second = first
+        .replace(CHEAPER_SINGLE, "")
         .replace(r#"{"buyout":1200,"id":1419762,"item":{"id":2854},"quantity":2,"time_left":"VERY_LONG"},"#, "")
         .replace(r#",{"buyout":1200,"id":1419762,"item":{"id":2854},"quantity":2,"time_left":"VERY_LONG"}"#, "");
     let mock2 = routes(second, "15");

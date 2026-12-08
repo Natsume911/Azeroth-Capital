@@ -31,7 +31,8 @@
 - Notifications are turned on only if the user enables them.
 - **Updates** (`scripts/update-mac.sh`, bundled with the app):
   - downloads only from a green CI run of `main`, through an authenticated GitHub CLI;
-  - checks the bundle identifier and the signature before replacing the app;
+  - refuses an archive that cannot prove where it comes from: for every build of `main`, CI records a **build-provenance statement** (signed through GitHub's Sigstore service, kept by GitHub) for the archive's exact bytes, and the script checks it with `gh attestation verify`, pinned to this repository and its CI workflow. CI itself checks that its package passes and that the same file with one byte more does not;
+  - checks the bundle identifier and the code signature before replacing the app. The signature is ad hoc: it shows the app was not altered after signing, not who signed it, which is what the provenance check is for. Neither is Apple's notarization, which needs a paid Developer ID: until then macOS itself does not recognise the publisher and asks to confirm the first launch;
   - if the copy fails, restores the previous version.
 - **Local signing**: the script re-signs every build with a certificate created on the user's Mac, whose private key stays in the login keychain and can be used only by `codesign`. This keeps the signing requirement stable from one update to the next, so the Keychain does not ask for permission again. A program already running with the user's permissions could use that key, but it could do worse things anyway. With a Developer ID this step is no longer needed.
 - **Game sync**: the app reads the addon's SavedVariables and writes only `Data/AppData.lua` in the addon's folder. The addon is replaced only with the copy bundled in the signed app (same checks as the install: no symbolic links, only the addon's file types).

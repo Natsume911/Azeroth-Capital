@@ -10,15 +10,23 @@
 # the app, replaces it and opens it again. Your data lives outside the app
 # (~/Library/Containers/com.natsume911.AzerothCapital) and stays.
 #
+# Before anything is installed, the archive must prove where it comes from:
+# for every build of main, GitHub keeps a signed statement (build
+# provenance) that those exact bytes were built by this repository's CI
+# workflow. An archive without one is refused. The code signature is checked
+# too, but that alone only says the app was not altered after signing, not
+# who built it.
+#
 # CI builds are signed ad hoc, so to the Keychain every build looks like a
 # different app and it asks again for the saved credentials. The script
 # re-signs each build with one certificate that exists only in this Mac's
 # login keychain, created on first use: from then on the Keychain
 # recognises every update. If that fails, the CI signature is kept.
 #
-# Options (for testing): --zip FILE (skip the download), --dest APP,
-# --no-open, --force. AC_KEYCHAIN / AC_KEYCHAIN_PASSWORD: keychain for
-# the signing identity (default: the login keychain).
+# Options (for testing): --zip FILE (skip the download and the provenance
+# check), --dest APP, --no-open, --force, --verify-only (with --zip: check
+# the file's provenance and stop). AC_KEYCHAIN / AC_KEYCHAIN_PASSWORD:
+# keychain for the signing identity (default: the login keychain).
 set -euo pipefail
 
 REPO="Natsume911/Azeroth-Capital"
@@ -37,13 +45,15 @@ ZIP=""
 DEST=""
 OPEN=1
 FORCE=0
+VERIFY_ONLY=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --zip) ZIP="$2"; shift 2 ;;
     --dest) DEST="$2"; shift 2 ;;
     --no-open) OPEN=0; shift ;;
     --force) FORCE=1; shift ;;
-    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+    --verify-only) VERIFY_ONLY=1; shift ;;
+    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
     *) fail "unknown option: $1" ;;
   esac
 done
@@ -60,6 +70,25 @@ TMP="$(mktemp -d -t azerothcapital-update)"
 trap 'rm -rf "$TMP"' EXIT
 
 plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null || true; }
+
+# Fails unless GitHub holds a build-provenance statement for these exact
+# bytes, signed for this repository's CI workflow.
+provenance() {
+  command -v gh >/dev/null 2>&1 || fail "GitHub CLI is needed to check where the build comes from."
+  gh attestation verify --help >/dev/null 2>&1 \
+    || fail "this GitHub CLI is too old to check where the build comes from. Update it (brew upgrade gh) and run this command again."
+  if ! gh attestation verify "$1" -R "$REPO" --signer-workflow "$REPO/.github/workflows/$WORKFLOW" > "$TMP/provenance.log" 2>&1; then
+    sed 's/^/  /' "$TMP/provenance.log" >&2 || true
+    fail "this archive is not a build made by the project's own CI ($REPO). Nothing was installed."
+  fi
+}
+
+if [[ $VERIFY_ONLY == 1 ]]; then
+  [[ -f "$ZIP" ]] || fail "--verify-only needs --zip FILE."
+  provenance "$ZIP"
+  say "Provenance verified: built by the CI of $REPO."
+  exit 0
+fi
 
 # ---------------------------------------------------------------- download
 if [[ -z "$ZIP" ]]; then
@@ -94,6 +123,9 @@ if [[ -z "$ZIP" ]]; then
   say "Downloading build $RUN_NUMBER ($RUN_SHA)…"
   gh run download "$RUN" -R "$REPO" -n "$ARTIFACT" -D "$TMP/download"
   ZIP="$TMP/download/$ARTIFACT.zip"
+  [[ -f "$ZIP" ]] || fail "archive not found: $ZIP"
+  say "Checking where the build comes from…"
+  provenance "$ZIP"
 fi
 [[ -f "$ZIP" ]] || fail "archive not found: $ZIP"
 

@@ -71,6 +71,11 @@ jobs:
     name: macOS app
     runs-on: macos-15
     needs: linux
+    # The last two let the job sign a build-provenance statement.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -103,6 +108,23 @@ jobs:
           name: AzerothCapital-macOS
           path: dist/AzerothCapital-macOS.zip
           retention-days: 14
+      # Build provenance: GitHub signs and keeps a statement that this exact
+      # archive was built by this workflow from this commit. The update
+      # script refuses an archive without one.
+      - uses: actions/attest-build-provenance@v2
+        if: github.ref == 'refs/heads/main'
+        with:
+          subject-path: dist/AzerothCapital-macOS.zip
+      - name: Update script (provenance of the package, checked as on a user's Mac)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/update-mac.sh --zip dist/AzerothCapital-macOS.zip --verify-only
+          # The same bytes with one more appended are nobody's build.
+          cp dist/AzerothCapital-macOS.zip "$RUNNER_TEMP/tampered.zip"
+          printf 'x' >> "$RUNNER_TEMP/tampered.zip"
+          if scripts/update-mac.sh --zip "$RUNNER_TEMP/tampered.zip" --verify-only; then exit 1; fi
       - name: Update script (install the package, re-signed on a throwaway keychain)
         run: |
           KC="$RUNNER_TEMP/update-test.keychain-db"

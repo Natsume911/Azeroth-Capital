@@ -16,8 +16,12 @@ on:
         description: "Release tag to build and attach to (e.g. v0.3.1)"
         required: true
 
+# id-token and attestations: to sign a build-provenance statement for each
+# file (checked with `gh attestation verify <file> -R <owner>/<repo>`).
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
@@ -50,6 +54,11 @@ jobs:
             dist/*.dmg
             dist/AzerothCapital-addon.zip
             dist/SHA256SUMS.txt
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/*.dmg
+            dist/AzerothCapital-addon.zip
 
   # The Windows companion, attached to the same release.
   windows:
@@ -69,3 +78,6 @@ jobs:
           tag_name: ${{ env.TAG }}
           draft: false
           files: dist/AzerothCapital-Windows.zip
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/AzerothCapital-Windows.zip

@@ -91,7 +91,7 @@ From the second time on, you no longer need to download the zip.
 The command:
 
 - finds the latest verified build;
-- downloads it and checks its signature;
+- downloads it and checks that it was built by this project's own CI (GitHub keeps a signed statement for every build; an archive without one is refused) and that its signature is intact;
 - quits the app, replaces it and opens it again.
 
 Your data stays where it is. If you already have the latest version, it tells you so and touches nothing.
