@@ -446,6 +446,18 @@ ns.CanWear = canWear
 -- gain (points over the worn piece), the changes that count most, the role.
 -- nil when the app sent no weights, the item is no gear, not loaded yet, or
 -- armor the class cannot wear.
+-- Whether an item has an effect its stats do not tell (a use, a chance on
+-- hit): the points cannot value it, and the tooltip says so.
+local function hasEffect(link)
+	local f = (C_Item and C_Item.GetItemSpell) or GetItemSpell
+	if not (f and link) then return false end
+	local ok, name = pcall(f, link)
+	return ok and name ~= nil
+end
+
+-- The points a piece gives against the one worn in its slot, the stats
+-- that change (largest first), the role, and whether either piece has an
+-- effect the points leave out.
 function ns.Fit(link)
 	local w, role = weights()
 	if not w or type(link) ~= "string" or not canWear(link) then return nil end
@@ -482,7 +494,7 @@ function ns.Fit(link)
 		if delta ~= 0 and p ~= 0 then changes[#changes + 1] = { k = k, d = delta, p = p } end
 	end
 	table.sort(changes, function(a, b) return math.abs(a.p) > math.abs(b.p) end)
-	return points(new, w) - worst, changes, role
+	return points(new, w) - worst, changes, role, hasEffect(link) or hasEffect(worstLink)
 end
 
 local function captureAll()

@@ -44,6 +44,21 @@ function ns.PriceSource(itemID)
 	return nil
 end
 
+-- A few grey words after a sales figure, on where it comes from: the
+-- app's data says whether sales seen at this very auction house went into
+-- it, or it is the source's estimate for the whole region (which can be
+-- several times what one house sells).
+function ns.SalesNote()
+	local d = appData()
+	local s = d and type(d.sales) == "table" and d.sales
+	if not s then return "" end
+	if s.from == "house" then
+		return "  |cff888888" .. string.format(ns.T("misurati qui, %d h", "measured here, %d h"), tonumber(s.hours) or 0) .. "|r"
+	end
+	if s.from == "regional" then return "  |cff888888" .. ns.T("stima regionale", "regional estimate") .. "|r" end
+	return ""
+end
+
 -- Whether the prices shown come from the player's own scan.
 function ns.PriceFromScan(itemID)
 	return ns.Scan ~= nil and ns.Scan.Price(itemID) ~= nil
@@ -94,7 +109,7 @@ end
 
 -- The piece against the one worn in its slot, in the app's points for this
 -- character's role: what to buy (or keep) at a glance.
-local function fitLines(tooltip, gain, changes, role)
+local function fitLines(tooltip, gain, changes, role, effects)
 	local r = ROLE_NAMES[role or ""]
 	local label = r and string.format(ns.T("Per te (%s)", "For you (%s)"), ns.T(r[1], r[2])) or ns.T("Per te", "For you")
 	if math.abs(gain) < 0.5 then
@@ -108,6 +123,8 @@ local function fitLines(tooltip, gain, changes, role)
 		parts[#parts + 1] = statName(changes[i].k) .. " " .. number(changes[i].d)
 	end
 	if #parts > 0 then tooltip:AddLine("|cffaaaaaa" .. table.concat(parts, " · ") .. "|r") end
+	-- A proc or a use is worth something the points do not know.
+	if effects then tooltip:AddLine("|cff888888" .. ns.T("Effetti speciali (proc, usi) non contati nei punti.", "Special effects (procs, uses) are not counted in the points.") .. "|r") end
 end
 
 -- The plan, where it matters: how many are still to buy (and the most to
@@ -140,8 +157,8 @@ local function addLines(tooltip, itemID, link)
 	if not (ns.db and ns.db.settings.tooltip) or not itemID then return end
 	local min, market, sold = ns.GetPrice(itemID)
 	if link and ns.LearnStats then ns.LearnStats(link) end
-	local gain, changes, role
-	if link and ns.Fit then gain, changes, role = ns.Fit(link) end
+	local gain, changes, role, effects
+	if link and ns.Fit then gain, changes, role, effects = ns.Fit(link) end
 	local teaches = ns.RecipeItems and ns.RecipeItems.Entry(itemID) ~= nil
 	if not min and not gain and not teaches and not (ns.EventFor and ns.EventFor(itemID)) then return end
 	local d = appData() or {}
@@ -151,7 +168,7 @@ local function addLines(tooltip, itemID, link)
 	if source == "auctionator" then age = ns.Auctionator.AgeText(select(2, ns.Auctionator.Price(itemID))) end
 	tooltip:AddLine(" ")
 	tooltip:AddDoubleLine("|cffd9b866Azeroth Capital|r", "|cff888888" .. age .. "|r")
-	if gain then fitLines(tooltip, gain, changes or {}, role) end
+	if gain then fitLines(tooltip, gain, changes or {}, role, effects) end
 	-- An item that teaches a recipe: whether the recipe is worth buying.
 	if teaches then ns.RecipeItems.Tooltip(tooltip, itemID) end
 	planLines(tooltip, itemID)
@@ -167,7 +184,9 @@ local function addLines(tooltip, itemID, link)
 		tooltip:AddDoubleLine(ns.T("Valore di mercato", "Market value"), money(market), 1, 1, 1, 1, 1, 1)
 		tooltip:AddDoubleLine(ns.T("Prezzo minimo", "Min buyout"), money(min), 1, 1, 1, 1, 1, 1)
 		if sold then
-			tooltip:AddDoubleLine(ns.T("Venduti al giorno", "Sold per day"), string.format("%.1f", sold), 1, 1, 1, 1, 1, 1)
+			-- Where the figure comes from: sales seen at this house went
+			-- into it, or it is only the estimate for the whole region.
+			tooltip:AddDoubleLine(ns.T("Venduti al giorno", "Sold per day"), string.format("%.1f", sold) .. ns.SalesNote(), 1, 1, 1, 1, 1, 1)
 		end
 		-- A merchant pays at once what the auction house would net at best.
 		if ns.Guard then

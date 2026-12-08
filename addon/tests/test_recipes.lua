@@ -128,6 +128,21 @@ local tip = mock.newTooltip()
 mock.tooltipHooks[1](tip, { id = 13517 })
 text = table.concat(tip.lines, "\n")
 check(has(text, "Insegna | Minor Healing Potion") and has(text, "Profitto per craft | +121c") and has(text, "si ripaga in 42 craft"), "the advice is on the item's tooltip: " .. text)
+-- The sales figure says where it comes from.
+do
+	local sold = function()
+		local t = mock.newTooltip()
+		mock.tooltipHooks[1](t, { id = 118 })
+		for _, l in ipairs(t.lines) do if has(l, "Venduti al giorno") then return l end end
+	end
+	check(sold() == "Venduti al giorno | 400.0", "no note when the app does not say: " .. tostring(sold()))
+	AzerothCapitalAppData.sales = { from = "regional", hours = 0 }
+	check(has(sold(), "400.0") and has(sold(), "stima regionale"), "a regional estimate is said to be one")
+	AzerothCapitalAppData.sales = { from = "house", hours = 31 }
+	check(has(sold(), "misurati qui, 31 h"), "sales measured at this house, and for how long")
+	AzerothCapitalAppData.sales = nil
+end
+
 -- A recipe with no auction price (a merchant's) still gets its lines.
 tip = mock.newTooltip()
 mock.tooltipHooks[1](tip, { id = 13518 })

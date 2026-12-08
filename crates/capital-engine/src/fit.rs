@@ -97,6 +97,10 @@ fn level_scale(level: u32) -> f64 {
 /// per rating point (the table holds them per percent). Stats not listed are
 /// worth 0.
 pub fn weights(role: Role, class: &str, level: u32) -> Vec<(&'static str, f64)> {
+    // A weapon's damage per second against attack power: attack power adds
+    // a fourteenth of itself to the weapon's damage per second, so one
+    // point of weapon DPS does what 14 attack power does.
+    const DPS_IN_ATTACK_POWER: f64 = 14.0;
     let mut w: Vec<(&'static str, f64)> = match role {
         Role::Strength => vec![
             ("STRENGTH", 1.0),
@@ -107,7 +111,7 @@ pub fn weights(role: Role, class: &str, level: u32) -> Vec<(&'static str, f64)> 
             ("HIT_RATING", 12.0),
             ("HASTE_RATING", 10.0),
             ("EXPERTISE_RATING", 8.0),
-            ("DAMAGE_PER_SECOND", 3.0),
+            ("DAMAGE_PER_SECOND", 0.5 * DPS_IN_ATTACK_POWER),
             ("ARMOR", 0.02),
             ("SPIRIT", 0.1),
             ("HEALTH_REGEN", 0.5),
@@ -121,7 +125,7 @@ pub fn weights(role: Role, class: &str, level: u32) -> Vec<(&'static str, f64)> 
             ("HIT_RATING", 12.0),
             ("HASTE_RATING", 10.0),
             ("EXPERTISE_RATING", 8.0),
-            ("DAMAGE_PER_SECOND", 3.0),
+            ("DAMAGE_PER_SECOND", 0.5 * DPS_IN_ATTACK_POWER),
             ("ARMOR", 0.03),
             ("SPIRIT", 0.1),
             ("HEALTH_REGEN", 0.5),
@@ -153,7 +157,7 @@ pub fn weights(role: Role, class: &str, level: u32) -> Vec<(&'static str, f64)> 
             ("STRENGTH", 0.6),
             ("HIT_RATING", 8.0),
             ("EXPERTISE_RATING", 8.0),
-            ("DAMAGE_PER_SECOND", 1.0),
+            ("DAMAGE_PER_SECOND", 0.2 * DPS_IN_ATTACK_POWER),
             ("ATTACK_POWER", 0.2),
         ],
         Role::Caster => vec![
@@ -184,17 +188,21 @@ pub fn weights(role: Role, class: &str, level: u32) -> Vec<(&'static str, f64)> 
             ("ARMOR", 0.01),
         ],
     };
-    // In cat and bear form the weapon's damage does not count, and strength
-    // gives attack power like agility does.
+    // Druids in cat and bear form. On Forever the form's damage per second
+    // is the equipped weapon's (only the attack speed is the form's), and
+    // weapon enchantments and procs work while shapeshifted: the weapon
+    // counts as for any other melee class (Blizzard, "Class Deep Dives —
+    // Hunter and Druid", 30 September 2026). It did not in the original
+    // game, where a feral druid's weapon was only its stats. Strength gives
+    // two attack power.
     if class == "DRUID" && matches!(role, Role::Agility | Role::Tank) {
+        let attack_power = w.iter().find(|e| e.0 == "ATTACK_POWER").map(|e| e.1).unwrap_or(0.5);
         for e in &mut w {
-            match e.0 {
-                "DAMAGE_PER_SECOND" => e.1 = 0.0,
-                "STRENGTH" => e.1 = e.1.max(0.9),
-                _ => {}
+            if e.0 == "STRENGTH" {
+                e.1 = e.1.max(2.0 * attack_power);
             }
         }
-        w.push(("FERAL_ATTACK_POWER", 0.5));
+        w.push(("FERAL_ATTACK_POWER", attack_power));
     }
     // Ratings: from points per percent to points per rating point.
     let scale = level_scale(level);
@@ -485,9 +493,35 @@ mod tests {
         let balance = weights(Role::Caster, "DRUID", 60);
         assert!(score(&monkey, &feral) > score(&owl, &feral));
         assert!(score(&owl, &balance) > score(&monkey, &balance));
-        // Weapon damage is no use in animal form.
-        assert_eq!(weight_of(&feral, "DAMAGE_PER_SECOND", 10.0), 0.0);
-        assert!(weight_of(&weights(Role::Agility, "ROGUE", 60), "DAMAGE_PER_SECOND", 10.0) > 0.0);
+        // On Forever a form's damage is the weapon's: it weighs for a feral
+        // druid as for a rogue, fourteen attack power to the point.
+        let rogue = weights(Role::Agility, "ROGUE", 60);
+        assert_eq!(weight_of(&feral, "DAMAGE_PER_SECOND", 10.0), weight_of(&rogue, "DAMAGE_PER_SECOND", 10.0));
+        assert_eq!(weight_of(&feral, "DAMAGE_PER_SECOND", 10.0), 14.0 * weight_of(&feral, "ATTACK_POWER", 10.0));
+        assert_eq!(weight_of(&feral, "STRENGTH", 10.0), 2.0 * weight_of(&feral, "ATTACK_POWER", 10.0), "two attack power a point");
+    }
+
+    /// Seen in game on 2026-12-08: a level-35 feral druid holding a polearm
+    /// of 35.6 DPS was told a mace of 30.2 DPS with +34 attack power, +3
+    /// Strength and +6 Stamina was 24 points better, because the weapon's
+    /// damage was left out as in the original game. Another addon rated the
+    /// mace 7 % worse for a cat and 2 % better for a bear.
+    #[test]
+    fn a_weapon_with_less_damage_is_no_upgrade_for_a_cat() {
+        let mace = stats(&[("DAMAGE_PER_SECOND", 30.2), ("ATTACK_POWER", 34.0), ("STRENGTH", 3.0), ("STAMINA", 6.0)]);
+        let polearm = stats(&[("DAMAGE_PER_SECOND", 35.6)]);
+        let cat = weights(Role::Agility, "DRUID", 35);
+        assert!(score(&mace, &cat) < score(&polearm, &cat), "5.4 DPS outweigh 34 attack power: {} vs {}", score(&mace, &cat), score(&polearm, &cat));
+        // In attack power alone (no Stamina): 30.2 × 14 + 34 + 3 × 2 against 35.6 × 14, about 7 % less.
+        let offence = |s: &Stats| s.iter().filter(|(k, _)| k.as_str() != "STAMINA").map(|(k, v)| v * weight_of(&cat, k, *v)).sum::<f64>();
+        let ratio = offence(&mace) / offence(&polearm);
+        assert!((ratio - 0.929).abs() < 0.005, "about 7 % worse for a cat: {ratio}");
+        // For a bear the Stamina tips it the other way, by little.
+        let bear = weights(Role::Tank, "DRUID", 35);
+        let gain = score(&mace, &bear) / score(&polearm, &bear) - 1.0;
+        assert!(gain > 0.0 && gain < 0.04, "a little better for a bear: {gain}");
+        // The same holds for a warrior or a rogue: the weapon's damage leads.
+        assert!(score(&mace, &weights(Role::Strength, "WARRIOR", 35)) < score(&polearm, &weights(Role::Strength, "WARRIOR", 35)));
     }
 
     #[test]

@@ -133,6 +133,10 @@ pub struct RecipeItemLine {
     pub price: Option<i64>,
 }
 
+/// Hours of own sales observation from which the sales a day count as
+/// measured at this house (as `refresh` blends them in).
+const OWN_SALES_HOURS: f64 = 6.0;
+
 /// Recipe items exported at most.
 const MAX_RECIPE_ITEMS: usize = 3_000;
 
@@ -265,6 +269,12 @@ pub struct AddonPayload {
     pub terminal: TerminalData,
     /// Items that teach recipes, valued (see [`RecipeItemLine`]).
     pub recipe_items: Vec<RecipeItemLine>,
+    /// Where the sales a day come from: `house` when sales seen at this
+    /// very auction house went into them, `regional` when they are only the
+    /// source's estimate for the whole region. The addon says which.
+    pub sales_from: String,
+    /// Hours of sales observed at this house in the last week.
+    pub sales_hours: f64,
 }
 
 /// A coming event for the addon.
@@ -471,7 +481,12 @@ pub fn render(p: &AddonPayload) -> String {
         }
         s.push_str(" },\n");
     }
-    s.push_str("\t},\n\tnotices = {\n");
+    s.push_str("\t},\n");
+    // Where the sales a day come from.
+    if !p.sales_from.is_empty() {
+        let _ = writeln!(s, "\tsales = {{ from = {}, hours = {:.0} }},", lua_string(&p.sales_from), p.sales_hours.max(0.0));
+    }
+    s.push_str("\tnotices = {\n");
     for n in &p.notices {
         let _ = writeln!(
             s,
@@ -571,6 +586,10 @@ impl Engine {
             return Ok(AddonPayload { market: market.id(), generated: now, basis, language: settings.language.clone(), routes, notices, events, terminal, ..Default::default() });
         };
         let recipe_items = recipe_item_lines(&db, &book, &settings).unwrap_or_default();
+        // Sales seen at this house in the last week (own hourly scans of
+        // the official feed): below a few hours the figures are the
+        // source's regional estimate alone.
+        let sales_hours = db.sales_observation(market, now - 7 * 86_400).map(|(seconds, _)| seconds as f64 / 3_600.0).unwrap_or(0.0);
         let mut prices: Vec<(u32, i64, i64, Option<f64>)> =
             book.quotes().filter(|q| q.quantity > 0).map(|q| (q.item_id, q.min_buyout, q.market_value, q.sold_per_day)).collect();
         prices.sort_by(|a, b| b.3.unwrap_or(0.0).total_cmp(&a.3.unwrap_or(0.0)));
@@ -626,7 +645,13 @@ impl Engine {
 
         Ok(AddonPayload {
             market: market.id(),
-            attribution: snapshot.source.attribution().to_string(),
+            // The sources' credits stay as they ask; our own lines are in
+            // the user's language.
+            attribution: match snapshot.source {
+                capital_core::auctions::SourceKind::AddonScan => crate::analysis::tr(&settings, "Dati: la tua scansione in gioco", "Data: your in-game scan"),
+                capital_core::auctions::SourceKind::Import => crate::analysis::tr(&settings, "Dati: file importato", "Data: imported file"),
+                other => other.attribution().to_string(),
+            },
             generated: now,
             basis,
             language: settings.language.clone(),
@@ -641,6 +666,8 @@ impl Engine {
             events,
             terminal,
             recipe_items,
+            sales_from: if sales_hours >= OWN_SALES_HOURS { "house" } else { "regional" }.to_string(),
+            sales_hours,
         })
     }
 
@@ -927,6 +954,8 @@ mod tests {
                 },
                 RecipeItemLine { item_id: 13518, product_id: 1, name: "Bare".into(), profession: "tailoring".into(), skill: None, profit: None, sold_per_day: None, cooldown: false, known_by: vec![], price: None },
             ],
+            sales_from: "regional".into(),
+            sales_hours: 2.4,
         };
         let text = render(&payload);
         let vars = capital_savedvars::lua::parse_file(&text).unwrap();
@@ -970,6 +999,8 @@ mod tests {
         assert_eq!(post.get("normal").unwrap().as_i64(), Some(20));
         let notice = t.get("notices").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
         assert_eq!(notice.get("text").unwrap().as_str(), Some("x\n]]"));
+        let sales = t.get("sales").unwrap().as_table().unwrap();
+        assert_eq!((sales.get("from").unwrap().as_str(), sales.get("hours").unwrap().as_i64()), (Some("regional"), Some(2)));
         // Items that teach recipes, by their own id.
         let recipes = t.get("recipes").unwrap().as_table().unwrap();
         let stone = recipes.get_index(13517).unwrap().as_table().unwrap();

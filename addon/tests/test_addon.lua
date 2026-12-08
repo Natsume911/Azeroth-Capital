@@ -283,6 +283,14 @@ do
 	local joined = table.concat(tt.lines, "\n")
 	check(joined:find("Per te (fisico, Agilità)", 1, true) and joined:find("punti", 1, true) and joined:find("Agilità -4", 1, true), "the tooltip says the points and why: " .. joined)
 	check(ns.Fit(mock.link(4368)) == nil, "the worn piece is not compared with itself")
+	-- An effect the stats do not tell (a proc, a use) is said to be left out.
+	check(select(4, ns.Fit(cap)) == false and not joined:find("Effetti speciali", 1, true), "no note when neither piece has an effect")
+	C_Item.GetItemSpell = function(l) if type(l) == "string" and l:find("item:4368", 1, true) then return "Proc", 1 end end
+	check(select(4, ns.Fit(cap)) == true, "the worn piece has an effect the points leave out")
+	local noted = mock.newTooltip(cap)
+	mock.tooltipHooks[1](noted, { id = 15211 })
+	check(table.concat(noted.lines, "\n"):find("Effetti speciali (proc, usi) non contati nei punti", 1, true) ~= nil, "and the tooltip says so")
+	C_Item.GetItemSpell = nil
 	mock.cachedItems[15212] = true
 	check(ns.Fit(mock.link(15212)) == nil, "a plate helm gives a priest no points, however good its stats")
 	AzerothCapitalAppData.chars = nil
