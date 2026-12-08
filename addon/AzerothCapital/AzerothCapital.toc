@@ -20,7 +20,9 @@ Capture.lua
 Character.lua
 Merchant.lua
 Market.lua
+Items.lua
 Routes.lua
+Places.lua
 MapArt.lua
 MapPins.lua
 AuctionQueue.lua

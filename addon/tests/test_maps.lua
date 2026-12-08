@@ -46,6 +46,8 @@ local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
 mock.fire("PLAYER_LOGIN")
 local A, M = ns.MapArt, ns.MapPins
+-- The rank trainers' places are pins too (test_places.lua): none here.
+ns.RankGuide.where = {}
 
 -- ------------------------------------------------------------- map art
 local db = AzerothCapitalDB

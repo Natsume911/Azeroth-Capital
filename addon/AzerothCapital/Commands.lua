@@ -20,6 +20,7 @@ local function help()
 	print("  /ac shop — " .. ns.T("lista della spesa del piano di produzione", "shopping list of the production plan"))
 	print("  /ac mark <nome> [tipo] — " .. ns.T("segna la posizione per le mappe", "mark your position for maps"))
 	print("  /ac route [zona|next|clear|list] — " .. ns.T("percorso di farming (TomTom o pin della mappa)", "farming route (TomTom or map pin)"))
+	print("  /ac go <" .. ns.T("nome|zona|banca|posta|asta|mercante|istruttore", "name|zone|bank|mail|auction|merchant|trainer") .. "> — " .. ns.T("ti porta al luogo con TomTom (o il pin della mappa)", "takes you to the place with TomTom (or the map pin)"))
 	print("  /ac ruleset <auto|normal|pvp|rp|rp-pvp> — " .. ns.T("forza il ruleset se non rilevato", "force the ruleset if not detected"))
 	print("  /ac tooltip — " .. ns.T("attiva/disattiva i prezzi nei tooltip", "toggle tooltip prices"))
 	print("  /ac hud — " .. ns.T("mostra/nascondi il riquadro Prossimo passo", "show/hide the Next step panel"))
@@ -138,6 +139,8 @@ local function handler(msg)
 	elseif cmd == "mark" then
 		local name, kind = rest:match("^(.-)%s+%[(%w+)%]$")
 		ns.Mark(name or rest, kind)
+	elseif cmd == "go" or cmd == "vai" then
+		if ns.Places then ns.Places.Command(rest) end
 	elseif cmd == "route" then
 		local arg = rest:lower()
 		if arg == "clear" then

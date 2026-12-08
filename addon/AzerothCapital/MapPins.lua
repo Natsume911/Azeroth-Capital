@@ -3,16 +3,23 @@
 -- When the world map shows a zone, the app's farming route for it is drawn
 -- there (numbered nodes and the loop between them, in gold); a zone with no
 -- route shows the gathering nodes recorded in it. Hover a node for its
--- name. The map itself is the game's: nothing here changes it, and the
--- pins sit on a layer of their own over its canvas. `/ac pins` turns them
--- off and on.
+-- name. The places you used there (trainers, merchants, the auction house,
+-- the bank, mailboxes) are shown too, and the rank trainers the path
+-- names. A click on any of them is a TomTom waypoint (or the game's pin).
+-- The map itself is the game's: nothing here changes it, and the pins sit
+-- on a layer of their own over its canvas. `/ac pins` turns them off and
+-- on.
 
 local _, ns = ...
 local M = {}
 ns.MapPins = M
 
 local MAX_PINS = 200
-local COLOURS = { herb = { 0.4, 0.9, 0.4 }, ore = { 0.95, 0.7, 0.3 }, fish = { 0.4, 0.75, 1 }, manual = { 0.85, 0.72, 0.4 } }
+local COLOURS = {
+	herb = { 0.4, 0.9, 0.4 }, ore = { 0.95, 0.7, 0.3 }, fish = { 0.4, 0.75, 1 }, manual = { 0.85, 0.72, 0.4 },
+	-- Places: white for the trainers, light blue for the rest.
+	trainer = { 1, 1, 1 }, merchant = { 0.7, 0.85, 1 }, auction = { 0.7, 0.85, 1 }, bank = { 0.7, 0.85, 1 }, mail = { 0.7, 0.85, 1 },
+}
 
 local layer
 local pins, lines = {}, {}
@@ -22,10 +29,21 @@ function M.Enabled()
 	return not (ns.db and ns.db.settings and ns.db.settings.mapPins == false)
 end
 
--- What to draw on a map: { points = { { x, y, name, kind } }, loop = bool }.
+-- The places of a map, as pins.
+local function placesOn(mapID)
+	local out = {}
+	for _, p in ipairs(ns.Places and ns.Places.OnMap(mapID) or {}) do
+		out[#out + 1] = { x = tonumber(p.x) or 0, y = tonumber(p.y) or 0, name = ns.Places.Describe(p), kind = p.k, place = p }
+		if #out >= MAX_PINS then break end
+	end
+	return out
+end
+
+-- What to draw on a map: { points = { { x, y, name, kind } }, loop = bool,
+-- places = { { x, y, name, kind, place } } }.
 function M.For(mapID)
 	mapID = tonumber(mapID)
-	if not mapID then return { points = {} } end
+	if not mapID then return { points = {}, places = {} } end
 	local d = ns.AppData and ns.AppData()
 	for _, r in ipairs(d and type(d.routes) == "table" and d.routes or {}) do
 		if tonumber(r.map) == mapID and type(r.points) == "table" and #r.points > 0 then
@@ -34,7 +52,7 @@ function M.For(mapID)
 				if i > MAX_PINS then break end
 				out[#out + 1] = { x = tonumber(p[1]) or 0, y = tonumber(p[2]) or 0, name = ns.Plain(tostring(p[3] or "")), kind = "manual", n = i }
 			end
-			return { points = out, loop = #out > 1 }
+			return { points = out, loop = #out > 1, places = placesOn(mapID) }
 		end
 	end
 	local out = {}
@@ -44,7 +62,7 @@ function M.For(mapID)
 			if #out >= MAX_PINS then break end
 		end
 	end
-	return { points = out }
+	return { points = out, places = placesOn(mapID) }
 end
 
 local function canvas()
@@ -67,9 +85,14 @@ local function pin(i)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:AddLine(self.name, 0.85, 0.72, 0.4)
 		GameTooltip:AddLine(string.format("%.1f, %.1f", self.x or 0, self.y or 0), 0.8, 0.8, 0.8)
+		if ns.Places then GameTooltip:AddLine(ns.Places.Hint(self.place or { map = self.map, x = self.x, y = self.y, n = self.name }), 0.6, 0.9, 0.6, true) end
 		GameTooltip:Show()
 	end)
 	p:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	-- A click: the way there.
+	p:SetScript("OnMouseUp", function(self)
+		if ns.Places then ns.Safe(ns.Places.Go, self.place or { map = self.map, x = self.x, y = self.y, n = self.name }) end
+	end)
 	pins[i] = p
 	return p
 end
@@ -108,7 +131,7 @@ function M.Refresh()
 	local at = {}
 	for i, p in ipairs(what.points) do
 		local f = pin(i)
-		f.name, f.x, f.y = p.name, p.x, p.y
+		f.name, f.x, f.y, f.map, f.place = p.name, p.x, p.y, mapID, false
 		local c = COLOURS[p.kind] or COLOURS.manual
 		f.dot:SetVertexColor(c[1], c[2], c[3])
 		f.label:SetText(p.n and tostring(p.n) or "")
@@ -118,7 +141,22 @@ function M.Refresh()
 		f:SetPoint("CENTER", layer, "TOPLEFT", at[i][1], at[i][2])
 		f:Show()
 	end
-	hideFrom(pins, #what.points + 1)
+	-- The places, after the route's points (no line joins them).
+	local n = #what.points
+	for _, p in ipairs(what.places or {}) do
+		if n >= MAX_PINS * 2 then break end
+		n = n + 1
+		local f = pin(n)
+		f.name, f.x, f.y, f.map, f.place = p.name, p.x, p.y, mapID, p.place
+		local c = COLOURS[p.kind] or COLOURS.manual
+		f.dot:SetVertexColor(c[1], c[2], c[3])
+		f.label:SetText("")
+		f:ClearAllPoints()
+		f.px, f.py = p.x / 100 * w, -p.y / 100 * h
+		f:SetPoint("CENTER", layer, "TOPLEFT", f.px, f.py)
+		f:Show()
+	end
+	hideFrom(pins, n + 1)
 	local used = 0
 	if what.loop then
 		for i = 1, #at do
@@ -132,7 +170,7 @@ function M.Refresh()
 		end
 	end
 	hideFrom(lines, used + 1)
-	M.shown = #what.points
+	M.shown = n
 end
 
 function M.Toggle()

@@ -584,22 +584,29 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 		b.left:SetPoint("LEFT", b, "LEFT", 22, 0)
 		b.right = text(b, "GameFontHighlightSmall", rightWidth, "RIGHT")
 		b.right:SetPoint("RIGHT", b, "RIGHT", -2, 0)
-		-- A row's own action, else its item in the Market tab.
-		b:SetScript("OnClick", function(self)
+		-- A row's own action, else its item in the Market tab. An item's row
+		-- right-clicked opens it at the auction house (or copies its name);
+		-- shift-clicked, its link goes in the chat.
+		if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+		b:SetScript("OnClick", function(self, button)
+			if self.item and ns.Items and ns.Items.Click(self.item, nil, button) then return end
 			if self.click then ns.Safe(self.click) elseif self.item then ns.Safe(T.ShowItem, self.item) end
 		end)
 		-- A row's own sentences, else the game's tooltip of its item.
 		b:SetScript("OnEnter", function(self)
 			if not GameTooltip then return end
+			local hint = self.item and ns.Items and ns.Items.Hint()
 			if type(self.tip) == "table" and self.tip[1] then
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 				for i, line in ipairs(self.tip) do
 					if i == 1 then GameTooltip:AddLine(tostring(line), GOLD[1], GOLD[2], GOLD[3]) else GameTooltip:AddLine(tostring(line), 1, 1, 1, true) end
 				end
+				if hint then GameTooltip:AddLine(hint, 0.6, 0.6, 0.6, true) end
 				GameTooltip:Show()
 			elseif self.item and GameTooltip.SetItemByID then
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 				GameTooltip:SetItemByID(self.item)
+				if hint then GameTooltip:AddLine(hint, 0.6, 0.6, 0.6, true) end
 				GameTooltip:Show()
 			end
 		end)
@@ -721,8 +728,33 @@ local function buildMarket(p)
 	p.scanStatus = text(p, "GameFontDisableSmall", 340, "RIGHT")
 	p.scanStatus:SetPoint("TOPRIGHT", p, "TOPRIGHT", -16, -30)
 
-	p.name = text(p, "GameFontNormalLarge", 360)
+	p.name = text(p, "GameFontNormalLarge", 236)
 	p.name:SetPoint("TOPLEFT", p, "TOPLEFT", 16, -40)
+	-- The item at the auction house (its page), or its name to copy.
+	p.toAH = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+	p.toAH:SetSize(64, 20)
+	p.toAH:SetPoint("TOPLEFT", p, "TOPLEFT", 256, -38)
+	p.toAH:SetText(ns.T("All'asta", "At the AH"))
+	p.toAH:SetScript("OnClick", function()
+		if not T.item then return end
+		if ns.Items.ToAuction(T.item) then return end
+		ns.Items.Copy(ns.Items.Name(T.item) or "", ns.T("Asta chiusa: copia il nome e incollalo nella sua ricerca", "Auction house closed: copy the name and paste it in its search"))
+	end)
+	p.toAH:SetScript("OnEnter", function(self)
+		if not GameTooltip then return end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine(ns.T("All'asta", "At the auction house"), GOLD[1], GOLD[2], GOLD[3])
+		GameTooltip:AddLine(ns.T("Con la casa d'aste aperta, apre la pagina dell'oggetto con le sue aste: compri col pulsante del gioco. Ad asta chiusa, ti dà il nome da copiare.", "With the auction house open, opens the item's page with its listings: you buy with the game's button. With it closed, gives you the name to copy."), 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	p.toAH:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	p.copy = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+	p.copy:SetSize(46, 20)
+	p.copy:SetPoint("LEFT", p.toAH, "RIGHT", 4, 0)
+	p.copy:SetText(ns.T("Copia", "Copy"))
+	p.copy:SetScript("OnClick", function()
+		if T.item then ns.Items.Copy(ns.Items.Name(T.item) or "") end
+	end)
 	p.prices = text(p, "GameFontHighlightSmall", 360)
 	p.prices:SetPoint("TOPLEFT", p, "TOPLEFT", 16, -64)
 	p.change = text(p, "GameFontHighlightSmall", 360)
@@ -767,6 +799,7 @@ end
 function T.FillItem(p, id)
 	local item = T.Item(id)
 	p.name:SetText(ns.Plain(tostring(item.name or "")))
+	if p.toAH then p.toAH:Show() p.copy:Show() end
 	p.prices:SetText(string.format(ns.T("Minimo %s · Mercato %s · Venduti al giorno %s", "Lowest %s · Market %s · Sold a day %s"),
 		money(item.min), money(item.market), item.sold and string.format("%.1f", item.sold) or "—"))
 	local parts = {}
@@ -812,6 +845,7 @@ local function fillMarket(p)
 	p.best:Fill(best, ns.T("Nessun dato.", "No data."))
 	if T.item then T.FillItem(p, T.item) else
 		p.name:SetText(ns.T("Cerca un oggetto", "Search an item"))
+		if p.toAH then p.toAH:Hide() p.copy:Hide() end
 		p.prices:SetText(GREY .. ns.T("Oppure clicca un oggetto a destra o in un'altra scheda.", "Or click an item on the right or in another tab.") .. "|r")
 		p.change:SetText("")
 		for _, bar in ipairs(p.bars) do bar:Hide() end

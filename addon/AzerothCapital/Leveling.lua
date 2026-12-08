@@ -400,8 +400,9 @@ local COLOUR = { [0] = "|cffff8040", [1] = "|cffffff00", [2] = "|cff40bf40", [3]
 function L.RowText(row, skill)
 	local s = row.step
 	if row.kind == "r" then
-		local place = type(s.places) == "table" and s.places[1]
-		local where = place and (place[3] or "") or ns.T("istruttore", "trainer")
+		-- Where this character learns it: its faction's place, or anyone's.
+		local place = ns.Places and ns.Places.ForRank(s.places)
+		local where = place and ns.Plain(place.z or "") or ns.T("istruttore", "trainer")
 		return string.format("|cffd9b866%s %s|r", row.due and ns.T("Ora:", "Now:") or "▲", tostring(s.n)), where
 	end
 	local left = string.format("%s%d–%d %s|r", COLOUR[L.Colour(s.y, s.g, math.max(num(skill), row.from))] or "", row.from, row.to, L.Name(s))

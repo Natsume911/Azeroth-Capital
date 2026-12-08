@@ -91,6 +91,20 @@ check(has(cp.rows[1].left:GetText(), "Percorso fino a 300") and has(cp.rows[1].r
 check(has(cp.rows[2].left:GetText(), "62–75 Minor Healing Potion") and has(cp.rows[2].left:GetText(), "|cffffff00"), "the current step, in the colour it has now: " .. tostring(cp.rows[2].left:GetText()))
 check(has(cp.rows[2].right:GetText(), "×" .. rows[1].crafts), "with the crafts left: " .. tostring(cp.rows[2].right:GetText()))
 check(has(cp.rows[3].left:GetText(), "Lavorante") and has(cp.rows[3].right:GetText(), "istruttore"), "the rank to learn next")
+-- Where to learn it: the trainer of this character's faction, and a click
+-- puts it in TomTom (positions here are synthetic).
+local rankStep = AzerothCapitalAppData.chars[guid].leveling.alchemy.steps[2]
+local guideWhere = ns.RankGuide.where
+rankStep.places = { { "horde", "Trainer H", "Durotar", "" }, { "alliance", "Trainer A", "Elwynn Forest", "Goldshire" } }
+ns.RankGuide.where = { ["Trainer A"] = { id = 92001, map = 1429, x = 40.0, y = 60.0, zone = "Elwynn Forest", area = "Goldshire" } }
+local added = {}
+TomTom = { AddWaypoint = function(_, map, x, y, opts) added[#added + 1] = { map, x, y, opts.title } return #added end }
+C.Refresh()
+check(has(cp.rows[3].right:GetText(), "Elwynn Forest"), "the rank's row names the zone of this faction's trainer: " .. tostring(cp.rows[3].right:GetText()))
+cp.rows[3]:Click()
+check(#added == 1 and added[1][1] == 1429 and math.abs(added[1][2] - 0.4) < 1e-9 and added[1][4] == "Trainer A", "a click on the rank: TomTom takes you to its trainer")
+TomTom, ns.RankGuide.where, rankStep.places = nil, guideWhere, {}
+C.Refresh()
 check(has(cp.rows[4].left:GetText(), "75–110 Elixir of Lion's Strength") and has(cp.rows[4].left:GetText(), "|cffff8040"), "a later step, orange when you get there")
 check(has(cp.rows[5].left:GetText(), "110–150 Elixir of Wisdom") and not cp.rows[6]:IsShown(), "to the end of the path")
 check(has(cp.status:GetText(), "Abilità 62 di 75.") and has(cp.status:GetText(), "Fino a 150: 3 passi") and has(cp.status:GetText(), "si ferma a 150"), "the status: where you are, what is left, where it stops: " .. tostring(cp.status:GetText()))

@@ -1,0 +1,142 @@
+-- Azeroth Capital — an item, wherever the addon names it: its page at the
+-- auction house, its name to copy, its link in the chat.
+--
+-- At the auction house a right-click (or the Market tab's "At the AH"
+-- button) opens the item's own page there, with its listings, as clicking
+-- it in the game's results would: buying stays the game's own button.
+-- Elsewhere the item's name is shown selected in a small box, ready for
+-- Ctrl+C (Cmd+C on a Mac): the game cannot write the clipboard itself.
+-- Shift-click puts its link in the chat being typed. The name is the
+-- client's own (an Italian client searches "Sanguesacro", not
+-- "Kingsblood").
+
+local _, ns = ...
+local I = {}
+ns.Items = I
+
+-- The item's name in the client's language, else the one given.
+function I.Name(itemID, fallback)
+	local name = itemID and C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID)
+	if type(name) ~= "string" or name == "" then
+		local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+		name = itemID and info and (info(itemID))
+	end
+	if type(name) ~= "string" or name == "" then
+		if itemID and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, itemID) end
+		name = fallback
+	end
+	if type(name) ~= "string" then return nil end
+	-- Never a link or a colour: plain text to type or paste.
+	return (name:gsub("|", ""):gsub("%c", " "))
+end
+
+function I.AuctionOpen()
+	return AuctionHouseFrame ~= nil and AuctionHouseFrame.IsShown ~= nil and AuctionHouseFrame:IsShown() and true or false
+end
+
+-- The item's page at the open auction house: its listings, the game's buy
+-- button. Else its name in the house's search bar, searched. Returns
+-- "page", "search" or nil (the house is closed).
+function I.ToAuction(itemID, fallback)
+	if not I.AuctionOpen() then return nil end
+	local ah = AuctionHouseFrame
+	local key = itemID and C_AuctionHouse and C_AuctionHouse.MakeItemKey and C_AuctionHouse.MakeItemKey(itemID)
+	local info = key and C_AuctionHouse.GetItemKeyInfo and C_AuctionHouse.GetItemKeyInfo(key)
+	if info and type(ah.SelectBrowseResult) == "function" then
+		local min = ns.GetPrice and ns.GetPrice(itemID)
+		if pcall(ah.SelectBrowseResult, ah, { itemKey = key, minPrice = tonumber(min) or 0 }) then return "page" end
+	end
+	local name = I.Name(itemID, fallback)
+	if name and type(ah.SetSearchText) == "function" and ah.SearchBar and type(ah.SearchBar.StartSearch) == "function" then
+		if AuctionHouseFrameDisplayMode and type(ah.SetDisplayMode) == "function" then pcall(ah.SetDisplayMode, ah, AuctionHouseFrameDisplayMode.Buy) end
+		local ok, set = pcall(ah.SetSearchText, ah, name)
+		if ok and set ~= false and pcall(ah.SearchBar.StartSearch, ah.SearchBar) then return "search" end
+	end
+	return nil
+end
+
+-- --------------------------------------------------------------- copy box
+
+local box
+
+local function build()
+	local f = CreateFrame("Frame", "AzerothCapitalCopyBox", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	f:SetSize(320, 74)
+	f:SetPoint("CENTER", UIParent, "CENTER", 0, 160)
+	f:SetFrameStrata("DIALOG")
+	if f.SetBackdrop then
+		f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+		f:SetBackdropColor(0.06, 0.06, 0.07, 0.95)
+		f:SetBackdropBorderColor(0.85, 0.72, 0.4, 0.6)
+	end
+	f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -10)
+	f.title:SetWidth(296)
+	f.title:SetJustifyH("LEFT")
+	f.edit = CreateFrame("EditBox", "AzerothCapitalCopyEdit", f, "InputBoxTemplate")
+	f.edit:SetSize(290, 22)
+	f.edit:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -30)
+	f.edit:SetAutoFocus(false)
+	-- The text stays what it is: a key typed by mistake puts it back.
+	f.edit:SetScript("OnTextChanged", function(self, user)
+		if user and self:GetText() ~= f.text then
+			self:SetText(f.text or "")
+			self:HighlightText()
+		end
+	end)
+	f.edit:SetScript("OnEscapePressed", function() f:Hide() end)
+	f.edit:SetScript("OnEnterPressed", function() f:Hide() end)
+	f.hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	f.hint:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -56)
+	f.hint:SetWidth(296)
+	f.hint:SetJustifyH("LEFT")
+	f:Hide()
+	return f
+end
+
+-- Shows `text` selected, ready to copy.
+function I.Copy(text, title)
+	if type(text) ~= "string" or text == "" then return false end
+	box = box or build()
+	box.text = text
+	box.title:SetText(title or ns.T("Copia il nome", "Copy the name"))
+	box.hint:SetText(IsMacClient and IsMacClient() and ns.T("Cmd+C per copiare, poi Esc.", "Cmd+C to copy, then Esc.") or ns.T("Ctrl+C per copiare (Cmd+C su Mac), poi Esc.", "Ctrl+C to copy (Cmd+C on a Mac), then Esc."))
+	box.edit:SetText(text)
+	box:Show()
+	box.edit:SetFocus()
+	box.edit:HighlightText()
+	return true
+end
+I.Box = function() return box end
+
+-- ---------------------------------------------------------- what a click does
+
+-- The link in the chat being typed, when one is.
+local function toChat(itemID)
+	if not (ChatEdit_InsertLink and itemID) then return false end
+	local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+	local link = info and select(2, info(itemID))
+	return type(link) == "string" and ChatEdit_InsertLink(link) and true or false
+end
+
+-- A modified click on an item: Shift puts it in the chat (or copies its
+-- name when no chat is open); the right button opens it at the auction
+-- house (or copies its name when the house is closed). Returns true when
+-- the click was this kind of click.
+function I.Click(itemID, fallback, button)
+	if not itemID then return false end
+	local shift = IsShiftKeyDown and IsShiftKeyDown()
+	if not shift and button ~= "RightButton" then return false end
+	if shift and toChat(itemID) then return true end
+	if button == "RightButton" and I.ToAuction(itemID, fallback) then return true end
+	I.Copy(I.Name(itemID, fallback) or "", I.AuctionOpen() and nil or ns.T("Copia il nome e incollalo nella ricerca dell'asta", "Copy the name and paste it in the auction house's search"))
+	return true
+end
+
+-- The line a row's tooltip ends with.
+function I.Hint()
+	if I.AuctionOpen() then
+		return ns.T("Clic destro: apri la sua pagina all'asta · Maiusc-clic: in chat", "Right-click: open its auction page · Shift-click: into the chat")
+	end
+	return ns.T("Clic destro: copia il nome per l'asta · Maiusc-clic: in chat", "Right-click: copy its name for the auction house · Shift-click: into the chat")
+end

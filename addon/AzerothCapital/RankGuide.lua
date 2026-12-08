@@ -4,7 +4,9 @@
 --
 -- The ranks of a profession (the skill each caps, the skill and level it
 -- asks) and how each profession's ranks are learned where that is not a
--- plain trainer: places are { faction, who, zone, area }.
+-- plain trainer: places are { faction, who, zone, area }. `where`: the
+-- map position of each of those NPCs that public NPC pages give (uiMapID,
+-- x and y in percent, the creature id), for TomTom and the map's pin.
 
 local _, ns = ...
 
@@ -64,5 +66,34 @@ ns.RankGuide = {
 			artisan = { how = "trainer", places = { { "alliance", "Timothy Worthington", "Dustwallow Marsh", "Theramore Isle" }, { "horde", "Daryl Stack", "Hillsbrad Foothills", "Tarren Mill" } } },
 			expert = { how = "trainer", places = { { "alliance", "Georgio Bolero", "Stormwind City", "" }, { "horde", "Josef Gregorian", "Undercity", "" } } },
 		},
+	},
+	where = {
+		["Ainethil"] = { id = 4160, map = 1457, x = 54.9, y = 24.0, zone = "Darnassus" },
+		["Balai Lok'Wein"] = { id = 13476, map = 1445, x = 36.5, y = 30.4, zone = "Dustwallow Marsh", area = "Brackenwall Village" },
+		["Bengus Deepforge"] = { id = 4258, map = 1455, x = 52.5, y = 41.5, zone = "Ironforge" },
+		["Brikk Keencraft"] = { id = 2836, map = 1434, x = 29.0, y = 75.6, zone = "Stranglethorn Vale", area = "Booty Bay" },
+		["Buzzek Bracketswing"] = { id = 8736, map = 1446, x = 52.3, y = 27.7, zone = "Tanaris", area = "Gadgetzan" },
+		["Daryl Stack"] = { id = 2399, map = 1424, x = 63.7, y = 20.8, zone = "Hillsbrad Foothills", area = "Tarren Mill" },
+		["Deneb Walker"] = { id = 2805, map = 1417, x = 27.0, y = 58.8, zone = "Arathi Highlands", area = "Stromgarde Keep" },
+		["Dirge Quikcleave"] = { id = 8125, map = 1446, x = 52.6, y = 28.1, zone = "Tanaris", area = "Gadgetzan" },
+		["Doctor Gregory Victor"] = { id = 12920, map = 1417, x = 73.4, y = 36.9, zone = "Arathi Highlands", area = "Hammerfall" },
+		["Doctor Gustaf VanHowzen"] = { id = 12939, map = 1445, x = 67.8, y = 49.0, zone = "Dustwallow Marsh", area = "Theramore Isle" },
+		["Doctor Herbert Halsey"] = { id = 4611, map = 1458, x = 47.8, y = 73.3, zone = "Undercity" },
+		["Drakk Stonehand"] = { id = 11097, map = 1425, x = 13.4, y = 43.5, zone = "The Hinterlands", area = "Aerie Peak" },
+		["Georgio Bolero"] = { id = 1346, map = 1453, x = 43.2, y = 73.5, zone = "Stormwind City" },
+		["Hahrana Ironhide"] = { id = 11098, map = 1444, x = 74.4, y = 43.1, zone = "Feralas", area = "Camp Mojache" },
+		["Hgarth"] = { id = 11074, map = 1442, x = 49.2, y = 57.2, zone = "Stonetalon Mountains", area = "Sun Rock Retreat" },
+		["Josef Gregorian"] = { id = 4576, map = 1458, x = 70.8, y = 30.7, zone = "Undercity" },
+		["Kitta Firewind"] = { id = 11072, map = 1429, x = 64.9, y = 70.7, zone = "Elwynn Forest", area = "Tower of Azora" },
+		["Kylanna Windwhisper"] = { id = 7948, map = 1444, x = 32.6, y = 43.8, zone = "Feralas", area = "Feathermoon Stronghold" },
+		["Rogvar"] = { id = 1386, map = 1435, x = 48.5, y = 55.8, zone = "Swamp of Sorrows", area = "Stonard" },
+		["Roxxik"] = { id = 11017, map = 1454, x = 76.2, y = 25.2, zone = "Orgrimmar" },
+		["Saru Steelfury"] = { id = 3355, map = 1454, x = 82.3, y = 23.0, zone = "Orgrimmar" },
+		["Shandrina"] = { id = 3955, map = 1440, x = 49.5, y = 67.1, zone = "Ashenvale", area = "Mystral Lake" },
+		["Springspindle Fizzlegear"] = { id = 5174, map = 1455, x = 68.5, y = 43.5, zone = "Ironforge" },
+		["Telonis"] = { id = 4212, map = 1457, x = 64.4, y = 21.5, zone = "Darnassus" },
+		["Timothy Worthington"] = { id = 11052, map = 1445, x = 66.2, y = 51.8, zone = "Dustwallow Marsh", area = "Theramore Isle" },
+		["Una"] = { id = 3007, map = 1456, x = 41.5, y = 42.6, zone = "Thunder Bluff" },
+		["Wulan"] = { id = 12033, map = 1443, x = 26.2, y = 69.6, zone = "Desolace", area = "Shadowprey Village" },
 	},
 }

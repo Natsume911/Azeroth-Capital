@@ -1,7 +1,7 @@
 {
   "version": 1,
   "updated": "2026-12-08",
-  "about": "How profession ranks are learned. `basis` says where each fact comes from: `game` (Forever's own data or Blizzard's texts), `guides` (Forever guides report it; read as search excerpts in December 2026, not checked in game), `original` (the original game's rule, not confirmed on Forever). What a player's own trainer window shows always wins over this file. `starter` lists the recipes that come with the profession itself (the game's skill table marks them as learned with the skill).",
+  "about": "How profession ranks are learned. `basis` says where each fact comes from: `game` (Forever's own data or Blizzard's texts), `guides` (Forever guides report it; read as search excerpts in December 2026, not checked in game), `original` (the original game's rule, not confirmed on Forever). What a player's own trainer window shows always wins over this file. `starter` lists the recipes that come with the profession itself (the game's skill table marks them as learned with the skill). A place's `npc_id`, `map` (the zone's uiMapID), `x` and `y` (percent) say where the NPC stands, as two public NPC databases of addons give it (pfQuest's vanilla units, cross-checked with Questie's Classic NPCs: they agree within 0.1); a place with none of them has no position known (inside a dungeon, or new on Forever).",
   "ranks": [
     {
       "key": "apprentice",
@@ -40,12 +40,20 @@
             {
               "faction": "alliance",
               "npc": "Ainethil",
-              "zone": "Darnassus"
+              "zone": "Darnassus",
+              "npc_id": 4160,
+              "map": 1457,
+              "x": 54.9,
+              "y": 24.0
             },
             {
               "faction": "horde",
               "npc": "Doctor Herbert Halsey",
-              "zone": "Undercity"
+              "zone": "Undercity",
+              "npc_id": 4611,
+              "map": 1458,
+              "x": 47.8,
+              "y": 73.3
             }
           ]
         },
@@ -57,13 +65,21 @@
               "faction": "alliance",
               "npc": "Kylanna Windwhisper",
               "zone": "Feralas",
-              "area": "Feathermoon Stronghold"
+              "area": "Feathermoon Stronghold",
+              "npc_id": 7948,
+              "map": 1444,
+              "x": 32.6,
+              "y": 43.8
             },
             {
               "faction": "horde",
               "npc": "Rogvar",
               "zone": "Swamp of Sorrows",
-              "area": "Stonard"
+              "area": "Stonard",
+              "npc_id": 1386,
+              "map": 1435,
+              "x": 48.5,
+              "y": 55.8
             },
             {
               "faction": "both",
@@ -89,12 +105,20 @@
             {
               "faction": "alliance",
               "npc": "Bengus Deepforge",
-              "zone": "Ironforge"
+              "zone": "Ironforge",
+              "npc_id": 4258,
+              "map": 1455,
+              "x": 52.5,
+              "y": 41.5
             },
             {
               "faction": "horde",
               "npc": "Saru Steelfury",
-              "zone": "Orgrimmar"
+              "zone": "Orgrimmar",
+              "npc_id": 3355,
+              "map": 1454,
+              "x": 82.3,
+              "y": 23.0
             }
           ]
         },
@@ -106,7 +130,11 @@
               "faction": "both",
               "npc": "Brikk Keencraft",
               "zone": "Stranglethorn Vale",
-              "area": "Booty Bay"
+              "area": "Booty Bay",
+              "npc_id": 2836,
+              "map": 1434,
+              "x": 29.0,
+              "y": 75.6
             }
           ]
         }
@@ -129,13 +157,21 @@
               "faction": "alliance",
               "npc": "Kitta Firewind",
               "zone": "Elwynn Forest",
-              "area": "Tower of Azora"
+              "area": "Tower of Azora",
+              "npc_id": 11072,
+              "map": 1429,
+              "x": 64.9,
+              "y": 70.7
             },
             {
               "faction": "horde",
               "npc": "Hgarth",
               "zone": "Stonetalon Mountains",
-              "area": "Sun Rock Retreat"
+              "area": "Sun Rock Retreat",
+              "npc_id": 11074,
+              "map": 1442,
+              "x": 49.2,
+              "y": 57.2
             }
           ]
         },
@@ -169,12 +205,20 @@
             {
               "faction": "alliance",
               "npc": "Springspindle Fizzlegear",
-              "zone": "Ironforge"
+              "zone": "Ironforge",
+              "npc_id": 5174,
+              "map": 1455,
+              "x": 68.5,
+              "y": 43.5
             },
             {
               "faction": "horde",
               "npc": "Roxxik",
-              "zone": "Orgrimmar"
+              "zone": "Orgrimmar",
+              "npc_id": 11017,
+              "map": 1454,
+              "x": 76.2,
+              "y": 25.2
             }
           ]
         },
@@ -186,7 +230,11 @@
               "faction": "both",
               "npc": "Buzzek Bracketswing",
               "zone": "Tanaris",
-              "area": "Gadgetzan"
+              "area": "Gadgetzan",
+              "npc_id": 8736,
+              "map": 1446,
+              "x": 52.3,
+              "y": 27.7
             },
             {
               "faction": "both",
@@ -211,12 +259,20 @@
             {
               "faction": "alliance",
               "npc": "Telonis",
-              "zone": "Darnassus"
+              "zone": "Darnassus",
+              "npc_id": 4212,
+              "map": 1457,
+              "x": 64.4,
+              "y": 21.5
             },
             {
               "faction": "horde",
               "npc": "Una",
-              "zone": "Thunder Bluff"
+              "zone": "Thunder Bluff",
+              "npc_id": 3007,
+              "map": 1456,
+              "x": 41.5,
+              "y": 42.6
             }
           ]
         },
@@ -228,13 +284,21 @@
               "faction": "alliance",
               "npc": "Drakk Stonehand",
               "zone": "The Hinterlands",
-              "area": "Aerie Peak"
+              "area": "Aerie Peak",
+              "npc_id": 11097,
+              "map": 1425,
+              "x": 13.4,
+              "y": 43.5
             },
             {
               "faction": "horde",
               "npc": "Hahrana Ironhide",
               "zone": "Feralas",
-              "area": "Camp Mojache"
+              "area": "Camp Mojache",
+              "npc_id": 11098,
+              "map": 1444,
+              "x": 74.4,
+              "y": 43.1
             }
           ]
         }
@@ -257,12 +321,20 @@
             {
               "faction": "alliance",
               "npc": "Georgio Bolero",
-              "zone": "Stormwind City"
+              "zone": "Stormwind City",
+              "npc_id": 1346,
+              "map": 1453,
+              "x": 43.2,
+              "y": 73.5
             },
             {
               "faction": "horde",
               "npc": "Josef Gregorian",
-              "zone": "Undercity"
+              "zone": "Undercity",
+              "npc_id": 4576,
+              "map": 1458,
+              "x": 70.8,
+              "y": 30.7
             }
           ]
         },
@@ -274,13 +346,21 @@
               "faction": "alliance",
               "npc": "Timothy Worthington",
               "zone": "Dustwallow Marsh",
-              "area": "Theramore Isle"
+              "area": "Theramore Isle",
+              "npc_id": 11052,
+              "map": 1445,
+              "x": 66.2,
+              "y": 51.8
             },
             {
               "faction": "horde",
               "npc": "Daryl Stack",
               "zone": "Hillsbrad Foothills",
-              "area": "Tarren Mill"
+              "area": "Tarren Mill",
+              "npc_id": 2399,
+              "map": 1424,
+              "x": 63.7,
+              "y": 20.8
             }
           ]
         }
@@ -304,13 +384,21 @@
               "faction": "alliance",
               "npc": "Shandrina",
               "zone": "Ashenvale",
-              "area": "Mystral Lake"
+              "area": "Mystral Lake",
+              "npc_id": 3955,
+              "map": 1440,
+              "x": 49.5,
+              "y": 67.1
             },
             {
               "faction": "horde",
               "npc": "Wulan",
               "zone": "Desolace",
-              "area": "Shadowprey Village"
+              "area": "Shadowprey Village",
+              "npc_id": 12033,
+              "map": 1443,
+              "x": 26.2,
+              "y": 69.6
             }
           ]
         },
@@ -338,7 +426,11 @@
               "faction": "both",
               "npc": "Dirge Quikcleave",
               "zone": "Tanaris",
-              "area": "Gadgetzan"
+              "area": "Gadgetzan",
+              "npc_id": 8125,
+              "map": 1446,
+              "x": 52.6,
+              "y": 28.1
             }
           ]
         }
@@ -360,13 +452,21 @@
               "faction": "alliance",
               "npc": "Deneb Walker",
               "zone": "Arathi Highlands",
-              "area": "Stromgarde Keep"
+              "area": "Stromgarde Keep",
+              "npc_id": 2805,
+              "map": 1417,
+              "x": 27.0,
+              "y": 58.8
             },
             {
               "faction": "horde",
               "npc": "Balai Lok'Wein",
               "zone": "Dustwallow Marsh",
-              "area": "Brackenwall Village"
+              "area": "Brackenwall Village",
+              "npc_id": 13476,
+              "map": 1445,
+              "x": 36.5,
+              "y": 30.4
             }
           ]
         },
@@ -380,13 +480,21 @@
               "faction": "alliance",
               "npc": "Doctor Gustaf VanHowzen",
               "zone": "Dustwallow Marsh",
-              "area": "Theramore Isle"
+              "area": "Theramore Isle",
+              "npc_id": 12939,
+              "map": 1445,
+              "x": 67.8,
+              "y": 49.0
             },
             {
               "faction": "horde",
               "npc": "Doctor Gregory Victor",
               "zone": "Arathi Highlands",
-              "area": "Hammerfall"
+              "area": "Hammerfall",
+              "npc_id": 12920,
+              "map": 1417,
+              "x": 73.4,
+              "y": 36.9
             }
           ]
         }

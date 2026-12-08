@@ -52,6 +52,7 @@
 - The namespace stays private; the public API, `AzerothCapitalAPI`, is read-only. Other addons share the game's Lua environment, so they can still read and change the addon's saved table and data file: the desktop app treats the save as hostile input (see the table above), and the only spell a profession button can cast is a profession the game reports for the character.
 - A purchase is matched to its own auction: a bid answered after its line stopped waiting for it is counted on that line, never bought again. A post confirmation is only for the panel's own post of a moment ago, and only while its bag slot still holds that item. One key press is one step, even with a binding that sends key down and key up.
 - The path's shopping, sent again, counts what was bought since its quantities were counted (the app's export, or bags, bank and mail for the addon's own path).
+- Opening an item's page at the auction house calls the game's own `AuctionHouseFrame:SelectBrowseResult`, as the game's result list does (or types the name in its search bar): it buys nothing, and buying stays the game's own button, pressed by the player. TomTom and the map pin are only given a position and a name; the copy box only shows text (the game cannot write the clipboard). Names noted from the game (an NPC's, a zone's) are cut to 60 characters and shown as plain text.
 
 ## Engine robustness
 

@@ -648,7 +648,11 @@ function C.Build()
 					-- The first row of Level up: the app's path, or the recipes of now.
 					C.levelMode, C.status, C.offset = v.toggle, "", 0
 				elseif v and v.kind == "r" then
+					-- The rank's trainer (or where its book or quest is): on
+					-- its way, with TomTom or the map's pin.
 					C.status = ""
+					local place = ns.Places and ns.Places.ForRank(v.step.places)
+					if place then ns.Places.Go(place) end
 				elseif v then
 					local spell = v.kind == "c" and v.step.id or v.spell
 					C.recipe, C.status = spell, ""
@@ -674,6 +678,8 @@ function C.Build()
 			elseif v.kind then
 				GameTooltip:AddLine(v.kind == "c" and ns.Leveling.Name(v.step) or tostring(v.step.n), 0.85, 0.72, 0.4)
 				for _, line in ipairs(ns.Leveling.Explain(v, C.path and C.path.skill or 0, C.path and C.path.slug)) do GameTooltip:AddLine(line, 1, 1, 1, true) end
+				local place = v.kind == "r" and ns.Places and ns.Places.ForRank(v.step.places)
+				if place then GameTooltip:AddLine(ns.Places.Hint(place), 0.6, 0.9, 0.6, true) end
 			else
 				GameTooltip:AddLine(v.name, 0.85, 0.72, 0.4)
 				for _, line in ipairs((C.view == "level" and v.point) and C.ExplainPoint(v) or C.Explain(v)) do GameTooltip:AddLine(line, 1, 1, 1, true) end

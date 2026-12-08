@@ -202,7 +202,27 @@ The game's files do not say at which skill a trainer teaches a recipe; the train
 
 ## Maps
 
-**On the game's world map.** When the world map shows a zone, the desktop app's farming route for it is drawn there: numbered nodes in the order to walk them and the loop between them, in gold. A zone with no route shows the gathering nodes recorded in it (herbs green, ore orange, fish blue). Hover a node for its name and position. The map is the game's own: the pins sit on a layer of their own over it, and `/ac pins` (or the options page) turns them off.
+**On the game's world map.** When the world map shows a zone, the desktop app's farming route for it is drawn there: numbered nodes in the order to walk them and the loop between them, in gold. A zone with no route shows the gathering nodes recorded in it (herbs green, ore orange, fish blue). The places you used in that zone are shown too (trainers white, merchants, auction houses, banks and mailboxes light blue), and so are the rank trainers the path names. Hover a pin for its name and position; **click it to go there** (below). The map is the game's own: the pins sit on a layer of their own over it, and `/ac pins` (or the options page) turns them off.
+
+## Places and TomTom
+
+**Where things are.** When you open the window of a trainer, a merchant, an auctioneer, a banker or a mailbox, the addon notes where it stands (you are beside it): the zone's map, x and y, its name and which house an auction house is. Every character of the account adds to the same list (the last 400 places used are kept). The rank trainers the path to 300 names come with their position too, from public NPC pages; a trainer you have met is placed where you met it.
+
+**The way there.** A click on a place puts a waypoint in **TomTom** with its arrow (the waypoint sent before goes, and it is not kept across sessions); without TomTom it puts the game's own map pin and tracks it. Places can be sent from:
+- the *Level up* tab: a click on a rank's row (*▲ Artisan*) goes to the trainer of your faction (or anyone's), and the row names its zone;
+- the world map: a click on any pin (a route's node, a gathering node, a place);
+- `/ac go <name, zone or kind>`: `/ac go bank`, `/ac go mail`, `/ac go auction`, `/ac go trainer`, `/ac go merchant` (the nearest on the map you stand on, else the one used last), or part of a name or zone (`/ac go Kylanna`, `/ac go Feralas`). Italian works too: `/ac vai banca`, `posta`, `asta`, `mercante`, `istruttore`.
+
+A place whose position is not known yet says so, and is noted the first time you open its window.
+
+## Items: their page at the auction house, their name to copy
+
+Wherever the terminal lists an item (Today, Production, Sell, the Market tab's lists):
+- **right-click** it with the auction house open: the item's own page opens there, with its listings, as clicking it in the game's results would; you buy with the game's own button. When the client does not know the item yet, its name is typed in the house's search bar and searched;
+- **right-click** it with the auction house closed: its name appears selected in a small box: **Ctrl+C** (Cmd+C on a Mac) copies it, Esc closes the box. The game cannot write the clipboard by itself;
+- **shift-click** it: its link goes in the chat you are typing (or, with no chat open, the name box above).
+
+The Market tab has the same as two buttons beside the item's name: **At the AH** and **Copy**. The name is always the client's own: an Italian client gets *Sanguesacro*, not *Kingsblood*, so it finds the item in the house's search.
 
 **In the desktop app.** At each login the addon notes what every zone's map is made of, as the game's own map functions say (`C_Map.GetMapArtLayers`, `C_Map.GetMapArtLayerTextures`, `C_MapExplorationInfo.GetExploredMapTextures`): sizes and the game's file numbers of the textures, and the areas each of your characters has explored. The app's Maps page then reads those textures from the game installed on your Mac (choose the World of Warcraft folder once: it is only read) and draws the real map behind your points and route, as the game draws it, explored areas included. Nothing of Blizzard's is shipped with the app or downloaded: the images are made on your Mac from your installation, and kept in the app's cache until the game updates.
 
@@ -235,6 +255,7 @@ Every panel of the addon is a window you can move: drag it by its title bar (or 
 | `/ac mark NAME [type]` | marks your position, e.g. `/ac mark Peacebloom [herb]` |
 | `/ac route [zone]` | shows the route: with TomTom every point, otherwise the map pin |
 | `/ac route next` / `clear` / `list` | next point, remove, list of routes |
+| `/ac go <name\|zone\|bank\|mail\|auction\|merchant\|trainer>` | the way to a place: a TomTom waypoint with its arrow, or the map's pin (`/ac vai` too) |
 | `/ac ruleset auto\|normal\|pvp\|rp\|rp-pvp` | forces the ruleset if it is not detected |
 | `/ac tooltip` | prices in tooltips on/off |
 | `/ac ah` | auction house panel on/off (default: open, closed if Auctionator is installed) |
@@ -280,6 +301,7 @@ AzerothCapitalDB = {
   items = { [itemID] = { s = vendor sell price, r = required level, c = class, u = subclass, q, st = stack size, b = binding, t }, … },  -- max 20 000
   merchants = { [npcID] = { name, at, faction, items = { { i, n = stack, p = price in copper, a = available, f = Favor }, … } }, … },  -- max 300
   trainers = { [profession] = { at, lines = { [name] = { s = skill asked, c = price in copper, i = item made, lv = level asked, t = <unix> }, … } }, … },
+  places = { ["npc:<id>" | "mail:<map>:<x>:<y>"] = { k = "trainer"|"merchant"|"auction"|"bank"|"mail", n = name, id = npcID, map = uiMapID, x, y (0–100), z = zone, f = faction, h = house (auction), at }, … },  -- max 400
   mapArt = { [uiMapID] = { n = name, w, h, tw, th = tile size, f = { texture file, … }, o = { [first file] = { w, h, x, y, f = { … } } }, t }, … },  -- max 300 zones
   effects = { [recipeID] = { name, prof, r = { { itemID, qty }, … } } },  -- recipes that make no item (enchantments), max 600
 }
@@ -316,7 +338,7 @@ API for other addons: `AzerothCapitalAPI.GetPrice(itemID)` → `minBuyout, marke
 cd addon/tests && lua5.1 test_addon.lua && lua5.1 test_auction.lua && lua5.1 test_guard.lua && lua5.1 test_crafting.lua && lua5.1 test_recipes.lua && lua5.1 test_leveling.lua && lua5.1 test_planner.lua && lua5.1 test_security.lua && lua5.1 test_maps.lua && lua5.1 test_windows.lua
 ```
 
-The suite simulates the client APIs (bags, bank, professions, mail, auctions, map, tooltips, TomTom, and auction house search, purchase, posting and cancelling) and checks about 660 behaviours. The simulator fails any restricted call made outside a click, as well as a second call within the same click. It also writes `out/AzerothCapital.lua` in the game's format; that file must match `fixtures/addon_harness_output.lua`, which the Rust engine reads in its tests. `test_appdata.lua` loads an `AppData.lua` generated by the engine into an empty Lua environment.
+The suite simulates the client APIs (bags, bank, professions, mail, auctions, map, tooltips, TomTom, and auction house search, purchase, posting and cancelling) and checks about 710 behaviours. The simulator fails any restricted call made outside a click, as well as a second call within the same click. It also writes `out/AzerothCapital.lua` in the game's format; that file must match `fixtures/addon_harness_output.lua`, which the Rust engine reads in its tests. `test_appdata.lua` loads an `AppData.lua` generated by the engine into an empty Lua environment.
 
 ## Blizzard policy
 

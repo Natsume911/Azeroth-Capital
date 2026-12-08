@@ -56,7 +56,9 @@ def rank_guide():
         "--",
         "-- The ranks of a profession (the skill each caps, the skill and level it",
         "-- asks) and how each profession's ranks are learned where that is not a",
-        "-- plain trainer: places are { faction, who, zone, area }.",
+        "-- plain trainer: places are { faction, who, zone, area }. `where`: the",
+        "-- map position of each of those NPCs that public NPC pages give (uiMapID,",
+        "-- x and y in percent, the creature id), for TomTom and the map's pin.",
         "",
         "local _, ns = ...",
         "",
@@ -93,6 +95,27 @@ def rank_guide():
             parts.append("places = { " + places + " }")
             out.append("\t\t\t{} = {{ {} }},".format(key, ", ".join(parts)))
         out.append("\t\t},")
+    out.append("\t},")
+    # Where each place's NPC stands, by its name (the places name it).
+    where = {}
+    for slug in sorted(g["professions"]):
+        for key in sorted(g["professions"][slug].get("ranks", {})):
+            for x in g["professions"][slug]["ranks"][key].get("places", []):
+                if x.get("map") and x.get("x") is not None and x.get("y") is not None:
+                    where[x["npc"]] = x
+    out.append("\twhere = {")
+    for npc in sorted(where):
+        x = where[npc]
+        parts = []
+        if x.get("npc_id"):
+            parts.append("id = {}".format(int(x["npc_id"])))
+        parts.append("map = {}".format(int(x["map"])))
+        parts.append("x = {:.1f}".format(float(x["x"])))
+        parts.append("y = {:.1f}".format(float(x["y"])))
+        parts.append("zone = " + lua_string(x.get("zone", "")))
+        if x.get("area"):
+            parts.append("area = " + lua_string(x["area"]))
+        out.append("\t\t[{}] = {{ {} }},".format(lua_string(npc), ", ".join(parts)))
     out.append("\t},")
     out.append("}")
     return "\n".join(out) + "\n"

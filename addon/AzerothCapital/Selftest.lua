@@ -37,7 +37,7 @@ local CHECKS = {
 -- added by an update needs a restart, not just /reload) leaves its value nil.
 local MODULES = {
 	{ "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
-	{ "Market.lua", "GetPrice" }, { "Routes.lua", "Mark" }, { "AuctionQueue.lua", "Queue" },
+	{ "Market.lua", "GetPrice" }, { "Items.lua", "Items" }, { "Routes.lua", "Mark" }, { "Places.lua", "Places" }, { "AuctionQueue.lua", "Queue" },
 	{ "Windows.lua", "Windows" }, { "Leveling.lua", "Leveling" }, { "Trainer.lua", "Trainer" }, { "SkillData.lua", "SkillData" }, { "RankGuide.lua", "RankGuide" }, { "Planner.lua", "Planner" }, { "MapArt.lua", "MapArt" }, { "MapPins.lua", "MapPins" }, { "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Scan.lua", "Scan" }, { "Guard.lua", "Guard" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
 	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Terminal.lua", "Terminal" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
 }
@@ -105,6 +105,17 @@ function ns.Selftest(quiet)
 			r and tostring(r.deals) or "-", r and r.err and (", error " .. r.err) or "")
 	end
 	notes[#notes + 1] = "purchases from any window: " .. ((ns.Queue and ns.Queue.tracking) and "tracked" or "only this panel's")
+	-- The way to places, and an item's page at the auction house.
+	if ns.Places then
+		local noted = 0
+		for _ in pairs(ns.db.places or {}) do noted = noted + 1 end
+		notes[#notes + 1] = string.format("places: %d noted; TomTom %s; map pin %s", noted, (TomTom and TomTom.AddWaypoint) and "present" or "absent",
+			(C_Map and C_Map.SetUserWaypoint) and "present" or "missing")
+	end
+	if ns.Items then
+		local ah = AuctionHouseFrame
+		notes[#notes + 1] = "auction item page: " .. ((type(ah) == "table" and type(ah.SelectBrowseResult) == "function") and "page" or (type(ah) == "table" and "search bar" or "auction house not loaded yet"))
+	end
 	if ns.Guard then
 		local beside = ns.Guard.Status()
 		notes[#notes + 1] = "seller's guard: " .. (ns.Guard.Enabled() and "on" or "off") .. ", " .. (beside ~= "" and ("beside " .. beside) or "no sell window met yet (open the auction house)")

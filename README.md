@@ -98,6 +98,8 @@ The app opens on **Today**: what to do now to make gold, in plain words. *Your c
 - **Craft queue** beside the profession window, one click per batch.
 - **Errands** beside the game's windows: buy the plan's vendor reagents at the merchant, collect the auction house mail, take the plan's reagents out of the bank.
 - **Gathering routes** on the game's own world map, with TomTom or the map pin, and in the app on the zone's real map (drawn from the game installed on your Mac). Herb, ore and fishing nodes record themselves when you loot them.
+- **Places with TomTom**: the trainers, merchants, auction houses, banks and mailboxes you use are noted by themselves, and the rank trainers of the path to 300 come with their position. A click (on a rank in the path, a pin on the world map) or `/ac go bank` sets a TomTom waypoint with its arrow, or the game's map pin.
+- **Items straight to the auction house**: right-click an item anywhere in the terminal and its page opens at the auction house, listings and all; with the house closed its name (in your client's language) is ready to copy and paste into the search.
 - **Self-test** at every login: the app shows the result in Settings → *Addon health* (`/ac selftest` runs it in game).
 
 ### Trading
@@ -201,6 +203,7 @@ Just want to look around? Settings → *Demo mode (fictional data)* (a made-up m
 /ac shop              shopping list
 /ac mark NAME [herb]  mark your position for the maps
 /ac route [zone|next|clear|list]
+/ac go bank|mail|auction|trainer|NAME   the way there: TomTom (or the map pin)
 /ac ruleset auto|normal|pvp|rp|rp-pvp
 /ac tooltip           tooltip prices on/off
 /ac ah                auction house panel on/off
