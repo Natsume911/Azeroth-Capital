@@ -38,7 +38,7 @@ local CHECKS = {
 local MODULES = {
 	{ "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
 	{ "Market.lua", "GetPrice" }, { "Routes.lua", "Mark" }, { "AuctionQueue.lua", "Queue" },
-	{ "Windows.lua", "Windows" }, { "Leveling.lua", "Leveling" }, { "Trainer.lua", "Trainer" }, { "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Scan.lua", "Scan" }, { "Guard.lua", "Guard" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
+	{ "Windows.lua", "Windows" }, { "Leveling.lua", "Leveling" }, { "Trainer.lua", "Trainer" }, { "SkillData.lua", "SkillData" }, { "RankGuide.lua", "RankGuide" }, { "Planner.lua", "Planner" }, { "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Scan.lua", "Scan" }, { "Guard.lua", "Guard" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
 	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Terminal.lua", "Terminal" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
 }
 
@@ -119,6 +119,7 @@ function ns.Selftest(quiet)
 			names[#names + 1] = station .. " " .. (found or "?")
 		end
 		table.sort(names)
+		if ns.Planner then notes[#notes + 1] = "path to 300 in game: " .. ns.Planner.Status() end
 		if ns.Trainer then
 			notes[#notes + 1] = "trainer windows read: " .. ns.Trainer.Status() .. "; API " .. ((GetNumTrainerServices and GetTrainerServiceSkillReq) and "present" or "missing") .. (GetTrainerServiceItemLink and ", item links" or ", no item links")
 		end

@@ -88,6 +88,18 @@ function T.Fact(slug, itemID, name)
 end
 
 -- For the self-test: lines known by profession.
+-- Whether a trainer's window of the profession was read that lists what is
+-- taught around `skill` (a line asking at least fifteen points less): a
+-- recipe of that level it does not list is not that trainer's to teach.
+function T.Seen(slug, skill)
+	local t = ns.db and type(ns.db.trainers) == "table" and ns.db.trainers[slug]
+	if type(t) ~= "table" or type(t.lines) ~= "table" then return false end
+	for _, l in pairs(t.lines) do
+		if (tonumber(l.s) or 0) >= (tonumber(skill) or 0) - 15 then return true end
+	end
+	return false
+end
+
 function T.Status()
 	local parts = {}
 	for slug, t in pairs(ns.db and type(ns.db.trainers) == "table" and ns.db.trainers or {}) do

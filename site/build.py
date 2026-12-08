@@ -138,7 +138,7 @@ T = {
         "faq_title": "Domande frequenti",
         "alone_title": "L'addon da solo, e cosa aggiunge l'app",
         "alone": [
-            ("Con il solo addon", "Guardia del venditore quando pubblichi. Prezzi nei tooltip dalla tua scansione della casa d'aste, o da Auctionator se lo usi. Profitto di ogni ricetta e costo di un punto di abilità. Cosa vendere dalle borse, e se all'asta o al mercante. Posta d'asta ritirata in un clic, aste superate controllate."),
+            ("Con il solo addon", "Guardia del venditore quando pubblichi. Prezzi nei tooltip dalla tua scansione della casa d'aste, o da Auctionator se lo usi. Profitto di ogni ricetta, e il percorso di ogni professione fino a 300 ai prezzi della tua asta, con le ricette da imparare e la lista della spesa. Cosa vendere dalle borse, e se all'asta o al mercante. Posta d'asta ritirata in un clic, aste superate controllate."),
             ("Con l'app (gratuita)", "Il piano di produzione entro quello che il mercato compra, con la lista della spesa e i prezzi massimi. Quante se ne vendono al giorno. Le ricette che conviene comprare. Occasioni, previsioni, eventi. I punti dell'equipaggiamento. Gli avvisi «probabilmente venduta» a gioco chiuso."),
         ],
         "faq": [
@@ -276,7 +276,7 @@ T = {
         "faq_title": "Frequently asked questions",
         "alone_title": "The addon on its own, and what the app adds",
         "alone": [
-            ("With the addon alone", "The seller's guard when you post. Prices in tooltips from your own scan of the auction house, or from Auctionator if you use it. The profit of every recipe and the cost of a skill point. What to sell from your bags, and whether at auction or to a merchant. Auction mail collected in one click, undercut auctions checked."),
+            ("With the addon alone", "The seller's guard when you post. Prices in tooltips from your own scan of the auction house, or from Auctionator if you use it. The profit of every recipe, and each profession's path to 300 at your auction house's prices with the recipes to learn and the shopping list. What to sell from your bags, and whether at auction or to a merchant. Auction mail collected in one click, undercut auctions checked."),
             ("With the app (free)", "The production plan within what the market buys, with the shopping list and its price ceilings. How many sell a day. The recipes worth buying. Bargains, forecasts, events. Gear upgrade points. \"Probably sold\" alerts while the game is closed."),
         ],
         "faq": [

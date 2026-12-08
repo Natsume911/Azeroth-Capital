@@ -175,9 +175,11 @@ end
 -- the first-party recipe catalogue the desktop app plans with.
 -- What a recipe makes and from what, as the game's schematic tells it
 -- (nil when it has no product or no fixed reagents).
+-- Second value: for a recipe that makes no item (an enchantment), its
+-- name and reagents alone; the path to 300 counts those too.
 local function schematicOf(T, id, name, profession)
 	local s = T.GetRecipeSchematic(id, false)
-	if not (s and s.outputItemID) then return nil end
+	if not s then return nil end
 	local reagents = {}
 	for _, slot in ipairs(s.reagentSlotSchematics or {}) do
 		local basic = (slot.reagentType == nil) or (Enum and Enum.CraftingReagentType and slot.reagentType == Enum.CraftingReagentType.Basic) or slot.required
@@ -187,6 +189,7 @@ local function schematicOf(T, id, name, profession)
 		end
 	end
 	if #reagents == 0 then return nil end
+	if not s.outputItemID then return nil, { name = name, prof = profession, r = reagents } end
 	return { name = name, prof = profession, out = s.outputItemID, min = s.quantityMin or 1, max = s.quantityMax or s.quantityMin or 1, r = reagents }
 end
 
@@ -196,6 +199,19 @@ local function unlearnedCount()
 	local n = 0
 	for _ in pairs(ns.db.unlearned or {}) do n = n + 1 end
 	return n
+end
+
+-- Recipes that make no item, learned or not (every profession's).
+local MAX_EFFECTS = 600
+local function keepEffect(id, effect)
+	if not effect then return false end
+	ns.db.effects = type(ns.db.effects) == "table" and ns.db.effects or {}
+	if ns.db.effects[id] then return false end
+	local n = 0
+	for _ in pairs(ns.db.effects) do n = n + 1 end
+	if n >= MAX_EFFECTS then return false end
+	ns.db.effects[id] = effect
+	return true
 end
 
 function ns.CaptureRecipes()
@@ -214,10 +230,15 @@ function ns.CaptureRecipes()
 	end
 	local learned = 0
 	local now = ns.Now()
+	-- Whether the list of recipes or what the character knows changed: the
+	-- path to 300 is then worked out again.
+	local changed = false
+	local effects = type(ns.db.effects) == "table" and ns.db.effects or {}
 	for _, id in ipairs(T.GetAllRecipeIDs() or {}) do
 		local info = T.GetRecipeInfo(id)
 		if info then
 			if info.learned then
+				if not c.recipes[id] then changed = true end
 				c.recipes[id] = true
 				learned = learned + 1
 				-- Cooldowns (transmutes, Mooncloth…): when the recipe is
@@ -231,26 +252,35 @@ function ns.CaptureRecipes()
 						c.cooldowns[id] = now
 					end
 				end
-				if T.GetRecipeSchematic and not ns.db.schematics[id] then
-					ns.db.schematics[id] = schematicOf(T, id, info.name, profession)
+				if T.GetRecipeSchematic and not ns.db.schematics[id] and not effects[id] then
+					local sch, effect = schematicOf(T, id, info.name, profession)
+					ns.db.schematics[id] = sch
+					if sch or keepEffect(id, effect) then changed = true end
+					effects = ns.db.effects or effects
 				end
 				if ns.db.unlearned then ns.db.unlearned[id] = nil end
 			else
+				if c.recipes[id] then changed = true end
 				c.recipes[id] = nil
 				-- A recipe the window lists but this character has not
 				-- learned: its reagents are kept too, so the item that
 				-- teaches it can be valued before it is bought.
-				if T.GetRecipeSchematic and not ns.db.schematics[id] and not (ns.db.unlearned and ns.db.unlearned[id]) and unlearnedCount() < MAX_UNLEARNED then
-					local sch = schematicOf(T, id, info.name, profession)
+				if T.GetRecipeSchematic and not ns.db.schematics[id] and not effects[id] and not (ns.db.unlearned and ns.db.unlearned[id]) and unlearnedCount() < MAX_UNLEARNED then
+					local sch, effect = schematicOf(T, id, info.name, profession)
 					if sch then
 						ns.db.unlearned = ns.db.unlearned or {}
 						ns.db.unlearned[id] = sch
+						changed = true
+					elseif keepEffect(id, effect) then
+						changed = true
+						effects = ns.db.effects or effects
 					end
 				end
 			end
 		end
 	end
 	if learned > 0 then ns.Seen(c, "recipes") end
+	if changed and ns.Planner and ns.Planner.Listed then ns.Planner.Listed() end
 end
 
 -- ------------------------------------------------------------------ mail

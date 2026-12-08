@@ -100,12 +100,36 @@ check(cp.shop:IsShown() and cp.shop:GetText() == "Spesa all'asta", "the material
 -- The tooltip of a step: where you are, the app's sentences, the bags.
 local lines = table.concat(L.Explain(rows[1], skill), "\n")
 check(has(lines, "Da dove sei (62): circa " .. rows[1].crafts .. " creazioni fino a 75.") and has(lines, "Da 60 a 75: circa 22 creazioni") and has(lines, "Con i materiali nelle borse: 3 creazioni."), "a step's tooltip: " .. lines)
-check(has(table.concat(L.Explain(rows[3], skill), "\n"), "Non conosci ancora questa ricetta."), "a recipe still to learn says so")
+-- A recipe you do not know: the row says so, and the tooltip opens with
+-- what to do about it.
+check(rows[1].learn == nil and rows[3].learn and rows[3].learn.how == "trainer_estimated" and rows[3].learn.skill == 85, "what a recipe not known takes to learn")
+check(rows[4].learn and rows[4].learn.how == "auction" and rows[4].learn.item == 4567 and rows[4].learn.cost == 500, "an item that teaches it, and its price")
+local _, right = L.RowText(rows[3], skill)
+check(has(right, "impara") and has(right, "×" .. rows[3].crafts) and not has(select(2, L.RowText(rows[1], skill)), "impara"), "the row of a recipe to learn says so: " .. right)
+check(L.Explain(rows[3], skill)[1] == "Prima impara Elixir of Lion's Strength: dovrebbe insegnarla l'istruttore intorno ad abilità 85 (stima).", "an estimate is called one: " .. L.Explain(rows[3], skill)[1])
 -- Once a trainer's window listed it, the tooltip gives the real skill at once.
-check(not has(table.concat(L.Explain(rows[3], skill, "alchemy"), "\n"), "Il tuo istruttore"), "nothing read at a trainer yet: nothing claimed")
+check(not has(table.concat(L.Explain(rows[3], skill, "alchemy"), "\n"), "letto nella sua finestra"), "nothing read at a trainer yet: nothing claimed")
 AzerothCapitalDB.trainers = { alchemy = { at = mock.now, lines = { ["Elisir di forza leonina"] = { s = 50, c = 100, i = 2454, t = mock.now } } } }
-check(has(table.concat(L.Explain(rows[3], skill, "alchemy"), "\n"), "Il tuo istruttore la insegna da abilità 50, " .. ns.Money(100) .. " (letto nella sua finestra)."), "the trainer's own word, by the item the recipe makes: " .. table.concat(L.Explain(rows[3], skill, "alchemy"), " / "))
-check(not has(table.concat(L.Explain(rows[4], skill, "alchemy"), "\n"), "Il tuo istruttore"), "a recipe learned from an item is not a trainer's")
+check(L.Explain(rows[3], skill, "alchemy")[1] == "Prima impara Elixir of Lion's Strength dall'istruttore, da abilità 50, " .. ns.Money(100) .. " (letto nella sua finestra).", "the trainer's own word, by the item the recipe makes: " .. L.Explain(rows[3], skill, "alchemy")[1])
+-- A window that listed what is taught at that level, and not this recipe.
+AzerothCapitalDB.trainers = { alchemy = { at = mock.now, lines = { ["Altro"] = { s = 80, c = 100, t = mock.now } } } }
+check(has(L.Explain(rows[3], skill, "alchemy")[1], "(stima). Nella finestra dell'istruttore che hai aperto non c'era"), "a trainer that does not list it: said, not hidden: " .. L.Explain(rows[3], skill, "alchemy")[1])
+AzerothCapitalDB.trainers = { alchemy = { at = mock.now, lines = { ["Altro"] = { s = 20, c = 100, t = mock.now } } } }
+check(not has(L.Explain(rows[3], skill, "alchemy")[1], "non c'era"), "a trainer of the first recipes says nothing about the later ones")
+-- An item that teaches a recipe: where to buy it and for how much.
+local learnItem = L.Explain(rows[4], skill, "alchemy")[1]
+check(has(learnItem, "Prima compra l'oggetto che insegna Elixir of Wisdom all'asta (circa " .. ns.Money(500) .. ") e usalo") and not has(learnItem, "istruttore"), "a recipe learned from an item is not a trainer's: " .. learnItem)
+C_Item.GetItemNameByID = function(id) return id == 4567 and "Recipe: Elixir of Wisdom" or nil end
+check(L.Explain(L.Rows(p, skill, cap)[4], skill)[1] == "Prima compra «Recipe: Elixir of Wisdom» all'asta (circa " .. ns.Money(500) .. ") e usalo: insegna Elixir of Wisdom.", "the item by its name once the game knows it: " .. L.Explain(L.Rows(p, skill, cap)[4], skill)[1])
+counts[4567] = 1
+check(L.Explain(L.Rows(p, skill, cap)[4], skill)[1] == "Hai «Recipe: Elixir of Wisdom» nelle borse: usalo: insegna Elixir of Wisdom.", "the item already in the bags only has to be used: " .. L.Explain(L.Rows(p, skill, cap)[4], skill)[1])
+check(L.Status(p, { L.Rows(p, 110, 150)[1] }, 110, 150, "alchemy") == "Abilità 110 di 150. Hai «Recipe: Elixir of Wisdom» nelle borse: usalo. Poi fino a 150: 1 passo, circa 64 creazioni, netto " .. ns.Money(8500) .. ". Il percorso si ferma a 150: il rango Esperto chiede il livello 20 (sei al 12).",
+	"the status line is short: " .. L.Status(p, { L.Rows(p, 110, 150)[1] }, 110, 150, "alchemy"))
+counts[4567] = nil
+-- The game's own name of a recipe (the client's language) when it has one.
+C_Spell = { GetSpellName = function(id) return id == 3170 and "Elisir di forza leonina" or nil end }
+check(L.Name(p.steps[3]) == "Elisir di forza leonina" and L.Name(p.steps[1]) == "Minor Healing Potion", "a recipe is called as the profession window calls it")
+C_Spell = nil
 AzerothCapitalDB.trainers = nil
 check(has(table.concat(L.Explain(rows[2], skill), "\n"), "Così lo riportano le guide su Forever"), "a rank's tooltip says what it rests on")
 
@@ -131,7 +155,8 @@ ns.Command("level media")
 check(L.Sure() == 0, "/ac level media: the averages alone")
 
 -- ---------------------------------------------------------- materials
-local auction, vendor = L.Shopping(p, rows)
+local auction, vendor, _, recipeCount = L.Shopping(p, rows)
+check(recipeCount == 1 and auction[1].i == 4567 and auction[1].recipe == true and auction[1].n == 1 and auction[1].max == 551, "the item that teaches a recipe to learn is bought too, first, one, a tenth over its price at most")
 local byId = {}
 for _, e in ipairs(auction) do byId[e.i] = e end
 local firstShare = rows[1].share
@@ -140,15 +165,16 @@ check(byId[765] and byId[765].n == math.ceil(12 * firstShare - 1e-9) and byId[24
 check(#vendor == 1 and vendor[1].i == 3371 and vendor[1].n == 44, "merchant materials apart")
 
 cp.shop:Click()
-check(L.Sent() == "alchemy" and has(cp.status:GetText(), "4 materiali nella scheda Compra dell'asta.") and has(cp.status:GetText(), "Dal mercante: 44 × Empty Vial."), "the materials go to the Buy tab: " .. tostring(cp.status:GetText()))
+check(L.Sent() == "alchemy" and has(cp.status:GetText(), "Nella scheda Compra dell'asta: 1 ricetta da imparare (in cima) e 4 materiali.") and has(cp.status:GetText(), "Dal mercante: 44 × Empty Vial."), "the recipe and the materials go to the Buy tab: " .. tostring(cp.status:GetText()))
 check(cp.shop:GetText() == "Togli spesa", "the button now takes them back")
 local buy = L.BuyLines(Q.BoughtSince)
-check(#buy == 4 and buy[1].name == "Briarthorn" and buy[1].n == 60, "the lines for the auction panel")
+check(#buy == 5 and buy[1].i == 4567 and buy[1].recipe == true and buy[1].n == 1 and buy[2].name == "Briarthorn" and buy[2].n == 60, "the lines for the auction panel, the recipe first")
 mock.fire("AUCTION_HOUSE_SHOW")
 Q.BuildBuy()
 local inQueue = {}
 for _, e in ipairs(Q.entries) do inQueue[e.i] = e end
 check(inQueue[2447] and inQueue[2447].kind == "shop" and inQueue[2447].need == byId[2447].n and inQueue[2447].max == 111, "the Buy tab lists them, with their ceiling")
+check(inQueue[4567] and inQueue[4567].recipe == true and inQueue[4567].need == 1 and inQueue[4567].max == 551 and has(inQueue[4567].name, "(da imparare)"), "and the recipe to learn, named as such: " .. tostring(inQueue[4567] and inQueue[4567].name))
 check(Q.budget >= byId[2447].n * 111, "and they count in the session's spending limit")
 -- Bought since: no longer asked for.
 Q.Record(2447, 10, 1000)
@@ -199,6 +225,7 @@ C.recipe = nil
 C.Refresh()
 check(has(cp.rows[2].left:GetText(), "80–110 Elixir of Lion's Strength") and not has(cp.rows[2].left:GetText(), "Lavorante"), "the rank learned is no longer a step")
 check(cp.craft:GetText() == "Ricetta da imparare" and not cp.craft:IsEnabled(), "a recipe to learn cannot be crafted yet")
+check(has(cp.rows[2].right:GetText(), "impara") and has(cp.status:GetText(), "Abilità 80 di 150. Prima impara Elixir of Lion's Strength: dovrebbe insegnarla l'istruttore"), "and the panel says what to do first: " .. tostring(cp.status:GetText()))
 -- Once learned (the profession window lists it as known) it can.
 learned[3170] = true
 ns.CaptureRecipes()
@@ -218,13 +245,23 @@ C.status = ""
 C.Refresh()
 check(not cp.rows[2]:IsShown() and has(cp.status:GetText(), "Abilità 150 di 150.") and has(cp.status:GetText(), "si ferma a 150"), "at the end of the path it says why it stops: " .. tostring(cp.status:GetText()))
 
--- Without a path from the app the tab is the list of right now, as before.
+-- Without a path from the app the addon works its own out (test_planner.lua)
+-- from the recipes the game has listed.
 AzerothCapitalAppData.chars[guid].leveling = nil
 skill, cap = 80, 150
 C.levelMode = nil
 C.Refresh()
 local first = cp.rows[1]:IsShown() and cp.rows[1].left:GetText() or ""
+local own = L.Path("Alchemy")
+check(own ~= nil and own.own == true and has(first, "Percorso fino a 300") and cp.shop:IsShown(), "no path from the app: the addon's own, in the same tab: " .. first)
+-- With neither (no recipe of the profession the addon has thresholds for)
+-- the tab is the list of right now, as before.
+local planner = ns.Planner.For
+ns.Planner.For = function() return nil end
+C.Refresh()
+first = cp.rows[1]:IsShown() and cp.rows[1].left:GetText() or ""
 check(not has(first, "Percorso") and not has(first, "Ricette di adesso") and not cp.shop:IsShown(), "no path: the recipes of right now, and no first row: " .. first)
+ns.Planner.For = planner
 
 -- ------------------------------------------------ your crafts, counted
 AzerothCapitalAppData.chars[guid].leveling = { alchemy = path() }

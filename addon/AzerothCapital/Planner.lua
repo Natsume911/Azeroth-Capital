@@ -1,0 +1,897 @@
+-- Azeroth Capital — a profession's path to 300 worked out in the game, for
+-- players without the desktop app (when the app sent a path, that one is
+-- shown: it also knows how many of each product sell a day).
+--
+-- Everything it rests on is read from the game:
+--
+--   recipes     the profession window lists every recipe, learned or not,
+--               with what each takes and makes (Capture.lua keeps them);
+--   thresholds  the skill at which a recipe turns yellow and the skill at
+--               which it turns grey (SkillData.lua: the game's own table);
+--   learning    a recipe you do not know is counted only when the addon can
+--               say how to get it: a line of a trainer's window you opened
+--               (Trainer.lua: the skill it asks and its price), or an item
+--               that teaches it seen at a merchant or in your scan. No
+--               guesses: a recipe with neither is left out and counted in
+--               a note;
+--   prices      your scan of the auction house, bought up its cheapest
+--               price levels; a merchant's price for what merchants sell;
+--   products    handed to a merchant (never for more than the materials
+--               cost); sold at the auction house only when the sales a day
+--               are known, which takes the desktop app.
+--
+-- The path is found as the app finds it: a pass over the skill points for
+-- the cheapest stretches (a recipe that has to be bought is used only where
+-- it saves more than it costs), then a pass with real quantities that takes
+-- what you have, makes what is cheaper to make, and buys the rest.
+--
+-- Nothing here buys, crafts or learns anything.
+
+local _, ns = ...
+local P = {}
+ns.Planner = P
+
+local MAX_SKILL = 300
+-- Numbers of crafts at which a recipe's materials are priced for the first
+-- pass (buying more walks up the price levels).
+local GRID = { 1, 2, 5, 10, 20, 40, 80, 160, 320, 640 }
+-- What a craft's time and a change of recipe count for, in copper: without
+-- them the path would take a hundred green crafts to save a few coppers,
+-- or hop between recipes for two crafts each.
+local CRAFT_EFFORT, STEP_EFFORT = 50, 1000
+-- Reagents made on the way: a bolt from cloth, not further down.
+local MAKE_DEPTH = 2
+-- The share of a product's sales counted as yours, over how many days, and
+-- the sales a day below which a product goes to the merchant.
+local SHARE, SALE_DAYS, MIN_SOLD = 0.10, 7, 2
+
+-- Recipes on a long cooldown (transmutes, Mooncloth): one craft every day
+-- or more is no way to level.
+local COOLDOWN = {
+	[11479] = true, [11480] = true, [17187] = true, [17559] = true, [17560] = true, [17561] = true, [17562] = true,
+	[17563] = true, [17564] = true, [17565] = true, [17566] = true, [1317279] = true, [18560] = true,
+}
+
+-- What merchants of trade goods sell without limit: threads, dyes, vials,
+-- flux, coal, spices, salt, stock. Until you have seen one at a merchant
+-- (then the price is the merchant's own), it is counted at four times what
+-- a merchant pays for it, which is the game's usual ratio.
+local MERCHANT_GOODS = {
+	[2320] = true, [2321] = true, [4291] = true, [8343] = true, [14341] = true,                -- threads
+	[2324] = true, [2604] = true, [2605] = true, [6260] = true, [4340] = true, [4341] = true,   -- bleach and dyes
+	[4342] = true, [6261] = true, [10290] = true, [2325] = true,
+	[4289] = true,                                                                              -- salt
+	[2880] = true, [3466] = true, [3857] = true,                                                -- flux, coal
+	[3371] = true, [3372] = true, [8925] = true, [18256] = true,                                -- vials
+	[2678] = true, [2692] = true, [3713] = true, [159] = true, [1179] = true,                   -- spices, water, milk
+	[4470] = true, [11291] = true, [4399] = true, [4400] = true, [6217] = true,                 -- wood, stock, copper rod
+	[10647] = true, [10648] = true, [18567] = true,                                             -- ink, parchment, elemental flux
+}
+
+local function num(v) return tonumber(v) or 0 end
+local function T(it, en) return ns.T(it, en) end
+local function money(c) return ns.Money(math.floor(num(c) + 0.5)) end
+
+-- ------------------------------------------------------------ game data
+
+-- A profession's thresholds: { [spell] = { yellow, grey } }.
+local parsed = {}
+function P.Thresholds(slug)
+	if parsed[slug] then return parsed[slug] end
+	local t = {}
+	local data = ns.SkillData and type(ns.SkillData.lines) == "table" and ns.SkillData.lines[slug]
+	if type(data) == "string" then
+		for spell, y, g in data:gmatch("(%d+):(%d+):(%d+)") do t[tonumber(spell)] = { tonumber(y), tonumber(g) } end
+	end
+	parsed[slug] = t
+	return t
+end
+
+-- The recipes of a profession the game has listed (learned or not), each
+-- with its thresholds: { id, name, out, yield, r = { { item, qty } }, y, g }.
+function P.Recipes(slug)
+	local th, out, seen = P.Thresholds(slug), {}, {}
+	local db = ns.db or {}
+	for _, set in ipairs({ db.schematics or {}, db.unlearned or {}, db.effects or {} }) do
+		for spell, s in pairs(set) do
+			local t = th[spell]
+			if t and not seen[spell] and type(s) == "table" and type(s.r) == "table" and #s.r > 0 then
+				seen[spell] = true
+				local min = math.max(1, num(s.min))
+				out[#out + 1] = {
+					id = spell, name = ns.Plain(tostring(s.name or "")), out = num(s.out),
+					yield = (min + math.max(min, num(s.max))) / 2, r = s.r, y = t[1], g = t[2],
+				}
+			end
+		end
+	end
+	table.sort(out, function(a, b) return a.id < b.id end)
+	return out
+end
+
+-- ----------------------------------------------------------- the world
+
+-- Items that teach a recipe, by the recipe's name in lower case: those
+-- merchants you visited sell, then those in your scan. An item named
+-- "Recipe: X" teaches X in every language of the game.
+-- The game sends an item's name a moment after it is first asked for: the
+-- list is built again a few seconds later while names are still missing.
+local RETRY, MAX_TRIES = 5, 6
+local itemIndex, itemStamp, itemsPending, itemsAt, itemsTries = nil, nil, false, 0, 0
+local function recipeItems()
+	local scan = ns.Scan and ns.Scan.Last()
+	local stamp = tostring(scan and scan.at or 0) .. ":" .. tostring(ns.MerchantStamp and ns.MerchantStamp() or 0) .. ":" .. tostring(ns.Scan and ns.Scan.Market and ns.Scan.Market() or "")
+	if itemIndex and itemStamp == stamp then
+		if not (itemsPending and itemsTries < MAX_TRIES and ns.Now() - itemsAt >= RETRY) then return itemIndex, itemsPending end
+		itemsTries = itemsTries + 1
+	else
+		itemsTries = 0
+	end
+	itemIndex, itemStamp, itemsPending, itemsAt = {}, stamp, false, ns.Now()
+	if not (C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfo) then return itemIndex, false end
+	local function add(id, price, vendor)
+		local _, _, _, _, _, class = C_Item.GetItemInfoInstant(id)
+		if class ~= 9 or not (price and price > 0) then return end
+		local name = C_Item.GetItemInfo(id)
+		if not name then
+			itemsPending = true
+			if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+			return
+		end
+		local taught = type(name) == "string" and name:match("^[^:]+:%s*(.+)$")
+		if not taught then return end
+		taught = ns.Plain(taught):lower()
+		local e = itemIndex[taught]
+		-- A merchant's price is the same tomorrow: it comes first.
+		if not e or (vendor and not e.vendor) or (vendor == e.vendor and price < e.price) then
+			itemIndex[taught] = { item = id, price = price, vendor = vendor }
+		end
+	end
+	for _, m in pairs(ns.db and ns.db.merchants or {}) do
+		for _, e in ipairs(type(m) == "table" and m.items or {}) do
+			if e.i and tonumber(e.p) and not e.f and not e.a then add(e.i, e.p / math.max(1, num(e.n)), true) end
+		end
+	end
+	-- (A scan of another house says nothing of what is on sale here.)
+	local here = scan and ns.Scan.Market and scan.market == ns.Scan.Market()
+	for id, p in pairs(here and scan.items or {}) do
+		if type(p) == "table" and ns.Scan.Price(id) then add(id, num(p[1]), false) end
+	end
+	return itemIndex, itemsPending
+end
+
+-- The skill an item asks to be used, from its tooltip ("Requires Cooking
+-- (175)"): nil when the game does not say.
+local function requiredSkill(itemID)
+	if not (C_TooltipInfo and C_TooltipInfo.GetItemByID) then return nil end
+	local ok, data = pcall(C_TooltipInfo.GetItemByID, itemID)
+	if not ok or type(data) ~= "table" then return nil end
+	for _, line in ipairs(type(data.lines) == "table" and data.lines or {}) do
+		local text = type(line) == "table" and line.leftText
+		local n = type(text) == "string" and text:match("%((%d+)%)%s*$")
+		if n and num(n) > 0 and num(n) <= MAX_SKILL then return num(n) end
+	end
+	return nil
+end
+
+-- What the planner asks the game through. Tests give their own.
+function P.Env(slug)
+	local G = ns.Guard
+	local c = ns.Char and ns.Char() or {}
+	local guide = ns.RankGuide and ns.RankGuide.professions and ns.RankGuide.professions[slug]
+	local starter = guide and guide.starter or {}
+	local memo, books = {}, {}
+	local scan = ns.Scan and ns.Scan.Last()
+	local env = { at = scan and num(scan.at) or 0, source = "none", market = ns.Scan and ns.Scan.Market and ns.Scan.Market() or nil }
+	local d = ns.AppData and ns.AppData()
+	if scan and env.market and scan.market == env.market then
+		env.source = "scan"
+	elseif d then
+		env.source, env.at, env.market = "app", num(d.generated), type(d.market) == "string" and d.market or env.market
+	elseif Auctionator and ns.Auctionator and ns.Auctionator.Price then
+		env.source = "auctionator"
+	end
+
+	function env.known(spell)
+		return (type(c.recipes) == "table" and c.recipes[spell] ~= nil) or starter[spell] == true
+	end
+	function env.trainer(r)
+		if not ns.Trainer then return nil end
+		return ns.Trainer.Fact(slug, r.out > 0 and r.out or nil, r.name)
+	end
+	-- An item the game has not sent the facts of yet: asked for, and the
+	-- path is worked out again once they are there.
+	local function wait(item)
+		if C_Item and C_Item.GetItemInfo and not C_Item.GetItemInfo(item) then
+			env.pending = true
+			if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(item) end
+		end
+	end
+	function env.recipeItem(r)
+		local index, pending = recipeItems()
+		if pending then env.pending = true end
+		local e = index[r.name:lower()]
+		if not e then return nil end
+		if e.skill == nil then e.skill = requiredSkill(e.item) or false end
+		return { item = e.item, price = e.price, vendor = e.vendor, skill = e.skill or nil }
+	end
+	-- What buying an item costs: a merchant's price, the house's price
+	-- levels and the units it lists, or one price for any quantity.
+	function env.book(item)
+		local b = books[item]
+		if b ~= nil then return b or nil end
+		b = {}
+		local seen = ns.VendorBuyPrice and ns.VendorBuyPrice(item)
+		if seen then
+			b.vendor = seen
+		elseif MERCHANT_GOODS[item] then
+			local sell = G and G.VendorPrice(item)
+			if sell then b.vendor, b.about = sell * 4, true else wait(item) end
+		end
+		-- The scan's price levels, when the scan is of this house and newer
+		-- than the app's data.
+		local p = env.source == "scan" and ns.Scan.Price(item) and scan.items[item]
+		if type(p) == "table" then
+			b.levels, b.listed, b.price = {}, num(p[2]), num(p[4]) > 0 and num(p[4]) or num(p[1])
+			local flat = type(p[5]) == "table" and p[5] or { p[1], p[2] }
+			for i = 1, #flat - 1, 2 do b.levels[#b.levels + 1] = { num(flat[i]), num(flat[i + 1]) } end
+		elseif G then
+			local _, value = G.Ask(item, memo)
+			if value and value > 0 then b.price = value end
+		end
+		if not (b.vendor or b.price) then b = false end
+		books[item] = b
+		return b or nil
+	end
+	function env.vendorSell(item)
+		local sell = G and G.VendorPrice(item)
+		if not sell then wait(item) end
+		return sell
+	end
+	-- What a unit nets at the auction house and how many the house takes
+	-- in a week: only when the sales a day are known.
+	function env.resale(item)
+		if not G then return nil end
+		local ask, _, sold = G.Ask(item, memo)
+		if not (ask and sold and sold >= MIN_SOLD) then return nil end
+		return math.floor(ask * (1 - G.Cut())), math.max(1, math.floor(sold * SHARE * SALE_DAYS))
+	end
+	-- What a unit would net at the auction house at today's price, were it
+	-- to sell: shown, never counted on.
+	function env.ask(item)
+		if not G then return nil end
+		local ask = G.Ask(item, memo)
+		return ask and math.floor(ask * (1 - G.Cut())) or nil
+	end
+	function env.have(item)
+		return (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(item, true)) or 0
+	end
+	function env.name(item)
+		local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(item)
+		if not name and C_Item and C_Item.GetItemInfo then name = C_Item.GetItemInfo(item) end
+		if not name then wait(item) end
+		return ns.Plain(name or ("#" .. tostring(item)))
+	end
+	function env.trainerRead()
+		local t = ns.db and type(ns.db.trainers) == "table" and ns.db.trainers[slug]
+		return type(t) == "table" and type(t.lines) == "table" and next(t.lines) ~= nil
+	end
+	function env.faction()
+		return ((UnitFactionGroup and UnitFactionGroup("player")) or ""):lower()
+	end
+	return env
+end
+
+-- ------------------------------------------------------------- pricing
+
+-- What `n` units cost, whether a merchant sells them, and how many the
+-- house does not list right now (counted at the dearest price seen: they
+-- will not cost less). nil when the item has no price at all.
+local function buyTotal(env, item, n)
+	if n <= 0 then return 0, false, 0 end
+	local b = env.book(item)
+	if not b then return nil end
+	local auction, short
+	if b.levels or b.price then
+		local total, left, last = 0, n, 0
+		for _, l in ipairs(b.levels or {}) do
+			local take = math.min(left, l[2])
+			total, left, last = total + take * l[1], left - take, l[1]
+			if left <= 0 then break end
+		end
+		if left > 0 then
+			last = math.max(last, num(b.price))
+			if last > 0 then total, left = total + left * last, 0 end
+		end
+		if left <= 0 then auction, short = total, b.listed and math.max(0, n - b.listed) or 0 end
+	end
+	local vendor = b.vendor and b.vendor * n
+	if vendor and (not auction or vendor <= auction) then
+		if b.about then env.about = true end
+		return vendor, true, 0
+	end
+	if auction then return auction, false, short end
+	return nil
+end
+
+local function buyUnit(env, item, batch)
+	batch = math.max(1, batch)
+	local total = buyTotal(env, item, batch)
+	return total and total / batch or nil
+end
+
+-- ------------------------------------------------------------ the rule
+
+local function chance(y, g, s)
+	if s >= g then return 0 end
+	if s < y then return 1 end
+	return (g - s) / (g - y)
+end
+
+local function expectedCrafts(y, g, from, to)
+	local n = 0
+	for s = from, to - 1 do
+		local p = chance(y, g, s)
+		if p <= 0 then return math.huge end
+		n = n + 1 / p
+	end
+	return n
+end
+
+-- ------------------------------------------------------------ the path
+
+-- input: slug, name, skill, cap, level, recipes (P.Recipes), target.
+-- Returns the path in the shape the app sends (Leveling.lua reads both).
+function P.Plan(input, env)
+	local target = math.min(num(input.target) > 0 and num(input.target) or MAX_SKILL, MAX_SKILL)
+	local from = math.min(math.max(num(input.skill), 1), target)
+	local guide = ns.RankGuide or { ranks = {}, professions = {}, notes = {} }
+	local how = guide.professions and guide.professions[input.slug] or {}
+
+	-- ---------------------------------------------------------- ranks
+	local ranks = {}
+	for _, r in ipairs(guide.ranks or {}) do
+		local o = how[r.key]
+		ranks[#ranks + 1] = { key = r.key, cap = r.cap, level = r.level, from = (o and o.from) or r.from }
+	end
+	table.sort(ranks, function(a, b) return a.cap < b.cap end)
+	local cap = num(input.cap)
+	local reach = #ranks == 0 and target or cap
+	local toLearn, stop = {}, ""
+	for _, r in ipairs(ranks) do
+		if r.cap > cap then
+			if reach >= target then break end
+			if num(input.level) < r.level then
+				stop = string.format(T("Il rango %s chiede il livello %d (sei al %d): il percorso si ferma a %d.", "The %s rank asks for level %d (you are %d): the path stops at %d."),
+					P.RankName(r.key), r.level, num(input.level), reach)
+				break
+			end
+			toLearn[#toLearn + 1] = { rank = r, before = reach }
+			reach = r.cap
+		end
+	end
+	local goal = math.min(target, math.max(reach, from))
+
+	-- -------------------------------------------------------- recipes
+	-- Where each recipe comes from and the first skill it can be used at.
+	local sources, unknown = {}, 0
+	for _, r in ipairs(input.recipes) do
+		if env.known(r.id) then
+			sources[r.id] = { avail = 0, l = "known", fixed = 0 }
+		else
+			local skill, cost = env.trainer(r)
+			if skill then
+				sources[r.id] = { avail = skill, l = "trainer", ls = skill, fixed = num(cost), cost = cost }
+			else
+				local it = env.recipeItem(r)
+				if it then
+					-- Without the skill the item asks, the recipe is counted
+					-- from where it turns yellow: never earlier than it can be.
+					local at = math.max(1, it.skill or r.y)
+					sources[r.id] = { avail = at, l = it.vendor and "vendor" or "auction", ls = it.skill or 0, li = it.item, fixed = it.price, about = not it.skill }
+				elseif r.g > from then
+					unknown = unknown + 1
+				end
+			end
+		end
+	end
+	local makers = {}
+	for _, r in ipairs(input.recipes) do
+		if r.out > 0 then
+			makers[r.out] = makers[r.out] or {}
+			table.insert(makers[r.out], r)
+		end
+	end
+	local function usable(r) return not COOLDOWN[r.id] and #r.r > 0 end
+
+	local unit
+	-- The recipe to make `item` with at skill `at` and the cost per unit.
+	local function makeUnit(item, at, batch, depth, user)
+		if depth == 0 then return nil end
+		local best, with
+		for _, q in ipairs(makers[item] or {}) do
+			local src = sources[q.id]
+			if q.id ~= user and usable(q) and src and src.avail <= at then
+				local crafts = math.max(1, math.ceil(batch / q.yield))
+				local total, ok = 0, true
+				for _, g in ipairs(q.r) do
+					local u = unit(g[1], at, crafts * num(g[2]), depth - 1, q.id)
+					if not u then ok = false break end
+					total = total + u * num(g[2])
+				end
+				if ok and (not best or total / q.yield < best) then best, with = total / q.yield, q end
+			end
+		end
+		return best, with
+	end
+	-- The cheapest way to have a unit: its cost, and the recipe when that
+	-- way is making it.
+	function unit(item, at, batch, depth, user)
+		local buy = buyUnit(env, item, batch)
+		local make, with = makeUnit(item, at, batch, depth, user)
+		if buy and make and make < buy then return make, with end
+		if buy then return buy, nil end
+		if make then return make, with end
+		return nil
+	end
+	-- What a unit of a product brings at a merchant and at the house, and
+	-- how many the house takes.
+	local function outlets(item)
+		if item <= 0 then return 0, 0, 0 end
+		local vendor = math.max(0, num(env.vendorSell(item)))
+		local net, takes = env.resale(item)
+		if not net or net <= vendor then return vendor, 0, 0 end
+		return vendor, net, takes
+	end
+
+	local options, missing = {}, 0
+	for _, r in ipairs(input.recipes) do
+		local src = sources[r.id]
+		if src and usable(r) and src.avail < goal and r.g > math.max(from, src.avail) then
+			local at = math.max(src.avail, from)
+			local curve = {}
+			for _, n in ipairs(GRID) do
+				local cost = 0
+				for _, g in ipairs(r.r) do
+					local units = n * num(g[2])
+					local u = unit(g[1], at, units, MAKE_DEPTH, r.id)
+					if not u then cost = nil break end
+					cost = cost + u * units
+				end
+				if not cost then break end
+				curve[#curve + 1] = cost
+			end
+			if #curve == #GRID then
+				local vendor, auction, takes = outlets(r.out)
+				options[#options + 1] = { r = r, src = src, avail = at, fixed = src.fixed, curve = curve, vendor = vendor, auction = auction, cap = takes, per = r.yield }
+			else
+				missing = missing + 1 -- a material has no price
+			end
+		end
+	end
+	-- What the first `n` crafts cost net of what their products bring: the
+	-- house takes `cap` units at its price, a merchant the others (never
+	-- for more than the materials cost). Each craft also counts its time.
+	local function net(o, n)
+		local materials
+		if n <= GRID[1] then
+			materials = o.curve[1] * n
+		elseif n >= GRID[#GRID] then
+			materials = o.curve[#GRID] * n / GRID[#GRID]
+		else
+			for i = 2, #GRID do
+				if GRID[i] >= n then
+					local lo, hi = GRID[i - 1], GRID[i]
+					materials = o.curve[i - 1] + (o.curve[i] - o.curve[i - 1]) * (n - lo) / (hi - lo)
+					break
+				end
+			end
+		end
+		local units = o.per * n
+		return math.max(0, materials - units * o.vendor) - math.max(0, o.auction - o.vendor) * math.min(o.cap, units) + CRAFT_EFFORT * n
+	end
+
+	-- ------------------------------------- first pass: the stretches
+	local span = goal - from
+	local best, via = { [0] = 0 }, {}
+	for i = 1, span do best[i] = math.huge end
+	local runs = {}
+	for k = 1, #options do runs[k] = { start = math.huge, startAt = 0, crafts = 0 } end
+	for i = 0, span - 1 do
+		local s = from + i
+		for k, o in ipairs(options) do
+			if o.avail <= s and o.r.g > s then
+				local run = runs[k]
+				local soFar = net(o, run.crafts)
+				if best[i] < math.huge and best[i] - soFar < run.start then
+					run.start, run.startAt = best[i] - soFar, i
+				end
+				run.crafts = run.crafts + 1 / chance(o.r.y, o.r.g, s)
+				local total = run.start + net(o, run.crafts) + o.fixed + STEP_EFFORT
+				if total < best[i + 1] then
+					best[i + 1] = total
+					via[i + 1] = { k, run.startAt }
+				end
+			end
+		end
+	end
+	local last = span
+	while last > 0 and best[last] == math.huge do last = last - 1 end
+	local stretches, i = {}, last
+	while i > 0 do
+		local v = via[i]
+		if not v then break end
+		local top = stretches[#stretches]
+		-- Two stretches in a row on one recipe are one.
+		if top and top[1] == v[1] and top[2] == from + i then
+			top[2] = from + v[2]
+		else
+			stretches[#stretches + 1] = { v[1], from + v[2], from + i }
+		end
+		i = v[2]
+	end
+	local ordered = {}
+	for k = #stretches, 1, -1 do ordered[#ordered + 1] = stretches[k] end
+	local reached = from + last
+
+	-- ----------------------------------- second pass: real quantities
+	local have, bought, order, madeBy, learned, steps = {}, {}, {}, {}, {}, {}
+	local function stock(item)
+		if have[item] == nil then have[item] = math.max(0, num(env.have(item))) end
+		return have[item]
+	end
+	local obtain
+	-- Gets `quantity` of an item for a step: from what is there, then by
+	-- making it when that is cheaper, then by buying it.
+	function obtain(step, item, quantity, perCraft, forItem, at, depth, user)
+		local line = { item, quantity, 0, 0, 0, 0, "auction", forItem or 0, env.name(item), per = perCraft }
+		local there = math.min(stock(item), quantity)
+		if there > 0 then
+			have[item] = have[item] - there
+			line[3] = there
+			local owed = there
+			for _, index in ipairs(madeBy[item] or {}) do
+				local c = steps[index]
+				local free = math.min(c.made - c.kept, owed)
+				c.kept, owed = c.kept + free, owed - free
+			end
+		end
+		local need = quantity - there
+		if need == 0 then
+			step.m[#step.m + 1] = line
+			return
+		end
+		local buy = buyUnit(env, item, need)
+		local make, with = makeUnit(item, at, need, depth, user)
+		if make and (not buy or make < buy) then
+			-- Made on the way: the line has no cost of its own, its
+			-- materials, listed after it, do.
+			line[7], line.with = "craft", with.name
+			step.m[#step.m + 1] = line
+			local crafts = math.max(1, math.ceil(need / with.yield))
+			for _, g in ipairs(with.r) do obtain(step, g[1], crafts * num(g[2]), 0, item, at, depth - 1, with.id) end
+			local made = math.floor(crafts * with.yield)
+			if made > need then have[item] = stock(item) + made - need end
+			return
+		end
+		-- Bought: the units after those the path already took of the item.
+		local e = bought[item]
+		if not e then
+			e = { n = 0, short = 0, total = 0, vendor = false }
+			bought[item] = e
+			order[#order + 1] = item
+		end
+		local before, _, beforeShort = buyTotal(env, item, e.n)
+		local after, vendor, afterShort = buyTotal(env, item, e.n + need)
+		before, beforeShort = before or 0, beforeShort or 0
+		after, afterShort = after or before, afterShort or (beforeShort + need)
+		local cost, short = after - before, afterShort - beforeShort
+		e.n, e.short, e.total, e.vendor = e.n + need, e.short + short, e.total + cost, vendor and true or false
+		line[4], line[5], line[6], line[7] = need, short, math.floor(cost + 0.5), vendor and "vendor" or "auction"
+		step.m[#step.m + 1] = line
+	end
+
+	for _, st in ipairs(ordered) do
+		local o = options[st[1]]
+		-- A stretch that crosses the cap of a rank is cut there.
+		local cuts = { st[2] }
+		for _, t in ipairs(toLearn) do
+			if t.before > st[2] and t.before < st[3] then cuts[#cuts + 1] = t.before end
+		end
+		cuts[#cuts + 1] = st[3]
+		for w = 1, #cuts - 1 do
+			local a, b = cuts[w], cuts[w + 1]
+			if a < b then
+				local expected = expectedCrafts(o.r.y, o.r.g, a, b)
+				local crafts = math.max(1, math.ceil(expected - 1e-9))
+				local step = {
+					k = "c", id = o.r.id, n = o.r.name, a = a, b = b, y = o.r.y, g = o.r.g, x = crafts, c = 0, r = 0, v = 0,
+					l = o.src.l, ls = o.src.ls or 0, li = o.src.li or 0, p = o.r.out, made = 0, kept = 0, ah = 0, ve = 0, m = {}, t = {},
+					src = o.src,
+				}
+				if not learned[o.r.id] then
+					learned[o.r.id] = true
+					step.r = math.floor(o.fixed + 0.5)
+				elseif o.src.l ~= "known" then
+					step.l, step.src = "known", { l = "known" }
+				end
+				for _, g in ipairs(o.r.r) do obtain(step, g[1], crafts * num(g[2]), num(g[2]), nil, a, MAKE_DEPTH, o.r.id) end
+				for _, m in ipairs(step.m) do step.c = step.c + m[6] end
+				if o.r.out > 0 then
+					step.made = math.floor(crafts * o.r.yield)
+					have[o.r.out] = stock(o.r.out) + step.made
+					madeBy[o.r.out] = madeBy[o.r.out] or {}
+					table.insert(madeBy[o.r.out], #steps + 1)
+				end
+				steps[#steps + 1] = step
+			end
+		end
+	end
+
+	-- What the steps made and no later step used is sold.
+	local taken = {}
+	for _, c in ipairs(steps) do
+		if c.p > 0 then
+			local free = c.made - c.kept
+			local vendor, auction, takes = outlets(c.p)
+			local used = taken[c.p] or 0
+			c.ah = math.min(free, math.max(0, takes - used))
+			taken[c.p] = used + c.ah
+			c.ve = vendor > 0 and (free - c.ah) or 0
+			c.v = c.ah * auction + c.ve * vendor
+			-- What they would bring at the house's price of today, if they
+			-- all sold: said beside the sure figure, not counted.
+			local ask = env.ask and env.ask(c.p)
+			if ask and free > 0 and free * ask > c.v then c.all = free * ask end
+		end
+	end
+
+	-- --------------------------------------------------- the result
+	local path = {
+		own = true, name = input.name, from = from, to = reached, target = target, crafts = 0, cost = 0, recipes = 0, back = 0, net = 0,
+		at = num(env.at), source = env.source, market = env.market, stop = stop, notes = {}, steps = {}, buy = {}, unknown = unknown, missing = missing,
+	}
+	for _, c in ipairs(steps) do
+		path.crafts, path.cost, path.recipes, path.back = path.crafts + c.x, path.cost + c.c, path.recipes + c.r, path.back + c.v
+		path.all = (path.all or 0) + (c.all or c.v)
+		c.t = P.CraftLines(c, env)
+		c.src = nil
+	end
+	path.net = path.cost + path.recipes - path.back
+	-- Each rank right before the first craft that needs it.
+	local ranksDue = {}
+	for _, t in ipairs(toLearn) do
+		if reached > t.before or (reached == t.before and reached < target) then ranksDue[#ranksDue + 1] = P.RankStep(input.slug, t.rank, math.max(t.before, from), env) end
+	end
+	local ri = 1
+	for _, c in ipairs(steps) do
+		while ranksDue[ri] and ranksDue[ri].a <= c.a do
+			path.steps[#path.steps + 1] = ranksDue[ri]
+			ri = ri + 1
+		end
+		path.steps[#path.steps + 1] = c
+	end
+	while ranksDue[ri] do
+		path.steps[#path.steps + 1] = ranksDue[ri]
+		ri = ri + 1
+	end
+	table.sort(order, function(a, b) return a < b end)
+	for _, item in ipairs(order) do
+		local e = bought[item]
+		if e.n > 0 then path.buy[#path.buy + 1] = { item, e.n, e.short, math.floor(e.total + 0.5), e.vendor, env.name(item) } end
+	end
+
+	-- Why the path ends where it does, and what would take it further.
+	if reached < goal and stop == "" then
+		path.stop = string.format(T("Da %d nessuna ricetta che conosco dà punti a un prezzo noto.", "From %d no recipe I know of gives points at a known price."), reached)
+	end
+	path.notes = P.Notes(path, env)
+	return path
+end
+
+-- ------------------------------------------------------------ the words
+
+local RANK_NAMES = {
+	apprentice = { "Apprendista", "Apprentice" }, journeyman = { "Lavorante", "Journeyman" },
+	expert = { "Esperto", "Expert" }, artisan = { "Artigiano", "Artisan" },
+}
+function P.RankName(key)
+	local n = RANK_NAMES[key]
+	return n and T(n[1], n[2]) or tostring(key)
+end
+
+-- A rank step in the shape the app sends.
+function P.RankStep(slug, rank, at, env)
+	local guide = ns.RankGuide or {}
+	local how = guide.professions and guide.professions[slug] and guide.professions[slug][rank.key]
+	local faction = env.faction and env.faction() or ""
+	local places, listed = {}, {}
+	for _, p in ipairs(how and how.places or {}) do
+		if p[1] == "both" or p[1] == faction or faction == "" then
+			places[#places + 1] = p
+			listed[#listed + 1] = p[4] ~= "" and string.format("%s, %s (%s)", p[2], p[3], p[4]) or string.format("%s, %s", p[2], p[3])
+		end
+	end
+	local name = P.RankName(rank.key)
+	local lines = {
+		rank.level > 1 and string.format(T("%s (fino a %d): dal livello %d, da abilità %d.", "%s (up to %d): from level %d, from skill %d."), name, rank.cap, rank.level, rank.from)
+			or string.format(T("%s (fino a %d).", "%s (up to %d)."), name, rank.cap),
+	}
+	local where = table.concat(listed, "; ")
+	if how and how.how == "book" then
+		lines[#lines + 1] = string.format(T("Si impara da un libro venduto da un mercante, «%s»: %s.", "Learned from a book sold by a merchant, “%s”: %s."), tostring(how.what), where)
+	elseif how and how.how == "quest" then
+		lines[#lines + 1] = string.format(T("Si impara con la missione «%s»: %s.", "Learned with the quest “%s”: %s."), tostring(how.what), where)
+		if type(how.needs) == "table" and #how.needs > 0 then
+			local needs = {}
+			for _, n in ipairs(how.needs) do needs[#needs + 1] = string.format("%d × %s", n[2], n[1]) end
+			lines[#lines + 1] = string.format(T("La missione chiede: %s.", "The quest asks for: %s."), table.concat(needs, ", "))
+		end
+	elseif where ~= "" then
+		lines[#lines + 1] = string.format(T("Dall'istruttore: %s.", "From the trainer: %s."), where)
+	else
+		lines[#lines + 1] = T("Da un istruttore della professione.", "From a trainer of the profession.")
+	end
+	local note = guide.notes and guide.notes[rank.key]
+	if note then lines[#lines + 1] = T(note[1], note[2]) end
+	return { k = "r", rank = rank.key, n = name, a = at, b = rank.cap, lv = rank.level, fs = rank.from, how = how and how.how or "trainer", basis = "guides", places = places, t = lines }
+end
+
+local COLOURS = { [0] = { "arancione", "orange" }, [1] = { "gialla", "yellow" }, [2] = { "verde", "green" }, [3] = { "grigia", "grey" } }
+local function colourOf(y, g, s)
+	if s >= g then return 3 end
+	if s < y then return 0 end
+	if s < y + math.floor((g - y) / 2) then return 1 end
+	return 2
+end
+
+-- A craft step's sentences, as the app writes them.
+function P.CraftLines(c, env)
+	local lines, points = {}, c.b - c.a
+	lines[#lines + 1] = string.format(T("Da %d a %d: circa %d creazioni (%d %s).", "From %d to %d: about %d crafts (%d %s)."), c.a, c.b, c.x, points,
+		points == 1 and T("punto", "point") or T("punti", "points"))
+	local first, last = colourOf(c.y, c.g, c.a), colourOf(c.y, c.g, c.b - 1)
+	local endChance = math.floor(chance(c.y, c.g, c.b - 1) * 100 + 0.5)
+	if last == 0 then
+		lines[#lines + 1] = T("Arancione per tutto il tratto: ogni creazione dà un punto.", "Orange all the way: every craft gives a point.")
+	elseif first == 0 then
+		lines[#lines + 1] = string.format(T("Arancione fino a %d, poi %s: la probabilità di un punto scende fino al %d%% a %d.", "Orange up to %d, then %s: the chance of a point falls to %d%% at %d."),
+			c.y, T(COLOURS[last][1], COLOURS[last][2]), endChance, c.b - 1)
+	else
+		lines[#lines + 1] = string.format(T("Non più arancione: la probabilità di un punto va dal %d%% al %d%%.", "No longer orange: the chance of a point goes from %d%% to %d%%."),
+			math.floor(chance(c.y, c.g, c.a) * 100 + 0.5), endChance)
+	end
+	local src = c.src or {}
+	if src.l == "trainer" then
+		lines[#lines + 1] = src.cost and string.format(T("La ricetta: dall'istruttore da abilità %d (%s), letto nella sua finestra.", "The recipe: from the trainer from skill %d (%s), read in the trainer's window."), src.ls, money(src.cost))
+			or string.format(T("La ricetta: dall'istruttore da abilità %d, letto nella sua finestra.", "The recipe: from the trainer from skill %d, read in the trainer's window."), src.ls)
+	elseif src.l == "vendor" or src.l == "auction" then
+		lines[#lines + 1] = string.format(T("La ricetta: dall'oggetto «%s», %s %s.", "The recipe: from the item “%s”, %s %s."), env.name(src.li), money(src.fixed),
+			src.l == "vendor" and T("da un mercante", "from a merchant") or T("all'asta", "at the auction house"))
+		if src.about then
+			lines[#lines + 1] = string.format(T("Il gioco non mi dice che abilità chiede: la conto da %d, dove diventa gialla (di solito si impara prima).", "The game does not tell me the skill it asks: I count it from %d, where it turns yellow (it is usually learned earlier)."), c.y)
+		end
+	end
+	local parts = {}
+	for _, m in ipairs(c.m) do
+		local part, detail = string.format("%d × %s", m[2], tostring(m[9])), {}
+		if m[3] > 0 then detail[#detail + 1] = string.format(T("%d li hai", "%d you have"), m[3]) end
+		if m[7] == "craft" then
+			detail[#detail + 1] = string.format(T("%d li fai con «%s»", "%d made with “%s”"), m[2] - m[3], tostring(m.with))
+		elseif m[4] > 0 then
+			detail[#detail + 1] = string.format("%d %s %s", m[4], m[7] == "vendor" and T("dal mercante,", "from a merchant,") or T("all'asta,", "at auction,"), money(m[6]))
+		end
+		if m[5] > 0 then detail[#detail + 1] = string.format(T("%d non in vendita ora", "%d not on sale now"), m[5]) end
+		if #detail > 0 then part = part .. " (" .. table.concat(detail, "; ") .. ")" end
+		parts[#parts + 1] = part
+	end
+	lines[#lines + 1] = string.format(T("Materiali: %s. Da comprare: %s.", "Materials: %s. To buy: %s."), table.concat(parts, ", "), money(c.c))
+	if c.p > 0 and c.made > 0 then
+		local fate = {}
+		if c.kept > 0 then fate[#fate + 1] = string.format(T("%d servono a un passo successivo", "%d go into a later step"), c.kept) end
+		if c.ah > 0 then fate[#fate + 1] = string.format(T("%d all'asta", "%d to the auction house"), c.ah) end
+		if c.ve > 0 then fate[#fate + 1] = string.format(T("%d al mercante", "%d to a merchant"), c.ve) end
+		local unsold = c.made - c.kept - c.ah - c.ve
+		if unsold > 0 then fate[#fate + 1] = string.format(T("%d senza valore noto", "%d of no known value"), unsold) end
+		lines[#lines + 1] = string.format(T("Ne escono %d × %s: %s. Ne ricavi %s.", "It makes %d × %s: %s. You get back %s."), c.made, env.name(c.p), table.concat(fate, ", "), money(c.v))
+		if c.all then
+			lines[#lines + 1] = string.format(T("All'asta, ai prezzi di oggi, varrebbero %s dopo il taglio: non ci conto, perché quante se ne vendono al giorno lo sa solo l'app.",
+				"At the auction house, at today's prices, they would be worth %s after the cut: I do not count on it, because how many sell a day only the app knows."), money(c.all))
+		end
+	end
+	local net = c.c + c.r - c.v
+	lines[#lines + 1] = net > 0 and string.format(T("Costo netto %s: %s a punto.", "Net cost %s: %s a point."), money(net), money(net / math.max(1, points)))
+		or string.format(T("Si ripaga: ne esci con %s.", "It pays for itself: you come out with %s."), money(-net))
+	return lines
+end
+
+-- What the whole path rests on, in a few lines (the tooltip of its title).
+function P.Notes(path, env)
+	local notes = { T("Percorso calcolato in gioco dall'addon, senza l'app.", "Path worked out in the game by the addon, without the app.") }
+	if env.source == "scan" then
+		notes[#notes + 1] = string.format(T("Prezzi: la tua %s.", "Prices: your %s."), ns.Scan and ns.Scan.AgeText and ns.Scan.AgeText() or "scan")
+	elseif env.source == "auctionator" then
+		notes[#notes + 1] = T("Prezzi: quelli di Auctionator. Una scansione all'asta li aggiorna e conta quante unità sono in vendita.", "Prices: Auctionator's. A scan at the auction house refreshes them and counts the units on sale.")
+	elseif env.source == "app" then
+		notes[#notes + 1] = T("Prezzi: quelli dell'app.", "Prices: the app's.")
+	else
+		notes[#notes + 1] = T("Nessun prezzo d'asta: apri la casa d'aste, la scansione parte da sola.", "No auction prices: open the auction house, the scan starts by itself.")
+	end
+	notes[#notes + 1] = T("I prodotti sono contati al prezzo del mercante: quante se ne vendono al giorno lo sa solo l'app.", "Products are counted at a merchant's price: how many sell a day only the app knows.")
+	if num(path.all) > num(path.back) then
+		notes[#notes + 1] = string.format(T("Venduti tutti all'asta ai prezzi di oggi varrebbero %s invece di %s: il percorso non ci conta.", "All sold at the auction house at today's prices they would be worth %s instead of %s: the path does not count on it."),
+			money(path.all), money(path.back))
+	end
+	if env.about then
+		notes[#notes + 1] = T("Alcuni prezzi dei mercanti sono stimati da quanto il mercante paga l'oggetto: apri un mercante di forniture e diventano i suoi.",
+			"Some merchant prices are estimated from what a merchant pays for the item: open a trade supplies merchant and they become the merchant's own.")
+	end
+	if env.trainerRead and not env.trainerRead() then
+		notes[#notes + 1] = T("Apri il tuo istruttore: leggo cosa insegna, a che abilità e a che prezzo, e il percorso lo userà.", "Open your trainer: I read what they teach, at which skill and price, and the path will use it.")
+	end
+	if num(path.unknown) > 0 then
+		notes[#notes + 1] = string.format(T("Altre %d ricette non sono contate: si imparano da un oggetto che non ho visto in vendita, o da un istruttore che non hai ancora aperto.",
+			"%d more recipes are not counted: they are learned from an item I have not seen on sale, or from a trainer you have not opened yet."), path.unknown)
+	end
+	if num(path.missing) > 0 then
+		notes[#notes + 1] = string.format(T("%d ricette non sono contate: un loro materiale non ha prezzo.", "%d recipes are not counted: one of their materials has no price."), path.missing)
+	end
+	return notes
+end
+
+-- ------------------------------------------------------------ in the game
+
+-- The path of a profession from what the addon knows now, or nil when it
+-- has listed none of its recipes. Worked out again only when something it
+-- rests on changes (skill, scan, recipes known, trainer lines).
+local cache = {}
+function P.For(slug, name)
+	if not (slug and ns.db and ns.SkillData) then return nil end
+	local c = ns.Char and ns.Char()
+	if type(c) ~= "table" then return nil end
+	local skill, cap
+	for _, p in ipairs(type(c.professions) == "table" and c.professions or {}) do
+		if ns.ProfessionSlug(p.name) == slug then skill, cap, name = num(p.rank), num(p.max), name or p.name end
+	end
+	-- The open window knows the skill of this very moment.
+	local open = ns.CraftQueue and ns.CraftQueue.open and C_TradeSkillUI and C_TradeSkillUI.GetBaseProfessionInfo and C_TradeSkillUI.GetBaseProfessionInfo()
+	if type(open) == "table" and ns.ProfessionSlug(open.professionName) == slug and tonumber(open.skillLevel) then
+		skill, cap = num(open.skillLevel), num(open.maxSkillLevel)
+	end
+	if not skill or skill <= 0 then return nil end
+	local known = 0
+	for _ in pairs(type(c.recipes) == "table" and c.recipes or {}) do known = known + 1 end
+	local scan = ns.Scan and ns.Scan.Last()
+	local trainer = ns.db.trainers and ns.db.trainers[slug]
+	local d = ns.AppData and ns.AppData()
+	local key = table.concat({ skill, cap, num(c.level), known, scan and num(scan.at) or 0, trainer and num(trainer.at) or 0, d and num(d.generated) or 0,
+		ns.MerchantStamp and ns.MerchantStamp() or 0, P.listed or 0, ns.Language and ns.Language() or "", ns.Scan and ns.Scan.Market and ns.Scan.Market() or "" }, ":")
+	local hit = cache[slug]
+	-- Same facts, same path; but one worked out while the game had not yet
+	-- sent an item's name or price is worked out again a little later.
+	local again = hit and hit.key == key and hit.pending and hit.tries < MAX_TRIES and ns.Now() - hit.at >= RETRY
+	if hit and hit.key == key and not again then return hit.path end
+	local recipes = P.Recipes(slug)
+	if #recipes == 0 then return nil end
+	local env = P.Env(slug)
+	local path = P.Plan({ slug = slug, name = name or slug, skill = skill, cap = cap, level = num(c.level), recipes = recipes }, env)
+	cache[slug] = { key = key, path = path, pending = env.pending == true, at = ns.Now(), tries = again and hit.tries + 1 or 0 }
+	return path
+end
+
+-- The recipes the window lists have changed (a profession was opened).
+function P.Listed()
+	P.listed = (P.listed or 0) + 1
+end
+
+-- For /ac selftest: what the planner has to work with.
+function P.Status()
+	local parts = {}
+	for slug in pairs(ns.SkillData and ns.SkillData.lines or {}) do
+		local n = #P.Recipes(slug)
+		if n > 0 then parts[#parts + 1] = string.format("%s %d", slug, n) end
+	end
+	table.sort(parts)
+	return string.format("thresholds of %d recipes (client %s); listed by the game: %s", num(ns.SkillData and ns.SkillData.recipes), tostring(ns.SkillData and ns.SkillData.build or "?"),
+		#parts > 0 and table.concat(parts, ", ") or "none yet (open a profession)")
+end

@@ -28,6 +28,11 @@ function ns.T(it, en)
 	return en
 end
 
+-- "it" or "en": what the addon speaks now.
+function ns.Language()
+	return isItalian and "it" or "en"
+end
+
 -- A translated client can still report enUS: the app's language wins over
 -- the client's, and /ac lang wins over both ("it", "en", nil = automatic).
 function ns.SetLanguage(lang)

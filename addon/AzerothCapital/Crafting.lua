@@ -65,7 +65,7 @@ local ROWS = 8
 -- Reagents in the bags for one craft of `spell`, from the schematic the
 -- addon recorded: how many crafts they allow.
 function C.Craftable(spell)
-	local s = ns.db and ns.db.schematics and ns.db.schematics[spell]
+	local s = ns.db and ((ns.db.schematics and ns.db.schematics[spell]) or (type(ns.db.effects) == "table" and ns.db.effects[spell]))
 	if not s or not s.r or #s.r == 0 then return nil end
 	local n = math.huge
 	for _, r in ipairs(s.r) do
@@ -362,7 +362,7 @@ function C.ExplainPoint(v)
 	return lines
 end
 
--- The app's path of the open profession, when it has one.
+-- The path of the open profession: the app's, or the addon's own.
 local function openPath()
 	local T = C_TradeSkillUI
 	local info = T and T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
@@ -408,7 +408,7 @@ local function refreshPath(f, path, slug, skill, max)
 	end
 	for r = 1, ROWS do
 		local row, v = f.rows[r], list[C.offset + r]
-		row.value = v
+		row.value = v or false
 		if v and v.toggle then
 			row.left:SetText("|cffd9b866" .. string.format(ns.T("Percorso fino a %d", "Path to %d"), tonumber(path.target) or 300) .. "|r")
 			row.right:SetText(ns.T("clic: ricette di adesso", "click: recipes right now"))
@@ -430,6 +430,10 @@ local function refreshPath(f, path, slug, skill, max)
 	if current and not current.known then
 		f.craft:SetText(ns.T("Ricetta da imparare", "Recipe to learn"))
 		f.craft:Disable()
+	elseif current and (tonumber(current.step.p) or 0) == 0 then
+		-- An enchantment needs the item it goes on: the game's window casts it.
+		f.craft:SetText((ready or 0) > 0 and string.format(ns.T("Dalla finestra del gioco (%d pronti)", "From the game's window (%d ready)"), ready) or ns.T("Mancano reagenti", "Missing reagents"))
+		f.craft:Disable()
 	elseif current then
 		f.craft:SetText((ready or 0) > 0 and string.format(ns.T("Crea 1 (%d pronti)", "Craft 1 (%d ready)"), ready) or ns.T("Mancano reagenti", "Missing reagents"))
 		if (ready or 0) > 0 and not C.pending then f.craft:Enable() else f.craft:Disable() end
@@ -437,7 +441,7 @@ local function refreshPath(f, path, slug, skill, max)
 		f.craft:SetText(ns.T("Niente da creare", "Nothing to craft"))
 		f.craft:Disable()
 	end
-	f.status:SetText(C.status ~= "" and C.status or L.Status(path, rows, skill, max))
+	f.status:SetText(C.status ~= "" and C.status or L.Status(path, rows, skill, max, slug))
 end
 
 local function refreshLevel(f)
@@ -458,7 +462,7 @@ local function refreshLevel(f)
 	local picked
 	for r = 1, ROWS do
 		local row, v = f.rows[r], recipes[C.offset + r]
-		row.value = v
+		row.value = v or false
 		if v and v.toggle then
 			row.left:SetText("|cffd9b866" .. ns.T("Ricette di adesso", "Recipes right now") .. "|r")
 			row.right:SetText(ns.T("clic: percorso fino a 300", "click: the path to 300"))
@@ -507,7 +511,7 @@ local function refreshRecipes(f)
 	local picked
 	for r = 1, ROWS do
 		local row, v = f.rows[r], recipes[C.offset + r]
-		row.value = v
+		row.value = v or false
 		if v then
 			row.left:SetText(v.name)
 			row.right:SetText(profitText(v))
@@ -561,7 +565,7 @@ local function refresh()
 	end
 	for r = 1, ROWS do
 		local row, e = f.rows[r], entries[r]
-		row.value = nil
+		row.value = false
 		if e then
 			row.left:SetText(string.format("%s ×%d", e.name, e.n))
 			-- A planned craft that would lose money at the prices of now says so.
@@ -590,7 +594,8 @@ function C.Build()
 	if C.frame then return C.frame end
 	local parent = ProfessionsFrame or TradeSkillFrame or UIParent
 	local f = CreateFrame("Frame", "AzerothCapitalCraftPanel", parent, "BasicFrameTemplateWithInset")
-	f:SetSize(340, 326)
+	-- (Room under the eight rows for three lines of status.)
+	f:SetSize(340, 344)
 	-- Beside the profession window, clear of the tabs the game draws along
 	-- its right edge (and that must stay clickable); on the screen when
 	-- that window is another addon's. Dragged, it stays where it is put.
@@ -661,10 +666,13 @@ function C.Build()
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			if v.toggle then
 				GameTooltip:AddLine(ns.T("Per salire", "Level up"), 0.85, 0.72, 0.4)
-				GameTooltip:AddLine(ns.T("Il percorso fino a 300 lo calcola l'app ai prezzi della tua asta; «ricette di adesso» guarda solo quelle che conosci, ai prezzi di questo momento.", "The path to 300 is worked out by the app at your auction house's prices; “recipes right now” looks only at the ones you know, at this moment's prices."), 1, 1, 1, true)
-				for _, line in ipairs((C.path and type(C.path.path.notes) == "table") and C.path.path.notes or {}) do GameTooltip:AddLine(tostring(line), 0.75, 0.75, 0.75, true) end
+				local path = (C.path and C.path.path) or openPath()
+				GameTooltip:AddLine((path and path.own)
+					and ns.T("Il percorso fino a 300 è calcolato qui in gioco, ai prezzi della tua asta; «ricette di adesso» guarda solo quelle che conosci, ai prezzi di questo momento.", "The path to 300 is worked out here in the game, at your auction house's prices; “recipes right now” looks only at the ones you know, at this moment's prices.")
+					or ns.T("Il percorso fino a 300 lo calcola l'app ai prezzi della tua asta; «ricette di adesso» guarda solo quelle che conosci, ai prezzi di questo momento.", "The path to 300 is worked out by the app at your auction house's prices; “recipes right now” looks only at the ones you know, at this moment's prices."), 1, 1, 1, true)
+				for _, line in ipairs((path and type(path.notes) == "table") and path.notes or {}) do GameTooltip:AddLine(tostring(line), 0.75, 0.75, 0.75, true) end
 			elseif v.kind then
-				GameTooltip:AddLine(tostring(v.step.n), 0.85, 0.72, 0.4)
+				GameTooltip:AddLine(v.kind == "c" and ns.Leveling.Name(v.step) or tostring(v.step.n), 0.85, 0.72, 0.4)
 				for _, line in ipairs(ns.Leveling.Explain(v, C.path and C.path.skill or 0, C.path and C.path.slug)) do GameTooltip:AddLine(line, 1, 1, 1, true) end
 			else
 				GameTooltip:AddLine(v.name, 0.85, 0.72, 0.4)
@@ -707,12 +715,17 @@ function C.ToggleShopping()
 		C.status = ns.T("Materiali del percorso tolti dalla scheda Compra.", "The path's materials are off the Buy tab.")
 		return
 	end
-	local n, vendor, spare = L.SendToBuy(p.path, p.slug, p.rows)
+	local n, vendor, spare, recipes = L.SendToBuy(p.path, p.slug, p.rows)
 	if n == 0 and #vendor == 0 then
 		C.status = ns.T("Niente da comprare per il resto del percorso.", "Nothing to buy for the rest of the path.")
 		return
 	end
-	local text = string.format(ns.T("%d materiali nella scheda Compra dell'asta.", "%d materials on the auction panel's Buy tab."), n)
+	local text = string.format(ns.T("%d materiali nella scheda Compra dell'asta.", "%d materials on the auction panel's Buy tab."), n - (recipes or 0))
+	-- The recipes to learn are bought with the materials, and listed first.
+	if (recipes or 0) > 0 then
+		text = string.format(ns.T("Nella scheda Compra dell'asta: %d %s da imparare (in cima) e %d materiali.", "On the auction panel's Buy tab: %d %s to learn (at the top) and %d materials."), recipes,
+			recipes == 1 and ns.T("ricetta", "recipe") or ns.T("ricette", "recipes"), n - recipes)
+	end
 	-- The crafts shown are averages: the list buys what makes each stretch
 	-- sure, and says so.
 	if (spare or 0) > 0 then
@@ -737,10 +750,12 @@ end
 local function show()
 	if not (ns.db and ns.db.settings.craftPanel ~= false) then return end
 	local planned = ns.AppData() and #C.Entries() > 0
-	if not planned and #C.Recipes() == 0 then return end
+	local recipes = #C.Recipes()
+	-- An enchanter knows no recipe that makes an item: the path is the panel.
+	if not planned and recipes == 0 and not openPath() then return end
 	local f = C.Build()
 	if not f:IsShown() then
-		C.view, C.offset = planned and "plan" or "recipes", 0
+		C.view, C.offset = planned and "plan" or (recipes > 0 and "recipes" or "level"), 0
 		ns.Windows.Place("craft")
 		f:Show()
 	end

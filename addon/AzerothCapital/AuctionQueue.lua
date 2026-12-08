@@ -212,8 +212,17 @@ function Q.BuildBuy()
 	-- prices, or the other way round) the lists of the exported house do
 	-- not apply; what the app says to buy here and carry there does.
 	local carry = (exported and here) and Q.CarryLines(here) or {}
-	if not matches and #carry == 0 then
+	-- The materials and recipes of a profession's path, when sent from the
+	-- profession window: the app's path is for the house the app exported,
+	-- the addon's own for the house whose prices it was worked out at. They
+	-- need no app.
+	local level = ns.Leveling and ns.Leveling.BuyLines and ns.Leveling.BuyLines(Q.BoughtSince, matches) or {}
+	if not matches and #carry == 0 and #level == 0 then
 		wrongHouse()
+		if not ns.AppData() then
+			setStatus(ns.T("Niente da comprare. La spesa del percorso di una professione arriva qui dalla sua finestra (Per salire, poi Spesa all'asta); il piano e le occasioni arrivano dall'app.",
+				"Nothing to buy. A profession path's shopping comes here from its window (Level up, then Shopping); the plan and the bargains come from the app."))
+		end
 		return
 	end
 	local d = ns.AppData()
@@ -229,9 +238,8 @@ function Q.BuildBuy()
 			end
 		end
 	end
-	-- The materials of a profession's path, when sent from the profession
-	-- window (an item the plan buys too is one line, at the lower ceiling).
-	local level = matches and ns.Leveling and ns.Leveling.BuyLines and ns.Leveling.BuyLines(Q.BoughtSince) or {}
+	-- The path's lines (an item the plan buys too is one line, at the lower
+	-- ceiling). A recipe to learn says what it is.
 	for _, l in ipairs(level) do
 		budget = budget + l.n * l.max
 		local same
@@ -239,7 +247,7 @@ function Q.BuildBuy()
 		if same then
 			same.need, same.max = same.need + l.n, math.min(same.max, l.max)
 		else
-			list[#list + 1] = { kind = "shop", i = l.i, name = ns.Plain(l.name), need = l.n, max = l.max, level = true }
+			list[#list + 1] = { kind = "shop", i = l.i, name = ns.Plain(l.name) .. (l.recipe and ns.T(" (da imparare)", " (to learn)") or ""), need = l.n, max = l.max, level = true, recipe = l.recipe or nil }
 		end
 	end
 	for _, l in ipairs(matches and d.deals or {}) do
@@ -265,6 +273,11 @@ function Q.BuildBuy()
 		end
 	end
 	Q.entries, Q.index, Q.budget, Q.spent = list, 1, budget, ledger.spent
+	if not matches and #carry == 0 then
+		-- Only a path's shopping: no app, or its lists are for another house.
+		setStatus(string.format(ns.T("%d oggetti del percorso della professione da comprare, al massimo %s in totale.", "%d items of the profession's path to buy, at most %s in total."), #list, ns.Money(budget)))
+		return
+	end
 	if not matches then
 		setStatus(#list > 0
 			and string.format(ns.T("%d oggetti da comprare qui e rivendere alla casa %s: al massimo %s, guadagno atteso %s.", "%d items to buy here and sell at the %s house: at most %s, expected profit %s."),

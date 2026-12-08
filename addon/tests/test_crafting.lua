@@ -21,6 +21,10 @@ local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
 mock.fire("PLAYER_LOGIN")
 local C = ns.CraftQueue
+-- The addon's own path to 300 has its tests in test_planner.lua: here the
+-- Level up tab is the list of right now, as when the game has listed no
+-- recipe the addon has thresholds for.
+ns.Planner.For = function() return nil end
 AzerothCapitalDB.settings.autoScan = false
 local counts = { [2447] = 3, [765] = 10, [3371] = 65, [2449] = 1 }
 C_Item.GetItemCount = function(id) return counts[id] or 0 end

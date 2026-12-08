@@ -142,6 +142,12 @@ local function vendorPrices()
 	return vendorIndex
 end
 
+-- Changes each time a merchant is recorded: lists built from the merchants
+-- seen know when to be built again.
+function ns.MerchantStamp()
+	return merchantStamp
+end
+
 function ns.VendorBuyPrice(itemID)
 	local best = vendorPrices()[itemID]
 	if best then return best end

@@ -1005,7 +1005,15 @@ do
 			and tip(carry[1]):find("in circa 2 giorni", 1, true) ~= nil, "and the whole trade in sentences: " .. tip(carry[1]))
 
 		-- The professions' paths.
-		check(#T.PathLines(3) == 0, "no path from the app, no line")
+		-- Without the app the addon's own path fills the line (test_planner.lua
+		-- has its tests); with neither there is none.
+		local planner = ns.Planner.For
+		ns.Planner.For = function() return nil end
+		check(#T.PathLines(3) == 0, "no path at all, no line")
+		ns.Planner.For = function(slug) return slug == "alchemy" and { own = true, name = "Alchemy", from = 1, to = 40, target = 300, stop = "Da 40 nessuna ricetta.", notes = { "Percorso calcolato in gioco.", "Apri il tuo istruttore." }, steps = {}, buy = {} } or nil end
+		local stuck = T.PathLines(3)
+		check(#stuck == 1 and stuck[1][2]:find("fermo", 1, true) ~= nil and tip(stuck[1]):find("Apri il tuo istruttore", 1, true) ~= nil, "the addon's own path that cannot go on says what it lacks: " .. tostring(stuck[1] and stuck[1][2]))
+		ns.Planner.For = function() return nil end
 		local char = ns.Char()
 		local professions = char.professions
 		char.professions = { { name = "Alchimia", rank = 62, max = 75 }, { name = "Erbalismo", rank = 100, max = 150 } }

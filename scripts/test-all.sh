@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs every test that does not need a Mac: Rust workspace (engine, store,
 # sources, FFI), clippy, the addon suite under Lua 5.1 and the cross-language
-# contract checks. Requires Rust and lua5.1/luac5.1.
+# contract checks. Requires Rust, lua5.1/luac5.1 and python3.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -16,7 +16,10 @@ LUAC="${LUAC:-luac5.1}"
 echo "==> Addon syntax (Lua 5.1)"
 for f in addon/AzerothCapital/*.lua addon/AzerothCapital/Data/*.lua; do "$LUAC" -p "$f"; done
 echo "==> Addon tests"
-(cd addon/tests && "$LUA" test_addon.lua && "$LUA" test_auction.lua && "$LUA" test_guard.lua && "$LUA" test_crafting.lua && "$LUA" test_recipes.lua && "$LUA" test_leveling.lua && "$LUA" test_windows.lua)
+(cd addon/tests && "$LUA" test_addon.lua && "$LUA" test_auction.lua && "$LUA" test_guard.lua && "$LUA" test_crafting.lua && "$LUA" test_recipes.lua && "$LUA" test_leveling.lua && "$LUA" test_planner.lua && "$LUA" test_windows.lua)
+
+echo "==> Contract: the addon's rank guide = the engine's"
+python3 scripts/gen-skill-data.py --check
 
 echo "==> Contract: addon output = golden file read by the engine tests"
 diff -u fixtures/addon_harness_output.lua addon/tests/out/AzerothCapital.lua

@@ -363,16 +363,23 @@ function T.PathLines(limit)
 			local crafts, net = L.Remaining(rows)
 			local first = rows[1]
 			local left, right = string.format("%s %d", tostring(p.name), skill), ""
-			local tip = { string.format("%s %d → %d", tostring(p.name), skill, tonumber(path.to) or skill), L.Status(path, rows, skill, max) }
+			local tip = { string.format("%s %d → %d", tostring(p.name), skill, tonumber(path.to) or skill), L.Status(path, rows, skill, max, slug) }
 			if not first then
-				right = skill >= (tonumber(path.target) or 300) and GREEN .. ns.T("arrivato", "there") .. "|r" or GREY .. ns.T("sincronizza", "sync") .. "|r"
+				local there = skill >= (tonumber(path.target) or 300)
+				right = there and GREEN .. ns.T("arrivato", "there") .. "|r" or GREY .. (path.own and ns.T("fermo: vedi perché", "stuck: see why") or ns.T("sincronizza", "sync")) .. "|r"
+				-- The addon's own path says what it lacks to go on.
+				if path.own and not there then
+					for i, line in ipairs(type(path.notes) == "table" and path.notes or {}) do
+						if i > 1 and #tip < 7 then tip[#tip + 1] = tostring(line) end
+					end
+				end
 			else
 				local row = first
 				if first.kind == "r" and first.due then
 					left = left .. " · " .. GOLD_TEXT .. ns.T("impara ", "learn ") .. tostring(first.step.n) .. "|r"
 				else
 					if first.kind ~= "c" then row = rows[2] or first end
-					left = left .. " · " .. tostring(row.step.n)
+					left = left .. " · " .. (row.learn and (GOLD_TEXT .. ns.T("impara ", "learn ") .. "|r") or "") .. (row.kind == "c" and L.Name(row.step) or tostring(row.step.n))
 				end
 				right = string.format("×%d · %s", crafts, net <= 0 and GREEN .. ns.T("si ripaga", "pays") .. "|r" or short(math.floor(net + 0.5)))
 				for i, line in ipairs(L.Explain(row, skill, slug)) do

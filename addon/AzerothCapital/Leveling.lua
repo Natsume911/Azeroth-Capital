@@ -1,13 +1,15 @@
--- The path of a profession to 300, worked out by the desktop app at the
--- prices of your auction house and shown beside the profession window: the
--- steps still ahead of your skill, the crafts each is expected to take from
--- where you stand, the ranks to learn and where, and the materials still to
--- buy (which one click sends to the auction panel's Buy tab).
+-- The path of a profession to 300 at the prices of your auction house,
+-- shown beside the profession window: the steps still ahead of your skill,
+-- the crafts each is expected to take from where you stand, the ranks to
+-- learn and where, and the materials still to buy (which one click sends to
+-- the auction panel's Buy tab).
 --
--- The addon only reads the path: nothing here buys, crafts or learns. It
--- also counts your own crafts of the path's recipes, so the rule the crafts
--- are estimated with (the original game's, never measured on Forever) can
--- be checked against what really happens.
+-- The desktop app works the path out and sends it; without the app the
+-- addon works it out itself from what the game tells it (Planner.lua).
+-- Both come in one shape, read here: nothing in this file buys, crafts or
+-- learns. It also counts your own crafts of the path's recipes, so the rule
+-- the crafts are estimated with (the original game's, never measured on
+-- Forever) can be checked against what really happens.
 
 local _, ns = ...
 local L = {}
@@ -110,13 +112,17 @@ end
 
 -- ---------------------------------------------------------------- the path
 
--- The app's path for a profession (by its name in the game), and its key.
+-- The path of a profession (by its name in the game) and its key: the
+-- app's when it sent one, else the addon's own (`path.own`).
 function L.Path(professionName)
 	local slug = ns.ProfessionSlug(professionName)
 	local lists = ns.Lists and ns.Lists()
 	local all = type(lists) == "table" and lists.leveling
 	local path = slug and type(all) == "table" and all[slug]
-	if type(path) ~= "table" or type(path.steps) ~= "table" then return nil, slug end
+	if type(path) ~= "table" or type(path.steps) ~= "table" then
+		local own = slug and ns.Planner and ns.Planner.For and ns.Planner.For(slug, professionName)
+		return own or nil, slug
+	end
 	-- Once a session: ask the game for the facts of the path's items (what
 	-- a merchant pays for each), which the app has no other source for.
 	L.noted = L.noted or {}
@@ -137,6 +143,79 @@ local function knows(spell)
 	return type(c) == "table" and type(c.recipes) == "table" and c.recipes[spell] ~= nil
 end
 
+-- A step's recipe as the game names it in the profession window (in the
+-- client's language), else as the path names it.
+function L.Name(step)
+	local id = num(step.id)
+	local name
+	-- (A recipe the app knows only from the public catalogue has a number
+	-- of its own, above any spell's.)
+	if id > 0 and id < 2147483648 then
+		local get = (C_Spell and C_Spell.GetSpellName) or GetSpellInfo
+		if get then
+			local ok, found = pcall(get, id)
+			name = ok and found or nil
+		end
+	end
+	return ns.Plain((type(name) == "string" and name ~= "") and name or tostring(step.n or ""))
+end
+
+local function itemName(id)
+	local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+	if not name and C_Item and C_Item.GetItemInfo then name = C_Item.GetItemInfo(id) end
+	if not name and C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+	return type(name) == "string" and ns.Plain(name) or nil
+end
+
+-- How a step's recipe, not known yet, is learned: `how` ("auction",
+-- "vendor", "trainer", "trainer_estimated"), the item that teaches it with
+-- its name and how many of it the bags hold, the skill it asks, its price.
+function L.Learn(step)
+	local how = tostring(step.l or "")
+	if how == "" or how == "known" then how = "trainer_estimated" end
+	local item = num(step.li) > 0 and num(step.li) or nil
+	local out = { how = how, item = item, skill = num(step.ls) > 0 and num(step.ls) or nil, cost = num(step.r) > 0 and num(step.r) or nil }
+	if item then
+		out.name = itemName(item)
+		out.have = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(item, false)) or 0
+	end
+	return out
+end
+
+-- What to do about a recipe to learn, in one sentence (`short`: for the
+-- status line, which has little room and the recipe's name in a row above).
+function L.LearnText(step, learn, slug, short)
+	local recipe = L.Name(step)
+	local what = learn.name and ("«" .. learn.name .. "»") or ns.T("l'oggetto che insegna " .. recipe, "the item that teaches " .. recipe)
+	local price = learn.cost and ns.Money(learn.cost) or nil
+	local teaches = short and "." or string.format(ns.T(": insegna %s.", ": it teaches %s."), recipe)
+	if learn.item and num(learn.have) > 0 then
+		return string.format(ns.T("Hai %s nelle borse: usalo", "%s is in your bags: use it"), what) .. teaches
+	elseif learn.how == "auction" then
+		return string.format(ns.T("Prima compra %s all'asta%s e usalo", "First buy %s at the auction house%s and use it"), what,
+			price and string.format(ns.T(" (circa %s)", " (about %s)"), price) or "") .. teaches
+	elseif learn.how == "vendor" then
+		return string.format(ns.T("Prima compra %s da un mercante%s e usalo", "First buy %s from a merchant%s and use it"), what,
+			price and (" (" .. price .. ")") or "") .. teaches
+	elseif learn.how == "trainer" then
+		return string.format(ns.T("Prima impara %s dall'istruttore%s%s.", "First learn %s from the trainer%s%s."), recipe,
+			learn.skill and string.format(ns.T(", da abilità %d", ", from skill %d"), learn.skill) or "", price and (" (" .. price .. ")") or "")
+	end
+	-- A guess: say so, and what the trainer's window said when one was read.
+	local text = string.format(ns.T("Prima impara %s: dovrebbe insegnarla l'istruttore%s (stima).", "First learn %s: the trainer should teach it%s (an estimate)."), recipe,
+		learn.skill and string.format(ns.T(" intorno ad abilità %d", " around skill %d"), learn.skill) or "")
+	if slug and ns.Trainer and ns.Trainer.Fact and ns.Trainer.Seen then
+		local at, cost = ns.Trainer.Fact(slug, num(step.p), step.n)
+		if at then
+			text = string.format(ns.T("Prima impara %s dall'istruttore, da abilità %d%s (letto nella sua finestra).", "First learn %s from the trainer, from skill %d%s (read in the trainer's window)."), recipe, at,
+				cost and (", " .. ns.Money(cost)) or "")
+		elseif not short and ns.Trainer.Seen(slug, num(step.y)) then
+			text = text .. " " .. ns.T("Nella finestra dell'istruttore che hai aperto non c'era: la insegna un altro, o viene da un oggetto.", "It was not in the trainer's window you opened: another one teaches it, or it comes from an item.")
+		end
+	end
+	return text
+end
+
 -- The steps still ahead of `skill`: a craft step from where you stand
 -- (with the crafts it is expected to take from there and its share of the
 -- whole step), a rank whose cap is above the one you have.
@@ -155,7 +234,7 @@ function L.Rows(path, skill, max)
 			local share = (whole > 0 and whole < math.huge) and math.min(1, left / whole) or 1
 			local known = knows(s.id) or s.l == "known"
 			rows[#rows + 1] = {
-				kind = "c", step = s, from = from, to = num(s.b), share = share, known = known,
+				kind = "c", step = s, from = from, to = num(s.b), share = share, known = known, learn = (not known) and L.Learn(s) or nil,
 				crafts = left < math.huge and math.ceil(left - 1e-9) or nil,
 				-- What is left of the step's cost, the recipe included while it is to learn.
 				net = (num(s.c) - num(s.v)) * share + (known and 0 or num(s.r)),
@@ -223,7 +302,24 @@ function L.Shopping(path, rows, sure)
 	local byName = function(a, b) return tostring(a.name) < tostring(b.name) end
 	table.sort(auction, byName)
 	table.sort(vendor, byName)
-	return auction, vendor, spare
+	-- The items that teach the recipes still to learn come first: without
+	-- them the materials are of no use. One each, unless it is in the bags.
+	local recipes, seen = 0, {}
+	for _, r in ipairs(rows) do
+		local l = r.kind == "c" and r.learn
+		if l and l.item and not seen[l.item] and num(l.have) == 0 and (l.how == "auction" or l.how == "vendor") then
+			seen[l.item] = true
+			local e = { i = l.item, n = 1, name = l.name or L.Name(r.step), recipe = true, vendor = l.how == "vendor" }
+			if l.how == "vendor" then
+				table.insert(vendor, 1, e)
+			elseif l.cost then
+				recipes = recipes + 1
+				e.max = math.ceil(l.cost * 1.10 - 1e-6) + 1
+				table.insert(auction, recipes, e)
+			end
+		end
+	end
+	return auction, vendor, spare, recipes
 end
 
 -- The materials sent to the auction panel (kept per character).
@@ -235,16 +331,17 @@ end
 
 -- Sends what the rest of the open profession's path buys at the auction
 -- house to the Buy tab, in the quantities that are enough as often as
--- `L.Sure()` says. Returns how many items went, the merchant ones, and the
--- crafts counted over the average.
+-- `L.Sure()` says. Returns how many items went, the merchant ones, the
+-- crafts counted over the average, and how many of the items are recipes.
 function L.SendToBuy(path, slug, rows)
 	local c = ns.Char and ns.Char()
-	if type(c) ~= "table" then return 0, {}, 0 end
-	local auction, vendor, spare = L.Shopping(path, rows, L.Sure())
+	if type(c) ~= "table" then return 0, {}, 0, 0 end
+	local auction, vendor, spare, recipes = L.Shopping(path, rows, L.Sure())
 	local items = {}
-	for _, e in ipairs(auction) do items[e.i] = { n = e.n, max = e.max, name = e.name } end
-	c.levelBuy = #auction > 0 and { at = ns.Now(), prof = slug, items = items } or nil
-	return #auction, vendor, spare
+	for _, e in ipairs(auction) do items[e.i] = { n = e.n, max = e.max, name = e.name, recipe = e.recipe or nil } end
+	-- An own path's prices are those of one house: its lines are for there.
+	c.levelBuy = #auction > 0 and { at = ns.Now(), prof = slug, items = items, own = path.own or nil, market = path.own and path.market or nil } or nil
+	return #auction, vendor, spare, recipes
 end
 
 function L.ClearBuy()
@@ -260,18 +357,31 @@ end
 
 -- For the auction panel: the lines to buy, less what was bought since they
 -- were sent (`bought`: units by item since a time, from the purchase log).
-function L.BuyLines(boughtSince)
+-- `matches`: whether the app's lists are for the house the player is at;
+-- the lines of the app's path are for that house, those of the addon's own
+-- path for the house whose prices it was worked out at.
+function L.BuyLines(boughtSince, matches)
 	local s = sent()
 	if type(s) ~= "table" or type(s.items) ~= "table" then return {} end
+	if s.own then
+		local here = ns.Scan and ns.Scan.Market and ns.Scan.Market()
+		if s.market and here and s.market ~= here then return {} end
+	elseif matches == false then
+		return {}
+	end
 	local bought = boughtSince and boughtSince(num(s.at)) or {}
 	local out = {}
 	for id, e in pairs(s.items) do
 		local need = num(e.n) - num(bought[id])
 		if need > 0 and num(e.max) > 0 then
-			out[#out + 1] = { i = id, n = need, max = num(e.max), name = e.name }
+			out[#out + 1] = { i = id, n = need, max = num(e.max), name = e.name, recipe = e.recipe or nil }
 		end
 	end
-	table.sort(out, function(a, b) return tostring(a.name) < tostring(b.name) end)
+	-- The recipes first: without them the materials are of no use.
+	table.sort(out, function(a, b)
+		if (a.recipe == true) ~= (b.recipe == true) then return a.recipe == true end
+		return tostring(a.name) < tostring(b.name)
+	end)
 	return out
 end
 
@@ -287,15 +397,19 @@ function L.RowText(row, skill)
 		local where = place and (place[3] or "") or ns.T("istruttore", "trainer")
 		return string.format("|cffd9b866%s %s|r", row.due and ns.T("Ora:", "Now:") or "▲", tostring(s.n)), where
 	end
-	local left = string.format("%s%d–%d %s|r", COLOUR[L.Colour(s.y, s.g, math.max(num(skill), row.from))] or "", row.from, row.to, tostring(s.n))
+	local left = string.format("%s%d–%d %s|r", COLOUR[L.Colour(s.y, s.g, math.max(num(skill), row.from))] or "", row.from, row.to, L.Name(s))
 	local cost = row.net <= 0 and ("|cff66db80" .. ns.T("si ripaga", "pays for itself") .. "|r") or ns.Money(math.floor(row.net + 0.5))
-	return left, string.format("×%s · %s", row.crafts and tostring(row.crafts) or "?", cost)
+	local right = string.format("×%s · %s", row.crafts and tostring(row.crafts) or "?", cost)
+	-- A recipe you do not know says so before anything else.
+	if row.learn then right = "|cffd9b866" .. ns.T("impara", "learn") .. "|r · " .. right end
+	return left, right
 end
 
 -- A row's tooltip: the app's sentences, then what the game knows now
 -- (`path`: the profession's key, to look its trainers' lines up).
 function L.Explain(row, skill, path)
 	local s, lines = row.step, {}
+	if row.kind == "c" and row.learn then lines[#lines + 1] = L.LearnText(s, row.learn, path) end
 	if row.kind == "c" and row.current and row.from > num(s.a) then
 		lines[#lines + 1] = string.format(ns.T("Da dove sei (%d): circa %d creazioni fino a %d.", "From where you are (%d): about %d crafts to %d."), row.from, row.crafts or 0, row.to)
 		-- The average from here, and what makes it sure.
@@ -306,17 +420,7 @@ function L.Explain(row, skill, path)
 	end
 	for _, line in ipairs(type(s.t) == "table" and s.t or {}) do lines[#lines + 1] = tostring(line) end
 	if row.kind == "c" then
-		-- What a trainer's window said, before the app has heard of it.
-		if not row.known and s.l == "trainer_estimated" and ns.Trainer and path then
-			local at, cost = ns.Trainer.Fact(path, num(s.p), s.n)
-			if at then
-				lines[#lines + 1] = string.format(ns.T("Il tuo istruttore la insegna da abilità %d%s (letto nella sua finestra).", "Your trainer teaches it from skill %d%s (read in the trainer's window)."),
-					at, cost and (", " .. ns.Money(cost)) or "")
-			end
-		end
-		if not row.known then
-			lines[#lines + 1] = ns.T("Non conosci ancora questa ricetta.", "You do not know this recipe yet.")
-		else
+		if row.known then
 			local ready = ns.CraftQueue and ns.CraftQueue.Craftable and ns.CraftQueue.Craftable(s.id)
 			if ready then lines[#lines + 1] = string.format(ns.T("Con i materiali nelle borse: %d creazioni.", "With the materials in your bags: %d crafts."), ready) end
 		end
@@ -326,21 +430,29 @@ function L.Explain(row, skill, path)
 	return lines
 end
 
--- The line under the list.
-function L.Status(path, rows, skill, max)
+-- The line under the list (`slug`: the profession's key, to look its
+-- trainers' lines up).
+function L.Status(path, rows, skill, max, slug)
 	skill, max = num(skill), num(max)
 	local crafts, net, steps = L.Remaining(rows)
 	local head = string.format(ns.T("Abilità %d di %d. ", "Skill %d of %d. "), skill, max)
 	local first = rows[1]
 	if not first then
 		if skill >= num(path.target) then return head .. ns.T("Sei arrivato.", "You are there.") end
-		return head .. (path.stop ~= "" and tostring(path.stop) or ns.T("Il percorso dell'app finisce qui: sincronizza per averne uno nuovo.", "The app's path ends here: sync for a new one."))
+		if path.stop and path.stop ~= "" then return head .. tostring(path.stop) end
+		if path.own then return head .. ns.T("Il percorso finisce qui: passa il mouse sul titolo per sapere cosa gli manca.", "The path ends here: hover its title to see what it lacks.") end
+		return head .. ns.T("Il percorso dell'app finisce qui: sincronizza per averne uno nuovo.", "The app's path ends here: sync for a new one.")
 	end
 	if first.kind == "r" and first.due then
 		return head .. ns.T("Sei al massimo del rango: ", "At the rank's cap: ") .. tostring(first.step.t and first.step.t[2] or first.step.n)
 	end
 	local cost = net <= 0 and ns.T("si ripaga", "it pays for itself") or (ns.T("netto ", "net ") .. ns.Money(math.floor(net + 0.5)))
-	local text = head .. string.format(ns.T("Fino a %d: %d passi, circa %d creazioni, %s.", "To %d: %d steps, about %d crafts, %s."), num(path.to), steps, crafts, cost)
+	-- The step you stand on needs a recipe you do not know: that comes first.
+	local learning = first.kind == "c" and first.learn and first.current
+	if learning then head = head .. L.LearnText(first.step, first.learn, slug, true) .. " " end
+	local text = head .. string.format(learning and ns.T("Poi fino a %d: %d %s, circa %d creazioni, %s.", "Then to %d: %d %s, about %d crafts, %s.")
+		or ns.T("Fino a %d: %d %s, circa %d creazioni, %s.", "To %d: %d %s, about %d crafts, %s."), num(path.to), steps,
+		steps == 1 and ns.T("passo", "step") or ns.T("passi", "steps"), crafts, cost)
 	if path.stop and path.stop ~= "" then text = text .. " " .. tostring(path.stop) end
 	return text
 end

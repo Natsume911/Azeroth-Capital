@@ -1,0 +1,297 @@
+-- Tests of the path to 300 the addon works out by itself (Planner.lua,
+-- SkillData.lua, RankGuide.lua), with Lua 5.1:
+--
+--   cd addon/tests && lua5.1 test_planner.lua
+
+package.path = "./?.lua;" .. package.path
+local mock = dofile("wow_mock.lua")
+
+local failures, passed = 0, 0
+local function check(cond, msg)
+	if cond then
+		passed = passed + 1
+	else
+		failures = failures + 1
+		io.stderr:write("FAIL: " .. msg .. "\n")
+	end
+end
+local function has(text, part) return type(text) == "string" and text:find(part, 1, true) ~= nil end
+
+local ns = mock.loadAddon("../AzerothCapital")
+mock.fire("ADDON_LOADED", "AzerothCapital")
+mock.fire("PLAYER_LOGIN")
+local P, L, C = ns.Planner, ns.Leveling, ns.CraftQueue
+AzerothCapitalDB.settings.autoScan = false
+
+-- ------------------------------------------------------ the game's data
+check(type(ns.SkillData) == "table" and ns.SkillData.recipes > 2000 and type(ns.SkillData.build) == "string", "the thresholds of the game's recipes come with the addon")
+local alchemy = P.Thresholds("alchemy")
+check(alchemy[2330] and alchemy[2330][1] == 55 and alchemy[2330][2] == 95, "Minor Healing Potion: yellow at 55, grey at 95")
+check(P.Thresholds("cooking")[2538] and P.Thresholds("cooking")[2538][1] == 45, "Charred Wolf Meat: yellow at 45")
+check(next(P.Thresholds("nope")) == nil, "no thresholds for what is no profession")
+local count = 0
+for slug, data in pairs(ns.SkillData.lines) do
+	for _ in data:gmatch("%d+:%d+:%d+") do count = count + 1 end
+	check(ns.ProfessionSlug(slug) == slug, "a profession the addon knows: " .. slug)
+end
+check(count == ns.SkillData.recipes, "as many recipes as the file says")
+check(#ns.RankGuide.ranks == 4 and ns.RankGuide.ranks[2].key == "journeyman" and ns.RankGuide.ranks[2].cap == 150 and ns.RankGuide.ranks[2].level == 10, "the ranks, as the app has them")
+check(ns.RankGuide.professions.cooking.expert.how == "book" and ns.RankGuide.professions.cooking.artisan.from == 225, "how cooking's ranks are learned")
+
+-- ------------------------------------------------------- a small world
+-- Items: 101…106 materials, 201…203 products, 9001 an item that teaches.
+local function world(o)
+	o = o or {}
+	local env = { at = 1000, source = "scan" }
+	local known = o.known or { [1] = true, [5] = true }
+	local trainer = o.trainer or { [2] = { 40, 500 } }
+	local items = o.items or { [3] = { item = 9001, price = 100000, vendor = false } }
+	local books = o.books or {
+		[101] = { levels = { { 100, 5 }, { 200, 5 } }, listed = 10, price = 100 },
+		[102] = { price = 50 },
+		[103] = { price = 10 },
+		[105] = { price = 10 },
+		[106] = { vendor = 7 },
+	}
+	local sell = o.sell or { [201] = 20, [202] = 150, [203] = 1 }
+	function env.known(spell) return known[spell] == true end
+	function env.trainer(r) local t = trainer[r.id] if t then return t[1], t[2] end end
+	function env.recipeItem(r) return items[r.id] end
+	function env.book(item) return books[item] end
+	function env.vendorSell(item) return sell[item] end
+	function env.resale(item) local r = o.resale and o.resale[item] if r then return r[1], r[2] end end
+	function env.ask(item) return o.ask and o.ask[item] or nil end
+	function env.have(item) return o.have and o.have[item] or 0 end
+	function env.name(item) return "Item " .. item end
+	function env.trainerRead() return o.trainerRead ~= false end
+	function env.faction() return "alliance" end
+	return env
+end
+local function recipes(extra)
+	local list = {
+		{ id = 1, name = "Alpha", out = 201, yield = 1, r = { { 101, 1 } }, y = 45, g = 85 },   -- known
+		{ id = 2, name = "Beta", out = 202, yield = 1, r = { { 102, 2 } }, y = 60, g = 100 },   -- the trainer's, from 40
+		{ id = 3, name = "Gamma", out = 203, yield = 1, r = { { 103, 1 } }, y = 90, g = 130 },  -- from a dear item
+		{ id = 4, name = "Delta", out = 0, yield = 1, r = { { 103, 1 } }, y = 50, g = 90 },     -- nobody knows from where
+		{ id = 5, name = "Epsilon", out = 0, yield = 1, r = { { 104, 1 } }, y = 100, g = 140 }, -- a material with no price
+	}
+	for _, r in ipairs(extra or {}) do list[#list + 1] = r end
+	return list
+end
+local function plan(o, input)
+	local i = { slug = "testing", name = "Testing", skill = 1, cap = 75, level = 60, recipes = recipes(o and o.extra) }
+	for k, v in pairs(input or {}) do i[k] = v end
+	return P.Plan(i, world(o))
+end
+local function crafts(p)
+	local out = {}
+	for _, s in ipairs(p.steps) do
+		out[#out + 1] = s.k == "r" and ("rank " .. s.rank) or string.format("%s %d-%d", s.n, s.a, s.b)
+	end
+	return table.concat(out, ", ")
+end
+
+-- ------------------------------------------------------------ the path
+local p = plan()
+check(p.own == true and p.from == 1 and p.target == 300 and p.source == "scan", "an own path, from where the character stands")
+-- Gamma has to be bought to go past 100 anyway: once it is, it takes over
+-- from Beta where Beta turns green and costs crafts.
+check(crafts(p) == "Alpha 1-40, Beta 40-75, rank journeyman, Beta 75-90, Gamma 90-130", "the known recipe, then the trainer's from the skill it asks, cut at the rank, then the one that goes on: " .. crafts(p))
+check(p.to == 130 and has(p.stop, "130"), "it stops where no recipe goes on, and says so: " .. tostring(p.stop))
+check(p.unknown == 1 and p.missing == 1, "one recipe of unknown origin and one with an unpriced material are left out")
+local a, b, rank, b2, g = p.steps[1], p.steps[2], p.steps[3], p.steps[4], p.steps[5]
+check(a.x == 39 and a.l == "known" and a.r == 0, "orange all the way: a craft a point")
+-- 39 units up the book: 5 at 100, 5 at 200, the 29 the house does not list at 200.
+check(a.m[1][1] == 101 and a.m[1][4] == 39 and a.m[1][5] == 29 and a.m[1][6] == 7300 and a.c == 7300, "materials bought up the price levels, the unlisted ones at the dearest: " .. tostring(a.c))
+check(a.made == 39 and a.ve == 39 and a.v == 39 * 20, "the products go to a merchant")
+check(b.l == "trainer" and b.ls == 40 and b.r == 500 and b2.l == "known" and b2.r == 0, "the trainer's recipe is paid once, at its first step")
+check(b.m[1][4] == b.x * 2 and b.m[1][6] == b.x * 100, "two units a craft")
+check(rank.k == "r" and rank.a == 75 and rank.b == 150 and rank.lv == 10 and has(rank.t[1], "150"), "the rank before the first craft over its cap")
+check(g.l == "auction" and g.li == 9001 and g.r == 100000, "a recipe from an item counts the item")
+check(p.recipes == 100500 and p.cost == a.c + b.c + b2.c + g.c and p.net == p.cost + p.recipes - p.back, "the sums")
+check(#p.buy == 3 and p.buy[1][1] == 101 and p.buy[1][2] == 39 and p.buy[1][3] == 29 and p.buy[1][4] == 7300 and p.buy[1][5] == false, "the shopping list by item")
+check(has(a.t[1], "Da 1 a 40: circa 39 creazioni") and has(a.t[2], "Arancione per tutto il tratto"), "a step's sentences: " .. tostring(a.t[1]))
+check(has(table.concat(b.t, " "), "dall'istruttore da abilità 40") and has(table.concat(b.t, " "), "letto nella sua finestra"), "where the recipe comes from")
+check(has(table.concat(g.t, " "), "Item 9001") and has(table.concat(g.t, " "), "all'asta"), "the item that teaches it")
+check(has(table.concat(a.t, " "), "29 non in vendita ora"), "what the house does not list is said")
+check(has(table.concat(p.notes, " "), "senza l'app") and has(table.concat(p.notes, " "), "Altre 1 ricette non sono contate"), "the notes say what the path rests on")
+
+-- A product worth more at a merchant than its materials is a wrong price,
+-- not a way to make gold: it never counts for more than they cost.
+check(b.v == b.x * 150, "what the merchant pays is shown as it is")
+local rich = plan({ sell = { [201] = 100000 } })
+local alphaEnd, betaThere = 0, false
+for _, s in ipairs(rich.steps) do
+	if s.k == "c" and s.id == 1 then alphaEnd = math.max(alphaEnd, s.b) end
+	if s.k == "c" and s.id == 2 then betaThere = true end
+end
+check(alphaEnd < 80 and betaThere, "and the path does not chase it: Alpha is not ridden to grey for its merchant price: " .. crafts(rich))
+
+-- What the character has is used first.
+local stocked = plan({ have = { [101] = 10 } })
+check(stocked.steps[1].m[1][3] == 10 and stocked.steps[1].m[1][4] == 29 and stocked.steps[1].m[1][6] == 5300, "ten in the bags: twenty-nine to buy")
+
+-- A recipe that has to be bought is used only where it saves more than it costs.
+local cheap = plan({ items = { [3] = { item = 9001, price = 100, vendor = true, skill = 70 } } })
+check(has(crafts(cheap), "Gamma 70-") or has(crafts(cheap), "Gamma 7"), "a cheap recipe from a merchant comes in as soon as it can be learned: " .. crafts(cheap))
+local gamma
+for _, s in ipairs(cheap.steps) do if s.k == "c" and s.id == 3 then gamma = gamma or s end end
+check(gamma and gamma.l == "vendor" and gamma.ls == 70 and gamma.a >= 70, "from the skill its item asks")
+-- Without that skill it counts from where the recipe turns yellow.
+local late = plan({ items = { [3] = { item = 9001, price = 100, vendor = true } } })
+for _, s in ipairs(late.steps) do if s.k == "c" and s.id == 3 then check(s.a >= 90, "never earlier than yellow when the game does not say: " .. s.a) break end end
+
+-- The house buys some of the product when the sales a day are known.
+local sold = plan({ resale = { [201] = { 500, 3 } } })
+check(sold.steps[1].ah == 3 and sold.steps[1].ve == sold.steps[1].made - 3 and sold.steps[1].v == 3 * 500 + (sold.steps[1].made - 3) * 20, "three at the house's price, the others to a merchant")
+
+-- Without them the house's price of today is said, not counted on.
+local priced = plan({ ask = { [201] = 500 } })
+check(priced.steps[1].v == priced.steps[1].made * 20 and priced.steps[1].all == priced.steps[1].made * 500 and priced.net == p.net, "today's auction price changes no sum")
+check(has(table.concat(priced.steps[1].t, " "), "All'asta, ai prezzi di oggi, varrebbero") and has(table.concat(priced.notes, " "), "il percorso non ci conta"), "but the step and the notes say what it would be")
+check(crafts(priced) == crafts(p), "nor the path")
+
+-- A reagent made on the way: Beta's material from a known recipe.
+local made = plan({ extra = { { id = 6, name = "Zeta", out = 102, yield = 1, r = { { 105, 1 } }, y = 1, g = 1 } }, known = { [1] = true, [5] = true, [6] = true } })
+local beta
+for _, s in ipairs(made.steps) do if s.k == "c" and s.id == 2 then beta = beta or s end end
+check(beta and beta.m[1][7] == "craft" and beta.m[1][6] == 0 and beta.m[2][1] == 105 and beta.m[2][8] == 102 and beta.m[2][4] == beta.x * 2, "made when that is cheaper: its own materials follow it")
+check(has(table.concat(beta.t, " "), "li fai con «Zeta»"), "and the step says with what")
+local buy = {}
+for _, e in ipairs(made.buy) do buy[e[1]] = e[2] end
+check(buy[102] == nil and (buy[105] or 0) > 0, "the shopping list holds what is bought, not what is made")
+
+-- A merchant's goods.
+local vend = plan({ extra = { { id = 7, name = "Eta", out = 0, yield = 1, r = { { 106, 3 } }, y = 200, g = 240 } }, known = { [1] = true, [5] = true, [7] = true } }, { skill = 140, cap = 225 })
+check(vend.steps[1] and vend.steps[1].n == "Eta" and vend.steps[1].m[1][7] == "vendor" and vend.steps[1].m[1][6] == vend.steps[1].x * 21, "bought from a merchant at the merchant's price")
+check(vend.buy[1][5] == true, "and marked so in the list")
+
+-- Recipes on a long cooldown are no way to level.
+local cd = plan({ extra = { { id = 18560, name = "Mooncloth", out = 0, yield = 1, r = { { 103, 1 } }, y = 290, g = 300 } }, known = { [1] = true, [18560] = true } }, { skill = 250, cap = 300 })
+check(#cd.steps == 0 and cd.to == 250 and has(cd.stop, "250"), "a recipe on a four-day cooldown is not a step")
+
+-- The level a rank asks stops the path.
+local young = plan(nil, { level = 5 })
+check(young.to == 75 and has(young.stop, "livello 10") and has(young.stop, "75"), "the rank's level stops the path: " .. tostring(young.stop))
+check(crafts(young) == "Alpha 1-40, Beta 40-75", "up to the cap: " .. crafts(young))
+
+-- At the cap, the rank is the next thing to do.
+local capped = plan(nil, { skill = 75 })
+check(capped.steps[1].k == "r" and capped.steps[1].a == 75, "at the cap the rank comes first")
+
+-- Before a trainer was opened, the path says to open one.
+local fresh = plan({ trainer = {}, trainerRead = false })
+check(has(table.concat(fresh.notes, " "), "Apri il tuo istruttore"), "the note asks for the trainer's window")
+check(crafts(fresh) == "Alpha 1-69" or has(crafts(fresh), "Alpha 1-"), "and counts on what is known: " .. crafts(fresh))
+check(fresh.unknown == 2, "the trainer's recipe is of unknown origin until then")
+
+-- ----------------------------------------------- from the game's tables
+-- Alchemy as the game lists it: one recipe known, one the trainer
+-- teaches, one nobody told us about; a scan for the prices.
+local guid = UnitGUID("player")
+AzerothCapitalAppData = nil
+local db = AzerothCapitalDB
+db.schematics[2330] = { name = "Minor Healing Potion", prof = "Alchemy", out = 118, min = 1, max = 1, r = { { 2447, 1 }, { 765, 1 }, { 3371, 1 } } }
+db.unlearned = {
+	[3170] = { name = "Weak Troll's Blood Potion", prof = "Alchemy", out = 3382, min = 1, max = 1, r = { { 2447, 1 }, { 2449, 2 }, { 3371, 1 } } },
+	[2331] = { name = "Minor Mana Potion", prof = "Alchemy", out = 2455, min = 1, max = 1, r = { { 785, 1 }, { 765, 1 }, { 3371, 1 } } },
+}
+db.trainers = { alchemy = { at = mock.now, lines = { ["Weak Troll's Blood Potion"] = { s = 15, c = 100, i = 3382, t = mock.now } } } }
+db.scan = { at = mock.now - 60, market = ns.Scan.Market(), listings = 10, items = {
+	[2447] = { 40, 500, 5, 40, { 40, 500 } }, [765] = { 30, 500, 5, 30, { 30, 500 } }, [2449] = { 60, 500, 5, 60, { 60, 500 } }, [785] = { 80, 500, 5, 80, { 80, 500 } },
+} }
+db.merchants = { ["Supplier"] = { items = { { i = 3371, p = 20, n = 5 } } } }
+local c = ns.Char()
+c.recipes = { [2330] = true }
+c.professions = { { name = "Alchemy", rank = 20, max = 75 } }
+C_Item.GetItemCount = function() return 0 end
+P.Listed()
+
+local own, slug = L.Path("Alchemy")
+check(own ~= nil and own.own == true and slug == "alchemy", "without the app, the addon's own path")
+check(own.from == 20 and own.to >= 75 and own.source == "scan", "from the skill the game reported, as far as the recipes go: " .. tostring(own.to))
+local names = {}
+for _, s in ipairs(own.steps) do if s.k == "c" then names[#names + 1] = s.n end end
+check(has(table.concat(names, ","), "Minor Healing Potion") and not has(table.concat(names, ","), "Minor Mana Potion"), "a recipe nobody said how to learn is not on it: " .. table.concat(names, ","))
+check(own.unknown == 1, "and is counted in the notes")
+local vial
+for _, m in ipairs(own.steps[1].m) do if m[1] == 3371 then vial = m end end
+check(vial and vial[7] == "vendor" and vial[6] == vial[4] * 4, "vials at the price of the merchant visited")
+check(L.Path("Alchemy") == own, "the same path until something changes")
+c.professions[1].rank = 30
+local later = L.Path("Alchemy")
+check(later ~= own and later.from == 30, "worked out again when the skill moves")
+check(L.Path("Sartoria") == nil, "no path for a profession the game has not listed")
+
+-- The game sends an item's facts a moment after they are first asked for:
+-- a path worked out without them is worked out again a few seconds later.
+local info, asked = C_Item.GetItemInfo, {}
+C_Item.GetItemInfo = function(id) if id == 118 then return nil end return info(id) end
+C_Item.RequestLoadItemDataByID = function(id) asked[id] = true end
+c.professions[1].rank = 31
+local waiting = L.Path("Alchemy")
+check(asked[118] == true, "the product's facts are asked of the game")
+check(L.Path("Alchemy") == waiting, "not at once")
+mock.now = mock.now + 6
+C_Item.GetItemInfo = info
+local settled = L.Path("Alchemy")
+check(settled ~= waiting, "but a few seconds later, when they are there")
+-- Facts that never come are not asked for ever.
+local last
+for _ = 1, 10 do
+	mock.now = mock.now + 6
+	last = L.Path("Alchemy")
+end
+mock.now = mock.now + 6
+check(L.Path("Alchemy") == last, "and not for ever")
+c.professions[1].rank = 30
+later = L.Path("Alchemy")
+check(has(P.Status(), "alchemy 3") and has(P.Status(), "thresholds of"), "the self-test line: " .. P.Status())
+
+-- The rows, the shopping and the status read it as they read the app's.
+local rows = L.Rows(later, 30, 75)
+check(#rows >= 1 and rows[1].kind == "c" and rows[1].from == 30, "the steps ahead")
+local auction, vendor = L.Shopping(later, rows, 0)
+check(#auction >= 1 and #vendor == 1 and vendor[1].i == 3371 and auction[1].max > 0, "materials for the auction house and for the merchant")
+check(has(L.Status(later, rows, 30, 75), "Abilità 30 di 75."), "the status line: " .. L.Status(later, rows, 30, 75))
+
+-- Its shopping reaches the auction panel's Buy tab with no app at all, at
+-- the house whose prices it was worked out at.
+local Q = ns.Queue
+local sentCount = L.SendToBuy(later, "alchemy", rows)
+check(sentCount == #auction and c.levelBuy.own == true and c.levelBuy.market == ns.Scan.Market(), "the own path's shopping remembers its house")
+mock.fire("AUCTION_HOUSE_SHOW")
+Q.BuildBuy()
+check(#Q.entries == #auction and Q.entries[1].kind == "shop" and Q.entries[1].max > 0, "the Buy tab lists it without the app: " .. #Q.entries)
+c.levelBuy.market = "eu/normal/horde"
+Q.BuildBuy()
+check(#Q.entries == 0, "but not at another house: its prices are not that house's")
+L.ClearBuy()
+Q.BuildBuy()
+check(#Q.entries == 0, "and nothing once taken back")
+mock.fire("AUCTION_HOUSE_CLOSED")
+
+-- The app's path wins when there is one.
+AzerothCapitalAppData = { generated = mock.now - 600, market = ns.Scan.Market(), prices = {}, deals = {}, chars = { [guid] = { shopping = {}, posts = {}, crafts = {},
+	leveling = { alchemy = { name = "Alchemy", from = 1, to = 75, target = 300, stop = "", notes = {}, steps = {}, buy = {} } } } } }
+check(L.Path("Alchemy").own == nil, "the app's path when the app sent one")
+AzerothCapitalAppData = nil
+
+-- An enchanter's recipes make no item: the game's list is kept all the same.
+C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionName = "Enchanting", skillLevel = 5, maxSkillLevel = 75 } end
+C_TradeSkillUI.GetAllRecipeIDs = function() return { 7418, 7421 } end
+C_TradeSkillUI.GetRecipeInfo = function(id) return { recipeID = id, name = id == 7418 and "Enchant Bracer - Minor Health" or "Runed Copper Rod", learned = true } end
+C_TradeSkillUI.GetRecipeSchematic = function(id)
+	if id == 7418 then return { reagentSlotSchematics = { { quantityRequired = 1, reagents = { { itemID = 10940 } } } } } end
+	return { outputItemID = 6218, quantityMin = 1, quantityMax = 1, reagentSlotSchematics = { { quantityRequired = 1, reagents = { { itemID = 6217 } } } } }
+end
+ns.CaptureRecipes()
+check(db.effects and db.effects[7418] and db.effects[7418].r[1][1] == 10940 and db.schematics[7418] == nil, "an enchantment is kept with its reagents, apart from the recipes that make items")
+check(db.schematics[7421] and db.schematics[7421].out == 6218 and db.effects[7421] == nil, "a rod is a recipe like any other")
+local listed = {}
+for _, r in ipairs(P.Recipes("enchanting")) do listed[r.id] = r end
+check(listed[7418] and listed[7418].out == 0 and listed[7421] and listed[7421].out == 6218, "both are recipes of the path")
+check(C.Craftable(7418) == 0, "its reagents are counted in the bags")
+
+io.write(string.format("planner: %d passed, %d failed\n", passed, failures))
+os.exit(failures == 0 and 0 or 1)

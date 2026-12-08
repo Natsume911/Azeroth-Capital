@@ -29,6 +29,9 @@ Guard.lua
 Crafting.lua
 Leveling.lua
 Trainer.lua
+SkillData.lua
+RankGuide.lua
+Planner.lua
 RecipeItems.lua
 Errands.lua
 Session.lua
