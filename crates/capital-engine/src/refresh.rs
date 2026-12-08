@@ -154,6 +154,9 @@ impl Engine {
             // The demand forecast's input; a failure here must not fail the
             // refresh.
             let _ = self.record_demand_profile(market, now);
+            // What the events around now did so far, kept beyond the
+            // history it is measured from.
+            let _ = self.update_event_studies(market, now);
         }
         Ok(report)
     }

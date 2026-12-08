@@ -179,6 +179,11 @@ impl Calendar {
         self.events.len()
     }
 
+    /// An event's title in Italian and English.
+    pub fn titles(&self, id: &str) -> Option<(String, String)> {
+        self.events.iter().find(|e| e.def.id == id).map(|e| (e.def.title.it.clone(), e.def.title.en.clone()))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.events.is_empty()
     }
@@ -266,6 +271,11 @@ pub struct GameEvent {
     /// as it moved apart from this.
     #[serde(default)]
     pub market_change: Option<f64>,
+    /// What was measured day by day around it, in sentences: each kind of
+    /// item next to the whole market, and what the last event of the same
+    /// kind did (see `event_study`).
+    #[serde(default)]
+    pub study: Vec<String>,
 }
 
 /// Items the market index is made of: the most traded ones.
@@ -446,7 +456,11 @@ impl Engine {
                 market_change,
                 run_up_from,
                 items,
+                study: Vec::new(),
             });
+        }
+        for e in &mut out {
+            e.study = self.study_lines(market, e, now).unwrap_or_default();
         }
         // The weekly reset is each region's own: the first one after a raid
         // tier opens is when its second week of demand starts.
@@ -472,6 +486,7 @@ impl Engine {
             measured_up: None,
             measured_down: None,
             market_change: None,
+            study: Vec::new(),
         });
         out.sort_by_key(|e| e.starts_at);
         Ok(out)

@@ -649,6 +649,54 @@ fn calendar_marks_what_blizzard_did_not_announce_and_words_the_reset() {
 }
 
 #[test]
+fn events_are_studied_and_the_study_is_kept() {
+    // An event two days ago that watches a demo item, from a downloaded calendar.
+    let at = NOW - 2 * 86_400;
+    let (y, m, d) = (2026, 12, 2); // NOW is 2026-12-04 16:00 UTC
+    assert_eq!(at, 1_796_227_200, "2026-12-02 16:00 UTC");
+    let file = format!(
+        r#"{{"version":1,"updated":"2030-01-01","events":[
+        {{"id":"demo-raid","kind":"raid","at":"{y}-{m:02}-{d:02}T16:00:00Z","title":{{"it":"Raid demo","en":"Demo raid"}},"detail":{{"it":"D","en":"D"}},
+          "watch":[{{"name":"Ember Essence (demo)","expect":"up","why":{{"it":"p","en":"p"}}}}]}},
+        {{"id":"demo-raid-2","kind":"raid","at":"2026-12-20T16:00:00Z","title":{{"it":"Raid demo 2","en":"Demo raid 2"}},"detail":{{"it":"D","en":"D"}}}}]}}"#
+    );
+    let mock = Arc::new(MockClient::new());
+    mock.route(crate::events::CALENDAR_URL, 200, file);
+    let e = engine_with(mock);
+    e.seed_demo(NOW).unwrap();
+    let market = e.active_market().unwrap();
+    e.refresh_calendar(NOW, true).unwrap();
+
+    assert_eq!(e.update_event_studies(&market, NOW).unwrap(), 1, "the event in its window; the one 16 days ahead is not yet");
+    let s = e.event_study(&market, "demo-raid").unwrap().expect("kept");
+    assert_eq!((s.kind.as_str(), s.last_day, s.from_day), ("raid", 2, -14));
+    assert_eq!((s.title_it.as_str(), s.title_en.as_str()), ("Raid demo", "Demo raid"));
+    assert!(s.index_on(0).is_some(), "the market index on the day");
+    assert!(s.change(crate::event_study::EXPECTED_UP, 0).is_some(), "the watched item is measured: {:?}", s.groups);
+    assert!(s.groups.iter().any(|g| g.key == "tradeskill" && g.items >= 3));
+    assert!(s.groups.iter().all(|g| g.key != "consumable"), "two consumables are too few");
+    // Not made again while fresh; made again later, with one more day.
+    assert_eq!(e.update_event_studies(&market, NOW + 3_600).unwrap(), 0);
+    assert_eq!(e.update_event_studies(&market, NOW + 7 * 3_600).unwrap(), 1);
+
+    // The event's panel says it, and the next raid gets a "last time".
+    let events = e.upcoming_events(&market, NOW).unwrap();
+    let kept = e.event_study(&market, "demo-raid").unwrap().unwrap();
+    let settings = e.settings().unwrap();
+    let first = events.iter().find(|x| x.id == "demo-raid").unwrap();
+    assert_eq!(first.study, crate::event_study::lines(&settings, &kept), "the event says what its study measured");
+    let next = events.iter().find(|x| x.id == "demo-raid-2").unwrap();
+    assert_eq!(next.study, crate::event_study::last_time(&settings, &kept).into_iter().collect::<Vec<_>>(), "the next raid says what the last did");
+    assert_eq!(e.previous_study(&market, "raid", next.starts_at).unwrap().map(|s| s.event_id), Some("demo-raid".to_string()));
+    assert!(e.previous_study(&market, "raid", at).unwrap().is_none(), "nothing before the first");
+    assert!(e.previous_study(&market, "holiday", NOW + 90 * 86_400).unwrap().is_none(), "another kind has none");
+    // Another house has its own studies.
+    let mut horde = market.clone();
+    horde.house = House::Horde;
+    assert!(e.event_study(&horde, "demo-raid").unwrap().is_none());
+}
+
+#[test]
 fn event_notes_only_for_items_on_sale() {
     let e = engine_with(Arc::new(MockClient::new()));
     e.seed_demo(NOW).unwrap();

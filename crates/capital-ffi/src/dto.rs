@@ -1530,6 +1530,8 @@ pub struct GameEventInfo {
     pub measured_down: Option<f64>,
     /// The whole market over the same days.
     pub market_change: Option<f64>,
+    /// What was measured day by day around it, in sentences.
+    pub study: Vec<String>,
 }
 
 impl From<capital_engine::events::GameEvent> for GameEventInfo {
@@ -1547,6 +1549,7 @@ impl From<capital_engine::events::GameEvent> for GameEventInfo {
             measured_up: e.measured_up,
             measured_down: e.measured_down,
             market_change: e.market_change,
+            study: e.study,
             items: e
                 .items
                 .into_iter()

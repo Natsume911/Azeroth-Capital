@@ -88,6 +88,10 @@ struct DashboardView: View {
                         if let m = Self.measured(e) {
                             Text(m).font(.caption.weight(.medium)).fixedSize(horizontal: false, vertical: true)
                         }
+                        // Day by day, by kind of item, and what the last one did.
+                        ForEach(e.study, id: \.self) { line in
+                            Text(line).font(.caption).fixedSize(horizontal: false, vertical: true)
+                        }
                         let onSale = e.items.filter { $0.itemId != nil }
                         let missing = e.items.filter { $0.itemId == nil }.map(\.name)
                         if !onSale.isEmpty {

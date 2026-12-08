@@ -23,6 +23,7 @@ mod analysis;
 pub mod battlenet;
 pub mod demand;
 mod demo;
+pub mod event_study;
 pub mod events;
 pub mod exports;
 pub mod fit;
