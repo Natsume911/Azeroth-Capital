@@ -34,10 +34,12 @@ Data reaches the app **after `/reload` or logout**: the game decides when to wri
 
 | Tab | What it shows |
 |---|---|
-| **Today** | your cycle: the plan's expected profit and the gold it spends, the gold this session made, what is left to buy, craft and post; today's bargains; what to do with your stock; the next event |
+| **Today** | your cycle: the plan's expected profit and the gold it spends, the gold this session made, what is left to buy, craft and post; today's bargains with what each earns; what to do with your stock; what to buy at one auction house and sell at another; where each profession's path to 300 stands; the next event |
 | **Market** | any item, searched by name or ID (or clicked in another tab): lowest price, market value, sales a day, a week of prices as a chart, the 24-hour and 7-day change, and what your plan, bargains and stock say about it; the market's move today (rising, falling, flat) and its most traded items |
 | **Production** | the planned crafts still to make, with their profit; the shopping list, with what is already bought; a button per profession of the plan that opens its window |
 | **Sell** | what your bags can post, at the app's price and never below its floor; undercut auctions |
+
+**Every row of Today explains and leads.** Hover a row for the sentences behind it, click it to go where it is done: a craft the bags cannot make lists the materials that are short (needed, held, and whether the rest is in the bank, on the shopping list with its ceiling or at a merchant) and leads to *Production*; *Buy* lists what is still to buy; *Sell* what to post and at what price, and leads to the *Sell* tab; a bargain shows its ceiling and the profit of reselling the lot after the cut (to a merchant: no cut); the stock advice carries the app's reason; a trade between houses says where to buy, up to which price, where to sell and what it should bring; a profession shows the next recipe of its path, or the rank to learn. A row with an item and no action of its own opens the item in *Market*.
 
 **Without the desktop app** the terminal uses what the addon knows by itself (its scan, your recipes, your bags): *Today* lists the three steps to start and where each stands, the recipes worth crafting now and what to sell from your bags and where it pays more (at auction net of the cut, or to a merchant); *Production* lists the recipes that pay; *Sell* lists the bags at today's prices; the search finds what your bags hold and what your recipes use. An item's page in *Market* also lists its cheapest price levels from your last scan.
 
@@ -184,6 +186,10 @@ Three helpers appear next to the game's windows, only when they are needed. Each
 
 The game's files do not say at which skill a trainer teaches a recipe; the trainer's window does. When you open a **profession trainer**, the addon notes every line the window lists: its name, the skill it asks, its price and the item it makes (ranks too, with the level they ask). It says so once a visit, and only when it learned something new. After the next sync the desktop app's path to 300 uses the trainer's own skill and price instead of an estimate; the *Level up* tab says it at once in the tooltip of a step whose recipe is still to learn. The window is only read: nothing is learned or bought, and its filters are left as you set them (lines a filter hides are not read). `/ac selftest` lists what has been read.
 
+## Options
+
+Every switch of the addon is on one page, with a line that says what it does: **Esc → Options → AddOns → Azeroth Capital**, the terminal's **Options** button, or `/ac options`. Tooltips, the seller's guard, the Next step panel, the auction and profession panels, the automatic scan, the alert sound, the minimap button and node recording are checkboxes; one button chooses how sure the path's shopping list is (the average, 95 or 99 times in 100), three set the terminal's size (80% to 130%), one puts the windows back in their places. A checkbox and its `/ac` command are the same switch.
+
 ## Windows
 
 Every panel of the addon is a window you can move: drag it by its title bar (or any empty part) and it stays there, also after a reload. Each panel that opens with a game window (auction house, profession, mail, merchant, bank) closes with it: when the game says the visit is over, when the game's window is no longer on screen, or when you are no longer at that NPC, whichever comes first. `/ac windows` puts every window back where it opens by default. The *Next step* panel and the terminal stay until you close them (`/ac hud`, `/ac`).
@@ -194,6 +200,7 @@ Every panel of the addon is a window you can move: drag it by its title bar (or 
 |---|---|
 | `/ac` | the terminal on/off |
 | `/ac help` | help |
+| `/ac options` | the options page |
 | `/ac windows` | puts every window you moved back in its place |
 | `/ac level average` · `95` · `99` | how sure the path's shopping list is to be enough for each stretch: the average number of crafts, or what is enough 95 (the default) or 99 times in 100 |
 | `/ac sync` | save and reload to exchange data with the app: once to send, once more (the addon says when) to receive |

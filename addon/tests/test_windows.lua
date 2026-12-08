@@ -147,5 +147,55 @@ mock.fire("MAIL_CLOSED")
 local status = table.concat(W.Status(), " | ")
 check(has(status, "mail: closed") and has(status, "craft: closed") and has(status, "auction: closed"), "the self-test says where each panel is: " .. status)
 
+-- ------------------------------------------------------------ options
+-- The options page: each switch is its slash command, read and flipped
+-- from one place.
+do
+	local O = ns.Options
+	check(O ~= nil and AzerothCapitalOptions ~= nil, "the options page is built at login")
+	local s = AzerothCapitalDB.settings
+	-- Every switch reads what its command sets, and flips both ways.
+	for _, it in ipairs(O.ITEMS) do
+		local before = O.State(it.key)
+		local after = O.Toggle(it.key)
+		check(after == not before and O.State(it.key) == after, it.key .. ": the switch flips")
+		check(O.Toggle(it.key) == before, it.key .. ": and flips back")
+	end
+	check(O.State("tooltip") == (s.tooltip == true) and O.State("sound") == (s.alertSound ~= false) and O.State("autoscan") == (s.autoScan ~= false), "a switch reads the same setting its command writes")
+	s.autoScan = true
+	ns.Command("autoscan")
+	check(O.State("autoscan") == false, "a command typed in chat changes the page too")
+	check(O.State("nothing") == false and O.Toggle("nothing") == false, "an unknown switch does nothing")
+	-- The path's shopping list: a click moves to the next choice.
+	s.levelSure = nil
+	check(has(O.SureText(), "95"), "sure 95 times in 100 by default: " .. O.SureText())
+	check(O.CycleSure() == 0.99 and has(O.SureText(), "99"), "then 99")
+	check(O.CycleSure() == 0 and has(O.SureText(), "medie"), "then the averages: " .. O.SureText())
+	check(O.CycleSure() == 0.95, "and round again")
+	-- The terminal's size, within 80 % and 130 %.
+	check(O.Scale() == 1 and O.SetScale(1.2) == 1.2 and s.terminalScale == 1.2, "the terminal's size is a setting")
+	check(O.SetScale(5) == 1.3 and O.SetScale(0.1) == 0.8 and O.SetScale("x") == 1, "kept within reason")
+	s.terminalScale = 7
+	check(O.Scale() == 1.3, "a setting out of range is read within it")
+	s.terminalScale = nil
+	-- Without the game's options list the page opens as a window of its own.
+	check(O.Open() == "window" and AzerothCapitalOptions:IsShown(), "/ac options opens the page")
+	AzerothCapitalOptions:Hide()
+	mock.printed = {}
+	ns.Command("options")
+	check(AzerothCapitalOptions:IsShown(), "by command too")
+	-- In the game's options list when the client has one.
+	local opened
+	Settings = {
+		RegisterCanvasLayoutCategory = function(frame, name) return { GetID = function() return 42 end, name = name } end,
+		RegisterAddOnCategory = function() end,
+		OpenToCategory = function(id) opened = id end,
+	}
+	O.category = Settings.RegisterCanvasLayoutCategory(AzerothCapitalOptions, "Azeroth Capital")
+	check(O.Open() == "settings" and opened == 42, "where the game lists AddOns, the page opens there")
+	Settings, O.category = nil, nil
+	check(#ns.MissingFiles() == 0, "every file loaded, the options' included")
+end
+
 io.write(string.format("window tests: %d passed, %d failed\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

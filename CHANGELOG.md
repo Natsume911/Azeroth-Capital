@@ -3,6 +3,16 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## 0.5.1
+
+### Addon
+- **A terminal that explains and leads.** Every row of *Today* now says why on hover and takes you where it is done on a click. A planned craft the bags cannot make says **which materials are short**, how many you hold and where the rest is (in the bank, on the shopping list with its price ceiling, at a merchant). *Buy* lists what is still to buy with each ceiling, *Sell* what to post and at what price; the plan's profit says what it is made of.
+- **Bargains say what they earn**: beside the price ceiling, the profit of buying the lot and selling it again (after the house's cut, or to a merchant with none), with the sum on hover.
+- **The stock advice says why**: the app's sentence for each item (what to craft with it, where it sells) on hover.
+- **Between auction houses, in the terminal**: what the app says to buy at one house and sell at another, with where to buy, the expected profit and the whole trade in sentences.
+- **Professions: to 300**: where each profession's path stands (your skill, the next recipe or the rank to learn, the crafts and the cost left), with the path's status on hover; *Production* has a button that opens each of those professions too.
+- **An options page.** Every switch of the addon with what it does, in the game's own options (Esc → Options → AddOns → Azeroth Capital), from the terminal's **Options** button or with `/ac options`: tooltips, seller's guard, Next step panel, auction and profession panels, automatic scan, alert sound, minimap button, node recording; how sure the path's shopping list is; the terminal's size (80% to 130%); windows back in their places. A switch and its `/ac` command are the same thing.
+
 ## 0.5.0
 
 ### Cross-market: the three auction houses compared

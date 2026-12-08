@@ -1,7 +1,10 @@
 -- Azeroth Capital — the terminal: one window in the game with what the app
 -- worked out, so nothing needs the desktop while playing.
 --   Today: the cycle (buy, craft, sell) with the expected profit, the best
---          bargains, what to do with your stock, the next event;
+--          bargains with what they earn, what to do with your stock, what
+--          to carry between auction houses, where each profession's path
+--          stands, the next event. Every row says why on hover and leads
+--          to where it is done on a click;
 --   Market: any item (search by name or ID): prices, sales a day, a week of
 --          prices as a chart, and what your plan says about it; the market's
 --          move today and its most traded items;
@@ -24,8 +27,8 @@ local WHITE8 = "Interface\\Buttons\\WHITE8X8"
 -- does on the current engine; a plain frame with a texture otherwise).
 local BACKDROP = BackdropTemplateMixin and "BackdropTemplate" or nil
 local GREEN, RED, GREY = "|cff3fbf7f", "|cffe0604a", "|cff9d9d9d"
+local GOLD_TEXT = "|cffd9b866"
 local W, H = 780, 500
-local ROWS = 12
 
 local function positive(v)
 	return type(v) == "number" and v == v and v > 0 and v < 1e15
@@ -35,6 +38,13 @@ local function money(v)
 	if type(v) ~= "number" then return "—" end
 	if v < 0 then return "-" .. ns.Money(-v) end
 	return ns.Money(v)
+end
+
+-- A gain or a cost at a glance: from one gold up the coppers are dropped.
+local function short(v)
+	if type(v) ~= "number" then return "—" end
+	if math.abs(v) >= 10000 then v = (v < 0 and -1 or 1) * math.floor(math.abs(v) / 100) * 100 end
+	return money(v)
 end
 
 local function pct(v)
@@ -131,7 +141,7 @@ function T.Cycle()
 	for _, line in ipairs(lists.crafts or {}) do
 		local left = math.max(0, (tonumber(line.n) or 0) - (ns.CraftQueue and ns.CraftQueue.Done(line.spell) or 0))
 		if left > 0 then
-			c.crafts[#c.crafts + 1] = { name = ns.Plain(line.name or ""), n = left, profit = tonumber(line.profit) or 0,
+			c.crafts[#c.crafts + 1] = { name = ns.Plain(line.name or ""), n = left, profit = tonumber(line.profit) or 0, spell = line.spell,
 				ready = ns.CraftQueue and ns.CraftQueue.Craftable(line.spell) or 0 }
 		end
 	end
@@ -143,6 +153,226 @@ function T.Cycle()
 	local plan = type(lists.plan) == "table" and lists.plan or {}
 	c.profit, c.cash = tonumber(plan.profit), tonumber(plan.cash)
 	return c
+end
+
+-- What `crafts` crafts of a recipe still lack in the bags: for each reagent
+-- that is short, how many are needed and held, how many the bank has, and
+-- whether the plan buys it (with the most to pay) or a merchant sells it.
+function T.Missing(spell, crafts, names)
+	local sch = ns.db and ns.db.schematics and ns.db.schematics[spell]
+	local out = {}
+	if not (sch and type(sch.r) == "table") then return out end
+	local count = C_Item and C_Item.GetItemCount
+	local shop = {}
+	for _, l in ipairs(ns.Lists().shopping or {}) do shop[l.i] = l end
+	for _, r in ipairs(sch.r) do
+		local id, need = r[1], (tonumber(r[2]) or 0) * (tonumber(crafts) or 1)
+		local bags = count and count(id, false) or 0
+		if id and need > bags then
+			local all = count and count(id, true) or bags
+			local l = shop[id]
+			out[#out + 1] = { i = id, name = T.Name(id, names), need = need, have = bags, bank = math.max(0, (tonumber(all) or bags) - bags),
+				buy = l and not l.vendor and tonumber(l.max) or nil, vendor = l and l.vendor and true or false }
+		end
+	end
+	return out
+end
+
+local HOUSES = { alliance = { "Alleanza", "Alliance" }, horde = { "Orda", "Horde" }, neutral = { "Blackwater", "Blackwater" } }
+local function house(h)
+	local n = HOUSES[h]
+	return n and ns.T(n[1], n[2]) or tostring(h)
+end
+
+-- The cut of the house the app's prices are of.
+local function exportedCut()
+	local d = ns.AppData()
+	return (d and type(d.market) == "string" and d.market:match("neutral$")) and 0.15 or 0.05
+end
+
+-- The lines of the Today tab. Each is { left, right, item, tip, click }:
+-- `tip` the sentences shown on hover (the first is the title), `click` what
+-- a click does (without one, a row with an item opens it in Market).
+
+local function toProduction() T.Select("production") end
+local function toSell() T.Select("sell") end
+
+function T.CycleLines()
+	local c = T.Cycle()
+	local lists = ns.Lists()
+	local bought = (ns.Queue and ns.Queue.Ledger and ns.Queue.Ledger().bought) or {}
+	local lines = {}
+	if c.profit then
+		lines[#lines + 1] = { ns.T("Guadagno atteso del piano", "The plan's expected profit"), GREEN .. money(c.profit) .. "|r", nil, {
+			ns.T("Guadagno atteso del piano", "The plan's expected profit"),
+			ns.T("Quello che l'app si aspetta dai craft del piano ai prezzi del suo ultimo aggiornamento: vendita dopo il taglio dell'asta, meno i materiali. Solo ricette che questo personaggio conosce, in quantità che l'asta assorbe.",
+				"What the app expects from the plan's crafts at the prices of its last update: the sale after the house's cut, less the materials. Only recipes this character knows, in quantities the house takes."),
+			ns.T("Clic: i craft uno per uno.", "Click: the crafts one by one."),
+		}, toProduction }
+	end
+	if c.cash then lines[#lines + 1] = { ns.T("Oro da spendere", "Gold to spend"), money(c.cash) } end
+	local gold = ns.Session and ns.Session.SessionGold and ns.Session.SessionGold()
+	if gold then lines[#lines + 1] = { ns.T("Oro in questa sessione", "Gold this session"), gold } end
+	-- 1. Buy: what is still to buy, and where.
+	local buyTip, merchantTip = { ns.T("Da comprare all'asta", "To buy at the auction house") }, { ns.T("Da comprare dal mercante", "To buy from a merchant") }
+	for _, l in ipairs(lists.shopping or {}) do
+		local need = positive(l.n) and l.n - (bought[l.i] or 0) or 0
+		if need > 0 then
+			if l.vendor then
+				if #merchantTip < 9 then merchantTip[#merchantTip + 1] = string.format("%d× %s", need, ns.Plain(l.name or "")) end
+			elseif positive(l.max) and #buyTip < 9 then
+				buyTip[#buyTip + 1] = string.format("%d× %s  ≤ %s", need, ns.Plain(l.name or ""), money(l.max))
+			end
+		end
+	end
+	buyTip[#buyTip + 1] = ns.T("All'asta la scheda Compra li cerca e li compra entro il prezzo massimo, un clic per acquisto.", "At the auction house the Buy tab searches and buys them within the price ceiling, one click per purchase.")
+	lines[#lines + 1] = { "1. " .. string.format(ns.T("Compra %d materiali all'asta", "Buy %d materials at auction"), c.buy), c.buy > 0 and ("≤ " .. money(c.cost)) or GREEN .. ns.T("fatto", "done") .. "|r", nil, c.buy > 0 and buyTip or nil, toProduction }
+	if c.merchant > 0 then
+		merchantTip[#merchantTip + 1] = ns.T("Dal mercante un clic li compra tutti.", "At the merchant one click buys them all.")
+		lines[#lines + 1] = { "   " .. string.format(ns.T("%d dal mercante", "%d from a merchant"), c.merchant), "", nil, merchantTip, toProduction }
+	end
+	-- 2. Craft: how many the bags allow, or what is missing and where it is.
+	lines[#lines + 1] = { "2. " .. string.format(ns.T("Crea: %d ricette", "Craft: %d recipes"), #c.crafts), #c.crafts == 0 and GREEN .. ns.T("fatto", "done") .. "|r" or "", nil, nil, toProduction }
+	local names
+	for i = 1, math.min(4, #c.crafts) do
+		local k = c.crafts[i]
+		local right, tip
+		if k.ready >= k.n then
+			right = GREEN .. string.format(ns.T("%d pronti", "%d ready"), k.ready) .. "|r"
+			tip = { k.name, ns.T("Hai i materiali nelle borse per tutti. Apri la professione: un clic per infornata.", "Your bags hold the materials for all of them. Open the profession: one click per batch.") }
+		else
+			names = names or knownNames()
+			local missing = T.Missing(k.spell, k.n, names)
+			right = k.ready > 0 and string.format(ns.T("%d pronti", "%d ready"), k.ready)
+				or GREY .. (#missing > 0 and string.format(ns.T("mancano %d materiali", "%d materials short"), #missing) or ns.T("mancano materiali", "materials short")) .. "|r"
+			tip = { string.format("%d× %s", k.n, k.name) }
+			for _, m in ipairs(missing) do
+				if #tip < 8 then
+					local where
+					if m.bank >= m.need - m.have then where = string.format(ns.T("in banca (%d)", "in the bank (%d)"), m.bank)
+					elseif m.buy then where = string.format(ns.T("nella lista d'acquisto, ≤ %s", "on the shopping list, ≤ %s"), money(m.buy))
+					elseif m.vendor then where = ns.T("dal mercante", "from a merchant")
+					else where = ns.T("non nella lista: sincronizza per un piano nuovo", "not on the list: sync for a new plan") end
+					tip[#tip + 1] = string.format(ns.T("%s: ne servono %d, nelle borse %d (%s)", "%s: %d needed, %d in your bags (%s)"), m.name, m.need, m.have, where)
+				end
+			end
+			if #missing == 0 then tip[#tip + 1] = ns.T("Apri la professione una volta: da lì l'addon legge i materiali di questa ricetta.", "Open the profession once: the addon reads this recipe's materials from there.") end
+		end
+		tip[#tip + 1] = ns.T("Clic: Produzione, con i pulsanti che aprono la professione.", "Click: Production, with the buttons that open the profession.")
+		lines[#lines + 1] = { string.format("   %d× %s", k.n, k.name), right, nil, tip, toProduction }
+	end
+	-- 3. Sell: what the bags hold of the plan, and at what price.
+	local sellTip = { ns.T("Da mettere all'asta", "To post") }
+	for _, l in ipairs(lists.posts or {}) do
+		local n = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(l.i, false)) or 0
+		if n > 0 and #sellTip < 9 then
+			sellTip[#sellTip + 1] = string.format(ns.T("%d× %s a %s (mai sotto %s)", "%d× %s at %s (never below %s)"), math.min(n, tonumber(l.n) or n), ns.Plain(l.name or ""), money(l.normal), money(l.min))
+		end
+	end
+	sellTip[#sellTip + 1] = ns.T("All'asta la scheda Vendi li pubblica al prezzo giusto, un clic per oggetto.", "At the auction house the Sell tab posts them at the right price, one click per item.")
+	lines[#lines + 1] = { "3. " .. string.format(ns.T("Vendi: %d oggetti nelle borse", "Sell: %d items in your bags"), c.posts), "", nil, c.posts > 0 and sellTip or nil, toSell }
+	return lines
+end
+
+-- The app's bargains with what each earns: bought within its ceiling and
+-- sold again at the auction house (after the cut) or to a merchant.
+function T.DealLines(limit)
+	local out = {}
+	local cut = exportedCut()
+	for _, l in ipairs((data() or {}).deals or {}) do
+		if #out >= (limit or 5) then break end
+		local n, max, sell = tonumber(l.n) or 0, tonumber(l.max) or 0, tonumber(l.sell) or 0
+		local net = l.vendor and sell or math.floor(sell * (1 - cut))
+		local gain = (net - max) * n
+		local name = ns.Plain(l.name or "")
+		local right = "≤ " .. money(max) .. (gain > 0 and ("  " .. GREEN .. "+" .. short(gain) .. "|r") or "")
+		local tip = { name, string.format(ns.T("Compra fino a %d, a non più di %s l'uno.", "Buy up to %d, at no more than %s each."), n, money(max)) }
+		if l.vendor then
+			tip[#tip + 1] = string.format(ns.T("Rivendi a un mercante qualsiasi a %s l'uno: guadagno sicuro, senza taglio.", "Sell to any merchant at %s each: a sure profit, with no cut."), money(sell))
+		else
+			tip[#tip + 1] = string.format(ns.T("Rimetti all'asta a %s: dopo il taglio del %d%% restano %s l'uno.", "List again at %s: after the %d%% cut %s each is left."), money(sell), math.floor(cut * 100 + 0.5), money(net))
+		end
+		if gain > 0 then
+			tip[#tip + 1] = string.format(ns.T("Almeno +%s comprandoli tutti al prezzo massimo; di più se costano meno.", "At least +%s buying them all at the ceiling; more if they cost less."), money(gain))
+		end
+		tip[#tip + 1] = ns.T("All'asta sono nella scheda Compra. Clic: prezzi e storico.", "At the auction house they are on the Buy tab. Click: prices and history.")
+		out[#out + 1] = { string.format("%d× %s", n, name), right, l.i, tip }
+	end
+	return out
+end
+
+-- The app's advice on what the characters hold, with its sentence.
+function T.StockAdvice(limit)
+	local out = {}
+	local words = { craft = ns.T("crea", "craft"), sell = ns.T("vendi", "sell"), vendor = ns.T("al mercante", "to vendor"), keep = ns.T("tieni", "keep") }
+	for _, l in ipairs(term().stock or {}) do
+		if #out >= (limit or 5) then break end
+		local name = ns.Plain(l.name or "")
+		local tip = { string.format("%d× %s", l.n or 0, name) }
+		if type(l.text) == "string" and l.text ~= "" then tip[#tip + 1] = ns.Plain(l.text) end
+		tip[#tip + 1] = ns.T("Clic: prezzi e storico dell'oggetto.", "Click: the item's prices and history.")
+		out[#out + 1] = { string.format("%d× %s", l.n or 0, name), (words[l.action] or "") .. " · " .. short(tonumber(l.value)), l.i, tip }
+	end
+	return out
+end
+
+-- What the app says to buy at one auction house and sell at another.
+function T.CarryLines(limit)
+	local out = {}
+	local lists = ns.Lists()
+	for _, l in ipairs(type(lists.carry) == "table" and lists.carry or {}) do
+		if #out >= (limit or 4) then break end
+		local n, max, sell, gain = tonumber(l.n) or 0, tonumber(l.max) or 0, tonumber(l.sell) or 0, tonumber(l.p) or 0
+		local name = ns.Plain(l.name or "")
+		local days = tonumber(l.d)
+		local tip = {
+			name,
+			string.format(ns.T("Compra a %s fino a %d, a non più di %s l'uno.", "Buy at %s up to %d, at no more than %s each."), house(l.at), n, money(max)),
+			string.format(ns.T("Vendi alla casa %s a %s.", "Sell at the %s house at %s."), house(l.to), money(sell)),
+			string.format(ns.T("Guadagno atteso +%s dopo taglio e depositi%s.", "Expected profit +%s after the cut and deposits%s."), money(gain),
+				days and string.format(ns.T(", in circa %s", ", in about %s"), days < 1.5 and ns.T("un giorno", "a day") or string.format(ns.T("%d giorni", "%d days"), math.floor(days + 0.5))) or ""),
+			string.format(ns.T("All'asta di %s la scheda Compra li elenca con il prezzo massimo.", "At the %s auction house the Buy tab lists them with the price ceiling."), house(l.at)),
+		}
+		out[#out + 1] = { string.format("%d× %s", n, name), house(l.at) .. "  " .. GREEN .. "+" .. short(gain) .. "|r", l.i, tip }
+	end
+	return out
+end
+
+-- Where each profession's path to 300 stands: the next step and what is
+-- left of it, from the skill the game last reported.
+function T.PathLines(limit)
+	local L, c = ns.Leveling, ns.Char and ns.Char()
+	local out = {}
+	if not (L and type(c) == "table" and type(c.professions) == "table") then return out end
+	for _, p in ipairs(c.professions) do
+		local path, slug = L.Path(p.name)
+		if path and #out < (limit or 3) then
+			local skill, max = tonumber(p.rank) or 0, tonumber(p.max) or 0
+			local rows = L.Rows(path, skill, max)
+			local crafts, net = L.Remaining(rows)
+			local first = rows[1]
+			local left, right = string.format("%s %d", tostring(p.name), skill), ""
+			local tip = { string.format("%s %d → %d", tostring(p.name), skill, tonumber(path.to) or skill), L.Status(path, rows, skill, max) }
+			if not first then
+				right = skill >= (tonumber(path.target) or 300) and GREEN .. ns.T("arrivato", "there") .. "|r" or GREY .. ns.T("sincronizza", "sync") .. "|r"
+			else
+				local row = first
+				if first.kind == "r" and first.due then
+					left = left .. " · " .. GOLD_TEXT .. ns.T("impara ", "learn ") .. tostring(first.step.n) .. "|r"
+				else
+					if first.kind ~= "c" then row = rows[2] or first end
+					left = left .. " · " .. tostring(row.step.n)
+				end
+				right = string.format("×%d · %s", crafts, net <= 0 and GREEN .. ns.T("si ripaga", "pays") .. "|r" or short(math.floor(net + 0.5)))
+				for i, line in ipairs(L.Explain(row, skill, slug)) do
+					if i <= 5 then tip[#tip + 1] = line end
+				end
+			end
+			tip[#tip + 1] = ns.T("Apri la professione: la scheda Level up ha tutto il percorso e manda la spesa all'asta.", "Open the profession: the Level up tab has the whole path and sends the shopping to the auction house.")
+			out[#out + 1] = { left, right, nil, tip, toProduction }
+		end
+	end
+	return out
 end
 
 -- What the bags hold that can be sold, from the addon's own prices: at the
@@ -314,7 +544,8 @@ end
 -- A section of clickable rows: a gold title over a hairline, then rows with
 -- the item's icon, a left and a right text; hovering shows the game's own
 -- tooltip (with this addon's prices), clicking opens the item in Market.
-local function column(parent, title, x, y, width, rows)
+local function column(parent, title, x, y, width, rows, rightWidth)
+	rightWidth = rightWidth or 108
 	local col = { rows = {} }
 	col.title = text(parent, "GameFontNormalSmall", width)
 	col.title:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
@@ -331,13 +562,24 @@ local function column(parent, title, x, y, width, rows)
 		b.icon = b:CreateTexture(nil, "ARTWORK")
 		b.icon:SetSize(16, 16)
 		b.icon:SetPoint("LEFT", b, "LEFT", 2, 0)
-		b.left = text(b, "GameFontHighlightSmall", width - 132)
+		b.left = text(b, "GameFontHighlightSmall", width - rightWidth - 24)
 		b.left:SetPoint("LEFT", b, "LEFT", 22, 0)
-		b.right = text(b, "GameFontHighlightSmall", 108, "RIGHT")
+		b.right = text(b, "GameFontHighlightSmall", rightWidth, "RIGHT")
 		b.right:SetPoint("RIGHT", b, "RIGHT", -2, 0)
-		b:SetScript("OnClick", function(self) if self.item then ns.Safe(T.ShowItem, self.item) end end)
+		-- A row's own action, else its item in the Market tab.
+		b:SetScript("OnClick", function(self)
+			if self.click then ns.Safe(self.click) elseif self.item then ns.Safe(T.ShowItem, self.item) end
+		end)
+		-- A row's own sentences, else the game's tooltip of its item.
 		b:SetScript("OnEnter", function(self)
-			if self.item and GameTooltip and GameTooltip.SetItemByID then
+			if not GameTooltip then return end
+			if type(self.tip) == "table" and self.tip[1] then
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				for i, line in ipairs(self.tip) do
+					if i == 1 then GameTooltip:AddLine(tostring(line), GOLD[1], GOLD[2], GOLD[3]) else GameTooltip:AddLine(tostring(line), 1, 1, 1, true) end
+				end
+				GameTooltip:Show()
+			elseif self.item and GameTooltip.SetItemByID then
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 				GameTooltip:SetItemByID(self.item)
 				GameTooltip:Show()
@@ -353,14 +595,15 @@ local function column(parent, title, x, y, width, rows)
 			if l then
 				b.left:SetText(l[1] or "")
 				b.right:SetText(l[2] or "")
-				b.item = l[3]
+				-- (false, not nil: a field left unset is never read as set)
+				b.item, b.tip, b.click = l[3] or false, l[4] or false, l[5] or false
 				local icon = iconOf(l[3])
 				if icon then b.icon:SetTexture(icon) b.icon:Show() else b.icon:Hide() end
 				b:Show()
 			elseif r == 1 and empty then
 				b.left:SetText(GREY .. empty .. "|r")
 				b.right:SetText("")
-				b.item = nil
+				b.item, b.tip, b.click = false, false, false
 				b.icon:Hide()
 				b:Show()
 			else
@@ -374,11 +617,15 @@ end
 -- -------------------------------------------------------------------- tabs
 
 local function buildToday(p)
-	p.cycle = column(p, ns.T("Il tuo giro", "Your cycle"), 16, -8, 340, ROWS)
-	p.deals = column(p, ns.T("Occasioni di oggi", "Today's bargains"), 384, -8, 340, 5)
-	p.stock = column(p, ns.T("Le tue scorte", "Your stock"), 384, -138, 340, 6)
+	-- Left: the cycle, then what to carry between auction houses. Right:
+	-- bargains, stock, the professions' paths, the next event.
+	p.cycle = column(p, ns.T("Il tuo giro", "Your cycle"), 16, -8, 340, 11, 120)
+	p.carry = column(p, ns.T("Tra le case d'asta", "Between auction houses"), 16, -262, 340, 4, 140)
+	p.deals = column(p, ns.T("Occasioni di oggi", "Today's bargains"), 384, -8, 340, 5, 140)
+	p.stock = column(p, ns.T("Le tue scorte", "Your stock"), 384, -138, 340, 5, 118)
+	p.paths = column(p, ns.T("Professioni: verso 300", "Professions: to 300"), 384, -268, 340, 3, 118)
 	p.event = text(p, "GameFontHighlightSmall", 340)
-	p.event:SetPoint("TOPLEFT", p, "TOPLEFT", 384, -290)
+	p.event:SetPoint("TOPLEFT", p, "TOPLEFT", 384, -354)
 	if p.event.SetWordWrap then p.event:SetWordWrap(true) end
 end
 
@@ -401,7 +648,16 @@ local function fillTodayAlone(p)
 	p.deals:SetTitle(ns.T("Da creare con profitto", "Worth crafting"))
 	p.deals:Fill(recipeLines(5), scan and ns.T("Apri una professione per vedere le ricette.", "Open a profession to see the recipes.") or ns.T("Servono i prezzi: apri la casa d'aste.", "Prices needed: open the auction house."))
 	p.stock:SetTitle(ns.T("Da vendere dalle borse", "To sell from your bags"))
-	p.stock:Fill(stockLines(6), scan and ns.T("Niente di valore nelle borse.", "Nothing of value in your bags.") or ns.T("Servono i prezzi: apri la casa d'aste.", "Prices needed: open the auction house."))
+	p.stock:Fill(stockLines(5), scan and ns.T("Niente di valore nelle borse.", "Nothing of value in your bags.") or ns.T("Servono i prezzi: apri la casa d'aste.", "Prices needed: open the auction house."))
+	p.carry:Fill({}, ns.T("Con l'app: cosa comprare in una casa e vendere nell'altra.", "With the app: what to buy at one house and sell at another."))
+	-- The professions as the game last reported them.
+	local profs = {}
+	local c = ns.Char and ns.Char()
+	for _, pr in ipairs(type(c) == "table" and type(c.professions) == "table" and c.professions or {}) do
+		if #profs < 3 then profs[#profs + 1] = { string.format("%s %d / %d", tostring(pr.name), tonumber(pr.rank) or 0, tonumber(pr.max) or 0), "" } end
+	end
+	p.paths:SetTitle(ns.T("Professioni", "Professions"))
+	p.paths:Fill(profs, ns.T("Apri una professione: Level up dice come salire spendendo meno.", "Open a profession: Level up says how to rise for less."))
 	p.event:SetText("")
 end
 
@@ -410,37 +666,12 @@ local function fillToday(p)
 	p.cycle:SetTitle(ns.T("Il tuo giro", "Your cycle"))
 	p.deals:SetTitle(ns.T("Occasioni di oggi", "Today's bargains"))
 	p.stock:SetTitle(ns.T("Le tue scorte", "Your stock"))
-	local c = T.Cycle()
-	local lines = {}
-	if c.profit then lines[#lines + 1] = { ns.T("Guadagno atteso del piano", "The plan's expected profit"), GREEN .. money(c.profit) .. "|r" } end
-	if c.cash then lines[#lines + 1] = { ns.T("Oro da spendere", "Gold to spend"), money(c.cash) } end
-	local gold = ns.Session and ns.Session.SessionGold and ns.Session.SessionGold()
-	if gold then lines[#lines + 1] = { ns.T("Oro in questa sessione", "Gold this session"), gold } end
-	lines[#lines + 1] = { "1. " .. string.format(ns.T("Compra %d materiali all'asta", "Buy %d materials at auction"), c.buy), c.buy > 0 and ("≤ " .. money(c.cost)) or GREEN .. ns.T("fatto", "done") .. "|r" }
-	if c.merchant > 0 then lines[#lines + 1] = { "   " .. string.format(ns.T("%d dal mercante", "%d from a merchant"), c.merchant), "" } end
-	lines[#lines + 1] = { "2. " .. string.format(ns.T("Crea: %d ricette", "Craft: %d recipes"), #c.crafts), #c.crafts == 0 and GREEN .. ns.T("fatto", "done") .. "|r" or "" }
-	for i = 1, math.min(4, #c.crafts) do
-		local k = c.crafts[i]
-		lines[#lines + 1] = { string.format("   %d× %s", k.n, k.name), k.ready > 0 and string.format(ns.T("%d pronti", "%d ready"), k.ready) or GREY .. ns.T("mancano reagenti", "reagents missing") .. "|r" }
-	end
-	lines[#lines + 1] = { "3. " .. string.format(ns.T("Vendi: %d oggetti nelle borse", "Sell: %d items in your bags"), c.posts), "" }
-	p.cycle:Fill(lines)
-
-	local deals = {}
-	for _, l in ipairs((data() or {}).deals or {}) do
-		if #deals >= 5 then break end
-		deals[#deals + 1] = { string.format("%d× %s", l.n or 0, ns.Plain(l.name or "")), "≤ " .. money(l.max), l.i }
-	end
-	p.deals:Fill(deals, ns.T("Nessuna occasione sicura adesso.", "No safe bargain right now."))
-
-	local stock = {}
-	local words = { craft = ns.T("crea", "craft"), sell = ns.T("vendi", "sell"), vendor = ns.T("al mercante", "to vendor") }
-	for _, l in ipairs(term().stock or {}) do
-		if #stock >= 6 then break end
-		stock[#stock + 1] = { string.format("%d× %s", l.n or 0, ns.Plain(l.name or "")), (words[l.action] or "") .. " · " .. money(l.value), l.i }
-	end
-	p.stock:Fill(stock, ns.T("Niente da fare con le tue scorte.", "Nothing to do with your stock."))
-
+	p.paths:SetTitle(ns.T("Professioni: verso 300", "Professions: to 300"))
+	p.cycle:Fill(T.CycleLines())
+	p.deals:Fill(T.DealLines(5), ns.T("Nessuna occasione sicura adesso.", "No safe bargain right now."))
+	p.stock:Fill(T.StockAdvice(5), ns.T("Niente da fare con le tue scorte.", "Nothing to do with your stock."))
+	p.carry:Fill(T.CarryLines(4), ns.T("Ora nessuno scambio tra le case vale il viaggio.", "Right now no trade between the houses is worth the trip."))
+	p.paths:Fill(T.PathLines(3), ns.T("Nessun percorso: l'app lo calcola per le professioni non ancora a 300.", "No path: the app works one out for professions not yet at 300."))
 	local soon = ns.NextEvent and ns.NextEvent()
 	p.event:SetText(soon and (ns.T("Prossimo evento: ", "Next event: ") .. soon) or "")
 end
@@ -616,6 +847,14 @@ function T.Professions()
 	table.sort(order, function(a, b) if count[a] ~= count[b] then return count[a] > count[b] end return a < b end)
 	local out = {}
 	for _, prof in ipairs(order) do out[#out + 1] = { name = prof, crafts = count[prof] } end
+	-- Then the professions with a path to 300 and nothing planned.
+	local c = ns.Char and ns.Char()
+	for _, p in ipairs(type(c) == "table" and type(c.professions) == "table" and c.professions or {}) do
+		if type(p.name) == "string" and not count[p.name] and ns.Leveling and ns.Leveling.Path(p.name) then
+			count[p.name] = 0
+			out[#out + 1] = { name = p.name, crafts = 0, path = true }
+		end
+	end
 	return out
 end
 
@@ -649,7 +888,7 @@ local function fillProduction(p)
 			local prof = profs[i]
 			if prof then
 				b:SetAttribute("spell", prof.name)
-				b:SetText(string.format(ns.T("Apri %s (%d)", "Open %s (%d)"), prof.name, prof.crafts))
+				b:SetText(prof.crafts > 0 and string.format(ns.T("Apri %s (%d)", "Open %s (%d)"), prof.name, prof.crafts) or string.format(ns.T("Apri %s", "Open %s"), prof.name))
 				b:Show()
 			else
 				b:Hide()
@@ -759,6 +998,12 @@ local function build()
 	f.market:SetPoint("TOPRIGHT", f, "TOPRIGHT", -36, -14)
 	local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
 	close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 2, 2)
+	-- The options page, one click away.
+	f.options = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	f.options:SetSize(96, 20)
+	f.options:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, -38)
+	f.options:SetText(ns.T("Opzioni", "Options"))
+	f.options:SetScript("OnClick", function() if ns.Options then ns.Safe(ns.Options.Open) end end)
 	f.tabs, T.panes = {}, {}
 	for i, tab in ipairs(TABS) do
 		local b = tabButton(f, ns.T(tab.label[1], tab.label[2]), 14 + (i - 1) * 122)
@@ -789,7 +1034,16 @@ local function build()
 	end)
 	f.sync:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	T.frame = f
+	T.ApplyScale()
 	return f
+end
+
+-- The size chosen in the options (80 % to 130 %).
+function T.ApplyScale()
+	local f = T.frame
+	if not (f and f.SetScale) then return end
+	local v = tonumber(ns.db and ns.db.settings.terminalScale) or 1
+	f:SetScale(math.max(0.8, math.min(1.3, v)))
 end
 
 -- "Data from the app: 3 h ago · eu/normal/alliance · Data by Umbral Market"

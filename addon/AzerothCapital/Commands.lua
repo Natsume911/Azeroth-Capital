@@ -8,6 +8,7 @@ local function help()
 	ns.Print(ns.T("comandi:", "commands:"))
 	print("  /ac — " .. ns.T("apre o chiude il terminale (Oggi, Mercato, Produzione, Vendi)", "opens or closes the terminal (Today, Market, Production, Sell)"))
 	print("  /ac help — " .. ns.T("questo elenco", "this list"))
+	print("  /ac options — " .. ns.T("la pagina delle opzioni: ogni interruttore con la sua spiegazione", "the options page: every switch with what it does"))
 	print("  /ac sync — " .. ns.T("salva e ricarica per scambiare i dati con l'app (due volte: manda, poi riceve)", "save and reload to exchange data with the app (twice: send, then receive)"))
 	print("  /ac scan — " .. ns.T("scansione completa della casa d'aste (all'asta, una ogni 15 min)", "full auction house scan (at the auction house, one every 15 min)"))
 	print("  /ac autoscan — " .. ns.T("scansione automatica all'apertura dell'asta on/off", "automatic scan when opening the auction house on/off"))
@@ -173,6 +174,10 @@ local function handler(msg)
 		ns.db.settings.levelSure = sure
 		ns.Print(sure == 0 and ns.T("Spesa del percorso: le creazioni medie (bastano poco più di una volta su due nei tratti non arancioni).", "Path shopping: the average crafts (enough little more than one time in two on stretches that are not orange).")
 			or string.format(ns.T("Spesa del percorso: quantità per riuscire %d volte su 100 in ogni tratto. /ac level media, 95 o 99.", "Path shopping: quantities to succeed %d times in 100 on every stretch. /ac level average, 95 or 99."), math.floor(sure * 100 + 0.5)))
+	elseif cmd == "options" or cmd == "opzioni" or cmd == "config" then
+		if ns.Options and ns.Options.Open() == "none" then
+			ns.Print(ns.T("Le opzioni sono in Esc → Opzioni → AddOns → Azeroth Capital.", "The options are in Esc → Options → AddOns → Azeroth Capital."))
+		end
 	elseif cmd == "windows" then
 		ns.Windows.Reset()
 		ns.Print(ns.T("Finestre rimesse al loro posto. Ogni pannello si trascina dalla barra del titolo e resta dove lo lasci.", "Windows back in their places. Every panel drags by its title bar and stays where you leave it."))

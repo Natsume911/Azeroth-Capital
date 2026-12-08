@@ -80,6 +80,8 @@ pub struct DealLine {
     pub max_unit: i64,
     /// Expected resale unit price.
     pub sell_unit: i64,
+    /// Resold to a merchant (a sure price, no cut) rather than at auction.
+    pub vendor: bool,
 }
 
 /// Goods to buy at one house and sell at another: a trade between houses
@@ -365,7 +367,16 @@ pub fn render(p: &AddonPayload) -> String {
     }
     s.push_str("\t},\n\tdeals = {\n");
     for d in &p.deals {
-        let _ = writeln!(s, "\t\t{{ i = {}, n = {}, max = {}, sell = {}, name = {} }},", d.item_id, d.quantity, d.max_unit, d.sell_unit, lua_string(&d.name));
+        let _ = writeln!(
+            s,
+            "\t\t{{ i = {}, n = {}, max = {}, sell = {},{} name = {} }},",
+            d.item_id,
+            d.quantity,
+            d.max_unit,
+            d.sell_unit,
+            if d.vendor { " vendor = true," } else { "" },
+            lua_string(&d.name)
+        );
     }
     s.push_str("\t},\n\tposts = {\n");
     for l in &p.posts {
@@ -787,6 +798,7 @@ impl Engine {
                     quantity: f.quantity,
                     max_unit: f.max_unit,
                     sell_unit: f.vendor_sell,
+                    vendor: true,
                 });
                 // In game the ceiling decides on the live listings: up to
                 // what the player's share of the sales can resell.
@@ -796,6 +808,7 @@ impl Engine {
                     quantity: f.max_quantity.max(f.quantity),
                     max_unit: f.max_buy,
                     sell_unit: f.sell_unit,
+                    vendor: false,
                 });
                 let mut seen = std::collections::HashSet::new();
                 vendor.chain(flips).filter(|d| d.max_unit > 0 && seen.insert(d.item_id)).collect()
@@ -1095,7 +1108,7 @@ mod tests {
             language: "it".into(),
             prices: vec![(2447, 10, 12, Some(3.25)), (765, 5, 6, None)],
             shopping: vec![ShopLine { item_id: 3371, name: "Vial\"x".into(), quantity: 5, cost: 100, max_unit: 23, from_vendor: false }],
-            deals: vec![DealLine { item_id: 1, name: "D".into(), quantity: 2, max_unit: 50, sell_unit: 90 }],
+            deals: vec![DealLine { item_id: 1, name: "D".into(), quantity: 2, max_unit: 50, sell_unit: 90, vendor: true }],
             posts: vec![PostLine { item_id: 2, name: "P".into(), quantity: 3, min_unit: 10, normal_unit: 20, max_unit: 30 }],
             crafts: vec![],
             routes: vec![route],

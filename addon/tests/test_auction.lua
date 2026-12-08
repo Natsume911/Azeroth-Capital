@@ -941,7 +941,99 @@ do
 	check(#profs == 1 and profs[1].name == "Alchimia" and profs[1].crafts == 5, "the plan's professions, to open from the terminal")
 	for _, tab in ipairs({ "production", "sell", "today", "market" }) do T.Select(tab) end
 	check(T.Footer():find("2 h fa", 1, true) ~= nil and T.Footer():find("Umbral", 1, true) ~= nil, "the footer says how old the app's data is, and its source")
+
+	-- Today: every row says why on hover and leads to where it is done.
+	do
+		local function line(lines, part)
+			for _, l in ipairs(lines) do if tostring(l[1]):find(part, 1, true) then return l end end
+		end
+		local function tip(l) return table.concat(l and l[4] or {}, "\n") end
+		local lines = T.CycleLines()
+		local profit = line(lines, "Guadagno atteso")
+		check(profit and tip(profit):find("Solo ricette che questo personaggio conosce", 1, true) ~= nil and type(profit[5]) == "function", "the plan's profit says what it is made of")
+		local buy = line(lines, "Compra 1 materiali")
+		check(buy and tip(buy):find("30× Peacebloom  ≤ " .. ns.Money(110), 1, true) ~= nil, "what is still to buy, with its ceiling: " .. tip(buy))
+		local craft = line(lines, "5× Minor Healing Potion")
+		check(craft and craft[2]:find("mancano 1 materiali", 1, true) ~= nil, "a craft the bags cannot make says how many materials are short: " .. tostring(craft and craft[2]))
+		check(tip(craft):find("Peacebloom: ne servono 5, nelle borse 0 (nella lista d'acquisto, ≤ " .. ns.Money(110) .. ")", 1, true) ~= nil, "and which, and where it comes from: " .. tip(craft))
+		check(tip(craft):find("Silverleaf", 1, true) == nil, "what the bags hold is not listed as missing")
+		T.Select("today")
+		craft[5]()
+		check(T.tab == "production", "a click on a craft leads to Production")
+		local sell = line(lines, "Vendi: 1 oggetti")
+		check(sell and tip(sell):find("7× Silverleaf a " .. ns.Money(60) .. " (mai sotto " .. ns.Money(40) .. ")", 1, true) ~= nil, "what to post and at what price: " .. tip(sell))
+		sell[5]()
+		check(T.tab == "sell", "a click on Sell leads to the Sell tab")
+		-- The bank counts: what is there is said to be there.
+		local bags = C_Item.GetItemCount
+		C_Item.GetItemCount = function(id, bank) if id == 2447 then return bank and 40 or 0 end return bags(id, bank) end
+		local missing = T.Missing(2330, 5)
+		check(#missing == 1 and missing[1].i == 2447 and missing[1].need == 5 and missing[1].have == 0 and missing[1].bank == 40 and missing[1].buy == 110, "what a craft lacks: needed, held, in the bank, on the list")
+		check(tip(line(T.CycleLines(), "5× Minor Healing Potion")):find("(in banca (40))", 1, true) ~= nil, "materials in the bank are said to be in the bank")
+		C_Item.GetItemCount = function(id) return 50 end
+		local ready = line(T.CycleLines(), "5× Minor Healing Potion")
+		check(#T.Missing(2330, 5) == 0 and ready[2]:find("pronti", 1, true) ~= nil, "with the materials in the bags the craft is ready")
+		C_Item.GetItemCount = bags
+
+		-- Bargains say what they earn: 1 × at most 10s, sold again at 18s
+		-- less the 5 % cut.
+		local deals = T.DealLines(5)
+		check(#deals == 1 and deals[1][3] == 4368 and deals[1][2]:find("+" .. ns.Money(710), 1, true) ~= nil, "a bargain's profit after the cut: " .. tostring(deals[1] and deals[1][2]))
+		check(tip(deals[1]):find("dopo il taglio del 5% restano " .. ns.Money(1710), 1, true) ~= nil, "and the sum behind it: " .. tip(deals[1]))
+		AzerothCapitalAppData.deals[1].vendor = true
+		deals = T.DealLines(5)
+		check(deals[1][2]:find("+" .. ns.Money(800), 1, true) ~= nil and tip(deals[1]):find("mercante", 1, true) ~= nil, "sold to a merchant: no cut")
+		AzerothCapitalAppData.deals[1].vendor = nil
+		AzerothCapitalAppData.market = "eu/normal/neutral"
+		check(T.DealLines(5)[1][2]:find("+" .. ns.Money(530), 1, true) ~= nil, "Blackwater keeps 15 %")
+		AzerothCapitalAppData.market = "eu/normal/alliance"
+
+		-- The stock advice carries the app's sentence.
+		local stock = T.StockAdvice(5)
+		check(#stock == 1 and stock[1][3] == 765 and tip(stock[1]):find("Vendila all'asta: se ne va in 1 giorni.", 1, true) ~= nil, "the advice on the stock says why")
+
+		-- Between auction houses.
+		check(#T.CarryLines(4) == 0, "nothing to carry, no line")
+		AzerothCapitalAppData.carry = { { i = 8831, n = 4, max = 450, sell = 900, at = "neutral", to = "alliance", p = 1500, d = 1.6, name = "Purple Lotus" } }
+		local carry = T.CarryLines(4)
+		check(#carry == 1 and carry[1][3] == 8831 and carry[1][2]:find("Blackwater", 1, true) ~= nil and carry[1][2]:find("+" .. ns.Money(1500), 1, true) ~= nil, "where to buy and what it should bring: " .. tostring(carry[1] and carry[1][2]))
+		check(tip(carry[1]):find("Compra a Blackwater fino a 4, a non più di " .. ns.Money(450), 1, true) ~= nil and tip(carry[1]):find("Vendi alla casa Alleanza a " .. ns.Money(900), 1, true) ~= nil
+			and tip(carry[1]):find("in circa 2 giorni", 1, true) ~= nil, "and the whole trade in sentences: " .. tip(carry[1]))
+
+		-- The professions' paths.
+		check(#T.PathLines(3) == 0, "no path from the app, no line")
+		local char = ns.Char()
+		local professions = char.professions
+		char.professions = { { name = "Alchimia", rank = 62, max = 75 }, { name = "Erbalismo", rank = 100, max = 150 } }
+		AzerothCapitalAppData.leveling = { alchemy = {
+			name = "Alchemy", from = 60, to = 150, target = 300, crafts = 22, cost = 2200, recipes = 0, back = 400, net = 1800, at = mock.now, stop = "", notes = {}, buy = {},
+			steps = {
+				{ k = "c", id = 2330, n = "Minor Healing Potion", a = 60, b = 75, y = 55, g = 95, x = 22, c = 2200, r = 0, v = 400, l = "known", ls = 0, li = 0, p = 118, m = {}, t = { "Da 60 a 75: circa 22 creazioni (15 punti)." } },
+				{ k = "r", rank = "journeyman", n = "Lavorante", a = 75, b = 150, lv = 10, fs = 50, how = "trainer", basis = "guides", places = {}, t = { "Lavorante (fino a 150): dal livello 10, da abilità 50." } },
+			},
+		} }
+		local paths = T.PathLines(3)
+		check(#paths == 1 and paths[1][1]:find("Alchimia 62 · Minor Healing Potion", 1, true) ~= nil and paths[1][2]:find("×", 1, true) ~= nil, "a profession with a path: where it stands and the next recipe: " .. tostring(paths[1] and paths[1][1]))
+		check(tip(paths[1]):find("Alchimia 62 → 150", 1, true) ~= nil and tip(paths[1]):find("Abilità 62 di 75", 1, true) ~= nil and type(paths[1][5]) == "function", "with the path's status in its tooltip: " .. tip(paths[1]))
+		char.professions[1].rank = 75
+		check(T.PathLines(3)[1][1]:find("impara Lavorante", 1, true) ~= nil, "at the cap the rank to learn comes first: " .. tostring(T.PathLines(3)[1][1]))
+		-- A profession with a path and nothing planned still gets its button.
+		char.professions[1].name = "Alchemy"
+		local buttons = T.Professions()
+		check(#buttons == 2 and buttons[2].name == "Alchemy" and buttons[2].path == true and buttons[2].crafts == 0, "a profession with a path can be opened from Production too")
+		char.professions[1].name = "Alchimia"
+		T.Select("today")
+		local pane = T.panes.today
+		check(pane.carry.rows[1].item == 8831 and pane.carry.rows[1].tip ~= nil and pane.paths.rows[1].click ~= nil and pane.cycle.rows[1].tip ~= nil, "the Today tab shows them, with their tooltips and clicks")
+		pane.paths.rows[1]:Click()
+		check(T.tab == "production", "a click on a path leads to Production")
+		AzerothCapitalAppData.carry, AzerothCapitalAppData.leveling, char.professions = nil, nil, professions
+		T.Select("today")
+		check(not pane.carry.rows[1].item and not pane.carry.rows[1].tip and not pane.carry.rows[1].click, "an empty block says so and does nothing")
+	end
 	AzerothCapitalAppData = nil
+	T.Select("today")
+	check(T.panes.today.carry.rows[1].left:GetText():find("Con l'app", 1, true) ~= nil, "without the app Today says what the app adds: " .. tostring(T.panes.today.carry.rows[1].left:GetText()))
 	check(T.Footer():find("Nessun dato", 1, true) ~= nil or T.Footer():find("Senza app: prezzi dalla tua scansione", 1, true) ~= nil, "without the app: how to get data, or where the prices come from")
 	AzerothCapitalAppData = saved
 	check(not T.Toggle() and not AzerothCapitalTerminal:IsShown(), "toggled closed")
