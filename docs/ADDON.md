@@ -180,6 +180,10 @@ Three helpers appear next to the game's windows, only when they are needed. Each
 
 **Notices**: at login, if the app has flagged undercut auctions, an alert appears in the centre of the screen with a short sound, and the list is printed in chat (`/ac notices` to see it again). When you open the auction house, the panel opens on the tab that has something to do.
 
+## Trainers
+
+The game's files do not say at which skill a trainer teaches a recipe; the trainer's window does. When you open a **profession trainer**, the addon notes every line the window lists: its name, the skill it asks, its price and the item it makes (ranks too, with the level they ask). It says so once a visit, and only when it learned something new. After the next sync the desktop app's path to 300 uses the trainer's own skill and price instead of an estimate; the *Level up* tab says it at once in the tooltip of a step whose recipe is still to learn. The window is only read: nothing is learned or bought, and its filters are left as you set them (lines a filter hides are not read). `/ac selftest` lists what has been read.
+
 ## Windows
 
 Every panel of the addon is a window you can move: drag it by its title bar (or any empty part) and it stays there, also after a reload. Each panel that opens with a game window (auction house, profession, mail, merchant, bank) closes with it: when the game says the visit is over, when the game's window is no longer on screen, or when you are no longer at that NPC, whichever comes first. `/ac windows` puts every window back where it opens by default. The *Next step* panel and the terminal stay until you close them (`/ac hud`, `/ac`).
@@ -246,6 +250,7 @@ AzerothCapitalDB = {
   points = { { id, zone, map = uiMapID, x, y (0–100), name, kind, at, by = guid }, … },  -- max 2000
   items = { [itemID] = { s = vendor sell price, r = required level, c = class, u = subclass, q, st = stack size, b = binding, t }, … },  -- max 20 000
   merchants = { [npcID] = { name, at, faction, items = { { i, n = stack, p = price in copper, a = available, f = Favor }, … } }, … },  -- max 300
+  trainers = { [profession] = { at, lines = { [name] = { s = skill asked, c = price in copper, i = item made, lv = level asked, t = <unix> }, … } }, … },
 }
 ```
 

@@ -473,12 +473,13 @@ AzerothCapitalDB = {
 			[1] = "owned #118: quantity 5, buyoutAmount 4500",
 			[2] = "purchases from any window: tracked",
 			[3] = "seller's guard: on, no sell window met yet (open the auction house)",
-			[4] = "game windows: auction AuctionHouseFrame, bank ?, craft ProfessionsFrame, mail ?, merchant ?; visit state not readable",
-			[5] = "panel auction: closed, beside AuctionHouseFrame, game window AuctionHouseFrame",
-			[6] = "panel craft: open, beside ProfessionsFrame, game window ProfessionsFrame",
-			[7] = "panel mail: closed, on screen, game window not on screen",
-			[8] = "client 1.60.1 (71309), interface 16001",
-			[9] = "locale itIT",
+			[4] = "trainer windows read: cooking 2; API present, item links",
+			[5] = "game windows: auction AuctionHouseFrame, bank ?, craft ProfessionsFrame, mail ?, merchant ?; visit state not readable",
+			[6] = "panel auction: closed, beside AuctionHouseFrame, game window AuctionHouseFrame",
+			[7] = "panel craft: open, beside ProfessionsFrame, game window ProfessionsFrame",
+			[8] = "panel mail: closed, on screen, game window not on screen",
+			[9] = "client 1.60.1 (71309), interface 16001",
+			[10] = "locale itIT",
 		},
 		["ok"] = 14,
 		["r"] = {
@@ -549,6 +550,25 @@ AzerothCapitalDB = {
 		["ruleset"] = "auto",
 		["tooltip"] = true,
 		["windows"] = {
+		},
+	},
+	["trainers"] = {
+		["cooking"] = {
+			["at"] = 1765000000,
+			["lines"] = {
+				["Journeyman Cook"] = {
+					["c"] = 500,
+					["lv"] = 10,
+					["s"] = 50,
+					["t"] = 1765000000,
+				},
+				["Spider Sausage"] = {
+					["c"] = 5000,
+					["i"] = 17222,
+					["s"] = 200,
+					["t"] = 1765000000,
+				},
+			},
 		},
 	},
 }

@@ -27,6 +27,7 @@ Scan.lua
 Guard.lua
 Crafting.lua
 Leveling.lua
+Trainer.lua
 RecipeItems.lua
 Errands.lua
 Session.lua

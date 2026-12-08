@@ -38,7 +38,7 @@ local CHECKS = {
 local MODULES = {
 	{ "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
 	{ "Market.lua", "GetPrice" }, { "Routes.lua", "Mark" }, { "AuctionQueue.lua", "Queue" },
-	{ "Windows.lua", "Windows" }, { "Leveling.lua", "Leveling" }, { "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Scan.lua", "Scan" }, { "Guard.lua", "Guard" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
+	{ "Windows.lua", "Windows" }, { "Leveling.lua", "Leveling" }, { "Trainer.lua", "Trainer" }, { "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Scan.lua", "Scan" }, { "Guard.lua", "Guard" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
 	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Terminal.lua", "Terminal" }, { "Minimap.lua", "MinimapButton" }, { "Commands.lua", "Command" },
 }
 
@@ -119,6 +119,9 @@ function ns.Selftest(quiet)
 			names[#names + 1] = station .. " " .. (found or "?")
 		end
 		table.sort(names)
+		if ns.Trainer then
+			notes[#notes + 1] = "trainer windows read: " .. ns.Trainer.Status() .. "; API " .. ((GetNumTrainerServices and GetTrainerServiceSkillReq) and "present" or "missing") .. (GetTrainerServiceItemLink and ", item links" or ", no item links")
+		end
 		notes[#notes + 1] = "game windows: " .. table.concat(names, ", ") .. "; visit state " .. ((C_PlayerInteractionManager and C_PlayerInteractionManager.IsInteractingWithNpcOfType) and "readable" or "not readable")
 		for _, line in ipairs(ns.Windows.Status()) do notes[#notes + 1] = "panel " .. line end
 	end

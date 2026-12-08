@@ -22,6 +22,9 @@ pub struct ImportReport {
     /// Item facts and vendor items learned from the client.
     pub items: u32,
     pub merchant_offers: u32,
+    /// Lines of profession trainers' windows (what they teach, at which skill).
+    #[serde(default)]
+    pub trainer_lines: u32,
     pub warnings: Vec<String>,
     pub addon_version: Option<String>,
     pub client_build: Option<String>,
@@ -192,6 +195,9 @@ impl Engine {
         if !export.merchant_offers.is_empty() {
             report.merchant_offers = db.upsert_merchant_offers(&export.merchant_offers)? as u32;
         }
+        if !export.trainer_lines.is_empty() {
+            report.trainer_lines = db.upsert_trainer_lines(&export.trainer_lines)? as u32;
+        }
         report.points = db.upsert_points(&export.points, "addon")? as u32;
         if !export.recipes.is_empty() {
             report.recipes = db.upsert_recipes("addon", &export.recipes, now)? as u32;
@@ -236,6 +242,7 @@ impl Engine {
             total.characters_skipped_older += r.characters_skipped_older;
             total.ledger_new += r.ledger_new;
             total.points += r.points;
+            total.trainer_lines += r.trainer_lines;
             total.recipes += r.recipes;
             total.items += r.items;
             total.merchant_offers += r.merchant_offers;

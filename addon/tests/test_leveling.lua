@@ -101,6 +101,12 @@ check(cp.shop:IsShown() and cp.shop:GetText() == "Spesa all'asta", "the material
 local lines = table.concat(L.Explain(rows[1], skill), "\n")
 check(has(lines, "Da dove sei (62): circa " .. rows[1].crafts .. " creazioni fino a 75.") and has(lines, "Da 60 a 75: circa 22 creazioni") and has(lines, "Con i materiali nelle borse: 3 creazioni."), "a step's tooltip: " .. lines)
 check(has(table.concat(L.Explain(rows[3], skill), "\n"), "Non conosci ancora questa ricetta."), "a recipe still to learn says so")
+-- Once a trainer's window listed it, the tooltip gives the real skill at once.
+check(not has(table.concat(L.Explain(rows[3], skill, "alchemy"), "\n"), "Il tuo istruttore"), "nothing read at a trainer yet: nothing claimed")
+AzerothCapitalDB.trainers = { alchemy = { at = mock.now, lines = { ["Elisir di forza leonina"] = { s = 50, c = 100, i = 2454, t = mock.now } } } }
+check(has(table.concat(L.Explain(rows[3], skill, "alchemy"), "\n"), "Il tuo istruttore la insegna da abilità 50, " .. ns.Money(100) .. " (letto nella sua finestra)."), "the trainer's own word, by the item the recipe makes: " .. table.concat(L.Explain(rows[3], skill, "alchemy"), " / "))
+check(not has(table.concat(L.Explain(rows[4], skill, "alchemy"), "\n"), "Il tuo istruttore"), "a recipe learned from an item is not a trainer's")
+AzerothCapitalDB.trainers = nil
 check(has(table.concat(L.Explain(rows[2], skill), "\n"), "Così lo riportano le guide su Forever"), "a rank's tooltip says what it rests on")
 
 -- One craft per click, as everywhere.

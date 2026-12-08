@@ -54,7 +54,9 @@ What Azeroth Capital already does, and what is coming.
 - [x] **Profession leveling path** to 300 that knows the recipes still to learn, your stock and the book: shown beside the profession window with the ranks and where to learn them, and a shopping list for the auction house.
 - [x] **Cross-market**: the Alliance, Horde and Blackwater houses compared for your character: the best trade it can make now with every cost, liquidity and data-confidence scores, your gold over the trades that pay, where to sell what you hold; in game, what to buy at the house you stand in and sell at another.
 - [ ] **Cross-market, next**: sales measured at Blackwater by your own scans; what to craft for another house; selling at another house from the in-game Sell tab.
-- [ ] **Trainers as you meet them**: read a trainer's window (which recipes at which skill and price) so the path no longer estimates them, and show the path in the desktop app.
+- [x] **Trainers as you meet them**: the addon reads a profession trainer's window (which recipes at which skill and price), and the path uses that instead of an estimate.
+- [x] **Sure quantities**: how often the average number of crafts is enough, and the crafts (and the shopping list) that make each stretch sure 19 times in 20.
+- [ ] **The path in the desktop app**, with its shopping list as a file; recipe merchants (who sells which recipe, where) as you meet them.
 - [ ] **Gathering professions** (herbs, ore, skins, fish) by what gives points at your skill and where.
 - [ ] **Production accounting**: reagent costs assigned to the batches you craft, the real profit per recipe, and what was planned against what was made.
 - [x] **Event calendar**: raid openings and weekly resets, the items they move, and their measured effect on your auction house.

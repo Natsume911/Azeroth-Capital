@@ -292,8 +292,9 @@ function L.RowText(row, skill)
 	return left, string.format("×%s · %s", row.crafts and tostring(row.crafts) or "?", cost)
 end
 
--- A row's tooltip: the app's sentences, then what the game knows now.
-function L.Explain(row, skill)
+-- A row's tooltip: the app's sentences, then what the game knows now
+-- (`path`: the profession's key, to look its trainers' lines up).
+function L.Explain(row, skill, path)
 	local s, lines = row.step, {}
 	if row.kind == "c" and row.current and row.from > num(s.a) then
 		lines[#lines + 1] = string.format(ns.T("Da dove sei (%d): circa %d creazioni fino a %d.", "From where you are (%d): about %d crafts to %d."), row.from, row.crafts or 0, row.to)
@@ -305,6 +306,14 @@ function L.Explain(row, skill)
 	end
 	for _, line in ipairs(type(s.t) == "table" and s.t or {}) do lines[#lines + 1] = tostring(line) end
 	if row.kind == "c" then
+		-- What a trainer's window said, before the app has heard of it.
+		if not row.known and s.l == "trainer_estimated" and ns.Trainer and path then
+			local at, cost = ns.Trainer.Fact(path, num(s.p), s.n)
+			if at then
+				lines[#lines + 1] = string.format(ns.T("Il tuo istruttore la insegna da abilità %d%s (letto nella sua finestra).", "Your trainer teaches it from skill %d%s (read in the trainer's window)."),
+					at, cost and (", " .. ns.Money(cost)) or "")
+			end
+		end
 		if not row.known then
 			lines[#lines + 1] = ns.T("Non conosci ancora questa ricetta.", "You do not know this recipe yet.")
 		else

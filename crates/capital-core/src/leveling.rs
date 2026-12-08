@@ -247,6 +247,51 @@ pub struct LevelingInput<'a> {
     pub stock: &'a HashMap<ItemId, u64>,
 }
 
+/// A line of a profession trainer's window as the game listed it: what it
+/// teaches, the skill it asks and its price. A recipe that makes an item
+/// carries the item; a rank (Journeyman …) or an enchantment does not.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrainerLine {
+    /// The profession's key (`cooking`, `first-aid` …).
+    pub profession: String,
+    /// The line's name in the client's language.
+    pub name: String,
+    pub skill: u32,
+    #[serde(default)]
+    pub cost: Option<Copper>,
+    #[serde(default)]
+    pub product_id: Option<ItemId>,
+    /// Character level asked, when the line asks one.
+    #[serde(default)]
+    pub level: Option<u32>,
+    #[serde(default)]
+    pub seen_at: i64,
+}
+
+/// What trainers' windows said about the recipes of a profession, by
+/// spell: a line is matched to the recipe that makes its item (when one
+/// recipe alone of the profession makes it), else to the recipe of the
+/// same name. Lines that match nothing (ranks, another language's names
+/// of enchantments) are left out.
+pub fn trainer_facts(recipes: &[SkillRecipe], lines: &[TrainerLine], profession: &str) -> HashMap<u32, TrainerFact> {
+    let mine: Vec<&SkillRecipe> = recipes.iter().filter(|r| r.profession == profession).collect();
+    let mut out = HashMap::new();
+    for line in lines.iter().filter(|l| l.profession == profession) {
+        let by_item = line.product_id.filter(|p| *p > 0).and_then(|p| {
+            let mut making = mine.iter().filter(|r| r.product_id == p);
+            match (making.next(), making.next()) {
+                (Some(r), None) => Some(*r),
+                _ => None,
+            }
+        });
+        let found = by_item.or_else(|| mine.iter().find(|r| r.name.eq_ignore_ascii_case(line.name.trim())).copied());
+        if let Some(r) = found {
+            out.insert(r.spell_id, TrainerFact { skill: line.skill.max(1), cost: line.cost.filter(|c| *c >= 0) });
+        }
+    }
+    out
+}
+
 /// How a recipe of the path is obtained.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -1111,6 +1156,34 @@ mod tests {
         assert_eq!((c[0].to, c[1].from), (40, 40));
         assert_eq!(c[1].source, RecipeSource::Trainer { skill: 40, estimated: false, cost: Some(200) });
         assert_eq!((p.estimated, p.cost_recipes), (0, 200));
+    }
+
+    #[test]
+    fn a_trainers_window_is_matched_to_the_recipes() {
+        let mut shirt = recipe(11, "Linen Shirt", 100, &[(1, 1)], 40, 80);
+        shirt.profession = "tailoring".into();
+        let twin_a = recipe(12, "Red Hat", 200, &[(1, 1)], 60, 100);
+        let twin_b = recipe(13, "Blue Hat", 200, &[(1, 2)], 70, 110);
+        let enchant = recipe(14, "Enchant Bracer", 0, &[(1, 1)], 90, 130);
+        let recipes = vec![shirt, twin_a, twin_b, enchant];
+        let line = |name: &str, skill: u32, cost: Option<Copper>, item: Option<ItemId>| TrainerLine { profession: "tailoring".into(), name: name.into(), skill, cost, product_id: item, level: None, seen_at: 5 };
+        let lines = vec![
+            // By the item it makes, whatever the client calls it.
+            line("Camicia di lino", 25, Some(50), Some(100)),
+            // Two recipes make item 200: only the name tells them apart.
+            line("blue hat", 55, Some(300), Some(200)),
+            // Makes no item: by name.
+            line("Enchant Bracer", 0, None, None),
+            // A rank, and a line of another profession.
+            line("Journeyman Tailor", 50, Some(500), None),
+            TrainerLine { profession: "cooking".into(), name: "Red Hat".into(), skill: 1, cost: None, product_id: Some(200), level: None, seen_at: 5 },
+        ];
+        let facts = trainer_facts(&recipes, &lines, "tailoring");
+        assert_eq!(facts.len(), 3, "{facts:?}");
+        assert_eq!(facts[&11], TrainerFact { skill: 25, cost: Some(50) });
+        assert_eq!(facts[&13], TrainerFact { skill: 55, cost: Some(300) });
+        assert_eq!(facts[&14], TrainerFact { skill: 1, cost: None }, "a line that asks no skill is learnable from the start");
+        assert!(trainer_facts(&recipes, &lines, "alchemy").is_empty());
     }
 
     #[test]

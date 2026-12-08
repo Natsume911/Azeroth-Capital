@@ -147,6 +147,39 @@ check(AzerothCapitalDB.items[271621] and AzerothCapitalDB.items[271621].b == 1, 
 mock.fire("MERCHANT_CLOSED")
 mock.npc = nil
 
+-- A profession trainer's window: what it teaches, at which skill and price.
+do
+	local services = {
+		{ "Cooking", "header" },
+		{ "Spider Sausage", "unavailable", 200, 5000, "|cffffffff|Hitem:17222::::::::60:::::|h[Spider Sausage]|h|r" },
+		{ "Journeyman Cook", "available", 50, 500, nil, 10 },
+		{ "Riding", "available", 0, 200000, nil },
+	}
+	GetNumTrainerServices = function() return #services end
+	GetTrainerServiceInfo = function(i) return services[i][1], services[i][2], nil, services[i][6] end
+	GetTrainerServiceSkillReq = function(i) if services[i][1] == "Riding" then return nil end return "Cooking", services[i][3], true end
+	GetTrainerServiceCost = function(i) return services[i][4], 0 end
+	GetTrainerServiceItemLink = function(i) return services[i][5] end
+	IsTradeskillTrainer = function() return true end
+	mock.printed = {}
+	mock.fire("TRAINER_SHOW")
+	mock.fire("TRAINER_UPDATE")
+	local t = AzerothCapitalDB.trainers and AzerothCapitalDB.trainers.cooking
+	check(t and t.lines["Spider Sausage"] and t.lines["Spider Sausage"].s == 200 and t.lines["Spider Sausage"].c == 5000 and t.lines["Spider Sausage"].i == 17222, "a recipe of the trainer's window: skill asked, price, the item it makes")
+	check(t and t.lines["Journeyman Cook"] and t.lines["Journeyman Cook"].s == 50 and t.lines["Journeyman Cook"].lv == 10 and t.lines["Journeyman Cook"].i == nil, "a rank: the skill and the level it asks")
+	check(t and t.lines["Cooking"] == nil and t.lines["Riding"] == nil, "headers and lines that ask no profession are left out")
+	local told = 0
+	for _, l in ipairs(mock.printed) do if l:find("Istruttore letto (cooking): 2 righe", 1, true) then told = told + 1 end end
+	check(told == 1, "said once a visit, though the window was read twice: " .. told)
+	local skill, cost = ns.Trainer.Fact("cooking", 17222, "whatever the client calls it")
+	check(skill == 200 and cost == 5000 and ns.Trainer.Fact("cooking", 0, "Journeyman Cook") == 50 and ns.Trainer.Fact("cooking", 1, "Nothing") == nil and ns.Trainer.Fact("alchemy", 17222) == nil, "a fact by the item made, else by name")
+	IsTradeskillTrainer = function() return false end
+	services[2][3] = 1
+	mock.fire("TRAINER_SHOW")
+	check(t.lines["Spider Sausage"].s == 200, "a class trainer's window is not read")
+	IsTradeskillTrainer = function() return true end
+end
+
 -- Map points.
 ns.Command("mark Peacebloom [herb]")
 local p = AzerothCapitalDB.points[1]

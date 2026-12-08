@@ -65,6 +65,8 @@ pub struct AddonExport {
     pub items: Vec<ItemInfo>,
     /// Merchant inventories the player opened.
     pub merchant_offers: Vec<MerchantOffer>,
+    /// What the profession trainers the player opened teach, at which skill.
+    pub trainer_lines: Vec<capital_core::leveling::TrainerLine>,
     /// Item stats the game computed: `"<id>"` for the plain item,
     /// `"<id>|<suffix>"` for a random-suffix variant (`"15210|of the Monkey"`).
     pub item_stats: Vec<(String, BTreeMap<String, f64>)>,
@@ -367,6 +369,35 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
                     available: int(line, "a").and_then(|v| u32::try_from(v).ok()),
                     favor,
                     seen_at,
+                });
+            }
+        }
+    }
+
+    // trainers = { [profession] = { at, lines = { [name] = { s, c, i, lv, t } } } }
+    if let Some(trainers) = db.get("trainers").and_then(LuaValue::as_table) {
+        for (key, value) in trainers.entries.iter().take(40) {
+            let (crate::lua::LuaKey::Str(profession), Some(t)) = (key, value.as_table()) else { continue };
+            if profession.is_empty() || profession.len() > 32 || !profession.bytes().all(|b| b.is_ascii_lowercase() || b == b'-') {
+                continue;
+            }
+            let seen = int(t, "at").unwrap_or(0);
+            let Some(lines) = t.get("lines").and_then(LuaValue::as_table) else { continue };
+            for (name, line) in lines.entries.iter().take(600) {
+                let (crate::lua::LuaKey::Str(name), Some(l)) = (name, line.as_table()) else { continue };
+                let name = name.trim();
+                if name.is_empty() || name.chars().count() > 120 {
+                    continue;
+                }
+                let Some(skill) = int(l, "s").and_then(|v| u32::try_from(v).ok()).filter(|v| *v <= 1_000) else { continue };
+                out.trainer_lines.push(capital_core::leveling::TrainerLine {
+                    profession: profession.clone(),
+                    name: name.to_string(),
+                    skill,
+                    cost: int(l, "c").filter(|c| *c >= 0),
+                    product_id: int(l, "i").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0),
+                    level: int(l, "lv").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0 && *v <= 100),
+                    seen_at: int(l, "t").unwrap_or(seen),
                 });
             }
         }
@@ -830,6 +861,13 @@ mod tests {
         let goggles = e.items.iter().find(|i| i.id == 4368).unwrap();
         assert_eq!((goggles.required_level, goggles.subclass_name.as_deref(), goggles.binding), (Some(23), Some("Leather"), Some(Binding::OnEquip)));
         assert_eq!(e.items.iter().find(|i| i.id == 6948).unwrap().binding, Some(Binding::OnPickup));
+        // A profession trainer's window: the skill and price of each line.
+        assert_eq!(e.trainer_lines.len(), 2, "{:?}", e.trainer_lines);
+        let sausage = e.trainer_lines.iter().find(|l| l.name == "Spider Sausage").unwrap();
+        assert_eq!((sausage.profession.as_str(), sausage.skill, sausage.cost, sausage.product_id, sausage.level), ("cooking", 200, Some(5_000), Some(17_222), None));
+        let rank = e.trainer_lines.iter().find(|l| l.name == "Journeyman Cook").unwrap();
+        assert_eq!((rank.skill, rank.cost, rank.product_id, rank.level), (50, Some(500), None, Some(10)));
+        assert!(sausage.seen_at > 0);
         assert_eq!(e.merchant_offers.len(), 4);
         let vial = e.merchant_offers.iter().find(|o| o.item_id == 3371).unwrap();
         assert_eq!((vial.npc_id, vial.price, vial.available, vial.faction.as_deref()), (256_389, Some(20), None, Some("alliance")));

@@ -665,7 +665,7 @@ function C.Build()
 				for _, line in ipairs((C.path and type(C.path.path.notes) == "table") and C.path.path.notes or {}) do GameTooltip:AddLine(tostring(line), 0.75, 0.75, 0.75, true) end
 			elseif v.kind then
 				GameTooltip:AddLine(tostring(v.step.n), 0.85, 0.72, 0.4)
-				for _, line in ipairs(ns.Leveling.Explain(v, C.path and C.path.skill or 0)) do GameTooltip:AddLine(line, 1, 1, 1, true) end
+				for _, line in ipairs(ns.Leveling.Explain(v, C.path and C.path.skill or 0, C.path and C.path.slug)) do GameTooltip:AddLine(line, 1, 1, 1, true) end
 			else
 				GameTooltip:AddLine(v.name, 0.85, 0.72, 0.4)
 				for _, line in ipairs((C.view == "level" and v.point) and C.ExplainPoint(v) or C.Explain(v)) do GameTooltip:AddLine(line, 1, 1, 1, true) end

@@ -974,3 +974,32 @@ fn the_addon_gets_what_to_buy_at_one_house_and_sell_at_another() {
     let text = crate::addon_data::render(&payload);
     assert!(text.contains("carry = {") && text.contains("at = \"neutral\", to = \"alliance\""));
 }
+
+#[test]
+fn a_trainers_window_read_in_game_replaces_the_estimate() {
+    let (e, m) = demo();
+    // Before: the philter is a guess.
+    let before = e.leveling(&m, None, "alchemy", None).unwrap().unwrap();
+    let guessed = before.steps.iter().find(|s| s.title.starts_with("Philter")).unwrap();
+    assert_eq!(guessed.learn, "trainer_estimated");
+    // The game's save carries a trainer's window (cooking, in the fixture):
+    // the import keeps its lines.
+    let report = e.import_saved_variables(include_str!("../../../fixtures/addon_harness_output.lua"), NOW).unwrap();
+    assert_eq!(report.trainer_lines, 2);
+    assert_eq!(e.db().trainer_lines("cooking").unwrap().len(), 2);
+    assert!(e.db().trainer_lines("alchemy").unwrap().is_empty());
+    // An alchemy trainer's window lists the philter at 250 for 3g: the path
+    // uses the trainer's word, and pays the trainer.
+    let line = capital_core::leveling::TrainerLine { profession: "alchemy".into(), name: "philter of dawn (demo)".into(), skill: 250, cost: Some(30_000), product_id: Some(900_004), level: None, seen_at: NOW };
+    e.db().upsert_trainer_lines(std::slice::from_ref(&line)).unwrap();
+    let after = e.leveling(&m, None, "alchemy", None).unwrap().unwrap();
+    let known = after.steps.iter().find(|s| s.title.starts_with("Philter")).expect("the philter is still on the path");
+    assert_eq!((known.learn.as_str(), known.learn_skill, known.recipe_cost), ("trainer", 250, 30_000));
+    assert!(known.from >= 250, "not before the trainer teaches it: {}", known.from);
+    assert!(known.lines.iter().any(|l| l.contains("250")), "{:?}", known.lines);
+    assert!(after.notes.iter().all(|n| !n.contains("estimated skill") && !n.contains("abilità stimata")), "{:?}", after.notes);
+    assert_eq!(after.cost_recipes, before.cost_recipes + 30_000);
+    // An older reading does not undo a newer one.
+    e.db().upsert_trainer_lines(&[capital_core::leveling::TrainerLine { skill: 10, seen_at: NOW - 86_400, ..line }]).unwrap();
+    assert_eq!(e.db().trainer_lines("alchemy").unwrap()[0].skill, 250);
+}

@@ -358,6 +358,36 @@ impl Store {
         Ok(recipes.len())
     }
 
+    /// Keeps what trainers' windows listed (a line seen again replaces the
+    /// older one). Returns the lines written.
+    pub fn upsert_trainer_lines(&mut self, lines: &[capital_core::leveling::TrainerLine]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut written = 0;
+        {
+            let mut put = tx.prepare_cached(
+                "INSERT INTO trainer_lines(profession, name, skill, cost, product_id, level, seen_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT(profession, name) DO UPDATE SET skill = excluded.skill, cost = excluded.cost,
+                    product_id = excluded.product_id, level = excluded.level, seen_at = excluded.seen_at
+                 WHERE excluded.seen_at >= trainer_lines.seen_at",
+            )?;
+            for l in lines {
+                written += put.execute(params![l.profession, l.name, l.skill, l.cost, l.product_id, l.level, l.seen_at])?;
+            }
+        }
+        tx.commit()?;
+        Ok(written)
+    }
+
+    /// What trainers' windows listed for one profession.
+    pub fn trainer_lines(&self, profession: &str) -> Result<Vec<capital_core::leveling::TrainerLine>> {
+        let mut stmt = self.conn.prepare_cached("SELECT profession, name, skill, cost, product_id, level, seen_at FROM trainer_lines WHERE profession = ?1 ORDER BY name")?;
+        let rows = stmt.query_map([profession], |r| {
+            Ok(capital_core::leveling::TrainerLine { profession: r.get(0)?, name: r.get(1)?, skill: r.get(2)?, cost: r.get(3)?, product_id: r.get(4)?, level: r.get(5)?, seen_at: r.get(6)? })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// The leveling catalogue of one profession (of all with `None`).
     pub fn skill_recipes(&self, profession: Option<&str>) -> Result<Vec<SkillRecipe>> {
         let mut stmt = self.conn.prepare_cached(

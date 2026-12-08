@@ -448,14 +448,14 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                                 usual,
                                 t("punti prima di diventare gialle); il percorso conta di averla al più tardi a", "points before they turn yellow); the path counts on having it by"),
                                 skill,
-                                t("stime: i file del gioco non dicono a che abilità la insegna", "estimates: the game's files do not say at which skill it is taught")
+                                t("stime: i file del gioco non dicono a che abilità la insegna; apri un istruttore con l'addon e diventa un dato", "estimates: the game's files do not say at which skill it is taught; open a trainer with the addon and it becomes a fact")
                             )
                         } else {
                             format!(
                                 "{} {} ({}).",
                                 t("La ricetta: dall'istruttore, intorno ad abilità", "The recipe: from the trainer, around skill"),
                                 skill,
-                                t("stima: i file del gioco non dicono a che abilità la insegna", "an estimate: the game's files do not say at which skill it is taught")
+                                t("stima: i file del gioco non dicono a che abilità la insegna; apri un istruttore con l'addon e diventa un dato", "an estimate: the game's files do not say at which skill it is taught; open a trainer with the addon and it becomes a fact")
                             )
                         });
                         ("trainer_estimated".to_string(), *skill, 0)
@@ -645,8 +645,8 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
             t("Lasciate fuori dal percorso:", "Left out of the path:"),
             left.join(", "),
             t(
-                "nessun oggetto le insegna, quindi sembrerebbero dell'istruttore, ma il prodotto si vende a più di cinque volte i materiali: una ricetta che chiunque impara dall'istruttore non lascia quel margine. Da dove vengano non è nei dati, e il percorso non ci conta; se le conosci già, le usa.",
-                "no item teaches them, so they would seem a trainer's, but the product sells for more than five times its materials: a recipe anyone learns from a trainer leaves no such margin. Where they come from is not in the data, and the path does not count on them; if you already know them, it uses them."
+                "nessun oggetto le insegna, quindi sembrerebbero dell'istruttore, ma il prodotto si vende a più di cinque volte i materiali: una ricetta che chiunque impara dall'istruttore non lascia quel margine. Da dove vengano non è nei dati, e il percorso non ci conta; le usa se le conosci già, o dopo che la finestra di un istruttore le ha elencate.",
+                "no item teaches them, so they would seem a trainer's, but the product sells for more than five times its materials: a recipe anyone learns from a trainer leaves no such margin. Where they come from is not in the data, and the path does not count on them; it uses them if you already know them, or once a trainer's window has listed them."
             )
         ));
     }
@@ -715,7 +715,8 @@ impl Engine {
         if recipes.is_empty() {
             return Ok(None);
         }
-        let trainer = HashMap::new();
+        // What trainers' windows listed in game: the real skill and price.
+        let trainer = core::trainer_facts(&recipes, &db.trainer_lines(slug)?, slug);
         let who = match (start, &character) {
             (Some(skill), _) => {
                 let cap = guide().ranks.iter().map(|r| r.cap).filter(|cap| *cap >= skill.max(1)).min().unwrap_or(core::MAX_SKILL);

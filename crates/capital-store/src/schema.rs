@@ -232,4 +232,18 @@ CREATE TABLE skill_recipes (
 );
 CREATE INDEX skill_recipes_profession ON skill_recipes(profession);
 "#,
+    // What profession trainers' windows listed in game: the skill a
+    // trainer asks for a recipe is in no file of the game.
+    r#"
+CREATE TABLE trainer_lines (
+    profession TEXT    NOT NULL,
+    name       TEXT    NOT NULL,
+    skill      INTEGER NOT NULL,
+    cost       INTEGER,
+    product_id INTEGER,
+    level      INTEGER,
+    seen_at    INTEGER NOT NULL,
+    PRIMARY KEY (profession, name)
+) WITHOUT ROWID;
+"#,
 ];
