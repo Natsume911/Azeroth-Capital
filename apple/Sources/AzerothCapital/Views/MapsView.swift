@@ -59,7 +59,8 @@ struct MapsView: View {
                 Image(systemName: "map").foregroundStyle(Color.gold)
             }
             .pickerStyle(.menu)
-            .frame(maxWidth: 260)
+            .frame(minWidth: 200, maxWidth: 300)
+            .layoutPriority(1)
             Picker(L("Mostra", "Show"), selection: $kind) {
                 Text(L("Tutto", "All")).tag(String?.none)
                 Text(L("Erbe", "Herbs")).tag(String?.some("herb"))
@@ -89,37 +90,35 @@ struct MapsView: View {
 
     private var mapImage: NSImage? { gameMap ?? background }
 
+    /// The real map's invitation above the map (never over a node), then
+    /// the map with its zoom switch in a corner.
     private var mapCard: some View {
-        ZStack(alignment: .top) {
-            MapCanvas(route: route, background: mapImage, wholeZone: wholeZone, selected: selected) { selected = $0 }
-                .padding(8)
-            VStack(spacing: 8) {
-                HStack {
-                    Spacer()
-                    if let r = route, !r.points.isEmpty {
-                        Picker("", selection: $wholeZone) {
-                            Text(L("Sul giro", "On the loop")).tag(false)
-                            Text(L("Zona intera", "Whole zone")).tag(true)
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .fixedSize()
+        VStack(spacing: 10) {
+            if mapImage == nil { mapBanner }
+            ZStack(alignment: .topTrailing) {
+                MapCanvas(route: route, background: mapImage, wholeZone: wholeZone, selected: selected) { selected = $0 }
+                    .padding(8)
+                if let r = route, !r.points.isEmpty {
+                    Picker("", selection: $wholeZone) {
+                        Text(L("Sul giro", "On the loop")).tag(false)
+                        Text(L("Zona intera", "Whole zone")).tag(true)
                     }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .padding(16)
                 }
-                if mapImage == nil { mapBanner }
                 if (route?.points.isEmpty ?? true) && zone != nil {
-                    Spacer()
                     Text(L("Nessun nodo in questa zona per ora: raccogli con l'addon attivo e si segnano da soli.", "No nodes in this zone yet: gather with the addon on and they are noted by themselves."))
                         .font(.callout).foregroundStyle(.secondary)
                         .padding(10)
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-                    Spacer()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .card()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .card()
     }
 
     /// In place of the real map: how to see it, or why it is not there.
@@ -154,8 +153,8 @@ struct MapsView: View {
             }
         }
         .padding(16)
-        .frame(maxWidth: 640)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+        .frame(maxWidth: .infinity)
+        .background(Color.surface, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Color.gold.opacity(0.5), lineWidth: 1))
     }
 
