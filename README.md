@@ -250,6 +250,8 @@ Details, threat model and the latest audit (with fixes) in [`docs/SECURITY.md`](
 
 - Prices: **[Data by Umbral Market](https://umbralmarket.com/forever)**; estimated sales volumes: TradeSkillMaster (through Umbral Market).
 - Blizzard Entertainment data through the Battle.net API, with the user's own credentials.
+- Recipes and the items that teach them: Umbral Market's recipe catalogue.
+- Combat numbers behind the gear points (rating conversions, attack power to weapon damage, Strength to attack power) were checked against the game tables published with the open-source **[WoWSims Forever](https://github.com/wowsims/forever)** simulator (MIT); no code of it is used.
 - World of Warcraft and Blizzard are trademarks of Blizzard Entertainment, Inc.
 
 ## Documentation

@@ -3,6 +3,20 @@
 //! the role itself (chosen, from the specialization, or read from the worn
 //! gear), and estimates for random suffixes the game has not shown yet.
 //!
+//! What the points rest on, and how far each part is known:
+//! - from the game's own tables (as the open WoWSims Forever simulator
+//!   generates them): the rating conversions, the same at every level; 14
+//!   attack power to one point of weapon damage per second; two attack
+//!   power per Strength for warriors, paladins, shamans and druids, one for
+//!   the others;
+//! - from Blizzard's class notes: a druid's form deals the equipped
+//!   weapon's damage;
+//! - estimates: how much a percent of crit, hit or haste is worth against
+//!   attack power for each role (no rotation is simulated), and what
+//!   Stamina or Armor is worth to a damage dealer;
+//! - not valued: procs and use effects (the addon says when a piece has
+//!   one), set bonuses, enchantments.
+//!
 //! Stats are keyed as the client names them (`AGILITY`, `ARMOR`,
 //! `DAMAGE_PER_SECOND`…): the addon strips `ITEM_MOD_` and `_SHORT`.
 
@@ -66,15 +80,19 @@ impl RoleSource {
     }
 }
 
-/// Combat ratings to the percent at level 60 (Forever's hit, crit, haste
-/// and expertise are ratings; hit is one stat for melee, ranged and spells).
-/// From one community source; below 60 fewer points give a percent.
+/// Combat ratings to the percent (Forever's hit, crit, haste and expertise
+/// are ratings; hit is one stat for melee, ranged and spells). These are the
+/// rows of the game's own CombatRatings table, and on Forever every row is
+/// the same: 14 crit rating is 1 % at level 20 as at level 60. (In the
+/// later expansions that introduced ratings they were worth more at low
+/// levels; scaling them that way here made low-level gear with a rating on
+/// it look about twice as good as it is.)
 fn rating_per_percent(key: &str) -> Option<f64> {
     Some(match key {
         "HIT_RATING" | "HIT_SPELL_RATING" => 10.0,
         "CRIT_RATING" | "CRIT_SPELL_RATING" => 14.0,
         "HASTE_RATING" | "HASTE_SPELL_RATING" => 10.0,
-        "EXPERTISE_RATING" => 8.0,
+        "EXPERTISE_RATING" => 10.0,
         "DODGE_RATING" => 12.0,
         "PARRY_RATING" => 15.0,
         "BLOCK_RATING" => 5.0,
@@ -82,21 +100,14 @@ fn rating_per_percent(key: &str) -> Option<f64> {
     })
 }
 
-/// How a rating's worth scales with level (the scaling ratings have had in
-/// the game: (level − 8) / 52 between 10 and 60).
-fn level_scale(level: u32) -> f64 {
-    match level {
-        0..=10 => 2.0 / 52.0,
-        11..=59 => (f64::from(level) - 8.0) / 52.0,
-        _ => 1.0,
-    }
-}
-
-/// Points per unit of each stat for `role` at `level`; `class` is the
-/// client's token (`DRUID`), for the class's own quirks. Ratings are given
-/// per rating point (the table holds them per percent). Stats not listed are
-/// worth 0.
+/// Points per unit of each stat for `role`; `class` is the client's token
+/// (`DRUID`), for the class's own quirks. Ratings are given per rating
+/// point (the table holds them per percent). Stats not listed are worth 0.
+/// `level` changes nothing yet: ratings convert the same at every level on
+/// Forever (what does change with level, such as the Agility a percent of
+/// crit takes, is not modelled).
 pub fn weights(role: Role, class: &str, level: u32) -> Vec<(&'static str, f64)> {
+    let _ = level;
     // A weapon's damage per second against attack power: attack power adds
     // a fourteenth of itself to the weapon's damage per second, so one
     // point of weapon DPS does what 14 attack power does.
@@ -205,10 +216,9 @@ pub fn weights(role: Role, class: &str, level: u32) -> Vec<(&'static str, f64)> 
         w.push(("FERAL_ATTACK_POWER", attack_power));
     }
     // Ratings: from points per percent to points per rating point.
-    let scale = level_scale(level);
     for e in &mut w {
         if let Some(per) = rating_per_percent(e.0) {
-            e.1 /= per * scale;
+            e.1 /= per;
         }
     }
     w.retain(|e| e.1 > 0.0);
@@ -529,10 +539,23 @@ mod tests {
         let at60 = weights(Role::Strength, "WARRIOR", 60);
         assert!((weight_of(&at60, "CRIT_RATING", 14.0) - 12.0 / 14.0).abs() < 1e-9, "14 crit rating is 1% at 60");
         assert!((weight_of(&at60, "HIT_RATING", 10.0) - 12.0 / 10.0).abs() < 1e-9);
-        // At 38 fewer points make a percent: each is worth more.
-        let at38 = weights(Role::Strength, "WARRIOR", 38);
-        assert!(weight_of(&at38, "CRIT_RATING", 1.0) > weight_of(&at60, "CRIT_RATING", 1.0));
-        assert_eq!(weight_of(&at38, "STRENGTH", 1.0), 1.0, "primary stats do not scale");
+        // The game's rating table has the same row at every level: a rating
+        // point is worth at 35 what it is worth at 60. (Seen in game on
+        // 2026-12-08: gloves with 14 crit rating were rated about twice
+        // their worth for a level-35 character.)
+        for level in [10, 20, 35, 38, 59] {
+            let w = weights(Role::Strength, "WARRIOR", level);
+            for key in ["CRIT_RATING", "HIT_RATING", "HASTE_RATING", "EXPERTISE_RATING"] {
+                assert_eq!(weight_of(&w, key, 1.0), weight_of(&at60, key, 1.0), "{key} at {level}");
+            }
+            assert_eq!(weight_of(&w, "STRENGTH", 1.0), 1.0, "primary stats do not scale either");
+        }
+        let at35 = weights(Role::Agility, "DRUID", 35);
+        assert!((14.0 * weight_of(&at35, "CRIT_RATING", 14.0) - 12.0).abs() < 1e-9, "14 crit rating is one percent of crit, at any level");
+        // Ten expertise rating to the percent, as hit.
+        assert!((weight_of(&at60, "EXPERTISE_RATING", 1.0) - 8.0 / 10.0).abs() < 1e-9);
+        let tank = weights(Role::Tank, "WARRIOR", 30);
+        assert!((weight_of(&tank, "DODGE_RATING", 1.0) - 15.0 / 12.0).abs() < 1e-9 && (weight_of(&tank, "PARRY_RATING", 1.0) - 1.0).abs() < 1e-9 && (weight_of(&tank, "BLOCK_RATING", 1.0) - 8.0 / 5.0).abs() < 1e-9);
         // Hit is one stat for spells too.
         assert!(weight_of(&weights(Role::Caster, "MAGE", 60), "HIT_RATING", 1.0) > 0.0);
     }
