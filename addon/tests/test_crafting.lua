@@ -394,8 +394,14 @@ do
 	local prod = T.panes.production
 	check(has(prod.crafts.title:GetText(), "RICETTE CHE RENDONO") and prod.crafts.rows[1].left:GetText() == "Minor Healing Potion", "Production lists the recipes that pay")
 	check(has(prod.shop.rows[1].left:GetText(), "piano dell'app"), "and says what the app adds")
+	-- Only a profession the game reports for this character gets a button
+	-- (the name becomes the spell it casts).
+	check(#T.Professions() == 0, "no button for a profession the game does not report")
+	local professionInfo = GetProfessionInfo
+	GetProfessionInfo = function(i) if i == 1 then return "Alchemy", 1, 165, 225 end return professionInfo(i) end
 	local profs = T.Professions()
 	check(#profs == 1 and profs[1].name == "Alchemy" and profs[1].crafts == 2, "the professions of the recipes known, to open from the terminal")
+	GetProfessionInfo = professionInfo
 	T.Select("sell")
 	check(has(T.panes.sell.posts.title:GetText(), "DALLE BORSE") and T.panes.sell.posts.rows[1].left:GetText() == "40× Peacebloom", "Sell lists the bags at today's prices")
 

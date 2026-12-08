@@ -90,7 +90,17 @@ pub struct Engine {
 struct CachedToken {
     region: Region,
     client_id: String,
+    /// A fingerprint of the secret it was asked with: a changed secret asks
+    /// for a new token (the secret itself is not kept here).
+    secret: u64,
     token: AccessToken,
+}
+
+fn secret_fingerprint(secret: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    secret.hash(&mut h);
+    h.finish()
 }
 
 impl Engine {

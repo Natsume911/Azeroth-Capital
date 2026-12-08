@@ -345,13 +345,14 @@ impl Engine {
     /// The app's client-credentials token for `region`, cached in memory.
     pub(crate) fn app_token(&self, region: capital_core::market::Region, creds: &Credentials, now: Timestamp) -> Result<AccessToken> {
         let mut cache = self.token.lock().unwrap_or_else(|p| p.into_inner());
+        let secret = crate::secret_fingerprint(&creds.client_secret);
         if let Some(c) = cache.as_ref() {
-            if c.region == region && c.client_id == creds.client_id && c.token.is_valid(now) {
+            if c.region == region && c.client_id == creds.client_id && c.secret == secret && c.token.is_valid(now) {
                 return Ok(c.token.clone());
             }
         }
         let token = Blizzard::new(self.http.as_ref(), region).request_token(creds, now)?;
-        *cache = Some(CachedToken { region, client_id: creds.client_id.clone(), token: token.clone() });
+        *cache = Some(CachedToken { region, client_id: creds.client_id.clone(), secret, token: token.clone() });
         Ok(token)
     }
 
@@ -490,7 +491,8 @@ impl Engine {
         let oldest = now - settings.history_days as i64 * DAY;
         let rows: Vec<(u32, HistoryRow)> = points
             .into_iter()
-            .filter(|p| p.at >= oldest)
+            // A day dated in the future would read as the latest for ever.
+            .filter(|p| p.at >= oldest && p.at <= now + DAY)
             .map(|p| (p.item_id, HistoryRow { at: p.at, min_buyout: p.min_buyout, market_value: p.market_value, quantity: p.quantity }))
             .collect();
         let mut db = self.db();

@@ -263,8 +263,20 @@ function P.Env(slug)
 		local ask = G.Ask(item, memo)
 		return ask and math.floor(ask * (1 - G.Cut())) or nil
 	end
+	-- Bags and bank, the mailbox as last seen, and what was bought at the
+	-- auction house since (it waits in the mailbox).
+	local mail, mailSeen
 	function env.have(item)
-		return (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(item, true)) or 0
+		if not mail then
+			mail = {}
+			for _, h in ipairs(type(c.mail) == "table" and c.mail or {}) do
+				if type(h) == "table" and tonumber(h.i) then mail[h.i] = (mail[h.i] or 0) + (tonumber(h.n) or 0) end
+			end
+			mailSeen = type(c.seen) == "table" and tonumber(c.seen.mail) or 0
+			local since = ns.Queue and ns.Queue.BoughtSince and ns.Queue.BoughtSince(mailSeen) or {}
+			for id, n in pairs(since) do mail[id] = (mail[id] or 0) + n end
+		end
+		return ((C_Item and C_Item.GetItemCount and C_Item.GetItemCount(item, true)) or 0) + (mail[item] or 0)
 	end
 	function env.name(item)
 		local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(item)
@@ -865,7 +877,9 @@ function P.For(slug, name)
 	local trainer = ns.db.trainers and ns.db.trainers[slug]
 	local d = ns.AppData and ns.AppData()
 	local key = table.concat({ skill, cap, num(c.level), known, scan and num(scan.at) or 0, trainer and num(trainer.at) or 0, d and num(d.generated) or 0,
-		ns.MerchantStamp and ns.MerchantStamp() or 0, P.listed or 0, ns.Language and ns.Language() or "", ns.Scan and ns.Scan.Market and ns.Scan.Market() or "" }, ":")
+		ns.MerchantStamp and ns.MerchantStamp() or 0, P.listed or 0, ns.Language and ns.Language() or "", ns.Scan and ns.Scan.Market and ns.Scan.Market() or "",
+		-- What was bought and what the mailbox holds change what is to buy.
+		ns.Queue and ns.Queue.Log and #(ns.Queue.Log().log or {}) or 0, type(c.seen) == "table" and num(c.seen.mail) or 0 }, ":")
 	local hit = cache[slug]
 	-- Same facts, same path; but one worked out while the game had not yet
 	-- sent an item's name or price is worked out again a little later.

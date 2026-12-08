@@ -123,7 +123,9 @@ pub fn parse_items(body: &[u8], market: &MarketKey) -> Result<(MarketSnapshot, V
     }
     let doc: Doc = serde_json::from_slice(body).map_err(|e| schema(format!("items: {e}")))?;
     if !doc.region.eq_ignore_ascii_case(market.region.as_str()) || !doc.faction.eq_ignore_ascii_case(faction_param(market.house)) {
-        return Err(schema(format!("asked for {} but received {}/{}", market, doc.region, doc.faction)));
+        // The feed's own values, quoted and cut: never printed as they came.
+        let shown = |s: &str| format!("{:?}", s.chars().take(24).collect::<String>());
+        return Err(schema(format!("asked for {} but received {}/{}", market, shown(&doc.region), shown(&doc.faction))));
     }
     if doc.ts <= 0 {
         return Err(schema("missing timestamp"));
@@ -204,7 +206,7 @@ pub fn parse_recipes(body: &[u8]) -> Result<FetchedRecipes> {
     for r in rows {
         let num = |k: &str| r.get(k).and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok());
         let Some(id) = num("recipe").or_else(|| num("spell")).filter(|v| *v > 0) else { continue };
-        let name = r.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
+        let name = capital_core::item::clean_text(r.get("name").and_then(Value::as_str).unwrap_or_default(), capital_core::item::MAX_NAME);
         let reagents: Vec<Reagent> = r
             .get("reagents")
             .and_then(Value::as_array)
@@ -235,7 +237,7 @@ pub fn parse_recipes(body: &[u8]) -> Result<FetchedRecipes> {
         let profession = r
             .get("profession")
             .and_then(Value::as_str)
-            .map(|s| s.to_ascii_lowercase())
+            .map(|s| capital_core::item::clean_text(&s.to_ascii_lowercase(), 32))
             .unwrap_or_else(|| "unknown".to_string());
         // The leveling path's view: every recipe that has its thresholds,
         // an enchantment (which makes no item) included, under the spell

@@ -49,6 +49,10 @@ const CALENDAR_KEY: &str = "calendar.json";
 const CALENDAR_MAX_BYTES: usize = 256 * 1024;
 const MAX_EVENTS: usize = 200;
 const MAX_WATCH: usize = 40;
+/// Events and watched items worked out at once: each watched item costs a
+/// search of the market, so a file that lists many is cut, not obeyed.
+const MAX_LISTED: usize = 24;
+const MAX_WATCHED: usize = 120;
 /// Kinds this build shows; others in a newer file are left out.
 const KINDS: &[&str] = &["raid", "holiday", "faire", "patch"];
 
@@ -404,12 +408,17 @@ impl Engine {
         let calendar = self.calendar();
         let here = market.region.as_str();
         let listed = |e: &&Event| e.ends.unwrap_or(e.at) >= now - SINCE && e.at <= now + AHEAD && (e.def.regions.is_empty() || e.def.regions.iter().any(|r| r.eq_ignore_ascii_case(here)));
-        for event in calendar.events.iter().filter(listed) {
+        let mut watched = 0usize;
+        for event in calendar.events.iter().filter(listed).take(MAX_LISTED) {
             let e = &event.def;
             let run_up_from = event.at - RUN_UP;
             let market_change = if now > run_up_from { self.market_change_since(market, run_up_from, now)? } else { None };
             let mut items = Vec::new();
             for w in &e.watch {
+                if watched >= MAX_WATCHED {
+                    break;
+                }
+                watched += 1;
                 let table = self.market_table_filtered(market, &w.name, &MarketFilter::default(), MarketSort::Turnover, 20, now)?;
                 let row = table.rows.into_iter().find(|r| r.name.eq_ignore_ascii_case(&w.name));
                 let change_7d = row.as_ref().and_then(|r| {

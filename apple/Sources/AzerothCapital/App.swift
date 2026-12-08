@@ -156,7 +156,7 @@ struct RootView: View {
     private func applyWindowFrameArgument() {
         guard let arg = UserDefaults.standard.string(forKey: "AzerothCapitalWindow") else { return }
         let parts = arg.split(separator: "x").compactMap { Double($0) }
-        guard parts.count == 2 else { return }
+        guard parts.count == 2, parts.allSatisfy({ $0.isFinite && $0 >= 200 && $0 <= 20_000 }) else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             guard let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }), let screen = window.screen else { return }
             let frame = screen.visibleFrame

@@ -24,7 +24,14 @@ enum AppInfo {
     /// The bundled update script, run from Terminal: the sandboxed app
     /// cannot replace itself.
     static var updateCommand: String {
-        let script = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/update-mac.sh").path
-        return "bash \"\(script)\""
+        updateCommand(for: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/update-mac.sh").path)
+    }
+
+    /// The command for a script at `path`, safe to paste whatever the folder
+    /// is called: in single quotes the shell expands nothing (`$(…)`,
+    /// backticks, `\`), and a quote in the path is closed, escaped and
+    /// reopened.
+    static func updateCommand(for path: String) -> String {
+        "bash '" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 }

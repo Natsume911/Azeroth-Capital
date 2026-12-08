@@ -24,6 +24,11 @@ Q.budget = 0
 Q.status = ""
 Q.pending = nil     -- purchase in progress
 Q.postWarning = nil -- last post, kept in case the game asks to confirm it
+
+-- Seconds, for how long ago something happened within a session.
+local function clock()
+	return (GetTime and GetTime()) or ns.Now()
+end
 Q.scanAll = false   -- cancel mode: checking every auction in a row
 
 -- Auction durations of this client: 1 = short, 2 = medium, 3 = long.
@@ -206,7 +211,7 @@ function Q.CarryLines(here)
 end
 
 function Q.BuildBuy()
-	Q.mode = "buy"
+	Q.mode, Q.postWarning = "buy", nil
 	local matches, exported, here = Q.HouseMatches()
 	-- At another house of the same economy (Blackwater for a faction's
 	-- prices, or the other way round) the lists of the exported house do
@@ -327,7 +332,7 @@ function Q.BuildPost()
 end
 
 function Q.BuildCancel()
-	Q.mode, Q.scanAll = "cancel", false
+	Q.mode, Q.scanAll, Q.postWarning = "cancel", false, nil
 	local list = {}
 	local owned = C_AuctionHouse and C_AuctionHouse.GetOwnedAuctions and C_AuctionHouse.GetOwnedAuctions() or {}
 	for _, a in ipairs(owned) do
@@ -877,13 +882,29 @@ function Q.TrackCommodity(ok)
 	return false
 end
 
+-- Records a bid the server says went through; returns it (nil when it was
+-- not one of ours).
 function Q.TrackAuction(auctionID)
 	local b = auctionID and watch.bids[auctionID]
-	if not b then return false end
+	if not b then return nil end
 	watch.bids[auctionID] = nil
 	watch.auctions[auctionID] = nil
 	Q.Record(b.i, b.n, b.s)
-	return true
+	return b
+end
+
+-- A bid that came through after its line stopped waiting for it: the line
+-- needs that many fewer.
+function Q.CountLate(bid)
+	for _, e in ipairs(Q.entries or {}) do
+		if e.i == bid.i and e.kind ~= "post" and e.kind ~= "cancel" and e.need then
+			e.need = math.max(0, e.need - (tonumber(bid.n) or 0))
+			e.results = nil
+			break
+		end
+	end
+	Q.spent = Q.Ledger().spent
+	if ns.OnQueueChanged then ns.OnQueueChanged() end
 end
 
 -- `recorded`: the tracker already put it in the ledger.
@@ -930,10 +951,10 @@ function Q.PostCurrent()
 	if commodity then
 		qty = math.min(e.need, count)
 		if C_AuctionHouse.GetAvailablePostCount then qty = math.min(qty, C_AuctionHouse.GetAvailablePostCount(location) or qty) end
-		Q.postWarning = { commodity = true, location = location, duration = Q.duration, qty = qty, price = e.price }
+		Q.postWarning = { commodity = true, location = location, duration = Q.duration, qty = qty, price = e.price, item = e.i, bag = slot.bag, slot = slot.slot, at = clock() }
 		C_AuctionHouse.PostCommodity(location, Q.duration, qty, e.price)
 	else
-		Q.postWarning = { commodity = false, location = location, duration = Q.duration, qty = 1, price = e.price }
+		Q.postWarning = { commodity = false, location = location, duration = Q.duration, qty = 1, price = e.price, item = e.i, bag = slot.bag, slot = slot.slot, at = clock() }
 		C_AuctionHouse.PostItem(location, Q.duration, 1, nil, e.price)
 	end
 	e.need = e.need - qty
@@ -960,18 +981,32 @@ function Q.OnPostFailed()
 end
 
 -- The game may ask to confirm a post (for example a price far from the
--- usual one): the panel then offers a Confirm click.
+-- usual one): the panel then offers a Confirm click. Only for the post the
+-- panel made a moment ago: a warning about anything else (the game's own
+-- sell window, a post long refused) confirms nothing.
 function Q.OnPostWarning()
-	if Q.postWarning then
-		Q.postWarning.awaitingConfirm = true
+	local w = Q.postWarning
+	if w and clock() - (w.at or 0) <= 5 then
+		w.awaitingConfirm = true
 		setStatus(ns.T("Il gioco chiede di confermare la pubblicazione.", "The game asks to confirm the post."))
 	end
+end
+
+-- The bag slot still holds the item and the units the post was for.
+local function stillThere(w)
+	if not (C_Container and C_Container.GetContainerItemInfo and w.bag and w.slot) then return false end
+	local info = C_Container.GetContainerItemInfo(w.bag, w.slot)
+	return type(info) == "table" and info.itemID == w.item and (info.stackCount or 1) >= (w.qty or 1)
 end
 
 function Q.ConfirmPost()
 	local w = Q.postWarning
 	if not (w and w.awaitingConfirm) then return false end
 	Q.postWarning = nil
+	if not stillThere(w) then
+		setStatus(ns.T("Le borse sono cambiate: pubblicazione non confermata. Ripubblica dalla scheda Vendi.", "Your bags changed: the post was not confirmed. Post again from the Sell tab."))
+		return false
+	end
 	if w.commodity then
 		C_AuctionHouse.ConfirmPostCommodity(w.location, w.duration, w.qty, w.price)
 	else
@@ -1089,8 +1124,21 @@ ns.On("COMMODITY_PURCHASE_FAILED", function()
 	Q.TrackCommodity(false)
 	Q.OnPurchased(false)
 end)
-ns.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function(_, auctionID) Q.OnPurchased(true, Q.TrackAuction(auctionID)) end)
+ns.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function(_, auctionID)
+	local bid = Q.TrackAuction(auctionID)
+	local p = Q.pending
+	-- An earlier bid of ours that went through after all (after an error
+	-- or a wait that gave up on it): counted on its line, while the bid in
+	-- flight now still waits for its own answer.
+	if bid and (not p or (p.auctionID and auctionID and p.auctionID ~= auctionID)) then
+		Q.CountLate(bid)
+		return
+	end
+	Q.OnPurchased(true, bid ~= nil)
+end)
 ns.On("AUCTION_HOUSE_SHOW_ERROR", function()
+	-- A refused post is not confirmed later by a warning about something else.
+	Q.postWarning = nil
 	if Q.pending then Q.OnPurchased(false) elseif Q.mode == "post" then Q.OnPostFailed() end
 end)
 ns.On("AUCTION_HOUSE_THROTTLED_SYSTEM_READY", function() ns.Safe(Q.Resume) end)

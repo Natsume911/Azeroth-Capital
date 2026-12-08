@@ -806,6 +806,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn credentials_never_print_the_secret() {
+        let c = BattleNetCredentials { client_id: "client-abc".into(), client_secret: "s3cr3t-value".into() };
+        let shown = format!("{c:?} {c:#?}");
+        assert!(shown.contains("client-abc") && !shown.contains("s3cr3t-value"), "{shown}");
+    }
+
+    #[test]
     fn engine_round_trip_through_ffi_types() {
         let dir = std::env::temp_dir().join(format!("capital-ffi-test-{}", std::process::id()));
         let db = dir.join("demo.sqlite");

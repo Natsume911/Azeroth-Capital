@@ -34,6 +34,12 @@ pub fn looks_like_install(path: &Path) -> bool {
     path.is_dir() && (path.join("Interface").is_dir() || path.join("WTF").is_dir())
 }
 
+/// Whether `path` is a real directory (`dir`) or regular file, not a
+/// symbolic link to one.
+fn is_plain(path: &Path, dir: bool) -> bool {
+    std::fs::symlink_metadata(path).map(|m| if dir { m.file_type().is_dir() } else { m.file_type().is_file() }).unwrap_or(false)
+}
+
 pub fn addon_dir(forever_root: &Path) -> PathBuf {
     forever_root.join("Interface").join("AddOns").join(ADDON_NAME)
 }
@@ -93,7 +99,9 @@ pub fn install_addon(source: &Path, forever_root: &Path) -> Result<InstallReport
     }
     let files = copy_tree(source, &staging, 0)?;
     let previous_data = target.join("Data").join(crate::addon_data::FILE_NAME);
-    if previous_data.is_file() {
+    // Only a plain file is carried over: a symbolic link (here or as the
+    // Data folder) is not followed.
+    if is_plain(&target.join("Data"), true) && is_plain(&previous_data, false) {
         let dst = staging.join("Data").join(crate::addon_data::FILE_NAME);
         std::fs::create_dir_all(dst.parent().expect("has parent")).map_err(io)?;
         std::fs::copy(&previous_data, &dst).map_err(io)?;

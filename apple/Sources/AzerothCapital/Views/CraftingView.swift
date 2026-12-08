@@ -107,7 +107,7 @@ struct CraftDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text(craft.name).font(.title3.weight(.semibold))
-                Text("\(craft.profession.capitalized) · \(L("produce", "makes")) \(Fmt.number(craft.expectedYield, digits: 1))× \(craft.productName)")
+                Text(verbatim: "\(craft.profession.capitalized) · \(L("produce", "makes")) \(Fmt.number(craft.expectedYield, digits: 1))× \(craft.productName)")
                     .font(.caption).foregroundStyle(.secondary)
                 Panel(title: L("Reagenti", "Reagents")) {
                     ForEach(craft.reagents) { r in

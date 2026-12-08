@@ -28,7 +28,9 @@ ids="${GAME_VERSIONS:-}"
 if [[ -z "$ids" ]]; then
   # 16001 → 1.60.1: major, then two digits of minor, then two of patch.
   name="$((INTERFACE / 10000)).$(((INTERFACE / 100) % 100)).$((INTERFACE % 100))"
-  versions="$(curl -fsS -H "X-Api-Token: $CF_TOKEN" "$API/game/versions")"
+  # The token goes to curl through standard input, never on its command
+  # line (where other processes could read it).
+  versions="$(curl -fsS -H @- "$API/game/versions" <<<"X-Api-Token: $CF_TOKEN")"
   ids="$(python3 -c '
 import json, sys
 name = sys.argv[1]
@@ -62,6 +64,6 @@ print(json.dumps({
 }))
 ' "$changelog" "$VERSION" "$ids" "${RELEASE_TYPE:-release}")"
 
-curl -fsS -H "X-Api-Token: $CF_TOKEN" --form-string "metadata=$metadata" -F "file=@$ZIP" "$API/projects/$PROJECT/upload-file"
+curl -fsS -H @- --form-string "metadata=$metadata" -F "file=@$ZIP" "$API/projects/$PROJECT/upload-file" <<<"X-Api-Token: $CF_TOKEN"
 echo
 echo "Uploaded $(basename "$ZIP") to CurseForge project $PROJECT."

@@ -209,7 +209,7 @@ local function addLines(tooltip, itemID, link)
 		elseif source == "auctionator" then
 			tooltip:AddLine("|cff666666" .. ns.T("Dati: i prezzi di Auctionator", "Data: Auctionator's prices") .. "|r")
 		elseif d.attribution and d.attribution ~= "" then
-			tooltip:AddLine("|cff666666" .. d.attribution .. "|r")
+			tooltip:AddLine("|cff666666" .. ns.Plain(tostring(d.attribution)) .. "|r")
 		end
 	end
 	tooltip:Show()

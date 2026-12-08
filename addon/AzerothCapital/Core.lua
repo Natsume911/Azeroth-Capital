@@ -14,7 +14,7 @@
 local ADDON_NAME, ns = ...
 ns = ns or {}
 ns.name = ADDON_NAME or "AzerothCapital"
-ns.version = "0.5.1"
+ns.version = "0.5.2"
 -- The app build this copy came with, stamped when the app is packaged
 -- ("<build> · <commit>"): the self-test tells which code the game runs.
 ns.build = "dev"

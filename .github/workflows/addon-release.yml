@@ -26,16 +26,20 @@ permissions:
 jobs:
   addon:
     runs-on: ubuntu-latest
+    # The token itself is given to the publishing step alone: the tests and
+    # the packaging never see it.
     env:
-      CF_TOKEN: ${{ secrets.CURSEFORGE_API_TOKEN }}
+      HAS_CF: ${{ secrets.CURSEFORGE_API_TOKEN != '' }}
       PROJECT: ${{ vars.CURSEFORGE_PROJECT_ID }}
-      GAME_VERSIONS: ${{ vars.CURSEFORGE_GAME_VERSION_IDS }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Addon tests
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1 >/dev/null
-          cd addon/tests && lua5.1 test_addon.lua && lua5.1 test_auction.lua && lua5.1 test_guard.lua && lua5.1 test_crafting.lua && lua5.1 test_recipes.lua && lua5.1 test_leveling.lua && lua5.1 test_planner.lua && lua5.1 test_windows.lua
+          cd addon/tests && lua5.1 test_addon.lua && lua5.1 test_auction.lua && lua5.1 test_guard.lua && lua5.1 test_crafting.lua && lua5.1 test_recipes.lua && lua5.1 test_leveling.lua && lua5.1 test_planner.lua && lua5.1 test_security.lua && lua5.1 test_windows.lua
       - name: Package
         id: pkg
         run: |
@@ -57,6 +61,13 @@ jobs:
         with:
           name: AzerothCapital-${{ steps.pkg.outputs.version }}
           path: dist/AzerothCapital-*.zip
+      # Only what is on main is published, whatever started the run.
       - name: Publish to CurseForge
-        if: env.CF_TOKEN != '' && env.PROJECT != ''
-        run: scripts/curseforge-upload.sh "dist/AzerothCapital-${{ steps.pkg.outputs.version }}.zip"
+        if: env.HAS_CF == 'true' && env.PROJECT != ''
+        env:
+          CF_TOKEN: ${{ secrets.CURSEFORGE_API_TOKEN }}
+          GAME_VERSIONS: ${{ vars.CURSEFORGE_GAME_VERSION_IDS }}
+          VERSION: ${{ steps.pkg.outputs.version }}
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || { echo "This commit is not on main: nothing is published." >&2; exit 1; }
+          scripts/curseforge-upload.sh "dist/AzerothCapital-$VERSION.zip"

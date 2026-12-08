@@ -206,11 +206,20 @@ pub struct ItemInfo {
     pub equip_slot: Option<String>,
 }
 
+/// Longest name kept from a feed.
+pub const MAX_NAME: usize = 128;
+
+/// Text from a feed or a game file, safe to show anywhere: control
+/// characters (terminal escapes, newlines) dropped, at most `max` characters.
+pub fn clean_text(s: &str, max: usize) -> String {
+    s.chars().filter(|c| !c.is_control()).take(max).collect()
+}
+
 impl ItemInfo {
     pub fn named(id: ItemId, name: impl Into<String>) -> ItemInfo {
         ItemInfo {
             id,
-            name: name.into(),
+            name: clean_text(&name.into(), MAX_NAME),
             quality: None,
             icon: None,
             vendor_sell: None,

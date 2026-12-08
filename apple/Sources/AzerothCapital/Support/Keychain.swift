@@ -2,10 +2,31 @@ import Foundation
 import Security
 import CapitalCore
 
+/// Writes a generic password: updates the item when it is there, adds it
+/// otherwise. The old value is never deleted first, so a write that fails
+/// (the Keychain locked, a permission prompt denied) leaves it as it was.
+private func keychainWrite(service: String, account: String, label: String, data: Data) -> Bool {
+    let query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: service,
+        kSecAttrAccount as String: account,
+    ]
+    let updated = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+    if updated == errSecSuccess { return true }
+    guard updated == errSecItemNotFound else { return false }
+    var item = query
+    item[kSecAttrLabel as String] = label
+    item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+    item[kSecAttrSynchronizable as String] = false
+    item[kSecValueData as String] = data
+    return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+}
+
 /// Battle.net API client credentials in the macOS Keychain.
 ///
-/// * Stored as a generic password, accessible only when the Mac is unlocked
-///   and never synchronised to other devices.
+/// * A generic password in the login keychain, never synchronised to other
+///   devices; readable while the keychain is unlocked, by this app (the
+///   item's access list trusts the app's signature).
 /// * Never written to the database, to logs or to UserDefaults; the engine
 ///   receives them per call and keeps only a short-lived access token.
 enum CredentialStore {
@@ -36,17 +57,7 @@ enum CredentialStore {
     @discardableResult
     static func save(clientId: String, clientSecret: String) -> Bool {
         guard let data = try? JSONEncoder().encode(Payload(clientId: clientId, clientSecret: clientSecret)) else { return false }
-        delete()
-        let attributes: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecAttrLabel as String: "Azeroth Capital — Battle.net API",
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-            kSecAttrSynchronizable as String: false,
-            kSecValueData as String: data,
-        ]
-        return SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess
+        return keychainWrite(service: service, account: account, label: "Azeroth Capital — Battle.net API", data: data)
     }
 
     static func delete() {
@@ -86,19 +97,14 @@ enum ChannelStore {
 
     @discardableResult
     static func save(_ urls: [String]) -> Bool {
-        delete()
         let clean = urls.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        guard !clean.isEmpty, let data = try? JSONEncoder().encode(clean) else { return true }
-        let attributes: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecAttrLabel as String: "Azeroth Capital — notifications",
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-            kSecAttrSynchronizable as String: false,
-            kSecValueData as String: data,
-        ]
-        return SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess
+        // No channel left: the item goes.
+        guard !clean.isEmpty else {
+            delete()
+            return true
+        }
+        guard let data = try? JSONEncoder().encode(clean) else { return false }
+        return keychainWrite(service: service, account: account, label: "Azeroth Capital — notifications", data: data)
     }
 
     static func delete() {

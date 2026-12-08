@@ -289,7 +289,7 @@ struct DashboardView: View {
                 HStack(alignment: .top, spacing: 10) {
                     Chip(text: Fmt.stockAction(a.action), color: Fmt.stockColor(a.action)).frame(width: 70, alignment: .leading)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(a.name) ×\(a.quantity)").lineLimit(1)
+                        Text(verbatim: "\(a.name) ×\(a.quantity)").lineLimit(1)
                         Text(StockAdviceView.detail(a)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     }
                     Spacer()
@@ -480,7 +480,7 @@ struct DashboardView: View {
                     Text(c.name).font(.callout.weight(.medium))
                     if c.linked { Chip(text: "Battle.net", color: .blue) }
                 }
-                Text("\(L("Livello", "Level")) \(c.level) · \(c.faction.capitalized) · \(c.professions.joined(separator: ", "))")
+                Text(verbatim: "\(L("Livello", "Level")) \(c.level) · \(c.faction.capitalized) · \(c.professions.joined(separator: ", "))")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()

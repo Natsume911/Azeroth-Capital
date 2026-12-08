@@ -1117,3 +1117,28 @@ fn a_spell_of_the_game_is_not_the_catalogues_recipe_of_the_same_number() {
     assert_eq!((both[0].name.as_str(), both[0].reagents[0].quantity, both[0].cooldown_secs), ("Tessuto Lunare", 3, Some(342_000)));
     assert!(both[0].has_cooldown() && both[0].aliases.contains(&capital_core::recipe::api_id(990_001)));
 }
+
+#[test]
+fn dates_in_the_future_from_a_save_freeze_nothing() {
+    let (e, _) = demo();
+    let future = NOW + 10 * 365 * 86_400;
+    let save = |updated: i64, scan_at: i64| {
+        format!(
+            r#"AzerothCapitalDB = {{ schema = 2,
+                characters = {{ ["Player-1-0F"] = {{ guid = "Player-1-0F", name = "Liraen", region = "eu", ruleset = "normal", faction = "Alliance", level = 30, money = 5, updated = {updated} }} }},
+                scan = {{ at = {scan_at}, market = "eu/normal/alliance", listings = 1, items = {{ [2447] = {{ 999999999, 5, 1, 999999999 }} }} }},
+            }}"#
+        )
+    };
+    let r = e.import_saved_variables(&save(future, future), NOW).unwrap();
+    assert!(r.warnings.iter().any(|w| w.contains("future")), "{:?}", r.warnings);
+    assert_eq!(r.scanned_items, 0, "a scan from the future is not used");
+    let basis: i64 = e.db().setting(crate::addon_data::BASIS_KEY).unwrap().unwrap().parse().unwrap();
+    assert!(basis <= NOW + capital_store::MAX_CLOCK_AHEAD, "the export's basis stays in the present: {basis}");
+    let stored = e.db().characters().unwrap().into_iter().find(|c| c.id == "Player-1-0F").unwrap();
+    assert!(stored.updated_at <= NOW + capital_store::MAX_CLOCK_AHEAD);
+    // A later, honest save still updates the character.
+    let r = e.import_saved_variables(&save(NOW + 60, NOW + 60).replace("money = 5", "money = 77"), NOW + 120).unwrap();
+    assert_eq!(r.characters_updated, 1);
+    assert_eq!(e.db().characters().unwrap().into_iter().find(|c| c.id == "Player-1-0F").unwrap().money, 77);
+}

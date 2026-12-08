@@ -234,7 +234,7 @@ struct TodayView: View {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Chip(text: Fmt.stockAction(a.action), color: Fmt.stockColor(a.action))
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("\(a.quantity)× \(a.name)").font(.callout.weight(.medium)).lineLimit(1)
+                                Text(verbatim: "\(a.quantity)× \(a.name)").font(.callout.weight(.medium)).lineLimit(1)
                                 Text(StockAdviceView.detail(a)).font(.caption).foregroundStyle(.secondary).lineLimit(3)
                                     .fixedSize(horizontal: false, vertical: true)
                             }

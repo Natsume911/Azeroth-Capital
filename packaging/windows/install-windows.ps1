@@ -15,8 +15,10 @@ Write-Host ''
 Write-Host 'Azeroth Capital for Windows'
 Write-Host '==========================='
 
-# A running companion would lock the program file.
-Get-Process -Name 'capital' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+# A running companion would lock the program file: only ours is stopped,
+# not another program that happens to be called "capital".
+$ours = Join-Path $dest 'capital.exe'
+Get-Process -Name 'capital' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $ours } | Stop-Process -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 Copy-Item -Path (Join-Path $here '*') -Destination $dest -Recurse -Force
 $exe = Join-Path $dest 'capital.exe'
@@ -34,7 +36,9 @@ $language = Ask 'Language of the addon (en, it)' 'en'
 $game = Read-Host 'Path of the _forever_ folder (leave empty to find it)'
 
 $setup = @('--market', "$region/$ruleset/$house", 'setup', '--language', $language)
-if (-not [string]::IsNullOrWhiteSpace($game)) { $setup += @('--game', $game.Trim()) }
+# Without a trailing backslash: Windows PowerShell would pass "C:\...\_forever_\" with the
+# closing quote escaped.
+if (-not [string]::IsNullOrWhiteSpace($game)) { $setup += @('--game', $game.Trim().Trim('"').TrimEnd('\')) }
 & $exe @setup
 if ($LASTEXITCODE -ne 0) {
     Write-Host ''

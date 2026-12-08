@@ -181,7 +181,10 @@ fn recipe_item_lines(db: &capital_store::Store, book: &capital_core::pricing::Pr
             continue;
         }
         let eval = capital_core::crafting::evaluate(book, &r, false, &settings.crafting);
-        let known_by: Vec<String> = known.iter().filter(|(_, k)| k.contains(&r.spell_id) || r.aliases.iter().any(|a| k.contains(a))).map(|(n, _)| n.clone()).collect();
+        // A few names, each short: the line is repeated for every item that
+        // teaches a recipe.
+        let known_by: Vec<String> =
+            known.iter().filter(|(_, k)| k.contains(&r.spell_id) || r.aliases.iter().any(|a| k.contains(a))).map(|(n, _)| n.chars().take(48).collect()).take(8).collect();
         for item_id in teachers {
             if out.len() < MAX_RECIPE_ITEMS && seen.insert(item_id) {
                 out.push(RecipeItemLine {
@@ -673,6 +676,11 @@ pub fn data_file(forever_root: &Path) -> PathBuf {
 pub fn write_atomic(path: &Path, content: &str) -> Result<u64> {
     let dir = path.parent().ok_or_else(|| EngineError::Io("invalid path".into()))?;
     std::fs::create_dir_all(dir).map_err(|e| EngineError::Io(format!("{}: {e}", dir.display())))?;
+    // The folder itself must be a real one: a symbolic link planted in its
+    // place would carry the write somewhere else.
+    if std::fs::symlink_metadata(dir).map(|m| m.file_type().is_symlink()).unwrap_or(true) {
+        return Err(EngineError::Io(format!("{} is not a plain folder", dir.display())));
+    }
     // A fresh, randomly named file created exclusively (O_EXCL): a symlink
     // planted in the folder can never redirect the write.
     let mut tmp = tempfile::Builder::new()

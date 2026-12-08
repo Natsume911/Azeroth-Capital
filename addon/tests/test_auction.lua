@@ -1031,8 +1031,12 @@ do
 		check(T.PathLines(3)[1][1]:find("impara Lavorante", 1, true) ~= nil, "at the cap the rank to learn comes first: " .. tostring(T.PathLines(3)[1][1]))
 		-- A profession with a path and nothing planned still gets its button.
 		char.professions[1].name = "Alchemy"
+		check(#T.Professions() == 1, "a profession the game does not report for this character gets no button")
+		local professionInfo = GetProfessionInfo
+		GetProfessionInfo = function(i) if i == 2 then return "Alchemy", 1, 165, 225 end return professionInfo(i) end
 		local buttons = T.Professions()
-		check(#buttons == 2 and buttons[2].name == "Alchemy" and buttons[2].path == true and buttons[2].crafts == 0, "a profession with a path can be opened from Production too")
+		check(#buttons == 2 and buttons[2].name == "Alchemy" and buttons[2].path == true and buttons[2].crafts == 0, "a profession with a path can be opened from Production too: " .. #buttons .. " " .. tostring(buttons[1] and buttons[1].name))
+		GetProfessionInfo = professionInfo
 		char.professions[1].name = "Alchimia"
 		T.Select("today")
 		local pane = T.panes.today

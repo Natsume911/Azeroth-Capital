@@ -42,6 +42,9 @@ pub enum StoreError {
 
 pub type Result<T> = std::result::Result<T, StoreError>;
 
+/// How far ahead of the app's clock a snapshot may be dated.
+pub const MAX_CLOCK_AHEAD: Timestamp = 3_600;
+
 /// Detailed snapshots kept per market (older ones survive only as compact
 /// history).
 pub const DETAILED_SNAPSHOTS_KEPT: i64 = 3;
@@ -427,8 +430,16 @@ impl Store {
     /// Stores a snapshot and its compact history. Returns `None` if the same
     /// snapshot (market, source, taken_at) is already stored.
     pub fn insert_snapshot(&mut self, snapshot: &MarketSnapshot, fetched_at: Timestamp) -> Result<Option<i64>> {
+        // A snapshot dated in the future would stay "the latest" for ever:
+        // every honest one after it would be older, and pruning keeps the
+        // newest. A feed's clock may run a little ahead; no more.
+        if snapshot.taken_at > fetched_at.saturating_add(MAX_CLOCK_AHEAD) {
+            return Err(StoreError::Invalid(format!("prices dated {} s in the future", snapshot.taken_at - fetched_at)));
+        }
         let market = snapshot.market.id();
         let tx = self.conn.transaction()?;
+        // One stored before this rule (from a feed or a game save) goes.
+        tx.execute("DELETE FROM snapshots WHERE market = ?1 AND taken_at > ?2", params![market, fetched_at.saturating_add(MAX_CLOCK_AHEAD)])?;
         let inserted = tx.execute(
             "INSERT OR IGNORE INTO snapshots(market, source, taken_at, fetched_at, quote_count) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![market, snapshot.source.as_str(), snapshot.taken_at, fetched_at, snapshot.quotes.len() as i64],

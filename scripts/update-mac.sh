@@ -72,14 +72,23 @@ trap 'rm -rf "$TMP"' EXIT
 plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null || true; }
 
 # Fails unless GitHub holds a build-provenance statement for these exact
-# bytes, signed for this repository's CI workflow.
+# bytes, signed by this repository's CI workflow running on main (the exact
+# identity, not a prefix: a workflow of another branch or file is refused),
+# on GitHub's own runners. With a run id, the statement must also be that
+# run's.
 provenance() {
   command -v gh >/dev/null 2>&1 || fail "GitHub CLI is needed to check where the build comes from."
   gh attestation verify --help >/dev/null 2>&1 \
     || fail "this GitHub CLI is too old to check where the build comes from. Update it (brew upgrade gh) and run this command again."
-  if ! gh attestation verify "$1" -R "$REPO" --signer-workflow "$REPO/.github/workflows/$WORKFLOW" > "$TMP/provenance.log" 2>&1; then
+  if ! gh attestation verify "$1" -R "$REPO" --cert-identity "https://github.com/$REPO/.github/workflows/$WORKFLOW@refs/heads/main" \
+      --deny-self-hosted-runners --format json --jq '.[].verificationResult.signature.certificate.runInvocationURI' \
+      > "$TMP/provenance.out" 2> "$TMP/provenance.log"; then
     sed 's/^/  /' "$TMP/provenance.log" >&2 || true
     fail "this archive is not a build made by the project's own CI ($REPO). Nothing was installed."
+  fi
+  # The run the statement names, when this CLI reports it.
+  if [[ -n "${2:-}" ]] && grep -q "/actions/runs/" "$TMP/provenance.out" && ! grep -q "/actions/runs/$2/" "$TMP/provenance.out"; then
+    fail "this archive's provenance is not from the build chosen ($2). Nothing was installed."
   fi
 }
 
@@ -110,8 +119,10 @@ if [[ -z "$ZIP" ]]; then
     [[ -n "$id" ]] || continue
     has="$(gh api "repos/$REPO/actions/runs/$id/artifacts" --jq ".artifacts[] | select(.name == \"$ARTIFACT\" and .expired == false) | .id" 2>/dev/null | head -1)"
     if [[ -n "$has" ]]; then RUN="$id"; RUN_NUMBER="$number"; RUN_SHA="$sha"; break; fi
-  done < <(gh api "repos/$REPO/actions/workflows/$WORKFLOW/runs?branch=main&status=success&per_page=10" \
-             --jq '.workflow_runs[] | "\(.id) \(.run_number) \(.head_sha[0:7])"')
+  # Only pushes to this repository's own main: a pull request from a fork
+  # whose branch is also called "main" is not a build of main.
+  done < <(gh api "repos/$REPO/actions/workflows/$WORKFLOW/runs?branch=main&event=push&status=success&per_page=10" \
+             --jq ".workflow_runs[] | select(.head_repository.full_name == \"$REPO\" and .event == \"push\") | \"\(.id) \(.run_number) \(.head_sha[0:7])\"")
   [[ -n "$RUN" ]] || fail "no build available on GitHub (builds are kept for 14 days)."
 
   INSTALLED=""
@@ -125,7 +136,7 @@ if [[ -z "$ZIP" ]]; then
   ZIP="$TMP/download/$ARTIFACT.zip"
   [[ -f "$ZIP" ]] || fail "archive not found: $ZIP"
   say "Checking where the build comes from…"
-  provenance "$ZIP"
+  provenance "$ZIP" "$RUN"
 fi
 [[ -f "$ZIP" ]] || fail "archive not found: $ZIP"
 
@@ -135,6 +146,19 @@ NEW="$TMP/new/$APP_NAME"
 [[ -d "$NEW" ]] || fail "the archive does not contain $APP_NAME."
 [[ "$(plist "$NEW" CFBundleIdentifier)" == "$BUNDLE_ID" ]] || fail "the archive does not contain Azeroth Capital."
 codesign --verify --strict "$NEW" || fail "the downloaded build's signature is not valid."
+# The build number is the CI run's: the archive must be the build chosen,
+# and never older than the one installed (a genuine old build re-uploaded
+# elsewhere would otherwise take the app back to it).
+NEW_BUILD="$(plist "$NEW" CFBundleVersion)"
+if [[ -n "${RUN_NUMBER:-}" && "$NEW_BUILD" != "$RUN_NUMBER" ]]; then
+  fail "the archive holds build $NEW_BUILD, not the build chosen ($RUN_NUMBER). Nothing was installed."
+fi
+if [[ $FORCE == 0 && -d "$DEST" ]]; then
+  OLD_BUILD="$(plist "$DEST" CFBundleVersion)"
+  if [[ "$NEW_BUILD" =~ ^[0-9]+$ && "$OLD_BUILD" =~ ^[0-9]+$ && "$NEW_BUILD" -lt "$OLD_BUILD" ]]; then
+    fail "the archive holds build $NEW_BUILD, older than the installed $OLD_BUILD. Nothing was installed (--force to go back on purpose)."
+  fi
+fi
 xattr -dr com.apple.quarantine "$NEW" 2>/dev/null || true
 
 # ------------------------------------------------- stable local signature

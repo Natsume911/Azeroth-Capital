@@ -32,7 +32,9 @@ enum GameFolder {
         UserDefaults.standard.removeObject(forKey: bookmarkKey)
     }
 
-    /// Asks the user to choose the `_forever_` folder.
+    /// Asks the user to choose the `_forever_` folder. The choice is not
+    /// remembered here: the caller checks it first, so a wrong pick never
+    /// replaces a good folder.
     @MainActor
     static func choose() -> URL? {
         let panel = NSOpenPanel()
@@ -47,7 +49,6 @@ enum GameFolder {
         let defaultURL = URL(fileURLWithPath: "/Applications/World of Warcraft/_forever_")
         if FileManager.default.fileExists(atPath: defaultURL.path) { panel.directoryURL = defaultURL }
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
-        remember(url)
         return url
     }
 

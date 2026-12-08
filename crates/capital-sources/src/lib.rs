@@ -113,12 +113,21 @@ pub fn check_url(url: &str) -> Result<()> {
     if port.is_some_and(|p| p != "443") {
         return Err(denied());
     }
-    if ALLOWED_HOSTS.contains(&host) {
-        Ok(())
-    } else {
-        Err(denied())
+    if !ALLOWED_HOSTS.contains(&host) {
+        return Err(denied());
     }
+    // On the shared file host, only this project's own files.
+    if host == "raw.githubusercontent.com" {
+        let path = &rest[authority.len()..];
+        if !path.starts_with(OWN_FILES) || path.contains("..") || path.contains("//") {
+            return Err(denied());
+        }
+    }
+    Ok(())
 }
+
+/// The only folder read from raw.githubusercontent.com.
+const OWN_FILES: &str = "/Natsume911/Azeroth-Capital/main/";
 
 #[cfg(test)]
 mod tests {
@@ -141,5 +150,8 @@ mod tests {
         assert!(check_url("https://evil.test/?u=https://umbralmarket.com").is_err());
         assert!(check_url("https://raw.githubusercontent.com/Natsume911/Azeroth-Capital/main/crates/capital-engine/data/events.json").is_ok());
         assert!(check_url("https://github.com/").is_err() && check_url("https://gist.githubusercontent.com/").is_err());
+        assert!(check_url("https://raw.githubusercontent.com/evil/x/main/a.json").is_err(), "another repository on the shared host");
+        assert!(check_url("https://raw.githubusercontent.com/Natsume911/Azeroth-Capital/main/../../evil/x/a").is_err());
+        assert!(check_url("https://raw.githubusercontent.com/Natsume911/Azeroth-Capital-evil/main/a").is_err());
     }
 }

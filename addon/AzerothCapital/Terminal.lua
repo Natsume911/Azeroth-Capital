@@ -766,7 +766,7 @@ end
 
 function T.FillItem(p, id)
 	local item = T.Item(id)
-	p.name:SetText(item.name)
+	p.name:SetText(ns.Plain(tostring(item.name or "")))
 	p.prices:SetText(string.format(ns.T("Minimo %s · Mercato %s · Venduti al giorno %s", "Lowest %s · Market %s · Sold a day %s"),
 		money(item.min), money(item.market), item.sold and string.format("%.1f", item.sold) or "—"))
 	local parts = {}
@@ -839,6 +839,17 @@ local function buildProduction(p)
 end
 
 -- The professions of the planned crafts still to make, most crafts first.
+-- Whether `name` is one of this character's professions, as the game
+-- reports them right now.
+function T.OwnProfession(name)
+	if type(name) ~= "string" or name == "" then return false end
+	if not (GetProfessions and GetProfessionInfo) then return ns.ProfessionSlug(name) ~= nil end
+	for _, index in ipairs({ GetProfessions() }) do
+		if index and GetProfessionInfo(index) == name then return true end
+	end
+	return false
+end
+
 function T.Professions()
 	local count, order = {}, {}
 	for _, line in ipairs(ns.Lists().crafts or {}) do
@@ -864,11 +875,16 @@ function T.Professions()
 	end
 	table.sort(order, function(a, b) if count[a] ~= count[b] then return count[a] > count[b] end return a < b end)
 	local out = {}
-	for _, prof in ipairs(order) do out[#out + 1] = { name = prof, crafts = count[prof] } end
+	-- A profession's name becomes the spell its secure button casts: only
+	-- a profession the game says this character has (saved data can be
+	-- changed by any addon).
+	for _, prof in ipairs(order) do
+		if T.OwnProfession(prof) then out[#out + 1] = { name = prof, crafts = count[prof] } end
+	end
 	-- Then the professions with a path to 300 and nothing planned.
 	local c = ns.Char and ns.Char()
 	for _, p in ipairs(type(c) == "table" and type(c.professions) == "table" and c.professions or {}) do
-		if type(p.name) == "string" and not count[p.name] and ns.Leveling and ns.Leveling.Path(p.name) then
+		if type(p.name) == "string" and not count[p.name] and T.OwnProfession(p.name) and ns.Leveling and ns.Leveling.Path(p.name) then
 			count[p.name] = 0
 			out[#out + 1] = { name = p.name, crafts = 0, path = true }
 		end

@@ -3,7 +3,12 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## 0.5.1
+## 0.5.2
+
+### Security
+- **A security review of the whole project** (game files, network and secrets, the addon, the build and release pipeline, the Mac app): every finding reproduced, fixed and tested; the list is in `docs/SECURITY.md`. The ones that matter in play: the path's shopping sent again no longer asks for what you already bought; a post confirmation is only ever for the panel's own post of that item; a bid answered late is never bought twice; one key press is one step. In the app: prices dated in the future (from a feed or a save) can no longer freeze a market's prices, and another addon writing into the saved data cannot exhaust the app's memory.
+- **Updates of the Mac app** take only builds of this repository's own `main`, check the exact identity of the build and refuse an older one.
+- **Releases** are built only from `main`, with GitHub's own tools only; the CurseForge token is used by the publishing step alone.
 
 ### App and engine
 - **A recipe your trainer does not list is not counted as a trainer's.** Where the catalogue names no item that teaches a recipe, the path could only guess that a trainer does. The addon now notes how far the trainers' windows each character opened go (the highest skill asked by a line that names the item it makes); when that covers such a recipe and the window did not list it, the path leaves it out and names it in a note, instead of sending you to a trainer who does not have it. A window speaks only for the character who opened it (it lists what that character does not know yet), and a path asked "as if from skill 1" uses nobody's.
@@ -12,6 +17,10 @@ The addon's section is also its release notes on CurseForge.
 - **The path to 300 without the desktop app.** The *Level up* tab now shows the whole way from your skill to 300 with the addon alone, worked out in the game: the recipes come from the profession window (which lists the ones you have not learned too), the skill at which each turns yellow and grey from the game's own table (2,500 recipes, shipped with the addon), prices from your scan of the auction house bought up its cheapest price levels, merchant prices from the merchants you visited. A recipe you do not know is counted only when the addon can say how to get it: a line of a trainer's window you opened (the skill it asks and its price), or an item that teaches it seen at a merchant or in your scan. It never guesses: recipes it cannot place are left out and counted in a note, and before you have opened a trainer it asks you to. Products are counted at what a merchant pays (never for more than their materials cost); selling them at auction takes the sales a day, which only the desktop app has, and when the app sent a path that one is shown. Reagents cheaper to make than to buy (a bolt from cloth) are made on the way, ranks are placed where your skill meets their cap, enchantments are steps like any other. Same rows, tooltips, **Shopping** button and terminal line as the app's path; the Buy tab lists the shopping with no app at all.
 - **A recipe to learn is said, priced and put on the list.** A step whose recipe you do not know now reads *learn* in its row; the status line and the tooltip open with what to do about it (*First buy “Recipe: …” at the auction house (about 95s) and use it*, or the trainer with the skill and price asked, or that the item is already in your bags); and **Shopping** sends the items that teach those recipes to the Buy tab too, at the top, each with its price ceiling. Before, it sent the materials alone. When a trainer's window you opened lists what is taught at that level and not the recipe, an estimated "from the trainer" says so.
 - **Recipes by the name your game gives them**: the path's rows name each recipe as the profession window does, in your client's language.
+
+## 0.5.1
+
+### Addon
 - **A terminal that explains and leads.** Every row of *Today* now says why on hover and takes you where it is done on a click. A planned craft the bags cannot make says **which materials are short**, how many you hold and where the rest is (in the bank, on the shopping list with its price ceiling, at a merchant). *Buy* lists what is still to buy with each ceiling, *Sell* what to post and at what price; the plan's profit says what it is made of.
 - **Bargains say what they earn**: beside the price ceiling, the profit of buying the lot and selling it again (after the house's cut, or to a merchant with none), with the sum on hover.
 - **The stock advice says why**: the app's sentence for each item (what to craft with it, where it sells) on hover.

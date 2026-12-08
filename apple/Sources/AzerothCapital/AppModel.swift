@@ -155,7 +155,7 @@ final class AppModel: ObservableObject {
             let item = defaults.integer(forKey: "AzerothCapitalItem")
             // The item's detail is ready on the market page, whatever page
             // the demo opens on (no navigation, no filter).
-            if item > 0 { selectedItem = UInt32(item) }
+            if item > 0, let id = UInt32(exactly: item) { selectedItem = id }
             Task {
                 await loadSettings()
                 await setDemo(true)
@@ -335,10 +335,11 @@ final class AppModel: ObservableObject {
         if let url = GameFolder.choose() {
             // Only a real _forever_ folder is remembered.
             guard GameFolder.withAccess(url, { looksLikeWowInstall(path: $0.path) }) else {
-                GameFolder.forget()
+                // The folder chosen before, if any, stays.
                 errorMessage = L("Questa cartella non sembra _forever_ di WoW Forever: scegli la cartella _forever_ dentro World of Warcraft.", "This folder does not look like WoW Forever's _forever_: choose the _forever_ folder inside World of Warcraft.")
                 return
             }
+            GameFolder.remember(url)
             wowFolder = url
             addonChecked = false
             Task { await checkGame() }
@@ -507,6 +508,10 @@ final class AppModel: ObservableObject {
             return false
         }
         let ok = CredentialStore.save(clientId: creds.clientId, clientSecret: creds.clientSecret)
+        if !ok {
+            errorMessage = L("Il Portachiavi non ha salvato le credenziali (bloccato, o permesso negato): restano quelle di prima.",
+                             "The Keychain did not save the credentials (locked, or permission denied): the previous ones are kept.")
+        }
         client?.engine.clearSession()
         hasCredentials = CredentialStore.hasCredentials
         return ok
@@ -537,7 +542,12 @@ final class AppModel: ObservableObject {
             errorMessage = L("Indirizzo non valido: usa un webhook Discord o https://ntfy.sh/argomento.", "Invalid address: use a Discord webhook or https://ntfy.sh/topic.")
             return false
         }
-        return ChannelStore.save(clean)
+        let ok = ChannelStore.save(clean)
+        if !ok {
+            errorMessage = L("Il Portachiavi non ha salvato gli indirizzi (bloccato, o permesso negato): restano quelli di prima.",
+                             "The Keychain did not save the addresses (locked, or permission denied): the previous ones are kept.")
+        }
+        return ok
     }
 
     func testChannel(_ url: String) async {

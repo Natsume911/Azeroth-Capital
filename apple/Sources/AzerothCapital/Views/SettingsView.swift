@@ -346,7 +346,7 @@ struct SettingsView: View {
                     }
                     ForEach(d.notes, id: \.self) { Text("· " + $0).font(.caption.monospaced()).foregroundStyle(.secondary) }
                     ForEach(Array(d.errors.enumerated()), id: \.offset) { _, e in
-                        Text("\(Fmt.age(e.at)) ×\(e.count): \(e.message)").font(.caption.monospaced()).foregroundStyle(Color.loss).textSelection(.enabled)
+                        Text(verbatim: "\(Fmt.age(e.at)) ×\(e.count): \(e.message)").font(.caption.monospaced()).foregroundStyle(Color.loss).textSelection(.enabled)
                     }
                     Button(L("Copia il rapporto", "Copy the report")) {
                         NSPasteboard.general.clearContents()

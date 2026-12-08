@@ -17,8 +17,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -26,9 +24,14 @@ concurrency:
 
 jobs:
   build:
+    # A "Release" run from someone else's repository (a pull request that
+    # adds a workflow of that name) starts nothing here.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       # The download buttons link straight to the latest release's files.
       # Without this file (the request failed) they fall back to the
       # releases page.
@@ -55,6 +58,10 @@ jobs:
     if: vars.PAGES_ENABLED == 'true'
     needs: build
     runs-on: ubuntu-latest
+    # Only the job that publishes may publish.
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

@@ -273,9 +273,18 @@ function AzerothCapital_Next()
 	ns.Safe(S.Refresh)
 end
 local nextButton = CreateFrame("Button", "AzerothCapitalNextButton", UIParent)
--- A macro bound to a key may click on key down or key up: both count.
+-- A macro bound to a key may click on key down or key up: both are
+-- listened to. A binding that sends both (SetBindingClick) would make one
+-- press two steps: a second click within a moment of the first is the same
+-- press, and does nothing.
 nextButton:RegisterForClicks("AnyUp", "AnyDown")
-nextButton:SetScript("OnClick", AzerothCapital_Next)
+local lastClick = -1
+nextButton:SetScript("OnClick", function()
+	local now = (GetTime and GetTime()) or 0
+	if now - lastClick < 0.3 then return end
+	lastClick = now
+	AzerothCapital_Next()
+end)
 nextButton:Hide()
 
 -- "the F key", or how to set one.

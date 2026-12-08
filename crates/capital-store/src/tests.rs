@@ -87,7 +87,7 @@ fn snapshots_history_and_pruning() {
         let id = s.insert_snapshot(&snapshot(1_000 + i * 3_600, 100 + i), 2_000 + i * 3_600).unwrap();
         assert!(id.is_some());
     }
-    assert!(s.insert_snapshot(&snapshot(1_000 + 4 * 3_600, 104), 9_999).unwrap().is_none(), "duplicate ignored");
+    assert!(s.insert_snapshot(&snapshot(1_000 + 4 * 3_600, 104), 2_000 + 4 * 3_600).unwrap().is_none(), "duplicate ignored");
     assert_eq!(s.snapshot_infos().unwrap().len(), DETAILED_SNAPSHOTS_KEPT as usize);
     let latest = s.latest_snapshot(&market()).unwrap().unwrap();
     assert_eq!(latest.taken_at, 1_000 + 4 * 3_600);
@@ -110,7 +110,7 @@ fn history_compaction_keeps_one_point_per_old_day() {
     let mut s = Store::open_in_memory().unwrap();
     let day0 = 100 * DAY;
     for h in 0..24 {
-        s.insert_snapshot(&snapshot(day0 + h * 3_600, 100 + h), 0).unwrap();
+        s.insert_snapshot(&snapshot(day0 + h * 3_600, 100 + h), day0 + h * 3_600).unwrap();
     }
     let removed = s.compact_history(day0 + 30 * DAY).unwrap();
     assert_eq!(removed, 23);
@@ -171,8 +171,8 @@ fn retention_and_sales() {
     use capital_core::velocity::{RawAuction, SalesEstimate, TimeLeft};
     let mut s = Store::open_in_memory().unwrap();
     let now = 100 * DAY;
-    s.insert_snapshot(&snapshot(now - 40 * DAY, 100), 0).unwrap(); // blizzard, too old
-    s.insert_snapshot(&snapshot(now - DAY, 100), 0).unwrap();
+    s.insert_snapshot(&snapshot(now - 40 * DAY, 100), now - 40 * DAY).unwrap(); // blizzard, too old
+    s.insert_snapshot(&snapshot(now - DAY, 100), now - DAY).unwrap();
     s.import_history(&market(), SourceKind::Umbral, &[(2447, HistoryRow { at: now - 60 * DAY, min_buyout: 90, market_value: 95, quantity: 10 })])
         .unwrap();
     s.record_sales(&market(), now - 40 * DAY, 3_600, &[SalesEstimate { item_id: 2447, units: 99, value: 1 }]).unwrap();
@@ -192,4 +192,19 @@ fn retention_and_sales() {
     }
     let v = s.sold_per_day(&market(), now - DAY, 6).unwrap().unwrap();
     assert!((v[&2447] - 48.0).abs() < 1e-9, "2 per hour = 48 per day");
+}
+
+#[test]
+fn a_snapshot_dated_in_the_future_is_refused_and_one_stored_before_goes() {
+    let mut s = Store::open_in_memory().unwrap();
+    let now = 1_765_000_000;
+    assert!(s.insert_snapshot(&snapshot(now + 10 * 365 * 86_400, 9_999_999), now).is_err(), "years ahead");
+    assert!(s.insert_snapshot(&snapshot(now + 600, 100), now).unwrap().is_some(), "a clock a few minutes ahead is fine");
+    // One stored before the rule existed (written straight into the table).
+    s.conn
+        .execute("INSERT INTO snapshots(market, source, taken_at, fetched_at, quote_count) VALUES (?1, 'umbral', ?2, ?3, 0)", params![market().id(), now + 10 * 365 * 86_400, now])
+        .unwrap();
+    assert_eq!(s.latest_snapshot_info(&market()).unwrap().unwrap().taken_at, now + 10 * 365 * 86_400);
+    s.insert_snapshot(&snapshot(now + 3_000, 120), now + 2_000).unwrap();
+    assert_eq!(s.latest_snapshot_info(&market()).unwrap().unwrap().taken_at, now + 3_000, "the honest snapshot is the latest again");
 }

@@ -34,8 +34,17 @@ jobs:
         with:
           ref: ${{ env.TAG }}
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+          persist-credentials: false
+      # A release is built only from a commit that is on main.
+      - name: The tag is on main
+        shell: bash
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || { echo "The tag $TAG is not on main, so nothing is built." >&2; exit 1; }
+      # Only GitHub's own actions run here, and no cache is restored: what
+      # is published is built from the tag alone.
+      - name: Rust toolchain
+        shell: bash
+        run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
       # Apple silicon only: Xcode's linker crashes on the universal build
       # (Intel Macs can build from source with --universal).
       - name: Build the app and DMG
@@ -46,14 +55,10 @@ jobs:
           mv dist/addon/AzerothCapital-*.zip dist/AzerothCapital-addon.zip
       - name: Checksums
         run: cd dist && shasum -a 256 *.dmg *.zip > SHA256SUMS.txt
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ env.TAG }}
-          draft: false
-          files: |
-            dist/*.dmg
-            dist/AzerothCapital-addon.zip
-            dist/SHA256SUMS.txt
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release-upload.sh dist/*.dmg dist/AzerothCapital-addon.zip dist/SHA256SUMS.txt
       - uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
@@ -68,16 +73,25 @@ jobs:
         with:
           ref: ${{ env.TAG }}
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+          persist-credentials: false
+      # A release is built only from a commit that is on main.
+      - name: The tag is on main
+        shell: bash
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || { echo "The tag $TAG is not on main, so nothing is built." >&2; exit 1; }
+      # Only GitHub's own actions run here, and no cache is restored: what
+      # is published is built from the tag alone.
+      - name: Rust toolchain
+        shell: bash
+        run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
       - name: Windows companion
         shell: bash
         run: scripts/package-windows.sh
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ env.TAG }}
-          draft: false
-          files: dist/AzerothCapital-Windows.zip
+      - name: Attach to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release-upload.sh dist/AzerothCapital-Windows.zip
       - uses: actions/attest-build-provenance@v2
         with:
           subject-path: dist/AzerothCapital-Windows.zip

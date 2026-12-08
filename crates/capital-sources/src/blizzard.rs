@@ -322,8 +322,8 @@ pub fn parse_item(body: &[u8]) -> Result<ItemInfo> {
     info.binding = v["preview_item"]["binding"]["type"].as_str().and_then(Binding::parse).or(Some(Binding::None));
     info.item_level = v["level"].as_u64().map(|l| l as u32);
     info.required_level = v["required_level"].as_u64().map(|l| l as u32);
-    info.class_name = v["item_class"]["name"].as_str().map(str::to_string);
-    info.subclass_name = v["item_subclass"]["name"].as_str().map(str::to_string);
+    info.class_name = v["item_class"]["name"].as_str().map(|s| capital_core::item::clean_text(s, 64));
+    info.subclass_name = v["item_subclass"]["name"].as_str().map(|s| capital_core::item::clean_text(s, 64));
     if v["is_stackable"].as_bool() == Some(false) {
         info.max_stack = Some(1);
     }

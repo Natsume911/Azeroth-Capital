@@ -87,6 +87,32 @@ pub(crate) fn scan_snapshot(scan: &capital_savedvars::export::AuctionScan, marke
     MarketSnapshot { market: market.clone(), source: SourceKind::AddonScan, taken_at: scan.at, quotes }
 }
 
+/// Dates in a save are the game's clock, and any other addon can write
+/// into the table the save is made from: a date far in the future would
+/// freeze what depends on "the latest" (the export's basis, a character's
+/// record, a scan's prices) for good. Dates of things that happened are
+/// brought back to now; a scan from the future is left out. (A cooldown's
+/// ready time and an auction's expiry are in the future by nature.)
+fn within_clock(export: &mut capital_savedvars::export::AddonExport, now: i64) {
+    let ahead = now.saturating_add(capital_store::MAX_CLOCK_AHEAD);
+    let clamp = |t: &mut i64| {
+        if *t > ahead {
+            *t = now;
+        }
+    };
+    for c in &mut export.characters {
+        clamp(&mut c.updated_at);
+        c.observed.values_mut().for_each(clamp);
+        c.purchases.iter_mut().for_each(|p| clamp(&mut p.at));
+        c.money_log.retain(|(at, _)| *at <= ahead);
+    }
+    export.ledger.iter_mut().for_each(|l| clamp(&mut l.at));
+    if export.scan.as_ref().is_some_and(|s| s.at > ahead) {
+        export.scan = None;
+        export.warnings.push("the in-game scan is dated in the future (is the computer's clock right?): it was not used".into());
+    }
+}
+
 /// Setting: the addon's self-test and caught errors from the last import.
 pub(crate) const DIAGNOSTICS_KEY: &str = "addon.diagnostics";
 /// Setting: item stats the game computed, by `"<id>"` or `"<id>|<suffix>"`.
@@ -109,7 +135,8 @@ impl Engine {
 
     /// Imports the text of an `AzerothCapital.lua` SavedVariables file.
     pub fn import_saved_variables(&self, text: &str, now: i64) -> Result<ImportReport> {
-        let export = capital_savedvars::decode_file(text)?;
+        let mut export = capital_savedvars::decode_file(text)?;
+        within_clock(&mut export, now);
         let mut report = ImportReport {
             warnings: export.warnings.clone(),
             addon_version: export.client.addon_version.clone(),
@@ -117,13 +144,21 @@ impl Engine {
             ..Default::default()
         };
         let mut db = self.db();
-        let existing = db.characters()?;
+        let mut existing = db.characters()?;
+        // A record dated in the future (stored before dates were checked)
+        // would refuse every update: it goes, and the save replaces it.
+        let ahead = now.saturating_add(capital_store::MAX_CLOCK_AHEAD);
+        for old in existing.iter_mut().filter(|o| o.updated_at > ahead) {
+            db.delete_character(&old.id)?;
+            old.updated_at = now;
+        }
+        let by_id: std::collections::HashMap<&str, &capital_core::character::Character> = existing.iter().map(|o| (o.id.as_str(), o)).collect();
         for c in &export.characters {
             // Keep what Battle.net knows about the character, and absorb a
             // record created from the Battle.net account before the addon
             // ever saw it.
             let mut c = c.clone();
-            if let Some(old) = existing.iter().find(|o| o.id == c.id) {
+            if let Some(old) = by_id.get(c.id.as_str()) {
                 crate::battlenet::carry_profile(old, &mut c);
                 // The addon keeps only its latest points: keep the older ones.
                 let mut log: Vec<(i64, i64)> = old.money_log.iter().filter(|(at, _)| c.money_log.first().map(|(f, _)| at < f).unwrap_or(true)).copied().collect();
@@ -149,7 +184,9 @@ impl Engine {
         // that every purchase up to then is already in their lists.
         if let Some(saved) = export.characters.iter().map(|c| c.updated_at).max().filter(|t| *t > 0) {
             let known = db.setting(crate::addon_data::BASIS_KEY)?.and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
-            if saved > known {
+            // A basis in the future (stored before dates were checked)
+            // would hide every purchase from the addon's count: replaced.
+            if saved > known || known > ahead {
                 db.set_setting(crate::addon_data::BASIS_KEY, &saved.to_string())?;
             }
         }
@@ -212,8 +249,15 @@ impl Engine {
             return Err(EngineError::Invalid(format!("{} is not a SavedVariables file or is too large", path.display())));
         }
         // Other addons can write into the same file: invalid UTF-8 is
-        // replaced rather than rejected.
-        let bytes = std::fs::read(path).map_err(|e| EngineError::Io(format!("{}: {e}", path.display())))?;
+        // replaced rather than rejected. The read stops at the size limit
+        // whatever the file has grown to since it was measured.
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)
+            .and_then(|f| std::io::Read::read_to_end(&mut std::io::Read::take(f, MAX_FILE + 1), &mut bytes))
+            .map_err(|e| EngineError::Io(format!("{}: {e}", path.display())))?;
+        if bytes.len() as u64 > MAX_FILE {
+            return Err(EngineError::Invalid(format!("{} is too large", path.display())));
+        }
         self.import_saved_variables(&String::from_utf8_lossy(&bytes), now)
     }
 

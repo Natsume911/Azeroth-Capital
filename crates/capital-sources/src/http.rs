@@ -10,7 +10,7 @@ pub enum Method {
     Post,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct HttpRequest {
     pub method: Method,
     pub url: String,
@@ -22,6 +22,22 @@ pub struct HttpRequest {
     pub timeout: Duration,
     /// Largest response body accepted, after decompression.
     pub max_body: usize,
+}
+
+/// Debug output shows where a request goes, never what authorises it: the
+/// headers' values (`Authorization`), the form (credentials) and the path
+/// (a Discord webhook's token, an ntfy topic) are left out.
+impl std::fmt::Debug for HttpRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let host = self.url.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
+        f.debug_struct("HttpRequest")
+            .field("method", &self.method)
+            .field("url", &format!("{host}/<path>"))
+            .field("headers", &self.headers.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>())
+            .field("form", &self.form.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>())
+            .field("body", &self.body.as_ref().map(|(t, b)| format!("{t}, {} bytes", b.len())))
+            .finish()
+    }
 }
 
 impl HttpRequest {
@@ -234,6 +250,14 @@ impl HttpClient for MockClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn debug_output_shows_no_secrets() {
+        let r = HttpRequest::post_form("https://discord.com/api/webhooks/123/tok3n-secret", vec![("client_secret".into(), "s3cr3t".into())]).header("Authorization", "Bearer abc123");
+        let shown = format!("{r:?}");
+        assert!(shown.contains("discord.com") && shown.contains("Authorization") && shown.contains("client_secret"), "{shown}");
+        assert!(!shown.contains("tok3n") && !shown.contains("s3cr3t") && !shown.contains("abc123"), "{shown}");
+    }
 
     #[test]
     fn encodes_queries() {

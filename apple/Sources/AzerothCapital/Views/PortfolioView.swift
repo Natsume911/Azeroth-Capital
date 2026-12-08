@@ -115,7 +115,7 @@ struct PortfolioView: View {
                                     if c.linked { Chip(text: "Battle.net", color: .blue) }
                                     if c.knownRecipes > 0 { Chip(text: L("\(c.knownRecipes) ricette", "\(c.knownRecipes) recipes"), color: .secondary) }
                                 }
-                                Text("\(L("Livello", "Level")) \(c.level) · \(c.market ?? "—") · \(c.professions.joined(separator: ", "))")
+                                Text(verbatim: "\(L("Livello", "Level")) \(c.level) · \(c.market ?? "—") · \(c.professions.joined(separator: ", "))")
                                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 if c.profileOnly {
                                     Text(L("Solo dal profilo Battle.net: entra in gioco con l'addon per oro, borse e aste.", "From the Battle.net profile only: log in with the addon for gold, bags and auctions."))

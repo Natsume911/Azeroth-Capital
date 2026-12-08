@@ -88,7 +88,7 @@ pub fn character_slug(name: &str, surname: Option<&str>) -> Option<String> {
 }
 
 fn text(v: &Value) -> Option<String> {
-    v.as_str().map(str::trim).filter(|s| !s.is_empty() && s.len() <= 96).map(str::to_string)
+    v.as_str().map(str::trim).filter(|s| !s.is_empty() && s.len() <= 96).map(|s| capital_core::item::clean_text(s, 96)).filter(|s| !s.is_empty())
 }
 
 fn faction(v: &Value) -> Option<String> {

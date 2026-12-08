@@ -162,7 +162,8 @@ Download **AzerothCapital-<version>.dmg** from the [latest release](https://gith
 To check that a download was built by this repository's own workflow, with [GitHub CLI](https://cli.github.com):
 
 ```bash
-gh attestation verify AzerothCapital-<version>.dmg -R Natsume911/Azeroth-Capital
+gh attestation verify AzerothCapital-<version>.dmg -R Natsume911/Azeroth-Capital \
+  --signer-workflow Natsume911/Azeroth-Capital/.github/workflows/release.yml --source-ref refs/tags/v<version>
 ```
 
 To build it yourself you need macOS 14+, **Xcode 15+** and **Rust** (`curl https://sh.rustup.rs -sSf | sh`).

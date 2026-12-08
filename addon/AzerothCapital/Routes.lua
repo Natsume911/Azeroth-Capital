@@ -156,7 +156,7 @@ function ns.ShowRoute(zone)
 			})
 			if ok and uid then tomtomUIDs[#tomtomUIDs + 1] = uid end
 		end
-		ns.Print(string.format(ns.T("%d punti aggiunti a TomTom (%s).", "%d points added to TomTom (%s)."), #tomtomUIDs, tostring(route.zone)))
+		ns.Print(string.format(ns.T("%d punti aggiunti a TomTom (%s).", "%d points added to TomTom (%s)."), #tomtomUIDs, ns.Plain(tostring(route.zone))))
 		return true
 	end
 	return pinPoint(route, 1)
@@ -181,6 +181,6 @@ function ns.ListRoutes()
 		return
 	end
 	for _, r in ipairs(list) do
-		ns.Print(string.format("%s — %d %s", tostring(r.zone), #(r.points or {}), ns.T("punti", "points")))
+		ns.Print(string.format("%s — %d %s", ns.Plain(tostring(r.zone)), #(r.points or {}), ns.T("punti", "points")))
 	end
 end

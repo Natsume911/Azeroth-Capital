@@ -188,7 +188,8 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
         .and_then(|s| string(s, "ruleset"));
 
     if let Some(chars) = db.get("characters").and_then(LuaValue::as_table) {
-        for (key, value) in &chars.entries {
+        // An account has a few dozen characters at most.
+        for (key, value) in chars.entries.iter().take(200) {
             let Some(t) = value.as_table() else { continue };
             match decode_character(&key.to_string(), t, default_region.as_deref(), default_ruleset.as_deref()) {
                 Ok((c, ledger, mut warnings)) => {
@@ -434,6 +435,9 @@ type Decoded = (Character, Vec<LedgerEntry>, Vec<String>);
 fn decode_character(key: &str, t: &LuaTable, default_region: Option<&str>, default_ruleset: Option<&str>) -> Result<Decoded, String> {
     let mut warnings = Vec::new();
     let id = string(t, "guid").unwrap_or_else(|| key.to_string());
+    if !valid_guid(&id) {
+        return Err("a character with an invalid id was ignored".to_string());
+    }
     let first = string(t, "name").ok_or_else(|| format!("character {id} ignored: no name"))?;
     // Forever characters have a surname; names are unique per region only
     // together with it.
@@ -462,7 +466,7 @@ fn decode_character(key: &str, t: &LuaTable, default_region: Option<&str>, defau
     let mut holdings = Vec::new();
     for loc in Location::ALL {
         if let Some(list) = t.get(loc.as_str()).and_then(LuaValue::as_table) {
-            for entry in list.entries.values() {
+            for entry in list.entries.values().take(MAX_LIST) {
                 let seen_at = t.get("seen").and_then(LuaValue::as_table).and_then(|s| int(s, loc.as_str()));
                 if let Some(h) = entry.as_table().and_then(|e| holding(e, loc, seen_at)) {
                     holdings.push(h);
@@ -483,7 +487,7 @@ fn decode_character(key: &str, t: &LuaTable, default_region: Option<&str>, defau
 
     let mut known_recipes: Vec<u32> = match t.get("recipes").and_then(LuaValue::as_table) {
         // Either a list of ids or a set { [id] = true }.
-        Some(r) if r.is_sequence() => r.entries.values().filter_map(|v| v.as_i64()).filter_map(|v| u32::try_from(v).ok()).collect(),
+        Some(r) if r.is_sequence() => r.entries.values().take(MAX_LIST).filter_map(|v| v.as_i64()).filter_map(|v| u32::try_from(v).ok()).collect(),
         Some(r) => r
             .entries
             .iter()
@@ -492,6 +496,7 @@ fn decode_character(key: &str, t: &LuaTable, default_region: Option<&str>, defau
                 crate::lua::LuaKey::Int(i) => u32::try_from(*i).ok(),
                 _ => None,
             })
+            .take(MAX_LIST)
             .collect(),
         None => Vec::new(),
     };
@@ -522,7 +527,7 @@ fn decode_character(key: &str, t: &LuaTable, default_region: Option<&str>, defau
 
     let mut observed = BTreeMap::new();
     if let Some(seen) = t.get("seen").and_then(LuaValue::as_table) {
-        for (k, v) in &seen.entries {
+        for (k, v) in seen.entries.iter().take(40) {
             if let Some(ts) = v.as_i64() {
                 observed.insert(k.to_string(), ts);
             }
@@ -577,6 +582,7 @@ fn decode_character(key: &str, t: &LuaTable, default_region: Option<&str>, defau
                     Some((p.get_index(1)?.as_i64()?, p.get_index(2)?.as_i64()?.max(0)))
                 })
                 .filter(|(at, _)| *at > 0)
+                .take(MAX_LIST)
                 .collect()
         })
         .unwrap_or_default();
@@ -772,12 +778,28 @@ fn invoice(character_id: &str, i: &LuaTable) -> Option<LedgerEntry> {
     })
 }
 
+/// Longest text kept from the file. Any other addon can write into the
+/// table this file is saved from: a name of megabytes, copied into every
+/// row it belongs to, would exhaust memory.
+const MAX_TEXT: usize = 256;
+
+/// A text field: control characters (terminal escapes, newlines) dropped,
+/// at most [`MAX_TEXT`] characters.
 fn string(t: &LuaTable, key: &str) -> Option<String> {
     match t.get(key)? {
-        LuaValue::String(s) if !s.is_empty() => Some(s.clone()),
+        LuaValue::String(s) => Some(clean(s)).filter(|s| !s.is_empty()),
         LuaValue::Number(n) => Some(n.to_string()),
         _ => None,
     }
+}
+
+fn clean(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).take(MAX_TEXT).collect()
+}
+
+/// A character's id as the game writes it (`Player-1234-0ABCDEF0`).
+fn valid_guid(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
 fn int(t: &LuaTable, key: &str) -> Option<i64> {
@@ -788,12 +810,16 @@ fn num(t: &LuaTable, key: &str) -> Option<f64> {
     t.get(key)?.as_f64().filter(|v| v.is_finite())
 }
 
+/// Most entries read from one list of a character (invoices, holdings…).
+const MAX_LIST: usize = 5_000;
+
 fn list<'a>(t: &'a LuaTable, key: &str) -> impl Iterator<Item = &'a LuaTable> + 'a {
     t.get(key)
         .and_then(LuaValue::as_table)
         .into_iter()
         .flat_map(|l| l.entries.values())
         .filter_map(LuaValue::as_table)
+        .take(MAX_LIST)
 }
 
 #[cfg(test)]
@@ -901,6 +927,29 @@ mod tests {
         assert_eq!(e.points.len(), 2);
         assert!(e.points.iter().any(|p| p.name == "Peacebloom" && p.kind == "herb"), "{:?}", e.points);
         assert!(e.warnings.is_empty(), "{:?}", e.warnings);
+    }
+
+    #[test]
+    fn text_from_other_addons_is_bounded_and_plain() {
+        // Any addon can write into the table this file is saved from.
+        let long = "x".repeat(100_000);
+        let mut invoices = String::new();
+        for i in 0..6_000 {
+            invoices.push_str(&format!("{{ kind = \"sale\", at = {}, item = \"Peacebloom\", amount = 10 }},", 1_765_000_000 + i));
+        }
+        let text = format!(
+            r#"AzerothCapitalDB = {{ schema = 2, characters = {{
+                ["Player-1-0A"] = {{ guid = "Player-1-0A", name = "Liraen\27]52;c;Y2FsYw==\7", surname = "{long}", region = "eu", ruleset = "normal", faction = "Alliance", invoices = {{ {invoices} }} }},
+                ["bad"] = {{ guid = "{long}", name = "Huge", region = "eu", ruleset = "normal" }},
+                ["evil"] = {{ guid = "Player-1-0B; DROP", name = "Odd", region = "eu", ruleset = "normal" }},
+            }} }}"#
+        );
+        let e = decode_file(&text).unwrap();
+        assert_eq!(e.characters.len(), 1, "ids that are not the game's are refused");
+        let c = &e.characters[0];
+        assert!(!c.name.chars().any(char::is_control), "no terminal escapes: {:?}", c.name);
+        assert!(c.name.chars().count() <= 2 * MAX_TEXT + 1, "names are bounded");
+        assert!(e.ledger.len() <= MAX_LIST, "lists are bounded: {}", e.ledger.len());
     }
 
     #[test]

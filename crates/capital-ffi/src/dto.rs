@@ -24,10 +24,17 @@ pub struct MarketId {
     pub house: String,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, uniffi::Record)]
 pub struct BattleNetCredentials {
     pub client_id: String,
     pub client_secret: String,
+}
+
+/// The secret never shows in debug output (logs, panics, test failures).
+impl std::fmt::Debug for BattleNetCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BattleNetCredentials").field("client_id", &self.client_id).field("client_secret", &"<redacted>").finish()
+    }
 }
 
 #[derive(Clone, Debug, uniffi::Record)]

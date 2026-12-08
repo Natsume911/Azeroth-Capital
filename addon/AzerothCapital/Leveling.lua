@@ -339,8 +339,15 @@ function L.SendToBuy(path, slug, rows)
 	local auction, vendor, spare, recipes = L.Shopping(path, rows, L.Sure())
 	local items = {}
 	for _, e in ipairs(auction) do items[e.i] = { n = e.n, max = e.max, name = e.name, recipe = e.recipe or nil } end
+	-- What was bought since the quantities were counted is not asked for
+	-- again: the app's path counts the stock as of its export's basis (a
+	-- purchase since is in no list of the app), the addon's own counts bags,
+	-- bank and mail right now (purchases on their way are added there).
+	local since = ns.Now()
+	local d = ns.AppData and ns.AppData()
+	if not path.own and d then since = tonumber(d.basis) or tonumber(d.generated) or since end
 	-- An own path's prices are those of one house: its lines are for there.
-	c.levelBuy = #auction > 0 and { at = ns.Now(), prof = slug, items = items, own = path.own or nil, market = path.own and path.market or nil } or nil
+	c.levelBuy = #auction > 0 and { at = since, prof = slug, items = items, own = path.own or nil, market = path.own and path.market or nil } or nil
 	return #auction, vendor, spare, recipes
 end
 
@@ -418,7 +425,7 @@ function L.Explain(row, skill, path)
 			lines[#lines + 1] = string.format(ns.T("È una media: per starci 19 volte su 20 contane %d.", "That is an average: to be sure 19 times in 20 count %d."), sure)
 		end
 	end
-	for _, line in ipairs(type(s.t) == "table" and s.t or {}) do lines[#lines + 1] = tostring(line) end
+	for _, line in ipairs(type(s.t) == "table" and s.t or {}) do lines[#lines + 1] = ns.Plain(tostring(line)) end
 	if row.kind == "c" then
 		if row.known then
 			local ready = ns.CraftQueue and ns.CraftQueue.Craftable and ns.CraftQueue.Craftable(s.id)
@@ -439,7 +446,7 @@ function L.Status(path, rows, skill, max, slug)
 	local first = rows[1]
 	if not first then
 		if skill >= num(path.target) then return head .. ns.T("Sei arrivato.", "You are there.") end
-		if path.stop and path.stop ~= "" then return head .. tostring(path.stop) end
+		if path.stop and path.stop ~= "" then return head .. ns.Plain(tostring(path.stop)) end
 		if path.own then return head .. ns.T("Il percorso finisce qui: passa il mouse sul titolo per sapere cosa gli manca.", "The path ends here: hover its title to see what it lacks.") end
 		return head .. ns.T("Il percorso dell'app finisce qui: sincronizza per averne uno nuovo.", "The app's path ends here: sync for a new one.")
 	end
@@ -453,7 +460,7 @@ function L.Status(path, rows, skill, max, slug)
 	local text = head .. string.format(learning and ns.T("Poi fino a %d: %d %s, circa %d creazioni, %s.", "Then to %d: %d %s, about %d crafts, %s.")
 		or ns.T("Fino a %d: %d %s, circa %d creazioni, %s.", "To %d: %d %s, about %d crafts, %s."), num(path.to), steps,
 		steps == 1 and ns.T("passo", "step") or ns.T("passi", "steps"), crafts, cost)
-	if path.stop and path.stop ~= "" then text = text .. " " .. tostring(path.stop) end
+	if path.stop and path.stop ~= "" then text = text .. " " .. ns.Plain(tostring(path.stop)) end
 	return text
 end
 
