@@ -67,6 +67,8 @@ end)
 -- ------------------------------------------------------------- merchants
 
 local merchantOpen = false
+-- Raised each time a merchant is recorded (see ns.VendorBuyPrice).
+local merchantStamp = 0
 
 local function npcID()
 	local guid = UnitGUID and UnitGUID("npc")
@@ -108,6 +110,7 @@ function ns.CaptureMerchant()
 	local name = UnitName and UnitName("npc")
 	local c = ns.Char()
 	ns.db.merchants[id] = { name = name, at = ns.Now(), faction = c and c.faction, items = list }
+	merchantStamp = merchantStamp + 1
 	-- Keep the most recently visited merchants.
 	local ids = {}
 	for k, m in pairs(ns.db.merchants) do ids[#ids + 1] = { k, m.at or 0 } end
@@ -120,16 +123,27 @@ end
 -- What a merchant charges for one unit of an item, from the merchants
 -- visited (gold prices of goods in unlimited supply) or, failing that, the
 -- app's shopping list. nil when no merchant is known to sell it.
-function ns.VendorBuyPrice(itemID)
-	local best
-	for _, m in pairs(ns.db and ns.db.merchants or {}) do
+-- The cheapest unit price per item over the merchants visited, worked out
+-- once and again only when a merchant is recorded: the recipe lists ask
+-- for hundreds of prices at a time.
+local vendorIndex, vendorOf, vendorStamp = nil, nil, -1
+local function vendorPrices()
+	local merchants = ns.db and ns.db.merchants
+	if vendorIndex and merchants == vendorOf and vendorStamp == merchantStamp then return vendorIndex end
+	vendorIndex, vendorOf, vendorStamp = {}, merchants, merchantStamp
+	for _, m in pairs(merchants or {}) do
 		for _, e in ipairs(type(m) == "table" and m.items or {}) do
-			if e.i == itemID and tonumber(e.p) and not e.f and not e.a then
+			if e.i and tonumber(e.p) and not e.f and not e.a then
 				local unit = e.p / math.max(1, tonumber(e.n) or 1)
-				if not best or unit < best then best = unit end
+				if not vendorIndex[e.i] or unit < vendorIndex[e.i] then vendorIndex[e.i] = unit end
 			end
 		end
 	end
+	return vendorIndex
+end
+
+function ns.VendorBuyPrice(itemID)
+	local best = vendorPrices()[itemID]
 	if best then return best end
 	for _, l in ipairs((ns.Lists and ns.AppData and ns.AppData() and ns.Lists().shopping) or {}) do
 		if l.i == itemID and l.vendor and tonumber(l.max) then return tonumber(l.max) end

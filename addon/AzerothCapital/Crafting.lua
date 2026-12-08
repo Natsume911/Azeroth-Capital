@@ -136,20 +136,30 @@ end
 -- house's cut, what the reagents cost (a merchant's price for what
 -- merchants sell, else today's value at the auction house), and the profit.
 -- `missing` lists what has no price; the profit is then unknown.
-function C.Value(spell)
+-- `memo`: prices already asked in this pass (a list of recipes shares its
+-- reagents), so each item is priced once.
+function C.Value(spell, memo)
 	local s = ns.db and ns.db.schematics and ns.db.schematics[spell]
 	local G = ns.Guard
 	if not (s and s.out and type(s.r) == "table" and G) then return nil end
+	local function priceOf(id)
+		local m = memo and memo[id]
+		if not m then
+			m = { G.Ask(id, memo) }
+			m.vendor = ns.VendorBuyPrice and ns.VendorBuyPrice(id) or false
+			if memo then memo[id] = m end
+		end
+		return m[1], m[2], m[3], m[4], m.vendor or nil
+	end
 	local yield = ((tonumber(s.min) or 1) + (tonumber(s.max) or tonumber(s.min) or 1)) / 2
 	local cut = G.Cut()
-	local ask, _, sold, source = G.Ask(s.out)
+	local ask, _, sold, source = priceOf(s.out)
 	local v = { spell = spell, name = ns.Plain(s.name or ""), out = s.out, yield = yield, ask = ask, sold = sold, source = source, reagents = {}, missing = {} }
 	if ask then v.net = math.floor(ask * (1 - cut)) * yield else v.missing[#v.missing + 1] = itemName(s.out) end
 	local cost, resale = 0, 0
 	for _, r in ipairs(s.r) do
 		local id, qty = r[1], tonumber(r[2]) or 1
-		local vendor = ns.VendorBuyPrice and ns.VendorBuyPrice(id)
-		local rAsk, value = G.Ask(id)
+		local rAsk, value, _, _, vendor = priceOf(id)
 		local unit = vendor or value
 		v.reagents[#v.reagents + 1] = { i = id, n = qty, unit = unit, vendor = vendor ~= nil }
 		if unit then cost = cost + unit * qty else v.missing[#v.missing + 1] = itemName(id) end
@@ -216,10 +226,10 @@ function C.Recipes()
 	local prof = currentProfession()
 	local c = ns.Char()
 	local known = c and c.recipes or {}
-	local out = {}
+	local out, memo = {}, {}
 	for spell, s in pairs(ns.db and ns.db.schematics or {}) do
 		if type(s) == "table" and known[spell] and (not prof or not s.prof or s.prof == prof) then
-			local v = C.Value(spell)
+			local v = C.Value(spell, memo)
 			if v then out[#out + 1] = v end
 		end
 	end

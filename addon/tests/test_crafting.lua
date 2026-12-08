@@ -408,6 +408,43 @@ do
 	T.Toggle()
 end
 
+-- ------------------------------------------------ a budget for the lists
+-- A character with 300 recipes and 60 merchants visited: the recipe list
+-- is worked out at every bag change while the panel is open, so it must
+-- stay far below a frame's worth of time.
+do
+	local saved, schematics, merchants = AzerothCapitalAppData, AzerothCapitalDB.schematics, AzerothCapitalDB.merchants
+	local recipes = ns.Char().recipes
+	local savedRecipes = {}
+	for k, v in pairs(recipes) do savedRecipes[k] = v end
+	local prices, big, shops = {}, {}, {}
+	for i = 1, 2000 do prices[500000 + i] = { 100 + i % 50, 110 + i % 50, 300 } end
+	for r = 1, 300 do
+		local reagents = {}
+		for k = 1, 5 do reagents[k] = { 500000 + ((r * 7 + k * 131) % 2000) + 1, k } end
+		big[600000 + r] = { name = "Recipe " .. r, prof = "Alchemy", out = 500000 + r, min = 1, max = 1, r = reagents }
+		recipes[600000 + r] = true
+	end
+	for m = 1, 60 do
+		local items = {}
+		for k = 1, 30 do items[k] = { i = 500000 + ((m * 13 + k * 17) % 2000) + 1, n = 1, p = 5 + k } end
+		shops[m] = { name = "Merchant " .. m, at = mock.now, items = items }
+	end
+	AzerothCapitalAppData = { version = 2, generated = mock.now - 60, market = "eu/normal/alliance", prices = prices, shopping = {}, deals = {}, crafts = {}, posts = {}, routes = {}, notices = {} }
+	AzerothCapitalDB.schematics, AzerothCapitalDB.merchants = big, shops
+	local started = os.clock()
+	local list
+	for _ = 1, 5 do list = C.Recipes() end
+	local each = (os.clock() - started) / 5
+	check(#list == 300 and list[1].profit ~= nil, "300 recipes valued")
+	check(each < 0.03, string.format("the recipe list within its budget: %.1f ms for 300 recipes (budget 30 ms)", each * 1000))
+	started = os.clock()
+	for _ = 1, 5 do C.Leveling() end
+	check((os.clock() - started) / 5 < 0.05, "and the leveling list")
+	for k in pairs(recipes) do if not savedRecipes[k] then recipes[k] = nil end end
+	AzerothCapitalAppData, AzerothCapitalDB.schematics, AzerothCapitalDB.merchants = saved, schematics, merchants
+end
+
 check(#ns.MissingFiles() == 0, "every file loaded")
 check(#(AzerothCapitalDB.errors or {}) == 0, "no errors recorded: " .. tostring((AzerothCapitalDB.errors or {})[1] and AzerothCapitalDB.errors[1].e))
 check(#mock.violations == 0, "restricted calls only in clicks: " .. table.concat(mock.violations, "; "))

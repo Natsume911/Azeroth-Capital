@@ -235,7 +235,9 @@ local HOURS = { 2, 8, 24 }
 -- Today's value of an item at the house the player stands at, and the
 -- sales a day: from an older scan of this house, else from the app when
 -- its prices are for this house. Prices of another house are no reference.
-local function valueHere(itemID)
+-- `ctx`: a table kept by a caller that asks for many items at once, so the
+-- house is checked once for all of them.
+local function valueHere(itemID, ctx)
 	local min, market, sold = ns.GetPrice(itemID)
 	local source = ns.PriceSource and ns.PriceSource(itemID)
 	if source == "scan" then
@@ -244,7 +246,14 @@ local function valueHere(itemID)
 		return nil, sold, nil
 	end
 	if source == "auctionator" then return market or min, sold, "auctionator" end
-	if (market or min) and ns.Queue and ns.Queue.HouseMatches and not ns.Queue.HouseMatches() then return nil, sold, nil end
+	if (market or min) and ns.Queue and ns.Queue.HouseMatches then
+		local here = ctx and ctx.house
+		if here == nil then
+			here = ns.Queue.HouseMatches() and true or false
+			if ctx then ctx.house = here end
+		end
+		if not here then return nil, sold, nil end
+	end
 	return market or min, sold, (market or min) and "app" or nil
 end
 
@@ -252,8 +261,8 @@ end
 -- price of its book (bait skipped) when one is known, else the cheapest
 -- listing unless it sits far under today's value. Then today's value (what
 -- buying a batch costs), the sales a day and where the prices come from.
-function G.Ask(itemID)
-	local value, sold, source = valueHere(itemID)
+function G.Ask(itemID, ctx)
+	local value, sold, source = valueHere(itemID, ctx)
 	local book, bookSource = G.BookFor(itemID, sold)
 	-- A book searched just now says what buying costs better than any
 	-- value worked out earlier.
