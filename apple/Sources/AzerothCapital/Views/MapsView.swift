@@ -50,7 +50,15 @@ struct MapsView: View {
     // MARK: - Toolbar
 
     /// One line, nothing cut: the zone, what to show, and the rest in a menu.
+    /// Where the window is narrow, what to show becomes a menu too.
     private var toolbar: some View {
+        ViewThatFits(in: .horizontal) {
+            toolbarRow(segmented: true)
+            toolbarRow(segmented: false)
+        }
+    }
+
+    private func toolbarRow(segmented: Bool) -> some View {
         HStack(spacing: 12) {
             Picker(selection: $zone) {
                 Text(L("Scegli una zona", "Choose a zone")).tag(String?.none)
@@ -59,18 +67,12 @@ struct MapsView: View {
                 Image(systemName: "map").foregroundStyle(Color.gold)
             }
             .pickerStyle(.menu)
-            .frame(minWidth: 200, maxWidth: 300)
-            .layoutPriority(1)
-            Picker(L("Mostra", "Show"), selection: $kind) {
-                Text(L("Tutto", "All")).tag(String?.none)
-                Text(L("Erbe", "Herbs")).tag(String?.some("herb"))
-                Text(L("Minerali", "Ore")).tag(String?.some("ore"))
-                Text(L("Pesca", "Fishing")).tag(String?.some("fish"))
-                Text(L("Segnati", "Marked")).tag(String?.some("manual"))
+            .frame(minWidth: 180, maxWidth: 300)
+            if segmented {
+                kindPicker.pickerStyle(.segmented).labelsHidden().fixedSize()
+            } else {
+                kindPicker.pickerStyle(.menu).labelsHidden().fixedSize()
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
             Spacer(minLength: 8)
             Menu {
                 Button(L("Cartella di World of Warcraft…", "World of Warcraft folder…")) { chooseGameRoot() }
@@ -83,6 +85,16 @@ struct MapsView: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
             .help(L("Altro", "More"))
+        }
+    }
+
+    private var kindPicker: some View {
+        Picker(L("Mostra", "Show"), selection: $kind) {
+            Text(L("Tutto", "All")).tag(String?.none)
+            Text(L("Erbe", "Herbs")).tag(String?.some("herb"))
+            Text(L("Minerali", "Ore")).tag(String?.some("ore"))
+            Text(L("Pesca", "Fishing")).tag(String?.some("fish"))
+            Text(L("Segnati", "Marked")).tag(String?.some("manual"))
         }
     }
 
