@@ -463,7 +463,10 @@ impl Engine {
         let basis = self.db().setting(BASIS_KEY)?.and_then(|v| v.parse::<Timestamp>().ok());
         let trading = self.trading(market, None, now).ok();
         let routes: Vec<RoutePlan> = zones.iter().filter_map(|z| self.route(z, None).ok()).filter(|r| !r.points.is_empty()).collect();
-        let notices = self.undercut_notices(market, now).unwrap_or_default();
+        // What probably sold while the game was closed first, then the
+        // undercut auctions.
+        let mut notices: Vec<Notice> = self.sold_notice(market, now).ok().flatten().into_iter().collect();
+        notices.extend(self.undercut_notices(market, now).unwrap_or_default());
         // The terminal's data, before the database guard below (each call
         // takes it on its own).
         let terminal = self.terminal_data(market, plan.as_ref(), trading.as_ref(), &players, now).unwrap_or_default();

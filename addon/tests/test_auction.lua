@@ -48,6 +48,25 @@ local printedNotice = false
 for _, l in ipairs(mock.printed) do if l:find("superata da 40s", 1, true) then printedNotice = true end end
 check(printedNotice, "app notice printed in chat")
 
+-- What probably sold while away comes first, in green; undercuts in orange.
+do
+	local notices = AzerothCapitalAppData.notices
+	AzerothCapitalAppData.notices = {
+		{ kind = "sold", i = 118, text = "Mentre eri via: 2 aste probabilmente vendute, circa 54g netti da ritirare alla posta." },
+		notices[1],
+	}
+	mock.printed = {}
+	check(ns.ShowNotices(3) == 2, "both notices shown")
+	local sold, undercut
+	for _, l in ipairs(mock.printed) do
+		if l:find("probabilmente vendute", 1, true) then sold = l end
+		if l:find("superata da 40s", 1, true) then undercut = l end
+	end
+	check(sold and sold:find("|cff66db80•|r", 1, true) ~= nil, "what probably sold is printed in green")
+	check(undercut and undercut:find("|cffff9030•|r", 1, true) ~= nil, "an undercut auction in orange")
+	AzerothCapitalAppData.notices = notices
+end
+
 -- ------------------------------------------------------ undercut tab
 mock.fire("AUCTION_HOUSE_SHOW")
 local f = AzerothCapitalAuctionPanel

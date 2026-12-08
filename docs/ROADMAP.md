@@ -57,6 +57,7 @@ What Azeroth Capital already does, and what is coming.
 - [x] **A calendar that updates itself**: events are a data file the app refreshes daily, with each region's weekly reset and dates Blizzard did not announce marked as such.
 - [x] **Event study**: what each kind of item did day by day around an event, against the whole market, kept for the next event of the same kind.
 - [ ] **Event stock plan**: how many consumables to prepare before an event, from the effect measured at the previous one.
+- [x] **"Probably sold" alerts** for your auctions while the game is closed, with the gold waiting in the mail.
 - [ ] **Volume alerts**: supply crashes, buying waves.
 - [ ] **Complete recipe catalogue** with where each recipe comes from and its trainer cost, and how many crafts it takes to pay back learning it.
 - [ ] **Azeroth Commerce Authority and Durotar Supply and Logistics contracts**: gold per Merchant's Favor, cheapest reputation path.

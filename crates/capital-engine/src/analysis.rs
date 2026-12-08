@@ -156,6 +156,9 @@ pub enum AlertKind {
     ForecastMove,
     /// A profession cooldown is ready again.
     CooldownReady,
+    /// One of the player's auctions is probably sold (its units are no
+    /// longer on sale in prices newer than the game's last look).
+    Sold,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -523,7 +526,8 @@ impl Engine {
         let settings = self.settings()?;
         // Own auctions first, then cooldowns that came back in the last
         // day (each takes the database lock on its own).
-        let mut out = self.undercut_alerts(market, now)?;
+        let mut out = self.sold_alerts(market, now)?;
+        out.extend(self.undercut_alerts(market, now)?);
         for cd in self.cooldowns(market, now)? {
             if !cd.ready_at.is_some_and(|at| at <= now && now - at <= DAY) {
                 continue;

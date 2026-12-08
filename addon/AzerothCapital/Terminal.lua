@@ -675,6 +675,7 @@ local function fillSell(p)
 	end
 	local notices = {}
 	for _, n in ipairs((data() or {}).notices or {}) do
+		if n.kind == "sold" then table.insert(notices, 1, { GREEN .. ns.Plain(n.text or "") .. "|r", "", n.i }) end
 		if n.kind == "undercut" then notices[#notices + 1] = { ns.Plain(n.text or ""), "", n.i } end
 	end
 	p.notices:Fill(notices, data() and ns.T("Nessuna asta superata.", "No undercut auctions.") or ns.T("All'asta: la scheda Superate del pannello le controlla.", "At the auction house: the panel's Undercut tab checks them."))

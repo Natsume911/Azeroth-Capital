@@ -1176,6 +1176,7 @@ impl From<&engine::Alert> for AlertItem {
                 engine::AlertKind::StaleCharacter => "stale_character",
                 engine::AlertKind::ForecastMove => "forecast_move",
                 engine::AlertKind::CooldownReady => "cooldown_ready",
+                engine::AlertKind::Sold => "sold",
             }
             .into(),
             item_id: a.item_id,

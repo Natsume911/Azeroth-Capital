@@ -249,7 +249,8 @@ function ns.ShowNotices(limit)
 	local hours = math.floor((ns.Now() - (d.generated or ns.Now())) / 3600)
 	ns.Print(string.format(ns.T("dall'app (%d h fa):", "from the app (%d h ago):"), hours))
 	for k = 1, math.min(#list, limit or #list) do
-		print("  |cffff9030•|r " .. ns.Plain(list[k].text))
+		-- What probably sold is good news, in green; the rest wants a look.
+		print("  " .. (list[k].kind == "sold" and "|cff66db80•|r " or "|cffff9030•|r ") .. ns.Plain(list[k].text))
 	end
 	if limit and #list > limit then
 		print("  " .. string.format(ns.T("…e altri %d: /ac notices", "…and %d more: /ac notices"), #list - limit))
