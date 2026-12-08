@@ -30,6 +30,7 @@ pub mod exports;
 pub mod fit;
 mod import;
 pub mod leveling;
+pub mod maps;
 pub mod notify;
 mod own_auctions;
 mod refresh;

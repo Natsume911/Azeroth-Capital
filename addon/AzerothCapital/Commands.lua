@@ -30,6 +30,7 @@ local function help()
 	print("  /ac craft — " .. ns.T("attiva/disattiva la coda dei craft accanto alla professione", "toggle the craft queue beside the profession window"))
 	print("  /ac lang <it|en|auto> — " .. ns.T("lingua dell'addon (automatica: quella dell'app)", "addon language (automatic: the app's)"))
 	print("  /ac selftest — " .. ns.T("verifica le funzioni del gioco usate dall'addon", "check the game functions the addon uses"))
+	print("  /ac pins — " .. ns.T("punti e percorsi sulla mappa del mondo on/off", "points and routes on the world map on/off"))
 	print("  /ac nodes — " .. ns.T("registrazione automatica dei nodi di raccolta on/off", "automatic gathering node recording on/off"))
 	print("  " .. ns.T("I dati arrivano all'app dopo /reload o logout.", "Data reaches the app after /reload or logout."))
 end
@@ -187,6 +188,9 @@ local function handler(msg)
 		ns.db.settings.craftPanel = ns.db.settings.craftPanel == false
 		if not ns.db.settings.craftPanel and ns.CraftQueue.frame then ns.CraftQueue.frame:Hide() end
 		ns.Print(ns.db.settings.craftPanel and ns.T("Coda dei craft attiva.", "Craft queue on.") or ns.T("Coda dei craft disattivata.", "Craft queue off."))
+	elseif cmd == "pins" then
+		local on = ns.MapPins and ns.MapPins.Toggle()
+		ns.Print(on and ns.T("Punti e percorsi sulla mappa del mondo attivi.", "Points and routes on the world map on.") or ns.T("Punti e percorsi sulla mappa del mondo nascosti.", "Points and routes on the world map off."))
 	elseif cmd == "nodes" then
 		ns.db.settings.autoNodes = ns.db.settings.autoNodes == false
 		ns.Print(ns.db.settings.autoNodes and ns.T("Registrazione automatica dei nodi di raccolta attiva.", "Automatic gathering node recording on.") or ns.T("Registrazione automatica dei nodi disattivata.", "Automatic node recording off."))

@@ -21,6 +21,8 @@ Character.lua
 Merchant.lua
 Market.lua
 Routes.lua
+MapArt.lua
+MapPins.lua
 AuctionQueue.lua
 AuctionUI.lua
 Auctionator.lua

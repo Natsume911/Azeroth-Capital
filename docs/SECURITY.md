@@ -27,6 +27,7 @@
   - `files.bookmarks.app-scope`.
 - No camera, microphone, contacts, location or unrestricted file access.
 - Access to the `_forever_` folder only after the user explicitly chooses it, remembered with a **security-scoped bookmark**.
+- For the Maps page, the World of Warcraft folder is chosen separately and remembered **read-only**: the app reads the game's own storage there to draw a zone's map (indexes, archives, the encoding and root tables, BLP textures; every size read is checked before it is trusted and every output capped) and writes only PNG files to its own cache folder. Nothing of Blizzard's is shipped with the app or sent anywhere.
 - **Hardened runtime** and signing (ad hoc in development, Developer ID + notarization for distribution).
 - macOS notifications appear only once the user allows them at the system's prompt.
 - Text from data (item, character and recipe names, addon error messages) is shown as plain text, never read as Markdown, so it cannot become a link.

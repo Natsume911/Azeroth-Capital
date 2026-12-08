@@ -25,6 +25,8 @@ pub struct ImportReport {
     /// Lines of profession trainers' windows (what they teach, at which skill).
     #[serde(default)]
     pub trainer_lines: u32,
+    /// Zones whose map art the addon noted.
+    pub maps: u32,
     pub warnings: Vec<String>,
     pub addon_version: Option<String>,
     pub client_build: Option<String>,
@@ -235,6 +237,9 @@ impl Engine {
         if !export.trainer_lines.is_empty() {
             report.trainer_lines = db.upsert_trainer_lines(&export.trainer_lines)? as u32;
         }
+        if !export.map_art.is_empty() {
+            report.maps = db.upsert_map_art(&export.map_art, now)? as u32;
+        }
         report.points = db.upsert_points(&export.points, "addon")? as u32;
         if !export.recipes.is_empty() {
             report.recipes = db.upsert_recipes("addon", &export.recipes, now)? as u32;
@@ -287,6 +292,7 @@ impl Engine {
             total.ledger_new += r.ledger_new;
             total.points += r.points;
             total.trainer_lines += r.trainer_lines;
+            total.maps += r.maps;
             total.recipes += r.recipes;
             total.items += r.items;
             total.merchant_offers += r.merchant_offers;

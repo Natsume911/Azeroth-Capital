@@ -815,6 +815,41 @@ impl Store {
         Ok(removed)
     }
 
+    // ----------------------------------------------------------------- maps
+
+    /// Stores what zones' maps are made of; the explored areas already
+    /// known are kept beside the new ones.
+    pub fn upsert_map_art(&mut self, arts: &[capital_core::routes::MapArt], now: Timestamp) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        for art in arts {
+            let mut art = art.clone();
+            let old: Option<String> = tx.query_row("SELECT art FROM map_art WHERE map_id = ?1", [art.map_id], |r| r.get(0)).optional()?;
+            if let Some(old) = old.and_then(|o| serde_json::from_str::<capital_core::routes::MapArt>(&o).ok()) {
+                art.merge(&old);
+                art.overlays.truncate(300);
+            }
+            n += tx.execute(
+                "INSERT INTO map_art(map_id, art, updated_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(map_id) DO UPDATE SET art = excluded.art, updated_at = excluded.updated_at",
+                params![art.map_id, serde_json::to_string(&art)?, now],
+            )?;
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    pub fn map_art(&self, map_id: u32) -> Result<Option<capital_core::routes::MapArt>> {
+        let art: Option<String> = self.conn.query_row("SELECT art FROM map_art WHERE map_id = ?1", [map_id], |r| r.get(0)).optional()?;
+        Ok(art.and_then(|a| serde_json::from_str(&a).ok()))
+    }
+
+    pub fn map_art_all(&self) -> Result<Vec<capital_core::routes::MapArt>> {
+        let mut stmt = self.conn.prepare_cached("SELECT art FROM map_art ORDER BY map_id")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.filter_map(|r| r.ok()).filter_map(|a| serde_json::from_str(&a).ok()).collect())
+    }
+
     // -------------------------------------------------------------- characters
 
     /// Stores a character unless the stored copy is newer.

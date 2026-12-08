@@ -7,8 +7,10 @@ import CapitalCore
 /// optimised loop per zone, and hand-off to the game (TomTom `/way`
 /// commands or the addon's route display).
 ///
-/// No Blizzard map art is shipped: the zone background is either a neutral
-/// grid or an image the user provides (e.g. a screenshot of their own map).
+/// The zone's real map is drawn from the game installed on this Mac (the
+/// World of Warcraft folder, chosen once): no Blizzard map art is shipped
+/// with the app or downloaded. Without it, a neutral grid, or an image the
+/// user provides.
 struct MapsView: View {
     @EnvironmentObject var model: AppModel
     @State private var zones: [String] = []
@@ -16,6 +18,10 @@ struct MapsView: View {
     @State private var kind: String?
     @State private var route: Route?
     @State private var background: NSImage?
+    /// The zone's real map, and what is missing when there is none.
+    @State private var gameMap: NSImage?
+    @State private var mapNote: String?
+    @State private var hasGameRoot = GameRoot.resolve() != nil
 
     var body: some View {
         HSplitView {
@@ -34,12 +40,21 @@ struct MapsView: View {
                     }
                     .frame(width: 180)
                     Spacer()
+                    if !hasGameRoot {
+                        Button(L("Mostra la mappa vera…", "Show the real map…")) { chooseGameRoot() }
+                            .buttonStyle(.borderedProminent)
+                            .help(L("Scegli la cartella World of Warcraft: l'app legge da lì le immagini delle mappe, senza modificare nulla.",
+                                    "Choose the World of Warcraft folder: the app reads the map images from there and changes nothing."))
+                    }
                     Button(L("Immagine di sfondo…", "Background image…")) { chooseBackground() }
                     Button(L("Importa punti…", "Import points…")) { importPoints() }
                 }
                 .padding(10)
-                MapCanvas(route: route, background: background)
+                MapCanvas(route: route, background: gameMap ?? background)
                     .padding(10)
+                if let mapNote {
+                    Text(mapNote).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.bottom, 8)
+                }
             }
             .frame(minWidth: 560)
             sidePanel.frame(minWidth: 300, idealWidth: 340)
@@ -93,6 +108,27 @@ struct MapsView: View {
         guard let zone else { route = nil; return }
         let k = kind
         route = await model.call { try $0.route(zone: zone, kind: k) }
+        await loadGameMap()
+    }
+
+    /// The zone's real map, from the game installed on this Mac.
+    private func loadGameMap() async {
+        gameMap = nil
+        mapNote = nil
+        guard hasGameRoot, let id = route?.mapId else { return }
+        let found = await model.gameMap(mapId: id)
+        gameMap = found.image.flatMap { NSImage(contentsOf: $0) }
+        mapNote = found.note
+    }
+
+    private func chooseGameRoot() {
+        if GameRoot.choose() != nil {
+            hasGameRoot = true
+            Task { await loadGameMap() }
+        } else {
+            model.errorMessage = L("Questa non sembra la cartella World of Warcraft: scegli quella che contiene _forever_ e Data.",
+                                   "This does not look like the World of Warcraft folder: choose the one holding _forever_ and Data.")
+        }
     }
 
     private func copy(_ text: String) {
@@ -128,21 +164,31 @@ struct MapCanvas: View {
 
     var body: some View {
         GeometryReader { geo in
-            let side = min(geo.size.width, geo.size.height)
+            // The map's own proportions (a zone's map is wider than tall);
+            // points are fractions of it, as in the game.
+            let ratio: CGFloat = {
+                guard let background, background.size.height > 0 else { return 1 }
+                return background.size.width / background.size.height
+            }()
+            let width = min(geo.size.width, geo.size.height * ratio)
+            let height = width / ratio
             ZStack {
                 if let background {
-                    Image(nsImage: background).resizable().aspectRatio(contentMode: .fill).frame(width: side, height: side).clipped().opacity(0.85)
+                    Image(nsImage: background).resizable().interpolation(.high).frame(width: width, height: height)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
                 } else {
                     RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.4))
                 }
                 Canvas { ctx, size in
-                    var grid = Path()
-                    for i in 0...10 {
-                        let t = CGFloat(i) / 10
-                        grid.move(to: CGPoint(x: t * size.width, y: 0)); grid.addLine(to: CGPoint(x: t * size.width, y: size.height))
-                        grid.move(to: CGPoint(x: 0, y: t * size.height)); grid.addLine(to: CGPoint(x: size.width, y: t * size.height))
+                    if background == nil {
+                        var grid = Path()
+                        for i in 0...10 {
+                            let t = CGFloat(i) / 10
+                            grid.move(to: CGPoint(x: t * size.width, y: 0)); grid.addLine(to: CGPoint(x: t * size.width, y: size.height))
+                            grid.move(to: CGPoint(x: 0, y: t * size.height)); grid.addLine(to: CGPoint(x: size.width, y: t * size.height))
+                        }
+                        ctx.stroke(grid, with: .color(.secondary.opacity(0.18)), lineWidth: 0.5)
                     }
-                    ctx.stroke(grid, with: .color(.secondary.opacity(0.18)), lineWidth: 0.5)
                     guard let points = route?.points, !points.isEmpty else { return }
                     let pt = { (p: MapPointRecord) in CGPoint(x: p.x / 100 * size.width, y: p.y / 100 * size.height) }
                     var loop = Path()
@@ -152,13 +198,15 @@ struct MapCanvas: View {
                     ctx.stroke(loop, with: .color(Color.gold), style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
                     for (i, p) in points.enumerated() {
                         let c = pt(p)
+                        // A dark ring keeps the dot readable on any map.
+                        ctx.fill(Path(ellipseIn: CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12)), with: .color(.black.opacity(0.6)))
                         ctx.fill(Path(ellipseIn: CGRect(x: c.x - 5, y: c.y - 5, width: 10, height: 10)), with: .color(i == 0 ? .orange : .green))
-                        ctx.draw(Text("\(i + 1)").font(.caption2.bold()), at: CGPoint(x: c.x + 10, y: c.y - 8))
+                        ctx.draw(Text("\(i + 1)").font(.caption2.bold()).foregroundColor(.white), at: CGPoint(x: c.x + 10, y: c.y - 8))
                     }
                 }
-                .frame(width: side, height: side)
+                .frame(width: width, height: height)
             }
-            .frame(width: side, height: side)
+            .frame(width: width, height: height)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }

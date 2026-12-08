@@ -97,7 +97,7 @@ The app opens on **Today**: what to do now to make gold, in plain words. *Your c
 - **One key for the next step** (Options → Keybindings → AddOns): each press does one action where you are. At the auction house it buys the plan line by line (a whole line per purchase, about two presses per material), at the profession window it crafts a whole planned batch, at the mailbox, merchant and bank it runs their errand. Every press is one action of yours, as Blizzard requires; `/click AzerothCapitalNextButton` for macros.
 - **Craft queue** beside the profession window, one click per batch.
 - **Errands** beside the game's windows: buy the plan's vendor reagents at the merchant, collect the auction house mail, take the plan's reagents out of the bank.
-- **Gathering routes** with TomTom or the map pin. Herb, ore and fishing nodes record themselves when you loot them.
+- **Gathering routes** on the game's own world map, with TomTom or the map pin, and in the app on the zone's real map (drawn from the game installed on your Mac). Herb, ore and fishing nodes record themselves when you loot them.
 - **Self-test** at every login: the app shows the result in Settings → *Addon health* (`/ac selftest` runs it in game).
 
 ### Trading

@@ -1,0 +1,21 @@
+[package]
+name = "capital-gamefiles"
+description = "Azeroth Capital: reads map art from the game installed on the player's computer (its local storage and BLP textures). Nothing is shipped or downloaded."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# A fake installation for other crates' tests.
+testing = ["dep:tempfile"]
+
+[dependencies]
+flate2 = "1"
+thiserror.workspace = true
+tempfile = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -82,3 +82,57 @@ enum GameFolder {
         return url
     }
 }
+
+/// The World of Warcraft folder itself (the one with `.build.info` and
+/// `Data`), read only: the Maps page draws the real map of a zone from the
+/// game's own files there. Chosen once, separately from `_forever_`, and
+/// remembered as a read-only security-scoped bookmark.
+enum GameRoot {
+    private static let bookmarkKey = "wowRootBookmark"
+
+    static func resolve() -> URL? {
+        guard let data = UserDefaults.standard.data(forKey: bookmarkKey) else { return nil }
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: data, options: [.withSecurityScope], relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
+        if stale { GameFolder.withAccess(url) { remember($0) } }
+        return url
+    }
+
+    private static func remember(_ url: URL) {
+        if let data = try? url.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess], includingResourceValuesForKeys: nil, relativeTo: nil) {
+            UserDefaults.standard.set(data, forKey: bookmarkKey)
+        }
+    }
+
+    /// A real installation: its build list and its storage.
+    static func looksRight(_ url: URL) -> Bool {
+        let fm = FileManager.default
+        return fm.fileExists(atPath: url.appendingPathComponent(".build.info").path) && fm.fileExists(atPath: url.appendingPathComponent("Data").path)
+    }
+
+    /// Asks for the World of Warcraft folder; remembered only when it is one.
+    @MainActor
+    static func choose() -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = L("Scegli", "Choose")
+        panel.message = L(
+            "Seleziona la cartella World of Warcraft (quella che contiene _forever_ e Data, di solito in Applicazioni). L'app legge da lì le immagini delle mappe, senza modificare nulla.",
+            "Select the World of Warcraft folder (the one holding _forever_ and Data, usually in Applications). The app reads the map images from there and changes nothing."
+        )
+        let defaultURL = URL(fileURLWithPath: "/Applications/World of Warcraft")
+        if FileManager.default.fileExists(atPath: defaultURL.path) { panel.directoryURL = defaultURL }
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        guard GameFolder.withAccess(url, { looksRight($0) }) else { return nil }
+        remember(url)
+        return url
+    }
+
+    /// Where the maps drawn are kept (the app's own cache folder).
+    static var cache: URL {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("Maps", isDirectory: true)
+    }
+}

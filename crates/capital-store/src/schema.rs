@@ -246,4 +246,13 @@ CREATE TABLE trainer_lines (
     PRIMARY KEY (profession, name)
 ) WITHOUT ROWID;
 "#,
+    // What each zone's map is made of, as the addon read it from the game:
+    // the app draws the real map from the game's own files with it.
+    r#"
+CREATE TABLE map_art (
+    map_id     INTEGER PRIMARY KEY,
+    art        TEXT    NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+"#,
 ];

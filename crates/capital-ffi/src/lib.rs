@@ -779,6 +779,16 @@ impl AzerothEngine {
         Ok(Route::from(&self.inner.route(&zone, kind.as_deref())?))
     }
 
+    /// The real map of a zone as a PNG file, drawn from the game installed
+    /// at `game_root` (the World of Warcraft folder) into `cache_dir`.
+    /// `noted` false: the addon has not noted this zone's map yet.
+    pub fn game_map(&self, game_root: String, cache_dir: String, map_id: u32) -> Result<GameMap> {
+        Ok(match self.inner.game_map(std::path::Path::new(&game_root), std::path::Path::new(&cache_dir), map_id)? {
+            capital_engine::maps::GameMap::Ready(path) => GameMap { path: Some(path.display().to_string()), noted: true },
+            capital_engine::maps::GameMap::NotNoted => GameMap { path: None, noted: false },
+        })
+    }
+
     pub fn delete_map_point(&self, id: String) -> Result<bool> {
         Ok(self.inner.delete_map_point(&id)?)
     }

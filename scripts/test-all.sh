@@ -16,7 +16,7 @@ LUAC="${LUAC:-luac5.1}"
 echo "==> Addon syntax (Lua 5.1)"
 for f in addon/AzerothCapital/*.lua addon/AzerothCapital/Data/*.lua; do "$LUAC" -p "$f"; done
 echo "==> Addon tests"
-(cd addon/tests && "$LUA" test_addon.lua && "$LUA" test_auction.lua && "$LUA" test_guard.lua && "$LUA" test_crafting.lua && "$LUA" test_recipes.lua && "$LUA" test_leveling.lua && "$LUA" test_planner.lua && "$LUA" test_security.lua && "$LUA" test_windows.lua)
+(cd addon/tests && "$LUA" test_addon.lua && "$LUA" test_auction.lua && "$LUA" test_guard.lua && "$LUA" test_crafting.lua && "$LUA" test_recipes.lua && "$LUA" test_leveling.lua && "$LUA" test_planner.lua && "$LUA" test_security.lua && "$LUA" test_maps.lua && "$LUA" test_windows.lua)
 
 echo "==> Contract: the addon's rank guide = the engine's"
 python3 scripts/gen-skill-data.py --check

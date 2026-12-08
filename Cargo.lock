@@ -217,6 +217,7 @@ name = "capital-engine"
 version = "0.5.2"
 dependencies = [
  "capital-core",
+ "capital-gamefiles",
  "capital-savedvars",
  "capital-sources",
  "capital-store",
@@ -238,6 +239,15 @@ dependencies = [
  "capital-store",
  "thiserror",
  "uniffi",
+]
+
+[[package]]
+name = "capital-gamefiles"
+version = "0.5.2"
+dependencies = [
+ "flate2",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]

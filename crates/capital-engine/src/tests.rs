@@ -1142,3 +1142,54 @@ fn dates_in_the_future_from_a_save_freeze_nothing() {
     assert_eq!(r.characters_updated, 1);
     assert_eq!(e.db().characters().unwrap().into_iter().find(|c| c.id == "Player-1-0F").unwrap().money, 77);
 }
+
+#[test]
+fn a_zones_real_map_is_drawn_from_the_game_installed() {
+    use capital_gamefiles::testing;
+    let (e, _) = demo();
+    // The game: four textures of a zone's art (2 × 2 tiles of 4 pixels) and
+    // one explored area, stored as the game stores them.
+    let game = tempfile::tempdir().unwrap();
+    testing::write(
+        game.path(),
+        &[
+            (101, testing::texture(4, 4, [255, 0, 0, 255])),
+            (102, testing::texture(4, 4, [0, 255, 0, 255])),
+            (103, testing::texture(4, 4, [0, 0, 255, 255])),
+            (104, testing::texture(4, 4, [255, 255, 0, 255])),
+            (501, testing::texture(16, 16, [255, 255, 255, 255])),
+        ],
+        2,
+    );
+    let cache = tempfile::tempdir().unwrap();
+    // What the addon noted (its save): Elwynn's map is made of those files.
+    let save = r#"AzerothCapitalDB = { schema = 2,
+        mapArt = {
+            [1429] = { n = "Elwynn Forest", w = 7, h = 6, tw = 4, th = 4, f = { 101, 102, 103, 104 }, o = { [501] = { w = 2, h = 2, x = 1, y = 1, f = { 501 } } } },
+            [1411] = { n = "Durotar", w = 4, h = 4, tw = 4, th = 4, f = { 999 } },
+            [77] = { w = "x" },
+        },
+    }"#;
+    assert_eq!(
+        e.game_map(game.path(), cache.path(), 1429).unwrap(),
+        crate::maps::GameMap::NotNoted,
+        "before the addon noted it, nothing is drawn"
+    );
+    let r = e.import_saved_variables(save, NOW).unwrap();
+    assert_eq!(r.maps, 2, "nonsense is not kept");
+    let crate::maps::GameMap::Ready(path) = e.game_map(game.path(), cache.path(), 1429).unwrap() else { panic!("drawn") };
+    assert!(path.starts_with(cache.path().join("1.60.1.70888")), "kept per build of the game: {}", path.display());
+    let png = std::fs::read(&path).unwrap();
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!((u32::from_be_bytes(png[16..20].try_into().unwrap()), u32::from_be_bytes(png[20..24].try_into().unwrap())), (7, 6), "the map's own size");
+    // A second ask is the cache: the game is not opened again.
+    std::fs::remove_dir_all(game.path().join("Data")).unwrap();
+    assert_eq!(e.game_map(game.path(), cache.path(), 1429).unwrap(), crate::maps::GameMap::Ready(path.clone()));
+    // A zone whose textures are not in the installation says so.
+    let err = e.game_map(game.path(), cache.path(), 1411).unwrap_err().to_string();
+    assert!(err.contains("game files") || err.contains("not in the installation"), "{err}");
+    // Exploring more draws it again (another file name).
+    let more = save.replace(r#"o = { [501]"#, r#"o = { [601] = { w = 2, h = 2, x = 4, y = 4, f = { 601 } }, [501]"#);
+    e.import_saved_variables(&more, NOW + 60).unwrap();
+    assert_eq!(e.db().map_art(1429).unwrap().unwrap().overlays.len(), 2, "explored areas add up");
+}

@@ -74,6 +74,8 @@ pub struct AddonExport {
     pub diagnostics: AddonDiagnostics,
     /// The last full auction house scan made in game, if any.
     pub scan: Option<AuctionScan>,
+    /// What each zone's map is made of (sizes and the game's file numbers).
+    pub map_art: Vec<capital_core::routes::MapArt>,
     pub warnings: Vec<String>,
 }
 
@@ -198,6 +200,16 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
                     out.characters.push(c);
                 }
                 Err(w) => out.warnings.push(w),
+            }
+        }
+    }
+
+    // { [uiMapID] = { n = name, w, h, tw, th, f = { file, … }, o = { [first file] = { w, h, x, y, f = { … } } } } }
+    if let Some(maps) = db.get("mapArt").and_then(LuaValue::as_table) {
+        for (key, value) in maps.entries.iter().take(300) {
+            let (crate::lua::LuaKey::Int(id), Some(t)) = (key, value.as_table()) else { continue };
+            if let Some(art) = map_art(*id, t) {
+                out.map_art.push(art);
             }
         }
     }
@@ -775,6 +787,36 @@ fn invoice(character_id: &str, i: &LuaTable) -> Option<LedgerEntry> {
         fee: int(i, "cut").unwrap_or(0).max(0),
         counterparty: string(i, "who"),
         note: None,
+    })
+}
+
+/// A zone's map art; `None` when the numbers make no sense.
+fn map_art(id: i64, t: &LuaTable) -> Option<capital_core::routes::MapArt> {
+    let side = |k: &str| int(t, k).and_then(|v| u32::try_from(v).ok()).filter(|v| (1..=4_096).contains(v));
+    let files = |t: &LuaTable| -> Option<Vec<u32>> {
+        let list = t.get("f")?.as_table()?;
+        let out: Vec<u32> = list.entries.values().take(64).filter_map(|v| v.as_i64()).filter_map(|v| u32::try_from(v).ok()).filter(|v| *v > 0).collect();
+        (!out.is_empty()).then_some(out)
+    };
+    let mut overlays = Vec::new();
+    if let Some(o) = t.get("o").and_then(LuaValue::as_table) {
+        for v in o.entries.values().take(150).filter_map(LuaValue::as_table) {
+            let dim = |k: &str| int(v, k).and_then(|x| u32::try_from(x).ok()).filter(|x| (1..=4_096).contains(x));
+            let at = |k: &str| int(v, k).and_then(|x| i32::try_from(x).ok()).filter(|x| (-4_096..=4_096).contains(x));
+            if let (Some(width), Some(height), Some(x), Some(y), Some(files)) = (dim("w"), dim("h"), at("x"), at("y"), files(v)) {
+                overlays.push(capital_core::routes::MapOverlay { width, height, x, y, files });
+            }
+        }
+    }
+    Some(capital_core::routes::MapArt {
+        map_id: u32::try_from(id).ok().filter(|v| *v > 0)?,
+        name: string(t, "n").unwrap_or_default(),
+        width: side("w")?,
+        height: side("h")?,
+        tile_width: side("tw")?,
+        tile_height: side("th")?,
+        files: files(t)?,
+        overlays,
     })
 }
 

@@ -200,6 +200,12 @@ Three helpers appear next to the game's windows, only when they are needed. Each
 
 The game's files do not say at which skill a trainer teaches a recipe; the trainer's window does. When you open a **profession trainer**, the addon notes every line the window lists: its name, the skill it asks, its price and the item it makes (ranks too, with the level they ask). It says so once a visit, and only when it learned something new. The addon's own path to 300 uses the trainer's skill and price at once; the desktop app's does after the next sync, and until then the *Level up* tab says it in the tooltip of a step whose recipe is still to learn. It also notes, for the character who opened it, how far the window goes (the highest skill asked by a line that names an item): a recipe of that level the window does not list is not a trainer's to teach, and the path says so instead of guessing (a window lists what that character does not know yet, so it speaks for that character only). The window is only read: nothing is learned or bought, and its filters are left as you set them (lines a filter hides are not read). `/ac selftest` lists what has been read.
 
+## Maps
+
+**On the game's world map.** When the world map shows a zone, the desktop app's farming route for it is drawn there: numbered nodes in the order to walk them and the loop between them, in gold. A zone with no route shows the gathering nodes recorded in it (herbs green, ore orange, fish blue). Hover a node for its name and position. The map is the game's own: the pins sit on a layer of their own over it, and `/ac pins` (or the options page) turns them off.
+
+**In the desktop app.** At each login the addon notes what every zone's map is made of, as the game's own map functions say (`C_Map.GetMapArtLayers`, `C_Map.GetMapArtLayerTextures`, `C_MapExplorationInfo.GetExploredMapTextures`): sizes and the game's file numbers of the textures, and the areas each of your characters has explored. The app's Maps page then reads those textures from the game installed on your Mac (choose the World of Warcraft folder once: it is only read) and draws the real map behind your points and route, as the game draws it, explored areas included. Nothing of Blizzard's is shipped with the app or downloaded: the images are made on your Mac from your installation, and kept in the app's cache until the game updates.
+
 ## Options
 
 Every switch of the addon is on one page, with a line that says what it does: **Esc → Options → AddOns → Azeroth Capital**, the terminal's **Options** button, or `/ac options`. Tooltips, the seller's guard, the Next step panel, the auction and profession panels, the automatic scan, the alert sound, the minimap button and node recording are checkboxes; one button chooses how sure the path's shopping list is (the average, 95 or 99 times in 100), three set the terminal's size (80% to 130%), one puts the windows back in their places. A checkbox and its `/ac` command are the same switch.
@@ -237,6 +243,7 @@ Every panel of the addon is a window you can move: drag it by its title bar (or 
 | `/ac craft` | craft queue beside the profession window on/off |
 | `/ac hud` | the Next step panel on/off |
 | `/ac lang it\|en\|auto` | addon language (automatic: the app's) |
+| `/ac pins` | points and routes on the game's world map on/off |
 | `/ac nodes` | automatic recording of gathering nodes on/off (on by default: herbs, ore and fishing spots are marked on their own as you gather) |
 | `/ac selftest` | checks the game functions the addon uses; after `/reload` the result and the recorded errors appear in the app's Settings |
 
@@ -273,6 +280,7 @@ AzerothCapitalDB = {
   items = { [itemID] = { s = vendor sell price, r = required level, c = class, u = subclass, q, st = stack size, b = binding, t }, … },  -- max 20 000
   merchants = { [npcID] = { name, at, faction, items = { { i, n = stack, p = price in copper, a = available, f = Favor }, … } }, … },  -- max 300
   trainers = { [profession] = { at, lines = { [name] = { s = skill asked, c = price in copper, i = item made, lv = level asked, t = <unix> }, … } }, … },
+  mapArt = { [uiMapID] = { n = name, w, h, tw, th = tile size, f = { texture file, … }, o = { [first file] = { w, h, x, y, f = { … } } }, t }, … },  -- max 300 zones
   effects = { [recipeID] = { name, prof, r = { { itemID, qty }, … } } },  -- recipes that make no item (enchantments), max 600
 }
 ```
@@ -304,7 +312,7 @@ API for other addons: `AzerothCapitalAPI.GetPrice(itemID)` → `minBuyout, marke
 ## Tests
 
 ```bash
-cd addon/tests && lua5.1 test_addon.lua && lua5.1 test_auction.lua && lua5.1 test_guard.lua && lua5.1 test_crafting.lua && lua5.1 test_recipes.lua && lua5.1 test_leveling.lua && lua5.1 test_planner.lua && lua5.1 test_security.lua && lua5.1 test_windows.lua
+cd addon/tests && lua5.1 test_addon.lua && lua5.1 test_auction.lua && lua5.1 test_guard.lua && lua5.1 test_crafting.lua && lua5.1 test_recipes.lua && lua5.1 test_leveling.lua && lua5.1 test_planner.lua && lua5.1 test_security.lua && lua5.1 test_maps.lua && lua5.1 test_windows.lua
 ```
 
 The suite simulates the client APIs (bags, bank, professions, mail, auctions, map, tooltips, TomTom, and auction house search, purchase, posting and cancelling) and checks about 660 behaviours. The simulator fails any restricted call made outside a click, as well as a second call within the same click. It also writes `out/AzerothCapital.lua` in the game's format; that file must match `fixtures/addon_harness_output.lua`, which the Rust engine reads in its tests. `test_appdata.lua` loads an `AppData.lua` generated by the engine into an empty Lua environment.

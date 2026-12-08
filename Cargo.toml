@@ -8,6 +8,7 @@ members = [
     "crates/capital-engine",
     "crates/capital-ffi",
     "crates/capital-cli",
+    "crates/capital-gamefiles",
 ]
 
 [workspace.package]
@@ -25,6 +26,7 @@ capital-savedvars = { path = "crates/capital-savedvars" }
 capital-store = { path = "crates/capital-store" }
 capital-sources = { path = "crates/capital-sources" }
 capital-engine = { path = "crates/capital-engine" }
+capital-gamefiles = { path = "crates/capital-gamefiles" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

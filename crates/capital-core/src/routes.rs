@@ -108,3 +108,43 @@ mod tests {
         assert!(loop_length(&pts, &order) <= loop_length(&pts, &naive));
     }
 }
+
+/// What a zone's map is made of, as the game's own map functions say: the
+/// base art in tiles and the areas the player's characters explored. Only
+/// sizes and the game's file numbers; the images are read from the game
+/// installed on the player's computer, never shipped.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MapArt {
+    pub map_id: u32,
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub tile_width: u32,
+    pub tile_height: u32,
+    /// Texture files of the base art, row by row.
+    pub files: Vec<u32>,
+    pub overlays: Vec<MapOverlay>,
+}
+
+/// An explored area: textures laid from (`x`, `y`) on the map, in tiles of
+/// up to 256 pixels.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MapOverlay {
+    pub width: u32,
+    pub height: u32,
+    pub x: i32,
+    pub y: i32,
+    pub files: Vec<u32>,
+}
+
+impl MapArt {
+    /// Adds the explored areas of `other` not known yet (another character
+    /// explored them); the newer art wins.
+    pub fn merge(&mut self, other: &MapArt) {
+        for o in &other.overlays {
+            if !self.overlays.iter().any(|m| m.files.first() == o.files.first()) {
+                self.overlays.push(o.clone());
+            }
+        }
+    }
+}

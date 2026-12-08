@@ -1951,3 +1951,10 @@ impl From<capital_engine::ItemComparisonView> for CrossItem {
         }
     }
 }
+
+/// A zone's real map, drawn from the game installed on this Mac.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct GameMap {
+    pub path: Option<String>,
+    pub noted: bool,
+}

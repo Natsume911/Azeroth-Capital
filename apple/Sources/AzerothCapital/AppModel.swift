@@ -329,6 +329,25 @@ final class AppModel: ObservableObject {
         return try? await client.run(work)
     }
 
+    // ---------------------------------------------------------------- maps
+
+    /// The real map of a zone: the image file, or what is missing in words.
+    func gameMap(mapId: UInt32) async -> (image: URL?, note: String?) {
+        guard let root = GameRoot.resolve() else { return (nil, nil) }
+        guard let client else { return (nil, nil) }
+        let granted = root.startAccessingSecurityScopedResource()
+        defer { if granted { root.stopAccessingSecurityScopedResource() } }
+        let cache = GameRoot.cache.path
+        do {
+            let map = try await client.run { try $0.gameMap(gameRoot: root.path, cacheDir: cache, mapId: mapId) }
+            if let path = map.path { return (URL(fileURLWithPath: path), nil) }
+            return (nil, L("L'addon non ha ancora annotato la mappa di questa zona: entra in gioco con l'addon aggiornato (la legge da solo all'accesso), poi sincronizza.",
+                           "The addon has not noted this zone's map yet: log in with the updated addon (it reads it by itself at login), then sync."))
+        } catch {
+            return (nil, readableError(error))
+        }
+    }
+
     // ---------------------------------------------------------- game folder
 
     func chooseGameFolder() {
