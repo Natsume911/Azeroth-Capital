@@ -234,6 +234,12 @@ AzerothCapitalDB = {
 					},
 				},
 			},
+			["trainers"] = {
+				["cooking"] = {
+					["r"] = 200,
+					["t"] = 1765000000,
+				},
+			},
 			["updated"] = 1765000000,
 		},
 	},

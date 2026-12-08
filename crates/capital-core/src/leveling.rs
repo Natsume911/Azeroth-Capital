@@ -243,6 +243,14 @@ pub struct LevelingInput<'a> {
     pub ranks: &'a [Rank],
     /// Recipes seen in a trainer's window, by spell id.
     pub trainer: &'a HashMap<u32, TrainerFact>,
+    /// How far the trainers' windows this character opened go: the
+    /// highest skill asked by a line that names the item it makes (`None`
+    /// when it opened none). A recipe guessed to be a trainer's and
+    /// learnable at or below it, whose item those windows did not list, is
+    /// no trainer's to teach. Lines without an item (enchantments) prove
+    /// nothing: they are matched by name, which a client in another
+    /// language spells differently.
+    pub trainer_reach: Option<u32>,
     /// Units the character already has, by item.
     pub stock: &'a HashMap<ItemId, u64>,
 }
@@ -432,6 +440,11 @@ pub struct LevelingPlan {
     /// trainer teaches them (see [`DOUBTFUL_MARGIN`]).
     #[serde(default)]
     pub doubtful: Vec<u32>,
+    /// Recipes left out because the trainers' windows read in game list
+    /// what is taught at their level and not them (see
+    /// [`LevelingInput::trainer_reach`]).
+    #[serde(default)]
+    pub unlisted: Vec<u32>,
 }
 
 impl LevelingPlan {
@@ -629,6 +642,7 @@ pub fn plan(book: &PriceBook, input: &LevelingInput, params: &LevelingParams) ->
         estimated: 0,
         trainer_lead: params.trainer_lead,
         doubtful: Vec::new(),
+        unlisted: Vec::new(),
     };
 
     // ------------------------------------------------------------- ranks
@@ -652,6 +666,12 @@ pub fn plan(book: &PriceBook, input: &LevelingInput, params: &LevelingParams) ->
     // ----------------------------------------------------------- recipes
     let recipes: Vec<&SkillRecipe> = input.recipes.iter().filter(|r| r.profession == input.profession && r.grey > 0).collect();
     let mut sources: HashMap<u32, (u32, RecipeSource, f64)> = HashMap::new();
+    // How many recipes make each item: a trainer's line is matched to a
+    // recipe by its item only when one recipe alone makes it.
+    let mut makes: HashMap<ItemId, u32> = HashMap::new();
+    for r in recipes.iter().filter(|r| r.product_id > 0) {
+        *makes.entry(r.product_id).or_default() += 1;
+    }
     for r in &recipes {
         let entry = if r.is_known_by(input.known, input.known_recipes) {
             Some((0, RecipeSource::Known, 0.0))
@@ -659,7 +679,17 @@ pub fn plan(book: &PriceBook, input: &LevelingInput, params: &LevelingParams) ->
             Some((fact.skill, RecipeSource::Trainer { skill: fact.skill, estimated: false, cost: fact.cost }, fact.cost.unwrap_or(0) as f64))
         } else if r.taught_by.is_empty() {
             let skill = r.yellow.saturating_sub(params.trainer_lead).max(1);
-            Some((skill, RecipeSource::Trainer { skill, estimated: true, cost: None }, 0.0))
+            // The trainers' windows read in game list what is taught at
+            // this skill, each line with its item, and this recipe's item
+            // is not there: no trainer teaches it, whatever the guess.
+            if makes.get(&r.product_id) == Some(&1) && input.trainer_reach.is_some_and(|reach| skill <= reach) {
+                if r.grey > from {
+                    out.unlisted.push(r.spell_id);
+                }
+                None
+            } else {
+                Some((skill, RecipeSource::Trainer { skill, estimated: true, cost: None }, 0.0))
+            }
         } else {
             // The cheapest of the items that teach it and can be bought.
             r.taught_by
@@ -1038,6 +1068,7 @@ mod tests {
         known: HashSet<u32>,
         effort: f64,
         trainer: HashMap<u32, TrainerFact>,
+        trainer_reach: Option<u32>,
         stock: HashMap<ItemId, u64>,
         ranks: Vec<Rank>,
         skill: u32,
@@ -1048,11 +1079,11 @@ mod tests {
     impl Case {
         fn new(recipes: Vec<SkillRecipe>) -> Case {
             let known = recipes.iter().map(|r| r.spell_id).collect();
-            Case { recipes, known, effort: 0.0, trainer: HashMap::new(), stock: HashMap::new(), ranks: Vec::new(), skill: 1, cap: 300, level: 60 }
+            Case { recipes, known, effort: 0.0, trainer: HashMap::new(), trainer_reach: None, stock: HashMap::new(), ranks: Vec::new(), skill: 1, cap: 300, level: 60 }
         }
         fn run(&self, book: &PriceBook, target: u32) -> LevelingPlan {
             let none = HashSet::new();
-            let input = LevelingInput { profession: "tailoring", skill: self.skill, cap: self.cap, level: self.level, recipes: &self.recipes, known: &self.known, known_recipes: &none, ranks: &self.ranks, trainer: &self.trainer, stock: &self.stock };
+            let input = LevelingInput { profession: "tailoring", skill: self.skill, cap: self.cap, level: self.level, recipes: &self.recipes, known: &self.known, known_recipes: &none, ranks: &self.ranks, trainer: &self.trainer, trainer_reach: self.trainer_reach, stock: &self.stock };
             plan(book, &input, &LevelingParams { target, craft_effort: self.effort, step_effort: 0.0, min_sold_per_day: 0.5, ..Default::default() })
         }
     }
@@ -1211,6 +1242,38 @@ mod tests {
         assert_eq!(crafts_for(100, 200, 150, 201, 0.0, 0.95), None);
         assert_eq!(crafts_for(100, 200, 150, 160, 0.0, 1.0), None, "never sure");
         assert_eq!(crafts_for(100, 200, 150, 150, 0.0, 0.95), Some(0));
+    }
+
+    #[test]
+    fn a_recipe_the_trainer_read_in_game_does_not_list_is_no_trainers() {
+        // Cloth at 10c. "Old" is known; "New" (a hat) and "Charm" (no item)
+        // have no item that teaches them, so both are guessed a trainer's,
+        // learnable five points before yellow: at 55.
+        let b = book(vec![quote(1, 10, 10, 100_000, None)], vec![ItemInfo::named(1, "Cloth"), ItemInfo::named(2, "Hat")]);
+        let mut case = Case::new(vec![recipe(11, "Old", 0, &[(1, 4)], 20, 200), recipe(12, "New", 2, &[(1, 1)], 60, 100), recipe(13, "Charm", 0, &[(1, 2)], 60, 100)]);
+        case.known = [11].into_iter().collect();
+        let p = case.run(&b, 80);
+        assert!(p.unlisted.is_empty() && crafts(&p).iter().any(|c| c.name == "New"), "no trainer read: the guess stands");
+        // A window read up to skill 40 says nothing of what is taught at 55.
+        case.trainer_reach = Some(40);
+        let p = case.run(&b, 80);
+        assert!(p.unlisted.is_empty() && crafts(&p).iter().any(|c| c.name == "New"));
+        // One read up to 90 that did not list the hat: no trainer teaches
+        // it. The charm makes no item: its lines are matched by name, in
+        // the client's language, so its absence proves nothing.
+        case.trainer_reach = Some(90);
+        let p = case.run(&b, 80);
+        assert_eq!(p.unlisted, vec![12]);
+        assert!(crafts(&p).iter().all(|c| c.name != "New"), "the path does not count on it");
+        assert!(crafts(&p).iter().any(|c| c.name == "Charm"));
+        // The window listed it: a fact, and it is used.
+        case.trainer.insert(12, TrainerFact { skill: 50, cost: Some(100) });
+        let p = case.run(&b, 80);
+        assert!(p.unlisted.is_empty() && crafts(&p).iter().any(|c| c.name == "New"));
+        // Two recipes making the same item cannot be told apart by it.
+        case.trainer.clear();
+        case.recipes.push(recipe(14, "New again", 2, &[(1, 3)], 60, 100));
+        assert!(case.run(&b, 80).unlisted.is_empty());
     }
 
     #[test]

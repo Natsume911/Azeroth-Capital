@@ -256,7 +256,8 @@ fn basis_text(settings: &Settings, basis: &str) -> Option<String> {
     }
 }
 
-fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[SkillRecipe], trainer: &HashMap<u32, TrainerFact>, profession: &str, who: &Subject) -> LevelingView {
+#[allow(clippy::too_many_arguments)]
+fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[SkillRecipe], trainer: &HashMap<u32, TrainerFact>, trainer_reach: Option<u32>, profession: &str, who: &Subject) -> LevelingView {
     let g = guide();
     let overrides = g.professions.get(profession).cloned().unwrap_or_default();
     let ranks: Vec<Rank> = g
@@ -270,7 +271,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
     // learned, whatever the character's list says.
     let mut known = who.known.clone();
     known.extend(overrides.starter.iter().copied());
-    let input = LevelingInput { profession, skill: who.skill, cap: who.cap, level: who.level, recipes, known: &known, known_recipes: &who.known_recipes, ranks: &ranks, trainer, stock: &who.stock };
+    let input = LevelingInput { profession, skill: who.skill, cap: who.cap, level: who.level, recipes, known: &known, known_recipes: &who.known_recipes, ranks: &ranks, trainer, trainer_reach, stock: &who.stock };
     let plan = core::plan(book, &input, &params);
     let names: HashMap<u32, &str> = recipes.iter().map(|r| (r.spell_id, r.name.as_str())).collect();
     let t = |it: &str, en: &str| tr(settings, it, en);
@@ -636,6 +637,22 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
             t("Se l'istruttore non la offre ancora, continua con la ricetta di prima.", "If the trainer does not offer it yet, go on with the recipe before it.")
         ));
     }
+    if !plan.unlisted.is_empty() {
+        let mut left: Vec<&str> = plan.unlisted.iter().filter_map(|id| names.get(id).copied()).collect();
+        left.sort();
+        let more = left.len().saturating_sub(6);
+        left.truncate(6);
+        notes.push(format!(
+            "{} {}{}: {}",
+            t("Lasciate fuori dal percorso:", "Left out of the path:"),
+            left.join(", "),
+            if more > 0 { format!(" {} {more}", t("e altre", "and another")) } else { String::new() },
+            t(
+                "nessun oggetto le insegna e l'istruttore che hai aperto in gioco, che elenca ciò che si insegna a quell'abilità, non le ha: non sono sue. Da dove vengano non è nei dati; il percorso le usa se le conosci già.",
+                "no item teaches them and the trainer you opened in game, who lists what is taught at that skill, does not have them: they are not a trainer's. Where they come from is not in the data; the path uses them if you already know them."
+            )
+        ));
+    }
     if !plan.doubtful.is_empty() {
         let mut left: Vec<&str> = plan.doubtful.iter().filter_map(|id| names.get(id).copied()).collect();
         left.sort();
@@ -735,7 +752,14 @@ impl Engine {
             (None, Some(c)) => subject(c, slug),
             (None, None) => Subject { character_id: String::new(), name: String::new(), faction: String::new(), skill: 0, cap: 0, level: 60, known: HashSet::new(), known_recipes: HashSet::new(), stock: HashMap::new() },
         };
-        Ok(Some(build(&settings, &book, market, &recipes, &trainer, slug, &who)))
+        // How far the trainers' windows this very character opened go: a
+        // window lists what a character does not know yet, so another
+        // character's, or a start asked "as if from skill N", says nothing.
+        let reach = match (start, &character) {
+            (None, Some(c)) => c.trainer_reach.get(slug).copied(),
+            _ => None,
+        };
+        Ok(Some(build(&settings, &book, market, &recipes, &trainer, reach, slug, &who)))
     }
 
     /// The paths of every profession with recipes the character has and has

@@ -976,6 +976,44 @@ fn the_addon_gets_what_to_buy_at_one_house_and_sell_at_another() {
 }
 
 #[test]
+fn a_recipe_the_characters_own_trainer_does_not_list_is_left_out() {
+    let (e, m) = demo();
+    let said = |v: &crate::LevelingView| v.notes.iter().any(|n| n.contains("Philter") && (n.contains("does not have them") || n.contains("non le ha")));
+    let on_path = |v: &crate::LevelingView| v.steps.iter().any(|s| s.title.starts_with("Philter"));
+    // The character opened an alchemy trainer whose window goes up to skill
+    // 300 and does not list the philter. In the demo the philter makes the
+    // elixir's item, and two recipes of one item cannot be told apart in a
+    // trainer's window: the guess stands.
+    let mut me = e.db().characters().unwrap().into_iter().find(|c| c.id == "demo-liraen").unwrap();
+    me.trainer_reach.insert("alchemy".into(), 300);
+    e.db().upsert_character(&me).unwrap();
+    let shared = e.leveling(&m, None, "alchemy", None).unwrap().unwrap();
+    assert!(on_path(&shared) && !said(&shared));
+    // With an item of its own, the window's silence is an answer: no
+    // trainer teaches it. The path no longer counts on it, and says why.
+    let mut recipes = e.db().skill_recipes(None).unwrap();
+    recipes.iter_mut().find(|r| r.name.starts_with("Philter")).unwrap().product_id = 900_012;
+    {
+        let mut db = e.db();
+        db.replace_skill_recipes(&recipes, NOW).unwrap();
+    }
+    let unlisted = e.leveling(&m, None, "alchemy", None).unwrap().unwrap();
+    assert!(!on_path(&unlisted) && said(&unlisted), "{:?}", unlisted.notes);
+    // A window that stops at skill 200 says nothing of what is taught at 280.
+    me.trainer_reach.insert("alchemy".into(), 200);
+    me.updated_at += 1;
+    e.db().upsert_character(&me).unwrap();
+    let short = e.leveling(&m, None, "alchemy", None).unwrap().unwrap();
+    assert!(on_path(&short) && !said(&short));
+    // Asked "as if from skill 1", nobody's window applies.
+    me.trainer_reach.insert("alchemy".into(), 300);
+    me.updated_at += 1;
+    e.db().upsert_character(&me).unwrap();
+    let fresh = e.leveling(&m, None, "alchemy", Some(1)).unwrap().unwrap();
+    assert!(!said(&fresh), "{:?}", fresh.notes);
+}
+
+#[test]
 fn a_trainers_window_read_in_game_replaces_the_estimate() {
     let (e, m) = demo();
     // Before: the philter is a guess.
@@ -983,9 +1021,10 @@ fn a_trainers_window_read_in_game_replaces_the_estimate() {
     let guessed = before.steps.iter().find(|s| s.title.starts_with("Philter")).unwrap();
     assert_eq!(guessed.learn, "trainer_estimated");
     // The game's save carries a trainer's window (cooking, in the fixture):
-    // the import keeps its lines.
+    // the import keeps its lines, and how far that character's window went.
     let report = e.import_saved_variables(include_str!("../../../fixtures/addon_harness_output.lua"), NOW).unwrap();
     assert_eq!(report.trainer_lines, 2);
+    assert!(e.db().characters().unwrap().iter().any(|c| c.trainer_reach.get("cooking") == Some(&200)), "the reach of the window the fixture's character opened");
     assert_eq!(e.db().trainer_lines("cooking").unwrap().len(), 2);
     assert!(e.db().trainer_lines("alchemy").unwrap().is_empty());
     // An alchemy trainer's window lists the philter at 250 for 3g: the path

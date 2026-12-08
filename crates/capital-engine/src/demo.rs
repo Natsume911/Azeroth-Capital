@@ -211,6 +211,7 @@ impl Engine {
             profile_recipes: Vec::new(),
             battlenet_id: None,
             cooldowns: Default::default(),
+            trainer_reach: Default::default(),
             // Three weeks of gold, every six hours: a fictional climb from
             // 60g to 125g with the ups and downs of trading.
             money_log: (0..=84i64)

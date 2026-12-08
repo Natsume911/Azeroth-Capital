@@ -57,10 +57,24 @@ function T.Read()
 			local o = out[slug] or { read = 0, changed = 0 }
 			out[slug] = o
 			o.read = o.read + 1
+			if item and line.s > (o.reach or 0) then o.reach = line.s end
 			if not old or old.s ~= line.s or old.c ~= line.c or old.i ~= line.i then o.changed = o.changed + 1 end
 			if old or count(t.lines) < MAX_LINES then
 				t.lines[name] = line
 				t.at = now
+			end
+		end
+	end
+	-- How far the windows this character opened go, by profession: the
+	-- highest skill asked by a line that names its item. A window lists what
+	-- the character does not know yet, so it speaks for this character only.
+	local c = ns.Char and ns.Char()
+	if type(c) == "table" then
+		for slug, o in pairs(out) do
+			if o.reach then
+				c.trainers = type(c.trainers) == "table" and c.trainers or {}
+				local prev = type(c.trainers[slug]) == "table" and tonumber(c.trainers[slug].r) or 0
+				c.trainers[slug] = { r = math.max(prev, o.reach), t = now }
 			end
 		end
 	end
@@ -88,16 +102,14 @@ function T.Fact(slug, itemID, name)
 end
 
 -- For the self-test: lines known by profession.
--- Whether a trainer's window of the profession was read that lists what is
--- taught around `skill` (a line asking at least fifteen points less): a
--- recipe of that level it does not list is not that trainer's to teach.
+-- Whether this character opened a trainer's window of the profession that
+-- lists what is taught around `skill` (a line asking at most fifteen
+-- points less): a recipe of that level it does not list is not that
+-- trainer's to teach.
 function T.Seen(slug, skill)
-	local t = ns.db and type(ns.db.trainers) == "table" and ns.db.trainers[slug]
-	if type(t) ~= "table" or type(t.lines) ~= "table" then return false end
-	for _, l in pairs(t.lines) do
-		if (tonumber(l.s) or 0) >= (tonumber(skill) or 0) - 15 then return true end
-	end
-	return false
+	local c = ns.Char and ns.Char()
+	local mine = type(c) == "table" and type(c.trainers) == "table" and c.trainers[slug]
+	return type(mine) == "table" and (tonumber(mine.r) or 0) >= (tonumber(skill) or 0) - 15
 end
 
 function T.Status()

@@ -198,7 +198,7 @@ Three helpers appear next to the game's windows, only when they are needed. Each
 
 ## Trainers
 
-The game's files do not say at which skill a trainer teaches a recipe; the trainer's window does. When you open a **profession trainer**, the addon notes every line the window lists: its name, the skill it asks, its price and the item it makes (ranks too, with the level they ask). It says so once a visit, and only when it learned something new. The addon's own path to 300 uses the trainer's skill and price at once; the desktop app's does after the next sync, and until then the *Level up* tab says it in the tooltip of a step whose recipe is still to learn. The window is only read: nothing is learned or bought, and its filters are left as you set them (lines a filter hides are not read). `/ac selftest` lists what has been read.
+The game's files do not say at which skill a trainer teaches a recipe; the trainer's window does. When you open a **profession trainer**, the addon notes every line the window lists: its name, the skill it asks, its price and the item it makes (ranks too, with the level they ask). It says so once a visit, and only when it learned something new. The addon's own path to 300 uses the trainer's skill and price at once; the desktop app's does after the next sync, and until then the *Level up* tab says it in the tooltip of a step whose recipe is still to learn. It also notes, for the character who opened it, how far the window goes (the highest skill asked by a line that names an item): a recipe of that level the window does not list is not a trainer's to teach, and the path says so instead of guessing (a window lists what that character does not know yet, so it speaks for that character only). The window is only read: nothing is learned or bought, and its filters are left as you set them (lines a filter hides are not read). `/ac selftest` lists what has been read.
 
 ## Options
 
@@ -261,6 +261,7 @@ AzerothCapitalDB = {
       professions = { { name, rank, max }, … },
       recipes  = { [recipeID] = true, … },
       cooldowns = { [recipeID] = <unix: ready at>, … },
+      trainers = { [profession] = { r = highest skill asked by a line with an item in the trainers' windows this character opened, t = <unix> }, … },
       moneyLog = { { <unix>, copper }, … },  -- max 300
       currencies  = { { id = 3402, name, n }, … },
       reputations = { { id = 2586|2587, name, reaction, value, max }, … },
@@ -272,6 +273,7 @@ AzerothCapitalDB = {
   items = { [itemID] = { s = vendor sell price, r = required level, c = class, u = subclass, q, st = stack size, b = binding, t }, … },  -- max 20 000
   merchants = { [npcID] = { name, at, faction, items = { { i, n = stack, p = price in copper, a = available, f = Favor }, … } }, … },  -- max 300
   trainers = { [profession] = { at, lines = { [name] = { s = skill asked, c = price in copper, i = item made, lv = level asked, t = <unix> }, … } }, … },
+  effects = { [recipeID] = { name, prof, r = { { itemID, qty }, … } } },  -- recipes that make no item (enchantments), max 600
 }
 ```
 

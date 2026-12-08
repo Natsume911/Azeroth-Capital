@@ -531,6 +531,25 @@ fn decode_character(key: &str, t: &LuaTable, default_region: Option<&str>, defau
 
     let ledger: Vec<LedgerEntry> = list(t, "invoices").filter_map(|i| invoice(&id, i)).collect();
 
+    // { [profession] = { r = highest skill a line with an item asked, t = when } }
+    let trainer_reach: BTreeMap<String, u32> = t
+        .get("trainers")
+        .and_then(LuaValue::as_table)
+        .map(|tr| {
+            tr.entries
+                .iter()
+                .filter_map(|(k, v)| match k {
+                    crate::lua::LuaKey::Str(slug) if slug.len() <= 24 && slug.chars().all(|c| c.is_ascii_lowercase() || c == '-') => {
+                        let reach = v.as_table().and_then(|e| int(e, "r")).filter(|r| (1..=1_000).contains(r))?;
+                        Some((slug.clone(), reach as u32))
+                    }
+                    _ => None,
+                })
+                .take(20)
+                .collect()
+        })
+        .unwrap_or_default();
+
     // { [recipeID] = readyAt }
     let cooldowns: BTreeMap<u32, i64> = t
         .get("cooldowns")
@@ -640,6 +659,7 @@ fn decode_character(key: &str, t: &LuaTable, default_region: Option<&str>, defau
         profile_recipes: Vec::new(),
         battlenet_id: None,
         cooldowns,
+        trainer_reach,
         money_log,
         currencies,
         reputations,

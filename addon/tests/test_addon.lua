@@ -173,6 +173,10 @@ do
 	check(told == 1, "said once a visit, though the window was read twice: " .. told)
 	local skill, cost = ns.Trainer.Fact("cooking", 17222, "whatever the client calls it")
 	check(skill == 200 and cost == 5000 and ns.Trainer.Fact("cooking", 0, "Journeyman Cook") == 50 and ns.Trainer.Fact("cooking", 1, "Nothing") == nil and ns.Trainer.Fact("alchemy", 17222) == nil, "a fact by the item made, else by name")
+	-- How far this character's own windows go: the lines that name an item
+	-- (a rank asking more says nothing of the recipes taught).
+	local mine = ns.Char().trainers and ns.Char().trainers.cooking
+	check(mine and mine.r == 200 and ns.Trainer.Seen("cooking", 210) and not ns.Trainer.Seen("cooking", 240) and not ns.Trainer.Seen("alchemy", 1), "the reach of the trainer's window this character opened")
 	IsTradeskillTrainer = function() return false end
 	services[2][3] = 1
 	mock.fire("TRAINER_SHOW")

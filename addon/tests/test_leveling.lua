@@ -111,11 +111,15 @@ check(L.Explain(rows[3], skill)[1] == "Prima impara Elixir of Lion's Strength: d
 check(not has(table.concat(L.Explain(rows[3], skill, "alchemy"), "\n"), "letto nella sua finestra"), "nothing read at a trainer yet: nothing claimed")
 AzerothCapitalDB.trainers = { alchemy = { at = mock.now, lines = { ["Elisir di forza leonina"] = { s = 50, c = 100, i = 2454, t = mock.now } } } }
 check(L.Explain(rows[3], skill, "alchemy")[1] == "Prima impara Elixir of Lion's Strength dall'istruttore, da abilità 50, " .. ns.Money(100) .. " (letto nella sua finestra).", "the trainer's own word, by the item the recipe makes: " .. L.Explain(rows[3], skill, "alchemy")[1])
--- A window that listed what is taught at that level, and not this recipe.
-AzerothCapitalDB.trainers = { alchemy = { at = mock.now, lines = { ["Altro"] = { s = 80, c = 100, t = mock.now } } } }
+-- A window this character opened that listed what is taught at that level,
+-- and not this recipe.
+AzerothCapitalDB.trainers = { alchemy = { at = mock.now, lines = { ["Altro"] = { s = 80, c = 100, i = 999, t = mock.now } } } }
+check(not has(L.Explain(rows[3], skill, "alchemy")[1], "non c'era"), "another character's window says nothing about this one")
+ns.Char().trainers = { alchemy = { r = 80, t = mock.now } }
 check(has(L.Explain(rows[3], skill, "alchemy")[1], "(stima). Nella finestra dell'istruttore che hai aperto non c'era"), "a trainer that does not list it: said, not hidden: " .. L.Explain(rows[3], skill, "alchemy")[1])
-AzerothCapitalDB.trainers = { alchemy = { at = mock.now, lines = { ["Altro"] = { s = 20, c = 100, t = mock.now } } } }
+ns.Char().trainers = { alchemy = { r = 20, t = mock.now } }
 check(not has(L.Explain(rows[3], skill, "alchemy")[1], "non c'era"), "a trainer of the first recipes says nothing about the later ones")
+ns.Char().trainers = nil
 -- An item that teaches a recipe: where to buy it and for how much.
 local learnItem = L.Explain(rows[4], skill, "alchemy")[1]
 check(has(learnItem, "Prima compra l'oggetto che insegna Elixir of Wisdom all'asta (circa " .. ns.Money(500) .. ") e usalo") and not has(learnItem, "istruttore"), "a recipe learned from an item is not a trainer's: " .. learnItem)

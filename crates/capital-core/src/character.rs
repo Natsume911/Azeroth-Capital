@@ -136,6 +136,12 @@ pub struct Character {
     /// as last seen in the profession window.
     #[serde(default)]
     pub cooldowns: BTreeMap<u32, Timestamp>,
+    /// How far the profession trainers' windows this character opened go,
+    /// by profession (`cooking` …): the highest skill asked by a line that
+    /// names the item it makes. A window lists what the character does not
+    /// know yet, so another character's says nothing about this one.
+    #[serde(default)]
+    pub trainer_reach: BTreeMap<String, u32>,
     /// Gold over time `(time, copper)`, oldest first, as logged by the addon.
     #[serde(default)]
     pub money_log: Vec<(Timestamp, Copper)>,
@@ -314,6 +320,7 @@ pub(crate) mod fixtures {
             profile_recipes: Vec::new(),
             battlenet_id: None,
             cooldowns: BTreeMap::new(),
+            trainer_reach: BTreeMap::new(),
             money_log: Vec::new(),
             currencies: vec![],
             reputations: vec![],
