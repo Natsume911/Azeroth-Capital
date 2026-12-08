@@ -25,6 +25,14 @@ Every auction house action stays **one click of yours**: the addon never buys, p
 - **Records for the app**: gold, bags, bank, mail, professions and recipes, auction invoices, gear and talents, so the desktop app can plan with what you actually own.
 - **Languages**: English and Italian.
 
+## How it plays
+
+- **One press, one action.** Buying, posting, cancelling and crafting happen only when you click or press a key, one action each. Nothing is bought, sold or cancelled by itself; no timer or loop runs an auction action.
+- **It advises, you decide.** The seller's guard, the margins check and the plan say what they see and why; the game's own buttons stay yours.
+- **No fast buying.** There is no sniper: purchases stay within the price ceiling and the spending limit of your plan.
+- **Free, no account.** No subscription, no paid features, no ads, no sign-up.
+- **Your data stays on your computer.** The addon has no network access (no addon does); nothing is shared with a guild or anyone else.
+
 ## How it works
 
 1. Install the addon (this page) and the desktop app (macOS) or the Windows companion (both free, from GitHub).

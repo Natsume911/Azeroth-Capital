@@ -249,4 +249,4 @@ The suite simulates the client APIs (bags, bank, professions, mail, auctions, ma
 
 ## Blizzard policy
 
-The addon is free, with its source code visible, and has no ads or donation requests in game. It automates nothing: every auction action is your click, one per click, and no loop or timer runs restricted actions.
+The addon is free, with its source code visible, and has no ads or donation requests in game. It automates nothing: every auction action is your click, one per click, and no loop or timer runs restricted actions. Searches and scans, which the game does not restrict, are the only things it starts by itself. It has no fast-buy or sniper feature, shares no data with other players, and needs no account.

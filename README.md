@@ -25,6 +25,14 @@
 
 ---
 
+## How it plays by the rules
+
+- **One press, one action.** Buying, posting, cancelling and crafting happen only when you click or press a key, one action each. Nothing is bought, sold or cancelled by itself; no timer or loop runs an auction action.
+- **It advises, you decide.** The seller's guard, the margins check and the plan say what they see and why; the game's own buttons stay yours.
+- **No fast buying.** There is no sniper: purchases stay within the price ceiling and the spending limit of your plan.
+- **Free, no account.** No subscription, no paid features, no ads, no sign-up.
+- **Your data stays on your computer.** The addon has no network access (no addon does); nothing is shared with a guild or anyone else.
+
 ## Features
 
 The app and the addon speak English and Italian. The app follows your system language (you can change it in Settings); the addon uses the app's language, or the game's (`/ac lang` to choose).
