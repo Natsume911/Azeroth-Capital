@@ -960,6 +960,10 @@ do
 		T.Select("today")
 		craft[5]()
 		check(T.tab == "production", "a click on a craft leads to Production")
+		local row = T.panes.production.crafts.rows[1]
+		check(row.left:GetText() == "5× Minor Healing Potion" and row.right:GetText():find("mancano 1 materiali", 1, true) ~= nil and row.right:GetText():find("+" .. ns.Money(300), 1, true) ~= nil,
+			"Production says the same of the craft, beside its profit: " .. tostring(row.right:GetText()))
+		check(type(row.tip) == "table" and table.concat(row.tip, "\n"):find("Peacebloom: ne servono 5", 1, true) ~= nil and table.concat(row.tip, "\n"):find("Profitto atteso del piano: +" .. ns.Money(300), 1, true) ~= nil, "with the same sentences on hover")
 		local sell = line(lines, "Vendi: 1 oggetti")
 		check(sell and tip(sell):find("7× Silverleaf a " .. ns.Money(60) .. " (mai sotto " .. ns.Money(40) .. ")", 1, true) ~= nil, "what to post and at what price: " .. tip(sell))
 		sell[5]()

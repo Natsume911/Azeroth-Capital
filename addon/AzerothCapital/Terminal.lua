@@ -195,6 +195,39 @@ end
 -- a click does (without one, a row with an item opens it in Market).
 
 local function toProduction() T.Select("production") end
+
+-- A planned craft at a glance, and in sentences: how many the bags allow,
+-- or which materials are short and where the rest is. `names`: a table
+-- kept between calls, so the item names are read once.
+function T.CraftState(k, names)
+	local right, tip
+	if k.ready >= k.n then
+		right = GREEN .. string.format(ns.T("%d pronti", "%d ready"), k.ready) .. "|r"
+		tip = { k.name, ns.T("Hai i materiali nelle borse per tutti. Apri la professione: un clic per infornata.", "Your bags hold the materials for all of them. Open the profession: one click per batch.") }
+	else
+		if names and not names.read then
+			for id, name in pairs(knownNames()) do names[id] = name end
+			names.read = true
+		end
+		local missing = T.Missing(k.spell, k.n, names)
+		right = k.ready > 0 and string.format(ns.T("%d pronti", "%d ready"), k.ready)
+			or GREY .. (#missing > 0 and string.format(ns.T("mancano %d materiali", "%d materials short"), #missing) or ns.T("mancano materiali", "materials short")) .. "|r"
+		tip = { string.format("%d× %s", k.n, k.name) }
+		for _, m in ipairs(missing) do
+			if #tip < 8 then
+				local where
+				if m.bank >= m.need - m.have then where = string.format(ns.T("in banca (%d)", "in the bank (%d)"), m.bank)
+				elseif m.buy then where = string.format(ns.T("nella lista d'acquisto, ≤ %s", "on the shopping list, ≤ %s"), money(m.buy))
+				elseif m.vendor then where = ns.T("dal mercante", "from a merchant")
+				else where = ns.T("non nella lista: sincronizza per un piano nuovo", "not on the list: sync for a new plan") end
+				tip[#tip + 1] = string.format(ns.T("%s: ne servono %d, nelle borse %d (%s)", "%s: %d needed, %d in your bags (%s)"), m.name, m.need, m.have, where)
+			end
+		end
+		if #missing == 0 then tip[#tip + 1] = ns.T("Apri la professione una volta: da lì l'addon legge i materiali di questa ricetta.", "Open the profession once: the addon reads this recipe's materials from there.") end
+	end
+	tip[#tip + 1] = ns.T("Clic: Produzione, con i pulsanti che aprono la professione.", "Click: Production, with the buttons that open the profession.")
+	return right, tip
+end
 local function toSell() T.Select("sell") end
 
 function T.CycleLines()
@@ -233,32 +266,10 @@ function T.CycleLines()
 	end
 	-- 2. Craft: how many the bags allow, or what is missing and where it is.
 	lines[#lines + 1] = { "2. " .. string.format(ns.T("Crea: %d ricette", "Craft: %d recipes"), #c.crafts), #c.crafts == 0 and GREEN .. ns.T("fatto", "done") .. "|r" or "", nil, nil, toProduction }
-	local names
+	local names = {}
 	for i = 1, math.min(4, #c.crafts) do
 		local k = c.crafts[i]
-		local right, tip
-		if k.ready >= k.n then
-			right = GREEN .. string.format(ns.T("%d pronti", "%d ready"), k.ready) .. "|r"
-			tip = { k.name, ns.T("Hai i materiali nelle borse per tutti. Apri la professione: un clic per infornata.", "Your bags hold the materials for all of them. Open the profession: one click per batch.") }
-		else
-			names = names or knownNames()
-			local missing = T.Missing(k.spell, k.n, names)
-			right = k.ready > 0 and string.format(ns.T("%d pronti", "%d ready"), k.ready)
-				or GREY .. (#missing > 0 and string.format(ns.T("mancano %d materiali", "%d materials short"), #missing) or ns.T("mancano materiali", "materials short")) .. "|r"
-			tip = { string.format("%d× %s", k.n, k.name) }
-			for _, m in ipairs(missing) do
-				if #tip < 8 then
-					local where
-					if m.bank >= m.need - m.have then where = string.format(ns.T("in banca (%d)", "in the bank (%d)"), m.bank)
-					elseif m.buy then where = string.format(ns.T("nella lista d'acquisto, ≤ %s", "on the shopping list, ≤ %s"), money(m.buy))
-					elseif m.vendor then where = ns.T("dal mercante", "from a merchant")
-					else where = ns.T("non nella lista: sincronizza per un piano nuovo", "not on the list: sync for a new plan") end
-					tip[#tip + 1] = string.format(ns.T("%s: ne servono %d, nelle borse %d (%s)", "%s: %d needed, %d in your bags (%s)"), m.name, m.need, m.have, where)
-				end
-			end
-			if #missing == 0 then tip[#tip + 1] = ns.T("Apri la professione una volta: da lì l'addon legge i materiali di questa ricetta.", "Open the profession once: the addon reads this recipe's materials from there.") end
-		end
-		tip[#tip + 1] = ns.T("Clic: Produzione, con i pulsanti che aprono la professione.", "Click: Production, with the buttons that open the profession.")
+		local right, tip = T.CraftState(k, names)
 		lines[#lines + 1] = { string.format("   %d× %s", k.n, k.name), right, nil, tip, toProduction }
 	end
 	-- 3. Sell: what the bags hold of the plan, and at what price.
@@ -804,7 +815,7 @@ end
 
 local PROFESSION_BUTTONS = 4
 local function buildProduction(p)
-	p.crafts = column(p, ns.T("Da creare", "To craft"), 16, -8, 340, 15)
+	p.crafts = column(p, ns.T("Da creare", "To craft"), 16, -8, 340, 15, 170)
 	p.shop = column(p, ns.T("Da comprare", "To buy"), 384, -8, 340, 15)
 	-- One button per profession of the plan: it opens its window (a secure
 	-- button that casts the profession, as clicking it in the spellbook).
@@ -861,8 +872,12 @@ end
 local function fillProduction(p)
 	local c = T.Cycle()
 	local crafts = {}
+	local names = {}
 	for _, k in ipairs(c.crafts) do
-		crafts[#crafts + 1] = { string.format("%d× %s", k.n, k.name), GREEN .. "+" .. money(k.profit) .. "|r" }
+		local state, tip = T.CraftState(k, names)
+		-- The plan's profit, and what the bags allow now.
+		tip[#tip] = string.format(ns.T("Profitto atteso del piano: +%s.", "The plan's expected profit: +%s."), money(k.profit))
+		crafts[#crafts + 1] = { string.format("%d× %s", k.n, k.name), GREEN .. "+" .. short(k.profit) .. "|r  " .. state, nil, tip }
 	end
 	if data() then
 		p.crafts:SetTitle(ns.T("Da creare", "To craft"))
