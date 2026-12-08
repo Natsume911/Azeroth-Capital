@@ -91,7 +91,15 @@ function R.Price(itemID)
 			if e.i == itemID and tonumber(e.p) and not e.f then return e.p / math.max(1, tonumber(e.n) or 1), "merchant" end
 		end
 	end
+	-- The app sends the recipe's own cheapest auction with its value (its
+	-- price list holds only the most traded items); a scan of yours is
+	-- fresher when there is one.
 	local min = ns.GetPrice(itemID)
+	if ns.PriceSource and ns.PriceSource(itemID) == "scan" and min then return min, "auction" end
+	local d = ns.AppData()
+	local r = d and type(d.recipes) == "table" and d.recipes[itemID]
+	local sent = type(r) == "table" and tonumber(r.c)
+	if sent and sent > 0 then return sent, "auction" end
 	if min then return min, "auction" end
 	return nil
 end
@@ -188,6 +196,52 @@ function R.Advice(itemID)
 		end
 	end
 	return a
+end
+
+-- The recipes on sale worth buying now, for this character: of a
+-- profession it has at the skill needed, not known yet, paying for
+-- themselves within a month at the cheapest auction; the quickest first.
+function R.Best(limit)
+	local d = ns.AppData()
+	local out = {}
+	for itemID, r in pairs(d and type(d.recipes) == "table" and d.recipes or {}) do
+		if type(r) == "table" and (tonumber(r.p) or 0) > 0 and tonumber(r.c) and not r.cd and (tonumber(r.d) or 0) >= THIN then
+			local have = ownSkill(r.f)
+			if have and (not tonumber(r.k) or have >= tonumber(r.k)) then
+				local a = R.Advice(itemID)
+				if a and not a.known and a.days and a.days <= 30 then
+					a.item = itemID
+					out[#out + 1] = a
+				end
+			end
+		end
+	end
+	table.sort(out, function(x, y)
+		if x.days ~= y.days then return x.days < y.days end
+		return x.item < y.item
+	end)
+	while limit and #out > limit do table.remove(out) end
+	return out
+end
+
+-- /ac recipes: the list in chat.
+function R.Print(limit)
+	local best = R.Best(limit or 8)
+	if not ns.AppData() then
+		ns.Print(ns.T("le ricette da comprare arrivano dall'app: aprila, poi /reload.", "the recipes worth buying come from the app: open it, then /reload."))
+		return 0
+	end
+	if #best == 0 then
+		ns.Print(ns.T("nessuna ricetta in vendita che si ripaghi entro un mese per le tue professioni, ai prezzi di oggi.", "no recipe on sale that pays for itself within a month for your professions, at today's prices."))
+		return 0
+	end
+	ns.Print(ns.T("ricette in vendita che si ripagano prima, per le tue professioni:", "recipes on sale that pay for themselves soonest, for your professions:"))
+	for _, a in ipairs(best) do
+		print(string.format("  |cff66db80•|r %s — %s %s, +%s %s, %s",
+			a.teaches, ns.T("costa", "costs"), ns.Money(math.floor(a.price + 0.5)), ns.Money(a.profit), ns.T("a craft", "a craft"),
+			string.format(ns.T("si ripaga in %d craft (circa %d giorni)", "pays for itself in %d crafts (about %d days)"), a.crafts, math.max(1, math.ceil(a.days)))))
+	end
+	return #best
 end
 
 local COLOR = { good = { 0.4, 0.86, 0.5 }, slow = { 1, 0.76, 0.3 }, bad = { 1, 0.36, 0.33 }, known = { 0.62, 0.62, 0.62 }, unknown = { 0.62, 0.62, 0.62 } }

@@ -128,6 +128,9 @@ pub struct RecipeItemLine {
     pub cooldown: bool,
     /// The account's characters that already know it.
     pub known_by: Vec<String>,
+    /// The cheapest auction of the item itself, when it is on sale here
+    /// (the price list sent to the addon holds only the most traded items).
+    pub price: Option<i64>,
 }
 
 /// Recipe items exported at most.
@@ -161,6 +164,7 @@ fn recipe_item_lines(db: &capital_store::Store, book: &capital_core::pricing::Pr
                     sold_per_day: eval.as_ref().and_then(|e| e.sold_per_day).or_else(|| book.quote(r.product_id).and_then(|q| q.sold_per_day)),
                     cooldown: r.cooldown_secs.is_some(),
                     known_by: known_by.clone(),
+                    price: book.quote(item_id).filter(|q| q.quantity > 0 && q.min_buyout > 0).map(|q| q.min_buyout),
                 });
             }
         }
@@ -442,8 +446,8 @@ pub fn render(p: &AddonPayload) -> String {
     }
     s.push_str("\t\t},\n");
     // Items that teach recipes: [item] = { o = product, n = name, f =
-    // profession, k = skill, p = profit of a craft, d = sold a day, cd =
-    // cooldown, w = who knows it }.
+    // profession, k = skill, p = profit of a craft, d = sold a day, c = its
+    // own cheapest auction, cd = cooldown, w = who knows it }.
     s.push_str("\t},\n\trecipes = {\n");
     for l in p.recipe_items.iter().take(MAX_RECIPE_ITEMS) {
         let _ = write!(s, "\t\t[{}] = {{ o = {}, n = {}, f = {}", l.item_id, l.product_id, lua_string(&l.name), lua_string(&l.profession));
@@ -455,6 +459,9 @@ pub fn render(p: &AddonPayload) -> String {
         }
         if let Some(d) = l.sold_per_day.filter(|d| d.is_finite() && *d >= 0.0) {
             let _ = write!(s, ", d = {d:.2}");
+        }
+        if let Some(price) = l.price {
+            let _ = write!(s, ", c = {price}");
         }
         if l.cooldown {
             s.push_str(", cd = true");
@@ -916,8 +923,9 @@ mod tests {
                     sold_per_day: Some(2.5),
                     cooldown: true,
                     known_by: vec!["Liraen".into(), "Other".into()],
+                    price: Some(120_000),
                 },
-                RecipeItemLine { item_id: 13518, product_id: 1, name: "Bare".into(), profession: "tailoring".into(), skill: None, profit: None, sold_per_day: None, cooldown: false, known_by: vec![] },
+                RecipeItemLine { item_id: 13518, product_id: 1, name: "Bare".into(), profession: "tailoring".into(), skill: None, profit: None, sold_per_day: None, cooldown: false, known_by: vec![], price: None },
             ],
         };
         let text = render(&payload);
@@ -968,9 +976,10 @@ mod tests {
         assert_eq!((stone.get("o").unwrap().as_i64(), stone.get("n").unwrap().as_str(), stone.get("f").unwrap().as_str()), (Some(13503), Some("Alchemist's \"Stone\""), Some("alchemy")));
         assert_eq!((stone.get("k").unwrap().as_i64(), stone.get("p").unwrap().as_i64(), stone.get("d").unwrap().as_f64()), (Some(275), Some(-1234), Some(2.5)));
         assert_eq!(stone.get("w").unwrap().as_str(), Some("Liraen, Other"));
+        assert_eq!(stone.get("c").unwrap().as_i64(), Some(120_000));
         assert!(stone.get("cd").is_some());
         let bare = recipes.get_index(13518).unwrap().as_table().unwrap();
-        assert!(bare.get("p").is_none() && bare.get("k").is_none() && bare.get("d").is_none() && bare.get("w").is_none() && bare.get("cd").is_none(), "what is unknown is left out");
+        assert!(bare.get("p").is_none() && bare.get("k").is_none() && bare.get("d").is_none() && bare.get("w").is_none() && bare.get("cd").is_none() && bare.get("c").is_none(), "what is unknown is left out");
         let routes = t.get("routes").unwrap().as_table().unwrap();
         let r = routes.get_index(1).unwrap().as_table().unwrap();
         assert_eq!(r.get("zone").unwrap().as_str(), Some("Elwynn \"Forest\""));

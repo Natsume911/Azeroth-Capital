@@ -90,11 +90,38 @@ a = R.Advice(50004)
 check(a.level == "bad" and a.crafts == 500 and has(a.verdict, "più di un mese"), "over a month is a no")
 a = R.Advice(50006)
 check(a.level == "good" and a.price == nil and has(a.verdict, "non conosco il prezzo della ricetta"), "a recipe that pays with no price known for it")
+-- Its own cheapest auction comes with its value, when the price list does not hold it.
+AzerothCapitalAppData.recipes[50006].c = 3000
+a = R.Advice(50006)
+check(a.price == 3000 and a.crafts == 30 and has(a.verdict, "A 3000c al minimo d'asta si ripaga in 30 craft"), "the recipe's own price sent by the app")
+AzerothCapitalAppData.recipes[50006].c = nil
 
 -- The app says this character knows it (by name), or the game does (by product).
 AzerothCapitalAppData.recipes[50006].w = "Other Alt, " .. ns.Char().name
 a = R.Advice(50006)
 check(a.known and a.level == "known" and has(a.verdict, "La conosci già"), "your own name among those who know it")
+
+-- --------------------------------------- the recipes worth buying now
+do
+	local recipes = AzerothCapitalAppData.recipes
+	recipes[13517].c, recipes[50005].c, recipes[50004].c, recipes[13518].c, recipes[50001].c = 5000, 5000, 5000, 900, 100
+	recipes[50007] = { o = 15, n = "Too Hard Yet", f = "alchemy", k = 300, p = 5000, d = 100, c = 1000 }
+	recipes[50006].c = 3000 -- known by this character (see above)
+	local best = R.Best()
+	check(#best == 2 and best[1].item == 13517 and best[2].item == 50005, "what pays within a month, the quickest first; no losers, no thin sellers, nothing known, nothing out of reach")
+	check(#R.Best(1) == 1, "as many as asked")
+	mock.printed = {}
+	check(R.Print(8) == 2, "/ac recipes lists them")
+	local out = table.concat(mock.printed, "\n")
+	check(has(out, "Minor Healing Potion — costa 5000c, +121c a craft, si ripaga in 42 craft (circa 2 giorni)"), "with price, profit and payback: " .. out)
+	mock.printed = {}
+	SlashCmdList.AZEROTHCAPITAL("recipes")
+	check(has(table.concat(mock.printed, "\n"), "ricette in vendita che si ripagano prima"), "the command")
+	for _, id in ipairs({ 13517, 50005, 50004, 13518, 50001, 50006 }) do recipes[id].c = nil end
+	recipes[50007] = nil
+	mock.printed = {}
+	check(R.Print(8) == 0 and has(table.concat(mock.printed, "\n"), "nessuna ricetta in vendita"), "nothing worth buying says so")
+end
 
 -- ------------------------------------------------------------ the tooltip
 local tip = mock.newTooltip()

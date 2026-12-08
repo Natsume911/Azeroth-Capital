@@ -12,6 +12,7 @@ local function help()
 	print("  /ac scan — " .. ns.T("scansione completa della casa d'aste (all'asta, una ogni 15 min)", "full auction house scan (at the auction house, one every 15 min)"))
 	print("  /ac autoscan — " .. ns.T("scansione automatica all'apertura dell'asta on/off", "automatic scan when opening the auction house on/off"))
 	print("  /ac minimap — " .. ns.T("pulsante sulla minimappa on/off", "minimap button on/off"))
+	print("  /ac recipes — " .. ns.T("ricette in vendita che conviene comprare per le tue professioni", "recipes on sale worth buying for your professions"))
 	print("  /ac guard — " .. ns.T("guardia del venditore (avviso sul prezzo quando pubblichi) on/off", "seller's guard (a warning on the price when you post) on/off"))
 	print("  /ac status — " .. ns.T("cosa è stato registrato", "what has been recorded"))
 	print("  /ac price <item> — " .. ns.T("prezzi dall'app", "prices from the app"))
@@ -113,6 +114,8 @@ local function handler(msg)
 	elseif cmd == "minimap" then
 		local on = ns.MinimapButton.Toggle()
 		ns.Print(on and ns.T("Pulsante sulla minimappa attivo.", "Minimap button on.") or ns.T("Pulsante sulla minimappa nascosto: /ac minimap per riaverlo.", "Minimap button hidden: /ac minimap to bring it back."))
+	elseif cmd == "recipes" then
+		if ns.RecipeItems then ns.RecipeItems.Print(8) end
 	elseif cmd == "guard" then
 		local on = ns.Guard and ns.Guard.Toggle()
 		ns.Print(on and ns.T("Guardia del venditore attiva: quando pubblichi, ti avviso se il prezzo sembra un'esca, è sotto il mercante o troppo basso.", "Seller's guard on: when you post, I warn you if the price looks like bait, is under the merchant's or too low.")

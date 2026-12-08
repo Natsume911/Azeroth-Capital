@@ -51,6 +51,7 @@ Without the desktop app the addon still guards your posts, shows the profit of e
 | `/ac scan` | Full auction house scan (also automatic when you open the auction house) |
 | `/ac minimap` | Show or hide the minimap button |
 | `/ac guard` | Turn the seller's guard off or on |
+| `/ac recipes` | Recipes on sale worth buying for your professions |
 | `/ac status` | What the addon knows: app data, lists, character |
 | `/ac ah` | Show or hide the auction panel |
 | `/ac hud` | Show or hide the Next step panel |

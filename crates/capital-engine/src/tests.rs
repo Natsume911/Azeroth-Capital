@@ -722,7 +722,8 @@ fn recipe_items_are_valued_before_they_are_bought() {
         .upsert_recipes(
             "umbral",
             &[
-                recipe(555_001, "Elixir of Fortitude (demo)", 900_004, vec![(900_001, 2), (900_002, 1), (900_003, 1)], vec![800_001, 800_002]),
+                // Taught by two scrolls: one made up, and (for the test) an item the demo market sells.
+                recipe(555_001, "Elixir of Fortitude (demo)", 900_004, vec![(900_001, 2), (900_002, 1), (900_003, 1)], vec![800_001, 900_010]),
                 recipe(555_002, "Unsold thing", 987_654, vec![(900_001, 1)], vec![800_003]),
                 recipe(555_003, "Trainer taught", 900_005, vec![(900_001, 3)], vec![]),
             ],
@@ -738,7 +739,9 @@ fn recipe_items_are_valued_before_they_are_bought() {
     assert_eq!(scroll.profit, Some(lab.profit));
     assert!(scroll.sold_per_day.is_some_and(|d| d > 0.0));
     assert!(!scroll.known_by.is_empty(), "the demo character knows this craft (under its own id): {:?}", scroll.known_by);
-    assert_eq!(line(800_002).map(|l| l.profit), Some(scroll.profit), "every scroll of a recipe gets its value");
+    let on_sale = line(900_010).expect("the second scroll");
+    assert_eq!(on_sale.profit, scroll.profit, "every scroll of a recipe gets its value");
+    assert!(on_sale.price.is_some_and(|p| p > 0) && scroll.price.is_none(), "the scroll's own cheapest auction, when it is on sale here");
     let unsold = line(800_003).unwrap();
     assert!(unsold.profit.is_none() && unsold.known_by.is_empty(), "no price for the product: the profit is unknown, not zero");
     assert!(payload.recipe_items.iter().all(|l| l.product_id != 900_005 || l.item_id != 0), "a trainer's recipe has no item");
