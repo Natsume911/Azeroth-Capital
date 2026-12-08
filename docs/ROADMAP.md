@@ -52,6 +52,8 @@ What Azeroth Capital already does, and what is coming.
 - [x] **Profit on every recipe** in the profession window, worked out in game with or without the desktop app.
 - [x] **Cost of a skill point** for every recipe that still gives skill, in the profession window (the cheapest way to the next point with what you know).
 - [x] **Profession leveling path** to 300 that knows the recipes still to learn, your stock and the book: shown beside the profession window with the ranks and where to learn them, and a shopping list for the auction house.
+- [x] **Cross-market**: the Alliance, Horde and Blackwater houses compared for your character: the best trade it can make now with every cost, liquidity and data-confidence scores, your gold over the trades that pay, where to sell what you hold; in game, what to buy at the house you stand in and sell at another.
+- [ ] **Cross-market, next**: sales measured at Blackwater by your own scans; what to craft for another house; selling at another house from the in-game Sell tab.
 - [ ] **Trainers as you meet them**: read a trainer's window (which recipes at which skill and price) so the path no longer estimates them, and show the path in the desktop app.
 - [ ] **Gathering professions** (herbs, ore, skins, fish) by what gives points at your skill and where.
 - [ ] **Production accounting**: reagent costs assigned to the batches you craft, the real profit per recipe, and what was planned against what was made.

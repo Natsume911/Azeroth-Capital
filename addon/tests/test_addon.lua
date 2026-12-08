@@ -213,6 +213,14 @@ mock.tooltipHooks[1](selling, { id = 4368 })
 check(table.concat(selling.lines, "\n"):find("Vendi a | 4400c", 1, true) ~= nil, "the price to sell at, in the tooltip: " .. table.concat(selling.lines, " / "))
 AzerothCapitalAppData.posts = nil
 table.remove(AzerothCapitalAppData.shopping)
+-- A trade between houses in the tooltip: where to buy, up to which price,
+-- where to sell.
+AzerothCapitalAppData.carry = { { i = 4368, n = 2, max = 3000, sell = 4400, at = "neutral", to = "alliance", p = 2000, d = 1.5, name = "Flying Tiger Goggles" } }
+local carried = mock.newTooltip()
+mock.tooltipHooks[1](carried, { id = 4368 })
+check(table.concat(carried.lines, "\n"):find("Blackwater (neutrale) → Alleanza | compra fino a 3000c", 1, true) ~= nil and table.concat(carried.lines, "\n"):find("rivendi a 4400c", 1, true) ~= nil,
+	"a trade between houses, in the tooltip: " .. table.concat(carried.lines, " / "))
+AzerothCapitalAppData.carry = nil
 
 mock.printed = {}
 ns.Command("shop")

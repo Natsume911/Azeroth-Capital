@@ -32,7 +32,7 @@ final class EngineClient: @unchecked Sendable {
 }
 
 enum Page: String, CaseIterable, Identifiable, Hashable {
-    case today, dashboard, market, demand, crafting, trading, character, portfolio, accounting, maps, settings
+    case today, dashboard, market, markets, demand, crafting, trading, character, portfolio, accounting, maps, settings
     /// The page itself, so list rows are tagged with the same type as the
     /// sidebar selection.
     var id: Page { self }
@@ -42,6 +42,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .today: return L("Oggi", "Today")
         case .dashboard: return L("Panoramica", "Overview")
         case .market: return L("Mercato", "Market")
+        case .markets: return L("Tra mercati", "Cross-market")
         case .demand: return L("Domanda", "Demand")
         case .crafting: return L("Produzione", "Production")
         case .trading: return L("Occasioni", "Bargains")
@@ -58,6 +59,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .today: return "checklist"
         case .dashboard: return "gauge.with.dots.needle.67percent"
         case .market: return "chart.line.uptrend.xyaxis"
+        case .markets: return "arrow.triangle.swap"
         case .demand: return "chart.bar.xaxis"
         case .crafting: return "flask"
         case .trading: return "arrow.left.arrow.right"
@@ -241,6 +243,9 @@ final class AppModel: ObservableObject {
             default:
                 status = L("Prossimo aggiornamento \(Fmt.age(r.nextAllowedAt)).", "Next update \(Fmt.age(r.nextAllowedAt)).")
             }
+            // The other houses of the same ruleset, for the comparison
+            // between houses (each as often as its own house at most).
+            _ = try? await client.run { try $0.refreshOtherHouses(market: market) }
             _ = try? await client.run { try $0.refreshRecipes(force: false) }
             _ = try? await client.run { try $0.backfillHistory(market: market, force: false) }
             if let credentials {

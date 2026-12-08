@@ -21,6 +21,7 @@
 pub mod addon_data;
 mod analysis;
 pub mod battlenet;
+pub mod cross_market;
 pub mod demand;
 mod demo;
 pub mod event_study;
@@ -49,6 +50,7 @@ use capital_store::Store;
 
 pub use analysis::*;
 pub use battlenet::ProfileSyncReport;
+pub use cross_market::{CategoryView, CrossMarketView, HouseItemView, HouseOverview, ItemComparisonView, LiquidationView, OpportunityView, ReasonView, SaleAtView};
 pub use demand::{DemandItem, DemandView};
 pub use notify::PushReport;
 pub use import::ImportReport;

@@ -24,6 +24,8 @@ local function rowText(e)
 		return mark .. string.format("%s ×%d", e.name, e.need), ns.Money(e.mine)
 	end
 	local tag = e.kind == "deal" and ns.T(" (occasione)", " (bargain)") or ""
+	-- Bought here to be sold at another house.
+	if e.kind == "carry" then tag = " |cffd9b866→ " .. Q.HouseName(e.to) .. "|r" end
 	local right = "≤ " .. ns.Money(e.max)
 	-- Once searched: how many are on sale within the ceiling.
 	if e.loss then

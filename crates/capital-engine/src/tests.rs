@@ -84,7 +84,6 @@ fn demo_drives_every_view() {
 
     let trading = e.trading(&m, Some(5_000_000), NOW).unwrap();
     assert!(trading.history_backed);
-    assert!(!trading.arbitrage.is_empty(), "horde prices are 18% higher in the demo");
 
     let p = e.portfolio(NOW).unwrap();
     assert!(p.goods_liquidation_value <= p.goods_market_value);
@@ -818,4 +817,150 @@ fn the_path_of_a_profession_in_words_and_in_the_addons_file() {
     let lua = crate::addon_data::render(&e.addon_payload(&m, None, &[], NOW).unwrap());
     assert!(lua.contains("leveling = {") && lua.contains("[\"alchemy\"] = { name = "), "{}", &lua[..lua.len().min(400)]);
     assert!(lua.contains("k = \"r\", rank = \"artisan\"") && lua.contains("k = \"c\", id = 990002"));
+}
+
+#[test]
+fn houses_are_compared_for_the_character_that_trades() {
+    let (e, m) = demo();
+    let v = e.cross_market(&m, None, NOW).unwrap();
+    assert_eq!((v.region.as_str(), v.ruleset.as_str(), v.home.as_str(), v.character.as_str()), ("eu", "normal", "alliance", "Liraen (demo)"));
+    assert_eq!((v.capital, v.other_faction_character), (1_250_000, false));
+    assert!(v.missing.is_empty(), "{:?}", v.missing);
+    assert_eq!(v.houses.iter().map(|h| (h.house.as_str(), h.access.as_str())).collect::<Vec<_>>(), vec![("alliance", "direct"), ("horde", "none"), ("neutral", "direct")]);
+    for h in &v.houses {
+        assert!(h.items == 11 && h.units > 0 && h.listed_value > 0 && h.confidence > 50, "{h:?}");
+        assert_eq!(h.cut_percent, if h.house == "neutral" { 15.0 } else { 5.0 });
+        assert_eq!(h.sales, if h.house == "neutral" { "scaled" } else { "regional" }, "nobody has been watched buying in the demo");
+    }
+    // The Horde house is not this character's: its trades are listed, never
+    // as something to do, and after everything the character can do.
+    let horde: Vec<_> = v.opportunities.iter().filter(|o| o.buy == "horde" || o.sell == "horde").collect();
+    assert!(!horde.is_empty());
+    assert!(horde.iter().all(|o| o.access == "none" && o.class == "inaccessible" && o.score == 0));
+    let first_out = v.opportunities.iter().position(|o| o.access == "none").unwrap();
+    assert!(v.opportunities[first_out..].iter().all(|o| o.access == "none"));
+    // Every sum adds up, and says what it rests on.
+    for o in &v.opportunities {
+        assert_eq!(o.net_revenue, o.gross - o.cut, "{o:?}");
+        assert_eq!(o.net_profit, o.net_revenue - o.buy_total - o.transfer - o.deposit_loss, "{o:?}");
+        assert_eq!(o.capital, o.buy_total + o.deposit);
+        assert!(o.net_profit > 0 && o.quantity > 0 && o.quantity <= o.max_quantity.max(o.quantity));
+        assert!(!o.route.is_empty() && o.lines.len() >= 4);
+        if o.access == "direct" {
+            assert!((o.reasons.iter().map(|r| r.points).sum::<f64>() - o.score as f64).abs() <= 0.5 + 1e-9, "{o:?}");
+        }
+    }
+    // The plan: only what the character can do itself, within its gold.
+    assert!(!v.plan.is_empty(), "Blackwater is a fifth cheaper in the demo");
+    assert!(v.plan.iter().all(|o| o.access == "direct" && o.buy != "horde" && o.sell != "horde" && !matches!(o.class.as_str(), "speculative" | "capital_trap" | "saturation_risk")));
+    assert!(v.plan.iter().map(|o| o.capital).sum::<i64>() <= v.capital);
+    assert!(v.best.starts_with("The best now:") && v.best.contains(&v.plan[0].name), "{}", v.best);
+    // Where to sell what is held: bags, bank and mail, not what is on auction.
+    let held: Vec<u32> = v.stock.iter().map(|l| l.item_id).collect();
+    assert_eq!({ let mut h = held.clone(); h.sort(); h }, vec![900_001, 900_002, 900_003, 900_010]);
+    for l in &v.stock {
+        assert!(!l.line.is_empty() && l.home_net.is_some() && l.houses[0].house == "alliance", "{l:?}");
+        assert!(l.best == "alliance" || l.best == "neutral" || l.vendor_better, "{l:?}");
+    }
+    assert_eq!(v.stock_gain, v.stock.iter().map(|l| l.gain).sum::<i64>());
+
+    // In Italian the same view speaks Italian.
+    let mut s = e.settings().unwrap();
+    s.language = "it".into();
+    e.save_settings(&s).unwrap();
+    let it = e.cross_market(&m, None, NOW).unwrap();
+    assert!(it.best.starts_with("La migliore ora:"), "{}", it.best);
+    assert_eq!(it.houses[0].name, "Alleanza");
+}
+
+#[test]
+fn the_other_faction_takes_a_second_character_and_a_hand_off() {
+    let (e, m) = demo();
+    let mut alt = e.characters().unwrap().remove(0);
+    alt.id = "Player-0000-HORDE".into();
+    alt.name = "Alt".into();
+    alt.faction = "horde".into();
+    alt.holdings.clear();
+    alt.updated_at = NOW - 86_400;
+    e.db().upsert_character(&alt).unwrap();
+    let v = e.cross_market(&m, Some("demo-liraen"), NOW).unwrap();
+    assert!(v.other_faction_character);
+    assert_eq!(v.houses.iter().find(|h| h.house == "horde").unwrap().access, "with_alt");
+    let over: Vec<_> = v.opportunities.iter().filter(|o| o.buy == "alliance" && o.sell == "horde").collect();
+    assert!(!over.is_empty(), "the Horde pays 18 % more in the demo");
+    for o in over {
+        assert_eq!(o.access, "with_alt");
+        assert_eq!(o.transfer, (o.buy_total as f64 * 0.15).round() as i64, "Blackwater's cut on the hand-off");
+        assert!(o.lines.iter().any(|l| l.contains("Hand-off")), "{:?}", o.lines);
+    }
+    assert!(v.plan.iter().all(|o| o.access == "direct"), "a hand-off anyone can buy is not planned with the character's gold");
+    // The stock of the other faction's character is not this one's to sell.
+    assert!(v.stock.iter().all(|l| l.houses.iter().find(|s| s.house == "horde").map_or(true, |s| s.access == "with_alt")));
+
+    // By hand: a Horde trader with 50g, whoever is imported.
+    let h = e.cross_market_as(&m, None, Some((House::Horde, 500_000)), NOW).unwrap();
+    assert_eq!((h.home.as_str(), h.capital, h.character.as_str()), ("horde", 500_000, ""));
+    assert!(h.stock.is_empty(), "nobody's bags");
+    assert!(h.plan.iter().all(|o| o.buy != "alliance" && o.sell != "alliance"));
+    assert!(h.plan.iter().map(|o| o.capital).sum::<i64>() <= 500_000);
+}
+
+#[test]
+fn one_item_in_every_house() {
+    let (e, m) = demo();
+    let c = e.cross_item(&m, 900_004, None, NOW).unwrap().expect("the elixir is listed");
+    assert_eq!(c.houses.len(), 3);
+    let by = |h: &str| c.houses.iter().find(|x| x.house == h).unwrap();
+    assert!(by("neutral").market < by("alliance").market && by("alliance").market < by("horde").market);
+    for h in &c.houses {
+        assert!(h.min > 0 && h.quantity > 0 && h.history.len() >= 20 && h.history_median.is_some(), "{h:?}");
+        assert!(h.buy_costs.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 < w[1].1), "more units cost more: {:?}", h.buy_costs);
+        // No lot is cheaper per unit than the lowest price.
+        assert!(h.buy_costs.iter().all(|(n, total)| *total >= h.min * *n as i64));
+        assert!(h.net_unit < h.market);
+    }
+    assert_eq!(by("neutral").sales, "scaled");
+    assert_eq!((c.buy_at.as_str(), c.sell_at.as_str()), ("neutral", "alliance"), "the character does not reach the Horde house");
+    assert!(c.lines[0].contains("Blackwater") && c.lines[0].contains("Alliance"), "{:?}", c.lines);
+    assert!(e.cross_item(&m, 123, None, NOW).unwrap().is_none());
+
+    // Prices too old are not compared: the house is named as missing.
+    let later = NOW + 3 * 86_400;
+    let v = e.cross_market(&m, None, later).unwrap();
+    assert!(v.houses.is_empty() && v.missing.len() == 3 && v.opportunities.is_empty() && v.plan.is_empty());
+    assert!(v.best.contains("refresh the prices"), "{}", v.best);
+}
+
+#[test]
+fn the_weights_of_the_score_are_a_setting() {
+    let (e, m) = demo();
+    let before = e.cross_market(&m, None, NOW).unwrap();
+    let mut s = e.settings().unwrap();
+    // Only the margin counts.
+    s.cross_weights = capital_core::cross::Weights { margin: 1.0, daily_return: 0.0, liquidity: 0.0, confidence: 0.0, time: 0.0, stability: 0.0, room: 0.0 };
+    e.save_settings(&s).unwrap();
+    let after = e.cross_market(&m, None, NOW).unwrap();
+    let o = after.opportunities.iter().find(|o| o.access == "direct").unwrap();
+    assert_eq!(o.reasons.iter().filter(|r| r.points > 0.0).map(|r| r.factor.as_str()).collect::<Vec<_>>(), vec!["margin"]);
+    assert!(after.opportunities.iter().zip(&before.opportunities).any(|(a, b)| a.score != b.score));
+    s.cross_weights.margin = -1.0;
+    assert!(e.save_settings(&s).is_err());
+}
+
+#[test]
+fn the_addon_gets_what_to_buy_at_one_house_and_sell_at_another() {
+    let (e, m) = demo();
+    let payload = e.addon_payload(&m, None, &[], NOW).unwrap();
+    let mine = payload.characters.iter().find(|c| c.character_id == "demo-liraen").unwrap();
+    assert!(!mine.carry.is_empty(), "Blackwater is a fifth cheaper in the demo");
+    let plan = e.cross_market(&m, None, NOW).unwrap().plan;
+    for l in &mine.carry {
+        assert!(l.buy != l.sell && l.buy != "horde" && l.sell != "horde", "{l:?}");
+        assert!(l.quantity > 0 && l.max_unit > 0 && l.profit > 0 && l.sell_unit > l.max_unit, "{l:?}");
+        // The ceiling is the plan's: what still leaves the least margin.
+        let o = plan.iter().find(|o| o.item_id == l.item_id && o.buy == l.buy).expect("in the app's plan too");
+        assert!(l.max_unit == o.max_buy && o.buy_unit <= l.max_unit, "{l:?} {o:?}");
+    }
+    let text = crate::addon_data::render(&payload);
+    assert!(text.contains("carry = {") && text.contains("at = \"neutral\", to = \"alliance\""));
 }

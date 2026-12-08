@@ -82,6 +82,30 @@ pub struct DealLine {
     pub sell_unit: i64,
 }
 
+/// Goods to buy at one house and sell at another: a trade between houses
+/// the character can make itself and pay with its gold.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CarryLine {
+    pub item_id: u32,
+    pub name: String,
+    pub quantity: u64,
+    /// Buy only at or below this unit price.
+    pub max_unit: i64,
+    /// Listing price where it is sold.
+    pub sell_unit: i64,
+    /// The house to buy at and the one to sell at (`alliance`, `horde`,
+    /// `neutral`).
+    pub buy: String,
+    pub sell: String,
+    pub profit: i64,
+    pub days: f64,
+}
+
+/// Trades between houses handed to the addon for one character.
+const MAX_CARRY_LINES: usize = 40;
+/// Characters that get them (each costs a scan of the three houses).
+const MAX_CARRY_CHARACTERS: usize = 4;
+
 /// An item in the bags to post, with the price band of the post queue
 /// (TSM-style minimum / normal / maximum).
 #[derive(Clone, Debug, PartialEq)]
@@ -205,6 +229,8 @@ pub struct CharacterLists {
     pub plan_cash: i64,
     /// The path to 300 of each profession it has not finished.
     pub leveling: Vec<crate::LevelingView>,
+    /// What to buy at one house and sell at another.
+    pub carry: Vec<CarryLine>,
 }
 
 /// What the in-game terminal shows beyond the lists: the market's move, its
@@ -405,6 +431,24 @@ pub fn render(p: &AddonPayload) -> String {
             let _ = write!(s, " {id},");
         }
         let _ = writeln!(s, " }},\n\t\t\tplan = {{ profit = {}, cash = {} }},", c.plan_profit, c.plan_cash);
+        // Goods to buy at the house `at` and sell at the house `to`.
+        s.push_str("\t\t\tcarry = {\n");
+        for l in c.carry.iter().take(MAX_CARRY_LINES) {
+            let _ = writeln!(
+                s,
+                "\t\t\t\t{{ i = {}, n = {}, max = {}, sell = {}, at = {}, to = {}, p = {}, d = {}, name = {} }},",
+                l.item_id,
+                l.quantity,
+                l.max_unit,
+                l.sell_unit,
+                lua_string(&l.buy),
+                lua_string(&l.sell),
+                l.profit,
+                lua_number(Some(l.days)),
+                lua_string(&l.name)
+            );
+        }
+        s.push_str("\t\t\t},\n");
         render_leveling(&mut s, &c.leveling);
         s.push_str("\t\t},\n");
     }
@@ -664,6 +708,32 @@ impl Engine {
         let plans: Vec<Option<ProductionPlan>> = players.iter().map(|c| self.addon_plan(market, Some(&c.id)).ok()).collect();
         let sheets: Vec<Option<crate::sheet::CharacterSheet>> = players.iter().map(|c| self.character_sheet(market, Some(&c.id), None, None, now).ok().flatten()).collect();
         let mut paths: Vec<Vec<crate::LevelingView>> = players.iter().map(|c| self.leveling_paths(market, Some(&c.id)).unwrap_or_default()).collect();
+        // Trades between houses, for the characters played last.
+        let carried = &players[..players.len().min(MAX_CARRY_CHARACTERS)];
+        let mut carries: Vec<Vec<CarryLine>> = self
+            .cross_plans(market, carried, now)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|plan| {
+                plan.into_iter()
+                    .filter(|o| o.buy != o.sell && o.max_buy > 0)
+                    .map(|o| CarryLine {
+                        item_id: o.item_id,
+                        name: o.name,
+                        quantity: o.quantity,
+                        // The price paid on the plan, never over what still
+                        // leaves the least margin.
+                        max_unit: o.max_buy,
+                        sell_unit: o.sell_unit,
+                        buy: o.buy,
+                        sell: o.sell,
+                        profit: o.net_profit,
+                        days: o.days_to_sell,
+                    })
+                    .collect()
+            })
+            .collect();
+        carries.resize(players.len(), Vec::new());
         let events: Vec<EventLine> = self
             .upcoming_events(market, now)
             .unwrap_or_default()
@@ -718,10 +788,12 @@ impl Engine {
                     max_unit: f.max_unit,
                     sell_unit: f.vendor_sell,
                 });
+                // In game the ceiling decides on the live listings: up to
+                // what the player's share of the sales can resell.
                 let flips = t.flips.iter().take(40).map(|f| DealLine {
                     item_id: f.item_id,
                     name: f.name.clone(),
-                    quantity: f.quantity,
+                    quantity: f.max_quantity.max(f.quantity),
                     max_unit: f.max_buy,
                     sell_unit: f.sell_unit,
                 });
@@ -738,7 +810,7 @@ impl Engine {
         let posts = character.map(|c| post_lines(c, &book, plan.as_ref())).unwrap_or_default();
         let crafts = plan.as_ref().map(craft_lines).unwrap_or_default();
         let mut lists: Vec<CharacterLists> = Vec::with_capacity(players.len());
-        for (((c, p), sheet), leveling) in players.iter().zip(&plans).zip(sheets).zip(paths.drain(..)) {
+        for ((((c, p), sheet), leveling), carry) in players.iter().zip(&plans).zip(sheets).zip(paths.drain(..)).zip(carries.drain(..)) {
             lists.push(CharacterLists {
                 character_id: c.id.clone(),
                 shopping: p.as_ref().map(shop_lines).unwrap_or_default(),
@@ -750,6 +822,7 @@ impl Engine {
                 plan_profit: p.as_ref().map(|p| p.expected_profit).unwrap_or(0),
                 plan_cash: p.as_ref().map(|p| p.cash_needed).unwrap_or(0),
                 leveling,
+                carry,
             });
         }
 
@@ -1038,6 +1111,7 @@ mod tests {
                 plan_profit: 1234,
                 plan_cash: 99,
                 leveling: Vec::new(),
+                carry: vec![CarryLine { item_id: 9, name: "Carry\"me".into(), quantity: 4, max_unit: 450, sell_unit: 900, buy: "neutral".into(), sell: "alliance".into(), profit: 1_500, days: 1.5 }],
             }],
             events: vec![EventLine { at: 1_796_857_200, title: "Raids \"open\"".into(), items: vec![(13468, 1), (12360, -1)] }],
             terminal: TerminalData {
@@ -1086,6 +1160,11 @@ mod tests {
         assert_eq!(mine.get("want").unwrap().as_table().unwrap().len(), 2);
         let plan = mine.get("plan").unwrap().as_table().unwrap();
         assert_eq!((plan.get("profit").unwrap().as_i64(), plan.get("cash").unwrap().as_i64()), (Some(1234), Some(99)));
+        // Goods to buy at one house and sell at another.
+        let carry = mine.get("carry").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
+        assert_eq!((carry.get("i").unwrap().as_i64(), carry.get("n").unwrap().as_i64(), carry.get("max").unwrap().as_i64(), carry.get("sell").unwrap().as_i64()), (Some(9), Some(4), Some(450), Some(900)));
+        assert_eq!((carry.get("at").unwrap().as_str(), carry.get("to").unwrap().as_str(), carry.get("name").unwrap().as_str()), (Some("neutral"), Some("alliance"), Some("Carry\"me")));
+        assert_eq!((carry.get("p").unwrap().as_i64(), carry.get("d").unwrap().as_f64()), (Some(1_500), Some(1.5)));
         // The terminal: trend, movers, best sellers, a week of prices, stock.
         let term = t.get("terminal").unwrap().as_table().unwrap();
         let trend = term.get("trend").unwrap().as_table().unwrap();

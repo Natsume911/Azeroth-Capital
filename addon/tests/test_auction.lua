@@ -339,6 +339,57 @@ mock.position = { map = 1434, x = 0.5, y = 0.5, name = "Stranglethorn Vale" }
 UI.SetMode("buy")
 check(#Q.entries == 2, "Blackwater prices accepted in a goblin town")
 
+-- ------------------------------- another house: what to buy there and carry
+do
+	local market, generated, position = AzerothCapitalAppData.market, AzerothCapitalAppData.generated, mock.position
+	AzerothCapitalAppData.market = "eu/normal/alliance"
+	AzerothCapitalAppData.generated = generated + 60
+	UI.SetMode("buy")
+	check(#Q.entries == 0 and Q.status:find("Blackwater", 1, true) ~= nil, "at Blackwater with the Alliance's lists and nothing to carry: refused as before")
+	AzerothCapitalAppData.carry = {
+		{ i = 8831, n = 4, max = 450, sell = 900, at = "neutral", to = "alliance", p = 1500, d = 1.5, name = "Purple Lotus" },
+		{ i = 8836, n = 2, max = 300, sell = 600, at = "alliance", to = "neutral", p = 400, d = 2, name = "Arthas' Tears" },
+		{ i = 8838, n = 0, max = 300, sell = 600, at = "neutral", to = "alliance", p = 400, d = 2, name = "Nothing to buy" },
+	}
+	UI.SetMode("buy")
+	local e = Q.entries[1]
+	check(#Q.entries == 1 and e.kind == "carry" and e.i == 8831 and e.need == 4 and e.max == 450 and e.to == "alliance" and e.profit == 1500,
+		"at Blackwater: what to buy there for home, and none of the home lists")
+	check(Q.status:find("1 oggetti da comprare qui e rivendere alla casa Alleanza", 1, true) ~= nil and Q.status:find(ns.Money(1500), 1, true) ~= nil,
+		"the status says where it goes and what it should bring: " .. tostring(Q.status))
+	check(#Q.CarryLines("neutral") == 1 and #Q.CarryLines("alliance") == 1 and #Q.CarryLines("horde") == 0, "lines by the house to buy at")
+	-- Searched: the units within the ceiling count, and no bargain check
+	-- of the house it is bought at (it is cheap here on purpose).
+	local before = #mock.searches
+	check(f.checkAll:Click() and mock.searches[#mock.searches] == 8831 and #mock.searches == before + 1, "the line is searched like any other")
+	mock.commodityResults[8831] = {
+		{ itemID = 8831, unitPrice = 400, quantity = 3, numOwnerItems = 0 },
+		{ itemID = 8831, unitPrice = 440, quantity = 30, numOwnerItems = 0 },
+		{ itemID = 8831, unitPrice = 470, quantity = 9, numOwnerItems = 0 },
+	}
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 8831)
+	e = Q.entries[1]
+	check(e.kind == "carry" and e.available == 33 and e.loss == nil, "33 units within the ceiling, though the whole house sells at that price: " .. tostring(e.available) .. " " .. tostring(e.loss))
+	check(Q.status:find("Margini", 1, true) == nil and Q.status:find("craft", 1, true) == nil, "no margins of the plan's crafts away from the plan's house: " .. tostring(Q.status))
+	-- At home: the home lists, and what to buy at home for Blackwater.
+	mock.position = { map = 1429, x = 0.4125, y = 0.655, name = "Elwynn Forest" }
+	AzerothCapitalAppData.generated = generated + 120
+	UI.SetMode("buy")
+	local kinds = {}
+	for _, x in ipairs(Q.entries) do kinds[x.kind] = (kinds[x.kind] or 0) + 1 end
+	check(kinds.carry == 1 and (kinds.shop or 0) >= 1 and (kinds.deal or 0) >= 1, "at home: the plan's lines, the bargains and the goods for Blackwater")
+	for _, x in ipairs(Q.entries) do
+		if x.kind == "carry" then check(x.i == 8836 and x.to == "neutral", "the one bought at home") end
+	end
+	-- Another economy: nothing is carried between rulesets.
+	AzerothCapitalAppData.market = "eu/pvp/alliance"
+	UI.SetMode("buy")
+	check(#Q.entries == 0, "lists of another ruleset stay refused, carry lines included")
+	AzerothCapitalAppData.carry = nil
+	AzerothCapitalAppData.market, AzerothCapitalAppData.generated, mock.position = market, generated + 180, position
+	UI.SetMode("buy")
+end
+
 -- ---------------------------------------------------------------- toggles
 ns.Command("ah")
 check(AzerothCapitalDB.settings.auctionPanel == false and not f:IsShown(), "panel turned off")

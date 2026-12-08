@@ -82,6 +82,7 @@ local function houseName(h)
 	if h == "horde" then return ns.T("Orda", "Horde") end
 	return tostring(h)
 end
+Q.HouseName = houseName
 
 local function wrongHouse()
 	local ok, exported, here = Q.HouseMatches()
@@ -193,13 +194,32 @@ function Q.BoughtSince(at)
 	return out
 end
 
+-- Goods the app says to buy at the house `here` and sell at another: a
+-- trade between houses this character can make and pay with its gold.
+function Q.CarryLines(here)
+	local out = {}
+	local lists = ns.Lists()
+	for _, l in ipairs(type(lists.carry) == "table" and lists.carry or {}) do
+		if l.at == here and positive(l.max) and positive(l.n) and tonumber(l.i) then out[#out + 1] = l end
+	end
+	return out
+end
+
 function Q.BuildBuy()
 	Q.mode = "buy"
-	if wrongHouse() then return end
+	local matches, exported, here = Q.HouseMatches()
+	-- At another house of the same economy (Blackwater for a faction's
+	-- prices, or the other way round) the lists of the exported house do
+	-- not apply; what the app says to buy here and carry there does.
+	local carry = (exported and here) and Q.CarryLines(here) or {}
+	if not matches and #carry == 0 then
+		wrongHouse()
+		return
+	end
 	local d = ns.AppData()
 	local ledger = Q.Ledger()
 	local list, budget = {}, 0
-	for _, l in ipairs(ns.Lists().shopping or {}) do
+	for _, l in ipairs(matches and ns.Lists().shopping or {}) do
 		if not l.vendor and positive(l.max) and positive(l.n) then
 			budget = budget + l.n * l.max
 			-- The app already counted bags, bank and mail at `basis`.
@@ -211,7 +231,7 @@ function Q.BuildBuy()
 	end
 	-- The materials of a profession's path, when sent from the profession
 	-- window (an item the plan buys too is one line, at the lower ceiling).
-	local level = ns.Leveling and ns.Leveling.BuyLines and ns.Leveling.BuyLines(Q.BoughtSince) or {}
+	local level = matches and ns.Leveling and ns.Leveling.BuyLines and ns.Leveling.BuyLines(Q.BoughtSince) or {}
 	for _, l in ipairs(level) do
 		budget = budget + l.n * l.max
 		local same
@@ -222,7 +242,7 @@ function Q.BuildBuy()
 			list[#list + 1] = { kind = "shop", i = l.i, name = ns.Plain(l.name), need = l.n, max = l.max, level = true }
 		end
 	end
-	for _, l in ipairs(d.deals or {}) do
+	for _, l in ipairs(matches and d.deals or {}) do
 		if positive(l.max) and positive(l.n) then
 			budget = budget + l.n * l.max
 			local need = l.n - (ledger.bought[l.i] or 0)
@@ -231,7 +251,27 @@ function Q.BuildBuy()
 			end
 		end
 	end
+	-- To buy here and sell at another house (an item already on the list
+	-- keeps its line: one purchase, one ceiling).
+	local carried, gain = 0, 0
+	for _, l in ipairs(carry) do
+		local same
+		for _, e in ipairs(list) do if e.i == l.i then same = e end end
+		local need = l.n - (ledger.bought[l.i] or 0)
+		if not same and need > 0 then
+			budget = budget + l.n * l.max
+			carried, gain = carried + 1, gain + (tonumber(l.p) or 0)
+			list[#list + 1] = { kind = "carry", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, sell = l.sell, to = l.to, profit = tonumber(l.p), days = tonumber(l.d) }
+		end
+	end
 	Q.entries, Q.index, Q.budget, Q.spent = list, 1, budget, ledger.spent
+	if not matches then
+		setStatus(#list > 0
+			and string.format(ns.T("%d oggetti da comprare qui e rivendere alla casa %s: al massimo %s, guadagno atteso %s.", "%d items to buy here and sell at the %s house: at most %s, expected profit %s."),
+				#list, houseName(exported), ns.Money(budget), ns.Money(gain))
+			or string.format(ns.T("Quello che c'era da comprare qui per la casa %s è fatto.", "What there was to buy here for the %s house is done."), houseName(exported)))
+		return
+	end
 	setStatus(#list > 0 and string.format(ns.T("%d oggetti da comprare, al massimo %s in totale.", "%d items to buy, at most %s in total."), #list, ns.Money(budget))
 		or ns.T("Niente da comprare: crea un piano o cerca occasioni nell'app, poi esporta.", "Nothing to buy: make a plan or look for bargains in the app, then export."))
 end
@@ -384,7 +424,7 @@ local probeNext
 -- what is not worth buying at today's prices.
 local function finishBuy()
 	Q.scanAll, Q.probing = false, nil
-	local margins = Q.Margins()
+	local margins = Q.HouseMatches() and Q.Margins() or {}
 	Q.margins = { at = ns.Now(), list = margins }
 	local losing, gaining, names = {}, 0, {}
 	for _, m in ipairs(margins) do
@@ -482,7 +522,9 @@ local function continueScan()
 	if Q.mode == "buy" then
 		-- The materials are searched: now the products of the planned
 		-- crafts, then the margins as they stand.
-		Q.probing = { list = Q.Products(), index = 0 }
+		-- (At another house than the plan's there are no margins to
+		-- check: its crafts are sold at home.)
+		Q.probing = { list = Q.HouseMatches() and Q.Products() or {}, index = 0 }
 		return probeNext()
 	end
 	Q.scanAll = false
@@ -529,7 +571,7 @@ local function analyse(e, rows)
 		if not r.own then competitor = r.unit break end
 	end
 	e.competitor = competitor
-	if e.kind == "shop" or e.kind == "deal" then
+	if e.kind == "shop" or e.kind == "deal" or e.kind == "carry" then
 		local units = 0
 		for _, r in ipairs(rows) do
 			if r.unit <= e.max and not r.own then units = units + r.qty end

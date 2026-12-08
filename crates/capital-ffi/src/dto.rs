@@ -13,7 +13,7 @@ use capital_core::planner::ProductionPlan;
 use capital_core::portfolio::{PortfolioSummary, PositionValue};
 use capital_core::pricing::PriceSource;
 use capital_core::stats::SeriesStats;
-use capital_core::trading::{ArbitrageOpportunity, FlipOpportunity, ReferenceKind};
+use capital_core::trading::{FlipOpportunity, ReferenceKind};
 use capital_engine as engine;
 use capital_savedvars::MapPoint;
 
@@ -46,6 +46,15 @@ pub struct AppSettings {
     pub planner_max_crafts: u32,
     pub flip_min_discount: f64,
     pub flip_min_sold_per_day: f64,
+    /// What the score of a trade is made of (proportions; they are brought
+    /// to add up to 1 where they are used).
+    pub score_margin: f64,
+    pub score_daily_return: f64,
+    pub score_liquidity: f64,
+    pub score_confidence: f64,
+    pub score_time: f64,
+    pub score_stability: f64,
+    pub score_room: f64,
     pub faction_cut_bps: u32,
     pub neutral_cut_bps: u32,
     pub faction_deposit_bps: Vec<u32>,
@@ -366,6 +375,8 @@ pub struct Flip {
     pub buy_unit: i64,
     pub quantity: u64,
     pub quantity_estimated: bool,
+    /// The most units worth buying under the price ceiling.
+    pub max_quantity: u64,
     pub reference_price: i64,
     /// `history_median` or `snapshot_median`.
     pub reference_kind: String,
@@ -379,24 +390,9 @@ pub struct Flip {
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
-pub struct Arbitrage {
-    pub item_id: u32,
-    pub name: String,
-    pub buy_house: String,
-    pub sell_house: String,
-    pub buy_unit: i64,
-    pub transfer_unit: i64,
-    pub sell_unit_net: i64,
-    pub profit_unit: i64,
-    pub margin: f64,
-    pub sold_per_day_at_destination: Option<f64>,
-}
-
-#[derive(Clone, Debug, uniffi::Record)]
 pub struct TradingView {
     pub market: String,
     pub flips: Vec<Flip>,
-    pub arbitrage: Vec<Arbitrage>,
     pub vendor_flips: Vec<VendorFlipInfo>,
     pub favor_values: Vec<FavorValueInfo>,
     pub history_backed: bool,
@@ -1051,6 +1047,7 @@ impl From<&FlipOpportunity> for Flip {
             buy_unit: f.buy_unit,
             quantity: f.quantity,
             quantity_estimated: f.quantity_estimated,
+            max_quantity: f.max_quantity.max(f.quantity),
             reference_price: f.reference.price,
             reference_kind: match f.reference.kind {
                 ReferenceKind::HistoryMedian => "history_median",
@@ -1064,23 +1061,6 @@ impl From<&FlipOpportunity> for Flip {
             roi: f.roi,
             discount: f.discount,
             sold_per_day: f.sold_per_day,
-        }
-    }
-}
-
-impl From<&ArbitrageOpportunity> for Arbitrage {
-    fn from(a: &ArbitrageOpportunity) -> Self {
-        Arbitrage {
-            item_id: a.item_id,
-            name: a.name.clone(),
-            buy_house: a.buy_house.as_str().into(),
-            sell_house: a.sell_house.as_str().into(),
-            buy_unit: a.buy_unit,
-            transfer_unit: a.transfer_unit,
-            sell_unit_net: a.sell_unit_net,
-            profit_unit: a.profit_unit,
-            margin: a.margin,
-            sold_per_day_at_destination: a.sold_per_day_at_destination,
         }
     }
 }
@@ -1569,6 +1549,398 @@ impl From<capital_engine::events::GameEvent> for GameEventInfo {
                     change_since_start: i.change_since_start,
                 })
                 .collect(),
+        }
+    }
+}
+
+// ------------------------------------------------------------ cross-market
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct CrossCategory {
+    pub category: String,
+    pub items: u32,
+    pub listed_value: i64,
+    pub turnover_per_day: Option<i64>,
+    pub days_of_supply: Option<f64>,
+    pub liquidity: u8,
+    /// Median of its items' prices here over their cheapest house.
+    pub price_index: Option<f64>,
+}
+
+/// A house at a glance.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct CrossHouse {
+    pub house: String,
+    pub name: String,
+    /// `direct`, `with_alt` or `none`.
+    pub access: String,
+    pub items: u32,
+    pub auctions: u64,
+    pub units: u64,
+    pub listed_value: i64,
+    pub outliers: u32,
+    pub dormant_items: u32,
+    pub dormant_value: i64,
+    pub units_per_day: Option<f64>,
+    pub turnover_per_day: Option<i64>,
+    /// `measured`, `regional`, `scaled` or `none`.
+    pub sales: String,
+    pub days_of_supply: Option<f64>,
+    pub median_price: i64,
+    pub change_24h: Option<f64>,
+    pub change_7d: Option<f64>,
+    pub change_30d: Option<f64>,
+    pub volatility: Option<f64>,
+    pub age_secs: i64,
+    pub with_sales: f64,
+    pub with_history: f64,
+    pub confidence: u8,
+    pub cut_percent: f64,
+    pub categories: Vec<CrossCategory>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct CrossReason {
+    pub factor: String,
+    pub value: f64,
+    pub points: f64,
+}
+
+/// A trade between two houses (or within one), with every cost.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct CrossTrade {
+    pub item_id: u32,
+    pub name: String,
+    pub buy: String,
+    pub sell: String,
+    pub access: String,
+    /// `immediate_flip`, `high_liquidity`, `low_competition`,
+    /// `cross_market_arbitrage`, `speculative`, `saturation_risk`,
+    /// `capital_trap` or `inaccessible`.
+    pub kind: String,
+    pub kind_name: String,
+    pub quantity: u64,
+    pub buy_unit: i64,
+    pub buy_total: i64,
+    pub exact_depth: bool,
+    pub sell_unit: i64,
+    pub gross: i64,
+    pub cut: i64,
+    pub transfer: i64,
+    pub deposit: i64,
+    pub deposit_loss: i64,
+    pub net_revenue: i64,
+    pub net_profit: i64,
+    pub profit_unit: i64,
+    pub capital: i64,
+    pub roi: f64,
+    pub days_to_sell: f64,
+    pub daily_return: f64,
+    pub liquidity_adjusted: f64,
+    pub break_even: i64,
+    pub max_buy: i64,
+    pub max_quantity: u64,
+    pub max_investment: i64,
+    pub liquidity: u8,
+    pub confidence: u8,
+    pub sales: String,
+    pub spike: Option<f64>,
+    pub score: u8,
+    pub reasons: Vec<CrossReason>,
+    pub route: String,
+    pub lines: Vec<String>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct CrossSale {
+    pub house: String,
+    pub name: String,
+    pub access: String,
+    pub sell_unit: i64,
+    pub net: i64,
+    pub cut: i64,
+    pub deposit: i64,
+    pub deposit_loss: i64,
+    pub days_to_sell: Option<f64>,
+    pub sales: String,
+    pub liquidity: u8,
+    pub confidence: u8,
+    pub outlier: bool,
+}
+
+/// Where to sell units the player holds.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct CrossStock {
+    pub item_id: u32,
+    pub name: String,
+    pub quantity: u64,
+    pub houses: Vec<CrossSale>,
+    pub vendor: Option<i64>,
+    pub best: String,
+    pub best_name: String,
+    pub best_net: i64,
+    pub home_net: Option<i64>,
+    pub gain: i64,
+    pub vendor_better: bool,
+    pub speculative: bool,
+    pub line: String,
+}
+
+/// The houses of one region and ruleset compared for a character.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct CrossMarket {
+    pub region: String,
+    pub ruleset: String,
+    pub character: String,
+    pub character_id: String,
+    pub home: String,
+    pub other_faction_character: bool,
+    pub capital: i64,
+    pub houses: Vec<CrossHouse>,
+    pub missing: Vec<String>,
+    pub opportunities: Vec<CrossTrade>,
+    pub plan: Vec<CrossTrade>,
+    pub best: String,
+    pub stock: Vec<CrossStock>,
+    pub stock_gain: i64,
+    pub notes: Vec<String>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct CrossBuyCost {
+    pub units: u64,
+    pub total: i64,
+}
+
+/// An item in one house.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct CrossHouseItem {
+    pub house: String,
+    pub name: String,
+    pub access: String,
+    pub min: i64,
+    pub market: i64,
+    pub median: i64,
+    pub history_median: Option<i64>,
+    pub quantity: u64,
+    pub auctions: u32,
+    pub sold_per_day: Option<f64>,
+    pub sales: String,
+    pub sell_through: Option<f64>,
+    pub days_of_supply: Option<f64>,
+    pub volatility: Option<f64>,
+    pub change_7d: Option<f64>,
+    pub change_30d: Option<f64>,
+    pub spread: f64,
+    pub net_unit: i64,
+    pub days_to_sell: Option<f64>,
+    pub buy_costs: Vec<CrossBuyCost>,
+    pub exact_depth: bool,
+    pub liquidity: u8,
+    pub confidence: u8,
+    pub outlier: bool,
+    pub against_history: Option<f64>,
+    /// Daily market values, oldest first.
+    pub history: Vec<i64>,
+}
+
+/// An item across the houses.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct CrossItem {
+    pub item_id: u32,
+    pub name: String,
+    pub houses: Vec<CrossHouseItem>,
+    pub buy_at: String,
+    pub sell_at: String,
+    pub opportunities: Vec<CrossTrade>,
+    pub lines: Vec<String>,
+}
+
+impl From<capital_engine::OpportunityView> for CrossTrade {
+    fn from(o: capital_engine::OpportunityView) -> Self {
+        CrossTrade {
+            item_id: o.item_id,
+            name: o.name,
+            buy: o.buy,
+            sell: o.sell,
+            access: o.access,
+            kind: o.class,
+            kind_name: o.class_name,
+            quantity: o.quantity,
+            buy_unit: o.buy_unit,
+            buy_total: o.buy_total,
+            exact_depth: o.exact_depth,
+            sell_unit: o.sell_unit,
+            gross: o.gross,
+            cut: o.cut,
+            transfer: o.transfer,
+            deposit: o.deposit,
+            deposit_loss: o.deposit_loss,
+            net_revenue: o.net_revenue,
+            net_profit: o.net_profit,
+            profit_unit: o.profit_unit,
+            capital: o.capital,
+            roi: o.roi,
+            days_to_sell: o.days_to_sell,
+            daily_return: o.daily_return,
+            liquidity_adjusted: o.liquidity_adjusted,
+            break_even: o.break_even,
+            max_buy: o.max_buy,
+            max_quantity: o.max_quantity,
+            max_investment: o.max_investment,
+            liquidity: o.liquidity,
+            confidence: o.confidence,
+            sales: o.sales,
+            spike: o.spike,
+            score: o.score,
+            reasons: o.reasons.into_iter().map(|r| CrossReason { factor: r.factor, value: r.value, points: r.points }).collect(),
+            route: o.route,
+            lines: o.lines,
+        }
+    }
+}
+
+impl From<capital_engine::CrossMarketView> for CrossMarket {
+    fn from(v: capital_engine::CrossMarketView) -> Self {
+        CrossMarket {
+            region: v.region,
+            ruleset: v.ruleset,
+            character: v.character,
+            character_id: v.character_id,
+            home: v.home,
+            other_faction_character: v.other_faction_character,
+            capital: v.capital,
+            houses: v
+                .houses
+                .into_iter()
+                .map(|h| CrossHouse {
+                    house: h.house,
+                    name: h.name,
+                    access: h.access,
+                    items: h.items,
+                    auctions: h.auctions,
+                    units: h.units,
+                    listed_value: h.listed_value,
+                    outliers: h.outliers,
+                    dormant_items: h.dormant_items,
+                    dormant_value: h.dormant_value,
+                    units_per_day: h.units_per_day,
+                    turnover_per_day: h.turnover_per_day,
+                    sales: h.sales,
+                    days_of_supply: h.days_of_supply,
+                    median_price: h.median_price,
+                    change_24h: h.change_24h,
+                    change_7d: h.change_7d,
+                    change_30d: h.change_30d,
+                    volatility: h.volatility,
+                    age_secs: h.age_secs,
+                    with_sales: h.with_sales,
+                    with_history: h.with_history,
+                    confidence: h.confidence,
+                    cut_percent: h.cut_percent,
+                    categories: h
+                        .categories
+                        .into_iter()
+                        .map(|c| CrossCategory {
+                            category: c.category,
+                            items: c.items,
+                            listed_value: c.listed_value,
+                            turnover_per_day: c.turnover_per_day,
+                            days_of_supply: c.days_of_supply,
+                            liquidity: c.liquidity,
+                            price_index: c.price_index,
+                        })
+                        .collect(),
+                })
+                .collect(),
+            missing: v.missing,
+            opportunities: v.opportunities.into_iter().map(CrossTrade::from).collect(),
+            plan: v.plan.into_iter().map(CrossTrade::from).collect(),
+            best: v.best,
+            stock: v
+                .stock
+                .into_iter()
+                .map(|l| CrossStock {
+                    item_id: l.item_id,
+                    name: l.name,
+                    quantity: l.quantity,
+                    houses: l
+                        .houses
+                        .into_iter()
+                        .map(|s| CrossSale {
+                            house: s.house,
+                            name: s.name,
+                            access: s.access,
+                            sell_unit: s.sell_unit,
+                            net: s.net,
+                            cut: s.cut,
+                            deposit: s.deposit,
+                            deposit_loss: s.deposit_loss,
+                            days_to_sell: s.days_to_sell,
+                            sales: s.sales,
+                            liquidity: s.liquidity,
+                            confidence: s.confidence,
+                            outlier: s.outlier,
+                        })
+                        .collect(),
+                    vendor: l.vendor,
+                    best: l.best,
+                    best_name: l.best_name,
+                    best_net: l.best_net,
+                    home_net: l.home_net,
+                    gain: l.gain,
+                    vendor_better: l.vendor_better,
+                    speculative: l.speculative,
+                    line: l.line,
+                })
+                .collect(),
+            stock_gain: v.stock_gain,
+            notes: v.notes,
+        }
+    }
+}
+
+impl From<capital_engine::ItemComparisonView> for CrossItem {
+    fn from(c: capital_engine::ItemComparisonView) -> Self {
+        CrossItem {
+            item_id: c.item_id,
+            name: c.name,
+            houses: c
+                .houses
+                .into_iter()
+                .map(|h| CrossHouseItem {
+                    house: h.house,
+                    name: h.name,
+                    access: h.access,
+                    min: h.min,
+                    market: h.market,
+                    median: h.median,
+                    history_median: h.history_median,
+                    quantity: h.quantity,
+                    auctions: h.auctions,
+                    sold_per_day: h.sold_per_day,
+                    sales: h.sales,
+                    sell_through: h.sell_through,
+                    days_of_supply: h.days_of_supply,
+                    volatility: h.volatility,
+                    change_7d: h.change_7d,
+                    change_30d: h.change_30d,
+                    spread: h.spread,
+                    net_unit: h.net_unit,
+                    days_to_sell: h.days_to_sell,
+                    buy_costs: h.buy_costs.into_iter().map(|(units, total)| CrossBuyCost { units, total }).collect(),
+                    exact_depth: h.exact_depth,
+                    liquidity: h.liquidity,
+                    confidence: h.confidence,
+                    outlier: h.outlier,
+                    against_history: h.against_history,
+                    history: h.history,
+                })
+                .collect(),
+            buy_at: c.buy_at,
+            sell_at: c.sell_at,
+            opportunities: c.opportunities.into_iter().map(CrossTrade::from).collect(),
+            lines: c.lines,
         }
     }
 }

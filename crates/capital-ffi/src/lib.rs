@@ -207,6 +207,13 @@ impl AzerothEngine {
             planner_max_crafts: s.planner_max_crafts,
             flip_min_discount: s.flip_min_discount,
             flip_min_sold_per_day: s.flip_min_sold_per_day,
+            score_margin: s.cross_weights.margin,
+            score_daily_return: s.cross_weights.daily_return,
+            score_liquidity: s.cross_weights.liquidity,
+            score_confidence: s.cross_weights.confidence,
+            score_time: s.cross_weights.time,
+            score_stability: s.cross_weights.stability,
+            score_room: s.cross_weights.room,
             faction_cut_bps: s.fees_faction.cut_bps,
             neutral_cut_bps: s.fees_neutral.cut_bps,
             faction_deposit_bps: s.fees_faction.deposit_bps.to_vec(),
@@ -249,6 +256,15 @@ impl AzerothEngine {
         s.planner_max_crafts = settings.planner_max_crafts.clamp(1, 10_000);
         s.flip_min_discount = settings.flip_min_discount;
         s.flip_min_sold_per_day = settings.flip_min_sold_per_day.max(0.0);
+        s.cross_weights = capital_core::cross::Weights {
+            margin: settings.score_margin,
+            daily_return: settings.score_daily_return,
+            liquidity: settings.score_liquidity,
+            confidence: settings.score_confidence,
+            time: settings.score_time,
+            stability: settings.score_stability,
+            room: settings.score_room,
+        };
         s.fees_faction.cut_bps = settings.faction_cut_bps;
         s.fees_neutral.cut_bps = settings.neutral_cut_bps;
         let three = |v: &[u32]| -> Result<[u32; 3]> { v.try_into().map_err(|_| invalid("three deposit rates are required")) };
@@ -294,6 +310,27 @@ impl AzerothEngine {
             items_learned: r.items_learned,
             sales_items: r.sales_items,
         })
+    }
+
+    /// Downloads the other houses of the market's region and ruleset (each
+    /// at most as often as its own house; their daily history once a day):
+    /// what the comparison between houses needs. Returns the houses updated;
+    /// one that fails leaves the others.
+    pub fn refresh_other_houses(&self, market: MarketId) -> Result<u32> {
+        Ok(self.inner.refresh_other_houses(&market_key(&market)?, now()))
+    }
+
+    /// The houses of the market's region and ruleset compared for a
+    /// character (the one asked for, or the market's own): each at a
+    /// glance, the trades that pay with every cost, the character's gold
+    /// over those it can make, and where to sell what it holds.
+    pub fn cross_market(&self, market: MarketId, character_id: Option<String>) -> Result<CrossMarket> {
+        Ok(self.inner.cross_market(&market_key(&market)?, character_id.as_deref(), now())?.into())
+    }
+
+    /// One item in every house of the market's region and ruleset.
+    pub fn cross_item(&self, market: MarketId, item_id: u32, character_id: Option<String>) -> Result<Option<CrossItem>> {
+        Ok(self.inner.cross_item(&market_key(&market)?, item_id, character_id.as_deref(), now())?.map(CrossItem::from))
     }
 
     /// Community recipe catalogue and the event calendar (daily).
@@ -631,7 +668,6 @@ impl AzerothEngine {
         Ok(TradingView {
             market: t.market,
             flips: t.flips.iter().map(Flip::from).collect(),
-            arbitrage: t.arbitrage.iter().map(Arbitrage::from).collect(),
             vendor_flips: t
                 .vendor_flips
                 .into_iter()

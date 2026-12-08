@@ -332,6 +332,10 @@ pub struct LevelingPlan {
     /// Steps whose recipe comes from a trainer at an estimated skill.
     pub estimated: u32,
     pub trainer_lead: u32,
+    /// Recipes left out because the market contradicts the guess that a
+    /// trainer teaches them (see [`DOUBTFUL_MARGIN`]).
+    #[serde(default)]
+    pub doubtful: Vec<u32>,
 }
 
 impl LevelingPlan {
@@ -339,6 +343,16 @@ impl LevelingPlan {
         self.cost_materials + self.cost_recipes - self.recovered
     }
 }
+
+/// A recipe no item teaches is taken to come from a trainer: a guess, for
+/// the game's files do not say. When its product sells for more than this
+/// many times its materials the market says otherwise (a recipe anyone
+/// learns from a trainer leaves no such margin for long): its source is
+/// not known, and the path does not count on it. The margin has to be worth
+/// someone's while too (a shirt listed at 1s for 10c of linen is no sign
+/// of a rare recipe): at least [`DOUBTFUL_PROFIT`] a craft.
+pub const DOUBTFUL_MARGIN: f64 = 5.0;
+pub const DOUBTFUL_PROFIT: f64 = 2_000.0;
 
 /// Numbers of crafts at which a recipe's materials are priced for the first
 /// pass (the cost in between is read off the line through them): buying
@@ -518,6 +532,7 @@ pub fn plan(book: &PriceBook, input: &LevelingInput, params: &LevelingParams) ->
         stop: None,
         estimated: 0,
         trainer_lead: params.trainer_lead,
+        doubtful: Vec::new(),
     };
 
     // ------------------------------------------------------------- ranks
@@ -591,6 +606,11 @@ pub fn plan(book: &PriceBook, input: &LevelingInput, params: &LevelingParams) ->
             continue; // a material has no price
         }
         let (vendor, auction, cap) = pricer.outlets(r.product_id);
+        let brings = auction as f64 * r.expected_yield();
+        if matches!(source, RecipeSource::Trainer { estimated: true, .. }) && curve[0] > 0.0 && brings > DOUBTFUL_MARGIN * curve[0] && brings - curve[0] >= DOUBTFUL_PROFIT {
+            out.doubtful.push(r.spell_id);
+            continue;
+        }
         options.push(Candidate { recipe: r, avail: at, source, fixed, curve, vendor: vendor as f64, auction: auction as f64, cap: cap as f64, per: r.expected_yield(), effort: params.craft_effort.max(0.01) });
     }
 
@@ -1021,6 +1041,37 @@ mod tests {
         assert_eq!((c[0].to, c[1].from), (40, 40));
         assert_eq!(c[1].source, RecipeSource::Trainer { skill: 40, estimated: false, cost: Some(200) });
         assert_eq!((p.estimated, p.cost_recipes), (0, 200));
+    }
+
+    #[test]
+    fn a_guessed_trainer_recipe_the_market_contradicts_is_left_out() {
+        // Cloth at 10c. "Old" is known. "Rare" has no item that teaches it,
+        // so it is guessed to be a trainer's; its hat sells for 30s, three
+        // hundred times its cloth: nobody leaves that to a trainer's recipe.
+        let hat = quote(2, 3_000, 3_000, 40, Some(20.0));
+        let b = book(vec![quote(1, 10, 10, 100_000, None), hat], vec![ItemInfo::named(1, "Cloth"), ItemInfo::named(2, "Hat")]);
+        let mut case = Case::new(vec![recipe(11, "Old", 0, &[(1, 4)], 20, 200), recipe(12, "Rare", 2, &[(1, 1)], 60, 100)]);
+        case.known = [11].into_iter().collect();
+        let p = case.run(&b, 80);
+        assert_eq!(p.doubtful, vec![12]);
+        assert!(crafts(&p).iter().all(|c| c.name == "Old"), "the path does not count on it");
+        assert_eq!(p.to, 80);
+        // A trainer's window that lists it settles it: it is used.
+        case.trainer.insert(12, TrainerFact { skill: 40, cost: Some(200) });
+        let p = case.run(&b, 80);
+        assert!(p.doubtful.is_empty() && crafts(&p).iter().any(|c| c.name == "Rare"));
+        // So does knowing it.
+        case.trainer.clear();
+        case.known.insert(12);
+        let p = case.run(&b, 80);
+        assert!(p.doubtful.is_empty() && crafts(&p).iter().any(|c| c.name == "Rare"));
+        // An ordinary margin (the hat at 40c for 10c of cloth) is no doubt,
+        // nor a large one worth a few coppers (the hat at 2s).
+        case.known.remove(&12);
+        for hat in [40, 200] {
+            let b = book(vec![quote(1, 10, 10, 100_000, None), quote(2, hat, hat, 40, Some(20.0))], vec![ItemInfo::named(1, "Cloth"), ItemInfo::named(2, "Hat")]);
+            assert!(case.run(&b, 80).doubtful.is_empty(), "{hat}");
+        }
     }
 
     #[test]

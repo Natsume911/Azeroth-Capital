@@ -124,6 +124,10 @@ When you open the auction house, the **Azeroth Capital** panel appears to the ri
 | **Sell** | Items in your bags that the app suggests selling (never reagents the plan will use; quantity capped at about a day and a half of sales, so you do not lose deposits). Price: one copper below the cheapest competitor, never below the **minimum** (75 % of market value, and never less than the vendor price) nor above the **maximum** (150 %). Shows the deposit; selectable duration (2, 8, 24 h). If the game asks for confirmation, *Confirm post* appears. |
 | **Undercut** | *Check all* searches every one of your active auctions (one click starts all the searches) and keeps only those with a cheaper competitor, largest gap first; *Cancel auction* takes one click per auction. The item comes back by mail and you repost it from *Sell*. |
 
+### At another house: what to buy there and carry
+
+The lists above are for the house the app's prices are of. At **another house of the same ruleset** (Blackwater with your faction's prices, or the other way round) the **Buy** tab shows what the app's [cross-market plan](CROSS-MARKET.md) says to buy *there* and sell at the other house, each line marked `→ Alliance` (or the house it goes to) with its **price ceiling**; the status line says how much it takes and what it should bring. Nothing else is listed there, and the margins of the plan's crafts are not checked. At your own house such lines (goods to bring to Blackwater) follow the plan's and the bargains. An item of a trade between houses says so in its tooltip: `Blackwater → Alliance | buy up to 45s  sell at 90s`.
+
 ### Margins checked before buying
 
 The plan comes from prices an hour old or more; prices at the auction house move within minutes. On the Buy tab, *Search all* (also the key's first press at the auction house) searches every material of the shopping list and then the **product of each planned craft**. With both books just read, each craft is priced again: the product at the first real price of its book (bait skipped) less the house's cut, each reagent at the price a meaningful quantity is on sale for right now (a merchant's price for what merchants sell).
@@ -261,6 +265,8 @@ AzerothCapitalAppData = {
   crafts   = { { spell, n, profit, name }, … },
   routes   = { { zone, map, points = { { x, y, name }, … } }, … },
   notices  = { { kind = "undercut", i = itemID, text }, … },
+  chars    = { [guid] = { shopping, posts, crafts, …,                -- lists by character
+               carry = { { i, n, max, sell, at = house to buy at, to = house to sell at, p = profit, d = days, name }, … } } },
 }
 ```
 

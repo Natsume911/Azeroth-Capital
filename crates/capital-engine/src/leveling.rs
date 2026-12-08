@@ -521,6 +521,20 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
             t("Se l'istruttore non la offre ancora, continua con la ricetta di prima.", "If the trainer does not offer it yet, go on with the recipe before it.")
         ));
     }
+    if !plan.doubtful.is_empty() {
+        let mut left: Vec<&str> = plan.doubtful.iter().filter_map(|id| names.get(id).copied()).collect();
+        left.sort();
+        left.truncate(6);
+        notes.push(format!(
+            "{} {}: {}",
+            t("Lasciate fuori dal percorso:", "Left out of the path:"),
+            left.join(", "),
+            t(
+                "nessun oggetto le insegna, quindi sembrerebbero dell'istruttore, ma il prodotto si vende a più di cinque volte i materiali: una ricetta che chiunque impara dall'istruttore non lascia quel margine. Da dove vengano non è nei dati, e il percorso non ci conta; se le conosci già, le usa.",
+                "no item teaches them, so they would seem a trainer's, but the product sells for more than five times its materials: a recipe anyone learns from a trainer leaves no such margin. Where they come from is not in the data, and the path does not count on them; if you already know them, it uses them."
+            )
+        ));
+    }
     let short: Vec<String> = plan.shopping.iter().filter(|s| s.short > 0).map(|s| format!("{} ({})", book.name(s.item_id), s.short)).collect();
     if !short.is_empty() {
         notes.push(format!("{}: {}.", t("L'asta ora non ha tutte le unità che servono di", "The house does not list all the units needed of"), short.join(", ")));

@@ -104,7 +104,7 @@ The app opens on **Today**: what to do now to make gold, in plain words. *Your c
 - **Bargains** below the historical median.
 - **Vendor resale**: auctions priced below what a vendor pays.
 - **Merchant's Favor value** for every reward.
-- **Cross-faction arbitrage** between Alliance and Horde through Blackwater.
+- **Cross-market**: the Alliance, Horde and Blackwater houses compared for your character: the best trade it can make now, with every cost, the time to sell and what the figures rest on; where to sell what you hold; one item in the three houses ([how it is worked out](docs/CROSS-MARKET.md)).
 
 ### Character
 - **Gear** slot by slot with item level, missing enchants and market value, and the stats as the game reports them.

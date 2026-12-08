@@ -396,7 +396,6 @@ extension Color {
 extension MarketRow: Identifiable { public var id: UInt32 { itemId } }
 extension Craft: Identifiable { public var id: UInt32 { spellId } }
 extension Flip: Identifiable { public var id: UInt32 { itemId } }
-extension Arbitrage: Identifiable { public var id: String { "\(itemId)-\(buyHouse)" } }
 extension ShoppingLine: Identifiable { public var id: UInt32 { itemId } }
 extension PlannedCraft: Identifiable { public var id: UInt32 { spellId } }
 extension Position: Identifiable { public var id: UInt32 { itemId } }

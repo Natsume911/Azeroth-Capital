@@ -138,6 +138,15 @@ local function planLines(tooltip, itemID)
 			return true
 		end
 	end
+	-- A trade between houses: where to buy it, up to which price, and
+	-- where to sell it.
+	for _, l in ipairs(type(lists.carry) == "table" and lists.carry or {}) do
+		if l.i == itemID and tonumber(l.max) and tonumber(l.sell) and ns.Queue and ns.Queue.HouseName then
+			tooltip:AddDoubleLine(string.format("%s → %s", ns.Queue.HouseName(l.at), ns.Queue.HouseName(l.to)),
+				string.format("%s %s  |cff888888%s %s|r", ns.T("compra fino a", "buy up to"), money(tonumber(l.max)), ns.T("rivendi a", "sell at"), money(tonumber(l.sell))), 1, 0.82, 0, 1, 1, 1)
+			return true
+		end
+	end
 	for _, l in ipairs(lists.shopping or {}) do
 		if l.i == itemID and not l.vendor and tonumber(l.n) then
 			local ledger = ns.Queue and ns.Queue.Ledger and ns.Queue.Ledger()

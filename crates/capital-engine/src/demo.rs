@@ -73,7 +73,9 @@ fn skill_recipes() -> Vec<capital_core::leveling::SkillRecipe> {
         recipe_id: None,
         name: "Philter of Dawn (demo)".into(),
         profession: "alchemy".into(),
-        product_id: 900_005,
+        // An elixir worth a few times its herbs: an ordinary margin for a
+        // recipe a trainer teaches.
+        product_id: 900_004,
         yield_min: 1,
         yield_max: 1,
         reagents: vec![Reagent { item_id: 900_002, quantity: 3 }, Reagent { item_id: 900_003, quantity: 1 }],
@@ -112,8 +114,8 @@ fn recipes() -> Vec<Recipe> {
 
 impl Engine {
     /// Fills the (empty) database with three weeks of fictional hourly
-    /// market history for the Alliance and Horde houses of the active
-    /// ruleset, a demo character, ledger and farming points.
+    /// market history for the Alliance, Horde and Blackwater houses of the
+    /// active ruleset, a demo character, ledger and farming points.
     pub fn seed_demo(&self, now: Timestamp) -> Result<()> {
         let settings = self.settings()?;
         let alliance = MarketKey::new(settings.region, &settings.ruleset, House::Alliance);
@@ -144,7 +146,12 @@ impl Engine {
 
         let hours = 21 * 24;
         let start = (now - hours * 3_600).div_euclid(3_600) * 3_600;
-        for (market, level) in [(&alliance, 1.0), (&horde, 1.18)] {
+        // Blackwater: fewer goods, a fifth cheaper (its own random sequence,
+        // so the two faction houses stay as they were).
+        let neutral = alliance.with_house(House::Neutral);
+        let mut rng_neutral = Rng(0x00B1_AC4A);
+        for (market, level, supply) in [(&alliance, 1.0, 1.0), (&horde, 1.18, 1.0), (&neutral, 0.80, 0.3)] {
+            let rng: &mut Rng = if market.house == House::Neutral { &mut rng_neutral } else { &mut rng };
             let mut drift: BTreeMap<u32, f64> = BTreeMap::new();
             for h in 0..=hours {
                 let at = start + h * 3_600;
@@ -158,7 +165,7 @@ impl Engine {
                     let season = 0.06 * (2.0 * std::f64::consts::PI * (hour_of_day - 20.0) / 24.0).cos() + if weekday == 2 { 0.05 } else { 0.0 };
                     let trend = if *id == 900_010 { 0.0004 * h as f64 } else { 0.0 };
                     let price = base * level * (*d + season + trend).exp();
-                    let depth = (volume * 0.8).max(4.0);
+                    let depth = (volume * 0.8 * supply).max(4.0);
                     for k in 0..12 {
                         let p = (price * (1.0 + 0.025 * k as f64 + 0.01 * rng.f())).round() as i64;
                         let q = ((depth / 12.0) * (0.5 + rng.f())).round().max(1.0) as u64;

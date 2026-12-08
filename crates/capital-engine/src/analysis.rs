@@ -21,7 +21,7 @@ use capital_core::pricing::PriceBook;
 use capital_core::recipe::Recipe;
 use capital_core::routes::{loop_length, plan_loop, Waypoint};
 use capital_core::stats::{analyze, PricePoint};
-use capital_core::trading::{cross_faction, find_flips, ArbitrageOpportunity, FlipOpportunity, FlipParams, Reference, ReferenceKind};
+use capital_core::trading::{find_flips, FlipOpportunity, FlipParams, Reference, ReferenceKind};
 use capital_core::{ItemId, Timestamp, DAY};
 use capital_savedvars::MapPoint;
 use capital_store::{Store, WatchEntry};
@@ -140,7 +140,6 @@ pub struct CraftingView {
 pub struct TradingView {
     pub market: String,
     pub flips: Vec<FlipOpportunity>,
-    pub arbitrage: Vec<ArbitrageOpportunity>,
     /// Listings cheaper than what a vendor pays for them.
     #[serde(default)]
     pub vendor_flips: Vec<capital_core::merchant::VendorFlip>,
@@ -380,12 +379,13 @@ impl Engine {
         Ok(p)
     }
 
-    /// Bargains to buy and relist, plus cross-faction spreads.
+    /// Bargains to buy and relist in one house, and resale to a merchant
+    /// (trades between houses: [`Engine::cross_market`]).
     pub fn trading(&self, market: &MarketKey, budget: Option<i64>, now: Timestamp) -> Result<TradingView> {
         let settings = self.settings()?;
         let db = self.db();
         let Some((_, book)) = book_for(&db, &settings, market)? else {
-            return Ok(TradingView { market: market.id(), flips: vec![], arbitrage: vec![], vendor_flips: vec![], favor_values: vec![], history_backed: false });
+            return Ok(TradingView { market: market.id(), flips: vec![], vendor_flips: vec![], favor_values: vec![], history_backed: false });
         };
         let refs = references(&db, market, now)?;
         let budget = budget.unwrap_or_else(|| {
@@ -401,15 +401,6 @@ impl Engine {
         let mut flips = find_flips(&book, &refs, &params);
         flips.truncate(200);
 
-        let mut arbitrage = Vec::new();
-        if let Some(other) = market.house.opposite() {
-            let other_market = market.with_house(other);
-            if let Some((_, other_book)) = book_for(&db, &settings, &other_market)? {
-                arbitrage = cross_faction(&book, &other_book, market.house, other, 0.15);
-                arbitrage.extend(cross_faction(&other_book, &book, other, market.house, 0.15));
-                arbitrage.truncate(200);
-            }
-        }
         // Vendor resale: instant profit, no auction cut, no risk.
         let vendor_flips = capital_core::merchant::vendor_flips(&book, |id| book.item(id).and_then(|i| i.vendor_sell), 100);
         // Merchant's Favor rewards of this side's quartermasters.
@@ -421,7 +412,7 @@ impl Engine {
             .collect();
         let favor_values =
             capital_core::merchant::favor_values(&book, &offers, |id| book.item(id).and_then(|i| i.binding).map(|b| b.tradeable()).unwrap_or(true));
-        Ok(TradingView { market: market.id(), flips, arbitrage, vendor_flips, favor_values, history_backed: !refs.is_empty() })
+        Ok(TradingView { market: market.id(), flips, vendor_flips, favor_values, history_backed: !refs.is_empty() })
     }
 
     /// Net worth of all characters, each valued in its own faction market.

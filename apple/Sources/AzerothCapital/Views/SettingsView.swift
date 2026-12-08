@@ -23,6 +23,7 @@ struct SettingsView: View {
                 gameSection
                 notificationsSection
                 strategySection(binding)
+                scoreSection(binding)
                 feesSection(binding)
                 appSection(binding)
             }
@@ -237,6 +238,25 @@ struct SettingsView: View {
             slider(L("Riserva di oro mai spesa", "Gold reserve never spent"), s.plannerReserve, 0...0.8)
             slider(L("Sconto minimo per un'occasione", "Minimum bargain discount"), s.flipMinDiscount, 0.05...0.6)
             Stepper(L("Craft massimi per ricetta: \(s.wrappedValue.plannerMaxCrafts)", "Max crafts per recipe: \(s.wrappedValue.plannerMaxCrafts)"), value: s.plannerMaxCrafts, in: 1...500)
+            saveButton
+        }
+    }
+
+    /// What the score of a trade between houses is made of.
+    private func scoreSection(_ s: Binding<AppSettings>) -> some View {
+        Section(L("Punteggio delle operazioni tra mercati", "Score of the trades between markets")) {
+            slider(L("Margine", "Margin"), s.scoreMargin, 0...1)
+            slider(L("Resa al giorno", "Return a day"), s.scoreDailyReturn, 0...1)
+            slider(L("Liquidità", "Liquidity"), s.scoreLiquidity, 0...1)
+            slider(L("Affidabilità dei dati", "Data confidence"), s.scoreConfidence, 0...1)
+            slider(L("Tempo di vendita", "Time to sell"), s.scoreTime, 0...1)
+            slider(L("Stabilità del prezzo", "Price stability"), s.scoreStability, 0...1)
+            slider(L("Spazio nel mercato", "Room in the market"), s.scoreRoom, 0...1)
+            Text(L(
+                "Sono proporzioni: il punteggio le riporta a 100 in tutto, quindi conta quanto pesa una voce rispetto alle altre. Tutte a zero: i valori predefiniti (20, 20, 20, 15, 10, 5, 10).",
+                "They are proportions: the score brings them to 100 in all, so what counts is how much one weighs against the others. All at zero: the defaults (20, 20, 20, 15, 10, 5, 10)."
+            ))
+            .font(.caption).foregroundStyle(.secondary)
             saveButton
         }
     }

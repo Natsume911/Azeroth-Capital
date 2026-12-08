@@ -17,6 +17,7 @@
 pub mod auctions;
 pub mod character;
 pub mod crafting;
+pub mod cross;
 pub mod demand;
 pub mod fees;
 pub mod forecast;

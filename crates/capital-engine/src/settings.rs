@@ -40,6 +40,9 @@ pub struct Settings {
     pub planner_max_crafts: u32,
     pub flip_min_discount: f64,
     pub flip_min_sold_per_day: f64,
+    /// What the score of a trade between houses is made of (proportions:
+    /// they are brought to add up to 1 where they are used).
+    pub cross_weights: capital_core::cross::Weights,
     pub fees_faction: FeeSchedule,
     pub fees_neutral: FeeSchedule,
     pub house_map: HouseMap,
@@ -72,6 +75,7 @@ impl Default for Settings {
             planner_max_crafts: 50,
             flip_min_discount: 0.20,
             flip_min_sold_per_day: 5.0,
+            cross_weights: capital_core::cross::Weights::default(),
             fees_faction: FeeSchedule::FACTION,
             fees_neutral: FeeSchedule::NEUTRAL,
             house_map: HouseMap::default(),
@@ -111,6 +115,10 @@ impl Settings {
         frac(self.market_share, "market share")?;
         frac(self.flip_min_discount, "flip discount")?;
         frac(self.crafting.market_share, "crafting market share")?;
+        let w = &self.cross_weights;
+        if [w.margin, w.daily_return, w.liquidity, w.confidence, w.time, w.stability, w.room].iter().any(|x| !x.is_finite() || *x < 0.0) {
+            return Err(EngineError::Invalid("the weights of the opportunity score must be zero or more".into()));
+        }
         for f in [&self.fees_faction, &self.fees_neutral] {
             if f.cut_bps > 5_000 || f.deposit_bps.iter().any(|d| *d > 100_000) || f.duration_hours.iter().any(|h| *h == 0 || *h > 72) {
                 return Err(EngineError::Invalid("auction house fees out of range".into()));

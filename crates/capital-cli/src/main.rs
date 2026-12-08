@@ -79,7 +79,25 @@ enum Command {
         #[arg(long)]
         detail: bool,
     },
-    /// Bargains and cross-faction spreads.
+    /// The three houses of your region and ruleset compared, and the
+    /// trades between them your character can make, after every cost.
+    Markets {
+        /// How many trades to list.
+        #[arg(long, default_value_t = 15)]
+        limit: usize,
+        /// Print every trade's sum and the reasons of its score.
+        #[arg(long)]
+        detail: bool,
+        /// Look at the markets as a character of this faction (alliance,
+        /// horde) with --gold to invest, instead of your imported character.
+        #[arg(long = "as")]
+        faction: Option<String>,
+        #[arg(long)]
+        gold: Option<String>,
+    },
+    /// One item in every house of your region and ruleset.
+    Compare { id: u32 },
+    /// Bargains in your house: what to buy and list again, or sell to a merchant.
     Trading {
         #[arg(long)]
         budget: Option<String>,
@@ -184,6 +202,12 @@ fn sync_round(engine: &Engine, game: &std::path::Path, market: &MarketKey, last_
             Ok(_) => {}
             Err(err) => println!("[{}] prices not updated: {err}", stamp()),
         }
+        // The other houses of the same ruleset, for the comparison.
+        let others = engine.refresh_other_houses(&target, t);
+        if others > 0 {
+            println!("[{}] other houses updated: {others}", stamp());
+            export = true;
+        }
         // The event calendar, once a day; without it the one in use stays.
         if let Ok(n) = engine.refresh_calendar(t, false) {
             if n > 0 {
@@ -270,6 +294,11 @@ fn run(cli: Cli) -> Result<(), String> {
             }
             if r.sales_items > 0 {
                 println!("Sales inferred for {} items.", r.sales_items);
+            }
+            // The other houses of the same ruleset, for the comparison.
+            let others = engine.refresh_other_houses(&market, t);
+            if others > 0 {
+                println!("Other houses of {}/{} updated: {others}.", market.region.as_str(), market.ruleset);
             }
             if catalogue {
                 println!("Recipes: {}", engine.refresh_recipes(t, force).map_err(e)?);
@@ -413,6 +442,131 @@ fn run(cli: Cli) -> Result<(), String> {
                 println!("  · {n}");
             }
         }
+        Command::Markets { limit, detail, faction, gold } => {
+            let by_hand = match faction.as_deref().and_then(capital_core::market::House::for_faction) {
+                Some(home) => Some((home, money_arg(&gold)?.unwrap_or(0))),
+                None if faction.is_some() => return Err("--as takes alliance or horde".into()),
+                None => None,
+            };
+            let v = engine.cross_market_as(&market, None, by_hand, t).map_err(e)?;
+            let who = if v.character.is_empty() { "no character".to_string() } else { format!("{} ({}, {})", v.character, v.home, format_money(v.capital)) };
+            println!("{} / {} — {}{}", v.region, v.ruleset, who, if v.other_faction_character { ", with a character of the other faction" } else { "" });
+            for h in &v.houses {
+                println!(
+                    "  {:<11} {:>6} items {:>8} auctions {:>10} units  listed {:>16} (+{} items not selling)  turnover/day {:>14} ({})  supply {:>6}  24h {:>6} 7d {:>6} 30d {:>6}  confidence {:>3}  age {} min  [{}]",
+                    h.name,
+                    h.items,
+                    h.auctions,
+                    h.units,
+                    format_money(h.listed_value),
+                    h.dormant_items,
+                    h.turnover_per_day.map(format_money).unwrap_or("—".into()),
+                    h.sales,
+                    h.days_of_supply.map(|d| format!("{d:.1}d")).unwrap_or("—".into()),
+                    h.change_24h.map(|c| format!("{:+.1}%", c * 100.0)).unwrap_or("—".into()),
+                    h.change_7d.map(|c| format!("{:+.1}%", c * 100.0)).unwrap_or("—".into()),
+                    h.change_30d.map(|c| format!("{:+.1}%", c * 100.0)).unwrap_or("—".into()),
+                    h.confidence,
+                    h.age_secs / 60,
+                    h.access
+                );
+                if detail {
+                    for c in h.categories.iter().filter(|c| c.items >= 20) {
+                        println!(
+                            "      {:<16} {:>5} items  listed {:>14}  turnover/day {:>13}  supply {:>7}  liquidity {:>3}  price index {}",
+                            c.category,
+                            c.items,
+                            format_money(c.listed_value),
+                            c.turnover_per_day.map(format_money).unwrap_or("—".into()),
+                            c.days_of_supply.map(|d| format!("{d:.1}d")).unwrap_or("—".into()),
+                            c.liquidity,
+                            c.price_index.map(|p| format!("{p:.2}")).unwrap_or("—".into())
+                        );
+                    }
+                }
+            }
+            if !v.missing.is_empty() {
+                println!("  No fresh prices for: {} (run `capital refresh`).", v.missing.join(", "));
+            }
+            println!("{}", v.best);
+            if !v.plan.is_empty() {
+                println!("Your gold over the trades you can make:");
+                for o in &v.plan {
+                    println!("  {:>4} × {:<30} {}→{}  capital {:>12}  profit {:>12}  {:>4.0}%  {:>4.1}d  score {:>3}", o.quantity, o.name.chars().take(30).collect::<String>(), o.buy, o.sell, format_money(o.capital), format_money(o.net_profit), o.roi * 100.0, o.days_to_sell, o.score);
+                }
+            }
+            println!("Trades that pay ({} listed):", v.opportunities.len());
+            for o in v.opportunities.iter().take(limit) {
+                println!(
+                    "  {:>3} {:<22} {:>4} × {:<30} {:>8}→{:<8} profit {:>12} {:>4.0}% {:>5.1}d  liq {:>3} conf {:>3} [{}]",
+                    o.score,
+                    o.class,
+                    o.quantity,
+                    o.name.chars().take(30).collect::<String>(),
+                    o.buy,
+                    o.sell,
+                    format_money(o.net_profit),
+                    o.roi * 100.0,
+                    o.days_to_sell,
+                    o.liquidity,
+                    o.confidence,
+                    o.access
+                );
+                if detail {
+                    println!("        {}", o.route);
+                    for l in &o.lines {
+                        println!("        {l}");
+                    }
+                    println!("        score: {}", o.reasons.iter().map(|r| format!("{} {:.0}", r.factor, r.points)).collect::<Vec<_>>().join(" + "));
+                }
+            }
+            if !v.stock.is_empty() {
+                println!("Where to sell what you hold ({} items; {} more than at your own house):", v.stock.len(), format_money(v.stock_gain));
+                for l in v.stock.iter().take(limit) {
+                    println!("  {:>5} × {:<30} {}", l.quantity, l.name.chars().take(30).collect::<String>(), l.line);
+                }
+            }
+            for n in &v.notes {
+                println!("  · {n}");
+            }
+        }
+        Command::Compare { id } => {
+            let Some(c) = engine.cross_item(&market, id, None, t).map_err(e)? else {
+                println!("No house of {}/{} lists item #{id}.", market.region.as_str(), market.ruleset);
+                return Ok(());
+            };
+            println!("{} (#{})", c.name, c.item_id);
+            for h in &c.houses {
+                println!(
+                    "  {:<11} min {:>12}  market {:>12}  median {:>12}  30d {:>12}  qty {:>7} in {:>4} auctions  sold/day {:>8} ({})  sell-through {:>5}  net {:>12}  liq {:>3} conf {:>3}{}  [{}]",
+                    h.name,
+                    format_money(h.min),
+                    format_money(h.market),
+                    format_money(h.median),
+                    h.history_median.map(format_money).unwrap_or("—".into()),
+                    h.quantity,
+                    h.auctions,
+                    h.sold_per_day.map(|s| format!("{s:.1}")).unwrap_or("—".into()),
+                    h.sales,
+                    h.sell_through.map(|s| format!("{:.0}%", s * 100.0)).unwrap_or("—".into()),
+                    format_money(h.net_unit),
+                    h.liquidity,
+                    h.confidence,
+                    if h.outlier { "  OUTLIER" } else { "" },
+                    h.access
+                );
+                println!("              to buy: {}", h.buy_costs.iter().map(|(n, c)| format!("{n} = {}", format_money(*c))).collect::<Vec<_>>().join(", "));
+            }
+            for l in &c.lines {
+                println!("  {l}");
+            }
+            for o in &c.opportunities {
+                println!("  {:>3} {} {}→{}: {} × profit {} [{}]", o.score, o.class, o.buy, o.sell, o.quantity, format_money(o.net_profit), o.access);
+                for l in &o.lines {
+                    println!("        {l}");
+                }
+            }
+        }
         Command::Trading { budget } => {
             let v = engine.trading(&market, money_arg(&budget)?, t).map_err(e)?;
             if !v.history_backed {
@@ -422,10 +576,7 @@ fn run(cli: Cli) -> Result<(), String> {
             for f in v.flips.iter().take(20) {
                 println!("  {:<34} buy {:>5} × {:>12}  ref {:>12}  profit {:>14}", f.name.chars().take(34).collect::<String>(), f.quantity, format_money(f.buy_unit), format_money(f.reference.price), format_money(f.total_profit));
             }
-            println!("Cross-faction:");
-            for a in v.arbitrage.iter().take(20) {
-                println!("  {:<34} {} → {}  +{} /unit ({:.0}%)", a.name.chars().take(34).collect::<String>(), a.buy_house, a.sell_house, format_money(a.profit_unit), a.margin * 100.0);
-            }
+            println!("Trades between the houses (Alliance, Horde, Blackwater): `capital markets`.");
         }
         Command::Portfolio => {
             let p = engine.portfolio(t).map_err(e)?;

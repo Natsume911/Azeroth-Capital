@@ -51,7 +51,7 @@ struct RootView: View {
             List(selection: $model.page) {
                 // What a player uses every session first; analysis below.
                 Section {
-                    row(.today); row(.crafting); row(.market); row(.character)
+                    row(.today); row(.crafting); row(.market); row(.markets); row(.character)
                 }
                 Section(L("Altro", "More")) {
                     row(.dashboard); row(.trading); row(.demand); row(.portfolio); row(.accounting); row(.maps)
@@ -79,6 +79,7 @@ struct RootView: View {
                     case .today: TodayView()
                     case .dashboard: DashboardView()
                     case .market: MarketView()
+                    case .markets: MarketsView()
                     case .demand: DemandView()
                     case .crafting: CraftingView()
                     case .trading: TradingView()

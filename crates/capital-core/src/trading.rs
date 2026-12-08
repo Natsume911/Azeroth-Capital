@@ -1,4 +1,5 @@
-//! Trading desk: buy-low/relist opportunities and cross-faction arbitrage.
+//! Trading desk: buy-low/relist opportunities within one house (trades
+//! between houses are in [`crate::cross`]).
 //!
 //! Nothing here places orders: the player buys and sells manually in game.
 //! These functions only rank candidates and explain the numbers.
@@ -6,9 +7,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-use crate::fees::{AuctionDuration, FeeSchedule};
-use crate::market::House;
-use crate::money::{apply_bps, Copper};
+use crate::fees::AuctionDuration;
+use crate::money::Copper;
 use crate::pricing::PriceBook;
 use crate::ItemId;
 
@@ -61,10 +61,16 @@ pub struct FlipOpportunity {
     pub item_id: ItemId,
     pub name: String,
     pub buy_unit: Copper,
-    /// Units available at or below the bargain threshold (from depth when
-    /// known, otherwise our volume-based suggestion).
+    /// Units known to be on sale at or below the bargain threshold: counted
+    /// on the order book when it is known; otherwise the one listing at the
+    /// lowest price, the only one the price summary vouches for
+    /// (`quantity_estimated`: there may be more, the live auction house says).
     pub quantity: u64,
     pub quantity_estimated: bool,
+    /// The most units worth buying under the threshold: what the player's
+    /// share of the daily sales can resell.
+    #[serde(default)]
+    pub max_quantity: u64,
     pub reference: Reference,
     pub sell_unit: Copper,
     /// Highest unit price worth paying (the bargain threshold).
@@ -115,31 +121,40 @@ pub fn find_flips(
             continue;
         }
 
-        let demand_cap = (sold * params.max_share.clamp(0.0, 1.0)).floor() as u64;
+        let demand_cap = ((sold * params.max_share.clamp(0.0, 1.0)).floor() as u64).max(1);
+        // Without the order book only the lowest price is a listing we know
+        // of: one unit at that price. Every further unit would cost an
+        // unknown price between it and the market value, and a profit
+        // counted on units that may not be there is no profit.
         let (available, estimated) = if q.depth.is_empty() {
-            (demand_cap, true)
+            (1, true)
         } else {
             (q.depth.iter().filter(|l| l.price <= threshold).map(|l| l.quantity).sum(), false)
         };
-        let mut quantity = available.min(demand_cap.max(1));
+        let mut quantity = available.min(demand_cap);
+        let cost = |n: u64| if q.depth.is_empty() { q.min_buyout.saturating_mul(n as Copper) } else { cost_of(book, q.item_id, n, q.min_buyout) };
 
         // Fit the budget, walking the book when possible.
-        let mut total_cost = cost_of(book, q.item_id, quantity, q.min_buyout);
+        let mut total_cost = cost(quantity);
         while quantity > 0 && total_cost > params.budget {
             quantity = quantity * 3 / 4;
-            total_cost = cost_of(book, q.item_id, quantity, q.min_buyout);
+            total_cost = cost(quantity);
         }
         if quantity == 0 {
             continue;
         }
         let total_profit = net_per_unit.saturating_mul(quantity as Copper)
             - (total_cost - q.min_buyout.saturating_mul(quantity as Copper));
+        if total_profit <= 0 {
+            continue;
+        }
         out.push(FlipOpportunity {
             item_id: q.item_id,
             name: book.name(q.item_id),
             buy_unit: q.min_buyout,
             quantity,
             quantity_estimated: estimated,
+            max_quantity: demand_cap,
             reference,
             sell_unit,
             max_buy: threshold,
@@ -161,72 +176,13 @@ fn cost_of(book: &PriceBook, item: ItemId, quantity: u64, fallback_unit: Copper)
         .unwrap_or_else(|| fallback_unit.saturating_mul(quantity as Copper))
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct ArbitrageOpportunity {
-    pub item_id: ItemId,
-    pub name: String,
-    pub buy_house: House,
-    pub sell_house: House,
-    pub buy_unit: Copper,
-    /// Cost of moving one unit to the other faction through the neutral
-    /// auction house (its cut on a listing at `buy_unit`).
-    pub transfer_unit: Copper,
-    pub sell_unit_net: Copper,
-    pub profit_unit: Copper,
-    pub margin: f64,
-    pub sold_per_day_at_destination: Option<f64>,
-}
-
-/// Cross-faction spreads. Moving goods between factions requires a
-/// character on each side and a hand-off through the neutral auction house,
-/// which takes its (high) cut. The transfer is modelled as listing at the
-/// purchase price, the lowest price that does not lose value to the cut
-/// itself; the risk that a third party buys the transfer listing is not
-/// priced and is shown as a warning in the UI. Only items the destination
-/// is seen buying at least once a day are listed: a spread nobody buys
-/// into is no trade.
-/// Units a day the destination must be seen buying.
-const MIN_SOLD_AT_DESTINATION: f64 = 1.0;
-
-pub fn cross_faction(from: &PriceBook, to: &PriceBook, from_house: House, to_house: House, min_margin: f64) -> Vec<ArbitrageOpportunity> {
-    let neutral = FeeSchedule::NEUTRAL;
-    let mut out = Vec::new();
-    for q in from.quotes() {
-        let Some(buy) = from.acquire(q.item_id, 1) else { continue };
-        let Some(sell_net) = to.net_sell_price(q.item_id) else { continue };
-        let Some(sold) = to.sold_per_day(q.item_id).filter(|s| s.is_finite() && *s >= MIN_SOLD_AT_DESTINATION) else { continue };
-        let transfer = apply_bps(buy.unit, neutral.cut_bps);
-        let profit = sell_net - buy.unit - transfer;
-        let margin = if buy.unit > 0 { profit as f64 / buy.unit as f64 } else { 0.0 };
-        if profit <= 0 || margin < min_margin {
-            continue;
-        }
-        out.push(ArbitrageOpportunity {
-            item_id: q.item_id,
-            name: from.name(q.item_id),
-            buy_house: from_house,
-            sell_house: to_house,
-            buy_unit: buy.unit,
-            transfer_unit: transfer,
-            sell_unit_net: sell_net,
-            profit_unit: profit,
-            margin,
-            sold_per_day_at_destination: Some(sold),
-        });
-    }
-    out.sort_by(|a, b| {
-        let score = |o: &ArbitrageOpportunity| o.profit_unit as f64 * o.sold_per_day_at_destination.unwrap_or(0.0).min(50.0);
-        score(b).partial_cmp(&score(a)).unwrap_or(std::cmp::Ordering::Equal)
-    });
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::auctions::{MarketSnapshot, PriceLevel, SourceKind};
     use crate::crafting::fixtures::quote;
-    use crate::market::{MarketKey, Region};
+    use crate::fees::FeeSchedule;
+    use crate::market::{House, MarketKey, Region};
 
     fn book(house: House, quotes: Vec<crate::auctions::PriceQuote>) -> PriceBook {
         let s = MarketSnapshot { market: MarketKey::new(Region::Eu, "normal", house), source: SourceKind::Demo, taken_at: 0, quotes };
@@ -282,20 +238,17 @@ mod tests {
     }
 
     #[test]
-    fn cross_faction_spread() {
-        let a = book(House::Alliance, vec![quote(1, 1_000, 1_000, 50, Some(10.0))]);
-        let h = book(House::Horde, vec![quote(1, 2_001, 2_500, 5, Some(10.0))]);
-        let arb = cross_faction(&a, &h, House::Alliance, House::Horde, 0.1);
-        assert_eq!(arb.len(), 1);
-        // buy 1000, transfer 15 % = 150, sell 2000 − 5 % = 1900 → +750
-        assert_eq!(arb[0].transfer_unit, 150);
-        assert_eq!(arb[0].sell_unit_net, 1_900);
-        assert_eq!(arb[0].profit_unit, 750);
-        assert!(cross_faction(&h, &a, House::Horde, House::Alliance, 0.0).is_empty());
-        // The same spread where the destination is not seen buying.
-        for sold in [None, Some(0.3)] {
-            let h = book(House::Horde, vec![quote(1, 2_001, 2_500, 5, sold)]);
-            assert!(cross_faction(&a, &h, House::Alliance, House::Horde, 0.1).is_empty(), "{sold:?}");
-        }
+    fn without_the_order_book_a_bargain_is_the_one_listing_known() {
+        // Lowest price 6s, market value 10s, no order book: one unit at 6s
+        // is known; the rest of the "cheap" units would cost up to 10s.
+        let b = book(House::Alliance, vec![quote(1, 600, 1_000, 100, Some(40.0))]);
+        let refs: HashMap<ItemId, Reference> = [(1, Reference { price: 1_000, kind: ReferenceKind::HistoryMedian })].into_iter().collect();
+        let f = &find_flips(&b, &refs, &FlipParams { budget: 1_000_000, ..Default::default() })[0];
+        assert_eq!((f.quantity, f.quantity_estimated, f.total_cost), (1, true, 600));
+        assert_eq!(f.total_profit, f.net_per_unit);
+        assert!(f.total_profit > 0, "a bargain never shows a loss: {f:?}");
+        assert_eq!(f.max_quantity, 10, "in game the ceiling buys up to a quarter of the 40 sold a day");
+        // Dearer than the budget: no bargain for this player.
+        assert!(find_flips(&b, &refs, &FlipParams { budget: 500, ..Default::default() }).is_empty());
     }
 }

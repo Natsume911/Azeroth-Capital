@@ -15,7 +15,7 @@ struct TradingView: View {
                     Text(L("Al mercante", "To a vendor")).tag("vendor")
                     Text(L("All'asta", "At auction")).tag("flips")
                     Text("Favor").tag("favor")
-                    Text(L("Tra fazioni", "Across factions")).tag("arbitrage")
+                    Text(L("Tra le case", "Between houses")).tag("arbitrage")
                 }
                 .pickerStyle(.segmented)
                 .fixedSize()
@@ -58,8 +58,8 @@ struct TradingView: View {
             return L("Quanto oro vale un punto di Merchant's Favor per ogni ricompensa che puoi rivendere.",
                      "How much gold a Merchant's Favor point is worth through each reward you can sell.")
         default:
-            return L("Lo stesso oggetto costa meno nella casa d'aste dell'altra fazione: serve un personaggio per parte e un passaggio dalla casa Blackwater.",
-                     "The same item costs less at the other faction's auction house: it takes a character on each side and a hand-off through Blackwater.")
+            return L("Comprare in una casa d'aste e vendere in un'altra: Alleanza, Orda e Blackwater a confronto per il tuo personaggio.",
+                     "Buying at one auction house and selling at another: Alliance, Horde and Blackwater compared for your character.")
         }
     }
 
@@ -69,7 +69,13 @@ struct TradingView: View {
                 Table(rows) {
                     TableColumn(L("Oggetto", "Item")) { f in Text(f.name).lineLimit(1) }.width(min: 160, ideal: 220)
                     TableColumn(L("Compra a", "Buy at")) { f in Text(coins: f.buyUnit).numeric() }
-                    TableColumn(L("Quantità", "Qty")) { f in Text("\(f.quantity)\(f.quantityEstimated ? "~" : "")").numeric() }.width(60)
+                    TableColumn(L("Quantità", "Qty")) { f in
+                        Text(f.quantityEstimated ? "≥ \(f.quantity)" : "\(f.quantity)").numeric()
+                            .help(f.quantityEstimated
+                                  ? L("Dal riepilogo dei prezzi è certa solo l'asta al prezzo minimo: in gioco il prezzo massimo ne compra fino a \(f.maxQuantity).",
+                                      "The price summary vouches only for the listing at the lowest price: in game the price ceiling buys up to \(f.maxQuantity).")
+                                  : L("Unità contate sulle inserzioni sotto il prezzo massimo.", "Units counted on the listings under the price ceiling."))
+                    }.width(60)
                     TableColumn(L("Prezzo normale", "Usual price")) { f in Text(coins: f.referencePrice).numeric() }
                     TableColumn(L("Sconto", "Discount")) { f in Text(Fmt.ratio(f.discount)).numeric() }.width(70)
                     TableColumn(L("Rivendi a", "Resell at")) { f in Text(coins: f.sellUnit).numeric() }
@@ -85,29 +91,13 @@ struct TradingView: View {
         .overlay(alignment: .bottom) { disclaimer }
     }
 
+    /// Trades between the houses have their own page, which counts who can
+    /// reach which house, every cost and the time to sell.
     private var arbitrage: some View {
-        Group {
-            if let rows = data?.arbitrage, !rows.isEmpty {
-                Table(rows) {
-                    TableColumn(L("Oggetto", "Item")) { a in Text(a.name).lineLimit(1) }.width(min: 160, ideal: 220)
-                    TableColumn(L("Percorso", "Route")) { a in Text("\(house(a.buyHouse)) → \(house(a.sellHouse))") }
-                    TableColumn(L("Compra", "Buy")) { a in Text(coins: a.buyUnit).numeric() }
-                    TableColumn(L("Trasferimento", "Transfer")) { a in Text(coins: a.transferUnit).numeric() }
-                    TableColumn(L("Vendi (netto)", "Sell (net)")) { a in Text(coins: a.sellUnitNet).numeric() }
-                    TableColumn(L("Profitto/unità", "Profit/unit")) { a in MoneyText(copper: a.profitUnit, signed: true) }
-                    TableColumn(L("Margine", "Margin")) { a in Text(Fmt.ratio(a.margin)).numeric() }.width(70)
-                    TableColumn(L("Venduti/g dest.", "Sold/day dest.")) { a in Text(Fmt.number(a.soldPerDayAtDestination)).numeric() }
-                }
-            } else {
-                EmptyState(icon: "arrow.left.arrow.right", title: L("Nessuna differenza utile tra le fazioni", "No useful gap between the factions"),
-                           message: L("Servono i prezzi di entrambe le case di fazione: aggiorna Alleanza e Orda.", "Prices of both faction houses are needed: refresh Alliance and Horde."))
-            }
-        }
-        .overlay(alignment: .bottom) {
-            Text(L("Il trasferimento passa dalla casa d'aste Blackwater (taglio 15%) tra due tuoi personaggi: rischio che un terzo compri l'oggetto in transito.",
-                   "The transfer goes through the Blackwater auction house (15% cut) between two of your characters: a third party may buy the item in transit."))
-                .font(.caption2).foregroundStyle(.secondary).padding(8).frame(maxWidth: .infinity).background(.bar)
-        }
+        EmptyState(icon: "arrow.triangle.swap", title: L("Gli scambi tra le case hanno una pagina loro", "Trades between houses have their own page"),
+                   message: L("Tra mercati confronta Alleanza, Orda e Blackwater per il tuo personaggio: cosa puoi fare davvero, con taglio, depositi, passaggio e tempi di vendita.",
+                              "Cross-market compares Alliance, Horde and Blackwater for your character: what you can really do, with the cut, the deposits, the hand-off and the time to sell."),
+                   action: (title: L("Apri Tra mercati", "Open Cross-market"), run: { model.go(to: .markets) }))
     }
 
     private var vendor: some View {
@@ -162,10 +152,6 @@ struct TradingView: View {
         Text(L("In gioco ogni acquisto è un tuo clic, entro il prezzo massimo: le occasioni sono già in Auctionator (lista Azeroth Capital · Occasioni) e nella scheda Compra del pannello d'asta.",
                "In game every purchase is your click, within the price ceiling: bargains are already in Auctionator (Azeroth Capital · Bargains list) and in the Buy tab of the auction panel."))
             .font(.caption2).foregroundStyle(.secondary).padding(8).frame(maxWidth: .infinity).background(.bar)
-    }
-
-    private func house(_ h: String) -> String {
-        h == "alliance" ? L("Alleanza", "Alliance") : (h == "horde" ? L("Orda", "Horde") : "Blackwater")
     }
 
     private func load() async {

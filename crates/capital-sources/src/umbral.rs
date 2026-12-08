@@ -99,7 +99,8 @@ fn faction_param(house: House) -> &'static str {
     match house {
         House::Alliance => "alliance",
         House::Horde => "horde",
-        House::Neutral => "blackwater",
+        // The source calls the Blackwater house `neutral`.
+        House::Neutral => "neutral",
     }
 }
 
@@ -374,6 +375,12 @@ mod tests {
         assert!(matches!(u.fetch_market(&market(), &HouseMap::default()).unwrap(), MarketFetch::Fetched(_)));
         let url = m.requests.lock().unwrap()[0].url.clone();
         assert_eq!(url, format!("{BASE}/items?region=us&set=A&faction=horde"));
+        // The Blackwater house is `neutral` to the source (any other name
+        // is refused, and that house would never be downloaded).
+        let neutral = MarketKey::new(Region::Us, "pvp", House::Neutral);
+        let _ = u.fetch_market(&neutral, &HouseMap::default());
+        let url = m.requests.lock().unwrap()[1].url.clone();
+        assert_eq!(url, format!("{BASE}/items?region=us&set=A&faction=neutral"));
         m.route(&format!("{BASE}/items"), 429, "");
     }
 
