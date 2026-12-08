@@ -241,7 +241,9 @@ final class AppModel: ObservableObject {
             case "not_modified":
                 status = L("Nessun dato più recente.", "No newer data.")
             default:
-                status = L("Prossimo aggiornamento \(Fmt.age(r.nextAllowedAt)).", "Next update \(Fmt.age(r.nextAllowedAt)).")
+                // A moment to come, without a full stop after the unit's
+                // own ("tra 42 min.").
+                status = L("Prossimo aggiornamento: \(Fmt.until(r.nextAllowedAt))", "Next update: \(Fmt.until(r.nextAllowedAt))")
             }
             // The other houses of the same ruleset, for the comparison
             // between houses (each as often as its own house at most).

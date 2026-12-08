@@ -111,8 +111,10 @@ enum GameRoot {
     }
 
     /// Asks for the World of Warcraft folder; remembered only when it is one.
+    /// `forever`: the game's `_forever_` folder already known, whose parent
+    /// is the folder asked for: the panel opens on it, one click chooses it.
     @MainActor
-    static func choose() -> URL? {
+    static func choose(near forever: URL? = nil) -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -122,7 +124,7 @@ enum GameRoot {
             "Seleziona la cartella World of Warcraft (quella che contiene _forever_ e Data, di solito in Applicazioni). L'app legge da lì le immagini delle mappe, senza modificare nulla.",
             "Select the World of Warcraft folder (the one holding _forever_ and Data, usually in Applications). The app reads the map images from there and changes nothing."
         )
-        let defaultURL = URL(fileURLWithPath: "/Applications/World of Warcraft")
+        let defaultURL = forever?.deletingLastPathComponent() ?? URL(fileURLWithPath: "/Applications/World of Warcraft")
         if FileManager.default.fileExists(atPath: defaultURL.path) { panel.directoryURL = defaultURL }
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
         guard GameFolder.withAccess(url, { looksRight($0) }) else { return nil }

@@ -3,14 +3,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 import CapitalCore
 
-/// Farming maps: points recorded in game (`/ac mark`) or imported, an
-/// optimised loop per zone, and hand-off to the game (TomTom `/way`
-/// commands or the addon's route display).
+/// Farming maps: the gathering nodes recorded in game, the shortest loop
+/// between them for each zone, on the zone's real map, and the way to take
+/// that loop into the game (the addon's route with TomTom, or `/way`).
 ///
 /// The zone's real map is drawn from the game installed on this Mac (the
-/// World of Warcraft folder, chosen once): no Blizzard map art is shipped
-/// with the app or downloaded. Without it, a neutral grid, or an image the
-/// user provides.
+/// World of Warcraft folder, chosen once and only read): no Blizzard map
+/// art is shipped with the app or downloaded. Until it is chosen, the page
+/// says how to see it, in place of the map.
 struct MapsView: View {
     @EnvironmentObject var model: AppModel
     @State private var zones: [String] = []
@@ -21,41 +21,20 @@ struct MapsView: View {
     /// The zone's real map, and what is missing when there is none.
     @State private var gameMap: NSImage?
     @State private var mapNote: String?
+    @State private var loadingMap = false
     @State private var hasGameRoot = GameRoot.resolve() != nil
+    /// On the loop (default) or the whole zone.
+    @State private var wholeZone = false
+    /// The node picked in the list, shown larger on the map.
+    @State private var selected: Int?
 
     var body: some View {
         HSplitView {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Picker(L("Zona", "Zone"), selection: $zone) {
-                        Text(L("Scegli", "Choose")).tag(String?.none)
-                        ForEach(zones, id: \.self) { Text($0).tag(String?.some($0)) }
-                    }
-                    .frame(width: 280)
-                    Picker(L("Tipo", "Kind"), selection: $kind) {
-                        Text(L("Tutti", "All")).tag(String?.none)
-                        Text(L("Erbe", "Herbs")).tag(String?.some("herb"))
-                        Text(L("Minerali", "Ore")).tag(String?.some("ore"))
-                        Text(L("Manuali", "Manual")).tag(String?.some("manual"))
-                    }
-                    .frame(width: 180)
-                    Spacer()
-                    if !hasGameRoot {
-                        Button(L("Mostra la mappa vera…", "Show the real map…")) { chooseGameRoot() }
-                            .buttonStyle(.borderedProminent)
-                            .help(L("Scegli la cartella World of Warcraft: l'app legge da lì le immagini delle mappe, senza modificare nulla.",
-                                    "Choose the World of Warcraft folder: the app reads the map images from there and changes nothing."))
-                    }
-                    Button(L("Immagine di sfondo…", "Background image…")) { chooseBackground() }
-                    Button(L("Importa punti…", "Import points…")) { importPoints() }
-                }
-                .padding(10)
-                MapCanvas(route: route, background: gameMap ?? background)
-                    .padding(10)
-                if let mapNote {
-                    Text(mapNote).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.bottom, 8)
-                }
+            VStack(alignment: .leading, spacing: 10) {
+                toolbar
+                mapCard
             }
+            .padding(Theme.page - 6)
             .frame(minWidth: 560)
             sidePanel.frame(minWidth: 300, idealWidth: 340)
         }
@@ -64,45 +43,191 @@ struct MapsView: View {
             if zone == nil { zone = zones.first }
             await loadRoute()
         }
-        .onChange(of: zone) { _ in Task { await loadRoute() } }
-        .onChange(of: kind) { _ in Task { await loadRoute() } }
+        .onChange(of: zone) { _ in selected = nil; Task { await loadRoute() } }
+        .onChange(of: kind) { _ in selected = nil; Task { await loadRoute() } }
     }
+
+    // MARK: - Toolbar
+
+    /// One line, nothing cut: the zone, what to show, and the rest in a menu.
+    private var toolbar: some View {
+        HStack(spacing: 12) {
+            Picker(selection: $zone) {
+                Text(L("Scegli una zona", "Choose a zone")).tag(String?.none)
+                ForEach(zones, id: \.self) { Text(verbatim: $0).tag(String?.some($0)) }
+            } label: {
+                Image(systemName: "map").foregroundStyle(Color.gold)
+            }
+            .pickerStyle(.menu)
+            .frame(maxWidth: 260)
+            Picker(L("Mostra", "Show"), selection: $kind) {
+                Text(L("Tutto", "All")).tag(String?.none)
+                Text(L("Erbe", "Herbs")).tag(String?.some("herb"))
+                Text(L("Minerali", "Ore")).tag(String?.some("ore"))
+                Text(L("Pesca", "Fishing")).tag(String?.some("fish"))
+                Text(L("Segnati", "Marked")).tag(String?.some("manual"))
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            Spacer(minLength: 8)
+            Menu {
+                Button(L("Cartella di World of Warcraft…", "World of Warcraft folder…")) { chooseGameRoot() }
+                Button(L("Immagine di sfondo…", "Background image…")) { chooseBackground() }
+                Divider()
+                Button(L("Importa punti…", "Import points…")) { importPoints() }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help(L("Altro", "More"))
+        }
+    }
+
+    // MARK: - Map
+
+    private var mapImage: NSImage? { gameMap ?? background }
+
+    private var mapCard: some View {
+        ZStack(alignment: .top) {
+            MapCanvas(route: route, background: mapImage, wholeZone: wholeZone, selected: selected) { selected = $0 }
+                .padding(8)
+            VStack(spacing: 8) {
+                HStack {
+                    Spacer()
+                    if let r = route, !r.points.isEmpty {
+                        Picker("", selection: $wholeZone) {
+                            Text(L("Sul giro", "On the loop")).tag(false)
+                            Text(L("Zona intera", "Whole zone")).tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize()
+                    }
+                }
+                if mapImage == nil { mapBanner }
+                if (route?.points.isEmpty ?? true) && zone != nil {
+                    Spacer()
+                    Text(L("Nessun nodo in questa zona per ora: raccogli con l'addon attivo e si segnano da soli.", "No nodes in this zone yet: gather with the addon on and they are noted by themselves."))
+                        .font(.callout).foregroundStyle(.secondary)
+                        .padding(10)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                    Spacer()
+                }
+            }
+            .padding(16)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .card()
+    }
+
+    /// In place of the real map: how to see it, or why it is not there.
+    @ViewBuilder
+    private var mapBanner: some View {
+        let place = zone ?? L("questa zona", "this zone")
+        HStack(alignment: .center, spacing: 14) {
+            Image(systemName: loadingMap ? "hourglass" : (hasGameRoot ? "exclamationmark.triangle.fill" : "map.fill"))
+                .font(.system(size: 26))
+                .foregroundStyle(hasGameRoot && !loadingMap ? Color.caution : Color.gold)
+            VStack(alignment: .leading, spacing: 4) {
+                if loadingMap {
+                    Text(L("Disegno la mappa di \(place)…", "Drawing the map of \(place)…")).font(.headline)
+                    Text(L("La prima volta ci vuole qualche secondo: poi resta pronta.", "The first time takes a few seconds: then it stays ready."))
+                        .font(.callout).foregroundStyle(.secondary)
+                } else if !hasGameRoot {
+                    Text(L("Vedi la mappa vera di \(place)", "See the real map of \(place)")).font(.headline)
+                    Text(L("Scegli una volta la cartella World of Warcraft: l'app ne legge le mappe sul tuo Mac, senza cambiare nulla.",
+                           "Choose the World of Warcraft folder once: the app reads its maps on your Mac and changes nothing."))
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(L("La mappa di \(place) non si può disegnare", "The map of \(place) cannot be drawn")).font(.headline)
+                    Text(verbatim: mapNote ?? L("Sincronizza dopo essere entrato in gioco con l'addon aggiornato.", "Sync after logging in with the updated addon."))
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 8)
+            if !loadingMap {
+                Button(hasGameRoot ? L("Scegli di nuovo…", "Choose again…") : L("Scegli la cartella…", "Choose the folder…")) { chooseGameRoot() }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: 640)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Color.gold.opacity(0.5), lineWidth: 1))
+    }
+
+    // MARK: - Side panel
 
     private var sidePanel: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Theme.gap) {
                 if let r = route, !r.points.isEmpty {
-                    Panel(title: L("Percorso", "Route")) {
-                        Text(L("\(r.points.count) punti · giro di \(Int(r.length)) unità mappa", "\(r.points.count) points · loop of \(Int(r.length)) map units"))
-                            .font(.caption).foregroundStyle(.secondary)
-                        ForEach(Array(r.points.enumerated()), id: \.offset) { i, p in
-                            HStack {
-                                Text("\(i + 1).").monospacedDigit().frame(width: 28, alignment: .trailing)
-                                Text(p.name)
-                                Spacer()
-                                Text(String(format: "%.1f, %.1f", p.x, p.y)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Panel(title: L("Il tuo giro", "Your loop")) {
+                        Text(L("\(r.points.count) nodi, in quest'ordine", "\(r.points.count) nodes, in this order"))
+                            .font(.title3.weight(.semibold))
+                        Text(verbatim: summary(r.points)).font(.callout).foregroundStyle(.secondary)
+                        VStack(spacing: 2) {
+                            ForEach(Array(r.points.enumerated()), id: \.offset) { i, p in
+                                Button { selected = selected == i ? nil : i } label: {
+                                    HStack(spacing: 10) {
+                                        NodeBadge(kind: p.kind, number: i + 1, size: 22)
+                                        Text(verbatim: p.name).foregroundStyle(.primary)
+                                        Spacer()
+                                        if i == 0 {
+                                            Text(L("partenza", "start")).font(.caption).foregroundStyle(Color.gold)
+                                        }
+                                    }
+                                    .padding(.vertical, 4)
+                                    .padding(.horizontal, 6)
+                                    .background(selected == i ? Color.gold.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .help(String(format: "%.1f, %.1f", p.x, p.y))
                             }
-                            .font(.callout)
                         }
                     }
                     Panel(title: L("Nel gioco", "In game")) {
-                        Button(L("Copia comandi /way (TomTom)", "Copy /way commands (TomTom)")) { copy(r.wayCommands.joined(separator: "\n")) }
-                        Button(L("Esporta percorsi all'addon", "Export routes to the addon")) { Task { await model.exportAddonData() } }
-                        Text(L("Dopo l'esportazione fai /reload e usa /ac route: con TomTom compaiono tutti i punti, altrimenti il pin della mappa con /ac route next.",
-                               "After exporting, /reload and use /ac route: with TomTom all points appear, otherwise the map pin with /ac route next."))
-                            .font(.caption).foregroundStyle(.secondary)
+                        Button {
+                            Task { await model.exportAddonData() }
+                        } label: {
+                            Label(L("Manda il giro all'addon", "Send the loop to the addon"), systemImage: "paperplane.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        Text(L("Poi in gioco scrivi /reload e /ac route. Con TomTom vedi tutti i nodi e la freccia ti porta dal primo; senza TomTom compare il segnalino della mappa, e /ac route next passa al nodo dopo. Sulla mappa del mondo il giro è già disegnato.",
+                               "Then in game type /reload and /ac route. With TomTom you see every node and the arrow takes you to the first; without TomTom the map's pin appears, and /ac route next moves to the next node. The loop is already drawn on the world map."))
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Button(L("Copia i punti per TomTom (/way)", "Copy the points for TomTom (/way)")) { copy(r.wayCommands.joined(separator: "\n")) }
+                            .buttonStyle(.link)
                     }
+                    Text(L("Il giro collega i nodi nel modo più breve in linea d'aria: non sa di montagne, acqua o nemici.",
+                           "The loop joins the nodes by the shortest way as the crow flies: it knows nothing of mountains, water or enemies."))
+                        .font(.caption).foregroundStyle(.secondary)
                 } else {
-                    EmptyState(icon: "mappin.and.ellipse", title: L("Nessun punto", "No points"),
-                               message: L("Raccogli erbe, minerali o pesca con l'addon attivo: ogni nodo viene registrato da solo, con zona e posizione. Dopo /reload compare qui, e l'app traccia il percorso più breve tra i nodi.",
-                                          "Gather herbs, ores or fish with the addon enabled: every node is recorded by itself, with zone and position. After /reload it shows here, and the app draws the shortest route between nodes."))
+                    EmptyState(icon: "leaf", title: L("Nessun nodo", "No nodes"),
+                               message: L("Raccogli erbe, minerali o pesca con l'addon attivo: ogni nodo si segna da solo, con zona e posizione. Dopo /reload compare qui, con il giro più breve tra i nodi.",
+                                          "Gather herbs, ore or fish with the addon on: every node is noted by itself, with zone and position. After /reload it shows here, with the shortest loop between the nodes."))
                 }
-                Text(L("Il percorso è geometrico: ignora terreno, acqua e nemici.", "The route is geometric: it ignores terrain, water and enemies."))
-                    .font(.caption2).foregroundStyle(.secondary)
             }
-            .padding(12)
+            .padding(Theme.page - 6)
         }
     }
+
+    /// "5 Peacebloom · 5 Silverleaf": what the loop gathers.
+    private func summary(_ points: [MapPointRecord]) -> String {
+        var counts: [(String, Int)] = []
+        for p in points {
+            if let i = counts.firstIndex(where: { $0.0 == p.name }) { counts[i].1 += 1 } else { counts.append((p.name, 1)) }
+        }
+        return counts.sorted { $0.1 > $1.1 }.map { "\($0.1) \($0.0)" }.joined(separator: " · ")
+    }
+
+    // MARK: - Loading
 
     private func loadRoute() async {
         guard let zone else { route = nil; return }
@@ -116,13 +241,15 @@ struct MapsView: View {
         gameMap = nil
         mapNote = nil
         guard hasGameRoot, let id = route?.mapId else { return }
+        loadingMap = true
         let found = await model.gameMap(mapId: id)
+        loadingMap = false
         gameMap = found.image.flatMap { NSImage(contentsOf: $0) }
         mapNote = found.note
     }
 
     private func chooseGameRoot() {
-        if GameRoot.choose() != nil {
+        if GameRoot.choose(near: model.wowFolder) != nil {
             hasGameRoot = true
             Task { await loadGameMap() }
         } else {
@@ -134,7 +261,7 @@ struct MapsView: View {
     private func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-        model.status = L("Comandi copiati: incollali nella chat di gioco con TomTom.", "Commands copied: paste them in the game chat with TomTom.")
+        model.status = L("Punti copiati: incollali nella chat di gioco, con TomTom.", "Points copied: paste them in the game chat, with TomTom.")
     }
 
     private func chooseBackground() {
@@ -158,55 +285,169 @@ struct MapsView: View {
     }
 }
 
+// MARK: - Nodes
+
+/// What a node is, as a colour and a symbol.
+enum NodeKind {
+    static func colour(_ kind: String) -> Color {
+        switch kind {
+        case "herb": return Color(nsColor: NSColor(hex: 0x3FAE5A))
+        case "ore": return Color(nsColor: NSColor(hex: 0xC98A3B))
+        case "fish": return Color(nsColor: NSColor(hex: 0x3D8FD6))
+        default: return Color.gold
+        }
+    }
+
+    static func symbol(_ kind: String) -> String {
+        switch kind {
+        case "herb": return "leaf.fill"
+        case "ore": return "mountain.2.fill"
+        case "fish": return "fish.fill"
+        default: return "mappin"
+        }
+    }
+}
+
+/// A numbered disc in the node's colour.
+struct NodeBadge: View {
+    let kind: String
+    let number: Int
+    var size: CGFloat = 24
+    var highlighted = false
+
+    var body: some View {
+        ZStack {
+            Circle().fill(Color.black.opacity(0.55)).frame(width: size + 4, height: size + 4)
+            Circle().fill(NodeKind.colour(kind)).frame(width: size, height: size)
+            if highlighted {
+                Circle().strokeBorder(Color.white, lineWidth: 2).frame(width: size + 4, height: size + 4)
+            }
+            Text(verbatim: "\(number)")
+                .font(.system(size: size * 0.48, weight: .bold).monospacedDigit())
+                .foregroundStyle(.white)
+        }
+    }
+}
+
+// MARK: - Canvas
+
+/// The map, a window of it around the loop (or the whole zone), the loop's
+/// way with arrows, and the nodes as numbered discs. Points are fractions
+/// of the zone's map, as in the game.
 struct MapCanvas: View {
     let route: Route?
     let background: NSImage?
+    var wholeZone = false
+    var selected: Int? = nil
+    var pick: (Int?) -> Void = { _ in }
+
+    /// A zone's map is about 3:2 (1002 × 668); without one, the same shape.
+    private var ratio: CGFloat {
+        guard let background, background.size.height > 0 else { return 1002.0 / 668.0 }
+        return background.size.width / background.size.height
+    }
+
+    /// The part of the map shown, in fractions: the loop with a margin,
+    /// shaped like the frame; the whole map when that is smaller.
+    private func window(frame: CGSize) -> CGRect {
+        let full = CGRect(x: 0, y: 0, width: 1, height: 1)
+        guard !wholeZone, let points = route?.points, !points.isEmpty, frame.width > 0, frame.height > 0 else { return full }
+        let xs = points.map { CGFloat($0.x) / 100 }, ys = points.map { CGFloat($0.y) / 100 }
+        guard let x0 = xs.min(), let x1 = xs.max(), let y0 = ys.min(), let y1 = ys.max() else { return full }
+        // A margin around the loop, and never closer than a quarter of the zone.
+        var du: CGFloat = max((x1 - x0) * 1.35, 0.25)
+        var dv: CGFloat = max((y1 - y0) * 1.35, 0.25)
+        // The window's shape matches the frame's (in the map's own pixels).
+        let frameRatio = frame.width / frame.height
+        if ratio * du / dv > frameRatio { dv = ratio * du / frameRatio } else { du = frameRatio * dv / ratio }
+        if du >= 1 || dv >= 1 { return full }
+        let cx: CGFloat = (x0 + x1) / 2
+        let cy: CGFloat = (y0 + y1) / 2
+        let u: CGFloat = min(max(cx - du / 2, 0), 1 - du)
+        let v: CGFloat = min(max(cy - dv / 2, 0), 1 - dv)
+        return CGRect(x: u, y: v, width: du, height: dv)
+    }
 
     var body: some View {
         GeometryReader { geo in
-            // The map's own proportions (a zone's map is wider than tall);
-            // points are fractions of it, as in the game.
-            let ratio: CGFloat = {
-                guard let background, background.size.height > 0 else { return 1 }
-                return background.size.width / background.size.height
-            }()
-            let width = min(geo.size.width, geo.size.height * ratio)
-            let height = width / ratio
-            ZStack {
-                if let background {
-                    Image(nsImage: background).resizable().interpolation(.high).frame(width: width, height: height)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                } else {
-                    RoundedRectangle(cornerRadius: 8).fill(.quaternary.opacity(0.4))
-                }
-                Canvas { ctx, size in
-                    if background == nil {
-                        var grid = Path()
-                        for i in 0...10 {
-                            let t = CGFloat(i) / 10
-                            grid.move(to: CGPoint(x: t * size.width, y: 0)); grid.addLine(to: CGPoint(x: t * size.width, y: size.height))
-                            grid.move(to: CGPoint(x: 0, y: t * size.height)); grid.addLine(to: CGPoint(x: size.width, y: t * size.height))
-                        }
-                        ctx.stroke(grid, with: .color(.secondary.opacity(0.18)), lineWidth: 0.5)
-                    }
-                    guard let points = route?.points, !points.isEmpty else { return }
-                    let pt = { (p: MapPointRecord) in CGPoint(x: p.x / 100 * size.width, y: p.y / 100 * size.height) }
-                    var loop = Path()
-                    loop.move(to: pt(points[0]))
-                    for p in points.dropFirst() { loop.addLine(to: pt(p)) }
-                    loop.closeSubpath()
-                    ctx.stroke(loop, with: .color(Color.gold), style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                    for (i, p) in points.enumerated() {
-                        let c = pt(p)
-                        // A dark ring keeps the dot readable on any map.
-                        ctx.fill(Path(ellipseIn: CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12)), with: .color(.black.opacity(0.6)))
-                        ctx.fill(Path(ellipseIn: CGRect(x: c.x - 5, y: c.y - 5, width: 10, height: 10)), with: .color(i == 0 ? .orange : .green))
-                        ctx.draw(Text("\(i + 1)").font(.caption2.bold()).foregroundColor(.white), at: CGPoint(x: c.x + 10, y: c.y - 8))
-                    }
-                }
-                .frame(width: width, height: height)
+            // The frame: the map's shape when the whole map shows, else all
+            // the room there is.
+            let fitWidth: CGFloat = min(geo.size.width, geo.size.height * ratio)
+            let fit = CGSize(width: fitWidth, height: fitWidth / ratio)
+            let zoomed = !wholeZone && !(route?.points.isEmpty ?? true)
+            let frame = zoomed ? geo.size : fit
+            let w = window(frame: frame)
+            let isFull = w.width >= 1 && w.height >= 1
+            let size = isFull ? fit : frame
+            let mapSize = CGSize(width: size.width / w.width, height: size.height / w.height)
+            let at = { (p: MapPointRecord) -> CGPoint in
+                let fx: CGFloat = (CGFloat(p.x) / 100 - w.minX) / w.width
+                let fy: CGFloat = (CGFloat(p.y) / 100 - w.minY) / w.height
+                return CGPoint(x: fx * size.width, y: fy * size.height)
             }
-            .frame(width: width, height: height)
+            ZStack(alignment: .topLeading) {
+                if let background {
+                    // The whole map at the zoom asked, moved so the window
+                    // shows, inside a frame of the window's own size.
+                    Image(nsImage: background).resizable().interpolation(.high)
+                        .frame(width: mapSize.width, height: mapSize.height)
+                        .offset(x: -w.minX * mapSize.width, y: -w.minY * mapSize.height)
+                        .frame(width: size.width, height: size.height, alignment: .topLeading)
+                        .clipped()
+                } else {
+                    // No map yet: a quiet parchment-dark field, no grid.
+                    RoundedRectangle(cornerRadius: 8).fill(Color.well)
+                        .frame(width: size.width, height: size.height)
+                }
+                if let points = route?.points, !points.isEmpty {
+                    Canvas { ctx, _ in
+                        // The way, node to node, with an arrow halfway along
+                        // each leg; the leg back to the start is dashed.
+                        for i in points.indices {
+                            let a = at(points[i]), b = at(points[(i + 1) % points.count])
+                            var leg = Path()
+                            leg.move(to: a)
+                            leg.addLine(to: b)
+                            let back = i == points.count - 1
+                            ctx.stroke(leg, with: .color(.black.opacity(0.45)), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                            ctx.stroke(leg, with: .color(Color.goldBright), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: back ? [6, 5] : []))
+                            let dx = b.x - a.x, dy = b.y - a.y
+                            let len = max(sqrt(dx * dx + dy * dy), 1)
+                            if len > 40 && !back {
+                                let m = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+                                let ux = dx / len, uy = dy / len
+                                var arrow = Path()
+                                arrow.move(to: CGPoint(x: m.x + ux * 6, y: m.y + uy * 6))
+                                arrow.addLine(to: CGPoint(x: m.x - ux * 5 - uy * 5, y: m.y - uy * 5 + ux * 5))
+                                arrow.addLine(to: CGPoint(x: m.x - ux * 5 + uy * 5, y: m.y - uy * 5 - ux * 5))
+                                arrow.closeSubpath()
+                                ctx.fill(arrow, with: .color(Color.goldBright))
+                            }
+                        }
+                    }
+                    .frame(width: size.width, height: size.height)
+                    .allowsHitTesting(false)
+                    ForEach(Array(points.enumerated()), id: \.offset) { i, p in
+                        NodeBadge(kind: p.kind, number: i + 1, size: selected == i ? 30 : 22, highlighted: selected == i)
+                            .overlay(alignment: .top) {
+                                if i == 0 {
+                                    Text(L("Partenza", "Start"))
+                                        .font(.caption2.weight(.bold))
+                                        .padding(.horizontal, 5).padding(.vertical, 1)
+                                        .background(Color.gold, in: Capsule())
+                                        .foregroundStyle(.black)
+                                        .offset(y: -18)
+                                        .fixedSize()
+                                }
+                            }
+                            .help(Text(verbatim: "\(i + 1). \(p.name)"))
+                            .onTapGesture { pick(selected == i ? nil : i) }
+                            .position(at(p))
+                    }
+                }
+            }
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }

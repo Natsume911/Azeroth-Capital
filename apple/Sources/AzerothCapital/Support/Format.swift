@@ -39,6 +39,16 @@ enum Fmt {
         return f.localizedString(fromTimeInterval: -seconds)
     }
 
+    /// How long until a moment to come: "tra 42 min" ("in 42 min").
+    static func until(_ unix: Int64?) -> String {
+        guard let u = unix else { return L("presto", "soon") }
+        let seconds = max(60, TimeInterval(u) - Date().timeIntervalSince1970)
+        let f = RelativeDateTimeFormatter()
+        f.locale = Locale(identifier: Lang.current == "it" ? "it_IT" : "en_US")
+        f.unitsStyle = .short
+        return f.localizedString(fromTimeInterval: seconds)
+    }
+
     static func market(_ id: MarketId) -> String {
         let house: String
         switch id.house {
