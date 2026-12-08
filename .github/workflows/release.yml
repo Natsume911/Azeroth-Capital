@@ -1,7 +1,7 @@
 name: Release
 
-# Publish a release (`gh release create v0.3.2 --target main …`) or push a
-# tag like v0.3.2: this builds the macOS app (Apple silicon) and its DMG, the
+# Publish a release (`gh release create v0.4.0 --target main …`) or push a
+# tag like v0.4.0: this builds the macOS app (Apple silicon) and its DMG, the
 # addon zip and the Windows companion, and attaches them to the release (the
 # download links of the README and the website point to the latest one).
 # By hand: run it from the Actions tab with the release's tag as input.

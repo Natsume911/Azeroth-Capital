@@ -1,5 +1,5 @@
 AzerothCapitalDB = {
-	["addon"] = "0.3.2",
+	["addon"] = "0.4.0",
 	["characters"] = {
 		["Player-1403-0A1B2C3D"] = {
 			["auctions"] = {
@@ -537,7 +537,7 @@ AzerothCapitalDB = {
 			},
 		},
 		["total"] = 14,
-		["v"] = "0.3.2",
+		["v"] = "0.4.0",
 	},
 	["settings"] = {
 		["alertSound"] = true,
