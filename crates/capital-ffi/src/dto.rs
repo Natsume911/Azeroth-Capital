@@ -1514,9 +1514,13 @@ pub struct EventItemInfo {
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct GameEventInfo {
     pub id: String,
-    /// `raid` or `reset`.
+    /// `raid`, `holiday`, `faire`, `patch` or `reset`.
     pub kind: String,
     pub starts_at: i64,
+    pub ends_at: Option<i64>,
+    /// Whether Blizzard announced it; when not, `source` says who did.
+    pub announced: bool,
+    pub source: String,
     pub title: String,
     pub detail: String,
     pub items: Vec<EventItemInfo>,
@@ -1534,6 +1538,9 @@ impl From<capital_engine::events::GameEvent> for GameEventInfo {
             id: e.id,
             kind: e.kind,
             starts_at: e.starts_at,
+            ends_at: e.ends_at,
+            announced: e.announced,
+            source: e.source,
             title: e.title,
             detail: e.detail,
             run_up_from: e.run_up_from,

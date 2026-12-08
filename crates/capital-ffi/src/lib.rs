@@ -296,8 +296,10 @@ impl AzerothEngine {
         })
     }
 
-    /// Community recipe catalogue (daily).
+    /// Community recipe catalogue and the event calendar (daily).
     pub fn refresh_recipes(&self, force: bool) -> Result<u32> {
+        // A calendar that cannot be fetched leaves the one in use.
+        let _ = self.inner.refresh_calendar(now(), force);
         Ok(self.inner.refresh_recipes(now(), force)?)
     }
 

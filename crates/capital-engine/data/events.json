@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "updated": "2026-12-08",
+  "events": [
+    {
+      "id": "raids-2026-12",
+      "kind": "raid",
+      "at": "2026-12-09T23:00:00Z",
+      "announced": true,
+      "source": "Blizzard: World of Warcraft: Forever raids go live 9 December",
+      "title": {
+        "it": "Aprono i raid: Barrow Deeps, Hyjal Summit, Onyxia's Lair",
+        "en": "Raids open: Barrow Deeps, Hyjal Summit, Onyxia's Lair"
+      },
+      "detail": {
+        "it": "Stesso momento in tutte le regioni. I consumabili hanno iniziato a salire 10–14 giorni prima; dopo l'apertura la domanda resta, a ogni reset settimanale. Il nuovo tier creato con Malleable Essence of Nature (dal disincantamento del bottino di Hyjal e Barrow Deeps) userà barre, pelli e stoffe pregiate man mano che l'essenza arriva.",
+        "en": "The same moment in every region. Consumables started rising 10–14 days before; after the opening demand stays, at every weekly reset. The new crafted tier with Malleable Essence of Nature (from disenchanting Hyjal and Barrow Deeps loot) will use bars, hides and fine cloth as the essence comes in."
+      },
+      "watch": [
+        { "name": "Major Mana Potion", "expect": "up", "why": { "it": "consumabile da raid", "en": "raid consumable" } },
+        { "name": "Greater Fire Protection Potion", "expect": "up", "why": { "it": "resistenza al fuoco per Onyxia", "en": "fire resistance for Onyxia" } },
+        { "name": "Flask of the Titans", "expect": "up", "why": { "it": "consumabile da raid", "en": "raid consumable" } },
+        { "name": "Flask of Supreme Power", "expect": "up", "why": { "it": "consumabile da raid", "en": "raid consumable" } },
+        { "name": "Flask of Distilled Wisdom", "expect": "up", "why": { "it": "consumabile da raid", "en": "raid consumable" } },
+        { "name": "Black Lotus", "expect": "up", "why": { "it": "reagente delle fiaschette", "en": "flask reagent" } },
+        { "name": "Dreamfoil", "expect": "up", "why": { "it": "reagente di pozioni da raid", "en": "raid potion reagent" } },
+        { "name": "Living Essence", "expect": "up", "why": { "it": "reagente di creazioni da raid", "en": "raid crafting reagent" } },
+        { "name": "Heavy Thorium Bar", "expect": "up", "why": { "it": "munizioni da raid (8 barre ogni 200) e tier creato", "en": "raid ammo (8 bars per 200) and the crafted tier" } },
+        { "name": "Mooncloth", "expect": "up", "why": { "it": "tier creato", "en": "crafted tier" } },
+        { "name": "Rune Thread", "expect": "up", "why": { "it": "tier creato", "en": "crafted tier" } },
+        { "name": "Arcanite Bar", "expect": "down", "why": { "it": "sceso prima dell'apertura; il tier creato lo richiederà più avanti", "en": "fell before the opening; the crafted tier will need it later" } },
+        { "name": "Cured Rugged Hide", "expect": "down", "why": { "it": "sceso prima dell'apertura; il tier creato lo richiederà più avanti", "en": "fell before the opening; the crafted tier will need it later" } },
+        { "name": "Death Lotus", "expect": "down", "why": { "it": "nuova erba, offerta in crescita; serve alle fiaschette \"Natural\" di Hyjal", "en": "new herb, supply growing; needed by Hyjal's \"Natural\" flasks" } }
+      ]
+    },
+    {
+      "id": "darkmoon-2026-12",
+      "kind": "faire",
+      "at": "2026-12-07T00:00:00Z",
+      "ends": "2026-12-13T23:59:00Z",
+      "announced": false,
+      "source": "community guides (one source for these dates)",
+      "title": {
+        "it": "Fiera di Lunacupa a Mulgore",
+        "en": "Darkmoon Faire in Mulgore"
+      },
+      "detail": {
+        "it": "Una settimana. Le carte dei mazzi di Lunacupa si muovono intorno alla Fiera: una carta è salita del 143 % nella settimana prima di questa tappa (misurato su un mercato americano).",
+        "en": "One week. Darkmoon deck cards move around the Faire: one card rose 143 % in the week before this stop (measured on a US market)."
+      },
+      "watch": [
+        { "name": "Ace of Elementals", "expect": "up", "why": { "it": "carta di un mazzo di Lunacupa", "en": "Darkmoon deck card" } }
+      ]
+    },
+    {
+      "id": "winter-veil-2026",
+      "kind": "holiday",
+      "at": "2026-12-15T06:00:00Z",
+      "ends": "2027-01-02T06:00:00Z",
+      "announced": false,
+      "source": "the game's own calendar, as read by community sites",
+      "title": {
+        "it": "Festa del Velo d'Inverno",
+        "en": "Feast of Winter Veil"
+      },
+      "detail": {
+        "it": "A Forgiardente e Orgrimmar, dal 15 dicembre (ore 6 del server) al 2 gennaio. Coincide con le settimane 2–4 dei raid: di solito in questi giorni si gioca meno. Che cosa muova sul mercato di Forever non è ancora noto.",
+        "en": "In Ironforge and Orgrimmar, from 15 December (06:00 server time) to 2 January. It overlaps raid weeks 2–4: play time usually dips over these days. What it moves on Forever's market is not known yet."
+      },
+      "watch": []
+    }
+  ]
+}

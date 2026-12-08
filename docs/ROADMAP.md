@@ -52,6 +52,7 @@ What Azeroth Capital already does, and what is coming.
 - [ ] **Profit on every recipe** in the profession window, and a profession leveling path that knows your skill, your stock and the book.
 - [ ] **Production accounting**: reagent costs assigned to the batches you craft, the real profit per recipe, and what was planned against what was made.
 - [x] **Event calendar**: raid openings and weekly resets, the items they move, and their measured effect on your auction house.
+- [x] **A calendar that updates itself**: events are a data file the app refreshes daily, with each region's weekly reset and dates Blizzard did not announce marked as such.
 - [ ] **Event stock plan**: how many consumables to prepare before an event, from the effect measured at the previous one.
 - [ ] **Volume alerts**: supply crashes, buying waves.
 - [ ] **Complete recipe catalogue** with where each recipe comes from and its trainer cost, and how many crafts it takes to pay back learning it.

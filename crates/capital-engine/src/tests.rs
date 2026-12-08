@@ -572,6 +572,83 @@ fn calendar_lists_the_raid_opening_and_the_reset() {
 }
 
 #[test]
+fn calendar_is_replaced_by_a_newer_download_only() {
+    let url = crate::events::CALENDAR_URL;
+    let file = |updated: &str, region: &str| {
+        format!(
+            r#"{{"version":1,"updated":"{updated}","events":[
+            {{"id":"tier-2","kind":"raid","at":"2026-12-20T23:00:00Z","regions":[{region}],"announced":false,"source":"a datamined date","title":{{"it":"Secondo tier","en":"Second tier"}},"detail":{{"it":"D","en":"D"}}}}]}}"#
+        )
+    };
+    let monday = 1_796_644_800;
+    // An older file than the built-in one changes nothing.
+    let mock = Arc::new(MockClient::new());
+    mock.route(url, 200, file("2026-01-01", ""));
+    let e = engine_with(mock.clone());
+    e.seed_demo(NOW).unwrap();
+    let market = e.active_market().unwrap();
+    assert_eq!(e.refresh_calendar(monday, false).unwrap(), 1);
+    assert!(e.upcoming_events(&market, monday).unwrap().iter().any(|x| x.id == "raids-2026-12"), "the built-in calendar stays");
+    assert_eq!(e.refresh_calendar(monday + 3_600, false).unwrap(), 0, "once a day");
+    assert_eq!(mock.requests.lock().unwrap().len(), 1);
+
+    // A newer one replaces it, with what it says about each event.
+    let mock = Arc::new(MockClient::new());
+    mock.route(url, 200, file("2030-01-01", ""));
+    let e = engine_with(mock);
+    e.seed_demo(NOW).unwrap();
+    e.refresh_calendar(monday, false).unwrap();
+    let events = e.upcoming_events(&market, monday).unwrap();
+    let tier = events.iter().find(|x| x.id == "tier-2").expect("the downloaded event");
+    assert!(!tier.announced && tier.source == "a datamined date" && tier.kind == "raid");
+    assert!(events.iter().all(|x| x.id != "raids-2026-12"), "the downloaded calendar is the whole calendar");
+
+    // An event of another region is not listed here (the demo market is EU).
+    let mock = Arc::new(MockClient::new());
+    mock.route(url, 200, file("2030-01-01", r#""us""#));
+    let e = engine_with(mock);
+    e.seed_demo(NOW).unwrap();
+    e.refresh_calendar(monday, false).unwrap();
+    assert!(e.upcoming_events(&market, monday).unwrap().iter().all(|x| x.id != "tier-2"));
+
+    // Something that is not a calendar is refused and changes nothing.
+    let mock = Arc::new(MockClient::new());
+    mock.route(url, 200, "<html>");
+    let e = engine_with(mock);
+    e.seed_demo(NOW).unwrap();
+    assert!(e.refresh_calendar(monday, false).is_err());
+    assert!(e.upcoming_events(&market, monday).unwrap().iter().any(|x| x.id == "raids-2026-12"));
+    // And so is a server that is down.
+    let e = engine_with(Arc::new(MockClient::new()));
+    assert!(e.refresh_calendar(monday, false).is_err());
+    assert_eq!(e.calendar().updated, crate::events::Calendar::built_in().updated);
+}
+
+#[test]
+fn calendar_marks_what_blizzard_did_not_announce_and_words_the_reset() {
+    let e = engine_with(Arc::new(MockClient::new()));
+    e.seed_demo(NOW).unwrap();
+    let market = e.active_market().unwrap();
+    let monday = 1_796_644_800;
+    let events = e.upcoming_events(&market, monday).unwrap();
+    let veil = events.iter().find(|x| x.kind == "holiday").expect("Winter Veil");
+    assert!(!veil.announced && !veil.source.is_empty() && veil.ends_at.is_some());
+    assert!(events.iter().find(|x| x.kind == "raid").unwrap().announced);
+    // The faire that started the same day is still listed while it lasts.
+    assert!(events.iter().any(|x| x.kind == "faire"));
+    // Monday before the opening: the next EU reset (Wednesday 04:00 UTC)
+    // comes before the raids open, so it is not "the first since".
+    let reset = events.iter().find(|x| x.kind == "reset").unwrap();
+    assert!(reset.detail.contains("Wednesdays at 04:00 UTC") && !reset.detail.contains("first since"), "{}", reset.detail);
+    // Thursday after the opening: the next one is.
+    let thursday = monday + 3 * 86_400;
+    let events = e.upcoming_events(&market, thursday).unwrap();
+    let reset = events.iter().find(|x| x.kind == "reset").unwrap();
+    assert!(reset.detail.starts_with("The first since the raids opened."), "{}", reset.detail);
+    assert_eq!(reset.starts_at, 1_797_393_600, "Wednesday 2026-12-16 04:00 UTC");
+}
+
+#[test]
 fn event_notes_only_for_items_on_sale() {
     let e = engine_with(Arc::new(MockClient::new()));
     e.seed_demo(NOW).unwrap();

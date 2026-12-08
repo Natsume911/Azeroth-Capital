@@ -35,6 +35,9 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     "kr.api.blizzard.com",
     "tw.api.blizzard.com",
     "umbralmarket.com",
+    // The event calendar file of this project (a GET of a public file;
+    // nothing about the player is sent).
+    "raw.githubusercontent.com",
     // Notifications the player sets up (webhook URLs stay in the keychain).
     "discord.com",
     "ntfy.sh",
@@ -133,5 +136,7 @@ mod tests {
         assert!(check_url("https://ntfy.sh\\@evil.test/").is_err());
         assert!(check_url("http://ntfy.sh/").is_err(), "HTTPS only");
         assert!(check_url("https://evil.test/?u=https://umbralmarket.com").is_err());
+        assert!(check_url("https://raw.githubusercontent.com/Natsume911/Azeroth-Capital/main/crates/capital-engine/data/events.json").is_ok());
+        assert!(check_url("https://github.com/").is_err() && check_url("https://gist.githubusercontent.com/").is_err());
     }
 }

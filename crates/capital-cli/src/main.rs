@@ -171,6 +171,13 @@ fn sync_round(engine: &Engine, game: &std::path::Path, market: &MarketKey, last_
             Ok(_) => {}
             Err(err) => println!("[{}] prices not updated: {err}", stamp()),
         }
+        // The event calendar, once a day; without it the one in use stays.
+        if let Ok(n) = engine.refresh_calendar(t, false) {
+            if n > 0 {
+                println!("[{}] calendar: {n} events", stamp());
+                export = true;
+            }
+        }
     }
     if export {
         let mut zones: Vec<String> = engine.map_points().map_err(e)?.into_iter().map(|p| p.zone).collect();
@@ -253,6 +260,12 @@ fn run(cli: Cli) -> Result<(), String> {
             }
             if catalogue {
                 println!("Recipes: {}", engine.refresh_recipes(t, force).map_err(e)?);
+                // A calendar that cannot be fetched leaves the one in use.
+                match engine.refresh_calendar(t, force) {
+                    Ok(0) => {}
+                    Ok(n) => println!("Calendar: {n} events."),
+                    Err(err) => eprintln!("Calendar not updated: {err}"),
+                }
                 println!("History points: {}", engine.backfill_history(&market, t, force).map_err(e)?);
             }
         }

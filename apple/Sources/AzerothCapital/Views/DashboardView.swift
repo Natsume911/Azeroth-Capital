@@ -19,7 +19,7 @@ struct DashboardView: View {
                 VStack(alignment: .leading, spacing: Theme.gap) {
                     if !setupDismissed, !model.demoMode, !setupDone(d) { setupPanel(d) }
                     kpis(d)
-                    if events.contains(where: { $0.kind == "raid" }) { eventsPanel }
+                    if events.contains(where: { $0.kind != "reset" }) { eventsPanel }
                     if wealth.count >= 2 { wealthPanel }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 380), spacing: Theme.gap, alignment: .top)], alignment: .leading, spacing: Theme.gap) {
                         alerts(d)
@@ -68,7 +68,7 @@ struct DashboardView: View {
                 ForEach(events, id: \.id) { e in
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(alignment: .firstTextBaseline) {
-                            Image(systemName: e.kind == "raid" ? "flag.2.crossed.fill" : "arrow.clockwise").foregroundStyle(Color.gold)
+                            Image(systemName: Self.eventIcon(e.kind)).foregroundStyle(Color.gold)
                             Text(e.title).font(.callout.weight(.semibold))
                             Spacer()
                             Text(Self.countdown(e.startsAt)).font(.callout.monospacedDigit()).foregroundStyle(Color.gold)
@@ -76,6 +76,15 @@ struct DashboardView: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Text(e.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        if let end = e.endsAt {
+                            Text(L("Fino al ", "Until ") + Date(timeIntervalSince1970: TimeInterval(end)).formatted(date: .abbreviated, time: .omitted) + ".")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        // A date Blizzard did not announce is said to be one.
+                        if !e.announced {
+                            Text(L("Non annunciato da Blizzard. La data viene da: ", "Not announced by Blizzard. The date comes from: ") + e.source + ".")
+                                .font(.caption2).foregroundStyle(Color.caution).fixedSize(horizontal: false, vertical: true)
+                        }
                         if let m = Self.measured(e) {
                             Text(m).font(.caption.weight(.medium)).fixedSize(horizontal: false, vertical: true)
                         }
@@ -140,6 +149,17 @@ struct DashboardView: View {
     }
 
     /// `in 2 d 5 h`, `in 3 h`, `started 2 d ago`.
+    /// The symbol of each kind of event.
+    static func eventIcon(_ kind: String) -> String {
+        switch kind {
+        case "raid": return "flag.2.crossed.fill"
+        case "holiday": return "gift.fill"
+        case "faire": return "ticket.fill"
+        case "patch": return "wrench.and.screwdriver.fill"
+        default: return "arrow.clockwise"
+        }
+    }
+
     static func countdown(_ at: Int64) -> String {
         let left = at - Int64(Date().timeIntervalSince1970)
         if left <= -86_400 { return L("iniziato da \(-left / 86_400) g", "started \(-left / 86_400) d ago") }

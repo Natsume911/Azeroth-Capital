@@ -448,10 +448,11 @@ impl Engine {
             .upcoming_events(market, now)
             .unwrap_or_default()
             .into_iter()
-            .filter(|e| e.kind == "raid" && e.starts_at > now - 2 * 86_400)
+            .filter(|e| e.kind != "reset" && e.ends_at.unwrap_or(e.starts_at) > now - 2 * 86_400)
             .map(|e| EventLine {
                 at: e.starts_at,
-                title: e.title,
+                // A date Blizzard did not announce is said to be one.
+                title: if e.announced { e.title } else { format!("{} ({})", e.title, crate::analysis::tr(&settings, "non annunciato da Blizzard", "not announced by Blizzard")) },
                 items: e
                     .items
                     .iter()
