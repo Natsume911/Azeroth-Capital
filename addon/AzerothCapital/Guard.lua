@@ -237,11 +237,13 @@ local HOURS = { 2, 8, 24 }
 -- its prices are for this house. Prices of another house are no reference.
 local function valueHere(itemID)
 	local min, market, sold = ns.GetPrice(itemID)
-	if ns.PriceFromScan and ns.PriceFromScan(itemID) then
+	local source = ns.PriceSource and ns.PriceSource(itemID)
+	if source == "scan" then
 		local s = ns.Scan.Last()
 		if s and s.market == ns.Scan.Market() then return market or min, sold, "scan" end
 		return nil, sold, nil
 	end
+	if source == "auctionator" then return market or min, sold, "auctionator" end
 	if (market or min) and ns.Queue and ns.Queue.HouseMatches and not ns.Queue.HouseMatches() then return nil, sold, nil end
 	return market or min, sold, (market or min) and "app" or nil
 end
@@ -296,6 +298,7 @@ function G.SourceText(source)
 		if age and age >= 1 then return string.format(T("confronto con i prezzi dell'app di %d h fa", "compared with the app's prices of %d h ago"), math.floor(age)) end
 		return T("confronto con i prezzi dell'app", "compared with the app's prices")
 	end
+	if source == "auctionator" then return T("confronto con i prezzi di Auctionator", "compared with Auctionator's prices") end
 	if source == "variant" then return T("oggetto con variante: le altre varianti non fanno testo", "an item with a variant: other variants are no reference") end
 	return T("nessun prezzo di confronto: cerca l'oggetto o fai /ac scan", "no price to compare with: search the item or /ac scan")
 end

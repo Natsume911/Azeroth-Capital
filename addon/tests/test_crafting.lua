@@ -157,6 +157,70 @@ local key = mock.widget()
 key.OnClick = function() ns.NextAction() end
 key:Click()
 check(#mock.crafted == 1 and mock.crafted[1][1] == 2330 and mock.crafted[1][2] == 3, "the Next step key crafts the plan's batch from either tab")
+for _ = 1, 3 do mock.fire("TRADE_SKILL_ITEM_CRAFTED_RESULT") end
+
+-- --------------------------------------- what a skill point costs
+do
+	local info, base = C_TradeSkillUI.GetRecipeInfo, C_TradeSkillUI.GetBaseProfessionInfo
+	check(#C.Leveling() == 0 and C.Difficulty(2330) == nil, "a client that does not tell the recipes' colour: no leveling list")
+	Enum.TradeskillRelativeDifficulty = { Optimal = 0, Medium = 1, Easy = 2, Trivial = 3 }
+	local colour = { [2330] = { 1, 1 }, [3170] = { 0, 1 } } -- the potion yellow, the elixir orange
+	C_TradeSkillUI.GetRecipeInfo = function(id)
+		local r, c = info(id), colour[id]
+		if r and c then r.relativeDifficulty, r.numSkillUps = c[1], c[2] end
+		return r
+	end
+	C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionName = "Alchemy", skillLevel = 135, maxSkillLevel = 150 } end
+	-- The elixir does not sell (the app says so): only the merchant counts for it.
+	AzerothCapitalAppData.prices[2454] = { 150, 160, 0 }
+
+	check(C.Difficulty(2330) == 1 and C.Difficulty(3170) == 0, "the recipe's colour as the game tells it")
+	local level = C.Leveling()
+	check(#level == 2 and level[1].spell == 2330 and level[2].spell == 3170, "the cheapest point first")
+	local potion, elixir = level[1], level[2]
+	-- Potion: reagents 164, nets 285 at auction, yellow (3 points in 4 crafts).
+	check(potion.point.chance == 0.75 and potion.point.sells and math.abs(potion.point.sold - (164 - 285) / 0.75) < 1e-9 and potion.point.best < 0, "a product that sells pays for the point")
+	check(math.abs(potion.point.sure - 164 / 0.75) < 1e-9, "and what it costs for sure, the product to a merchant")
+	-- Elixir: two herbs at 32, orange (a point a craft), no sales.
+	check(elixir.point.chance == 1 and not elixir.point.sells and elixir.point.best == 64 and elixir.point.sold == 64 - 142, "without sales the sure figure counts")
+
+	cp.tabs.level:Click()
+	check(C.view == "level" and not cp.tabs.level:IsEnabled(), "the Level up tab")
+	check(has(cp.rows[1].left:GetText(), "Minor Healing Potion") and has(cp.rows[1].left:GetText(), "|cffffff00"), "a yellow recipe in yellow")
+	check(has(cp.rows[1].right:GetText(), "in guadagno"), "leveling at a profit says so")
+	check(has(cp.rows[2].left:GetText(), "|cffff8040") and has(cp.rows[2].right:GetText(), "64c/punto"), "an orange recipe and the cost of its point")
+	check(has(cp.status:GetText(), "Abilità 135 di 150. Il punto più economico adesso: Minor Healing Potion."), "the skill and the cheapest point: " .. tostring(cp.status:GetText()))
+	local lines = table.concat(C.ExplainPoint(elixir), "\n")
+	check(has(lines, "arancione: un punto a ogni craft") and has(lines, "Reagenti per un craft: 64c") and has(lines, "al mercante: 64c a punto"), "the sum behind the point")
+	check(has(lines, "sale in guadagno") and has(lines, "non so se si vende"), "the auction figure, and that it is not counted without sales data")
+	check(has(table.concat(C.ExplainPoint(potion), "\n"), "gialla: circa 3 punti ogni 4 craft (stima)"), "a yellow recipe's chance is said to be an estimate")
+	-- Pick and craft one, as in the Profit tab.
+	counts[2449] = 2
+	mock.crafted = {}
+	cp.rows[2]:Click()
+	check(C.recipe == 3170 and cp.craft:GetText() == "Crea 1 (1 pronti)", "a recipe picked to level with")
+	cp.craft:Click()
+	check(#mock.crafted == 1 and mock.crafted[1][1] == 3170 and mock.crafted[1][2] == 1, "one craft per click")
+	mock.fire("TRADE_SKILL_ITEM_CRAFTED_RESULT")
+
+	-- Grey recipes and those that give no point are left out.
+	colour[2330] = { 3, 0 }
+	level = C.Leveling()
+	check(#level == 1 and level[1].spell == 3170, "a grey recipe gives nothing")
+	colour[3170] = { 2, 0 }
+	check(#C.Leveling() == 0, "nor one the game says gives no point")
+	C.status = ""
+	C.Refresh()
+	check(has(cp.status:GetText(), "Nessuna ricetta che dia punti"), "nothing left to level with: it says what to do")
+	-- At the cap.
+	colour[3170] = { 0, 1 }
+	C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionName = "Alchemy", skillLevel = 150, maxSkillLevel = 150 } end
+	C.Refresh()
+	check(has(cp.status:GetText(), "Abilità 150 di 150: sei al massimo"), "at the cap it sends you to the trainer")
+	C_TradeSkillUI.GetRecipeInfo, C_TradeSkillUI.GetBaseProfessionInfo = info, base
+	AzerothCapitalAppData.prices[2454] = { 150, 160, 120 }
+	cp.tabs.recipes:Click()
+end
 mock.fire("TRADE_SKILL_CLOSE")
 
 -- Turned off, it stays hidden.

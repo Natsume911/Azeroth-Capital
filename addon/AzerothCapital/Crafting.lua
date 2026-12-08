@@ -3,9 +3,11 @@
 --
 --   Plan     the crafts of the app's production plan for the open
 --            profession and how many the bags allow; a click starts a batch.
---   Recipes  every recipe you know of this profession with its profit per
+--   Profit   every recipe you know of this profession with its profit per
 --            craft at today's prices (your scan's or the app's), worked out
 --            in game: it needs no desktop app. A click crafts one.
+--   Level up the recipes that still give skill, by what one skill point
+--            costs at today's prices, the cheapest first.
 --
 -- Each click starts one cast; nothing runs on its own.
 
@@ -111,6 +113,25 @@ local function itemName(id)
 	return ns.Plain(name or ("#" .. tostring(id)))
 end
 
+-- How likely a craft is to give a skill point, by the recipe's colour in
+-- the game's list: orange always does; yellow and green are the middle of
+-- their ranges (the game does not say where in the range a recipe stands).
+local CHANCE = { [0] = 1, [1] = 0.75, [2] = 0.25 }
+
+-- The recipe's colour as a rank (0 orange, 1 yellow, 2 green, 3 grey) and
+-- the skill points one craft can give, when the game tells.
+function C.Difficulty(spell)
+	local T = C_TradeSkillUI
+	local info = T and T.GetRecipeInfo and T.GetRecipeInfo(spell)
+	if type(info) ~= "table" or info.relativeDifficulty == nil then return nil end
+	local d, E = info.relativeDifficulty, Enum and Enum.TradeskillRelativeDifficulty
+	local rank = tonumber(d)
+	if E then
+		if d == E.Optimal then rank = 0 elseif d == E.Medium then rank = 1 elseif d == E.Easy then rank = 2 elseif d == E.Trivial then rank = 3 end
+	end
+	return rank, tonumber(info.numSkillUps)
+end
+
 -- One craft of a recipe at today's prices: what the product nets after the
 -- house's cut, what the reagents cost (a merchant's price for what
 -- merchants sell, else today's value at the auction house), and the profit.
@@ -136,15 +157,57 @@ function C.Value(spell)
 		-- a merchant bring nothing back).
 		if not vendor and rAsk then resale = resale + math.floor(rAsk * (1 - cut)) * qty end
 	end
+	local reagentsPriced = #v.missing == 0 or (#v.missing == 1 and not ask)
+	if reagentsPriced then v.cost = math.floor(cost + 0.5) end
 	if #v.missing == 0 then
-		v.cost = math.floor(cost + 0.5)
 		v.profit = math.floor(v.net - cost + 0.5)
 		v.margin = cost > 0 and v.profit / cost or nil
 		-- Selling the reagents as they are would bring more than the product.
 		v.sellReagents = resale > v.net
 	end
 	v.craftable = C.Craftable(spell) or 0
+	-- What one skill point costs with this recipe: the reagents, less what
+	-- the product brings back, over the points a craft is expected to give.
+	local rank, ups = C.Difficulty(spell)
+	v.rank = rank
+	local chance = rank and CHANCE[rank]
+	if chance and v.cost and (ups == nil or ups > 0) then
+		local points = chance * math.max(1, ups or 1)
+		local merchant = (G.VendorPrice(s.out) or 0) * yield
+		local sells = v.sold ~= nil and v.sold >= 1
+		v.point = {
+			chance = chance, ups = math.max(1, ups or 1), sells = sells,
+			-- The product handed to a merchant: what the point costs for sure.
+			sure = (v.cost - merchant) / points,
+			-- The product sold at auction at today's price.
+			sold = v.net and (v.cost - v.net) / points or nil,
+		}
+		-- The auction figure counts only when the app knows the product sells.
+		v.point.best = (sells and v.point.sold) or v.point.sure
+	end
 	return v
+end
+
+-- The recipes of the open profession that still give skill, by the cost
+-- of one point, the cheapest first.
+function C.Leveling()
+	local out = {}
+	for _, v in ipairs(C.Recipes()) do
+		if v.point then out[#out + 1] = v end
+	end
+	table.sort(out, function(a, b)
+		if a.point.best ~= b.point.best then return a.point.best < b.point.best end
+		return a.name < b.name
+	end)
+	return out
+end
+
+-- The open profession's skill: level, most it can reach now.
+function C.Skill()
+	local T = C_TradeSkillUI
+	local info = T and T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
+	if type(info) ~= "table" or not tonumber(info.skillLevel) then return nil end
+	return tonumber(info.skillLevel), tonumber(info.maxSkillLevel)
 end
 
 -- Every recipe of the open profession this character knows, the most
@@ -180,10 +243,13 @@ function C.PriceSource()
 		if age and age >= 1 then return string.format(ns.T("Prezzi dell'app di %d h fa.", "The app's prices of %d h ago."), math.floor(age)) end
 		return ns.T("Prezzi dell'app.", "The app's prices.")
 	end
+	if Auctionator and ns.Auctionator and ns.Auctionator.Price and type(Auctionator.API) == "table" then
+		return ns.T("Prezzi: quelli di Auctionator. Una scansione all'asta li aggiorna tutti.", "Prices: Auctionator's. A scan at the auction house refreshes them all.")
+	end
 	return ns.T("Nessun prezzo: apri la casa d'aste (la scansione parte da sola) o usa l'app.", "No prices: open the auction house (the scan starts by itself) or use the app.")
 end
 
-C.view = "plan"    -- "plan" or "recipes"
+C.view = "plan"    -- "plan", "recipes" or "level"
 C.offset = 0       -- first recipe shown (the list scrolls)
 C.recipe = nil     -- recipe picked in the Recipes list
 C.selected = 1
@@ -262,6 +328,74 @@ function C.Explain(v)
 	return lines
 end
 
+local RANK_COLOR = { [0] = "|cffff8040", [1] = "|cffffff00", [2] = "|cff40bf40" }
+
+local function pointText(v)
+	local cost = v.point.best
+	local text = cost <= 0 and ("|cff66db80" .. ns.T("in guadagno", "at a profit") .. "|r") or (ns.Money(math.floor(cost + 0.5)) .. ns.T("/punto", "/point"))
+	if v.craftable > 0 then text = text .. string.format(" |cff9e9e9e· %d|r", v.craftable) end
+	return text
+end
+
+-- The sum behind the cost of a point, for the tooltip of its row.
+function C.ExplainPoint(v)
+	local p, lines = v.point, {}
+	local colour = ({ [0] = ns.T("arancione: un punto a ogni craft", "orange: a point at every craft"), [1] = ns.T("gialla: circa 3 punti ogni 4 craft (stima)", "yellow: about 3 points in 4 crafts (estimate)"), [2] = ns.T("verde: circa 1 punto ogni 4 craft (stima)", "green: about 1 point in 4 crafts (estimate)") })[v.rank]
+	lines[#lines + 1] = ns.T("Ricetta ", "Recipe ") .. colour .. (p.ups > 1 and string.format(ns.T(", fino a %d punti", ", up to %d points"), p.ups) or "") .. "."
+	lines[#lines + 1] = string.format(ns.T("Reagenti per un craft: %s.", "Reagents for one craft: %s."), ns.Money(v.cost))
+	lines[#lines + 1] = string.format(ns.T("Col prodotto dato al mercante: %s a punto.", "With the product given to a merchant: %s a point."), ns.Money(math.max(0, math.floor(p.sure + 0.5))))
+	if p.sold then
+		local at = p.sold <= 0 and ns.T("sale in guadagno", "levels at a profit") or (ns.Money(math.floor(p.sold + 0.5)) .. ns.T(" a punto", " a point"))
+		lines[#lines + 1] = string.format(ns.T("Col prodotto venduto all'asta a %s: %s%s", "With the product sold at auction at %s: %s%s"), ns.Money(v.ask), at,
+			p.sells and "." or ns.T(" (non so se si vende: conta il mercante).", " (no sales data: the merchant figure counts)."))
+	end
+	return lines
+end
+
+local function refreshLevel(f)
+	local recipes = C.Leveling()
+	C.shown = recipes
+	C.offset = math.max(0, math.min(C.offset, math.max(0, #recipes - ROWS)))
+	local picked
+	for r = 1, ROWS do
+		local row, v = f.rows[r], recipes[C.offset + r]
+		row.value = v
+		if v then
+			row.left:SetText((RANK_COLOR[v.rank] or "") .. v.name .. "|r")
+			row.right:SetText(pointText(v))
+			row.left:SetTextColor(0.85, 0.85, 0.85)
+			if v.spell == C.recipe then picked = v end
+			row:Show()
+		else
+			row:Hide()
+		end
+	end
+	if not picked then
+		for _, v in ipairs(recipes) do if v.spell == C.recipe then picked = v end end
+	end
+	if picked then
+		f.craft:SetText(picked.craftable > 0 and string.format(ns.T("Crea 1 (%d pronti)", "Craft 1 (%d ready)"), picked.craftable) or ns.T("Mancano reagenti", "Missing reagents"))
+		if picked.craftable > 0 and not C.pending then f.craft:Enable() else f.craft:Disable() end
+	else
+		f.craft:SetText(ns.T("Scegli una ricetta", "Pick a recipe"))
+		f.craft:Disable()
+	end
+	local skill, max = C.Skill()
+	local status
+	if C.status ~= "" then
+		status = C.status
+	elseif skill and max and skill >= max then
+		status = string.format(ns.T("Abilità %d di %d: sei al massimo, passa dall'istruttore.", "Skill %d of %d: at the cap, visit the trainer."), skill, max)
+	elseif #recipes == 0 then
+		status = ns.T("Nessuna ricetta che dia punti con un prezzo noto: impara ricette nuove dall'istruttore, o fai una scansione all'asta.", "No recipe that gives skill with a known price: learn new recipes at the trainer, or scan the auction house.")
+	else
+		local best = recipes[1]
+		status = (skill and max and string.format(ns.T("Abilità %d di %d. ", "Skill %d of %d. "), skill, max) or "")
+			.. string.format(ns.T("Il punto più economico adesso: %s.", "The cheapest point right now: %s."), best.name)
+	end
+	f.status:SetText(status)
+end
+
 local function refreshRecipes(f)
 	local recipes = C.Recipes()
 	C.shown = recipes
@@ -308,6 +442,7 @@ local function refresh()
 		if view == C.view then tab:Disable() else tab:Enable() end
 	end
 	if C.view == "recipes" then return refreshRecipes(f) end
+	if C.view == "level" then return refreshLevel(f) end
 	local entries = C.Entries()
 	if C.selected > #entries then C.selected = math.max(1, #entries) end
 	-- Until a row is picked, the selection moves to the first craft the bags
@@ -359,18 +494,19 @@ function C.Build()
 	title:SetPoint("TOP", f, "TOP", 0, -6)
 	title:SetText("Azeroth Capital")
 	f.tabs = {}
-	for i, view in ipairs({ "plan", "recipes" }) do
+	local labels = { plan = ns.T("Piano", "Plan"), recipes = ns.T("Profitto", "Profit"), level = ns.T("Per salire", "Level up") }
+	for i, view in ipairs({ "plan", "recipes", "level" }) do
 		local tab = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-		tab:SetSize(154, 20)
-		tab:SetPoint("TOPLEFT", f, "TOPLEFT", 14 + (i - 1) * 158, -30)
-		tab:SetText(view == "plan" and ns.T("Piano", "Plan") or ns.T("Ricette e profitto", "Recipes and profit"))
+		tab:SetSize(102, 20)
+		tab:SetPoint("TOPLEFT", f, "TOPLEFT", 14 + (i - 1) * 105, -30)
+		tab:SetText(labels[view])
 		tab:SetScript("OnClick", function() C.SetView(view) end)
 		f.tabs[view] = tab
 	end
 	-- The Recipes list scrolls with the mouse wheel.
 	if f.EnableMouseWheel then f:EnableMouseWheel(true) end
 	f:SetScript("OnMouseWheel", function(_, delta)
-		if C.view ~= "recipes" then return end
+		if C.view == "plan" then return end
 		C.offset = math.max(0, C.offset - (tonumber(delta) or 0) * 3)
 		C.Refresh()
 	end)
@@ -392,7 +528,7 @@ function C.Build()
 		row.right:SetJustifyH("RIGHT")
 		row.right:SetWordWrap(false)
 		row:SetScript("OnClick", function()
-			if C.view == "recipes" then
+			if C.view ~= "plan" then
 				local v = row.value
 				if v then
 					C.recipe, C.status = v.spell, ""
@@ -409,7 +545,7 @@ function C.Build()
 			if not (v and GameTooltip) then return end
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			GameTooltip:AddLine(v.name, 0.85, 0.72, 0.4)
-			for _, line in ipairs(C.Explain(v)) do GameTooltip:AddLine(line, 1, 1, 1, true) end
+			for _, line in ipairs((C.view == "level" and v.point) and C.ExplainPoint(v) or C.Explain(v)) do GameTooltip:AddLine(line, 1, 1, 1, true) end
 			GameTooltip:Show()
 		end)
 		row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -423,7 +559,7 @@ function C.Build()
 	f.craft:SetSize(312, 28)
 	f.craft:SetPoint("BOTTOM", f, "BOTTOM", 0, 14)
 	f.craft:SetScript("OnClick", function()
-		if C.view == "recipes" then ns.Safe(C.CraftRecipe) else ns.Safe(C.CraftSelected) end
+		if C.view == "plan" then ns.Safe(C.CraftSelected) else ns.Safe(C.CraftRecipe) end
 		refresh()
 	end)
 	C.frame = f
@@ -431,7 +567,7 @@ function C.Build()
 end
 
 function C.SetView(view)
-	C.view, C.status = view == "recipes" and "recipes" or "plan", ""
+	C.view, C.status, C.offset = (view == "recipes" or view == "level") and view or "plan", "", 0
 	refresh()
 end
 

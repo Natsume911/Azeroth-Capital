@@ -25,8 +25,23 @@ function ns.GetPrice(itemID)
 		local min, market = ns.Scan.Price(itemID)
 		if min then return min, market, sold end
 	end
-	if type(p) ~= "table" then return nil end
+	if type(p) ~= "table" then
+		-- Neither a scan nor the app: what Auctionator knows, if it is there.
+		local price = ns.Auctionator and ns.Auctionator.Price and ns.Auctionator.Price(itemID)
+		if price then return price, price, nil end
+		return nil
+	end
 	return p[1], p[2], sold
+end
+
+-- Where the prices of an item come from: "scan" (the player's own),
+-- "app", "auctionator", or nil when there are none.
+function ns.PriceSource(itemID)
+	if ns.Scan and ns.Scan.Price(itemID) then return "scan" end
+	local d = appData()
+	if d and itemID and type(d.prices[itemID]) == "table" then return "app" end
+	if ns.Auctionator and ns.Auctionator.Price and ns.Auctionator.Price(itemID) then return "auctionator" end
+	return nil
 end
 
 -- Whether the prices shown come from the player's own scan.
@@ -129,9 +144,12 @@ local function addLines(tooltip, itemID, link)
 	if link and ns.Fit then gain, changes, role = ns.Fit(link) end
 	if not min and not gain and not (ns.EventFor and ns.EventFor(itemID)) then return end
 	local d = appData() or {}
-	local scanned = ns.PriceFromScan(itemID)
+	local source = ns.PriceSource(itemID)
+	local scanned = source == "scan"
+	local age = scanned and ns.Scan.AgeText() or ageText(d.generated)
+	if source == "auctionator" then age = ns.Auctionator.AgeText(select(2, ns.Auctionator.Price(itemID))) end
 	tooltip:AddLine(" ")
-	tooltip:AddDoubleLine("|cffd9b866Azeroth Capital|r", "|cff888888" .. (scanned and ns.Scan.AgeText() or ageText(d.generated)) .. "|r")
+	tooltip:AddDoubleLine("|cffd9b866Azeroth Capital|r", "|cff888888" .. age .. "|r")
 	if gain then fitLines(tooltip, gain, changes or {}, role) end
 	planLines(tooltip, itemID)
 	-- A coming event that moves this item.
@@ -148,8 +166,17 @@ local function addLines(tooltip, itemID, link)
 		if sold then
 			tooltip:AddDoubleLine(ns.T("Venduti al giorno", "Sold per day"), string.format("%.1f", sold), 1, 1, 1, 1, 1, 1)
 		end
+		-- A merchant pays at once what the auction house would net at best.
+		if ns.Guard then
+			local vendor, net = ns.Guard.VendorPrice(itemID), math.floor(min * (1 - ns.Guard.Cut()))
+			if vendor and vendor >= net then
+				tooltip:AddDoubleLine(ns.T("Rende di più al mercante", "A merchant pays more"), money(vendor) .. "  |cff888888" .. ns.T("all'asta ", "at auction ") .. money(net) .. ns.T(" netti", " net") .. "|r", 1, 0.76, 0.3, 1, 1, 1)
+			end
+		end
 		if scanned then
 			tooltip:AddLine("|cff666666" .. ns.T("Dati: la tua scansione in gioco", "Data: your in-game scan") .. "|r")
+		elseif source == "auctionator" then
+			tooltip:AddLine("|cff666666" .. ns.T("Dati: i prezzi di Auctionator", "Data: Auctionator's prices") .. "|r")
 		elseif d.attribution and d.attribution ~= "" then
 			tooltip:AddLine("|cff666666" .. d.attribution .. "|r")
 		end

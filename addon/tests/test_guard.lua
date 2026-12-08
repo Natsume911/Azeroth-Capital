@@ -293,6 +293,48 @@ do
 	mock.fire("AUCTION_HOUSE_CLOSED")
 end
 
+-- --------------------------- Auctionator's prices, with nothing else
+do
+	local saved = AzerothCapitalAppData
+	AzerothCapitalAppData = nil
+	AzerothCapitalDB.scan = nil
+	G.live = {}
+	check(ns.GetPrice(2447) == nil and ns.PriceSource(2447) == nil, "no scan, no app, no Auctionator: no price")
+	local ages = { [2447] = 0, [765] = 5, [3371] = 1 }
+	local asked = {}
+	Auctionator = { API = { v1 = {
+		GetAuctionPriceByItemID = function(caller, id) asked[#asked + 1] = caller return ({ [2447] = 100, [765] = 60, [3371] = 1 })[id] end,
+		GetAuctionAgeByItemID = function(_, id) return ages[id] end,
+	} } }
+	local min, market, sold = ns.GetPrice(2447)
+	check(min == 100 and market == 100 and sold == nil and ns.PriceSource(2447) == "auctionator", "Auctionator's price stands in")
+	check(asked[1] == "AzerothCapital", "asked under the addon's name")
+	check(ns.GetPrice(765) == nil and ns.PriceSource(765) == nil, "a price over two days old is not used")
+	check(ns.GetPrice(9999999) == nil, "nor an item it does not know")
+	local a = G.Evaluate(2447, 70, 20, { commodity = true })
+	check(a.source == "auctionator" and a.level == "warn" and has(a.lines[1].text, "30%") and has(G.SourceText(a.source), "Auctionator"), "the guard compares with it, and says so")
+	-- The tooltip says where the price comes from, and when a merchant pays more.
+	local tip = mock.newTooltip()
+	mock.tooltipHooks[1](tip, { id = 2447 })
+	local text = table.concat(tip.lines, "\n")
+	check(has(text, "Auctionator, oggi") and has(text, "Valore di mercato | 100c") and has(text, "Dati: i prezzi di Auctionator"), "prices in the tooltip from Auctionator: " .. text)
+	check(not has(text, "mercante"), "no merchant line when the auction pays more")
+	tip = mock.newTooltip()
+	mock.tooltipHooks[1](tip, { id = 3371 })
+	text = table.concat(tip.lines, "\n")
+	check(has(text, "Rende di più al mercante | 1c") and has(text, "all'asta 0c netti") and has(text, "Auctionator, 1 g fa"), "a merchant pays more than the auction nets: " .. text)
+	-- A version of Auctionator without these functions, or one that fails, breaks nothing.
+	Auctionator.API.v1.GetAuctionPriceByItemID = function() error("changed") end
+	check(ns.GetPrice(2447) == nil, "a failing call is no price")
+	Auctionator.API.v1.GetAuctionPriceByItemID = nil
+	check(ns.GetPrice(2447) == nil and #(AzerothCapitalDB.errors or {}) == 0, "a missing function is no price, and no error")
+	-- The app's data and the player's scan come first.
+	Auctionator.API.v1.GetAuctionPriceByItemID = function() return 999 end
+	AzerothCapitalAppData = saved
+	check(ns.GetPrice(2447) == 95 and ns.PriceSource(2447) == "app", "the app's price wins over Auctionator's")
+	Auctionator = nil
+end
+
 check(#ns.MissingFiles() == 0, "every file loaded, the guard's included")
 check(#(AzerothCapitalDB.errors or {}) == 0, "no errors recorded")
 check(#mock.violations == 0, "restricted calls only in clicks: " .. table.concat(mock.violations, "; "))

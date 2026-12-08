@@ -129,17 +129,19 @@ If you use **Auctionator**, the addon hands it the app's lists and our panel sta
 
 ### Craft queue and recipe profit
 
-Next to the profession window a panel appears with two tabs. `/ac craft` shows or hides it.
+Next to the profession window a panel appears with three tabs. `/ac craft` shows or hides it.
 
 **Plan**: the crafts from the production plan the app exported for that profession, most profitable first, with how many the reagents in your bags allow. Select a row and press **Craft N**: one click starts a batch. Crafted items are deducted from the plan. The Next step key crafts the plan's batch from either tab.
 
-**Recipes and profit**: every recipe you know of the open profession, with its profit per craft at today's prices, the most profitable first (those with a price missing last), and the sales a day when the app knows them. The sum, shown when you hover a row:
+**Profit**: every recipe you know of the open profession, with its profit per craft at today's prices, the most profitable first (those with a price missing last), and the sales a day when the app knows them. The sum, shown when you hover a row:
 
 - the product at the price a new post can ask (the first real price of its book, so a bait listing does not count; else the cheapest listing unless it sits far under today's value), less the house's cut, times what one craft makes;
 - each reagent at a merchant's price when merchants sell it (learned the first time you visit one, or taken from the app's shopping list), else at today's value at the auction house;
 - a line when selling the reagents as they are would bring more than the product.
 
-Prices come from your last scan when it is newer than the app's data, else from the app; the panel says which and how old. Click a row to pick the recipe (the game's window shows it too) and **Craft 1**: one craft per click. Without sales data the panel reminds you to craft a few at a time. This tab needs no desktop app, and the panel opens on it when there is no plan for the profession.
+Prices come from your last scan when it is newer than the app's data, else from the app, else from Auctionator's own prices when it is installed (no older than two days); the panel says which and how old. Click a row to pick the recipe (the game's window shows it too) and **Craft 1**: one craft per click. Without sales data the panel reminds you to craft a few at a time. This tab needs no desktop app, and the panel opens on it when there is no plan for the profession.
+
+**Level up**: the recipes that still give skill, by what one skill point costs at today's prices, the cheapest first, each in the colour the game's list gives it. For one craft: the reagents, less what the product brings back, divided by the points the craft is expected to give. An orange recipe gives a point at every craft; the game does not say where in its range a yellow or green recipe stands, so they count as 3 points in 4 crafts and 1 in 4 (marked as estimates). The product counts at its auction price, net of the cut, only when the app's data says it sells at least once a day; otherwise at what a merchant pays, so the figure is what the point costs for sure (the tooltip shows both). A recipe that pays for itself reads *at a profit*. The status line shows your skill and the cheapest point right now, and says when you are at the cap and need the trainer. It tells the next step with the recipes you know; it does not plan the recipes still to learn.
 
 The panel only uses prices from the **same house** you are at: if you exported Alliance data and you are in Booty Bay (Blackwater), it refuses and asks you to export for that house.
 

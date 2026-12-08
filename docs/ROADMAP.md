@@ -50,7 +50,8 @@ What Azeroth Capital already does, and what is coming.
 - [ ] **Sales a day measured at your own auction house**, with where each number comes from and its range, instead of the regional average.
 - [x] **Live margin check**: the plan's crafts priced again on the auction house's book a moment before you buy.
 - [x] **Profit on every recipe** in the profession window, worked out in game with or without the desktop app.
-- [ ] **Profession leveling path** that knows your skill, your stock and the book.
+- [x] **Cost of a skill point** for every recipe that still gives skill, in the profession window (the cheapest way to the next point with what you know).
+- [ ] **Profession leveling path** to 300 that knows the recipes still to learn, your stock and the book.
 - [ ] **Production accounting**: reagent costs assigned to the batches you craft, the real profit per recipe, and what was planned against what was made.
 - [x] **Event calendar**: raid openings and weekly resets, the items they move, and their measured effect on your auction house.
 - [x] **A calendar that updates itself**: events are a data file the app refreshes daily, with each region's weekly reset and dates Blizzard did not announce marked as such.

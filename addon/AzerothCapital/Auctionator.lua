@@ -63,6 +63,33 @@ function A.Lists(api)
 	return shop, deals
 end
 
+-- Auctionator's own price of an item: the lowest it saw at its last scan
+-- or search of this auction house, when no older than two days. A third
+-- source of prices, after the player's scan and the app's data: whoever
+-- already uses Auctionator has prices from the first minute.
+--   Auctionator.API.v1.GetAuctionPriceByItemID(callerID, itemID) -> copper
+--   Auctionator.API.v1.GetAuctionAgeByItemID(callerID, itemID)   -> days
+local MAX_AGE_DAYS = 2
+function A.Price(itemID)
+	local api = Auctionator and Auctionator.API and Auctionator.API.v1
+	if type(api) ~= "table" or type(api.GetAuctionPriceByItemID) ~= "function" or not itemID then return nil end
+	local ok, price = pcall(api.GetAuctionPriceByItemID, CALLER, itemID)
+	if not ok or type(price) ~= "number" or price <= 0 then return nil end
+	local age
+	if type(api.GetAuctionAgeByItemID) == "function" then
+		local okAge, days = pcall(api.GetAuctionAgeByItemID, CALLER, itemID)
+		if okAge and type(days) == "number" then age = days end
+	end
+	if age and age > MAX_AGE_DAYS then return nil end
+	return price, age
+end
+
+-- "Auctionator, today" / "Auctionator, 2 days ago".
+function A.AgeText(age)
+	if not age or age < 1 then return ns.T("Auctionator, oggi", "Auctionator, today") end
+	return string.format(ns.T("Auctionator, %d g fa", "Auctionator, %d d ago"), math.floor(age))
+end
+
 A.SHOP = { "Azeroth Capital · Spesa", "Azeroth Capital · Shopping" }
 A.DEALS = { "Azeroth Capital · Occasioni", "Azeroth Capital · Bargains" }
 

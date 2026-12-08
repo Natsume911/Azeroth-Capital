@@ -17,6 +17,7 @@ Every auction house action stays **one click of yours**: the addon never buys, p
 - **Next step panel**: a small, movable panel that tells you what to do now: materials still to buy (and the most they cost), mail to collect, the best craft your bags allow, items to post, the next event, and the gold this session made.
 - **One key for the whole cycle**: bind *Next step* (Options → Keybindings → AddOns → Azeroth Capital) and each press does the next action where you are: buy the next shopping line in one purchase within its price ceiling, confirm, craft the next planned batch, collect the mail, buy merchant reagents. One press, one action, as Blizzard's add-on rules require. Macro: `/click AzerothCapitalNextButton`.
 - **Profit on every recipe**: beside the profession window, every recipe you know with its profit per craft at today's prices (product net of the house's cut, reagents at a merchant's or the auction house's price), the sales a day when known, and a note when selling the reagents pays more. No desktop app needed.
+- **Level up for less**: beside the profession window, the recipes that still give skill ordered by what one skill point costs at today's prices, the cheapest first.
 - **Margins checked before you buy**: at the auction house one press searches the plan's materials and the products they become, and prices every planned craft again on the books just read. Materials for a craft that has turned to a loss are set aside, and it says which.
 - **Craft queue** beside the profession window: the planned crafts, how many your bags allow, one click per batch.
 - **Auction panel** (when you do not use Auctionator): buy within a price ceiling, post in the right price band, find and cancel undercut auctions.
@@ -59,6 +60,8 @@ Without the desktop app the addon still guards your posts, shows the profit of e
 **Does it protect me from bait listings?** Yes: the seller's guard compares the price you are about to post with what is really on sale (the search your sell window just made, or your last scan) and warns when a few cheap units are far below everything else, when a merchant pays more, or when the price is far under today's. It only advises.
 
 **Does it automate the auction house?** No. Buying, posting, cancelling and crafting are always your click or key press, one action each. The *Next step* key makes that one press per action: a whole shopping line per purchase, a whole craft batch per press.
+
+**Do I need to scan or install the app to see prices?** No. With Auctionator installed the addon reads the prices it already has. A scan of yours (it starts by itself when you open the auction house, about every half hour) or the desktop app's hourly data replace them when they are fresher.
 
 **Where do the prices come from?** From Umbral Market (hourly prices for WoW: Forever, credited in every tooltip) and, if you add your own Battle.net API key in the app, from Blizzard's official auction data, which the app also uses to measure sales in your own auction house.
 

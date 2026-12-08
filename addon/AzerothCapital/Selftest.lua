@@ -98,6 +98,8 @@ function ns.Selftest(quiet)
 	if shape then notes[#notes + 1] = shape end
 	if ns.Auctionator and ns.Auctionator.Present() then
 		local r = ns.db.auctionator
+		local v1 = Auctionator and Auctionator.API and Auctionator.API.v1
+		notes[#notes + 1] = "auctionator prices: " .. ((type(v1) == "table" and type(v1.GetAuctionPriceByItemID) == "function") and "readable" or "not offered by this version")
 		notes[#notes + 1] = string.format("auctionator: api %s, lists %s (%s shopping, %s bargains)%s",
 			ns.Auctionator.API() and "v1" or "missing", r and string.format("%dm ago", math.floor((ns.Now() - (tonumber(r.at) or 0)) / 60)) or "never", r and tostring(r.shop) or "-",
 			r and tostring(r.deals) or "-", r and r.err and (", error " .. r.err) or "")
