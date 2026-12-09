@@ -1,9 +1,872 @@
-import { EmptyState } from "../components/ui";
+// The three auction houses of the character's region and ruleset side by
+// side: the best trade it can make now, its gold over the trades that pay,
+// every trade with its costs and what it rests on, where to sell what it
+// holds, and one item across the houses. Port of the Mac app's MarketsView.
+
+import { useEffect, useRef, useState } from "preact/hooks";
+import { ArrowLeftRight, Columns2, Package, TriangleExclamationPoint, X } from "lucide-preact";
+import { L, locale } from "../i18n";
+import * as Fmt from "../format";
+import { market, store, useLoad, useStore } from "../store";
+import { engine, type CrossCategory, type CrossHouse, type CrossHouseItem, type CrossItem, type CrossMarket, type CrossStock, type CrossTrade } from "../generated/engine";
+import { Chip, Coins, EmptyState, Money, Panel, Segmented, Select, Spinner, Table, Toggle, byNum, byText, type Column } from "../components/ui";
+import "./Markets.css";
+
+type Tab = "plan" | "trades" | "stock" | "categories" | "compare";
+
+const tradeId = (o: CrossTrade) => `${o.item_id}-${o.buy}-${o.sell}`;
+
+function houseName(h: string): string {
+  return h === "alliance" ? L("Alleanza", "Alliance") : h === "horde" ? L("Orda", "Horde") : h === "neutral" ? "Blackwater" : "—";
+}
+
+function salesName(s: string): string {
+  switch (s) {
+    case "measured":
+      return L("vendite misurate", "sales measured");
+    case "regional":
+      return L("media regionale", "regional average");
+    case "scaled":
+      return L("stima", "estimate");
+    default:
+      return L("vendite non note", "sales not known");
+  }
+}
+
+function route(o: CrossTrade): string {
+  return o.buy === o.sell ? `${houseName(o.buy)} ↺` : `${houseName(o.buy)} → ${houseName(o.sell)}`;
+}
+
+function kindColor(kind: string): string {
+  switch (kind) {
+    case "immediate_flip":
+    case "high_liquidity":
+    case "cross_market_arbitrage":
+    case "low_competition":
+      return "var(--profit)";
+    case "speculative":
+    case "saturation_risk":
+      return "var(--caution)";
+    case "capital_trap":
+      return "var(--loss)";
+    default:
+      return "var(--secondary)";
+  }
+}
+
+function factorName(f: string): string {
+  switch (f) {
+    case "margin":
+      return L("Margine", "Margin");
+    case "daily_return":
+      return L("Resa al giorno", "Return a day");
+    case "liquidity":
+      return L("Liquidità", "Liquidity");
+    case "confidence":
+      return L("Affidabilità dei dati", "Data confidence");
+    case "time":
+      return L("Tempo di vendita", "Time to sell");
+    case "stability":
+      return L("Stabilità del prezzo", "Price stability");
+    case "room":
+      return L("Spazio nel mercato", "Room in the market");
+    default:
+      return f;
+  }
+}
+
+const pct100 = (v: number | null) => (v === null || v === undefined ? null : v * 100);
+
+/** The score of a trade, 0 to 100, coloured by how good it is. */
+function ScoreBadge(p: { score: number }) {
+  const color = p.score >= 75 ? "var(--profit)" : p.score >= 50 ? "var(--gold)" : "var(--secondary)";
+  return (
+    <span class="num mk-score" style={{ color }}>
+      {p.score}
+    </span>
+  );
+}
+
+// ------------------------------------------------------------------- page
 
 export function MarketsPage() {
+  const { nav } = useStore();
+  const character = nav.craftingCharacter;
+  const [tab, setTab] = useState<Tab>("plan");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [kind, setKind] = useState("all");
+  const [onlyMine, setOnlyMine] = useState(true);
+  const [itemId, setItemId] = useState<number | null>(null);
+  const [query, setQuery] = useState("");
+
+  const cross = useLoad(() => engine.crossMarket(market(), character), [character], { quiet: true });
+  const item = useLoad(() => (itemId === null ? Promise.resolve(null) : engine.crossItem(market(), itemId, character)), [itemId, character], { quiet: true });
+
+  const compare = (id: number) => {
+    if (id === itemId) item.reload();
+    else setItemId(id);
+  };
+
+  const d = cross.error ? undefined : cross.data;
+  if (!d) {
+    if (cross.loading && !cross.error) {
+      return (
+        <div class="page fill">
+          <div class="empty">
+            <Spinner />
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div class="page fill">
+        <EmptyState
+          icon={ArrowLeftRight}
+          title={L("Nessun confronto disponibile", "No comparison available")}
+          message={L(
+            "Aggiorna i prezzi: il confronto usa le tre case d'asta della stessa regione e dello stesso ruleset.",
+            "Refresh the prices: the comparison uses the three auction houses of the same region and ruleset.",
+          )}
+        />
+      </div>
+    );
+  }
+
+  const openCompare = (o: CrossTrade) => {
+    setQuery(String(o.item_id));
+    setTab("compare");
+    compare(o.item_id);
+  };
+
+  let content;
+  switch (tab) {
+    case "trades":
+      content = (
+        <Trades
+          rows={d.opportunities.filter((o) => (!onlyMine || o.access === "direct") && (kind === "all" || o.kind === kind))}
+          selected={selected}
+          onSelect={setSelected}
+          onCompare={openCompare}
+          emptyTitle={L("Nessuna operazione con questi filtri", "No trade with these filters")}
+          emptyMessage={L("Togli un filtro, o aggiorna i prezzi delle tre case.", "Remove a filter, or refresh the prices of the three houses.")}
+        />
+      );
+      break;
+    case "stock":
+      content = <Stock d={d} />;
+      break;
+    case "categories":
+      content = <Categories d={d} />;
+      break;
+    case "compare":
+      content = <Comparison item={itemId === null || item.error ? null : (item.data ?? null)} loading={itemId !== null && item.loading && item.data === undefined} />;
+      break;
+    default:
+      content = (
+        <Trades
+          rows={d.plan}
+          selected={selected}
+          onSelect={setSelected}
+          onCompare={openCompare}
+          emptyTitle={L("Niente da fare ora con il tuo oro", "Nothing to do with your gold now")}
+          emptyMessage={d.best}
+        />
+      );
+  }
+
   return (
-    <div class="page">
-      <EmptyState title="Markets" message="…" />
+    <div class="page mk-page">
+      <BestPanel d={d} />
+      <div class="mk-houses">
+        {d.houses.map((h) => (
+          <HouseTile key={h.house} h={h} />
+        ))}
+      </div>
+      <div class="mk-bar">
+        <Segmented<Tab>
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: "plan", label: L("Il tuo oro", "Your gold") },
+            { value: "trades", label: L("Tutte le operazioni", "Every trade") },
+            { value: "stock", label: L("Vendi ciò che hai", "Sell what you hold") },
+            { value: "categories", label: L("Categorie", "Categories") },
+            { value: "compare", label: L("Un oggetto", "One item") },
+          ]}
+        />
+        {tab === "trades" && (
+          <div class="mk-filters">
+            <Toggle checked={onlyMine} onChange={setOnlyMine} label={L("Solo quelle che posso fare", "Only those I can make")} />
+            <Select
+              value={kind}
+              onChange={setKind}
+              options={[
+                { value: "all", label: L("Ogni tipo", "Every kind") },
+                { value: "immediate_flip", label: L("Flip immediato", "Immediate flip") },
+                { value: "high_liquidity", label: L("Alta liquidità", "High liquidity") },
+                { value: "cross_market_arbitrage", label: L("Arbitraggio", "Arbitrage") },
+                { value: "low_competition", label: L("Poca concorrenza", "Low competition") },
+                { value: "speculative", label: L("Speculativa", "Speculative") },
+                { value: "saturation_risk", label: L("Mercato saturo", "Saturation risk") },
+                { value: "capital_trap", label: L("Capitale fermo", "Capital trap") },
+                { value: "inaccessible", label: L("Non raggiungibile", "Out of reach") },
+              ]}
+            />
+          </div>
+        )}
+        {tab === "compare" && (
+          <input
+            type="text"
+            class="mk-query"
+            placeholder={L("Numero dell'oggetto", "Item number")}
+            value={query}
+            onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              const t = query.trim();
+              if (/^\d+$/.test(t) && Number(t) <= 0xffff_ffff) compare(Number(t));
+            }}
+          />
+        )}
+      </div>
+      <div class={`mk-body ${tab === "compare" || tab === "categories" ? "mk-doc" : ""}`}>{content}</div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------- the answer
+
+function who(d: CrossMarket): string {
+  if (!d.character) {
+    return L("Nessun personaggio importato: ogni casa è guardata come raggiungibile.", "No character imported: every house is looked at as reachable.");
+  }
+  const alt = d.other_faction_character ? L(" · hai un personaggio dell'altra fazione", " · you have a character of the other faction") : "";
+  return `${d.character} · ${houseName(d.home)} · ${Fmt.money(d.capital)}${alt}`;
+}
+
+function BestPanel(p: { d: CrossMarket }) {
+  const d = p.d;
+  const missing = d.missing.join(", ");
+  return (
+    <section class="mk-best">
+      <div class="mk-best-head">
+        <div class="mk-best-title">{L("La migliore operazione ora", "The best trade now")}</div>
+        <div class="mk-who caption" title={who(d)}>
+          {who(d)}
+        </div>
+      </div>
+      <div class="mk-best-text selectable">{d.best}</div>
+      {d.missing.length > 0 && (
+        <div class="mk-missing caution">
+          <TriangleExclamationPoint size={13} />
+          <span>{L(`Mancano prezzi recenti per: ${missing}. Aggiorna il mercato.`, `No recent prices for: ${missing}. Refresh the market.`)}</span>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ----------------------------------------------------------------- houses
+
+function accessChip(access: string) {
+  switch (access) {
+    case "direct":
+      return <Chip text={L("ci arrivi", "in reach")} color="var(--profit)" />;
+    case "with_alt":
+      return <Chip text={L("con un alt", "with an alt")} color="var(--caution)" />;
+    default:
+      return <Chip text={L("fuori portata", "out of reach")} color="var(--secondary)" />;
+  }
+}
+
+function Fact(p: { label: string; value: string; note?: string }) {
+  return (
+    <div class="mk-fact">
+      <div class="mk-fact-label">{p.label}</div>
+      <div class="mk-fact-value num" title={p.value}>
+        {p.value}
+      </div>
+      {p.note && (
+        <div class="mk-fact-note" title={p.note}>
+          {p.note}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HouseTile(p: { h: CrossHouse }) {
+  const h = p.h;
+  const at = Math.floor(Date.now() / 1000) - h.age_secs;
+  return (
+    <div class="card mk-house">
+      <div class="mk-house-head">
+        <div class="mk-house-name">{h.name}</div>
+        <div class="grow" />
+        {accessChip(h.access)}
+      </div>
+      <div class="mk-facts">
+        <Fact label={L("In vendita", "Listed")} value={Fmt.gold(h.listed_value)} />
+        <Fact label={L("Scambi/giorno", "Sold a day")} value={h.turnover_per_day !== null ? Fmt.gold(h.turnover_per_day) : "—"} note={salesName(h.sales)} />
+        <Fact label={L("Offerta", "Supply")} value={Fmt.days(h.days_of_supply)} />
+      </div>
+      <div class="mk-facts">
+        <Fact label={"24 h · 7 " + L("g", "d")} value={`${Fmt.percent(pct100(h.change_24h))} · ${Fmt.percent(pct100(h.change_7d))}`} />
+        <Fact label={L("Aste", "Auctions")} value={String(h.auctions)} note={L(`${h.items} oggetti`, `${h.items} items`)} />
+        <Fact label={L("Taglio", "Cut")} value={Fmt.percent(h.cut_percent, false, 0)} />
+      </div>
+      <div
+        class="mk-house-foot"
+        title={L("Affidabilità dei dati: freschezza, origine delle vendite, storico, numero di aste.", "Data confidence: freshness, where the sales come from, history, number of auctions.")}
+      >
+        {L(`Dati ${h.confidence}/100 · prezzi di ${Fmt.age(at)}`, `Data ${h.confidence}/100 · prices from ${Fmt.age(at)}`)}
+      </div>
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------- trades
+
+function Trades(p: { rows: CrossTrade[]; selected: string | null; onSelect: (id: string | null) => void; onCompare: (o: CrossTrade) => void; emptyTitle: string; emptyMessage: string }) {
+  if (p.rows.length === 0) {
+    return (
+      <div class="card mk-fill">
+        <EmptyState icon={ArrowLeftRight} title={p.emptyTitle} message={p.emptyMessage} />
+      </div>
+    );
+  }
+  const columns: Column<CrossTrade>[] = [
+    { key: "score", title: L("Punti", "Score"), num: true, width: 46, sort: byNum((o) => o.score), render: (o) => <ScoreBadge score={o.score} /> },
+    {
+      key: "name",
+      title: L("Oggetto", "Item"),
+      sort: byText((o) => o.name),
+      render: (o) => (
+        <span class="mk-cell-name" title={o.name}>
+          {o.name}
+        </span>
+      ),
+    },
+    { key: "route", title: L("Percorso", "Route"), sort: byText(route), render: (o) => <span class="mk-nowrap">{route(o)}</span> },
+    { key: "qty", title: L("Q.tà", "Qty"), num: true, sort: byNum((o) => o.quantity), render: (o) => o.quantity },
+    { key: "net", title: L("Profitto netto", "Net profit"), num: true, sort: byNum((o) => o.net_profit), render: (o) => <Money copper={o.net_profit} signed /> },
+    { key: "capital", title: L("Capitale", "Capital"), num: true, sort: byNum((o) => o.capital), render: (o) => <Coins copper={o.capital} /> },
+    { key: "roi", title: L("Resa", "Return"), num: true, sort: byNum((o) => o.roi), render: (o) => Fmt.ratio(o.roi) },
+    { key: "time", title: L("Tempo", "Time"), num: true, sort: byNum((o) => o.days_to_sell), render: (o) => Fmt.days(o.days_to_sell) },
+    { key: "kind", title: L("Tipo", "Kind"), sort: byText((o) => o.kind_name), render: (o) => <Chip text={o.kind_name} color={kindColor(o.kind)} /> },
+    { key: "data", title: L("Dati", "Data"), num: true, sort: byNum((o) => o.confidence), render: (o) => o.confidence },
+  ];
+  const chosen = p.rows.find((o) => tradeId(o) === p.selected);
+  return (
+    <div class="card mk-fill mk-trades">
+      <Table rows={p.rows} columns={columns} rowKey={tradeId} selected={chosen ? p.selected : null} onRow={(o) => p.onSelect(tradeId(o) === p.selected ? null : tradeId(o))} />
+      {chosen && <TradeDetail o={chosen} onClose={() => p.onSelect(null)} onCompare={() => p.onCompare(chosen)} />}
+    </div>
+  );
+}
+
+function TradeDetail(p: { o: CrossTrade; onClose: () => void; onCompare: () => void }) {
+  const o = p.o;
+  return (
+    <aside class="mk-detail">
+      <div class="mk-detail-head">
+        <div class="mk-detail-name">{o.name}</div>
+        <button class="btn icon" onClick={p.onClose} title={L("Chiudi", "Close")}>
+          <X size={15} />
+        </button>
+      </div>
+      <div class="row" style={{ gap: "6px" }}>
+        <Chip text={o.kind_name} color={kindColor(o.kind)} />
+        <span class="caption">{route(o)}</span>
+      </div>
+      <div class="selectable">{o.route}</div>
+      {o.lines.map((line, i) => (
+        <div key={i} class="muted selectable">
+          {line}
+        </div>
+      ))}
+      <div class="mk-divider" />
+      <div class="strong">{L(`Punteggio ${o.score} su 100`, `Score ${o.score} of 100`)}</div>
+      <div class="mk-reasons">
+        {o.reasons.map((r) => (
+          <div key={r.factor} class="mk-reason">
+            <span class="caption mk-reason-name">{factorName(r.factor)}</span>
+            <div class="bar-track mk-reason-bar">
+              <div class="bar-fill" style={{ width: `${Math.min(Math.max(r.value, 0), 1) * 100}%` }} />
+            </div>
+            <span class="num caption mk-reason-points">+{r.points.toFixed(0)}</span>
+          </div>
+        ))}
+      </div>
+      {o.access === "with_alt" && (
+        <div class="caption">
+          {L(
+            "Con un secondo personaggio il punteggio è dimezzato: il passaggio a Blackwater può essere comprato da chiunque.",
+            "With a second character the score is halved: anyone can buy the hand-off at Blackwater.",
+          )}
+        </div>
+      )}
+      <div class="row wrap" style={{ gap: "8px", paddingTop: "4px" }}>
+        <button class="btn" onClick={p.onCompare}>
+          {L("Confronta le case", "Compare the houses")}
+        </button>
+        <button class="btn" onClick={() => store.openItem(o.item_id)}>
+          {L("Apri nel mercato", "Open in Market")}
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+// ------------------------------------------------------------------ stock
+
+function sellAt(l: CrossStock): string {
+  if (l.vendor_better) return L("Mercante", "Merchant");
+  return l.best_name ? l.best_name : "—";
+}
+
+function bestNet(l: CrossStock): number {
+  return l.vendor_better ? (l.vendor ?? l.best_net) : l.best_net;
+}
+
+function Stock(p: { d: CrossMarket }) {
+  const rows = p.d.stock;
+  const columns: Column<CrossStock>[] = [
+    {
+      key: "name",
+      title: L("Oggetto", "Item"),
+      sort: byText((l) => l.name),
+      render: (l) => (
+        <span class="mk-cell-name" title={l.name}>
+          {l.name}
+        </span>
+      ),
+    },
+    { key: "qty", title: L("Q.tà", "Qty"), num: true, sort: byNum((l) => l.quantity), render: (l) => l.quantity },
+    { key: "at", title: L("Vendi a", "Sell at"), sort: byText(sellAt), render: (l) => <span class="mk-nowrap">{sellAt(l)}</span> },
+    { key: "net", title: L("Netto", "Net"), num: true, sort: byNum(bestNet), render: (l) => <Coins copper={bestNet(l)} /> },
+    { key: "home", title: L("A casa tua", "At home"), num: true, sort: byNum((l) => l.home_net), render: (l) => <Coins copper={l.home_net} /> },
+    { key: "gain", title: L("In più", "Gain"), num: true, sort: byNum((l) => l.gain), render: (l) => <Money copper={l.gain} signed /> },
+    {
+      key: "line",
+      title: L("Consiglio", "Advice"),
+      render: (l) => (
+        <span class="muted mk-advice" title={l.line}>
+          {l.line}
+        </span>
+      ),
+    },
+  ];
+  return (
+    <div class="card mk-fill mk-stock">
+      {rows.length === 0 ? (
+        <EmptyState
+          icon={Package}
+          title={L("Niente da vendere in borse, banca e posta", "Nothing to sell in bags, bank and mail")}
+          message={L(
+            "Qui compare dove conviene vendere ciò che hai: la tua casa, Blackwater o un mercante. Serve l'addon, che legge borse, banca e posta.",
+            "Where to sell what you hold appears here: your own house, Blackwater or a merchant. It takes the addon, which reads bags, bank and mail.",
+          )}
+        />
+      ) : (
+        <Table rows={rows} columns={columns} rowKey={(l) => l.item_id} />
+      )}
+      <div class="mk-footnote">
+        {L(
+          "Netto dopo il taglio della casa e il deposito che ci si aspetta di perdere. Un'altra casa è consigliata solo se rende almeno il 10% in più.",
+          "Net after the house's cut and the deposit expected to be lost. Another house is advised only when it brings at least 10% more.",
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------- categories
+
+function categoryNames(d: CrossMarket): string[] {
+  const seen = new Map<string, number>();
+  for (const h of d.houses) {
+    for (const c of h.categories) seen.set(c.category, Math.max(seen.get(c.category) ?? 0, c.items));
+  }
+  return [...seen.entries()]
+    .filter(([, n]) => n >= 3)
+    .map(([k]) => k)
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+function HeatCell(p: { c: CrossCategory | undefined }) {
+  const index = p.c?.price_index ?? null;
+  let tint = "var(--well)";
+  if (index !== null) {
+    tint =
+      index <= 1.02
+        ? "color-mix(in srgb, var(--profit) 30%, transparent)"
+        : index <= 1.1
+          ? "color-mix(in srgb, var(--profit) 14%, transparent)"
+          : index <= 1.25
+            ? "color-mix(in srgb, var(--caution) 20%, transparent)"
+            : "color-mix(in srgb, var(--loss) 24%, transparent)";
+  }
+  const c = p.c;
+  return (
+    <div class="mk-heat-cell" style={{ background: tint }}>
+      <div class="num mk-heat-index">{index !== null ? `${index.toFixed(2)}×` : "—"}</div>
+      <div class="mk-heat-note">
+        {c ? L(`liquidità ${c.liquidity} · ${c.items} oggetti`, `liquidity ${c.liquidity} · ${c.items} items`) : L("non in vendita", "not listed")}
+      </div>
+    </div>
+  );
+}
+
+function Categories(p: { d: CrossMarket }) {
+  const d = p.d;
+  const names = categoryNames(d);
+  return (
+    <div class="card mk-fill mk-scroll mk-categories">
+      <div class="muted">
+        {L(
+          "Dove costa meno ogni categoria: 1,00× è la casa più economica, 1,20× costa il 20% in più (mediana degli oggetti che si vendono). Sotto: liquidità mediana da 0 a 100 e numero di oggetti.",
+          "Where each category costs least: 1.00× is the cheapest house, 1.20× costs 20% more (median of the items that sell). Below: median liquidity from 0 to 100 and number of items.",
+        )}
+      </div>
+      <table class="mk-heat">
+        <thead>
+          <tr>
+            <th>{L("Categoria", "Category")}</th>
+            {d.houses.map((h) => (
+              <th key={h.house}>{h.name}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {names.map((name) => (
+            <tr key={name}>
+              <td class="mk-heat-name">{Fmt.category(name)}</td>
+              {d.houses.map((h) => (
+                <td key={h.house}>
+                  <HeatCell c={h.categories.find((c) => c.category === name)} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// --------------------------------------------------------------- one item
+
+function cost(h: CrossHouseItem, units: number): string {
+  const c = h.buy_costs.find((x) => x.units === units);
+  if (!c) return L("non così tanti a un prezzo noto", "not that many at a known price");
+  return Fmt.money(c.total) + (h.exact_depth ? "" : " ~");
+}
+
+function metrics(): { id: string; value: (h: CrossHouseItem) => string }[] {
+  return [
+    { id: L("Prezzo minimo", "Lowest price"), value: (h) => Fmt.money(h.min) },
+    { id: L("Valore di mercato", "Market value"), value: (h) => Fmt.money(h.market) + (h.outlier ? " ⚠︎" : "") },
+    { id: L("Mediana del mese", "Month's median"), value: (h) => (h.history_median !== null ? Fmt.money(h.history_median) : "—") },
+    { id: L("In vendita", "Listed"), value: (h) => L(`${h.quantity} in ${h.auctions} aste`, `${h.quantity} in ${h.auctions} auctions`) },
+    { id: L("Venduti al giorno", "Sold a day"), value: (h) => `${Fmt.number(h.sold_per_day)} (${salesName(h.sales)})` },
+    { id: L("Quota che si vende", "Sell-through"), value: (h) => (h.sell_through !== null ? Fmt.ratio(h.sell_through) : "—") },
+    { id: L("Giorni di offerta", "Days of supply"), value: (h) => Fmt.number(h.days_of_supply) },
+    { id: L("Netto per unità venduta", "Net per unit sold"), value: (h) => Fmt.money(h.net_unit) },
+    { id: L("Comprarne 10", "Buying 10"), value: (h) => cost(h, 10) },
+    { id: L("Comprarne 50", "Buying 50"), value: (h) => cost(h, 50) },
+    { id: L("Variazione 7 giorni", "7-day change"), value: (h) => Fmt.percent(pct100(h.change_7d)) },
+    { id: L("Liquidità", "Liquidity"), value: (h) => `${h.liquidity}/100` },
+    { id: L("Affidabilità dei dati", "Data confidence"), value: (h) => `${h.confidence}/100` },
+  ];
+}
+
+function Comparison(p: { item: CrossItem | null; loading: boolean }) {
+  const c = p.item;
+  if (!c) {
+    if (p.loading) {
+      return (
+        <div class="card mk-fill">
+          <div class="empty">
+            <Spinner />
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div class="card mk-fill">
+        <EmptyState
+          icon={Columns2}
+          title={L("Un oggetto nelle tre case", "One item in the three houses")}
+          message={L(
+            "Scegli un'operazione e premi «Confronta le case», oppure scrivi qui sopra il numero dell'oggetto.",
+            "Pick a trade and press “Compare the houses”, or type the item's number above.",
+          )}
+        />
+      </div>
+    );
+  }
+  return (
+    <div class="mk-fill mk-scroll mk-compare">
+      <div class="mk-compare-head">
+        <div class="mk-compare-name">{c.name}</div>
+        <span class="caption">#{c.item_id}</span>
+        <div class="grow" />
+        <button class="btn" onClick={() => store.openItem(c.item_id)}>
+          {L("Apri nel mercato", "Open in Market")}
+        </button>
+      </div>
+      {c.lines.map((line, i) => (
+        <div key={i} class="selectable">
+          {line}
+        </div>
+      ))}
+      <Panel title={L("Le case a confronto", "The houses side by side")}>
+        <div class="mk-side-wrap">
+          <table class="mk-side">
+            <thead>
+              <tr>
+                <th />
+                {c.houses.map((h) => (
+                  <th key={h.house}>
+                    <span class="row" style={{ gap: "6px" }}>
+                      <span>{h.name}</span>
+                      {h.house === c.buy_at && <Chip text={L("compra", "buy")} color="var(--profit)" />}
+                      {h.house === c.sell_at && <Chip text={L("vendi", "sell")} color="var(--gold)" />}
+                    </span>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {metrics().map((m) => (
+                <tr key={m.id}>
+                  <td class="muted">{m.id}</td>
+                  {c.houses.map((h) => {
+                    const v = m.value(h);
+                    return (
+                      <td key={h.house} class="mk-side-value" title={v}>
+                        {v}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+      <Panel title={L("Valore di mercato per casa, ultimi 30 giorni (oro)", "Market value by house, last 30 days (gold)")}>
+        <SpreadChart key={c.item_id} item={c} />
+      </Panel>
+      {c.opportunities.length > 0 && (
+        <Panel title={L("Gli scambi di questo oggetto", "The trades of this item")}>
+          <div class="col" style={{ gap: "8px" }}>
+            {c.opportunities.map((o) => (
+              <div key={tradeId(o)} class="mk-item-trade">
+                <ScoreBadge score={o.score} />
+                <span class="mk-item-route">{route(o)}</span>
+                <Chip text={o.kind_name} color={kindColor(o.kind)} />
+                <div class="grow" />
+                <span class="num muted">{o.quantity} ×</span>
+                <Money copper={o.net_profit} signed />
+                <span class="num muted mk-item-days">{Fmt.days(o.days_to_sell)}</span>
+              </div>
+            ))}
+          </div>
+        </Panel>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ chart
+
+/** The price axis as the Mac's: a spike above twice the 90th percentile is clipped. */
+function yScale(values: number[]): [number, number] {
+  const finite = values.filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
+  if (!finite.length) return [0, 1];
+  const lo = finite[0];
+  let hi = finite[finite.length - 1];
+  if (finite.length >= 8) {
+    const p90 = finite[Math.floor((finite.length - 1) * 0.9)];
+    if (hi > p90 * 2) hi = p90 * 1.3;
+  }
+  const pad = Math.max((hi - lo) * 0.08, hi * 0.05, 0.0001);
+  return [Math.max(0, lo - pad), hi + pad];
+}
+
+function niceTicks(lo: number, hi: number, count: number): number[] {
+  if (!(hi > lo)) return [lo];
+  const raw = (hi - lo) / count;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw;
+  const out: number[] = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(v);
+  return out;
+}
+
+/** A monotone cubic through the points (Swift Charts' `.monotone`). */
+function monotonePath(pts: { x: number; y: number }[]): string {
+  const n = pts.length;
+  if (n === 0) return "";
+  const f = (v: number) => v.toFixed(1);
+  if (n === 1) return `M${f(pts[0].x)},${f(pts[0].y)}`;
+  if (n === 2) return `M${f(pts[0].x)},${f(pts[0].y)}L${f(pts[1].x)},${f(pts[1].y)}`;
+  const dx: number[] = [];
+  const m: number[] = [];
+  for (let i = 0; i < n - 1; i++) {
+    dx.push(pts[i + 1].x - pts[i].x);
+    m.push((pts[i + 1].y - pts[i].y) / Math.max(1e-9, pts[i + 1].x - pts[i].x));
+  }
+  const t: number[] = [m[0]];
+  for (let i = 1; i < n - 1; i++) {
+    if (m[i - 1] * m[i] <= 0) t.push(0);
+    else t.push((3 * (dx[i - 1] + dx[i])) / ((2 * dx[i] + dx[i - 1]) / m[i - 1] + (dx[i] + 2 * dx[i - 1]) / m[i]));
+  }
+  t.push(m[n - 2]);
+  let d = `M${f(pts[0].x)},${f(pts[0].y)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const h = dx[i] / 3;
+    d += `C${f(pts[i].x + h)},${f(pts[i].y + t[i] * h)} ${f(pts[i + 1].x - h)},${f(pts[i + 1].y - t[i + 1] * h)} ${f(pts[i + 1].x)},${f(pts[i + 1].y)}`;
+  }
+  return d;
+}
+
+function houseColor(house: string, i: number): string {
+  if (house === "alliance") return "var(--mk-alliance)";
+  if (house === "horde") return "var(--mk-horde)";
+  if (house === "neutral") return "var(--mk-neutral)";
+  return ["var(--gold)", "var(--secondary)", "var(--profit)"][i % 3];
+}
+
+/** A tick's value with as many decimals as the step between ticks needs. */
+function axisNumber(v: number, step: number): string {
+  let digits = 0;
+  while (digits < 4 && Math.abs(Math.round(step * 10 ** digits) - step * 10 ** digits) > 1e-6 * 10 ** digits) digits++;
+  return v.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+function SpreadChart(p: { item: CrossItem }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(600);
+  const [hover, setHover] = useState<number | null>(null);
+  const hasChart = p.item.houses.reduce((n, h) => n + h.history.filter((v) => v > 0).length, 0) >= 2;
+  useEffect(() => {
+    if (!ref.current) return;
+    const ro = new ResizeObserver((e) => setWidth(Math.max(160, Math.floor(e[0].contentRect.width))));
+    ro.observe(ref.current);
+    return () => ro.disconnect();
+  }, [hasChart]);
+
+  const series = p.item.houses.map((h, i) => {
+    const n = h.history.length;
+    const points: { day: number; value: number }[] = [];
+    h.history.forEach((v, j) => {
+      if (v > 0) points.push({ day: j - (n - 1), value: v / 10_000 });
+    });
+    return { house: h.house, name: h.name, color: houseColor(h.house, i), points };
+  });
+  const all = series.flatMap((s) => s.points);
+  if (all.length < 2) {
+    return (
+      <div ref={ref} class="mk-chart muted">
+        {L("Lo storico arriva con i prossimi aggiornamenti.", "The history comes with the next refreshes.")}
+      </div>
+    );
+  }
+
+  const height = 220;
+  const pad = { l: 56, r: 14, t: 10, b: 40 };
+  const W = Math.max(40, width - pad.l - pad.r);
+  const H = height - pad.t - pad.b;
+  const [y0, y1] = yScale(all.map((q) => q.value));
+  let x0 = Math.min(...all.map((q) => q.day));
+  const x1 = Math.max(0, ...all.map((q) => q.day));
+  if (x0 === x1) x0 = x1 - 1;
+  const sx = (x: number) => pad.l + ((x - x0) / (x1 - x0)) * W;
+  const sy = (y: number) => pad.t + H - ((y - y0) / (y1 - y0)) * H;
+  const yTicks = niceTicks(y0, y1, 4).filter((v) => v >= y0 && v <= y1);
+  const yStep = yTicks.length > 1 ? yTicks[1] - yTicks[0] : y1 - y0;
+  const xTicks = niceTicks(x0, x1, Math.max(2, Math.min(8, Math.floor(W / 70)))).filter((v) => Number.isInteger(v));
+  const clip = `mk-clip-${p.item.item_id}`;
+
+  const onMove = (e: MouseEvent) => {
+    const rect = (e.currentTarget as SVGElement).getBoundingClientRect();
+    const px = e.clientX - rect.left;
+    if (px < pad.l - 4 || px > pad.l + W + 4) return setHover(null);
+    setHover(Math.round(x0 + ((px - pad.l) / W) * (x1 - x0)));
+  };
+  const hx = hover === null ? null : Math.min(x1, Math.max(x0, hover));
+
+  return (
+    <div ref={ref} class="mk-chart">
+      <svg width={width} height={height} onMouseMove={onMove} onMouseLeave={() => setHover(null)} role="img">
+        <defs>
+          <clipPath id={clip}>
+            <rect x={pad.l} y={pad.t - 2} width={W} height={H + 4} />
+          </clipPath>
+        </defs>
+        {yTicks.map((t) => (
+          <g key={t}>
+            <line x1={pad.l} x2={pad.l + W} y1={sy(t)} y2={sy(t)} stroke="var(--hairline)" />
+            <text x={pad.l - 8} y={sy(t) + 4} text-anchor="end" font-size="10.5" fill="var(--secondary)">
+              {axisNumber(t, yStep)}
+            </text>
+          </g>
+        ))}
+        {xTicks.map((t) => (
+          <g key={t}>
+            <line x1={sx(t)} x2={sx(t)} y1={pad.t + H} y2={pad.t + H + 4} stroke="var(--hairline)" />
+            <text x={sx(t)} y={pad.t + H + 16} text-anchor="middle" font-size="10.5" fill="var(--secondary)">
+              {Math.abs(t)}
+            </text>
+          </g>
+        ))}
+        <text x={pad.l + W / 2} y={height - 4} text-anchor="middle" font-size="10.5" fill="var(--secondary)">
+          {L("giorni fa", "days ago")}
+        </text>
+        <g clip-path={`url(#${clip})`}>
+          {series.map((s) => (
+            <path key={s.house} d={monotonePath(s.points.map((q) => ({ x: sx(q.day), y: sy(q.value) })))} fill="none" stroke={s.color} stroke-width={2} stroke-linejoin="round" stroke-linecap="round" />
+          ))}
+        </g>
+        {hx !== null && (
+          <g>
+            <line x1={sx(hx)} x2={sx(hx)} y1={pad.t} y2={pad.t + H} stroke="var(--tertiary)" />
+            {series.map((s) => {
+              const q = s.points.find((x) => x.day === hx);
+              if (!q || q.value < y0 || q.value > y1) return null;
+              return <circle key={s.house} cx={sx(q.day)} cy={sy(q.value)} r={3.2} fill={s.color} />;
+            })}
+          </g>
+        )}
+      </svg>
+      {hx !== null && (
+        <div class="card mk-tip" style={{ left: `${Math.min(width - 190, Math.max(pad.l, sx(hx) + 10))}px` }}>
+          <div class="muted">
+            {-hx} {L("giorni fa", "days ago")}
+          </div>
+          {series.map((s) => {
+            const q = s.points.find((x) => x.day === hx);
+            return (
+              <div key={s.house} class="row" style={{ gap: "6px" }}>
+                <span class="mk-swatch" style={{ background: s.color }} />
+                <span class="grow">{s.name}</span>
+                <span class="num">{q ? Fmt.money(Math.round(q.value * 10_000)) : "—"}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div class="row wrap caption" style={{ gap: "14px", marginTop: "2px" }}>
+        {series.map((s) => (
+          <span key={s.house} class="row" style={{ gap: "5px" }}>
+            <span class="mk-legend-line" style={{ borderTopColor: s.color }} />
+            {s.name}
+          </span>
+        ))}
+      </div>
     </div>
   );
 }

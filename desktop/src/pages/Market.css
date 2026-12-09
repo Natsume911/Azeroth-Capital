@@ -1,0 +1,189 @@
+/* The market page: the table and the item's detail beside it. */
+
+.mv-page {
+  container: mvpage / inline-size;
+  gap: 12px;
+}
+
+.mv-toolbar {
+  flex: none;
+  gap: 10px;
+}
+.mv-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 240px;
+  min-width: 200px;
+  max-width: 420px;
+}
+.mv-search svg {
+  position: absolute;
+  left: 10px;
+  color: var(--secondary);
+  pointer-events: none;
+}
+.mv-search input {
+  width: 100%;
+  padding-left: 30px;
+}
+
+.mv-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+}
+.mv-body.mv-open {
+  grid-template-columns: minmax(0, 1fr) clamp(350px, 34%, 560px);
+}
+
+.mv-table {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.mv-table .table-wrap {
+  flex: 1 1 auto;
+}
+.mv-table table.data {
+  table-layout: fixed;
+  min-width: 660px;
+}
+.mv-table table.data th,
+.mv-table table.data td {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+.mv-table table.data td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mv-table table.data th:first-child,
+.mv-table table.data td:first-child {
+  padding-left: 14px;
+}
+.mv-table table.data th:last-child,
+.mv-table table.data td:last-child {
+  padding-right: 14px;
+}
+.mv-item {
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+.mv-item .item-name {
+  min-width: 0;
+}
+.mv-footer {
+  flex: none;
+  padding: 7px 14px;
+  border-top: 1px solid var(--hairline);
+}
+
+.mv-detail {
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--canvas);
+}
+.mv-detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+}
+.mv-detail-body .panel {
+  padding: 14px;
+  gap: 10px;
+}
+.mv-detail-loading {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 160px;
+}
+.mv-detail-loading .mv-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.mv-head {
+  gap: 12px;
+}
+.mv-title {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+  min-width: 0;
+}
+.mv-title .item-name {
+  max-width: 100%;
+}
+.mv-title .item-name .n {
+  white-space: normal;
+}
+.mv-event {
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--gold) 8%, transparent);
+}
+.mv-big {
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
+}
+.mv-callout {
+  font-size: 13px;
+}
+
+.mv-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 18px;
+}
+.mv-refs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px 12px;
+}
+.mv-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.mv-stat-label {
+  font-size: 11px;
+  color: var(--secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mv-stat-value {
+  font-size: 13.5px;
+  text-align: left;
+}
+
+/* A narrow window: the detail lies over the table's right side. */
+@container mvpage (max-width: 1080px) {
+  .mv-body.mv-open {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mv-detail {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(430px, 100%);
+    z-index: 3;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.28);
+  }
+}

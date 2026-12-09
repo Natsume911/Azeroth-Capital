@@ -718,6 +718,12 @@ impl AzerothEngine {
         Ok(ProfitAndLoss::from(&self.inner.profit_and_loss(from, to)?))
     }
 
+    /// Planned against realised, recipe by recipe, for the crafts made
+    /// from `from` to `to`.
+    pub fn craft_results(&self, from: i64, to: i64) -> Result<Vec<CraftResultInfo>> {
+        Ok(self.inner.craft_results(from, to)?.into_iter().map(CraftResultInfo::from).collect())
+    }
+
     pub fn ledger_entries(&self, from: i64, to: i64) -> Result<Vec<LedgerLine>> {
         // Reagents a craft used up are bookkeeping, not movements: the
         // craft's own line says what was made.

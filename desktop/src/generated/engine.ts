@@ -1115,6 +1115,30 @@ export interface UpdateInfo {
   files: string[];
 }
 
+/** One recipe crafted in a period: what the app expected of its batches when they were made, beside what their units brought once sold. */
+export interface CraftResultInfo {
+  spell_id: number;
+  recipe: string;
+  product_id: number | null;
+  product_name: string;
+  batches: number;
+  crafts: number;
+  units_made: number;
+  units_sold: number;
+  /** Reagents bought for these crafts (their FIFO cost). */
+  cost: number;
+  /** Reagent units no purchase accounts for (gathered by you). */
+  own_reagent_units: number;
+  /** Net received for the units sold. */
+  revenue: number;
+  cost_of_sold: number;
+  realized: number;
+  expected_net_per_unit: number | null;
+  realized_net_per_unit: number | null;
+  expected_profit_of_sold: number | null;
+  expected_cost: number | null;
+}
+
 /** Every engine call the window may make. */
 export const engine = {
   formatMoney: (copper: number) => call<string>("format_money", { copper: copper }),
@@ -1157,6 +1181,7 @@ export const engine = {
   upcomingEvents: (market: MarketId) => call<GameEventInfo[]>("upcoming_events", { market: market }),
   alerts: (market: MarketId) => call<AlertItem[]>("alerts", { market: market }),
   profitAndLoss: (from: number, to: number) => call<ProfitAndLoss>("profit_and_loss", { from: from, to: to }),
+  craftResults: (from: number, to: number) => call<CraftResultInfo[]>("craft_results", { from: from, to: to }),
   ledgerEntries: (from: number, to: number) => call<LedgerLine[]>("ledger_entries", { from: from, to: to }),
   addLedgerEntry: (characterId: string, kind: string, itemName: string, itemId: number | null, quantity: number, amount: number, note: string | null) => call<string>("add_ledger_entry", { character_id: characterId, kind: kind, item_name: itemName, item_id: itemId, quantity: quantity, amount: amount, note: note }),
   deleteLedgerEntry: (id: string) => call<boolean>("delete_ledger_entry", { id: id }),

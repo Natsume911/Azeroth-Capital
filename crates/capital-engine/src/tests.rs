@@ -1322,3 +1322,74 @@ fn the_atlas_shows_blizzards_own_dungeons_in_their_zones() {
     e.save_settings(&s).unwrap();
     assert_eq!(e.refresh_journal_if_due(Region::Eu, &creds, NOW + 7_200, false).unwrap(), Some(2));
 }
+
+#[test]
+fn a_recipes_results_set_what_was_expected_beside_what_it_made() {
+    let (e, _) = demo();
+    let recipe = capital_core::recipe::Recipe {
+        spell_id: 7_001,
+        name: "Test Tonic".into(),
+        profession: "alchemy".into(),
+        product_id: 900_101,
+        yield_min: 1,
+        yield_max: 1,
+        reagents: vec![capital_core::recipe::Reagent { item_id: 900_102, quantity: 2 }],
+        recipe_item_id: None,
+        taught_by: vec![],
+        skill_required: None,
+        cooldown_secs: None,
+        aliases: vec![],
+    };
+    let mut entries = vec![capital_core::ledger::LedgerEntry {
+        id: "buy".into(),
+        at: NOW - 3_000,
+        character_id: "c".into(),
+        kind: EntryKind::Purchase,
+        item_id: Some(900_102),
+        item_name: "Herb".into(),
+        quantity: 20,
+        amount: -200_000,
+        fee: 0,
+        counterparty: None,
+        note: None,
+    }];
+    // Ten tonics from twenty herbs bought at 1 g each.
+    entries.extend(capital_core::ledger::craft_entries("c", NOW - 2_000, NOW - 1_900, &recipe, 10, |_| "Tonic".into()));
+    entries.push(capital_core::ledger::LedgerEntry {
+        id: "sale".into(),
+        at: NOW - 1_000,
+        character_id: "c".into(),
+        kind: EntryKind::Sale,
+        item_id: Some(900_101),
+        item_name: "Tonic".into(),
+        quantity: 4,
+        amount: 120_000,
+        fee: 6_000,
+        counterparty: None,
+        note: None,
+    });
+    e.db().upsert_ledger(&entries).unwrap();
+    let expectation = crate::import::CraftExpectation {
+        market: "eu/normal/alliance".into(),
+        product_id: 900_101,
+        recipe: "Test Tonic".into(),
+        expected_yield: 1.0,
+        cost: 20_000,
+        revenue_net: 35_000,
+        profit: 15_000,
+        complete: true,
+    };
+    let batch = capital_core::ledger::craft_batch("c", 7_001, NOW - 2_000);
+    e.db().upsert_craft_expectation(&batch, 7_001, "c", NOW - 2_000, 10, &serde_json::to_string(&expectation).unwrap()).unwrap();
+
+    let rows = e.craft_results(NOW - 86_400, NOW).unwrap();
+    assert_eq!(rows.len(), 1);
+    let r = &rows[0];
+    assert_eq!((r.spell_id, r.crafts, r.units_made, r.units_sold), (7_001, 10, 10, 4));
+    assert_eq!((r.cost, r.own_reagent_units), (200_000, 0));
+    // Four sold for 12 g net: 3 g each against 3.5 g expected; their cost 8 g.
+    assert_eq!((r.revenue, r.cost_of_sold, r.realized), (120_000, 80_000, 40_000));
+    assert_eq!((r.realized_net_per_unit, r.expected_net_per_unit), (Some(30_000), Some(35_000)));
+    assert_eq!(r.expected_profit_of_sold, Some(60_000));
+    assert_eq!(r.expected_cost, Some(200_000));
+}

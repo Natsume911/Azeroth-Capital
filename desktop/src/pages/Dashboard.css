@@ -1,0 +1,362 @@
+/* The Overview and Today pages and the pieces they share. Every class
+   starts with `dx-`: page styles are global, the prefix keeps them apart. */
+
+.dx-link {
+  font-weight: 500;
+  padding: 0 2px;
+}
+.dx-link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.dx-medium {
+  font-weight: 500;
+}
+.dx-semibold {
+  font-weight: 600;
+}
+.dx-callout {
+  font-size: 13px;
+}
+.dx-caption2 {
+  font-size: 11px;
+  color: var(--secondary);
+}
+.dx-faint {
+  color: var(--tertiary);
+}
+.dx-1line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dx-clamp2,
+.dx-clamp3 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.dx-clamp2 {
+  -webkit-line-clamp: 2;
+}
+.dx-clamp3 {
+  -webkit-line-clamp: 3;
+}
+
+/* ------------------------------------------------- first-steps checklist */
+
+.dx-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dx-step-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.dx-step-check > .btn {
+  flex: none;
+  align-self: center;
+}
+.dx-mark {
+  display: inline-flex;
+  color: var(--secondary);
+  margin-top: 1px;
+  flex: none;
+}
+.dx-mark.done {
+  color: var(--profit);
+}
+
+/* --------------------------------------------------------- plain lists */
+
+.dx-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dx-list.divided {
+  gap: 0;
+}
+.dx-list.divided > * {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--hairline);
+}
+.dx-list.divided > *:first-child {
+  padding-top: 2px;
+}
+.dx-list.divided > *:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+/* A row of a list: name and detail on the left, figures on the right. */
+.dx-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.dx-line > .lead {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dx-line > .trail {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: right;
+}
+.dx-line > .dx-icon {
+  flex: none;
+  display: inline-flex;
+  margin-top: 2px;
+}
+
+/* A whole row that opens something (an item, a character). */
+button.dx-line {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  padding: 6px 8px;
+  margin: -6px -8px;
+  width: calc(100% + 16px);
+  border-radius: 8px;
+  cursor: pointer;
+}
+button.dx-line:hover:not(:disabled) {
+  background: var(--selection);
+}
+
+/* ------------------------------------------------------------- overview */
+
+.dx-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  gap: var(--gap);
+}
+
+.dx-events {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.dx-event {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dx-event + .dx-event {
+  border-top: 1px solid var(--hairline);
+  padding-top: 14px;
+}
+.dx-event-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dx-event-head > svg {
+  color: var(--gold);
+  flex: none;
+}
+.dx-event-head .title {
+  font-weight: 600;
+  flex: 1;
+  min-width: 160px;
+}
+.dx-event-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 2px 10px;
+}
+button.dx-event-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  margin: 0 -6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+button.dx-event-item:hover {
+  background: var(--selection);
+}
+
+.dx-wealth-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.dx-wealth-head .big {
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+
+.dx-trend-counts {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.dx-trend-counts .count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 500;
+}
+.dx-trend-index {
+  margin-left: auto;
+  text-align: right;
+}
+.dx-trend-index .value {
+  font-size: 19px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.dx-movers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.dx-movers h4 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--secondary);
+}
+button.dx-mover {
+  display: flex;
+  gap: 8px;
+  width: calc(100% + 8px);
+  font: inherit;
+  font-size: 12px;
+  border: 0;
+  background: none;
+  color: inherit;
+  padding: 2px 4px;
+  margin: 0 -4px;
+  border-radius: 5px;
+  cursor: pointer;
+  text-align: left;
+}
+button.dx-mover:hover {
+  background: var(--selection);
+}
+
+.dx-health {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 12px;
+  color: var(--secondary);
+}
+.dx-health span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* The figures: one row on a wide window, two of three on a narrow one. */
+.dx-kpis > .tiles {
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+}
+@media (max-width: 1340px) {
+  .dx-kpis > .tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* ---------------------------------------------------------------- today */
+
+.dx-today-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+}
+.dx-today-head h1 {
+  font-size: 21px;
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+.dx-today-head .intro {
+  color: var(--secondary);
+  max-width: 780px;
+}
+.dx-today-gold {
+  text-align: right;
+  flex: none;
+}
+.dx-big {
+  font-size: 19px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dx-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  align-items: baseline;
+}
+
+.dx-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.dx-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.dx-step > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.dx-step-n {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  flex: none;
+  display: grid;
+  place-items: center;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 14%, transparent);
+}
+
+.dx-chip-col {
+  flex: none;
+  width: 56px;
+  margin-top: 1px;
+}
+
+.dx-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: var(--gap);
+}

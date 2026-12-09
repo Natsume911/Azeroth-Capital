@@ -1,0 +1,367 @@
+/* The Atlas page. */
+
+.atlas-home {
+  gap: calc(var(--gap) + 6px);
+}
+
+.atlas-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.atlas-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--gold);
+}
+.atlas-title.small {
+  font-size: 20px;
+}
+.atlas-story {
+  max-width: 900px;
+}
+
+.atlas-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--min, 230px), 100%), 1fr));
+  gap: var(--gap);
+}
+/* Cards keep their own height, top-aligned, as on the Mac: a card with no
+   painting is not stretched to its neighbour's. */
+.atlas-grid.cards {
+  align-items: start;
+}
+
+/* ------------------------------------------------------------------ hero */
+
+.atlas-hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 170px;
+  border-radius: var(--radius);
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--gold) 35%, transparent);
+  /* No painting yet: a quiet obsidian field, dark in both themes so the
+     story reads as it does over the painted map. */
+  background: linear-gradient(180deg, #2b261e 0%, #15120e 100%);
+}
+.atlas-hero.painted {
+  min-height: 300px;
+}
+.atlas-hero > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.atlas-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 0%, transparent 35%, rgba(0, 0, 0, 0.8) 100%);
+  pointer-events: none;
+}
+.atlas-hero-text {
+  position: relative;
+  z-index: 1;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.atlas-hero-name {
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: #f0d592;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
+}
+.atlas-hero-story {
+  max-width: 760px;
+  color: rgba(255, 255, 255, 0.9);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+
+/* ------------------------------------------------- journal invitation */
+
+.atlas-journal {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+}
+
+/* ------------------------------------------------------------ sections */
+
+.atlas-section-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+.atlas-section-banner {
+  width: 180px;
+  height: 120px;
+  object-fit: cover;
+  border-radius: 8px;
+  flex: none;
+}
+
+/* --------------------------------------------------------------- cards */
+
+button.atlas-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 0.12s, transform 0.12s;
+}
+button.atlas-card:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--gold) 60%, transparent);
+}
+button.atlas-card:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+button.atlas-card.still {
+  cursor: default;
+}
+.atlas-card-map {
+  width: 100%;
+  height: 120px;
+  object-fit: cover;
+  display: block;
+  flex: none;
+}
+.atlas-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  min-width: 0;
+  width: 100%;
+}
+.atlas-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.atlas-card-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.atlas-card-story {
+  font-size: 12px;
+  color: var(--secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.atlas-card-story.four {
+  -webkit-line-clamp: 4;
+}
+.atlas-level {
+  flex: none;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 18%, transparent);
+  white-space: nowrap;
+}
+.atlas-level.big {
+  font-size: 13px;
+  padding: 4px 10px;
+}
+.atlas-raid {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--loss);
+  background: color-mix(in srgb, var(--loss) 20%, transparent);
+  white-space: nowrap;
+}
+.atlas-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 11px;
+  color: var(--secondary);
+}
+.atlas-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Blizzard's pictures: a quiet well while loading, nothing if they fail. */
+.atlas-picture {
+  width: 100%;
+  flex: none;
+  overflow: hidden;
+  background: var(--well);
+}
+.atlas-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.atlas-picture.ready img {
+  opacity: 1;
+}
+.atlas-picture.side {
+  width: 220px;
+  border-radius: 8px;
+}
+
+.atlas-instance-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 12px;
+}
+.atlas-instance-name {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------- pins */
+
+.atlas-pin {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+}
+.atlas-pin > span {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+}
+
+/* ------------------------------------------------------------- detail */
+
+.atlas-back {
+  padding-left: 0;
+}
+.atlas-detail-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.atlas-detail-head h1 {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--gold-bright);
+}
+.atlas-parent {
+  font-size: 17px;
+  color: var(--secondary);
+}
+.atlas-detail-top {
+  display: grid;
+  grid-template-columns: minmax(420px, 1fr) 340px;
+  gap: var(--gap);
+  align-items: start;
+}
+.atlas-detail-map {
+  padding: 8px;
+  min-width: 0;
+}
+.atlas-detail-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
+}
+.atlas-story-body {
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.atlas-pinned {
+  position: relative;
+  width: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--well);
+}
+.atlas-pinned > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.atlas-pinned-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  cursor: default;
+}
+.atlas-pinned-pin:hover {
+  z-index: 2;
+  filter: brightness(1.15);
+}
+.atlas-fact {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.atlas-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.atlas-list-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 1180px) {
+  .atlas-detail-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .atlas-detail-side {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    align-items: start;
+  }
+}
+@media (max-width: 900px) {
+  .atlas-instance-row {
+    flex-direction: column;
+  }
+  .atlas-picture.side {
+    width: 100%;
+  }
+}

@@ -1,0 +1,140 @@
+/* The Demand page. Every class starts with `dm-`: page styles are global. */
+
+.dm-page {
+  --dm-today: var(--gold);
+  --dm-before: color-mix(in srgb, var(--secondary) 50%, transparent);
+  --dm-projected: #007aff;
+}
+:root[data-theme="dark"] .dm-page {
+  --dm-projected: #0a84ff;
+}
+
+.dm-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 16px;
+}
+.dm-side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+@media (max-width: 1000px) {
+  .dm-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Four figures across the whole row. */
+.dm-kpis > .tiles {
+  grid-template-columns: repeat(auto-fit, minmax(176px, 1fr));
+}
+
+.dm-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.dm-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.dm-swatch {
+  width: 14px;
+  height: 6px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.dm-brackets {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dm-bracket {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dm-label {
+  width: 52px;
+  flex: none;
+  font-size: 13px;
+}
+.dm-bars {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dm-bar-track {
+  height: 6px;
+}
+.dm-bar {
+  height: 100%;
+  border-radius: 2px;
+}
+.dm-bar.today,
+.dm-swatch.today {
+  background: var(--dm-today);
+}
+.dm-bar.before,
+.dm-swatch.before {
+  background: var(--dm-before);
+}
+.dm-bar.projected,
+.dm-swatch.projected {
+  background: var(--dm-projected);
+}
+.dm-share {
+  width: 40px;
+  flex: none;
+  font-size: 12px;
+}
+.dm-change {
+  width: 46px;
+  flex: none;
+  font-size: 12px;
+}
+
+.dm-spark {
+  width: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.dm-armor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.dm-armor-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.dm-delta {
+  width: 40px;
+  font-size: 12px;
+}
+.dm-caption2 {
+  font-size: 11px;
+  color: var(--secondary);
+}
+
+.dm-item {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.dm-method {
+  max-width: 1100px;
+}

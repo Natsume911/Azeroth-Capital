@@ -1,0 +1,445 @@
+/* The cross-market page (Markets.tsx): the answer, the houses, a bar of
+   views, and the view below filling the window. */
+
+.mk-page {
+  --mk-alliance: #2f6fd0;
+  --mk-horde: #c0392b;
+  --mk-neutral: #a8823a;
+  /* As tall as the window; taller (the page scrolls) only when the view
+     below the houses would get shorter than its own minimum. */
+  min-height: 100%;
+}
+:root[data-theme="dark"] .mk-page {
+  --mk-alliance: #6ea8ff;
+  --mk-horde: #f07a6a;
+  --mk-neutral: #e0c072;
+}
+
+.mk-nowrap {
+  white-space: nowrap;
+}
+.mk-score {
+  display: block;
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------ the answer */
+
+.mk-best {
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: none;
+}
+.mk-best-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.mk-best-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--gold);
+  white-space: nowrap;
+  flex: none;
+}
+.mk-who {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mk-best-text {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.mk-missing {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.mk-missing svg {
+  flex: none;
+}
+
+/* ---------------------------------------------------------------- houses */
+
+.mk-houses {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  flex: none;
+}
+.mk-house {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  container-type: inline-size;
+}
+.mk-house-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mk-house-name {
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.mk-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.mk-fact {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.mk-fact-label,
+.mk-fact-note {
+  font-size: 11px;
+  color: var(--secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mk-fact-note {
+  color: var(--tertiary);
+}
+.mk-fact-value {
+  text-align: left;
+  font-size: clamp(11.5px, 5.4cqi, 14.5px);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mk-house-foot {
+  font-size: 11px;
+  color: var(--tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ------------------------------------------------------------------- bar */
+
+.mk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  flex: none;
+}
+.mk-filters {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: auto;
+}
+.mk-query {
+  width: 150px;
+  margin-left: auto;
+}
+
+/* ------------------------------------------------------------- the views */
+
+.mk-body {
+  flex: 1 0 300px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.mk-fill {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.mk-scroll {
+  overflow: auto;
+}
+/* One item and the categories read as a document: they grow with their
+   content and the page scrolls, rather than a scroll inside a scroll. */
+.mk-body.mk-doc {
+  flex: 1 0 auto;
+}
+.mk-doc > .mk-fill {
+  flex: 1 0 auto;
+  overflow: visible;
+}
+.mk-doc > .mk-categories {
+  overflow-x: auto;
+}
+
+.mk-cell-name {
+  display: block;
+  max-width: 240px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mk-trades {
+  flex-direction: row;
+  position: relative;
+  container-type: inline-size;
+}
+.mk-trades > .table-wrap,
+.mk-stock > .table-wrap {
+  flex: 1;
+  min-width: 0;
+}
+.mk-trades table.data th,
+.mk-trades table.data td {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+.mk-trades table.data th:first-child,
+.mk-trades table.data td:first-child {
+  padding-left: 14px;
+}
+@container (max-width: 860px) {
+  .mk-trades table.data {
+    font-size: 12.5px;
+  }
+  .mk-trades table.data th,
+  .mk-trades table.data td {
+    padding-left: 5px;
+    padding-right: 5px;
+  }
+  .mk-trades table.data th:first-child,
+  .mk-trades table.data td:first-child {
+    padding-left: 10px;
+  }
+  .mk-trades .mk-cell-name {
+    max-width: 150px;
+  }
+}
+
+.mk-detail {
+  width: 330px;
+  flex: none;
+  border-left: 1px solid var(--hairline);
+  background: var(--surface);
+  overflow: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  user-select: text;
+}
+@container (max-width: 1239px) {
+  .mk-detail {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    box-shadow: -10px 0 28px rgba(0, 0, 0, 0.18);
+  }
+}
+.mk-detail-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.mk-detail-name {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 600;
+}
+.mk-detail .btn.icon {
+  margin: -4px -6px 0 0;
+}
+.mk-divider {
+  height: 1px;
+  background: var(--hairline);
+  flex: none;
+}
+.mk-reasons {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.mk-reason {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mk-reason-name {
+  width: 130px;
+  flex: none;
+}
+.mk-reason-bar {
+  flex: 1;
+  height: 6px;
+}
+.mk-reason-points {
+  width: 30px;
+  flex: none;
+}
+
+.mk-advice {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-width: 260px;
+  font-size: 12.5px;
+}
+.mk-footnote {
+  flex: none;
+  border-top: 1px solid var(--hairline);
+  background: var(--well);
+  padding: 8px 14px;
+  font-size: 11.5px;
+  color: var(--secondary);
+  text-align: center;
+}
+
+/* ------------------------------------------------------------ categories */
+
+.mk-categories {
+  padding: var(--page);
+  gap: 14px;
+}
+.mk-heat {
+  border-collapse: separate;
+  border-spacing: 8px 6px;
+  margin: -6px -8px;
+}
+.mk-heat th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--secondary);
+  white-space: nowrap;
+}
+.mk-heat-name {
+  white-space: nowrap;
+  padding-right: 8px;
+}
+.mk-heat-cell {
+  min-width: 190px;
+  padding: 7px 10px;
+  border-radius: 8px;
+}
+.mk-heat-index {
+  text-align: left;
+  font-weight: 500;
+}
+.mk-heat-note {
+  font-size: 11px;
+  color: var(--secondary);
+  white-space: nowrap;
+}
+
+/* -------------------------------------------------------------- one item */
+
+.mk-compare {
+  gap: var(--gap);
+  padding: 2px 2px 6px;
+  margin: -2px;
+}
+.mk-compare > * {
+  flex: none;
+}
+.mk-compare-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.mk-compare-name {
+  font-size: 18px;
+  font-weight: 600;
+}
+.mk-side-wrap {
+  overflow-x: auto;
+}
+table.mk-side {
+  border-collapse: collapse;
+}
+table.mk-side th {
+  text-align: left;
+  font-weight: 600;
+  padding: 0 18px 8px 0;
+  white-space: nowrap;
+}
+table.mk-side td {
+  padding: 5px 18px 5px 0;
+  border-top: 1px solid var(--hairline);
+  white-space: nowrap;
+}
+table.mk-side td.mk-side-value {
+  font-variant-numeric: tabular-nums;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mk-item-trade {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mk-item-trade .mk-score {
+  width: 28px;
+}
+.mk-item-route {
+  width: 190px;
+  flex: none;
+  white-space: nowrap;
+}
+.mk-item-days {
+  width: 60px;
+}
+
+.mk-chart {
+  position: relative;
+}
+.mk-chart svg {
+  display: block;
+}
+.mk-tip {
+  position: absolute;
+  top: 6px;
+  padding: 7px 10px;
+  font-size: 11.5px;
+  pointer-events: none;
+  min-width: 170px;
+}
+.mk-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+}
+.mk-legend-line {
+  width: 14px;
+  height: 0;
+  border-top: 2px solid;
+}
+.mk-stock table.data th:first-child,
+.mk-stock table.data td:first-child {
+  padding-left: 14px;
+}

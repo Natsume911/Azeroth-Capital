@@ -98,6 +98,11 @@ pub fn invoice_id_from_key(character_id: &str, key: &str) -> String {
     format!("inv-{:016x}", fnv1a(format!("{character_id}|{key}").as_bytes()))
 }
 
+/// The name of a batch of crafts of `spell` begun at `started_at`.
+pub fn craft_batch(character_id: &str, spell: u32, started_at: Timestamp) -> String {
+    format!("craft-{:016x}", fnv1a(format!("{character_id}|{spell}|{started_at}").as_bytes()))
+}
+
 /// The ledger entries of a batch of crafts: each reagent used up
 /// (`Consumed`) and the units made (`Crafted`, the average yield), under one
 /// batch name so the product takes the reagents' cost. Ids depend on the
@@ -111,7 +116,7 @@ pub fn craft_entries(
     crafts: u32,
     name_of: impl Fn(ItemId) -> String,
 ) -> Vec<LedgerEntry> {
-    let batch = format!("craft-{:016x}", fnv1a(format!("{character_id}|{}|{started_at}", recipe.spell_id).as_bytes()));
+    let batch = craft_batch(character_id, recipe.spell_id, started_at);
     let crafts = u64::from(crafts);
     let entry = |suffix: String, kind: EntryKind, item: ItemId, quantity: u64| LedgerEntry {
         id: format!("{batch}-{suffix}"),
@@ -172,6 +177,28 @@ pub struct ItemPnl {
     pub open_cost: Copper,
 }
 
+/// What became of one batch of crafts: its units, what its reagents cost,
+/// and the sales of its units so far (FIFO).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+pub struct BatchPnl {
+    /// The batch's name (`craft-…`, as `craft_entries` gives it).
+    pub batch: String,
+    pub character_id: String,
+    pub at: Timestamp,
+    pub item_id: Option<ItemId>,
+    pub item_name: String,
+    pub units_made: u64,
+    /// What the reagents bought for it cost (their FIFO lots).
+    pub cost: Copper,
+    /// Reagent units it used that no purchase accounts for (your own).
+    pub own_reagent_units: u64,
+    pub units_sold: u64,
+    /// Net received for the units sold.
+    pub revenue: Copper,
+    /// The cost of the units sold.
+    pub cost_of_sold: Copper,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 pub struct PnlReport {
     pub from: Timestamp,
@@ -183,6 +210,9 @@ pub struct PnlReport {
     pub deposits_lost: Copper,
     pub realized_profit: Copper,
     pub items: Vec<ItemPnl>,
+    /// Every craft batch made in the period, with its sales up to `to`.
+    #[serde(default)]
+    pub batches: Vec<BatchPnl>,
 }
 
 /// Profit and loss between `from` and `to` (inclusive). FIFO lots are built
@@ -193,20 +223,24 @@ pub fn pnl(entries: &[LedgerEntry], from: Timestamp, to: Timestamp) -> PnlReport
     sorted.sort_by(|a, b| a.at.cmp(&b.at).then(a.id.cmp(&b.id)));
 
     let mut report = PnlReport { from, to, ..Default::default() };
-    let mut lots: HashMap<String, VecDeque<(u64, f64)>> = HashMap::new(); // (units, unit cost)
+    // (units, unit cost, the craft batch they come from).
+    type Lots = HashMap<String, VecDeque<(u64, f64, Option<usize>)>>;
+    let mut lots: Lots = HashMap::new();
     let mut items: BTreeMap<String, ItemPnl> = BTreeMap::new();
-    // Cost of the reagents of each craft batch, until its product is entered.
-    let mut batches: HashMap<String, f64> = HashMap::new();
-    // Takes `units` from the oldest lots of `key`: their cost, and the units
-    // no lot covered.
-    fn take(lots: &mut HashMap<String, VecDeque<(u64, f64)>>, key: &str, units: u64) -> (f64, u64) {
+    // Each craft batch: its reagents' cost until its product is entered,
+    // then its units' fate.
+    let mut pending: HashMap<String, (f64, u64)> = HashMap::new();
+    let mut batches: Vec<BatchPnl> = Vec::new();
+    // Takes `units` from the oldest lots of `key`: the parts taken (units,
+    // their cost, their batch), and the units no lot covered.
+    fn take(lots: &mut Lots, key: &str, units: u64) -> (Vec<(u64, f64, Option<usize>)>, u64) {
         let mut remaining = units;
-        let mut basis = 0.0;
+        let mut parts = Vec::new();
         if let Some(queue) = lots.get_mut(key) {
             while remaining > 0 {
                 let Some(front) = queue.front_mut() else { break };
                 let take = remaining.min(front.0);
-                basis += take as f64 * front.1;
+                parts.push((take, take as f64 * front.1, front.2));
                 front.0 -= take;
                 remaining -= take;
                 if front.0 == 0 {
@@ -214,7 +248,7 @@ pub fn pnl(entries: &[LedgerEntry], from: Timestamp, to: Timestamp) -> PnlReport
                 }
             }
         }
-        (basis, remaining)
+        (parts, remaining)
     }
 
     for e in sorted {
@@ -239,14 +273,24 @@ pub fn pnl(entries: &[LedgerEntry], from: Timestamp, to: Timestamp) -> PnlReport
         match e.kind {
             EntryKind::Purchase | EntryKind::VendorPurchase if e.quantity > 0 => {
                 let unit = (-e.amount).max(0) as f64 / e.quantity as f64;
-                lots.entry(key).or_default().push_back((e.quantity, unit));
+                lots.entry(key).or_default().push_back((e.quantity, unit, None));
                 if in_period {
                     slot.units_bought += e.quantity;
                     slot.spent += (-e.amount).max(0);
                 }
             }
             EntryKind::Sale | EntryKind::VendorSale if e.quantity > 0 => {
-                let (basis, uncovered) = take(&mut lots, &key, e.quantity);
+                let (parts, uncovered) = take(&mut lots, &key, e.quantity);
+                let basis: f64 = parts.iter().map(|p| p.1).sum();
+                // The sale's money goes to the batches its units came from,
+                // in proportion to the units.
+                for (units, cost, origin) in &parts {
+                    if let Some(b) = origin.and_then(|i| batches.get_mut(i)) {
+                        b.units_sold += units;
+                        b.revenue += (e.amount.max(0) as f64 * *units as f64 / e.quantity as f64).round() as Copper;
+                        b.cost_of_sold += cost.round() as Copper;
+                    }
+                }
                 if in_period {
                     slot.units_sold += e.quantity;
                     slot.units_without_cost += uncovered;
@@ -257,12 +301,26 @@ pub fn pnl(entries: &[LedgerEntry], from: Timestamp, to: Timestamp) -> PnlReport
             // A craft's reagents leave their lots; what they cost goes to
             // the batch's product. Reagents of your own (no lot) cost nothing.
             EntryKind::Consumed if e.quantity > 0 => {
-                let (basis, _) = take(&mut lots, &key, e.quantity);
-                *batches.entry(e.note.clone().unwrap_or_default()).or_default() += basis;
+                let (parts, own) = take(&mut lots, &key, e.quantity);
+                let p = pending.entry(e.note.clone().unwrap_or_default()).or_default();
+                p.0 += parts.iter().map(|p| p.1).sum::<f64>();
+                p.1 += own;
             }
             EntryKind::Crafted if e.quantity > 0 => {
-                let cost = batches.remove(&e.note.clone().unwrap_or_default()).unwrap_or(0.0);
-                lots.entry(key).or_default().push_back((e.quantity, cost / e.quantity as f64));
+                let name = e.note.clone().unwrap_or_default();
+                let (cost, own) = pending.remove(&name).unwrap_or((0.0, 0));
+                batches.push(BatchPnl {
+                    batch: name.strip_prefix("batch:").unwrap_or(&name).to_string(),
+                    character_id: e.character_id.clone(),
+                    at: e.at,
+                    item_id: e.item_id,
+                    item_name: e.item_name.clone(),
+                    units_made: e.quantity,
+                    cost: cost.round() as Copper,
+                    own_reagent_units: own,
+                    ..Default::default()
+                });
+                lots.entry(key).or_default().push_back((e.quantity, cost / e.quantity as f64, Some(batches.len() - 1)));
                 if in_period {
                     slot.units_crafted += e.quantity;
                 }
@@ -284,6 +342,7 @@ pub fn pnl(entries: &[LedgerEntry], from: Timestamp, to: Timestamp) -> PnlReport
         .filter(|i| i.units_bought > 0 || i.units_sold > 0 || i.open_units > 0 || i.units_crafted > 0)
         .collect();
     report.items.sort_by_key(|i| std::cmp::Reverse(i.realized));
+    report.batches = batches.into_iter().filter(|b| b.at >= from).collect();
     report
 }
 
@@ -343,6 +402,27 @@ mod tests {
         assert_eq!(r.realized_profit, 250_000);
         // Cash flows are untouched by crafts.
         assert_eq!((r.income, r.expenses), (950_000, 700_000));
+    }
+
+    #[test]
+    fn each_batch_knows_what_became_of_its_units() {
+        let entries = vec![
+            item(100, EntryKind::Purchase, 1, "Herb", 10, -700_000, None),
+            item(200, EntryKind::Consumed, 1, "Herb", 10, 0, Some("batch:craft-a")),
+            item(200, EntryKind::Crafted, 2, "Potion", 5, 0, Some("batch:craft-a")),
+            item(300, EntryKind::Consumed, 1, "Herb", 4, 0, Some("batch:craft-b")),
+            item(300, EntryKind::Crafted, 2, "Potion", 2, 0, Some("batch:craft-b")),
+            // Six potions sold: the five of the first batch, one of the second.
+            item(400, EntryKind::Sale, 2, "Potion", 6, 1_200_000, None),
+        ];
+        let r = pnl(&entries, 0, 1_000);
+        assert_eq!(r.batches.len(), 2);
+        let a = &r.batches[0];
+        assert_eq!((a.batch.as_str(), a.units_made, a.cost, a.own_reagent_units), ("craft-a", 5, 700_000, 0));
+        assert_eq!((a.units_sold, a.revenue, a.cost_of_sold), (5, 1_000_000, 700_000));
+        let b = &r.batches[1];
+        assert_eq!((b.units_made, b.cost, b.own_reagent_units), (2, 0, 4), "its herbs were gathered");
+        assert_eq!((b.units_sold, b.revenue, b.cost_of_sold), (1, 200_000, 0));
     }
 
     #[test]

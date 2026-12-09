@@ -1,0 +1,65 @@
+/* The bargains page: tabs, the explanation, one table filling the page. */
+
+.tr-page {
+  gap: 10px;
+}
+.tr-bar {
+  flex: none;
+}
+.tr-explain {
+  flex: none;
+  color: var(--secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  max-width: 980px;
+}
+.tr-warning {
+  flex: none;
+  gap: 6px;
+}
+.tr-sheet {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.tr-sheet-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tr-sheet-body .table-wrap {
+  flex: 1 1 auto;
+}
+.tr-sheet table.data th:first-child,
+.tr-sheet table.data td:first-child {
+  padding-left: 14px;
+}
+/* The name takes a share of the width and is cut, never the numbers. */
+.tr-sheet table.data th:first-child,
+.tr-sheet table.data td:first-child {
+  width: 34%;
+}
+.tr-sheet table.data td:first-child {
+  max-width: 0;
+  min-width: 140px;
+}
+.tr-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tr-note {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--secondary);
+  text-align: center;
+  padding: 8px 14px;
+  border-top: 1px solid var(--hairline);
+  background: var(--well);
+}

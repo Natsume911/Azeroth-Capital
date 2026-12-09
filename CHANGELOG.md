@@ -5,6 +5,11 @@ The addon's section is also its release notes on CurseForge.
 
 ## 0.6.0 (in progress)
 
+### New
+- **Azeroth Capital for Windows, the full app.** The same pages as the Mac app (Today, Production, Market, Cross-market, Character, Overview, Bargains, Demand, Portfolio, Accounting, Maps, Atlas, Settings), drawn from the same engine with the same numbers, in Italian and English, dark and light. It installs with one installer, keeps the addon up to date, imports the game's saves and writes the addon's prices and lists back by itself, and stays in the notification area (closing the window keeps it running; it can start with Windows). Battle.net keys and notification channels stay in Windows Credential Manager. It uses the companion's data folder, so nothing is lost when switching.
+- **Updates from the app.** Both apps look for a newer version on GitHub. On Windows, Update now downloads the installer, checks its fingerprint against the release's list and starts it; on the Mac, Download and open fetches the disk image, checks it the same way and opens it to drag onto Applications. Only this project's own releases are read.
+- **Crafts: expected and realised.** For every recipe you craft, the Accounting page sets what the app expected when you made it (at that moment's prices) beside what its units brought once sold, net of the cut and of the reagents bought for them.
+
 ### Fixed
 - **The plan no longer makes two days of sales at a time.** It sized each batch on two days of the product's sales, as if a long auction lasted 48 hours; on this client it lasts 24. A batch now aims at one long auction, so it can sell before its listings expire instead of waiting for a second deposit. The stock advice follows the same rule.
 - **Profit on what you craft counts what its reagents cost.** A potion sold was counted at no cost, so the realised profit was the whole revenue even when the herbs had been bought. The addon now notes every craft you make, whatever window starts it, and the app moves the cost of the reagents used up to what they made: herbs bought for 70 g crafted into potions sold for 95 g are 25 g of profit, not 95. Reagents you gathered yourself cost nothing. Units sold that no purchase or craft accounts for are counted and said on the Accounting page.

@@ -2138,3 +2138,55 @@ impl From<engine::updates::UpdateCheck> for UpdateInfo {
         UpdateInfo { current: u.current, latest: u.latest, newer: u.newer, page: u.page, published_at: u.published_at, files: u.files }
     }
 }
+
+// ------------------------------------------------- planned against realised
+
+/// One recipe crafted in a period: what the app expected of its batches
+/// when they were made, beside what their units brought once sold.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct CraftResultInfo {
+    pub spell_id: u32,
+    pub recipe: String,
+    pub product_id: Option<u32>,
+    pub product_name: String,
+    pub batches: u32,
+    pub crafts: u32,
+    pub units_made: u64,
+    pub units_sold: u64,
+    /// Reagents bought for these crafts (their FIFO cost).
+    pub cost: i64,
+    /// Reagent units no purchase accounts for (gathered by you).
+    pub own_reagent_units: u64,
+    /// Net received for the units sold.
+    pub revenue: i64,
+    pub cost_of_sold: i64,
+    pub realized: i64,
+    pub expected_net_per_unit: Option<i64>,
+    pub realized_net_per_unit: Option<i64>,
+    pub expected_profit_of_sold: Option<i64>,
+    pub expected_cost: Option<i64>,
+}
+
+impl From<engine::craft_results::CraftResult> for CraftResultInfo {
+    fn from(r: engine::craft_results::CraftResult) -> Self {
+        CraftResultInfo {
+            spell_id: r.spell_id,
+            recipe: r.recipe,
+            product_id: r.product_id,
+            product_name: r.product_name,
+            batches: r.batches,
+            crafts: r.crafts,
+            units_made: r.units_made,
+            units_sold: r.units_sold,
+            cost: r.cost,
+            own_reagent_units: r.own_reagent_units,
+            revenue: r.revenue,
+            cost_of_sold: r.cost_of_sold,
+            realized: r.realized,
+            expected_net_per_unit: r.expected_net_per_unit,
+            realized_net_per_unit: r.realized_net_per_unit,
+            expected_profit_of_sold: r.expected_profit_of_sold,
+            expected_cost: r.expected_cost,
+        }
+    }
+}

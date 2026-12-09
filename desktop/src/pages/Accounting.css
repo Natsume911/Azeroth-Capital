@@ -1,0 +1,130 @@
+/* The ledger page (Accounting.tsx): the period and actions, the tiles, the
+   ledger filling the window, the note on where entries come from. */
+
+.ac-page {
+  /* As tall as the window; taller (the page scrolls) only when the ledger
+     would get shorter than its own minimum. */
+  min-height: 100%;
+}
+
+.ac-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+.ac-period {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.ac-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--profit);
+}
+
+.ac-page > .tiles {
+  flex: none;
+}
+/* A long title ("Realised profit (FIFO)") wraps rather than being cut. */
+.ac-page .tile .t-title {
+  white-space: normal;
+}
+
+.ac-ledger {
+  flex: 1 0 240px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ac-ledger {
+  container-type: inline-size;
+}
+.ac-ledger > .table-wrap {
+  flex: 1;
+}
+@container (max-width: 820px) {
+  .ac-ledger table.data th,
+  .ac-ledger table.data td {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  .ac-ledger .ac-item {
+    max-width: 200px;
+  }
+}
+.ac-ledger table.data th:first-child,
+.ac-ledger table.data td:first-child {
+  padding-left: 14px !important;
+}
+.ac-ledger table.data td {
+  padding-top: 4px;
+  padding-bottom: 4px;
+  height: 34px;
+}
+.ac-nowrap {
+  white-space: nowrap;
+}
+.ac-item {
+  display: block;
+  max-width: 320px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ac-unnamed {
+  color: var(--tertiary);
+  white-space: nowrap;
+}
+.ac-delete {
+  opacity: 0.55;
+}
+tr:hover .ac-delete {
+  opacity: 1;
+}
+.ac-delete:hover:not(:disabled) {
+  color: var(--loss);
+}
+
+.ac-note {
+  flex: none;
+  padding: 0 2px;
+}
+
+/* ------------------------------------------------------------ add entry */
+
+.ac-form {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 10px 14px;
+}
+.ac-label {
+  text-align: right;
+  color: var(--secondary);
+}
+.ac-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ac-stepper .btn {
+  padding: 5px 8px;
+}
+.ac-stepper input {
+  width: 72px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.ac-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 6px;
+}

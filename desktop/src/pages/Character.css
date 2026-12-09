@@ -1,0 +1,170 @@
+/* The Character page (pages/Character.tsx). */
+
+.ch-head {
+  gap: 12px;
+}
+.ch-label {
+  gap: 8px;
+  white-space: nowrap;
+}
+.ch-role {
+  gap: 12px;
+}
+.ch-note {
+  gap: 8px;
+  align-items: flex-start;
+}
+.ch-note svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* Two panels side by side, each as tall as its content. */
+.ch-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: var(--gap);
+  align-items: start;
+}
+
+.ch-rows {
+  gap: 2px;
+}
+.ch-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+.ch-row:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+.ch-row.on {
+  background: color-mix(in srgb, var(--gold) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gold) 40%, transparent);
+}
+.ch-row:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}
+.ch-upgrade {
+  align-items: flex-start;
+}
+.ch-text {
+  gap: 1px;
+  min-width: 0;
+}
+.ch-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.ch-small {
+  font-size: 11.5px;
+}
+.ch-name-line {
+  gap: 6px;
+  min-width: 0;
+}
+.ch-name-line .chip {
+  flex: none;
+}
+.ch-deltas {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+}
+.ch-slot-name {
+  width: 84px;
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ch-gain {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+}
+.ch-gain-col {
+  flex: none;
+  min-width: 70px;
+  text-align: right;
+}
+.ch-points {
+  color: var(--profit);
+  font-weight: 600;
+}
+.ch-price {
+  flex: none;
+  min-width: 86px;
+  align-items: flex-end;
+  gap: 1px;
+}
+.ch-slot .chip {
+  flex: none;
+}
+.ch-chevron {
+  flex: none;
+}
+.ch-divider {
+  height: 1px;
+  background: var(--hairline);
+}
+
+.ch-current {
+  gap: 12px;
+}
+.ch-current-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+.ch-again {
+  gap: 4px;
+}
+
+.ch-unspent {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.ch-tree {
+  gap: 6px;
+}
+.ch-flow {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 6px;
+}
+.ch-flow-chip {
+  font-size: 12px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--well);
+  border: 1px solid var(--hairline);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ch-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px 10px;
+}
+.ch-stat {
+  gap: 1px;
+}
+.ch-stat-value {
+  text-align: left;
+  font-size: 14px;
+}

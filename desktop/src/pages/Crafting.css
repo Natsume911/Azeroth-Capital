@@ -1,0 +1,266 @@
+/* The Production page (pages/Crafting.tsx). */
+
+.cr-head {
+  gap: 12px;
+}
+.cr-picker {
+  gap: 8px;
+  white-space: nowrap;
+}
+
+/* Tables that fill the page: the header row stays, the rows scroll. */
+.cr-page.fill > .cr-lab,
+.cr-page.fill > .cr-stock {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cr-table-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  flex: 0 1 auto;
+}
+.cr-table-card > .table-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.cr-table-card table.data tr:last-child td {
+  border-bottom: none;
+}
+.cr-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* ---------------------------------------------------------------- lab */
+
+.cr-filters {
+  gap: 16px;
+}
+.cr-lab-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--gap);
+  position: relative;
+}
+.cr-lab-body.with-detail {
+  grid-template-columns: minmax(0, 1fr) 350px;
+}
+.cr-lab-body > .cr-table-card {
+  align-self: start;
+  max-height: 100%;
+}
+/* The recipe's name takes the room the numbers leave, cut with an ellipsis. */
+.cr-lab table.data th:first-child {
+  width: 34%;
+  min-width: 150px;
+}
+.cr-lab table.data td:first-child {
+  max-width: 0;
+  min-width: 150px;
+}
+.cr-recipe {
+  gap: 6px;
+  min-width: 0;
+}
+.cr-chips {
+  display: block;
+  min-width: 80px;
+}
+.cr-chips > .row {
+  flex-wrap: wrap;
+}
+.cr-recipe svg {
+  flex: none;
+}
+.cr-detail {
+  position: relative;
+  align-self: start;
+  max-height: 100%;
+  overflow: auto;
+  padding: 16px;
+}
+.cr-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.cr-detail-body {
+  gap: 12px;
+}
+.cr-detail-title {
+  font-size: 17px;
+  font-weight: 600;
+  padding-right: 28px;
+}
+.cr-detail .cr-inner {
+  background: var(--well);
+  box-shadow: none;
+  padding: 12px 14px;
+  gap: 8px;
+}
+.cr-tight {
+  gap: 5px;
+}
+.cr-kv {
+  gap: 8px;
+  align-items: baseline;
+  font-size: 13px;
+}
+.cr-q {
+  min-width: 26px;
+}
+.cr-wrap {
+  overflow-wrap: anywhere;
+}
+.cr-divider {
+  height: 1px;
+  background: var(--hairline);
+}
+/* Narrow windows: the detail slides over the table, as an inspector. */
+@media (max-width: 1180px) {
+  .cr-lab-body.with-detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cr-lab-body.with-detail > .cr-detail {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: min(380px, 100%);
+    max-height: 100%;
+    z-index: 5;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+  }
+}
+
+/* ------------------------------------------------------------ planner */
+
+.cr-planner-bar {
+  gap: 14px;
+}
+.cr-lines {
+  gap: 0;
+}
+.cr-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.cr-line:first-child {
+  padding-top: 0;
+}
+.cr-line:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.cr-qty {
+  flex: none;
+}
+.cr-tag {
+  font-size: 11px;
+  color: var(--secondary);
+  margin-left: 6px;
+}
+.cr-event {
+  gap: 4px;
+  font-size: 12px;
+  color: var(--gold);
+}
+.cr-event svg {
+  flex: none;
+}
+.cr-actions {
+  gap: 6px;
+}
+.cr-steps {
+  gap: 12px;
+}
+.cr-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.cr-step-n {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  font-weight: 600;
+  color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 14%, transparent);
+}
+.cr-step-text {
+  gap: 2px;
+  min-width: 0;
+}
+.cr-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+}
+.cr-step-title {
+  font-weight: 600;
+}
+.cr-seen {
+  gap: 14px;
+}
+.cr-seen-name {
+  font-weight: 500;
+}
+.cr-seen-item {
+  gap: 4px;
+  font-size: 12px;
+}
+.cr-notes {
+  gap: 2px;
+}
+
+/* -------------------------------------------------------------- stock */
+
+/* The material's name and holders take what the advice leaves, up to a
+   quarter of the table, cut with an ellipsis. */
+.cr-stock table.data th:first-child {
+  width: 24%;
+}
+.cr-stock table.data td:first-child {
+  max-width: 0;
+  min-width: 150px;
+}
+.cr-material {
+  min-width: 0;
+}
+.cr-holders {
+  font-size: 11px;
+  color: var(--secondary);
+}
+.cr-advice {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  min-width: 200px;
+  font-size: 12.5px;
+}
+.cr-footnote {
+  flex: none;
+  font-size: 11.5px;
+  text-align: center;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: var(--well);
+}

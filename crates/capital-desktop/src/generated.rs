@@ -45,6 +45,7 @@ pub fn engine_call(engine: &AzerothEngine, method: &str, args: &Value) -> Option
         "upcoming_events" => (|| -> Result<Value, ApiError> { let market: MarketId = arg(args, "market")?; ok(engine.upcoming_events(market)?) })(),
         "alerts" => (|| -> Result<Value, ApiError> { let market: MarketId = arg(args, "market")?; ok(engine.alerts(market)?) })(),
         "profit_and_loss" => (|| -> Result<Value, ApiError> { let from: i64 = arg(args, "from")?; let to: i64 = arg(args, "to")?; ok(engine.profit_and_loss(from, to)?) })(),
+        "craft_results" => (|| -> Result<Value, ApiError> { let from: i64 = arg(args, "from")?; let to: i64 = arg(args, "to")?; ok(engine.craft_results(from, to)?) })(),
         "ledger_entries" => (|| -> Result<Value, ApiError> { let from: i64 = arg(args, "from")?; let to: i64 = arg(args, "to")?; ok(engine.ledger_entries(from, to)?) })(),
         "add_ledger_entry" => (|| -> Result<Value, ApiError> { let character_id: String = arg(args, "character_id")?; let kind: String = arg(args, "kind")?; let item_name: String = arg(args, "item_name")?; let item_id: Option<u32> = arg(args, "item_id")?; let quantity: u64 = arg(args, "quantity")?; let amount: i64 = arg(args, "amount")?; let note: Option<String> = arg(args, "note")?; ok(engine.add_ledger_entry(character_id, kind, item_name, item_id, quantity, amount, note)?) })(),
         "delete_ledger_entry" => (|| -> Result<Value, ApiError> { let id: String = arg(args, "id")?; ok(engine.delete_ledger_entry(id)?) })(),

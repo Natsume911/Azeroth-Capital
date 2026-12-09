@@ -266,4 +266,16 @@ CREATE TABLE places (
 ) WITHOUT ROWID;
 CREATE INDEX places_map ON places(map_id);
 "#,
+    // What the app expected of each batch of crafts when the addon reported
+    // it (per craft, at that moment's prices), to set beside what it made.
+    r#"
+CREATE TABLE craft_expectations (
+    batch        TEXT    PRIMARY KEY,
+    spell_id     INTEGER NOT NULL,
+    character_id TEXT    NOT NULL,
+    at           INTEGER NOT NULL,
+    crafts       INTEGER NOT NULL,
+    data         TEXT    NOT NULL
+) WITHOUT ROWID;
+"#,
 ];

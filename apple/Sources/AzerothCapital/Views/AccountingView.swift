@@ -6,6 +6,7 @@ struct AccountingView: View {
     @State private var days = 30
     @State private var report: ProfitAndLoss?
     @State private var entries: [LedgerLine] = []
+    @State private var crafts: [CraftResultInfo] = []
     @State private var showAdd = false
 
     var body: some View {
@@ -45,6 +46,9 @@ struct AccountingView: View {
                                tint: Color.signed(r.realizedProfit))
                 }
                 .padding(.horizontal, 10)
+            }
+            if !crafts.isEmpty {
+                CraftResultsPanel(rows: crafts).padding(.horizontal, 10).padding(.top, 10)
             }
             Table(entries) {
                 TableColumn(L("Data", "Date")) { e in Text(Fmt.date(e.at)) }.width(150)
@@ -91,6 +95,7 @@ struct AccountingView: View {
         let from = to - Int64(days) * 86_400
         report = await model.call { try $0.profitAndLoss(from: from, to: to) }
         entries = await model.call { try $0.ledgerEntries(from: from, to: to) } ?? []
+        crafts = await model.quietCall { try $0.craftResults(from: from, to: to) } ?? []
     }
 }
 
@@ -136,5 +141,48 @@ struct AddEntrySheet: View {
         }
         .padding(Theme.page)
         .frame(width: 420)
+    }
+}
+
+/// Each recipe crafted in the period: what the app expected when you made
+/// it, beside what its units brought once sold.
+struct CraftResultsPanel: View {
+    let rows: [CraftResultInfo]
+
+    var body: some View {
+        Panel(title: L("Creazioni: previsto e realizzato", "Crafts: expected and realised")) {
+            VStack(alignment: .leading, spacing: 6) {
+                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+                    GridRow {
+                        Text(L("Ricetta", "Recipe"))
+                        Text(L("Venduti", "Sold")).gridColumnAlignment(.trailing)
+                        Text(L("Previsto al pezzo", "Expected a unit")).gridColumnAlignment(.trailing)
+                        Text(L("Realizzato al pezzo", "Realised a unit")).gridColumnAlignment(.trailing)
+                        Text(L("Profitto previsto", "Expected profit")).gridColumnAlignment(.trailing)
+                        Text(L("Profitto realizzato", "Realised profit")).gridColumnAlignment(.trailing)
+                    }
+                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    ForEach(rows.prefix(12), id: \.spellId) { r in
+                        GridRow {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(r.recipe).lineLimit(1)
+                                Text(r.productName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Text("\(r.unitsSold) / \(r.unitsMade)").monospacedDigit()
+                            Text(coins: r.expectedNetPerUnit).monospacedDigit()
+                            Text(coins: r.realizedNetPerUnit).monospacedDigit()
+                                .foregroundStyle(r.realizedNetPerUnit.flatMap { real in r.expectedNetPerUnit.map { Color.signed(real - $0) } } ?? Color.primary)
+                            Text(r.expectedProfitOfSold.map { ($0 > 0 ? "+" : "") + Fmt.money($0) } ?? "—").monospacedDigit()
+                            MoneyText(copper: r.realized, signed: true)
+                        }
+                    }
+                }
+                Text(L(
+                    "Previsto: ciò che l'app si aspettava quando hai creato, ai prezzi di quel momento. Realizzato: quanto hanno reso i pezzi venduti, al netto del taglio, meno i reagenti comprati per loro (FIFO). I pezzi non ancora venduti restano fuori finché non si vendono.",
+                    "Expected: what the app expected when you crafted, at that moment's prices. Realised: what the units sold brought, net of the cut, less the reagents bought for them (FIFO). Units not sold yet stay out until they sell."
+                ))
+                .font(.caption).foregroundStyle(.secondary)
+            }
+        }
     }
 }

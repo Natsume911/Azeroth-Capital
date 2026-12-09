@@ -941,6 +941,25 @@ impl Store {
         Ok(n)
     }
 
+    /// What the app expected of a batch of crafts (`data`: JSON of the
+    /// engine's expectation). A batch reported again keeps its first
+    /// expectation and takes the new count of crafts.
+    pub fn upsert_craft_expectation(&self, batch: &str, spell_id: u32, character_id: &str, at: Timestamp, crafts: u32, data: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO craft_expectations(batch, spell_id, character_id, at, crafts, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(batch) DO UPDATE SET crafts = excluded.crafts",
+            params![batch, spell_id, character_id, at, crafts, data],
+        )?;
+        Ok(())
+    }
+
+    /// Expectations of the batches begun from `from` on: (batch, spell, crafts, data).
+    pub fn craft_expectations(&self, from: Timestamp) -> Result<Vec<(String, u32, u32, String)>> {
+        let mut stmt = self.conn.prepare_cached("SELECT batch, spell_id, crafts, data FROM craft_expectations WHERE at >= ?1 ORDER BY at")?;
+        let rows = stmt.query_map([from], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?, r.get::<_, u32>(2)?, r.get::<_, String>(3)?)))?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
     /// The places noted on one map, or on every map.
     pub fn places(&self, map_id: Option<u32>) -> Result<Vec<capital_core::routes::NotedPlace>> {
         let mut stmt = self.conn.prepare_cached("SELECT data FROM places WHERE ?1 IS NULL OR map_id = ?1 ORDER BY at DESC")?;

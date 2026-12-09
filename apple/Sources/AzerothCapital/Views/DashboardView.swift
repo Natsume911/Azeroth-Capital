@@ -218,9 +218,9 @@ struct DashboardView: View {
     private var wealthPanel: some View {
         Panel(title: L("Oro nel tempo", "Gold over time"), trailing: AnyView(
             Picker("", selection: $wealthDays) {
-                Text("7g").tag(UInt32(7))
-                Text("30g").tag(UInt32(30))
-                Text("90g").tag(UInt32(90))
+                Text(L("7g", "7d")).tag(UInt32(7))
+                Text(L("30g", "30d")).tag(UInt32(30))
+                Text(L("90g", "90d")).tag(UInt32(90))
             }
             .pickerStyle(.segmented)
             .fixedSize()

@@ -116,6 +116,23 @@ fn within_clock(export: &mut capital_savedvars::export::AddonExport, now: i64) {
     }
 }
 
+/// What the app expected of one craft when a batch was reported.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CraftExpectation {
+    pub market: String,
+    pub product_id: u32,
+    pub recipe: String,
+    pub expected_yield: f64,
+    /// The reagents of one craft at that moment's prices.
+    pub cost: i64,
+    /// What one craft's output was expected to bring, net of cut and
+    /// expected deposits.
+    pub revenue_net: i64,
+    pub profit: i64,
+    /// Every reagent had a price.
+    pub complete: bool,
+}
+
 /// Setting: the addon's self-test and caught errors from the last import.
 pub(crate) const DIAGNOSTICS_KEY: &str = "addon.diagnostics";
 /// Setting: item stats the game computed, by `"<id>"` or `"<id>|<suffix>"`.
@@ -266,7 +283,42 @@ impl Engine {
         if !export.recipes.is_empty() {
             report.recipes = db.upsert_recipes("addon", &export.recipes, now)? as u32;
         }
+        drop(db);
+        self.note_craft_expectations(&export.produced, now)?;
         Ok(report)
+    }
+
+    /// What the app expects of each batch of crafts the addon reported, at
+    /// this moment's prices of the crafter's own house: kept beside the
+    /// batch, to set against what it made once its units are sold.
+    fn note_craft_expectations(&self, produced: &[capital_savedvars::export::Production], now: i64) -> Result<()> {
+        if produced.is_empty() {
+            return Ok(());
+        }
+        let characters = self.db().characters()?;
+        let mut views: HashMap<String, Vec<capital_core::crafting::CraftEvaluation>> = HashMap::new();
+        for p in produced {
+            let Some(market) = characters.iter().find(|c| c.id == p.character_id).and_then(|c| c.home_market()) else { continue };
+            let key = format!("{}|{}", market.id(), p.character_id);
+            if !views.contains_key(&key) {
+                let evaluations = self.crafting(&market, Some(&p.character_id)).map(|v| v.evaluations).unwrap_or_default();
+                views.insert(key.clone(), evaluations);
+            }
+            let Some(e) = views[&key].iter().find(|e| e.spell_id == p.spell_id) else { continue };
+            let expectation = CraftExpectation {
+                market: market.id(),
+                product_id: e.product_id,
+                recipe: e.name.clone(),
+                expected_yield: e.expected_yield,
+                cost: e.cost,
+                revenue_net: e.revenue_net,
+                profit: e.profit,
+                complete: e.complete,
+            };
+            let batch = capital_core::ledger::craft_batch(&p.character_id, p.spell_id, p.started_at.min(now));
+            self.db().upsert_craft_expectation(&batch, p.spell_id, &p.character_id, p.started_at.min(now), p.crafts, &serde_json::to_string(&expectation).unwrap_or_default())?;
+        }
+        Ok(())
     }
 
     /// Reads and imports a SavedVariables file from disk.

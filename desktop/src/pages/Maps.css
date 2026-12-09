@@ -1,0 +1,305 @@
+/* The Maps page, and what it shares with the Atlas: the nodes' discs and
+   the banner over a map. */
+
+.btn.maps-big {
+  padding: 8px 16px;
+  min-height: 36px;
+}
+
+/* ------------------------------------------------------------- banner */
+
+.map-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--gold) 50%, transparent);
+  border-radius: var(--radius);
+  flex: none;
+}
+.map-banner-icon {
+  flex: none;
+}
+.map-banner-title {
+  font-weight: 600;
+  font-size: 14.5px;
+}
+.map-banner-text {
+  color: var(--secondary);
+  max-width: 760px;
+}
+
+/* -------------------------------------------------------------- nodes */
+
+.node-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  box-sizing: border-box;
+}
+.node-badge .disc {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--node);
+  color: #fff;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.node-badge.on {
+  box-shadow: inset 0 0 0 2px #fff;
+}
+
+/* --------------------------------------------------------------- page */
+
+.maps-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: var(--gap);
+  padding: 16px;
+  height: 100%;
+  min-height: 0;
+}
+.maps-main {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+}
+.maps-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.maps-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+}
+.maps-toolbar .zone-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.maps-toolbar .zone-pick select {
+  min-width: 180px;
+  max-width: 300px;
+}
+.maps-toolbar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+/* The ⋯ menu. */
+.maps-more {
+  position: relative;
+}
+.maps-more-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  min-width: 240px;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+}
+.maps-more-menu button {
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.maps-more-menu button:hover {
+  background: var(--selection);
+}
+.maps-more-menu hr {
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  margin: 4px 6px;
+}
+
+/* ---------------------------------------------------------------- map */
+
+.maps-card {
+  position: relative;
+  flex: 1;
+  min-height: 320px;
+}
+.maps-canvas {
+  position: absolute;
+  inset: 8px;
+  display: grid;
+  place-items: center;
+}
+.maps-frame {
+  position: relative;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--well);
+}
+.maps-frame > img {
+  position: absolute;
+  max-width: none;
+  image-rendering: auto;
+  pointer-events: none;
+  user-select: none;
+}
+.maps-frame > svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.maps-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  z-index: 1;
+}
+.maps-node.on {
+  z-index: 3;
+}
+.maps-node:hover .node-badge {
+  filter: brightness(1.12);
+}
+.maps-node:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 2px;
+}
+.maps-start {
+  position: absolute;
+  bottom: calc(100% + 2px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 5px;
+  line-height: 15px;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #000;
+  white-space: nowrap;
+  pointer-events: none;
+}
+:root[data-theme="light"] .maps-start {
+  background: #d9b866;
+}
+.maps-zoom {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 4;
+}
+.maps-zoom .segmented {
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+  background: color-mix(in srgb, var(--well) 92%, transparent);
+  backdrop-filter: blur(8px);
+}
+.maps-none {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  pointer-events: none;
+  z-index: 4;
+}
+.maps-none > div {
+  max-width: 460px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  color: var(--secondary);
+  text-align: center;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid var(--hairline);
+  backdrop-filter: blur(10px);
+}
+
+/* --------------------------------------------------------- side panel */
+
+.maps-loop-title {
+  font-size: 17px;
+  font-weight: 600;
+  margin-top: -4px;
+}
+.maps-loop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.maps-loop-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.maps-loop-row:hover {
+  background: color-mix(in srgb, var(--gold) 8%, transparent);
+}
+.maps-loop-row.on {
+  background: color-mix(in srgb, var(--gold) 15%, transparent);
+}
+.maps-loop-row .n {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.maps-send {
+  justify-content: center;
+  width: 100%;
+}
+
+/* Narrow windows: the map, then the loop below it. */
+@media (max-width: 1180px) {
+  .maps-page {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+  .maps-card {
+    flex: none;
+    height: clamp(340px, 62vh, 620px);
+  }
+  .maps-side {
+    overflow: visible;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    align-items: start;
+  }
+  .maps-side > .maps-note,
+  .maps-side > .empty {
+    grid-column: 1 / -1;
+  }
+}

@@ -1,0 +1,64 @@
+/* The portfolio page: tables inside panels, the auctions' item as a link. */
+
+/* Four tiles share the width instead of leaving an empty column. */
+.pf-chars {
+  --pf-blue: #0a66c2;
+}
+:root[data-theme="dark"] .pf-chars {
+  --pf-blue: #5aa9ff;
+}
+.pf-tiles .tiles {
+  grid-template-columns: repeat(auto-fit, minmax(var(--tile-min, 176px), 1fr));
+}
+
+.pf-table {
+  margin: 0 -16px;
+  border-top: 1px solid var(--hairline);
+}
+.pf-table table.data th:first-child,
+.pf-table table.data td:first-child {
+  padding-left: 16px;
+}
+.pf-table table.data th:last-child,
+.pf-table table.data td:last-child {
+  padding-right: 16px;
+}
+.pf-table table.data tr:last-child td {
+  border-bottom: none;
+}
+/* The name takes a share of the width and is cut, never the numbers. */
+.pf-table table.data th:first-child,
+.pf-table table.data td:first-child {
+  width: 30%;
+}
+.pf-table table.data td:first-child {
+  max-width: 0;
+  min-width: 150px;
+}
+.pf-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.pf-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pf-item:hover .pf-name:first-child {
+  color: var(--gold);
+}
+/* A narrow window: headings wrap before the table scrolls sideways. */
+.pf-table table.data th {
+  white-space: normal;
+  vertical-align: bottom;
+}
