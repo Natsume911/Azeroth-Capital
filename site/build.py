@@ -104,6 +104,7 @@ T = {
         "nav_faq": "Domande",
         "other_lang": "English",
         "hero_kicker": "Gratuito · WoW: Forever · addon in gioco, app per macOS, companion per Windows",
+        "hero_kicker_app": "Gratuito · WoW: Forever · addon in gioco, app per macOS e per Windows",
         "hero_title": "L'addon per la casa d'aste<br>che ti dice se conviene.",
         "hero_text": "Prima di pubblicare ti avvisa se il prezzo è un'esca. Prima di comprare una ricetta ti dice in quanti craft si ripaga. Accanto alla finestra di professione, il profitto di ogni ricetta e quanto costa un punto di abilità. L'app aggiunge il piano: cosa creare, quante, e cosa comprare, entro quello che il mercato compra davvero.",
         "cta": "Scarica (macOS e Windows)",
@@ -119,6 +120,7 @@ T = {
         "dl_all": "Tutte le versioni, le impronte dei file e il codice sono su GitHub",
         "cta2": "Scopri le funzioni",
         "cta_note": "App per macOS 14 o successivo · companion per Windows 10 e 11",
+        "cta_note_app": "App per macOS 14 o successivo e per Windows 10 e 11",
         "features_title": "Tutto quello che serve per fare oro, senza fogli di calcolo",
         "features": [
             ("auction", "Guardia del venditore", "La finestra di vendita propone il prezzo più basso in vendita: basta un pezzo a metà prezzo per farti pubblicare tutto a quel prezzo. La guardia legge il tuo prezzo prima che pubblichi: esca, sotto il mercante, troppo sotto il valore di oggi."),
@@ -252,6 +254,7 @@ T = {
         "nav_faq": "FAQ",
         "other_lang": "Italiano",
         "hero_kicker": "Free · WoW: Forever · in-game addon, macOS app, Windows companion",
+        "hero_kicker_app": "Free · WoW: Forever · in-game addon, apps for macOS and Windows",
         "hero_title": "The auction house addon<br>that tells you if it pays.",
         "hero_text": "Before you post, it warns you when the price is bait. Before you buy a recipe, it tells you in how many crafts it pays for itself. Beside the profession window, the profit of every recipe and what a skill point costs. The desktop app adds the plan: what to craft, how many, and what to buy, within what the market really buys.",
         "cta": "Download (macOS and Windows)",
@@ -267,6 +270,7 @@ T = {
         "dl_all": "All versions, file checksums and the source are on GitHub",
         "cta2": "See the features",
         "cta_note": "App for macOS 14 or later · companion for Windows 10 and 11",
+        "cta_note_app": "Apps for macOS 14 or later and for Windows 10 and 11",
         "features_title": "Everything you need to make gold, without spreadsheets",
         "features": [
             ("auction", "Seller's guard", "The sell window fills in the lowest price on sale: one unit at half price is enough to make you post a whole stack at that price. The guard reads your price before you post: bait, below the merchant, far under today's value."),
@@ -568,11 +572,11 @@ def index(t, prefix):
         + f"""<main>
 <section class="hero">
   <div class="hero-text">
-    <p class="kicker">{html.escape(t['hero_kicker'])}</p>
+    <p class="kicker">{html.escape(t['hero_kicker_app'] if release()["win_app"] else t['hero_kicker'])}</p>
     <h1>{t['hero_title']}</h1>
     <p class="lead">{html.escape(t['hero_text'])}</p>
     <div class="ctas"><a class="btn primary" href="#download">{t['cta']}</a><a class="btn" href="#features">{t['cta2']}</a></div>
-    <p class="note">{html.escape(t['cta_note'])}</p>
+    <p class="note">{html.escape(t['cta_note_app'] if release()["win_app"] else t['cta_note'])}</p>
   </div>
   <div class="hero-mark"><img src="{prefix}assets/icon-1024.png" alt="Azeroth Capital" width="420" height="420"></div>
 </section>

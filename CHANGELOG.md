@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## 0.6.0 (in progress)
+## 0.6.0
 
 ### New
 - **Azeroth Capital for Windows, the full app.** The same pages as the Mac app (Today, Production, Market, Cross-market, Character, Overview, Bargains, Demand, Portfolio, Accounting, Maps, Atlas, Settings), drawn from the same engine with the same numbers, in Italian and English, dark and light. It installs with one installer, keeps the addon up to date, imports the game's saves and writes the addon's prices and lists back by itself, and stays in the notification area (closing the window keeps it running; it can start with Windows). Battle.net keys and notification channels stay in Windows Credential Manager. It uses the companion's data folder, so nothing is lost when switching.
