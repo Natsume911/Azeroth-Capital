@@ -49,6 +49,8 @@ The app and the addon speak English and Italian. The app follows your system lan
 ### Today
 The app opens on **Today**: what to do now to make gold, in plain words. *Your cycle*: what to buy (and where in game), what to craft, what to sell, with the expected profit and the gold to spend; then today's best bargains, what to do with your stock, and the next event. Each block opens its detail. The sidebar keeps the everyday pages on top (Today, Production, Market, Character) and the analysis under *More*.
 
+**Your gold goal**: an amount and a date; Today says what is left, what it takes a day and when you get there at the pace your characters' gold actually kept over the last week.
+
 ### Market and forecasts
 - **Prices from your auction house** (Alliance, Horde, Blackwater): from **Umbral Market** with no keys, or from the **official Blizzard API** with your own credentials. In the second case the app computes the statistics itself and **derives real sales** by comparing the hourly scans (an auction cancelled to be posted again cheaper is not counted as sold).
 - **Robust market value and liquidity** for every item: sales per day, days of supply, liquidity grade. Plus the 24-hour **market trend** with a weighted index.
@@ -71,6 +73,9 @@ The app opens on **Today**: what to do now to make gold, in plain words. *Your c
   - sell it;
   - sell it to a vendor;
   - keep it.
+- **Production → Path to 300**: for every profession of a character not at its top, the cheapest way up at today's prices: the ranks to learn and where, each stretch's recipe and crafts, the materials, what the products sell back, the net cost.
+- **Production → Recipes to buy**: every recipe on sale in your house that a character of yours can learn, with its price, a craft's profit and in how many crafts and days it pays for itself.
+- **Crafts: expected and realised** (Accounting): what the app expected of each batch you crafted, beside what its units brought once sold, net of the cut and of the reagents bought for them.
 - **Profession cooldowns**, ready or coming up, with the profit per craft.
 
 ### In game (addon)
