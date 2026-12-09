@@ -158,7 +158,7 @@ scripts/         app build, full test run, addon install
 
 The app keeps running in the notification area (closing the window does not quit it) and can start with Windows: it downloads prices every hour, imports the game's saves and writes the addon's prices and lists back by itself. It updates itself from Settings or the banner that appears when a new version is out.
 
-The **companion** (`AzerothCapital-Windows.zip`, `capital.exe`) stays available for the command line and for running without a window; it shares the app's data (`%APPDATA%\AzerothCapital`).
+The **companion** (`AzerothCapital-Windows.zip`, `capital.exe`) stays available for the command line and for running without a window; it shares the app's data (`%APPDATA%\AzerothCapital`). When the app starts and finds the companion set to start with Windows, it stops it and removes that start-up shortcut, so the two never sync the same game at once.
 
 ## Quick start (macOS)
 

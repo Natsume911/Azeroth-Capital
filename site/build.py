@@ -42,6 +42,8 @@ def release():
         "mac": (DOWNLOAD, 0),
         "win": (DOWNLOAD + "/download/AzerothCapital-Windows.zip", 0),
         "addon": (DOWNLOAD + "/download/AzerothCapital-addon.zip", 0),
+        # Whether the latest release has the Windows app (its installer).
+        "win_app": False,
     }
     try:
         with open(os.path.join(HERE, "release.json"), encoding="utf-8") as f:
@@ -55,9 +57,19 @@ def release():
         name, url = str(a.get("name", "")), str(a.get("url", ""))
         if not url.startswith(REPO + "/releases/download/"):
             continue
-        kind = "mac" if name.endswith(".dmg") else {"AzerothCapital-Windows.zip": "win", "AzerothCapital-addon.zip": "addon"}.get(name)
+        kind = "mac" if name.endswith(".dmg") else {
+            "AzerothCapital-Windows-Setup.exe": "win",
+            "AzerothCapital-Windows.zip": "win_zip",
+            "AzerothCapital-addon.zip": "addon",
+        }.get(name)
         if kind:
             found[kind] = (url, round(float(a.get("size") or 0) / 1_048_576))
+    # Releases before 0.6.0 have the Windows companion only: its zip then
+    # stands for Windows, and the card says so (see `win_app`).
+    out["win_app"] = "win" in found
+    if "win" not in found and "win_zip" in found:
+        found["win"] = found["win_zip"]
+    found.pop("win_zip", None)
     # A release still being built has some files and not others: until it
     # has them all, every button goes to the releases page, where what
     # exists is listed.
@@ -100,6 +112,7 @@ T = {
         "dl_items": [
             ("mac", "macOS", "App per Mac", "Apple silicon, macOS 14 o successivo", "Apri il .dmg e trascina l'app in Applicazioni. Al primo avvio macOS chiede conferma: Impostazioni di Sistema → Privacy e sicurezza → Apri comunque (l'app non è ancora autenticata da Apple). L'addon lo installa l'app."),
             ("win", "Windows", "Companion per Windows", "Windows 10 o successivo", "Estrai lo zip e avvia install.cmd: installa l'addon e ne tiene aggiornati prezzi e liste in background."),
+            ("win_app", "Windows", "App per Windows", "Windows 10 o 11", "Avvia il programma d'installazione (Windows può chiedere conferma: Ulteriori informazioni → Esegui comunque, il programma non è ancora firmato). Le stesse pagine dell'app per Mac; installa e aggiorna l'addon, resta nell'area di notifica e si aggiorna da sola."),
             ("addon", "Addon", "Solo l'addon", "Per chi non vuole installare altro", "È anche su CurseForge. A mano: copia la cartella AzerothCapital in World of Warcraft/_forever_/Interface/AddOns. Funziona da solo: prezzi dalla scansione in gioco."),
         ],
         "dl_button": "Scarica",
@@ -247,6 +260,7 @@ T = {
         "dl_items": [
             ("mac", "macOS", "Mac app", "Apple silicon, macOS 14 or later", "Open the .dmg and drag the app into Applications. On first launch macOS asks to confirm: System Settings → Privacy & Security → Open Anyway (the app is not notarized by Apple yet). The app installs the addon for you."),
             ("win", "Windows", "Windows companion", "Windows 10 or later", "Extract the zip and run install.cmd: it installs the addon and keeps its prices and lists up to date in the background."),
+            ("win_app", "Windows", "Windows app", "Windows 10 or 11", "Run the installer (Windows may ask to confirm: More info → Run anyway, it is not signed yet). The same pages as the Mac app; it installs and updates the addon, stays in the notification area and updates itself."),
             ("addon", "Addon", "Addon only", "If you want nothing else installed", "It is on CurseForge too. By hand: copy the AzerothCapital folder into World of Warcraft/_forever_/Interface/AddOns. It works on its own: prices from the in-game scan."),
         ],
         "dl_button": "Download",
@@ -516,7 +530,10 @@ def downloads(t):
     tag = rel["tag"].lstrip("v")
     cards = ""
     for kind, system, name, needs, how in t["dl_items"]:
-        url, size = rel[kind]
+        # One Windows card: the app once a release has it, else the companion.
+        if kind == "win" and rel["win_app"] or kind == "win_app" and not rel["win_app"]:
+            continue
+        url, size = rel["win" if kind == "win_app" else kind]
         file = url.rsplit("/", 1)[-1] if "/download/" in url else ""
         meta = " · ".join(x for x in (file, f"{size} MB" if size else "") if x)
         cards += (

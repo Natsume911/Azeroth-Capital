@@ -136,6 +136,34 @@ async fn api(state: tauri::State<'_, Arc<Desktop>>, method: String, args: serde_
     tauri::async_runtime::spawn_blocking(move || desktop.call(&method, &args)).await.map_err(|e| ApiError::invalid(e.to_string()))?
 }
 
+/// The companion (`capital.exe sync`, from the zip) does the same work in
+/// the background: once the app is installed, its start-up shortcut goes and
+/// a running copy stops, so the two never sync the same game at once. Its
+/// data is the app's own (`%APPDATA%\AzerothCapital`). True when it was there.
+#[cfg(windows)]
+fn retire_companion() -> bool {
+    use std::os::windows::process::CommandExt;
+    let Some(appdata) = std::env::var_os("APPDATA") else { return false };
+    let link = PathBuf::from(appdata).join(r"Microsoft\Windows\Start Menu\Programs\Startup\Azeroth Capital sync.lnk");
+    if !link.exists() {
+        return false;
+    }
+    let _ = std::fs::remove_file(&link);
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        // Only the companion's own capital.exe, never another program of
+        // that name.
+        let exe = PathBuf::from(local).join(r"AzerothCapital\capital.exe").display().to_string().replace('\'', "''");
+        let script = format!("Get-Process -Name 'capital' -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -eq '{exe}' }} | Stop-Process -Force -ErrorAction SilentlyContinue");
+        let _ = std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]).creation_flags(0x0800_0000).status();
+    }
+    true
+}
+
+#[cfg(not(windows))]
+fn retire_companion() -> bool {
+    false
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
@@ -172,8 +200,18 @@ fn main() {
             let data = app.path().data_dir()?.join("AzerothCapital");
             let addon = app.path().resource_dir().ok().map(|d| d.join("Addon").join("AzerothCapital")).filter(|p| p.join("AzerothCapital.toc").is_file());
             let host = Arc::new(TauriHost { app: handle.clone(), data, addon });
+            let retired = !demo && retire_companion();
             let desktop = Desktop::open(host).map_err(|e| e.message)?;
             desktop.start(demo);
+            if retired {
+                let it = desktop.state().settings.map(|s| s.language == "it").unwrap_or(false);
+                let (title, body) = if it {
+                    ("Il companion non serve più", "L'app fa lo stesso lavoro: il companion è stato fermato e non partirà più con Windows. I tuoi dati restano.")
+                } else {
+                    ("The companion is no longer needed", "The app does the same work: the companion was stopped and will no longer start with Windows. Your data stays.")
+                };
+                let _ = handle.notification().builder().title(title).body(body).show();
+            }
             app.manage(Arc::clone(&desktop));
 
             let url = match &page {
