@@ -217,16 +217,21 @@ function Q.BuildBuy()
 	-- prices, or the other way round) the lists of the exported house do
 	-- not apply; what the app says to buy here and carry there does.
 	local carry = (exported and here) and Q.CarryLines(here) or {}
+	-- Without the app: the bargains of this house and the trades to carry
+	-- to the other one, worked out from the addon's own scans.
+	local alone = not ns.AppData() and ns.History ~= nil
+	local ownDeals = {}
+	if alone then ownDeals, carry = ns.History.Deals(), ns.History.Carry() end
 	-- The materials and recipes of a profession's path, when sent from the
 	-- profession window: the app's path is for the house the app exported,
 	-- the addon's own for the house whose prices it was worked out at. They
 	-- need no app.
 	local level = ns.Leveling and ns.Leveling.BuyLines and ns.Leveling.BuyLines(Q.BoughtSince, matches) or {}
-	if not matches and #carry == 0 and #level == 0 then
+	if not matches and #carry == 0 and #level == 0 and #ownDeals == 0 then
 		wrongHouse()
-		if not ns.AppData() then
-			setStatus(ns.T("Niente da comprare. La spesa del percorso di una professione arriva qui dalla sua finestra (Per salire, poi Spesa all'asta); il piano e le occasioni arrivano dall'app.",
-				"Nothing to buy. A profession path's shopping comes here from its window (Level up, then Shopping); the plan and the bargains come from the app."))
+		if alone then
+			setStatus(ns.T("Niente da comprare adesso. Le occasioni arrivano dalle tue scansioni (una settimana di prezzi, qualche ora di scansioni); la spesa del percorso di una professione dalla sua finestra.",
+				"Nothing to buy right now. Bargains come from your scans (a week of prices, a few hours of scans); a profession path's shopping from its window."))
 		end
 		return
 	end
@@ -255,7 +260,7 @@ function Q.BuildBuy()
 			list[#list + 1] = { kind = "shop", i = l.i, name = ns.Plain(l.name) .. (l.recipe and ns.T(" (da imparare)", " (to learn)") or ""), need = l.n, max = l.max, level = true, recipe = l.recipe or nil }
 		end
 	end
-	for _, l in ipairs(matches and d.deals or {}) do
+	for _, l in ipairs(matches and d.deals or ownDeals) do
 		if positive(l.max) and positive(l.n) then
 			budget = budget + l.n * l.max
 			local need = l.n - (ledger.bought[l.i] or 0)
@@ -278,6 +283,11 @@ function Q.BuildBuy()
 		end
 	end
 	Q.entries, Q.index, Q.budget, Q.spent = list, 1, budget, ledger.spent
+	if alone then
+		setStatus(#list > 0 and string.format(ns.T("%d oggetti da comprare, al massimo %s: occasioni e scambi dalle tue scansioni, spesa dei percorsi.", "%d items to buy, at most %s: bargains and trades from your scans, paths' shopping."), #list, ns.Money(budget))
+			or ns.T("Quello che c'era da comprare è fatto.", "What there was to buy is done."))
+		return
+	end
 	if not matches and #carry == 0 then
 		-- Only a path's shopping: no app, or its lists are for another house.
 		setStatus(string.format(ns.T("%d oggetti del percorso della professione da comprare, al massimo %s in totale.", "%d items of the profession's path to buy, at most %s in total."), #list, ns.Money(budget)))
@@ -312,8 +322,52 @@ local function findInBags(itemID)
 end
 Q.FindInBags = findInBags
 
+-- Without the app: what the bags hold that pays more at auction than at a
+-- merchant, at today's price for this house, never below a floor (what a
+-- merchant pays, after the cut, and four fifths of the usual price) nor
+-- above a ceiling (one and a half times the usual price), and no more
+-- than a day's sales when the addon knows them.
+Q.FLOOR = 0.8
+function Q.OwnPosts()
+	local G, T = ns.Guard, ns.Terminal
+	local out = {}
+	if not (G and T and T.LocalStock) then return out end
+	local cut = G.Cut()
+	for _, l in ipairs(T.LocalStock()) do
+		if l.action == "sell" then
+			local ask, _, sold = G.Ask(l.i)
+			local usual = ns.Usual(l.i)
+			local vendor = G.VendorPrice(l.i)
+			if ask and ask > 0 then
+				local min = math.floor((usual or ask) * Q.FLOOR)
+				if vendor and vendor > 0 then min = math.max(min, math.ceil(vendor / (1 - cut)) + 1) end
+				local max = usual and math.floor(usual * ns.USUAL_CEILING + 0.5) or math.floor(ask * ns.USUAL_CEILING + 0.5)
+				local n = l.n
+				if sold and sold > 0 then n = math.min(n, math.max(1, math.floor(sold))) end
+				if min <= ask and ask <= max then
+					out[#out + 1] = { i = l.i, n = n, min = min, normal = ask, max = max, name = l.name }
+				end
+			end
+		end
+	end
+	return out
+end
+
 function Q.BuildPost()
 	Q.mode, Q.postWarning = "post", nil
+	if not ns.AppData() then
+		local list = {}
+		for _, l in ipairs(Q.OwnPosts()) do
+			local slot, count = findInBags(l.i)
+			if slot and count > 0 then
+				list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name), need = math.min(l.n, count), min = l.min, normal = l.normal, max = l.max }
+			end
+		end
+		Q.entries, Q.index = list, 1
+		setStatus(#list > 0 and string.format(ns.T("%d oggetti dalle borse, al prezzo di oggi: mai sotto il minimo né sopra il tetto (passa il mouse).", "%d items from your bags, at today's price: never below the floor nor above the ceiling (hover)."), #list)
+			or ns.T("Niente da pubblicare: nelle borse nulla rende di più all'asta che al mercante.", "Nothing to post: nothing in your bags pays more at auction than at a merchant."))
+		return
+	end
 	if wrongHouse() then return end
 	local d = ns.AppData()
 	local list = {}

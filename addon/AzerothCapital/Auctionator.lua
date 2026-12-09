@@ -55,7 +55,9 @@ function A.Lists(api)
 		end
 	end
 	local d = ns.AppData()
-	for _, l in ipairs(d and d.deals or {}) do
+	-- Without the app: the bargains from the addon's own scans.
+	local list = d and d.deals or (ns.History and ns.History.Deals()) or {}
+	for _, l in ipairs(list) do
 		if type(l.name) == "string" and not bought[l.i] then
 			deals[#deals + 1] = A.Term(api, ns.Plain(l.name), tonumber(l.max), tonumber(l.n))
 		end
@@ -97,8 +99,10 @@ A.DEALS = { "Azeroth Capital · Occasioni", "Azeroth Capital · Bargains" }
 function A.Push()
 	local api = A.API()
 	if not api then return false, "missing" end
-	if not ns.AppData() then return false, "no app data" end
 	local shop, deals = A.Lists(api)
+	-- Without the app, the lists are made only when the addon has bargains
+	-- of its own, or emptied when it made them before.
+	if not ns.AppData() and #deals == 0 and not (ns.db.auctionator and (ns.db.auctionator.deals or 0) > 0) then return false, "no app data" end
 	local errors = {}
 	for _, l in ipairs({ { A.SHOP, shop }, { A.DEALS, deals } }) do
 		local ok, err = pcall(api.CreateShoppingList, CALLER, ns.T(l[1][1], l[1][2]), l[2])

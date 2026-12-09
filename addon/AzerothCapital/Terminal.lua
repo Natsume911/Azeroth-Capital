@@ -285,12 +285,30 @@ function T.CycleLines()
 	return lines
 end
 
--- The app's bargains with what each earns: bought within its ceiling and
--- sold again at the auction house (after the cut) or to a merchant.
+-- The bargains: the app's, or without it the addon's own from its scans
+-- of this house (and the cut of that house).
+function T.Deals()
+	local d = data()
+	if d then return d.deals or {}, exportedCut(), false end
+	if not ns.History then return {}, 0.05, false end
+	return ns.History.Deals(), ns.History.Cut(ns.Scan and ns.Scan.Market and ns.Scan.Market()), true
+end
+
+-- The trades between houses: the app's, or the addon's own.
+function T.Carry()
+	if data() then
+		local lists = ns.Lists()
+		return type(lists.carry) == "table" and lists.carry or {}, false
+	end
+	return ns.History and ns.History.Carry() or {}, true
+end
+
+-- The bargains with what each earns: bought within its ceiling and sold
+-- again at the auction house (after the cut) or to a merchant.
 function T.DealLines(limit)
 	local out = {}
-	local cut = exportedCut()
-	for _, l in ipairs((data() or {}).deals or {}) do
+	local deals, cut, own = T.Deals()
+	for _, l in ipairs(deals) do
 		if #out >= (limit or 5) then break end
 		local n, max, sell = tonumber(l.n) or 0, tonumber(l.max) or 0, tonumber(l.sell) or 0
 		local net = l.vendor and sell or math.floor(sell * (1 - cut))
@@ -305,6 +323,9 @@ function T.DealLines(limit)
 		end
 		if gain > 0 then
 			tip[#tip + 1] = string.format(ns.T("Almeno +%s comprandoli tutti al prezzo massimo; di più se costano meno.", "At least +%s buying them all at the ceiling; more if they cost less."), money(gain))
+		end
+		if own then
+			tip[#tip + 1] = string.format(ns.T("Dalle tue scansioni: circa %.0f venduti al giorno (stima), una settimana di prezzi.", "From your scans: about %.0f sold a day (estimate), a week of prices."), tonumber(l.sold) or 0)
 		end
 		tip[#tip + 1] = ns.T("All'asta sono nella scheda Compra. Clic: prezzi e storico.", "At the auction house they are on the Buy tab. Click: prices and history.")
 		out[#out + 1] = { string.format("%d× %s", n, name), right, l.i, tip }
@@ -327,11 +348,11 @@ function T.StockAdvice(limit)
 	return out
 end
 
--- What the app says to buy at one auction house and sell at another.
+-- What to buy at one auction house and sell at another.
 function T.CarryLines(limit)
 	local out = {}
-	local lists = ns.Lists()
-	for _, l in ipairs(type(lists.carry) == "table" and lists.carry or {}) do
+	local carry, own = T.Carry()
+	for _, l in ipairs(carry) do
 		if #out >= (limit or 4) then break end
 		local n, max, sell, gain = tonumber(l.n) or 0, tonumber(l.max) or 0, tonumber(l.sell) or 0, tonumber(l.p) or 0
 		local name = ns.Plain(l.name or "")
@@ -344,6 +365,9 @@ function T.CarryLines(limit)
 				days and string.format(ns.T(", in circa %s", ", in about %s"), days < 1.5 and ns.T("un giorno", "a day") or string.format(ns.T("%d giorni", "%d days"), math.floor(days + 0.5))) or ""),
 			string.format(ns.T("All'asta di %s la scheda Compra li elenca con il prezzo massimo.", "At the %s auction house the Buy tab lists them with the price ceiling."), house(l.at)),
 		}
+		if own and tonumber(l.age) then
+			tip[#tip + 1] = string.format(ns.T("Dalle tue scansioni: i prezzi di %s sono di %d h fa.", "From your scans: the %s prices are %d h old."), house(l.to), math.floor(l.age / 3600))
+		end
 		out[#out + 1] = { string.format("%d× %s", n, name), house(l.at) .. "  " .. GREEN .. "+" .. short(gain) .. "|r", l.i, tip }
 	end
 	return out
@@ -459,6 +483,8 @@ function T.Item(id)
 	local min, market, sold = ns.GetPrice(id)
 	local item = { id = id, name = T.Name(id), min = min, market = market, sold = sold, notes = {} }
 	local week = term().history and term().history[id]
+	local ownWeek = not (type(week) == "table" and #week >= 2) and ns.History and ns.History.Week(id)
+	if ownWeek then week, item.ownWeek = ownWeek, true end
 	if type(week) == "table" and #week >= 2 then
 		item.week = week
 		local first, last = tonumber(week[1]), tonumber(week[#week])
@@ -467,6 +493,8 @@ function T.Item(id)
 	for _, m in ipairs(term().movers or {}) do
 		if m.i == id then item.change24 = tonumber(m.pct) end
 	end
+	if not item.change24 and ns.History then item.change24 = ns.History.Change(id) end
+	item.soldOwn = ns.SalesSource and ns.SalesSource(id) == "scans"
 	local lists = ns.Lists()
 	for _, l in ipairs(lists.shopping or {}) do
 		if l.i == id then item.notes[#item.notes + 1] = string.format(ns.T("Nel piano: compra %d, al massimo %s l'uno.", "In the plan: buy %d, at most %s each."), l.n or 0, money(l.max)) end
@@ -491,9 +519,9 @@ function T.Item(id)
 		item.notes[#item.notes + 1] = (dir > 0 and ns.T("Evento, domanda in salita: ", "Event, demand rising: ") or ns.T("Evento, prezzo in calo: ", "Event, price falling: ")) .. ns.Plain(event.title)
 	end
 	-- What is on sale, cheapest first, from the last scan of this house.
-	local scan = ns.Scan and ns.Scan.Last()
+	local scan = ns.Scan and ns.Scan.ForHouse(ns.Scan.Market())
 	local p = scan and scan.items[id]
-	if type(p) == "table" and type(p[5]) == "table" and scan.market == ns.Scan.Market() then
+	if type(p) == "table" and type(p[5]) == "table" then
 		local levels = {}
 		for i = 1, math.min(#p[5] - 1, 7), 2 do levels[#levels + 1] = string.format("%d %s %s", p[5][i + 1], ns.T("a", "at"), money(p[5][i])) end
 		if #levels > 0 then
@@ -667,14 +695,25 @@ local function fillTodayAlone(p)
 	}
 	local gold = ns.Session and ns.Session.SessionGold and ns.Session.SessionGold()
 	if gold then lines[#lines + 1] = { ns.T("Oro in questa sessione", "Gold this session"), gold } end
-	lines[#lines + 1] = { GREY .. ns.T("Con l'app gratuita: piano, occasioni, previsioni", "With the free app: plan, bargains, forecasts") .. "|r", "" }
+	-- The bargains the addon finds on its own, from its scans of this house.
+	local deals = T.DealLines(4)
+	lines[#lines + 1] = { " ", "" }
+	if #deals > 0 then
+		lines[#lines + 1] = { GOLD_TEXT .. ns.T("Occasioni dalle tue scansioni", "Bargains from your scans") .. "|r", "" }
+		for _, l in ipairs(deals) do lines[#lines + 1] = l end
+	else
+		local hours = ns.History and ns.History.Hours() or 0
+		lines[#lines + 1] = { GREY .. (hours >= ns.History.MIN_HOURS and ns.T("Nessuna occasione sicura adesso.", "No safe bargain right now.")
+			or ns.T("Occasioni: dopo 3 giorni di prezzi e qualche ora di scansioni.", "Bargains: after 3 days of prices and a few hours of scans.")) .. "|r", "" }
+	end
+	lines[#lines + 1] = { GREY .. ns.T("L'app gratuita aggiunge dati regionali e avvisi a gioco chiuso", "The free app adds regional data and alerts while the game is closed") .. "|r", "" }
 	p.cycle:SetTitle(ns.T("Per cominciare", "To start"))
 	p.cycle:Fill(lines)
 	p.deals:SetTitle(ns.T("Da creare con profitto", "Worth crafting"))
 	p.deals:Fill(recipeLines(5), scan and ns.T("Apri una professione per vedere le ricette.", "Open a profession to see the recipes.") or ns.T("Servono i prezzi: apri la casa d'aste.", "Prices needed: open the auction house."))
 	p.stock:SetTitle(ns.T("Da vendere dalle borse", "To sell from your bags"))
 	p.stock:Fill(stockLines(5), scan and ns.T("Niente di valore nelle borse.", "Nothing of value in your bags.") or ns.T("Servono i prezzi: apri la casa d'aste.", "Prices needed: open the auction house."))
-	p.carry:Fill({}, ns.T("Con l'app: cosa comprare in una casa e vendere nell'altra.", "With the app: what to buy at one house and sell at another."))
+	p.carry:Fill(T.CarryLines(4), ns.T("Scansiona la tua casa e Blackwater per qualche giorno: qui cosa portare dall'una all'altra.", "Scan your house and Blackwater for a few days: here, what to carry from one to the other."))
 	-- The professions as the game last reported them.
 	local profs = {}
 	local c = ns.Char and ns.Char()
@@ -801,11 +840,11 @@ function T.FillItem(p, id)
 	p.name:SetText(ns.Plain(tostring(item.name or "")))
 	if p.toAH then p.toAH:Show() p.copy:Show() end
 	p.prices:SetText(string.format(ns.T("Minimo %s · Mercato %s · Venduti al giorno %s", "Lowest %s · Market %s · Sold a day %s"),
-		money(item.min), money(item.market), item.sold and string.format("%.1f", item.sold) or "—"))
+		money(item.min), money(item.market), item.sold and (string.format("%.1f", item.sold) .. (item.soldOwn and (" " .. GREY .. ns.T("(stima)", "(estimate)") .. "|r") or "")) or "—"))
 	local parts = {}
 	if item.change24 then parts[#parts + 1] = "24 h " .. pct(item.change24) end
 	if item.change7 then parts[#parts + 1] = ns.T("7 giorni ", "7 days ") .. pct(item.change7) end
-	p.change:SetText(#parts > 0 and table.concat(parts, "   ") or GREY .. ns.T("Nessuno storico per questo oggetto nei dati dell'app.", "No history for this item in the app's data.") .. "|r")
+	p.change:SetText(#parts > 0 and table.concat(parts, "   ") or GREY .. ns.T("Nessuno storico: arriva dall'app, o da qualche giorno di tue scansioni.", "No history yet: it comes from the app, or from a few days of your scans.") .. "|r")
 	local heights, lo, hi = T.Bars(item.week)
 	local top = 104
 	for i, bar in ipairs(p.bars) do
@@ -822,7 +861,8 @@ function T.FillItem(p, id)
 			end
 		end
 	end
-	p.range:SetText(lo and string.format(ns.T("Ultimi 7 giorni: da %s a %s", "Last 7 days: from %s to %s"), money(lo), money(hi)) or "")
+	p.range:SetText(lo and (string.format(ns.T("Ultimi 7 giorni: da %s a %s", "Last 7 days: from %s to %s"), money(lo), money(hi))
+		.. (item.ownWeek and (GREY .. ns.T(" · dalle tue scansioni", " · from your scans") .. "|r") or "")) or "")
 	for r, n in ipairs(p.notes) do n:SetText(item.notes[r] or "") end
 end
 
@@ -831,18 +871,29 @@ local function fillMarket(p)
 	local scan = ns.Scan
 	if scan.atAuctionHouse and not scan.running and scan.Wait() == 0 then p.scan:Enable() else p.scan:Disable() end
 	p.scanStatus:SetText(scan.status or (scan.AgeText() and (ns.T("Ultima: ", "Last: ") .. scan.AgeText())) or ns.T("All'asta: prezzi di questo momento.", "At the auction house: prices of this moment."))
-	if t.trend then
+	-- Without the app's figures: the addon's own, from its scans of this
+	-- house over the week.
+	local own = not data() and ns.History
+	local trend = t.trend or (own and ns.History.Trend())
+	if trend then
 		p.trend:SetText(string.format(ns.T("Mercato oggi %s · in salita %d · in calo %d · stabili %d", "Market today %s · rising %d · falling %d · flat %d"),
-			pct(tonumber(t.trend.index)), tonumber(t.trend.up) or 0, tonumber(t.trend.down) or 0, tonumber(t.trend.flat) or 0))
+			pct(tonumber(trend.index)), tonumber(trend.up) or 0, tonumber(trend.down) or 0, tonumber(trend.flat) or 0)
+			.. (t.trend and "" or (GREY .. ns.T(" · dalle tue scansioni", " · from your scans") .. "|r")))
 	else
-		p.trend:SetText(GREY .. ns.T("Andamento del mercato: dall'app al prossimo /reload.", "Market trend: from the app at the next /reload.") .. "|r")
+		p.trend:SetText(GREY .. ns.T("Andamento del mercato: dall'app, o da due giorni di tue scansioni.", "Market trend: from the app, or from two days of your scans.") .. "|r")
 	end
 	local movers = {}
 	for _, m in ipairs(t.movers or {}) do movers[#movers + 1] = { ns.Plain(m.name or ""), pct(tonumber(m.pct)), m.i } end
-	p.movers:Fill(movers, ns.T("Nessun dato.", "No data."))
+	if #movers == 0 and own then
+		for _, m in ipairs(ns.History.Movers(nil, 6)) do movers[#movers + 1] = { T.Name(m.i), pct(m.pct), m.i } end
+	end
+	p.movers:Fill(movers, ns.T("Nessun dato: serve qualche giorno di scansioni.", "No data: a few days of scans are needed."))
 	local best = {}
 	for _, b in ipairs(t.best or {}) do best[#best + 1] = { ns.Plain(b.name or ""), money(b.day), b.i } end
-	p.best:Fill(best, ns.T("Nessun dato.", "No data."))
+	if #best == 0 and own then
+		for _, b in ipairs(ns.History.Best(nil, 7)) do best[#best + 1] = { T.Name(b.i), money(b.day), b.i } end
+	end
+	p.best:Fill(best, ns.T("Nessun dato: serve qualche ora di scansioni.", "No data: a few hours of scans are needed."))
 	if T.item then T.FillItem(p, T.item) else
 		p.name:SetText(ns.T("Cerca un oggetto", "Search an item"))
 		if p.toAH then p.toAH:Hide() p.copy:Hide() end

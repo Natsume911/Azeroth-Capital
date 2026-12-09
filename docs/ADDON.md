@@ -42,7 +42,7 @@ Data reaches the app **after `/reload` or logout**: the game decides when to wri
 
 **Every row of Today explains and leads.** Hover a row for the sentences behind it, click it to go where it is done: a craft the bags cannot make lists the materials that are short (needed, held, and whether the rest is in the bank, on the shopping list with its ceiling or at a merchant) and leads to *Production*; *Buy* lists what is still to buy; *Sell* what to post and at what price, and leads to the *Sell* tab; a bargain shows its ceiling and the profit of reselling the lot after the cut (to a merchant: no cut); the stock advice carries the app's reason; a trade between houses says where to buy, up to which price, where to sell and what it should bring; a profession shows the next recipe of its path, or the rank to learn. A row with an item and no action of its own opens the item in *Market*.
 
-**Without the desktop app** the terminal uses what the addon knows by itself (its scan, your recipes, your bags): *Today* lists the three steps to start and where each stands, the recipes worth crafting now and what to sell from your bags and where it pays more (at auction net of the cut, or to a merchant); *Production* lists the recipes that pay; *Sell* lists the bags at today's prices; the search finds what your bags hold and what your recipes use. An item's page in *Market* also lists its cheapest price levels from your last scan.
+**Without the desktop app** the terminal uses what the addon knows by itself (its scans and their history, your recipes, your bags): *Today* lists the three steps to start and where each stands, the bargains of this house, the recipes worth crafting now, what to sell from your bags and where it pays more (at auction net of the cut, or to a merchant) and what to carry between your house and Blackwater; *Production* lists the recipes that pay; *Sell* lists the bags at today's prices; *Market* draws an item's week, its 24-hour and 7-day change, the market's move and its most traded items from your own scans; the search finds what your bags hold and what your recipes use. An item's page in *Market* also lists its cheapest price levels from your last scan. See [On its own, without the app](#on-its-own-without-the-app).
 
 The footer says how old the app's data is (red after 12 hours) and its source. A round button with the logo on the minimap's edge opens it too (right click: the Next step panel; drag it along the edge to move it; `/ac minimap` hides it). The terminal closes when combat starts and opens out of combat (its profession buttons are secure buttons).
 
@@ -50,7 +50,22 @@ The footer says how old the app's data is (red after 12 hours) and its source. A
 
 It starts by itself a few seconds after you open the auction house when the last scan is over half an hour old (`/ac autoscan` turns that off), or by hand: at the auction house, `/ac scan` (or *Scan the auction house* in the terminal's Market tab) asks the server for every listing of the house you stand at, Blackwater included. The server allows one scan about every 15 minutes; a scan another addon makes is read too. The listings are read in slices, so the game does not stall, and summed up per item: lowest unit price, units and auctions on sale, a market value (the mean of the cheapest 15 % of units) and the five cheapest price levels.
 
-Tooltips and the terminal use the scan's prices at once when they are newer than the app's data for that house (the tooltip says *scan 5 min ago*). At the next save the app imports the scan as prices of that house, keeping the sales a day it already knew (one scan cannot tell sales).
+Tooltips and the terminal use the scan's prices at once when they are newer than the app's data for that house (the tooltip says *scan 5 min ago*). The last scan of each house is kept for a week, so Blackwater's does not replace your faction's: prices are those of the house you stand at (or belong to). At the next save the app imports the last scan of every house as prices of that house, keeping the sales a day it already knew.
+
+A watchdog gives up a scan that hears nothing for a minute (no answer, or a read that broke half-way); it looks again every minute while a scan runs, and before any new one.
+
+## On its own, without the app
+
+The addon keeps, for each house it scans, a record a day of every item: its market value, lowest price, units on sale and the units that went between two scans of that house a few hours apart (six at most). From that week:
+
+- **Usual price**: the median of the item's daily market values, once there are three days of them. The seller's guard holds a post's price to one and a half times it, as it does with the app's.
+- **Sales a day (estimate)**: the units that went from the cheapest prices between two close scans, net of the ones newly listed there, over the hours those pairs cover (four hours at least). A seller who takes units down and lists them again cheaper moves nothing. Units listed and bought between two scans are not seen, so the figure leans low; the tooltip says *estimate from your scans, N h*.
+- **Bargains** (Buy tab, terminal, Next step panel, Auctionator's *Bargains* list): the app's rule on these figures. An item on sale at least 20 % under the lower of its usual price and today's market value, selling five a day or more, bought up to a quarter of a day's sales within the gold you carry and resold just under that price after the cut.
+- **To carry between houses**: from your house to Blackwater or back, an item whose price here (scan an hour old at most) leaves a 10 % margin after the other house's cut at its usual price there (three days of it, its last scan a day old at most), a tenth of three days of its sales there and 50 silver of profit at least.
+- **Sell tab**: what your bags hold that pays more at auction than at a merchant, at today's price, never below a floor (what a merchant pays after the cut, and four fifths of the usual price) nor above one and a half times the usual price, no more than a day's sales when known.
+- **Next step panel**: prices to read, bargains, what to carry, mail, the best recipe your bags allow (a day's sales at most), what to sell.
+
+What only the app can add: sales measured for the whole region and hourly from Blizzard's data while you are not playing, alerts on your phone or Discord, the plan across all your characters and the history of months. An addon cannot reach the internet nor run while the game is closed.
 
 ## Is this recipe worth buying?
 
@@ -309,6 +324,9 @@ AzerothCapitalDB = {
                p = parent map, ty = map kind (1 world, 2 continent, 3 zone), lv = { min level, max level },
                fp = { { flight point, x, y, faction }, … }, de = { { dungeon entrance, x, y }, … }, t }, … },  -- max 300 maps
   effects = { [recipeID] = { name, prof, r = { { itemID, qty }, … } } },  -- recipes that make no item (enchantments), max 600
+  scan  = { at, market, listings, items = { [itemID] = { min, qty, auctions, mv, { p1, q1, … p5, q5 } }, … } },  -- the newest full scan
+  scans = { [market] = { … the same … }, … },  -- the last scan of every other house, a week at most
+  history = { [market] = { day, hours = { [day] = hours of scan pairs }, items = { [itemID] = "day:mv:min:qty:gone;…" } }, … },  -- 8 days
 }
 ```
 

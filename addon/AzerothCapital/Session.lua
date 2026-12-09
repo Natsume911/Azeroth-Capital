@@ -45,13 +45,59 @@ end
 
 -- What to do now, in the order of the cycle: buy at the auction house and
 -- at the merchant, collect the mail, craft, post; then the next event.
+-- Without the app: the same cycle on what the addon knows by itself, its
+-- scans of the houses, the recipes the profession windows listed and the
+-- bags.
+local function stepsAlone(steps)
+	local scan = ns.Scan and ns.Scan.ForHouse(ns.Scan.Market())
+	if not scan or ns.Now() - (tonumber(scan.at) or 0) > 12 * 3600 then
+		step(steps, ns.T("Prezzi:", "Prices:"), ns.T("apri la casa d'aste: la scansione parte da sola.", "open the auction house: the scan starts by itself."))
+	end
+	local H = ns.History
+	local deals = H and H.Deals() or {}
+	if #deals > 0 then
+		local cost = 0
+		for _, l in ipairs(deals) do cost = cost + (tonumber(l.cost) or 0) end
+		step(steps, ns.T("Occasioni:", "Bargains:"), string.format(ns.T("%s sotto il solito prezzo, %s in tutto (pannello d'asta, scheda Compra).", "%s under their usual price, %s in all (auction panel, Buy tab)."),
+			count(#deals, "oggetto", "oggetti", "item", "items"), ns.Money(cost)))
+	end
+	local carry = H and H.Carry() or {}
+	if #carry > 0 then
+		local gain = 0
+		for _, l in ipairs(carry) do gain = gain + (tonumber(l.p) or 0) end
+		step(steps, ns.T("Da portare:", "To carry:"), string.format(ns.T("%s da comprare qui e vendere a %s, +%s.", "%s to buy here and sell at %s, +%s."),
+			count(#carry, "oggetto", "oggetti", "item", "items"), ns.Queue.HouseName(carry[1].to), ns.Money(gain)))
+	end
+	if HasNewMail and HasNewMail() then
+		step(steps, ns.T("Posta:", "Mail:"), ns.T("ritira acquisti e oro alla cassetta (un clic: Ritira tutto).", "collect purchases and gold at a mailbox (one click: Collect all)."))
+	end
+	-- The recipe that pays most and the bags allow, a day's sales at most.
+	for _, v in ipairs((ns.Terminal and ns.Terminal.Recipes and ns.Terminal.Recipes(20)) or {}) do
+		if (v.craftable or 0) > 0 then
+			local n = v.craftable
+			local sold = v.out and select(3, ns.GetPrice(v.out))
+			if sold then n = math.max(1, math.min(n, math.floor(sold))) end
+			step(steps, ns.T("Crea:", "Craft:"), string.format(ns.T("%d× %s, +%s l'uno (finestra della professione).", "%d× %s, +%s each (profession window)."), n, ns.Plain(v.name or ""), ns.Money(v.profit)))
+			break
+		end
+	end
+	local posts = ns.Queue and ns.Queue.OwnPosts and ns.Queue.OwnPosts() or {}
+	if #posts > 0 then
+		step(steps, ns.T("Vendi:", "Sell:"), string.format(ns.T("%s dalle borse al prezzo di oggi (pannello d'asta, scheda Vendi).", "%s from your bags at today's price (auction panel, Sell tab)."), count(#posts, "oggetto", "oggetti", "item", "items")))
+	end
+	if #steps == 0 then
+		step(steps, ns.T("Fatto:", "Done:"), ns.T("niente da fare ora. Apri una professione o la casa d'aste per altro.", "nothing to do now. Open a profession or the auction house for more."))
+	end
+	local soon = ns.NextEvent and ns.NextEvent()
+	if soon then step(steps, ns.T("Evento:", "Event:"), soon) end
+	if S.KeyHint then steps[#steps + 1] = "|cff9d9d9d" .. S.KeyHint() .. "|r" end
+	return steps
+end
+
 function S.Steps()
 	local steps = {}
 	local d = ns.AppData()
-	if not d then
-		step(steps, ns.T("Inizia:", "Start:"), ns.T("apri l'app Azeroth Capital (o il companion su Windows), poi /reload.", "open the Azeroth Capital app (or the Windows companion), then /reload."))
-		return steps
-	end
+	if not d then return stepsAlone(steps) end
 	local other = ns.Queue and ns.Queue.OtherEconomy and ns.Queue.OtherEconomy()
 	if other then
 		step(steps, ns.T("Altro mercato:", "Other market:"), string.format(ns.T("le liste dell'app sono per %s.", "the app's lists are for %s."), other))

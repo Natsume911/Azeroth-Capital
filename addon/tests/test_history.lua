@@ -1,0 +1,219 @@
+-- Tests of what the addon remembers of the houses it scans (History.lua,
+-- Scan.lua): one scan per house, a week of prices per item, sales a day
+-- estimated between scans, and the bargains and trades worked out from
+-- them without the desktop app. Lua 5.1:
+--
+--   cd addon/tests && lua5.1 test_history.lua
+
+package.path = "./?.lua;" .. package.path
+local mock = dofile("wow_mock.lua")
+
+local failures, passed = 0, 0
+local function check(cond, msg)
+	if cond then
+		passed = passed + 1
+	else
+		failures = failures + 1
+		io.stderr:write("FAIL: " .. msg .. "\n")
+	end
+end
+local function near(a, b) return type(a) == "number" and math.abs(a - b) < 1e-6 end
+local function has(text, part) return type(text) == "string" and text:find(part, 1, true) ~= nil end
+
+local ns = mock.loadAddon("../AzerothCapital")
+mock.fire("ADDON_LOADED", "AzerothCapital")
+mock.fire("PLAYER_LOGIN")
+AzerothCapitalDB.settings.autoScan = false
+AzerothCapitalAppData = nil
+local H, S = ns.History, ns.Scan
+local HOUR, DAY = 3600, 86400
+local ALLIANCE, NEUTRAL = "eu/normal/alliance", "eu/normal/neutral"
+
+-- A scanned item as Scan.lua sums it up: lowest, units, auctions, market
+-- value, then the cheapest price levels (price, units, …).
+local function item(levels, mv, qty)
+	local flat, units = {}, 0
+	for _, l in ipairs(levels) do
+		flat[#flat + 1], flat[#flat + 2] = l[1], l[2]
+		units = units + l[2]
+	end
+	return { levels[1][1], qty or units, #levels, mv or levels[1][1], flat }
+end
+local function scanOf(market, at, items) return { at = at, market = market, listings = 1, items = items } end
+
+-- ---------------------------------------------------------- what went
+do
+	local gone = H.Gone(
+		{ [1] = item({ { 100, 10 }, { 110, 5 } }), [2] = item({ { 100, 10 } }), [3] = item({ { 100, 10 } }), [4] = item({ { 100, 4 } }) },
+		{ [1] = item({ { 100, 4 }, { 110, 5 }, { 120, 3 } }), [2] = item({ { 95, 10 } }), [4] = item({ { 100, 9 } }) })
+	check(gone[1] == 3, "units gone from the cheapest prices, less the new ones")
+	check(gone[2] == nil, "taken down and put back cheaper: nothing went")
+	check(gone[3] == 10, "sold out: every unit went")
+	check(gone[4] == nil, "more on sale than before: nothing counted")
+	-- Five levels kept of a longer book: only up to the price both scans see.
+	local before = item({ { 100, 10 }, { 110, 10 }, { 120, 10 }, { 130, 10 }, { 140, 10 } }, nil, 100)
+	local after = item({ { 120, 10 }, { 130, 10 }, { 140, 10 }, { 150, 10 }, { 160, 10 } }, nil, 80)
+	check(H.Gone({ [5] = before }, { [5] = after })[5] == 20, "a book kept in part is compared up to the price both scans see")
+end
+
+-- ------------------------------------------------- days, usual, sales
+local t0 = mock.now - (mock.now % DAY) + 6 * HOUR -- 6:00 of a day
+do
+	AzerothCapitalDB.history, AzerothCapitalDB.scan, AzerothCapitalDB.scans = nil, nil, nil
+	local function rec(at, q765, q2447, previous)
+		local s = scanOf(ALLIANCE, at, { [765] = item({ { q765[1], q765[2] } }), [2447] = item({ { 100, q2447 }, { 150, 10 } }) })
+		H.Record(s, previous)
+		return s
+	end
+	local a = rec(t0, { 200, 5 }, 20)
+	local b = rec(t0 + 2 * HOUR, { 200, 5 }, 12, a)
+	mock.now = t0 + 2 * HOUR
+	check(H.Sold(2447, ALLIANCE) == nil, "two hours of scans: too little to say sales a day")
+	local c = rec(t0 + 4 * HOUR, { 200, 5 }, 4, b)
+	local sold, hours = H.Sold(2447, ALLIANCE)
+	check(near(sold, 96) and near(hours, 4), "16 units in 4 hours: 96 a day, on 4 hours")
+	check(H.Sold(765, ALLIANCE) == 0, "an item seen with nothing gone: none a day")
+	check(H.Sold(999, ALLIANCE) == nil, "an item never seen: unknown")
+	-- A scan far from the one before says nothing of sales.
+	rec(t0 + 14 * HOUR, { 200, 5 }, 0, c)
+	check(near(H.Hours(ALLIANCE), 4), "ten hours apart: not a pair")
+	check(H.Usual(765, ALLIANCE) == nil, "one day of prices: no usual price yet")
+	rec(t0 + DAY, { 220, 5 }, 20)
+	rec(t0 + 2 * DAY, { 180, 5 }, 20)
+	check(H.Usual(765, ALLIANCE) == 200, "three days: the median of the daily values")
+	local week = H.Week(765, ALLIANCE)
+	check(week and #week == 3 and week[1] == 200 and week[3] == 180, "the week for the chart, oldest first")
+	check(near(H.Change(765, ALLIANCE), (180 - 220) / 220 * 100), "the change since the day before")
+	-- The tooltip's figures, without the app: the house the player is at.
+	mock.now = t0 + 2 * DAY
+	local usual, source = ns.Usual(765)
+	check(usual == 200 and source == "scans", "the usual price from the addon's own scans")
+	-- Days older than a week go.
+	rec(t0 + 9 * DAY, { 300, 5 }, 20)
+	local days = H.Days(765, ALLIANCE)
+	check(#days == 2 and days[1][1] == math.floor((t0 + 2 * DAY) / DAY), "a week kept: older days pruned")
+	check(H.Sold(2447, ALLIANCE) == nil, "the hours of old scan pairs go with them")
+end
+
+-- ------------------------------------------------- one scan per house
+do
+	AzerothCapitalDB.history, AzerothCapitalDB.scan, AzerothCapitalDB.scans = nil, nil, nil
+	S.requested = nil
+	mock.position = nil
+	mock.fire("AUCTION_HOUSE_SHOW")
+	mock.replicate = { { itemID = 2447, count = 20, buyout = 2000 } }
+	check(S.Start(), "scan at home")
+	mock.fire("REPLICATE_ITEM_LIST_UPDATE")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	check(AzerothCapitalDB.scan.market == ALLIANCE, "the newest scan is the faction's")
+	-- To Blackwater: its scan becomes the newest, the faction's is kept.
+	mock.now = mock.now + 20 * 60
+	mock.position = { map = 1434, x = 0.27, y = 0.77, name = "Stranglethorn" }
+	S.requested = nil
+	mock.fire("AUCTION_HOUSE_SHOW")
+	mock.replicate = { { itemID = 2447, count = 10, buyout = 1500 } }
+	check(S.Start(), "scan at Blackwater")
+	mock.fire("REPLICATE_ITEM_LIST_UPDATE")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	check(AzerothCapitalDB.scan.market == NEUTRAL and AzerothCapitalDB.scans[ALLIANCE] ~= nil, "Blackwater's scan the newest, the faction's kept")
+	check(S.ForHouse(ALLIANCE).items[2447][1] == 100 and S.ForHouse(NEUTRAL).items[2447][1] == 150, "each house's own scan")
+	check(ns.GetPrice(2447) == 150, "at Blackwater, its prices")
+	mock.position = nil
+	check(ns.GetPrice(2447) == 100, "back home, the faction's prices")
+	check(has(S.AgeText(), "min fa") and not has(S.AgeText(), "Blackwater"), "the age of this house's scan")
+	-- Back at the faction's house: its new scan pairs with its old one.
+	mock.now = mock.now + 40 * 60
+	S.requested = nil
+	mock.fire("AUCTION_HOUSE_SHOW")
+	mock.replicate = { { itemID = 2447, count = 14, buyout = 1400 } }
+	check(S.Start(), "scan at home again")
+	mock.fire("REPLICATE_ITEM_LIST_UPDATE")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	check(AzerothCapitalDB.scans[ALLIANCE] == nil and AzerothCapitalDB.scans[NEUTRAL] ~= nil, "the faction's scan is the newest again, Blackwater's kept")
+	local days = H.Days(2447, ALLIANCE)
+	check(#days == 1 and days[1][5] == 6, "six units went at home between its two scans, Blackwater's in between")
+	-- A house not scanned for over a week is forgotten.
+	mock.now = mock.now + 8 * DAY
+	check(S.ForHouse(NEUTRAL) == nil, "a house's scan is kept a week")
+end
+
+-- --------------------------------------------------------- the watchdog
+do
+	S.running, S.acc, S.checkAt, S.progressAt = true, {}, nil, mock.now
+	S.Recheck()
+	check(S.running and S.checkAt == nil, "a check within the minute leaves a running scan alone")
+	-- A read that broke after a first check: the next look at the house
+	-- gives it up, so the automatic scan is not blocked.
+	mock.now = mock.now + 120
+	AzerothCapitalDB.settings.autoScan = true
+	S.atAuctionHouse = true
+	check(S.AutoScanDue() and not S.running, "a stalled scan is given up before the automatic one")
+	AzerothCapitalDB.settings.autoScan = false
+	S.atAuctionHouse = false
+end
+
+-- ------------------------------------------------ bargains and trades
+do
+	AzerothCapitalDB.history, AzerothCapitalDB.scan, AzerothCapitalDB.scans = nil, nil, nil
+	mock.position = nil
+	mock.player.money = 1000000
+	local start = mock.now - (mock.now % DAY) + 6 * HOUR
+	-- Three days at each house: two scans two hours apart, ten units going
+	-- between them: 120 a day.
+	local last = {}
+	local function day(d, market, id, price, units, gone)
+		local a = scanOf(market, start + d * DAY, { [id] = item({ { price, units } }) })
+		H.Record(a, last[market])
+		local b = scanOf(market, start + d * DAY + 2 * HOUR, { [id] = item({ { price, units - gone } }) })
+		H.Record(b, a)
+		last[market] = b
+	end
+	for d = 0, 2 do
+		day(d, ALLIANCE, 3000, 1000, 50, 10)
+		day(d, NEUTRAL, 4000, 10000, 30, 10)
+	end
+	-- Today at home: three units far under the usual 10s.
+	mock.now = start + 3 * DAY
+	local home = scanOf(ALLIANCE, mock.now, {
+		[3000] = item({ { 700, 3 }, { 1000, 47 } }, 888),
+		[4000] = item({ { 6000, 5 } }),
+	})
+	H.Record(home, last[ALLIANCE])
+	AzerothCapitalDB.scans = { [NEUTRAL] = last[NEUTRAL] }
+	AzerothCapitalDB.scan = home
+	local deals = H.Deals(ALLIANCE)
+	local d = deals[1]
+	check(#deals == 1 and d.i == 3000 and d.n == 3 and d.max == 710 and d.sell == 870, "a bargain: 20 % under the lower of the usual and today's value")
+	check(d and d.p == math.floor(3 * 870 * (1 - 0.05)) - 2100, "its profit, net of the cut")
+	mock.player.money = 1500
+	check(H.Deals(ALLIANCE)[1].n == 2, "no more than the gold there is")
+	mock.player.money = 1000000
+	-- What to carry to Blackwater: its usual 1g, its 15 % cut, a margin.
+	local carry = H.Carry()
+	local c = carry[1]
+	check(#carry == 1 and c.i == 4000 and c.at == "alliance" and c.to == "neutral", "a trade to carry from home to Blackwater")
+	check(c and c.sell == 9800 and c.max == math.floor(9800 * (1 - 0.15) / 1.1), "sold at Blackwater just under its usual price, its cut counted")
+	check(c and c.n == 5 and c.p == math.floor(5 * 9800 * (1 - 0.15)) - 30000 and c.d == 1, "every unit there is (a tenth of three days of sales is more), and the profit")
+	-- The auction panel's Buy tab and the terminal, without the app.
+	local Q = ns.Queue
+	Q.BuildBuy()
+	local lines = {}
+	for _, e in ipairs(Q.entries or {}) do lines[e.kind .. e.i] = e end
+	check(lines.deal3000 and lines.deal3000.need == 3 and lines.deal3000.max == 710, "the Buy tab lists the bargain")
+	check(lines.carry4000 and lines.carry4000.to == "neutral" and lines.carry4000.need == 5, "and the trade to carry to Blackwater")
+	local steps = table.concat(ns.Session.Steps(), "\n")
+	check(has(steps, "Occasioni") and has(steps, "Da portare") and has(steps, "Blackwater"), "the next step panel names the bargain and the trade to carry")
+	local T = ns.Terminal
+	check(#T.DealLines() == 1 and #T.CarryLines() == 1, "the terminal's Today lists them too")
+	local page = T.Item(3000)
+	check(page.week and page.ownWeek and page.soldOwn, "the item's week and sales from the scans")
+	-- Old prices at the other house: no trade.
+	AzerothCapitalDB.scans[NEUTRAL].at = mock.now - 2 * DAY
+	check(#H.Carry() == 0, "the other house's prices over a day old: nothing to carry")
+	-- An old scan here: no bargain.
+	mock.now = mock.now + 2 * HOUR
+	check(#H.Deals(ALLIANCE) == 0, "a scan over an hour old: no bargain")
+end
+
+io.write(string.format("history tests: %d passed, %d failed\n", passed, failures))
+if failures > 0 then os.exit(1) end

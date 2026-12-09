@@ -23,6 +23,7 @@ local function now() return ns.Now() end
 
 -- A scan that hears nothing for a minute (no answer from the server, or a
 -- read that broke half-way) is given up, so the next one can start.
+-- Checked every minute while a scan runs, and again before any new one.
 function S.Watchdog()
 	if S.running and now() - (S.progressAt or 0) > STALL then
 		S.running, S.acc, S.auctions = false, nil, nil
@@ -33,14 +34,42 @@ function S.Watchdog()
 	return false
 end
 
-local function watch()
-	S.progressAt = now()
-	if C_Timer and C_Timer.After then C_Timer.After(STALL + 1, function() ns.Safe(S.Watchdog) end) end
+local function check(at)
+	if S.checkAt ~= at then return end
+	S.checkAt = nil
+	if not S.running or S.Watchdog() then return end
+	-- Still running: look again in a minute (a read can progress past one
+	-- check and break before the next). No time passed: a test's timer.
+	if now() > at then S.Recheck() end
+end
+function S.Recheck()
+	if S.checkAt or not (C_Timer and C_Timer.After) then return end
+	local at = now()
+	S.checkAt = at
+	C_Timer.After(STALL + 1, function() ns.Safe(check, at) end)
 end
 
+local function watch()
+	S.progressAt = now()
+	S.Recheck()
+end
+
+-- The newest scan, of whichever house (the app reads it here).
 function S.Last()
 	local s = ns.db and ns.db.scan
 	return type(s) == "table" and type(s.items) == "table" and s or nil
+end
+
+-- The last scan of a house: the newest one, or one kept in db.scans when
+-- another house was scanned after it (kept a week).
+local HOUSE_KEEP = 7 * 86400
+function S.ForHouse(market)
+	local s = S.Last()
+	if s and s.market == market then return s end
+	local others = ns.db and ns.db.scans
+	local o = type(others) == "table" and others[market]
+	if type(o) == "table" and type(o.items) == "table" and now() - (tonumber(o.at) or 0) <= HOUSE_KEEP then return o end
+	return nil
 end
 
 -- Seconds until the server accepts another scan (0: now).
@@ -126,7 +155,20 @@ end
 
 local function finish()
 	local items, count = summarise(S.acc, S.auctions)
-	ns.db.scan = { at = now(), market = S.market, listings = S.read, items = items }
+	local scan = { at = now(), market = S.market, listings = S.read, items = items }
+	local db = ns.db
+	if type(db.scans) ~= "table" then db.scans = {} end
+	-- The house's scan before this one (for the sales between them); the
+	-- newest scan of another house is kept by its market.
+	local previous = S.ForHouse(scan.market)
+	local old = S.Last()
+	if old and type(old.market) == "string" and old.market ~= scan.market then db.scans[old.market] = old end
+	db.scans[scan.market or ""] = nil
+	for m, o in pairs(db.scans) do
+		if type(o) ~= "table" or now() - (tonumber(o.at) or 0) > HOUSE_KEEP then db.scans[m] = nil end
+	end
+	db.scan = scan
+	if ns.History then ns.Safe(ns.History.Record, scan, previous) end
 	S.running, S.acc, S.auctions = false, nil, nil
 	S.status = string.format(ns.T("Scansione completa: %d inserzioni, %d oggetti. Prezzi aggiornati nei tooltip e nel terminale.", "Scan complete: %d listings, %d items. Prices updated in tooltips and the terminal."), S.read, count)
 	if ns.Print then ns.Print(S.status) end
@@ -181,24 +223,47 @@ function S.OnReplicate()
 	readSlice()
 end
 
--- The scan's prices for an item, when the scan is of the house the app's
--- data is for (or there is none) and newer than it: lowest, market value.
+-- The scan prices come from: with the app's data, the scan of its house
+-- when newer than it; without, the scan of the house the player is at
+-- (or belongs to), else the newest one.
+function S.Current()
+	local d = ns.AppData()
+	if d then
+		local s = type(d.market) == "string" and S.ForHouse(d.market)
+		if s and (tonumber(d.generated) or 0) < (tonumber(s.at) or 0) then return s end
+		return nil
+	end
+	return S.ForHouse(S.Market()) or S.Last()
+end
+
+-- The scan's prices for an item: lowest, market value, units on sale.
 function S.Price(itemID)
-	local s = S.Last()
+	local s = S.Current()
 	local p = s and itemID and s.items[itemID]
 	if type(p) ~= "table" then return nil end
-	local d = ns.AppData()
-	if d and (type(d.market) ~= "string" or d.market ~= s.market or (tonumber(d.generated) or 0) >= (tonumber(s.at) or 0)) then return nil end
 	return p[1], p[4] or p[1], p[2]
 end
 
--- "scan 5 min ago" / "scansione di 5 min fa" (nil without a scan).
+local function houseLabel(market)
+	local side = type(market) == "string" and market:match("(%a+)$")
+	if side == "neutral" then return "Blackwater" end
+	if side == "alliance" then return ns.T("Alleanza", "Alliance") end
+	if side == "horde" then return ns.T("Orda", "Horde") end
+	return nil
+end
+S.HouseLabel = houseLabel
+
+-- "scan 5 min ago" / "scansione di 5 min fa" (nil without a scan); the
+-- house is named when it is not the one the player is at.
 function S.AgeText()
-	local s = S.Last()
+	local s = S.Current()
 	if not s then return nil end
 	local minutes = math.floor((now() - (tonumber(s.at) or now())) / 60)
-	if minutes < 60 then return string.format(ns.T("scansione di %d min fa", "scan %d min ago"), minutes) end
-	return string.format(ns.T("scansione di %d h fa", "scan %d h ago"), math.floor(minutes / 60))
+	local text = minutes < 60 and string.format(ns.T("scansione di %d min fa", "scan %d min ago"), minutes)
+		or string.format(ns.T("scansione di %d h fa", "scan %d h ago"), math.floor(minutes / 60))
+	local label = s.market ~= S.Market() and houseLabel(s.market)
+	if label then text = text .. " · " .. label end
+	return text
 end
 
 -- Opening the auction house scans it by itself (a few seconds later, so
@@ -206,6 +271,7 @@ end
 -- half an hour old. /ac autoscan turns it off.
 local AUTO_AFTER = 30 * 60
 function S.AutoScanDue()
+	S.Watchdog()
 	if not (ns.db and ns.db.settings.autoScan ~= false) or S.running or S.Wait() > 0 then return false end
 	local last = S.Last()
 	return not last or now() - (tonumber(last.at) or 0) >= AUTO_AFTER

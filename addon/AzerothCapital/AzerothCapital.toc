@@ -29,6 +29,7 @@ AuctionQueue.lua
 AuctionUI.lua
 Auctionator.lua
 Scan.lua
+History.lua
 Guard.lua
 Crafting.lua
 Leveling.lua

@@ -22,7 +22,8 @@ Every auction house action stays **one click of yours**: the addon never buys, p
 - **Level up for less**: beside the profession window, the recipes that still give skill ordered by what one skill point costs at today's prices, the cheapest first.
 - **The path to 300**, with or without the desktop app: the whole way from your skill to 300 at your auction house's prices: which recipe from which skill to which, about how many crafts, which recipes to learn and where (your trainer's own skill and price, or the item to buy and what it costs today), where each rank is learned for your faction, and one button that sends the recipes and the materials to the Buy tab in quantities that are enough 19 times in 20. On its own the addon works it out from the game: the recipes your profession window lists, the game's skill thresholds, your scan's prices.
 - **Trainers as you meet them**: open a profession trainer and the addon notes at which skill and price each recipe is taught, so the path uses the trainer's own word instead of an estimate. Nothing is learned or bought by the addon.
-- **Between auction houses** (with the desktop app): at a Blackwater auction house the Buy tab lists what is worth buying there and selling at your faction's house, each line with its price ceiling; the tooltip of such an item says where to buy it, up to which price, and where to sell it.
+- **Between auction houses**, with or without the desktop app: at one house the Buy tab lists what is worth buying there and selling at the other (your faction's or Blackwater), each line with its price ceiling; the tooltip of such an item says where to buy it, up to which price, and where to sell it. On its own the addon works it out from your scans of both houses.
+- **Bargains and a week of prices on its own**: the addon keeps the last scan of every house and a week of each item's prices. From them: the price an item usually sells for, an estimate of its sales a day, the bargains of the house you are at (on the Buy tab and in Auctionator's *Bargains* list), an item's week as a chart, the market's move. Each figure says it comes from your scans and how many hours it rests on.
 - **Windows that behave like the game's**: every panel can be dragged by its title bar, stays where you leave it, and closes with the game window it belongs to.
 - **Margins checked before you buy**: at the auction house one press searches the plan's materials and the products they become, and prices every planned craft again on the books just read. Materials for a craft that has turned to a loss are set aside, and it says which.
 - **Craft queue** beside the profession window: the planned crafts, how many your bags allow, one click per batch.
@@ -41,11 +42,11 @@ Every auction house action stays **one click of yours**: the addon never buys, p
 
 ## How it works
 
-1. Install the addon (this page) and the desktop app (macOS) or the Windows companion (both free, from GitHub).
+1. Install the addon (this page) and, if you like, the desktop app for macOS or Windows (free, from GitHub).
 2. Play: the addon records what the app needs. When the game saves (`/reload` or logout), the app imports it and writes your prices and lists back into the addon.
 3. In game, follow the cycle: buy the materials (Auctionator list), collect the mail, craft (craft queue), sell (tooltip prices).
 
-Without the desktop app the addon still guards your posts, shows the profit of every recipe you know, tells you what to sell from your bags and where it pays more, scans the auction house for tooltip prices, records your data, collects mail and checks your auctions; the plan, the lists and gear points come from the app.
+Without the desktop app the addon still guards your posts, shows the profit of every recipe you know, finds the bargains of your house and what to carry to the other one, lists what to sell from your bags at today's price, keeps a week of prices from its own scans, works out each profession's path to 300, collects mail and checks your auctions. The app adds what an addon cannot do: sales measured for the whole region and hourly while you are not playing, alerts on your phone or Discord, the plan across all your characters and gear points.
 
 ## Commands
 
@@ -82,7 +83,7 @@ Without the desktop app the addon still guards your posts, shows the profit of e
 
 **Which game versions does it support?** World of Warcraft: Forever (interface 16001), every ruleset (Normal, PvP, RP, RP-PvP) and both factions plus the neutral auction house.
 
-**Which computers does it run on?** The desktop app runs on macOS. On Windows a small companion (`capital.exe`, installed with a double-click) keeps the addon's prices, lists and gear points up to date in the background; a full Windows app is planned. The addon itself works on any computer.
+**Which computers does it run on?** The desktop app runs on macOS and Windows (one installer, it stays in the notification area and keeps the addon up to date). The addon itself works on any computer.
 
 **Is my data shared?** No. Everything stays on your computer; the addon has no network access, as no addon does.
 

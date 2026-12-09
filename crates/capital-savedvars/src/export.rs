@@ -74,6 +74,8 @@ pub struct AddonExport {
     pub diagnostics: AddonDiagnostics,
     /// The last full auction house scan made in game, if any.
     pub scan: Option<AuctionScan>,
+    /// The last scan of each other house the addon keeps (a week at most).
+    pub other_scans: Vec<AuctionScan>,
     /// What each zone's map is made of (sizes and the game's file numbers).
     pub map_art: Vec<capital_core::routes::MapArt>,
     /// Trainers, merchants, auction houses, banks and mailboxes the
@@ -321,44 +323,18 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
         }
     }
 
-    // scan = { at, market, listings, items = { [id] = { min, qty, auctions, mv, { p1, q1, p2, q2, … } } } }
+    // The newest scan, then the last one of every other house the addon
+    // keeps (`scans`, by market; Blackwater's beside the faction's).
     if let Some(t) = db.get("scan").and_then(LuaValue::as_table) {
-        let at = t.get("at").and_then(LuaValue::as_i64).unwrap_or(0);
-        let market = t.get("market").and_then(LuaValue::as_str).unwrap_or("").to_string();
-        let valid_market = market.split('/').count() == 3 && market.len() <= 64 && market.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'/' || b == b'-');
-        if at > 0 && valid_market {
-            let mut scan = AuctionScan { at, market, listings: t.get("listings").and_then(LuaValue::as_i64).unwrap_or(0).max(0) as u64, items: Vec::new() };
-            if let Some(items) = t.get("items").and_then(LuaValue::as_table) {
-                for (key, value) in items.entries.iter().take(60_000) {
-                    let (crate::lua::LuaKey::Int(id), Some(row)) = (key, value.as_table()) else { continue };
-                    let Some(item_id) = u32::try_from(*id).ok().filter(|i| *i > 0) else { continue };
-                    let num = |i: i64| row.get_index(i).and_then(LuaValue::as_i64);
-                    let (Some(min), Some(qty)) = (num(1).filter(|v| *v > 0 && *v < 1_000_000_000_000), num(2).filter(|v| *v > 0)) else { continue };
-                    let mut levels = Vec::new();
-                    if let Some(flat) = row.get_index(5).and_then(LuaValue::as_table) {
-                        let mut i = 1;
-                        while let (Some(p), Some(q)) = (flat.get_index(i).and_then(LuaValue::as_i64), flat.get_index(i + 1).and_then(LuaValue::as_i64)) {
-                            if p > 0 && q > 0 {
-                                levels.push((p, q as u64));
-                            }
-                            i += 2;
-                            if i > 40 {
-                                break;
-                            }
-                        }
-                    }
-                    scan.items.push(ScannedItem {
-                        item_id,
-                        min_unit: min,
-                        quantity: qty as u64,
-                        auctions: num(3).and_then(|v| u32::try_from(v).ok()).unwrap_or(1),
-                        market_value: num(4).filter(|v| *v > 0).unwrap_or(min),
-                        levels,
-                    });
+        out.scan = parse_scan(t);
+    }
+    if let Some(others) = db.get("scans").and_then(LuaValue::as_table) {
+        for (_, value) in others.entries.iter().take(8) {
+            if let Some(scan) = value.as_table().and_then(parse_scan) {
+                if !out.scan.as_ref().is_some_and(|s| s.market == scan.market) && !out.other_scans.iter().any(|o| o.market == scan.market) {
+                    out.other_scans.push(scan);
                 }
             }
-            scan.items.sort_by_key(|i| i.item_id);
-            out.scan = Some(scan);
         }
     }
 
@@ -961,6 +937,49 @@ fn list<'a>(t: &'a LuaTable, key: &str) -> impl Iterator<Item = &'a LuaTable> + 
         .flat_map(|l| l.entries.values())
         .filter_map(LuaValue::as_table)
         .take(MAX_LIST)
+}
+
+/// One full auction house scan made in game:
+/// `{ at, market, listings, items = { [id] = { min, qty, auctions, mv, { p1, q1, p2, q2, … } } } }`.
+fn parse_scan(t: &crate::lua::LuaTable) -> Option<AuctionScan> {
+    let at = t.get("at").and_then(LuaValue::as_i64).unwrap_or(0);
+    let market = t.get("market").and_then(LuaValue::as_str).unwrap_or("").to_string();
+    let valid_market = market.split('/').count() == 3 && market.len() <= 64 && market.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'/' || b == b'-');
+    if at > 0 && valid_market {
+        let mut scan = AuctionScan { at, market, listings: t.get("listings").and_then(LuaValue::as_i64).unwrap_or(0).max(0) as u64, items: Vec::new() };
+        if let Some(items) = t.get("items").and_then(LuaValue::as_table) {
+            for (key, value) in items.entries.iter().take(60_000) {
+                let (crate::lua::LuaKey::Int(id), Some(row)) = (key, value.as_table()) else { continue };
+                let Some(item_id) = u32::try_from(*id).ok().filter(|i| *i > 0) else { continue };
+                let num = |i: i64| row.get_index(i).and_then(LuaValue::as_i64);
+                let (Some(min), Some(qty)) = (num(1).filter(|v| *v > 0 && *v < 1_000_000_000_000), num(2).filter(|v| *v > 0)) else { continue };
+                let mut levels = Vec::new();
+                if let Some(flat) = row.get_index(5).and_then(LuaValue::as_table) {
+                    let mut i = 1;
+                    while let (Some(p), Some(q)) = (flat.get_index(i).and_then(LuaValue::as_i64), flat.get_index(i + 1).and_then(LuaValue::as_i64)) {
+                        if p > 0 && q > 0 {
+                            levels.push((p, q as u64));
+                        }
+                        i += 2;
+                        if i > 40 {
+                            break;
+                        }
+                    }
+                }
+                scan.items.push(ScannedItem {
+                    item_id,
+                    min_unit: min,
+                    quantity: qty as u64,
+                    auctions: num(3).and_then(|v| u32::try_from(v).ok()).unwrap_or(1),
+                    market_value: num(4).filter(|v| *v > 0).unwrap_or(min),
+                    levels,
+                });
+            }
+        }
+        scan.items.sort_by_key(|i| i.item_id);
+        return Some(scan);
+    }
+    None
 }
 
 #[cfg(test)]

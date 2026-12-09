@@ -266,14 +266,19 @@ end
 -- when it sells for 72c, says what one seller asks, not what a craft
 -- brings. The app's usual prices count only at the house they are for.
 local function heldToUsual(itemID, ask, ctx)
-	local usual = ask and ns.Usual and ns.Usual(itemID)
+	local usual, source = nil, nil
+	if ask and ns.Usual then usual, source = ns.Usual(itemID) end
 	if not usual then return ask end
-	local here = ctx and ctx.house
-	if here == nil then
-		here = not (ns.Queue and ns.Queue.HouseMatches) or ns.Queue.HouseMatches() and true or false
-		if ctx then ctx.house = here end
+	if source == "app" then
+		local here = ctx and ctx.house
+		if here == nil then
+			here = not (ns.Queue and ns.Queue.HouseMatches) or ns.Queue.HouseMatches() and true or false
+			if ctx then ctx.house = here end
+		end
+		-- At another house: the addon's own week of this one, if any.
+		if not here then usual = ns.History and ns.History.Usual(itemID) end
+		if not usual then return ask end
 	end
-	if not here then return ask end
 	return G.CeilToUsual(ask, usual)
 end
 G.HeldToUsual = heldToUsual

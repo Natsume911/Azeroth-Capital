@@ -10,39 +10,73 @@ local function appData()
 end
 ns.AppData = appData
 
+local function appSold(p)
+	local sold = type(p) == "table" and p[3]
+	if type(sold) ~= "number" or sold < 0 then return nil end
+	return sold / 10
+end
+
+-- The house the figures are for: the scan's the prices come from, else
+-- the app's, else the one the player is at.
+local function pricedMarket()
+	local s = ns.Scan and ns.Scan.Current and ns.Scan.Current()
+	if s then return s.market end
+	local d = appData()
+	if d and type(d.market) == "string" then return d.market end
+	return ns.Scan and ns.Scan.Market and ns.Scan.Market() or nil
+end
+
+-- Sales a day from the addon's own scans of that house (an estimate).
+local function ownSold(itemID)
+	if not (ns.History and itemID) then return nil end
+	return ns.History.Sold(itemID, pricedMarket())
+end
+
 -- minBuyout, marketValue, soldPerDay (nil when unknown) in copper. A full
 -- scan of this house newer than the app's data gives the prices; sales a
--- day stay the app's (one scan cannot tell them).
+-- day are the app's, else the estimate from the addon's own scans.
 function ns.GetPrice(itemID)
 	local d = appData()
 	local p = d and itemID and d.prices[itemID]
-	local sold
-	if type(p) == "table" then
-		sold = p[3]
-		if type(sold) ~= "number" or sold < 0 then sold = nil else sold = sold / 10 end
-	end
+	if type(p) ~= "table" then p = nil end
+	local sold = appSold(p)
+	if sold == nil then sold = ownSold(itemID) end
 	if ns.Scan then
 		local min, market = ns.Scan.Price(itemID)
 		if min then return min, market, sold end
 	end
-	if type(p) ~= "table" then
+	if not p then
 		-- Neither a scan nor the app: what Auctionator knows, if it is there.
 		local price = ns.Auctionator and ns.Auctionator.Price and ns.Auctionator.Price(itemID)
-		if price then return price, price, nil end
+		if price then return price, price, sold end
 		return nil
 	end
 	return p[1], p[2], sold
 end
 
--- What an item usually sold for at the app's house this past week (nil
--- when the app does not know it). No sale is expected above USUAL_CEILING
--- times it: a lone auction far above it is one seller's asking price, not
--- what the item sells for.
+-- Where an item's sales a day come from: "app", or "scans" with the hours
+-- of the addon's own scans they rest on, or nil.
+function ns.SalesSource(itemID)
+	local d = appData()
+	if appSold(d and itemID and d.prices[itemID]) then return "app" end
+	if not (ns.History and itemID) then return nil end
+	local sold, hours = ns.History.Sold(itemID, pricedMarket())
+	if sold then return "scans", hours end
+	return nil
+end
+
+-- What an item usually sold for this past week: the app's figure for its
+-- house ("app"), else the addon's own week of scans of the house the
+-- player is at ("scans"); nil when neither knows. No sale is expected
+-- above USUAL_CEILING times it: a lone auction far above it is one
+-- seller's asking price, not what the item sells for.
 ns.USUAL_CEILING = 1.5
 function ns.Usual(itemID)
 	local d = appData()
 	local u = d and itemID and type(d.usual) == "table" and d.usual[itemID]
-	if type(u) == "number" and u > 0 then return u end
+	if type(u) == "number" and u > 0 then return u, "app" end
+	local own = ns.History and itemID and ns.History.Usual(itemID)
+	if own then return own, "scans" end
 	return nil
 end
 
@@ -60,7 +94,11 @@ end
 -- app's data says whether sales seen at this very auction house went into
 -- it, or it is the source's estimate for the whole region (which can be
 -- several times what one house sells).
-function ns.SalesNote()
+function ns.SalesNote(itemID)
+	local source, hours = ns.SalesSource(itemID)
+	if source == "scans" then
+		return "  |cff888888" .. string.format(ns.T("stima dalle tue scansioni, %d h", "estimate from your scans, %d h"), math.floor(hours + 0.5)) .. "|r"
+	end
 	local d = appData()
 	local s = d and type(d.sales) == "table" and d.sales
 	if not s then return "" end
@@ -207,7 +245,7 @@ local function addLines(tooltip, itemID, link)
 		if sold then
 			-- Where the figure comes from: sales seen at this house went
 			-- into it, or it is only the estimate for the whole region.
-			tooltip:AddDoubleLine(ns.T("Venduti al giorno", "Sold per day"), string.format("%.1f", sold) .. ns.SalesNote(), 1, 1, 1, 1, 1, 1)
+			tooltip:AddDoubleLine(ns.T("Venduti al giorno", "Sold per day"), string.format("%.1f", sold) .. ns.SalesNote(itemID), 1, 1, 1, 1, 1, 1)
 		end
 		-- A merchant pays at once what the auction house would net at best.
 		if ns.Guard then

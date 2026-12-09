@@ -204,6 +204,12 @@ local function preferredMode()
 		local lists = ns.Lists()
 		if #(lists.shopping or {}) > 0 or #(d.deals or {}) > 0 then return "buy" end
 		if #(lists.posts or {}) > 0 then return "post" end
+	elseif ns.History and (#ns.History.Deals(nil, 1) > 0 or #ns.History.Carry(1) > 0) then
+		-- Without the app: bargains or trades from the addon's own scans,
+		-- else what the bags hold that sells.
+		return "buy"
+	elseif ns.Queue and ns.Queue.OwnPosts and #ns.Queue.OwnPosts() > 0 then
+		return "post"
 	end
 	return "cancel"
 end

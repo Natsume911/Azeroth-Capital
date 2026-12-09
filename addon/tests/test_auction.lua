@@ -678,7 +678,10 @@ do
 	AzerothCapitalAppData.market = "us/normal/alliance"
 	check(S.Steps()[1]:find("Altro mercato", 1, true) ~= nil, "lists of another market are not followed")
 	AzerothCapitalAppData = nil
-	check(S.Steps()[1]:find("Inizia", 1, true) ~= nil, "without the app: how to start")
+	-- Without the app: its own cycle, starting from the prices.
+	local alone = table.concat(S.Steps(), "\n")
+	check(alone:find("Prezzi", 1, true) ~= nil or alone:find("Fatto", 1, true) ~= nil, "without the app: the addon's own steps")
+	check(alone:find("Inizia", 1, true) == nil, "without the app no step asks for it")
 	AzerothCapitalAppData = saved
 
 	-- The session's gold, and the panel shown, hidden and remembered.
@@ -1058,7 +1061,7 @@ do
 	end
 	AzerothCapitalAppData = nil
 	T.Select("today")
-	check(T.panes.today.carry.rows[1].left:GetText():find("Con l'app", 1, true) ~= nil, "without the app Today says what the app adds: " .. tostring(T.panes.today.carry.rows[1].left:GetText()))
+	check(T.panes.today.carry.rows[1].left:GetText():find("Blackwater", 1, true) ~= nil, "without the app Today says how its own trades between houses come")
 	check(T.Footer():find("Nessun dato", 1, true) ~= nil or T.Footer():find("Senza app: prezzi dalla tua scansione", 1, true) ~= nil, "without the app: how to get data, or where the prices come from")
 	AzerothCapitalAppData = saved
 	check(not T.Toggle() and not AzerothCapitalTerminal:IsShown(), "toggled closed")

@@ -110,10 +110,13 @@ fn within_clock(export: &mut capital_savedvars::export::AddonExport, now: i64) {
         c.money_log.retain(|(at, _)| *at <= ahead);
     }
     export.ledger.iter_mut().for_each(|l| clamp(&mut l.at));
-    if export.scan.as_ref().is_some_and(|s| s.at > ahead) {
-        export.scan = None;
+    if export.scan.as_ref().is_some_and(|s| s.at > ahead) || export.other_scans.iter().any(|s| s.at > ahead) {
         export.warnings.push("the in-game scan is dated in the future (is the computer's clock right?): it was not used".into());
     }
+    if export.scan.as_ref().is_some_and(|s| s.at > ahead) {
+        export.scan = None;
+    }
+    export.other_scans.retain(|s| s.at <= ahead);
 }
 
 /// What the app expected of one craft when a batch was reported.
@@ -211,15 +214,16 @@ impl Engine {
             }
         }
         // A full auction house scan made in game, newer than the prices
-        // known for its house: a snapshot of its own.
-        if let Some(scan) = &export.scan {
+        // known for its house: a snapshot of its own. The last scan of each
+        // other house the addon keeps (Blackwater beside the faction's) too.
+        for scan in export.scan.iter().chain(export.other_scans.iter()) {
             if let Ok(market) = scan.market.parse::<MarketKey>() {
                 let newer = db.latest_snapshot_info(&market)?.map(|i| i.taken_at < scan.at).unwrap_or(true);
                 if newer && !scan.items.is_empty() {
                     let previous = db.latest_snapshot(&market)?;
                     let snapshot = scan_snapshot(scan, &market, previous.as_ref());
                     db.insert_snapshot(&snapshot, now)?;
-                    report.scanned_items = scan.items.len() as u32;
+                    report.scanned_items += scan.items.len() as u32;
                 }
             }
         }
@@ -414,5 +418,28 @@ mod scan_tests {
         assert_eq!(after.quotes.len(), before.quotes.len());
         // The same save again: nothing new.
         assert_eq!(e.import_saved_variables(&text, now + 800).unwrap().scanned_items, 0);
+    }
+
+    #[test]
+    fn the_last_scan_of_every_house_the_addon_keeps_is_imported() {
+        let e = Engine::in_memory(Arc::new(capital_sources::http::MockClient::new())).unwrap();
+        let now = 1_796_400_000;
+        let row = "{ 77, 31, 3, 80, { 77, 20, 90, 11 } }";
+        let text = format!(
+            "AzerothCapitalDB = {{ schema = 2, characters = {{}}, \
+             scan = {{ at = {a}, market = \"eu/normal/neutral\", listings = 3, items = {{ [900002] = {row} }} }}, \
+             scans = {{ [\"eu/normal/alliance\"] = {{ at = {b}, market = \"eu/normal/alliance\", listings = 3, items = {{ [900002] = {row}, [900003] = {row} }} }}, \
+                        [\"eu/normal/neutral\"] = {{ at = {b}, market = \"eu/normal/neutral\", listings = 1, items = {{ [900002] = {row} }} }} }} }}",
+            a = now - 60,
+            b = now - 3600,
+        );
+        let report = e.import_saved_variables(&text, now).unwrap();
+        assert_eq!(report.scanned_items, 3, "the newest scan (Blackwater) and the faction's kept beside it; a stale copy of the newest house is not read twice");
+        for (id, items) in [("eu/normal/neutral", 1), ("eu/normal/alliance", 2)] {
+            let market: MarketKey = id.parse().unwrap();
+            let snap = e.db().latest_snapshot(&market).unwrap().unwrap();
+            assert_eq!(snap.source, SourceKind::AddonScan);
+            assert_eq!(snap.quotes.iter().filter(|q| q.quantity > 0).count(), items, "{id}");
+        }
     }
 }
