@@ -196,6 +196,8 @@ Just want to look around? Settings → *Demo mode (fictional data)* (a made-up m
 
 ## Addon
 
+The addon is on [CurseForge](https://www.curseforge.com/wow/addons/azeroth-capital) and in every [release](https://github.com/Natsume911/Azeroth-Capital/releases/latest) (`AzerothCapital-addon.zip`); the Mac app and the Windows companion install it for you.
+
 ```
 /ac                   the terminal (Today, Market, Production, Sell)
 /ac help              all commands

@@ -4,6 +4,7 @@ Interface **16001** (client 1.60.x, "Camelot" project). Lua 5.1. No required dep
 
 ## Installation
 
+- **From CurseForge**: [curseforge.com/wow/addons/azeroth-capital](https://www.curseforge.com/wow/addons/azeroth-capital). Each release is uploaded there too.
 - **From the app**: Settings → World of Warcraft → *Install / update the addon*.
 - **Manually**: copy `addon/AzerothCapital` into `World of Warcraft/_forever_/Interface/AddOns/`, or use `scripts/install-addon.sh "/Applications/World of Warcraft/_forever_"`.
 - In game: character screen → AddOns → enable "Azeroth Capital".

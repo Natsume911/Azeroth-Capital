@@ -109,3 +109,7 @@ footer p { margin: 6px 0; max-width: 60em; }
 .sub.after { margin: 28px 0 0; }
 .dl .kicker { color: var(--gold); }
 section[id] { scroll-margin-top: 84px; }
+.dl .btns { display: flex; gap: 10px; flex-wrap: wrap; }
+.wide-shot { margin: 22px 0 0; }
+.wide-shot img { border-radius: 14px; border: 1px solid var(--hair); box-shadow: 0 40px 80px rgba(0, 0, 0, .35); }
+.wide-shot figcaption { margin-top: 12px; color: var(--muted); font-size: 14.5px; text-align: center; }

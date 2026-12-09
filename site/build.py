@@ -19,6 +19,7 @@ DIST = os.path.join(HERE, "dist")
 REPO = "https://github.com/Natsume911/Azeroth-Capital"
 RAW = "https://raw.githubusercontent.com/Natsume911/Azeroth-Capital/main"
 DOWNLOAD = REPO + "/releases/latest"
+CURSEFORGE = "https://www.curseforge.com/wow/addons/azeroth-capital"
 # Where the site is served (absolute links need it). SITE_URL overrides it,
 # for a custom domain.
 SITE = os.environ.get("SITE_URL", "https://natsume911.github.io/Azeroth-Capital/").rstrip("/") + "/"
@@ -99,7 +100,7 @@ T = {
         "dl_items": [
             ("mac", "macOS", "App per Mac", "Apple silicon, macOS 14 o successivo", "Apri il .dmg e trascina l'app in Applicazioni. Al primo avvio macOS chiede conferma: Impostazioni di Sistema → Privacy e sicurezza → Apri comunque (l'app non è ancora autenticata da Apple). L'addon lo installa l'app."),
             ("win", "Windows", "Companion per Windows", "Windows 10 o successivo", "Estrai lo zip e avvia install.cmd: installa l'addon e ne tiene aggiornati prezzi e liste in background."),
-            ("addon", "Addon", "Solo l'addon", "Per chi non vuole installare altro", "Copia la cartella AzerothCapital in World of Warcraft/_forever_/Interface/AddOns. Funziona da solo: prezzi dalla scansione in gioco."),
+            ("addon", "Addon", "Solo l'addon", "Per chi non vuole installare altro", "È anche su CurseForge. A mano: copia la cartella AzerothCapital in World of Warcraft/_forever_/Interface/AddOns. Funziona da solo: prezzi dalla scansione in gioco."),
         ],
         "dl_button": "Scarica",
         "dl_all": "Tutte le versioni, le impronte dei file e il codice sono su GitHub",
@@ -124,6 +125,9 @@ T = {
         ],
         "shots_title": "Pensato per il Mac",
         "shots_text": "Nativa, veloce, in tema chiaro e scuro. Mai un browser travestito da app.",
+        "atlas_alt": "Azeroth Capital: l'Atlante con le tavole ufficiali di spedizioni e incursioni",
+        "atlas_caption": "L'Atlante: ogni spedizione e incursione con la tavola e la descrizione ufficiali della Guida alle avventure di Blizzard, e ogni zona con la mappa dipinta del tuo gioco. Immagini e descrizioni © Blizzard Entertainment, caricate dal suo servizio.",
+        "cf_button": "Su CurseForge",
         "trust_title": "I tuoi dati restano tuoi",
         "trust": [
             ("Nessun server", "Tutto vive in un database sul tuo Mac. Nessun account, nessuna telemetria."),
@@ -198,7 +202,7 @@ T = {
             ("/ac help", "tutti i comandi"),
         ],
         "addon_install_title": "Installazione",
-        "addon_install": "Dall'app: Impostazioni → World of Warcraft → Installa l'addon. A mano: scarica lo zip dell'addon dalla pagina delle versioni e copia la cartella AzerothCapital in World of Warcraft/_forever_/Interface/AddOns. Dopo un aggiornamento che aggiunge file, chiudi e riapri il gioco.",
+        "addon_install": "Da CurseForge: la pagina del progetto Azeroth Capital, con tutte le versioni. Dall'app: Impostazioni → World of Warcraft → Installa l'addon. A mano: scarica lo zip dell'addon dalla pagina delle versioni e copia la cartella AzerothCapital in World of Warcraft/_forever_/Interface/AddOns. Dopo un aggiornamento che aggiunge file, chiudi e riapri il gioco.",
         "guide_title": "Esche alla casa d'aste di WoW Forever: come evitarle",
         "guide_h1": "Esche alla casa d'aste di WoW: Forever: come funzionano e come evitarle",
         "guide_description": "Un pezzo a metà prezzo e pubblichi tutto a quel prezzo. Come funziona l'esca alla casa d'aste di WoW: Forever e come controllare prima di pubblicare.",
@@ -243,7 +247,7 @@ T = {
         "dl_items": [
             ("mac", "macOS", "Mac app", "Apple silicon, macOS 14 or later", "Open the .dmg and drag the app into Applications. On first launch macOS asks to confirm: System Settings → Privacy & Security → Open Anyway (the app is not notarized by Apple yet). The app installs the addon for you."),
             ("win", "Windows", "Windows companion", "Windows 10 or later", "Extract the zip and run install.cmd: it installs the addon and keeps its prices and lists up to date in the background."),
-            ("addon", "Addon", "Addon only", "If you want nothing else installed", "Copy the AzerothCapital folder into World of Warcraft/_forever_/Interface/AddOns. It works on its own: prices from the in-game scan."),
+            ("addon", "Addon", "Addon only", "If you want nothing else installed", "It is on CurseForge too. By hand: copy the AzerothCapital folder into World of Warcraft/_forever_/Interface/AddOns. It works on its own: prices from the in-game scan."),
         ],
         "dl_button": "Download",
         "dl_all": "All versions, file checksums and the source are on GitHub",
@@ -268,6 +272,9 @@ T = {
         ],
         "shots_title": "Made for the Mac",
         "shots_text": "Native, fast, in light and dark. Never a browser dressed up as an app.",
+        "atlas_alt": "Azeroth Capital: the Atlas with the official dungeon and raid art",
+        "atlas_caption": "The Atlas: every dungeon and raid with the official art and description of Blizzard's Adventure Guide, and every zone with the painted map of your own game. Pictures and descriptions © Blizzard Entertainment, loaded from its service.",
+        "cf_button": "On CurseForge",
         "trust_title": "Your data stays yours",
         "trust": [
             ("No servers", "Everything lives in a database on your Mac. No account, no telemetry."),
@@ -342,7 +349,7 @@ T = {
             ("/ac help", "every command"),
         ],
         "addon_install_title": "Installation",
-        "addon_install": "From the app: Settings → World of Warcraft → Install the addon. By hand: download the addon's zip from the releases page and copy the AzerothCapital folder into World of Warcraft/_forever_/Interface/AddOns. After an update that adds files, quit and restart the game.",
+        "addon_install": "From CurseForge: the Azeroth Capital project page, with every version. From the app: Settings → World of Warcraft → Install the addon. By hand: download the addon's zip from the releases page and copy the AzerothCapital folder into World of Warcraft/_forever_/Interface/AddOns. After an update that adds files, quit and restart the game.",
         "guide_title": "Auction house bait in WoW Forever: how to avoid it",
         "guide_h1": "Bait listings at the WoW: Forever auction house: how they work and how to avoid them",
         "guide_description": "One unit at half price and you post your whole stack at that price. How auction house bait works in WoW: Forever and how to check before you post.",
@@ -418,7 +425,7 @@ def app_ld(t):
         "isAccessibleForFree": True,
         "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
         "author": {"@type": "Person", "name": "Natsume911", "url": "https://github.com/Natsume911"},
-        "sameAs": [REPO],
+        "sameAs": [REPO, CURSEFORGE],
         "featureList": [a for _, a, _ in t["features"]],
     })
 
@@ -514,7 +521,9 @@ def downloads(t):
         meta = " · ".join(x for x in (file, f"{size} MB" if size else "") if x)
         cards += (
             f'<article class="dl"><p class="kicker">{html.escape(system)}</p><h3>{html.escape(name)}</h3><p class="needs">{html.escape(needs)}</p>'
-            f'<a class="btn primary" href="{html.escape(url)}">{html.escape(t["dl_button"])}</a>'
+            f'<div class="btns"><a class="btn primary" href="{html.escape(url)}">{html.escape(t["dl_button"])}</a>'
+            + (f'<a class="btn" href="{CURSEFORGE}">CurseForge</a>' if kind == "addon" else "")
+            + "</div>"
             + (f'<p class="file">{html.escape(meta)}</p>' if meta else "")
             + f"<p>{html.escape(how)}</p></article>"
         )
@@ -569,6 +578,7 @@ def index(t, prefix):
   <h2>{html.escape(t['shots_title'])}</h2>
   <p class="sub">{html.escape(t['shots_text'])}</p>
   <div class="pair"><img src="{prefix}assets/shot-demand-dark.jpg" alt="Azeroth Capital: demand by level" loading="lazy"><img src="{prefix}assets/shot-market-dark.jpg" alt="Azeroth Capital: market prices and forecast" loading="lazy"></div>
+  <figure class="wide-shot"><img src="{prefix}assets/shot-atlas-dark.jpg" alt="{html.escape(t['atlas_alt'])}" width="1280" height="392" loading="lazy"><figcaption>{html.escape(t['atlas_caption'])}</figcaption></figure>
 </section>
 <section class="trust">
   <h2>{html.escape(t['trust_title'])}</h2>
@@ -627,6 +637,7 @@ def addon(t, prefix):
   <table>{commands}</table>
   <h2>{html.escape(t['addon_install_title'])}</h2>
   <p>{html.escape(t['addon_install'])}</p>
+  <div class="ctas"><a class="btn" href="{CURSEFORGE}">{html.escape(t['cf_button'])}</a><a class="btn" href="{DOWNLOAD}">GitHub</a></div>
 </section>
 <section id="faq" class="faq">
   <h2>{html.escape(t['faq_title'])}</h2>
@@ -702,6 +713,7 @@ def llms(full):
         "- The addon works on its own; the app adds the production plan, sales a day, forecasts and alerts.",
         f"- Download: {SITE}#download (direct links: macOS app {rel['mac'][0]} ; Windows companion {rel['win'][0]} ; addon only {rel['addon'][0]})",
         f"- All versions: {DOWNLOAD}",
+        f"- The addon on CurseForge: {CURSEFORGE}",
         f"- Source: {REPO}",
         "",
     ]
@@ -739,7 +751,7 @@ def llms(full):
     out += [f"- {r}" for r in t["addon_rules"]]
     out += ["", "## Commands", ""]
     out += [f"- `{c}`: {d}" for c, d in t["addon_commands"]]
-    out += ["", "## Installation", "", t["addon_install"], ""]
+    out += ["", "## Installation", "", t["addon_install"], "", f"- CurseForge: {CURSEFORGE}", f"- GitHub releases: {DOWNLOAD}", ""]
     out += ["## Questions and answers", ""]
     for q, a in t["faq"]:
         out += [f"### {q}", "", a, ""]
