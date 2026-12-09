@@ -93,38 +93,42 @@ fn write_png(path: &Path, img: &blp::Image) -> Result<()> {
 }
 
 impl Engine {
-    /// The real map of zone `map_id`: from the cache when it is there for
-    /// this build of the game, else drawn now from the game installed at
-    /// `game_root` (the folder with `.build.info` and `Data`), together with
-    /// every other zone noted and not drawn yet, so that the game's storage
-    /// is opened once.
+    /// The real map of `map_id`: from the cache when it is there for this
+    /// build of the game, else drawn now from the game installed at
+    /// `game_root` (the folder with `.build.info` and `Data`).
     pub fn game_map(&self, game_root: &Path, cache_dir: &Path, map_id: u32) -> Result<GameMap> {
-        let arts = self.db().map_art_all()?;
-        let Some(wanted) = arts.iter().find(|a| a.map_id == map_id) else { return Ok(GameMap::NotNoted) };
+        let Some(wanted) = self.db().map_art(map_id)? else { return Ok(GameMap::NotNoted) };
         let (_, version, _) = Storage::build(game_root, FLAVOUR).map_err(gamefiles)?;
         let folder = cache_dir.join(version.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.').take(40).collect::<String>());
-        let path = folder.join(file_name(wanted));
+        let path = folder.join(file_name(&wanted));
         if path.is_file() {
             return Ok(GameMap::Ready(path));
         }
-        let missing: Vec<&MapArt> = arts.iter().filter(|a| !folder.join(file_name(a)).is_file()).collect();
-        let mut storage = Storage::open(game_root, FLAVOUR).map_err(gamefiles)?;
-        let files: Vec<u32> = missing.iter().flat_map(|a| convert(a).files()).collect();
-        let keys = storage.resolve(&files).map_err(gamefiles)?;
-        let mut found = false;
-        for art in missing {
-            if let Some(img) = draw(&mut storage, art, &keys) {
-                write_png(&folder.join(file_name(art)), &img)?;
-                found |= art.map_id == map_id;
-            }
+        // One map at a time: each call is short, and the app's other
+        // requests (they wait their turn) are never held for long. The
+        // storage stays open between calls for as long as the
+        // installation and its build stay the same.
+        let mut opened = OPENED.lock().unwrap_or_else(|p| p.into_inner());
+        let reuse = matches!(opened.as_ref(), Some((root, s)) if root == game_root && s.version() == version);
+        if !reuse {
+            *opened = None;
+            *opened = Some((game_root.to_path_buf(), Storage::open(game_root, FLAVOUR).map_err(gamefiles)?));
         }
-        if !found {
+        let Some((_, storage)) = opened.as_mut() else { return Ok(GameMap::NotNoted) };
+        let keys = storage.resolve(&convert(&wanted).files()).map_err(gamefiles)?;
+        let Some(img) = draw(storage, &wanted, &keys) else {
             return Err(EngineError::Invalid(format!(
                 "the textures of this map are not in the installation at {} (build {})",
                 game_root.display(),
                 storage.version()
             )));
-        }
+        };
+        write_png(&path, &img)?;
         Ok(GameMap::Ready(path))
     }
 }
+
+/// The game's storage opened last, and the installation it is of: opening
+/// it reads its indices and its encoding table, which takes a moment, and
+/// the Atlas asks for some fifty maps in a row.
+static OPENED: std::sync::Mutex<Option<(PathBuf, Storage)>> = std::sync::Mutex::new(None);

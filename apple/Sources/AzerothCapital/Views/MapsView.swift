@@ -11,6 +11,7 @@ import CapitalCore
 /// World of Warcraft folder, chosen once and only read): no Blizzard map
 /// art is shipped with the app or downloaded. Until it is chosen, the page
 /// says how to see it, in place of the map.
+@MainActor
 struct MapsView: View {
     @EnvironmentObject var model: AppModel
     @State private var zones: [String] = []
@@ -43,22 +44,16 @@ struct MapsView: View {
             if zone == nil { zone = zones.first }
             await loadRoute()
         }
-        .onChange(of: zone) { _ in selected = nil; Task { await loadRoute() } }
-        .onChange(of: kind) { _ in selected = nil; Task { await loadRoute() } }
+        .onChange(of: zone) { _ in selected = nil; Task { @MainActor in await loadRoute() } }
+        .onChange(of: kind) { _ in selected = nil; Task { @MainActor in await loadRoute() } }
     }
 
     // MARK: - Toolbar
 
-    /// One line, nothing cut: the zone, what to show, and the rest in a menu.
-    /// Where the window is narrow, what to show becomes a menu too.
+    /// One line, nothing cut: the zone and what to show as two menus, and
+    /// the rest in a third. (Two versions of the bar kept side by side to
+    /// fit the window left a menu stuck open when one replaced the other.)
     private var toolbar: some View {
-        ViewThatFits(in: .horizontal) {
-            toolbarRow(segmented: true)
-            toolbarRow(segmented: false)
-        }
-    }
-
-    private func toolbarRow(segmented: Bool) -> some View {
         HStack(spacing: 12) {
             Picker(selection: $zone) {
                 Text(L("Scegli una zona", "Choose a zone")).tag(String?.none)
@@ -68,11 +63,7 @@ struct MapsView: View {
             }
             .pickerStyle(.menu)
             .frame(minWidth: 180, maxWidth: 300)
-            if segmented {
-                kindPicker.pickerStyle(.segmented).labelsHidden().fixedSize()
-            } else {
-                kindPicker.pickerStyle(.menu).labelsHidden().fixedSize()
-            }
+            kindPicker.pickerStyle(.menu).fixedSize()
             Spacer(minLength: 8)
             Menu {
                 Button(L("Cartella di World of Warcraft…", "World of Warcraft folder…")) { chooseGameRoot() }
@@ -262,7 +253,7 @@ struct MapsView: View {
     private func chooseGameRoot() {
         if GameRoot.choose(near: model.wowFolder) != nil {
             hasGameRoot = true
-            Task { await loadGameMap() }
+            Task { @MainActor in await loadGameMap() }
         } else {
             model.errorMessage = L("Questa non sembra la cartella World of Warcraft: scegli quella che contiene _forever_ e Data.",
                                    "This does not look like the World of Warcraft folder: choose the one holding _forever_ and Data.")

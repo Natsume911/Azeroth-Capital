@@ -8,6 +8,7 @@ import CapitalCore
 /// dungeon entrances, through the addon), the places the characters used,
 /// the rank trainers of the path to 300, and a few sentences of story
 /// written for the app.
+@MainActor
 struct AtlasView: View {
     @EnvironmentObject var model: AppModel
     @State private var atlas: AtlasViewDto?
@@ -206,7 +207,7 @@ struct AtlasView: View {
     private func chooseGameRoot() {
         if GameRoot.choose(near: model.wowFolder) != nil {
             hasGameRoot = true
-            Task { await drawThumbnails() }
+            Task { @MainActor in await drawThumbnails() }
         } else {
             model.errorMessage = L("Questa non sembra la cartella World of Warcraft: scegli quella che contiene _forever_ e Data.",
                                    "This does not look like the World of Warcraft folder: choose the one holding _forever_ and Data.")
@@ -525,16 +526,21 @@ private struct OfficialPicture: View {
 
     var body: some View {
         if let url, let u = URL(string: url), url.hasPrefix("https://render.worldofwarcraft.com/") {
+            // A picture Blizzard's service does not have (some wings of a
+            // dungeon have none) leaves no empty box behind.
             AsyncImage(url: u) { phase in
-                if let image = phase.image {
+                switch phase {
+                case .success(let image):
                     image.resizable().interpolation(.high).aspectRatio(contentMode: .fill)
-                } else {
-                    Color.well
+                        .frame(height: height)
+                        .frame(maxWidth: .infinity)
+                        .clipped()
+                case .failure:
+                    EmptyView()
+                default:
+                    Color.well.frame(height: height).frame(maxWidth: .infinity)
                 }
             }
-            .frame(height: height)
-            .frame(maxWidth: .infinity)
-            .clipped()
         }
     }
 }
