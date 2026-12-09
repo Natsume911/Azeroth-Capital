@@ -32,6 +32,11 @@ export interface AppState {
   app_version: string;
   platform: string;
   autostart: boolean | null;
+  build: string;
+  commit: string | null;
+  addon_build: string | null;
+  update: import("./generated/engine").UpdateInfo | null;
+  updating: boolean;
 }
 
 export type Page =
@@ -85,6 +90,9 @@ class Store {
   };
   /** A message shown in the error dialog (window-side failures). */
   localError: string | null = null;
+  /** A short confirmation shown for a few seconds ("Copied."): store.notice(text). */
+  toast: string | null = null;
+  private toastTimer: ReturnType<typeof setTimeout> | undefined;
   private listeners = new Set<Listener>();
 
   subscribe(fn: Listener) {
@@ -145,6 +153,16 @@ class Store {
   fail(message: string) {
     this.localError = message;
     this.emit();
+  }
+
+  notice(text: string) {
+    this.toast = text;
+    this.emit();
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => {
+      this.toast = null;
+      this.emit();
+    }, 2600);
   }
 
   clearError() {

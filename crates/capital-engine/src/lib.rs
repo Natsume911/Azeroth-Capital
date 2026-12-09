@@ -39,6 +39,7 @@ mod settings;
 pub mod sheet;
 pub mod stock;
 pub mod terminal;
+pub mod updates;
 mod views;
 pub mod wow;
 

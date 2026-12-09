@@ -12,6 +12,7 @@ struct SettingsView: View {
     @State private var ntfyURL = ""
     @State private var channelsSaved = false
     @State private var diagnostics: AddonDiagnosticsInfo?
+    @State private var updateChecked: String?
     @AppStorage("appearance") private var appearance = "system"
 
     var body: some View {
@@ -395,6 +396,29 @@ struct SettingsView: View {
         Section(L("Versione e aggiornamenti", "Version and updates")) {
             LabeledContent(L("Versione", "Version"), value: AppInfo.versionLine)
             HStack {
+                Button(L("Cerca aggiornamenti", "Check for updates")) {
+                    Task {
+                        let found = await model.checkUpdate(quiet: false)
+                        updateChecked = found.map { $0.newer ? nil : L("È l'ultima versione.", "This is the latest version.") } ?? nil
+                    }
+                }
+                if let u = model.update {
+                    Text(L("Disponibile la \(u.latest).", "Version \(u.latest) is available.")).foregroundStyle(Color.gold)
+                    if let page = URL(string: u.page) { Link(L("Novità", "What's new"), destination: page) }
+                    Button(L("Scarica e apri", "Download and open")) { Task { await model.installUpdate() } }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.updating)
+                    if model.updating { ProgressView().controlSize(.small) }
+                } else if let note = updateChecked {
+                    Text(note).foregroundStyle(Color.profit)
+                }
+            }
+            Text(L(
+                "L'app cerca una versione nuova all'avvio. «Scarica e apri» scarica l'immagine disco della nuova versione da GitHub, ne verifica l'impronta con l'elenco della versione e la apre: trascina l'app su Applicazioni per sostituire questa. I tuoi dati restano.",
+                "The app looks for a new version at launch. “Download and open” downloads the new version's disk image from GitHub, checks its fingerprint against the release's list and opens it: drag the app onto Applications to replace this one. Your data stays."
+            ))
+            .font(.caption).foregroundStyle(.secondary)
+            HStack {
                 Text(AppInfo.updateCommand).font(.caption.monospaced()).textSelection(.enabled).lineLimit(2)
                 Spacer()
                 Button(L("Copia", "Copy")) {
@@ -404,8 +428,8 @@ struct SettingsView: View {
                 }
             }
             Text(L(
-                "Per aggiornare incolla questo comando nel Terminale: scarica l'ultima versione verificata, sostituisce l'app, la firma su questo Mac e la riapre. I tuoi dati restano. Serve una volta GitHub CLI (brew install gh, poi gh auth login).",
-                "To update, paste this command into Terminal: it downloads the latest verified build, replaces the app, signs it on this Mac and reopens it. Your data stays. It needs GitHub CLI once (brew install gh, then gh auth login)."
+                "Per avere subito l'ultima build di prova (prima che diventi una versione), incolla questo comando nel Terminale: scarica l'ultima build verificata, sostituisce l'app, la firma su questo Mac e la riapre. I tuoi dati restano. Serve una volta GitHub CLI (brew install gh, poi gh auth login).",
+                "For the latest test build at once (before it becomes a version), paste this command into Terminal: it downloads the latest verified build, replaces the app, signs it on this Mac and reopens it. Your data stays. It needs GitHub CLI once (brew install gh, then gh auth login)."
             ))
             .font(.caption).foregroundStyle(.secondary)
         }

@@ -61,3 +61,7 @@ Then open http://127.0.0.1:4173/ (`?page=market&item=900004` opens a page).
 | `set_autostart` | `on` | |
 | `open_url` | `url` (https only) | |
 | `save_text` | `name` (`.csv`/`.txt`), `text` | `true` when saved (system save dialog) |
+| `maintenance` | | rows removed |
+| `show_data_folder` | | opens the data folder in the file manager |
+| `check_update` | | `UpdateInfo` (also kept in the state as `update` when newer) |
+| `install_update` | | downloads and checks the installer, starts it, closes the app |

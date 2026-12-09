@@ -1,0 +1,250 @@
+//! Azeroth Capital for Windows: the window (WebView2), the icon in the
+//! notification area, start with Windows, credentials in Windows'
+//! Credential Manager, notifications, and the app layer of
+//! `capital-desktop` doing the work in the background.
+//!
+//! Arguments: `--minimized` (started with Windows: no window, only the
+//! icon), `--demo` (the fictional demo market), `--page NAME` (open on a
+//! page), `--window WxH` (window size; screenshots).
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use capital_desktop::engine::BattleNetCredentials;
+use capital_desktop::{ApiError, Desktop, Host};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_opener::OpenerExt;
+
+/// Where credentials live in Windows' Credential Manager.
+const SERVICE: &str = "Azeroth Capital";
+
+struct TauriHost {
+    app: AppHandle,
+    data: PathBuf,
+    addon: Option<PathBuf>,
+}
+
+fn secret(user: &str) -> Option<String> {
+    keyring::Entry::new(SERVICE, user).ok()?.get_password().ok()
+}
+
+fn set_secret(user: &str, value: &str) -> Result<(), String> {
+    keyring::Entry::new(SERVICE, user).and_then(|e| e.set_password(value)).map_err(|e| e.to_string())
+}
+
+fn delete_secret(user: &str) {
+    if let Ok(e) = keyring::Entry::new(SERVICE, user) {
+        let _ = e.delete_credential();
+    }
+}
+
+impl Host for TauriHost {
+    fn data_dir(&self) -> PathBuf {
+        self.data.clone()
+    }
+
+    fn bundled_addon(&self) -> Option<PathBuf> {
+        self.addon.clone()
+    }
+
+    fn credentials(&self) -> Option<BattleNetCredentials> {
+        let v: serde_json::Value = serde_json::from_str(&secret("battlenet")?).ok()?;
+        Some(BattleNetCredentials { client_id: v.get("id")?.as_str()?.to_string(), client_secret: v.get("secret")?.as_str()?.to_string() })
+    }
+
+    fn save_credentials(&self, c: &BattleNetCredentials) -> Result<(), String> {
+        set_secret("battlenet", &serde_json::json!({ "id": c.client_id, "secret": c.client_secret }).to_string())
+    }
+
+    fn delete_credentials(&self) {
+        delete_secret("battlenet");
+    }
+
+    fn channels(&self) -> Vec<String> {
+        secret("channels").and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    fn save_channels(&self, urls: &[String]) -> Result<(), String> {
+        if urls.is_empty() {
+            delete_secret("channels");
+            return Ok(());
+        }
+        set_secret("channels", &serde_json::to_string(urls).unwrap_or_default())
+    }
+
+    fn notify(&self, title: &str, body: &str) {
+        let _ = self.app.notification().builder().title(title).body(body).show();
+    }
+
+    fn open_url(&self, url: &str) -> Result<(), String> {
+        self.app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+    }
+
+    fn open_path(&self, path: &Path) -> Result<(), String> {
+        self.app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+    }
+
+    fn autostart(&self) -> Option<bool> {
+        self.app.autolaunch().is_enabled().ok()
+    }
+
+    fn set_autostart(&self, on: bool) -> Result<(), String> {
+        let a = self.app.autolaunch();
+        if on { a.enable() } else { a.disable() }.map_err(|e| e.to_string())
+    }
+
+    fn pick_folder(&self, title: &str, start: Option<&Path>) -> Option<PathBuf> {
+        let mut d = self.app.dialog().file().set_title(title);
+        if let Some(s) = start {
+            d = d.set_directory(s);
+        }
+        d.blocking_pick_folder()?.into_path().ok()
+    }
+
+    fn pick_save_file(&self, suggested: &str) -> Option<PathBuf> {
+        let ext = Path::new(suggested).extension().and_then(|e| e.to_str()).unwrap_or("csv").to_string();
+        self.app.dialog().file().set_file_name(suggested).add_filter(ext.to_uppercase(), &[ext.as_str()]).blocking_save_file()?.into_path().ok()
+    }
+
+    fn installer_name(&self) -> Option<&'static str> {
+        cfg!(windows).then_some("AzerothCapital-Windows-Setup.exe")
+    }
+
+    fn run_installer(&self, path: &Path) -> Result<(), String> {
+        std::process::Command::new(path).spawn().map_err(|e| e.to_string())?;
+        self.app.exit(0);
+        Ok(())
+    }
+
+    fn platform(&self) -> &'static str {
+        std::env::consts::OS
+    }
+}
+
+/// A call from the window, made off the main thread (calls may download,
+/// or wait for a dialog).
+#[tauri::command]
+async fn api(state: tauri::State<'_, Arc<Desktop>>, method: String, args: serde_json::Value) -> Result<serde_json::Value, ApiError> {
+    let desktop = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || desktop.call(&method, &args)).await.map_err(|e| ApiError::invalid(e.to_string()))?
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+fn arg_value(args: &[String], name: &str) -> Option<String> {
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let minimized = args.iter().any(|a| a == "--minimized");
+    let demo = args.iter().any(|a| a == "--demo");
+    let page = arg_value(&args, "--page").filter(|p| p.len() <= 20 && p.chars().all(|c| c.is_ascii_lowercase()));
+    let size = arg_value(&args, "--window").and_then(|s| {
+        let (w, h) = s.split_once('x')?;
+        Some((w.parse::<f64>().ok()?.clamp(800.0, 4000.0), h.parse::<f64>().ok()?.clamp(560.0, 3000.0)))
+    });
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![api])
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            // The same folder as the companion's, so its data carries over:
+            // %APPDATA%\AzerothCapital.
+            let data = app.path().data_dir()?.join("AzerothCapital");
+            let addon = app.path().resource_dir().ok().map(|d| d.join("Addon").join("AzerothCapital")).filter(|p| p.join("AzerothCapital.toc").is_file());
+            let host = Arc::new(TauriHost { app: handle.clone(), data, addon });
+            let desktop = Desktop::open(host).map_err(|e| e.message)?;
+            desktop.start(demo);
+            app.manage(Arc::clone(&desktop));
+
+            let url = match &page {
+                Some(p) => format!("index.html?page={p}"),
+                None => "index.html".to_string(),
+            };
+            let (w, h) = size.unwrap_or((1400.0, 880.0));
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::App(url.into()))
+                .title("Azeroth Capital")
+                .inner_size(w, h)
+                .min_inner_size(900.0, 600.0)
+                .center()
+                .visible(!minimized)
+                .build()?;
+
+            // The icon in the notification area: open, refresh, quit.
+            let it = desktop.state().settings.map(|s| s.language == "it").unwrap_or(false);
+            let t = |i: &str, e: &str| if it { i.to_string() } else { e.to_string() };
+            let open = MenuItem::with_id(app, "open", t("Apri Azeroth Capital", "Open Azeroth Capital"), true, None::<&str>)?;
+            let refresh = MenuItem::with_id(app, "refresh", t("Aggiorna i prezzi", "Refresh prices"), true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", t("Esci", "Quit"), true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &refresh, &PredefinedMenuItem::separator(app)?, &quit])?;
+            let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
+            let tray_desktop = Arc::clone(&desktop);
+            TrayIconBuilder::with_id("main")
+                .icon(icon)
+                .tooltip("Azeroth Capital")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(move |app, event| match event.id.as_ref() {
+                    "open" => show_main(app),
+                    "refresh" => {
+                        let d = Arc::clone(&tray_desktop);
+                        std::thread::spawn(move || d.refresh(true));
+                    }
+                    "quit" => {
+                        tray_desktop.stop();
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                        show_main(tray.app_handle());
+                    }
+                })
+                .build(app)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the window keeps the app in the notification area,
+            // where it keeps prices and the addon up to date; Quit ends it.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+                let app = window.app_handle();
+                if let Ok(dir) = app.path().data_dir() {
+                    let flag = dir.join("AzerothCapital").join("tray-hint");
+                    if !flag.exists() {
+                        let _ = std::fs::write(&flag, "1");
+                        let it = app.state::<Arc<Desktop>>().state().settings.map(|s| s.language == "it").unwrap_or(false);
+                        let (title, body) = if it {
+                            ("Azeroth Capital resta attivo", "È nell'area di notifica e tiene aggiornati prezzi e addon. Per uscire: clic destro sull'icona, Esci.")
+                        } else {
+                            ("Azeroth Capital keeps running", "It is in the notification area, keeping prices and the addon up to date. To quit: right-click the icon, Quit.")
+                        };
+                        let _ = app.notification().builder().title(title).body(body).show();
+                    }
+                }
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("Azeroth Capital failed to start");
+}

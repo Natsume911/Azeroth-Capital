@@ -1103,6 +1103,18 @@ export interface AtlasZoneDto {
   instances: AtlasInstanceDto[];
 }
 
+/** The latest release against the running version. */
+export interface UpdateInfo {
+  current: string;
+  latest: string;
+  /** The latest is a later version than the running one. */
+  newer: boolean;
+  /** The release's page (its notes). */
+  page: string;
+  published_at: string | null;
+  files: string[];
+}
+
 /** Every engine call the window may make. */
 export const engine = {
   formatMoney: (copper: number) => call<string>("format_money", { copper: copper }),

@@ -40,5 +40,13 @@ LIB="target/debug/libcapital_ffi.so"
 cargo run --quiet --locked -p capital-ffi --features bindgen --bin uniffi-bindgen -- generate --library "$LIB" --language swift --out-dir "$TMP/bindings"
 test -s "$TMP/bindings/CapitalCore.swift"
 
+echo "==> Contract: the desktop window's engine bridge = the engine"
+python3 scripts/gen-desktop-api.py --check
+
+if command -v npm >/dev/null 2>&1; then
+  echo "==> Desktop window (Windows app): types and build"
+  (cd desktop && npm ci --no-audit --no-fund --silent && npx tsc --noEmit && npx vite build --logLevel warn --outDir "$TMP/desktop-dist")
+fi
+
 echo
 echo "All checks passed."

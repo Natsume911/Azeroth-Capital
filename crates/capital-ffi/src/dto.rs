@@ -2117,3 +2117,24 @@ impl From<&capital_engine::atlas::AtlasZone> for AtlasZoneDto {
         }
     }
 }
+
+// ------------------------------------------------------------- updates
+
+/// The latest release against the running version.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct UpdateInfo {
+    pub current: String,
+    pub latest: String,
+    /// The latest is a later version than the running one.
+    pub newer: bool,
+    /// The release's page (its notes).
+    pub page: String,
+    pub published_at: Option<String>,
+    pub files: Vec<String>,
+}
+
+impl From<engine::updates::UpdateCheck> for UpdateInfo {
+    fn from(u: engine::updates::UpdateCheck) -> Self {
+        UpdateInfo { current: u.current, latest: u.latest, newer: u.newer, page: u.page, published_at: u.published_at, files: u.files }
+    }
+}

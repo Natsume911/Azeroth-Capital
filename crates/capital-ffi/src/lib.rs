@@ -814,6 +814,17 @@ impl AzerothEngine {
         Ok(self.inner.delete_map_point(&id)?)
     }
 
+    /// Whether this repository has a release newer than `current_version`.
+    pub fn check_update(&self, current_version: String) -> Result<UpdateInfo> {
+        Ok(self.inner.check_update(&current_version)?.into())
+    }
+
+    /// Downloads the latest release's file `file_name` into `dest_dir`,
+    /// checked against the release's SHA256SUMS.txt; the path written.
+    pub fn download_update(&self, file_name: String, dest_dir: String) -> Result<String> {
+        Ok(self.inner.download_update(&file_name, Path::new(&dest_dir))?.to_string_lossy().into_owned())
+    }
+
     pub fn import_map_points_json(&self, json: String) -> Result<u32> {
         Ok(self.inner.import_map_points_json(&json, now())?)
     }

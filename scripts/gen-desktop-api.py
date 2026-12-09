@@ -46,6 +46,8 @@ HIDDEN = {
     "maintenance",
     "clear_session",
     "save_settings",
+    "check_update",
+    "download_update",
     # Free functions on paths.
     "detect_wow_install",
     "looks_like_wow_install",

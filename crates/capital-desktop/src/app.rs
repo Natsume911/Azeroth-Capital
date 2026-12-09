@@ -33,6 +33,10 @@ pub trait Host: Send + Sync + 'static {
     fn save_channels(&self, urls: &[String]) -> Result<(), String>;
     fn notify(&self, title: &str, body: &str);
     fn open_url(&self, url: &str) -> Result<(), String>;
+    /// Shows a folder in the system's file manager.
+    fn open_path(&self, _path: &Path) -> Result<(), String> {
+        Err("not available".into())
+    }
     /// Starts with the system (None: not offered here).
     fn autostart(&self) -> Option<bool> {
         None
@@ -47,6 +51,15 @@ pub trait Host: Send + Sync + 'static {
     /// The system's save dialog for a file named `suggested`.
     fn pick_save_file(&self, _suggested: &str) -> Option<PathBuf> {
         None
+    }
+    /// The release file this platform installs from (`None`: no in-app
+    /// updates here).
+    fn installer_name(&self) -> Option<&'static str> {
+        None
+    }
+    /// Starts the downloaded installer and closes the app.
+    fn run_installer(&self, _path: &Path) -> Result<(), String> {
+        Err("not available".into())
     }
     /// The state changed: the window may want to know at once.
     fn changed(&self) {}
@@ -84,8 +97,16 @@ pub struct AppState {
     pub last_refresh: Option<RefreshResult>,
     pub next_refresh_at: Option<i64>,
     pub app_version: String,
+    /// The CI run that built the app, and its commit ("dev" locally).
+    pub build: String,
+    pub commit: Option<String>,
+    /// What the bundled addon's self-test reports as its build.
+    pub addon_build: Option<String>,
     pub platform: String,
     pub autostart: Option<bool>,
+    /// The latest release, when it is newer than this app.
+    pub update: Option<UpdateInfo>,
+    pub updating: bool,
 }
 
 /// Preferences kept beside the database (`desktop.json`).
@@ -165,8 +186,16 @@ impl Desktop {
             last_refresh: None,
             next_refresh_at: None,
             app_version: env!("CARGO_PKG_VERSION").into(),
+            build: option_env!("AC_BUILD").unwrap_or("dev").into(),
+            commit: option_env!("AC_COMMIT").filter(|c| !c.is_empty()).map(str::to_string),
+            addon_build: match (option_env!("AC_BUILD"), option_env!("AC_COMMIT")) {
+                (Some(b), Some(c)) if !c.is_empty() => Some(format!("{b}-{c}")),
+                _ => None,
+            },
             platform: host.platform().into(),
             autostart: host.autostart(),
+            update: None,
+            updating: false,
         };
         let d = Arc::new(Desktop {
             host,
@@ -205,8 +234,14 @@ impl Desktop {
                 me.reload();
                 me.schedule_refresh();
                 me.check_game();
+                // A newer release is looked for a minute after start, then daily.
+                let mut next_update_check = Instant::now() + Duration::from_secs(60);
                 while !me.stop.load(Ordering::Relaxed) {
                     std::thread::sleep(Duration::from_secs(10));
+                    if Instant::now() >= next_update_check {
+                        next_update_check = Instant::now() + Duration::from_secs(24 * 3600);
+                        let _ = me.check_update();
+                    }
                     if me.state().demo {
                         continue;
                     }
@@ -775,6 +810,40 @@ impl Desktop {
         Ok(n)
     }
 
+    // ----------------------------------------------------------- updates
+
+    /// The latest release against this app; remembered when newer.
+    pub fn check_update(&self) -> Result<UpdateInfo, ApiError> {
+        let u = self.engine().check_update(env!("CARGO_PKG_VERSION").to_string())?;
+        let installable = self.host.installer_name().is_some_and(|n| u.files.iter().any(|f| f == n));
+        let show = (u.newer && installable).then(|| u.clone());
+        self.update(|s| s.update = show);
+        Ok(u)
+    }
+
+    /// Downloads the latest installer, checks it against the release's
+    /// fingerprints, starts it and closes the app.
+    pub fn install_update(&self) -> Result<(), ApiError> {
+        let name = self.host.installer_name().ok_or_else(|| ApiError::invalid(self.t("Aggiornamento automatico non disponibile qui.", "Automatic update not available here.")))?;
+        if self.state().updating {
+            return Ok(());
+        }
+        self.update(|s| s.updating = true);
+        self.status(self.t("Scarico l'aggiornamento e ne verifico l'impronta…", "Downloading the update and checking its fingerprint…"));
+        let dir = self.host.data_dir().join("updates");
+        let result = self
+            .engine()
+            .download_update(name.to_string(), dir.to_string_lossy().into_owned())
+            .map_err(ApiError::from)
+            .and_then(|path| self.host.run_installer(Path::new(&path)).map_err(ApiError::invalid));
+        if let Err(e) = &result {
+            self.update(|s| s.updating = false);
+            self.status(self.t("Aggiornamento non riuscito.", "Update failed."));
+            self.fail(e);
+        }
+        result
+    }
+
     // ---------------------------------------------------------- channels
 
     pub fn save_channels(&self, urls: &[String]) -> Result<(), ApiError> {
@@ -890,6 +959,17 @@ impl Desktop {
                     return Err(ApiError::invalid("only https addresses open"));
                 }
                 ok(self.host.open_url(&url).map_err(ApiError::invalid)?)
+            }
+            "check_update" => ok(self.check_update()?),
+            "install_update" => ok(self.install_update()?),
+            "maintenance" => {
+                let removed = self.engine().maintenance()?;
+                self.reload();
+                ok(removed)
+            }
+            "show_data_folder" => {
+                let dir = self.host.data_dir();
+                ok(self.host.open_path(&dir).map_err(ApiError::invalid)?)
             }
             "choose_game_folder" => {
                 // The folder picker opens on the game where it usually is.

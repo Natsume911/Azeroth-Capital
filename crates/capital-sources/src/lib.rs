@@ -22,6 +22,7 @@ pub mod journal;
 pub mod notify;
 pub mod profile;
 pub mod umbral;
+pub mod updates;
 
 use capital_core::auctions::MarketSnapshot;
 use capital_core::item::ItemInfo;
@@ -42,6 +43,12 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     // Notifications the player sets up (webhook URLs stay in the keychain).
     "discord.com",
     "ntfy.sh",
+    // The app's own updates: this repository's latest release, its files,
+    // and the file host GitHub redirects their downloads to.
+    "api.github.com",
+    "github.com",
+    "release-assets.githubusercontent.com",
+    "objects.githubusercontent.com",
 ];
 
 /// User agent sent with every request (Umbral requires naming the tool).
@@ -118,11 +125,17 @@ pub fn check_url(url: &str) -> Result<()> {
         return Err(denied());
     }
     // On the shared file host, only this project's own files.
-    if host == "raw.githubusercontent.com" {
-        let path = &rest[authority.len()..];
-        if !path.starts_with(OWN_FILES) || path.contains("..") || path.contains("//") {
-            return Err(denied());
-        }
+    let path = &rest[authority.len()..];
+    let own = |prefix: &str| path.starts_with(prefix) && !path.contains("..") && !path.contains("//");
+    if host == "raw.githubusercontent.com" && !own(OWN_FILES) {
+        return Err(denied());
+    }
+    // On GitHub, only this repository's releases.
+    if host == "api.github.com" && !own("/repos/Natsume911/Azeroth-Capital/releases") {
+        return Err(denied());
+    }
+    if host == "github.com" && !own("/Natsume911/Azeroth-Capital/releases/download/") {
+        return Err(denied());
     }
     Ok(())
 }
@@ -148,6 +161,12 @@ mod tests {
         assert!(check_url("https://ntfy.sh./").is_err(), "trailing dot");
         assert!(check_url("https://ntfy.sh\\@evil.test/").is_err());
         assert!(check_url("http://ntfy.sh/").is_err(), "HTTPS only");
+        assert!(check_url("https://api.github.com/repos/Natsume911/Azeroth-Capital/releases/latest").is_ok());
+        assert!(check_url("https://api.github.com/repos/someone/else/releases/latest").is_err(), "only this repository");
+        assert!(check_url("https://api.github.com/user").is_err());
+        assert!(check_url("https://github.com/Natsume911/Azeroth-Capital/releases/download/v0.6.0/SHA256SUMS.txt").is_ok());
+        assert!(check_url("https://github.com/Natsume911/Azeroth-Capital/releases/download/../../x").is_err());
+        assert!(check_url("https://github.com/login").is_err());
         assert!(check_url("https://evil.test/?u=https://umbralmarket.com").is_err());
         assert!(check_url("https://raw.githubusercontent.com/Natsume911/Azeroth-Capital/main/crates/capital-engine/data/events.json").is_ok());
         assert!(check_url("https://github.com/").is_err() && check_url("https://gist.githubusercontent.com/").is_err());

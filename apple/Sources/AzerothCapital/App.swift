@@ -72,6 +72,7 @@ struct RootView: View {
             .navigationSplitViewColumnWidth(min: 200, ideal: 224)
         } detail: {
             VStack(spacing: 0) {
+                UpdateBanner()
                 EconomyBanner()
                 RestartBanner()
                 Group {
@@ -217,6 +218,32 @@ struct EconomyBanner: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .background(Color.caution.opacity(0.12))
+            Divider()
+        }
+    }
+}
+
+/// A newer version of the app is out: one click downloads and opens it.
+struct UpdateBanner: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        if let u = model.update {
+            HStack(spacing: 12) {
+                Image(systemName: "arrow.down.circle.fill").foregroundStyle(Color.gold)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L("Disponibile Azeroth Capital \(u.latest) (hai la \(u.current)).", "Azeroth Capital \(u.latest) is available (you have \(u.current)).")).font(.callout.weight(.medium))
+                    Text(L("Si apre l'immagine disco: trascina l'app su Applicazioni. I tuoi dati restano.", "The disk image opens: drag the app onto Applications. Your data stays.")).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if let page = URL(string: u.page) { Link(L("Novità", "What's new"), destination: page).font(.callout) }
+                Button(L("Scarica e apri", "Download and open")) { Task { await model.installUpdate() } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.updating)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Color.gold.opacity(0.10))
             Divider()
         }
     }

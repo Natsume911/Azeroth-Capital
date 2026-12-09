@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The main window: the app's own command only. Files, dialogs, notifications and links are opened by the app on the Rust side, never by the page.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

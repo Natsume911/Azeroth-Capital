@@ -3,7 +3,7 @@
 
 import { useEffect } from "preact/hooks";
 import type { LucideIcon } from "lucide-preact";
-import { ArrowLeftRight, ChartColumn, ChartLine, ChevronLeft, Earth, FlaskConical, Gauge, ListChecks, Map as MapIcon, Package, Repeat, RotateCw, ScrollText, Settings, SquareUser, TriangleExclamationPoint } from "lucide-preact";
+import { ArrowLeftRight, ChartColumn, ChartLine, ChevronLeft, Download, Earth, FlaskConical, Gauge, ListChecks, Map as MapIcon, Package, Repeat, RotateCw, ScrollText, Settings, SquareUser, TriangleExclamationPoint } from "lucide-preact";
 import { call } from "./bridge";
 import { L } from "./i18n";
 import * as Fmt from "./format";
@@ -160,6 +160,26 @@ function Toolbar(p: { page: Page; dashboard?: Dashboard }) {
   );
 }
 
+function UpdateBanner() {
+  const { app } = useStore();
+  const u = app?.update;
+  if (!u?.newer) return null;
+  return (
+    <div class="banner" style={{ background: "color-mix(in srgb, var(--gold) 12%, transparent)" }}>
+      <Download size={18} color="var(--gold)" />
+      <div class="grow">
+        <div class="strong">{L(`Disponibile Azeroth Capital ${u.latest} (hai la ${u.current}).`, `Azeroth Capital ${u.latest} is available (you have ${u.current}).`)}</div>
+        <div class="caption">{L("L'aggiornamento tiene i tuoi dati e porta con sé l'addon aggiornato.", "Updating keeps your data and brings the updated addon along.")}</div>
+      </div>
+      <a onClick={() => void call("app.open_url", { url: u.page })}>{L("Novità", "What's new")}</a>
+      <button class="btn primary" disabled={app?.updating} onClick={() => void act(() => call("app.install_update"))}>
+        {app?.updating ? <Spinner /> : null}
+        {L("Aggiorna ora", "Update now")}
+      </button>
+    </div>
+  );
+}
+
 function Banners() {
   const { app } = useStore();
   if (!app || app.demo) return null;
@@ -277,6 +297,7 @@ export function App() {
       <Sidebar page={nav.page} dashboard={dashboard.data} />
       <div class="main">
         <Toolbar page={nav.page} dashboard={dashboard.data} />
+        <UpdateBanner />
         <Banners />
         <div class="content">
           <View key={nav.page} />
@@ -285,6 +306,7 @@ export function App() {
       </div>
       {app.show_onboarding && <Onboarding />}
       <ErrorDialog />
+      {store.toast && <div class="toast card">{store.toast}</div>}
     </div>
   );
 }

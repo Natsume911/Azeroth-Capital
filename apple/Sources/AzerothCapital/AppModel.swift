@@ -175,6 +175,8 @@ final class AppModel: ObservableObject {
             await reload()
             scheduleTimer()
             scheduleGameWatch()
+            // A newer release, looked for once at launch.
+            await checkUpdate()
         }
     }
 
@@ -348,6 +350,44 @@ final class AppModel: ObservableObject {
     func quietCall<T>(_ work: @escaping (AzerothEngine) throws -> T) async -> T? {
         guard let client else { return nil }
         return try? await client.run(work)
+    }
+
+    // ------------------------------------------------------------- updates
+
+    /// The latest release, when it is newer than this app (Settings, and a
+    /// line on Today).
+    @Published var update: UpdateInfo?
+    @Published var updating = false
+
+    /// Looks for a newer release on GitHub (quietly: no alert when offline).
+    @discardableResult
+    func checkUpdate(quiet: Bool = true) async -> UpdateInfo? {
+        let version = AppInfo.version
+        let found: UpdateInfo?
+        if quiet {
+            found = await quietCall { try $0.checkUpdate(currentVersion: version) }
+        } else {
+            found = await call { try $0.checkUpdate(currentVersion: version) }
+        }
+        update = (found?.newer == true && found?.files.contains(where: { $0.hasSuffix(".dmg") }) == true) ? found : nil
+        return found
+    }
+
+    /// Downloads the new version's disk image, checked against the
+    /// release's fingerprints, and opens it: drag the app onto Applications
+    /// to replace this one (your data stays).
+    func installUpdate() async {
+        guard let u = update, let dmg = u.files.first(where: { $0.hasSuffix(".dmg") }), !updating else { return }
+        updating = true
+        defer { updating = false }
+        status = L("Scarico la versione \(u.latest) e ne verifico l'impronta…", "Downloading version \(u.latest) and checking its fingerprint…")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("AzerothCapitalUpdate", isDirectory: true).path
+        guard let path = await call({ try $0.downloadUpdate(fileName: dmg, destDir: dir) }) else {
+            status = L("Aggiornamento non riuscito.", "Update failed.")
+            return
+        }
+        NSWorkspace.shared.open(URL(fileURLWithPath: path))
+        status = L("Trascina Azeroth Capital su Applicazioni per sostituire questa versione, poi riaprila.", "Drag Azeroth Capital onto Applications to replace this version, then open it again.")
     }
 
     // ---------------------------------------------------------------- maps

@@ -2,7 +2,8 @@ name: Release
 
 # Publish a release (`gh release create v0.4.0 --target main …`) or push a
 # tag like v0.4.0: this builds the macOS app (Apple silicon) and its DMG, the
-# addon zip and the Windows companion, and attaches them to the release (the
+# addon zip, the Windows app with its installer and the Windows companion,
+# and attaches them to the release (the
 # download links of the README and the website point to the latest one).
 # By hand: run it from the Actions tab with the release's tag as input.
 on:
@@ -84,14 +85,26 @@ jobs:
       - name: Rust toolchain
         shell: bash
         run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Windows companion
         shell: bash
         run: scripts/package-windows.sh
+      - name: Windows app and installer
+        shell: bash
+        run: scripts/build-windows-app.sh
+      # The app's own updater checks the installer against this list.
+      - name: Checksums
+        shell: bash
+        run: cd dist && sha256sum AzerothCapital-Windows-Setup.exe AzerothCapital-Windows.zip > SHA256SUMS-windows.txt
       - name: Attach to the release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/release-upload.sh dist/AzerothCapital-Windows.zip
+        run: scripts/release-upload.sh dist/AzerothCapital-Windows-Setup.exe dist/AzerothCapital-Windows.zip dist/SHA256SUMS-windows.txt
       - uses: actions/attest-build-provenance@v2
         with:
-          subject-path: dist/AzerothCapital-Windows.zip
+          subject-path: |
+            dist/AzerothCapital-Windows-Setup.exe
+            dist/AzerothCapital-Windows.zip
