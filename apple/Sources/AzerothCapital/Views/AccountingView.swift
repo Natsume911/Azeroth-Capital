@@ -39,7 +39,10 @@ struct AccountingView: View {
                     MetricTile(title: L("Flusso netto", "Net flow"), value: Fmt.gold(r.netCashFlow), tint: Color.signed(r.netCashFlow))
                     MetricTile(title: L("Tagli d'asta pagati", "Auction cuts paid"), value: Fmt.gold(r.feesPaid))
                     MetricTile(title: L("Profitto realizzato (FIFO)", "Realised profit (FIFO)"), value: Fmt.gold(r.realizedProfit),
-                               detail: L("per oggetto comprato e rivenduto", "per item bought and resold"), tint: Color.signed(r.realizedProfit))
+                               detail: r.unitsWithoutCost > 0
+                                   ? L("\(r.unitsWithoutCost) pezzi venduti senza costo noto", "\(r.unitsWithoutCost) units sold with no known cost")
+                                   : L("acquisti e creazioni al loro costo", "purchases and crafts at their cost"),
+                               tint: Color.signed(r.realizedProfit))
                 }
                 .padding(.horizontal, 10)
             }
@@ -63,8 +66,8 @@ struct AccountingView: View {
                 .width(30)
             }
             .padding(10)
-            Text(L("Le vendite e gli acquisti all'asta arrivano dalle fatture nella posta in gioco (apri la cassetta postale con l'addon attivo). Il profitto per oggetto usa il costo FIFO degli acquisti registrati.",
-                   "Auction sales and purchases come from the invoices in your in-game mailbox (open the mailbox with the addon enabled). Per-item profit uses the FIFO cost of recorded purchases."))
+            Text(L("Le vendite e gli acquisti all'asta arrivano dalle fatture nella posta in gioco (apri la cassetta postale con l'addon attivo). Il profitto per oggetto usa il costo FIFO degli acquisti registrati; un oggetto creato costa i reagenti che ha consumato (l'addon conta le creazioni dalla versione 0.6). Ciò che hai raccolto da te non ha costo.",
+                   "Auction sales and purchases come from the invoices in your in-game mailbox (open the mailbox with the addon enabled). Per-item profit uses the FIFO cost of recorded purchases; a crafted item costs the reagents it used up (the addon counts crafts from version 0.6). What you gathered yourself has no cost."))
                 .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.bottom, 10)
         }
         .sheet(isPresented: $showAdd) { AddEntrySheet { await load() }.environmentObject(model) }
@@ -78,6 +81,7 @@ struct AccountingView: View {
         case "deposit_lost": return L("Deposito perso", "Deposit lost")
         case "vendor_purchase": return L("Acquisto mercante", "Vendor purchase")
         case "vendor_sale": return L("Vendita mercante", "Vendor sale")
+        case "crafted": return L("Creato", "Crafted")
         default: return L("Altro", "Other")
         }
     }

@@ -1007,6 +1007,36 @@ impl Store {
         Ok(n)
     }
 
+    /// As `insert_ledger`, replacing entries that exist: for records that
+    /// grow (a batch of crafts the addon keeps adding to).
+    pub fn upsert_ledger(&mut self, entries: &[LedgerEntry]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        {
+            let mut stmt = tx.prepare_cached(
+                "INSERT OR REPLACE INTO ledger(id, at, character_id, kind, item_id, item_name, quantity, amount, fee, counterparty, note)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            )?;
+            for e in entries {
+                n += stmt.execute(params![
+                    e.id,
+                    e.at,
+                    e.character_id,
+                    e.kind.as_str(),
+                    e.item_id,
+                    e.item_name,
+                    e.quantity as i64,
+                    e.amount,
+                    e.fee,
+                    e.counterparty,
+                    e.note
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
     pub fn ledger(&self, from: Timestamp, to: Timestamp) -> Result<Vec<LedgerEntry>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT id, at, character_id, kind, item_id, item_name, quantity, amount, fee, counterparty, note

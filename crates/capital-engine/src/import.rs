@@ -1,5 +1,6 @@
 //! Importing the addon's SavedVariables.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -217,6 +218,19 @@ impl Engine {
             db.set_setting(ITEM_STATS_KEY, &serde_json::to_string(&cache).unwrap_or_default())?;
         }
         report.ledger_new = db.insert_ledger(&export.ledger)? as u32;
+        // Crafts made in game: reagents used up and units made, so what a
+        // product sells for is counted against what its reagents cost.
+        if !export.produced.is_empty() {
+            let mut by_spell: HashMap<u32, capital_core::recipe::Recipe> = db.recipes()?.into_iter().map(|r| (r.spell_id, r)).collect();
+            by_spell.extend(export.recipes.iter().cloned().map(|r| (r.spell_id, r)));
+            let mut entries = Vec::new();
+            for p in &export.produced {
+                let Some(recipe) = by_spell.get(&p.spell_id) else { continue };
+                let name_of = |id: u32| db.item(id).ok().flatten().map(|i| i.name).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("#{id}"));
+                entries.extend(capital_core::ledger::craft_entries(&p.character_id, p.started_at.min(now), p.at.min(now), recipe, p.crafts, name_of));
+            }
+            db.upsert_ledger(&entries)?;
+        }
         // Item facts from the client, and what merchants sell: an item a
         // merchant always has (unlimited supply, for gold) is a vendor item.
         let mut items = export.items.clone();

@@ -17,7 +17,26 @@ local SLICE = 1500   -- listings read per frame
 local LEVELS = 5     -- cheapest price levels kept per item
 local CHEAPEST = 0.15 -- share of the cheapest units the market value is made of
 
+local STALL = 60     -- seconds with no answer and no slice read: the scan is given up
+
 local function now() return ns.Now() end
+
+-- A scan that hears nothing for a minute (no answer from the server, or a
+-- read that broke half-way) is given up, so the next one can start.
+function S.Watchdog()
+	if S.running and now() - (S.progressAt or 0) > STALL then
+		S.running, S.acc, S.auctions = false, nil, nil
+		S.status = ns.T("La scansione si è fermata: il server non ha risposto. Riprova tra qualche minuto.", "The scan stalled: the server did not answer. Try again in a few minutes.")
+		if ns.Print then ns.Print(S.status) end
+		return true
+	end
+	return false
+end
+
+local function watch()
+	S.progressAt = now()
+	if C_Timer and C_Timer.After then C_Timer.After(STALL + 1, function() ns.Safe(S.Watchdog) end) end
+end
 
 function S.Last()
 	local s = ns.db and ns.db.scan
@@ -51,6 +70,7 @@ function S.Start()
 		S.status = ns.T("Apri la casa d'aste per la scansione.", "Open the auction house to scan.")
 		return false
 	end
+	S.Watchdog()
 	if S.running then
 		S.status = ns.T("Scansione in corso…", "Scanning…")
 		return false
@@ -61,6 +81,7 @@ function S.Start()
 		return false
 	end
 	S.running, S.requested, S.market = true, now(), S.Market()
+	watch()
 	C_AuctionHouse.ReplicateItems()
 	S.status = ns.T("Scansione richiesta: il server risponde in pochi secondi…", "Scan requested: the server answers in a few seconds…")
 	if ns.Print then ns.Print(S.status) end
@@ -128,6 +149,7 @@ local function readSlice()
 		end
 	end
 	S.index = last + 1
+	S.progressAt = now()
 	S.status = string.format(ns.T("Leggo le inserzioni: %d di %d…", "Reading the listings: %d of %d…"), S.index, S.total)
 	if S.index >= S.total then
 		finish()
@@ -140,6 +162,7 @@ end
 
 -- The server's answer: the listings are ready to read.
 function S.OnReplicate()
+	S.Watchdog()
 	if S.acc then return end
 	-- Another addon's scan (Auctionator, the game's own) is read too, when
 	-- ours would be allowed: the same listings, for free.
@@ -149,6 +172,7 @@ function S.OnReplicate()
 	end
 	S.total = C_AuctionHouse.GetNumReplicateItems() or 0
 	S.index, S.read, S.acc, S.auctions = 0, 0, {}, {}
+	watch()
 	if S.total == 0 then
 		S.running, S.acc = false, nil
 		S.status = ns.T("La casa d'aste non ha risposto: riprova tra qualche minuto.", "The auction house did not answer: try again in a few minutes.")

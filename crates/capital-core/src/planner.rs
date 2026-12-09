@@ -142,9 +142,10 @@ pub struct ProductionPlan {
 pub const MAX_LISTED_DAYS: f64 = 7.0;
 
 /// The days of sales a batch aims at, at the player's share of the market:
-/// one long auction (48 h), so the batch can sell before its listings
-/// expire. The planner and the stock advice use the same rule.
-pub const SELL_WINDOW_DAYS: f64 = 2.0;
+/// one long auction (24 h on this client, `FeeSchedule`'s long duration),
+/// so the batch can sell before its listings expire and nothing waits for
+/// a second deposit. The planner and the stock advice use the same rule.
+pub const SELL_WINDOW_DAYS: f64 = 1.0;
 
 /// Builds a plan from the evaluations produced by
 /// [`crate::crafting::evaluate_all`]. Recipes whose batch would earn crumbs
@@ -422,13 +423,21 @@ mod tests {
     }
 
     #[test]
+    fn a_batch_aims_at_one_long_auction() {
+        // The window must not outlast the listing it is sold through.
+        let long = crate::fees::FeeSchedule::FACTION.hours(crate::fees::AuctionDuration::Long) as f64;
+        assert_eq!(SELL_WINDOW_DAYS * 24.0, long);
+        assert_eq!(crate::fees::FeeSchedule::NEUTRAL.hours(crate::fees::AuctionDuration::Long) as f64, long);
+    }
+
+    #[test]
     fn respects_demand_cap() {
-        // 400 sold/day × 10 % × 2 days = 80 crafts at most, capped at 50
-        // a recipe.
+        // 400 sold/day × 10 % × 1 day (one long auction) = 40 crafts; over
+        // two days 80, capped at 50 a recipe.
         let p = run(10_000_000, &[], |_| {});
-        assert_eq!(p.crafts[0].crafts, 50);
-        let p = run(10_000_000, &[], |p| p.horizon_days = 1.0);
         assert_eq!(p.crafts[0].crafts, 40);
+        let p = run(10_000_000, &[], |p| p.horizon_days = 2.0);
+        assert_eq!(p.crafts[0].crafts, 50);
         let p = run(10_000_000, &[], |p| {
             p.max_crafts_per_recipe = 5;
             p.min_batch_profit = 0;

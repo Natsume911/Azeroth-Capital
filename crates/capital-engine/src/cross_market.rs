@@ -396,6 +396,10 @@ fn opportunity_view(settings: &Settings, o: &Opportunity) -> OpportunityView {
         coins(o.max_investment)
     ));
     match o.class {
+        Class::Speculative if o.stale => lines.push(t(
+            "Speculativa: i prezzi di una delle due case hanno più di 6 ore. Il confronto resta, ma non è un'operazione da fare finché non si aggiornano.",
+            "Speculative: one of the two houses has prices over 6 hours old. The comparison stays, but it is no trade to make until they are refreshed.",
+        )),
         Class::Speculative if o.sales == SalesSource::Scaled => lines.push(t(
             "Speculativa: a Blackwater nessuno è stato visto comprare (le vendite lì sono una nostra stima dalla media regionale). Il prezzo in vendita è quello che chiedono i venditori, non quello che pagano i compratori.",
             "Speculative: nobody has been seen buying at Blackwater (sales there are our estimate from the region's average). The price listed is what sellers ask, not what buyers pay.",

@@ -463,6 +463,25 @@ do
 	AzerothCapitalAppData, AzerothCapitalDB.schematics, AzerothCapitalDB.merchants = saved, schematics, merchants
 end
 
+-- ------------------------------------------------- crafts for the books
+do
+	AzerothCapitalDB.produced = nil
+	AzerothCapitalDB.schematics[5556] = { name = "Book Tonic", prof = "Alchemy", out = 2455, min = 1, max = 1, r = { { 2447, 2 } } }
+	local start = mock.now
+	mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-1", 5556)
+	mock.now = mock.now + 3
+	mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-2", 5556)
+	mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-3", 999999) -- a mount, a buff: no recipe
+	mock.fire("UNIT_SPELLCAST_SUCCEEDED", "party1", "cast-4", 5556) -- someone else
+	local log = AzerothCapitalDB.produced or {}
+	check(#log == 1 and log[1].n == 2 and log[1].s == 5556, "two crafts of one recipe a moment apart are one batch")
+	check(log[1].t == start and log[1].at == start + 3, "the batch keeps when it began")
+	mock.now = mock.now + 300
+	mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-5", 5556)
+	check(#AzerothCapitalDB.produced == 2, "a craft minutes later is a new batch")
+	AzerothCapitalDB.schematics[5556], AzerothCapitalDB.produced = nil, nil
+end
+
 check(#ns.MissingFiles() == 0, "every file loaded")
 check(#(AzerothCapitalDB.errors or {}) == 0, "no errors recorded: " .. tostring((AzerothCapitalDB.errors or {})[1] and AzerothCapitalDB.errors[1].e))
 check(#mock.violations == 0, "restricted calls only in clicks: " .. table.concat(mock.violations, "; "))

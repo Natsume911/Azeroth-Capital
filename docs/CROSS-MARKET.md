@@ -27,6 +27,8 @@ This page says how every figure is worked out. The code is in
   a score of 0, and never enter the plan of your gold. With no character
   imported, every house is looked at as reachable.
 - Prices older than two days are not compared: the house is named as missing.
+  Prices older than six hours are compared, but a trade that rests on them
+  is speculative and never enters the plan of your gold.
 
 Cross-faction mail and trade are taken as not existing on Forever, as in the
 original game; Blackwater is the only bridge. This rests on the game's own

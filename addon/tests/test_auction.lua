@@ -848,6 +848,15 @@ do
 	mock.fire("AUCTION_HOUSE_SHOW")
 	check(mock.replicateRequests == asked + 1, "not again within 15 minutes")
 	mock.fire("AUCTION_HOUSE_CLOSED")
+	-- A server that never answers: the scan is given up after a minute.
+	S.running, S.acc, S.progressAt = true, nil, mock.now
+	check(not S.Watchdog() and S.running, "within a minute it waits")
+	mock.now = mock.now + 61
+	check(S.Watchdog() and not S.running and S.status:find("fermata", 1, true) ~= nil, "a scan with no answer for a minute is given up")
+	-- A read that broke half-way is given up too: the next answer is read.
+	S.running, S.acc, S.progressAt = true, {}, mock.now - 120
+	S.Watchdog()
+	check(S.acc == nil and not S.running, "a broken read does not block the next scan")
 	AzerothCapitalAppData = saved
 end
 

@@ -23,6 +23,12 @@ pub enum EntryKind {
     VendorSale,
     /// Anything else the player records.
     Manual,
+    /// Units made by a craft (no money moves). `note` names the batch the
+    /// reagents of the same craft carry: their cost becomes this lot's.
+    Crafted,
+    /// Reagents a craft used up (no money moves), with the same `note` as
+    /// the batch's `Crafted` entry.
+    Consumed,
 }
 
 impl EntryKind {
@@ -34,6 +40,8 @@ impl EntryKind {
             EntryKind::VendorPurchase => "vendor_purchase",
             EntryKind::VendorSale => "vendor_sale",
             EntryKind::Manual => "manual",
+            EntryKind::Crafted => "crafted",
+            EntryKind::Consumed => "consumed",
         }
     }
 
@@ -45,6 +53,8 @@ impl EntryKind {
             "vendor_purchase" => EntryKind::VendorPurchase,
             "vendor_sale" => EntryKind::VendorSale,
             "manual" => EntryKind::Manual,
+            "crafted" => EntryKind::Crafted,
+            "consumed" => EntryKind::Consumed,
             _ => return None,
         })
     }
@@ -88,6 +98,45 @@ pub fn invoice_id_from_key(character_id: &str, key: &str) -> String {
     format!("inv-{:016x}", fnv1a(format!("{character_id}|{key}").as_bytes()))
 }
 
+/// The ledger entries of a batch of crafts: each reagent used up
+/// (`Consumed`) and the units made (`Crafted`, the average yield), under one
+/// batch name so the product takes the reagents' cost. Ids depend on the
+/// character, the recipe and when the batch began: a batch that grows
+/// replaces its own entries.
+pub fn craft_entries(
+    character_id: &str,
+    started_at: Timestamp,
+    at: Timestamp,
+    recipe: &crate::recipe::Recipe,
+    crafts: u32,
+    name_of: impl Fn(ItemId) -> String,
+) -> Vec<LedgerEntry> {
+    let batch = format!("craft-{:016x}", fnv1a(format!("{character_id}|{}|{started_at}", recipe.spell_id).as_bytes()));
+    let crafts = u64::from(crafts);
+    let entry = |suffix: String, kind: EntryKind, item: ItemId, quantity: u64| LedgerEntry {
+        id: format!("{batch}-{suffix}"),
+        at,
+        character_id: character_id.to_string(),
+        kind,
+        item_id: Some(item),
+        item_name: name_of(item),
+        quantity,
+        amount: 0,
+        fee: 0,
+        counterparty: None,
+        note: Some(format!("batch:{batch}")),
+    };
+    let mut out: Vec<LedgerEntry> = recipe
+        .reagents
+        .iter()
+        .enumerate()
+        .map(|(i, r)| entry(format!("a{i:02}"), EntryKind::Consumed, r.item_id, crafts * u64::from(r.quantity)))
+        .collect();
+    let made = ((f64::from(recipe.yield_min) + f64::from(recipe.yield_max.max(recipe.yield_min))) / 2.0 * crafts as f64).round() as u64;
+    out.push(entry("z".into(), EntryKind::Crafted, recipe.product_id, made.max(crafts * u64::from(recipe.yield_min.max(1)))));
+    out
+}
+
 fn fnv1a(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in bytes {
@@ -105,9 +154,19 @@ pub struct ItemPnl {
     pub units_sold: u64,
     pub spent: Copper,
     pub revenue: Copper,
-    /// Revenue minus FIFO cost of the units sold. Sales of units with no
-    /// recorded purchase (farmed or crafted) have zero cost basis.
+    /// Revenue minus FIFO cost of the units sold. A crafted unit costs what
+    /// its craft's reagents cost (their own FIFO lots); units with no
+    /// recorded purchase or craft (farmed, looted, made before the addon
+    /// counted crafts) have zero cost basis and are counted in
+    /// `units_without_cost`.
     pub realized: Copper,
+    /// Units made by crafts in the period.
+    #[serde(default)]
+    pub units_crafted: u64,
+    /// Units sold in the period that no purchase or craft accounts for:
+    /// their profit is the whole revenue.
+    #[serde(default)]
+    pub units_without_cost: u64,
     /// Units bought and not yet sold.
     pub open_units: u64,
     pub open_cost: Copper,
@@ -136,6 +195,27 @@ pub fn pnl(entries: &[LedgerEntry], from: Timestamp, to: Timestamp) -> PnlReport
     let mut report = PnlReport { from, to, ..Default::default() };
     let mut lots: HashMap<String, VecDeque<(u64, f64)>> = HashMap::new(); // (units, unit cost)
     let mut items: BTreeMap<String, ItemPnl> = BTreeMap::new();
+    // Cost of the reagents of each craft batch, until its product is entered.
+    let mut batches: HashMap<String, f64> = HashMap::new();
+    // Takes `units` from the oldest lots of `key`: their cost, and the units
+    // no lot covered.
+    fn take(lots: &mut HashMap<String, VecDeque<(u64, f64)>>, key: &str, units: u64) -> (f64, u64) {
+        let mut remaining = units;
+        let mut basis = 0.0;
+        if let Some(queue) = lots.get_mut(key) {
+            while remaining > 0 {
+                let Some(front) = queue.front_mut() else { break };
+                let take = remaining.min(front.0);
+                basis += take as f64 * front.1;
+                front.0 -= take;
+                remaining -= take;
+                if front.0 == 0 {
+                    queue.pop_front();
+                }
+            }
+        }
+        (basis, remaining)
+    }
 
     for e in sorted {
         let key = e.item_id.map(|i| format!("#{i}")).unwrap_or_else(|| e.item_name.to_lowercase());
@@ -166,23 +246,25 @@ pub fn pnl(entries: &[LedgerEntry], from: Timestamp, to: Timestamp) -> PnlReport
                 }
             }
             EntryKind::Sale | EntryKind::VendorSale if e.quantity > 0 => {
-                let mut remaining = e.quantity;
-                let mut basis = 0.0;
-                let queue = lots.entry(key).or_default();
-                while remaining > 0 {
-                    let Some(front) = queue.front_mut() else { break };
-                    let take = remaining.min(front.0);
-                    basis += take as f64 * front.1;
-                    front.0 -= take;
-                    remaining -= take;
-                    if front.0 == 0 {
-                        queue.pop_front();
-                    }
-                }
+                let (basis, uncovered) = take(&mut lots, &key, e.quantity);
                 if in_period {
                     slot.units_sold += e.quantity;
+                    slot.units_without_cost += uncovered;
                     slot.revenue += e.amount.max(0);
                     slot.realized += e.amount.max(0) - basis.round() as Copper;
+                }
+            }
+            // A craft's reagents leave their lots; what they cost goes to
+            // the batch's product. Reagents of your own (no lot) cost nothing.
+            EntryKind::Consumed if e.quantity > 0 => {
+                let (basis, _) = take(&mut lots, &key, e.quantity);
+                *batches.entry(e.note.clone().unwrap_or_default()).or_default() += basis;
+            }
+            EntryKind::Crafted if e.quantity > 0 => {
+                let cost = batches.remove(&e.note.clone().unwrap_or_default()).unwrap_or(0.0);
+                lots.entry(key).or_default().push_back((e.quantity, cost / e.quantity as f64));
+                if in_period {
+                    slot.units_crafted += e.quantity;
                 }
             }
             _ => {}
@@ -199,7 +281,7 @@ pub fn pnl(entries: &[LedgerEntry], from: Timestamp, to: Timestamp) -> PnlReport
     report.realized_profit = items.values().map(|i| i.realized).sum::<Copper>() - report.deposits_lost;
     report.items = items
         .into_values()
-        .filter(|i| i.units_bought > 0 || i.units_sold > 0 || i.open_units > 0)
+        .filter(|i| i.units_bought > 0 || i.units_sold > 0 || i.open_units > 0 || i.units_crafted > 0)
         .collect();
     report.items.sort_by_key(|i| std::cmp::Reverse(i.realized));
     report
@@ -223,6 +305,60 @@ mod tests {
             counterparty: None,
             note: None,
         }
+    }
+
+    fn item(at: Timestamp, kind: EntryKind, id: u32, name: &str, qty: u64, amount: Copper, batch: Option<&str>) -> LedgerEntry {
+        LedgerEntry {
+            id: format!("{at}-{}-{id}", kind.as_str()),
+            at,
+            character_id: "c".into(),
+            kind,
+            item_id: Some(id),
+            item_name: name.into(),
+            quantity: qty,
+            amount,
+            fee: 0,
+            counterparty: None,
+            note: batch.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn a_crafted_product_carries_the_cost_of_its_reagents() {
+        // 10 herbs bought for 70 g, crafted into 5 potions sold for 95 g net:
+        // 25 g of profit, not 95.
+        let entries = vec![
+            item(100, EntryKind::Purchase, 1, "Herb", 10, -700_000, None),
+            item(200, EntryKind::Consumed, 1, "Herb", 10, 0, Some("batch:a")),
+            item(200, EntryKind::Crafted, 2, "Potion", 5, 0, Some("batch:a")),
+            item(300, EntryKind::Sale, 2, "Potion", 5, 950_000, None),
+        ];
+        let r = pnl(&entries, 0, 1_000);
+        let potion = r.items.iter().find(|i| i.item_id == Some(2)).unwrap();
+        assert_eq!(potion.realized, 250_000);
+        assert_eq!(potion.units_crafted, 5);
+        assert_eq!(potion.units_without_cost, 0);
+        let herb = r.items.iter().find(|i| i.item_id == Some(1)).unwrap();
+        assert_eq!((herb.open_units, herb.open_cost), (0, 0), "the herbs went into the potions");
+        assert_eq!(r.realized_profit, 250_000);
+        // Cash flows are untouched by crafts.
+        assert_eq!((r.income, r.expenses), (950_000, 700_000));
+    }
+
+    #[test]
+    fn reagents_of_your_own_cost_nothing_and_unexplained_sales_are_counted() {
+        // 4 herbs bought, 6 gathered: the craft costs only the 4 bought.
+        let entries = vec![
+            item(100, EntryKind::Purchase, 1, "Herb", 4, -400_000, None),
+            item(200, EntryKind::Consumed, 1, "Herb", 10, 0, Some("batch:b")),
+            item(200, EntryKind::Crafted, 2, "Potion", 5, 0, Some("batch:b")),
+            item(300, EntryKind::Sale, 2, "Potion", 7, 1_400_000, None),
+        ];
+        let r = pnl(&entries, 0, 1_000);
+        let potion = r.items.iter().find(|i| i.item_id == Some(2)).unwrap();
+        // 5 potions at 400 000 together; 2 more sold with no known cost.
+        assert_eq!(potion.realized, 1_000_000);
+        assert_eq!(potion.units_without_cost, 2);
     }
 
     #[test]

@@ -3,6 +3,14 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## 0.6.0 (in progress)
+
+### Fixed
+- **The plan no longer makes two days of sales at a time.** It sized each batch on two days of the product's sales, as if a long auction lasted 48 hours; on this client it lasts 24. A batch now aims at one long auction, so it can sell before its listings expire instead of waiting for a second deposit. The stock advice follows the same rule.
+- **Profit on what you craft counts what its reagents cost.** A potion sold was counted at no cost, so the realised profit was the whole revenue even when the herbs had been bought. The addon now notes every craft you make, whatever window starts it, and the app moves the cost of the reagents used up to what they made: herbs bought for 70 g crafted into potions sold for 95 g are 25 g of profit, not 95. Reagents you gathered yourself cost nothing. Units sold that no purchase or craft accounts for are counted and said on the Accounting page.
+- **Trades between houses only on fresh prices.** Prices up to two days old were compared and could still become a trade to make. A trade that rests on prices over six hours old is now speculative, says why, and never enters the plan of your gold; the comparison stays.
+- **A full scan that hears nothing is given up after a minute.** If the server never answered, or a read broke half-way, the scan stayed "in progress" until the auction house was closed. Now it stops by itself, says so, and the next scan can start.
+
 ## 0.5.2
 
 ### Security

@@ -439,6 +439,11 @@ pub struct ItemProfit {
     pub realized: i64,
     pub open_units: u64,
     pub open_cost: i64,
+    /// Units made by crafts in the period (their cost is their reagents').
+    pub units_crafted: u64,
+    /// Units sold that no purchase or craft accounts for (gathered, looted,
+    /// crafted before the addon counted crafts): counted at no cost.
+    pub units_without_cost: u64,
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
@@ -451,6 +456,8 @@ pub struct ProfitAndLoss {
     pub fees_paid: i64,
     pub deposits_lost: i64,
     pub realized_profit: i64,
+    /// Units sold with no known cost, over every item.
+    pub units_without_cost: u64,
     pub items: Vec<ItemProfit>,
 }
 
@@ -1113,6 +1120,8 @@ impl From<&ItemPnl> for ItemProfit {
             realized: i.realized,
             open_units: i.open_units,
             open_cost: i.open_cost,
+            units_crafted: i.units_crafted,
+            units_without_cost: i.units_without_cost,
         }
     }
 }
@@ -1128,6 +1137,7 @@ impl From<&PnlReport> for ProfitAndLoss {
             fees_paid: r.fees_paid,
             deposits_lost: r.deposits_lost,
             realized_profit: r.realized_profit,
+            units_without_cost: r.items.iter().map(|i| i.units_without_cost).sum(),
             items: r.items.iter().map(ItemProfit::from).collect(),
         }
     }

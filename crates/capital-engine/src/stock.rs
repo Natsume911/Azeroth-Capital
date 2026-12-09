@@ -282,6 +282,12 @@ mod tests {
         }];
         alt.money_log.clear();
         e.db().upsert_character(&alt).unwrap();
+        // The crafter holds none of it herself: whatever she crafts, the
+        // herbs must reach her first.
+        for mut c in e.characters().unwrap().into_iter().filter(|c| c.id != "Player-alt") {
+            c.holdings.retain(|h| h.item_id != 900_002);
+            e.db().upsert_character(&c).unwrap();
+        }
 
         let advice = e.stock_advice(&market, now).unwrap();
         assert!(!advice.is_empty());
@@ -294,17 +300,18 @@ mod tests {
         if let Some(c) = &sunthistle.craft {
             assert_eq!(c.crafter, "Liraen (demo)", "only she knows the recipes");
             assert!(c.gain_per_craft > 0 && c.crafts > 0 && c.total_gain == c.gain_per_craft * c.crafts as i64);
-            assert!(c.ship_to_crafter, "most of it is in the alt's bank");
+            assert!(c.ship_to_crafter, "it is all in the alt's bank");
         }
         let essence = advice.iter().find(|a| a.item_id == 900_010).unwrap();
         assert_ne!(essence.action, "craft", "a few coppers of gain are not advised");
         // Crafts advised only when they beat selling the materials, and only
-        // as many as the user's share of two days of the product's sales.
+        // as many as the user's share of one long auction of the product's
+        // sales.
         for a in advice.iter().filter(|a| a.action == "craft") {
             let c = a.craft.as_ref().unwrap();
             assert!(c.gain_per_craft > 0);
             assert!(c.product_sold_per_day > 0.0, "no advice without sales data");
-            assert!(c.crafts as f64 <= (c.product_sold_per_day * 2.0 * 0.10).max(1.0), "{} crafts for {}/day", c.crafts, c.product_sold_per_day);
+            assert!(c.crafts as f64 <= (c.product_sold_per_day * CRAFT_DAYS * 0.10).max(1.0), "{} crafts for {}/day", c.crafts, c.product_sold_per_day);
         }
         // A sale is advised only where the market is seen buying, within two
         // weeks of its pace counting what is already listed.

@@ -719,7 +719,9 @@ impl AzerothEngine {
     }
 
     pub fn ledger_entries(&self, from: i64, to: i64) -> Result<Vec<LedgerLine>> {
-        Ok(self.inner.ledger_entries(from, to)?.iter().map(LedgerLine::from).collect())
+        // Reagents a craft used up are bookkeeping, not movements: the
+        // craft's own line says what was made.
+        Ok(self.inner.ledger_entries(from, to)?.iter().filter(|e| e.kind != EntryKind::Consumed).map(LedgerLine::from).collect())
     }
 
     /// `kind`: `sale`, `purchase`, `deposit_lost`, `vendor_purchase`,

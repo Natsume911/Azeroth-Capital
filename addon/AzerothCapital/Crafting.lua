@@ -60,6 +60,35 @@ local function record(spell)
 	end
 end
 
+-- Every craft made, whatever window started it, for the app's accounting:
+-- the reagents a craft used carry their cost over to what it made, so a
+-- potion sold is counted against the herbs bought for it. One entry per
+-- batch (`t` = when it began, never changed, so the app updates the same
+-- entry as the batch grows); kept three weeks.
+local PRODUCED_MAX, PRODUCED_DAYS = 1000, 21
+function C.Produced(spell)
+	local db = ns.db
+	if not (db and spell and type(db.schematics) == "table" and db.schematics[spell]) then return end
+	if type(db.produced) ~= "table" then db.produced = {} end
+	local log, now = db.produced, ns.Now()
+	local guid = UnitGUID and UnitGUID("player")
+	local last = log[#log]
+	if type(last) == "table" and last.s == spell and last.c == guid and now - (tonumber(last.at) or 0) < 120 then
+		last.n, last.at = (tonumber(last.n) or 0) + 1, now
+		return
+	end
+	log[#log + 1] = { t = now, at = now, c = guid, s = spell, n = 1 }
+	local oldest = now - PRODUCED_DAYS * 86400
+	if #log > PRODUCED_MAX or (tonumber(log[1].at) or 0) < oldest then
+		local keep = {}
+		for _, e in ipairs(log) do
+			if type(e) == "table" and (tonumber(e.at) or 0) >= oldest then keep[#keep + 1] = e end
+		end
+		while #keep > PRODUCED_MAX do table.remove(keep, 1) end
+		db.produced = keep
+	end
+end
+
 local ROWS = 8
 
 -- Reagents in the bags for one craft of `spell`, from the schematic the
@@ -788,6 +817,9 @@ local function castEnded(_, unit, _, spellID)
 		refresh()
 	end
 end
+ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
+	if unit == "player" then C.Produced(spellID) end
+end)
 ns.On("UNIT_SPELLCAST_INTERRUPTED", castEnded)
 ns.On("UNIT_SPELLCAST_FAILED", castEnded)
 ns.On("TRADE_SKILL_CLOSE", function() C.pending, C.open = nil, false if C.frame then C.frame:Hide() end end)

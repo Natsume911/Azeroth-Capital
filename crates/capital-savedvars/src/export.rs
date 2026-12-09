@@ -79,7 +79,22 @@ pub struct AddonExport {
     /// Trainers, merchants, auction houses, banks and mailboxes the
     /// characters used, where they stand.
     pub places: Vec<capital_core::routes::NotedPlace>,
+    /// Crafts made in game (any window), batch by batch, for the accounting.
+    pub produced: Vec<Production>,
     pub warnings: Vec<String>,
+}
+
+/// A batch of crafts of one recipe by one character, as the addon logged it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Production {
+    pub character_id: String,
+    /// When the batch began: the same for the whole batch, so a batch that
+    /// grows keeps its identity.
+    pub started_at: Timestamp,
+    /// The last craft of the batch.
+    pub at: Timestamp,
+    pub spell_id: u32,
+    pub crafts: u32,
 }
 
 /// A full auction house scan made in game: per item, the lowest unit price,
@@ -285,6 +300,23 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
             };
             if let Some(r) = spell.and_then(|id| schematic(id, t)) {
                 out.recipes.push(r);
+            }
+        }
+    }
+
+    // produced = { { t = start, at = last, c = guid, s = spell, n = crafts }, … }
+    if let Some(list) = db.get("produced").and_then(LuaValue::as_table) {
+        for value in list.entries.values().take(2_000) {
+            let Some(e) = value.as_table() else { continue };
+            let (Some(spell), Some(guid)) = (int(e, "s").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0), string(e, "c")) else { continue };
+            if !valid_guid(&guid) {
+                continue;
+            }
+            let at = int(e, "at").unwrap_or(0);
+            let started_at = int(e, "t").filter(|t| *t > 0 && *t <= at).unwrap_or(at);
+            let crafts = int(e, "n").and_then(|v| u32::try_from(v).ok()).filter(|n| (1..=10_000).contains(n));
+            if let (true, Some(crafts)) = (at > 0, crafts) {
+                out.produced.push(Production { character_id: guid, started_at, at, spell_id: spell, crafts });
             }
         }
     }
@@ -1059,6 +1091,23 @@ mod tests {
         assert!(!c.name.chars().any(char::is_control), "no terminal escapes: {:?}", c.name);
         assert!(c.name.chars().count() <= 2 * MAX_TEXT + 1, "names are bounded");
         assert!(e.ledger.len() <= MAX_LIST, "lists are bounded: {}", e.ledger.len());
+    }
+
+    #[test]
+    fn crafts_made_in_game_are_read_batch_by_batch() {
+        let text = r#"AzerothCapitalDB = { schema = 2, characters = {},
+            produced = {
+                { t = 1765000000, at = 1765000090, c = "Player-1-0A", s = 3170, n = 4 },
+                { at = 1765000200, c = "Player-1-0A", s = 3171, n = 1 },
+                { t = 1765000000, at = 1765000090, c = "bad guid; DROP", s = 3170, n = 4 },
+                { t = 1765000000, at = 1765000090, c = "Player-1-0A", s = 3170, n = 0 },
+                { t = 1765000000, c = "Player-1-0A", s = 3170, n = 2 },
+            },
+        }"#;
+        let e = decode_file(text).unwrap();
+        assert_eq!(e.produced.len(), 2, "odd characters, empty batches and undated ones are left out");
+        assert_eq!((e.produced[0].started_at, e.produced[0].at, e.produced[0].spell_id, e.produced[0].crafts), (1_765_000_000, 1_765_000_090, 3170, 4));
+        assert_eq!(e.produced[1].started_at, 1_765_000_200, "a batch without a start began at its craft");
     }
 
     #[test]

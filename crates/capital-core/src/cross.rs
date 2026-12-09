@@ -51,6 +51,10 @@ pub const CHEAP_SHARE: f64 = 0.15;
 pub const BUY_SIZES: [u64; 4] = [1, 10, 50, 200];
 /// A destination price this many times its own month's median is a spike.
 pub const SPIKE: f64 = 2.0;
+/// Prices older than this are compared, never acted on: a trade that rests
+/// on them is speculative and stays out of the plan of your gold, since the
+/// book has had hours to move (an hourly feed is at most an hour or two old).
+pub const EXECUTABLE_AGE_SECS: i64 = 6 * 3_600;
 /// Sales a day under which an item's listings are asking prices, not goods
 /// that trade (once a week).
 const DORMANT_SOLD_PER_DAY: f64 = 1.0 / 7.0;
@@ -183,6 +187,9 @@ impl Weights {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HouseItem {
     pub house: House,
+    /// Age of this house's prices.
+    #[serde(default)]
+    pub age_secs: i64,
     pub min: Copper,
     pub market: Copper,
     pub median: Copper,
@@ -311,6 +318,9 @@ pub struct Opportunity {
     pub sales: SalesSource,
     /// The destination's price today over its own month's median.
     pub spike: Option<f64>,
+    /// One of its two houses has prices older than `EXECUTABLE_AGE_SECS`.
+    #[serde(default)]
+    pub stale: bool,
     pub score: u8,
     pub reasons: Vec<Reason>,
 }
@@ -610,6 +620,7 @@ impl<'a> Markets<'a> {
         let mine = sold.map(|s| s * self.params.share).filter(|s| *s > 0.0);
         Some(HouseItem {
             house: h.house,
+            age_secs: h.age_secs,
             min: q.min_buyout,
             market: q.market_value,
             median: q.median,
@@ -702,7 +713,8 @@ impl<'a> Markets<'a> {
         let roi = f.total_profit as f64 / capital.max(1) as f64;
         let days_to_sell = f.quantity as f64 / (sold * self.params.share);
         let (reasons, raw) = self.score(f.total_profit as f64 / f.total_cost as f64, roi, days_to_sell, &it, it.confidence);
-        let class = if it.confidence < 50 || it.outlier || it.sales == SalesSource::Scaled {
+        let stale = it.age_secs > EXECUTABLE_AGE_SECS;
+        let class = if stale || it.confidence < 50 || it.outlier || it.sales == SalesSource::Scaled {
             Class::Speculative
         } else if days_to_sell > 14.0 {
             Class::CapitalTrap
@@ -742,6 +754,7 @@ impl<'a> Markets<'a> {
             confidence: it.confidence,
             sales: it.sales,
             spike: it.against_history,
+            stale,
             score: raw.round() as u8,
             reasons,
         })
@@ -826,9 +839,10 @@ impl<'a> Markets<'a> {
             Access::None => 0.0,
         }
         .round() as u8;
+        let stale = dest.age_secs > EXECUTABLE_AGE_SECS || source.age_secs > EXECUTABLE_AGE_SECS;
         let class = if access == Access::None {
             Class::Inaccessible
-        } else if confidence < 50 || dest.outlier || source.outlier || dest.sales == SalesSource::Scaled || dest.against_history.is_some_and(|r| r > SPIKE) {
+        } else if stale || confidence < 50 || dest.outlier || source.outlier || dest.sales == SalesSource::Scaled || dest.against_history.is_some_and(|r| r > SPIKE) {
             // Little or doubtful data: stale prices, a price far from the
             // item's others, or a destination where nobody has been seen
             // buying (its sales are our estimate from the region's): the
@@ -880,6 +894,7 @@ impl<'a> Markets<'a> {
             confidence,
             sales: dest.sales,
             spike: dest.against_history,
+            stale,
             score,
             reasons,
         })
@@ -1399,6 +1414,26 @@ mod tests {
         assert_eq!(plan.len(), 1);
         assert_eq!(plan[0].item_id, 1);
         assert!(plan[0].capital <= 500 && plan[0].quantity < all.iter().find(|o| o.item_id == 1).unwrap().quantity, "{:?}", (plan[0].capital, plan[0].quantity));
+    }
+
+    #[test]
+    fn a_trade_on_old_prices_is_shown_but_not_planned() {
+        let (mut n, mut a) = (quote(2, 1_000, 1_000, 4_000, Some(300.0)), quote(2, 2_000, 2_000, 1_500, Some(300.0)));
+        (n.auctions, a.auctions) = (20, 20);
+        let mut houses = vec![data(House::Neutral, vec![n]), data(House::Alliance, vec![a])];
+        let params = Params::default();
+        let fresh = Markets::new(&houses, &params);
+        let all = fresh.opportunities(&alliance());
+        assert!(!all[0].stale && all[0].class != Class::Speculative);
+        assert_eq!(fresh.allocate(&alliance(), &all).len(), 1);
+        // The same books, Blackwater's 7 hours old.
+        houses[0].age_secs = EXECUTABLE_AGE_SECS + 3_600;
+        let old = Markets::new(&houses, &params);
+        let all = old.opportunities(&alliance());
+        assert_eq!(all.len(), 1, "still compared");
+        assert!(all[0].stale);
+        assert_eq!(all[0].class, Class::Speculative);
+        assert!(old.allocate(&alliance(), &all).is_empty(), "never planned");
     }
 
     #[test]
