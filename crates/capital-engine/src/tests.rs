@@ -1496,3 +1496,26 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         assert_eq!(level, c.get("level").and_then(|v| v.as_str()).unwrap(), "verdict of {c:?}");
     }
 }
+
+#[test]
+fn a_gold_goal_is_measured_against_the_accounts_own_pace() {
+    let (e, _) = demo();
+    // The demo's gold history rises over its weeks.
+    let points = e.gold_history(NOW - 7 * 86_400, NOW, 200).unwrap();
+    let now_gold = points.last().unwrap().1;
+    let g = e.gold_goal(now_gold + 1_000_000, NOW + 10 * 86_400, NOW).unwrap();
+    assert_eq!((g.current, g.remaining), (now_gold, 1_000_000));
+    assert!((g.days_left - 10.0).abs() < 1e-9);
+    assert_eq!(g.needed_per_day, Some(100_000));
+    let pace = g.pace_per_day.expect("a week of history");
+    assert!(g.pace_days >= 1.0);
+    if pace > 0 {
+        let eta = g.eta.unwrap();
+        assert!((eta - NOW) as f64 >= 1_000_000.0 / pace as f64 * 86_400.0 - 1.0);
+    } else {
+        assert!(g.eta.is_none());
+    }
+    // A goal already reached: nothing left, reached now.
+    let done = e.gold_goal(now_gold - 1, NOW + 86_400, NOW).unwrap();
+    assert_eq!((done.remaining, done.needed_per_day, done.eta), (0, None, Some(NOW)));
+}

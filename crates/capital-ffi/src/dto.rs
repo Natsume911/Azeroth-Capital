@@ -2396,3 +2396,25 @@ impl From<engine::leveling::LevelingView> for LevelingViewInfo {
         }
     }
 }
+
+// ------------------------------------------------------------- gold goal
+
+/// A gold goal and how far it is, against the account's own measured pace.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct GoldGoalInfo {
+    pub current: i64,
+    pub goal: i64,
+    pub deadline: i64,
+    pub remaining: i64,
+    pub days_left: f64,
+    pub needed_per_day: Option<i64>,
+    pub pace_per_day: Option<i64>,
+    pub pace_days: f64,
+    pub eta: Option<i64>,
+}
+
+impl From<engine::terminal::GoldGoal> for GoldGoalInfo {
+    fn from(g: engine::terminal::GoldGoal) -> Self {
+        GoldGoalInfo { current: g.current, goal: g.goal, deadline: g.deadline, remaining: g.remaining, days_left: g.days_left, needed_per_day: g.needed_per_day, pace_per_day: g.pace_per_day, pace_days: g.pace_days, eta: g.eta }
+    }
+}

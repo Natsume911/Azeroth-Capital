@@ -730,6 +730,12 @@ impl AzerothEngine {
         Ok(self.inner.leveling(&market_key(&market)?, character_id.as_deref(), &profession, start)?.map(LevelingViewInfo::from))
     }
 
+    /// A gold goal (`goal` copper by `deadline`) against the account's gold
+    /// and its pace over the last week.
+    pub fn gold_goal(&self, goal: i64, deadline: i64) -> Result<GoldGoalInfo> {
+        Ok(self.inner.gold_goal(goal, deadline, now())?.into())
+    }
+
     /// The recipe items on sale that a character of the account could use,
     /// the best investments first.
     pub fn recipe_offers(&self, market: MarketId) -> Result<Vec<RecipeOfferInfo>> {

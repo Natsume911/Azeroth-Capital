@@ -47,6 +47,7 @@ pub fn engine_call(engine: &AzerothEngine, method: &str, args: &Value) -> Option
         "profit_and_loss" => (|| -> Result<Value, ApiError> { let from: i64 = arg(args, "from")?; let to: i64 = arg(args, "to")?; ok(engine.profit_and_loss(from, to)?) })(),
         "leveling_paths" => (|| -> Result<Value, ApiError> { let market: MarketId = arg(args, "market")?; let character_id: Option<String> = arg(args, "character_id")?; ok(engine.leveling_paths(market, character_id)?) })(),
         "leveling_path" => (|| -> Result<Value, ApiError> { let market: MarketId = arg(args, "market")?; let character_id: Option<String> = arg(args, "character_id")?; let profession: String = arg(args, "profession")?; let start: Option<u32> = arg(args, "start")?; ok(engine.leveling_path(market, character_id, profession, start)?) })(),
+        "gold_goal" => (|| -> Result<Value, ApiError> { let goal: i64 = arg(args, "goal")?; let deadline: i64 = arg(args, "deadline")?; ok(engine.gold_goal(goal, deadline)?) })(),
         "recipe_offers" => (|| -> Result<Value, ApiError> { let market: MarketId = arg(args, "market")?; ok(engine.recipe_offers(market)?) })(),
         "craft_results" => (|| -> Result<Value, ApiError> { let from: i64 = arg(args, "from")?; let to: i64 = arg(args, "to")?; ok(engine.craft_results(from, to)?) })(),
         "ledger_entries" => (|| -> Result<Value, ApiError> { let from: i64 = arg(args, "from")?; let to: i64 = arg(args, "to")?; ok(engine.ledger_entries(from, to)?) })(),

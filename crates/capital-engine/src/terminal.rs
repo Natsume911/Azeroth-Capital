@@ -372,3 +372,49 @@ mod tests {
         assert!(kinds.iter().any(|k| k.starts_with("house_")), "the demo has the other faction's house: {kinds:?}");
     }
 }
+
+/// A gold goal and how far it is: what is left, what a day it takes, and the
+/// pace measured on the account's own gold over the last days.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GoldGoal {
+    /// Gold of every character now.
+    pub current: Copper,
+    pub goal: Copper,
+    pub deadline: Timestamp,
+    pub remaining: Copper,
+    pub days_left: f64,
+    /// What a day it takes to get there by the deadline.
+    pub needed_per_day: Option<Copper>,
+    /// The measured pace: gold gained a day over `pace_days` (None with
+    /// less than a day of history).
+    pub pace_per_day: Option<Copper>,
+    pub pace_days: f64,
+    /// When the goal is reached at that pace (None when gold is not rising).
+    pub eta: Option<Timestamp>,
+}
+
+/// Days of gold history the pace is measured over.
+pub const GOAL_PACE_DAYS: i64 = 7;
+
+impl Engine {
+    pub fn gold_goal(&self, goal: Copper, deadline: Timestamp, now: Timestamp) -> Result<GoldGoal> {
+        let points = self.gold_history(now - GOAL_PACE_DAYS * 86_400, now, 200)?;
+        let current = points.last().map(|p| p.1).unwrap_or(0);
+        let remaining = (goal - current).max(0);
+        let days_left = ((deadline - now) as f64 / 86_400.0).max(0.0);
+        let needed_per_day = (remaining > 0 && days_left > 0.0).then(|| (remaining as f64 / days_left).ceil() as Copper);
+        let (pace_per_day, pace_days) = match (points.first(), points.last()) {
+            (Some(a), Some(b)) if b.0 - a.0 >= 86_400 => {
+                let days = (b.0 - a.0) as f64 / 86_400.0;
+                (Some(((b.1 - a.1) as f64 / days).round() as Copper), days)
+            }
+            _ => (None, 0.0),
+        };
+        let eta = match pace_per_day {
+            _ if remaining == 0 => Some(now),
+            Some(p) if p > 0 => Some(now + (remaining as f64 / p as f64 * 86_400.0).ceil() as Timestamp),
+            _ => None,
+        };
+        Ok(GoldGoal { current, goal, deadline, remaining, days_left, needed_per_day, pace_per_day, pace_days, eta })
+    }
+}

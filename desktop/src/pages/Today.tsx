@@ -9,7 +9,8 @@ import { L } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad, useStore } from "../store";
 import { engine, type GameEventInfo, type Plan, type StockAdviceInfo, type TradingView } from "../generated/engine";
-import { Chip, Panel, Spinner } from "../components/ui";
+import { Bar, Chip, MoneyField, Panel, Spinner } from "../components/ui";
+import { useState } from "preact/hooks";
 import { GoldLink, SetupStep, chooseGameFolder, countdown, dayStart, installAddon, measured, refreshNow, stockDetail } from "./DashboardParts";
 
 export function TodayPage() {
@@ -55,6 +56,8 @@ export function TodayPage() {
           </div>
         )}
       </div>
+
+      <GoalPanel />
 
       {app && done(dashboard) && !ready && (
         <Panel title={L("Per iniziare", "To start")}>
@@ -323,6 +326,116 @@ function EventPanel(p: { e: GameEventInfo }) {
         {up.length > 0 && <div class="caption">{L("Domanda in salita per: ", "Demand rising for: ") + up.join(", ") + "."}</div>}
         {m && <div class="caption">{m}</div>}
       </div>
+    </Panel>
+  );
+}
+
+// --------------------------------------------------------------- gold goal
+
+interface Goal {
+  goal: number;
+  deadline: number;
+}
+
+function loadGoal(): Goal | null {
+  try {
+    const g = JSON.parse(localStorage.getItem("goldGoal") || "null");
+    return g && g.goal > 0 && g.deadline > 0 ? g : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A gold goal by a date, against the pace the account's gold has had over
+ *  the last week (measured, not a promise). */
+function GoalPanel() {
+  const [goal, setGoal] = useState<Goal | null>(loadGoal());
+  const [editing, setEditing] = useState(false);
+  const [amount, setAmount] = useState<number | null>(goal?.goal ?? null);
+  const [date, setDate] = useState<string>(goal ? new Date(goal.deadline * 1000).toISOString().slice(0, 10) : new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10));
+  const g = useLoad(() => (goal ? engine.goldGoal(goal.goal, goal.deadline) : Promise.resolve(null)), [goal?.goal, goal?.deadline], { quiet: true });
+  const save = () => {
+    const deadline = Math.floor(new Date(`${date}T23:59:00`).getTime() / 1000);
+    if (!amount || amount <= 0 || !(deadline > Date.now() / 1000)) return;
+    const next = { goal: amount, deadline };
+    localStorage.setItem("goldGoal", JSON.stringify(next));
+    setGoal(next);
+    setEditing(false);
+  };
+  const clear = () => {
+    localStorage.removeItem("goldGoal");
+    setGoal(null);
+    setEditing(false);
+  };
+  if (!goal || editing) {
+    return (
+      <Panel title={L("Il tuo obiettivo", "Your goal")}>
+        <div class="row wrap">
+          <span>{L("Voglio arrivare a", "I want to reach")}</span>
+          <MoneyField value={amount} onChange={setAmount} placeholder="1000g" width={130} />
+          <span>{L("entro il", "by")}</span>
+          <input type="date" value={date} onInput={(e) => setDate((e.target as HTMLInputElement).value)} />
+          <button class="btn primary" disabled={!amount} onClick={save}>
+            {L("Imposta", "Set")}
+          </button>
+          {goal && (
+            <button class="btn" onClick={clear}>
+              {L("Togli l'obiettivo", "Remove the goal")}
+            </button>
+          )}
+        </div>
+        <div class="caption">
+          {L(
+            "L'app confronta l'oro di tutti i tuoi personaggi con il ritmo che hai tenuto davvero nell'ultima settimana, e ti dice quanto serve al giorno.",
+            "The app sets the gold of all your characters against the pace you actually kept over the last week, and tells you what it takes a day.",
+          )}
+        </div>
+      </Panel>
+    );
+  }
+  const d = g.data;
+  const share = d && d.goal > 0 ? Math.min(1, d.current / d.goal) : 0;
+  const onTrack = d?.eta != null && d.eta <= d.deadline;
+  return (
+    <Panel
+      title={L("Il tuo obiettivo", "Your goal")}
+      trailing={
+        <button class="btn link" onClick={() => setEditing(true)}>
+          {L("Cambia", "Change")}
+        </button>
+      }
+    >
+      {d ? (
+        <>
+          <div class="row" style={{ alignItems: "baseline" }}>
+            <span class="dx-big gold">{Fmt.gold(d.current)}</span>
+            <span class="muted">
+              {L(`di ${Fmt.gold(d.goal)} entro il ${Fmt.day(d.deadline)}`, `of ${Fmt.gold(d.goal)} by ${Fmt.day(d.deadline)}`)}
+            </span>
+          </div>
+          <Bar value={share} color={d.remaining === 0 ? "var(--profit)" : "var(--gold)"} />
+          <div class="caption" style={{ color: "var(--text)" }}>
+            {d.remaining === 0
+              ? L("Obiettivo raggiunto.", "Goal reached.")
+              : [
+                  L(`Mancano ${Fmt.gold(d.remaining)} in ${Math.ceil(d.days_left)} giorni`, `${Fmt.gold(d.remaining)} to go in ${Math.ceil(d.days_left)} days`),
+                  d.needed_per_day != null ? L(`: ${Fmt.gold(d.needed_per_day)} al giorno.`, `: ${Fmt.gold(d.needed_per_day)} a day.`) : ".",
+                ].join("")}
+            {d.remaining > 0 &&
+              (d.pace_per_day == null
+                ? " " + L("Il ritmo si misura dopo almeno un giorno di dati dell'addon.", "The pace is measured after at least a day of the addon's data.")
+                : d.pace_per_day <= 0
+                  ? " " + L(`Negli ultimi ${Math.round(d.pace_days)} giorni il tuo oro non è cresciuto.`, `Your gold has not grown over the last ${Math.round(d.pace_days)} days.`)
+                  : " " +
+                    L(
+                      `Al ritmo degli ultimi ${Math.round(d.pace_days)} giorni (${Fmt.gold(d.pace_per_day)} al giorno) ci arrivi il ${Fmt.day(d.eta)}: ${onTrack ? "in tempo" : "dopo la scadenza"}.`,
+                      `At the last ${Math.round(d.pace_days)} days' pace (${Fmt.gold(d.pace_per_day)} a day) you get there on ${Fmt.day(d.eta)}: ${onTrack ? "in time" : "after the deadline"}.`,
+                    ))}
+          </div>
+        </>
+      ) : (
+        <Spinner />
+      )}
     </Panel>
   );
 }

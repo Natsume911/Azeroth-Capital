@@ -1246,6 +1246,19 @@ export interface LevelingViewInfo {
   priced_at: number;
 }
 
+/** A gold goal and how far it is, against the account's own measured pace. */
+export interface GoldGoalInfo {
+  current: number;
+  goal: number;
+  deadline: number;
+  remaining: number;
+  days_left: number;
+  needed_per_day: number | null;
+  pace_per_day: number | null;
+  pace_days: number;
+  eta: number | null;
+}
+
 /** Every engine call the window may make. */
 export const engine = {
   formatMoney: (copper: number) => call<string>("format_money", { copper: copper }),
@@ -1290,6 +1303,7 @@ export const engine = {
   profitAndLoss: (from: number, to: number) => call<ProfitAndLoss>("profit_and_loss", { from: from, to: to }),
   levelingPaths: (market: MarketId, characterId: string | null) => call<LevelingViewInfo[]>("leveling_paths", { market: market, character_id: characterId }),
   levelingPath: (market: MarketId, characterId: string | null, profession: string, start: number | null) => call<LevelingViewInfo | null>("leveling_path", { market: market, character_id: characterId, profession: profession, start: start }),
+  goldGoal: (goal: number, deadline: number) => call<GoldGoalInfo>("gold_goal", { goal: goal, deadline: deadline }),
   recipeOffers: (market: MarketId) => call<RecipeOfferInfo[]>("recipe_offers", { market: market }),
   craftResults: (from: number, to: number) => call<CraftResultInfo[]>("craft_results", { from: from, to: to }),
   ledgerEntries: (from: number, to: number) => call<LedgerLine[]>("ledger_entries", { from: from, to: to }),

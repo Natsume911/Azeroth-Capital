@@ -17,6 +17,7 @@ struct TodayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.gap) {
                 header
+                GoalPanel()
                 if !ready { setup }
                 cyclePanel
                 HStack(alignment: .top, spacing: Theme.gap) {
@@ -269,5 +270,89 @@ struct TodayView: View {
             }
         }
         .card()
+    }
+}
+
+/// A gold goal by a date, against the pace the account's gold has had over
+/// the last week (measured, not a promise).
+struct GoalPanel: View {
+    @EnvironmentObject var model: AppModel
+    @AppStorage("goldGoal") private var goalCopper: Int = 0
+    @AppStorage("goldGoalDeadline") private var goalDeadline: Int = 0
+    @State private var editing = false
+    @State private var amount: Int64?
+    @State private var date = Date().addingTimeInterval(14 * 86_400)
+    @State private var info: GoldGoalInfo?
+
+    private var hasGoal: Bool { goalCopper > 0 && goalDeadline > 0 }
+
+    var body: some View {
+        Panel(title: L("Il tuo obiettivo", "Your goal"), trailing: hasGoal && !editing ? AnyView(Button(L("Cambia", "Change")) { editing = true }.buttonStyle(GoldLink())) : nil) {
+            if !hasGoal || editing {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(L("Voglio arrivare a", "I want to reach"))
+                        MoneyField(title: "1000g", copper: $amount)
+                        Text(L("entro il", "by"))
+                        DatePicker("", selection: $date, in: Date()..., displayedComponents: .date).labelsHidden().fixedSize()
+                        Button(L("Imposta", "Set")) {
+                            guard let a = amount, a > 0 else { return }
+                            goalCopper = Int(a)
+                            goalDeadline = Int(Calendar.current.date(bySettingHour: 23, minute: 59, second: 0, of: date)?.timeIntervalSince1970 ?? date.timeIntervalSince1970)
+                            editing = false
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled((amount ?? 0) <= 0)
+                        if hasGoal {
+                            Button(L("Togli l'obiettivo", "Remove the goal")) {
+                                goalCopper = 0
+                                goalDeadline = 0
+                                editing = false
+                            }
+                        }
+                    }
+                    Text(L(
+                        "L'app confronta l'oro di tutti i tuoi personaggi con il ritmo che hai tenuto davvero nell'ultima settimana, e ti dice quanto serve al giorno.",
+                        "The app sets the gold of all your characters against the pace you actually kept over the last week, and tells you what it takes a day."
+                    ))
+                    .font(.caption).foregroundStyle(.secondary)
+                }
+            } else if let d = info {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(Fmt.gold(d.current)).font(.title2.weight(.semibold).monospacedDigit()).foregroundStyle(Color.gold)
+                        Text(L("di \(Fmt.gold(d.goal)) entro il \(Fmt.date(d.deadline))", "of \(Fmt.gold(d.goal)) by \(Fmt.date(d.deadline))")).foregroundStyle(.secondary)
+                    }
+                    ProgressView(value: d.goal > 0 ? min(1, Double(d.current) / Double(d.goal)) : 0).tint(d.remaining == 0 ? Color.profit : Color.gold)
+                    Text(summary(d)).font(.caption)
+                }
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        }
+        .task(id: "\(model.revision)|\(goalCopper)|\(goalDeadline)") {
+            guard hasGoal else { info = nil; return }
+            let goal = Int64(goalCopper), deadline = Int64(goalDeadline)
+            info = await model.quietCall { try $0.goldGoal(goal: goal, deadline: deadline) }
+        }
+    }
+
+    private func summary(_ d: GoldGoalInfo) -> String {
+        if d.remaining == 0 { return L("Obiettivo raggiunto.", "Goal reached.") }
+        var s = L("Mancano \(Fmt.gold(d.remaining)) in \(Int(d.daysLeft.rounded(.up))) giorni", "\(Fmt.gold(d.remaining)) to go in \(Int(d.daysLeft.rounded(.up))) days")
+        s += d.neededPerDay.map { L(": \(Fmt.gold($0)) al giorno.", ": \(Fmt.gold($0)) a day.") } ?? "."
+        let days = Int(d.paceDays.rounded())
+        if let pace = d.pacePerDay {
+            if pace <= 0 {
+                s += " " + L("Negli ultimi \(days) giorni il tuo oro non è cresciuto.", "Your gold has not grown over the last \(days) days.")
+            } else if let eta = d.eta {
+                let inTime = eta <= d.deadline
+                s += " " + L("Al ritmo degli ultimi \(days) giorni (\(Fmt.gold(pace)) al giorno) ci arrivi il \(Fmt.date(eta)): \(inTime ? "in tempo" : "dopo la scadenza").",
+                             "At the last \(days) days' pace (\(Fmt.gold(pace)) a day) you get there on \(Fmt.date(eta)): \(inTime ? "in time" : "after the deadline").")
+            }
+        } else {
+            s += " " + L("Il ritmo si misura dopo almeno un giorno di dati dell'addon.", "The pace is measured after at least a day of the addon's data.")
+        }
+        return s
     }
 }
