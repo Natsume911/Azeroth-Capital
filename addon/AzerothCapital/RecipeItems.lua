@@ -16,6 +16,40 @@ ns.RecipeItems = R
 local SHARE = 0.10 -- the part of a product's sales one seller can count on
 local THIN = 0.2   -- sold a day below which a product hardly sells
 
+-- A recipe bought at `price`: in how many crafts and days (selling SHARE of
+-- the product's sales) it pays for itself, and the verdict ("good", "slow",
+-- "bad", "unknown"). The engine's `recipe_offers::payback` follows the same
+-- rule; both are checked against fixtures/parity.lua.
+function R.Payback(price, profit, sold, cd)
+	local crafts, days
+	if profit and profit > 0 and price then
+		crafts = math.ceil(price / profit)
+		-- A cooldown recipe is made once per cooldown, whatever the sales.
+		local perDay = 0
+		if not cd then perDay = (sold or 0) * SHARE end
+		if perDay > 0 then days = crafts / perDay end
+	end
+	local level
+	if not profit then
+		level = "unknown"
+	elseif profit <= 0 then
+		level = "bad"
+	elseif not sold or sold < THIN then
+		level = "slow"
+	elseif not price then
+		level = "good"
+	elseif cd then
+		level = "slow"
+	elseif days <= 7 then
+		level = "good"
+	elseif days <= 30 then
+		level = "slow"
+	else
+		level = "bad"
+	end
+	return crafts, days, level
+end
+
 -- Profession names by the catalogue's slug.
 local PROFESSIONS = {
 	alchemy = { "Alchimia", "Alchemy" }, blacksmithing = { "Forgiatura", "Blacksmithing" }, cooking = { "Cucina", "Cooking" },
@@ -157,13 +191,7 @@ function R.Advice(itemID)
 	-- In how many crafts it pays for itself.
 	local price, from = R.Price(itemID)
 	a.price = price
-	if a.profit and a.profit > 0 and price then
-		a.crafts = math.ceil(price / a.profit)
-		-- A cooldown recipe is made once per cooldown, whatever the sales.
-		local perDay = 0
-		if not r.cd then perDay = (a.sold or 0) * SHARE end
-		if perDay > 0 then a.days = a.crafts / perDay end
-	end
+	a.crafts, a.days = R.Payback(price, a.profit, a.sold, r.cd)
 
 	if mine then
 		a.level, a.verdict = "known", ns.T("La conosci già.", "You already know it.")

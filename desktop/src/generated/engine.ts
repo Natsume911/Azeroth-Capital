@@ -1139,6 +1139,113 @@ export interface CraftResultInfo {
   expected_cost: number | null;
 }
 
+/** A recipe item on sale that a character of the account could use: what it costs, what one craft earns and in how long it pays for itself. */
+export interface RecipeOfferInfo {
+  item_id: number;
+  item_name: string;
+  icon: string | null;
+  quality: number | null;
+  recipe: string;
+  profession: string;
+  skill: number | null;
+  product_id: number;
+  product_name: string;
+  price: number;
+  auctions: number;
+  profit: number | null;
+  sold_per_day: number | null;
+  cooldown: boolean;
+  learners: string[];
+  later: string[];
+  known_by: string[];
+  crafts_to_pay_back: number | null;
+  days_to_pay_back: number | null;
+  /** `good`, `slow`, `bad`, `unknown`, `known`. */
+  verdict: string;
+  reason: string;
+}
+
+export interface LevelingReagentInfo {
+  item_id: number;
+  name: string;
+  quantity: number;
+  /** Taken from the bags, the bank or an earlier step. */
+  have: number;
+  buy: number;
+  /** Units the house does not list right now. */
+  short: number;
+}
+
+/** A step of the path: a stretch on one recipe, or a rank to learn. */
+export interface LevelingStepInfo {
+  /** `craft` or `rank`. */
+  kind: string;
+  title: string;
+  from: number;
+  to: number;
+  spell_id: number;
+  crafts: number;
+  /** Crafts that are enough 19 times in 20. */
+  crafts_95: number;
+  cost: number;
+  recipe_cost: number;
+  recovered: number;
+  net: number;
+  extra_cost: number;
+  /** `known`, `trainer`, `trainer_estimated`, `vendor` or `auction`. */
+  learn: string;
+  learn_skill: number;
+  learn_item: number;
+  reagents: LevelingReagentInfo[];
+  product_id: number;
+  product: string;
+  made: number;
+  to_auction: number;
+  to_vendor: number;
+  /** `apprentice` … `artisan`, for a rank. */
+  rank: string;
+  /** `trainer`, `book` or `quest`, for a rank. */
+  how: string;
+  /** The step in sentences, its sum included. */
+  lines: string[];
+}
+
+export interface LevelingBuyInfo {
+  item_id: number;
+  name: string;
+  quantity: number;
+  short: number;
+  total: number;
+  vendor: boolean;
+}
+
+/** The cheapest way from a character's skill to the target, at today's prices of one house. */
+export interface LevelingViewInfo {
+  profession: string;
+  profession_name: string;
+  character_id: string;
+  character: string;
+  skill: number;
+  cap: number;
+  level: number;
+  to: number;
+  target: number;
+  steps: LevelingStepInfo[];
+  shopping: LevelingBuyInfo[];
+  cost_materials: number;
+  cost_recipes: number;
+  recovered: number;
+  net: number;
+  crafts: number;
+  rank_costs: number;
+  spare_crafts: number;
+  /** Why the path ends before the target, in words (empty when it does not). */
+  stop: string;
+  notes: string[];
+  market: string;
+  priced_at: number;
+}
+
 /** Every engine call the window may make. */
 export const engine = {
   formatMoney: (copper: number) => call<string>("format_money", { copper: copper }),
@@ -1181,6 +1288,9 @@ export const engine = {
   upcomingEvents: (market: MarketId) => call<GameEventInfo[]>("upcoming_events", { market: market }),
   alerts: (market: MarketId) => call<AlertItem[]>("alerts", { market: market }),
   profitAndLoss: (from: number, to: number) => call<ProfitAndLoss>("profit_and_loss", { from: from, to: to }),
+  levelingPaths: (market: MarketId, characterId: string | null) => call<LevelingViewInfo[]>("leveling_paths", { market: market, character_id: characterId }),
+  levelingPath: (market: MarketId, characterId: string | null, profession: string, start: number | null) => call<LevelingViewInfo | null>("leveling_path", { market: market, character_id: characterId, profession: profession, start: start }),
+  recipeOffers: (market: MarketId) => call<RecipeOfferInfo[]>("recipe_offers", { market: market }),
   craftResults: (from: number, to: number) => call<CraftResultInfo[]>("craft_results", { from: from, to: to }),
   ledgerEntries: (from: number, to: number) => call<LedgerLine[]>("ledger_entries", { from: from, to: to }),
   addLedgerEntry: (characterId: string, kind: string, itemName: string, itemId: number | null, quantity: number, amount: number, note: string | null) => call<string>("add_ledger_entry", { character_id: characterId, kind: kind, item_name: itemName, item_id: itemId, quantity: quantity, amount: amount, note: note }),

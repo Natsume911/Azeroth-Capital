@@ -274,9 +274,15 @@ local function heldToUsual(itemID, ask, ctx)
 		if ctx then ctx.house = here end
 	end
 	if not here then return ask end
-	return math.min(ask, math.floor(usual * ns.USUAL_CEILING + 0.5))
+	return G.CeilToUsual(ask, usual)
 end
 G.HeldToUsual = heldToUsual
+
+-- A price held to USUAL_CEILING times the usual one: the engine's
+-- `held_to_usual`, checked against the same cases (fixtures/parity.lua).
+function G.CeilToUsual(ask, usual)
+	return math.max(1, math.min(ask, math.floor(usual * ns.USUAL_CEILING + 0.5)))
+end
 
 function G.Ask(itemID, ctx)
 	local value, sold, source = valueHere(itemID, ctx)

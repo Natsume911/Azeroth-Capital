@@ -718,6 +718,24 @@ impl AzerothEngine {
         Ok(ProfitAndLoss::from(&self.inner.profit_and_loss(from, to)?))
     }
 
+    /// The path to the target skill of every profession the character has
+    /// not finished (the market's crafter when no character is given).
+    pub fn leveling_paths(&self, market: MarketId, character_id: Option<String>) -> Result<Vec<LevelingViewInfo>> {
+        Ok(self.inner.leveling_paths(&market_key(&market)?, character_id.as_deref())?.into_iter().map(LevelingViewInfo::from).collect())
+    }
+
+    /// The path of one profession; `start`: as a new character from that
+    /// skill (knowing no recipe).
+    pub fn leveling_path(&self, market: MarketId, character_id: Option<String>, profession: String, start: Option<u32>) -> Result<Option<LevelingViewInfo>> {
+        Ok(self.inner.leveling(&market_key(&market)?, character_id.as_deref(), &profession, start)?.map(LevelingViewInfo::from))
+    }
+
+    /// The recipe items on sale that a character of the account could use,
+    /// the best investments first.
+    pub fn recipe_offers(&self, market: MarketId) -> Result<Vec<RecipeOfferInfo>> {
+        Ok(self.inner.recipe_offers(&market_key(&market)?)?.into_iter().map(RecipeOfferInfo::from).collect())
+    }
+
     /// Planned against realised, recipe by recipe, for the crafts made
     /// from `from` to `to`.
     pub fn craft_results(&self, from: i64, to: i64) -> Result<Vec<CraftResultInfo>> {

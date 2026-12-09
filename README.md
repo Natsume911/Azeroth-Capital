@@ -7,7 +7,7 @@
 
 <p align="center">
   <b>Auction house addon and gold-making terminal for World of Warcraft: Forever.</b><br>
-  In-game addon · native macOS app · Windows companion · free · your data stays on your computer
+  In-game addon · desktop app for macOS and Windows · free · your data stays on your computer
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
 
 ## In short
 
-- **What it is**: a free auction house and gold-making tool for World of Warcraft: Forever (the classic-era game launched in November 2026): an in-game addon, a native macOS app and a small Windows companion.
+- **What it is**: a free auction house and gold-making tool for World of Warcraft: Forever (the classic-era game launched in November 2026): an in-game addon and a desktop app for macOS and Windows.
 - **What the addon does**: it advises at the moment you act. Before you post it warns when the price is bait, below a merchant's or far under today's value; before you buy a recipe it says in how many crafts it pays for itself; beside the profession window it shows the profit of every recipe and what a skill point costs; before you buy materials it checks the margins again.
 - **Does the addon need the app?** No. On its own it guards your posts, scans the auction house for prices (or reads Auctionator's), values your recipes and your bags, and works out each profession's path to 300. The app adds what needs history and sales: the production plan, the quantities the market buys, the recipes worth buying, forecasts and alerts.
 - **Does it automate?** No: one click or key press per action, as Blizzard's add-on policy requires; no sniper, no fast buying.
@@ -150,13 +150,15 @@ scripts/         app build, full test run, addon install
 
 ## Windows
 
-The desktop app is macOS-only for now; on Windows a small **companion** gives the addon everything it needs while you play: prices and gear points in tooltips, Auctionator lists, the plan, coming events.
+**Azeroth Capital for Windows** is the full app, the same pages as the Mac app, from the same engine:
 
-1. Download `AzerothCapital-Windows.zip` from the [latest release](https://github.com/Natsume911/Azeroth-Capital/releases) and extract it.
-2. Double-click `install.cmd` and answer four questions (region, ruleset, faction, language). Windows may warn about an unknown publisher: choose *More info*, then *Run anyway*.
+1. Download `AzerothCapital-Windows-Setup.exe` from the [latest release](https://github.com/Natsume911/Azeroth-Capital/releases/latest) and run it. Windows may warn about an unknown publisher (the installer is not signed yet): choose *More info*, then *Run anyway*.
+2. On first launch choose language and market; the app finds the game (or asks for its `_forever_` folder) and installs the addon.
 3. In game, enable **Azeroth Capital** under AddOns, log in and `/reload`.
 
-The companion (`capital.exe sync`) runs minimized and starts with Windows. It downloads prices every hour and, each time the game saves (`/reload`, logout), imports your characters and writes the addon's prices and lists. The same `capital.exe` is the [command line](#command-line) (`capital.exe plan`, `capital.exe market <name>`…).
+The app keeps running in the notification area (closing the window does not quit it) and can start with Windows: it downloads prices every hour, imports the game's saves and writes the addon's prices and lists back by itself. It updates itself from Settings or the banner that appears when a new version is out.
+
+The **companion** (`AzerothCapital-Windows.zip`, `capital.exe`) stays available for the command line and for running without a window; it shares the app's data (`%APPDATA%\AzerothCapital`).
 
 ## Quick start (macOS)
 

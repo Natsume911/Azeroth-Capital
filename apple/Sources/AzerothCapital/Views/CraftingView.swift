@@ -20,6 +20,8 @@ struct CraftingView: View {
                     Text(L("Piano", "Plan")).tag("planner")
                     Text(L("Le tue scorte", "Your stock")).tag("stock")
                     Text(L("Tutte le ricette", "All recipes")).tag("lab")
+                    Text(L("Percorso a 300", "Path to 300")).tag("path")
+                    Text(L("Ricette da comprare", "Recipes to buy")).tag("recipes")
                 }
                 .pickerStyle(.segmented)
                 .fixedSize()
@@ -31,6 +33,8 @@ struct CraftingView: View {
             switch tab {
             case "lab": lab
             case "planner": PlannerView(characterId: characterId)
+            case "recipes": RecipesToBuyView()
+            case "path": PathTo300View(characterId: characterId)
             default: StockAdviceView()
             }
         }
@@ -423,6 +427,239 @@ struct StockAdviceView: View {
                 return L("Tienila: nessuno la sta comprando all'asta in questo momento.", "Keep it: nobody is buying it at auction right now.")
             }
             return L("Tienila: nessun prezzo affidabile al momento.", "Keep it: no reliable price right now.")
+        }
+    }
+}
+
+/// Recipes as investments: every recipe item on sale here that a character
+/// of the account could learn, with what it costs and in how long it pays
+/// for itself. The same rule as the addon's tooltip on a recipe item.
+struct RecipesToBuyView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var offers: [RecipeOfferInfo] = []
+    @State private var all = false
+    @State private var loaded = false
+
+    private var rows: [RecipeOfferInfo] { offers.filter { all || $0.verdict == "good" || $0.verdict == "slow" } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top) {
+                Text(L(
+                    "Le ricette in vendita qui che un tuo personaggio può imparare: quanto costano, quanto rende un craft ai prezzi di oggi e in quanto tempo si ripagano vendendo la tua parte delle vendite del prodotto (un decimo). Passa il mouse sul giudizio per il perché.",
+                    "The recipes on sale here that a character of yours can learn: what they cost, what one craft earns at today's prices, and how soon they pay for themselves selling your share of the product's sales (a tenth). Hover the verdict for the reason."
+                ))
+                .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Toggle(L("Anche quelle che non convengono", "Also those not worth it"), isOn: $all)
+            }
+            .padding(.horizontal, 10)
+            if rows.isEmpty {
+                EmptyState(
+                    icon: "book.closed",
+                    title: loaded ? L("Nessuna ricetta da comprare ora", "No recipe to buy right now") : L("Cerco le ricette in vendita…", "Looking for recipes on sale…"),
+                    message: L(
+                        "Qui compaiono le ricette, gli schemi e le formule in vendita in questa casa che un tuo personaggio può usare. Servono il catalogo delle ricette (si scarica da solo) e i tuoi personaggi con le loro professioni (dall'addon o da Battle.net).",
+                        "Here appear the recipes, patterns and formulas on sale in this house that a character of yours can use. It needs the recipe catalogue (downloaded by itself) and your characters with their professions (from the addon or Battle.net)."
+                    )
+                )
+            } else {
+                Table(rows) {
+                    TableColumn(L("Ricetta", "Recipe")) { o in
+                        HStack(spacing: 8) {
+                            ItemIcon(icon: o.icon, quality: o.quality, size: 22)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Button(o.recipe) { model.openItem(o.itemId) }.buttonStyle(GoldLink())
+                                Text(Fmt.profession(o.profession) + (o.skill.map { " · " + L("abilità", "skill") + " \($0)" } ?? "") + " · " + o.productName)
+                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                    }
+                    TableColumn(L("Prezzo", "Price")) { o in Text(coins: o.price).numeric() }.width(90)
+                    TableColumn(L("Profitto a craft", "Profit a craft")) { o in
+                        if let p = o.profit { MoneyText(copper: p, signed: true).numeric() } else { Text("—").numeric() }
+                    }
+                    .width(110)
+                    TableColumn(L("Venduti/giorno", "Sold/day")) { o in Text(Fmt.number(o.soldPerDay)).numeric() }.width(90)
+                    TableColumn(L("Si ripaga in", "Pays back in")) { o in
+                        Text(o.craftsToPayBack.map { "\($0) " + L("craft", "crafts") + (o.daysToPayBack.map { " · " + Fmt.days($0) } ?? "") } ?? "—").numeric()
+                    }
+                    .width(120)
+                    TableColumn(L("Chi", "Who")) { o in
+                        Text(!o.learners.isEmpty ? o.learners.joined(separator: ", ") : !o.later.isEmpty ? L("più avanti: ", "later: ") + o.later.joined(separator: ", ") : o.knownBy.joined(separator: ", "))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    TableColumn(L("Giudizio", "Verdict")) { o in
+                        Chip(text: verdict(o.verdict), color: color(o.verdict)).help(o.reason)
+                    }
+                    .width(110)
+                }
+                .padding(.horizontal, 10)
+            }
+        }
+        .padding(.bottom, 10)
+        .task(id: "\(model.revision)|\(model.market.house)") {
+            let market = model.market
+            offers = await model.quietCall { try $0.recipeOffers(market: market) } ?? []
+            loaded = true
+        }
+    }
+
+    private func verdict(_ v: String) -> String {
+        switch v {
+        case "good": return L("Conviene", "Worth it")
+        case "slow": return L("Lenta", "Slow")
+        case "bad": return L("Non conviene", "Not worth it")
+        case "known": return L("Già nota", "Known")
+        default: return L("Da capire", "Unclear")
+        }
+    }
+
+    private func color(_ v: String) -> Color {
+        switch v {
+        case "good": return .profit
+        case "slow": return .caution
+        case "bad": return .loss
+        default: return .secondary
+        }
+    }
+}
+
+extension RecipeOfferInfo: Identifiable { public var id: UInt32 { itemId } }
+
+/// The cheapest way to 300 of each profession a character has not
+/// finished, at today's prices: the same path the addon shows in game.
+struct PathTo300View: View {
+    @EnvironmentObject var model: AppModel
+    let characterId: String?
+    @State private var paths: [LevelingViewInfo] = []
+    @State private var pick: String?
+    @State private var loaded = false
+
+    private var current: LevelingViewInfo? { paths.first(where: { $0.profession == pick }) ?? paths.first }
+
+    var body: some View {
+        Group {
+            if let v = current {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Theme.gap) {
+                        if paths.count > 1 {
+                            Picker("", selection: Binding(get: { v.profession }, set: { pick = $0 })) {
+                                ForEach(paths, id: \.profession) { p in Text("\(p.professionName) \(p.skill)").tag(p.profession) }
+                            }
+                            .pickerStyle(.segmented)
+                            .fixedSize()
+                        }
+                        TileGrid {
+                            MetricTile(title: L("Abilità", "Skill"), value: "\(v.skill) → \(v.to)", detail: "\(v.character) · \(v.professionName)")
+                            MetricTile(title: L("Costo netto", "Net cost"), value: Fmt.gold(-v.net), detail: L("materiali e ricette, meno ciò che rivendi", "materials and recipes, less what you sell back"), tint: v.net < 0 ? .loss : .profit)
+                            MetricTile(title: L("Materiali", "Materials"), value: Fmt.gold(v.costMaterials))
+                            MetricTile(title: L("Ricette", "Recipes"), value: Fmt.gold(v.costRecipes))
+                            MetricTile(title: L("Rivendendo", "Selling back"), value: Fmt.gold(v.recovered), tint: .profit)
+                            MetricTile(title: L("Craft", "Crafts"), value: "\(v.crafts)", detail: v.spareCrafts > 0 ? L("+\(v.spareCrafts) per stare tranquilli (19 su 20)", "+\(v.spareCrafts) to be safe (19 in 20)") : nil)
+                        }
+                        if !v.stop.isEmpty {
+                            Text(v.stop).font(.callout).foregroundStyle(Color.caution)
+                        }
+                        Panel(title: L("Le tappe", "The steps")) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                ForEach(Array(v.steps.enumerated()), id: \.offset) { _, step in
+                                    PathStepRow(step: step)
+                                    Divider()
+                                }
+                            }
+                        }
+                        if !v.shopping.isEmpty {
+                            Panel(title: L("Da comprare", "To buy")) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    ForEach(v.shopping, id: \.itemId) { b in
+                                        HStack {
+                                            Button(b.name) { model.openItem(b.itemId) }.buttonStyle(GoldLink())
+                                            Spacer()
+                                            Text("\(b.quantity)").monospacedDigit()
+                                            if b.short > 0 {
+                                                Text(L("\(b.short) non in vendita", "\(b.short) not on sale")).font(.caption).foregroundStyle(Color.caution)
+                                            }
+                                            Text(b.vendor ? L("mercante", "merchant") : L("asta", "auction")).font(.caption).foregroundStyle(.secondary).frame(width: 70)
+                                            Text(coins: b.total).monospacedDigit().frame(width: 100, alignment: .trailing)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        ForEach(v.notes, id: \.self) { n in
+                            Text("· " + n).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(10)
+                }
+            } else {
+                EmptyState(
+                    icon: "chart.line.uptrend.xyaxis",
+                    title: loaded ? L("Nessun percorso da mostrare", "No path to show") : L("Calcolo il percorso…", "Working out the path…"),
+                    message: L(
+                        "Il percorso compare per ogni professione di un tuo personaggio non ancora al massimo: servono il personaggio (dall'addon o da Battle.net), il catalogo delle ricette e i prezzi di questa casa. In gioco lo stesso percorso è nel pannello accanto alla finestra della professione.",
+                        "The path appears for every profession of a character of yours not at its top yet: it needs the character (from the addon or Battle.net), the recipe catalogue and this house's prices. In game the same path is in the panel beside the profession window."
+                    )
+                )
+            }
+        }
+        .task(id: "\(model.revision)|\(characterId ?? "")|\(model.market.house)") {
+            let market = model.market
+            let character = characterId
+            paths = await model.quietCall { try $0.levelingPaths(market: market, characterId: character) } ?? []
+            loaded = true
+        }
+    }
+}
+
+struct PathStepRow: View {
+    let step: LevelingStepInfo
+    @State private var open = false
+
+    var body: some View {
+        if step.kind == "rank" {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text(step.title).font(.headline).foregroundStyle(Color.gold)
+                    Text(L("da abilità \(step.from)", "from skill \(step.from)")).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    if step.extraCost > 0 { Text(coins: step.extraCost) }
+                }
+                ForEach(step.lines, id: \.self) { Text($0).font(.caption) }
+            }
+            .padding(10)
+            .background(Color.well, in: RoundedRectangle(cornerRadius: 8))
+        } else {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text("\(step.from) → \(step.to)").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 74, alignment: .leading)
+                    Text(step.title).font(.callout.weight(.semibold))
+                    Spacer()
+                    Chip(text: learn, color: step.learn == "known" ? .profit : .gold)
+                    Text(L("\(step.crafts) craft", "\(step.crafts) crafts")).monospacedDigit().frame(width: 90, alignment: .trailing)
+                        .help(L("Bastano 19 volte su 20: \(step.crafts95)", "Enough 19 times in 20: \(step.crafts95)"))
+                    MoneyText(copper: step.net, signed: true).frame(width: 110, alignment: .trailing)
+                }
+                Text(step.reagents.map { "\($0.quantity)× \($0.name)" }.joined(separator: " · ") + (step.made > 0 ? " — " + L("ne fai \(step.made): \(step.toAuction) all'asta, \(step.toVendor) al mercante", "makes \(step.made): \(step.toAuction) to auction, \(step.toVendor) to the merchant") : ""))
+                    .font(.caption).foregroundStyle(.secondary).padding(.leading, 82)
+                if open {
+                    ForEach(step.lines, id: \.self) { Text($0).font(.caption).padding(.leading, 82) }
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { open.toggle() }
+        }
+    }
+
+    private var learn: String {
+        switch step.learn {
+        case "known": return L("La conosci", "Known")
+        case "trainer": return L("Dall'istruttore (\(step.learnSkill))", "From the trainer (\(step.learnSkill))")
+        case "trainer_estimated": return L("Dall'istruttore, stima (\(step.learnSkill))", "From the trainer, estimated (\(step.learnSkill))")
+        case "vendor": return L("Dal mercante", "From a merchant")
+        case "auction": return L("All'asta", "At auction")
+        default: return step.learn
         }
     }
 }

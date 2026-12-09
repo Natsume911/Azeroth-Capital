@@ -9,8 +9,8 @@ import { call } from "../bridge";
 import { L } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore } from "../store";
-import { engine, type Craft, type Plan, type StockAdviceInfo } from "../generated/engine";
-import { byNum, byText, Chip, Coins, EmptyState, MetricTile, Money, MoneyField, Panel, Segmented, Select, Spinner, Table, TileGrid, Toggle, WarningChips, type Column } from "../components/ui";
+import { engine, type Craft, type LevelingStepInfo, type LevelingViewInfo, type Plan, type RecipeOfferInfo, type StockAdviceInfo } from "../generated/engine";
+import { byNum, byText, Chip, Coins, EmptyState, ItemIcon, MetricTile, Money, MoneyField, Panel, Segmented, Select, Spinner, Table, TileGrid, Toggle, WarningChips, type Column } from "../components/ui";
 import "./Crafting.css";
 
 /** Swift's `String.capitalized`: every word with a capital first letter. */
@@ -20,7 +20,7 @@ function capitalized(s: string): string {
 
 export function CraftingPage() {
   const { nav } = useStore();
-  const tab = nav.craftingTab === "lab" || nav.craftingTab === "stock" ? nav.craftingTab : "planner";
+  const tab = ["lab", "stock", "recipes", "path"].includes(nav.craftingTab) ? nav.craftingTab : "planner";
   const characterId = nav.craftingCharacter;
   return (
     <div class={`page cr-page ${tab === "planner" ? "" : "fill"}`}>
@@ -33,13 +33,15 @@ export function CraftingPage() {
             { value: "planner", label: L("Piano", "Plan") },
             { value: "stock", label: L("Le tue scorte", "Your stock") },
             { value: "lab", label: L("Tutte le ricette", "All recipes") },
+            { value: "path", label: L("Percorso a 300", "Path to 300") },
+            { value: "recipes", label: L("Ricette da comprare", "Recipes to buy") },
           ]}
           onChange={(v) => store.setNav({ craftingTab: v })}
         />
         <div class="grow" />
         <CharacterPicker value={characterId} onChange={(id) => store.setNav({ craftingCharacter: id })} />
       </div>
-      {tab === "lab" ? <Lab characterId={characterId} /> : tab === "planner" ? <Planner characterId={characterId} /> : <StockAdvice />}
+      {tab === "lab" ? <Lab characterId={characterId} /> : tab === "planner" ? <Planner characterId={characterId} /> : tab === "recipes" ? <RecipesToBuy /> : tab === "path" ? <PathTo300 characterId={characterId} /> : <StockAdvice />}
     </div>
   );
 }
@@ -623,4 +625,248 @@ function stockDetail(a: StockAdviceInfo): string {
       if (a.sell_net !== null) return L("Tienila: nessuno la sta comprando all'asta in questo momento.", "Keep it: nobody is buying it at auction right now.");
       return L("Tienila: nessun prezzo affidabile al momento.", "Keep it: no reliable price right now.");
   }
+}
+
+// -------------------------------------------------------- recipes to buy
+
+const VERDICT_COLOR: Record<string, string> = {
+  good: "var(--profit)",
+  slow: "var(--caution)",
+  bad: "var(--loss)",
+  unknown: "var(--secondary)",
+  known: "var(--secondary)",
+};
+
+function verdictLabel(v: string): string {
+  switch (v) {
+    case "good":
+      return L("Conviene", "Worth it");
+    case "slow":
+      return L("Lenta", "Slow");
+    case "bad":
+      return L("Non conviene", "Not worth it");
+    case "known":
+      return L("Già nota", "Known");
+    default:
+      return L("Da capire", "Unclear");
+  }
+}
+
+/** Recipes as investments: every recipe item on sale here that a character
+ *  of the account could learn, with what it costs and in how long it pays
+ *  for itself. The same rule as the addon's tooltip on a recipe item. */
+function RecipesToBuy() {
+  const offers = useLoad(() => engine.recipeOffers(market()), []);
+  const [all, setAll] = useState(false);
+  const rows = (offers.data ?? []).filter((o) => all || o.verdict === "good" || o.verdict === "slow");
+  const columns: Column<RecipeOfferInfo>[] = [
+    {
+      key: "item",
+      title: L("Ricetta", "Recipe"),
+      sort: byText((o) => o.recipe),
+      render: (o) => (
+        <div class="col" style={{ gap: "2px" }}>
+          <span class="row" style={{ gap: "8px" }}>
+            <ItemIcon icon={o.icon} quality={o.quality} size={22} />
+            <a onClick={() => store.openItem(o.item_id)}>{o.recipe}</a>
+          </span>
+          <span class="caption">
+            {Fmt.profession(o.profession)}
+            {o.skill !== null ? ` · ${L("abilità", "skill")} ${o.skill}` : ""} · {o.product_name}
+          </span>
+        </div>
+      ),
+    },
+    { key: "price", title: L("Prezzo", "Price"), num: true, sort: byNum((o) => o.price), render: (o) => <Coins copper={o.price} />, help: L("L'asta più economica della ricetta.", "The recipe's cheapest auction.") },
+    { key: "profit", title: L("Profitto a craft", "Profit a craft"), num: true, sort: byNum((o) => o.profit), render: (o) => (o.profit === null ? "—" : <Money copper={o.profit} signed />) },
+    { key: "sold", title: L("Venduti/giorno", "Sold/day"), num: true, sort: byNum((o) => o.sold_per_day), render: (o) => Fmt.number(o.sold_per_day) },
+    { key: "back", title: L("Si ripaga in", "Pays back in"), num: true, sort: byNum((o) => o.days_to_pay_back), render: (o) => (o.crafts_to_pay_back === null ? "—" : `${o.crafts_to_pay_back} ${L("craft", "crafts")}${o.days_to_pay_back !== null ? ` · ${Fmt.days(o.days_to_pay_back)}` : ""}`) },
+    {
+      key: "who",
+      title: L("Chi", "Who"),
+      render: (o) => (
+        <span class="caption" title={o.later.length ? L(`Più avanti: ${o.later.join(", ")}`, `Later: ${o.later.join(", ")}`) : undefined}>
+          {o.learners.length ? o.learners.join(", ") : o.later.length ? L(`più avanti: ${o.later.join(", ")}`, `later: ${o.later.join(", ")}`) : o.known_by.join(", ")}
+        </span>
+      ),
+    },
+    {
+      key: "verdict",
+      title: L("Giudizio", "Verdict"),
+      sort: byText((o) => o.verdict),
+      render: (o) => (
+        <span title={o.reason}>
+          <Chip text={verdictLabel(o.verdict)} color={VERDICT_COLOR[o.verdict]} />
+        </span>
+      ),
+    },
+  ];
+  return (
+    <div class="col" style={{ gap: "var(--gap)", minHeight: 0, flex: 1 }}>
+      <div class="row">
+        <div class="caption grow">
+          {L(
+            "Le ricette in vendita qui che un tuo personaggio può imparare: quanto costano, quanto rende un craft ai prezzi di oggi e in quanto tempo si ripagano vendendo la tua parte delle vendite del prodotto (un decimo). Passa il mouse sul giudizio per il perché.",
+            "The recipes on sale here that a character of yours can learn: what they cost, what one craft earns at today's prices, and how soon they pay for themselves selling your share of the product's sales (a tenth). Hover the verdict for the reason.",
+          )}
+        </div>
+        <Toggle checked={all} onChange={setAll} label={L("Anche quelle che non convengono", "Also those not worth it")} />
+      </div>
+      <div class="card" style={{ flex: 1, minHeight: 0, display: "flex" }}>
+        {rows.length ? (
+          <Table rows={rows} columns={columns} rowKey={(o) => o.item_id} />
+        ) : (
+          <EmptyState
+            icon={FlaskConical}
+            title={offers.loading ? L("Cerco le ricette in vendita…", "Looking for recipes on sale…") : L("Nessuna ricetta da comprare ora", "No recipe to buy right now")}
+            message={L(
+              "Qui compaiono le ricette, gli schemi e le formule in vendita in questa casa che un tuo personaggio può usare. Servono il catalogo delle ricette (si scarica da solo) e i tuoi personaggi con le loro professioni (dall'addon o da Battle.net).",
+              "Here appear the recipes, patterns and formulas on sale in this house that a character of yours can use. It needs the recipe catalogue (downloaded by itself) and your characters with their professions (from the addon or Battle.net).",
+            )}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------- path to 300
+
+function learnLabel(s: LevelingStepInfo): string {
+  switch (s.learn) {
+    case "known":
+      return L("La conosci", "Known");
+    case "trainer":
+      return L(`Dall'istruttore (${s.learn_skill})`, `From the trainer (${s.learn_skill})`);
+    case "trainer_estimated":
+      return L(`Dall'istruttore, stima (${s.learn_skill})`, `From the trainer, estimated (${s.learn_skill})`);
+    case "vendor":
+      return L("Dal mercante", "From a merchant");
+    case "auction":
+      return L("All'asta", "At auction");
+    default:
+      return s.learn;
+  }
+}
+
+function PathStep(p: { s: LevelingStepInfo }) {
+  const s = p.s;
+  const [open, setOpen] = useState(false);
+  if (s.kind === "rank") {
+    return (
+      <div class="well col" style={{ gap: "4px", borderLeft: "3px solid var(--gold)" }}>
+        <div class="row">
+          <span class="strong gold">{s.title}</span>
+          <span class="caption">{L(`da abilità ${s.from}`, `from skill ${s.from}`)}</span>
+          <div class="grow" />
+          {s.extra_cost > 0 && <Coins copper={s.extra_cost} />}
+        </div>
+        {s.lines.map((l, i) => (
+          <div key={i} class="caption" style={{ color: "var(--text)" }}>
+            {l}
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div class="list-row click" style={{ flexDirection: "column", alignItems: "stretch", gap: "4px" }} onClick={() => setOpen(!open)}>
+      <div class="row">
+        <span class="num caption" style={{ width: "74px", textAlign: "left" }}>
+          {s.from} → {s.to}
+        </span>
+        <span class="strong grow">{s.title}</span>
+        <Chip text={learnLabel(s)} color={s.learn === "known" ? "var(--profit)" : "var(--gold)"} />
+        <span class="num" style={{ width: "120px" }} title={L(`Bastano 19 volte su 20: ${s.crafts_95}`, `Enough 19 times in 20: ${s.crafts_95}`)}>
+          {s.crafts} {L("craft", "crafts")}
+        </span>
+        <span style={{ width: "120px", textAlign: "right" }} title={L("Netto della tappa: ricavi meno costi", "The step's net: revenue less costs")}>
+          <Money copper={s.net} signed />
+        </span>
+      </div>
+      <div class="caption" style={{ paddingLeft: "84px" }}>
+        {s.reagents.map((r) => `${r.quantity}× ${r.name}`).join(" · ")}
+        {s.made > 0 && ` — ${L("ne fai", "makes")} ${s.made}: ${s.to_auction} ${L("all'asta", "to auction")}, ${s.to_vendor} ${L("al mercante", "to the merchant")}`}
+      </div>
+      {open && (
+        <div class="col" style={{ gap: "2px", paddingLeft: "84px" }}>
+          {s.lines.map((l, i) => (
+            <div key={i} class="caption" style={{ color: "var(--text)" }}>
+              {l}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The cheapest way to 300 of each profession a character has not
+ *  finished, at today's prices: the same path the addon shows in game. */
+function PathTo300(p: { characterId: string | null }) {
+  const paths = useLoad(() => engine.levelingPaths(market(), p.characterId), [p.characterId]);
+  const list = paths.data ?? [];
+  const [pick, setPick] = useState<string | null>(null);
+  const v: LevelingViewInfo | undefined = list.find((x) => x.profession === pick) ?? list[0];
+  if (!v) {
+    return (
+      <div class="card" style={{ flex: 1, display: "flex" }}>
+        <EmptyState
+          icon={FlaskConical}
+          title={paths.loading ? L("Calcolo il percorso…", "Working out the path…") : L("Nessun percorso da mostrare", "No path to show")}
+          message={L(
+            "Il percorso compare per ogni professione di un tuo personaggio non ancora al massimo: servono il personaggio (dall'addon o da Battle.net), il catalogo delle ricette e i prezzi di questa casa. In gioco lo stesso percorso è nel pannello accanto alla finestra della professione.",
+            "The path appears for every profession of a character of yours not at its top yet: it needs the character (from the addon or Battle.net), the recipe catalogue and this house's prices. In game the same path is in the panel beside the profession window.",
+          )}
+        />
+      </div>
+    );
+  }
+  return (
+    <div class="col" style={{ gap: "var(--gap)" }}>
+      {list.length > 1 && <Segmented value={v.profession} options={list.map((x) => ({ value: x.profession, label: `${x.profession_name} ${x.skill}` }))} onChange={setPick} />}
+      <TileGrid>
+        <MetricTile title={L("Abilità", "Skill")} value={`${v.skill} → ${v.to}`} detail={`${v.character} · ${v.profession_name}${v.to < v.target ? L(` · obiettivo ${v.target}`, ` · target ${v.target}`) : ""}`} />
+        <MetricTile title={L("Costo netto", "Net cost")} value={Fmt.gold(-v.net)} detail={L("materiali e ricette, meno ciò che rivendi", "materials and recipes, less what you sell back")} tint={v.net < 0 ? "var(--loss)" : "var(--profit)"} />
+        <MetricTile title={L("Materiali", "Materials")} value={Fmt.gold(v.cost_materials)} detail={v.rank_costs > 0 ? L(`più ${Fmt.gold(v.rank_costs)} per i gradi`, `plus ${Fmt.gold(v.rank_costs)} for the ranks`) : undefined} />
+        <MetricTile title={L("Ricette", "Recipes")} value={Fmt.gold(v.cost_recipes)} />
+        <MetricTile title={L("Rivendendo", "Selling back")} value={Fmt.gold(v.recovered)} tint="var(--profit)" />
+        <MetricTile title={L("Craft", "Crafts")} value={String(v.crafts)} detail={v.spare_crafts > 0 ? L(`+${v.spare_crafts} per stare tranquilli (19 su 20)`, `+${v.spare_crafts} to be safe (19 in 20)`) : undefined} />
+      </TileGrid>
+      {v.stop && (
+        <div class="well caution" style={{ fontSize: "13px" }}>
+          {v.stop}
+        </div>
+      )}
+      <Panel title={L("Le tappe", "The steps")} trailing={<span class="caption">{L("Clic su una tappa per i dettagli", "Click a step for details")}</span>}>
+        <div class="col" style={{ gap: "6px" }}>
+          {v.steps.map((s, i) => (
+            <PathStep key={i} s={s} />
+          ))}
+        </div>
+      </Panel>
+      {v.shopping.length > 0 && (
+        <Panel title={L("Da comprare", "To buy")}>
+          <Table
+            rows={v.shopping}
+            rowKey={(b) => b.item_id}
+            columns={[
+              { key: "name", title: L("Oggetto", "Item"), sort: byText((b) => b.name), render: (b) => <a onClick={() => store.openItem(b.item_id)}>{b.name}</a> },
+              { key: "qty", title: L("Quantità", "Quantity"), num: true, sort: byNum((b) => b.quantity), render: (b) => b.quantity },
+              { key: "short", title: L("Non in vendita", "Not on sale"), num: true, sort: byNum((b) => b.short), render: (b) => (b.short > 0 ? <span class="caution">{b.short}</span> : "") },
+              { key: "where", title: L("Dove", "Where"), render: (b) => (b.vendor ? L("mercante", "merchant") : L("asta", "auction")) },
+              { key: "total", title: L("Totale", "Total"), num: true, sort: byNum((b) => b.total), render: (b) => <Coins copper={b.total} /> },
+            ]}
+          />
+        </Panel>
+      )}
+      {v.notes.length > 0 && (
+        <div class="caption">
+          {v.notes.map((n, i) => (
+            <div key={i}>· {n}</div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }

@@ -15,7 +15,7 @@ $h = [Math]::Min(880, $screen.Height - 40)
 foreach ($p in $pages) {
   $proc = Start-Process -FilePath $exe -ArgumentList "--demo", "--page", $p, "--window", "${w}x${h}" -PassThru
   Start-Sleep -Seconds 8
-  if ($proc.HasExited) { throw "the app closed on page $p (exit code $($proc.ExitCode))" }
+  if ($proc.HasExited) { throw "the app closed on page ${p} (exit code $($proc.ExitCode))" }
   $bmp = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
@@ -24,5 +24,5 @@ foreach ($p in $pages) {
   $bmp.Dispose()
   Stop-Process -Id $proc.Id -Force
   Start-Sleep -Seconds 2
-  Write-Host "page $p: ok"
+  Write-Host "page ${p}: ok"
 }

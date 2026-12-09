@@ -1174,6 +1174,8 @@ impl From<&engine::Alert> for AlertItem {
                 engine::AlertKind::ForecastMove => "forecast_move",
                 engine::AlertKind::CooldownReady => "cooldown_ready",
                 engine::AlertKind::Sold => "sold",
+                engine::AlertKind::PriceSpike => "price_spike",
+                engine::AlertKind::SupplyDrop => "supply_drop",
             }
             .into(),
             item_id: a.item_id,
@@ -2187,6 +2189,210 @@ impl From<engine::craft_results::CraftResult> for CraftResultInfo {
             realized_net_per_unit: r.realized_net_per_unit,
             expected_profit_of_sold: r.expected_profit_of_sold,
             expected_cost: r.expected_cost,
+        }
+    }
+}
+
+// ------------------------------------------------- recipes as investments
+
+/// A recipe item on sale that a character of the account could use: what
+/// it costs, what one craft earns and in how long it pays for itself.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct RecipeOfferInfo {
+    pub item_id: u32,
+    pub item_name: String,
+    pub icon: Option<String>,
+    pub quality: Option<u8>,
+    pub recipe: String,
+    pub profession: String,
+    pub skill: Option<u32>,
+    pub product_id: u32,
+    pub product_name: String,
+    pub price: i64,
+    pub auctions: u32,
+    pub profit: Option<i64>,
+    pub sold_per_day: Option<f64>,
+    pub cooldown: bool,
+    pub learners: Vec<String>,
+    pub later: Vec<String>,
+    pub known_by: Vec<String>,
+    pub crafts_to_pay_back: Option<u32>,
+    pub days_to_pay_back: Option<f64>,
+    /// `good`, `slow`, `bad`, `unknown`, `known`.
+    pub verdict: String,
+    pub reason: String,
+}
+
+impl From<engine::recipe_offers::RecipeOffer> for RecipeOfferInfo {
+    fn from(o: engine::recipe_offers::RecipeOffer) -> Self {
+        RecipeOfferInfo {
+            item_id: o.item_id,
+            item_name: o.item_name,
+            icon: o.icon,
+            quality: o.quality,
+            recipe: o.recipe,
+            profession: o.profession,
+            skill: o.skill,
+            product_id: o.product_id,
+            product_name: o.product_name,
+            price: o.price,
+            auctions: o.auctions,
+            profit: o.profit,
+            sold_per_day: o.sold_per_day,
+            cooldown: o.cooldown,
+            learners: o.learners,
+            later: o.later,
+            known_by: o.known_by,
+            crafts_to_pay_back: o.crafts_to_pay_back,
+            days_to_pay_back: o.days_to_pay_back,
+            verdict: o.verdict,
+            reason: o.reason,
+        }
+    }
+}
+
+// ------------------------------------------------------ the path to 300
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct LevelingReagentInfo {
+    pub item_id: u32,
+    pub name: String,
+    pub quantity: u64,
+    /// Taken from the bags, the bank or an earlier step.
+    pub have: u64,
+    pub buy: u64,
+    /// Units the house does not list right now.
+    pub short: u64,
+}
+
+/// A step of the path: a stretch on one recipe, or a rank to learn.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct LevelingStepInfo {
+    /// `craft` or `rank`.
+    pub kind: String,
+    pub title: String,
+    pub from: u32,
+    pub to: u32,
+    pub spell_id: u32,
+    pub crafts: u64,
+    /// Crafts that are enough 19 times in 20.
+    pub crafts_95: u64,
+    pub cost: i64,
+    pub recipe_cost: i64,
+    pub recovered: i64,
+    pub net: i64,
+    pub extra_cost: i64,
+    /// `known`, `trainer`, `trainer_estimated`, `vendor` or `auction`.
+    pub learn: String,
+    pub learn_skill: u32,
+    pub learn_item: u32,
+    pub reagents: Vec<LevelingReagentInfo>,
+    pub product_id: u32,
+    pub product: String,
+    pub made: u64,
+    pub to_auction: u64,
+    pub to_vendor: u64,
+    /// `apprentice` … `artisan`, for a rank.
+    pub rank: String,
+    /// `trainer`, `book` or `quest`, for a rank.
+    pub how: String,
+    /// The step in sentences, its sum included.
+    pub lines: Vec<String>,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct LevelingBuyInfo {
+    pub item_id: u32,
+    pub name: String,
+    pub quantity: u64,
+    pub short: u64,
+    pub total: i64,
+    pub vendor: bool,
+}
+
+/// The cheapest way from a character's skill to the target, at today's
+/// prices of one house.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct LevelingViewInfo {
+    pub profession: String,
+    pub profession_name: String,
+    pub character_id: String,
+    pub character: String,
+    pub skill: u32,
+    pub cap: u32,
+    pub level: u32,
+    pub to: u32,
+    pub target: u32,
+    pub steps: Vec<LevelingStepInfo>,
+    pub shopping: Vec<LevelingBuyInfo>,
+    pub cost_materials: i64,
+    pub cost_recipes: i64,
+    pub recovered: i64,
+    pub net: i64,
+    pub crafts: u64,
+    pub rank_costs: i64,
+    pub spare_crafts: u64,
+    /// Why the path ends before the target, in words (empty when it does not).
+    pub stop: String,
+    pub notes: Vec<String>,
+    pub market: String,
+    pub priced_at: i64,
+}
+
+impl From<engine::leveling::LevelingView> for LevelingViewInfo {
+    fn from(v: engine::leveling::LevelingView) -> Self {
+        LevelingViewInfo {
+            profession: v.profession,
+            profession_name: v.profession_name,
+            character_id: v.character_id,
+            character: v.character,
+            skill: v.skill,
+            cap: v.cap,
+            level: v.level,
+            to: v.to,
+            target: v.target,
+            steps: v
+                .steps
+                .into_iter()
+                .map(|s| LevelingStepInfo {
+                    kind: s.kind,
+                    title: s.title,
+                    from: s.from,
+                    to: s.to,
+                    spell_id: s.spell_id,
+                    crafts: s.crafts,
+                    crafts_95: s.crafts_95,
+                    cost: s.cost,
+                    recipe_cost: s.recipe_cost,
+                    recovered: s.recovered,
+                    net: s.net,
+                    extra_cost: s.extra_cost,
+                    learn: s.learn,
+                    learn_skill: s.learn_skill,
+                    learn_item: s.learn_item,
+                    reagents: s.reagents.into_iter().map(|r| LevelingReagentInfo { item_id: r.item_id, name: r.name, quantity: r.quantity, have: r.have, buy: r.buy, short: r.short }).collect(),
+                    product_id: s.product_id,
+                    product: s.product,
+                    made: s.made,
+                    to_auction: s.to_auction,
+                    to_vendor: s.to_vendor,
+                    rank: s.rank,
+                    how: s.how,
+                    lines: s.lines,
+                })
+                .collect(),
+            shopping: v.shopping.into_iter().map(|b| LevelingBuyInfo { item_id: b.item_id, name: b.name, quantity: b.quantity, short: b.short, total: b.total, vendor: b.vendor }).collect(),
+            cost_materials: v.cost_materials,
+            cost_recipes: v.cost_recipes,
+            recovered: v.recovered,
+            net: v.net,
+            crafts: v.crafts,
+            rank_costs: v.rank_costs,
+            spare_crafts: v.spare_crafts,
+            stop: v.stop,
+            notes: v.notes,
+            market: v.market,
+            priced_at: v.priced_at,
         }
     }
 }

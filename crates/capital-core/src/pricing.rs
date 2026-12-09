@@ -20,6 +20,13 @@ use crate::ItemId;
 /// or a mistake), not what a new post of the item sells for.
 pub const USUAL_CEILING: f64 = 1.5;
 
+/// A sale price held to [`USUAL_CEILING`] times the item's usual price.
+/// The addon holds its asks the same way (`G.CeilToUsual`, checked against
+/// the same cases in `fixtures/parity.lua`).
+pub fn held_to_usual(price: Copper, usual: Copper) -> Copper {
+    price.min((usual as f64 * USUAL_CEILING).round() as Copper).max(1)
+}
+
 /// How the expected sale price of an item is derived from its quote. Each
 /// is then held to [`USUAL_CEILING`] times the item's usual price, when
 /// one is known ([`PriceBook::usual`]).
@@ -183,7 +190,7 @@ impl PriceBook {
             SellStrategy::MarketValue => q.market_value.max(1),
         };
         Some(match self.usual(item) {
-            Some(usual) => p.min((usual as f64 * USUAL_CEILING).round() as Copper).max(1),
+            Some(usual) => held_to_usual(p, usual),
             None => p,
         })
     }

@@ -35,6 +35,7 @@ pub mod leveling;
 pub mod maps;
 pub mod notify;
 mod own_auctions;
+pub mod recipe_offers;
 mod refresh;
 mod settings;
 pub mod sheet;

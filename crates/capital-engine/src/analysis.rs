@@ -218,7 +218,18 @@ pub enum AlertKind {
     /// One of the player's auctions is probably sold (its units are no
     /// longer on sale in prices newer than the game's last look).
     Sold,
+    /// Something the player holds is worth far more than its usual price:
+    /// a moment to sell.
+    PriceSpike,
+    /// Something the player holds or watches has far fewer units on sale
+    /// than usual: whoever sells now sets the price.
+    SupplyDrop,
 }
+
+/// A held item's value this far above its 14-day median is a spike.
+pub const SPIKE_RATIO: f64 = 1.5;
+/// Units on sale below this share of the week's usual count: supply fell.
+pub const SUPPLY_DROP_RATIO: f64 = 0.3;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Alert {
@@ -646,6 +657,60 @@ impl Engine {
             }
         }
         let watched: HashSet<ItemId> = db.watchlist()?.iter().filter(|w| w.market == market.id()).map(|w| w.item_id).collect();
+        // What the player holds, by item (every character trading here).
+        let mut units: HashMap<ItemId, u64> = HashMap::new();
+        for c in db.characters()?.iter().filter(|c| c.trades_in(market)) {
+            for h in c.holdings.iter().filter(|h| !h.bound) {
+                *units.entry(h.item_id).or_default() += h.quantity;
+            }
+        }
+        let money = |c: i64| capital_core::money::format_money(c);
+        for (item, held_units) in &units {
+            let (Some(q), Some(r)) = (book.quote(*item), refs.get(item)) else { continue };
+            if r.price > 0 && q.market_value as f64 >= r.price as f64 * SPIKE_RATIO && q.sold_per_day.unwrap_or(0.0) >= 1.0 {
+                let pct = (q.market_value as f64 / r.price as f64 - 1.0) * 100.0;
+                let name = book.name(*item);
+                out.push(Alert {
+                    kind: AlertKind::PriceSpike,
+                    item_id: Some(*item),
+                    title: tr(&settings, &format!("Prezzo alto: {name}"), &format!("High price: {name}")),
+                    detail: tr(
+                        &settings,
+                        &format!("Vale {}, il {pct:.0}% sopra la sua mediana a 14 giorni ({}): buon momento per vendere i {held_units} che hai.", money(q.market_value), money(r.price)),
+                        &format!("Worth {}, {pct:.0}% above its 14-day median ({}): a good moment to sell the {held_units} you hold.", money(q.market_value), money(r.price)),
+                    ),
+                    price: Some(q.market_value),
+                    reference: Some(r.price),
+                    severity: 2,
+                });
+            }
+        }
+        for item in units.keys().chain(watched.iter()).copied().collect::<HashSet<_>>() {
+            let Some(q) = book.quote(item) else { continue };
+            let week = db.history(market, item, now - 7 * DAY)?;
+            if week.len() < 24 {
+                continue;
+            }
+            let mut counts: Vec<u64> = week.iter().map(|h| h.quantity).collect();
+            counts.sort_unstable();
+            let usual = counts[counts.len() / 2];
+            if usual >= 20 && (q.quantity as f64) < usual as f64 * SUPPLY_DROP_RATIO {
+                let name = book.name(item);
+                out.push(Alert {
+                    kind: AlertKind::SupplyDrop,
+                    item_id: Some(item),
+                    title: tr(&settings, &format!("Pochi in vendita: {name}"), &format!("Few on sale: {name}")),
+                    detail: tr(
+                        &settings,
+                        &format!("In vendita {} contro i soliti {usual} della settimana: chi vende ora detta il prezzo.", q.quantity),
+                        &format!("{} on sale against the week's usual {usual}: whoever sells now sets the price.", q.quantity),
+                    ),
+                    price: Some(q.min_buyout),
+                    reference: None,
+                    severity: 2,
+                });
+            }
+        }
         for (item, r) in &refs {
             if !(watched.contains(item) || held.contains(item)) {
                 continue;

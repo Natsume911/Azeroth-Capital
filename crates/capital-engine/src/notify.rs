@@ -31,7 +31,7 @@ pub struct PushReport {
 }
 
 fn worth_pushing(a: &Alert) -> bool {
-    matches!(a.kind, AlertKind::Undercut | AlertKind::Sold | AlertKind::CooldownReady | AlertKind::BelowTarget | AlertKind::AboveTarget | AlertKind::Bargain)
+    matches!(a.kind, AlertKind::Undercut | AlertKind::Sold | AlertKind::CooldownReady | AlertKind::BelowTarget | AlertKind::AboveTarget | AlertKind::Bargain | AlertKind::PriceSpike | AlertKind::SupplyDrop)
 }
 
 fn key(a: &Alert) -> String {

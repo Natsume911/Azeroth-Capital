@@ -1393,3 +1393,106 @@ fn a_recipes_results_set_what_was_expected_beside_what_it_made() {
     assert_eq!(r.expected_profit_of_sold, Some(60_000));
     assert_eq!(r.expected_cost, Some(200_000));
 }
+
+#[test]
+fn a_recipe_on_sale_is_valued_as_an_investment() {
+    use capital_core::recipe::{Reagent, Recipe};
+    let (e, market) = demo();
+    let mut r = Recipe {
+        spell_id: 555_010,
+        // A craft the demo's alchemist does not know (a known one would be
+        // merged with it as the same recipe).
+        name: "Alchemical Starsilk (test)".into(),
+        profession: "alchemy".into(),
+        product_id: 900_009,
+        yield_min: 1,
+        yield_max: 1,
+        reagents: vec![Reagent { item_id: 900_008, quantity: 4 }],
+        recipe_item_id: Some(900_010), // an item the demo market sells, standing in for the recipe
+        taught_by: vec![],
+        skill_required: Some(200),
+        cooldown_secs: None,
+        aliases: vec![],
+    };
+    e.db().upsert_recipes("umbral", &[r.clone()], NOW).unwrap();
+    let offers = e.recipe_offers(&market).unwrap();
+    let o = offers.iter().find(|o| o.item_id == 900_010).expect("the recipe on sale");
+    // The demo's alchemist (skill 210) can learn it; one craft earns what
+    // the Crafting Lab says, and it pays back in price / profit crafts.
+    assert_eq!(o.learners, vec!["Liraen (demo)".to_string()]);
+    // Valued as the addon's recipe tooltip values it (the same evaluation).
+    let payload = e.addon_payload(&market, None, &[], NOW).unwrap();
+    let tooltip = payload.recipe_items.iter().find(|l| l.item_id == 900_010).unwrap();
+    assert_eq!(o.profit, tooltip.profit);
+    assert!(o.profit.unwrap() > 0, "{:?}", o.profit);
+    let crafts = (o.price as f64 / o.profit.unwrap() as f64).ceil() as u32;
+    assert_eq!(o.crafts_to_pay_back, Some(crafts));
+    let days = crafts as f64 / (o.sold_per_day.unwrap() * capital_engine_share());
+    assert!((o.days_to_pay_back.unwrap() - days).abs() < 1e-9);
+    assert_eq!(o.verdict, if days <= 7.0 { "good" } else if days <= 30.0 { "slow" } else { "bad" });
+
+    // At skill 250 nobody can learn it yet: listed for later.
+    r.skill_required = Some(250);
+    e.db().upsert_recipes("umbral", &[r], NOW).unwrap();
+    let o = e.recipe_offers(&market).unwrap().into_iter().find(|o| o.item_id == 900_010).unwrap();
+    assert!(o.learners.is_empty());
+    assert_eq!(o.later, vec!["Liraen (demo)".to_string()]);
+}
+
+fn capital_engine_share() -> f64 {
+    crate::recipe_offers::SHARE
+}
+
+#[test]
+fn what_you_hold_spiking_or_running_short_is_said() {
+    // The demo character holds 64 Moonpetal. An hour later it is worth
+    // twice its usual price and only 15 are on sale.
+    let (e, m) = demo();
+    let petal = 900_001;
+    let mut snap = e.db().latest_snapshot(&m).unwrap().unwrap();
+    snap.taken_at += 3_600;
+    let now = snap.taken_at;
+    let before = e.alerts(&m, now).unwrap();
+    assert!(!before.iter().any(|a| a.item_id == Some(petal) && matches!(a.kind, AlertKind::PriceSpike | AlertKind::SupplyDrop)));
+    for q in snap.quotes.iter_mut().filter(|q| q.item_id == petal) {
+        q.market_value *= 2;
+        q.min_buyout *= 2;
+        q.median *= 2;
+        q.quantity = 15;
+    }
+    e.db().insert_snapshot(&snap, now).unwrap();
+    let alerts = e.alerts(&m, now).unwrap();
+    let spike = alerts.iter().find(|a| a.kind == AlertKind::PriceSpike && a.item_id == Some(petal)).expect("a price spike");
+    assert!(spike.detail.contains("64"), "{}", spike.detail);
+    assert!(spike.price.unwrap() as f64 >= spike.reference.unwrap() as f64 * SPIKE_RATIO);
+    assert!(alerts.iter().any(|a| a.kind == AlertKind::SupplyDrop && a.item_id == Some(petal)), "supply fell to 15");
+}
+
+/// The rules written in both Rust and Lua answer the cases of
+/// `fixtures/parity.lua` alike (the addon's side: addon/tests/test_parity.lua).
+#[test]
+fn the_engine_answers_the_shared_cases_as_the_addon_does() {
+    let text = include_str!("../../../fixtures/parity.lua");
+    let file = capital_savedvars::lua::parse_file(text).unwrap();
+    let parity = file.get("Parity").and_then(|v| v.as_table()).unwrap();
+    let cases = |name: &str| parity.get(name).and_then(|v| v.as_table()).unwrap().entries.values().filter_map(|v| v.as_table()).cloned().collect::<Vec<_>>();
+    let int = |t: &capital_savedvars::lua::LuaTable, k: &str| t.get(k).and_then(|v| v.as_i64());
+    let num = |t: &capital_savedvars::lua::LuaTable, k: &str| t.get(k).and_then(|v| v.as_f64());
+    let ceiling = cases("ceiling");
+    assert!(ceiling.len() >= 5);
+    for c in &ceiling {
+        assert_eq!(capital_core::pricing::held_to_usual(int(c, "ask").unwrap(), int(c, "usual").unwrap()), int(c, "held").unwrap(), "{c:?}");
+    }
+    let payback_cases = cases("payback");
+    assert!(payback_cases.len() >= 10);
+    for c in &payback_cases {
+        let cd = c.get("cd").and_then(|v| v.as_bool()).unwrap_or(false);
+        let (crafts, days, level) = crate::recipe_offers::payback(int(c, "price"), int(c, "profit"), num(c, "sold"), cd);
+        assert_eq!(crafts.map(i64::from), int(c, "crafts"), "crafts of {c:?}");
+        match (days, num(c, "days")) {
+            (Some(a), Some(b)) => assert!((a - b).abs() < 1e-9, "days of {c:?}: {a}"),
+            (a, b) => assert_eq!(a.is_some(), b.is_some(), "days of {c:?}: {a:?}"),
+        }
+        assert_eq!(level, c.get("level").and_then(|v| v.as_str()).unwrap(), "verdict of {c:?}");
+    }
+}

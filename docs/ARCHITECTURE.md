@@ -39,6 +39,7 @@
 | `capital-engine` | all of the above | synchronous, thread-safe API |
 | `capital-ffi` | uniffi 0.33 | staticlib + cdylib; `uniffi-bindgen` binary |
 | `capital-cli` | clap | same commands as the engine |
+| `capital-desktop` | serde_json (tiny_http for the dev server) | the Windows app's core: engine calls by name for the window (generated from `capital-ffi`), and the app layer (prices on a timer, game sync, addon, credentials, updates) |
 
 ## Data flows
 
@@ -98,15 +99,14 @@ Paths:
 6. signing with hardened runtime and sandbox entitlements;
 7. optional DMG and notarization.
 
-## Porting to Windows
+## Windows app
 
-- The engine builds and passes its tests on Windows in CI.
-- The WinUI 3 (C#) interface will use the same records:
-  - **option A**: [uniffi-bindgen-cs](https://github.com/NordSecurity/uniffi-bindgen-cs), kept in step with the UniFFI version;
-  - **option B**: a minimal C ABI with `cbindgen`, called through P/Invoke.
-- Credentials in the Windows Credential Manager (`PasswordVault`).
-- Typical game folder `C:\Program Files (x86)\World of Warcraft\_forever_` (already handled by `wow::default_install_candidates`).
-- MSIX distribution.
+`desktop/` is the Windows app: a Preact + TypeScript window (`desktop/src`, one file per page, ported from the SwiftUI views) inside a Tauri 2 shell (`desktop/src-tauri`, its own Cargo workspace because of the web view). The window asks for everything through `src/bridge.ts`:
+
+- engine calls (`engine.dashboard(market)` …): typed by `src/generated/engine.ts` and answered by `crates/capital-desktop/src/generated.rs`, both generated from `capital-ffi` by `scripts/gen-desktop-api.py` (checked in `scripts/test-all.sh`), so the two apps get the same records;
+- app calls (`app.refresh`, `app.choose_game_folder` …): the app layer in `crates/capital-desktop/src/app.rs`, the same work as the Mac app's `AppModel`, which also runs the timers in a background thread and keeps one state the window long-polls (`app.wait_state`).
+
+The shell provides a `Host` (data folder, bundled addon, Credential Manager, dialogs, notifications, tray, start with Windows, the installer). `capital-desktop-dev` serves the same window to a browser for development and tests (`desktop/README.md`). `scripts/build-windows-app.sh` builds the installer; CI builds it on Windows and pictures every page on the demo market.
 
 ## Extending
 
