@@ -42,6 +42,7 @@ struct AtlasView: View {
                 if let a = atlas {
                     if let world = a.world { hero(world) }
                     if !hasGameRoot || a.noted == 0 { setup(noted: a.noted) }
+                    instances(a.instances)
                     ForEach(a.continents, id: \.map.mapId) { c in continent(c) }
                     if !a.others.isEmpty {
                         section(title: L("Campi di battaglia e altro", "Battlegrounds and more"), story: nil, zones: a.others)
@@ -61,9 +62,10 @@ struct AtlasView: View {
                 Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
                     .frame(maxWidth: .infinity).frame(height: 300).clipped()
             } else {
+                // No picture until the game's own painting is drawn: never
+                // one that is not the game's.
                 LinearGradient(colors: [Color.well, Color.surface], startPoint: .top, endPoint: .bottom)
-                    .frame(maxWidth: .infinity).frame(height: 200)
-                    .overlay(Image(systemName: "globe.europe.africa").font(.system(size: 64)).foregroundStyle(Color.gold.opacity(0.35)))
+                    .frame(maxWidth: .infinity).frame(height: 170)
             }
             LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .center, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 6) {
@@ -76,6 +78,47 @@ struct AtlasView: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Color.gold.opacity(0.35), lineWidth: 1))
+    }
+
+    /// Blizzard's own dungeons and raids: their pictures and descriptions,
+    /// from the game's Adventure Guide.
+    @ViewBuilder
+    private func instances(_ list: [AtlasInstanceDto]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L("Dungeon e incursioni", "Dungeons and raids")).font(Theme.brand(24)).foregroundStyle(Color.gold)
+            if list.isEmpty {
+                HStack(spacing: 14) {
+                    Image(systemName: "book.closed.fill").font(.system(size: 24)).foregroundStyle(Color.gold)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L("Le tavole ufficiali della Guida dell'avventuriero", "The Adventure Guide's official pictures")).font(.headline)
+                        Text(L("Immagini e descrizioni di ogni dungeon e incursione arrivano dall'API ufficiale di Blizzard, in italiano: servono le tue chiavi Battle.net (Impostazioni).",
+                               "Every dungeon's and raid's picture and description come from Blizzard's official API: it takes your Battle.net keys (Settings)."))
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Button(L("Scarica ora", "Download now")) {
+                        Task {
+                            if await model.refreshJournal() == false {
+                                model.errorMessage = L("Aggiungi le chiavi Battle.net nelle Impostazioni, poi riprova.", "Add the Battle.net keys in Settings, then try again.")
+                            }
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .padding(16)
+                .card()
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: Theme.gap, alignment: .top)], alignment: .leading, spacing: Theme.gap) {
+                    ForEach(list, id: \.id) { i in
+                        Button { if let z = i.zone { selected = z } } label: { InstanceCard(instance: i) }
+                            .buttonStyle(.plain)
+                            .disabled(i.zone == nil)
+                    }
+                }
+                Text(L("Immagini e descrizioni: © Blizzard Entertainment, dall'API ufficiale di Battle.net.", "Pictures and descriptions: © Blizzard Entertainment, from the official Battle.net API."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
     }
 
     /// What it takes to see the game's own maps and facts.
@@ -179,17 +222,13 @@ private struct ZoneCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ZStack {
-                if let image {
-                    Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
-                } else {
-                    LinearGradient(colors: [Color.well, Color.surface], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    Image(systemName: "map").font(.system(size: 30)).foregroundStyle(Color.gold.opacity(0.4))
-                }
+            // The game's own painting of the zone, or none at all.
+            if let image {
+                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                    .frame(height: 120)
+                    .frame(maxWidth: .infinity)
+                    .clipped()
             }
-            .frame(height: 120)
-            .frame(maxWidth: .infinity)
-            .clipped()
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(verbatim: zone.name).font(.headline).lineLimit(1)
@@ -211,6 +250,7 @@ private struct ZoneCard: View {
                     if zone.entrances > 0 { Label("\(zone.entrances)", systemImage: "door.left.hand.open").help(L("Dungeon", "Dungeons")) }
                     if zone.places > 0 { Label("\(zone.places)", systemImage: "mappin.and.ellipse").help(L("Luoghi che hai usato", "Places you used")) }
                     if zone.nodes > 0 { Label("\(zone.nodes)", systemImage: "leaf.fill").help(L("Nodi di raccolta", "Gathering nodes")) }
+                    if zone.instances > 0 { Label("\(zone.instances)", systemImage: "book.closed.fill").help(L("Dungeon e incursioni della Guida", "Dungeons and raids of the Guide")) }
                 }
                 .font(.caption2).foregroundStyle(.secondary)
             }
@@ -251,6 +291,14 @@ private struct ZoneDetail: View {
                             facts(z)
                         }
                         .frame(width: 340)
+                    }
+                    if !z.instances.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(L("Dungeon e incursioni", "Dungeons and raids")).font(Theme.brand(20)).foregroundStyle(Color.gold)
+                            ForEach(z.instances, id: \.id) { i in InstanceRow(instance: i) }
+                            Text(L("Immagini e descrizioni: © Blizzard Entertainment, dall'API ufficiale di Battle.net.", "Pictures and descriptions: © Blizzard Entertainment, from the official Battle.net API."))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                     if image == nil && z.map.hasArt && !hasGameRoot {
                         Button(L("Mostra la mappa vera: scegli la cartella World of Warcraft…", "Show the real map: choose the World of Warcraft folder…"), action: chooseFolder)
@@ -437,8 +485,8 @@ private struct PinnedMap: View {
                 if let image {
                     Image(nsImage: image).resizable().interpolation(.high).frame(width: width, height: height)
                 } else {
+                    // The pins on a plain field until the game's own map is drawn.
                     RoundedRectangle(cornerRadius: 8).fill(Color.well).frame(width: width, height: height)
-                        .overlay(Image(systemName: "map").font(.system(size: 48)).foregroundStyle(Color.gold.opacity(0.3)))
                 }
                 ForEach(Array(pins.enumerated()), id: \.offset) { _, p in
                     PinIcon(kind: p.kind, size: 16)
@@ -465,5 +513,88 @@ extension NSImage {
         draw(in: NSRect(origin: .zero, size: target), from: .zero, operation: .copy, fraction: 1)
         out.unlockFocus()
         return out
+    }
+}
+
+// MARK: - Dungeons and raids
+
+/// Blizzard's picture of a dungeon or raid, loaded from its image service.
+private struct OfficialPicture: View {
+    let url: String?
+    var height: CGFloat = 140
+
+    var body: some View {
+        if let url, let u = URL(string: url), url.hasPrefix("https://render.worldofwarcraft.com/") {
+            AsyncImage(url: u) { phase in
+                if let image = phase.image {
+                    image.resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                } else {
+                    Color.well
+                }
+            }
+            .frame(height: height)
+            .frame(maxWidth: .infinity)
+            .clipped()
+        }
+    }
+}
+
+private struct InstanceCard: View {
+    let instance: AtlasInstanceDto
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            OfficialPicture(url: instance.tile)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(verbatim: instance.name).font(.headline).lineLimit(1)
+                    Spacer(minLength: 4)
+                    if instance.raid {
+                        Text(L("Incursione", "Raid")).font(.caption2.weight(.bold))
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Color.loss.opacity(0.2), in: Capsule())
+                            .foregroundStyle(Color.loss)
+                    }
+                }
+                HStack(spacing: 6) {
+                    if let z = instance.zoneName { Text(verbatim: z) }
+                    if let lv = instance.minLevel { Text(L("· dal livello \(lv)", "· from level \(lv)")) }
+                }
+                .font(.caption).foregroundStyle(.secondary)
+                if !instance.description.isEmpty {
+                    Text(verbatim: instance.description).font(.caption).foregroundStyle(.secondary).lineLimit(4)
+                }
+            }
+            .padding(12)
+        }
+        .card()
+        .contentShape(Rectangle())
+    }
+}
+
+private struct InstanceRow: View {
+    let instance: AtlasInstanceDto
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            OfficialPicture(url: instance.tile, height: 120)
+                .frame(width: 220)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(verbatim: instance.name).font(.title3.weight(.semibold))
+                    if instance.raid {
+                        Text(L("Incursione", "Raid")).font(.caption2.weight(.bold))
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Color.loss.opacity(0.2), in: Capsule())
+                            .foregroundStyle(Color.loss)
+                    }
+                    if let lv = instance.minLevel { Text(L("dal livello \(lv)", "from level \(lv)")).font(.callout).foregroundStyle(.secondary) }
+                }
+                Text(verbatim: instance.description).font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(12)
+        .card()
     }
 }

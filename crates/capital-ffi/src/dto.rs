@@ -1974,6 +1974,38 @@ pub struct AtlasMapDto {
     pub entrances: u32,
     pub places: u32,
     pub nodes: u32,
+    pub instances: u32,
+}
+
+/// A dungeon or raid of the game's Adventure Guide: Blizzard's own name,
+/// description and picture.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct AtlasInstanceDto {
+    pub id: u32,
+    pub name: String,
+    pub description: String,
+    pub raid: bool,
+    pub min_level: Option<u32>,
+    pub tile: Option<String>,
+    pub zone: Option<u32>,
+    pub zone_name: Option<String>,
+    pub forever: bool,
+}
+
+impl From<&capital_engine::atlas::AtlasInstance> for AtlasInstanceDto {
+    fn from(i: &capital_engine::atlas::AtlasInstance) -> Self {
+        AtlasInstanceDto {
+            id: i.id,
+            name: i.name.clone(),
+            description: i.description.clone(),
+            raid: i.raid,
+            min_level: i.min_level,
+            tile: i.tile.clone(),
+            zone: i.zone,
+            zone_name: i.zone_name.clone(),
+            forever: i.forever,
+        }
+    }
 }
 
 impl From<&capital_engine::atlas::AtlasMap> for AtlasMapDto {
@@ -1991,6 +2023,7 @@ impl From<&capital_engine::atlas::AtlasMap> for AtlasMapDto {
             entrances: m.entrances,
             places: m.places,
             nodes: m.nodes,
+            instances: m.instances,
         }
     }
 }
@@ -2007,6 +2040,7 @@ pub struct AtlasViewDto {
     pub continents: Vec<AtlasContinentDto>,
     pub others: Vec<AtlasMapDto>,
     pub noted: u32,
+    pub instances: Vec<AtlasInstanceDto>,
 }
 
 impl From<&capital_engine::atlas::AtlasView> for AtlasViewDto {
@@ -2016,6 +2050,7 @@ impl From<&capital_engine::atlas::AtlasView> for AtlasViewDto {
             continents: v.continents.iter().map(|c| AtlasContinentDto { map: AtlasMapDto::from(&c.map), zones: c.zones.iter().map(AtlasMapDto::from).collect() }).collect(),
             others: v.others.iter().map(AtlasMapDto::from).collect(),
             noted: v.noted,
+            instances: v.instances.iter().map(AtlasInstanceDto::from).collect(),
         }
     }
 }
@@ -2048,6 +2083,7 @@ pub struct AtlasZoneDto {
     pub parent_name: Option<String>,
     pub pins: Vec<AtlasPin>,
     pub nodes: Vec<AtlasNodesDto>,
+    pub instances: Vec<AtlasInstanceDto>,
 }
 
 impl From<&capital_engine::atlas::AtlasZone> for AtlasZoneDto {
@@ -2067,6 +2103,7 @@ impl From<&capital_engine::atlas::AtlasZone> for AtlasZoneDto {
             parent_name: z.parent_name.clone(),
             pins,
             nodes: z.nodes.iter().map(|n| AtlasNodesDto { name: n.name.clone(), kind: n.kind.clone(), count: n.count }).collect(),
+            instances: z.instances.iter().map(AtlasInstanceDto::from).collect(),
         }
     }
 }

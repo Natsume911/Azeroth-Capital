@@ -256,6 +256,8 @@ final class AppModel: ObservableObject {
                 // Levels, professions and known recipes of the characters,
                 // at most every six hours.
                 _ = try? await client.run { try $0.syncProfiles(region: market.region, credentials: credentials, force: false) }
+                // The Adventure Guide for the Atlas: once a month.
+                _ = try? await client.run { try $0.refreshJournal(region: market.region, credentials: credentials, force: false) }
             }
             await pushAlerts()
             errorMessage = nil
@@ -313,6 +315,21 @@ final class AppModel: ObservableObject {
         selectedItem = id
         marketQuery = String(id)
         go(to: .market)
+    }
+
+    /// The Adventure Guide now (the Atlas's button). False without keys.
+    func refreshJournal() async -> Bool {
+        guard let credentials = CredentialStore.load() else { return false }
+        let region = market.region
+        busy = true
+        defer { busy = false }
+        status = L("Scarico dungeon e incursioni da Battle.net…", "Downloading dungeons and raids from Battle.net…")
+        let n = await call { try $0.refreshJournal(region: region, credentials: credentials, force: true) }
+        if let n, let count = n {
+            status = L("\(count) dungeon e incursioni ufficiali scaricati.", "\(count) official dungeons and raids downloaded.")
+        }
+        await reload()
+        return true
     }
 
     func call<T>(_ work: @escaping (AzerothEngine) throws -> T) async -> T? {

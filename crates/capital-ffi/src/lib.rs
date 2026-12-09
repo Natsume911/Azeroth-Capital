@@ -795,6 +795,14 @@ impl AzerothEngine {
         Ok(AtlasViewDto::from(&self.inner.atlas()?))
     }
 
+    /// Fetches the game's Adventure Guide (Blizzard's dungeons and raids,
+    /// their descriptions and pictures) for the Atlas. Without `force`, at
+    /// most once a month or when the language changed; `None` if skipped.
+    pub fn refresh_journal(&self, region: String, credentials: BattleNetCredentials, force: bool) -> Result<Option<u32>> {
+        let region = Region::from_str(&region).map_err(|e| invalid(e.to_string()))?;
+        Ok(self.inner.refresh_journal_if_due(region, &creds(credentials), now(), force)?)
+    }
+
     /// One map of the Atlas in full; `None` for a map it does not know.
     pub fn atlas_zone(&self, map_id: u32) -> Result<Option<AtlasZoneDto>> {
         Ok(self.inner.atlas_zone(map_id)?.as_ref().map(AtlasZoneDto::from))

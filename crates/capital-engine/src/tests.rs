@@ -1283,3 +1283,42 @@ fn the_atlas_puts_the_games_facts_beside_each_story() {
     assert!(zone.trainers.iter().any(|t| t.name == "Kitta Firewind" && t.profession == "enchanting"), "{:?}", zone.trainers);
     assert!(e.atlas_zone(123_456).unwrap().is_none());
 }
+
+#[test]
+fn the_atlas_shows_blizzards_own_dungeons_in_their_zones() {
+    let mock = Arc::new(MockClient::new());
+    mock.route(capital_sources::blizzard::TOKEN_URL, 200, include_str!("../../../fixtures/blizzard/token.json"));
+    let api = "https://eu.api.blizzard.com/data/wow";
+    mock.route(&format!("{api}/journal-expansion/index"), 200, r#"{"tiers":[{"name":"Classic","id":68}]}"#);
+    mock.route(&format!("{api}/journal-expansion/68"), 200, r#"{"id":68,"dungeons":[{"name":"Deadmines","id":63}],"raids":[{"name":"Molten Core","id":741}]}"#);
+    // Synthetic texts; the shapes are the API's.
+    mock.route(&format!("{api}/journal-instance/63?locale=it_IT"), 200, r#"{"id":63,"name":"Miniere della Morte","description":"Descrizione di Blizzard.","location":{"name":"Marche Occidentali","id":40},"minimum_level":10,"category":{"type":"DUNGEON"}}"#);
+    mock.route(&format!("{api}/journal-instance/63?locale=en_US"), 200, r#"{"id":63,"name":"Deadmines","description":"Blizzard's description.","location":{"name":"Westfall","id":40},"minimum_level":10,"category":{"type":"DUNGEON"}}"#);
+    mock.route(&format!("{api}/journal-instance/741"), 200, r#"{"id":741,"name":"Nucleo Fuso","description":"Un'altra.","location":{"name":"Blackrock Mountain","id":25},"minimum_level":60,"category":{"type":"RAID"}}"#);
+    mock.route(&format!("{api}/media/journal-instance/63"), 200, r#"{"assets":[{"key":"tile","value":"https://render.worldofwarcraft.com/eu/zones/deadmines-small.jpg"}]}"#);
+    mock.route(&format!("{api}/media/journal-instance/741"), 200, r#"{"assets":[{"key":"tile","value":"https://evil.test/x.jpg"}]}"#);
+    let e = engine_with(mock.clone());
+    let mut s = e.settings().unwrap();
+    s.language = "it".into();
+    e.save_settings(&s).unwrap();
+    let creds = Credentials { client_id: "abc".into(), client_secret: "def".into() };
+    assert!(e.atlas().unwrap().instances.is_empty(), "nothing before the guide is fetched");
+    assert_eq!(e.refresh_journal_if_due(Region::Eu, &creds, NOW, false).unwrap(), Some(2));
+    assert_eq!(e.refresh_journal_if_due(Region::Eu, &creds, NOW + 3_600, false).unwrap(), None, "once a month");
+    let a = e.atlas().unwrap();
+    assert_eq!(a.instances.len(), 2);
+    let dm = &a.instances[0];
+    assert_eq!((dm.name.as_str(), dm.zone, dm.raid, dm.forever), ("Miniere della Morte", Some(1436), false, true));
+    assert_eq!(dm.tile.as_deref(), Some("https://render.worldofwarcraft.com/eu/zones/deadmines-small.jpg"));
+    let mc = &a.instances[1];
+    assert!(mc.raid && mc.zone.is_none() && mc.tile.is_none(), "a place that is no zone of the Atlas, and a picture from elsewhere, are left out");
+    let westfall = a.continents.iter().flat_map(|c| c.zones.iter()).find(|z| z.map_id == 1436).unwrap();
+    assert_eq!(westfall.instances, 1);
+    let zone = e.atlas_zone(1436).unwrap().unwrap();
+    assert_eq!(zone.instances[0].description, "Descrizione di Blizzard.");
+    // In another language, the guide is asked again.
+    let mut s = e.settings().unwrap();
+    s.language = "en".into();
+    e.save_settings(&s).unwrap();
+    assert_eq!(e.refresh_journal_if_due(Region::Eu, &creds, NOW + 7_200, false).unwrap(), Some(2));
+}

@@ -15,9 +15,21 @@ use serde::{Deserialize, Serialize};
 
 use capital_core::routes::{MapArt, MapLabel, NotedPlace, MAP_CONTINENT, MAP_WORLD, MAP_ZONE};
 
+use capital_core::market::Region;
+use capital_core::Timestamp;
+use capital_sources::blizzard::{Blizzard, Credentials};
+use capital_sources::journal::JournalInstance;
+
 use crate::{Engine, Result};
 
 const ATLAS: &str = include_str!("../data/atlas.json");
+
+/// The Adventure Guide as last fetched, when, and in which language.
+const JOURNAL_KEY: &str = "atlas.journal";
+const JOURNAL_AT: &str = "atlas.journal_at";
+const JOURNAL_LANG: &str = "atlas.journal_lang";
+/// The guide changes with the game's patches: asked again every month.
+const JOURNAL_EVERY: Timestamp = 30 * 86_400;
 
 #[derive(Deserialize)]
 struct AtlasDoc {
@@ -56,6 +68,26 @@ pub struct AtlasMap {
     pub entrances: u32,
     pub places: u32,
     pub nodes: u32,
+    /// Dungeons and raids of the Adventure Guide that are here.
+    pub instances: u32,
+}
+
+/// A dungeon or raid of the game's Adventure Guide: Blizzard's own name,
+/// description and picture.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct AtlasInstance {
+    pub id: u32,
+    pub name: String,
+    pub description: String,
+    pub raid: bool,
+    pub min_level: Option<u32>,
+    /// Its picture on Blizzard's image service.
+    pub tile: Option<String>,
+    /// The Atlas zone it is in, when the guide's location names one.
+    pub zone: Option<u32>,
+    pub zone_name: Option<String>,
+    /// From WoW Forever's own guide (else the main game's Classic tier).
+    pub forever: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -74,6 +106,9 @@ pub struct AtlasView {
     /// How many maps the addon has noted (none: the Atlas shows the stories
     /// alone and says how to get the rest).
     pub noted: u32,
+    /// Every dungeon and raid of the Adventure Guide (empty until fetched:
+    /// it needs the Battle.net keys).
+    pub instances: Vec<AtlasInstance>,
 }
 
 /// A rank trainer of the path to 300 standing in a zone.
@@ -104,6 +139,7 @@ pub struct AtlasZone {
     pub places: Vec<NotedPlace>,
     pub trainers: Vec<AtlasTrainer>,
     pub nodes: Vec<AtlasNodes>,
+    pub instances: Vec<AtlasInstance>,
 }
 
 struct Facts {
@@ -111,6 +147,7 @@ struct Facts {
     places: HashMap<u32, Vec<NotedPlace>>,
     nodes: HashMap<u32, Vec<(String, String)>>,
     stories: HashMap<u32, AtlasEntry>,
+    instances: Vec<AtlasInstance>,
     italian: bool,
 }
 
@@ -133,6 +170,7 @@ impl Facts {
             entrances: art.map(|a| a.entrances.len() as u32).unwrap_or(0),
             places: self.places.get(&id).map(|p| p.len() as u32).unwrap_or(0),
             nodes: self.nodes.get(&id).map(|n| n.len() as u32).unwrap_or(0),
+            instances: self.instances.iter().filter(|i| i.zone == Some(id)).count() as u32,
         })
     }
 }
@@ -153,7 +191,68 @@ impl Engine {
                 nodes.entry(id).or_default().push((p.name, p.kind));
             }
         }
-        Ok(Facts { art, places, nodes, stories: entries(), italian: settings.language == "it" })
+        let stories = entries();
+        // The guide's dungeons, placed in the zone its location names (the
+        // English name of the Atlas's zone, or the game's own name noted).
+        let journal: Vec<JournalInstance> = self.db().setting(JOURNAL_KEY)?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
+        let zone_of = |inst: &JournalInstance| -> Option<u32> {
+            let by = |n: &Option<String>| -> Option<u32> {
+                let n = n.as_deref()?.to_lowercase();
+                stories
+                    .iter()
+                    .find(|(_, e)| e.name.to_lowercase() == n)
+                    .map(|(id, _)| *id)
+                    .or_else(|| art.values().find(|a| a.name.to_lowercase() == n).map(|a| a.map_id))
+            };
+            by(&inst.location_en).or_else(|| by(&inst.location))
+        };
+        let mut instances: Vec<AtlasInstance> = journal
+            .iter()
+            .map(|i| {
+                let zone = zone_of(i);
+                AtlasInstance {
+                    id: i.id,
+                    name: i.name.clone(),
+                    description: i.description.clone(),
+                    raid: i.raid,
+                    min_level: i.min_level,
+                    tile: i.tile.clone(),
+                    zone,
+                    zone_name: zone.and_then(|z| art.get(&z).map(|a| a.name.clone()).filter(|n| !n.is_empty()).or_else(|| stories.get(&z).map(|e| e.name.clone()))).or_else(|| i.location.clone()),
+                    forever: i.namespace.contains("forever"),
+                }
+            })
+            .collect();
+        instances.sort_by(|a, b| a.raid.cmp(&b.raid).then(a.min_level.unwrap_or(0).cmp(&b.min_level.unwrap_or(0))).then_with(|| a.name.cmp(&b.name)));
+        Ok(Facts { art, places, nodes, stories, instances, italian: settings.language == "it" })
+    }
+
+    /// Fetches the Adventure Guide (Blizzard's dungeons and raids, with
+    /// their descriptions and pictures) when it was never fetched, is a
+    /// month old, or was fetched in another language. Returns how many
+    /// instances it holds, `None` when not due.
+    pub fn refresh_journal_if_due(&self, region: Region, creds: &Credentials, now: Timestamp, force: bool) -> Result<Option<u32>> {
+        let lang = self.settings()?.language;
+        {
+            let db = self.db();
+            let at: Timestamp = db.setting(JOURNAL_AT)?.and_then(|s| s.parse().ok()).unwrap_or(0);
+            let same = db.setting(JOURNAL_LANG)?.as_deref() == Some(lang.as_str());
+            if !force && same && now - at < JOURNAL_EVERY {
+                return Ok(None);
+            }
+        }
+        let token = self.app_token(region, creds, now)?;
+        let locale = if lang == "it" { "it_IT" } else { "en_US" };
+        let guide = Blizzard::new(self.http.as_ref(), region).journal(&token, locale)?;
+        let db = self.db();
+        // An empty answer keeps what was there; it is asked again next time.
+        if !guide.is_empty() {
+            let json = serde_json::to_string(&guide).map_err(|e| crate::EngineError::Invalid(e.to_string()))?;
+            db.set_setting(JOURNAL_KEY, &json)?;
+            db.set_setting(JOURNAL_AT, &now.to_string())?;
+            db.set_setting(JOURNAL_LANG, &lang)?;
+        }
+        Ok(Some(guide.len() as u32))
     }
 
     /// The world, its continents and every zone, with what is known of each.
@@ -188,7 +287,7 @@ impl Engine {
             });
         }
         others.sort_by(|a, b| a.name.cmp(&b.name));
-        Ok(AtlasView { world, continents, others, noted: f.art.len() as u32 })
+        Ok(AtlasView { world, continents, others, noted: f.art.len() as u32, instances: f.instances.clone() })
     }
 
     /// One map with everything the Atlas knows of it.
@@ -222,6 +321,7 @@ impl Engine {
             places: f.places.get(&map_id).cloned().unwrap_or_default(),
             trainers,
             nodes,
+            instances: f.instances.iter().filter(|i| i.zone == Some(map_id)).cloned().collect(),
             map,
         }))
     }

@@ -18,6 +18,7 @@
 pub mod blizzard;
 pub mod http;
 pub mod houses;
+pub mod journal;
 pub mod notify;
 pub mod profile;
 pub mod umbral;
