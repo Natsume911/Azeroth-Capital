@@ -49,6 +49,29 @@ enum Fmt {
         return f.localizedString(fromTimeInterval: seconds)
     }
 
+    /// A profession by its key, as the addon names it in game.
+    static func profession(_ slug: String) -> String {
+        let names: [String: (String, String)] = [
+            "alchemy": ("Alchimia", "Alchemy"), "blacksmithing": ("Forgiatura", "Blacksmithing"), "cooking": ("Cucina", "Cooking"),
+            "enchanting": ("Incantamento", "Enchanting"), "engineering": ("Ingegneria", "Engineering"), "first-aid": ("Primo soccorso", "First Aid"),
+            "leatherworking": ("Conciatura", "Leatherworking"), "tailoring": ("Sartoria", "Tailoring"), "mining": ("Estrazione", "Mining"),
+            "fishing": ("Pesca", "Fishing"), "herbalism": ("Erbalismo", "Herbalism"), "skinning": ("Scuoiatura", "Skinning"),
+        ]
+        guard let n = names[slug] else { return slug.capitalized }
+        return L(n.0, n.1)
+    }
+
+    /// A profession's rank by its key.
+    static func rank(_ key: String) -> String {
+        switch key {
+        case "apprentice": return L("Apprendista", "Apprentice")
+        case "journeyman": return L("Lavorante", "Journeyman")
+        case "expert": return L("Esperto", "Expert")
+        case "artisan": return L("Artigiano", "Artisan")
+        default: return key.capitalized
+        }
+    }
+
     static func market(_ id: MarketId) -> String {
         let house: String
         switch id.house {

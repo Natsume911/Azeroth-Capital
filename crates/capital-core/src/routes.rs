@@ -109,10 +109,12 @@ mod tests {
     }
 }
 
-/// What a zone's map is made of, as the game's own map functions say: the
-/// base art in tiles and the areas the player's characters explored. Only
-/// sizes and the game's file numbers; the images are read from the game
-/// installed on the player's computer, never shipped.
+/// What a map is made of, as the game's own map functions say: the base
+/// art in tiles and the areas the player's characters explored. Only sizes
+/// and the game's file numbers; the images are read from the game installed
+/// on the player's computer, never shipped. With it, what the game says of
+/// the map: its parent, its kind, the levels it is for, its flight points
+/// and its dungeon entrances.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct MapArt {
     pub map_id: u32,
@@ -124,7 +126,58 @@ pub struct MapArt {
     /// Texture files of the base art, row by row.
     pub files: Vec<u32>,
     pub overlays: Vec<MapOverlay>,
+    /// The map it belongs to (a zone's continent, a continent's world).
+    #[serde(default)]
+    pub parent: Option<u32>,
+    /// The game's map kind: 1 the world, 2 a continent, 3 a zone.
+    #[serde(default)]
+    pub kind: Option<u8>,
+    /// The character levels the zone is for.
+    #[serde(default)]
+    pub levels: Option<(u32, u32)>,
+    #[serde(default)]
+    pub flights: Vec<MapLabel>,
+    #[serde(default)]
+    pub entrances: Vec<MapLabel>,
 }
+
+/// A named place on a map, in percent of its width and height: a flight
+/// point (with the faction it serves: 1 Horde, 2 Alliance, 0 both) or a
+/// dungeon's entrance.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MapLabel {
+    pub name: String,
+    pub x: f64,
+    pub y: f64,
+    #[serde(default)]
+    pub faction: Option<u8>,
+}
+
+/// A place the addon noted as its window opened, where it stands: a
+/// trainer, a merchant, an auction house, a bank or a mailbox.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct NotedPlace {
+    /// `npc:<creature id>`, or `mail:<map>:<x>:<y>` for a mailbox.
+    pub key: String,
+    /// `trainer`, `merchant`, `auction`, `bank` or `mail`.
+    pub kind: String,
+    pub name: String,
+    pub npc_id: Option<u32>,
+    pub map_id: u32,
+    pub x: f64,
+    pub y: f64,
+    pub zone: String,
+    /// The faction of the character who used it.
+    pub faction: Option<String>,
+    /// For an auction house: `neutral` (Blackwater) or `faction`.
+    pub house: Option<String>,
+    pub at: i64,
+}
+
+/// The game's map kinds.
+pub const MAP_WORLD: u8 = 1;
+pub const MAP_CONTINENT: u8 = 2;
+pub const MAP_ZONE: u8 = 3;
 
 /// An explored area: textures laid from (`x`, `y`) on the map, in tiles of
 /// up to 256 pixels.
@@ -145,6 +198,16 @@ impl MapArt {
             if !self.overlays.iter().any(|m| m.files.first() == o.files.first()) {
                 self.overlays.push(o.clone());
             }
+        }
+        // What an older save knew and a newer one does not say.
+        self.parent = self.parent.or(other.parent);
+        self.kind = self.kind.or(other.kind);
+        self.levels = self.levels.or(other.levels);
+        if self.flights.is_empty() {
+            self.flights = other.flights.clone();
+        }
+        if self.entrances.is_empty() {
+            self.entrances = other.entrances.clone();
         }
     }
 }

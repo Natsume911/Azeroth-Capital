@@ -76,6 +76,9 @@ pub struct AddonExport {
     pub scan: Option<AuctionScan>,
     /// What each zone's map is made of (sizes and the game's file numbers).
     pub map_art: Vec<capital_core::routes::MapArt>,
+    /// Trainers, merchants, auction houses, banks and mailboxes the
+    /// characters used, where they stand.
+    pub places: Vec<capital_core::routes::NotedPlace>,
     pub warnings: Vec<String>,
 }
 
@@ -210,6 +213,16 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
             let (crate::lua::LuaKey::Int(id), Some(t)) = (key, value.as_table()) else { continue };
             if let Some(art) = map_art(*id, t) {
                 out.map_art.push(art);
+            }
+        }
+    }
+
+    // { ["npc:<id>" | "mail:<map>:<x>:<y>"] = { k, n, id, map, x, y, z, f, h, at } }
+    if let Some(places) = db.get("places").and_then(LuaValue::as_table) {
+        for (key, value) in places.entries.iter().take(400) {
+            let (crate::lua::LuaKey::Str(key), Some(t)) = (key, value.as_table()) else { continue };
+            if let Some(p) = noted_place(key, t) {
+                out.places.push(p);
             }
         }
     }
@@ -808,15 +821,69 @@ fn map_art(id: i64, t: &LuaTable) -> Option<capital_core::routes::MapArt> {
             }
         }
     }
+    // Named places on the map: { name, x, y [, faction] }, in percent.
+    let labels = |key: &str, max: usize| -> Vec<capital_core::routes::MapLabel> {
+        let Some(list) = t.get(key).and_then(LuaValue::as_table) else { return Vec::new() };
+        list.entries
+            .values()
+            .take(max)
+            .filter_map(LuaValue::as_table)
+            .filter_map(|l| {
+                let name = match l.get_index(1)? {
+                    LuaValue::String(s) => clean(s).chars().take(60).collect::<String>(),
+                    _ => return None,
+                };
+                let x = l.get_index(2)?.as_f64().filter(|v| (0.0..=100.0).contains(v))?;
+                let y = l.get_index(3)?.as_f64().filter(|v| (0.0..=100.0).contains(v))?;
+                let faction = l.get_index(4).and_then(LuaValue::as_i64).and_then(|v| u8::try_from(v).ok());
+                (!name.is_empty()).then_some(capital_core::routes::MapLabel { name, x, y, faction })
+            })
+            .collect()
+    };
+    let levels = t.get("lv").and_then(LuaValue::as_table).and_then(|l| {
+        let lo = u32::try_from(l.get_index(1)?.as_i64()?).ok()?;
+        let hi = u32::try_from(l.get_index(2)?.as_i64()?).ok()?;
+        (lo >= 1 && lo <= hi && hi <= 1_000).then_some((lo, hi))
+    });
     Some(capital_core::routes::MapArt {
         map_id: u32::try_from(id).ok().filter(|v| *v > 0)?,
-        name: string(t, "n").unwrap_or_default(),
+        name: string(t, "n").map(|n| n.chars().take(60).collect()).unwrap_or_default(),
         width: side("w")?,
         height: side("h")?,
         tile_width: side("tw")?,
         tile_height: side("th")?,
         files: files(t)?,
         overlays,
+        parent: int(t, "p").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0),
+        kind: int(t, "ty").and_then(|v| u8::try_from(v).ok()).filter(|v| (1..=6).contains(v)),
+        levels,
+        flights: labels("fp", 40),
+        entrances: labels("de", 20),
+    })
+}
+
+/// A place noted in game: a known kind, on a map, inside it.
+fn noted_place(key: &str, t: &LuaTable) -> Option<capital_core::routes::NotedPlace> {
+    const KINDS: [&str; 5] = ["trainer", "merchant", "auction", "bank", "mail"];
+    let key: String = key.chars().take(48).collect();
+    if !key.chars().all(|c| c.is_ascii_alphanumeric() || c == ':' || c == '-') {
+        return None;
+    }
+    let kind = string(t, "k").filter(|k| KINDS.contains(&k.as_str()))?;
+    let coord = |k: &str| t.get(k).and_then(LuaValue::as_f64).filter(|v| (0.0..=100.0).contains(v));
+    let short = |k: &str| string(t, k).map(|s| s.chars().take(60).collect::<String>());
+    Some(capital_core::routes::NotedPlace {
+        key,
+        kind,
+        name: short("n").unwrap_or_default(),
+        npc_id: int(t, "id").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0),
+        map_id: int(t, "map").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0)?,
+        x: coord("x")?,
+        y: coord("y")?,
+        zone: short("z").unwrap_or_default(),
+        faction: short("f").map(|f| f.to_ascii_lowercase()).filter(|f| f == "alliance" || f == "horde"),
+        house: short("h").filter(|h| h == "neutral" || h == "faction"),
+        at: int(t, "at").unwrap_or(0).max(0),
     })
 }
 
@@ -992,6 +1059,41 @@ mod tests {
         assert!(!c.name.chars().any(char::is_control), "no terminal escapes: {:?}", c.name);
         assert!(c.name.chars().count() <= 2 * MAX_TEXT + 1, "names are bounded");
         assert!(e.ledger.len() <= MAX_LIST, "lists are bounded: {}", e.ledger.len());
+    }
+
+    #[test]
+    fn zone_facts_and_places_are_read_within_bounds() {
+        let long = "x".repeat(500);
+        let text = format!(
+            r#"AzerothCapitalDB = {{ schema = 2, characters = {{}},
+                mapArt = {{
+                    [1429] = {{ n = "Foresta di Elwynn", w = 1002, h = 668, tw = 256, th = 256, f = {{ 1, 2 }}, p = 1415, ty = 3, lv = {{ 1, 10 }},
+                        fp = {{ {{ "Volo", 41.2, 65.4, 2 }}, {{ "Off the map", 150, 10 }}, {{ "{long}", 10, 10 }} }},
+                        de = {{ {{ "Deeps", 10, 20 }} }} }},
+                    [947] = {{ n = "Azeroth", w = 1002, h = 668, tw = 256, th = 256, f = {{ 3 }}, ty = 1, lv = {{ 10, 1 }} }},
+                }},
+                places = {{
+                    ["npc:90001"] = {{ k = "bank", n = "Banker[2J", id = 90001, map = 1429, x = 60.1, y = 70.4, z = "Elwynn", f = "Alliance", at = 1765000000 }},
+                    ["mail:1429:62:71"] = {{ k = "mail", map = 1429, x = 62.3, y = 71.1, at = 1765000000 }},
+                    ["npc:90002"] = {{ k = "rocket", map = 1429, x = 1, y = 1 }},
+                    ["npc:90003"] = {{ k = "bank", map = 1429, x = 500, y = 1 }},
+                    ["bad key; DROP"] = {{ k = "bank", map = 1429, x = 1, y = 1 }},
+                }},
+            }}"#
+        );
+        let e = decode_file(&text).unwrap();
+        let z = e.map_art.iter().find(|a| a.map_id == 1429).unwrap();
+        assert_eq!((z.parent, z.kind, z.levels), (Some(1415), Some(3), Some((1, 10))));
+        assert_eq!(z.flights.len(), 2, "a flight point off the map is left out");
+        assert_eq!((z.flights[0].name.as_str(), z.flights[0].x, z.flights[0].faction), ("Volo", 41.2, Some(2)));
+        assert!(z.flights[1].name.chars().count() <= 60, "names are bounded");
+        assert_eq!(z.entrances[0].name, "Deeps");
+        let w = e.map_art.iter().find(|a| a.map_id == 947).unwrap();
+        assert_eq!((w.kind, w.levels), (Some(1), None), "levels the wrong way round are no levels");
+        assert_eq!(e.places.len(), 2, "unknown kinds, positions off the map and odd keys are refused");
+        let bank = e.places.iter().find(|p| p.kind == "bank").unwrap();
+        assert!(!bank.name.chars().any(char::is_control), "{:?}", bank.name);
+        assert_eq!((bank.npc_id, bank.map_id, bank.faction.as_deref()), (Some(90001), 1429, Some("alliance")));
     }
 
     #[test]

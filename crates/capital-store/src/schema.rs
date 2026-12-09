@@ -255,4 +255,15 @@ CREATE TABLE map_art (
     updated_at INTEGER NOT NULL
 );
 "#,
+    // The places the addon noted as their windows opened: trainers,
+    // merchants, auction houses, banks and mailboxes, where they stand.
+    r#"
+CREATE TABLE places (
+    key    TEXT    PRIMARY KEY,
+    map_id INTEGER NOT NULL,
+    data   TEXT    NOT NULL,
+    at     INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX places_map ON places(map_id);
+"#,
 ];

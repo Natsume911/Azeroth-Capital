@@ -1,0 +1,469 @@
+import AppKit
+import SwiftUI
+import CapitalCore
+
+/// The Atlas: Azeroth, its two continents and every zone, with the game's
+/// own painted maps (drawn from the game installed on this Mac, never
+/// shipped), what the game says of each zone (levels, flight points,
+/// dungeon entrances, through the addon), the places the characters used,
+/// the rank trainers of the path to 300, and a few sentences of story
+/// written for the app.
+struct AtlasView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var atlas: AtlasViewDto?
+    @State private var selected: UInt32?
+    @State private var zone: AtlasZoneDto?
+    /// Drawn maps, small for the cards and full for the open zone.
+    @State private var thumbs: [UInt32: NSImage] = [:]
+    @State private var full: [UInt32: NSImage] = [:]
+    @State private var hasGameRoot = GameRoot.resolve() != nil
+    @State private var drawing = false
+
+    var body: some View {
+        Group {
+            if let id = selected {
+                ZoneDetail(zone: zone, image: full[id], hasGameRoot: hasGameRoot, back: { selected = nil }, chooseFolder: chooseGameRoot)
+                    .task(id: id) { await openZone(id) }
+            } else {
+                home
+            }
+        }
+        .task(id: model.revision) {
+            atlas = await model.call { try $0.atlas() }
+            await drawThumbnails()
+        }
+    }
+
+    // MARK: - Home
+
+    private var home: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.gap + 6) {
+                if let a = atlas {
+                    if let world = a.world { hero(world) }
+                    if !hasGameRoot || a.noted == 0 { setup(noted: a.noted) }
+                    ForEach(a.continents, id: \.map.mapId) { c in continent(c) }
+                    if !a.others.isEmpty {
+                        section(title: L("Campi di battaglia e altro", "Battlegrounds and more"), story: nil, zones: a.others)
+                    }
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+                }
+            }
+            .padding(Theme.page)
+        }
+    }
+
+    /// The painted map of Azeroth, with its name and story over it.
+    private func hero(_ world: AtlasMapDto) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            if let image = full[world.mapId] ?? thumbs[world.mapId] {
+                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                    .frame(maxWidth: .infinity).frame(height: 300).clipped()
+            } else {
+                LinearGradient(colors: [Color.well, Color.surface], startPoint: .top, endPoint: .bottom)
+                    .frame(maxWidth: .infinity).frame(height: 200)
+                    .overlay(Image(systemName: "globe.europe.africa").font(.system(size: 64)).foregroundStyle(Color.gold.opacity(0.35)))
+            }
+            LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .center, endPoint: .bottom)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(verbatim: world.name).font(Theme.brand(34)).foregroundStyle(Color.goldBright)
+                if let story = world.story {
+                    Text(verbatim: story).font(.callout).foregroundStyle(.white.opacity(0.9)).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 760, alignment: .leading)
+                }
+            }
+            .padding(20)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Color.gold.opacity(0.35), lineWidth: 1))
+    }
+
+    /// What it takes to see the game's own maps and facts.
+    private func setup(noted: UInt32) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: "map.fill").font(.system(size: 26)).foregroundStyle(Color.gold)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(L("Le mappe dipinte del gioco, zona per zona", "The game's painted maps, zone by zone")).font(.headline)
+                Text(!hasGameRoot
+                     ? L("Scegli una volta la cartella World of Warcraft: l'app ne legge le mappe sul tuo Mac, senza cambiare nulla.",
+                         "Choose the World of Warcraft folder once: the app reads its maps on your Mac and changes nothing.")
+                     : L("Entra in gioco una volta con l'addon aggiornato: annota da solo mappe, livelli, punti di volo e dungeon di ogni zona. Poi sincronizza.",
+                         "Log in once with the updated addon: it notes every zone's map, levels, flight points and dungeons by itself. Then sync."))
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            if !hasGameRoot {
+                Button(L("Scegli la cartella…", "Choose the folder…")) { chooseGameRoot() }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity)
+        .background(Color.surface, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Color.gold.opacity(0.5), lineWidth: 1))
+    }
+
+    private func continent(_ c: AtlasContinentDto) -> some View {
+        section(title: c.map.name, story: c.map.story, zones: c.zones, banner: thumbs[c.map.mapId])
+    }
+
+    private func section(title: String, story: String?, zones: [AtlasMapDto], banner: NSImage? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 16) {
+                if let banner {
+                    Image(nsImage: banner).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                        .frame(width: 180, height: 120).clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(verbatim: title).font(Theme.brand(24)).foregroundStyle(Color.gold)
+                    if let story { Text(verbatim: story).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                }
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: Theme.gap, alignment: .top)], alignment: .leading, spacing: Theme.gap) {
+                ForEach(zones, id: \.mapId) { z in
+                    Button { selected = z.mapId } label: { ZoneCard(zone: z, image: thumbs[z.mapId]) }
+                        .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    // MARK: - Loading
+
+    /// Every noted map, drawn once (the first time takes a while: the
+    /// engine draws them all in one go and keeps them), kept small.
+    private func drawThumbnails() async {
+        guard hasGameRoot, let a = atlas, !drawing else { return }
+        drawing = true
+        defer { drawing = false }
+        var ids: [UInt32] = []
+        if let w = a.world, w.hasArt { ids.append(w.mapId) }
+        for c in a.continents {
+            if c.map.hasArt { ids.append(c.map.mapId) }
+            ids += c.zones.filter(\.hasArt).map(\.mapId)
+        }
+        ids += a.others.filter(\.hasArt).map(\.mapId)
+        for id in ids where thumbs[id] == nil {
+            let found = await model.gameMap(mapId: id)
+            guard let url = found.image, let image = NSImage(contentsOf: url) else { continue }
+            if id == a.world?.mapId { full[id] = image }
+            thumbs[id] = image.scaled(toWidth: 480)
+        }
+    }
+
+    private func openZone(_ id: UInt32) async {
+        zone = nil
+        zone = await model.call { try $0.atlasZone(mapId: id) } ?? nil
+        if hasGameRoot, full[id] == nil, zone?.map.hasArt == true {
+            let found = await model.gameMap(mapId: id)
+            if let url = found.image { full[id] = NSImage(contentsOf: url) }
+        }
+    }
+
+    private func chooseGameRoot() {
+        if GameRoot.choose(near: model.wowFolder) != nil {
+            hasGameRoot = true
+            Task { await drawThumbnails() }
+        } else {
+            model.errorMessage = L("Questa non sembra la cartella World of Warcraft: scegli quella che contiene _forever_ e Data.",
+                                   "This does not look like the World of Warcraft folder: choose the one holding _forever_ and Data.")
+        }
+    }
+}
+
+// MARK: - A zone's card
+
+private struct ZoneCard: View {
+    let zone: AtlasMapDto
+    let image: NSImage?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack {
+                if let image {
+                    Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                } else {
+                    LinearGradient(colors: [Color.well, Color.surface], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    Image(systemName: "map").font(.system(size: 30)).foregroundStyle(Color.gold.opacity(0.4))
+                }
+            }
+            .frame(height: 120)
+            .frame(maxWidth: .infinity)
+            .clipped()
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(verbatim: zone.name).font(.headline).lineLimit(1)
+                    Spacer(minLength: 4)
+                    if let lo = zone.levelMin, let hi = zone.levelMax {
+                        Text(verbatim: lo == hi ? "\(lo)" : "\(lo)–\(hi)")
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .background(Color.gold.opacity(0.18), in: Capsule())
+                            .foregroundStyle(Color.gold)
+                            .help(L("Livelli", "Levels"))
+                    }
+                }
+                if let story = zone.story {
+                    Text(verbatim: story).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                }
+                HStack(spacing: 12) {
+                    if zone.flights > 0 { Label("\(zone.flights)", systemImage: "bird.fill").help(L("Punti di volo", "Flight points")) }
+                    if zone.entrances > 0 { Label("\(zone.entrances)", systemImage: "door.left.hand.open").help(L("Dungeon", "Dungeons")) }
+                    if zone.places > 0 { Label("\(zone.places)", systemImage: "mappin.and.ellipse").help(L("Luoghi che hai usato", "Places you used")) }
+                    if zone.nodes > 0 { Label("\(zone.nodes)", systemImage: "leaf.fill").help(L("Nodi di raccolta", "Gathering nodes")) }
+                }
+                .font(.caption2).foregroundStyle(.secondary)
+            }
+            .padding(12)
+        }
+        .card()
+        .contentShape(Rectangle())
+    }
+}
+
+// MARK: - A zone in full
+
+private struct ZoneDetail: View {
+    @EnvironmentObject var model: AppModel
+    let zone: AtlasZoneDto?
+    let image: NSImage?
+    let hasGameRoot: Bool
+    let back: () -> Void
+    let chooseFolder: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.gap) {
+                Button(action: back) { Label(L("Atlante", "Atlas"), systemImage: "chevron.left") }
+                    .buttonStyle(.link)
+                if let z = zone {
+                    header(z)
+                    HStack(alignment: .top, spacing: Theme.gap) {
+                        PinnedMap(image: image, pins: z.pins)
+                            .frame(minWidth: 420, maxWidth: .infinity)
+                            .card()
+                        VStack(alignment: .leading, spacing: Theme.gap) {
+                            if let story = z.map.story {
+                                Panel(title: L("Storia", "Story")) {
+                                    Text(verbatim: story).font(.body).fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            facts(z)
+                        }
+                        .frame(width: 340)
+                    }
+                    if image == nil && z.map.hasArt && !hasGameRoot {
+                        Button(L("Mostra la mappa vera: scegli la cartella World of Warcraft…", "Show the real map: choose the World of Warcraft folder…"), action: chooseFolder)
+                            .buttonStyle(.borderedProminent)
+                    }
+                    lists(z)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+                }
+            }
+            .padding(Theme.page)
+        }
+    }
+
+    private func header(_ z: AtlasZoneDto) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(verbatim: z.map.name).font(Theme.brand(30)).foregroundStyle(Color.goldBright)
+            if let parent = z.parentName { Text(verbatim: parent).font(.title3).foregroundStyle(.secondary) }
+            Spacer()
+            if let lo = z.map.levelMin, let hi = z.map.levelMax {
+                Text(L("Livelli \(lo)–\(hi)", "Levels \(lo)–\(hi)"))
+                    .font(.callout.weight(.semibold).monospacedDigit())
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(Color.gold.opacity(0.18), in: Capsule())
+                    .foregroundStyle(Color.gold)
+            }
+        }
+    }
+
+    private func facts(_ z: AtlasZoneDto) -> some View {
+        Panel(title: L("Sulla mappa", "On the map")) {
+            ForEach(PinKind.order, id: \.self) { kind in
+                let n = z.pins.filter { $0.kind == kind }.count
+                if n > 0 {
+                    HStack(spacing: 8) {
+                        PinIcon(kind: kind, size: 18)
+                        Text(PinKind.title(kind))
+                        Spacer()
+                        Text("\(n)").monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    .font(.callout)
+                }
+            }
+            if z.pins.isEmpty {
+                Text(L("Niente ancora: l'addon annota punti di volo e dungeon all'accesso, e i luoghi quando ne apri la finestra.",
+                       "Nothing yet: the addon notes flight points and dungeons at login, and places when you open their window."))
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func lists(_ z: AtlasZoneDto) -> some View {
+        let columns = [GridItem(.adaptive(minimum: 300), spacing: Theme.gap, alignment: .top)]
+        LazyVGrid(columns: columns, alignment: .leading, spacing: Theme.gap) {
+            ForEach(PinKind.order, id: \.self) { kind in
+                let pins = z.pins.filter { $0.kind == kind }
+                if !pins.isEmpty {
+                    Panel(title: PinKind.title(kind)) {
+                        ForEach(Array(pins.enumerated()), id: \.offset) { _, p in
+                            HStack(spacing: 8) {
+                                PinIcon(kind: kind, size: 16)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(verbatim: p.name.isEmpty ? PinKind.title(kind) : p.name)
+                                    if let d = PinKind.detail(p) { Text(verbatim: d).font(.caption).foregroundStyle(.secondary) }
+                                }
+                                Spacer()
+                                Text(String(format: "%.1f, %.1f", p.x, p.y)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                            .font(.callout)
+                        }
+                    }
+                }
+            }
+            if !z.nodes.isEmpty {
+                Panel(title: L("Nodi di raccolta", "Gathering nodes")) {
+                    ForEach(Array(z.nodes.enumerated()), id: \.offset) { _, n in
+                        HStack(spacing: 8) {
+                            Image(systemName: NodeKind.symbol(n.kind)).foregroundStyle(NodeKind.colour(n.kind))
+                            Text(verbatim: n.name)
+                            Spacer()
+                            Text("\(n.count)").monospacedDigit().foregroundStyle(.secondary)
+                        }
+                        .font(.callout)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Pins
+
+enum PinKind {
+    static let order = ["flight", "entrance", "rank", "trainer", "auction", "bank", "mail", "merchant"]
+
+    static func title(_ kind: String) -> String {
+        switch kind {
+        case "flight": return L("Punti di volo", "Flight points")
+        case "entrance": return L("Dungeon e incursioni", "Dungeons and raids")
+        case "rank": return L("Istruttori di rango", "Rank trainers")
+        case "trainer": return L("Istruttori", "Trainers")
+        case "auction": return L("Case d'aste", "Auction houses")
+        case "bank": return L("Banche", "Banks")
+        case "mail": return L("Cassette della posta", "Mailboxes")
+        case "merchant": return L("Mercanti", "Merchants")
+        default: return kind
+        }
+    }
+
+    static func symbol(_ kind: String) -> String {
+        switch kind {
+        case "flight": return "bird.fill"
+        case "entrance": return "door.left.hand.open"
+        case "rank": return "star.fill"
+        case "trainer": return "graduationcap.fill"
+        case "auction": return "building.columns.fill"
+        case "bank": return "banknote.fill"
+        case "mail": return "envelope.fill"
+        default: return "cart.fill"
+        }
+    }
+
+    static func colour(_ kind: String) -> Color {
+        switch kind {
+        case "flight": return Color(nsColor: NSColor(hex: 0x4A9BD9))
+        case "entrance": return Color(nsColor: NSColor(hex: 0xB04A4A))
+        case "rank": return Color.gold
+        case "auction": return Color(nsColor: NSColor(hex: 0x8A6FC9))
+        default: return Color(nsColor: NSColor(hex: 0x6F8F7A))
+        }
+    }
+
+    /// A line under a pin's name: whom a flight point serves, what a rank
+    /// trainer teaches, which house an auction house is.
+    static func detail(_ p: AtlasPin) -> String? {
+        switch p.kind {
+        case "flight":
+            if p.detail == "alliance" { return L("Alleanza", "Alliance") }
+            if p.detail == "horde" { return L("Orda", "Horde") }
+            return nil
+        case "rank":
+            let parts = p.detail.split(separator: " ").map(String.init)
+            guard parts.count >= 2 else { return nil }
+            let faction = parts.count > 2 ? parts[2] : ""
+            let who = faction == "alliance" ? L(" · Alleanza", " · Alliance") : faction == "horde" ? L(" · Orda", " · Horde") : ""
+            return "\(Fmt.profession(parts[0])) · \(Fmt.rank(parts[1]))\(who)"
+        case "auction":
+            return p.detail == "neutral" ? L("Blackwater, per entrambe le fazioni", "Blackwater, for both factions") : nil
+        default:
+            return nil
+        }
+    }
+}
+
+struct PinIcon: View {
+    let kind: String
+    var size: CGFloat = 18
+
+    var body: some View {
+        ZStack {
+            Circle().fill(Color.black.opacity(0.55)).frame(width: size + 6, height: size + 6)
+            Circle().fill(PinKind.colour(kind)).frame(width: size + 2, height: size + 2)
+            Image(systemName: PinKind.symbol(kind)).font(.system(size: size * 0.55, weight: .bold)).foregroundStyle(.white)
+        }
+    }
+}
+
+/// The zone's map with its pins, in the map's own proportions.
+private struct PinnedMap: View {
+    let image: NSImage?
+    let pins: [AtlasPin]
+
+    private var ratio: CGFloat {
+        guard let image, image.size.height > 0 else { return 1002.0 / 668.0 }
+        return image.size.width / image.size.height
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let width: CGFloat = min(geo.size.width, geo.size.height * ratio)
+            let height: CGFloat = width / ratio
+            ZStack(alignment: .topLeading) {
+                if let image {
+                    Image(nsImage: image).resizable().interpolation(.high).frame(width: width, height: height)
+                } else {
+                    RoundedRectangle(cornerRadius: 8).fill(Color.well).frame(width: width, height: height)
+                        .overlay(Image(systemName: "map").font(.system(size: 48)).foregroundStyle(Color.gold.opacity(0.3)))
+                }
+                ForEach(Array(pins.enumerated()), id: \.offset) { _, p in
+                    PinIcon(kind: p.kind, size: 16)
+                        .help(Text(verbatim: p.name.isEmpty ? PinKind.title(p.kind) : p.name))
+                        .position(x: CGFloat(p.x) / 100 * width, y: CGFloat(p.y) / 100 * height)
+                }
+            }
+            .frame(width: width, height: height)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .aspectRatio(ratio, contentMode: .fit)
+        .padding(8)
+    }
+}
+
+extension NSImage {
+    /// A copy at most `width` points wide, for cards (a full map is large).
+    func scaled(toWidth width: CGFloat) -> NSImage {
+        guard size.width > width, size.width > 0 else { return self }
+        let target = NSSize(width: width, height: (size.height * width / size.width).rounded())
+        let out = NSImage(size: target)
+        out.lockFocus()
+        draw(in: NSRect(origin: .zero, size: target), from: .zero, operation: .copy, fraction: 1)
+        out.unlockFocus()
+        return out
+    }
+}

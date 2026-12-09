@@ -924,6 +924,30 @@ impl Store {
         Ok(rows.filter_map(|r| r.ok()).filter_map(|a| serde_json::from_str(&a).ok()).collect())
     }
 
+    /// Stores the places noted in game; a place seen again later moves to
+    /// where it was seen last.
+    pub fn upsert_places(&mut self, places: &[capital_core::routes::NotedPlace]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        for p in places {
+            n += tx.execute(
+                "INSERT INTO places(key, map_id, data, at) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(key) DO UPDATE SET map_id = excluded.map_id, data = excluded.data, at = excluded.at
+                 WHERE excluded.at >= places.at",
+                params![p.key, p.map_id, serde_json::to_string(p)?, p.at],
+            )?;
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// The places noted on one map, or on every map.
+    pub fn places(&self, map_id: Option<u32>) -> Result<Vec<capital_core::routes::NotedPlace>> {
+        let mut stmt = self.conn.prepare_cached("SELECT data FROM places WHERE ?1 IS NULL OR map_id = ?1 ORDER BY at DESC")?;
+        let rows = stmt.query_map([map_id], |r| r.get::<_, String>(0))?;
+        Ok(rows.filter_map(|r| r.ok()).filter_map(|d| serde_json::from_str(&d).ok()).collect())
+    }
+
     // -------------------------------------------------------------- characters
 
     /// Stores a character unless the stored copy is newer.

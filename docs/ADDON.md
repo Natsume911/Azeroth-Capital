@@ -224,6 +224,8 @@ Wherever the terminal lists an item (Today, Production, Sell, the Market tab's l
 
 The Market tab has the same as two buttons beside the item's name: **At the AH** and **Copy**. The name is always the client's own: an Italian client gets *Sanguesacro*, not *Kingsblood*, so it finds the item in the house's search.
 
+**The Atlas.** The desktop app's Atlas page shows Azeroth, its two continents and every zone with the game's painted maps (drawn from your installation, like the Maps page), the levels, flight points and dungeon entrances the addon notes at login (`C_Map.GetMapLevels`, `C_TaxiMap.GetTaxiNodesForMap`, `C_EncounterJournal.GetDungeonEntrancesForMap` where the client has them), the places your characters used, the rank trainers of the path to 300, your gathering nodes, and a short story of each zone written for the app.
+
 **In the desktop app.** At each login the addon notes what every zone's map is made of, as the game's own map functions say (`C_Map.GetMapArtLayers`, `C_Map.GetMapArtLayerTextures`, `C_MapExplorationInfo.GetExploredMapTextures`): sizes and the game's file numbers of the textures, and the areas each of your characters has explored. The app's Maps page then reads those textures from the game installed on your Mac (choose the World of Warcraft folder once: it is only read) and draws the real map behind your points and route, as the game draws it, explored areas included. Nothing of Blizzard's is shipped with the app or downloaded: the images are made on your Mac from your installation, and kept in the app's cache until the game updates.
 
 ## Options
@@ -302,7 +304,9 @@ AzerothCapitalDB = {
   merchants = { [npcID] = { name, at, faction, items = { { i, n = stack, p = price in copper, a = available, f = Favor }, … } }, … },  -- max 300
   trainers = { [profession] = { at, lines = { [name] = { s = skill asked, c = price in copper, i = item made, lv = level asked, t = <unix> }, … } }, … },
   places = { ["npc:<id>" | "mail:<map>:<x>:<y>"] = { k = "trainer"|"merchant"|"auction"|"bank"|"mail", n = name, id = npcID, map = uiMapID, x, y (0–100), z = zone, f = faction, h = house (auction), at }, … },  -- max 400
-  mapArt = { [uiMapID] = { n = name, w, h, tw, th = tile size, f = { texture file, … }, o = { [first file] = { w, h, x, y, f = { … } } }, t }, … },  -- max 300 zones
+  mapArt = { [uiMapID] = { n = name, w, h, tw, th = tile size, f = { texture file, … }, o = { [first file] = { w, h, x, y, f = { … } } },
+               p = parent map, ty = map kind (1 world, 2 continent, 3 zone), lv = { min level, max level },
+               fp = { { flight point, x, y, faction }, … }, de = { { dungeon entrance, x, y }, … }, t }, … },  -- max 300 maps
   effects = { [recipeID] = { name, prof, r = { { itemID, qty }, … } } },  -- recipes that make no item (enchantments), max 600
 }
 ```

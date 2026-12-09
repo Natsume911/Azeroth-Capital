@@ -1958,3 +1958,115 @@ pub struct GameMap {
     pub path: Option<String>,
     pub noted: bool,
 }
+
+/// One map of the Atlas: the world (kind 1), a continent (2) or a zone (3).
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct AtlasMapDto {
+    pub map_id: u32,
+    pub name: String,
+    pub kind: u8,
+    pub parent: Option<u32>,
+    pub level_min: Option<u32>,
+    pub level_max: Option<u32>,
+    pub story: Option<String>,
+    pub has_art: bool,
+    pub flights: u32,
+    pub entrances: u32,
+    pub places: u32,
+    pub nodes: u32,
+}
+
+impl From<&capital_engine::atlas::AtlasMap> for AtlasMapDto {
+    fn from(m: &capital_engine::atlas::AtlasMap) -> Self {
+        AtlasMapDto {
+            map_id: m.map_id,
+            name: m.name.clone(),
+            kind: m.kind,
+            parent: m.parent,
+            level_min: m.levels.map(|l| l.0),
+            level_max: m.levels.map(|l| l.1),
+            story: m.story.clone(),
+            has_art: m.has_art,
+            flights: m.flights,
+            entrances: m.entrances,
+            places: m.places,
+            nodes: m.nodes,
+        }
+    }
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct AtlasContinentDto {
+    pub map: AtlasMapDto,
+    pub zones: Vec<AtlasMapDto>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct AtlasViewDto {
+    pub world: Option<AtlasMapDto>,
+    pub continents: Vec<AtlasContinentDto>,
+    pub others: Vec<AtlasMapDto>,
+    pub noted: u32,
+}
+
+impl From<&capital_engine::atlas::AtlasView> for AtlasViewDto {
+    fn from(v: &capital_engine::atlas::AtlasView) -> Self {
+        AtlasViewDto {
+            world: v.world.as_ref().map(AtlasMapDto::from),
+            continents: v.continents.iter().map(|c| AtlasContinentDto { map: AtlasMapDto::from(&c.map), zones: c.zones.iter().map(AtlasMapDto::from).collect() }).collect(),
+            others: v.others.iter().map(AtlasMapDto::from).collect(),
+            noted: v.noted,
+        }
+    }
+}
+
+/// A named place on a map, in percent: a flight point, a dungeon's
+/// entrance, a place the characters used, a rank trainer.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct AtlasPin {
+    /// `flight`, `entrance`, `trainer`, `merchant`, `auction`, `bank`,
+    /// `mail` or `rank` (a rank trainer of the path to 300).
+    pub kind: String,
+    pub name: String,
+    /// What it is beyond its name: the profession and rank of a rank
+    /// trainer, the faction a flight point serves, an auction house's house.
+    pub detail: String,
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct AtlasNodesDto {
+    pub name: String,
+    pub kind: String,
+    pub count: u32,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct AtlasZoneDto {
+    pub map: AtlasMapDto,
+    pub parent_name: Option<String>,
+    pub pins: Vec<AtlasPin>,
+    pub nodes: Vec<AtlasNodesDto>,
+}
+
+impl From<&capital_engine::atlas::AtlasZone> for AtlasZoneDto {
+    fn from(z: &capital_engine::atlas::AtlasZone) -> Self {
+        let faction = |f: Option<u8>| match f {
+            Some(1) => "horde",
+            Some(2) => "alliance",
+            _ => "",
+        };
+        let mut pins: Vec<AtlasPin> = Vec::new();
+        pins.extend(z.flights.iter().map(|f| AtlasPin { kind: "flight".into(), name: f.name.clone(), detail: faction(f.faction).into(), x: f.x, y: f.y }));
+        pins.extend(z.entrances.iter().map(|e| AtlasPin { kind: "entrance".into(), name: e.name.clone(), detail: String::new(), x: e.x, y: e.y }));
+        pins.extend(z.trainers.iter().map(|t| AtlasPin { kind: "rank".into(), name: t.name.clone(), detail: format!("{} {} {}", t.profession, t.rank, t.faction), x: t.x, y: t.y }));
+        pins.extend(z.places.iter().map(|p| AtlasPin { kind: p.kind.clone(), name: p.name.clone(), detail: p.house.clone().unwrap_or_default(), x: p.x, y: p.y }));
+        AtlasZoneDto {
+            map: AtlasMapDto::from(&z.map),
+            parent_name: z.parent_name.clone(),
+            pins,
+            nodes: z.nodes.iter().map(|n| AtlasNodesDto { name: n.name.clone(), kind: n.kind.clone(), count: n.count }).collect(),
+        }
+    }
+}

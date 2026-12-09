@@ -1,0 +1,371 @@
+{
+  "version": 1,
+  "updated": "2026-12-09",
+  "about": "The Atlas's own texts: two or three sentences of story for the world, each continent and each zone, written for this app (not copied from any wiki or guide), with the zone's name in English and the game's uiMapID (Classic Era UiMap table, as Questie's public export and Guidelime's map table list them; parent ids from the same table). Levels, flight points, dungeon entrances and the map art itself come from the player's own game, through the addon.",
+  "maps": {
+    "947": {
+      "name": "Azeroth",
+      "parent": null,
+      "kind": 1,
+      "it": "Il mondo di Warcraft: due continenti, i Regni Orientali e Kalimdor, divisi dal Grande Mare. Al centro ribolle il Maelstrom, ciò che resta del Pozzo dell'Eternità esploso diecimila anni fa nella Guerra degli Antichi, la Frattura che spezzò l'unico continente in più terre.",
+      "en": "The world of Warcraft: two continents, the Eastern Kingdoms and Kalimdor, parted by the Great Sea. At its heart churns the Maelstrom, what is left of the Well of Eternity, which blew apart ten thousand years ago in the War of the Ancients: the Sundering that broke the single continent into many lands."
+    },
+    "1415": {
+      "name": "Eastern Kingdoms",
+      "parent": 947,
+      "kind": 2,
+      "it": "La terra degli antichi regni umani, dei nani di Khaz Modan e degli elfi di Quel'Thalas. Qui l'Orda passò dal Portale Oscuro nella Prima Guerra, e qui la Piaga trasformò Lordaeron in una terra di non morti nella Terza Guerra.",
+      "en": "The land of the old human kingdoms, of the dwarves of Khaz Modan and of the elves of Quel'Thalas. Here the Horde came through the Dark Portal in the First War, and here the Plague turned Lordaeron into a land of the undead in the Third War."
+    },
+    "1414": {
+      "name": "Kalimdor",
+      "parent": 947,
+      "kind": 2,
+      "it": "Il continente degli elfi della notte e dei tauren, dove dopo la Terza Guerra Thrall guidò gli orchi a fondare una nuova patria. Sul Monte Hyjal, diecimila anni dopo la Guerra degli Antichi, la Legione Infuocata fu fermata ancora una volta.",
+      "en": "The continent of the night elves and the tauren, where after the Third War Thrall led the orcs to found a new home. On Mount Hyjal, ten thousand years after the War of the Ancients, the Burning Legion was stopped once more."
+    },
+    "1429": {
+      "name": "Elwynn Forest",
+      "parent": 1415,
+      "kind": 3,
+      "it": "Il cuore del regno di Stormwind: fattorie, la locanda di Goldshire e l'Abbazia di Northshire, dove iniziano gli umani. Coboldi nelle miniere, gnoll e banditi Defias minacciano i campi.",
+      "en": "The heartland of the kingdom of Stormwind: farms, the inn at Goldshire and Northshire Abbey, where humans begin. Kobolds in the mines, gnolls and Defias bandits threaten the fields."
+    },
+    "1426": {
+      "name": "Dun Morogh",
+      "parent": 1415,
+      "kind": 3,
+      "it": "Valli innevate attorno a Ironforge, patria di nani e gnomi. Gli gnomi vivono qui da quando i trogg e il tradimento di Mekgineer Thermaplugg li hanno cacciati da Gnomeregan.",
+      "en": "Snowy valleys around Ironforge, home of dwarves and gnomes. The gnomes have lived here since troggs and the treachery of Mekgineer Thermaplugg drove them out of Gnomeregan."
+    },
+    "1420": {
+      "name": "Tirisfal Glades",
+      "parent": 1415,
+      "kind": 3,
+      "it": "Un tempo campagne di Lordaeron, oggi terra dei Reietti, che qui si risvegliano a Deathknell. A nord-est si leva il Monastero Scarlatto, roccaforte dei fanatici della Crociata Scarlatta.",
+      "en": "Once the farmland of Lordaeron, now the land of the Forsaken, who wake here at Deathknell. In the north-east stands the Scarlet Monastery, stronghold of the zealots of the Scarlet Crusade."
+    },
+    "1421": {
+      "name": "Silverpine Forest",
+      "parent": 1415,
+      "kind": 3,
+      "it": "Una foresta cupa tra Tirisfal e il Muro di Greymane di Gilneas. Nella Rocca di Zannacupa l'arcimago Arugal ha evocato i worgen che ora infestano i boschi; i Reietti vegliano dal Sepolcro.",
+      "en": "A gloomy forest between Tirisfal and Gilneas' Greymane Wall. In Shadowfang Keep Archmage Arugal summoned the worgen who now haunt the woods; the Forsaken keep watch from the Sepulcher."
+    },
+    "1436": {
+      "name": "Westfall",
+      "parent": 1415,
+      "kind": 3,
+      "it": "Campi abbandonati alla Confraternita Defias di Edwin VanCleef, scalpellini mai pagati per aver ricostruito Stormwind. Sotto Moonbrook si nascondono le Miniere della Morte; la Milizia del Popolo resiste a Sentinel Hill.",
+      "en": "Fields abandoned to Edwin VanCleef's Defias Brotherhood, stonemasons never paid for rebuilding Stormwind. Under Moonbrook lie the Deadmines; the People's Militia holds out at Sentinel Hill."
+    },
+    "1432": {
+      "name": "Loch Modan",
+      "parent": 1415,
+      "kind": 3,
+      "it": "Una valle di laghi custodita dalla grande diga di Stonewrought, terra dei nani di Ironforge. Da Thelsamar si combattono trogg e nani Ferroscuro.",
+      "en": "A valley of lakes held back by the great Stonewrought Dam, land of the dwarves of Ironforge. From Thelsamar they fight troggs and Dark Iron dwarves."
+    },
+    "1433": {
+      "name": "Redridge Mountains",
+      "parent": 1415,
+      "kind": 3,
+      "it": "Monti rossi a est di Elwynn, dove la cittadina di Lakeshire resiste agli orchi del clan Blackrock e agli gnoll che scendono dalle alture.",
+      "en": "Red hills east of Elwynn, where the town of Lakeshire holds out against the orcs of the Blackrock clan and the gnolls coming down from the heights."
+    },
+    "1431": {
+      "name": "Duskwood",
+      "parent": 1415,
+      "kind": 3,
+      "it": "Una foresta caduta in una notte senza fine. La Guardia Notturna di Darkshire tiene testa a non morti, worgen e agli orrori del cimitero di Raven Hill.",
+      "en": "A forest fallen into a night without end. The Night Watch of Darkshire holds against the undead, the worgen and the horrors of the Raven Hill cemetery."
+    },
+    "1437": {
+      "name": "Wetlands",
+      "parent": 1415,
+      "kind": 3,
+      "it": "Paludi tra Khaz Modan e le terre del nord. Il porto di Menethil collega i Regni Orientali a Kalimdor; a est, Grim Batol è in mano agli orchi Dragonmaw e ai loro draghi.",
+      "en": "Marshes between Khaz Modan and the northern lands. Menethil Harbor links the Eastern Kingdoms to Kalimdor; to the east, Grim Batol is held by the Dragonmaw orcs and their dragons."
+    },
+    "1424": {
+      "name": "Hillsbrad Foothills",
+      "parent": 1415,
+      "kind": 3,
+      "it": "Colline dove Southshore, dell'Alleanza, e Tarren Mill, dei Reietti, si fronteggiano. Qui sorge la Rocca di Durnholde, dove Thrall crebbe da schiavo.",
+      "en": "Hills where Southshore, of the Alliance, and Tarren Mill, of the Forsaken, face each other. Here stands Durnholde Keep, where Thrall grew up a slave."
+    },
+    "1416": {
+      "name": "Alterac Mountains",
+      "parent": 1415,
+      "kind": 3,
+      "it": "Le montagne dell'antico regno di Alterac, cancellato per il tradimento di Lord Perenolde durante la Seconda Guerra. Oggi vi si nascondono il Sindacato, gli orchi e i ladri di Ravenholdt.",
+      "en": "The mountains of the old kingdom of Alterac, wiped out for Lord Perenolde's betrayal in the Second War. Today the Syndicate, ogres and the rogues of Ravenholdt hide there."
+    },
+    "1417": {
+      "name": "Arathi Highlands",
+      "parent": 1415,
+      "kind": 3,
+      "it": "La culla di Arathor, il primo impero degli uomini, di cui resta Stromgarde in rovina. Il Rifugio dell'Alleanza e Hammerfall dell'Orda si contendono le alture; nel Bacino di Arathi si scontrano la Lega di Arathor e i Profanatori.",
+      "en": "The cradle of Arathor, the first human empire, of which ruined Stromgarde remains. Refuge Pointe of the Alliance and Hammerfall of the Horde vie for the highlands; in Arathi Basin the League of Arathor meets the Defilers."
+    },
+    "1434": {
+      "name": "Stranglethorn Vale",
+      "parent": 1415,
+      "kind": 3,
+      "it": "Giungla dei troll Gurubashi e della loro città di Zul'Gurub. Al capo sud c'è Booty Bay, porto dei goblin dei Pirati di Blackwater: la sua casa d'aste è aperta a entrambe le fazioni.",
+      "en": "Jungle of the Gurubashi trolls and their city of Zul'Gurub. At the southern cape lies Booty Bay, harbour of the goblins of the Blackwater Raiders: its auction house is open to both factions."
+    },
+    "1418": {
+      "name": "Badlands",
+      "parent": 1415,
+      "kind": 3,
+      "it": "Canyon riarsi dove dormono i draghi e dove gli scavi dei nani hanno riportato alla luce Uldaman, una città dei Titani. L'Orda tiene l'avamposto di Kargath.",
+      "en": "Scorched canyons where dragons sleep and where dwarven digs have unearthed Uldaman, a city of the Titans. The Horde holds the outpost of Kargath."
+    },
+    "1435": {
+      "name": "Swamp of Sorrows",
+      "parent": 1415,
+      "kind": 3,
+      "it": "Una palude malinconica dove l'Orda tiene Stonard. Nel suo lago è sprofondato il Tempio di Atal'Hakkar, eretto dai troll al dio del sangue Hakkar.",
+      "en": "A mournful swamp where the Horde holds Stonard. Into its lake sank the Temple of Atal'Hakkar, raised by the trolls to the blood god Hakkar."
+    },
+    "1425": {
+      "name": "The Hinterlands",
+      "parent": 1415,
+      "kind": 3,
+      "it": "Alture selvagge dove i nani Wildhammer di Aerie Peak volano sui loro grifoni. I troll Revantusk sono alleati dell'Orda; quelli di Jintha'Alor no.",
+      "en": "Wild highlands where the Wildhammer dwarves of Aerie Peak fly their gryphons. The Revantusk trolls are allies of the Horde; those of Jintha'Alor are not."
+    },
+    "1427": {
+      "name": "Searing Gorge",
+      "parent": 1415,
+      "kind": 3,
+      "it": "Una gola vulcanica scavata dai nani Ferroscuro, al servizio di Ragnaros. Qui si apre l'accesso al Monte Blackrock; la Confraternita del Torio commercia con chi ne guadagna la fiducia.",
+      "en": "A volcanic gorge dug by the Dark Iron dwarves in the service of Ragnaros. Here opens the way to Blackrock Mountain; the Thorium Brotherhood trades with those who earn its trust."
+    },
+    "1428": {
+      "name": "Burning Steppes",
+      "parent": 1415,
+      "kind": 3,
+      "it": "Terre bruciate ai piedi del Monte Blackrock, dominate dal drago nero Nefarian e dagli orchi Blackrock. L'Alleanza veglia da Morgan's Vigil.",
+      "en": "Burnt lands at the foot of Blackrock Mountain, ruled by the black dragon Nefarian and the Blackrock orcs. The Alliance keeps watch from Morgan's Vigil."
+    },
+    "1419": {
+      "name": "Blasted Lands",
+      "parent": 1415,
+      "kind": 3,
+      "it": "Terra devastata attorno al Portale Oscuro, da cui l'Orda invase Azeroth nella Prima Guerra. La Rocca di Nethergarde ne sorveglia i demoni.",
+      "en": "A ravaged land around the Dark Portal, through which the Horde invaded Azeroth in the First War. Nethergarde Keep watches over its demons."
+    },
+    "1430": {
+      "name": "Deadwind Pass",
+      "parent": 1415,
+      "kind": 3,
+      "it": "Un passo spoglio e morto, dominato da Karazhan, la torre del mago Medivh, l'ultimo Guardiano di Tirisfal.",
+      "en": "A bare, dead pass, overlooked by Karazhan, the tower of the magus Medivh, the last Guardian of Tirisfal."
+    },
+    "1422": {
+      "name": "Western Plaguelands",
+      "parent": 1415,
+      "kind": 3,
+      "it": "Il cuore di Lordaeron, devastato dalla Piaga. A Caer Darrow il Flagello insegna la necromanzia nella Scholomance; l'Alleanza e i Reietti tengono un piede al confine meridionale.",
+      "en": "The heart of Lordaeron, ravaged by the Plague. At Caer Darrow the Scourge teaches necromancy in the Scholomance; the Alliance and the Forsaken keep a foothold on the southern edge."
+    },
+    "1423": {
+      "name": "Eastern Plaguelands",
+      "parent": 1415,
+      "kind": 3,
+      "it": "Le terre dove Arthas purificò Stratholme e la Piaga dilagò. Nella Cappella della Speranza della Luce l'Alba d'Argento raccoglie chi combatte il Flagello.",
+      "en": "The lands where Arthas purged Stratholme and the Plague ran free. At Light's Hope Chapel the Argent Dawn gathers those who fight the Scourge."
+    },
+    "1453": {
+      "name": "Stormwind City",
+      "parent": 1415,
+      "kind": 3,
+      "it": "La capitale degli umani, ricostruita dopo la Prima Guerra. In assenza di re Varian la governa il reggente Bolvar Fordragon accanto al giovane principe Anduin.",
+      "en": "The capital of the humans, rebuilt after the First War. With King Varian missing, it is ruled by Regent Bolvar Fordragon beside young Prince Anduin."
+    },
+    "1455": {
+      "name": "Ironforge",
+      "parent": 1415,
+      "kind": 3,
+      "it": "La capitale dei nani, scavata nel cuore della montagna attorno alla Grande Forgia. Re Magni Bronzebeard vi regna; la Deeprun Tram la collega a Stormwind.",
+      "en": "The capital of the dwarves, carved into the heart of the mountain around the Great Forge. King Magni Bronzebeard rules it; the Deeprun Tram links it to Stormwind."
+    },
+    "1458": {
+      "name": "Undercity",
+      "parent": 1415,
+      "kind": 3,
+      "it": "La capitale dei Reietti, nelle cripte sotto le rovine della città di Lordaeron. Vi regna la Regina Banshee, Sylvanas Windrunner.",
+      "en": "The capital of the Forsaken, in the crypts under the ruins of the city of Lordaeron. The Banshee Queen, Sylvanas Windrunner, rules there."
+    },
+    "1411": {
+      "name": "Durotar",
+      "parent": 1414,
+      "kind": 3,
+      "it": "Terra rossa e arida data agli orchi dopo la Terza Guerra e chiamata come Durotan, padre di Thrall. Gli orchi e i troll Darkspear iniziano nella Valle delle Prove; Razor Hill ne veglia la costa.",
+      "en": "Red, dry land given to the orcs after the Third War and named after Durotan, Thrall's father. Orcs and Darkspear trolls begin in the Valley of Trials; Razor Hill watches over its coast."
+    },
+    "1412": {
+      "name": "Mulgore",
+      "parent": 1414,
+      "kind": 3,
+      "it": "Pianure erbose dei tauren, guidati da Cairne Bloodhoof. Da Camp Narache i giovani tauren salgono fino a Bloodhoof Village e alle alture di Thunder Bluff.",
+      "en": "Grassy plains of the tauren, led by Cairne Bloodhoof. From Camp Narache young tauren make their way to Bloodhoof Village and the heights of Thunder Bluff."
+    },
+    "1413": {
+      "name": "The Barrens",
+      "parent": 1414,
+      "kind": 3,
+      "it": "Una savana sterminata attraversata dalle carovane dell'Orda, con al centro il Crocevia. A est c'è Ratchet, porto goblin da cui partono le navi per Booty Bay; nel sottosuolo, le Caverne dei Lamenti.",
+      "en": "An endless savannah crossed by the Horde's caravans, with the Crossroads at its heart. To the east lies Ratchet, the goblin port whose ships sail to Booty Bay; underground, the Wailing Caverns."
+    },
+    "1438": {
+      "name": "Teldrassil",
+      "parent": 1414,
+      "kind": 3,
+      "it": "L'albero del mondo piantato da Fandral Staghelm senza la benedizione della natura. Tra i suoi rami sorge Darnassus; gli elfi della notte iniziano nella radura di Shadowglen.",
+      "en": "The world tree planted by Fandral Staghelm without nature's blessing. In its boughs stands Darnassus; night elves begin in the glade of Shadowglen."
+    },
+    "1439": {
+      "name": "Darkshore",
+      "parent": 1414,
+      "kind": 3,
+      "it": "Una costa nebbiosa degli elfi della notte. Dal porto di Auberdine partono le navi per Teldrassil e per Menethil; nell'interno i furbolg sono caduti nella corruzione.",
+      "en": "A misty coast of the night elves. From the harbour of Auberdine ships sail to Teldrassil and to Menethil; inland the furbolgs have fallen to corruption."
+    },
+    "1440": {
+      "name": "Ashenvale",
+      "parent": 1414,
+      "kind": 3,
+      "it": "La foresta antica che le Sentinelle difendono dagli orchi Warsong che la abbattono. Qui Grom Hellscream uccise il semidio Cenarius; tra i suoi laghi si nascondono le Profondità di Blackfathom.",
+      "en": "The ancient forest the Sentinels defend from the Warsong orcs who cut it down. Here Grom Hellscream slew the demigod Cenarius; among its lakes lie the Blackfathom Deeps."
+    },
+    "1442": {
+      "name": "Stonetalon Mountains",
+      "parent": 1414,
+      "kind": 3,
+      "it": "Montagne disboscate dalla Venture Company dei goblin. I druidi di Stonetalon Peak e l'Orda di Sun Rock Retreat cercano di fermarla.",
+      "en": "Mountains stripped by the goblins of the Venture Company. The druids of Stonetalon Peak and the Horde of Sun Rock Retreat try to stop it."
+    },
+    "1441": {
+      "name": "Thousand Needles",
+      "parent": 1414,
+      "kind": 3,
+      "it": "Un canyon di guglie di roccia dove i tauren tengono Freewind Post. A est, sulla distesa salata delle Shimmering Flats, goblin e gnomi gareggiano con i loro bolidi.",
+      "en": "A canyon of rock spires where the tauren hold Freewind Post. To the east, on the salt of the Shimmering Flats, goblins and gnomes race their machines."
+    },
+    "1443": {
+      "name": "Desolace",
+      "parent": 1414,
+      "kind": 3,
+      "it": "Una terra grigia e morta dove le tribù di centauri si fanno guerra. Nel sud si apre Maraudon, sacra ai centauri; Nijel's Point e Shadowprey Village sono gli avamposti delle due fazioni.",
+      "en": "A grey, dead land where centaur tribes war on each other. In the south opens Maraudon, sacred to the centaurs; Nijel's Point and Shadowprey Village are the two factions' outposts."
+    },
+    "1445": {
+      "name": "Dustwallow Marsh",
+      "parent": 1414,
+      "kind": 3,
+      "it": "Una palude dove sorge Theramore, la città di Jaina Proudmoore. Nel sud si apre la tana di Onyxia, la regina dei draghi neri; l'Orda tiene Brackenwall Village.",
+      "en": "A marsh where Theramore stands, the city of Jaina Proudmoore. In the south opens the lair of Onyxia, queen of the black dragons; the Horde holds Brackenwall Village."
+    },
+    "1444": {
+      "name": "Feralas",
+      "parent": 1414,
+      "kind": 3,
+      "it": "Una foresta pluviale dove gli elfi tengono Feathermoon sulla sua isola e i tauren Camp Mojache. Al centro giacciono le rovine di Eldre'Thalas, oggi Dire Maul.",
+      "en": "A rainforest where the elves hold Feathermoon on its island and the tauren Camp Mojache. At its heart lie the ruins of Eldre'Thalas, now Dire Maul."
+    },
+    "1446": {
+      "name": "Tanaris",
+      "parent": 1414,
+      "kind": 3,
+      "it": "Un deserto di dune dove i goblin del Cartello Steamwheedle hanno fondato Gadgetzan, con una casa d'aste aperta a entrambe le fazioni. A nord-ovest, la città troll di Zul'Farrak.",
+      "en": "A desert of dunes where the goblins of the Steamwheedle Cartel founded Gadgetzan, with an auction house open to both factions. To the north-west, the troll city of Zul'Farrak."
+    },
+    "1447": {
+      "name": "Azshara",
+      "parent": 1414,
+      "kind": 3,
+      "it": "Le rovine dei quartieri degli Highborne, che portano il nome della regina Azshara. Naga, satiri e draghi blu si aggirano tra le sue coste.",
+      "en": "The ruins of the Highborne's quarters, which bear the name of Queen Azshara. Naga, satyrs and blue dragons roam its coasts."
+    },
+    "1448": {
+      "name": "Felwood",
+      "parent": 1414,
+      "kind": 3,
+      "it": "Una foresta corrotta dal fel dei demoni, un tempo parte di Ashenvale. I furbolg Timbermaw sono tra i pochi rimasti puri; l'Orda tiene Bloodvenom Post.",
+      "en": "A forest corrupted by the demons' fel, once part of Ashenvale. The Timbermaw furbolgs are among the few left untainted; the Horde holds Bloodvenom Post."
+    },
+    "1449": {
+      "name": "Un'Goro Crater",
+      "parent": 1414,
+      "kind": 3,
+      "it": "Un cratere primordiale lasciato dai Titani, pieno di dinosauri e di cristalli di potere. Gli esploratori si raccolgono a Marshal's Refuge.",
+      "en": "A primeval crater left by the Titans, full of dinosaurs and crystals of power. Explorers gather at Marshal's Refuge."
+    },
+    "1450": {
+      "name": "Moonglade",
+      "parent": 1414,
+      "kind": 3,
+      "it": "La radura sacra dei druidi del Circolo Cenariano, dove sorge Nighthaven. È un luogo di pace aperto a tutti.",
+      "en": "The sacred glade of the druids of the Cenarion Circle, where Nighthaven stands. It is a place of peace open to all."
+    },
+    "1451": {
+      "name": "Silithus",
+      "parent": 1414,
+      "kind": 3,
+      "it": "Un deserto infestato dagli insetti silitidi, al servizio dei Qiraji di Ahn'Qiraj. Il Circolo Cenariano veglia da Cenarion Hold.",
+      "en": "A desert overrun by the silithid insects, servants of the Qiraji of Ahn'Qiraj. The Cenarion Circle keeps watch from Cenarion Hold."
+    },
+    "1452": {
+      "name": "Winterspring",
+      "parent": 1414,
+      "kind": 3,
+      "it": "Altopiani innevati dove i goblin hanno fondato Everlook, con una casa d'aste aperta a entrambe le fazioni. Su WoW Forever da Everlook, attraverso Darkwhisper Gorge, si sale alla Vetta di Hyjal.",
+      "en": "Snowy highlands where the goblins founded Everlook, with an auction house open to both factions. In WoW Forever, from Everlook through Darkwhisper Gorge, the way climbs to Hyjal Summit."
+    },
+    "1454": {
+      "name": "Orgrimmar",
+      "parent": 1414,
+      "kind": 3,
+      "it": "La capitale degli orchi, chiamata come Orgrim Doomhammer. Vi regna Thrall, Capoguerra dell'Orda.",
+      "en": "The capital of the orcs, named after Orgrim Doomhammer. Thrall, Warchief of the Horde, rules there."
+    },
+    "1456": {
+      "name": "Thunder Bluff",
+      "parent": 1414,
+      "kind": 3,
+      "it": "La città dei tauren sulle mese di Mulgore, collegate da ponti e raggiunte con gli ascensori. Vi regna Cairne Bloodhoof.",
+      "en": "The city of the tauren on the mesas of Mulgore, joined by bridges and reached by lifts. Cairne Bloodhoof rules there."
+    },
+    "1457": {
+      "name": "Darnassus",
+      "parent": 1414,
+      "kind": 3,
+      "it": "La capitale degli elfi della notte, tra i rami di Teldrassil. Nel Tempio della Luna risiede l'alta sacerdotessa Tyrande Whisperwind.",
+      "en": "The capital of the night elves, in the boughs of Teldrassil. High Priestess Tyrande Whisperwind dwells in the Temple of the Moon."
+    },
+    "1459": {
+      "name": "Alterac Valley",
+      "parent": 947,
+      "kind": 3,
+      "it": "Campo di battaglia nelle valli di Alterac: i nani Stormpike e gli orchi Frostwolf si contendono la valle.",
+      "en": "A battleground in the valleys of Alterac: the Stormpike dwarves and the Frostwolf orcs fight over the valley."
+    },
+    "1460": {
+      "name": "Warsong Gulch",
+      "parent": 947,
+      "kind": 3,
+      "it": "Campo di battaglia ad Ashenvale: le Sentinelle Silverwing contro i Warsong Outriders, per la bandiera nemica.",
+      "en": "A battleground in Ashenvale: the Silverwing Sentinels against the Warsong Outriders, for the enemy's flag."
+    },
+    "1461": {
+      "name": "Arathi Basin",
+      "parent": 947,
+      "kind": 3,
+      "it": "Campo di battaglia negli altopiani di Arathi: la Lega di Arathor contro i Profanatori, per le risorse della valle.",
+      "en": "A battleground in the Arathi Highlands: the League of Arathor against the Defilers, for the valley's resources."
+    }
+  }
+}

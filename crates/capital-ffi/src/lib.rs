@@ -789,6 +789,17 @@ impl AzerothEngine {
         })
     }
 
+    /// The Atlas: the world, its continents and zones, with what the game
+    /// says of each and a few sentences of its story.
+    pub fn atlas(&self) -> Result<AtlasViewDto> {
+        Ok(AtlasViewDto::from(&self.inner.atlas()?))
+    }
+
+    /// One map of the Atlas in full; `None` for a map it does not know.
+    pub fn atlas_zone(&self, map_id: u32) -> Result<Option<AtlasZoneDto>> {
+        Ok(self.inner.atlas_zone(map_id)?.as_ref().map(AtlasZoneDto::from))
+    }
+
     pub fn delete_map_point(&self, id: String) -> Result<bool> {
         Ok(self.inner.delete_map_point(&id)?)
     }

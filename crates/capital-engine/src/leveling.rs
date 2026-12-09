@@ -81,6 +81,21 @@ struct GuideRank {
     places: Vec<Place>,
 }
 
+/// Every place of the guide with a position: (profession, rank, place).
+pub(crate) fn rank_places() -> Vec<(String, String, Place)> {
+    let g = guide();
+    let mut out = Vec::new();
+    for (slug, p) in &g.professions {
+        for (rank, r) in &p.ranks {
+            for place in r.places.iter().filter(|p| p.map.is_some() && p.x.is_some() && p.y.is_some()) {
+                out.push((slug.clone(), rank.clone(), place.clone()));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.2.npc.cmp(&b.2.npc).then(a.0.cmp(&b.0)));
+    out
+}
+
 /// Where a rank is learned.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Place {
@@ -90,6 +105,14 @@ pub struct Place {
     pub zone: String,
     #[serde(default)]
     pub area: Option<String>,
+    /// Where the NPC stands, when public NPC pages give it: the zone's
+    /// uiMapID and x, y in percent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<f64>,
 }
 
 fn guide() -> Guide {

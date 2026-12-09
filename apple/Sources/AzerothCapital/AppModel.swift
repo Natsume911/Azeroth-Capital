@@ -32,7 +32,7 @@ final class EngineClient: @unchecked Sendable {
 }
 
 enum Page: String, CaseIterable, Identifiable, Hashable {
-    case today, dashboard, market, markets, demand, crafting, trading, character, portfolio, accounting, maps, settings
+    case today, dashboard, market, markets, demand, crafting, trading, character, portfolio, accounting, maps, atlas, settings
     /// The page itself, so list rows are tagged with the same type as the
     /// sidebar selection.
     var id: Page { self }
@@ -50,6 +50,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .portfolio: return L("Patrimonio", "Portfolio")
         case .accounting: return L("Contabilità", "Accounting")
         case .maps: return L("Mappe", "Maps")
+        case .atlas: return L("Atlante", "Atlas")
         case .settings: return L("Impostazioni", "Settings")
         }
     }
@@ -67,6 +68,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .portfolio: return "shippingbox"
         case .accounting: return "list.bullet.rectangle"
         case .maps: return "map"
+        case .atlas: return "globe.europe.africa"
         case .settings: return "gearshape"
         }
     }

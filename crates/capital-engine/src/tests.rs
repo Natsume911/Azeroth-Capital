@@ -1226,3 +1226,60 @@ fn a_lone_auction_far_above_the_usual_price_makes_no_profit_in_the_plan() {
     let payload = e.addon_payload(&m, None, &[], snap.taken_at).unwrap();
     assert_eq!(payload.usual.iter().find(|u| u.0 == elixir).map(|u| u.1), Some(usual));
 }
+
+#[test]
+fn the_atlas_puts_the_games_facts_beside_each_story() {
+    use capital_core::routes::{MapArt, MapLabel, NotedPlace};
+    let e = engine_with(Arc::new(MockClient::new()));
+    // Before the addon noted anything: the stories alone, in their places.
+    let a = e.atlas().unwrap();
+    assert_eq!(a.noted, 0);
+    assert_eq!(a.world.as_ref().map(|w| w.map_id), Some(947));
+    assert_eq!(a.continents.len(), 2);
+    let ek = a.continents.iter().find(|c| c.map.map_id == 1415).unwrap();
+    assert!(ek.zones.iter().any(|z| z.map_id == 1429 && z.story.is_some() && !z.has_art));
+    assert!(a.others.iter().any(|m| m.map_id == 1460), "a battleground belongs to no continent");
+    // What the game says of Elwynn Forest (synthetic values), in Italian.
+    let art = |id: u32, name: &str, kind: u8, parent: u32| MapArt {
+        map_id: id,
+        name: name.into(),
+        width: 1002,
+        height: 668,
+        tile_width: 256,
+        tile_height: 256,
+        files: vec![id * 10],
+        parent: Some(parent),
+        kind: Some(kind),
+        ..Default::default()
+    };
+    let mut elwynn = art(1429, "Foresta di Elwynn", 3, 1415);
+    elwynn.levels = Some((1, 10));
+    elwynn.flights = vec![MapLabel { name: "Volo sintetico".into(), x: 41.2, y: 65.4, faction: Some(2) }];
+    let mut late = art(1446, "Tanaris", 3, 1414);
+    late.levels = Some((40, 50));
+    e.db().upsert_map_art(&[art(1415, "Regni Orientali", 2, 947), elwynn, late, art(9001, "Zona nuova", 3, 1414)], NOW).unwrap();
+    e.db().upsert_places(&[NotedPlace { key: "npc:90001".into(), kind: "bank".into(), name: "Banker".into(), npc_id: Some(90001), map_id: 1429, x: 40.0, y: 60.0, zone: "Foresta di Elwynn".into(), faction: Some("alliance".into()), house: None, at: NOW }]).unwrap();
+    let mut s = e.settings().unwrap();
+    s.language = "it".into();
+    e.save_settings(&s).unwrap();
+    let a = e.atlas().unwrap();
+    assert_eq!(a.noted, 4);
+    let ek = a.continents.iter().find(|c| c.map.map_id == 1415).unwrap();
+    assert_eq!(ek.map.name, "Regni Orientali", "the game's own name");
+    let z = ek.zones.iter().find(|z| z.map_id == 1429).unwrap();
+    assert_eq!((z.levels, z.has_art, z.flights, z.places), (Some((1, 10)), true, 1, 1));
+    assert!(z.story.as_deref().unwrap().contains("Stormwind") && z.story.as_deref().unwrap().contains("fattorie"), "the story in the app's language");
+    assert_eq!(ek.zones[0].map_id, 1429, "zones by the levels they are for, the ones without after");
+    let kalimdor = a.continents.iter().find(|c| c.map.map_id == 1414).unwrap();
+    let new = kalimdor.zones.iter().find(|z| z.map_id == 9001).expect("a zone the game adds is listed under its continent");
+    assert!(new.story.is_none());
+    assert!(kalimdor.zones.iter().position(|z| z.map_id == 1446) < kalimdor.zones.iter().position(|z| z.map_id == 9001));
+    // One zone, in full: its flight points, the places used, the rank
+    // trainers of the path who stand there.
+    let zone = e.atlas_zone(1429).unwrap().unwrap();
+    assert_eq!(zone.parent_name.as_deref(), Some("Regni Orientali"));
+    assert_eq!(zone.flights[0].name, "Volo sintetico");
+    assert_eq!(zone.places[0].kind, "bank");
+    assert!(zone.trainers.iter().any(|t| t.name == "Kitta Firewind" && t.profession == "enchanting"), "{:?}", zone.trainers);
+    assert!(e.atlas_zone(123_456).unwrap().is_none());
+}

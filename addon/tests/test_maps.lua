@@ -27,7 +27,28 @@ local explored = {
 C_Map.GetMapArtLayers = function(id) return art[id] and { art[id].layer } or {} end
 C_Map.GetMapArtLayerTextures = function(id) return art[id] and art[id].files or {} end
 C_Map.GetFallbackWorldMapID = function() return 947 end
-C_Map.GetMapChildrenInfo = function(id) if id == 947 then return { { mapID = 1429 }, { mapID = 1411 }, { mapID = 9999 } } end return {} end
+-- The world (947), one continent (1415) and the zones (3), as the game
+-- lists them by kind.
+art[947] = { layer = { layerWidth = 1002, layerHeight = 668, tileWidth = 256, tileHeight = 256 }, files = { 301, 302 } }
+art[1415] = { layer = { layerWidth = 1002, layerHeight = 668, tileWidth = 256, tileHeight = 256 }, files = { 401 } }
+C_Map.GetMapChildrenInfo = function(id, kind)
+	if id ~= 947 then return {} end
+	if kind == 2 then return { { mapID = 1415 } } end
+	return { { mapID = 1429 }, { mapID = 1411 }, { mapID = 9999 } }
+end
+-- What the game says of a zone: its parent and kind, levels, flight points
+-- and dungeon entrances (synthetic values).
+local infoOf = { [947] = { 0, 1 }, [1415] = { 947, 2 }, [1429] = { 1415, 3 }, [1411] = { 1414, 3 } }
+C_Map.GetMapInfo = function(id) local i = infoOf[id] return { mapID = id, name = "Map " .. id, parentMapID = i and i[1] or 0, mapType = i and i[2] or 3 } end
+C_Map.GetMapLevels = function(id) if id == 1429 then return 1, 10, 0, 0 end return 0, 0, 0, 0 end
+C_TaxiMap = { GetTaxiNodesForMap = function(id)
+	if id ~= 1429 then return {} end
+	return { { nodeID = 2, name = "Synthetic Flight", position = { GetXY = function() return 0.4123, 0.6544 end }, faction = 2 }, { nodeID = 3, name = "Off map", position = { x = 1.5, y = 0.2 } } }
+end }
+C_EncounterJournal = { GetDungeonEntrancesForMap = function(id)
+	if id ~= 1429 then return {} end
+	return { { name = "Synthetic Deeps", position = { x = 0.1, y = 0.2 } } }
+end }
 C_MapExplorationInfo = { GetExploredMapTextures = function(id) return explored[id] or {} end }
 
 -- The world map: a canvas of 1000 × 668, showing Elwynn Forest.
@@ -51,7 +72,13 @@ ns.RankGuide.where = {}
 
 -- ------------------------------------------------------------- map art
 local db = AzerothCapitalDB
-check(A.read == 2, "every zone of the world the game gives art for, once at login: " .. tostring(A.read))
+check(A.read == 4, "the world, its continent and every zone the game gives art for, once at login: " .. tostring(A.read))
+check(db.mapArt[947] and db.mapArt[947].ty == 1 and db.mapArt[1415] and db.mapArt[1415].p == 947 and db.mapArt[1415].ty == 2, "the world and the continent, with their kinds")
+local z = db.mapArt[1429]
+check(z.p == 1415 and z.ty == 3 and z.n == "Map 1429" and z.lv and z.lv[1] == 1 and z.lv[2] == 10, "a zone's parent, kind, name and levels")
+check(z.fp and #z.fp == 1 and z.fp[1][1] == "Synthetic Flight" and z.fp[1][2] == 41.2 and z.fp[1][3] == 65.4 and z.fp[1][4] == 2, "its flight points, in percent; one off the map is not kept")
+check(z.de and z.de[1][1] == "Synthetic Deeps" and z.de[1][2] == 10 and z.de[1][3] == 20, "its dungeon entrances")
+check(db.mapArt[1411].lv == nil and db.mapArt[1411].fp == nil, "no levels or flights when the game gives none")
 local e = db.mapArt[1429]
 check(e and e.w == 1002 and e.h == 668 and e.tw == 256 and e.th == 256 and #e.f == 12 and e.f[12] == 112, "a zone's art: its size, tile size and texture files, in order")
 check(e.o and e.o[501] and e.o[501].x == 40 and e.o[501].w == 300 and #e.o[501].f == 2, "the areas explored, by their first file")
@@ -60,7 +87,7 @@ check(db.mapArt[9999] == nil, "a zone with no art is not noted")
 -- Another character explored another area: both are kept.
 explored[1429] = { { textureWidth = 50, textureHeight = 50, offsetX = 600, offsetY = 300, fileDataIDs = { 701 } } }
 check(A.Read(1429) and db.mapArt[1429].o[501] and db.mapArt[1429].o[701], "areas explored by other characters stay")
-check(A.Status():find("2 zones", 1, true) ~= nil, "the self-test line: " .. A.Status())
+check(A.Status():find("4 maps", 1, true) ~= nil, "the self-test line: " .. A.Status())
 -- Bad answers from the game are not kept.
 art[1500] = { layer = { layerWidth = "x" }, files = { 1 } }
 check(A.Read(1500) == false and A.Read(nil) == false, "nonsense is refused")

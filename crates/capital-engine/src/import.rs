@@ -237,6 +237,14 @@ impl Engine {
         if !export.trainer_lines.is_empty() {
             report.trainer_lines = db.upsert_trainer_lines(&export.trainer_lines)? as u32;
         }
+        if !export.places.is_empty() {
+            // A date ahead of now would keep a place where it is for good.
+            let places: Vec<_> = export.places.iter().cloned().map(|mut p| {
+                p.at = p.at.min(now);
+                p
+            }).collect();
+            db.upsert_places(&places)?;
+        }
         if !export.map_art.is_empty() {
             report.maps = db.upsert_map_art(&export.map_art, now)? as u32;
         }

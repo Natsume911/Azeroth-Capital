@@ -54,7 +54,7 @@ struct RootView: View {
                     row(.today); row(.crafting); row(.market); row(.markets); row(.character)
                 }
                 Section(L("Altro", "More")) {
-                    row(.dashboard); row(.trading); row(.demand); row(.portfolio); row(.accounting); row(.maps)
+                    row(.dashboard); row(.trading); row(.demand); row(.portfolio); row(.accounting); row(.maps); row(.atlas)
                 }
                 Section {
                     row(.settings)
@@ -87,6 +87,7 @@ struct RootView: View {
                     case .portfolio: PortfolioView()
                     case .accounting: AccountingView()
                     case .maps: MapsView()
+                    case .atlas: AtlasView()
                     case .settings: SettingsView()
                     }
                 }

@@ -40,7 +40,7 @@ capture() { # theme page [crafting tab]
   fi
 }
 
-for page in today dashboard market markets demand crafting trading portfolio accounting maps settings; do
+for page in today dashboard market markets demand crafting trading portfolio accounting maps atlas settings; do
   capture dark "$page"
 done
 for page in today dashboard market markets trading settings; do
