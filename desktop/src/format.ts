@@ -1,0 +1,571 @@
+// Formatting, the same as the Mac app's `Fmt` (Support/Format.swift) and the
+// engine's own money format (capital-core money.rs).
+
+import { L, lang, locale } from "./i18n";
+import type { MarketId } from "./generated/engine";
+
+const NNBSP = " ";
+
+function groupThousands(n: number): string {
+  const digits = String(n);
+  let out = "";
+  for (let i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 === 0) out += NNBSP;
+    out += digits[i];
+  }
+  return out;
+}
+
+/** `12g 34s 56c`, as the engine writes it. */
+export function money(copper: number | null | undefined): string {
+  if (copper === null || copper === undefined || !Number.isFinite(copper)) return "—";
+  const sign = copper < 0 ? "-" : "";
+  const a = Math.abs(Math.trunc(copper));
+  const g = Math.floor(a / 10_000);
+  const s = Math.floor(a / 100) % 100;
+  const c = a % 100;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  if (g > 0) return `${sign}${groupThousands(g)}g ${pad(s)}s ${pad(c)}c`;
+  if (s > 0) return `${sign}${s}s ${pad(c)}c`;
+  return `${sign}${c}c`;
+}
+
+/** `1 234.56g`. */
+export function gold(copper: number | null | undefined): string {
+  if (copper === null || copper === undefined || !Number.isFinite(copper)) return "—";
+  const sign = copper < 0 ? "-" : "";
+  const a = Math.abs(Math.trunc(copper));
+  const g = Math.floor(a / 10_000);
+  const frac = Math.floor((a % 10_000) / 100);
+  return `${sign}${groupThousands(g)}.${String(frac).padStart(2, "0")}g`;
+}
+
+/** Parses `250g`, `12g 50s`, `1,5g`, `34s`, `5c` or plain copper. */
+export function parseMoney(text: string): number | null {
+  const t = text.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!t) return null;
+  if (/^-?\d+$/.test(t)) return parseInt(t, 10);
+  const decimal = t.match(/^(-?\d+(?:[.,]\d+)?)\s*g$/);
+  if (decimal) return Math.round(parseFloat(decimal[1].replace(",", ".")) * 10_000);
+  const re = /(\d+)\s*([gsc])/g;
+  let total = 0;
+  let matched = "";
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(t))) {
+    const n = parseInt(m[1], 10);
+    total += m[2] === "g" ? n * 10_000 : m[2] === "s" ? n * 100 : n;
+    matched += m[0];
+  }
+  return matched.replace(/\s/g, "") === t.replace(/\s/g, "") && matched ? total : null;
+}
+
+export function percent(v: number | null | undefined, signed = true, digits = 1): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return "—";
+  const s = `${v.toFixed(digits)}%`;
+  return signed && v > 0 ? `+${s}` : s;
+}
+
+export function ratio(v: number): string {
+  return percent(v * 100, false, 0);
+}
+
+export function number(v: number | null | undefined, digits = 1): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return "—";
+  return v.toFixed(digits);
+}
+
+export function int(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return "—";
+  return Math.round(v).toLocaleString(locale());
+}
+
+export function date(unix: number | null | undefined): string {
+  if (!unix) return "—";
+  return new Date(unix * 1000).toLocaleString(locale(), { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+export function day(unix: number | null | undefined): string {
+  if (!unix) return "—";
+  return new Date(unix * 1000).toLocaleDateString(locale(), { day: "numeric", month: "short" });
+}
+
+const rtf = () => new Intl.RelativeTimeFormat(locale(), { numeric: "auto", style: "short" });
+
+function relative(seconds: number): string {
+  const abs = Math.abs(seconds);
+  const f = rtf();
+  if (abs < 60) return f.format(Math.round(seconds), "second");
+  if (abs < 3600) return f.format(Math.round(seconds / 60), "minute");
+  if (abs < 86_400) return f.format(Math.round(seconds / 3600), "hour");
+  return f.format(Math.round(seconds / 86_400), "day");
+}
+
+/** How long ago: "5 min ago". */
+export function age(unix: number | null | undefined): string {
+  if (!unix) return L("mai", "never");
+  return relative(-Math.max(0, Date.now() / 1000 - unix));
+}
+
+/** Time left: `in 2 d 3 h`. */
+export function until(unix: number | null | undefined): string {
+  if (!unix) return L("presto", "soon");
+  const s = Math.max(0, Math.floor(unix - Date.now() / 1000));
+  const d = Math.floor(s / 86_400);
+  const h = Math.floor((s % 86_400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d > 0) return L(`tra ${d} g ${h} h`, `in ${d} d ${h} h`);
+  if (h > 0) return L(`tra ${h} h ${m} min`, `in ${h} h ${m} min`);
+  return L(`tra ${Math.max(1, m)} min`, `in ${Math.max(1, m)} min`);
+}
+
+const PROFESSIONS: Record<string, [string, string]> = {
+  alchemy: ["Alchimia", "Alchemy"],
+  blacksmithing: ["Forgiatura", "Blacksmithing"],
+  cooking: ["Cucina", "Cooking"],
+  enchanting: ["Incantamento", "Enchanting"],
+  engineering: ["Ingegneria", "Engineering"],
+  "first-aid": ["Primo soccorso", "First Aid"],
+  leatherworking: ["Conciatura", "Leatherworking"],
+  tailoring: ["Sartoria", "Tailoring"],
+  mining: ["Estrazione", "Mining"],
+  fishing: ["Pesca", "Fishing"],
+  herbalism: ["Erbalismo", "Herbalism"],
+  skinning: ["Scuoiatura", "Skinning"],
+};
+
+const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+
+export function profession(slug: string): string {
+  const n = PROFESSIONS[slug];
+  return n ? L(n[0], n[1]) : cap(slug);
+}
+
+export function rank(key: string): string {
+  switch (key) {
+    case "apprentice":
+      return L("Apprendista", "Apprentice");
+    case "journeyman":
+      return L("Lavorante", "Journeyman");
+    case "expert":
+      return L("Esperto", "Expert");
+    case "artisan":
+      return L("Artigiano", "Artisan");
+    default:
+      return cap(key);
+  }
+}
+
+export function house(h: string): string {
+  switch (h) {
+    case "alliance":
+      return L("Alleanza", "Alliance");
+    case "horde":
+      return L("Orda", "Horde");
+    default:
+      return "Blackwater";
+  }
+}
+
+export function ruleset(slug: string): string {
+  switch (slug) {
+    case "normal":
+      return "Normal";
+    case "pvp":
+      return "PvP";
+    case "rp":
+      return "RP";
+    case "rp-pvp":
+      return "RP-PvP";
+    default:
+      return cap(slug);
+  }
+}
+
+export function market(id: MarketId | null | undefined): string {
+  if (!id) return "—";
+  return `${id.region.toUpperCase()} · ${ruleset(id.ruleset)} · ${house(id.house)}`;
+}
+
+export function marketFromPath(path: string): MarketId | null {
+  const parts = path.split("/");
+  return parts.length === 3 ? { region: parts[0], ruleset: parts[1], house: parts[2] } : null;
+}
+
+export function location(slug: string): string {
+  switch (slug) {
+    case "bags":
+      return L("Borse", "Bags");
+    case "bank":
+      return L("Banca", "Bank");
+    case "mail":
+      return L("Posta", "Mail");
+    case "auctions":
+      return L("Aste", "Auctions");
+    case "equipped":
+      return L("Equipaggiato", "Equipped");
+    default:
+      return slug;
+  }
+}
+
+export function source(slug: string | null | undefined): string {
+  switch (slug) {
+    case "blizzard":
+      return "Blizzard API";
+    case "umbral":
+      return "Umbral Market";
+    case "demo":
+      return "DEMO";
+    case "addon_scan":
+      return L("Scansione in gioco", "In-game scan");
+    case null:
+    case undefined:
+      return "—";
+    default:
+      return slug;
+  }
+}
+
+export function slot(n: number): string {
+  const names: Record<number, [string, string]> = {
+    1: ["Testa", "Head"],
+    2: ["Collo", "Neck"],
+    3: ["Spalle", "Shoulders"],
+    4: ["Camicia", "Shirt"],
+    5: ["Torso", "Chest"],
+    6: ["Cintura", "Waist"],
+    7: ["Gambe", "Legs"],
+    8: ["Piedi", "Feet"],
+    9: ["Polsi", "Wrists"],
+    10: ["Mani", "Hands"],
+    11: ["Anello 1", "Ring 1"],
+    12: ["Anello 2", "Ring 2"],
+    13: ["Monile 1", "Trinket 1"],
+    14: ["Monile 2", "Trinket 2"],
+    15: ["Mantello", "Back"],
+    16: ["Mano primaria", "Main hand"],
+    17: ["Mano secondaria", "Off hand"],
+    18: ["A distanza", "Ranged"],
+    19: ["Tabarro", "Tabard"],
+  };
+  const v = names[n];
+  return v ? L(v[0], v[1]) : `#${n}`;
+}
+
+export function className(token: string): string {
+  const key = token.toUpperCase().replace(/[^A-Z]/g, "");
+  const names: Record<string, [string, string]> = {
+    WARRIOR: ["Guerriero", "Warrior"],
+    PALADIN: ["Paladino", "Paladin"],
+    HUNTER: ["Cacciatore", "Hunter"],
+    ROGUE: ["Ladro", "Rogue"],
+    PRIEST: ["Sacerdote", "Priest"],
+    SHAMAN: ["Sciamano", "Shaman"],
+    MAGE: ["Mago", "Mage"],
+    WARLOCK: ["Stregone", "Warlock"],
+    DRUID: ["Druido", "Druid"],
+  };
+  const n = names[key];
+  return n ? L(n[0], n[1]) : cap(token.toLowerCase());
+}
+
+const ITEM_STATS: Record<string, [string, string]> = {
+  STRENGTH: ["Forza", "Strength"],
+  AGILITY: ["Agilità", "Agility"],
+  STAMINA: ["Tempra", "Stamina"],
+  INTELLECT: ["Intelletto", "Intellect"],
+  SPIRIT: ["Spirito", "Spirit"],
+  ARMOR: ["Armatura", "Armor"],
+  ATTACK_POWER: ["Potenza d'attacco", "Attack power"],
+  RANGED_ATTACK_POWER: ["Potenza a distanza", "Ranged attack power"],
+  FERAL_ATTACK_POWER: ["Potenza ferina", "Feral attack power"],
+  DAMAGE_PER_SECOND: ["DPS dell'arma", "Weapon DPS"],
+  CRIT_RATING: ["Critico", "Crit"],
+  HIT_RATING: ["Colpire", "Hit"],
+  CRIT_SPELL_RATING: ["Critico magico", "Spell crit"],
+  HIT_SPELL_RATING: ["Colpire magico", "Spell hit"],
+  SPELL_POWER: ["Potere magico", "Spell power"],
+  SPELL_DAMAGE_DONE: ["Danni magici", "Spell damage"],
+  SPELL_HEALING_DONE: ["Cure", "Healing"],
+  MANA_REGENERATION: ["Mana ogni 5 s", "Mana per 5 s"],
+  HEALTH_REGEN: ["Salute ogni 5 s", "Health per 5 s"],
+  DEFENSE_SKILL_RATING: ["Difesa", "Defense"],
+  DODGE_RATING: ["Schivata", "Dodge"],
+  PARRY_RATING: ["Parata", "Parry"],
+  BLOCK_RATING: ["Blocco", "Block"],
+  BLOCK_VALUE: ["Valore di blocco", "Block value"],
+};
+
+export function itemStat(key: string): string {
+  if (key === "WEAPON_TALENT") return L("talento dell'arma (punti)", "weapon talent (points)");
+  const n = ITEM_STATS[key];
+  if (n) return L(n[0], n[1]);
+  return key
+    .split("_")
+    .map((w) => cap(w.toLowerCase()))
+    .join(" ");
+}
+
+export function points(v: number): string {
+  const digits = Math.abs(v) >= 10 ? 0 : 1;
+  const s = Number(v.toFixed(digits)).toLocaleString(locale(), { maximumFractionDigits: digits });
+  return v > 0 ? `+${s}` : s;
+}
+
+export function plain(v: number): string {
+  return Number(v.toFixed(1)).toLocaleString(locale(), { maximumFractionDigits: 1 });
+}
+
+export function statChange(key: string, delta: number): string {
+  return `${points(delta)} ${itemStat(key)}`;
+}
+
+export function statLine(stats: { key: string; value: number }[], weights: { key: string; value: number }[], max = 5): string {
+  const w = new Map(weights.map((x) => [x.key, x.value]));
+  return [...stats]
+    .sort((a, b) => (w.get(b.key) ?? 0) * Math.abs(b.value) - (w.get(a.key) ?? 0) * Math.abs(a.value))
+    .slice(0, max)
+    .map((s) => `${itemStat(s.key)} ${plain(s.value)}`)
+    .join(" · ");
+}
+
+export function build(spec: string | null | undefined, variant: string | null | undefined): string | null {
+  if (!spec) return null;
+  if (variant === "cat") return spec + L(" · gatto (DPS)", " · cat (DPS)");
+  if (variant === "bear") return spec + L(" · orso (tank)", " · bear (tank)");
+  return spec;
+}
+
+export function role(key: string): string {
+  switch (key) {
+    case "strength":
+      return L("Fisico · Forza", "Physical · Strength");
+    case "agility":
+      return L("Fisico · Agilità", "Physical · Agility");
+    case "ranged":
+      return L("A distanza", "Ranged");
+    case "tank":
+      return "Tank";
+    case "caster":
+      return L("Incantatore", "Caster");
+    case "healer":
+      return L("Guaritore", "Healer");
+    default:
+      return key;
+  }
+}
+
+const STAT_KEYS = ["health", "mana", "str", "agi", "sta", "int", "spi", "armor", "ap", "crit", "hit", "spellPower", "healing", "spellCrit"];
+
+export function statOrder(key: string): number {
+  const i = STAT_KEYS.indexOf(key);
+  return i < 0 ? STAT_KEYS.length : i;
+}
+
+export function stat(key: string): string {
+  const names: Record<string, [string, string]> = {
+    health: ["Salute", "Health"],
+    mana: ["Mana", "Mana"],
+    str: ["Forza", "Strength"],
+    agi: ["Agilità", "Agility"],
+    sta: ["Tempra", "Stamina"],
+    int: ["Intelletto", "Intellect"],
+    spi: ["Spirito", "Spirit"],
+    armor: ["Armatura", "Armor"],
+    ap: ["Potenza d'attacco", "Attack power"],
+    crit: ["Critico", "Crit"],
+    hit: ["Colpire", "Hit"],
+    spellPower: ["Potere magico", "Spell power"],
+    healing: ["Bonus di cura", "Healing bonus"],
+    spellCrit: ["Critico magico", "Spell crit"],
+  };
+  const n = names[key];
+  return n ? L(n[0], n[1]) : key;
+}
+
+export function statValue(key: string, v: number): string {
+  return ["crit", "hit", "spellCrit"].includes(key) ? `${v.toFixed(2)}%` : v.toFixed(0);
+}
+
+export function category(name: string): string {
+  if (lang() !== "it") return name;
+  const it: Record<string, string> = {
+    armor: "Armature",
+    weapon: "Armi",
+    consumable: "Consumabili",
+    "trade goods": "Materiali",
+    tradeskill: "Materiali",
+    recipe: "Ricette",
+    container: "Contenitori",
+    gem: "Gemme",
+    reagent: "Reagenti",
+    projectile: "Proiettili",
+    quiver: "Faretre",
+    quest: "Missioni",
+    key: "Chiavi",
+    miscellaneous: "Varie",
+    glyph: "Glifi",
+    "item enhancement": "Potenziamenti",
+  };
+  return it[name.toLowerCase()] ?? name;
+}
+
+export function liquidity(grade: string): string {
+  switch (grade) {
+    case "high":
+      return L("alta", "high");
+    case "medium":
+      return L("media", "medium");
+    case "low":
+      return L("bassa", "low");
+    default:
+      return "—";
+  }
+}
+
+export function liquidityColor(grade: string): string {
+  switch (grade) {
+    case "high":
+      return "var(--profit)";
+    case "medium":
+      return "var(--gold)";
+    case "low":
+      return "var(--loss)";
+    default:
+      return "var(--secondary)";
+  }
+}
+
+export function queueState(state: string): string {
+  switch (state) {
+    case "leading":
+      return L("primo", "leading");
+    case "tied":
+      return L("a pari prezzo", "tied");
+    case "undercut":
+      return L("superata", "undercut");
+    default:
+      return L("sconosciuto", "unknown");
+  }
+}
+
+export function queueColor(state: string): string {
+  switch (state) {
+    case "leading":
+      return "var(--profit)";
+    case "tied":
+      return "var(--gold)";
+    case "undercut":
+      return "var(--loss)";
+    default:
+      return "var(--secondary)";
+  }
+}
+
+export function stockAction(a: string): string {
+  switch (a) {
+    case "craft":
+      return L("Crea", "Craft");
+    case "sell":
+      return L("Vendi", "Sell");
+    case "vendor":
+      return L("Mercante", "Vendor");
+    default:
+      return L("Tieni", "Keep");
+  }
+}
+
+export function stockColor(a: string): string {
+  switch (a) {
+    case "craft":
+      return "var(--gold)";
+    case "sell":
+      return "var(--profit)";
+    case "vendor":
+      return "var(--caution)";
+    default:
+      return "var(--secondary)";
+  }
+}
+
+export function quality(q: number): string {
+  return [L("Scadente", "Poor"), L("Comune", "Common"), L("Non comune", "Uncommon"), L("Raro", "Rare"), L("Epico", "Epic"), L("Leggendario", "Legendary")][q] ?? "";
+}
+
+export function qualityColor(q: number | null | undefined): string {
+  switch (q) {
+    case 0:
+      return "var(--q0)";
+    case 2:
+      return "var(--q2)";
+    case 3:
+      return "var(--q3)";
+    case 4:
+      return "var(--q4)";
+    case 5:
+      return "var(--q5)";
+    default:
+      return "var(--text)";
+  }
+}
+
+export function armor(kind: string): string {
+  switch (kind) {
+    case "cloth":
+      return L("Stoffa", "Cloth");
+    case "leather":
+      return L("Cuoio", "Leather");
+    case "mail":
+      return L("Maglia", "Mail");
+    case "plate":
+      return L("Piastre", "Plate");
+    default:
+      return kind;
+  }
+}
+
+export function priceRef(kind: string): string {
+  const names: Record<string, [string, string]> = {
+    min: ["Minimo attuale", "Current minimum"],
+    market: ["Valore di mercato", "Market value"],
+    median_listed: ["Mediana in vendita", "Listed median"],
+    median_24h: ["Mediana 24 h", "24 h median"],
+    median_7d: ["Mediana 7 giorni", "7-day median"],
+    house_alliance: ["Casa dell'Alleanza", "Alliance house"],
+    house_horde: ["Casa dell'Orda", "Horde house"],
+    house_neutral: ["Casa Blackwater", "Blackwater house"],
+    vendor_sell: ["Il mercante paga", "Vendor pays"],
+    vendor_buy: ["Dal mercante", "From vendor"],
+  };
+  const n = names[kind];
+  return n ? L(n[0], n[1]) : kind;
+}
+
+export function days(d: number | null | undefined): string {
+  if (d === null || d === undefined || !Number.isFinite(d)) return "—";
+  if (d < 1) return `${(d * 24).toFixed(0)} h`;
+  return L(`${d.toFixed(1)} g`, `${d.toFixed(1)} d`);
+}
+
+export function warning(code: string): string {
+  switch (code) {
+    case "no_volume":
+      return L("volume sconosciuto", "unknown volume");
+    case "illiquid":
+      return L("poco liquido", "illiquid");
+    case "cooldown":
+      return "cooldown";
+    case "random_yield":
+      return L("resa variabile", "random yield");
+    case "estimated_prices":
+      return L("prezzi stimati", "estimated prices");
+    default:
+      if (code.startsWith("missing_reagent:")) return L("reagente senza prezzo", "unpriced reagent");
+      return code;
+  }
+}
+
+export function signedColor(v: number | null | undefined): string {
+  if (v === null || v === undefined) return "var(--secondary)";
+  return v > 0 ? "var(--profit)" : v < 0 ? "var(--loss)" : "var(--secondary)";
+}

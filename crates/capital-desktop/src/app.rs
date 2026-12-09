@@ -1,0 +1,960 @@
+//! The desktop app's own work, the same as the Mac app's model
+//! (`apple/Sources/AzerothCapital/AppModel.swift`): prices refreshed on a
+//! timer, the game's saves imported and the addon's data written back, the
+//! addon kept up to date, Battle.net and notification channels, demo mode.
+//! The window reads one state and asks for actions by name; everything
+//! that touches files, credentials or addresses is done here, with values
+//! this layer holds itself.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use capital_ffi::*;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::api::{arg, ok, ApiError};
+
+/// What the system around the app provides: where data lives, the bundled
+/// addon, the credential store, notifications, the browser.
+pub trait Host: Send + Sync + 'static {
+    /// Where the database, preferences and caches live.
+    fn data_dir(&self) -> PathBuf;
+    /// The addon shipped with the app (`…/AzerothCapital`, with its .toc).
+    fn bundled_addon(&self) -> Option<PathBuf>;
+    fn credentials(&self) -> Option<BattleNetCredentials>;
+    fn save_credentials(&self, c: &BattleNetCredentials) -> Result<(), String>;
+    fn delete_credentials(&self);
+    /// Discord / ntfy addresses (they are secrets: whoever has one can post).
+    fn channels(&self) -> Vec<String>;
+    fn save_channels(&self, urls: &[String]) -> Result<(), String>;
+    fn notify(&self, title: &str, body: &str);
+    fn open_url(&self, url: &str) -> Result<(), String>;
+    /// Starts with the system (None: not offered here).
+    fn autostart(&self) -> Option<bool> {
+        None
+    }
+    fn set_autostart(&self, _on: bool) -> Result<(), String> {
+        Err("not available".into())
+    }
+    /// The system's folder picker (None: cancelled, or not offered here).
+    fn pick_folder(&self, _title: &str, _start: Option<&Path>) -> Option<PathBuf> {
+        None
+    }
+    /// The system's save dialog for a file named `suggested`.
+    fn pick_save_file(&self, _suggested: &str) -> Option<PathBuf> {
+        None
+    }
+    /// The state changed: the window may want to know at once.
+    fn changed(&self) {}
+    /// `windows`, `macos`, `linux`.
+    fn platform(&self) -> &'static str {
+        std::env::consts::OS
+    }
+}
+
+/// Everything the window shows about the app itself.
+#[derive(Clone, Debug, Serialize)]
+pub struct AppState {
+    /// Bumped on every change (the window waits on it).
+    pub version: u64,
+    pub status: String,
+    pub busy: bool,
+    pub error: Option<String>,
+    /// Bumped after every data change: pages reload.
+    pub revision: u64,
+    pub demo: bool,
+    pub market: MarketId,
+    pub played_market: Option<MarketId>,
+    pub settings: Option<AppSettings>,
+    pub has_credentials: bool,
+    /// The game's `_forever_` folder.
+    pub wow_folder: Option<String>,
+    /// `unknown`, `missing`, `outdated`, `current`.
+    pub addon_status: String,
+    pub addon_bundled: bool,
+    pub game_restart_needed: bool,
+    pub auto_sync: bool,
+    pub last_game_sync: Option<i64>,
+    pub linking_battlenet: bool,
+    pub show_onboarding: bool,
+    pub last_refresh: Option<RefreshResult>,
+    pub next_refresh_at: Option<i64>,
+    pub app_version: String,
+    pub platform: String,
+    pub autostart: Option<bool>,
+}
+
+/// Preferences kept beside the database (`desktop.json`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct Prefs {
+    #[serde(default = "yes")]
+    auto_sync: bool,
+    /// Modification time of the last SavedVariables imported.
+    #[serde(default)]
+    last_game_sync: Option<i64>,
+    #[serde(default)]
+    game_restart_needed: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+pub struct Desktop {
+    host: Arc<dyn Host>,
+    engine: RwLock<Arc<AzerothEngine>>,
+    state: Mutex<AppState>,
+    changed: Condvar,
+    prefs: Mutex<Prefs>,
+    notified: Mutex<HashSet<String>>,
+    syncing: AtomicBool,
+    addon_checked: AtomicBool,
+    stop: AtomicBool,
+    next_refresh: Mutex<Option<Instant>>,
+}
+
+fn now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+fn mtime(p: &Path) -> Option<i64> {
+    std::fs::metadata(p).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok().map(|d| d.as_secs() as i64)
+}
+
+fn source_name(slug: &str) -> String {
+    match slug {
+        "blizzard" => "Blizzard API".into(),
+        "umbral" => "Umbral Market".into(),
+        "demo" => "DEMO".into(),
+        "addon_scan" => "in-game scan".into(),
+        s => s.into(),
+    }
+}
+
+impl Desktop {
+    /// Opens the database in the host's data folder. The work starts with
+    /// [`Desktop::start`].
+    pub fn open(host: Arc<dyn Host>) -> Result<Arc<Desktop>, ApiError> {
+        let dir = host.data_dir();
+        std::fs::create_dir_all(&dir).map_err(|e| ApiError::invalid(format!("{}: {e}", dir.display())))?;
+        let engine = AzerothEngine::open(dir.join("capital.sqlite").to_string_lossy().into_owned())?;
+        let prefs: Prefs = std::fs::read_to_string(dir.join("desktop.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Prefs { auto_sync: true, ..Default::default() });
+        let state = AppState {
+            version: 1,
+            status: String::new(),
+            busy: false,
+            error: None,
+            revision: 0,
+            demo: false,
+            market: MarketId { region: "eu".into(), ruleset: "normal".into(), house: "alliance".into() },
+            played_market: None,
+            settings: None,
+            has_credentials: host.credentials().is_some(),
+            wow_folder: None,
+            addon_status: "unknown".into(),
+            addon_bundled: host.bundled_addon().is_some(),
+            game_restart_needed: prefs.game_restart_needed,
+            auto_sync: prefs.auto_sync,
+            last_game_sync: prefs.last_game_sync,
+            linking_battlenet: false,
+            show_onboarding: false,
+            last_refresh: None,
+            next_refresh_at: None,
+            app_version: env!("CARGO_PKG_VERSION").into(),
+            platform: host.platform().into(),
+            autostart: host.autostart(),
+        };
+        let d = Arc::new(Desktop {
+            host,
+            engine: RwLock::new(engine),
+            state: Mutex::new(state),
+            changed: Condvar::new(),
+            prefs: Mutex::new(prefs),
+            notified: Mutex::new(HashSet::new()),
+            syncing: AtomicBool::new(false),
+            addon_checked: AtomicBool::new(false),
+            stop: AtomicBool::new(false),
+            next_refresh: Mutex::new(None),
+        });
+        d.load_settings();
+        Ok(d)
+    }
+
+    /// The first refresh (or the welcome), then the timers: the game every
+    /// ten seconds, prices on the interval set. `demo`: start in the
+    /// fictional demo market (screenshots, trying it out).
+    pub fn start(self: &Arc<Self>, demo: bool) {
+        let me = Arc::clone(self);
+        std::thread::Builder::new()
+            .name("azeroth-capital".into())
+            .spawn(move || {
+                if demo {
+                    me.set_demo(true);
+                    return;
+                }
+                let _ = me.engine().maintenance();
+                if me.state().settings.as_ref().is_some_and(|s| s.terms_acknowledged) {
+                    me.refresh(false);
+                } else {
+                    me.update(|s| s.show_onboarding = true);
+                }
+                me.reload();
+                me.schedule_refresh();
+                me.check_game();
+                while !me.stop.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_secs(10));
+                    if me.state().demo {
+                        continue;
+                    }
+                    me.check_game();
+                    let due = me.next_refresh.lock().unwrap().is_some_and(|t| Instant::now() >= t);
+                    if due {
+                        me.refresh(false);
+                        me.schedule_refresh();
+                    }
+                }
+            })
+            .expect("worker thread");
+    }
+
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
+    // ------------------------------------------------------------ state
+
+    pub fn engine(&self) -> Arc<AzerothEngine> {
+        Arc::clone(&self.engine.read().unwrap())
+    }
+
+    pub fn state(&self) -> AppState {
+        self.state.lock().unwrap().clone()
+    }
+
+    fn update(&self, f: impl FnOnce(&mut AppState)) {
+        {
+            let mut s = self.state.lock().unwrap();
+            f(&mut s);
+            s.version += 1;
+        }
+        self.changed.notify_all();
+        self.host.changed();
+    }
+
+    /// The state once its version is past `since`, or after `timeout`.
+    pub fn wait_state(&self, since: u64, timeout: Duration) -> AppState {
+        let guard = self.state.lock().unwrap();
+        let (guard, _) = self.changed.wait_timeout_while(guard, timeout, |s| s.version <= since).unwrap();
+        guard.clone()
+    }
+
+    fn lang(&self) -> String {
+        self.state.lock().unwrap().settings.as_ref().map(|s| s.language.clone()).unwrap_or_else(|| "en".into())
+    }
+
+    fn t(&self, it: &str, en: &str) -> String {
+        if self.lang() == "it" { it.to_string() } else { en.to_string() }
+    }
+
+    fn status(&self, text: String) {
+        self.update(|s| s.status = text);
+    }
+
+    fn fail(&self, e: impl std::fmt::Display) {
+        let text = e.to_string();
+        self.update(|s| s.error = Some(text));
+    }
+
+    fn save_prefs(&self) {
+        let p = self.prefs.lock().unwrap().clone();
+        if let Ok(text) = serde_json::to_string_pretty(&p) {
+            let _ = std::fs::write(self.host.data_dir().join("desktop.json"), text);
+        }
+    }
+
+    fn load_settings(&self) {
+        match self.engine().settings() {
+            Ok(s) => {
+                let market = MarketId { region: s.region.clone(), ruleset: s.ruleset.clone(), house: s.house.clone() };
+                let folder = s.wow_path.clone().filter(|p| looks_like_wow_install(p.clone()));
+                self.update(|st| {
+                    st.market = market;
+                    st.wow_folder = folder;
+                    st.settings = Some(s);
+                });
+            }
+            Err(e) => self.fail(e),
+        }
+    }
+
+    fn schedule_refresh(&self) {
+        let minutes = self.state().settings.map(|s| s.refresh_interval_minutes).unwrap_or(60).max(15);
+        *self.next_refresh.lock().unwrap() = Some(Instant::now() + Duration::from_secs(u64::from(minutes) * 60));
+        let at = now() + i64::from(minutes) * 60;
+        self.update(|s| s.next_refresh_at = Some(at));
+    }
+
+    // -------------------------------------------------------------- data
+
+    /// Downloads prices (each source's own limits respected), the other
+    /// houses, the recipe catalogue and history (daily), profiles and the
+    /// Adventure Guide with Battle.net keys; then reloads, and writes the
+    /// addon's data when prices changed.
+    pub fn refresh(&self, force: bool) {
+        {
+            let mut s = self.state.lock().unwrap();
+            if s.busy {
+                return;
+            }
+            if s.demo {
+                drop(s);
+                let text = self.t("Modalità demo: dati fittizi, nessun download.", "Demo mode: fictional data, no downloads.");
+                self.status(text);
+                return;
+            }
+            s.busy = true;
+            s.version += 1;
+        }
+        self.changed.notify_all();
+        let engine = self.engine();
+        let market = self.state().market;
+        let credentials = self.host.credentials();
+        self.status(self.t("Aggiornamento del mercato…", "Refreshing the market…"));
+        let mut export = false;
+        match engine.refresh_market(market.clone(), credentials.clone(), force) {
+            Ok(r) => {
+                let text = match r.outcome.as_str() {
+                    "updated" => {
+                        export = true;
+                        if self.lang() == "it" {
+                            format!("Aggiornato: {} prezzi da {}.", r.quotes, source_name(&r.source))
+                        } else {
+                            format!("Updated: {} prices from {}.", r.quotes, source_name(&r.source))
+                        }
+                    }
+                    "not_modified" => self.t("Nessun dato più recente.", "No newer data."),
+                    _ => {
+                        let mins = r.next_allowed_at.map(|t| ((t - now()).max(0) + 59) / 60).unwrap_or(0);
+                        if self.lang() == "it" { format!("Prossimo aggiornamento: tra {mins} min.") } else { format!("Next update: in {mins} min.") }
+                    }
+                };
+                self.update(|s| {
+                    s.last_refresh = Some(r);
+                    s.status = text;
+                    s.error = None;
+                });
+                let _ = engine.refresh_other_houses(market.clone());
+                let _ = engine.refresh_recipes(false);
+                let _ = engine.backfill_history(market.clone(), false);
+                if let Some(c) = credentials {
+                    let _ = engine.sync_profiles(market.region.clone(), c.clone(), false);
+                    let _ = engine.refresh_journal(market.region.clone(), c, false);
+                }
+                self.push_alerts();
+            }
+            Err(e) => {
+                self.fail(&e);
+                self.status(self.t("Aggiornamento non riuscito.", "Refresh failed."));
+            }
+        }
+        self.update(|s| s.busy = false);
+        self.reload();
+        let st = self.state();
+        if export && st.auto_sync && self.addon_installed() && self.export_addon_data(None, true).is_ok() {
+            let text = format!("{} {}", st.status, self.t("Dati per l'addon pronti: /reload in gioco.", "Data for the addon ready: /reload in game."));
+            self.status(text);
+        }
+    }
+
+    /// The pages reload; new alerts become notifications.
+    pub fn reload(&self) {
+        let engine = self.engine();
+        let market = self.state().market;
+        match engine.dashboard(market) {
+            Ok(d) => self.notify_alerts(&d.alerts),
+            Err(e) => self.fail(e),
+        }
+        let played = engine.last_played_market().ok().flatten();
+        self.update(|s| {
+            s.played_market = played;
+            s.revision += 1;
+        });
+    }
+
+    fn notify_alerts(&self, alerts: &[AlertItem]) {
+        let st = self.state();
+        if st.demo || !st.settings.as_ref().is_some_and(|s| s.notifications) {
+            return;
+        }
+        let mut seen = self.notified.lock().unwrap();
+        let fresh: Vec<&AlertItem> = alerts.iter().filter(|a| a.severity >= 2 && !seen.contains(&alert_key(a))).collect();
+        for a in fresh.iter().take(3) {
+            self.host.notify(&a.title, &a.detail);
+        }
+        for a in fresh {
+            seen.insert(alert_key(a));
+        }
+    }
+
+    fn push_alerts(&self) {
+        let urls = self.host.channels();
+        if urls.is_empty() || self.state().demo {
+            return;
+        }
+        let market = self.state().market;
+        if let Ok(r) = self.engine().push_alerts(market, urls) {
+            if !r.errors.is_empty() {
+                let text = format!("{}{}", self.t("Notifiche non inviate: ", "Notifications not sent: "), r.errors.join("; "));
+                self.fail(text);
+            }
+        }
+    }
+
+    // -------------------------------------------------------------- game
+
+    fn addon_installed(&self) -> bool {
+        let s = self.state();
+        s.wow_folder.is_some() && (s.addon_status == "current" || s.addon_status == "outdated")
+    }
+
+    /// Remembers the game's `_forever_` folder, when it is one.
+    pub fn set_game_folder(&self, path: &str) -> Result<(), ApiError> {
+        let path = path.trim().to_string();
+        if !looks_like_wow_install(path.clone()) {
+            return Err(ApiError::invalid(self.t(
+                "Questa cartella non sembra _forever_ di WoW Forever: scegli la cartella _forever_ dentro World of Warcraft.",
+                "This folder does not look like WoW Forever's _forever_: choose the _forever_ folder inside World of Warcraft.",
+            )));
+        }
+        let engine = self.engine();
+        let mut s = engine.settings()?;
+        s.wow_path = Some(path);
+        engine.save_settings(s)?;
+        self.load_settings();
+        self.addon_checked.store(false, Ordering::Relaxed);
+        self.check_game();
+        Ok(())
+    }
+
+    /// The game where it is usually installed, remembered when found.
+    pub fn detect_game_folder(&self) -> Option<String> {
+        let found = detect_wow_install()?;
+        self.set_game_folder(&found).ok()?;
+        Some(found)
+    }
+
+    /// Imports the addon's SavedVariables.
+    pub fn import_game(&self, quiet: bool) -> Result<ImportResult, ApiError> {
+        let folder = self.state().wow_folder.ok_or_else(|| ApiError::invalid(self.t("Scegli prima la cartella del gioco.", "Choose the game folder first.")))?;
+        let engine = self.engine();
+        let r = engine.import_from_game_folder(folder)?;
+        let text = if self.lang() == "it" {
+            if quiet {
+                format!("Sincronizzato col gioco: {} personaggi, {} movimenti.", r.characters_updated, r.ledger_new)
+            } else {
+                format!("Importati {} personaggi, {} movimenti, {} ricette.", r.characters_updated, r.ledger_new, r.recipes)
+            }
+        } else if quiet {
+            format!("Synced with the game: {} characters, {} ledger entries.", r.characters_updated, r.ledger_new)
+        } else {
+            format!("Imported {} characters, {} ledger entries, {} recipes.", r.characters_updated, r.ledger_new, r.recipes)
+        };
+        self.status(text);
+        if !r.warnings.is_empty() {
+            self.fail(r.warnings.join("\n"));
+        }
+        // A restart was needed for an addon with new files: the first
+        // report from that addon with every file loaded clears it.
+        if self.state().game_restart_needed {
+            if let Ok(Some(d)) = engine.addon_diagnostics() {
+                let all_files = !d.checks.iter().any(|c| !c.ok && c.detail.as_deref().unwrap_or("").contains(".lua"));
+                if all_files && d.addon_build.is_some() {
+                    self.prefs.lock().unwrap().game_restart_needed = false;
+                    self.save_prefs();
+                    self.update(|s| s.game_restart_needed = false);
+                }
+            }
+        }
+        self.reload();
+        Ok(r)
+    }
+
+    /// Installs (or updates) the bundled addon in the game.
+    pub fn install_addon(&self, quiet: bool) -> Result<AddonInstallResult, ApiError> {
+        let source = self.host.bundled_addon().ok_or_else(|| ApiError::invalid(self.t("Addon non incluso in questa build.", "Addon not bundled in this build.")))?;
+        let folder = self.state().wow_folder.ok_or_else(|| ApiError::invalid(self.t("Scegli prima la cartella del gioco.", "Choose the game folder first.")))?;
+        let r = install_addon(source.to_string_lossy().into_owned(), folder)?;
+        if r.restart_game {
+            self.prefs.lock().unwrap().game_restart_needed = true;
+            self.save_prefs();
+        }
+        let text = if !r.replaced_previous {
+            self.t("Addon installato. Riavvia WoW e abilitalo.", "Addon installed. Restart WoW and enable it.")
+        } else if r.restart_game {
+            self.t("Addon aggiornato con file nuovi: chiudi e riapri WoW.", "Addon updated with new files: quit and restart WoW.")
+        } else {
+            self.t("Addon aggiornato alla versione dell'app. Fai /reload in gioco.", "Addon updated to the app's version. /reload in game.")
+        };
+        let restart = r.restart_game;
+        self.update(|s| {
+            s.addon_status = "current".into();
+            s.status = text;
+            if restart {
+                s.game_restart_needed = true;
+            }
+        });
+        if !quiet {
+            let _ = self.export_addon_data(None, true);
+        }
+        Ok(r)
+    }
+
+    /// Writes Data/AppData.lua for the addon. `quiet`: the automatic sync,
+    /// for the character played last, in its own faction's house.
+    pub fn export_addon_data(&self, character_id: Option<String>, quiet: bool) -> Result<AddonExportResult, ApiError> {
+        let st = self.state();
+        if st.demo {
+            return Err(ApiError::invalid(self.t("In modalità demo non si scrive nulla nel gioco.", "Demo mode writes nothing to the game.")));
+        }
+        let folder = st.wow_folder.ok_or_else(|| ApiError::invalid(self.t("Scegli prima la cartella del gioco.", "Choose the game folder first.")))?;
+        let engine = self.engine();
+        let mut market = st.market;
+        if quiet {
+            if let Ok(Some(p)) = engine.last_played_market() {
+                if p.region == market.region && p.ruleset == market.ruleset {
+                    market = p;
+                }
+            }
+        }
+        let zones = engine.zones().unwrap_or_default();
+        let r = engine.export_addon_data(folder, market, character_id, zones)?;
+        if !quiet {
+            let text = if self.lang() == "it" {
+                format!("Esportati {} prezzi, {} righe di spesa, {} percorsi. Fai /reload in gioco.", r.priced_items, r.shopping_lines, r.routes)
+            } else {
+                format!("Exported {} prices, {} shopping lines, {} routes. /reload in game.", r.priced_items, r.shopping_lines, r.routes)
+            };
+            self.status(text);
+        }
+        Ok(r)
+    }
+
+    /// Keeps app and game in step: the addon updated once per launch when
+    /// older than the app's; each new save imported, and the addon's data
+    /// written back.
+    pub fn check_game(&self) {
+        let st = self.state();
+        let Some(folder) = st.wow_folder.clone() else { return };
+        if st.demo || self.syncing.swap(true, Ordering::Acquire) {
+            return;
+        }
+        if !self.addon_checked.swap(true, Ordering::Relaxed) {
+            if let Some(source) = self.host.bundled_addon() {
+                let state = addon_state(source.to_string_lossy().into_owned(), folder.clone());
+                self.update(|s| s.addon_status = state.clone());
+                if state == "outdated" && self.install_addon(true).is_ok() {
+                    let _ = self.export_addon_data(None, true);
+                }
+            } else {
+                // Without a bundled addon, whether it is there at all.
+                let there = Path::new(&folder).join("Interface").join("AddOns").join("AzerothCapital").join("AzerothCapital.toc").is_file();
+                self.update(|s| s.addon_status = if there { "current".into() } else { "missing".into() });
+            }
+        }
+        if st.auto_sync {
+            let saved = find_saved_variables(folder).iter().filter_map(|p| mtime(Path::new(p))).max();
+            let last = self.prefs.lock().unwrap().last_game_sync;
+            if let Some(saved) = saved.filter(|t| last.map_or(true, |l| *t > l) && now() - *t > 3) {
+                // The same file is never retried: a broken one says so once.
+                self.prefs.lock().unwrap().last_game_sync = Some(saved);
+                self.save_prefs();
+                self.update(|s| s.last_game_sync = Some(saved));
+                if self.import_game(true).is_ok() && self.addon_installed() {
+                    let _ = self.export_addon_data(None, true);
+                }
+            }
+        }
+        self.syncing.store(false, Ordering::Release);
+    }
+
+    pub fn set_auto_sync(&self, on: bool) {
+        self.prefs.lock().unwrap().auto_sync = on;
+        self.save_prefs();
+        self.update(|s| s.auto_sync = on);
+        if on {
+            self.check_game();
+        }
+    }
+
+    /// The real map of a zone, as an image the window can show (a `data:`
+    /// address), or what is missing in words.
+    pub fn game_map(&self, map_id: u32) -> Result<Value, ApiError> {
+        let Some(folder) = self.state().wow_folder else {
+            return ok(serde_json::json!({ "image": null, "note": null }));
+        };
+        // The storage is the World of Warcraft folder, above `_forever_`.
+        let root = Path::new(&folder).parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(&folder));
+        let cache = self.host.data_dir().join("cache").join("maps");
+        let _ = std::fs::create_dir_all(&cache);
+        let map = self.engine().game_map(root.to_string_lossy().into_owned(), cache.to_string_lossy().into_owned(), map_id)?;
+        match map.path {
+            Some(p) => {
+                let bytes = std::fs::read(&p).map_err(|e| ApiError::invalid(e.to_string()))?;
+                ok(serde_json::json!({ "image": format!("data:image/png;base64,{}", base64(&bytes)), "note": null }))
+            }
+            None => ok(serde_json::json!({ "image": null, "note": self.t(
+                "L'addon non ha ancora annotato la mappa di questa zona: entra in gioco con l'addon aggiornato (la legge da solo all'accesso), poi sincronizza.",
+                "The addon has not noted this zone's map yet: log in with the updated addon (it reads it by itself at login), then sync.",
+            ) })),
+        }
+    }
+
+    // -------------------------------------------------------------- demo
+
+    pub fn set_demo(&self, on: bool) {
+        let dir = self.host.data_dir();
+        let path = dir.join(if on { "demo.sqlite" } else { "capital.sqlite" });
+        if on {
+            let _ = std::fs::remove_file(&path);
+        }
+        let result = (|| -> Result<(), ApiError> {
+            let engine = AzerothEngine::open(path.to_string_lossy().into_owned())?;
+            if on {
+                if let Some(s) = self.state().settings {
+                    engine.save_settings(s)?;
+                }
+                engine.seed_demo()?;
+            }
+            *self.engine.write().unwrap() = engine;
+            Ok(())
+        })();
+        match result {
+            Ok(()) => {
+                self.update(|s| s.demo = on);
+                self.load_settings();
+                self.reload();
+                let text = if on {
+                    self.t("Demo: mercato fittizio, oggetti inventati.", "Demo: fictional market, invented items.")
+                } else {
+                    self.t("Dati reali.", "Real data.")
+                };
+                self.status(text);
+            }
+            Err(e) => self.fail(e),
+        }
+    }
+
+    // ---------------------------------------------------------- settings
+
+    pub fn save_settings(&self, new: AppSettings) -> Result<(), ApiError> {
+        self.engine().save_settings(new)?;
+        self.load_settings();
+        self.schedule_refresh();
+        self.update(|s| s.revision += 1);
+        Ok(())
+    }
+
+    pub fn switch_market(&self, m: MarketId) -> Result<(), ApiError> {
+        let mut s = self.engine().settings()?;
+        s.region = m.region;
+        s.ruleset = m.ruleset;
+        s.house = m.house;
+        self.save_settings(s)?;
+        self.refresh(false);
+        Ok(())
+    }
+
+    // ------------------------------------------------------- credentials
+
+    pub fn save_credentials(&self, id: &str, secret: &str) -> Result<(), ApiError> {
+        let c = BattleNetCredentials { client_id: id.trim().to_string(), client_secret: secret.trim().to_string() };
+        if !credentials_look_valid(c.clone()) {
+            return Err(ApiError::invalid(self.t("ID o segreto non validi.", "Invalid client ID or secret.")));
+        }
+        self.host.save_credentials(&c).map_err(|e| {
+            ApiError::invalid(format!(
+                "{} ({e})",
+                self.t("Le credenziali non sono state salvate: restano quelle di prima.", "The credentials were not saved: the previous ones are kept.")
+            ))
+        })?;
+        self.engine().clear_session();
+        self.update(|s| s.has_credentials = true);
+        Ok(())
+    }
+
+    pub fn delete_credentials(&self) {
+        self.host.delete_credentials();
+        self.engine().clear_session();
+        self.update(|s| s.has_credentials = false);
+    }
+
+    /// Battle.net's login in the browser; every character of the account
+    /// imported when the browser comes back (at most five minutes).
+    pub fn link_battlenet(&self) -> Result<ProfileSync, ApiError> {
+        let c = self.host.credentials().ok_or_else(|| ApiError::invalid(self.t("Salva prima le credenziali Battle.net.", "Save your Battle.net credentials first.")))?;
+        if self.state().linking_battlenet {
+            return Err(ApiError::invalid(self.t("Collegamento già in corso.", "Already linking.")));
+        }
+        self.update(|s| s.linking_battlenet = true);
+        let engine = self.engine();
+        let region = self.state().market.region;
+        let result = (|| -> Result<ProfileSync, ApiError> {
+            let url = engine.begin_battlenet_link(region, c)?;
+            if !url.starts_with("https://oauth.battle.net/") {
+                engine.cancel_battlenet_link();
+                return Err(ApiError::invalid("unexpected login address"));
+            }
+            self.host.open_url(&url).map_err(ApiError::invalid)?;
+            self.status(self.t("Accedi a Battle.net nel browser…", "Log in to Battle.net in your browser…"));
+            Ok(engine.complete_battlenet_link(300)?)
+        })();
+        self.update(|s| s.linking_battlenet = false);
+        match &result {
+            Ok(r) => {
+                let text = if self.lang() == "it" {
+                    format!("Account collegato: {} personaggi ({} nuovi), {} ricette note.", r.account_characters, r.added, r.known_recipes)
+                } else {
+                    format!("Account linked: {} characters ({} new), {} known recipes.", r.account_characters, r.added, r.known_recipes)
+                };
+                self.update(|s| {
+                    s.status = text;
+                    s.error = None;
+                });
+            }
+            Err(_) => self.status(self.t("Collegamento non completato.", "Link not completed.")),
+        }
+        self.reload();
+        result
+    }
+
+    pub fn cancel_link(&self) {
+        self.engine().cancel_battlenet_link();
+    }
+
+    pub fn sync_profiles(&self) -> Result<Option<ProfileSync>, ApiError> {
+        let c = self.host.credentials().ok_or_else(|| ApiError::invalid(self.t("Salva prima le credenziali Battle.net.", "Save your Battle.net credentials first.")))?;
+        let region = self.state().market.region;
+        let r = self.engine().sync_profiles(region, c, true)?;
+        if let Some(r) = &r {
+            let mut text = if self.lang() == "it" {
+                format!("Profili aggiornati: {} personaggi, {} ricette note.", r.updated, r.known_recipes)
+            } else {
+                format!("Profiles refreshed: {} characters, {} known recipes.", r.updated, r.known_recipes)
+            };
+            if r.hidden > 0 {
+                text += &if self.lang() == "it" {
+                    format!(" {} senza profilo pubblico (sotto il livello 10 o nascosti).", r.hidden)
+                } else {
+                    format!(" {} without a public profile (below level 10 or hidden).", r.hidden)
+                };
+            }
+            self.update(|s| {
+                s.status = text;
+                s.error = None;
+            });
+        }
+        self.reload();
+        Ok(r)
+    }
+
+    /// The Adventure Guide now (the Atlas's button).
+    pub fn refresh_journal(&self) -> Result<Option<u32>, ApiError> {
+        let c = self.host.credentials().ok_or_else(|| ApiError::invalid(self.t("Salva prima le credenziali Battle.net.", "Save your Battle.net credentials first.")))?;
+        self.status(self.t("Scarico dungeon e incursioni da Battle.net…", "Downloading dungeons and raids from Battle.net…"));
+        let region = self.state().market.region;
+        let n = self.engine().refresh_journal(region, c, true)?;
+        if let Some(n) = n {
+            let text = if self.lang() == "it" { format!("{n} dungeon e incursioni ufficiali scaricati.") } else { format!("{n} official dungeons and raids downloaded.") };
+            self.status(text);
+        }
+        self.reload();
+        Ok(n)
+    }
+
+    // ---------------------------------------------------------- channels
+
+    pub fn save_channels(&self, urls: &[String]) -> Result<(), ApiError> {
+        let clean: Vec<String> = urls.iter().map(|u| u.trim().to_string()).filter(|u| !u.is_empty()).collect();
+        if !clean.iter().all(|u| notification_channel_valid(u.clone())) {
+            return Err(ApiError::invalid(self.t("Indirizzo non valido: usa un webhook Discord o https://ntfy.sh/argomento.", "Invalid address: use a Discord webhook or https://ntfy.sh/topic.")));
+        }
+        self.host.save_channels(&clean).map_err(ApiError::invalid)
+    }
+
+    pub fn test_channel(&self, url: &str) -> Result<(), ApiError> {
+        let url = url.trim().to_string();
+        if !notification_channel_valid(url.clone()) {
+            return Err(ApiError::invalid(self.t("Indirizzo non valido.", "Invalid address.")));
+        }
+        self.engine().test_notification_channel(url)?;
+        self.update(|s| {
+            s.status = if s.settings.as_ref().is_some_and(|x| x.language == "it") { "Messaggio di prova inviato.".into() } else { "Test message sent.".into() };
+            s.error = None;
+        });
+        Ok(())
+    }
+
+    // -------------------------------------------------------------- calls
+
+    /// A call from the window: the app's own (`app.…`) or the engine's.
+    pub fn call(&self, method: &str, args: &Value) -> Result<Value, ApiError> {
+        if let Some(name) = method.strip_prefix("app.") {
+            return self.app_call(name, args);
+        }
+        let engine = self.engine();
+        if let Some(r) = crate::generated::engine_call(&engine, method, args) {
+            return r;
+        }
+        if let Some(r) = crate::generated::free_call(method, args) {
+            return r;
+        }
+        Err(ApiError { kind: "unknown_call".into(), message: format!("unknown call `{method}`") })
+    }
+
+    fn app_call(&self, name: &str, args: &Value) -> Result<Value, ApiError> {
+        match name {
+            "state" => ok(self.state()),
+            "wait_state" => {
+                let since: u64 = arg(args, "since")?;
+                let ms: Option<u64> = arg(args, "timeout_ms")?;
+                ok(self.wait_state(since, Duration::from_millis(ms.unwrap_or(25_000).min(60_000))))
+            }
+            "refresh" => {
+                self.refresh(arg::<Option<bool>>(args, "force")?.unwrap_or(false));
+                ok(self.state())
+            }
+            "reload" => {
+                self.reload();
+                ok(())
+            }
+            "clear_error" => {
+                self.update(|s| s.error = None);
+                ok(())
+            }
+            "dismiss_restart" => {
+                self.prefs.lock().unwrap().game_restart_needed = false;
+                self.save_prefs();
+                self.update(|s| s.game_restart_needed = false);
+                ok(())
+            }
+            "dismiss_onboarding" => {
+                self.update(|s| s.show_onboarding = false);
+                ok(())
+            }
+            "set_game_folder" => ok(self.set_game_folder(&arg::<String>(args, "path")?)?),
+            "detect_game_folder" => ok(self.detect_game_folder()),
+            "import_game" => ok(self.import_game(false)?),
+            "install_addon" => ok(self.install_addon(false)?),
+            "export_addon_data" => ok(self.export_addon_data(arg(args, "character_id")?, false)?),
+            "set_auto_sync" => {
+                self.set_auto_sync(arg(args, "on")?);
+                ok(())
+            }
+            "game_map" => self.game_map(arg(args, "map_id")?),
+            "set_demo" => {
+                self.set_demo(arg(args, "on")?);
+                ok(())
+            }
+            "save_settings" => ok(self.save_settings(arg(args, "settings")?)?),
+            "switch_market" => ok(self.switch_market(arg(args, "market")?)?),
+            "save_credentials" => ok(self.save_credentials(&arg::<String>(args, "client_id")?, &arg::<String>(args, "client_secret")?)?),
+            "delete_credentials" => {
+                self.delete_credentials();
+                ok(())
+            }
+            "credentials_id" => ok(self.host.credentials().map(|c| c.client_id)),
+            "link_battlenet" => ok(self.link_battlenet()?),
+            "cancel_link" => {
+                self.cancel_link();
+                ok(())
+            }
+            "sync_profiles" => ok(self.sync_profiles()?),
+            "refresh_journal" => ok(self.refresh_journal()?),
+            "channels" => ok(self.host.channels().len()),
+            "save_channels" => ok(self.save_channels(&arg::<Vec<String>>(args, "urls")?)?),
+            "test_channel" => ok(self.test_channel(&arg::<String>(args, "url")?)?),
+            "set_autostart" => {
+                let on: bool = arg(args, "on")?;
+                self.host.set_autostart(on).map_err(ApiError::invalid)?;
+                let now_on = self.host.autostart();
+                self.update(|s| s.autostart = now_on);
+                ok(())
+            }
+            "open_url" => {
+                let url: String = arg(args, "url")?;
+                if !url.starts_with("https://") || url.len() > 2_000 || url.chars().any(char::is_control) {
+                    return Err(ApiError::invalid("only https addresses open"));
+                }
+                ok(self.host.open_url(&url).map_err(ApiError::invalid)?)
+            }
+            "choose_game_folder" => {
+                // The folder picker opens on the game where it usually is.
+                let current = self.state().wow_folder.or_else(detect_wow_install);
+                let title = self.t("Scegli la cartella _forever_ di World of Warcraft", "Choose World of Warcraft's _forever_ folder");
+                match self.host.pick_folder(&title, current.as_deref().map(Path::new)) {
+                    Some(p) => {
+                        self.set_game_folder(&p.to_string_lossy())?;
+                        ok(true)
+                    }
+                    None => ok(false),
+                }
+            }
+            "save_text" => {
+                // Text exports (CSV) to a file the user names in the system's
+                // save dialog: the window never names a path itself.
+                let name: String = arg(args, "name")?;
+                let text: String = arg(args, "text")?;
+                let clean: String = name.chars().filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ')).take(80).collect();
+                let lower = clean.to_ascii_lowercase();
+                if !(lower.ends_with(".csv") || lower.ends_with(".txt")) {
+                    return Err(ApiError::invalid("only .csv and .txt files are saved"));
+                }
+                match self.host.pick_save_file(&clean) {
+                    Some(path) => {
+                        std::fs::write(&path, text).map_err(|e| ApiError::invalid(e.to_string()))?;
+                        ok(true)
+                    }
+                    None => ok(false),
+                }
+            }
+            _ => Err(ApiError { kind: "unknown_call".into(), message: format!("unknown call `app.{name}`") }),
+        }
+    }
+}
+
+fn alert_key(a: &AlertItem) -> String {
+    format!("{}|{}|{}", a.kind, a.item_id.unwrap_or(0), a.title)
+}
+
+/// Standard base64, for images handed to the window.
+fn base64(bytes: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        out.push(T[(n >> 18) as usize & 63] as char);
+        out.push(T[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if chunk.len() > 2 { T[n as usize & 63] as char } else { '=' });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_matches_the_standard() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+}

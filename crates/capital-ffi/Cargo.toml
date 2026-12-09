@@ -28,4 +28,6 @@ capital-sources.workspace = true
 capital-savedvars.workspace = true
 capital-store.workspace = true
 thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 uniffi.workspace = true

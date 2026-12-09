@@ -1,0 +1,20 @@
+{
+  "name": "azeroth-capital-desktop",
+  "private": true,
+  "version": "0.6.0",
+  "description": "The Azeroth Capital desktop app's window (Windows): a page that asks the engine for everything.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "check": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "lucide-preact": "1.89.0",
+    "preact": "10.29.8"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  }
+}

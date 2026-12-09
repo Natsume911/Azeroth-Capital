@@ -17,14 +17,14 @@ use capital_core::trading::{FlipOpportunity, ReferenceKind};
 use capital_engine as engine;
 use capital_savedvars::MapPoint;
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct MarketId {
     pub region: String,
     pub ruleset: String,
     pub house: String,
 }
 
-#[derive(Clone, uniffi::Record)]
+#[derive(Clone, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct BattleNetCredentials {
     pub client_id: String,
     pub client_secret: String,
@@ -37,7 +37,7 @@ impl std::fmt::Debug for BattleNetCredentials {
     }
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct AppSettings {
     pub region: String,
     pub ruleset: String,
@@ -75,7 +75,7 @@ pub struct AppSettings {
     pub terms_acknowledged: bool,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct RefreshResult {
     pub market: String,
     pub source: String,
@@ -88,7 +88,7 @@ pub struct RefreshResult {
     pub sales_items: u32,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct ImportResult {
     pub characters_updated: u32,
     pub characters_skipped_older: u32,
@@ -100,7 +100,7 @@ pub struct ImportResult {
     pub client_build: Option<String>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct MarketRow {
     pub item_id: u32,
     pub name: String,
@@ -121,7 +121,7 @@ pub struct MarketRow {
 }
 
 /// Turnover metrics of an item.
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct LiquidityInfo {
     pub sold_per_day: Option<f64>,
     pub turnover_per_day: Option<i64>,
@@ -131,7 +131,7 @@ pub struct LiquidityInfo {
 }
 
 /// One of the player's auctions and where it stands.
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct OwnAuctionInfo {
     pub character: String,
     pub market: String,
@@ -154,7 +154,7 @@ pub struct OwnAuctionInfo {
     pub liquidity: Option<LiquidityInfo>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct MarketTable {
     pub market: String,
     pub source: Option<String>,
@@ -166,7 +166,7 @@ pub struct MarketTable {
     pub categories: Vec<String>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct ItemInfo {
     pub id: u32,
     pub name: String,
@@ -180,7 +180,7 @@ pub struct ItemInfo {
     pub subclass_name: Option<String>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct Quote {
     pub min_buyout: i64,
     pub market_value: i64,
@@ -191,7 +191,7 @@ pub struct Quote {
     pub change_24h: Option<f64>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct HistoryPoint {
     pub at: i64,
     pub min_buyout: i64,
@@ -199,7 +199,7 @@ pub struct HistoryPoint {
     pub quantity: u64,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct SeriesSummary {
     pub points: u32,
     pub last: i64,
@@ -215,7 +215,7 @@ pub struct SeriesSummary {
     pub change_7d: Option<f64>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct ForecastPoint {
     pub at: i64,
     pub mean: i64,
@@ -225,13 +225,13 @@ pub struct ForecastPoint {
     pub hi95: i64,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct ModelScore {
     pub model: String,
     pub mase: f64,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct PriceForecast {
     pub model: String,
     pub step_secs: i64,
@@ -248,7 +248,7 @@ pub struct PriceForecast {
     pub scores: Vec<ModelScore>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct ReagentLine {
     pub item_id: u32,
     pub name: String,
@@ -259,7 +259,7 @@ pub struct ReagentLine {
     pub source: Option<String>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct Craft {
     pub spell_id: u32,
     pub name: String,
@@ -284,14 +284,14 @@ pub struct Craft {
     pub warnings: Vec<String>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct HoldingLine {
     pub character: String,
     pub location: String,
     pub quantity: u64,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct ItemDetail {
     pub item: ItemInfo,
     pub market: String,
@@ -311,7 +311,7 @@ pub struct ItemDetail {
     pub source_url: Option<String>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct CraftingView {
     pub market: String,
     pub character_name: Option<String>,
@@ -319,7 +319,7 @@ pub struct CraftingView {
     pub professions: Vec<String>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct PlannedCraft {
     pub spell_id: u32,
     pub name: String,
@@ -333,7 +333,7 @@ pub struct PlannedCraft {
     pub event_note: Option<String>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct ShoppingLine {
     pub item_id: u32,
     pub name: String,
@@ -346,7 +346,7 @@ pub struct ShoppingLine {
     pub event_note: Option<String>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct StockUse {
     pub item_id: u32,
     pub name: String,
@@ -354,14 +354,14 @@ pub struct StockUse {
 }
 
 /// When the addon last saw one part of the character's stock.
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct StockSeen {
     /// `bags`, `bank` or `mail`.
     pub section: String,
     pub at: Option<i64>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct Plan {
     pub crafts: Vec<PlannedCraft>,
     pub shopping: Vec<ShoppingLine>,
@@ -375,7 +375,7 @@ pub struct Plan {
     pub stock_seen: Vec<StockSeen>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct Flip {
     pub item_id: u32,
     pub name: String,
@@ -396,7 +396,7 @@ pub struct Flip {
     pub sold_per_day: f64,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct TradingView {
     pub market: String,
     pub flips: Vec<Flip>,
@@ -405,7 +405,7 @@ pub struct TradingView {
     pub history_backed: bool,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct Position {
     pub item_id: u32,
     pub name: String,
@@ -417,7 +417,7 @@ pub struct Position {
     pub days_to_liquidate: Option<f64>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct Portfolio {
     pub gold: i64,
     pub goods_market_value: i64,
@@ -428,7 +428,7 @@ pub struct Portfolio {
     pub stale_sections: Vec<String>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct ItemProfit {
     pub item_id: Option<u32>,
     pub item_name: String,
@@ -446,7 +446,7 @@ pub struct ItemProfit {
     pub units_without_cost: u64,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct ProfitAndLoss {
     pub from: i64,
     pub to: i64,
@@ -461,7 +461,7 @@ pub struct ProfitAndLoss {
     pub items: Vec<ItemProfit>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct LedgerLine {
     pub id: String,
     pub at: i64,
@@ -476,7 +476,7 @@ pub struct LedgerLine {
     pub note: Option<String>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct AlertItem {
     pub kind: String,
     pub item_id: Option<u32>,
@@ -487,7 +487,7 @@ pub struct AlertItem {
     pub severity: u8,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct CharacterSummary {
     pub id: String,
     pub name: String,
@@ -504,7 +504,7 @@ pub struct CharacterSummary {
     pub profile_synced_at: Option<i64>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct CooldownInfo {
     pub character_id: String,
     pub character: String,
@@ -531,7 +531,7 @@ impl From<engine::CooldownView> for CooldownInfo {
     }
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct GoldTodayInfo {
     pub start: i64,
     pub now: i64,
@@ -547,7 +547,7 @@ impl From<engine::GoldToday> for GoldTodayInfo {
     }
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct TrendMoverInfo {
     pub item_id: u32,
     pub name: String,
@@ -555,7 +555,7 @@ pub struct TrendMoverInfo {
     pub market_value: i64,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct MarketTrendInfo {
     pub rising: u32,
     pub falling: u32,
@@ -582,13 +582,13 @@ impl From<engine::MarketTrend> for MarketTrendInfo {
 /// A reference price; `kind` is `min`, `market`, `median_listed`,
 /// `median_24h`, `median_7d`, `house_alliance`, `house_horde`,
 /// `house_neutral`, `vendor_sell` or `vendor_buy`.
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct PriceRefInfo {
     pub kind: String,
     pub value: i64,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct PushResult {
     pub sent: u32,
     pub skipped: u32,
@@ -596,7 +596,7 @@ pub struct PushResult {
     pub errors: Vec<String>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct BracketInfo {
     pub label: String,
     pub units: f64,
@@ -605,14 +605,14 @@ pub struct BracketInfo {
     pub projected_share: f64,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct ArmorShareInfo {
     pub kind: String,
     pub share: f64,
     pub share_before: Option<f64>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct LevelForecastInfo {
     pub brackets: Vec<BracketInfo>,
     pub armor: Vec<ArmorShareInfo>,
@@ -625,7 +625,7 @@ pub struct LevelForecastInfo {
     pub horizon_days: f64,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct DemandItemInfo {
     pub item_id: u32,
     pub name: String,
@@ -636,13 +636,13 @@ pub struct DemandItemInfo {
     pub daily_flow: i64,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct LevelPoint {
     pub at: i64,
     pub level: f64,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct DemandInfo {
     pub market: String,
     pub levels: Option<LevelForecastInfo>,
@@ -691,7 +691,7 @@ impl From<engine::DemandView> for DemandInfo {
 }
 
 /// Auction listings cheaper than what a vendor pays.
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct VendorFlipInfo {
     pub item_id: u32,
     pub name: String,
@@ -703,7 +703,7 @@ pub struct VendorFlipInfo {
 }
 
 /// Gold per Merchant's Favor point through one sellable reward.
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct FavorValueInfo {
     pub item_id: u32,
     pub name: String,
@@ -715,13 +715,13 @@ pub struct FavorValueInfo {
     pub merchant: String,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct MoneyPoint {
     pub at: i64,
     pub copper: i64,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct StockHolderInfo {
     pub character: String,
     /// `bags`, `bank` or `mail`.
@@ -729,7 +729,7 @@ pub struct StockHolderInfo {
     pub quantity: u64,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct CraftAdviceInfo {
     pub spell_id: u32,
     pub recipe: String,
@@ -747,7 +747,7 @@ pub struct CraftAdviceInfo {
 }
 
 /// Best use of one owned material: `craft`, `sell`, `vendor` or `keep`.
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct StockAdviceInfo {
     pub item_id: u32,
     pub name: String,
@@ -790,7 +790,7 @@ impl From<engine::StockAdvice> for StockAdviceInfo {
 }
 
 /// Outcome of a Battle.net account link or profile refresh.
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct ProfileSync {
     pub account_characters: u32,
     pub added: u32,
@@ -805,7 +805,7 @@ impl From<engine::ProfileSyncReport> for ProfileSync {
     }
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct Dashboard {
     pub market: String,
     pub source: Option<String>,
@@ -825,7 +825,7 @@ pub struct Dashboard {
     pub history_days: f64,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct MapPointRecord {
     pub id: String,
     pub zone: String,
@@ -837,7 +837,7 @@ pub struct MapPointRecord {
     pub at: i64,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct Route {
     pub zone: String,
     pub map_id: Option<u32>,
@@ -846,7 +846,7 @@ pub struct Route {
     pub way_commands: Vec<String>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct WatchItem {
     pub market: String,
     pub item_id: u32,
@@ -854,7 +854,7 @@ pub struct WatchItem {
     pub alert_above: Option<i64>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct AddonExportResult {
     pub path: String,
     pub priced_items: u32,
@@ -863,7 +863,7 @@ pub struct AddonExportResult {
     pub bytes: u64,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct AddonInstallResult {
     pub path: String,
     pub files: u32,
@@ -872,7 +872,7 @@ pub struct AddonInstallResult {
     pub restart_game: bool,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct TableCount {
     pub table: String,
     pub rows: i64,
@@ -1275,7 +1275,7 @@ impl From<&engine::OwnAuctionView> for OwnAuctionInfo {
 
 // ----------------------------------------------------------- character sheet
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct SheetSlotInfo {
     pub slot: u8,
     pub item_id: Option<u32>,
@@ -1292,7 +1292,7 @@ pub struct SheetSlotInfo {
     pub score: Option<f64>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct UpgradeInfo {
     pub slot: u8,
     pub item_id: u32,
@@ -1319,27 +1319,27 @@ pub struct UpgradeInfo {
     pub top_pick: bool,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct TalentInfo {
     pub name: String,
     pub rank: u32,
     pub max_rank: u32,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct TalentTreeInfo {
     pub name: String,
     pub points: u32,
     pub talents: Vec<TalentInfo>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct StatInfo {
     pub key: String,
     pub value: f64,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct CharacterSheetInfo {
     pub character_id: String,
     pub name: String,
@@ -1465,21 +1465,21 @@ impl From<engine::CharacterSheet> for CharacterSheetInfo {
 
 // --------------------------------------------------------- addon diagnostics
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct AddonCheckInfo {
     pub name: String,
     pub ok: bool,
     pub detail: Option<String>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct AddonErrorInfo {
     pub at: i64,
     pub message: String,
     pub count: u32,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct AddonDiagnosticsInfo {
     pub selftest_at: Option<i64>,
     /// "<build>-<commit>" of the addon that ran the self-test.
@@ -1493,7 +1493,7 @@ pub struct AddonDiagnosticsInfo {
 
 // ------------------------------------------------------------- calendar
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct EventItemInfo {
     pub item_id: Option<u32>,
     pub name: String,
@@ -1509,7 +1509,7 @@ pub struct EventItemInfo {
     pub change_since_start: Option<f64>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct GameEventInfo {
     pub id: String,
     /// `raid`, `holiday`, `faire`, `patch` or `reset`.
@@ -1572,7 +1572,7 @@ impl From<capital_engine::events::GameEvent> for GameEventInfo {
 
 // ------------------------------------------------------------ cross-market
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct CrossCategory {
     pub category: String,
     pub items: u32,
@@ -1585,7 +1585,7 @@ pub struct CrossCategory {
 }
 
 /// A house at a glance.
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct CrossHouse {
     pub house: String,
     pub name: String,
@@ -1616,7 +1616,7 @@ pub struct CrossHouse {
     pub categories: Vec<CrossCategory>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct CrossReason {
     pub factor: String,
     pub value: f64,
@@ -1624,7 +1624,7 @@ pub struct CrossReason {
 }
 
 /// A trade between two houses (or within one), with every cost.
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct CrossTrade {
     pub item_id: u32,
     pub name: String,
@@ -1668,7 +1668,7 @@ pub struct CrossTrade {
     pub lines: Vec<String>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct CrossSale {
     pub house: String,
     pub name: String,
@@ -1686,7 +1686,7 @@ pub struct CrossSale {
 }
 
 /// Where to sell units the player holds.
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct CrossStock {
     pub item_id: u32,
     pub name: String,
@@ -1704,7 +1704,7 @@ pub struct CrossStock {
 }
 
 /// The houses of one region and ruleset compared for a character.
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct CrossMarket {
     pub region: String,
     pub ruleset: String,
@@ -1723,14 +1723,14 @@ pub struct CrossMarket {
     pub notes: Vec<String>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct CrossBuyCost {
     pub units: u64,
     pub total: i64,
 }
 
 /// An item in one house.
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct CrossHouseItem {
     pub house: String,
     pub name: String,
@@ -1762,7 +1762,7 @@ pub struct CrossHouseItem {
 }
 
 /// An item across the houses.
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct CrossItem {
     pub item_id: u32,
     pub name: String,
@@ -1963,14 +1963,14 @@ impl From<capital_engine::ItemComparisonView> for CrossItem {
 }
 
 /// A zone's real map, drawn from the game installed on this Mac.
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct GameMap {
     pub path: Option<String>,
     pub noted: bool,
 }
 
 /// One map of the Atlas: the world (kind 1), a continent (2) or a zone (3).
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct AtlasMapDto {
     pub map_id: u32,
     pub name: String,
@@ -1989,7 +1989,7 @@ pub struct AtlasMapDto {
 
 /// A dungeon or raid of the game's Adventure Guide: Blizzard's own name,
 /// description and picture.
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct AtlasInstanceDto {
     pub id: u32,
     pub name: String,
@@ -2038,13 +2038,13 @@ impl From<&capital_engine::atlas::AtlasMap> for AtlasMapDto {
     }
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct AtlasContinentDto {
     pub map: AtlasMapDto,
     pub zones: Vec<AtlasMapDto>,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct AtlasViewDto {
     pub world: Option<AtlasMapDto>,
     pub continents: Vec<AtlasContinentDto>,
@@ -2067,7 +2067,7 @@ impl From<&capital_engine::atlas::AtlasView> for AtlasViewDto {
 
 /// A named place on a map, in percent: a flight point, a dungeon's
 /// entrance, a place the characters used, a rank trainer.
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct AtlasPin {
     /// `flight`, `entrance`, `trainer`, `merchant`, `auction`, `bank`,
     /// `mail` or `rank` (a rank trainer of the path to 300).
@@ -2080,14 +2080,14 @@ pub struct AtlasPin {
     pub y: f64,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct AtlasNodesDto {
     pub name: String,
     pub kind: String,
     pub count: u32,
 }
 
-#[derive(Clone, Debug, uniffi::Record)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct AtlasZoneDto {
     pub map: AtlasMapDto,
     pub parent_name: Option<String>,

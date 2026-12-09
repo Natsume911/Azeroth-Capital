@@ -1,0 +1,236 @@
+// The window's state: the app's own (from the engine side, kept fresh by a
+// long poll) and where the user is (page, the item open, the character
+// shown), as the Mac app's AppModel keeps them.
+
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { call } from "./bridge";
+import { setLang } from "./i18n";
+import type { AppSettings, MarketId, RefreshResult } from "./generated/engine";
+
+/** The app layer's state (crates/capital-desktop/src/app.rs, AppState). */
+export interface AppState {
+  version: number;
+  status: string;
+  busy: boolean;
+  error: string | null;
+  revision: number;
+  demo: boolean;
+  market: MarketId;
+  played_market: MarketId | null;
+  settings: AppSettings | null;
+  has_credentials: boolean;
+  wow_folder: string | null;
+  addon_status: string;
+  addon_bundled: boolean;
+  game_restart_needed: boolean;
+  auto_sync: boolean;
+  last_game_sync: number | null;
+  linking_battlenet: boolean;
+  show_onboarding: boolean;
+  last_refresh: RefreshResult | null;
+  next_refresh_at: number | null;
+  app_version: string;
+  platform: string;
+  autostart: boolean | null;
+}
+
+export type Page =
+  | "today"
+  | "dashboard"
+  | "market"
+  | "markets"
+  | "demand"
+  | "crafting"
+  | "trading"
+  | "character"
+  | "portfolio"
+  | "accounting"
+  | "maps"
+  | "atlas"
+  | "settings";
+
+export interface Nav {
+  page: Page;
+  back: Page[];
+  /** The item whose detail is open on the market page. */
+  item: number | null;
+  /** The search the market page opens with (an item's id from a link). */
+  marketQuery: string | null;
+  /** The character the Production page shows (null: everyone). */
+  craftingCharacter: string | null;
+  /** Production page tab: planner, stock, lab. */
+  craftingTab: string;
+  /** The character the Character page shows (null: the one played last). */
+  sheetCharacter: string | null;
+  characterSlot: number | null;
+  appearance: string;
+}
+
+type Listener = () => void;
+
+const params = new URLSearchParams(typeof location !== "undefined" ? location.search : "");
+
+class Store {
+  app: AppState | null = null;
+  nav: Nav = {
+    page: (params.get("page") as Page) || "today",
+    back: [],
+    item: params.get("item") ? Number(params.get("item")) : null,
+    marketQuery: null,
+    craftingCharacter: null,
+    craftingTab: localStorage.getItem("craftingTab") || "planner",
+    sheetCharacter: null,
+    characterSlot: null,
+    appearance: localStorage.getItem("appearance") || "system",
+  };
+  /** A message shown in the error dialog (window-side failures). */
+  localError: string | null = null;
+  private listeners = new Set<Listener>();
+
+  subscribe(fn: Listener) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  emit() {
+    this.listeners.forEach((fn) => fn());
+  }
+
+  setApp(s: AppState) {
+    this.app = s;
+    setLang(s.settings?.language);
+    this.emit();
+  }
+
+  /** A page chosen in the sidebar starts afresh. */
+  open(page: Page) {
+    this.nav = { ...this.nav, page, back: [] };
+    this.emit();
+  }
+
+  /** A link to another page: Back returns here. */
+  go(page: Page) {
+    if (page === this.nav.page) return;
+    const back = [...this.nav.back, this.nav.page].slice(-20);
+    this.nav = { ...this.nav, page, back };
+    this.emit();
+  }
+
+  goBack() {
+    const back = [...this.nav.back];
+    const page = back.pop();
+    if (!page) return;
+    this.nav = { ...this.nav, page, back };
+    this.emit();
+  }
+
+  setNav(patch: Partial<Nav>) {
+    this.nav = { ...this.nav, ...patch };
+    if (patch.craftingTab) localStorage.setItem("craftingTab", patch.craftingTab);
+    if (patch.appearance) localStorage.setItem("appearance", patch.appearance);
+    this.emit();
+  }
+
+  /** The market page on one item: the table filtered to it, its detail open. */
+  openItem(id: number) {
+    this.nav = { ...this.nav, item: id, marketQuery: String(id) };
+    this.go("market");
+  }
+
+  openProduction(tab: string) {
+    this.setNav({ craftingTab: tab });
+    this.go("crafting");
+  }
+
+  fail(message: string) {
+    this.localError = message;
+    this.emit();
+  }
+
+  clearError() {
+    this.localError = null;
+    this.emit();
+    if (this.app?.error) void call("app.clear_error").catch(() => undefined);
+  }
+}
+
+export const store = new Store();
+
+/** Keeps the app state fresh: each answer comes when it changes. */
+export async function pollState() {
+  let since = 0;
+  for (;;) {
+    try {
+      const s = await call<AppState>(since === 0 ? "app.state" : "app.wait_state", { since, timeout_ms: 25_000 });
+      if (s.version !== since || !store.app) store.setApp(s);
+      since = s.version;
+    } catch {
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
+}
+
+/** Re-renders on every change of the store. */
+export function useStore(): { app: AppState | null; nav: Nav } {
+  const [, force] = useState(0);
+  useEffect(() => store.subscribe(() => force((n) => n + 1)), []);
+  return { app: store.app, nav: store.nav };
+}
+
+export interface Loaded<T> {
+  data: T | undefined;
+  error: string | null;
+  loading: boolean;
+  reload: () => void;
+}
+
+/**
+ * Data a page shows: loaded again when the app's data change (revision),
+ * when the market changes, or when `deps` change. The last answer stays on
+ * screen while the next one loads.
+ */
+export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], opts: { quiet?: boolean } = {}): Loaded<T> {
+  const app = store.app;
+  const [data, setData] = useState<T | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [tick, setTick] = useState(0);
+  const seq = useRef(0);
+  const marketKey = app ? `${app.market.region}/${app.market.ruleset}/${app.market.house}` : "";
+  useEffect(() => {
+    if (!app) return;
+    const mine = ++seq.current;
+    setLoading(true);
+    fn()
+      .then((v) => {
+        if (mine !== seq.current) return;
+        setData(v);
+        setError(null);
+      })
+      .catch((e: Error) => {
+        if (mine !== seq.current) return;
+        setError(e.message);
+        if (!opts.quiet) store.fail(e.message);
+      })
+      .finally(() => {
+        if (mine === seq.current) setLoading(false);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app?.revision, marketKey, app?.demo, tick, ...deps]);
+  return useMemo(() => ({ data, error, loading, reload: () => setTick((n) => n + 1) }), [data, error, loading]);
+}
+
+/** Runs an action, showing its error in the dialog; true when it worked. */
+export async function act(fn: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await fn();
+    return true;
+  } catch (e) {
+    store.fail((e as Error).message);
+    return false;
+  }
+}
+
+export function market(): MarketId {
+  return store.app?.market ?? { region: "eu", ruleset: "normal", house: "alliance" };
+}

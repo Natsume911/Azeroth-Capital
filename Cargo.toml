@@ -9,6 +9,7 @@ members = [
     "crates/capital-ffi",
     "crates/capital-cli",
     "crates/capital-gamefiles",
+    "crates/capital-desktop",
 ]
 
 [workspace.package]

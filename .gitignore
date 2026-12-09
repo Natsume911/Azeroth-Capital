@@ -24,3 +24,9 @@ DerivedData/
 addon/tests/out/
 site/dist/
 site/release.json
+
+# Desktop app (Windows)
+/desktop/node_modules/
+/desktop/dist/
+/desktop/src-tauri/target/
+/desktop/src-tauri/gen/
