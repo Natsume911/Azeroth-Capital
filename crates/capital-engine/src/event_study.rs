@@ -318,15 +318,21 @@ impl Engine {
             if s.groups.is_empty() {
                 continue;
             }
-            let db = self.db();
-            db.set_setting(&study_key(market, &e.id), &serde_json::to_string(&s).unwrap_or_default())?;
-            let mut index: StudyIndex = db.setting(&index_key(market))?.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-            index.retain(|(id, _, _)| id != &e.id);
-            index.push((e.id.clone(), e.kind.clone(), e.starts_at));
-            db.set_setting(&index_key(market), &serde_json::to_string(&index).unwrap_or_default())?;
+            self.keep_study(market, &s)?;
             made += 1;
         }
         Ok(made)
+    }
+
+    /// Keeps a study of `market`, in place of the one of the same event.
+    pub(crate) fn keep_study(&self, market: &MarketKey, s: &EventStudy) -> Result<()> {
+        let db = self.db();
+        db.set_setting(&study_key(market, &s.event_id), &serde_json::to_string(s).unwrap_or_default())?;
+        let mut index: StudyIndex = db.setting(&index_key(market))?.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        index.retain(|(id, _, _)| id != &s.event_id);
+        index.push((s.event_id.clone(), s.kind.clone(), s.event_at));
+        db.set_setting(&index_key(market), &serde_json::to_string(&index).unwrap_or_default())?;
+        Ok(())
     }
 
     /// What is measured about an event, in sentences: its own study so far,

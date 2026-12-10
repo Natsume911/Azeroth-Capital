@@ -247,23 +247,28 @@ const RANGES_AGE: i64 = 3_600;
 
 /// Invented tables for the ranges of one demo house, in the form a
 /// measurement keeps them ([`crate::calibrate`]): price errors drawn around
-/// zero with a fixed spread, plan picks with a fixed spread around the
+/// zero with a fixed spread (wider a week ahead), plan picks with a fixed spread around the
 /// price they counted, margins that fade over two weeks. Nothing here is
 /// measured on any real house: it only lets the demo show its ranges. The
 /// tables are put through the same tests a measurement puts them through,
 /// and ship only when they pass.
 fn demo_ranges(market: &MarketKey, seed: u64) -> Vec<(String, f64, i64)> {
-    use capital_core::calibration::{MarginPersistence, PersistPair, Pick, PickBands, PriceBands, PriceError, BAND_HORIZONS, PERSIST_DAYS};
+    use capital_core::calibration::{MarginPersistence, PersistPair, Pick, PickBands, PriceBands, PriceError, BAND_HORIZONS, PERSIST_DAYS, WEEK_HORIZON};
     use capital_core::outcome::Quantiles3;
     let mut rng = Rng(seed);
     // Price errors: four weeks of decision days, every tier and class.
     let spread = Quantiles3::new(-0.22, 0.0, 0.26);
-    let errors: Vec<PriceError> = (0..9_000usize)
+    let mut errors: Vec<PriceError> = (0..9_000usize)
         .map(|i| {
             let h = BAND_HORIZONS[i % BAND_HORIZONS.len()];
             PriceError { t: i % 28, h, tier: (i % 5) as u8, rel: ((i / 5) % 8) as u8, dear: false, r: spread.at_z(rng.normal()) }
         })
         .collect();
+    // A week ahead, wider, on the decision days with a week after them
+    // (its own draws: the tables of one and three days stay as they were).
+    let mut week_rng = Rng(seed ^ 0x7DA7_5EED);
+    let week_spread = Quantiles3::new(-0.34, 0.0, 0.40);
+    errors.extend((0..4_200usize).map(|i| PriceError { t: i % 21, h: WEEK_HORIZON, tier: (i % 5) as u8, rel: ((i / 5) % 8) as u8, dear: false, r: week_spread.at_z(week_rng.normal()) }));
     let price = PriceBands::test_split(&errors);
     // Plan picks: four weeks, two budgets a day, the demo's products.
     let products: [(u32, i64); 5] = [(900_004, 1_150), (900_005, 2_600), (900_007, 700), (900_009, 1_900), (900_011, 41_000)];
@@ -301,6 +306,38 @@ fn demo_ranges(market: &MarketKey, seed: u64) -> Vec<(String, f64, i64)> {
     rows.into_iter().map(|r| (r.key, r.value, r.cases)).collect()
 }
 
+/// The id of the demo's own study of a previous raid opening.
+pub(crate) const DEMO_PREVIOUS_STUDY: &str = "demo-previous-raids";
+
+/// The study of a raid opening sixteen weeks before the demo starts, in the
+/// form the app keeps one ([`crate::event_study`]): invented, said to be the
+/// demo's in its titles. The items expected to rise climb to +38 % on the
+/// day the raids open and keep +14 % two weeks later; consumables +22 % and
+/// +9 %; trade goods +7 % and +2 %; the items expected to fall go down.
+fn previous_raid_study(market: &MarketKey, now: Timestamp) -> crate::event_study::EventStudy {
+    use crate::event_study::{EventStudy, StudyGroup, EXPECTED_DOWN, EXPECTED_UP, FROM_DAY, TO_DAY};
+    let at = (now.div_euclid(DAY) - 16 * 7) * DAY + 23 * 3_600;
+    // From the base to `peak` percent on the day of the event, then to
+    // `end` two weeks after, a straight line each way.
+    let bump = |peak: f64, end: f64| -> Vec<Option<f64>> {
+        (FROM_DAY..=TO_DAY).map(|d| Some(if d <= 0 { peak * (d - FROM_DAY) as f64 / -FROM_DAY as f64 } else { peak + (end - peak) * d as f64 / TO_DAY as f64 })).collect()
+    };
+    let group = |key: &str, items: u32, peak: f64, end: f64| StudyGroup { key: key.into(), items, change: bump(peak, end) };
+    EventStudy {
+        event_id: DEMO_PREVIOUS_STUDY.into(),
+        kind: "raid".into(),
+        title_it: "Apertura dei raid precedente (demo)".into(),
+        title_en: "Previous raid opening (demo)".into(),
+        market: market.id(),
+        event_at: at,
+        computed_at: at + (TO_DAY + 1) * DAY,
+        from_day: FROM_DAY,
+        last_day: TO_DAY,
+        index: bump(2.0, 0.5),
+        groups: vec![group(EXPECTED_UP, 6, 38.0, 14.0), group(EXPECTED_DOWN, 3, -6.0, -11.0), group("consumable", 24, 22.0, 9.0), group("tradeskill", 40, 7.0, 2.0)],
+    }
+}
+
 impl Engine {
     /// Fills the (empty) database with the demo ([`Engine::seed_demo_data`])
     /// and invented tables for its ranges ([`demo_ranges`]), so that every
@@ -324,8 +361,8 @@ impl Engine {
     /// market history for the Alliance, Horde and Blackwater houses of the
     /// active ruleset, a demo character, ledger and farming points, the
     /// character's own auctions with the advice they answered, its batches
-    /// of crafts and a gold goal. No tables for the ranges: every page says
-    /// "first estimate".
+    /// of crafts, a gold goal and the study of a previous raid opening. No
+    /// tables for the ranges: every page says "first estimate".
     pub(crate) fn seed_demo_data(&self, now: Timestamp) -> Result<()> {
         let settings = self.settings()?;
         let alliance = MarketKey::new(settings.region, &settings.ruleset, House::Alliance);
@@ -524,6 +561,10 @@ impl Engine {
         db.upsert_points(&points, "demo")?;
         drop(db);
         self.seed_demo_record(&alliance, &character.id, now)?;
+        // The study of a raid opening before this one, the demo's own (no
+        // real one exists yet): what an item's chart draws "like last
+        // time".
+        self.keep_study(&alliance, &previous_raid_study(&alliance, now))?;
 
         let mut s = settings;
         s.house = House::Alliance;

@@ -1667,6 +1667,139 @@ export interface TodayPlanInfo {
   kept_previous: boolean;
 }
 
+/** A day of the raid week: day 0 is the 24 hours after the reset. */
+export interface ResetDayInfo {
+  day: number;
+  starts_at: number;
+  /** The weekday it starts on (UTC), in the app's language. */
+  weekday: string;
+}
+
+/** A line of the stock for the reset: one product. */
+export interface ResetStockLineInfo {
+  /** `craft` (some to make) or `sell` (only what is held). */
+  kind: string;
+  item_id: number;
+  /** The recipe that makes it (0: none planned). */
+  spell_id: number;
+  name: string;
+  /** The week's target in units: your share of seven days of sales. */
+  target: number;
+  /** Units in bags, banks and mailboxes; units still on auction. */
+  held: number;
+  listed: number;
+  /** Units the week's plan makes (in `crafts` crafts), of which today's plan crafts `in_today` already; `left` after today's. */
+  to_make: number;
+  crafts: number;
+  in_today: number;
+  left: number;
+  /** Units to post (held and to make), in `lots` lots of about `lot_size`, one a day. */
+  units: number;
+  lots: number;
+  lot_size: number;
+  /** The listing length of the duration advice (2, 8 or 24 hours). */
+  duration_hours: number | null;
+  sold_per_day: number;
+  /** Units a day your share of the sales takes. */
+  absorb_per_day: number;
+  /** Only with the weekly rhythm `on`: the day of the raid week it usually costs most (0 = the day after the reset), its weekday, and how much over the week (percent). */
+  best_day: number | null;
+  best_weekday: string | null;
+  day_pct: number | null;
+  /** What the line should bring over the week, as a range. */
+  outcome: OutcomeInfo;
+  /** The price a unit is expected to fetch within the week, its market value when the run-up to the raids began, and what the units would bring less at that price (copper; none without the base). */
+  expected_price: number | null;
+  base_price: number | null;
+  risk: number | null;
+  /** A batch: `share`, `cash`, `max`, `materials`, `cooldown`, `price`, `liquidity`; a sale only: `owned`, `saturated`, `crumbs`, `low_demand`, `no_gain`. */
+  limit: string | null;
+  /** The line in sentences (the tooltip): `make_text`, `post_text` and, with the rhythm `on`, `day_text`. */
+  why: string;
+  make_text: string;
+  post_text: string;
+  day_text: string | null;
+  /** The fall-back risk in a sentence, or that its base is no longer in the history. */
+  risk_text: string;
+}
+
+/** The weekly rhythm's gate: whether a day of the raid week is ever named. */
+export interface WeeklyRhythmInfo {
+  /** `on` (a day may be named), `few` (not enough weeks or cases), `worse` (measured: no day gains enough). */
+  state: string;
+  /** Item-weeks scored, over how many weeks; the complete weeks measured and how many began after the raids opened; the items. */
+  cases: number;
+  tested_weeks: number;
+  weeks_used: number;
+  after_raid: number;
+  items: number;
+  /** The mean gain of the day picked and the lower bound of its 80 % interval (percent). */
+  gain_pct: number | null;
+  low_pct: number | null;
+  measured_at: number | null;
+  /** The conventions: the group's weeks an item's profile weighs against (k), the gain asked (percent), the cases and weeks asked. */
+  shrink_weeks: number;
+  min_gain_pct: number;
+  min_cases: number;
+  min_weeks: number;
+  /** The gate in a sentence, in the app's language. */
+  text: string;
+}
+
+/** The stock for the next weekly reset: what to have ready for the raid week, how many, how to post it, what it should bring, what is at risk. */
+export interface ResetStockInfo {
+  market: string;
+  character: string | null;
+  reset_at: number;
+  days: ResetDayInfo[];
+  /** "mercoledì 16 dicembre, 04:00 UTC"; "mer 16 dic, 04:00 UTC". */
+  when: string;
+  when_short: string;
+  /** The head line, ready to show ("For the reset on Wednesday 16 December (04:00 UTC): about 120g (80 to 160)"; "(no range)"; "For the reset: nothing to prepare"), and where it comes from. */
+  headline: string;
+  evidence_text: string;
+  /** The price band a week ahead, the only one the lines draw from: `passed`, `failed` (its coverage test) or `not_measured`; without it, no line has a range and `evidence_text` says why. */
+  week_band: string;
+  /** The lines' sum, scenario by scenario. */
+  outcome: OutcomeInfo;
+  /** Said once: the stock is not added to today's number. */
+  not_added: string;
+  /** Gold to spend (the reserve set aside) and gold its materials take. */
+  cash: number;
+  gold: number;
+  lines: ResetStockLineInfo[];
+  /** The whole stock's fall-back risk (copper), in a sentence; when the base was and which raid's run-up it is. */
+  risk: number | null;
+  risk_text: string;
+  base_at: number | null;
+  base_event: string | null;
+  /** What the raids' study measured since they opened, in a sentence. */
+  context: string | null;
+  rhythm: WeeklyRhythmInfo;
+}
+
+/** A point of the "like last time" path (copper). */
+export interface PathPointInfo {
+  at: number;
+  value: number;
+}
+
+/** The dashed path of an item's price chart: today's value moved day by day as the previous event of the same kind moved its group, from now to two weeks after the event under way or coming. Not a forecast. */
+export interface LastTimePathInfo {
+  event_id: string;
+  event_title: string;
+  event_at: number;
+  previous_id: string;
+  previous_title: string;
+  previous_at: number;
+  /** `expected_up`, `expected_down` or the item's class. */
+  group: string;
+  /** The path's label ("like last time (…, 12 August)") and the note beside it ("not a forecast: …"). */
+  label: string;
+  note: string;
+  points: PathPointInfo[];
+}
+
 /** The tables the ranges of a house are drawn from, as last measured: what their tests found and whether each is used. */
 export interface CalibrationInfo {
   market: string;
@@ -1681,6 +1814,12 @@ export interface CalibrationInfo {
   price_used: boolean;
   /** Classes of price that failed their test ("cannot be estimated"). */
   price_classes_failed: number;
+  /** The price band a week ahead, tested the same way with a pass flag of its own (the table's `price_used` does not ask it; only the stock for the reset draws from it): its test cases, coverage overall and on the dear rows, whether it passed, and `passed`, `failed` (on enough cases, outside 77 to 83 %) or `not_measured`. */
+  price_cases_7d: number;
+  price_cover_7d: number | null;
+  price_dear_7d: number | null;
+  price_used_7d: boolean;
+  price_state_7d: string;
   /** Profit bands of the crafts: the plan's past picks tested day by day, the share inside (75 to 85 % passes), whole plans inside, and whether they are used. */
   picks: number;
   picks_tested: number;
@@ -1807,6 +1946,8 @@ export const engine = {
   crafting: (market: MarketId, characterId: string | null) => call<CraftingView>("crafting", { market: market, character_id: characterId }),
   productionPlan: (market: MarketId, characterId: string | null, budget: number | null, includeBank: boolean) => call<Plan>("production_plan", { market: market, character_id: characterId, budget: budget, include_bank: includeBank }),
   todayPlan: (market: MarketId, characterId: string | null) => call<TodayPlanInfo>("today_plan", { market: market, character_id: characterId }),
+  resetStock: (market: MarketId) => call<ResetStockInfo>("reset_stock", { market: market }),
+  lastTimePath: (market: MarketId, itemId: number) => call<LastTimePathInfo | null>("last_time_path", { market: market, item_id: itemId }),
   calibration: (market: MarketId) => call<CalibrationInfo>("calibration", { market: market }),
   calibrate: (market: MarketId) => call<CalibrationInfo>("calibrate", { market: market }),
   productionPlanCsv: (market: MarketId, characterId: string | null, budget: number | null, includeBank: boolean) => call<string>("production_plan_csv", { market: market, character_id: characterId, budget: budget, include_bank: includeBank }),

@@ -20,7 +20,7 @@ const AHEAD: Timestamp = 21 * DAY;
 const SINCE: Timestamp = 14 * DAY;
 /// The run-up starts this long before an event: its prices then are the
 /// base its effect is measured from.
-const RUN_UP: Timestamp = 14 * DAY;
+pub(crate) const RUN_UP: Timestamp = 14 * DAY;
 
 /// What an event is expected to do to an item.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -191,6 +191,50 @@ impl Calendar {
     pub fn is_empty(&self) -> bool {
         self.events.is_empty()
     }
+
+    /// The events of `region` (every kind), earliest first, as the stock
+    /// for the reset and the "like last time" path read them.
+    pub(crate) fn dated(&self, region: Region) -> Vec<DatedEvent> {
+        let here = region.as_str();
+        let mut out: Vec<DatedEvent> = self
+            .events
+            .iter()
+            .filter(|e| e.def.regions.is_empty() || e.def.regions.iter().any(|r| r.eq_ignore_ascii_case(here)))
+            .map(|e| DatedEvent {
+                id: e.def.id.clone(),
+                kind: e.def.kind.clone(),
+                at: e.at,
+                title: (e.def.title.it.clone(), e.def.title.en.clone()),
+                watch: e.def.watch.iter().map(|w| (w.name.clone(), w.expect)).collect(),
+            })
+            .collect();
+        out.sort_by_key(|e| e.at);
+        out
+    }
+}
+
+/// An event of the calendar with its date, titles and the items it watches
+/// by name.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct DatedEvent {
+    pub id: String,
+    pub kind: String,
+    pub at: Timestamp,
+    /// Italian, English.
+    pub title: (String, String),
+    pub watch: Vec<(String, Expect)>,
+}
+
+impl DatedEvent {
+    /// When its run-up began: the base its effect is measured from.
+    pub fn run_up_from(&self) -> Timestamp {
+        self.at - RUN_UP
+    }
+
+    /// What it is expected to do to an item, by name.
+    pub fn expects(&self, name: &str) -> Option<Expect> {
+        self.watch.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, e)| *e)
+    }
 }
 
 /// The weekly reset after `now` in `region` (instances, raid lockouts):
@@ -287,7 +331,7 @@ const INDEX_ITEMS: u32 = 300;
 
 /// The market value at `at`: the last point at or before it, if no older
 /// than `tolerance`.
-fn value_at(history: &[capital_store::HistoryRow], at: Timestamp, tolerance: Timestamp) -> Option<i64> {
+pub(crate) fn value_at(history: &[capital_store::HistoryRow], at: Timestamp, tolerance: Timestamp) -> Option<i64> {
     history.iter().rev().find(|h| h.at <= at).filter(|h| at - h.at <= tolerance && h.market_value > 0).map(|h| h.market_value)
 }
 

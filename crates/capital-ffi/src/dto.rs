@@ -3334,6 +3334,265 @@ impl From<engine::TodayPlan> for TodayPlanInfo {
     }
 }
 
+// ------------------------------------------------------ stock for the reset
+
+/// A day of the raid week: day 0 is the 24 hours after the reset.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct ResetDayInfo {
+    pub day: u8,
+    pub starts_at: i64,
+    /// The weekday it starts on (UTC), in the app's language.
+    pub weekday: String,
+}
+
+/// A line of the stock for the reset: one product.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct ResetStockLineInfo {
+    /// `craft` (some to make) or `sell` (only what is held).
+    pub kind: String,
+    pub item_id: u32,
+    /// The recipe that makes it (0: none planned).
+    pub spell_id: u32,
+    pub name: String,
+    /// The week's target in units: your share of seven days of sales.
+    pub target: u64,
+    /// Units in bags, banks and mailboxes; units still on auction.
+    pub held: u64,
+    pub listed: u64,
+    /// Units the week's plan makes (in `crafts` crafts), of which today's
+    /// plan crafts `in_today` already; `left` after today's.
+    pub to_make: u64,
+    pub crafts: u32,
+    pub in_today: u64,
+    pub left: u64,
+    /// Units to post (held and to make), in `lots` lots of about
+    /// `lot_size`, one a day.
+    pub units: u64,
+    pub lots: u64,
+    pub lot_size: u64,
+    /// The listing length of the duration advice (2, 8 or 24 hours).
+    pub duration_hours: Option<u32>,
+    pub sold_per_day: f64,
+    /// Units a day your share of the sales takes.
+    pub absorb_per_day: f64,
+    /// Only with the weekly rhythm `on`: the day of the raid week it
+    /// usually costs most (0 = the day after the reset), its weekday, and
+    /// how much over the week (percent).
+    pub best_day: Option<u8>,
+    pub best_weekday: Option<String>,
+    pub day_pct: Option<f64>,
+    /// What the line should bring over the week, as a range.
+    pub outcome: OutcomeInfo,
+    /// The price a unit is expected to fetch within the week, its market
+    /// value when the run-up to the raids began, and what the units would
+    /// bring less at that price (copper; none without the base).
+    pub expected_price: Option<i64>,
+    pub base_price: Option<i64>,
+    pub risk: Option<i64>,
+    /// A batch: `share`, `cash`, `max`, `materials`, `cooldown`, `price`,
+    /// `liquidity`; a sale only: `owned`, `saturated`, `crumbs`,
+    /// `low_demand`, `no_gain`.
+    pub limit: Option<String>,
+    /// The line in sentences (the tooltip): `make_text`, `post_text` and,
+    /// with the rhythm `on`, `day_text`.
+    pub why: String,
+    pub make_text: String,
+    pub post_text: String,
+    pub day_text: Option<String>,
+    /// The fall-back risk in a sentence, or that its base is no longer in
+    /// the history.
+    pub risk_text: String,
+}
+
+/// The weekly rhythm's gate: whether a day of the raid week is ever named.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct WeeklyRhythmInfo {
+    /// `on` (a day may be named), `few` (not enough weeks or cases),
+    /// `worse` (measured: no day gains enough).
+    pub state: String,
+    /// Item-weeks scored, over how many weeks; the complete weeks measured
+    /// and how many began after the raids opened; the items.
+    pub cases: u32,
+    pub tested_weeks: u32,
+    pub weeks_used: u32,
+    pub after_raid: u32,
+    pub items: u32,
+    /// The mean gain of the day picked and the lower bound of its 80 %
+    /// interval (percent).
+    pub gain_pct: Option<f64>,
+    pub low_pct: Option<f64>,
+    pub measured_at: Option<i64>,
+    /// The conventions: the group's weeks an item's profile weighs against
+    /// (k), the gain asked (percent), the cases and weeks asked.
+    pub shrink_weeks: f64,
+    pub min_gain_pct: f64,
+    pub min_cases: u32,
+    pub min_weeks: u32,
+    /// The gate in a sentence, in the app's language.
+    pub text: String,
+}
+
+/// The stock for the next weekly reset: what to have ready for the raid
+/// week, how many, how to post it, what it should bring, what is at risk.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct ResetStockInfo {
+    pub market: String,
+    pub character: Option<String>,
+    pub reset_at: i64,
+    pub days: Vec<ResetDayInfo>,
+    /// "mercoledì 16 dicembre, 04:00 UTC"; "mer 16 dic, 04:00 UTC".
+    pub when: String,
+    pub when_short: String,
+    /// The head line, ready to show ("For the reset on Wednesday 16
+    /// December (04:00 UTC): about 120g (80 to 160)"; "(no range)";
+    /// "For the reset: nothing to prepare"), and where it comes from.
+    pub headline: String,
+    pub evidence_text: String,
+    /// The price band a week ahead, the only one the lines draw from:
+    /// `passed`, `failed` (its coverage test) or `not_measured`; without
+    /// it, no line has a range and `evidence_text` says why.
+    pub week_band: String,
+    /// The lines' sum, scenario by scenario.
+    pub outcome: OutcomeInfo,
+    /// Said once: the stock is not added to today's number.
+    pub not_added: String,
+    /// Gold to spend (the reserve set aside) and gold its materials take.
+    pub cash: i64,
+    pub gold: i64,
+    pub lines: Vec<ResetStockLineInfo>,
+    /// The whole stock's fall-back risk (copper), in a sentence; when the
+    /// base was and which raid's run-up it is.
+    pub risk: Option<i64>,
+    pub risk_text: String,
+    pub base_at: Option<i64>,
+    pub base_event: Option<String>,
+    /// What the raids' study measured since they opened, in a sentence.
+    pub context: Option<String>,
+    pub rhythm: WeeklyRhythmInfo,
+}
+
+impl From<engine::ResetStock> for ResetStockInfo {
+    fn from(s: engine::ResetStock) -> Self {
+        let r = s.rhythm;
+        ResetStockInfo {
+            market: s.market,
+            character: s.character,
+            reset_at: s.reset_at,
+            days: s.days.into_iter().map(|d| ResetDayInfo { day: d.day, starts_at: d.starts_at, weekday: d.weekday }).collect(),
+            when: s.when,
+            when_short: s.when_short,
+            headline: s.headline,
+            evidence_text: s.evidence_text,
+            week_band: s.week_band,
+            outcome: OutcomeInfo::from(&s.outcome),
+            not_added: s.not_added,
+            cash: s.cash,
+            gold: s.gold,
+            lines: s
+                .lines
+                .into_iter()
+                .map(|l| ResetStockLineInfo {
+                    outcome: OutcomeInfo::from(&l.outcome),
+                    kind: l.kind,
+                    item_id: l.item_id,
+                    spell_id: l.spell_id,
+                    name: l.name,
+                    target: l.target,
+                    held: l.held,
+                    listed: l.listed,
+                    to_make: l.to_make,
+                    crafts: l.crafts,
+                    in_today: l.in_today,
+                    left: l.left,
+                    units: l.units,
+                    lots: l.lots,
+                    lot_size: l.lot_size,
+                    duration_hours: l.duration,
+                    sold_per_day: l.sold_per_day,
+                    absorb_per_day: l.absorb_per_day,
+                    best_day: l.best_day,
+                    best_weekday: l.best_weekday,
+                    day_pct: l.day_pct,
+                    expected_price: l.expected_price,
+                    base_price: l.base_price,
+                    risk: l.risk,
+                    limit: l.limit,
+                    why: l.why,
+                    make_text: l.make_text,
+                    post_text: l.post_text,
+                    day_text: l.day_text,
+                    risk_text: l.risk_text,
+                })
+                .collect(),
+            risk: s.risk,
+            risk_text: s.risk_text,
+            base_at: s.base_at,
+            base_event: s.base_event,
+            context: s.context,
+            rhythm: WeeklyRhythmInfo {
+                state: r.state,
+                cases: r.cases,
+                tested_weeks: r.tested_weeks,
+                weeks_used: r.weeks_used,
+                after_raid: r.after_raid,
+                items: r.items,
+                gain_pct: r.gain_pct,
+                low_pct: r.low_pct,
+                measured_at: r.measured_at,
+                shrink_weeks: r.shrink_weeks,
+                min_gain_pct: r.min_gain_pct,
+                min_cases: r.min_cases,
+                min_weeks: r.min_weeks,
+                text: r.text,
+            },
+        }
+    }
+}
+
+/// A point of the "like last time" path (copper).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct PathPointInfo {
+    pub at: i64,
+    pub value: i64,
+}
+
+/// The dashed path of an item's price chart: today's value moved day by
+/// day as the previous event of the same kind moved its group, from now
+/// to two weeks after the event under way or coming. Not a forecast.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct LastTimePathInfo {
+    pub event_id: String,
+    pub event_title: String,
+    pub event_at: i64,
+    pub previous_id: String,
+    pub previous_title: String,
+    pub previous_at: i64,
+    /// `expected_up`, `expected_down` or the item's class.
+    pub group: String,
+    /// The path's label ("like last time (…, 12 August)") and the note
+    /// beside it ("not a forecast: …").
+    pub label: String,
+    pub note: String,
+    pub points: Vec<PathPointInfo>,
+}
+
+impl From<engine::LastTimePath> for LastTimePathInfo {
+    fn from(p: engine::LastTimePath) -> Self {
+        LastTimePathInfo {
+            event_id: p.event_id,
+            event_title: p.event_title,
+            event_at: p.event_at,
+            previous_id: p.previous_id,
+            previous_title: p.previous_title,
+            previous_at: p.previous_at,
+            group: p.group,
+            label: p.label,
+            note: p.note,
+            points: p.points.into_iter().map(|x| PathPointInfo { at: x.at, value: x.value }).collect(),
+        }
+    }
+}
+
 /// The tables the ranges of a house are drawn from, as last measured: what
 /// their tests found and whether each is used.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
@@ -3352,6 +3611,16 @@ pub struct CalibrationInfo {
     pub price_used: bool,
     /// Classes of price that failed their test ("cannot be estimated").
     pub price_classes_failed: u32,
+    /// The price band a week ahead, tested the same way with a pass flag
+    /// of its own (the table's `price_used` does not ask it; only the stock
+    /// for the reset draws from it): its test cases, coverage overall and
+    /// on the dear rows, whether it passed, and `passed`, `failed` (on
+    /// enough cases, outside 77 to 83 %) or `not_measured`.
+    pub price_cases_7d: u32,
+    pub price_cover_7d: Option<f64>,
+    pub price_dear_7d: Option<f64>,
+    pub price_used_7d: bool,
+    pub price_state_7d: String,
     /// Profit bands of the crafts: the plan's past picks tested day by day,
     /// the share inside (75 to 85 % passes), whole plans inside, and
     /// whether they are used.
@@ -3381,7 +3650,12 @@ impl CalibrationInfo {
             price_dear_1d: cover(1, true),
             price_dear_3d: cover(3, true),
             price_used: b.price_ok().is_some(),
-            price_classes_failed: price.map_or(0, |p| p.classes.values().filter(|c| !c.estimable()).count() as u32),
+            price_classes_failed: price.map_or(0, |p| p.classes.iter().filter(|(k, c)| capital_core::calibration::BAND_HORIZONS.contains(&k.h) && !c.estimable()).count() as u32),
+            price_cases_7d: price.and_then(|p| p.week_test()).map_or(0, |t| t.cases),
+            price_cover_7d: cover(capital_core::calibration::WEEK_HORIZON, false),
+            price_dear_7d: cover(capital_core::calibration::WEEK_HORIZON, true),
+            price_used_7d: price.is_some_and(|p| p.week_ships),
+            price_state_7d: price.map_or("not_measured", |p| p.week_state()).into(),
             picks: picks.map_or(0, |p| p.cases),
             picks_tested: picks.map_or(0, |p| p.test.tested),
             picks_cover: picks.filter(|p| p.test.tested > 0).map(|p| p.test.coverage()),

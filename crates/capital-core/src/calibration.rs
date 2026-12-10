@@ -11,7 +11,10 @@
 //!   they held 80 to 81 % on both, out of sample, on two houses. A class
 //!   that fails its test on the house (more than 1 000 cases under 72 %)
 //!   is "cannot be estimated"; a table whose coverage leaves 77 to 83 %,
-//!   overall or on the dear rows, is not used at all.
+//!   overall or on the dear rows, is not used at all. A week ahead is
+//!   measured too and put through the same test, with a flag of its own
+//!   that the table's does not ask ([`PriceBands::week_ships`]): only the
+//!   stock for a raid week draws from it.
 //! * [`PickBands`]: the price the plan's own past picks fetched over the
 //!   price it counted on them, by size of the batch. Bands built from the
 //!   errors of every item of a class were too wide on the batches a plan
@@ -35,8 +38,16 @@ use crate::money::Copper;
 use crate::outcome::{Evidence, Quantiles3};
 use crate::ItemId;
 
-/// Horizons of the price bands, in days.
+/// Horizons of the price bands, in days: the ones every page draws from,
+/// all of which must pass for the table to be used ([`PriceBands::ships`]).
 pub const BAND_HORIZONS: [u32; 2] = [1, 3];
+/// The week's horizon: measured with the others and put through the same
+/// test, with a pass flag of its own ([`PriceBands::week_ships`]) that the
+/// table's does not ask; only the stock for a raid week (sold five to
+/// thirteen days on) draws from it.
+pub const WEEK_HORIZON: u32 = 7;
+/// Every horizon the price errors are measured at.
+pub const MEASURED_HORIZONS: [u32; 3] = [1, 3, WEEK_HORIZON];
 /// Edges of the classes of `ln(today / usual)`: seven classes, and an
 /// eighth for items without a usual price.
 pub const REL_EDGES: [f64; 6] = [-0.5, -0.2, -0.05, 0.05, 0.2, 0.5];
@@ -248,9 +259,13 @@ pub struct PriceBands {
     pub test: Vec<BandCoverage>,
     /// Per class tested: (class, cases, coverage), the weakest first.
     pub class_test: Vec<(ClassKey, u32, f64)>,
-    /// Whether the table passed its test on this house: only then are its
-    /// ranges shown.
+    /// Whether the table passed its test on this house at one and three
+    /// days: only then are its ranges shown.
     pub ships: bool,
+    /// Whether the week's horizon passed the same test, on its own
+    /// ([`WEEK_HORIZON`]): only the stock for a raid week reads it.
+    #[serde(default)]
+    pub week_ships: bool,
     /// Share of an error's variance common to every item of the same day.
     pub rho: f64,
     pub cases: u32,
@@ -267,7 +282,9 @@ impl PriceBands {
             }
         }
         let classes = by.into_iter().map(|(k, mut v)| (k, BandClass { q: q3(&mut v), cases: v.len() as u32, coverage: None, tested: 0 })).collect();
-        PriceBands { classes, rho: common_share(rows), cases: rows.len() as u32, ..Default::default() }
+        // The table's cases are those of the horizons it ships on.
+        let cases = rows.iter().filter(|r| BAND_HORIZONS.contains(&r.h)).count() as u32;
+        PriceBands { classes, rho: common_share(rows), cases, ..Default::default() }
     }
 
     /// The class a row falls in: its own when it has the cases, else its
@@ -284,7 +301,37 @@ impl PriceBands {
         if !self.ships {
             return Err(Evidence::FirstEstimate);
         }
-        let h = band_horizon(days);
+        self.band_at(band_horizon(days), tier, rel)
+    }
+
+    /// The band of a sale a week away ([`WEEK_HORIZON`]), or why there is
+    /// none: the week's test not passed (or not made), the class failed.
+    pub fn week_band(&self, tier: u8, rel: u8) -> Result<(Quantiles3, u32), Evidence> {
+        if !self.week_ships {
+            return Err(Evidence::FirstEstimate);
+        }
+        self.band_at(WEEK_HORIZON, tier, rel)
+    }
+
+    /// The week's test, when it was made.
+    pub fn week_test(&self) -> Option<&BandCoverage> {
+        self.test.iter().find(|t| t.h == WEEK_HORIZON)
+    }
+
+    /// Where the week's band stands: `passed`; `failed` (tested on enough
+    /// cases, outside the coverage asked); `not_measured` (no test, or too
+    /// few cases for one).
+    pub fn week_state(&self) -> &'static str {
+        if self.week_ships {
+            "passed"
+        } else if self.week_test().is_some_and(|t| t.cases >= MIN_TABLE) {
+            "failed"
+        } else {
+            "not_measured"
+        }
+    }
+
+    fn band_at(&self, h: u32, tier: u8, rel: u8) -> Result<(Quantiles3, u32), Evidence> {
         let Some((key, class)) = self.class_for(h, tier, rel) else { return Err(Evidence::FirstEstimate) };
         // A class whose own rows failed is not rescued by its pool.
         let own = ClassKey { h, tier, rel };
@@ -346,7 +393,9 @@ impl PriceBands {
                 c.coverage = Some(f64::from(*inside) / f64::from((*n).max(1)));
             }
         }
-        out.class_test = per_class.iter().map(|(k, (n, i))| (*k, *n, f64::from(*i) / f64::from((*n).max(1)))).collect();
+        // (The classes of the horizons the table ships on: the week's have
+        // their coverage, read by its own band.)
+        out.class_test = per_class.iter().filter(|(k, _)| BAND_HORIZONS.contains(&k.h)).map(|(k, (n, i))| (*k, *n, f64::from(*i) / f64::from((*n).max(1)))).collect();
         out.class_test.sort_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)));
         out.test = per_h
             .into_values()
@@ -366,19 +415,29 @@ impl PriceBands {
             })
             .collect();
         out.ships = out.passes();
+        out.week_ships = out.passes_at(WEEK_HORIZON);
         out
     }
 
-    /// The gate: at every horizon, 80 % bands holding 77 to 83 % of the
-    /// prices out of sample, overall and on the dear rows, on enough cases.
+    /// The gate: at one and three days, 80 % bands holding 77 to 83 % of
+    /// the prices out of sample, overall and on the dear rows, on enough
+    /// cases. (The week's horizon has the same gate on its own.)
     pub fn passes(&self) -> bool {
+        BAND_HORIZONS.iter().all(|h| self.passes_at(*h))
+    }
+
+    /// The gate at one horizon.
+    pub fn passes_at(&self, h: u32) -> bool {
         let ok = |c: f64| (PRICE_COVER.0..=PRICE_COVER.1).contains(&c);
-        BAND_HORIZONS.iter().all(|h| self.test.iter().any(|t| t.h == *h && t.cases >= MIN_TABLE && ok(t.coverage) && (t.dear_cases < MIN_CLASS || ok(t.dear_coverage))))
+        self.test.iter().any(|t| t.h == h && t.cases >= MIN_TABLE && ok(t.coverage) && (t.dear_cases < MIN_CLASS || ok(t.dear_coverage)))
     }
 
     /// The table as `calibration` rows under `prefix`.
     pub fn to_rows(&self, prefix: &str) -> Vec<CalRow> {
         let mut out = vec![row(format!("{prefix}ships"), f64::from(u8::from(self.ships)), self.cases), row(format!("{prefix}rho"), self.rho, self.cases)];
+        if let Some(t) = self.week_test() {
+            out.push(row(format!("{prefix}week_ships"), f64::from(u8::from(self.week_ships)), t.cases));
+        }
         for t in &self.test {
             out.push(row(format!("{prefix}cover:{}", t.h), t.coverage, t.cases));
             out.push(row(format!("{prefix}dear:{}", t.h), t.dear_coverage, t.dear_cases));
@@ -399,8 +458,14 @@ impl PriceBands {
     pub fn from_rows(rows: &[CalRow], prefix: &str) -> Option<PriceBands> {
         let m = rows_map(rows, prefix);
         let (ships, cases) = *m.get("ships")?;
-        let mut out = PriceBands { ships: ships > 0.5, cases: cases.max(0) as u32, rho: m.get("rho").map_or(0.0, |r| r.0), ..Default::default() };
-        for h in BAND_HORIZONS {
+        let mut out = PriceBands {
+            ships: ships > 0.5,
+            week_ships: m.get("week_ships").is_some_and(|w| w.0 > 0.5),
+            cases: cases.max(0) as u32,
+            rho: m.get("rho").map_or(0.0, |r| r.0),
+            ..Default::default()
+        };
+        for h in MEASURED_HORIZONS {
             if let (Some(c), Some(d)) = (m.get(format!("cover:{h}").as_str()), m.get(format!("dear:{h}").as_str())) {
                 out.test.push(BandCoverage { h, cases: c.1.max(0) as u32, coverage: c.0, dear_cases: d.1.max(0) as u32, dear_coverage: d.0, ..Default::default() });
             }
@@ -1004,6 +1069,47 @@ mod tests {
         let back = PriceBands::from_rows(&rows_out, "band:x:price:").unwrap();
         assert_eq!(back.band(3.0, 3, 6).unwrap(), b.band(3.0, 3, 6).unwrap());
         assert_eq!(back.ships, b.ships);
+        // Without a week's horizon measured: no week's band, and it says so.
+        assert!(!b.week_ships && b.week_test().is_none() && b.week_state() == "not_measured");
+        assert_eq!(b.week_band(3, 3).unwrap_err(), Evidence::FirstEstimate);
+        // Three days is not a week: no week's band from it.
+        assert!(back.week_band(3, 6).is_err());
+    }
+
+    /// [`known`] at a week too: the same rows again at seven days, wider
+    /// by `spread` from the decision days `from` on.
+    fn with_week(rows: &[PriceError], spread: f64, from: usize) -> Vec<PriceError> {
+        let mut out = rows.to_vec();
+        out.extend(rows.iter().filter(|r| r.h == 1).map(|r| PriceError { h: WEEK_HORIZON, r: r.r * if r.t >= from { spread } else { 1.6 }, ..*r }));
+        out
+    }
+
+    #[test]
+    fn a_weeks_band_is_measured_and_passes_on_its_own() {
+        let short = PriceBands::test_split(&known(40_000, 11, 8));
+        let rows = with_week(&known(40_000, 11, 8), 1.6, 0);
+        let b = PriceBands::test_split(&rows);
+        // The tables of one and three days are the same as without it.
+        assert_eq!((b.ships, b.cases, b.rho, &b.class_test), (short.ships, short.cases, short.rho, &short.class_test));
+        assert_eq!(b.band(3.0, 2, 3).unwrap(), short.band(3.0, 2, 3).unwrap());
+        assert_eq!(b.band(9.0, 2, 3).unwrap(), short.band(9.0, 2, 3).unwrap(), "a week away still reads three days where it did");
+        // The week's: its own test, its own flag, its own (wider) band.
+        let t = b.week_test().expect("the week's test");
+        assert!(t.cases >= MIN_TABLE && (t.coverage - 0.8).abs() < 0.03, "{t:?}");
+        assert!(b.week_ships && b.week_state() == "passed");
+        let (q, _) = b.week_band(2, 3).unwrap();
+        let (q3, _) = b.band(3.0, 2, 3).unwrap();
+        assert!(q.p90 - q.p10 > 1.4 * (q3.p90 - q3.p10), "{q:?} {q3:?}");
+        // Kept and read back with its flag.
+        let back = PriceBands::from_rows(&b.to_rows("band:x:price:"), "band:x:price:").unwrap();
+        assert_eq!((back.week_ships, back.week_band(2, 3).unwrap()), (true, b.week_band(2, 3).unwrap()));
+        // A week that widens halfway fails its test: no week's band, and
+        // the table of one and three days still ships.
+        let b = PriceBands::test_split(&with_week(&known(40_000, 11, 8), 4.0, 15));
+        assert!(b.ships && !b.week_ships && b.week_state() == "failed", "{:?}", b.week_test());
+        assert_eq!(b.week_band(2, 3).unwrap_err(), Evidence::FirstEstimate);
+        let back = PriceBands::from_rows(&b.to_rows("band:x:price:"), "band:x:price:").unwrap();
+        assert_eq!((back.ships, back.week_ships, back.week_state()), (true, false, "failed"));
     }
 
     #[test]

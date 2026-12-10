@@ -442,8 +442,14 @@ pub fn item_class(book: &crate::pricing::PriceBook, item: crate::ItemId) -> (u8,
 /// there is no range.
 pub fn lot_sample(bands: &crate::calibration::PriceBands, class: (u8, u8), center: f64, days: f64, units: f64, fixed: f64, cut_bps: u32, draws: &Draws, key: u64) -> Result<(Sample, u32), Evidence> {
     let (q, cases) = bands.band(days, class.0, class.1)?;
+    Ok((lot_sample_through(&q, center, units, fixed, cut_bps, draws, key), cases))
+}
+
+/// [`lot_sample`] through a band already chosen (the week's:
+/// [`crate::calibration::PriceBands::week_band`]).
+pub fn lot_sample_through(q: &Quantiles3, center: f64, units: f64, fixed: f64, cut_bps: u32, draws: &Draws, key: u64) -> Sample {
     let keep = 1.0 - f64::from(cut_bps) / 10_000.0;
-    Ok((Sample((0..draws.scenarios).map(|s| units * center * q.at_z(draws.z(s, key)).exp() * keep - fixed).collect()), cases))
+    Sample((0..draws.scenarios).map(|s| units * center * q.at_z(draws.z(s, key)).exp() * keep - fixed).collect())
 }
 
 /// A bargain bought to resell within a day ([`crate::trading::FlipOpportunity`]):

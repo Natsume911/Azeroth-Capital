@@ -697,7 +697,11 @@ fn events_are_studied_and_the_study_is_kept() {
     let next = events.iter().find(|x| x.id == "demo-raid-2").unwrap();
     assert_eq!(next.study, crate::event_study::last_time(&settings, &kept).into_iter().collect::<Vec<_>>(), "the next raid says what the last did");
     assert_eq!(e.previous_study(&market, "raid", next.starts_at).unwrap().map(|s| s.event_id), Some("demo-raid".to_string()));
-    assert!(e.previous_study(&market, "raid", at).unwrap().is_none(), "nothing before the first");
+    assert_eq!(
+        e.previous_study(&market, "raid", at).unwrap().map(|s| s.event_id),
+        Some(crate::demo::DEMO_PREVIOUS_STUDY.to_string()),
+        "before the first one studied here, only the demo's own"
+    );
     assert!(e.previous_study(&market, "holiday", NOW + 90 * 86_400).unwrap().is_none(), "another kind has none");
     // Another house has its own studies.
     let mut horde = market.clone();
@@ -1993,6 +1997,8 @@ fn the_demo_shows_its_ranges_from_invented_tables_that_pass() {
         assert!(b.price_ok().is_some() && b.picks_ok().is_some() && b.persistence_ok().is_some(), "{h:?}: {b:?}");
         let p = b.price.unwrap();
         assert!(p.test.iter().all(|t| (0.77..=0.83).contains(&t.coverage)), "{:?}", p.test);
+        // A week ahead too, on its own flag.
+        assert!(p.week_ships && p.week_state() == "passed" && p.week_test().is_some_and(|t| t.cases >= 1_000), "{h:?}: {:?}", p.week_test());
         let picks = b.picks.unwrap();
         assert!(picks.test.tested >= 200 && (0.75..=0.85).contains(&picks.test.coverage()) && picks.test.plan_days > 0, "{:?}", picks.test);
     }
@@ -2351,4 +2357,211 @@ fn the_apps_plan_against_a_naive_one_on_paper() {
     }
     assert_eq!(e.paper_record().unwrap().map(|p| p.lines.len()), Some(3), "kept");
     assert!(e.track_record(NOW).unwrap().paper.is_some());
+}
+
+#[test]
+fn the_stock_for_the_reset_plans_the_raid_week() {
+    let (e, m) = demo();
+    let s = e.reset_stock(&m, NOW).unwrap();
+    // NOW is Friday 2026-12-04 16:00 UTC: the next EU reset is Wednesday
+    // 2026-12-09 04:00 UTC, day 0 its 24 hours.
+    assert_eq!(s.reset_at, 1_796_788_800);
+    assert_eq!(s.days.len(), 7);
+    assert_eq!((s.days[0].starts_at, s.days[0].weekday.as_str(), s.days[6].weekday.as_str()), (s.reset_at, "Wednesday", "Tuesday"));
+    assert_eq!((s.when.as_str(), s.when_short.as_str()), ("Wednesday 9 December, 04:00 UTC", "Wed 9 Dec, 04:00 UTC"));
+    assert_eq!(s.not_added, "Not added to today's number: it is the stock for the reset's week.");
+    // The demo's consumables, not its transmute (a trade good no raid
+    // watches) nor its materials.
+    let ids: Vec<u32> = s.lines.iter().map(|l| l.item_id).collect();
+    assert!(ids.contains(&900_004) && ids.contains(&900_005), "{ids:?}");
+    assert!(ids.iter().all(|id| [900_004, 900_005].contains(id)), "{ids:?}");
+    let settings = e.settings().unwrap();
+    let today = e.today(&m, None, NOW).unwrap();
+    for l in &s.lines {
+        // The planner's rule over seven days of the user's share.
+        assert_eq!(l.target, (l.sold_per_day * settings.market_share * 7.0).round() as u64, "{}", l.name);
+        assert!(l.to_make + l.held + l.listed <= l.target.max(l.held + l.listed) + 1, "{}: {} to make, {} held, {} listed, target {}", l.name, l.to_make, l.held, l.listed, l.target);
+        assert_eq!(l.left, l.to_make - l.in_today);
+        assert_eq!(l.units, l.held + l.to_make);
+        // What today's plan crafts of it counts toward the stock.
+        let crafted: u64 = today.lines.iter().filter(|t| t.kind == "craft" && t.item_id == l.item_id).map(|t| t.quantity).sum();
+        assert_eq!(l.in_today, crafted.min(l.to_make), "{}", l.name);
+        if l.in_today > 0 {
+            assert!(l.why.contains(&format!(", {} of them in today's plan.", l.in_today)), "{}", l.why);
+        }
+        // In lots a day's share takes, one a day, seven at most.
+        assert!(l.lots >= 1 && l.lots <= 7 && l.lot_size >= 1 && l.lots * l.lot_size >= l.units, "{l:?}");
+        assert!((l.absorb_per_day - l.sold_per_day * settings.market_share).abs() < 1e-9);
+        assert!(l.post_text.starts_with(&format!("In {} lots of about {}, one a day", l.lots, l.lot_size)) || l.lots == 1, "{}", l.post_text);
+        // No day without the rhythm's gate: three weeks of demo history are
+        // too few.
+        assert!(l.best_day.is_none() && l.day_text.is_none() && !l.post_text.contains("first on"), "{l:?}");
+        // A range at the week's horizon from the demo's tables, and what
+        // falling back to before the raids' run-up would cost.
+        assert!(l.outcome.p50.is_some() && l.outcome.evidence == capital_core::outcome::Evidence::Market, "{:?}", l.outcome);
+        let (b, x) = (l.base_price.unwrap(), l.expected_price.unwrap());
+        let keep = 1.0 - f64::from(settings.fees_faction.cut_bps) / 10_000.0;
+        assert_eq!(l.risk, Some((l.units as f64 * (x - b).max(0) as f64 * keep).round() as i64), "{}", l.name);
+        assert!(l.risk_text.starts_with("If prices go back to where they stood before the raid run-up (25 November), this stock would bring about "), "{}", l.risk_text);
+        // Under a gold, never "0g less".
+        if capital_core::outcome::whole_gold(l.risk.unwrap()) == 0 {
+            assert!(l.risk_text.ends_with("would bring about the same (under 1g less)."), "{}", l.risk_text);
+        }
+        assert!(!l.risk_text.contains(" 0g less"), "{}", l.risk_text);
+    }
+    let elixir = s.lines.iter().find(|l| l.item_id == 900_004).unwrap();
+    assert_eq!(elixir.listed, 15, "the elixirs still on auction count");
+    assert!(elixir.why.contains("You have 15, 15 of them on auction."), "{}", elixir.why);
+    // The plan's band is its lines' sum, and its head line says the reset.
+    assert!(s.outcome.p10.unwrap() <= s.outcome.p50.unwrap() && s.outcome.p50.unwrap() <= s.outcome.p90.unwrap());
+    assert!(s.headline.starts_with("For the reset on Wednesday 9 December (04:00 UTC): about "), "{}", s.headline);
+    // The range is the week's: the demo's (invented) table a week ahead
+    // passed its own test.
+    assert_eq!(s.week_band, "passed");
+    assert!(s.evidence_text.starts_with("first estimate (market prices a week ahead, "), "{}", s.evidence_text);
+    assert_eq!(s.risk, Some(s.lines.iter().filter_map(|l| l.risk).sum()));
+    assert_eq!(s.base_at, Some(1_796_857_200 - 14 * 86_400), "the run-up of the raid opening");
+    // The rhythm: measured, too few weeks, on weeks before the raids.
+    assert_eq!((s.rhythm.state.as_str(), s.rhythm.cases, s.rhythm.tested_weeks), ("few", 0, 0), "{:?}", s.rhythm);
+    assert!(s.rhythm.weeks_used >= 1 && s.rhythm.after_raid == 0);
+    assert!(s.rhythm.text.starts_with("Weekly rhythm: not measurable yet (0 cases over 0 weeks tested; it needs 30 over 2). The lots carry no day. Measured on weeks before the raids opened."), "{}", s.rhythm.text);
+    assert_eq!(e.db().calibration(&format!("weekly:{}:state", m.id())).unwrap().map(|c| c.1), Some(0.0), "kept with the other gates");
+    // Measured at most once a day.
+    assert_eq!(e.reset_stock(&m, NOW + 3_600).unwrap().rhythm.measured_at, Some(NOW));
+    assert_eq!(e.reset_stock(&m, NOW + 86_400).unwrap().rhythm.measured_at, Some(NOW + 86_400));
+    // In Italian.
+    let mut it = e.settings().unwrap();
+    it.language = "it".into();
+    e.save_settings(&it).unwrap();
+    let s = e.reset_stock(&m, NOW).unwrap();
+    assert!(s.headline.starts_with("Per il reset di mercoledì 9 dicembre (04:00 UTC): circa "), "{}", s.headline);
+    assert_eq!(s.not_added, "Non si somma al numero di oggi: è la scorta per la settimana del reset.");
+    for l in &s.lines {
+        let under = capital_core::outcome::whole_gold(l.risk.unwrap()) == 0;
+        let tail = if under { "renderebbe quasi lo stesso (meno di 1 g in meno).".to_string() } else { format!("renderebbe circa {} g in meno.", capital_core::outcome::whole_gold(l.risk.unwrap())) };
+        assert_eq!(l.risk_text, format!("Se i prezzi tornano a quelli di prima della rincorsa ai raid (25 novembre), questa scorta {tail}"));
+    }
+    assert!(s.lines.iter().all(|l| l.why.starts_with("Obiettivo della settimana: ")), "{:?}", s.lines[0].why);
+    // Another house without prices: nothing to prepare.
+    let horde = m.with_house(House::Horde);
+    let h = e.reset_stock(&MarketKey::new(Region::Us, "normal", House::Alliance), NOW).unwrap();
+    assert_eq!((h.headline.as_str(), h.lines.len()), ("Per il reset: niente da preparare", 0));
+    assert!(e.reset_stock(&horde, NOW).is_ok());
+}
+
+#[test]
+fn a_rhythm_that_passed_its_gate_names_the_day() {
+    use capital_core::weekly::{Profile, RhythmGate, RhythmState};
+    let (e, m) = demo();
+    // A gate measured an hour ago that passed: the group's day 2 (Friday
+    // after a Wednesday reset) about 10 % over its week.
+    let g = RhythmGate {
+        state: RhythmState::On,
+        cases: 160,
+        tested_weeks: 4,
+        weeks_used: 6,
+        after_raid: 0,
+        items: 40,
+        mean_gain: Some(0.05),
+        low: Some(0.02),
+        group: Profile { days: [0.0, 0.0, 0.1, 0.0, 0.0, 0.0, 0.0], weeks: 240 },
+    };
+    let prefix = format!("weekly:{}:", m.id());
+    let rows: Vec<(String, f64, i64)> = g.to_rows(&prefix).into_iter().map(|r| (r.key, r.value, r.cases)).collect();
+    e.db().put_calibrations(&rows, NOW - 3_600, None).unwrap();
+    let s = e.reset_stock(&m, NOW).unwrap();
+    assert_eq!(s.rhythm.state, "on");
+    assert!(s.rhythm.text.starts_with("Weekly rhythm: the day picked gains +5.1 % on average (lower bound +2.0 %, over 160 cases in 4 weeks). Measured on weeks before the raids opened."), "{}", s.rhythm.text);
+    for l in &s.lines {
+        assert_eq!((l.best_day, l.best_weekday.as_deref()), (Some(2), Some("Friday")), "{l:?}");
+        let d = l.day_text.as_deref().unwrap();
+        assert!(d.starts_with("Usually Friday costs about ") && d.ends_with(" % more than the week's average (measured over 6 weeks, before the raids opened)."), "{d}");
+        assert!(l.post_text.ends_with(", the first on Friday.") || l.post_text.ends_with(", on Friday."), "{}", l.post_text);
+        assert!(l.why.contains(d));
+    }
+}
+
+#[test]
+fn an_items_chart_can_draw_what_the_last_raid_did() {
+    let (e, m) = demo();
+    // Five days before the raids open, the demo's own study of the last
+    // opening: a consumable followed as consumables moved then.
+    let p = e.last_time_path(&m, 900_004, NOW).unwrap().expect("a path");
+    assert_eq!((p.event_id.as_str(), p.previous_id.as_str(), p.group.as_str()), ("raids-2026-12", crate::demo::DEMO_PREVIOUS_STUDY, "consumable"));
+    assert!(p.label.starts_with("like last time (Previous raid opening (demo), "), "{}", p.label);
+    assert_eq!(p.note, "not a forecast: it is what the previous event did");
+    // From now, a point a day, to two weeks after the event.
+    let today = e.item_detail(&m, 900_004, NOW).unwrap().quote.unwrap().market_value;
+    assert_eq!((p.points[0].at, p.points[0].value), (NOW, today));
+    assert_eq!(p.points.len(), 20, "day -5 to day 14");
+    assert!(p.points.windows(2).all(|w| w[1].at - w[0].at == 86_400));
+    assert!(p.points.last().unwrap().at >= p.event_at + 13 * 86_400);
+    // The study's consumables rose to +22 % on the day: from day -5 the
+    // path climbs to the opening, then falls back part of the way.
+    let at_event = p.points.iter().find(|x| x.at >= p.event_at).unwrap().value;
+    assert!(at_event > today && p.points.last().unwrap().value < at_event, "{p:?}");
+    // No quote, no path; another house has no study of its own.
+    assert!(e.last_time_path(&m, 1, NOW).unwrap().is_none());
+    assert!(e.last_time_path(&m.with_house(House::Horde), 900_004, NOW).unwrap().is_none());
+    // Nothing within two weeks: none.
+    assert!(e.last_time_path(&m, 900_004, NOW + 60 * 86_400).unwrap().is_none());
+}
+
+#[test]
+fn the_stock_for_the_reset_says_what_the_raids_did_since_they_opened() {
+    use crate::event_study::{EventStudy, StudyGroup};
+    let (e, m) = demo();
+    // Three days after the raids opened, their study: consumables +12 %
+    // since the opening.
+    let opened = 1_796_857_200;
+    let change = |at_open: f64, after: f64| (-14..=3).map(|d| Some(if d <= 0 { at_open } else { (100.0 + at_open) * (1.0 + after / 100.0 * d as f64 / 3.0) - 100.0 })).collect();
+    let study = EventStudy {
+        event_id: "raids-2026-12".into(),
+        kind: "raid".into(),
+        title_it: "Aprono i raid".into(),
+        title_en: "Raids open".into(),
+        market: m.id(),
+        event_at: opened,
+        computed_at: opened + 3 * 86_400,
+        from_day: -14,
+        last_day: 3,
+        index: change(0.0, 0.0),
+        groups: vec![StudyGroup { key: "consumable".into(), items: 5, change: change(20.0, 12.0) }],
+    };
+    e.keep_study(&m, &study).unwrap();
+    let s = e.reset_stock(&m, opened + 3 * 86_400).unwrap();
+    assert_eq!(s.context.as_deref(), Some("In the 3 days after: consumables +12 %."));
+    // Before the opening there is nothing since.
+    assert_eq!(e.reset_stock(&m, NOW).unwrap().context, None);
+}
+
+#[test]
+fn the_stock_for_the_reset_has_no_range_without_a_weeks_band_that_passed() {
+    let (e, m) = demo();
+    // Tables that pass at one and three days, with nothing a week ahead:
+    // the lines keep their mean, the head line says "no range" and why.
+    store_passing_tables(&e, &m);
+    let s = e.reset_stock(&m, NOW).unwrap();
+    assert!(!s.lines.is_empty());
+    assert_eq!(s.week_band, "not_measured");
+    assert!(s.lines.iter().all(|l| l.outcome.p50.is_none() && l.outcome.evidence == capital_core::outcome::Evidence::FirstEstimate), "{:?}", s.lines[0].outcome);
+    assert!(s.headline.ends_with("g (no range)"), "{}", s.headline);
+    assert_eq!(s.evidence_text, "no range: the one-week range is not measured yet");
+    // Today's plan still has its range: the one-week band asks nothing of it.
+    assert!(e.today(&m, None, NOW).unwrap().outcome.p50.is_some());
+    // A week's band measured on enough cases that failed its test.
+    let mut price = e.bands(&m).unwrap().price.unwrap();
+    price.test.push(capital_core::calibration::BandCoverage { h: 7, cases: 2_400, coverage: 0.66, ..Default::default() });
+    price.week_ships = false;
+    let rows: Vec<(String, f64, i64)> = price.to_rows(&crate::calibrate::prefix(&m, "price")).into_iter().map(|r| (r.key, r.value, r.cases)).collect();
+    e.db().put_calibrations(&rows, NOW + 60, None).unwrap();
+    let s = e.reset_stock(&m, NOW + 120).unwrap();
+    assert_eq!(s.week_band, "failed");
+    assert_eq!(s.evidence_text, "no range: the one-week range does not pass its coverage test");
+    let mut it = e.settings().unwrap();
+    it.language = "it".into();
+    e.save_settings(&it).unwrap();
+    let s = e.reset_stock(&m, NOW + 120).unwrap();
+    assert_eq!(s.evidence_text, "senza fascia: la fascia a una settimana non passa la prova di copertura");
+    assert!(s.headline.ends_with(" g (senza fascia)"), "{}", s.headline);
 }

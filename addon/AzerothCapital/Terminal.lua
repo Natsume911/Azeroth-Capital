@@ -1,10 +1,11 @@
 -- Azeroth Capital — the terminal: one window in the game with what the app
 -- worked out, so nothing needs the desktop while playing.
---   Today: the cycle (buy, craft, sell) with the expected profit, the best
---          bargains with what they earn, what to do with your stock, what
---          to carry between auction houses, where each profession's path
---          stands, the next event. Every row says why on hover and leads
---          to where it is done on a click;
+--   Today: the cycle (buy, craft, sell) with the expected profit, the
+--          stock for the next weekly reset, the best bargains with what
+--          they earn, what to do with your stock, what to carry between
+--          auction houses, where each profession's path stands, the next
+--          event. Every row says why on hover and leads to where it is done
+--          on a click;
 --   Market: any item (search by name or ID): prices, sales a day, a week of
 --          prices as a chart, and what your plan says about it; the market's
 --          move today and its most traded items;
@@ -347,6 +348,60 @@ function T.CycleLines()
 	return lines
 end
 
+-- The stock for the next weekly reset, as the app worked it out: a head
+-- row with what it should bring, then one row per product (to make, held,
+-- lots), its reason on hover. A craft leads to Production (the buttons that
+-- open the profession); a product only to sell is searched at the open
+-- auction house, else opened in the Market tab. Empty without one.
+function T.ResetLines()
+	local r = data() and data().reset
+	local out = {}
+	if type(r) ~= "table" or type(r.lines) ~= "table" or #r.lines == 0 then return out end
+	local head = tostring(r.head or "")
+	-- The amount, after the reset's date and hour: the title says when.
+	local amount = head:match("^.*:%s+(.+)$") or head
+	amount = amount:gsub("^%l", string.upper)
+	local tip = { head }
+	for _, k in ipairs({ "note", "risk", "ctx" }) do
+		if type(r[k]) == "string" and r[k] ~= "" then tip[#tip + 1] = ns.Plain(r[k]) end
+	end
+	out[1] = { GOLD_TEXT .. ns.Plain(amount) .. "|r", "", nil, tip, toProduction }
+	for _, l in ipairs(r.lines) do
+		local name = ns.Plain(l.name or "")
+		local make, held, n = tonumber(l.n) or 0, tonumber(l.h) or 0, tonumber(l.lots) or 0
+		local left = make > 0 and string.format("%d× %s", make, name) or name
+		local right = string.format(ns.T("hai %d · %s", "have %d · %s"), held, n == 1 and ns.T("1 lotto", "1 lot") or string.format(ns.T("%d lotti", "%d lots"), n))
+		local lineTip = { make > 0 and string.format(ns.T("%s: da fare %d", "%s: %d to make"), name, make) or name }
+		if type(l.why) == "string" and l.why ~= "" then lineTip[#lineTip + 1] = ns.Plain(l.why) end
+		if type(l.risk) == "string" and l.risk ~= "" then lineTip[#lineTip + 1] = ns.Plain(l.risk) end
+		local item, click = l.i, nil
+		if make > 0 and tonumber(l.spell) and tonumber(l.spell) > 0 then
+			lineTip[#lineTip + 1] = ns.T("Clic: Produzione, con i pulsanti che aprono la professione.", "Click: Production, with the buttons that open the profession.")
+			click = toProduction
+		else
+			lineTip[#lineTip + 1] = ns.T("Clic con la casa d'aste aperta: lo cerca lì. Altrimenti apre la sua scheda nel Mercato.", "Click with the auction house open: it searches it there. Else it opens its page in the Market tab.")
+			click = function() if not (ns.Items and ns.Items.ToAuction(item, name)) then T.ShowItem(item) end end
+		end
+		out[#out + 1] = { left, right, item, lineTip, click }
+	end
+	return out
+end
+
+-- Where Today's left side puts its blocks: the plan's rows, then the stock
+-- for the reset (when there is one) and the trades between houses in what
+-- is left of the pane, two rows of trades kept when they fit. Returns the
+-- stock's top and rows, the trades' top and rows.
+local PANE_H, GAP = H - 112, 8
+function T.TodayLayout(cycleRows, resetRows)
+	if resetRows == 0 then return nil, 0, -262, 4 end
+	local top = -8 - 20 - math.min(cycleRows, 11) * 20 - GAP
+	local room = math.floor((PANE_H + top - 20 - GAP - 20 - 2 * 20) / 20)
+	local rows = math.max(1, math.min(resetRows, 6, room))
+	local carryTop = top - 20 - rows * 20 - GAP
+	local carryRows = math.max(0, math.min(4, math.floor((PANE_H + carryTop - 20) / 20)))
+	return top, rows, carryTop, carryRows
+end
+
 -- The bargains: the app's, or without it the addon's own from its scans
 -- of this house (and the cut of that house).
 function T.Deals()
@@ -654,12 +709,12 @@ end
 -- tooltip (with this addon's prices), clicking opens the item in Market.
 local function column(parent, title, x, y, width, rows, rightWidth)
 	rightWidth = rightWidth or 108
-	local col = { rows = {} }
+	local col = { rows = {}, x = x, y = y }
 	col.title = text(parent, "GameFontNormalSmall", width)
 	col.title:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
 	col.title:SetText(string.upper(title))
 	col.title:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
-	hairline(parent, x, y - 14, width)
+	col.hair = hairline(parent, x, y - 14, width)
 	for r = 1, rows do
 		local b = CreateFrame("Button", nil, parent)
 		b:SetSize(width, 19)
@@ -704,10 +759,32 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 		col.rows[r] = b
 	end
 	function col:SetTitle(t) self.title:SetText(string.upper(t)) end
+	-- The section moved to `top`, showing at most `max` of its rows.
+	function col:Place(top, max)
+		self.y, self.max = top, max
+		self.title:ClearAllPoints()
+		self.title:SetPoint("TOPLEFT", parent, "TOPLEFT", self.x, top)
+		self.hair:ClearAllPoints()
+		self.hair:SetPoint("TOPLEFT", parent, "TOPLEFT", self.x, top - 14)
+		for r, b in ipairs(self.rows) do
+			b:ClearAllPoints()
+			b:SetPoint("TOPLEFT", parent, "TOPLEFT", self.x, top - 20 - (r - 1) * 20)
+		end
+	end
+	-- The whole section shown or hidden (its rows come back with Fill).
+	function col:SetShown(on)
+		self.hidden = not on
+		if on then self.title:Show() self.hair:Show() else
+			self.title:Hide() self.hair:Hide()
+			for _, b in ipairs(self.rows) do b:Hide() end
+		end
+	end
 	function col:Fill(lines, empty)
 		for r, b in ipairs(self.rows) do
 			local l = lines[r]
-			if l then
+			if self.hidden or (self.max and r > self.max) then
+				b:Hide()
+			elseif l then
 				b.left:SetText(l[1] or "")
 				b.right:SetText(l[2] or "")
 				-- (false, not nil: a field left unset is never read as set)
@@ -736,6 +813,9 @@ local function buildToday(p)
 	-- bargains, stock, the professions' paths, the next event.
 	p.cycle = column(p, ns.T("Il tuo giro", "Your cycle"), 16, -8, 340, 11, 120)
 	p.carry = column(p, ns.T("Tra le case d'asta", "Between auction houses"), 16, -262, 340, 4, 140)
+	-- The stock for the reset, after the plan's rows when there is one.
+	p.reset = column(p, ns.T("Scorte per il reset", "Stock for the reset"), 16, -262, 340, 6, 120)
+	p.reset:SetShown(false)
 	p.deals = column(p, ns.T("Occasioni di oggi", "Today's bargains"), 384, -8, 340, 5, 140)
 	p.stock = column(p, ns.T("Le tue scorte", "Your stock"), 384, -138, 340, 5, 118)
 	p.paths = column(p, ns.T("Professioni: verso 300", "Professions: to 300"), 384, -268, 340, 3, 118)
@@ -775,6 +855,9 @@ local function fillTodayAlone(p)
 	p.deals:Fill(recipeLines(5), scan and ns.T("Apri una professione per vedere le ricette.", "Open a profession to see the recipes.") or ns.T("Servono i prezzi: apri la casa d'aste.", "Prices needed: open the auction house."))
 	p.stock:SetTitle(ns.T("Da vendere dalle borse", "To sell from your bags"))
 	p.stock:Fill(stockLines(5), scan and ns.T("Niente di valore nelle borse.", "Nothing of value in your bags.") or ns.T("Servono i prezzi: apri la casa d'aste.", "Prices needed: open the auction house."))
+	p.reset:SetShown(false)
+	p.carry:Place(-262, 4)
+	p.carry:SetShown(true)
 	p.carry:Fill(T.CarryLines(4), ns.T("Scansiona la tua casa e Blackwater per qualche giorno: qui cosa portare dall'una all'altra.", "Scan your house and Blackwater for a few days: here, what to carry from one to the other."))
 	-- The professions as the game last reported them.
 	local profs = {}
@@ -793,7 +876,23 @@ local function fillToday(p)
 	p.deals:SetTitle(ns.T("Occasioni di oggi", "Today's bargains"))
 	p.stock:SetTitle(ns.T("Le tue scorte", "Your stock"))
 	p.paths:SetTitle(ns.T("Professioni: verso 300", "Professions: to 300"))
-	p.cycle:Fill(T.CycleLines())
+	local cycle = T.CycleLines()
+	p.cycle:Fill(cycle)
+	-- The stock for the reset after the plan's rows, hidden when there is
+	-- nothing; the trades between houses below it.
+	local reset = T.ResetLines()
+	local top, rows, carryTop, carryRows = T.TodayLayout(#cycle, #reset)
+	if top then
+		local when = data().reset.when
+		p.reset:SetTitle(ns.T("Scorte per il reset", "Stock for the reset") .. (type(when) == "string" and when ~= "" and (" · " .. ns.Plain(when)) or ""))
+		p.reset:Place(top, rows)
+		p.reset:SetShown(true)
+		p.reset:Fill(reset)
+	else
+		p.reset:SetShown(false)
+	end
+	p.carry:Place(carryTop, carryRows)
+	p.carry:SetShown(carryRows > 0)
 	p.deals:Fill(T.DealLines(5), ns.T("Nessuna occasione sicura adesso.", "No safe bargain right now."))
 	p.stock:Fill(T.StockAdvice(5), ns.T("Niente da fare con le tue scorte.", "Nothing to do with your stock."))
 	p.carry:Fill(T.CarryLines(4), ns.T("Ora nessuno scambio tra le case vale il viaggio.", "Right now no trade between the houses is worth the trip."))

@@ -1031,6 +1031,67 @@ do
 		check(plain == "Oggi: niente da fare" and tip(head):find("sincronizza", 1, true) ~= nil, "an empty plan: nothing to do, and what to try: " .. tostring(head[1]))
 		AzerothCapitalAppData.today = nil
 
+		-- The stock for the next reset, after the plan's rows: a head row with
+		-- what it should bring, then a row per product, the reason on hover;
+		-- a craft leads to Production, a product to sell is searched at the
+		-- auction house; hidden when there is nothing.
+		local function strip(t) return ((tostring(t):gsub("|c%x%x%x%x%x%x%x%x", "")):gsub("|r", "")) end
+		AzerothCapitalAppData.reset = {
+			when = "mer 16 dic, 04:00 UTC",
+			head = "Per il reset di mercoledì 16 dicembre (04:00 UTC): circa 120 g (tra 80 e 160)",
+			note = "Non si somma al numero di oggi: è la scorta per la settimana del reset.",
+			risk = "Se i prezzi tornano a quelli di prima della rincorsa ai raid (25 novembre), questa scorta renderebbe circa 9 g in meno.",
+			lines = {
+				{ i = 118, spell = 2330, n = 40, h = 15, lots = 7, name = "Minor Healing Potion", why = "Obiettivo della settimana: 55. Ne hai 15, di cui 15 all'asta. Da fare 40, di cui 5 nel piano di oggi. In 7 lotti da circa 8, uno al giorno.",
+					risk = "Se i prezzi tornano a quelli di prima della rincorsa ai raid (25 novembre), questa scorta renderebbe circa 8 g in meno." },
+				{ i = 765, spell = 0, n = 0, h = 7, lots = 1, name = "Silverleaf", why = "Obiettivo della settimana: 6. Ne hai 7. Basta vendere quelle. In un lotto da circa 7.", risk = "Base di prima dei raid non più nello storico." },
+			},
+		}
+		local reset = T.ResetLines()
+		check(#reset == 3 and strip(reset[1][1]) == "Circa 120 g (tra 80 e 160)" and reset[1][2] == "", "the stock's head row: what it should bring: " .. strip(reset[1] and reset[1][1]))
+		check(tip(reset[1]):find("Per il reset di mercoledì 16 dicembre (04:00 UTC)", 1, true) ~= nil and tip(reset[1]):find("Non si somma al numero di oggi", 1, true) ~= nil
+			and tip(reset[1]):find("circa 9 g in meno", 1, true) ~= nil, "with the whole line, that it is not today's number and the risk: " .. tip(reset[1]))
+		check(reset[2][1] == "40× Minor Healing Potion" and reset[2][2] == "hai 15 · 7 lotti" and reset[2][3] == 118, "a craft: to make, held, lots: " .. tostring(reset[2][1]) .. " | " .. tostring(reset[2][2]))
+		check(tip(reset[2]):find("di cui 5 nel piano di oggi", 1, true) ~= nil and tip(reset[2]):find("circa 8 g in meno", 1, true) ~= nil, "its reason and risk on hover: " .. tip(reset[2]))
+		check(reset[3][1] == "Silverleaf" and reset[3][2] == "hai 7 · 1 lotto" and tip(reset[3]):find("Base di prima dei raid non più nello storico.", 1, true) ~= nil, "a product only to sell: " .. tostring(reset[3][2]))
+		T.Select("today")
+		reset[2][5]()
+		check(T.tab == "production", "a craft of the stock leads to Production")
+		local savedHouse = AuctionHouseFrame
+		AuctionHouseFrame = nil
+		reset[3][5]()
+		check(T.tab == "market" and T.item == 765, "a product to sell, the house closed: its page in the Market tab")
+		local searchedFor
+		AuctionHouseFrame = { IsShown = function() return true end, SetSearchText = function(_, text) searchedFor = text return true end, SearchBar = { StartSearch = function() end } }
+		T.Select("today")
+		reset[3][5]()
+		check(searchedFor ~= nil and T.tab == "today", "the house open: searched there (" .. tostring(searchedFor) .. ")")
+		AuctionHouseFrame = savedHouse
+		-- On the tab: after the plan's rows, the trades between houses below.
+		local pane = T.panes.today
+		local cycleRows = #T.CycleLines()
+		local top, rows, carryTop, carryRows = T.TodayLayout(cycleRows, 3)
+		check(pane.reset.title:IsShown() and pane.reset.y == top and pane.reset.max == rows and pane.carry.y == carryTop and pane.carry.max == carryRows, "the block sits after the plan's rows: " .. tostring(pane.reset.y) .. " " .. tostring(top))
+		check(strip(pane.reset.title:GetText()) == "SCORTE PER IL RESET · MER 16 DIC, 04:00 UTC" and pane.reset.rows[2].left:GetText() == "40× Minor Healing Potion" and pane.reset.rows[2].tip and pane.reset.rows[2].item == 118,
+			"the tab shows it, titled with the reset: " .. tostring(pane.reset.title:GetText()))
+		check(top == -8 - 20 - cycleRows * 20 - 8 and top - 20 - rows * 20 - 8 == carryTop, "one block after the other")
+		local a, b, c, d = T.TodayLayout(8, 3)
+		check(a == -196 and b == 3 and c == -284 and d == 4, "eight rows of plan: the stock's three rows and four of trades fit")
+		a, b, c, d = T.TodayLayout(11, 9)
+		check(a == -256 and b == 2 and c == -324 and d == 2, "a full plan: two of each, within the pane")
+		a, b, c, d = T.TodayLayout(5, 0)
+		check(a == nil and b == 0 and c == -262 and d == 4, "no stock: the trades where they always were")
+		-- Folded, the bar is as before: today's number only.
+		T.SetMini(true)
+		check(not tostring(T.frame.miniText:GetText()):find("reset", 1, true) and not pane:IsShown(), "the folded terminal is unchanged")
+		T.SetMini(false)
+		-- Nothing to prepare: no block, the trades back in their place.
+		AzerothCapitalAppData.reset = { head = "Per il reset: niente da preparare", lines = {} }
+		check(#T.ResetLines() == 0, "nothing to prepare: no rows")
+		AzerothCapitalAppData.reset = nil
+		T.Select("today")
+		check(not pane.reset.title:IsShown() and not pane.reset.rows[1]:IsShown() and pane.carry.y == -262 and pane.carry.max == 4 and pane.carry.title:IsShown(), "hidden when there is nothing")
+
 		-- Bargains say what they earn: 1 × at most 10s, sold again at 18s
 		-- less the 5 % cut.
 		local deals = T.DealLines(5)

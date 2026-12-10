@@ -178,7 +178,7 @@ fn pick_character<'a>(characters: &'a [Character], id: Option<&str>, market: &Ma
 
 /// Recipes known by any character trading in `market` (by every character
 /// when none does).
-fn known_in_market(characters: &[Character], market: &MarketKey) -> HashSet<u32> {
+pub(crate) fn known_in_market(characters: &[Character], market: &MarketKey) -> HashSet<u32> {
     let traders: Vec<&Character> = characters.iter().filter(|c| c.trades_in(market)).collect();
     let pool: Vec<&Character> = if traders.is_empty() { characters.iter().collect() } else { traders };
     pool.iter().flat_map(|c| c.known_recipe_set()).collect()

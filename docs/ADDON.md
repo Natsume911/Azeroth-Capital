@@ -37,12 +37,14 @@ Data reaches the app **after `/reload` or logout**: the game decides when to wri
 
 | Tab | What it shows |
 |---|---|
-| **Today** | your cycle: today's plan as one number with its range ("Today: about 38g (21 to 52)"; "Today: about 38g (no range)" before the app has measured its ranges on this house, or where they failed their test), the gold it spends, the gold this session made, what is left to buy, craft and post; today's bargains with what each earns; what to do with your stock; what to buy at one auction house and sell at another; where each profession's path to 300 stands; the next event |
+| **Today** | your cycle: today's plan as one number with its range ("Today: about 38g (21 to 52)"; "Today: about 38g (no range)" before the app has measured its ranges on this house, or where they failed their test), the gold it spends, the gold this session made, what is left to buy, craft and post; the stock for the next weekly reset (see below); today's bargains with what each earns; what to do with your stock; what to buy at one auction house and sell at another; where each profession's path to 300 stands; the next event |
 | **Market** | any item, searched by name or ID (or clicked in another tab): lowest price, market value, sales a day, a week of prices as a chart, the 24-hour and 7-day change, and what your plan, bargains and stock say about it; the market's move today (rising, falling, flat) and its most traded items |
 | **Production** | the planned crafts still to make, with their profit; the shopping list, with what is already bought (a material clicked is searched at the open auction house); a button per profession of the plan that opens its window |
 | **Sell** | what your bags can post, at the app's price and never below its floor; undercut auctions |
 
 **Every row of Today explains and leads.** Hover a row for the sentences behind it, click it to go where it is done: a craft the bags cannot make lists the materials that are short (needed, held, and whether the rest is in the bank, on the shopping list with its ceiling or at a merchant) and leads to *Production*; *Buy* lists what is still to buy; *Sell* what to post and at what price, and leads to the *Sell* tab; a bargain shows its ceiling and the profit of reselling the lot after the cut (to a merchant: no cut); the stock advice carries the app's reason; a trade between houses says where to buy, up to which price, where to sell and what it should bring; a profession shows the next recipe of its path, or the rank to learn. A row with an item and no action of its own opens the item in *Market*.
+
+**Stock for the reset.** After the plan's rows, *Today* shows the stock the app worked out for the raid week that starts at your region's next weekly reset (titled with its day and hour, UTC): a first row with what it should bring ("About 120g (80 to 160)"; the whole line, that it is not added to today's number, what the stock would bring less if prices went back to before the raids' run-up, and what the raids' study measured since they opened, on hover), then one row per product: the units to make and the name, what you hold (on auction too) and the lots to post, one a day. Hovering a row gives its reason (the week's target, what today's plan already makes of it, the lots and, only when the weekly rhythm passed its test in the app, the day it usually costs most) and its fall-back risk. A craft leads to *Production*, with the buttons that open the profession; a product only to sell is searched at the auction house when it is open, else opened in *Market*. The block is not there when there is nothing to prepare, and the trades between houses move below it; the folded bar is unchanged.
 
 **Without the desktop app** the terminal uses what the addon knows by itself (its scans and their history, your recipes, your bags): *Today* lists the three steps to start and where each stands, the bargains of this house, the recipes worth crafting now, what to sell from your bags and where it pays more (at auction net of the cut, or to a merchant) and what to carry between your house and Blackwater; *Production* lists the recipes that pay; *Sell* lists the bags at today's prices; *Market* draws an item's week, its 24-hour and 7-day change, the market's move and its most traded items from your own scans; the search finds what your bags hold and what your recipes use. An item's page in *Market* also lists its cheapest price levels from your last scan. See [On its own, without the app](#on-its-own-without-the-app).
 
@@ -377,6 +379,12 @@ AzerothCapitalAppData = {
                -- mean alone, shown as having no range (ev = "first_estimate",
                -- "cannot_estimate" or "not_measured"); lines = 0: nothing to do
                today = { mean, ev, n = cases behind the band, lines, p10, p50, p90, loss = tenths it loses } } },
+  -- the stock for the next weekly reset (left out when there is nothing to
+  -- prepare): when (short, UTC), the head line, that it is not today's
+  -- number, the whole stock's fall-back risk, what the raids' study measured;
+  -- a row per product: i, spell (0: only to sell), n = units to make,
+  -- h = units held (on auction too), lots, name, why, risk
+  reset    = { when, head, note, risk, ctx, lines = { { i, spell, n, h, lots, name, why, risk }, … } },
 }
 ```
 

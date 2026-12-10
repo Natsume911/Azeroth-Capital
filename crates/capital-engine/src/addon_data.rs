@@ -302,6 +302,38 @@ pub struct StockLine {
     pub value: i64,
 }
 
+/// The stock for the next weekly reset, for the terminal's Today
+/// ([`crate::ResetStock`]): its sentences already in the app's language.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ResetBlock {
+    /// When the reset is, short ("mer 16 dic, 04:00 UTC").
+    pub when: String,
+    pub head: String,
+    /// The stock is not added to today's number.
+    pub note: String,
+    pub risk: String,
+    pub context: Option<String>,
+    pub lines: Vec<ResetRow>,
+}
+
+/// A product of the stock for the reset.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResetRow {
+    pub item_id: u32,
+    /// The recipe that makes it (0: only to sell).
+    pub spell_id: u32,
+    pub name: String,
+    /// Units to make, units held (on auction too), lots to post.
+    pub make: u64,
+    pub held: u64,
+    pub lots: u64,
+    pub why: String,
+    pub risk: String,
+}
+
+/// Rows of the stock for the reset the addon gets at most.
+const MAX_RESET_ROWS: usize = 12;
+
 /// Characters with lists of their own in one export.
 const MAX_LIST_CHARACTERS: usize = 12;
 
@@ -351,6 +383,8 @@ pub struct AddonPayload {
     /// The hours (UTC) the player lists at: his own once measured, else
     /// his region's evening (and lunch, morning).
     pub hours: Vec<u32>,
+    /// The stock for the next weekly reset (none: nothing to prepare).
+    pub reset: Option<ResetBlock>,
 }
 
 /// How an item is best sold (`sell` in AppData).
@@ -661,6 +695,30 @@ pub fn render(p: &AddonPayload) -> String {
     if !p.sales_from.is_empty() {
         let _ = writeln!(s, "\tsales = {{ from = {}, hours = {:.0} }},", lua_string(&p.sales_from), p.sales_hours.max(0.0));
     }
+    // The stock for the reset: { when, head, note, risk, ctx, lines = { {
+    // i, spell, n = to make, h = held, lots, name, why, risk } } }.
+    if let Some(r) = p.reset.as_ref().filter(|r| !r.lines.is_empty()) {
+        let _ = write!(s, "\treset = {{ when = {}, head = {}, note = {}, risk = {}", lua_string(&r.when), lua_string(&r.head), lua_string(&r.note), lua_string(&r.risk));
+        if let Some(c) = &r.context {
+            let _ = write!(s, ", ctx = {}", lua_string(c));
+        }
+        s.push_str(",\n\t\tlines = {\n");
+        for l in r.lines.iter().take(MAX_RESET_ROWS) {
+            let _ = writeln!(
+                s,
+                "\t\t\t{{ i = {}, spell = {}, n = {}, h = {}, lots = {}, name = {}, why = {}, risk = {} }},",
+                l.item_id,
+                l.spell_id,
+                l.make,
+                l.held,
+                l.lots,
+                lua_string(&l.name),
+                lua_string(&l.why),
+                lua_string(&l.risk)
+            );
+        }
+        s.push_str("\t\t},\n\t},\n");
+    }
     s.push_str("\tnotices = {\n");
     for n in &p.notices {
         let _ = writeln!(
@@ -897,6 +955,19 @@ impl Engine {
         // The terminal's data, before the database guard below (each call
         // takes it on its own).
         let terminal = self.terminal_data(market, plan.as_ref(), trading.as_ref(), &players, now).unwrap_or_default();
+        // The stock for the next weekly reset, when there is one.
+        let reset = self.reset_stock(market, now).ok().filter(|r| !r.lines.is_empty()).map(|r| ResetBlock {
+            when: r.when_short,
+            head: r.headline,
+            note: r.not_added,
+            risk: r.risk_text,
+            context: r.context,
+            lines: r
+                .lines
+                .into_iter()
+                .map(|l| ResetRow { item_id: l.item_id, spell_id: l.spell_id, name: l.name, make: l.to_make, held: l.held + l.listed, lots: l.lots, why: l.why, risk: l.risk_text })
+                .collect(),
+        });
         let db = self.db();
         let Some((snapshot, book)) = book_for(&db, &settings, market)? else {
             return Ok(AddonPayload { market: market.id(), generated: now, basis, language: settings.language.clone(), routes, notices, events, terminal, ..Default::default() });
@@ -998,6 +1069,7 @@ impl Engine {
             sell: Vec::new(),
             sessions: 1,
             hours: Vec::new(),
+            reset,
         };
         drop(db);
         let default_character = character.map(|c| c.id.clone());
@@ -1427,6 +1499,14 @@ mod tests {
             sell: vec![SellLine { item_id: 2, hours: 24, p_tenths: 8, hours_p50: Some(11.04), lot: 20, undercut_hours: None, speed: "within_day".into(), p_prior: None }],
             sessions: 3,
             hours: vec![8, 13, 21],
+            reset: Some(ResetBlock {
+                when: "mer 16 dic, 04:00 UTC".into(),
+                head: "Per il reset di mercoledì 16 dicembre (04:00 UTC): circa 120 g (tra 80 e 160)".into(),
+                note: "Non si somma al numero di oggi.".into(),
+                risk: "Base di prima dei raid non più nello storico.".into(),
+                context: None,
+                lines: vec![ResetRow { item_id: 900_004, spell_id: 990_001, name: "Elixir \"x\"".into(), make: 40, held: 15, lots: 7, why: "Why\n]]".into(), risk: "R".into() }],
+            }),
         };
         let text = render(&payload);
         let vars = capital_savedvars::lua::parse_file(&text).unwrap();
@@ -1501,6 +1581,17 @@ mod tests {
         assert!(stone.get("cd").is_some());
         let bare = recipes.get_index(13518).unwrap().as_table().unwrap();
         assert!(bare.get("p").is_none() && bare.get("k").is_none() && bare.get("d").is_none() && bare.get("w").is_none() && bare.get("cd").is_none() && bare.get("c").is_none(), "what is unknown is left out");
+        // The stock for the reset: its head line and a row per product.
+        let reset = t.get("reset").unwrap().as_table().unwrap();
+        assert_eq!(reset.get("when").and_then(|v| v.as_str()), Some("mer 16 dic, 04:00 UTC"));
+        assert!(reset.get("head").and_then(|v| v.as_str()).is_some_and(|h| h.starts_with("Per il reset di ")) && reset.get("ctx").is_none());
+        let row = reset.get("lines").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
+        assert_eq!((row.get("i").unwrap().as_i64(), row.get("spell").unwrap().as_i64(), row.get("n").unwrap().as_i64(), row.get("h").unwrap().as_i64(), row.get("lots").unwrap().as_i64()), (Some(900_004), Some(990_001), Some(40), Some(15), Some(7)));
+        assert_eq!((row.get("name").unwrap().as_str(), row.get("why").unwrap().as_str()), (Some("Elixir \"x\""), Some("Why\n]]")));
+        // Nothing to prepare: no block at all.
+        let mut empty = payload.clone();
+        empty.reset.as_mut().unwrap().lines.clear();
+        assert!(!render(&empty).contains("reset = "));
         let routes = t.get("routes").unwrap().as_table().unwrap();
         let r = routes.get_index(1).unwrap().as_table().unwrap();
         assert_eq!(r.get("zone").unwrap().as_str(), Some("Elwynn \"Forest\""));

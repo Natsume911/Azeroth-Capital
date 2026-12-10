@@ -67,6 +67,16 @@ for guid, lists in pairs(d.chars) do
 		paths = (paths or 0) + 1
 	end
 end
+-- The stock for the next weekly reset: a head line, and a row per product
+-- with what to make, what is held, the lots and the reasons.
+local reset = d.reset
+assert(type(reset) == "table", "the demo's stock for the reset must be in the file")
+assert(type(reset.when) == "string" and type(reset.head) == "string" and type(reset.note) == "string" and type(reset.risk) == "string", "the stock's head")
+assert(type(reset.lines) == "table" and #reset.lines > 0, "the stock's rows")
+for _, l in ipairs(reset.lines) do
+	assert(type(l.i) == "number" and type(l.spell) == "number" and l.n >= 0 and l.h >= 0 and l.lots >= 1 and l.lots <= 7, "a row of the stock")
+	assert(type(l.name) == "string" and type(l.why) == "string" and l.why ~= "" and type(l.risk) == "string", "a row's name and reasons")
+end
 for _, r in ipairs(d.routes) do
 	assert(type(r.zone) == "string" and type(r.points) == "table", "route")
 	for _, p in ipairs(r.points) do assert(p[1] >= 0 and p[1] <= 100 and p[2] >= 0 and p[2] <= 100, "coordinates") end

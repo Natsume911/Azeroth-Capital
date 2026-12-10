@@ -163,6 +163,8 @@ pub fn class_names(class: Option<i64>, sub: Option<i64>) -> (Option<&'static str
         (Some(2), Some(sub)) => (Some("Weapon"), weapon_subclass(sub)),
         (Some(2), _) => (Some("Weapon"), None),
         (Some(0), _) => (Some("Consumable"), None),
+        // Arrows and bullets, as the official item API names the class.
+        (Some(6), _) => (Some("Projectile"), None),
         (Some(7), _) => (Some("Tradeskill"), None),
         (Some(9), _) => (Some("Recipe"), None),
         _ => (None, None),
@@ -281,6 +283,14 @@ mod tests {
         assert_eq!(Binding::parse("ON_ACQUIRE"), Some(Binding::OnPickup));
         assert!(!Binding::OnPickup.tradeable());
         assert!(Binding::OnEquip.tradeable());
+    }
+
+    #[test]
+    fn item_classes_are_named_as_the_official_api_names_them() {
+        assert_eq!(class_names(Some(0), None), (Some("Consumable"), None));
+        assert_eq!(class_names(Some(6), Some(2)), (Some("Projectile"), None), "arrows");
+        assert_eq!(class_names(Some(4), Some(2)), (Some("Armor"), Some("Leather")));
+        assert_eq!(class_names(Some(12), None), (None, None));
     }
 
     #[test]

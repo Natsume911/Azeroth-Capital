@@ -490,9 +490,10 @@ pub fn carry(houses: &[DailyHouse], items: &[ItemInfo], spec: &DecisionSpec) -> 
 /// Every price error of a house's history, for the price bands
 /// ([`crate::calibration::PriceBands`]): on each decision day (a week of
 /// prices before it), each item with a usual price or not, `ln(market
-/// value h days later / expected sale price)` at 1 and 3 days.
+/// value h days later / expected sale price)` at 1, 3 and 7 days (the
+/// week's horizon is tested on its own).
 pub fn price_errors(house: &DailyHouse, warmup: usize) -> Vec<crate::calibration::PriceError> {
-    use crate::calibration::{rel_class, tier, PriceError, BAND_HORIZONS, DEAR};
+    use crate::calibration::{rel_class, tier, PriceError, DEAR, MEASURED_HORIZONS};
     let n = house.days.len();
     let mut out = Vec::new();
     for t in warmup..n {
@@ -501,7 +502,7 @@ pub fn price_errors(house: &DailyHouse, warmup: usize) -> Vec<crate::calibration
             let Some((today, _)) = house.price(*item, t) else { continue };
             let u = usual.get(item).copied();
             let class = (tier(house.sold_per_day.get(item).copied()), rel_class(today, u));
-            for h in BAND_HORIZONS {
+            for h in MEASURED_HORIZONS {
                 let Some((actual, _)) = house.price(*item, t + h as usize) else { continue };
                 let sale = crate::pricing::expected_sale(today, u, f64::from(h)).max(1);
                 out.push(PriceError { t, h, tier: class.0, rel: class.1, dear: u.is_some_and(|u| today as f64 >= u as f64 * DEAR), r: (actual as f64 / sale as f64).ln() });
@@ -1195,7 +1196,8 @@ mod tests {
         let potion: Vec<Copper> = (0..20).map(|d| if d >= 8 { 880 } else { 600 }).collect();
         let h = house(300, &potion);
         let errors = price_errors(&h, 6);
-        assert!(errors.iter().all(|e| e.t >= 6 && (e.h == 1 || e.h == 3)));
+        assert!(errors.iter().all(|e| e.t >= 6 && [1, 3, 7].contains(&e.h)));
+        assert!(errors.iter().any(|e| e.h == 7) && errors.iter().filter(|e| e.h == 7).all(|e| e.t + 7 < 20), "a week ahead, within the history");
         assert!(errors.iter().filter(|e| e.t + e.h as usize <= 7).all(|e| e.r.abs() < 1e-9), "a flat price is no error");
         assert!(errors.iter().any(|e| e.r > 0.3), "the jump is");
         let (picks, pairs) = craft_picks(&h, &[], &[recipe(10, 2, &[(1, 2)])], &[1_000_000], 6);

@@ -45,6 +45,7 @@ pub mod stats;
 pub mod track;
 pub mod trading;
 pub mod velocity;
+pub mod weekly;
 
 pub use money::Copper;
 

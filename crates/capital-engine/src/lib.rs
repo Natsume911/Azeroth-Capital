@@ -45,6 +45,7 @@ mod own_auctions;
 pub mod paper;
 pub mod recipe_offers;
 mod refresh;
+pub mod reset_stock;
 mod settings;
 pub mod sheet;
 pub mod stock;
@@ -75,6 +76,7 @@ pub use lives::{AwayAuction, LifePrediction, LivesState};
 pub use leveling::{LevelingBuy, LevelingReagent, LevelingStep, LevelingView, Place};
 pub use own_auctions::OwnAuctionView;
 pub use refresh::{RefreshOutcome, RefreshReport};
+pub use reset_stock::{LastTimePath, PathPoint, ResetDay, ResetLine, ResetStock, RhythmInfo};
 pub use settings::{Settings, SourcePreference};
 /// The simple choices of the settings, as the front-ends offer them.
 pub mod settings_choices {

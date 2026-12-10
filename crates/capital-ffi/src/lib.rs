@@ -731,6 +731,22 @@ impl AzerothEngine {
         Ok(self.inner.today(&market_key(&market)?, character_id.as_deref(), now())?.into())
     }
 
+    /// The stock for the next weekly reset of the market's region (the
+    /// raid week): what to have ready, how many, how to post it, what it
+    /// should bring and what is at risk if prices fall back to before the
+    /// raids' run-up. Not added to today's plan.
+    pub fn reset_stock(&self, market: MarketId) -> Result<ResetStockInfo> {
+        Ok(self.inner.reset_stock(&market_key(&market)?, now())?.into())
+    }
+
+    /// The "like last time" path of an item's price chart: what the
+    /// previous event of the same kind did, applied to today's price, while
+    /// an event is under way or within two weeks. `None` when any piece is
+    /// missing.
+    pub fn last_time_path(&self, market: MarketId, item_id: u32) -> Result<Option<LastTimePathInfo>> {
+        Ok(self.inner.last_time_path(&market_key(&market)?, item_id, now())?.map(Into::into))
+    }
+
     /// The tables the ranges of a market are drawn from, as last measured.
     pub fn calibration(&self, market: MarketId) -> Result<CalibrationInfo> {
         let key = market_key(&market)?;
@@ -1022,6 +1038,13 @@ mod tests {
             e.market_table(MarketId { region: "xx".into(), ruleset: "normal".into(), house: "horde".into() }, "".into(), "name".into(), 5, String::new(), false),
             Err(CapitalError::Invalid { .. })
         ));
+        // The stock for the reset, and the "like last time" path of a
+        // demo consumable (the demo keeps a previous raid's study).
+        let stock = e.reset_stock(m.clone()).unwrap();
+        assert!(!stock.lines.is_empty() && !stock.headline.is_empty() && !stock.rhythm.state.is_empty());
+        if let Some(path) = e.last_time_path(m.clone(), 900_004).unwrap() {
+            assert!(path.points.len() >= 2 && !path.label.is_empty());
+        }
         assert_eq!(format_money(123_456), "12g 34s 56c");
         assert_eq!(parse_money("1,5g".into()), Some(15_000));
         let _ = std::fs::remove_dir_all(dir);

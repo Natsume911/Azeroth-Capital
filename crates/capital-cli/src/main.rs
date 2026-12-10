@@ -253,6 +253,11 @@ enum Command {
         #[arg(long)]
         character: Option<String>,
     },
+    /// The stock for the next weekly reset (the raid week): what to have
+    /// ready, how many, how to post it, what it should bring and what is at
+    /// risk if prices fall back to before the raids' run-up; with the
+    /// figures of the weekly rhythm's gate. Not added to today's number.
+    ResetStock,
     /// The lives of this house's auctions from the hourly Battle.net
     /// scans: what is kept and how much room it takes, whether your own
     /// auctions are found in the scans by id or by price, and whether the
@@ -680,7 +685,7 @@ fn print_calibration(r: &capital_engine::calibrate::CalibrationReport) {
     println!("Fitted on the first half of the decision days, scored on the second; 95 % intervals resample the test days. Gate: {:.0} to {:.0} % overall and on the dear rows (today >= 1.25x usual).", PRICE_COVER.0 * 100.0, PRICE_COVER.1 * 100.0);
     for t in &p.test {
         println!(
-            "  {} day{}: {:>7} cases, inside {} {}, below P10 {} | dear {:>6} cases, inside {} {}, below {} | width x{:.2}, dear x{:.2}",
+            "  {} day{}: {:>7} cases, inside {} {}, below P10 {} | dear {:>6} cases, inside {} {}, below {} | width x{:.2}, dear x{:.2}{}",
             t.h,
             if t.h == 1 { " " } else { "s" },
             t.cases,
@@ -692,7 +697,8 @@ fn print_calibration(r: &capital_engine::calibrate::CalibrationReport) {
             ci(t.dear_ci),
             pct(t.dear_below),
             t.width,
-            t.dear_width
+            t.dear_width,
+            if t.h == capital_core::calibration::WEEK_HORIZON { " (a week ahead: its own gate)" } else { "" }
         );
     }
     let weak: Vec<_> = p.class_test.iter().filter(|(_, n, _)| *n > CLASS_FLOOR_CASES).take(4).collect();
@@ -702,7 +708,16 @@ fn print_calibration(r: &capital_engine::calibrate::CalibrationReport) {
     }
     let failed = p.class_test.iter().filter(|(_, n, c)| *n > CLASS_FLOOR_CASES && *c < CLASS_FLOOR).count();
     println!("  Classes under {:.0} % with over {CLASS_FLOOR_CASES} cases: {failed} (\"cannot be estimated\"). Share of an error common to a day: {:.1} %.", CLASS_FLOOR * 100.0, p.rho * 100.0);
-    println!("  Price bands: {}.", if p.ships { "pass: ranges shown" } else { "do not pass: no range (\"first estimate\")" });
+    println!("  Price bands at 1 and 3 days: {}.", if p.ships { "pass: ranges shown" } else { "do not pass: no range (\"first estimate\")" });
+    println!(
+        "  Price band a week ahead (its own gate, the same test; only the stock for the reset uses it): {}.",
+        match (p.week_state(), p.week_test()) {
+            ("passed", _) => "passes: the stock for the reset shows its ranges".to_string(),
+            ("failed", _) => "does not pass its coverage test: the stock for the reset has no range".to_string(),
+            (_, Some(t)) => format!("not measured: {} cases tested, {} needed; the stock for the reset has no range", t.cases, capital_core::calibration::MIN_TABLE),
+            _ => "not measured: the stock for the reset has no range".to_string(),
+        }
+    );
     println!();
     println!("Profit bands of the crafts (ln(price fetched the day after / price counted) of the plan's own picks, rule in use, 300 g and 5 000 g a day).");
     println!("Each day's picks get the bands of the picks before (4 days and 60 picks at least). Gate: {:.0} to {:.0} % inside on {MIN_PICKS} picks or more.", PICK_COVER.0 * 100.0, PICK_COVER.1 * 100.0);
@@ -814,6 +829,71 @@ fn print_today(p: &capital_engine::TodayPlan) {
     for l in &p.left_out {
         println!("  left out: {} — {}", l.name, l.why);
     }
+}
+
+fn print_reset_stock(s: &capital_engine::ResetStock) {
+    let gold = |c: i64| format_money(c);
+    let o = &s.outcome;
+    let odds = |n: u8| match n {
+        0 => "less than once in 10".to_string(),
+        1 => "1 time in 10".to_string(),
+        10.. => "more than 9 times in 10".to_string(),
+        n => format!("{n} times in 10"),
+    };
+    println!("{} · {}{}", s.headline, s.evidence_text, o.loss_tenths().filter(|_| o.p50.is_some()).map(|n| format!(" · loses {}", odds(n))).unwrap_or_default());
+    println!("  {}", s.not_added);
+    println!("  price band a week ahead: {}", s.week_band.replace('_', " "));
+    println!("  the raid week: {}", s.days.iter().map(|d| format!("day {} {} {}", d.day, d.weekday, show_day(d.starts_at))).collect::<Vec<_>>().join(", "));
+    println!("  materials {} of {} to spend", gold(s.gold), gold(s.cash));
+    for l in &s.lines {
+        let band = match (l.outcome.p10, l.outcome.p50, l.outcome.p90) {
+            (Some(lo), Some(mid), Some(hi)) => format!("{} ({} to {})", gold(mid), gold(lo), gold(hi)),
+            _ => format!("{} ({})", gold(l.outcome.mean), l.outcome.evidence.as_str().replace('_', " ")),
+        };
+        println!(
+            "  {:<5} {:<34} target {:>4} · held {:>4} (on auction {}) · make {:>4} (in today's plan {}, left {}) · {} lots of {} · {} h · {}",
+            l.kind,
+            l.name,
+            l.target,
+            l.held,
+            l.listed,
+            l.to_make,
+            l.in_today,
+            l.left,
+            l.lots,
+            l.lot_size,
+            l.duration.map(|h| h.to_string()).unwrap_or_else(|| "-".into()),
+            band
+        );
+        println!("        {}", l.why);
+        let price = |p: Option<i64>| p.map(gold).unwrap_or_else(|| "-".into());
+        println!("        expected {} · before the run-up {} · {}", price(l.expected_price), price(l.base_price), if l.risk_text.is_empty() { "no raid run-up yet" } else { l.risk_text.as_str() });
+    }
+    if !s.risk_text.is_empty() {
+        println!("Fall-back risk: {}", s.risk_text);
+    }
+    if let Some(c) = &s.context {
+        println!("Since the raids opened: {c}");
+    }
+    let r = &s.rhythm;
+    let pct = |v: Option<f64>| v.map(|x| format!("{x:+.2} %")).unwrap_or_else(|| "-".into());
+    println!(
+        "Weekly rhythm gate: {} · {} item-weeks over {} weeks tested (needs {} over {}) · mean gain {} (needs +{:.0} %), 80 % lower bound {} (needs above 0, bootstrap by whole weeks) · {} complete weeks of {} items, {} after the raids opened · shrink toward the group: k = {} weeks (a convention){}",
+        r.state,
+        r.cases,
+        r.tested_weeks,
+        r.min_cases,
+        r.min_weeks,
+        pct(r.gain_pct),
+        r.min_gain_pct,
+        pct(r.low_pct),
+        r.weeks_used,
+        r.items,
+        r.after_raid,
+        r.shrink_weeks,
+        r.measured_at.map(|t| format!(" · measured {}", show_day(t))).unwrap_or_default()
+    );
+    println!("  {}", r.text);
 }
 
 fn print_track(r: &capital_engine::TrackRecord) {
@@ -1685,6 +1765,10 @@ fn run(cli: Cli) -> Result<(), String> {
         Command::Today { character } => {
             let p = engine.today(&market, character.as_deref(), t).map_err(e)?;
             print_today(&p);
+        }
+        Command::ResetStock => {
+            let s = engine.reset_stock(&market, t).map_err(e)?;
+            print_reset_stock(&s);
         }
         Command::Maintenance => {
             println!("Removed {} rows.", engine.maintenance(t).map_err(e)?);
