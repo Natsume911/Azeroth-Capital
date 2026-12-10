@@ -385,16 +385,65 @@ pub struct GoldGoal {
     pub days_left: f64,
     /// What a day it takes to get there by the deadline.
     pub needed_per_day: Option<Copper>,
-    /// The measured pace: gold gained a day over `pace_days` (None with
-    /// less than a day of history).
+    /// The measured pace: the median of the day-by-day changes of the gold
+    /// over `pace_days` (None with less than a day of history). The median,
+    /// not the first and last day: one large purchase (a mount, a piece of
+    /// gear) is one day among seven, not a week's pace.
     pub pace_per_day: Option<Copper>,
     pub pace_days: f64,
     /// When the goal is reached at that pace (None when gold is not rising).
     pub eta: Option<Timestamp>,
+    /// The range of the pace: the lower and upper quartile of the day-by-day
+    /// changes (three days of history at least).
+    #[serde(default)]
+    pub pace_low: Option<Copper>,
+    #[serde(default)]
+    pub pace_high: Option<Copper>,
+    /// When the goal is reached at the upper and at the lower pace: the
+    /// date as a range (None where that pace is not rising).
+    #[serde(default)]
+    pub eta_early: Option<Timestamp>,
+    #[serde(default)]
+    pub eta_late: Option<Timestamp>,
+    /// Gold spent on days that fell far below the usual day (a purchase out
+    /// of the ordinary), counted beyond the usual day's change and kept out
+    /// of the pace.
+    #[serde(default)]
+    pub one_off_spending: Copper,
 }
 
 /// Days of gold history the pace is measured over.
 pub const GOAL_PACE_DAYS: i64 = 7;
+
+/// The pace of a gold history `(time, gold)`, oldest first, up to `now`: the
+/// changes over each whole day counted back from `now`, their median, lower
+/// and upper quartile, and what the days far below the usual one spent
+/// beyond it.
+fn gold_pace(points: &[(Timestamp, Copper)], now: Timestamp) -> Option<(Copper, Option<(Copper, Copper)>, Copper)> {
+    let first = points.first()?.0;
+    let at = |t: Timestamp| points.iter().rev().find(|(p, _)| *p <= t).map(|(_, g)| *g);
+    let mut changes: Vec<f64> = Vec::new();
+    let mut end = now;
+    while end - 86_400 >= first {
+        if let (Some(b), Some(a)) = (at(end), at(end - 86_400)) {
+            changes.push((b - a) as f64);
+        }
+        end -= 86_400;
+    }
+    if changes.is_empty() {
+        return None;
+    }
+    changes.sort_by(|a, b| a.total_cmp(b));
+    let q = |p: f64| changes[((p * (changes.len() - 1) as f64).round() as usize).min(changes.len() - 1)];
+    let median = if changes.len() % 2 == 1 { changes[changes.len() / 2] } else { (changes[changes.len() / 2 - 1] + changes[changes.len() / 2]) / 2.0 };
+    let mut dev: Vec<f64> = changes.iter().map(|c| (c - median).abs()).collect();
+    dev.sort_by(|a, b| a.total_cmp(b));
+    let mad = 1.4826 * dev[dev.len() / 2];
+    let far = (3.0 * mad).max(median.abs());
+    let one_off: f64 = changes.iter().filter(|c| **c < 0.0 && **c < median - far).map(|c| median - c).sum();
+    let range = (changes.len() >= 3).then(|| (q(0.25).round() as Copper, q(0.75).round() as Copper));
+    Some((median.round() as Copper, range, one_off.round() as Copper))
+}
 
 impl Engine {
     pub fn gold_goal(&self, goal: Copper, deadline: Timestamp, now: Timestamp) -> Result<GoldGoal> {
@@ -403,18 +452,68 @@ impl Engine {
         let remaining = (goal - current).max(0);
         let days_left = ((deadline - now) as f64 / 86_400.0).max(0.0);
         let needed_per_day = (remaining > 0 && days_left > 0.0).then(|| (remaining as f64 / days_left).ceil() as Copper);
-        let (pace_per_day, pace_days) = match (points.first(), points.last()) {
-            (Some(a), Some(b)) if b.0 - a.0 >= 86_400 => {
-                let days = (b.0 - a.0) as f64 / 86_400.0;
-                (Some(((b.1 - a.1) as f64 / days).round() as Copper), days)
-            }
-            _ => (None, 0.0),
+        let pace_days = match (points.first(), points.last()) {
+            (Some(a), Some(b)) if b.0 - a.0 >= 86_400 => (b.0 - a.0) as f64 / 86_400.0,
+            _ => 0.0,
         };
-        let eta = match pace_per_day {
+        let pace = if pace_days >= 1.0 { gold_pace(&points, now) } else { None };
+        let eta_at = |p: Option<Copper>| match p {
             _ if remaining == 0 => Some(now),
             Some(p) if p > 0 => Some(now + (remaining as f64 / p as f64 * 86_400.0).ceil() as Timestamp),
             _ => None,
         };
-        Ok(GoldGoal { current, goal, deadline, remaining, days_left, needed_per_day, pace_per_day, pace_days, eta })
+        let pace_per_day = pace.map(|p| p.0);
+        let (pace_low, pace_high) = (pace.and_then(|p| p.1).map(|r| r.0), pace.and_then(|p| p.1).map(|r| r.1));
+        Ok(GoldGoal {
+            current,
+            goal,
+            deadline,
+            remaining,
+            days_left,
+            needed_per_day,
+            pace_per_day,
+            pace_days,
+            eta: eta_at(pace_per_day),
+            pace_low,
+            pace_high,
+            eta_early: eta_at(pace_high),
+            eta_late: eta_at(pace_low),
+            one_off_spending: pace.map(|p| p.2).unwrap_or(0),
+        })
+    }
+}
+
+#[cfg(test)]
+mod pace_tests {
+    use super::*;
+
+    #[test]
+    fn one_large_purchase_does_not_set_the_pace() {
+        // A week earning 100g a day, and a 2 000g mount on the fourth day:
+        // first and last day say 1 300g lost in a week; the days say 100g a
+        // day, with 2 000g spent beyond a usual day.
+        let now = 1_796_400_000;
+        let g = 10_000;
+        let mut gold = 5_000 * g;
+        let mut points = vec![(now - 7 * 86_400, gold)];
+        for d in (0..7).rev() {
+            gold += 100 * g;
+            if d == 3 {
+                gold -= 2_000 * g;
+            }
+            points.push((now - d * 86_400, gold));
+        }
+        let (pace, range, one_off) = gold_pace(&points, now).unwrap();
+        assert_eq!(pace, 100 * g);
+        assert_eq!(range, Some((100 * g, 100 * g)));
+        assert_eq!(one_off, 2_000 * g);
+        // Uneven days give a range around the median.
+        let uneven: Vec<(Timestamp, Copper)> = (0..=6).map(|d| (now - (6 - d) * 86_400, [0, 50, 120, 200, 260, 400, 450][d as usize] * g)).collect();
+        let (pace, range, one_off) = gold_pace(&uneven, now).unwrap();
+        assert_eq!(pace, 65 * g);
+        assert_eq!(range, Some((50 * g, 80 * g)));
+        assert_eq!(one_off, 0);
+        // Less than a day: no pace.
+        assert!(gold_pace(&[(now - 3_600, g)], now).is_none());
     }
 }

@@ -98,6 +98,27 @@ pub(crate) fn skipped_key(market: &MarketKey) -> String {
     format!("scan.skipped:{}", market.id())
 }
 
+/// Setting: the listings of every house of a region (`/houses`), as JSON.
+fn house_sizes_key(region: capital_core::market::Region) -> String {
+    format!("houses.listings:{}", region.as_str())
+}
+
+/// How large this faction house is against the region's average faction
+/// house, by listings, when the sizes were downloaded: the factor the
+/// source's sales a day (the region's average for a house) are scaled by
+/// here, until the house's own sales are measured. Big houses sell more
+/// than the average (on the busiest about 1.8 times), Roleplay ones far
+/// less (down to a fifth): that sales follow listings is an assumption, the
+/// best the data allows. `None` for Blackwater, which is scaled to its
+/// supply item by item where houses are compared.
+pub(crate) fn house_factor(db: &capital_store::Store, settings: &crate::Settings, market: &MarketKey) -> Result<Option<f64>> {
+    let Some(sizes) = db.setting(&house_sizes_key(market.region))?.and_then(|v| serde_json::from_str::<Vec<capital_sources::umbral::HouseSize>>(&v).ok()) else {
+        return Ok(None);
+    };
+    let Some(id) = settings.house_map.get(&market.ruleset).map(|r| r.house_id(market.house)) else { return Ok(None) };
+    Ok(capital_sources::umbral::house_factor(&sizes, id))
+}
+
 /// Sales per day from our own scans of this house, combined with the
 /// source's estimate (TradeSkillMaster's regional figure, through Umbral)
 /// item by item: the estimate counts as `PRIOR_DAYS` days of observation,
@@ -255,6 +276,13 @@ impl Engine {
                 }
             }
             if fetched.raw.is_none() {
+                // The source's figure is the region's average for a house:
+                // sized to this house before it meets our own scans.
+                if let Some(factor) = house_factor(&db, &settings, market)? {
+                    for q in snapshot.quotes.iter_mut().filter(|q| q.is_base()) {
+                        q.sold_per_day = q.sold_per_day.map(|s| s * factor);
+                    }
+                }
                 blend_own_sales(&db, market, &mut snapshot.quotes, now)?;
             }
             if !fetched.suffixes.is_empty() {
@@ -498,6 +526,33 @@ impl Engine {
         let mut db = self.db();
         let n = db.import_history(market, SourceKind::Umbral, &rows)?;
         db.put_fetch_log("umbral", &key, &FetchLog { last_attempt: Some(now), last_success: Some(now), ..Default::default() })?;
+        drop(db);
+        // The sizes of the region's houses, with the same daily download;
+        // without them the region's average stands as it is.
+        let _ = self.refresh_house_sizes(market.region, now, force);
         Ok(n as u32)
+    }
+
+    /// Downloads how many listings each house of `region` holds (at most
+    /// once a day): what sizes the source's sales a day to a house.
+    pub fn refresh_house_sizes(&self, region: capital_core::market::Region, now: Timestamp, force: bool) -> Result<usize> {
+        let key = house_sizes_key(region);
+        let log = self.db().fetch_log("umbral", &key)?;
+        let wait = if log.last_error.is_some() { FAILURE_BACKOFF } else { DAILY };
+        if !force && log.last_attempt.is_some_and(|t| now - t < wait) {
+            return Ok(0);
+        }
+        match Umbral::new(self.http.as_ref()).fetch_house_sizes(region) {
+            Ok(sizes) => {
+                let db = self.db();
+                db.set_setting(&key, &serde_json::to_string(&sizes).unwrap_or_default())?;
+                db.put_fetch_log("umbral", &key, &FetchLog { last_attempt: Some(now), last_success: Some(now), ..Default::default() })?;
+                Ok(sizes.len())
+            }
+            Err(e) => {
+                self.db().put_fetch_log("umbral", &key, &FetchLog { last_attempt: Some(now), last_error: Some(e.to_string()), ..log })?;
+                Err(e.into())
+            }
+        }
     }
 }

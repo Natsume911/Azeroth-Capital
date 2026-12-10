@@ -12,7 +12,9 @@ use crate::leveling::profession_slug;
 use crate::settings::Settings;
 use crate::{Engine, Result};
 
-/// The part of a product's sales one seller can count on.
+/// The part of a product's sales one seller can count on, when not set: the
+/// addon's tooltip on a recipe item uses it (`RecipeItems.lua`); the app's
+/// page uses the market share of the settings, as the plan does.
 pub const SHARE: f64 = 0.10;
 /// Sold a day below which a product hardly sells.
 pub const THIN: f64 = 0.2;
@@ -22,11 +24,18 @@ pub const THIN: f64 = 0.2;
 /// `slow`, `bad`, `unknown`). The addon's tooltip on a recipe item uses the
 /// same rule (`R.Payback`, checked against `fixtures/parity.lua`).
 pub fn payback(price: Option<i64>, profit: Option<i64>, sold: Option<f64>, cooldown: bool) -> (Option<u32>, Option<f64>, &'static str) {
+    payback_at(SHARE, price, profit, sold, cooldown)
+}
+
+/// [`payback`] selling `share` of the product's sales (the user's market
+/// share, as the plan counts it) instead of a fixed tenth.
+pub fn payback_at(share: f64, price: Option<i64>, profit: Option<i64>, sold: Option<f64>, cooldown: bool) -> (Option<u32>, Option<f64>, &'static str) {
+    let share = if share.is_finite() && share > 0.0 { share.min(1.0) } else { SHARE };
     let crafts = match (price, profit) {
         (Some(price), Some(p)) if p > 0 => Some(((price as f64) / p as f64).ceil() as u32),
         _ => None,
     };
-    let per_day = if cooldown { 0.0 } else { sold.unwrap_or(0.0) * SHARE };
+    let per_day = if cooldown { 0.0 } else { sold.unwrap_or(0.0) * share };
     let days = crafts.filter(|_| per_day > 0.0).map(|c| c as f64 / per_day);
     let level = match profit {
         None => "unknown",
@@ -117,7 +126,7 @@ impl Engine {
                 let sold = eval.as_ref().and_then(|e| e.sold_per_day).or_else(|| book.quote(r.product_id).and_then(|q| q.sold_per_day));
                 let cooldown = r.cooldown_secs.is_some();
                 let price = q.min_buyout;
-                let (crafts, days, level) = payback(Some(price), profit, sold, cooldown);
+                let (crafts, days, level) = payback_at(settings.market_share, Some(price), profit, sold, cooldown);
                 let head = format!("{} {} {}", tr(&settings, "Si ripaga in", "It pays for itself in"), crafts.unwrap_or(0), tr(&settings, "craft", "crafts"));
                 let (verdict, reason) = if learners.is_empty() && !known_by.is_empty() && later.is_empty() {
                     ("known", tr(&settings, "La conoscete già.", "You already know it."))

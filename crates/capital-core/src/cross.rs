@@ -51,6 +51,10 @@ pub const CHEAP_SHARE: f64 = 0.15;
 pub const BUY_SIZES: [u64; 4] = [1, 10, 50, 200];
 /// A destination price this many times its own month's median is a spike.
 pub const SPIKE: f64 = 2.0;
+/// A destination price this many times the region's average price paid is
+/// an ask, not the market (on real data 5 to 23 % of the items, by sales a
+/// day, stood there; the gap below it is the feed's lag in a rising week).
+pub const ABOVE_SALES: f64 = 3.0;
 /// Prices older than this are compared, never acted on: a trade that rests
 /// on them is speculative and stays out of the plan of your gold, since the
 /// book has had hours to move (an hourly feed is at most an hour or two old).
@@ -68,7 +72,8 @@ const OUTLIER_FACTOR: f64 = 4.0;
 pub enum SalesSource {
     /// Seen selling at this very house (scans of its listings compared).
     Measured,
-    /// The region's average for a house, from the price source.
+    /// The region's average for a house, from the price source (sized to
+    /// this house by its listings when the sizes of the houses are known).
     Regional,
     /// That average scaled to this house's share of the supply: an estimate.
     Scaled,
@@ -210,7 +215,7 @@ pub struct HouseItem {
     pub spread: f64,
     /// What a unit sold here nets after the house's cut.
     pub net_unit: Copper,
-    /// Days for the player's share of the sales to take one unit.
+    /// Days to sell one unit here ([`crate::liquidity::days_to_sell`]).
     pub days_to_sell: Option<f64>,
     /// What buying 1, 10, 50, 200 units costs (missing: not that many).
     pub buy_costs: Vec<(u64, Copper)>,
@@ -223,6 +228,11 @@ pub struct HouseItem {
     /// Today's market value over the median of the house's own history
     /// (with a week of it at least): 4.0 is a price four times its usual.
     pub against_history: Option<f64>,
+    /// Today's market value over the average price paid for the item in
+    /// the region lately, when the feed says it: an ask three times what
+    /// buyers paid is what one seller hopes, not the market.
+    #[serde(default)]
+    pub against_sales: Option<f64>,
 }
 
 /// An item across the houses.
@@ -389,7 +399,7 @@ pub struct SaleAt {
     pub cut: Copper,
     pub deposit: Copper,
     pub deposit_loss: Copper,
-    /// Days for the player's share of the sales to take the lot.
+    /// Days to sell the lot here ([`crate::liquidity::days_to_sell`]).
     pub days_to_sell: Option<f64>,
     pub sales: SalesSource,
     pub liquidity: u8,
@@ -617,7 +627,6 @@ impl<'a> Markets<'a> {
         let vol = volatility(history);
         let exact_depth = !q.depth.is_empty();
         let net_unit = h.book.net_sell_price(item).unwrap_or(0);
-        let mine = sold.map(|s| s * self.params.share).filter(|s| *s > 0.0);
         Some(HouseItem {
             house: h.house,
             age_secs: h.age_secs,
@@ -636,13 +645,14 @@ impl<'a> Markets<'a> {
             change_30d: change(history, 30).or_else(|| (history.len() >= 20).then(|| change(history, history.len() - 1)).flatten()),
             spread: if q.market_value > 0 { 1.0 - q.min_buyout as f64 / q.market_value as f64 } else { 0.0 },
             net_unit,
-            days_to_sell: mine.map(|m| 1.0 / m),
+            days_to_sell: crate::liquidity::days_to_sell(1, sold, q.quantity, self.params.share),
             buy_costs: BUY_SIZES.iter().filter_map(|n| self.buy_cost(h.house, item, *n).map(|(c, _)| (*n, c))).collect(),
             exact_depth,
             liquidity: liquidity_score(sold, self.ranks.get(&(h.house, item)).copied(), q.quantity, q.auctions, vol, history.len()),
             confidence: confidence_score(h.age_secs, sales, h.observed_hours, history.len(), q.auctions, outlier, exact_depth),
             outlier,
             against_history: (history.len() >= 7).then(|| median_c(history)).flatten().filter(|m| *m > 0).map(|m| q.market_value as f64 / m as f64),
+            against_sales: q.avg_sale.filter(|p| *p > 0).map(|p| q.market_value as f64 / p as f64),
         })
     }
 
@@ -711,7 +721,7 @@ impl<'a> Markets<'a> {
         let deposit_loss = (net_revenue - f.total_cost - f.total_profit).max(0);
         let capital = f.total_cost + deposit;
         let roi = f.total_profit as f64 / capital.max(1) as f64;
-        let days_to_sell = f.quantity as f64 / (sold * self.params.share);
+        let days_to_sell = crate::liquidity::days_to_sell(f.quantity, Some(sold), it.quantity, self.params.share)?;
         let (reasons, raw) = self.score(f.total_profit as f64 / f.total_cost as f64, roi, days_to_sell, &it, it.confidence);
         let stale = it.age_secs > EXECUTABLE_AGE_SECS;
         let class = if stale || it.confidence < 50 || it.outlier || it.sales == SalesSource::Scaled {
@@ -776,9 +786,11 @@ impl<'a> Markets<'a> {
             _ => Access::WithAlt,
         };
         // The listing price: just under the cheapest, never over the market
-        // value; and never over the item's own history when today's price
-        // stands far from it.
-        let mut sell_unit = to.book.sell_price(item)?;
+        // value, drawn toward the usual price over the days the goods take to
+        // sell (a price above its week is the one that falls back, and a
+        // trade picked for the dearest destination picks those); and never
+        // over the item's own history when today's price stands far from it.
+        let mut sell_unit = to.book.sell_price_within(item, self.params.horizon_days)?;
         if dest.outlier {
             sell_unit = sell_unit.min(dest.history_median.or_else(|| self.typical.get(&item).copied()).unwrap_or(sell_unit));
         }
@@ -818,7 +830,7 @@ impl<'a> Markets<'a> {
         let gross = times(sell_unit, quantity);
         let cut = fees.cut(gross);
         let transfer = (buy_total as f64 * hand_off_rate).round() as Copper;
-        let days_to_sell = quantity as f64 / mine_per_day;
+        let days_to_sell = crate::liquidity::days_to_sell(quantity, Some(sold), dest.quantity, self.params.share)?;
         let sells_in_a_day = (1.0 / days_to_sell).min(1.0);
         let deposit = fees.deposit(vendor, quantity, AuctionDuration::Long);
         let deposit_loss = fees.expected_deposit_loss(vendor, quantity, AuctionDuration::Long, sells_in_a_day);
@@ -842,13 +854,21 @@ impl<'a> Markets<'a> {
         let stale = dest.age_secs > EXECUTABLE_AGE_SECS || source.age_secs > EXECUTABLE_AGE_SECS;
         let class = if access == Access::None {
             Class::Inaccessible
-        } else if stale || confidence < 50 || dest.outlier || source.outlier || dest.sales == SalesSource::Scaled || dest.against_history.is_some_and(|r| r > SPIKE) {
+        } else if stale
+            || confidence < 50
+            || dest.outlier
+            || source.outlier
+            || dest.sales == SalesSource::Scaled
+            || dest.against_history.is_some_and(|r| r > SPIKE)
+            || dest.against_sales.is_some_and(|r| r > ABOVE_SALES)
+        {
             // Little or doubtful data: stale prices, a price far from the
             // item's others, or a destination where nobody has been seen
             // buying (its sales are our estimate from the region's): the
             // price listed there is what sellers ask, not what buyers pay),
-            // or a destination price far above its own month: a spike that
-            // may be gone before the goods are sold.
+            // or a destination price far above its own month (a spike that
+            // may be gone before the goods are sold) or far above what
+            // buyers paid for it in the region lately.
             Class::Speculative
         } else if days_to_sell > 14.0 || dest.sell_through.unwrap_or(0.0) < 0.02 {
             Class::CapitalTrap
@@ -977,8 +997,7 @@ impl<'a> Markets<'a> {
             let fees = &h.book.fees;
             let gross = times(sell_unit, quantity);
             let cut = fees.cut(gross);
-            let mine = it.sold_per_day.map(|s| s * self.params.share).filter(|s| *s > 0.0);
-            let days_to_sell = mine.map(|m| quantity as f64 / m);
+            let days_to_sell = crate::liquidity::days_to_sell(quantity, it.sold_per_day, it.quantity, self.params.share);
             let sells_in_a_day = days_to_sell.map(|d| (1.0 / d).min(1.0)).unwrap_or(0.0);
             let deposit = fees.deposit(vendor_unit, quantity, AuctionDuration::Long);
             let deposit_loss = fees.expected_deposit_loss(vendor_unit, quantity, AuctionDuration::Long, sells_in_a_day);
@@ -1290,6 +1309,24 @@ mod tests {
     }
 
     #[test]
+    fn a_destination_above_its_usual_price_is_counted_at_the_price_expected() {
+        // The same trade, but Blackwater's 3s is a week's high: the gem
+        // usually sold for 2s there. Over the three days the goods take to
+        // sell, 3s is expected a third of the way back (e^(0.35 ln 299 +
+        // 0.65 ln 200) ≈ 230), and the trade is counted at that.
+        let mut a = quote(2, 100, 100, 10_000, Some(400.0));
+        a.depth = vec![PriceLevel { price: 100, quantity: 600 }, PriceLevel { price: 250, quantity: 9_400 }];
+        let mut houses = vec![data(House::Alliance, vec![a]), data(House::Neutral, vec![quote(2, 300, 300, 1_000, Some(400.0))])];
+        houses[1].book = houses[1].book.clone().with_usual(HashMap::from([(2, 200)]));
+        let params = Params::default();
+        let m = Markets::new(&houses, &params);
+        let o = m.opportunity(2, House::Alliance, House::Neutral, &alliance()).expect("a trade");
+        assert_eq!(o.sell_unit, 230);
+        assert_eq!(o.gross, 12 * 230);
+        assert!(o.net_profit < 12 * (299 - 100) - FeeSchedule::NEUTRAL.cut(12 * 299), "{o:?}");
+    }
+
+    #[test]
     fn a_deposit_that_eats_the_spread_is_no_trade() {
         // The same spread, but the merchant price makes Blackwater's deposit
         // (three times it for a day) cost more than the trade earns.
@@ -1417,6 +1454,27 @@ mod tests {
     }
 
     #[test]
+    fn an_ask_far_above_what_buyers_paid_is_a_bet() {
+        // A gem (no merchant price, no deposit) is bought at Blackwater for
+        // 1s and listed at 4s at home; buyers in the region paid 1s 20c for
+        // it lately on average.
+        let (mut n, mut a) = (quote(2, 100, 100, 4_000, Some(300.0)), quote(2, 400, 400, 1_500, Some(300.0)));
+        (n.auctions, a.auctions) = (20, 20);
+        a.avg_sale = Some(120);
+        let houses = vec![data(House::Neutral, vec![n.clone()]), data(House::Alliance, vec![a.clone()])];
+        let params = Params::default();
+        let m = Markets::new(&houses, &params);
+        let o = m.opportunity(2, House::Neutral, House::Alliance, &alliance()).expect("shown");
+        assert_eq!(o.class, Class::Speculative, "4s is over three times what buyers paid");
+        // Paid 3s 50c on average: the 4s ask is the market.
+        a.avg_sale = Some(350);
+        let houses = vec![data(House::Neutral, vec![n]), data(House::Alliance, vec![a])];
+        let m = Markets::new(&houses, &params);
+        let o = m.opportunity(2, House::Neutral, House::Alliance, &alliance()).expect("shown");
+        assert_ne!(o.class, Class::Speculative);
+    }
+
+    #[test]
     fn a_trade_on_old_prices_is_shown_but_not_planned() {
         let (mut n, mut a) = (quote(2, 1_000, 1_000, 4_000, Some(300.0)), quote(2, 2_000, 2_000, 1_500, Some(300.0)));
         (n.auctions, a.auctions) = (20, 20);
@@ -1486,10 +1544,13 @@ mod tests {
         assert_eq!(l.gain, black.net - home.net);
         assert!(l.speculative, "nobody has been seen buying at Blackwater: its price is an asking price");
         assert!(!l.vendor_better && l.vendor.is_none());
-        // 20 gems at a tenth of 100 a day: two days at home; Blackwater's
-        // sales are the region's scaled to its tenth of the supply.
+        // 20 gems at a tenth of 100 a day: two days at home. Blackwater's
+        // sales are the region's scaled to its tenth of the supply, 10 a
+        // day, and the 20 gems would be two sevenths of what is on sale
+        // there: the market clears the 70 in 7 days (a tenth of its sales
+        // would take 20).
         assert!((home.days_to_sell.unwrap() - 2.0).abs() < 1e-9);
-        assert!((black.days_to_sell.unwrap() - 20.0).abs() < 1e-9);
+        assert!((black.days_to_sell.unwrap() - 7.0).abs() < 1e-9);
         assert_eq!((home.sales, black.sales), (SalesSource::Regional, SalesSource::Scaled));
 
         // With no character every house is looked at: the Horde's.

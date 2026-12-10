@@ -54,6 +54,26 @@ pub fn liquidity(q: &PriceQuote) -> Liquidity {
     }
 }
 
+/// Days to sell `quantity` units of an item the market buys `sold_per_day`
+/// of, with `listed` units of other sellers already on sale, counting on
+/// `share` of the sales. One rule for every page that says it (the stock
+/// advice, the trades between houses, the portfolio), so the same units
+/// take the same days wherever they are shown: the seller gets the share of
+/// the sales the settings give, or more when its units are a larger part of
+/// what is on sale (buyers spread over everything listed, and the
+/// market clears what is listed now plus these at its own pace). `None`
+/// when nobody is seen buying.
+pub fn days_to_sell(quantity: u64, sold_per_day: Option<f64>, listed: u64, share: f64) -> Option<f64> {
+    let sold = sold_per_day.filter(|s| s.is_finite() && *s > 0.0)?;
+    let q = quantity as f64;
+    if q <= 0.0 {
+        return Some(0.0);
+    }
+    let own = q / (listed as f64 + q);
+    let share = if share.is_finite() { share.clamp(0.0, 1.0) } else { 0.0 };
+    Some(q / (sold * share.max(own)))
+}
+
 /// One of the player's auctions.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OwnAuction {
@@ -193,6 +213,21 @@ pub fn normal_cdf(z: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_rule_for_the_days_to_sell() {
+        // 100 sold a day, 300 listed by others, 50 of ours: a tenth of the
+        // sales would take 5 days, but ours are a seventh of what is on
+        // sale: 3.5 days (the market clears the 350 at 100 a day).
+        assert!((days_to_sell(50, Some(100.0), 300, 0.10).unwrap() - 3.5).abs() < 1e-9);
+        // A few units among many: the share of the sales decides.
+        assert!((days_to_sell(30, Some(100.0), 3_000, 0.10).unwrap() - 3.0).abs() < 1e-9);
+        assert_eq!(days_to_sell(0, Some(100.0), 300, 0.10), Some(0.0));
+        assert_eq!(days_to_sell(5, None, 300, 0.10), None);
+        assert_eq!(days_to_sell(5, Some(0.0), 300, 0.10), None);
+        // Nothing else on sale: all of the sales.
+        assert!((days_to_sell(20, Some(10.0), 0, 0.10).unwrap() - 2.0).abs() < 1e-9);
+    }
     use crate::auctions::PriceLevel;
     use crate::crafting::fixtures::quote;
 

@@ -13,6 +13,8 @@ fn snapshot(at: Timestamp, price: i64) -> MarketSnapshot {
         Listing { item_id: 7909, variant: "item:7909::::::1019".into(), quantity: 1, unit_buyout: 50_000 },
     ]);
     quotes[0].sold_per_day = Some(120.0);
+    quotes[0].sale_rate = Some(0.4);
+    quotes[0].avg_sale = Some(price - 3);
     MarketSnapshot { market: market(), source: SourceKind::Blizzard, taken_at: at, quotes }
 }
 
@@ -95,7 +97,8 @@ fn snapshots_history_and_pruning() {
     assert_eq!(base.min_buyout, 104);
     assert_eq!(base.depth.len(), 2);
     assert_eq!(base.sold_per_day, Some(120.0));
-    assert!(latest.quotes.iter().any(|q| !q.variant.is_empty()));
+    assert_eq!((base.sale_rate, base.avg_sale), (Some(0.4), Some(101)));
+    assert!(latest.quotes.iter().any(|q| !q.variant.is_empty() && q.sale_rate.is_none() && q.avg_sale.is_none()));
     let h = s.history(&market(), 2447, 0).unwrap();
     assert_eq!(h.len(), 5, "history survives snapshot pruning");
     assert!(s.history(&market(), 7909, 0).unwrap().is_empty(), "variants not in history");
@@ -238,4 +241,43 @@ fn usual_prices_are_the_median_of_the_last_days_and_ignore_a_lone_spike() {
     assert!(std::sync::Arc::ptr_eq(&usual, &s.usual_prices(&market(), until).unwrap()));
     s.import_history(&market(), SourceKind::Umbral, &[(2447, row(until - 3 * DAY, 60))]).unwrap();
     assert_eq!(s.usual_prices(&market(), until).unwrap().get(&2447), Some(&50));
+}
+
+#[test]
+fn the_feeds_partial_day_is_replaced_by_the_complete_one() {
+    let mut s = Store::open_in_memory().unwrap();
+    let today = 100 * DAY;
+    let row = |at, mv| HistoryRow { at, min_buyout: mv, market_value: mv, quantity: 5 };
+    // Downloaded at 01:00: today is an average of one hour, 22 % off.
+    s.import_history(&market(), SourceKind::Umbral, &[(2447, row(today - 5 * DAY, 100)), (2447, row(today - DAY, 100)), (2447, row(today, 78))]).unwrap();
+    // A point the app saw itself at the same moment is never overwritten.
+    s.conn
+        .execute("INSERT INTO price_history(market, item_id, at, min_buyout, market_value, quantity, source) VALUES (?1, 7909, ?2, 50, 50, 1, 'blizzard')", params![market().id(), today])
+        .unwrap();
+    // The next day's download: today complete, tomorrow partial, and an
+    // old day that differs (kept as first imported).
+    let n = s
+        .import_history(&market(), SourceKind::Umbral, &[(2447, row(today - 5 * DAY, 90)), (2447, row(today, 100)), (2447, row(today + DAY, 60)), (7909, row(today, 70))])
+        .unwrap();
+    assert_eq!(n, 2, "today's partial average replaced, tomorrow added");
+    let h = s.history(&market(), 2447, 0).unwrap();
+    assert_eq!(h.iter().map(|r| (r.at, r.market_value)).collect::<Vec<_>>(), vec![(today - 5 * DAY, 100), (today - DAY, 100), (today, 100), (today + DAY, 60)]);
+    assert_eq!(s.history(&market(), 7909, 0).unwrap()[0].market_value, 50, "what the app saw stays");
+    // The same download again changes nothing.
+    assert_eq!(s.import_history(&market(), SourceKind::Umbral, &[(2447, row(today, 100)), (2447, row(today + DAY, 60))]).unwrap(), 0);
+}
+
+#[test]
+fn the_usual_price_is_the_cores_median_of_days() {
+    let mut s = Store::open_in_memory().unwrap();
+    let until = 100 * DAY;
+    let mut rows = Vec::new();
+    for (i, at) in [until - 6 * DAY, until - 5 * DAY + 600, until - 5 * DAY + 7_200, until - 3 * DAY, until - DAY, until - 3_600].into_iter().enumerate() {
+        rows.push((2447, HistoryRow { at, min_buyout: 1, market_value: 40 + 13 * i as i64, quantity: 1 }));
+    }
+    s.import_history(&market(), SourceKind::Umbral, &rows).unwrap();
+    let points: Vec<PricePoint> = rows.iter().map(|(_, r)| PricePoint { at: r.at, price: r.market_value }).collect();
+    let core = capital_core::stats::median_of_days(&points, until - USUAL_WINDOW_SECS, until, USUAL_MIN_DAYS);
+    assert_eq!(s.usual_prices(&market(), until).unwrap().get(&2447).copied(), core);
+    assert!(core.is_some());
 }

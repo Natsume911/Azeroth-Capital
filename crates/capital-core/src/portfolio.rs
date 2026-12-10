@@ -57,7 +57,8 @@ impl PortfolioSummary {
 pub struct ValuationParams {
     pub locations: Vec<Location>,
     pub liquidation_days: f64,
-    /// Share of the daily volume we can sell into.
+    /// Share of the daily volume we can sell into (the user's market
+    /// share, as on every page: see [`crate::liquidity::days_to_sell`]).
     pub market_share: f64,
     pub now: i64,
     pub stale_after: i64,
@@ -68,7 +69,7 @@ impl Default for ValuationParams {
         ValuationParams {
             locations: vec![Location::Bags, Location::Bank, Location::Mail, Location::Auctions],
             liquidation_days: 7.0,
-            market_share: 0.25,
+            market_share: 0.10,
             now: 0,
             stale_after: 3 * crate::DAY,
         }
@@ -112,16 +113,19 @@ pub fn value_characters(book: &PriceBook, characters: &[&Character], params: &Va
         };
         let unit_market = q.market_value.max(0);
         let market_value = unit_market.saturating_mul(qty as Copper);
-        let net_unit = book.net_sell_price(item).unwrap_or(0);
-        let (sellable, days) = match book.sold_per_day(item) {
-            Some(sold) if sold > 0.0 => {
-                let per_day = sold * params.market_share.clamp(0.0, 1.0);
-                let sellable = ((per_day * params.liquidation_days).floor() as u64).min(qty);
-                (sellable, Some(qty as f64 / per_day.max(1e-9)))
+
+        // Days by the rule every page uses; what sells within the
+        // liquidation window at that pace counts.
+        let (sellable, days) = match crate::liquidity::days_to_sell(qty, book.sold_per_day(item), q.quantity, params.market_share) {
+            Some(d) if d > 0.0 => {
+                let sellable = if d <= params.liquidation_days { qty } else { (qty as f64 * params.liquidation_days / d).floor() as u64 };
+                (sellable.min(qty), Some(d))
             }
-            _ => (qty / 4, None), // unknown volume: assume a quarter can be sold
+            Some(d) => (qty, Some(d)),
+            None => (qty / 4, None), // unknown volume: assume a quarter can be sold
         };
-        let liquidation_value = net_unit.saturating_mul(sellable as Copper);
+        // After the cut and the deposits expected to be lost.
+        let liquidation_value = if sellable == 0 { 0 } else { book.net_sale_value(item, sellable).unwrap_or(0).max(0) };
         summary.goods_market_value += market_value;
         summary.goods_liquidation_value += liquidation_value;
         for loc in &locations {
@@ -159,9 +163,20 @@ mod tests {
         assert_eq!(s.goods_market_value, 3_040);
         assert_eq!(s.by_location.get("bags"), Some(&2_640));
         assert_eq!(s.by_location.get("bank"), Some(&400));
-        // herbs: 300/day × 25 % × 7 ≫ 12 → all sellable at 190 net; vials 19 net × 20
+        // herbs: 300/day × 10 % × 7 ≫ 12 → all sellable at 190 net; vials 19 net × 20
         assert_eq!(s.goods_liquidation_value, 12 * 190 + 20 * 19);
         assert_eq!(s.unvalued_units, 0, "equipped gear excluded by location");
         assert_eq!(s.net_worth_market(), 33_040);
+        // The days to liquidate are those of every other page.
+        let herbs = s.positions.iter().find(|p| p.item_id == 1).unwrap();
+        assert_eq!(herbs.days_to_liquidate, crate::liquidity::days_to_sell(12, Some(300.0), 1_000, 0.10));
+        // A holding larger than a week of the share sells in part.
+        let mut big = c.clone();
+        big.holdings.retain(|h| h.item_id == 1);
+        big.holdings[0].quantity = 5_000;
+        let s = value_characters(&demo_book(), &[&big], &ValuationParams::default());
+        let days = crate::liquidity::days_to_sell(5_000, Some(300.0), 1_000, 0.10).unwrap();
+        assert!((s.positions[0].days_to_liquidate.unwrap() - days).abs() < 1e-9);
+        assert_eq!(s.goods_liquidation_value, 190 * (5_000.0 * 7.0 / days).floor() as i64);
     }
 }

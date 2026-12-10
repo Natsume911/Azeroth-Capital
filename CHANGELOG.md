@@ -10,7 +10,16 @@ The addon's section is also its release notes on CurseForge.
 - The app imports the last scan of every house the addon keeps, not only the newest one.
 - **Deposits lost on unsold auctions, in the addon's figures.** The profit of a recipe beside the profession window, and of the addon's own bargains and trades, now takes off the deposits expected to be lost before the units sell, counting that an expired listing is posted again (up to three times). The deposit the game really asks for a 24-hour post is recorded at that moment, per kind of house, and replaces the schedule's rate.
 
+- **Forecasts measured on real prices, and better for it.** A `backtest` command replays a month of real prices day by day. On a real European house (about 5,600 items, 71,000 forecasts) the forecast was barely better than "the price stays" (5 % at one day, worse at seven); it now forecasts the price drawn back toward its week's median, 12 to 17 % better than "the price stays" at 1, 3 and 7 days, also on an American house it was never tuned on. Its bands now hold 80 % and 95 % of real prices as they say, and the confidence labels mean what they say (the old "medium" was worse than "the price stays" at seven days).
+- **Decisions use the price an item is likely to sell for, not today's.** Plan, crafts, stock, trades between houses and bargains count a sale halfway between today's price and the week's median (more toward the median the further ahead), the lower of that and today's. It cuts the error on items priced well above their usual one by about a third. Expected profits are lower and more honest: on the real house, 45 fewer recipes show a profit and bargains went from 70 to 34.
+- **What the price feed already gave is used.** Sales a day are sized to the size of your house (the same regional figure was used for a small and a large house), the feed's chance of selling and its average sale price enter the decisions, and a trade whose price is far above what the item really sells for is speculative.
+- **Lost deposits counted over relisting.** An auction that expires keeps its deposit and is listed again: expected losses now count up to three listings (they counted one), and the stock advice and the path to 300 now count them too.
+- **Gold goal on a robust pace:** the median of the daily changes, so one big purchase no longer sets the date; the range of arrival dates is kept for the apps.
+
 ### Fixed
+- **The 14-day reference counted points, not days**, so on a fresh install it did not exist; the 24-hour forecast band collapsed on filled-in points; the day still going on was kept as if complete; three different "days to sell" rules gave 2, 3.5 and 5 days for the same case. All fixed.
+- **The supply-drop alert** now needs at least one sale a day and a price not sliding below its usual one: a shortage nobody buys is no news.
+- **Recipe payback** uses the market share set in Settings instead of a fixed 10 %.
 - **A scan that broke half-way no longer blocks the automatic ones.** The watchdog looked only once; it now looks again every minute while a scan runs, and before any new scan.
 - Tooltips no longer show another house's scan as the prices of the house you stand at.
 

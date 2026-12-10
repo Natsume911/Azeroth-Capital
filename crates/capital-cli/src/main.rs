@@ -115,6 +115,35 @@ enum Command {
     InstallAddon { source: PathBuf, forever_root: PathBuf },
     /// Retention policy, history thinning and database statistics.
     Maintenance,
+    /// How the price forecasts and the sale price the plan, the stock advice
+    /// and the trades count on would have done on this market's own history:
+    /// each forecast knows only the prices before it, and is scored against
+    /// the price that stays where it is, the week's median and half-way
+    /// between the two. Reads only.
+    Backtest {
+        /// The 24-hour forecast on hourly prices (1, 6, 12 and 24 hours
+        /// ahead) instead of the 7-day one on daily prices (1, 3, 7 days).
+        #[arg(long)]
+        hourly: bool,
+        /// Days of history to use, up to now (or --until).
+        #[arg(long, default_value_t = 400)]
+        days: u32,
+        /// Score only the days from this one on (YYYY-MM-DD, UTC): a
+        /// holdout the forecasts were never tuned on.
+        #[arg(long)]
+        from: Option<String>,
+        /// Use only the history before this day (YYYY-MM-DD, UTC).
+        #[arg(long)]
+        until: Option<String>,
+        /// Periods of history an item needs before its first forecast
+        /// (default 14 days, or 72 hours).
+        #[arg(long)]
+        min_history: Option<usize>,
+        /// Horizons to score, in periods (e.g. 1,2,3,4,5,6,7): what the
+        /// widths the bands need are measured at.
+        #[arg(long, value_delimiter = ',')]
+        horizons: Option<Vec<usize>>,
+    },
     /// Set your market and game folder once, e.g.
     /// `capital setup --market eu/rp/alliance --language en`.
     Setup {
@@ -254,6 +283,126 @@ fn credentials() -> Option<Credentials> {
 
 fn money_arg(s: &Option<String>) -> Result<Option<i64>, String> {
     s.as_ref().map(|v| parse_money(v).ok_or_else(|| format!("invalid amount `{v}` (use e.g. 250g, 12g 50s, 1.5g)"))).transpose()
+}
+
+/// `YYYY-MM-DD` (UTC) to the timestamp of its midnight.
+fn parse_day(s: &str) -> Result<i64, String> {
+    let bad = || format!("invalid day `{s}` (use YYYY-MM-DD)");
+    let p: Vec<i64> = s.trim().split('-').map(|x| x.parse().map_err(|_| bad())).collect::<Result<_, _>>()?;
+    let [y, m, d] = p[..] else { return Err(bad()) };
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return Err(bad());
+    }
+    // Days since 1970-01-01 of a Gregorian date (H. Hinnant's algorithm).
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+    Ok((era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468) * 86_400)
+}
+
+/// A timestamp as `YYYY-MM-DD` (UTC), with the hour when not midnight.
+fn show_day(t: i64) -> String {
+    let z = t.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    match t.rem_euclid(86_400) {
+        0 => format!("{y:04}-{m:02}-{d:02}"),
+        s => format!("{y:04}-{m:02}-{d:02} {:02}:00", s / 3_600),
+    }
+}
+
+/// The tables of `capital backtest`.
+fn print_backtest(market: &MarketKey, r: &capital_core::backtest::BacktestReport) {
+    use capital_core::backtest::GroupScore;
+    let unit = if r.step_secs >= 86_400 { "d" } else { "h" };
+    let ratio = |v: Option<f64>| v.map(|x| format!("{x:.3}")).unwrap_or_else(|| "—".into());
+    let ci = |v: Option<(f64, f64)>| v.map(|(a, b)| format!("[{a:.3}–{b:.3}]")).unwrap_or_else(|| "".into());
+    let share = |n: usize, of: usize| if of > 0 { format!("{:.0}%", n as f64 * 100.0 / of as f64) } else { "—".into() };
+    println!(
+        "Backtest of {}: {} items, {} forecasts ({} declined: too little history on their grid).",
+        market.id(),
+        r.items,
+        r.forecasts,
+        r.declined
+    );
+    match (r.first_origin, r.last_target) {
+        (Some(a), Some(b)) => println!("Forecasts made from {} on, scored on prices up to {}.", show_day(a), show_day(b)),
+        _ => println!("Nothing to score: an item needs its history first (see --min-history)."),
+    }
+    if let Some(p) = r.partial_period {
+        println!("{} is still going on: never a target.", show_day(p));
+    }
+    println!("Error: mean absolute log error (0.10 is about 10 % off). Ratios: summed error over that of \"the price stays\" on the same cells (under 1 is better); [95 % interval, resampling the items].");
+    println!();
+    println!("{:>5} {:>7} {:>4} {:>6} | {:>6} {:<15} {:>6} {:>6} {:>6} {:<15} | {:>6} {:<15}", "ahead", "cells", "orig", "naive", "fcst", "", "median", "mix", "sale", "", "f/mix", "");
+    for h in &r.horizons {
+        let e = &h.errors;
+        println!(
+            "{:>4}{unit} {:>7} {:>4} {:>6} | {:>6} {:<15} {:>6} {:>6} {:>6} {:<15} | {:>6} {:<15}",
+            h.horizon,
+            e.cells,
+            h.origins,
+            e.naive_mae().map(|m| format!("{m:.3}")).unwrap_or_else(|| "—".into()),
+            ratio(e.forecast_vs_naive()),
+            ci(h.forecast_vs_naive_ci),
+            ratio(e.median_vs_naive()),
+            ratio(e.mix_vs_naive()),
+            ratio(e.sale_vs_naive()),
+            ci(h.sale_vs_naive_ci),
+            ratio(e.forecast_vs_mix()),
+            ci(h.forecast_vs_mix_ci)
+        );
+    }
+    println!();
+    println!("Bands of the forecast: share of actual prices inside (80 % and 95 % asked), median top/bottom of the 80 % band, and the width that would have held 80 % and 95 % (× the forecast's one-step spread).");
+    for h in &r.horizons {
+        println!(
+            "{:>4}{unit}  80%: {:>5.1}%  95%: {:>5.1}%  width ×{:.2}  needed {:.2} / {:.2}   moves of 10%+ called: {} right {}  (mix: {} right {})",
+            h.horizon,
+            h.coverage80 * 100.0,
+            h.coverage95 * 100.0,
+            h.width80,
+            h.needed80,
+            h.needed95,
+            h.moves_called,
+            share(h.moves_right, h.moves_called),
+            h.mix_moves_called,
+            share(h.mix_moves_right, h.mix_moves_called)
+        );
+    }
+    let table = |title: &str, groups: &[GroupScore]| {
+        if groups.is_empty() {
+            return;
+        }
+        println!();
+        println!("{title}: forecasts, then per horizon the forecast's and the mix's ratio to naive, and the 80 % band's hold.");
+        let mut names: Vec<&str> = groups.iter().map(|g| g.group.as_str()).collect();
+        names.sort_unstable();
+        names.dedup();
+        for name in names {
+            let rows: Vec<&GroupScore> = groups.iter().filter(|g| g.group == name).collect();
+            let calls = rows.iter().map(|g| g.forecasts).max().unwrap_or(0);
+            let line: Vec<String> = rows
+                .iter()
+                .map(|g| format!("{}{unit} {} / {} ({:.0}%, n={})", g.horizon, ratio(g.errors.forecast_vs_naive()), ratio(g.errors.mix_vs_naive()), g.coverage80 * 100.0, g.errors.cells))
+                .collect();
+            println!("  {:<24} {:>7}  {}", name, calls, line.join("   "));
+        }
+    };
+    table("By the forecast's confidence label", &r.by_confidence);
+    table("By the model the forecast chose", &r.by_model);
+    table("By sales a day (latest prices)", &r.by_liquidity);
+    table("Where the last price stood 25 %+ above the usual one (what choosing the dearest picks); sale price ratio below", &r.dear);
+    for g in &r.dear {
+        println!("  dear {}{unit}: sale {} / naive, mix {}", g.horizon, ratio(g.errors.sale_vs_naive()), ratio(g.errors.mix_vs_naive()));
+    }
 }
 
 fn pct(v: Option<f64>) -> String {
@@ -669,6 +818,19 @@ fn run(cli: Cli) -> Result<(), String> {
                 std::thread::sleep(std::time::Duration::from_secs(10));
             }
         }
+        Command::Backtest { hourly, days, from, until, min_history, horizons } => {
+            let mut spec = if hourly { capital_core::backtest::BacktestSpec::hourly() } else { capital_core::backtest::BacktestSpec::daily() };
+            if let Some(h) = horizons.filter(|h| !h.is_empty()) {
+                spec.horizons = h;
+            }
+            if let Some(n) = min_history {
+                spec.min_history = n.max(2);
+            }
+            spec.targets_from = from.as_deref().map(parse_day).transpose()?;
+            let until = until.as_deref().map(parse_day).transpose()?.unwrap_or(t + 1);
+            let r = engine.backtest(&market, &spec, days, until).map_err(e)?;
+            print_backtest(&market, &r);
+        }
         Command::Maintenance => {
             println!("Removed {} rows.", engine.maintenance(t).map_err(e)?);
             for (table, n) in engine.database_stats().map_err(e)? {
@@ -686,5 +848,19 @@ fn main() -> ExitCode {
             eprintln!("error: {msg}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn days_are_read_and_shown_in_utc() {
+        assert_eq!(parse_day("2026-12-08"), Ok(1_796_688_000));
+        assert_eq!(show_day(1_796_688_000), "2026-12-08");
+        assert_eq!(show_day(1_796_713_200), "2026-12-08 07:00");
+        assert_eq!(parse_day("2024-02-29").map(show_day).as_deref(), Ok("2024-02-29"));
+        assert!(parse_day("2026-13-01").is_err() && parse_day("8 Dec").is_err());
     }
 }

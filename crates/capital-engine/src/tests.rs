@@ -397,6 +397,8 @@ fn own_sales_replace_the_estimate_gradually() {
         auctions: 1,
         sold_per_day: sold,
         change_24h: None,
+        sale_rate: None,
+        avg_sale: None,
         depth: vec![],
     };
     let mut quotes = vec![quote(1, Some(10.0)), quote(2, None)];
@@ -1430,6 +1432,15 @@ fn a_recipe_on_sale_is_valued_as_an_investment() {
     let days = crafts as f64 / (o.sold_per_day.unwrap() * capital_engine_share());
     assert!((o.days_to_pay_back.unwrap() - days).abs() < 1e-9);
     assert_eq!(o.verdict, if days <= 7.0 { "good" } else if days <= 30.0 { "slow" } else { "bad" });
+    // The days follow the market share of the settings, as the plan does:
+    // a quarter of the sales pays back in two fifths of the days.
+    let mut settings = e.settings().unwrap();
+    settings.market_share = 0.25;
+    e.save_settings(&settings).unwrap();
+    let quarter = e.recipe_offers(&market).unwrap().into_iter().find(|o| o.item_id == 900_010).unwrap();
+    assert!((quarter.days_to_pay_back.unwrap() - crafts as f64 / (o.sold_per_day.unwrap() * 0.25)).abs() < 1e-9);
+    settings.market_share = 0.10;
+    e.save_settings(&settings).unwrap();
 
     // At skill 250 nobody can learn it yet: listed for later.
     r.skill_required = Some(250);
@@ -1466,6 +1477,23 @@ fn what_you_hold_spiking_or_running_short_is_said() {
     assert!(spike.detail.contains("64"), "{}", spike.detail);
     assert!(spike.price.unwrap() as f64 >= spike.reference.unwrap() as f64 * SPIKE_RATIO);
     assert!(alerts.iter().any(|a| a.kind == AlertKind::SupplyDrop && a.item_id == Some(petal)), "supply fell to 15");
+
+    // The same drop where nobody is seen buying, or with the price sliding
+    // under its usual one, is no seller's market: no alert.
+    for (sold, price_factor) in [(None, 2), (Some(0.5), 2), (Some(40.0), 0)] {
+        let mut s = snap.clone();
+        s.taken_at = now + 60;
+        for q in s.quotes.iter_mut().filter(|q| q.item_id == petal) {
+            q.sold_per_day = sold;
+            if price_factor == 0 {
+                q.market_value /= 4;
+                q.min_buyout /= 4;
+            }
+        }
+        e.db().insert_snapshot(&s, s.taken_at).unwrap();
+        let alerts = e.alerts(&m, s.taken_at).unwrap();
+        assert!(!alerts.iter().any(|a| a.kind == AlertKind::SupplyDrop && a.item_id == Some(petal)), "{sold:?} {price_factor}");
+    }
 }
 
 /// The rules written in both Rust and Lua answer the cases of
@@ -1509,6 +1537,12 @@ fn a_gold_goal_is_measured_against_the_accounts_own_pace() {
     assert_eq!(g.needed_per_day, Some(100_000));
     let pace = g.pace_per_day.expect("a week of history");
     assert!(g.pace_days >= 1.0);
+    // The pace is a range too, and the date with it.
+    let (low, high) = (g.pace_low.expect("a week of days"), g.pace_high.expect("a week of days"));
+    assert!(low <= pace && pace <= high, "{low} {pace} {high}");
+    if low > 0 {
+        assert!(g.eta_early.unwrap() <= g.eta.unwrap() && g.eta.unwrap() <= g.eta_late.unwrap());
+    }
     if pace > 0 {
         let eta = g.eta.unwrap();
         assert!((eta - NOW) as f64 >= 1_000_000.0 / pace as f64 * 86_400.0 - 1.0);
@@ -1518,4 +1552,71 @@ fn a_gold_goal_is_measured_against_the_accounts_own_pace() {
     // A goal already reached: nothing left, reached now.
     let done = e.gold_goal(now_gold - 1, NOW + 86_400, NOW).unwrap();
     assert_eq!((done.remaining, done.needed_per_day, done.eta), (0, None, Some(NOW)));
+}
+
+#[test]
+fn the_backtest_scores_the_forecasts_on_the_markets_own_history() {
+    use capital_core::backtest::BacktestSpec;
+    // Three weeks of hourly demo prices: a week of daily origins after the
+    // first two.
+    let (e, m) = demo();
+    let r = e.backtest(&m, &BacktestSpec::daily(), 30, NOW + 3_600).unwrap();
+    assert!(r.items >= 10 && r.forecasts > 0, "{r:?}");
+    let h1 = r.horizons.iter().find(|h| h.horizon == 1).expect("one day ahead");
+    assert!(h1.errors.cells >= r.items && h1.origins >= 5, "{h1:?}");
+    assert!(h1.errors.forecast_vs_naive().is_some() && h1.errors.sale_vs_naive().is_some());
+    // The demo prices carry sales a day: every item has its tier.
+    assert!(!r.by_liquidity.iter().any(|g| g.group == "unknown"), "{:?}", r.by_liquidity);
+    // As of three days earlier, nothing after that moment is used.
+    let early = e.backtest(&m, &BacktestSpec::daily(), 30, NOW - 3 * capital_core::DAY).unwrap();
+    assert!(early.partial_period.unwrap() < NOW - 3 * capital_core::DAY);
+    assert!(early.horizons[0].errors.cells < h1.errors.cells);
+}
+
+#[test]
+fn references_count_days_not_points() {
+    use capital_store::HistoryRow;
+    let e = engine_with(Arc::new(MockClient::new()));
+    let m = MarketKey::new(Region::Eu, "normal", House::Alliance);
+    let day = capital_core::DAY;
+    let row = |at, mv| HistoryRow { at, min_buyout: mv, market_value: mv, quantity: 10 };
+    // A fresh install: fifteen daily prices imported from the feed, too few
+    // points for the old rule (24) and plenty of days.
+    let mut rows: Vec<(u32, HistoryRow)> = (1..=15).map(|d| (2447, row(NOW - d * day, 100 + d))).collect();
+    // Four days only: no reference.
+    rows.extend((1..=4).map(|d| (2449, row(NOW - d * day, 50))));
+    // Ten days at 1g, then two days the app ran every hour at 2g: the two
+    // days are two days among twelve, not 48 points among 58.
+    rows.extend((3..=12).map(|d| (2450, row(NOW - d * day, 10_000))));
+    rows.extend((1..48).map(|h| (2450, row(NOW - h * 3_600, 20_000))));
+    e.db().import_history(&m, SourceKind::Umbral, &rows).unwrap();
+    let refs = crate::analysis::references(&e.db(), &m, NOW).unwrap();
+    assert_eq!(refs.get(&2447).map(|r| r.price), Some(107), "the median of the 14 days in the window");
+    assert!(!refs.contains_key(&2449));
+    assert_eq!(refs.get(&2450).map(|r| r.price), Some(10_000));
+}
+
+#[test]
+fn the_regions_sales_are_sized_to_the_house() {
+    // The feed's sales a day are the region's average for a house. This
+    // Horde house holds twice the listings of the region's average faction
+    // house: its figure doubles, until its own sales are measured.
+    let houses = r#"{"region":"us","sets":[
+        {"set":"A","empty":false,"houses":{"alliance":110,"horde":113,"neutral":116},"listings":{"alliance":100000,"horde":200000,"neutral":9000}},
+        {"set":"B","empty":false,"houses":{"alliance":111,"horde":114,"neutral":117},"listings":{"alliance":50000,"horde":50000,"neutral":5000}}]}"#;
+    let mock = Arc::new(MockClient::new());
+    mock.route("https://umbralmarket.com/api/forever/v1/items", 200, include_str!("../../../fixtures/umbral/items.json"));
+    mock.route("https://umbralmarket.com/api/forever/v1/houses", 200, houses);
+    let e = engine_with(mock.clone());
+    let m = MarketKey::new(Region::Us, "pvp", House::Horde);
+    assert_eq!(e.refresh_house_sizes(Region::Us, NOW, false).unwrap(), 6);
+    assert_eq!(e.refresh_house_sizes(Region::Us, NOW + 60, false).unwrap(), 0, "once a day");
+    assert!(mock.requests.lock().unwrap()[0].url.ends_with("/houses?region=us"));
+    e.refresh_market(&m, None, NOW, false).unwrap();
+    let snap = e.db().latest_snapshot(&m).unwrap().unwrap();
+    let bar = snap.quotes.iter().find(|q| q.item_id == 12359).unwrap();
+    assert!((bar.sold_per_day.unwrap() - 1839.74 * 2.0).abs() < 1e-6, "{:?}", bar.sold_per_day);
+    // Blackwater is left to the comparison of the houses, item by item.
+    let settings = e.settings().unwrap();
+    assert_eq!(crate::refresh::house_factor(&e.db(), &settings, &m.with_house(House::Neutral)).unwrap(), None);
 }

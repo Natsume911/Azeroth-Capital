@@ -27,6 +27,49 @@ pub fn held_to_usual(price: Copper, usual: Copper) -> Copper {
     price.min((usual as f64 * USUAL_CEILING).round() as Copper).max(1)
 }
 
+/// Weight of today's price in the price expected `days` ahead; the rest
+/// goes to the usual price. A price away from its week comes back: on a
+/// month of real daily prices of two houses the gap to the week's median
+/// closed by about half in a day and by two thirds in three, and drawing
+/// today's price half-way to the usual one beat "the price stays" by 11 to
+/// 14 % at every horizon (`capital backtest` measures it again on any
+/// house). Half-way is best a day ahead, a third of the way from three days.
+pub fn today_weight(days: f64) -> f64 {
+    let d = if days.is_finite() { days } else { 1.0 };
+    if d <= 1.0 {
+        0.5
+    } else if d >= 3.0 {
+        0.35
+    } else {
+        0.5 - 0.075 * (d - 1.0)
+    }
+}
+
+/// Today's price drawn toward the usual one, in log price:
+/// `exp(w · ln today + (1 − w) · ln usual)` with `w` = [`today_weight`].
+pub fn toward_usual(today: Copper, usual: Copper, days: f64) -> Copper {
+    if today <= 0 || usual <= 0 {
+        return today.max(1);
+    }
+    let w = today_weight(days);
+    ((today as f64).ln() * w + (usual as f64).ln() * (1.0 - w)).exp().round().max(1.0) as Copper
+}
+
+/// The price a unit put on sale today is expected to fetch within `days`:
+/// today's price, or less when it stands above the usual one, since the
+/// dearest prices of today are the ones that fall back (and a plan or a
+/// trade that picks the dearest items picks those). A price under the
+/// usual one is not raised: selling now means selling at today's. Never
+/// above [`USUAL_CEILING`] times the usual price, as before. Every decision
+/// that sells goes through it ([`PriceBook::sell_price`]), and so does the
+/// backtest that scores it (`capital backtest`).
+pub fn expected_sale(today: Copper, usual: Option<Copper>, days: f64) -> Copper {
+    match usual {
+        Some(u) if u > 0 => held_to_usual(today.min(toward_usual(today, u, days)).max(1), u),
+        _ => today.max(1),
+    }
+}
+
 /// How the expected sale price of an item is derived from its quote. Each
 /// is then held to [`USUAL_CEILING`] times the item's usual price, when
 /// one is known ([`PriceBook::usual`]).
@@ -92,15 +135,19 @@ impl PriceBook {
         self
     }
 
-    /// What an item usually sells for here: its recent history's median,
-    /// else, for an item whose price rose in the last day, the price it
-    /// had a day ago (the feed's 24-hour change says it). `None` when
-    /// neither is known.
+    /// What an item usually sells for here: its recent history's median;
+    /// else the average price paid for it in the region lately (the feed's
+    /// one price from sales, not asks); else, for an item whose price rose
+    /// in the last day, the price it had a day ago (the feed's 24-hour
+    /// change says it). `None` when none is known.
     pub fn usual(&self, item: ItemId) -> Option<Copper> {
         if let Some(p) = self.usual.get(&item) {
             return Some(*p);
         }
         let q = self.quotes.get(&item)?;
+        if let Some(paid) = q.avg_sale.filter(|p| *p > 0) {
+            return Some(paid);
+        }
         let change = q.change_24h.filter(|c| c.is_finite() && *c > 0.0)?;
         let before = (q.market_value.max(q.min_buyout) as f64 / (1.0 + change / 100.0)).round() as Copper;
         (before > 0).then_some(before)
@@ -176,12 +223,20 @@ impl PriceBook {
         })
     }
 
-    /// Expected gross sale price for one unit, before the auction house
-    /// cut. Never above [`USUAL_CEILING`] times the usual price: a lone
-    /// auction far above it says what one seller asks, not what the item
-    /// sells for (the house's only Elixir of Fire Power listed at 1g 11s,
-    /// when it sells for 72c, is no 1g of profit a craft).
+    /// Expected gross sale price for one unit put on sale now, before the
+    /// auction house cut: [`PriceBook::sell_price_within`] a day.
     pub fn sell_price(&self, item: ItemId) -> Option<Copper> {
+        self.sell_price_within(item, 1.0)
+    }
+
+    /// Expected gross sale price for one unit sold within `days`, before
+    /// the cut: today's price by the strategy, drawn toward the usual price
+    /// when above it ([`expected_sale`]). Never above [`USUAL_CEILING`]
+    /// times the usual price: a lone auction far above it says what one
+    /// seller asks, not what the item sells for (the house's only Elixir of
+    /// Fire Power listed at 1g 11s, when it sells for 72c, is no 1g of
+    /// profit a craft).
+    pub fn sell_price_within(&self, item: ItemId, days: f64) -> Option<Copper> {
         let q = self.quotes.get(&item)?;
         let undercut = (q.min_buyout - 1).max(1);
         let p = match self.sell_strategy {
@@ -189,9 +244,19 @@ impl PriceBook {
             SellStrategy::UndercutMin => undercut,
             SellStrategy::MarketValue => q.market_value.max(1),
         };
+        Some(expected_sale(p, self.usual(item), days))
+    }
+
+    /// What the item's market value is expected to be `days` from now,
+    /// drawn toward the usual price both ways ([`toward_usual`]): the answer
+    /// to "is it worth waiting?", shown as it is. `None` without a quote;
+    /// today's value without a usual price.
+    pub fn expected_price(&self, item: ItemId, days: f64) -> Option<Copper> {
+        let q = self.quotes.get(&item)?;
+        let today = q.market_value.max(1);
         Some(match self.usual(item) {
-            Some(usual) => held_to_usual(p, usual),
-            None => p,
+            Some(u) => toward_usual(today, u, days),
+            None => today,
         })
     }
 
@@ -208,12 +273,31 @@ impl PriceBook {
         self.sell_price(item).map(|p| self.fees.net_of_cut(p))
     }
 
+    /// Deposits expected to be lost selling `quantity` units at auction: long
+    /// auctions, listed again when they expire, up to
+    /// [`crate::fees::MAX_LISTINGS`] times, at the item's chance of selling
+    /// ([`PriceBook::sell_through`]).
+    pub fn expected_deposit_loss(&self, item: ItemId, quantity: u64) -> Copper {
+        let vendor = self.items.get(&item).and_then(|i| i.vendor_sell);
+        self.fees.expected_deposit_loss(vendor, quantity, crate::fees::AuctionDuration::Long, self.sell_through(item))
+    }
+
+    /// What selling `quantity` units at auction is expected to bring: the
+    /// sale price after the cut, less the deposits expected to be lost on
+    /// listings that expire. How every decision values a sale at auction
+    /// (the stock advice, owned materials, the portfolio, the path to 300;
+    /// crafts, bargains and trades count the same deposits in their sums).
+    pub fn net_sale_value(&self, item: ItemId, quantity: u64) -> Option<Copper> {
+        let net = self.net_sell_price(item)?;
+        Some(net.saturating_mul(quantity as Copper) - self.expected_deposit_loss(item, quantity))
+    }
+
     /// Opportunity value of one unit already owned: what we would net by
     /// selling it, or what it would cost to buy if it cannot be sold. A unit
     /// a vendor sells is never worth more than the vendor's price: it can be
     /// bought back there.
     pub fn opportunity_value(&self, item: ItemId) -> Option<Copper> {
-        let value = self.net_sell_price(item).or_else(|| self.acquire(item, 1).map(|a| a.unit));
+        let value = self.net_sale_value(item, 1).or_else(|| self.acquire(item, 1).map(|a| a.unit));
         match (value, self.items.get(&item).and_then(|i| i.vendor_price())) {
             (Some(v), Some(vendor)) => Some(v.min(vendor)),
             (v, vendor) => v.or(vendor),
@@ -225,11 +309,16 @@ impl PriceBook {
         self.quotes.get(&item).and_then(|q| q.sold_per_day).filter(|v| v.is_finite() && *v >= 0.0)
     }
 
-    /// Probability that one more listing sells within its duration, from
-    /// daily volume and current supply. Heuristic and deliberately
-    /// pessimistic: `sold_per_day / (supply + sold_per_day)`, bounded to
-    /// [0.05, 0.95]. Unknown volume → 0.5.
+    /// Probability that one more listing sells within its duration: the
+    /// share of listings that sell, from the sales the feed knows of
+    /// (`sale_rate`), when it says it. Otherwise a heuristic from daily
+    /// volume and current supply, deliberately pessimistic (on real data it
+    /// averaged 0.18 where the feed said 0.32): `sold_per_day / (supply +
+    /// sold_per_day)`. Bounded to [0.05, 0.95]; unknown volume → 0.5.
     pub fn sell_through(&self, item: ItemId) -> f64 {
+        if let Some(rate) = self.quotes.get(&item).and_then(|q| q.sale_rate).filter(|r| r.is_finite() && *r >= 0.0) {
+            return rate.clamp(0.05, 0.95);
+        }
         match (self.sold_per_day(item), self.quotes.get(&item)) {
             (Some(sold), Some(q)) => {
                 let supply = q.quantity as f64;
@@ -257,6 +346,8 @@ mod tests {
             auctions: 1,
             sold_per_day: Some(100.0),
             change_24h: None,
+            sale_rate: None,
+            avg_sale: None,
             depth: vec![],
         }
     }
@@ -337,10 +428,17 @@ mod tests {
         assert_eq!(b.usual(6373), Some(72), "the house's own history first");
         assert_eq!(b.sell_price(6373), Some(108));
         assert_eq!(b.net_sell_price(6373), Some(103));
-        // Within half again the usual price, today's price stands.
+        // Within half again the usual price, today's price is drawn half-way
+        // to it in log price (√(99 × 80) ≈ 89), a third of the way within
+        // three days; under the usual price it stands.
         let b = book(vec![quote(1, 100, 100, 10)], vec![]).with_usual(HashMap::from([(1, 80)]));
-        assert_eq!(b.sell_price(1), Some(99));
+        assert_eq!(b.sell_price(1), Some(89));
+        assert_eq!(b.sell_price_within(1, 3.0), Some(86));
+        assert_eq!(b.expected_price(1, 1.0), Some(89));
         assert!(!b.above_usual(1));
+        let b = book(vec![quote(1, 100, 100, 10)], vec![]).with_usual(HashMap::from([(1, 150)]));
+        assert_eq!(b.sell_price(1), Some(99), "selling now is selling at today's price");
+        assert_eq!(b.expected_price(1, 1.0), Some(122), "but waiting is expected to pay");
         // A price that fell, or no history at all, changes nothing.
         let mut q = quote(2, 100, 100, 10);
         q.change_24h = Some(-40.0);
@@ -349,9 +447,46 @@ mod tests {
     }
 
     #[test]
+    fn the_expected_sale_price_is_drawn_toward_the_usual_one() {
+        assert_eq!(today_weight(0.5), 0.5);
+        assert!((today_weight(2.0) - 0.425).abs() < 1e-12);
+        assert_eq!(today_weight(7.0), 0.35);
+        assert_eq!(toward_usual(400, 100, 1.0), 200);
+        assert_eq!(toward_usual(400, 100, 3.0), 162);
+        // Half-way, held to half again the usual price above 2.25 times it.
+        assert_eq!(expected_sale(400, Some(100), 1.0), 150);
+        assert_eq!(expected_sale(200, Some(100), 1.0), 141);
+        assert_eq!(expected_sale(50, Some(100), 1.0), 50);
+        assert_eq!(expected_sale(50, None, 1.0), 50);
+        assert_eq!(expected_sale(0, Some(100), 1.0), 1);
+    }
+
+    #[test]
     fn sell_through_is_bounded() {
         let b = book(vec![quote(1, 10, 10, 0)], vec![]);
         assert!((b.sell_through(1) - 0.95).abs() < 1e-9);
         assert!((b.sell_through(42) - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_feeds_sales_come_first_where_it_has_them() {
+        // 100 sold a day, 900 listed: the heuristic says a tenth; the feed
+        // says a third of the listings sell.
+        let mut q = quote(1, 100, 100, 900);
+        assert!((book(vec![q.clone()], vec![]).sell_through(1) - 0.1).abs() < 1e-9);
+        q.sale_rate = Some(0.32);
+        assert!((book(vec![q.clone()], vec![]).sell_through(1) - 0.32).abs() < 1e-9);
+        q.sale_rate = Some(0.0);
+        assert!((book(vec![q.clone()], vec![]).sell_through(1) - 0.05).abs() < 1e-9);
+        // With no history here, the region's average price paid is the
+        // usual price: a listing at three times it sells at most at half
+        // again it.
+        let mut q = quote(2, 300, 300, 10);
+        q.avg_sale = Some(100);
+        q.change_24h = Some(50.0);
+        let b = book(vec![q], vec![]);
+        assert_eq!(b.usual(2), Some(100), "a price paid before a price asked a day ago");
+        assert_eq!(b.sell_price(2), Some(150));
+        assert_eq!(b.with_usual(HashMap::from([(2, 280)])).usual(2), Some(280), "the house's own history first");
     }
 }

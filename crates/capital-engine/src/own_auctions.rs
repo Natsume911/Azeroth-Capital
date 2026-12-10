@@ -387,7 +387,7 @@ mod sold_tests {
     use super::*;
 
     fn quote(min: Copper, quantity: u64, depth: Vec<PriceLevel>) -> PriceQuote {
-        PriceQuote { item_id: 1, variant: String::new(), min_buyout: min, market_value: min, median: min, quantity, auctions: 3, sold_per_day: None, change_24h: None, depth }
+        PriceQuote { item_id: 1, variant: String::new(), min_buyout: min, market_value: min, median: min, quantity, auctions: 3, sold_per_day: None, change_24h: None, sale_rate: None, avg_sale: None, depth }
     }
 
     #[test]
@@ -484,7 +484,7 @@ mod own_tests {
     use capital_core::auctions::PriceLevel;
 
     fn quote(min: Copper, depth: Vec<PriceLevel>) -> PriceQuote {
-        PriceQuote { item_id: 1, variant: String::new(), min_buyout: min, market_value: 100, median: 100, quantity: 30, auctions: 3, sold_per_day: Some(10.0), change_24h: None, depth }
+        PriceQuote { item_id: 1, variant: String::new(), min_buyout: min, market_value: 100, median: 100, quantity: 30, auctions: 3, sold_per_day: Some(10.0), change_24h: None, sale_rate: None, avg_sale: None, depth }
     }
 
     #[test]

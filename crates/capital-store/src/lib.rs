@@ -459,8 +459,8 @@ impl Store {
         {
             let mut q = tx.prepare_cached(
                 "INSERT OR REPLACE INTO quotes(snapshot_id, item_id, variant, min_buyout, market_value, median, quantity,
-                    auctions, sold_per_day, change_24h, depth)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                    auctions, sold_per_day, change_24h, depth, sale_rate, avg_sale)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             )?;
             let mut h = tx.prepare_cached(
                 "INSERT OR REPLACE INTO price_history(market, item_id, at, min_buyout, market_value, quantity, source)
@@ -483,7 +483,9 @@ impl Store {
                     quote.auctions,
                     quote.sold_per_day,
                     quote.change_24h,
-                    depth
+                    depth,
+                    quote.sale_rate,
+                    quote.avg_sale
                 ])?;
                 if quote.is_base() {
                     h.execute(params![
@@ -531,7 +533,8 @@ impl Store {
     pub fn latest_snapshot(&self, market: &MarketKey) -> Result<Option<MarketSnapshot>> {
         let Some(info) = self.latest_snapshot_info(market)? else { return Ok(None) };
         let mut stmt = self.conn.prepare_cached(
-            "SELECT item_id, variant, min_buyout, market_value, median, quantity, auctions, sold_per_day, change_24h, depth
+            "SELECT item_id, variant, min_buyout, market_value, median, quantity, auctions, sold_per_day, change_24h, depth,
+                sale_rate, avg_sale
              FROM quotes WHERE snapshot_id = ?1",
         )?;
         let rows = stmt.query_map([info.id], |r| {
@@ -546,6 +549,8 @@ impl Store {
                 auctions: r.get(6)?,
                 sold_per_day: r.get(7)?,
                 change_24h: r.get(8)?,
+                sale_rate: r.get(10)?,
+                avg_sale: r.get(11)?,
                 depth: depth
                     .and_then(|d| serde_json::from_str::<Vec<[i64; 2]>>(&d).ok())
                     .map(|v| v.into_iter().map(|[p, q]| PriceLevel { price: p, quantity: q.max(0) as u64 }).collect())
@@ -660,20 +665,35 @@ impl Store {
     }
 
     /// Imports daily history points (e.g. a provider's backfill) without
-    /// overwriting points we observed ourselves.
+    /// overwriting points we observed ourselves. The last two days of the
+    /// import replace what the same source gave before: a daily feed counts
+    /// the day still going on as a partial average (on one real day a
+    /// fifth off the day's final value), and the next day's download is the
+    /// complete one.
     pub fn import_history(&mut self, market: &MarketKey, source: SourceKind, rows: &[(ItemId, HistoryRow)]) -> Result<usize> {
         self.usual.replace(None);
+        let newest = rows.iter().map(|(_, r)| r.at).max().unwrap_or(0);
         let tx = self.conn.transaction()?;
         let mut n = 0;
         {
-            let mut stmt = tx.prepare_cached(
+            let mut keep = tx.prepare_cached(
                 "INSERT OR IGNORE INTO price_history(market, item_id, at, min_buyout, market_value, quantity, source)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            let mut renew = tx.prepare_cached(
+                "INSERT INTO price_history(market, item_id, at, min_buyout, market_value, quantity, source)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT(market, item_id, at) DO UPDATE SET
+                    min_buyout = excluded.min_buyout, market_value = excluded.market_value, quantity = excluded.quantity
+                 WHERE price_history.source = excluded.source
+                   AND (price_history.min_buyout, price_history.market_value, price_history.quantity)
+                       IS NOT (excluded.min_buyout, excluded.market_value, excluded.quantity)",
             )?;
             for (item, r) in rows {
                 if r.min_buyout <= 0 && r.market_value <= 0 {
                     continue;
                 }
+                let stmt = if r.at > newest - 2 * DAY { &mut renew } else { &mut keep };
                 n += stmt.execute(params![market.id(), item, r.at, r.min_buyout, r.market_value, r.quantity as i64, source.as_str()])?;
             }
         }

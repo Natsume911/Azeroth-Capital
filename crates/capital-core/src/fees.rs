@@ -15,6 +15,26 @@ use serde::{Deserialize, Serialize};
 use crate::market::House;
 use crate::money::{apply_bps, times, Copper};
 
+/// Listings an unsold item is counted for: the first and, each time it
+/// expires, one more, up to three. After a third expiry a player sells it
+/// to a merchant or stops listing it, so no further deposit is counted.
+pub const MAX_LISTINGS: i32 = 3;
+
+/// Deposits expected to be lost before a sale, listing again after each
+/// expiry up to [`MAX_LISTINGS`] times: the k-th listing is posted only
+/// when the ones before it expired, and lost when it expires too, so
+/// `Σ_{k=1..3} (1 − p)^k = (1 − p)(1 − (1 − p)³) / p`, three deposits when
+/// nothing sells (`p` = 0). `p` is the chance one listing sells before it
+/// expires (clamped to 0..1; not a number counts as 0).
+pub fn expected_lost_listings(sell_probability: f64) -> f64 {
+    let p = if sell_probability.is_finite() { sell_probability.clamp(0.0, 1.0) } else { 0.0 };
+    let q = 1.0 - p;
+    if p <= 0.0 {
+        return MAX_LISTINGS as f64;
+    }
+    q * (1.0 - q.powi(MAX_LISTINGS)) / p
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AuctionDuration {
@@ -91,8 +111,13 @@ impl FeeSchedule {
         }
     }
 
-    /// Expected deposit actually *lost*, given the probability that the
-    /// auction sells before it expires. The deposit is refunded on a sale.
+    /// Expected deposit actually *lost* before the units sell, given the
+    /// probability that one listing sells before it expires. The deposit is
+    /// refunded on a sale; a listing that expires is posted again and pays
+    /// a new one, up to [`MAX_LISTINGS`] listings
+    /// ([`expected_lost_listings`]). Counting one listing only understated
+    /// the cost of slow items: at one chance in five of a sale, nearly two
+    /// deposits (1.95) are lost on average, not 0.8.
     pub fn expected_deposit_loss(
         &self,
         vendor_sell: Option<Copper>,
@@ -100,9 +125,8 @@ impl FeeSchedule {
         duration: AuctionDuration,
         sell_probability: f64,
     ) -> Copper {
-        let p = if sell_probability.is_finite() { sell_probability.clamp(0.0, 1.0) } else { 0.0 };
         let d = self.deposit(vendor_sell, quantity, duration) as f64;
-        (d * (1.0 - p)).round() as Copper
+        (d * expected_lost_listings(sell_probability)).round() as Copper
     }
 
     pub fn hours(&self, duration: AuctionDuration) -> u32 {
@@ -137,8 +161,31 @@ mod tests {
         assert_eq!(f.deposit(Some(100), 20, AuctionDuration::Medium), 400);
         assert_eq!(f.deposit(Some(100), 20, AuctionDuration::Long), 1_200);
         assert_eq!(f.deposit(None, 20, AuctionDuration::Long), 0);
-        assert_eq!(f.expected_deposit_loss(Some(100), 20, AuctionDuration::Long, 0.75), 300);
-        assert_eq!(f.expected_deposit_loss(Some(100), 20, AuctionDuration::Long, f64::NAN), 1_200);
         assert_eq!(FeeSchedule::NEUTRAL.deposit(Some(100), 1, AuctionDuration::Long), 300);
+    }
+
+    #[test]
+    fn a_listing_that_expires_is_listed_again_and_pays_again() {
+        // Deposit 1 200c (20 units, merchant price 1s, 60 % for 24 h).
+        let f = FeeSchedule::FACTION;
+        let loss = |p: f64| f.expected_deposit_loss(Some(100), 20, AuctionDuration::Long, p);
+        // p = 0.75: 0.25 + 0.0625 + 0.015625 = 0.328125 deposits → 393.75.
+        assert_eq!(loss(0.75), 394);
+        // p = 0.5: 0.5 + 0.25 + 0.125 = 0.875 → 1 050.
+        assert_eq!(loss(0.5), 1_050);
+        // p = 0.2: 0.8 + 0.64 + 0.512 = 1.952 → 2 342.4.
+        assert_eq!(loss(0.2), 2_342);
+        // Nothing sells: three listings, three deposits; a sure sale loses
+        // none; not a number counts as nothing selling.
+        assert_eq!(loss(0.0), 3_600);
+        assert_eq!(loss(1.0), 0);
+        assert_eq!(loss(f64::NAN), 3_600);
+        assert_eq!(loss(-1.0), 3_600, "clamped");
+        // The closed form and the sum agree.
+        for p in [0.05f64, 0.3, 0.9] {
+            let sum: f64 = (1..=MAX_LISTINGS).map(|k| (1.0 - p).powi(k)).sum();
+            assert!((expected_lost_listings(p) - sum).abs() < 1e-12);
+        }
+        assert_eq!(f.expected_deposit_loss(None, 20, AuctionDuration::Long, 0.0), 0, "no merchant price, no deposit to speak of");
     }
 }

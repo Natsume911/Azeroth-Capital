@@ -59,6 +59,15 @@ pub struct PriceQuote {
     /// Change of the minimum price over 24 h, percent, when provided.
     #[serde(default)]
     pub change_24h: Option<f64>,
+    /// Share of the listings that sell (0 to 1), from sales the source
+    /// knows of (the region's, through the price feed), when provided.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sale_rate: Option<f64>,
+    /// Average price actually paid per unit in the region lately, when
+    /// provided: the one price in the feed that comes from sales rather
+    /// than from what sellers ask.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avg_sale: Option<Copper>,
     /// Cheapest price levels (at most [`DEPTH_LEVELS`]), when raw listings
     /// were available. Lets the planner price large purchases exactly.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -188,6 +197,8 @@ pub fn aggregate(listings: &[Listing]) -> Vec<PriceQuote> {
                 auctions,
                 sold_per_day: None,
                 change_24h: None,
+                sale_rate: None,
+                avg_sale: None,
                 depth: levels.into_iter().take(DEPTH_LEVELS).collect(),
             }
         })

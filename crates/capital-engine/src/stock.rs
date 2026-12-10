@@ -4,7 +4,8 @@
 //! * **craft**: a recipe some character knows turns it into more than the
 //!   materials would fetch (owned materials are valued at what selling them
 //!   would net, missing ones at their purchase price);
-//! * **sell**: on the auction house, net of the cut, if the market is seen
+//! * **sell**: on the auction house, net of the cut and of the deposits
+//!   expected to be lost on listings that expire, if the market is seen
 //!   buying it and absorbs the quantity, after what is already listed, in
 //!   reasonable time;
 //! * **vendor**: a merchant pays more than the auction house would;
@@ -121,13 +122,14 @@ impl Engine {
         for (&item, &quantity) in &pool {
             let quote = book.quote(item);
             let info = book.item(item);
-            let net_unit = book.net_sell_price(item);
             let sold = quote.and_then(|q| q.sold_per_day).filter(|s| *s > 0.0);
-            let sell_net = net_unit.map(|u| u.saturating_mul(quantity as i64));
-            // Buyers spread over everything on sale: ours goes at the pace
-            // the market clears what is listed now plus ours.
-            let listed_now = quote.map(|q| q.quantity as f64).unwrap_or(0.0);
-            let days_to_sell = sold.map(|s| (listed_now + quantity as f64) / s);
+            // After the cut and the deposits expected to be lost on listings
+            // that expire and are posted again.
+            let sell_net = book.net_sale_value(item, quantity);
+            // The rule every page uses: the user's share of the sales, or
+            // more when ours are a larger part of what is on sale.
+            let listed_now = quote.map(|q| q.quantity).unwrap_or(0);
+            let days_to_sell = capital_core::liquidity::days_to_sell(quantity, sold, listed_now, settings.market_share);
             let vendor_value = info.and_then(|i| i.vendor_sell).filter(|v| *v > 0).map(|v| v.saturating_mul(quantity as i64));
 
             // The best recipe that uses it, among those someone knows.
@@ -291,6 +293,17 @@ mod tests {
 
         let advice = e.stock_advice(&market, now).unwrap();
         assert!(!advice.is_empty());
+        // What selling nets is the price every decision expects (drawn
+        // toward the usual price when above it), not today's ask, after the
+        // cut and the deposits expected to be lost.
+        let settings = e.settings().unwrap();
+        let (_, book) = crate::analysis::book_for(&e.db(), &settings, &market).unwrap().unwrap();
+        for a in &advice {
+            assert_eq!(a.sell_net, book.net_sale_value(a.item_id, a.quantity), "{}", a.name);
+            if let Some(net) = book.net_sell_price(a.item_id) {
+                assert!(a.sell_net.unwrap() <= net * a.quantity as i64, "{}", a.name);
+            }
+        }
         assert!(advice.windows(2).all(|w| w[0].value >= w[1].value), "most valuable first");
         assert!(advice.iter().all(|a| ["craft", "sell", "vendor", "keep"].contains(&a.action.as_str())));
 
@@ -314,9 +327,11 @@ mod tests {
             assert!(c.crafts as f64 <= (c.product_sold_per_day * CRAFT_DAYS * 0.10).max(1.0), "{} crafts for {}/day", c.crafts, c.product_sold_per_day);
         }
         // A sale is advised only where the market is seen buying, within two
-        // weeks of its pace counting what is already listed.
+        // weeks by the rule every page uses.
         for a in advice.iter().filter(|a| a.action == "sell") {
             assert!(a.days_to_sell.is_some_and(|d| d <= 14.0), "{}: {:?}", a.name, a.days_to_sell);
+            let q = book.quote(a.item_id).unwrap();
+            assert_eq!(a.days_to_sell, capital_core::liquidity::days_to_sell(a.quantity, q.sold_per_day, q.quantity, settings.market_share));
         }
         for a in advice.iter().filter(|a| a.action == "craft") {
             let c = a.craft.as_ref().unwrap();

@@ -20,7 +20,7 @@ use capital_core::portfolio::{value_characters, PortfolioSummary, ValuationParam
 use capital_core::pricing::PriceBook;
 use capital_core::recipe::Recipe;
 use capital_core::routes::{loop_length, plan_loop, Waypoint};
-use capital_core::stats::{analyze, PricePoint};
+use capital_core::stats::{median_of_days, PricePoint};
 use capital_core::trading::{find_flips, FlipOpportunity, FlipParams, Reference, ReferenceKind};
 use capital_core::{ItemId, Timestamp, DAY};
 use capital_savedvars::MapPoint;
@@ -31,6 +31,8 @@ use crate::{Engine, EngineError, Result};
 
 /// Window used for reference prices ("normal" price of an item).
 const REFERENCE_WINDOW: i64 = 14 * DAY;
+/// Days with a price an item needs in that window to have a reference.
+const REFERENCE_MIN_DAYS: usize = 5;
 
 /// Builds the price book of a market from its latest snapshot.
 pub(crate) fn book_for(db: &Store, settings: &Settings, market: &MarketKey) -> Result<Option<(MarketSnapshot, PriceBook)>> {
@@ -165,16 +167,21 @@ fn known_in_market(characters: &[Character], market: &MarketKey) -> HashSet<u32>
     pool.iter().flat_map(|c| c.known_recipe_set()).collect()
 }
 
-/// Reference prices from local history: the median market value over the
-/// last two weeks, when at least 24 observations exist.
+/// Reference prices from local history: the median over the last two
+/// weeks of each day's median market value, for the items priced on at
+/// least [`REFERENCE_MIN_DAYS`] of those days. Days, not points: the
+/// history holds one point a day where it was imported and one an hour
+/// where the app ran, so counting points left a fresh install with no
+/// reference at all (15 daily points never reach 24) and made the "14-day
+/// median" of a running app the median of its last two days.
 pub(crate) fn references(db: &Store, market: &MarketKey, now: Timestamp) -> Result<HashMap<ItemId, Reference>> {
-    let series = db.market_value_series(market, now - REFERENCE_WINDOW)?;
+    let since = now - REFERENCE_WINDOW;
+    let series = db.market_value_series(market, since)?;
     Ok(series
         .into_iter()
-        .filter(|(_, pts)| pts.len() >= 24)
         .filter_map(|(item, pts)| {
-            let s = analyze(&pts, REFERENCE_WINDOW)?;
-            Some((item, Reference { price: s.median, kind: ReferenceKind::HistoryMedian }))
+            let price = median_of_days(&pts, since, now + 1, REFERENCE_MIN_DAYS)?;
+            Some((item, Reference { price, kind: ReferenceKind::HistoryMedian }))
         })
         .collect())
 }
@@ -222,7 +229,8 @@ pub enum AlertKind {
     /// a moment to sell.
     PriceSpike,
     /// Something the player holds or watches has far fewer units on sale
-    /// than usual: whoever sells now sets the price.
+    /// than usual, while it sells at least once a day and its price is not
+    /// sliding: whoever sells now sets the price.
     SupplyDrop,
 }
 
@@ -488,7 +496,9 @@ impl Engine {
                 groups.entry(m.id()).or_insert_with(|| (m.clone(), Vec::new())).1.push(c);
             }
         }
-        let params = ValuationParams { liquidation_days: 7.0, market_share: settings.market_share.max(0.05) * 2.5, now, ..Default::default() };
+        // The user's share of the sales, as every page that says how long
+        // goods take to sell.
+        let params = ValuationParams { liquidation_days: 7.0, market_share: settings.market_share, now, ..Default::default() };
         let mut total = PortfolioSummary::default();
         for (_, (market, chars)) in groups {
             let part = match book_for(&db, &settings, &market)? {
@@ -687,14 +697,18 @@ impl Engine {
         }
         for item in units.keys().chain(watched.iter()).copied().collect::<HashSet<_>>() {
             let Some(q) = book.quote(item) else { continue };
-            let week = db.history(market, item, now - 7 * DAY)?;
-            if week.len() < 24 {
-                continue;
-            }
-            let mut counts: Vec<u64> = week.iter().map(|h| h.quantity).collect();
-            counts.sort_unstable();
-            let usual = counts[counts.len() / 2];
-            if usual >= 20 && (q.quantity as f64) < usual as f64 * SUPPLY_DROP_RATIO {
+            // The week's usual count: the median over its days of each day's
+            // median, three days at least (days, not points, as the
+            // references).
+            let week: Vec<PricePoint> = db.history(market, item, now - 7 * DAY)?.iter().map(|h| PricePoint { at: h.at, price: h.quantity as i64 }).collect();
+            let Some(usual) = median_of_days(&week, now - 7 * DAY, now + 1, 3) else { continue };
+            // Few on sale sets the price only where buyers are: a sale a day
+            // at least, and a price that is not sliding under its usual one
+            // (fewer listings of something nobody buys, or that is losing
+            // value, is no seller's market).
+            let demand = q.sold_per_day.is_some_and(|s| s >= 1.0);
+            let sliding = book.usual(item).is_some_and(|u| q.market_value < u);
+            if usual >= 20 && (q.quantity as f64) < usual as f64 * SUPPLY_DROP_RATIO && demand && !sliding {
                 let name = book.name(item);
                 out.push(Alert {
                     kind: AlertKind::SupplyDrop,
@@ -732,7 +746,12 @@ impl Engine {
                 });
             }
         }
-        // Forecast moves on watched items (hourly model, next 24 h).
+        // Forecast moves on watched items (hourly model, next 24 h). The
+        // review of the old forecast asked to hold this alert until moves of
+        // 10 % called this way went the right way 65 % of the times at
+        // least (they went it 54 %); the forecast drawn back toward the week
+        // went it 75 % (344 calls; a week of 60 busy items, hourly:
+        // `capital backtest --hourly`). A thin sample: measure it again.
         for item in &watched {
             let pts: Vec<PricePoint> = db.history(market, *item, now - 21 * DAY)?.iter().map(|h| PricePoint { at: h.at, price: h.market_value }).collect();
             if let Some(f) = forecast(&pts, ForecastSpec::HOURLY) {

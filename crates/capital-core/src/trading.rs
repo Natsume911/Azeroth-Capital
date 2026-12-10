@@ -104,9 +104,11 @@ pub fn find_flips(
             continue;
         }
         // A market sliding below its own history is no bargain: the discount
-        // and the resale are measured on the lower of the reference and
-        // today's market value.
+        // and the resale are measured on the lowest of the reference,
+        // today's market value and what that value is expected to be by
+        // the time the units sell (drawn toward the week's usual price).
         let base = if q.market_value > 0 { reference.price.min(q.market_value) } else { reference.price };
+        let base = book.expected_price(q.item_id, 1.0).filter(|p| *p > 0).map_or(base, |p| base.min(p));
         let discount = 1.0 - q.min_buyout as f64 / base as f64;
         if discount < params.min_discount {
             continue;
@@ -225,6 +227,21 @@ mod tests {
         let b = book(House::Alliance, vec![q]);
         let f = &find_flips(&b, &refs, &FlipParams { budget: 10_000_000, ..Default::default() })[0];
         assert!(f.sell_unit <= 6_000 && f.max_buy <= 4_800, "{f:?}");
+    }
+
+    #[test]
+    fn a_bargain_is_resold_at_the_price_expected_not_at_todays_peak() {
+        // The 14-day reference and today's market value both say 10s, but
+        // the item usually sold for 6s 40c this past week: by the time the
+        // units sell, its value is expected half-way back (√(1 000 × 640) =
+        // 800), so a 6s listing resells at 98 % of 8s, not of 10s.
+        let mut q = quote(1, 600, 1_000, 100, Some(40.0));
+        q.depth = vec![PriceLevel { price: 600, quantity: 6 }, PriceLevel { price: 1_000, quantity: 94 }];
+        let refs: HashMap<ItemId, Reference> = [(1, Reference { price: 1_000, kind: ReferenceKind::HistoryMedian })].into_iter().collect();
+        let b = book(House::Alliance, vec![q]).with_usual(HashMap::from([(1, 640)]));
+        let flips = find_flips(&b, &refs, &FlipParams { budget: 1_000_000, ..Default::default() });
+        assert_eq!(flips[0].sell_unit, 784, "{flips:?}");
+        assert_eq!(flips[0].max_buy, 640, "the bargain threshold moves with it");
     }
 
     #[test]

@@ -238,7 +238,10 @@ cargo run -p capital-cli -- market --limit 20
 cargo run -p capital-cli -- item 12360
 cargo run -p capital-cli -- plan --budget 250g --bank
 cargo run -p capital-cli -- refresh --market eu/normal/alliance --catalogue
+cargo run -p capital-cli -- backtest
 ```
+
+`backtest` replays the price history kept in the database day by day: each forecast sees only the prices before its day and is scored at 1, 3 and 7 days against "the price stays", the 7-day median and the price the decisions use, with the share of real prices inside its 80 % and 95 % bands (`--hourly` for hours, `--from`/`--until` for a window). Every change to the forecasts is judged by it.
 
 For the CLI, pass the Blizzard credentials in `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET`.
 

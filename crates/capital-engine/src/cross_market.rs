@@ -289,7 +289,11 @@ fn class_name(settings: &Settings, c: Class) -> String {
 fn sales_text(settings: &Settings, s: SalesSource) -> String {
     match s {
         SalesSource::Measured => tr(settings, "vendite misurate su questa casa", "sales measured at this house"),
-        SalesSource::Regional => tr(settings, "vendite: media regionale per casa (stima della fonte)", "sales: the region's average for a house (the source's estimate)"),
+        SalesSource::Regional => tr(
+            settings,
+            "vendite: media regionale per casa, riportata alle dimensioni di questa casa quando note (stima della fonte)",
+            "sales: the region's average for a house, sized to this house when its size is known (the source's estimate)",
+        ),
         SalesSource::Scaled => tr(settings, "vendite: media regionale ridotta alla quota di offerta di questa casa (nostra stima)", "sales: the region's average scaled to this house's share of the supply (our estimate)"),
         SalesSource::None => tr(settings, "vendite non note", "sales not known"),
     }
@@ -382,7 +386,7 @@ fn opportunity_view(settings: &Settings, o: &Opportunity) -> OpportunityView {
         "{} {}: {} ({}).",
         t("Tempo per vendere tutto", "Time to sell it all"),
         days(settings, o.days_to_sell),
-        t("la tua quota delle vendite della casa", "your share of the house's sales"),
+        t("la tua quota delle vendite della casa, o di più se i tuoi sono buona parte di ciò che è in vendita", "your share of the house's sales, or more where yours are much of what is on sale"),
         sales_text(settings, o.sales)
     ));
     lines.push(format!(
@@ -733,8 +737,8 @@ impl Engine {
         ));
         if data.iter().any(|d| d.observed_hours < 6.0) {
             notes.push(t(
-                "Le vendite al giorno sono la media regionale per casa stimata dalla fonte, uguale per ogni casa: per Blackwater è ridotta alla sua quota di offerta (nostra stima). Con le tue credenziali Battle.net l'app le misura casa per casa.",
-                "Sales a day are the source's estimate of the region's average for a house, the same in every house: for Blackwater it is scaled to its share of the supply (our estimate). With your Battle.net credentials the app measures them house by house.",
+                "Le vendite al giorno sono la media regionale per casa stimata dalla fonte: per una casa di fazione è riportata alle sue inserzioni rispetto alla casa media della regione, quando note; per Blackwater è ridotta alla sua quota di offerta (nostre stime). Con le tue credenziali Battle.net l'app le misura casa per casa.",
+                "Sales a day are the source's estimate of the region's average for a house: for a faction house it is sized to its listings against the region's average house, when known; for Blackwater it is scaled to its share of the supply (our estimates). With your Battle.net credentials the app measures them house by house.",
             ));
         }
         if !data.iter().any(|d| d.book.quotes().any(|q| !q.depth.is_empty())) {

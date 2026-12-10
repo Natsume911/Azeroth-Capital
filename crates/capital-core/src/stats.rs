@@ -124,6 +124,48 @@ fn daily_closes(pts: &[PricePoint]) -> Vec<Copper> {
     out.into_iter().map(|(_, p)| p).collect()
 }
 
+/// The median price of each UTC day, oldest first, for the points from
+/// `since` up to (not including) `until`.
+pub fn daily_medians(points: &[PricePoint], since: Timestamp, until: Timestamp) -> Vec<(i64, Copper)> {
+    let mut pts: Vec<PricePoint> = points.iter().copied().filter(|p| p.price > 0 && p.at >= since && p.at < until).collect();
+    pts.sort_by_key(|p| p.at);
+    let mut out = Vec::new();
+    let mut day: Vec<Copper> = Vec::new();
+    for (i, p) in pts.iter().enumerate() {
+        day.push(p.price);
+        let d = p.at.div_euclid(DAY);
+        if pts.get(i + 1).map_or(true, |n| n.at.div_euclid(DAY) != d) {
+            out.push((d, median_copper(&mut day)));
+            day.clear();
+        }
+    }
+    out
+}
+
+/// The median over the days of each day's median price, from `since` up to
+/// (not including) `until`; `None` with fewer than `min_days` days priced.
+/// Days, not points: a history mixes one point a day (imported from a
+/// daily feed) with one an hour (while the app runs), and 24 points of one
+/// evening must not outvote a week.
+pub fn median_of_days(points: &[PricePoint], since: Timestamp, until: Timestamp, min_days: usize) -> Option<Copper> {
+    let mut days: Vec<Copper> = daily_medians(points, since, until).into_iter().map(|(_, p)| p).collect();
+    (days.len() >= min_days.max(1)).then(|| median_copper(&mut days))
+}
+
+/// Median of prices, the lower and upper middle averaged (as the store
+/// works out the usual price).
+fn median_copper(v: &mut [Copper]) -> Copper {
+    v.sort_unstable();
+    let n = v.len();
+    if n == 0 {
+        0
+    } else if n % 2 == 1 {
+        v[n / 2]
+    } else {
+        (v[n / 2 - 1] + v[n / 2]) / 2
+    }
+}
+
 /// Reduces a series to at most `max_points` points for sparklines by
 /// bucketing in time and keeping each bucket's last point.
 pub fn downsample(points: &[PricePoint], max_points: usize) -> Vec<PricePoint> {
@@ -178,6 +220,19 @@ mod tests {
         let s = analyze(&series(&[1_000, 100, 100]), DAY).unwrap();
         assert_eq!(s.points, 2, "only the last day is in the window");
         assert_eq!(s.max, 100);
+    }
+
+    #[test]
+    fn the_median_of_days_counts_days_not_points() {
+        // Two days of one point each, then a day the app ran every hour at
+        // a far higher price: one day among three, not 24 points of 26.
+        let mut pts = vec![PricePoint { at: 0, price: 100 }, PricePoint { at: DAY, price: 110 }];
+        pts.extend((0..24).map(|h| PricePoint { at: 2 * DAY + h * 3_600, price: 500 }));
+        assert_eq!(daily_medians(&pts, 0, 3 * DAY), vec![(0, 100), (1, 110), (2, 500)]);
+        assert_eq!(median_of_days(&pts, 0, 3 * DAY, 3), Some(110));
+        assert_eq!(median_of_days(&pts, 0, 3 * DAY, 4), None, "three days are not four");
+        assert_eq!(median_of_days(&pts, DAY, 3 * DAY, 2), Some(305), "two days: the middle two averaged");
+        assert_eq!(median_of_days(&pts, 0, 2 * DAY, 1), Some(105), "`until` itself is left out");
     }
 
     #[test]

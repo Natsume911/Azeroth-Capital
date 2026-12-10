@@ -71,6 +71,8 @@ pub(crate) fn scan_snapshot(scan: &capital_savedvars::export::AuctionScan, marke
                 auctions: i.auctions,
                 sold_per_day: old.and_then(|o| o.sold_per_day),
                 change_24h: old.and_then(|o| o.change_24h),
+                sale_rate: old.and_then(|o| o.sale_rate),
+                avg_sale: old.and_then(|o| o.avg_sale),
                 depth: i.levels.iter().map(|(p, q)| PriceLevel { price: *p, quantity: *q }).collect(),
             }
         })

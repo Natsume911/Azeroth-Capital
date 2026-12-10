@@ -1316,6 +1316,8 @@ mod tests {
             auctions: 1,
             sold_per_day,
             change_24h: None,
+            sale_rate: None,
+            avg_sale: None,
             depth: vec![],
         };
         use capital_core::item::ItemInfo;

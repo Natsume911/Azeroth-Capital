@@ -21,6 +21,7 @@
 pub mod addon_data;
 mod analysis;
 pub mod atlas;
+mod backtest;
 pub mod battlenet;
 pub mod craft_results;
 pub mod cross_market;

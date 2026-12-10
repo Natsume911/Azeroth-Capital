@@ -278,4 +278,10 @@ CREATE TABLE craft_expectations (
     data         TEXT    NOT NULL
 ) WITHOUT ROWID;
 "#,
+    // What the price feed passes through of the region's sales: the share
+    // of listings that sell and the average price paid.
+    r#"
+ALTER TABLE quotes ADD COLUMN sale_rate REAL;
+ALTER TABLE quotes ADD COLUMN avg_sale INTEGER;
+"#,
 ];

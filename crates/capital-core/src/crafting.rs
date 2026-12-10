@@ -236,6 +236,8 @@ pub(crate) mod fixtures {
             auctions: 1,
             sold_per_day: sold,
             change_24h: None,
+            sale_rate: None,
+            avg_sale: None,
             depth: vec![],
         }
     }
@@ -291,14 +293,29 @@ mod tests {
         assert_eq!(e.cost, 460);
         // sale: min(899, 950) = 899; cut 5 % → 855 (floor 44.95 = 44 → 855)
         assert_eq!(e.sale_unit, 899);
-        // deposit 60 % of vendor sell 100 = 60, sell-through 400/(180+400)≈0.69 → loss ≈ 19
-        assert_eq!(e.expected_deposit_loss, 19);
-        assert_eq!(e.revenue_net, 855 - 19);
-        assert_eq!(e.profit, 855 - 19 - 460);
+        // deposit 60 % of vendor sell 100 = 60, sell-through 400/(180+400)
+        // ≈ 0.69: an expiry 0.31 of the time, listed again up to three
+        // times: 0.310 + 0.096 + 0.030 = 0.4365 deposits → 26
+        assert_eq!(e.expected_deposit_loss, 26);
+        assert_eq!(e.revenue_net, 855 - 26);
+        assert_eq!(e.profit, 855 - 26 - 460);
         assert!(e.known && e.complete);
         // 400 sold/day × 10 % = 40 crafts/day
         assert_eq!(e.daily_potential, Some(e.profit * 40));
         assert!(e.warnings.contains(&CraftWarning::EstimatedPrices));
+    }
+
+    #[test]
+    fn a_product_above_its_usual_price_is_counted_at_the_price_expected() {
+        // The elixir usually sold for 6s 25c this week; today it lists at
+        // 9s: the plan counts it half-way back (√(899 × 625) ≈ 750), which
+        // takes a third off the craft's profit.
+        let book = demo_book().with_usual(std::collections::HashMap::from([(3, 625)]));
+        let e = evaluate(&book, &elixir_recipe(), true, &CraftingParams::default()).unwrap();
+        assert_eq!(e.sale_unit, 750);
+        assert_eq!(e.sale_unit, book.sell_price(3).unwrap());
+        let today = evaluate(&demo_book(), &elixir_recipe(), true, &CraftingParams::default()).unwrap();
+        assert!(e.profit < today.profit * 2 / 3, "{} vs {}", e.profit, today.profit);
     }
 
     #[test]

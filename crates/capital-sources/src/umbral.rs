@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use capital_core::auctions::{MarketSnapshot, PriceQuote, SourceKind};
 use capital_core::item::{ItemInfo, Quality};
-use capital_core::market::{House, MarketKey};
+use capital_core::market::{House, MarketKey, Region};
 use capital_core::leveling::SkillRecipe;
 use capital_core::recipe::{known_cooldown, Reagent, Recipe};
 use capital_core::{ItemId, Timestamp};
@@ -83,6 +83,13 @@ impl<'a> Umbral<'a> {
         parse_recipes(&resp.body)
     }
 
+    /// How many listings each auction house of `region` holds (`/houses`):
+    /// what sizes a house against the others.
+    pub fn fetch_house_sizes(&self, region: Region) -> Result<Vec<HouseSize>> {
+        let resp = self.get("/houses", &[("region", region.as_str())])?;
+        parse_houses(&resp.body)
+    }
+
     /// Daily history (up to ~90 days) of every item of one house: used to
     /// bootstrap charts and forecasts on first launch.
     pub fn fetch_history(&self, market: &MarketKey, houses: &HouseMap) -> Result<Vec<DailyPoint>> {
@@ -93,6 +100,56 @@ impl<'a> Umbral<'a> {
         let resp = self.get("/history", &[("region", market.region.as_str()), ("house", &house.to_string())])?;
         parse_history(&resp.body)
     }
+}
+
+/// One auction house and the listings it holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, Deserialize)]
+pub struct HouseSize {
+    pub house_id: u32,
+    pub house: House,
+    pub listings: u64,
+}
+
+/// Parses `/houses`: every set of a region with its three houses' ids and
+/// listings. Empty (reserved) sets are left out.
+pub fn parse_houses(body: &[u8]) -> Result<Vec<HouseSize>> {
+    #[derive(Deserialize)]
+    struct Set {
+        #[serde(default)]
+        empty: bool,
+        houses: std::collections::BTreeMap<String, u32>,
+        listings: std::collections::BTreeMap<String, u64>,
+    }
+    #[derive(Deserialize)]
+    struct Doc {
+        sets: Vec<Set>,
+    }
+    let doc: Doc = serde_json::from_slice(body).map_err(|e| schema(format!("houses: {e}")))?;
+    let mut out = Vec::new();
+    for set in doc.sets.iter().filter(|s| !s.empty) {
+        for house in House::ALL {
+            let name = faction_param(house);
+            if let (Some(id), Some(listings)) = (set.houses.get(name), set.listings.get(name)) {
+                out.push(HouseSize { house_id: *id, house, listings: *listings });
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// How large a faction house is against the region's average faction house,
+/// by listings: what the region's sales a day of an average house are
+/// scaled by for it. `None` for Blackwater (its sales are scaled to its
+/// supply item by item), for a house not in the list, or with too few
+/// houses to say.
+pub fn house_factor(sizes: &[HouseSize], house_id: u32) -> Option<f64> {
+    let faction: Vec<f64> = sizes.iter().filter(|s| s.house != House::Neutral && s.listings > 0).map(|s| s.listings as f64).collect();
+    let this = sizes.iter().find(|s| s.house_id == house_id && s.house != House::Neutral)?;
+    if faction.len() < 2 || this.listings == 0 {
+        return None;
+    }
+    let mean = faction.iter().sum::<f64>() / faction.len() as f64;
+    Some((this.listings as f64 / mean).clamp(0.1, 4.0))
 }
 
 fn faction_param(house: House) -> &'static str {
@@ -140,6 +197,7 @@ pub fn parse_items(body: &[u8], market: &MarketKey) -> Result<(MarketSnapshot, V
     let mut described = std::collections::HashSet::new();
     let mut suffixes: Vec<(String, String)> = Vec::new();
     let (c_mkt, c_med, c_qty, c_n, c_chg, c_sold) = (c("mkt"), c("med"), c("qty"), c("n"), c("chg24"), c("sold_per_day"));
+    let (c_rate, c_avg) = (c("sale_rate"), c("avg_sale"));
 
     let mut quotes = Vec::with_capacity(doc.rows.len());
     let mut items = Vec::new();
@@ -160,6 +218,8 @@ pub fn parse_items(body: &[u8], market: &MarketKey) -> Result<(MarketSnapshot, V
             auctions: int(c_n).unwrap_or(0).clamp(0, u32::MAX as i64) as u32,
             sold_per_day: get(c_sold).and_then(Value::as_f64).filter(|v| v.is_finite() && *v >= 0.0),
             change_24h: get(c_chg).and_then(Value::as_f64).filter(|v| v.is_finite()),
+            sale_rate: get(c_rate).and_then(Value::as_f64).filter(|v| v.is_finite() && (0.0..=1.0).contains(v)),
+            avg_sale: get(c_avg).and_then(Value::as_f64).filter(|v| v.is_finite() && *v >= 1.0 && *v < 1e12).map(|v| v.round() as i64),
             depth: Vec::new(),
         });
         if let Some(sfx) = get(c_sfx).and_then(Value::as_str).filter(|s| !s.is_empty() && s.len() <= 64) {
@@ -349,9 +409,13 @@ mod tests {
         assert_eq!((bar.min_buyout, bar.market_value, bar.median, bar.quantity, bar.auctions), (1446, 1446, 1499, 4765, 72));
         assert_eq!(bar.sold_per_day, Some(1839.74));
         assert_eq!(bar.change_24h, Some(-3.9));
+        // The region's sales passed through: the share of listings that
+        // sell and the average price paid.
+        assert_eq!((bar.sale_rate, bar.avg_sale), (Some(0.773), Some(1850)));
         let sword = s.quotes.iter().find(|q| q.item_id == 15210).unwrap();
         assert_eq!(sword.variant, "u:x1019");
         assert_eq!(sword.sold_per_day, None);
+        assert_eq!((sword.sale_rate, sword.avg_sale), (None, None));
         // An item on sale only with a random suffix still enters the
         // catalogue, once, from its variant row.
         assert_eq!(items.len(), 4);
@@ -423,6 +487,25 @@ mod tests {
         let potion = s.iter().find(|x| x.spell_id == 3448).unwrap();
         assert_eq!((potion.learn, potion.yellow, potion.grey), (None, 185, 225));
         assert_eq!(s.len(), 5, "a recipe without thresholds or reagents is left out");
+    }
+
+    #[test]
+    fn sizes_a_house_against_the_regions_faction_houses() {
+        // Four faction houses (one set reserved and empty): the average
+        // holds 100 000 listings; a house of 180 000 sells about 1.8 times
+        // the region's average, a small one a fifth of it.
+        let body = r#"{"region":"eu","sets":[
+            {"set":"A","empty":false,"houses":{"alliance":110,"horde":113,"neutral":116},"listings":{"alliance":180000,"horde":100000,"neutral":30000}},
+            {"set":"C","empty":true,"houses":{"alliance":112,"horde":115,"neutral":118},"listings":{"alliance":0,"horde":0,"neutral":0}},
+            {"set":"D","empty":false,"houses":{"alliance":119,"horde":120,"neutral":121},"listings":{"alliance":100000,"horde":20000,"neutral":1000}}]}"#;
+        let sizes = parse_houses(body.as_bytes()).unwrap();
+        assert_eq!(sizes.len(), 6);
+        assert_eq!(sizes[0], HouseSize { house_id: 110, house: House::Alliance, listings: 180_000 });
+        assert!((house_factor(&sizes, 110).unwrap() - 1.8).abs() < 1e-9);
+        assert!((house_factor(&sizes, 120).unwrap() - 0.2).abs() < 1e-9);
+        assert_eq!(house_factor(&sizes, 116), None, "Blackwater is scaled item by item");
+        assert_eq!(house_factor(&sizes, 999), None);
+        assert!(parse_houses(b"{}").is_err());
     }
 
     #[test]

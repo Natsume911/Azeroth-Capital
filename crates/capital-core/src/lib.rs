@@ -15,6 +15,7 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
 pub mod auctions;
+pub mod backtest;
 pub mod character;
 pub mod crafting;
 pub mod cross;
