@@ -26,7 +26,9 @@ local CHECKS = {
 	-- The record of your own auctions: the deposit of a post, the letters
 	-- and messages that tell how an auction ended, in the client's words.
 	{ { "Registro delle tue aste", "Record of your auctions" }, { "C_AuctionHouse.CalculateCommodityDeposit", "C_AuctionHouse.CalculateItemDeposit", "AUCTION_EXPIRED_MAIL_SUBJECT", "AUCTION_REMOVED_MAIL_SUBJECT", "ERR_AUCTION_SOLD_S", "ERR_AUCTION_EXPIRED_S" } },
-	{ { "Professioni", "Professions" }, { "C_TradeSkillUI.GetAllRecipeIDs", "C_TradeSkillUI.GetRecipeSchematic", "C_TradeSkillUI.CraftRecipe" } },
+	-- The professions held and their recipes, read again at login and as
+	-- they change (a profession left, a recipe learned with the window shut).
+	{ { "Professioni", "Professions" }, { "C_TradeSkillUI.GetAllRecipeIDs", "C_TradeSkillUI.GetRecipeSchematic", "C_TradeSkillUI.CraftRecipe", "GetProfessions", "GetProfessionInfo", "IsPlayerSpell" } },
 	{ { "Borse e banca", "Bags and bank" }, { "C_Container.GetContainerNumSlots", "C_Container.GetContainerItemInfo", "C_Container.UseContainerItem" } },
 	{ { "Posta", "Mail" }, { "GetInboxHeaderInfo", "GetInboxInvoiceInfo", "TakeInboxMoney", "TakeInboxItem" } },
 	{ { "Mercanti", "Merchants" }, { "GetMerchantNumItems", "C_MerchantFrame.GetItemInfo", "BuyMerchantItem" } },

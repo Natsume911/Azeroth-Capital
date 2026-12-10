@@ -503,7 +503,19 @@ do
 	GetProfessionInfo = info
 	ns.CaptureProfessionLevels()
 	check(c.recipes[7001] == nil and c.cooldowns[7001] == nil and c.recipes[7002] and c.recipes[2330], "leatherworking left: its recipes go, alchemy's stay")
-	AzerothCapitalDB.schematics[7001], AzerothCapitalDB.schematics[7002], c.recipes[7002] = nil, nil, nil
+	-- A recipe learned with the window closed: the event names it, and the
+	-- game's list of known spells adds those of a profession held.
+	mock.fire("NEW_RECIPE_LEARNED", 7003)
+	check(c.recipes[7003] == true, "a recipe learned at a trainer is known at once")
+	AzerothCapitalDB.schematics[7004] = { name = "Trainer Tonic", prof = "Alchemy", out = 2455, min = 1, max = 1, r = { { 2447, 1 } } }
+	AzerothCapitalDB.schematics[7005] = { name = "Old Kit 2", prof = "Leatherworking", out = 4265, min = 1, max = 1, r = { { 2318, 2 } } }
+	local isPlayerSpell = IsPlayerSpell
+	IsPlayerSpell = function(id) return id == 7004 or id == 7005 end
+	ns.CaptureProfessionLevels()
+	check(c.recipes[7004] == true and c.recipes[7005] == nil, "known spells of a profession held are added; of one left, not")
+	IsPlayerSpell = isPlayerSpell
+	AzerothCapitalDB.schematics[7001], AzerothCapitalDB.schematics[7002], AzerothCapitalDB.schematics[7004], AzerothCapitalDB.schematics[7005] = nil, nil, nil, nil
+	c.recipes[7002], c.recipes[7003], c.recipes[7004] = nil, nil, nil
 end
 
 check(#(AzerothCapitalDB.errors or {}) == 0, "no errors recorded: " .. tostring((AzerothCapitalDB.errors or {})[1] and AzerothCapitalDB.errors[1].e))

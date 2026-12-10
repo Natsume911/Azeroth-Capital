@@ -190,6 +190,22 @@ function ns.CaptureProfessionLevels()
 				if type(c.cooldowns) == "table" then c.cooldowns[id] = nil end
 			end
 		end
+		-- Recipes learned with the profession window closed (a trainer, a
+		-- book): the game says which recipe spells the character knows.
+		-- Only ever added here: what it leaves out may be a spell it does
+		-- not report, and a recipe goes only with its profession.
+		if IsPlayerSpell then
+			local unlearned = type(ns.db.unlearned) == "table" and ns.db.unlearned or {}
+			for _, catalogue in ipairs({ schematics, effects, unlearned }) do
+				for id, s in pairs(catalogue) do
+					local slug = type(s) == "table" and ns.ProfessionSlug(s.prof)
+					if slug and held[slug] and not c.recipes[id] then
+						local ok, knows = pcall(IsPlayerSpell, id)
+						if ok and knows then c.recipes[id] = true end
+					end
+				end
+			end
+		end
 	end
 end
 
@@ -524,7 +540,16 @@ ns.On("BAG_UPDATE", function() if bankOpen then ns.Debounce("bank", 0.5, ns.Capt
 
 ns.On("TRADE_SKILL_SHOW", function() ns.Debounce("recipes", 0.5, ns.CaptureRecipes) end)
 ns.On("TRADE_SKILL_LIST_UPDATE", function() ns.Debounce("recipes", 0.5, ns.CaptureRecipes) end)
-ns.On("NEW_RECIPE_LEARNED", function() ns.Debounce("recipes", 0.5, ns.CaptureRecipes) end)
+-- A recipe learned is known at once, the profession window open or not
+-- (the event names it); the window, when open, then reads the rest.
+ns.On("NEW_RECIPE_LEARNED", function(_, recipeID)
+	local c, id = ns.Char(), tonumber(recipeID)
+	if c and id and id > 0 then
+		c.recipes = type(c.recipes) == "table" and c.recipes or {}
+		c.recipes[id] = true
+	end
+	ns.Debounce("recipes", 0.5, ns.CaptureRecipes)
+end)
 
 ns.On("MAIL_SHOW", function() mailOpen = true end)
 ns.On("MAIL_INBOX_UPDATE", function() ns.Debounce("mail", 0.5, ns.CaptureMail) end)

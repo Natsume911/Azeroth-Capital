@@ -183,6 +183,8 @@ C_Reputation = {
 	end,
 }
 function GetProfessions() return 1, 2, nil, nil, nil end
+-- The recipe spells the character knows, as the game tells them.
+function IsPlayerSpell(id) return false end
 function GetProfessionInfo(i)
 	if i == 1 then return "Alchimia", 1, 165, 225 end
 	if i == 2 then return "Erbalismo", 2, 170, 225 end
