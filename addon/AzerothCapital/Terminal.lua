@@ -1061,7 +1061,14 @@ local function fillProduction(p)
 		local need = positive(l.n) and l.n - (bought[l.i] or 0) or 0
 		local left = string.format("%d× %s", math.max(0, need), ns.Plain(l.name or ""))
 		local right = need <= 0 and GREEN .. ns.T("comprato", "bought") .. "|r" or (l.vendor and ns.T("mercante", "merchant") or ("≤ " .. money(l.max)))
-		shop[#shop + 1] = { left, right, l.i }
+		-- A click with the auction house open searches the material there,
+		-- as a shopping list should; else its page in the Market tab.
+		local item, name = l.i, ns.Plain(l.name or "")
+		local tip = { name, l.vendor and ns.T("Si compra dal mercante.", "Bought from a merchant.")
+			or ns.T("Clic con la casa d'aste aperta: lo cerca lì. Altrimenti apre la sua scheda nel Mercato.", "Click with the auction house open: it searches it there. Else it opens its page in the Market tab.") }
+		shop[#shop + 1] = { left, right, item, tip, function()
+			if not (ns.Items and ns.Items.ToAuction(item, name)) then T.ShowItem(item) end
+		end }
 	end
 	p.shop:Fill(shop, data() and ns.T("Niente da comprare.", "Nothing to buy.") or ns.T("La lista della spesa nasce dal piano dell'app.", "The shopping list comes from the app's plan."))
 	-- Secure buttons change only out of combat.

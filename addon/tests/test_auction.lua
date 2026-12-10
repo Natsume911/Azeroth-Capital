@@ -976,6 +976,20 @@ do
 		check(row.left:GetText() == "5× Minor Healing Potion" and row.right:GetText():find("mancano 1 materiali", 1, true) ~= nil and row.right:GetText():find("+" .. ns.Money(300), 1, true) ~= nil,
 			"Production says the same of the craft, beside its profit: " .. tostring(row.right:GetText()))
 		check(type(row.tip) == "table" and table.concat(row.tip, "\n"):find("Peacebloom: ne servono 5", 1, true) ~= nil and table.concat(row.tip, "\n"):find("Profitto atteso del piano: +" .. ns.Money(300), 1, true) ~= nil, "with the same sentences on hover")
+		-- A material on the shopping list: a click searches it at the open
+		-- auction house, else opens its page in the Market tab.
+		local shopRow = T.panes.production.shop.rows[1]
+		check(shopRow.item and type(shopRow.click) == "function", "a material row acts on a plain click")
+		local savedAH = AuctionHouseFrame
+		AuctionHouseFrame = nil
+		shopRow.click()
+		check(T.tab == "market", "with the house closed: its page in the Market tab, now " .. tostring(T.tab))
+		local searched
+		AuctionHouseFrame = { IsShown = function() return true end, SetSearchText = function(_, text) searched = text return true end, SearchBar = { StartSearch = function() end } }
+		T.Select("production")
+		shopRow.click()
+		check(searched ~= nil and searched ~= "" and T.tab == "production", "with the house open: searched there (" .. tostring(searched) .. ")")
+		AuctionHouseFrame = savedAH
 		local sell = line(lines, "Vendi: 1 oggetti")
 		check(sell and tip(sell):find("7× Silverleaf a " .. ns.Money(60) .. " (mai sotto " .. ns.Money(40) .. ")", 1, true) ~= nil, "what to post and at what price: " .. tip(sell))
 		sell[5]()
