@@ -115,11 +115,14 @@ enum Command {
     InstallAddon { source: PathBuf, forever_root: PathBuf },
     /// Retention policy, history thinning and database statistics.
     Maintenance,
-    /// How the price forecasts and the sale price the plan, the stock advice
-    /// and the trades count on would have done on this market's own history:
-    /// each forecast knows only the prices before it, and is scored against
-    /// the price that stays where it is, the week's median and half-way
-    /// between the two. Reads only.
+    /// How the price forecasts and the sale price the trades and bargains
+    /// count on would have done on this market's own history: each forecast
+    /// knows only the prices before it, and is scored against the price that
+    /// stays where it is, the week's median and half-way between the two.
+    /// With --decisions, the plans themselves made again day by day under
+    /// two price rules; with --liquidity, the hours at the front and the
+    /// length of auctions on the stored hourly prices. Reads only (the
+    /// liquidity test keeps the weight it measures in `calibration`).
     Backtest {
         /// The 24-hour forecast on hourly prices (1, 6, 12 and 24 hours
         /// ahead) instead of the 7-day one on daily prices (1, 3, 7 days).
@@ -143,7 +146,34 @@ enum Command {
         /// widths the bands need are measured at.
         #[arg(long, value_delimiter = ',')]
         horizons: Option<Vec<usize>>,
+        /// The decision test instead: the plan of the crafts (`craft`) or
+        /// the trades from Blackwater (`carry`) made again day by day,
+        /// counting products at today's price held to 1.5x usual and at the
+        /// expected sale price, scored on the days after. Both when no kind
+        /// is given.
+        #[arg(long, num_args = 0..=1, default_missing_value = "both", value_name = "craft|carry")]
+        decisions: Option<String>,
+        /// What a unit fetched in the decision test: `market` (the market
+        /// value of the day(s) after) or `asked` (the same, never above the
+        /// price asked that day). Both when omitted.
+        #[arg(long, value_name = "market|asked")]
+        reading: Option<String>,
+        /// Gold available a day in the decision test (default 300,5000).
+        #[arg(long, value_delimiter = ',')]
+        budget: Option<Vec<String>>,
+        /// The liquidity test instead: hours at the front of the queue and
+        /// undercuts from the stored hourly prices, how steady they are
+        /// between two halves of the period, and what the duration rule
+        /// would have lost against the best fixed duration.
+        #[arg(long)]
+        liquidity: bool,
     },
+    /// The record of your own results: your auctions by length (sold,
+    /// expired, cancelled, deposits lost), what the app said would sell
+    /// within the day and how often it did, the price you were paid against
+    /// the price advised. Over the last 30 days; nothing leaves this
+    /// computer.
+    Track,
     /// Set your market and game folder once, e.g.
     /// `capital setup --market eu/rp/alliance --language en`.
     Setup {
@@ -281,6 +311,14 @@ fn credentials() -> Option<Credentials> {
     Some(Credentials { client_id: id, client_secret: secret })
 }
 
+/// An amount of gold: a plain number is gold (`300`), else as `money_arg`.
+fn gold_arg(s: &str) -> Result<i64, String> {
+    match s.trim().parse::<u64>() {
+        Ok(g) => Ok(g as i64 * 10_000),
+        Err(_) => money_arg(&Some(s.to_string())).map(|v| v.unwrap_or(0)),
+    }
+}
+
 fn money_arg(s: &Option<String>) -> Result<Option<i64>, String> {
     s.as_ref().map(|v| parse_money(v).ok_or_else(|| format!("invalid amount `{v}` (use e.g. 250g, 12g 50s, 1.5g)"))).transpose()
 }
@@ -402,6 +440,175 @@ fn print_backtest(market: &MarketKey, r: &capital_core::backtest::BacktestReport
     table("Where the last price stood 25 %+ above the usual one (what choosing the dearest picks); sale price ratio below", &r.dear);
     for g in &r.dear {
         println!("  dear {}{unit}: sale {} / naive, mix {}", g.horizon, ratio(g.errors.sale_vs_naive()), ratio(g.errors.mix_vs_naive()));
+    }
+}
+
+/// The tables of `capital backtest --decisions`.
+fn print_decisions(market: &MarketKey, r: &capital_core::backtest::decisions::DecisionReport) {
+    use capital_core::backtest::decisions::{DecisionKind, Reading, LEVEL, TOLERANCE};
+    let g = |c: f64| c / 10_000.0;
+    let what = match r.kind {
+        DecisionKind::Craft => format!("the plan of the crafts at {}", market.id()),
+        DecisionKind::Carry => format!("the trades carried from Blackwater to the faction houses of {}/{}", market.region.as_str(), market.ruleset),
+    };
+    println!("Decision test of {what}: {} days of decisions{}.", r.decision_days, match (r.first_day, r.last_day) {
+        (Some(a), Some(b)) => format!(", {} to {}", show_day(a), show_day(b)),
+        _ => String::new(),
+    });
+    if r.decision_days == 0 {
+        println!("Nothing to score: a week of daily prices comes before the first decision, and a day after the last.");
+        return;
+    }
+    println!("Today's price is each day's market value (never the feed's daily minimum). Rules: A = {}; B = {}.", r.baseline.label(), r.candidate.label());
+    println!("Gold a day; realised on paper in two readings: market (the market value of the day after, or the mean of the days the goods take to sell), asked (the same, never above the price asked that day). A unit is never sold at a price nobody asked; nothing here is a real sale.");
+    println!();
+    println!("{:<34} {:<6} | {:>8} {:>8} {:>5} {:>5} {:>5} | {:>8} {:>8} {:>5} {:>5} {:>5} | {:>8} {:<18} {:>6}  B", "", "", "A exp", "A real", "ratio", "loss", "n", "B exp", "B real", "ratio", "loss", "n", "B - A", "95 %", "better");
+    for c in &r.comparisons {
+        let d = c.days.max(1) as f64;
+        let ratio = |x: Option<f64>| x.map(|v| format!("{v:.2}")).unwrap_or_else(|| "—".into());
+        println!(
+            "{:<34} {:<6} | {:>8.1} {:>8.1} {:>5} {:>4.0}% {:>5} | {:>8.1} {:>8.1} {:>5} {:>4.0}% {:>5} | {:>+8.1} [{:>+7.1}, {:>+7.1}] {:>3}/{:<3} {}",
+            c.label,
+            c.reading.label(),
+            g(c.baseline.expected as f64 / d),
+            g(c.baseline.realised as f64 / d),
+            ratio(c.baseline.ratio()),
+            c.baseline.loss_share() * 100.0,
+            c.baseline.actions,
+            g(c.candidate.expected as f64 / d),
+            g(c.candidate.realised as f64 / d),
+            ratio(c.candidate.ratio()),
+            c.candidate.loss_share() * 100.0,
+            c.candidate.actions,
+            g(c.diff_per_day),
+            g(c.diff_ci.0),
+            g(c.diff_ci.1),
+            c.better_days,
+            c.days,
+            c.verdict().label(),
+        );
+    }
+    println!();
+    println!("Gold spent a day and realised per 100 g spent:");
+    for c in &r.comparisons {
+        let d = c.days.max(1) as f64;
+        let per = |x: &capital_core::backtest::decisions::RuleResult| if x.spent > 0 { format!("{:+.1}", 100.0 * x.realised as f64 / x.spent as f64) } else { "—".into() };
+        println!("  {:<34} {:<6}  A {:>8.1} g, {:>6}   B {:>8.1} g, {:>6}", c.label, c.reading.label(), g(c.baseline.spent as f64 / d), per(&c.baseline), g(c.candidate.spent as f64 / d), per(&c.candidate));
+    }
+    for reading in Reading::BOTH {
+        if let (Some(a), Some(b)) = (r.ratio(r.baseline, reading), r.ratio(r.candidate, reading)) {
+            println!("Realised over expected, {} reading: A {a:.2}, B {b:.2}.", reading.label());
+        }
+    }
+    let in_use = match r.kind {
+        DecisionKind::Craft => r.baseline,
+        DecisionKind::Carry => r.candidate,
+    };
+    println!(
+        "B may replace A when the lower end of the interval of B - A is above -{:.0} % of A's realised gold in every reading, budget and pair of houses, and B loses on no larger share of its actions (passes); B does not pass when the whole interval is below zero or it loses more often anywhere; in between no loss is shown. B: {}.",
+        TOLERANCE * 100.0,
+        r.verdict().label()
+    );
+    println!(
+        "Rule in use for these decisions: {}. Its level (realised over expected within {:.1} to {:.1} in every reading): {}.",
+        in_use.label(),
+        LEVEL.0,
+        LEVEL.1,
+        if r.level_holds(in_use) { "holds" } else { "out of range" }
+    );
+    println!();
+}
+
+/// The tables of `capital backtest --liquidity`.
+fn print_liquidity_backtest(market: &MarketKey, r: &capital_core::liquidity::LiquidityBacktest) {
+    println!("Liquidity test of {}: {} items with hourly prices, {} hours ({} to {}).", market.id(), r.items, r.hours, r.first.map(show_day).unwrap_or_default(), r.last.map(show_day).unwrap_or_default());
+    if r.items == 0 {
+        println!("No hourly prices: the app (or the companion) keeps them while it runs; a week of hours is needed.");
+        return;
+    }
+    println!("Undercut: the lowest price fell from one hour to the next in {:.0} % of the hours (median item: every {:.1} h).", r.undercut_share * 100.0, r.median_hours_between_undercuts);
+    println!(
+        "A listing one copper under the lowest price stays at the front (nobody cheaper) {:.0} % of its first 2 h, {:.0} % of 8 h, {:.0} % of 24 h.",
+        r.front[0] * 100.0,
+        r.front[1] * 100.0,
+        r.front[2] * 100.0
+    );
+    println!(
+        "Hours at the front by item, first half against second half of the period: correlation {} over {} items; weight n0 = {:.1} days (written to calibration).",
+        r.halves_correlation.map(|c| format!("{c:.2}")).unwrap_or_else(|| "—".into()),
+        r.halves_items,
+        r.n0_days
+    );
+    println!(
+        "Chance to sell out within the auction, predicted on the first half, replayed on the second ({} cases): Brier {:.3} (rule in use, Poisson {:.3}; base rate {:.3}); reliability gap {} points.",
+        r.sell_cases,
+        r.brier,
+        r.brier_poisson,
+        r.brier_base,
+        r.reliability_gap.map(|g| format!("{:.0}", g * 100.0)).unwrap_or_else(|| "—".into())
+    );
+    if let Some(c) = &r.house_curve {
+        let row = |k: usize| c.at_least[k].iter().map(|v| format!("{v:.2}")).collect::<Vec<_>>().join(" / ");
+        println!("The house's curve on the first half (chance of at least 1 / 10 / 25 / 50 / 100 % of the hours at the front): 2 h {}; 8 h {}; 24 h {}.", row(0), row(1), row(2));
+    }
+    println!("Duration rule against the best fixed length, replayed on the second half (10 s margin, a tenth of a day's sales, three listings at most):");
+    for g in &r.regret {
+        println!(
+            "  {} session(s) a day, merchant price {:>4}: rule {:>6.1} c a unit, fixed 2 h {:>6.1} / 8 h {:>6.1} / 24 h {:>6.1}; best fixed {:>2} h; regret {:+.1} % of the margin (picked 2/8/24 h: {}/{}/{})",
+            g.sessions,
+            format_money(g.vendor),
+            g.rule_net,
+            g.fixed_net[0],
+            g.fixed_net[1],
+            g.fixed_net[2],
+            g.best_fixed,
+            g.regret * 100.0,
+            g.picks[0],
+            g.picks[1],
+            g.picks[2]
+        );
+    }
+    println!();
+}
+
+/// `capital track`.
+fn print_track(r: &capital_engine::TrackRecord) {
+    println!("Your record since {} (30 days): {} auctions posted, {} ended, {} still on sale.", show_day(r.from - r.from.rem_euclid(86_400)), r.auctions, r.closed, r.open);
+    if r.level == "few" {
+        println!("Still few results: {} ended. The record speaks from 10, says what is normal from 30.", r.closed);
+    }
+    for d in &r.by_duration {
+        if d.posted > 0 {
+            println!(
+                "  {:>2} h: {} posted, {} sold, {} sold in part, {} expired, {} cancelled, {} on sale; deposits lost {}.",
+                d.hours,
+                d.posted,
+                d.sold,
+                d.partly,
+                d.expired,
+                d.cancelled,
+                d.open,
+                format_money(d.deposits_lost)
+            );
+        }
+    }
+    println!("Deposits lost in all: {}.", format_money(r.deposits_lost));
+    println!("Advice given: {} ({} closed, {} still open: not counted).", r.advice, r.advice_closed, r.advice_open);
+    if r.said_within_day > 0 {
+        if r.level == "sentences" {
+            println!(
+                "When the app said \"sells within the day\", it did {} times out of {} ({} to {} is normal).",
+                r.came_true, r.said_within_day, r.normal_low, r.normal_high
+            );
+        } else {
+            println!("\"Sells within the day\": {} of {} lots did.", r.came_true, r.said_within_day);
+        }
+    }
+    if let (Some(p), true) = (r.price_realised, r.price_cases >= 10) {
+        println!("You were paid, at the median, {:.0} % of the price advised ({} sales).", p * 100.0, r.price_cases);
+    }
+    if let (Some(b), true) = (r.sell_brier, r.sell_cases >= 50) {
+        println!("Chance of selling out the app gave: Brier {b:.3} over {} lots.", r.sell_cases);
     }
 }
 
@@ -818,7 +1025,39 @@ fn run(cli: Cli) -> Result<(), String> {
                 std::thread::sleep(std::time::Duration::from_secs(10));
             }
         }
-        Command::Backtest { hourly, days, from, until, min_history, horizons } => {
+        Command::Backtest { hourly, days, from, until, min_history, horizons, decisions, reading, budget, liquidity } if decisions.is_some() || liquidity => {
+            let _ = (hourly, from, min_history, horizons);
+            let until = until.as_deref().map(parse_day).transpose()?.unwrap_or(t + 1);
+            if liquidity {
+                let r = engine.backtest_liquidity(&market, days, until).map_err(e)?;
+                print_liquidity_backtest(&market, &r);
+            }
+            if let Some(kind) = decisions {
+                use capital_core::backtest::decisions::{DecisionKind, DecisionSpec, Reading};
+                let mut spec = DecisionSpec::default();
+                if let Some(r) = reading {
+                    spec.readings = vec![match r.as_str() {
+                        "market" => Reading::Market,
+                        "asked" => Reading::Asked,
+                        other => return Err(format!("unknown reading {other:?}: market or asked")),
+                    }];
+                }
+                if let Some(b) = budget.filter(|b| !b.is_empty()) {
+                    spec.budgets = b.iter().map(|g| gold_arg(g)).collect::<Result<_, _>>()?;
+                }
+                let kinds = match kind.as_str() {
+                    "both" => vec![DecisionKind::Craft, DecisionKind::Carry],
+                    "craft" => vec![DecisionKind::Craft],
+                    "carry" => vec![DecisionKind::Carry],
+                    other => return Err(format!("unknown decisions {other:?}: craft or carry")),
+                };
+                for k in kinds {
+                    let r = engine.backtest_decisions(&market, k, &spec, days, until).map_err(e)?;
+                    print_decisions(&market, &r);
+                }
+            }
+        }
+        Command::Backtest { hourly, days, from, until, min_history, horizons, .. } => {
             let mut spec = if hourly { capital_core::backtest::BacktestSpec::hourly() } else { capital_core::backtest::BacktestSpec::daily() };
             if let Some(h) = horizons.filter(|h| !h.is_empty()) {
                 spec.horizons = h;
@@ -830,6 +1069,10 @@ fn run(cli: Cli) -> Result<(), String> {
             let until = until.as_deref().map(parse_day).transpose()?.unwrap_or(t + 1);
             let r = engine.backtest(&market, &spec, days, until).map_err(e)?;
             print_backtest(&market, &r);
+        }
+        Command::Track => {
+            let r = engine.track_record(t).map_err(e)?;
+            print_track(&r);
         }
         Command::Maintenance => {
             println!("Removed {} rows.", engine.maintenance(t).map_err(e)?);

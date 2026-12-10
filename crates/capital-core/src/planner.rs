@@ -267,7 +267,7 @@ fn plan_once(
             let from_stock = need.min(have);
             let to_buy = need - from_stock;
             if from_stock > 0 {
-                let v = book.opportunity_value(r.item_id)?;
+                let v = book.craft_material_value(r.item_id)?;
                 opportunity = opportunity.saturating_add(v.saturating_mul(from_stock as Copper));
             }
             if to_buy > 0 {

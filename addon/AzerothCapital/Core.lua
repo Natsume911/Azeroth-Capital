@@ -235,6 +235,7 @@ function ns.InitDB()
 		region = regionSlug(),
 	}
 	ns.db = db
+	if not db.noNames and ns.ForgetNames then ns.ForgetNames(db) end
 end
 
 -- The record of the logged-in character, created on first use.

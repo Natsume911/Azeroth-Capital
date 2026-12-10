@@ -133,6 +133,7 @@ function H.Record(scan, previous)
 	if gap and gap > 0 and gap <= H.PAIR_HOURS then
 		gone = H.Gone(previous.items, scan.items)
 		h.hours[day] = (h.hours[day] or 0) + gap
+		H.CountUndercuts(scan.market, previous.items, scan.items)
 	end
 	local function put(id, mv, min, qty)
 		local days = parse(h.items[id])
@@ -177,6 +178,58 @@ function H.Record(scan, previous)
 			ns.db.history[m] = nil
 		end
 	end
+end
+
+-- ------------------------------------------------------------ undercuts
+-- How often the lowest price of the items the player sells or makes falls
+-- between two scans of a house close together: db.under[market][item] =
+-- "pairs:falls", 300 items at most. The app reads how often an item is
+-- undercut from it where it has no hourly prices of its own.
+H.UNDER_MAX = 300
+
+local function watched()
+	local out = {}
+	local lists = ns.Lists and ns.Lists() or {}
+	for _, l in ipairs(lists.posts or {}) do out[l.i] = true end
+	for _, l in ipairs(lists.crafts or {}) do
+		local s = l.spell and ns.db.schematics and ns.db.schematics[l.spell]
+		if s and s.out then out[s.out] = true end
+	end
+	local c = ns.Char and ns.Char()
+	for _, a in ipairs(c and c.auctions or {}) do if a.i then out[a.i] = true end end
+	return out
+end
+
+function H.CountUndercuts(market, before, after)
+	if type(market) ~= "string" or type(before) ~= "table" or type(after) ~= "table" then return end
+	if type(ns.db.under) ~= "table" then ns.db.under = {} end
+	if type(ns.db.under[market]) ~= "table" then ns.db.under[market] = {} end
+	local u = ns.db.under[market]
+	local n = 0
+	for _ in pairs(u) do n = n + 1 end
+	for id in pairs(watched()) do
+		local a, b = before[id], after[id]
+		local x, y = type(a) == "table" and tonumber(a[1]), type(b) == "table" and tonumber(b[1])
+		if x and y and (u[id] or n < H.UNDER_MAX) then
+			if not u[id] then n = n + 1 end
+			local pairs_, falls = (u[id] or "0:0"):match("(%d+):(%d+)")
+			pairs_, falls = (tonumber(pairs_) or 0) + 1, (tonumber(falls) or 0) + (y < x and 1 or 0)
+			u[id] = pairs_ .. ":" .. falls
+		end
+	end
+end
+
+-- Hours between two undercuts of an item at the house the player is at,
+-- from the scans (each pair a few hours apart counts as one look): nil
+-- with fewer than six looks.
+function H.UndercutHours(itemID, market)
+	market = market or (ns.Scan and ns.Scan.Market and ns.Scan.Market())
+	local u = ns.db and type(ns.db.under) == "table" and market and ns.db.under[market]
+	local s = type(u) == "table" and u[itemID]
+	local pairs_, falls = type(s) == "string" and s:match("(%d+):(%d+)")
+	pairs_, falls = tonumber(pairs_), tonumber(falls)
+	if not (pairs_ and falls and pairs_ >= 6 and falls > 0) then return nil end
+	return pairs_ / falls
 end
 
 -- ---------------------------------------------------------------- reading

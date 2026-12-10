@@ -59,6 +59,11 @@ pub struct Settings {
     pub language: String,
     /// Whether the user acknowledged the data-source terms (shown once).
     pub terms_acknowledged: bool,
+    /// How many times a day the player comes back to the auction house (1,
+    /// 2 or 3 and more), the length of an auction is worked out with: a
+    /// simple choice, used until the addon has measured enough days of
+    /// play (`Engine::sessions_per_day`). 0: not chosen (once a day).
+    pub sessions_per_day: u32,
 }
 
 impl Default for Settings {
@@ -86,6 +91,7 @@ impl Default for Settings {
             // The welcome screen sets the system's language; English until then.
             language: "en".into(),
             terms_acknowledged: false,
+            sessions_per_day: 0,
         }
     }
 }
@@ -132,6 +138,9 @@ impl Settings {
         }
         if !(7..=400).contains(&self.history_days) {
             return Err(EngineError::Invalid("history must be kept between 7 and 400 days".into()));
+        }
+        if self.sessions_per_day > 3 {
+            return Err(EngineError::Invalid("sessions a day must be 1, 2 or 3 (or 0: not chosen)".into()));
         }
         if !matches!(self.language.as_str(), "it" | "en") {
             return Err(EngineError::Invalid("language must be `it` or `en`".into()));

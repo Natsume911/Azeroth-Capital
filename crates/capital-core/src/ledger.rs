@@ -93,9 +93,39 @@ pub fn invoice_id(character_id: &str, kind: EntryKind, item_name: &str, amount: 
 }
 
 /// Ledger id of an invoice the addon already keyed (kind, item, quantity,
-/// amount, counterparty, hour and copy number): unique per character.
+/// amount, an empty slot, hour and copy number): unique per character.
+/// The empty slot held the other player's name until the addon stopped
+/// keeping it; a key that still has one is read without it
+/// ([`invoice_key_without_name`]), so the same letter keeps the same id.
 pub fn invoice_id_from_key(character_id: &str, key: &str) -> String {
+    let key = invoice_key_without_name(key);
     format!("inv-{:016x}", fnv1a(format!("{character_id}|{key}").as_bytes()))
+}
+
+/// An addon invoice key (`kind|item|n|amount|name|hour#copy`) with the
+/// name slot emptied: the base (without the copy number) and the copy
+/// number. Read from the right, so an item name with a `|` stays whole.
+/// Keys of another form come back as they are, with no copy number.
+pub fn invoice_key_without_name(key: &str) -> String {
+    match split_invoice_key(key) {
+        Some((base, copy)) => format!("{base}#{copy}"),
+        None => key.to_string(),
+    }
+}
+
+/// `(base without the name, copy number)` of an addon invoice key.
+pub fn split_invoice_key(key: &str) -> Option<(String, u32)> {
+    let (body, copy) = key.rsplit_once('#')?;
+    let copy: u32 = copy.parse().ok()?;
+    let mut parts = body.rsplitn(3, '|');
+    let hour = parts.next()?;
+    let _name = parts.next()?;
+    let rest = parts.next()?;
+    // kind|item|n|amount: three bars at least before the name.
+    if rest.matches('|').count() < 3 || hour.parse::<i64>().is_err() {
+        return None;
+    }
+    Some((format!("{rest}||{hour}"), copy))
 }
 
 /// The name of a batch of crafts of `spell` begun at `started_at`.
@@ -142,7 +172,8 @@ pub fn craft_entries(
     out
 }
 
-fn fnv1a(bytes: &[u8]) -> u64 {
+/// The 64-bit FNV-1a hash the ledger's ids are made of.
+pub fn fnv1a(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in bytes {
         h ^= *b as u64;
@@ -348,6 +379,22 @@ pub fn pnl(entries: &[LedgerEntry], from: Timestamp, to: Timestamp) -> PnlReport
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn invoice_keys_forget_the_other_players_name() {
+        let with = "sale|Elixir of Lion's Strength|5|42750|Somebody|490265#2";
+        let without = "sale|Elixir of Lion's Strength|5|42750||490265#2";
+        assert_eq!(invoice_key_without_name(with), without);
+        assert_eq!(invoice_key_without_name(without), without);
+        assert_eq!(invoice_id_from_key("C1", with), invoice_id_from_key("C1", without));
+        assert_ne!(invoice_id_from_key("C1", with), invoice_id_from_key("C2", with));
+        assert_eq!(split_invoice_key(with), Some(("sale|Elixir of Lion's Strength|5|42750||490265".to_string(), 2)));
+        // A name with a bar in an item: read from the right.
+        assert_eq!(invoice_key_without_name("sale|A|B|1|100|X|7#1"), "sale|A|B|1|100||7#1");
+        // Not an addon key: as it is.
+        assert_eq!(invoice_key_without_name("manual-1"), "manual-1");
+        assert_eq!(split_invoice_key("sale|x|1#1"), None);
+    }
+
     use super::*;
 
     fn e(at: Timestamp, kind: EntryKind, qty: u64, amount: Copper) -> LedgerEntry {

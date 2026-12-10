@@ -228,7 +228,7 @@ function GetInboxHeaderInfo(i)
 	local m = M.mail[i]
 	if not m then return nil end
 	-- …, wasRead, wasReturned, textCreated, canReply (letters from players)
-	return nil, nil, m.sender or "Sender", "Subject", m.money, m.cod or 0, m.daysLeft, #m.items, false, false, false, m.player or false
+	return nil, nil, m.sender or "Sender", m.subject or "Subject", m.money, m.cod or 0, m.daysLeft, #m.items, false, false, false, m.player or false
 end
 M.taken = {}
 local function dropEmptyMail(i)
@@ -314,6 +314,7 @@ C_AuctionHouse = {
 		return n
 	end,
 	CalculateCommodityDeposit = function(_, _, qty) return 15 * qty end,
+	CalculateItemDeposit = function(_, _, qty) return 30 * (qty or 1) end,
 	CancelCommoditiesPurchase = function() M.calls[#M.calls + 1] = { "CancelCommoditiesPurchase" } end,
 	StartCommoditiesPurchase = restricted("StartCommoditiesPurchase"),
 	ConfirmCommoditiesPurchase = restricted("ConfirmCommoditiesPurchase"),
@@ -431,6 +432,12 @@ C_Item = {
 		return d[1], "|Hitem:" .. id .. "|h", d[2], d[3], d[4], "Type", "Sub", d[5], d[10] or "", 0, d[6], d[7], d[8], d[9]
 	end,
 	GetItemInfoInstant = function(x)
+		-- By name, for the items the client has seen (M.itemNames).
+		if type(x) == "string" and not x:find("item:") then
+			local named = M.itemNames and M.itemNames[x]
+			if named then return named, "Type", "Sub", "", 0, 0, 0 end
+			return nil
+		end
 		local id = itemID(x)
 		local d = M.itemInfo[id]
 		if not d then return nil end
@@ -506,6 +513,12 @@ end
 function GetCoinTextureString(c) return tostring(c) .. "c" end
 
 SlashCmdList = {}
+
+-- The client's own words for auction letters and messages (enUS).
+AUCTION_EXPIRED_MAIL_SUBJECT = "Auction expired: %s"
+AUCTION_REMOVED_MAIL_SUBJECT = "Auction cancelled: %s"
+ERR_AUCTION_SOLD_S = "A buyer has been found for your auction of %s."
+ERR_AUCTION_EXPIRED_S = "Your auction of %s has expired."
 
 -- ------------------------------------------------------- addon loading
 

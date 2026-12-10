@@ -75,9 +75,16 @@ function C.Produced(spell)
 	local last = log[#log]
 	if type(last) == "table" and last.s == spell and last.c == guid and now - (tonumber(last.at) or 0) < 120 then
 		last.n, last.at = (tonumber(last.n) or 0) + 1, now
+		if ns.Play then ns.Play.Count("crafts") end
 		return
 	end
-	log[#log + 1] = { t = now, at = now, c = guid, s = spell, n = 1 }
+	-- The number of the app's advice, when the recipe is on its list.
+	local k
+	for _, l in ipairs((ns.Lists and ns.Lists().crafts) or {}) do
+		if l.spell == spell and tonumber(l.k) then k = tonumber(l.k) end
+	end
+	log[#log + 1] = { t = now, at = now, c = guid, s = spell, n = 1, k = k }
+	if ns.Play then ns.Play.Count("crafts") end
 	local oldest = now - PRODUCED_DAYS * 86400
 	if #log > PRODUCED_MAX or (tonumber(log[1].at) or 0) < oldest then
 		local keep = {}

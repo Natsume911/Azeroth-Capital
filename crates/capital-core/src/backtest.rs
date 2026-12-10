@@ -10,9 +10,11 @@
 //! * **median**: the median of the last week (of the last day, hourly);
 //! * **mix**: half-way between the two (in log price).
 //!
-//! and the **sale** price the plan, the stock advice and the trades count
-//! on ([`crate::pricing::expected_sale`]), from the last price and the
-//! usual one as the store works it out.
+//! and the **sale** price the trades, the bargains and the value of goods
+//! sold off count on ([`crate::pricing::expected_sale`]), from the last
+//! price and the usual one as the store works it out. Which price decides
+//! better, kind of decision by kind, is the decision test's to say
+//! ([`decisions`]).
 //!
 //! Errors are absolute differences of log prices: 0.10 is about 10 % off,
 //! whatever the item costs. Ratios are summed errors over the naive one's
@@ -23,6 +25,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
+
+pub mod decisions;
 
 use crate::forecast::{forecast, Confidence, ForecastSpec};
 use crate::money::Copper;

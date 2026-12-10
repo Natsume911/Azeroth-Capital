@@ -114,6 +114,12 @@ pub struct ItemDetail {
     pub watch: Option<WatchEntry>,
     /// Page of the item on the market data provider (attribution link).
     pub source_url: Option<String>,
+    /// What its market value is expected to be in a day and in three
+    /// (drawn toward the usual price both ways): "is it worth waiting?".
+    #[serde(default)]
+    pub expected_price_1d: Option<i64>,
+    #[serde(default)]
+    pub expected_price_3d: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -292,9 +298,13 @@ impl Engine {
             Some(SourceKind::Umbral) | None => Some(capital_sources::umbral::item_url(item_id)),
             _ => None,
         };
+        let expected = |days: f64| book.as_ref().and_then(|(_, b)| b.expected_price(item_id, days));
+        let (expected_price_1d, expected_price_3d) = (expected(1.0), expected(3.0));
         Ok(ItemDetail {
             item,
             market: market.id(),
+            expected_price_1d,
+            expected_price_3d,
             liquidity: quote.as_ref().map(capital_core::liquidity::liquidity),
             quote,
             history,

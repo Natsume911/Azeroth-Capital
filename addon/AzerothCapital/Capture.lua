@@ -294,8 +294,38 @@ local function invoiceTime(daysLeft)
 end
 
 local function invoiceKey(e)
-	-- Hour-bucketed so the same mail read again maps to the same key.
-	return table.concat({ e.kind, e.item or "", tostring(e.n or 1), tostring(e.amount), e.who or "", tostring(math.floor(e.at / 3600)) }, "|")
+	-- Hour-bucketed so the same mail read again maps to the same key. The
+	-- empty fifth field once held the other player's name: it is never
+	-- kept (the copy number tells identical letters apart).
+	return table.concat({ e.kind, e.item or "", tostring(e.n or 1), tostring(e.amount), "", tostring(math.floor(e.at / 3600)) }, "|")
+end
+
+-- Saves written by earlier versions kept the name of the buyer or seller
+-- of each invoice, and in its id: both go, once, at the first start after
+-- the update. The ids lose the name and the copies of one key are
+-- numbered again in order, as the app keys them (so nothing is counted
+-- twice).
+function ns.ForgetNames(db)
+	for _, c in pairs(db.characters or {}) do
+		if type(c) == "table" and type(c.invoices) == "table" then
+			local copies = {}
+			for _, e in ipairs(c.invoices) do
+				if type(e) == "table" then
+					e.who = nil
+					local id = type(e.id) == "string" and e.id or nil
+					local body = id and id:match("^(.*)#%d+$")
+					local rest, hour
+					if body then rest, hour = body:match("^(.*)|[^|]*|(%-?%d+)$") end
+					if rest then
+						local base = rest .. "||" .. hour
+						copies[base] = (copies[base] or 0) + 1
+						e.id = base .. "#" .. copies[base]
+					end
+				end
+			end
+		end
+	end
+	db.noNames = true
 end
 
 function ns.CaptureMail()
@@ -308,24 +338,43 @@ function ns.CaptureMail()
 	-- hour) are counted apart: the k-th copy in the mailbox gets "#k".
 	local known, copies = {}, {}
 	for _, e in ipairs(c.invoices) do known[e.id or invoiceKey(e)] = true end
+	-- Letters returning goods (an auction expired or cancelled), told
+	-- apart like the invoices: kept a month, by key.
+	if type(c.mailEnds) ~= "table" then c.mailEnds = {} end
+	local returned = {}
 	local count = GetInboxNumItems() or 0
 	for i = 1, count do
-		local _, _, _, _, mailMoney, _, daysLeft, itemCount = GetInboxHeaderInfo(i)
+		local _, _, _, subject, mailMoney, _, daysLeft, itemCount = GetInboxHeaderInfo(i)
 		money = money + (mailMoney or 0)
+		local back = ns.Auctions and ns.Auctions.ReturnKind(subject)
 		if itemCount and itemCount > 0 and GetInboxItem then
 			for a = 1, (ATTACHMENTS_MAX_RECEIVE or 16) do
 				local _, itemID, _, n = GetInboxItem(i, a)
-				if itemID then holdings[#holdings + 1] = { i = itemID, n = n or 1 } end
+				if itemID then
+					holdings[#holdings + 1] = { i = itemID, n = n or 1 }
+					if back then
+						local at = invoiceTime(daysLeft)
+						local key = table.concat({ back, itemID, n or 1, math.floor(at / 3600) }, "|")
+						returned[key] = (returned[key] or 0) + 1
+						key = key .. "#" .. returned[key]
+						if not c.mailEnds[key] then
+							c.mailEnds[key] = at
+							ns.Auctions.RecordEnd(0, itemID, n or 1, back, "m", at)
+						end
+					end
+				end
 			end
 		end
 		if GetInboxInvoiceInfo then
-			local kind, itemName, player, bid, _, _, consignment, _, _, _, qty = GetInboxInvoiceInfo(i)
+			-- The third value names the other player: never read.
+			local kind, itemName, _, bid, _, deposit, consignment, _, _, _, qty = GetInboxInvoiceInfo(i)
 			local entry
 			if kind == "seller" and bid and bid > 0 then
 				local cut = consignment or 0
-				entry = { kind = "sale", item = itemName, n = qty or 1, amount = bid - cut, cut = cut, who = player }
+				entry = { kind = "sale", item = itemName, n = qty or 1, amount = bid - cut, cut = cut }
+				if tonumber(deposit) and deposit > 0 then entry.dep = deposit end
 			elseif kind == "buyer" and bid and bid > 0 then
-				entry = { kind = "purchase", item = itemName, n = qty or 1, amount = bid, who = player }
+				entry = { kind = "purchase", item = itemName, n = qty or 1, amount = bid }
 			end
 			if entry then
 				entry.at = invoiceTime(daysLeft)
@@ -340,11 +389,19 @@ function ns.CaptureMail()
 					local id = itemName and C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(itemName)
 					if type(id) == "number" then entry.itemId = id end
 					c.invoices[#c.invoices + 1] = entry
+					-- A sale: how one of your auctions ended.
+					if entry.kind == "sale" and entry.itemId and ns.Auctions then
+						ns.Auctions.RecordEnd(0, entry.itemId, entry.n, "s", "m", entry.at, bid and entry.n and math.floor(bid / entry.n + 0.5))
+					end
 				end
 			end
 		end
 	end
 	while #c.invoices > MAX_INVOICES do table.remove(c.invoices, 1) end
+	local oldest = ns.Now() - AH_MAIL_DAYS * 86400
+	for key, at in pairs(c.mailEnds) do
+		if type(at) ~= "number" or at < oldest then c.mailEnds[key] = nil end
+	end
 	c.mail = holdings
 	c.mailMoney = money
 	ns.Seen(c, "mail")
@@ -391,17 +448,20 @@ function ns.CaptureOwnedAuctions()
 	local house = ns.CurrentHouse()
 	-- Keep the auctions of the other house type: each auction house only
 	-- lists its own.
-	local out = {}
+	local out, before = {}, {}
 	for _, old in ipairs(c.auctions or {}) do
 		local oldHouse = old.h == "neutral" and "neutral" or "faction"
-		if oldHouse ~= house then out[#out + 1] = old end
+		if oldHouse ~= house then out[#out + 1] = old else before[#before + 1] = old end
 	end
+	local mine = {}
 	for _, a in ipairs(list) do
 		local id = a.itemKey and a.itemKey.itemID
-		-- status 1 = sold, waiting for the mail: no longer ours to sell.
-		if id and a.status ~= 1 then
+		if id then
 			local qty = a.quantity or 1
-			local entry = { i = id, n = qty }
+			local entry = { i = id, n = qty, a = a.auctionID }
+			-- status 1 = sold, waiting for the mail: no longer ours to sell,
+			-- kept (marked) for the record of how it ended.
+			if a.status == 1 then entry.s = 1 end
 			if a.buyoutAmount and a.buyoutAmount > 0 and qty > 0 then
 				entry.p = ns.OwnUnitPrice(a.buyoutAmount, qty)
 			end
@@ -410,10 +470,13 @@ function ns.CaptureOwnedAuctions()
 			if a.timeLeftSeconds and a.timeLeftSeconds > 0 then entry.t = a.timeLeftSeconds end
 			if house == "neutral" then entry.h = "neutral" end
 			out[#out + 1] = entry
+			mine[#mine + 1] = entry
 		end
 	end
+	local seen = c.seen and c.seen.auctions
 	c.auctions = out
 	ns.Seen(c, "auctions")
+	if ns.Auctions then ns.Auctions.FromOwnedList(before, mine, seen) end
 end
 
 -- ---------------------------------------------------------------- wiring

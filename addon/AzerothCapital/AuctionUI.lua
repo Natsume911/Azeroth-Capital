@@ -76,9 +76,15 @@ function UI.Refresh()
 	end
 	if Q.mode == "post" then
 		f.duration:Show()
-		local hours = 24
-		for _, d in ipairs(Q.DURATIONS) do if d.id == Q.duration then hours = d.hours end end
-		f.duration:SetText(string.format(ns.T("Durata %d h", "Duration %d h"), hours))
+		-- It starts from the length advised for the item, and says so.
+		local e, hours = Q.Current(), 24
+		local id = Q.DurationFor(e)
+		for _, d in ipairs(Q.DURATIONS) do if d.id == id then hours = d.hours end end
+		if e and e.advised and id == e.advised then
+			f.duration:SetText(string.format(ns.T("Durata %d h (consigliata)", "%d h (advised)"), hours))
+		else
+			f.duration:SetText(string.format(ns.T("Durata %d h", "Duration %d h"), hours))
+		end
 	else
 		f.duration:Hide()
 	end
@@ -165,10 +171,14 @@ function UI.Build()
 	f.skip:SetHeight(30)
 	f.skip:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -14, 40)
 
-	f.duration = button(f, 120, "", function()
-		Q.duration = Q.duration % #Q.DURATIONS + 1
+	f.duration = button(f, 150, "", function()
 		local e = Q.Current()
-		if e then e.results = nil end -- the deposit depends on the duration
+		Q.duration = Q.DurationFor(e) % #Q.DURATIONS + 1
+		if e then
+			e.duration = Q.duration
+			e.results = nil -- the deposit depends on the duration
+		end
+		UI.Refresh()
 	end)
 	f.duration:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 76)
 

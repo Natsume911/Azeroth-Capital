@@ -111,7 +111,9 @@ pub fn evaluate(book: &PriceBook, recipe: &Recipe, known: bool, params: &Craftin
     if recipe.normalized_reagents().is_empty() {
         return None;
     }
-    let sale_unit = book.sell_price(recipe.product_id)?;
+    // Today's price held to the usual ceiling: the craft rule
+    // ([`PriceBook::craft_sale_price`] says why).
+    let sale_unit = book.craft_sale_price(recipe.product_id)?;
     let mut warnings = Vec::new();
     let mut reagents = Vec::new();
     let mut cost: Copper = 0;
@@ -306,16 +308,21 @@ mod tests {
     }
 
     #[test]
-    fn a_product_above_its_usual_price_is_counted_at_the_price_expected() {
+    fn a_product_is_counted_at_todays_price_held_to_its_usual_ceiling() {
         // The elixir usually sold for 6s 25c this week; today it lists at
-        // 9s: the plan counts it half-way back (√(899 × 625) ≈ 750), which
-        // takes a third off the craft's profit.
+        // 9s, within half again the usual price: a craft counts today's
+        // price, not the expected sale price a trade would count (half-way
+        // back, √(899 × 625) ≈ 750). The decision test found the latter
+        // leaves out batches that pay.
         let book = demo_book().with_usual(std::collections::HashMap::from([(3, 625)]));
         let e = evaluate(&book, &elixir_recipe(), true, &CraftingParams::default()).unwrap();
+        assert_eq!(e.sale_unit, 899);
+        assert_eq!(e.sale_unit, book.craft_sale_price(3).unwrap());
+        assert_eq!(book.sell_price(3), Some(750), "what a trade or a sale of goods counts");
+        // Far above its week, the ceiling holds it: 1.5 × 500 = 750.
+        let book = demo_book().with_usual(std::collections::HashMap::from([(3, 500)]));
+        let e = evaluate(&book, &elixir_recipe(), true, &CraftingParams::default()).unwrap();
         assert_eq!(e.sale_unit, 750);
-        assert_eq!(e.sale_unit, book.sell_price(3).unwrap());
-        let today = evaluate(&demo_book(), &elixir_recipe(), true, &CraftingParams::default()).unwrap();
-        assert!(e.profit < today.profit * 2 / 3, "{} vs {}", e.profit, today.profit);
     }
 
     #[test]

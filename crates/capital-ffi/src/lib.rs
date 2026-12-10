@@ -224,6 +224,7 @@ impl AzerothEngine {
             notifications: s.notifications,
             language: s.language.clone(),
             terms_acknowledged: s.terms_acknowledged,
+            sessions_per_day: s.sessions_per_day,
         })
     }
 
@@ -276,6 +277,7 @@ impl AzerothEngine {
         s.notifications = settings.notifications;
         s.language = settings.language;
         s.terms_acknowledged = settings.terms_acknowledged;
+        s.sessions_per_day = settings.sessions_per_day.min(3);
         self.inner.save_settings(&s)?;
         Ok(())
     }
@@ -585,12 +587,20 @@ impl AzerothEngine {
     }
 
     pub fn item_detail(&self, market: MarketId, item_id: u32) -> Result<ItemDetail> {
-        let d = self.inner.item_detail(&market_key(&market)?, item_id, now())?;
+        let key = market_key(&market)?;
+        let d = self.inner.item_detail(&key, item_id, now())?;
+        // The turnover of the item, with its liquidity at the player's price
+        // (sales an hour, undercuts, hours at the front, the length to post).
+        let at_price = self.inner.item_liquidity(&key, item_id, None, now())?.map(LiquidityInfo::from);
+        let liquidity = match (d.liquidity.as_ref().map(LiquidityInfo::from), at_price) {
+            (Some(base), Some(p)) => Some(LiquidityInfo { sold_per_day: base.sold_per_day, turnover_per_day: base.turnover_per_day, days_of_supply: base.days_of_supply, grade: base.grade, ..p }),
+            (base, p) => base.or(p),
+        };
         Ok(ItemDetail {
             item: ItemInfo::from(&d.item),
             market: d.market,
             quote: d.quote.as_ref().map(Quote::from),
-            liquidity: d.liquidity.as_ref().map(LiquidityInfo::from),
+            liquidity,
             history: d
                 .history
                 .iter()
@@ -611,7 +621,30 @@ impl AzerothEngine {
             alert_below: d.watch.as_ref().and_then(|w| w.alert_below),
             alert_above: d.watch.as_ref().and_then(|w| w.alert_above),
             source_url: d.source_url,
+            expected_price_1d: d.expected_price_1d,
+            expected_price_3d: d.expected_price_3d,
         })
+    }
+
+    /// The liquidity of an item at the player's price and quantity: sales
+    /// an hour, undercuts, hours at the front, the hours a lot takes and
+    /// the length of auction to post it for. `quantity`: the lot (a tenth
+    /// of a day's sales when none).
+    pub fn item_liquidity(&self, market: MarketId, item_id: u32, quantity: Option<u64>) -> Result<Option<LiquidityInfo>> {
+        Ok(self.inner.item_liquidity(&market_key(&market)?, item_id, quantity, now())?.map(LiquidityInfo::from))
+    }
+
+    /// The record of the player's own results over the last 30 days:
+    /// auctions by length, the words of the app against what happened.
+    pub fn track_record(&self) -> Result<TrackRecordInfo> {
+        Ok(self.inner.track_record(now())?.into())
+    }
+
+    /// How the forecasts and the sale price would have done on the
+    /// market's own history over the last `days` days (daily, or hourly).
+    pub fn backtest(&self, market: MarketId, hourly: bool, days: u32) -> Result<BacktestReport> {
+        let spec = if hourly { capital_core::backtest::BacktestSpec::hourly() } else { capital_core::backtest::BacktestSpec::daily() };
+        Ok(self.inner.backtest(&market_key(&market)?, &spec, days.clamp(1, 400), now() + 1)?.into())
     }
 
     pub fn crafting(&self, market: MarketId, character_id: Option<String>) -> Result<CraftingView> {

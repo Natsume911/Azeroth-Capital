@@ -281,3 +281,136 @@ fn the_usual_price_is_the_cores_median_of_days() {
     assert_eq!(s.usual_prices(&market(), until).unwrap().get(&2447).copied(), core);
     assert!(core.is_some());
 }
+
+/// A database of the version before the record of the player's own results
+/// opens as the new one: the names of other players gone, the invoices
+/// keyed with them keyed again without, nothing counted twice.
+#[test]
+fn a_database_of_the_previous_version_is_upgraded_and_forgets_other_players() {
+    use capital_core::ledger::{invoice_id, invoice_id_from_key, EntryKind};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old.sqlite");
+    let raw = |character: &str, key: &str| format!("inv-{:016x}", capital_core::ledger::fnv1a(format!("{character}|{key}").as_bytes()));
+    let at = 490_265 * 3_600 + 120;
+    {
+        // The schema as the previous version left it.
+        let mut conn = rusqlite::Connection::open(&path).unwrap();
+        for (i, sql) in schema::MIGRATIONS.iter().enumerate().take(schema::NO_NAMES - 1) {
+            let tx = conn.transaction().unwrap();
+            tx.execute_batch(sql).unwrap();
+            tx.pragma_update(None, "user_version", (i + 1) as i64).unwrap();
+            tx.commit().unwrap();
+        }
+        let add = |id: &str, kind: &str, item: &str, n: i64, amount: i64, who: Option<&str>| {
+            conn.execute(
+                "INSERT INTO ledger(id, at, character_id, kind, item_name, quantity, amount, fee, counterparty) VALUES (?1, ?2, 'C1', ?3, ?4, ?5, ?6, 0, ?7)",
+                params![id, at, kind, item, n, amount, who],
+            )
+            .unwrap();
+        };
+        // Two alike sales to two buyers (both copy 1 of their keys), a third
+        // alike as copy 2, a purchase from a seller, one invoice without a
+        // name, one from before the addon keyed invoices, one typed in.
+        add(&raw("C1", "sale|Elixir|5|42750|Abc|490265#1"), "sale", "Elixir", 5, 42_750, Some("Abc"));
+        add(&raw("C1", "sale|Elixir|5|42750|Xyz|490265#1"), "sale", "Elixir", 5, 42_750, Some("Xyz"));
+        add(&raw("C1", "sale|Elixir|5|42750|Abc|490265#2"), "sale", "Elixir", 5, 42_750, Some("Abc"));
+        add(&raw("C1", "purchase|Peacebloom|20|6000|Def|490265#1"), "purchase", "Peacebloom", 20, -6_000, Some("Def"));
+        add(&raw("C1", "sale|Ore|2|900||490265#1"), "sale", "Ore", 2, 900, None);
+        add(&invoice_id("C1", EntryKind::Sale, "Cloth", 300, at), "sale", "Cloth", 1, 300, Some("Ghi"));
+        add("manual-1", "manual", "Gift", 1, 100, Some("Jkl"));
+    }
+    let mut s = Store::open(&path).unwrap();
+    assert_eq!(s.schema_version().unwrap(), schema::MIGRATIONS.len() as i64);
+    let rows = s.ledger(0, i64::MAX).unwrap();
+    assert_eq!(rows.len(), 7, "nothing lost, nothing doubled");
+    assert!(rows.iter().all(|e| e.counterparty.is_none()), "no other player's name is kept");
+    let ids: std::collections::HashSet<String> = rows.iter().map(|e| e.id.clone()).collect();
+    for k in 1..=3 {
+        assert!(ids.contains(&invoice_id_from_key("C1", &format!("sale|Elixir|5|42750||490265#{k}"))), "copy {k}");
+    }
+    assert!(ids.contains(&invoice_id_from_key("C1", "purchase|Peacebloom|20|6000||490265#1")));
+    assert!(ids.contains(&invoice_id_from_key("C1", "sale|Ore|2|900||490265#1")));
+    assert!(ids.contains(&invoice_id("C1", EntryKind::Sale, "Cloth", 300, at)), "an invoice keyed before the addon had keys keeps its id");
+    assert!(ids.contains("manual-1"));
+    // The same invoices read again from a file written after the update:
+    // all known.
+    let again: Vec<LedgerEntry> = rows.to_vec();
+    assert_eq!(s.insert_ledger(&again).unwrap(), 0);
+    // The new tables are there and empty.
+    assert!(s.own_auction_records(0).unwrap().is_empty());
+    assert!(s.advice_records(0).unwrap().is_empty());
+    assert_eq!(s.calibration("front_n0").unwrap(), None);
+}
+
+#[test]
+fn the_record_of_own_auctions_advice_and_play_is_kept_and_completed() {
+    use capital_core::record::{AdviceForecast, AdviceOutcome, AdviceRecord, Outcome, OwnAuctionRecord, PlayDay};
+    let mut s = Store::open_in_memory().unwrap();
+    let post = OwnAuctionRecord {
+        id: "C1:77".into(),
+        character_id: "C1".into(),
+        market: "eu/normal/alliance".into(),
+        auction_id: Some(77),
+        item_id: 118,
+        quantity: 5,
+        unit_price: 4_500,
+        duration: 24,
+        deposit: 60,
+        ahead: Some(3),
+        lowest: Some(4_501),
+        posted_at: 1_000,
+        outcome: None,
+        ended_at: None,
+        sold: 0,
+        source: None,
+        advice_id: Some(4),
+        previous: None,
+    };
+    s.upsert_own_auctions(std::slice::from_ref(&post)).unwrap();
+    // The outcome comes later, from the mail: it completes the row and
+    // keeps what the post knew.
+    let end = OwnAuctionRecord { outcome: Some(Outcome::Sold), ended_at: Some(9_000), sold: 5, source: Some("mail".into()), advice_id: None, ahead: None, ..post.clone() };
+    s.upsert_own_auctions(&[end]).unwrap();
+    let rows = s.own_auction_records(0).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!((rows[0].outcome, rows[0].sold, rows[0].advice_id, rows[0].ahead), (Some(Outcome::Sold), 5, Some(4), Some(3)));
+    // An advice is logged once a day per character, kind and item.
+    let a = AdviceRecord {
+        id: 0,
+        made_at: 86_400 * 3 + 10,
+        market: "eu/normal/alliance".into(),
+        character_id: "C1".into(),
+        kind: "sell".into(),
+        item_id: 118,
+        spell_id: 0,
+        quantity: 5.0,
+        price: Some(4_500),
+        duration: Some(24),
+        gold: None,
+        forecast: AdviceForecast { p_first: Some(0.8), speed: Some("within_day".into()), ..Default::default() },
+        state: "open".into(),
+    };
+    let k = s.log_advice(&a, Some("{}")).unwrap();
+    assert_eq!(s.log_advice(&AdviceRecord { made_at: a.made_at + 600, ..a.clone() }, None).unwrap(), k, "the same advice that day");
+    let read = s.advice_records(0).unwrap();
+    assert_eq!(read.len(), 1);
+    assert_eq!(read[0].forecast.p_first, Some(0.8));
+    s.set_advice_outcome(&AdviceOutcome { advice_id: k, posted: 5, sold: 5, first_sold_out: Some(true), ..Default::default() }, "closed", 10_000).unwrap();
+    assert_eq!(s.advice_outcomes(0).unwrap()[0].first_sold_out, Some(true));
+    assert_eq!(s.advice_records(0).unwrap()[0].state, "closed");
+    // Play time: a day only grows.
+    let day = PlayDay { character_id: "C1".into(), day: 20_000, seconds: 600, auction: 120, hours: 1 << 21, ..Default::default() };
+    s.upsert_play_time(std::slice::from_ref(&day)).unwrap();
+    s.upsert_play_time(&[PlayDay { seconds: 300, hours: 1 << 8, ..day }]).unwrap();
+    let days = s.play_days(0).unwrap();
+    assert_eq!((days[0].seconds, days[0].hours), (600, (1 << 21) | (1 << 8)));
+    // Calibration keeps its last nine values.
+    for i in 0..12 {
+        s.put_calibration("front_n0", i, 8.0 + i as f64, 60, None).unwrap();
+    }
+    assert_eq!(s.calibration("front_n0").unwrap(), Some((11, 19.0, 60)));
+    // Retention: market prices of an advice go after 30 days; the record stays 400.
+    let now = 86_400 * 500;
+    s.enforce_retention(now, MAX_HISTORY_SECS).unwrap();
+    assert!(s.own_auction_records(0).unwrap().is_empty(), "posted over 400 days before");
+}

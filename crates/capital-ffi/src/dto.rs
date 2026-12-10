@@ -73,6 +73,10 @@ pub struct AppSettings {
     pub notifications: bool,
     pub language: String,
     pub terms_acknowledged: bool,
+    /// Times a day the player comes back to the auction house: 1, 2 or 3
+    /// (0: not chosen). Used for the length of auctions until the addon
+    /// has measured a week of play.
+    pub sessions_per_day: u32,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
@@ -128,6 +132,244 @@ pub struct LiquidityInfo {
     pub days_of_supply: Option<f64>,
     /// `high`, `medium`, `low` or `unknown`.
     pub grade: String,
+    /// Liquidity at the player's own price (`item_liquidity`; empty in the
+    /// other places this record appears). Units sold an hour, and where the
+    /// sales come from: `house` (seen selling here) or `regional` (the
+    /// region's estimate sized to the house).
+    pub per_hour: Option<f64>,
+    pub sales_source: String,
+    /// Hours between two undercuts; `hours` (the app's hourly prices) or
+    /// `scans` (the addon's); none: not measured.
+    pub undercut_every_hours: Option<f64>,
+    pub undercut_source: Option<String>,
+    /// Mean share of a 24-hour listing's hours at the front (nobody
+    /// cheaper), and the hours of the item's own prices behind it (0:
+    /// "first estimate").
+    pub front_share: Option<f64>,
+    pub front_hours: u32,
+    /// The lot the figures are for and the hours it takes.
+    pub lot: Option<u64>,
+    pub lot_hours: Option<f64>,
+    /// The length to list it for and how soon it sells.
+    pub sell: Option<SellAdviceInfo>,
+}
+
+/// How a lot is best sold: the length of auction, how soon it sells, and
+/// what each length nets.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct SellAdviceInfo {
+    /// 2, 8 or 24.
+    pub duration_hours: u32,
+    /// The chance that listing sells the lot, in tenths (0 to 10).
+    pub p_first_tenths: u8,
+    /// Hours the lot is expected to take.
+    pub hours_p50: Option<f64>,
+    /// Net per unit at 2, 8 and 24 hours (copper; deposits lost counted).
+    pub net_per_unit: Vec<i64>,
+    /// `within_day`, `two_or_three` or `slow`.
+    pub speed: String,
+    /// `best`, `tie_longer` (within 2 % of the margin: the longer) or
+    /// `not_worth` (no length nets anything).
+    pub reason: String,
+    /// Days of the item's own hourly prices behind it (0: first estimate).
+    pub curve_days: f64,
+    /// Sessions a day it assumed, and where that comes from: `measured`,
+    /// `setting` or `default`.
+    pub sessions: u32,
+    pub sessions_source: String,
+    /// Own auctions the chance was corrected on: "tuned on N of your
+    /// auctions" (0: "first estimate", the market's figures alone).
+    pub tuned_on: u32,
+}
+
+impl From<&engine::SellAdvice> for SellAdviceInfo {
+    fn from(a: &engine::SellAdvice) -> Self {
+        SellAdviceInfo {
+            duration_hours: a.duration_hours,
+            p_first_tenths: (a.p_first * 10.0).round().clamp(0.0, 10.0) as u8,
+            hours_p50: a.hours_p50,
+            net_per_unit: a.net_per_unit.to_vec(),
+            speed: a.speed.as_str().into(),
+            reason: a.reason.as_str().into(),
+            curve_days: a.curve_days,
+            sessions: a.sessions,
+            tuned_on: a.tuned_on,
+            sessions_source: match a.sessions_source {
+                engine::SessionsSource::Measured => "measured",
+                engine::SessionsSource::Setting => "setting",
+                engine::SessionsSource::Default => "default",
+            }
+            .into(),
+        }
+    }
+}
+
+/// The record of the player's own results (the last 30 days).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct TrackRecordInfo {
+    pub from: i64,
+    pub auctions: u32,
+    pub closed: u32,
+    pub open: u32,
+    /// `few` (under 10 ended: say only how many), `counts` (10 to 29: the
+    /// counts, no verdict), `sentences` (30 and more: the sentences, each
+    /// beside what is normal).
+    pub level: String,
+    /// By length of auction: 2, 8, 24 hours.
+    pub by_duration: Vec<DurationRecordInfo>,
+    pub deposits_lost: i64,
+    pub advice: u32,
+    pub advice_closed: u32,
+    pub advice_open: u32,
+    /// Lots said to sell within the day, how many did, and what is normal
+    /// for that many (5th to 95th percentile if the words were right 8
+    /// times in 10).
+    pub said_within_day: u32,
+    pub came_true: u32,
+    pub normal_low: u32,
+    pub normal_high: u32,
+    /// Median of the price paid over the price advised, and its cases.
+    pub price_realised: Option<f64>,
+    pub price_cases: u32,
+    /// Brier score of the chance of selling out, and its cases.
+    pub sell_brier: Option<f64>,
+    pub sell_cases: u32,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct DurationRecordInfo {
+    pub hours: u32,
+    pub posted: u32,
+    pub sold: u32,
+    /// Sold in part, the rest expired.
+    pub partly: u32,
+    pub expired: u32,
+    pub cancelled: u32,
+    pub open: u32,
+    pub deposits_lost: i64,
+}
+
+impl From<engine::TrackRecord> for TrackRecordInfo {
+    fn from(r: engine::TrackRecord) -> Self {
+        TrackRecordInfo {
+            from: r.from,
+            auctions: r.auctions,
+            closed: r.closed,
+            open: r.open,
+            level: r.level,
+            by_duration: r
+                .by_duration
+                .iter()
+                .map(|d| DurationRecordInfo { hours: d.hours, posted: d.posted, sold: d.sold, partly: d.partly, expired: d.expired, cancelled: d.cancelled, open: d.open, deposits_lost: d.deposits_lost })
+                .collect(),
+            deposits_lost: r.deposits_lost,
+            advice: r.advice,
+            advice_closed: r.advice_closed,
+            advice_open: r.advice_open,
+            said_within_day: r.said_within_day,
+            came_true: r.came_true,
+            normal_low: r.normal_low,
+            normal_high: r.normal_high,
+            price_realised: r.price_realised,
+            price_cases: r.price_cases,
+            sell_brier: r.sell_brier,
+            sell_cases: r.sell_cases,
+        }
+    }
+}
+
+impl From<engine::ItemLiquidity> for LiquidityInfo {
+    fn from(l: engine::ItemLiquidity) -> Self {
+        let grade = match l.sold_per_day {
+            None => "unknown",
+            Some(s) if s >= 20.0 => "high",
+            Some(s) if s >= 2.0 => "medium",
+            Some(_) => "low",
+        };
+        LiquidityInfo {
+            sold_per_day: l.sold_per_day,
+            turnover_per_day: None,
+            days_of_supply: None,
+            grade: grade.into(),
+            per_hour: l.per_hour,
+            sales_source: l.sales_source,
+            undercut_every_hours: l.undercut_every_hours,
+            undercut_source: l.undercut_source,
+            front_share: Some(l.front_share),
+            front_hours: l.front_hours,
+            lot: Some(l.lot),
+            lot_hours: l.lot_hours,
+            sell: l.advice.as_ref().map(SellAdviceInfo::from),
+        }
+    }
+}
+
+/// How the forecasts and the sale price would have done on a market's own
+/// history (`capital backtest`): per horizon, the forecast's error against
+/// "the price stays where it is" and the bands' hold.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct BacktestReport {
+    /// 86 400 (daily) or 3 600 (hourly).
+    pub step_secs: i64,
+    pub items: u32,
+    pub forecasts: u32,
+    pub declined: u32,
+    pub first_origin: Option<i64>,
+    pub last_target: Option<i64>,
+    pub horizons: Vec<HorizonScoreInfo>,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct HorizonScoreInfo {
+    /// Steps ahead (days or hours).
+    pub horizon: u32,
+    pub cells: u32,
+    pub origins: u32,
+    /// Mean absolute log error of "the price stays" (0.10: about 10 % off).
+    pub naive_mae: Option<f64>,
+    /// Summed errors over those of "the price stays" (under 1 is better),
+    /// with the 95 % interval resampling the items.
+    pub forecast_vs_naive: Option<f64>,
+    pub forecast_vs_naive_low: Option<f64>,
+    pub forecast_vs_naive_high: Option<f64>,
+    pub median_vs_naive: Option<f64>,
+    pub mix_vs_naive: Option<f64>,
+    /// The sale price trades and liquidation values count on.
+    pub sale_vs_naive: Option<f64>,
+    /// Share of the actual prices inside the 80 % and 95 % bands.
+    pub coverage80: f64,
+    pub coverage95: f64,
+}
+
+impl From<capital_core::backtest::BacktestReport> for BacktestReport {
+    fn from(r: capital_core::backtest::BacktestReport) -> Self {
+        BacktestReport {
+            step_secs: r.step_secs,
+            items: r.items as u32,
+            forecasts: r.forecasts as u32,
+            declined: r.declined as u32,
+            first_origin: r.first_origin,
+            last_target: r.last_target,
+            horizons: r
+                .horizons
+                .iter()
+                .map(|h| HorizonScoreInfo {
+                    horizon: h.horizon as u32,
+                    cells: h.errors.cells as u32,
+                    origins: h.origins as u32,
+                    naive_mae: h.errors.naive_mae(),
+                    forecast_vs_naive: h.errors.forecast_vs_naive(),
+                    forecast_vs_naive_low: h.forecast_vs_naive_ci.map(|c| c.0),
+                    forecast_vs_naive_high: h.forecast_vs_naive_ci.map(|c| c.1),
+                    median_vs_naive: h.errors.median_vs_naive(),
+                    mix_vs_naive: h.errors.mix_vs_naive(),
+                    sale_vs_naive: h.errors.sale_vs_naive(),
+                    coverage80: h.coverage80,
+                    coverage95: h.coverage95,
+                })
+                .collect(),
+        }
+    }
 }
 
 /// One of the player's auctions and where it stands.
@@ -189,6 +431,10 @@ pub struct Quote {
     pub auctions: u32,
     pub sold_per_day: Option<f64>,
     pub change_24h: Option<f64>,
+    /// Share of the region's listings that sell (0 to 1) and the average
+    /// price paid lately, when the feed says them.
+    pub sale_rate: Option<f64>,
+    pub avg_sale: Option<i64>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
@@ -309,6 +555,9 @@ pub struct ItemDetail {
     pub alert_below: Option<i64>,
     pub alert_above: Option<i64>,
     pub source_url: Option<String>,
+    /// What its market value is expected to be in a day and in three.
+    pub expected_price_1d: Option<i64>,
+    pub expected_price_3d: Option<i64>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
@@ -759,6 +1008,12 @@ pub struct StockAdviceInfo {
     pub days_to_sell: Option<f64>,
     pub craft: Option<CraftAdviceInfo>,
     pub value: i64,
+    /// For a sale at auction: the length to list it for (2, 8 or 24), the
+    /// hours it is expected to take, and `within_day`, `two_or_three` or
+    /// `slow`.
+    pub duration_hours: Option<u32>,
+    pub sell_hours: Option<f64>,
+    pub speed: Option<String>,
 }
 
 impl From<engine::StockAdvice> for StockAdviceInfo {
@@ -785,6 +1040,9 @@ impl From<engine::StockAdvice> for StockAdviceInfo {
                 product_sold_per_day: c.product_sold_per_day, material_used: c.material_used,
             }),
             value: a.value,
+            duration_hours: a.duration,
+            sell_hours: a.sell_hours,
+            speed: a.speed,
         }
     }
 }
@@ -890,6 +1148,8 @@ impl From<&PriceQuote> for Quote {
             auctions: q.auctions,
             sold_per_day: q.sold_per_day,
             change_24h: q.change_24h,
+            sale_rate: q.sale_rate,
+            avg_sale: q.avg_sale,
         }
     }
 }
@@ -1233,6 +1493,15 @@ impl From<&capital_core::liquidity::Liquidity> for LiquidityInfo {
             sold_per_day: l.sold_per_day,
             turnover_per_day: l.turnover_per_day,
             days_of_supply: l.days_of_supply,
+            per_hour: None,
+            sales_source: String::new(),
+            undercut_every_hours: None,
+            undercut_source: None,
+            front_share: None,
+            front_hours: 0,
+            lot: None,
+            lot_hours: None,
+            sell: None,
             grade: match l.grade {
                 G::High => "high",
                 G::Medium => "medium",
@@ -1615,6 +1884,10 @@ pub struct CrossHouse {
     pub with_history: f64,
     pub confidence: u8,
     pub cut_percent: f64,
+    /// The house's size against the region's average faction house, by
+    /// listings: the factor the feed's sales a day are sized by here
+    /// (none for Blackwater, or before the sizes are known).
+    pub house_factor: Option<f64>,
     pub categories: Vec<CrossCategory>,
 }
 
@@ -1759,6 +2032,9 @@ pub struct CrossHouseItem {
     pub confidence: u8,
     pub outlier: bool,
     pub against_history: Option<f64>,
+    /// Today's market value over the average price buyers paid in the
+    /// region lately (over 3: what one seller asks, not the market).
+    pub against_sales: Option<f64>,
     /// Daily market values, oldest first.
     pub history: Vec<i64>,
 }
@@ -1857,6 +2133,7 @@ impl From<capital_engine::CrossMarketView> for CrossMarket {
                     with_history: h.with_history,
                     confidence: h.confidence,
                     cut_percent: h.cut_percent,
+                    house_factor: h.house_factor,
                     categories: h
                         .categories
                         .into_iter()
@@ -1953,6 +2230,7 @@ impl From<capital_engine::ItemComparisonView> for CrossItem {
                     confidence: h.confidence,
                     outlier: h.outlier,
                     against_history: h.against_history,
+                    against_sales: h.against_sales,
                     history: h.history,
                 })
                 .collect(),
@@ -2411,10 +2689,34 @@ pub struct GoldGoalInfo {
     pub pace_per_day: Option<i64>,
     pub pace_days: f64,
     pub eta: Option<i64>,
+    /// The pace's range over the days measured (a quarter of the days
+    /// below it, a quarter above), and the dates they give.
+    pub pace_low: Option<i64>,
+    pub pace_high: Option<i64>,
+    pub eta_early: Option<i64>,
+    pub eta_late: Option<i64>,
+    /// Gold of the days far below the usual one, left out of the pace
+    /// (one-off spending: a mount, a recipe).
+    pub one_off_spending: i64,
 }
 
 impl From<engine::terminal::GoldGoal> for GoldGoalInfo {
     fn from(g: engine::terminal::GoldGoal) -> Self {
-        GoldGoalInfo { current: g.current, goal: g.goal, deadline: g.deadline, remaining: g.remaining, days_left: g.days_left, needed_per_day: g.needed_per_day, pace_per_day: g.pace_per_day, pace_days: g.pace_days, eta: g.eta }
+        GoldGoalInfo {
+            current: g.current,
+            goal: g.goal,
+            deadline: g.deadline,
+            remaining: g.remaining,
+            days_left: g.days_left,
+            needed_per_day: g.needed_per_day,
+            pace_per_day: g.pace_per_day,
+            pace_days: g.pace_days,
+            eta: g.eta,
+            pace_low: g.pace_low,
+            pace_high: g.pace_high,
+            eta_early: g.eta_early,
+            eta_late: g.eta_late,
+            one_off_spending: g.one_off_spending,
+        }
     }
 }

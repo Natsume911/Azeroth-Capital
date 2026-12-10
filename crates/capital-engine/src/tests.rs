@@ -1523,6 +1523,41 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         }
         assert_eq!(level, c.get("level").and_then(|v| v.as_str()).unwrap(), "verdict of {c:?}");
     }
+    // The length of an auction.
+    use capital_core::duration::{pick_duration, session_hours, LotToSell, FACTION_RATES, NEUTRAL_RATES};
+    use capital_core::liquidity::FrontCurve;
+    let duration_cases = cases("duration");
+    assert!(duration_cases.len() >= 8);
+    let list = |t: &capital_savedvars::lua::LuaTable, k: &str| -> Vec<f64> { (1..=3).map(|i| t.get(k).and_then(|v| v.as_table()).and_then(|l| l.get_index(i)).and_then(|v| v.as_f64()).unwrap()).collect() };
+    for c in &duration_cases {
+        let curve = match c.get("curve").and_then(|v| v.as_str()).unwrap() {
+            "all" => FrontCurve { at_least: [[1.0; 5]; 3], days: 7.0 },
+            "never" => FrontCurve { at_least: [[0.0; 5]; 3], days: 7.0 },
+            _ => FrontCurve::CLASS,
+        };
+        let sessions = session_hours(int(c, "sessions").unwrap() as u32);
+        let neutral = c.get("neutral").and_then(|v| v.as_bool()).unwrap();
+        let lot = LotToSell {
+            margin: num(c, "margin").unwrap(),
+            vendor: num(c, "vendor").unwrap(),
+            rates: if neutral { NEUTRAL_RATES } else { FACTION_RATES },
+            quantity: int(c, "qty").unwrap() as u64,
+            ahead: num(c, "ahead").unwrap(),
+            sold_per_day: num(c, "sold").unwrap(),
+            curve: &curve,
+            sessions: &sessions,
+            now_hour: int(c, "hour").unwrap() as u32,
+            correction: num(c, "correction").unwrap(),
+        };
+        let a = pick_duration(&lot);
+        assert_eq!(i64::from(a.best), int(c, "best").unwrap(), "{c:?}");
+        assert_eq!(a.reason.as_str(), c.get("reason").and_then(|v| v.as_str()).unwrap(), "{c:?}");
+        let (p, net) = (list(c, "p"), list(c, "net"));
+        for k in 0..3 {
+            assert!((a.per_duration[k].p_first - p[k]).abs() < 1e-6, "{c:?}");
+            assert!((a.per_duration[k].net_per_unit - net[k]).abs() < 1e-3, "{c:?}");
+        }
+    }
 }
 
 #[test]
@@ -1619,4 +1654,151 @@ fn the_regions_sales_are_sized_to_the_house() {
     // Blackwater is left to the comparison of the houses, item by item.
     let settings = e.settings().unwrap();
     assert_eq!(crate::refresh::house_factor(&e.db(), &settings, &m.with_house(House::Neutral)).unwrap(), None);
+}
+
+/// The record of the player's own auctions on a save built for it: a post
+/// sold (the house's list), one sold by an invoice, one sold in part and
+/// the rest returned, one expired (a letter), one cancelled, a lot posted
+/// again after it expired, an advice followed and one not; no other
+/// player's name after the import.
+#[test]
+fn own_auctions_are_followed_from_post_to_outcome_and_matched_to_advice() {
+    use capital_core::record::{AdviceForecast, AdviceRecord, Outcome};
+    let e = engine_with(Arc::new(MockClient::new()));
+    let now = NOW;
+    let h = 3_600;
+    // Two advice the app gave that morning: sell 20 Peacebloom, sell 5
+    // Silverleaf (never posted).
+    let advice = |item: u32, quantity: f64| AdviceRecord {
+        id: 0,
+        made_at: now - 30 * h,
+        market: "eu/normal/alliance".into(),
+        character_id: "Player-1403-0A1B2C3D".into(),
+        kind: "sell".into(),
+        item_id: item,
+        spell_id: 0,
+        quantity,
+        price: Some(150),
+        duration: Some(24),
+        gold: None,
+        forecast: AdviceForecast { p_first: Some(0.8), speed: Some("within_day".into()), ..Default::default() },
+        state: "open".into(),
+    };
+    let k = e.log_advice(advice(2447, 20.0), None).unwrap();
+    let k2 = e.log_advice(advice(765, 5.0), None).unwrap();
+    assert_ne!(k, k2);
+    let post = |id: i64, item: u32, qty: u32, price: i64, at: i64, hours: u32, dep: i64, k: Option<i64>| format!("\"{id}:{item}:{qty}:{price}:{at}:{hours}:{dep}:3:{price}:{}:f\"", k.map(|k| k.to_string()).unwrap_or_default());
+    let posts = [
+        post(501, 2447, 20, 150, now - 28 * h, 24, 120, Some(k)),
+        post(502, 2449, 10, 90, now - 27 * h, 8, 40, None),
+        post(503, 2450, 10, 80, now - 26 * h, 24, 60, None),
+        post(504, 3820, 4, 300, now - 50 * h, 8, 20, None),
+        post(0, 3820, 4, 280, now - 40 * h, 8, 20, None),
+        post(505, 118, 5, 400, now - 10 * h, 24, 30, None),
+    ];
+    let ends = [
+        format!("\"0:2449:10:s:{}:m\"", now - 25 * h),
+        format!("\"503:2450:6:s:{}:m\"", now - 20 * h),
+        format!("\"503:2450:4:e:{}:m\"", now - 2 * h),
+        format!("\"504:3820:4:e:{}:m\"", now - 42 * h),
+        format!("\"0:3820:4:e:{}:m\"", now - 31 * h),
+        format!("\"505:118:5:c:{}:x\"", now - 9 * h),
+    ];
+    let text = format!(
+        r#"AzerothCapitalDB = {{
+    ["schema"] = 2,
+    ["client"] = {{ ["region"] = "eu" }},
+    ["characters"] = {{
+        ["Player-1403-0A1B2C3D"] = {{
+            ["guid"] = "Player-1403-0A1B2C3D", ["name"] = "Liraen", ["surname"] = "Ashwood", ["region"] = "eu", ["ruleset"] = "normal",
+            ["faction"] = "Alliance", ["updated"] = {now},
+            ["seen"] = {{ ["auctions"] = {seen} }},
+            ["auctions"] = {{ {{ ["i"] = 2447, ["n"] = 20, ["p"] = 150, ["a"] = 501, ["s"] = 1 }} }},
+            ["posts"] = {{ {posts} }},
+            ["ends"] = {{ {ends} }},
+            ["play"] = {{ [{day}] = "5400:1800:300:900:6:2:10:1:2097152" }},
+            ["invoices"] = {{
+                {{ ["kind"] = "sale", ["item"] = "Fadeleaf", ["itemId"] = 2449, ["n"] = 10, ["amount"] = 855, ["cut"] = 45, ["who"] = "Somebuyer", ["at"] = {inv}, ["id"] = "sale|Fadeleaf|10|855|Somebuyer|{hour}#1" }},
+            }},
+        }},
+    }},
+    ["under"] = {{ ["eu/normal/alliance"] = {{ [2447] = "12:5" }} }},
+    ["depositRates"] = {{ ["faction"] = {{ 0.05, 0.2, 0.6 }} }},
+}}"#,
+        seen = now - 3 * h,
+        posts = posts.join(", "),
+        ends = ends.join(", "),
+        day = now / 86_400,
+        inv = now - 25 * h,
+        hour = (now - 25 * h) / 3_600,
+    );
+    e.import_saved_variables(&text, now).unwrap();
+    let rows = e.db().own_auction_records(0).unwrap();
+    assert_eq!(rows.len(), 6, "{rows:?}");
+    let by = |id: &str| rows.iter().find(|r| r.id == format!("Player-1403-0A1B2C3D:{id}")).unwrap_or_else(|| panic!("{id} in {rows:?}"));
+    // Sold: the house listed it sold (all units), and it answers the advice.
+    let a = by("501");
+    assert_eq!((a.outcome, a.sold, a.source.as_deref(), a.advice_id), (Some(Outcome::Sold), 20, Some("list"), Some(k)));
+    // Sold by an invoice that did not name the auction: the open one of
+    // that item running when it sold.
+    assert_eq!((by("502").outcome, by("502").sold), (Some(Outcome::Sold), 10));
+    // Sold in part, the rest came back: sold in part.
+    let part = by("503");
+    assert_eq!((part.outcome, part.sold, part.ended_at), (Some(Outcome::Sold), 6, Some(now - 2 * h)));
+    assert_eq!(part.deposit_lost(), 24, "four tenths of the deposit");
+    // Expired, then posted again (no id yet) and expired again: a chain.
+    assert_eq!(by("504").outcome, Some(Outcome::Expired));
+    let again = rows.iter().find(|r| r.auction_id.is_none()).unwrap();
+    assert_eq!((again.outcome, again.previous.as_deref()), (Some(Outcome::Expired), Some("Player-1403-0A1B2C3D:504")));
+    assert_eq!(by("505").outcome, Some(Outcome::Cancelled));
+    // The advice: the followed one closed (all its units sold), the other
+    // not followed yet (a day old).
+    e.import_saved_variables(&text, now).unwrap();
+    let outcomes = e.db().advice_outcomes(0).unwrap();
+    let o = outcomes.iter().find(|o| o.advice_id == k).unwrap();
+    assert_eq!((o.posted, o.sold, o.first_sold_out), (20, 20, Some(true)));
+    let states: std::collections::HashMap<i64, String> = e.db().advice_records(0).unwrap().into_iter().map(|a| (a.id, a.state)).collect();
+    assert_eq!(states[&k], "closed");
+    assert_eq!(states[&k2], "open");
+    // The record: by length, said within the day and came true.
+    let t = e.track_record(now).unwrap();
+    assert_eq!((t.auctions, t.closed, t.open), (6, 6, 0));
+    assert_eq!(t.level, "few");
+    let d24 = t.by_duration.iter().find(|d| d.hours == 24).unwrap();
+    assert_eq!((d24.posted, d24.sold, d24.partly, d24.cancelled), (3, 1, 1, 1));
+    let d8 = t.by_duration.iter().find(|d| d.hours == 8).unwrap();
+    assert_eq!((d8.posted, d8.sold, d8.expired, d8.deposits_lost), (3, 1, 2, 40));
+    assert_eq!((t.said_within_day, t.came_true), (1, 1));
+    assert_eq!(t.price_realised, Some(1.0));
+    // Time played, undercuts counted between scans, deposit rates.
+    let days = e.db().play_days(0).unwrap();
+    assert_eq!((days[0].seconds, days[0].auction, days[0].posts, days[0].hours), (5_400, 1_800, 6, 1 << 21));
+    let market: MarketKey = "eu/normal/alliance".parse().unwrap();
+    let stats = e.db().front_stats(&market, 2447).unwrap().unwrap();
+    assert_eq!((stats.4, stats.5), (Some(12), Some(5)));
+    assert_eq!(e.db().calibration("deposit_rate:faction:8").unwrap().map(|c| c.1), Some(0.2));
+    // No other player's name: not in the ledger, not in its ids.
+    let ledger = e.db().ledger(0, i64::MAX).unwrap();
+    assert_eq!(ledger.len(), 1);
+    assert!(ledger.iter().all(|l| l.counterparty.is_none()));
+    assert_eq!(ledger[0].id, capital_core::ledger::invoice_id_from_key("Player-1403-0A1B2C3D", &format!("sale|Fadeleaf|10|855||{}#1", (now - 25 * h) / 3_600)));
+}
+
+/// The settings' sessions a day stand until the addon has measured a week
+/// of play.
+#[test]
+fn sessions_a_day_come_from_the_setting_until_a_week_is_measured() {
+    use capital_core::record::PlayDay;
+    let e = engine_with(Arc::new(MockClient::new()));
+    assert_eq!(e.sessions_per_day(NOW).unwrap(), (1, crate::SessionsSource::Default));
+    let mut s = e.settings().unwrap();
+    s.sessions_per_day = 3;
+    e.save_settings(&s).unwrap();
+    assert_eq!(e.sessions_per_day(NOW).unwrap(), (3, crate::SessionsSource::Setting));
+    s.sessions_per_day = 4;
+    assert!(e.save_settings(&s).is_err());
+    // Seven days with the auction house open twice a day (13 and 21 h).
+    let days: Vec<PlayDay> = (0..7).map(|d| PlayDay { character_id: "c".into(), day: NOW / 86_400 - d, seconds: 3_600, auction: 600, hours: (1 << 13) | (1 << 21), ..Default::default() }).collect();
+    e.db().upsert_play_time(&days).unwrap();
+    assert_eq!(e.sessions_per_day(NOW).unwrap(), (2, crate::SessionsSource::Measured));
 }

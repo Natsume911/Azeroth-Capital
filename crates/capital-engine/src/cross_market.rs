@@ -53,6 +53,12 @@ pub struct HouseOverview {
     pub with_history: f64,
     pub confidence: u8,
     pub cut_percent: f64,
+    /// How large this faction house is against the region's average one,
+    /// by listings: the factor the feed's sales a day (the region's average
+    /// for a house) are sized by here. `None` for Blackwater or before the
+    /// sizes of the houses were downloaded.
+    #[serde(default)]
+    pub house_factor: Option<f64>,
     pub categories: Vec<CategoryView>,
 }
 
@@ -218,6 +224,10 @@ pub struct HouseItemView {
     pub confidence: u8,
     pub outlier: bool,
     pub against_history: Option<f64>,
+    /// Today's market value over the average price buyers paid for the
+    /// item in the region lately (over 3: an ask, not the market).
+    #[serde(default)]
+    pub against_sales: Option<f64>,
     /// Daily market values, oldest first (the spread chart's series).
     pub history: Vec<i64>,
 }
@@ -623,6 +633,7 @@ fn house_item_view(settings: &Settings, trader: &Trader, data: &[HouseData], ite
         confidence: h.confidence,
         outlier: h.outlier,
         against_history: h.against_history,
+        against_sales: h.against_sales,
         history: data.iter().find(|d| d.house == h.house).and_then(|d| d.history.get(&item)).cloned().unwrap_or_default(),
     }
 }
@@ -677,6 +688,7 @@ impl Engine {
                 with_history: o.with_history,
                 confidence: o.confidence,
                 cut_percent: data.iter().find(|d| d.house == o.house).map(|d| d.book.fees.cut_bps as f64 / 100.0).unwrap_or(0.0),
+                house_factor: crate::refresh::house_factor(&self.db(), &settings, &market.with_house(o.house)).ok().flatten(),
                 categories: o
                     .categories
                     .into_iter()

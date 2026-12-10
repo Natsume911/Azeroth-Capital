@@ -123,6 +123,14 @@ table.insert(mock.mail, 2, { money = 42750 + 900, daysLeft = 29.5, items = {}, i
 mock.fire("MAIL_INBOX_UPDATE")
 mock.fire("MAIL_INBOX_UPDATE")
 check(#c.invoices == 3 and c.invoices[3].id:find("#2$") ~= nil, "identical letters counted apart, once each: " .. #c.invoices)
+-- No other player's name is kept: not in the invoice, not in its id.
+local named = false
+for _, e in ipairs(c.invoices) do
+	if e.who or tostring(e.id):find("Somebuyer") or tostring(e.id):find("Someseller") then named = true end
+end
+check(not named, "no buyer's or seller's name kept")
+check(c.invoices[1].id == "sale|Elixir of Lion's Strength|5|42750||" .. math.floor(c.invoices[1].at / 3600) .. "#1", "the key keeps an empty slot where the name was: " .. tostring(c.invoices[1].id))
+check(c.invoices[1].dep == 900, "the deposit of a sale")
 table.remove(mock.mail, 2)
 mock.fire("MAIL_CLOSED")
 
@@ -130,7 +138,11 @@ mock.fire("MAIL_CLOSED")
 mock.fire("AUCTION_HOUSE_SHOW")
 check(mock.ownedQueried >= 1, "owned auctions requested")
 mock.fire("OWNED_AUCTIONS_UPDATED")
-check(#c.auctions == 1 and c.auctions[1].p == 4500, "active own auctions with unit price, sold ones skipped")
+-- The sold one (waiting for the mail) is kept, marked, for the record of
+-- how it ended; the app does not count it as goods on sale.
+check(#c.auctions == 2 and c.auctions[1].p == 4500 and c.auctions[1].a == 1 and c.auctions[1].s == nil, "active own auctions with unit price and the game's id")
+check(c.auctions[2].s == 1 and c.auctions[2].a == 2, "a sold auction is marked, not dropped")
+check(c.ends and c.ends[1] == "2:2454:1:s:" .. mock.now .. ":l", "the sale the house lists is an outcome: " .. tostring(c.ends and c.ends[1]))
 check(c.auctions[1].t == 43200 and c.auctions[1].h == nil, "seconds left and faction house recorded")
 mock.fire("AUCTION_HOUSE_CLOSED")
 

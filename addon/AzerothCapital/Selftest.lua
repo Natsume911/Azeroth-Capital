@@ -23,6 +23,9 @@ local CHECKS = {
 	{ { "Casa d'aste: acquisto", "Auction house: buying" }, { "C_AuctionHouse.StartCommoditiesPurchase", "C_AuctionHouse.ConfirmCommoditiesPurchase", "C_AuctionHouse.PlaceBid" } },
 	{ { "Casa d'aste: vendita", "Auction house: posting" }, { "C_AuctionHouse.PostCommodity", "C_AuctionHouse.PostItem" } },
 	{ { "Casa d'aste: annullamento", "Auction house: cancelling" }, { "C_AuctionHouse.CancelAuction" } },
+	-- The record of your own auctions: the deposit of a post, the letters
+	-- and messages that tell how an auction ended, in the client's words.
+	{ { "Registro delle tue aste", "Record of your auctions" }, { "C_AuctionHouse.CalculateCommodityDeposit", "C_AuctionHouse.CalculateItemDeposit", "AUCTION_EXPIRED_MAIL_SUBJECT", "AUCTION_REMOVED_MAIL_SUBJECT", "ERR_AUCTION_SOLD_S", "ERR_AUCTION_EXPIRED_S" } },
 	{ { "Professioni", "Professions" }, { "C_TradeSkillUI.GetAllRecipeIDs", "C_TradeSkillUI.GetRecipeSchematic", "C_TradeSkillUI.CraftRecipe" } },
 	{ { "Borse e banca", "Bags and bank" }, { "C_Container.GetContainerNumSlots", "C_Container.GetContainerItemInfo", "C_Container.UseContainerItem" } },
 	{ { "Posta", "Mail" }, { "GetInboxHeaderInfo", "GetInboxInvoiceInfo", "TakeInboxMoney", "TakeInboxItem" } },
@@ -37,7 +40,7 @@ local CHECKS = {
 -- added by an update needs a restart, not just /reload) leaves its value nil.
 local MODULES = {
 	{ "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
-	{ "Market.lua", "GetPrice" }, { "Items.lua", "Items" }, { "Routes.lua", "Mark" }, { "Places.lua", "Places" }, { "AuctionQueue.lua", "Queue" },
+	{ "Market.lua", "GetPrice" }, { "Items.lua", "Items" }, { "Routes.lua", "Mark" }, { "Places.lua", "Places" }, { "AuctionQueue.lua", "Queue" }, { "Auctions.lua", "Auctions" },
 	{ "Windows.lua", "Windows" }, { "Leveling.lua", "Leveling" }, { "Trainer.lua", "Trainer" }, { "SkillData.lua", "SkillData" }, { "RankGuide.lua", "RankGuide" }, { "Planner.lua", "Planner" }, { "MapArt.lua", "MapArt" }, { "MapPins.lua", "MapPins" }, { "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Scan.lua", "Scan" }, { "Guard.lua", "Guard" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
 	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Terminal.lua", "Terminal" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
 }

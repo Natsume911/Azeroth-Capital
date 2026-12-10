@@ -60,13 +60,50 @@ pub fn toward_usual(today: Copper, usual: Copper, days: f64) -> Copper {
 /// dearest prices of today are the ones that fall back (and a plan or a
 /// trade that picks the dearest items picks those). A price under the
 /// usual one is not raised: selling now means selling at today's. Never
-/// above [`USUAL_CEILING`] times the usual price, as before. Every decision
-/// that sells goes through it ([`PriceBook::sell_price`]), and so does the
-/// backtest that scores it (`capital backtest`).
+/// above [`USUAL_CEILING`] times the usual price, as before. The trades,
+/// bargains and liquidation values go through it ([`PriceBook::sell_price`]);
+/// the production plan does not ([`PriceBook::craft_sale_price`]: the
+/// decision test found it decides crafts worse). `capital backtest` scores
+/// both.
 pub fn expected_sale(today: Copper, usual: Option<Copper>, days: f64) -> Copper {
     match usual {
         Some(u) if u > 0 => held_to_usual(today.min(toward_usual(today, u, days)).max(1), u),
         _ => today.max(1),
+    }
+}
+
+/// Which price a decision counts a unit it will sell at. Each kind of
+/// decision has its own, chosen by the decision test (`capital backtest
+/// --decisions`), which switches them to compare one with the other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SaleRule {
+    /// Today's price, held to [`USUAL_CEILING`] times the usual price: the
+    /// rule of the crafts ([`PriceBook::craft_sale_price`]).
+    #[default]
+    TodayHeld,
+    /// Today's price drawn toward the usual one when above it, held to the
+    /// same ceiling ([`expected_sale`]): the rule of the trades, bargains
+    /// and liquidation values ([`PriceBook::sell_price_within`]).
+    ExpectedSale,
+}
+
+impl SaleRule {
+    pub fn label(self) -> &'static str {
+        match self {
+            SaleRule::TodayHeld => "today's price held to 1.5x usual",
+            SaleRule::ExpectedSale => "expected sale price (first wave)",
+        }
+    }
+
+    /// The price of a unit worth `today` (by the sell strategy) sold within
+    /// `days`, under this rule.
+    pub fn price(self, today: Copper, usual: Option<Copper>, days: f64) -> Copper {
+        match (self, usual) {
+            (SaleRule::ExpectedSale, _) => expected_sale(today, usual, days),
+            (SaleRule::TodayHeld, Some(u)) if u > 0 => held_to_usual(today, u),
+            (SaleRule::TodayHeld, _) => today.max(1),
+        }
     }
 }
 
@@ -115,6 +152,12 @@ pub struct PriceBook {
     /// What each item usually sold for at this house lately (the engine's
     /// median of the last days), for the items with enough history.
     usual: HashMap<ItemId, Copper>,
+    /// The rule of the crafts ([`PriceBook::craft_sale_price`]) and the rule
+    /// of the trades, bargains and liquidation values
+    /// ([`PriceBook::sell_price_within`]). Only the decision test changes
+    /// them.
+    craft_rule: SaleRule,
+    trade_rule: SaleRule,
 }
 
 impl PriceBook {
@@ -126,7 +169,17 @@ impl PriceBook {
             sell_strategy: SellStrategy::default(),
             taken_at: snapshot.taken_at,
             usual: HashMap::new(),
+            craft_rule: SaleRule::TodayHeld,
+            trade_rule: SaleRule::ExpectedSale,
         }
+    }
+
+    /// The same book with another rule for the crafts and for the trades:
+    /// for the decision test, which compares them.
+    pub fn with_rules(mut self, craft: SaleRule, trade: SaleRule) -> PriceBook {
+        self.craft_rule = craft;
+        self.trade_rule = trade;
+        self
     }
 
     /// The usual prices of the items, from the house's own history.
@@ -223,6 +276,50 @@ impl PriceBook {
         })
     }
 
+    /// Today's price of a unit put on sale now, by the strategy, before
+    /// any rule about the usual price.
+    fn todays_price(&self, q: &PriceQuote) -> Copper {
+        let undercut = (q.min_buyout - 1).max(1);
+        match self.sell_strategy {
+            SellStrategy::Conservative => undercut.min(q.market_value.max(1)),
+            SellStrategy::UndercutMin => undercut,
+            SellStrategy::MarketValue => q.market_value.max(1),
+        }
+    }
+
+    /// What the production plan counts a product at: today's price (by the
+    /// strategy), held to [`USUAL_CEILING`] times the usual price, and not
+    /// the expected sale price of [`PriceBook::sell_price`]. Used by every
+    /// craft decision: the craft evaluations (plan, recipe offers, the
+    /// stock's craft advice), the owned materials a craft uses up and the
+    /// path to 300.
+    ///
+    /// Why not the expected sale price: replaying the plan day by day on a
+    /// month of real prices of two houses (`capital backtest --decisions
+    /// craft`), counting products at the expected sale price left out
+    /// batches that paid on paper, mostly consumables in the weeks before a
+    /// raid opening, and the plan realised 6 to 11 g a day less, with 95 %
+    /// intervals that exclude zero, in both readings of what a unit fetched.
+    /// A batch with a thin margin and demand it can count on is worth
+    /// making, and its materials' price moves with its product's, so
+    /// drawing one leg of the margin down undercounts it. The ceiling stays:
+    /// a lone auction far above the usual price says what one seller asks,
+    /// not what the item sells for (the house's only Elixir of Fire Power
+    /// listed at 1g 11s, when it sells for 72c, is no 1g of profit a
+    /// craft).
+    pub fn craft_sale_price(&self, item: ItemId) -> Option<Copper> {
+        let q = self.quotes.get(&item)?;
+        Some(self.craft_rule.price(self.todays_price(q), self.usual(item), 1.0))
+    }
+
+    /// What `quantity` units of a craft's product bring at auction, by
+    /// [`PriceBook::craft_sale_price`]: after the cut and the deposits
+    /// expected to be lost on listings that expire.
+    pub fn net_craft_value(&self, item: ItemId, quantity: u64) -> Option<Copper> {
+        let net = self.fees.net_of_cut(self.craft_sale_price(item)?);
+        Some(net.saturating_mul(quantity as Copper) - self.expected_deposit_loss(item, quantity))
+    }
+
     /// Expected gross sale price for one unit put on sale now, before the
     /// auction house cut: [`PriceBook::sell_price_within`] a day.
     pub fn sell_price(&self, item: ItemId) -> Option<Copper> {
@@ -231,20 +328,26 @@ impl PriceBook {
 
     /// Expected gross sale price for one unit sold within `days`, before
     /// the cut: today's price by the strategy, drawn toward the usual price
-    /// when above it ([`expected_sale`]). Never above [`USUAL_CEILING`]
-    /// times the usual price: a lone auction far above it says what one
-    /// seller asks, not what the item sells for (the house's only Elixir of
-    /// Fire Power listed at 1g 11s, when it sells for 72c, is no 1g of
-    /// profit a craft).
+    /// when above it ([`expected_sale`]), never above [`USUAL_CEILING`]
+    /// times the usual price. For the decisions that live on a price
+    /// staying up until the goods sell: trades carried between houses,
+    /// bargains bought to resell, and what goods are worth sold off (the
+    /// portfolio's liquidation value, the stock's sell advice, rewards
+    /// worth selling). On real prices it took off most of the trades to the
+    /// faction houses that lost on paper (from 21-23 % of them to 12-14 %)
+    /// at the same total gold (`capital backtest --decisions carry`). Crafts
+    /// count [`PriceBook::craft_sale_price`] instead.
     pub fn sell_price_within(&self, item: ItemId, days: f64) -> Option<Copper> {
         let q = self.quotes.get(&item)?;
-        let undercut = (q.min_buyout - 1).max(1);
-        let p = match self.sell_strategy {
-            SellStrategy::Conservative => undercut.min(q.market_value.max(1)),
-            SellStrategy::UndercutMin => undercut,
-            SellStrategy::MarketValue => q.market_value.max(1),
-        };
-        Some(expected_sale(p, self.usual(item), days))
+        Some(self.trade_rule.price(self.todays_price(q), self.usual(item), days))
+    }
+
+    /// The price a unit is listed at today: today's price (by the
+    /// strategy) held to the usual ceiling, whatever a rule counts on it
+    /// fetching. What "never more than asked" holds a sale to.
+    pub fn list_price(&self, item: ItemId) -> Option<Copper> {
+        let q = self.quotes.get(&item)?;
+        Some(SaleRule::TodayHeld.price(self.todays_price(q), self.usual(item), 1.0))
     }
 
     /// What the item's market value is expected to be `days` from now,
@@ -283,21 +386,23 @@ impl PriceBook {
     }
 
     /// What selling `quantity` units at auction is expected to bring: the
-    /// sale price after the cut, less the deposits expected to be lost on
-    /// listings that expire. How every decision values a sale at auction
-    /// (the stock advice, owned materials, the portfolio, the path to 300;
-    /// crafts, bargains and trades count the same deposits in their sums).
+    /// expected sale price after the cut, less the deposits expected to be
+    /// lost on listings that expire. How goods are valued sold off (the
+    /// stock's sell advice, the portfolio); crafts count
+    /// [`PriceBook::net_craft_value`], and bargains and trades the same
+    /// deposits in their own sums.
     pub fn net_sale_value(&self, item: ItemId, quantity: u64) -> Option<Copper> {
         let net = self.net_sell_price(item)?;
         Some(net.saturating_mul(quantity as Copper) - self.expected_deposit_loss(item, quantity))
     }
 
-    /// Opportunity value of one unit already owned: what we would net by
-    /// selling it, or what it would cost to buy if it cannot be sold. A unit
-    /// a vendor sells is never worth more than the vendor's price: it can be
-    /// bought back there.
-    pub fn opportunity_value(&self, item: ItemId) -> Option<Copper> {
-        let value = self.net_sale_value(item, 1).or_else(|| self.acquire(item, 1).map(|a| a.unit));
+    /// What one owned unit a craft uses up is worth to it: what selling it
+    /// would net at the craft rule's price ([`PriceBook::net_craft_value`]:
+    /// both legs of a craft's margin at today's price), or what it would
+    /// cost to buy if it cannot be sold. A unit a vendor sells is never
+    /// worth more than the vendor's price: it can be bought back there.
+    pub fn craft_material_value(&self, item: ItemId) -> Option<Copper> {
+        let value = self.net_craft_value(item, 1).or_else(|| self.acquire(item, 1).map(|a| a.unit));
         match (value, self.items.get(&item).and_then(|i| i.vendor_price())) {
             (Some(v), Some(vendor)) => Some(v.min(vendor)),
             (v, vendor) => v.or(vendor),
@@ -381,9 +486,9 @@ mod tests {
         vial.vendor_buy = Some(4);
         vial.sold_by_vendor = true;
         let b = book(vec![quote(3371, 30, 30, 500)], vec![vial]);
-        assert_eq!(b.opportunity_value(3371), Some(4));
+        assert_eq!(b.craft_material_value(3371), Some(4));
         let b = book(vec![quote(1, 30, 30, 500)], vec![]);
-        assert!(b.opportunity_value(1).unwrap() > 4, "no vendor: what selling nets");
+        assert!(b.craft_material_value(1).unwrap() > 4, "no vendor: what selling nets");
     }
 
     #[test]

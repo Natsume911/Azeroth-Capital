@@ -31,4 +31,23 @@ Parity = {
 		{ price = 31000, profit = 1000, sold = 10, crafts = 31, days = 31, level = "bad" },
 		{ profit = 500, sold = 10, level = "good" }, -- the recipe's price unknown
 	},
+	-- The length of an auction: per unit, margin × the chance the lot sells
+	-- within three listings − deposit × the listings expected to expire,
+	-- each listing posted at a session of the player, selling in its hours
+	-- at the front at the sales of its hours of the day; the longest within
+	-- 2 % of the margin. duration.rs `pick_duration`, Guard.lua
+	-- `G.PickDuration`. `curve`: the class's ("class"), every hour at the
+	-- front ("all"), none ("never"). p: chance the first listing of 2, 8, 24
+	-- hours sells the lot; net: per unit at 2, 8, 24 hours (copper).
+	duration = {
+		{ margin = 1000, vendor = 100, neutral = false, qty = 40, ahead = 0, sold = 400, sessions = 1, hour = 21, correction = 1, curve = "class", best = 24, reason = "best", p = { 0.172913386, 0.638673538, 0.780000000 }, net = { 423.828255, 942.045231, 972.609120 } },
+		{ margin = 1000, vendor = 2000, neutral = false, qty = 25, ahead = 0, sold = 400, sessions = 3, hour = 13, correction = 1, curve = "class", best = 8, reason = "best", p = { 0.331170047, 0.705678697, 0.830000000 }, net = { 593.577377, 809.657705, 750.511400 } },
+		{ margin = 1000, vendor = 0, neutral = false, qty = 1, ahead = 0, sold = 400, sessions = 1, hour = 21, correction = 1, curve = "all", best = 24, reason = "tie_longer", p = { 1.000000000, 1.000000000, 1.000000000 }, net = { 1000.000000, 1000.000000, 1000.000000 } },
+		{ margin = 1000, vendor = 100, neutral = false, qty = 40, ahead = 0, sold = 400, sessions = 1, hour = 21, correction = 1, curve = "never", best = 24, reason = "not_worth", p = { 0.000000000, 0.000000000, 0.000000000 }, net = { -15.000000, -60.000000, -180.000000 } },
+		{ margin = 1000, vendor = 500, neutral = true, qty = 10, ahead = 0, sold = 100, sessions = 1, hour = 21, correction = 1, curve = "class", best = 8, reason = "best", p = { 0.172913386, 0.638673538, 0.780000000 }, net = { 174.594747, 683.297916, 570.780000 } },
+		{ margin = 1000, vendor = 50, neutral = false, qty = 10, ahead = 30, sold = 200, sessions = 3, hour = 8, correction = 1, curve = "class", best = 24, reason = "best", p = { 0.000000000, 0.335742154, 0.720000000 }, net = { -7.500000, 751.500518, 966.637440 } },
+		{ margin = 100, vendor = 400, neutral = false, qty = 20, ahead = 0, sold = 1000, sessions = 2, hour = 20, correction = 1, curve = "class", best = 2, reason = "best", p = { 0.600000000, 0.760000000, 0.886666667 }, net = { 81.120000, 73.703680, 69.222394 } },
+		{ margin = 1000, vendor = 200, neutral = false, qty = 30, ahead = 0, sold = 300, sessions = 1, hour = 21, correction = 0.5, curve = "class", best = 24, reason = "best", p = { 0.000000000, 0.465265516, 0.720000000 }, net = { -30.000000, 808.154386, 932.405760 } },
+		{ margin = 2500, vendor = 0, neutral = false, qty = 5, ahead = 0, sold = 0, sessions = 1, hour = 21, correction = 1, curve = "class", best = 24, reason = "not_worth", p = { 0.000000000, 0.000000000, 0.000000000 }, net = { 0.000000, 0.000000, 0.000000 } },
+	},
 }

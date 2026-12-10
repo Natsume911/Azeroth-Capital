@@ -4,10 +4,18 @@ AzerothCapitalDB = {
 		["Player-1403-0A1B2C3D"] = {
 			["auctions"] = {
 				[1] = {
+					["a"] = 1,
 					["i"] = 118,
 					["n"] = 5,
 					["p"] = 4500,
 					["t"] = 43200,
+				},
+				[2] = {
+					["a"] = 2,
+					["i"] = 2454,
+					["n"] = 1,
+					["p"] = 9000,
+					["s"] = 1,
 				},
 			},
 			["bags"] = {
@@ -59,6 +67,9 @@ AzerothCapitalDB = {
 					["name"] = "Merchant's Favor",
 				},
 			},
+			["ends"] = {
+				[1] = "2:2454:1:s:1765000000:l",
+			},
 			["equipped"] = {
 				[1] = {
 					["b"] = true,
@@ -88,30 +99,29 @@ AzerothCapitalDB = {
 					["amount"] = 42750,
 					["at"] = 1764956800,
 					["cut"] = 2250,
-					["id"] = "sale|Elixir of Lion's Strength|5|42750|Somebuyer|490265#1",
+					["dep"] = 900,
+					["id"] = "sale|Elixir of Lion's Strength|5|42750||490265#1",
 					["item"] = "Elixir of Lion's Strength",
 					["kind"] = "sale",
 					["n"] = 5,
-					["who"] = "Somebuyer",
 				},
 				[2] = {
 					["amount"] = 6000,
 					["at"] = 1764136000,
-					["id"] = "purchase|Peacebloom|20|6000|Someseller|490037#1",
+					["id"] = "purchase|Peacebloom|20|6000||490037#1",
 					["item"] = "Peacebloom",
 					["kind"] = "purchase",
 					["n"] = 20,
-					["who"] = "Someseller",
 				},
 				[3] = {
 					["amount"] = 42750,
 					["at"] = 1764956800,
 					["cut"] = 2250,
-					["id"] = "sale|Elixir of Lion's Strength|5|42750|Somebuyer|490265#2",
+					["dep"] = 900,
+					["id"] = "sale|Elixir of Lion's Strength|5|42750||490265#2",
 					["item"] = "Elixir of Lion's Strength",
 					["kind"] = "sale",
 					["n"] = 5,
-					["who"] = "Somebuyer",
 				},
 			},
 			["level"] = 38,
@@ -120,6 +130,8 @@ AzerothCapitalDB = {
 					["i"] = 2447,
 					["n"] = 10,
 				},
+			},
+			["mailEnds"] = {
 			},
 			["mailMoney"] = 87800,
 			["money"] = 312045,
@@ -134,6 +146,9 @@ AzerothCapitalDB = {
 				},
 			},
 			["name"] = "Liraen",
+			["play"] = {
+				[20428] = "0:0:0:0:0:0:0:0:32",
+			},
 			["professions"] = {
 				[1] = {
 					["max"] = 225,
@@ -405,6 +420,7 @@ AzerothCapitalDB = {
 			["name"] = "Supply Officer Tamelyn Aldridge",
 		},
 	},
+	["noNames"] = true,
 	["places"] = {
 		["mail:1429:41:65"] = {
 			["at"] = 1765000000,
@@ -513,7 +529,7 @@ AzerothCapitalDB = {
 			[13] = "client 1.60.1 (71309), interface 16001",
 			[14] = "locale itIT",
 		},
-		["ok"] = 14,
+		["ok"] = 15,
 		["r"] = {
 			[1] = {
 				["n"] = "File dell'addon",
@@ -540,40 +556,44 @@ AzerothCapitalDB = {
 				["ok"] = true,
 			},
 			[7] = {
-				["n"] = "Professioni",
+				["n"] = "Registro delle tue aste",
 				["ok"] = true,
 			},
 			[8] = {
-				["n"] = "Borse e banca",
+				["n"] = "Professioni",
 				["ok"] = true,
 			},
 			[9] = {
-				["n"] = "Posta",
+				["n"] = "Borse e banca",
 				["ok"] = true,
 			},
 			[10] = {
-				["n"] = "Mercanti",
+				["n"] = "Posta",
 				["ok"] = true,
 			},
 			[11] = {
-				["n"] = "Oggetti",
+				["n"] = "Mercanti",
 				["ok"] = true,
 			},
 			[12] = {
-				["n"] = "Equipaggiamento",
+				["n"] = "Oggetti",
 				["ok"] = true,
 			},
 			[13] = {
-				["n"] = "Statistiche",
+				["n"] = "Equipaggiamento",
 				["ok"] = true,
 			},
 			[14] = {
+				["n"] = "Statistiche",
+				["ok"] = true,
+			},
+			[15] = {
 				["n"] = "Talenti",
 				["ok"] = true,
 				["x"] = "classic",
 			},
 		},
-		["total"] = 14,
+		["total"] = 15,
 		["v"] = "0.5.2",
 	},
 	["settings"] = {

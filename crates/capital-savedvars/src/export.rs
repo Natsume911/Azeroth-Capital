@@ -83,7 +83,77 @@ pub struct AddonExport {
     pub places: Vec<capital_core::routes::NotedPlace>,
     /// Crafts made in game (any window), batch by batch, for the accounting.
     pub produced: Vec<Production>,
+    /// The auctions the characters posted, and how each ended.
+    pub posts: Vec<OwnPost>,
+    pub ends: Vec<AuctionEnd>,
+    /// The characters' auctions on sale when the auction house was last
+    /// open, with the game's ids (sold ones wait for the mail).
+    pub owned: Vec<OwnedAuction>,
+    /// Days of play, as the addon measured them.
+    pub play: Vec<capital_core::record::PlayDay>,
+    /// Undercuts the addon counted between two scans of a house close
+    /// together: (market, item, pairs of scans, times the lowest price fell).
+    pub undercuts: Vec<(String, u32, i64, i64)>,
+    /// The deposit the game asked, as a share of the merchant's price, by
+    /// kind of house (`faction`, `neutral`) and length (2, 8, 24 h).
+    pub deposit_rates: Vec<(String, [Option<f64>; 3])>,
+    /// Purchases made at the auction house from a line of the app's lists:
+    /// (character, time, item, advice number).
+    pub purchase_advice: Vec<(String, Timestamp, u32, i64)>,
     pub warnings: Vec<String>,
+}
+
+/// An auction a character posted, as the addon recorded it at the moment
+/// (`posts`: `id:item:qty:price:at:hours:deposit:ahead:lowest:advice:house`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwnPost {
+    pub character_id: String,
+    /// The house (`eu/normal/alliance`).
+    pub market: String,
+    /// The game's id of the auction (once the game created it).
+    pub auction_id: Option<i64>,
+    pub item_id: u32,
+    pub quantity: u64,
+    pub unit_price: i64,
+    pub at: Timestamp,
+    /// 2, 8 or 24.
+    pub hours: u32,
+    pub deposit: i64,
+    /// Units of others cheaper when it was posted, and the lowest price.
+    pub ahead: Option<u64>,
+    pub lowest: Option<i64>,
+    /// The number of the advice it answers.
+    pub advice: Option<i64>,
+}
+
+/// How one of a character's auctions ended, as the addon saw it
+/// (`ends`: `id:item:qty:outcome:at:source`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct AuctionEnd {
+    pub character_id: String,
+    pub auction_id: Option<i64>,
+    pub item_id: u32,
+    /// The units the end is about: sold, or come back by mail.
+    pub quantity: u64,
+    pub outcome: capital_core::record::Outcome,
+    pub at: Timestamp,
+    /// `list` (the auctions while the house was open), `mail` (an invoice
+    /// or a letter returning the goods), `system` (the game's message),
+    /// `cancel` (cancelled from the addon's panel).
+    pub source: String,
+}
+
+/// One of a character's auctions as the house listed it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwnedAuction {
+    pub character_id: String,
+    pub market: String,
+    pub auction_id: i64,
+    pub item_id: u32,
+    pub quantity: u64,
+    /// Sold, waiting for the mail.
+    pub sold: bool,
+    pub seen_at: Timestamp,
 }
 
 /// A batch of crafts of one recipe by one character, as the addon logged it.
@@ -97,6 +167,9 @@ pub struct Production {
     pub at: Timestamp,
     pub spell_id: u32,
     pub crafts: u32,
+    /// The number of the advice it answers, when crafted from the app's
+    /// list.
+    pub advice: Option<i64>,
 }
 
 /// A full auction house scan made in game: per item, the lowest unit price,
@@ -224,6 +297,75 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
         }
     }
 
+    // The own record of each character: auctions posted and how they
+    // ended, the auctions on sale with their ids, the days of play.
+    if let Some(chars) = db.get("characters").and_then(LuaValue::as_table) {
+        for (_, value) in chars.entries.iter().take(200) {
+            let Some(t) = value.as_table() else { continue };
+            let Some(c) = string(t, "guid").and_then(|g| out.characters.iter().find(|c| c.id == g)) else { continue };
+            let (id, region, ruleset, faction) = (c.id.clone(), c.region.as_str().to_string(), c.ruleset.clone(), c.faction.clone());
+            let market = |neutral: bool| format!("{region}/{ruleset}/{}", if neutral { "neutral" } else if faction.is_empty() { "alliance" } else { faction.as_str() });
+            for p in strings(t, "posts", MAX_RECORDS) {
+                if let Some(post) = own_post(&id, p, &market) {
+                    out.posts.push(post);
+                }
+            }
+            for e in strings(t, "ends", MAX_RECORDS) {
+                if let Some(end) = auction_end(&id, e) {
+                    out.ends.push(end);
+                }
+            }
+            let seen = t.get("seen").and_then(LuaValue::as_table).and_then(|s| int(s, "auctions")).unwrap_or(0);
+            for a in list(t, "auctions").take(500) {
+                let (Some(auction_id), Some(item)) = (int(a, "a").filter(|v| *v > 0), int(a, "i").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0)) else { continue };
+                out.owned.push(OwnedAuction {
+                    character_id: id.clone(),
+                    market: market(string(a, "h").as_deref() == Some("neutral")),
+                    auction_id,
+                    item_id: item,
+                    quantity: int(a, "n").unwrap_or(1).max(0) as u64,
+                    sold: int(a, "s") == Some(1),
+                    seen_at: seen,
+                });
+            }
+            if let Some(play) = t.get("play").and_then(LuaValue::as_table) {
+                for (k, v) in play.entries.iter().take(40) {
+                    let (crate::lua::LuaKey::Int(day), Some(text)) = (k, v.as_str()) else { continue };
+                    if let Some(d) = play_day(&id, *day, text) {
+                        out.play.push(d);
+                    }
+                }
+            }
+        }
+    }
+    // { [market] = { [item] = "pairs:falls" } }
+    if let Some(under) = db.get("under").and_then(LuaValue::as_table) {
+        for (market, items) in under.entries.iter().take(8) {
+            let (crate::lua::LuaKey::Str(market), Some(items)) = (market, items.as_table()) else { continue };
+            if market.len() > 40 || market.split('/').count() != 3 {
+                continue;
+            }
+            for (item, v) in items.entries.iter().take(300) {
+                let (crate::lua::LuaKey::Int(item), Some(text)) = (item, v.as_str()) else { continue };
+                let mut parts = text.split(':').map(|x| x.parse::<i64>().ok());
+                if let (Some(Some(pairs)), Some(Some(falls)), Ok(item)) = (parts.next(), parts.next(), u32::try_from(*item)) {
+                    if pairs > 0 && (0..=pairs).contains(&falls) {
+                        out.undercuts.push((market.clone(), item, pairs, falls));
+                    }
+                }
+            }
+        }
+    }
+    // { faction = { r2, r8, r24 }, neutral = { … } }: shares of the merchant price.
+    if let Some(rates) = db.get("depositRates").and_then(LuaValue::as_table) {
+        for kind in ["faction", "neutral"] {
+            if let Some(r) = rates.get(kind).and_then(LuaValue::as_table) {
+                let at = |i: i64| r.get_index(i).and_then(LuaValue::as_f64).filter(|v| v.is_finite() && *v > 0.0 && *v < 20.0);
+                out.deposit_rates.push((kind.to_string(), [at(1), at(2), at(3)]));
+            }
+        }
+    }
+
     // { [uiMapID] = { n = name, w, h, tw, th, f = { file, … }, o = { [first file] = { w, h, x, y, f = { … } } } } }
     if let Some(maps) = db.get("mapArt").and_then(LuaValue::as_table) {
         for (key, value) in maps.entries.iter().take(300) {
@@ -256,6 +398,9 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
                 let copper = int(e, "s").unwrap_or(0).clamp(0, i64::MAX / 4);
                 let vendor = e.get("v").and_then(LuaValue::as_bool).unwrap_or(false);
                 c.purchases.push(capital_core::character::Purchase { at, item_id, quantity, copper, vendor });
+                if let Some(k) = int(e, "k").filter(|k| *k > 0) {
+                    out.purchase_advice.push((owner.clone(), at, item_id, k));
+                }
             }
         }
         for c in &mut out.characters {
@@ -318,7 +463,7 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
             let started_at = int(e, "t").filter(|t| *t > 0 && *t <= at).unwrap_or(at);
             let crafts = int(e, "n").and_then(|v| u32::try_from(v).ok()).filter(|n| (1..=10_000).contains(n));
             if let (true, Some(crafts)) = (at > 0, crafts) {
-                out.produced.push(Production { character_id: guid, started_at, at, spell_id: spell, crafts });
+                out.produced.push(Production { character_id: guid, started_at, at, spell_id: spell, crafts, advice: int(e, "k").filter(|k| *k > 0) });
             }
         }
     }
@@ -567,7 +712,12 @@ fn decode_character(key: &str, t: &LuaTable, default_region: Option<&str>, defau
         }
     }
 
-    let ledger: Vec<LedgerEntry> = list(t, "invoices").filter_map(|i| invoice(&id, i)).collect();
+    // Copies of one invoice key are numbered again in the order of the
+    // list, the name the addon used to keep in the key left out: as the
+    // addon numbers them when it rewrites its file, and as the app's
+    // database was keyed when names were forgotten.
+    let mut copies: BTreeMap<String, u32> = BTreeMap::new();
+    let ledger: Vec<LedgerEntry> = list(t, "invoices").filter_map(|i| invoice(&id, i, &mut copies)).collect();
 
     // { [profession] = { r = highest skill a line with an item asked, t = when } }
     let trainer_reach: BTreeMap<String, u32> = t
@@ -762,7 +912,9 @@ fn schematic(spell_id: u32, t: &LuaTable) -> Option<Recipe> {
 fn holding(e: &LuaTable, location: Location, seen_at: Option<Timestamp>) -> Option<Holding> {
     let item_id = u32::try_from(int(e, "i")?).ok().filter(|i| *i > 0)?;
     let quantity = int(e, "n").unwrap_or(1).max(0) as u64;
-    if quantity == 0 {
+    // An auction sold and waiting for the mail (`s = 1`) is no longer the
+    // player's to sell: kept for the record of its outcome, not as goods.
+    if quantity == 0 || (location == Location::Auctions && int(e, "s") == Some(1)) {
         return None;
     }
     Some(Holding {
@@ -780,7 +932,7 @@ fn holding(e: &LuaTable, location: Location, seen_at: Option<Timestamp>) -> Opti
     })
 }
 
-fn invoice(character_id: &str, i: &LuaTable) -> Option<LedgerEntry> {
+fn invoice(character_id: &str, i: &LuaTable, copies: &mut BTreeMap<String, u32>) -> Option<LedgerEntry> {
     let kind = match string(i, "kind")?.as_str() {
         "sale" | "seller" => EntryKind::Sale,
         "purchase" | "buyer" => EntryKind::Purchase,
@@ -794,10 +946,21 @@ fn invoice(character_id: &str, i: &LuaTable) -> Option<LedgerEntry> {
         EntryKind::Sale => raw_amount,
         _ => -raw_amount,
     };
+    let id = match string(i, "id") {
+        Some(key) => match capital_core::ledger::split_invoice_key(&key) {
+            Some((base, _)) => {
+                let n = copies.entry(base.clone()).or_insert(0);
+                *n += 1;
+                invoice_id_from_key(character_id, &format!("{base}#{n}"))
+            }
+            None => invoice_id_from_key(character_id, &key),
+        },
+        None => invoice_id(character_id, kind, &item_name, amount, at),
+    };
+    // The name of the buyer or seller an older addon kept (`who`) is not
+    // read: no other player's name enters the app.
     Some(LedgerEntry {
-        id: string(i, "id")
-            .map(|key| invoice_id_from_key(character_id, &key))
-            .unwrap_or_else(|| invoice_id(character_id, kind, &item_name, amount, at)),
+        id,
         at,
         character_id: character_id.to_string(),
         kind,
@@ -806,8 +969,102 @@ fn invoice(character_id: &str, i: &LuaTable) -> Option<LedgerEntry> {
         quantity: int(i, "n").unwrap_or(1).max(0) as u64,
         amount,
         fee: int(i, "cut").unwrap_or(0).max(0),
-        counterparty: string(i, "who"),
+        counterparty: None,
         note: None,
+    })
+}
+
+/// Records kept per character (posts, ends).
+const MAX_RECORDS: usize = 1_000;
+
+/// The strings of a list (`{ "a:b:c", … }`), at most `max`, each at most
+/// 200 characters.
+fn strings<'a>(t: &'a LuaTable, key: &str, max: usize) -> impl Iterator<Item = &'a str> + 'a {
+    t.get(key).and_then(LuaValue::as_table).into_iter().flat_map(|l| l.entries.values()).filter_map(LuaValue::as_str).filter(|s| s.len() <= 200).take(max)
+}
+
+/// Colon-separated fields; an empty one is unknown.
+fn fields(text: &str) -> Vec<Option<i64>> {
+    text.split(':').map(|f| f.parse::<i64>().ok()).collect()
+}
+
+/// `id:item:qty:price:at:hours:deposit:ahead:lowest:advice:house`.
+fn own_post(character_id: &str, text: &str, market: &dyn Fn(bool) -> String) -> Option<OwnPost> {
+    let f = fields(text);
+    let get = |i: usize| f.get(i).copied().flatten();
+    let item = get(1).and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0)?;
+    let quantity = get(2).filter(|v| (1..=1_000_000).contains(v))? as u64;
+    let unit_price = get(3).filter(|v| *v > 0 && *v < 1_000_000_000_000)?;
+    let at = get(4).filter(|v| *v > 0)?;
+    let hours = match get(5)? {
+        h @ (2 | 8 | 24) => h as u32,
+        // The game's own numbering: 1, 2, 3.
+        1 => 2,
+        3 => 24,
+        _ => return None,
+    };
+    let house = text.rsplit(':').next().unwrap_or("");
+    Some(OwnPost {
+        character_id: character_id.to_string(),
+        market: market(house == "n"),
+        auction_id: get(0).filter(|v| *v > 0),
+        item_id: item,
+        quantity,
+        unit_price,
+        at,
+        hours,
+        deposit: get(6).unwrap_or(0).max(0),
+        ahead: get(7).filter(|v| *v >= 0).map(|v| v as u64),
+        lowest: get(8).filter(|v| *v > 0),
+        advice: get(9).filter(|v| *v > 0),
+    })
+}
+
+/// `id:item:qty:outcome:at:source` (outcome `s`, `e` or `c`; source `l`,
+/// `m`, `y` or `x`).
+fn auction_end(character_id: &str, text: &str) -> Option<AuctionEnd> {
+    let parts: Vec<&str> = text.split(':').collect();
+    if parts.len() < 6 {
+        return None;
+    }
+    let num = |i: usize| parts[i].parse::<i64>().ok();
+    Some(AuctionEnd {
+        character_id: character_id.to_string(),
+        auction_id: num(0).filter(|v| *v > 0),
+        item_id: num(1).and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0)?,
+        quantity: num(2).filter(|v| (0..=1_000_000).contains(v))? as u64,
+        outcome: capital_core::record::Outcome::parse(parts[3])?,
+        at: num(4).filter(|v| *v > 0)?,
+        source: match parts[5] {
+            "l" => "list",
+            "m" => "mail",
+            "y" => "system",
+            "x" => "cancel",
+            _ => return None,
+        }
+        .to_string(),
+    })
+}
+
+/// `seconds:auction:mail:craft:posts:buys:crafts:cancels:hours` of a day.
+fn play_day(character_id: &str, day: i64, text: &str) -> Option<capital_core::record::PlayDay> {
+    let f = fields(text);
+    let get = |i: usize| f.get(i).copied().flatten().filter(|v| (0..=u32::MAX as i64).contains(v)).unwrap_or(0) as u32;
+    if !(10_000..=100_000).contains(&day) || f.len() < 9 {
+        return None;
+    }
+    Some(capital_core::record::PlayDay {
+        character_id: character_id.to_string(),
+        day,
+        seconds: get(0).min(86_400),
+        auction: get(1).min(86_400),
+        mail: get(2).min(86_400),
+        craft: get(3).min(86_400),
+        posts: get(4),
+        buys: get(5),
+        crafts: get(6),
+        cancels: get(7),
+        hours: get(8) & 0x00ff_ffff,
     })
 }
 

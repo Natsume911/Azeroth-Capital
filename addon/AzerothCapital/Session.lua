@@ -485,3 +485,114 @@ ns.On("PLAYER_LOGIN", function()
 	end
 	if C_Timer and C_Timer.After then C_Timer.After(SYNC_WAIT, function() ns.Safe(ready) end) else ready() end
 end)
+
+-- --------------------------------------------------------- time played
+-- How long the character plays each day, how long with the auction house,
+-- the mailbox and a profession window open, how many auctions, purchases,
+-- crafts and cancellations, and in which hours (UTC) it was in game: the
+-- app learns from it how often the player comes back to list again (the
+-- length of auctions depends on it) and, later, what the minutes are
+-- worth. One string a day, 35 days:
+--   play[day] = "seconds:auction:mail:craft:posts:buys:crafts:cancels:hours"
+local P = {}
+ns.Play = P
+P.DAYS = 35
+P.GAP = 600 -- a pause longer than this between two events is not play
+local FIELDS = { "seconds", "auction", "mail", "craft", "posts", "buys", "crafts", "cancels", "hours" }
+
+local function today() return math.floor(ns.Now() / 86400) end
+
+function P.Day(c, day)
+	c = c or ns.Char()
+	if not c then return nil end
+	if type(c.play) ~= "table" then c.play = {} end
+	local s = c.play[day or today()]
+	local out = {}
+	local i = 0
+	for f in ((type(s) == "string" and s or "") .. ":"):gmatch("([^:]*):") do
+		i = i + 1
+		if FIELDS[i] then out[FIELDS[i]] = tonumber(f) or 0 end
+	end
+	for _, k in ipairs(FIELDS) do out[k] = out[k] or 0 end
+	return out
+end
+
+local function save(c, day, d)
+	local parts = {}
+	for i, k in ipairs(FIELDS) do parts[i] = string.format("%d", math.floor(d[k] or 0)) end
+	c.play[day] = table.concat(parts, ":")
+	local oldest = day - P.DAYS + 1
+	for k in pairs(c.play) do
+		if type(k) ~= "number" or k < oldest then c.play[k] = nil end
+	end
+end
+
+-- Something happened in game: the time since the last event counts as
+-- play (a long pause does not), the hour is marked.
+P.last = nil
+function P.Tick()
+	local c = ns.Char()
+	if not c then return end
+	local now, day = ns.Now(), today()
+	local d = P.Day(c, day)
+	if P.last and now > P.last then d.seconds = math.min(86400, d.seconds + math.min(now - P.last, P.GAP)) end
+	P.last = now
+	local hour = math.floor(now / 3600) % 24
+	local bit = 2 ^ hour
+	if math.floor(d.hours / bit) % 2 == 0 then d.hours = d.hours + bit end
+	save(c, day, d)
+end
+
+function P.Count(what, n)
+	local c = ns.Char()
+	if not c then return end
+	P.Tick()
+	local day = today()
+	local d = P.Day(c, day)
+	d[what] = (d[what] or 0) + (n or 1)
+	save(c, day, d)
+end
+
+-- Seconds a window stayed open: added when it closes.
+P.opened = {}
+local function opened(place) P.opened[place] = ns.Now() P.Tick() end
+local function closed(place)
+	local at = P.opened[place]
+	P.opened[place] = nil
+	if at then P.Count(place, math.min(ns.Now() - at, 4 * 3600)) end
+end
+for place, events in pairs({ auction = { "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED" }, mail = { "MAIL_SHOW", "MAIL_CLOSED" }, craft = { "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE" } }) do
+	ns.On(events[1], function() ns.Safe(opened, place) end)
+	ns.On(events[2], function() ns.Safe(closed, place) end)
+end
+ns.On("PLAYER_LOGIN", function() P.last = ns.Now() ns.Safe(P.Tick) end)
+ns.On("PLAYER_MONEY", function() ns.Safe(P.Tick) end)
+ns.On("BAG_UPDATE_DELAYED", function() ns.Safe(P.Tick) end)
+ns.On("PLAYER_LOGOUT", function()
+	for place in pairs(P.opened) do ns.Safe(closed, place) end
+	ns.Safe(P.Tick)
+end)
+
+-- Times a day the character came to the auction house, over the days it
+-- did (runs of hours in game), once seven such days are known.
+function P.SessionsPerDay(c)
+	c = c or ns.Char()
+	if not (c and type(c.play) == "table") then return nil end
+	local counts = {}
+	for day in pairs(c.play) do
+		local d = P.Day(c, day)
+		if d.auction > 0 or d.posts > 0 then
+			local n, inside = 0, false
+			for h = 0, 23 do
+				local on = math.floor(d.hours / 2 ^ h) % 2 == 1
+				if on and not inside then n = n + 1 end
+				inside = on
+			end
+			if n > 1 and d.hours % 2 == 1 and math.floor(d.hours / 2 ^ 23) % 2 == 1 then n = n - 1 end
+			counts[#counts + 1] = math.max(1, n)
+		end
+	end
+	if #counts < 7 then return nil end
+	table.sort(counts)
+	return math.max(1, math.min(3, counts[math.floor(#counts / 2) + 1]))
+end

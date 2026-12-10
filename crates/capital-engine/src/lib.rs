@@ -19,6 +19,7 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
 pub mod addon_data;
+pub mod advice_log;
 mod analysis;
 pub mod atlas;
 mod backtest;
@@ -33,6 +34,7 @@ pub mod exports;
 pub mod fit;
 mod import;
 pub mod leveling;
+pub mod liquidity;
 pub mod maps;
 pub mod notify;
 mod own_auctions;
@@ -54,12 +56,14 @@ use capital_sources::blizzard::AccessToken;
 use capital_sources::http::HttpClient;
 use capital_store::Store;
 
+pub use advice_log::TrackRecord;
 pub use analysis::*;
 pub use battlenet::ProfileSyncReport;
 pub use cross_market::{CategoryView, CrossMarketView, HouseItemView, HouseOverview, ItemComparisonView, LiquidationView, OpportunityView, ReasonView, SaleAtView};
 pub use demand::{DemandItem, DemandView};
 pub use notify::PushReport;
 pub use import::ImportReport;
+pub use liquidity::{ItemLiquidity, SellAdvice, SessionsSource};
 pub use leveling::{LevelingBuy, LevelingReagent, LevelingStep, LevelingView, Place};
 pub use own_auctions::OwnAuctionView;
 pub use refresh::{RefreshOutcome, RefreshReport};

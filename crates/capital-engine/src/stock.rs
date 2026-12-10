@@ -83,10 +83,19 @@ pub struct StockAdvice {
     pub craft: Option<CraftAdvice>,
     /// Value of the advised use.
     pub value: Copper,
+    /// For a sale at auction: the length to list it for (2, 8 or 24
+    /// hours), the hours the lot is expected to take, and how soon it
+    /// sells in a word (`within_day`, `two_or_three`, `slow`).
+    #[serde(default)]
+    pub duration: Option<u32>,
+    #[serde(default)]
+    pub sell_hours: Option<f64>,
+    #[serde(default)]
+    pub speed: Option<String>,
 }
 
 impl Engine {
-    pub fn stock_advice(&self, market: &MarketKey, _now: Timestamp) -> Result<Vec<StockAdvice>> {
+    pub fn stock_advice(&self, market: &MarketKey, now: Timestamp) -> Result<Vec<StockAdvice>> {
         let settings = self.settings()?;
         let db = self.db();
         let Some((_, book)) = book_for(&db, &settings, market)? else { return Ok(Vec::new()) };
@@ -119,6 +128,7 @@ impl Engine {
         }
 
         let mut out = Vec::new();
+        let mut sales: Vec<(ItemId, u64, Copper)> = Vec::new();
         for (&item, &quantity) in &pool {
             let quote = book.quote(item);
             let info = book.item(item);
@@ -181,7 +191,7 @@ impl Engine {
                 for g in &e.reagents {
                     let need = u64::from(g.quantity.max(1)) * crafts;
                     let owned = pool.get(&g.item_id).copied().unwrap_or(0) >= need;
-                    let unit = if owned { book.opportunity_value(g.item_id).or(g.unit_cost) } else { g.unit_cost };
+                    let unit = if owned { book.craft_material_value(g.item_id).or(g.unit_cost) } else { g.unit_cost };
                     cost = cost.saturating_add(unit.unwrap_or(0).saturating_mul(i64::from(g.quantity)));
                     needs_buying |= !owned;
                 }
@@ -234,6 +244,13 @@ impl Engine {
             if value <= 0 && best.is_none() {
                 continue;
             }
+            // Sold at auction: the length of the auction and how soon it
+            // sells, the margin being what the sale brings over a merchant.
+            if action == "sell" {
+                let net_unit = sell_net.map(|v| v / quantity.max(1) as Copper).unwrap_or(0);
+                let vendor = info.and_then(|i| i.vendor_sell).unwrap_or(0);
+                sales.push((item, quantity, net_unit - vendor));
+            }
             out.push(StockAdvice {
                 item_id: item,
                 name: book.name(item),
@@ -245,7 +262,18 @@ impl Engine {
                 days_to_sell,
                 craft: best,
                 value,
+                duration: None,
+                sell_hours: None,
+                speed: None,
             });
+        }
+        for (item, quantity, margin) in sales {
+            let Some(a) = self.sell_advice(market, &book, item, quantity, 0.0, margin, now)? else { continue };
+            if let Some(line) = out.iter_mut().find(|l| l.item_id == item) {
+                line.duration = Some(a.duration_hours);
+                line.sell_hours = a.hours_p50;
+                line.speed = Some(a.speed.as_str().into());
+            }
         }
         out.sort_by_key(|a| std::cmp::Reverse(a.value));
         Ok(out)

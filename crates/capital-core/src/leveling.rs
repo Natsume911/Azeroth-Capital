@@ -611,7 +611,9 @@ impl<'a> Pricer<'a> {
         let vendor = info.and_then(|i| i.vendor_sell).unwrap_or(0).max(0);
         let tradeable = info.and_then(|i| i.binding).map_or(true, |b| b.tradeable());
         let sold = self.book.sold_per_day(item).unwrap_or(0.0);
-        let net = self.book.net_sale_value(item, 1).unwrap_or(0);
+        // A craft's product: the craft rule's price, net of the cut and
+        // of the deposits expected to be lost.
+        let net = self.book.net_craft_value(item, 1).unwrap_or(0);
         if !tradeable || sold < self.params.min_sold_per_day || net <= vendor {
             return (vendor, 0, 0);
         }
@@ -1380,8 +1382,8 @@ mod tests {
         assert_eq!(c[1].cost, 380);
         // Shirts sell 20 a day: a tenth of a week's sales go to the house
         // (net of its cut), the others to the merchant.
-        let net = b.net_sale_value(3, 1).unwrap();
-        assert!(net < b.net_sell_price(3).unwrap(), "the deposits of listings that expire are counted");
+        let net = b.net_craft_value(3, 1).unwrap();
+        assert!(net < b.fees.net_of_cut(b.craft_sale_price(3).unwrap()), "the deposits of listings that expire are counted");
         assert_eq!((c[1].to_auction, c[1].to_vendor), (14, 6));
         assert_eq!(c[1].recovered, 14 * net + 6 * 30);
         assert_eq!(p.net(), p.cost_materials + p.cost_recipes - p.recovered);
@@ -1414,7 +1416,7 @@ mod tests {
         assert!(hats[0].crafts <= 12, "{} hats", hats[0].crafts);
         assert!(c.iter().any(|s| s.name == "Socks" && s.to == 41));
         // What the path says it gets back is what the house can take.
-        assert_eq!(p.recovered, hats[0].to_auction as i64 * b.net_sale_value(2, 1).unwrap() + hats[0].to_vendor as i64 * 20);
+        assert_eq!(p.recovered, hats[0].to_auction as i64 * b.net_craft_value(2, 1).unwrap() + hats[0].to_vendor as i64 * 20);
     }
 
     #[test]

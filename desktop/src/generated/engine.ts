@@ -48,6 +48,8 @@ export interface AppSettings {
   notifications: boolean;
   language: string;
   terms_acknowledged: boolean;
+  /** Times a day the player comes back to the auction house: 1, 2 or 3 (0: not chosen). Used for the length of auctions until the addon has measured a week of play. */
+  sessions_per_day: number;
 }
 
 export interface RefreshResult {
@@ -99,6 +101,114 @@ export interface LiquidityInfo {
   days_of_supply: number | null;
   /** `high`, `medium`, `low` or `unknown`. */
   grade: string;
+  /** Liquidity at the player's own price (`item_liquidity`; empty in the other places this record appears). Units sold an hour, and where the sales come from: `house` (seen selling here) or `regional` (the region's estimate sized to the house). */
+  per_hour: number | null;
+  sales_source: string;
+  /** Hours between two undercuts; `hours` (the app's hourly prices) or `scans` (the addon's); none: not measured. */
+  undercut_every_hours: number | null;
+  undercut_source: string | null;
+  /** Mean share of a 24-hour listing's hours at the front (nobody cheaper), and the hours of the item's own prices behind it (0: "first estimate"). */
+  front_share: number | null;
+  front_hours: number;
+  /** The lot the figures are for and the hours it takes. */
+  lot: number | null;
+  lot_hours: number | null;
+  /** The length to list it for and how soon it sells. */
+  sell: SellAdviceInfo | null;
+}
+
+/** How a lot is best sold: the length of auction, how soon it sells, and what each length nets. */
+export interface SellAdviceInfo {
+  /** 2, 8 or 24. */
+  duration_hours: number;
+  /** The chance that listing sells the lot, in tenths (0 to 10). */
+  p_first_tenths: number;
+  /** Hours the lot is expected to take. */
+  hours_p50: number | null;
+  /** Net per unit at 2, 8 and 24 hours (copper; deposits lost counted). */
+  net_per_unit: number[];
+  /** `within_day`, `two_or_three` or `slow`. */
+  speed: string;
+  /** `best`, `tie_longer` (within 2 % of the margin: the longer) or `not_worth` (no length nets anything). */
+  reason: string;
+  /** Days of the item's own hourly prices behind it (0: first estimate). */
+  curve_days: number;
+  /** Sessions a day it assumed, and where that comes from: `measured`, `setting` or `default`. */
+  sessions: number;
+  sessions_source: string;
+  /** Own auctions the chance was corrected on: "tuned on N of your auctions" (0: "first estimate", the market's figures alone). */
+  tuned_on: number;
+}
+
+/** The record of the player's own results (the last 30 days). */
+export interface TrackRecordInfo {
+  from: number;
+  auctions: number;
+  closed: number;
+  open: number;
+  /** `few` (under 10 ended: say only how many), `counts` (10 to 29: the counts, no verdict), `sentences` (30 and more: the sentences, each beside what is normal). */
+  level: string;
+  /** By length of auction: 2, 8, 24 hours. */
+  by_duration: DurationRecordInfo[];
+  deposits_lost: number;
+  advice: number;
+  advice_closed: number;
+  advice_open: number;
+  /** Lots said to sell within the day, how many did, and what is normal for that many (5th to 95th percentile if the words were right 8 times in 10). */
+  said_within_day: number;
+  came_true: number;
+  normal_low: number;
+  normal_high: number;
+  /** Median of the price paid over the price advised, and its cases. */
+  price_realised: number | null;
+  price_cases: number;
+  /** Brier score of the chance of selling out, and its cases. */
+  sell_brier: number | null;
+  sell_cases: number;
+}
+
+export interface DurationRecordInfo {
+  hours: number;
+  posted: number;
+  sold: number;
+  /** Sold in part, the rest expired. */
+  partly: number;
+  expired: number;
+  cancelled: number;
+  open: number;
+  deposits_lost: number;
+}
+
+/** How the forecasts and the sale price would have done on a market's own history (`capital backtest`): per horizon, the forecast's error against "the price stays where it is" and the bands' hold. */
+export interface BacktestReport {
+  /** 86 400 (daily) or 3 600 (hourly). */
+  step_secs: number;
+  items: number;
+  forecasts: number;
+  declined: number;
+  first_origin: number | null;
+  last_target: number | null;
+  horizons: HorizonScoreInfo[];
+}
+
+export interface HorizonScoreInfo {
+  /** Steps ahead (days or hours). */
+  horizon: number;
+  cells: number;
+  origins: number;
+  /** Mean absolute log error of "the price stays" (0.10: about 10 % off). */
+  naive_mae: number | null;
+  /** Summed errors over those of "the price stays" (under 1 is better), with the 95 % interval resampling the items. */
+  forecast_vs_naive: number | null;
+  forecast_vs_naive_low: number | null;
+  forecast_vs_naive_high: number | null;
+  median_vs_naive: number | null;
+  mix_vs_naive: number | null;
+  /** The sale price trades and liquidation values count on. */
+  sale_vs_naive: number | null;
+  /** Share of the actual prices inside the 80 % and 95 % bands. */
+  coverage80: number;
+  coverage95: number;
 }
 
 /** One of the player's auctions and where it stands. */
@@ -156,6 +266,9 @@ export interface Quote {
   auctions: number;
   sold_per_day: number | null;
   change_24h: number | null;
+  /** Share of the region's listings that sell (0 to 1) and the average price paid lately, when the feed says them. */
+  sale_rate: number | null;
+  avg_sale: number | null;
 }
 
 export interface HistoryPoint {
@@ -266,6 +379,9 @@ export interface ItemDetail {
   alert_below: number | null;
   alert_above: number | null;
   source_url: string | null;
+  /** What its market value is expected to be in a day and in three. */
+  expected_price_1d: number | null;
+  expected_price_3d: number | null;
 }
 
 export interface CraftingView {
@@ -608,6 +724,10 @@ export interface StockAdviceInfo {
   days_to_sell: number | null;
   craft: CraftAdviceInfo | null;
   value: number;
+  /** For a sale at auction: the length to list it for (2, 8 or 24), the hours it is expected to take, and `within_day`, `two_or_three` or `slow`. */
+  duration_hours: number | null;
+  sell_hours: number | null;
+  speed: string | null;
 }
 
 /** Outcome of a Battle.net account link or profile refresh. */
@@ -879,6 +999,8 @@ export interface CrossHouse {
   with_history: number;
   confidence: number;
   cut_percent: number;
+  /** The house's size against the region's average faction house, by listings: the factor the feed's sales a day are sized by here (none for Blackwater, or before the sizes are known). */
+  house_factor: number | null;
   categories: CrossCategory[];
 }
 
@@ -1014,6 +1136,8 @@ export interface CrossHouseItem {
   confidence: number;
   outlier: boolean;
   against_history: number | null;
+  /** Today's market value over the average price buyers paid in the region lately (over 3: what one seller asks, not the market). */
+  against_sales: number | null;
   /** Daily market values, oldest first. */
   history: number[];
 }
@@ -1257,6 +1381,13 @@ export interface GoldGoalInfo {
   pace_per_day: number | null;
   pace_days: number;
   eta: number | null;
+  /** The pace's range over the days measured (a quarter of the days below it, a quarter above), and the dates they give. */
+  pace_low: number | null;
+  pace_high: number | null;
+  eta_early: number | null;
+  eta_late: number | null;
+  /** Gold of the days far below the usual one, left out of the pace (one-off spending: a mount, a recipe). */
+  one_off_spending: number;
 }
 
 /** Every engine call the window may make. */
@@ -1291,6 +1422,9 @@ export const engine = {
   dashboard: (market: MarketId) => call<Dashboard>("dashboard", { market: market }),
   marketTable: (market: MarketId, query: string, sort: string, limit: number, category: string, liquidOnly: boolean) => call<MarketTable>("market_table", { market: market, query: query, sort: sort, limit: limit, category: category, liquid_only: liquidOnly }),
   itemDetail: (market: MarketId, itemId: number) => call<ItemDetail>("item_detail", { market: market, item_id: itemId }),
+  itemLiquidity: (market: MarketId, itemId: number, quantity: number | null) => call<LiquidityInfo | null>("item_liquidity", { market: market, item_id: itemId, quantity: quantity }),
+  trackRecord: () => call<TrackRecordInfo>("track_record", {}),
+  backtest: (market: MarketId, hourly: boolean, days: number) => call<BacktestReport>("backtest", { market: market, hourly: hourly, days: days }),
   crafting: (market: MarketId, characterId: string | null) => call<CraftingView>("crafting", { market: market, character_id: characterId }),
   productionPlan: (market: MarketId, characterId: string | null, budget: number | null, includeBank: boolean) => call<Plan>("production_plan", { market: market, character_id: characterId, budget: budget, include_bank: includeBank }),
   productionPlanCsv: (market: MarketId, characterId: string | null, budget: number | null, includeBank: boolean) => call<string>("production_plan_csv", { market: market, character_id: characterId, budget: budget, include_bank: includeBank }),

@@ -19,8 +19,10 @@ Interface **16001** (client 1.60.x, "Camelot" project). Lua 5.1. No required dep
 | Items seen in bags and bank | Vendor sell price, required level, class, binding (from the client, once every 30 days per item) |
 | Vendor open | What it sells, at what price in gold or Merchant's Favor, and whether stock is limited |
 | Gold changes | One point every 10 minutes at most (last 300), for "gold earned today" |
-| Mailbox open | Auction invoices (sales net of the cut, purchases), attachments, coins in the mail |
-| Auction house open | Your active auctions with unit price, seconds left and house (faction or Blackwater) |
+| Mailbox open | Auction invoices (sales net of the cut and their deposit, purchases; never the other player's name), letters returning an expired or cancelled auction, attachments, coins in the mail |
+| Auction house open | Your auctions with unit price, seconds left, house (faction or Blackwater), the game's id and, for one sold and waiting for the mail, that it sold |
+| You post an auction (any window) | When, the item, units, unit price, length (2, 8, 24 h), deposit, the units listed cheaper and the lowest price at that moment, the house, and the number of the app's advice it answers; then how it ended (sold, expired, cancelled) and when, from your auctions at the house, the mail, the game's messages and the panel's cancel |
+| Playing | Time in game each day, with the auction house, the mailbox and a profession window open, the auctions, purchases, crafts and cancels, and the hours (UTC) you played: how often you come back to list again decides the best length of an auction |
 | `/ac mark` | A map point at your current position |
 | Equipment, bags, tooltips, auction results | The **stats** of each piece as the game computes them, random suffix included (`GetItemStats`): the app compares upgrades with what you wear |
 | Login | The pieces for sale whose stats the app asks for, and the self-test |
@@ -98,6 +100,9 @@ The game's sell window fills in the lowest price on sale by itself. One unit lis
 | *Under your floor* | below the lowest price that covers your cost (from the app's plan) |
 | *N cheaper units are ahead of you* | with the sales a day, whether they can sell within the auction's time |
 | *A heavy deposit* | the deposit is over a fifth of what the sale would bring (Blackwater) |
+| *Post for 24 h: sells in about 11 h; at 8 h it expires 4 times in 10, −3s* | the length of auction that nets most for your lot and your sessions (below), how soon it sells, and what the other length would do; a warning when the window's length is another |
+
+**The length of an auction.** The deposit an hour on sale is the same at every length (5, 20, 60 % of the merchant's price for 2, 8, 24 h): the length changes how much an expiry costs, the hours your goods are off the market until you come back, and the cost of cancelling. For each length the guard works out, per unit, the margin times the chance the lot sells within the three listings you would make, less the deposits of the listings expected to expire; each listing goes up at one of your sessions (once a day at 21:00 UTC, or as the app measured or you told it), sells in the hours it stays at the front of the queue (on a real week, half of them) at the sales of those hours of the day. The longest wins within 2 % of the margin. It is the app's rule (`capital-core` duration.rs), checked against the same cases (`fixtures/parity.lua`); when the app has sent a length for the item (its `sell` table, worked out on the house's own hourly prices) that one is used. The Sell tab's length button starts from it for each item and says *(advised)*; the Undercut tab says what cancelling costs (the auction's deposit), for how long a repost would stay at the front, and whether it pays.
 
 Under them, always: the net per unit after the cut (5 %, or 15 % at Blackwater) and the deposit. A button puts the advised price (just under the first real level, never under your floor) in the price field; posting stays your click on the game's own button, and the guard never posts, buys or cancels.
 
@@ -304,7 +309,11 @@ AzerothCapitalDB = {
       seen = { bags = <unix>, bank = <unix>, mail = …, auctions = …, recipes = …, … },
       bags     = { { i = itemID, n = qty, b = true|nil (bound), v = "b:…"|nil (variant) }, … },
       bank     = { … }, mail = { … }, equipped = { … },
-      auctions = { { i, n, p = unit price, t = seconds left, h = "neutral"|nil }, … },
+      auctions = { { i, n, p = unit price, t = seconds left, h = "neutral"|nil, a = the game's auction id, s = 1 when sold and waiting for the mail }, … },
+      posts = { "id:item:qty:price:at:hours:deposit:ahead:lowest:advice:house", … },  -- every auction posted; id 0 until the game creates it; house f|n; max 400, 30 days
+      ends  = { "id:item:qty:outcome:at:source", … },  -- outcome s|e|c (sold, expired, cancelled); source l (your auctions), m (mail), y (game message), x (panel's cancel); max 400, 30 days
+      mailEnds = { [letter key] = <unix> },  -- letters returning goods already counted (a month)
+      play = { [UTC day] = "seconds:auction:mail:craft:posts:buys:crafts:cancels:hours" },  -- hours: 24 bits, one per UTC hour in game; 35 days
       professions = { { name, rank, max }, … },
       recipes  = { [recipeID] = true, … },
       cooldowns = { [recipeID] = <unix: ready at>, … },
@@ -312,7 +321,7 @@ AzerothCapitalDB = {
       moneyLog = { { <unix>, copper }, … },  -- max 300
       currencies  = { { id = 3402, name, n }, … },
       reputations = { { id = 2586|2587, name, reaction, value, max }, … },
-      invoices = { { kind = "sale"|"purchase", item, n, amount, cut, who, at }, … },  -- max 1000
+      invoices = { { kind = "sale"|"purchase", item, n, amount, cut, dep = deposit back (sales), at, id }, … },  -- max 1000; no other player's name
     },
   },
   schematics = { [recipeID] = { name, prof, out = itemID, min, max, r = { { itemID, qty }, … } } },
@@ -329,11 +338,17 @@ AzerothCapitalDB = {
   scans = { [market] = { … the same … }, … },  -- the last scan of every other house, a week at most
   history = { [market] = { day, hours = { [day] = hours of scan pairs }, items = { [itemID] = "day:mv:min:qty:gone;…" } }, … },  -- 8 days
   depositRate = { faction = 0.6, neutral = 3.0 },  -- the deposit the game asked for a 24 h post, over what a merchant pays for the units
+  depositRates = { faction = { r2, r8, r24 }, neutral = { … } },  -- the same for each length
+  under = { [market] = { [itemID] = "pairs:falls" } },  -- scans of a house close together, and how often the lowest price of the items you sell or make fell between them; 300 items
+  purchases = { log = { { at, c = guid, i, n, s = copper, v = merchant, h = "f"|"n" (house), k = advice number }, … } },
+  produced = { { t = batch start, at, c = guid, s = spell, n = crafts, k = advice number }, … },
+  noNames = true,  -- the names older versions kept with invoices are gone
 }
 ```
 
 - **Variants**: key `b:<sorted bonus ids>` taken from the item link, the same key the engine uses for Blizzard auctions. Base market prices are never applied to variants.
-- **Invoices**: the time is estimated from the days left before the mail expires (30 days) and rounded to the hour, so that the same invoice read again gets the same key (deduplicated both in the addon and in the database).
+- **Invoices**: the time is estimated from the days left before the mail expires (30 days) and rounded to the hour, so that the same invoice read again gets the same key (deduplicated both in the addon and in the database). The key is `kind|item|n|amount||hour#copy`: the empty slot once held the buyer's or seller's name. Versions before 0.7 kept it; the first start after the update removes it from every invoice and its id (copies of one key numbered again), and the app keys its own records the same way, so nothing is counted twice.
+- **Your auctions' outcomes**: an outcome that does not name its auction (an invoice, a letter, a message) goes to the auction of that item it fits: for a sale, one running when it sold (the same units and unit price first); for an expiry, the one whose time ran out last before the letter. The app does the same for what the addon could not place, and never counts the "probably sold" estimate from the prices as an outcome.
 
 ## Data from the app (`Data/AppData.lua`)
 
@@ -346,10 +361,14 @@ AzerothCapitalAppData = {
   usual    = { [itemID] = what it usually sold for at this house over the past week, … },  -- no sale is expected above 1.5 times it
   shopping = { { i, n, cost, max = maximum unit price, vendor, name }, … },
   deals    = { { i, n, max, sell = expected resale price, name }, … },
-  posts    = { { i, n, min, normal, max, name }, … },
-  crafts   = { { spell, n, profit, name }, … },
+  posts    = { { i, n, min, normal, max, k, name }, … },
+  crafts   = { { spell, n, profit, k, name }, … },
+  sell     = { [itemID] = { d = hours (2, 8, 24), p = tenths the lot sells out, t = hours it takes, q = lot, u = hours between undercuts, s = "within_day"|"two_or_three"|"slow" }, … },
+  sessions = 1,  -- times a day you list (measured by the addon over a week, or as chosen in the app's Settings)
   routes   = { { zone, map, points = { { x, y, name }, … } }, … },
   notices  = { { kind = "undercut", i = itemID, text }, … },
+  -- k: the number of the app's advice each line is; the addon writes it
+  -- beside what it does from the line (purchase, craft, post).
   chars    = { [guid] = { shopping, posts, crafts, …,                -- lists by character
                carry = { { i, n, max, sell, at = house to buy at, to = house to sell at, p = profit, d = days, name }, … } } },
 }

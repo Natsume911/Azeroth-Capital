@@ -37,5 +37,18 @@ for i, c in ipairs(Parity.payback) do
 end
 check(#Parity.payback >= 10, "payback cases")
 
+local G = ns.Guard
+local curves = { class = G.CLASS, all = { { 1, 1, 1, 1, 1 }, { 1, 1, 1, 1, 1 }, { 1, 1, 1, 1, 1 } }, never = { { 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0 } } }
+for i, c in ipairs(Parity.duration) do
+	local a = G.PickDuration({ margin = c.margin, vendor = c.vendor, rates = c.neutral and G.RATES.neutral or G.RATES.faction, qty = c.qty, ahead = c.ahead,
+		sold = c.sold, curve = curves[c.curve], sessions = G.SessionHours(c.sessions), hour = c.hour, correction = c.correction })
+	check(a.best == c.best and a.reason == c.reason, string.format("duration %d: %s h (%s), not %s h (%s)", i, tostring(a.best), tostring(a.reason), c.best, c.reason))
+	for k = 1, 3 do
+		check(math.abs(a.per[k].p_first - c.p[k]) < 1e-6, string.format("duration %d: p %d = %.9f, not %.9f", i, k, a.per[k].p_first, c.p[k]))
+		check(math.abs(a.per[k].net - c.net[k]) < 1e-3, string.format("duration %d: net %d = %.6f, not %.6f", i, k, a.per[k].net, c.net[k]))
+	end
+end
+check(#Parity.duration >= 8, "duration cases")
+
 io.write(string.format("parity tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

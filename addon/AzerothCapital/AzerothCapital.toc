@@ -26,6 +26,7 @@ Places.lua
 MapArt.lua
 MapPins.lua
 AuctionQueue.lua
+Auctions.lua
 AuctionUI.lua
 Auctionator.lua
 Scan.lua

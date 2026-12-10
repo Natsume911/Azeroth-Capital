@@ -116,6 +116,7 @@ end
 --   a.hours    the auction's length
 --   a.sold     units sold a day, when known
 --   a.floor    the lowest price that still covers your cost
+--   a.duration the length rule's answer (G.Duration), when known
 -- Returns { level = "bad" | "warn" | "ok" | "none", lines, suggest, net }.
 function G.Assess(a)
 	local price = tonumber(a.price)
@@ -174,6 +175,26 @@ function G.Assess(a)
 		elseif first and price > first * (1 + HIGH) then
 			add("warn", string.format(T("Il %d%% sopra il più economico (%s): davanti hai %d unità.", "%d%% over the cheapest (%s): %d units are ahead of you."), math.floor((price / first - 1) * 100 + 0.5), money(first), ahead))
 		end
+	end
+
+	-- The length of the auction, worked out (G.Duration): the one that
+	-- nets most, how soon it sells, and what the other would do.
+	local d = a.duration
+	if type(d) == "table" and d.best and d.reason ~= "not_worth" then
+		local best = G.Outcome(d, d.best)
+		local alt = G.Outcome(d, d.best == 24 and 8 or 24)
+		local q = tonumber(a.qty) or 1
+		local text = string.format(T("Metti %d h", "Post for %d h"), d.best)
+		if d.hours then text = text .. string.format(T(": vende in circa %d h", ": sells in about %d h"), math.max(1, math.floor(d.hours + 0.5))) end
+		if alt and best then
+			local miss = math.floor((1 - alt.p_first) * 10 + 0.5)
+			local diff = math.floor((alt.net - best.net) * q + 0.5)
+			text = text .. string.format(T("; a %d h scade %d volte su 10, %s%s.", "; at %d h it expires %d times in 10, %s%s."), alt.hours, miss, diff < 0 and "−" or "+", money(math.abs(diff)))
+		else
+			text = text .. "."
+		end
+		local chosen = tonumber(a.hours)
+		add(chosen and chosen ~= d.best and "warn" or "ok", text)
 	end
 
 	local deposit, qty = tonumber(a.deposit), tonumber(a.qty)
@@ -270,6 +291,205 @@ end
 
 local HOURS = { 2, 8, 24 }
 
+-- ------------------------------------------------------- the length rule
+-- The engine's `pick_duration` (capital-core duration.rs), checked against
+-- the same cases (fixtures/parity.lua). Per unit, for each length:
+-- E = margin × F − rate × merchant price × X, F the chance the lot sells
+-- within three listings, X the listings expected to expire; each listing
+-- posted at a session of the player (the first now), selling in its hours
+-- at the front (the curve below) at the sales of its hours of the day.
+-- The longest wins within 2 % of the margin.
+
+-- How sales spread over the hours of the day (UTC): the engine's RHYTHM.
+G.RHYTHM = { [0] = 1.161, 1.096, 1.032, 0.968, 0.904, 0.839, 0.775, 0.711, 0.749, 0.788, 0.826, 0.865, 0.904, 0.942, 0.981, 1.019, 1.058, 1.096, 1.135, 1.174, 1.212, 1.251, 1.289, 1.225 }
+-- The chance a listing one copper under the lowest price is at the front at
+-- least 1, 10, 25, 50, 100 % of its hours, over 2, 8 and 24 hours: what 60
+-- much-traded items shared on a week of real hours (FrontCurve::CLASS).
+G.SHARES = { 0.01, 0.10, 0.25, 0.50, 1.0 }
+G.CLASS = { { 0.60, 0.60, 0.60, 0.60, 0.12 }, { 0.76, 0.76, 0.65, 0.50, 0.04 }, { 0.90, 0.78, 0.69, 0.51, 0.07 } }
+G.TIE = 0.02
+G.RATES = { faction = { 0.05, 0.20, 0.60 }, neutral = { 0.25, 1.00, 3.00 } }
+
+function G.SessionHours(n)
+	n = tonumber(n) or 1
+	if n <= 1 then return { 21 } end
+	if n == 2 then return { 13, 21 } end
+	return { 8, 13, 21 }
+end
+
+local function rhythmOver(start, hours)
+	if hours <= 0 then return 1 end
+	local sum = 0
+	for i = 0, hours - 1 do sum = sum + G.RHYTHM[(start + i) % 24] end
+	return sum / hours
+end
+
+local function curveRow(curve, d)
+	local function lerp(a, b, w)
+		local out = {}
+		for j = 1, 5 do out[j] = a[j] + (b[j] - a[j]) * w end
+		return out
+	end
+	if d <= 2 then return curve[1] end
+	if d <= 8 then return lerp(curve[1], curve[2], (d - 2) / 6) end
+	if d < 24 then return lerp(curve[2], curve[3], (d - 8) / 16) end
+	return curve[3]
+end
+
+-- The chance of being at the front at least `share` of a listing's hours.
+function G.Survival(curve, d, share)
+	if share ~= share or share <= 0 then return 1 end
+	if share > 1 + 1e-9 then return 0 end
+	local row = curveRow(curve, d)
+	if share <= G.SHARES[1] then return row[1] end
+	for j = 2, 5 do
+		if share <= G.SHARES[j] then
+			local w = (share - G.SHARES[j - 1]) / (G.SHARES[j] - G.SHARES[j - 1])
+			return math.max(0, math.min(1, row[j - 1] + (row[j] - row[j - 1]) * w))
+		end
+	end
+	return row[5]
+end
+
+-- The chance one listing of `d` hours sells the lot (the engine's
+-- `sell_odds(…).p_first`).
+function G.SellOut(q, ahead, perHour, curve, d, correction)
+	local m = (tonumber(correction) and correction > 0) and correction or 1
+	local capacity = math.max(0, perHour) * m * d
+	if q <= 0 then return 1 end
+	if capacity <= 0 then return 0 end
+	return G.Survival(curve, d, (math.max(0, ahead) + q) / capacity)
+end
+
+local function nextSession(at, sessions)
+	if #sessions == 0 then return at end
+	for h = at, at + 23 do
+		for _, s in ipairs(sessions) do
+			if h % 24 == s then return h end
+		end
+	end
+	return at
+end
+
+-- lot = { margin, vendor, rates = { r2, r8, r24 }, qty, ahead, sold, curve,
+-- sessions = { hours }, hour, correction }. Returns { best, per = { { hours,
+-- p_first, sold, lost, net } × 3 }, reason = "best" | "tie_longer" | "not_worth" }.
+function G.PickDuration(lot)
+	local curve = lot.curve or G.CLASS
+	local perHour = math.max(0, tonumber(lot.sold) or 0) / 24
+	local per = {}
+	for k, d in ipairs(HOURS) do
+		local at = (tonumber(lot.hour) or 21) % 24
+		local unsold, sold, lost, first = 1, 0, 0, 0
+		for listing = 1, 3 do
+			local p = G.SellOut(tonumber(lot.qty) or 1, tonumber(lot.ahead) or 0, perHour * rhythmOver(at % 24, d), curve, d, lot.correction)
+			if listing == 1 then first = p end
+			sold = sold + unsold * p
+			unsold = unsold * (1 - p)
+			lost = lost + unsold
+			at = nextSession(at + d, lot.sessions or { 21 })
+		end
+		local net = lot.margin * sold - lot.rates[k] * math.max(0, lot.vendor or 0) * lost
+		per[k] = { hours = d, p_first = first, sold = sold, lost = lost, net = net }
+	end
+	local top = -math.huge
+	for _, o in ipairs(per) do if o.net > top then top = o.net end end
+	if top <= 0 then return { best = 24, per = per, reason = "not_worth" } end
+	local argmax
+	for k, o in ipairs(per) do if not argmax and o.net == top then argmax = k end end
+	local tie = G.TIE * math.max(0, lot.margin)
+	local chosen = argmax
+	for k = 3, 1, -1 do
+		if per[k].net >= top - tie - 1e-9 then chosen = k break end
+	end
+	return { best = per[chosen].hours, per = per, reason = chosen == argmax and "best" or "tie_longer" }
+end
+
+function G.Outcome(d, hours)
+	for _, o in ipairs(d.per or {}) do if o.hours == hours then return o end end
+	return nil
+end
+
+-- The deposit rates of this kind of house: those the game asked here
+-- (recorded at each post), else the engine's schedule.
+function G.DepositRates(neutral)
+	local kind = neutral and "neutral" or "faction"
+	local seen = ns.db and type(ns.db.depositRates) == "table" and ns.db.depositRates[kind]
+	local out = {}
+	for k = 1, 3 do
+		local r = type(seen) == "table" and tonumber(seen[k])
+		out[k] = (r and r > 0 and r < 20) and r or G.RATES[kind][k]
+	end
+	return out
+end
+
+-- Times a day the player lists: what the app measured or was told, else
+-- what the addon saw of its own days, else once.
+function G.Sessions()
+	local d = ns.AppData()
+	if d and tonumber(d.sessions) then return math.max(1, math.min(3, d.sessions)) end
+	local n = ns.Play and ns.Play.SessionsPerDay and ns.Play.SessionsPerDay()
+	return n or 1
+end
+
+-- The length to post `qty` of an item at `price`: the rule above on what is
+-- known now, the hours it takes. nil without sales a day.
+function G.Duration(itemID, qty, price, book)
+	local _, _, sold = ns.GetPrice(itemID)
+	if not (tonumber(sold) and sold > 0 and tonumber(price)) then return nil end
+	qty = math.max(1, tonumber(qty) or 1)
+	local neutral = G.Cut() > 0.05
+	local vendor = G.VendorPrice(itemID) or 0
+	local net = math.floor(price * (1 - G.Cut()))
+	local ahead = book and G.Ahead(book, price) or 0
+	local hour = math.floor(ns.Now() / 3600) % 24
+	local a = G.PickDuration({ margin = net - vendor, vendor = vendor, rates = G.DepositRates(neutral), qty = qty, ahead = ahead,
+		sold = sold, sessions = G.SessionHours(G.Sessions()), hour = hour })
+	-- Hours to sell: the units before and the lot, at the front about half
+	-- the hours (the curve's mean over a day).
+	a.hours = (ahead + qty) / (0.49 * sold / 24)
+	return a
+end
+
+-- What cancelling an undercut auction costs and brings: its deposit, the
+-- hours a repost stays at the front before the next undercut, and whether
+-- the sales it wins back pay the deposit.
+function G.CancelCost(e)
+	local item, qty = e.i, math.max(1, tonumber(e.need) or 1)
+	local deposit
+	local c = ns.Char()
+	if c and ns.Auctions and e.auctionID then
+		for _, p in ipairs(ns.Auctions.Posts(c)) do
+			if p.id == e.auctionID and tonumber(p.deposit) then deposit = p.deposit end
+		end
+	end
+	local vendor = G.VendorPrice(item) or 0
+	local neutral = G.Cut() > 0.05
+	deposit = deposit or math.floor(vendor * qty * G.DepositRates(neutral)[3] + 0.5)
+	-- Hours between undercuts: the app's figure, else the addon's scans,
+	-- else the half-hour-to-two-hours of the much-traded items.
+	local every = 2
+	local d = ns.AppData()
+	local line = d and type(d.sell) == "table" and d.sell[item]
+	if type(line) == "table" and tonumber(line.u) then
+		every = line.u
+	elseif ns.History and ns.History.UndercutHours then
+		every = ns.History.UndercutHours(item) or every
+	end
+	local _, _, sold = ns.GetPrice(item)
+	local worth = false
+	if tonumber(sold) and sold > 0 and tonumber(e.mine) then
+		local hours = 12
+		local gain = math.floor((e.competitor or e.mine) * (1 - G.Cut())) * qty
+			* (G.SellOut(qty, 0, sold / 24, G.CLASS, hours) - G.SellOut(qty, e.ahead or 0, sold / 24, G.CLASS, hours))
+		worth = gain > deposit
+	end
+	local hrs = math.max(1, math.floor(every + 0.5))
+	local text = string.format(T("Annullare costa %s di deposito e ti rimette in testa per circa %s: %s.", "Cancelling costs %s of deposit and puts you back at the front for about %s: %s."),
+		money(deposit), hrs == 1 and T("un'ora", "an hour") or string.format(T("%d ore", "%d hours"), hrs), worth and T("conviene", "worth it") or T("non conviene", "not worth it"))
+	return { deposit = deposit, hours = every, worth = worth, text = text }
+end
+
 -- Today's value of an item at the house the player stands at, and the
 -- sales a day: from an older scan of this house, else from the app when
 -- its prices are for this house. Prices of another house are no reference.
@@ -359,7 +579,7 @@ function G.Evaluate(itemID, price, qty, o)
 	local a = G.Assess({
 		price = price, qty = qty, book = book, mv = not variant and not book and value or nil,
 		vendor = G.VendorPrice(itemID), cut = G.Cut(), deposit = o.deposit, hours = HOURS[tonumber(o.duration) or 3],
-		sold = sold, floor = floor,
+		sold = sold, floor = floor, duration = not variant and G.Duration(itemID, qty, price, book) or nil,
 	})
 	if a then a.source, a.item = source or "none", itemID end
 	return a
@@ -527,9 +747,17 @@ function G.Update(adapter)
 	-- What the game asks for a 24-hour post: the real deposit rate of this
 	-- kind of house, kept for the figures worked out away from the window.
 	local vendor = G.VendorPrice(itemID)
-	if deposit and deposit > 0 and duration == 3 and vendor and qty > 0 and ns.db then
-		if type(ns.db.depositRate) ~= "table" then ns.db.depositRate = {} end
-		ns.db.depositRate[G.Cut() > 0.05 and "neutral" or "faction"] = math.floor(deposit / (vendor * qty) * 1000 + 0.5) / 1000
+	if deposit and deposit > 0 and vendor and qty > 0 and ns.db and HOURS[duration] then
+		local kind = G.Cut() > 0.05 and "neutral" or "faction"
+		local rate = math.floor(deposit / (vendor * qty) * 1000 + 0.5) / 1000
+		if duration == 3 then
+			if type(ns.db.depositRate) ~= "table" then ns.db.depositRate = {} end
+			ns.db.depositRate[kind] = rate
+		end
+		-- The three lengths, for the length rule and the app.
+		if type(ns.db.depositRates) ~= "table" then ns.db.depositRates = {} end
+		if type(ns.db.depositRates[kind]) ~= "table" then ns.db.depositRates[kind] = {} end
+		ns.db.depositRates[kind][duration] = rate
 	end
 	local a = G.Evaluate(itemID, price, qty, { link = link, commodity = adapter.commodity, deposit = deposit, duration = duration })
 	adapter.advice, adapter.shown = a, a and itemID or nil

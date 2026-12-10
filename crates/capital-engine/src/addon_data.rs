@@ -68,6 +68,9 @@ pub struct ShopLine {
     /// Highest unit price the addon will offer to buy at.
     pub max_unit: i64,
     pub from_vendor: bool,
+    /// The number of the advice this line is (`k`): the addon writes it
+    /// beside what it does from the line.
+    pub advice: Option<i64>,
 }
 
 /// A bargain to buy and resell.
@@ -82,6 +85,9 @@ pub struct DealLine {
     pub sell_unit: i64,
     /// Resold to a merchant (a sure price, no cut) rather than at auction.
     pub vendor: bool,
+    /// The number of the advice this line is (`k`): the addon writes it
+    /// beside what it does from the line.
+    pub advice: Option<i64>,
 }
 
 /// Goods to buy at one house and sell at another: a trade between houses
@@ -101,6 +107,9 @@ pub struct CarryLine {
     pub sell: String,
     pub profit: i64,
     pub days: f64,
+    /// The number of the advice this line is (`k`): the addon writes it
+    /// beside what it does from the line.
+    pub advice: Option<i64>,
 }
 
 /// Trades between houses handed to the addon for one character.
@@ -121,6 +130,9 @@ pub struct PostLine {
     pub normal_unit: i64,
     /// Never post above this unit price.
     pub max_unit: i64,
+    /// The number of the advice this line is (`k`): the addon writes it
+    /// beside what it does from the line.
+    pub advice: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -129,6 +141,9 @@ pub struct CraftLine {
     pub name: String,
     pub crafts: u32,
     pub profit: i64,
+    /// The number of the advice this line is (`k`): the addon writes it
+    /// beside what it does from the line.
+    pub advice: Option<i64>,
 }
 
 /// An item that teaches a recipe, valued before it is bought: what one
@@ -161,7 +176,7 @@ pub struct RecipeItemLine {
 
 /// Hours of own sales observation from which the sales a day count as
 /// measured at this house (as `refresh` blends them in).
-const OWN_SALES_HOURS: f64 = 6.0;
+pub(crate) const OWN_SALES_HOURS: f64 = 6.0;
 
 /// Recipe items exported at most.
 const MAX_RECIPE_ITEMS: usize = 3_000;
@@ -311,7 +326,32 @@ pub struct AddonPayload {
     pub sales_from: String,
     /// Hours of sales observed at this house in the last week.
     pub sales_hours: f64,
+    /// How to sell what the characters have to sell: the length of
+    /// auction, how soon it sells, how often it is undercut.
+    pub sell: Vec<SellLine>,
+    /// Times a day the player lists (measured, chosen, or once).
+    pub sessions: u32,
 }
+
+/// How an item is best sold (`sell` in AppData).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SellLine {
+    pub item_id: u32,
+    /// 2, 8 or 24.
+    pub hours: u32,
+    /// The chance that listing sells the lot, in tenths.
+    pub p_tenths: u8,
+    /// Hours it takes, and the lot it is for.
+    pub hours_p50: Option<f64>,
+    pub lot: u64,
+    /// Hours between two undercuts, when measured.
+    pub undercut_hours: Option<f64>,
+    /// `within_day`, `two_or_three`, `slow`.
+    pub speed: String,
+}
+
+/// Items the sell table covers at most.
+const MAX_SELL_LINES: usize = 200;
 
 /// A coming event for the addon.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -325,6 +365,11 @@ pub struct EventLine {
 
 /// Items the terminal gets a week of prices for.
 const MAX_HISTORY_ITEMS: usize = 250;
+
+/// ` k = N,` for a line that is an advice, nothing otherwise.
+fn advice_field(advice: Option<i64>) -> String {
+    advice.filter(|k| *k > 0).map(|k| format!(" k = {k},")).unwrap_or_default()
+}
 
 /// A finite number for Lua, or `nil`.
 fn lua_number(v: Option<f64>) -> String {
@@ -363,16 +408,33 @@ pub fn render(p: &AddonPayload) -> String {
     for (id, usual) in p.usual.iter().filter(|(_, u)| *u > 0).take(MAX_PRICED_ITEMS) {
         let _ = writeln!(s, "\t\t[{id}] = {usual},");
     }
-    s.push_str("\t},\n\tshopping = {\n");
+    // How to sell: [itemID] = { d = hours, p = tenths sold out, t = hours, q = lot, u = hours between undercuts }
+    s.push_str("\t},\n\tsell = {\n");
+    for l in p.sell.iter().take(MAX_SELL_LINES) {
+        let _ = writeln!(
+            s,
+            "\t\t[{}] = {{ d = {}, p = {}, t = {}, q = {}, u = {}, s = {} }},",
+            l.item_id,
+            l.hours,
+            l.p_tenths.min(10),
+            lua_number(l.hours_p50.map(|h| (h * 10.0).round() / 10.0)),
+            l.lot,
+            lua_number(l.undercut_hours.map(|h| (h * 10.0).round() / 10.0)),
+            lua_string(&l.speed)
+        );
+    }
+    let _ = writeln!(s, "\t}},\n\tsessions = {},", p.sessions.clamp(1, 3));
+    s.push_str("\tshopping = {\n");
     for l in &p.shopping {
         let _ = writeln!(
             s,
-            "\t\t{{ i = {}, n = {}, cost = {}, max = {}, vendor = {}, name = {} }},",
+            "\t\t{{ i = {}, n = {}, cost = {}, max = {}, vendor = {},{} name = {} }},",
             l.item_id,
             l.quantity,
             l.cost,
             l.max_unit,
             l.from_vendor,
+            advice_field(l.advice),
             lua_string(&l.name)
         );
     }
@@ -380,12 +442,13 @@ pub fn render(p: &AddonPayload) -> String {
     for d in &p.deals {
         let _ = writeln!(
             s,
-            "\t\t{{ i = {}, n = {}, max = {}, sell = {},{} name = {} }},",
+            "\t\t{{ i = {}, n = {}, max = {}, sell = {},{}{} name = {} }},",
             d.item_id,
             d.quantity,
             d.max_unit,
             d.sell_unit,
             if d.vendor { " vendor = true," } else { "" },
+            advice_field(d.advice),
             lua_string(&d.name)
         );
     }
@@ -393,18 +456,19 @@ pub fn render(p: &AddonPayload) -> String {
     for l in &p.posts {
         let _ = writeln!(
             s,
-            "\t\t{{ i = {}, n = {}, min = {}, normal = {}, max = {}, name = {} }},",
+            "\t\t{{ i = {}, n = {}, min = {}, normal = {}, max = {},{} name = {} }},",
             l.item_id,
             l.quantity,
             l.min_unit,
             l.normal_unit,
             l.max_unit,
+            advice_field(l.advice),
             lua_string(&l.name)
         );
     }
     s.push_str("\t},\n\tcrafts = {\n");
     for c in &p.crafts {
-        let _ = writeln!(s, "\t\t{{ spell = {}, n = {}, profit = {}, name = {} }},", c.spell_id, c.crafts, c.profit, lua_string(&c.name));
+        let _ = writeln!(s, "\t\t{{ spell = {}, n = {}, profit = {},{} name = {} }},", c.spell_id, c.crafts, c.profit, advice_field(c.advice), lua_string(&c.name));
     }
     s.push_str("\t},\n\tchars = {\n");
     for c in &p.characters {
@@ -413,12 +477,13 @@ pub fn render(p: &AddonPayload) -> String {
         for l in &c.shopping {
             let _ = writeln!(
                 s,
-                "\t\t\t\t{{ i = {}, n = {}, cost = {}, max = {}, vendor = {}, name = {} }},",
+                "\t\t\t\t{{ i = {}, n = {}, cost = {}, max = {}, vendor = {},{} name = {} }},",
                 l.item_id,
                 l.quantity,
                 l.cost,
                 l.max_unit,
                 l.from_vendor,
+                advice_field(l.advice),
                 lua_string(&l.name)
             );
         }
@@ -426,18 +491,19 @@ pub fn render(p: &AddonPayload) -> String {
         for l in &c.posts {
             let _ = writeln!(
                 s,
-                "\t\t\t\t{{ i = {}, n = {}, min = {}, normal = {}, max = {}, name = {} }},",
+                "\t\t\t\t{{ i = {}, n = {}, min = {}, normal = {}, max = {},{} name = {} }},",
                 l.item_id,
                 l.quantity,
                 l.min_unit,
                 l.normal_unit,
                 l.max_unit,
+                advice_field(l.advice),
                 lua_string(&l.name)
             );
         }
         s.push_str("\t\t\t},\n\t\t\tcrafts = {\n");
         for k in &c.crafts {
-            let _ = writeln!(s, "\t\t\t\t{{ spell = {}, n = {}, profit = {}, name = {} }},", k.spell_id, k.crafts, k.profit, lua_string(&k.name));
+            let _ = writeln!(s, "\t\t\t\t{{ spell = {}, n = {}, profit = {},{} name = {} }},", k.spell_id, k.crafts, k.profit, advice_field(k.advice), lua_string(&k.name));
         }
         s.push_str("\t\t\t},\n");
         if let Some(role) = &c.role {
@@ -458,7 +524,7 @@ pub fn render(p: &AddonPayload) -> String {
         for l in c.carry.iter().take(MAX_CARRY_LINES) {
             let _ = writeln!(
                 s,
-                "\t\t\t\t{{ i = {}, n = {}, max = {}, sell = {}, at = {}, to = {}, p = {}, d = {}, name = {} }},",
+                "\t\t\t\t{{ i = {}, n = {}, max = {}, sell = {}, at = {}, to = {}, p = {}, d = {},{} name = {} }},",
                 l.item_id,
                 l.quantity,
                 l.max_unit,
@@ -467,6 +533,7 @@ pub fn render(p: &AddonPayload) -> String {
                 lua_string(&l.sell),
                 l.profit,
                 lua_number(Some(l.days)),
+                advice_field(l.advice),
                 lua_string(&l.name)
             );
         }
@@ -745,6 +812,7 @@ impl Engine {
                 plan.into_iter()
                     .filter(|o| o.buy != o.sell && o.max_buy > 0)
                     .map(|o| CarryLine {
+                        advice: None,
                         item_id: o.item_id,
                         name: o.name,
                         quantity: o.quantity,
@@ -810,6 +878,7 @@ impl Engine {
             .map(|t| {
                 // Vendor resale first (certain profit), then bargains.
                 let vendor = t.vendor_flips.iter().take(20).map(|f| DealLine {
+                    advice: None,
                     item_id: f.item_id,
                     name: f.name.clone(),
                     quantity: f.quantity,
@@ -820,6 +889,7 @@ impl Engine {
                 // In game the ceiling decides on the live listings: up to
                 // what the player's share of the sales can resell.
                 let flips = t.flips.iter().take(40).map(|f| DealLine {
+                    advice: None,
                     item_id: f.item_id,
                     name: f.name.clone(),
                     quantity: f.max_quantity.max(f.quantity),
@@ -856,7 +926,7 @@ impl Engine {
             });
         }
 
-        Ok(AddonPayload {
+        let mut payload = AddonPayload {
             market: market.id(),
             // The sources' credits stay as they ask; our own lines are in
             // the user's language.
@@ -882,7 +952,121 @@ impl Engine {
             recipe_items,
             sales_from: if sales_hours >= OWN_SALES_HOURS { "house" } else { "regional" }.to_string(),
             sales_hours,
-        })
+            sell: Vec::new(),
+            sessions: 1,
+        };
+        drop(db);
+        let default_character = character.map(|c| c.id.clone());
+        self.add_sell_lines(&mut payload, market, &book, now)?;
+        self.number_advice(&mut payload, market, default_character.as_deref(), &plans, &players, now)?;
+        Ok(payload)
+    }
+
+    /// How to sell what the characters have to sell: every item of their
+    /// post lists, the length of auction and how soon a lot sells.
+    fn add_sell_lines(&self, payload: &mut AddonPayload, market: &MarketKey, book: &capital_core::pricing::PriceBook, now: Timestamp) -> Result<()> {
+        payload.sessions = self.sessions_per_day(now)?.0;
+        let mut lots: std::collections::BTreeMap<u32, u64> = std::collections::BTreeMap::new();
+        for l in payload.posts.iter().chain(payload.characters.iter().flat_map(|c| c.posts.iter())) {
+            let e = lots.entry(l.item_id).or_insert(0);
+            *e = (*e).max(l.quantity);
+        }
+        for (item, lot) in lots.into_iter().take(MAX_SELL_LINES) {
+            let net = book.fees.net_of_cut(book.sell_price(item).unwrap_or(0));
+            let vendor = book.item(item).and_then(|i| i.vendor_sell).unwrap_or(0);
+            let Some(a) = self.sell_advice(market, book, item, lot, 0.0, net - vendor, now)? else { continue };
+            let undercut = self.db().front_stats(market, item)?.and_then(|s| match s {
+                (_, _, _, Some(u), _, _) if u > 0.0 => Some(1.0 / u),
+                (_, _, _, _, Some(pairs), Some(falls)) if pairs >= 6 && falls > 0 => Some(pairs as f64 / falls as f64),
+                _ => None,
+            });
+            payload.sell.push(SellLine {
+                item_id: item,
+                hours: a.duration_hours,
+                p_tenths: (a.p_first * 10.0).round().clamp(0.0, 10.0) as u8,
+                hours_p50: a.hours_p50,
+                lot,
+                undercut_hours: undercut,
+                speed: a.speed.as_str().into(),
+            });
+        }
+        Ok(())
+    }
+
+    /// Gives each line of the lists its advice number (`k`), recording the
+    /// advice with what it forecast, and keeps the value of each
+    /// character's plan of the day.
+    fn number_advice(
+        &self,
+        payload: &mut AddonPayload,
+        market: &MarketKey,
+        default_character: Option<&str>,
+        plans: &[Option<ProductionPlan>],
+        players: &[capital_core::character::Character],
+        now: Timestamp,
+    ) -> Result<()> {
+        use capital_core::record::{AdviceForecast, AdviceRecord};
+        let day = now.div_euclid(86_400);
+        for (c, p) in players.iter().zip(plans) {
+            if let Some(p) = p.as_ref().filter(|p| !p.crafts.is_empty()) {
+                self.db().put_plan_value(day, &c.id, &market.id(), p.expected_profit, None, None, p.cash_needed, None)?;
+            }
+        }
+        let sell: std::collections::HashMap<u32, SellLine> = payload.sell.iter().map(|l| (l.item_id, l.clone())).collect();
+        let advice = |character: &str, kind: &str, item: u32, spell: u32, quantity: f64, price: Option<i64>, gold: Option<i64>, forecast: AdviceForecast, duration: Option<u32>| AdviceRecord {
+            id: 0,
+            made_at: now,
+            market: market.id(),
+            character_id: character.to_string(),
+            kind: kind.into(),
+            item_id: item,
+            spell_id: spell,
+            quantity,
+            price,
+            duration,
+            gold,
+            forecast,
+            state: "open".into(),
+        };
+        let sell_forecast = |item: u32| {
+            sell.get(&item)
+                .map(|l| AdviceForecast { p_first: Some(f64::from(l.p_tenths) / 10.0), hours_p50: l.hours_p50, speed: Some(l.speed.clone()), ..Default::default() })
+                .unwrap_or_default()
+        };
+        let mut lists: Vec<(String, &mut Vec<ShopLine>, &mut Vec<PostLine>, &mut Vec<CraftLine>, Option<&mut Vec<CarryLine>>)> = Vec::new();
+        if let Some(id) = default_character {
+            lists.push((id.to_string(), &mut payload.shopping, &mut payload.posts, &mut payload.crafts, None));
+        }
+        for c in payload.characters.iter_mut() {
+            lists.push((c.character_id.clone(), &mut c.shopping, &mut c.posts, &mut c.crafts, Some(&mut c.carry)));
+        }
+        for (character, shopping, posts, crafts, carry) in lists {
+            for l in shopping.iter_mut() {
+                let a = advice(&character, "buy", l.item_id, 0, l.quantity as f64, Some(l.max_unit), Some(l.cost), AdviceForecast::default(), None);
+                l.advice = Some(self.log_advice(a, None)?);
+            }
+            for l in posts.iter_mut() {
+                let a = advice(&character, "sell", l.item_id, 0, l.quantity as f64, Some(l.normal_unit), None, sell_forecast(l.item_id), sell.get(&l.item_id).map(|s| s.hours));
+                l.advice = Some(self.log_advice(a, None)?);
+            }
+            for l in crafts.iter_mut() {
+                let f = AdviceForecast { profit: Some(l.profit), ..Default::default() };
+                let a = advice(&character, "craft", 0, l.spell_id, f64::from(l.crafts), None, None, f, None);
+                l.advice = Some(self.log_advice(a, None)?);
+            }
+            for l in carry.into_iter().flatten() {
+                let f = AdviceForecast { profit: Some(l.profit), ..Default::default() };
+                let a = advice(&character, "carry", l.item_id, 0, l.quantity as f64, Some(l.sell_unit), Some(l.max_unit.saturating_mul(l.quantity as i64)), f, None);
+                l.advice = Some(self.log_advice(a, None)?);
+            }
+        }
+        if let Some(character) = default_character {
+            for d in payload.deals.iter_mut() {
+                let a = advice(character, "flip", d.item_id, 0, d.quantity as f64, Some(d.sell_unit), Some(d.max_unit.saturating_mul(d.quantity as i64)), AdviceForecast::default(), None);
+                d.advice = Some(self.log_advice(a, None)?);
+            }
+        }
+        Ok(())
     }
 
     /// The in-game terminal's data: the market's move and best sellers, a
@@ -1011,6 +1195,7 @@ fn shop_lines(p: &ProductionPlan) -> Vec<ShopLine> {
             let thinnest = l.used_for.iter().filter_map(margin_of).fold(f64::INFINITY, f64::min);
             let headroom = if thinnest.is_finite() { (thinnest * 0.5).min(0.10) } else { 0.10 };
             ShopLine {
+                advice: None,
                 item_id: l.item_id,
                 name: l.name.clone(),
                 quantity: l.quantity,
@@ -1024,7 +1209,7 @@ fn shop_lines(p: &ProductionPlan) -> Vec<ShopLine> {
 }
 
 fn craft_lines(p: &ProductionPlan) -> Vec<CraftLine> {
-    p.crafts.iter().map(|c| CraftLine { spell_id: c.spell_id, name: c.name.clone(), crafts: c.crafts, profit: c.expected_profit }).collect()
+    p.crafts.iter().map(|c| CraftLine { spell_id: c.spell_id, name: c.name.clone(), crafts: c.crafts, profit: c.expected_profit, advice: None }).collect()
 }
 
 /// Post queue: tradeable items in the character's bags, with a price band
@@ -1067,6 +1252,7 @@ fn post_lines(c: &capital_core::character::Character, book: &capital_core::prici
         let min_unit = floor.max(breakeven).max(1);
         let normal_unit = q.market_value.max(min_unit);
         posts.push(PostLine {
+            advice: None,
             item_id: item,
             name: book.name(item),
             quantity: qty,
@@ -1126,24 +1312,24 @@ mod tests {
             language: "it".into(),
             prices: vec![(2447, 10, 12, Some(3.25)), (765, 5, 6, None)],
             usual: vec![(2447, 11)],
-            shopping: vec![ShopLine { item_id: 3371, name: "Vial\"x".into(), quantity: 5, cost: 100, max_unit: 23, from_vendor: false }],
-            deals: vec![DealLine { item_id: 1, name: "D".into(), quantity: 2, max_unit: 50, sell_unit: 90, vendor: true }],
-            posts: vec![PostLine { item_id: 2, name: "P".into(), quantity: 3, min_unit: 10, normal_unit: 20, max_unit: 30 }],
+            shopping: vec![ShopLine { item_id: 3371, name: "Vial\"x".into(), quantity: 5, cost: 100, max_unit: 23, from_vendor: false, advice: Some(3) }],
+            deals: vec![DealLine { item_id: 1, name: "D".into(), quantity: 2, max_unit: 50, sell_unit: 90, vendor: true, advice: None }],
+            posts: vec![PostLine { item_id: 2, name: "P".into(), quantity: 3, min_unit: 10, normal_unit: 20, max_unit: 30, advice: Some(4) }],
             crafts: vec![],
             routes: vec![route],
             notices: vec![Notice { kind: "undercut".into(), item_id: Some(2), text: "x\n]]".into() }],
             characters: vec![CharacterLists {
                 character_id: "Player-1-A\"B".into(),
-                shopping: vec![ShopLine { item_id: 1, name: "S".into(), quantity: 2, cost: 10, max_unit: 6, from_vendor: false }],
+                shopping: vec![ShopLine { item_id: 1, name: "S".into(), quantity: 2, cost: 10, max_unit: 6, from_vendor: false, advice: Some(5) }],
                 posts: vec![],
-                crafts: vec![CraftLine { spell_id: 7, name: "C".into(), crafts: 1, profit: 5 }],
+                crafts: vec![CraftLine { spell_id: 7, name: "C".into(), crafts: 1, profit: 5, advice: Some(6) }],
                 role: Some("agility".into()),
                 weights: vec![("AGILITY".into(), 1.0), ("STAMINA".into(), 0.6), ("bad key".into(), 9.0)],
                 want: vec![4368, 15210],
                 plan_profit: 1234,
                 plan_cash: 99,
                 leveling: Vec::new(),
-                carry: vec![CarryLine { item_id: 9, name: "Carry\"me".into(), quantity: 4, max_unit: 450, sell_unit: 900, buy: "neutral".into(), sell: "alliance".into(), profit: 1_500, days: 1.5 }],
+                carry: vec![CarryLine { item_id: 9, name: "Carry\"me".into(), quantity: 4, max_unit: 450, sell_unit: 900, buy: "neutral".into(), sell: "alliance".into(), profit: 1_500, days: 1.5, advice: None }],
             }],
             events: vec![EventLine { at: 1_796_857_200, title: "Raids \"open\"".into(), items: vec![(13468, 1), (12360, -1)] }],
             terminal: TerminalData {
@@ -1173,6 +1359,8 @@ mod tests {
             ],
             sales_from: "regional".into(),
             sales_hours: 2.4,
+            sell: vec![SellLine { item_id: 2, hours: 24, p_tenths: 8, hours_p50: Some(11.04), lot: 20, undercut_hours: None, speed: "within_day".into() }],
+            sessions: 3,
         };
         let text = render(&payload);
         let vars = capital_savedvars::lua::parse_file(&text).unwrap();
@@ -1190,6 +1378,15 @@ mod tests {
         assert_eq!(w.get("STAMINA").and_then(|v| v.as_f64()), Some(0.6));
         assert_eq!(w.len(), 2, "only stat names go into the file");
         assert_eq!(mine.get("want").unwrap().as_table().unwrap().len(), 2);
+        // Advice numbers on the lines; how to sell, by item.
+        let shop = mine.get("shopping").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
+        assert_eq!(shop.get("k").and_then(|v| v.as_i64()), Some(5));
+        let craft = mine.get("crafts").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
+        assert_eq!(craft.get("k").and_then(|v| v.as_i64()), Some(6));
+        let sell = t.get("sell").unwrap().as_table().unwrap().get_index(2).unwrap().as_table().unwrap();
+        assert_eq!((sell.get("d").unwrap().as_i64(), sell.get("p").unwrap().as_i64(), sell.get("q").unwrap().as_i64()), (Some(24), Some(8), Some(20)));
+        assert_eq!((sell.get("t").unwrap().as_f64(), sell.get("u"), sell.get("s").and_then(|v| v.as_str())), (Some(11.0), None, Some("within_day")));
+        assert_eq!(t.get("sessions").unwrap().as_i64(), Some(3));
         let plan = mine.get("plan").unwrap().as_table().unwrap();
         assert_eq!((plan.get("profit").unwrap().as_i64(), plan.get("cash").unwrap().as_i64()), (Some(1234), Some(99)));
         // Goods to buy at one house and sell at another.

@@ -127,6 +127,9 @@ impl Store {
         }
         for (i, sql) in schema::MIGRATIONS.iter().enumerate().skip(version as usize) {
             let tx = self.conn.transaction()?;
+            if i + 1 == schema::NO_NAMES {
+                rekey_named_invoices(&tx)?;
+            }
             tx.execute_batch(sql)?;
             tx.pragma_update(None, "user_version", (i + 1) as i64)?;
             tx.commit()?;
@@ -593,6 +596,24 @@ impl Store {
         Ok(out)
     }
 
+    /// Every history row of a market from `since`, by item, oldest first
+    /// (for the decision test, which needs the units on sale beside the
+    /// market value).
+    pub fn history_rows(&self, market: &MarketKey, since: Timestamp) -> Result<BTreeMap<ItemId, Vec<HistoryRow>>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT item_id, at, min_buyout, market_value, quantity FROM price_history WHERE market = ?1 AND at >= ?2 ORDER BY item_id, at",
+        )?;
+        let mut out: BTreeMap<ItemId, Vec<HistoryRow>> = BTreeMap::new();
+        let rows = stmt.query_map(params![market.id(), since], |r| {
+            Ok((r.get::<_, ItemId>(0)?, HistoryRow { at: r.get(1)?, min_buyout: r.get(2)?, market_value: r.get(3)?, quantity: r.get::<_, i64>(4)?.max(0) as u64 }))
+        })?;
+        for row in rows {
+            let (item, r) = row?;
+            out.entry(item).or_default().push(r);
+        }
+        Ok(out)
+    }
+
     /// What each item of a market usually sold for in the week before
     /// `until`: the median over the days of each day's median market value,
     /// for the items priced on at least [`USUAL_MIN_DAYS`] of them. A price
@@ -706,7 +727,11 @@ impl Store {
     ///   inferred sales) older than [`BLIZZARD_TTL_SECS`] is deleted, as the
     ///   Blizzard Developer API Terms require;
     /// * other history older than `keep_secs` (the user's setting, capped
-    ///   at [`MAX_HISTORY_SECS`]) is deleted.
+    ///   at [`MAX_HISTORY_SECS`]) is deleted;
+    /// * the player's own record (auctions, advice, scores, plan values,
+    ///   time played) is kept [`MAX_HISTORY_SECS`]; the market prices an
+    ///   advice rested on and the liquidity worked out from the hourly
+    ///   prices [`BLIZZARD_TTL_SECS`].
     pub fn enforce_retention(&mut self, now: Timestamp, keep_secs: i64) -> Result<usize> {
         let ttl = now - BLIZZARD_TTL_SECS;
         let keep = keep_secs.clamp(DAY, MAX_HISTORY_SECS);
@@ -718,8 +743,357 @@ impl Store {
         n += tx.execute("DELETE FROM sales WHERE at < ?1", [ttl])?;
         n += tx.execute("DELETE FROM sales_intervals WHERE at < ?1", [ttl])?;
         n += tx.execute("DELETE FROM demand_profile WHERE at < ?1", [now - keep])?;
+        // The player's own record: 400 days. The market prices an advice
+        // rested on go after 30 days (they derive from the price sources);
+        // its scores stay. The liquidity worked out from the hourly prices
+        // goes with them after 30 days.
+        let own = now - MAX_HISTORY_SECS;
+        n += tx.execute("DELETE FROM own_auction WHERE posted_at < ?1", [own])?;
+        n += tx.execute("DELETE FROM advice WHERE made_at < ?1", [own])?;
+        n += tx.execute("UPDATE advice SET basis = NULL WHERE basis IS NOT NULL AND made_at < ?1", [ttl])?;
+        n += tx.execute("DELETE FROM track_week WHERE week < ?1", [own.div_euclid(DAY)])?;
+        n += tx.execute("DELETE FROM front_stats WHERE at < ?1", [ttl])?;
+        n += tx.execute("DELETE FROM plan_value WHERE day < ?1", [own.div_euclid(DAY)])?;
+        n += tx.execute("DELETE FROM play_time WHERE day < ?1", [own.div_euclid(DAY)])?;
         tx.commit()?;
         Ok(n)
+    }
+
+    // ------------------------------------------------------- own record
+
+    /// Stores the player's auctions. One already known keeps what it had
+    /// unless the new row says more: an outcome where it had none, the
+    /// game's id, units sold, the advice it answers.
+    pub fn upsert_own_auctions(&mut self, rows: &[capital_core::record::OwnAuctionRecord]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        {
+            let mut stmt = tx.prepare_cached(
+                "INSERT INTO own_auction(id, character_id, market, auction_id, item_id, quantity, unit_price, duration, deposit, ahead, lowest,
+                                         posted_at, outcome, ended_at, sold, source, advice_id, previous)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+                 ON CONFLICT(id) DO UPDATE SET
+                    auction_id = COALESCE(own_auction.auction_id, excluded.auction_id),
+                    deposit = MAX(own_auction.deposit, excluded.deposit),
+                    ahead = COALESCE(own_auction.ahead, excluded.ahead),
+                    lowest = COALESCE(own_auction.lowest, excluded.lowest),
+                    outcome = COALESCE(excluded.outcome, own_auction.outcome),
+                    ended_at = COALESCE(excluded.ended_at, own_auction.ended_at),
+                    sold = MAX(own_auction.sold, excluded.sold),
+                    source = COALESCE(excluded.source, own_auction.source),
+                    advice_id = COALESCE(own_auction.advice_id, excluded.advice_id),
+                    previous = COALESCE(own_auction.previous, excluded.previous)",
+            )?;
+            for a in rows {
+                n += stmt.execute(params![
+                    a.id,
+                    a.character_id,
+                    a.market,
+                    a.auction_id,
+                    a.item_id,
+                    a.quantity as i64,
+                    a.unit_price,
+                    a.duration,
+                    a.deposit,
+                    a.ahead.map(|v| v as i64),
+                    a.lowest,
+                    a.posted_at,
+                    a.outcome.map(|o| o.as_str()),
+                    a.ended_at,
+                    a.sold as i64,
+                    a.source,
+                    a.advice_id,
+                    a.previous
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// The player's auctions posted from `since` on, oldest first.
+    pub fn own_auction_records(&self, since: Timestamp) -> Result<Vec<capital_core::record::OwnAuctionRecord>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT id, character_id, market, auction_id, item_id, quantity, unit_price, duration, deposit, ahead, lowest, posted_at,
+                    outcome, ended_at, sold, source, advice_id, previous
+             FROM own_auction WHERE posted_at >= ?1 ORDER BY posted_at, id",
+        )?;
+        let rows = stmt.query_map([since], |r| {
+            Ok(capital_core::record::OwnAuctionRecord {
+                id: r.get(0)?,
+                character_id: r.get(1)?,
+                market: r.get(2)?,
+                auction_id: r.get(3)?,
+                item_id: r.get(4)?,
+                quantity: r.get::<_, i64>(5)?.max(0) as u64,
+                unit_price: r.get(6)?,
+                duration: r.get(7)?,
+                deposit: r.get(8)?,
+                ahead: r.get::<_, Option<i64>>(9)?.map(|v| v.max(0) as u64),
+                lowest: r.get(10)?,
+                posted_at: r.get(11)?,
+                outcome: r.get::<_, Option<String>>(12)?.as_deref().and_then(capital_core::record::Outcome::parse),
+                ended_at: r.get(13)?,
+                sold: r.get::<_, i64>(14)?.max(0) as u64,
+                source: r.get(15)?,
+                advice_id: r.get(16)?,
+                previous: r.get(17)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Records an advice given (one per day, character, kind and item or
+    /// recipe: the first of the day stays) and returns its number.
+    pub fn log_advice(&self, a: &capital_core::record::AdviceRecord, basis: Option<&str>) -> Result<i64> {
+        let day = a.made_at.div_euclid(DAY);
+        self.conn.execute(
+            "INSERT OR IGNORE INTO advice(made_at, day, market, character_id, kind, item_id, spell_id, quantity, price, duration, gold, forecast, basis, state)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+            params![
+                a.made_at,
+                day,
+                a.market,
+                a.character_id,
+                a.kind,
+                a.item_id,
+                a.spell_id,
+                a.quantity,
+                a.price,
+                a.duration,
+                a.gold,
+                serde_json::to_string(&a.forecast)?,
+                basis,
+                a.state
+            ],
+        )?;
+        Ok(self.conn.query_row(
+            "SELECT id FROM advice WHERE day = ?1 AND character_id = ?2 AND kind = ?3 AND item_id = ?4 AND spell_id = ?5",
+            params![day, a.character_id, a.kind, a.item_id, a.spell_id],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// The advice given from `since` on, oldest first.
+    pub fn advice_records(&self, since: Timestamp) -> Result<Vec<capital_core::record::AdviceRecord>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT id, made_at, market, character_id, kind, item_id, spell_id, quantity, price, duration, gold, forecast, state
+             FROM advice WHERE made_at >= ?1 ORDER BY made_at, id",
+        )?;
+        let rows = stmt.query_map([since], |r| {
+            Ok(capital_core::record::AdviceRecord {
+                id: r.get(0)?,
+                made_at: r.get(1)?,
+                market: r.get(2)?,
+                character_id: r.get(3)?,
+                kind: r.get(4)?,
+                item_id: r.get(5)?,
+                spell_id: r.get(6)?,
+                quantity: r.get(7)?,
+                price: r.get(8)?,
+                duration: r.get(9)?,
+                gold: r.get(10)?,
+                forecast: serde_json::from_str(&r.get::<_, String>(11)?).unwrap_or_default(),
+                state: r.get(12)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Sets what came of an advice, and its state.
+    pub fn set_advice_outcome(&self, o: &capital_core::record::AdviceOutcome, state: &str, now: Timestamp) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO advice_outcome(advice_id, done, posted, sold, expired, cancelled, proceeds, deposits_lost, first_sold_out, hours_to_sell, closed_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+             ON CONFLICT(advice_id) DO UPDATE SET done = excluded.done, posted = excluded.posted, sold = excluded.sold, expired = excluded.expired,
+                cancelled = excluded.cancelled, proceeds = excluded.proceeds, deposits_lost = excluded.deposits_lost,
+                first_sold_out = excluded.first_sold_out, hours_to_sell = excluded.hours_to_sell, closed_at = excluded.closed_at,
+                updated_at = excluded.updated_at",
+            params![
+                o.advice_id,
+                o.done,
+                o.posted as i64,
+                o.sold as i64,
+                o.expired as i64,
+                o.cancelled as i64,
+                o.proceeds,
+                o.deposits_lost,
+                o.first_sold_out,
+                o.hours_to_sell,
+                o.closed_at,
+                now
+            ],
+        )?;
+        self.conn.execute("UPDATE advice SET state = ?1 WHERE id = ?2", params![state, o.advice_id])?;
+        Ok(())
+    }
+
+    /// What came of the advice given from `since` on.
+    pub fn advice_outcomes(&self, since: Timestamp) -> Result<Vec<capital_core::record::AdviceOutcome>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT o.advice_id, o.done, o.posted, o.sold, o.expired, o.cancelled, o.proceeds, o.deposits_lost, o.first_sold_out, o.hours_to_sell, o.closed_at
+             FROM advice_outcome o JOIN advice a ON a.id = o.advice_id WHERE a.made_at >= ?1 ORDER BY o.advice_id",
+        )?;
+        let rows = stmt.query_map([since], |r| {
+            Ok(capital_core::record::AdviceOutcome {
+                advice_id: r.get(0)?,
+                done: r.get(1)?,
+                posted: r.get::<_, i64>(2)?.max(0) as u64,
+                sold: r.get::<_, i64>(3)?.max(0) as u64,
+                expired: r.get::<_, i64>(4)?.max(0) as u64,
+                cancelled: r.get::<_, i64>(5)?.max(0) as u64,
+                proceeds: r.get(6)?,
+                deposits_lost: r.get(7)?,
+                first_sold_out: r.get(8)?,
+                hours_to_sell: r.get(9)?,
+                closed_at: r.get(10)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// The weekly scores of a kind of advice (`data`: JSON of the engine's
+    /// tally), replacing the week's.
+    pub fn put_track_week(&self, week: i64, kind: &str, data: &str) -> Result<()> {
+        self.conn.execute("INSERT OR REPLACE INTO track_week(week, kind, data) VALUES (?1, ?2, ?3)", params![week, kind, data])?;
+        Ok(())
+    }
+
+    pub fn track_weeks(&self, from_week: i64) -> Result<Vec<(i64, String, String)>> {
+        let mut stmt = self.conn.prepare_cached("SELECT week, kind, data FROM track_week WHERE week >= ?1 ORDER BY week, kind")?;
+        let rows = stmt.query_map([from_week], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// A calibration value with its date and number of cases. The latest
+    /// and the eight before it are kept.
+    pub fn put_calibration(&self, key: &str, at: Timestamp, value: f64, cases: i64, note: Option<&str>) -> Result<()> {
+        self.conn.execute("INSERT OR REPLACE INTO calibration(key, at, value, cases, note) VALUES (?1, ?2, ?3, ?4, ?5)", params![key, at, value, cases, note])?;
+        self.conn.execute(
+            "DELETE FROM calibration WHERE key = ?1 AND at NOT IN (SELECT at FROM calibration WHERE key = ?1 ORDER BY at DESC LIMIT 9)",
+            [key],
+        )?;
+        Ok(())
+    }
+
+    /// The latest calibration value of a key: (at, value, cases).
+    pub fn calibration(&self, key: &str) -> Result<Option<(Timestamp, f64, i64)>> {
+        Ok(self
+            .conn
+            .query_row("SELECT at, value, cases FROM calibration WHERE key = ?1 ORDER BY at DESC LIMIT 1", [key], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .optional()?)
+    }
+
+    /// The liquidity of an item at a house worked out from its hourly
+    /// prices: hours seen, the curve of hours at the front (JSON), the
+    /// share of hours its lowest price fell.
+    pub fn put_front_stats(&mut self, market: &MarketKey, rows: &[(ItemId, i64, String, Option<f64>)], at: Timestamp) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        {
+            let mut stmt = tx.prepare_cached(
+                "INSERT INTO front_stats(market, item_id, at, hours, curve, undercut) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(market, item_id) DO UPDATE SET at = excluded.at, hours = excluded.hours, curve = excluded.curve, undercut = excluded.undercut",
+            )?;
+            for (item, hours, curve, undercut) in rows {
+                n += stmt.execute(params![market.id(), item, at, hours, curve, undercut])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// The undercuts the addon counted between its own scans of a house:
+    /// pairs of scans and how often the lowest price fell, by item.
+    pub fn put_scan_undercuts(&mut self, market: &str, rows: &[(ItemId, i64, i64)], at: Timestamp) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        {
+            let mut stmt = tx.prepare_cached(
+                "INSERT INTO front_stats(market, item_id, at, pairs, falls) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(market, item_id) DO UPDATE SET pairs = excluded.pairs, falls = excluded.falls",
+            )?;
+            for (item, pairs, falls) in rows {
+                n += stmt.execute(params![market, item, at, pairs, falls])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// (at, hours, curve, undercut share, scan pairs, scan falls) of an item.
+    pub fn front_stats(&self, market: &MarketKey, item: ItemId) -> Result<Option<(Timestamp, i64, Option<String>, Option<f64>, Option<i64>, Option<i64>)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT at, hours, curve, undercut, pairs, falls FROM front_stats WHERE market = ?1 AND item_id = ?2",
+                params![market.id(), item],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            )
+            .optional()?)
+    }
+
+    /// The value of a day's plan for a character (copper; minutes when
+    /// measured), the first of the day kept.
+    pub fn put_plan_value(&self, day: i64, character_id: &str, market: &str, expected: i64, low: Option<i64>, high: Option<i64>, gold: i64, minutes: Option<f64>) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO plan_value(day, character_id, market, expected, low, high, gold, minutes) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![day, character_id, market, expected, low, high, gold, minutes],
+        )?;
+        Ok(())
+    }
+
+    /// (day, character, market, expected, gold) of the plans from `from_day`.
+    pub fn plan_values(&self, from_day: i64) -> Result<Vec<(i64, String, String, i64, i64)>> {
+        let mut stmt = self.conn.prepare_cached("SELECT day, character_id, market, expected, gold FROM plan_value WHERE day >= ?1 ORDER BY day")?;
+        let rows = stmt.query_map([from_day], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Days of play as the addon measured them (a day seen again takes the
+    /// larger figures: the addon only adds to a day).
+    pub fn upsert_play_time(&mut self, days: &[capital_core::record::PlayDay]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        {
+            let mut stmt = tx.prepare_cached(
+                "INSERT INTO play_time(character_id, day, seconds, auction, mail, craft, posts, buys, crafts, cancels, hours)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                 ON CONFLICT(character_id, day) DO UPDATE SET seconds = MAX(play_time.seconds, excluded.seconds),
+                    auction = MAX(play_time.auction, excluded.auction), mail = MAX(play_time.mail, excluded.mail),
+                    craft = MAX(play_time.craft, excluded.craft), posts = MAX(play_time.posts, excluded.posts),
+                    buys = MAX(play_time.buys, excluded.buys), crafts = MAX(play_time.crafts, excluded.crafts),
+                    cancels = MAX(play_time.cancels, excluded.cancels), hours = play_time.hours | excluded.hours",
+            )?;
+            for d in days {
+                n += stmt.execute(params![d.character_id, d.day, d.seconds, d.auction, d.mail, d.craft, d.posts, d.buys, d.crafts, d.cancels, d.hours])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// Days of play from `from_day` on, every character.
+    pub fn play_days(&self, from_day: i64) -> Result<Vec<capital_core::record::PlayDay>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT character_id, day, seconds, auction, mail, craft, posts, buys, crafts, cancels, hours FROM play_time WHERE day >= ?1 ORDER BY day, character_id",
+        )?;
+        let rows = stmt.query_map([from_day], |r| {
+            Ok(capital_core::record::PlayDay {
+                character_id: r.get(0)?,
+                day: r.get(1)?,
+                seconds: r.get(2)?,
+                auction: r.get(3)?,
+                mail: r.get(4)?,
+                craft: r.get(5)?,
+                posts: r.get(6)?,
+                buys: r.get(7)?,
+                crafts: r.get(8)?,
+                cancels: r.get(9)?,
+                hours: r.get(10)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     // ------------------------------------------------------ merchant offers
@@ -1218,6 +1592,75 @@ impl Store {
         self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")?;
         Ok(())
     }
+}
+
+/// Before the names of other players are forgotten: the invoices the addon
+/// keyed with a buyer's or seller's name (`kind|item|n|amount|name|hour#k`)
+/// get the id of the same key without it, the copies of one key numbered
+/// again (two sales alike to two buyers become copies 1 and 2), as the
+/// addon numbers them when it rewrites its own file and as the reader
+/// numbers a file it has not rewritten yet. Invoices with no name, or not
+/// keyed by the addon, keep their id.
+fn rekey_named_invoices(tx: &rusqlite::Transaction) -> Result<()> {
+    use capital_core::ledger::{invoice_id_from_key, split_invoice_key};
+    let rows: Vec<(String, String, String, String, i64, i64, i64, String)> = {
+        let mut stmt = tx.prepare(
+            "SELECT id, character_id, kind, item_name, quantity, amount, at, counterparty FROM ledger
+             WHERE counterparty IS NOT NULL AND counterparty <> '' AND kind IN ('sale', 'purchase') AND id LIKE 'inv-%'",
+        )?;
+        let it = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)))?;
+        it.collect::<std::result::Result<_, _>>()?
+    };
+    // (character, base without the name) -> [(copy, name, old id)]
+    let mut groups: BTreeMap<(String, String), Vec<(u32, String, String)>> = BTreeMap::new();
+    for (id, character, kind, item, n, amount, at, who) in rows {
+        let hour = at.div_euclid(3_600);
+        let found = (1..=64u32).find(|k| invoice_id_from_key_raw(&character, &format!("{kind}|{item}|{n}|{}|{who}|{hour}#{k}", amount.abs())) == id);
+        let Some(k) = found else { continue };
+        let Some((base, _)) = split_invoice_key(&format!("{kind}|{item}|{n}|{}|{who}|{hour}#{k}", amount.abs())) else { continue };
+        groups.entry((character, base)).or_default().push((k, who, id));
+    }
+    // Unnamed invoices of the same key keep their copy numbers.
+    let mut taken: std::collections::HashSet<String> = std::collections::HashSet::new();
+    {
+        let mut stmt = tx.prepare("SELECT id FROM ledger WHERE id LIKE 'inv-%' AND (counterparty IS NULL OR counterparty = '')")?;
+        for id in stmt.query_map([], |r| r.get::<_, String>(0))? {
+            taken.insert(id?);
+        }
+    }
+    let mut moves: Vec<(String, String)> = Vec::new();
+    for ((character, base), mut list) in groups {
+        list.sort();
+        let mut k = 0u32;
+        for (_, _, old) in list {
+            let new = loop {
+                k += 1;
+                let id = invoice_id_from_key(&character, &format!("{base}#{k}"));
+                if !taken.contains(&id) {
+                    break id;
+                }
+            };
+            taken.insert(new.clone());
+            if new != old {
+                moves.push((old, new));
+            }
+        }
+    }
+    // Through a temporary name, so one row's new id is never another's old one.
+    for (i, (old, _)) in moves.iter().enumerate() {
+        tx.execute("UPDATE ledger SET id = ?1 WHERE id = ?2", params![format!("rekey-{i}"), old])?;
+    }
+    for (i, (_, new)) in moves.iter().enumerate() {
+        tx.execute("UPDATE OR IGNORE ledger SET id = ?1 WHERE id = ?2", params![new, format!("rekey-{i}")])?;
+        tx.execute("DELETE FROM ledger WHERE id = ?1", [format!("rekey-{i}")])?;
+    }
+    Ok(())
+}
+
+/// The id the addon's key had before names were dropped from it (the key
+/// hashed as it is).
+fn invoice_id_from_key_raw(character_id: &str, key: &str) -> String {
+    format!("inv-{:016x}", capital_core::ledger::fnv1a(format!("{character_id}|{key}").as_bytes()))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

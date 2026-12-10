@@ -43,6 +43,10 @@ pub struct OwnAuctionView {
     /// What those units bring after the house's cut.
     #[serde(default)]
     pub sold_net: Option<i64>,
+    /// The sale is a fact the addon recorded (the house's list of the
+    /// player's auctions, an invoice, the game's message), not an estimate.
+    #[serde(default)]
+    pub sold_known: bool,
 }
 
 /// The prices must be this much newer than the game's look at the auctions
@@ -71,6 +75,27 @@ fn gone_at(q: Option<&PriceQuote>, price: Copper, ours: u64) -> Option<u64> {
         return Some(ours.saturating_sub(left));
     }
     (q.min_buyout > price).then_some(ours)
+}
+
+/// "circa 3 ore", "1 ora", "2 giorni".
+fn hours_it(h: f64) -> String {
+    if h >= 48.0 {
+        format!("{:.0} giorni", h / 24.0)
+    } else if h.round() <= 1.0 {
+        "un'ora".to_string()
+    } else {
+        format!("{:.0} ore", h)
+    }
+}
+
+fn hours_en(h: f64) -> String {
+    if h >= 48.0 {
+        format!("{:.0} days", h / 24.0)
+    } else if h.round() <= 1.0 {
+        "an hour".to_string()
+    } else {
+        format!("{:.0} hours", h)
+    }
 }
 
 /// Listings worth less than this in all are not worth an alert: reposting
@@ -124,6 +149,9 @@ impl Engine {
         let settings = self.settings()?;
         let db = self.db();
         let characters = db.characters()?;
+        // Outcomes the addon recorded: a sale it saw is a fact, and replaces
+        // the estimate from the prices.
+        let recorded = db.own_auction_records(now - 3 * capital_core::DAY)?;
         let mut books: HashMap<String, Option<(Timestamp, PriceBook)>> = HashMap::new();
         let mut out = Vec::new();
         // Units already counted as sold per house, item and price: several
@@ -172,6 +200,11 @@ impl Engine {
                     }
                     _ => None,
                 };
+                let fact = recorded.iter().find(|r| {
+                    r.character_id == c.id && r.item_id == h.item_id && r.unit_price == unit_price && r.outcome == Some(capital_core::record::Outcome::Sold) && r.ended_at.zip(seen).is_some_and(|(e, s)| e >= s)
+                });
+                let sold_known = fact.is_some();
+                let sold_units = fact.map(|r| Some(r.sold.min(h.quantity))).unwrap_or(sold_units);
                 let sold_net = sold_units.filter(|n| *n > 0).and_then(|n| book.map(|b| b.fees.net_of_cut(unit_price.saturating_mul(n as i64))));
                 let hours_left = h.expires_at.map(|e| (e - now).max(0) as f64 / 3_600.0);
                 let auction = OwnAuction { item_id: h.item_id, quantity: h.quantity, unit_price, hours_left };
@@ -206,6 +239,7 @@ impl Engine {
                     market_value: quote.map(|q| q.market_value).filter(|v| *v > 0),
                     sold_units,
                     sold_net,
+                    sold_known,
                 });
             }
         }
@@ -234,13 +268,30 @@ impl Engine {
                 // and the chance to sell are left out, not shown as "?".
                 let mut facts_it = Vec::new();
                 let mut facts_en = Vec::new();
+                // In words and hours, never a percentage: how many units
+                // are ahead and how long they take, and how often it sells
+                // before it expires, in tenths.
                 if let Some(u) = a.status.units_ahead {
-                    facts_it.push(format!("{u} unità più economiche davanti"));
-                    facts_en.push(format!("{u} cheaper units ahead"));
+                    match a.status.days_to_reach.map(|d| d * 24.0).filter(|h| h.is_finite()) {
+                        Some(h) if h >= 0.5 => {
+                            facts_it.push(format!("{u} unità più economiche davanti, circa {} prima che tocchi a lei", hours_it(h)));
+                            facts_en.push(format!("{u} cheaper units ahead, about {} before its turn", hours_en(h)));
+                        }
+                        _ => {
+                            facts_it.push(format!("{u} unità più economiche davanti"));
+                            facts_en.push(format!("{u} cheaper units ahead"));
+                        }
+                    }
                 }
                 if let Some(p) = a.status.sell_probability {
-                    facts_it.push(format!("probabilità di vendita {:.0}%", p * 100.0));
-                    facts_en.push(format!("chance to sell {:.0}%", p * 100.0));
+                    let tenths = (p * 10.0).round() as u32;
+                    if tenths == 0 {
+                        facts_it.push("prima che scada non vende quasi mai".to_string());
+                        facts_en.push("it hardly ever sells before it expires".to_string());
+                    } else {
+                        facts_it.push(format!("vende prima che scada {tenths} volte su 10"));
+                        facts_en.push(format!("it sells before it expires {tenths} times in 10"));
+                    }
                 }
                 let repost = a.status.suggested_price.map(format_money).unwrap_or_default();
                 let (head_it, head_en) = (format!("{} a {}", a.character, format_money(a.unit_price)), format!("{} at {}", a.character, format_money(a.unit_price)));
@@ -273,15 +324,26 @@ impl Engine {
             .map(|a| {
                 let (n, net) = (a.sold_units.unwrap_or(0), format_money(a.sold_net.unwrap_or(0)));
                 let price = format_money(a.unit_price);
+                let (title, detail) = if a.sold_known {
+                    (
+                        tr(&settings, &format!("Venduta: {}", a.name), &format!("Sold: {}", a.name)),
+                        tr(&settings, &format!("{}: {n} a {price} venduti. {net} netti alla posta.", a.character), &format!("{}: {n} at {price} sold. {net} net in the mail.", a.character)),
+                    )
+                } else {
+                    (
+                        tr(&settings, &format!("Probabilmente venduta: {}", a.name), &format!("Probably sold: {}", a.name)),
+                        tr(
+                            &settings,
+                            &format!("{}: {n} a {price} non sono più in vendita. Circa {net} netti alla posta (stima, finché non arriva la fattura).", a.character),
+                            &format!("{}: {n} at {price} are no longer on sale. About {net} net in the mail (an estimate, until the invoice arrives).", a.character),
+                        ),
+                    )
+                };
                 Alert {
                     kind: AlertKind::Sold,
                     item_id: Some(a.item_id),
-                    title: tr(&settings, &format!("Probabilmente venduta: {}", a.name), &format!("Probably sold: {}", a.name)),
-                    detail: tr(
-                        &settings,
-                        &format!("{}: {n} a {price} non sono più in vendita. Circa {net} netti alla posta (stima, finché non arriva la fattura).", a.character),
-                        &format!("{}: {n} at {price} are no longer on sale. About {net} net in the mail (an estimate, until the invoice arrives).", a.character),
-                    ),
+                    title,
+                    detail,
                     price: Some(a.unit_price),
                     reference: a.sold_net,
                     severity: 2,

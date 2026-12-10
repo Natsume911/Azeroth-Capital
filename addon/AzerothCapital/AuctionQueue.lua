@@ -176,10 +176,19 @@ function Q.Ledger()
 end
 
 -- `vendor`: bought from a merchant (straight into the bags, not by mail).
+-- A purchase at the auction house keeps the house it was made at and the
+-- number of the app's advice its line was (`k`).
 function Q.Record(itemID, quantity, copper, vendor)
 	local p = Q.Log()
 	local c = ns.Char()
-	p.log[#p.log + 1] = { at = ns.Now(), c = c and c.guid, i = itemID, n = quantity, s = copper, v = vendor or nil }
+	local entry = { at = ns.Now(), c = c and c.guid, i = itemID, n = quantity, s = copper, v = vendor or nil }
+	if not vendor then
+		entry.h = ns.CurrentHouse and ns.CurrentHouse() == "neutral" and "n" or "f"
+		local e = Q.Current()
+		if e and e.i == itemID and e.k then entry.k = e.k end
+		if ns.Play then ns.Play.Count("buys") end
+	end
+	p.log[#p.log + 1] = entry
 	if #p.log > LOG_MAX then p.log = prune(p.log) end
 end
 
@@ -244,7 +253,7 @@ function Q.BuildBuy()
 			-- The app already counted bags, bank and mail at `basis`.
 			local need = l.n - (ledger.bought[l.i] or 0)
 			if need > 0 then
-				list[#list + 1] = { kind = "shop", i = l.i, name = ns.Plain(l.name), need = need, max = l.max }
+				list[#list + 1] = { kind = "shop", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, k = tonumber(l.k) }
 			end
 		end
 	end
@@ -265,7 +274,7 @@ function Q.BuildBuy()
 			budget = budget + l.n * l.max
 			local need = l.n - (ledger.bought[l.i] or 0)
 			if need > 0 then
-				list[#list + 1] = { kind = "deal", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, sell = l.sell }
+				list[#list + 1] = { kind = "deal", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, sell = l.sell, k = tonumber(l.k) }
 			end
 		end
 	end
@@ -279,7 +288,7 @@ function Q.BuildBuy()
 		if not same and need > 0 then
 			budget = budget + l.n * l.max
 			carried, gain = carried + 1, gain + (tonumber(l.p) or 0)
-			list[#list + 1] = { kind = "carry", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, sell = l.sell, to = l.to, profit = tonumber(l.p), days = tonumber(l.d) }
+			list[#list + 1] = { kind = "carry", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, sell = l.sell, to = l.to, profit = tonumber(l.p), days = tonumber(l.d), k = tonumber(l.k) }
 		end
 	end
 	Q.entries, Q.index, Q.budget, Q.spent = list, 1, budget, ledger.spent
@@ -360,7 +369,7 @@ function Q.BuildPost()
 		for _, l in ipairs(Q.OwnPosts()) do
 			local slot, count = findInBags(l.i)
 			if slot and count > 0 then
-				list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name), need = math.min(l.n, count), min = l.min, normal = l.normal, max = l.max }
+				list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name), need = math.min(l.n, count), min = l.min, normal = l.normal, max = l.max, advised = Q.AdvisedDuration(l.i, math.min(l.n, count), l.normal) }
 			end
 		end
 		Q.entries, Q.index = list, 1
@@ -377,12 +386,37 @@ function Q.BuildPost()
 		-- A malformed band is never posted.
 		local band = positive(l.min) and positive(l.normal) and positive(l.max) and l.min <= l.normal and l.normal <= l.max
 		if slot and qty > 0 and band then
-			list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name), need = qty, min = l.min, normal = l.normal, max = l.max }
+			list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name), need = qty, min = l.min, normal = l.normal, max = l.max, k = tonumber(l.k), advised = Q.AdvisedDuration(l.i, qty, l.normal) }
 		end
 	end
 	Q.entries, Q.index = list, 1
 	setStatus(#list > 0 and string.format(ns.T("%d oggetti da pubblicare.", "%d items to post."), #list)
 		or ns.T("Niente da pubblicare: nessun oggetto della coda è nelle borse.", "Nothing to post: no queued item is in your bags."))
+end
+
+-- The length to post an item for: what the app worked out for it (its
+-- `sell` table), else the guard's own rule (G.Duration). An id of
+-- Q.DURATIONS.
+function Q.AdvisedDuration(itemID, qty, price)
+	local hours
+	local d = ns.AppData()
+	local line = d and type(d.sell) == "table" and d.sell[itemID]
+	if type(line) == "table" and tonumber(line.d) then
+		hours = tonumber(line.d)
+	elseif ns.Guard and ns.Guard.Duration then
+		local a = ns.Guard.Duration(itemID, qty, price)
+		hours = a and a.best
+	end
+	for _, x in ipairs(Q.DURATIONS) do
+		if x.hours == hours then return x.id end
+	end
+	return nil
+end
+
+-- The length the current post goes up for: the one chosen on the panel
+-- for it, else the one advised, else the last chosen.
+function Q.DurationFor(e)
+	return (e and (e.duration or e.advised)) or Q.duration
 end
 
 function Q.BuildCancel()
@@ -696,7 +730,7 @@ local function analyse(e, rows)
 		e.price = math.max(e.min, math.min(price, e.max))
 		local deposit = ""
 		if e.commodity and C_AuctionHouse.CalculateCommodityDeposit then
-			local dep = C_AuctionHouse.CalculateCommodityDeposit(e.i, Q.duration, e.need)
+			local dep = C_AuctionHouse.CalculateCommodityDeposit(e.i, Q.DurationFor(e), e.need)
 			if dep then deposit = string.format(ns.T(" Deposito %s.", " Deposit %s."), ns.Money(dep)) end
 		end
 		setStatus(string.format(ns.T("%s: pubblica %d a %s.%s%s", "%s: post %d at %s.%s%s"), e.name, e.need, ns.Money(e.price), deposit, bait))
@@ -742,8 +776,11 @@ local function analyse(e, rows)
 			elseif e.hold == "soon" then
 				setStatus(string.format(ns.T("%s: superata, ma davanti ci sono solo %d unità e se ne vendono circa %d al giorno: meglio aspettare (annullare perde il deposito).", "%s: undercut, but only %d units are ahead and about %d sell a day: better wait (cancelling loses the deposit)."), e.name, e.ahead, math.floor(e.sold + 0.5)))
 			else
+				local cost = e.undercut and ns.Guard and ns.Guard.CancelCost and ns.Guard.CancelCost(e)
+				e.cancelCost = cost
 				setStatus(e.undercut
-					and string.format(ns.T("%s: superata (%s contro il tuo %s). Annullare perde il deposito.", "%s: undercut (%s vs your %s). Cancelling loses the deposit."), e.name, ns.Money(competitor), ns.Money(e.mine))
+					and string.format(ns.T("%s: superata (%s contro il tuo %s).", "%s: undercut (%s vs your %s)."), e.name, ns.Money(competitor), ns.Money(e.mine))
+						.. (cost and (" " .. cost.text) or ns.T(" Annullare perde il deposito.", " Cancelling loses the deposit."))
 					or string.format(ns.T("%s: sei ancora il più economico.", "%s: you are still the cheapest."), e.name))
 			end
 		end
@@ -1005,11 +1042,16 @@ function Q.PostCurrent()
 	if commodity then
 		qty = math.min(e.need, count)
 		if C_AuctionHouse.GetAvailablePostCount then qty = math.min(qty, C_AuctionHouse.GetAvailablePostCount(location) or qty) end
-		Q.postWarning = { commodity = true, location = location, duration = Q.duration, qty = qty, price = e.price, item = e.i, bag = slot.bag, slot = slot.slot, at = clock() }
-		C_AuctionHouse.PostCommodity(location, Q.duration, qty, e.price)
+	end
+	local duration = Q.DurationFor(e)
+	-- The line being posted, for the record of the post (its advice).
+	Q.lastPost = { e = e, qty = qty }
+	if commodity then
+		Q.postWarning = { commodity = true, location = location, duration = duration, qty = qty, price = e.price, item = e.i, bag = slot.bag, slot = slot.slot, at = clock() }
+		C_AuctionHouse.PostCommodity(location, duration, qty, e.price)
 	else
-		Q.postWarning = { commodity = false, location = location, duration = Q.duration, qty = 1, price = e.price, item = e.i, bag = slot.bag, slot = slot.slot, at = clock() }
-		C_AuctionHouse.PostItem(location, Q.duration, 1, nil, e.price)
+		Q.postWarning = { commodity = false, location = location, duration = duration, qty = 1, price = e.price, item = e.i, bag = slot.bag, slot = slot.slot, at = clock() }
+		C_AuctionHouse.PostItem(location, duration, 1, nil, e.price)
 	end
 	e.need = e.need - qty
 	-- Taken back if the server refuses it (an error before the auction is
@@ -1074,6 +1116,7 @@ function Q.CancelCurrent()
 	if not e or not e.auctionID or not e.undercut or e.hold then return false end
 	C_AuctionHouse.CancelAuction(e.auctionID)
 	e.cancelled = true
+	if ns.Auctions then ns.Safe(ns.Auctions.RecordEnd, e.auctionID, e.i, e.need, "c", "x") end
 	setStatus(string.format(ns.T("Annullata %s: torna per posta, poi ripubblicala dalla scheda Vendi.", "Cancelled %s: it comes back by mail, then repost it from the Sell tab."), e.name))
 	Q.Next()
 	return true

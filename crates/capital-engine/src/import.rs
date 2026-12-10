@@ -291,6 +291,16 @@ impl Engine {
         }
         drop(db);
         self.note_craft_expectations(&export.produced, now)?;
+        // The player's own auctions and how they ended, the time played,
+        // and what came of the app's advice.
+        self.record_own_results(&export, now)?;
+        // A scan made in game is an hour of prices: the liquidity of its
+        // house is worked out again (at most every six hours).
+        for scan in export.scan.iter().chain(export.other_scans.iter()) {
+            if let Ok(market) = scan.market.parse::<MarketKey>() {
+                self.update_front_stats(&market, now)?;
+            }
+        }
         Ok(report)
     }
 

@@ -284,4 +284,131 @@ CREATE TABLE craft_expectations (
 ALTER TABLE quotes ADD COLUMN sale_rate REAL;
 ALTER TABLE quotes ADD COLUMN avg_sale INTEGER;
 "#,
+    // The record of the player's own results: every auction posted and how
+    // it ended, the advice the app gave with what it forecast, the weekly
+    // scores, the calibration of the estimates, the liquidity of the
+    // houses, the value of the day's plan and the time played. And no name
+    // of another player kept: the buyers and sellers the addon used to save
+    // with each invoice are forgotten (the invoice ids no longer carry them
+    // either: `Store::migrate` keys them again first).
+    r#"
+CREATE TABLE own_auction (
+    id           TEXT    PRIMARY KEY,
+    character_id TEXT    NOT NULL,
+    market       TEXT    NOT NULL,
+    auction_id   INTEGER,
+    item_id      INTEGER NOT NULL,
+    quantity     INTEGER NOT NULL,
+    unit_price   INTEGER NOT NULL,
+    duration     INTEGER NOT NULL,
+    deposit      INTEGER NOT NULL DEFAULT 0,
+    ahead        INTEGER,
+    lowest       INTEGER,
+    posted_at    INTEGER NOT NULL,
+    outcome      TEXT,
+    ended_at     INTEGER,
+    sold         INTEGER NOT NULL DEFAULT 0,
+    source       TEXT,
+    advice_id    INTEGER,
+    previous     TEXT
+) WITHOUT ROWID;
+CREATE INDEX own_auction_posted ON own_auction(posted_at);
+
+CREATE TABLE advice (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    made_at      INTEGER NOT NULL,
+    day          INTEGER NOT NULL,
+    market       TEXT    NOT NULL,
+    character_id TEXT    NOT NULL,
+    kind         TEXT    NOT NULL,
+    item_id      INTEGER NOT NULL DEFAULT 0,
+    spell_id     INTEGER NOT NULL DEFAULT 0,
+    quantity     REAL    NOT NULL,
+    price        INTEGER,
+    duration     INTEGER,
+    gold         INTEGER,
+    forecast     TEXT    NOT NULL,
+    basis        TEXT,
+    state        TEXT    NOT NULL DEFAULT 'open',
+    UNIQUE (day, character_id, kind, item_id, spell_id)
+);
+CREATE INDEX advice_made ON advice(made_at);
+
+CREATE TABLE advice_outcome (
+    advice_id      INTEGER PRIMARY KEY REFERENCES advice(id) ON DELETE CASCADE,
+    done           REAL    NOT NULL DEFAULT 0,
+    posted         INTEGER NOT NULL DEFAULT 0,
+    sold           INTEGER NOT NULL DEFAULT 0,
+    expired        INTEGER NOT NULL DEFAULT 0,
+    cancelled      INTEGER NOT NULL DEFAULT 0,
+    proceeds       INTEGER NOT NULL DEFAULT 0,
+    deposits_lost  INTEGER NOT NULL DEFAULT 0,
+    first_sold_out INTEGER,
+    hours_to_sell  REAL,
+    closed_at      INTEGER,
+    updated_at     INTEGER NOT NULL
+);
+
+CREATE TABLE track_week (
+    week     INTEGER NOT NULL,
+    kind     TEXT    NOT NULL,
+    data     TEXT    NOT NULL,
+    PRIMARY KEY (week, kind)
+) WITHOUT ROWID;
+
+CREATE TABLE calibration (
+    key   TEXT    NOT NULL,
+    at    INTEGER NOT NULL,
+    value REAL    NOT NULL,
+    cases INTEGER NOT NULL,
+    note  TEXT,
+    PRIMARY KEY (key, at)
+) WITHOUT ROWID;
+
+CREATE TABLE front_stats (
+    market   TEXT    NOT NULL,
+    item_id  INTEGER NOT NULL,
+    at       INTEGER NOT NULL,
+    hours    INTEGER NOT NULL DEFAULT 0,
+    curve    TEXT,
+    undercut REAL,
+    pairs    INTEGER,
+    falls    INTEGER,
+    PRIMARY KEY (market, item_id)
+) WITHOUT ROWID;
+
+CREATE TABLE plan_value (
+    day          INTEGER NOT NULL,
+    character_id TEXT    NOT NULL,
+    market       TEXT    NOT NULL,
+    expected     INTEGER NOT NULL,
+    low          INTEGER,
+    high         INTEGER,
+    gold         INTEGER NOT NULL,
+    minutes      REAL,
+    PRIMARY KEY (day, character_id, market)
+) WITHOUT ROWID;
+
+CREATE TABLE play_time (
+    character_id TEXT    NOT NULL,
+    day          INTEGER NOT NULL,
+    seconds      INTEGER NOT NULL,
+    auction      INTEGER NOT NULL DEFAULT 0,
+    mail         INTEGER NOT NULL DEFAULT 0,
+    craft        INTEGER NOT NULL DEFAULT 0,
+    posts        INTEGER NOT NULL DEFAULT 0,
+    buys         INTEGER NOT NULL DEFAULT 0,
+    crafts       INTEGER NOT NULL DEFAULT 0,
+    cancels      INTEGER NOT NULL DEFAULT 0,
+    hours        INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (character_id, day)
+) WITHOUT ROWID;
+
+UPDATE ledger SET counterparty = NULL;
+"#,
 ];
+
+/// The migration (1-based) after which no name of another player is kept:
+/// before its SQL runs, the invoices keyed with those names get ids
+/// without them ([`crate::Store`]'s migration does it).
+pub const NO_NAMES: usize = 11;
