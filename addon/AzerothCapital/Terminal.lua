@@ -29,6 +29,8 @@ local BACKDROP = BackdropTemplateMixin and "BackdropTemplate" or nil
 local GREEN, RED, GREY = "|cff3fbf7f", "|cffe0604a", "|cff9d9d9d"
 local GOLD_TEXT = "|cffd9b866"
 local W, H = 780, 500
+-- The terminal folded to its title bar.
+local MINI_W, MINI_H = 440, 34
 
 local function positive(v)
 	return type(v) == "number" and v == v and v > 0 and v < 1e15
@@ -1185,9 +1187,26 @@ local function build()
 	title:SetText("AZEROTH CAPITAL")
 	title:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
 	f.market = text(f, "GameFontDisableSmall", 300, "RIGHT")
-	f.market:SetPoint("TOPRIGHT", f, "TOPRIGHT", -36, -14)
+	f.market:SetPoint("TOPRIGHT", f, "TOPRIGHT", -62, -14)
 	local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
 	close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 2, 2)
+	-- Fold the terminal to its title bar, today's number beside the name;
+	-- the same button opens it again.
+	f.mini = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	f.mini:SetSize(22, 20)
+	f.mini:SetPoint("TOPRIGHT", f, "TOPRIGHT", -32, -6)
+	f.mini:SetText("–")
+	f.mini:SetScript("OnClick", function() ns.Safe(T.SetMini, not T.IsMini()) end)
+	f.mini:SetScript("OnEnter", function(self)
+		if not GameTooltip then return end
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine(T.IsMini() and ns.T("Apri il terminale", "Open the terminal") or ns.T("Riduci a una barra", "Fold to a bar"), 0.85, 0.72, 0.4)
+		GameTooltip:Show()
+	end)
+	f.mini:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	f.miniText = text(f, "GameFontHighlight", MINI_W - 250)
+	f.miniText:SetPoint("TOPLEFT", f, "TOPLEFT", 186, -12)
+	f.miniText:Hide()
 	-- The options page, one click away.
 	f.options = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
 	f.options:SetSize(96, 20)
@@ -1206,8 +1225,9 @@ local function build()
 		tab.build(pane)
 		T.panes[tab.id] = pane
 	end
-	hairline(f, 12, -61, W - 24)
-	hairline(f, 12, -(H - 32), W - 24)
+	-- What the folded bar leaves out.
+	f.full = { f.market, f.options, hairline(f, 12, -61, W - 24), hairline(f, 12, -(H - 32), W - 24) }
+	for _, b in pairs(f.tabs) do f.full[#f.full + 1] = b end
 	f.footer = text(f, "GameFontDisableSmall", W - 220)
 	f.footer:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 12)
 	-- Sync with the app: save and reload, then load what it prepared.
@@ -1223,9 +1243,40 @@ local function build()
 		GameTooltip:Show()
 	end)
 	f.sync:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	f.full[#f.full + 1] = f.footer
+	f.full[#f.full + 1] = f.sync
 	T.frame = f
 	T.ApplyScale()
 	return f
+end
+
+function T.IsMini()
+	return ns.db and ns.db.settings.terminalMini == true or false
+end
+
+-- The terminal folded to its title bar (today's number beside the name) or
+-- open again, remembered between sessions. Its top left corner stays put:
+-- the bar folds up, not to the middle of the screen.
+function T.SetMini(on)
+	local f = T.frame
+	if not f then return end
+	ns.db.settings.terminalMini = on and true or nil
+	local left, top = f:GetLeft(), f:GetTop()
+	if left and top then
+		f:ClearAllPoints()
+		f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+		ns.Safe(savePosition, f)
+	end
+	f:SetSize(on and MINI_W or W, on and MINI_H or H)
+	for _, w in ipairs(f.full) do if on then w:Hide() else w:Show() end end
+	if on then
+		for _, p in pairs(T.panes) do p:Hide() end
+		f.miniText:Show()
+	else
+		f.miniText:Hide()
+	end
+	f.mini:SetText(on and "+" or "–")
+	T.Refresh()
 end
 
 -- The size chosen in the options (80 % to 130 %).
@@ -1257,6 +1308,12 @@ end
 function T.Refresh()
 	local f = T.frame
 	if not (f and f:IsShown()) then return end
+	-- Folded: only today's number beside the name.
+	if T.IsMini() then
+		local today = type(ns.Lists().today) == "table" and ns.Lists().today or nil
+		f.miniText:SetText(today and (GOLD_TEXT .. T.Headline(today) .. "|r") or (GREY .. ns.T("Apri per il piano di oggi", "Open for today's plan") .. "|r"))
+		return
+	end
 	for _, tab in ipairs(TABS) do
 		local pane = T.panes[tab.id]
 		if tab.id == T.tab then
@@ -1292,9 +1349,10 @@ function T.Show()
 		ns.Print(ns.T("Il terminale si apre fuori dal combattimento.", "The terminal opens out of combat."))
 		return
 	end
+	local fresh = not T.frame
 	T.frame = T.frame or build()
 	T.frame:Show()
-	T.Refresh()
+	if fresh and T.IsMini() then T.SetMini(true) else T.Refresh() end
 end
 
 function T.Toggle()

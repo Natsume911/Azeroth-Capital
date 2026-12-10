@@ -33,7 +33,7 @@ Data reaches the app **after `/reload` or logout**: the game decides when to wri
 
 ## The terminal
 
-`/ac` (or a key: **Options → Keybindings → AddOns → Azeroth Capital → Open or close the terminal**) opens one window with what the app worked out, so nothing needs the desktop while you play. Escape closes it.
+`/ac` (or a key: **Options → Keybindings → AddOns → Azeroth Capital → Open or close the terminal**) opens one window with what the app worked out, so nothing needs the desktop while you play. Escape closes it. The **–** button beside the close button folds it to a small bar with today's number beside the name (the **+** button opens it again; it is remembered), and the addon's options page (the terminal's Options button) sets its size, from 80 to 130 %.
 
 | Tab | What it shows |
 |---|---|

@@ -990,6 +990,13 @@ do
 		shopRow.click()
 		check(searched ~= nil and searched ~= "" and T.tab == "production", "with the house open: searched there (" .. tostring(searched) .. ")")
 		AuctionHouseFrame = savedAH
+		-- Folded to a bar: today's number beside the name, the tabs and panes
+		-- hidden, remembered; open again, the chosen tab comes back.
+		T.SetMini(true)
+		check(AzerothCapitalDB.settings.terminalMini == true and not T.panes.production:IsShown() and not T.frame.footer:IsShown() and T.frame.miniText:IsShown(), "the terminal folds to a bar")
+		check(T.frame.mini:GetText() == "+", "and its button opens it again")
+		T.SetMini(false)
+		check(AzerothCapitalDB.settings.terminalMini == nil and T.panes.production:IsShown() and T.frame.footer:IsShown() and not T.frame.miniText:IsShown(), "open again on the same tab")
 		local sell = line(lines, "Vendi: 1 oggetti")
 		check(sell and tip(sell):find("7× Silverleaf a " .. ns.Money(60) .. " (mai sotto " .. ns.Money(40) .. ")", 1, true) ~= nil, "what to post and at what price: " .. tip(sell))
 		sell[5]()
