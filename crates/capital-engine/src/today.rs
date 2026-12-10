@@ -63,6 +63,10 @@ pub struct TodayLine {
     pub limit: Option<String>,
     pub share_cap: u32,
     pub next_sells: Option<f64>,
+    /// A sale from stock: the length to list it for and how fast it sells
+    /// (`within_day`, `two_or_three`, `slow`), for the pages' tags.
+    pub duration: Option<u32>,
+    pub speed: Option<String>,
     /// The reason in a sentence, in the app's language.
     pub why: String,
 }
@@ -361,6 +365,8 @@ impl Engine {
                 limit: x.limit.map(|q| q.as_str().into()),
                 share_cap: x.share_cap,
                 next_sells: x.next_sells,
+                duration: x.duration,
+                speed: x.speed.clone(),
             });
         }
         let mut left_out: Vec<TodayLeftOut> = a

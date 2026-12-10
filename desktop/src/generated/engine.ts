@@ -1604,7 +1604,9 @@ export interface PlanLineInfo {
   limit: string | null;
   share_cap: number;
   next_sells_tenths: number | null;
-  /** Why it has this quantity, in the app's language ("12, not 40: the next one sells 6 times in 10 and does not cover its materials"). */
+  /** Why it has this quantity, in the app's language ("12, not 40: the next one sells 6 times in 10 and does not cover its materials"). A sale from stock: the length to list it for and how fast it sells (`within_day`, `two_or_three`, `slow`), for a page's tags; `why` says the same in words. */
+  duration_hours: number | null;
+  speed: string | null;
   why: string;
 }
 

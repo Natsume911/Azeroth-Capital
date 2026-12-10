@@ -3195,6 +3195,11 @@ pub struct PlanLineInfo {
     pub next_sells_tenths: Option<u8>,
     /// Why it has this quantity, in the app's language ("12, not 40: the
     /// next one sells 6 times in 10 and does not cover its materials").
+    /// A sale from stock: the length to list it for and how fast it sells
+    /// (`within_day`, `two_or_three`, `slow`), for a page's tags; `why`
+    /// says the same in words.
+    pub duration_hours: Option<u32>,
+    pub speed: Option<String>,
     pub why: String,
 }
 
@@ -3305,6 +3310,8 @@ impl From<engine::TodayPlan> for TodayPlanInfo {
                     limit: l.limit,
                     share_cap: l.share_cap,
                     next_sells_tenths: l.next_sells.map(capital_core::outcome::tenths),
+                    duration_hours: l.duration,
+                    speed: l.speed,
                     why: l.why,
                 })
                 .collect(),
