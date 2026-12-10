@@ -984,6 +984,38 @@ impl Store {
             .optional()?)
     }
 
+    /// A whole table of calibration values at once (one run: the same
+    /// date for every key), in one transaction; each key keeps its latest
+    /// and eight earlier values.
+    pub fn put_calibrations(&mut self, rows: &[(String, f64, i64)], at: Timestamp, note: Option<&str>) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        {
+            let mut put = tx.prepare_cached("INSERT OR REPLACE INTO calibration(key, at, value, cases, note) VALUES (?1, ?2, ?3, ?4, ?5)")?;
+            let mut trim = tx.prepare_cached("DELETE FROM calibration WHERE key = ?1 AND at NOT IN (SELECT at FROM calibration WHERE key = ?1 ORDER BY at DESC LIMIT 9)")?;
+            for (key, value, cases) in rows {
+                if !value.is_finite() {
+                    continue;
+                }
+                put.execute(params![key, at, value, cases, note])?;
+                trim.execute([key])?;
+            }
+        }
+        tx.commit()?;
+        Ok(rows.len())
+    }
+
+    /// The latest run of the calibration values under a key prefix: its
+    /// date and its rows (key, value, cases). A key the latest run did not
+    /// write is not part of it.
+    pub fn calibration_run(&self, prefix: &str) -> Result<Option<(Timestamp, Vec<(String, f64, i64)>)>> {
+        let len = prefix.chars().count() as i64;
+        let at: Option<i64> = self.conn.query_row("SELECT MAX(at) FROM calibration WHERE substr(key, 1, ?2) = ?1", params![prefix, len], |r| r.get(0))?;
+        let Some(at) = at else { return Ok(None) };
+        let mut stmt = self.conn.prepare_cached("SELECT key, value, cases FROM calibration WHERE substr(key, 1, ?2) = ?1 AND at = ?3 ORDER BY key")?;
+        let rows = stmt.query_map(params![prefix, len, at], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(Some((at, rows.collect::<std::result::Result<_, _>>()?)))
+    }
+
     /// The liquidity of an item at a house worked out from its hourly
     /// prices: hours seen, the curve of hours at the front (JSON), the
     /// share of hours its lowest price fell.
@@ -1033,8 +1065,9 @@ impl Store {
             .optional()?)
     }
 
-    /// The value of a day's plan for a character (copper; minutes when
-    /// measured), the first of the day kept.
+    /// The value of a day's plan for a character (copper: its median, and
+    /// its band when known; minutes when measured), the first of the day
+    /// kept.
     pub fn put_plan_value(&self, day: i64, character_id: &str, market: &str, expected: i64, low: Option<i64>, high: Option<i64>, gold: i64, minutes: Option<f64>) -> Result<()> {
         self.conn.execute(
             "INSERT OR IGNORE INTO plan_value(day, character_id, market, expected, low, high, gold, minutes) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",

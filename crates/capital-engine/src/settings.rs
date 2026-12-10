@@ -64,7 +64,20 @@ pub struct Settings {
     /// simple choice, used until the addon has measured enough days of
     /// play (`Engine::sessions_per_day`). 0: not chosen (once a day).
     pub sessions_per_day: u32,
+    /// How much the plan weighs its worst cases: `auto` (from the gold
+    /// goal: until the engine knows one, the mean), `prudent`, `balanced`
+    /// or `bold`. A choice, never a number.
+    pub risk_profile: String,
+    /// How much time today's plan may take, once the addon has measured
+    /// the player's sessions: `short`, `usual` or `long` (the quarter,
+    /// middle and three quarters of the sessions measured).
+    pub time_choice: String,
 }
+
+/// The values of [`Settings::risk_profile`].
+pub const RISK_PROFILES: [&str; 4] = ["auto", "prudent", "balanced", "bold"];
+/// The values of [`Settings::time_choice`].
+pub const TIME_CHOICES: [&str; 3] = ["short", "usual", "long"];
 
 impl Default for Settings {
     fn default() -> Self {
@@ -92,6 +105,8 @@ impl Default for Settings {
             language: "en".into(),
             terms_acknowledged: false,
             sessions_per_day: 0,
+            risk_profile: "auto".into(),
+            time_choice: "usual".into(),
         }
     }
 }
@@ -145,7 +160,24 @@ impl Settings {
         if !matches!(self.language.as_str(), "it" | "en") {
             return Err(EngineError::Invalid("language must be `it` or `en`".into()));
         }
+        if !RISK_PROFILES.contains(&self.risk_profile.as_str()) {
+            return Err(EngineError::Invalid("the risk profile must be auto, prudent, balanced or bold".into()));
+        }
+        if !TIME_CHOICES.contains(&self.time_choice.as_str()) {
+            return Err(EngineError::Invalid("the time choice must be short, usual or long".into()));
+        }
         Ok(())
+    }
+
+    /// The risk profile the plan uses, and whether it was chosen (`false`:
+    /// `auto`, decided by the app). Until the gold goal lives in the
+    /// engine, `auto` is the mean: the app never takes more risk than that
+    /// to catch up.
+    pub fn risk(&self) -> (capital_core::allocate::Risk, bool) {
+        match capital_core::allocate::Risk::parse(&self.risk_profile) {
+            Some(r) => (r, true),
+            None => (capital_core::allocate::Risk::Bold, false),
+        }
     }
 }
 

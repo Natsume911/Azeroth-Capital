@@ -3,6 +3,19 @@
 -- crates/capital-engine/src/tests.rs and addon/tests/test_parity.lua.
 -- A missing field is "unknown" (nil).
 Parity = {
+	-- Today's head line: the median and the band in whole gold (halves away
+	-- from zero); without a band the mean, said to have no range; "nothing
+	-- to do" for a plan with no line (`lines`, 1 when missing). today.rs
+	-- `headline_in` with outcome.rs `whole_gold`, Terminal.lua `T.Headline`
+	-- with `T.Gold`.
+	headline = {
+		{ p10 = 205000, p50 = 375000, p90 = 524999, it = "Oggi circa 38 g (tra 21 e 52)", en = "Today: about 38g (21 to 52)" },
+		{ mean = 120000, it = "Oggi circa 12 g (senza fascia)", en = "Today: about 12g (no range)" },
+		{ mean = 0, lines = 0, it = "Oggi: niente da fare", en = "Today: nothing to do" },
+		{ p10 = -25000, p50 = 4999, p90 = 15000, it = "Oggi circa 0 g (tra -3 e 2)", en = "Today: about 0g (-3 to 2)" },
+		{ p10 = 1500000, p50 = 2449999, p90 = 2450000, it = "Oggi circa 245 g (tra 150 e 245)", en = "Today: about 245g (150 to 245)" },
+		{ p10 = -60000, p50 = -15000, p90 = -5000, it = "Oggi circa -2 g (tra -6 e -1)", en = "Today: about -2g (-6 to -1)" },
+	},
 	-- A sale price held to the item's usual one (USUAL_CEILING, 1.5):
 	-- pricing.rs `held_to_usual`, Guard.lua `G.CeilToUsual`.
 	ceiling = {

@@ -167,6 +167,31 @@ enum Command {
         /// would have lost against the best fixed duration.
         #[arg(long)]
         liquidity: bool,
+        /// The allocation test instead: the plan of the crafts made again
+        /// day by day by the rule in use (the share of the sales) and by
+        /// the liquidity rule (each unit at its chance of selling), bold
+        /// and prudent, with each day's profit bands fitted on the picks
+        /// before; scored on the day after in both readings.
+        #[arg(long)]
+        allocation: bool,
+        /// With --allocation: only the rule in use against the liquidity
+        /// rule counted at today's price (no bands), to see the quantity
+        /// rule on its own.
+        #[arg(long)]
+        quantity_only: bool,
+    },
+    /// Measure the tables the ranges are drawn from on this market's last
+    /// 30 days (price bands, profit bands of the plan's own picks, how long
+    /// margins last), test each on the days it was not fitted on, and keep
+    /// them: a table that fails its test gives no range ("first estimate").
+    Calibrate,
+    /// Today's plan for your character: crafts, bargains, trades between
+    /// houses and sales from stock in one plan, with its range, and why
+    /// each line has the quantity it has.
+    Today {
+        /// The character (default: the market's crafter).
+        #[arg(long)]
+        character: Option<String>,
     },
     /// The record of your own results: your auctions by length (sold,
     /// expired, cancelled, deposits lost), what the app said would sell
@@ -572,6 +597,160 @@ fn print_liquidity_backtest(market: &MarketKey, r: &capital_core::liquidity::Liq
 }
 
 /// `capital track`.
+fn print_calibration(r: &capital_engine::calibrate::CalibrationReport) {
+    use capital_core::calibration::{rel_name, tier_name, ANY, CLASS_FLOOR, CLASS_FLOOR_CASES, MIN_PICKS, PICK_COVER, PRICE_COVER};
+    println!("Tables of the ranges at {}: {} days of history{}.", r.market, r.days, match (r.first_day, r.last_day) {
+        (Some(a), Some(b)) => format!(", {} to {}", show_day(a), show_day(b)),
+        _ => String::new(),
+    });
+    if r.days < capital_engine::calibrate::MIN_DAYS {
+        println!("Too few days: {} needed. Nothing kept; the pages say \"first estimate\".", capital_engine::calibrate::MIN_DAYS);
+        return;
+    }
+    let pct = |x: f64| format!("{:.1}%", x * 100.0);
+    let ci = |c: (f64, f64)| format!("[{:.1}, {:.1}]", c.0 * 100.0, c.1 * 100.0);
+    let p = &r.price;
+    println!();
+    println!("Price bands (P10-P90 of ln(price h days later / expected sale), by horizon x tier of sales x where today's price stands from the usual one).");
+    println!("Fitted on the first half of the decision days, scored on the second; 95 % intervals resample the test days. Gate: {:.0} to {:.0} % overall and on the dear rows (today >= 1.25x usual).", PRICE_COVER.0 * 100.0, PRICE_COVER.1 * 100.0);
+    for t in &p.test {
+        println!(
+            "  {} day{}: {:>7} cases, inside {} {}, below P10 {} | dear {:>6} cases, inside {} {}, below {} | width x{:.2}, dear x{:.2}",
+            t.h,
+            if t.h == 1 { " " } else { "s" },
+            t.cases,
+            pct(t.coverage),
+            ci(t.ci),
+            pct(t.below),
+            t.dear_cases,
+            pct(t.dear_coverage),
+            ci(t.dear_ci),
+            pct(t.dear_below),
+            t.width,
+            t.dear_width
+        );
+    }
+    let weak: Vec<_> = p.class_test.iter().filter(|(_, n, _)| *n > CLASS_FLOOR_CASES).take(4).collect();
+    for (k, n, c) in &weak {
+        let flag = if *c < CLASS_FLOOR { "  -> cannot be estimated" } else { "" };
+        println!("  weakest classes with over {CLASS_FLOOR_CASES} cases: {} day(s), {}, {}: {} of {n}{flag}", k.h, if k.tier == ANY { "any tier" } else { tier_name(k.tier) }, rel_name(k.rel), pct(*c));
+    }
+    let failed = p.class_test.iter().filter(|(_, n, c)| *n > CLASS_FLOOR_CASES && *c < CLASS_FLOOR).count();
+    println!("  Classes under {:.0} % with over {CLASS_FLOOR_CASES} cases: {failed} (\"cannot be estimated\"). Share of an error common to a day: {:.1} %.", CLASS_FLOOR * 100.0, p.rho * 100.0);
+    println!("  Price bands: {}.", if p.ships { "pass: ranges shown" } else { "do not pass: no range (\"first estimate\")" });
+    println!();
+    println!("Profit bands of the crafts (ln(price fetched the day after / price counted) of the plan's own picks, rule in use, 300 g and 5 000 g a day).");
+    println!("Each day's picks get the bands of the picks before (4 days and 60 picks at least). Gate: {:.0} to {:.0} % inside on {MIN_PICKS} picks or more.", PICK_COVER.0 * 100.0, PICK_COVER.1 * 100.0);
+    for b in [&r.picks_market, &r.picks_asked] {
+        let t = &b.test;
+        println!(
+            "  {:<6}: {:>5} picks tested, inside {} {}, below {}, above {} | whole plans {} of {} inside ({} below) | P10 x{:.2} P50 x{:.2} P90 x{:.2} on {} picks, common share {:.1} % -> {}",
+            if b.asked { "asked" } else { "market" },
+            t.tested,
+            pct(t.coverage()),
+            ci(t.ci),
+            t.below,
+            t.above,
+            t.plan_inside,
+            t.plan_days,
+            t.plan_below,
+            b.pooled.p10.exp(),
+            b.pooled.p50.exp(),
+            b.pooled.p90.exp(),
+            b.cases,
+            b.rho * 100.0,
+            if t.passes() { "passes" } else { "does not pass" }
+        );
+    }
+    println!("  Profit bands shipped: {}.", r.picks_reading.as_deref().map(|x| format!("the {x} reading")).unwrap_or_else(|| "none (\"first estimate\")".into()));
+    println!();
+    println!("How long margins last (profit of a recipe h days later over today's, recipes that paid):");
+    for (h, q, n) in &r.persistence.at {
+        println!("  {h:>2} days: {n:>6} cases, P10 {:+.2} P50 {:+.2} P90 {:+.2}", q.p10, q.p50, q.p90);
+    }
+    println!("  Recipes to buy: {}.", if r.persistence.ready() { "\"pays for itself within 30 days N times in 10\"" } else { "too few cases: no odds" });
+}
+
+fn print_allocation(market: &MarketKey, r: &capital_core::backtest::decisions::AllocationReport) {
+    use capital_core::backtest::decisions::TOLERANCE;
+    let g = |c: f64| c / 10_000.0;
+    println!("Allocation test of the plan of the crafts at {}: {} days of decisions{}; the profit bands (fitted on the rule in use's picks before each day) were there on {} of them.", market.id(), r.decision_days, match (r.first_day, r.last_day) {
+        (Some(a), Some(b)) => format!(", {} to {}", show_day(a), show_day(b)),
+        _ => String::new(),
+    }, r.days_with_bands);
+    if r.decision_days == 0 {
+        println!("Nothing to score.");
+        return;
+    }
+    println!("Realised on paper in two readings (market: the market value of the day after; asked: never above the price asked). Every unit counts as sold: these readings cannot punish a unit that would not sell.");
+    println!();
+    println!("{:<70} {:<6} {:<7} | {:>8} {:>5} {:>5} | {:>8} {:>5} {:>5} | {:>8} {:<18} {:>6} | {:>7} {:>7} | {:>8} {:<18}", "B vs A", "budget", "reading", "A real", "loss", "n", "B real", "loss", "n", "B - A", "95 %", "better", "A worst", "B worst", "on A's", "worst days 95 %");
+    for (label, c) in &r.comparisons {
+        println!(
+            "{:<70} {:<6} {:<7} | {:>8.1} {:>4.0}% {:>5} | {:>8.1} {:>4.0}% {:>5} | {:>+8.1} [{:>+7.1}, {:>+7.1}] {:>3}/{:<3}| {:>+7.1} {:>+7.1} | {:>+8.1} [{:>+7.1}, {:>+7.1}]  lower {}  gate {}  {}",
+            label,
+            format!("{}g", c.budget / 10_000),
+            c.reading.label(),
+            g(c.a.per_day_mean()),
+            c.a.loss_share() * 100.0,
+            c.a.actions,
+            g(c.b.per_day_mean()),
+            c.b.loss_share() * 100.0,
+            c.b.actions,
+            g(c.diff_per_day),
+            g(c.diff_ci.0),
+            g(c.diff_ci.1),
+            c.better_days,
+            c.days,
+            g(c.a.worst_fifth()),
+            g(c.b.worst_fifth()),
+            g(c.worst_days_diff),
+            g(c.worst_days_ci.0),
+            g(c.worst_days_ci.1),
+            c.lower_share().map(|x| format!("{:+.1}%", x * 100.0)).unwrap_or_else(|| "—".into()),
+            if c.passes() { "passes" } else { "fails" },
+            if !label.contains("prudent vs") {
+                ""
+            } else if c.prudent_passes() {
+                "loses less"
+            } else {
+                "does not lose less"
+            },
+        );
+    }
+    println!();
+    println!("A new rule passes when the lower end of the interval of B - A is above -{:.0} % of A's realised gold, in both readings, and it loses on no larger share of its batches. The prudent profile passes when its worst fifth of days is better than the bold one's and it does better on the bold plan's worst days.", TOLERANCE * 100.0);
+}
+
+fn print_today(p: &capital_engine::TodayPlan) {
+    let gold = |c: i64| format_money(c);
+    let o = &p.outcome;
+    // Never a band before the tables have their cases.
+    match o.p50 {
+        Some(_) => println!("{} · {}{}", p.headline, p.evidence_text, o.loss_tenths().map(|n| format!(" · loses {n} times in 10")).unwrap_or_default()),
+        None => println!("{} · {}", p.headline, p.evidence_text),
+    }
+    if let Some(h) = p.per_hour {
+        println!("  about {}g an hour of play", capital_core::outcome::whole_gold(h));
+    } else {
+        println!("  {}", p.counts_text);
+    }
+    if let Some(c) = &p.concentration {
+        println!("  {c}");
+    }
+    println!("  gold used {} of {}{}", gold(p.gold), gold(p.cash), if p.shadow_gold > 0.0 { format!(" · 100 g more would be worth about {} today", gold((p.shadow_gold * 1_000_000.0).round() as i64)) } else { String::new() });
+    for l in &p.lines {
+        let band = match (l.outcome.p10, l.outcome.p50, l.outcome.p90) {
+            (Some(lo), Some(mid), Some(hi)) => format!("{} ({} to {})", gold(mid), gold(lo), gold(hi)),
+            _ => format!("{} ({})", gold(l.outcome.mean), l.outcome.evidence.as_str().replace('_', " ")),
+        };
+        println!("  {:<6} {:>4}x {:<36} {:<30} {}", l.kind, l.quantity, l.name, band, l.why);
+    }
+    for l in &p.left_out {
+        println!("  left out: {} — {}", l.name, l.why);
+    }
+}
+
 fn print_track(r: &capital_engine::TrackRecord) {
     println!("Your record since {} (30 days): {} auctions posted, {} ended, {} still on sale.", show_day(r.from - r.from.rem_euclid(86_400)), r.auctions, r.closed, r.open);
     if r.level == "few" {
@@ -1025,7 +1204,28 @@ fn run(cli: Cli) -> Result<(), String> {
                 std::thread::sleep(std::time::Duration::from_secs(10));
             }
         }
-        Command::Backtest { hourly, days, from, until, min_history, horizons, decisions, reading, budget, liquidity } if decisions.is_some() || liquidity => {
+        Command::Backtest { days, until, reading, budget, allocation: true, quantity_only, .. } => {
+            use capital_core::backtest::decisions::{AllocationSpec, Reading, Variant};
+            let until = until.as_deref().map(parse_day).transpose()?.unwrap_or(t + 1);
+            let mut spec = AllocationSpec::default();
+            if quantity_only {
+                spec.variants = vec![Variant::in_use(), Variant::liquidity_plain()];
+                spec.pairs = vec![(0, 1)];
+            }
+            if let Some(r) = reading {
+                spec.readings = vec![match r.as_str() {
+                    "market" => Reading::Market,
+                    "asked" => Reading::Asked,
+                    other => return Err(format!("unknown reading {other:?}: market or asked")),
+                }];
+            }
+            if let Some(b) = budget.filter(|b| !b.is_empty()) {
+                spec.budgets = b.iter().map(|g| gold_arg(g)).collect::<Result<_, _>>()?;
+            }
+            let r = engine.backtest_allocation(&market, &spec, days, until).map_err(e)?;
+            print_allocation(&market, &r);
+        }
+        Command::Backtest { hourly, days, from, until, min_history, horizons, decisions, reading, budget, liquidity, .. } if decisions.is_some() || liquidity => {
             let _ = (hourly, from, min_history, horizons);
             let until = until.as_deref().map(parse_day).transpose()?.unwrap_or(t + 1);
             if liquidity {
@@ -1073,6 +1273,14 @@ fn run(cli: Cli) -> Result<(), String> {
         Command::Track => {
             let r = engine.track_record(t).map_err(e)?;
             print_track(&r);
+        }
+        Command::Calibrate => {
+            let r = engine.calibrate(&market, t).map_err(e)?;
+            print_calibration(&r);
+        }
+        Command::Today { character } => {
+            let p = engine.today(&market, character.as_deref(), t).map_err(e)?;
+            print_today(&p);
         }
         Command::Maintenance => {
             println!("Removed {} rows.", engine.maintenance(t).map_err(e)?);

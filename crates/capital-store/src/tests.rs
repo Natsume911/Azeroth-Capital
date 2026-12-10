@@ -409,6 +409,14 @@ fn the_record_of_own_auctions_advice_and_play_is_kept_and_completed() {
         s.put_calibration("front_n0", i, 8.0 + i as f64, 60, None).unwrap();
     }
     assert_eq!(s.calibration("front_n0").unwrap(), Some((11, 19.0, 60)));
+    // A table is read back as its latest run: a key that run did not write
+    // (a class that vanished) is not part of it.
+    s.put_calibrations(&[("band:m:price:1:0:3:p50".into(), 0.1, 300), ("band:m:price:1:0:4:p50".into(), 0.2, 250)], 100, None).unwrap();
+    s.put_calibrations(&[("band:m:price:1:0:3:p50".into(), 0.15, 320), ("band:m:pick:all:p50".into(), f64::NAN, 1)], 200, None).unwrap();
+    let (at, rows) = s.calibration_run("band:m:price:").unwrap().unwrap();
+    assert_eq!((at, rows), (200, vec![("band:m:price:1:0:3:p50".to_string(), 0.15, 320)]));
+    assert_eq!(s.calibration_run("band:m:pick:").unwrap(), None, "not a number is never stored");
+    assert_eq!(s.calibration_run("band:other:").unwrap(), None);
     // Retention: market prices of an advice go after 30 days; the record stays 400.
     let now = 86_400 * 500;
     s.enforce_retention(now, MAX_HISTORY_SECS).unwrap();

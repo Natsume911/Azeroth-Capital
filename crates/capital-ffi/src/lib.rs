@@ -225,6 +225,8 @@ impl AzerothEngine {
             language: s.language.clone(),
             terms_acknowledged: s.terms_acknowledged,
             sessions_per_day: s.sessions_per_day,
+            risk_profile: s.risk_profile.clone(),
+            time_choice: s.time_choice.clone(),
         })
     }
 
@@ -278,6 +280,13 @@ impl AzerothEngine {
         s.language = settings.language;
         s.terms_acknowledged = settings.terms_acknowledged;
         s.sessions_per_day = settings.sessions_per_day.min(3);
+        // A choice, never a number: an unknown value keeps the one saved.
+        if capital_engine::settings_choices::RISK_PROFILES.contains(&settings.risk_profile.as_str()) {
+            s.risk_profile = settings.risk_profile;
+        }
+        if capital_engine::settings_choices::TIME_CHOICES.contains(&settings.time_choice.as_str()) {
+            s.time_choice = settings.time_choice;
+        }
         self.inner.save_settings(&s)?;
         Ok(())
     }
@@ -684,6 +693,27 @@ impl AzerothEngine {
             plan.stock_seen = sections.iter().map(|s| StockSeen { section: s.to_string(), at: c.observed_at(s) }).collect();
         }
         Ok(plan)
+    }
+
+    /// Today's plan for a character (the market's crafter when none is
+    /// given): crafts, bargains, trades between houses and sales from stock
+    /// in one plan, with its head number and band.
+    pub fn today_plan(&self, market: MarketId, character_id: Option<String>) -> Result<TodayPlanInfo> {
+        Ok(self.inner.today(&market_key(&market)?, character_id.as_deref(), now())?.into())
+    }
+
+    /// The tables the ranges of a market are drawn from, as last measured.
+    pub fn calibration(&self, market: MarketId) -> Result<CalibrationInfo> {
+        let key = market_key(&market)?;
+        Ok(CalibrationInfo::from_bands(key.id(), &self.inner.bands(&key)?))
+    }
+
+    /// Measures the tables of a market again now on its last 30 days, and
+    /// keeps them (they are measured once a day after a refresh anyway).
+    pub fn calibrate(&self, market: MarketId) -> Result<CalibrationInfo> {
+        let key = market_key(&market)?;
+        self.inner.calibrate(&key, now())?;
+        Ok(CalibrationInfo::from_bands(key.id(), &self.inner.bands(&key)?))
     }
 
     /// The plan's shopping list as CSV (formula-safe).

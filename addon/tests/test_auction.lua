@@ -991,6 +991,25 @@ do
 		check(#T.Missing(2330, 5) == 0 and ready[2]:find("pronti", 1, true) ~= nil, "with the materials in the bags the craft is ready")
 		C_Item.GetItemCount = bags
 
+		-- Today's plan as one number, first: the median and its band in
+		-- whole gold; before the app's tables have their cases, the mean,
+		-- said to have no range; "nothing to do" for an empty plan.
+		AzerothCapitalAppData.today = { mean = 380000, ev = "market", n = 412, p10 = 205000, p50 = 375000, p90 = 524999, loss = 0 }
+		local head = T.CycleLines()[1]
+		check(head[1]:find("Oggi circa 38 g (tra 21 e 52)", 1, true) ~= nil and head[2]:find("stima iniziale", 1, true) ~= nil, "the head line: " .. tostring(head[1]))
+		check(tip(head):find("412 lotti passati", 1, true) ~= nil and tip(head):find("0 volte su 10", 1, true) ~= nil, "it says what it rests on: " .. tip(head))
+		check(line(T.CycleLines(), "Guadagno atteso") == nil, "it replaces the plan's expected profit")
+		AzerothCapitalAppData.today = { mean = 120000, ev = "first_estimate", n = 0 }
+		head = T.CycleLines()[1]
+		local plain = (head[1]:gsub("|c%x%x%x%x%x%x%x%x", "")):gsub("|r", "")
+		check(plain == "Oggi circa 12 g (senza fascia)" and head[2] == "", "no range before the tables have their cases: " .. tostring(head[1]))
+		check(tip(head):find("Senza fascia", 1, true) ~= nil and tip(head):find("media del piano", 1, true) ~= nil, "and says why")
+		AzerothCapitalAppData.today = { mean = 0, ev = "first_estimate", n = 0, lines = 0 }
+		head = T.CycleLines()[1]
+		plain = (head[1]:gsub("|c%x%x%x%x%x%x%x%x", "")):gsub("|r", "")
+		check(plain == "Oggi: niente da fare" and tip(head):find("sincronizza", 1, true) ~= nil, "an empty plan: nothing to do, and what to try: " .. tostring(head[1]))
+		AzerothCapitalAppData.today = nil
+
 		-- Bargains say what they earn: 1 × at most 10s, sold again at 18s
 		-- less the 5 % cut.
 		local deals = T.DealLines(5)

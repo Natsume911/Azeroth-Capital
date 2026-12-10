@@ -50,6 +50,24 @@ export interface AppSettings {
   terms_acknowledged: boolean;
   /** Times a day the player comes back to the auction house: 1, 2 or 3 (0: not chosen). Used for the length of auctions until the addon has measured a week of play. */
   sessions_per_day: number;
+  /** How much today's plan weighs its worst cases: `auto` (the app decides: until the gold goal lives in the engine, the mean), `prudent`, `balanced` or `bold`. */
+  risk_profile: string;
+  /** How much time today's plan may take once the addon has measured the sessions: `short`, `usual` or `long`. */
+  time_choice: string;
+}
+
+/** What an action, or a plan, is expected to bring: the median and the band that holds eight cases in ten, the mean, the chance of a loss. Copper. The band is there only when the house's tables passed their test (`evidence` = `market`); otherwise only the mean, and the words for why: `first_estimate`, `cannot_estimate`, `not_measured`. */
+export interface OutcomeInfo {
+  p10: number | null;
+  p50: number | null;
+  p90: number | null;
+  mean: number;
+  /** The chance of losing gold, in tenths (0 to 10), with the band. */
+  loss_tenths: number | null;
+  /** `market` (a band from the house's own prices: "first estimate (market prices, N past batches)"), `first_estimate` (no band yet), `cannot_estimate`, `not_measured`. */
+  evidence: string;
+  /** Cases the band rests on. */
+  cases: number;
 }
 
 export interface RefreshResult {
@@ -402,6 +420,14 @@ export interface PlannedCraft {
   units: number;
   /** A coming game event moves the product ("demand rising: …"). */
   event_note: string | null;
+  /** The batch's range ("about 4g (1 to 6)"), or its point and "first estimate". */
+  outcome: OutcomeInfo | null;
+  /** Why it has the crafts it has: `share` (the player's share of a day's sales), `liquidity` (the next unit would not sell often enough to pay: "12, not 40"), `cash`, `price`, `max`, `cooldown`, `materials`. */
+  limit: string | null;
+  /** The crafts the share of a day's sales allows (the "40"). */
+  share_cap: number;
+  /** The liquidity rule: the chance the next unit sells within the listings made, in tenths. */
+  next_sells_tenths: number | null;
 }
 
 export interface ShoppingLine {
@@ -440,6 +466,10 @@ export interface Plan {
   /** The character the plan is for, and when its stock was last seen. */
   character_name: string | null;
   stock_seen: StockSeen[];
+  /** The plan's range: the sum of its batches, scenario by scenario. */
+  outcome: OutcomeInfo | null;
+  /** `share` (the rule in use) or `liquidity`. */
+  quantity_rule: string;
 }
 
 export interface Flip {
@@ -460,6 +490,8 @@ export interface Flip {
   roi: number;
   discount: number;
   sold_per_day: number;
+  /** The bargain's range and its chance of a loss ("+1g 80s (−40s to +3g); loses 2 times in 10"). */
+  outcome: OutcomeInfo | null;
 }
 
 export interface TradingView {
@@ -728,6 +760,9 @@ export interface StockAdviceInfo {
   duration_hours: number | null;
   sell_hours: number | null;
   speed: string | null;
+  /** A sale at auction: what it brings as a range ("about 3g (2 to 4)"), and the chance, in tenths, that waiting three days fetches more ("in three days it is worth more 6 times in 10"). */
+  outcome: OutcomeInfo | null;
+  wait_tenths: number | null;
 }
 
 /** Outcome of a Battle.net account link or profile refresh. */
@@ -1050,6 +1085,8 @@ export interface CrossTrade {
   reasons: CrossReason[];
   route: string;
   lines: string[];
+  /** The trade's range from the destination's prices; `not_measured` where its sales are a scaled estimate (Blackwater). */
+  outcome: OutcomeInfo | null;
 }
 
 export interface CrossSale {
@@ -1287,6 +1324,9 @@ export interface RecipeOfferInfo {
   /** `good`, `slow`, `bad`, `unknown`, `known`. */
   verdict: string;
   reason: string;
+  /** The chance, in tenths, that it pays for itself within 30 days as the house's margins have faded, and the median day among the times it does ("within 30 days 7 times in 10 (usually in 9 days)"); none: too little history ("first estimate"). */
+  payback_tenths: number | null;
+  payback_days_p50: number | null;
 }
 
 export interface LevelingReagentInfo {
@@ -1368,6 +1408,8 @@ export interface LevelingViewInfo {
   notes: string[];
   market: string;
   priced_at: number;
+  /** The path's net cost as a range ("reaching 300 costs about 85g (70 to 110)"); a point and "first estimate" without the house's bands. */
+  cost_outcome: OutcomeInfo | null;
 }
 
 /** A gold goal and how far it is, against the account's own measured pace. */
@@ -1388,6 +1430,115 @@ export interface GoldGoalInfo {
   eta_late: number | null;
   /** Gold of the days far below the usual one, left out of the pace (one-off spending: a mount, a recipe). */
   one_off_spending: number;
+}
+
+/** A line of today's plan. */
+export interface PlanLineInfo {
+  /** `craft`, `flip`, `carry` or `sell`. */
+  kind: string;
+  item_id: number;
+  spell_id: number;
+  name: string;
+  /** Crafts (a batch) or units. */
+  quantity: number;
+  /** What it would have had without the plan's limits (the "40"). */
+  wanted: number;
+  gold: number;
+  /** Minutes, when the player's times are measured. */
+  minutes: number | null;
+  /** What the line adds to the day: a batch, a bargain or a trade, its profit; a sale from stock, what it brings over a merchant's price (the goods are already yours). */
+  outcome: OutcomeInfo;
+  /** `whole`, `value`, `cash`, `time`, `item_cap`. */
+  stop: string;
+  /** A batch: `share`, `liquidity`, `cash`, `price`, `max`, `cooldown`, `materials`. */
+  limit: string | null;
+  share_cap: number;
+  next_sells_tenths: number | null;
+  /** Why it has this quantity, in the app's language ("12, not 40: the next one sells 6 times in 10 and does not cover its materials"). */
+  why: string;
+}
+
+/** An action left out of today's plan. */
+export interface LeftOutInfo {
+  kind: string;
+  item_id: number;
+  name: string;
+  /** `value`, `cash`, `time`, `item_cap`, `slow`. */
+  why_code: string;
+  why: string;
+}
+
+/** Today's plan: crafts, bargains, trades between houses and sales from stock in one plan, within the gold and time the player has, and the one number shown first. */
+export interface TodayPlanInfo {
+  market: string;
+  character: string | null;
+  /** The plan's median and band; no band before the house's tables have their cases (`evidence`: `first_estimate`), only the mean. */
+  outcome: OutcomeInfo;
+  /** The head line, ready to show: "Today: about 38g (21 to 52)"; "Today: about 38g (no range)" without a band; "Today: nothing to do" for a plan with no line. */
+  headline: string;
+  /** Where the number comes from, small beside it ("first estimate (market prices, 412 past batches)"), or why there is no range yet ("the range comes after two weeks of saved prices"). */
+  evidence_text: string;
+  /** Gold an hour of play, once the minutes are measured. */
+  per_hour: number | null;
+  minutes: number | null;
+  minutes_measured: boolean;
+  /** Purchases, crafts and auctions; the counts in words (shown instead of minutes until they are measured). */
+  buys: number;
+  crafts: number;
+  posts: number;
+  counts_text: string;
+  /** Gold to spend (the reserve set aside) and gold the plan uses. */
+  cash: number;
+  gold: number;
+  lines: PlanLineInfo[];
+  left_out: LeftOutInfo[];
+  /** What 100g more, and an hour more, would be worth today (copper), when that limit binds; behind the "?". */
+  gold_worth: number | null;
+  hour_worth: number | null;
+  shadow_gold: number;
+  shadow_minute: number;
+  /** `none`, `gold`, `time`, `both`. */
+  binding: string;
+  /** The profile the plan applies (`bold`, `balanced`, `prudent`), the one in Settings (`auto`, `prudent`, `balanced`, `bold`), whether the player chose it (false: `auto`) and, when the two differ, why ("The profile you chose is not in use yet: …"). */
+  risk: string;
+  risk_setting: string;
+  risk_chosen: boolean;
+  risk_note: string | null;
+  time_choice: string;
+  /** The minutes the time choice gives, once measured. */
+  time_limit: number | null;
+  /** "Half of today's gain rests on the price of X", when one line weighs that much. */
+  concentration: string | null;
+  /** `share` or `liquidity`: how many crafts a batch has. */
+  quantity_rule: string;
+  /** The plan shown before was kept (the new one was not worth the change). */
+  kept_previous: boolean;
+}
+
+/** The tables the ranges of a house are drawn from, as last measured: what their tests found and whether each is used. */
+export interface CalibrationInfo {
+  market: string;
+  /** When they were measured (none: never). */
+  measured_at: number | null;
+  /** Price bands: the coverage of their 80 % band out of sample at one and three days, overall and on the dear rows; whether they pass (77 to 83 %) and are used. */
+  price_cases: number;
+  price_cover_1d: number | null;
+  price_cover_3d: number | null;
+  price_dear_1d: number | null;
+  price_dear_3d: number | null;
+  price_used: boolean;
+  /** Classes of price that failed their test ("cannot be estimated"). */
+  price_classes_failed: number;
+  /** Profit bands of the crafts: the plan's past picks tested day by day, the share inside (75 to 85 % passes), whole plans inside, and whether they are used. */
+  picks: number;
+  picks_tested: number;
+  picks_cover: number | null;
+  plans_tested: number;
+  plans_inside: number;
+  picks_used: boolean;
+  /** The persistence of the margins (recipes to buy): its smallest number of cases over the horizons, and whether it is used. */
+  persistence_cases: number;
+  persistence_used: boolean;
 }
 
 /** Every engine call the window may make. */
@@ -1427,6 +1578,9 @@ export const engine = {
   backtest: (market: MarketId, hourly: boolean, days: number) => call<BacktestReport>("backtest", { market: market, hourly: hourly, days: days }),
   crafting: (market: MarketId, characterId: string | null) => call<CraftingView>("crafting", { market: market, character_id: characterId }),
   productionPlan: (market: MarketId, characterId: string | null, budget: number | null, includeBank: boolean) => call<Plan>("production_plan", { market: market, character_id: characterId, budget: budget, include_bank: includeBank }),
+  todayPlan: (market: MarketId, characterId: string | null) => call<TodayPlanInfo>("today_plan", { market: market, character_id: characterId }),
+  calibration: (market: MarketId) => call<CalibrationInfo>("calibration", { market: market }),
+  calibrate: (market: MarketId) => call<CalibrationInfo>("calibrate", { market: market }),
   productionPlanCsv: (market: MarketId, characterId: string | null, budget: number | null, includeBank: boolean) => call<string>("production_plan_csv", { market: market, character_id: characterId, budget: budget, include_bank: includeBank }),
   ledgerCsv: (from: number, to: number) => call<string>("ledger_csv", { from: from, to: to }),
   trading: (market: MarketId, budget: number | null) => call<TradingView>("trading", { market: market, budget: budget }),

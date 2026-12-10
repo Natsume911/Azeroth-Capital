@@ -21,8 +21,17 @@ for _, l in ipairs(d.deals) do assert(type(l.i) == "number" and l.max > 0 and l.
 for _, l in ipairs(d.posts) do assert(l.min <= l.normal and l.normal <= l.max, "post band") end
 for _, n in ipairs(d.notices) do assert(type(n.text) == "string", "notice") end
 assert(type(d.chars) == "table", "lists by character")
-local paths, carried
+local paths, carried, todays
 for guid, lists in pairs(d.chars) do
+	-- Today's plan as one number: a band only with its evidence.
+	if lists.today ~= nil then
+		local t = lists.today
+		todays = (todays or 0) + 1
+		assert(type(t.mean) == "number" and type(t.ev) == "string" and type(t.n) == "number" and type(t.lines) == "number", "today's number")
+		local ranged = t.p50 ~= nil
+		assert(ranged == (t.ev == "market"), "a band only when measured")
+		if ranged then assert(t.p10 <= t.p50 and t.p50 <= t.p90, "today's band in order") end
+	end
 	assert(type(guid) == "string" and type(lists.shopping) == "table" and type(lists.posts) == "table" and type(lists.crafts) == "table", "character lists")
 	for _, l in ipairs(lists.posts) do assert(l.min <= l.normal and l.normal <= l.max, "character post band") end
 	-- The path to 300 of each profession: craft steps that follow each
@@ -64,6 +73,7 @@ for _, r in ipairs(d.routes) do
 end
 assert((paths or 0) > 0, "the demo character has a profession to level: its path must be in the file")
 assert((carried or 0) > 0, "Blackwater is cheaper in the demo: what to buy there must be in the file")
+assert((todays or 0) > 0, "the demo character's plan of the day must be in the file")
 local extra = 0
 for k in pairs(env) do if k ~= "AzerothCapitalAppData" then extra = extra + 1 end end
 assert(extra == 0, "AppData.lua defined unexpected globals")

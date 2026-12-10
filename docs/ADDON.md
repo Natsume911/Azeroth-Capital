@@ -37,7 +37,7 @@ Data reaches the app **after `/reload` or logout**: the game decides when to wri
 
 | Tab | What it shows |
 |---|---|
-| **Today** | your cycle: the plan's expected profit and the gold it spends, the gold this session made, what is left to buy, craft and post; today's bargains with what each earns; what to do with your stock; what to buy at one auction house and sell at another; where each profession's path to 300 stands; the next event |
+| **Today** | your cycle: today's plan as one number with its range ("Today: about 38g (21 to 52)"; "Today: about 38g (no range)" before the app has measured its ranges on this house, or where they failed their test), the gold it spends, the gold this session made, what is left to buy, craft and post; today's bargains with what each earns; what to do with your stock; what to buy at one auction house and sell at another; where each profession's path to 300 stands; the next event |
 | **Market** | any item, searched by name or ID (or clicked in another tab): lowest price, market value, sales a day, a week of prices as a chart, the 24-hour and 7-day change, and what your plan, bargains and stock say about it; the market's move today (rising, falling, flat) and its most traded items |
 | **Production** | the planned crafts still to make, with their profit; the shopping list, with what is already bought; a button per profession of the plan that opens its window |
 | **Sell** | what your bags can post, at the app's price and never below its floor; undercut auctions |
@@ -370,7 +370,13 @@ AzerothCapitalAppData = {
   -- k: the number of the app's advice each line is; the addon writes it
   -- beside what it does from the line (purchase, craft, post).
   chars    = { [guid] = { shopping, posts, crafts, …,                -- lists by character
-               carry = { { i, n, max, sell, at = house to buy at, to = house to sell at, p = profit, d = days, name }, … } } },
+               carry = { { i, n, max, sell, at = house to buy at, to = house to sell at, p = profit, d = days, name }, … },
+               -- today's plan (crafts, bargains, trades, sales from stock) as one
+               -- number, copper: the median and band P10-P90 only when the app has
+               -- measured its ranges on this house (ev = "market"); otherwise the
+               -- mean alone, shown as having no range (ev = "first_estimate",
+               -- "cannot_estimate" or "not_measured"); lines = 0: nothing to do
+               today = { mean, ev, n = cases behind the band, lines, p10, p50, p90, loss = tenths it loses } } },
 }
 ```
 

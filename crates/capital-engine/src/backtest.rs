@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use capital_core::backtest::decisions::{self, DailyHouse, DecisionKind, DecisionReport, DecisionSpec};
+use capital_core::backtest::decisions::{self, AllocationReport, AllocationSpec, DailyHouse, DecisionKind, DecisionReport, DecisionSpec};
 use capital_core::backtest::{walk_forward, BacktestReport, BacktestSpec};
 use capital_core::market::{House, MarketKey};
 use capital_core::{ItemId, Timestamp, DAY};
@@ -64,11 +64,27 @@ impl Engine {
     }
 }
 
+impl Engine {
+    /// The allocation test over the last `days` days of history before
+    /// `until`: the plan of the crafts at `market`'s house made again day
+    /// by day in each variant of the spec (the rule in use, the liquidity
+    /// rule, the risk profiles). Reads only.
+    pub fn backtest_allocation(&self, market: &MarketKey, spec: &AllocationSpec, days: u32, until: Timestamp) -> Result<AllocationReport> {
+        let since = until - i64::from(days.max(1)) * DAY;
+        let db = self.db();
+        let items = db.items()?;
+        let house = daily_house(&db, market, since, until)?;
+        let recipes = crate::analysis::merged_recipes(&db)?;
+        drop(db);
+        Ok(decisions::allocation(&house, &items, &recipes, spec))
+    }
+}
+
 /// A house's history a day at a time: each day's median market value and
 /// its last count of units on sale, complete days only (the day the data
 /// ends in is still going on: never a target). Sales a day and auctions
 /// from the latest snapshot.
-fn daily_house(db: &capital_store::Store, market: &MarketKey, since: Timestamp, until: Timestamp) -> Result<DailyHouse> {
+pub(crate) fn daily_house(db: &capital_store::Store, market: &MarketKey, since: Timestamp, until: Timestamp) -> Result<DailyHouse> {
     let rows = db.history_rows(market, since)?;
     let mut per_item: BTreeMap<ItemId, BTreeMap<i64, (Vec<i64>, u64)>> = BTreeMap::new();
     let mut all_days: std::collections::BTreeSet<i64> = std::collections::BTreeSet::new();

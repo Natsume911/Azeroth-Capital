@@ -92,6 +92,13 @@ pub struct StockAdvice {
     pub sell_hours: Option<f64>,
     #[serde(default)]
     pub speed: Option<String>,
+    /// A sale at auction: what it brings, as a range ("about 3g (2 to
+    /// 4)"; a point and "first estimate" without the house's bands), and
+    /// the chance that waiting three days would fetch more, in tenths.
+    #[serde(default)]
+    pub outcome: Option<capital_core::outcome::Outcome>,
+    #[serde(default)]
+    pub wait_tenths: Option<u8>,
 }
 
 impl Engine {
@@ -265,9 +272,22 @@ impl Engine {
                 duration: None,
                 sell_hours: None,
                 speed: None,
+                outcome: None,
+                wait_tenths: None,
             });
         }
+        // What each sale brings, as a range, and whether waiting pays.
+        let bands = self.bands(market)?;
+        let none = capital_core::calibration::PriceBands::default();
+        let price = bands.price_ok().unwrap_or(&none);
+        let draws = capital_core::outcome::Draws::new(capital_core::outcome::SCENARIOS, 0x570C, price.rho);
         for (item, quantity, margin) in sales {
+            let (outcome, _) = capital_core::outcome::sale_outcome(&book, price, item, quantity, &draws);
+            let wait = capital_core::outcome::wait_odds(&book, price, item, &draws).map(capital_core::outcome::tenths);
+            if let Some(line) = out.iter_mut().find(|l| l.item_id == item) {
+                line.outcome = Some(outcome);
+                line.wait_tenths = wait;
+            }
             let Some(a) = self.sell_advice(market, &book, item, quantity, 0.0, margin, now)? else { continue };
             if let Some(line) = out.iter_mut().find(|l| l.item_id == item) {
                 line.duration = Some(a.duration_hours);

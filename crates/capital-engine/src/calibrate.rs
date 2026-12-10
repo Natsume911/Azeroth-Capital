@@ -1,0 +1,172 @@
+//! The tables the ranges are drawn from, measured on each house's own
+//! stored prices ([`capital_core::calibration`]) and kept in the store's
+//! `calibration` table with their date and cases: once a day after a new
+//! snapshot, and on demand (`capital calibrate`).
+//!
+//! Each table is measured before it is used: the price bands out of
+//! sample (the first half of the days against the second), the profit
+//! bands day by day on the plan's own picks. A table that fails its test
+//! on the house is kept, with its figures, but gives no range: the pages
+//! say "first estimate" and show no band. The persistence of the margins
+//! (the recipes to buy) needs its cases at every horizon.
+
+use serde::{Deserialize, Serialize};
+
+use capital_core::backtest::decisions::{craft_picks, price_errors};
+use capital_core::calibration::{CalRow, MarginPersistence, PickBands, PriceBands};
+use capital_core::market::MarketKey;
+use capital_core::{Timestamp, DAY};
+
+use crate::{Engine, Result};
+
+/// Days of a house's history the tables are measured on.
+pub const CALIBRATION_DAYS: i64 = 30;
+/// Days of history a house needs before it is measured: a week for the
+/// usual price, another for the errors.
+pub const MIN_DAYS: usize = 14;
+/// The tables are measured again at most this often.
+const EVERY: i64 = 20 * 3_600;
+const STAMP: &str = "bands.at";
+/// Gold a day the plans of the profit bands are made with (their picks
+/// pooled).
+const BUDGETS: [i64; 2] = [300 * 10_000, 5_000 * 10_000];
+
+/// The tables of a house, as last measured.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Bands {
+    pub price: Option<PriceBands>,
+    pub picks: Option<PickBands>,
+    pub persistence: Option<MarginPersistence>,
+    pub at: Option<Timestamp>,
+}
+
+impl Bands {
+    /// The price bands when they passed their test.
+    pub fn price_ok(&self) -> Option<&PriceBands> {
+        self.price.as_ref().filter(|p| p.ships)
+    }
+
+    /// The profit bands when they passed theirs.
+    pub fn picks_ok(&self) -> Option<&PickBands> {
+        self.picks.as_ref().filter(|p| p.ships)
+    }
+
+    /// The persistence of the margins, when it has its cases.
+    pub fn persistence_ok(&self) -> Option<&MarginPersistence> {
+        self.persistence.as_ref().filter(|p| p.ready())
+    }
+}
+
+/// What a measurement of the tables found.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CalibrationReport {
+    pub market: String,
+    pub at: Timestamp,
+    /// Days of history measured on, and the first and last.
+    pub days: usize,
+    pub first_day: Option<Timestamp>,
+    pub last_day: Option<Timestamp>,
+    pub price: PriceBands,
+    /// The profit bands in each reading (`market`, `asked`), and which one
+    /// ships (none when neither passed).
+    pub picks_market: PickBands,
+    pub picks_asked: PickBands,
+    pub picks_reading: Option<String>,
+    pub persistence: MarginPersistence,
+}
+
+pub(crate) fn prefix(market: &MarketKey, table: &str) -> String {
+    format!("band:{}:{table}:", market.id())
+}
+
+fn as_tuples(rows: Vec<CalRow>) -> Vec<(String, f64, i64)> {
+    rows.into_iter().map(|r| (r.key, r.value, r.cases)).collect()
+}
+
+fn as_rows(rows: Vec<(String, f64, i64)>) -> Vec<CalRow> {
+    rows.into_iter().map(|(key, value, cases)| CalRow { key, value, cases }).collect()
+}
+
+impl Engine {
+    /// Measures the tables of a house on its last 30 days of history and
+    /// keeps them. Too little history: nothing is kept, the report says so
+    /// (its `days`).
+    pub fn calibrate(&self, market: &MarketKey, now: Timestamp) -> Result<CalibrationReport> {
+        let since = now - CALIBRATION_DAYS * DAY;
+        let db = self.db();
+        let house = crate::backtest::daily_house(&db, market, since, now + 1)?;
+        let items = db.items()?;
+        let recipes = crate::analysis::merged_recipes(&db)?;
+        drop(db);
+        let mut report = CalibrationReport {
+            market: market.id(),
+            at: now,
+            days: house.days.len(),
+            first_day: house.days.first().map(|d| d * DAY),
+            last_day: house.days.last().map(|d| d * DAY),
+            ..Default::default()
+        };
+        if house.days.len() < MIN_DAYS {
+            return Ok(report);
+        }
+        let errors = price_errors(&house, 6);
+        report.price = PriceBands::test_split(&errors);
+        let (picks, pairs) = craft_picks(&house, &items, &recipes, &BUDGETS, 6);
+        report.picks_market = PickBands::measure(&picks, false);
+        report.picks_asked = PickBands::measure(&picks, true);
+        report.persistence = MarginPersistence::fit(&pairs);
+        // The market reading first (the plan's past picks at the price of
+        // the day after); never more than asked when only that one passed.
+        let shipped = if report.picks_market.ships {
+            report.picks_reading = Some("market".into());
+            report.picks_market.clone()
+        } else if report.picks_asked.ships {
+            report.picks_reading = Some("asked".into());
+            report.picks_asked.clone()
+        } else {
+            report.picks_market.clone()
+        };
+        let mut rows = report.price.to_rows(&prefix(market, "price"));
+        rows.extend(shipped.to_rows(&prefix(market, "pick")));
+        rows.extend(report.persistence.to_rows(&prefix(market, "persist")));
+        let mut db = self.db();
+        db.put_calibrations(&as_tuples(rows), now, Some("ranges measured on the house's stored prices"))?;
+        db.set_setting(&format!("{STAMP}:{}", market.id()), &now.to_string())?;
+        Ok(report)
+    }
+
+    /// Measures the tables again when the last time is a day old (after a
+    /// new snapshot). Best effort: false when nothing was measured.
+    pub(crate) fn calibrate_if_due(&self, market: &MarketKey, now: Timestamp) -> Result<bool> {
+        let key = format!("{STAMP}:{}", market.id());
+        let last = self.db().setting(&key)?.and_then(|v| v.parse::<i64>().ok());
+        if last.is_some_and(|at| now - at < EVERY && at <= now) {
+            return Ok(false);
+        }
+        // Not enough days yet: look again in a day, without measuring.
+        let days = self.db().history_span(market)?.map_or(0, |(first, last, _)| ((last - first) / DAY) as usize + 1);
+        if days < MIN_DAYS {
+            self.db().set_setting(&key, &now.to_string())?;
+            return Ok(false);
+        }
+        self.calibrate(market, now)?;
+        Ok(true)
+    }
+
+    /// The tables of a house as last measured (none: never measured).
+    pub fn bands(&self, market: &MarketKey) -> Result<Bands> {
+        let db = self.db();
+        let mut out = Bands::default();
+        if let Some((at, rows)) = db.calibration_run(&prefix(market, "price"))? {
+            out.price = PriceBands::from_rows(&as_rows(rows), &prefix(market, "price"));
+            out.at = Some(at);
+        }
+        if let Some((_, rows)) = db.calibration_run(&prefix(market, "pick"))? {
+            out.picks = PickBands::from_rows(&as_rows(rows), &prefix(market, "pick"));
+        }
+        if let Some((_, rows)) = db.calibration_run(&prefix(market, "persist"))? {
+            out.persistence = MarginPersistence::from_rows(&as_rows(rows), &prefix(market, "persist"));
+        }
+        Ok(out)
+    }
+}

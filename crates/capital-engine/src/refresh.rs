@@ -302,6 +302,9 @@ impl Engine {
             // A new hour of prices: the hours at the front and the
             // undercuts of the house (at most every six hours).
             self.update_front_stats(market, now)?;
+            // Once a day, the tables of the ranges measured again on the
+            // house's history (best effort: the prices are in either way).
+            let _ = self.calibrate_if_due(market, now);
             let mut learned = learned;
             if let Some(token) = token {
                 learned += self.resolve_item_names(market, &token, now).unwrap_or(0);

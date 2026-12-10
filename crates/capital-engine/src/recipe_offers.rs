@@ -86,7 +86,18 @@ pub struct RecipeOffer {
     /// `unknown` (a price missing), `known`.
     pub verdict: String,
     pub reason: String,
+    /// With the house's persistence of the margins (profits fade): the
+    /// chance, in tenths, that it pays for itself within 30 days ("7 times
+    /// in 10"), and the median day among the paths that do ("usually in 9
+    /// days"). `None`: not enough history ("first estimate").
+    #[serde(default)]
+    pub payback_tenths: Option<u8>,
+    #[serde(default)]
+    pub payback_days_p50: Option<f64>,
 }
+
+/// The days a recipe's payback is looked at.
+pub const PAYBACK_HORIZON: u32 = 30;
 
 fn tr(settings: &Settings, it: &str, en: &str) -> String {
     if settings.language == "it" { it.to_string() } else { en.to_string() }
@@ -102,6 +113,8 @@ impl Engine {
         let characters: Vec<_> = db.characters()?.into_iter().filter(|c| c.trades_in(market)).collect();
         let recipes = crate::analysis::merged_recipes(&db)?;
         drop(db);
+        let bands = self.bands(market)?;
+        let persistence = bands.persistence_ok().cloned();
         let money = |c: i64| capital_core::money::format_money(c);
         let mut out = Vec::new();
         for r in &recipes {
@@ -142,6 +155,21 @@ impl Engine {
                     };
                     (level, reason)
                 };
+                // When it pays for itself, profits fading as they did here.
+                let demand = sold.unwrap_or(0.0) * settings.market_share.clamp(0.0, 1.0);
+                let per_day = if cooldown { r.cooldown_secs.map_or(0.0, |cd| 86_400.0 / f64::from(cd.max(1))).min(1.0).min(demand) } else { demand };
+                let odds = match (&persistence, profit) {
+                    (Some(m), Some(p)) => capital_core::calibration::payback_odds(price, p, per_day, PAYBACK_HORIZON, m, 400),
+                    _ => None,
+                };
+                let reason = match (odds, verdict) {
+                    (Some((share, days)), "good" | "slow" | "bad") if profit.is_some_and(|p| p > 0) => {
+                        let n = capital_core::outcome::tenths(share);
+                        let usual = days.map(|d| tr(&settings, &format!(" (di solito in {:.0} giorni)", d.ceil()), &format!(" (usually in {:.0} days)", d.ceil()))).unwrap_or_default();
+                        format!("{reason} {}{usual}.", tr(&settings, &format!("Si ripaga entro 30 giorni in {n} casi su 10"), &format!("Pays for itself within 30 days {n} times in 10")))
+                    }
+                    _ => reason,
+                };
                 let item = book.item(item_id);
                 out.push(RecipeOffer {
                     item_id,
@@ -165,6 +193,8 @@ impl Engine {
                     days_to_pay_back: days,
                     verdict: verdict.to_string(),
                     reason,
+                    payback_tenths: odds.map(|o| capital_core::outcome::tenths(o.0)),
+                    payback_days_p50: odds.and_then(|o| o.1),
                 });
             }
         }

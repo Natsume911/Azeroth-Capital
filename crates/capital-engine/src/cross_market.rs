@@ -127,6 +127,10 @@ pub struct OpportunityView {
     pub route: String,
     /// The sum in sentences, and what to mind.
     pub lines: Vec<String>,
+    /// The trade's range, from the destination's price bands; "not
+    /// measured" where its sales are a scaled estimate.
+    #[serde(default)]
+    pub outcome: Option<capital_core::outcome::Outcome>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -468,6 +472,39 @@ fn opportunity_view(settings: &Settings, o: &Opportunity) -> OpportunityView {
         reasons: o.reasons.iter().map(|r| ReasonView { factor: r.factor.clone(), value: r.value, points: r.points }).collect(),
         route,
         lines,
+        outcome: None,
+    }
+}
+
+/// The range of each trade, from the bands of the house it sells at.
+struct TradeRanges {
+    bands: std::collections::HashMap<House, crate::calibrate::Bands>,
+    draws: capital_core::outcome::Draws,
+}
+
+impl TradeRanges {
+    fn new(engine: &Engine, market: &MarketKey) -> Result<TradeRanges> {
+        let mut bands = std::collections::HashMap::new();
+        for h in House::ALL {
+            bands.insert(h, engine.bands(&market.with_house(h))?);
+        }
+        let rho = bands.get(&market.house).and_then(|b| b.price_ok()).map_or(0.0, |p| p.rho);
+        Ok(TradeRanges { bands, draws: capital_core::outcome::Draws::new(capital_core::outcome::SCENARIOS, 0x7_7ADE, rho) })
+    }
+
+    fn of(&self, data: &[HouseData], o: &Opportunity) -> (capital_core::outcome::Outcome, Option<capital_core::outcome::Sample>) {
+        let none = capital_core::calibration::PriceBands::default();
+        let bands = self.bands.get(&o.sell).and_then(|b| b.price_ok()).unwrap_or(&none);
+        match data.iter().find(|d| d.house == o.sell) {
+            Some(d) => capital_core::outcome::carry_outcome(&d.book, bands, o, &self.draws),
+            None => (capital_core::outcome::Outcome::point(o.net_profit, capital_core::outcome::Evidence::FirstEstimate), None),
+        }
+    }
+
+    fn view(&self, settings: &Settings, data: &[HouseData], o: &Opportunity) -> OpportunityView {
+        let mut v = opportunity_view(settings, o);
+        v.outcome = Some(self.of(data, o).0);
+        v
     }
 }
 
@@ -639,6 +676,31 @@ fn house_item_view(settings: &Settings, trader: &Trader, data: &[HouseData], ite
 }
 
 impl Engine {
+    /// The trades between houses the character's gold would make now (the
+    /// plan of the cross-market page, bargains within one house left to
+    /// [`Engine::trading`]), each with its range and its sample.
+    pub(crate) fn carries_for(&self, market: &MarketKey, character_id: Option<&str>, now: Timestamp) -> Result<Vec<(Opportunity, capital_core::outcome::Outcome, Option<capital_core::outcome::Sample>)>> {
+        let settings = self.settings()?;
+        let character = self.planning_character(market, character_id)?;
+        let all = self.db().characters()?;
+        let trader = trader_of(character.as_ref(), &all, market);
+        let (data, _) = load(self, &settings, market, now)?;
+        let params = params_of(&settings);
+        let markets = Markets::new(&data, &params);
+        let mut found = markets.opportunities(&trader);
+        rank(&mut found, params.min_profit);
+        let ranges = TradeRanges::new(self, market)?;
+        Ok(markets
+            .allocate(&trader, &found)
+            .into_iter()
+            .filter(|o| o.buy != o.sell)
+            .map(|o| {
+                let (outcome, sample) = ranges.of(&data, &o);
+                (o, outcome, sample)
+            })
+            .collect())
+    }
+
     /// The houses of `market`'s region and ruleset compared for a character
     /// (the one asked for, or the market's own), and the trades between them.
     pub fn cross_market(&self, market: &MarketKey, character_id: Option<&str>, now: Timestamp) -> Result<CrossMarketView> {
@@ -708,9 +770,10 @@ impl Engine {
             found.extend(bargains.flips.iter().filter_map(|f| markets.flip(flip_house, f)));
             rank(&mut found, params.min_profit);
         }
-        let plan: Vec<OpportunityView> = markets.allocate(&trader, &found).iter().map(|o| opportunity_view(&settings, o)).collect();
+        let ranges = TradeRanges::new(self, market)?;
+        let plan: Vec<OpportunityView> = markets.allocate(&trader, &found).iter().map(|o| ranges.view(&settings, &data, o)).collect();
         let executable = found.iter().filter(|o| o.access == Access::Direct).count();
-        let opportunities: Vec<OpportunityView> = found.iter().take(MAX_OPPORTUNITIES).map(|o| opportunity_view(&settings, o)).collect();
+        let opportunities: Vec<OpportunityView> = found.iter().take(MAX_OPPORTUNITIES).map(|o| ranges.view(&settings, &data, o)).collect();
 
         let best = match plan.first() {
             Some(o) => format!(

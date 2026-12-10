@@ -15,7 +15,7 @@ use capital_core::crafting::{evaluate_all, CraftEvaluation};
 use capital_core::forecast::{forecast, ForecastSpec};
 use capital_core::ledger::{pnl, EntryKind, LedgerEntry, PnlReport};
 use capital_core::market::MarketKey;
-use capital_core::planner::{plan, PlannerParams, ProductionPlan};
+use capital_core::planner::{plan_with, PlanContext, PlannerParams, ProductionPlan};
 use capital_core::portfolio::{value_characters, PortfolioSummary, ValuationParams};
 use capital_core::pricing::PriceBook;
 use capital_core::recipe::Recipe;
@@ -31,6 +31,23 @@ use crate::{Engine, EngineError, Result};
 
 /// Window used for reference prices ("normal" price of an item).
 const REFERENCE_WINDOW: i64 = 14 * DAY;
+/// How many crafts of a recipe the plan makes. The liquidity rule (each
+/// unit at its chance of selling within the listings made) replaces the
+/// share of the sales only once it passes the allocation test on two
+/// houses in both readings (`capital backtest --allocation`); see the
+/// changelog for the figures.
+pub const QUANTITY_RULE: capital_core::planner::QuantityRule = capital_core::planner::QuantityRule::Share;
+/// Whether the prudent and balanced profiles change the plan. They do once
+/// the prudent plan is shown, on the decision test, to lose less on the
+/// worst fifth of the days than the bold one; until then the choice is
+/// kept and the plan weighs the mean (`capital backtest --allocation`).
+pub const RISK_PROFILES_IN_USE: bool = false;
+
+/// The risk profile the plan applies: the one chosen when the profiles are
+/// in use, else the mean.
+pub(crate) fn applied_risk(settings: &Settings) -> capital_core::allocate::Risk {
+    if RISK_PROFILES_IN_USE { settings.risk().0 } else { capital_core::allocate::Risk::Bold }
+}
 /// Days with a price an item needs in that window to have a reference.
 const REFERENCE_MIN_DAYS: usize = 5;
 
@@ -345,6 +362,17 @@ pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String>
             list(&p.crumbs)
         ));
     }
+    if !p.slow.is_empty() {
+        let n = p.slow.len();
+        notes.push(format!(
+            "{}: {}.",
+            match n {
+                1 => tr(settings, "1 ricetta esclusa perché non si vende nei giri che fai: resterebbe in banca", "1 recipe left out: it does not sell within the listings you make, it would stay in the bank"),
+                _ => tr(settings, &format!("{n} ricette escluse perché non si vendono nei giri che fai: resterebbero in banca"), &format!("{n} recipes left out: they do not sell within the listings you make, they would stay in the bank")),
+            },
+            list(&p.slow)
+        ));
+    }
     if p.crafts.is_empty() && notes.is_empty() {
         notes.push(tr(settings, "Nessuna ricetta nota e redditizia rientra nel budget con i prezzi attuali.", "No profitable, known recipe fits the budget with the current prices."));
     }
@@ -434,6 +462,17 @@ impl Engine {
         let waiting: HashSet<u32> = character.map(|c| c.cooldowns.iter().filter(|(_, ready)| **ready > now).map(|(id, _)| *id).collect()).unwrap_or_default();
         let evaluations: Vec<CraftEvaluation> = evaluations.into_iter().filter(|e| !waiting.contains(&e.spell_id)).collect();
         let stock = character.map(stock_of).unwrap_or_default();
+        drop(db);
+        let bands = self.bands(market)?;
+        let risk = applied_risk(&settings);
+        // The liquidity cards of the products the plan may make.
+        let mut curves = HashMap::new();
+        if QUANTITY_RULE == capital_core::planner::QuantityRule::Liquidity {
+            for e in evaluations.iter().filter(|e| e.complete && e.profit > 0) {
+                curves.entry(e.product_id).or_insert(self.front_curve(market, e.product_id)?);
+            }
+        }
+        let ctx = PlanContext { quantity: QUANTITY_RULE, within_share: true, curves, bands: bands.picks_ok(), risk, seed: book.taken_at as u64 };
         let params = PlannerParams {
             budget: budget.unwrap_or_else(|| character.map(|c| c.money).unwrap_or(0)).max(0),
             reserve: settings.planner_reserve,
@@ -444,7 +483,7 @@ impl Engine {
             own_supply: character.map(|c| c.stock(&[Location::Bags, Location::Bank, Location::Mail, Location::Auctions])).unwrap_or_default(),
             ..Default::default()
         };
-        let mut p = plan(&book, &recipes, &evaluations, &stock, &params);
+        let mut p = plan_with(&book, &recipes, &evaluations, &stock, &params, &ctx);
         p.notes = plan_notes(&settings, &p);
         Ok(p)
     }
@@ -470,6 +509,16 @@ impl Engine {
         };
         let mut flips = find_flips(&book, &refs, &params);
         flips.truncate(200);
+        // Each bargain's range, from the house's price bands.
+        drop(db);
+        let bands = self.bands(market)?;
+        let none = capital_core::calibration::PriceBands::default();
+        let price = bands.price_ok().unwrap_or(&none);
+        let draws = capital_core::outcome::Draws::new(capital_core::outcome::SCENARIOS, 0xF1_1F, price.rho);
+        for f in flips.iter_mut() {
+            f.outcome = Some(capital_core::outcome::flip_outcome(&book, price, f, &draws).0);
+        }
+        let db = self.db();
 
         // Vendor resale: instant profit, no auction cut, no risk.
         let vendor_flips = capital_core::merchant::vendor_flips(&book, |id| book.item(id).and_then(|i| i.vendor_sell), 100);

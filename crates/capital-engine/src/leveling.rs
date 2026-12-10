@@ -228,6 +228,51 @@ pub struct LevelingView {
     pub notes: Vec<String>,
     pub market: String,
     pub priced_at: i64,
+    /// What the path costs net, as a range: the crafts each stretch may
+    /// need (19 times in 20 is planned), and what the products sold at
+    /// auction may fetch ("about 85g (70 to 110)"); a point and "first
+    /// estimate" without the house's price bands.
+    pub cost_outcome: Option<capital_core::outcome::Outcome>,
+}
+
+/// The net cost of a path as a range ([`LevelingView::cost_outcome`]):
+/// each stretch's crafts drawn around the expected number (the 19 in 20
+/// planned is its 95th percentile), its materials and products in
+/// proportion; the products sold at auction drawn from their class's band
+/// three days on. A positive figure is a cost.
+pub fn path_outcome(v: &LevelingView, book: &capital_core::pricing::PriceBook, bands: Option<&capital_core::calibration::PriceBands>, draws: &capital_core::outcome::Draws) -> capital_core::outcome::Outcome {
+    use capital_core::outcome::{item_class, key, Evidence, Outcome, Sample};
+    let point = Outcome::point(v.net, Evidence::FirstEstimate);
+    let Some(bands) = bands else { return point };
+    let fixed = (v.cost_recipes + v.rank_costs) as f64;
+    let mut s = Sample::constant(draws.scenarios, fixed);
+    let mut cases = u32::MAX;
+    for (i, st) in v.steps.iter().enumerate().filter(|(_, st)| st.kind == "craft" && st.crafts > 0) {
+        let sold = st.to_auction + st.to_vendor;
+        let auction_share = if sold > 0 { st.to_auction as f64 / sold as f64 } else { 0.0 };
+        let at_auction = st.recovered as f64 * auction_share;
+        let at_vendor = st.recovered as f64 - at_auction;
+        let band = if at_auction > 0.0 {
+            let c = item_class(book, st.product_id);
+            match bands.band(3.0, c.0, c.1) {
+                Ok((q, n)) => {
+                    cases = cases.min(n);
+                    Some(q)
+                }
+                Err(e) => return Outcome { evidence: e, ..point },
+            }
+        } else {
+            None
+        };
+        let sd = (st.crafts_95 as f64 - st.expected).max(0.0) / 1.645;
+        for (k, x) in s.0.iter_mut().enumerate() {
+            let need = (st.expected + sd * draws.z(k, key(i as u32, 7))).max(0.0);
+            let ratio = need / st.crafts as f64;
+            let resale = at_vendor + band.map_or(at_auction, |q| at_auction * q.at_z(draws.z(k, key(st.product_id, 6))).exp());
+            *x += ratio * (st.cost as f64 - resale);
+        }
+    }
+    s.outcome(Evidence::Market, if cases == u32::MAX { bands.cases } else { cases })
 }
 
 /// Who the path is for.
@@ -717,6 +762,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
         notes,
         market: market.id(),
         priced_at: book.taken_at,
+        cost_outcome: None,
     }
 }
 
@@ -782,7 +828,13 @@ impl Engine {
             (None, Some(c)) => c.trainer_reach.get(slug).copied(),
             _ => None,
         };
-        Ok(Some(build(&settings, &book, market, &recipes, &trainer, reach, slug, &who)))
+        drop(db);
+        let mut view = build(&settings, &book, market, &recipes, &trainer, reach, slug, &who);
+        let bands = self.bands(market)?;
+        let price = bands.price_ok();
+        let draws = capital_core::outcome::Draws::new(capital_core::outcome::SCENARIOS, 0x300, price.map_or(0.0, |p| p.rho));
+        view.cost_outcome = Some(path_outcome(&view, &book, price, &draws));
+        Ok(Some(view))
     }
 
     /// The paths of every profession with recipes the character has and has

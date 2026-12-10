@@ -50,5 +50,13 @@ for i, c in ipairs(Parity.duration) do
 end
 check(#Parity.duration >= 8, "duration cases")
 
+for i, c in ipairs(Parity.headline) do
+	for _, lang in ipairs({ "it", "en" }) do
+		local got = ns.Terminal.Headline(c, lang)
+		check(got == c[lang], string.format("headline %d (%s): %q, not %q", i, lang, got, c[lang]))
+	end
+end
+check(#Parity.headline >= 4, "headline cases")
+
 io.write(string.format("parity tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

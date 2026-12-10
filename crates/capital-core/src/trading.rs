@@ -82,6 +82,10 @@ pub struct FlipOpportunity {
     pub roi: f64,
     pub discount: f64,
     pub sold_per_day: f64,
+    /// The bargain's range, from the house's price bands (set by the
+    /// engine; `None` until then).
+    #[serde(default)]
+    pub outcome: Option<crate::outcome::Outcome>,
 }
 
 /// Items whose current minimum is well below their reference price.
@@ -166,6 +170,7 @@ pub fn find_flips(
             roi: if total_cost > 0 { total_profit as f64 / total_cost as f64 } else { 0.0 },
             discount,
             sold_per_day: sold,
+            outcome: None,
         });
     }
     out.sort_by(|a, b| b.total_profit.cmp(&a.total_profit).then(a.item_id.cmp(&b.item_id)));

@@ -113,14 +113,14 @@ impl DailyHouse {
         DailyHouse { house, days, prices: HashMap::new(), sold_per_day: HashMap::new(), auctions: HashMap::new() }
     }
 
-    fn price(&self, item: ItemId, t: usize) -> Option<(Copper, u64)> {
+    pub fn price(&self, item: ItemId, t: usize) -> Option<(Copper, u64)> {
         self.prices.get(&item).and_then(|v| v.get(t).copied().flatten()).filter(|(p, _)| *p > 0)
     }
 
     /// The usual price at day `t`, as the store works it out after that
     /// day's price: the median over the last seven days (`t` included) of
     /// the items priced on three of them at least.
-    fn usual(&self, t: usize) -> HashMap<ItemId, Copper> {
+    pub fn usual(&self, t: usize) -> HashMap<ItemId, Copper> {
         let from = t.saturating_sub(6);
         let mut out = HashMap::new();
         for (item, v) in &self.prices {
@@ -137,7 +137,7 @@ impl DailyHouse {
     /// The book of day `t`: each item at its market value (the price of a
     /// typical hour), the units on sale, the sales a day; the usual price
     /// of the week before.
-    fn book(&self, t: usize, items: &[ItemInfo]) -> PriceBook {
+    pub fn book(&self, t: usize, items: &[ItemInfo]) -> PriceBook {
         let quotes = self
             .prices
             .keys()
@@ -384,10 +384,7 @@ pub fn craft(house: &DailyHouse, items: &[ItemInfo], recipes: &[Recipe], spec: &
     // Days a recipe on a cooldown waits after it was crafted (a transmute
     // a day or two, Mooncloth four): the plan of the days between does not
     // have it. By rule and budget, the day it is ready again.
-    let cooldown_days: HashMap<u32, usize> = recipes
-        .iter()
-        .filter_map(|r| Some((r.spell_id, (i64::from(r.cooldown_secs.filter(|c| *c > 0)?) + DAY - 1).div_euclid(DAY).max(1) as usize)))
-        .collect();
+    let cooldown_days = cooldown_days(recipes);
     let mut ready: HashMap<(usize, Copper, u32), usize> = HashMap::new();
     for t in spec.warmup_days..n.saturating_sub(1) {
         let base = house.book(t, items);
@@ -486,6 +483,356 @@ pub fn carry(houses: &[DailyHouse], items: &[ItemInfo], spec: &DecisionSpec) -> 
         }
     }
     report(DecisionKind::Carry, &days, spec, &days_used, &plans, &labels)
+}
+
+// ------------------------------------------------- the tables of the ranges
+
+/// Every price error of a house's history, for the price bands
+/// ([`crate::calibration::PriceBands`]): on each decision day (a week of
+/// prices before it), each item with a usual price or not, `ln(market
+/// value h days later / expected sale price)` at 1 and 3 days.
+pub fn price_errors(house: &DailyHouse, warmup: usize) -> Vec<crate::calibration::PriceError> {
+    use crate::calibration::{rel_class, tier, PriceError, BAND_HORIZONS, DEAR};
+    let n = house.days.len();
+    let mut out = Vec::new();
+    for t in warmup..n {
+        let usual = house.usual(t);
+        for item in house.prices.keys() {
+            let Some((today, _)) = house.price(*item, t) else { continue };
+            let u = usual.get(item).copied();
+            let class = (tier(house.sold_per_day.get(item).copied()), rel_class(today, u));
+            for h in BAND_HORIZONS {
+                let Some((actual, _)) = house.price(*item, t + h as usize) else { continue };
+                let sale = crate::pricing::expected_sale(today, u, f64::from(h)).max(1);
+                out.push(PriceError { t, h, tier: class.0, rel: class.1, dear: u.is_some_and(|u| today as f64 >= u as f64 * DEAR), r: (actual as f64 / sale as f64).ln() });
+            }
+        }
+    }
+    out
+}
+
+/// The plan of the crafts made again day by day under the rule in use
+/// (today's price held to the usual ceiling, the share of the sales):
+/// every batch it picked, scored on the day after (the profit bands,
+/// [`crate::calibration::PickBands`]); and what each recipe that paid on
+/// a day still paid days later (the persistence of the margins).
+pub fn craft_picks(house: &DailyHouse, items: &[ItemInfo], recipes: &[Recipe], budgets: &[Copper], warmup: usize) -> (Vec<crate::calibration::Pick>, Vec<crate::calibration::PersistPair>) {
+    use crate::calibration::{Pick, PersistPair, PERSIST_DAYS};
+    let n = house.days.len();
+    let no_stock = BTreeMap::new();
+    let cooldown_days = cooldown_days(recipes);
+    let mut ready: HashMap<(Copper, u32), usize> = HashMap::new();
+    let mut picks = Vec::new();
+    let mut profits: Vec<HashMap<u32, Copper>> = Vec::with_capacity(n);
+    for t in 0..n {
+        if t < warmup {
+            profits.push(HashMap::new());
+            continue;
+        }
+        let book = house.book(t, items).with_rules(SaleRule::TodayHeld, SaleRule::ExpectedSale);
+        let evals = evaluate_all(&book, recipes, &HashSet::new(), &CraftingParams::default());
+        profits.push(evals.iter().filter(|e| e.complete && e.sold_per_day.is_some_and(|s| s > 0.0)).map(|e| (e.spell_id, e.profit)).collect());
+        if t + 1 >= n {
+            continue;
+        }
+        let by_spell: HashMap<u32, &crate::crafting::CraftEvaluation> = evals.iter().map(|e| (e.spell_id, e)).collect();
+        for &budget in budgets {
+            let open: Vec<crate::crafting::CraftEvaluation> = evals.iter().filter(|e| !ready.get(&(budget, e.spell_id)).is_some_and(|d| *d > t)).cloned().collect();
+            let p = plan(&book, recipes, &open, &no_stock, &PlannerParams { budget, known_only: false, ..PlannerParams::default() });
+            for c in &p.crafts {
+                if let Some(days) = cooldown_days.get(&c.spell_id) {
+                    ready.insert((budget, c.spell_id), t + days);
+                }
+                picks.push(Pick {
+                    day: t,
+                    budget,
+                    product: c.product_id,
+                    counted: book.list_price(c.product_id).unwrap_or(0),
+                    units: c.units,
+                    cost: c.cash,
+                    deposits: by_spell.get(&c.spell_id).map_or(0, |e| e.expected_deposit_loss) * Copper::from(c.crafts),
+                    expected: c.expected_profit,
+                    next: house.price(c.product_id, t + 1).map(|(p, _)| p),
+                    cut_bps: book.fees.cut_bps,
+                });
+            }
+        }
+    }
+    let mut pairs = Vec::new();
+    for t in 0..n {
+        for (spell, p0) in profits[t].iter().filter(|(_, p)| **p > 0) {
+            for h in PERSIST_DAYS {
+                if let Some(p1) = profits.get(t + h as usize).and_then(|m| m.get(spell)) {
+                    pairs.push(PersistPair { h, ratio: *p1 as f64 / *p0 as f64 });
+                }
+            }
+        }
+    }
+    (picks, pairs)
+}
+
+fn cooldown_days(recipes: &[Recipe]) -> HashMap<u32, usize> {
+    recipes.iter().filter_map(|r| Some((r.spell_id, (i64::from(r.cooldown_secs.filter(|c| *c > 0)?) + DAY - 1).div_euclid(DAY).max(1) as usize))).collect()
+}
+
+// ------------------------------------------------ the allocation, tested
+
+/// A way of making the plan, for the allocation test.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Variant {
+    pub name: String,
+    pub quantity: crate::planner::QuantityRule,
+    pub within_share: bool,
+    pub risk: crate::allocate::Risk,
+    /// Use the profit bands of the picks before each day (the rule in
+    /// use's), once they have their cases.
+    pub bands: bool,
+}
+
+impl Variant {
+    /// The rule in use: the share of the sales, the price falling 10 % at
+    /// its cap, no bands.
+    pub fn in_use() -> Variant {
+        Variant { name: "in use (share of the sales)".into(), quantity: crate::planner::QuantityRule::Share, within_share: true, risk: crate::allocate::Risk::Bold, bands: false }
+    }
+
+    /// The liquidity rule within the share's cap without the bands: each
+    /// unit at its chance of selling, counted at today's price (what the
+    /// quantity rule does on its own).
+    pub fn liquidity_plain() -> Variant {
+        Variant { name: "liquidity, within the share, no bands".into(), quantity: crate::planner::QuantityRule::Liquidity, within_share: true, risk: crate::allocate::Risk::Bold, bands: false }
+    }
+
+    /// The liquidity rule within the share's cap, with the bands.
+    pub fn liquidity(risk: crate::allocate::Risk, within_share: bool) -> Variant {
+        let bound = if within_share { "within the share" } else { "no share cap" };
+        Variant { name: format!("liquidity, {bound}, {}", risk.as_str()), quantity: crate::planner::QuantityRule::Liquidity, within_share, risk, bands: true }
+    }
+}
+
+/// One variant's plans in one reading, one budget.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct VariantResult {
+    pub name: String,
+    pub actions: usize,
+    pub losses: usize,
+    pub expected: Copper,
+    pub realised: Copper,
+    pub spent: Copper,
+    /// Realised gold per day, day by day.
+    pub per_day: Vec<f64>,
+}
+
+impl VariantResult {
+    pub fn loss_share(&self) -> f64 {
+        if self.actions == 0 { 0.0 } else { self.losses as f64 / self.actions as f64 }
+    }
+
+    pub fn per_day_mean(&self) -> f64 {
+        self.per_day.iter().sum::<f64>() / self.per_day.len().max(1) as f64
+    }
+
+    /// The mean of the worst fifth of its days.
+    pub fn worst_fifth(&self) -> f64 {
+        let mut v = self.per_day.clone();
+        v.sort_by(|a, b| a.total_cmp(b));
+        let k = ((v.len() as f64 * 0.2).ceil() as usize).clamp(1, v.len().max(1));
+        v.iter().take(k).sum::<f64>() / k.min(v.len()).max(1) as f64
+    }
+}
+
+/// A variant against another on the same days.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VariantComparison {
+    pub budget: Copper,
+    pub reading: Reading,
+    pub days: usize,
+    pub a: VariantResult,
+    pub b: VariantResult,
+    /// B − A, realised gold a day, and its 95 % interval (days resampled).
+    pub diff_per_day: f64,
+    pub diff_ci: (f64, f64),
+    pub better_days: usize,
+    /// On A's worst fifth of days: B − A, and its 95 % interval.
+    pub worst_days_diff: f64,
+    pub worst_days_ci: (f64, f64),
+}
+
+impl VariantComparison {
+    /// The gate of a new rule: the lower end of the interval above −3 % of
+    /// A's gold, on no larger share of losing actions.
+    pub fn passes(&self) -> bool {
+        let base = self.a.per_day_mean().max(0.0);
+        self.diff_ci.0 >= -TOLERANCE * base && self.b.loss_share() <= self.a.loss_share() + 1e-9
+    }
+
+    pub fn lower_share(&self) -> Option<f64> {
+        let base = self.a.per_day_mean();
+        (base > 0.0).then(|| self.diff_ci.0 / base)
+    }
+
+    /// The gate of the prudent profile (B) against the bold one (A): in
+    /// the worst fifth of the days it loses less (its worst fifth is
+    /// better, and on the bold plan's worst days it does better).
+    pub fn prudent_passes(&self) -> bool {
+        self.b.worst_fifth() > self.a.worst_fifth() && self.worst_days_diff > 0.0
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AllocationReport {
+    pub first_day: Option<Timestamp>,
+    pub last_day: Option<Timestamp>,
+    pub decision_days: usize,
+    /// Days on which the variants with bands had them (200 picks before).
+    pub days_with_bands: usize,
+    pub variants: Vec<Variant>,
+    /// Each variant after the first against the first, per budget and
+    /// reading; then the prudent against the bold.
+    pub comparisons: Vec<(String, VariantComparison)>,
+}
+
+/// What is compared, and on what.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AllocationSpec {
+    pub budgets: Vec<Copper>,
+    pub readings: Vec<Reading>,
+    pub warmup_days: usize,
+    pub resamples: usize,
+    /// The variants: the first is the rule in use; pairs to compare by
+    /// index (b against a).
+    pub variants: Vec<Variant>,
+    pub pairs: Vec<(usize, usize)>,
+}
+
+impl Default for AllocationSpec {
+    fn default() -> Self {
+        use crate::allocate::Risk;
+        AllocationSpec {
+            budgets: vec![300 * 10_000, 5_000 * 10_000],
+            readings: Reading::BOTH.to_vec(),
+            warmup_days: 6,
+            resamples: 2_000,
+            variants: vec![Variant::in_use(), Variant::liquidity(Risk::Bold, true), Variant::liquidity(Risk::Prudent, true), Variant::liquidity(Risk::Bold, false)],
+            pairs: vec![(0, 1), (0, 3), (1, 2)],
+        }
+    }
+}
+
+/// The allocation test (`capital backtest --allocation`): the plan of the
+/// crafts made again day by day in each variant, each day's bands fitted
+/// on the rule in use's picks of the days before, scored on the day after
+/// in both readings. On public prices every unit counts as sold, whatever
+/// the rule: a rule that makes more than the share of the sales cannot be
+/// shown to be right here, only one that makes as much or less.
+pub fn allocation(house: &DailyHouse, items: &[ItemInfo], recipes: &[Recipe], spec: &AllocationSpec) -> AllocationReport {
+    use crate::calibration::{Pick, PickBands, MIN_PICKS};
+    use crate::planner::{plan_with, PlanContext};
+    let n = house.days.len();
+    let no_stock = BTreeMap::new();
+    let cooldowns = cooldown_days(recipes);
+    let nv = spec.variants.len();
+    // Per variant, budget, day: (expected, spent, realised per reading).
+    let mut scored: BTreeMap<(usize, Copper, usize), Vec<Scored>> = BTreeMap::new();
+    let mut ready: HashMap<(usize, Copper, u32), usize> = HashMap::new();
+    let mut picks: Vec<Pick> = Vec::new();
+    let mut days_used = Vec::new();
+    let mut with_bands = 0;
+    for t in spec.warmup_days..n.saturating_sub(1) {
+        days_used.push(t);
+        let book = house.book(t, items).with_rules(SaleRule::TodayHeld, SaleRule::ExpectedSale);
+        let evals = evaluate_all(&book, recipes, &HashSet::new(), &CraftingParams::default());
+        let by_spell: HashMap<u32, &crate::crafting::CraftEvaluation> = evals.iter().map(|e| (e.spell_id, e)).collect();
+        let past: Vec<&Pick> = picks.iter().filter(|p| p.day < t && p.next.is_some()).collect();
+        let mut bands = PickBands::fit(&past, false);
+        bands.ships = bands.cases >= MIN_PICKS;
+        with_bands += usize::from(bands.ships);
+        let mut new_picks = Vec::new();
+        for (vi, v) in spec.variants.iter().enumerate() {
+            let ctx = PlanContext { quantity: v.quantity, within_share: v.within_share, curves: HashMap::new(), bands: (v.bands && bands.ships).then_some(&bands), risk: v.risk, seed: t as u64 };
+            for &budget in &spec.budgets {
+                let open: Vec<crate::crafting::CraftEvaluation> = evals.iter().filter(|e| !ready.get(&(vi, budget, e.spell_id)).is_some_and(|d| *d > t)).cloned().collect();
+                let p = plan_with(&book, recipes, &open, &no_stock, &PlannerParams { budget, known_only: false, ..PlannerParams::default() }, &ctx);
+                let mut list = Vec::new();
+                for c in &p.crafts {
+                    if let Some(days) = cooldowns.get(&c.spell_id) {
+                        ready.insert((vi, budget, c.spell_id), t + days);
+                    }
+                    let next = house.price(c.product_id, t + 1).map(|(p, _)| p);
+                    let ask = book.list_price(c.product_id).unwrap_or(0);
+                    let deposits = by_spell.get(&c.spell_id).map_or(0, |e| e.expected_deposit_loss) * Copper::from(c.crafts);
+                    let realise = |unit: Copper| (c.units * book.fees.net_of_cut(unit) as f64).round() as Copper - c.cash - deposits;
+                    list.push(Scored { expected: c.expected_profit, spent: c.cash, realised: [next.map(realise), next.map(|p| realise(p.min(ask)))] });
+                    if vi == 0 {
+                        new_picks.push(Pick { day: t, budget, product: c.product_id, counted: ask, units: c.units, cost: c.cash, deposits, expected: c.expected_profit, next, cut_bps: book.fees.cut_bps });
+                    }
+                }
+                scored.insert((vi, budget, t), list);
+            }
+        }
+        picks.extend(new_picks);
+    }
+    let mut results: BTreeMap<(usize, Copper, Reading), VariantResult> = BTreeMap::new();
+    for vi in 0..nv {
+        for &budget in &spec.budgets {
+            for &reading in &spec.readings {
+                let ix = reading_index(reading);
+                let mut r = VariantResult { name: spec.variants[vi].name.clone(), ..Default::default() };
+                for &t in &days_used {
+                    let mut day = 0;
+                    for s in scored.get(&(vi, budget, t)).into_iter().flatten() {
+                        let Some(x) = s.realised[ix] else { continue };
+                        r.actions += 1;
+                        r.losses += usize::from(x < 0);
+                        r.expected += s.expected;
+                        r.realised += x;
+                        r.spent += s.spent;
+                        day += x;
+                    }
+                    r.per_day.push(day as f64);
+                }
+                results.insert((vi, budget, reading), r);
+            }
+        }
+    }
+    let mut comparisons = Vec::new();
+    for &(a, b) in &spec.pairs {
+        for &budget in &spec.budgets {
+            for &reading in &spec.readings {
+                let (Some(ra), Some(rb)) = (results.get(&(a, budget, reading)), results.get(&(b, budget, reading))) else { continue };
+                let diffs: Vec<f64> = rb.per_day.iter().zip(&ra.per_day).map(|(x, y)| x - y).collect();
+                // A's worst fifth of days, and B on those days.
+                let mut order: Vec<usize> = (0..ra.per_day.len()).collect();
+                order.sort_by(|i, j| ra.per_day[*i].total_cmp(&ra.per_day[*j]));
+                let k = ((order.len() as f64 * 0.2).ceil() as usize).clamp(usize::from(!order.is_empty()), order.len());
+                let worst: Vec<f64> = order[..k].iter().map(|i| diffs[*i]).collect();
+                comparisons.push((
+                    format!("{} vs {}", spec.variants[b].name, spec.variants[a].name),
+                    VariantComparison {
+                        budget,
+                        reading,
+                        days: diffs.len(),
+                        diff_per_day: diffs.iter().sum::<f64>() / diffs.len().max(1) as f64,
+                        diff_ci: resampled_mean(&diffs, spec.resamples),
+                        better_days: diffs.iter().filter(|d| **d > 0.0).count(),
+                        worst_days_diff: worst.iter().sum::<f64>() / worst.len().max(1) as f64,
+                        worst_days_ci: resampled_mean(&worst, spec.resamples),
+                        a: ra.clone(),
+                        b: rb.clone(),
+                    },
+                ));
+            }
+        }
+    }
+    let day_at = |t: usize| house.days.get(t).map(|d| d * DAY);
+    AllocationReport {
+        first_day: days_used.first().and_then(|t| day_at(*t)),
+        last_day: days_used.last().and_then(|t| day_at(*t)),
+        decision_days: days_used.len(),
+        days_with_bands: with_bands,
+        variants: spec.variants.clone(),
+        comparisons,
+    }
 }
 
 fn report(kind: DecisionKind, day_numbers: &[i64], spec: &DecisionSpec, days: &[usize], plans: &Plans, labels: &[String]) -> DecisionReport {
@@ -646,6 +993,47 @@ mod tests {
         assert_eq!(c.diff_ci, (0.0, 0.0));
         assert!(c.passes() && r.candidate_passes());
         assert_eq!(r.verdict(), Verdict::Passes);
+    }
+
+    #[test]
+    fn the_tables_come_from_the_history_and_the_rule_in_use_picks() {
+        // A potion steady at 6s, then 8s 80c from day 8: every error before
+        // the jump is nought; the plan picks it every day it pays (from the
+        // jump on: two herbs cost 6s), scored the day after.
+        let potion: Vec<Copper> = (0..20).map(|d| if d >= 8 { 880 } else { 600 }).collect();
+        let h = house(300, &potion);
+        let errors = price_errors(&h, 6);
+        assert!(errors.iter().all(|e| e.t >= 6 && (e.h == 1 || e.h == 3)));
+        assert!(errors.iter().filter(|e| e.t + e.h as usize <= 7).all(|e| e.r.abs() < 1e-9), "a flat price is no error");
+        assert!(errors.iter().any(|e| e.r > 0.3), "the jump is");
+        let (picks, pairs) = craft_picks(&h, &[], &[recipe(10, 2, &[(1, 2)])], &[1_000_000], 6);
+        assert_eq!(picks.len(), 11, "days 8 to 18, one batch each");
+        assert!(picks.iter().all(|p| p.day >= 8 && p.next == Some(880) && p.counted > 0 && p.units > 0.0 && p.cut_bps == 500));
+        assert!(pairs.iter().any(|p| p.h == 1) && pairs.iter().all(|p| p.ratio.is_finite()));
+    }
+
+    #[test]
+    fn the_allocation_test_compares_the_variants_day_by_day() {
+        use crate::allocate::Risk;
+        let potion: Vec<Copper> = (0..20).map(|d| if d % 3 == 0 { 1_000 } else { 900 }).collect();
+        let h = house(300, &potion);
+        let spec = AllocationSpec {
+            budgets: vec![1_000_000],
+            variants: vec![Variant::in_use(), Variant::liquidity(Risk::Bold, true), Variant::liquidity(Risk::Prudent, true)],
+            pairs: vec![(0, 1), (1, 2)],
+            ..AllocationSpec::default()
+        };
+        let r = allocation(&h, &[], &[recipe(10, 2, &[(1, 2)])], &spec);
+        assert_eq!(r.decision_days, 13);
+        assert_eq!(r.comparisons.len(), 2 * 2, "two pairs, one budget, two readings");
+        // With the class's curve a tenth of a day's sales sells: the same
+        // batches as the rule in use, which then ties and passes.
+        let (_, c) = r.comparisons.iter().find(|(_, c)| c.reading == Reading::Market).unwrap();
+        assert_eq!(c.a.actions, c.b.actions);
+        assert_eq!(c.a.realised, c.b.realised);
+        assert!(c.passes(), "{c:?}");
+        assert_eq!(c.a.per_day.len(), 13);
+        assert!(c.a.worst_fifth() <= c.a.per_day_mean());
     }
 
     #[test]

@@ -24,6 +24,7 @@ mod analysis;
 pub mod atlas;
 mod backtest;
 pub mod battlenet;
+pub mod calibrate;
 pub mod craft_results;
 pub mod cross_market;
 pub mod demand;
@@ -44,6 +45,7 @@ mod settings;
 pub mod sheet;
 pub mod stock;
 pub mod terminal;
+pub mod today;
 pub mod updates;
 mod views;
 pub mod wow;
@@ -68,9 +70,14 @@ pub use leveling::{LevelingBuy, LevelingReagent, LevelingStep, LevelingView, Pla
 pub use own_auctions::OwnAuctionView;
 pub use refresh::{RefreshOutcome, RefreshReport};
 pub use settings::{Settings, SourcePreference};
+/// The simple choices of the settings, as the front-ends offer them.
+pub mod settings_choices {
+    pub use crate::settings::{RISK_PROFILES, TIME_CHOICES};
+}
 pub use sheet::{CharacterSheet, SheetSlot, StatValue, Upgrade};
 pub use stock::{CraftAdvice, StockAdvice, StockHolder};
 pub use terminal::{CooldownView, GoldToday, MarketTrend, PriceRef, TrendMover};
+pub use today::{TodayLeftOut, TodayLine, TodayPlan};
 pub use views::*;
 
 #[derive(Debug, thiserror::Error)]

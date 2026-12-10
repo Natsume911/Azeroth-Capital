@@ -144,6 +144,10 @@ pub struct CraftLine {
     /// The number of the advice this line is (`k`): the addon writes it
     /// beside what it does from the line.
     pub advice: Option<i64>,
+    /// The batch's band (P10, P90), when the house's tables give one: kept
+    /// with the advice, for the record (not written for the addon).
+    pub p10: Option<i64>,
+    pub p90: Option<i64>,
 }
 
 /// An item that teaches a recipe, valued before it is bought: what one
@@ -247,6 +251,10 @@ pub struct CharacterLists {
     /// The plan's expected profit and the gold it spends.
     pub plan_profit: i64,
     pub plan_cash: i64,
+    /// Today's plan as one number ([`crate::TodayPlan`]): its median and
+    /// band, its mean, the cases behind it, and its lines (none: nothing to
+    /// do); `None` for the characters past the first few.
+    pub today: Option<(capital_core::outcome::Outcome, usize)>,
     /// The path to 300 of each profession it has not finished.
     pub leveling: Vec<crate::LevelingView>,
     /// What to buy at one house and sell at another.
@@ -519,6 +527,18 @@ pub fn render(p: &AddonPayload) -> String {
             let _ = write!(s, " {id},");
         }
         let _ = writeln!(s, " }},\n\t\t\tplan = {{ profit = {}, cash = {} }},", c.plan_profit, c.plan_cash);
+        // Today's plan as one number: the band only when it is measured
+        // (`ev = "market"`); else the mean alone, said to have no range.
+        if let Some((o, n_lines)) = &c.today {
+            let _ = write!(s, "\t\t\ttoday = {{ mean = {}, ev = {}, n = {}, lines = {}", o.mean, lua_string(o.evidence.as_str()), o.cases, n_lines);
+            if let (Some(lo), Some(mid), Some(hi)) = (o.p10, o.p50, o.p90) {
+                let _ = write!(s, ", p10 = {lo}, p50 = {mid}, p90 = {hi}");
+            }
+            if let Some(n) = o.loss_tenths() {
+                let _ = write!(s, ", loss = {n}");
+            }
+            s.push_str(" },\n");
+        }
         // Goods to buy at the house `at` and sell at the house `to`.
         s.push_str("\t\t\tcarry = {\n");
         for l in c.carry.iter().take(MAX_CARRY_LINES) {
@@ -829,6 +849,9 @@ impl Engine {
             })
             .collect();
         carries.resize(players.len(), Vec::new());
+        // Today's plan as one number, for the characters played last.
+        let mut todays: Vec<Option<(capital_core::outcome::Outcome, usize)>> = carried.iter().map(|c| self.today(market, Some(&c.id), now).ok().map(|t| (t.outcome, t.lines.len()))).collect();
+        todays.resize(players.len(), None);
         let events: Vec<EventLine> = self
             .upcoming_events(market, now)
             .unwrap_or_default()
@@ -910,7 +933,7 @@ impl Engine {
         let posts = character.map(|c| post_lines(c, &book, plan.as_ref())).unwrap_or_default();
         let crafts = plan.as_ref().map(craft_lines).unwrap_or_default();
         let mut lists: Vec<CharacterLists> = Vec::with_capacity(players.len());
-        for ((((c, p), sheet), leveling), carry) in players.iter().zip(&plans).zip(sheets).zip(paths.drain(..)).zip(carries.drain(..)) {
+        for (((((c, p), sheet), leveling), carry), today) in players.iter().zip(&plans).zip(sheets).zip(paths.drain(..)).zip(carries.drain(..)).zip(todays.drain(..)) {
             lists.push(CharacterLists {
                 character_id: c.id.clone(),
                 shopping: p.as_ref().map(shop_lines).unwrap_or_default(),
@@ -921,6 +944,7 @@ impl Engine {
                 want: sheet.map(|s| s.wanted).unwrap_or_default(),
                 plan_profit: p.as_ref().map(|p| p.expected_profit).unwrap_or(0),
                 plan_cash: p.as_ref().map(|p| p.cash_needed).unwrap_or(0),
+                today,
                 leveling,
                 carry,
             });
@@ -1009,7 +1033,9 @@ impl Engine {
         let day = now.div_euclid(86_400);
         for (c, p) in players.iter().zip(plans) {
             if let Some(p) = p.as_ref().filter(|p| !p.crafts.is_empty()) {
-                self.db().put_plan_value(day, &c.id, &market.id(), p.expected_profit, None, None, p.cash_needed, None)?;
+                // The median and the band of the plan's crafts, when known.
+                let (mid, lo, hi) = p.outcome.as_ref().map_or((p.expected_profit, None, None), crate::today::plan_value_of);
+                self.db().put_plan_value(day, &c.id, &market.id(), mid, lo, hi, p.cash_needed, None)?;
             }
         }
         let sell: std::collections::HashMap<u32, SellLine> = payload.sell.iter().map(|l| (l.item_id, l.clone())).collect();
@@ -1050,7 +1076,7 @@ impl Engine {
                 l.advice = Some(self.log_advice(a, None)?);
             }
             for l in crafts.iter_mut() {
-                let f = AdviceForecast { profit: Some(l.profit), ..Default::default() };
+                let f = AdviceForecast { profit: Some(l.profit), p10: l.p10, p90: l.p90, ..Default::default() };
                 let a = advice(&character, "craft", 0, l.spell_id, f64::from(l.crafts), None, None, f, None);
                 l.advice = Some(self.log_advice(a, None)?);
             }
@@ -1209,7 +1235,18 @@ fn shop_lines(p: &ProductionPlan) -> Vec<ShopLine> {
 }
 
 fn craft_lines(p: &ProductionPlan) -> Vec<CraftLine> {
-    p.crafts.iter().map(|c| CraftLine { spell_id: c.spell_id, name: c.name.clone(), crafts: c.crafts, profit: c.expected_profit, advice: None }).collect()
+    p.crafts
+        .iter()
+        .map(|c| CraftLine {
+            spell_id: c.spell_id,
+            name: c.name.clone(),
+            crafts: c.crafts,
+            profit: c.expected_profit,
+            advice: None,
+            p10: c.outcome.as_ref().and_then(|o| o.p10),
+            p90: c.outcome.as_ref().and_then(|o| o.p90),
+        })
+        .collect()
 }
 
 /// Post queue: tradeable items in the character's bags, with a price band
@@ -1322,12 +1359,13 @@ mod tests {
                 character_id: "Player-1-A\"B".into(),
                 shopping: vec![ShopLine { item_id: 1, name: "S".into(), quantity: 2, cost: 10, max_unit: 6, from_vendor: false, advice: Some(5) }],
                 posts: vec![],
-                crafts: vec![CraftLine { spell_id: 7, name: "C".into(), crafts: 1, profit: 5, advice: Some(6) }],
+                crafts: vec![CraftLine { spell_id: 7, name: "C".into(), crafts: 1, profit: 5, advice: Some(6), p10: None, p90: None }],
                 role: Some("agility".into()),
                 weights: vec![("AGILITY".into(), 1.0), ("STAMINA".into(), 0.6), ("bad key".into(), 9.0)],
                 want: vec![4368, 15210],
                 plan_profit: 1234,
                 plan_cash: 99,
+                today: Some((capital_core::outcome::Outcome { p10: Some(205_000), p50: Some(375_000), p90: Some(524_999), mean: 380_000, p_loss: Some(0.04), evidence: capital_core::outcome::Evidence::Market, cases: 412 }, 3)),
                 leveling: Vec::new(),
                 carry: vec![CarryLine { item_id: 9, name: "Carry\"me".into(), quantity: 4, max_unit: 450, sell_unit: 900, buy: "neutral".into(), sell: "alliance".into(), profit: 1_500, days: 1.5, advice: None }],
             }],
@@ -1472,7 +1510,7 @@ mod tests {
     #[test]
     fn ceilings_leave_a_profit_and_floors_cover_the_cost() {
         use capital_core::planner::{PlannedCraft, ShoppingLine};
-        let craft = |name: &str, cash, profit| PlannedCraft { spell_id: 1, name: name.into(), product_id: 50, product_name: "P".into(), crafts: 10, cash, expected_profit: profit, units: 10.0 };
+        let craft = |name: &str, cash, profit| PlannedCraft { spell_id: 1, name: name.into(), product_id: 50, product_name: "P".into(), crafts: 10, cash, expected_profit: profit, units: 10.0, ..Default::default() };
         let line = |used: &str| ShoppingLine { item_id: 9, name: "Herb".into(), quantity: 100, cost: 10_000, from_vendor: false, used_for: vec![used.into()] };
         let mut p = ProductionPlan {
             crafts: vec![craft("Thin", 10_000, 400), craft("Fat", 10_000, 5_000)],
@@ -1488,6 +1526,7 @@ mod tests {
             owned: vec![],
             crumbs: vec![],
             crumbs_below: 0,
+            ..Default::default()
         };
         let lines = shop_lines(&p);
         // 100 copper a unit: a 4 % margin allows 2 % more, a 50 % one 10 %.

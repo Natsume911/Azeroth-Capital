@@ -14,8 +14,10 @@
 
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
+pub mod allocate;
 pub mod auctions;
 pub mod backtest;
+pub mod calibration;
 pub mod character;
 pub mod crafting;
 pub mod cross;
@@ -30,6 +32,7 @@ pub mod liquidity;
 pub mod market;
 pub mod merchant;
 pub mod money;
+pub mod outcome;
 pub mod planner;
 pub mod portfolio;
 pub mod pricing;

@@ -56,6 +56,37 @@ end
 local function data() return ns.AppData() end
 local function term() local d = data() return d and type(d.terminal) == "table" and d.terminal or {} end
 
+-- ------------------------------------------------------------- head line
+
+-- Copper to whole gold, halves away from zero: the head figure shows no
+-- silver or copper. outcome.rs `whole_gold` (fixtures/parity.lua).
+function T.Gold(copper)
+	local g = (tonumber(copper) or 0) / 10000
+	if g >= 0 then return math.floor(g + 0.5) end
+	return -math.floor(-g + 0.5)
+end
+
+-- Today's plan as one number: the median and the band (about eight cases
+-- in ten); before the app's tables have their cases, or where they failed
+-- their test, the mean, said to have no range, never an invented one;
+-- "nothing to do" for a plan with no line. today.rs `headline_in`
+-- (fixtures/parity.lua). `lang`: "it" or "en" (the addon's language when
+-- nil).
+function T.Headline(today, lang)
+	local it
+	if lang then it = lang == "it" else it = ns.Language() == "it" end
+	local t = type(today) == "table" and today or {}
+	if tonumber(t.lines) == 0 then return it and "Oggi: niente da fare" or "Today: nothing to do" end
+	local lo, mid, hi = tonumber(t.p10), tonumber(t.p50), tonumber(t.p90)
+	if lo and mid and hi then
+		if it then return string.format("Oggi circa %d g (tra %d e %d)", T.Gold(mid), T.Gold(lo), T.Gold(hi)) end
+		return string.format("Today: about %dg (%d to %d)", T.Gold(mid), T.Gold(lo), T.Gold(hi))
+	end
+	local mean = T.Gold(t.mean)
+	if it then return string.format("Oggi circa %d g (senza fascia)", mean) end
+	return string.format("Today: about %dg (no range)", mean)
+end
+
 -- ------------------------------------------------------------------ names
 
 -- Item names the app sent with its lists, for search and display.
@@ -235,7 +266,29 @@ function T.CycleLines()
 	local lists = ns.Lists()
 	local bought = (ns.Queue and ns.Queue.Ledger and ns.Queue.Ledger().bought) or {}
 	local lines = {}
-	if c.profit then
+	local today = type(lists.today) == "table" and lists.today or nil
+	if today then
+		-- The day's plan as one number, before everything else.
+		local ranged = tonumber(today.p50) ~= nil
+		local empty = tonumber(today.lines) == 0
+		local tip = { T.Headline(today) }
+		if empty then
+			tip[#tip + 1] = ns.T("Con l'oro e il tempo che hai non c'è niente che renda: sincronizza per prezzi nuovi.",
+				"With the gold and time you have nothing earns: sync for new prices.")
+		elseif ranged then
+			tip[#tip + 1] = string.format(ns.T("Stima iniziale, dai prezzi di questa casa: sui %d lotti passati del piano, circa otto su dieci sono finiti nella fascia.",
+				"First estimate, from this house's prices: of the plan's %d past batches, about eight in ten ended inside the range."), tonumber(today.n) or 0)
+			if tonumber(today.loss) then
+				tip[#tip + 1] = string.format(ns.T("Chiude in perdita %d volte su 10.", "It ends at a loss %d times in 10."), tonumber(today.loss))
+			end
+		else
+			tip[#tip + 1] = ns.T("Senza fascia: su questa casa l'app non l'ha ancora misurata, o non ha passato la sua prova. Il numero è la media del piano.",
+				"No range: on this house the app has not measured one yet, or it failed its test. The number is the plan's mean.")
+		end
+		tip[#tip + 1] = ns.T("Netto: dopo il taglio della casa e i depositi delle aste che scadono; craft, occasioni, scambi tra case e vendite dalle scorte insieme.",
+			"Net: after the house's cut and the deposits of listings that expire; crafts, bargains, trades between houses and sales from stock together.")
+		lines[#lines + 1] = { GOLD_TEXT .. T.Headline(today) .. "|r", ranged and (GREY .. ns.T("stima iniziale", "first estimate") .. "|r") or "", nil, tip, toProduction }
+	elseif c.profit then
 		lines[#lines + 1] = { ns.T("Guadagno atteso del piano", "The plan's expected profit"), GREEN .. money(c.profit) .. "|r", nil, {
 			ns.T("Guadagno atteso del piano", "The plan's expected profit"),
 			ns.T("Quello che l'app si aspetta dai craft del piano ai prezzi del suo ultimo aggiornamento: vendita dopo il taglio dell'asta, meno i materiali. Solo ricette che questo personaggio conosce, in quantità che l'asta assorbe.",

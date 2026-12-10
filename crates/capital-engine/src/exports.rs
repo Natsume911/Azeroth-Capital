@@ -138,6 +138,7 @@ mod tests {
             owned: vec![],
             crumbs: vec![],
             crumbs_below: 0,
+            ..Default::default()
         };
         assert_eq!(plan_csv(&plan), "item_id,item,quantity,cost_copper,cost_gold,source\n3371,Empty Vial,20,80,0.0080,vendor\n");
         let e = LedgerEntry {

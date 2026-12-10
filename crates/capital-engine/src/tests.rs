@@ -329,6 +329,7 @@ fn planner_notes_are_one_line_per_reason_in_the_users_language() {
         owned: vec![],
         crumbs: vec!["C1".into(), "C2".into()],
         crumbs_below: 5_000,
+        ..Default::default()
     };
     let s = crate::Settings { language: "it".into(), ..Default::default() };
     let notes = crate::analysis::plan_notes(&s, &p);
@@ -1523,6 +1524,16 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         }
         assert_eq!(level, c.get("level").and_then(|v| v.as_str()).unwrap(), "verdict of {c:?}");
     }
+    // Today's head line.
+    let headline_cases = cases("headline");
+    assert!(headline_cases.len() >= 4);
+    for c in &headline_cases {
+        let o = capital_core::outcome::Outcome { p10: int(c, "p10"), p50: int(c, "p50"), p90: int(c, "p90"), mean: int(c, "mean").unwrap_or(0), ..Default::default() };
+        for lang in ["it", "en"] {
+            let lines = int(c, "lines").unwrap_or(1) as usize;
+            assert_eq!(crate::today::headline_in(lang, &o, lines), c.get(lang).and_then(|v| v.as_str()).unwrap(), "{c:?}");
+        }
+    }
     // The length of an auction.
     use capital_core::duration::{pick_duration, session_hours, LotToSell, FACTION_RATES, NEUTRAL_RATES};
     use capital_core::liquidity::FrontCurve;
@@ -1801,4 +1812,164 @@ fn sessions_a_day_come_from_the_setting_until_a_week_is_measured() {
     let days: Vec<PlayDay> = (0..7).map(|d| PlayDay { character_id: "c".into(), day: NOW / 86_400 - d, seconds: 3_600, auction: 600, hours: (1 << 13) | (1 << 21), ..Default::default() }).collect();
     e.db().upsert_play_time(&days).unwrap();
     assert_eq!(e.sessions_per_day(NOW).unwrap(), (2, crate::SessionsSource::Measured));
+}
+
+// ------------------------------------------------- today's plan and ranges
+
+/// Tables that pass on every class: price errors and plan picks with a
+/// known spread, kept for `market` as a measurement would keep them.
+fn store_passing_tables(e: &Engine, market: &MarketKey) {
+    use capital_core::calibration::{MarginPersistence, PersistPair, Pick, PickBands, PriceBands, PriceError, PERSIST_DAYS};
+    use capital_core::outcome::{Draws, Quantiles3};
+    let d = Draws::new(6_000, 3, 0.0);
+    let q = Quantiles3::new(-0.25, 0.0, 0.3);
+    let errors: Vec<PriceError> = (0..6_000).map(|i| PriceError { t: i % 20, h: if i % 2 == 0 { 1 } else { 3 }, tier: (i % 5) as u8, rel: (i % 8) as u8, dear: false, r: q.at_z(d.z(i, 1)) }).collect();
+    let mut price = PriceBands::fit(&errors);
+    price.ships = true;
+    let picks: Vec<Pick> = (0..600)
+        .map(|i| Pick { day: i / 30, budget: 1, product: 1, counted: 1_000, units: 10.0, cost: 5_000, deposits: 0, expected: 4_000, next: Some((1_000.0 * (-0.04 + 0.12 * d.z(i, 2)).exp()) as i64), cut_bps: 500 })
+        .collect();
+    let mut bands = PickBands::fit(&picks.iter().collect::<Vec<_>>(), false);
+    bands.ships = true;
+    let pairs: Vec<PersistPair> = PERSIST_DAYS.iter().flat_map(|h| (0..300).map(move |i| PersistPair { h: *h, ratio: 0.9 - 0.03 * f64::from(*h) + (i as f64 / 300.0 - 0.5) * 0.6 })).collect();
+    let persistence = MarginPersistence::fit(&pairs);
+    let mut rows = price.to_rows(&crate::calibrate::prefix(market, "price"));
+    rows.extend(bands.to_rows(&crate::calibrate::prefix(market, "pick")));
+    rows.extend(persistence.to_rows(&crate::calibrate::prefix(market, "persist")));
+    let rows: Vec<(String, f64, i64)> = rows.into_iter().map(|r| (r.key, r.value, r.cases)).collect();
+    e.db().put_calibrations(&rows, NOW, None).unwrap();
+}
+
+#[test]
+fn missing_tables_give_no_range_never_an_invented_one() {
+    let (e, m) = demo();
+    let t = e.today(&m, None, NOW).unwrap();
+    assert_eq!(t.outcome.evidence, capital_core::outcome::Evidence::FirstEstimate);
+    assert_eq!((t.outcome.p10, t.outcome.p50, t.outcome.p90, t.outcome.p_loss), (None, None, None, None));
+    // The plan's mean, said to have no range.
+    let mean = capital_core::outcome::whole_gold(t.outcome.mean);
+    assert_eq!(t.headline, format!("Today: about {mean}g (no range)"));
+    assert_eq!(t.evidence_text, "the range comes after two weeks of saved prices");
+    assert!(!t.lines.is_empty(), "the plan is there, without its range");
+    assert!(t.lines.iter().all(|l| l.outcome.p50.is_none()), "no line has a range either");
+    // Without measured times: counts, not minutes, and no gold an hour.
+    assert!(!t.minutes_measured && t.per_hour.is_none() && t.minutes.is_none());
+    assert!(t.counts_text.contains("purchases") && t.counts_text.contains("crafts"), "{}", t.counts_text);
+    assert!(t.gold <= t.cash, "never more than the gold to spend");
+    assert!(t.lines.iter().all(|l| ["craft", "flip", "carry", "sell"].contains(&l.kind.as_str())));
+    assert!(t.lines.iter().filter(|l| l.kind == "craft").all(|l| !l.why.is_empty()), "every batch says why it has its quantity");
+    // Nor anywhere else: the plan, the bargains, the stock, the path.
+    let p = e.production_plan(&m, None, None, true).unwrap();
+    assert!(p.outcome.as_ref().is_some_and(|o| o.p50.is_none()));
+    let tv = e.trading(&m, None, NOW).unwrap();
+    assert!(tv.flips.iter().all(|f| f.outcome.as_ref().is_some_and(|o| o.p50.is_none())));
+    assert!(e.stock_advice(&m, NOW).unwrap().iter().filter_map(|a| a.outcome.as_ref()).all(|o| o.p50.is_none()));
+    assert!(e.recipe_offers(&m).unwrap().iter().all(|o| o.payback_tenths.is_none()));
+    // In Italian.
+    let mut s = e.settings().unwrap();
+    s.language = "it".into();
+    e.save_settings(&s).unwrap();
+    assert_eq!(e.today(&m, None, NOW).unwrap().headline, format!("Oggi circa {mean} g (senza fascia)"));
+}
+
+#[test]
+fn with_tables_that_passed_today_has_its_number_and_band() {
+    let (e, m) = demo();
+    for h in House::ALL {
+        store_passing_tables(&e, &m.with_house(h));
+    }
+    let t = e.today(&m, None, NOW).unwrap();
+    let o = &t.outcome;
+    assert_eq!(o.evidence, capital_core::outcome::Evidence::Market, "{:?}", t.lines.iter().map(|l| (&l.kind, l.outcome.evidence)).collect::<Vec<_>>());
+    assert!(o.p10.unwrap() <= o.p50.unwrap() && o.p50.unwrap() <= o.p90.unwrap(), "{o:?}");
+    let (lo, mid, hi) = (capital_core::outcome::whole_gold(o.p10.unwrap()), capital_core::outcome::whole_gold(o.p50.unwrap()), capital_core::outcome::whole_gold(o.p90.unwrap()));
+    assert_eq!(t.headline, format!("Today: about {mid}g ({lo} to {hi})"));
+    assert!(t.evidence_text.contains("market prices"), "{}", t.evidence_text);
+    // The plan of the crafts carries its band too, and the record keeps
+    // it with the day's plan.
+    let p = e.addon_plan(&m, None).unwrap();
+    assert!(p.outcome.as_ref().is_some_and(|o| o.p50.is_some()));
+    assert!(p.crafts.iter().all(|c| c.outcome.as_ref().is_some_and(|o| o.p10.is_some())));
+    // Recipes to buy: when they pay for themselves, in tenths.
+    let offers = e.recipe_offers(&m).unwrap();
+    assert!(offers.iter().filter(|o| o.profit.is_some_and(|p| p > 0)).all(|o| o.payback_tenths.is_some()), "{offers:?}");
+    // The path to 300: its cost as a range.
+    for v in e.leveling_paths(&m, None).unwrap() {
+        let c = v.cost_outcome.unwrap();
+        assert!(c.p10.is_none() || c.p10 <= c.p90, "{c:?}");
+    }
+    // The addon gets the number with its band.
+    let payload = e.addon_payload(&m, None, &[], NOW).unwrap();
+    let mine = payload.characters.iter().find_map(|c| c.today.clone()).expect("today's number for the addon");
+    assert!(mine.0.p50.is_some() && mine.1 > 0);
+    let lua = crate::addon_data::render(&payload);
+    assert!(lua.contains("today = { mean = ") && lua.contains("ev = \"market\""), "{}", &lua[..lua.len().min(400)]);
+}
+
+#[test]
+fn the_risk_profile_and_the_time_are_choices_never_numbers() {
+    let e = engine_with(Arc::new(MockClient::new()));
+    let mut s = e.settings().unwrap();
+    assert_eq!((s.risk_profile.as_str(), s.time_choice.as_str()), ("auto", "usual"));
+    assert_eq!(s.risk(), (capital_core::allocate::Risk::Bold, false), "auto: the mean, never more risk than that");
+    s.risk_profile = "prudent".into();
+    s.time_choice = "short".into();
+    e.save_settings(&s).unwrap();
+    assert_eq!(e.settings().unwrap().risk(), (capital_core::allocate::Risk::Prudent, true));
+    s.risk_profile = "0.3".into();
+    assert!(e.save_settings(&s).is_err());
+    s.risk_profile = "balanced".into();
+    s.time_choice = "45".into();
+    assert!(e.save_settings(&s).is_err());
+    // An older database without the two fields reads them as their defaults.
+    e.db().set_setting("settings.v1", r#"{"language":"it"}"#).unwrap();
+    let old = e.settings().unwrap();
+    assert_eq!((old.risk_profile.as_str(), old.time_choice.as_str(), old.language.as_str()), ("auto", "usual", "it"));
+}
+
+#[test]
+fn the_prudent_profile_is_used_when_chosen_and_time_limits_once_measured() {
+    let (e, m) = demo();
+    let mut s = e.settings().unwrap();
+    s.risk_profile = "prudent".into();
+    e.save_settings(&s).unwrap();
+    let t = e.today(&m, None, NOW).unwrap();
+    // Chosen, kept, and said: until the prudent plan loses less on the
+    // worst days of the decision test, the plan weighs the mean.
+    assert_eq!((t.risk_setting.as_str(), t.risk_chosen), ("prudent", true));
+    if crate::analysis::RISK_PROFILES_IN_USE {
+        assert_eq!((t.risk.as_str(), t.risk_note.is_none()), ("prudent", true));
+    } else {
+        assert_eq!(t.risk, "bold");
+        assert!(t.risk_note.as_deref().is_some_and(|n| n.contains("not in use yet")), "{:?}", t.risk_note);
+    }
+    assert!(t.time_limit.is_none(), "no sessions measured: no time limit");
+    // A week of play with the house and the professions open: minutes per
+    // action and a time limit from the sessions.
+    let days: Vec<capital_core::record::PlayDay> = (0..8)
+        .map(|i| capital_core::record::PlayDay { character_id: "demo-liraen".into(), day: NOW.div_euclid(capital_core::DAY) - i, seconds: 3_600, auction: 900, craft: 600, posts: 6, buys: 6, crafts: 20, hours: 1 << 21, ..Default::default() })
+        .collect();
+    e.db().upsert_play_time(&days).unwrap();
+    let mins = e.action_minutes(NOW).unwrap().unwrap();
+    assert!((mins.at_house - 1.25).abs() < 1e-9 && (mins.craft - 0.5).abs() < 1e-9, "{mins:?}");
+    let t = e.today(&m, None, NOW).unwrap();
+    assert!(t.minutes_measured);
+    assert_eq!(t.time_limit, Some(60.0), "the usual session: an hour");
+    assert!(t.minutes.is_some_and(|x| x <= 60.0 + 1e-9), "{:?}", t.minutes);
+}
+
+#[test]
+fn calibrating_the_demo_keeps_the_tables_and_only_what_passes_is_used() {
+    let (e, m) = demo();
+    let r = e.calibrate(&m, NOW).unwrap();
+    assert!(r.days >= crate::calibrate::MIN_DAYS, "{}", r.days);
+    let b = e.bands(&m).unwrap();
+    assert_eq!(b.at, Some(NOW));
+    assert_eq!(b.price.as_ref().map(|p| p.ships), Some(r.price.ships));
+    // The demo's dozen items are too few for a price table: no range.
+    assert!(!r.price.ships && b.price_ok().is_none());
+    assert_eq!(e.trading(&m, None, NOW).unwrap().flips.iter().filter(|f| f.outcome.as_ref().is_some_and(|o| o.p50.is_some())).count(), 0);
+    // Measured again within the day: nothing to do.
+    assert!(!e.calibrate_if_due(&m, NOW + 3_600).unwrap());
+    assert!(e.calibrate_if_due(&m, NOW + 2 * capital_core::DAY).unwrap());
 }

@@ -77,6 +77,44 @@ pub struct AppSettings {
     /// (0: not chosen). Used for the length of auctions until the addon
     /// has measured a week of play.
     pub sessions_per_day: u32,
+    /// How much today's plan weighs its worst cases: `auto` (the app
+    /// decides: until the gold goal lives in the engine, the mean),
+    /// `prudent`, `balanced` or `bold`.
+    pub risk_profile: String,
+    /// How much time today's plan may take once the addon has measured the
+    /// sessions: `short`, `usual` or `long`.
+    pub time_choice: String,
+}
+
+/// What an action, or a plan, is expected to bring: the median and the
+/// band that holds eight cases in ten, the mean, the chance of a loss.
+/// Copper. The band is there only when the house's tables passed their
+/// test (`evidence` = `market`); otherwise only the mean, and the words
+/// for why: `first_estimate`, `cannot_estimate`, `not_measured`.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct OutcomeInfo {
+    pub p10: Option<i64>,
+    pub p50: Option<i64>,
+    pub p90: Option<i64>,
+    pub mean: i64,
+    /// The chance of losing gold, in tenths (0 to 10), with the band.
+    pub loss_tenths: Option<u8>,
+    /// `market` (a band from the house's own prices: "first estimate
+    /// (market prices, N past batches)"), `first_estimate` (no band yet),
+    /// `cannot_estimate`, `not_measured`.
+    pub evidence: String,
+    /// Cases the band rests on.
+    pub cases: u32,
+}
+
+impl From<&capital_core::outcome::Outcome> for OutcomeInfo {
+    fn from(o: &capital_core::outcome::Outcome) -> Self {
+        OutcomeInfo { p10: o.p10, p50: o.p50, p90: o.p90, mean: o.mean, loss_tenths: o.loss_tenths(), evidence: o.evidence.as_str().into(), cases: o.cases }
+    }
+}
+
+fn outcome_info(o: &Option<capital_core::outcome::Outcome>) -> Option<OutcomeInfo> {
+    o.as_ref().map(OutcomeInfo::from)
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
@@ -580,6 +618,19 @@ pub struct PlannedCraft {
     pub units: f64,
     /// A coming game event moves the product ("demand rising: …").
     pub event_note: Option<String>,
+    /// The batch's range ("about 4g (1 to 6)"), or its point and "first
+    /// estimate".
+    pub outcome: Option<OutcomeInfo>,
+    /// Why it has the crafts it has: `share` (the player's share of a
+    /// day's sales), `liquidity` (the next unit would not sell often
+    /// enough to pay: "12, not 40"), `cash`, `price`, `max`, `cooldown`,
+    /// `materials`.
+    pub limit: Option<String>,
+    /// The crafts the share of a day's sales allows (the "40").
+    pub share_cap: u32,
+    /// The liquidity rule: the chance the next unit sells within the
+    /// listings made, in tenths.
+    pub next_sells_tenths: Option<u8>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
@@ -622,6 +673,10 @@ pub struct Plan {
     /// The character the plan is for, and when its stock was last seen.
     pub character_name: Option<String>,
     pub stock_seen: Vec<StockSeen>,
+    /// The plan's range: the sum of its batches, scenario by scenario.
+    pub outcome: Option<OutcomeInfo>,
+    /// `share` (the rule in use) or `liquidity`.
+    pub quantity_rule: String,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
@@ -643,6 +698,9 @@ pub struct Flip {
     pub roi: f64,
     pub discount: f64,
     pub sold_per_day: f64,
+    /// The bargain's range and its chance of a loss ("+1g 80s (−40s to
+    /// +3g); loses 2 times in 10").
+    pub outcome: Option<OutcomeInfo>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
@@ -1014,6 +1072,11 @@ pub struct StockAdviceInfo {
     pub duration_hours: Option<u32>,
     pub sell_hours: Option<f64>,
     pub speed: Option<String>,
+    /// A sale at auction: what it brings as a range ("about 3g (2 to 4)"),
+    /// and the chance, in tenths, that waiting three days fetches more
+    /// ("in three days it is worth more 6 times in 10").
+    pub outcome: Option<OutcomeInfo>,
+    pub wait_tenths: Option<u8>,
 }
 
 impl From<engine::StockAdvice> for StockAdviceInfo {
@@ -1043,6 +1106,8 @@ impl From<engine::StockAdvice> for StockAdviceInfo {
             duration_hours: a.duration,
             sell_hours: a.sell_hours,
             speed: a.speed,
+            outcome: outcome_info(&a.outcome),
+            wait_tenths: a.wait_tenths,
         }
     }
 }
@@ -1295,6 +1360,10 @@ impl From<&ProductionPlan> for Plan {
                     expected_profit: c.expected_profit,
                     units: c.units,
                     event_note: None,
+                    outcome: outcome_info(&c.outcome),
+                    limit: c.limit.map(|l| l.as_str().into()),
+                    share_cap: c.share_cap,
+                    next_sells_tenths: c.next_sells.map(capital_core::outcome::tenths),
                 })
                 .collect(),
             shopping: p
@@ -1309,6 +1378,8 @@ impl From<&ProductionPlan> for Plan {
             cash_available: p.cash_available,
             expected_profit: p.expected_profit,
             notes: p.notes.clone(),
+            outcome: outcome_info(&p.outcome),
+            quantity_rule: p.quantity_rule.as_str().into(),
         }
     }
 }
@@ -1335,6 +1406,7 @@ impl From<&FlipOpportunity> for Flip {
             roi: f.roi,
             discount: f.discount,
             sold_per_day: f.sold_per_day,
+            outcome: outcome_info(&f.outcome),
         }
     }
 }
@@ -1941,6 +2013,9 @@ pub struct CrossTrade {
     pub reasons: Vec<CrossReason>,
     pub route: String,
     pub lines: Vec<String>,
+    /// The trade's range from the destination's prices; `not_measured`
+    /// where its sales are a scaled estimate (Blackwater).
+    pub outcome: Option<OutcomeInfo>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
@@ -2091,6 +2166,7 @@ impl From<capital_engine::OpportunityView> for CrossTrade {
             reasons: o.reasons.into_iter().map(|r| CrossReason { factor: r.factor, value: r.value, points: r.points }).collect(),
             route: o.route,
             lines: o.lines,
+            outcome: outcome_info(&o.outcome),
         }
     }
 }
@@ -2499,6 +2575,12 @@ pub struct RecipeOfferInfo {
     /// `good`, `slow`, `bad`, `unknown`, `known`.
     pub verdict: String,
     pub reason: String,
+    /// The chance, in tenths, that it pays for itself within 30 days as
+    /// the house's margins have faded, and the median day among the times
+    /// it does ("within 30 days 7 times in 10 (usually in 9 days)"); none:
+    /// too little history ("first estimate").
+    pub payback_tenths: Option<u8>,
+    pub payback_days_p50: Option<f64>,
 }
 
 impl From<engine::recipe_offers::RecipeOffer> for RecipeOfferInfo {
@@ -2525,6 +2607,8 @@ impl From<engine::recipe_offers::RecipeOffer> for RecipeOfferInfo {
             days_to_pay_back: o.days_to_pay_back,
             verdict: o.verdict,
             reason: o.reason,
+            payback_tenths: o.payback_tenths,
+            payback_days_p50: o.payback_days_p50,
         }
     }
 }
@@ -2615,6 +2699,9 @@ pub struct LevelingViewInfo {
     pub notes: Vec<String>,
     pub market: String,
     pub priced_at: i64,
+    /// The path's net cost as a range ("reaching 300 costs about 85g (70
+    /// to 110)"); a point and "first estimate" without the house's bands.
+    pub cost_outcome: Option<OutcomeInfo>,
 }
 
 impl From<engine::leveling::LevelingView> for LevelingViewInfo {
@@ -2671,6 +2758,7 @@ impl From<engine::leveling::LevelingView> for LevelingViewInfo {
             notes: v.notes,
             market: v.market,
             priced_at: v.priced_at,
+            cost_outcome: outcome_info(&v.cost_outcome),
         }
     }
 }
@@ -2717,6 +2805,228 @@ impl From<engine::terminal::GoldGoal> for GoldGoalInfo {
             eta_early: g.eta_early,
             eta_late: g.eta_late,
             one_off_spending: g.one_off_spending,
+        }
+    }
+}
+
+// ---------------------------------------------------------- today's plan
+
+/// A line of today's plan.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct PlanLineInfo {
+    /// `craft`, `flip`, `carry` or `sell`.
+    pub kind: String,
+    pub item_id: u32,
+    pub spell_id: u32,
+    pub name: String,
+    /// Crafts (a batch) or units.
+    pub quantity: u64,
+    /// What it would have had without the plan's limits (the "40").
+    pub wanted: u64,
+    pub gold: i64,
+    /// Minutes, when the player's times are measured.
+    pub minutes: Option<f64>,
+    /// What the line adds to the day: a batch, a bargain or a trade, its
+    /// profit; a sale from stock, what it brings over a merchant's price
+    /// (the goods are already yours).
+    pub outcome: OutcomeInfo,
+    /// `whole`, `value`, `cash`, `time`, `item_cap`.
+    pub stop: String,
+    /// A batch: `share`, `liquidity`, `cash`, `price`, `max`, `cooldown`,
+    /// `materials`.
+    pub limit: Option<String>,
+    pub share_cap: u32,
+    pub next_sells_tenths: Option<u8>,
+    /// Why it has this quantity, in the app's language ("12, not 40: the
+    /// next one sells 6 times in 10 and does not cover its materials").
+    pub why: String,
+}
+
+/// An action left out of today's plan.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct LeftOutInfo {
+    pub kind: String,
+    pub item_id: u32,
+    pub name: String,
+    /// `value`, `cash`, `time`, `item_cap`, `slow`.
+    pub why_code: String,
+    pub why: String,
+}
+
+/// Today's plan: crafts, bargains, trades between houses and sales from
+/// stock in one plan, within the gold and time the player has, and the one
+/// number shown first.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct TodayPlanInfo {
+    pub market: String,
+    pub character: Option<String>,
+    /// The plan's median and band; no band before the house's tables have
+    /// their cases (`evidence`: `first_estimate`), only the mean.
+    pub outcome: OutcomeInfo,
+    /// The head line, ready to show: "Today: about 38g (21 to 52)"; "Today:
+    /// about 38g (no range)" without a band; "Today: nothing to do" for a
+    /// plan with no line.
+    pub headline: String,
+    /// Where the number comes from, small beside it ("first estimate
+    /// (market prices, 412 past batches)"), or why there is no range yet
+    /// ("the range comes after two weeks of saved prices").
+    pub evidence_text: String,
+    /// Gold an hour of play, once the minutes are measured.
+    pub per_hour: Option<i64>,
+    pub minutes: Option<f64>,
+    pub minutes_measured: bool,
+    /// Purchases, crafts and auctions; the counts in words (shown instead
+    /// of minutes until they are measured).
+    pub buys: u32,
+    pub crafts: u32,
+    pub posts: u32,
+    pub counts_text: String,
+    /// Gold to spend (the reserve set aside) and gold the plan uses.
+    pub cash: i64,
+    pub gold: i64,
+    pub lines: Vec<PlanLineInfo>,
+    pub left_out: Vec<LeftOutInfo>,
+    /// What 100g more, and an hour more, would be worth today (copper),
+    /// when that limit binds; behind the "?".
+    pub gold_worth: Option<i64>,
+    pub hour_worth: Option<i64>,
+    pub shadow_gold: f64,
+    pub shadow_minute: f64,
+    /// `none`, `gold`, `time`, `both`.
+    pub binding: String,
+    /// The profile the plan applies (`bold`, `balanced`, `prudent`), the
+    /// one in Settings (`auto`, `prudent`, `balanced`, `bold`), whether the
+    /// player chose it (false: `auto`) and, when the two differ, why ("The
+    /// profile you chose is not in use yet: …").
+    pub risk: String,
+    pub risk_setting: String,
+    pub risk_chosen: bool,
+    pub risk_note: Option<String>,
+    pub time_choice: String,
+    /// The minutes the time choice gives, once measured.
+    pub time_limit: Option<f64>,
+    /// "Half of today's gain rests on the price of X", when one line
+    /// weighs that much.
+    pub concentration: Option<String>,
+    /// `share` or `liquidity`: how many crafts a batch has.
+    pub quantity_rule: String,
+    /// The plan shown before was kept (the new one was not worth the
+    /// change).
+    pub kept_previous: bool,
+}
+
+impl From<engine::TodayPlan> for TodayPlanInfo {
+    fn from(p: engine::TodayPlan) -> Self {
+        TodayPlanInfo {
+            market: p.market,
+            character: p.character,
+            outcome: OutcomeInfo::from(&p.outcome),
+            headline: p.headline,
+            evidence_text: p.evidence_text,
+            per_hour: p.per_hour,
+            minutes: p.minutes,
+            minutes_measured: p.minutes_measured,
+            buys: p.buys,
+            crafts: p.crafts,
+            posts: p.posts,
+            counts_text: p.counts_text,
+            cash: p.cash,
+            gold: p.gold,
+            lines: p
+                .lines
+                .into_iter()
+                .map(|l| PlanLineInfo {
+                    kind: l.kind,
+                    item_id: l.item_id,
+                    spell_id: l.spell_id,
+                    name: l.name,
+                    quantity: l.quantity,
+                    wanted: l.wanted,
+                    gold: l.gold,
+                    minutes: l.minutes,
+                    outcome: OutcomeInfo::from(&l.outcome),
+                    stop: l.stop,
+                    limit: l.limit,
+                    share_cap: l.share_cap,
+                    next_sells_tenths: l.next_sells.map(capital_core::outcome::tenths),
+                    why: l.why,
+                })
+                .collect(),
+            left_out: p.left_out.into_iter().map(|l| LeftOutInfo { kind: l.kind, item_id: l.item_id, name: l.name, why_code: l.why_code, why: l.why }).collect(),
+            gold_worth: p.gold_worth,
+            hour_worth: p.hour_worth,
+            shadow_gold: p.shadow_gold,
+            shadow_minute: p.shadow_minute,
+            binding: p.binding,
+            risk: p.risk,
+            risk_setting: p.risk_setting,
+            risk_chosen: p.risk_chosen,
+            risk_note: p.risk_note,
+            time_choice: p.time_choice,
+            time_limit: p.time_limit,
+            concentration: p.concentration,
+            quantity_rule: p.quantity_rule,
+            kept_previous: p.kept_previous,
+        }
+    }
+}
+
+/// The tables the ranges of a house are drawn from, as last measured: what
+/// their tests found and whether each is used.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct CalibrationInfo {
+    pub market: String,
+    /// When they were measured (none: never).
+    pub measured_at: Option<i64>,
+    /// Price bands: the coverage of their 80 % band out of sample at one
+    /// and three days, overall and on the dear rows; whether they pass
+    /// (77 to 83 %) and are used.
+    pub price_cases: u32,
+    pub price_cover_1d: Option<f64>,
+    pub price_cover_3d: Option<f64>,
+    pub price_dear_1d: Option<f64>,
+    pub price_dear_3d: Option<f64>,
+    pub price_used: bool,
+    /// Classes of price that failed their test ("cannot be estimated").
+    pub price_classes_failed: u32,
+    /// Profit bands of the crafts: the plan's past picks tested day by day,
+    /// the share inside (75 to 85 % passes), whole plans inside, and
+    /// whether they are used.
+    pub picks: u32,
+    pub picks_tested: u32,
+    pub picks_cover: Option<f64>,
+    pub plans_tested: u32,
+    pub plans_inside: u32,
+    pub picks_used: bool,
+    /// The persistence of the margins (recipes to buy): its smallest
+    /// number of cases over the horizons, and whether it is used.
+    pub persistence_cases: u32,
+    pub persistence_used: bool,
+}
+
+impl CalibrationInfo {
+    pub(crate) fn from_bands(market: String, b: &capital_engine::calibrate::Bands) -> Self {
+        let price = b.price.as_ref();
+        let cover = |h: u32, dear: bool| price.and_then(|p| p.test.iter().find(|t| t.h == h)).map(|t| if dear { t.dear_coverage } else { t.coverage });
+        let picks = b.picks.as_ref();
+        CalibrationInfo {
+            market,
+            measured_at: b.at,
+            price_cases: price.map_or(0, |p| p.cases),
+            price_cover_1d: cover(1, false),
+            price_cover_3d: cover(3, false),
+            price_dear_1d: cover(1, true),
+            price_dear_3d: cover(3, true),
+            price_used: b.price_ok().is_some(),
+            price_classes_failed: price.map_or(0, |p| p.classes.values().filter(|c| !c.estimable()).count() as u32),
+            picks: picks.map_or(0, |p| p.cases),
+            picks_tested: picks.map_or(0, |p| p.test.tested),
+            picks_cover: picks.filter(|p| p.test.tested > 0).map(|p| p.test.coverage()),
+            plans_tested: picks.map_or(0, |p| p.test.plan_days),
+            plans_inside: picks.map_or(0, |p| p.test.plan_inside),
+            picks_used: b.picks_ok().is_some(),
+            persistence_cases: b.persistence.as_ref().map_or(0, |p| p.cases()),
+            persistence_used: b.persistence_ok().is_some(),
         }
     }
 }
