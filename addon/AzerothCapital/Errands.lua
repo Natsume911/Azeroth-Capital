@@ -1,13 +1,23 @@
--- Azeroth Capital — errands around the plan: buy its merchant reagents,
--- collect the auction house mail, take its reagents out of the bank. Each
--- one starts from a click on a button beside the game's own window.
+-- Azeroth Capital — errands around the plan, done when the game's window
+-- opens: the mailbox collects the auction house's mail, the bank hands over
+-- what the plan still needs and what is to be sold now, and (only when the
+-- player turned it on, since it spends gold) a merchant sells the plan's
+-- reagents. Each has an option and a small panel beside the game's window
+-- that shows while it works or when something is left; its button does the
+-- same by hand.
+--
+-- Taking mail, moving bank items and buying from a merchant are allowed
+-- outside a click, but this client has not been checked yet: every call is
+-- guarded, an errand that errors or does nothing stops and leaves its
+-- button, and what happened the first time it ran is kept for the
+-- self-test (db.auto).
 
 local _, ns = ...
 local E = {}
 ns.Errands = E
 
 local GOLD = { 0.85, 0.72, 0.4 }
-local STEP = 0.35 -- seconds between two mail or bank moves
+local STEP = 0.35 -- seconds between two mail, bank or merchant moves
 local MAX_STEPS = 200
 
 local function bagCount(itemID)
@@ -24,8 +34,62 @@ local function freeSlots()
 	return free
 end
 
--- A small panel beside `anchor` (or on the left of the screen when another
--- addon replaces that window): a title, a few lines, one button.
+local function later(f)
+	if C_Timer and C_Timer.After then C_Timer.After(STEP, function() ns.Safe(f) end) else f() end
+end
+
+-- ------------------------------------------------------- automatic runs
+
+-- The option of each errand: mail and bank on unless turned off, the
+-- merchant off unless turned on.
+function E.Auto(kind)
+	local s = ns.db and ns.db.settings
+	if not s then return false end
+	if kind == "merchant" then return s.autoMerchant == true end
+	if kind == "mail" then return s.autoMail ~= false end
+	return s.autoBank ~= false
+end
+
+-- What an automatic run did on this client: the first time and the last.
+-- One that errored or did nothing turns the automatic run off (`off`); the
+-- button stays, and turning the option off and on again tries anew.
+function E.Note(kind, ok, why)
+	local db = ns.db
+	if not db then return end
+	db.auto = type(db.auto) == "table" and db.auto or {}
+	local r = type(db.auto[kind]) == "table" and db.auto[kind] or {}
+	local entry = { at = ns.Now(), ok = ok and true or false, x = why and tostring(why):sub(1, 120) or nil }
+	r.first = r.first or entry
+	r.last = entry
+	r.n = (tonumber(r.n) or 0) + 1
+	r.off = (not ok) or nil
+	db.auto[kind] = r
+end
+
+-- Whether the errand runs by itself on this visit.
+function E.AutoOn(kind)
+	if not E.Auto(kind) then return false end
+	local r = ns.db and type(ns.db.auto) == "table" and ns.db.auto[kind]
+	return not (type(r) == "table" and r.off)
+end
+
+-- For the self-test: one sentence per errand that ran by itself.
+function E.Status()
+	local out = {}
+	for _, kind in ipairs({ "mail", "bank", "merchant" }) do
+		local r = ns.db and type(ns.db.auto) == "table" and ns.db.auto[kind]
+		if type(r) == "table" and type(r.first) == "table" then
+			local first = r.first.ok and "worked the first time" or ("failed the first time (" .. tostring(r.first.x or "?") .. ")")
+			local last = r.last and (r.last.ok and "last run ok" or ("last run failed (" .. tostring(r.last.x or "?") .. ")")) or ""
+			out[#out + 1] = string.format("%s on open: %s, %d runs, %s%s", kind, first, tonumber(r.n) or 0, last, r.off and "; now by its button only" or "")
+		end
+	end
+	return out
+end
+
+-- A small panel beside the game's window (or on the left of the screen
+-- when another addon replaces that window): a title, a few lines, one
+-- button.
 local function panel(name, title, onClick, station)
 	local f = CreateFrame("Frame", name, UIParent, "BasicFrameTemplateWithInset")
 	f:SetSize(260, 190)
@@ -62,6 +126,17 @@ local function setLines(f, lines)
 		local text = lines[r]
 		f.lines[r]:SetText(text or "")
 		if r == 1 and text then f.lines[r]:SetTextColor(GOLD[1], GOLD[2], GOLD[3]) else f.lines[r]:SetTextColor(0.85, 0.85, 0.85) end
+	end
+end
+
+-- Shows or hides a panel at its station.
+local function showPanel(f, station, on)
+	if not f then return end
+	if on and not f:IsShown() then
+		ns.Windows.Place(station)
+		f:Show()
+	elseif not on and f:IsShown() then
+		f:Hide()
 	end
 end
 
@@ -104,6 +179,8 @@ local function batch(e)
 	return qty, qty * e.price
 end
 
+-- One purchase; returns the ledger entry it made (taken back by the
+-- automatic run when the gold did not move).
 function E.BuyNext()
 	local e = E.VendorList()[1]
 	if not e then return false end
@@ -119,13 +196,19 @@ function E.BuyNext()
 	if e.stack > 1 then BuyMerchantItem(e.index) else BuyMerchantItem(e.index, qty) end
 	ns.Queue.Record(e.i, qty, cost, true)
 	E.merchantStatus = string.format(ns.T("Comprati %d × %s.", "Bought %d × %s."), qty, e.name)
-	return true
+	local log = ns.Queue.Log().log
+	return true, log[#log]
 end
+
+E.merchantRunning = false
 
 local function refreshMerchant()
 	local f = E.merchantFrame
-	if not f or not f:IsShown() then return end
+	if not f then return end
 	local list = E.VendorList()
+	-- The panel shows while at a merchant who sells the plan's reagents.
+	if E.atMerchant and #list > 0 then showPanel(f, "merchant", true) end
+	if not f:IsShown() then return end
 	local lines = {}
 	for k = 1, math.min(#list, #f.lines) do
 		lines[k] = string.format("%s ×%d", list[k].name, list[k].need)
@@ -133,7 +216,10 @@ local function refreshMerchant()
 	setLines(f, lines)
 	f.status:SetText(E.merchantStatus)
 	local e = list[1]
-	if e then
+	if E.merchantRunning then
+		f.button:SetText(ns.T("Sto comprando…", "Buying…"))
+		f.button:Disable()
+	elseif e then
 		local qty, cost = batch(e)
 		f.button:SetText(string.format(ns.T("Compra %d × %s (%s)", "Buy %d × %s (%s)"), qty, e.name, ns.Money(cost)))
 		if qty > 0 then f.button:Enable() else f.button:Disable() end
@@ -144,18 +230,69 @@ local function refreshMerchant()
 end
 E.RefreshMerchant = refreshMerchant
 
+-- The option to buy on open: every line of the plan this merchant sells,
+-- one purchase a step, each checked against the gold before the next.
+local function merchantStep(run)
+	if not (E.merchantRunning and E.atMerchant and run == E.merchantRun) then return end
+	if run.entry then
+		-- The last purchase: the gold moved, or it did nothing.
+		if (GetMoney() or 0) < run.money then
+			run.entry, run.waited, run.bought = nil, 0, run.bought + 1
+		elseif run.waited < 3 then
+			run.waited = run.waited + 1
+			return later(function() merchantStep(run) end)
+		else
+			local log = ns.Queue.Log().log
+			if log[#log] == run.entry then table.remove(log) end
+			E.merchantRunning = false
+			E.merchantStatus = ns.T("Il mercante non ha venduto: usa il pulsante.", "The merchant did not sell: use the button.")
+			E.Note("merchant", false, "nothing bought")
+			return refreshMerchant()
+		end
+	end
+	run.money = GetMoney() or 0
+	local ok, did, entry = pcall(E.BuyNext)
+	if not ok then
+		E.merchantRunning = false
+		E.merchantStatus = ns.T("Acquisto automatico non riuscito: usa il pulsante.", "Automatic purchase failed: use the button.")
+		E.Note("merchant", false, did)
+		return refreshMerchant()
+	end
+	if did and run.steps < MAX_STEPS then
+		run.entry, run.steps = entry, run.steps + 1
+		refreshMerchant()
+		return later(function() merchantStep(run) end)
+	end
+	E.merchantRunning = false
+	-- Full bags or too little gold are no fault of the client's: only a
+	-- run that bought is recorded here (one that did nothing is, above).
+	if run.bought > 0 then E.Note("merchant", true) end
+	refreshMerchant()
+end
+
+function E.AutoBuy()
+	if E.merchantRunning or #E.VendorList() == 0 then return false end
+	E.merchantRunning = true
+	E.merchantRun = { steps = 0, bought = 0, waited = 0 }
+	merchantStep(E.merchantRun)
+	return true
+end
+
 ns.On("MERCHANT_SHOW", function()
+	E.atMerchant = true
+	E.merchantStatus = ""
 	if #E.VendorList() == 0 then return end
 	E.merchantFrame = E.merchantFrame or panel("AzerothCapitalMerchantPanel", ns.T("Reagenti del piano", "Plan reagents"), function()
 		E.BuyNext()
 		refreshMerchant()
 	end, "merchant")
-	E.merchantStatus = ""
-	ns.Windows.Place("merchant")
-	E.merchantFrame:Show()
 	refreshMerchant()
+	if E.AutoOn("merchant") then E.AutoBuy() end
 end)
-ns.On("MERCHANT_CLOSED", function() if E.merchantFrame then E.merchantFrame:Hide() end end)
+ns.On("MERCHANT_CLOSED", function()
+	E.atMerchant, E.merchantRunning = false, false
+	if E.merchantFrame then E.merchantFrame:Hide() end
+end)
 
 -- ----------------------------------------------------------------- mail
 
@@ -168,19 +305,50 @@ local function letterKey(i)
 	return table.concat({ tostring(sender), tostring(subject), tostring(money), tostring(itemCount), tostring(math.floor((daysLeft or 0) * 24)) }, "|")
 end
 
--- System mail without cash on delivery: auction house sales, purchases,
--- expired and cancelled auctions. Letters from players are left alone.
-local function collectable(i)
-	local _, _, _, _, money, cod, _, itemCount, _, _, _, canReply = GetInboxHeaderInfo(i)
-	if (cod or 0) > 0 or canReply then return false end
-	if (stuck[letterKey(i)] or 0) >= 2 then return false end
+-- A letter from a player (it can be answered) or with cash on delivery:
+-- never touched.
+local function personal(i)
+	local _, _, _, _, _, cod, _, _, _, _, _, canReply = GetInboxHeaderInfo(i)
+	return (cod or 0) > 0 or canReply and true or false
+end
+
+-- The auction house's mail (and the game's own letters): sales,
+-- purchases, expired and cancelled auctions, with gold or goods in it.
+local function auctionMail(i)
+	if personal(i) then return false end
+	local _, _, _, _, money, _, _, itemCount = GetInboxHeaderInfo(i)
 	return (money or 0) > 0 or (itemCount or 0) > 0
+end
+
+local function collectable(i)
+	return auctionMail(i) and (stuck[letterKey(i)] or 0) < 2
 end
 
 function E.MailCount()
 	local n = 0
 	for i = 1, (GetInboxNumItems and GetInboxNumItems() or 0) do
 		if collectable(i) then n = n + 1 end
+	end
+	return n
+end
+
+-- Letters from players left in the mailbox, for the panel and the guide.
+function E.PlayerLetters()
+	local n = 0
+	for i = 1, (GetInboxNumItems and GetInboxNumItems() or 0) do
+		if personal(i) then n = n + 1 end
+	end
+	return n
+end
+
+-- Gold letters and items still in the auction mail: what a run takes.
+local function mailThings()
+	local n = 0
+	for i = 1, (GetInboxNumItems and GetInboxNumItems() or 0) do
+		if auctionMail(i) then
+			local _, _, _, _, money, _, _, itemCount = GetInboxHeaderInfo(i)
+			n = n + ((money or 0) > 0 and 1 or 0) + (itemCount or 0)
+		end
 	end
 	return n
 end
@@ -199,7 +367,7 @@ function E.CollectStep()
 				return true
 			end
 			if (itemCount or 0) > 0 then
-				if freeSlots() == 0 then return false, ns.T("Borse piene.", "Bags full.") end
+				if freeSlots() == 0 then return false, ns.T("Borse piene: libera spazio e premi Ritira.", "Bags full: make room and press Collect.") end
 				for a = 1, (ATTACHMENTS_MAX_RECEIVE or 16) do
 					if GetInboxItem(i, a) then
 						TakeInboxItem(i, a)
@@ -215,88 +383,173 @@ end
 E.mailRunning = false
 local mailSteps = 0
 
+-- The panel shows while collecting, or when something is left that the
+-- automatic run could not take (bags full, a letter that stays, a run that
+-- did nothing); with the option off, whenever there is mail to collect.
 local function refreshMail()
 	local f = E.mailFrame
-	if not f or not f:IsShown() then return end
+	if not f then return end
 	local n = E.MailCount()
-	setLines(f, { string.format(ns.T("%d lettere dalla casa d'aste", "%d auction house letters"), n) })
+	local want = E.atMail and (E.mailRunning or (n > 0 and (not E.AutoOn("mail") or E.mailLeft ~= nil)))
+	showPanel(f, "mail", want)
+	if not f:IsShown() then return end
+	local players = E.PlayerLetters()
+	setLines(f, { string.format(ns.T("%d lettere delle aste", "%d auction house letters"), n),
+		players > 0 and string.format(ns.T("%d di giocatori: restano a te", "%d from players: left to you"), players) or nil })
+	f.status:SetText(E.mailLeft or "")
 	if E.mailRunning then
 		f.button:SetText(ns.T("Ferma", "Stop"))
 		f.button:Enable()
 	elseif n > 0 then
-		f.button:SetText(ns.T("Raccogli tutto", "Collect all"))
+		f.button:SetText(ns.T("Ritira tutto", "Collect all"))
 		f.button:Enable()
 	else
-		f.button:SetText(ns.T("Niente da raccogliere", "Nothing to collect"))
+		f.button:SetText(ns.T("Niente da ritirare", "Nothing to collect"))
 		f.button:Disable()
 	end
 end
 E.RefreshMail = refreshMail
 
+-- The end of a run: what it took, what is left and why.
+local function endMail(why, failed)
+	E.mailRunning = false
+	local run = E.mailRun or {}
+	local taken = math.max(0, (run.things or 0) - mailThings())
+	E.mailResult = { taken = taken, gold = math.max(0, (GetMoney() or 0) - (run.money or 0)), players = E.PlayerLetters(), at = ns.Now() }
+	-- A run that took nothing: its letters are offered to the button again.
+	local nothing = (run.things or 0) > 0 and taken == 0
+	if failed or nothing then stuck = {} end
+	E.mailLeft = (E.MailCount() > 0 or failed) and (why or ns.T("Non tutto è stato ritirato: premi Ritira tutto.", "Not everything was collected: press Collect all.")) or nil
+	-- A known reason (bags full) is no fault of the client's.
+	if run.auto then
+		if failed then
+			E.Note("mail", false, failed)
+		elseif (run.things or 0) > 0 and not (nothing and why) then
+			E.Note("mail", not nothing, nothing and "nothing taken" or nil)
+		end
+	end
+	-- What is left in the mailbox, for the app.
+	if ns.CaptureMail then ns.CaptureMail() end
+	refreshMail()
+	if ns.Session and ns.Session.Refresh then ns.Safe(ns.Session.Refresh) end
+end
+
 local function mailStep()
 	if not E.mailRunning then return end
 	mailSteps = mailSteps + 1
-	local ok, why = E.CollectStep()
-	if ok and mailSteps < MAX_STEPS then
+	local ok, did, why = pcall(E.CollectStep)
+	if not ok then return endMail(ns.T("Ritiro non riuscito: premi Ritira tutto.", "Collecting failed: press Collect all."), did) end
+	if did and mailSteps < MAX_STEPS then
 		-- A letter that empties is gone; one that stays is retried twice.
-		C_Timer.After(STEP, function() ns.Safe(mailStep) end)
+		later(mailStep)
+		refreshMail()
 	else
-		E.mailRunning = false
-		if E.mailFrame then E.mailFrame.status:SetText(why or ns.T("Raccolto.", "Collected.")) end
-		-- What is left in the mailbox, for the app.
-		if ns.CaptureMail then ns.CaptureMail() end
+		endMail(why)
 	end
+end
+
+-- Starts collecting (`auto`: by itself, when the mailbox opened).
+function E.StartCollect(auto)
+	if E.mailRunning then return false end
+	-- Read the invoices first: once the gold is taken, the letter is gone.
+	if ns.CaptureMail then ns.CaptureMail() end
+	E.mailRunning, mailSteps, E.mailLeft = true, 0, nil
+	E.mailRun = { auto = auto or nil, things = mailThings(), money = GetMoney and GetMoney() or 0 }
 	refreshMail()
+	mailStep()
+	return true
 end
 
 function E.ToggleCollect()
 	if E.mailRunning then
 		E.mailRunning = false
+		E.mailLeft = ns.T("Fermato.", "Stopped.")
+		refreshMail()
 	else
-		-- Read the invoices first: once the gold is taken, the letter is gone.
-		if ns.CaptureMail then ns.CaptureMail() end
-		E.mailRunning, mailSteps = true, 0
-		mailStep()
+		E.StartCollect(false)
 	end
-	refreshMail()
+end
+
+-- The mailbox opened, or its letters arrived: the auction mail is
+-- collected by itself once a visit.
+local function autoMail()
+	if E.atMail and E.mailAuto and not E.mailRunning and E.AutoOn("mail") and E.MailCount() > 0 then
+		E.mailAuto = false
+		E.StartCollect(true)
+	end
 end
 
 ns.On("MAIL_SHOW", function()
 	E.mailFrame = E.mailFrame or panel("AzerothCapitalMailPanel", ns.T("Posta delle aste", "Auction mail"), E.ToggleCollect, "mail")
-	E.mailFrame.status:SetText("")
-	ns.Windows.Place("mail")
-	E.mailFrame:Show()
+	E.atMail, E.mailAuto, E.mailLeft, E.mailResult = true, true, nil, nil
+	stuck = {}
 	refreshMail()
+	autoMail()
 end)
-ns.On("MAIL_INBOX_UPDATE", function() ns.Debounce("mailpanel", 0.3, refreshMail) end)
+ns.On("MAIL_INBOX_UPDATE", function()
+	ns.Debounce("mailpanel", 0.3, function()
+		autoMail()
+		refreshMail()
+	end)
+end)
 ns.On("MAIL_CLOSED", function()
-	E.mailRunning = false
+	E.atMail, E.mailRunning = false, false
 	if E.mailFrame then E.mailFrame:Hide() end
 end)
 
 -- ----------------------------------------------------------------- bank
 
--- Reagents of the plan's crafts beyond what the bags hold.
+local function bankCount(itemID)
+	local all = C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, true) or 0
+	return math.max(0, (tonumber(all) or 0) - bagCount(itemID))
+end
+
+-- What the bags lack that the plan or the stock for the reset needs now:
+-- the reagents of the crafts still to make (counted from what is left of
+-- each line, not its whole quantity), the products to post (the plan's
+-- post list and today's lot of the stock for the reset). `n`: how many the
+-- bags lack.
 function E.BankNeeds()
 	local d = ns.AppData()
 	if not (d and ns.db) then return {} end
 	local need = {}
+	local C = ns.CraftQueue
 	for _, line in ipairs(ns.Lists().crafts or {}) do
 		local s = ns.db.schematics and ns.db.schematics[line.spell]
-		for _, r in ipairs(s and s.r or {}) do
-			need[r[1]] = (need[r[1]] or 0) + (tonumber(line.n) or 0) * math.max(1, r[2] or 1)
+		local left = math.max(0, (tonumber(line.n) or 0) - (C and C.Done and C.Done(line.spell) or 0))
+		for _, r in ipairs(left > 0 and s and s.r or {}) do
+			need[r[1]] = (need[r[1]] or 0) + left * math.max(1, r[2] or 1)
 		end
 	end
+	local sell = {}
+	for _, l in ipairs(ns.Lists().posts or {}) do
+		local n = tonumber(l.n) or 0
+		if n > 0 and l.i then sell[l.i] = math.max(sell[l.i] or 0, n) end
+	end
+	for _, l in ipairs(ns.Queue and ns.Queue.ResetLots and ns.Queue.ResetLots() or {}) do
+		if not sell[l.i] then sell[l.i] = l.n end
+	end
+	for id, n in pairs(sell) do need[id] = (need[id] or 0) + n end
 	local out = {}
 	for id, n in pairs(need) do
 		local missing = n - bagCount(id)
-		if missing > 0 then out[#out + 1] = { i = id, n = missing } end
+		if missing > 0 then out[#out + 1] = { i = id, n = missing, sell = sell[id] ~= nil or nil } end
 	end
 	table.sort(out, function(a, b) return a.i < b.i end)
 	return out
 end
 
--- The first bank slot holding a reagent still missing from the bags.
+-- Of those, what the bank holds (by the game's count of bags and bank).
+function E.InBank()
+	local out = {}
+	for _, e in ipairs(E.BankNeeds()) do
+		local there = bankCount(e.i)
+		if there > 0 then out[#out + 1] = { i = e.i, n = math.min(e.n, there), sell = e.sell } end
+	end
+	return out
+end
+
+-- The first bank slot holding something still missing from the bags.
 local function nextBankSlot()
 	local missing = {}
 	for _, e in ipairs(E.BankNeeds()) do missing[e.i] = true end
@@ -315,7 +568,12 @@ local bankSteps = 0
 
 local function refreshBank()
 	local f = E.bankFrame
-	if not f or not f:IsShown() then return end
+	if not f then return end
+	local slot = E.atBank and nextBankSlot()
+	-- The panel shows while moving, when something is left that the run
+	-- could not take, or (option off) when there is something to take.
+	showPanel(f, "bank", E.atBank and (E.bankRunning or (slot and (not E.AutoOn("bank") or E.bankLeft ~= nil))) and true or false)
+	if not f:IsShown() then return end
 	local lines = {}
 	for _, e in ipairs(E.BankNeeds()) do
 		if #lines >= #f.lines then break end
@@ -323,10 +581,11 @@ local function refreshBank()
 		lines[#lines + 1] = string.format("%s ×%d", ns.Plain(name), e.n)
 	end
 	setLines(f, lines)
+	f.status:SetText(E.bankLeft or "")
 	if E.bankRunning then
 		f.button:SetText(ns.T("Ferma", "Stop"))
 		f.button:Enable()
-	elseif nextBankSlot() then
+	elseif slot then
 		f.button:SetText(ns.T("Prendi dalla banca", "Take from the bank"))
 		f.button:Enable()
 	else
@@ -336,43 +595,91 @@ local function refreshBank()
 end
 E.RefreshBank = refreshBank
 
+-- Units in the bags of what a run is after.
+local function bagsOf(list)
+	local n = 0
+	for _, e in ipairs(list) do n = n + bagCount(e.i) end
+	return n
+end
+
+local function endBank(why, failed)
+	E.bankRunning = false
+	local run = E.bankRun or {}
+	local moved = math.max(0, bagsOf(run.items or {}) - (run.before or 0))
+	local slotLeft = nextBankSlot()
+	E.bankResult = { moved = moved, at = ns.Now() }
+	E.bankLeft = (failed or (slotLeft and why)) and (why or ns.T("Non tutto è stato preso: premi Prendi dalla banca.", "Not everything was taken: press Take from the bank.")) or nil
+	if run.auto then
+		if failed then
+			E.Note("bank", false, failed)
+		elseif (run.steps or 0) > 0 then
+			-- Stacks were used but nothing reached the bags: it did nothing.
+			E.Note("bank", moved > 0 or not run.counted, (moved == 0 and run.counted) and "nothing moved" or nil)
+		end
+	end
+	refreshBank()
+	if ns.Session and ns.Session.Refresh then ns.Safe(ns.Session.Refresh) end
+end
+
 local function bankStep()
 	if not E.bankRunning then return end
 	bankSteps = bankSteps + 1
 	local bag, slot = nextBankSlot()
+	local run = E.bankRun or {}
+	local info = bag and C_Container.GetContainerItemInfo(bag, slot)
+	-- The stack used a moment ago is still there: the move did nothing.
+	if info and run.bag == bag and run.slot == slot and run.item == info.itemID and run.count == info.stackCount then
+		return endBank(ns.T("Non si è spostato nulla: premi Prendi dalla banca.", "Nothing moved: press Take from the bank."), run.auto and "nothing moved" or nil)
+	end
 	if bag and freeSlots() > 0 and bankSteps < MAX_STEPS then
 		-- With the bank open, using a bank slot moves its stack to the bags.
-		C_Container.UseContainerItem(bag, slot)
-		C_Timer.After(STEP, function() ns.Safe(bankStep) end)
+		local ok, err = pcall(C_Container.UseContainerItem, bag, slot)
+		if not ok then return endBank(ns.T("Spostamento non riuscito: premi Prendi dalla banca.", "Moving failed: press Take from the bank."), err) end
+		run.steps, run.bag, run.slot, run.item, run.count = (run.steps or 0) + 1, bag, slot, info and info.itemID, info and info.stackCount
+		later(bankStep)
+		refreshBank()
 	else
-		E.bankRunning = false
-		if E.bankFrame then
-			E.bankFrame.status:SetText(bag and freeSlots() == 0 and ns.T("Borse piene.", "Bags full.") or ns.T("Fatto.", "Done."))
-		end
+		endBank(bag and freeSlots() == 0 and ns.T("Borse piene.", "Bags full.") or nil)
 	end
+end
+
+-- Starts taking from the bank (`auto`: by itself, when the bank opened).
+function E.StartBank(auto)
+	if E.bankRunning then return false end
+	local items = E.BankNeeds()
+	E.bankRunning, bankSteps, E.bankLeft = true, 0, nil
+	-- `counted`: the game's count of the bags can tell whether a move worked.
+	E.bankRun = { auto = auto or nil, items = items, before = bagsOf(items), steps = 0, counted = C_Item and C_Item.GetItemCount ~= nil }
 	refreshBank()
+	bankStep()
+	return true
 end
 
 function E.ToggleBank()
-	E.bankRunning = not E.bankRunning
-	bankSteps = 0
-	if E.bankRunning then bankStep() end
-	refreshBank()
+	if E.bankRunning then
+		E.bankRunning = false
+		E.bankLeft = ns.T("Fermato.", "Stopped.")
+		refreshBank()
+	else
+		E.StartBank(false)
+	end
 end
 
 ns.On("BANKFRAME_OPENED", function()
+	E.atBank, E.bankLeft, E.bankResult = true, nil, nil
 	if #E.BankNeeds() == 0 then return end
-	E.bankFrame = E.bankFrame or panel("AzerothCapitalBankPanel", ns.T("Reagenti dalla banca", "Reagents from the bank"), E.ToggleBank, "bank")
-	E.bankFrame.status:SetText("")
-	ns.Windows.Place("bank")
-	E.bankFrame:Show()
-	refreshBank()
+	E.bankFrame = E.bankFrame or panel("AzerothCapitalBankPanel", ns.T("Dalla banca", "From the bank"), E.ToggleBank, "bank")
+	if E.AutoOn("bank") and nextBankSlot() then
+		E.StartBank(true)
+	else
+		refreshBank()
+	end
 end)
 ns.On("BAG_UPDATE_DELAYED", function()
 	refreshBank()
 	refreshMerchant()
 end)
 ns.On("BANKFRAME_CLOSED", function()
-	E.bankRunning = false
+	E.atBank, E.bankRunning = false, false
 	if E.bankFrame then E.bankFrame:Hide() end
 end)

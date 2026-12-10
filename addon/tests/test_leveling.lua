@@ -108,7 +108,7 @@ C.Refresh()
 check(has(cp.rows[4].left:GetText(), "75–110 Elixir of Lion's Strength") and has(cp.rows[4].left:GetText(), "|cffff8040"), "a later step, orange when you get there")
 check(has(cp.rows[5].left:GetText(), "110–150 Elixir of Wisdom") and not cp.rows[6]:IsShown(), "to the end of the path")
 check(has(cp.status:GetText(), "Abilità 62 di 75.") and has(cp.status:GetText(), "Fino a 150: 3 passi") and has(cp.status:GetText(), "si ferma a 150"), "the status: where you are, what is left, where it stops: " .. tostring(cp.status:GetText()))
-check(C.recipe == 2330 and cp.craft:GetText() == "Crea 1 (3 pronti)" and cp.craft:IsEnabled(), "the button crafts the current step's recipe: " .. tostring(cp.craft:GetText()))
+check(C.recipe == 2330 and cp.craft:GetText() == "Crea 3 di " .. rows[1].crafts and cp.craft:IsEnabled(), "the button crafts the current step's recipe, as many as the bags allow: " .. tostring(cp.craft:GetText()))
 check(cp.shop:IsShown() and cp.shop:GetText() == "Spesa all'asta", "the materials button is there")
 
 -- The tooltip of a step: where you are, the app's sentences, the bags.
@@ -151,10 +151,11 @@ C_Spell = nil
 AzerothCapitalDB.trainers = nil
 check(has(table.concat(L.Explain(rows[2], skill), "\n"), "Così lo riportano le guide su Forever"), "a rank's tooltip says what it rests on")
 
--- One craft per click, as everywhere.
+-- The stretch in one click: as many as the bags allow (the game makes them
+-- one after the other), one cast of the game's.
 mock.crafted = {}
 cp.craft:Click()
-check(#mock.crafted == 1 and mock.crafted[1][1] == 2330 and mock.crafted[1][2] == 1, "one craft per click")
+check(#mock.crafted == 1 and mock.crafted[1][1] == 2330 and mock.crafted[1][2] == 3 and mock.crafted[1][3] == true, "one click crafts what the bags allow of the stretch")
 mock.fire("TRADE_SKILL_ITEM_CRAFTED_RESULT")
 mock.fire("UNIT_SPELLCAST_INTERRUPTED", "player", nil, 2330)
 
@@ -204,6 +205,30 @@ mock.fire("AUCTION_HOUSE_CLOSED")
 cp.shop:Click()
 check(L.Sent() == nil and #L.BuyLines(Q.BoughtSince) == 0 and cp.shop:GetText() == "Spesa all'asta", "a second click takes them off the Buy tab")
 
+-- When the path is what is left to do (no plan left), its shopping goes on
+-- the Buy list by itself at the auction house; taken back by hand, it stays
+-- off until sent again.
+do
+	local c = ns.Char()
+	local profs = c.professions
+	c.professions = { { name = "Alchimia", rank = 62, max = 75 } }
+	check(c.levelAuto == false and L.ShoppingLeft() == 0, "taken back by hand: remembered, and not counted")
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(L.Sent() == nil, "so it is not sent by itself")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	L.SetAuto(true)
+	local n = L.ShoppingLeft()
+	check(n == 5, "the guide counts the path's lines to buy: " .. n)
+	local task
+	for _, t in ipairs(ns.Session.Tasks()) do if t.key == "buy" then task = t end end
+	check(task and task.title == "Compra 5 materiali alla casa d'aste", "and says to buy them: " .. tostring(task and task.title))
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(L.Sent() == "alchemy" and Q.mode == "buy" and #Q.entries == 5 and Q.entries[1].recipe and Q.Searching(), "the path is what is left: its shopping on the Buy tab by itself, searched")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	L.ClearBuy()
+	c.professions = profs
+end
+
 -- The same list made sure 19 times in 20: every craft over the average
 -- takes its full materials, also of what the bags covered.
 do
@@ -221,7 +246,7 @@ do
 	check(sure[2447].n == byId[2447].n + extra[1] + extra[3] and sure[765].n == byId[765].n + extra[1], "an item of two steps takes the spare crafts of both")
 	check(sureVendor[1].n == 44 + extra[1] + extra[3], "the vials of the spare crafts too, though the bags covered the first step's")
 	cp.shop:Click()
-	check(has(cp.status:GetText(), "Quantità per riuscire 95 volte su 100 in ogni tratto") and has(cp.status:GetText(), tostring(spare) .. " creazioni oltre la media"), "the status says the list is a sure one: " .. tostring(cp.status:GetText()))
+	check(has(cp.status:GetText(), "Bastano 95 volte su 100") and has(cp.status:GetText(), tostring(spare) .. " creazioni oltre la media"), "the status says the list is a sure one: " .. tostring(cp.status:GetText()))
 	local lines = {}
 	for _, l in ipairs(L.BuyLines(Q.BoughtSince)) do lines[l.i] = l end
 	check(lines[2450].n == sure[2450].n, "and that is what goes to the Buy tab")
@@ -249,7 +274,13 @@ learned[3170] = true
 ns.CaptureRecipes()
 counts[2449] = 4
 C.Refresh()
-check(cp.craft:GetText() == "Crea 1 (2 pronti)" and cp.craft:IsEnabled(), "learned: the button crafts it: " .. tostring(cp.craft:GetText()))
+check(has(cp.craft:GetText(), "Crea 2 di ") and cp.craft:IsEnabled(), "learned: the button crafts it: " .. tostring(cp.craft:GetText()))
+-- Materials for the whole stretch: all of it in one click.
+counts[2449] = 400
+C.Refresh()
+check(cp.craft:GetText() == "Crea tutti (" .. L.Rows(p, skill, cap)[1].crafts .. ")", "with the materials for the whole stretch: Craft all: " .. tostring(cp.craft:GetText()))
+counts[2449] = 4
+C.Refresh()
 
 -- The first row switches to the recipes of now, and back.
 cp.rows[1]:Click()

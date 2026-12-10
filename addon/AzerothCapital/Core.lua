@@ -1,10 +1,12 @@
 -- Azeroth Capital — core: namespace, saved data, events, helpers.
 --
 -- Design rules:
---  * No automation. The addon observes and suggests; buying, posting and
---    cancelling at the auction house happen only when the player clicks
---    the panel's button, one game action per click (the game enforces
---    this for those functions, and the addon never works around it).
+--  * No bots. Buying, posting, cancelling, crafting and opening a
+--    profession happen only when the player clicks a button or presses the
+--    Next step key, one game action each (the game enforces this for those
+--    functions, and the addon never works around it). What the game allows
+--    without a click (searching, reading and taking mail, moving bank
+--    items, showing the addon's own panels) the addon does by itself.
 --  * No network and no hidden data. Everything recorded is visible in
 --    WTF/Account/<ACCOUNT>/SavedVariables/AzerothCapital.lua, which the
 --    desktop app reads after a logout or /reload.
@@ -14,7 +16,9 @@
 local ADDON_NAME, ns = ...
 ns = ns or {}
 ns.name = ADDON_NAME or "AzerothCapital"
-ns.version = "0.5.2"
+-- The version the .toc declares (the one CurseForge and the app show).
+ns.version = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ns.name, "Version"))
+	or (GetAddOnMetadata and GetAddOnMetadata(ns.name, "Version")) or "0.7.0"
 -- The app build this copy came with, stamped when the app is packaged
 -- ("<build> · <commit>"): the self-test tells which code the game runs.
 ns.build = "dev"

@@ -3,6 +3,19 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Changed
+- **One guide in the addon: Next step.** The small card now says what to do now in one line, with one big button that does it: where you stand, the action itself (*Buy 30*, *Craft 5*, *Post at 54c*, *Collect*, *Take from the bank*); elsewhere *Take me there* (TomTom or the map pin to the nearest auction house, mailbox, bank, trainer, or a merchant you met who sells the reagent); for a craft, a button that opens the profession. Under it, at most three lines of what comes after. The order: new data from the app, the mail at the mailbox, buy (the plan, then the path to 300), merchant reagents, the bank, craft (the plan, the stock for the reset, the path), sell (your bags, the reset's lot of the day), undercut auctions. With nothing left: *All done for today* and the gold the session made. The first time (no prices, no app data) it shows three steps to start, with ticks.
+- **The key in one press.** A *Choose a key* button on the card waits for the next key you press and binds Next step to it; the Keybindings menu is no longer needed. The key does exactly what the card's button does. Closing the card is remembered; the minimap button's right click or the key bring it back.
+- **The auction house runs itself.** The Auction panel opens on the first tab with something to do (Buy, then Sell, then Undercut; with nothing to do it says so, never an empty Undercut tab), searches all of that tab's lines by itself, and when a tab is done moves on to the next one with work and searches it. Every purchase, post and cancel is still one click or key press of yours. The full scan waits for those searches, and its progress shows on the panel instead of in chat. With Auctionator, the panel now opens beside it too; an option leaves the plan's buying to Auctionator's list.
+- **Errands by themselves.** At the mailbox the auction house's mail is collected as it opens (letters from players are left and counted); at the bank the addon takes out the reagents the plan still needs, counted from the crafts left rather than the whole plan, and the products to sell now; buying the plan's reagents from a merchant as it opens is an option, off by default because it spends gold. Each errand has an option. These have not been checked on the game's client yet: one that errors or does nothing stops, leaves its button, and the self-test says whether each worked the first time.
+- **Sync in one click.** The card's *Load* button loads the app's new data. Before, the second click moved the sync's time on, so the data the app had just written looked old and the addon kept asking to sync again. The terminal opens again after the reload; after two loads with nothing new, the card says the app has not written.
+- **The path to 300 in fewer clicks.** *Craft all (N)* makes the current stretch in one click, as many as the bags allow. When the path is what is left to do, its shopping goes on the Buy tab by itself. The key and the card cover the path, and the crafts of the stock for the reset.
+- **The stock for the reset's lot of the day** goes on the Sell tab, one a day.
+- The terminal's Today tab starts with the guide's step and its button; its separate buy, craft and sell rows are gone.
+- **Plain words, less noise.** One name per panel (Next step, Auction panel, Profession panel); no commands in what the addon writes for you; at login one chat line at most (the undercut auctions, with the alert in the middle of the screen, which is now only for them); margin warnings stay on the panel; shorter tooltips and status lines. The options page has two columns and the new switches, says the automatic scan runs when the last one is over half an hour old, and the addon reports its real version.
+
 ## 0.7.0
 
 ### New

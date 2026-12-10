@@ -44,7 +44,7 @@ The **To start** panel on Today follows these steps and has a button for each on
 
 ## 5. Automatic sync
 
-No buttons needed. Every time the game saves (`/reload`, logout or quitting), the app imports the data within about ten seconds and prepares the new lists for the addon. The same happens after every market refresh. In game, a `/reload` is all it takes to load them. When you update the app, the addon updates itself too.
+No buttons needed. Every time the game saves (`/reload`, logout or quitting), the app imports the data within about ten seconds and prepares the new lists for the addon. The same happens after every market refresh. In game, the **Load** button on the Next step card (or a `/reload`) loads them. When you update the app, the addon updates itself too.
 
 You will find it under **Settings → World of Warcraft**, with the time of the last imported save. *Import now* and *Export now* are still available.
 
@@ -56,12 +56,12 @@ You will find it under **Settings → World of Warcraft**, with the time of the 
 
 ## 6. From the app to the game
 
-1. After the sync, type `/reload` in game.
+1. After the sync, press **Load** on the Next step card in game (or type `/reload`).
 2. Type `/ac`: the **terminal** opens, with *Today*, *Market* (search any item), *Production* and *Sell*: what the app worked out, in the game.
-3. The **Next step** panel (top right) says what to do now: buy, collect the mail, craft, sell. Set a key for it in **Options → Keybindings → AddOns → Azeroth Capital**: each press then does the next action where you are (at the auction house it buys the plan line by line; at the profession window it crafts a whole planned batch).
+3. The **Next step** card (top right) says what to do now (buy, craft, sell) and its big button does it; when you are elsewhere it says **Take me there**. Press **Choose a key** on the card, then the key you want: each press then does the next action where you are. The mailbox's auction mail is collected and the bank's reagents taken out by themselves.
 4. Hover over an item: the tooltip shows the prices.
 5. Open the auction house.
-   - **With Auctionator**: in its *Shopping* tab you will find the lists **Azeroth Capital · Shopping** and **Azeroth Capital · Bargains**, with quantity and maximum price already set. Buy from there as usual: the addon records the purchases. Our panel stays closed; `/ac ah` reopens it.
+   - **With Auctionator**: in its *Shopping* tab you will find the lists **Azeroth Capital · Shopping** and **Azeroth Capital · Bargains**, with quantity and maximum price already set. Buy from there as usual: the addon records the purchases. Our Auction panel opens beside it for selling and undercut auctions; an option in the addon's settings leaves the plan's buying to Auctionator.
    - **Without Auctionator**: the **Azeroth Capital panel** appears on the right, with the **Buy**, **Sell** and **Undercut** tabs.
    - **First try: a single small purchase.** *Search*, check the maximum price, buy one unit, then confirm.
    - **Sell**: press *Search* and check the suggested price before posting.

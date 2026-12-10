@@ -129,7 +129,7 @@ function I.Click(itemID, fallback, button)
 	if not shift and button ~= "RightButton" then return false end
 	if shift and toChat(itemID) then return true end
 	if button == "RightButton" and I.ToAuction(itemID, fallback) then return true end
-	I.Copy(I.Name(itemID, fallback) or "", I.AuctionOpen() and nil or ns.T("Copia il nome e incollalo nella ricerca dell'asta", "Copy the name and paste it in the auction house's search"))
+	I.Copy(I.Name(itemID, fallback) or "", (not I.AuctionOpen()) and ns.T("Copia il nome e incollalo nella ricerca dell'asta", "Copy the name and paste it in the auction house's search") or nil)
 	return true
 end
 

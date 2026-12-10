@@ -392,6 +392,71 @@ function L.BuyLines(boughtSince, matches)
 	return out
 end
 
+-- Whether the path's shopping goes on the Buy list by itself (per
+-- character): on, unless the player took it back by hand.
+function L.SetAuto(on)
+	local c = ns.Char and ns.Char()
+	if type(c) ~= "table" then return end
+	if on == false then c.levelAuto = false else c.levelAuto = nil end
+end
+
+-- The plan has nothing left to buy or craft, or there is no plan: the path
+-- is what is left to do.
+function L.PlanDone()
+	local lists = ns.Lists and ns.Lists() or {}
+	local bought = ns.Queue and ns.Queue.Ledger and ns.Queue.Ledger().bought or {}
+	for _, l in ipairs(type(lists.shopping) == "table" and lists.shopping or {}) do
+		if num(l.n) - num(bought[l.i]) > 0 then return false end
+	end
+	for _, line in ipairs(type(lists.crafts) == "table" and lists.crafts or {}) do
+		if num(line.n) - (ns.CraftQueue and ns.CraftQueue.Done(line.spell) or 0) > 0 then return false end
+	end
+	return true
+end
+
+-- The first profession of this character whose path still has something
+-- to buy at the auction house (the skill as the game last reported it).
+function L.NextShopping()
+	local c = ns.Char and ns.Char()
+	if not (type(c) == "table" and type(c.professions) == "table") then return nil end
+	for _, p in ipairs(c.professions) do
+		local path, slug = L.Path(p.name)
+		if path and slug and type(path.steps) == "table" then
+			local rows = L.Rows(path, num(p.rank), num(p.max))
+			local auction = L.Shopping(path, rows, L.Sure())
+			if #auction > 0 then return { path = path, slug = slug, rows = rows, n = #auction, prof = p.name } end
+		end
+	end
+	return nil
+end
+
+-- Lines of a path left to buy: those sent to the Buy list, else (when the
+-- path is what is left and the player did not take it back) those it
+-- would send. Reads only.
+function L.ShoppingLeft()
+	if L.Sent() then
+		local lines = L.BuyLines(ns.Queue and ns.Queue.BoughtSince, nil)
+		if #lines > 0 then return #lines end
+	end
+	local c = ns.Char and ns.Char()
+	if type(c) ~= "table" or c.levelAuto == false or not L.PlanDone() then return 0 end
+	local s = L.NextShopping()
+	return s and s.n or 0
+end
+
+-- At the auction house, when the path is what is left to do: its shopping
+-- goes on the Buy list by itself, as the profession panel's Shopping button
+-- sends it.
+function L.AutoSend()
+	local c = ns.Char and ns.Char()
+	if type(c) ~= "table" or c.levelAuto == false or not L.PlanDone() then return false end
+	if L.Sent() and #L.BuyLines(ns.Queue and ns.Queue.BoughtSince, nil) > 0 then return false end
+	local s = L.NextShopping()
+	if not s then return false end
+	L.SendToBuy(s.path, s.slug, s.rows)
+	return true
+end
+
 -- ------------------------------------------------------------- the words
 
 local COLOUR = { [0] = "|cffff8040", [1] = "|cffffff00", [2] = "|cff40bf40", [3] = "|cff808080" }

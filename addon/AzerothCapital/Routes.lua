@@ -140,7 +140,7 @@ end
 function ns.ShowRoute(zone)
 	local route = findRoute(zone)
 	if not route or type(route.points) ~= "table" or #route.points == 0 then
-		ns.Print(ns.T("Nessun percorso: crealo nell'app (Mappe) ed esportalo, poi /reload.", "No route: plan one in the app (Maps), export it, then /reload."))
+		ns.Print(ns.T("Nessun percorso: crealo nell'app (Mappe) ed esportalo, poi Sincronizza nel terminale.", "No route: plan one in the app (Maps), export it, then Sync in the terminal."))
 		return false
 	end
 	ns.ClearRoute()

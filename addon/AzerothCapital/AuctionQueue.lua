@@ -89,22 +89,36 @@ local function houseName(h)
 end
 Q.HouseName = houseName
 
-local function wrongHouse()
+-- Why the app's lists do not apply here, in a sentence (nil when they do).
+local function wrongHouseText()
 	local ok, exported, here = Q.HouseMatches()
-	if ok then return false end
-	Q.entries, Q.index = {}, 1
+	if ok then return nil end
 	local other, mine = Q.OtherEconomy()
 	if other then
-		setStatus(string.format(ns.T("I prezzi esportati sono di %s, ma questo personaggio è su %s: nell'app passa al mercato %s (c'è un pulsante nella Dashboard), poi /reload.",
-			"The exported prices are for %s, but this character is on %s: in the app switch to the %s market (there is a button on the Dashboard), then /reload."), other, mine, mine:upper()))
+		return string.format(ns.T("I prezzi esportati sono di %s, ma questo personaggio è su %s: nell'app passa al mercato %s (c'è un pulsante nella Dashboard), poi Sincronizza nel terminale.",
+			"The exported prices are for %s, but this character is on %s: in the app switch to the %s market (there is a button on the Dashboard), then Sync in the terminal."), other, mine, mine:upper())
 	elseif exported then
-		setStatus(string.format(ns.T("I prezzi esportati sono della casa %s, ma sei alla casa %s: esporta dall'app per questa casa e /reload.",
-			"The exported prices are for the %s house, but you are at the %s house: export from the app for this house and /reload."),
-			houseName(exported), houseName(here)))
-	else
-		setStatus(ns.T("Nessun dato dall'app: esporta dall'app e /reload.", "No app data: export from the app and /reload."))
+		return string.format(ns.T("I prezzi esportati sono della casa %s, ma sei alla casa %s: esporta dall'app per questa casa, poi Sincronizza nel terminale.",
+			"The exported prices are for the %s house, but you are at the %s house: export from the app for this house, then Sync in the terminal."),
+			houseName(exported), houseName(here))
 	end
+	return ns.T("Nessun dato dall'app.", "No data from the app.")
+end
+
+local function wrongHouse()
+	local text = wrongHouseText()
+	if not text then return false end
+	Q.entries, Q.index = {}, 1
+	setStatus(text)
 	return true
+end
+
+-- A list rebuilt stops whatever was being searched on the old one, and
+-- counts (the panel moves on only from a list it opened itself).
+Q.builds = 0
+local function stopSearching(keep)
+	Q.scanAll, Q.probing, Q.waiting = false, nil, false
+	if not keep then Q.builds = Q.builds + 1 end
 end
 
 -- ------------------------------------------------------------- building
@@ -219,8 +233,11 @@ function Q.CarryLines(here)
 	return out
 end
 
-function Q.BuildBuy()
-	Q.mode, Q.postWarning = "buy", nil
+-- The Buy tab's lines, worked out without touching the queue: the list,
+-- the session's budget and what it already spent, and the status line.
+-- With Auctionator's list chosen for buying, the plan's lines are bought
+-- there and the panel keeps the rest.
+function Q.BuyList()
 	local matches, exported, here = Q.HouseMatches()
 	-- At another house of the same economy (Blackwater for a faction's
 	-- prices, or the other way round) the lists of the exported house do
@@ -237,17 +254,18 @@ function Q.BuildBuy()
 	-- need no app.
 	local level = ns.Leveling and ns.Leveling.BuyLines and ns.Leveling.BuyLines(Q.BoughtSince, matches) or {}
 	if not matches and #carry == 0 and #level == 0 and #ownDeals == 0 then
-		wrongHouse()
 		if alone then
-			setStatus(ns.T("Niente da comprare adesso. Le occasioni arrivano dalle tue scansioni (una settimana di prezzi, qualche ora di scansioni); la spesa del percorso di una professione dalla sua finestra.",
-				"Nothing to buy right now. Bargains come from your scans (a week of prices, a few hours of scans); a profession path's shopping from its window."))
+			return {}, 0, 0, ns.T("Niente da comprare adesso. Le occasioni arrivano dalle tue scansioni dopo qualche giorno.",
+				"Nothing to buy right now. Bargains come from your scans after a few days.")
 		end
-		return
+		return {}, 0, 0, wrongHouseText()
 	end
 	local d = ns.AppData()
 	local ledger = Q.Ledger()
 	local list, budget = {}, 0
-	for _, l in ipairs(matches and ns.Lists().shopping or {}) do
+	-- The plan's lines go to Auctionator's list when the player chose it.
+	local planHere = not (ns.AuctionUI and ns.AuctionUI.BuyWithAuctionator and ns.AuctionUI.BuyWithAuctionator())
+	for _, l in ipairs((matches and planHere) and ns.Lists().shopping or {}) do
 		if not l.vendor and positive(l.max) and positive(l.n) then
 			budget = budget + l.n * l.max
 			-- The app already counted bags, bank and mail at `basis`.
@@ -269,7 +287,7 @@ function Q.BuildBuy()
 			list[#list + 1] = { kind = "shop", i = l.i, name = ns.Plain(l.name) .. (l.recipe and ns.T(" (da imparare)", " (to learn)") or ""), need = l.n, max = l.max, level = true, recipe = l.recipe or nil }
 		end
 	end
-	for _, l in ipairs(matches and d.deals or ownDeals) do
+	for _, l in ipairs(matches and planHere and d.deals or ownDeals) do
 		if positive(l.max) and positive(l.n) then
 			budget = budget + l.n * l.max
 			local need = l.n - (ledger.bought[l.i] or 0)
@@ -280,37 +298,45 @@ function Q.BuildBuy()
 	end
 	-- To buy here and sell at another house (an item already on the list
 	-- keeps its line: one purchase, one ceiling).
-	local carried, gain = 0, 0
+	local gain = 0
 	for _, l in ipairs(carry) do
 		local same
 		for _, e in ipairs(list) do if e.i == l.i then same = e end end
 		local need = l.n - (ledger.bought[l.i] or 0)
 		if not same and need > 0 then
 			budget = budget + l.n * l.max
-			carried, gain = carried + 1, gain + (tonumber(l.p) or 0)
+			gain = gain + (tonumber(l.p) or 0)
 			list[#list + 1] = { kind = "carry", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, sell = l.sell, to = l.to, profit = tonumber(l.p), days = tonumber(l.d), k = tonumber(l.k) }
 		end
 	end
-	Q.entries, Q.index, Q.budget, Q.spent = list, 1, budget, ledger.spent
+	local status
 	if alone then
-		setStatus(#list > 0 and string.format(ns.T("%d oggetti da comprare, al massimo %s: occasioni e scambi dalle tue scansioni, spesa dei percorsi.", "%d items to buy, at most %s: bargains and trades from your scans, paths' shopping."), #list, ns.Money(budget))
-			or ns.T("Quello che c'era da comprare è fatto.", "What there was to buy is done."))
-		return
-	end
-	if not matches and #carry == 0 then
+		status = #list > 0 and string.format(ns.T("%d oggetti da comprare, al massimo %s.", "%d items to buy, at most %s."), #list, ns.Money(budget))
+			or ns.T("Quello che c'era da comprare è fatto.", "What there was to buy is done.")
+	elseif not matches and #carry == 0 then
 		-- Only a path's shopping: no app, or its lists are for another house.
-		setStatus(string.format(ns.T("%d oggetti del percorso della professione da comprare, al massimo %s in totale.", "%d items of the profession's path to buy, at most %s in total."), #list, ns.Money(budget)))
-		return
-	end
-	if not matches then
-		setStatus(#list > 0
+		status = string.format(ns.T("%d oggetti del percorso della professione da comprare, al massimo %s in totale.", "%d items of the profession's path to buy, at most %s in total."), #list, ns.Money(budget))
+	elseif not matches then
+		status = #list > 0
 			and string.format(ns.T("%d oggetti da comprare qui e rivendere alla casa %s: al massimo %s, guadagno atteso %s.", "%d items to buy here and sell at the %s house: at most %s, expected profit %s."),
 				#list, houseName(exported), ns.Money(budget), ns.Money(gain))
-			or string.format(ns.T("Quello che c'era da comprare qui per la casa %s è fatto.", "What there was to buy here for the %s house is done."), houseName(exported)))
-		return
+			or string.format(ns.T("Quello che c'era da comprare qui per la casa %s è fatto.", "What there was to buy here for the %s house is done."), houseName(exported))
+	elseif #list > 0 then
+		status = string.format(ns.T("%d oggetti da comprare, al massimo %s in totale.", "%d items to buy, at most %s in total."), #list, ns.Money(budget))
+	elseif not planHere then
+		status = string.format(ns.T("Il piano si compra con la lista di Auctionator «%s».", "The plan is bought with Auctionator's list “%s”."), ns.Auctionator.SHOP[ns.T(1, 2)])
+	else
+		status = ns.T("Niente da comprare.", "Nothing to buy.")
 	end
-	setStatus(#list > 0 and string.format(ns.T("%d oggetti da comprare, al massimo %s in totale.", "%d items to buy, at most %s in total."), #list, ns.Money(budget))
-		or ns.T("Niente da comprare: crea un piano o cerca occasioni nell'app, poi esporta.", "Nothing to buy: make a plan or look for bargains in the app, then export."))
+	return list, budget, ledger.spent, status
+end
+
+function Q.BuildBuy()
+	Q.mode, Q.postWarning = "buy", nil
+	stopSearching()
+	local list, budget, spent, status = Q.BuyList()
+	Q.entries, Q.index, Q.budget, Q.spent = list, 1, budget, spent
+	setStatus(status or "")
 end
 
 -- First unbound, plain (no random suffix) bag slot holding the item, and
@@ -362,36 +388,94 @@ function Q.OwnPosts()
 	return out
 end
 
-function Q.BuildPost()
-	Q.mode, Q.postWarning = "post", nil
+-- The stock for the reset: one lot a day of each product the bags hold,
+-- posted at today's price within the guard's band (the app sends no band
+-- for it). `posted[item]` is the day its last lot went up.
+local function today() return math.floor(ns.Now() / 86400) end
+function Q.ResetLots()
+	local d = ns.AppData()
+	local r = d and d.reset
+	local out = {}
+	if type(r) ~= "table" or type(r.lines) ~= "table" then return out end
+	local c = ns.Char and ns.Char()
+	local posted = c and type(c.resetLots) == "table" and c.resetLots or {}
+	local G = ns.Guard
+	for _, l in ipairs(r.lines) do
+		local id, lots = tonumber(l.i), tonumber(l.lots) or 0
+		if id and lots > 0 and posted[id] ~= today() and G then
+			local size = math.max(1, math.ceil(((tonumber(l.n) or 0) + (tonumber(l.h) or 0)) / lots))
+			local ask = G.Ask(id)
+			if ask and ask > 0 then
+				local usual = ns.Usual and ns.Usual(id)
+				local min = math.floor((usual or ask) * Q.FLOOR)
+				local vendor = G.VendorPrice(id)
+				if vendor and vendor > 0 then min = math.max(min, math.ceil(vendor / (1 - G.Cut())) + 1) end
+				local max = math.floor((usual or ask) * (ns.USUAL_CEILING or 1.5) + 0.5)
+				if min <= ask and ask <= max then
+					out[#out + 1] = { i = id, n = size, min = min, normal = ask, max = max, name = l.name, reset = true }
+				end
+			end
+		end
+	end
+	return out
+end
+
+-- A lot of the stock for the reset went up: the next one tomorrow.
+function Q.MarkResetLot(itemID)
+	local c = ns.Char and ns.Char()
+	if not c then return end
+	c.resetLots = type(c.resetLots) == "table" and c.resetLots or {}
+	c.resetLots[itemID] = today()
+	-- Days gone are forgotten.
+	for id, day in pairs(c.resetLots) do
+		if type(day) ~= "number" or day < today() - 8 then c.resetLots[id] = nil end
+	end
+end
+
+-- The Sell tab's lines without touching the queue, and its status line.
+function Q.PostList()
+	local list = {}
 	if not ns.AppData() then
-		local list = {}
 		for _, l in ipairs(Q.OwnPosts()) do
 			local slot, count = findInBags(l.i)
 			if slot and count > 0 then
 				list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name), need = math.min(l.n, count), min = l.min, normal = l.normal, max = l.max, advised = Q.AdvisedDuration(l.i, math.min(l.n, count), l.normal) }
 			end
 		end
-		Q.entries, Q.index = list, 1
-		setStatus(#list > 0 and string.format(ns.T("%d oggetti dalle borse, al prezzo di oggi: mai sotto il minimo né sopra il tetto (passa il mouse).", "%d items from your bags, at today's price: never below the floor nor above the ceiling (hover)."), #list)
-			or ns.T("Niente da pubblicare: nelle borse nulla rende di più all'asta che al mercante.", "Nothing to post: nothing in your bags pays more at auction than at a merchant."))
-		return
+		return list, #list > 0 and string.format(ns.T("%d oggetti dalle borse, al prezzo di oggi.", "%d items from your bags, at today's price."), #list)
+			or ns.T("Niente da mettere all'asta: nelle borse nulla rende di più all'asta che al mercante.", "Nothing to post: nothing in your bags pays more at auction than at a merchant.")
 	end
-	if wrongHouse() then return end
-	local d = ns.AppData()
-	local list = {}
+	local wrong = wrongHouseText()
+	if wrong then return list, wrong end
+	local seen = {}
 	for _, l in ipairs(ns.Lists().posts or {}) do
 		local slot, count = findInBags(l.i)
 		local qty = math.min(positive(l.n) and l.n or count, count)
 		-- A malformed band is never posted.
 		local band = positive(l.min) and positive(l.normal) and positive(l.max) and l.min <= l.normal and l.normal <= l.max
 		if slot and qty > 0 and band then
+			seen[l.i] = true
 			list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name), need = qty, min = l.min, normal = l.normal, max = l.max, k = tonumber(l.k), advised = Q.AdvisedDuration(l.i, qty, l.normal) }
 		end
 	end
+	-- Today's lot of the stock for the reset.
+	for _, l in ipairs(Q.ResetLots()) do
+		local slot, count = findInBags(l.i)
+		if slot and count > 0 and not seen[l.i] then
+			local qty = math.min(l.n, count)
+			list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name) .. ns.T(" (lotto del reset)", " (reset lot)"), need = qty, min = l.min, normal = l.normal, max = l.max, reset = true, advised = Q.AdvisedDuration(l.i, qty, l.normal) }
+		end
+	end
+	return list, #list > 0 and string.format(ns.T("%d oggetti da mettere all'asta.", "%d items to post."), #list)
+		or ns.T("Niente da mettere all'asta: nessun oggetto della lista è nelle borse.", "Nothing to post: no listed item is in your bags.")
+end
+
+function Q.BuildPost()
+	Q.mode, Q.postWarning = "post", nil
+	stopSearching()
+	local list, status = Q.PostList()
 	Q.entries, Q.index = list, 1
-	setStatus(#list > 0 and string.format(ns.T("%d oggetti da pubblicare.", "%d items to post."), #list)
-		or ns.T("Niente da pubblicare: nessun oggetto della coda è nelle borse.", "Nothing to post: no queued item is in your bags."))
+	setStatus(status)
 end
 
 -- The length to post an item for: what the app worked out for it (its
@@ -419,8 +503,8 @@ function Q.DurationFor(e)
 	return (e and (e.duration or e.advised)) or Q.duration
 end
 
-function Q.BuildCancel()
-	Q.mode, Q.scanAll, Q.postWarning = "cancel", false, nil
+-- Your active auctions at this house, without touching the queue.
+function Q.CancelList()
 	local list = {}
 	local owned = C_AuctionHouse and C_AuctionHouse.GetOwnedAuctions and C_AuctionHouse.GetOwnedAuctions() or {}
 	for _, a in ipairs(owned) do
@@ -435,27 +519,41 @@ function Q.BuildCancel()
 			}
 		end
 	end
+	return list, #list > 0 and string.format(ns.T("%d aste attive da controllare.", "%d active auctions to check."), #list)
+		or ns.T("Nessuna asta attiva in questa casa d'aste.", "No active auctions at this auction house.")
+end
+
+-- `keep`: the same list again (our auctions arrived), not a new one.
+function Q.BuildCancel(keep)
+	Q.mode, Q.postWarning = "cancel", nil
+	stopSearching(keep)
+	local list, status = Q.CancelList()
 	Q.entries, Q.index = list, 1
-	setStatus(#list > 0 and string.format(ns.T("%d aste attive: premi Controlla tutte.", "%d active auctions: press Check all."), #list)
-		or ns.T("Nessuna asta attiva in questa casa d'aste.", "No active auctions at this auction house."))
+	setStatus(status)
 end
 
 -- Our auctions arrived or changed (the client answers a query, a sale, a
 -- cancellation): the Undercut list follows, keeping what was checked.
 function Q.OnOwnedAuctions()
-	if Q.mode ~= "cancel" or Q.scanAll or Q.Busy() then return end
+	if Q.mode ~= "cancel" then
+		if ns.OnOwnedArrived then ns.Safe(ns.OnOwnedArrived) end
+		return
+	end
+	if Q.scanAll or Q.Busy() then return end
 	local checked = {}
 	for _, e in ipairs(Q.entries) do
 		if e.auctionID then checked[e.auctionID] = e end
 	end
 	local index = Q.index
-	Q.BuildCancel()
+	Q.BuildCancel(true)
 	for _, e in ipairs(Q.entries) do
 		local old = checked[e.auctionID]
 		if old then e.results, e.competitor, e.undercut, e.hold = old.results, old.competitor, old.undercut, old.hold end
 	end
 	Q.index = math.max(1, math.min(index, #Q.entries))
 	if ns.OnQueueChanged then ns.OnQueueChanged() end
+	-- The tab opened before our auctions arrived: they are checked now.
+	if ns.OnOwnedArrived then ns.Safe(ns.OnOwnedArrived) end
 end
 
 -- ------------------------------------------------------------- searching
@@ -571,16 +669,16 @@ local function finishBuy()
 	for _, e in ipairs(none) do ready[#ready + 1] = e end
 	for _, e in ipairs(left) do ready[#ready + 1] = e end
 	Q.entries, Q.index = ready, 1
-	local text = string.format(ns.T("Lista cercata: %d righe da comprare entro il prezzo massimo, %d senza offerte buone oggi (in fondo).", "List searched: %d lines to buy within their ceiling, %d with no good offer today (at the end)."), n, #none)
+	local text = string.format(ns.T("%d righe da comprare entro il prezzo massimo, %d senza offerte buone oggi.", "%d lines to buy within their ceiling, %d with no good offer today."), n, #none)
 	if #names > 0 then
-		local warn = string.format(ns.T("Ai prezzi di adesso %d craft del piano sono in perdita: %s.", "At the prices right now %d planned crafts lose money: %s."), #names, table.concat(names, ", "))
-		if #left > 0 then warn = warn .. string.format(ns.T(" %d materiali che servono solo a loro restano in fondo e non si comprano.", " %d materials needed only for them stay at the end and are not bought."), #left) end
+		local warn = string.format(ns.T("In perdita adesso: %s.", "At a loss right now: %s."), table.concat(names, ", "))
+		if #left > 0 then warn = warn .. string.format(ns.T(" I %d materiali solo per loro non si comprano.", " The %d materials only for them are not bought."), #left) end
 		text = text .. " " .. warn
-		if ns.Alert then ns.Alert(warn) end
 	elseif gaining > 0 then
 		text = text .. " " .. string.format(ns.T("Margini controllati adesso: %d craft del piano in guadagno.", "Margins checked right now: %d planned crafts still pay."), gaining)
 	end
 	setStatus(text)
+	Q.Idle()
 end
 
 -- Searches the next product; the answer comes back through the search
@@ -598,6 +696,14 @@ probeNext = function()
 	local key = (C_AuctionHouse.MakeItemKey and C_AuctionHouse.MakeItemKey(item.i)) or { itemID = item.i }
 	C_AuctionHouse.SendSearchQuery(key, sorts(), true)
 	setStatus(string.format(ns.T("Controllo i margini: %s (%d di %d)…", "Checking the margins: %s (%d of %d)…"), item.name, p.index, #p.list))
+	-- A search with no answer does not hold the list: after a few seconds
+	-- the check goes on by itself (searching needs no click).
+	if C_Timer and C_Timer.After then
+		local sent = p.sent
+		C_Timer.After(PROBE_WAIT + 1, function()
+			if Q.probing == p and p.item == item.i and p.sent == sent and ns.Now() - sent >= PROBE_WAIT then ns.Safe(probeNext) end
+		end)
+	end
 end
 
 -- A search answered while the products are being checked.
@@ -634,6 +740,24 @@ local function continueScan()
 		return probeNext()
 	end
 	Q.scanAll = false
+	if Q.mode == "post" then
+		-- Every product priced: those to post first, those better kept
+		-- (competition under their floor) at the end.
+		local ready, wait = {}, {}
+		for _, e in ipairs(Q.entries) do
+			if e.price then ready[#ready + 1] = e else wait[#wait + 1] = e end
+		end
+		for _, e in ipairs(wait) do ready[#ready + 1] = e end
+		Q.entries, Q.index = ready, 1
+		local n = #ready - #wait
+		local first = Q.Current()
+		setStatus((#wait > 0
+			and string.format(ns.T("%d da mettere all'asta; %d meglio aspettare (concorrenza sotto il tuo minimo).", "%d to post; %d better kept (competition under your floor)."), n, #wait)
+			or string.format(ns.T("%d da mettere all'asta, ognuno appena sotto il più economico.", "%d to post, each just under the cheapest."), n))
+			.. (first and first.detail and (" " .. first.detail) or ""))
+		Q.Idle()
+		return
+	end
 	-- Done: keep only the undercut auctions worth cancelling, biggest gap
 	-- first.
 	local undercut, held = {}, 0
@@ -643,23 +767,26 @@ local function continueScan()
 	end
 	table.sort(undercut, function(a, b) return (a.mine - a.competitor) > (b.mine - b.competitor) end)
 	Q.entries, Q.index = undercut, 1
+	-- The app's undercut notices are answered for this session.
+	Q.checkedAt = ns.Now()
 	if #undercut > 0 then
-		setStatus(string.format(ns.T("%d aste superate: annullale un clic alla volta, poi ripubblica.", "%d auctions undercut: cancel them one click at a time, then repost."), #undercut)
-			.. (held > 0 and string.format(ns.T(" Altre %d meglio lasciarle: annullare perderebbe il deposito senza guadagnare.", " %d more are better left: cancelling would lose the deposit for nothing."), held) or ""))
-		if ns.Alert then ns.Alert(string.format(ns.T("%d aste superate", "%d auctions undercut"), #undercut)) end
+		setStatus(string.format(ns.T("%d aste superate: annullale un clic alla volta.", "%d auctions undercut: cancel them one click at a time."), #undercut)
+			.. (held > 0 and string.format(ns.T(" Altre %d meglio lasciarle (annullare perde il deposito).", " %d more are better left (cancelling loses the deposit)."), held) or ""))
 	elseif held > 0 then
 		setStatus(string.format(ns.T("%d aste superate, ma conviene lasciarle: ripubblicare andrebbe sotto il minimo o le unità più economiche si vendono presto.", "%d auctions undercut, but better left: a repost would go below the floor, or the cheaper units sell soon."), held))
 	else
 		setStatus(ns.T("Tutte le tue aste sono le più economiche.", "All your auctions are the cheapest."))
 	end
+	Q.Idle()
 end
 
--- Searches every line in a row: every own auction on the Undercut tab,
--- every material on the Buy tab (as Auctionator searches a whole shopping
--- list). Searches are not restricted, so one click starts them all; buying
--- and cancelling stay one click per action.
+-- Searches every line in a row: every material on the Buy tab (as
+-- Auctionator searches a whole shopping list), every product's lowest price
+-- on the Sell tab, every own auction on the Undercut tab. Searches are not
+-- restricted: the panel starts them by itself when a tab opens; buying,
+-- posting and cancelling stay one click per action.
 function Q.CheckAll()
-	if (Q.mode ~= "cancel" and Q.mode ~= "buy") or #Q.entries == 0 or Q.pending then return false end
+	if #Q.entries == 0 or Q.pending then return false end
 	Q.scanAll, Q.probing = true, nil
 	Q.index = 1
 	for _, e in ipairs(Q.entries) do e.results = nil end
@@ -698,7 +825,7 @@ local function analyse(e, rows)
 			e.loss = (fallen or thin) and string.format(ns.T("ora si vende a %s: rivenderlo non rende più", "it sells at %s now: reselling no longer pays"), ns.Money(fallen or thin)) or nil
 		end
 		if Q.scanAll then
-			setStatus(string.format(ns.T("Cerco la lista: %d di %d…", "Searching the list: %d of %d…"), Q.index, #Q.entries))
+			setStatus(string.format(ns.T("Cerco i prezzi: %d di %d…", "Searching the prices: %d of %d…"), Q.index, #Q.entries))
 			return continueScan()
 		end
 		if e.loss then
@@ -724,6 +851,10 @@ local function analyse(e, rows)
 		local price = competitor and (competitor - 1) or e.normal
 		if price < e.min then
 			e.price = nil
+			if Q.scanAll then
+				setStatus(string.format(ns.T("Cerco i prezzi: %d di %d…", "Searching the prices: %d of %d…"), Q.index, #Q.entries))
+				return continueScan()
+			end
 			setStatus(string.format(ns.T("%s: concorrenza a %s, sotto il tuo minimo %s. Meglio aspettare.", "%s: competition at %s, below your minimum %s. Better wait."), e.name, ns.Money(competitor), ns.Money(e.min)))
 			return
 		end
@@ -733,7 +864,12 @@ local function analyse(e, rows)
 			local dep = C_AuctionHouse.CalculateCommodityDeposit(e.i, Q.DurationFor(e), e.need)
 			if dep then deposit = string.format(ns.T(" Deposito %s.", " Deposit %s."), ns.Money(dep)) end
 		end
-		setStatus(string.format(ns.T("%s: pubblica %d a %s.%s%s", "%s: post %d at %s.%s%s"), e.name, e.need, ns.Money(e.price), deposit, bait))
+		e.detail = string.format(ns.T("%s: %d a %s.%s%s", "%s: %d at %s.%s%s"), e.name, e.need, ns.Money(e.price), deposit, bait)
+		if Q.scanAll then
+			setStatus(string.format(ns.T("Cerco i prezzi: %d di %d…", "Searching the prices: %d of %d…"), Q.index, #Q.entries))
+			return continueScan()
+		end
+		setStatus(e.detail)
 	elseif e.kind == "cancel" then
 		-- Your own price, as the search shows it: your auction's row for an
 		-- item, your units at the matching price for a commodity. It also
@@ -1057,7 +1193,8 @@ function Q.PostCurrent()
 	-- Taken back if the server refuses it (an error before the auction is
 	-- created).
 	Q.lastPost = { e = e, qty = qty }
-	setStatus(string.format(ns.T("Pubblicati %d × %s a %s.", "Posted %d × %s at %s."), qty, e.name, ns.Money(e.price)))
+	setStatus(string.format(ns.T("All'asta %d × %s a %s.", "Posted %d × %s at %s."), qty, e.name, ns.Money(e.price)))
+	if e.reset and Q.MarkResetLot then Q.MarkResetLot(e.i) end
 	if e.need <= 0 then Q.Next() end
 	return true
 end
@@ -1071,7 +1208,7 @@ function Q.OnPostFailed()
 	for idx, e in ipairs(Q.entries) do
 		if e == last.e then Q.index = math.min(Q.index, idx) break end
 	end
-	setStatus(string.format(ns.T("%s: pubblicazione non riuscita, riprova.", "%s: the post failed, try again."), last.e.name))
+	setStatus(string.format(ns.T("%s: messa all'asta non riuscita, riprova.", "%s: the post failed, try again."), last.e.name))
 	if ns.OnQueueChanged then ns.OnQueueChanged() end
 	return true
 end
@@ -1100,7 +1237,7 @@ function Q.ConfirmPost()
 	if not (w and w.awaitingConfirm) then return false end
 	Q.postWarning = nil
 	if not stillThere(w) then
-		setStatus(ns.T("Le borse sono cambiate: pubblicazione non confermata. Ripubblica dalla scheda Vendi.", "Your bags changed: the post was not confirmed. Post again from the Sell tab."))
+		setStatus(ns.T("Le borse sono cambiate: non confermata. Rimettila all'asta da Vendi.", "Your bags changed: not confirmed. Post it again from Sell."))
 		return false
 	end
 	if w.commodity then
@@ -1117,7 +1254,7 @@ function Q.CancelCurrent()
 	C_AuctionHouse.CancelAuction(e.auctionID)
 	e.cancelled = true
 	if ns.Auctions then ns.Safe(ns.Auctions.RecordEnd, e.auctionID, e.i, e.need, "c", "x") end
-	setStatus(string.format(ns.T("Annullata %s: torna per posta, poi ripubblicala dalla scheda Vendi.", "Cancelled %s: it comes back by mail, then repost it from the Sell tab."), e.name))
+	setStatus(string.format(ns.T("Annullata %s: torna per posta; ritirata, la rimetti all'asta da Vendi.", "Cancelled %s: it comes back by mail; once collected, post it again from Sell."), e.name))
 	Q.Next()
 	return true
 end
@@ -1129,6 +1266,43 @@ function Q.Resume()
 	if not Q.waiting then return end
 	Q.waiting = false
 	Q.SearchCurrent(true)
+end
+
+-- True while the tab's lines are being searched (by itself or by a click).
+function Q.Searching()
+	return Q.scanAll == true or Q.probing ~= nil or Q.waiting == true
+end
+
+-- The searches of a tab are over: the full scan waits for this moment, and
+-- the panel moves on when the tab has nothing left to do.
+function Q.Idle()
+	if ns.Scan and ns.Scan.OnQueueIdle then ns.Safe(ns.Scan.OnQueueIdle) end
+	if ns.OnQueueIdle then ns.Safe(ns.OnQueueIdle) end
+end
+
+-- Lines from the current one on that still have something to do: to search
+-- yet, or to buy, post or cancel at the prices found.
+function Q.Remaining()
+	local n = 0
+	for idx = Q.index, #Q.entries do
+		local e = Q.entries[idx]
+		if e.results == nil and not e.cancelled then
+			n = n + 1
+		elseif Q.mode == "buy" then
+			if not e.loss and ((e.commodity and (e.available or 0) > 0) or (not e.commodity and nextListing(e))) then n = n + 1 end
+		elseif Q.mode == "post" then
+			if e.price and e.need > 0 then n = n + 1 end
+		elseif e.undercut and not e.hold and not e.cancelled then
+			n = n + 1
+		end
+	end
+	return n
+end
+
+-- Nothing of the tab searched yet.
+local function untouched()
+	for _, e in ipairs(Q.entries) do if e.results then return false end end
+	return true
 end
 
 function Q.Busy()
@@ -1178,12 +1352,15 @@ function Q.PrimaryLabel()
 	if step == "done" then return ns.T("Fine", "Done"), false end
 	if step == "wait" then return ns.T("Attendi…", "Wait…"), false end
 	if step == "probe" then return ns.T("Continua", "Go on"), true end
-	if step == "search" then return ns.T("Cerca", "Search"), true end
+	if step == "search" then
+		if #Q.entries > 1 and untouched() then return ns.T("Cerca tutte", "Search all"), true end
+		return ns.T("Cerca", "Search"), true
+	end
 	if step == "confirm" then return ns.T("Conferma acquisto", "Confirm purchase"), true end
 	if step == "confirm-post" then return ns.T("Conferma pubblicazione", "Confirm post"), true end
 	if step == "next" then return ns.T("Avanti", "Next"), true end
 	if step == "cancel" then return ns.T("Annulla asta", "Cancel auction"), true end
-	if step == "post" then return string.format(ns.T("Pubblica a %s", "Post at %s"), ns.Money(e.price)), true end
+	if step == "post" then return string.format(ns.T("Metti all'asta a %s", "Post at %s"), ns.Money(e.price)), true end
 	if e.commodity then return string.format(ns.T("Compra %d", "Buy %d"), math.min(e.need, e.available)), true end
 	return ns.T("Compra a ", "Buy at ") .. ns.Money(nextListing(e).buyout), true
 end
@@ -1194,7 +1371,12 @@ function Q.Primary()
 	local step = Q.NextStep()
 	-- A product whose search got no answer: on to the next.
 	if step == "probe" then probeNext() return true end
-	if step == "search" then return Q.SearchCurrent() end
+	-- Nothing searched yet: the whole tab at once, as the panel does by
+	-- itself when it opens.
+	if step == "search" then
+		if #Q.entries > 1 and untouched() then return Q.CheckAll() end
+		return Q.SearchCurrent()
+	end
 	if step == "buy" then return Q.BuyCurrent() end
 	if step == "confirm" then return Q.ConfirmCurrent() end
 	if step == "post" then return Q.PostCurrent() end

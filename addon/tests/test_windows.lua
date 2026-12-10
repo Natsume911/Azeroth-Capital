@@ -27,6 +27,9 @@ mock.fire("ADDON_LOADED", "AzerothCapital")
 mock.fire("PLAYER_LOGIN")
 local W = ns.Windows
 AzerothCapitalDB.settings.autoScan = false
+-- The mail panel shows when there is auction mail and nothing collects it
+-- by itself: the letters stay for these tests.
+AzerothCapitalDB.settings.autoMail = false
 
 -- Where a panel is put: every SetPoint is remembered.
 local function watch(f)

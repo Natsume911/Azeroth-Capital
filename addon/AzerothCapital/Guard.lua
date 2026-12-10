@@ -666,7 +666,7 @@ function G.SourceText(source)
 	end
 	if source == "auctionator" then return T("confronto con i prezzi di Auctionator", "compared with Auctionator's prices") end
 	if source == "variant" then return T("oggetto con variante: le altre varianti non fanno testo", "an item with a variant: other variants are no reference") end
-	return T("nessun prezzo di confronto: cerca l'oggetto o fai /ac scan", "no price to compare with: search the item or /ac scan")
+	return T("nessun prezzo di confronto: cerca l'oggetto (all'apertura della casa d'aste la scansione parte da sola)", "no price to compare with: search the item (opening the auction house scans it by itself)")
 end
 
 -- Every search result the client receives, whoever asked: the book of the

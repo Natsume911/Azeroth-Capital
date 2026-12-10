@@ -1,7 +1,8 @@
--- Azeroth Capital — the options page: every switch the slash commands have,
--- as checkboxes that say what they do. It opens from the game's own options
--- (Esc → Options → AddOns → Azeroth Capital), from the terminal's Options
--- button and with /ac options. A switch here and its command are the same
+-- Azeroth Capital — the options page: every switch of the addon, as
+-- checkboxes that say what they do, and what it does by itself (the
+-- errands). It opens from the game's own options (Esc → Options → AddOns →
+-- Azeroth Capital), from the terminal's Options button and with /ac
+-- options. A switch here and its command, where it has one, are the same
 -- thing: either changes the other.
 
 local _, ns = ...
@@ -10,37 +11,66 @@ ns.Options = O
 
 local function settings() return ns.db and ns.db.settings or {} end
 
--- key, the command that flips it, its name, what it does, how to read it.
+-- An errand's switch: flipping it back on also lets an errand that failed
+-- on this client try again by itself.
+local function errand(kind, key, default)
+	return function()
+		local s = ns.db.settings
+		if default then
+			if s[key] == false then s[key] = nil else s[key] = false end
+		else
+			s[key] = not s[key] or nil
+		end
+		local r = ns.db.auto and ns.db.auto[kind]
+		if type(r) == "table" then r.off = nil end
+	end
+end
+
+-- key, the command that flips it (or its own `flip`), its name, what it
+-- does, how to read it.
 O.ITEMS = {
+	{ key = "hud", cmd = "hud", label = { "Prossimo passo", "Next step" },
+		help = { "Il riquadro che dice cosa fare adesso, con il pulsante che lo fa.", "The card that says what to do now, with the button that does it." },
+		state = function() return settings().hud ~= false end },
+	{ key = "auction", cmd = "ah", label = { "Pannello asta", "Auction panel" },
+		help = { "Compra, Vendi e Superate accanto alla casa d'aste: cerca da solo, tu clicchi per comprare e vendere.", "Buy, Sell and Undercut beside the auction house: it searches by itself, you click to buy and post." },
+		state = function() return ns.AuctionUI ~= nil and ns.AuctionUI.Enabled() == true end },
+	{ key = "auctionatorBuy", label = { "Compra con la lista di Auctionator", "Buy with Auctionator's list" },
+		help = { "Con Auctionator, il piano si compra dalla sua lista; il Pannello asta resta per vendere.", "With Auctionator, the plan is bought from its list; the Auction panel stays for selling." },
+		flip = function() ns.db.settings.auctionatorBuy = not ns.db.settings.auctionatorBuy or nil end,
+		state = function() return settings().auctionatorBuy == true end },
+	{ key = "craft", cmd = "craft", label = { "Pannello professione", "Profession panel" },
+		help = { "Piano, profitto di ogni ricetta e percorso fino a 300.", "The plan, each recipe's profit and the path to 300." },
+		state = function() return settings().craftPanel ~= false end },
+	{ key = "autoMail", label = { "Ritira la posta delle aste", "Collect the auction mail" },
+		help = { "Alla cassetta: oro, acquisti e aste tornate, da sola. Le lettere dei giocatori restano.", "At the mailbox: gold, purchases and returned auctions, by itself. Players' letters stay." },
+		flip = errand("mail", "autoMail", true), state = function() return settings().autoMail ~= false end },
+	{ key = "autoBank", label = { "Prendi dalla banca", "Take from the bank" },
+		help = { "In banca: i reagenti che servono ancora al piano e quello che è da vendere ora.", "At the bank: the reagents the plan still needs and what is to be sold now." },
+		flip = errand("bank", "autoBank", true), state = function() return settings().autoBank ~= false end },
+	{ key = "autoMerchant", label = { "Compra i reagenti dal mercante", "Buy reagents from the merchant" },
+		help = { "Dal mercante: i reagenti del piano appena apri. Spende oro, quindi è spento finché non lo accendi.", "At the merchant: the plan's reagents as soon as you open it. It spends gold, so it is off until you turn it on." },
+		flip = errand("merchant", "autoMerchant", false), state = function() return settings().autoMerchant == true end },
+	{ key = "autoscan", cmd = "autoscan", label = { "Scansione quando apri l'asta", "Scan when the auction house opens" },
+		help = { "Legge da sola tutti i prezzi della casa, se l'ultima scansione ha più di mezz'ora.", "Reads every price of the house by itself, when the last scan is over half an hour old." },
+		state = function() return settings().autoScan ~= false end },
 	{ key = "tooltip", cmd = "tooltip", label = { "Prezzi e punti nei tooltip", "Prices and points in tooltips" },
-		help = { "Valore di mercato, minimo, vendite al giorno e punti dell'equipaggiamento sotto il tooltip di ogni oggetto.", "Market value, lowest price, sales a day and gear points under every item's tooltip." },
+		help = { "Valore, minimo, vendite al giorno e punti dell'equipaggiamento sotto ogni oggetto.", "Value, lowest price, sales a day and gear points under every item." },
 		state = function() return settings().tooltip == true end },
 	{ key = "guard", cmd = "guard", label = { "Guardia del venditore", "Seller's guard" },
-		help = { "Quando metti in vendita, avvisa se il prezzo copia un'esca, è sotto il mercante o troppo basso.", "When you post, it warns if the price copies a bait listing, is under a merchant's or too low." },
+		help = { "Quando metti all'asta, avvisa se il prezzo copia un'esca o è troppo basso.", "When you post, it warns if the price copies bait or is too low." },
 		state = function() return ns.Guard ~= nil and ns.Guard.Enabled() end },
-	{ key = "hud", cmd = "hud", label = { "Riquadro Prossimo passo", "Next step panel" },
-		help = { "Il piccolo riquadro che dice cosa fare adesso nel giro compra, crea, vendi.", "The small panel that says what to do now in the buy, craft, sell cycle." },
-		state = function() return settings().hud ~= false end },
-	{ key = "auction", cmd = "ah", label = { "Pannello alla casa d'aste", "Auction house panel" },
-		help = { "Compra, Vendi e Superate accanto alla finestra dell'asta. Con Auctionator resta chiuso finché non lo accendi qui.", "Buy, Sell and Undercut beside the auction window. With Auctionator it stays closed until you turn it on here." },
-		state = function() return ns.AuctionUI ~= nil and ns.AuctionUI.Enabled() == true end },
-	{ key = "craft", cmd = "craft", label = { "Pannello accanto alla professione", "Panel beside the profession window" },
-		help = { "Piano, profitto di ogni ricetta e percorso fino a 300.", "The plan, the profit of every recipe and the path to 300." },
-		state = function() return settings().craftPanel ~= false end },
-	{ key = "autoscan", cmd = "autoscan", label = { "Scansione quando apri l'asta", "Scan when the auction house opens" },
-		help = { "Legge da sola tutti i prezzi della casa (al massimo ogni 15 minuti).", "Reads every price of the house by itself (at most every 15 minutes)." },
-		state = function() return settings().autoScan ~= false end },
 	{ key = "sound", cmd = "sound", label = { "Suono degli avvisi", "Alert sound" },
-		help = { "Un suono con gli avvisi a schermo (aste superate, margini cambiati).", "A sound with the on-screen alerts (undercut auctions, margins that changed)." },
+		help = { "Un suono con l'avviso delle aste superate.", "A sound with the undercut auctions alert." },
 		state = function() return settings().alertSound ~= false end },
 	{ key = "minimap", cmd = "minimap", label = { "Pulsante sulla minimappa", "Minimap button" },
 		help = { "Clic: il terminale. Clic destro: Prossimo passo.", "Click: the terminal. Right click: Next step." },
 		state = function() return settings().minimap ~= false end },
 	{ key = "pins", cmd = "pins", label = { "Punti sulla mappa del mondo", "Points on the world map" },
-		help = { "Il percorso di farming della zona e i nodi registrati, sulla mappa del mondo del gioco.", "The zone's farming route and the nodes recorded, on the game's world map." },
+		help = { "Percorsi di farming, nodi e luoghi sulla mappa del gioco.", "Farming routes, nodes and places on the game's map." },
 		state = function() return settings().mapPins ~= false end },
 	{ key = "nodes", cmd = "nodes", label = { "Registra i nodi di raccolta", "Record gathering nodes" },
-		help = { "Segna erbe e vene che raccogli, per i percorsi di farming dell'app.", "Notes the herbs and veins you gather, for the app's farming routes." },
+		help = { "Segna erbe e vene che raccogli, per i percorsi dell'app.", "Notes the herbs and veins you gather, for the app's routes." },
 		state = function() return settings().autoNodes ~= false end },
 }
 
@@ -55,13 +85,18 @@ function O.State(key)
 	return it ~= nil and it.state() == true
 end
 
--- Flips a switch through its command (which says what changed in chat).
--- Returns the new state.
+-- Flips a switch through its command (which says what changed in chat),
+-- or its own function. Returns the new state.
 function O.Toggle(key)
 	local it = item(key)
-	if not (it and ns.Command) then return false end
-	ns.Command(it.cmd)
+	if not it then return false end
+	if it.flip then
+		if ns.db then it.flip() end
+	elseif ns.Command and it.cmd then
+		ns.Command(it.cmd)
+	end
 	O.Refresh()
+	if ns.Session and ns.Session.Refresh then ns.Safe(ns.Session.Refresh) end
 	return O.State(key)
 end
 
@@ -113,7 +148,7 @@ end
 
 local function build()
 	local f = CreateFrame("Frame", "AzerothCapitalOptions", UIParent)
-	f:SetSize(620, 520)
+	f:SetSize(620, 560)
 	f:Hide()
 	local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 	title:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -16)
@@ -122,23 +157,26 @@ local function build()
 	sub:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -40)
 	sub:SetWidth(580)
 	sub:SetJustifyH("LEFT")
-	sub:SetText(ns.T("Ogni azione all'asta resta un tuo clic: qui scegli solo cosa vedere. /ac apre il terminale.", "Every auction action stays your click: here you only choose what to see. /ac opens the terminal."))
+	sub:SetText(ns.T("Ogni acquisto, vendita e annullamento resta un tuo clic: qui scegli cosa fa l'addon da solo.", "Every purchase, post and cancel stays your click: here you choose what the addon does by itself."))
+	-- Two columns of switches.
+	local ROW = 52
 	for i, it in ipairs(O.ITEMS) do
+		local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
 		local box = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
 		box:SetSize(24, 24)
-		box:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -64 - (i - 1) * 38)
+		box:SetPoint("TOPLEFT", f, "TOPLEFT", 14 + col * 302, -64 - row * ROW)
 		box:SetScript("OnClick", function() ns.Safe(O.Toggle, it.key) end)
 		local label = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 		label:SetPoint("TOPLEFT", box, "TOPRIGHT", 4, -3)
 		label:SetText(ns.T(it.label[1], it.label[2]))
 		local help = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 		help:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -2)
-		help:SetWidth(540)
+		help:SetWidth(262)
 		help:SetJustifyH("LEFT")
 		help:SetText(ns.T(it.help[1], it.help[2]))
 		O.boxes[it.key] = box
 	end
-	local y = -64 - #O.ITEMS * 38 - 8
+	local y = -64 - math.ceil(#O.ITEMS / 2) * ROW - 4
 	local function button(width, x, text, run)
 		local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
 		b:SetSize(width, 24)

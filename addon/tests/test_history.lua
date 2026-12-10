@@ -225,8 +225,9 @@ do
 	for _, e in ipairs(Q.entries or {}) do lines[e.kind .. e.i] = e end
 	check(lines.deal3000 and lines.deal3000.need == 3 and lines.deal3000.max == 710, "the Buy tab lists the bargain")
 	check(lines.carry4000 and lines.carry4000.to == "neutral" and lines.carry4000.need == 5, "and the trade to carry to Blackwater")
-	local steps = table.concat(ns.Session.Steps(), "\n")
-	check(has(steps, "Occasioni") and has(steps, "Da portare") and has(steps, "Blackwater"), "the next step panel names the bargain and the trade to carry")
+	local buy
+	for _, t in ipairs(ns.Session.Tasks()) do if t.key == "buy" then buy = t end end
+	check(buy and has(buy.title, "Compra 2 occasioni alla casa d'aste") and buy.place == "auction", "the Next step guide sends to buy the bargain and the trade to carry: " .. tostring(buy and buy.title))
 	local T = ns.Terminal
 	check(#T.DealLines() == 1 and #T.CarryLines() == 1, "the terminal's Today lists them too")
 	local page = T.Item(3000)

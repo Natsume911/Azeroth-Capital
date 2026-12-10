@@ -1,15 +1,17 @@
--- Azeroth Capital — beside the profession window, two lists and one "Craft"
--- button.
+-- Azeroth Capital — the profession panel («Pannello professione»), beside
+-- the profession window: three lists and one "Craft" button.
 --
 --   Plan     the crafts of the app's production plan for the open
 --            profession and how many the bags allow; a click starts a batch.
 --   Profit   every recipe you know of this profession with its profit per
 --            craft at today's prices (your scan's or the app's), worked out
 --            in game: it needs no desktop app. A click crafts one.
---   Level up the recipes that still give skill, by what one skill point
---            costs at today's prices, the cheapest first.
+--   Level up the path to 300 (a click crafts the current stretch, as many
+--            as the bags allow), or the recipes that still give skill now,
+--            by what one skill point costs at today's prices.
 --
--- Each click starts one cast; nothing runs on its own.
+-- Each click starts one cast (a batch is one cast of the game's); nothing
+-- runs on its own.
 
 local _, ns = ...
 local C = {}
@@ -332,6 +334,52 @@ function C.CraftRecipe()
 	return true
 end
 
+-- `count` crafts of a recipe in one cast: the game's CraftRecipe takes how
+-- many to make as its second argument (as the plan's batches have always
+-- used it). Only from a click or key press.
+function C.CraftSpell(spell, count, name)
+	if not (C_TradeSkillUI and C_TradeSkillUI.CraftRecipe) or not spell or (count or 0) <= 0 then return false end
+	C.pending = { spell = spell, count = count }
+	C_TradeSkillUI.CraftRecipe(spell, count)
+	C.status = string.format(ns.T("Creo %d × %s…", "Crafting %d × %s…"), count, ns.Plain(name or ""))
+	return true
+end
+
+-- The current stretch of a profession's path to 300 at `skill` (of `max`):
+-- its recipe, the crafts left in it and how many the bags allow; or the rank
+-- to learn first. nil when the profession has no path or nothing is left.
+function C.PathStep(professionName, skill, max)
+	local L = ns.Leveling
+	if not (L and professionName and skill) then return nil end
+	local path, slug = L.Path(professionName)
+	if not path then return nil end
+	for _, r in ipairs(L.Rows(path, skill, max or 0)) do
+		if r.kind == "r" and r.due then return { rank = r, slug = slug, prof = professionName } end
+		if r.kind == "c" then
+			local ready = r.known and (C.Craftable(r.step.id) or 0) or 0
+			local n = r.crafts and math.min(r.crafts, ready) or ready
+			return { spell = r.step.id, name = L.Name(r.step), crafts = r.crafts, ready = ready, n = n, known = r.known,
+				enchant = (tonumber(r.step.p) or 0) == 0, learn = r.learn, slug = slug, prof = professionName, row = r }
+		end
+	end
+	return nil
+end
+
+-- The path's current stretch, crafted from the panel's button or the key:
+-- as many as the stretch takes and the bags allow, in one click.
+function C.CraftPath()
+	local cur = C.pathCurrent
+	if not (cur and cur.known) then return false end
+	local spell = cur.step.id
+	local ready = C.Craftable(spell) or 0
+	local n = cur.crafts and math.min(cur.crafts, ready) or ready
+	if n <= 0 then
+		C.status = string.format(ns.T("Mancano i reagenti per %s.", "Reagents missing for %s."), ns.Leveling.Name(cur.step))
+		return false
+	end
+	return C.CraftSpell(spell, n, ns.Leveling.Name(cur.step))
+end
+
 -- Called from the button: one batch of the selected craft.
 function C.CraftSelected()
 	local e = C.Entries()[C.selected]
@@ -476,6 +524,7 @@ local function refreshPath(f, path, slug, skill, max)
 	layoutButtons(f, true)
 	f.shop:SetText(L.Sent() == slug and ns.T("Togli spesa", "Clear list") or ns.T("Spesa all'asta", "Shopping"))
 	local ready = current and current.known and C.Craftable(current.step.id) or nil
+	C.pathCurrent = current
 	if current and not current.known then
 		f.craft:SetText(ns.T("Ricetta da imparare", "Recipe to learn"))
 		f.craft:Disable()
@@ -484,8 +533,16 @@ local function refreshPath(f, path, slug, skill, max)
 		f.craft:SetText((ready or 0) > 0 and string.format(ns.T("Dalla finestra del gioco (%d pronti)", "From the game's window (%d ready)"), ready) or ns.T("Mancano reagenti", "Missing reagents"))
 		f.craft:Disable()
 	elseif current then
-		f.craft:SetText((ready or 0) > 0 and string.format(ns.T("Crea 1 (%d pronti)", "Craft 1 (%d ready)"), ready) or ns.T("Mancano reagenti", "Missing reagents"))
-		if (ready or 0) > 0 and not C.pending then f.craft:Enable() else f.craft:Disable() end
+		-- The whole stretch in one click, as far as the bags allow.
+		local n = current.crafts and math.min(current.crafts, ready or 0) or (ready or 0)
+		local label = ns.T("Mancano reagenti", "Missing reagents")
+		if n > 0 and current.crafts and n >= current.crafts then
+			label = string.format(ns.T("Crea tutti (%d)", "Craft all (%d)"), n)
+		elseif n > 0 then
+			label = string.format(ns.T("Crea %d di %d", "Craft %d of %d"), n, current.crafts or n)
+		end
+		f.craft:SetText(label)
+		if n > 0 and not C.pending then f.craft:Enable() else f.craft:Disable() end
 	else
 		f.craft:SetText(ns.T("Niente da creare", "Nothing to craft"))
 		f.craft:Disable()
@@ -497,7 +554,7 @@ local function refreshLevel(f)
 	local path, slug = openPath()
 	local skillNow, maxNow = C.Skill()
 	if path and skillNow and C.levelMode ~= "now" then return refreshPath(f, path, slug, skillNow, maxNow or 0) end
-	C.path = nil
+	C.path, C.pathCurrent = nil, nil
 	layoutButtons(f, false)
 	local recipes = C.Leveling()
 	-- With a path from the app, the first row leads back to it.
@@ -635,7 +692,7 @@ local function refresh()
 		f.craft:SetText(ns.T("Niente da creare", "Nothing to craft"))
 		f.craft:Disable()
 	end
-	f.status:SetText(#entries == 0 and ns.T("Nessun craft del piano per questa professione: guarda Ricette, o crea un piano nell'app.", "No planned craft for this profession: see Recipes, or make a plan in the app.") or C.status)
+	f.status:SetText(#entries == 0 and ns.T("Nessun craft del piano per questa professione: guarda Profitto, o crea un piano nell'app.", "No planned craft for this profession: see Profit, or make a plan in the app.") or C.status)
 end
 C.Refresh = refresh
 
@@ -655,7 +712,7 @@ function C.Build()
 	f:Hide()
 	local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	title:SetPoint("TOP", f, "TOP", 0, -6)
-	title:SetText("Azeroth Capital")
+	title:SetText(ns.T("Pannello professione", "Profession panel"))
 	f.tabs = {}
 	local labels = { plan = ns.T("Piano", "Plan"), recipes = ns.T("Profitto", "Profit"), level = ns.T("Per salire", "Level up") }
 	for i, view in ipairs({ "plan", "recipes", "level" }) do
@@ -746,7 +803,13 @@ function C.Build()
 	f.craft:SetSize(312, 28)
 	f.craft:SetPoint("BOTTOM", f, "BOTTOM", 0, 14)
 	f.craft:SetScript("OnClick", function()
-		if C.view == "plan" then ns.Safe(C.CraftSelected) else ns.Safe(C.CraftRecipe) end
+		if C.view == "plan" then
+			ns.Safe(C.CraftSelected)
+		elseif C.view == "level" and C.path then
+			ns.Safe(C.CraftPath)
+		else
+			ns.Safe(C.CraftRecipe)
+		end
 		refresh()
 	end)
 	-- With the path: what is left of it to buy goes to the auction panel's
@@ -767,9 +830,12 @@ function C.ToggleShopping()
 	if not (L and p) then return end
 	if L.Sent() == p.slug then
 		L.ClearBuy()
+		-- Taken back by hand: not sent again by itself.
+		L.SetAuto(false)
 		C.status = ns.T("Materiali del percorso tolti dalla scheda Compra.", "The path's materials are off the Buy tab.")
 		return
 	end
+	L.SetAuto(true)
 	local n, vendor, spare, recipes = L.SendToBuy(p.path, p.slug, p.rows)
 	if n == 0 and #vendor == 0 then
 		C.status = ns.T("Niente da comprare per il resto del percorso.", "Nothing to buy for the rest of the path.")
@@ -784,8 +850,8 @@ function C.ToggleShopping()
 	-- The crafts shown are averages: the list buys what makes each stretch
 	-- sure, and says so.
 	if (spare or 0) > 0 then
-		text = text .. " " .. string.format(ns.T("Quantità per riuscire %d volte su 100 in ogni tratto: %d creazioni oltre la media (quello che avanza si rivende; /ac level media per le sole medie).",
-			"Quantities to succeed %d times in 100 on every stretch: %d crafts over the average (what is left over can be sold again; /ac level average for the averages alone)."), math.floor(L.Sure() * 100 + 0.5), spare)
+		text = text .. " " .. string.format(ns.T("Bastano %d volte su 100 (%d creazioni oltre la media; l'avanzo si rivende).",
+			"Enough %d times in 100 (%d crafts over the average; what is left over sells again)."), math.floor(L.Sure() * 100 + 0.5), spare)
 	end
 	if #vendor > 0 then
 		local names = {}

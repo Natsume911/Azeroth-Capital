@@ -42,11 +42,9 @@ AzerothCapitalAppData = {
 -- -------------------------------------------------------- login notices
 mock.printed, mock.onScreen, mock.sounds = {}, {}, 0
 mock.fire("PLAYER_LOGIN")
-check(#mock.onScreen == 1 and mock.onScreen[1]:find("1 aste superate") ~= nil, "undercut alert on screen at login")
+check(#mock.onScreen == 1 and mock.onScreen[1]:find("1 aste superate") ~= nil and mock.onScreen[1]:find("Pannello asta", 1, true) ~= nil, "undercut alert on screen at login, pointing to the Auction panel")
 check(mock.sounds == 1, "alert sound")
-local printedNotice = false
-for _, l in ipairs(mock.printed) do if l:find("superata da 40s", 1, true) then printedNotice = true end end
-check(printedNotice, "app notice printed in chat")
+check(#mock.printed == 1, "one chat line at login, no more: " .. table.concat(mock.printed, " / "))
 
 -- What probably sold while away comes first, in green; undercuts in orange.
 do
@@ -68,10 +66,14 @@ do
 end
 
 -- ------------------------------------------------------ undercut tab
+mock.searches = {}
 mock.fire("AUCTION_HOUSE_SHOW")
 local f = AzerothCapitalAuctionPanel
 check(f ~= nil and f:IsShown(), "panel shown with the auction house")
-check(Q.mode == "cancel", "opens on the undercut tab when the app reported one")
+check(Q.mode == "buy" and Q.scanAll and mock.searches[1] == 2447 and #mock.calls == 0,
+	"opens on Buy, the first tab with something to do (Buy, Sell, Undercut), and searches it by itself: " .. tostring(Q.mode))
+f.tabs.cancel:Click()
+check(Q.mode == "cancel" and Q.scanAll and mock.searches[#mock.searches] == 118, "a tab clicked is searched at once too")
 check(not f.tabs.cancel:IsEnabled() and f.tabs.buy:IsEnabled(), "active tab marked")
 check(#Q.entries == 1 and Q.entries[1].mine == 4500 and Q.entries[1].auctionID == 1, "active own auction listed, sold one skipped")
 
@@ -91,8 +93,8 @@ end
 -- goes on by itself instead of giving up.
 do
 	local timer = C_Timer.After
-	local later
-	C_Timer.After = function(_, fn) later = fn end
+	local later = {}
+	C_Timer.After = function(_, fn) later[#later + 1] = fn end
 	mock.throttled = true
 	local before = #mock.searches
 	check(f.checkAll:Click() and Q.waiting and #mock.searches == before, "busy: waiting, nothing sent")
@@ -101,7 +103,7 @@ do
 	mock.fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
 	check(not Q.waiting and #mock.searches == before + 1, "resumed when the client was ready")
 	C_Timer.After = timer
-	if later then later() end
+	for _, fn in ipairs(later) do fn() end
 	check(#mock.searches == before + 1, "the fallback timer does not search twice")
 end
 check(f.checkAll:Click(), "check all")
@@ -178,20 +180,25 @@ do
 end
 
 -- --------------------------------------------------------------- buy tab
+local before = #mock.calls
 f.tabs.buy:Click()
 check(Q.mode == "buy" and #Q.entries == 2, "shopping line (vendor item skipped) and bargain")
 check(Q.budget == 30 * 110 + 1000, "session budget from the ceilings")
-local before = #mock.calls
-check(f.primary:GetText() == "Cerca", "search first")
-f.primary:Click()
-check(mock.searches[#mock.searches] == 2447 and #mock.calls == before, "search is not a restricted call")
+check(Q.scanAll and mock.searches[#mock.searches] == 2447 and #mock.calls == before, "the tab searches its lines by itself: searching is not a restricted call")
+check(f.primary:GetText() == "Attendi…" and not f.primary:IsEnabled(), "the button waits while the lines are searched")
 mock.commodityResults[2447] = {
 	{ itemID = 2447, unitPrice = 100, quantity = 20, numOwnerItems = 0 },
 	{ itemID = 2447, unitPrice = 105, quantity = 50, numOwnerItems = 0 },
 	{ itemID = 2447, unitPrice = 150, quantity = 100, numOwnerItems = 0 },
 }
 mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
-check(Q.Current().available == 70, "units within the price ceiling")
+check(mock.searches[#mock.searches] == 4368, "then the next line, by itself")
+mock.itemResults[4368] = {
+	{ auctionID = 77, buyoutAmount = 800, quantity = 1, containsOwnerItem = false },
+	{ auctionID = 78, buyoutAmount = 2000, quantity = 1, containsOwnerItem = false },
+}
+mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 4368 })
+check(not Q.scanAll and Q.Current().i == 2447 and Q.Current().available == 70, "units within the price ceiling, what can be bought first")
 check(f.primary:GetText() == "Compra 30", "buy label")
 f.primary:Click()
 check(mock.lastCall()[1] == "StartCommoditiesPurchase" and mock.lastCall()[2] == 2447 and mock.lastCall()[3] == 30, "purchase started")
@@ -199,7 +206,7 @@ check(not f.primary:IsEnabled(), "button waits for the final price")
 
 mock.fire("COMMODITY_PRICE_UPDATED", 120, 3600)
 check(mock.lastCall()[1] == "CancelCommoditiesPurchase" and Q.pending == nil, "price above the ceiling: purchase dropped")
-check(Q.Current().results == nil and f.primary:GetText() == "Cerca", "a new search is needed")
+check(Q.Current().results == nil and f.primary:GetText() == "Cerca", "a new search is needed: " .. tostring(f.primary:GetText()))
 
 f.primary:Click()
 mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
@@ -209,26 +216,21 @@ check(f.primary:GetText() == "Conferma acquisto", "confirm label")
 f.primary:Click()
 check(mock.lastCall()[1] == "ConfirmCommoditiesPurchase" and mock.lastCall()[3] == 30, "confirmed with a second click")
 mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
-check(Q.spent == 3060 and Q.index == 2, "spending recorded, next line")
-
-check(mock.searches[#mock.searches] == 4368, "the next line is searched by itself after the purchase")
-mock.itemResults[4368] = {
-	{ auctionID = 77, buyoutAmount = 800, quantity = 1, containsOwnerItem = false },
-	{ auctionID = 78, buyoutAmount = 2000, quantity = 1, containsOwnerItem = false },
-}
-mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 4368 })
-check(Q.NextStep() == "buy" and f.primary:GetText():find("800") ~= nil, "listing under the ceiling offered")
+check(Q.spent == 3060 and Q.index == 2 and Q.mode == "buy", "spending recorded, next line")
+check(Q.Current().i == 4368 and Q.NextStep() == "buy" and f.primary:GetText():find("800") ~= nil, "the next line, searched already: the listing under the ceiling offered")
 f.primary:Click()
 local call = mock.lastCall()
 check(call[1] == "PlaceBid" and call[2] == 77 and call[3] == 800, "bought the listing under the ceiling")
+mock.searches = {}
 mock.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 77)
-check(Q.spent == 3860 and Q.Current() == nil, "list completed")
-check(f.primary:GetText() == "Fine" and not f.primary:IsEnabled(), "done")
+check(Q.spent == 3860, "list completed")
+-- Buy done: the panel moves on to Sell by itself and searches it.
+check(Q.mode == "post" and Q.scanAll and mock.searches[1] == 765 and (UI.note or ""):find("Compra: fatto", 1, true) ~= nil, "buying done: on to Sell, searched at once, saying how Buy ended")
 
 -- Switching tabs or coming back never buys the same list twice.
-f.tabs.post:Click()
 f.tabs.buy:Click()
 check(#Q.entries == 0 and Q.spent == 3860, "purchases remembered across tabs: nothing left to buy")
+check(Q.mode == "buy" and f.primary:GetText() == "Avanti: Vendi" and f.primary:IsEnabled(), "a tab with nothing left: the big button goes on to the next with work")
 local log = AzerothCapitalDB.purchases.log
 check(#log == 2 and log[1].i == 2447 and log[1].n == 30 and log[1].s == 3060 and log[1].c == "Player-1403-0A1B2C3D" and log[2].i == 4368, "purchase log saved with time and character")
 
@@ -247,7 +249,8 @@ UI.SetMode("buy")
 check(#Q.entries == 2 and Q.spent == 0, "new list from the app")
 check(Q.entries[1].need == 30, "the app's quantity is not reduced again by the bags")
 Q.budget = 50
-f.primary:Click()
+check(f.primary:GetText() == "Cerca tutte", "nothing searched yet: the button searches the whole list")
+Q.SearchCurrent()
 mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
 before = #mock.calls
 f.primary:Click()
@@ -255,7 +258,7 @@ check(#mock.calls == before and Q.status:find("Limite di spesa") ~= nil, "sessio
 
 -- The final total must match what the search showed.
 UI.SetMode("buy")
-f.primary:Click()
+Q.SearchCurrent()
 mock.commodityResults[2447] = {
 	{ itemID = 2447, unitPrice = 10, quantity = 28, numOwnerItems = 0 },
 	{ itemID = 2447, unitPrice = 105, quantity = 2, numOwnerItems = 0 },
@@ -278,7 +281,7 @@ check(f.skip:IsEnabled(), "unlocked again")
 UI.SetMode("buy")
 Q.Next()
 check(Q.Current().kind == "deal", "on the bargain")
-f.primary:Click()
+Q.SearchCurrent()
 mock.itemResults[4368] = { { auctionID = 90, buyoutAmount = 700, quantity = 5, containsOwnerItem = false } }
 mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 4368 })
 check(Q.NextStep() == "next", "a stack of 5 is not bought for a need of 1")
@@ -484,11 +487,14 @@ end
 local E = ns.Errands
 mock.now = mock.now + 30
 
--- Merchant: the plan's merchant reagents, one purchase per click.
+-- Merchant: buying on open is an option, off by default (it spends gold);
+-- the panel's button buys the plan's merchant reagents, one click each.
 local spentBefore = Q.Ledger().spent
+check(AzerothCapitalDB.settings.autoMerchant == nil and not E.AutoOn("merchant") and E.AutoOn("mail") and E.AutoOn("bank"), "mail and bank by themselves by default, the merchant not")
 mock.fire("MERCHANT_SHOW")
 local mp = AzerothCapitalMerchantPanel
 check(mp ~= nil and mp:IsShown(), "merchant panel for the plan's reagents")
+check(#mock.bought == 0, "nothing bought on open with the option off")
 local vl = E.VendorList()
 check(#vl == 1 and vl[1].i == 3371 and vl[1].need == 20, "Empty Vial ×20 to buy here")
 check(mp.button:GetText():find("Compra 20", 1, true) ~= nil, "buy label: " .. tostring(mp.button:GetText()))
@@ -500,30 +506,131 @@ check(logged.v == true and logged.i == 3371 and logged.n == 20 and logged.s == 4
 check(Q.Ledger().spent == spentBefore, "not counted against the auction budget")
 mock.fire("MERCHANT_CLOSED")
 check(not mp:IsShown(), "hidden with the merchant")
+-- Turned on: the plan's reagents are bought as the merchant opens.
+do
+	local line = AzerothCapitalAppData.shopping[2]
+	line.n = 40
+	ns.Options.Toggle("autoMerchant")
+	check(AzerothCapitalDB.settings.autoMerchant == true and E.AutoOn("merchant"), "the option turns it on")
+	mock.fire("MERCHANT_SHOW")
+	check(#mock.bought == 2 and mock.bought[2][1] == 3371 and mock.bought[2][2] == 20 and #E.VendorList() == 0, "bought by itself when the merchant opened")
+	local r = AzerothCapitalDB.auto.merchant
+	check(r and r.first.ok and r.n == 1 and not r.off, "and recorded as working on this client")
+	mock.fire("MERCHANT_CLOSED")
+	-- A purchase that does nothing (the gold does not move): taken back,
+	-- the automatic run stops and the button stays.
+	line.n = 60
+	local buy = BuyMerchantItem
+	BuyMerchantItem = function() end
+	local logBefore = #AzerothCapitalDB.purchases.log
+	mock.fire("MERCHANT_SHOW")
+	check(#AzerothCapitalDB.purchases.log == logBefore and r.last.ok == false and r.off and r.first.ok, "a purchase that did nothing is not logged, and the merchant goes back to its button")
+	check(mp:IsShown() and mp.button:IsEnabled() and #E.VendorList() == 1, "the button is there to try by hand")
+	BuyMerchantItem = buy
+	mock.fire("MERCHANT_CLOSED")
+	line.n = 20
+	ns.Options.Toggle("autoMerchant")
+	check(AzerothCapitalDB.settings.autoMerchant == nil, "and off again")
+end
 
--- Mail: the auction house letters, never a player's letter.
+-- Mail: the auction house's mail is collected as the mailbox opens; a
+-- player's letter is left, and counted.
 mock.mail[#mock.mail + 1] = { money = 1000, daysLeft = 10, items = {}, player = true }
+local money = mock.player.money
 mock.fire("MAIL_SHOW")
 local mailp = AzerothCapitalMailPanel
-check(mailp ~= nil and mailp:IsShown() and E.MailCount() == 3, "three auction house letters to collect")
-mailp.button:Click()
-check(E.MailCount() == 0 and #mock.mail == 1 and mock.mail[1].player, "collected all but the player's letter")
+check(E.MailCount() == 0 and #mock.mail == 1 and mock.mail[1].player, "collected by itself: all but the player's letter")
+check(mailp ~= nil and not mailp:IsShown(), "nothing left: the mail panel does not stay")
+check(E.PlayerLetters() == 1 and E.mailResult and E.mailResult.taken >= 3 and E.mailResult.players == 1, "what it took, and the player's letter counted")
 local vc = AzerothCapitalDB.characters[mock.player.guid]
 check(vc.invoices and #vc.invoices >= 2, "invoices read before the letters went")
+check(AzerothCapitalDB.auto.mail and AzerothCapitalDB.auto.mail.first.ok, "recorded as working on this client")
 mock.fire("MAIL_CLOSED")
-check(not mailp:IsShown() and not E.mailRunning, "hidden and stopped with the mailbox")
+check(not E.mailRunning and not E.atMail, "stopped with the mailbox")
+-- Bags full: what is left stays, and the panel says so with its button.
+mock.mail[#mock.mail + 1] = { money = 0, daysLeft = 10, items = { { itemID = 2447, count = 5 } } }
+mock.freeSlots = 0
+mock.fire("MAIL_SHOW")
+check(E.MailCount() == 1 and mailp:IsShown() and tostring(mailp.status:GetText()):find("Borse piene", 1, true) ~= nil and mailp.button:IsEnabled(), "bags full: the panel shows what is left, and why")
+check(AzerothCapitalDB.auto.mail.last.ok and not AzerothCapitalDB.auto.mail.off, "full bags are no fault of the client's")
+mock.freeSlots = nil
+mailp.button:Click()
+check(E.MailCount() == 0, "room made: one click collects the rest")
+mock.fire("MAIL_CLOSED")
+-- Turned off: the panel waits for the click.
+mock.mail[#mock.mail + 1] = { money = 700, daysLeft = 10, items = {} }
+ns.Options.Toggle("autoMail")
+check(AzerothCapitalDB.settings.autoMail == false, "the option turns it off")
+mock.fire("MAIL_SHOW")
+check(E.MailCount() == 1 and mailp:IsShown() and mailp.button:GetText() == "Ritira tutto", "off: the panel and its button")
+mailp.button:Click()
+check(E.MailCount() == 0, "collected on the click")
+mock.fire("MAIL_CLOSED")
+ns.Options.Toggle("autoMail")
+check(AzerothCapitalDB.settings.autoMail == nil, "on again")
+mock.player.money = money
 
--- Bank: the plan's reagents that are only in the bank.
-mock.containers[8] = { { itemID = 2449, stackCount = 10 } }
-mock.fire("BANKFRAME_OPENED")
-local bp = AzerothCapitalBankPanel
-check(bp ~= nil and bp:IsShown(), "bank panel for the plan's reagents")
-check(bp.button:IsEnabled(), "a reagent of the plan is in the bank")
-bp.button:Click()
-check(mock.used and mock.used[1] and mock.used[1][1] == 8 and mock.used[1][2] == 1, "moved the stack to the bags")
-check(not E.bankRunning and not bp.button:IsEnabled(), "nothing more in the bank")
-mock.fire("BANKFRAME_CLOSED")
-check(not bp:IsShown(), "hidden with the bank")
+-- Bank: what the plan still needs, counted from the crafts left (2 of the
+-- potion's 5, 2 of the elixir's), and what is to be sold now.
+do
+	local count = C_Item.GetItemCount
+	-- The game's counts follow the bags (0-5) and, asked, the bank (6-8).
+	C_Item.GetItemCount = function(id, bank)
+		local n = 0
+		for bag, list in pairs(mock.containers) do
+			if bag >= 0 and (bag <= 5 or bank) then
+				for _, e in pairs(list) do if e.itemID == id then n = n + e.stackCount end end
+			end
+		end
+		return n
+	end
+	local use = C_Container.UseContainerItem
+	C_Container.UseContainerItem = function(bag, slot)
+		local e = mock.containers[bag] and mock.containers[bag][slot]
+		use(bag, slot)
+		if e then table.insert(mock.containers[4] or {}, e) mock.containers[4] = mock.containers[4] or { e } end
+	end
+	mock.containers[8] = { { itemID = 2449, stackCount = 10 }, { itemID = 765, stackCount = 3 } }
+	local need = {}
+	for _, e in ipairs(E.BankNeeds()) do need[e.i] = e end
+	check(need[2449] and need[2449].n == 4, "the elixir's herb: two crafts left, two each (not the plan's whole quantity): " .. tostring(need[2449] and need[2449].n))
+	check(need[765] and need[765].sell and need[765].n == 7 + 2 - 7, "the Silverleaf to post, beyond what the bags hold, and the potion's: " .. tostring(need[765] and need[765].n))
+	local inBank = {}
+	for _, e in ipairs(E.InBank()) do inBank[e.i] = e.n end
+	check(inBank[2449] == 4 and inBank[765] == 2, "of which the bank holds them")
+	local bankTask
+	for _, t in ipairs(ns.Session.Tasks()) do if t.key == "bank" then bankTask = t end end
+	check(bankTask and bankTask.title == "Prendi 6 oggetti dalla banca" and bankTask.place == "bank", "the guide sends to the bank for them: " .. tostring(bankTask and bankTask.title))
+	mock.used = {}
+	mock.fire("BANKFRAME_OPENED")
+	local bp = AzerothCapitalBankPanel
+	check(mock.used[1] and mock.used[1][1] == 8 and #mock.used == 2, "taken by itself as the bank opened: " .. #mock.used)
+	check(bp ~= nil and not bp:IsShown() and not E.bankRunning, "nothing left: the bank panel does not stay")
+	check(AzerothCapitalDB.auto.bank and AzerothCapitalDB.auto.bank.first.ok and E.bankResult.moved == 13, "recorded as working, with what it moved: " .. tostring(E.bankResult and E.bankResult.moved))
+	mock.fire("BANKFRAME_CLOSED")
+	-- A move that does nothing: the automatic run stops, the button stays.
+	mock.containers[4] = nil
+	C_Container.UseContainerItem = function() end
+	mock.containers[8] = { { itemID = 2449, stackCount = 10 } }
+	mock.fire("BANKFRAME_OPENED")
+	check(AzerothCapitalDB.auto.bank.last.ok == false and AzerothCapitalDB.auto.bank.off, "a move that did nothing turns the automatic run off")
+	check(bp:IsShown() and bp.button:IsEnabled() and bp.button:GetText() == "Prendi dalla banca", "and the panel offers the button")
+	mock.fire("BANKFRAME_CLOSED")
+	mock.fire("BANKFRAME_OPENED")
+	check(bp:IsShown() and #mock.used == 2, "next visit: the button, not the automatic run")
+	mock.fire("BANKFRAME_CLOSED")
+	check(not bp:IsShown(), "hidden with the bank")
+	-- The self-test says what happened the first time and since.
+	ns.Selftest(true)
+	local notes = table.concat(AzerothCapitalDB.selftest.notes, "\n")
+	check(notes:find("mail on open: worked the first time", 1, true) ~= nil and notes:find("bank on open: worked the first time", 1, true) ~= nil
+		and notes:find("now by its button only", 1, true) ~= nil, "the self-test says whether each worked on this client: " .. notes)
+	ns.Options.Toggle("autoBank")
+	ns.Options.Toggle("autoBank")
+	check(AzerothCapitalDB.settings.autoBank == nil and not AzerothCapitalDB.auto.bank.off, "turning the option off and on tries again")
+	mock.containers[8], mock.containers[4] = nil, nil
+	C_Container.UseContainerItem, C_Item.GetItemCount = use, count
+end
 
 -- ------------------------------------------- purchases from another window
 -- Auctionator's buy windows call the same game functions: each purchase
@@ -583,10 +690,24 @@ do
 	} } }
 	mock.addons.Auctionator = true
 	AzerothCapitalDB.settings.auctionPanel = nil
-	check(ns.Auctionator.Present() and not UI.Enabled(), "with Auctionator the panel stays closed")
+	check(ns.Auctionator.Present() and UI.Enabled() and not UI.BuyWithAuctionator(), "with Auctionator the panel is on all the same")
 	mock.fire("AUCTION_HOUSE_SHOW")
-	check(not (UI.frame and UI.frame:IsShown()), "not shown at the auction house")
+	check(UI.frame and UI.frame:IsShown(), "shown beside Auctionator at the auction house")
 	check(next(lists) == nil, "no list while the auction house is open (Auctionator would search it)")
+	-- Buying with Auctionator's list, when the player chose it: the plan's
+	-- lines leave the panel, which keeps selling and undercuts.
+	local shopLines = 0
+	for _, e in ipairs(Q.BuyList()) do if e.kind == "shop" then shopLines = shopLines + 1 end end
+	ns.Options.Toggle("auctionatorBuy")
+	local after = 0
+	for _, e in ipairs(Q.BuyList()) do if e.kind == "shop" then after = after + 1 end end
+	check(UI.BuyWithAuctionator() and shopLines > 0 and after == 0, "Auctionator's list chosen: the plan is not on the Buy tab")
+	local buy
+	for _, t in ipairs(ns.Session.Tasks()) do if t.key == "buy" then buy = t end end
+	check(buy and buy.title:find("lista di Auctionator", 1, true) ~= nil, "and the guide says where to buy it: " .. tostring(buy and buy.title))
+	ns.Options.Toggle("auctionatorBuy")
+	check(not UI.BuyWithAuctionator(), "the panel's Buy tab again")
+	mock.fire("AUCTION_HOUSE_CLOSED")
 	mock.now = mock.now + 60
 	AzerothCapitalAppData.chars = nil
 	AzerothCapitalAppData.market = "eu/normal/alliance"
@@ -622,18 +743,26 @@ do
 	local ok = ns.Auctionator.Push()
 	check(not ok and AzerothCapitalDB.auctionator.err:find("boom", 1, true) ~= nil, "a failing Auctionator is recorded, not raised")
 	ns.Command("ah")
-	check(AzerothCapitalDB.settings.auctionPanel == true and UI.Enabled(), "/ac ah opens the panel next to Auctionator")
+	check(AzerothCapitalDB.settings.auctionPanel == false and not UI.Enabled(), "/ac ah (or the options) turns the panel off")
+	ns.Command("ah")
+	check(AzerothCapitalDB.settings.auctionPanel == true and UI.Enabled(), "and on again")
 	Auctionator, mock.addons.Auctionator = nil, nil
 end
 
--- ------------------------------------------------------ next step panel
+-- --------------------------------------------------- the Next step guide
 do
 	local S = ns.Session
 	local saved, count = AzerothCapitalAppData, C_Item.GetItemCount
+	local planner = ns.Planner.For
+	ns.Planner.For = function() return nil end -- the path to 300 has its own tests
 	local bags = { [765] = 7, [2447] = 4 }
 	C_Item.GetItemCount = function(id) return bags[id] or 0 end
-	ns.db.schematics[2330] = { name = "Minor Healing Potion", r = { { 2447, 1 }, { 765, 1 } } }
-	AzerothCapitalDB.crafted = {} -- crafted in an earlier test
+	ns.db.schematics[2330] = { name = "Minor Healing Potion", prof = "Alchemy", out = 118, r = { { 2447, 1 }, { 765, 1 } } }
+	AzerothCapitalDB.crafted, AzerothCapitalDB.produced = {}, {}
+	for _, e in ipairs({ "TRADE_SKILL_CLOSE", "MAIL_CLOSED", "MERCHANT_CLOSED", "BANKFRAME_CLOSED", "AUCTION_HOUSE_CLOSED" }) do mock.fire(e) end
+	local position = mock.position
+	mock.position = nil -- in a faction city
+	Q.checkedAt = nil
 	AzerothCapitalAppData = {
 		version = 2, generated = mock.now - 60, basis = mock.now + 1, market = "eu/normal/alliance", prices = {},
 		shopping = {
@@ -642,158 +771,251 @@ do
 		},
 		crafts = { { spell = 2330, n = 5, profit = 300, name = "Minor Healing Potion" } },
 		posts = { { i = 765, n = 7, min = 40, normal = 60, max = 90, name = "Silverleaf" } },
-		deals = {}, routes = {}, notices = {},
+		deals = {}, routes = {}, notices = { { kind = "undercut", i = 118, text = "Minor Healing Potion: superata da 40s" } },
 	}
 	HasNewMail = function() return true end
-	local steps = table.concat(S.Steps(), "\n")
-	check(steps:find("Compra:|r 1 materiale,", 1, true) ~= nil, "buy step: the auction lines still to buy")
-	check(steps:find("Mercante:|r 1 reagente ", 1, true) ~= nil, "merchant reagents apart")
-	check(steps:find("Posta:", 1, true) ~= nil, "mail waiting")
-	check(steps:find("4× Minor Healing Potion", 1, true) ~= nil, "craft step: as many as the bags allow (4 of 5): " .. steps)
-	check(steps:find("Vendi:|r 1 oggetto ", 1, true) ~= nil, "sell step: queued items in the bags")
-	do
-		local me = ns.Char()
-		local saved = me.cooldowns
-		me.cooldowns = { [2330] = mock.now - 10, [3170] = mock.now + 3600 }
-		local text = table.concat(S.Steps(), "\n")
-		check(text:find("pronti Minor Healing Potion.", 1, true) ~= nil and text:find("Lion", 1, true) == nil, "cooldowns ready again, not those still running")
-		me.cooldowns = saved
+	local function keys()
+		local out = {}
+		for _, t in ipairs(S.Tasks()) do out[#out + 1] = t.key end
+		return table.concat(out, " ")
 	end
-	local order = { steps:find("Compra", 1, true), steps:find("Posta", 1, true), steps:find("Crea", 1, true), steps:find("Vendi", 1, true) }
-	check(order[1] < order[2] and order[2] < order[3] and order[3] < order[4], "steps in the order of the cycle")
+	check(keys() == "buy merchant mailgo craft sell undercut", "the guide's order: buy, merchant, mail, craft, sell, undercuts: " .. keys())
 
-	-- Everything bought and crafted: only selling is left.
-	HasNewMail = function() return false end
-	AzerothCapitalAppData.shopping, AzerothCapitalAppData.crafts = {}, {}
-	steps = S.Steps()
-	check(#steps == 2 and steps[1]:find("Vendi", 1, true) ~= nil, "only what is left to do")
-	check(steps[2]:find("Opzioni → Tasti", 1, true) ~= nil, "how to set the one key")
-	GetBindingKey = function(action) return action == "AZEROTHCAPITAL_NEXT" and "F" or nil end
-	check(S.Steps()[2]:find("Tasto F", 1, true) ~= nil, "the key once set")
-	GetBindingKey = nil
-	AzerothCapitalAppData.posts = {}
-	check(S.Steps()[1]:find("Fatto", 1, true) ~= nil, "nothing to do says so")
-
-	-- Another market's lists, or none at all.
-	AzerothCapitalAppData.market = "us/normal/alliance"
-	check(S.Steps()[1]:find("Altro mercato", 1, true) ~= nil, "lists of another market are not followed")
-	AzerothCapitalAppData = nil
-	-- Without the app: its own cycle, starting from the prices.
-	local alone = table.concat(S.Steps(), "\n")
-	check(alone:find("Prezzi", 1, true) ~= nil or alone:find("Fatto", 1, true) ~= nil, "without the app: the addon's own steps")
-	check(alone:find("Inizia", 1, true) == nil, "without the app no step asks for it")
-	AzerothCapitalAppData = saved
-
-	-- The session's gold, and the panel shown, hidden and remembered.
-	S.Start()
-	mock.player.money = mock.player.money + 12345
-	check((S.SessionGold() or ""):sub(1, 1) == "+", "session gold up")
-	mock.player.money = mock.player.money - 12345
-	check(S.SessionGold() == nil, "no change, no figure")
+	-- Away from everything: the first step in plain words, three lines of
+	-- what comes after, and the way there.
+	AzerothCapitalDB.places = { ["npc:9001"] = { k = "auction", n = "Auctioneer Test", map = 1429, x = 50, y = 60, at = mock.now } }
+	local card = S.Card()
+	check(card.title == "Compra 1 materiale alla casa d'aste" and #card.after == 3 and card.after[1] == "Compra 1 reagente da un mercante", "the step, then what comes after: " .. tostring(card.title))
+	check(card.button.kind == "go" and card.button.label == "Portami lì", "elsewhere, the button takes you there")
 	S.Show()
-	check(AzerothCapitalNextStep:IsShown() and AzerothCapitalNextStep.title:GetText():find("Prossimo passo", 1, true) ~= nil, "panel shown with its title")
-	ns.Command("hud")
-	check(not AzerothCapitalNextStep:IsShown() and AzerothCapitalDB.settings.hud == false, "/ac hud hides it, remembered")
-	ns.Command("hud")
-	check(AzerothCapitalNextStep:IsShown() and AzerothCapitalDB.settings.hud == true, "/ac hud shows it again")
-	check(#ns.MissingFiles() == 0, "every file loaded, the panel's included")
+	local f = AzerothCapitalNextStep
+	check(f:IsShown() and f.step:GetText() == card.title and f.button:IsShown() and f.button:GetText() == "Portami lì", "the card shows the step and its button")
+	check(f.lines[1]:GetText():find("Compra 1 reagente da un mercante", 1, true) ~= nil and not f.lines[4]:IsShown(), "at most three lines after it")
+	mock.userWaypoint = nil
+	f.button:Click()
+	check(mock.userWaypoint and mock.userWaypoint.map == 1429 and math.abs(mock.userWaypoint.x - 0.5) < 1e-9, "the button pins the auction house on the map")
 
-	-- One key: each press is one action where the player stands.
 	local function press()
 		mock.hardware, mock.clickCalls = true, 0
 		local r = ns.NextAction()
 		mock.hardware = false
 		return r
 	end
-	AzerothCapitalAppData = {
-		version = 2, generated = mock.now - 60, basis = mock.now + 1, market = "eu/normal/alliance", prices = {},
-		shopping = { { i = 2447, n = 30, cost = 3000, max = 110, vendor = false, name = "Peacebloom" } },
-		crafts = { { spell = 2330, n = 5, profit = 300, name = "Minor Healing Potion" } },
-		posts = {}, deals = {}, routes = {}, notices = {},
-	}
-	-- Windows earlier tests left open are closed first.
-	for _, e in ipairs({ "TRADE_SKILL_CLOSE", "MAIL_CLOSED", "MERCHANT_CLOSED", "BANKFRAME_CLOSED", "AUCTION_HOUSE_CLOSED" }) do mock.fire(e) end
-	local position = mock.position
-	mock.position = nil -- back in a faction city
-	mock.fire("AUCTION_HOUSE_SHOW")
-	UI.frame:Hide() -- as next to Auctionator
-	check(press() == "opened" and UI.frame:IsShown() and Q.mode == "buy", "key at the auction house: the panel opens on the shopping list")
-	local calls = #mock.calls
-	check(press() == "auction" and mock.searches[#mock.searches] == 2447 and #mock.calls == calls, "next press searches the line")
-	mock.commodityResults[2447] = { { itemID = 2447, unitPrice = 100, quantity = 50, numOwnerItems = 0 } }
-	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
-	press()
-	check(mock.lastCall()[1] == "StartCommoditiesPurchase" and mock.lastCall()[3] == 30, "next press buys the whole line")
-	mock.fire("COMMODITY_PRICE_UPDATED", 100, 3000)
-	press()
-	check(mock.lastCall()[1] == "ConfirmCommoditiesPurchase", "next press confirms")
-	mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
-	check(Q.Current() == nil and press() == "idle", "list bought: the key has nothing left to do there")
-	-- A list of two: the first press searches them all, as Auctionator does.
-	AzerothCapitalAppData.generated = mock.now - 30
-	AzerothCapitalAppData.shopping = {
-		{ i = 765, n = 10, cost = 100, max = 10, vendor = false, name = "Silverleaf" },
-		{ i = 2447, n = 20, cost = 2000, max = 110, vendor = false, name = "Peacebloom" },
-	}
-	mock.now = mock.now + 5
-	UI.SetMode("buy")
-	mock.commodityResults[765] = { { itemID = 765, unitPrice = 50, quantity = 80, numOwnerItems = 0 } }
-	mock.commodityResults[2447] = { { itemID = 2447, unitPrice = 100, quantity = 50, numOwnerItems = 0 } }
-	local searched = #mock.searches
-	check(press() == "scan" and mock.searches[searched + 1] == 765, "first press: the whole list is searched")
-	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
-	check(mock.searches[searched + 2] == 2447 and Q.NextStep() == "wait", "on to the next line by itself")
-	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
-	check(Q.Current().i == 2447 and Q.entries[2].i == 765, "what can be bought first, nothing under the ceiling at the end")
-	check(Q.status:find("1 righe da comprare", 1, true) ~= nil, "says how the list stands: " .. tostring(Q.status))
-	press()
-	check(mock.lastCall()[1] == "StartCommoditiesPurchase" and mock.lastCall()[2] == 2447 and mock.lastCall()[3] == 20, "next press buys the line that can be bought")
-	mock.fire("COMMODITY_PRICE_UPDATED", 100, 2000)
-	press()
-	mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
-	check(Q.Current().i == 765 and Q.NextStep() == "next", "the line with nothing under its ceiling is skipped, not bought")
+	-- The key does what the button does; with the card closed, it shows it.
+	f:Hide()
+	AzerothCapitalDB.settings.hud = false
+	check(press() == "shown" and f:IsShown() and AzerothCapitalDB.settings.hud == nil, "closed: the key brings the card back, remembered")
+	mock.userWaypoint = nil
+	check(press() == "go" and mock.userWaypoint ~= nil, "then does the same as its button")
 
+	-- At the auction house: the panel's next action, across Buy, Sell and
+	-- Undercut, one press each.
+	mock.searches, mock.calls = {}, {}
+	mock.commodityResults[2447] = { { itemID = 2447, unitPrice = 100, quantity = 50, numOwnerItems = 0 } }
+	mock.commodityResults[118] = { { itemID = 118, unitPrice = 300, quantity = 50, numOwnerItems = 0 } }
+	mock.commodityResults[765] = { { itemID = 765, unitPrice = 55, quantity = 10, numOwnerItems = 0 } }
+	mock.fire("AUCTION_HOUSE_SHOW")
+	card = S.Card()
+	check(Q.mode == "buy" and card.title == "Cerco i prezzi alla casa d'aste…" and card.button.label == "Attendi…" and card.button.enabled == false, "at the auction house: the panel searches, the card says so")
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 118)
+	card = S.Card()
+	check(card.title == "Compra 1 materiale alla casa d'aste" and card.button.label == "Compra 30" and card.button.kind == "action", "then the purchase itself: " .. tostring(card.button.label))
+	check(press() == "auction" and mock.lastCall()[1] == "StartCommoditiesPurchase" and mock.lastCall()[3] == 30, "one press buys the whole line")
+	mock.fire("COMMODITY_PRICE_UPDATED", 100, 3000)
+	check(S.Card().button.label == "Conferma acquisto", "the card shows the confirmation")
+	press()
+	check(mock.lastCall()[1] == "ConfirmCommoditiesPurchase", "the next press confirms")
+	mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
+	-- Buy done: Sell, searched by itself.
+	check(Q.mode == "post" and mock.searches[#mock.searches] == 765, "bought: on to Sell by itself, searched")
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
+	card = S.Card()
+	check(card.title == "Metti all'asta 1 oggetto" and card.button.label == "Metti all'asta a " .. ns.Money(54), "the card: post, and at what price: " .. tostring(card.button.label))
+	check(press() == "auction" and mock.lastCall()[1] == "PostCommodity" and mock.lastCall()[4] == 7, "one press posts")
+	-- The post created: Undercut, checked by itself.
+	mock.fire("AUCTION_HOUSE_AUCTION_CREATED")
+	check(Q.mode == "cancel" and mock.searches[#mock.searches] == 118, "posted: on to Undercut, checked by itself")
+	mock.commodityResults[118] = {
+		{ itemID = 118, unitPrice = 4000, quantity = 30, numOwnerItems = 0 },
+		{ itemID = 118, unitPrice = 4500, quantity = 5, numOwnerItems = 5 },
+	}
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 118)
+	card = S.Card()
+	check(card.title == "Annulla 1 asta superata" and card.button.label == "Annulla asta", "the card: cancel the undercut one: " .. tostring(card.title))
+	check(press() == "auction" and mock.lastCall()[1] == "CancelAuction", "one press cancels")
+	check(not ns.AuctionUI.nothing and Q.NextStep() == "done", "everything done here")
 	mock.fire("AUCTION_HOUSE_CLOSED")
 	check(S.at == nil, "left the auction house")
+	check(not keys():find("undercut", 1, true), "the undercuts checked this session leave the guide")
 
-	mock.now = mock.now + 10 -- after the export's basis
-	mock.fire("TRADE_SKILL_SHOW")
-	mock.crafted = {}
-	check(press() == "craft" and mock.crafted[1][1] == 2330 and mock.crafted[1][2] == 4, "key at the profession: the whole batch the bags allow")
-	check(press() == "busy" and #mock.crafted == 1, "no second cast while crafting")
-	mock.fire("UNIT_SPELLCAST_FAILED", "player", "cast-1", 458)
-	check(ns.CraftQueue.pending ~= nil, "another spell failing does not end the batch")
-	mock.fire("AUCTION_HOUSE_SHOW")
-	mock.fire("AUCTION_HOUSE_CLOSED")
-	check(S.at == "craft", "closing the auction house leaves the profession window in charge")
-	for _ = 1, 4 do mock.fire("TRADE_SKILL_ITEM_CRAFTED_RESULT") end
-	check(ns.CraftQueue.pending == nil and ns.CraftQueue.Done(2330) == 4, "batch done")
-	mock.fire("TRADE_SKILL_CLOSE")
-
-	mock.fire("MAIL_SHOW")
-	check(press() == "mail", "key at the mailbox: collect")
-	mock.fire("MAIL_CLOSED")
-	check(press() == "idle" and AzerothCapitalNextStep:IsShown(), "anywhere else: the Next step panel")
+	-- At the profession window: the plan's batch; away from it, a secure
+	-- button opens the profession (only a secure button may).
+	HasNewMail = function() return false end
+	AzerothCapitalAppData.shopping = {}
+	mock.now = mock.now + 10
+	card = S.Card()
+	check(card.title == "Crea 4 Minor Healing Potion" and card.button.kind == "open" and card.button.label == "Apri Alchimia" and card.button.prof == "Alchimia", "a craft elsewhere: open the profession: " .. tostring(card.button.label))
+	S.Refresh()
+	local open = AzerothCapitalGuideOpen
+	local attrs = {}
+	open.SetAttribute = function(_, k, v) attrs[k] = v end
+	S.Refresh()
+	check(open:IsShown() and open:GetText() == "Apri Alchimia" and attrs.spell == "Alchimia" and not f.button:IsShown(), "the secure button casts the profession")
+	check(press() == "open" and f:IsShown(), "the key cannot open a profession: it shows the card, whose button can")
+	-- Combat: the secure button leaves the card before the lockdown.
+	mock.fire("PLAYER_REGEN_DISABLED")
+	check(not open:IsShown(), "combat: the secure button goes")
 	InCombatLockdown = function() return true end
+	S.Refresh()
+	check(not open:IsShown() and f.button:IsShown() and not f.button:IsEnabled(), "in combat the step waits")
 	check(press() == "combat", "nothing in combat")
 	InCombatLockdown = nil
+	mock.fire("PLAYER_REGEN_ENABLED")
+	check(open:IsShown(), "and comes back after it")
+	mock.fire("TRADE_SKILL_SHOW")
+	mock.crafted = {}
+	card = S.Card()
+	check(card.title == "Crea 4 Minor Healing Potion" and card.button.label == "Crea 4" and not open:IsShown(), "at the profession: the batch itself")
+	check(press() == "craft" and mock.crafted[1][1] == 2330 and mock.crafted[1][2] == 4 and mock.crafted[1][3], "one press crafts the batch the bags allow")
+	check(press() == "busy" and #mock.crafted == 1, "no second cast while crafting")
+	for _ = 1, 4 do mock.fire("TRADE_SKILL_ITEM_CRAFTED_RESULT") end
+	mock.fire("TRADE_SKILL_CLOSE")
 
-	-- Prices of yesterday: the first press at the auction house warns.
+	-- The mailbox: collected as it opened; the card says what it did.
+	mock.mail = { { money = 900, daysLeft = 10, items = {} }, { money = 50, daysLeft = 9, items = {}, player = true } }
+	mock.fire("MAIL_SHOW")
+	card = S.Card()
+	check(card.note and card.note:find("Posta delle aste ritirata", 1, true) ~= nil and card.note:find("1 lettera di giocatori", 1, true) ~= nil, "at the mailbox: what was collected, and the player's letter left: " .. tostring(card.note))
+	mock.fire("MAIL_CLOSED")
+
+	-- At the merchant: the reagents, one press.
+	AzerothCapitalAppData.shopping = { { i = 3371, n = 40, cost = 400, max = 21, vendor = true, name = "Empty Vial" } }
+	mock.fire("MERCHANT_SHOW")
+	card = S.Card()
+	check(card.title == "Compra 1 reagente da un mercante" and card.button.label == "Compra", "at the merchant: buy the reagents: " .. tostring(card.title))
+	local bought = #mock.bought
+	check(press() == "merchant" and #mock.bought == bought + 1, "one press buys")
+	mock.fire("MERCHANT_CLOSED")
+
+	-- Nothing left: all done, and the session's gold.
+	AzerothCapitalAppData.shopping, AzerothCapitalAppData.crafts, AzerothCapitalAppData.posts, AzerothCapitalAppData.notices = {}, {}, {}, {}
+	S.Start()
+	mock.player.money = mock.player.money + 12345
+	card = S.Card()
+	check(card.done and card.title == "Tutto fatto per oggi" and card.after[1]:find("Oro in questa sessione: +", 1, true) ~= nil and card.button.kind == "none", "all done for today, with the session's gold")
+	check(S.SessionGold():sub(1, 1) == "+", "session gold up")
+	mock.player.money = mock.player.money - 12345
+	check(S.SessionGold() == nil, "no change, no figure")
+
+	-- Old data: a line on the card; the key no longer spends a press on it.
 	AzerothCapitalAppData.generated = mock.now - 20 * 3600
-	mock.fire("AUCTION_HOUSE_SHOW")
-	mock.onScreen = {}
-	check(press() == "stale" and #mock.onScreen == 1 and mock.onScreen[1]:find("20 ore", 1, true) ~= nil, "old data: the first press warns")
-	check(press() ~= "stale", "the next press goes on")
-	mock.fire("AUCTION_HOUSE_CLOSED")
-	mock.fire("AUCTION_HOUSE_SHOW")
-	check(press() == "stale", "and again at the next visit")
-	mock.fire("AUCTION_HOUSE_CLOSED")
-	check(table.concat(S.Steps(), " "):find("20 ore fa", 1, true) ~= nil, "the Next step panel says so too")
+	check(S.Card().note:find("20 ore fa", 1, true) ~= nil, "the card says the app's data is old")
 	AzerothCapitalAppData.generated = mock.now - 60
-	check(type(AzerothCapital_Next) == "function" and AzerothCapitalNextButton ~= nil and BINDING_NAME_AZEROTHCAPITAL_NEXT ~= nil, "key binding and macro button (/click AzerothCapitalNextButton)")
-	AzerothCapitalAppData, mock.position = saved, position
 
+	-- Another market's lists are not followed.
+	AzerothCapitalAppData.market = "us/normal/alliance"
+	check(S.Card().title:find("Le liste dell'app sono per", 1, true) ~= nil, "lists of another market are not followed")
+	AzerothCapitalAppData.market = "eu/normal/alliance"
+
+	-- The first time: no prices, no app. Three steps with ticks.
+	local scan, scans = AzerothCapitalDB.scan, AzerothCapitalDB.scans
+	AzerothCapitalAppData, AzerothCapitalDB.scan, AzerothCapitalDB.scans = nil, nil, nil
+	card = S.Card()
+	check(card.first and card.title == "Per cominciare" and #card.after == 3 and card.after[1]:find("Apri la casa d'aste", 1, true) ~= nil
+		and card.after[2]:find("Scegli un tasto", 1, true) ~= nil and card.after[3]:find("app gratuita", 1, true) ~= nil, "the first card: three steps")
+	check(card.button.kind == "go", "and the way to the auction house when one is known")
+
+	-- Choose a key: the card waits for the next key and binds it.
+	local bindings, savedSet = { F = "INTERACTTARGET" }, nil
+	SetBinding = function(key, action) bindings[key] = action return true end
+	SaveBindings = function(set) savedSet = set end
+	GetBindingKey = function(action) for k, a in pairs(bindings) do if a == action then return k end end end
+	GetBindingAction = function(key) return bindings[key] or "" end
+	GetCurrentBindingSet = function() return 2 end
+	BINDING_NAME_INTERACTTARGET = "Interagisci"
+	S.Refresh()
+	check(f.key:IsShown() and f.key:GetText() == "Scegli un tasto", "no key yet: a small button to choose one")
+	f.key:Click()
+	check(S.capturing and f.key:GetText():find("Premi un tasto", 1, true) ~= nil and type(rawget(f, "OnKeyDown")) == "function", "it waits for a key")
+	f.OnKeyDown(f, "LSHIFT")
+	check(S.capturing, "a modifier alone keeps waiting")
+	f.OnKeyDown(f, "ESCAPE")
+	check(not S.capturing and rawget(f, "OnKeyDown") == nil and bindings.F == "INTERACTTARGET" and savedSet == nil, "Escape cancels, nothing bound, the keyboard back to the game")
+	f.key:Click()
+	f.OnKeyDown(f, "F")
+	check(bindings.F == "AZEROTHCAPITAL_NEXT" and savedSet == 2 and not S.capturing, "the key bound and saved")
+	check(S.keyNote and S.keyNote:find("Interagisci", 1, true) ~= nil and f.key:GetText():find("Tasto F", 1, true) ~= nil, "the card says the key, and what it did before: " .. tostring(f.key:GetText()))
+	check(S.Card().after[2]:find("✓", 1, true) ~= nil, "the first card ticks the key")
+	f.key:Click()
+	f.OnKeyDown(f, "G")
+	check(bindings.G == "AZEROTHCAPITAL_NEXT" and bindings.F == nil, "one key: choosing another frees the first")
+	InCombatLockdown = function() return true end
+	check(not S.ChooseKey(), "never in combat")
+	InCombatLockdown = nil
+	SetBinding, SaveBindings, GetBindingKey, GetBindingAction, GetCurrentBindingSet = nil, nil, nil, nil, nil
+	AzerothCapitalDB.scan, AzerothCapitalDB.scans = scan, scans
+
+	-- The minimap's right click and /ac hud show and hide it, remembered.
+	ns.Command("hud")
+	check(not AzerothCapitalNextStep:IsShown() and AzerothCapitalDB.settings.hud == false, "/ac hud hides it, remembered")
+	ns.Command("hud")
+	check(AzerothCapitalNextStep:IsShown() and AzerothCapitalDB.settings.hud == true, "/ac hud shows it again")
+	check(type(AzerothCapital_Next) == "function" and AzerothCapitalNextButton ~= nil and BINDING_NAME_AZEROTHCAPITAL_NEXT ~= nil, "key binding and macro button (/click AzerothCapitalNextButton)")
+	check(#ns.MissingFiles() == 0, "every file loaded, the guide's included")
+	AzerothCapitalAppData, mock.position, ns.Planner.For = saved, position, planner
 	HasNewMail, C_Item.GetItemCount = nil, count
+end
+
+-- ------------------------------------------- the stock for the reset's lot
+-- Today's lot goes on the Sell tab and in the guide; one a day.
+do
+	local saved, count = AzerothCapitalAppData, C_Item.GetItemCount
+	C_Item.GetItemCount = function(id) return id == 765 and 7 or 0 end
+	for _, e in ipairs({ "TRADE_SKILL_CLOSE", "MAIL_CLOSED", "MERCHANT_CLOSED", "BANKFRAME_CLOSED", "AUCTION_HOUSE_CLOSED" }) do mock.fire(e) end
+	AzerothCapitalAppData = {
+		version = 2, generated = mock.now - 60, basis = mock.now + 1, market = "eu/normal/alliance", prices = { [765] = { 50, 60, 120 } },
+		shopping = {}, crafts = {}, posts = {}, deals = {}, routes = {}, notices = {},
+		reset = { when = "mer 16 dic", head = "Per il reset: circa 1 g", lines = { { i = 765, spell = 0, n = 0, h = 7, lots = 2, name = "Silverleaf" } } },
+	}
+	ns.Char().resetLots = nil
+	local position = mock.position
+	mock.position = nil -- at the faction's house
+	local lots = Q.ResetLots()
+	check(#lots == 1 and lots[1].i == 765 and lots[1].n == 4 and lots[1].min <= lots[1].normal and lots[1].normal <= lots[1].max, "a lot of the stock for the reset: its share of what is held (7 in 2 lots), within the guard's band")
+	local sell
+	for _, t in ipairs(ns.Session.Tasks()) do if t.key == "sell" then sell = t end end
+	check(sell and sell.title == "Metti all'asta 1 oggetto", "the guide says to post it")
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(Q.mode == "post" and #Q.entries == 1 and Q.entries[1].reset and Q.entries[1].need == 4 and Q.entries[1].name:find("lotto del reset", 1, true), "today's lot on the Sell tab, named as such")
+	mock.commodityResults[765] = {}
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
+	local f = AzerothCapitalAuctionPanel
+	check(Q.NextStep() == "post", "priced")
+	f.primary:Click()
+	check(mock.lastCall()[1] == "PostCommodity" and mock.lastCall()[4] == 4, "the lot posted, one click")
+	check(#Q.ResetLots() == 0 and ns.Char().resetLots[765] == math.floor(mock.now / 86400), "one lot a day: the next one tomorrow")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	mock.now = mock.now + 86400
+	check(#Q.ResetLots() == 1, "tomorrow, the next lot")
+	ns.Char().resetLots = nil
+	AzerothCapitalAppData, C_Item.GetItemCount, mock.position = saved, count, position
+end
+
+-- --------------------------------------------- undercuts before they arrive
+-- The Undercut tab opened before the game sent our auctions: they are
+-- checked as soon as they arrive.
+do
+	local owned = mock.owned
+	mock.fire("AUCTION_HOUSE_SHOW")
+	mock.owned = {}
+	ns.AuctionUI.Open("cancel")
+	check(Q.mode == "cancel" and #Q.entries == 0 and not Q.Searching(), "no auctions yet: nothing to check")
+	mock.owned = owned
+	mock.searches = {}
+	mock.fire("OWNED_AUCTIONS_UPDATED")
+	check(#Q.entries == 1 and Q.Searching() and mock.searches[1] == 118, "they arrive: checked at once")
+	mock.fire("AUCTION_HOUSE_CLOSED")
 end
 
 -- ------------------------------------------------------------- full scan
@@ -845,12 +1067,38 @@ do
 	check(ns.db.settings.autoScan == true, "/ac autoscan turns it back on")
 	mock.now = mock.now + 31 * 60
 	local asked = mock.replicateRequests
+	-- The panel's own searches go first (here: checking our auction); the
+	-- scan waits for them and says so on the panel, not in chat.
+	local function answerAll()
+		for _ = 1, 50 do
+			if not Q.Searching() then return end
+			mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", mock.searches[#mock.searches])
+		end
+	end
+	mock.printed = {}
 	mock.fire("AUCTION_HOUSE_SHOW")
-	check(mock.replicateRequests == asked + 1 and S.running, "opening the auction house started a scan")
+	check(Q.mode == "cancel" and Q.Searching() and S.waitQueue and not S.running and mock.replicateRequests == asked, "opening the auction house: the panel searches first, the scan waits")
+	check(tostring(AzerothCapitalAuctionPanel.info:GetText()):find("dopo le ricerche", 1, true) ~= nil, "the panel's status line says so: " .. tostring(AzerothCapitalAuctionPanel.info:GetText()))
+	answerAll()
+	check(mock.replicateRequests == asked + 1 and S.running, "the searches done, the scan starts by itself")
+	check(tostring(AzerothCapitalAuctionPanel.info:GetText()):find("Scansione", 1, true) ~= nil and #mock.printed == 0, "its progress on the panel, nothing in chat")
 	mock.fire("AUCTION_HOUSE_CLOSED")
 	mock.fire("AUCTION_HOUSE_SHOW")
+	answerAll()
 	check(mock.replicateRequests == asked + 1, "not again within 15 minutes")
 	mock.fire("AUCTION_HOUSE_CLOSED")
+	-- Nothing for the panel to do: the scan starts at once.
+	do
+		local owned = mock.owned
+		mock.owned = {}
+		mock.now = mock.now + 31 * 60
+		S.running = false
+		mock.fire("AUCTION_HOUSE_SHOW")
+		check(ns.AuctionUI.nothing and mock.replicateRequests == asked + 2, "a panel with nothing to do: the scan at once")
+		check(tostring(Q.status):find("Niente da fare qui", 1, true) ~= nil and AzerothCapitalAuctionPanel.primary:GetText() == "Niente da fare qui" and not AzerothCapitalAuctionPanel.primary:IsEnabled(), "and the panel says there is nothing to do here, never an empty Undercut tab")
+		mock.fire("AUCTION_HOUSE_CLOSED")
+		mock.owned = owned
+	end
 	-- A server that never answers: the scan is given up after a minute.
 	S.running, S.acc, S.progressAt = true, nil, mock.now
 	check(not S.Watchdog() and S.running, "within a minute it waits")
@@ -866,21 +1114,48 @@ end
 -- --------------------------------------------------------------- sync
 do
 	local saved = AzerothCapitalAppData
+	local S = ns.Session
 	AzerothCapitalAppData = { version = 2, generated = mock.now - 3600, market = "eu/normal/alliance", prices = {} }
 	local reloads = mock.reloads
+	local first = mock.now
+	ns.Terminal.Show()
 	ns.Command("sync")
-	check(mock.reloads == reloads + 1 and AzerothCapitalDB.sync and AzerothCapitalDB.sync.at == mock.now, "sync: saves and reloads")
+	check(mock.reloads == reloads + 1 and AzerothCapitalDB.sync and AzerothCapitalDB.sync.at == first and AzerothCapitalDB.sync.terminal == "today", "sync: saves and reloads, remembering the open terminal")
 	-- After the reload the app's data is still the old one: a moment later
-	-- the addon says the new one is worth loading.
+	-- the guide offers to load the new one, with one button.
+	ns.Terminal.frame:Hide()
+	mock.printed = {}
+	mock.now = mock.now + 5
+	mock.fire("PLAYER_LOGIN")
+	check(AzerothCapitalTerminal:IsShown() and ns.Terminal.tab == "today", "the terminal open before the reload opens again")
+	check(S.syncReady == true and not table.concat(mock.printed, " "):find("sync", 1, true) and not table.concat(mock.printed, " "):find("Sincronizza", 1, true), "the new data ready: the guide says it, no command in chat")
+	local card = S.Card()
+	check(card.title == "Dati nuovi dall'app" and card.button.kind == "reload" and card.button.label == "Carica", "the guide's step: load it, with one button")
+	check(AzerothCapitalNextStep:IsShown() and AzerothCapitalNextStep.button:GetText() == "Carica", "the card shows it")
+	-- The app wrote its data a few seconds after the first press; the
+	-- second press (the guide's button) loads it. The first press's time
+	-- stands, so that data counts as new: the second press used to move the
+	-- time on, so the data looked old and the addon asked again for ever.
+	AzerothCapitalAppData.generated = first + 8
+	mock.now = mock.now + 20
+	AzerothCapitalNextStep.button:Click()
+	check(mock.reloads == reloads + 2 and AzerothCapitalDB.sync.at == first and AzerothCapitalDB.sync.loads == 1, "the second press reloads and keeps the first press's time")
 	mock.printed = {}
 	mock.fire("PLAYER_LOGIN")
-	check(ns.Session.syncReady == true and table.concat(mock.printed, " "):find("dati nuovi", 1, true) ~= nil, "then says when the app's new data is ready to load")
-	check(table.concat(ns.Session.Steps(), " "):find("/ac sync", 1, true) ~= nil, "the Next step panel says it too")
-	-- The second reload loaded data newer than the save: done.
-	AzerothCapitalAppData.generated = mock.now + 20
-	mock.printed = {}
+	check(AzerothCapitalDB.sync == nil and S.syncReady == nil and S.Card().note:find("aggiornati", 1, true) ~= nil and #mock.printed == 0, "loaded: the sync is over, no loop; the card says so, not the chat")
+	check(S.Card().title ~= "Dati nuovi dall'app", "and the guide moves on")
+	-- An app that writes nothing: after two loads the guide stops asking,
+	-- and says why.
+	AzerothCapitalAppData.generated = mock.now - 3600
+	ns.Sync()
+	for _ = 1, 2 do
+		mock.fire("PLAYER_LOGIN")
+		check(S.syncReady == true, "offered to load")
+		ns.Sync()
+	end
 	mock.fire("PLAYER_LOGIN")
-	check(AzerothCapitalDB.sync == nil and ns.Session.syncReady == nil and table.concat(mock.printed, " "):find("aggiornati", 1, true) ~= nil, "new data loaded: the sync is over")
+	check(AzerothCapitalDB.sync == nil and not S.syncReady and S.syncNothing and S.Card().note:find("non ha scritto dati nuovi", 1, true) ~= nil, "nothing new after two loads: no more asking, and the reason")
+	ns.Terminal.frame:Hide()
 	AzerothCapitalAppData = saved
 end
 
@@ -963,18 +1238,26 @@ do
 		local lines = T.CycleLines()
 		local profit = line(lines, "Guadagno atteso")
 		check(profit and tip(profit):find("Solo ricette che questo personaggio conosce", 1, true) ~= nil and type(profit[5]) == "function", "the plan's profit says what it is made of")
-		local buy = line(lines, "Compra 1 materiali")
-		check(buy and tip(buy):find("30× Peacebloom  ≤ " .. ns.Money(110), 1, true) ~= nil, "what is still to buy, with its ceiling: " .. tip(buy))
-		local craft = line(lines, "5× Minor Healing Potion")
-		check(craft and craft[2]:find("mancano 1 materiali", 1, true) ~= nil, "a craft the bags cannot make says how many materials are short: " .. tostring(craft and craft[2]))
+		check(line(lines, "Compra") == nil and line(lines, "Crea") == nil and line(lines, "Vendi") == nil, "no second list of steps: buy, craft and sell are the guide's")
+		-- Today starts with the guide's step and its button: the same card.
+		T.Select("today")
+		local today = T.panes.today
+		local card = ns.Session.Card()
+		check(today.guideTitle:GetText():find(card.title, 1, true) ~= nil and card.title == "Compra 1 materiale alla casa d'aste", "Today opens with the guide's step: " .. tostring(today.guideTitle:GetText()))
+		check(today.guideButton:IsShown() and today.guideButton:GetText() == card.button.label, "and the same button")
+		check(today.guideLines[1]:GetText():find(card.after[1], 1, true) ~= nil, "and what comes after")
+		-- A planned craft the bags cannot make: what is short and where it is
+		-- (the Production tab's rows, on hover).
+		local k = T.Cycle().crafts[1]
+		local right, craftTip = T.CraftState(k, {})
+		local craft = { "5× Minor Healing Potion", right, nil, craftTip }
+		check(right:find("mancano 1 materiali", 1, true) ~= nil, "a craft the bags cannot make says how many materials are short: " .. tostring(right))
 		check(tip(craft):find("Peacebloom: ne servono 5, nelle borse 0 (nella lista d'acquisto, ≤ " .. ns.Money(110) .. ")", 1, true) ~= nil, "and which, and where it comes from: " .. tip(craft))
 		check(tip(craft):find("Silverleaf", 1, true) == nil, "what the bags hold is not listed as missing")
-		T.Select("today")
-		craft[5]()
-		check(T.tab == "production", "a click on a craft leads to Production")
+		T.Select("production")
 		local row = T.panes.production.crafts.rows[1]
 		check(row.left:GetText() == "5× Minor Healing Potion" and row.right:GetText():find("mancano 1 materiali", 1, true) ~= nil and row.right:GetText():find("+" .. ns.Money(300), 1, true) ~= nil,
-			"Production says the same of the craft, beside its profit: " .. tostring(row.right:GetText()))
+			"Production says it beside its profit: " .. tostring(row.right:GetText()))
 		check(type(row.tip) == "table" and table.concat(row.tip, "\n"):find("Peacebloom: ne servono 5", 1, true) ~= nil and table.concat(row.tip, "\n"):find("Profitto atteso del piano: +" .. ns.Money(300), 1, true) ~= nil, "with the same sentences on hover")
 		-- A material on the shopping list: a click searches it at the open
 		-- auction house, else opens its page in the Market tab.
@@ -997,19 +1280,14 @@ do
 		check(T.frame.mini:GetText() == "+", "and its button opens it again")
 		T.SetMini(false)
 		check(AzerothCapitalDB.settings.terminalMini == nil and T.panes.production:IsShown() and T.frame.footer:IsShown() and not T.frame.miniText:IsShown(), "open again on the same tab")
-		local sell = line(lines, "Vendi: 1 oggetti")
-		check(sell and tip(sell):find("7× Silverleaf a " .. ns.Money(60) .. " (mai sotto " .. ns.Money(40) .. ")", 1, true) ~= nil, "what to post and at what price: " .. tip(sell))
-		sell[5]()
-		check(T.tab == "sell", "a click on Sell leads to the Sell tab")
 		-- The bank counts: what is there is said to be there.
 		local bags = C_Item.GetItemCount
 		C_Item.GetItemCount = function(id, bank) if id == 2447 then return bank and 40 or 0 end return bags(id, bank) end
 		local missing = T.Missing(2330, 5)
 		check(#missing == 1 and missing[1].i == 2447 and missing[1].need == 5 and missing[1].have == 0 and missing[1].bank == 40 and missing[1].buy == 110, "what a craft lacks: needed, held, in the bank, on the list")
-		check(tip(line(T.CycleLines(), "5× Minor Healing Potion")):find("(in banca (40))", 1, true) ~= nil, "materials in the bank are said to be in the bank")
+		check(table.concat(select(2, T.CraftState(T.Cycle().crafts[1], {})), "\n"):find("(in banca (40))", 1, true) ~= nil, "materials in the bank are said to be in the bank")
 		C_Item.GetItemCount = function(id) return 50 end
-		local ready = line(T.CycleLines(), "5× Minor Healing Potion")
-		check(#T.Missing(2330, 5) == 0 and ready[2]:find("pronti", 1, true) ~= nil, "with the materials in the bags the craft is ready")
+		check(#T.Missing(2330, 5) == 0 and T.CraftState(T.Cycle().crafts[1], {}):find("pronti", 1, true) ~= nil, "with the materials in the bags the craft is ready")
 		C_Item.GetItemCount = bags
 
 		-- Today's plan as one number, first: the median and its band in
@@ -1074,11 +1352,11 @@ do
 		check(pane.reset.title:IsShown() and pane.reset.y == top and pane.reset.max == rows and pane.carry.y == carryTop and pane.carry.max == carryRows, "the block sits after the plan's rows: " .. tostring(pane.reset.y) .. " " .. tostring(top))
 		check(strip(pane.reset.title:GetText()) == "SCORTE PER IL RESET · MER 16 DIC, 04:00 UTC" and pane.reset.rows[2].left:GetText() == "40× Minor Healing Potion" and pane.reset.rows[2].tip and pane.reset.rows[2].item == 118,
 			"the tab shows it, titled with the reset: " .. tostring(pane.reset.title:GetText()))
-		check(top == -8 - 20 - cycleRows * 20 - 8 and top - 20 - rows * 20 - 8 == carryTop, "one block after the other")
-		local a, b, c, d = T.TodayLayout(8, 3)
-		check(a == -196 and b == 3 and c == -284 and d == 4, "eight rows of plan: the stock's three rows and four of trades fit")
-		a, b, c, d = T.TodayLayout(11, 9)
-		check(a == -256 and b == 2 and c == -324 and d == 2, "a full plan: two of each, within the pane")
+		check(T.CYCLE_TOP == -84 and top == T.CYCLE_TOP - 20 - cycleRows * 20 - 8 and top - 20 - rows * 20 - 8 == carryTop, "one block after the other, under the guide's step")
+		local a, b, c, d = T.TodayLayout(3, 3)
+		check(a == -172 and b == 3 and c == -260 and d == 4, "today's three figures: the stock's three rows and four of trades fit: " .. tostring(a) .. " " .. tostring(b) .. " " .. tostring(c) .. " " .. tostring(d))
+		a, b, c, d = T.TodayLayout(3, 9)
+		check(a == -172 and b == 6 and c == -320 and d == 2, "a long stock: six rows, two of trades, within the pane")
 		a, b, c, d = T.TodayLayout(5, 0)
 		check(a == nil and b == 0 and c == -262 and d == 4, "no stock: the trades where they always were")
 		-- Folded, the bar is as before: today's number only.

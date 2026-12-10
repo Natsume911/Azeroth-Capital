@@ -256,7 +256,7 @@ end
 function R.Print(limit)
 	local best = R.Best(limit or 8)
 	if not ns.AppData() then
-		ns.Print(ns.T("le ricette da comprare arrivano dall'app: aprila, poi /reload.", "the recipes worth buying come from the app: open it, then /reload."))
+		ns.Print(ns.T("le ricette da comprare arrivano dall'app: aprila, poi Sincronizza nel terminale.", "the recipes worth buying come from the app: open it, then Sync in the terminal."))
 		return 0
 	end
 	if #best == 0 then

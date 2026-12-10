@@ -23,12 +23,12 @@ local function help()
 	print("  /ac go <" .. ns.T("nome|zona|banca|posta|asta|mercante|istruttore", "name|zone|bank|mail|auction|merchant|trainer") .. "> — " .. ns.T("ti porta al luogo con TomTom (o il pin della mappa)", "takes you to the place with TomTom (or the map pin)"))
 	print("  /ac ruleset <auto|normal|pvp|rp|rp-pvp> — " .. ns.T("forza il ruleset se non rilevato", "force the ruleset if not detected"))
 	print("  /ac tooltip — " .. ns.T("attiva/disattiva i prezzi nei tooltip", "toggle tooltip prices"))
-	print("  /ac hud — " .. ns.T("mostra/nascondi il riquadro Prossimo passo", "show/hide the Next step panel"))
+	print("  /ac hud — " .. ns.T("mostra/nascondi Prossimo passo", "show/hide Next step"))
 	print("  /ac windows — " .. ns.T("rimette al loro posto le finestre spostate", "puts the windows you moved back in their places"))
-	print("  /ac ah — " .. ns.T("attiva/disattiva il pannello della casa d'aste", "toggle the auction house panel"))
+	print("  /ac ah — " .. ns.T("attiva/disattiva il Pannello asta", "toggle the Auction panel"))
 	print("  /ac notices — " .. ns.T("avvisi dell'app (aste superate…)", "notices from the app (undercut auctions…)"))
 	print("  /ac sound — " .. ns.T("attiva/disattiva il suono degli avvisi", "toggle the alert sound"))
-	print("  /ac craft — " .. ns.T("attiva/disattiva la coda dei craft accanto alla professione", "toggle the craft queue beside the profession window"))
+	print("  /ac craft — " .. ns.T("attiva/disattiva il Pannello professione", "toggle the Profession panel"))
 	print("  /ac lang <it|en|auto> — " .. ns.T("lingua dell'addon (automatica: quella dell'app)", "addon language (automatic: the app's)"))
 	print("  /ac selftest — " .. ns.T("verifica le funzioni del gioco usate dall'addon", "check the game functions the addon uses"))
 	print("  /ac pins — " .. ns.T("punti e percorsi sulla mappa del mondo on/off", "points and routes on the world map on/off"))
@@ -117,16 +117,16 @@ local function handler(msg)
 		ns.Sync()
 	elseif cmd == "minimap" then
 		local on = ns.MinimapButton.Toggle()
-		ns.Print(on and ns.T("Pulsante sulla minimappa attivo.", "Minimap button on.") or ns.T("Pulsante sulla minimappa nascosto: /ac minimap per riaverlo.", "Minimap button hidden: /ac minimap to bring it back."))
+		ns.Print(on and ns.T("Pulsante sulla minimappa attivo.", "Minimap button on.") or ns.T("Pulsante sulla minimappa nascosto (le opzioni lo riportano).", "Minimap button hidden (the options bring it back)."))
 	elseif cmd == "recipes" then
 		if ns.RecipeItems then ns.RecipeItems.Print(8) end
 	elseif cmd == "guard" then
 		local on = ns.Guard and ns.Guard.Toggle()
 		ns.Print(on and ns.T("Guardia del venditore attiva: quando pubblichi, ti avviso se il prezzo sembra un'esca, è sotto il mercante o troppo basso.", "Seller's guard on: when you post, I warn you if the price looks like bait, is under the merchant's or too low.")
-			or ns.T("Guardia del venditore spenta: /ac guard per riaverla.", "Seller's guard off: /ac guard to bring it back."))
+			or ns.T("Guardia del venditore spenta (le opzioni la riaccendono).", "Seller's guard off (the options turn it back on)."))
 	elseif cmd == "autoscan" then
 		ns.db.settings.autoScan = ns.db.settings.autoScan == false
-		ns.Print(ns.db.settings.autoScan and ns.T("Scansione automatica all'apertura dell'asta attiva.", "Automatic scan when opening the auction house on.") or ns.T("Scansione automatica disattivata: /ac scan all'asta.", "Automatic scan off: /ac scan at the auction house."))
+		ns.Print(ns.db.settings.autoScan and ns.T("Scansione automatica all'apertura dell'asta attiva.", "Automatic scan when opening the auction house on.") or ns.T("Scansione automatica disattivata: il terminale (Mercato) la fa a mano.", "Automatic scan off: the terminal (Market) scans by hand."))
 	elseif cmd == "scan" then
 		ns.Scan.Start()
 		ns.Print(ns.Scan.status or "")
@@ -166,10 +166,10 @@ local function handler(msg)
 		ns.Print(ns.db.settings.tooltip and ns.T("Prezzi nei tooltip attivi.", "Tooltip prices on.") or ns.T("Prezzi nei tooltip disattivati.", "Tooltip prices off."))
 	elseif cmd == "ah" then
 		local on = ns.AuctionUI.Toggle()
-		ns.Print(on and ns.T("Pannello d'asta attivo.", "Auction panel on.") or ns.T("Pannello d'asta disattivato.", "Auction panel off."))
+		ns.Print(on and ns.T("Pannello asta attivo.", "Auction panel on.") or ns.T("Pannello asta disattivato.", "Auction panel off."))
 	elseif cmd == "hud" then
 		local on = ns.Session.Toggle()
-		ns.Print(on and ns.T("Riquadro Prossimo passo attivo (trascinalo dove vuoi).", "Next step panel on (drag it where you like).") or ns.T("Riquadro Prossimo passo nascosto: /ac hud per riaprirlo.", "Next step panel hidden: /ac hud to show it again."))
+		ns.Print(on and ns.T("Prossimo passo attivo (trascinalo dove vuoi).", "Next step on (drag it where you like).") or ns.T("Prossimo passo nascosto: il clic destro sulla minimappa o il tasto lo riportano.", "Next step hidden: a right click on the minimap button or the key brings it back."))
 	elseif cmd == "level" then
 		-- How sure the path's shopping list is to be enough: the average
 		-- number of crafts, or what is enough 95 or 99 times in 100.
@@ -177,7 +177,7 @@ local function handler(msg)
 		local sure = (arg == "99" and 0.99) or ((arg == "media" or arg == "average" or arg == "0") and 0) or 0.95
 		ns.db.settings.levelSure = sure
 		ns.Print(sure == 0 and ns.T("Spesa del percorso: le creazioni medie (bastano poco più di una volta su due nei tratti non arancioni).", "Path shopping: the average crafts (enough little more than one time in two on stretches that are not orange).")
-			or string.format(ns.T("Spesa del percorso: quantità per riuscire %d volte su 100 in ogni tratto. /ac level media, 95 o 99.", "Path shopping: quantities to succeed %d times in 100 on every stretch. /ac level average, 95 or 99."), math.floor(sure * 100 + 0.5)))
+			or string.format(ns.T("Spesa del percorso: quantità per riuscire %d volte su 100 in ogni tratto.", "Path shopping: quantities to succeed %d times in 100 on every stretch."), math.floor(sure * 100 + 0.5)))
 	elseif cmd == "options" or cmd == "opzioni" or cmd == "config" then
 		if ns.Options and ns.Options.Open() == "none" then
 			ns.Print(ns.T("Le opzioni sono in Esc → Opzioni → AddOns → Azeroth Capital.", "The options are in Esc → Options → AddOns → Azeroth Capital."))
@@ -190,7 +190,7 @@ local function handler(msg)
 	elseif cmd == "craft" then
 		ns.db.settings.craftPanel = ns.db.settings.craftPanel == false
 		if not ns.db.settings.craftPanel and ns.CraftQueue.frame then ns.CraftQueue.frame:Hide() end
-		ns.Print(ns.db.settings.craftPanel and ns.T("Coda dei craft attiva.", "Craft queue on.") or ns.T("Coda dei craft disattivata.", "Craft queue off."))
+		ns.Print(ns.db.settings.craftPanel and ns.T("Pannello professione attivo.", "Profession panel on.") or ns.T("Pannello professione disattivato.", "Profession panel off."))
 	elseif cmd == "pins" then
 		local on = ns.MapPins and ns.MapPins.Toggle()
 		ns.Print(on and ns.T("Punti e percorsi sulla mappa del mondo attivi.", "Points and routes on the world map on.") or ns.T("Punti e percorsi sulla mappa del mondo nascosti.", "Points and routes on the world map off."))
@@ -210,7 +210,7 @@ local function handler(msg)
 			return
 		end
 		local now = ns.SetLanguage(ns.db.settings.lang)
-		ns.Print(ns.T("Lingua: italiano. /reload per i pannelli già aperti.", "Language: English. /reload for panels already open.") .. " (" .. now .. ")")
+		ns.Print(ns.T("Lingua: italiano. I pannelli già aperti cambiano al prossimo caricamento.", "Language: English. Panels already open change at the next load.") .. " (" .. now .. ")")
 	elseif cmd == "sound" then
 		ns.db.settings.alertSound = ns.db.settings.alertSound == false
 		ns.Print(ns.db.settings.alertSound and ns.T("Suono degli avvisi attivo.", "Alert sound on.") or ns.T("Suono degli avvisi disattivato.", "Alert sound off."))

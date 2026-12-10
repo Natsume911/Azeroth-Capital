@@ -298,8 +298,8 @@ do
 	Q.CheckAll()
 	answer()
 	check(Q.margins.list[1].now == -22, "a craft that loses money at today's prices")
-	check(has(Q.status, "1 craft del piano sono in perdita: Minor Healing Potion (-22c)") and has(Q.status, "2 materiali che servono solo a loro"), "said in the panel")
-	check(#mock.onScreen == 1 and has(mock.onScreen[1], "in perdita"), "and on screen")
+	check(has(Q.status, "In perdita adesso: Minor Healing Potion (-22c)") and has(Q.status, "I 2 materiali solo per loro non si comprano"), "said in the panel: " .. tostring(Q.status))
+	check(#mock.onScreen == 0, "not in the middle of the screen: that is for undercut auctions only")
 	check(Q.entries[1].loss ~= nil and Q.entries[2].loss ~= nil and Q.NextStep() == "next", "their materials are not offered to buy")
 	local calls = #mock.calls
 	local press = mock.widget()
@@ -385,8 +385,12 @@ do
 	T.Show()
 	T.Select("today")
 	local today = T.panes.today
-	check(today.cycle.title:GetText() == "PER COMINCIARE" and has(today.cycle.rows[1].left:GetText(), "1. Apri la casa d'aste"), "Today starts with the three steps")
-	check(has(today.cycle.rows[1].right:GetText(), "scansione di 5 min fa") and has(today.cycle.rows[2].right:GetText(), "2 ricette") and has(today.cycle.rows[3].right:GetText(), "attiva"), "each step says where it stands")
+	-- Today starts with the Next step guide's step and its button: the best
+	-- recipe the bags allow, and the secure button that opens Alchemy.
+	check(has(today.guideTitle:GetText(), "Crea 3 Minor Healing Potion") and today.guideOpen:IsShown() and today.guideOpen:GetText() == "Apri Alchimia" and not today.guideButton:IsShown(),
+		"Today starts with the guide's step and its button: " .. tostring(today.guideTitle:GetText()))
+	check(has(today.guideLines[1]:GetText(), "Metti all'asta"), "and what comes after: " .. tostring(today.guideLines[1]:GetText()))
+	check(today.cycle.title:GetText() == "OCCASIONI DALLE TUE SCANSIONI", "then the bargains of the scans, not a second list of steps")
 	check(today.deals.title:GetText() == "DA CREARE CON PROFITTO" and today.deals.rows[1].left:GetText() == "Minor Healing Potion" and has(today.deals.rows[1].right:GetText(), "+"), "what is worth crafting")
 	check(today.stock.title:GetText() == "DA VENDERE DALLE BORSE" and today.stock.rows[1].left:GetText() == "40× Peacebloom" and has(today.stock.rows[1].right:GetText(), "all'asta · 95c"), "what to sell from the bags")
 	check(has(today.stock.rows[3].right:GetText(), "al mercante · 1c"), "and where")
@@ -416,13 +420,13 @@ do
 	-- No scan either: it says how to get prices.
 	AzerothCapitalDB.scan = nil
 	T.Select("today")
-	check(has(today.cycle.rows[1].right:GetText(), "da fare") and has(today.stock.rows[1].left:GetText(), "Servono i prezzi"), "with no prices it says what to do")
+	check(has(today.guideTitle:GetText(), "Per cominciare") and has(today.guideLines[1]:GetText(), "Apri la casa d'aste") and has(today.stock.rows[1].left:GetText(), "Servono i prezzi"), "with no prices it says what to do")
 	check(has(T.Footer(), "Nessun dato dall'app né scansione"), "and so does the footer")
 
 	-- With the app back, the lists are the plan's again.
 	AzerothCapitalAppData = saved
 	T.Select("today")
-	check(today.cycle.title:GetText() == "IL TUO GIRO" and today.deals.title:GetText() == "OCCASIONI DI OGGI", "with the app, Today is the plan again")
+	check(today.cycle.title:GetText() == "OGGI" and today.deals.title:GetText() == "OCCASIONI DI OGGI", "with the app, Today is the plan again")
 	T.Toggle()
 end
 

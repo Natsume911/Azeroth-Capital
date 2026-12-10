@@ -143,6 +143,9 @@ function ns.Selftest(quiet)
 		notes[#notes + 1] = "game windows: " .. table.concat(names, ", ") .. "; visit state " .. ((C_PlayerInteractionManager and C_PlayerInteractionManager.IsInteractingWithNpcOfType) and "readable" or "not readable")
 		for _, line in ipairs(ns.Windows.Status()) do notes[#notes + 1] = "panel " .. line end
 	end
+	-- The errands that ran by themselves (mail, bank, merchant): whether
+	-- they worked on this client the first time, and since.
+	for _, line in ipairs(ns.Errands and ns.Errands.Status and ns.Errands.Status() or {}) do notes[#notes + 1] = line end
 	if GetBuildInfo then
 		local version, build, _, interface = GetBuildInfo()
 		notes[#notes + 1] = string.format("client %s (%s), interface %s", tostring(version), tostring(build), tostring(interface))
@@ -159,9 +162,9 @@ function ns.Selftest(quiet)
 	for _, n in ipairs(notes) do print("  · " .. ns.Plain(n)) end
 	local errors = ns.db.errors and #ns.db.errors or 0
 	if errors > 0 then
-		print("  " .. string.format(ns.T("%d errori registrati: /reload e l'app li mostra in Impostazioni.", "%d errors recorded: /reload and the app shows them in Settings."), errors))
+		print("  " .. string.format(ns.T("%d errori registrati: l'app li mostra in Impostazioni dopo la prossima sincronizzazione.", "%d errors recorded: the app shows them in Settings after the next sync."), errors))
 	end
-	print("  " .. ns.T("Il rapporto arriva all'app al prossimo /reload o logout.", "The report reaches the app at the next /reload or logout."))
+	print("  " .. ns.T("Il rapporto arriva all'app alla prossima sincronizzazione o logout.", "The report reaches the app at the next sync or logout."))
 	return passed, #results
 end
 
@@ -172,8 +175,8 @@ ns.On("PLAYER_LOGIN", function()
 		ns.Safe(ns.Selftest, true)
 		local missing = ns.MissingFiles()
 		if #missing > 0 then
-			ns.Print(ns.T("aggiornato, ma il gioco non ha caricato i file nuovi (" .. table.concat(missing, ", ") .. "): chiudi e riapri il gioco, /reload non basta.",
-				"updated, but the game did not load the new files (" .. table.concat(missing, ", ") .. "): quit and restart the game, /reload is not enough."))
+			ns.Print(ns.T("aggiornato, ma il gioco non ha caricato i file nuovi (" .. table.concat(missing, ", ") .. "): chiudi e riapri il gioco (ricaricare l'interfaccia non basta).",
+				"updated, but the game did not load the new files (" .. table.concat(missing, ", ") .. "): quit and restart the game (reloading the interface is not enough)."))
 		end
 	end
 	if C_Timer and C_Timer.After then C_Timer.After(8, run) else run() end

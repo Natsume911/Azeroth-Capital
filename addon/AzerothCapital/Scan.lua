@@ -21,14 +21,19 @@ local STALL = 60     -- seconds with no answer and no slice read: the scan is gi
 
 local function now() return ns.Now() end
 
+-- The scan's progress goes on the auction panel's status line, not in chat.
+local function say(text)
+	S.status, S.statusAt = text, now()
+	if ns.AuctionUI and ns.AuctionUI.Refresh then ns.Safe(ns.AuctionUI.Refresh) end
+end
+
 -- A scan that hears nothing for a minute (no answer from the server, or a
 -- read that broke half-way) is given up, so the next one can start.
 -- Checked every minute while a scan runs, and again before any new one.
 function S.Watchdog()
 	if S.running and now() - (S.progressAt or 0) > STALL then
 		S.running, S.acc, S.auctions = false, nil, nil
-		S.status = ns.T("La scansione si è fermata: il server non ha risposto. Riprova tra qualche minuto.", "The scan stalled: the server did not answer. Try again in a few minutes.")
-		if ns.Print then ns.Print(S.status) end
+		say(ns.T("La scansione si è fermata: il server non ha risposto. Riprova tra qualche minuto.", "The scan stalled: the server did not answer. Try again in a few minutes."))
 		return true
 	end
 	return false
@@ -109,11 +114,10 @@ function S.Start()
 		S.status = string.format(ns.T("Il server permette una scansione ogni 15 minuti: riprova tra %d min.", "The server allows a scan every 15 minutes: try again in %d min."), math.ceil(wait / 60))
 		return false
 	end
-	S.running, S.requested, S.market = true, now(), S.Market()
+	S.running, S.requested, S.market, S.waitQueue = true, now(), S.Market(), nil
 	watch()
 	C_AuctionHouse.ReplicateItems()
-	S.status = ns.T("Scansione richiesta: il server risponde in pochi secondi…", "Scan requested: the server answers in a few seconds…")
-	if ns.Print then ns.Print(S.status) end
+	say(ns.T("Scansione di tutta la casa: il server risponde in pochi secondi…", "Scanning the whole house: the server answers in a few seconds…"))
 	return true
 end
 
@@ -170,8 +174,7 @@ local function finish()
 	db.scan = scan
 	if ns.History then ns.Safe(ns.History.Record, scan, previous) end
 	S.running, S.acc, S.auctions = false, nil, nil
-	S.status = string.format(ns.T("Scansione completa: %d inserzioni, %d oggetti. Prezzi aggiornati nei tooltip e nel terminale.", "Scan complete: %d listings, %d items. Prices updated in tooltips and the terminal."), S.read, count)
-	if ns.Print then ns.Print(S.status) end
+	say(string.format(ns.T("Prezzi aggiornati: %d inserzioni, %d oggetti.", "Prices updated: %d listings, %d items."), S.read, count))
 	if ns.Terminal and ns.Terminal.Refresh then ns.Safe(ns.Terminal.Refresh) end
 end
 
@@ -192,7 +195,7 @@ local function readSlice()
 	end
 	S.index = last + 1
 	S.progressAt = now()
-	S.status = string.format(ns.T("Leggo le inserzioni: %d di %d…", "Reading the listings: %d of %d…"), S.index, S.total)
+	say(string.format(ns.T("Scansione: leggo %d di %d inserzioni…", "Scan: reading %d of %d listings…"), S.index, S.total))
 	if S.index >= S.total then
 		finish()
 	elseif C_Timer and C_Timer.After then
@@ -217,7 +220,7 @@ function S.OnReplicate()
 	watch()
 	if S.total == 0 then
 		S.running, S.acc = false, nil
-		S.status = ns.T("La casa d'aste non ha risposto: riprova tra qualche minuto.", "The auction house did not answer: try again in a few minutes.")
+		say(ns.T("La casa d'aste non ha risposto: riprova tra qualche minuto.", "The auction house did not answer: try again in a few minutes."))
 		return
 	end
 	readSlice()
@@ -268,7 +271,9 @@ end
 
 -- Opening the auction house scans it by itself (a few seconds later, so
 -- the window and other addons settle first), when the last scan is over
--- half an hour old. /ac autoscan turns it off.
+-- half an hour old. The auction panel's own searches go first: while they
+-- run, the scan waits for them and the panel says so. /ac autoscan (or the
+-- options page) turns it off.
 local AUTO_AFTER = 30 * 60
 function S.AutoScanDue()
 	S.Watchdog()
@@ -277,15 +282,32 @@ function S.AutoScanDue()
 	return not last or now() - (tonumber(last.at) or 0) >= AUTO_AFTER
 end
 
+local function autoStart()
+	if not (S.atAuctionHouse and S.AutoScanDue()) then return end
+	if ns.Queue and ns.Queue.Searching and ns.Queue.Searching() then
+		S.waitQueue = true
+		say(ns.T("Scansione di tutta la casa dopo le ricerche del pannello.", "Whole-house scan after the panel's searches."))
+		return
+	end
+	S.Start()
+end
+
+-- The panel's searches are over: a scan that waited for them starts.
+function S.OnQueueIdle()
+	if S.waitQueue then
+		S.waitQueue = nil
+		autoStart()
+	end
+end
+
 ns.On("AUCTION_HOUSE_SHOW", function()
 	S.atAuctionHouse = true
 	if S.AutoScanDue() then
-		local go = function() if S.atAuctionHouse and S.AutoScanDue() then S.Start() end end
-		if C_Timer and C_Timer.After then C_Timer.After(3, function() ns.Safe(go) end) else go() end
+		if C_Timer and C_Timer.After then C_Timer.After(3, function() ns.Safe(autoStart) end) else autoStart() end
 	end
 end)
 ns.On("AUCTION_HOUSE_CLOSED", function()
-	S.atAuctionHouse = false
+	S.atAuctionHouse, S.waitQueue = false, nil
 	-- The listings go with the window: a scan not read yet is dropped.
 	if S.running and not S.acc then S.running = false end
 end)

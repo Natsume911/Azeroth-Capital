@@ -106,7 +106,10 @@ mock.now = mock.now - 700
 mock.player.money = 312045
 ns.CaptureBags()
 
--- Mail: invoices de-duplicated across reads.
+-- Mail: invoices de-duplicated across reads. (The auction mail is
+-- collected by itself at the mailbox: test_auction.lua tests that; here the
+-- letters stay to be read.)
+AzerothCapitalDB.settings.autoMail = false
 mock.fire("MAIL_INBOX_UPDATE")
 check(c.invoices == nil, "mail not read while closed")
 mock.fire("MAIL_SHOW")
@@ -133,6 +136,7 @@ check(c.invoices[1].id == "sale|Elixir of Lion's Strength|5|42750||" .. math.flo
 check(c.invoices[1].dep == 900, "the deposit of a sale")
 table.remove(mock.mail, 2)
 mock.fire("MAIL_CLOSED")
+AzerothCapitalDB.settings.autoMail = nil
 
 -- Own auctions.
 mock.fire("AUCTION_HOUSE_SHOW")
