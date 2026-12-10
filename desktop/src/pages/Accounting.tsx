@@ -9,8 +9,8 @@ import { L } from "../i18n";
 import * as Fmt from "../format";
 import { call } from "../bridge";
 import { act, useLoad } from "../store";
-import { engine, type CraftResultInfo, type DurationRecordInfo, type LedgerLine, type TrackRecordInfo } from "../generated/engine";
-import { Chip, Coins, Confirm, Dialog, HelpTip, MetricTile, Money, MoneyField, Panel, Select, Table, TileGrid, byNum, byText, type Column } from "../components/ui";
+import { engine, type AwayAuctionInfo, type CraftResultInfo, type DurationRecordInfo, type LedgerLine, type TrackRecordInfo } from "../generated/engine";
+import { Chip, Coins, Confirm, Dialog, HelpTip, ItemName, MetricTile, Money, MoneyField, Panel, Select, Table, TileGrid, byNum, byText, type Column } from "../components/ui";
 import "./Accounting.css";
 
 function kindName(k: string): string {
@@ -359,20 +359,64 @@ function RecordBlock(p: { title: string; help?: ComponentChildren; children: Com
   );
 }
 
+/** Where an auction seen going in the scans stands against the addon's own record. */
+function awayStateName(s: string): string {
+  switch (s) {
+    case "confirmed":
+      return L("confermata", "confirmed");
+    case "corrected":
+      return L("corretta", "corrected");
+    default:
+      return L("provvisoria", "provisional");
+  }
+}
+
+function awayStateColor(s: string): string {
+  switch (s) {
+    case "confirmed":
+      return "var(--profit)";
+    case "corrected":
+      return "var(--caution)";
+    default:
+      return "var(--secondary)";
+  }
+}
+
+/** One of your auctions the hourly scans saw go: the item, quantity × unit price, the engine's line (times in UTC, as it says), its state. */
+function AwayLine(p: { a: AwayAuctionInfo }) {
+  const a = p.a;
+  return (
+    <div class="ac-away-line">
+      <div class="ac-away-head">
+        <ItemName name={a.name} icon={null} size={20} />
+        <span class="ac-away-qty">
+          {Fmt.int(a.quantity)} × <Coins copper={a.unit_price} />
+        </span>
+        <span class="grow" />
+        <Chip text={awayStateName(a.state)} color={awayStateColor(a.state)} />
+      </div>
+      <div class="ac-away-text">{a.text}</div>
+    </div>
+  );
+}
+
 /**
- * The record of the player's own results of the last 30 days, in four
+ * The record of the player's own results of the last 30 days, in five
  * blocks: what the app may say of them (the engine's sentences, by the
  * rules of how much a count allows) with the tuning on them; the
  * auctions by length; the app's plan against a naive one on paper; the
- * batches still on sale.
+ * batches still on sale; your auctions the hourly scans saw go in the
+ * last 7 days (hidden when there are none).
  */
 function TrackRecord() {
   const record = useLoad(() => engine.trackRecord(), [], { quiet: true });
+  const away = useLoad(() => engine.awayAuctions(), [], { quiet: true });
   const t = record.data;
   if (!t) return null;
   const sentences = t.sentences.filter((s) => s);
   const lengths = t.level === "few" ? [] : t.by_duration.filter((d) => d.posted > 0);
   const paper = t.paper && t.paper.text ? t.paper : null;
+  const gone = away.data ?? [];
   return (
     <Panel title={L("Il registro", "The record")} help={recordHelp(t)} helpLabel={L("I numeri dietro", "The numbers behind")} trailing={<span class="caption">{L("ultimi 30 giorni", "last 30 days")}</span>}>
       <div class="ac-record">
@@ -419,6 +463,15 @@ function TrackRecord() {
         {t.open_text && (
           <RecordBlock title={L("Ancora aperti", "Still open")}>
             <div class="ac-record-text">{t.open_text}</div>
+          </RecordBlock>
+        )}
+        {gone.length > 0 && (
+          <RecordBlock title={L("Mentre eri via", "While you were away")}>
+            <div class="ac-away">
+              {gone.map((a) => (
+                <AwayLine key={`${a.character}/${a.item_id}/${a.posted_at}/${a.gone_by}`} a={a} />
+              ))}
+            </div>
           </RecordBlock>
         )}
       </div>

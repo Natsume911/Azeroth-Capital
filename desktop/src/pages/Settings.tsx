@@ -13,7 +13,7 @@ import { call } from "../bridge";
 import { L } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore, type AppState } from "../store";
-import { engine, type AddonDiagnosticsInfo, type AppSettings, type BacktestReport, type CalibrationInfo, type CharacterSummary, type Dashboard, type MarketId, type UpdateInfo } from "../generated/engine";
+import { engine, type AddonDiagnosticsInfo, type AppSettings, type BacktestReport, type CalibrationInfo, type CharacterSummary, type Dashboard, type LivesHorizonInfo, type MarketId, type UpdateInfo } from "../generated/engine";
 import { Confirm, Disclosure, NumberField, Segmented, Select, SettingRow, SettingsGroup, SliderField, Spinner, StatusChip, Tabs, Toggle, ToneIcon, type Tone } from "../components/ui";
 
 type Tab = "generale" | "gioco" | "strategia" | "dati" | "battlenet" | "notifiche" | "info";
@@ -795,6 +795,88 @@ function RangesRow() {
   );
 }
 
+// ----------------------------------------------------------- auction lives
+
+/** A length's test of the chances from real auctions, in words. */
+function livesStateName(s: string): string {
+  switch (s) {
+    case "on":
+      return L("in uso", "in use");
+    case "few":
+      return L("pochi casi", "few cases");
+    case "worse":
+      return L("non fa meglio", "not better");
+    case "reverted":
+      return L("tornata alla ricostruzione", "back to the reconstruction");
+    case "not_used":
+      return L("misurata, non usata", "measured, not used");
+    default:
+      return s;
+  }
+}
+
+/** The database file in MB (one decimal under 10). */
+function megabytes(bytes: number): string {
+  const mb = bytes / 1_048_576;
+  return Fmt.number(mb, mb < 10 ? 1 : 0);
+}
+
+/** The test per length of auction, behind the row's "?": `2 h  in uso`, then its cases and the two Brier scores. */
+function LivesTest(p: { horizons: LivesHorizonInfo[] }) {
+  return (
+    <div class="set-lives-test">
+      {p.horizons.map((h) => (
+        <div class="set-lives-h" key={h.hours}>
+          <span class="set-lives-hours">{`${h.hours} h`}</span>
+          <div>
+            <div style={{ color: h.state === "on" ? "var(--profit)" : undefined }}>{livesStateName(h.state)}</div>
+            <div class="caption">
+              {h.cases === 1 ? L("1 caso", "1 case") : L(`${Fmt.int(h.cases)} casi`, `${Fmt.int(h.cases)} cases`)}
+              {h.cases > 0 &&
+                " · " +
+                  L(`Brier ${Fmt.number(h.brier_auctions, 3)} contro ${Fmt.number(h.brier_reconstruction, 3)}`, `Brier ${Fmt.number(h.brier_auctions, 3)} against ${Fmt.number(h.brier_reconstruction, 3)}`)}
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The lives of this house's auctions from the hourly Battle.net scans: the
+ * engine's lines (state, how your auctions are matched, cancellations among
+ * your early ones, the hours of sale, lengths never used), the test per
+ * length behind the "?", the size of the database. Measured once a day
+ * after a refresh: no button.
+ */
+function LivesRow() {
+  const lives = useLoad(() => engine.auctionLives(market()), [], { quiet: true });
+  const v = lives.data;
+  if (!v) {
+    if (!lives.error) return null;
+    return <SettingRow label={L("Vite delle aste", "Auction lives")} helper={lives.error} helperTone="caution" />;
+  }
+  return (
+    <SettingRow
+      label={L("Vite delle aste", "Auction lives")}
+      help={v.horizons.length > 0 ? <LivesTest horizons={v.horizons} /> : undefined}
+      below={
+        <div class="set-ranges set-lives">
+          {v.sentences
+            .filter((s) => s)
+            .map((s, i) => (
+              <div key={i}>{s}</div>
+            ))}
+          <div class="caption">
+            {L(`Database: ${megabytes(v.database_bytes)} MB, di cui ${Fmt.int(v.lives)} vite delle aste`, `Database: ${megabytes(v.database_bytes)} MB, of which ${Fmt.int(v.lives)} auction lives`)}
+          </div>
+        </div>
+      }
+    />
+  );
+}
+
 /** How the forecasts did on this house's own saved prices: run on demand, per horizon against "the price stays". */
 function ForecastCheck() {
   const c = useCheck();
@@ -842,6 +924,7 @@ function ForecastCheck() {
         </button>
       </SettingRow>
       <RangesRow />
+      <LivesRow />
     </SettingsGroup>
   );
 }
@@ -856,6 +939,18 @@ function sourceHelper(v: string): string {
       return L("Aste ufficiali della tua casa, ogni ora.", "Your house's official auctions, every hour.");
     default:
       return L("Umbral Market, più le vendite reali con Battle.net.", "Umbral Market, plus real sales with Battle.net.");
+  }
+}
+
+/** The tables kept for the auction lives, named in words beside their names. */
+function tableLabel(table: string): string | null {
+  switch (table) {
+    case "auction_life":
+      return L("vite delle aste", "auction lives");
+    case "life_curve":
+      return L("curve delle aste", "auction curves");
+    default:
+      return null;
   }
 }
 
@@ -939,7 +1034,10 @@ function DataTab(p: { app: AppState; s: AppSettings; open: (t: Tab) => void }) {
               <div class="well set-tables">
                 {(stats.data ?? []).map((t) => (
                   <div class="row" key={t.table}>
-                    <code class="grow">{t.table}</code>
+                    <span class="grow">
+                      <code>{t.table}</code>
+                      {tableLabel(t.table) && <span class="muted">{` · ${tableLabel(t.table)}`}</span>}
+                    </span>
                     <span class="num muted">{Fmt.int(t.rows)}</span>
                   </div>
                 ))}

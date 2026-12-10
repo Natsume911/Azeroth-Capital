@@ -3414,7 +3414,8 @@ pub struct AuctionLivesInfo {
     pub id_matches: u32,
     pub id_contradictions: u32,
     pub id_needed: u32,
-    /// `no_scans`, `collecting`, `few`, `worse`, `on`, `reverted`.
+    /// `no_scans`, `collecting`, `few`, `worse`, `on`, `reverted`,
+    /// `not_used` (a length beats the reconstruction but is never used).
     pub state: String,
     /// The test per length of auction (2, 8, 24 hours).
     pub horizons: Vec<LivesHorizonInfo>,
@@ -3433,7 +3434,8 @@ pub struct AuctionLivesInfo {
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct LivesHorizonInfo {
     pub hours: u32,
-    /// `on`, `few`, `worse`, `reverted`.
+    /// `on`, `few`, `worse`, `reverted`, `not_used` (better, at a length
+    /// never used: past the first hours a cancellation reads as a sale).
     pub state: String,
     /// Auctions held out and scored over the last 30 days, and the days.
     pub cases: u64,

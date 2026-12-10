@@ -115,8 +115,8 @@ struct SettingsView: View {
 
     /// What the tab shown needs from the engine: the hours the player
     /// lists at and today's plan for the minutes of the time choice
-    /// (Strategy), the ranges as last measured (Data). Off the main thread;
-    /// the tab shows in place what is in.
+    /// (Strategy), the ranges and the auction lives as last measured
+    /// (Data). Off the main thread; the tab shows in place what is in.
     private func loadTab() async {
         switch tab {
         case SettingsTab.strategy:
@@ -127,6 +127,7 @@ struct SettingsView: View {
             todayPlanLoaded = true
         case SettingsTab.data:
             await model.loadRanges()
+            await model.loadLives()
         default:
             break
         }
@@ -696,8 +697,11 @@ struct SettingsView: View {
             if showTables {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 24), GridItem(.flexible())], alignment: .leading, spacing: 4) {
                     ForEach(stats, id: \.table) { t in
-                        HStack {
+                        HStack(spacing: 0) {
                             Text(t.table).font(.caption.monospaced())
+                            if let name = Self.tableName(t.table) {
+                                Text(verbatim: " · " + name).font(.caption).foregroundStyle(.secondary)
+                            }
                             Spacer()
                             Text(Fmt.int(t.rows)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
                         }
@@ -733,6 +737,7 @@ struct SettingsView: View {
         let empty = report.map { r in r.forecasts == 0 || r.horizons.allSatisfy { $0.cells == 0 } } ?? false
         let ranges = model.rangesCheck.flatMap { $0.market == model.market ? $0 : nil }
         let measuring = ranges?.running ?? false
+        let lives = model.livesCheck.flatMap { $0.market == model.market ? $0 : nil }
         SettingsGroup(L("Affidabilità delle previsioni", "How reliable the forecasts are"), help: [
             L("L'app rifà le previsioni degli ultimi 30 giorni di questa casa d'aste, giorno per giorno, con i soli prezzi che aveva allora, e le confronta con i prezzi arrivati dopo.",
               "The app makes the forecasts of this auction house's last 30 days again, day by day, with only the prices it had then, and checks them against the prices that came after."),
@@ -767,6 +772,91 @@ struct SettingsView: View {
             if let info = ranges?.info, let at = info.measuredAt {
                 rangesReport(info, at: at)
             }
+            // The third part: the lives of this house's auctions in the
+            // hourly scans, measured once a day after a refresh (no button).
+            if let info = lives?.info {
+                SettingRow(L("Vite delle aste", "Auction lives"),
+                           helpContent: info.horizons.isEmpty ? nil : AnyView(livesHorizons(info.horizons))) {
+                    EmptyView()
+                }
+                livesReport(info)
+            } else if let error = lives?.error {
+                SettingRow(L("Vite delle aste", "Auction lives"), helper: error, caution: true) {
+                    EmptyView()
+                }
+            }
+        }
+    }
+
+    /// The engine's lines on the auction lives as they come (state, how the
+    /// player's auctions are matched, his early ones that were
+    /// cancellations, the hours of sale, lengths that pass but are never
+    /// used), then the size of the database.
+    private func livesReport(_ info: AuctionLivesInfo) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(Array(info.sentences.filter { !$0.isEmpty }.enumerated()), id: \.offset) { _, sentence in
+                Text(sentence).font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
+            Text(Self.livesSize(info)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+        }
+        .padding(.vertical, 2)
+    }
+
+    /// Behind the "?" of the auction lives: per length, its state, the
+    /// auctions held out and scored, the Brier scores of the chances from
+    /// real auctions and of the reconstruction from the lowest price.
+    private func livesHorizons(_ horizons: [LivesHorizonInfo]) -> some View {
+        Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 6) {
+            ForEach(horizons, id: \.hours) { h in
+                GridRow {
+                    Text(verbatim: "\(h.hours) h").fontWeight(.medium).monospacedDigit()
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(Self.livesStateName(h.state)).foregroundStyle(h.state == "on" ? Color.profit : Color.primary)
+                        Text(Self.horizonFigures(h)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                }
+            }
+        }
+    }
+
+    /// A length's state by its key.
+    private static func livesStateName(_ state: String) -> String {
+        switch state {
+        case "on": return L("in uso", "in use")
+        case "few": return L("pochi casi", "few cases")
+        case "worse": return L("non fa meglio", "not better")
+        case "reverted": return L("tornata alla ricostruzione", "back to the reconstruction")
+        case "not_used": return L("misurata, non usata", "measured, not used")
+        default: return state
+        }
+    }
+
+    /// `1.204 casi · Brier 0,198 contro 0,214`: the auctions held out and
+    /// scored, then the chances from real auctions against the
+    /// reconstruction (lower is better); no scores without cases.
+    private static func horizonFigures(_ h: LivesHorizonInfo) -> String {
+        let cases = h.cases == 1 ? L("1 caso", "1 case") : L("\(Fmt.int(h.cases)) casi", "\(Fmt.int(h.cases)) cases")
+        guard h.cases > 0 else { return cases }
+        let auctions = Fmt.number(h.brierAuctions, digits: 3), reconstruction = Fmt.number(h.brierReconstruction, digits: 3)
+        return cases + " · " + L("Brier \(auctions) contro \(reconstruction)", "Brier \(auctions) against \(reconstruction)")
+    }
+
+    /// `Database: 182 MB, di cui 41.230 vite delle aste` (MB of 1,048,576
+    /// bytes, one decimal under 10).
+    private static func livesSize(_ info: AuctionLivesInfo) -> String {
+        let mb = Double(max(0, info.databaseBytes)) / 1_048_576
+        let size = Fmt.number(mb, digits: mb < 10 ? 1 : 0)
+        let lives = Fmt.int(info.lives)
+        return L("Database: \(size) MB, di cui \(lives) vite delle aste", "Database: \(size) MB, of which \(lives) auction lives")
+    }
+
+    /// The tables kept for the auction lives, in words beside their names;
+    /// nil for the others.
+    private static func tableName(_ table: String) -> String? {
+        switch table {
+        case "auction_life": return L("vite delle aste", "auction lives")
+        case "life_curve": return L("curve delle aste", "auction curves")
+        default: return nil
         }
     }
 

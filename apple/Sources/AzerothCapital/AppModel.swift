@@ -588,6 +588,28 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // -------------------------------------------------------- auction lives
+
+    /// The lives of a market's auctions from the hourly Battle.net scans
+    /// (Settings › Data), for the market they belong to. The engine measures
+    /// them once a day after a refresh: the app only reads them.
+    @Published var livesCheck: LivesCheck?
+
+    /// Reads the lives as last measured (`auctionLives`): quick, no measure.
+    /// An answer for a market no longer chosen is dropped.
+    func loadLives() async {
+        guard let client else { return }
+        let market = self.market
+        do {
+            let info = try await client.run { try $0.auctionLives(market: market) }
+            guard self.market == market else { return }
+            livesCheck = LivesCheck(market: market, info: info, error: nil)
+        } catch {
+            guard self.market == market else { return }
+            livesCheck = LivesCheck(market: market, info: nil, error: readableError(error))
+        }
+    }
+
     // ---------------------------------------------------------------- maps
 
     /// The real map of a zone: the image file, or what is missing in words.
@@ -781,10 +803,11 @@ final class AppModel: ObservableObject {
             }
             client = newClient
             demoMode = on
-            // A check of the forecasts, and the ranges, were made on the
-            // other database.
+            // A check of the forecasts, the ranges and the auction lives
+            // belong to the other database.
             forecastCheck = nil
             rangesCheck = nil
+            livesCheck = nil
             scheduleGameWatch()
             dashboard = nil
             await loadSettings()
@@ -985,6 +1008,14 @@ struct RangesCheck {
     let market: MarketId
     var running: Bool
     var info: CalibrationInfo?
+    var error: String?
+}
+
+/// The lives of a market's auctions (`AuctionLivesInfo`): the market they
+/// belong to, what the engine last measured or the error.
+struct LivesCheck {
+    let market: MarketId
+    var info: AuctionLivesInfo?
     var error: String?
 }
 

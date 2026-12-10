@@ -671,9 +671,11 @@ impl AzerothEngine {
     }
 
     /// The player's auctions the hourly scans saw go in the last seven
-    /// days (the record's "closed while you were away"), newest first.
+    /// days while the player was not in game (the record's "while you were
+    /// away"), newest first. Those that went while the player played are
+    /// left out: the game itself told the addon how they ended.
     pub fn away_auctions(&self) -> Result<Vec<AwayAuctionInfo>> {
-        Ok(self.inner.away_auctions(now())?.into_iter().map(AwayAuctionInfo::from).collect())
+        Ok(self.inner.away_auctions(now())?.into_iter().filter(|a| a.away).map(AwayAuctionInfo::from).collect())
     }
 
     /// How the forecasts and the sale price would have done on the

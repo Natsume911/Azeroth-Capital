@@ -244,3 +244,23 @@
   margin: -4px 16px 12px;
   font-size: 12.5px;
 }
+
+/* ---- the auction lives' test per length, in its "?" */
+.set-lives-test {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.set-lives-h {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+.set-lives-hours {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.set-lives-test .caption {
+  font-variant-numeric: tabular-nums;
+}

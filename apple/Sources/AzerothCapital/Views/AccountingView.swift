@@ -9,6 +9,8 @@ struct AccountingView: View {
     @State private var crafts: [CraftResultInfo] = []
     /// The record of the last 30 days (whatever the period).
     @State private var record: TrackRecordInfo?
+    /// The player's auctions the hourly scans saw go in the last 7 days.
+    @State private var away: [AwayAuctionInfo] = []
     @State private var showAdd = false
     /// The ledger entry whose deletion is being confirmed.
     @State private var deleting: LedgerLine?
@@ -59,7 +61,7 @@ struct AccountingView: View {
                         .padding(.horizontal, 10)
                     }
                     if let record {
-                        TrackRecordPanel(record: record).padding(.horizontal, 10).padding(.top, 10)
+                        TrackRecordPanel(record: record, away: away).padding(.horizontal, 10).padding(.top, 10)
                     }
                     if !crafts.isEmpty {
                         CraftResultsPanel(rows: crafts).padding(.horizontal, 10).padding(.top, 10)
@@ -121,6 +123,7 @@ struct AccountingView: View {
         entries = await model.call { try $0.ledgerEntries(from: from, to: to) } ?? []
         crafts = await model.quietCall { try $0.craftResults(from: from, to: to) } ?? []
         record = await model.quietCall { try $0.trackRecord() }
+        away = await model.quietCall { try $0.awayAuctions() } ?? []
     }
 }
 
@@ -129,10 +132,14 @@ struct AccountingView: View {
 /// only what the count allows: under 10 the count, 10 to 29 the counts,
 /// from 30 sentences beside what is normal) with the tuning on the
 /// player's results under them; the auctions by length; the app's plan
-/// against a naive one on paper; the batches still open. The numbers
-/// behind the sentences are behind the "?".
+/// against a naive one on paper; the batches still open. A fifth, when
+/// there are some: the player's auctions the hourly scans saw go in the
+/// last 7 days, while he was away. The numbers behind the sentences are
+/// behind the "?".
 struct TrackRecordPanel: View {
     let record: TrackRecordInfo
+    /// The auctions closed while the player was away, newest first.
+    var away: [AwayAuctionInfo] = []
 
     /// Closed lots from which the score of the chances of selling is given
     /// (behind "?").
@@ -164,7 +171,58 @@ struct TrackRecordPanel: View {
                         Text(open).font(.callout).fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                if !away.isEmpty {
+                    block(L("Mentre eri via", "While you were away")) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(Array(away.enumerated()), id: \.offset) { _, a in
+                                awayRow(a)
+                            }
+                        }
+                    }
+                }
             }
+        }
+    }
+
+    /// One auction the scans saw go: the item, quantity × unit price, the
+    /// engine's line (which says "probably" and how it was matched; its
+    /// times are UTC) and whether the addon's own record confirmed it.
+    private func awayRow(_ a: AwayAuctionInfo) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    ItemIcon(icon: nil, size: 20)
+                    ItemName(name: a.name, quality: nil)
+                }
+                .font(.callout.weight(.medium))
+                Self.quantityPrice(a).font(.callout).monospacedDigit()
+                Spacer(minLength: 0)
+                Chip(text: Self.awayStateName(a.state), color: Self.awayStateColor(a.state))
+            }
+            Text(a.text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// `20 × 12g 50s`: the quantity and the unit price.
+    static func quantityPrice(_ a: AwayAuctionInfo) -> Text {
+        Text(verbatim: "\(Fmt.int(a.quantity)) × ") + Text(coins: a.unitPrice)
+    }
+
+    /// An auction closed while away: provisional until the addon's record
+    /// confirms or corrects it.
+    static func awayStateName(_ state: String) -> String {
+        switch state {
+        case "confirmed": return L("confermata", "confirmed")
+        case "corrected": return L("corretta", "corrected")
+        default: return L("provvisoria", "provisional")
+        }
+    }
+
+    static func awayStateColor(_ state: String) -> Color {
+        switch state {
+        case "confirmed": return .profit
+        case "corrected": return .caution
+        default: return .secondary
         }
     }
 

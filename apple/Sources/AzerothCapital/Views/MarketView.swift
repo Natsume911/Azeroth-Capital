@@ -676,7 +676,9 @@ struct ItemDetailView: View {
     }
 
     /// Where the figures come from, small: the sales, the hours at the
-    /// front, the player's own auctions the odds were tuned on.
+    /// front, the player's own auctions the odds were tuned on, and where
+    /// the chance comes from (the engine's words: this house's auctions
+    /// followed hour by hour, the hourly lowest price or a first estimate).
     static func liquiditySources(_ l: LiquidityInfo) -> String {
         var parts = [
             l.salesSource == "house" ? L("vendite: viste in questa casa", "sales: seen at this house") : L("vendite: stima regionale adattata alla casa", "sales: regional estimate sized to the house"),
@@ -684,6 +686,9 @@ struct ItemDetailView: View {
         ]
         if let a = l.sell, a.tunedOn > 0 {
             parts.append(L("tarato su \(Fmt.int(a.tunedOn)) tue aste", "tuned on \(Fmt.int(a.tunedOn)) of your auctions"))
+        }
+        if let a = l.sell, !a.oddsText.isEmpty {
+            parts.append(a.oddsText)
         }
         return parts.joined(separator: " · ")
     }

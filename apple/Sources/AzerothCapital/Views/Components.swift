@@ -714,10 +714,12 @@ struct SettingsGroup<Content: View>: View {
 
 /// One Settings row: a short label (with its "?"), one line of helper text
 /// under it, the control on the right. The value lives in the control,
-/// never in the label (UX rule R4).
+/// never in the label (UX rule R4). `helpContent` puts a view behind the
+/// "?" in place of `help` (text with a small table), as `Panel` does.
 struct SettingRow<Control: View>: View {
     let label: String
     let help: String?
+    let helpContent: AnyView?
     let helper: String?
     let caution: Bool
     let mono: Bool
@@ -727,10 +729,11 @@ struct SettingRow<Control: View>: View {
     let link: (title: String, url: URL)?
     let control: Control
 
-    init(_ label: String, help: String? = nil, helper: String? = nil, caution: Bool = false, mono: Bool = false,
+    init(_ label: String, help: String? = nil, helpContent: AnyView? = nil, helper: String? = nil, caution: Bool = false, mono: Bool = false,
          wrap: Bool = false, link: (title: String, url: URL)? = nil, @ViewBuilder control: () -> Control) {
         self.label = label
         self.help = help
+        self.helpContent = helpContent
         self.helper = helper
         self.caution = caution
         self.mono = mono
@@ -747,7 +750,11 @@ struct SettingRow<Control: View>: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 2) {
                     Text(label).font(.system(size: 13, weight: .medium))
-                    if let help { HelpTip(help) }
+                    if let help {
+                        HelpTip(help)
+                    } else if let helpContent {
+                        HelpPopover { helpContent }
+                    }
                 }
                 if helper != nil || link != nil {
                     HStack(spacing: 4) {

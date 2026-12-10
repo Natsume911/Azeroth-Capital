@@ -1710,7 +1710,7 @@ export interface AuctionLivesInfo {
   id_matches: number;
   id_contradictions: number;
   id_needed: number;
-  /** `no_scans`, `collecting`, `few`, `worse`, `on`, `reverted`. */
+  /** `no_scans`, `collecting`, `few`, `worse`, `on`, `reverted`, `not_used` (a length beats the reconstruction but is never used). */
   state: string;
   /** The test per length of auction (2, 8, 24 hours). */
   horizons: LivesHorizonInfo[];
@@ -1727,7 +1727,7 @@ export interface AuctionLivesInfo {
 /** The test of the chances from real auctions at one length. */
 export interface LivesHorizonInfo {
   hours: number;
-  /** `on`, `few`, `worse`, `reverted`. */
+  /** `on`, `few`, `worse`, `reverted`, `not_used` (better, at a length never used: past the first hours a cancellation reads as a sale). */
   state: string;
   /** Auctions held out and scored over the last 30 days, and the days. */
   cases: number;

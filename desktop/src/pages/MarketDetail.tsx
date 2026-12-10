@@ -598,7 +598,7 @@ function LiquidityPanel(p: { d: ItemDetail }) {
           </div>
           {failed && <div class="caption caution">{failed}</div>}
           <div class="caption mv-liq-source">
-            {[...sources, ...(a && a.tuned_on > 0 ? [L(`tarato su ${Fmt.int(a.tuned_on)} tue aste`, `tuned on ${Fmt.int(a.tuned_on)} of your auctions`)] : [])].join(" · ")}
+            {[...sources, ...(a && a.tuned_on > 0 ? [L(`tarato su ${Fmt.int(a.tuned_on)} tue aste`, `tuned on ${Fmt.int(a.tuned_on)} of your auctions`)] : []), ...(a && a.odds_text ? [a.odds_text] : [])].join(" · ")}
           </div>
         </>
       )}
