@@ -459,6 +459,77 @@ enum Fmt {
         return number(d, digits: 1) + L(" gg", " d")
     }
 
+    /// A day without the time, in the app's language: `12 dic`, `Dec 12`.
+    static func day(_ unix: Int64) -> String {
+        Date(timeIntervalSince1970: TimeInterval(unix)).formatted(.dateTime.day().month(.abbreviated).locale(locale))
+    }
+
+    /// A day with its Italian article: `il 10 dic`, `l'8 gen`, `l'11 gen`
+    /// (`Dec 10` in English, which needs none).
+    static func theDay(_ unix: Int64) -> String {
+        let text = day(unix)
+        guard Lang.current == "it" else { return text }
+        return text.hasPrefix("8 ") || text.hasPrefix("11 ") ? "l'" + text : "il " + text
+    }
+
+    /// Hours in words, rounded as a person would say them: `circa 40 min`,
+    /// `circa 5 ore`, `circa 3 giorni` (`about 40 min`, `about 5 hours`,
+    /// `about 3 days`).
+    static func aboutHours(_ hours: Double) -> String {
+        guard hours.isFinite else { return "—" }
+        if hours < 1 {
+            let minutes = max(5, Int((hours * 60 / 5).rounded()) * 5)
+            return minutes >= 60 ? L("circa un'ora", "about an hour") : L("circa \(minutes) min", "about \(minutes) min")
+        }
+        if hours < 1.5 { return L("circa un'ora", "about an hour") }
+        if hours < 48 {
+            let n = Int(hours.rounded())
+            return L("circa \(n) ore", "about \(n) hours")
+        }
+        let d = Int((hours / 24).rounded())
+        return L("circa \(d) giorni", "about \(d) days")
+    }
+
+    /// Every so often, from the hours between two: `ogni 2 ore`, `ogni 40
+    /// minuti`, `ogni 3 giorni`.
+    static func every(_ hours: Double) -> String {
+        guard hours.isFinite else { return "—" }
+        if hours < 1 {
+            let minutes = max(5, Int((hours * 60 / 5).rounded()) * 5)
+            return minutes >= 60 ? L("ogni ora", "every hour") : L("ogni \(minutes) minuti", "every \(minutes) minutes")
+        }
+        if hours < 1.5 { return L("ogni ora", "every hour") }
+        if hours < 48 {
+            let n = Int(hours.rounded())
+            return L("ogni \(n) ore", "every \(n) hours")
+        }
+        let d = Int((hours / 24).rounded())
+        return L("ogni \(d) giorni", "every \(d) days")
+    }
+
+    /// A share of the time in words: 0.5 → `metà del tempo`.
+    static func shareOfTime(_ share: Double) -> String {
+        switch share {
+        case ..<0.15: return L("di rado", "rarely")
+        case ..<0.3: return L("un quarto del tempo", "a quarter of the time")
+        case ..<0.42: return L("un terzo del tempo", "a third of the time")
+        case ..<0.58: return L("metà del tempo", "half the time")
+        case ..<0.7: return L("due terzi del tempo", "two thirds of the time")
+        case ..<0.85: return L("tre quarti del tempo", "three quarters of the time")
+        default: return L("quasi sempre", "almost all the time")
+        }
+    }
+
+    /// How soon a lot sells, in words (`within_day`, `two_or_three`, `slow`).
+    static func speed(_ key: String) -> String {
+        switch key {
+        case "within_day": return L("in giornata", "within the day")
+        case "two_or_three": return L("in due o tre giri", "in two or three listings")
+        case "slow": return L("lenta", "slow")
+        default: return "—"
+        }
+    }
+
     static func warning(_ code: String) -> String {
         switch code {
         case "no_volume": return L("volume sconosciuto", "unknown volume")
@@ -493,6 +564,16 @@ extension Color {
         case "high": return .profit
         case "medium": return .gold
         case "low": return .loss
+        default: return .secondary
+        }
+    }
+
+    /// How soon a lot sells: within the day, in two or three listings, slow.
+    static func speed(_ key: String) -> Color {
+        switch key {
+        case "within_day": return .profit
+        case "two_or_three": return .gold
+        case "slow": return .caution
         default: return .secondary
         }
     }

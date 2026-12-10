@@ -382,9 +382,15 @@ struct StockAdviceView: View {
                     .width(min: 160, ideal: 200, max: 260)
                     TableColumn(L("Quantità", "Qty")) { a in Text("\(a.quantity)").numeric() }.width(56)
                     TableColumn(L("Consiglio", "Advice")) { a in
-                        Chip(text: Fmt.stockAction(a.action), color: Fmt.stockColor(a.action))
+                        HStack(spacing: 4) {
+                            Chip(text: Fmt.stockAction(a.action), color: Fmt.stockColor(a.action))
+                            if let tag = StockAdviceView.lengthTag(a) {
+                                Chip(text: tag, color: Color.speed(a.speed ?? ""))
+                                    .help(L("Durata dell'asta e quanto presto vende", "Length of the auction and how soon it sells"))
+                            }
+                        }
                     }
-                    .width(80)
+                    .width(min: 80, ideal: 190)
                     // One line; the whole advice is the row's tooltip.
                     TableColumn(L("Cosa fare", "What to do")) { a in
                         Text(StockAdviceView.short(a)).font(.callout).lineLimit(1)
@@ -421,11 +427,28 @@ struct StockAdviceView: View {
         case "vendor":
             return L("Al mercante", "To a vendor") + (a.vendorValue.map { " · " + Fmt.coins($0) } ?? "")
         case "sell":
+            if let sentence = sellSentence(a) { return sentence }
             return L("All'asta", "At auction") + (a.daysToSell.map { " · " + Fmt.days($0) } ?? "")
         default:
             if let d = a.daysToSell, d > 14 { return L("Tienila · \(Fmt.days(d)) per venderla", "Keep it · \(Fmt.days(d)) to sell") }
             return L("Tienila", "Keep it")
         }
+    }
+
+    /// The length to post a sale for and how soon it sells, as the row's
+    /// tag: `24 h · in giornata`. Nil for anything but a sale at auction.
+    static func lengthTag(_ a: StockAdviceInfo) -> String? {
+        guard a.action == "sell", let hours = a.durationHours else { return nil }
+        return "\(hours) h" + (a.speed.map { " · " + Fmt.speed($0) } ?? "")
+    }
+
+    /// A sale at auction with its length worked out, in one sentence:
+    /// `Vendi 20× Y a 24 h: circa 3g, in circa 11 ore.` Nil for other advice.
+    static func sellSentence(_ a: StockAdviceInfo) -> String? {
+        guard a.action == "sell", let hours = a.durationHours else { return nil }
+        let net = a.sellNet.map { L(": circa \(Fmt.coins($0))", ": about \(Fmt.coins($0))") } ?? ""
+        let when = a.sellHours.map { ", in " + Fmt.aboutHours($0) } ?? ""
+        return L("Vendi \(a.quantity)× \(a.name) a \(hours) h\(net)\(when).", "Sell \(a.quantity)× \(a.name) for \(hours) h\(net)\(when).")
     }
 
     static func detail(_ a: StockAdviceInfo) -> String {
@@ -450,6 +473,9 @@ struct StockAdviceView: View {
         case "vendor":
             return L("Il mercante paga più della casa d'aste.", "A vendor pays more than the auction house.")
         case "sell":
+            // The length to post it for and how long the lot takes, when the
+            // engine worked them out.
+            if let sentence = sellSentence(a) { return sentence }
             let days = a.daysToSell.map { Fmt.days($0) } ?? "—"
             return L("Vendila all'asta: al ritmo a cui il mercato compra, con quelle già in vendita, se ne va in \(days).", "Sell it at auction: at the pace the market buys, with what is already listed, it goes in \(days).")
         default:

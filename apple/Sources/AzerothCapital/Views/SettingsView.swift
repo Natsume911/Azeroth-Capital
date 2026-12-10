@@ -444,6 +444,20 @@ struct SettingsView: View {
                     .labelsHidden()
                     .fixedSize()
                 }
+                // How often the player comes back to the auction house, for
+                // the length of each auction (0: not chosen, nothing selected).
+                SettingRow(L("Apro la casa d'aste", "I open the auction house"),
+                           helper: L("Finché l'addon non ha misurato una settimana di gioco", "Until the addon has measured a week of play")) {
+                    Picker("", selection: binding(\.sessionsPerDay, s.sessionsPerDay)) {
+                        Text(L("una volta al giorno", "once a day")).tag(UInt32(1))
+                        Text(L("due", "twice")).tag(UInt32(2))
+                        Text(L("tre o più", "three times or more")).tag(UInt32(3))
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .help(s.sessionsPerDay == 0 ? L("Non scelto: una volta al giorno", "Not chosen: once a day") : "")
+                }
                 SettingRow(L("Quota del volume", "Volume share"), helper: L("Il piano non vende più di questa quota al giorno.", "The plan never sells more than this share a day.")) {
                     SliderField(value: s.marketShare, range: 0.02...0.5, shown: { Fmt.ratio($0) },
                                 onCommit: { v in model.updateSettings { $0.marketShare = v } })
@@ -585,6 +599,7 @@ struct SettingsView: View {
                 }
             }
         }
+        forecastsGroup
         SettingsGroup(L("Dati locali", "Local data"), help: privacyText) {
             SettingRow("Database") {
                 let rows = stats.reduce(Int64(0)) { $0 + $1.rows }
@@ -615,6 +630,110 @@ struct SettingsView: View {
                 Button(L("Esegui ora", "Run now")) { Task { await runMaintenance() } }
             }
         }
+    }
+
+    // ------------------------------------------- forecasts on past prices
+
+    /// How the forecasts did on this house's own saved prices: checked on
+    /// demand (it can take seconds, off the main thread), then a small table
+    /// per horizon against "the price stays", the 80 % band's hold and the
+    /// forecasts counted.
+    @ViewBuilder
+    private var forecastsGroup: some View {
+        let check = model.forecastCheck.flatMap { $0.market == model.market ? $0 : nil }
+        let running = check?.running ?? false
+        let report = check?.report
+        let empty = report.map { r in r.forecasts == 0 || r.horizons.allSatisfy { $0.cells == 0 } } ?? false
+        SettingsGroup(L("Affidabilità delle previsioni", "How reliable the forecasts are"), help: [
+            L("L'app rifà le previsioni degli ultimi 30 giorni di questa casa d'aste, giorno per giorno, con i soli prezzi che aveva allora, e le confronta con i prezzi arrivati dopo.",
+              "The app makes the forecasts of this auction house's last 30 days again, day by day, with only the prices it had then, and checks them against the prices that came after."),
+            L("Il metro è la regola più semplice, \u{201C}il prezzo resta com'è\u{201D}: più preciso vuole dire un errore più piccolo del suo. La banda dell'80% dovrebbe contenere il prezzo vero circa 8 volte su 10.",
+              "The yardstick is the simplest rule, \u{201C}the price stays as it is\u{201D}: more accurate means a smaller error than its. The 80% band should hold the real price about 8 times in 10."),
+        ].joined(separator: "\n\n")) {
+            SettingRow(L("Verifica sullo storico", "Check on the history"),
+                       helper: forecastCheckHelper(check, empty: empty),
+                       caution: !running && check?.error != nil) {
+                if running { ProgressView().controlSize(.small) }
+                Button(running ? L("Verifica in corso…", "Checking…") : L("Verifica ora", "Check now")) {
+                    Task { await model.checkForecasts() }
+                }
+                .disabled(running)
+            }
+            if let r = report, !empty {
+                checkTable(r)
+            }
+        }
+    }
+
+    private func forecastCheckHelper(_ check: ForecastCheck?, empty: Bool) -> String {
+        guard let check else {
+            return L("Rifà le previsioni dei 30 giorni passati sui prezzi salvati.", "Makes the past 30 days' forecasts again on the saved prices.")
+        }
+        if check.running { return L("Verifica in corso: può volerci qualche secondo.", "Checking: it may take a few seconds.") }
+        if let error = check.error { return L("Verifica non riuscita: \(error)", "The check failed: \(error)") }
+        if empty {
+            let n = ForecastCheck.minDays
+            return L("Servono almeno \(n) giorni di prezzi salvati.", "At least \(n) days of saved prices are needed.")
+        }
+        guard let r = check.report else {
+            return L("Rifà le previsioni dei 30 giorni passati sui prezzi salvati.", "Makes the past 30 days' forecasts again on the saved prices.")
+        }
+        let age = check.at.map { " · " + Fmt.age(Int64($0.timeIntervalSince1970)) } ?? ""
+        return L("\(Fmt.int(r.items)) oggetti, \(Fmt.int(r.forecasts)) previsioni", "\(Fmt.int(r.items)) items, \(Fmt.int(r.forecasts)) forecasts") + age
+    }
+
+    /// Per horizon: the forecast against "the price stays" (its 95 %
+    /// interval as the tooltip), the 80 % band's hold, the forecasts counted.
+    private func checkTable(_ r: BacktestReport) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
+            ForEach(r.horizons.filter { $0.cells > 0 }, id: \.horizon) { h in
+                GridRow {
+                    Text(Self.horizonName(h.horizon, stepSecs: r.stepSecs)).fontWeight(.medium)
+                    Text(h.forecastVsNaive.map { Self.againstStill($0) } ?? "—")
+                        .foregroundStyle(Self.againstColor(h.forecastVsNaive))
+                        .help(Self.interval(h) ?? "")
+                    Text(L("dentro la banda dell'80%: \(Fmt.ratio(h.coverage80))", "inside the 80% band: \(Fmt.ratio(h.coverage80))"))
+                    Text(L("\(Fmt.int(h.cells)) previsioni", "\(Fmt.int(h.cells)) forecasts"))
+                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        .gridColumnAlignment(.trailing)
+                }
+            }
+        }
+        .font(.callout)
+        .padding(.vertical, 2)
+    }
+
+    /// `Tra 3 giorni` (daily check) or `Tra 6 ore` (hourly).
+    private static func horizonName(_ n: UInt32, stepSecs: Int64) -> String {
+        if stepSecs >= 86_400 {
+            return n == 1 ? L("Tra 1 giorno", "In 1 day") : L("Tra \(n) giorni", "In \(n) days")
+        }
+        return n == 1 ? L("Tra 1 ora", "In 1 hour") : L("Tra \(n) ore", "In \(n) hours")
+    }
+
+    /// The forecast's error against "the price stays", in words: `12 % più
+    /// preciso di "il prezzo resta"` (summed errors over those of a price
+    /// that stays: under 1 is better).
+    private static func againstStill(_ ratio: Double) -> String {
+        let pct = (abs(1 - ratio) * 100).rounded()
+        guard pct.isFinite else { return "—" }
+        if pct == 0 { return L("preciso come \u{201C}il prezzo resta\u{201D}", "as accurate as \u{201C}the price stays\u{201D}") }
+        let n = Fmt.percent(pct, signed: false, digits: 0)
+        return ratio < 1
+            ? L("\(n) più preciso di \u{201C}il prezzo resta\u{201D}", "\(n) more accurate than \u{201C}the price stays\u{201D}")
+            : L("\(n) meno preciso di \u{201C}il prezzo resta\u{201D}", "\(n) less accurate than \u{201C}the price stays\u{201D}")
+    }
+
+    private static func againstColor(_ ratio: Double?) -> Color {
+        guard let ratio else { return .primary }
+        return ratio < 1 ? .profit : (ratio > 1 ? .loss : .primary)
+    }
+
+    /// The 95 % interval of the accuracy, resampling the items.
+    private static func interval(_ h: HorizonScoreInfo) -> String? {
+        guard let low = h.forecastVsNaiveLow, let high = h.forecastVsNaiveHigh else { return nil }
+        let from = Fmt.percent((1 - high) * 100, digits: 0), to = Fmt.percent((1 - low) * 100, digits: 0)
+        return L("Intervallo al 95%, ricampionando gli oggetti: da \(from) a \(to) di precisione.", "95% interval, resampling the items: \(from) to \(to) accuracy.")
     }
 
     private func sourceHelper(_ source: String) -> String {

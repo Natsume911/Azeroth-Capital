@@ -175,6 +175,11 @@ struct ItemDetailView: View {
     @State private var event: GameEventInfo?
     @State private var eventItem: EventItemInfo?
     @State private var showStats = false
+    /// The lot typed in the liquidity card, and the liquidity at that
+    /// quantity (nil: the quantity the engine chose).
+    @State private var chosenLot: UInt64?
+    @State private var atLot: LiquidityInfo?
+    @State private var askingLot = false
 
     var body: some View {
         ScrollView {
@@ -186,7 +191,7 @@ struct ItemDetailView: View {
                     if let e = event, let i = eventItem { eventNote(e, i) }
                     chart(d)
                     if !refs.isEmpty { referencesPanel }
-                    if let l = d.liquidity { liquidityPanel(l) }
+                    if d.liquidity != nil || Self.regionSales(d.quote) != nil { liquidityPanel(d) }
                     if !d.craftedBy.isEmpty { crafted(d) }
                     if !d.usedIn.isEmpty {
                         Panel(title: L("Usato in", "Used in")) {
@@ -195,7 +200,7 @@ struct ItemDetailView: View {
                     }
                     if !d.holdings.isEmpty { holdings(d) }
                     watch(d)
-                    if let f = (horizon == "24h" ? d.forecast24h : d.forecast7d) { forecastSummary(f) }
+                    forecastPanel(d)
                     stats(d)
                 }
                 .padding(16)
@@ -213,6 +218,12 @@ struct ItemDetailView: View {
         refs = await model.call { try $0.priceReferences(market: market, itemId: id) } ?? []
         alertBelow = detail?.alertBelow
         alertAbove = detail?.alertAbove
+        // A quantity typed before stays across refreshes.
+        if let lot = chosenLot {
+            await askLiquidity(lot)
+        } else {
+            atLot = nil
+        }
         let events = await model.call { try $0.upcomingEvents(market: market) } ?? []
         event = events.first { e in e.items.contains { $0.itemId == id } }
         eventItem = event?.items.first { $0.itemId == id }
@@ -450,37 +461,76 @@ struct ItemDetailView: View {
         return s
     }
 
+    /// The forecast of the chart's period, with the value expected in a day
+    /// and in three beside it; hidden when there is neither.
+    @ViewBuilder
+    private func forecastPanel(_ d: ItemDetail) -> some View {
+        let f = horizon == "24h" ? d.forecast24h : d.forecast7d
+        let expected = Self.expectedLine(d)
+        if f != nil || expected != nil {
+            forecastSummary(f, expected: expected)
+        }
+    }
+
+    /// `Atteso tra un giorno 12s, tra tre 13s`: the market value expected in
+    /// a day and in three, in coins (nil when the engine has neither).
+    static func expectedLine(_ d: ItemDetail) -> Text? {
+        if let one = d.expectedPrice1d, let three = d.expectedPrice3d {
+            return Text(L("Atteso tra un giorno ", "Expected in a day ")) + Text(coins: one) + Text(L(", tra tre ", ", in three ")) + Text(coins: three)
+        }
+        if let one = d.expectedPrice1d {
+            return Text(L("Atteso tra un giorno ", "Expected in a day ")) + Text(coins: one)
+        }
+        if let three = d.expectedPrice3d {
+            return Text(L("Atteso tra tre giorni ", "Expected in three days ")) + Text(coins: three)
+        }
+        return nil
+    }
+
     /// The forecast in one line: change, direction, the price at the end of
-    /// the period and its 80 % band. The model and its scores are behind "?".
-    private func forecastSummary(_ f: PriceForecast) -> some View {
-        let last = f.points.last
-        let confidence: String = {
-            switch f.confidence {
-            case "high": return L("alta", "high")
-            case "medium": return L("media", "medium")
-            default: return L("bassa", "low")
+    /// the period and its 80 % band; under it the value expected in a day
+    /// and in three. The model and its scores are behind "?".
+    private func forecastSummary(_ f: PriceForecast?, expected: Text?) -> some View {
+        Panel(title: L("Previsione", "Forecast"), help: f.map { forecastHelp($0) }) {
+            VStack(alignment: .leading, spacing: 4) {
+                if let f {
+                    let last = f.points.last
+                    let direction = f.direction == "up" ? L("in salita", "rising") : (f.direction == "down" ? L("in discesa", "falling") : L("stabile", "flat"))
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(Fmt.percent(f.expectedChangePct)).font(.callout.monospacedDigit().weight(.semibold)).foregroundStyle(Color.signed(f.expectedChangePct))
+                        Text(verbatim: "· " + direction).foregroundStyle(.secondary)
+                        if let last {
+                            Text(verbatim: "·").foregroundStyle(.secondary)
+                            Text(coins: last.mean).monospacedDigit()
+                            Text(verbatim: "(\(Fmt.coins(last.lo80)) – \(Fmt.coins(last.hi80)))").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .font(.callout)
+                }
+                if let expected {
+                    expected
+                        .font(f == nil ? Font.callout.monospacedDigit() : Font.caption.monospacedDigit())
+                        .foregroundStyle(f == nil ? Color.primary : Color.secondary)
+                }
             }
-        }()
-        let direction = f.direction == "up" ? L("in salita", "rising") : (f.direction == "down" ? L("in discesa", "falling") : L("stabile", "flat"))
+        }
+    }
+
+    /// The model, its confidence and what it means, for the forecast's "?".
+    private func forecastHelp(_ f: PriceForecast) -> String {
+        let confidence: String
+        switch f.confidence {
+        case "high": confidence = L("alta", "high")
+        case "medium": confidence = L("media", "medium")
+        default: confidence = L("bassa", "low")
+        }
         let modelLine = Self.modelName(f.model) + " · " + L("affidabilità ", "confidence ") + confidence
             + (f.mase.map { " · MASE " + Fmt.number($0, digits: 2) } ?? "")
-        let help = modelLine + "\n\n" + Self.modelMeaning(f, event: event) + "\n\n" + L(
+        return modelLine + "\n\n" + Self.modelMeaning(f, event: event) + "\n\n" + L(
             "Modello scelto con backtest sullo storico locale (MASE < 1 batte la previsione ingenua). La fascia mostra l'incertezza: non è una garanzia.",
             "Model chosen by backtesting on local history (MASE < 1 beats the naive forecast). The band shows the uncertainty: not a guarantee."
         )
-        return Panel(title: L("Previsione", "Forecast"), help: help) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(Fmt.percent(f.expectedChangePct)).font(.callout.monospacedDigit().weight(.semibold)).foregroundStyle(Color.signed(f.expectedChangePct))
-                Text(verbatim: "· " + direction).foregroundStyle(.secondary)
-                if let last {
-                    Text(verbatim: "·").foregroundStyle(.secondary)
-                    Text(coins: last.mean).monospacedDigit()
-                    Text(verbatim: "(\(Fmt.coins(last.lo80)) – \(Fmt.coins(last.hi80)))").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-            }
-            .font(.callout)
-        }
     }
 
     /// Every reference price side by side, as traders compare them.
@@ -504,14 +554,174 @@ struct ItemDetailView: View {
         }
     }
 
-    private func liquidityPanel(_ l: LiquidityInfo) -> some View {
-        Panel(title: L("Liquidità", "Liquidity"), trailing: AnyView(Chip(text: Fmt.liquidity(l.grade), color: Color.liquidity(l.grade)))) {
-            HStack(spacing: 24) {
-                stat(L("Venduti al giorno", "Sold per day"), Fmt.number(l.soldPerDay))
-                stat(L("Giro d'affari al giorno", "Turnover per day"), Fmt.coins(l.turnoverPerDay))
-                stat(L("Giorni di offerta", "Days of supply"), Fmt.days(l.daysOfSupply))
+    /// Liquidity at the player's price: the sentence (sales an hour,
+    /// undercuts, time at the front, the lot's hours, the length to post),
+    /// the quantity that asks again, the length's odds, where the figures
+    /// come from, the turnover, the region's sales. The net of each length
+    /// and the sessions counted are behind "?".
+    private func liquidityPanel(_ d: ItemDetail) -> some View {
+        let base = d.liquidity
+        let l = atLot ?? base
+        let atPrice = l.map { $0.perHour != nil || $0.lot != nil || $0.sell != nil } ?? false
+        return Panel(title: L("Liquidità", "Liquidity"),
+                     help: atPrice ? l.map { Self.liquidityHelp($0) } : nil,
+                     trailing: base.map { AnyView(Chip(text: Fmt.liquidity($0.grade), color: Color.liquidity($0.grade))) }) {
+            VStack(alignment: .leading, spacing: 10) {
+                if let l, atPrice {
+                    Text(Self.liquiditySentence(l))
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .opacity(askingLot ? 0.55 : 1)
+                    HStack(spacing: 8) {
+                        Text(L("Quantità", "Quantity")).foregroundStyle(.secondary)
+                        NumberField(value: Double(chosenLot ?? base?.lot ?? 1), range: 1...100_000, step: 1, unit: L("unità", "units")) { v in
+                            let quantity = UInt64(max(1, v.rounded()))
+                            chosenLot = quantity
+                            Task { await askLiquidity(quantity) }
+                        }
+                        if askingLot { ProgressView().controlSize(.small) }
+                        Spacer(minLength: 0)
+                    }
+                    .font(.callout)
+                    if let a = l.sell, a.reason != "not_worth" {
+                        HStack(spacing: 6) {
+                            Chip(text: Fmt.speed(a.speed), color: Color.speed(a.speed))
+                            Text(L("vende prima che scada \(a.pFirstTenths) volte su 10", "sells before it expires \(a.pFirstTenths) times in 10"))
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    Text(Self.liquiditySources(l)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                if let base {
+                    HStack(spacing: 24) {
+                        stat(L("Venduti al giorno", "Sold per day"), Fmt.number(base.soldPerDay))
+                        stat(L("Giro d'affari al giorno", "Turnover per day"), Fmt.coins(base.turnoverPerDay))
+                        stat(L("Giorni di offerta", "Days of supply"), Fmt.days(base.daysOfSupply))
+                    }
+                }
+                if let region = Self.regionSales(d.quote) {
+                    region.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
+    }
+
+    /// The liquidity at another quantity, from the engine (off the main
+    /// thread; an error arrives as the app's alert).
+    private func askLiquidity(_ quantity: UInt64) async {
+        let market = model.market
+        let id = itemId
+        askingLot = true
+        defer { askingLot = false }
+        let found = await model.call { try $0.itemLiquidity(market: market, itemId: id, quantity: quantity) }
+        if let l = found ?? nil { atLot = l }
+    }
+
+    /// How many sell, in one sentence: an hour from one an hour, a day below.
+    static func salesRate(_ perHour: Double?) -> String {
+        guard let perHour, perHour.isFinite else { return L("Vendite non note.", "Sales not known.") }
+        if perHour >= 1 {
+            let n = Fmt.int(Int64(perHour.rounded()))
+            return L("Se ne vendono circa \(n) l'ora.", "About \(n) sell an hour.")
+        }
+        let day = perHour * 24
+        if day >= 1.5 {
+            let n = Fmt.int(Int64(day.rounded()))
+            return L("Se ne vendono circa \(n) al giorno.", "About \(n) sell a day.")
+        }
+        if day >= 0.5 { return L("Se ne vende circa una al giorno.", "About one sells a day.") }
+        return L("Se ne vende meno di una al giorno.", "Fewer than one sells a day.")
+    }
+
+    /// `Se ne vendono circa 17 l'ora. Qualcuno va sotto il minimo ogni 2
+    /// ore; un'asta resta in testa metà del tempo. 20 unità: circa 5 ore.
+    /// Durata consigliata: 24 h.`
+    static func liquiditySentence(_ l: LiquidityInfo) -> String {
+        var parts = [salesRate(l.perHour)]
+        let undercut: String
+        if let every = l.undercutEveryHours, every.isFinite {
+            undercut = L("Qualcuno va sotto il minimo ", "Someone undercuts the lowest price ") + Fmt.every(every)
+        } else {
+            undercut = L("Quanto spesso qualcuno va sotto il minimo: non misurato", "How often someone undercuts: not measured")
+        }
+        if let share = l.frontShare, share.isFinite {
+            parts.append(undercut + "; " + L("un'asta resta in testa ", "a listing stays at the front ") + Fmt.shareOfTime(share) + ".")
+        } else {
+            parts.append(undercut + ".")
+        }
+        if let lot = l.lot, let hours = l.lotHours {
+            let time = Fmt.aboutHours(hours)
+            parts.append(L("\(Fmt.int(lot)) unità: \(time).", "\(Fmt.int(lot)) \(lot == 1 ? "unit" : "units"): \(time)."))
+        }
+        if let a = l.sell {
+            parts.append(a.reason == "not_worth"
+                ? L("Non conviene venderla all'asta.", "Not worth selling at auction.")
+                : L("Durata consigliata: \(a.durationHours) h.", "Suggested length: \(a.durationHours) h."))
+        }
+        return parts.joined(separator: " ")
+    }
+
+    /// `Nella regione si vende circa 3 inserzioni su 10; pagato in media
+    /// 12s`: the feed's share of listings that sell and the average paid
+    /// lately (nil when it says neither).
+    static func regionSales(_ q: Quote?) -> Text? {
+        guard let q, q.saleRate != nil || q.avgSale != nil else { return nil }
+        var t = Text(verbatim: "")
+        if let rate = q.saleRate {
+            let tenths = rate.isFinite ? Int((rate * 10).rounded()) : 0
+            t = t + Text(L("Nella regione si vende circa \(tenths) inserzioni su 10", "In the region about \(tenths) listings in 10 sell"))
+        }
+        if let paid = q.avgSale {
+            t = t + Text(q.saleRate != nil ? L("; pagato in media ", "; paid on average ") : L("Nella regione pagato in media ", "In the region paid on average "))
+            t = t + Text(coins: paid)
+        }
+        return t
+    }
+
+    /// Where the figures come from, small: the sales, the hours at the
+    /// front, the player's own auctions the odds were tuned on.
+    static func liquiditySources(_ l: LiquidityInfo) -> String {
+        var parts = [
+            l.salesSource == "house" ? L("vendite: viste in questa casa", "sales: seen at this house") : L("vendite: stima regionale adattata alla casa", "sales: regional estimate sized to the house"),
+            l.frontHours > 0 ? L("in testa: dalle ultime \(Fmt.int(l.frontHours)) ore", "at the front: from the last \(Fmt.int(l.frontHours)) hours") : L("in testa: stima iniziale", "at the front: first estimate"),
+        ]
+        if let a = l.sell, a.tunedOn > 0 {
+            parts.append(L("tarato su \(Fmt.int(a.tunedOn)) tue aste", "tuned on \(Fmt.int(a.tunedOn)) of your auctions"))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// The "?" of the liquidity card: what the figures are, the net of each
+    /// length, a tie, the sessions a day it counts on, where the undercuts
+    /// come from.
+    static func liquidityHelp(_ l: LiquidityInfo) -> String {
+        var out = [
+            L("Le cifre sono per la quantità scelta, al prezzo che l'app consiglia di chiedere: quante se ne vendono, quanto spesso qualcuno va sotto il prezzo più basso, quanto un'asta resta la più economica.",
+              "The figures are for the quantity chosen, at the price the app advises asking: how many sell, how often someone goes under the lowest price, how long a listing stays the cheapest."),
+        ]
+        if let a = l.sell {
+            if a.netPerUnit.count == 3 {
+                let n2 = Fmt.coins(a.netPerUnit[0]), n8 = Fmt.coins(a.netPerUnit[1]), n24 = Fmt.coins(a.netPerUnit[2])
+                out.append(L("Netto per unità, depositi persi contati: 2 h \(n2) · 8 h \(n8) · 24 h \(n24).", "Net per unit, deposits lost counted: 2 h \(n2) · 8 h \(n8) · 24 h \(n24)."))
+            }
+            if a.reason == "tie_longer" {
+                out.append(L("Le durate rendono quasi lo stesso (entro il 2%): l'app sceglie la più lunga.", "The lengths net almost the same (within 2%): the app picks the longer one."))
+            }
+            let times = a.sessions == 1 ? L("una volta al giorno", "once a day") : L("\(a.sessions) volte al giorno", "\(a.sessions) times a day")
+            let from: String
+            switch a.sessionsSource {
+            case "measured": from = L("misurato dall'addon", "measured by the addon")
+            case "setting": from = L("scelto in Impostazioni", "chosen in Settings")
+            default: from = L("predefinito, finché l'addon non ha misurato una settimana di gioco", "the default, until the addon has measured a week of play")
+            }
+            out.append(L("La durata conta che tu apra la casa d'aste \(times) (\(from)).", "The length counts on you opening the auction house \(times) (\(from))."))
+        }
+        switch l.undercutSource {
+        case "hours": out.append(L("Chi va sotto il minimo: dai prezzi orari salvati dall'app.", "Undercuts: from the hourly prices the app saved."))
+        case "scans": out.append(L("Chi va sotto il minimo: dalle scansioni dell'addon.", "Undercuts: from the addon's scans."))
+        default: break
+        }
+        return out.joined(separator: "\n\n")
     }
 
     /// The rest of the statistics, folded: minimum, market value and median

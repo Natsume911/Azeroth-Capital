@@ -155,6 +155,10 @@ struct MarketsView: View {
                 fact(L("Scambi/giorno", "Sold a day"), Text(coins: h.turnoverPerDay), note: Self.salesName(h.sales))
                 fact(L("Taglio", "Cut"), Text(Fmt.percent(h.cutPercent, signed: false, digits: 0)))
             }
+            if let factor = h.houseFactor, factor.isFinite, factor > 0 {
+                let line = Self.houseFactorText(factor)
+                Text(line).font(.caption2).foregroundStyle(.secondary).lineLimit(1).help(line)
+            }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -191,6 +195,16 @@ struct MarketsView: View {
         case "with_alt": return Chip(text: L("con un alt", "with an alt"), color: .caution)
         default: return Chip(text: L("fuori portata", "out of reach"), color: .secondary)
         }
+    }
+
+    /// `vendite regionali × 1,8 (casa grande)`: the factor the region's sales
+    /// a day are sized by at this house, with its size when it is far from
+    /// the average.
+    static func houseFactorText(_ factor: Double) -> String {
+        let n = Fmt.number(factor, digits: 1)
+        if factor >= 1.2 { return L("vendite regionali × \(n) (casa grande)", "region's sales × \(n) (a large house)") }
+        if factor <= 0.8 { return L("vendite regionali × \(n) (casa piccola)", "region's sales × \(n) (a small house)") }
+        return L("vendite regionali × \(n)", "region's sales × \(n)")
     }
 
     static func salesName(_ s: String) -> String {
@@ -496,13 +510,31 @@ struct MarketsView: View {
 
     private struct Metric: Identifiable {
         let id: String
+        /// A small note under the value, in the caution colour, and its
+        /// tooltip.
+        let note: ((CrossHouseItem) -> (text: String, help: String)?)?
         let value: (CrossHouseItem) -> String
+
+        init(id: String, note: ((CrossHouseItem) -> (text: String, help: String)?)? = nil, value: @escaping (CrossHouseItem) -> String) {
+            self.id = id
+            self.note = note
+            self.value = value
+        }
+    }
+
+    /// A market value far above what buyers paid in the region lately (over
+    /// three times): one seller's ask, not the market.
+    private static func askNote(_ h: CrossHouseItem) -> (text: String, help: String)? {
+        guard let ratio = h.againstSales, ratio.isFinite, ratio > 3 else { return nil }
+        let times = Fmt.number(ratio, digits: 1)
+        return (text: L("è ciò che chiedono, non ciò che pagano", "what they ask, not what they pay"),
+                help: L("\(times) volte il prezzo pagato di recente nella regione", "\(times) times the price paid lately in the region"))
     }
 
     private var metrics: [Metric] {
         [
             Metric(id: L("Prezzo minimo", "Lowest price")) { Fmt.coins($0.min) },
-            Metric(id: L("Valore di mercato", "Market value")) { Fmt.coins($0.market) + ($0.outlier ? " ⚠︎" : "") },
+            Metric(id: L("Valore di mercato", "Market value"), note: { Self.askNote($0) }) { Fmt.coins($0.market) + ($0.outlier ? " ⚠︎" : "") },
             Metric(id: L("Mediana del mese", "Month's median")) { h in Fmt.coins(h.historyMedian) },
             Metric(id: L("In vendita", "Listed")) { L("\(Fmt.int($0.quantity)) in \(Fmt.int($0.auctions)) aste", "\(Fmt.int($0.quantity)) in \(Fmt.int($0.auctions)) auctions") },
             Metric(id: L("Venduti al giorno", "Sold a day")) { "\(Fmt.number($0.soldPerDay)) (\(Self.salesName($0.sales)))" },
@@ -561,7 +593,12 @@ struct MarketsView: View {
                                     GridRow {
                                         Text(m.id).font(.callout).foregroundStyle(.secondary)
                                         ForEach(c.houses) { h in
-                                            Text(m.value(h)).font(.callout.monospacedDigit()).lineLimit(1)
+                                            VStack(alignment: .leading, spacing: 1) {
+                                                Text(m.value(h)).font(.callout.monospacedDigit()).lineLimit(1)
+                                                if let note = m.note?(h) {
+                                                    Text(note.text).font(.caption2).foregroundStyle(Color.caution).lineLimit(1).help(note.help)
+                                                }
+                                            }
                                         }
                                     }
                                 }

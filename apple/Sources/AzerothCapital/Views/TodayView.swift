@@ -234,6 +234,10 @@ struct TodayView: View {
                                 Text(StockAdviceView.short(a)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                     .help(StockAdviceView.detail(a))
                             }
+                            if let tag = StockAdviceView.lengthTag(a) {
+                                Spacer(minLength: 8)
+                                Chip(text: tag, color: Color.speed(a.speed ?? ""))
+                            }
                         }
                     }
                 }
@@ -339,10 +343,14 @@ struct GoalPanel: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(coins: d.current).font(.title2.weight(.semibold).monospacedDigit()).foregroundStyle(Color.gold)
-                        Text(L("di \(Fmt.coins(d.goal)) entro il \(Fmt.date(d.deadline))", "of \(Fmt.coins(d.goal)) by \(Fmt.date(d.deadline))")).foregroundStyle(.secondary)
+                        Text(L("di \(Fmt.coins(d.goal)) entro \(Fmt.theDay(d.deadline))", "of \(Fmt.coins(d.goal)) by \(Fmt.day(d.deadline))")).foregroundStyle(.secondary)
                     }
                     ProgressView(value: d.goal > 0 ? min(1, Double(d.current) / Double(d.goal)) : 0).tint(d.remaining == 0 ? Color.profit : Color.gold)
-                    Text(summary(d)).font(.caption)
+                    Text(summary(d)).font(.caption).help(paceRange(d) ?? "")
+                    if d.remaining > 0, d.oneOffSpending > 0 {
+                        Text(L("Spese straordinarie escluse: \(Fmt.coins(d.oneOffSpending))", "One-off spending left out: \(Fmt.coins(d.oneOffSpending))"))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             } else {
                 ProgressView().controlSize(.small)
@@ -363,14 +371,27 @@ struct GoalPanel: View {
         if let pace = d.pacePerDay {
             if pace <= 0 {
                 s += " " + L("Negli ultimi \(days) giorni il tuo oro non è cresciuto.", "Your gold has not grown over the last \(days) days.")
+            } else if let early = d.etaEarly, let late = d.etaLate, Fmt.day(early) != Fmt.day(late) {
+                // The range the pace has had over the days measured; one-off
+                // spending (a mount, a recipe) left out of it.
+                s += " " + L("Al tuo ritmo ci arrivi tra \(Fmt.theDay(early)) e \(Fmt.theDay(late)), se non fai spese straordinarie.",
+                             "At your pace you get there between \(Fmt.day(early)) and \(Fmt.day(late)), if you make no one-off spending.")
             } else if let eta = d.eta {
                 let inTime = eta <= d.deadline
-                s += " " + L("Al ritmo degli ultimi \(days) giorni (\(Fmt.coins(pace)) al giorno) ci arrivi il \(Fmt.date(eta)): \(inTime ? "in tempo" : "dopo la scadenza").",
-                             "At the last \(days) days' pace (\(Fmt.coins(pace)) a day) you get there on \(Fmt.date(eta)): \(inTime ? "in time" : "after the deadline").")
+                s += " " + L("Al ritmo degli ultimi \(days) giorni (\(Fmt.coins(pace)) al giorno) ci arrivi \(Fmt.theDay(eta)): \(inTime ? "in tempo" : "dopo la scadenza").",
+                             "At the last \(days) days' pace (\(Fmt.coins(pace)) a day) you get there on \(Fmt.day(eta)): \(inTime ? "in time" : "after the deadline").")
             }
         } else {
             s += " " + L("Il ritmo si misura dopo almeno un giorno di dati dell'addon.", "The pace is measured after at least a day of the addon's data.")
         }
         return s
+    }
+
+    /// The pace's range over the days measured, as the summary's tooltip.
+    private func paceRange(_ d: GoldGoalInfo) -> String? {
+        guard let low = d.paceLow, let high = d.paceHigh else { return nil }
+        let days = Int(d.paceDays.rounded())
+        return L("Ritmo degli ultimi \(days) giorni: tra \(Fmt.coins(low)) e \(Fmt.coins(high)) al giorno.",
+                 "Pace of the last \(days) days: between \(Fmt.coins(low)) and \(Fmt.coins(high)) a day.")
     }
 }

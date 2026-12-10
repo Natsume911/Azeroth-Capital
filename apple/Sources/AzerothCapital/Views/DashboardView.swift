@@ -328,6 +328,9 @@ struct DashboardView: View {
                             .help(StockAdviceView.detail(a))
                     }
                     Spacer()
+                    if let tag = StockAdviceView.lengthTag(a) {
+                        Chip(text: tag, color: Color.speed(a.speed ?? ""))
+                    }
                     Text(coins: a.value).monospacedDigit()
                 }
                 .font(.callout)

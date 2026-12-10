@@ -7,6 +7,8 @@ struct AccountingView: View {
     @State private var report: ProfitAndLoss?
     @State private var entries: [LedgerLine] = []
     @State private var crafts: [CraftResultInfo] = []
+    /// The player's own auctions of the last 30 days (whatever the period).
+    @State private var record: TrackRecordInfo?
     @State private var showAdd = false
     /// The ledger entry whose deletion is being confirmed.
     @State private var deleting: LedgerLine?
@@ -52,6 +54,9 @@ struct AccountingView: View {
                 }
                 .padding(.horizontal, 10)
             }
+            if let record {
+                TrackRecordPanel(record: record).padding(.horizontal, 10).padding(.top, 10)
+            }
             if !crafts.isEmpty {
                 CraftResultsPanel(rows: crafts).padding(.horizontal, 10).padding(.top, 10)
             }
@@ -70,36 +75,17 @@ struct AccountingView: View {
         .task(id: "\(model.revision)|\(days)") { await load() }
     }
 
-    /// The ledger. The counterparty column shows only when some entry names
-    /// one (the game's invoices often do not).
-    @ViewBuilder
+    /// The ledger. No other player's name is kept, so there is no column
+    /// for who bought or sold.
     private var ledger: some View {
-        if entries.contains(where: { $0.counterparty != nil }) {
-            Table(entries) {
-                TableColumn(L("Data", "Date")) { e in Text(Fmt.date(e.at)) }.width(150)
-                TableColumn(L("Tipo", "Type")) { e in Text(kind(e.kind)) }.width(110)
-                TableColumn(L("Oggetto", "Item")) { e in Text(e.itemName) }
-                TableColumn(L("Qtà", "Qty")) { e in Text(Fmt.int(e.quantity)).numeric() }.width(50)
-                TableColumn(L("Importo", "Amount")) { e in MoneyText(copper: e.amount, signed: true) }
-                TableColumn(L("Taglio", "Cut")) { e in Text(coins: e.fee > 0 ? e.fee : nil).numeric() }
-                TableColumn(L("Controparte", "Counterparty")) { e in
-                    // The invoice does not always name the buyer (commodities
-                    // sold to several players, for one).
-                    Text(e.counterparty ?? "—").foregroundStyle(.secondary)
-                        .help(e.counterparty == nil ? L("La fattura del gioco non riporta sempre l'acquirente, per esempio quando una merce va a più compratori.", "The game's invoice does not always name the buyer, for instance when a commodity goes to several buyers.") : "")
-                }
-                TableColumn("") { e in RowDeleteButton { deleting = e } }.width(30)
-            }
-        } else {
-            Table(entries) {
-                TableColumn(L("Data", "Date")) { e in Text(Fmt.date(e.at)) }.width(150)
-                TableColumn(L("Tipo", "Type")) { e in Text(kind(e.kind)) }.width(110)
-                TableColumn(L("Oggetto", "Item")) { e in Text(e.itemName) }
-                TableColumn(L("Qtà", "Qty")) { e in Text(Fmt.int(e.quantity)).numeric() }.width(50)
-                TableColumn(L("Importo", "Amount")) { e in MoneyText(copper: e.amount, signed: true) }
-                TableColumn(L("Taglio", "Cut")) { e in Text(coins: e.fee > 0 ? e.fee : nil).numeric() }
-                TableColumn("") { e in RowDeleteButton { deleting = e } }.width(30)
-            }
+        Table(entries) {
+            TableColumn(L("Data", "Date")) { e in Text(Fmt.date(e.at)) }.width(150)
+            TableColumn(L("Tipo", "Type")) { e in Text(kind(e.kind)) }.width(110)
+            TableColumn(L("Oggetto", "Item")) { e in Text(e.itemName) }
+            TableColumn(L("Qtà", "Qty")) { e in Text(Fmt.int(e.quantity)).numeric() }.width(50)
+            TableColumn(L("Importo", "Amount")) { e in MoneyText(copper: e.amount, signed: true) }
+            TableColumn(L("Taglio", "Cut")) { e in Text(coins: e.fee > 0 ? e.fee : nil).numeric() }
+            TableColumn("") { e in RowDeleteButton { deleting = e } }.width(30)
         }
     }
 
@@ -127,6 +113,108 @@ struct AccountingView: View {
         report = await model.call { try $0.profitAndLoss(from: from, to: to) }
         entries = await model.call { try $0.ledgerEntries(from: from, to: to) } ?? []
         crafts = await model.quietCall { try $0.craftResults(from: from, to: to) } ?? []
+        record = await model.quietCall { try $0.trackRecord() }
+    }
+}
+
+/// The player's own auctions over the last 30 days, as the addon recorded
+/// them: under 10 ended, only how many; from 10, the counts by length; from
+/// 30, what the app said beside what happened, and what is normal for that
+/// many.
+struct TrackRecordPanel: View {
+    let record: TrackRecordInfo
+
+    /// Closed cases from which the share of the advised price is said.
+    private static let priceFrom: UInt32 = 30
+    /// Closed lots from which the score of the chances of selling is given
+    /// (behind "?").
+    private static let brierFrom: UInt32 = 50
+
+    var body: some View {
+        Panel(title: L("Le tue aste", "Your auctions"), help: explanation,
+              trailing: AnyView(Text(L("ultimi 30 giorni", "last 30 days")).font(.caption).foregroundStyle(.secondary))) {
+            VStack(alignment: .leading, spacing: 8) {
+                if record.level == "few" {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L("Ancora pochi risultati: \(Fmt.int(record.closed))", "Still few results: \(Fmt.int(record.closed))"))
+                            .font(.callout.weight(.medium))
+                        Text(L("I primi risultati arrivano dopo le prime aste chiuse.", "The first results come after your first auctions end."))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                } else {
+                    let sentences = record.level == "sentences"
+                    if sentences && record.saidWithinDay > 0 {
+                        Text(L("Quando ti abbiamo detto \u{201C}vende in giornata\u{201D} è successo \(Fmt.int(record.cameTrue)) volte su \(Fmt.int(record.saidWithinDay)) (tra \(Fmt.int(record.normalLow)) e \(Fmt.int(record.normalHigh)) è normale).",
+                               "When we said \u{201C}sells within the day\u{201D} it did \(Fmt.int(record.cameTrue)) times out of \(Fmt.int(record.saidWithinDay)) (\(Fmt.int(record.normalLow)) to \(Fmt.int(record.normalHigh)) is normal)."))
+                            .font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if sentences, let paid = record.priceRealised, paid.isFinite, record.priceCases >= Self.priceFrom {
+                        Text(L("Hai incassato in mediana il \(Fmt.ratio(paid)) del prezzo che avevamo previsto.",
+                               "You were paid, at the median, \(Fmt.ratio(paid)) of the price we expected."))
+                            .font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                    }
+                    let lengths = record.byDuration.filter { $0.posted > 0 }
+                    if !lengths.isEmpty {
+                        VStack(alignment: .leading, spacing: 3) {
+                            ForEach(lengths, id: \.hours) { d in
+                                Text(Self.lengthLine(d)).font(.callout).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    if record.adviceOpen > 0 {
+                        Text(openLine).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    /// A count and its word, singular or plural: `1 venduta`, `7 vendute`.
+    private static func counted(_ n: UInt32, _ one: String, _ many: String) -> String {
+        "\(Fmt.int(n)) " + (n == 1 ? one : many)
+    }
+
+    /// `Le tue aste da 8 ore: 41 vendute, 22 scadute, 1g 20s di depositi
+    /// persi.` Sold in part, cancelled and on sale only when there are some.
+    static func lengthLine(_ d: DurationRecordInfo) -> String {
+        var parts = [counted(d.sold, L("venduta", "sold"), L("vendute", "sold"))]
+        if d.partly > 0 { parts.append(counted(d.partly, L("venduta in parte", "sold in part"), L("vendute in parte", "sold in part"))) }
+        parts.append(counted(d.expired, L("scaduta", "expired"), L("scadute", "expired")))
+        if d.cancelled > 0 { parts.append(counted(d.cancelled, L("annullata", "cancelled"), L("annullate", "cancelled"))) }
+        if d.open > 0 { parts.append(counted(d.open, L("in vendita", "on sale"), L("in vendita", "on sale"))) }
+        parts.append(d.depositsLost > 0
+            ? L("\(Fmt.coins(d.depositsLost)) di depositi persi", "\(Fmt.coins(d.depositsLost)) of deposits lost")
+            : L("nessun deposito perso", "no deposit lost"))
+        return L("Le tue aste da \(d.hours) ore: ", "Your \(d.hours)-hour auctions: ") + parts.joined(separator: ", ") + "."
+    }
+
+    /// The advice still on sale, left out of the record until it ends.
+    private var openLine: String {
+        let n = record.adviceOpen
+        return n == 1
+            ? L("1 lotto è ancora in vendita: non è contato.", "1 batch is still on sale: not counted.")
+            : L("\(Fmt.int(n)) lotti sono ancora in vendita: non sono contati.", "\(Fmt.int(n)) batches are still on sale: not counted.")
+    }
+
+    /// Where the record comes from and how it speaks; what "normal" means
+    /// once there are sentences; the score of the chances of selling only
+    /// from 50 lots.
+    private var explanation: String {
+        var parts = [
+            L("L'addon registra ogni asta che metti e come finisce: dalla lista delle tue aste, dalla posta e dai messaggi del gioco. Gli ultimi 30 giorni, tutti i personaggi.",
+              "The addon records every auction you post and how it ends: from your auctions list, the mail and the game's messages. The last 30 days, every character."),
+            L("Con meno di 10 aste chiuse l'app dice solo quante sono; da 10 i conti per durata; da 30 mette ciò che ti ha detto accanto a ciò che è successo, con quanto è normale per quel numero di casi.",
+              "With fewer than 10 auctions ended the app only says how many; from 10, the counts by length; from 30 it sets what it told you beside what happened, with what is normal for that many cases."),
+        ]
+        if record.level == "sentences" && record.saidWithinDay > 0 {
+            parts.append(L("\u{00AB}Normale\u{00BB}: se la frase fosse giusta 8 volte su 10, il conto cadrebbe in questo intervallo 9 volte su 10.",
+                           "\u{201C}Normal\u{201D}: if the words were right 8 times in 10, the count would fall in this range 9 times in 10."))
+        }
+        if let brier = record.sellBrier, brier.isFinite, record.sellCases >= Self.brierFrom {
+            parts.append(L("Errore delle probabilità di vendita (punteggio di Brier): \(Fmt.number(brier, digits: 2)) su \(Fmt.int(record.sellCases)) lotti; 0 è perfetto, 0,25 è tirare a sorte.",
+                           "Error of the chances of selling (Brier score): \(Fmt.number(brier, digits: 2)) over \(Fmt.int(record.sellCases)) batches; 0 is perfect, 0.25 is a coin toss."))
+        }
+        return parts.joined(separator: "\n\n")
     }
 }
 

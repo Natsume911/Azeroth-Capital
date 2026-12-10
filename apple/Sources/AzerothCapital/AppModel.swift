@@ -457,6 +457,31 @@ final class AppModel: ObservableObject {
         status = L("Trascina Azeroth Capital su Applicazioni per sostituire questa versione, poi riaprila.", "Drag Azeroth Capital onto Applications to replace this version, then open it again.")
     }
 
+    // ------------------------------------------------------ forecast check
+
+    /// The last check of the forecasts on the saved prices (Settings ›
+    /// Data), for the market it was made on: kept while the app runs, so a
+    /// check carries on when the page or the tab changes.
+    @Published var forecastCheck: ForecastCheck?
+
+    /// Makes the forecasts of the last 30 days again on the saved prices and
+    /// scores them (`backtest`). It can take seconds on a long history: it
+    /// runs off the main thread and says in place how it went.
+    func checkForecasts() async {
+        guard let client else { return }
+        let market = self.market
+        if let c = forecastCheck, c.running, c.market == market { return }
+        let before = forecastCheck?.market == market ? forecastCheck : nil
+        forecastCheck = ForecastCheck(market: market, running: true, report: before?.report, error: nil, at: before?.at)
+        let days = ForecastCheck.days
+        do {
+            let report = try await client.run { try $0.backtest(market: market, hourly: false, days: days) }
+            forecastCheck = ForecastCheck(market: market, running: false, report: report, error: nil, at: Date())
+        } catch {
+            forecastCheck = ForecastCheck(market: market, running: false, report: nil, error: readableError(error), at: Date())
+        }
+    }
+
     // ---------------------------------------------------------------- maps
 
     /// The real map of a zone: the image file, or what is missing in words.
@@ -636,6 +661,8 @@ final class AppModel: ObservableObject {
             }
             client = newClient
             demoMode = on
+            // A check of the forecasts was made on the other database.
+            forecastCheck = nil
             scheduleGameWatch()
             dashboard = nil
             await loadSettings()
@@ -808,6 +835,23 @@ final class AppModel: ObservableObject {
         }
         fresh.forEach { notifiedAlerts.insert($0.id) }
     }
+}
+
+/// One check of the forecasts against the market's own saved prices: the
+/// market it was made on, whether it is running, its report or its error,
+/// and when it ended.
+struct ForecastCheck {
+    /// Days of history the check looks at.
+    static let days: UInt32 = 30
+    /// The fewest days of saved prices it needs: two weeks before the first
+    /// forecast, and one to check it on.
+    static let minDays = 15
+
+    let market: MarketId
+    var running: Bool
+    var report: BacktestReport?
+    var error: String?
+    var at: Date?
 }
 
 /// The message of an error as the engine wrote it for the user. Engine
