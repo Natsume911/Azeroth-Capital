@@ -50,10 +50,13 @@ export interface AppSettings {
   terms_acknowledged: boolean;
   /** Times a day the player comes back to the auction house: 1, 2 or 3 (0: not chosen). Used for the length of auctions until the addon has measured a week of play. */
   sessions_per_day: number;
-  /** How much today's plan weighs its worst cases: `auto` (the app decides: until the gold goal lives in the engine, the mean), `prudent`, `balanced` or `bold`. */
+  /** How much today's plan weighs its worst cases: `auto` (the app decides: the mean, while the profiles have not passed their test), `prudent`, `balanced` or `bold`. */
   risk_profile: string;
   /** How much time today's plan may take once the addon has measured the sessions: `short`, `usual` or `long`. */
   time_choice: string;
+  /** The player's gold goal (copper) and its deadline (Unix time: the end of the chosen day); `None` for no goal. Also set by `set_goal`. */
+  goal_gold: number | null;
+  goal_deadline: number | null;
 }
 
 /** What an action, or a plan, is expected to bring: the median and the band that holds eight cases in ten, the mean, the chance of a loss. Copper. The band is there only when the house's tables passed their test (`evidence` = `market`); otherwise only the mean, and the words for why: `first_estimate`, `cannot_estimate`, `not_measured`. */
@@ -68,6 +71,11 @@ export interface OutcomeInfo {
   evidence: string;
   /** Cases the band rests on. */
   cases: number;
+  /** The player's own results behind the band (`evidence` keeps its meaning): `""` none yet, `tuned` ("tuned on 43 of your batches": `own_cases` of `own_unit`, `batches`, `sales` or `auctions`), `checked` ("checked: 24 of 30 inside the range": `own_inside` of `own_cases`). */
+  own_level: string;
+  own_cases: number;
+  own_inside: number;
+  own_unit: string;
 }
 
 export interface RefreshResult {
@@ -183,6 +191,89 @@ export interface TrackRecordInfo {
   /** Brier score of the chance of selling out, and its cases. */
   sell_brier: number | null;
   sell_cases: number;
+  /** The same score split: reliability (lower is better), resolution (higher is better), uncertainty; and the table of five classes. */
+  sell_reliability: number | null;
+  sell_resolution: number | null;
+  sell_uncertainty: number | null;
+  sell_table: ReliabilityRowInfo[];
+  /** Closed batches of crafts with the range given: inside, below, above; what is normal for that many; the count at or under which the ranges are too narrow, and whether it went off. */
+  batches: number;
+  batches_inside: number;
+  batches_below: number;
+  batches_above: number;
+  batches_normal_low: number;
+  batches_normal_high: number;
+  alarm_at: number | null;
+  narrow_alarm: boolean;
+  /** `few`, `counts` or `sentences` for the batches; batches still on sale (not counted). */
+  batches_level: string;
+  batches_open: number;
+  /** Profit realised over expected with its 90 % interval; "in line" when the interval holds 1. */
+  profit_ratio: number | null;
+  profit_low: number | null;
+  profit_high: number | null;
+  profit_cases: number;
+  profit_in_line: boolean | null;
+  /** The tuning on the player's results, step by step. */
+  tuning: TuningLineInfo[];
+  /** The record in sentences (app's language), by the rules of what it may say; the one line for Today; the batches still open. */
+  sentences: string[];
+  today_line: string;
+  open_text: string | null;
+  /** The app's plan against a naive plan on paper, once measured. */
+  paper: PaperRecordInfo | null;
+}
+
+/** One class of the reliability table of the chance of selling. */
+export interface ReliabilityRowInfo {
+  low: number;
+  high: number;
+  cases: number;
+  /** Mean chance said, and how often it came true. */
+  said: number;
+  came: number;
+}
+
+/** One step of the tuning on the player's own results. */
+export interface TuningLineInfo {
+  /** `psi` (the price you are paid), `width` (of the ranges), `sell` (the chance of selling), `minutes` (per action). */
+  param: string;
+  /** `in_use`, `few`, `unproven`, `reverted`; `measured` for minutes. */
+  state: string;
+  value: number;
+  prior: number;
+  cases: number;
+  from: number;
+  /** Mean losses of the starting estimate and of the tuning on the results scored by both (lower is better), and how many. */
+  prior_score: number;
+  tuned_score: number;
+  scored: number;
+  /** In the app's language. */
+  text: string;
+}
+
+/** The app's plan against a naive one on paper (the last 30 days of the market's prices). */
+export interface PaperRecordInfo {
+  at: number;
+  market: string;
+  budget: number;
+  first_day: number | null;
+  last_day: number | null;
+  lines: PaperLineInfo[];
+  /** "On your market's prices of the last 30 days, ..." (empty under ten days). */
+  text: string;
+}
+
+export interface PaperLineInfo {
+  /** `market`, `asked`, `asked_within_sales` (the sentence's). */
+  reading: string;
+  days: number;
+  app_better: number;
+  app_mean: number;
+  naive_mean: number;
+  diff: number;
+  diff_low: number;
+  diff_high: number;
 }
 
 export interface DurationRecordInfo {
@@ -1430,6 +1521,60 @@ export interface GoldGoalInfo {
   eta_late: number | null;
   /** Gold of the days far below the usual one, left out of the pace (one-off spending: a mount, a recipe). */
   one_off_spending: number;
+  /** What the goal shows: `odds` (the chance from the account's own days), `not_measurable` (fewer than three days of the gold record: no number), `reached`, `past` (deadline passed), `pace_only` (the odds did not pass their gate). */
+  odds: string;
+  /** The chance of reaching it by the deadline in tenths ("if you make no extraordinary purchase") and its word: `almost_sure`, `likely`, `in_the_balance`, `hard`, `very_hard`. */
+  reach_tenths: number | null;
+  reach_word: string | null;
+  /** When it is reached: P10, median, P90 (`None`: later than the days followed). */
+  eta_p10: number | null;
+  eta_p50: number | null;
+  eta_p90: number | null;
+  /** Today's plan beside what the goal needs a day: band and mean. */
+  plan_p10: number | null;
+  plan_p50: number | null;
+  plan_p90: number | null;
+  plan_mean: number | null;
+  /** What moves the odds most (`one_more_day`, `long_time`, `no_reserve`, `three_more_days`) and the tenths it gives. */
+  lever: string | null;
+  lever_tenths: number | null;
+  /** The texts in the app's language: head ("7 in 10 · likely"), the sentence, what it needs a day against today's plan, the lever, the notes. */
+  headline: string;
+  sentence: string;
+  need_text: string;
+  lever_text: string | null;
+  notes: string[];
+  /** The plan's value measured ten days (its trend) and whether the trend entered the odds; days of record and days played. */
+  trend_measured: boolean;
+  trend_used: boolean;
+  history_days: number;
+  played_days: number;
+  /** The one-off spending the odds left out. */
+  goal_one_off: number;
+}
+
+/** The hours (UTC) the player lists at, which the length of an auction is worked out on: measured on a week of his days at the auction house, or his region's evening (and lunch, morning) until then. */
+export interface ListHoursInfo {
+  hours: number[];
+  measured: boolean;
+  /** In the app's language. */
+  text: string;
+}
+
+/** A day the odds of a goal were said, and what came of it. */
+export interface GoalLogInfo {
+  day: number;
+  goal: number;
+  deadline: number;
+  gold: number;
+  tenths: number | null;
+  needed_per_day: number | null;
+  plan: number | null;
+  /** At the deadline: reached or not, the gold then. */
+  reached: boolean | null;
+  final_gold: number | null;
+  /** "On 12 December the app said 7 in 10." (app's language). */
+  text: string;
 }
 
 /** A line of today's plan. */
@@ -1592,6 +1737,10 @@ export const engine = {
   levelingPaths: (market: MarketId, characterId: string | null) => call<LevelingViewInfo[]>("leveling_paths", { market: market, character_id: characterId }),
   levelingPath: (market: MarketId, characterId: string | null, profession: string, start: number | null) => call<LevelingViewInfo | null>("leveling_path", { market: market, character_id: characterId, profession: profession, start: start }),
   goldGoal: (goal: number, deadline: number) => call<GoldGoalInfo>("gold_goal", { goal: goal, deadline: deadline }),
+  goal: () => call<GoldGoalInfo | null>("goal", {}),
+  setGoal: (goal: number | null, deadline: number | null) => call<null>("set_goal", { goal: goal, deadline: deadline }),
+  listHours: () => call<ListHoursInfo>("list_hours", {}),
+  goalLog: () => call<GoalLogInfo[]>("goal_log", {}),
   recipeOffers: (market: MarketId) => call<RecipeOfferInfo[]>("recipe_offers", { market: market }),
   craftResults: (from: number, to: number) => call<CraftResultInfo[]>("craft_results", { from: from, to: to }),
   ledgerEntries: (from: number, to: number) => call<LedgerLine[]>("ledger_entries", { from: from, to: to }),

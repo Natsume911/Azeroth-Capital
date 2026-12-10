@@ -1534,6 +1534,25 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
             assert_eq!(crate::today::headline_in(lang, &o, lines), c.get(lang).and_then(|v| v.as_str()).unwrap(), "{c:?}");
         }
     }
+    // The hours a player lists at.
+    let hour_cases = cases("hours");
+    assert!(hour_cases.len() >= 8);
+    let ints = |t: &capital_savedvars::lua::LuaTable, k: &str| -> Option<Vec<i64>> {
+        let l = t.get(k)?.as_table()?;
+        Some((1..=l.len() as i64).filter_map(|i| l.get_index(i).and_then(|v| v.as_i64())).collect())
+    };
+    for c in &hour_cases {
+        let n = int(c, "n").unwrap() as u32;
+        if let Some(want) = ints(c, "regional") {
+            let got: Vec<i64> = capital_core::duration::regional_session_hours(c.get("region").and_then(|v| v.as_str()).unwrap_or(""), n).into_iter().map(i64::from).collect();
+            assert_eq!(got, want, "{c:?}");
+        }
+        if let Some(days) = ints(c, "days") {
+            let days: Vec<u32> = days.into_iter().map(|d| d as u32).collect();
+            let got = capital_core::duration::measured_session_hours(&days, n).map(|v| v.into_iter().map(i64::from).collect::<Vec<_>>());
+            assert_eq!(got, ints(c, "hours"), "{c:?}");
+        }
+    }
     // The length of an auction.
     use capital_core::duration::{pick_duration, session_hours, LotToSell, FACTION_RATES, NEUTRAL_RATES};
     use capital_core::liquidity::FrontCurve;
@@ -2020,4 +2039,312 @@ fn calibrating_the_demo_keeps_the_tables_and_only_what_passes_is_used() {
     // Measured again within the day: nothing to do.
     assert!(!e.calibrate_if_due(&m, NOW + 3_600).unwrap());
     assert!(e.calibrate_if_due(&m, NOW + 2 * capital_core::DAY).unwrap());
+}
+
+// ------------------------------------------------- the goal as odds
+
+#[test]
+fn the_gold_goal_says_its_odds_in_tenths_and_remembers_them() {
+    let (e, _) = demo();
+    let now_gold = e.gold_history(NOW - 7 * 86_400, NOW, 200).unwrap().last().unwrap().1;
+    // No goal yet.
+    assert!(e.goal(NOW).unwrap().is_none());
+    // A goal of 100g more in ten days: three weeks of the account's gold
+    // say how likely.
+    e.set_goal(Some(now_gold + 1_000_000), Some(NOW + 10 * 86_400)).unwrap();
+    let s = e.settings().unwrap();
+    assert_eq!((s.goal_gold, s.goal_deadline), (Some(now_gold + 1_000_000), Some(NOW + 10 * 86_400)));
+    let g = e.goal(NOW).unwrap().expect("a goal");
+    assert_eq!(g.odds, "odds", "{g:?}");
+    let tenths = g.reach_tenths.unwrap();
+    assert!(tenths <= 10);
+    assert_eq!(g.reach_word.as_deref(), Some(capital_core::goal::GoalWord::of(tenths).as_str()));
+    assert!(g.sentence.starts_with("You reach ") && g.sentence.ends_with(", if you make no extraordinary purchase."), "{}", g.sentence);
+    assert!(g.need_text.starts_with("You need 10g a day"), "{}", g.need_text);
+    assert!(g.headline.contains(" in 10 · ") || g.headline.contains(" than "), "{}", g.headline);
+    assert!(!g.trend_used, "the trend enters only when it passes its gate");
+    assert!(g.history_days >= 3 && g.notes.iter().any(|n| n.contains("trend")), "{g:?}");
+    if let (Some(a), Some(b)) = (g.eta_p10, g.eta_p50) {
+        assert!(NOW <= a && a <= b && g.eta_p90.map_or(true, |c| b <= c));
+    }
+    // No percentage, no "sure": tenths and words.
+    for text in [&g.headline, &g.sentence, &g.need_text] {
+        assert!(!text.contains('%') && !text.contains(" sure.") && !text.contains("guarantee"), "{text}");
+    }
+    // Twelve days of the plan's value halving every week: its trend is
+    // measured, kept out of the odds (it failed its gate), and said.
+    let c = e.db().characters().unwrap()[0].id.clone();
+    for d in 0..12i64 {
+        let v = (400_000.0 * 0.5f64.powf(d as f64 / 7.0)) as i64;
+        e.db().put_plan_value(NOW / 86_400 - 12 + d, &c, "eu/normal/alliance", v, None, None, 1_000_000, None).unwrap();
+    }
+    let falling = e.gold_goal(now_gold + 1_000_000, NOW + 10 * 86_400, NOW).unwrap();
+    assert!(falling.trend_measured && !falling.trend_used);
+    assert!(falling.notes.iter().any(|n| n.starts_with("The plan's value has been falling for 12 days")), "{:?}", falling.notes);
+    // The same day, the same odds kept once.
+    e.goal(NOW + 600).unwrap();
+    let log = e.goal_log(NOW + 600).unwrap();
+    assert_eq!(log.len(), 1);
+    assert_eq!(log[0].tenths, Some(tenths));
+    assert!(log[0].text.contains(" the app said "), "{}", log[0].text);
+    // In Italian.
+    let mut it = e.settings().unwrap();
+    it.language = "it".into();
+    e.save_settings(&it).unwrap();
+    let g = e.goal(NOW).unwrap().unwrap();
+    assert!(g.sentence.starts_with("Arrivi a ") && g.sentence.ends_with(", se non fai spese straordinarie."), "{}", g.sentence);
+    assert!(g.need_text.starts_with("Ti servono 10 g al giorno"), "{}", g.need_text);
+    // At the deadline, the outcome: the gold then against the goal.
+    let after = e.goal_log(NOW + 11 * 86_400).unwrap();
+    assert_eq!(after[0].reached, Some(false), "the demo's gold does not move after now");
+    // Removed: no goal, and a goal must be positive.
+    e.set_goal(None, None).unwrap();
+    assert!(e.goal(NOW).unwrap().is_none());
+    let mut bad = e.settings().unwrap();
+    bad.goal_gold = Some(-5);
+    bad.goal_deadline = Some(NOW);
+    assert!(e.save_settings(&bad).is_err());
+}
+
+#[test]
+fn a_goal_without_a_record_says_not_measurable_and_a_big_purchase_is_left_out() {
+    // No character, no record: no number.
+    let e = engine_with(Arc::new(MockClient::new()));
+    let g = e.gold_goal(1_000_000, NOW + 5 * 86_400, NOW).unwrap();
+    assert_eq!((g.odds.as_str(), g.reach_tenths), ("not_measurable", None));
+    assert!(g.sentence.starts_with("Not measurable yet"), "{}", g.sentence);
+    // The demo's character with a mount bought five days ago (outside the
+    // auction house): left out of the pace and said apart.
+    let (e, _) = demo();
+    let mut c = e.db().characters().unwrap().into_iter().find(|c| !c.money_log.is_empty()).unwrap();
+    let cut = NOW - 5 * 86_400;
+    for p in c.money_log.iter_mut().filter(|p| p.0 >= cut) {
+        p.1 -= 900_000;
+    }
+    c.money -= 900_000;
+    e.db().upsert_character(&c).unwrap();
+    let gold = e.gold_history(NOW - 86_400, NOW, 10).unwrap().last().unwrap().1;
+    let g = e.gold_goal(gold + 500_000, NOW + 7 * 86_400, NOW).unwrap();
+    assert_eq!(g.odds, "odds");
+    assert!(g.goal_one_off >= 800_000, "{}", g.goal_one_off);
+    assert!(g.notes.iter().any(|n| n.starts_with("Extraordinary spending left out of the pace")), "{:?}", g.notes);
+    // A goal already reached.
+    let done = e.gold_goal(gold - 1, NOW + 86_400, NOW).unwrap();
+    assert_eq!((done.odds.as_str(), done.reach_tenths), ("reached", Some(10)));
+}
+
+// ------------------------------------------- the record and the tuning
+
+/// A closed batch of crafts as the record keeps it: an advice with its
+/// range, crafted, its units posted and sold.
+fn closed_batch(e: &Engine, made_at: i64, band: (i64, i64, i64), realised: i64) -> i64 {
+    use capital_core::record::{AdviceForecast, AdviceOutcome, AdviceRecord};
+    let a = AdviceRecord {
+        id: 0,
+        made_at,
+        market: "eu/normal/alliance".into(),
+        character_id: "Player-1403-0A1B2C3D".into(),
+        kind: "craft".into(),
+        item_id: 3_820 + (made_at % 97) as u32,
+        spell_id: 7,
+        quantity: 10.0,
+        price: None,
+        duration: None,
+        gold: Some(10_000),
+        forecast: AdviceForecast { profit: Some(band.1), p10: Some(band.0), p50: Some(band.1), p90: Some(band.2), cost: Some(10_000), units: Some(10.0), ..Default::default() },
+        state: "open".into(),
+    };
+    let k = e.log_advice(a, None).unwrap();
+    let o = AdviceOutcome { advice_id: k, done: 10.0, posted: 10, sold: 10, realised: Some(realised), closed_at: Some(made_at + 86_400), ..Default::default() };
+    e.db().set_advice_outcome(&o, "closed", made_at + 86_400).unwrap();
+    k
+}
+
+#[test]
+fn the_record_says_only_what_its_cases_allow() {
+    let e = engine_with(Arc::new(MockClient::new()));
+    // Nothing yet.
+    let t = e.track_record(NOW).unwrap();
+    assert_eq!(t.batches, 0);
+    assert_eq!(t.today_line, "The first results come after your first auctions end.");
+    // Seven batches: only how many.
+    for i in 0..7 {
+        closed_batch(&e, NOW - (20 - i) * 86_400, (1_000, 2_000, 3_000), 2_100);
+    }
+    let t = e.track_record(NOW).unwrap();
+    assert_eq!((t.batches, t.batches_inside, t.batches_level.as_str()), (7, 7, "few"));
+    assert_eq!(t.sentences, vec!["Still few results: 7.".to_string()]);
+    assert_eq!(t.today_line, "Still few results: 7. Open the record.");
+    // Eighteen: the counts, no verdict.
+    for i in 0..11 {
+        closed_batch(&e, NOW - (19 - i) * 86_400 + 3_600, (1_000, 2_000, 3_000), if i % 3 == 0 { 4_000 } else { 1_500 });
+    }
+    let t = e.track_record(NOW).unwrap();
+    assert_eq!(t.batches_level, "counts");
+    assert!(t.sentences[0].starts_with("Closed batches: 18; inside the range we gave: "), "{}", t.sentences[0]);
+    assert!(!t.sentences.iter().any(|s| s.contains("is normal")));
+    // Thirty, 17 inside: the sentence with what is normal, and the alarm.
+    for i in 0..12 {
+        closed_batch(&e, NOW - (18 - i) * 86_400 + 7_200, (1_000, 2_000, 3_000), 6_000);
+    }
+    let t = e.track_record(NOW).unwrap();
+    assert_eq!((t.batches, t.batches_level.as_str()), (30, "sentences"));
+    assert_eq!((t.batches_normal_low, t.batches_normal_high, t.alarm_at), (20, 27, Some(19)));
+    assert!(t.batches_inside <= 19 && t.narrow_alarm, "{t:?}");
+    assert!(t.sentences[0].starts_with("Of your last 30 closed batches, ") && t.sentences[0].ends_with("(20 to 27 is normal)."), "{}", t.sentences[0]);
+    assert!(t.sentences[1].starts_with("Our ranges are too narrow: only "), "{}", t.sentences[1]);
+    // The profit's ratio with its interval: above what was expected.
+    let (r, lo, hi) = (t.profit_ratio.unwrap(), t.profit_low.unwrap(), t.profit_high.unwrap());
+    assert!(lo <= r && r <= hi && t.profit_cases == 30, "{r} {lo} {hi}");
+    assert!(t.sentences.iter().any(|s| s.starts_with("Profit: ")), "{:?}", t.sentences);
+    assert!(t.today_line.starts_with("So far ") && t.today_line.ends_with(" batches inside the range. Open the record."));
+    // No "thanks to the app", no gold earned "more".
+    for s in &t.sentences {
+        assert!(!s.contains("thanks to") && !s.contains("earned"), "{s}");
+    }
+}
+
+#[test]
+fn the_tuning_widens_the_ranges_once_it_beats_the_paper_bands_and_says_so() {
+    let (e, m) = demo();
+    store_passing_tables(&e, &m);
+    let before = e.production_plan(&m, None, None, true).unwrap();
+    let width = |p: &capital_core::planner::ProductionPlan| p.outcome.as_ref().and_then(|o| o.width()).unwrap_or(0);
+    assert!(before.outcome.as_ref().is_some_and(|o| o.own.level == capital_core::outcome::OwnLevel::None));
+    // Forty batches over three weeks, landing far outside the paper band
+    // (it was half as wide as the truth).
+    for i in 0..44 {
+        let swing = if i % 2 == 0 { 1 } else { -1 } * (900 + 60 * (i % 7));
+        closed_batch(&e, NOW - 24 * 86_400 + i * 12 * 3_600, (1_000, 2_000, 3_000), 2_000 + swing);
+    }
+    let t = e.recalibrate(NOW).unwrap();
+    assert!(t.width.in_use && t.width.value > 1.0, "{:?}", t.width);
+    assert!(!t.psi.in_use && !t.sell.in_use, "no sales nor auctions to tune them on");
+    // The plan is the same; its ranges are wider and say on what.
+    let after = e.production_plan(&m, None, None, true).unwrap();
+    assert_eq!(after.crafts.iter().map(|c| (c.spell_id, c.crafts)).collect::<Vec<_>>(), before.crafts.iter().map(|c| (c.spell_id, c.crafts)).collect::<Vec<_>>());
+    assert!(width(&after) > width(&before), "{} {}", width(&after), width(&before));
+    let own = &after.outcome.as_ref().unwrap().own;
+    assert_eq!((own.level, own.unit.as_str()), (capital_core::outcome::OwnLevel::Tuned, "batches"));
+    assert_eq!(own.words(false), format!("tuned on {} of your batches", own.cases));
+    assert_eq!(own.words(true), format!("tarato su {} tuoi lotti", own.cases));
+    assert!(after.crafts.iter().all(|c| c.paper.is_some()), "the paper band kept for the record");
+    let today = e.today(&m, None, NOW).unwrap();
+    if today.lines.iter().any(|l| l.kind == "craft") && today.outcome.evidence.ranged() {
+        assert!(today.evidence_text.starts_with("tuned on "), "{}", today.evidence_text);
+    }
+    // The record says it, week by week.
+    let r = e.track_record(NOW).unwrap();
+    let line = r.tuning.iter().find(|l| l.param == "width").unwrap();
+    assert_eq!(line.state, "in_use");
+    assert!(line.text.starts_with("Tuned on your results: the width of the ranges"), "{}", line.text);
+    assert!(line.tuned_score < line.prior_score);
+    let weeks = e.db().track_weeks(0).unwrap();
+    assert!(weeks.iter().any(|w| w.1 == "craft") && weeks.iter().any(|w| w.1 == "guard:width"), "{weeks:?}");
+}
+
+#[test]
+fn a_batch_of_crafts_is_followed_to_its_auctions_and_closed_at_the_merchants_price() {
+    use capital_core::record::{AdviceForecast, AdviceRecord};
+    let e = engine_with(Arc::new(MockClient::new()));
+    let now = NOW;
+    let h = 3_600;
+    let c = "Player-1403-0A1B2C3D";
+    // The advice: 10 crafts of a recipe making Elixirs (item 3820),
+    // 10 units, 50s of materials.
+    let a = AdviceRecord {
+        id: 0,
+        made_at: now - 9 * 86_400,
+        market: "eu/normal/alliance".into(),
+        character_id: c.into(),
+        kind: "craft".into(),
+        item_id: 3_820,
+        spell_id: 7,
+        quantity: 10.0,
+        price: None,
+        duration: None,
+        gold: Some(5_000),
+        forecast: AdviceForecast { profit: Some(2_000), p10: Some(500), p50: Some(1_900), p90: Some(3_500), cost: Some(5_000), units: Some(10.0), ..Default::default() },
+        state: "open".into(),
+    };
+    let k = e.log_advice(a, None).unwrap();
+    // Crafted from the line; 6 posted and sold, 4 posted and expired, not
+    // posted again: closed after 48 quiet hours, 4 left at the merchant's.
+    let posts = [format!("\"601:3820:6:1000:{}:24:30:0:1000::f\"", now - 8 * 86_400), format!("\"602:3820:4:1100:{}:24:20:0:1000::f\"", now - 8 * 86_400 + h)];
+    let ends = [format!("\"601:3820:6:s:{}:m\"", now - 8 * 86_400 + 5 * h), format!("\"602:3820:4:e:{}:m\"", now - 7 * 86_400 + h)];
+    let text = format!(
+        r#"AzerothCapitalDB = {{
+    ["schema"] = 2,
+    ["characters"] = {{
+        ["{c}"] = {{
+            ["guid"] = "{c}", ["name"] = "Liraen", ["region"] = "eu", ["ruleset"] = "normal", ["faction"] = "Alliance", ["updated"] = {now},
+            ["posts"] = {{ {posts} }},
+            ["ends"] = {{ {ends} }},
+        }},
+    }},
+    ["produced"] = {{ {{ ["t"] = {crafted}, ["at"] = {crafted}, ["c"] = "{c}", ["s"] = 7, ["n"] = 10, ["k"] = {k} }} }},
+}}"#,
+        posts = posts.join(", "),
+        ends = ends.join(", "),
+        crafted = now - 8 * 86_400 - h,
+    );
+    e.import_saved_variables(&text, now).unwrap();
+    let o = e.db().advice_outcomes(0).unwrap().into_iter().find(|o| o.advice_id == k).expect("an outcome");
+    let state = e.db().advice_records(0).unwrap().into_iter().find(|a| a.id == k).unwrap().state;
+    assert_eq!((state.as_str(), o.done), ("closed", 10.0), "{o:?}");
+    assert_eq!((o.posted, o.sold, o.expired, o.left_units), (10, 6, 4, 4));
+    // 6 sold at 10s less the 5 % cut, the 20c deposit lost, 4 left at the
+    // merchant's price (none known here), 50s of materials.
+    assert_eq!(o.realised, Some(5_700 - 20 - 5_000));
+    // An advice crafted but never posted is followed, open: neither a
+    // success nor a failure.
+    let open = AdviceRecord { made_at: now - 3 * 86_400, item_id: 3_821, spell_id: 8, ..e.db().advice_records(0).unwrap()[0].clone() };
+    let k2 = e.log_advice(open, None).unwrap();
+    let text2 = text.replace(&format!("[\"k\"] = {k}"), &format!("[\"k\"] = {k2}")).replace("[\"s\"] = 7", "[\"s\"] = 8");
+    e.import_saved_variables(&text2, now).unwrap();
+    let state2 = e.db().advice_records(0).unwrap().into_iter().find(|a| a.id == k2).unwrap().state;
+    assert_eq!(state2, "followed");
+    let t = e.track_record(now).unwrap();
+    assert_eq!((t.batches, t.batches_open), (1, 1));
+    assert_eq!(t.open_text.as_deref(), Some("1 batch is still on sale: not counted."));
+}
+
+#[test]
+fn the_hours_a_player_lists_at_are_his_regions_until_a_week_is_measured() {
+    use capital_core::record::PlayDay;
+    let e = engine_with(Arc::new(MockClient::new()));
+    assert_eq!(e.list_hours(NOW).unwrap(), (vec![20], false), "a European evening");
+    let mut s = e.settings().unwrap();
+    s.region = capital_core::market::Region::Us;
+    e.save_settings(&s).unwrap();
+    assert_eq!(e.list_hours(NOW).unwrap(), (vec![2], false), "an American evening");
+    // A week at the house from 17 to 19 UTC.
+    let days: Vec<PlayDay> = (0..7).map(|d| PlayDay { character_id: "c".into(), day: NOW / 86_400 - d, seconds: 3_600, auction: 600, hours: (1 << 17) | (1 << 18) | (1 << 19), ..Default::default() }).collect();
+    e.db().upsert_play_time(&days).unwrap();
+    assert_eq!(e.list_hours(NOW).unwrap(), (vec![17], true));
+    assert_eq!(e.list_hours_text(NOW).unwrap().2, "You list at 17:00 UTC, measured on your days at the auction house.");
+}
+
+#[test]
+fn the_apps_plan_against_a_naive_one_on_paper() {
+    let (e, m) = demo();
+    let r = e.measure_paper(&m, NOW).unwrap();
+    assert_eq!(r.lines.len(), 3);
+    let l = r.lines.iter().find(|l| l.reading == "asked_within_sales").unwrap();
+    assert!(l.app_better <= l.days);
+    if l.days as usize >= crate::paper::PAPER_MIN_DAYS {
+        // One verdict when the two ways of counting agree; both and no
+        // verdict when they do not.
+        let all = r.lines.iter().find(|l| l.reading == "asked").unwrap();
+        if (2 * all.app_better < all.days) != (2 * l.app_better < l.days) {
+            assert!(r.text.starts_with("On paper, on your market's prices of the last 30 days, the comparison with a naive plan rests on how many units the market really buys"), "{}", r.text);
+        } else {
+            assert!(r.text.starts_with("On your market's prices of the last 30 days, the app's plan would have made more than the naive plan on "), "{}", r.text);
+        }
+        assert!(r.text.contains("It is a sum on asked prices, not on sales."));
+    } else {
+        assert!(r.text.is_empty());
+    }
+    assert_eq!(e.paper_record().unwrap().map(|p| p.lines.len()), Some(3), "kept");
+    assert!(e.track_record(NOW).unwrap().paper.is_some());
 }

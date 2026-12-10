@@ -410,6 +410,75 @@ pub struct GoldGoal {
     /// of the pace.
     #[serde(default)]
     pub one_off_spending: Copper,
+    /// What the goal shows: `odds` (the chance, from the account's own
+    /// days), `not_measurable` (fewer than three days of the gold record:
+    /// no number), `reached`, `past` (the deadline has passed),
+    /// `pace_only` (the odds did not pass their gate: the pace above).
+    #[serde(default)]
+    pub odds: String,
+    /// The chance of reaching the goal by the deadline in tenths, "if you
+    /// make no extraordinary purchase", and its word (`almost_sure`,
+    /// `likely`, `in_the_balance`, `hard`, `very_hard`).
+    #[serde(default)]
+    pub reach_tenths: Option<u8>,
+    #[serde(default)]
+    pub reach_word: Option<String>,
+    /// When the goal is reached: P10, median, P90 of the simulated paths
+    /// (`None`: later than the days followed).
+    #[serde(default)]
+    pub eta_p10: Option<Timestamp>,
+    #[serde(default)]
+    pub eta_p50: Option<Timestamp>,
+    #[serde(default)]
+    pub eta_p90: Option<Timestamp>,
+    /// Today's plan beside what the goal needs a day: its band and mean.
+    #[serde(default)]
+    pub plan_p10: Option<Copper>,
+    #[serde(default)]
+    pub plan_p50: Option<Copper>,
+    #[serde(default)]
+    pub plan_p90: Option<Copper>,
+    #[serde(default)]
+    pub plan_mean: Option<Copper>,
+    /// What moves the odds most (`one_more_day`, `long_time`,
+    /// `no_reserve`, `three_more_days`) and the odds it gives; none when
+    /// nothing moves them by a tenth.
+    #[serde(default)]
+    pub lever: Option<String>,
+    #[serde(default)]
+    pub lever_tenths: Option<u8>,
+    /// The texts, in the app's language: "7 in 10 · likely"; "You reach
+    /// 1,000g by 24 December in about 7 cases in 10, if you make no
+    /// extraordinary purchase."; "You need 31g a day; today's plan is
+    /// worth about 38 (21 to 52)."; "What counts most: playing one more
+    /// day a week (8 in 10)."; and the notes (no trend yet, few days
+    /// played, the one-off spending left out).
+    #[serde(default)]
+    pub headline: String,
+    #[serde(default)]
+    pub sentence: String,
+    #[serde(default)]
+    pub need_text: String,
+    #[serde(default)]
+    pub lever_text: Option<String>,
+    #[serde(default)]
+    pub notes: Vec<String>,
+    /// Whether the plan's value has ten days saved (its trend measured)
+    /// and whether the trend entered the odds.
+    #[serde(default)]
+    pub trend_measured: bool,
+    #[serde(default)]
+    pub trend_used: bool,
+    /// Days of the gold record the odds rest on, and days played among
+    /// them.
+    #[serde(default)]
+    pub history_days: u32,
+    #[serde(default)]
+    pub played_days: u32,
+    /// The one-off spending the odds left out (an outflow that is no
+    /// auction trade, beyond three times the typical day).
+    #[serde(default)]
+    pub goal_one_off: Copper,
 }
 
 /// Days of gold history the pace is measured over.
@@ -446,7 +515,10 @@ fn gold_pace(points: &[(Timestamp, Copper)], now: Timestamp) -> Option<(Copper, 
 }
 
 impl Engine {
-    pub fn gold_goal(&self, goal: Copper, deadline: Timestamp, now: Timestamp) -> Result<GoldGoal> {
+    /// A goal against the pace of the account's gold alone: what is left,
+    /// what a day it takes, the median pace of the last week and the dates
+    /// it gives.
+    pub fn gold_pace_goal(&self, goal: Copper, deadline: Timestamp, now: Timestamp) -> Result<GoldGoal> {
         let points = self.gold_history(now - GOAL_PACE_DAYS * 86_400, now, 200)?;
         let current = points.last().map(|p| p.1).unwrap_or(0);
         let remaining = (goal - current).max(0);
@@ -479,7 +551,38 @@ impl Engine {
             eta_early: eta_at(pace_high),
             eta_late: eta_at(pace_low),
             one_off_spending: pace.map(|p| p.2).unwrap_or(0),
+            odds: String::new(),
+            reach_tenths: None,
+            reach_word: None,
+            eta_p10: None,
+            eta_p50: None,
+            eta_p90: None,
+            plan_p10: None,
+            plan_p50: None,
+            plan_p90: None,
+            plan_mean: None,
+            lever: None,
+            lever_tenths: None,
+            headline: String::new(),
+            sentence: String::new(),
+            need_text: String::new(),
+            lever_text: None,
+            notes: Vec::new(),
+            trend_measured: false,
+            trend_used: false,
+            history_days: 0,
+            played_days: 0,
+            goal_one_off: 0,
         })
+    }
+
+    /// [`Engine::gold_pace_goal`] with the odds of reaching it
+    /// ([`crate::goal`]). Old app builds keep the goal themselves and call
+    /// this; new ones keep it in the settings ([`Engine::goal`]).
+    pub fn gold_goal(&self, goal: Copper, deadline: Timestamp, now: Timestamp) -> Result<GoldGoal> {
+        let mut g = self.gold_pace_goal(goal, deadline, now)?;
+        self.fill_goal_odds(&mut g, now)?;
+        Ok(g)
     }
 }
 

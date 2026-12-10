@@ -78,12 +78,19 @@ pub struct AppSettings {
     /// has measured a week of play.
     pub sessions_per_day: u32,
     /// How much today's plan weighs its worst cases: `auto` (the app
-    /// decides: until the gold goal lives in the engine, the mean),
+    /// decides: the mean, while the profiles have not passed their test),
     /// `prudent`, `balanced` or `bold`.
     pub risk_profile: String,
     /// How much time today's plan may take once the addon has measured the
     /// sessions: `short`, `usual` or `long`.
     pub time_choice: String,
+    /// The player's gold goal (copper) and its deadline (Unix time: the
+    /// end of the chosen day); `None` for no goal. Also set by
+    /// `set_goal`.
+    #[serde(default)]
+    pub goal_gold: Option<i64>,
+    #[serde(default)]
+    pub goal_deadline: Option<i64>,
 }
 
 /// What an action, or a plan, is expected to bring: the median and the
@@ -105,11 +112,36 @@ pub struct OutcomeInfo {
     pub evidence: String,
     /// Cases the band rests on.
     pub cases: u32,
+    /// The player's own results behind the band (`evidence` keeps its
+    /// meaning): `""` none yet, `tuned` ("tuned on 43 of your batches":
+    /// `own_cases` of `own_unit`, `batches`, `sales` or `auctions`),
+    /// `checked` ("checked: 24 of 30 inside the range": `own_inside` of
+    /// `own_cases`).
+    #[serde(default)]
+    pub own_level: String,
+    #[serde(default)]
+    pub own_cases: u32,
+    #[serde(default)]
+    pub own_inside: u32,
+    #[serde(default)]
+    pub own_unit: String,
 }
 
 impl From<&capital_core::outcome::Outcome> for OutcomeInfo {
     fn from(o: &capital_core::outcome::Outcome) -> Self {
-        OutcomeInfo { p10: o.p10, p50: o.p50, p90: o.p90, mean: o.mean, loss_tenths: o.loss_tenths(), evidence: o.evidence.as_str().into(), cases: o.cases }
+        OutcomeInfo {
+            p10: o.p10,
+            p50: o.p50,
+            p90: o.p90,
+            mean: o.mean,
+            loss_tenths: o.loss_tenths(),
+            evidence: o.evidence.as_str().into(),
+            cases: o.cases,
+            own_level: o.own.level.as_str().into(),
+            own_cases: o.own.cases,
+            own_inside: o.own.inside,
+            own_unit: o.own.unit.clone(),
+        }
     }
 }
 
@@ -272,6 +304,162 @@ pub struct TrackRecordInfo {
     /// Brier score of the chance of selling out, and its cases.
     pub sell_brier: Option<f64>,
     pub sell_cases: u32,
+    /// The same score split: reliability (lower is better), resolution
+    /// (higher is better), uncertainty; and the table of five classes.
+    #[serde(default)]
+    pub sell_reliability: Option<f64>,
+    #[serde(default)]
+    pub sell_resolution: Option<f64>,
+    #[serde(default)]
+    pub sell_uncertainty: Option<f64>,
+    #[serde(default)]
+    pub sell_table: Vec<ReliabilityRowInfo>,
+    /// Closed batches of crafts with the range given: inside, below,
+    /// above; what is normal for that many; the count at or under which
+    /// the ranges are too narrow, and whether it went off.
+    #[serde(default)]
+    pub batches: u32,
+    #[serde(default)]
+    pub batches_inside: u32,
+    #[serde(default)]
+    pub batches_below: u32,
+    #[serde(default)]
+    pub batches_above: u32,
+    #[serde(default)]
+    pub batches_normal_low: u32,
+    #[serde(default)]
+    pub batches_normal_high: u32,
+    #[serde(default)]
+    pub alarm_at: Option<u32>,
+    #[serde(default)]
+    pub narrow_alarm: bool,
+    /// `few`, `counts` or `sentences` for the batches; batches still on
+    /// sale (not counted).
+    #[serde(default)]
+    pub batches_level: String,
+    #[serde(default)]
+    pub batches_open: u32,
+    /// Profit realised over expected with its 90 % interval; "in line"
+    /// when the interval holds 1.
+    #[serde(default)]
+    pub profit_ratio: Option<f64>,
+    #[serde(default)]
+    pub profit_low: Option<f64>,
+    #[serde(default)]
+    pub profit_high: Option<f64>,
+    #[serde(default)]
+    pub profit_cases: u32,
+    #[serde(default)]
+    pub profit_in_line: Option<bool>,
+    /// The tuning on the player's results, step by step.
+    #[serde(default)]
+    pub tuning: Vec<TuningLineInfo>,
+    /// The record in sentences (app's language), by the rules of what it
+    /// may say; the one line for Today; the batches still open.
+    #[serde(default)]
+    pub sentences: Vec<String>,
+    #[serde(default)]
+    pub today_line: String,
+    #[serde(default)]
+    pub open_text: Option<String>,
+    /// The app's plan against a naive plan on paper, once measured.
+    #[serde(default)]
+    pub paper: Option<PaperRecordInfo>,
+}
+
+/// One class of the reliability table of the chance of selling.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct ReliabilityRowInfo {
+    pub low: f64,
+    pub high: f64,
+    pub cases: u32,
+    /// Mean chance said, and how often it came true.
+    pub said: f64,
+    pub came: f64,
+}
+
+/// One step of the tuning on the player's own results.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct TuningLineInfo {
+    /// `psi` (the price you are paid), `width` (of the ranges), `sell`
+    /// (the chance of selling), `minutes` (per action).
+    pub param: String,
+    /// `in_use`, `few`, `unproven`, `reverted`; `measured` for minutes.
+    pub state: String,
+    pub value: f64,
+    pub prior: f64,
+    pub cases: u32,
+    pub from: u32,
+    /// Mean losses of the starting estimate and of the tuning on the
+    /// results scored by both (lower is better), and how many.
+    pub prior_score: f64,
+    pub tuned_score: f64,
+    pub scored: u32,
+    /// In the app's language.
+    pub text: String,
+}
+
+/// The app's plan against a naive one on paper (the last 30 days of the
+/// market's prices).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct PaperRecordInfo {
+    pub at: i64,
+    pub market: String,
+    pub budget: i64,
+    pub first_day: Option<i64>,
+    pub last_day: Option<i64>,
+    pub lines: Vec<PaperLineInfo>,
+    /// "On your market's prices of the last 30 days, ..." (empty under
+    /// ten days).
+    pub text: String,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct PaperLineInfo {
+    /// `market`, `asked`, `asked_within_sales` (the sentence's).
+    pub reading: String,
+    pub days: u32,
+    pub app_better: u32,
+    pub app_mean: f64,
+    pub naive_mean: f64,
+    pub diff: f64,
+    pub diff_low: f64,
+    pub diff_high: f64,
+}
+
+impl From<engine::paper::PaperRecord> for PaperRecordInfo {
+    fn from(p: engine::paper::PaperRecord) -> Self {
+        PaperRecordInfo {
+            at: p.at,
+            market: p.market,
+            budget: p.budget,
+            first_day: p.first_day,
+            last_day: p.last_day,
+            lines: p
+                .lines
+                .into_iter()
+                .map(|l| PaperLineInfo { reading: l.reading, days: l.days, app_better: l.app_better, app_mean: l.app_mean, naive_mean: l.naive_mean, diff: l.diff, diff_low: l.diff_low, diff_high: l.diff_high })
+                .collect(),
+            text: p.text,
+        }
+    }
+}
+
+impl From<engine::tuning::TuningLine> for TuningLineInfo {
+    fn from(l: engine::tuning::TuningLine) -> Self {
+        TuningLineInfo {
+            param: l.param,
+            state: l.state,
+            value: l.value,
+            prior: l.prior,
+            cases: l.cases,
+            from: l.from,
+            prior_score: l.prior_score,
+            tuned_score: l.tuned_score,
+            scored: l.scored,
+            text: l.text,
+        }
+    }
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
@@ -312,6 +500,30 @@ impl From<engine::TrackRecord> for TrackRecordInfo {
             price_cases: r.price_cases,
             sell_brier: r.sell_brier,
             sell_cases: r.sell_cases,
+            sell_reliability: r.sell_reliability,
+            sell_resolution: r.sell_resolution,
+            sell_uncertainty: r.sell_uncertainty,
+            sell_table: r.sell_table.into_iter().map(|t| ReliabilityRowInfo { low: t.low, high: t.high, cases: t.cases, said: t.said, came: t.came }).collect(),
+            batches: r.batches,
+            batches_inside: r.batches_inside,
+            batches_below: r.batches_below,
+            batches_above: r.batches_above,
+            batches_normal_low: r.batches_normal_low,
+            batches_normal_high: r.batches_normal_high,
+            alarm_at: r.alarm_at,
+            narrow_alarm: r.narrow_alarm,
+            batches_level: r.batches_level,
+            batches_open: r.batches_open,
+            profit_ratio: r.profit_ratio,
+            profit_low: r.profit_low,
+            profit_high: r.profit_high,
+            profit_cases: r.profit_cases,
+            profit_in_line: r.profit_in_line,
+            tuning: r.tuning.into_iter().map(TuningLineInfo::from).collect(),
+            sentences: r.sentences,
+            today_line: r.today_line,
+            open_text: r.open_text,
+            paper: r.paper.map(PaperRecordInfo::from),
         }
     }
 }
@@ -2786,6 +2998,113 @@ pub struct GoldGoalInfo {
     /// Gold of the days far below the usual one, left out of the pace
     /// (one-off spending: a mount, a recipe).
     pub one_off_spending: i64,
+    /// What the goal shows: `odds` (the chance from the account's own
+    /// days), `not_measurable` (fewer than three days of the gold record:
+    /// no number), `reached`, `past` (deadline passed), `pace_only` (the
+    /// odds did not pass their gate).
+    #[serde(default)]
+    pub odds: String,
+    /// The chance of reaching it by the deadline in tenths ("if you make
+    /// no extraordinary purchase") and its word: `almost_sure`, `likely`,
+    /// `in_the_balance`, `hard`, `very_hard`.
+    #[serde(default)]
+    pub reach_tenths: Option<u8>,
+    #[serde(default)]
+    pub reach_word: Option<String>,
+    /// When it is reached: P10, median, P90 (`None`: later than the days
+    /// followed).
+    #[serde(default)]
+    pub eta_p10: Option<i64>,
+    #[serde(default)]
+    pub eta_p50: Option<i64>,
+    #[serde(default)]
+    pub eta_p90: Option<i64>,
+    /// Today's plan beside what the goal needs a day: band and mean.
+    #[serde(default)]
+    pub plan_p10: Option<i64>,
+    #[serde(default)]
+    pub plan_p50: Option<i64>,
+    #[serde(default)]
+    pub plan_p90: Option<i64>,
+    #[serde(default)]
+    pub plan_mean: Option<i64>,
+    /// What moves the odds most (`one_more_day`, `long_time`,
+    /// `no_reserve`, `three_more_days`) and the tenths it gives.
+    #[serde(default)]
+    pub lever: Option<String>,
+    #[serde(default)]
+    pub lever_tenths: Option<u8>,
+    /// The texts in the app's language: head ("7 in 10 · likely"), the
+    /// sentence, what it needs a day against today's plan, the lever, the
+    /// notes.
+    #[serde(default)]
+    pub headline: String,
+    #[serde(default)]
+    pub sentence: String,
+    #[serde(default)]
+    pub need_text: String,
+    #[serde(default)]
+    pub lever_text: Option<String>,
+    #[serde(default)]
+    pub notes: Vec<String>,
+    /// The plan's value measured ten days (its trend) and whether the
+    /// trend entered the odds; days of record and days played.
+    #[serde(default)]
+    pub trend_measured: bool,
+    #[serde(default)]
+    pub trend_used: bool,
+    #[serde(default)]
+    pub history_days: u32,
+    #[serde(default)]
+    pub played_days: u32,
+    /// The one-off spending the odds left out.
+    #[serde(default)]
+    pub goal_one_off: i64,
+}
+
+/// The hours (UTC) the player lists at, which the length of an auction is
+/// worked out on: measured on a week of his days at the auction house, or
+/// his region's evening (and lunch, morning) until then.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct ListHoursInfo {
+    pub hours: Vec<u32>,
+    pub measured: bool,
+    /// In the app's language.
+    pub text: String,
+}
+
+/// A day the odds of a goal were said, and what came of it.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct GoalLogInfo {
+    pub day: i64,
+    pub goal: i64,
+    pub deadline: i64,
+    pub gold: i64,
+    pub tenths: Option<u8>,
+    pub needed_per_day: Option<i64>,
+    pub plan: Option<i64>,
+    /// At the deadline: reached or not, the gold then.
+    pub reached: Option<bool>,
+    pub final_gold: Option<i64>,
+    /// "On 12 December the app said 7 in 10." (app's language).
+    pub text: String,
+}
+
+impl From<engine::goal::GoalLogEntry> for GoalLogInfo {
+    fn from(g: engine::goal::GoalLogEntry) -> Self {
+        GoalLogInfo {
+            day: g.day,
+            goal: g.goal,
+            deadline: g.deadline,
+            gold: g.gold,
+            tenths: g.tenths,
+            needed_per_day: g.needed_per_day,
+            plan: g.plan,
+            reached: g.reached,
+            final_gold: g.final_gold,
+            text: g.text,
+        }
+    }
 }
 
 impl From<engine::terminal::GoldGoal> for GoldGoalInfo {
@@ -2805,6 +3124,28 @@ impl From<engine::terminal::GoldGoal> for GoldGoalInfo {
             eta_early: g.eta_early,
             eta_late: g.eta_late,
             one_off_spending: g.one_off_spending,
+            odds: g.odds,
+            reach_tenths: g.reach_tenths,
+            reach_word: g.reach_word,
+            eta_p10: g.eta_p10,
+            eta_p50: g.eta_p50,
+            eta_p90: g.eta_p90,
+            plan_p10: g.plan_p10,
+            plan_p50: g.plan_p50,
+            plan_p90: g.plan_p90,
+            plan_mean: g.plan_mean,
+            lever: g.lever,
+            lever_tenths: g.lever_tenths,
+            headline: g.headline,
+            sentence: g.sentence,
+            need_text: g.need_text,
+            lever_text: g.lever_text,
+            notes: g.notes,
+            trend_measured: g.trend_measured,
+            trend_used: g.trend_used,
+            history_days: g.history_days,
+            played_days: g.played_days,
+            goal_one_off: g.goal_one_off,
         }
     }
 }

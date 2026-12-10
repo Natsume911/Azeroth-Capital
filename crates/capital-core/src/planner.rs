@@ -209,6 +209,10 @@ pub struct PlannedCraft {
     /// of the day sums.
     #[serde(skip)]
     pub sample: Vec<f64>,
+    /// The batch's range from the house's tables alone, when the player's
+    /// own results tuned the one above (what the tuning is scored against).
+    #[serde(default)]
+    pub paper: Option<Outcome>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -649,6 +653,7 @@ fn plan_once(
                 share_cap: c.share_cap,
                 next_sells: c.next_sells,
                 sample,
+                paper: None,
             }
         })
         .collect();

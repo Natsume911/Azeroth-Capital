@@ -126,6 +126,22 @@ pub struct AdviceForecast {
     /// `within_day`, `two_or_three`, `slow`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speed: Option<String>,
+    /// The median of the profit's range; the gold the action spends (a
+    /// batch's materials) and the units it makes: what its realised profit
+    /// is measured against.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50: Option<Copper>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<Copper>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub units: Option<f64>,
+    /// The chance of selling before the player's own results tuned it, and
+    /// the band the house's tables gave before they did (P10, P50, P90):
+    /// what the tuning is scored against.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p_prior: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper: Option<(Copper, Copper, Copper)>,
 }
 
 /// An advice given to the player: one per day, character, kind and item or
@@ -169,6 +185,16 @@ pub struct AdviceOutcome {
     pub first_sold_out: Option<bool>,
     pub hours_to_sell: Option<f64>,
     pub closed_at: Option<Timestamp>,
+    /// Once closed: the profit realised (what sold, net of the cut, less
+    /// the deposits lost and the gold spent, with what is left counted at
+    /// the merchant's price), when the advice said what it would spend;
+    /// the units left and what the merchant pays for them.
+    #[serde(default)]
+    pub realised: Option<Copper>,
+    #[serde(default)]
+    pub left_units: u64,
+    #[serde(default)]
+    pub left_value: Copper,
 }
 
 /// A day of play of one character, as the addon measured it.

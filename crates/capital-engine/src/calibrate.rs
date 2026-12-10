@@ -150,6 +150,10 @@ impl Engine {
             return Ok(false);
         }
         self.calibrate(market, now)?;
+        // The app's plan against the naive one on paper, on the same days;
+        // the tuning on the player's results, its window moved on a day.
+        let _ = self.measure_paper(market, now);
+        let _ = self.recalibrate(now);
         Ok(true)
     }
 

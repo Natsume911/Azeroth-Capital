@@ -50,6 +50,25 @@ for i, c in ipairs(Parity.duration) do
 end
 check(#Parity.duration >= 8, "duration cases")
 
+local function same(a, b)
+	if a == nil or b == nil then return a == b end
+	if #a ~= #b then return false end
+	for k = 1, #a do if a[k] ~= b[k] then return false end end
+	return true
+end
+local function show(t) return t and ("{" .. table.concat(t, ",") .. "}") or "nil" end
+for i, c in ipairs(Parity.hours) do
+	if c.regional then
+		local got = G.RegionalHours(c.region, c.n)
+		check(same(got, c.regional), string.format("hours %d: regional %s, not %s", i, show(got), show(c.regional)))
+	end
+	if c.days then
+		local got = G.MeasuredHours(c.days, c.n)
+		check(same(got, c.hours), string.format("hours %d: measured %s, not %s", i, show(got), show(c.hours)))
+	end
+end
+check(#Parity.hours >= 8, "hours cases")
+
 for i, c in ipairs(Parity.headline) do
 	for _, lang in ipairs({ "it", "en" }) do
 		local got = ns.Terminal.Headline(c, lang)

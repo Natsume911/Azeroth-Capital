@@ -67,6 +67,67 @@ pub struct TrackRecord {
     /// lots that ended (0 is perfect).
     pub sell_brier: Option<f64>,
     pub sell_cases: u32,
+    /// The same split into reliability (lower is better), resolution
+    /// (higher is better) and uncertainty, with the table of five classes.
+    #[serde(default)]
+    pub sell_reliability: Option<f64>,
+    #[serde(default)]
+    pub sell_resolution: Option<f64>,
+    #[serde(default)]
+    pub sell_uncertainty: Option<f64>,
+    #[serde(default)]
+    pub sell_table: Vec<capital_core::track::ReliabilityRow>,
+    /// Closed batches of crafts with the range the app gave, how many
+    /// ended inside, below and above it, what is normal for that many, and
+    /// the count at or under which the ranges are too narrow.
+    #[serde(default)]
+    pub batches: u32,
+    #[serde(default)]
+    pub batches_inside: u32,
+    #[serde(default)]
+    pub batches_below: u32,
+    #[serde(default)]
+    pub batches_above: u32,
+    #[serde(default)]
+    pub batches_normal_low: u32,
+    #[serde(default)]
+    pub batches_normal_high: u32,
+    #[serde(default)]
+    pub alarm_at: Option<u32>,
+    #[serde(default)]
+    pub narrow_alarm: bool,
+    /// How much the record may say of the batches (`few`, `counts`,
+    /// `sentences`), and batches still on sale (not counted).
+    #[serde(default)]
+    pub batches_level: String,
+    #[serde(default)]
+    pub batches_open: u32,
+    /// Profit realised over expected over the closed batches, with its 90
+    /// % interval; "in line" when the interval holds 1.
+    #[serde(default)]
+    pub profit_ratio: Option<f64>,
+    #[serde(default)]
+    pub profit_low: Option<f64>,
+    #[serde(default)]
+    pub profit_high: Option<f64>,
+    #[serde(default)]
+    pub profit_cases: u32,
+    #[serde(default)]
+    pub profit_in_line: Option<bool>,
+    /// The tuning on the player's results, step by step.
+    #[serde(default)]
+    pub tuning: Vec<crate::tuning::TuningLine>,
+    /// The record in sentences, by the rules of how much it may say, in the
+    /// app's language; the one line for Today; the open lots.
+    #[serde(default)]
+    pub sentences: Vec<String>,
+    #[serde(default)]
+    pub today_line: String,
+    #[serde(default)]
+    pub open_text: Option<String>,
+    /// The app's plan against a naive one on paper, when measured.
+    #[serde(default)]
+    pub paper: Option<crate::paper::PaperRecord>,
 }
 
 impl Engine {
@@ -144,10 +205,41 @@ impl Engine {
                 by_advice.entry(k).or_default().push(a);
             }
         }
+        // What the merchant pays for what is left, by item.
+        let mut vendor: HashMap<ItemId, Copper> = HashMap::new();
+        for a in advice.iter().filter(|a| a.item_id > 0) {
+            if let std::collections::hash_map::Entry::Vacant(e) = vendor.entry(a.item_id) {
+                e.insert(db.item(a.item_id)?.and_then(|i| i.vendor_sell).unwrap_or(0).max(0));
+            }
+        }
+        // The auctions of a batch of crafts: the product's, posted by the
+        // same character from the craft on, first come first claimed.
+        let mut claimed: std::collections::HashSet<&str> = std::collections::HashSet::new();
         for a in &advice {
-            let list = by_advice.remove(&a.id).unwrap_or_default();
             let mut o = AdviceOutcome { advice_id: a.id, ..Default::default() };
             o.done = done.get(&a.id).copied().unwrap_or(0.0).max(known.get(&a.id).map_or(0.0, |k| k.done));
+            let batch = a.kind == "craft" && a.item_id > 0;
+            // Units the advice is about: a batch's units for the crafts done.
+            let share = if a.quantity > 0.0 { (o.done / a.quantity).clamp(0.0, 2.0) } else { 0.0 };
+            let units_due = if batch { (a.forecast.units.unwrap_or(a.quantity) * share).round() as u64 } else { a.quantity.round().max(0.0) as u64 };
+            let list: Vec<&OwnAuctionRecord> = if batch {
+                let mut mine = Vec::new();
+                let mut covered = 0u64;
+                if o.done > 0.0 {
+                    for x in auctions.iter().filter(|x| x.character_id == a.character_id && x.item_id == a.item_id && x.posted_at >= a.made_at && x.posted_at - a.made_at <= CLOSE_AFTER) {
+                        if covered >= units_due.max(1) {
+                            break;
+                        }
+                        if claimed.insert(x.id.as_str()) {
+                            covered += x.quantity;
+                            mine.push(x);
+                        }
+                    }
+                }
+                mine
+            } else {
+                by_advice.remove(&a.id).unwrap_or_default()
+            };
             for x in &list {
                 o.posted += x.quantity;
                 o.sold += x.sold;
@@ -171,11 +263,22 @@ impl Engine {
             let last_end = list.iter().filter_map(|x| x.ended_at).max();
             let open_left = list.iter().any(|x| !x.closed());
             let last_post = list.iter().map(|x| x.posted_at).max();
-            let all_sold = o.posted > 0 && o.sold >= a.quantity.round().max(1.0) as u64;
+            let target = if batch { units_due.max(1) } else { a.quantity.round().max(1.0) as u64 };
+            let all_sold = o.posted > 0 && o.sold >= target;
             let quiet = !open_left && last_end.is_some_and(|e| now - e >= CLOSE_QUIET) && last_post.is_some_and(|p| now - p >= CLOSE_QUIET);
             let aged = first.is_some_and(|f| now - f.posted_at >= CLOSE_AFTER);
             let state = if !list.is_empty() && (all_sold || quiet || aged) {
                 o.closed_at = Some(last_end.unwrap_or(now));
+                // What is left counts at the merchant's price, the only
+                // certain one; the profit when the advice said its cost.
+                let units = if batch { units_due } else { target };
+                o.left_units = units.saturating_sub(o.sold);
+                o.left_value = vendor.get(&a.item_id).copied().unwrap_or(0).saturating_mul(o.left_units as i64);
+                if let Some(cost) = a.forecast.cost {
+                    let cut = a.market.parse::<capital_core::market::MarketKey>().map(|m| capital_core::fees::FeeSchedule::for_house(m.house)).unwrap_or_else(|_| capital_core::fees::FeeSchedule::FACTION);
+                    let net: Copper = list.iter().map(|x| cut.net_of_cut(x.unit_price.saturating_mul(x.sold as i64))).sum();
+                    o.realised = Some(net - o.deposits_lost + o.left_value - (cost as f64 * share).round() as Copper);
+                }
                 "closed"
             } else if !list.is_empty() || o.done > 0.0 {
                 "followed"
@@ -193,6 +296,8 @@ impl Engine {
 
     /// The record of the player's own results over the last 30 days.
     pub fn track_record(&self, now: Timestamp) -> Result<TrackRecord> {
+        let settings = self.settings()?;
+        let t = |a: &str, b: &str| crate::analysis::tr(&settings, a, b);
         let from = now - TRACK_DAYS * DAY;
         let db = self.db();
         let auctions = db.own_auction_records(from)?;
@@ -222,6 +327,122 @@ impl Engine {
         }
         ratios.sort_by(|a, b| a.total_cmp(b));
         let (normal_low, normal_high) = normal_band(said, 0.8);
+        let parts = capital_core::track::brier_parts(&sell_cases);
+        // The batches of crafts: the range they were given against what
+        // they realised.
+        let cases = self.own_cases(now)?;
+        let batches: Vec<&capital_core::calibration::own::BandCase> = cases.said.iter().filter(|c| c.at >= from).collect();
+        let n = batches.len() as u32;
+        let inside = batches.iter().filter(|c| c.stretch() <= 1.0).count() as u32;
+        let below = batches.iter().filter(|c| c.stretch() > 1.0 && c.realised < c.p50).count() as u32;
+        let (b_lo, b_hi) = capital_core::track::normal_range(n);
+        let alarm_at = capital_core::track::narrow_alarm_at(n);
+        let narrow = n >= 30 && alarm_at.is_some_and(|k| inside <= k);
+        let level = RecordLevel::of(n);
+        let profits: Vec<(f64, f64)> = cases.profits.iter().filter(|p| p.0 >= from).map(|p| (p.1, p.2)).collect();
+        let ratio = capital_core::track::ratio_interval(&profits, 2_000);
+        let batches_open = advice.iter().filter(|a| a.kind == "craft" && a.state == "followed").count() as u32;
+        let tuning = self.tuning_lines(now)?;
+        let width_in_use = tuning.iter().any(|l| l.param == "width" && l.state == "in_use");
+        let paper = self.paper_record()?;
+
+        let mut sentences = Vec::new();
+        // Under ten results in all, only how many there are.
+        let results = closed.max(n);
+        if results < 10 {
+            sentences.push(t(&format!("Ancora pochi risultati: {results}."), &format!("Still few results: {results}.")));
+        }
+        match level {
+            _ if results < 10 => {}
+            RecordLevel::Few if n == 0 => {}
+            RecordLevel::Few => sentences.push(t(&format!("Ancora pochi lotti chiusi: {n}."), &format!("Still few closed batches: {n}."))),
+            RecordLevel::Counts => sentences.push(t(
+                &format!("Lotti chiusi: {n}; dentro la fascia che ti avevamo dato: {inside}."),
+                &format!("Closed batches: {n}; inside the range we gave: {inside}."),
+            )),
+            RecordLevel::Sentences => {
+                sentences.push(t(
+                    &format!("Degli ultimi {n} lotti chiusi, {inside} sono finiti dentro la fascia che ti avevamo dato (tra {b_lo} e {b_hi} è normale)."),
+                    &format!("Of your last {n} closed batches, {inside} ended inside the range we gave ({b_lo} to {b_hi} is normal)."),
+                ));
+                if narrow {
+                    sentences.push(if width_in_use {
+                        t(
+                            &format!("Le nostre fasce erano strette: solo {inside} su {n} dentro. Le allarghiamo sui tuoi risultati."),
+                            &format!("Our ranges were too narrow: only {inside} of {n} inside. We widen them on your results."),
+                        )
+                    } else {
+                        t(
+                            &format!("Le nostre fasce sono strette: solo {inside} su {n} dentro. Si allargano quando la taratura sui tuoi risultati fa meglio di quella di partenza."),
+                            &format!("Our ranges are too narrow: only {inside} of {n} inside. They widen once the tuning on your results does better than the starting one."),
+                        )
+                    });
+                }
+            }
+        }
+        if results < 10 {
+            // Nothing more to say yet.
+        } else if ratios.len() >= 30 {
+            let m = ratios[ratios.len() / 2] * 100.0;
+            sentences.push(t(&format!("Hai incassato in mediana il {m:.0}% del prezzo che avevamo previsto."), &format!("You were paid, at the median, {m:.0}% of the price we expected.")));
+        } else if ratios.len() >= 10 {
+            sentences.push(t(&format!("Vendite su un nostro consiglio: {}.", ratios.len()), &format!("Sales on our advice: {}.", ratios.len())));
+        }
+        if let Some(r) = ratio.filter(|r| r.cases >= 30 && results >= 10) {
+            let (lo, hi) = (r.low * 100.0, r.high * 100.0);
+            sentences.push(if r.in_line() {
+                t(&format!("Profitto: in linea con l'atteso (tra {lo:.0}% e {hi:.0}%)."), &format!("Profit: in line with what we expected ({lo:.0}% to {hi:.0}%)."))
+            } else {
+                let m = r.ratio * 100.0;
+                t(&format!("Profitto: {m:.0}% dell'atteso (tra {lo:.0}% e {hi:.0}%)."), &format!("Profit: {m:.0}% of expected ({lo:.0}% to {hi:.0}%)."))
+            });
+        }
+        if results < 10 {
+        } else if said >= 30 {
+            sentences.push(t(
+                &format!("Quando ti abbiamo detto \"vende in giornata\" è successo {true_} volte su {said} (tra {normal_low} e {normal_high} è normale)."),
+                &format!("When we said \"sells within the day\" it did {true_} times out of {said} ({normal_low} to {normal_high} is normal)."),
+            ));
+        } else if said >= 10 {
+            sentences.push(t(&format!("\"Vende in giornata\": {true_} lotti su {said}."), &format!("\"Sells within the day\": {true_} of {said} lots.")));
+        }
+        let by_len: Vec<String> = durations
+            .iter()
+            .filter(|d| d.posted > 0)
+            .map(|d| {
+                let lost = capital_core::money::format_money(d.deposits_lost);
+                t(
+                    &format!("da {} ore: {} vendute, {} scadute, {lost} di depositi persi", d.hours, d.sold + d.partly, d.expired),
+                    &format!("{}-hour: {} sold, {} expired, {lost} of deposits lost", d.hours, d.sold + d.partly, d.expired),
+                )
+            })
+            .collect();
+        if closed >= 10 && !by_len.is_empty() {
+            sentences.push(t(&format!("Le tue aste {}.", by_len.join("; ")), &format!("Your auctions: {}.", by_len.join("; "))));
+        }
+        for l in tuning.iter().filter(|l| l.state == "reverted") {
+            sentences.push(l.text.clone());
+        }
+        if let Some(p) = &paper {
+            sentences.push(p.text.clone());
+        }
+        let open_text = (batches_open > 0).then(|| {
+            if batches_open == 1 {
+                t("1 lotto è ancora in vendita: non è contato.", "1 batch is still on sale: not counted.")
+            } else {
+                t(&format!("{batches_open} lotti sono ancora in vendita: non sono contati."), &format!("{batches_open} batches are still on sale: not counted."))
+            }
+        });
+        let sold: u32 = durations.iter().map(|d| d.sold + d.partly).sum();
+        let today_line = if n >= 10 {
+            t(&format!("Finora {inside} lotti su {n} nella fascia. Apri il registro."), &format!("So far {inside} of {n} batches inside the range. Open the record."))
+        } else if closed >= 10 {
+            t(&format!("Finora {closed} aste chiuse, {sold} vendute. Apri il registro."), &format!("So far {closed} auctions ended, {sold} sold. Open the record."))
+        } else if results > 0 {
+            t(&format!("Ancora pochi risultati: {results}. Apri il registro."), &format!("Still few results: {results}. Open the record."))
+        } else {
+            t("I primi risultati arrivano dopo le prime aste chiuse.", "The first results come after your first auctions end.")
+        };
         Ok(TrackRecord {
             from,
             auctions: auctions.len() as u32,
@@ -241,6 +462,30 @@ impl Engine {
             price_cases: ratios.len() as u32,
             sell_brier: capital_core::record::brier(&sell_cases),
             sell_cases: sell_cases.len() as u32,
+            sell_reliability: parts.as_ref().map(|p| p.reliability),
+            sell_resolution: parts.as_ref().map(|p| p.resolution),
+            sell_uncertainty: parts.as_ref().map(|p| p.uncertainty),
+            sell_table: parts.map(|p| p.table).unwrap_or_default(),
+            batches: n,
+            batches_inside: inside,
+            batches_below: below,
+            batches_above: n - inside - below,
+            batches_normal_low: b_lo,
+            batches_normal_high: b_hi,
+            alarm_at,
+            narrow_alarm: narrow,
+            batches_level: level.as_str().into(),
+            batches_open,
+            profit_ratio: ratio.map(|r| r.ratio),
+            profit_low: ratio.map(|r| r.low),
+            profit_high: ratio.map(|r| r.high),
+            profit_cases: ratio.map_or(0, |r| r.cases),
+            profit_in_line: ratio.map(|r| r.in_line()),
+            tuning,
+            sentences,
+            today_line,
+            open_text,
+            paper,
         })
     }
 }

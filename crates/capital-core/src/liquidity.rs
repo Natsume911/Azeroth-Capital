@@ -660,6 +660,30 @@ impl SellCalibration {
         SellCalibration { shift: best.1, cases: records.len() }
     }
 
+    /// [`SellCalibration::fit`] with a weight per auction (the short
+    /// memory of the player's own results: a result weighs half as much two
+    /// weeks on); `cases` counts the auctions.
+    pub fn fit_weighted(records: &[(f64, u64, u64, f64)]) -> SellCalibration {
+        if records.len() < 20 {
+            return SellCalibration { shift: 0.0, cases: records.len() };
+        }
+        let mut best = (f64::NEG_INFINITY, 0.0);
+        for step in -30..=30 {
+            let a = step as f64 / 10.0;
+            let ll: f64 = records
+                .iter()
+                .map(|(p, sold, posted, w)| {
+                    let q = expit(logit(*p) + a).clamp(1e-6, 1.0 - 1e-6);
+                    w * (*sold as f64 * q.ln() + posted.saturating_sub(*sold) as f64 * (1.0 - q).ln())
+                })
+                .sum();
+            if ll > best.0 {
+                best = (ll, a);
+            }
+        }
+        SellCalibration { shift: best.1, cases: records.len() }
+    }
+
     /// The chance for an item: the prior shifted, drawn toward the item's
     /// own units sold over units posted.
     pub fn apply(&self, prior: f64, item_sold: u64, item_posted: u64) -> f64 {
@@ -934,8 +958,7 @@ pub fn liquidity_backtest(series: &std::collections::BTreeMap<ItemId, Vec<Option
     r
 }
 
-#[cfg(test)]
-mod sim;
+pub mod sim;
 
 #[cfg(test)]
 mod tests {

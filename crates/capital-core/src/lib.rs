@@ -24,6 +24,7 @@ pub mod cross;
 pub mod demand;
 pub mod duration;
 pub mod fees;
+pub mod goal;
 pub mod forecast;
 pub mod item;
 pub mod ledger;
@@ -40,6 +41,7 @@ pub mod recipe;
 pub mod record;
 pub mod routes;
 pub mod stats;
+pub mod track;
 pub mod trading;
 pub mod velocity;
 

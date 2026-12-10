@@ -64,14 +64,19 @@ pub struct Settings {
     /// simple choice, used until the addon has measured enough days of
     /// play (`Engine::sessions_per_day`). 0: not chosen (once a day).
     pub sessions_per_day: u32,
-    /// How much the plan weighs its worst cases: `auto` (from the gold
-    /// goal: until the engine knows one, the mean), `prudent`, `balanced`
-    /// or `bold`. A choice, never a number.
+    /// How much the plan weighs its worst cases: `auto` (decided by the
+    /// app: the mean, while the profiles have not passed their test),
+    /// `prudent`, `balanced` or `bold`. A choice, never a number.
     pub risk_profile: String,
     /// How much time today's plan may take, once the addon has measured
     /// the player's sessions: `short`, `usual` or `long` (the quarter,
     /// middle and three quarters of the sessions measured).
     pub time_choice: String,
+    /// The player's gold goal (copper) and its deadline (Unix time, the end
+    /// of the chosen day): the player's own target, typed in the app.
+    /// `None`: no goal.
+    pub goal_gold: Option<i64>,
+    pub goal_deadline: Option<i64>,
 }
 
 /// The values of [`Settings::risk_profile`].
@@ -107,6 +112,8 @@ impl Default for Settings {
             sessions_per_day: 0,
             risk_profile: "auto".into(),
             time_choice: "usual".into(),
+            goal_gold: None,
+            goal_deadline: None,
         }
     }
 }
@@ -166,13 +173,16 @@ impl Settings {
         if !TIME_CHOICES.contains(&self.time_choice.as_str()) {
             return Err(EngineError::Invalid("the time choice must be short, usual or long".into()));
         }
+        if self.goal_gold.is_some_and(|g| g <= 0) || self.goal_deadline.is_some_and(|d| d <= 0) {
+            return Err(EngineError::Invalid("the gold goal and its deadline must be positive".into()));
+        }
         Ok(())
     }
 
     /// The risk profile the plan uses, and whether it was chosen (`false`:
-    /// `auto`, decided by the app). Until the gold goal lives in the
-    /// engine, `auto` is the mean: the app never takes more risk than that
-    /// to catch up.
+    /// `auto`, decided by the app). `auto` is the mean: the prudent profile
+    /// has not passed its test, so the goal's odds do not choose a profile
+    /// yet, and the app never takes more risk than the mean to catch up.
     pub fn risk(&self) -> (capital_core::allocate::Risk, bool) {
         match capital_core::allocate::Risk::parse(&self.risk_profile) {
             Some(r) => (r, true),

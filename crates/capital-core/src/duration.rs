@@ -61,6 +61,76 @@ pub fn session_hours(n: u32) -> Vec<u32> {
     }
 }
 
+/// The hours (UTC) players of a region list at until the addon has
+/// measured a week of their own: their local evening, lunch and morning.
+/// Conventions, not measures: Europe's evening about 20 UTC, the
+/// Americas' about 02 UTC (their east coast's 21:00), Korea's 12 and
+/// Taiwan's 13; an unknown region keeps the hours of
+/// [`session_hours`]. The addon has the same rule (`G.RegionalHours`,
+/// checked against `fixtures/parity.lua`).
+pub fn regional_session_hours(region: &str, n: u32) -> Vec<u32> {
+    let (evening, lunch, morning) = match region {
+        "eu" => (20, 12, 7),
+        "us" => (2, 18, 13),
+        "kr" => (12, 4, 23),
+        "tw" => (13, 5, 0),
+        _ => return session_hours(n),
+    };
+    let mut v = match n {
+        0 | 1 => vec![evening],
+        2 => vec![lunch, evening],
+        _ => vec![morning, lunch, evening],
+    };
+    v.sort_unstable();
+    v
+}
+
+/// Days of play a player's own hours need.
+pub const MEASURED_HOURS_DAYS: usize = 7;
+
+/// The hours (UTC) a player starts his sessions at, from his days at the
+/// auction house (the hours in game of each, one bit an hour): the first
+/// hour of each run of hours (a run across midnight starts the evening
+/// before), the `n` most frequent starts at least three hours apart (the
+/// earlier hour on a tie), in order. `None` under
+/// [`MEASURED_HOURS_DAYS`] days. The addon has the same rule
+/// (`G.MeasuredHours`, checked against `fixtures/parity.lua`).
+pub fn measured_session_hours(days: &[u32], n: u32) -> Option<Vec<u32>> {
+    let days: Vec<u32> = days.iter().map(|d| d & 0x00FF_FFFF).filter(|d| *d != 0).collect();
+    if days.len() < MEASURED_HOURS_DAYS {
+        return None;
+    }
+    let mut counts = [0u32; 24];
+    for d in &days {
+        for h in 0..24u32 {
+            let on = d & (1 << h) != 0;
+            let before = d & (1 << ((h + 23) % 24)) != 0;
+            if on && !before {
+                counts[h as usize] += 1;
+            }
+        }
+    }
+    let mut order: Vec<u32> = (0..24).filter(|h| counts[*h as usize] > 0).collect();
+    order.sort_by(|a, b| counts[*b as usize].cmp(&counts[*a as usize]).then(a.cmp(b)));
+    let mut picked: Vec<u32> = Vec::new();
+    for h in order {
+        if picked.len() >= n.clamp(1, 3) as usize {
+            break;
+        }
+        if picked.iter().all(|p| {
+            let d = (*p as i32 - h as i32).unsigned_abs();
+            d.min(24 - d) >= 3
+        }) {
+            picked.push(h);
+        }
+    }
+    if picked.is_empty() {
+        return None;
+    }
+    picked.sort_unstable();
+    Some(picked)
+}
+
 /// What one length is expected to do with a lot.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DurationOutcome {
@@ -253,6 +323,19 @@ mod tests {
     fn sessions_are_the_hours_listings_are_posted_at() {
         assert_eq!(session_hours(1), vec![21]);
         assert_eq!(session_hours(3), vec![8, 13, 21]);
+        assert_eq!(regional_session_hours("eu", 1), vec![20]);
+        assert_eq!(regional_session_hours("us", 1), vec![2]);
+        assert_eq!(regional_session_hours("us", 3), vec![2, 13, 18]);
+        assert_eq!(regional_session_hours("xx", 2), vec![13, 21]);
+        // A week of evenings from 19 to 23, and one lunch.
+        let mut days = vec![0xF8_0000u32 & !(1 << 18) | (1 << 19); 7];
+        days[0] |= 1 << 12;
+        assert_eq!(measured_session_hours(&days, 1), Some(vec![19]));
+        assert_eq!(measured_session_hours(&days, 2), Some(vec![12, 19]));
+        assert_eq!(measured_session_hours(&days[..6], 1), None, "under a week");
+        // Across midnight: the run starts the evening before.
+        let late = vec![(1 << 22) | (1 << 23) | 1 | 2; 7];
+        assert_eq!(measured_session_hours(&late, 1), Some(vec![22]));
         assert_eq!(next_session(21 + 8, &[21]), 45);
         assert_eq!(next_session(21 + 8, &[8, 13, 21]), 32);
         assert_eq!(next_session(5, &[]), 5);

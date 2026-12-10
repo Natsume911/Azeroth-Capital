@@ -893,6 +893,198 @@ fn gold_label(copper: Copper) -> String {
     format!("{}g", copper / 10_000)
 }
 
+// ------------------------------------------------ the app's plan on paper
+
+/// Crafts of one recipe the naive plan makes at most in a day (the
+/// planner's own most, so both plans may make as many).
+pub const NAIVE_MAX_CRAFTS: u32 = 50;
+
+/// How a unit sold on paper is read in the comparison with the naive plan:
+/// the decision test's two readings, and the second with no more units
+/// sold than the item's sales of a day (the rest at the merchant's
+/// price), so that a plan is not credited for units nobody would buy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PaperReading {
+    Market,
+    Asked,
+    AskedWithinSales,
+}
+
+impl PaperReading {
+    pub const ALL: [PaperReading; 3] = [PaperReading::Market, PaperReading::Asked, PaperReading::AskedWithinSales];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PaperReading::Market => "market",
+            PaperReading::Asked => "asked",
+            PaperReading::AskedWithinSales => "asked, within a day's sales",
+        }
+    }
+}
+
+/// One day of the comparison: what each plan realised on paper, per
+/// reading (`None`: no price the day after).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PaperDay {
+    pub day: Timestamp,
+    pub app: Vec<Option<f64>>,
+    pub naive: Vec<Option<f64>>,
+    pub app_batches: usize,
+    pub naive_batches: usize,
+}
+
+/// The app's plan against a naive plan fixed in advance, on a house's
+/// stored prices: every recipe that pays at today's price, richest first,
+/// with no share of the sales, no ceiling on the price, no liquidity; the
+/// same gold, the same days.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PaperReport {
+    pub budget: Copper,
+    pub days: Vec<PaperDay>,
+}
+
+/// One reading of a [`PaperReport`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PaperScore {
+    /// Days scored, days the app's plan realised more, and its mean
+    /// difference a day with a 95 % interval over resampled days.
+    pub days: usize,
+    pub app_better: usize,
+    pub app_mean: f64,
+    pub naive_mean: f64,
+    pub diff: f64,
+    pub ci: (f64, f64),
+}
+
+impl PaperReport {
+    pub fn score(&self, reading: PaperReading) -> PaperScore {
+        let k = PaperReading::ALL.iter().position(|r| *r == reading).unwrap_or(0);
+        let pairs: Vec<(f64, f64)> = self.days.iter().filter_map(|d| Some((d.app.get(k).copied().flatten()?, d.naive.get(k).copied().flatten()?))).collect();
+        let n = pairs.len().max(1) as f64;
+        let diffs: Vec<f64> = pairs.iter().map(|(a, b)| a - b).collect();
+        PaperScore {
+            days: pairs.len(),
+            app_better: pairs.iter().filter(|(a, b)| a > b).count(),
+            app_mean: pairs.iter().map(|p| p.0).sum::<f64>() / n,
+            naive_mean: pairs.iter().map(|p| p.1).sum::<f64>() / n,
+            diff: diffs.iter().sum::<f64>() / n,
+            ci: resampled_mean(&diffs, 2_000),
+        }
+    }
+}
+
+/// A batch on paper: its product, units, gold spent and deposits expected
+/// to be lost, and the price asked for it.
+struct PaperBatch {
+    product: ItemId,
+    units: f64,
+    spent: Copper,
+    deposits: Copper,
+    ask: Copper,
+}
+
+fn paper_realised(house: &DailyHouse, t: usize, fees: &FeeSchedule, vendor: &HashMap<ItemId, Copper>, batches: &[PaperBatch]) -> Vec<Option<f64>> {
+    PaperReading::ALL
+        .iter()
+        .map(|reading| {
+            let mut sum = 0.0;
+            for b in batches {
+                // No price the day after: left out (as the decision test does).
+                let Some(next) = house.price(b.product, t + 1).map(|(p, _)| p) else { continue };
+                let unit = match reading {
+                    PaperReading::Market => next,
+                    _ => next.min(b.ask),
+                };
+                let net = fees.net_of_cut(unit) as f64;
+                let sold = match reading {
+                    PaperReading::AskedWithinSales => b.units.min(house.sold_per_day.get(&b.product).copied().unwrap_or(0.0).max(0.0)),
+                    _ => b.units,
+                };
+                let left = (b.units - sold).max(0.0) * vendor.get(&b.product).copied().unwrap_or(0) as f64;
+                sum += sold * net + left - b.spent as f64 - b.deposits as f64;
+            }
+            Some(sum)
+        })
+        .collect()
+}
+
+/// The comparison on paper: each day of the house's history, the app's
+/// plan (the planner in use) and the naive plan with the same gold, scored
+/// on the day after in three readings ([`PaperReading`]).
+pub fn paper(house: &DailyHouse, items: &[ItemInfo], recipes: &[Recipe], budget: Copper, warmup_days: usize) -> PaperReport {
+    let n = house.days.len();
+    let no_stock = BTreeMap::new();
+    let vendor: HashMap<ItemId, Copper> = items.iter().filter_map(|i| Some((i.id, i.vendor_sell.filter(|v| *v > 0)?))).collect();
+    let cooldown = cooldown_days(recipes);
+    let mut ready_app: HashMap<u32, usize> = HashMap::new();
+    let mut ready_naive: HashMap<u32, usize> = HashMap::new();
+    let mut out = PaperReport { budget, days: Vec::new() };
+    for t in warmup_days..n.saturating_sub(1) {
+        // The app's plan: the planner in use, today's price held to the
+        // usual ceiling.
+        let book = house.book(t, items);
+        let evals = evaluate_all(&book, recipes, &HashSet::new(), &CraftingParams::default());
+        let open: Vec<crate::crafting::CraftEvaluation> = evals.iter().filter(|e| ready_app.get(&e.spell_id).map_or(true, |d| *d <= t)).cloned().collect();
+        let by_spell: HashMap<u32, &crate::crafting::CraftEvaluation> = evals.iter().map(|e| (e.spell_id, e)).collect();
+        let p = plan(&book, recipes, &open, &no_stock, &PlannerParams { budget, known_only: false, ..PlannerParams::default() });
+        let app: Vec<PaperBatch> = p
+            .crafts
+            .iter()
+            .map(|c| {
+                if let Some(d) = cooldown.get(&c.spell_id) {
+                    ready_app.insert(c.spell_id, t + d);
+                }
+                PaperBatch {
+                    product: c.product_id,
+                    units: c.units,
+                    spent: c.cash,
+                    deposits: by_spell.get(&c.spell_id).map_or(0, |e| e.expected_deposit_loss) * Copper::from(c.crafts),
+                    ask: book.list_price(c.product_id).unwrap_or(0),
+                }
+            })
+            .collect();
+        // The naive plan: today's price as it is (no usual price, no
+        // ceiling), every recipe that pays, richest first, as many crafts
+        // as the gold allows up to the planner's own most.
+        let naive_book = house.book(t, items).with_usual(HashMap::new());
+        let mut naive_evals: Vec<crate::crafting::CraftEvaluation> = evaluate_all(&naive_book, recipes, &HashSet::new(), &CraftingParams::default())
+            .into_iter()
+            .filter(|e| e.complete && e.profit > 0 && e.cost > 0 && ready_naive.get(&e.spell_id).map_or(true, |d| *d <= t))
+            .collect();
+        naive_evals.sort_by(|a, b| b.profit.cmp(&a.profit).then(a.spell_id.cmp(&b.spell_id)));
+        // The same gold as the app's plan (the budget less its reserve).
+        let mut cash = p.cash_available;
+        let mut naive = Vec::new();
+        for e in &naive_evals {
+            let most = if cooldown.contains_key(&e.spell_id) { 1 } else { NAIVE_MAX_CRAFTS };
+            let crafts = (cash / e.cost).clamp(0, Copper::from(most));
+            if crafts <= 0 {
+                continue;
+            }
+            cash -= crafts * e.cost;
+            if let Some(d) = cooldown.get(&e.spell_id) {
+                ready_naive.insert(e.spell_id, t + d);
+            }
+            naive.push(PaperBatch {
+                product: e.product_id,
+                units: e.expected_yield * crafts as f64,
+                spent: crafts * e.cost,
+                deposits: e.expected_deposit_loss * crafts,
+                ask: naive_book.list_price(e.product_id).unwrap_or(0),
+            });
+        }
+        out.days.push(PaperDay {
+            day: house.days[t] * DAY,
+            app: paper_realised(house, t, &book.fees, &vendor, &app),
+            naive: paper_realised(house, t, &naive_book.fees, &vendor, &naive),
+            app_batches: app.len(),
+            naive_batches: naive.len(),
+        });
+    }
+    out
+}
+
 /// 95 % interval of the mean of `v`, resampling it (deterministic: the
 /// same data gives the same interval).
 pub fn resampled_mean(v: &[f64], resamples: usize) -> (f64, f64) {

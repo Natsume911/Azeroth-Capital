@@ -179,6 +179,50 @@ enum Command {
         /// rule on its own.
         #[arg(long)]
         quantity_only: bool,
+        /// The app's plan of the crafts against a naive plan fixed in
+        /// advance (every recipe that pays at today's price, richest first,
+        /// no share, no ceiling, no liquidity), same gold, same days, scored
+        /// on the day after in three readings (market, asked, asked within a
+        /// day's sales). Budgets as --budget (default 300,5000).
+        #[arg(long)]
+        paper: bool,
+        /// The gate of the gold goal's odds on simulated players whose
+        /// truth is known (a regime that drifts, days off, big purchases):
+        /// the odds against the pace, by class and Brier score. Needs no
+        /// market data.
+        #[arg(long)]
+        goal: bool,
+        /// The gate of the tuning on the player's own results on simulated
+        /// players: the tuning against the starting estimate after 80 own
+        /// auctions, and the guard. Needs no market data.
+        #[arg(long)]
+        tuning: bool,
+        /// Simulated players for --goal and --tuning.
+        #[arg(long)]
+        players: Option<usize>,
+        /// Paths a player's odds are simulated on (--goal; default 2000).
+        #[arg(long)]
+        paths: Option<usize>,
+        /// A steady fall of the market a day, in logs (--goal; e.g. -0.1:
+        /// halving in a week), on top of the regime that drifts.
+        #[arg(long, allow_hyphen_values = true)]
+        decay: Option<f64>,
+    },
+    /// Your gold goal with the odds of reaching it: set it with --gold and
+    /// --by, remove it with --clear. "7 in 10. You reach 1,000g by 24
+    /// December in about 7 cases in 10, if you make no extraordinary
+    /// purchase." With --log, what the app said of your goals day by day.
+    Goal {
+        /// The goal, e.g. 1000g.
+        #[arg(long)]
+        gold: Option<String>,
+        /// The deadline (YYYY-MM-DD, the end of that day, UTC).
+        #[arg(long)]
+        by: Option<String>,
+        #[arg(long)]
+        clear: bool,
+        #[arg(long)]
+        log: bool,
     },
     /// Measure the tables the ranges are drawn from on this market's last
     /// 30 days (price bands, profit bands of the plan's own picks, how long
@@ -787,8 +831,139 @@ fn print_track(r: &capital_engine::TrackRecord) {
         println!("You were paid, at the median, {:.0} % of the price advised ({} sales).", p * 100.0, r.price_cases);
     }
     if let (Some(b), true) = (r.sell_brier, r.sell_cases >= 50) {
-        println!("Chance of selling out the app gave: Brier {b:.3} over {} lots.", r.sell_cases);
+        println!(
+            "Chance of selling out the app gave: Brier {b:.3} over {} lots (reliability {:.3}, resolution {:.3}, uncertainty {:.3}).",
+            r.sell_cases,
+            r.sell_reliability.unwrap_or(0.0),
+            r.sell_resolution.unwrap_or(0.0),
+            r.sell_uncertainty.unwrap_or(0.0)
+        );
+        for c in r.sell_table.iter().filter(|c| c.cases > 0) {
+            println!("    said {:.1} to {:.1}: {} lots, said {:.2}, came {:.2}", c.low, c.high, c.cases, c.said, c.came);
+        }
     }
+    if r.batches > 0 {
+        println!(
+            "Closed batches with a range: {} ({} inside, {} below, {} above; {} to {} is normal{}).",
+            r.batches,
+            r.batches_inside,
+            r.batches_below,
+            r.batches_above,
+            r.batches_normal_low,
+            r.batches_normal_high,
+            if r.narrow_alarm { "; the ranges are too narrow" } else { "" }
+        );
+    }
+    if let (Some(x), Some(lo), Some(hi)) = (r.profit_ratio, r.profit_low, r.profit_high) {
+        println!("Profit realised over expected: {:.2} (90 % {:.2} to {:.2}) over {} batches.", x, lo, hi, r.profit_cases);
+    }
+    println!("\nIn the app:");
+    for s in &r.sentences {
+        println!("  {s}");
+    }
+    if let Some(o) = &r.open_text {
+        println!("  {o}");
+    }
+    println!("  Today: {}", r.today_line);
+    println!("\nTuning on your results:");
+    for l in &r.tuning {
+        println!("  {} [{}; {} cases, from {}; scored {}: starting {:.4}, tuned {:.4}]", l.text, l.state, l.cases, l.from, l.scored, l.prior_score, l.tuned_score);
+    }
+    if let Some(p) = &r.paper {
+        println!("\nOn paper ({} to {}, {} a day):", p.first_day.map(show_day).unwrap_or_default(), p.last_day.map(show_day).unwrap_or_default(), format_money(p.budget));
+        for l in &p.lines {
+            println!("  {:<20} the app's plan made more on {} days of {}; app minus naive {} a day ({} to {})", l.reading, l.app_better, l.days, format_money(l.diff.round() as i64), format_money(l.diff_low.round() as i64), format_money(l.diff_high.round() as i64));
+        }
+    }
+}
+
+fn print_goal(g: &capital_engine::terminal::GoldGoal) {
+    println!("Goal: {} by {} ({} now, {} left, {:.1} days).", format_money(g.goal), show_day(g.deadline), format_money(g.current), format_money(g.remaining), g.days_left);
+    if !g.headline.is_empty() {
+        println!("{}.", g.headline);
+    }
+    for line in [&g.sentence, &g.need_text].into_iter().chain(g.lever_text.iter()) {
+        if !line.is_empty() {
+            println!("{line}");
+        }
+    }
+    if let (Some(a), Some(b)) = (g.eta_p10, g.eta_p50) {
+        let late = g.eta_p90.map(show_day).unwrap_or_else(|| "later".into());
+        println!("Arrival: {} to {late}, most likely {}.", show_day(a), show_day(b));
+    }
+    for n in &g.notes {
+        println!("  {n}");
+    }
+    if let Some(p) = g.pace_per_day {
+        println!("Pace of the last {:.0} days (median day): {} a day.", g.pace_days, format_money(p));
+    }
+    println!("Record: {} days, {} played.", g.history_days, g.played_days);
+}
+
+fn print_goal_gate(r: &capital_core::goal::sim::GateReport) {
+    use capital_core::goal::sim::{Method, BRIER_MAX, CLASS_GAP, CLASS_MIN, ROBUST};
+    let spec = r.spec.unwrap_or_default();
+    println!(
+        "Gold goal odds on {} simulated players ({} paths each, two weeks of history, goals 7 to 21 days ahead, decay {:+.3} a day): {:.0} % reached their goal; {} made a big purchase in the last two weeks, {} will make one before the deadline.",
+        r.players, spec.paths, spec.decay, r.reached * 100.0, r.big_past, r.big_ahead
+    );
+    for (group, scores) in &r.groups {
+        println!("\n== {group}");
+        for m in scores {
+            println!("  {:<30} {:>5} cases  Brier {:.4} (the group's own rate said to all: {:.4})  largest gap of a class with {CLASS_MIN}+ cases: {:.3}", m.method, m.cases, m.brier, m.base, m.max_gap);
+            let row = |rows: &[capital_core::goal::sim::ClassRow]| rows.iter().filter(|c| c.cases > 0).map(|c| format!("{} n={} said {:.2} came {:.2}", c.label, c.cases, c.said, c.came)).collect::<Vec<_>>().join(" | ");
+            println!("      by word:  {}", row(&m.words));
+            println!("      by tenth: {}", row(&m.tenths));
+        }
+    }
+    println!();
+    for m in Method::ALL {
+        println!("{}: {}", m.label(), if r.passes(m) { "passes" } else { "does not pass" });
+    }
+    println!("The gate: Brier {BRIER_MAX} or less and every class (word or tenth) with {CLASS_MIN}+ cases within {:.0} points, on the players with no big purchase ahead; a big purchase in the past moving the score by {ROBUST} at most.", CLASS_GAP * 100.0);
+}
+
+fn print_tuning_gate(r: &capital_core::calibration::own::sim::TuningGate) {
+    println!("Tuning on the player's own results, simulated ({} players a scenario; scored on each result before it entered the fit).", r.players);
+    for s in &r.scenarios {
+        println!("\n== {} ({})", s.name, s.param);
+        println!(
+            "  results after the first {}: {}; mean loss, starting estimate {:.4}, with the ladder (tuning when the guard lets it) {:.4}; difference {:+.4} (95 % {:+.4} to {:+.4}) ",
+            s.after, s.cases, s.prior, s.ladder, s.ladder - s.prior, s.diff_low, s.diff_high
+        );
+        println!("  players whose tuning was in use at the end: {:.0} %; sent back to the starting estimate by the guard at least once: {:.0} %", s.in_use_share * 100.0, s.reverted_share * 100.0);
+        if let Some(c) = s.coverage {
+            println!("  share inside the band used: {:.1} % (starting band {:.1} %)", c * 100.0, s.prior_coverage.unwrap_or(0.0) * 100.0);
+        }
+        println!("  {}", s.verdict);
+    }
+}
+
+fn print_paper(market: &MarketKey, r: &capital_core::backtest::decisions::PaperReport) {
+    use capital_core::backtest::decisions::PaperReading;
+    println!(
+        "The app's plan against a naive one on paper at {}: {} days, {} a day (the same gold for both, less the plan's reserve).",
+        market.id(),
+        r.days.len(),
+        format_money(r.budget)
+    );
+    let batches = |f: fn(&capital_core::backtest::decisions::PaperDay) -> usize| r.days.iter().map(f).sum::<usize>() as f64 / r.days.len().max(1) as f64;
+    println!("Batches a day: app {:.1}, naive {:.1}.", batches(|d| d.app_batches), batches(|d| d.naive_batches));
+    for reading in PaperReading::ALL {
+        let s = r.score(reading);
+        println!(
+            "  {:<28} app {:>8} a day, naive {:>8}; app minus naive {:>8} (95 % {} to {}); the app's plan made more on {} days of {}",
+            reading.label(),
+            format_money(s.app_mean.round() as i64),
+            format_money(s.naive_mean.round() as i64),
+            format_money(s.diff.round() as i64),
+            format_money(s.ci.0.round() as i64),
+            format_money(s.ci.1.round() as i64),
+            s.app_better,
+            s.days
+        );
+    }
+    println!("Asked prices, not sales: a comparison on paper, never a measure of what the app earned you.");
 }
 
 fn pct(v: Option<f64>) -> String {
@@ -1202,6 +1377,61 @@ fn run(cli: Cli) -> Result<(), String> {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_secs(10));
+            }
+        }
+        Command::Backtest { goal: true, players, paths, decay, .. } => {
+            let mut spec = capital_core::goal::sim::SimSpec::default();
+            if let Some(n) = players {
+                spec.players = n.max(100);
+            }
+            if let Some(n) = paths {
+                spec.paths = n.max(50);
+            }
+            if let Some(d) = decay {
+                spec.decay = d;
+            }
+            print_goal_gate(&capital_core::goal::sim::gate(&spec));
+        }
+        Command::Backtest { tuning: true, players, .. } => {
+            print_tuning_gate(&capital_core::calibration::own::sim::gate(players.unwrap_or(200).max(20), 2026_1210));
+        }
+        Command::Backtest { paper: true, days, until, budget, .. } => {
+            let until = until.as_deref().map(parse_day).transpose()?.unwrap_or(t + 1);
+            let budgets: Vec<i64> = match budget.filter(|b| !b.is_empty()) {
+                Some(b) => b.iter().map(|g| gold_arg(g)).collect::<Result<_, _>>()?,
+                None => vec![300 * 10_000, 5_000 * 10_000],
+            };
+            for b in budgets {
+                let r = engine.backtest_paper(&market, b, days, until).map_err(e)?;
+                print_paper(&market, &r);
+            }
+        }
+        Command::Goal { gold, by, clear, log } => {
+            if clear {
+                engine.set_goal(None, None).map_err(e)?;
+                println!("Goal removed.");
+                return Ok(());
+            }
+            if let (Some(g), Some(d)) = (&gold, &by) {
+                let goal = gold_arg(g)?;
+                let deadline = parse_day(d)? + 86_400 - 60;
+                engine.set_goal(Some(goal), Some(deadline)).map_err(e)?;
+            } else if gold.is_some() || by.is_some() {
+                return Err("set a goal with both --gold and --by".into());
+            }
+            match engine.goal(t).map_err(e)? {
+                Some(g) => print_goal(&g),
+                None => println!("No goal: set one with --gold 1000g --by YYYY-MM-DD."),
+            }
+            if log {
+                for l in engine.goal_log(t).map_err(e)? {
+                    let outcome = match l.reached {
+                        Some(true) => format!(" Reached ({} at the deadline).", format_money(l.final_gold.unwrap_or(0))),
+                        Some(false) => format!(" Not reached ({} at the deadline).", format_money(l.final_gold.unwrap_or(0))),
+                        None => String::new(),
+                    };
+                    println!("  {} goal {} by {}: {}{}", show_day(l.day), format_money(l.goal), show_day(l.deadline), l.text, outcome);
+                }
             }
         }
         Command::Backtest { days, until, reading, budget, allocation: true, quantity_only, .. } => {

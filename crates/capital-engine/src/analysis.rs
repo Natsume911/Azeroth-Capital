@@ -472,6 +472,12 @@ impl Engine {
                 curves.entry(e.product_id).or_insert(self.front_curve(market, e.product_id)?);
             }
         }
+        // The profit bands tuned on the player's own results, while the
+        // ladder uses them: the plan is the same (the share of the sales
+        // does not look at the bands), its ranges move.
+        let tuning = self.tuning(now)?;
+        let (psi, stretch) = tuning.band_tuning();
+        let tuned = bands.picks_ok().filter(|_| psi != 0.0 || stretch != 1.0).map(|b| b.tuned(psi, stretch));
         let ctx = PlanContext { quantity: QUANTITY_RULE, within_share: true, curves, bands: bands.picks_ok(), risk, seed: book.taken_at as u64 };
         let params = PlannerParams {
             budget: budget.unwrap_or_else(|| character.map(|c| c.money).unwrap_or(0)).max(0),
@@ -484,6 +490,24 @@ impl Engine {
             ..Default::default()
         };
         let mut p = plan_with(&book, &recipes, &evaluations, &stock, &params, &ctx);
+        if let Some(tb) = tuned.as_ref().filter(|_| QUANTITY_RULE == capital_core::planner::QuantityRule::Share) {
+            let t = plan_with(&book, &recipes, &evaluations, &stock, &params, &PlanContext { bands: Some(tb), ..ctx });
+            if t.crafts.len() == p.crafts.len() && t.crafts.iter().zip(&p.crafts).all(|(a, b)| a.spell_id == b.spell_id && a.crafts == b.crafts) {
+                for (c, tc) in p.crafts.iter_mut().zip(t.crafts) {
+                    c.paper = c.outcome.take();
+                    c.outcome = tc.outcome;
+                    c.sample = tc.sample;
+                }
+                p.outcome = t.outcome;
+            }
+        }
+        // The player's own results behind the ranges.
+        let own = tuning.own_evidence();
+        if own.level != capital_core::outcome::OwnLevel::None {
+            for o in p.crafts.iter_mut().filter_map(|c| c.outcome.as_mut()).chain(p.outcome.as_mut()).filter(|o| o.evidence.ranged()) {
+                o.own = own.clone();
+            }
+        }
         p.notes = plan_notes(&settings, &p);
         Ok(p)
     }

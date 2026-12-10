@@ -227,6 +227,8 @@ impl AzerothEngine {
             sessions_per_day: s.sessions_per_day,
             risk_profile: s.risk_profile.clone(),
             time_choice: s.time_choice.clone(),
+            goal_gold: s.goal_gold,
+            goal_deadline: s.goal_deadline,
         })
     }
 
@@ -286,6 +288,17 @@ impl AzerothEngine {
         }
         if capital_engine::settings_choices::TIME_CHOICES.contains(&settings.time_choice.as_str()) {
             s.time_choice = settings.time_choice;
+        }
+        // The goal: both or neither.
+        match (settings.goal_gold.filter(|g| *g > 0), settings.goal_deadline.filter(|d| *d > 0)) {
+            (Some(g), Some(d)) => {
+                s.goal_gold = Some(g);
+                s.goal_deadline = Some(d);
+            }
+            _ => {
+                s.goal_gold = None;
+                s.goal_deadline = None;
+            }
         }
         self.inner.save_settings(&s)?;
         Ok(())
@@ -794,9 +807,33 @@ impl AzerothEngine {
     }
 
     /// A gold goal (`goal` copper by `deadline`) against the account's gold
-    /// and its pace over the last week.
+    /// and its pace over the last week, with the odds of reaching it.
     pub fn gold_goal(&self, goal: i64, deadline: i64) -> Result<GoldGoalInfo> {
         Ok(self.inner.gold_goal(goal, deadline, now())?.into())
+    }
+
+    /// The goal kept in the settings with its odds (`None`: no goal). The
+    /// odds said today are kept for the goal's memory.
+    pub fn goal(&self) -> Result<Option<GoldGoalInfo>> {
+        Ok(self.inner.goal(now())?.map(GoldGoalInfo::from))
+    }
+
+    /// Sets the gold goal (copper) and its deadline (Unix time, the end of
+    /// the chosen day); either `None` removes it.
+    pub fn set_goal(&self, goal: Option<i64>, deadline: Option<i64>) -> Result<()> {
+        Ok(self.inner.set_goal(goal, deadline)?)
+    }
+
+    /// The hours the player lists at (Settings, Strategy).
+    pub fn list_hours(&self) -> Result<ListHoursInfo> {
+        let (hours, measured, text) = self.inner.list_hours_text(now())?;
+        Ok(ListHoursInfo { hours, measured, text })
+    }
+
+    /// What the app said of the goals of the last weeks, day by day, with
+    /// what came of each at its deadline.
+    pub fn goal_log(&self) -> Result<Vec<GoalLogInfo>> {
+        Ok(self.inner.goal_log(now())?.into_iter().map(GoalLogInfo::from).collect())
     }
 
     /// The recipe items on sale that a character of the account could use,

@@ -148,6 +148,15 @@ pub struct CraftLine {
     /// with the advice, for the record (not written for the addon).
     pub p10: Option<i64>,
     pub p90: Option<i64>,
+    /// Also for the record, not written for the addon: the product, the
+    /// band's median, the gold the batch spends, the units it makes, and
+    /// the band of the house's tables alone when the player's results
+    /// tuned the one above.
+    pub product_id: u32,
+    pub p50: Option<i64>,
+    pub cost: i64,
+    pub units: f64,
+    pub paper: Option<(i64, i64, i64)>,
 }
 
 /// An item that teaches a recipe, valued before it is bought: what one
@@ -339,6 +348,9 @@ pub struct AddonPayload {
     pub sell: Vec<SellLine>,
     /// Times a day the player lists (measured, chosen, or once).
     pub sessions: u32,
+    /// The hours (UTC) the player lists at: his own once measured, else
+    /// his region's evening (and lunch, morning).
+    pub hours: Vec<u32>,
 }
 
 /// How an item is best sold (`sell` in AppData).
@@ -356,6 +368,9 @@ pub struct SellLine {
     pub undercut_hours: Option<f64>,
     /// `within_day`, `two_or_three`, `slow`.
     pub speed: String,
+    /// The chance before the player's own auctions corrected it (kept with
+    /// the advice, not written for the addon).
+    pub p_prior: Option<f64>,
 }
 
 /// Items the sell table covers at most.
@@ -432,6 +447,10 @@ pub fn render(p: &AddonPayload) -> String {
         );
     }
     let _ = writeln!(s, "\t}},\n\tsessions = {},", p.sessions.clamp(1, 3));
+    if !p.hours.is_empty() {
+        let hours: Vec<String> = p.hours.iter().map(|h| (h % 24).to_string()).collect();
+        let _ = writeln!(s, "\thours = {{ {} }},", hours.join(", "));
+    }
     s.push_str("\tshopping = {\n");
     for l in &p.shopping {
         let _ = writeln!(
@@ -978,6 +997,7 @@ impl Engine {
             sales_hours,
             sell: Vec::new(),
             sessions: 1,
+            hours: Vec::new(),
         };
         drop(db);
         let default_character = character.map(|c| c.id.clone());
@@ -990,6 +1010,7 @@ impl Engine {
     /// post lists, the length of auction and how soon a lot sells.
     fn add_sell_lines(&self, payload: &mut AddonPayload, market: &MarketKey, book: &capital_core::pricing::PriceBook, now: Timestamp) -> Result<()> {
         payload.sessions = self.sessions_per_day(now)?.0;
+        payload.hours = self.list_hours(now)?.0;
         let mut lots: std::collections::BTreeMap<u32, u64> = std::collections::BTreeMap::new();
         for l in payload.posts.iter().chain(payload.characters.iter().flat_map(|c| c.posts.iter())) {
             let e = lots.entry(l.item_id).or_insert(0);
@@ -1012,6 +1033,7 @@ impl Engine {
                 lot,
                 undercut_hours: undercut,
                 speed: a.speed.as_str().into(),
+                p_prior: Some(a.p_prior),
             });
         }
         Ok(())
@@ -1056,7 +1078,7 @@ impl Engine {
         };
         let sell_forecast = |item: u32| {
             sell.get(&item)
-                .map(|l| AdviceForecast { p_first: Some(f64::from(l.p_tenths) / 10.0), hours_p50: l.hours_p50, speed: Some(l.speed.clone()), ..Default::default() })
+                .map(|l| AdviceForecast { p_first: Some(f64::from(l.p_tenths) / 10.0), hours_p50: l.hours_p50, speed: Some(l.speed.clone()), p_prior: l.p_prior, ..Default::default() })
                 .unwrap_or_default()
         };
         let mut lists: Vec<(String, &mut Vec<ShopLine>, &mut Vec<PostLine>, &mut Vec<CraftLine>, Option<&mut Vec<CarryLine>>)> = Vec::new();
@@ -1076,8 +1098,8 @@ impl Engine {
                 l.advice = Some(self.log_advice(a, None)?);
             }
             for l in crafts.iter_mut() {
-                let f = AdviceForecast { profit: Some(l.profit), p10: l.p10, p90: l.p90, ..Default::default() };
-                let a = advice(&character, "craft", 0, l.spell_id, f64::from(l.crafts), None, None, f, None);
+                let f = AdviceForecast { profit: Some(l.profit), p10: l.p10, p50: l.p50, p90: l.p90, cost: Some(l.cost), units: Some(l.units), paper: l.paper, ..Default::default() };
+                let a = advice(&character, "craft", l.product_id, l.spell_id, f64::from(l.crafts), None, Some(l.cost), f, None);
                 l.advice = Some(self.log_advice(a, None)?);
             }
             for l in carry.into_iter().flatten() {
@@ -1245,6 +1267,11 @@ fn craft_lines(p: &ProductionPlan) -> Vec<CraftLine> {
             advice: None,
             p10: c.outcome.as_ref().and_then(|o| o.p10),
             p90: c.outcome.as_ref().and_then(|o| o.p90),
+            product_id: c.product_id,
+            p50: c.outcome.as_ref().and_then(|o| o.p50),
+            cost: c.cash,
+            units: c.units,
+            paper: c.paper.as_ref().and_then(|o| Some((o.p10?, o.p50?, o.p90?))),
         })
         .collect()
 }
@@ -1359,13 +1386,13 @@ mod tests {
                 character_id: "Player-1-A\"B".into(),
                 shopping: vec![ShopLine { item_id: 1, name: "S".into(), quantity: 2, cost: 10, max_unit: 6, from_vendor: false, advice: Some(5) }],
                 posts: vec![],
-                crafts: vec![CraftLine { spell_id: 7, name: "C".into(), crafts: 1, profit: 5, advice: Some(6), p10: None, p90: None }],
+                crafts: vec![CraftLine { spell_id: 7, name: "C".into(), crafts: 1, profit: 5, advice: Some(6), p10: None, p90: None, product_id: 0, p50: None, cost: 0, units: 1.0, paper: None }],
                 role: Some("agility".into()),
                 weights: vec![("AGILITY".into(), 1.0), ("STAMINA".into(), 0.6), ("bad key".into(), 9.0)],
                 want: vec![4368, 15210],
                 plan_profit: 1234,
                 plan_cash: 99,
-                today: Some((capital_core::outcome::Outcome { p10: Some(205_000), p50: Some(375_000), p90: Some(524_999), mean: 380_000, p_loss: Some(0.04), evidence: capital_core::outcome::Evidence::Market, cases: 412 }, 3)),
+                today: Some((capital_core::outcome::Outcome { p10: Some(205_000), p50: Some(375_000), p90: Some(524_999), mean: 380_000, p_loss: Some(0.04), evidence: capital_core::outcome::Evidence::Market, cases: 412, own: Default::default() }, 3)),
                 leveling: Vec::new(),
                 carry: vec![CarryLine { item_id: 9, name: "Carry\"me".into(), quantity: 4, max_unit: 450, sell_unit: 900, buy: "neutral".into(), sell: "alliance".into(), profit: 1_500, days: 1.5, advice: None }],
             }],
@@ -1397,8 +1424,9 @@ mod tests {
             ],
             sales_from: "regional".into(),
             sales_hours: 2.4,
-            sell: vec![SellLine { item_id: 2, hours: 24, p_tenths: 8, hours_p50: Some(11.04), lot: 20, undercut_hours: None, speed: "within_day".into() }],
+            sell: vec![SellLine { item_id: 2, hours: 24, p_tenths: 8, hours_p50: Some(11.04), lot: 20, undercut_hours: None, speed: "within_day".into(), p_prior: None }],
             sessions: 3,
+            hours: vec![8, 13, 21],
         };
         let text = render(&payload);
         let vars = capital_savedvars::lua::parse_file(&text).unwrap();
@@ -1425,6 +1453,8 @@ mod tests {
         assert_eq!((sell.get("d").unwrap().as_i64(), sell.get("p").unwrap().as_i64(), sell.get("q").unwrap().as_i64()), (Some(24), Some(8), Some(20)));
         assert_eq!((sell.get("t").unwrap().as_f64(), sell.get("u"), sell.get("s").and_then(|v| v.as_str())), (Some(11.0), None, Some("within_day")));
         assert_eq!(t.get("sessions").unwrap().as_i64(), Some(3));
+        let hours = t.get("hours").unwrap().as_table().unwrap();
+        assert_eq!((hours.len(), hours.get_index(3).and_then(|v| v.as_i64())), (3, Some(21)));
         let plan = mine.get("plan").unwrap().as_table().unwrap();
         assert_eq!((plan.get("profit").unwrap().as_i64(), plan.get("cash").unwrap().as_i64()), (Some(1234), Some(99)));
         // Goods to buy at one house and sell at another.

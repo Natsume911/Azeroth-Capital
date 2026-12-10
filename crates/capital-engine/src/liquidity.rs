@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
-use capital_core::duration::{pick_duration, session_hours, DurationAdvice, DurationReason, LotToSell, FACTION_RATES, NEUTRAL_RATES};
+use capital_core::duration::{pick_duration, DurationAdvice, DurationReason, LotToSell, FACTION_RATES, NEUTRAL_RATES};
 use capital_core::liquidity::{liquidity_backtest, rhythm_over, sell_odds, undercut_rate, FrontCurve, LiquidityBacktest, Speed, FRONT_N0_DAYS};
 use capital_core::market::{House, MarketKey};
 use capital_core::money::Copper;
@@ -71,6 +71,10 @@ pub struct SellAdvice {
     /// alone; shown as a number from 50).
     #[serde(default)]
     pub tuned_on: u32,
+    /// The chance before the player's own auctions corrected it (what the
+    /// correction is scored against).
+    #[serde(default)]
+    pub p_prior: f64,
 }
 
 /// Own auctions with an outcome before the chance of selling is corrected
@@ -123,6 +127,48 @@ impl Engine {
         Ok(if chosen > 0 { (chosen.min(3), SessionsSource::Setting) } else { (1, SessionsSource::Default) })
     }
 
+    /// The hours (UTC) the player lists at: from the hours of his days at
+    /// the auction house once a week of them is measured, else his
+    /// region's local evening (and lunch and morning when he comes more
+    /// often): conventions, not measures. With whether they were measured.
+    pub fn list_hours(&self, now: Timestamp) -> Result<(Vec<u32>, bool)> {
+        let (n, _) = self.sessions_per_day(now)?;
+        let days = self.db().play_days(now.div_euclid(DAY) - 28)?;
+        let mut masks: BTreeMap<i64, u32> = BTreeMap::new();
+        for d in days.iter().filter(|d| d.auction > 0 || d.posts > 0) {
+            *masks.entry(d.day).or_default() |= d.hours;
+        }
+        let masks: Vec<u32> = masks.into_values().collect();
+        if let Some(h) = capital_core::duration::measured_session_hours(&masks, n) {
+            return Ok((h, true));
+        }
+        Ok((capital_core::duration::regional_session_hours(self.settings()?.region.as_str(), n), false))
+    }
+
+    /// [`Engine::list_hours`] in a sentence, in the app's language.
+    pub fn list_hours_text(&self, now: Timestamp) -> Result<(Vec<u32>, bool, String)> {
+        let (hours, measured) = self.list_hours(now)?;
+        let settings = self.settings()?;
+        let at = |it: bool| {
+            let v: Vec<String> = hours.iter().map(|h| format!("{h:02}:00")).collect();
+            match v.len() {
+                0 => String::new(),
+                1 => v[0].clone(),
+                n => format!("{} {} {}", v[..n - 1].join(", "), if it { "e" } else { "and" }, v[n - 1]),
+            }
+        };
+        let text = if measured {
+            crate::analysis::tr(&settings, &format!("Metti in vendita alle {} UTC, misurate sulle tue giornate alla casa d'aste.", at(true)), &format!("You list at {} UTC, measured on your days at the auction house.", at(false)))
+        } else {
+            crate::analysis::tr(
+                &settings,
+                &format!("Metti in vendita alle {} UTC: la sera della tua regione, finché l'addon non misura una settimana delle tue giornate.", at(true)),
+                &format!("You list at {} UTC: your region's evening, until the addon has measured a week of your days.", at(false)),
+            )
+        };
+        Ok((hours, measured, text))
+    }
+
     /// The front curve of an item at a house: its own hours (kept by
     /// [`Engine::update_front_stats`]) drawn toward the class's, or the
     /// class's alone.
@@ -141,7 +187,7 @@ impl Engine {
         let Some(sold) = book.sold_per_day(item).filter(|s| *s > 0.0) else { return Ok(None) };
         let curve = self.front_curve(market, item)?;
         let (sessions, source) = self.sessions_per_day(now)?;
-        let hours = session_hours(sessions);
+        let (hours, _) = self.list_hours(now)?;
         let vendor = book.item(item).and_then(|i| i.vendor_sell).unwrap_or(0).max(0) as f64;
         let mut rates = deposit_rates(&book.fees, market.house);
         // What the game asked in this kind of house, as the addon saw it
@@ -166,9 +212,11 @@ impl Engine {
         };
         let a: DurationAdvice = pick_duration(&lot);
         let chosen = a.outcome(a.best).copied().unwrap_or(a.per_duration[2]);
-        // Corrected on the player's own auctions once there are enough.
-        let (cal, item_record) = self.sell_calibration(item, now)?;
-        let tuned = cal.cases >= TUNED_FROM;
+        // Corrected on the player's own auctions once the ladder uses it
+        // (enough auctions, and better than the prior on them).
+        let tuning = self.sell_tuning(item, now)?.filter(|(cal, _)| cal.cases >= TUNED_FROM);
+        let tuned = tuning.is_some();
+        let (cal, item_record) = tuning.unwrap_or_default();
         let p_first = if tuned { cal.apply(chosen.p_first, item_record.0, item_record.1) } else { chosen.p_first };
         // The speed says in words what the chance says in tenths: for a
         // 24-hour listing it is that chance, else the chance of selling
@@ -192,6 +240,7 @@ impl Engine {
             sessions,
             sessions_source: source,
             tuned_on: if tuned { cal.cases as u32 } else { 0 },
+            p_prior: chosen.p_first,
         }))
     }
 

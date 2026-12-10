@@ -1,0 +1,343 @@
+//! The tuning on the player's own results ([`capital_core::calibration::own`]):
+//! after each import of the game's save, the ladder is worked out again on
+//! the last 30 days of results (`Engine::recalibrate`) and kept, with the
+//! weekly scores of the record (`track_week`). The pages read what was
+//! kept (`Engine::tuning`):
+//!
+//! * `ψ`, what the player is paid over the price advised, moves the
+//!   plan's profit bands and the goal's anchor;
+//! * `s`, the width of the profit bands, stretches them to what the
+//!   player's closed batches need;
+//! * the chance of selling is corrected on the player's auctions (the
+//!   liquidity card, the length of auctions, the stock advice).
+//!
+//! Each is used only while it beats the prior on the player's results,
+//! scored before they entered its fit; two worse weeks in a row send it
+//! back to the prior, and the record says so.
+
+use std::collections::{BTreeMap, HashMap};
+
+use serde::{Deserialize, Serialize};
+
+use capital_core::calibration::own::{psi_ladder, sell_ladder, week_of, width_ladder, BandCase, Ladder, PriceCase, SellCase, WINDOW_DAYS};
+use capital_core::liquidity::SellCalibration;
+use capital_core::outcome::{OwnEvidence, OwnLevel};
+use capital_core::record::Outcome as AuctionOutcome;
+use capital_core::{ItemId, Timestamp, DAY};
+
+use crate::analysis::tr;
+use crate::{Engine, Result};
+
+const KEY: &str = "tuning.v1";
+/// Closed batches before the record may say its ranges were checked.
+pub const CHECKED_FROM: u32 = 30;
+
+/// The player's own results the ladder is fitted on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OwnCases {
+    pub prices: Vec<PriceCase>,
+    /// The bands of the paper tables (what the width is fitted on).
+    pub bands: Vec<BandCase>,
+    /// The bands as they were said (shown), for the record's coverage.
+    pub said: Vec<BandCase>,
+    /// Expected and realised profit of the closed batches.
+    pub profits: Vec<(Timestamp, f64, f64)>,
+    pub sells: Vec<SellCase>,
+}
+
+/// The ladder as last worked out ([module docs](self)).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Tuning {
+    pub at: Timestamp,
+    pub psi: Ladder,
+    pub width: Ladder,
+    pub sell: Ladder,
+    /// The fitted correction of the chance of selling (its shift and the
+    /// auctions behind it).
+    pub sell_calibration: SellCalibration,
+    /// Closed batches with a band over the window, and those inside the
+    /// band they were given.
+    pub batches: u32,
+    pub batches_inside: u32,
+    /// Minutes an action at the house and a craft take, once measured.
+    pub minutes_house: Option<f64>,
+    pub minutes_craft: Option<f64>,
+}
+
+impl Tuning {
+    /// What the player realises of the plan's figures (the goal's anchor):
+    /// `e^ψ` while `ψ` is used, else 1.
+    pub fn plan_realisation(&self) -> f64 {
+        if self.psi.in_use { self.psi.value.exp() } else { 1.0 }
+    }
+
+    /// `ψ` and `s` as the profit bands use them (0 and 1 when not in use).
+    pub fn band_tuning(&self) -> (f64, f64) {
+        (if self.psi.in_use { self.psi.value } else { 0.0 }, if self.width.in_use { self.width.value } else { 1.0 })
+    }
+
+    /// The words beside a range of the crafts: checked when 30 batches or
+    /// more fell inside as often as honest bands do; tuned when `ψ` or `s`
+    /// is in use; nothing else.
+    pub fn own_evidence(&self) -> OwnEvidence {
+        let (lo, _) = capital_core::track::normal_range(self.batches);
+        if self.batches >= CHECKED_FROM && self.batches_inside >= lo {
+            return OwnEvidence { level: OwnLevel::Checked, cases: self.batches, inside: self.batches_inside, unit: "batches".into() };
+        }
+        if self.width.in_use {
+            return OwnEvidence { level: OwnLevel::Tuned, cases: self.width.cases, inside: 0, unit: "batches".into() };
+        }
+        if self.psi.in_use {
+            return OwnEvidence { level: OwnLevel::Tuned, cases: self.psi.cases, inside: 0, unit: "sales".into() };
+        }
+        OwnEvidence::default()
+    }
+}
+
+/// One step of the ladder as the record shows it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TuningLine {
+    /// `psi`, `width`, `sell`, `minutes`.
+    pub param: String,
+    /// `in_use`, `few`, `unproven`, `reverted`; `measured` for the minutes.
+    pub state: String,
+    pub value: f64,
+    pub prior: f64,
+    pub cases: u32,
+    pub from: u32,
+    /// Mean losses of the prior and of the tuning over the results scored
+    /// by both (lower is better).
+    pub prior_score: f64,
+    pub tuned_score: f64,
+    pub scored: u32,
+    pub text: String,
+}
+
+impl Engine {
+    /// The player's results of the last 30 days the ladder is fitted on.
+    pub(crate) fn own_cases(&self, now: Timestamp) -> Result<OwnCases> {
+        let db = self.db();
+        let since = now - (WINDOW_DAYS + 7) * DAY;
+        let advice = db.advice_records(since)?;
+        let outcomes: HashMap<i64, capital_core::record::AdviceOutcome> = db.advice_outcomes(since)?.into_iter().map(|o| (o.advice_id, o)).collect();
+        let auctions = db.own_auction_records(since)?;
+        drop(db);
+        let by_id: HashMap<i64, &capital_core::record::AdviceRecord> = advice.iter().map(|a| (a.id, a)).collect();
+        let mut out = OwnCases::default();
+        for x in auctions.iter().filter(|x| x.closed()) {
+            let Some(a) = x.advice_id.and_then(|k| by_id.get(&k)) else { continue };
+            let end = x.ended_at.unwrap_or(x.posted_at + i64::from(x.duration) * 3_600);
+            if let (Some(price), true) = (a.price.filter(|p| *p > 0), x.sold > 0 && a.kind == "sell") {
+                out.prices.push(PriceCase { at: end, log_ratio: (x.unit_price as f64 / price as f64).ln() });
+            }
+            if let Some(p) = a.forecast.p_prior.or(a.forecast.p_first) {
+                out.sells.push(SellCase { at: end, item_id: x.item_id, prior: p, sold: x.sold, posted: x.quantity });
+            }
+        }
+        for a in advice.iter().filter(|a| a.kind == "craft" && a.state == "closed") {
+            let Some(o) = outcomes.get(&a.id) else { continue };
+            let (Some(real), Some(at)) = (o.realised, o.closed_at) else { continue };
+            let share = if a.quantity > 0.0 { (o.done / a.quantity).clamp(0.0, 2.0) } else { 0.0 };
+            let mid = a.forecast.p50.or(a.forecast.profit);
+            if let Some(e) = a.forecast.profit {
+                out.profits.push((at, e as f64 * share, real as f64));
+            }
+            if let (Some(lo), Some(mid), Some(hi)) = (a.forecast.p10, mid, a.forecast.p90) {
+                let said = BandCase { at, p10: lo as f64 * share, p50: mid as f64 * share, p90: hi as f64 * share, realised: real as f64 };
+                let (plo, pmid, phi) = a.forecast.paper.unwrap_or((lo, mid, hi));
+                out.bands.push(BandCase { at, p10: plo as f64 * share, p50: pmid as f64 * share, p90: phi as f64 * share, realised: real as f64 });
+                out.said.push(said);
+            }
+        }
+        for v in [&mut out.bands, &mut out.said] {
+            v.sort_by_key(|c| c.at);
+        }
+        out.prices.sort_by_key(|c| c.at);
+        out.sells.sort_by_key(|c| c.at);
+        Ok(out)
+    }
+
+    /// Works the ladder out on the player's results and keeps it, with the
+    /// weekly scores of the record. After each import.
+    pub fn recalibrate(&self, now: Timestamp) -> Result<Tuning> {
+        let cases = self.own_cases(now)?;
+        let t = self.tuning_of(&cases, now)?;
+        let mut db = self.db();
+        if let Ok(j) = serde_json::to_string(&t) {
+            db.set_setting(KEY, &j)?;
+        }
+        let rows: Vec<(String, f64, i64)> = [&t.psi, &t.width, &t.sell]
+            .iter()
+            .flat_map(|l| [(format!("own:{}", l.param), l.value, i64::from(l.cases)), (format!("own:{}:in_use", l.param), f64::from(u8::from(l.in_use)), i64::from(l.guard.cases))])
+            .collect();
+        db.put_calibrations(&rows, now, Some("tuned on the player's own results"))?;
+        drop(db);
+        self.write_track_weeks(&cases, &t, now)?;
+        Ok(t)
+    }
+
+    fn tuning_of(&self, cases: &OwnCases, now: Timestamp) -> Result<Tuning> {
+        let (cal, sell) = sell_ladder(&cases.sells, now);
+        let inside = cases.said.iter().filter(|c| now - c.at <= WINDOW_DAYS * DAY && c.stretch() <= 1.0).count() as u32;
+        let minutes = self.action_minutes(now)?;
+        Ok(Tuning {
+            at: now,
+            psi: psi_ladder(&cases.prices, now),
+            width: width_ladder(&cases.bands, now),
+            sell,
+            sell_calibration: cal,
+            batches: cases.said.iter().filter(|c| now - c.at <= WINDOW_DAYS * DAY).count() as u32,
+            batches_inside: inside,
+            minutes_house: minutes.map(|m| m.at_house),
+            minutes_craft: minutes.map(|m| m.craft),
+        })
+    }
+
+    /// The ladder as last worked out (after the last import); worked out
+    /// now when it never was.
+    pub fn tuning(&self, now: Timestamp) -> Result<Tuning> {
+        if let Some(t) = self.db().setting(KEY)?.and_then(|j| serde_json::from_str::<Tuning>(&j).ok()) {
+            return Ok(t);
+        }
+        self.recalibrate(now)
+    }
+
+    /// The ladder in words, for the record.
+    pub fn tuning_lines(&self, now: Timestamp) -> Result<Vec<TuningLine>> {
+        let settings = self.settings()?;
+        let t = self.tuning(now)?;
+        let mut out = Vec::new();
+        for l in [&t.psi, &t.width, &t.sell] {
+            let what = match l.param.as_str() {
+                "psi" => tr(&settings, "il prezzo che incassi", "the price you are paid"),
+                "width" => tr(&settings, "la larghezza delle fasce", "the width of the ranges"),
+                _ => tr(&settings, "la probabilità di vendere", "the chance of selling"),
+            };
+            let value = match l.param.as_str() {
+                "psi" => tr(&settings, &format!("{:.0}% del prezzo consigliato", l.value.exp() * 100.0), &format!("{:.0}% of the price advised", l.value.exp() * 100.0)),
+                "width" => tr(&settings, &format!("fasce {:.1} volte quelle di partenza", l.value), &format!("ranges {:.1} times the starting ones", l.value)),
+                _ => String::new(),
+            };
+            let text = match l.state() {
+                "in_use" if value.is_empty() => tr(&settings, &format!("Tarata sui tuoi risultati: {what} ({} casi).", l.cases), &format!("Tuned on your results: {what} ({} cases).", l.cases)),
+                "in_use" => tr(&settings, &format!("Tarata sui tuoi risultati: {what}, {value} ({} casi).", l.cases), &format!("Tuned on your results: {what}, {value} ({} cases).", l.cases)),
+                "few" => tr(&settings, &format!("{what}: ancora pochi casi ({}, ne servono {}), vale la stima di partenza.", l.cases, l.from), &format!("{what}: still few cases ({}; it takes {}), the starting estimate holds.", l.cases, l.from)),
+                "reverted" => tr(
+                    &settings,
+                    &format!("{what}: la taratura sui tuoi risultati ha fatto peggio di quella di partenza per due settimane; torna quella di partenza."),
+                    &format!("{what}: the tuning on your results did worse than the starting one for two weeks; back to the starting one."),
+                ),
+                _ => tr(
+                    &settings,
+                    &format!("{what}: la taratura sui tuoi risultati non fa ancora meglio di quella di partenza; vale quella di partenza."),
+                    &format!("{what}: the tuning on your results does not do better than the starting one yet; the starting one holds."),
+                ),
+            };
+            out.push(TuningLine {
+                param: l.param.clone(),
+                state: l.state().into(),
+                value: l.value,
+                prior: l.prior,
+                cases: l.cases,
+                from: l.from,
+                prior_score: l.guard.prior,
+                tuned_score: l.guard.tuned,
+                scored: l.guard.cases,
+                text: {
+                    let mut c = text.chars();
+                    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+                },
+            });
+        }
+        let measured = t.minutes_house.zip(t.minutes_craft);
+        out.push(TuningLine {
+            param: "minutes".into(),
+            state: if measured.is_some() { "measured" } else { "few" }.into(),
+            value: t.minutes_house.unwrap_or(0.0),
+            prior: 0.0,
+            cases: 0,
+            from: crate::today::MIN_TIMED,
+            text: match measured {
+                Some((h, c)) => tr(
+                    &settings,
+                    &format!("Minuti per azione, misurati: {h:.1} alla casa d'aste, {c:.1} per un craft."),
+                    &format!("Minutes per action, measured: {h:.1} at the auction house, {c:.1} per craft."),
+                ),
+                None => tr(&settings, "Minuti per azione: non ancora misurati (10 azioni per tipo).", "Minutes per action: not measured yet (10 actions of each kind)."),
+            },
+            ..Default::default()
+        });
+        Ok(out)
+    }
+
+    /// The weekly scores of the record (`track_week`), per kind: batches
+    /// (cases, inside, expected and realised), the chance of selling
+    /// (Brier), auctions by length, and the guard of each tuning.
+    fn write_track_weeks(&self, cases: &OwnCases, t: &Tuning, now: Timestamp) -> Result<()> {
+        #[derive(Default, Serialize)]
+        struct Batches {
+            cases: u32,
+            inside: u32,
+            expected: f64,
+            realised: f64,
+        }
+        #[derive(Default, Serialize)]
+        struct Sells {
+            cases: u32,
+            brier_sum: f64,
+        }
+        let mut batches: BTreeMap<i64, Batches> = BTreeMap::new();
+        for c in &cases.said {
+            let b = batches.entry(week_of(c.at)).or_default();
+            b.cases += 1;
+            b.inside += u32::from(c.stretch() <= 1.0);
+        }
+        for (at, e, r) in &cases.profits {
+            let b = batches.entry(week_of(*at)).or_default();
+            b.expected += e;
+            b.realised += r;
+        }
+        let mut sells: BTreeMap<i64, Sells> = BTreeMap::new();
+        for c in cases.sells.iter().filter(|c| c.posted > 0) {
+            let s = sells.entry(week_of(c.at)).or_default();
+            s.cases += 1;
+            s.brier_sum += (c.prior - c.sold.min(c.posted) as f64 / c.posted as f64).powi(2);
+        }
+        let mut lengths: BTreeMap<i64, Vec<capital_core::record::OwnAuctionRecord>> = BTreeMap::new();
+        for a in self.db().own_auction_records(now - (WINDOW_DAYS + 7) * DAY)? {
+            lengths.entry(week_of(a.posted_at)).or_default().push(a);
+        }
+        let db = self.db();
+        for (w, b) in &batches {
+            db.put_track_week(*w, "craft", &serde_json::to_string(b).unwrap_or_default())?;
+        }
+        for (w, s) in &sells {
+            db.put_track_week(*w, "sell", &serde_json::to_string(s).unwrap_or_default())?;
+        }
+        for (w, list) in &lengths {
+            let d = capital_core::record::by_duration(list);
+            let sold = list.iter().filter(|a| a.outcome == Some(AuctionOutcome::Sold)).count();
+            let j = serde_json::json!({ "posted": list.len(), "sold": sold, "by_duration": d });
+            db.put_track_week(*w, "auctions", &j.to_string())?;
+        }
+        for l in [&t.psi, &t.width, &t.sell] {
+            for g in &l.guard.weeks {
+                let j = serde_json::json!({ "cases": g.cases, "prior": g.prior, "tuned": g.tuned, "in_use": l.in_use });
+                db.put_track_week(g.week, &format!("guard:{}", l.param), &j.to_string())?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The correction of the chance of selling for an item, when the
+    /// ladder uses it: the calibration and the item's own units sold and
+    /// posted.
+    pub(crate) fn sell_tuning(&self, item: ItemId, now: Timestamp) -> Result<Option<(SellCalibration, (u64, u64))>> {
+        let t = self.tuning(now)?;
+        if !t.sell.in_use {
+            return Ok(None);
+        }
+        let own = self.sell_calibration(item, now)?.1;
+        Ok(Some((t.sell_calibration, own)))
+    }
+}

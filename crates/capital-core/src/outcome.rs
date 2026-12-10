@@ -67,6 +67,65 @@ impl Evidence {
     }
 }
 
+/// How far the player's own results bear on a range, on top of
+/// [`Evidence`] (which keeps its meaning: a range is shown when it is
+/// `market`): not yet, tuned on them ("tuned on 43 of your batches"), or
+/// checked against them ("checked: 24 of 30 inside the range").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OwnLevel {
+    #[default]
+    None,
+    Tuned,
+    Checked,
+}
+
+impl OwnLevel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            OwnLevel::None => "",
+            OwnLevel::Tuned => "tuned",
+            OwnLevel::Checked => "checked",
+        }
+    }
+}
+
+/// The player's own results behind a range ([`OwnLevel`]): the level, the
+/// results it rests on (`cases`, of the kind `unit`: `batches`, `sales`,
+/// `auctions`) and, when checked, how many fell inside.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnEvidence {
+    pub level: OwnLevel,
+    pub cases: u32,
+    pub inside: u32,
+    pub unit: String,
+}
+
+impl OwnEvidence {
+    /// The words beside the figure: "tarato su 43 tuoi lotti" / "tuned on
+    /// 43 of your batches"; "verificato: 24 su 30 nella fascia" /
+    /// "checked: 24 of 30 inside the range". Empty when the player's
+    /// results do not bear on it yet.
+    pub fn words(&self, it: bool) -> String {
+        let n = self.cases;
+        match (self.level, it) {
+            (OwnLevel::None, _) => String::new(),
+            (OwnLevel::Checked, true) => format!("verificato: {} su {n} nella fascia", self.inside),
+            (OwnLevel::Checked, false) => format!("checked: {} of {n} inside the range", self.inside),
+            (OwnLevel::Tuned, true) => match self.unit.as_str() {
+                "sales" => format!("tarato su {n} tue vendite"),
+                "auctions" => format!("tarato su {n} tue aste"),
+                _ => format!("tarato su {n} tuoi lotti"),
+            },
+            (OwnLevel::Tuned, false) => match self.unit.as_str() {
+                "sales" => format!("tuned on {n} of your sales"),
+                "auctions" => format!("tuned on {n} of your auctions"),
+                _ => format!("tuned on {n} of your batches"),
+            },
+        }
+    }
+}
+
 /// The outcome of an action, or of a whole plan, in copper.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Outcome {
@@ -82,6 +141,9 @@ pub struct Outcome {
     pub evidence: Evidence,
     /// Cases the range rests on (batches picked, prices scored).
     pub cases: u32,
+    /// The player's own results behind the range, when they bear on it.
+    #[serde(default)]
+    pub own: OwnEvidence,
 }
 
 impl Outcome {
@@ -210,6 +272,7 @@ impl Sample {
             p_loss: Some(v.iter().filter(|x| **x < 0.0).count() as f64 / v.len() as f64),
             evidence,
             cases,
+            own: OwnEvidence::default(),
         }
     }
 }

@@ -27,6 +27,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+pub mod own;
+
 use serde::{Deserialize, Serialize};
 
 use crate::money::Copper;
@@ -646,6 +648,38 @@ impl PickBands {
         PickBands { asked, classes, pooled, within: inner, days, cases: n, rho: icc(&groups), test: PickTest { asked, ..Default::default() }, ships: false }
     }
 
+    /// The bands tuned on the player's own results
+    /// ([`own`](self::own)): every ratio moved by `psi` (the price the
+    /// player is paid over the one counted, in logs) and the spread around
+    /// the median stretched `s` times (the width that brings the player's
+    /// closed batches back to eight in ten). `psi = 0, s = 1`: the same.
+    pub fn tuned(&self, psi: f64, s: f64) -> PickBands {
+        let s = if s.is_finite() && s > 0.0 { s } else { 1.0 };
+        let psi = if psi.is_finite() { psi } else { 0.0 };
+        if s == 1.0 && psi == 0.0 {
+            return self.clone();
+        }
+        let stretch = |q: Quantiles3| Quantiles3::new(q.p50 + s * (q.p10 - q.p50) + psi, q.p50 + psi, q.p50 + s * (q.p90 - q.p50) + psi);
+        // The days' medians: their spread around their own median too
+        // (what the batches of a day share).
+        let mut days = self.days.clone();
+        let center = if days.is_empty() { 0.0 } else { quantile(&mut days.clone(), 0.5) };
+        for d in days.iter_mut() {
+            *d = center + s * (*d - center);
+        }
+        // The within-day classes carry no centre of their own (the day's
+        // median holds it): stretched only; ψ moves the days.
+        let within = |q: Quantiles3| Quantiles3::new(q.p50 + s * (q.p10 - q.p50), q.p50, q.p50 + s * (q.p90 - q.p50));
+        let days = if days.is_empty() { days } else { days.into_iter().map(|d| d + psi).collect() };
+        PickBands {
+            classes: self.classes.iter().map(|(q, n)| (within(*q), *n)).collect(),
+            pooled: stretch(self.pooled),
+            within: within(self.within),
+            days,
+            ..self.clone()
+        }
+    }
+
     /// The within-day part of a batch's ratio: its size class's (every
     /// size's when the class has no picks).
     pub fn class(&self, revenue: f64) -> Quantiles3 {
@@ -1024,6 +1058,20 @@ mod tests {
         let back = PickBands::from_rows(&rows, "band:x:pick:").unwrap();
         assert_eq!((back.pooled, back.within, &back.days), (b.pooled, b.within, &b.days));
         assert_eq!((back.ships, back.cases), (b.ships, b.cases));
+    }
+
+    #[test]
+    fn bands_tuned_on_own_results_move_and_stretch() {
+        let b = PickBands::measure(&picks(20, 30, 0.15, 3), false);
+        let same = b.tuned(0.0, 1.0);
+        assert_eq!((same.pooled, same.within, &same.days), (b.pooled, b.within, &b.days));
+        let draws = Draws::new(2_000, 3, b.rho);
+        let lot = Pick { day: 0, budget: 1, product: 1, counted: 1_000, units: 20.0, cost: 15_000, deposits: 0, expected: 4_000, next: None, cut_bps: 500 };
+        let s0 = b.plan_sample(&[&lot], &draws);
+        let s1 = b.tuned(-0.1, 1.5).plan_sample(&[&lot], &draws);
+        let width = |s: &crate::outcome::Sample| s.quantile(0.9) - s.quantile(0.1);
+        assert!(s1.quantile(0.5) < s0.quantile(0.5), "paid less: a lower median");
+        assert!(width(&s1) > 1.3 * width(&s0), "{} {}", width(&s1), width(&s0));
     }
 
     #[test]

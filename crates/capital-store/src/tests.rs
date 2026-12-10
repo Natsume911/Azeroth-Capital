@@ -422,3 +422,64 @@ fn the_record_of_own_auctions_advice_and_play_is_kept_and_completed() {
     s.enforce_retention(now, MAX_HISTORY_SECS).unwrap();
     assert!(s.own_auction_records(0).unwrap().is_empty(), "posted over 400 days before");
 }
+
+#[test]
+fn the_goals_memory_and_what_an_advice_realised_are_kept() {
+    use capital_core::record::{AdviceForecast, AdviceOutcome, AdviceRecord};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v11.sqlite");
+    // A database of the version before, with an advice and its outcome.
+    {
+        let mut conn = rusqlite::Connection::open(&path).unwrap();
+        for (i, sql) in schema::MIGRATIONS.iter().enumerate().take(11) {
+            let tx = conn.transaction().unwrap();
+            tx.execute_batch(sql).unwrap();
+            tx.pragma_update(None, "user_version", (i + 1) as i64).unwrap();
+            tx.commit().unwrap();
+        }
+        conn.execute("INSERT INTO advice(id, made_at, day, market, character_id, kind, quantity, forecast) VALUES (1, 100, 0, 'eu/normal/alliance', 'C1', 'sell', 5, '{}')", []).unwrap();
+        conn.execute("INSERT INTO advice_outcome(advice_id, posted, sold, updated_at) VALUES (1, 5, 3, 200)", []).unwrap();
+    }
+    let s = Store::open(&path).unwrap();
+    assert_eq!(s.schema_version().unwrap(), 12);
+    let o = &s.advice_outcomes(0).unwrap()[0];
+    assert_eq!((o.posted, o.sold, o.realised, o.left_units, o.left_value), (5, 3, None, 0, 0), "kept, with nothing realised yet");
+    // A closed batch: its profit and what was left at the merchant's price.
+    let a = AdviceRecord {
+        id: 0,
+        made_at: 86_400 * 3,
+        market: "eu/normal/alliance".into(),
+        character_id: "C1".into(),
+        kind: "craft".into(),
+        item_id: 118,
+        spell_id: 7,
+        quantity: 10.0,
+        price: None,
+        duration: None,
+        gold: Some(5_000),
+        forecast: AdviceForecast { profit: Some(2_000), p10: Some(500), p50: Some(1_900), p90: Some(3_500), cost: Some(5_000), units: Some(10.0), ..Default::default() },
+        state: "open".into(),
+    };
+    let k = s.log_advice(&a, None).unwrap();
+    assert_eq!(s.advice_records(86_400).unwrap()[0].forecast.cost, Some(5_000));
+    s.set_advice_outcome(&AdviceOutcome { advice_id: k, done: 10.0, posted: 10, sold: 8, realised: Some(1_234), left_units: 2, left_value: 40, closed_at: Some(86_400 * 5), ..Default::default() }, "closed", 86_400 * 5).unwrap();
+    let o = s.advice_outcomes(86_400).unwrap().into_iter().find(|o| o.advice_id == k).unwrap();
+    assert_eq!((o.realised, o.left_units, o.left_value), (Some(1_234), 2, 40));
+    // The goal's memory: the first odds of a day stay; the outcome at the
+    // deadline is set once; it goes 30 days after the deadline.
+    let deadline = 86_400 * 20;
+    let day = |d: i64, tenths: u8| GoalLogRow { day: d, goal: 10_000_000, deadline, gold: 6_000_000, tenths: Some(tenths), needed: Some(400_000), plan: Some(380_000), ..Default::default() };
+    s.put_goal_day(&day(10, 7)).unwrap();
+    s.put_goal_day(&day(10, 9)).unwrap();
+    s.put_goal_day(&day(11, 6)).unwrap();
+    let rows = s.goal_days(Some((10_000_000, deadline))).unwrap();
+    assert_eq!(rows.iter().map(|r| r.tenths).collect::<Vec<_>>(), vec![Some(7), Some(6)]);
+    assert_eq!(s.set_goal_outcome(10_000_000, deadline, true, 10_500_000).unwrap(), 2);
+    assert_eq!(s.set_goal_outcome(10_000_000, deadline, false, 1).unwrap(), 0, "set once");
+    assert!(s.goal_days(None).unwrap().iter().all(|r| r.reached == Some(true) && r.final_gold == Some(10_500_000)));
+    let mut s = s;
+    s.enforce_retention(deadline + 29 * 86_400, MAX_HISTORY_SECS).unwrap();
+    assert_eq!(s.goal_days(None).unwrap().len(), 2);
+    s.enforce_retention(deadline + 31 * 86_400, MAX_HISTORY_SECS).unwrap();
+    assert!(s.goal_days(None).unwrap().is_empty());
+}

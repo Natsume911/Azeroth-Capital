@@ -406,6 +406,28 @@ CREATE TABLE play_time (
 
 UPDATE ledger SET counterparty = NULL;
 "#,
+    // 12 — the gold goal's odds as said each day, and what came of the goal
+    // at its deadline (a memory for the player, kept until 30 days after
+    // the deadline); the profit an advice realised once closed, with what
+    // was left counted at the merchant's price.
+    r#"
+CREATE TABLE goal_log (
+    day        INTEGER NOT NULL,
+    goal       INTEGER NOT NULL,
+    deadline   INTEGER NOT NULL,
+    gold       INTEGER NOT NULL,
+    tenths     INTEGER,
+    needed     INTEGER,
+    plan       INTEGER,
+    reached    INTEGER,
+    final_gold INTEGER,
+    PRIMARY KEY (day, goal, deadline)
+) WITHOUT ROWID;
+
+ALTER TABLE advice_outcome ADD COLUMN realised INTEGER;
+ALTER TABLE advice_outcome ADD COLUMN left_units INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE advice_outcome ADD COLUMN left_value INTEGER NOT NULL DEFAULT 0;
+"#,
 ];
 
 /// The migration (1-based) after which no name of another player is kept:

@@ -44,6 +44,27 @@ Parity = {
 		{ price = 31000, profit = 1000, sold = 10, crafts = 31, days = 31, level = "bad" },
 		{ profit = 500, sold = 10, level = "good" }, -- the recipe's price unknown
 	},
+	-- The hours (UTC) a player lists at: his region's evening (and lunch,
+	-- morning) until a week of his own days at the auction house is
+	-- measured, then the most frequent starts of his sessions at least three
+	-- hours apart. duration.rs `regional_session_hours` and
+	-- `measured_session_hours`, Guard.lua `G.RegionalHours` and
+	-- `G.MeasuredHours`. `days`: the hours in game of each day, one bit an
+	-- hour; `hours` nil: not measured.
+	hours = {
+		{ region = "eu", n = 1, regional = { 20 } },
+		{ region = "eu", n = 3, regional = { 7, 12, 20 } },
+		{ region = "us", n = 1, regional = { 2 } },
+		{ region = "us", n = 2, regional = { 2, 18 } },
+		{ region = "tw", n = 3, regional = { 0, 5, 13 } },
+		{ region = "xx", n = 2, regional = { 13, 21 } },
+		{ n = 1, days = { 16252928, 16252928, 16252928, 16252928, 16252928, 16252928, 16257024 }, hours = { 19 } },
+		{ n = 2, days = { 16252928, 16252928, 16252928, 16252928, 16252928, 16252928, 16257024 }, hours = { 12, 19 } },
+		{ n = 1, days = { 16252928, 16252928, 16252928, 16252928, 16252928, 16252928 } },
+		{ n = 1, days = { 12582915, 12582915, 12582915, 12582915, 12582915, 12582915, 12582915 }, hours = { 22 } },
+		{ n = 3, days = { 768, 768, 768, 98304, 98304, 3145728, 3145728, 3145728, 3145728 }, hours = { 8, 15, 20 } },
+		{ n = 2, days = { 768, 1536, 768, 1536, 768, 1536, 768 }, hours = { 8 } },
+	},
 	-- The length of an auction: per unit, margin × the chance the lot sells
 	-- within three listings − deposit × the listings expected to expire,
 	-- each listing posted at a session of the player, selling in its hours

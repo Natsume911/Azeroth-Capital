@@ -317,6 +317,77 @@ function G.SessionHours(n)
 	return { 8, 13, 21 }
 end
 
+-- The hours (UTC) players of a region list at until a week of their own is
+-- measured: their local evening, lunch and morning. Conventions, not
+-- measures (Europe's evening about 20 UTC, the Americas' about 02 UTC). The
+-- engine's `regional_session_hours` (duration.rs), checked against
+-- fixtures/parity.lua.
+G.REGION_HOURS = { eu = { 20, 12, 7 }, us = { 2, 18, 13 }, kr = { 12, 4, 23 }, tw = { 13, 5, 0 } }
+function G.RegionalHours(region, n)
+	local r = G.REGION_HOURS[region or ""]
+	if not r then return G.SessionHours(n) end
+	n = tonumber(n) or 1
+	local out = { r[1] }
+	if n >= 2 then out[#out + 1] = r[2] end
+	if n >= 3 then out[#out + 1] = r[3] end
+	table.sort(out)
+	return out
+end
+
+-- The hours (UTC) a player starts his sessions at, from his days at the
+-- auction house (`days`: the hours in game of each, one bit an hour): the
+-- first hour of each run (a run across midnight starts the evening before),
+-- the n most frequent starts at least three hours apart (the earlier hour
+-- on a tie), in order; nil under seven days. The engine's
+-- `measured_session_hours`, checked against fixtures/parity.lua.
+local function bit(mask, h) return math.floor(mask / 2 ^ h) % 2 == 1 end
+function G.MeasuredHours(days, n)
+	local masks = {}
+	for _, d in ipairs(days or {}) do
+		d = (tonumber(d) or 0) % 2 ^ 24
+		if d > 0 then masks[#masks + 1] = d end
+	end
+	if #masks < 7 then return nil end
+	local counts = {}
+	for h = 0, 23 do counts[h] = 0 end
+	for _, d in ipairs(masks) do
+		for h = 0, 23 do
+			if bit(d, h) and not bit(d, (h + 23) % 24) then counts[h] = counts[h] + 1 end
+		end
+	end
+	local order = {}
+	for h = 0, 23 do if counts[h] > 0 then order[#order + 1] = h end end
+	table.sort(order, function(a, b)
+		if counts[a] ~= counts[b] then return counts[a] > counts[b] end
+		return a < b
+	end)
+	n = math.max(1, math.min(3, tonumber(n) or 1))
+	local picked = {}
+	for _, h in ipairs(order) do
+		if #picked >= n then break end
+		local ok = true
+		for _, p in ipairs(picked) do
+			local d = math.abs(p - h)
+			if math.min(d, 24 - d) < 3 then ok = false end
+		end
+		if ok then picked[#picked + 1] = h end
+	end
+	if #picked == 0 then return nil end
+	table.sort(picked)
+	return picked
+end
+
+-- The hours the player lists at: the app's (measured or by region), else
+-- the addon's own week of days at the auction house, else the region's.
+function G.ListHours()
+	local d = ns.AppData()
+	if d and type(d.hours) == "table" and #d.hours > 0 then return d.hours end
+	local n = G.Sessions()
+	local c = ns.Char()
+	local masks = ns.Play and ns.Play.DayMasks and ns.Play.DayMasks(c)
+	return G.MeasuredHours(masks, n) or G.RegionalHours(c and c.region, n)
+end
+
 local function rhythmOver(start, hours)
 	if hours <= 0 then return 1 end
 	local sum = 0
@@ -444,7 +515,7 @@ function G.Duration(itemID, qty, price, book)
 	local ahead = book and G.Ahead(book, price) or 0
 	local hour = math.floor(ns.Now() / 3600) % 24
 	local a = G.PickDuration({ margin = net - vendor, vendor = vendor, rates = G.DepositRates(neutral), qty = qty, ahead = ahead,
-		sold = sold, sessions = G.SessionHours(G.Sessions()), hour = hour })
+		sold = sold, sessions = G.ListHours(), hour = hour })
 	-- Hours to sell: the units before and the lot, at the front about half
 	-- the hours (the curve's mean over a day).
 	a.hours = (ahead + qty) / (0.49 * sold / 24)

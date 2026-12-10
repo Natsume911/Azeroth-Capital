@@ -573,6 +573,19 @@ ns.On("PLAYER_LOGOUT", function()
 	ns.Safe(P.Tick)
 end)
 
+-- The hours in game (one bit an hour) of the days the character came to the
+-- auction house, for the hours it lists at (Guard's G.MeasuredHours).
+function P.DayMasks(c)
+	c = c or ns.Char()
+	if not (c and type(c.play) == "table") then return nil end
+	local out = {}
+	for day in pairs(c.play) do
+		local d = P.Day(c, day)
+		if d.auction > 0 or d.posts > 0 then out[#out + 1] = d.hours end
+	end
+	return out
+end
+
 -- Times a day the character came to the auction house, over the days it
 -- did (runs of hours in game), once seven such days are known.
 function P.SessionsPerDay(c)

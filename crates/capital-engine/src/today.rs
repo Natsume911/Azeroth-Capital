@@ -189,7 +189,13 @@ impl Engine {
     /// Today's plan for a character of `market` (the one asked for, or the
     /// market's crafter).
     pub fn today(&self, market: &MarketKey, character_id: Option<&str>, now: Timestamp) -> Result<TodayPlan> {
-        let settings = self.settings()?;
+        self.today_with(&self.settings()?, market, character_id, now, true)
+    }
+
+    /// Today's plan under `settings` (a what-if: another time choice);
+    /// `shown`: the plan is the one shown, kept for the rest of the day.
+    pub(crate) fn today_with(&self, settings: &Settings, market: &MarketKey, character_id: Option<&str>, now: Timestamp, shown: bool) -> Result<TodayPlan> {
+        let settings = settings.clone();
         let t = |it: &str, en: &str| tr(&settings, it, en);
         let character = self.planning_character(market, character_id)?;
         let wealth = character.as_ref().map(|c| c.money.max(0)).unwrap_or(0);
@@ -310,12 +316,18 @@ impl Engine {
             .map(|(_, l)| l);
         let limits = Limits { cash, minutes: time_limit, wealth };
         let a = allocate(&actions, &limits, risk, previous.as_deref());
-        let shown: Vec<(String, usize)> = a.lines.iter().map(|l| (actions[l.action].key.clone(), l.steps)).collect();
-        if let Ok(j) = serde_json::to_string(&(day, &shown)) {
-            self.db().set_setting(&prev_key, &j)?;
+        let lines_shown: Vec<(String, usize)> = a.lines.iter().map(|l| (actions[l.action].key.clone(), l.steps)).collect();
+        if shown {
+            if let Ok(j) = serde_json::to_string(&(day, &lines_shown)) {
+                self.db().set_setting(&prev_key, &j)?;
+            }
         }
 
-        let outcome = a.outcome(&actions);
+        let mut outcome = a.outcome(&actions);
+        // The player's own results behind the range of the crafts.
+        if outcome.evidence.ranged() && a.lines.iter().any(|l| actions[l.action].kind == ActionKind::Craft) {
+            outcome.own = self.tuning(now)?.own_evidence();
+        }
         let total_mean = outcome.mean as f64;
         let mut lines = Vec::new();
         let (mut buys, mut crafts, mut posts) = (0u32, 0u32, 0u32);
@@ -467,6 +479,9 @@ pub fn headline_in(language: &str, o: &Outcome, lines: usize) -> String {
 
 fn evidence_text(settings: &Settings, o: &Outcome, measured: bool) -> String {
     let t = |it: &str, en: &str| tr(settings, it, en);
+    if o.evidence.ranged() && o.own.level != capital_core::outcome::OwnLevel::None {
+        return o.own.words(settings.language == "it");
+    }
     match o.evidence {
         Evidence::Market => t(&format!("stima iniziale (prezzi del mercato, {} lotti passati)", o.cases), &format!("first estimate (market prices, {} past batches)", o.cases)),
         Evidence::CannotEstimate => t("nessuna fascia: una riga è in una classe di prezzi che qui non regge la prova (non stimabile)", "no range: a line is in a class of prices that fails its test here (cannot be estimated)"),

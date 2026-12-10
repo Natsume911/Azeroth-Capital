@@ -8,17 +8,19 @@
 //! factor per item (the region's average is not the house's). Each day's
 //! auctions are predicted before they enter what is known.
 
+#[cfg(test)]
 use super::*;
 
-struct Rng(u64);
+/// The simulator's generator (deterministic).
+pub struct Rng(pub u64);
 
 impl Rng {
-    fn next(&mut self) -> f64 {
+    pub fn unit(&mut self) -> f64 {
         self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
         ((self.0 >> 11) as f64) / ((1u64 << 53) as f64)
     }
-    fn normal(&mut self) -> f64 {
-        let (u1, u2) = (self.next().max(1e-12), self.next());
+    pub fn normal(&mut self) -> f64 {
+        let (u1, u2) = (self.unit().max(1e-12), self.unit());
         (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos()
     }
     fn poisson(&mut self, lambda: f64) -> u64 {
@@ -31,7 +33,7 @@ impl Rng {
         let l = (-lambda).exp();
         let (mut k, mut p) = (0u64, 1.0);
         loop {
-            p *= self.next();
+            p *= self.unit();
             if p <= l {
                 return k;
             }
@@ -39,10 +41,10 @@ impl Rng {
         }
     }
     fn geometric(&mut self, p: f64) -> u64 {
-        ((1.0 - self.next()).ln() / (1.0 - p).max(1e-9).ln()).floor().max(0.0) as u64 + 1
+        ((1.0 - self.unit()).ln() / (1.0 - p).max(1e-9).ln()).floor().max(0.0) as u64 + 1
     }
     fn uniform(&mut self, a: f64, b: f64) -> f64 {
-        a + (b - a) * self.next()
+        a + (b - a) * self.unit()
     }
 }
 
@@ -58,20 +60,20 @@ struct Auction {
 }
 
 /// One of the player's auctions: (day, posted, sold).
-type Outcome = (u32, u64, u64);
+pub type Outcome = (u32, u64, u64);
 
 /// Simulates one item for `days` days; the player's auctions and the
 /// item's true sales a day.
-fn item(rng: &mut Rng, days: u32) -> (Vec<Outcome>, f64) {
+pub fn item(rng: &mut Rng, days: u32) -> (Vec<Outcome>, f64) {
     let lam = rng.uniform(8f64.ln(), 400f64.ln()).exp();
-    let sellers = 2 + (rng.next() * 14.0) as usize;
+    let sellers = 2 + (rng.unit() * 14.0) as usize;
     let sup = rng.uniform(0.7, 1.8);
     let undercut = rng.uniform(0.5, 0.97);
     let bots = rng.uniform(0.0, 0.6);
-    let stack = [1.0, 5.0, 10.0, 20.0][(rng.next() * 4.0) as usize % 4];
-    let batch = [1.0, 3.0, 8.0][(rng.next() * 3.0) as usize % 3];
+    let stack = [1.0, 5.0, 10.0, 20.0][(rng.unit() * 4.0) as usize % 4];
+    let batch = [1.0, 3.0, 8.0][(rng.unit() * 3.0) as usize % 3];
     let floor: Vec<f64> = (0..sellers).map(|_| rng.uniform(0.80, 0.95)).collect();
-    let is_bot: Vec<bool> = (0..sellers).map(|_| rng.next() < bots).collect();
+    let is_bot: Vec<bool> = (0..sellers).map(|_| rng.unit() < bots).collect();
     let mut v = 10_000.0f64;
     let mut book: Vec<Auction> = Vec::new();
     let mut out = Vec::new();
@@ -95,7 +97,7 @@ fn item(rng: &mut Rng, days: u32) -> (Vec<Outcome>, f64) {
         // Bots undercut cancel and post again a copper under the cheapest.
         if let Some(mut pmin) = book.iter().map(|a| a.price).reduce(f64::min) {
             for a in book.iter_mut() {
-                if a.owner >= 0 && is_bot[a.owner as usize] && a.price > pmin && pmin - 1.0 >= floor[a.owner as usize] * v && rng.next() < 0.5 {
+                if a.owner >= 0 && is_bot[a.owner as usize] && a.price > pmin && pmin - 1.0 >= floor[a.owner as usize] * v && rng.unit() < 0.5 {
                     a.price = pmin - 1.0;
                     a.expires = hour + 24;
                     pmin = a.price;
@@ -103,11 +105,11 @@ fn item(rng: &mut Rng, days: u32) -> (Vec<Outcome>, f64) {
             }
         }
         for _ in 0..rng.poisson(post_rate) {
-            let s = (rng.next() * sellers as f64) as usize % sellers;
+            let s = (rng.unit() * sellers as f64) as usize % sellers;
             let q = rng.poisson(stack).max(1);
             let pmin = book.iter().map(|a| a.price).reduce(f64::min);
             let p = match pmin {
-                Some(m) if rng.next() < undercut && m - 1.0 >= floor[s] * v => m - 1.0,
+                Some(m) if rng.unit() < undercut && m - 1.0 >= floor[s] * v => m - 1.0,
                 _ => (floor[s] * v).max(v * (rng.normal() * 0.08).exp()),
             };
             next_id += 1;
@@ -154,6 +156,7 @@ fn item(rng: &mut Rng, days: u32) -> (Vec<Outcome>, f64) {
     (out, sold_total as f64 / days as f64)
 }
 
+#[cfg(test)]
 #[test]
 fn learning_from_own_auctions_finds_the_chance_of_selling() {
     let (runs, items, days, burn) = (2u64, 30, 30u32, 5u32);

@@ -59,6 +59,23 @@ pub const USUAL_MIN_DAYS: usize = 3;
 pub const BLIZZARD_TTL_SECS: i64 = 30 * DAY;
 /// Longest history the user may choose to keep (other sources).
 pub const MAX_HISTORY_SECS: i64 = 400 * DAY;
+/// The odds said of a gold goal are kept this long after its deadline.
+pub const GOAL_LOG_AFTER_SECS: i64 = 30 * DAY;
+
+/// One day of a gold goal: the odds said, and at the deadline what came of
+/// it.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct GoalLogRow {
+    pub day: i64,
+    pub goal: i64,
+    pub deadline: i64,
+    pub gold: i64,
+    pub tenths: Option<u8>,
+    pub needed: Option<i64>,
+    pub plan: Option<i64>,
+    pub reached: Option<bool>,
+    pub final_gold: Option<i64>,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SnapshotInfo {
@@ -755,6 +772,7 @@ impl Store {
         n += tx.execute("DELETE FROM front_stats WHERE at < ?1", [ttl])?;
         n += tx.execute("DELETE FROM plan_value WHERE day < ?1", [own.div_euclid(DAY)])?;
         n += tx.execute("DELETE FROM play_time WHERE day < ?1", [own.div_euclid(DAY)])?;
+        n += tx.execute("DELETE FROM goal_log WHERE deadline < ?1", [now - GOAL_LOG_AFTER_SECS])?;
         tx.commit()?;
         Ok(n)
     }
@@ -903,12 +921,13 @@ impl Store {
     /// Sets what came of an advice, and its state.
     pub fn set_advice_outcome(&self, o: &capital_core::record::AdviceOutcome, state: &str, now: Timestamp) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO advice_outcome(advice_id, done, posted, sold, expired, cancelled, proceeds, deposits_lost, first_sold_out, hours_to_sell, closed_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+            "INSERT INTO advice_outcome(advice_id, done, posted, sold, expired, cancelled, proceeds, deposits_lost, first_sold_out, hours_to_sell, closed_at, updated_at,
+                                        realised, left_units, left_value)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
              ON CONFLICT(advice_id) DO UPDATE SET done = excluded.done, posted = excluded.posted, sold = excluded.sold, expired = excluded.expired,
                 cancelled = excluded.cancelled, proceeds = excluded.proceeds, deposits_lost = excluded.deposits_lost,
                 first_sold_out = excluded.first_sold_out, hours_to_sell = excluded.hours_to_sell, closed_at = excluded.closed_at,
-                updated_at = excluded.updated_at",
+                updated_at = excluded.updated_at, realised = excluded.realised, left_units = excluded.left_units, left_value = excluded.left_value",
             params![
                 o.advice_id,
                 o.done,
@@ -921,7 +940,10 @@ impl Store {
                 o.first_sold_out,
                 o.hours_to_sell,
                 o.closed_at,
-                now
+                now,
+                o.realised,
+                o.left_units as i64,
+                o.left_value
             ],
         )?;
         self.conn.execute("UPDATE advice SET state = ?1 WHERE id = ?2", params![state, o.advice_id])?;
@@ -931,7 +953,8 @@ impl Store {
     /// What came of the advice given from `since` on.
     pub fn advice_outcomes(&self, since: Timestamp) -> Result<Vec<capital_core::record::AdviceOutcome>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT o.advice_id, o.done, o.posted, o.sold, o.expired, o.cancelled, o.proceeds, o.deposits_lost, o.first_sold_out, o.hours_to_sell, o.closed_at
+            "SELECT o.advice_id, o.done, o.posted, o.sold, o.expired, o.cancelled, o.proceeds, o.deposits_lost, o.first_sold_out, o.hours_to_sell, o.closed_at,
+                    o.realised, o.left_units, o.left_value
              FROM advice_outcome o JOIN advice a ON a.id = o.advice_id WHERE a.made_at >= ?1 ORDER BY o.advice_id",
         )?;
         let rows = stmt.query_map([since], |r| {
@@ -947,6 +970,9 @@ impl Store {
                 first_sold_out: r.get(8)?,
                 hours_to_sell: r.get(9)?,
                 closed_at: r.get(10)?,
+                realised: r.get(11)?,
+                left_units: r.get::<_, i64>(12)?.max(0) as u64,
+                left_value: r.get(13)?,
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -1081,6 +1107,46 @@ impl Store {
         let mut stmt = self.conn.prepare_cached("SELECT day, character_id, market, expected, gold FROM plan_value WHERE day >= ?1 ORDER BY day")?;
         let rows = stmt.query_map([from_day], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// The odds said of a gold goal on a day (the first of the day stays).
+    pub fn put_goal_day(&self, r: &GoalLogRow) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO goal_log(day, goal, deadline, gold, tenths, needed, plan) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![r.day, r.goal, r.deadline, r.gold, r.tenths, r.needed, r.plan],
+        )?;
+        Ok(())
+    }
+
+    /// The days of a gold goal (`goal`, `deadline`), oldest first; every
+    /// goal's when `goal` is `None`.
+    pub fn goal_days(&self, goal: Option<(i64, i64)>) -> Result<Vec<GoalLogRow>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT day, goal, deadline, gold, tenths, needed, plan, reached, final_gold FROM goal_log
+             WHERE (?1 IS NULL OR (goal = ?1 AND deadline = ?2)) ORDER BY deadline, goal, day",
+        )?;
+        let rows = stmt.query_map(params![goal.map(|g| g.0), goal.map(|g| g.1)], |r| {
+            Ok(GoalLogRow {
+                day: r.get(0)?,
+                goal: r.get(1)?,
+                deadline: r.get(2)?,
+                gold: r.get(3)?,
+                tenths: r.get(4)?,
+                needed: r.get(5)?,
+                plan: r.get(6)?,
+                reached: r.get(7)?,
+                final_gold: r.get(8)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// What came of a goal at its deadline, on every day said of it.
+    pub fn set_goal_outcome(&self, goal: i64, deadline: i64, reached: bool, final_gold: i64) -> Result<usize> {
+        Ok(self.conn.execute(
+            "UPDATE goal_log SET reached = ?3, final_gold = ?4 WHERE goal = ?1 AND deadline = ?2 AND reached IS NULL",
+            params![goal, deadline, reached, final_gold],
+        )?)
     }
 
     /// Days of play as the addon measured them (a day seen again takes the
