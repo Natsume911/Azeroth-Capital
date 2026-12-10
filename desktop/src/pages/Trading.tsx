@@ -9,7 +9,7 @@ import { L } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad } from "../store";
 import { engine, type FavorValueInfo, type Flip, type VendorFlipInfo } from "../generated/engine";
-import { Coins, EmptyState, Money, MoneyField, Table, Tabs, type Column } from "../components/ui";
+import { Coins, EmptyState, Money, MoneyField, OutcomeFigure, Table, Tabs, type Column } from "../components/ui";
 import "./Trading.css";
 
 type Tab = "vendor" | "flips" | "favor";
@@ -100,7 +100,7 @@ function flipColumns(): Column<Flip>[] {
     { key: "usual", title: L("Prezzo normale", "Usual price"), num: true, render: (f) => <Coins copper={f.reference_price} /> },
     { key: "discount", title: L("Sconto", "Discount"), num: true, width: 84, render: (f) => Fmt.ratio(f.discount) },
     { key: "sell", title: L("Rivendi a", "Resell at"), num: true, render: (f) => <Coins copper={f.sell_unit} /> },
-    { key: "profit", title: L("Profitto", "Profit"), num: true, render: (f) => <Money copper={f.total_profit} signed /> },
+    { key: "profit", title: L("Profitto", "Profit"), num: true, render: (f) => <OutcomeFigure o={f.outcome} fallback={f.total_profit} loss stack /> },
     { key: "roi", title: L("Resa", "Return"), num: true, width: 74, render: (f) => Fmt.ratio(f.roi) },
     { key: "sold", title: L("Venduti/gg", "Sold/day"), num: true, width: 84, render: (f) => Fmt.number(f.sold_per_day) },
   ];

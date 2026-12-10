@@ -64,12 +64,36 @@ export function measured(e: GameEventInfo): string | null {
 }
 
 /**
+ * What a sale at auction brings: `circa 3 g (tra 2 e 4)` with the house's
+ * band, else the mean with why there is none (`circa 3g 20s (stima
+ * iniziale)`), else the net the advice counted; none without any.
+ */
+function saleValue(a: StockAdviceInfo): string | null {
+  const band = Fmt.band(a.outcome, false);
+  if (band) return L(`circa ${band}`, `about ${band}`);
+  const tag = Fmt.evidenceTag(a.outcome);
+  if (a.outcome && tag) return L(`circa ${Fmt.coins(a.outcome.mean)} (${tag})`, `about ${Fmt.coins(a.outcome.mean)} (${tag})`);
+  return a.sell_net !== null ? L(`circa ${Fmt.coins(a.sell_net)}`, `about ${Fmt.coins(a.sell_net)}`) : null;
+}
+
+/**
+ * Whether waiting pays, for a sale at auction with the house's band:
+ * `Aspettare: tra tre giorni vale di più 6 volte su 10.` (none otherwise).
+ */
+export function waitLine(a: StockAdviceInfo): string | null {
+  if (a.action !== "sell" || a.wait_tenths === null) return null;
+  return L(`Aspettare: tra tre giorni ${Fmt.timesInTen(a.wait_tenths, "vale di più")}.`, `Wait: in three days ${Fmt.timesInTen(a.wait_tenths, "it is worth more")}.`);
+}
+
+/**
  * A sale at auction with its length worked out, in one sentence: `Vendi
- * 20× Y a 24 h: circa 3g, in circa 11 ore.` (none for other advice).
+ * 20× Y a 24 h: circa 3 g (tra 2 e 4), in circa 11 ore.` (none for other
+ * advice).
  */
 function sellSentence(a: StockAdviceInfo, short = false): string | null {
   if (a.action !== "sell" || a.duration_hours === null) return null;
-  const net = a.sell_net !== null ? L(`: circa ${Fmt.coins(a.sell_net)}`, `: about ${Fmt.coins(a.sell_net)}`) : "";
+  const value = saleValue(a);
+  const net = value ? `: ${value}` : "";
   // The hours only when it sells within the day: otherwise the row's tag
   // says it takes two or three listings, and a median would read as a promise.
   const when = a.sell_hours !== null && a.speed === "within_day" ? `, in ${Fmt.aboutHours(a.sell_hours)}` : "";
@@ -87,7 +111,8 @@ export function stockTag(a: StockAdviceInfo): string | null {
 /** What to do with one owned material, in words. */
 export function stockDetail(a: StockAdviceInfo): string {
   const sale = sellSentence(a);
-  if (sale) return sale;
+  const wait = waitLine(a);
+  if (sale) return wait ? `${sale} ${wait}` : sale;
   switch (a.action) {
     case "craft": {
       const c = a.craft;
@@ -114,10 +139,11 @@ export function stockDetail(a: StockAdviceInfo): string {
       return L("Il mercante paga più della casa d'aste.", "A vendor pays more than the auction house.");
     case "sell": {
       const days = a.days_to_sell !== null ? Fmt.days(a.days_to_sell) : "—";
-      return L(
+      const text = L(
         `Vendila all'asta: al ritmo a cui il mercato compra, con quelle già in vendita, se ne va in ${days}.`,
         `Sell it at auction: at the pace the market buys, with what is already listed, it goes in ${days}.`,
       );
+      return wait ? `${text} ${wait}` : text;
     }
     default:
       if (a.days_to_sell !== null && a.days_to_sell > 14) {

@@ -195,7 +195,7 @@ struct PlannerView: View {
                         } else {
                             MetricTile(title: L("Da spendere", "To spend"), value: "—")
                         }
-                        MetricTile(title: L("Profitto atteso", "Expected profit"), copper: p.expectedProfit, signed: true, tint: Color.signed(p.expectedProfit))
+                        profitTile(p)
                     }
                     if let at = computedAt {
                         Text(L("Piano calcolato alle \(at.formatted(date: .omitted, time: .shortened)).", "Plan built at \(at.formatted(date: .omitted, time: .shortened))."))
@@ -217,7 +217,7 @@ struct PlannerView: View {
                                 }
                                 Spacer()
                                 Text(L("spesa ", "spend ") + Fmt.coins(c.cash)).font(.caption).foregroundStyle(.secondary)
-                                MoneyText(copper: c.expectedProfit, signed: true)
+                                OutcomeText(outcome: c.outcome, fallback: c.expectedProfit)
                             }
                         }
                         if p.crafts.isEmpty { Text(L("Niente da produrre con questi vincoli.", "Nothing to craft with these constraints.")).foregroundStyle(.secondary) }
@@ -269,12 +269,26 @@ struct PlannerView: View {
         computedAt = plan == nil ? nil : Date()
     }
 
+    /// The plan's expected profit: its band once the house's tables passed
+    /// their test, else the mean with why there is none; the profit as
+    /// before when the plan has no outcome.
+    @ViewBuilder
+    private func profitTile(_ p: Plan) -> some View {
+        if let band = Fmt.band(p.outcome) {
+            MetricTile(title: L("Profitto atteso", "Expected profit"), value: band, detail: Fmt.lossOdds(p.outcome), tint: Color.signed(p.outcome?.p50 ?? 0))
+        } else {
+            let value = p.outcome?.mean ?? p.expectedProfit
+            MetricTile(title: L("Profitto atteso", "Expected profit"), copper: value, signed: true, detail: Fmt.evidenceTag(p.outcome), tint: Color.signed(value))
+        }
+    }
+
     /// The plan as three steps, one line of data each; how each is done in
     /// game is behind "Come farlo in gioco", the same as on Today.
     private func cycle(_ p: Plan) -> some View {
         let buying = p.shopping.filter { !$0.fromVendor }.count
         let vendor = p.shopping.filter { $0.fromVendor }.count
         let crafts = p.crafts.reduce(0) { $0 + Int($1.crafts) }
+        let profit = Fmt.outcome(p.outcome, fallback: p.expectedProfit)
         return Panel(title: L("Il giro: compra, crea, vendi", "The cycle: buy, craft, sell"), help: GameHowTo.text, helpLabel: GameHowTo.title) {
             VStack(alignment: .leading, spacing: 10) {
                 step(1, L("Compra i reagenti", "Buy the reagents"),
@@ -283,7 +297,7 @@ struct PlannerView: View {
                 step(2, L("Crea", "Craft"),
                      L("\(crafts) craft: ", "\(crafts) crafts: ") + p.crafts.prefix(3).map { "\($0.crafts)× \($0.name)" }.joined(separator: ", "))
                 step(3, L("Vendi", "Sell"),
-                     L("Profitto atteso \(Fmt.signedCoins(p.expectedProfit))", "Expected profit \(Fmt.signedCoins(p.expectedProfit))"))
+                     L("Profitto atteso \(profit)", "Expected profit \(profit)"))
             }
         }
     }
@@ -391,10 +405,16 @@ struct StockAdviceView: View {
                         }
                     }
                     .width(min: 80, ideal: 190)
-                    // One line; the whole advice is the row's tooltip.
+                    // One line, and whether waiting pays under it; the whole
+                    // advice is the row's tooltip.
                     TableColumn(L("Cosa fare", "What to do")) { a in
-                        Text(StockAdviceView.short(a)).font(.callout).lineLimit(1)
-                            .help(StockAdviceView.detail(a))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(StockAdviceView.short(a)).font(.callout).lineLimit(1)
+                            if let wait = StockAdviceView.waitSentence(a) {
+                                Text(wait).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                        .help(StockAdviceView.detail(a))
                     }
                     .width(min: 260)
                     TableColumn(L("Valore", "Value")) { a in Text(coins: a.value).numeric() }.width(90)
@@ -445,17 +465,38 @@ struct StockAdviceView: View {
     }
 
     /// A sale at auction with its length worked out, in one sentence:
-    /// `Vendi 20× Y a 24 h: circa 3g, in circa 11 ore.` Nil for other advice.
-    /// `short`: without the lot (`Vendi a 24 h: …`), under a line that
-    /// already names it.
+    /// `Vendi 20× Y a 24 h: circa 3 g (tra 2 e 4), in circa 11 ore.` Nil
+    /// for other advice. `short`: without the lot (`Vendi a 24 h: …`), under
+    /// a line that already names it.
     static func sellSentence(_ a: StockAdviceInfo, short: Bool = false) -> String? {
         guard a.action == "sell", let hours = a.durationHours else { return nil }
-        let net = a.sellNet.map { L(": circa \(Fmt.coins($0))", ": about \(Fmt.coins($0))") } ?? ""
+        let net = saleValue(a).map { ": " + $0 } ?? ""
         // The hours only when it sells within the day: otherwise the row's
         // tag says it takes two or three listings.
         let when = a.speed == "within_day" ? (a.sellHours.map { ", in " + Fmt.aboutHours($0) } ?? "") : ""
         if short { return L("Vendi a \(hours) h\(net)\(when).", "Sell for \(hours) h\(net)\(when).") }
         return L("Vendi \(a.quantity)× \(a.name) a \(hours) h\(net)\(when).", "Sell \(a.quantity)× \(a.name) for \(hours) h\(net)\(when).")
+    }
+
+    /// What a sale at auction brings: `circa 3 g (tra 2 e 4)` with the
+    /// house's band, else the mean with why there is none (`circa 3g 20s
+    /// (stima iniziale)`), else the net the advice counted; nil without any.
+    static func saleValue(_ a: StockAdviceInfo) -> String? {
+        if let band = Fmt.band(a.outcome, signed: false) { return L("circa \(band)", "about \(band)") }
+        if let o = a.outcome, let tag = Fmt.evidenceTag(o) {
+            return L("circa \(Fmt.coins(o.mean)) (\(tag))", "about \(Fmt.coins(o.mean)) (\(tag))")
+        }
+        return a.sellNet.map { L("circa \(Fmt.coins($0))", "about \(Fmt.coins($0))") }
+    }
+
+    /// Whether waiting three days fetches more, for a sale at auction:
+    /// `Aspettare: tra tre giorni vale di più 6 volte su 10.` Nil without
+    /// the odds (they come with the house's ranges).
+    static func waitSentence(_ a: StockAdviceInfo) -> String? {
+        guard a.action == "sell", let n = a.waitTenths else { return nil }
+        let it = Fmt.timesInTen(n, verb: "vale di più")
+        let en = Fmt.timesInTen(n, verb: "it is worth more")
+        return L("Aspettare: tra tre giorni \(it).", "Wait: in three days \(en).")
     }
 
     static func detail(_ a: StockAdviceInfo) -> String {
@@ -482,9 +523,10 @@ struct StockAdviceView: View {
         case "sell":
             // The length to post it for and how long the lot takes, when the
             // engine worked them out.
-            if let sentence = sellSentence(a) { return sentence }
+            if let sentence = sellSentence(a) { return waitSentence(a).map { sentence + " " + $0 } ?? sentence }
             let days = a.daysToSell.map { Fmt.days($0) } ?? "—"
-            return L("Vendila all'asta: al ritmo a cui il mercato compra, con quelle già in vendita, se ne va in \(days).", "Sell it at auction: at the pace the market buys, with what is already listed, it goes in \(days).")
+            let sentence = L("Vendila all'asta: al ritmo a cui il mercato compra, con quelle già in vendita, se ne va in \(days).", "Sell it at auction: at the pace the market buys, with what is already listed, it goes in \(days).")
+            return waitSentence(a).map { sentence + " " + $0 } ?? sentence
         default:
             if let d = a.daysToSell, d > 14 {
                 return L("Tienila: con quelle già in vendita servirebbero \(Fmt.days(d)) per venderla tutta.", "Keep it: with what is already listed, selling it all would take \(Fmt.days(d)).")
@@ -630,11 +672,17 @@ struct PathTo300View: View {
                         }
                         TileGrid {
                             MetricTile(title: L("Abilità", "Skill"), value: "\(v.skill) → \(v.to)", detail: "\(v.character) · \(v.professionName)")
-                            MetricTile(title: L("Costo netto", "Net cost"), copper: -v.net, detail: L("materiali e ricette, meno ciò che rivendi", "materials and recipes, less what you sell back"), tint: v.net < 0 ? .loss : .profit)
+                            MetricTile(title: L("Costo netto", "Net cost"), copper: -v.net, detail: L("materiali e ricette, meno ciò che rivendi", "materials and recipes, less what you sell back"), tint: v.net > 0 ? .loss : .profit)
                             MetricTile(title: L("Materiali", "Materials"), copper: v.costMaterials)
                             MetricTile(title: L("Ricette", "Recipes"), copper: v.costRecipes)
                             MetricTile(title: L("Rivendendo", "Selling back"), copper: v.recovered, tint: .profit)
                             MetricTile(title: L("Craft", "Crafts"), value: "\(v.crafts)", detail: v.spareCrafts > 0 ? L("+\(v.spareCrafts) per stare tranquilli (19 su 20)", "+\(v.spareCrafts) to be safe (19 in 20)") : nil)
+                        }
+                        if let cost = v.costOutcome {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(Self.costSentence(cost, to: v.to)).font(.callout.weight(.medium))
+                                if let tag = Fmt.evidenceTag(cost) { OutcomeTag(text: tag) }
+                            }
                         }
                         if !v.stop.isEmpty {
                             Text(v.stop).font(.callout).foregroundStyle(Color.caution)
@@ -689,6 +737,25 @@ struct PathTo300View: View {
             loaded = true
         }
     }
+
+    /// What reaching the path's end costs net, by the rules of every range:
+    /// `Arrivare a 300 costa circa 85 g (tra 70 e 110)`, or the mean (its
+    /// tag beside the sentence); a path whose products pay for it "brings"
+    /// instead, the range turned around. A positive figure is a cost.
+    static func costSentence(_ cost: OutcomeInfo, to: UInt32) -> String {
+        let gain = (cost.p50 ?? cost.mean) < 0
+        var shown = cost
+        if gain {
+            shown.p10 = cost.p90.map { -$0 }
+            shown.p50 = cost.p50.map { -$0 }
+            shown.p90 = cost.p10.map { -$0 }
+            shown.mean = -cost.mean
+        }
+        let value = Fmt.band(shown, signed: false) ?? Fmt.coins(shown.mean)
+        return gain
+            ? L("Arrivare a \(to) rende circa \(value)", "Reaching \(to) brings about \(value)")
+            : L("Arrivare a \(to) costa circa \(value)", "Reaching \(to) costs about \(value)")
+    }
 }
 
 struct PathStepRow: View {
@@ -717,7 +784,7 @@ struct PathStepRow: View {
                     Chip(text: learn, color: step.learn == "known" ? .profit : .gold)
                     Text(L("\(step.crafts) craft", "\(step.crafts) crafts")).monospacedDigit().frame(width: 90, alignment: .trailing)
                         .help(L("Bastano 19 volte su 20: \(step.crafts95)", "Enough 19 times in 20: \(step.crafts95)"))
-                    MoneyText(copper: step.net, signed: true).frame(width: 110, alignment: .trailing)
+                    MoneyText(copper: -step.net, signed: true).frame(width: 110, alignment: .trailing)
                 }
                 Text(step.reagents.map { "\($0.quantity)× \($0.name)" }.joined(separator: " · ") + (step.made > 0 ? " — " + L("ne fai \(step.made): \(step.toAuction) all'asta, \(step.toVendor) al mercante", "makes \(step.made): \(step.toAuction) to auction, \(step.toVendor) to the merchant") : ""))
                     .font(.caption).foregroundStyle(.secondary).padding(.leading, 82)

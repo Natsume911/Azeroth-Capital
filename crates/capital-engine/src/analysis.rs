@@ -514,7 +514,7 @@ impl Engine {
         let bands = self.bands(market)?;
         let none = capital_core::calibration::PriceBands::default();
         let price = bands.price_ok().unwrap_or(&none);
-        let draws = capital_core::outcome::Draws::new(capital_core::outcome::SCENARIOS, 0xF1_1F, price.rho);
+        let draws = capital_core::outcome::Draws::new(capital_core::outcome::SCENARIOS, capital_core::outcome::SEED, price.rho);
         for f in flips.iter_mut() {
             f.outcome = Some(capital_core::outcome::flip_outcome(&book, price, f, &draws).0);
         }

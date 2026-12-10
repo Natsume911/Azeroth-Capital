@@ -152,6 +152,82 @@ struct MoneyText: View {
     }
 }
 
+/// An outcome by the rules every page follows (`Fmt.band`): the median and
+/// its band, coloured as a gain or a loss, with how often it loses when
+/// `loss`; without a band, the mean in coins with a small tag saying why;
+/// without an outcome, `fallback` as the page showed it before, with no
+/// tag. `stacked`: the tag or the odds on a second line (table cells).
+struct OutcomeText: View {
+    let outcome: OutcomeInfo?
+    let fallback: Int64
+    /// A gain with its `+` (off for a sale or a cost).
+    var signed = true
+    var loss = false
+    var stacked = false
+    /// Gains and losses in their colours (off for amounts that are
+    /// neither, as what a sale brings or what a path costs).
+    var tinted = true
+
+    var body: some View {
+        Group {
+            if stacked {
+                VStack(alignment: .trailing, spacing: 2) {
+                    main
+                    second
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    main
+                    second
+                }
+            }
+        }
+        .lineLimit(1)
+        .help(Fmt.outcome(outcome, fallback: fallback, signed: signed, loss: loss))
+    }
+
+    /// The median and its band, or the mean.
+    private var main: Text {
+        if let band = Fmt.band(outcome, signed: signed) {
+            return Text(verbatim: band).fontWeight(.medium).monospacedDigit().foregroundStyle(color(outcome?.p50 ?? 0))
+        }
+        let value = outcome?.mean ?? fallback
+        let amount: Text = signed ? Text(signedCoins: value) : Text(coins: value)
+        return amount.monospacedDigit().foregroundStyle(color(value))
+    }
+
+    /// How often the band loses (with `loss`), or why there is no band.
+    @ViewBuilder
+    private var second: some View {
+        if Fmt.hasBand(outcome) {
+            if loss, let odds = Fmt.lossOdds(outcome) {
+                Text(odds).font(.system(size: 11.5)).foregroundStyle(.secondary)
+            }
+        } else if let tag = Fmt.evidenceTag(outcome) {
+            OutcomeTag(text: tag)
+        }
+    }
+
+    private func color(_ v: Int64) -> Color { tinted ? Color.signed(v) : Color.primary }
+}
+
+/// Why an outcome has no band, as a small outlined tag: `stima iniziale`,
+/// `non stimabile`, `non misurato`.
+struct OutcomeTag: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 10.5, weight: .medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .overlay(Capsule().strokeBorder(Color.hairline, lineWidth: 1))
+    }
+}
+
 /// Lightweight sparkline (no Charts overhead, fine for hundreds of rows).
 struct Sparkline: View {
     let values: [Int64]
@@ -591,16 +667,20 @@ struct SettingRow<Control: View>: View {
     let helper: String?
     let caution: Bool
     let mono: Bool
+    /// The helper on as many lines as it needs (a sentence that must be
+    /// read whole), not one line with the rest in its tooltip.
+    let wrap: Bool
     let link: (title: String, url: URL)?
     let control: Control
 
     init(_ label: String, help: String? = nil, helper: String? = nil, caution: Bool = false, mono: Bool = false,
-         link: (title: String, url: URL)? = nil, @ViewBuilder control: () -> Control) {
+         wrap: Bool = false, link: (title: String, url: URL)? = nil, @ViewBuilder control: () -> Control) {
         self.label = label
         self.help = help
         self.helper = helper
         self.caution = caution
         self.mono = mono
+        self.wrap = wrap
         self.link = link
         self.control = control()
     }
@@ -621,7 +701,8 @@ struct SettingRow<Control: View>: View {
                             Text(helper)
                                 .font(mono ? Font.system(size: 11.5, weight: .regular, design: .monospaced) : Font.caption)
                                 .foregroundStyle(caution ? Color.caution : Color.secondary)
-                                .lineLimit(1)
+                                .lineLimit(wrap ? nil : 1)
+                                .fixedSize(horizontal: false, vertical: wrap)
                                 .truncationMode(mono ? .middle : .tail)
                                 .textSelection(.enabled)
                                 .help(helper)

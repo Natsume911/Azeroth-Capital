@@ -100,7 +100,12 @@ struct TradingView: View {
                     TableColumn(L("Prezzo normale", "Usual price")) { f in Text(coins: f.referencePrice).numeric() }
                     TableColumn(L("Sconto", "Discount")) { f in Text(Fmt.ratio(f.discount)).numeric() }.width(70)
                     TableColumn(L("Rivendi a", "Resell at")) { f in Text(coins: f.sellUnit).numeric() }
-                    TableColumn(L("Profitto", "Profit")) { f in MoneyText(copper: f.totalProfit, signed: true) }
+                    // The profit as a range with how often it loses, or
+                    // the mean with why there is no range.
+                    TableColumn(L("Profitto", "Profit")) { f in
+                        OutcomeText(outcome: f.outcome, fallback: f.totalProfit, loss: true, stacked: true)
+                    }
+                    .width(min: 110, ideal: 170)
                     TableColumn(L("Resa", "Return")) { f in Text(Fmt.ratio(f.roi)).numeric() }.width(60)
                     TableColumn(L("Venduti/gg", "Sold/day")) { f in Text(Fmt.number(f.soldPerDay)).numeric() }.width(70)
                 }

@@ -280,7 +280,7 @@ impl Engine {
         let bands = self.bands(market)?;
         let none = capital_core::calibration::PriceBands::default();
         let price = bands.price_ok().unwrap_or(&none);
-        let draws = capital_core::outcome::Draws::new(capital_core::outcome::SCENARIOS, 0x570C, price.rho);
+        let draws = capital_core::outcome::Draws::new(capital_core::outcome::SCENARIOS, capital_core::outcome::SEED, price.rho);
         for (item, quantity, margin) in sales {
             let (outcome, _) = capital_core::outcome::sale_outcome(&book, price, item, quantity, &draws);
             let wait = capital_core::outcome::wait_odds(&book, price, item, &draws).map(capital_core::outcome::tenths);

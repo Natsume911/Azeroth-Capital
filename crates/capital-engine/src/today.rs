@@ -207,7 +207,7 @@ impl Engine {
         let minutes = self.action_minutes(now)?;
         let time_limit = if minutes.is_some() { self.time_limit(&settings, now)? } else { None };
         let price = bands.price_ok().cloned().unwrap_or_default();
-        let draws = Draws::new(SCENARIOS, now.div_euclid(DAY) as u64, price.rho);
+        let draws = Draws::new(SCENARIOS, capital_core::outcome::SEED, price.rho);
         let point = |v: f64| Sample::constant(SCENARIOS, v);
 
         let mut actions: Vec<Action> = Vec::new();
@@ -512,7 +512,10 @@ fn why(settings: &Settings, kind: ActionKind, stop: Stop, limit: Option<Quantity
             None => String::new(),
         },
         (ActionKind::Flip, Stop::Whole) => match o.loss_tenths() {
-            Some(n) => t(&format!("Compra e rivendi: perde {n} volte su 10."), &format!("Buy and resell: loses {n} times in 10.")),
+            Some(n) => {
+                let odds = times_in_ten(settings, n);
+                t(&format!("Compra e rivendi: perde {odds}."), &format!("Buy and resell: loses {odds}."))
+            }
             None => t("Compra e rivendi.", "Buy and resell."),
         },
         (ActionKind::Carry, Stop::Whole) => t("Viaggio: tempo non ancora misurato.", "Trip: time not measured yet."),
@@ -529,6 +532,17 @@ fn why(settings: &Settings, kind: ActionKind, stop: Stop, limit: Option<Quantity
                 None => speed_word,
             }
         }
+    }
+}
+
+/// A chance in tenths as every page says it: "2 times in 10", "1 time in
+/// 10", "less than once in 10" (0), "more than 9 times in 10" (10).
+pub(crate) fn times_in_ten(settings: &Settings, n: u8) -> String {
+    match n {
+        0 => tr(settings, "meno di una volta su 10", "less than once in 10"),
+        1 => tr(settings, "1 volta su 10", "1 time in 10"),
+        10.. => tr(settings, "più di 9 volte su 10", "more than 9 times in 10"),
+        n => tr(settings, &format!("{n} volte su 10"), &format!("{n} times in 10")),
     }
 }
 

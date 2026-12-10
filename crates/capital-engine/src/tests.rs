@@ -1842,7 +1842,11 @@ fn store_passing_tables(e: &Engine, market: &MarketKey) {
 
 #[test]
 fn missing_tables_give_no_range_never_an_invented_one() {
-    let (e, m) = demo();
+    // The demo's market without the demo's invented tables.
+    let e = engine_with(Arc::new(MockClient::new()));
+    e.seed_demo_data(NOW).unwrap();
+    let m = e.active_market().unwrap();
+    assert_eq!(e.bands(&m).unwrap(), crate::calibrate::Bands::default());
     let t = e.today(&m, None, NOW).unwrap();
     assert_eq!(t.outcome.evidence, capital_core::outcome::Evidence::FirstEstimate);
     assert_eq!((t.outcome.p10, t.outcome.p50, t.outcome.p90, t.outcome.p_loss), (None, None, None, None));
@@ -1959,8 +1963,52 @@ fn the_prudent_profile_is_used_when_chosen_and_time_limits_once_measured() {
 }
 
 #[test]
+fn the_demo_shows_its_ranges_from_invented_tables_that_pass() {
+    let (e, m) = demo();
+    // Every house of the demo has its tables, measured before the demo
+    // started, and they pass their tests.
+    for h in House::ALL {
+        let b = e.bands(&m.with_house(h)).unwrap();
+        assert!(b.at.is_some_and(|at| at < NOW), "{h:?}");
+        assert!(b.price_ok().is_some() && b.picks_ok().is_some() && b.persistence_ok().is_some(), "{h:?}: {b:?}");
+        let p = b.price.unwrap();
+        assert!(p.test.iter().all(|t| (0.77..=0.83).contains(&t.coverage)), "{:?}", p.test);
+        let picks = b.picks.unwrap();
+        assert!(picks.test.tested >= 200 && (0.75..=0.85).contains(&picks.test.coverage()) && picks.test.plan_days > 0, "{:?}", picks.test);
+    }
+    // Today's plan has its number with its band.
+    let t = e.today(&m, None, NOW).unwrap();
+    let o = &t.outcome;
+    assert_eq!(o.evidence, capital_core::outcome::Evidence::Market, "{:?}", t.lines.iter().map(|l| (&l.kind, l.outcome.evidence)).collect::<Vec<_>>());
+    assert!(!t.lines.is_empty());
+    let (lo, mid, hi) = (capital_core::outcome::whole_gold(o.p10.unwrap()), capital_core::outcome::whole_gold(o.p50.unwrap()), capital_core::outcome::whole_gold(o.p90.unwrap()));
+    assert!(lo <= mid && mid <= hi);
+    assert_eq!(t.headline, format!("Today: about {mid}g ({lo} to {hi})"));
+    assert!(t.evidence_text.contains("market prices"), "{}", t.evidence_text);
+    assert!(t.lines.iter().all(|l| l.outcome.p50.is_some()), "every line has its band");
+    // And so have the bargains, the sales from stock and the plan's batches.
+    assert!(e.trading(&m, None, NOW).unwrap().flips.iter().all(|f| f.outcome.as_ref().is_some_and(|o| o.p50.is_some() && o.loss_tenths().is_some())));
+    assert!(e.stock_advice(&m, NOW).unwrap().iter().filter_map(|a| a.outcome.as_ref()).all(|o| o.p50.is_some()));
+    let p = e.production_plan(&m, None, None, true).unwrap();
+    assert!(p.outcome.as_ref().is_some_and(|o| o.p50.is_some()));
+    // The same bargain shows the same range on Today and on its own page.
+    let wealth = t.cash.max(1);
+    let flips = e.trading(&m, Some(wealth), NOW).unwrap().flips;
+    let mut compared = 0;
+    for l in t.lines.iter().filter(|l| l.kind == "flip" && l.stop == "whole") {
+        let f = flips.iter().find(|f| f.item_id == l.item_id && f.quantity == l.quantity).expect("the bargain on its page");
+        let o = f.outcome.as_ref().unwrap();
+        let near = |a: Option<i64>, b: Option<i64>| a.zip(b).is_some_and(|(a, b)| (a - b).abs() <= 1);
+        assert!(near(o.p10, l.outcome.p10) && near(o.p50, l.outcome.p50) && near(o.p90, l.outcome.p90), "{o:?} vs {:?}", l.outcome);
+        compared += 1;
+    }
+    assert!(compared > 0, "a bargain in the demo's plan");
+}
+
+#[test]
 fn calibrating_the_demo_keeps_the_tables_and_only_what_passes_is_used() {
     let (e, m) = demo();
+    // A measurement made in the demo replaces its invented tables.
     let r = e.calibrate(&m, NOW).unwrap();
     assert!(r.days >= crate::calibrate::MIN_DAYS, "{}", r.days);
     let b = e.bands(&m).unwrap();

@@ -41,6 +41,100 @@ enum Fmt {
         (copper > 0 ? "+" : "") + coins(copper)
     }
 
+    // ------------------------------------------------------------ outcomes
+
+    /// Copper to whole gold, halves away from zero: the rounding of the
+    /// head figure (outcome.rs `whole_gold`, the addon's `T.Gold`).
+    static func wholeGold(_ copper: Int64) -> Int64 {
+        let g = Int64(clamping: (copper.magnitude + 5_000) / 10_000)
+        return copper < 0 ? -g : g
+    }
+
+    /// Whole gold as a number with the language's grouping (`1.234` in
+    /// Italian); `signed` writes the `+` of a gain, a loss has its `−`.
+    private static func goldNumber(_ copper: Int64, signed: Bool) -> String {
+        let n = wholeGold(copper)
+        let sign = n < 0 ? "−" : (signed && n > 0 ? "+" : "")
+        return sign + int(n.magnitude)
+    }
+
+    /// An amount of a range: from 1g up whole gold, with no silver or
+    /// copper (`12g`), below it the coins (`40s`); `signed` writes the `+`
+    /// of a gain.
+    static func rangeCoins(_ copper: Int64, signed: Bool = false) -> String {
+        if copper.magnitude >= 10_000 { return goldNumber(copper, signed: signed) + "g" }
+        let sign = copper < 0 ? "−" : (signed && copper > 0 ? "+" : "")
+        return sign + coins(Int64(clamping: copper.magnitude))
+    }
+
+    /// Whether an outcome has its band: measured on the house's own prices
+    /// (`market`), with its three figures.
+    static func hasBand(_ o: OutcomeInfo?) -> Bool {
+        guard let o else { return false }
+        return o.evidence == "market" && o.p10 != nil && o.p50 != nil && o.p90 != nil
+    }
+
+    /// The median and the band that holds eight cases in ten: `+4 g (tra
+    /// 1 e 6)` / `+4g (1 to 6)` when the three are whole gold, else each
+    /// with its coins: `+2g (tra −40s e +3g)`. The bounds carry their sign
+    /// when the band reaches below zero; `signed` writes the median's `+`.
+    /// Nil without a band. The Windows app writes the same (`format.ts`).
+    static func band(_ o: OutcomeInfo?, signed: Bool = true) -> String? {
+        guard let o, o.evidence == "market", let lo = o.p10, let mid = o.p50, let hi = o.p90 else { return nil }
+        let crosses = lo < 0
+        if [lo, mid, hi].allSatisfy({ $0.magnitude >= 10_000 }) {
+            let m = goldNumber(mid, signed: signed)
+            let l = goldNumber(lo, signed: crosses)
+            let h = goldNumber(hi, signed: crosses)
+            return L("\(m) g (tra \(l) e \(h))", "\(m)g (\(l) to \(h))")
+        }
+        let m = rangeCoins(mid, signed: signed)
+        let l = rangeCoins(lo, signed: crosses)
+        let h = rangeCoins(hi, signed: crosses)
+        return L("\(m) (tra \(l) e \(h))", "\(m) (\(l) to \(h))")
+    }
+
+    /// Why an outcome has no band, as its small tag (nil with a band, or
+    /// with no outcome at all).
+    static func evidenceTag(_ o: OutcomeInfo?) -> String? {
+        guard let o, !hasBand(o) else { return nil }
+        switch o.evidence {
+        case "cannot_estimate": return L("non stimabile", "cannot be estimated")
+        case "not_measured": return L("non misurato", "not measured")
+        default: return L("stima iniziale", "first estimate")
+        }
+    }
+
+    /// How often an action with a band loses gold: `perde 2 volte su 10`
+    /// (nil without a band: never a percentage, never "sure").
+    static func lossOdds(_ o: OutcomeInfo?) -> String? {
+        guard let o, hasBand(o), let n = o.lossTenths else { return nil }
+        return timesInTen(n, verb: L("perde", "loses"))
+    }
+
+    /// A chance in tenths, as every page says it: `perde 2 volte su 10`,
+    /// `perde 1 volta su 10` (`loses 1 time in 10`).
+    static func timesInTen(_ n: UInt8, verb: String) -> String {
+        if n == 0 { return L("\(verb) meno di una volta su 10", "\(verb) less than once in 10") }
+        if n >= 10 { return L("\(verb) più di 9 volte su 10", "\(verb) more than 9 times in 10") }
+        return n == 1 ? L("\(verb) 1 volta su 10", "\(verb) 1 time in 10") : L("\(verb) \(n) volte su 10", "\(verb) \(n) times in 10")
+    }
+
+    /// An outcome in one line of text, for sentences and tooltips: the
+    /// band (with how often it loses when `loss`), else the mean with its
+    /// tag (`+3g 45s · stima iniziale`); `fallback`, the figure shown
+    /// before, when there is no outcome. `signed`: a gain with its `+`.
+    static func outcome(_ o: OutcomeInfo?, fallback: Int64, signed: Bool = true, loss: Bool = false) -> String {
+        if let b = band(o, signed: signed) {
+            if loss, let odds = lossOdds(o) { return b + " · " + odds }
+            return b
+        }
+        let value = o?.mean ?? fallback
+        let text = signed ? signedCoins(value) : coins(value)
+        if let tag = evidenceTag(o) { return text + " · " + tag }
+        return text
+    }
+
     /// `12,5 %` in Italian, `12.5%` in English; a sign before a rise when
     /// `signed`.
     static func percent(_ value: Double?, signed: Bool = true, digits: Int = 1) -> String {

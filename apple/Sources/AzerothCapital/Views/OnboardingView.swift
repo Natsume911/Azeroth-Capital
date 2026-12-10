@@ -117,7 +117,7 @@ struct MenuBarView: View {
                     Label("\(c.name): \(Fmt.signedCoins(c.profit))", systemImage: "flask").font(.caption).lineLimit(1)
                 }
                 if let f = d.topFlips.first {
-                    Label("\(f.name): \(Fmt.signedCoins(f.totalProfit))", systemImage: "tag").font(.caption).lineLimit(1)
+                    Label("\(f.name): \(Fmt.outcome(f.outcome, fallback: f.totalProfit))", systemImage: "tag").font(.caption).lineLimit(1)
                 }
                 ForEach(d.alerts.prefix(3)) { a in
                     Label(a.title, systemImage: "bell").font(.caption).lineLimit(1)

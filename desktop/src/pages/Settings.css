@@ -124,6 +124,10 @@
 .set-helper.caution {
   color: var(--caution);
 }
+/* A helper too long for one line wraps. */
+.set-wrap {
+  white-space: normal;
+}
 .set-control {
   display: flex;
   align-items: center;
@@ -230,4 +234,13 @@
 .set-check-h {
   font-weight: 500;
   width: 1%;
+}
+
+/* ---- the ranges' tables: what their tests found, under their row */
+.set-ranges {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: -4px 16px 12px;
+  font-size: 12.5px;
 }

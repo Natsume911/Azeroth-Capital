@@ -272,7 +272,8 @@ pub fn path_outcome(v: &LevelingView, book: &capital_core::pricing::PriceBook, b
             *x += ratio * (st.cost as f64 - resale);
         }
     }
-    s.outcome(Evidence::Market, if cases == u32::MAX { bands.cases } else { cases })
+    // A cost has no chance of a loss to show.
+    Outcome { p_loss: None, ..s.outcome(Evidence::Market, if cases == u32::MAX { bands.cases } else { cases }) }
 }
 
 /// Who the path is for.
@@ -832,7 +833,7 @@ impl Engine {
         let mut view = build(&settings, &book, market, &recipes, &trainer, reach, slug, &who);
         let bands = self.bands(market)?;
         let price = bands.price_ok();
-        let draws = capital_core::outcome::Draws::new(capital_core::outcome::SCENARIOS, 0x300, price.map_or(0.0, |p| p.rho));
+        let draws = capital_core::outcome::Draws::new(capital_core::outcome::SCENARIOS, capital_core::outcome::SEED, price.map_or(0.0, |p| p.rho));
         view.cost_outcome = Some(path_outcome(&view, &book, price, &draws));
         Ok(Some(view))
     }

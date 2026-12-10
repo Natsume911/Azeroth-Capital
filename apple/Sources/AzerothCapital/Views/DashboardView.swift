@@ -326,6 +326,9 @@ struct DashboardView: View {
                         Text(verbatim: "\(a.name) ×\(a.quantity)").lineLimit(1)
                         Text(StockAdviceView.short(a, underName: true)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             .help(StockAdviceView.detail(a))
+                        if let wait = StockAdviceView.waitSentence(a) {
+                            Text(wait).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(wait)
+                        }
                     }
                     Spacer()
                     if let tag = StockAdviceView.lengthTag(a) {
@@ -465,7 +468,7 @@ struct DashboardView: View {
                         Text(L("sconto ", "discount ") + Fmt.ratio(f.discount) + " · \(f.quantity)×").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    MoneyText(copper: f.totalProfit, signed: true)
+                    OutcomeText(outcome: f.outcome, fallback: f.totalProfit, loss: true, stacked: true)
                 }
                 Divider()
             }

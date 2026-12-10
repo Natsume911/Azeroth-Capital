@@ -53,6 +53,112 @@ export function signedCoins(copper: number | null | undefined): string {
   return (copper > 0 ? "+" : "") + coins(copper);
 }
 
+// ------------------------------------------------------------- outcomes
+
+/** What an outcome needs for its band: the engine's `OutcomeInfo`. */
+interface Ranged {
+  p10: number | null;
+  p50: number | null;
+  p90: number | null;
+  mean: number;
+  loss_tenths: number | null;
+  evidence: string;
+}
+
+/** Copper to whole gold, halves away from zero (outcome.rs `whole_gold`, the addon's `T.Gold`). */
+export function wholeGold(copper: number): number {
+  const g = copper / 10_000;
+  return g >= 0 ? Math.floor(g + 0.5) : -Math.floor(-g + 0.5);
+}
+
+/** Whole gold as a number: `1.234` in Italian, the sign as asked (`+`, `−`). */
+function goldNumber(copper: number, signed: boolean): string {
+  const n = wholeGold(copper);
+  const sign = n < 0 ? "−" : signed && n > 0 ? "+" : "";
+  return sign + Math.abs(n).toLocaleString(locale());
+}
+
+/**
+ * An amount of a range: from 1g up whole gold, with no silver or copper
+ * (`12g`), below it the coins (`40s`); `signed` writes the `+` of a gain.
+ */
+export function rangeCoins(copper: number, signed = false): string {
+  if (Math.abs(copper) >= 10_000) return goldNumber(copper, signed) + "g";
+  const sign = copper < 0 ? "−" : signed && copper > 0 ? "+" : "";
+  return sign + coins(Math.abs(copper));
+}
+
+/** Whether an outcome has its band: measured on the house's prices (`market`). */
+export function hasBand(o: Ranged | null | undefined): o is Ranged & { p10: number; p50: number; p90: number } {
+  return !!o && o.evidence === "market" && o.p10 !== null && o.p50 !== null && o.p90 !== null;
+}
+
+/**
+ * The median and its band: `+4 g (tra 1 e 6)` / `+4g (1 to 6)` when the
+ * three are whole gold, else each with its coin: `+2g (tra −40s e +3g)`.
+ * The bounds carry their sign when the band reaches below zero; `signed`
+ * writes the median's `+`. Null without a band.
+ */
+export function band(o: Ranged | null | undefined, signed = true): string | null {
+  const parts = bandParts(o, signed);
+  return parts && `${parts.median} ${parts.range}`;
+}
+
+/** [`band`] in its two parts, for a figure that puts the band under the median: `+4 g` and `(tra 1 e 6)`. */
+export function bandParts(o: Ranged | null | undefined, signed = true): { median: string; range: string } | null {
+  if (!hasBand(o)) return null;
+  const crosses = o.p10 < 0;
+  if ([o.p10, o.p50, o.p90].every((v) => Math.abs(v) >= 10_000)) {
+    const mid = goldNumber(o.p50, signed);
+    const lo = goldNumber(o.p10, crosses);
+    const hi = goldNumber(o.p90, crosses);
+    return { median: L(`${mid} g`, `${mid}g`), range: L(`(tra ${lo} e ${hi})`, `(${lo} to ${hi})`) };
+  }
+  const lo = rangeCoins(o.p10, crosses);
+  const hi = rangeCoins(o.p90, crosses);
+  return { median: rangeCoins(o.p50, signed), range: L(`(tra ${lo} e ${hi})`, `(${lo} to ${hi})`) };
+}
+
+/** Why an outcome has no band, as its small tag (none with a band). */
+export function evidenceTag(o: Ranged | null | undefined): string | null {
+  if (!o || hasBand(o)) return null;
+  switch (o.evidence) {
+    case "cannot_estimate":
+      return L("non stimabile", "cannot be estimated");
+    case "not_measured":
+      return L("non misurato", "not measured");
+    default:
+      return L("stima iniziale", "first estimate");
+  }
+}
+
+/** How often an action with a band loses gold: `perde 2 volte su 10` (none without a band). */
+export function lossOdds(o: Ranged | null | undefined): string | null {
+  if (!hasBand(o) || o.loss_tenths === null) return null;
+  return timesInTen(o.loss_tenths, L("perde", "loses"));
+}
+
+/** `perde 2 volte su 10`, `perde 1 volta su 10`: a chance in tenths, as every page says it. */
+export function timesInTen(n: number, verb: string): string {
+  if (n <= 0) return L(`${verb} meno di una volta su 10`, `${verb} less than once in 10`);
+  if (n >= 10) return L(`${verb} più di 9 volte su 10`, `${verb} more than 9 times in 10`);
+  return n === 1 ? L(`${verb} 1 volta su 10`, `${verb} 1 time in 10`) : L(`${verb} ${n} volte su 10`, `${verb} ${n} times in 10`);
+}
+
+/**
+ * An outcome in one line of text, for sentences: the band, else the mean
+ * with its tag (`+3g 45s · stima iniziale`); `fallback` (the figure shown
+ * before) when there is no outcome.
+ */
+export function outcomeText(o: Ranged | null | undefined, fallback: number, signed = true): string {
+  const b = band(o, signed);
+  if (b) return b;
+  const value = o ? o.mean : fallback;
+  const text = signed ? signedCoins(value) : coins(value);
+  const tag = evidenceTag(o);
+  return tag ? `${text} · ${tag}` : text;
+}
+
 /** Parses `250g`, `12g 50s`, `1,5g`, `34s`, `5c` or plain copper. */
 export function parseMoney(text: string): number | null {
   const t = text.trim().toLowerCase().replace(/\s+/g, " ");

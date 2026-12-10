@@ -13,7 +13,7 @@ import { call } from "../bridge";
 import { L } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore, type AppState } from "../store";
-import { engine, type AddonDiagnosticsInfo, type AppSettings, type BacktestReport, type CharacterSummary, type Dashboard, type MarketId, type UpdateInfo } from "../generated/engine";
+import { engine, type AddonDiagnosticsInfo, type AppSettings, type BacktestReport, type CalibrationInfo, type CharacterSummary, type Dashboard, type MarketId, type UpdateInfo } from "../generated/engine";
 import { Confirm, Disclosure, NumberField, Segmented, Select, SettingRow, SettingsGroup, SliderField, Spinner, StatusChip, Tabs, Toggle, ToneIcon, type Tone } from "../components/ui";
 
 type Tab = "generale" | "gioco" | "strategia" | "dati" | "battlenet" | "notifiche" | "info";
@@ -428,8 +428,34 @@ function sellHelper(v: string): string {
   }
 }
 
+/** What the risk profile does now, under its choice. */
+function riskHelper(v: string): string {
+  return v === "auto"
+    ? L("Decide l'app: per ora guarda la media.", "The app decides: for now, the mean.")
+    : L(
+        "Il piano prudente non ha ancora perso meno nei giorni peggiori sui prezzi salvati: finché non lo fa, il piano guarda la media.",
+        "On the saved prices the prudent plan has not lost less on the worst days yet: until it does, the plan weighs the mean.",
+      );
+}
+
 function StrategyTab(p: { s: AppSettings }) {
   const s = p.s;
+  const { nav } = useStore();
+  // The minutes "the usual" gives, once the addon has measured the sessions.
+  const today = useLoad(() => engine.todayPlan(market(), nav.craftingCharacter), [nav.craftingCharacter, s.time_choice], { quiet: true });
+  const limit = today.data?.time_limit ?? null;
+  const times = [
+    { value: "short", label: L("Ho poco tempo", "Little time") },
+    { value: "usual", label: L("Il solito", "The usual") },
+    { value: "long", label: L("Tanto tempo", "Plenty of time") },
+  ];
+  // The minutes the choice gives: "the usual" by default, the choice made otherwise.
+  const chosen = times.find((t) => t.value === s.time_choice)?.label ?? times[1].label;
+  const timeHelper = today.data
+    ? limit !== null
+      ? L(`${chosen}: circa ${Fmt.int(limit)} minuti, misurati.`, `${chosen}: about ${Fmt.int(limit)} minutes, measured.`)
+      : L("Non ancora misurato: il piano non conta i minuti.", "Not measured yet: the plan does not count minutes.")
+    : undefined;
   const [advanced, setAdvanced] = useState(() => localStorage.getItem("settingsAdvanced") === "true");
   const toggleAdvanced = (open: boolean) => {
     localStorage.setItem("settingsAdvanced", String(open));
@@ -444,6 +470,24 @@ function StrategyTab(p: { s: AppSettings }) {
   };
   return (
     <>
+      <SettingsGroup title={L("Il piano di oggi", "Today's plan")}>
+        <SettingRow label={L("Profilo di rischio", "Risk profile")} helper={<span class="set-wrap">{riskHelper(s.risk_profile)}</span>}>
+          <Segmented
+            value={s.risk_profile}
+            options={[
+              { value: "auto", label: L("Decide l'app", "Decided by the app") },
+              { value: "prudent", label: L("Prudente", "Prudent") },
+              { value: "balanced", label: L("Equilibrato", "Balanced") },
+              { value: "bold", label: L("Deciso", "Bold") },
+            ]}
+            onChange={(risk_profile) => save({ risk_profile })}
+          />
+        </SettingRow>
+        <SettingRow label={L("Tempo oggi", "Time today")} helper={timeHelper}>
+          <Segmented value={s.time_choice} options={times} onChange={(time_choice) => save({ time_choice })} />
+        </SettingRow>
+      </SettingsGroup>
+
       <SettingsGroup title={L("Vendita", "Selling")}>
         <SettingRow label={L("Prezzo di vendita", "Sale price")} helper={sellHelper(s.sell_strategy)}>
           <Select
@@ -643,6 +687,111 @@ function CheckTable(p: { r: BacktestReport }) {
   );
 }
 
+// ------------------------------------------------------------------ ranges
+
+/** The last measurement of the ranges asked for, per market: kept while the window is open, as the check above. */
+interface Measure {
+  market: string;
+  running: boolean;
+  info: CalibrationInfo | null;
+  error: string | null;
+}
+let lastMeasure: Measure | null = null;
+const measureListeners = new Set<() => void>();
+
+function setMeasure(m: Measure) {
+  lastMeasure = m;
+  measureListeners.forEach((f) => f());
+}
+
+/** Measures the ranges again in the background (a minute on a month of prices): the window stays free. */
+function runMeasure(m: MarketId) {
+  const key = marketKey(m);
+  if (lastMeasure?.running && lastMeasure.market === key) return;
+  setMeasure({ market: key, running: true, info: null, error: null });
+  engine.calibrate(m).then(
+    (info) => setMeasure({ market: key, running: false, info, error: null }),
+    (e: Error) => setMeasure({ market: key, running: false, info: null, error: e.message }),
+  );
+}
+
+function useMeasure(): Measure | null {
+  const [, force] = useState(0);
+  useEffect(() => {
+    const f = () => force((n) => n + 1);
+    measureListeners.add(f);
+    return () => {
+      measureListeners.delete(f);
+    };
+  }, []);
+  return lastMeasure;
+}
+
+/** A day with its Italian article: `il 10 dic`, `l'8 gen`, `l'11 gen`; `10 Dec` in English. */
+function onDay(unix: number): string {
+  const text = Fmt.day(unix);
+  return L(/^(8|11)\b/.test(text) ? `l'${text}` : `il ${text}`, `on ${text}`);
+}
+
+/** The ranges as last measured, in one sentence: what each table found and whether it passed. */
+function rangesSentence(c: CalibrationInfo): string {
+  const pass = (ok: boolean) => (ok ? L("passa", "pass") : L("non passa: nessuna fascia", "fails: no range"));
+  const covers = [c.price_cover_1d, c.price_cover_3d].filter((v): v is number => v !== null);
+  const price = covers.length
+    ? L(`prezzi ${Fmt.ratio(covers.reduce((a, b) => a + b, 0) / covers.length)} dentro (${pass(c.price_used)})`, `prices ${Fmt.ratio(covers.reduce((a, b) => a + b, 0) / covers.length)} inside (${pass(c.price_used)})`)
+    : L(`prezzi non provati (${pass(c.price_used)})`, `prices not tested (${pass(c.price_used)})`);
+  const profit =
+    c.picks_cover !== null
+      ? L(`profitto ${Fmt.ratio(c.picks_cover)} di ${Fmt.int(c.picks_tested)} lotti (${pass(c.picks_used)})`, `profit ${Fmt.ratio(c.picks_cover)} of ${Fmt.int(c.picks_tested)} batches (${pass(c.picks_used)})`)
+      : L(`profitto non provato (${pass(c.picks_used)})`, `profit not tested (${pass(c.picks_used)})`);
+  return L(`Fasce misurate ${onDay(c.measured_at!)}: ${price}, ${profit}.`, `Ranges measured ${onDay(c.measured_at!)}: ${price}, ${profit}.`);
+}
+
+/** The ranges' tables of this house: what their tests found, and a measurement on demand. */
+function RangesRow() {
+  const key = marketKey(market());
+  const stored = useLoad(() => engine.calibration(market()), [], { quiet: true });
+  const m = useMeasure();
+  const mine = m && m.market === key ? m : null;
+  const c = mine?.info ?? stored.data ?? null;
+  let helper: string | undefined;
+  let tone: "caution" | undefined;
+  if (mine?.running) helper = L("Misura in corso: può volerci un minuto.", "Measuring: it may take a minute.");
+  else if (mine?.error) {
+    helper = L(`Misura non riuscita: ${mine.error}`, `The measurement failed: ${mine.error}`);
+    tone = "caution";
+  } else if (c && c.measured_at === null) helper = L("Fasce non ancora misurate: servono due settimane di prezzi salvati.", "Ranges not measured yet: two weeks of saved prices are needed.");
+  const measured = c && c.measured_at !== null ? c : null;
+  const failed = measured?.price_classes_failed ?? 0;
+  return (
+    <SettingRow
+      label={L("Fasce", "Ranges")}
+      helper={helper}
+      helperTone={tone}
+      below={
+        measured ? (
+          <div class="set-ranges">
+            <div>{rangesSentence(measured)}</div>
+            {failed > 0 && (
+              <div>{failed === 1 ? L("1 classe di prezzo non stimabile", "1 class of price cannot be estimated") : L(`${failed} classi di prezzo non stimabili`, `${failed} classes of price cannot be estimated`)}</div>
+            )}
+            {measured.plans_tested > 0 && (
+              <div class="caption">
+                {L(`Piani interi nella fascia: ${Fmt.int(measured.plans_inside)} su ${Fmt.int(measured.plans_tested)}`, `Whole plans inside their range: ${Fmt.int(measured.plans_inside)} of ${Fmt.int(measured.plans_tested)}`)}
+              </div>
+            )}
+          </div>
+        ) : undefined
+      }
+    >
+      <button class="btn" disabled={!!mine?.running} onClick={() => runMeasure(market())}>
+        {mine?.running && <Spinner />}
+        {mine?.running ? L("Misura in corso…", "Measuring…") : L("Misura ora", "Measure now")}
+      </button>
+    </SettingRow>
+  );
+}
+
 /** How the forecasts did on this house's own saved prices: run on demand, per horizon against "the price stays". */
 function ForecastCheck() {
   const c = useCheck();
@@ -672,6 +821,10 @@ function ForecastCheck() {
           "Il metro è la regola più semplice, “il prezzo resta com'è”: più preciso vuole dire un errore più piccolo del suo. La banda dell'80% dovrebbe contenere il prezzo vero circa 8 volte su 10.",
           "The yardstick is the simplest rule, “the price stays as it is”: more accurate means a smaller error than its. The 80% band should hold the real price about 8 times in 10.",
         ),
+        L(
+          "Le fasce: sui prezzi salvati di questa casa l'app prova quante volte la fascia di un prezzo, e quella del profitto dei lotti scelti dal piano, contiene il risultato vero. Una fascia compare nelle pagine solo se la sua prova passa; altrimenti resta la stima, senza fascia.",
+          "The ranges: on this house's saved prices the app tests how often the range of a price, and that of the profit of the batches the plan picked, holds the real result. A range shows on the pages only when its test passes; otherwise the estimate stays, with no range.",
+        ),
       ]}
     >
       <SettingRow
@@ -685,6 +838,7 @@ function ForecastCheck() {
           {mine?.running ? L("Verifica in corso…", "Checking…") : L("Verifica ora", "Check now")}
         </button>
       </SettingRow>
+      <RangesRow />
     </SettingsGroup>
   );
 }

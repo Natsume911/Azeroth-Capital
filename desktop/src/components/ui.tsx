@@ -7,6 +7,7 @@ import { ChevronRight, CircleCheck, CircleDashed, CircleExclamationPoint, Circle
 import type { LucideIcon } from "lucide-preact";
 import { L, locale } from "../i18n";
 import * as Fmt from "../format";
+import type { OutcomeInfo } from "../generated/engine";
 
 /** A KPI tile: label in small caps, large value, optional detail and "?". */
 export function MetricTile(p: { title: string; value: ComponentChildren; detail?: ComponentChildren; tint?: string; icon?: LucideIcon; onClick?: () => void; help?: ComponentChildren }) {
@@ -122,6 +123,40 @@ export function Money(p: { copper: number | null | undefined; signed?: boolean }
     <span class="num signed-coins" style={{ color: Fmt.signedColor(v) }}>
       {v > 0 ? "+" : ""}
       <Coins copper={v} />
+    </span>
+  );
+}
+
+/**
+ * What an action is expected to bring (the engine's `OutcomeInfo`), by the
+ * rules every page follows: with a band (the house's tables passed) the
+ * median and the band, `+4 g (tra 1 e 6)`, and, with `loss`, how often it
+ * loses; without one the mean as the page shows money, with a small tag
+ * for why there is no band; with no outcome at all, `fallback` (the figure
+ * shown before) and no tag. `stack` puts the second part under the first,
+ * aligned right (`start`: left).
+ */
+export function OutcomeFigure(p: { o: OutcomeInfo | null | undefined; fallback: number; signed?: boolean; loss?: boolean; stack?: boolean; start?: boolean }) {
+  const signed = p.signed ?? true;
+  const cls = `outcome ${p.stack ? "stack" : ""} ${p.start ? "start" : ""}`;
+  const band = Fmt.band(p.o, signed);
+  if (band) {
+    const loss = p.loss ? Fmt.lossOdds(p.o) : null;
+    return (
+      <span class={cls}>
+        <span class="num outcome-band" style={signed ? { color: Fmt.signedColor(p.o!.p50) } : undefined}>
+          {band}
+        </span>
+        {loss && <span class="outcome-note">{loss}</span>}
+      </span>
+    );
+  }
+  const tag = Fmt.evidenceTag(p.o);
+  const value = p.o ? p.o.mean : p.fallback;
+  return (
+    <span class={cls}>
+      {signed ? <Money copper={value} signed /> : <Coins copper={value} />}
+      {tag && <span class="outcome-tag">{tag}</span>}
     </span>
   );
 }

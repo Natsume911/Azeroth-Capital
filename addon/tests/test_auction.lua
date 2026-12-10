@@ -997,7 +997,7 @@ do
 		AzerothCapitalAppData.today = { mean = 380000, ev = "market", n = 412, p10 = 205000, p50 = 375000, p90 = 524999, loss = 0 }
 		local head = T.CycleLines()[1]
 		check(head[1]:find("Oggi circa 38 g (tra 21 e 52)", 1, true) ~= nil and head[2]:find("stima iniziale", 1, true) ~= nil, "the head line: " .. tostring(head[1]))
-		check(tip(head):find("412 lotti passati", 1, true) ~= nil and tip(head):find("0 volte su 10", 1, true) ~= nil, "it says what it rests on: " .. tip(head))
+		check(tip(head):find("412 lotti passati", 1, true) ~= nil and tip(head):find("meno di una volta su 10", 1, true) ~= nil, "it says what it rests on: " .. tip(head))
 		check(line(T.CycleLines(), "Guadagno atteso") == nil, "it replaces the plan's expected profit")
 		AzerothCapitalAppData.today = { mean = 120000, ev = "first_estimate", n = 0 }
 		head = T.CycleLines()[1]

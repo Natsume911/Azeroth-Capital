@@ -278,8 +278,13 @@ function T.CycleLines()
 		elseif ranged then
 			tip[#tip + 1] = string.format(ns.T("Stima iniziale, dai prezzi di questa casa: sui %d lotti passati del piano, circa otto su dieci sono finiti nella fascia.",
 				"First estimate, from this house's prices: of the plan's %d past batches, about eight in ten ended inside the range."), tonumber(today.n) or 0)
-			if tonumber(today.loss) then
-				tip[#tip + 1] = string.format(ns.T("Chiude in perdita %d volte su 10.", "It ends at a loss %d times in 10."), tonumber(today.loss))
+			local loss = tonumber(today.loss)
+			if loss == 0 then
+				tip[#tip + 1] = ns.T("Chiude in perdita meno di una volta su 10.", "It ends at a loss less than once in 10.")
+			elseif loss and loss >= 10 then
+				tip[#tip + 1] = ns.T("Chiude in perdita più di 9 volte su 10.", "It ends at a loss more than 9 times in 10.")
+			elseif loss then
+				tip[#tip + 1] = string.format(ns.T("Chiude in perdita %d volte su 10.", "It ends at a loss %d times in 10."), loss)
 			end
 		else
 			tip[#tip + 1] = ns.T("Senza fascia: su questa casa l'app non l'ha ancora misurata, o non ha passato la sua prova. Il numero è la media del piano.",

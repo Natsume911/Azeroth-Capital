@@ -10,7 +10,7 @@ import { L, locale } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad, useStore } from "../store";
 import { engine, type CrossCategory, type CrossHouse, type CrossHouseItem, type CrossItem, type CrossMarket, type CrossStock, type CrossTrade, type MarketRow } from "../generated/engine";
-import { Chip, Coins, EmptyState, HelpTip, ItemIcon, Money, Panel, Select, Spinner, Table, Tabs, Toggle, byNum, byText, type Column } from "../components/ui";
+import { Chip, Coins, EmptyState, HelpTip, ItemIcon, Money, OutcomeFigure, Panel, Select, Spinner, Table, Tabs, Toggle, byNum, byText, type Column } from "../components/ui";
 import "./Markets.css";
 
 type Tab = "plan" | "trades" | "stock" | "categories" | "compare";
@@ -362,7 +362,10 @@ function BestPanel(p: { d: CrossMarket; onCompare: (o: CrossTrade) => void }) {
               </span>
             </HeroFigure>
             <HeroFigure label={L("Profitto", "Profit")}>
-              <Money copper={o.net_profit} signed /> <span class="muted mk-hero-roi">({Fmt.ratio(o.roi)})</span>
+              <span class="mk-hero-profit">
+                <OutcomeFigure o={o.outcome} fallback={o.net_profit} /> <span class="muted mk-hero-roi">({Fmt.ratio(o.roi)})</span>
+              </span>
+              {Fmt.lossOdds(o.outcome) && <div class="mk-hero-note">{Fmt.lossOdds(o.outcome)}</div>}
             </HeroFigure>
             <HeroFigure label={L("Tempo", "Time")}>~{Fmt.days(o.days_to_sell)}</HeroFigure>
           </div>
@@ -487,7 +490,7 @@ function Trades(p: { rows: CrossTrade[]; selected: string | null; onSelect: (id:
     },
     { key: "route", title: L("Percorso", "Route"), sort: byText(route), render: (o) => <span class="mk-nowrap">{route(o)}</span> },
     { key: "qty", title: L("Q.tà", "Qty"), num: true, sort: byNum((o) => o.quantity), render: (o) => Fmt.int(o.quantity) },
-    { key: "net", title: L("Profitto netto", "Net profit"), num: true, sort: byNum((o) => o.net_profit), render: (o) => <Money copper={o.net_profit} signed /> },
+    { key: "net", title: L("Profitto netto", "Net profit"), num: true, sort: byNum((o) => o.net_profit), render: (o) => <OutcomeFigure o={o.outcome} fallback={o.net_profit} loss stack /> },
     { key: "capital", title: L("Capitale", "Capital"), num: true, sort: byNum((o) => o.capital), render: (o) => <Coins copper={o.capital} /> },
     { key: "roi", title: L("Resa", "Return"), num: true, sort: byNum((o) => o.roi), help: L("Profitto netto sul capitale impegnato.", "Net profit over the capital tied up."), render: (o) => Fmt.ratio(o.roi) },
     { key: "time", title: L("Tempo", "Time"), num: true, sort: byNum((o) => o.days_to_sell), help: L("Giorni stimati per vendere tutto al ritmo del mercato.", "Estimated days to sell it all at the market's pace."), render: (o) => Fmt.days(o.days_to_sell) },
@@ -525,6 +528,10 @@ function TradeDetail(p: { o: CrossTrade; onClose: () => void; onCompare: () => v
         <span class="caption">{route(o)}</span>
       </div>
       <div class="selectable">{o.route}</div>
+      <div class="row wrap mk-detail-profit">
+        <span class="muted">{L("Profitto netto", "Net profit")}</span>
+        <OutcomeFigure o={o.outcome} fallback={o.net_profit} loss start />
+      </div>
       {o.lines.map((line, i) => (
         <div key={i} class="muted selectable">
           {line}
@@ -818,7 +825,7 @@ function Comparison(p: { item: CrossItem | null; loading: boolean }) {
                 <Chip text={o.kind_name} color={kindColor(o.kind)} />
                 <div class="grow" />
                 <span class="num muted">{Fmt.int(o.quantity)} ×</span>
-                <Money copper={o.net_profit} signed />
+                <OutcomeFigure o={o.outcome} fallback={o.net_profit} loss />
                 <span class="num muted mk-item-days">{Fmt.days(o.days_to_sell)}</span>
               </div>
             ))}

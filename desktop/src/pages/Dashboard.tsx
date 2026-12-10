@@ -30,9 +30,9 @@ import { L, locale } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad, useStore } from "../store";
 import { engine, type AlertItem, type CharacterSummary, type CooldownInfo, type Dashboard, type EventItemInfo, type GameEventInfo, type MarketTrendInfo, type MoneyPoint, type StockAdviceInfo, type TrendMoverInfo } from "../generated/engine";
-import { Chip, Coins, Disclosure, EmptyLine, EmptyState, MetricTile, Money, Panel, Segmented, Spinner, TileGrid } from "../components/ui";
+import { Chip, Coins, Disclosure, EmptyLine, EmptyState, MetricTile, Money, OutcomeFigure, Panel, Segmented, Spinner, TileGrid } from "../components/ui";
 import { TimeChart } from "../components/charts";
-import { GoldLink, SetupStep, chooseGameFolder, countdown, dateOnly, dayStart, eventIcon, installAddon, measured, openCrafting, refreshNow, stockDetail, stockLine, stockTag } from "./DashboardParts";
+import { GoldLink, SetupStep, chooseGameFolder, countdown, dateOnly, dayStart, eventIcon, installAddon, measured, openCrafting, refreshNow, stockDetail, stockLine, stockTag, waitLine } from "./DashboardParts";
 
 export function DashboardPage() {
   const dash = useLoad(() => engine.dashboard(market()), [], { quiet: true });
@@ -371,6 +371,7 @@ function StockPanel(p: { stock: StockAdviceInfo[] }) {
                 <span class="caption dx-1line" title={stockDetail(a)}>
                   {stockLine(a, true)}
                 </span>
+                {waitLine(a) && <span class="caption dx-1line">{waitLine(a)}</span>}
               </div>
               <div class="trail">
                 <Coins copper={a.value} />
@@ -542,7 +543,7 @@ function TopFlips(p: { d: Dashboard }) {
                 <span class="caption">{L("sconto ", "discount ") + Fmt.ratio(f.discount) + ` · ${f.quantity}×`}</span>
               </div>
               <div class="trail">
-                <Money copper={f.total_profit} signed />
+                <OutcomeFigure o={f.outcome} fallback={f.total_profit} loss stack />
               </div>
             </div>
           ))}

@@ -55,6 +55,9 @@ struct SettingsView: View {
     @State private var showTables = false
     @State private var showTestBuilds = false
     @State private var confirming: Confirmation?
+    /// Today's plan, for the minutes the time choice gives (Strategy).
+    @State private var todayPlan: TodayPlanInfo?
+    @State private var todayPlanLoaded = false
 
     /// What a destructive action asks before it runs (UX rule R11).
     private enum Confirmation {
@@ -85,6 +88,7 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .task(id: model.revision) { await load() }
+        .task(id: "\(model.revision)|\(tab)|\(model.market.region)/\(model.market.ruleset)/\(model.market.house)") { await loadTab() }
         .alert(confirmTitle, isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), presenting: confirming) { c in
             Button(L("Annulla", "Cancel"), role: .cancel) {}
             Button(L("Rimuovi", "Remove"), role: .destructive) { perform(c) }
@@ -105,6 +109,23 @@ struct SettingsView: View {
         diagnostics = await model.call { try $0.addonDiagnostics() } ?? nil
         let characters = await model.quietCall { try $0.characters() } ?? []
         profilesSyncedAt = characters.compactMap(\.profileSyncedAt).max()
+    }
+
+    /// What the tab shown needs from the engine: today's plan for the
+    /// minutes of the time choice (Strategy), the ranges as last measured
+    /// (Data). Both off the main thread; the tab shows in place what is in.
+    private func loadTab() async {
+        switch tab {
+        case SettingsTab.strategy:
+            let market = model.market
+            let character = model.craftingCharacter
+            todayPlan = await model.quietCall { try $0.todayPlan(market: market, characterId: character) }
+            todayPlanLoaded = true
+        case SettingsTab.data:
+            await model.loadRanges()
+        default:
+            break
+        }
     }
 
     @ViewBuilder
@@ -424,6 +445,31 @@ struct SettingsView: View {
     @ViewBuilder
     private var strategyTab: some View {
         if let s = model.settings {
+            // Today's plan: two choices, never numbers. The engine keeps
+            // them; Today says when the profile chosen is not in use yet.
+            SettingsGroup(L("Il piano di oggi", "Today's plan")) {
+                SettingRow(L("Profilo di rischio", "Risk profile"), helper: riskHelper(s.riskProfile), wrap: true) {
+                    Picker("", selection: binding(\.riskProfile, s.riskProfile)) {
+                        Text(L("Decide l'app", "Decided by the app")).tag("auto")
+                        Text(L("Prudente", "Prudent")).tag("prudent")
+                        Text(L("Equilibrato", "Balanced")).tag("balanced")
+                        Text(L("Deciso", "Bold")).tag("bold")
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                SettingRow(L("Tempo oggi", "Time today"), helper: timeHelper) {
+                    Picker("", selection: binding(\.timeChoice, s.timeChoice)) {
+                        Text(L("Ho poco tempo", "Little time")).tag("short")
+                        Text(L("Il solito", "The usual")).tag("usual")
+                        Text(L("Tanto tempo", "Plenty of time")).tag("long")
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                }
+            }
             SettingsGroup(L("Vendita", "Selling")) {
                 SettingRow(L("Prezzo di vendita", "Sale price"), helper: saleHelper(s.sellStrategy)) {
                     Picker("", selection: binding(\.sellStrategy, s.sellStrategy)) {
@@ -515,6 +561,38 @@ struct SettingsView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// What the risk profile does today: the app's choice weighs the mean;
+    /// a chosen profile is kept, and the plan weighs the mean until the
+    /// prudent plan proves itself on the saved prices.
+    private func riskHelper(_ profile: String) -> String {
+        if profile == "auto" {
+            return L("Decide l'app: per ora guarda la media.", "The app decides: for now, the mean.")
+        }
+        return L("Il piano prudente non ha ancora perso meno nei giorni peggiori sui prezzi salvati: finché non lo fa, il piano guarda la media.",
+                 "On the saved prices the prudent plan has not lost less on the worst days yet: until it does, the plan weighs the mean.")
+    }
+
+    /// The minutes the time choice gives once the addon has measured the
+    /// sessions (`TodayPlanInfo.time_limit`), named by the choice they were
+    /// worked out for; nothing while the plan loads.
+    private var timeHelper: String? {
+        guard todayPlanLoaded else { return nil }
+        guard let t = todayPlan, let minutes = t.timeLimit, minutes.isFinite, minutes >= 0, minutes < 100_000 else {
+            return L("Non ancora misurato: il piano non conta i minuti.", "Not measured yet: the plan does not count minutes.")
+        }
+        let n = Int(minutes.rounded())
+        let choice = Self.timeChoiceName(t.timeChoice)
+        return L("\(choice): circa \(n) minuti, misurati.", "\(choice): about \(n) minutes, measured.")
+    }
+
+    static func timeChoiceName(_ choice: String) -> String {
+        switch choice {
+        case "short": return L("Ho poco tempo", "Little time")
+        case "long": return L("Tanto tempo", "Plenty of time")
+        default: return L("Il solito", "The usual")
         }
     }
 
@@ -644,11 +722,15 @@ struct SettingsView: View {
         let running = check?.running ?? false
         let report = check?.report
         let empty = report.map { r in r.forecasts == 0 || r.horizons.allSatisfy { $0.cells == 0 } } ?? false
+        let ranges = model.rangesCheck.flatMap { $0.market == model.market ? $0 : nil }
+        let measuring = ranges?.running ?? false
         SettingsGroup(L("Affidabilità delle previsioni", "How reliable the forecasts are"), help: [
             L("L'app rifà le previsioni degli ultimi 30 giorni di questa casa d'aste, giorno per giorno, con i soli prezzi che aveva allora, e le confronta con i prezzi arrivati dopo.",
               "The app makes the forecasts of this auction house's last 30 days again, day by day, with only the prices it had then, and checks them against the prices that came after."),
             L("Il metro è la regola più semplice, \u{201C}il prezzo resta com'è\u{201D}: più preciso vuole dire un errore più piccolo del suo. La banda dell'80% dovrebbe contenere il prezzo vero circa 8 volte su 10.",
               "The yardstick is the simplest rule, \u{201C}the price stays as it is\u{201D}: more accurate means a smaller error than its. The 80% band should hold the real price about 8 times in 10."),
+            L("Le fasce: sui prezzi salvati di questa casa l'app prova quante volte la fascia di un prezzo, e quella del profitto dei lotti scelti dal piano, contiene il risultato vero. Una fascia compare nelle pagine solo se la sua prova passa; altrimenti resta la stima, senza fascia.",
+              "The ranges: on this house's saved prices the app tests how often the range of a price, and that of the profit of the batches the plan picked, holds the real result. A range shows on the pages only when its test passes; otherwise the estimate stays, with no range."),
         ].joined(separator: "\n\n")) {
             SettingRow(L("Verifica sullo storico", "Check on the history"),
                        helper: forecastCheckHelper(check, empty: empty),
@@ -662,7 +744,79 @@ struct SettingsView: View {
             if let r = report, !empty {
                 checkTable(r)
             }
+            // The second part: the ranges the pages show, as last measured
+            // (once a day after a refresh), and a measure on demand.
+            SettingRow(L("Fasce", "Ranges"),
+                       helper: rangesHelper(ranges),
+                       caution: !measuring && ranges?.error != nil) {
+                if measuring { ProgressView().controlSize(.small) }
+                Button(measuring ? L("Misura in corso…", "Measuring…") : L("Misura ora", "Measure now")) {
+                    Task { await model.measureRanges() }
+                }
+                .disabled(measuring)
+            }
+            if let info = ranges?.info, let at = info.measuredAt {
+                rangesReport(info, at: at)
+            }
         }
+    }
+
+    private func rangesHelper(_ r: RangesCheck?) -> String? {
+        guard let r else { return nil }
+        if r.running {
+            return L("Misura in corso: può volerci un minuto.", "Measuring: it may take a minute.")
+        }
+        if let error = r.error { return L("Misura non riuscita: \(error)", "The measurement failed: \(error)") }
+        guard let info = r.info else { return nil }
+        if info.measuredAt == nil {
+            return L("Fasce non ancora misurate: servono due settimane di prezzi salvati.", "Ranges not measured yet: two weeks of saved prices are needed.")
+        }
+        return nil
+    }
+
+    /// The ranges as last measured: how their tests went, whether each is
+    /// used, the classes of price that cannot be estimated, whole plans.
+    private func rangesReport(_ c: CalibrationInfo, at: Int64) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(rangesSentence(c, at: at)).font(.callout).fixedSize(horizontal: false, vertical: true)
+            if c.priceClassesFailed > 0 {
+                Text(c.priceClassesFailed == 1
+                     ? L("1 classe di prezzo non stimabile", "1 class of price cannot be estimated")
+                     : L("\(c.priceClassesFailed) classi di prezzo non stimabili", "\(c.priceClassesFailed) classes of price cannot be estimated"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if c.plansTested > 0 {
+                Text(L("Piani interi nella fascia: \(Fmt.int(c.plansInside)) su \(Fmt.int(c.plansTested))", "Whole plans inside their range: \(Fmt.int(c.plansInside)) of \(Fmt.int(c.plansTested))"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    /// `Fasce misurate il 10 dic: prezzi 80 % dentro (passa), profitto 84 %
+    /// di 1.056 lotti (passa).` Prices: the mean of the one- and three-day
+    /// tests; profit: the plan's past batches inside their range.
+    private func rangesSentence(_ c: CalibrationInfo, at: Int64) -> String {
+        let pass = L("passa", "pass")
+        let fail = L("non passa: nessuna fascia", "fails: no range")
+        let covers: [Double] = [c.priceCover1d, c.priceCover3d].compactMap { $0 }
+        let priceVerdict = c.priceUsed ? pass : fail
+        let price: String
+        if covers.isEmpty {
+            price = L("prezzi non provati (\(priceVerdict))", "prices not tested (\(priceVerdict))")
+        } else {
+            let cover = Fmt.ratio(covers.reduce(0, +) / Double(covers.count))
+            price = L("prezzi \(cover) dentro (\(priceVerdict))", "prices \(cover) inside (\(priceVerdict))")
+        }
+        let profit: String
+        let picksVerdict = c.picksUsed ? pass : fail
+        if let picks = c.picksCover {
+            let batches = Fmt.int(c.picksTested)
+            profit = L("profitto \(Fmt.ratio(picks)) di \(batches) lotti (\(picksVerdict))", "profit \(Fmt.ratio(picks)) of \(batches) batches (\(picksVerdict))")
+        } else {
+            profit = L("profitto non provato (\(picksVerdict))", "profit not tested (\(picksVerdict))")
+        }
+        return L("Fasce misurate \(Fmt.theDay(at)): \(price), \(profit).", "Ranges measured on \(Fmt.day(at)): \(price), \(profit).")
     }
 
     private func forecastCheckHelper(_ check: ForecastCheck?, empty: Bool) -> String {

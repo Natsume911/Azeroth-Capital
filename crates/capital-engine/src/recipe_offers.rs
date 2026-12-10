@@ -166,7 +166,10 @@ impl Engine {
                     (Some((share, days)), "good" | "slow" | "bad") if profit.is_some_and(|p| p > 0) => {
                         let n = capital_core::outcome::tenths(share);
                         let usual = days.map(|d| tr(&settings, &format!(" (di solito in {:.0} giorni)", d.ceil()), &format!(" (usually in {:.0} days)", d.ceil()))).unwrap_or_default();
-                        format!("{reason} {}{usual}.", tr(&settings, &format!("Si ripaga entro 30 giorni in {n} casi su 10"), &format!("Pays for itself within 30 days {n} times in 10")))
+                        format!("{reason} {}{usual}.", {
+                            let odds = crate::today::times_in_ten(&settings, n);
+                            tr(&settings, &format!("Si ripaga entro 30 giorni {odds}"), &format!("Pays for itself within 30 days {odds}"))
+                        })
                     }
                     _ => reason,
                 };

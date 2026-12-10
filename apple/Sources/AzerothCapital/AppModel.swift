@@ -482,6 +482,49 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // --------------------------------------------------------------- ranges
+
+    /// The tables the ranges of a market are drawn from (Settings › Data),
+    /// as last measured or measured again now, for the market they belong
+    /// to: kept while the app runs, so a measure carries on when the page
+    /// or the tab changes.
+    @Published var rangesCheck: RangesCheck?
+
+    /// Reads the tables as last measured (`calibration`): quick, no measure.
+    /// Leaves a measure in progress on the same market alone.
+    func loadRanges() async {
+        guard let client else { return }
+        let market = self.market
+        if let r = rangesCheck, r.running, r.market == market { return }
+        do {
+            let info = try await client.run { try $0.calibration(market: market) }
+            if let r = rangesCheck, r.running, r.market == market { return }
+            rangesCheck = RangesCheck(market: market, running: false, info: info, error: nil)
+        } catch {
+            if let r = rangesCheck, r.running, r.market == market { return }
+            rangesCheck = RangesCheck(market: market, running: false, info: nil, error: readableError(error))
+        }
+    }
+
+    /// Measures the tables again now on the market's last 30 days
+    /// (`calibrate`) and keeps them. It can take a minute on a month of
+    /// prices: it runs off the main thread and says in place how it went;
+    /// the pages reload with the new ranges.
+    func measureRanges() async {
+        guard let client else { return }
+        let market = self.market
+        if let r = rangesCheck, r.running, r.market == market { return }
+        let before = rangesCheck?.market == market ? rangesCheck?.info : nil
+        rangesCheck = RangesCheck(market: market, running: true, info: before, error: nil)
+        do {
+            let info = try await client.run { try $0.calibrate(market: market) }
+            rangesCheck = RangesCheck(market: market, running: false, info: info, error: nil)
+            revision += 1
+        } catch {
+            rangesCheck = RangesCheck(market: market, running: false, info: before, error: readableError(error))
+        }
+    }
+
     // ---------------------------------------------------------------- maps
 
     /// The real map of a zone: the image file, or what is missing in words.
@@ -667,8 +710,10 @@ final class AppModel: ObservableObject {
             }
             client = newClient
             demoMode = on
-            // A check of the forecasts was made on the other database.
+            // A check of the forecasts, and the ranges, were made on the
+            // other database.
             forecastCheck = nil
+            rangesCheck = nil
             scheduleGameWatch()
             dashboard = nil
             await loadSettings()
@@ -858,6 +903,15 @@ struct ForecastCheck {
     var report: BacktestReport?
     var error: String?
     var at: Date?
+}
+
+/// The ranges of a market (`CalibrationInfo`): the market they belong to,
+/// whether a measure is running, the tables as last measured or the error.
+struct RangesCheck {
+    let market: MarketId
+    var running: Bool
+    var info: CalibrationInfo?
+    var error: String?
 }
 
 /// The message of an error as the engine wrote it for the user. Engine

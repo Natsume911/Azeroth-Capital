@@ -181,12 +181,90 @@ fn recipes() -> Vec<Recipe> {
     ]
 }
 
+/// How long before the demo starts its ranges were "measured": a real
+/// measurement made in the demo (Settings › Data, Measure now) is newer and
+/// replaces them with what the demo's own short history gives.
+const RANGES_AGE: i64 = 3_600;
+
+/// Invented tables for the ranges of one demo house, in the form a
+/// measurement keeps them ([`crate::calibrate`]): price errors drawn around
+/// zero with a fixed spread, plan picks with a fixed spread around the
+/// price they counted, margins that fade over two weeks. Nothing here is
+/// measured on any real house: it only lets the demo show its ranges. The
+/// tables are put through the same tests a measurement puts them through,
+/// and ship only when they pass.
+fn demo_ranges(market: &MarketKey, seed: u64) -> Vec<(String, f64, i64)> {
+    use capital_core::calibration::{MarginPersistence, PersistPair, Pick, PickBands, PriceBands, PriceError, BAND_HORIZONS, PERSIST_DAYS};
+    use capital_core::outcome::Quantiles3;
+    let mut rng = Rng(seed);
+    // Price errors: four weeks of decision days, every tier and class.
+    let spread = Quantiles3::new(-0.22, 0.0, 0.26);
+    let errors: Vec<PriceError> = (0..9_000usize)
+        .map(|i| {
+            let h = BAND_HORIZONS[i % BAND_HORIZONS.len()];
+            PriceError { t: i % 28, h, tier: (i % 5) as u8, rel: ((i / 5) % 8) as u8, dear: false, r: spread.at_z(rng.normal()) }
+        })
+        .collect();
+    let price = PriceBands::test_split(&errors);
+    // Plan picks: four weeks, two budgets a day, the demo's products.
+    let products: [(u32, i64); 5] = [(900_004, 1_150), (900_005, 2_600), (900_007, 700), (900_009, 1_900), (900_011, 41_000)];
+    let mut picks = Vec::new();
+    for day in 0..28usize {
+        let common = 0.05 * rng.normal();
+        for budget in [300 * 10_000, 5_000 * 10_000] {
+            for k in 0..20usize {
+                let (product, counted) = products[(day + k) % products.len()];
+                let units = 5.0 + (k % 6) as f64 * 5.0;
+                let revenue = counted as f64 * units;
+                let next = counted as f64 * (-0.03 + common + 0.11 * rng.normal()).exp();
+                picks.push(Pick {
+                    day,
+                    budget,
+                    product,
+                    counted,
+                    units,
+                    cost: (revenue * 0.72) as i64,
+                    deposits: 0,
+                    expected: (revenue * 0.23) as i64,
+                    next: Some(next.round() as i64),
+                    cut_bps: 500,
+                });
+            }
+        }
+    }
+    let picks = PickBands::measure(&picks, false);
+    // Margins: what a recipe that pays today still pays days later.
+    let pairs: Vec<PersistPair> = PERSIST_DAYS.iter().flat_map(|h| (0..320).map(move |i| PersistPair { h: *h, ratio: 0.92 - 0.025 * f64::from(*h) + (f64::from(i) / 320.0 - 0.5) * 0.7 })).collect();
+    let persistence = MarginPersistence::fit(&pairs);
+    let mut rows = price.to_rows(&crate::calibrate::prefix(market, "price"));
+    rows.extend(picks.to_rows(&crate::calibrate::prefix(market, "pick")));
+    rows.extend(persistence.to_rows(&crate::calibrate::prefix(market, "persist")));
+    rows.into_iter().map(|r| (r.key, r.value, r.cases)).collect()
+}
+
 impl Engine {
+    /// Fills the (empty) database with the demo ([`Engine::seed_demo_data`])
+    /// and invented tables for its ranges ([`demo_ranges`]), so that every
+    /// page shows its ranges in the demo, as on a house measured for two
+    /// weeks.
+    pub fn seed_demo(&self, now: Timestamp) -> Result<()> {
+        self.seed_demo_data(now)?;
+        let settings = self.settings()?;
+        let alliance = MarketKey::new(settings.region, &settings.ruleset, House::Alliance);
+        let mut db = self.db();
+        for (i, house) in House::ALL.into_iter().enumerate() {
+            let rows = demo_ranges(&alliance.with_house(house), 0x5A_2DE0 + i as u64);
+            db.put_calibrations(&rows, now - RANGES_AGE, Some("demo: invented tables, not measured"))?;
+        }
+        Ok(())
+    }
+
     /// Fills the (empty) database with three weeks of fictional hourly
     /// market history for the Alliance, Horde and Blackwater houses of the
     /// active ruleset, a demo character, ledger and farming points, and the
-    /// character's own auctions with the advice they answered.
-    pub fn seed_demo(&self, now: Timestamp) -> Result<()> {
+    /// character's own auctions with the advice they answered. No tables
+    /// for the ranges: every page says "first estimate".
+    pub(crate) fn seed_demo_data(&self, now: Timestamp) -> Result<()> {
         let settings = self.settings()?;
         let alliance = MarketKey::new(settings.region, &settings.ruleset, House::Alliance);
         let horde = alliance.with_house(House::Horde);
@@ -244,6 +322,11 @@ impl Engine {
                     // An occasional bargain listing.
                     if rng.f() < 0.03 {
                         listings.push(Listing { item_id: *id, variant: String::new(), quantity: 3, unit_buyout: (price * 0.55) as i64 });
+                    }
+                    // Two bargains on sale now at the Alliance house, so the
+                    // demo always has some to resell.
+                    if h == hours && market.house == House::Alliance && matches!(id, 900_007 | 900_008) {
+                        listings.push(Listing { item_id: *id, variant: String::new(), quantity: 6, unit_buyout: (price * 0.6) as i64 });
                     }
                 }
                 let mut quotes = aggregate(&listings);

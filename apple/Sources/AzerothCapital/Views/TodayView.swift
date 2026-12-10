@@ -12,13 +12,19 @@ struct TodayView: View {
     @State private var events: [GameEventInfo] = []
     @State private var gold: GoldTodayInfo?
     @State private var loaded = false
+    /// Today's plan (`today_plan`): loaded beside the rest of the page.
+    @State private var today: TodayPlanInfo?
+    @State private var todayLoaded = false
+    @State private var leftOutOpen = false
 
     var body: some View {
         ScrollView {
-            // The answer first: the cycle that makes gold today; the goal and
-            // the next event after it.
+            // The answer first: today's plan as one number with its range,
+            // then the cycle that makes gold; the goal and the next event
+            // after it.
             VStack(alignment: .leading, spacing: Theme.gap) {
                 if !ready { setup }
+                planPanel
                 cyclePanel
                 HStack(alignment: .top, spacing: Theme.gap) {
                     dealsPanel
@@ -30,6 +36,17 @@ struct TodayView: View {
             .padding(Theme.page)
         }
         .task(id: "\(model.revision)|\(model.market.house)") { await load() }
+        .task(id: "\(model.revision)|\(model.market.house)") { await loadToday() }
+    }
+
+    /// Today's plan, fetched with the rest of the page but on its own: it
+    /// can take a second, so the block keeps its skeleton (or the plan shown
+    /// before) until it is in, and the other panels do not wait for it.
+    private func loadToday() async {
+        let market = model.market
+        let character = model.craftingCharacter
+        today = await model.quietCall { try $0.todayPlan(market: market, characterId: character) }
+        todayLoaded = true
     }
 
     private func load() async {
@@ -79,25 +96,19 @@ struct TodayView: View {
 
     // -------------------------------------------------------------- cycle
 
+    /// The production plan's buy → craft → sell steps.
     private var cyclePanel: some View {
         Panel(title: L("Il tuo giro", "Your cycle"), help: GameHowTo.text, helpLabel: GameHowTo.title, trailing: AnyView(
             Button(L("Apri il piano", "Open the plan")) { model.openProduction("planner") }.buttonStyle(GoldLink())
         )) {
             if let p = plan, !p.crafts.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
-                    HStack(alignment: .firstTextBaseline, spacing: 18) {
-                        figure(L("Guadagno atteso", "Expected profit"), Text(coins: p.expectedProfit), Color.profit)
-                        figure(L("Da spendere", "To spend"), p.cashNeeded > 0 ? Text(coins: p.cashNeeded) : Text(verbatim: "—"), Color.primary)
-                        if let who = p.characterName { figure(L("Per", "For"), Text(who), Color.primary) }
-                        goldTodayFigure
-                    }
                     step(1, L("Compra", "Buy"), buyText(p))
                     step(2, L("Crea", "Craft"), craftText(p))
                     step(3, L("Vendi", "Sell"), sellText(p))
                 }
             } else if let p = plan {
                 VStack(alignment: .leading, spacing: 6) {
-                    goldTodayFigure
                     Text(L("Nessun craft conviene adesso.", "No craft pays right now.")).font(.callout.weight(.medium))
                     ForEach(p.notes.prefix(3), id: \.self) { Text("· " + $0).font(.caption).foregroundStyle(.secondary) }
                     Text(L("Guarda le occasioni e le tue scorte qui sotto: spesso rendono di più.", "Look at the bargains and your stock below: they often pay more."))
@@ -111,7 +122,177 @@ struct TodayView: View {
         }
     }
 
-    /// The account's gold since midnight, as a fourth figure of the cycle.
+    // ---------------------------------------------------------- today's plan
+
+    /// The day as one number (`today_plan`): the head line with its band,
+    /// where the number comes from, then the plan's lines by kind and what
+    /// was left out. Until it is in, the skeleton.
+    private var planPanel: some View {
+        Panel(title: L("Il piano di oggi", "Today's plan"), help: todayHelp(today), helpLabel: L("Cosa c'è nel numero", "What is in the number"), trailing: AnyView(
+            Button(L("Apri il piano", "Open the plan")) { model.openProduction("planner") }.buttonStyle(GoldLink())
+        )) {
+            if let t = today {
+                todayPlan(t)
+            } else if todayLoaded {
+                EmptyLine(text: L("Il piano ha bisogno dei prezzi del mercato e delle ricette dei tuoi personaggi.", "The plan needs market prices and your characters' recipes."))
+            } else {
+                ProgressView()
+            }
+        }
+    }
+
+    private func todayPlan(_ t: TodayPlanInfo) -> some View {
+        let empty = t.lines.isEmpty
+        // For whom, and the gold an hour or the counts, on one small line.
+        let who: String? = t.character.map { L("per \($0)", "for \($0)") }
+        let howLong: String? = empty ? nil : pace(t)
+        let meta = [who, howLong].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 18) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(t.headline).font(.title2.weight(.semibold)).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !empty, !t.evidenceText.isEmpty {
+                        Text(t.evidenceText).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if !meta.isEmpty {
+                        Text(meta).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                goldTodayFigure
+            }
+            if let c = t.concentration {
+                Label(c, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Color.caution)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let note = t.riskNote {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button(L("Impostazioni › Strategia", "Settings › Strategy")) { model.openSettings(SettingsTab.strategy) }
+                        .buttonStyle(GoldLink()).font(.caption).fixedSize()
+                }
+            }
+            if empty {
+                // The head line already says it: why, and what to do.
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(L("Con l'oro e il tempo che hai non c'è niente da fare oggi: aggiorna i prezzi o importa il personaggio.",
+                           "Nothing to do today with the gold and time you have: refresh the prices or import your character."))
+                        .font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Button(L("Aggiorna", "Refresh")) { Task { await model.refresh(force: true) } }
+                }
+            } else {
+                planLines(t.lines)
+            }
+            if !t.leftOut.isEmpty { leftOut(t.leftOut) }
+        }
+    }
+
+    /// The gold an hour once the player's minutes are measured, else the
+    /// counts in words.
+    private func pace(_ t: TodayPlanInfo) -> String {
+        if t.minutesMeasured, let perHour = t.perHour {
+            let g = Fmt.int(Fmt.wholeGold(perHour))
+            return L("circa \(g) g l'ora", "about \(g)g an hour")
+        }
+        return t.countsText
+    }
+
+    /// The kinds of line, in the order of the day.
+    private static let kindOrder = ["craft", "flip", "carry", "sell"]
+
+    static func kindName(_ kind: String) -> String {
+        switch kind {
+        case "craft": return L("Craft", "Craft")
+        case "flip": return L("Compra e rivendi", "Buy and resell")
+        case "carry": return L("Tra case", "Between houses")
+        case "sell": return L("Vendi dalle scorte", "Sell from stock")
+        default: return kind
+        }
+    }
+
+    /// The plan's lines grouped by kind: crafts, bargains, trades between
+    /// houses, sales from stock. A row opens its item.
+    private func planLines(_ lines: [PlanLineInfo]) -> some View {
+        let known = Self.kindOrder.filter { k in lines.contains(where: { $0.kind == k }) }
+        let others = Set(lines.map(\.kind)).subtracting(Self.kindOrder).sorted()
+        let kinds: [String] = known + others
+        return VStack(alignment: .leading, spacing: 10) {
+            ForEach(kinds, id: \.self) { kind in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(Self.kindName(kind))
+                        .font(.system(size: 10.5, weight: .semibold)).tracking(1).textCase(.uppercase).foregroundStyle(.secondary)
+                    ForEach(Array(lines.filter { $0.kind == kind }.enumerated()), id: \.offset) { _, l in
+                        planLine(l)
+                    }
+                }
+            }
+        }
+    }
+
+    /// `12× Item · +4g (1 to 6)`, and why it has that quantity under it.
+    private func planLine(_ l: PlanLineInfo) -> some View {
+        // A bargain bought whole already says in its reason how often it
+        // loses.
+        let loss = !(l.kind == "flip" && l.stop == "whole")
+        return Button { model.openItem(l.itemId) } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: "\(Fmt.int(l.quantity))× \(l.name)").font(.callout.weight(.medium)).lineLimit(1).help(l.name)
+                    if !l.why.isEmpty {
+                        Text(l.why).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 8)
+                OutcomeText(outcome: l.outcome, fallback: l.outcome.mean, loss: loss, stacked: true).font(.callout)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(l.itemId == 0)
+    }
+
+    /// What the plan left out and why, closed until asked for.
+    private func leftOut(_ items: [LeftOutInfo]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Disclosure(L("Lasciati fuori (\(items.count))", "Left out (\(items.count))"), isOpen: $leftOutOpen)
+                .font(.callout)
+            if leftOutOpen {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, l in
+                    Text(verbatim: "\(l.name) — \(l.why)").font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    /// Behind the panel's "?": what is in the number, what its band means,
+    /// what more gold or time would bring, the gold used.
+    private func todayHelp(_ info: TodayPlanInfo?) -> String {
+        var parts: [String] = [
+            L("Netto: dopo il taglio della casa e i depositi delle aste che scadono. Craft, occasioni, scambi tra case e vendite dalle scorte insieme; una vendita dalle scorte conta quello che aggiunge al prezzo del mercante.",
+              "Net: after the house's cut and the deposits of listings that expire. Crafts, bargains, trades between houses and sales from stock together; a sale from stock counts what it adds over a merchant's price."),
+        ]
+        guard let t = info else { return parts[0] }
+        if Fmt.hasBand(t.outcome) {
+            parts.append(L("La fascia contiene otto casi su dieci, misurata sui prezzi di questa casa.",
+                           "The range holds eight cases in ten, measured on this house's prices."))
+        }
+        if let g = t.goldWorth {
+            parts.append(L("100 g in più oggi renderebbero circa \(Fmt.rangeCoins(g)).", "100g more would bring about \(Fmt.rangeCoins(g)) today."))
+        }
+        if let h = t.hourWorth {
+            parts.append(L("Un'ora in più renderebbe circa \(Fmt.rangeCoins(h)).", "An hour more would bring about \(Fmt.rangeCoins(h))."))
+        }
+        parts.append(L("Oro usato \(Fmt.coins(t.gold)) di \(Fmt.coins(t.cash)).", "Gold used \(Fmt.coins(t.gold)) of \(Fmt.coins(t.cash))."))
+        if t.keptPrevious {
+            parts.append(L("Il piano è quello di prima: il nuovo non valeva il cambio.",
+                           "The plan is the one from before: the new one was not worth the change."))
+        }
+        return parts.joined(separator: "\n\n")
+    }
+
+    /// The account's gold since midnight, beside today's plan.
     @ViewBuilder
     private var goldTodayFigure: some View {
         if let g = gold, g.characters > 0 {
@@ -154,7 +335,7 @@ struct TodayView: View {
 
     private func craftText(_ p: Plan) -> String {
         let top = p.crafts.sorted { $0.expectedProfit > $1.expectedProfit }.prefix(3)
-        let names = top.map { "\($0.crafts)× \($0.name) (\(Fmt.signedCoins($0.expectedProfit)))" }.joined(separator: ", ")
+        let names = top.map { c in "\(c.crafts)× \(c.name) · \(Fmt.outcome(c.outcome, fallback: c.expectedProfit))" }.joined(separator: ", ")
         let more = p.crafts.count > 3 ? L(" e altri \(p.crafts.count - 3)", " and \(p.crafts.count - 3) more") : ""
         return names + more + "."
     }
@@ -187,7 +368,7 @@ struct TodayView: View {
                         line(v.itemId, v.name, L("Compra \(v.quantity) a ≤ \(Fmt.coins(v.maxUnit)) e vendili al mercante.", "Buy \(v.quantity) at ≤ \(Fmt.coins(v.maxUnit)) and sell them to a vendor."), v.profit)
                     }
                     ForEach(Array(flips), id: \.itemId) { f in
-                        line(f.itemId, f.name, L("Compra \(f.quantity) a \(Fmt.coins(f.buyUnit)), rivendi a \(Fmt.coins(f.sellUnit)).", "Buy \(f.quantity) at \(Fmt.coins(f.buyUnit)), resell at \(Fmt.coins(f.sellUnit))."), f.totalProfit)
+                        line(f.itemId, f.name, L("Compra \(f.quantity) a \(Fmt.coins(f.buyUnit)), rivendi a \(Fmt.coins(f.sellUnit)).", "Buy \(f.quantity) at \(Fmt.coins(f.buyUnit)), resell at \(Fmt.coins(f.sellUnit))."), f.totalProfit, outcome: f.outcome)
                     }
                 }
             }
@@ -195,7 +376,9 @@ struct TodayView: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
-    private func line(_ id: UInt32, _ name: String, _ text: String, _ profit: Int64) -> some View {
+    /// A bargain: its profit with its band and how often it loses (a sale
+    /// to a vendor has no band: its profit as before).
+    private func line(_ id: UInt32, _ name: String, _ text: String, _ profit: Int64, outcome: OutcomeInfo? = nil) -> some View {
         Button { model.openItem(id) } label: {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -203,7 +386,7 @@ struct TodayView: View {
                     Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(text)
                 }
                 Spacer(minLength: 8)
-                Text(signedCoins: profit).font(.callout.monospacedDigit()).foregroundStyle(Color.profit)
+                OutcomeText(outcome: outcome, fallback: profit, loss: true, stacked: true).font(.callout)
             }
             .contentShape(Rectangle())
         }
@@ -233,6 +416,9 @@ struct TodayView: View {
                                 Text(verbatim: "\(a.quantity)× \(a.name)").font(.callout.weight(.medium)).lineLimit(1)
                                 Text(StockAdviceView.short(a, underName: true)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                     .help(StockAdviceView.detail(a))
+                                if let wait = StockAdviceView.waitSentence(a) {
+                                    Text(wait).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(wait)
+                                }
                             }
                             if let tag = StockAdviceView.lengthTag(a) {
                                 Spacer(minLength: 8)

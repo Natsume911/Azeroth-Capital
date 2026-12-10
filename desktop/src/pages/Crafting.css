@@ -269,3 +269,22 @@
   gap: 4px;
   white-space: nowrap;
 }
+
+/* The path's cost as a range, under its figures. */
+.cr-path-cost {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The plan's band under its median, in the tile of the expected profit. */
+.cr-tile-range {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: normal;
+}

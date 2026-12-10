@@ -489,7 +489,7 @@ impl TradeRanges {
             bands.insert(h, engine.bands(&market.with_house(h))?);
         }
         let rho = bands.get(&market.house).and_then(|b| b.price_ok()).map_or(0.0, |p| p.rho);
-        Ok(TradeRanges { bands, draws: capital_core::outcome::Draws::new(capital_core::outcome::SCENARIOS, 0x7_7ADE, rho) })
+        Ok(TradeRanges { bands, draws: capital_core::outcome::Draws::new(capital_core::outcome::SCENARIOS, capital_core::outcome::SEED, rho) })
     }
 
     fn of(&self, data: &[HouseData], o: &Opportunity) -> (capital_core::outcome::Outcome, Option<capital_core::outcome::Sample>) {

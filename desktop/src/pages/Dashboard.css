@@ -342,3 +342,88 @@ button.dx-mover:hover {
   gap: var(--gap);
   align-items: start;
 }
+
+/* Today's plan: the one number, then its lines by kind. */
+.dx-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.dx-plan-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 32px;
+  flex-wrap: wrap;
+}
+.dx-plan-number {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.dx-headline {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.dx-concentration {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--caution);
+}
+.dx-concentration > svg {
+  flex: none;
+  margin-top: 1px;
+}
+.dx-plan-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.dx-plan-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dx-plan-kind {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 1.1px;
+  text-transform: uppercase;
+  color: var(--secondary);
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--hairline);
+}
+.dx-plan-group button.dx-line:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.dx-plan-group button.dx-line:disabled:hover {
+  background: none;
+}
+.dx-plan-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.dx-plan-left .set-disclosure {
+  width: auto;
+  padding: 2px 0;
+  font-size: 12.5px;
+}
+.dx-plan-left-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 0 0 22px;
+}
+.dx-plan-left-name {
+  color: var(--text);
+  font-weight: 500;
+}

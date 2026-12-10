@@ -24,6 +24,9 @@ use crate::money::Copper;
 
 /// Scenarios a sample holds.
 pub const SCENARIOS: usize = 400;
+/// The seed every page draws its scenarios with, so the same action shows
+/// the same range wherever it appears (the bargains page and Today's plan).
+pub const SEED: u64 = 0x5EED_0A2E;
 /// The share of the worst scenarios the prudent value looks at.
 pub const WORST_SHARE: f64 = 0.2;
 
