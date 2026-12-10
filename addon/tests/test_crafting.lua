@@ -479,6 +479,9 @@ do
 	mock.now = mock.now + 300
 	mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-5", 5556)
 	check(#AzerothCapitalDB.produced == 2, "a craft minutes later is a new batch")
+	-- Made in the game's own profession window, not this one: still done,
+	-- so the plan's line shrinks before the app has seen the products.
+	check(C.Done(5556) == 3, "crafts from any window count as done for the plan: " .. tostring(C.Done(5556)))
 	AzerothCapitalDB.schematics[5556], AzerothCapitalDB.produced = nil, nil
 end
 
