@@ -44,6 +44,7 @@ The addon's section is also its release notes on CurseForge.
 - **Recipe payback** uses the market share set in Settings instead of a fixed 10 %.
 - **A scan that broke half-way no longer blocks the automatic ones.** The watchdog looked only once; it now looks again every minute while a scan runs, and before any new scan.
 - Tooltips no longer show another house's scan as the prices of the house you stand at.
+- **A profession you left kept its recipes in the plan.** The list of recipes a character knows only grew, so after leaving leatherworking for herbalism the plan still listed leather crafts. The recipes of a profession the character no longer has are now taken out, by the app at each import and by the addon at login (only when every profession's name is one they can read).
 - **The path to 300 showed a cost as a gain:** its net cost tile was red when the path paid for itself and green when it cost, and each step's net showed a cost with a plus. Both read the right way now.
 - **Turning the demo on again could leave it unreadable** ("database disk image is malformed"): the old demo's journal files were kept beside the new database. They now go with it.
 

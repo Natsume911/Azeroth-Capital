@@ -159,15 +159,38 @@ end
 function ns.CaptureProfessionLevels()
 	local c = ns.Char()
 	if not c or not GetProfessions then return end
-	local out = {}
-	for _, index in ipairs({ GetProfessions() }) do
+	local out, count = {}, 0
+	for _, index in pairs({ GetProfessions() }) do
 		if index then
+			count = count + 1
 			local name, _, rank, maxRank = GetProfessionInfo(index)
 			if name then out[#out + 1] = { name = name, rank = rank or 0, max = maxRank or 0 } end
 		end
 	end
 	c.professions = out
 	ns.Seen(c, "professions")
+	-- The recipes of a profession the character has left (leatherworking
+	-- for herbalism) are no longer known: the list the profession windows
+	-- fill only grows, and the plans would go on listing them. Only when the
+	-- game named every profession and each is one the addon can read.
+	local held = count > 0 and #out == count and ns.ProfessionSlug and {} or nil
+	for _, p in ipairs(held and out or {}) do
+		local slug = ns.ProfessionSlug(p.name)
+		if not slug then held = nil break end
+		held[slug] = true
+	end
+	if held and type(c.recipes) == "table" then
+		local schematics = type(ns.db.schematics) == "table" and ns.db.schematics or {}
+		local effects = type(ns.db.effects) == "table" and ns.db.effects or {}
+		for id in pairs(c.recipes) do
+			local known = schematics[id] or effects[id]
+			local slug = type(known) == "table" and ns.ProfessionSlug(known.prof)
+			if slug and not held[slug] then
+				c.recipes[id] = nil
+				if type(c.cooldowns) == "table" then c.cooldowns[id] = nil end
+			end
+		end
+	end
 end
 
 -- Reads the open profession window: which recipes the character knows and

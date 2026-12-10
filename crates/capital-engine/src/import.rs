@@ -177,6 +177,9 @@ impl Engine {
             db.delete_character(&old.id)?;
             old.updated_at = now;
         }
+        // What each recipe belongs to: the recipes of a profession the
+        // character has left are no longer what it knows.
+        let catalogue = crate::analysis::merged_recipes(&db)?;
         let by_id: std::collections::HashMap<&str, &capital_core::character::Character> = existing.iter().map(|o| (o.id.as_str(), o)).collect();
         for c in &export.characters {
             // Keep what Battle.net knows about the character, and absorb a
@@ -196,6 +199,7 @@ impl Engine {
             if let Some(t) = twin {
                 crate::battlenet::carry_profile(t, &mut c);
             }
+            drop_left_professions(&mut c, &catalogue);
             if db.upsert_character(&c)? {
                 report.characters_updated += 1;
                 if let Some(t) = twin {
@@ -400,6 +404,47 @@ impl Engine {
     }
 }
 
+/// Gathering professions, by their names in the languages the app reads:
+/// with the crafting ones (`leveling::PROFESSIONS`), every profession a
+/// character can have, so an unknown name means an unknown language.
+const GATHERING: [&str; 6] = ["herbalism", "erbalismo", "skinning", "scuoiatura", "fishing", "pesca"];
+
+/// Takes out of what a character knows the recipes of the professions it no
+/// longer has (leatherworking left for herbalism): the game's list of
+/// recipes the addon keeps only grows, and the plan would go on listing
+/// them. Only when the character's professions are known and every name is
+/// one the app can read (a client in another language changes nothing), and
+/// only recipes of a profession the catalogue names.
+pub(crate) fn drop_left_professions(c: &mut capital_core::character::Character, recipes: &[capital_core::recipe::Recipe]) {
+    if c.professions.is_empty() {
+        return;
+    }
+    let mut held = std::collections::HashSet::new();
+    for p in &c.professions {
+        match crate::leveling::profession_slug(&p.name) {
+            Some(slug) => {
+                held.insert(slug);
+            }
+            None if GATHERING.contains(&p.name.trim().to_lowercase().as_str()) => {}
+            None => return,
+        }
+    }
+    let mut gone: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    for r in recipes {
+        let Some(slug) = crate::leveling::profession_slug(&r.profession) else { continue };
+        if !held.contains(slug) {
+            gone.insert(r.spell_id);
+            gone.extend(r.aliases.iter().copied());
+        }
+    }
+    if gone.is_empty() {
+        return;
+    }
+    c.known_recipes.retain(|id| !gone.contains(id));
+    c.profile_recipes.retain(|id| !gone.contains(&capital_core::recipe::api_id(*id)));
+    c.cooldowns.retain(|id, _| !gone.contains(id));
+}
+
 #[cfg(test)]
 mod scan_tests {
     use super::*;
@@ -432,6 +477,35 @@ mod scan_tests {
         assert_eq!(after.quotes.len(), before.quotes.len());
         // The same save again: nothing new.
         assert_eq!(e.import_saved_variables(&text, now + 800).unwrap().scanned_items, 0);
+    }
+
+    #[test]
+    fn the_recipes_of_a_profession_left_are_no_longer_known() {
+        use capital_core::recipe::Recipe;
+        let recipe = |id: u32, profession: &str| -> Recipe {
+            serde_json::from_value(serde_json::json!({"spell_id": id, "name": format!("r{id}"), "profession": profession, "product_id": id, "yield_min": 1, "yield_max": 1, "reagents": []})).unwrap()
+        };
+        let catalogue = vec![recipe(1, "alchemy"), recipe(2, "leatherworking"), recipe(3, "Leatherworking"), recipe(4, "fishing-lore")];
+        let base = serde_json::json!({
+            "id": "Player-0000-00000001", "name": "Liraen", "region": "eu", "ruleset": "normal", "faction": "alliance",
+            "level": 40, "money": 0, "known_recipes": [1, 2, 3, 4], "updated_at": 0,
+            "professions": [{"name": "Alchemy", "rank": 288, "max_rank": 300}, {"name": "Herbalism", "rank": 120, "max_rank": 150}]
+        });
+        let mut c: capital_core::character::Character = serde_json::from_value(base.clone()).unwrap();
+        drop_left_professions(&mut c, &catalogue);
+        assert_eq!(c.known_recipes, vec![1, 4], "leatherworking left for herbalism; a profession the catalogue does not name stays");
+        // A name the app cannot read (another language): nothing changes.
+        let mut other = base.clone();
+        other["professions"] = serde_json::json!([{"name": "Alchimie", "rank": 288, "max_rank": 300}]);
+        let mut c: capital_core::character::Character = serde_json::from_value(other).unwrap();
+        drop_left_professions(&mut c, &catalogue);
+        assert_eq!(c.known_recipes, vec![1, 2, 3, 4]);
+        // No professions known yet: nothing changes either.
+        let mut none = base;
+        none["professions"] = serde_json::json!([]);
+        let mut c: capital_core::character::Character = serde_json::from_value(none).unwrap();
+        drop_left_professions(&mut c, &catalogue);
+        assert_eq!(c.known_recipes.len(), 4);
     }
 
     #[test]

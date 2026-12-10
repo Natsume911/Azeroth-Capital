@@ -483,6 +483,26 @@ do
 end
 
 check(#ns.MissingFiles() == 0, "every file loaded")
+-- A profession left (leatherworking for herbalism): its recipes are no
+-- longer known; those of the professions held stay. Not while the game has
+-- not named every profession yet.
+do
+	local c = ns.Char()
+	AzerothCapitalDB.schematics[7001] = { name = "Old Kit", prof = "Leatherworking", out = 4265, min = 1, max = 1, r = { { 2318, 2 } } }
+	AzerothCapitalDB.schematics[7002] = { name = "Kept Tonic", prof = "Alchemy", out = 2454, min = 1, max = 1, r = { { 2447, 1 } } }
+	c.recipes[7001], c.recipes[7002] = true, true
+	c.cooldowns = c.cooldowns or {}
+	c.cooldowns[7001] = 1
+	local info = GetProfessionInfo
+	GetProfessionInfo = function(i) if i == 2 then return nil end return info(i) end
+	ns.CaptureProfessionLevels()
+	check(c.recipes[7001] and c.recipes[7002], "a profession the game has not named yet: nothing taken out")
+	GetProfessionInfo = info
+	ns.CaptureProfessionLevels()
+	check(c.recipes[7001] == nil and c.cooldowns[7001] == nil and c.recipes[7002] and c.recipes[2330], "leatherworking left: its recipes go, alchemy's stay")
+	AzerothCapitalDB.schematics[7001], AzerothCapitalDB.schematics[7002], c.recipes[7002] = nil, nil, nil
+end
+
 check(#(AzerothCapitalDB.errors or {}) == 0, "no errors recorded: " .. tostring((AzerothCapitalDB.errors or {})[1] and AzerothCapitalDB.errors[1].e))
 check(#mock.violations == 0, "restricted calls only in clicks: " .. table.concat(mock.violations, "; "))
 
