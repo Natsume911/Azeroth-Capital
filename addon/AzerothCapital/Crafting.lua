@@ -184,7 +184,15 @@ function C.Value(spell, memo)
 	local cut = G.Cut()
 	local ask, _, sold, source = priceOf(s.out)
 	local v = { spell = spell, name = ns.Plain(s.name or ""), out = s.out, yield = yield, ask = ask, sold = sold, source = source, reagents = {}, missing = {} }
-	if ask then v.net = math.floor(ask * (1 - cut)) * yield else v.missing[#v.missing + 1] = itemName(s.out) end
+	if ask then
+		-- Net of the cut and of the deposits expected to be lost while the
+		-- products wait to sell (relisted up to three times).
+		local _, _, onSale = ns.Scan and ns.Scan.Price and ns.Scan.Price(s.out)
+		v.depositLoss = G.ExpectedDepositLoss(G.VendorPrice(s.out), yield, G.SellThrough(sold, onSale), cut > 0.05)
+		v.net = math.floor(ask * (1 - cut)) * yield - v.depositLoss
+	else
+		v.missing[#v.missing + 1] = itemName(s.out)
+	end
 	local cost, resale = 0, 0
 	for _, r in ipairs(s.r) do
 		local id, qty = r[1], tonumber(r[2]) or 1

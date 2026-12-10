@@ -60,6 +60,7 @@ The addon keeps, for each house it scans, a record a day of every item: its mark
 
 - **Usual price**: the median of the item's daily market values, once there are three days of them. The seller's guard holds a post's price to one and a half times it, as it does with the app's.
 - **Sales a day (estimate)**: the units that went from the cheapest prices between two close scans, net of the ones newly listed there, over the hours those pairs cover (four hours at least). A seller who takes units down and lists them again cheaper moves nothing. Units listed and bought between two scans are not seen, so the figure leans low; the tooltip says *estimate from your scans, N h*.
+- **Deposits lost**: a 24-hour auction that expires keeps its deposit. Every profit the addon works out (recipes, bargains, trades) takes off the deposits expected to be lost before the units sell: the deposit times (1 − p) + (1 − p)² + (1 − p)³, where p is the chance one listing sells (sales a day over units on sale plus sales a day; even when unknown), for at most three listings. The deposit rate is the one the game asked the last time you posted for 24 hours at that kind of house, else 60 % (faction) or 300 % (Blackwater, still to be confirmed in game) of what a merchant pays.
 - **Bargains** (Buy tab, terminal, Next step panel, Auctionator's *Bargains* list): the app's rule on these figures. An item on sale at least 20 % under the lower of its usual price and today's market value, selling five a day or more, bought up to a quarter of a day's sales within the gold you carry and resold just under that price after the cut.
 - **To carry between houses**: from your house to Blackwater or back, an item whose price here (scan an hour old at most) leaves a 10 % margin after the other house's cut at its usual price there (three days of it, its last scan a day old at most), a tenth of three days of its sales there and 50 silver of profit at least.
 - **Sell tab**: what your bags hold that pays more at auction than at a merchant, at today's price, never below a floor (what a merchant pays after the cut, and four fifths of the usual price) nor above one and a half times the usual price, no more than a day's sales when known.
@@ -327,6 +328,7 @@ AzerothCapitalDB = {
   scan  = { at, market, listings, items = { [itemID] = { min, qty, auctions, mv, { p1, q1, … p5, q5 } }, … } },  -- the newest full scan
   scans = { [market] = { … the same … }, … },  -- the last scan of every other house, a week at most
   history = { [market] = { day, hours = { [day] = hours of scan pairs }, items = { [itemID] = "day:mv:min:qty:gone;…" } }, … },  -- 8 days
+  depositRate = { faction = 0.6, neutral = 3.0 },  -- the deposit the game asked for a 24 h post, over what a merchant pays for the units
 }
 ```
 

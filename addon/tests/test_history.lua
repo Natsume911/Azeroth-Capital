@@ -137,6 +137,21 @@ do
 	check(S.ForHouse(NEUTRAL) == nil, "a house's scan is kept a week")
 end
 
+-- -------------------------------------------------- deposits lost
+do
+	local G = ns.Guard
+	AzerothCapitalDB.depositRate = nil
+	check(G.ExpectedDepositLoss(100, 2, 0.5, false) == 105, "a 24 h deposit (60 % of 2 × 1s) lost in 1/2 + 1/4 + 1/8 of the cases")
+	check(G.ExpectedDepositLoss(100, 2, 1, false) == 0 and G.ExpectedDepositLoss(100, 2, 0, false) == 360, "sure to sell: nothing lost; never sells: three deposits")
+	check(G.ExpectedDepositLoss(100, 2, 0.5, true) == 525, "Blackwater: five times the faction's deposit")
+	check(G.ExpectedDepositLoss(nil, 2, 0.5, false) == 0, "an item merchants do not buy has no deposit")
+	check(G.SellThrough(nil, 10) == 0.5 and G.SellThrough(30, 10) == 0.75 and G.SellThrough(1000, 0) == 0.95, "the chance a listing sells, bounded")
+	-- The rate the game really asked replaces the schedule's.
+	AzerothCapitalDB.depositRate = { neutral = 2.5 }
+	check(G.DepositRate(true) == 2.5 and G.DepositRate(false) == 0.60, "the rate seen in game for Blackwater, the schedule's for the faction")
+	AzerothCapitalDB.depositRate = nil
+end
+
 -- --------------------------------------------------------- the watchdog
 do
 	S.running, S.acc, S.checkAt, S.progressAt = true, {}, nil, mock.now
@@ -187,6 +202,15 @@ do
 	check(d and d.p == math.floor(3 * 870 * (1 - 0.05)) - 2100, "its profit, net of the cut")
 	mock.player.money = 1500
 	check(H.Deals(ALLIANCE)[1].n == 2, "no more than the gold there is")
+	-- An item merchants buy: its deposits, lost while it waits to sell,
+	-- come off the profit.
+	mock.itemInfo[3000], mock.cachedItems[3000] = { "Test Herb", 1, 5, 0, 20, 10, 7, 9, 0 }, true
+	mock.player.money = 999999
+	local withDeposit = H.Deals(ALLIANCE)[1]
+	local p = ns.Guard.SellThrough(withDeposit.sold, 50)
+	local lost = (1 - p) + (1 - p) ^ 2 + (1 - p) ^ 3
+	check(withDeposit.deposits == math.floor(10 * 3 * 0.60 * lost + 0.5) and withDeposit.p == d.p - withDeposit.deposits, "the deposits expected to be lost come off a bargain's profit")
+	mock.itemInfo[3000], mock.cachedItems[3000] = nil, nil
 	mock.player.money = 1000000
 	-- What to carry to Blackwater: its usual 1g, its 15 % cut, a margin.
 	local carry = H.Carry()

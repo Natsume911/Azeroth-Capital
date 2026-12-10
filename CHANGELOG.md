@@ -8,6 +8,7 @@ The addon's section is also its release notes on CurseForge.
 ### New
 - **The addon on its own, without the desktop app.** It now keeps the last scan of every house you visit (Blackwater's no longer replaces your faction's) and a week of each item's prices, and from them works out what used to need the app: the price an item usually sells for, an estimate of its sales a day (from the units that go between two scans of the same house), the bargains of the house you are at, what to carry between your house and Blackwater, an item's week and change in the terminal, the market's move and its most traded items. The Buy and Sell tabs of the auction panel, the terminal's Today and the Next step panel fill with them; with Auctionator, the bargains go to its *Bargains* list. Every figure says where it comes from and how much it rests on.
 - The app imports the last scan of every house the addon keeps, not only the newest one.
+- **Deposits lost on unsold auctions, in the addon's figures.** The profit of a recipe beside the profession window, and of the addon's own bargains and trades, now takes off the deposits expected to be lost before the units sell, counting that an expired listing is posted again (up to three times). The deposit the game really asks for a 24-hour post is recorded at that moment, per kind of house, and replaces the schedule's rate.
 
 ### Fixed
 - **A scan that broke half-way no longer blocks the automatic ones.** The watchdog looked only once; it now looks again every minute while a scan runs, and before any new scan.

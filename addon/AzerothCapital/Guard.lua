@@ -230,6 +230,44 @@ function G.Cut()
 	return ns.CurrentHouse and ns.CurrentHouse() == "neutral" and 0.15 or 0.05
 end
 
+-- The deposit of a 24-hour auction as a share of what a merchant pays for
+-- the units listed: the rate the game asked the last time the player
+-- posted for 24 hours at that kind of house (recorded then), else the
+-- engine's schedule (60 % at a faction house, 300 % at Blackwater, the
+-- latter not yet confirmed in game). The deposit comes back on a sale.
+G.DEPOSIT_LONG = { faction = 0.60, neutral = 3.00 }
+function G.DepositRate(neutral)
+	local seen = ns.db and type(ns.db.depositRate) == "table" and ns.db.depositRate[neutral and "neutral" or "faction"]
+	if type(seen) == "number" and seen > 0 and seen < 20 then return seen end
+	return neutral and G.DEPOSIT_LONG.neutral or G.DEPOSIT_LONG.faction
+end
+
+-- The chance one 24-hour listing sells, from the sales a day and the
+-- units already on sale (the engine's sell-through; an even chance when
+-- the sales are unknown).
+function G.SellThrough(sold, onSale)
+	if type(sold) ~= "number" or sold < 0 then return 0.5 end
+	return math.max(0.05, math.min(0.95, sold / math.max(1, (tonumber(onSale) or 0) + sold)))
+end
+
+-- Deposits expected to be lost before `qty` units sell: a listing that
+-- expires keeps its deposit and the units are listed again, at most
+-- RELISTS times (after that a player sells to a merchant or stops).
+-- deposit × Σ (1 − p)^k for k = 1…RELISTS: the engine's rule.
+G.RELISTS = 3
+function G.ExpectedDepositLoss(vendor, qty, p, neutral)
+	vendor, qty = tonumber(vendor), tonumber(qty) or 1
+	if not vendor or vendor <= 0 or qty <= 0 then return 0 end
+	p = math.max(0, math.min(1, tonumber(p) or 0.5))
+	local deposit = vendor * qty * G.DepositRate(neutral)
+	local lost, miss = 0, 1
+	for _ = 1, G.RELISTS do
+		miss = miss * (1 - p)
+		lost = lost + miss
+	end
+	return math.floor(deposit * lost + 0.5)
+end
+
 local HOURS = { 2, 8, 24 }
 
 -- Today's value of an item at the house the player stands at, and the
@@ -486,6 +524,13 @@ function G.Update(adapter)
 	if key == adapter.key then return end
 	adapter.key = key
 	local link = location and C_Item and try(C_Item.GetItemLink, location) or nil
+	-- What the game asks for a 24-hour post: the real deposit rate of this
+	-- kind of house, kept for the figures worked out away from the window.
+	local vendor = G.VendorPrice(itemID)
+	if deposit and deposit > 0 and duration == 3 and vendor and qty > 0 and ns.db then
+		if type(ns.db.depositRate) ~= "table" then ns.db.depositRate = {} end
+		ns.db.depositRate[G.Cut() > 0.05 and "neutral" or "faction"] = math.floor(deposit / (vendor * qty) * 1000 + 0.5) / 1000
+	end
 	local a = G.Evaluate(itemID, price, qty, { link = link, commodity = adapter.commodity, deposit = deposit, duration = duration })
 	adapter.advice, adapter.shown = a, a and itemID or nil
 	if a then render(adapter, a) else box:Hide() end

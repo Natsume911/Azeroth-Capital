@@ -194,6 +194,7 @@ do
 	check(box:IsShown() and has(box.title:GetText(), "attenzione"), "the box shows with the warning")
 	check(has(box.text:GetText(), "Sembra un'esca") and has(box.text:GetText(), "Netto se vende: 46c"), "the bait and the net")
 	check(has(box.source:GetText(), "in questo momento"), "and the source")
+	check(AzerothCapitalDB.depositRate and AzerothCapitalDB.depositRate.faction == 3, "the deposit the game asks for 24 hours is kept as this kind of house's rate")
 	check(box.use:IsShown() and has(box.use:GetText(), "Usa 99c"), "a button offers the advised price")
 
 	-- One click puts it in the price field; posting stays the game's button.

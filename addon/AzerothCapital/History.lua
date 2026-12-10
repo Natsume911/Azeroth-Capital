@@ -312,6 +312,15 @@ local function name(id)
 	return n or ("#" .. tostring(id))
 end
 
+local function G() return ns.Guard end
+
+-- Deposits expected to be lost listing `n` units of an item at a house.
+local function deposit(id, n, p, market)
+	local guard = G()
+	if not guard then return 0 end
+	return guard.ExpectedDepositLoss(guard.VendorPrice(id), n, p, type(market) == "string" and market:match("neutral$") ~= nil)
+end
+
 -- The gold the player can spend (all of it: the addon knows no reserve).
 local function purse()
 	return (GetMoney and GetMoney()) or 0
@@ -375,9 +384,11 @@ function H.WorkDeals(market, scan)
 						bought, cost = bought + take, cost + take * flat[k]
 					end
 				end
-				local profit = math.floor(bought * sell * (1 - cut)) - cost
+				-- Deposits expected to be lost while the units wait to sell.
+				local deposits = deposit(id, bought, G().SellThrough(sold, p[2]), market)
+				local profit = math.floor(bought * sell * (1 - cut)) - cost - deposits
 				if bought > 0 and profit > 0 then
-					out[#out + 1] = { i = id, n = bought, max = max, sell = sell, p = profit, cost = cost, name = name(id), sold = sold }
+					out[#out + 1] = { i = id, n = bought, max = max, sell = sell, p = profit, cost = cost, name = name(id), sold = sold, deposits = deposits }
 				end
 			end
 		end
@@ -442,7 +453,8 @@ function H.WorkCarry(here, there, scan, dest)
 						bought, cost = bought + take, cost + take * flat[k]
 					end
 				end
-				local profit = math.floor(bought * net) - cost
+				local deposits = deposit(id, bought, G().SellThrough(sold, q and q[2] or 0), there)
+				local profit = math.floor(bought * net) - cost - deposits
 				if bought > 0 and profit >= H.CARRY.profit then
 					out[#out + 1] = {
 						i = id, n = bought, max = max, sell = sell, p = profit, cost = cost,
