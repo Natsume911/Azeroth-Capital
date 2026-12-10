@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.7.0
 
 ### New
 - **The addon on its own, without the desktop app.** It now keeps the last scan of every house you visit (Blackwater's no longer replaces your faction's) and a week of each item's prices, and from them works out what used to need the app: the price an item usually sells for, an estimate of its sales a day (from the units that go between two scans of the same house), the bargains of the house you are at, what to carry between your house and Blackwater, an item's week and change in the terminal, the market's move and its most traded items. The Buy and Sell tabs of the auction panel, the terminal's Today and the Next step panel fill with them; with Auctionator, the bargains go to its *Bargains* list. Every figure says where it comes from and how much it rests on.

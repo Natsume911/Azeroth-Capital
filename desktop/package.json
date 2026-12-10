@@ -1,7 +1,7 @@
 {
   "name": "azeroth-capital-desktop",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "The Azeroth Capital desktop app's window (Windows): a page that asks the engine for everything.",
   "type": "module",
   "scripts": {
