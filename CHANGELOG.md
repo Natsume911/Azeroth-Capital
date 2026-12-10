@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.7.1
 
 ### Changed
 - **One guide in the addon: Next step.** The small card now says what to do now in one line, with one big button that does it: where you stand, the action itself (*Buy 30*, *Craft 5*, *Post at 54c*, *Collect*, *Take from the bank*); elsewhere *Take me there* (TomTom or the map pin to the nearest auction house, mailbox, bank, trainer, or a merchant you met who sells the reagent); for a craft, a button that opens the profession. Under it, at most three lines of what comes after. The order: new data from the app, the mail at the mailbox, buy (the plan, then the path to 300), merchant reagents, the bank, craft (the plan, the stock for the reset, the path), sell (your bags, the reset's lot of the day), undercut auctions. With nothing left: *All done for today* and the gold the session made. The first time (no prices, no app data) it shows three steps to start, with ticks.
