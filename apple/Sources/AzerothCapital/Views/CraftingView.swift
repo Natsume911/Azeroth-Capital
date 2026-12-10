@@ -419,7 +419,9 @@ struct StockAdviceView: View {
     }
 
     /// The advice in one line: `Crea 5× Draught of Clarity · +91s 5c`.
-    static func short(_ a: StockAdviceInfo) -> String {
+    /// `underName`: the row already names the lot above this line (Today,
+    /// Overview), so a sale's sentence leaves it out.
+    static func short(_ a: StockAdviceInfo, underName: Bool = false) -> String {
         switch a.action {
         case "craft":
             guard let c = a.craft else { return Fmt.stockAction(a.action) }
@@ -427,7 +429,7 @@ struct StockAdviceView: View {
         case "vendor":
             return L("Al mercante", "To a vendor") + (a.vendorValue.map { " · " + Fmt.coins($0) } ?? "")
         case "sell":
-            if let sentence = sellSentence(a) { return sentence }
+            if let sentence = sellSentence(a, short: underName) { return sentence }
             return L("All'asta", "At auction") + (a.daysToSell.map { " · " + Fmt.days($0) } ?? "")
         default:
             if let d = a.daysToSell, d > 14 { return L("Tienila · \(Fmt.days(d)) per venderla", "Keep it · \(Fmt.days(d)) to sell") }
@@ -444,10 +446,15 @@ struct StockAdviceView: View {
 
     /// A sale at auction with its length worked out, in one sentence:
     /// `Vendi 20× Y a 24 h: circa 3g, in circa 11 ore.` Nil for other advice.
-    static func sellSentence(_ a: StockAdviceInfo) -> String? {
+    /// `short`: without the lot (`Vendi a 24 h: …`), under a line that
+    /// already names it.
+    static func sellSentence(_ a: StockAdviceInfo, short: Bool = false) -> String? {
         guard a.action == "sell", let hours = a.durationHours else { return nil }
         let net = a.sellNet.map { L(": circa \(Fmt.coins($0))", ": about \(Fmt.coins($0))") } ?? ""
-        let when = a.sellHours.map { ", in " + Fmt.aboutHours($0) } ?? ""
+        // The hours only when it sells within the day: otherwise the row's
+        // tag says it takes two or three listings.
+        let when = a.speed == "within_day" ? (a.sellHours.map { ", in " + Fmt.aboutHours($0) } ?? "") : ""
+        if short { return L("Vendi a \(hours) h\(net)\(when).", "Sell for \(hours) h\(net)\(when).") }
         return L("Vendi \(a.quantity)× \(a.name) a \(hours) h\(net)\(when).", "Sell \(a.quantity)× \(a.name) for \(hours) h\(net)\(when).")
     }
 

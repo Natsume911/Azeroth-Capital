@@ -13,7 +13,7 @@ import { call } from "../bridge";
 import { L } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore, type AppState } from "../store";
-import { engine, type AddonDiagnosticsInfo, type AppSettings, type CharacterSummary, type Dashboard, type UpdateInfo } from "../generated/engine";
+import { engine, type AddonDiagnosticsInfo, type AppSettings, type BacktestReport, type CharacterSummary, type Dashboard, type MarketId, type UpdateInfo } from "../generated/engine";
 import { Confirm, Disclosure, NumberField, Segmented, Select, SettingRow, SettingsGroup, SliderField, Spinner, StatusChip, Tabs, Toggle, ToneIcon, type Tone } from "../components/ui";
 
 type Tab = "generale" | "gioco" | "strategia" | "dati" | "battlenet" | "notifiche" | "info";
@@ -468,6 +468,18 @@ function StrategyTab(p: { s: AppSettings }) {
             onChange={(listing_duration) => save({ listing_duration })}
           />
         </SettingRow>
+        <SettingRow label={L("Apro la casa d'aste", "I open the auction house")} helper={L("Finché l'addon non ha misurato una settimana di gioco.", "Until the addon has measured a week of play.")}>
+          <Segmented
+            value={s.sessions_per_day}
+            title={s.sessions_per_day === 0 ? L("Non scelto: una volta al giorno", "Not chosen: once a day") : undefined}
+            options={[
+              { value: 1, label: L("una volta al giorno", "once a day") },
+              { value: 2, label: L("due", "twice") },
+              { value: 3, label: L("tre o più", "three times or more") },
+            ]}
+            onChange={(sessions_per_day) => save({ sessions_per_day })}
+          />
+        </SettingRow>
         <SettingRow label={L("Quota del volume", "Volume share")} helper={L("Il piano non vende più di questa quota al giorno.", "The plan never sells more than this share a day.")}>
           <SliderField label={L("Quota del volume", "Volume share")} value={s.market_share} min={0.02} max={0.5} format={(v) => Fmt.ratio(v)} onCommit={(market_share) => save({ market_share })} />
         </SettingRow>
@@ -531,6 +543,149 @@ function StrategyTab(p: { s: AppSettings }) {
         </div>
       )}
     </>
+  );
+}
+
+// ---------------------------------------------------------- forecast check
+
+/** Days of history the check looks at, and the fewest it needs (14 before the first forecast, one to check it on). */
+const CHECK_DAYS = 30;
+const CHECK_MIN_DAYS = 15;
+
+/** The last check of the forecasts, per market: kept while the window is open, so a check carries on when the tab changes. */
+interface Check {
+  market: string;
+  running: boolean;
+  report: BacktestReport | null;
+  error: string | null;
+  at: number;
+}
+let lastCheck: Check | null = null;
+const checkListeners = new Set<() => void>();
+
+function marketKey(m: MarketId): string {
+  return `${m.region}/${m.ruleset}/${m.house}`;
+}
+
+function setCheck(c: Check) {
+  lastCheck = c;
+  checkListeners.forEach((f) => f());
+}
+
+/** Runs the check in the background (it can take seconds on a large history): the window stays free. */
+function runCheck(m: MarketId) {
+  const key = marketKey(m);
+  if (lastCheck?.running && lastCheck.market === key) return;
+  const before = lastCheck?.market === key ? lastCheck : null;
+  setCheck({ market: key, running: true, report: before?.report ?? null, error: null, at: before?.at ?? 0 });
+  engine.backtest(m, false, CHECK_DAYS).then(
+    (report) => setCheck({ market: key, running: false, report, error: null, at: Date.now() / 1000 }),
+    (e: Error) => setCheck({ market: key, running: false, report: null, error: e.message, at: Date.now() / 1000 }),
+  );
+}
+
+function useCheck(): Check | null {
+  const [, force] = useState(0);
+  useEffect(() => {
+    const f = () => force((n) => n + 1);
+    checkListeners.add(f);
+    return () => {
+      checkListeners.delete(f);
+    };
+  }, []);
+  return lastCheck;
+}
+
+/** `Tra 1 giorno`, `Tra 3 giorni` (or hours, for an hourly check). */
+function horizonName(steps: number, stepSecs: number): string {
+  if (stepSecs >= 86_400) return steps === 1 ? L("Tra 1 giorno", "In 1 day") : L(`Tra ${steps} giorni`, `In ${steps} days`);
+  return steps === 1 ? L("Tra 1 ora", "In 1 hour") : L(`Tra ${steps} ore`, `In ${steps} hours`);
+}
+
+/** The forecast's error against "the price stays", in words: `12 % più preciso di "il prezzo resta"`. */
+function againstStill(ratio: number): string {
+  const pct = Math.round(Math.abs(1 - ratio) * 100);
+  if (pct === 0) return L("preciso come “il prezzo resta”", "as accurate as “the price stays”");
+  const n = Fmt.percent(pct, false, 0);
+  return ratio < 1 ? L(`${n} più preciso di “il prezzo resta”`, `${n} more accurate than “the price stays”`) : L(`${n} meno preciso di “il prezzo resta”`, `${n} less accurate than “the price stays”`);
+}
+
+/** Per horizon: the forecast against "the price stays", the 80 % band's hold, the forecasts counted. */
+function CheckTable(p: { r: BacktestReport }) {
+  const r = p.r;
+  return (
+    <table class="set-check">
+      <tbody>
+        {r.horizons
+          .filter((h) => h.cells > 0)
+          .map((h) => {
+            const v = h.forecast_vs_naive;
+            const ci =
+              h.forecast_vs_naive_low !== null && h.forecast_vs_naive_high !== null
+                ? L(
+                    `Intervallo al 95%, ricampionando gli oggetti: da ${Fmt.percent((1 - h.forecast_vs_naive_high) * 100, true, 0)} a ${Fmt.percent((1 - h.forecast_vs_naive_low) * 100, true, 0)} di precisione.`,
+                    `95% interval, resampling the items: ${Fmt.percent((1 - h.forecast_vs_naive_high) * 100, true, 0)} to ${Fmt.percent((1 - h.forecast_vs_naive_low) * 100, true, 0)} accuracy.`,
+                  )
+                : undefined;
+            return (
+              <tr key={h.horizon}>
+                <td class="set-check-h">{horizonName(h.horizon, r.step_secs)}</td>
+                <td title={ci} style={{ color: v === null ? undefined : v < 1 ? "var(--profit)" : v > 1 ? "var(--loss)" : undefined }}>
+                  {v === null ? "—" : againstStill(v)}
+                </td>
+                <td>{L(`dentro la banda dell'${Fmt.percent(80, false, 0)}: ${Fmt.ratio(h.coverage80)}`, `inside the 80% band: ${Fmt.ratio(h.coverage80)}`)}</td>
+                <td class="caption num">{L(`${Fmt.int(h.cells)} previsioni`, `${Fmt.int(h.cells)} forecasts`)}</td>
+              </tr>
+            );
+          })}
+      </tbody>
+    </table>
+  );
+}
+
+/** How the forecasts did on this house's own saved prices: run on demand, per horizon against "the price stays". */
+function ForecastCheck() {
+  const c = useCheck();
+  const key = marketKey(market());
+  const mine = c && c.market === key ? c : null;
+  const r = mine?.report ?? null;
+  const empty = !!r && (r.forecasts === 0 || r.horizons.every((h) => h.cells === 0));
+  let helper: string;
+  let tone: "caution" | undefined;
+  if (mine?.running) helper = L("Verifica in corso: può volerci qualche secondo.", "Checking: it may take a few seconds.");
+  else if (mine?.error) {
+    helper = L(`Verifica non riuscita: ${mine.error}`, `The check failed: ${mine.error}`);
+    tone = "caution";
+  } else if (empty) helper = L(`Servono almeno ${CHECK_MIN_DAYS} giorni di prezzi salvati.`, `At least ${CHECK_MIN_DAYS} days of saved prices are needed.`);
+  else if (r && mine)
+    helper = L(`${Fmt.int(r.items)} oggetti, ${Fmt.int(r.forecasts)} previsioni · ${Fmt.age(mine.at)}`, `${Fmt.int(r.items)} items, ${Fmt.int(r.forecasts)} forecasts · ${Fmt.age(mine.at)}`);
+  else helper = L("Rifà le previsioni dei 30 giorni passati sui prezzi salvati.", "Makes the past 30 days' forecasts again on the saved prices.");
+  return (
+    <SettingsGroup
+      title={L("Affidabilità delle previsioni", "How reliable the forecasts are")}
+      help={[
+        L(
+          "L'app rifà le previsioni degli ultimi 30 giorni di questa casa d'aste, giorno per giorno, con i soli prezzi che aveva allora, e le confronta con i prezzi arrivati dopo.",
+          "The app makes the forecasts of this auction house's last 30 days again, day by day, with only the prices it had then, and checks them against the prices that came after.",
+        ),
+        L(
+          "Il metro è la regola più semplice, “il prezzo resta com'è”: più preciso vuole dire un errore più piccolo del suo. La banda dell'80% dovrebbe contenere il prezzo vero circa 8 volte su 10.",
+          "The yardstick is the simplest rule, “the price stays as it is”: more accurate means a smaller error than its. The 80% band should hold the real price about 8 times in 10.",
+        ),
+      ]}
+    >
+      <SettingRow
+        label={L("Verifica sullo storico", "Check on the history")}
+        helper={helper}
+        helperTone={tone}
+        below={r && !empty ? <CheckTable r={r} /> : undefined}
+      >
+        <button class="btn" disabled={!!mine?.running} onClick={() => runCheck(market())}>
+          {mine?.running && <Spinner />}
+          {mine?.running ? L("Verifica in corso…", "Checking…") : L("Verifica ora", "Check now")}
+        </button>
+      </SettingRow>
+    </SettingsGroup>
   );
 }
 
@@ -610,6 +765,8 @@ function DataTab(p: { app: AppState; s: AppSettings; open: (t: Tab) => void }) {
           <NumberField label={L("Storico conservato", "History kept")} value={s.history_days} min={7} max={400} step={1} unit={L("giorni", "days")} onCommit={(history_days) => save({ history_days })} />
         </SettingRow>
       </SettingsGroup>
+
+      <ForecastCheck />
 
       <SettingsGroup
         title={L("Dati locali", "Local data")}

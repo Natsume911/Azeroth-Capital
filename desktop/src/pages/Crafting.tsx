@@ -11,7 +11,7 @@ import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore } from "../store";
 import { engine, type Craft, type LevelingStepInfo, type LevelingViewInfo, type Plan, type RecipeOfferInfo, type StockAdviceInfo } from "../generated/engine";
 import { byNum, byText, Chip, Coins, EmptyState, ItemIcon, MetricTile, Money, MoneyField, Panel, Segmented, Select, Spinner, Table, Tabs, TileGrid, Toggle, WarningChips, type Column } from "../components/ui";
-import { howInGame, howInGameLabel, stockDetail, stockLine } from "./DashboardParts";
+import { howInGame, howInGameLabel, stockDetail, stockLine, stockTag } from "./DashboardParts";
 import "./Crafting.css";
 
 /** Swift's `String.capitalized`: every word with a capital first letter. */
@@ -520,9 +520,16 @@ function StockAdvice() {
     {
       key: "action",
       title: L("Consiglio", "Advice"),
-      width: 90,
       sort: byText((a) => Fmt.stockAction(a.action)),
-      render: (a) => <Chip text={Fmt.stockAction(a.action)} color={Fmt.stockColor(a.action)} />,
+      render: (a) => {
+        const tag = stockTag(a);
+        return (
+          <span class="cr-action">
+            <Chip text={Fmt.stockAction(a.action)} color={Fmt.stockColor(a.action)} />
+            {tag && <Chip text={tag} color={Fmt.sellSpeedColor(a.speed)} title={L("Durata dell'asta e quanto presto vende", "Length of the auction and how soon it sells")} />}
+          </span>
+        );
+      },
     },
     {
       // The advice in one line, the whole sentence as its tooltip.

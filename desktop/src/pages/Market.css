@@ -208,3 +208,36 @@
 .mv-more-body {
   padding: 0 14px 14px;
 }
+
+/* Liquidity at the player's price: the sentence, the quantity, the sources. */
+.mv-liq-main {
+  font-size: 13.5px;
+  line-height: 1.45;
+  transition: opacity 0.15s;
+}
+.mv-liq-controls {
+  gap: 8px 12px;
+}
+.mv-liq-qty {
+  gap: 8px;
+}
+.mv-liq-qty .set-num input {
+  width: 64px;
+}
+.mv-liq-qty .set-num .unit {
+  min-width: 0;
+}
+.mv-liq-speed {
+  margin-left: auto;
+}
+.mv-liq-source {
+  margin-top: -4px;
+}
+.mv-region,
+.mv-expected {
+  font-size: 13px;
+}
+.mv-region {
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
+}

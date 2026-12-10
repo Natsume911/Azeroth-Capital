@@ -9,10 +9,10 @@ import { Swords } from "lucide-preact";
 import { L } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad, useStore } from "../store";
-import { engine, type GameEventInfo, type GoldTodayInfo, type Plan, type StockAdviceInfo, type TradingView } from "../generated/engine";
+import { engine, type GameEventInfo, type GoldGoalInfo, type GoldTodayInfo, type Plan, type StockAdviceInfo, type TradingView } from "../generated/engine";
 import { Bar, Chip, Coins, EmptyLine, Money, MoneyField, Panel, Spinner } from "../components/ui";
 import { useState } from "preact/hooks";
-import { GoldLink, SetupStep, chooseGameFolder, countdown, dayStart, installAddon, measured, refreshNow, stockDetail, stockLine, howInGame, howInGameLabel } from "./DashboardParts";
+import { GoldLink, SetupStep, chooseGameFolder, countdown, dayStart, installAddon, measured, refreshNow, stockDetail, stockLine, stockTag, howInGame, howInGameLabel } from "./DashboardParts";
 
 export function TodayPage() {
   const { app, nav } = useStore();
@@ -263,9 +263,14 @@ function StockPanel(p: { stock: StockAdviceInfo[]; loaded: boolean }) {
               <div class="lead">
                 <div class="dx-callout dx-medium dx-1line">{`${a.quantity}× ${a.name}`}</div>
                 <div class="caption dx-1line" title={stockDetail(a)}>
-                  {stockLine(a)}
+                  {stockLine(a, true)}
                 </div>
               </div>
+              {stockTag(a) && (
+                <div class="trail">
+                  <Chip text={stockTag(a)!} color={Fmt.sellSpeedColor(a.speed)} />
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -314,6 +319,44 @@ function loadGoal(): Goal | null {
   } catch {
     return null;
   }
+}
+
+/** A day with its Italian article: `il 10 dic`, `l'8 gen`, `l'11 gen`. */
+function theDay(unix: number | null): string {
+  const text = Fmt.day(unix);
+  return /^(8|11)\b/.test(text) ? `l'${text}` : `il ${text}`;
+}
+
+/** The pace's range a day, for the sentence's tooltip. */
+function paceRange(d: GoldGoalInfo): string | undefined {
+  if (d.pace_low == null || d.pace_high == null) return undefined;
+  const days = Math.round(d.pace_days);
+  return L(
+    `Ritmo degli ultimi ${days} giorni: tra ${Fmt.coins(d.pace_low)} e ${Fmt.coins(d.pace_high)} al giorno.`,
+    `Pace of the last ${days} days: between ${Fmt.coins(d.pace_low)} and ${Fmt.coins(d.pace_high)} a day.`,
+  );
+}
+
+/**
+ * When the goal is reached at the account's pace: between two dates (the
+ * pace's range over the days measured, one-off spending left out), or the
+ * one date when there is no range.
+ */
+function paceSentence(d: GoldGoalInfo): string {
+  if (d.pace_per_day == null) return L("Il ritmo si misura dopo almeno un giorno di dati dell'addon.", "The pace is measured after at least a day of the addon's data.");
+  const days = Math.round(d.pace_days);
+  if (d.pace_per_day <= 0) return L(`Negli ultimi ${days} giorni il tuo oro non è cresciuto.`, `Your gold has not grown over the last ${days} days.`);
+  if (d.eta_early != null && d.eta_late != null && Fmt.day(d.eta_early) !== Fmt.day(d.eta_late)) {
+    return L(
+      `Al tuo ritmo ci arrivi tra ${theDay(d.eta_early)} e ${theDay(d.eta_late)}, se non fai spese straordinarie.`,
+      `At your pace you get there between ${Fmt.day(d.eta_early)} and ${Fmt.day(d.eta_late)}, if you make no one-off spending.`,
+    );
+  }
+  const onTrack = d.eta != null && d.eta <= d.deadline;
+  return L(
+    `Al ritmo degli ultimi ${days} giorni (${Fmt.coins(d.pace_per_day)} al giorno) ci arrivi ${theDay(d.eta)}: ${onTrack ? "in tempo" : "dopo la scadenza"}.`,
+    `At the last ${days} days' pace (${Fmt.coins(d.pace_per_day)} a day) you get there on ${Fmt.day(d.eta)}: ${onTrack ? "in time" : "after the deadline"}.`,
+  );
 }
 
 /** A gold goal by a date, against the pace the account's gold has had over
@@ -373,9 +416,9 @@ function GoalPanel() {
   }
   const d = g.data;
   const share = d && d.goal > 0 ? Math.min(1, d.current / d.goal) : 0;
-  const onTrack = d?.eta != null && d.eta <= d.deadline;
   return (
     <Panel
+      class="dx-goal"
       title={L("Il tuo obiettivo", "Your goal")}
       help={help}
       trailing={
@@ -391,28 +434,22 @@ function GoalPanel() {
               <Coins copper={d.current} />
             </span>
             <span class="muted">
-              {L(`di ${Fmt.coins(d.goal)} entro il ${Fmt.day(d.deadline)}`, `of ${Fmt.coins(d.goal)} by ${Fmt.day(d.deadline)}`)}
+              {L(`di ${Fmt.coins(d.goal)} entro ${theDay(d.deadline)}`, `of ${Fmt.coins(d.goal)} by ${Fmt.day(d.deadline)}`)}
             </span>
           </div>
           <Bar value={share} color={d.remaining === 0 ? "var(--profit)" : "var(--gold)"} />
-          <div class="caption" style={{ color: "var(--text)" }}>
+          <div class="caption" style={{ color: "var(--text)" }} title={paceRange(d)}>
             {d.remaining === 0
               ? L("Obiettivo raggiunto.", "Goal reached.")
               : [
                   L(`Mancano ${Fmt.coins(d.remaining)} in ${Math.ceil(d.days_left)} giorni`, `${Fmt.coins(d.remaining)} to go in ${Math.ceil(d.days_left)} days`),
                   d.needed_per_day != null ? L(`: ${Fmt.coins(d.needed_per_day)} al giorno.`, `: ${Fmt.coins(d.needed_per_day)} a day.`) : ".",
                 ].join("")}
-            {d.remaining > 0 &&
-              (d.pace_per_day == null
-                ? " " + L("Il ritmo si misura dopo almeno un giorno di dati dell'addon.", "The pace is measured after at least a day of the addon's data.")
-                : d.pace_per_day <= 0
-                  ? " " + L(`Negli ultimi ${Math.round(d.pace_days)} giorni il tuo oro non è cresciuto.`, `Your gold has not grown over the last ${Math.round(d.pace_days)} days.`)
-                  : " " +
-                    L(
-                      `Al ritmo degli ultimi ${Math.round(d.pace_days)} giorni (${Fmt.coins(d.pace_per_day)} al giorno) ci arrivi il ${Fmt.day(d.eta)}: ${onTrack ? "in tempo" : "dopo la scadenza"}.`,
-                      `At the last ${Math.round(d.pace_days)} days' pace (${Fmt.coins(d.pace_per_day)} a day) you get there on ${Fmt.day(d.eta)}: ${onTrack ? "in time" : "after the deadline"}.`,
-                    ))}
+            {d.remaining > 0 && " " + paceSentence(d)}
           </div>
+          {d.remaining > 0 && d.one_off_spending > 0 && (
+            <div class="caption">{L(`Spese straordinarie escluse: ${Fmt.coins(d.one_off_spending)}`, `One-off spending left out: ${Fmt.coins(d.one_off_spending)}`)}</div>
+          )}
         </>
       ) : (
         <Spinner />

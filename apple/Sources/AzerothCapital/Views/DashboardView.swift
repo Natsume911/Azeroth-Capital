@@ -324,7 +324,7 @@ struct DashboardView: View {
                     Chip(text: Fmt.stockAction(a.action), color: Fmt.stockColor(a.action)).frame(width: 70, alignment: .leading)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: "\(a.name) ×\(a.quantity)").lineLimit(1)
-                        Text(StockAdviceView.short(a)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(StockAdviceView.short(a, underName: true)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             .help(StockAdviceView.detail(a))
                     }
                     Spacer()

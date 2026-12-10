@@ -19,7 +19,8 @@ The addon's section is also its release notes on CurseForge.
 - **2, 8 or 24 hours, worked out.** For each lot the app and the addon's seller's guard work out which length nets most for how often you come back (once a day: 24 hours almost always; three times a day with a heavy deposit: 8): beside the game's sell window, as the starting length of each item in the Sell tab, in the stock advice (*24 h · within the day*). Settings has a simple choice for how often you come back, until the addon has measured a week of it. The Undercut tab says what cancelling costs and whether it pays.
 - **What the price feed already gave is used.** Sales a day are sized to the size of your house (the same regional figure was used for a small and a large house), the feed's chance of selling and its average sale price enter the decisions, and a trade whose price is far above what the item really sells for is speculative.
 - **Lost deposits counted over relisting.** An auction that expires keeps its deposit and is listed again: expected losses now count up to three listings (they counted one), and the stock advice and the path to 300 now count them too.
-- **Gold goal on a robust pace:** the median of the daily changes, so one big purchase no longer sets the date; the range of arrival dates is kept for the apps.
+- **Gold goal on a robust pace:** the median of the daily changes, so one big purchase no longer sets the date; Today now says the range of arrival dates, and the one-off spending it left out.
+- **In the apps (Mac and Windows):** Accounting shows your auctions by length (sold, expired, cancelled, deposits lost) and, once there are enough, how often "sells within the day" came true and the price you were paid against the one expected; the item detail has a liquidity card at the quantity you choose, with the suggested length and how often it sells before it expires; the stock advice says the length and the speed of each sale; Settings asks how often you open the auction house (Strategy) and checks the forecasts on your saved prices (Data); the cross-market page says how a house's size scales the region's sales and when a price is what sellers ask rather than what buyers pay.
 
 ### Fixed
 - **The 14-day reference counted points, not days**, so on a fresh install it did not exist; the 24-hour forecast band collapsed on filled-in points; the day still going on was kept as if complete; three different "days to sell" rules gave 2, 3.5 and 5 days for the same case. All fixed.
@@ -27,6 +28,7 @@ The addon's section is also its release notes on CurseForge.
 - **Recipe payback** uses the market share set in Settings instead of a fixed 10 %.
 - **A scan that broke half-way no longer blocks the automatic ones.** The watchdog looked only once; it now looks again every minute while a scan runs, and before any new scan.
 - Tooltips no longer show another house's scan as the prices of the house you stand at.
+- **Turning the demo on again could leave it unreadable** ("database disk image is malformed"): the old demo's journal files were kept beside the new database. They now go with it.
 
 ## 0.6.0
 

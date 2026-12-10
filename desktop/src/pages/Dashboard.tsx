@@ -32,7 +32,7 @@ import { market, store, useLoad, useStore } from "../store";
 import { engine, type AlertItem, type CharacterSummary, type CooldownInfo, type Dashboard, type EventItemInfo, type GameEventInfo, type MarketTrendInfo, type MoneyPoint, type StockAdviceInfo, type TrendMoverInfo } from "../generated/engine";
 import { Chip, Coins, Disclosure, EmptyLine, EmptyState, MetricTile, Money, Panel, Segmented, Spinner, TileGrid } from "../components/ui";
 import { TimeChart } from "../components/charts";
-import { GoldLink, SetupStep, chooseGameFolder, countdown, dateOnly, dayStart, eventIcon, installAddon, measured, openCrafting, refreshNow, stockDetail, stockLine } from "./DashboardParts";
+import { GoldLink, SetupStep, chooseGameFolder, countdown, dateOnly, dayStart, eventIcon, installAddon, measured, openCrafting, refreshNow, stockDetail, stockLine, stockTag } from "./DashboardParts";
 
 export function DashboardPage() {
   const dash = useLoad(() => engine.dashboard(market()), [], { quiet: true });
@@ -369,11 +369,12 @@ function StockPanel(p: { stock: StockAdviceInfo[] }) {
               <div class="lead">
                 <span class="dx-1line">{`${a.name} ×${a.quantity}`}</span>
                 <span class="caption dx-1line" title={stockDetail(a)}>
-                  {stockLine(a)}
+                  {stockLine(a, true)}
                 </span>
               </div>
               <div class="trail">
                 <Coins copper={a.value} />
+                {stockTag(a) && <Chip text={stockTag(a)!} color={Fmt.sellSpeedColor(a.speed)} />}
               </div>
             </div>
           ))}

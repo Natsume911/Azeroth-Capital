@@ -447,7 +447,7 @@ struct SettingsView: View {
                 // How often the player comes back to the auction house, for
                 // the length of each auction (0: not chosen, nothing selected).
                 SettingRow(L("Apro la casa d'aste", "I open the auction house"),
-                           helper: L("Finché l'addon non ha misurato una settimana di gioco", "Until the addon has measured a week of play")) {
+                           helper: L("Finché l'addon non ha misurato una settimana di gioco.", "Until the addon has measured a week of play.")) {
                     Picker("", selection: binding(\.sessionsPerDay, s.sessionsPerDay)) {
                         Text(L("una volta al giorno", "once a day")).tag(UInt32(1))
                         Text(L("due", "twice")).tag(UInt32(2))
@@ -692,7 +692,7 @@ struct SettingsView: View {
                     Text(h.forecastVsNaive.map { Self.againstStill($0) } ?? "—")
                         .foregroundStyle(Self.againstColor(h.forecastVsNaive))
                         .help(Self.interval(h) ?? "")
-                    Text(L("dentro la banda dell'80%: \(Fmt.ratio(h.coverage80))", "inside the 80% band: \(Fmt.ratio(h.coverage80))"))
+                    Text(L("dentro la banda dell'\(Fmt.percent(80, signed: false, digits: 0)): \(Fmt.ratio(h.coverage80))", "inside the 80% band: \(Fmt.ratio(h.coverage80))"))
                     Text(L("\(Fmt.int(h.cells)) previsioni", "\(Fmt.int(h.cells)) forecasts"))
                         .font(.caption).foregroundStyle(.secondary).monospacedDigit()
                         .gridColumnAlignment(.trailing)

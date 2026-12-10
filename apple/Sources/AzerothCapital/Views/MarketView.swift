@@ -581,15 +581,11 @@ struct ItemDetailView: View {
                         }
                         if askingLot { ProgressView().controlSize(.small) }
                         Spacer(minLength: 0)
-                    }
-                    .font(.callout)
-                    if let a = l.sell, a.reason != "not_worth" {
-                        HStack(spacing: 6) {
+                        if let a = l.sell, a.reason != "not_worth" {
                             Chip(text: Fmt.speed(a.speed), color: Color.speed(a.speed))
-                            Text(L("vende prima che scada \(a.pFirstTenths) volte su 10", "sells before it expires \(a.pFirstTenths) times in 10"))
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
+                    .font(.callout)
                     Text(Self.liquiditySources(l)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 if let base {
@@ -635,7 +631,7 @@ struct ItemDetailView: View {
 
     /// `Se ne vendono circa 17 l'ora. Qualcuno va sotto il minimo ogni 2
     /// ore; un'asta resta in testa metà del tempo. 20 unità: circa 5 ore.
-    /// Durata consigliata: 24 h.`
+    /// Durata consigliata: 24 h, vende prima che scada 8 volte su 10.`
     static func liquiditySentence(_ l: LiquidityInfo) -> String {
         var parts = [salesRate(l.perHour)]
         let undercut: String
@@ -656,7 +652,8 @@ struct ItemDetailView: View {
         if let a = l.sell {
             parts.append(a.reason == "not_worth"
                 ? L("Non conviene venderla all'asta.", "Not worth selling at auction.")
-                : L("Durata consigliata: \(a.durationHours) h.", "Suggested length: \(a.durationHours) h."))
+                : L("Durata consigliata: \(a.durationHours) h, vende prima che scada \(a.pFirstTenths) volte su 10.",
+                    "Suggested length: \(a.durationHours) h, sells before it expires \(a.pFirstTenths) times in 10."))
         }
         return parts.joined(separator: " ")
     }

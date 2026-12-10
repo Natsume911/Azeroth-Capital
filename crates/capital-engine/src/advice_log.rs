@@ -46,7 +46,9 @@ pub struct TrackRecord {
     /// By length: 2, 8 and 24 hours.
     pub by_duration: Vec<DurationRecord>,
     pub deposits_lost: Copper,
-    /// Advice given in the window, closed, still open.
+    /// Advice given in the window, closed, and followed but not closed yet
+    /// (some of it still on sale: not counted). Advice never acted on is in
+    /// neither.
     pub advice: u32,
     pub advice_closed: u32,
     pub advice_open: u32,
@@ -230,7 +232,7 @@ impl Engine {
             by_duration: durations.to_vec(),
             advice: advice.len() as u32,
             advice_closed: advice.iter().filter(|a| a.state == "closed").count() as u32,
-            advice_open: advice.iter().filter(|a| a.state == "open" || a.state == "followed").count() as u32,
+            advice_open: advice.iter().filter(|a| a.state == "followed").count() as u32,
             said_within_day: said,
             came_true: true_,
             normal_low,

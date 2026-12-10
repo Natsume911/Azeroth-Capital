@@ -77,10 +77,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ac-unnamed {
-  color: var(--tertiary);
-  white-space: nowrap;
-}
 /* The delete button shows on the row under the pointer (or when focused). */
 .ac-delete {
   opacity: 0;
@@ -125,4 +121,23 @@ tr:hover .ac-delete,
   justify-content: flex-end;
   gap: 8px;
   padding-top: 6px;
+}
+
+/* ------------------------------------------------------- your auctions */
+
+.ac-record-main {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.ac-lengths {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+}
+.ac-length b {
+  font-weight: 600;
+}
+.ac-length-head {
+  color: var(--secondary);
 }

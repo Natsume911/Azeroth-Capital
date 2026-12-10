@@ -262,3 +262,10 @@
   min-width: 200px;
   font-size: 12.5px;
 }
+/* The advice and, for a sale at auction, its length and speed. */
+.cr-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}

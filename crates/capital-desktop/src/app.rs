@@ -654,7 +654,14 @@ impl Desktop {
         let dir = self.host.data_dir();
         let path = dir.join(if on { "demo.sqlite" } else { "capital.sqlite" });
         if on {
-            let _ = std::fs::remove_file(&path);
+            // A fresh demo: the database and its journal files, or a new
+            // database would read the old one's journal and be malformed.
+            // (A file the open demo still holds stays, and is seeded again.)
+            for suffix in ["", "-wal", "-shm"] {
+                let mut file = path.clone().into_os_string();
+                file.push(suffix);
+                let _ = std::fs::remove_file(PathBuf::from(file));
+            }
         }
         let result = (|| -> Result<(), ApiError> {
             let engine = AzerothEngine::open(path.to_string_lossy().into_owned())?;

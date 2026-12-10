@@ -63,8 +63,31 @@ export function measured(e: GameEventInfo): string | null {
   return text + ".";
 }
 
+/**
+ * A sale at auction with its length worked out, in one sentence: `Vendi
+ * 20× Y a 24 h: circa 3g, in circa 11 ore.` (none for other advice).
+ */
+function sellSentence(a: StockAdviceInfo, short = false): string | null {
+  if (a.action !== "sell" || a.duration_hours === null) return null;
+  const net = a.sell_net !== null ? L(`: circa ${Fmt.coins(a.sell_net)}`, `: about ${Fmt.coins(a.sell_net)}`) : "";
+  // The hours only when it sells within the day: otherwise the row's tag
+  // says it takes two or three listings, and a median would read as a promise.
+  const when = a.sell_hours !== null && a.speed === "within_day" ? `, in ${Fmt.aboutHours(a.sell_hours)}` : "";
+  // Under a line that already names the lot (`20× Y`), the lot is left out.
+  if (short) return L(`Vendi a ${a.duration_hours} h${net}${when}.`, `Sell for ${a.duration_hours} h${net}${when}.`);
+  return L(`Vendi ${a.quantity}× ${a.name} a ${a.duration_hours} h${net}${when}.`, `Sell ${a.quantity}× ${a.name} for ${a.duration_hours} h${net}${when}.`);
+}
+
+/** The length and the speed of a sale at auction, as a row's tag: `24 h · in giornata`. */
+export function stockTag(a: StockAdviceInfo): string | null {
+  if (a.action !== "sell" || a.duration_hours === null) return null;
+  return a.speed ? `${a.duration_hours} h · ${Fmt.sellSpeed(a.speed)}` : `${a.duration_hours} h`;
+}
+
 /** What to do with one owned material, in words. */
 export function stockDetail(a: StockAdviceInfo): string {
+  const sale = sellSentence(a);
+  if (sale) return sale;
   switch (a.action) {
     case "craft": {
       const c = a.craft;
@@ -108,8 +131,11 @@ export function stockDetail(a: StockAdviceInfo): string {
   }
 }
 
-/** The advice in one line (the whole sentence is `stockDetail`, for the row's tooltip). */
-export function stockLine(a: StockAdviceInfo): string {
+/**
+ * The advice in one line (the whole sentence is `stockDetail`, for the row's
+ * tooltip); `short` under a line that already names the lot.
+ */
+export function stockLine(a: StockAdviceInfo, short = false): string {
   switch (a.action) {
     case "craft": {
       const c = a.craft;
@@ -117,7 +143,10 @@ export function stockLine(a: StockAdviceInfo): string {
       return L(`Crea ${c.crafts}× ${c.recipe} · ${Fmt.signedCoins(c.total_gain)}`, `Craft ${c.crafts}× ${c.recipe} · ${Fmt.signedCoins(c.total_gain)}`);
     }
     case "sell":
-      return a.days_to_sell !== null ? L(`Vendila all'asta · se ne va in ${Fmt.days(a.days_to_sell)}`, `Sell it at auction · gone in ${Fmt.days(a.days_to_sell)}`) : L("Vendila all'asta", "Sell it at auction");
+      return (
+        sellSentence(a, short) ??
+        (a.days_to_sell !== null ? L(`Vendila all'asta · se ne va in ${Fmt.days(a.days_to_sell)}`, `Sell it at auction · gone in ${Fmt.days(a.days_to_sell)}`) : L("Vendila all'asta", "Sell it at auction"))
+      );
     default:
       if (a.action !== "vendor" && a.days_to_sell !== null && a.days_to_sell > 14) {
         return L(`Tienila · ${Fmt.days(a.days_to_sell)} per venderla tutta`, `Keep it · ${Fmt.days(a.days_to_sell)} to sell it all`);

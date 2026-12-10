@@ -231,7 +231,7 @@ struct TodayView: View {
                             Chip(text: Fmt.stockAction(a.action), color: Fmt.stockColor(a.action))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: "\(a.quantity)× \(a.name)").font(.callout.weight(.medium)).lineLimit(1)
-                                Text(StockAdviceView.short(a)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                Text(StockAdviceView.short(a, underName: true)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                     .help(StockAdviceView.detail(a))
                             }
                             if let tag = StockAdviceView.lengthTag(a) {

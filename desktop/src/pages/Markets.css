@@ -507,3 +507,19 @@ table.mk-side td.mk-side-value {
 .mk-stock table.data td:first-child {
   padding-left: 14px;
 }
+
+/* A faction house's size: the factor the region's sales are sized by. */
+.mk-house-size {
+  font-size: 11.5px;
+  color: var(--secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: -4px;
+}
+/* A market value far above what buyers paid: an ask, not the market. */
+.mk-side-note {
+  font-size: 11px;
+  color: var(--caution);
+  white-space: nowrap;
+}

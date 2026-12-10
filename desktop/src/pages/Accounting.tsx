@@ -2,13 +2,14 @@
 // entry (from the game's invoices, or added by hand), CSV export. Port of
 // the Mac app's AccountingView and AddEntrySheet.
 
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Check, Minus, Plus, Share, Trash } from "lucide-preact";
 import { L } from "../i18n";
 import * as Fmt from "../format";
 import { call } from "../bridge";
 import { act, useLoad } from "../store";
-import { engine, type CraftResultInfo, type LedgerLine } from "../generated/engine";
+import { engine, type CraftResultInfo, type DurationRecordInfo, type LedgerLine } from "../generated/engine";
 import { Chip, Coins, Confirm, Dialog, HelpTip, MetricTile, Money, MoneyField, Panel, Select, Table, TileGrid, byNum, byText, type Column } from "../components/ui";
 import "./Accounting.css";
 
@@ -77,8 +78,8 @@ export function AccountingPage() {
 
   const r = report.data;
   const rows = entries.data ?? [];
-  // The invoice does not always name the buyer: the column shows only when some row has one.
-  const anyCounterparty = rows.some((e) => e.counterparty !== null);
+  // No other player's name is kept (the invoices' buyers and sellers are
+  // forgotten): the ledger has no counterparty column.
   const columns: Column<LedgerLine>[] = [
     { key: "at", title: L("Data", "Date"), sort: byNum((e) => e.at), render: (e) => <span class="ac-nowrap">{Fmt.date(e.at)}</span> },
     { key: "kind", title: L("Tipo", "Type"), sort: byText((e) => kindName(e.kind)), render: (e) => <span class="ac-nowrap">{kindName(e.kind)}</span> },
@@ -96,29 +97,6 @@ export function AccountingPage() {
     { key: "amount", title: L("Importo", "Amount"), num: true, sort: byNum((e) => e.amount), render: (e) => <Money copper={e.amount} signed /> },
     { key: "fee", title: L("Taglio", "Cut"), num: true, sort: byNum((e) => e.fee), render: (e) => (e.fee > 0 ? <Coins copper={e.fee} /> : "") },
   ];
-  if (anyCounterparty) {
-    columns.push({
-      key: "who",
-      title: L("Controparte", "Counterparty"),
-      sort: byText((e) => e.counterparty ?? ""),
-      // The invoice does not always name the buyer (commodities sold to
-      // several players, for one).
-      render: (e) =>
-        e.counterparty !== null ? (
-          <span class="muted">{e.counterparty}</span>
-        ) : (
-          <span
-            class="ac-unnamed"
-            title={L(
-              "La fattura del gioco non riporta sempre l'acquirente, per esempio quando una merce va a più compratori.",
-              "The game's invoice does not always name the buyer, for instance when a commodity goes to several buyers.",
-            )}
-          >
-            {L("non indicato", "not given")}
-          </span>
-        ),
-    });
-  }
   columns.push({
     key: "delete",
     title: "",
@@ -206,6 +184,7 @@ export function AccountingPage() {
           />
         </TileGrid>
       )}
+      <TrackRecord />
       <CraftResults days={days} />
       <div class="card ac-ledger">
         <Table rows={rows} columns={columns} rowKey={(e) => e.id} />
@@ -221,6 +200,136 @@ export function AccountingPage() {
         />
       )}
     </div>
+  );
+}
+
+// ------------------------------------------------- your own auctions
+
+/** Closed cases from which the share of the advised price is said. */
+const PRICE_FROM = 30;
+/** Closed lots from which the score of the chances of selling is given (behind "?"). */
+const BRIER_FROM = 50;
+
+/** A count and its word, singular or plural: `1 venduta`, `7 vendute`. */
+function counted(n: number, one: string, many: string): ComponentChildren {
+  return (
+    <>
+      <b class="num">{Fmt.int(n)}</b> {n === 1 ? one : many}
+    </>
+  );
+}
+
+/** One length of auction in a sentence: sold, expired, deposits lost; sold in part, cancelled and on sale when there are any. */
+function LengthLine(p: { d: DurationRecordInfo }) {
+  const d = p.d;
+  const parts: ComponentChildren[] = [counted(d.sold, L("venduta", "sold"), L("vendute", "sold"))];
+  if (d.partly > 0) parts.push(counted(d.partly, L("venduta in parte", "sold in part"), L("vendute in parte", "sold in part")));
+  parts.push(counted(d.expired, L("scaduta", "expired"), L("scadute", "expired")));
+  if (d.cancelled > 0) parts.push(counted(d.cancelled, L("annullata", "cancelled"), L("annullate", "cancelled")));
+  if (d.open > 0) parts.push(counted(d.open, L("in vendita", "on sale"), L("in vendita", "on sale")));
+  parts.push(
+    d.deposits_lost > 0 ? (
+      <>
+        <Coins copper={d.deposits_lost} /> {L("di depositi persi", "of deposits lost")}
+      </>
+    ) : (
+      L("nessun deposito perso", "no deposit lost")
+    ),
+  );
+  return (
+    <div class="ac-length">
+      <span class="ac-length-head">{L(`Le tue aste da ${d.hours} ore:`, `Your ${d.hours}-hour auctions:`)}</span>{" "}
+      {parts.map((x, i) => (
+        <span key={i}>
+          {i > 0 ? ", " : ""}
+          {x}
+        </span>
+      ))}
+      .
+    </div>
+  );
+}
+
+/**
+ * The player's own auctions of the last 30 days, as the addon recorded
+ * them: under 10 ended, only how many; from 10, the counts by length; from
+ * 30, what the app said beside what happened, and what is normal for that
+ * many.
+ */
+function TrackRecord() {
+  const record = useLoad(() => engine.trackRecord(), [], { quiet: true });
+  const t = record.data;
+  if (!t) return null;
+  const sentences = t.level === "sentences";
+  const help: string[] = [
+    L(
+      "L'addon registra ogni asta che metti e come finisce: dalla lista delle tue aste, dalla posta e dai messaggi del gioco. Gli ultimi 30 giorni, tutti i personaggi.",
+      "The addon records every auction you post and how it ends: from your auctions list, the mail and the game's messages. The last 30 days, every character.",
+    ),
+    L(
+      "Con meno di 10 aste chiuse l'app dice solo quante sono; da 10 i conti per durata; da 30 mette ciò che ti ha detto accanto a ciò che è successo, con quanto è normale per quel numero di casi.",
+      "With fewer than 10 auctions ended the app only says how many; from 10, the counts by length; from 30 it sets what it told you beside what happened, with what is normal for that many cases.",
+    ),
+  ];
+  if (sentences && t.said_within_day > 0) {
+    help.push(
+      L(
+        "«Normale»: se la frase fosse giusta 8 volte su 10, il conto cadrebbe in questo intervallo 9 volte su 10.",
+        "“Normal”: if the words were right 8 times in 10, the count would fall in this range 9 times in 10.",
+      ),
+    );
+  }
+  if (t.sell_brier !== null && t.sell_cases >= BRIER_FROM) {
+    help.push(
+      L(
+        `Errore delle probabilità di vendita (punteggio di Brier): ${Fmt.number(t.sell_brier, 2)} su ${Fmt.int(t.sell_cases)} lotti; 0 è perfetto, 0,25 è tirare a sorte.`,
+        `Error of the chances of selling (Brier score): ${Fmt.number(t.sell_brier, 2)} over ${Fmt.int(t.sell_cases)} batches; 0 is perfect, 0.25 is a coin toss.`,
+      ),
+    );
+  }
+  const lengths = t.by_duration.filter((d) => d.posted > 0);
+  return (
+    <Panel title={L("Le tue aste", "Your auctions")} help={help} trailing={<span class="caption">{L("ultimi 30 giorni", "last 30 days")}</span>}>
+      {t.level === "few" ? (
+        <div class="col" style={{ gap: "2px" }}>
+          <div class="ac-record-main">{L(`Ancora pochi risultati: ${Fmt.int(t.closed)}`, `Still few results: ${Fmt.int(t.closed)}`)}</div>
+          <div class="caption">{L("I primi risultati arrivano dopo le prime aste chiuse.", "The first results come after your first auctions end.")}</div>
+        </div>
+      ) : (
+        <div class="col" style={{ gap: "8px" }}>
+          {sentences && t.said_within_day > 0 && (
+            <div class="ac-record-main">
+              {L(
+                `Quando ti abbiamo detto “vende in giornata” è successo ${Fmt.int(t.came_true)} volte su ${Fmt.int(t.said_within_day)} (tra ${Fmt.int(t.normal_low)} e ${Fmt.int(t.normal_high)} è normale).`,
+                `When we said “sells within the day” it did ${Fmt.int(t.came_true)} times out of ${Fmt.int(t.said_within_day)} (${Fmt.int(t.normal_low)} to ${Fmt.int(t.normal_high)} is normal).`,
+              )}
+            </div>
+          )}
+          {sentences && t.price_realised !== null && t.price_cases >= PRICE_FROM && (
+            <div class="ac-record-main">
+              {L(
+                `Hai incassato in mediana il ${Fmt.ratio(t.price_realised)} del prezzo che avevamo previsto.`,
+                `You were paid, at the median, ${Fmt.ratio(t.price_realised)} of the price we expected.`,
+              )}
+            </div>
+          )}
+          {lengths.length > 0 && (
+            <div class="ac-lengths">
+              {lengths.map((d) => (
+                <LengthLine key={d.hours} d={d} />
+              ))}
+            </div>
+          )}
+          {t.advice_open > 0 && (
+            <div class="caption">
+              {t.advice_open === 1
+                ? L("1 lotto è ancora in vendita: non è contato.", "1 batch is still on sale: not counted.")
+                : L(`${Fmt.int(t.advice_open)} lotti sono ancora in vendita: non sono contati.`, `${Fmt.int(t.advice_open)} batches are still on sale: not counted.`)}
+            </div>
+          )}
+        </div>
+      )}
+    </Panel>
   );
 }
 

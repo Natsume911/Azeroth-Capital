@@ -652,7 +652,13 @@ final class AppModel: ObservableObject {
     func setDemo(_ on: Bool) async {
         do {
             let url = Self.databaseURL(demo: on)
-            if on { try? FileManager.default.removeItem(at: url) }
+            if on {
+                // A fresh demo: the database and its journal files, or a new
+                // database would read the old one's journal and be malformed.
+                for suffix in ["", "-wal", "-shm"] {
+                    try? FileManager.default.removeItem(at: URL(fileURLWithPath: url.path + suffix))
+                }
+            }
             let newClient = try EngineClient(databaseURL: url)
             if on {
                 // The demo database starts from the user's market choice.

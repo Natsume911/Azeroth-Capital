@@ -4,14 +4,14 @@
 // forecast in one line, the other statistics folded away.
 
 import type { ComponentChildren } from "preact";
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { BadgeCheck, ExternalLink, Flag, Star, X } from "lucide-preact";
 import { call } from "../bridge";
 import { L, locale } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, useLoad } from "../store";
 import { engine, type EventItemInfo, type GameEventInfo, type ItemDetail, type LiquidityInfo, type PriceForecast, type PriceRefInfo } from "../generated/engine";
-import { Chip, Coins, Disclosure, ItemIcon, ItemName, Money, MoneyField, Panel, Segmented, Spinner } from "../components/ui";
+import { Chip, Coins, Disclosure, ItemIcon, ItemName, Money, MoneyField, NumberField, Panel, Segmented, Spinner } from "../components/ui";
 import { TimeChart, type Band, type Rule, type Series } from "../components/charts";
 
 type Horizon = "24h" | "7d" | "30d";
@@ -159,7 +159,7 @@ export function MarketDetail(p: { itemId: number; onClose: () => void }) {
       {event && eventItem && <EventNote e={event} i={eventItem} />}
       <PriceChart d={d} horizon={horizon} setHorizon={setHorizon} event={event} />
       {refRows.length > 0 && <References refs={refRows} />}
-      {d.liquidity && <LiquidityPanel l={d.liquidity} />}
+      {(d.liquidity || regionSales(d)) && <LiquidityPanel key={id} d={d} />}
       {d.crafted_by.length > 0 && <Crafted d={d} />}
       {d.used_in.length > 0 && (
         <Panel title={L("Usato in", "Used in")}>
@@ -168,7 +168,7 @@ export function MarketDetail(p: { itemId: number; onClose: () => void }) {
       )}
       {d.holdings.length > 0 && <Holdings d={d} />}
       <Watch d={d} />
-      {forecast && <ForecastSummary f={forecast} event={event} />}
+      {(forecast || d.expected_price_1d !== null || d.expected_price_3d !== null) && <ForecastSummary f={forecast} d={d} event={event} />}
       <Stats d={d} />
     </div>
   );
@@ -333,9 +333,42 @@ function PriceChart(p: { d: ItemDetail; horizon: Horizon; setHorizon: (h: Horizo
   );
 }
 
-/** The forecast in one line; the model, its confidence and what it means behind "?". */
-function ForecastSummary(p: { f: PriceForecast; event: GameEventInfo | undefined }) {
+/** The market value expected in a day and in three, in one line (none when the engine has neither). */
+function expectedLine(d: ItemDetail): ComponentChildren {
+  const one = d.expected_price_1d;
+  const three = d.expected_price_3d;
+  if (one === null && three === null) return null;
+  return (
+    <div class="mv-expected">
+      {one !== null && three !== null ? (
+        <>
+          {L("Atteso tra un giorno ", "Expected in a day ")}
+          <Coins copper={one} />
+          {L(", tra tre ", ", in three ")}
+          <Coins copper={three} />
+        </>
+      ) : one !== null ? (
+        <>
+          {L("Atteso tra un giorno ", "Expected in a day ")}
+          <Coins copper={one} />
+        </>
+      ) : (
+        <>
+          {L("Atteso tra tre giorni ", "Expected in three days ")}
+          <Coins copper={three} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The forecast in one line, and the market value expected in a day and in three; the model, its confidence and what it means behind "?". */
+function ForecastSummary(p: { f: PriceForecast | null; d: ItemDetail; event: GameEventInfo | undefined }) {
   const f = p.f;
+  const expected = expectedLine(p.d);
+  if (!f) {
+    return <Panel title={L("Previsione", "Forecast")}>{expected}</Panel>;
+  }
   const last = f.points[f.points.length - 1];
   const confidence = f.confidence === "high" ? L("alta", "high") : f.confidence === "medium" ? L("media", "medium") : L("bassa", "low");
   const direction = f.direction === "up" ? L("in salita", "rising") : f.direction === "down" ? L("in discesa", "falling") : L("stabile", "flat");
@@ -366,6 +399,7 @@ function ForecastSummary(p: { f: PriceForecast; event: GameEventInfo | undefined
           </>
         )}
       </div>
+      {expected}
     </Panel>
   );
 }
@@ -404,15 +438,189 @@ function References(p: { refs: PriceRefInfo[] }) {
   );
 }
 
-function LiquidityPanel(p: { l: LiquidityInfo }) {
-  const l = p.l;
+/** The region's share of listings that sell and the price paid lately, when the feed says them. */
+function regionSales(d: ItemDetail): boolean {
+  return !!d.quote && (d.quote.sale_rate !== null || d.quote.avg_sale !== null);
+}
+
+/** Every so often, in words: `ogni 2 ore`, `ogni 40 minuti`, `ogni 3 giorni`. */
+function every(hours: number): string {
+  if (hours < 1) {
+    const m = Math.max(5, Math.round((hours * 60) / 5) * 5);
+    return m >= 60 ? L("ogni ora", "every hour") : L(`ogni ${m} minuti`, `every ${m} minutes`);
+  }
+  if (hours < 1.5) return L("ogni ora", "every hour");
+  if (hours < 48) return L(`ogni ${Math.round(hours)} ore`, `every ${Math.round(hours)} hours`);
+  return L(`ogni ${Math.round(hours / 24)} giorni`, `every ${Math.round(hours / 24)} days`);
+}
+
+/** A share of the time, in words: `metà del tempo`, `tre quarti del tempo`. */
+function shareOfTime(share: number): string {
+  if (share < 0.15) return L("di rado", "rarely");
+  if (share < 0.3) return L("un quarto del tempo", "a quarter of the time");
+  if (share < 0.42) return L("un terzo del tempo", "a third of the time");
+  if (share < 0.58) return L("metà del tempo", "half the time");
+  if (share < 0.7) return L("due terzi del tempo", "two thirds of the time");
+  if (share < 0.85) return L("tre quarti del tempo", "three quarters of the time");
+  return L("quasi sempre", "almost all the time");
+}
+
+/** How many sell, in one clause: an hour from one an hour, a day below. */
+function salesRate(perHour: number | null): string {
+  if (perHour === null) return L("Vendite non note.", "Sales not known.");
+  if (perHour >= 1) return L(`Se ne vendono circa ${Fmt.int(perHour)} l'ora.`, `About ${Fmt.int(perHour)} sell an hour.`);
+  const day = perHour * 24;
+  if (day >= 1.5) return L(`Se ne vendono circa ${Fmt.int(day)} al giorno.`, `About ${Fmt.int(day)} sell a day.`);
+  if (day >= 0.5) return L("Se ne vende circa una al giorno.", "About one sells a day.");
+  return L("Se ne vende meno di una al giorno.", "Fewer than one sells a day.");
+}
+
+/** The card's sentence: sales an hour, undercuts and time at the front, the lot's hours, the length to post it for. */
+function liquiditySentence(l: LiquidityInfo): string {
+  const parts = [salesRate(l.per_hour)];
+  const undercut =
+    l.undercut_every_hours !== null
+      ? L(`Qualcuno va sotto il minimo ${every(l.undercut_every_hours)}`, `Someone undercuts the lowest price ${every(l.undercut_every_hours)}`)
+      : L("Quanto spesso qualcuno va sotto il minimo: non misurato", "How often someone undercuts: not measured");
+  const front = l.front_share !== null ? L(`un'asta resta in testa ${shareOfTime(l.front_share)}`, `a listing stays at the front ${shareOfTime(l.front_share)}`) : null;
+  parts.push(front ? `${undercut}; ${front}.` : `${undercut}.`);
+  if (l.lot !== null && l.lot_hours !== null) {
+    parts.push(L(`${Fmt.int(l.lot)} unità: ${Fmt.aboutHours(l.lot_hours)}.`, `${Fmt.int(l.lot)} ${l.lot === 1 ? "unit" : "units"}: ${Fmt.aboutHours(l.lot_hours)}.`));
+  }
+  const a = l.sell;
+  if (a) {
+    parts.push(
+      a.reason === "not_worth"
+        ? L("Non conviene venderla all'asta.", "Not worth selling at auction.")
+        : L(
+            `Durata consigliata: ${a.duration_hours} h, vende prima che scada ${a.p_first_tenths} volte su 10.`,
+            `Suggested length: ${a.duration_hours} h, sells before it expires ${a.p_first_tenths} times in 10.`,
+          ),
+    );
+  }
+  return parts.join(" ");
+}
+
+/** What is behind the card's figures: the net of each length, a tie, the sessions a day, where the undercuts come from. */
+function liquidityHelp(l: LiquidityInfo): string[] {
+  const out = [
+    L(
+      "Le cifre sono per la quantità scelta, al prezzo che l'app consiglia di chiedere: quante se ne vendono, quanto spesso qualcuno va sotto il prezzo più basso, quanto un'asta resta la più economica.",
+      "The figures are for the quantity chosen, at the price the app advises asking: how many sell, how often someone goes under the lowest price, how long a listing stays the cheapest.",
+    ),
+  ];
+  const a = l.sell;
+  if (a) {
+    if (a.net_per_unit.length === 3) {
+      const [n2, n8, n24] = a.net_per_unit.map((v) => Fmt.coins(v));
+      out.push(L(`Netto per unità, depositi persi contati: 2 h ${n2} · 8 h ${n8} · 24 h ${n24}.`, `Net per unit, deposits lost counted: 2 h ${n2} · 8 h ${n8} · 24 h ${n24}.`));
+    }
+    if (a.reason === "tie_longer") {
+      out.push(L("Le durate rendono quasi lo stesso (entro il 2%): l'app sceglie la più lunga.", "The lengths net almost the same (within 2%): the app picks the longer one."));
+    }
+    const times = a.sessions === 1 ? L("una volta al giorno", "once a day") : L(`${a.sessions} volte al giorno`, `${a.sessions} times a day`);
+    const from =
+      a.sessions_source === "measured"
+        ? L("misurato dall'addon", "measured by the addon")
+        : a.sessions_source === "setting"
+          ? L("scelto in Impostazioni", "chosen in Settings")
+          : L("predefinito, finché l'addon non ha misurato una settimana di gioco", "the default, until the addon has measured a week of play");
+    out.push(L(`La durata conta che tu apra la casa d'aste ${times} (${from}).`, `The length counts on you opening the auction house ${times} (${from}).`));
+  }
+  if (l.undercut_source === "hours") out.push(L("Chi va sotto il minimo: dai prezzi orari salvati dall'app.", "Undercuts: from the hourly prices the app saved."));
+  else if (l.undercut_source === "scans") out.push(L("Chi va sotto il minimo: dalle scansioni dell'addon.", "Undercuts: from the addon's scans."));
+  return out;
+}
+
+/**
+ * Liquidity at the player's price: the sentence (sales an hour, undercuts,
+ * time at the front, the lot's hours, the length to post), the quantity
+ * that asks again, where the figures come from, the turnover, the region's
+ * sales.
+ */
+function LiquidityPanel(p: { d: ItemDetail }) {
+  const d = p.d;
+  const base = d.liquidity;
+  const [qty, setQty] = useState<number | null>(null);
+  const [mine, setMine] = useState<LiquidityInfo | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  // A quantity chosen is asked again when the item's data reload.
+  useEffect(() => {
+    if (qty === null) return;
+    let live = true;
+    setAsking(true);
+    engine
+      .itemLiquidity(market(), d.item.id, qty)
+      .then((l) => {
+        if (!live) return;
+        setMine(l);
+        setFailed(null);
+      })
+      .catch((e: Error) => live && setFailed(e.message))
+      .finally(() => live && setAsking(false));
+    return () => {
+      live = false;
+    };
+  }, [qty, d]);
+  const l = mine ?? base;
+  const atPrice = !!l && (l.per_hour !== null || l.lot !== null || l.sell !== null);
+  const q = d.quote;
+  const a = l?.sell ?? null;
+  const sources: string[] = [];
+  if (l && atPrice) {
+    sources.push(l.sales_source === "house" ? L("vendite: viste in questa casa", "sales: seen at this house") : L("vendite: stima regionale adattata alla casa", "sales: regional estimate sized to the house"));
+    sources.push(l.front_hours > 0 ? L(`in testa: dalle ultime ${Fmt.int(l.front_hours)} ore`, `at the front: from the last ${Fmt.int(l.front_hours)} hours`) : L("in testa: stima iniziale", "at the front: first estimate"));
+  }
   return (
-    <Panel title={L("Liquidità", "Liquidity")} trailing={<Chip text={Fmt.liquidity(l.grade)} color={Fmt.liquidityColor(l.grade)} />}>
-      <div class="mv-stats">
-        <Stat label={L("Venduti al giorno", "Sold per day")} value={Fmt.number(l.sold_per_day)} />
-        <Stat label={L("Giro d'affari al giorno", "Turnover per day")} value={<Coins copper={l.turnover_per_day} />} />
-        <Stat label={L("Giorni di offerta", "Days of supply")} value={Fmt.days(l.days_of_supply)} />
-      </div>
+    <Panel
+      class="mv-liq"
+      title={L("Liquidità", "Liquidity")}
+      help={l && atPrice ? liquidityHelp(l) : undefined}
+      trailing={base ? <Chip text={Fmt.liquidity(base.grade)} color={Fmt.liquidityColor(base.grade)} /> : undefined}
+    >
+      {l && atPrice && (
+        <>
+          <div class="mv-liq-main" style={asking ? { opacity: 0.55 } : undefined}>
+            {liquiditySentence(l)}
+          </div>
+          <div class="row wrap mv-liq-controls">
+            <label class="row mv-liq-qty">
+              <span class="muted">{L("Quantità", "Quantity")}</span>
+              <NumberField label={L("Quantità", "Quantity")} value={qty ?? base?.lot ?? 1} min={1} max={100_000} step={1} unit={L("unità", "units")} onCommit={setQty} />
+            </label>
+            {asking && <Spinner />}
+            {a && a.reason !== "not_worth" && (
+              <span class="mv-liq-speed">
+                <Chip text={Fmt.sellSpeed(a.speed)} color={Fmt.sellSpeedColor(a.speed)} title={L("Quanto presto vende", "How soon it sells")} />
+              </span>
+            )}
+          </div>
+          {failed && <div class="caption caution">{failed}</div>}
+          <div class="caption mv-liq-source">
+            {[...sources, ...(a && a.tuned_on > 0 ? [L(`tarato su ${Fmt.int(a.tuned_on)} tue aste`, `tuned on ${Fmt.int(a.tuned_on)} of your auctions`)] : [])].join(" · ")}
+          </div>
+        </>
+      )}
+      {base && (
+        <div class="mv-stats">
+          <Stat label={L("Venduti al giorno", "Sold per day")} value={Fmt.number(base.sold_per_day)} />
+          <Stat label={L("Giro d'affari al giorno", "Turnover per day")} value={<Coins copper={base.turnover_per_day} />} />
+          <Stat label={L("Giorni di offerta", "Days of supply")} value={Fmt.days(base.days_of_supply)} />
+        </div>
+      )}
+      {q && (q.sale_rate !== null || q.avg_sale !== null) && (
+        <div class="mv-region">
+          {q.sale_rate !== null && L(`Nella regione si vende circa ${Math.round(q.sale_rate * 10)} inserzioni su 10`, `In the region about ${Math.round(q.sale_rate * 10)} listings in 10 sell`)}
+          {q.sale_rate !== null && q.avg_sale !== null && "; "}
+          {q.avg_sale !== null && (
+            <>
+              {q.sale_rate !== null ? L("pagato in media ", "paid on average ") : L("Nella regione pagato in media ", "In the region paid on average ")}
+              <Coins copper={q.avg_sale} />
+            </>
+          )}
+        </div>
+      )}
     </Panel>
   );
 }

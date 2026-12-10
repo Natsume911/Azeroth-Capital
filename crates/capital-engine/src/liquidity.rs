@@ -170,14 +170,23 @@ impl Engine {
         let (cal, item_record) = self.sell_calibration(item, now)?;
         let tuned = cal.cases >= TUNED_FROM;
         let p_first = if tuned { cal.apply(chosen.p_first, item_record.0, item_record.1) } else { chosen.p_first };
-        let p24 = sell_odds(quantity.max(1), ahead, sold / 24.0 * rhythm_over(lot.now_hour, 24), &curve, 24.0, 1.0).p_first;
+        // The speed says in words what the chance says in tenths: for a
+        // 24-hour listing it is that chance, else the chance of selling
+        // within a day, corrected the same way; both rounded to tenths as
+        // shown, so "8 times in 10" never sits beside "in two or three".
+        let p24 = if a.best == 24 {
+            p_first
+        } else {
+            let raw = sell_odds(quantity.max(1), ahead, sold / 24.0 * rhythm_over(lot.now_hour, 24), &curve, 24.0, 1.0).p_first;
+            if tuned { cal.apply(raw, item_record.0, item_record.1) } else { raw }
+        };
         let odds = sell_odds(quantity.max(1), ahead, sold / 24.0, &curve, f64::from(a.best), 1.0);
         Ok(Some(SellAdvice {
             duration_hours: a.best,
             p_first,
             hours_p50: odds.hours_p50,
             net_per_unit: [a.per_duration[0].net_per_unit.round() as Copper, a.per_duration[1].net_per_unit.round() as Copper, a.per_duration[2].net_per_unit.round() as Copper],
-            speed: Speed::of(p24),
+            speed: Speed::of((p24 * 10.0).round() / 10.0),
             reason: a.reason,
             curve_days: curve.days,
             sessions,

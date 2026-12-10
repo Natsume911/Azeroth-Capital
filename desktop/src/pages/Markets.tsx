@@ -410,6 +410,17 @@ function Fact(p: { label: string; value: ComponentChildren; note?: string }) {
   );
 }
 
+/**
+ * The factor the region's sales a day are sized by at a faction house, and
+ * its size in a word: `vendite regionali × 1,8 (casa grande)`.
+ */
+function houseSize(factor: number): string {
+  const f = Fmt.number(factor, 1);
+  if (factor >= 1.2) return L(`vendite regionali × ${f} (casa grande)`, `region's sales × ${f} (a large house)`);
+  if (factor <= 0.8) return L(`vendite regionali × ${f} (casa piccola)`, `region's sales × ${f} (a small house)`);
+  return L(`vendite regionali × ${f}`, `region's sales × ${f}`);
+}
+
 function HouseTile(p: { h: CrossHouse }) {
   const h = p.h;
   const at = Math.floor(Date.now() / 1000) - h.age_secs;
@@ -435,6 +446,11 @@ function HouseTile(p: { h: CrossHouse }) {
         <Fact label={L("Scambi/giorno", "Sold a day")} value={h.turnover_per_day !== null ? <Coins copper={h.turnover_per_day} /> : "—"} note={salesName(h.sales)} />
         <Fact label={L("Taglio", "Cut")} value={Fmt.percent(h.cut_percent, false, 0)} />
       </div>
+      {h.house_factor !== null && (
+        <div class="mk-house-size" title={houseSize(h.house_factor)}>
+          {houseSize(h.house_factor)}
+        </div>
+      )}
     </div>
   );
 }
@@ -694,6 +710,12 @@ function metrics(): { id: string; value: (h: CrossHouseItem) => ComponentChildre
         <>
           <Coins copper={h.market} />
           {h.outlier ? " ⚠︎" : ""}
+          {/* Far above what buyers paid in the region lately: one seller's ask, not the market. */}
+          {h.against_sales !== null && h.against_sales > 3 && (
+            <div class="mk-side-note" title={L(`${Fmt.number(h.against_sales, 1)} volte il prezzo pagato di recente nella regione`, `${Fmt.number(h.against_sales, 1)} times the price paid lately in the region`)}>
+              {L("è ciò che chiedono, non ciò che pagano", "what they ask, not what they pay")}
+            </div>
+          )}
         </>
       ),
     },

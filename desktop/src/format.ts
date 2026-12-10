@@ -628,6 +628,54 @@ export function days(d: number | null | undefined): string {
   return L(`${number(d, 1)} gg`, `${number(d, 1)} d`);
 }
 
+/**
+ * Hours in words, rounded as a person would say them: `40 min`, `circa
+ * 5 ore`, `circa 3 giorni` (it) / `40 min`, `about 5 hours`, `about
+ * 3 days` (en).
+ */
+export function aboutHours(h: number | null | undefined): string {
+  if (h === null || h === undefined || !Number.isFinite(h)) return "—";
+  if (h < 1) {
+    const m = Math.max(5, Math.round((h * 60) / 5) * 5);
+    return m >= 60 ? L("circa un'ora", "about an hour") : L(`circa ${m} min`, `about ${m} min`);
+  }
+  if (h < 1.5) return L("circa un'ora", "about an hour");
+  if (h < 48) {
+    const n = Math.round(h);
+    return L(`circa ${n} ore`, `about ${n} hours`);
+  }
+  const d = Math.round(h / 24);
+  return L(`circa ${d} giorni`, `about ${d} days`);
+}
+
+/** How soon a lot sells, in words (`within_day`, `two_or_three`, `slow`). */
+export function sellSpeed(speed: string | null | undefined): string {
+  switch (speed) {
+    case "within_day":
+      return L("in giornata", "within the day");
+    case "two_or_three":
+      return L("in due o tre giri", "in two or three listings");
+    case "slow":
+      return L("lenta", "slow");
+    default:
+      return "—";
+  }
+}
+
+/** The colour of a speed: green within the day, gold in a few listings, amber slow. */
+export function sellSpeedColor(speed: string | null | undefined): string {
+  switch (speed) {
+    case "within_day":
+      return "var(--profit)";
+    case "two_or_three":
+      return "var(--gold)";
+    case "slow":
+      return "var(--caution)";
+    default:
+      return "var(--secondary)";
+  }
+}
+
 export function warning(code: string): string {
   switch (code) {
     case "no_volume":

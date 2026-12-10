@@ -7,10 +7,12 @@ use std::collections::BTreeMap;
 
 use capital_core::auctions::{aggregate, Listing, MarketSnapshot, SourceKind};
 use capital_core::character::{Character, CurrencyAmount, Holding, Location, ProfessionSkill};
+use capital_core::duration::FACTION_RATES;
 use capital_core::item::{ItemInfo, Quality};
 use capital_core::ledger::{EntryKind, LedgerEntry};
 use capital_core::market::{House, MarketKey};
 use capital_core::recipe::{Reagent, Recipe};
+use capital_core::record::{AdviceForecast, AdviceRecord, Outcome, OwnAuctionRecord};
 use capital_core::{Timestamp, DAY};
 use capital_savedvars::MapPoint;
 
@@ -88,6 +90,73 @@ fn skill_recipes() -> Vec<capital_core::leveling::SkillRecipe> {
     out
 }
 
+/// One of the demo character's own auctions at the Alliance house.
+struct DemoAuction {
+    /// Hours ago it was posted.
+    posted: i64,
+    item: u32,
+    units: u64,
+    price: i64,
+    /// 8 or 24.
+    hours: u32,
+    /// How it ended, the units sold and the hours it ran (none: still on
+    /// sale).
+    end: Option<(Outcome, u64, i64)>,
+    /// The sale advice it answered: how soon the app said it would sell.
+    advice: Option<&'static str>,
+}
+
+const fn auction(posted: i64, item: u32, units: u64, price: i64, hours: u32, end: Option<(Outcome, u64, i64)>, advice: Option<&'static str>) -> DemoAuction {
+    DemoAuction { posted, item, units, price, hours, end, advice }
+}
+
+const SOLD: Outcome = Outcome::Sold;
+const EXPIRED: Outcome = Outcome::Expired;
+const CANCELLED: Outcome = Outcome::Cancelled;
+const WITHIN_DAY: Option<&str> = Some("within_day");
+const TWO_OR_THREE: Option<&str> = Some("two_or_three");
+
+/// Three weeks of the demo character's auctions at 8 and 24 hours: most
+/// sold, some in part, a few expired or cancelled, two still on sale (the
+/// elixirs on sale are the ones in its holdings); ten of them posted from
+/// the app's sale advice.
+const OWN_AUCTIONS: &[DemoAuction] = &[
+    auction(480, 900_004, 10, 1_150, 24, Some((SOLD, 10, 9)), WITHIN_DAY),
+    auction(470, 900_004, 8, 1_150, 8, Some((SOLD, 8, 4)), None),
+    auction(456, 900_005, 4, 2_650, 24, Some((SOLD, 4, 20)), None),
+    auction(445, 900_005, 3, 2_580, 8, Some((EXPIRED, 0, 8)), None),
+    auction(430, 900_009, 5, 1_950, 24, Some((EXPIRED, 0, 24)), None),
+    auction(410, 900_004, 12, 1_140, 24, Some((SOLD, 12, 6)), WITHIN_DAY),
+    auction(400, 900_004, 6, 1_140, 8, Some((SOLD, 6, 3)), None),
+    auction(385, 900_005, 5, 2_600, 24, Some((SOLD, 3, 24)), None),
+    auction(372, 900_009, 4, 1_910, 8, Some((EXPIRED, 0, 8)), None),
+    auction(360, 900_004, 10, 1_160, 24, Some((SOLD, 10, 11)), None),
+    auction(348, 900_004, 8, 1_160, 8, Some((SOLD, 8, 5)), None),
+    auction(336, 900_009, 5, 1_880, 24, Some((SOLD, 5, 17)), TWO_OR_THREE),
+    auction(310, 900_005, 4, 2_700, 24, Some((EXPIRED, 0, 24)), None),
+    auction(300, 900_005, 2, 2_600, 8, Some((SOLD, 2, 6)), None),
+    auction(288, 900_004, 15, 1_130, 24, Some((SOLD, 15, 7)), WITHIN_DAY),
+    auction(276, 900_004, 6, 1_150, 8, Some((SOLD, 4, 8)), None),
+    auction(262, 900_009, 6, 1_900, 24, Some((CANCELLED, 0, 5)), None),
+    auction(240, 900_004, 10, 1_150, 24, Some((SOLD, 10, 12)), None),
+    auction(230, 900_009, 3, 1_890, 8, Some((EXPIRED, 0, 8)), None),
+    auction(214, 900_005, 3, 2_550, 24, Some((SOLD, 3, 15)), TWO_OR_THREE),
+    auction(204, 900_004, 8, 1_135, 8, Some((SOLD, 8, 2)), None),
+    auction(190, 900_004, 12, 1_145, 24, Some((SOLD, 12, 8)), None),
+    auction(178, 900_005, 3, 2_640, 8, Some((CANCELLED, 0, 3)), None),
+    auction(166, 900_009, 5, 1_920, 24, Some((SOLD, 2, 24)), None),
+    auction(140, 900_004, 10, 1_170, 24, Some((SOLD, 10, 5)), WITHIN_DAY),
+    auction(128, 900_004, 6, 1_150, 8, Some((SOLD, 6, 4)), None),
+    auction(118, 900_005, 4, 2_620, 24, Some((EXPIRED, 0, 24)), WITHIN_DAY),
+    auction(104, 900_009, 4, 1_900, 8, Some((EXPIRED, 0, 8)), None),
+    auction(94, 900_004, 12, 1_155, 24, Some((SOLD, 12, 10)), WITHIN_DAY),
+    auction(70, 900_009, 4, 1_890, 24, Some((SOLD, 4, 14)), None),
+    auction(58, 900_004, 8, 1_145, 8, Some((SOLD, 8, 6)), WITHIN_DAY),
+    auction(46, 900_004, 10, 1_150, 24, Some((EXPIRED, 0, 24)), None),
+    auction(5, 900_004, 15, 1_190, 24, None, WITHIN_DAY),
+    auction(2, 900_005, 2, 2_600, 8, None, None),
+];
+
 fn recipes() -> Vec<Recipe> {
     let r = |spell: u32, name: &str, prof: &str, product: u32, reagents: &[(u32, u32)], cd: Option<u32>| Recipe {
         spell_id: spell,
@@ -115,7 +184,8 @@ fn recipes() -> Vec<Recipe> {
 impl Engine {
     /// Fills the (empty) database with three weeks of fictional hourly
     /// market history for the Alliance, Horde and Blackwater houses of the
-    /// active ruleset, a demo character, ledger and farming points.
+    /// active ruleset, a demo character, ledger and farming points, and the
+    /// character's own auctions with the advice they answered.
     pub fn seed_demo(&self, now: Timestamp) -> Result<()> {
         let settings = self.settings()?;
         let alliance = MarketKey::new(settings.region, &settings.ruleset, House::Alliance);
@@ -308,11 +378,72 @@ impl Engine {
             .collect();
         db.upsert_points(&points, "demo")?;
         drop(db);
+        self.seed_demo_record(&alliance, &character.id, now)?;
 
         let mut s = settings;
         s.house = House::Alliance;
         self.save_settings(&s)?;
         self.watch(&alliance, 900_010, Some(9_000), None, now)?;
         Ok(())
+    }
+
+    /// The demo character's own record: its auctions and the sale advice
+    /// some of them answered, matched as an import of the addon's save
+    /// matches them (the Accounting page's "Your auctions").
+    fn seed_demo_record(&self, market: &MarketKey, character_id: &str, now: Timestamp) -> Result<()> {
+        let h = 3_600;
+        let mut rows = Vec::new();
+        for (n, a) in OWN_AUCTIONS.iter().enumerate() {
+            let posted_at = now - a.posted * h;
+            let advice_id = match a.advice {
+                Some(speed) => {
+                    let within_day = speed == "within_day";
+                    let advice = AdviceRecord {
+                        id: 0,
+                        made_at: posted_at - h,
+                        market: market.id(),
+                        character_id: character_id.into(),
+                        kind: "sell".into(),
+                        item_id: a.item,
+                        spell_id: 0,
+                        quantity: a.units as f64,
+                        price: Some(a.price),
+                        duration: Some(a.hours),
+                        gold: None,
+                        forecast: AdviceForecast { p_first: Some(if within_day { 0.8 } else { 0.5 }), hours_p50: Some(if within_day { 8.0 } else { 30.0 }), speed: Some(speed.into()), ..Default::default() },
+                        state: "open".into(),
+                    };
+                    Some(self.log_advice(advice, None)?)
+                }
+                None => None,
+            };
+            // The deposit: the faction house's rate for the length, of the
+            // merchant's price of every unit.
+            let vendor = ITEMS.iter().find(|i| i.0 == a.item).map_or(0, |i| i.5);
+            let rate = if a.hours == 8 { FACTION_RATES[1] } else { FACTION_RATES[2] };
+            let auction_id = 7_000_000 + n as i64;
+            rows.push(OwnAuctionRecord {
+                id: format!("{character_id}:{auction_id}"),
+                character_id: character_id.into(),
+                market: market.id(),
+                auction_id: Some(auction_id),
+                item_id: a.item,
+                quantity: a.units,
+                unit_price: a.price,
+                duration: a.hours,
+                deposit: (rate * vendor as f64 * a.units as f64).round() as i64,
+                ahead: None,
+                lowest: None,
+                posted_at,
+                outcome: a.end.map(|e| e.0),
+                ended_at: a.end.map(|e| posted_at + e.2 * h),
+                sold: a.end.map_or(0, |e| e.1),
+                source: a.end.map(|e| if e.0 == CANCELLED { "cancel" } else { "mail" }.into()),
+                advice_id,
+                previous: None,
+            });
+        }
+        self.db().upsert_own_auctions(&rows)?;
+        self.match_outcomes(&capital_savedvars::export::AddonExport::default(), now)
     }
 }
