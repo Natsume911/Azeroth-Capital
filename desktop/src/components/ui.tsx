@@ -130,11 +130,12 @@ export function Money(p: { copper: number | null | undefined; signed?: boolean }
 /**
  * What an action is expected to bring (the engine's `OutcomeInfo`), by the
  * rules every page follows: with a band (the house's tables passed) the
- * median and the band, `+4 g (tra 1 e 6)`, and, with `loss`, how often it
- * loses; without one the mean as the page shows money, with a small tag
- * for why there is no band; with no outcome at all, `fallback` (the figure
- * shown before) and no tag. `stack` puts the second part under the first,
- * aligned right (`start`: left).
+ * median and the band, `+4 g (tra 1 e 6)`, with, when the player's own
+ * results bear on it, a small tag saying so (`verificato: 24 su 30 nella
+ * fascia`), and, with `loss`, how often it loses; without one the mean as
+ * the page shows money, with a small tag for why there is no band; with no
+ * outcome at all, `fallback` (the figure shown before) and no tag. `stack`
+ * puts the second part under the first, aligned right (`start`: left).
  */
 export function OutcomeFigure(p: { o: OutcomeInfo | null | undefined; fallback: number; signed?: boolean; loss?: boolean; stack?: boolean; start?: boolean }) {
   const signed = p.signed ?? true;
@@ -142,12 +143,18 @@ export function OutcomeFigure(p: { o: OutcomeInfo | null | undefined; fallback: 
   const band = Fmt.band(p.o, signed);
   if (band) {
     const loss = p.loss ? Fmt.lossOdds(p.o) : null;
+    const own = Fmt.ownTag(p.o);
     return (
       <span class={cls}>
         <span class="num outcome-band" style={signed ? { color: Fmt.signedColor(p.o!.p50) } : undefined}>
           {band}
         </span>
-        {loss && <span class="outcome-note">{loss}</span>}
+        {(loss || own) && (
+          <span class="outcome-sub">
+            {loss && <span class="outcome-note">{loss}</span>}
+            {own && <span class="outcome-tag">{own}</span>}
+          </span>
+        )}
       </span>
     );
   }

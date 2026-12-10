@@ -65,12 +65,14 @@ export function measured(e: GameEventInfo): string | null {
 
 /**
  * What a sale at auction brings: `circa 3 g (tra 2 e 4)` with the house's
- * band, else the mean with why there is none (`circa 3g 20s (stima
+ * band (and the player's own results behind it: `· tarato su 12 tue
+ * vendite`), else the mean with why there is none (`circa 3g 20s (stima
  * iniziale)`), else the net the advice counted; none without any.
  */
 function saleValue(a: StockAdviceInfo): string | null {
   const band = Fmt.band(a.outcome, false);
-  if (band) return L(`circa ${band}`, `about ${band}`);
+  const own = Fmt.ownTag(a.outcome);
+  if (band) return L(`circa ${band}`, `about ${band}`) + (own ? ` · ${own}` : "");
   const tag = Fmt.evidenceTag(a.outcome);
   if (a.outcome && tag) return L(`circa ${Fmt.coins(a.outcome.mean)} (${tag})`, `about ${Fmt.coins(a.outcome.mean)} (${tag})`);
   return a.sell_net !== null ? L(`circa ${Fmt.coins(a.sell_net)}`, `about ${Fmt.coins(a.sell_net)}`) : null;

@@ -58,6 +58,8 @@ struct SettingsView: View {
     /// Today's plan, for the minutes the time choice gives (Strategy).
     @State private var todayPlan: TodayPlanInfo?
     @State private var todayPlanLoaded = false
+    /// The hours the player lists at, measured (Strategy).
+    @State private var listHours: ListHoursInfo?
 
     /// What a destructive action asks before it runs (UX rule R11).
     private enum Confirmation {
@@ -111,12 +113,14 @@ struct SettingsView: View {
         profilesSyncedAt = characters.compactMap(\.profileSyncedAt).max()
     }
 
-    /// What the tab shown needs from the engine: today's plan for the
-    /// minutes of the time choice (Strategy), the ranges as last measured
-    /// (Data). Both off the main thread; the tab shows in place what is in.
+    /// What the tab shown needs from the engine: the hours the player
+    /// lists at and today's plan for the minutes of the time choice
+    /// (Strategy), the ranges as last measured (Data). Off the main thread;
+    /// the tab shows in place what is in.
     private func loadTab() async {
         switch tab {
         case SettingsTab.strategy:
+            listHours = await model.quietCall { try $0.listHours() }
             let market = model.market
             let character = model.craftingCharacter
             todayPlan = await model.quietCall { try $0.todayPlan(market: market, characterId: character) }
@@ -503,6 +507,11 @@ struct SettingsView: View {
                     .labelsHidden()
                     .fixedSize()
                     .help(s.sessionsPerDay == 0 ? L("Non scelto: una volta al giorno", "Not chosen: once a day") : "")
+                }
+                // Measured from the player's days at the auction house (the
+                // region's evening until a week of them): no control.
+                SettingRow(L("Ore in cui metti in vendita", "Hours you list at"), helper: listHours?.text, wrap: true) {
+                    EmptyView()
                 }
                 SettingRow(L("Quota del volume", "Volume share"), helper: L("Il piano non vende più di questa quota al giorno.", "The plan never sells more than this share a day.")) {
                     SliderField(value: s.marketShare, range: 0.02...0.5, shown: { Fmt.ratio($0) },

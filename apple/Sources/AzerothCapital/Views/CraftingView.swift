@@ -270,12 +270,14 @@ struct PlannerView: View {
     }
 
     /// The plan's expected profit: its band once the house's tables passed
-    /// their test, else the mean with why there is none; the profit as
+    /// their test (how often it loses and the player's own results behind
+    /// it under it), else the mean with why there is none; the profit as
     /// before when the plan has no outcome.
     @ViewBuilder
     private func profitTile(_ p: Plan) -> some View {
         if let band = Fmt.band(p.outcome) {
-            MetricTile(title: L("Profitto atteso", "Expected profit"), value: band, detail: Fmt.lossOdds(p.outcome), tint: Color.signed(p.outcome?.p50 ?? 0))
+            let detail = [Fmt.lossOdds(p.outcome), Fmt.ownTag(p.outcome)].compactMap { $0 }.joined(separator: " · ")
+            MetricTile(title: L("Profitto atteso", "Expected profit"), value: band, detail: detail.isEmpty ? nil : detail, tint: Color.signed(p.outcome?.p50 ?? 0))
         } else {
             let value = p.outcome?.mean ?? p.expectedProfit
             MetricTile(title: L("Profitto atteso", "Expected profit"), copper: value, signed: true, detail: Fmt.evidenceTag(p.outcome), tint: Color.signed(value))
@@ -479,10 +481,14 @@ struct StockAdviceView: View {
     }
 
     /// What a sale at auction brings: `circa 3 g (tra 2 e 4)` with the
-    /// house's band, else the mean with why there is none (`circa 3g 20s
+    /// house's band (and the player's own results behind it: `· tarato su
+    /// 12 tue vendite`), else the mean with why there is none (`circa 3g 20s
     /// (stima iniziale)`), else the net the advice counted; nil without any.
     static func saleValue(_ a: StockAdviceInfo) -> String? {
-        if let band = Fmt.band(a.outcome, signed: false) { return L("circa \(band)", "about \(band)") }
+        if let band = Fmt.band(a.outcome, signed: false) {
+            let own = Fmt.ownTag(a.outcome).map { " · " + $0 } ?? ""
+            return L("circa \(band)", "about \(band)") + own
+        }
         if let o = a.outcome, let tag = Fmt.evidenceTag(o) {
             return L("circa \(Fmt.coins(o.mean)) (\(tag))", "about \(Fmt.coins(o.mean)) (\(tag))")
         }
@@ -681,7 +687,7 @@ struct PathTo300View: View {
                         if let cost = v.costOutcome {
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
                                 Text(Self.costSentence(cost, to: v.to)).font(.callout.weight(.medium))
-                                if let tag = Fmt.evidenceTag(cost) { OutcomeTag(text: tag) }
+                                if let tag = Fmt.evidenceTag(cost) ?? Fmt.ownTag(cost) { OutcomeTag(text: tag) }
                             }
                         }
                         if !v.stop.isEmpty {

@@ -417,6 +417,11 @@ impl Engine {
         spec.curve = self.budget_curve(&market, now).ok().flatten();
         let Some(odds) = goal_odds(&spec) else {
             g.odds = "not_measurable".into();
+            g.headline = t("Non ancora misurabile", "Not measurable yet");
+            g.sentence = t(
+                "Non ancora misurabile: le tue giornate registrate non bastano ancora per una stima.",
+                "Not measurable yet: your recorded days are not enough for an estimate yet.",
+            );
             return Ok(());
         };
         // The time "long" against the usual one, when the time binds.

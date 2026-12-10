@@ -13,8 +13,17 @@ Write-Host "screen $($screen.Width)x$($screen.Height)"
 $w = [Math]::Min(1400, $screen.Width)
 $h = [Math]::Min(880, $screen.Height - 40)
 foreach ($p in $pages) {
-  $proc = Start-Process -FilePath $exe -ArgumentList "--demo", "--page", $p, "--window", "${w}x${h}" -PassThru
-  Start-Sleep -Seconds 8
+  # The app runs as a single instance: one started while the last is still
+  # closing hands over to it and exits at once with code 0. Start again
+  # once when that happens.
+  for ($start = 1; $start -le 2; $start++) {
+    $proc = Start-Process -FilePath $exe -ArgumentList "--demo", "--page", $p, "--window", "${w}x${h}" -PassThru
+    Start-Sleep -Seconds 8
+    if (-not ($proc.HasExited -and $proc.ExitCode -eq 0)) { break }
+    Write-Host "page ${p}: the app handed over to one still closing, starting again"
+    Get-Process -Name "azeroth-capital" -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep -Seconds 4
+  }
   # A cold WebView2 can still show the loading screen, a nearly blank
   # picture that compresses to a few kilobytes: wait and take it again.
   for ($try = 1; $try -le 5; $try++) {
@@ -30,6 +39,8 @@ foreach ($p in $pages) {
     Start-Sleep -Seconds 4
   }
   Stop-Process -Id $proc.Id -Force
+  # Wait until it has really gone before the next page starts.
+  Wait-Process -Id $proc.Id -Timeout 15 -ErrorAction SilentlyContinue
   Start-Sleep -Seconds 2
   Write-Host "page ${p}: ok"
 }

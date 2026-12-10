@@ -123,11 +123,74 @@ tr:hover .ac-delete,
   padding-top: 6px;
 }
 
-/* ------------------------------------------------------- your auctions */
+/* ------------------------------------------------------------ the record */
 
-.ac-record-main {
+.ac-record {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ac-record-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.ac-record-block + .ac-record-block {
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+.ac-record-title {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 1.1px;
+  text-transform: uppercase;
+  color: var(--secondary);
+  margin-bottom: 2px;
+}
+.ac-record-text {
+  font-size: 13px;
+}
+.ac-sentences {
+  margin: 0;
+  padding: 0 0 0 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
   font-size: 13.5px;
+}
+.ac-sentences li.ac-alarm {
+  color: var(--caution);
   font-weight: 500;
+}
+.ac-tuning {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 8px;
+}
+.ac-tuning-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--secondary);
+}
+/* The table of the chances of selling, in the record's "?". */
+.ac-reliability {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  margin-top: 4px;
+}
+.ac-reliability th,
+.ac-reliability td {
+  padding: 2px 14px 2px 0;
+  text-align: right;
+}
+.ac-reliability th {
+  font-weight: 600;
+  color: var(--secondary);
 }
 .ac-lengths {
   display: flex;

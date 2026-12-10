@@ -7,7 +7,7 @@ struct AccountingView: View {
     @State private var report: ProfitAndLoss?
     @State private var entries: [LedgerLine] = []
     @State private var crafts: [CraftResultInfo] = []
-    /// The player's own auctions of the last 30 days (whatever the period).
+    /// The record of the last 30 days (whatever the period).
     @State private var record: TrackRecordInfo?
     @State private var showAdd = false
     /// The ledger entry whose deletion is being confirmed.
@@ -39,29 +39,36 @@ struct AccountingView: View {
                 Button { showAdd = true } label: { Label(L("Registra movimento", "Add entry"), systemImage: "plus") }
             }
             .padding(10)
-            if let r = report {
-                TileGrid {
-                    MetricTile(title: L("Entrate", "Income"), copper: r.income, tint: .profit)
-                    MetricTile(title: L("Uscite", "Expenses"), copper: r.expenses, tint: .loss)
-                    MetricTile(title: L("Flusso netto", "Net flow"), copper: r.netCashFlow, signed: true, tint: Color.signed(r.netCashFlow))
-                    MetricTile(title: L("Tagli d'asta pagati", "Auction cuts paid"), copper: r.feesPaid)
-                    MetricTile(title: L("Profitto realizzato", "Realised profit"), copper: r.realizedProfit, signed: true,
-                               detail: r.unitsWithoutCost > 0 ? nil : L("acquisti e creazioni al loro costo", "purchases and crafts at their cost"),
-                               tint: Color.signed(r.realizedProfit),
-                               help: L("Metodo FIFO: ogni pezzo venduto costa quanto i primi acquisti registrati non ancora venduti; un oggetto creato costa i reagenti che ha consumato. I pezzi venduti senza costo noto contano a costo zero.",
-                                       "FIFO method: each unit sold costs what the earliest recorded purchases not yet sold cost; a crafted item costs the reagents it used up. Units sold with no known cost count at zero cost."),
-                               badge: r.unitsWithoutCost > 0 ? L("\(Fmt.int(r.unitsWithoutCost)) pz senza costo", "\(Fmt.int(r.unitsWithoutCost)) units without cost") : nil)
+            // The figures, the record and the crafts scroll with the ledger
+            // under them: the record can be long, the ledger keeps its height.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let r = report {
+                        TileGrid {
+                            MetricTile(title: L("Entrate", "Income"), copper: r.income, tint: .profit)
+                            MetricTile(title: L("Uscite", "Expenses"), copper: r.expenses, tint: .loss)
+                            MetricTile(title: L("Flusso netto", "Net flow"), copper: r.netCashFlow, signed: true, tint: Color.signed(r.netCashFlow))
+                            MetricTile(title: L("Tagli d'asta pagati", "Auction cuts paid"), copper: r.feesPaid)
+                            MetricTile(title: L("Profitto realizzato", "Realised profit"), copper: r.realizedProfit, signed: true,
+                                       detail: r.unitsWithoutCost > 0 ? nil : L("acquisti e creazioni al loro costo", "purchases and crafts at their cost"),
+                                       tint: Color.signed(r.realizedProfit),
+                                       help: L("Metodo FIFO: ogni pezzo venduto costa quanto i primi acquisti registrati non ancora venduti; un oggetto creato costa i reagenti che ha consumato. I pezzi venduti senza costo noto contano a costo zero.",
+                                               "FIFO method: each unit sold costs what the earliest recorded purchases not yet sold cost; a crafted item costs the reagents it used up. Units sold with no known cost count at zero cost."),
+                                       badge: r.unitsWithoutCost > 0 ? L("\(Fmt.int(r.unitsWithoutCost)) pz senza costo", "\(Fmt.int(r.unitsWithoutCost)) units without cost") : nil)
+                        }
+                        .padding(.horizontal, 10)
+                    }
+                    if let record {
+                        TrackRecordPanel(record: record).padding(.horizontal, 10).padding(.top, 10)
+                    }
+                    if !crafts.isEmpty {
+                        CraftResultsPanel(rows: crafts).padding(.horizontal, 10).padding(.top, 10)
+                    }
+                    ledger
+                        .frame(height: 440)
+                        .padding(10)
                 }
-                .padding(.horizontal, 10)
             }
-            if let record {
-                TrackRecordPanel(record: record).padding(.horizontal, 10).padding(.top, 10)
-            }
-            if !crafts.isEmpty {
-                CraftResultsPanel(rows: crafts).padding(.horizontal, 10).padding(.top, 10)
-            }
-            ledger
-                .padding(10)
         }
         .alert(L("Eliminare questo movimento?", "Delete this entry?"),
                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
@@ -117,56 +124,92 @@ struct AccountingView: View {
     }
 }
 
-/// The player's own auctions over the last 30 days, as the addon recorded
-/// them: under 10 ended, only how many; from 10, the counts by length; from
-/// 30, what the app said beside what happened, and what is normal for that
-/// many.
+/// The record of the last 30 days, in four blocks: what the app said
+/// against what happened, in the engine's sentences (which already say
+/// only what the count allows: under 10 the count, 10 to 29 the counts,
+/// from 30 sentences beside what is normal) with the tuning on the
+/// player's results under them; the auctions by length; the app's plan
+/// against a naive one on paper; the batches still open. The numbers
+/// behind the sentences are behind the "?".
 struct TrackRecordPanel: View {
     let record: TrackRecordInfo
 
-    /// Closed cases from which the share of the advised price is said.
-    private static let priceFrom: UInt32 = 30
     /// Closed lots from which the score of the chances of selling is given
     /// (behind "?").
     private static let brierFrom: UInt32 = 50
 
     var body: some View {
-        Panel(title: L("Le tue aste", "Your auctions"), help: explanation,
+        Panel(title: L("Il registro", "The record"), helpLabel: L("I numeri dietro", "The numbers behind"), helpContent: AnyView(numbers),
               trailing: AnyView(Text(L("ultimi 30 giorni", "last 30 days")).font(.caption).foregroundStyle(.secondary))) {
-            VStack(alignment: .leading, spacing: 8) {
-                if record.level == "few" {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(L("Ancora pochi risultati: \(Fmt.int(record.closed))", "Still few results: \(Fmt.int(record.closed))"))
-                            .font(.callout.weight(.medium))
-                        Text(L("I primi risultati arrivano dopo le prime aste chiuse.", "The first results come after your first auctions end."))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                } else {
-                    let sentences = record.level == "sentences"
-                    if sentences && record.saidWithinDay > 0 {
-                        Text(L("Quando ti abbiamo detto \u{201C}vende in giornata\u{201D} è successo \(Fmt.int(record.cameTrue)) volte su \(Fmt.int(record.saidWithinDay)) (tra \(Fmt.int(record.normalLow)) e \(Fmt.int(record.normalHigh)) è normale).",
-                               "When we said \u{201C}sells within the day\u{201D} it did \(Fmt.int(record.cameTrue)) times out of \(Fmt.int(record.saidWithinDay)) (\(Fmt.int(record.normalLow)) to \(Fmt.int(record.normalHigh)) is normal)."))
-                            .font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-                    }
-                    if sentences, let paid = record.priceRealised, paid.isFinite, record.priceCases >= Self.priceFrom {
-                        Text(L("Hai incassato in mediana il \(Fmt.ratio(paid)) del prezzo che avevamo previsto.",
-                               "You were paid, at the median, \(Fmt.ratio(paid)) of the price we expected."))
-                            .font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-                    }
-                    let lengths = record.byDuration.filter { $0.posted > 0 }
-                    if !lengths.isEmpty {
-                        VStack(alignment: .leading, spacing: 3) {
-                            ForEach(lengths, id: \.hours) { d in
-                                Text(Self.lengthLine(d)).font(.callout).fixedSize(horizontal: false, vertical: true)
-                            }
+            VStack(alignment: .leading, spacing: 14) {
+                said
+                let lengths = record.byDuration.filter { $0.posted > 0 }
+                if record.level != "few" && !lengths.isEmpty {
+                    block(L("Per durata", "By length")) {
+                        ForEach(lengths, id: \.hours) { d in
+                            Text(Self.lengthLine(d)).font(.callout).fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    if record.adviceOpen > 0 {
-                        Text(openLine).font(.caption).foregroundStyle(.secondary)
+                }
+                if let paper = record.paper, !paper.text.isEmpty {
+                    block(L("Sulla carta", "On paper"), help: Self.paperHelp(paper)) {
+                        Text(paper.text).font(.callout).fixedSize(horizontal: false, vertical: true)
+                        Text(L("Un confronto su prezzi chiesti, non una misura di quanto l'app ti ha fatto guadagnare.",
+                               "A comparison on asked prices, not a measure of what the app earned you."))
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if let open = record.openText, !open.isEmpty {
+                    block(L("Ancora aperti", "Still open")) {
+                        Text(open).font(.callout).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
         }
+    }
+
+    /// The record's sentences as the engine gives them, the alarm of ranges
+    /// too narrow in amber; then the tuning on the player's results, small.
+    private var said: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            let sentences = record.sentences.filter { !$0.isEmpty }
+            if !sentences.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(Array(sentences.enumerated()), id: \.offset) { _, sentence in
+                        Text(sentence).font(.callout)
+                            .foregroundStyle(Self.isAlarm(sentence) ? Color.caution : Color.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            let tuning = record.tuning.filter { !$0.text.isEmpty }
+            if !tuning.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L("Taratura sui tuoi risultati", "Tuning on your results"))
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    ForEach(Array(tuning.enumerated()), id: \.offset) { _, line in
+                        Text(line.text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+
+    /// A block of the record under its small title, with its own "?".
+    private func block<Content: View>(_ title: String, help: String? = nil, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Text(title).font(.system(size: 10.5, weight: .semibold)).tracking(1).textCase(.uppercase).foregroundStyle(.secondary)
+                if let help { HelpTip(help) }
+            }
+            content()
+        }
+    }
+
+    /// The sentence that says our ranges are, or were, too narrow.
+    static func isAlarm(_ sentence: String) -> Bool {
+        ["Le nostre fasce sono strette", "Le nostre fasce erano strette", "Our ranges are too narrow", "Our ranges were too narrow"]
+            .contains { sentence.hasPrefix($0) }
     }
 
     /// A count and its word, singular or plural: `1 venduta`, `7 vendute`.
@@ -188,33 +231,110 @@ struct TrackRecordPanel: View {
         return L("Le tue aste da \(d.hours) ore: ", "Your \(d.hours)-hour auctions: ") + parts.joined(separator: ", ") + "."
     }
 
-    /// The advice still on sale, left out of the record until it ends.
-    private var openLine: String {
-        let n = record.adviceOpen
-        return n == 1
-            ? L("1 lotto è ancora in vendita: non è contato.", "1 batch is still on sale: not counted.")
-            : L("\(Fmt.int(n)) lotti sono ancora in vendita: non sono contati.", "\(Fmt.int(n)) batches are still on sale: not counted.")
+    // ------------------------------------------------------------- behind
+
+    /// Behind the panel's "?": where the record comes from and how it
+    /// speaks, then its numbers: the batches against their ranges, profit
+    /// against expected, the chances of selling with their table.
+    private var numbers: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L("L'addon registra ogni asta che metti e come finisce: dalla lista delle tue aste, dalla posta e dai messaggi del gioco. Un lotto è un craft consigliato dall'app che hai messo all'asta, seguito finché non si chiude. Gli ultimi 30 giorni, tutti i personaggi.",
+                   "The addon records every auction you post and how it ends: from your auctions list, the mail and the game's messages. A batch is a craft the app advised that you put up for auction, followed until it closes. The last 30 days, every character."))
+                .fixedSize(horizontal: false, vertical: true)
+            Text(L("Con meno di 10 risultati l'app dice solo quanti sono; da 10 i conti; da 30 mette ciò che ti ha detto accanto a ciò che è successo, con quanto è normale: se le nostre parole fossero giuste 8 volte su 10, il conto cadrebbe lì 9 volte su 10.",
+                   "With fewer than 10 results the app only says how many; from 10, the counts; from 30 it sets what it told you beside what happened, with what is normal: if our words were right 8 times in 10, the count would fall there 9 times in 10."))
+                .fixedSize(horizontal: false, vertical: true)
+            if record.batches > 0 {
+                Text(batchesLine).fixedSize(horizontal: false, vertical: true)
+            }
+            if let profit = profitLine {
+                Text(profit).fixedSize(horizontal: false, vertical: true)
+            }
+            if let brier = record.sellBrier, brier.isFinite, record.sellCases >= Self.brierFrom {
+                Text(brierLine(brier)).fixedSize(horizontal: false, vertical: true)
+                if !record.sellTable.isEmpty { sellTable }
+            }
+        }
     }
 
-    /// Where the record comes from and how it speaks; what "normal" means
-    /// once there are sentences; the score of the chances of selling only
-    /// from 50 lots.
-    private var explanation: String {
+    /// `Lotti chiusi: 30: 24 dentro la fascia, 4 sotto, 2 sopra; tra 20 e
+    /// 27 dentro è normale.`
+    private var batchesLine: String {
+        let n = Fmt.int(record.batches), inside = Fmt.int(record.batchesInside)
+        let below = Fmt.int(record.batchesBelow), above = Fmt.int(record.batchesAbove)
+        let low = Fmt.int(record.batchesNormalLow), high = Fmt.int(record.batchesNormalHigh)
+        var line = L("Lotti chiusi: \(n): \(inside) dentro la fascia, \(below) sotto, \(above) sopra; tra \(low) e \(high) dentro è normale.",
+                     "Closed batches: \(n): \(inside) inside the range, \(below) below, \(above) above; \(low) to \(high) inside is normal.")
+        if let alarm = record.alarmAt {
+            line += " " + L("Fasce troppo strette con \(Fmt.int(alarm)) dentro o meno.", "Ranges too narrow at \(Fmt.int(alarm)) inside or fewer.")
+        }
+        return line
+    }
+
+    /// Profit realised over expected with its 90 % interval.
+    private var profitLine: String? {
+        guard let ratio = record.profitRatio, ratio.isFinite, record.profitCases > 0 else { return nil }
+        let cases = Fmt.int(record.profitCases)
+        if let low = record.profitLow, let high = record.profitHigh, low.isFinite, high.isFinite {
+            return L("Profitto realizzato su quello atteso: \(Fmt.ratio(ratio)) (tra \(Fmt.ratio(low)) e \(Fmt.ratio(high)) 9 volte su 10), su \(cases) lotti.",
+                     "Profit realised over expected: \(Fmt.ratio(ratio)) (\(Fmt.ratio(low)) to \(Fmt.ratio(high)) 9 times in 10), over \(cases) batches.")
+        }
+        return L("Profitto realizzato su quello atteso: \(Fmt.ratio(ratio)), su \(cases) lotti.", "Profit realised over expected: \(Fmt.ratio(ratio)), over \(cases) batches.")
+    }
+
+    /// The Brier score of the chances of selling and its parts.
+    private func brierLine(_ brier: Double) -> String {
+        var line = L("Errore delle probabilità di vendita (punteggio di Brier): \(Fmt.number(brier, digits: 2)) su \(Fmt.int(record.sellCases)) lotti; 0 è perfetto, 0,25 è tirare a sorte.",
+                     "Error of the chances of selling (Brier score): \(Fmt.number(brier, digits: 2)) over \(Fmt.int(record.sellCases)) batches; 0 is perfect, 0.25 is a coin toss.")
+        if let rel = record.sellReliability, let res = record.sellResolution, let unc = record.sellUncertainty {
+            line += " " + L("Affidabilità \(Fmt.number(rel, digits: 3)) (più bassa è meglio), risoluzione \(Fmt.number(res, digits: 3)) (più alta è meglio), incertezza \(Fmt.number(unc, digits: 3)).",
+                            "Reliability \(Fmt.number(rel, digits: 3)) (lower is better), resolution \(Fmt.number(res, digits: 3)) (higher is better), uncertainty \(Fmt.number(unc, digits: 3)).")
+        }
+        return line
+    }
+
+    /// The chances said in five classes against how often they came true.
+    private var sellTable: some View {
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 3) {
+            GridRow {
+                Text(L("Detto", "Said"))
+                Text(L("Avverato", "Came true")).gridColumnAlignment(.trailing)
+                Text(L("Casi", "Cases")).gridColumnAlignment(.trailing)
+            }
+            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            ForEach(Array(record.sellTable.enumerated()), id: \.offset) { _, row in
+                GridRow {
+                    Text(Fmt.ratio(row.said)).monospacedDigit()
+                    Text(Fmt.ratio(row.came)).monospacedDigit()
+                    Text(Fmt.int(row.cases)).monospacedDigit()
+                }
+            }
+        }
+    }
+
+    /// Behind "Sulla carta": how the comparison is made, and each of its
+    /// readings with the days the app's plan made more.
+    static func paperHelp(_ p: PaperRecordInfo) -> String {
         var parts = [
-            L("L'addon registra ogni asta che metti e come finisce: dalla lista delle tue aste, dalla posta e dai messaggi del gioco. Gli ultimi 30 giorni, tutti i personaggi.",
-              "The addon records every auction you post and how it ends: from your auctions list, the mail and the game's messages. The last 30 days, every character."),
-            L("Con meno di 10 aste chiuse l'app dice solo quante sono; da 10 i conti per durata; da 30 mette ciò che ti ha detto accanto a ciò che è successo, con quanto è normale per quel numero di casi.",
-              "With fewer than 10 auctions ended the app only says how many; from 10, the counts by length; from 30 it sets what it told you beside what happened, with what is normal for that many cases."),
+            L("Sui prezzi salvati del tuo mercato, il piano dell'app contro un piano ingenuo fissato in anticipo (ogni ricetta che rende al prezzo di oggi, dalla più ricca, senza quota delle vendite né liquidità), con lo stesso oro negli stessi giorni, contati il giorno dopo. Nessuna vendita vera: solo prezzi.",
+              "On your market's saved prices, the app's plan against a naive plan fixed in advance (every recipe that pays at today's price, richest first, with no share of the sales and no liquidity), with the same gold on the same days, counted the day after. No real sale: only prices."),
         ]
-        if record.level == "sentences" && record.saidWithinDay > 0 {
-            parts.append(L("\u{00AB}Normale\u{00BB}: se la frase fosse giusta 8 volte su 10, il conto cadrebbe in questo intervallo 9 volte su 10.",
-                           "\u{201C}Normal\u{201D}: if the words were right 8 times in 10, the count would fall in this range 9 times in 10."))
+        let lines = p.lines.filter { $0.days > 0 }.map { l in
+            L("\(readingName(l.reading)): il piano dell'app rende di più in \(Fmt.int(l.appBetter)) giorni su \(Fmt.int(l.days)).",
+              "\(readingName(l.reading)): the app's plan makes more on \(Fmt.int(l.appBetter)) days of \(Fmt.int(l.days)).")
         }
-        if let brier = record.sellBrier, brier.isFinite, record.sellCases >= Self.brierFrom {
-            parts.append(L("Errore delle probabilità di vendita (punteggio di Brier): \(Fmt.number(brier, digits: 2)) su \(Fmt.int(record.sellCases)) lotti; 0 è perfetto, 0,25 è tirare a sorte.",
-                           "Error of the chances of selling (Brier score): \(Fmt.number(brier, digits: 2)) over \(Fmt.int(record.sellCases)) batches; 0 is perfect, 0.25 is a coin toss."))
-        }
+        if !lines.isEmpty { parts.append(lines.joined(separator: "\n")) }
         return parts.joined(separator: "\n\n")
+    }
+
+    /// A reading of the comparison on paper by its key.
+    static func readingName(_ reading: String) -> String {
+        switch reading {
+        case "market": return L("Al valore di mercato del giorno dopo, ogni unità venduta", "At the next day's market value, every unit sold")
+        case "asked": return L("Al prezzo chiesto, ogni unità venduta", "At the asked price, every unit sold")
+        case "asked_within_sales": return L("Al prezzo chiesto, non più di un giorno di vendite", "At the asked price, no more than a day's sales")
+        default: return reading
+        }
     }
 }
 

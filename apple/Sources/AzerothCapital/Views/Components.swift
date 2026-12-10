@@ -59,12 +59,14 @@ struct TileGrid<Content: View>: View {
 }
 
 /// A titled card. `help` puts the panel's explanation behind a "?" beside
-/// the title instead of a footnote.
+/// the title instead of a footnote; `helpContent`, a view there in its
+/// place (text with a small table).
 struct Panel<Content: View>: View {
     let title: String
     var help: String? = nil
     /// What the "?" is about, as its tooltip ("Come farlo in gioco").
     var helpLabel: String? = nil
+    var helpContent: AnyView? = nil
     var trailing: AnyView? = nil
     @ViewBuilder let content: Content
 
@@ -72,7 +74,11 @@ struct Panel<Content: View>: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(title).font(.system(size: 11, weight: .semibold)).tracking(1.2).textCase(.uppercase).foregroundStyle(.secondary)
-                if let help { HelpTip(help, label: helpLabel) }
+                if let help {
+                    HelpTip(help, label: helpLabel)
+                } else if let helpContent {
+                    HelpPopover(label: helpLabel) { helpContent }
+                }
                 Spacer()
                 if let trailing { trailing.font(.callout) }
             }
@@ -154,9 +160,10 @@ struct MoneyText: View {
 
 /// An outcome by the rules every page follows (`Fmt.band`): the median and
 /// its band, coloured as a gain or a loss, with how often it loses when
-/// `loss`; without a band, the mean in coins with a small tag saying why;
-/// without an outcome, `fallback` as the page showed it before, with no
-/// tag. `stacked`: the tag or the odds on a second line (table cells).
+/// `loss` and the tag of the player's own results behind it (`Fmt.ownTag`);
+/// without a band, the mean in coins with a small tag saying why; without
+/// an outcome, `fallback` as the page showed it before, with no tag.
+/// `stacked`: the tags or the odds on a second line (table cells).
 struct OutcomeText: View {
     let outcome: OutcomeInfo?
     let fallback: Int64
@@ -196,12 +203,23 @@ struct OutcomeText: View {
         return amount.monospacedDigit().foregroundStyle(color(value))
     }
 
-    /// How often the band loses (with `loss`), or why there is no band.
+    /// How often the band loses (with `loss`) and the player's own results
+    /// behind it (`tarato su 43 tuoi lotti`, `verificato: 24 su 30 nella
+    /// fascia`) on one line; or why there is no band.
     @ViewBuilder
     private var second: some View {
         if Fmt.hasBand(outcome) {
-            if loss, let odds = Fmt.lossOdds(outcome) {
-                Text(odds).font(.system(size: 11.5)).foregroundStyle(.secondary)
+            let odds: String? = loss ? Fmt.lossOdds(outcome) : nil
+            let own: String? = Fmt.ownTag(outcome)
+            if odds != nil || own != nil {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if let odds {
+                        Text(odds).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    }
+                    if let own {
+                        OutcomeTag(text: own)
+                    }
+                }
             }
         } else if let tag = Fmt.evidenceTag(outcome) {
             OutcomeTag(text: tag)
@@ -211,8 +229,9 @@ struct OutcomeText: View {
     private func color(_ v: Int64) -> Color { tinted ? Color.signed(v) : Color.primary }
 }
 
-/// Why an outcome has no band, as a small outlined tag: `stima iniziale`,
-/// `non stimabile`, `non misurato`.
+/// A small outlined tag beside an outcome: why it has no band (`stima
+/// iniziale`, `non stimabile`, `non misurato`), or the player's own results
+/// behind its band (`tarato su 43 tuoi lotti`).
 struct OutcomeTag: View {
     let text: String
 
@@ -477,6 +496,41 @@ struct HelpTip: View {
                 .textSelection(.enabled)
                 .padding(12)
                 .frame(width: 340, alignment: .leading)
+        }
+    }
+}
+
+/// A "?" as `HelpTip` whose popover holds a view rather than one
+/// paragraph: the numbers behind a panel, with a small table.
+struct HelpPopover<Content: View>: View {
+    let label: String?
+    let content: Content
+    @State private var shown = false
+
+    init(label: String? = nil, @ViewBuilder content: () -> Content) {
+        self.label = label
+        self.content = content()
+    }
+
+    var body: some View {
+        Button {
+            shown.toggle()
+        } label: {
+            Image(systemName: "questionmark.circle")
+                .font(.system(size: 13))
+                .foregroundStyle(shown ? AnyShapeStyle(Color.gold) : AnyShapeStyle(HierarchicalShapeStyle.tertiary))
+                .frame(width: 20, height: 20)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(label ?? L("Spiegazione", "Explanation"))
+        .accessibilityLabel(label ?? L("Spiegazione", "Explanation"))
+        .popover(isPresented: $shown, arrowEdge: .bottom) {
+            content
+                .font(.callout)
+                .textSelection(.enabled)
+                .padding(12)
+                .frame(width: 360, alignment: .leading)
         }
     }
 }

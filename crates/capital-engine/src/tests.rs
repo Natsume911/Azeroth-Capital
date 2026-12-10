@@ -1907,7 +1907,8 @@ fn with_tables_that_passed_today_has_its_number_and_band() {
     assert!(o.p10.unwrap() <= o.p50.unwrap() && o.p50.unwrap() <= o.p90.unwrap(), "{o:?}");
     let (lo, mid, hi) = (capital_core::outcome::whole_gold(o.p10.unwrap()), capital_core::outcome::whole_gold(o.p50.unwrap()), capital_core::outcome::whole_gold(o.p90.unwrap()));
     assert_eq!(t.headline, format!("Today: about {mid}g ({lo} to {hi})"));
-    assert!(t.evidence_text.contains("market prices"), "{}", t.evidence_text);
+    // The demo's own batches checked the ranges of its crafts.
+    assert!(t.evidence_text.contains("market prices") || t.evidence_text == "checked: 25 of 32 inside the range", "{}", t.evidence_text);
     // The plan of the crafts carries its band too, and the record keeps
     // it with the day's plan.
     let p = e.addon_plan(&m, None).unwrap();
@@ -2003,7 +2004,8 @@ fn the_demo_shows_its_ranges_from_invented_tables_that_pass() {
     let (lo, mid, hi) = (capital_core::outcome::whole_gold(o.p10.unwrap()), capital_core::outcome::whole_gold(o.p50.unwrap()), capital_core::outcome::whole_gold(o.p90.unwrap()));
     assert!(lo <= mid && mid <= hi);
     assert_eq!(t.headline, format!("Today: about {mid}g ({lo} to {hi})"));
-    assert!(t.evidence_text.contains("market prices"), "{}", t.evidence_text);
+    // The demo's own batches checked the ranges of its crafts.
+    assert!(t.evidence_text.contains("market prices") || t.evidence_text == "checked: 25 of 32 inside the range", "{}", t.evidence_text);
     assert!(t.lines.iter().all(|l| l.outcome.p50.is_some()), "every line has its band");
     // And so have the bargains, the sales from stock and the plan's batches.
     assert!(e.trading(&m, None, NOW).unwrap().flips.iter().all(|f| f.outcome.as_ref().is_some_and(|o| o.p50.is_some() && o.loss_tenths().is_some())));
@@ -2047,7 +2049,8 @@ fn calibrating_the_demo_keeps_the_tables_and_only_what_passes_is_used() {
 fn the_gold_goal_says_its_odds_in_tenths_and_remembers_them() {
     let (e, _) = demo();
     let now_gold = e.gold_history(NOW - 7 * 86_400, NOW, 200).unwrap().last().unwrap().1;
-    // No goal yet.
+    // The demo's own goal removed: no goal yet.
+    e.set_goal(None, None).unwrap();
     assert!(e.goal(NOW).unwrap().is_none());
     // A goal of 100g more in ten days: three weeks of the account's gold
     // say how likely.
@@ -2210,7 +2213,8 @@ fn the_tuning_widens_the_ranges_once_it_beats_the_paper_bands_and_says_so() {
     store_passing_tables(&e, &m);
     let before = e.production_plan(&m, None, None, true).unwrap();
     let width = |p: &capital_core::planner::ProductionPlan| p.outcome.as_ref().and_then(|o| o.width()).unwrap_or(0);
-    assert!(before.outcome.as_ref().is_some_and(|o| o.own.level == capital_core::outcome::OwnLevel::None));
+    // The demo's own batches checked its ranges.
+    assert!(before.outcome.as_ref().is_some_and(|o| o.own.level == capital_core::outcome::OwnLevel::Checked));
     // Forty batches over three weeks, landing far outside the paper band
     // (it was half as wide as the truth).
     for i in 0..44 {

@@ -106,15 +106,17 @@ struct MarketsView: View {
     }
 
     /// The profit of the best trade: `+4 g (tra 1 e 6) (20 %)` once the
-    /// destination's tables passed, else the mean in coins with why there
-    /// is no range (`non misurato` where its sales are an estimate); its
-    /// return beside it, how often it loses under it.
+    /// destination's tables passed, with the player's own results behind
+    /// the range when they bear on it, else the mean in coins with why
+    /// there is no range (`non misurato` where its sales are an estimate);
+    /// its return beside it, how often it loses under it.
     private func profitFigure(_ o: CrossTrade) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(L("Profitto", "Profit")).font(.caption).foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 profitValue(o)
                 if let tag = Fmt.evidenceTag(o.outcome) { OutcomeTag(text: tag) }
+                if let own = Fmt.ownTag(o.outcome) { OutcomeTag(text: own) }
                 Text(verbatim: "(\(Fmt.ratio(o.roi)))").foregroundStyle(.secondary)
             }
             .font(.title3.monospacedDigit().weight(.semibold))

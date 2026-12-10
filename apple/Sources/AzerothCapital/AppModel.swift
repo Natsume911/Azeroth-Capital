@@ -166,6 +166,7 @@ final class AppModel: ObservableObject {
         }
         Task {
             await loadSettings()
+            await migrateGoal()
             _ = try? await client?.run { try $0.maintenance() }
             if settings?.termsAcknowledged == true {
                 await refresh(force: false)
@@ -256,6 +257,68 @@ final class AppModel: ObservableObject {
             settingsRefreshPending = false
             await refresh(force: false)
         }
+    }
+
+    // ----------------------------------------------------------------- goal
+
+    /// Sets the gold goal (copper, by `deadline`: the end of the chosen day)
+    /// or, with nil, removes it. The engine keeps it in its settings: the
+    /// write is queued with the other settings writes, and the app's copy of
+    /// the settings follows it, so a later change of another setting never
+    /// writes the old goal back. False when the engine refused it.
+    @discardableResult
+    func setGoal(_ goal: Int64?, deadline: Int64?) async -> Bool {
+        let previous = settingsWrite
+        let write: Task<Bool, Never> = Task {
+            await previous?.value
+            return await self.writeGoal(goal, deadline: deadline)
+        }
+        settingsWrite = Task { _ = await write.value }
+        let ok = await write.value
+        if ok { revision += 1 }
+        return ok
+    }
+
+    private func writeGoal(_ goal: Int64?, deadline: Int64?) async -> Bool {
+        guard let client else { return false }
+        do {
+            try await client.run { try $0.setGoal(goal: goal, deadline: deadline) }
+        } catch {
+            errorMessage = readableError(error)
+            return false
+        }
+        // The engine keeps both or neither.
+        let both = (goal ?? 0) > 0 && (deadline ?? 0) > 0
+        if var s = settings {
+            s.goalGold = both ? goal : nil
+            s.goalDeadline = both ? deadline : nil
+            settings = s
+        }
+        return true
+    }
+
+    /// The goal this Mac kept before the engine did (`@AppStorage("goldGoal")`
+    /// and `("goldGoalDeadline")`): moved once into the engine when it has
+    /// none, then forgotten. Never in the demo, whose database is not the
+    /// player's.
+    func migrateGoal() async {
+        guard !demoMode, let client else { return }
+        let defaults = UserDefaults.standard
+        guard defaults.object(forKey: "goldGoal") != nil || defaults.object(forKey: "goldGoalDeadline") != nil else { return }
+        let goal = Int64(defaults.integer(forKey: "goldGoal"))
+        let deadline = Int64(defaults.integer(forKey: "goldGoalDeadline"))
+        let current: GoldGoalInfo?
+        do {
+            current = try await client.run { try $0.goal() }
+        } catch {
+            // Tried again at the next launch.
+            return
+        }
+        if current == nil, goal > 0, deadline > 0 {
+            guard await setGoal(goal, deadline: deadline) else { return }
+        }
+        defaults.removeObject(forKey: "goldGoal")
+        defaults.removeObject(forKey: "goldGoalDeadline")
     }
 
     /// When the next automatic refresh is due (nil when none is scheduled).
@@ -704,8 +767,16 @@ final class AppModel: ObservableObject {
             }
             let newClient = try EngineClient(databaseURL: url)
             if on {
-                // The demo database starts from the user's market choice.
-                if let s = settings { try await newClient.run { try $0.saveSettings(settings: s) } }
+                // The demo database starts from the user's market choice;
+                // the player's gold goal stays out of it (the demo has its
+                // own, fictional one).
+                if let current = settings {
+                    var copy = current
+                    copy.goalGold = nil
+                    copy.goalDeadline = nil
+                    let seed = copy
+                    try await newClient.run { try $0.saveSettings(settings: seed) }
+                }
                 try await newClient.run { try $0.seedDemo() }
             }
             client = newClient
@@ -717,6 +788,9 @@ final class AppModel: ObservableObject {
             scheduleGameWatch()
             dashboard = nil
             await loadSettings()
+            // Started straight into the demo: a goal kept on this Mac moves
+            // into the engine once the real data is back.
+            if !on { await migrateGoal() }
             await reload()
             status = on ? L("Demo: mercato fittizio, oggetti inventati.", "Demo: fictional market, invented items.") : L("Dati reali.", "Real data.")
         } catch {

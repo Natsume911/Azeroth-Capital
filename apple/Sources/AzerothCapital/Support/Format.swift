@@ -112,6 +112,30 @@ enum Fmt {
         return timesInTen(n, verb: L("perde", "loses"))
     }
 
+    /// The player's own results behind a band, as its small tag beside it:
+    /// `tarato su 43 tuoi lotti` / `tue vendite` / `tue aste` (`tuned on 43
+    /// of your batches` / `sales` / `auctions`), `verificato: 24 su 30 nella
+    /// fascia` (`checked: 24 of 30 inside the range`). Nil without a band,
+    /// or while the player's results do not bear on it yet. The Windows app
+    /// writes the same (`format.ts`).
+    static func ownTag(_ o: OutcomeInfo?) -> String? {
+        guard let o, hasBand(o), o.ownCases > 0 else { return nil }
+        let n = int(o.ownCases)
+        switch o.ownLevel {
+        case "tuned":
+            switch o.ownUnit {
+            case "sales": return L("tarato su \(n) tue vendite", "tuned on \(n) of your sales")
+            case "auctions": return L("tarato su \(n) tue aste", "tuned on \(n) of your auctions")
+            default: return L("tarato su \(n) tuoi lotti", "tuned on \(n) of your batches")
+            }
+        case "checked":
+            let inside = int(o.ownInside)
+            return L("verificato: \(inside) su \(n) nella fascia", "checked: \(inside) of \(n) inside the range")
+        default:
+            return nil
+        }
+    }
+
     /// A chance in tenths, as every page says it: `perde 2 volte su 10`,
     /// `perde 1 volta su 10` (`loses 1 time in 10`).
     static func timesInTen(_ n: UInt8, verb: String) -> String {
@@ -121,13 +145,17 @@ enum Fmt {
     }
 
     /// An outcome in one line of text, for sentences and tooltips: the
-    /// band (with how often it loses when `loss`), else the mean with its
-    /// tag (`+3g 45s · stima iniziale`); `fallback`, the figure shown
-    /// before, when there is no outcome. `signed`: a gain with its `+`.
+    /// band (with how often it loses when `loss`) and the player's own
+    /// results behind it (`+4 g (tra 1 e 6) · verificato: 24 su 30 nella
+    /// fascia`), else the mean with its tag (`+3g 45s · stima iniziale`);
+    /// `fallback`, the figure shown before, when there is no outcome.
+    /// `signed`: a gain with its `+`.
     static func outcome(_ o: OutcomeInfo?, fallback: Int64, signed: Bool = true, loss: Bool = false) -> String {
         if let b = band(o, signed: signed) {
-            if loss, let odds = lossOdds(o) { return b + " · " + odds }
-            return b
+            var text = b
+            if loss, let odds = lossOdds(o) { text += " · " + odds }
+            if let own = ownTag(o) { text += " · " + own }
+            return text
         }
         let value = o?.mean ?? fallback
         let text = signed ? signedCoins(value) : coins(value)

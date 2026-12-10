@@ -406,26 +406,8 @@ impl Engine {
         } else if said >= 10 {
             sentences.push(t(&format!("\"Vende in giornata\": {true_} lotti su {said}."), &format!("\"Sells within the day\": {true_} of {said} lots.")));
         }
-        let by_len: Vec<String> = durations
-            .iter()
-            .filter(|d| d.posted > 0)
-            .map(|d| {
-                let lost = capital_core::money::format_money(d.deposits_lost);
-                t(
-                    &format!("da {} ore: {} vendute, {} scadute, {lost} di depositi persi", d.hours, d.sold + d.partly, d.expired),
-                    &format!("{}-hour: {} sold, {} expired, {lost} of deposits lost", d.hours, d.sold + d.partly, d.expired),
-                )
-            })
-            .collect();
-        if closed >= 10 && !by_len.is_empty() {
-            sentences.push(t(&format!("Le tue aste {}.", by_len.join("; ")), &format!("Your auctions: {}.", by_len.join("; "))));
-        }
-        for l in tuning.iter().filter(|l| l.state == "reverted") {
-            sentences.push(l.text.clone());
-        }
-        if let Some(p) = &paper {
-            sentences.push(p.text.clone());
-        }
+        // The lengths, the tuning and the comparison on paper have their own
+        // blocks (`by_duration`, `tuning`, `paper`): not repeated here.
         let open_text = (batches_open > 0).then(|| {
             if batches_open == 1 {
                 t("1 lotto è ancora in vendita: non è contato.", "1 batch is still on sale: not counted.")

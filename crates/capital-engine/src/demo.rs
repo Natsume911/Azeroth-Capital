@@ -157,6 +157,65 @@ const OWN_AUCTIONS: &[DemoAuction] = &[
     auction(2, 900_005, 2, 2_600, 8, None, None),
 ];
 
+/// The demo recipes its character crafts in batches from the app's plan:
+/// spell, product, crafts in a batch.
+const BATCH_RECIPES: [(u32, u32, u32); 3] = [(990_001, 900_004, 20), (990_002, 900_005, 8), (990_005, 900_011, 1)];
+
+/// One of the demo character's batches of crafts, closed: days ago it was
+/// made, the recipe (of [`BATCH_RECIPES`]), and where its profit fell in
+/// the range it was given, in half-widths of the range on its side
+/// (inside within ±1).
+const fn batch(days: i64, recipe: usize, at: f64) -> (i64, usize, f64) {
+    (days, recipe, at)
+}
+
+/// Four weeks of closed batches: 25 of 32 inside the range they were
+/// given (four below it, three above), as often as honest ranges do.
+const BATCHES: &[(i64, usize, f64)] = &[
+    batch(29, 0, 0.3),
+    batch(28, 1, -0.5),
+    batch(28, 0, 0.8),
+    batch(27, 0, -1.4),
+    batch(26, 2, 0.1),
+    batch(26, 0, 0.6),
+    batch(25, 0, -0.2),
+    batch(24, 1, 1.3),
+    batch(24, 0, -0.7),
+    batch(23, 0, 0.4),
+    batch(22, 0, -0.9),
+    batch(21, 2, 0.2),
+    batch(21, 0, -1.2),
+    batch(20, 0, 0.7),
+    batch(19, 1, -0.3),
+    batch(18, 0, 0.9),
+    batch(17, 0, 0.0),
+    batch(16, 2, -0.6),
+    batch(16, 0, 1.5),
+    batch(15, 0, 0.5),
+    batch(14, 1, -0.4),
+    batch(13, 0, -1.6),
+    batch(12, 0, 0.3),
+    batch(11, 2, 0.8),
+    batch(11, 0, -0.1),
+    batch(10, 0, -0.8),
+    batch(9, 1, 1.2),
+    batch(8, 0, 0.6),
+    batch(7, 0, -1.1),
+    batch(6, 2, 0.2),
+    batch(5, 0, -0.5),
+    batch(4, 1, 0.4),
+];
+
+/// Batches crafted in the last two days whose units are still on sale:
+/// days ago, the recipe, units sold so far.
+const OPEN_BATCHES: [(i64, usize, u64); 2] = [(2, 1, 3), (1, 0, 12)];
+
+/// The demo's gold goal: 160g, three weeks from the day the demo starts,
+/// at 20:00 UTC (the evening in Europe, the afternoon in the Americas: the
+/// same date on every clock there).
+const GOAL_GOLD: i64 = 1_600_000;
+const GOAL_DAYS: i64 = 21;
+
 fn recipes() -> Vec<Recipe> {
     let r = |spell: u32, name: &str, prof: &str, product: u32, reagents: &[(u32, u32)], cd: Option<u32>| Recipe {
         spell_id: spell,
@@ -246,7 +305,8 @@ impl Engine {
     /// Fills the (empty) database with the demo ([`Engine::seed_demo_data`])
     /// and invented tables for its ranges ([`demo_ranges`]), so that every
     /// page shows its ranges in the demo, as on a house measured for two
-    /// weeks.
+    /// weeks. No comparison on paper: invented prices say nothing about
+    /// the app's plan against a naive one.
     pub fn seed_demo(&self, now: Timestamp) -> Result<()> {
         self.seed_demo_data(now)?;
         let settings = self.settings()?;
@@ -256,14 +316,16 @@ impl Engine {
             let rows = demo_ranges(&alliance.with_house(house), 0x5A_2DE0 + i as u64);
             db.put_calibrations(&rows, now - RANGES_AGE, Some("demo: invented tables, not measured"))?;
         }
+        drop(db);
         Ok(())
     }
 
     /// Fills the (empty) database with three weeks of fictional hourly
     /// market history for the Alliance, Horde and Blackwater houses of the
-    /// active ruleset, a demo character, ledger and farming points, and the
-    /// character's own auctions with the advice they answered. No tables
-    /// for the ranges: every page says "first estimate".
+    /// active ruleset, a demo character, ledger and farming points, the
+    /// character's own auctions with the advice they answered, its batches
+    /// of crafts and a gold goal. No tables for the ranges: every page says
+    /// "first estimate".
     pub(crate) fn seed_demo_data(&self, now: Timestamp) -> Result<()> {
         let settings = self.settings()?;
         let alliance = MarketKey::new(settings.region, &settings.ruleset, House::Alliance);
@@ -467,12 +529,16 @@ impl Engine {
         s.house = House::Alliance;
         self.save_settings(&s)?;
         self.watch(&alliance, 900_010, Some(9_000), None, now)?;
+        // A fictional goal, kept in the demo's own settings.
+        self.set_goal(Some(GOAL_GOLD), Some((now.div_euclid(DAY) + GOAL_DAYS) * DAY + 20 * 3_600))?;
         Ok(())
     }
 
     /// The demo character's own record: its auctions and the sale advice
     /// some of them answered, matched as an import of the addon's save
-    /// matches them (the Accounting page's "Your auctions").
+    /// matches them (the Accounting page's record); then its batches of
+    /// crafts, closed with what they realised against the range they were
+    /// given, and two still on sale.
     fn seed_demo_record(&self, market: &MarketKey, character_id: &str, now: Timestamp) -> Result<()> {
         let h = 3_600;
         let mut rows = Vec::new();
@@ -527,6 +593,120 @@ impl Engine {
             });
         }
         self.db().upsert_own_auctions(&rows)?;
-        self.match_outcomes(&capital_savedvars::export::AddonExport::default(), now)
+        self.match_outcomes(&capital_savedvars::export::AddonExport::default(), now)?;
+        self.seed_demo_batches(market, character_id, now)?;
+        // The tuning on these results, worked out as after an import.
+        self.recalibrate(now)?;
+        Ok(())
+    }
+
+    /// The batches of crafts of [`BATCHES`] and [`OPEN_BATCHES`], as the
+    /// record keeps them once followed to their auctions: each the advice
+    /// with the range it was given (the demo's prices: the product less
+    /// the house's cut and the reagents), and what came of it. Written
+    /// after the auctions are matched: their auctions are not in the demo.
+    fn seed_demo_batches(&self, market: &MarketKey, character_id: &str, now: Timestamp) -> Result<()> {
+        use capital_core::record::AdviceOutcome;
+        let base = |id: u32| ITEMS.iter().find(|i| i.0 == id).map_or(0.0, |i| i.3);
+        let all = recipes();
+        // A batch of `crafts` of a recipe: its materials, the profit
+        // expected, and the range given (P10, P50, P90).
+        let figures = |recipe: usize| {
+            let (spell, product, crafts) = BATCH_RECIPES[recipe];
+            let r = all.iter().find(|r| r.spell_id == spell).expect("a demo recipe");
+            let cost = r.reagents.iter().map(|g| base(g.item_id) * f64::from(g.quantity)).sum::<f64>() * f64::from(crafts);
+            let profit = base(product) * 0.95 * f64::from(crafts) - cost;
+            (spell, product, crafts, cost.round() as i64, profit, (0.35 * profit, profit, 1.55 * profit))
+        };
+        let advice = |made_at: Timestamp, recipe: usize| {
+            let (spell, product, crafts, cost, profit, (p10, p50, p90)) = figures(recipe);
+            AdviceRecord {
+                id: 0,
+                made_at,
+                market: market.id(),
+                character_id: character_id.into(),
+                kind: "craft".into(),
+                item_id: product,
+                spell_id: spell,
+                quantity: f64::from(crafts),
+                price: None,
+                duration: None,
+                gold: Some(cost),
+                forecast: AdviceForecast {
+                    profit: Some(profit.round() as i64),
+                    p10: Some(p10.round() as i64),
+                    p50: Some(p50.round() as i64),
+                    p90: Some(p90.round() as i64),
+                    cost: Some(cost),
+                    units: Some(f64::from(crafts)),
+                    ..Default::default()
+                },
+                state: "open".into(),
+            }
+        };
+        // Made in the evening, closed a day and a half later.
+        let evening = |days: i64| (now.div_euclid(DAY) - days) * DAY + 19 * 3_600;
+        for (days, recipe, at) in BATCHES {
+            let made_at = evening(*days);
+            let k = self.log_advice(advice(made_at, *recipe), None)?;
+            let (_, _, crafts, _, _, (p10, p50, p90)) = figures(*recipe);
+            let half = if *at >= 0.0 { p90 - p50 } else { p50 - p10 };
+            let realised = (p50 + at * half).round() as i64;
+            let units = u64::from(crafts);
+            // Inside or above the range every unit sold; below it a few
+            // went back to the merchant.
+            let sold = if *at < -1.0 { units - units.div_ceil(4) } else { units };
+            let o = AdviceOutcome { advice_id: k, done: f64::from(crafts), posted: units, sold, expired: units - sold, closed_at: Some(made_at + 36 * 3_600), realised: Some(realised), left_units: units - sold, ..Default::default() };
+            self.db().set_advice_outcome(&o, "closed", made_at + 36 * 3_600)?;
+        }
+        for (days, recipe, sold) in OPEN_BATCHES {
+            let made_at = evening(days);
+            let k = self.log_advice(advice(made_at, recipe), None)?;
+            let units = u64::from(BATCH_RECIPES[recipe].2);
+            let o = AdviceOutcome { advice_id: k, done: units as f64, posted: units, sold, ..Default::default() };
+            self.db().set_advice_outcome(&o, "followed", now - 3_600)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use capital_sources::http::MockClient;
+
+    use crate::Engine;
+
+    const NOW: i64 = 1_796_400_000;
+
+    #[test]
+    fn the_demo_has_a_goal_with_odds_and_a_record_with_sentences() {
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        e.seed_demo(NOW).unwrap();
+        // The goal, with its odds in tenths, its words and when it comes.
+        let g = e.goal(NOW).unwrap().expect("the demo's goal");
+        assert_eq!(g.odds, "odds", "{g:?}");
+        assert!(g.reach_tenths.is_some() && g.reach_word.is_some(), "{g:?}");
+        assert!(g.headline.contains(" in 10 · "), "{}", g.headline);
+        assert!(g.sentence.starts_with("You reach 160g by "), "{}", g.sentence);
+        assert!(g.eta_p50.is_some() && !g.need_text.is_empty());
+        assert_eq!(e.goal_log(NOW).unwrap().len(), 1, "the odds of the day kept");
+        // The record: the sentences of 30 batches and more, beside what is
+        // normal, no alarm; the profit against what was expected; two
+        // batches still on sale; no comparison on paper in the demo.
+        let t = e.track_record(NOW).unwrap();
+        assert_eq!((t.batches, t.batches_inside, t.batches_level.as_str(), t.batches_open), (32, 25, "sentences", 2), "{t:?}");
+        assert!(!t.narrow_alarm);
+        assert!(t.sentences[0].starts_with("Of your last 32 closed batches, 25 ended inside the range we gave ("), "{:?}", t.sentences);
+        assert!(t.sentences.iter().any(|s| s.starts_with("Profit: ")), "{:?}", t.sentences);
+        assert_eq!(t.open_text.as_deref(), Some("2 batches are still on sale: not counted."));
+        assert_eq!(t.today_line, "So far 25 of 32 batches inside the range. Open the record.");
+        assert!(t.paper.is_none());
+        // The ranges of the crafts say they were checked on those batches.
+        let m = e.active_market().unwrap();
+        let plan = e.production_plan(&m, None, None, true).unwrap();
+        let own = &plan.outcome.as_ref().expect("the plan's range").own;
+        assert_eq!(own.words(false), "checked: 25 of 32 inside the range");
     }
 }

@@ -444,6 +444,8 @@ function StrategyTab(p: { s: AppSettings }) {
   // The minutes "the usual" gives, once the addon has measured the sessions.
   const today = useLoad(() => engine.todayPlan(market(), nav.craftingCharacter), [nav.craftingCharacter, s.time_choice], { quiet: true });
   const limit = today.data?.time_limit ?? null;
+  // The hours the player lists at: measured, not chosen.
+  const hours = useLoad(() => engine.listHours(), [], { quiet: true });
   const times = [
     { value: "short", label: L("Ho poco tempo", "Little time") },
     { value: "usual", label: L("Il solito", "The usual") },
@@ -524,6 +526,7 @@ function StrategyTab(p: { s: AppSettings }) {
             onChange={(sessions_per_day) => save({ sessions_per_day })}
           />
         </SettingRow>
+        {hours.data && <SettingRow label={L("Ore in cui metti in vendita", "Hours you list at")} helper={<span class="set-wrap">{hours.data.text}</span>} />}
         <SettingRow label={L("Quota del volume", "Volume share")} helper={L("Il piano non vende più di questa quota al giorno.", "The plan never sells more than this share a day.")}>
           <SliderField label={L("Quota del volume", "Volume share")} value={s.market_share} min={0.02} max={0.5} format={(v) => Fmt.ratio(v)} onCommit={(market_share) => save({ market_share })} />
         </SettingRow>

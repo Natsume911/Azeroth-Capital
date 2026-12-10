@@ -9,10 +9,10 @@ import type { ComponentChildren } from "preact";
 import { Swords, TriangleExclamationPoint } from "lucide-preact";
 import { L } from "../i18n";
 import * as Fmt from "../format";
-import { market, store, useLoad, useStore } from "../store";
-import { engine, type GameEventInfo, type GoldGoalInfo, type GoldTodayInfo, type OutcomeInfo, type Plan, type PlanLineInfo, type StockAdviceInfo, type TodayPlanInfo, type TradingView } from "../generated/engine";
-import { Bar, Chip, Coins, Disclosure, EmptyLine, Money, MoneyField, OutcomeFigure, Panel, Spinner } from "../components/ui";
-import { useState } from "preact/hooks";
+import { act, market, store, useLoad, useStore } from "../store";
+import { engine, type GameEventInfo, type GoalLogInfo, type GoldGoalInfo, type GoldTodayInfo, type OutcomeInfo, type Plan, type PlanLineInfo, type StockAdviceInfo, type TodayPlanInfo, type TradingView } from "../generated/engine";
+import { Chip, Disclosure, EmptyLine, Money, MoneyField, OutcomeFigure, Panel, Spinner } from "../components/ui";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { GoldLink, SetupStep, chooseGameFolder, countdown, dayStart, installAddon, measured, refreshNow, stockDetail, stockLine, stockTag, howInGame, howInGameLabel, waitLine } from "./DashboardParts";
 
 export function TodayPage() {
@@ -458,18 +458,27 @@ function EventPanel(p: { e: GameEventInfo }) {
 
 // --------------------------------------------------------------- gold goal
 
-interface Goal {
-  goal: number;
-  deadline: number;
-}
+/** Where the first builds kept the goal, in the window's own storage. */
+const OLD_GOAL_KEY = "goldGoal";
 
-function loadGoal(): Goal | null {
+function oldGoal(): { goal: number; deadline: number } | null {
   try {
-    const g = JSON.parse(localStorage.getItem("goldGoal") || "null");
+    const g = JSON.parse(localStorage.getItem(OLD_GOAL_KEY) || "null");
     return g && g.goal > 0 && g.deadline > 0 ? g : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * Sets (or, with nulls, removes) the goal kept in the engine's settings.
+ * The app's own copy of the settings is saved with it: a later change in
+ * Settings would otherwise write the goal it held before back.
+ */
+async function saveGoal(goal: number | null, deadline: number | null): Promise<boolean> {
+  if (!(await act(() => engine.setGoal(goal, deadline)))) return false;
+  await store.saveSettings({ goal_gold: goal, goal_deadline: deadline });
+  return true;
 }
 
 /** A day with its Italian article: `il 10 dic`, `l'8 gen`, `l'11 gen`. */
@@ -478,133 +487,232 @@ function theDay(unix: number | null): string {
   return /^(8|11)\b/.test(text) ? `l'${text}` : `il ${text}`;
 }
 
-/** The pace's range a day, for the sentence's tooltip. */
-function paceRange(d: GoldGoalInfo): string | undefined {
-  if (d.pace_low == null || d.pace_high == null) return undefined;
-  const days = Math.round(d.pace_days);
+/** A date as the date field takes it (`2026-12-24`), in local time. */
+function dateField(unix: number): string {
+  const d = new Date(unix * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** The headline's colour by the word of the odds: none for the other states. */
+function reachColor(g: GoldGoalInfo): string | undefined {
+  if (g.odds !== "odds") return undefined;
+  switch (g.reach_word) {
+    case "almost_sure":
+    case "likely":
+      return "var(--profit)";
+    case "in_the_balance":
+      return "var(--caution)";
+    case "hard":
+    case "very_hard":
+      return "var(--loss)";
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * When the goal is reached: `Arrivo: tra il 19 dic e il 4 gen, più
+ * probabile il 4 gen`, `Arrivo: il 4 gen` when the three fall on the same
+ * day (none without a median).
+ */
+function arrival(g: GoldGoalInfo): string | null {
+  if (g.eta_p50 === null) return null;
+  const early = g.eta_p10 ?? g.eta_p50;
+  const late = g.eta_p90;
+  if (late !== null && Fmt.day(early) === Fmt.day(g.eta_p50) && Fmt.day(late) === Fmt.day(g.eta_p50)) {
+    return L(`Arrivo: ${theDay(g.eta_p50)}`, `Arrival: ${Fmt.day(g.eta_p50)}`);
+  }
   return L(
-    `Ritmo degli ultimi ${days} giorni: tra ${Fmt.coins(d.pace_low)} e ${Fmt.coins(d.pace_high)} al giorno.`,
-    `Pace of the last ${days} days: between ${Fmt.coins(d.pace_low)} and ${Fmt.coins(d.pace_high)} a day.`,
+    `Arrivo: tra ${theDay(early)} e ${late === null ? "più tardi" : theDay(late)}, più probabile ${theDay(g.eta_p50)}`,
+    `Arrival: between ${Fmt.day(early)} and ${late === null ? "later" : Fmt.day(late)}, most likely ${Fmt.day(g.eta_p50)}`,
+  );
+}
+
+/** The note that the plan's value has been falling: the odds may be optimistic. */
+function fallingNote(n: string): boolean {
+  return n.startsWith("Il valore del piano scende") || n.startsWith("The plan's value has been falling");
+}
+
+/**
+ * What the odds rest on, and what the app said of the goals of the last
+ * days: the last seven days' words, and once a goal's deadline has passed,
+ * what came of it.
+ */
+function goalHelp(log: GoalLogInfo[]) {
+  const last = [...log].sort((a, b) => a.day - b.day || a.deadline - b.deadline).slice(-7);
+  const lines: { text: string; outcome?: boolean }[] = [];
+  last.forEach((e, i) => {
+    lines.push({ text: e.text });
+    const next = last[i + 1];
+    const lastOfGoal = !next || next.goal !== e.goal || next.deadline !== e.deadline;
+    if (lastOfGoal && e.reached !== null && e.final_gold !== null) {
+      const gold = Fmt.gold(e.final_gold);
+      lines.push({
+        text: e.reached ? L(`Obiettivo raggiunto: ${gold} alla scadenza`, `Goal reached: ${gold} at the deadline`) : L(`Obiettivo mancato: ${gold} alla scadenza`, `Goal missed: ${gold} at the deadline`),
+        outcome: true,
+      });
+    }
+  });
+  return (
+    <>
+      <p>
+        {L(
+          "La probabilità viene da 2.000 percorsi simulati dei giorni che restano, sulle tue giornate delle ultime quattro settimane; le spese straordinarie restano fuori e sono dette a parte. Un acquisto grosso futuro non lo vede nessuno: per questo c'è il \"se\".",
+          "The chance comes from 2,000 simulated paths of the days left, on your days of the last four weeks; extraordinary spending is left out and said apart. A big purchase ahead nobody can see: hence the \"if\".",
+        )}
+      </p>
+      {lines.length > 0 && (
+        <div class="dx-goal-memory">
+          {lines.map((l, i) => (
+            <div key={i} class={l.outcome ? "dx-medium" : undefined}>
+              {l.text}
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The record's line for Today, its last words a link to the record. */
+function RecordLine(p: { line: string }) {
+  const open = L("Apri il registro.", "Open the record.");
+  const at = p.line.lastIndexOf(open);
+  if (at < 0) return <div class="caption dx-goal-record">{p.line}</div>;
+  return (
+    <div class="caption dx-goal-record">
+      {p.line.slice(0, at)}
+      <a onClick={() => store.go("accounting")}>{open}</a>
+    </div>
   );
 }
 
 /**
- * When the goal is reached at the account's pace: between two dates (the
- * pace's range over the days measured, one-off spending left out), or the
- * one date when there is no range.
+ * The gold goal kept in the engine's settings, with the chance of reaching
+ * it by its deadline from the account's own days, what it needs a day,
+ * what moves the odds most and when it comes; under it, the record's line.
+ * A goal the first builds kept in the window's storage moves to the engine
+ * once (never into the demo's database).
  */
-function paceSentence(d: GoldGoalInfo): string {
-  if (d.pace_per_day == null) return L("Il ritmo si misura dopo almeno un giorno di dati dell'addon.", "The pace is measured after at least a day of the addon's data.");
-  const days = Math.round(d.pace_days);
-  if (d.pace_per_day <= 0) return L(`Negli ultimi ${days} giorni il tuo oro non è cresciuto.`, `Your gold has not grown over the last ${days} days.`);
-  if (d.eta_early != null && d.eta_late != null && Fmt.day(d.eta_early) !== Fmt.day(d.eta_late)) {
-    return L(
-      `Al tuo ritmo ci arrivi tra ${theDay(d.eta_early)} e ${theDay(d.eta_late)}, se non fai spese straordinarie.`,
-      `At your pace you get there between ${Fmt.day(d.eta_early)} and ${Fmt.day(d.eta_late)}, if you make no one-off spending.`,
-    );
-  }
-  const onTrack = d.eta != null && d.eta <= d.deadline;
-  return L(
-    `Al ritmo degli ultimi ${days} giorni (${Fmt.coins(d.pace_per_day)} al giorno) ci arrivi ${theDay(d.eta)}: ${onTrack ? "in tempo" : "dopo la scadenza"}.`,
-    `At the last ${days} days' pace (${Fmt.coins(d.pace_per_day)} a day) you get there on ${Fmt.day(d.eta)}: ${onTrack ? "in time" : "after the deadline"}.`,
-  );
-}
-
-/** A gold goal by a date, against the pace the account's gold has had over
- *  the last week (measured, not a promise). */
 function GoalPanel() {
-  const [goal, setGoal] = useState<Goal | null>(loadGoal());
+  const { app } = useStore();
+  const quiet = { quiet: true };
+  const g = useLoad(() => engine.goal(), [app?.settings?.goal_gold, app?.settings?.goal_deadline], quiet);
+  const log = useLoad(() => engine.goalLog(), [g.data], quiet);
+  const record = useLoad(() => engine.trackRecord(), [], quiet);
   const [editing, setEditing] = useState(false);
-  const [amount, setAmount] = useState<number | null>(goal?.goal ?? null);
-  const [date, setDate] = useState<string>(goal ? new Date(goal.deadline * 1000).toISOString().slice(0, 10) : new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10));
-  const g = useLoad(() => (goal ? engine.goldGoal(goal.goal, goal.deadline) : Promise.resolve(null)), [goal?.goal, goal?.deadline], { quiet: true });
-  const save = () => {
+  const [amount, setAmount] = useState<number | null>(null);
+  const [date, setDate] = useState("");
+  const migrated = useRef(false);
+  const loaded = g.data !== undefined && !g.loading;
+  const goal = g.data ?? null;
+
+  // The goal of the first builds, moved to the engine once.
+  useEffect(() => {
+    if (migrated.current || !app || app.demo || !loaded) return;
+    migrated.current = true;
+    const local = oldGoal();
+    if (!local) return;
+    if (goal) {
+      localStorage.removeItem(OLD_GOAL_KEY);
+      return;
+    }
+    void saveGoal(local.goal, local.deadline).then((ok) => {
+      if (ok) localStorage.removeItem(OLD_GOAL_KEY);
+      else migrated.current = false;
+    });
+  }, [loaded, goal, app?.demo]);
+
+  // The goal kept in the settings, also when its odds could not be worked out.
+  const kept = goal ?? (app?.settings?.goal_gold != null && app.settings.goal_deadline != null ? { goal: app.settings.goal_gold, deadline: app.settings.goal_deadline } : null);
+  const edit = () => {
+    setAmount(kept?.goal ?? null);
+    setDate(dateField(kept?.deadline ?? Date.now() / 1000 + 14 * 86_400));
+    setEditing(true);
+  };
+  const save = async () => {
+    // The end of the chosen day, local time.
     const deadline = Math.floor(new Date(`${date}T23:59:00`).getTime() / 1000);
     if (!amount || amount <= 0 || !(deadline > Date.now() / 1000)) return;
-    const next = { goal: amount, deadline };
-    localStorage.setItem("goldGoal", JSON.stringify(next));
-    setGoal(next);
-    setEditing(false);
+    if (await saveGoal(amount, deadline)) setEditing(false);
   };
-  const clear = () => {
-    localStorage.removeItem("goldGoal");
-    setGoal(null);
-    setEditing(false);
+  const clear = async () => {
+    if (await saveGoal(null, null)) {
+      if (!app?.demo) localStorage.removeItem(OLD_GOAL_KEY);
+      setEditing(false);
+    }
   };
-  const help = L(
-    "L'app confronta l'oro di tutti i tuoi personaggi con il ritmo che hai tenuto davvero nell'ultima settimana, e ti dice quanto serve al giorno.",
-    "The app sets the gold of all your characters against the pace you actually kept over the last week, and tells you what it takes a day.",
-  );
-  if (!goal && !editing) {
-    return (
-      <Panel title={L("Il tuo obiettivo", "Your goal")} help={help}>
-        <EmptyLine text={L("Nessun obiettivo", "No goal")} action={{ title: L("Imposta", "Set"), run: () => setEditing(true) }} />
-      </Panel>
+
+  let body;
+  if (editing) {
+    body = (
+      <div class="row wrap">
+        <span>{L("Voglio arrivare a", "I want to reach")}</span>
+        <MoneyField value={amount} onChange={setAmount} placeholder="1000g" width={130} label={L("Obiettivo", "Goal")} />
+        <span>{L("entro il", "by")}</span>
+        <input type="date" value={date} aria-label={L("Scadenza", "Deadline")} onInput={(e) => setDate((e.target as HTMLInputElement).value)} />
+        <button class="btn primary" disabled={!amount} onClick={() => void save()}>
+          {L("Imposta", "Set")}
+        </button>
+        <button class="btn" onClick={() => setEditing(false)}>
+          {L("Annulla", "Cancel")}
+        </button>
+        {kept && (
+          <button class="btn danger-text" onClick={() => void clear()}>
+            {L("Togli l'obiettivo", "Remove the goal")}
+          </button>
+        )}
+      </div>
     );
-  }
-  if (!goal || editing) {
-    return (
-      <Panel title={L("Il tuo obiettivo", "Your goal")} help={help}>
-        <div class="row wrap">
-          <span>{L("Voglio arrivare a", "I want to reach")}</span>
-          <MoneyField value={amount} onChange={setAmount} placeholder="1000g" width={130} />
-          <span>{L("entro il", "by")}</span>
-          <input type="date" value={date} onInput={(e) => setDate((e.target as HTMLInputElement).value)} />
-          <button class="btn primary" disabled={!amount} onClick={save}>
-            {L("Imposta", "Set")}
-          </button>
-          <button class="btn" onClick={() => setEditing(false)}>
-            {L("Annulla", "Cancel")}
-          </button>
-          {goal && (
-            <button class="btn danger-text" onClick={clear}>
-              {L("Togli l'obiettivo", "Remove the goal")}
-            </button>
-          )}
+  } else if (goal) {
+    const when = arrival(goal);
+    body = (
+      <div class="dx-goal-body">
+        <div class="dx-goal-head selectable" style={{ color: reachColor(goal) }}>
+          {goal.headline}
         </div>
-      </Panel>
+        {goal.sentence && <div class="dx-callout">{goal.sentence}</div>}
+        {goal.need_text && <div class="caption">{goal.need_text}</div>}
+        {goal.lever_text && <div class="dx-callout">{goal.lever_text}</div>}
+        {when && <div class="dx-callout">{when}</div>}
+        {goal.notes.length > 0 && (
+          <div class="dx-goal-notes">
+            {goal.notes.map((n, i) => (
+              <div key={i} class="dx-caption2" style={fallingNote(n) ? { color: "var(--caution)" } : undefined}>
+                {n}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     );
+  } else if (g.error && kept) {
+    body = <EmptyLine text={L("L'obiettivo non si può calcolare adesso.", "The goal cannot be worked out right now.")} action={{ title: L("Cambia", "Change"), run: edit }} />;
+  } else if (loaded || g.error) {
+    body = <EmptyLine text={L("Nessun obiettivo", "No goal")} action={{ title: L("Imposta", "Set"), run: edit }} />;
+  } else {
+    body = <Spinner />;
   }
-  const d = g.data;
-  const share = d && d.goal > 0 ? Math.min(1, d.current / d.goal) : 0;
   return (
     <Panel
       class="dx-goal"
       title={L("Il tuo obiettivo", "Your goal")}
-      help={help}
+      help={goalHelp(log.data ?? [])}
+      helpLabel={L("Su cosa poggia", "What it rests on")}
       trailing={
-        <button class="btn link" onClick={() => setEditing(true)}>
-          {L("Cambia", "Change")}
-        </button>
+        goal && !editing ? (
+          <div class="dx-goal-trail">
+            <span class="caption">{L(`${Fmt.gold(goal.goal)} entro ${theDay(goal.deadline)}`, `${Fmt.gold(goal.goal)} by ${Fmt.day(goal.deadline)}`)}</span>
+            <button class="btn link" onClick={edit}>
+              {L("Cambia", "Change")}
+            </button>
+          </div>
+        ) : undefined
       }
     >
-      {d ? (
-        <>
-          <div class="row" style={{ alignItems: "baseline" }}>
-            <span class="dx-big gold">
-              <Coins copper={d.current} />
-            </span>
-            <span class="muted">
-              {L(`di ${Fmt.coins(d.goal)} entro ${theDay(d.deadline)}`, `of ${Fmt.coins(d.goal)} by ${Fmt.day(d.deadline)}`)}
-            </span>
-          </div>
-          <Bar value={share} color={d.remaining === 0 ? "var(--profit)" : "var(--gold)"} />
-          <div class="caption" style={{ color: "var(--text)" }} title={paceRange(d)}>
-            {d.remaining === 0
-              ? L("Obiettivo raggiunto.", "Goal reached.")
-              : [
-                  L(`Mancano ${Fmt.coins(d.remaining)} in ${Math.ceil(d.days_left)} giorni`, `${Fmt.coins(d.remaining)} to go in ${Math.ceil(d.days_left)} days`),
-                  d.needed_per_day != null ? L(`: ${Fmt.coins(d.needed_per_day)} al giorno.`, `: ${Fmt.coins(d.needed_per_day)} a day.`) : ".",
-                ].join("")}
-            {d.remaining > 0 && " " + paceSentence(d)}
-          </div>
-          {d.remaining > 0 && d.one_off_spending > 0 && (
-            <div class="caption">{L(`Spese straordinarie escluse: ${Fmt.coins(d.one_off_spending)}`, `One-off spending left out: ${Fmt.coins(d.one_off_spending)}`)}</div>
-          )}
-        </>
-      ) : (
-        <Spinner />
-      )}
+      {body}
+      {record.data?.today_line && <RecordLine line={record.data.today_line} />}
     </Panel>
   );
 }

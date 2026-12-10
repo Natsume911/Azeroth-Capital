@@ -475,109 +475,231 @@ enum GameHowTo {
     }
 }
 
-/// A gold goal by a date, against the pace the account's gold has had over
-/// the last week (measured, not a promise).
+/// The gold goal, kept in the engine's settings, as odds: the chance of
+/// reaching it by the deadline in tenths with its word, what it takes a
+/// day beside what was made so far and what today's plan is worth, what
+/// moves the odds most, when it is reached. Under the panel, one line of
+/// the record with its link. Behind the "?", what the odds rest on and
+/// what the app said of the goals of the last days.
 struct GoalPanel: View {
     @EnvironmentObject var model: AppModel
-    @AppStorage("goldGoal") private var goalCopper: Int = 0
-    @AppStorage("goldGoalDeadline") private var goalDeadline: Int = 0
     @State private var editing = false
     @State private var amount: Int64?
     @State private var date = Date().addingTimeInterval(14 * 86_400)
+    /// The goal with its odds (`goal`), once loaded.
     @State private var info: GoldGoalInfo?
+    @State private var loaded = false
+    /// What the app said of the goals, day by day (`goal_log`).
+    @State private var log: [GoalLogInfo] = []
+    /// The record, for its one line under the panel (`track_record`).
+    @State private var record: TrackRecordInfo?
 
+    /// The goal the engine keeps, as the app's settings hold it.
+    private var goalCopper: Int64 { model.settings?.goalGold ?? 0 }
+    private var goalDeadline: Int64 { model.settings?.goalDeadline ?? 0 }
     private var hasGoal: Bool { goalCopper > 0 && goalDeadline > 0 }
 
     var body: some View {
-        Panel(title: L("Il tuo obiettivo", "Your goal"),
-              help: L("L'app confronta l'oro di tutti i tuoi personaggi con il ritmo che hai tenuto davvero nell'ultima settimana, e ti dice quanto serve al giorno.",
-                      "The app sets the gold of all your characters against the pace you actually kept over the last week, and tells you what it takes a day."),
-              trailing: hasGoal && !editing ? AnyView(Button(L("Cambia", "Change")) { editing = true }.buttonStyle(GoldLink())) : nil) {
-            if editing {
-                HStack {
-                    Text(L("Voglio arrivare a", "I want to reach"))
-                    MoneyField(title: "1000g", copper: $amount)
-                    Text(L("entro il", "by"))
-                    DatePicker("", selection: $date, in: Date()..., displayedComponents: .date).labelsHidden().fixedSize()
-                    Button(L("Imposta", "Set")) {
-                        guard let a = amount, a > 0 else { return }
-                        goalCopper = Int(a)
-                        goalDeadline = Int(Calendar.current.date(bySettingHour: 23, minute: 59, second: 0, of: date)?.timeIntervalSince1970 ?? date.timeIntervalSince1970)
-                        editing = false
+        VStack(alignment: .leading, spacing: 6) {
+            Panel(title: L("Il tuo obiettivo", "Your goal"), help: helpText, helpLabel: L("Su cosa poggia", "What it rests on"),
+                  trailing: hasGoal && !editing ? AnyView(Button(L("Cambia", "Change")) { startEditing() }.buttonStyle(GoldLink())) : nil) {
+                if editing {
+                    form
+                } else if !hasGoal {
+                    // No goal: one line, and the link that opens the form.
+                    HStack(spacing: 8) {
+                        Text(L("Nessun obiettivo", "No goal")).font(.callout).foregroundStyle(.secondary)
+                        Button(L("Imposta", "Set")) { startEditing() }.buttonStyle(GoldLink()).font(.callout)
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled((amount ?? 0) <= 0)
-                    Button(L("Annulla", "Cancel")) { editing = false }
-                    Spacer(minLength: 0)
-                    if hasGoal {
-                        Button(L("Togli l'obiettivo", "Remove the goal")) {
-                            goalCopper = 0
-                            goalDeadline = 0
-                            editing = false
-                        }
-                        .buttonStyle(DangerTextButtonStyle())
-                    }
+                } else if let d = info {
+                    odds(d)
+                } else if loaded {
+                    EmptyLine(text: L("L'obiettivo non si può calcolare adesso.", "The goal cannot be worked out right now."))
+                } else {
+                    ProgressView().controlSize(.small)
                 }
-            } else if !hasGoal {
-                // No goal: one line, and the link that opens the form.
-                HStack(spacing: 8) {
-                    Text(L("Nessun obiettivo", "No goal")).font(.callout).foregroundStyle(.secondary)
-                    Button(L("Imposta", "Set")) { editing = true }.buttonStyle(GoldLink()).font(.callout)
-                    Spacer(minLength: 0)
-                }
-            } else if let d = info {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(coins: d.current).font(.title2.weight(.semibold).monospacedDigit()).foregroundStyle(Color.gold)
-                        Text(L("di \(Fmt.coins(d.goal)) entro \(Fmt.theDay(d.deadline))", "of \(Fmt.coins(d.goal)) by \(Fmt.day(d.deadline))")).foregroundStyle(.secondary)
-                    }
-                    ProgressView(value: d.goal > 0 ? min(1, Double(d.current) / Double(d.goal)) : 0).tint(d.remaining == 0 ? Color.profit : Color.gold)
-                    Text(summary(d)).font(.caption).help(paceRange(d) ?? "")
-                    if d.remaining > 0, d.oneOffSpending > 0 {
-                        Text(L("Spese straordinarie escluse: \(Fmt.coins(d.oneOffSpending))", "One-off spending left out: \(Fmt.coins(d.oneOffSpending))"))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            } else {
-                ProgressView().controlSize(.small)
             }
+            recordLine
         }
-        .task(id: "\(model.revision)|\(goalCopper)|\(goalDeadline)") {
-            guard hasGoal else { info = nil; return }
-            let goal = Int64(goalCopper), deadline = Int64(goalDeadline)
-            info = await model.quietCall { try $0.goldGoal(goal: goal, deadline: deadline) }
-        }
+        .task(id: "\(model.revision)|\(model.market.house)|\(goalCopper)|\(goalDeadline)") { await load() }
+        .task(id: model.revision) { record = await model.quietCall { try $0.trackRecord() } }
     }
 
-    private func summary(_ d: GoldGoalInfo) -> String {
-        if d.remaining == 0 { return L("Obiettivo raggiunto.", "Goal reached.") }
-        var s = L("Mancano \(Fmt.coins(d.remaining)) in \(Int(d.daysLeft.rounded(.up))) giorni", "\(Fmt.coins(d.remaining)) to go in \(Int(d.daysLeft.rounded(.up))) days")
-        s += d.neededPerDay.map { L(": \(Fmt.coins($0)) al giorno.", ": \(Fmt.coins($0)) a day.") } ?? "."
-        let days = Int(d.paceDays.rounded())
-        if let pace = d.pacePerDay {
-            if pace <= 0 {
-                s += " " + L("Negli ultimi \(days) giorni il tuo oro non è cresciuto.", "Your gold has not grown over the last \(days) days.")
-            } else if let early = d.etaEarly, let late = d.etaLate, Fmt.day(early) != Fmt.day(late) {
-                // The range the pace has had over the days measured; one-off
-                // spending (a mount, a recipe) left out of it.
-                s += " " + L("Al tuo ritmo ci arrivi tra \(Fmt.theDay(early)) e \(Fmt.theDay(late)), se non fai spese straordinarie.",
-                             "At your pace you get there between \(Fmt.day(early)) and \(Fmt.day(late)), if you make no one-off spending.")
-            } else if let eta = d.eta {
-                let inTime = eta <= d.deadline
-                s += " " + L("Al ritmo degli ultimi \(days) giorni (\(Fmt.coins(pace)) al giorno) ci arrivi \(Fmt.theDay(eta)): \(inTime ? "in tempo" : "dopo la scadenza").",
-                             "At the last \(days) days' pace (\(Fmt.coins(pace)) a day) you get there on \(Fmt.day(eta)): \(inTime ? "in time" : "after the deadline").")
+    /// The goal with its odds (it also keeps today's odds for the goal's
+    /// memory), then the memory.
+    private func load() async {
+        if hasGoal {
+            // Another goal: its odds, not the last one's, once they are in.
+            if info?.goal != goalCopper || info?.deadline != goalDeadline {
+                info = nil
+                loaded = false
             }
+            info = await model.quietCall { try $0.goal() } ?? nil
         } else {
-            s += " " + L("Il ritmo si misura dopo almeno un giorno di dati dell'addon.", "The pace is measured after at least a day of the addon's data.")
+            info = nil
         }
-        return s
+        loaded = true
+        log = await model.quietCall { try $0.goalLog() } ?? []
     }
 
-    /// The pace's range over the days measured, as the summary's tooltip.
-    private func paceRange(_ d: GoldGoalInfo) -> String? {
-        guard let low = d.paceLow, let high = d.paceHigh else { return nil }
-        let days = Int(d.paceDays.rounded())
-        return L("Ritmo degli ultimi \(days) giorni: tra \(Fmt.coins(low)) e \(Fmt.coins(high)) al giorno.",
-                 "Pace of the last \(days) days: between \(Fmt.coins(low)) and \(Fmt.coins(high)) a day.")
+    // ---------------------------------------------------------------- form
+
+    /// The form: an amount (committed with Return) and a day.
+    private func startEditing() {
+        editing = true
+    }
+
+    private var form: some View {
+        HStack {
+            Text(L("Voglio arrivare a", "I want to reach"))
+            MoneyField(title: "1000g", copper: $amount)
+            Text(L("entro il", "by"))
+            DatePicker("", selection: $date, in: Date()..., displayedComponents: .date).labelsHidden().fixedSize()
+            Button(L("Imposta", "Set")) {
+                guard let a = amount, a > 0 else { return }
+                // The end of the chosen day, local time.
+                let end = Calendar.current.date(bySettingHour: 23, minute: 59, second: 0, of: date) ?? date
+                let deadline = Int64(end.timeIntervalSince1970)
+                Task {
+                    if await model.setGoal(a, deadline: deadline) { editing = false }
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled((amount ?? 0) <= 0)
+            Button(L("Annulla", "Cancel")) { editing = false }
+            Spacer(minLength: 0)
+            if hasGoal {
+                Button(L("Togli l'obiettivo", "Remove the goal")) {
+                    Task {
+                        if await model.setGoal(nil, deadline: nil) { editing = false }
+                    }
+                }
+                .buttonStyle(DangerTextButtonStyle())
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- odds
+
+    /// In this order: the head line (tinted by its word), the sentence,
+    /// what it takes a day, the lever, the arrival, the notes.
+    private func odds(_ d: GoldGoalInfo) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !d.headline.isEmpty {
+                Text(d.headline).font(.title2.weight(.semibold)).foregroundStyle(Self.headlineColor(d.reachWord))
+                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+            if !d.sentence.isEmpty {
+                Text(d.sentence).font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
+            if !d.needText.isEmpty {
+                Text(d.needText).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if let lever = d.leverText, !lever.isEmpty {
+                Text(lever).font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
+            if let arrival = Self.arrival(d) {
+                Text(arrival).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if !d.notes.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(d.notes.enumerated()), id: \.offset) { _, note in
+                        Text(note).font(.caption).foregroundStyle(Self.falling(note) ? Color.caution : Color.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The head line's colour by its word: likely and almost sure as a
+    /// gain, in the balance amber, hard as a loss; none for the other
+    /// states (not measurable yet, deadline passed).
+    static func headlineColor(_ word: String?) -> Color {
+        switch word ?? "" {
+        case "almost_sure", "likely": return .profit
+        case "in_the_balance": return .caution
+        case "hard", "very_hard": return .loss
+        default: return .primary
+        }
+    }
+
+    /// The note that says the plan's value has been falling: amber.
+    static func falling(_ note: String) -> Bool {
+        note.hasPrefix("Il valore del piano scende") || note.hasPrefix("The plan's value has been falling")
+    }
+
+    /// `Arrivo: tra il 19 dic e il 4 gen, più probabile il 4 gen` (`Arrival:
+    /// between Dec 19 and Jan 4, most likely Jan 4`); `più tardi` (`later`)
+    /// past the days followed. Nil without a likely date.
+    static func arrival(_ d: GoldGoalInfo) -> String? {
+        guard let likely = d.etaP50 else { return nil }
+        let early = d.etaP10 ?? likely
+        if let late = d.etaP90, Fmt.day(early) == Fmt.day(late) {
+            return L("Arrivo: \(Fmt.theDay(likely))", "Arrival: \(Fmt.day(likely))")
+        }
+        let lateIt = d.etaP90.map { Fmt.theDay($0) } ?? "più tardi"
+        let lateEn = d.etaP90.map { Fmt.day($0) } ?? "later"
+        return L("Arrivo: tra \(Fmt.theDay(early)) e \(lateIt), più probabile \(Fmt.theDay(likely))",
+                 "Arrival: between \(Fmt.day(early)) and \(lateEn), most likely \(Fmt.day(likely))")
+    }
+
+    // -------------------------------------------------------------- record
+
+    /// The record in one line under the panel, its last words a link to it
+    /// (Accounting).
+    @ViewBuilder
+    private var recordLine: some View {
+        if let line = record?.todayLine, !line.isEmpty {
+            let link = L("Apri il registro.", "Open the record.")
+            if line.hasSuffix(link) {
+                let head = String(line.dropLast(link.count)).trimmingCharacters(in: .whitespaces)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(head).foregroundStyle(.secondary)
+                    Button(link) { model.go(to: .accounting) }.buttonStyle(GoldLink())
+                }
+                .font(.caption)
+                .padding(.horizontal, 4)
+            } else {
+                Text(line).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 4)
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- help
+
+    /// What the odds rest on, then what the app said of the goals of the
+    /// last days and what came of each at its deadline.
+    private var helpText: String {
+        var parts = [
+            L("La probabilità viene da 2.000 percorsi simulati dei giorni che restano, sulle tue giornate delle ultime quattro settimane; le spese straordinarie restano fuori e sono dette a parte. Un acquisto grosso futuro non lo vede nessuno: per questo c'è il \u{201C}se\u{201D}.",
+              "The chance comes from 2,000 simulated paths of the days left, on your days of the last four weeks; extraordinary spending is left out and said apart. A big purchase ahead nobody can see: hence the \u{201C}if\u{201D}."),
+        ]
+        let memory = Self.memory(log)
+        if !memory.isEmpty { parts.append(memory.joined(separator: "\n")) }
+        return parts.joined(separator: "\n\n")
+    }
+
+    /// The last seven days the odds were said, and, after the last of a
+    /// goal whose deadline has passed, what came of it.
+    static func memory(_ log: [GoalLogInfo]) -> [String] {
+        let recent = Array(log.suffix(7))
+        var lines: [String] = []
+        for (i, e) in recent.enumerated() {
+            lines.append(e.text)
+            let next: GoalLogInfo? = i + 1 < recent.count ? recent[i + 1] : nil
+            let lastOfGoal = next.map { $0.goal != e.goal || $0.deadline != e.deadline } ?? true
+            guard lastOfGoal, let reached = e.reached else { continue }
+            if let gold = e.finalGold {
+                let g = Fmt.int(Fmt.wholeGold(gold))
+                lines.append(reached
+                    ? L("Obiettivo raggiunto: \(g) g alla scadenza", "Goal reached: \(g)g at the deadline")
+                    : L("Obiettivo mancato: \(g) g alla scadenza", "Goal missed: \(g)g at the deadline"))
+            } else {
+                lines.append(reached ? L("Obiettivo raggiunto", "Goal reached") : L("Obiettivo mancato", "Goal missed"))
+            }
+        }
+        return lines
     }
 }

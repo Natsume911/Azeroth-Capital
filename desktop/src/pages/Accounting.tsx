@@ -9,7 +9,7 @@ import { L } from "../i18n";
 import * as Fmt from "../format";
 import { call } from "../bridge";
 import { act, useLoad } from "../store";
-import { engine, type CraftResultInfo, type DurationRecordInfo, type LedgerLine } from "../generated/engine";
+import { engine, type CraftResultInfo, type DurationRecordInfo, type LedgerLine, type TrackRecordInfo } from "../generated/engine";
 import { Chip, Coins, Confirm, Dialog, HelpTip, MetricTile, Money, MoneyField, Panel, Select, Table, TileGrid, byNum, byText, type Column } from "../components/ui";
 import "./Accounting.css";
 
@@ -203,12 +203,7 @@ export function AccountingPage() {
   );
 }
 
-// ------------------------------------------------- your own auctions
-
-/** Closed cases from which the share of the advised price is said. */
-const PRICE_FROM = 30;
-/** Closed lots from which the score of the chances of selling is given (behind "?"). */
-const BRIER_FROM = 50;
+// ------------------------------------------------------------ the record
 
 /** A count and its word, singular or plural: `1 venduta`, `7 vendute`. */
 function counted(n: number, one: string, many: string): ComponentChildren {
@@ -250,85 +245,183 @@ function LengthLine(p: { d: DurationRecordInfo }) {
   );
 }
 
+/** The alarm that the ranges are (or were) too narrow: said in amber. */
+function alarm(s: string): boolean {
+  return s.startsWith("Le nostre fasce") || s.startsWith("Our ranges");
+}
+
+/** A chance (0 to 1) in tenths, as every page says chances: `8 su 10`. */
+function tenths(v: number): string {
+  const n = Math.round(v * 10);
+  return L(`${n} su 10`, `${n} in 10`);
+}
+
+/** The numbers behind the record's sentences: the panel's "?". */
+function recordHelp(t: TrackRecordInfo): ComponentChildren {
+  const out: ComponentChildren[] = [
+    <p key="what">
+      {L(
+        "L'addon registra ogni asta che metti e come finisce: dalla lista delle tue aste, dalla posta e dai messaggi del gioco; un lotto di craft è seguito dal consiglio alle sue aste. Gli ultimi 30 giorni, tutti i personaggi.",
+        "The addon records every auction you post and how it ends: from your auctions list, the mail and the game's messages; a batch of crafts is followed from the advice to its auctions. The last 30 days, every character.",
+      )}
+    </p>,
+    <p key="rules">
+      {L(
+        "Con meno di 10 risultati l'app dice solo quanti sono; da 10 i conti; da 30 mette ciò che ti ha detto accanto a ciò che è successo, con quanto è normale per quel numero di casi.",
+        "With fewer than 10 results the app only says how many; from 10, the counts; from 30 it sets what it told you beside what happened, with what is normal for that many cases.",
+      )}
+    </p>,
+  ];
+  if (t.batches > 0) {
+    out.push(
+      <p key="batches">
+        {L(
+          `Lotti chiusi con una fascia: ${Fmt.int(t.batches)} (${Fmt.int(t.batches_inside)} dentro, ${Fmt.int(t.batches_below)} sotto, ${Fmt.int(t.batches_above)} sopra; tra ${Fmt.int(t.batches_normal_low)} e ${Fmt.int(t.batches_normal_high)} è normale).`,
+          `Closed batches with a range: ${Fmt.int(t.batches)} (${Fmt.int(t.batches_inside)} inside, ${Fmt.int(t.batches_below)} below, ${Fmt.int(t.batches_above)} above; ${Fmt.int(t.batches_normal_low)} to ${Fmt.int(t.batches_normal_high)} is normal).`,
+        )}
+      </p>,
+    );
+  }
+  if (t.profit_ratio !== null && t.profit_low !== null && t.profit_high !== null) {
+    out.push(
+      <p key="profit">
+        {L(
+          `Profitto realizzato: ${Fmt.ratio(t.profit_ratio)} dell'atteso (al 90 % tra ${Fmt.ratio(t.profit_low)} e ${Fmt.ratio(t.profit_high)}), su ${Fmt.int(t.profit_cases)} lotti.`,
+          `Profit realised: ${Fmt.ratio(t.profit_ratio)} of expected (90% between ${Fmt.ratio(t.profit_low)} and ${Fmt.ratio(t.profit_high)}), over ${Fmt.int(t.profit_cases)} batches.`,
+        )}
+      </p>,
+    );
+  }
+  if (t.sell_brier !== null) {
+    const parts =
+      t.sell_reliability !== null && t.sell_resolution !== null && t.sell_uncertainty !== null
+        ? L(
+            ` Affidabilità ${Fmt.number(t.sell_reliability, 3)} (più bassa è meglio), risoluzione ${Fmt.number(t.sell_resolution, 3)} (più alta è meglio), incertezza ${Fmt.number(t.sell_uncertainty, 3)}.`,
+            ` Reliability ${Fmt.number(t.sell_reliability, 3)} (lower is better), resolution ${Fmt.number(t.sell_resolution, 3)} (higher is better), uncertainty ${Fmt.number(t.sell_uncertainty, 3)}.`,
+          )
+        : "";
+    out.push(
+      <p key="brier">
+        {L(
+          `Errore delle probabilità di vendita (punteggio di Brier): ${Fmt.number(t.sell_brier, 2)} su ${Fmt.int(t.sell_cases)} lotti; 0 è perfetto, 0,25 è tirare a sorte.`,
+          `Error of the chances of selling (Brier score): ${Fmt.number(t.sell_brier, 2)} over ${Fmt.int(t.sell_cases)} batches; 0 is perfect, 0.25 is a coin toss.`,
+        ) + parts}
+      </p>,
+    );
+  }
+  if (t.sell_table.length > 0) {
+    out.push(
+      <table key="table" class="ac-reliability">
+        <thead>
+          <tr>
+            <th>{L("Detto", "Said")}</th>
+            <th>{L("Avverato", "Came true")}</th>
+            <th>{L("Casi", "Cases")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {t.sell_table.map((r, i) => (
+            <tr key={i}>
+              <td>{r.cases > 0 ? tenths(r.said) : "—"}</td>
+              <td>{r.cases > 0 ? tenths(r.came) : "—"}</td>
+              <td>{Fmt.int(r.cases)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>,
+    );
+  }
+  return out;
+}
+
+/** A reading of the paper comparison, in words. */
+function reading(r: string): string {
+  switch (r) {
+    case "market":
+      return L("Al valore di mercato del giorno dopo, ogni unità venduta", "At the next day's market value, every unit sold");
+    case "asked":
+      return L("Al prezzo chiesto, ogni unità venduta", "At the asked price, every unit sold");
+    default:
+      return L("Al prezzo chiesto, non più di un giorno di vendite", "At the asked price, no more than a day's sales");
+  }
+}
+
+/** One block of the record: its title (with "?"), then its lines. */
+function RecordBlock(p: { title: string; help?: ComponentChildren; children: ComponentChildren }) {
+  return (
+    <div class="ac-record-block">
+      <div class="ac-record-title">
+        <span>{p.title}</span>
+        {p.help && <HelpTip>{p.help}</HelpTip>}
+      </div>
+      {p.children}
+    </div>
+  );
+}
+
 /**
- * The player's own auctions of the last 30 days, as the addon recorded
- * them: under 10 ended, only how many; from 10, the counts by length; from
- * 30, what the app said beside what happened, and what is normal for that
- * many.
+ * The record of the player's own results of the last 30 days, in four
+ * blocks: what the app may say of them (the engine's sentences, by the
+ * rules of how much a count allows) with the tuning on them; the
+ * auctions by length; the app's plan against a naive one on paper; the
+ * batches still on sale.
  */
 function TrackRecord() {
   const record = useLoad(() => engine.trackRecord(), [], { quiet: true });
   const t = record.data;
   if (!t) return null;
-  const sentences = t.level === "sentences";
-  const help: string[] = [
-    L(
-      "L'addon registra ogni asta che metti e come finisce: dalla lista delle tue aste, dalla posta e dai messaggi del gioco. Gli ultimi 30 giorni, tutti i personaggi.",
-      "The addon records every auction you post and how it ends: from your auctions list, the mail and the game's messages. The last 30 days, every character.",
-    ),
-    L(
-      "Con meno di 10 aste chiuse l'app dice solo quante sono; da 10 i conti per durata; da 30 mette ciò che ti ha detto accanto a ciò che è successo, con quanto è normale per quel numero di casi.",
-      "With fewer than 10 auctions ended the app only says how many; from 10, the counts by length; from 30 it sets what it told you beside what happened, with what is normal for that many cases.",
-    ),
-  ];
-  if (sentences && t.said_within_day > 0) {
-    help.push(
-      L(
-        "«Normale»: se la frase fosse giusta 8 volte su 10, il conto cadrebbe in questo intervallo 9 volte su 10.",
-        "“Normal”: if the words were right 8 times in 10, the count would fall in this range 9 times in 10.",
-      ),
-    );
-  }
-  if (t.sell_brier !== null && t.sell_cases >= BRIER_FROM) {
-    help.push(
-      L(
-        `Errore delle probabilità di vendita (punteggio di Brier): ${Fmt.number(t.sell_brier, 2)} su ${Fmt.int(t.sell_cases)} lotti; 0 è perfetto, 0,25 è tirare a sorte.`,
-        `Error of the chances of selling (Brier score): ${Fmt.number(t.sell_brier, 2)} over ${Fmt.int(t.sell_cases)} batches; 0 is perfect, 0.25 is a coin toss.`,
-      ),
-    );
-  }
-  const lengths = t.by_duration.filter((d) => d.posted > 0);
+  const sentences = t.sentences.filter((s) => s);
+  const lengths = t.level === "few" ? [] : t.by_duration.filter((d) => d.posted > 0);
+  const paper = t.paper && t.paper.text ? t.paper : null;
   return (
-    <Panel title={L("Le tue aste", "Your auctions")} help={help} trailing={<span class="caption">{L("ultimi 30 giorni", "last 30 days")}</span>}>
-      {t.level === "few" ? (
-        <div class="col" style={{ gap: "2px" }}>
-          <div class="ac-record-main">{L(`Ancora pochi risultati: ${Fmt.int(t.closed)}`, `Still few results: ${Fmt.int(t.closed)}`)}</div>
-          <div class="caption">{L("I primi risultati arrivano dopo le prime aste chiuse.", "The first results come after your first auctions end.")}</div>
+    <Panel title={L("Il registro", "The record")} help={recordHelp(t)} helpLabel={L("I numeri dietro", "The numbers behind")} trailing={<span class="caption">{L("ultimi 30 giorni", "last 30 days")}</span>}>
+      <div class="ac-record">
+        <div class="ac-record-block">
+          <ul class="ac-sentences">
+            {sentences.map((s, i) => (
+              <li key={i} class={alarm(s) ? "ac-alarm" : undefined}>
+                {s}
+              </li>
+            ))}
+          </ul>
+          {t.closed === 0 && t.batches === 0 && <div class="caption">{L("I primi risultati arrivano dopo le prime aste chiuse.", "The first results come after your first auctions end.")}</div>}
+          {t.tuning.length > 0 && (
+            <div class="ac-tuning">
+              <div class="ac-tuning-title">{L("Taratura sui tuoi risultati", "Tuning on your results")}</div>
+              {t.tuning.map((l) => (
+                <div key={l.param} class="caption">
+                  {l.text}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-      ) : (
-        <div class="col" style={{ gap: "8px" }}>
-          {sentences && t.said_within_day > 0 && (
-            <div class="ac-record-main">
-              {L(
-                `Quando ti abbiamo detto “vende in giornata” è successo ${Fmt.int(t.came_true)} volte su ${Fmt.int(t.said_within_day)} (tra ${Fmt.int(t.normal_low)} e ${Fmt.int(t.normal_high)} è normale).`,
-                `When we said “sells within the day” it did ${Fmt.int(t.came_true)} times out of ${Fmt.int(t.said_within_day)} (${Fmt.int(t.normal_low)} to ${Fmt.int(t.normal_high)} is normal).`,
-              )}
-            </div>
-          )}
-          {sentences && t.price_realised !== null && t.price_cases >= PRICE_FROM && (
-            <div class="ac-record-main">
-              {L(
-                `Hai incassato in mediana il ${Fmt.ratio(t.price_realised)} del prezzo che avevamo previsto.`,
-                `You were paid, at the median, ${Fmt.ratio(t.price_realised)} of the price we expected.`,
-              )}
-            </div>
-          )}
-          {lengths.length > 0 && (
+        {lengths.length > 0 && (
+          <RecordBlock title={L("Per durata", "By length")}>
             <div class="ac-lengths">
               {lengths.map((d) => (
                 <LengthLine key={d.hours} d={d} />
               ))}
             </div>
-          )}
-          {t.advice_open > 0 && (
-            <div class="caption">
-              {t.advice_open === 1
-                ? L("1 lotto è ancora in vendita: non è contato.", "1 batch is still on sale: not counted.")
-                : L(`${Fmt.int(t.advice_open)} lotti sono ancora in vendita: non sono contati.`, `${Fmt.int(t.advice_open)} batches are still on sale: not counted.`)}
-            </div>
-          )}
-        </div>
-      )}
+          </RecordBlock>
+        )}
+        {paper && (
+          <RecordBlock
+            title={L("Sulla carta", "On paper")}
+            help={paper.lines.map((l) =>
+              L(`${reading(l.reading)}: il piano dell'app rende di più in ${Fmt.int(l.app_better)} giorni su ${Fmt.int(l.days)}.`, `${reading(l.reading)}: the app's plan makes more on ${Fmt.int(l.app_better)} days of ${Fmt.int(l.days)}.`),
+            )}
+          >
+            <div class="ac-record-text">{paper.text}</div>
+            <div class="caption">{L("Un confronto su prezzi chiesti, non una misura di quanto l'app ti ha fatto guadagnare.", "A comparison on asked prices, not a measure of what the app earned you.")}</div>
+          </RecordBlock>
+        )}
+        {t.open_text && (
+          <RecordBlock title={L("Ancora aperti", "Still open")}>
+            <div class="ac-record-text">{t.open_text}</div>
+          </RecordBlock>
+        )}
+      </div>
     </Panel>
   );
 }

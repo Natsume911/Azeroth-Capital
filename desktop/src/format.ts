@@ -63,6 +63,11 @@ interface Ranged {
   mean: number;
   loss_tenths: number | null;
   evidence: string;
+  /** The player's own results behind the band: `""`, `tuned`, `checked` (`OutcomeInfo`). */
+  own_level?: string;
+  own_cases?: number;
+  own_inside?: number;
+  own_unit?: string;
 }
 
 /** Copper to whole gold, halves away from zero (outcome.rs `whole_gold`, the addon's `T.Gold`). */
@@ -132,6 +137,49 @@ export function evidenceTag(o: Ranged | null | undefined): string | null {
   }
 }
 
+/**
+ * The player's own results behind a band, as its small tag: `tarato su 43
+ * tuoi lotti` / `tuned on 43 of your batches` (or sales, auctions),
+ * `verificato: 24 su 30 nella fascia` / `checked: 24 of 30 inside the
+ * range`. None without a band, or when the player's results do not bear on
+ * it yet (no level, or no case).
+ */
+export function ownTag(o: Ranged | null | undefined): string | null {
+  if (!hasBand(o) || !(o.own_cases && o.own_cases > 0)) return null;
+  const n = int(o.own_cases ?? 0);
+  switch (o.own_level) {
+    case "checked":
+      return L(`verificato: ${int(o.own_inside ?? 0)} su ${n} nella fascia`, `checked: ${int(o.own_inside ?? 0)} of ${n} inside the range`);
+    case "tuned":
+      switch (o.own_unit) {
+        case "sales":
+          return L(`tarato su ${n} tue vendite`, `tuned on ${n} of your sales`);
+        case "auctions":
+          return L(`tarato su ${n} tue aste`, `tuned on ${n} of your auctions`);
+        default:
+          return L(`tarato su ${n} tuoi lotti`, `tuned on ${n} of your batches`);
+      }
+    default:
+      return null;
+  }
+}
+
+/**
+ * Whole gold as the engine's own sentences write it, the thousands always
+ * grouped: `1.050 g` (it), `1,050g` (en).
+ */
+export function gold(copper: number): string {
+  const n = wholeGold(copper);
+  const digits = String(Math.abs(n));
+  let out = "";
+  for (let i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 === 0) out += lang() === "it" ? "." : ",";
+    out += digits[i];
+  }
+  const body = (n < 0 ? "−" : "") + out;
+  return L(`${body} g`, `${body}g`);
+}
+
 /** How often an action with a band loses gold: `perde 2 volte su 10` (none without a band). */
 export function lossOdds(o: Ranged | null | undefined): string | null {
   if (!hasBand(o) || o.loss_tenths === null) return null;
@@ -146,13 +194,18 @@ export function timesInTen(n: number, verb: string): string {
 }
 
 /**
- * An outcome in one line of text, for sentences: the band, else the mean
- * with its tag (`+3g 45s · stima iniziale`); `fallback` (the figure shown
- * before) when there is no outcome.
+ * An outcome in one line of text, for sentences: the band with the
+ * player's own results behind it (`+4 g (tra 1 e 6) · verificato: 24 su
+ * 30 nella fascia`), else the mean with its tag (`+3g 45s · stima
+ * iniziale`); `fallback` (the figure shown before) when there is no
+ * outcome.
  */
 export function outcomeText(o: Ranged | null | undefined, fallback: number, signed = true): string {
   const b = band(o, signed);
-  if (b) return b;
+  if (b) {
+    const own = ownTag(o);
+    return own ? `${b} · ${own}` : b;
+  }
   const value = o ? o.mean : fallback;
   const text = signed ? signedCoins(value) : coins(value);
   const tag = evidenceTag(o);

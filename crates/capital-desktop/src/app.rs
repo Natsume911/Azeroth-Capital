@@ -913,6 +913,11 @@ impl Desktop {
         }
         let engine = self.engine();
         if let Some(r) = crate::generated::engine_call(&engine, method, args) {
+            // The goal lives in the settings: the app's copy follows it, or
+            // a later save from the window would write the old goal back.
+            if method == "set_goal" && r.is_ok() {
+                self.load_settings();
+            }
             return r;
         }
         if let Some(r) = crate::generated::free_call(method, args) {

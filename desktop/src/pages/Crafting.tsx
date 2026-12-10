@@ -296,7 +296,7 @@ function Planner(p: { characterId: string | null }) {
           <TileGrid>
             <MetricTile title={L("Disponibile", "Available")} value={<Coins copper={pl.cash_available} />} detail={L("dopo la riserva", "after reserve")} />
             <MetricTile title={L("Da spendere", "To spend")} value={pl.cash_needed > 0 ? <Coins copper={pl.cash_needed} /> : "—"} />
-            <MetricTile title={L("Profitto atteso", "Expected profit")} value={<PlanProfit plan={pl} />} detail={Fmt.lossOdds(pl.outcome) ?? Fmt.evidenceTag(pl.outcome) ?? undefined} />
+            <MetricTile title={L("Profitto atteso", "Expected profit")} value={<PlanProfit plan={pl} />} detail={[Fmt.lossOdds(pl.outcome) ?? Fmt.evidenceTag(pl.outcome), Fmt.ownTag(pl.outcome)].filter(Boolean).join(" · ") || undefined} />
           </TileGrid>
           {builtAt && <div class="caption">{L(`Piano calcolato alle ${builtAt}.`, `Plan built at ${builtAt}.`)}</div>}
           {pl.crafts.length > 0 && <Cycle plan={pl} />}
@@ -796,7 +796,7 @@ function PathCost(p: { v: LevelingViewInfo }) {
   // A gain is shown as the cost turned around.
   const shown = gain ? { ...o, p10: o.p90 === null ? null : -o.p90, p50: o.p50 === null ? null : -o.p50, p90: o.p10 === null ? null : -o.p10, mean: -o.mean } : o;
   const value = Fmt.band(shown, false) ?? Fmt.coins(shown.mean);
-  const tag = Fmt.evidenceTag(o);
+  const tag = Fmt.evidenceTag(o) ?? Fmt.ownTag(o);
   return (
     <div class="cr-path-cost">
       <span>{gain ? L(`Arrivare a ${to} rende circa ${value}`, `Reaching ${to} brings about ${value}`) : L(`Arrivare a ${to} costa circa ${value}`, `Reaching ${to} costs about ${value}`)}</span>
