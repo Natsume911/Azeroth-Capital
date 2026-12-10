@@ -19,6 +19,10 @@ export interface Series {
   width?: number;
   /** Shade the area under the line. */
   area?: boolean;
+  /** The crosshair's line for the point nearest the pointer (its index), in place of the name and the value. */
+  tip?: (i: number) => string;
+  /** In the crosshair only while the pointer is within the series' own time span. */
+  bounded?: boolean;
 }
 
 export interface Band {
@@ -100,6 +104,16 @@ export function TimeChart(p: { series: Series[]; bands?: Band[]; rules?: Rule[];
     setHover(x0 + ((px - pad.l) / W) * (x1 - x0));
   };
   const nearest = (pts: Point[], x: number) => pts.reduce((best, q) => (Math.abs(q.x - x) < Math.abs(best.x - x) ? q : best), pts[0]);
+  // The series the crosshair reads at `x`: a bounded one only within its span (half a step beyond each end).
+  const under = (x: number) =>
+    p.series.filter((s) => {
+      if (!s.points.length) return false;
+      if (!s.bounded) return true;
+      const first = s.points[0].x;
+      const last = s.points[s.points.length - 1].x;
+      const half = s.points.length > 1 ? (last - first) / (s.points.length - 1) / 2 : 0;
+      return x >= first - half && x <= last + half;
+    });
 
   return (
     <div ref={ref} style={{ position: "relative" }}>
@@ -144,8 +158,7 @@ export function TimeChart(p: { series: Series[]; bands?: Band[]; rules?: Rule[];
         {hover !== null && (
           <g>
             <line x1={sx(hover)} x2={sx(hover)} y1={pad.t} y2={pad.t + H} stroke="var(--tertiary)" />
-            {p.series.map((s) => {
-              if (!s.points.length) return null;
+            {under(hover).map((s) => {
               const q = nearest(s.points, hover);
               return <circle key={s.name} cx={sx(q.x)} cy={sy(q.y)} r={3.2} fill={s.color} />;
             })}
@@ -155,18 +168,24 @@ export function TimeChart(p: { series: Series[]; bands?: Band[]; rules?: Rule[];
       {hover !== null && (
         <div class="card" style={{ position: "absolute", top: "6px", left: `${Math.min(width - 210, Math.max(pad.l, sx(hover) + 10))}px`, padding: "7px 10px", fontSize: "11.5px", pointerEvents: "none", minWidth: "150px" }}>
           <div class="muted">{(spanDays <= 2 ? hourFmt() : dayFmt()).format(new Date(hover * 1000))}</div>
-          {p.series
-            .filter((s) => s.points.length)
-            .map((s) => {
-              const q = nearest(s.points, hover);
-              return (
-                <div key={s.name} class="row" style={{ gap: "6px" }}>
-                  <span style={{ width: "8px", height: "8px", borderRadius: "2px", background: s.color }} />
-                  <span class="grow">{s.name}</span>
-                  <span class="num">{p.yFormat(q.y)}</span>
-                </div>
-              );
-            })}
+          {under(hover).map((s) => {
+            const q = nearest(s.points, hover);
+            return (
+              <div key={s.name} class="row" style={{ gap: "6px" }}>
+                <span style={{ width: "8px", height: "8px", borderRadius: "2px", background: s.color }} />
+                {s.tip ? (
+                  <span class="grow num" style={{ textAlign: "left" }}>
+                    {s.tip(s.points.indexOf(q))}
+                  </span>
+                ) : (
+                  <>
+                    <span class="grow">{s.name}</span>
+                    <span class="num">{p.yFormat(q.y)}</span>
+                  </>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
       {p.legend !== false && (

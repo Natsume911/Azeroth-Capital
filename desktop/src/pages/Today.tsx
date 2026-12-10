@@ -11,7 +11,7 @@ import type { LucideIcon } from "lucide-preact";
 import { L } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore } from "../store";
-import { engine, type GameEventInfo, type GoalLogInfo, type GoldGoalInfo, type GoldTodayInfo, type OutcomeInfo, type Plan, type PlanLineInfo, type StockAdviceInfo, type TodayPlanInfo, type TradingView } from "../generated/engine";
+import { engine, type GameEventInfo, type GoalLogInfo, type GoldGoalInfo, type GoldTodayInfo, type OutcomeInfo, type Plan, type PlanLineInfo, type ResetStockInfo, type ResetStockLineInfo, type StockAdviceInfo, type TodayPlanInfo, type TradingView } from "../generated/engine";
 import { Chip, Disclosure, EmptyLine, Money, MoneyField, OutcomeFigure, Panel, Spinner, TipLines, rangeScale, useTip, type RangeScale } from "../components/ui";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { GoldLink, SetupStep, StockRow, chooseGameFolder, countdown, dayStart, installAddon, measured, refreshNow, howInGame, howInGameLabel } from "./DashboardParts";
@@ -29,6 +29,7 @@ export function TodayPage() {
   const events = useLoad(() => engine.upcomingEvents(market()), [], quiet);
   const goldToday = useLoad(() => engine.goldToday(dayStart()), [], quiet);
   const dashboard = useLoad(() => engine.dashboard(market()), [], quiet);
+  const reset = useLoad(() => engine.resetStock(market()), [], quiet);
   /** Loaded once (a reload keeps the last answer on screen). */
   const done = (l: { loading: boolean; data: unknown }) => !l.loading || l.data !== undefined;
   const quotes = dashboard.data?.quote_count ?? 0;
@@ -38,6 +39,8 @@ export function TodayPage() {
   const ready = (quotes > 0 && addonCurrent && gameRead) || !!app?.demo;
   const gold = goldToday.data;
   const raid = events.data?.find((e) => e.kind === "raid");
+  // The stock for the reset, when it has lines, takes the place of the raid's card (the event is on the Overview).
+  const stockForReset = reset.data && reset.data.lines.length > 0 ? reset.data : null;
 
   return (
     <div class="page">
@@ -81,6 +84,8 @@ export function TodayPage() {
 
       <PlanPanel plan={today.data ?? null} loaded={done(today)} gold={gold && gold.characters > 0 ? gold : null} />
 
+      {stockForReset && <ResetPanel r={stockForReset} />}
+
       <CyclePanel plan={plan.data ?? null} loaded={done(plan)} />
 
       <div class="dx-pair">
@@ -90,7 +95,7 @@ export function TodayPage() {
 
       <GoalPanel />
 
-      {raid && <EventPanel e={raid} />}
+      {raid && !stockForReset && <EventPanel e={raid} />}
     </div>
   );
 }
@@ -251,13 +256,9 @@ function lineValue(l: PlanLineInfo): number {
  * the heading carries the group's total. The bars share the group's scale.
  */
 function PlanGroup(p: { kind: string; lines: PlanLineInfo[] }) {
-  const [open, setOpen] = useState(false);
   const sorted = [...p.lines].sort((a, b) => lineValue(b) - lineValue(a));
-  const rest = sorted.slice(FOLD);
-  const shown = open || rest.length === 0 ? sorted : sorted.slice(0, FOLD);
   const scale = rangeScale(sorted.map((l) => l.outcome));
   const total = sorted.reduce((n, l) => n + lineValue(l), 0);
-  const restTotal = rest.reduce((n, l) => n + lineValue(l), 0);
   return (
     <div class="dx-plan-group">
       <div class="dx-plan-kind">
@@ -266,18 +267,29 @@ function PlanGroup(p: { kind: string; lines: PlanLineInfo[] }) {
           {Fmt.compactCoins(total, true)}
         </span>
       </div>
-      <div class="dx-plan-rows">
-        {shown.map((l, i) => (
-          <PlanLine key={`${l.item_id}:${l.spell_id}:${i}`} l={l} scale={scale} />
-        ))}
-        {rest.length > 0 && (
-          <button type="button" class="dx-plan-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open
-              ? L("Mostra meno", "Show fewer")
-              : L(`+ altri ${rest.length} · ${Fmt.aboutAmount(restTotal)}`, `+ ${rest.length} more · ${Fmt.aboutAmount(restTotal)}`)}
-          </button>
-        )}
-      </div>
+      <FoldedRows rows={sorted} value={lineValue} row={(l, i) => <PlanLine key={`${l.item_id}:${l.spell_id}:${i}`} l={l} scale={scale} />} />
+    </div>
+  );
+}
+
+/**
+ * Rows of a list in the order given: at most five, the rest folded under
+ * one row that says how many and what they add (`value` of each); it opens
+ * in place.
+ */
+function FoldedRows<T>(p: { rows: T[]; value: (r: T) => number; row: (r: T, i: number) => ComponentChildren }) {
+  const [open, setOpen] = useState(false);
+  const rest = p.rows.slice(FOLD);
+  const shown = open || rest.length === 0 ? p.rows : p.rows.slice(0, FOLD);
+  const restTotal = rest.reduce((n, r) => n + p.value(r), 0);
+  return (
+    <div class="dx-plan-rows">
+      {shown.map(p.row)}
+      {rest.length > 0 && (
+        <button type="button" class="dx-plan-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? L("Mostra meno", "Show fewer") : L(`+ altri ${rest.length} · ${Fmt.aboutAmount(restTotal)}`, `+ ${rest.length} more · ${Fmt.aboutAmount(restTotal)}`)}
+        </button>
+      )}
     </div>
   );
 }
@@ -311,6 +323,126 @@ function PlanLine(p: { l: PlanLineInfo; scale: RangeScale | null }) {
       </span>
       <OutcomeFigure o={l.outcome} fallback={l.outcome.mean} loss scale={p.scale} tip={false} />
       {tip.pop(<TipLines title={name} lines={Fmt.outcomeTip(l.outcome, l.outcome.mean)} note={chipsSayWhy ? null : l.why || null} />)}
+    </button>
+  );
+}
+
+// ------------------------------------------------------ stock for the reset
+
+/** How the stock is worked out, one per line: the block's "?". */
+function resetHelp(r: ResetStockInfo): string[] {
+  return [
+    r.not_added,
+    r.rhythm.text,
+    r.evidence_text,
+    r.context,
+    L(
+      "Obiettivo: la tua quota delle vendite di 7 giorni; contano prima le scorte e le aste aperte di tutti i personaggi.",
+      "Target: your share of 7 days of sales; what all characters hold or have on auction counts first.",
+    ),
+  ].filter((x): x is string => !!x);
+}
+
+/** The weekly rhythm's state as a chip: measured in the profit colour, the other two neutral. */
+function rhythmChip(state: string): { text: string; color: string } | null {
+  switch (state) {
+    case "on":
+      return { text: L("ritmo misurato", "rhythm measured"), color: "var(--profit)" };
+    case "few":
+      return { text: L("ritmo: settimane insufficienti", "rhythm: too few weeks"), color: "var(--secondary)" };
+    case "worse":
+      return { text: L("ritmo: nessun giorno conviene", "rhythm: no day pays"), color: "var(--secondary)" };
+    default:
+      return null;
+  }
+}
+
+/** The week-ahead price band's state as a chip: amber when it fails its test. */
+function weekBandChip(state: string): { text: string; color: string } | null {
+  switch (state) {
+    case "passed":
+      return { text: L("fascia a una settimana", "one-week range"), color: "var(--secondary)" };
+    case "failed":
+      return { text: L("fascia a una settimana: non passa", "one-week range: fails its test"), color: "var(--caution)" };
+    case "not_measured":
+      return { text: L("fascia a una settimana: non misurata", "one-week range: not measured"), color: "var(--secondary)" };
+    default:
+      return null;
+  }
+}
+
+/** What a line of the stock adds to the week: its median, else its mean. */
+function resetValue(l: ResetStockLineInfo): number {
+  return Fmt.median(l.outcome, l.outcome.mean);
+}
+
+/**
+ * The stock to have ready for the next weekly reset, after today's plan
+ * (shown only when it has lines): the week's number with its range, the
+ * rhythm's and the week-ahead band's state, a row per product, what the
+ * whole stock risks if prices fall back.
+ */
+function ResetPanel(p: { r: ResetStockInfo }) {
+  const r = p.r;
+  const rhythm = rhythmChip(r.rhythm.state);
+  const band = weekBandChip(r.week_band);
+  const scale = rangeScale(r.lines.map((l) => l.outcome));
+  // Amber only when the fall-back would take a tenth of what the stock brings.
+  const heavy = r.risk !== null && r.risk >= r.outcome.mean / 10;
+  return (
+    <Panel class="dx-reset" title={`${L("Scorte per il reset", "Stock for the reset")} · ${r.when_short}`} help={resetHelp(r)} helpLabel={L("Come si calcola", "How it is worked out")}>
+      <div class="dx-plan">
+        <div class="dx-plan-number">
+          <div class="dx-headline selectable">{r.amount}</div>
+          <div class="caption">{r.evidence_text}</div>
+          {(rhythm || band) && (
+            <div class="dx-reset-states">
+              {rhythm && <Chip text={rhythm.text} color={rhythm.color} title={r.rhythm.text} />}
+              {band && <Chip text={band.text} color={band.color} />}
+            </div>
+          )}
+        </div>
+        <FoldedRows rows={r.lines} value={resetValue} row={(l, i) => <ResetLine key={`${l.item_id}:${l.spell_id}:${i}`} l={l} scale={scale} />} />
+        {r.risk_text && (
+          <div class="caption" style={heavy ? { color: "var(--caution)" } : undefined}>
+            {r.risk_text}
+          </div>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+/**
+ * A product of the stock on one row: its symbol and name, how many are
+ * left to make (and how many today's plan makes already) or to sell, the
+ * lots, the listing length and the day of the week that pays most when
+ * measured; the median and its band as a bar on the right. The reasons in
+ * sentences, and what it risks, in its tooltip. A click opens the item.
+ */
+function ResetLine(p: { l: ResetStockLineInfo; scale: RangeScale | null }) {
+  const l = p.l;
+  const tip = useTip<HTMLButtonElement>();
+  const Icon = kindIcon(l.kind);
+  const craft = l.kind === "craft";
+  const inert = l.item_id === 0;
+  return (
+    <button type="button" class={`dx-line dx-plan-line ${inert ? "inert" : ""}`} aria-disabled={inert} onClick={() => !inert && store.openItem(l.item_id)} {...tip.anchor}>
+      <span class="dx-plan-icon" aria-hidden="true">
+        <Icon size={14} />
+      </span>
+      <span class="dx-plan-name dx-1line">{l.name}</span>
+      <span class="dx-reset-qty num">
+        {craft ? L(`da fare ${Fmt.int(l.left)}`, `to make ${Fmt.int(l.left)}`) : L(`da vendere ${Fmt.int(l.units)}`, `to sell ${Fmt.int(l.units)}`)}
+        {craft && l.in_today > 0 && <span class="dx-reset-today">{L(`+${Fmt.int(l.in_today)} oggi`, `+${Fmt.int(l.in_today)} today`)}</span>}
+      </span>
+      <span class="dx-plan-tags">
+        {l.lots > 0 && <Chip text={`${Fmt.int(l.lots)} × ${Fmt.int(l.lot_size)}`} color="var(--secondary)" />}
+        {l.duration_hours !== null && <Chip text={`${l.duration_hours} h`} color="var(--secondary)" />}
+        {l.best_weekday !== null && <Chip text={l.best_weekday} />}
+      </span>
+      <OutcomeFigure o={l.outcome} fallback={l.outcome.mean} loss scale={p.scale} tip={false} point={!Fmt.hasBand(l.outcome)} />
+      {tip.pop(<TipLines title={l.name} lines={Fmt.outcomeTip(l.outcome, l.outcome.mean)} note={[l.why, l.risk_text]} />)}
     </button>
   );
 }

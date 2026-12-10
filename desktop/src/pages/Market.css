@@ -129,6 +129,10 @@
 .mv-title .item-name .n {
   white-space: normal;
 }
+/* The chart's "like last time" entry: its "?" right after the words, keeping the line's height. */
+.mv-legend-path .set-help-btn {
+  margin: -4px 0;
+}
 .mv-event {
   gap: 10px;
   padding: 10px 12px;

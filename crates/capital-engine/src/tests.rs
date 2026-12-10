@@ -2415,6 +2415,7 @@ fn the_stock_for_the_reset_plans_the_raid_week() {
     // The plan's band is its lines' sum, and its head line says the reset.
     assert!(s.outcome.p10.unwrap() <= s.outcome.p50.unwrap() && s.outcome.p50.unwrap() <= s.outcome.p90.unwrap());
     assert!(s.headline.starts_with("For the reset on Wednesday 9 December (04:00 UTC): about "), "{}", s.headline);
+    assert!(s.amount.starts_with("About ") && s.headline.ends_with(&s.amount[6..]), "{} / {}", s.amount, s.headline);
     // The range is the week's: the demo's (invented) table a week ahead
     // passed its own test.
     assert_eq!(s.week_band, "passed");
@@ -2446,6 +2447,7 @@ fn the_stock_for_the_reset_plans_the_raid_week() {
     let horde = m.with_house(House::Horde);
     let h = e.reset_stock(&MarketKey::new(Region::Us, "normal", House::Alliance), NOW).unwrap();
     assert_eq!((h.headline.as_str(), h.lines.len()), ("Per il reset: niente da preparare", 0));
+    assert_eq!(h.amount, "Niente da preparare");
     assert!(e.reset_stock(&horde, NOW).is_ok());
 }
 

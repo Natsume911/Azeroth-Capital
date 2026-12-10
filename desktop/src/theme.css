@@ -795,6 +795,9 @@ select {
   border-top: 1px solid var(--hairline);
   color: var(--secondary);
 }
+.tip-note > div + div {
+  margin-top: 3px;
+}
 
 .outcome-tag {
   font-size: 10.5px;

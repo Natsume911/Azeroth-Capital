@@ -18,27 +18,48 @@ struct TodayView: View {
     @State private var leftOutOpen = false
     /// The plan's groups opened past their first rows.
     @State private var openKinds: Set<String> = []
+    /// The stock for the next weekly reset (`reset_stock`), loaded on its
+    /// own beside today's plan.
+    @State private var reset: ResetStockInfo?
+    @State private var resetLoaded = false
 
     var body: some View {
         ScrollView {
             // The answer first: today's plan as one number with its range,
-            // then the cycle that makes gold; the goal and the next event
-            // after it.
+            // the stock for the reset under it, then the cycle that makes
+            // gold; the goal and the next event after it.
             VStack(alignment: .leading, spacing: Theme.gap) {
                 if !ready { setup }
                 planPanel
+                if let r = reset, !r.lines.isEmpty { resetPanel(r) }
                 cyclePanel
                 HStack(alignment: .top, spacing: Theme.gap) {
                     dealsPanel
                     stockPanel
                 }
                 GoalPanel()
-                if let e = events.first(where: { $0.kind == "raid" }) { eventPanel(e) }
+                // With the stock for the reset on the page the raid's card
+                // stays off: its information is on the Overview. Until the
+                // stock is in, neither shows.
+                if resetLoaded, !showsReset, let e = events.first(where: { $0.kind == "raid" }) { eventPanel(e) }
             }
             .padding(Theme.page)
         }
         .task(id: "\(model.revision)|\(model.market.house)") { await load() }
         .task(id: "\(model.revision)|\(model.market.house)") { await loadToday() }
+        .task(id: "\(model.revision)|\(model.market.house)") { await loadReset() }
+    }
+
+    /// The stock for the reset, on its own: the panel shows once it is in.
+    private func loadReset() async {
+        let market = model.market
+        reset = await model.quietCall { try $0.resetStock(market: market) }
+        resetLoaded = true
+    }
+
+    /// Whether the stock for the reset has lines, so its panel shows.
+    private var showsReset: Bool {
+        !(reset?.lines.isEmpty ?? true)
     }
 
     /// Today's plan, fetched with the rest of the page but on its own: it
@@ -433,6 +454,150 @@ struct TodayView: View {
         let units = p.crafts.reduce(0.0) { $0 + $1.units }
         return L("Metti all'asta i \(Fmt.number(units, digits: 0)) prodotti, mai sotto il minimo che il pannello mostra: copre costo, commissione e deposito.",
                  "Post the \(Fmt.number(units, digits: 0)) products, never below the floor the panel shows: it covers cost, cut and deposit.")
+    }
+
+    // -------------------------------------------------- stock for the reset
+
+    /// The stock for the next weekly reset (`reset_stock`), as today's plan
+    /// says the day: the head line large with where it comes from, the
+    /// weekly rhythm and the week-ahead range as two chips, one row a
+    /// product, then the whole stock's fall-back risk. Not added to today's
+    /// number; how it is worked out is behind the "?".
+    private func resetPanel(_ r: ResetStockInfo) -> some View {
+        let title = L("Scorte per il reset", "Stock for the reset")
+        return Panel(title: r.whenShort.isEmpty ? title : title + " · " + r.whenShort,
+                     help: resetHelp(r), helpLabel: L("Come si calcola", "How it is worked out")) {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(r.amount).font(.title2.weight(.semibold)).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !r.evidenceText.isEmpty {
+                        Text(r.evidenceText).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    HStack(spacing: 6) {
+                        Chip(text: Self.rhythmName(r.rhythm.state), color: r.rhythm.state == "on" ? Color.profit : Color.secondary)
+                            .help(r.rhythm.text)
+                        Chip(text: Self.weekBandName(r.weekBand), color: r.weekBand == "failed" ? Color.caution : Color.secondary)
+                    }
+                    .padding(.top, 3)
+                }
+                resetLines(r.lines)
+                if !r.riskText.isEmpty {
+                    Text(r.riskText).font(.caption)
+                        .foregroundStyle(Self.riskMatters(r) ? Color.caution : Color.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    /// The fold key of the stock's rows (beside the plan's kinds).
+    private static let resetKey = "reset-stock"
+
+    /// The stock's rows in the engine's order: the first five, the rest
+    /// under the fold row of the plan's groups; every bar on one scale.
+    private func resetLines(_ lines: [ResetStockLineInfo]) -> some View {
+        let scale = RangeScale(lines.map { Optional($0.outcome) })
+        let head = Array(lines.prefix(Self.shownRows))
+        let rest = Array(lines.dropFirst(Self.shownRows))
+        let restTotal: Int64 = rest.reduce(0) { $0 + Fmt.median($1.outcome, fallback: $1.outcome.mean) }
+        let open = openKinds.contains(Self.resetKey)
+        return VStack(alignment: .leading, spacing: 5) {
+            ForEach(Array(head.enumerated()), id: \.offset) { _, l in
+                resetLine(l, scale: scale)
+            }
+            if !rest.isEmpty {
+                if open {
+                    ForEach(Array(rest.enumerated()), id: \.offset) { _, l in
+                        resetLine(l, scale: scale)
+                    }
+                }
+                foldRow(Self.resetKey, count: rest.count, total: restTotal, open: open)
+            }
+        }
+    }
+
+    /// A product of the stock on one row: its symbol and name, how many to
+    /// make (`da fare 35`, with `+5 oggi` when today's plan crafts some
+    /// already) or to sell, its lots, listing length and best weekday as
+    /// tags, then the median and its range bar. Why it has that quantity
+    /// and its fall-back risk are the tooltip. A row opens its item.
+    private func resetLine(_ l: ResetStockLineInfo, scale: RangeScale) -> some View {
+        var tags: [RowTag] = []
+        if l.lots > 0 {
+            tags.append(RowTag(text: "\(Fmt.int(l.lots)) × \(Fmt.int(l.lotSize))", color: .secondary))
+        }
+        if let hours = l.durationHours { tags.append(RowTag(text: "\(hours) h", color: .secondary)) }
+        if let day = l.bestWeekday, !day.isEmpty { tags.append(RowTag(text: day, color: .secondary)) }
+        let tip = ([l.name] + Fmt.outcomeTip(l.outcome, fallback: l.outcome.mean) + [l.why, l.riskText])
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+        let craft = l.kind == "craft"
+        let quantity = craft
+            ? L("da fare \(Fmt.int(l.left))", "to make \(Fmt.int(l.left))")
+            : L("da vendere \(Fmt.int(l.units))", "to sell \(Fmt.int(l.units))")
+        return Button { model.openItem(l.itemId) } label: {
+            HStack(spacing: 8) {
+                ItemIcon(icon: nil, size: 18, fallback: Self.kindSymbol(l.kind))
+                Text(verbatim: l.name)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text(verbatim: quantity)
+                    .font(.callout).foregroundStyle(.secondary)
+                    .lineLimit(1).fixedSize()
+                if craft, l.inToday > 0 {
+                    Text(verbatim: L("+\(Fmt.int(l.inToday)) oggi", "+\(Fmt.int(l.inToday)) today"))
+                        .font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(1).fixedSize()
+                }
+                RowTags(tags: tags)
+                Spacer(minLength: 8)
+                OutcomeText(outcome: l.outcome, fallback: l.outcome.mean, loss: true, scale: scale, tip: tip)
+                    .font(.callout)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(l.itemId == 0)
+        .help(tip)
+    }
+
+    /// The weekly rhythm's state as its chip.
+    static func rhythmName(_ state: String) -> String {
+        switch state {
+        case "on": return L("ritmo misurato", "rhythm measured")
+        case "few": return L("ritmo: settimane insufficienti", "rhythm: too few weeks")
+        case "worse": return L("ritmo: nessun giorno conviene", "rhythm: no day pays")
+        default: return state
+        }
+    }
+
+    /// The week-ahead price range's state as its chip.
+    static func weekBandName(_ state: String) -> String {
+        switch state {
+        case "passed": return L("fascia a una settimana", "one-week range")
+        case "failed": return L("fascia a una settimana: non passa", "one-week range: fails its test")
+        default: return L("fascia a una settimana: non misurata", "one-week range: not measured")
+        }
+    }
+
+    /// The fall-back risk in amber only when it is at least a tenth of what
+    /// the stock should bring.
+    static func riskMatters(_ r: ResetStockInfo) -> Bool {
+        guard let risk = r.risk, risk > 0 else { return false }
+        return Double(risk) >= Double(r.outcome.mean) / 10
+    }
+
+    /// Behind the panel's "?": that the stock is not in today's number, the
+    /// rhythm's gate, where the figures come from, what the raids did so
+    /// far, and how the target is set.
+    private func resetHelp(_ r: ResetStockInfo) -> String {
+        var parts: [String] = [r.notAdded, r.rhythm.text, r.evidenceText]
+        if let context = r.context { parts.append(context) }
+        parts.append(L("Obiettivo: la tua quota delle vendite di 7 giorni; contano prima le scorte e le aste aperte di tutti i personaggi.",
+                       "Target: your share of 7 days of sales; what all characters hold or have on auction counts first."))
+        return parts.filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     // ------------------------------------------------------------ bargains

@@ -180,6 +180,12 @@ struct ItemDetailView: View {
     @State private var chosenLot: UInt64?
     @State private var atLot: LiquidityInfo?
     @State private var askingLot = false
+    /// The "like last time" path (`last_time_path`): today's price moved
+    /// as the previous event of the same kind moved its group; nil without
+    /// an event near. Not a forecast.
+    @State private var lastTime: LastTimePathInfo?
+    /// The path's point under the pointer, with its label on the chart.
+    @State private var pathHover: PathPointInfo?
 
     var body: some View {
         ScrollView {
@@ -227,6 +233,8 @@ struct ItemDetailView: View {
         let events = await model.call { try $0.upcomingEvents(market: market) } ?? []
         event = events.first { e in e.items.contains { $0.itemId == id } }
         eventItem = event?.items.first { $0.itemId == id }
+        lastTime = await model.quietCall { try $0.lastTimePath(market: market, itemId: id) } ?? nil
+        pathHover = nil
     }
 
     private func eventNote(_ e: GameEventInfo, _ i: EventItemInfo) -> some View {
@@ -328,13 +336,21 @@ struct ItemDetailView: View {
         // next week on 7 and 30 days.
         let forecast = horizon == "24h" ? d.forecast24h : d.forecast7d
         let points = forecast?.points ?? []
+        // The "like last time" path, from now on: it may widen the price
+        // axis as the band does, never as the prices seen. Not on the
+        // 24-hour view: two weeks ahead would squash its day of history.
+        let path: [PathPointInfo] = horizon == "24h" ? [] : (lastTime?.points ?? [])
+        let band: [Double] = points.flatMap { [Double($0.lo80) / 10_000, Double($0.hi80) / 10_000] }
+        let pathValues: [Double] = path.map { Double($0.value) / 10_000 }
         let scale = Self.chartScale(history: history.map(\.value),
                                     means: points.map { Double($0.mean) / 10_000 },
-                                    band: points.flatMap { [Double($0.lo80) / 10_000, Double($0.hi80) / 10_000] })
-        // The time axis is the period itself, then the forecast: a period
-        // with little history shows where the history starts.
+                                    band: band + pathValues)
+        // The time axis is the period itself, then the forecast, or the
+        // path when it reaches further: a period with little history shows
+        // where the history starts.
         let start = Date(timeIntervalSince1970: TimeInterval(since))
-        let end = Date(timeIntervalSince1970: TimeInterval(max(now, points.last?.at ?? now)))
+        let lastAt: Int64 = max(now, points.last?.at ?? now, path.map(\.at).max() ?? now)
+        let end = Date(timeIntervalSince1970: TimeInterval(lastAt))
         let firstSeen = window.first.map { Date(timeIntervalSince1970: TimeInterval($0.at)) }
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 4) {
@@ -350,6 +366,7 @@ struct ItemDetailView: View {
                 .pickerStyle(.segmented)
                 .frame(width: 240)
             }
+            if let p = lastTime, !path.isEmpty { pathLegend(p) }
             Chart {
                 ForEach(history) { p in
                     LineMark(x: .value("t", p.date), y: .value("g", p.value), series: .value("s", p.series))
@@ -365,6 +382,27 @@ struct ItemDetailView: View {
                         .foregroundStyle(Color.gold.opacity(0.16))
                         .interpolationMethod(.monotone)
                 }
+                // The "like last time" path: dashed and muted, over the
+                // band and under the forecast's line.
+                ForEach(path, id: \.at) { p in
+                    LineMark(x: .value("t", Date(timeIntervalSince1970: TimeInterval(p.at))), y: .value("g", Double(p.value) / 10_000),
+                             series: .value("s", Self.pathSeries))
+                        .foregroundStyle(Self.pathColor)
+                        .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                }
+                if let h = pathHover {
+                    PointMark(x: .value("t", Date(timeIntervalSince1970: TimeInterval(h.at))), y: .value("g", Double(h.value) / 10_000))
+                        .foregroundStyle(Self.pathColor)
+                        .symbolSize(28)
+                        .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+                            Text(Self.pathPointText(h))
+                                .font(.caption2.monospacedDigit())
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.surface, in: RoundedRectangle(cornerRadius: 4))
+                                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.hairline, lineWidth: 1))
+                        }
+                }
                 ForEach(points, id: \.at) { p in
                     LineMark(x: .value("t", Date(timeIntervalSince1970: TimeInterval(p.at))), y: .value("g", Double(p.mean) / 10_000),
                              series: .value("s", L("Previsione", "Forecast")))
@@ -375,7 +413,7 @@ struct ItemDetailView: View {
                     .foregroundStyle(Color.hairline)
                     .annotation(position: .top, alignment: .leading) { Text(L("ora", "now")).font(.caption2).foregroundStyle(.secondary) }
                 // The event this item moves, where it falls on the axis.
-                if let e = event, e.startsAt >= since, e.startsAt <= max(now, points.last?.at ?? now) {
+                if let e = event, e.startsAt >= since, e.startsAt <= lastAt {
                     RuleMark(x: .value("t", Date(timeIntervalSince1970: TimeInterval(e.startsAt))))
                         .foregroundStyle(Color.gold.opacity(0.7))
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
@@ -409,6 +447,19 @@ struct ItemDetailView: View {
                 }
             }
             .chartLegend(position: .top, alignment: .leading)
+            // Over the path's days, the pointer labels its nearest point.
+            .chartOverlay { proxy in
+                GeometryReader { geo in
+                    Rectangle().fill(Color.clear).contentShape(Rectangle())
+                        .onContinuousHover { phase in
+                            var next: PathPointInfo? = nil
+                            if case .active(let location) = phase {
+                                next = Self.pathPoint(path, at: location, proxy: proxy, geo: geo)
+                            }
+                            if next != pathHover { pathHover = next }
+                        }
+                }
+            }
             .frame(height: 240)
             if window.count < 2 {
                 Text(L("Pochi punti in questo periodo.", "Few points in this period."))
@@ -422,6 +473,48 @@ struct ItemDetailView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// The "like last time" path's series and colour: muted, not the
+    /// forecast's gold.
+    private static let pathSeries = "last-time"
+    private static let pathColor = Color.secondary
+
+    /// The path's legend entry above the chart: a dashed stroke and its
+    /// label, the note ("not a forecast: …") as its tooltip and behind the
+    /// "?".
+    private func pathLegend(_ p: LastTimePathInfo) -> some View {
+        HStack(spacing: 6) {
+            Path { line in
+                line.move(to: CGPoint(x: 0, y: 1))
+                line.addLine(to: CGPoint(x: 18, y: 1))
+            }
+            .stroke(Self.pathColor, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+            .frame(width: 18, height: 2)
+            Text(p.label).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+            if !p.note.isEmpty { HelpTip(p.note, label: p.label) }
+            Spacer(minLength: 0)
+        }
+        .help(p.note)
+    }
+
+    /// The path's point nearest the pointer, while the pointer is over the
+    /// path's days (half a day either side); nil elsewhere.
+    private static func pathPoint(_ path: [PathPointInfo], at location: CGPoint, proxy: ChartProxy, geo: GeometryProxy) -> PathPointInfo? {
+        guard let first = path.map(\.at).min(), let last = path.map(\.at).max(), let frame = proxy.plotFrame else { return nil }
+        let x = location.x - geo[frame].origin.x
+        guard let date = proxy.value(atX: x, as: Date.self) else { return nil }
+        let t = Int64(date.timeIntervalSince1970)
+        guard t >= first - 43_200, t <= last + 43_200 else { return nil }
+        return path.min { abs($0.at - t) < abs($1.at - t) }
+    }
+
+    /// A point of the path as its label says it: `12 dic: circa 1g 20s`
+    /// (`Dec 12: about 1g 20s`).
+    static func pathPointText(_ p: PathPointInfo) -> String {
+        let day = Fmt.day(p.at)
+        let value = Fmt.compactCoins(p.value)
+        return L("\(day): circa \(value)", "\(day): about \(value)")
     }
 
     static func modelName(_ label: String) -> String {

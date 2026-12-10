@@ -478,6 +478,25 @@ button.dx-line.inert:hover {
   background: var(--selection);
   color: var(--text);
 }
+/* The stock for the reset: the states of the rhythm and the week-ahead band
+   under its number; in a row, after the name, how many to make or sell. */
+.dx-reset-states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+.dx-reset-qty {
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+  color: var(--secondary);
+}
+.dx-reset-today {
+  font-size: 11px;
+}
 .dx-plan-empty {
   display: flex;
   align-items: center;

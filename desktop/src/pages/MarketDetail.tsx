@@ -10,8 +10,8 @@ import { call } from "../bridge";
 import { L, locale } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, useLoad } from "../store";
-import { engine, type EventItemInfo, type GameEventInfo, type ItemDetail, type LiquidityInfo, type PriceForecast, type PriceRefInfo } from "../generated/engine";
-import { Chip, Coins, Disclosure, ItemIcon, ItemName, Money, MoneyField, NumberField, Panel, Segmented, Spinner } from "../components/ui";
+import { engine, type EventItemInfo, type GameEventInfo, type ItemDetail, type LastTimePathInfo, type LiquidityInfo, type PriceForecast, type PriceRefInfo } from "../generated/engine";
+import { Chip, Coins, Disclosure, HelpTip, ItemIcon, ItemName, Money, MoneyField, NumberField, Panel, Segmented, Spinner } from "../components/ui";
 import { TimeChart, type Band, type Rule, type Series } from "../components/charts";
 
 type Horizon = "24h" | "7d" | "30d";
@@ -138,6 +138,7 @@ export function MarketDetail(p: { itemId: number; onClose: () => void }) {
   const detail = useLoad(() => engine.itemDetail(market(), id), [id]);
   const refs = useLoad(() => engine.priceReferences(market(), id), [id], { quiet: true });
   const events = useLoad(() => engine.upcomingEvents(market()), [], { quiet: true });
+  const lastTime = useLoad(() => engine.lastTimePath(market(), id), [id], { quiet: true });
   const d = detail.data;
   if (!d) {
     return (
@@ -157,7 +158,7 @@ export function MarketDetail(p: { itemId: number; onClose: () => void }) {
     <div class="mv-detail-body">
       <Header d={d} onClose={p.onClose} />
       {event && eventItem && <EventNote e={event} i={eventItem} />}
-      <PriceChart d={d} horizon={horizon} setHorizon={setHorizon} event={event} />
+      <PriceChart d={d} horizon={horizon} setHorizon={setHorizon} event={event} lastTime={lastTime.data ?? null} />
       {refRows.length > 0 && <References refs={refRows} />}
       {(d.liquidity || regionSales(d)) && <LiquidityPanel key={id} d={d} />}
       {d.crafted_by.length > 0 && <Crafted d={d} />}
@@ -248,7 +249,7 @@ function EventNote(p: { e: GameEventInfo; i: EventItemInfo }) {
   );
 }
 
-function PriceChart(p: { d: ItemDetail; horizon: Horizon; setHorizon: (h: Horizon) => void; event: GameEventInfo | undefined }) {
+function PriceChart(p: { d: ItemDetail; horizon: Horizon; setHorizon: (h: Horizon) => void; event: GameEventInfo | undefined; lastTime: LastTimePathInfo | null }) {
   const { d, horizon, event } = p;
   const days = horizon === "24h" ? 1 : horizon === "7d" ? 7 : 30;
   const now = Math.floor(Date.now() / 1000);
@@ -258,14 +259,22 @@ function PriceChart(p: { d: ItemDetail; horizon: Horizon; setHorizon: (h: Horizo
   // week on 7 and 30 days.
   const forecast = horizon === "24h" ? d.forecast_24h : d.forecast_7d;
   const points = forecast?.points ?? [];
+  // "Like last time": the previous event's moves applied to today's value,
+  // day by day from now on (not a forecast). Not on 24 hours: two weeks
+  // ahead would squeeze the day and its band into a sliver.
+  const forecastEnd = Math.max(now, points[points.length - 1]?.at ?? now);
+  const pathPoints = horizon === "24h" ? [] : (p.lastTime?.points ?? []);
+  const path = p.lastTime && pathPoints.length > 1 ? p.lastTime : null;
+  // The path, as the band, may widen the axis by half at most: it never squeezes the forecast.
   const scale = chartScale(
     window.flatMap((h) => [h.market_value, h.min_buyout]),
     points.map((q) => q.mean),
-    points.flatMap((q) => [q.lo80, q.hi80]),
+    [...points.flatMap((q) => [q.lo80, q.hi80]), ...(path ? pathPoints.map((q) => q.value) : [])],
   );
   // Values beyond the axis are drawn at its edge, as the Mac's clipped plot.
   const clamp = (v: number) => Math.min(scale.hi, Math.max(scale.lo, v));
-  const end = Math.max(now, points[points.length - 1]?.at ?? now);
+  // The time axis runs to the forecast's end, or to the path's when it goes further.
+  const end = Math.max(forecastEnd, path ? pathPoints[pathPoints.length - 1].at : now);
   const marketName = L("Mercato", "Market");
   const minName = L("Minimo", "Min");
   const forecastName = L("Previsione", "Forecast");
@@ -274,6 +283,20 @@ function PriceChart(p: { d: ItemDetail; horizon: Horizon; setHorizon: (h: Horizo
     { name: minName, points: window.map((h) => ({ x: h.at, y: clamp(h.min_buyout) })), color: "color-mix(in srgb, var(--emerald) 75%, transparent)", width: 1.2 },
   ];
   if (points.length) series.push({ name: forecastName, points: points.map((q) => ({ x: q.at, y: clamp(q.mean) })), color: "var(--gold-bright)", dashed: true, width: 2 });
+  if (path) {
+    series.push({
+      name: path.label,
+      points: pathPoints.map((q) => ({ x: q.at, y: clamp(q.value) })),
+      color: "var(--secondary)",
+      dashed: true,
+      width: 1.5,
+      bounded: true,
+      tip: (i) => {
+        const q = pathPoints[i];
+        return q ? L(`${Fmt.day(q.at)}: circa ${Fmt.compactCoins(q.value)}`, `${Fmt.day(q.at)}: about ${Fmt.compactCoins(q.value)}`) : "";
+      },
+    });
+  }
   const bands: Band[] = [
     // The period itself and the axis's range: the time axis starts where the
     // period starts, even with little history.
@@ -323,7 +346,14 @@ function PriceChart(p: { d: ItemDetail; horizon: Horizon; setHorizon: (h: Horizo
         {series.map((s) => (
           <span key={s.name} class="row" style={{ gap: "5px" }}>
             <span style={{ width: "14px", height: "0", borderTop: `2px ${s.dashed ? "dashed" : "solid"} ${s.color}` }} />
-            {s.name}
+            {path && s.name === path.label ? (
+              <span class="mv-legend-path">
+                {s.name}{" "}
+                <HelpTip label={path.label}>{path.note}</HelpTip>
+              </span>
+            ) : (
+              s.name
+            )}
           </span>
         ))}
       </div>

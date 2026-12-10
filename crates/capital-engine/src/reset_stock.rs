@@ -180,6 +180,25 @@ pub fn headline_in(language: &str, reset_at: Timestamp, o: &Outcome, lines: usiz
     }
 }
 
+/// The head line's amount alone, capitalised: "Circa 11 g (tra 7 e 17)",
+/// "Circa 46 g (senza fascia)", "Niente da preparare".
+pub fn amount_in(language: &str, o: &Outcome, lines: usize) -> String {
+    let it = language == "it";
+    if lines == 0 {
+        return if it { "Niente da preparare".into() } else { "Nothing to prepare".into() };
+    }
+    match (o.p10, o.p50, o.p90) {
+        (Some(lo), Some(mid), Some(hi)) => {
+            let (lo, mid, hi) = (whole_gold(lo), whole_gold(mid), whole_gold(hi));
+            if it { format!("Circa {mid} g (tra {lo} e {hi})") } else { format!("About {mid}g ({lo} to {hi})") }
+        }
+        _ => {
+            let mean = whole_gold(o.mean);
+            if it { format!("Circa {mean} g (senza fascia)") } else { format!("About {mean}g (no range)") }
+        }
+    }
+}
+
 /// Lots of `units` a day's share of the sales can take (`absorb` units a
 /// day), on listings of `hours`: each about what the listing's length
 /// absorbs, a day's worth at least, at most seven of them. (lots, size)
@@ -304,6 +323,9 @@ pub struct ResetStock {
     pub when_short: String,
     /// The head line, ready to show; where the number comes from.
     pub headline: String,
+    /// The head line without the reset's date, for a page whose title
+    /// already says it: "Circa 11 g (tra 7 e 17)".
+    pub amount: String,
     pub evidence_text: String,
     /// The house's price band a week ahead, the only one the lines draw
     /// from: `passed`, `failed` (its coverage test), `not_measured`.
@@ -451,6 +473,7 @@ impl Engine {
         };
         let Some(book) = book else {
             out.headline = headline_in(&settings.language, reset, &out.outcome, 0);
+            out.amount = amount_in(&settings.language, &out.outcome, 0);
             out.evidence_text = t("nessun dato di mercato: aggiorna il mercato", "no market data: refresh the market first");
             out.rhythm = RhythmInfo { state: RhythmState::Few.as_str().into(), text: rhythm_text(&settings, &RhythmGate::default()), ..rhythm_conventions() };
             return Ok(out);
@@ -743,6 +766,7 @@ impl Engine {
         };
         let lines: Vec<ResetLine> = lines.into_iter().map(|(l, _)| l).collect();
         out.headline = headline_in(&settings.language, reset, &out.outcome, lines.len());
+        out.amount = amount_in(&settings.language, &out.outcome, lines.len());
         out.evidence_text = evidence_text(&settings, &out.outcome, lines.len(), week);
         // The whole stock's risk.
         let with_base: Vec<Copper> = lines.iter().filter_map(|l| l.risk).collect();

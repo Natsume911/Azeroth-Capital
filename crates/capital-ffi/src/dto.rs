@@ -3447,6 +3447,8 @@ pub struct ResetStockInfo {
     /// December (04:00 UTC): about 120g (80 to 160)"; "(no range)";
     /// "For the reset: nothing to prepare"), and where it comes from.
     pub headline: String,
+    /// The head line without the reset's date (the panel's title says it).
+    pub amount: String,
     pub evidence_text: String,
     /// The price band a week ahead, the only one the lines draw from:
     /// `passed`, `failed` (its coverage test) or `not_measured`; without
@@ -3482,6 +3484,7 @@ impl From<engine::ResetStock> for ResetStockInfo {
             when: s.when,
             when_short: s.when_short,
             headline: s.headline,
+            amount: s.amount,
             evidence_text: s.evidence_text,
             week_band: s.week_band,
             outcome: OutcomeInfo::from(&s.outcome),
@@ -3639,7 +3642,8 @@ pub struct CalibrationInfo {
 impl CalibrationInfo {
     pub(crate) fn from_bands(market: String, b: &capital_engine::calibrate::Bands) -> Self {
         let price = b.price.as_ref();
-        let cover = |h: u32, dear: bool| price.and_then(|p| p.test.iter().find(|t| t.h == h)).map(|t| if dear { t.dear_coverage } else { t.coverage });
+        // A coverage with no case tested is no figure (not 0 %).
+        let cover = |h: u32, dear: bool| price.and_then(|p| p.test.iter().find(|t| t.h == h)).filter(|t| if dear { t.dear_cases > 0 } else { t.cases > 0 }).map(|t| if dear { t.dear_coverage } else { t.coverage });
         let picks = b.picks.as_ref();
         CalibrationInfo {
             market,

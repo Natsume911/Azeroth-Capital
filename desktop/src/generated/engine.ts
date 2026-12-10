@@ -1757,6 +1757,8 @@ export interface ResetStockInfo {
   when_short: string;
   /** The head line, ready to show ("For the reset on Wednesday 16 December (04:00 UTC): about 120g (80 to 160)"; "(no range)"; "For the reset: nothing to prepare"), and where it comes from. */
   headline: string;
+  /** The head line without the reset's date (the panel's title says it). */
+  amount: string;
   evidence_text: string;
   /** The price band a week ahead, the only one the lines draw from: `passed`, `failed` (its coverage test) or `not_measured`; without it, no line has a range and `evidence_text` says why. */
   week_band: string;

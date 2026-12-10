@@ -194,8 +194,9 @@ export function useTip<T extends HTMLElement>() {
   };
 }
 
-/** A tooltip's text: an optional title in bold, then one line each. */
-export function TipLines(p: { title?: string; lines: (string | null | undefined)[]; note?: string | null }) {
+/** A tooltip's text: an optional title in bold, then one line each; the note (one sentence or several, each on its own line) under a rule. */
+export function TipLines(p: { title?: string; lines: (string | null | undefined)[]; note?: string | null | (string | null | undefined)[] }) {
+  const notes = (Array.isArray(p.note) ? p.note : [p.note]).filter((n): n is string => !!n);
   return (
     <>
       {p.title && <div class="tip-title">{p.title}</div>}
@@ -206,7 +207,13 @@ export function TipLines(p: { title?: string; lines: (string | null | undefined)
             {l}
           </div>
         ))}
-      {p.note && <div class="tip-note">{p.note}</div>}
+      {notes.length > 0 && (
+        <div class="tip-note">
+          {notes.map((n, i) => (
+            <div key={i}>{n}</div>
+          ))}
+        </div>
+      )}
     </>
   );
 }

@@ -878,6 +878,11 @@ struct SettingsView: View {
     private func rangesReport(_ c: CalibrationInfo, at: Int64) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(rangesSentence(c, at: at)).font(.callout).fixedSize(horizontal: false, vertical: true)
+            // The week-ahead prices: a test of their own, used only by the
+            // stock for the reset; the sentence above does not count them.
+            Text(Self.weekRangeLine(c)).font(.callout)
+                .foregroundStyle(c.priceState7d == "failed" ? Color.caution : Color.primary)
+                .fixedSize(horizontal: false, vertical: true)
             if c.priceClassesFailed > 0 {
                 Text(c.priceClassesFailed == 1
                      ? L("1 classe di prezzo non stimabile", "1 class of price cannot be estimated")
@@ -916,6 +921,27 @@ struct SettingsView: View {
             profit = L("profitto non provato (\(picksVerdict))", "profit not tested (\(picksVerdict))")
         }
         return L("Fasce misurate \(Fmt.theDay(at)): \(price), \(profit).", "Ranges measured on \(Fmt.day(at)): \(price), \(profit).")
+    }
+
+    /// `Prezzi a una settimana (solo scorte per il reset): 81 % dentro, 79 %
+    /// a prezzi alti, 340 casi (passa)`: the week-ahead price range, how
+    /// often it held overall and on high prices, its test cases and state.
+    private static func weekRangeLine(_ c: CalibrationInfo) -> String {
+        let state: String
+        switch c.priceState7d {
+        case "passed": state = L("passa", "passes")
+        case "failed": state = L("non passa", "does not pass")
+        default: state = L("non misurata", "not measured")
+        }
+        var parts: [String] = []
+        if let cover = c.priceCover7d { parts.append(L("\(Fmt.ratio(cover)) dentro", "\(Fmt.ratio(cover)) inside")) }
+        if let dear = c.priceDear7d { parts.append(L("\(Fmt.ratio(dear)) a prezzi alti", "\(Fmt.ratio(dear)) at high prices")) }
+        if c.priceCases7d > 0 {
+            parts.append(c.priceCases7d == 1 ? L("1 caso", "1 case") : L("\(Fmt.int(c.priceCases7d)) casi", "\(Fmt.int(c.priceCases7d)) cases"))
+        }
+        let label = L("Prezzi a una settimana (solo scorte per il reset)", "Prices a week ahead (stock for the reset only)")
+        if parts.isEmpty { return label + ": " + state }
+        return label + ": " + parts.joined(separator: ", ") + " (" + state + ")"
     }
 
     private func forecastCheckHelper(_ check: ForecastCheck?, empty: Bool) -> String {
