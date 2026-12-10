@@ -4,14 +4,15 @@
 // the Mac app's TodayView.swift.
 
 import "./Dashboard.css";
+import type { ComponentChildren } from "preact";
 import { Swords } from "lucide-preact";
 import { L } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad, useStore } from "../store";
-import { engine, type GameEventInfo, type Plan, type StockAdviceInfo, type TradingView } from "../generated/engine";
-import { Bar, Chip, MoneyField, Panel, Spinner } from "../components/ui";
+import { engine, type GameEventInfo, type GoldTodayInfo, type Plan, type StockAdviceInfo, type TradingView } from "../generated/engine";
+import { Bar, Chip, Coins, EmptyLine, Money, MoneyField, Panel, Spinner } from "../components/ui";
 import { useState } from "preact/hooks";
-import { GoldLink, SetupStep, chooseGameFolder, countdown, dayStart, installAddon, measured, refreshNow, stockDetail } from "./DashboardParts";
+import { GoldLink, SetupStep, chooseGameFolder, countdown, dayStart, installAddon, measured, refreshNow, stockDetail, stockLine, howInGame, howInGameLabel } from "./DashboardParts";
 
 export function TodayPage() {
   const { app, nav } = useStore();
@@ -37,30 +38,8 @@ export function TodayPage() {
 
   return (
     <div class="page">
-      <div class="dx-today-head">
-        <div class="grow">
-          <h1>{L("Cosa fare oggi", "What to do today")}</h1>
-          <div class="intro dx-callout">
-            {L(
-              "Il giro che fa oro: compra i materiali, crea, vendi. In gioco lo stesso elenco è nel riquadro Prossimo passo, e un tasto fa ogni passo.",
-              "The cycle that makes gold: buy the materials, craft, sell. In game the same list is in the Next step panel, and one key does each step.",
-            )}
-          </div>
-        </div>
-        {gold && gold.characters > 0 && (
-          <div class="dx-today-gold">
-            <div class="caption">{L("Oro oggi", "Gold today")}</div>
-            <div class="dx-big" style={{ color: gold.change >= 0 ? "var(--profit)" : "var(--loss)" }}>
-              {(gold.change >= 0 ? "+" : "−") + Fmt.money(Math.abs(gold.change))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      <GoalPanel />
-
       {app && done(dashboard) && !ready && (
-        <Panel title={L("Per iniziare", "To start")}>
+        <Panel title={L("Per iniziare", "To start")} trailing={<GoldLink onClick={() => store.openSettings("gioco")}>{L("Impostazioni", "Settings")}</GoldLink>}>
           <div class="dx-setup">
             <SetupStep done={quotes > 0} title={L("Prezzi del mercato scaricati", "Market prices downloaded")} detail={L("Premi Aggiorna (Ctrl+R).", "Press Refresh (Ctrl+R).")}>
               <button class="btn" onClick={refreshNow}>
@@ -97,56 +76,46 @@ export function TodayPage() {
         </Panel>
       )}
 
-      <CyclePanel plan={plan.data ?? null} loaded={done(plan)} />
+      <CyclePanel plan={plan.data ?? null} loaded={done(plan)} gold={gold && gold.characters > 0 ? gold : null} />
 
       <div class="dx-pair">
         <DealsPanel deals={deals.data ?? null} loaded={done(deals)} />
         <StockPanel stock={stock.data ?? []} loaded={done(stock)} />
       </div>
 
-      {raid && <EventPanel e={raid} />}
+      <GoalPanel />
 
-      <div class="caption">
-        {L(
-          "Per l'analisi completa del mercato: Mercato e, sotto Altro, Panoramica, Domanda e Occasioni.",
-          "For the full market analysis: Market and, under More, Overview, Demand and Bargains.",
-        )}
-      </div>
+      {raid && <EventPanel e={raid} />}
     </div>
   );
 }
 
 // ---------------------------------------------------------------- cycle
 
-function CyclePanel(p: { plan: Plan | null; loaded: boolean }) {
+function CyclePanel(p: { plan: Plan | null; loaded: boolean; gold: GoldTodayInfo | null }) {
   const plan = p.plan;
+  const goldToday = p.gold && <Figure title={L("Oro oggi", "Gold today")} value={<Money copper={p.gold.change} signed />} />;
   let body;
   if (plan && plan.crafts.length > 0) {
     body = (
       <div class="col" style={{ gap: "16px" }}>
         <div class="dx-figures">
-          <Figure title={L("Guadagno atteso", "Expected profit")} value={Fmt.money(plan.expected_profit)} tint="var(--profit)" />
-          <Figure title={L("Da spendere", "To spend")} value={Fmt.money(plan.cash_needed)} />
+          <Figure title={L("Guadagno atteso", "Expected profit")} value={<Money copper={plan.expected_profit} signed />} />
+          <Figure title={L("Da spendere", "To spend")} value={plan.cash_needed > 0 ? <Coins copper={plan.cash_needed} /> : "—"} />
           {plan.character_name && <Figure title={L("Per", "For")} value={plan.character_name} />}
+          {goldToday}
         </div>
         <div class="dx-steps">
-          <Step
-            n={1}
-            title={L("Compra", "Buy")}
-            text={buyText(plan)}
-            where={L(
-              "In gioco: il tasto Prossimo passo all'asta, o la lista di Auctionator «Azeroth Capital · Spesa».",
-              "In game: the Next step key at the auction house, or Auctionator's list “Azeroth Capital · Shopping”.",
-            )}
-          />
-          <Step n={2} title={L("Crea", "Craft")} text={craftText(plan)} where={L("In gioco: alla finestra della professione, un lotto per pressione.", "In game: at the profession window, one batch per press.")} />
-          <Step n={3} title={L("Vendi", "Sell")} text={sellText(plan)} where={L("In gioco: pannello d'asta, scheda Vendi, al prezzo dell'app.", "In game: auction panel, Sell tab, at the app's price.")} />
+          <Step n={1} title={L("Compra", "Buy")} text={buyText(plan)} />
+          <Step n={2} title={L("Crea", "Craft")} text={craftText(plan)} />
+          <Step n={3} title={L("Vendi", "Sell")} text={sellText(plan)} />
         </div>
       </div>
     );
   } else if (plan) {
     body = (
       <div class="col" style={{ gap: "6px" }}>
+        {goldToday && <div class="dx-figures">{goldToday}</div>}
         <div class="dx-callout dx-medium">{L("Nessun craft conviene adesso.", "No craft pays right now.")}</div>
         {plan.notes.slice(0, 3).map((n, i) => (
           <div key={i} class="caption">
@@ -162,31 +131,28 @@ function CyclePanel(p: { plan: Plan | null; loaded: boolean }) {
     body = <Spinner />;
   }
   return (
-    <Panel title={L("Il tuo giro", "Your cycle")} trailing={<GoldLink onClick={() => store.openProduction("planner")}>{L("Apri il piano", "Open the plan")}</GoldLink>}>
+    <Panel title={L("Il tuo giro", "Your cycle")} help={howInGame()} helpLabel={howInGameLabel()} trailing={<GoldLink onClick={() => store.openProduction("planner")}>{L("Apri il piano", "Open the plan")}</GoldLink>}>
       {body}
     </Panel>
   );
 }
 
-function Figure(p: { title: string; value: string; tint?: string }) {
+function Figure(p: { title: string; value: ComponentChildren }) {
   return (
     <div class="col" style={{ gap: "2px" }}>
       <div class="caption">{p.title}</div>
-      <div class="dx-big" style={p.tint ? { color: p.tint } : undefined}>
-        {p.value}
-      </div>
+      <div class="dx-big">{p.value}</div>
     </div>
   );
 }
 
-function Step(p: { n: number; title: string; text: string; where: string }) {
+function Step(p: { n: number; title: string; text: string }) {
   return (
     <div class="dx-step">
       <span class="dx-step-n">{p.n}</span>
       <div>
         <div class="dx-semibold">{p.title}</div>
         <div class="dx-callout selectable">{p.text}</div>
-        <div class="caption">{p.where}</div>
       </div>
     </div>
   );
@@ -210,7 +176,7 @@ function buyText(p: Plan): string {
 
 function craftText(p: Plan): string {
   const top = [...p.crafts].sort((a, b) => b.expected_profit - a.expected_profit).slice(0, 3);
-  const names = top.map((c) => `${c.crafts}× ${c.name} (+${Fmt.money(c.expected_profit)})`).join(", ");
+  const names = top.map((c) => `${c.crafts}× ${c.name} (${Fmt.signedCoins(c.expected_profit)})`).join(", ");
   const more = p.crafts.length > 3 ? L(` e altri ${p.crafts.length - 3}`, ` and ${p.crafts.length - 3} more`) : "";
   return names + more + ".";
 }
@@ -234,7 +200,11 @@ function DealsPanel(p: { deals: TradingView | null; loaded: boolean }) {
   return (
     <Panel title={L("Occasioni di oggi", "Today's bargains")} trailing={<GoldLink onClick={() => store.go("trading")}>{L("Tutte", "All")}</GoldLink>}>
       {vendor.length === 0 && flips.length === 0 ? (
-        <div class="dx-callout muted">{p.loaded ? L("Nessuna occasione sicura adesso.", "No safe bargain right now.") : "…"}</div>
+        p.loaded ? (
+          <EmptyLine text={L("Nessuna occasione sicura adesso.", "No safe bargain right now.")} action={{ title: L("Apri Occasioni", "Open Bargains"), run: () => store.go("trading") }} />
+        ) : (
+          <div class="dx-callout muted">…</div>
+        )
       ) : (
         <div class="dx-list">
           {vendor.map((v) => (
@@ -242,7 +212,7 @@ function DealsPanel(p: { deals: TradingView | null; loaded: boolean }) {
               key={`v${v.item_id}`}
               id={v.item_id}
               name={v.name}
-              text={L(`Compra ${v.quantity} a ≤ ${Fmt.money(v.max_unit)} e vendili al mercante.`, `Buy ${v.quantity} at ≤ ${Fmt.money(v.max_unit)} and sell them to a vendor.`)}
+              text={L(`Compra ${v.quantity} a ≤ ${Fmt.coins(v.max_unit)} e vendili al mercante.`, `Buy ${v.quantity} at ≤ ${Fmt.coins(v.max_unit)} and sell them to a vendor.`)}
               profit={v.profit}
             />
           ))}
@@ -251,7 +221,7 @@ function DealsPanel(p: { deals: TradingView | null; loaded: boolean }) {
               key={`f${f.item_id}`}
               id={f.item_id}
               name={f.name}
-              text={L(`Compra ${f.quantity} a ${Fmt.money(f.buy_unit)}, rivendi a ${Fmt.money(f.sell_unit)}.`, `Buy ${f.quantity} at ${Fmt.money(f.buy_unit)}, resell at ${Fmt.money(f.sell_unit)}.`)}
+              text={L(`Compra ${f.quantity} a ${Fmt.coins(f.buy_unit)}, rivendi a ${Fmt.coins(f.sell_unit)}.`, `Buy ${f.quantity} at ${Fmt.coins(f.buy_unit)}, resell at ${Fmt.coins(f.sell_unit)}.`)}
               profit={f.total_profit}
             />
           ))}
@@ -268,8 +238,8 @@ function Line(p: { id: number; name: string; text: string; profit: number }) {
         <div class="dx-callout dx-medium dx-1line">{p.name}</div>
         <div class="caption">{p.text}</div>
       </div>
-      <div class="trail dx-callout num" style={{ color: "var(--profit)" }}>
-        {"+" + Fmt.money(p.profit)}
+      <div class="trail dx-callout">
+        <Money copper={p.profit} signed />
       </div>
     </button>
   );
@@ -292,8 +262,8 @@ function StockPanel(p: { stock: StockAdviceInfo[]; loaded: boolean }) {
               </span>
               <div class="lead">
                 <div class="dx-callout dx-medium dx-1line">{`${a.quantity}× ${a.name}`}</div>
-                <div class="caption dx-clamp3" title={stockDetail(a)}>
-                  {stockDetail(a)}
+                <div class="caption dx-1line" title={stockDetail(a)}>
+                  {stockLine(a)}
                 </div>
               </div>
             </div>
@@ -367,9 +337,20 @@ function GoalPanel() {
     setGoal(null);
     setEditing(false);
   };
+  const help = L(
+    "L'app confronta l'oro di tutti i tuoi personaggi con il ritmo che hai tenuto davvero nell'ultima settimana, e ti dice quanto serve al giorno.",
+    "The app sets the gold of all your characters against the pace you actually kept over the last week, and tells you what it takes a day.",
+  );
+  if (!goal && !editing) {
+    return (
+      <Panel title={L("Il tuo obiettivo", "Your goal")} help={help}>
+        <EmptyLine text={L("Nessun obiettivo", "No goal")} action={{ title: L("Imposta", "Set"), run: () => setEditing(true) }} />
+      </Panel>
+    );
+  }
   if (!goal || editing) {
     return (
-      <Panel title={L("Il tuo obiettivo", "Your goal")}>
+      <Panel title={L("Il tuo obiettivo", "Your goal")} help={help}>
         <div class="row wrap">
           <span>{L("Voglio arrivare a", "I want to reach")}</span>
           <MoneyField value={amount} onChange={setAmount} placeholder="1000g" width={130} />
@@ -378,16 +359,13 @@ function GoalPanel() {
           <button class="btn primary" disabled={!amount} onClick={save}>
             {L("Imposta", "Set")}
           </button>
+          <button class="btn" onClick={() => setEditing(false)}>
+            {L("Annulla", "Cancel")}
+          </button>
           {goal && (
-            <button class="btn" onClick={clear}>
+            <button class="btn danger-text" onClick={clear}>
               {L("Togli l'obiettivo", "Remove the goal")}
             </button>
-          )}
-        </div>
-        <div class="caption">
-          {L(
-            "L'app confronta l'oro di tutti i tuoi personaggi con il ritmo che hai tenuto davvero nell'ultima settimana, e ti dice quanto serve al giorno.",
-            "The app sets the gold of all your characters against the pace you actually kept over the last week, and tells you what it takes a day.",
           )}
         </div>
       </Panel>
@@ -399,6 +377,7 @@ function GoalPanel() {
   return (
     <Panel
       title={L("Il tuo obiettivo", "Your goal")}
+      help={help}
       trailing={
         <button class="btn link" onClick={() => setEditing(true)}>
           {L("Cambia", "Change")}
@@ -408,9 +387,11 @@ function GoalPanel() {
       {d ? (
         <>
           <div class="row" style={{ alignItems: "baseline" }}>
-            <span class="dx-big gold">{Fmt.gold(d.current)}</span>
+            <span class="dx-big gold">
+              <Coins copper={d.current} />
+            </span>
             <span class="muted">
-              {L(`di ${Fmt.gold(d.goal)} entro il ${Fmt.day(d.deadline)}`, `of ${Fmt.gold(d.goal)} by ${Fmt.day(d.deadline)}`)}
+              {L(`di ${Fmt.coins(d.goal)} entro il ${Fmt.day(d.deadline)}`, `of ${Fmt.coins(d.goal)} by ${Fmt.day(d.deadline)}`)}
             </span>
           </div>
           <Bar value={share} color={d.remaining === 0 ? "var(--profit)" : "var(--gold)"} />
@@ -418,8 +399,8 @@ function GoalPanel() {
             {d.remaining === 0
               ? L("Obiettivo raggiunto.", "Goal reached.")
               : [
-                  L(`Mancano ${Fmt.gold(d.remaining)} in ${Math.ceil(d.days_left)} giorni`, `${Fmt.gold(d.remaining)} to go in ${Math.ceil(d.days_left)} days`),
-                  d.needed_per_day != null ? L(`: ${Fmt.gold(d.needed_per_day)} al giorno.`, `: ${Fmt.gold(d.needed_per_day)} a day.`) : ".",
+                  L(`Mancano ${Fmt.coins(d.remaining)} in ${Math.ceil(d.days_left)} giorni`, `${Fmt.coins(d.remaining)} to go in ${Math.ceil(d.days_left)} days`),
+                  d.needed_per_day != null ? L(`: ${Fmt.coins(d.needed_per_day)} al giorno.`, `: ${Fmt.coins(d.needed_per_day)} a day.`) : ".",
                 ].join("")}
             {d.remaining > 0 &&
               (d.pace_per_day == null
@@ -428,8 +409,8 @@ function GoalPanel() {
                   ? " " + L(`Negli ultimi ${Math.round(d.pace_days)} giorni il tuo oro non è cresciuto.`, `Your gold has not grown over the last ${Math.round(d.pace_days)} days.`)
                   : " " +
                     L(
-                      `Al ritmo degli ultimi ${Math.round(d.pace_days)} giorni (${Fmt.gold(d.pace_per_day)} al giorno) ci arrivi il ${Fmt.day(d.eta)}: ${onTrack ? "in tempo" : "dopo la scadenza"}.`,
-                      `At the last ${Math.round(d.pace_days)} days' pace (${Fmt.gold(d.pace_per_day)} a day) you get there on ${Fmt.day(d.eta)}: ${onTrack ? "in time" : "after the deadline"}.`,
+                      `Al ritmo degli ultimi ${Math.round(d.pace_days)} giorni (${Fmt.coins(d.pace_per_day)} al giorno) ci arrivi il ${Fmt.day(d.eta)}: ${onTrack ? "in tempo" : "dopo la scadenza"}.`,
+                      `At the last ${Math.round(d.pace_days)} days' pace (${Fmt.coins(d.pace_per_day)} a day) you get there on ${Fmt.day(d.eta)}: ${onTrack ? "in time" : "after the deadline"}.`,
                     ))}
           </div>
         </>

@@ -9,7 +9,7 @@ import { L } from "./i18n";
 import * as Fmt from "./format";
 import { act, store, useLoad, useStore, type Page } from "./store";
 import { engine, type Dashboard } from "./generated/engine";
-import { Dialog, Segmented, Spinner } from "./components/ui";
+import { Coins, Dialog, Segmented, Spinner } from "./components/ui";
 import { TodayPage } from "./pages/Today";
 import { DashboardPage } from "./pages/Dashboard";
 import { MarketPage } from "./pages/Market";
@@ -92,7 +92,9 @@ function Sidebar(p: { page: Page; dashboard?: Dashboard }) {
         {p.dashboard && (
           <>
             <div class="label">{L("Patrimonio", "Net worth")}</div>
-            <div class="worth">{Fmt.gold(p.dashboard.gold + p.dashboard.goods_market_value)}</div>
+            <div class="worth">
+              <Coins copper={p.dashboard.gold + p.dashboard.goods_market_value} />
+            </div>
           </>
         )}
         <div class="faint small">v{store.app?.app_version}</div>
@@ -103,22 +105,19 @@ function Sidebar(p: { page: Page; dashboard?: Dashboard }) {
 
 function MarketPicker() {
   const { app } = useStore();
-  if (!app?.settings) return null;
+  const settings = store.settings();
+  if (!app || !settings) return null;
   return (
     <Segmented
       title={L("Casa d'aste", "Auction house")}
-      value={app.market.house}
+      value={settings.house}
       options={[
         { value: "alliance", label: L("Alleanza", "Alliance") },
         { value: "horde", label: L("Orda", "Horde") },
         { value: "neutral", label: "Blackwater" },
       ]}
       onChange={(house) => {
-        if (!app.settings || app.settings.house === house) return;
-        void act(async () => {
-          await call("app.save_settings", { settings: { ...app.settings, house } });
-          await call("app.refresh", { force: false });
-        });
+        if (settings.house !== house) void store.saveSettings({ house }, { refresh: true });
       }}
     />
   );
@@ -146,7 +145,8 @@ function Toolbar(p: { page: Page; dashboard?: Dashboard }) {
         </span>
       )}
       <MarketPicker />
-      {p.dashboard?.snapshot_at && (
+      {/* In the demo the chip and the status bar already say where prices come from. */}
+      {!app?.demo && p.dashboard?.snapshot_at && (
         <div class="source-age">
           <div class="strong">{Fmt.source(p.dashboard.source)}</div>
           <div class="muted">{Fmt.age(p.dashboard.snapshot_at)}</div>

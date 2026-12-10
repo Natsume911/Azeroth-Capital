@@ -2,13 +2,14 @@
 // positions, their auctions and where they stand, the characters; as the
 // Mac app's PortfolioView.swift.
 
-import { Banknote, CircleDollarSign, ClockExclamationPoint, Droplet, Info, Package, Trash } from "lucide-preact";
+import { useState } from "preact/hooks";
+import { Banknote, CircleDollarSign, ClockExclamationPoint, Droplet, Info, Package } from "lucide-preact";
 import { call } from "../bridge";
 import { L } from "../i18n";
 import * as Fmt from "../format";
 import { act, store, useLoad } from "../store";
 import { engine, type CharacterSummary, type OwnAuctionInfo, type Position } from "../generated/engine";
-import { Chip, Coins, ItemIcon, MetricTile, Panel, Table, TileGrid, type Column } from "../components/ui";
+import { Chip, Coins, Confirm, EmptyLine, ItemIcon, MetricTile, Panel, RowMenu, Table, TileGrid, type Column } from "../components/ui";
 import "./Portfolio.css";
 
 function positionColumns(): Column<Position>[] {
@@ -22,7 +23,7 @@ function positionColumns(): Column<Position>[] {
         </span>
       ),
     },
-    { key: "qty", title: L("Quantità", "Qty"), num: true, width: 80, render: (p) => String(p.quantity) },
+    { key: "qty", title: L("Quantità", "Qty"), num: true, width: 80, render: (p) => Fmt.int(p.quantity) },
     { key: "where", title: L("Dove", "Where"), render: (p) => <span class="muted">{p.locations.map(Fmt.location).join(", ")}</span> },
     { key: "unit", title: L("Unitario", "Unit"), num: true, render: (p) => <Coins copper={p.unit_market} /> },
     { key: "value", title: L("Valore", "Value"), num: true, render: (p) => <Coins copper={p.market_value} /> },
@@ -56,18 +57,40 @@ function auctionColumns(): Column<OwnAuctionInfo>[] {
           <Chip text={L("senza prezzi", "no prices")} color="var(--secondary)" title={L("Prezzi di questa casa d'aste non scaricati.", "This auction house's prices are not downloaded.")} />
         ),
     },
-    { key: "price", title: L("Prezzo", "Price"), num: true, render: (a) => `${a.quantity}× ${Fmt.money(a.unit_price)}` },
+    {
+      key: "price",
+      title: L("Prezzo", "Price"),
+      num: true,
+      render: (a) => (
+        <>
+          {a.quantity}× <Coins copper={a.unit_price} />
+        </>
+      ),
+    },
     { key: "min", title: L("Minimo mercato", "Market min"), num: true, render: (a) => <Coins copper={a.market_min} /> },
-    { key: "ahead", title: L("Davanti a te", "Ahead of you"), num: true, render: (a) => (a.units_ahead !== null ? String(a.units_ahead) : "—") },
-    { key: "reach", title: L("Arrivo stimato", "Reached in"), num: true, render: (a) => Fmt.days(a.days_to_reach) },
+    {
+      key: "ahead",
+      title: L("Davanti a te", "Ahead of you"),
+      num: true,
+      help: L("Unità più economiche della tua: chi compra le prende prima.", "Units cheaper than yours: buyers take them first."),
+      render: (a) => (a.units_ahead !== null ? Fmt.int(a.units_ahead) : "—"),
+    },
+    {
+      key: "reach",
+      title: L("Arrivo stimato", "Reached in"),
+      num: true,
+      help: L("Quando, al ritmo di vendita, toccherà alla tua asta.", "When, at the sales pace, your auction's turn comes."),
+      render: (a) => Fmt.days(a.days_to_reach),
+    },
     {
       key: "chance",
       title: L("Prob. vendita", "Sell chance"),
       num: true,
+      help: L("Probabilità di vendere prima della scadenza (modello di Poisson sul ritmo giornaliero).", "Chance of selling before expiry (Poisson model on the daily pace)."),
       render: (a) => <span style={{ color: (a.sell_probability ?? 1) < 0.5 ? "var(--loss)" : undefined }}>{a.sell_probability !== null ? Fmt.ratio(a.sell_probability) : "—"}</span>,
     },
     { key: "repost", title: L("Ripubblica a", "Repost at"), num: true, render: (a) => <Coins copper={a.suggested_price} /> },
-    { key: "expires", title: L("Scade", "Expires"), render: (a) => <span class="muted">{a.hours_left !== null ? `${a.hours_left.toFixed(0)} h` : "—"}</span> },
+    { key: "expires", title: L("Scade", "Expires"), render: (a) => <span class="muted">{a.hours_left !== null ? `${Fmt.number(a.hours_left, 0)} h` : "—"}</span> },
   ];
 }
 
@@ -75,12 +98,10 @@ function Auctions(p: { auctions: OwnAuctionInfo[] }) {
   const auctions = p.auctions;
   if (!auctions.length) {
     return (
-      <div class="muted">
-        {L(
-          "Nessuna asta registrata: apri la casa d'aste in gioco con l'addon attivo, poi /reload e importa.",
-          "No auctions recorded: open the auction house in game with the addon enabled, then /reload and import.",
-        )}
-      </div>
+      <EmptyLine
+        text={L("Nessuna asta registrata: apri la casa d'aste in gioco con l'addon attivo, poi /reload.", "No auctions recorded: open the auction house in game with the addon enabled, then /reload.")}
+        action={{ title: L("Importa dal gioco", "Import from the game"), run: () => (store.app?.wow_folder ? void act(() => call("app.import_game")) : store.openSettings("gioco")) }}
+      />
     );
   }
   // Auctions in a house whose prices are not downloaded: say which, with the switch.
@@ -105,18 +126,13 @@ function Auctions(p: { auctions: OwnAuctionInfo[] }) {
       <div class="pf-table">
         <Table rows={auctions} columns={auctionColumns()} rowKey={(r) => auctions.indexOf(r)} maxHeight="380px" />
       </div>
-      <div class="caption">
-        {L(
-          'Chi compra prende prima le unità più economiche: "davanti a te" sono quelle che venderanno prima della tua. La probabilità di vendita entro la scadenza usa il ritmo di vendita giornaliero (modello di Poisson). Le aste si aggiornano quando apri la casa d\'aste in gioco.',
-          'Buyers take the cheapest units first: "ahead of you" are the units that sell before yours. The chance of selling before expiry uses the daily sales pace (Poisson model). Auctions update when you open the auction house in game.',
-        )}
-      </div>
     </>
   );
 }
 
 function CharacterRow(p: { c: CharacterSummary }) {
   const c = p.c;
+  const [confirm, setConfirm] = useState(false);
   const where = c.market ? Fmt.market(Fmt.marketFromPath(c.market)) : "—";
   return (
     <div class="list-row">
@@ -135,19 +151,22 @@ function CharacterRow(p: { c: CharacterSummary }) {
           <div class="small muted">{`${L("aggiornato", "updated")} ${Fmt.age(c.updated_at)}`}</div>
         )}
       </div>
-      {!c.profile_only && <span class="num">{Fmt.gold(c.money)}</span>}
-      <button
-        class="btn icon danger"
-        title={L("Rimuovi dall'app (non dal gioco)", "Remove from the app (not from the game)")}
-        onClick={() =>
-          void act(async () => {
-            await engine.deleteCharacter(c.id);
-            await call("app.reload");
-          })
-        }
-      >
-        <Trash size={15} />
-      </button>
+      {!c.profile_only && <Coins copper={c.money} />}
+      <RowMenu items={[{ label: L("Rimuovi dall'app…", "Remove from the app…"), danger: true, run: () => setConfirm(true) }]} />
+      {confirm && (
+        <Confirm
+          title={L(`Rimuovere ${c.name} dall'app?`, `Remove ${c.name} from the app?`)}
+          body={L("Il personaggio resta nel gioco; i suoi dati tornano al prossimo /reload.", "The character stays in the game; its data comes back at the next /reload.")}
+          confirm={L("Rimuovi", "Remove")}
+          onClose={() => setConfirm(false)}
+          onConfirm={() =>
+            void act(async () => {
+              await engine.deleteCharacter(c.id);
+              await call("app.reload");
+            })
+          }
+        />
+      )}
     </div>
   );
 }
@@ -164,38 +183,38 @@ export function PortfolioPage() {
         <>
           <div class="pf-tiles">
             <TileGrid>
-              <MetricTile title={L("Patrimonio", "Net worth")} value={Fmt.gold(p.gold + p.goods_market_value)} tint="var(--gold)" icon={Banknote} />
+              <MetricTile title={L("Patrimonio", "Net worth")} value={<Coins copper={p.gold + p.goods_market_value} />} tint="var(--gold)" icon={Banknote} />
               <MetricTile
                 title={L("Liquidazione", "Liquidation")}
-                value={Fmt.gold(p.gold + p.goods_liquidation_value)}
+                value={<Coins copper={p.gold + p.goods_liquidation_value} />}
                 detail={L("vendendo in 7 giorni senza crollare il prezzo", "selling over 7 days without crashing the price")}
                 icon={Droplet}
+                help={L(
+                  "Il valore di liquidazione considera il taglio d'asta e quanto il mercato riesce ad assorbire in una settimana. Oggetti vincolati e varianti senza prezzo non sono conteggiati.",
+                  "Liquidation value accounts for the auction cut and how much the market can absorb in a week. Bound items and unpriced variants are not counted.",
+                )}
               />
-              <MetricTile title={L("Oro", "Gold")} value={Fmt.gold(p.gold)} icon={CircleDollarSign} />
+              <MetricTile title={L("Oro", "Gold")} value={<Coins copper={p.gold} />} icon={CircleDollarSign} />
               <MetricTile
                 title={L("Merci", "Goods")}
-                value={Fmt.gold(p.goods_market_value)}
-                detail={L(`${p.unvalued_units} unità non valutate`, `${p.unvalued_units} units unvalued`)}
+                value={<Coins copper={p.goods_market_value} />}
+                detail={
+                  <>
+                    {Object.entries(p.by_location)
+                      .sort((a, b) => b[1] - a[1])
+                      .map(([where, value], i) => (
+                        <span key={where}>
+                          {i > 0 ? " · " : ""}
+                          {Fmt.location(where)} <Coins copper={value} />
+                        </span>
+                      ))}
+                    {p.unvalued_units > 0 && <div>{L(`${p.unvalued_units} unità non valutate`, `${p.unvalued_units} units unvalued`)}</div>}
+                  </>
+                }
                 icon={Package}
               />
             </TileGrid>
           </div>
-          {Object.keys(p.by_location).length > 0 && (
-            <Panel title={L("Per posizione", "By location")}>
-              <div class="row wrap" style={{ gap: "12px 28px" }}>
-                {Object.entries(p.by_location)
-                  .sort((a, b) => b[1] - a[1])
-                  .map(([where, value]) => (
-                    <div key={where} class="col" style={{ gap: "1px" }}>
-                      <span class="caption">{Fmt.location(where)}</span>
-                      <span class="num" style={{ textAlign: "left" }}>
-                        {Fmt.gold(value)}
-                      </span>
-                    </div>
-                  ))}
-              </div>
-            </Panel>
-          )}
           {p.stale_sections.length > 0 && (
             <div class="row caption" style={{ gap: "6px", color: "var(--caution)" }}>
               <ClockExclamationPoint size={14} />
@@ -209,7 +228,13 @@ export function PortfolioPage() {
           </Panel>
         </>
       )}
-      <Panel title={L("Le tue aste", "Your auctions")}>
+      <Panel
+        title={L("Le tue aste", "Your auctions")}
+        help={L(
+          'Chi compra prende prima le unità più economiche: "davanti a te" sono quelle che venderanno prima della tua. La probabilità di vendita entro la scadenza usa il ritmo di vendita giornaliero (modello di Poisson). Le aste si aggiornano quando apri la casa d\'aste in gioco.',
+          'Buyers take the cheapest units first: "ahead of you" are the units that sell before yours. The chance of selling before expiry uses the daily sales pace (Poisson model). Auctions update when you open the auction house in game.',
+        )}
+      >
         <Auctions auctions={auctions.data ?? []} />
       </Panel>
       <Panel title={L("Personaggi", "Characters")}>
@@ -220,15 +245,12 @@ export function PortfolioPage() {
             ))}
           </div>
         ) : (
-          <div class="muted">{L("Collega l'account Battle.net o importa i personaggi da Impostazioni.", "Link your Battle.net account or import characters in Settings.")}</div>
+          <EmptyLine
+            text={L("Collega l'account Battle.net o importa i personaggi dal gioco.", "Link your Battle.net account or import characters from the game.")}
+            action={{ title: L("Impostazioni", "Settings"), run: () => store.openSettings("battlenet") }}
+          />
         )}
       </Panel>
-      <div class="caption">
-        {L(
-          "Il valore di liquidazione considera il taglio d'asta e quanto il mercato riesce ad assorbire in una settimana. Oggetti vincolati e varianti senza prezzo non sono conteggiati.",
-          "Liquidation value accounts for the auction cut and how much the market can absorb in a week. Bound items and unpriced variants are not counted.",
-        )}
-      </div>
     </div>
   );
 }

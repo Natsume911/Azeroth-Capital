@@ -2,16 +2,14 @@
 // the Mac app's DemandView.swift.
 
 import "./Demand.css";
-import { ArrowUpRight, ChartColumn, RotateCcwClock, Users } from "lucide-preact";
+import { ChartColumn, RotateCcwClock, Users } from "lucide-preact";
 import { L } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad } from "../store";
 import { engine, type DemandInfo, type DemandItemInfo, type LevelForecastInfo, type LevelPoint } from "../generated/engine";
-import { Coins, EmptyState, MetricTile, Panel, Spinner, Table, TileGrid, byNum, byText, type Column } from "../components/ui";
+import { Coins, EmptyState, ItemName, MetricTile, Panel, Spinner, Table, TileGrid, byNum, byText, type Column } from "../components/ui";
 
-const signed = (v: number, digits: number) => `${v >= 0 ? "+" : ""}${v.toFixed(digits)}`;
-const signedPct = (v: number, digits = 0) => `${signed(v, digits)}%`;
-const pct = (share: number) => `${(share * 100).toFixed(0)}%`;
+const pct = (share: number) => Fmt.ratio(share);
 /** Green up, red down, grey within `still` of zero. */
 const moveColor = (v: number, still: number) => (Math.abs(v) < still ? "var(--secondary)" : v > 0 ? "var(--profit)" : "var(--loss)");
 
@@ -24,13 +22,6 @@ export function DemandPage() {
       {d && f ? (
         <>
           <Metrics d={d} f={f} />
-          <div class="dm-split">
-            <Brackets f={f} />
-            <div class="dm-side">
-              <MedianPanel series={d.median_series} />
-              <ArmorPanel f={f} />
-            </div>
-          </div>
           <ItemsPanel
             title={L(`Materiali: domanda attesa tra ${Math.trunc(f.horizon_days)} giorni`, `Materials: expected demand in ${Math.trunc(f.horizon_days)} days`)}
             note={L(
@@ -44,11 +35,12 @@ export function DemandPage() {
             note={L("Equipaggiamento e consumabili richiesti dalle fasce di livello che stanno guadagnando compratori.", "Gear and consumables wanted by the level ranges gaining buyers.")}
             rows={d.rising_items}
           />
-          <div class="caption dm-method">
-            {L(
-              "Come funziona: non esiste un censimento pubblico dei giocatori, ma la casa d'aste mostra dove sono. Ogni oggetto con un livello richiesto vende a personaggi di quel livello: pesando le vendite giornaliere si ottiene la distribuzione dei compratori attivi. Il confronto con una settimana fa dà la direzione, proiettata a due settimane con un limite al raddoppio. È una stima dal mercato reale, non un dato ufficiale; con più storico diventa più affidabile.",
-              "How it works: there is no public census of players, but the auction house shows where they are. Every item with a required level sells to characters of that level: weighting daily sales gives the distribution of active buyers. Comparing with a week ago gives the direction, projected two weeks ahead and capped at doubling. It is an estimate from the real market, not official data; more history makes it more reliable.",
-            )}
+          <div class="dm-split">
+            <Brackets f={f} />
+            <div class="dm-side">
+              <MedianPanel series={d.median_series} />
+              <ArmorPanel f={f} />
+            </div>
           </div>
         </>
       ) : d ? (
@@ -73,33 +65,37 @@ function Metrics(p: { d: DemandInfo; f: LevelForecastInfo }) {
   const { d, f } = p;
   const horizon = Math.trunc(f.horizon_days);
   const volume = (f.total_factor - 1) * 100;
+  const level = (v: number | null) => (v !== null ? Fmt.number(v, 0) : "—");
   return (
     <div class="dm-kpis">
       <TileGrid>
         <MetricTile
           title={L("Livello mediano", "Median level")}
-          value={f.median_level !== null ? f.median_level.toFixed(1) : "—"}
-          detail={f.level_velocity !== null ? L(`${signed(f.level_velocity, 2)} livelli al giorno`, `${signed(f.level_velocity, 2)} levels a day`) : L("tendenza dopo una settimana", "trend after a week")}
+          value={`${level(f.median_level)} → ${level(f.projected_median)}`}
+          detail={
+            L(`oggi → tra ${horizon} giorni`, `today → in ${horizon} days`) +
+            (f.level_velocity !== null ? L(` · ${Fmt.signed(f.level_velocity, 2)} livelli al giorno`, ` · ${Fmt.signed(f.level_velocity, 2)} levels a day`) : L(" · tendenza dopo una settimana", " · trend after a week"))
+          }
           tint="var(--gold)"
           icon={Users}
+          help={L(
+            "Come funziona: non esiste un censimento pubblico dei giocatori, ma la casa d'aste mostra dove sono. Ogni oggetto con un livello richiesto vende a personaggi di quel livello: pesando le vendite giornaliere si ottiene la distribuzione dei compratori attivi. Il confronto con una settimana fa dà la direzione, proiettata a due settimane con un limite al raddoppio. È una stima dal mercato reale, non un dato ufficiale; con più storico diventa più affidabile.",
+            "How it works: there is no public census of players, but the auction house shows where they are. Every item with a required level sells to characters of that level: weighting daily sales gives the distribution of active buyers. Comparing with a week ago gives the direction, projected two weeks ahead and capped at doubling. It is an estimate from the real market, not official data; more history makes it more reliable.",
+          )}
         />
-        <MetricTile
-          title={L(`Tra ${horizon} giorni`, `In ${horizon} days`)}
-          value={f.projected_median !== null ? f.projected_median.toFixed(1) : "—"}
-          detail={L("livello mediano previsto", "projected median level")}
-          icon={ArrowUpRight}
-        />
-        <MetricTile
-          title={L("Volume", "Volume")}
-          value={signedPct(volume, 0)}
-          detail={L("vendite previste di oggetti con livello", "projected sales of leveled items")}
-          tint={Fmt.signedColor(Math.trunc((f.total_factor - 1) * 1000))}
-          icon={ChartColumn}
-        />
+        {Math.round(volume) !== 0 && Number.isFinite(volume) && (
+          <MetricTile
+            title={L("Volume", "Volume")}
+            value={Fmt.percent(volume, true, 0)}
+            detail={L("vendite previste di oggetti con livello", "projected sales of leveled items")}
+            tint={Fmt.signedColor(Math.trunc((f.total_factor - 1) * 1000))}
+            icon={ChartColumn}
+          />
+        )}
         <MetricTile
           title={L("Dati", "Data")}
-          value={String(d.profiles)}
-          detail={L(`profili su ${d.history_days.toFixed(0)} giorni`, `profiles over ${d.history_days.toFixed(0)} days`)}
+          value={Fmt.int(d.profiles)}
+          detail={L(`profili su ${Fmt.number(d.history_days, 0)} giorni`, `profiles over ${Fmt.number(d.history_days, 0)} days`)}
           icon={RotateCcwClock}
         />
       </TileGrid>
@@ -130,7 +126,7 @@ function Brackets(p: { f: LevelForecastInfo }) {
               </div>
               <span class="dm-share num">{pct(b.share)}</span>
               <span class="dm-change num" style={{ color: moveColor(change, 3) }}>
-                {signedPct(change, 0)}
+                {Fmt.percent(change, true, 0)}
               </span>
             </div>
           );
@@ -184,8 +180,8 @@ function MedianPanel(p: { series: LevelPoint[] }) {
         <div class="col" style={{ gap: "4px" }}>
           <WideSparkline values={s.map((x) => Math.trunc(x.level * 100))} height={54} />
           <div class="row caption num" style={{ justifyContent: "space-between" }}>
-            <span>{(s[0]?.level ?? 0).toFixed(1)}</span>
-            <span>{(s[s.length - 1]?.level ?? 0).toFixed(1)}</span>
+            <span>{Fmt.number(s[0]?.level ?? 0, 1)}</span>
+            <span>{Fmt.number(s[s.length - 1]?.level ?? 0, 1)}</span>
           </div>
         </div>
       ) : (
@@ -199,7 +195,13 @@ function MedianPanel(p: { series: LevelPoint[] }) {
 
 function ArmorPanel(p: { f: LevelForecastInfo }) {
   return (
-    <Panel title={L("Tipo di armatura richiesto", "Armor type in demand")}>
+    <Panel
+      title={L("Tipo di armatura richiesto", "Armor type in demand")}
+      help={L(
+        "Indica le classi che comprano: stoffa per maghi, sacerdoti e stregoni; cuoio per druidi e ladri (e cacciatori e sciamani prima del 40); maglia per cacciatori e sciamani dal 40; piastre per guerrieri e paladini dal 40.",
+        "Hints at the classes buying: cloth for mages, priests and warlocks; leather for druids and rogues (and hunters and shamans before 40); mail for hunters and shamans from 40; plate for warriors and paladins from 40.",
+      )}
+    >
       <div class="dm-armor">
         {p.f.armor.map((a) => {
           const delta = a.share_before !== null ? (a.share - a.share_before) * 100 : null;
@@ -209,18 +211,12 @@ function ArmorPanel(p: { f: LevelForecastInfo }) {
               <span class="num">{pct(a.share)}</span>
               {delta !== null && (
                 <span class="num dm-delta" style={{ color: moveColor(delta, 0.5) }}>
-                  {signed(delta, 1)}
+                  {Fmt.signed(delta, 1)}
                 </span>
               )}
             </div>
           );
         })}
-      </div>
-      <div class="dm-caption2">
-        {L(
-          "Indica le classi che comprano: stoffa per maghi, sacerdoti e stregoni; cuoio per druidi e ladri (e cacciatori e sciamani prima del 40); maglia per cacciatori e sciamani dal 40; piastre per guerrieri e paladini dal 40.",
-          "Hints at the classes buying: cloth for mages, priests and warlocks; leather for druids and rogues (and hunters and shamans before 40); mail for hunters and shamans from 40; plate for warriors and paladins from 40.",
-        )}
       </div>
     </Panel>
   );
@@ -233,34 +229,33 @@ function ItemsPanel(p: { title: string; note: string; rows: DemandItemInfo[] }) 
       title: L("Oggetto", "Item"),
       sort: byText((r) => r.name),
       render: (r) => (
-        <a class="dm-item" onClick={() => store.openItem(r.item_id)} title={r.name}>
-          {r.name}
-        </a>
+        <span class="dm-item" title={r.name}>
+          <ItemName name={r.name} icon={null} size={20} />
+        </span>
       ),
     },
     { key: "range", title: L("Fascia", "Range"), num: true, width: 80, sort: byText((r) => r.main_bracket), render: (r) => r.main_bracket },
     { key: "sold", title: L("Venduti/giorno", "Sold/day"), num: true, width: 110, sort: byNum((r) => r.sold_per_day), render: (r) => Fmt.number(r.sold_per_day) },
     { key: "price", title: L("Prezzo", "Price"), num: true, width: 120, sort: byNum((r) => r.market_value), render: (r) => <Coins copper={r.market_value} /> },
-    { key: "flow", title: L("Oro al giorno", "Gold a day"), num: true, width: 130, sort: byNum((r) => r.daily_flow), render: (r) => Fmt.gold(r.daily_flow) },
+    { key: "flow", title: L("Oro al giorno", "Gold a day"), num: true, width: 130, sort: byNum((r) => r.daily_flow), render: (r) => <Coins copper={r.daily_flow} /> },
     {
       key: "outlook",
       title: L("Domanda attesa", "Expected demand"),
       num: true,
       width: 130,
       sort: byNum((r) => r.outlook),
-      render: (r) => <span style={{ color: moveColor(r.outlook, 0.03) }}>{signedPct(r.outlook * 100, 0)}</span>,
+      render: (r) => <span style={{ color: moveColor(r.outlook, 0.03) }}>{Fmt.percent(r.outlook * 100, true, 0)}</span>,
     },
   ];
   return (
-    <Panel title={p.title}>
+    <Panel title={p.title} help={p.note}>
       {p.rows.length === 0 ? (
         <div class="muted" style={{ fontSize: "13px" }}>
           {L("Niente da mostrare con i dati attuali.", "Nothing to show with the current data.")}
         </div>
       ) : (
-        <Table rows={p.rows} columns={columns} rowKey={(r) => r.item_id} maxHeight="372px" />
+        <Table rows={p.rows} columns={columns} rowKey={(r) => r.item_id} maxHeight="372px" onRow={(r) => store.openItem(r.item_id)} />
       )}
-      <div class="caption">{p.note}</div>
     </Panel>
   );
 }

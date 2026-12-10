@@ -26,13 +26,13 @@ import {
   Sun,
   TriangleExclamationPoint,
 } from "lucide-preact";
-import { L } from "../i18n";
+import { L, locale } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad, useStore } from "../store";
 import { engine, type AlertItem, type CharacterSummary, type CooldownInfo, type Dashboard, type EventItemInfo, type GameEventInfo, type MarketTrendInfo, type MoneyPoint, type StockAdviceInfo, type TrendMoverInfo } from "../generated/engine";
-import { Chip, Coins, EmptyState, MetricTile, Money, Panel, Segmented, Spinner, TileGrid } from "../components/ui";
+import { Chip, Coins, Disclosure, EmptyLine, EmptyState, MetricTile, Money, Panel, Segmented, Spinner, TileGrid } from "../components/ui";
 import { TimeChart } from "../components/charts";
-import { GoldLink, SetupStep, chooseGameFolder, countdown, dateOnly, dayStart, eventIcon, installAddon, measured, openCrafting, refreshNow, signedPct, stockDetail } from "./DashboardParts";
+import { GoldLink, SetupStep, chooseGameFolder, countdown, dateOnly, dayStart, eventIcon, installAddon, measured, openCrafting, refreshNow, stockDetail, stockLine } from "./DashboardParts";
 
 export function DashboardPage() {
   const dash = useLoad(() => engine.dashboard(market()), [], { quiet: true });
@@ -52,10 +52,13 @@ export function DashboardPage() {
       <EmptyState
         icon={ChartLine}
         title={L("Benvenuto in Azeroth Capital", "Welcome to Azeroth Capital")}
-        message={L(
-          "Scarica i prezzi del tuo mercato con Aggiorna, poi installa l'addon e importa i tuoi personaggi da Impostazioni. Puoi anche esplorare la demo.",
-          "Download your market's prices with Refresh, then install the addon and import your characters from Settings. You can also explore the demo.",
-        )}
+        message={
+          <>
+            {L("Scarica i prezzi del tuo mercato con Aggiorna, poi installa l'addon e importa i tuoi personaggi da ", "Download your market's prices with Refresh, then install the addon and import your characters from ")}
+            <a onClick={() => store.openSettings("gioco")}>{L("Impostazioni", "Settings")}</a>
+            {L(". Puoi anche esplorare la demo.", ". You can also explore the demo.")}
+          </>
+        }
         action={{ title: L("Aggiorna il mercato", "Refresh the market"), run: refreshNow }}
       />
     </div>
@@ -93,59 +96,54 @@ function Overview(p: { d: Dashboard }) {
         <TileGrid>
           <MetricTile
             title={L("Patrimonio", "Net worth")}
-            value={Fmt.gold(d.gold + d.goods_market_value)}
-            detail={L("liquidabile ", "liquidation ") + Fmt.gold(d.gold + d.goods_liquidation_value)}
+            value={<Coins copper={d.gold + d.goods_market_value} />}
+            detail={L("liquidabile ", "liquidation ") + Fmt.coins(d.gold + d.goods_liquidation_value)}
             tint="var(--gold)"
             icon={Banknote}
           />
           <MetricTile
             title={L("Oro", "Gold")}
-            value={Fmt.gold(d.gold)}
+            value={<Coins copper={d.gold} />}
             detail={d.characters.length === 1 ? L("1 personaggio", "1 character") : L(`${d.characters.length} personaggi`, `${d.characters.length} characters`)}
             icon={CircleDollarSign}
           />
-          <MetricTile title={L("Merci", "Goods")} value={Fmt.gold(d.goods_market_value)} detail={L("a valore di mercato", "at market value")} icon={Package} />
+          <MetricTile title={L("Merci", "Goods")} value={<Coins copper={d.goods_market_value} />} detail={L("a valore di mercato", "at market value")} icon={Package} />
           {gold.data && (
             <MetricTile
               title={L("Oro oggi", "Gold today")}
-              value={(gold.data.change >= 0 ? "+" : "") + Fmt.gold(gold.data.change)}
-              detail={L("vendite ", "sales ") + Fmt.gold(gold.data.sales) + " · " + L("acquisti ", "buys ") + Fmt.gold(gold.data.purchases)}
-              tint={Fmt.signedColor(gold.data.change)}
+              value={<Money copper={gold.data.change} signed />}
+              detail={L("vendite ", "sales ") + Fmt.coins(gold.data.sales) + " · " + L("acquisti ", "buys ") + Fmt.coins(gold.data.purchases)}
               icon={Sun}
             />
           )}
-          <MetricTile
-            title={L("Flusso 7 giorni", "7-day flow")}
-            value={Fmt.gold(d.net_flow_7d)}
-            detail={L("30 giorni ", "30 days ") + Fmt.gold(d.net_flow_30d)}
-            tint={Fmt.signedColor(d.net_flow_7d)}
-            icon={ArrowUpDown}
-          />
-          <MetricTile title={L("Mercato", "Market")} value={String(d.quote_count)} detail={L("oggetti quotati · ", "items quoted · ") + Fmt.age(d.snapshot_at)} icon={Landmark} />
+          <MetricTile title={L("Flusso 7 giorni", "7-day flow")} value={<Money copper={d.net_flow_7d} signed />} detail={L("30 giorni ", "30 days ") + Fmt.signedCoins(d.net_flow_30d)} icon={ArrowUpDown} />
+          <MetricTile title={L("Mercato", "Market")} value={Fmt.int(d.quote_count)} detail={L("oggetti quotati · ", "items quoted · ") + Fmt.age(d.snapshot_at)} icon={Landmark} />
         </TileGrid>
       </div>
 
-      {eventList.some((e) => e.kind !== "reset") && <EventsPanel events={eventList} />}
       {wealthPoints.length >= 2 && <WealthPanel points={wealthPoints} days={wealthDays} onDays={setWealthDays} />}
+      {eventList.some((e) => e.kind !== "reset") && <EventsPanel events={eventList} />}
 
+      {/* By what can be acted on: alerts when there are any, then cooldowns, crafts, buys. */}
       <div class="dx-grid">
-        <AlertsPanel alerts={d.alerts} />
-        <StockPanel stock={stock.data ?? []} />
-        <TrendPanel trend={trend.data ?? null} />
+        {d.alerts.length > 0 && <AlertsPanel alerts={d.alerts} />}
         <CooldownPanel cooldowns={cooldowns.data ?? []} />
         <TopCrafts d={d} />
         <TopFlips d={d} />
+        <TrendPanel trend={trend.data ?? null} />
+        <StockPanel stock={stock.data ?? []} />
         <CharactersPanel d={d} />
+        {d.alerts.length === 0 && <AlertsPanel alerts={d.alerts} />}
       </div>
 
       <div class="dx-health">
         <span>
           <Book size={13} />
-          {`${d.recipe_count} ` + L("ricette nel catalogo", "recipes in catalogue")}
+          {`${Fmt.int(d.recipe_count)} ` + L("ricette nel catalogo", "recipes in catalogue")}
         </span>
         <span>
           <RotateCcwClock size={13} />
-          {L(`${d.history_days.toFixed(0)} giorni di storico`, `${d.history_days.toFixed(0)} days of history`)}
+          {L(`${Fmt.number(d.history_days, 0)} giorni di storico`, `${Fmt.number(d.history_days, 0)} days of history`)}
         </span>
         <span>
           <RadioTower size={13} />
@@ -166,50 +164,66 @@ function EventsPanel(p: { events: GameEventInfo[] }) {
   return (
     <Panel title={L("Eventi", "Events")}>
       <div class="dx-events">
-        {p.events.map((e) => {
-          const Icon = eventIcon(e.kind);
-          const onSale = e.items.filter((i) => i.item_id !== null);
-          const missing = e.items.filter((i) => i.item_id === null).map((i) => i.name);
-          const m = measured(e);
-          return (
-            <div key={e.id} class="dx-event">
-              <div class="dx-event-head">
-                <Icon size={15} />
-                <span class="title dx-callout">{e.title}</span>
-                <span class="dx-callout num" style={{ color: "var(--gold)" }}>
-                  {countdown(e.starts_at)}
-                </span>
-                <span class="caption num">{Fmt.date(e.starts_at)}</span>
-              </div>
-              <div class="caption selectable">{e.detail}</div>
-              {e.ends_at !== null && <div class="caption">{L("Fino al ", "Until ") + dateOnly(e.ends_at) + "."}</div>}
-              {/* A date Blizzard did not announce is said to be one. */}
-              {!e.announced && (
-                <div class="dx-caption2" style={{ color: "var(--caution)" }}>
-                  {L("Non annunciato da Blizzard. La data viene da: ", "Not announced by Blizzard. The date comes from: ") + e.source + "."}
-                </div>
-              )}
-              {m && <div class="caption dx-medium" style={{ color: "var(--text)" }}>{m}</div>}
-              {/* Day by day, by kind of item, and what the last one did. */}
-              {e.study.map((line, i) => (
-                <div key={i} class="small selectable">
-                  {line}
-                </div>
-              ))}
-              {onSale.length > 0 && (
-                <div class="dx-event-items">
-                  {onSale.map((i, n) => (
-                    <EventItem key={n} i={i} />
-                  ))}
-                </div>
-              )}
-              {/* Items not on sale here: one line, not a wall of empty rows. */}
-              {missing.length > 0 && <div class="dx-caption2 dx-faint">{L("Non in vendita su questa casa d'aste: ", "Not on sale on this auction house: ") + missing.join(", ") + "."}</div>}
-            </div>
-          );
-        })}
+        {p.events.map((e) => (
+          <EventRow key={e.id} e={e} />
+        ))}
       </div>
     </Panel>
+  );
+}
+
+/** One line per event; what it moves and why, behind "Dettagli". */
+function EventRow(p: { e: GameEventInfo }) {
+  const e = p.e;
+  const [open, setOpen] = useState(false);
+  const Icon = eventIcon(e.kind);
+  const onSale = e.items.filter((i) => i.item_id !== null);
+  const missing = e.items.filter((i) => i.item_id === null).map((i) => i.name);
+  const m = measured(e);
+  const more = !!e.detail || e.ends_at !== null || !e.announced || !!m || e.study.length > 0 || e.items.length > 0;
+  return (
+    <div class="dx-event">
+      <div class="dx-event-head">
+        <Icon size={15} />
+        <span class="title dx-callout dx-1line" title={e.title}>
+          {e.title}
+        </span>
+        {/* A date Blizzard did not announce is said to be one. */}
+        {!e.announced && <Chip text={L("non annunciato", "not announced")} color="var(--caution)" title={L("Non annunciato da Blizzard. La data viene da: ", "Not announced by Blizzard. The date comes from: ") + e.source + "."} />}
+        <span class="dx-callout num" style={{ color: "var(--gold)" }}>
+          {countdown(e.starts_at)}
+        </span>
+        <span class="caption num">{Fmt.date(e.starts_at)}</span>
+        {more && <Disclosure inline title={L("Dettagli", "Details")} open={open} onToggle={setOpen} />}
+      </div>
+      {open && (
+        <div class="dx-event-more">
+          {e.detail && <div class="caption selectable">{e.detail}</div>}
+          {e.ends_at !== null && <div class="caption">{L("Fino al ", "Until ") + dateOnly(e.ends_at) + "."}</div>}
+          {!e.announced && (
+            <div class="dx-caption2" style={{ color: "var(--caution)" }}>
+              {L("Non annunciato da Blizzard. La data viene da: ", "Not announced by Blizzard. The date comes from: ") + e.source + "."}
+            </div>
+          )}
+          {m && <div class="caption dx-medium" style={{ color: "var(--text)" }}>{m}</div>}
+          {/* Day by day, by kind of item, and what the last one did. */}
+          {e.study.map((line, i) => (
+            <div key={i} class="small selectable">
+              {line}
+            </div>
+          ))}
+          {onSale.length > 0 && (
+            <div class="dx-event-items">
+              {onSale.map((i, n) => (
+                <EventItem key={n} i={i} />
+              ))}
+            </div>
+          )}
+          {/* Items not on sale here: one line, not a wall of empty rows. */}
+          {missing.length > 0 && <div class="dx-caption2 dx-faint">{L("Non in vendita su questa casa d'aste: ", "Not on sale on this auction house: ") + missing.join(", ") + "."}</div>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -285,7 +299,7 @@ function SetupPanel(p: { d: Dashboard; onHide: () => void }) {
           )}
         />
         <SetupStep done={app.has_credentials} title={L("Account Battle.net (facoltativo)", "Battle.net account (optional)")} detail={L("Tutti i personaggi dell'account, con livelli e ricette.", "Every character of the account, with levels and recipes.")}>
-          <button class="btn" onClick={() => store.go("settings")}>
+          <button class="btn" onClick={() => store.openSettings("battlenet")}>
             {L("Impostazioni", "Settings")}
           </button>
         </SetupStep>
@@ -308,27 +322,29 @@ function WealthPanel(p: { points: MoneyPoint[]; days: number; onDays: (d: number
         <Segmented
           value={p.days}
           options={[
-            { value: 7, label: L("7g", "7d") },
-            { value: 30, label: L("30g", "30d") },
-            { value: 90, label: L("90g", "90d") },
+            { value: 7, label: L("7 gg", "7 d") },
+            { value: 30, label: L("30 gg", "30 d") },
+            { value: 90, label: L("90 gg", "90 d") },
           ]}
           onChange={p.onDays}
         />
       }
     >
       <div class="dx-wealth-head">
-        <span class="big">{Fmt.gold(last)}</span>
-        <span class="dx-callout num" style={{ color: Fmt.signedColor(delta) }}>
-          {(last >= first ? "+" : "") + Fmt.gold(delta)}
+        <span class="big">
+          <Coins copper={last} />
         </span>
-        {first > 0 && <span class="dx-callout num muted">{signedPct((delta / first) * 100, 1)}</span>}
+        <span class="dx-callout">
+          <Money copper={delta} signed />
+        </span>
+        {first > 0 && <span class="dx-callout num muted">{Fmt.percent((delta / first) * 100, true, 1)}</span>}
       </div>
       <div aria-label={L("Grafico dell'oro nel tempo", "Chart of gold over time")}>
         <TimeChart
           height={170}
           legend={false}
           series={[{ name: L("Oro", "Gold"), points: p.points.map((q) => ({ x: q.at, y: q.copper / 10_000 })), color: "var(--gold)", area: true, width: 2 }]}
-          yFormat={(v) => `${Math.trunc(v)}g`}
+          yFormat={(v) => `${Math.trunc(v).toLocaleString(locale())}g`}
         />
       </div>
     </Panel>
@@ -340,14 +356,9 @@ function WealthPanel(p: { points: MoneyPoint[]; days: number; onDays: (d: number
 /** What to do with the materials the characters own. */
 function StockPanel(p: { stock: StockAdviceInfo[] }) {
   return (
-    <Panel title={L("Le tue scorte", "Your stock")} trailing={<GoldLink onClick={() => store.go("crafting")}>Crafting Lab</GoldLink>}>
+    <Panel title={L("Le tue scorte", "Your stock")} trailing={<GoldLink onClick={() => store.openProduction("stock")}>{L("Apri Produzione", "Open Production")}</GoldLink>}>
       {p.stock.length === 0 ? (
-        <div class="dx-callout muted">
-          {L(
-            "Importa i personaggi con l'addon: qui vedrai cosa conviene craftare, vendere o tenere tra borse, banche e posta.",
-            "Import your characters with the addon: here you will see what to craft, sell or keep across bags, banks and mail.",
-          )}
-        </div>
+        <EmptyLine text={L("Nessuna scorta letta dall'addon.", "No stock read by the addon.")} action={{ title: L("Importa dal gioco", "Import from the game"), run: () => store.openSettings("gioco") }} />
       ) : (
         <div class="dx-list">
           {p.stock.slice(0, 4).map((a) => (
@@ -357,8 +368,8 @@ function StockPanel(p: { stock: StockAdviceInfo[] }) {
               </span>
               <div class="lead">
                 <span class="dx-1line">{`${a.name} ×${a.quantity}`}</span>
-                <span class="caption dx-clamp2" title={stockDetail(a)}>
-                  {stockDetail(a)}
+                <span class="caption dx-1line" title={stockDetail(a)}>
+                  {stockLine(a)}
                 </span>
               </div>
               <div class="trail">
@@ -375,7 +386,13 @@ function StockPanel(p: { stock: StockAdviceInfo[] }) {
 function TrendPanel(p: { trend: MarketTrendInfo | null }) {
   const t = p.trend;
   return (
-    <Panel title={L("Tendenza del mercato (24 h)", "Market trend (24 h)")}>
+    <Panel
+      title={L("Tendenza del mercato (24 h)", "Market trend (24 h)")}
+      help={L(
+        "Solo oggetti liquidi (almeno 3 vendite al giorno e 10 unità in vendita). Mediana dell'ultimo giorno contro quella del giorno prima; stabili entro ±3%; esclusi i salti oltre +200% o −90%, dovuti a inserzioni isolate.",
+        "Only liquid items (at least 3 sales a day and 10 units listed). The last day's median against the day before; stable within ±3%; jumps beyond +200% or −90%, caused by isolated listings, are left out.",
+      )}
+    >
       {t && t.rising + t.falling + t.stable > 0 ? (
         <>
           <div class="dx-trend-counts dx-callout">
@@ -394,7 +411,7 @@ function TrendPanel(p: { trend: MarketTrendInfo | null }) {
             {t.index_change_24h !== null && (
               <div class="dx-trend-index">
                 <div class="value" style={{ color: Fmt.signedColor(Math.trunc(t.index_change_24h * 100)) }}>
-                  {signedPct(t.index_change_24h, 1)}
+                  {Fmt.percent(t.index_change_24h, true, 1)}
                 </div>
                 <div class="dx-caption2">{L("indice ponderato", "weighted index")}</div>
               </div>
@@ -403,12 +420,6 @@ function TrendPanel(p: { trend: MarketTrendInfo | null }) {
           <div class="dx-movers">
             <Movers title={L("In salita", "Rising")} list={t.gainers} />
             <Movers title={L("In discesa", "Falling")} list={t.losers} />
-          </div>
-          <div class="dx-caption2">
-            {L(
-              "Solo oggetti liquidi (almeno 3 vendite al giorno e 10 unità in vendita). Mediana dell'ultimo giorno contro quella del giorno prima; stabili entro ±3%; esclusi i salti oltre +200% o −90%, dovuti a inserzioni isolate.",
-              "Only liquid items (at least 3 sales a day and 10 units listed). The last day's median against the day before; stable within ±3%; jumps beyond +200% or −90%, caused by isolated listings, are left out.",
-            )}
           </div>
         </>
       ) : (
@@ -427,7 +438,7 @@ function Movers(p: { title: string; list: TrendMoverInfo[] }) {
         <button key={m.item_id} class="dx-mover" onClick={() => store.openItem(m.item_id)}>
           <span class="grow dx-1line">{m.name}</span>
           <span class="num" style={{ color: m.change_24h >= 0 ? "var(--profit)" : "var(--loss)" }}>
-            {signedPct(m.change_24h, 0)}
+            {Fmt.percent(m.change_24h, true, 0)}
           </span>
         </button>
       ))}
@@ -439,11 +450,11 @@ function CooldownPanel(p: { cooldowns: CooldownInfo[] }) {
   return (
     <Panel title={L("Cooldown delle professioni", "Profession cooldowns")}>
       {p.cooldowns.length === 0 ? (
-        <div class="dx-callout muted">
-          {L(
+        <div class="dx-callout muted dx-1line" title={L(
             "Nessuna ricetta con cooldown conosciuta. Apri le professioni in gioco con l'addon, o collega l'account Battle.net.",
             "No known recipe with a cooldown. Open your professions in game with the addon, or link your Battle.net account.",
-          )}
+          )}>
+          {L("Nessuna ricetta con cooldown conosciuta.", "No known recipe with a cooldown.")}
         </div>
       ) : (
         <div class="dx-list">
@@ -485,10 +496,13 @@ function CooldownPanel(p: { cooldowns: CooldownInfo[] }) {
 
 function TopCrafts(p: { d: Dashboard }) {
   return (
-    <Panel title={L("Migliori craft", "Best crafts")} trailing={<GoldLink onClick={() => store.go("crafting")}>Crafting Lab</GoldLink>}>
+    <Panel title={L("Migliori craft", "Best crafts")} trailing={<GoldLink onClick={() => store.openProduction("lab")}>{L("Apri Produzione", "Open Production")}</GoldLink>}>
       {p.d.top_crafts.length === 0 ? (
-        <div class="dx-callout muted">
-          {L("Nessun craft redditizio con le ricette note. Importa i personaggi e apri le professioni in gioco.", "No profitable craft with known recipes. Import your characters and open your professions in game.")}
+        <div
+          class="dx-callout muted dx-1line"
+          title={L("Nessun craft redditizio con le ricette note. Importa i personaggi e apri le professioni in gioco.", "No profitable craft with known recipes. Import your characters and open your professions in game.")}
+        >
+          {L("Nessun craft redditizio con le ricette note.", "No profitable craft with known recipes.")}
         </div>
       ) : (
         <div class="dx-list divided">
@@ -500,7 +514,10 @@ function TopCrafts(p: { d: Dashboard }) {
               </div>
               <div class="trail">
                 <Money copper={c.profit} signed />
-                <span class="caption num">{L("al giorno ", "per day ") + Fmt.money(c.daily_potential)}</span>
+                <span class="caption num">
+                  {L("al giorno ", "per day ")}
+                  <Coins copper={c.daily_potential} />
+                </span>
               </div>
             </div>
           ))}
@@ -512,7 +529,7 @@ function TopCrafts(p: { d: Dashboard }) {
 
 function TopFlips(p: { d: Dashboard }) {
   return (
-    <Panel title={L("Occasioni d'acquisto", "Buying opportunities")} trailing={<GoldLink onClick={() => store.go("trading")}>Trading Desk</GoldLink>}>
+    <Panel title={L("Occasioni d'acquisto", "Buying opportunities")} trailing={<GoldLink onClick={() => store.go("trading")}>{L("Apri Occasioni", "Open Bargains")}</GoldLink>}>
       {p.d.top_flips.length === 0 ? (
         <div class="dx-callout muted">{L("Nessuna occasione sopra le soglie impostate.", "No opportunity above your thresholds.")}</div>
       ) : (
@@ -581,12 +598,10 @@ function CharactersPanel(p: { d: Dashboard }) {
   return (
     <Panel title={L("Personaggi", "Characters")}>
       {p.d.characters.length === 0 ? (
-        <div class="dx-callout muted">
-          {L(
-            "Nessun personaggio. Collega l'account Battle.net da Impostazioni, oppure installa l'addon, entra in gioco, fai /reload e importa.",
-            "No characters. Link your Battle.net account in Settings, or install the addon, log in, /reload and import.",
-          )}
-        </div>
+        <EmptyLine
+          text={L("Nessun personaggio.", "No characters.")}
+          action={{ title: L("Collega Battle.net", "Link Battle.net"), run: () => store.openSettings("battlenet") }}
+        />
       ) : (
         <div class="dx-list">
           {p.d.characters.map((c) => (
@@ -601,7 +616,7 @@ function CharactersPanel(p: { d: Dashboard }) {
 function CharacterRow(p: { c: CharacterSummary }) {
   const c = p.c;
   return (
-    <button class="dx-line" style={{ alignItems: "center" }} onClick={() => openCrafting(c)} title={L(`Apri il Crafting Lab di ${c.name}`, `Open ${c.name}'s Crafting Lab`)}>
+    <button class="dx-line" style={{ alignItems: "center" }} onClick={() => openCrafting(c)} title={L(`Apri Produzione per ${c.name}`, `Open Production for ${c.name}`)}>
       <div class="lead">
         <span class="row" style={{ gap: "6px" }}>
           <span class="dx-callout dx-medium dx-1line">{c.name}</span>
@@ -610,7 +625,7 @@ function CharacterRow(p: { c: CharacterSummary }) {
         <span class="caption dx-1line">{`${L("Livello", "Level")} ${c.level} · ${faction(c.faction)} · ${c.professions.join(", ")}`}</span>
       </div>
       <div class="trail">
-        {c.profile_only ? <span class="caption">{L("oro con l'addon", "gold via addon")}</span> : <span class="num">{Fmt.gold(c.money)}</span>}
+        {c.profile_only ? <span class="caption">{L("oro con l'addon", "gold via addon")}</span> : <Coins copper={c.money} />}
         <span class="dx-caption2">{Fmt.age(c.updated_at)}</span>
       </div>
       <span class="dx-faint" style={{ display: "inline-flex", flex: "none" }}>

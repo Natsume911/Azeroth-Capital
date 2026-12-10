@@ -9,7 +9,7 @@ import * as Fmt from "../format";
 import { call } from "../bridge";
 import { act, useLoad } from "../store";
 import { engine, type CraftResultInfo, type LedgerLine } from "../generated/engine";
-import { Dialog, MetricTile, Money, MoneyField, Panel, Select, Table, TileGrid, byNum, byText, type Column } from "../components/ui";
+import { Chip, Coins, Confirm, Dialog, HelpTip, MetricTile, Money, MoneyField, Panel, Select, Table, TileGrid, byNum, byText, type Column } from "../components/ui";
 import "./Accounting.css";
 
 function kindName(k: string): string {
@@ -40,6 +40,7 @@ export function AccountingPage() {
   const [days, setDays] = useState(30);
   const [showAdd, setShowAdd] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<LedgerLine | null>(null);
   const report = useLoad(() => {
     const r = range(days);
     return engine.profitAndLoss(r.from, r.to);
@@ -75,6 +76,9 @@ export function AccountingPage() {
   };
 
   const r = report.data;
+  const rows = entries.data ?? [];
+  // The invoice does not always name the buyer: the column shows only when some row has one.
+  const anyCounterparty = rows.some((e) => e.counterparty !== null);
   const columns: Column<LedgerLine>[] = [
     { key: "at", title: L("Data", "Date"), sort: byNum((e) => e.at), render: (e) => <span class="ac-nowrap">{Fmt.date(e.at)}</span> },
     { key: "kind", title: L("Tipo", "Type"), sort: byText((e) => kindName(e.kind)), render: (e) => <span class="ac-nowrap">{kindName(e.kind)}</span> },
@@ -90,8 +94,10 @@ export function AccountingPage() {
     },
     { key: "qty", title: L("Qtà", "Qty"), num: true, width: 60, sort: byNum((e) => e.quantity), render: (e) => e.quantity },
     { key: "amount", title: L("Importo", "Amount"), num: true, sort: byNum((e) => e.amount), render: (e) => <Money copper={e.amount} signed /> },
-    { key: "fee", title: L("Taglio", "Cut"), num: true, sort: byNum((e) => e.fee), render: (e) => (e.fee > 0 ? Fmt.money(e.fee) : "") },
-    {
+    { key: "fee", title: L("Taglio", "Cut"), num: true, sort: byNum((e) => e.fee), render: (e) => (e.fee > 0 ? <Coins copper={e.fee} /> : "") },
+  ];
+  if (anyCounterparty) {
+    columns.push({
       key: "who",
       title: L("Controparte", "Counterparty"),
       sort: byText((e) => e.counterparty ?? ""),
@@ -111,44 +117,52 @@ export function AccountingPage() {
             {L("non indicato", "not given")}
           </span>
         ),
-    },
-    {
-      key: "delete",
-      title: "",
-      width: 34,
-      render: (e) => (
-        <button
-          class="btn icon ac-delete"
-          title={L("Elimina", "Delete")}
-          aria-label={L("Elimina", "Delete")}
-          onClick={(ev) => {
-            ev.stopPropagation();
-            void remove(e);
-          }}
-        >
-          <Trash size={14} />
-        </button>
-      ),
-    },
-  ];
+    });
+  }
+  columns.push({
+    key: "delete",
+    title: "",
+    width: 34,
+    render: (e) => (
+      <button
+        class="btn icon ac-delete"
+        title={L("Elimina…", "Delete…")}
+        aria-label={L("Elimina…", "Delete…")}
+        onClick={(ev) => {
+          ev.stopPropagation();
+          setDeleting(e);
+        }}
+      >
+        <Trash size={14} />
+      </button>
+    ),
+  });
 
   return (
     <div class="page ac-page">
       <div class="ac-bar">
-        <label class="ac-period">
-          <span class="muted">{L("Periodo", "Period")}</span>
-          <Select
-            value={days}
-            onChange={setDays}
-            width={150}
-            options={[
-              { value: 7, label: L("7 giorni", "7 days") },
-              { value: 30, label: L("30 giorni", "30 days") },
-              { value: 90, label: L("90 giorni", "90 days") },
-              { value: 365, label: L("1 anno", "1 year") },
-            ]}
-          />
-        </label>
+        <span class="ac-period">
+          <label class="ac-period">
+            <span class="muted">{L("Periodo", "Period")}</span>
+            <Select
+              value={days}
+              onChange={setDays}
+              width={150}
+              options={[
+                { value: 7, label: L("7 giorni", "7 days") },
+                { value: 30, label: L("30 giorni", "30 days") },
+                { value: 90, label: L("90 giorni", "90 days") },
+                { value: 365, label: L("1 anno", "1 year") },
+              ]}
+            />
+          </label>
+          <HelpTip>
+            {L(
+              "Le vendite e gli acquisti all'asta arrivano dalle fatture nella posta in gioco (apri la cassetta postale con l'addon attivo). Il profitto per oggetto usa il costo FIFO degli acquisti registrati; un oggetto creato costa i reagenti che ha consumato (l'addon conta le creazioni dalla versione 0.6). Ciò che hai raccolto da te non ha costo.",
+              "Auction sales and purchases come from the invoices in your in-game mailbox (open the mailbox with the addon enabled). Per-item profit uses the FIFO cost of recorded purchases; a crafted item costs the reagents it used up (the addon counts crafts from version 0.6). What you gathered yourself has no cost.",
+            )}
+          </HelpTip>
+        </span>
         <div class="grow" />
         {done && (
           <span class="ac-done">
@@ -167,33 +181,45 @@ export function AccountingPage() {
       </div>
       {r && (
         <TileGrid>
-          <MetricTile title={L("Entrate", "Income")} value={Fmt.gold(r.income)} tint="var(--profit)" />
-          <MetricTile title={L("Uscite", "Expenses")} value={Fmt.gold(r.expenses)} tint="var(--loss)" />
-          <MetricTile title={L("Flusso netto", "Net flow")} value={Fmt.gold(r.net_cash_flow)} tint={Fmt.signedColor(r.net_cash_flow)} />
-          <MetricTile title={L("Tagli d'asta pagati", "Auction cuts paid")} value={Fmt.gold(r.fees_paid)} />
+          <MetricTile title={L("Entrate", "Income")} value={<Coins copper={r.income} />} tint="var(--profit)" />
+          <MetricTile title={L("Uscite", "Expenses")} value={<Coins copper={r.expenses} />} tint="var(--loss)" />
+          <MetricTile title={L("Flusso netto", "Net flow")} value={<Money copper={r.net_cash_flow} signed />} />
+          <MetricTile title={L("Tagli d'asta pagati", "Auction cuts paid")} value={<Coins copper={r.fees_paid} />} />
           <MetricTile
-            title={L("Profitto realizzato (FIFO)", "Realised profit (FIFO)")}
-            value={Fmt.gold(r.realized_profit)}
+            title={L("Profitto realizzato", "Realised profit")}
+            value={<Money copper={r.realized_profit} signed />}
+            help={L(
+              "Costo FIFO: ogni pezzo venduto costa quanto i primi acquisti registrati ancora non venduti; un oggetto creato costa i reagenti che ha consumato.",
+              "FIFO cost: each unit sold costs what the earliest recorded purchases not yet sold cost; a crafted item costs the reagents it used up.",
+            )}
             detail={
-              r.units_without_cost > 0
-                ? L(`${r.units_without_cost} pezzi venduti senza costo noto`, `${r.units_without_cost} units sold with no known cost`)
-                : L("acquisti e creazioni al loro costo", "purchases and crafts at their cost")
+              r.units_without_cost > 0 ? (
+                <Chip
+                  text={L(`${Fmt.int(r.units_without_cost)} pz senza costo`, `${Fmt.int(r.units_without_cost)} units without cost`)}
+                  color="var(--caution)"
+                  title={L(`${r.units_without_cost} pezzi venduti senza costo noto`, `${r.units_without_cost} units sold with no known cost`)}
+                />
+              ) : (
+                L("acquisti e creazioni al loro costo", "purchases and crafts at their cost")
+              )
             }
-            tint={Fmt.signedColor(r.realized_profit)}
           />
         </TileGrid>
       )}
       <CraftResults days={days} />
       <div class="card ac-ledger">
-        <Table rows={entries.data ?? []} columns={columns} rowKey={(e) => e.id} />
-      </div>
-      <div class="caption ac-note">
-        {L(
-          "Le vendite e gli acquisti all'asta arrivano dalle fatture nella posta in gioco (apri la cassetta postale con l'addon attivo). Il profitto per oggetto usa il costo FIFO degli acquisti registrati; un oggetto creato costa i reagenti che ha consumato (l'addon conta le creazioni dalla versione 0.6). Ciò che hai raccolto da te non ha costo.",
-          "Auction sales and purchases come from the invoices in your in-game mailbox (open the mailbox with the addon enabled). Per-item profit uses the FIFO cost of recorded purchases; a crafted item costs the reagents it used up (the addon counts crafts from version 0.6). What you gathered yourself has no cost.",
-        )}
+        <Table rows={rows} columns={columns} rowKey={(e) => e.id} />
       </div>
       {showAdd && <AddEntry onClose={() => setShowAdd(false)} onSave={reload} />}
+      {deleting && (
+        <Confirm
+          title={L("Eliminare questo movimento?", "Delete this entry?")}
+          body={`${Fmt.date(deleting.at)} · ${kindName(deleting.kind)} · ${deleting.quantity}× ${deleting.item_name} · ${Fmt.signedCoins(deleting.amount)}`}
+          confirm={L("Elimina", "Delete")}
+          onClose={() => setDeleting(null)}
+          onConfirm={() => void remove(deleting)}
+        />
+      )}
     </div>
   );
 }
@@ -242,20 +268,24 @@ function CraftResults(p: { days: number }) {
   ];
   const own = list.some((r) => r.own_reagent_units > 0);
   return (
-    <Panel title={L("Creazioni: previsto e realizzato", "Crafts: expected and realised")}>
-      <Table rows={list} columns={columns} rowKey={(r) => r.spell_id} initialSort={{ key: "real", desc: true }} />
-      <div class="caption">
-        {L(
+    <Panel
+      title={L("Creazioni: previsto e realizzato", "Crafts: expected and realised")}
+      help={[
+        L(
           "Previsto: ciò che l'app si aspettava quando hai creato, ai prezzi di quel momento. Realizzato: quanto hanno reso i pezzi venduti, al netto del taglio, meno i reagenti comprati per loro (FIFO). I pezzi non ancora venduti restano fuori finché non si vendono.",
           "Expected: what the app expected when you crafted, at that moment's prices. Realised: what the units sold brought, net of the cut, less the reagents bought for them (FIFO). Units not sold yet stay out until they sell.",
-        )}
-        {own &&
-          " " +
-            L(
-              "I reagenti raccolti da te non hanno costo: il profitto realizzato può superare il previsto, che li conta al prezzo di mercato.",
-              "Reagents you gathered yourself have no cost: the realised profit can beat the expected one, which counts them at market price.",
-            )}
-      </div>
+        ),
+        ...(own
+          ? [
+              L(
+                "I reagenti raccolti da te non hanno costo: il profitto realizzato può superare il previsto, che li conta al prezzo di mercato.",
+                "Reagents you gathered yourself have no cost: the realised profit can beat the expected one, which counts them at market price.",
+              ),
+            ]
+          : []),
+      ]}
+    >
+      <Table rows={list} columns={columns} rowKey={(r) => r.spell_id} initialSort={{ key: "real", desc: true }} />
     </Panel>
   );
 }

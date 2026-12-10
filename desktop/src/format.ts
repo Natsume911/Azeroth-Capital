@@ -30,14 +30,27 @@ export function money(copper: number | null | undefined): string {
   return `${sign}${c}c`;
 }
 
-/** `1 234.56g`. */
-export function gold(copper: number | null | undefined): string {
+/**
+ * An amount as the coins show it (`Coins` in components/ui.tsx), in plain
+ * text for sentences and tooltips: `5g 81s`, `12s 4c`, `1.234g`.
+ */
+export function coins(copper: number | null | undefined): string {
   if (copper === null || copper === undefined || !Number.isFinite(copper)) return "—";
-  const sign = copper < 0 ? "-" : "";
+  const sign = copper < 0 ? "−" : "";
   const a = Math.abs(Math.trunc(copper));
   const g = Math.floor(a / 10_000);
-  const frac = Math.floor((a % 10_000) / 100);
-  return `${sign}${groupThousands(g)}.${String(frac).padStart(2, "0")}g`;
+  const s = Math.floor(a / 100) % 100;
+  const c = a % 100;
+  if (g >= 1000) return `${sign}${g.toLocaleString(locale())}g`;
+  if (g > 0) return `${sign}${g}g${s > 0 ? ` ${s}s` : ""}`;
+  if (s > 0) return `${sign}${s}s${c > 0 ? ` ${c}c` : ""}`;
+  return `${sign}${c}c`;
+}
+
+/** `+5g 81s`: coins with the sign always written. */
+export function signedCoins(copper: number | null | undefined): string {
+  if (copper === null || copper === undefined || !Number.isFinite(copper)) return "—";
+  return (copper > 0 ? "+" : "") + coins(copper);
 }
 
 /** Parses `250g`, `12g 50s`, `1,5g`, `34s`, `5c` or plain copper. */
@@ -59,19 +72,36 @@ export function parseMoney(text: string): number | null {
   return matched.replace(/\s/g, "") === t.replace(/\s/g, "") && matched ? total : null;
 }
 
-export function percent(v: number | null | undefined, signed = true, digits = 1): string {
-  if (v === null || v === undefined || !Number.isFinite(v)) return "—";
-  const s = `${v.toFixed(digits)}%`;
-  return signed && v > 0 ? `+${s}` : s;
-}
-
-export function ratio(v: number): string {
-  return percent(v * 100, false, 0);
-}
-
+/** A number with the locale's separators and exactly `digits` decimals: `26,3` in Italian. */
 export function number(v: number | null | undefined, digits = 1): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return "—";
-  return v.toFixed(digits);
+  return v.toLocaleString(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+/** `+1,5`: a number with its sign always written (`−1,5` below zero). */
+export function signed(v: number | null | undefined, digits = 1): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return "—";
+  const r = Number(v.toFixed(digits));
+  const n = number(Math.abs(v), digits);
+  return r > 0 ? `+${n}` : r < 0 ? `−${n}` : n;
+}
+
+/**
+ * The one percentage format: `12 %` in Italian, `12%` in English; `signed`
+ * writes the `+` of a rise. `v` is already in percent (12 for 12 %).
+ */
+export function percent(v: number | null | undefined, signed = true, digits = 1): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return "—";
+  const r = Number(v.toFixed(digits));
+  const n = number(Math.abs(v), digits);
+  const body = lang() === "it" ? `${n}\u00a0%` : `${n}%`;
+  return r < 0 ? `−${body}` : signed && r > 0 ? `+${body}` : body;
+}
+
+/** A share (0.12) as a percentage: `12 %`. */
+export function ratio(v: number | null | undefined, digits = 0): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return "—";
+  return percent(v * 100, false, digits);
 }
 
 export function int(v: number | null | undefined): string {
@@ -106,16 +136,32 @@ export function age(unix: number | null | undefined): string {
   return relative(-Math.max(0, Date.now() / 1000 - unix));
 }
 
-/** Time left: `in 2 d 3 h`. */
+/** Time left: `tra 2 gg 3 h` / `in 2 d 3 h`. */
 export function until(unix: number | null | undefined): string {
   if (!unix) return L("presto", "soon");
   const s = Math.max(0, Math.floor(unix - Date.now() / 1000));
   const d = Math.floor(s / 86_400);
   const h = Math.floor((s % 86_400) / 3600);
   const m = Math.floor((s % 3600) / 60);
-  if (d > 0) return L(`tra ${d} g ${h} h`, `in ${d} d ${h} h`);
+  if (d > 0) return L(`tra ${d} gg ${h} h`, `in ${d} d ${h} h`);
   if (h > 0) return L(`tra ${h} h ${m} min`, `in ${h} h ${m} min`);
   return L(`tra ${Math.max(1, m)} min`, `in ${Math.max(1, m)} min`);
+}
+
+/** Time to an event: `tra 2 gg 5 h`, `in corso`, `iniziato da 3 gg`. */
+export function countdown(at: number): string {
+  const left = Math.trunc(at - Date.now() / 1000);
+  if (left <= -86_400) {
+    const d = Math.trunc(-left / 86_400);
+    return L(`iniziato da ${d} gg`, `started ${d} d ago`);
+  }
+  if (left <= 0) return L("in corso", "under way");
+  const days = Math.floor(left / 86_400);
+  const hours = Math.floor((left % 86_400) / 3_600);
+  const minutes = Math.floor((left % 3_600) / 60);
+  if (days > 0) return L(`tra ${days} gg ${hours} h`, `in ${days} d ${hours} h`);
+  if (hours > 0) return L(`tra ${hours} h ${minutes} min`, `in ${hours} h ${minutes} min`);
+  return L(`tra ${minutes} min`, `in ${minutes} min`);
 }
 
 const PROFESSIONS: Record<string, [string, string]> = {
@@ -179,6 +225,21 @@ export function ruleset(slug: string): string {
     default:
       return cap(slug);
   }
+}
+
+/** The regions, named the same in Settings and on the first launch. */
+export function regions(): { value: string; label: string }[] {
+  return [
+    { value: "eu", label: L("Europa (EU)", "Europe (EU)") },
+    { value: "us", label: L("Americhe (US)", "Americas (US)") },
+    { value: "kr", label: L("Corea (KR)", "Korea (KR)") },
+    { value: "tw", label: "Taiwan (TW)" },
+  ];
+}
+
+/** The rulesets, as both pickers show them. */
+export function rulesets(): { value: string; label: string }[] {
+  return ["normal", "pvp", "rp", "rp-pvp"].map((r) => ({ value: r, label: ruleset(r) }));
 }
 
 export function market(id: MarketId | null | undefined): string {
@@ -250,6 +311,25 @@ export function slot(n: number): string {
   };
   const v = names[n];
   return v ? L(v[0], v[1]) : `#${n}`;
+}
+
+/** A playable race in the language of the app (the game and Battle.net name them in English). */
+export function race(name: string | null | undefined): string | null {
+  if (!name) return null;
+  const key = name.toUpperCase().replace(/[^A-Z]/g, "");
+  const names: Record<string, [string, string]> = {
+    HUMAN: ["Umano", "Human"],
+    DWARF: ["Nano", "Dwarf"],
+    NIGHTELF: ["Elfo della notte", "Night Elf"],
+    GNOME: ["Gnomo", "Gnome"],
+    ORC: ["Orco", "Orc"],
+    UNDEAD: ["Non morto", "Undead"],
+    SCOURGE: ["Non morto", "Undead"],
+    TAUREN: ["Tauren", "Tauren"],
+    TROLL: ["Troll", "Troll"],
+  };
+  const n = names[key];
+  return n ? L(n[0], n[1]) : name;
 }
 
 export function className(token: string): string {
@@ -384,7 +464,7 @@ export function stat(key: string): string {
 }
 
 export function statValue(key: string, v: number): string {
-  return ["crit", "hit", "spellCrit"].includes(key) ? `${v.toFixed(2)}%` : v.toFixed(0);
+  return ["crit", "hit", "spellCrit"].includes(key) ? percent(v, false, 2) : number(v, 0);
 }
 
 export function category(name: string): string {
@@ -541,10 +621,11 @@ export function priceRef(kind: string): string {
   return n ? L(n[0], n[1]) : kind;
 }
 
+/** A duration in days: `5 h` under a day, else `2,2 gg` (it) / `2.2 d` (en). */
 export function days(d: number | null | undefined): string {
   if (d === null || d === undefined || !Number.isFinite(d)) return "—";
-  if (d < 1) return `${(d * 24).toFixed(0)} h`;
-  return L(`${d.toFixed(1)} g`, `${d.toFixed(1)} d`);
+  if (d < 1) return `${number(d * 24, 0)} h`;
+  return L(`${number(d, 1)} gg`, `${number(d, 1)} d`);
 }
 
 export function warning(code: string): string {

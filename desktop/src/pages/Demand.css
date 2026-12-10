@@ -26,7 +26,7 @@
   }
 }
 
-/* Four figures across the whole row. */
+/* The figures across the whole row. */
 .dm-kpis > .tiles {
   grid-template-columns: repeat(auto-fit, minmax(176px, 1fr));
 }
@@ -53,18 +53,18 @@
   flex-direction: column;
   gap: 10px;
 }
+/* Fixed columns: the range, the bars (at most 60 % of the row), then the
+   share and the change right beside them. */
 .dm-bracket {
-  display: flex;
+  display: grid;
+  grid-template-columns: 60px minmax(0, 60%) 44px 50px;
   align-items: center;
-  gap: 10px;
+  column-gap: 10px;
 }
 .dm-label {
-  width: 52px;
-  flex: none;
   font-size: 13px;
 }
 .dm-bars {
-  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -90,13 +90,9 @@
   background: var(--dm-projected);
 }
 .dm-share {
-  width: 40px;
-  flex: none;
   font-size: 12px;
 }
 .dm-change {
-  width: 46px;
-  flex: none;
   font-size: 12px;
 }
 
@@ -121,20 +117,10 @@
   width: 40px;
   font-size: 12px;
 }
-.dm-caption2 {
-  font-size: 11px;
-  color: var(--secondary);
-}
 
 .dm-item {
-  display: inline-block;
+  display: inline-flex;
   max-width: 100%;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   vertical-align: bottom;
-}
-
-.dm-method {
-  max-width: 1100px;
 }

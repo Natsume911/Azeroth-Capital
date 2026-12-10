@@ -30,18 +30,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dx-clamp2,
-.dx-clamp3 {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.dx-clamp2 {
-  -webkit-line-clamp: 2;
-}
-.dx-clamp3 {
-  -webkit-line-clamp: 3;
-}
 
 /* ------------------------------------------------- first-steps checklist */
 
@@ -143,12 +131,14 @@ button.dx-line:hover:not(:disabled) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
   gap: var(--gap);
+  /* An empty panel stays one line, not as tall as its neighbour. */
+  align-items: start;
 }
 
 .dx-events {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 8px;
 }
 .dx-event {
   display: flex;
@@ -157,7 +147,13 @@ button.dx-line:hover:not(:disabled) {
 }
 .dx-event + .dx-event {
   border-top: 1px solid var(--hairline);
-  padding-top: 14px;
+  padding-top: 8px;
+}
+.dx-event-more {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 23px;
 }
 .dx-event-head {
   display: flex;
@@ -173,6 +169,9 @@ button.dx-line:hover:not(:disabled) {
   font-weight: 600;
   flex: 1;
   min-width: 160px;
+}
+.dx-event-head .set-disclosure.inline {
+  font-size: 12px;
 }
 .dx-event-items {
   display: grid;
@@ -288,24 +287,6 @@ button.dx-mover:hover {
 
 /* ---------------------------------------------------------------- today */
 
-.dx-today-head {
-  display: flex;
-  align-items: flex-end;
-  gap: 18px;
-}
-.dx-today-head h1 {
-  font-size: 21px;
-  font-weight: 600;
-  margin: 0 0 4px;
-}
-.dx-today-head .intro {
-  color: var(--secondary);
-  max-width: 780px;
-}
-.dx-today-gold {
-  text-align: right;
-  flex: none;
-}
 .dx-big {
   font-size: 19px;
   font-weight: 600;
@@ -359,4 +340,5 @@ button.dx-mover:hover {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: var(--gap);
+  align-items: start;
 }

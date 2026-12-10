@@ -1,0 +1,213 @@
+/* The Settings page: a strip of four states, the tabs, and groups of rows
+   in one column. Only tokens from theme.css are used; the "?" popover,
+   chips, number fields, sliders and disclosures are global (theme.css). */
+
+.set-page {
+  gap: 16px;
+}
+.set-column {
+  width: 100%;
+  max-width: 760px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+/* ---- status strip: four states, each a button to its tab */
+.set-status {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  max-width: 760px;
+  width: 100%;
+  overflow: hidden;
+  flex: none;
+}
+.set-status button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border: 0;
+  border-left: 1px solid var(--hairline);
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+.set-status button:first-child {
+  border-left: 0;
+}
+.set-status button:hover {
+  background: var(--selection);
+}
+.set-status button > svg,
+.set-status button > .spinner {
+  flex: none;
+}
+.set-status .k {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 1.1px;
+  text-transform: uppercase;
+  color: var(--secondary);
+}
+.set-status .v {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- tabs: the existing .tabs, limited to the column */
+.set-tabs {
+  max-width: 760px;
+  width: 100%;
+  flex: none;
+}
+
+/* ---- a group: title above, rows in one card */
+.set-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.set-group-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+  min-height: 20px;
+}
+.set-group-head .panel-title {
+  flex: none;
+}
+.set-group-head .grow {
+  flex: 1;
+}
+.set-card {
+  padding: 0;
+  position: relative;
+}
+
+/* ---- a row: label (and helper) left, control right */
+.set-row-wrap + .set-row-wrap {
+  border-top: 1px solid var(--hairline);
+}
+.set-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 24px;
+  padding: 10px 16px;
+  min-height: 52px;
+}
+.set-row.stack {
+  grid-template-columns: 1fr;
+  row-gap: 8px;
+}
+.set-label {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-weight: 500;
+}
+.set-helper {
+  font-size: 12px;
+  color: var(--secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+.set-helper.caution {
+  color: var(--caution);
+}
+.set-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.set-control:empty {
+  display: none;
+}
+.set-value {
+  color: var(--secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.set-path {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  color: var(--secondary);
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+}
+.set-code {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 12.5px;
+  user-select: text;
+}
+
+/* ---- controls */
+.set-field {
+  width: 300px;
+}
+.set-field.wide {
+  width: 340px;
+}
+
+/* ---- disclosure content (Advanced, self-test details, tables) */
+.set-advanced {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.set-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 16px 12px;
+}
+.set-checks .row {
+  gap: 6px;
+  font-size: 12px;
+}
+.set-checks .row > svg {
+  flex: none;
+}
+.set-tables {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 24px;
+  margin: 0 16px 12px;
+  font-size: 12px;
+}
+.set-tables .row {
+  gap: 8px;
+}
+.set-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--hairline);
+}
+.set-footer .grow {
+  flex: 1;
+}
+.set-footer .caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.set-legal {
+  font-size: 12px;
+  color: var(--secondary);
+  line-height: 1.45;
+}

@@ -7,13 +7,13 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { LucideIcon } from "lucide-preact";
-import { Banknote, Bird, Book, ChevronLeft, DoorOpen, GraduationCap, Landmark, Leaf, Mail, Map as MapIcon, MapPinned, ShoppingCart, Star } from "lucide-preact";
+import { Banknote, Bird, Book, ChevronLeft, DoorOpen, GraduationCap, Landmark, Leaf, Mail, Map as MapIcon, MapPinned, Search, ShoppingCart, Star } from "lucide-preact";
 import { call } from "../bridge";
 import { L } from "../i18n";
 import * as Fmt from "../format";
 import { act, store, useLoad, useStore } from "../store";
 import { engine, type AtlasInstanceDto, type AtlasMapDto, type AtlasPin, type AtlasViewDto, type AtlasZoneDto } from "../generated/engine";
-import { Panel, Spinner } from "../components/ui";
+import { EmptyLine, HelpTip, Panel, Segmented, Spinner } from "../components/ui";
 import { MAP_RATIO, MapBanner, cachedMap, cachedThumb, chooseGameFolder, gameFolderText, gameMap, gameMapThumb, nodeColour, nodeSymbol, type MapPicture } from "./MapsCommon";
 import "./Atlas.css";
 
@@ -86,51 +86,80 @@ export function AtlasPage() {
 
 // --------------------------------------------------------------------- home
 
+/** The game's own names, in the app's language (the atlas data names the continents in English). */
+function placeName(name: string): string {
+  switch (name) {
+    case "Eastern Kingdoms":
+      return L("Regni Orientali", "Eastern Kingdoms");
+    default:
+      return name;
+  }
+}
+
+const OTHERS = -1;
+
 function Home(p: { atlas: AtlasViewDto; hasGameRoot: boolean; open: (id: number) => void }) {
   const a = p.atlas;
+  const [query, setQuery] = useState("");
+  const [part, setPart] = useState<number>(0);
+  const q = query.trim().toLowerCase();
+  const match = (name: string, more?: string | null) => !q || name.toLowerCase().includes(q) || placeName(name).toLowerCase().includes(q) || (!!more && more.toLowerCase().includes(q));
+  const zonesOf = (list: AtlasMapDto[]) => list.filter((z) => match(z.name));
+  const continents = a.continents.filter((c) => part === 0 || part === c.map.map_id).map((c) => ({ c, zones: zonesOf(c.zones) }));
+  const others = part === 0 || part === OTHERS ? zonesOf(a.others) : [];
+  const instances = a.instances.filter((i) => match(i.name, i.zone_name));
+  const nothing = continents.every((x) => x.zones.length === 0) && others.length === 0 && (part !== 0 || a.instances.length === 0 || instances.length === 0);
   return (
     <div class="page atlas-home">
-      {a.world && <Hero world={a.world} />}
-      {(!p.hasGameRoot || a.noted === 0) && <Setup hasGameRoot={p.hasGameRoot} />}
-      <Instances list={a.instances} open={p.open} />
-      {a.continents.map((c) => (
-        <Section key={c.map.map_id} title={c.map.name} story={c.map.story} zones={c.zones} banner={cachedThumb(c.map.map_id)} open={p.open} />
-      ))}
-      {a.others.length > 0 && <Section title={L("Campi di battaglia e altro", "Battlegrounds and more")} story={null} zones={a.others} open={p.open} />}
-    </div>
-  );
-}
-
-/** The painted map of Azeroth, with its name and story over it. */
-function Hero(p: { world: AtlasMapDto }) {
-  const image = cachedMap(p.world.map_id) ?? cachedThumb(p.world.map_id);
-  return (
-    <div class={`atlas-hero ${image ? "painted" : ""}`}>
-      {/* No picture until the game's own painting is drawn: never one that is not the game's. */}
-      {image && <img src={image.src} alt="" draggable={false} />}
-      <div class="atlas-hero-text">
-        <div class="brand atlas-hero-name">{p.world.name}</div>
-        {p.world.story && <div class="atlas-hero-story">{p.world.story}</div>}
+      <div class="atlas-head">
+        <h1 class="brand atlas-title">{a.world ? a.world.name : L("Atlante", "Atlas")}</h1>
+        {a.world?.story && <HelpTip>{a.world.story}</HelpTip>}
+        <div class="grow" />
+        <div class="atlas-search">
+          <Search size={14} />
+          <input type="text" placeholder={L("Cerca una zona", "Find a zone")} value={query} onInput={(e) => setQuery((e.target as HTMLInputElement).value)} />
+        </div>
+        <Segmented
+          value={part}
+          onChange={setPart}
+          options={[
+            { value: 0, label: L("Tutto", "All") },
+            ...a.continents.map((c) => ({ value: c.map.map_id, label: placeName(c.map.name) })),
+            ...(a.others.length > 0 ? [{ value: OTHERS, label: L("Campi di battaglia", "Battlegrounds") }] : []),
+          ]}
+        />
       </div>
+      <Setup hasGameRoot={p.hasGameRoot} noted={a.noted} journal={a.instances.length > 0} />
+      {q && nothing && <EmptyLine text={L("Nessuna zona con questo nome.", "No zone by that name.")} action={{ title: L("Mostra tutto", "Show all"), run: () => (setQuery(""), setPart(0)) }} />}
+      {continents.map(({ c, zones }) =>
+        zones.length > 0 ? <Section key={c.map.map_id} title={placeName(c.map.name)} story={c.map.story} zones={zones} banner={cachedThumb(c.map.map_id)} open={p.open} /> : null,
+      )}
+      {others.length > 0 && <Section title={L("Campi di battaglia e altro", "Battlegrounds and more")} story={null} zones={others} open={p.open} />}
+      {part === 0 && (a.instances.length === 0 ? !q : instances.length > 0) && <Instances list={instances} open={p.open} />}
     </div>
   );
 }
 
-/** What it takes to see the game's own maps and facts. */
-function Setup(p: { hasGameRoot: boolean }) {
+/** What it takes to see the game's own maps and the Guide's pictures: one bar, a button for each step not done. */
+function Setup(p: { hasGameRoot: boolean; noted: number; journal: boolean }) {
+  if (p.hasGameRoot && p.noted > 0 && p.journal) return null;
+  const actions: { title: string; run: () => void }[] = [];
+  if (!p.hasGameRoot) actions.push({ title: L("Scegli la cartella…", "Choose the folder…"), run: chooseGameFolder });
+  if (!p.journal) actions.push({ title: L("Scarica le tavole", "Download the pictures"), run: downloadJournal });
+  const maps = !p.hasGameRoot
+    ? gameFolderText()
+    : p.noted === 0
+      ? L(
+          "Entra in gioco una volta con l'addon aggiornato: annota da solo mappe, livelli, punti di volo e dungeon di ogni zona. Poi sincronizza.",
+          "Log in once with the updated addon: it notes every zone's map, levels, flight points and dungeons by itself. Then sync.",
+        )
+      : null;
   return (
     <MapBanner
       icon={MapIcon}
-      title={L("Le mappe dipinte del gioco, zona per zona", "The game's painted maps, zone by zone")}
-      text={
-        !p.hasGameRoot
-          ? gameFolderText()
-          : L(
-              "Entra in gioco una volta con l'addon aggiornato: annota da solo mappe, livelli, punti di volo e dungeon di ogni zona. Poi sincronizza.",
-              "Log in once with the updated addon: it notes every zone's map, levels, flight points and dungeons by itself. Then sync.",
-            )
-      }
-      action={!p.hasGameRoot ? { title: L("Scegli la cartella…", "Choose the folder…"), run: chooseGameFolder } : undefined}
+      title={maps ? L("Le mappe dipinte del gioco, zona per zona", "The game's painted maps, zone by zone") : L("Le tavole ufficiali della Guida dell'avventuriero", "The Adventure Guide's official pictures")}
+      text={maps ?? L("Immagini e descrizioni di dungeon e incursioni, dall'API ufficiale di Blizzard.", "Pictures and descriptions of dungeons and raids, from Blizzard's official API.")}
+      actions={actions}
     />
   );
 }
@@ -157,18 +186,16 @@ function Instances(p: { list: AtlasInstanceDto[]; open: (id: number) => void }) 
     <section class="atlas-section">
       <h2 class="brand atlas-title">{L("Dungeon e incursioni", "Dungeons and raids")}</h2>
       {p.list.length === 0 ? (
-        <div class="card atlas-journal">
-          <Book size={24} style={{ color: "var(--gold)", flex: "none" }} aria-hidden="true" />
-          <div class="grow col" style={{ gap: "4px" }}>
-            <div class="map-banner-title">{L("Le tavole ufficiali della Guida dell'avventuriero", "The Adventure Guide's official pictures")}</div>
-            <div class="muted">
-              {L(
-                "Immagini e descrizioni di ogni dungeon e incursione arrivano dall'API ufficiale di Blizzard, in italiano: servono le tue chiavi Battle.net (Impostazioni).",
-                "Every dungeon's and raid's picture and description come from Blizzard's official API: it takes your Battle.net keys (Settings).",
-              )}
-            </div>
-          </div>
-          <button class="btn primary" onClick={downloadJournal}>
+        <div class="row atlas-journal-line">
+          <Book size={16} style={{ color: "var(--gold)", flex: "none" }} aria-hidden="true" />
+          <span class="muted">
+            {L(
+              "Immagini e descrizioni di ogni dungeon e incursione arrivano dall'API ufficiale di Blizzard, in italiano: servono le tue chiavi Battle.net (",
+              "Every dungeon's and raid's picture and description come from Blizzard's official API: it takes your Battle.net keys (",
+            )}
+            <a onClick={() => store.openSettings("battlenet")}>{L("Impostazioni", "Settings")}</a>).
+          </span>
+          <button class="btn link" onClick={downloadJournal}>
             {L("Scarica ora", "Download now")}
           </button>
         </div>
@@ -191,9 +218,9 @@ function Section(p: { title: string; story: string | null; zones: AtlasMapDto[];
     <section class="atlas-section">
       <div class="atlas-section-head">
         {p.banner && <img class="atlas-section-banner" src={p.banner.src} alt="" draggable={false} />}
-        <div class="col" style={{ gap: "6px", minWidth: 0 }}>
+        <div class="row" style={{ gap: "6px", minWidth: 0 }}>
           <h2 class="brand atlas-title">{p.title}</h2>
-          {p.story && <div class="muted atlas-story">{p.story}</div>}
+          {p.story && <HelpTip>{p.story}</HelpTip>}
         </div>
       </div>
       <div class="atlas-grid cards" style={{ "--min": "230px" }}>
@@ -506,7 +533,7 @@ function Header(p: { zone: AtlasZoneDto }) {
   return (
     <div class="atlas-detail-head">
       <h1 class="brand">{z.map.name}</h1>
-      {z.parent_name && <span class="atlas-parent">{z.parent_name}</span>}
+      {z.parent_name && <span class="atlas-parent">{placeName(z.parent_name)}</span>}
       <div class="grow" />
       {lo !== null && hi !== null && <span class="atlas-level big">{L(`Livelli ${lo}–${hi}`, `Levels ${lo}–${hi}`)}</span>}
     </div>

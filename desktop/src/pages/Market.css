@@ -187,3 +187,24 @@
     box-shadow: 0 10px 40px rgba(0, 0, 0, 0.28);
   }
 }
+
+/* The watch star in the detail's header. */
+.mv-star.on,
+.mv-star.on:hover:not(:disabled) {
+  color: var(--gold);
+}
+/* The forecast in one line. */
+.mv-forecast {
+  gap: 6px;
+  font-size: 13.5px;
+}
+/* "More statistics", folded. */
+.mv-more {
+  padding: 0;
+}
+.mv-more .set-disclosure {
+  padding: 12px 14px;
+}
+.mv-more-body {
+  padding: 0 14px 14px;
+}

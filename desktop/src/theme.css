@@ -393,6 +393,33 @@ button {
 .btn.danger {
   color: var(--loss);
 }
+/* A disabled primary reads as disabled in both themes (not a faded gold). */
+.btn.primary:disabled {
+  background: var(--well);
+  color: var(--secondary);
+  border: 1px solid var(--hairline);
+  filter: none;
+}
+/* A destructive action as red text, placed last in its group. */
+.btn.danger-text {
+  border: 0;
+  background: none;
+  color: var(--loss);
+  padding: 6px 4px;
+}
+.btn.danger-text:hover:not(:disabled) {
+  text-decoration: underline;
+}
+/* The red button of a confirmation that deletes. */
+.btn.destructive {
+  background: var(--loss);
+  color: #fff;
+  border: none;
+  font-weight: 600;
+}
+.btn.destructive:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
 
 input[type="text"],
 input[type="search"],
@@ -480,6 +507,22 @@ select {
   left: 16px;
 }
 
+/* A checkbox with its text (consent). */
+.checkbox {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+.checkbox input {
+  margin: 2px 0 0;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--emerald);
+  flex: none;
+  cursor: pointer;
+}
+
 .row {
   display: flex;
   align-items: center;
@@ -529,6 +572,16 @@ select {
   color: var(--secondary);
   flex: 1;
 }
+.panel-title-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.panel-title-wrap .panel-title {
+  flex: none;
+}
 
 .tiles {
   display: grid;
@@ -558,6 +611,18 @@ select {
 }
 .tile .t-title svg {
   color: var(--gold);
+}
+.tile .t-title .t-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tile .t-title .set-help-btn svg {
+  color: inherit;
+}
+/* A "?" beside a small title keeps the title's own height. */
+.tile .t-title .set-help-btn,
+.panel-title-wrap .set-help-btn {
+  margin: -4px 0;
 }
 .tile .t-value {
   font-size: 23px;
@@ -775,6 +840,19 @@ table.data tr.selected td {
   border-bottom-color: var(--gold);
   font-weight: 600;
 }
+.tabs .tabs-help {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  padding: 0 2px;
+}
+.tabs .tabs-trailing {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 2px;
+}
 
 .spinner {
   width: 14px;
@@ -838,4 +916,179 @@ table.data tr.selected td {
   padding: 9px 16px;
   z-index: 60;
   font-weight: 500;
+}
+
+/* ------------------------------------------------- help, state, fields */
+
+/* The "?" and its popover (HelpTip). */
+.set-help-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--tertiary);
+  cursor: pointer;
+  flex: none;
+  vertical-align: middle;
+}
+.set-help-btn:hover,
+.set-help-btn[aria-expanded="true"],
+.set-help-btn:focus-visible {
+  color: var(--gold);
+}
+.set-pop {
+  position: fixed;
+  z-index: 70;
+  width: 340px;
+  max-height: calc(100vh - 24px);
+  overflow: auto;
+  padding: 12px 14px;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--text);
+  text-align: left;
+  white-space: normal;
+  user-select: text;
+}
+.set-pop p {
+  margin: 0 0 6px;
+}
+.set-pop p:last-child {
+  margin: 0;
+}
+
+/* States (StatusChip, the status strip). */
+.tone-ok {
+  color: var(--profit);
+}
+.tone-warn {
+  color: var(--caution);
+}
+.tone-err {
+  color: var(--loss);
+}
+.tone-off {
+  color: var(--tertiary);
+}
+.tone-gold {
+  color: var(--gold);
+}
+.chip svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
+/* A signed amount: the digits in the sign's colour, the coins' letters in theirs. */
+.signed-coins .coins {
+  color: inherit;
+}
+
+/* Number fields and sliders. */
+.set-num {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.set-num input {
+  width: 76px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.set-num .unit {
+  color: var(--secondary);
+  min-width: 34px;
+}
+.set-slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.set-slider input[type="range"] {
+  width: 200px;
+  accent-color: var(--gold);
+}
+.set-slider .num {
+  width: 44px;
+}
+
+/* Disclosure: a row that shows more, its chevron turned when open. */
+.set-disclosure {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 10px 16px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+}
+.set-disclosure svg {
+  color: var(--secondary);
+  transition: transform 0.15s;
+  flex: none;
+}
+.set-disclosure[aria-expanded="true"] svg.chev {
+  transform: rotate(90deg);
+}
+.set-disclosure:hover {
+  color: var(--gold);
+}
+.set-disclosure.inline {
+  width: auto;
+  padding: 2px 4px;
+  color: var(--gold);
+  font-weight: 400;
+}
+.set-disclosure.inline svg {
+  color: inherit;
+}
+.set-disclosure-summary {
+  margin-left: 6px;
+  font-weight: 400;
+}
+
+/* A row's "…" menu. */
+.row-menu {
+  position: fixed;
+  z-index: 70;
+  min-width: 200px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+}
+.row-menu button {
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.row-menu button:hover {
+  background: var(--selection);
+}
+.row-menu button.danger {
+  color: var(--loss);
+}
+
+/* An empty panel's one line, with its action. */
+.empty-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--secondary);
+  font-size: 13px;
 }

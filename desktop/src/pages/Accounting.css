@@ -81,20 +81,18 @@
   color: var(--tertiary);
   white-space: nowrap;
 }
+/* The delete button shows on the row under the pointer (or when focused). */
 .ac-delete {
-  opacity: 0.55;
+  opacity: 0;
 }
-tr:hover .ac-delete {
+tr:hover .ac-delete,
+.ac-delete:focus-visible {
   opacity: 1;
 }
 .ac-delete:hover:not(:disabled) {
   color: var(--loss);
 }
 
-.ac-note {
-  flex: none;
-  padding: 0 2px;
-}
 
 /* ------------------------------------------------------------ add entry */
 

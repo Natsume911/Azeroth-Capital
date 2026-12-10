@@ -277,6 +277,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Each node's place on the zone's map (as /way writes it). */
+.maps-loop-row .maps-xy {
+  flex: none;
+}
 .maps-send {
   justify-content: center;
   width: 100%;
@@ -298,7 +302,6 @@
     grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
     align-items: start;
   }
-  .maps-side > .maps-note,
   .maps-side > .empty {
     grid-column: 1 / -1;
   }

@@ -1,15 +1,17 @@
 // The item's detail beside the market table, as the Mac app's ItemDetailView
-// (MarketView.swift): chart with the forecast, references, liquidity,
-// statistics, watch and alerts, recipes, uses and holdings.
+// (MarketView.swift), in the order of the decision: the price and its chart,
+// the reference prices, liquidity, recipes, holdings, watch and alerts, the
+// forecast in one line, the other statistics folded away.
 
+import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
-import { BadgeCheck, ExternalLink, Flag, X } from "lucide-preact";
+import { BadgeCheck, ExternalLink, Flag, Star, X } from "lucide-preact";
 import { call } from "../bridge";
 import { L, locale } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, useLoad } from "../store";
 import { engine, type EventItemInfo, type GameEventInfo, type ItemDetail, type LiquidityInfo, type PriceForecast, type PriceRefInfo } from "../generated/engine";
-import { Chip, Coins, ItemIcon, ItemName, Money, MoneyField, Panel, Segmented, Spinner } from "../components/ui";
+import { Chip, Coins, Disclosure, ItemIcon, ItemName, Money, MoneyField, Panel, Segmented, Spinner } from "../components/ui";
 import { TimeChart, type Band, type Rule, type Series } from "../components/charts";
 
 type Horizon = "24h" | "7d" | "30d";
@@ -20,21 +22,11 @@ function shortDate(unix: number): string {
 }
 
 /** Time to an event, as DashboardView.countdown. */
-export function countdown(at: number): string {
-  const left = Math.trunc(at - Date.now() / 1000);
-  if (left <= -86_400) return L(`iniziato da ${Math.trunc(-left / 86_400)} g`, `started ${Math.trunc(-left / 86_400)} d ago`);
-  if (left <= 0) return L("in corso", "under way");
-  const days = Math.trunc(left / 86_400);
-  const hours = Math.trunc((left % 86_400) / 3_600);
-  const minutes = Math.trunc((left % 3_600) / 60);
-  if (days > 0) return L(`tra ${days} g ${hours} h`, `in ${days} d ${hours} h`);
-  if (hours > 0) return L(`tra ${hours} h ${minutes} min`, `in ${hours} h ${minutes} min`);
-  return L(`tra ${minutes} min`, `in ${minutes} min`);
-}
+export const countdown = Fmt.countdown;
 
-/** Copper on the chart's axis and crosshair: gold from 1g, coins below. */
+/** Copper on the chart's axis and crosshair, as the coins say it. */
 function chartMoney(v: number): string {
-  return Math.abs(v) >= 10_000 ? Fmt.gold(v) : Fmt.money(Math.round(v));
+  return Fmt.coins(Math.round(v));
 }
 
 /**
@@ -104,8 +96,8 @@ function modelMeaning(f: PriceForecast, event: GameEventInfo | undefined): strin
     case "Naive":
     case "Exponential smoothing":
       s = L(
-        `Nessuna tendenza ha retto sui dati passati: la previsione migliore è che il prezzo resti intorno a ${Fmt.money(end)}. La fascia dice quanto può muoversi.`,
-        `No trend held up on the past data: the best forecast is that the price stays around ${Fmt.money(end)}. The band says how far it may move.`,
+        `Nessuna tendenza ha retto sui dati passati: la previsione migliore è che il prezzo resti intorno a ${Fmt.coins(end)}. La fascia dice quanto può muoversi.`,
+        `No trend held up on the past data: the best forecast is that the price stays around ${Fmt.coins(end)}. The band says how far it may move.`,
       );
       break;
     case "Recent trend (drift)":
@@ -131,9 +123,9 @@ function modelMeaning(f: PriceForecast, event: GameEventInfo | undefined): strin
   return s;
 }
 
-function Stat(p: { label: string; value: string }) {
+function Stat(p: { label: string; value: ComponentChildren; help?: string }) {
   return (
-    <div class="mv-stat">
+    <div class="mv-stat" title={p.help}>
       <div class="mv-stat-label">{p.label}</div>
       <div class="mv-stat-value num">{p.value}</div>
     </div>
@@ -166,11 +158,8 @@ export function MarketDetail(p: { itemId: number; onClose: () => void }) {
       <Header d={d} onClose={p.onClose} />
       {event && eventItem && <EventNote e={event} i={eventItem} />}
       <PriceChart d={d} horizon={horizon} setHorizon={setHorizon} event={event} />
-      {forecast && <ForecastSummary f={forecast} event={event} />}
       {refRows.length > 0 && <References refs={refRows} />}
       {d.liquidity && <LiquidityPanel l={d.liquidity} />}
-      <Stats d={d} />
-      <Watch d={d} />
       {d.crafted_by.length > 0 && <Crafted d={d} />}
       {d.used_in.length > 0 && (
         <Panel title={L("Usato in", "Used in")}>
@@ -178,8 +167,20 @@ export function MarketDetail(p: { itemId: number; onClose: () => void }) {
         </Panel>
       )}
       {d.holdings.length > 0 && <Holdings d={d} />}
+      <Watch d={d} />
+      {forecast && <ForecastSummary f={forecast} event={event} />}
+      <Stats d={d} />
     </div>
   );
+}
+
+/** Watch the item, or stop, keeping its alert prices. */
+function toggleWatch(d: ItemDetail) {
+  void act(async () => {
+    if (d.watched) await engine.unwatch(market(), d.item.id);
+    else await engine.watch(market(), d.item.id, d.alert_below, d.alert_above);
+    await call("app.reload");
+  });
 }
 
 function Header(p: { d: ItemDetail; onClose: () => void }) {
@@ -193,9 +194,18 @@ function Header(p: { d: ItemDetail; onClose: () => void }) {
           <ItemName name={d.item.name} quality={d.item.quality} />
         </div>
         <div class="caption">
-          {`#${d.item.id}` + (d.item.class_name ? ` · ${d.item.class_name}` : "") + (d.item.item_level !== null ? ` · ilvl ${d.item.item_level}` : "")}
+          {`#${d.item.id}` + (d.item.class_name ? ` · ${Fmt.category(d.item.class_name)}` : "") + (d.item.item_level !== null ? ` · ilvl ${d.item.item_level}` : "")}
         </div>
       </div>
+      <button
+        class={`btn icon mv-star ${d.watched ? "on" : ""}`}
+        title={d.watched ? L("Smetti di osservare", "Unwatch") : L("Osserva", "Watch")}
+        aria-label={d.watched ? L("Smetti di osservare", "Unwatch") : L("Osserva", "Watch")}
+        aria-pressed={d.watched}
+        onClick={() => toggleWatch(d)}
+      >
+        <Star size={16} fill={d.watched ? "currentColor" : "none"} />
+      </button>
       {url && (
         <button class="btn icon" title={L("Scheda su Umbral Market", "Item page on Umbral Market")} onClick={() => void act(() => call("app.open_url", { url }))}>
           <ExternalLink size={16} />
@@ -323,37 +333,37 @@ function PriceChart(p: { d: ItemDetail; horizon: Horizon; setHorizon: (h: Horizo
   );
 }
 
+/** The forecast in one line; the model, its confidence and what it means behind "?". */
 function ForecastSummary(p: { f: PriceForecast; event: GameEventInfo | undefined }) {
   const f = p.f;
   const last = f.points[f.points.length - 1];
   const confidence = f.confidence === "high" ? L("alta", "high") : f.confidence === "medium" ? L("media", "medium") : L("bassa", "low");
+  const direction = f.direction === "up" ? L("in salita", "rising") : f.direction === "down" ? L("in discesa", "falling") : L("stabile", "flat");
   return (
-    <Panel title={L("Previsione", "Forecast")}>
-      <div class="row wrap top" style={{ gap: "18px" }}>
-        <div class="col" style={{ gap: "1px" }}>
-          <div class="mv-big num" style={{ color: Fmt.signedColor(f.expected_change_pct), textAlign: "left" }}>
-            {Fmt.percent(f.expected_change_pct)}
-          </div>
-          <div class="caption">{f.direction === "up" ? L("in salita", "rising") : f.direction === "down" ? L("in discesa", "falling") : L("stabile", "flat")}</div>
-        </div>
-        {last && (
-          <div class="col" style={{ gap: "1px" }}>
-            <div style={{ fontSize: "15px", lineHeight: "26px" }}>
-              <Coins copper={last.mean} />
-            </div>
-            <div class="caption num" style={{ textAlign: "left" }}>{`80%: ${Fmt.money(last.lo80)} – ${Fmt.money(last.hi80)}`}</div>
-          </div>
-        )}
-        <div class="col" style={{ gap: "1px", alignItems: "flex-end", textAlign: "right", marginLeft: "auto" }}>
-          <div class="small" style={{ fontWeight: 500 }}>{modelName(f.model)}</div>
-          <div class="caption">{L("affidabilità ", "confidence ") + confidence + (f.mase !== null ? ` · MASE ${f.mase.toFixed(2)}` : "")}</div>
-        </div>
-      </div>
-      <div class="small detail-text">{modelMeaning(f, p.event)}</div>
-      <div class="caption">
-        {L(
+    <Panel
+      title={L("Previsione", "Forecast")}
+      help={[
+        `${modelName(f.model)} · ${L("affidabilità ", "confidence ")}${confidence}${f.mase !== null ? ` · MASE ${Fmt.number(f.mase, 2)}` : ""}`,
+        modelMeaning(f, p.event),
+        L(
           "Modello scelto con backtest sullo storico locale (MASE < 1 batte la previsione ingenua). La fascia mostra l'incertezza: non è una garanzia.",
           "Model chosen by backtesting on local history (MASE < 1 beats the naive forecast). The band shows the uncertainty: not a guarantee.",
+        ),
+      ]}
+    >
+      <div class="row wrap mv-forecast">
+        <span class="num strong" style={{ color: Fmt.signedColor(f.expected_change_pct) }}>
+          {Fmt.percent(f.expected_change_pct)}
+        </span>
+        <span class="muted">· {direction}</span>
+        {last && (
+          <>
+            <span class="muted">·</span>
+            <Coins copper={last.mean} />
+            <span class="caption num" title={L("Fascia all'80 %", "80% band")}>
+              (<Coins copper={last.lo80} /> – <Coins copper={last.hi80} />)
+            </span>
+          </>
         )}
       </div>
     </Panel>
@@ -364,7 +374,13 @@ function ForecastSummary(p: { f: PriceForecast; event: GameEventInfo | undefined
 function References(p: { refs: PriceRefInfo[] }) {
   const marketValue = p.refs.find((r) => r.kind === "market")?.value;
   return (
-    <Panel title={L("Riferimenti di prezzo", "Price references")}>
+    <Panel
+      title={L("Riferimenti di prezzo", "Price references")}
+      help={L(
+        "Le altre case d'aste sono quelle della stessa regione e ruleset, all'ultimo aggiornamento (massimo 2 giorni).",
+        "Other houses are those of the same region and ruleset, at their last refresh (at most 2 days old).",
+      )}
+    >
       <div class="mv-refs">
         {p.refs.map((r) => {
           let pct: number | null = null;
@@ -377,18 +393,12 @@ function References(p: { refs: PriceRefInfo[] }) {
               </div>
               {pct !== null && (
                 <div class="small num" style={{ textAlign: "left", color: Math.abs(pct) < 3 ? "var(--secondary)" : pct > 0 ? "var(--profit)" : "var(--loss)" }}>
-                  {`${pct >= 0 ? "+" : ""}${pct.toFixed(0)}%`}
+                  {Fmt.percent(pct, true, 0)}
                 </div>
               )}
             </div>
           );
         })}
-      </div>
-      <div class="caption">
-        {L(
-          "Le altre case d'aste sono quelle della stessa regione e ruleset, all'ultimo aggiornamento (massimo 2 giorni).",
-          "Other houses are those of the same region and ruleset, at their last refresh (at most 2 days old).",
-        )}
       </div>
     </Panel>
   );
@@ -400,42 +410,56 @@ function LiquidityPanel(p: { l: LiquidityInfo }) {
     <Panel title={L("Liquidità", "Liquidity")} trailing={<Chip text={Fmt.liquidity(l.grade)} color={Fmt.liquidityColor(l.grade)} />}>
       <div class="mv-stats">
         <Stat label={L("Venduti al giorno", "Sold per day")} value={Fmt.number(l.sold_per_day)} />
-        <Stat label={L("Giro d'affari al giorno", "Turnover per day")} value={Fmt.money(l.turnover_per_day)} />
+        <Stat label={L("Giro d'affari al giorno", "Turnover per day")} value={<Coins copper={l.turnover_per_day} />} />
         <Stat label={L("Giorni di offerta", "Days of supply")} value={Fmt.days(l.days_of_supply)} />
       </div>
     </Panel>
   );
 }
 
+/** What is not already above (the reference prices), folded away. */
 function Stats(p: { d: ItemDetail }) {
+  const [open, setOpen] = useState(false);
   const q = p.d.quote;
   const s = p.d.stats_14d;
   const half = p.d.half_life_hours;
+  if (!q && !s) return null;
   return (
-    <Panel title={L("Statistiche 14 giorni", "14-day statistics")}>
-      <div class="mv-stats">
-        {q && (
-          <>
-            <Stat label={L("Minimo", "Min")} value={Fmt.money(q.min_buyout)} />
-            <Stat label={L("Mercato", "Market")} value={Fmt.money(q.market_value)} />
-            <Stat label={L("Mediana", "Median")} value={Fmt.money(q.median)} />
-            <Stat label={L("Quantità", "Quantity")} value={String(q.quantity)} />
-            <Stat label={L("Aste", "Auctions")} value={String(q.auctions)} />
-            <Stat label={L("Venduti/g", "Sold/day")} value={Fmt.number(q.sold_per_day)} />
-          </>
-        )}
-        {s && (
-          <>
-            <Stat label={L("Mediana 14g", "14d median")} value={Fmt.money(s.median)} />
-            <Stat label={L("Volatilità", "Volatility")} value={s.volatility !== null ? Fmt.percent(s.volatility * 100, false) : "—"} />
-            <Stat label={L("Trend/giorno", "Trend/day")} value={Fmt.percent(s.trend_pct_per_day)} />
-            <Stat label="Z-score" value={Fmt.number(s.z_score, 2)} />
-            <Stat label="7d" value={Fmt.percent(s.change_7d)} />
-            <Stat label={L("Ritorno alla media", "Mean reversion")} value={half !== null ? `${half.toFixed(0)} h` : "—"} />
-          </>
-        )}
-      </div>
-    </Panel>
+    <section class="card mv-more">
+      <Disclosure title={L("Altre statistiche", "More statistics")} summary={L("14 giorni", "14 days")} open={open} onToggle={setOpen}>
+        <div class="mv-stats mv-more-body">
+          {q && (
+            <>
+              <Stat label={L("Quantità", "Quantity")} value={Fmt.int(q.quantity)} />
+              <Stat label={L("Aste", "Auctions")} value={Fmt.int(q.auctions)} />
+              <Stat label={L("Venduti al giorno", "Sold per day")} value={Fmt.number(q.sold_per_day)} />
+            </>
+          )}
+          {s && (
+            <>
+              <Stat label={L("Mediana 14 gg", "14 d median")} value={<Coins copper={s.median} />} />
+              <Stat
+                label={L("Volatilità", "Volatility")}
+                value={s.volatility !== null ? Fmt.percent(s.volatility * 100, false) : "—"}
+                help={L("Quanto il prezzo oscilla di giorno in giorno (deviazione standard delle variazioni).", "How much the price swings from day to day (standard deviation of the changes).")}
+              />
+              <Stat label={L("Tendenza al giorno", "Trend a day")} value={Fmt.percent(s.trend_pct_per_day)} />
+              <Stat
+                label="Z-score"
+                value={Fmt.number(s.z_score, 2)}
+                help={L("Quanto il prezzo di oggi è lontano dalla media di 14 giorni, in deviazioni standard: sotto −2 è insolitamente basso.", "How far today's price is from the 14-day mean, in standard deviations: below −2 is unusually low.")}
+              />
+              <Stat label={L("7 gg", "7 d")} value={Fmt.percent(s.change_7d)} />
+              <Stat
+                label={L("Ritorno alla media", "Mean reversion")}
+                value={half !== null ? `${Fmt.number(half, 0)} h` : "—"}
+                help={L("In quante ore uno scarto dalla media si dimezza, di solito.", "In how many hours a gap from the mean usually halves.")}
+              />
+            </>
+          )}
+        </div>
+      </Disclosure>
+    </section>
   );
 }
 
@@ -496,7 +520,10 @@ function Crafted(p: { d: ItemDetail }) {
                 </span>
               )}
               <div class="grow" />
-              <span class="caption num">{L("costo ", "cost ") + Fmt.money(c.cost)}</span>
+              <span class="caption num">
+                {L("costo ", "cost ")}
+                <Coins copper={c.cost} />
+              </span>
               <Money copper={c.profit} signed />
             </div>
             <div class="caption">{c.reagents.map((r) => `${r.quantity}× ${r.name}`).join(", ")}</div>
@@ -516,7 +543,7 @@ function Holdings(p: { d: ItemDetail }) {
             <span>{h.character}</span>
             <span class="muted">{Fmt.location(h.location)}</span>
             <div class="grow" />
-            <span class="num">{h.quantity}</span>
+            <span class="num">{Fmt.int(h.quantity)}</span>
           </div>
         ))}
       </div>

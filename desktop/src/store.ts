@@ -69,6 +69,8 @@ export interface Nav {
   sheetCharacter: string | null;
   characterSlot: number | null;
   appearance: string;
+  /** The Settings tab shown (remembered): generale, gioco, strategia, dati, battlenet, notifiche, info. */
+  settingsTab: string;
 }
 
 type Listener = () => void;
@@ -87,6 +89,7 @@ class Store {
     sheetCharacter: null,
     characterSlot: null,
     appearance: localStorage.getItem("appearance") || "system",
+    settingsTab: localStorage.getItem("settingsTab") || "generale",
   };
   /** A message shown in the error dialog (window-side failures). */
   localError: string | null = null;
@@ -136,7 +139,51 @@ class Store {
     this.nav = { ...this.nav, ...patch };
     if (patch.craftingTab) localStorage.setItem("craftingTab", patch.craftingTab);
     if (patch.appearance) localStorage.setItem("appearance", patch.appearance);
+    if (patch.settingsTab) localStorage.setItem("settingsTab", patch.settingsTab);
     this.emit();
+  }
+
+  /** Settings on one of its tabs (`gioco`, `battlenet`, …). */
+  openSettings(tab: string) {
+    this.setNav({ settingsTab: tab });
+    this.go("settings");
+  }
+
+  /** The settings as shown: the app's, with the changes still on their way. */
+  settings(): AppSettings | null {
+    const s = this.app?.settings;
+    return s ? { ...s, ...this.unsaved } : null;
+  }
+
+  /** Changes made and not yet saved (shown at once, saved in order). */
+  private unsaved: Partial<AppSettings> = {};
+  private saving: Promise<void> = Promise.resolve();
+
+  /**
+   * The one way to change settings: the change is merged onto the app's
+   * current settings when its turn comes (never onto a copy taken earlier),
+   * so a house chosen in the toolbar, or any other change, is never written
+   * back. `refresh`: the market changed, its prices are fetched.
+   */
+  saveSettings(patch: Partial<AppSettings>, opts: { refresh?: boolean } = {}): Promise<void> {
+    this.unsaved = { ...this.unsaved, ...patch };
+    this.emit();
+    this.saving = this.saving.then(async () => {
+      const base = this.app?.settings;
+      if (!base) return;
+      const change = { ...patch };
+      await act(async () => {
+        await call("app.save_settings", { settings: { ...base, ...this.unsaved, ...change } });
+        this.setApp(await call<AppState>("app.state"));
+      });
+      // What this save wrote is no longer pending (a later change to the same field stays).
+      const left: Partial<AppSettings> = { ...this.unsaved };
+      for (const k of Object.keys(change) as (keyof AppSettings)[]) if (left[k] === change[k]) delete left[k];
+      this.unsaved = left;
+      this.emit();
+      if (opts.refresh) void act(() => call("app.refresh", { force: false }));
+    });
+    return this.saving;
   }
 
   /** The market page on one item: the table filtered to it, its detail open. */
@@ -180,7 +227,9 @@ export async function pollState() {
   for (;;) {
     try {
       const s = await call<AppState>(since === 0 ? "app.state" : "app.wait_state", { since, timeout_ms: 25_000 });
-      if (s.version !== since || !store.app) store.setApp(s);
+      // A state older than the one shown (a save read the newer one first) is
+      // skipped; a restarted app, counting from the start again, is taken.
+      if (!store.app || s.version > store.app.version || s.version < since) store.setApp(s);
       since = s.version;
     } catch {
       await new Promise((r) => setTimeout(r, 1500));

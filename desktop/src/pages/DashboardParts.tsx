@@ -1,6 +1,7 @@
-// Pieces the Today and Overview pages share, as the Mac app's DashboardView
-// statics (countdown, measured, eventIcon), its SetupStep and the stock
-// advice's sentence (StockAdviceView.detail in CraftingView.swift).
+// Pieces the Today, Overview and Production pages share, as the Mac app's
+// DashboardView statics (countdown, measured, eventIcon), its SetupStep, the
+// stock advice's sentence (StockAdviceView.detail in CraftingView.swift) and
+// how the cycle is done in game.
 
 import "./Dashboard.css";
 import type { ComponentChildren } from "preact";
@@ -11,6 +12,7 @@ import * as Fmt from "../format";
 import { act, store } from "../store";
 import { call } from "../bridge";
 import type { CharacterSummary, GameEventInfo, StockAdviceInfo } from "../generated/engine";
+import { HelpTip } from "../components/ui";
 
 /** The start of today, local time, in unix seconds. */
 export function dayStart(): number {
@@ -24,31 +26,8 @@ export function dateOnly(unix: number): string {
   return new Date(unix * 1000).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
 }
 
-/** `%+.Nf%%`: the sign always written. */
-export function signedPct(v: number, digits = 0): string {
-  return `${v >= 0 ? "+" : ""}${v.toFixed(digits)}%`;
-}
-
-/** `%+.Nf`: the sign always written. */
-export function signedNum(v: number, digits = 1): string {
-  return `${v >= 0 ? "+" : ""}${v.toFixed(digits)}`;
-}
-
-/** `in 2 d 5 h`, `in 3 h`, `started 2 d ago`. */
-export function countdown(at: number): string {
-  const left = at - Math.floor(Date.now() / 1000);
-  if (left <= -86_400) {
-    const d = Math.trunc(-left / 86_400);
-    return L(`iniziato da ${d} g`, `started ${d} d ago`);
-  }
-  if (left <= 0) return L("in corso", "under way");
-  const days = Math.floor(left / 86_400);
-  const hours = Math.floor((left % 86_400) / 3_600);
-  const minutes = Math.floor((left % 3_600) / 60);
-  if (days > 0) return L(`tra ${days} g ${hours} h`, `in ${days} d ${hours} h`);
-  if (hours > 0) return L(`tra ${hours} h ${minutes} min`, `in ${hours} h ${minutes} min`);
-  return L(`tra ${minutes} min`, `in ${minutes} min`);
-}
+/** `tra 2 gg 5 h`, `tra 3 h`, `iniziato da 2 gg`. */
+export const countdown = Fmt.countdown;
 
 /** The symbol of each kind of event. */
 export function eventIcon(kind: string): LucideIcon {
@@ -92,8 +71,8 @@ export function stockDetail(a: StockAdviceInfo): string {
       if (!c) return "";
       const sold = Fmt.number(c.product_sold_per_day);
       let s = L(
-        `Crea ${c.crafts}× ${c.recipe} con ${c.crafter}: +${Fmt.money(c.total_gain)} rispetto a vendere. Il mercato ne compra circa ${sold} al giorno: di più non conviene.`,
-        `Craft ${c.crafts}× ${c.recipe} with ${c.crafter}: +${Fmt.money(c.total_gain)} over selling. The market buys about ${sold} a day: more does not pay.`,
+        `Crea ${c.crafts}× ${c.recipe} con ${c.crafter}: ${Fmt.signedCoins(c.total_gain)} rispetto a vendere. Il mercato ne compra circa ${sold} al giorno: di più non conviene.`,
+        `Craft ${c.crafts}× ${c.recipe} with ${c.crafter}: ${Fmt.signedCoins(c.total_gain)} over selling. The market buys about ${sold} a day: more does not pay.`,
       );
       if (c.material_used < a.quantity) {
         const rest = a.quantity - c.material_used;
@@ -127,6 +106,52 @@ export function stockDetail(a: StockAdviceInfo): string {
       if (a.sell_net !== null) return L("Tienila: nessuno la sta comprando all'asta in questo momento.", "Keep it: nobody is buying it at auction right now.");
       return L("Tienila: nessun prezzo affidabile al momento.", "Keep it: no reliable price right now.");
   }
+}
+
+/** The advice in one line (the whole sentence is `stockDetail`, for the row's tooltip). */
+export function stockLine(a: StockAdviceInfo): string {
+  switch (a.action) {
+    case "craft": {
+      const c = a.craft;
+      if (!c) return "";
+      return L(`Crea ${c.crafts}× ${c.recipe} · ${Fmt.signedCoins(c.total_gain)}`, `Craft ${c.crafts}× ${c.recipe} · ${Fmt.signedCoins(c.total_gain)}`);
+    }
+    case "sell":
+      return a.days_to_sell !== null ? L(`Vendila all'asta · se ne va in ${Fmt.days(a.days_to_sell)}`, `Sell it at auction · gone in ${Fmt.days(a.days_to_sell)}`) : L("Vendila all'asta", "Sell it at auction");
+    default:
+      if (a.action !== "vendor" && a.days_to_sell !== null && a.days_to_sell > 14) {
+        return L(`Tienila · ${Fmt.days(a.days_to_sell)} per venderla tutta`, `Keep it · ${Fmt.days(a.days_to_sell)} to sell it all`);
+      }
+      return stockDetail(a);
+  }
+}
+
+/** The "?" of the cycle: how each step is done in game (the same on Today and Production). */
+export const howInGameLabel = () => L("Come farlo in gioco", "How to do it in game");
+
+export function howInGame(): string[] {
+  return [
+        L(
+          "Il giro che fa oro: compra i materiali, crea, vendi. In gioco lo stesso elenco è nel riquadro Prossimo passo, e un tasto fa ogni passo.",
+          "The cycle that makes gold: buy the materials, craft, sell. In game the same list is in the Next step panel, and one key does each step.",
+        ),
+        L(
+          'Compra: il tasto Prossimo passo all\'asta; con Auctionator, scheda Shopping, lista "Azeroth Capital · Spesa" (quantità e prezzo massimo già impostati); senza, il nostro pannello all\'asta, scheda Compra. I reagenti da mercante li compri col pannello accanto al mercante.',
+          'Buy: the Next step key at the auction house; with Auctionator, Shopping tab, list "Azeroth Capital · Shopping" (quantity and price ceiling set); without it, our auction panel, Buy tab. Vendor reagents come from the panel beside the merchant.',
+        ),
+        L(
+          'Crea: gli acquisti arrivano per posta: raccoglili (pulsante Raccogli tutto accanto alla posta). Poi apri la professione: accanto compare "da creare" con questi craft, un clic per lotto.',
+          'Craft: purchases arrive by mail: collect them (Collect all, beside the mailbox). Then open the profession: "to craft" appears beside it with these crafts, one click per batch.',
+        ),
+        L(
+          "Vendi: metti all'asta i prodotti al prezzo dell'app: con Auctionator, scheda Vendi; senza, il nostro pannello, scheda Vendi. Il tooltip dell'oggetto mostra il prezzo consigliato e il minimo sotto cui non scendere.",
+          "Sell: list the products at the app's price: with Auctionator, Selling tab; without it, our panel, Sell tab. The item's tooltip shows the suggested price and the floor not to go below.",
+        ),
+  ];
+}
+
+export function HowInGame() {
+  return <HelpTip label={howInGameLabel()}>{howInGame()}</HelpTip>;
 }
 
 /**
@@ -165,10 +190,7 @@ export function openCrafting(c: CharacterSummary) {
   const house = c.faction.toLowerCase();
   const settings = app?.settings;
   if ((house === "alliance" || house === "horde") && app && settings && app.market.house !== "neutral" && app.market.house !== house) {
-    void act(async () => {
-      await call("app.save_settings", { settings: { ...settings, house } });
-      await call("app.refresh", { force: false });
-    });
+    void store.saveSettings({ house }, { refresh: true });
   }
 }
 

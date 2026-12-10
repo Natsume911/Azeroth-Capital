@@ -3,14 +3,15 @@
 // own, every recipe last.
 
 import type { ComponentChildren } from "preact";
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { BadgeCheck, CircleExclamationPoint, ClipboardList, Clock, FlagTriangleRight, FlaskConical, Package, SquareFunction, X } from "lucide-preact";
 import { call } from "../bridge";
-import { L } from "../i18n";
+import { L, locale } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore } from "../store";
 import { engine, type Craft, type LevelingStepInfo, type LevelingViewInfo, type Plan, type RecipeOfferInfo, type StockAdviceInfo } from "../generated/engine";
-import { byNum, byText, Chip, Coins, EmptyState, ItemIcon, MetricTile, Money, MoneyField, Panel, Segmented, Select, Spinner, Table, TileGrid, Toggle, WarningChips, type Column } from "../components/ui";
+import { byNum, byText, Chip, Coins, EmptyState, ItemIcon, MetricTile, Money, MoneyField, Panel, Segmented, Select, Spinner, Table, Tabs, TileGrid, Toggle, WarningChips, type Column } from "../components/ui";
+import { howInGame, howInGameLabel, stockDetail, stockLine } from "./DashboardParts";
 import "./Crafting.css";
 
 /** Swift's `String.capitalized`: every word with a capital first letter. */
@@ -18,29 +19,53 @@ function capitalized(s: string): string {
   return s.toLowerCase().replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase());
 }
 
+type CraftTab = "planner" | "stock" | "lab" | "path" | "recipes";
+
+/** Each tab's longer note, behind the "?" beside the tabs. */
+function tabHelp(tab: CraftTab): ComponentChildren {
+  switch (tab) {
+    case "planner":
+      return L(
+        "Il piano condivide budget e scorte tra le ricette, riduce il prezzo atteso man mano che aumenti l'offerta e non supera la tua quota del volume giornaliero. Compra e vendi sempre manualmente in gioco.",
+        "The plan shares budget and stock between recipes, lowers the expected price as you add supply and never exceeds your share of daily volume. Always buy and sell manually in game.",
+      );
+    case "stock":
+      return L(
+        "Somma le scorte di tutti i personaggi di questa casa d'aste. Un craft è consigliato solo se rende almeno 50 argento e il 3% più che vendere i materiali, entro due giorni di vendite (un'asta lunga) e i cooldown. I craft condividono i reagenti: per un piano completo usa la scheda Piano.",
+        "Adds up the stock of every character of this auction house. A craft is advised only when it beats selling the materials by at least 50 silver and 3%, within two days of sales (one long auction) and cooldowns. Crafts share reagents: for a complete plan use the Plan tab.",
+      );
+    case "recipes":
+      return L(
+        "Le ricette in vendita qui che un tuo personaggio può imparare: quanto costano, quanto rende un craft ai prezzi di oggi e in quanto tempo si ripagano vendendo la tua parte delle vendite del prodotto (un decimo). Passa il mouse sul giudizio per il perché.",
+        "The recipes on sale here that a character of yours can learn: what they cost, what one craft earns at today's prices, and how soon they pay for themselves selling your share of the product's sales (a tenth). Hover the verdict for the reason.",
+      );
+    default:
+      return null;
+  }
+}
+
 export function CraftingPage() {
   const { nav } = useStore();
-  const tab = ["lab", "stock", "recipes", "path"].includes(nav.craftingTab) ? nav.craftingTab : "planner";
+  const tab: CraftTab = (["lab", "stock", "recipes", "path"] as string[]).includes(nav.craftingTab) ? (nav.craftingTab as CraftTab) : "planner";
   const characterId = nav.craftingCharacter;
   return (
     <div class={`page cr-page ${tab === "planner" ? "" : "fill"}`}>
-      <div class="row wrap cr-head">
-        {/* The plan first: what to buy, craft and sell; then what to do
-            with what you own; every recipe last. */}
-        <Segmented
-          value={tab}
-          options={[
-            { value: "planner", label: L("Piano", "Plan") },
-            { value: "stock", label: L("Le tue scorte", "Your stock") },
-            { value: "lab", label: L("Tutte le ricette", "All recipes") },
-            { value: "path", label: L("Percorso a 300", "Path to 300") },
-            { value: "recipes", label: L("Ricette da comprare", "Recipes to buy") },
-          ]}
-          onChange={(v) => store.setNav({ craftingTab: v })}
-        />
-        <div class="grow" />
-        <CharacterPicker value={characterId} onChange={(id) => store.setNav({ craftingCharacter: id })} />
-      </div>
+      {/* The plan first: what to buy, craft and sell; then what to do with
+          what you own; every recipe last. */}
+      <Tabs<CraftTab>
+        class="cr-tabs"
+        value={tab}
+        tabs={[
+          { value: "planner", label: L("Piano", "Plan") },
+          { value: "stock", label: L("Le tue scorte", "Your stock") },
+          { value: "lab", label: L("Tutte le ricette", "All recipes") },
+          { value: "path", label: L("Percorso a 300", "Path to 300") },
+          { value: "recipes", label: L("Ricette da comprare", "Recipes to buy") },
+        ]}
+        onChange={(v) => store.setNav({ craftingTab: v })}
+        help={tabHelp(tab)}
+        trailing={<CharacterPicker value={characterId} onChange={(id) => store.setNav({ craftingCharacter: id })} />}
+      />
       {tab === "lab" ? <Lab characterId={characterId} /> : tab === "planner" ? <Planner characterId={characterId} /> : tab === "recipes" ? <RecipesToBuy /> : tab === "path" ? <PathTo300 characterId={characterId} /> : <StockAdvice />}
     </div>
   );
@@ -93,7 +118,7 @@ function Lab(p: { characterId: string | null }) {
         </span>
       ),
     },
-    { key: "cost", title: L("Costo", "Cost"), num: true, sort: byNum((c) => (c.complete ? c.cost : null)), render: (c) => (c.complete ? Fmt.money(c.cost) : "—") },
+    { key: "cost", title: L("Costo", "Cost"), num: true, sort: byNum((c) => (c.complete ? c.cost : null)), render: (c) => (c.complete ? <Coins copper={c.cost} /> : "—") },
     { key: "revenue", title: L("Ricavo netto", "Net revenue"), num: true, sort: byNum((c) => c.revenue_net), render: (c) => <Coins copper={c.revenue_net} /> },
     { key: "profit", title: L("Profitto", "Profit"), num: true, sort: byNum((c) => c.profit), render: (c) => <Money copper={c.profit} signed /> },
     { key: "margin", title: L("Margine", "Margin"), num: true, width: 70, sort: byNum((c) => c.margin), render: (c) => Fmt.ratio(c.margin) },
@@ -170,7 +195,7 @@ function Lab(p: { characterId: string | null }) {
 
 function CraftDetail(p: { craft: Craft }) {
   const craft = p.craft;
-  const row = (label: string, value: string) => (
+  const row = (label: string, value: ComponentChildren) => (
     <div class="row cr-kv">
       <span class="muted grow">{label}</span>
       <span class="num">{value}</span>
@@ -201,9 +226,9 @@ function CraftDetail(p: { craft: Craft }) {
       </Panel>
       <Panel title={L("Economia del craft", "Craft economics")} class="cr-inner">
         <div class="col cr-tight">
-          {row(L("Prezzo di vendita unitario", "Unit sale price"), Fmt.money(craft.sale_unit))}
-          {row(L("Deposito perso atteso", "Expected deposit loss"), Fmt.money(craft.expected_deposit_loss))}
-          {row(L("Ricavo netto (dopo il taglio)", "Net revenue (after cut)"), Fmt.money(craft.revenue_net))}
+          {row(L("Prezzo di vendita unitario", "Unit sale price"), <Coins copper={craft.sale_unit} />)}
+          {row(L("Deposito perso atteso", "Expected deposit loss"), <Coins copper={craft.expected_deposit_loss} />)}
+          {row(L("Ricavo netto (dopo il taglio)", "Net revenue (after cut)"), <Coins copper={craft.revenue_net} />)}
           {row(L("Probabilità di vendita", "Sell-through"), Fmt.ratio(craft.sell_through))}
           {row(L("Venduti al giorno", "Sold per day"), Fmt.number(craft.sold_per_day))}
         </div>
@@ -227,6 +252,11 @@ function Planner(p: { characterId: string | null }) {
   // Built again when the data or the character change, or on "Build plan".
   const plan = useLoad(() => engine.productionPlan(market(), p.characterId, budget, includeBank), [p.characterId]);
   const pl = plan.data;
+  // When the plan on screen was built.
+  const [builtAt, setBuiltAt] = useState<string | null>(null);
+  useEffect(() => {
+    if (pl) setBuiltAt(new Date().toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }));
+  }, [pl]);
 
   const exportCSV = () =>
     void act(async () => {
@@ -245,6 +275,7 @@ function Planner(p: { characterId: string | null }) {
 
   return (
     <>
+      {/* The budget, the stock it may use, and the button that builds the plan, side by side. */}
       <div class="row wrap cr-planner-bar">
         <MoneyField value={budget} onChange={setBudget} placeholder={L("Budget (vuoto = tutto l'oro)", "Budget (empty = all gold)")} width={230} />
         <span
@@ -255,19 +286,19 @@ function Planner(p: { characterId: string | null }) {
         >
           <Toggle checked={includeBank} onChange={setIncludeBank} label={L("Usa banca e posta", "Use bank and mail")} />
         </span>
-        <div class="grow" />
-        {plan.loading && <Spinner />}
         <button class="btn primary" onClick={() => plan.reload()}>
           {L("Calcola piano", "Build plan")}
         </button>
+        {plan.loading && <Spinner />}
       </div>
       {pl ? (
         <>
           <TileGrid>
-            <MetricTile title={L("Disponibile", "Available")} value={Fmt.gold(pl.cash_available)} detail={L("dopo la riserva", "after reserve")} />
-            <MetricTile title={L("Da spendere", "To spend")} value={Fmt.gold(pl.cash_needed)} />
-            <MetricTile title={L("Profitto atteso", "Expected profit")} value={Fmt.gold(pl.expected_profit)} tint={Fmt.signedColor(pl.expected_profit)} />
+            <MetricTile title={L("Disponibile", "Available")} value={<Coins copper={pl.cash_available} />} detail={L("dopo la riserva", "after reserve")} />
+            <MetricTile title={L("Da spendere", "To spend")} value={pl.cash_needed > 0 ? <Coins copper={pl.cash_needed} /> : "—"} />
+            <MetricTile title={L("Profitto atteso", "Expected profit")} value={<Money copper={pl.expected_profit} signed />} />
           </TileGrid>
+          {builtAt && <div class="caption">{L(`Piano calcolato alle ${builtAt}.`, `Plan built at ${builtAt}.`)}</div>}
           {pl.crafts.length > 0 && <Cycle plan={pl} />}
           <Panel title={L("Produzione", "Production")}>
             <div class="col cr-lines">
@@ -280,12 +311,24 @@ function Planner(p: { characterId: string | null }) {
                     <div>{c.name}</div>
                     {c.event_note && <EventNote text={c.event_note} />}
                   </div>
-                  <span class="caption">{L("spesa ", "spend ") + Fmt.money(c.cash)}</span>
+                  <span class="caption">
+                    {L("spesa ", "spend ")}
+                    {c.cash > 0 ? <Coins copper={c.cash} /> : "—"}
+                  </span>
                   <Money copper={c.expected_profit} signed />
                 </div>
               ))}
             </div>
             {pl.crafts.length === 0 && <div class="muted">{L("Niente da produrre con questi vincoli.", "Nothing to craft with these constraints.")}</div>}
+            {pl.notes.length > 0 && (
+              <div class="col cr-notes">
+                {pl.notes.map((n, i) => (
+                  <div class="caption" key={i}>
+                    {"· " + n}
+                  </div>
+                ))}
+              </div>
+            )}
           </Panel>
           <Panel
             title={L("Lista della spesa", "Shopping list")}
@@ -328,21 +371,6 @@ function Planner(p: { characterId: string | null }) {
             {pl.shopping.length === 0 && <div class="muted">{L("Hai già tutto quello che serve.", "You already have everything.")}</div>}
           </Panel>
           <StockPanel plan={pl} />
-          {pl.notes.length > 0 && (
-            <div class="col cr-notes">
-              {pl.notes.map((n, i) => (
-                <div class="caption" key={i}>
-                  {"· " + n}
-                </div>
-              ))}
-            </div>
-          )}
-          <div class="caption">
-            {L(
-              "Il piano condivide budget e scorte tra le ricette, riduce il prezzo atteso man mano che aumenti l'offerta e non supera la tua quota del volume giornaliero. Compra e vendi sempre manualmente in gioco.",
-              "The plan shares budget and stock between recipes, lowers the expected price as you add supply and never exceeds your share of daily volume. Always buy and sell manually in game.",
-            )}
-          </div>
         </>
       ) : (
         <EmptyState
@@ -381,27 +409,20 @@ function EventNote(p: { text: string }) {
   );
 }
 
-/** The plan as three steps, and where each happens in the game. */
+/** The plan as three steps, one line each; how each is done in game behind the "?". */
 function Cycle(p: { plan: Plan }) {
   const pl = p.plan;
   const buying = pl.shopping.filter((s) => !s.from_vendor).length;
   const vendor = pl.shopping.filter((s) => s.from_vendor).length;
   const crafts = pl.crafts.reduce((n, c) => n + c.crafts, 0);
-  const need = Fmt.money(pl.cash_needed);
+  const need = pl.cash_needed > 0 ? Fmt.coins(pl.cash_needed) : "—";
   return (
-    <Panel title={L("Il giro: compra, crea, vendi", "The cycle: buy, craft, sell")}>
+    <Panel title={L("Il giro: compra, crea, vendi", "The cycle: buy, craft, sell")} help={howInGame()} helpLabel={howInGameLabel()}>
       <div class="col cr-steps">
         <Step
           n={1}
           title={L("Compra i reagenti", "Buy the reagents")}
-          summary={L(
-            `${buying} all'asta` + (vendor > 0 ? `, ${vendor} dal mercante` : "") + ` · ${need}`,
-            `${buying} at the auction house` + (vendor > 0 ? `, ${vendor} from a vendor` : "") + ` · ${need}`,
-          )}
-          how={L(
-            'In gioco: con Auctionator, scheda Shopping, lista "Azeroth Capital · Spesa" (quantità e prezzo massimo già impostati); senza, il nostro pannello all\'asta, scheda Compra. I reagenti da mercante li compri col pannello accanto al mercante.',
-            'In game: with Auctionator, Shopping tab, list "Azeroth Capital · Shopping" (quantity and price ceiling set); without it, our auction panel, Buy tab. Vendor reagents come from the panel beside the merchant.',
-          )}
+          summary={L(`${buying} all'asta` + (vendor > 0 ? `, ${vendor} dal mercante` : "") + ` · ${need}`, `${buying} at the auction house` + (vendor > 0 ? `, ${vendor} from a vendor` : "") + ` · ${need}`)}
         />
         <Step
           n={2}
@@ -413,35 +434,20 @@ function Cycle(p: { plan: Plan }) {
               .map((c) => `${c.crafts}× ${c.name}`)
               .join(", ")
           }
-          how={L(
-            'Gli acquisti arrivano per posta: raccoglili (pulsante Raccogli tutto accanto alla posta). Poi apri la professione: accanto compare "da creare" con questi craft, un clic per lotto.',
-            'Purchases arrive by mail: collect them (Collect all, beside the mailbox). Then open the profession: "to craft" appears beside it with these crafts, one click per batch.',
-          )}
         />
-        <Step
-          n={3}
-          title={L("Vendi", "Sell")}
-          summary={L(`Profitto atteso ${Fmt.money(pl.expected_profit)}`, `Expected profit ${Fmt.money(pl.expected_profit)}`)}
-          how={L(
-            "Metti all'asta i prodotti: con Auctionator, scheda Vendi; senza, il nostro pannello, scheda Vendi. Il tooltip dell'oggetto mostra il prezzo consigliato e il minimo sotto cui non scendere.",
-            "List the products: with Auctionator, Selling tab; without it, our panel, Sell tab. The item's tooltip shows the suggested price and the floor not to go below.",
-          )}
-        />
+        <Step n={3} title={L("Vendi", "Sell")} summary={L(`Profitto atteso ${Fmt.signedCoins(pl.expected_profit)}`, `Expected profit ${Fmt.signedCoins(pl.expected_profit)}`)} />
       </div>
     </Panel>
   );
 }
 
-function Step(p: { n: number; title: string; summary: string; how: string }) {
+function Step(p: { n: number; title: string; summary: string }) {
   return (
     <div class="cr-step">
       <span class="cr-step-n num">{p.n}</span>
-      <div class="col cr-step-text">
-        <div class="cr-step-head">
-          <span class="cr-step-title">{p.title}</span>
-          <span class="caption">{p.summary}</span>
-        </div>
-        <div class="caption">{p.how}</div>
+      <div class="cr-step-head">
+        <span class="cr-step-title">{p.title}</span>
+        <span class="caption">{p.summary}</span>
       </div>
     </div>
   );
@@ -452,7 +458,13 @@ function Step(p: { n: number; title: string; summary: string; how: string }) {
 function StockPanel(p: { plan: Plan }) {
   const pl = p.plan;
   return (
-    <Panel title={L("Dalle tue scorte", "From your stock")}>
+    <Panel
+      title={L("Dalle tue scorte", "From your stock")}
+      help={L(
+        "Borse, banca e posta si aggiornano quando l'addon le vede: apri banca e posta in gioco, poi /reload.",
+        "Bags, bank and mail update when the addon sees them: open the bank and the mailbox in game, then /reload.",
+      )}
+    >
       <div class="row wrap cr-seen">
         {pl.character_name && <span class="cr-seen-name">{pl.character_name}</span>}
         {pl.stock_seen.map((s) => (
@@ -475,12 +487,6 @@ function StockPanel(p: { plan: Plan }) {
           ))}
         </div>
       )}
-      <div class="caption">
-        {L(
-          "Borse, banca e posta si aggiornano quando l'addon le vede: apri banca e posta in gioco, poi /reload.",
-          "Bags, bank and mail update when the addon sees them: open the bank and the mailbox in game, then /reload.",
-        )}
-      </div>
     </Panel>
   );
 }
@@ -519,17 +525,14 @@ function StockAdvice() {
       render: (a) => <Chip text={Fmt.stockAction(a.action)} color={Fmt.stockColor(a.action)} />,
     },
     {
-      // The advice takes the room left, on up to four lines.
+      // The advice in one line, the whole sentence as its tooltip.
       key: "detail",
       title: L("Cosa fare", "What to do"),
-      render: (a) => {
-        const text = stockDetail(a);
-        return (
-          <div class="cr-advice" title={text}>
-            {text}
-          </div>
-        );
-      },
+      render: (a) => (
+        <div class="cr-advice" title={stockDetail(a)}>
+          {stockLine(a)}
+        </div>
+      ),
     },
     { key: "value", title: L("Valore", "Value"), num: true, sort: byNum((a) => a.value), render: (a) => <Coins copper={a.value} /> },
     {
@@ -569,62 +572,7 @@ function StockAdvice() {
       />
     );
   }
-  return (
-    <div class="cr-stock">
-      {body}
-      <div class="caption cr-footnote">
-        {L(
-          "Somma le scorte di tutti i personaggi di questa casa d'aste. Un craft è consigliato solo se rende almeno 50 argento e il 3% più che vendere i materiali, entro due giorni di vendite (un'asta lunga) e i cooldown. I craft condividono i reagenti: per un piano completo usa la scheda Piano.",
-          "Adds up the stock of every character of this auction house. A craft is advised only when it beats selling the materials by at least 50 silver and 3%, within two days of sales (one long auction) and cooldowns. Crafts share reagents: for a complete plan use the Plan tab.",
-        )}
-      </div>
-    </div>
-  );
-}
-
-function stockDetail(a: StockAdviceInfo): string {
-  switch (a.action) {
-    case "craft": {
-      const c = a.craft;
-      if (!c) return "";
-      const sold = Fmt.number(c.product_sold_per_day);
-      const gain = Fmt.money(c.total_gain);
-      let s = L(
-        `Crea ${c.crafts}× ${c.recipe} con ${c.crafter}: +${gain} rispetto a vendere. Il mercato ne compra circa ${sold} al giorno: di più non conviene.`,
-        `Craft ${c.crafts}× ${c.recipe} with ${c.crafter}: +${gain} over selling. The market buys about ${sold} a day: more does not pay.`,
-      );
-      if (c.material_used < a.quantity) {
-        const rest = a.quantity - c.material_used;
-        const used = c.material_used;
-        if (a.days_to_sell !== null && a.days_to_sell <= 14) {
-          s += " " + L(`Usa ${used} di questo materiale: gli altri ${rest} vendili all'asta.`, `It uses ${used} of this material: sell the other ${rest} at auction.`);
-        } else {
-          s += " " + L(`Usa ${used} di questo materiale: gli altri ${rest} tienili.`, `It uses ${used} of this material: keep the other ${rest}.`);
-        }
-      }
-      if (c.ship_to_crafter) s += " " + L(`Spediscilo prima a ${c.crafter}.`, `Mail it to ${c.crafter} first.`);
-      if (c.needs_buying) s += " " + L("Serve comprare altri reagenti.", "Other reagents must be bought.");
-      return s;
-    }
-    case "vendor":
-      return L("Il mercante paga più della casa d'aste.", "A vendor pays more than the auction house.");
-    case "sell": {
-      const days = a.days_to_sell !== null ? Fmt.days(a.days_to_sell) : "—";
-      return L(
-        `Vendila all'asta: al ritmo a cui il mercato compra, con quelle già in vendita, se ne va in ${days}.`,
-        `Sell it at auction: at the pace the market buys, with what is already listed, it goes in ${days}.`,
-      );
-    }
-    default:
-      if (a.days_to_sell !== null && a.days_to_sell > 14) {
-        return L(
-          `Tienila: con quelle già in vendita servirebbero ${Fmt.days(a.days_to_sell)} per venderla tutta.`,
-          `Keep it: with what is already listed, selling it all would take ${Fmt.days(a.days_to_sell)}.`,
-        );
-      }
-      if (a.sell_net !== null) return L("Tienila: nessuno la sta comprando all'asta in questo momento.", "Keep it: nobody is buying it at auction right now.");
-      return L("Tienila: nessun prezzo affidabile al momento.", "Keep it: no reliable price right now.");
-  }
+  return <div class="cr-stock">{body}</div>;
 }
 
 // -------------------------------------------------------- recipes to buy
@@ -656,6 +604,7 @@ function verdictLabel(v: string): string {
  *  of the account could learn, with what it costs and in how long it pays
  *  for itself. The same rule as the addon's tooltip on a recipe item. */
 function RecipesToBuy() {
+  const { app } = useStore();
   const offers = useLoad(() => engine.recipeOffers(market()), []);
   const [all, setAll] = useState(false);
   const rows = (offers.data ?? []).filter((o) => all || o.verdict === "good" || o.verdict === "slow");
@@ -704,26 +653,34 @@ function RecipesToBuy() {
   return (
     <div class="col" style={{ gap: "var(--gap)", minHeight: 0, flex: 1 }}>
       <div class="row">
-        <div class="caption grow">
-          {L(
-            "Le ricette in vendita qui che un tuo personaggio può imparare: quanto costano, quanto rende un craft ai prezzi di oggi e in quanto tempo si ripagano vendendo la tua parte delle vendite del prodotto (un decimo). Passa il mouse sul giudizio per il perché.",
-            "The recipes on sale here that a character of yours can learn: what they cost, what one craft earns at today's prices, and how soon they pay for themselves selling your share of the product's sales (a tenth). Hover the verdict for the reason.",
-          )}
-        </div>
         <Toggle checked={all} onChange={setAll} label={L("Anche quelle che non convengono", "Also those not worth it")} />
       </div>
       <div class="card" style={{ flex: 1, minHeight: 0, display: "flex" }}>
         {rows.length ? (
           <Table rows={rows} columns={columns} rowKey={(o) => o.item_id} />
+        ) : offers.loading ? (
+          <EmptyState icon={FlaskConical} title={L("Cerco le ricette in vendita…", "Looking for recipes on sale…")} />
         ) : (
-          <EmptyState
-            icon={FlaskConical}
-            title={offers.loading ? L("Cerco le ricette in vendita…", "Looking for recipes on sale…") : L("Nessuna ricetta da comprare ora", "No recipe to buy right now")}
-            message={L(
+          <div
+            class="empty"
+            title={L(
               "Qui compaiono le ricette, gli schemi e le formule in vendita in questa casa che un tuo personaggio può usare. Servono il catalogo delle ricette (si scarica da solo) e i tuoi personaggi con le loro professioni (dall'addon o da Battle.net).",
               "Here appear the recipes, patterns and formulas on sale in this house that a character of yours can use. It needs the recipe catalogue (downloaded by itself) and your characters with their professions (from the addon or Battle.net).",
             )}
-          />
+          >
+            <FlaskConical size={34} strokeWidth={1.5} />
+            <div class="e-title">{L("Nessuna ricetta da comprare", "No recipe to buy")}</div>
+            <div class="e-text">{L("Servono le professioni dei personaggi.", "Your characters' professions are needed.")}</div>
+            {app?.wow_folder ? (
+              <button class="btn" onClick={() => void act(() => call("app.import_game"))}>
+                {L("Importa dal gioco", "Import from the game")}
+              </button>
+            ) : (
+              <button class="btn" onClick={() => store.openSettings("battlenet")}>
+                {L("Collega Battle.net", "Link Battle.net")}
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>
@@ -827,10 +784,10 @@ function PathTo300(p: { characterId: string | null }) {
       {list.length > 1 && <Segmented value={v.profession} options={list.map((x) => ({ value: x.profession, label: `${x.profession_name} ${x.skill}` }))} onChange={setPick} />}
       <TileGrid>
         <MetricTile title={L("Abilità", "Skill")} value={`${v.skill} → ${v.to}`} detail={`${v.character} · ${v.profession_name}${v.to < v.target ? L(` · obiettivo ${v.target}`, ` · target ${v.target}`) : ""}`} />
-        <MetricTile title={L("Costo netto", "Net cost")} value={Fmt.gold(-v.net)} detail={L("materiali e ricette, meno ciò che rivendi", "materials and recipes, less what you sell back")} tint={v.net < 0 ? "var(--loss)" : "var(--profit)"} />
-        <MetricTile title={L("Materiali", "Materials")} value={Fmt.gold(v.cost_materials)} detail={v.rank_costs > 0 ? L(`più ${Fmt.gold(v.rank_costs)} per i gradi`, `plus ${Fmt.gold(v.rank_costs)} for the ranks`) : undefined} />
-        <MetricTile title={L("Ricette", "Recipes")} value={Fmt.gold(v.cost_recipes)} />
-        <MetricTile title={L("Rivendendo", "Selling back")} value={Fmt.gold(v.recovered)} tint="var(--profit)" />
+        <MetricTile title={L("Costo netto", "Net cost")} value={<Coins copper={-v.net} />} detail={L("materiali e ricette, meno ciò che rivendi", "materials and recipes, less what you sell back")} tint={v.net < 0 ? "var(--loss)" : "var(--profit)"} />
+        <MetricTile title={L("Materiali", "Materials")} value={<Coins copper={v.cost_materials} />} detail={v.rank_costs > 0 ? L(`più ${Fmt.coins(v.rank_costs)} per i gradi`, `plus ${Fmt.coins(v.rank_costs)} for the ranks`) : undefined} />
+        <MetricTile title={L("Ricette", "Recipes")} value={<Coins copper={v.cost_recipes} />} />
+        <MetricTile title={L("Rivendendo", "Selling back")} value={<Coins copper={v.recovered} />} tint="var(--profit)" />
         <MetricTile title={L("Craft", "Crafts")} value={String(v.crafts)} detail={v.spare_crafts > 0 ? L(`+${v.spare_crafts} per stare tranquilli (19 su 20)`, `+${v.spare_crafts} to be safe (19 in 20)`) : undefined} />
       </TileGrid>
       {v.stop && (

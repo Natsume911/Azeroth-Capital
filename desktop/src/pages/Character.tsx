@@ -1,6 +1,8 @@
 // The character page, as the Mac app's CharacterView (Views/CharacterView.swift):
 // gear slot by slot, what the auction house sells now to improve each slot,
 // talents and stats. Click a slot to see its piece and only its upgrades.
+// The role the pieces are rated for sits in the control row, its weights
+// behind the "?" beside it.
 
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
@@ -11,7 +13,7 @@ import { L, locale } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore } from "../store";
 import { engine, type CharacterSheetInfo, type SheetSlotInfo, type UpgradeInfo } from "../generated/engine";
-import { Chip, Coins, EmptyState, ItemIcon, MetricTile, MoneyField, Panel, Select, Spinner, TileGrid, iconUrl } from "../components/ui";
+import { Chip, Coins, EmptyState, HelpTip, ItemIcon, MetricTile, MoneyField, Panel, Select, Spinner, TileGrid, iconUrl } from "../components/ui";
 import { CharacterPicker } from "./Crafting";
 import "./Character.css";
 
@@ -24,17 +26,15 @@ export function CharacterPage() {
     <div class="page ch-page">
       <div class="row wrap ch-head">
         <CharacterPicker value={nav.sheetCharacter} onChange={(id) => store.setNav({ sheetCharacter: id })} noneLabel={L("Ultimo giocato", "Last played")} />
-        <div class="grow" />
+        {s && <RolePicker s={s} reload={sheet.reload} />}
+        <label class="row ch-label">
+          <span class="muted">{L("Budget", "Budget")}</span>
+          <MoneyField value={budget} onChange={setBudget} placeholder={L("oro del personaggio", "the character's gold")} label={L("Budget", "Budget")} width={190} />
+        </label>
         {sheet.loading && s && <Spinner />}
-        <MoneyField
-          value={budget}
-          onChange={setBudget}
-          placeholder={L("Budget (vuoto = oro del personaggio)", "Budget (empty = the character's gold)")}
-          width={300}
-        />
       </div>
       {s ? (
-        <Sheet s={s} reload={sheet.reload} />
+        <Sheet s={s} />
       ) : sheet.data === null || (sheet.error && !sheet.loading) ? (
         <EmptyState
           icon={SquareUser}
@@ -50,58 +50,76 @@ export function CharacterPage() {
   );
 }
 
-function Sheet(p: { s: CharacterSheetInfo; reload: () => void }) {
+/** Gear, talents and stats arrive with the addon: until it has read the character, one banner says so. */
+function NotReadBanner() {
+  const { app } = useStore();
+  return (
+    <div class="row well ch-unread">
+      <Info size={16} color="var(--gold)" style={{ flex: "none" }} />
+      <div class="grow col" style={{ gap: "1px" }}>
+        <span class="strong">{L("Questo personaggio non è ancora stato letto", "This character has not been read yet")}</span>
+        <span class="caption">{L("Entra in gioco con questo personaggio e fai /reload.", "Log in with this character and /reload.")}</span>
+      </div>
+      <button class="btn" onClick={() => (app?.wow_folder ? void act(() => call("app.import_game")) : store.openSettings("gioco"))}>
+        {L("Importa dal gioco", "Import from the game")}
+      </button>
+    </div>
+  );
+}
+
+function Sheet(p: { s: CharacterSheetInfo }) {
   const { nav } = useStore();
   const s = p.s;
   const slot = nav.characterSlot;
   const best = s.picks[0];
   const within = s.upgrades.filter((u) => u.within_budget).length;
+  const read = s.gear_seen_at !== null;
   return (
     <>
       <TileGrid>
         <MetricTile
           title={s.name}
           value={`${L("Livello", "Level")} ${s.level}`}
-          detail={[s.race, s.class ? Fmt.className(s.class) : null, s.spec].filter((x): x is string => !!x).join(" · ")}
+          detail={[Fmt.race(s.race), s.class ? Fmt.className(s.class) : null, s.spec].filter((x): x is string => !!x).join(" · ")}
           icon={User}
         />
-        <MetricTile
-          title={L("Livello oggetti", "Item level")}
-          value={s.average_item_level !== null ? s.average_item_level.toFixed(1) : "—"}
-          detail={L("media dei pezzi indossati", "average of the worn pieces")}
-          icon={ShieldHalf}
-        />
-        <MetricTile
-          title={L("Incantamenti mancanti", "Missing enchants")}
-          value={String(s.missing_enchants)}
-          detail={L("slot incantabili senza incantamento", "enchantable slots without one")}
-          tint={s.missing_enchants > 0 ? "var(--caution)" : undefined}
-          icon={Sparkles}
-        />
-        {best && best.score_gain !== null ? (
-          <MetricTile
-            title={L("Miglior acquisto", "Best buy")}
-            value={`${Fmt.points(best.score_gain)} ` + L("punti", "points")}
-            detail={best.name + " · " + Fmt.money(best.price)}
-            tint="var(--profit)"
-            icon={Star}
-          />
-        ) : (
-          <MetricTile
-            title={L("Pezzi migliori in vendita", "Better pieces on sale")}
-            value={String(within)}
-            detail={L("entro ", "within ") + Fmt.gold(s.budget)}
-            tint={within > 0 ? "var(--profit)" : undefined}
-            icon={CircleArrowUp}
-          />
+        {read && (
+          <>
+            <MetricTile
+              title={L("Livello oggetti", "Item level")}
+              value={s.average_item_level !== null ? Fmt.number(s.average_item_level, 1) : "—"}
+              detail={L("media dei pezzi indossati", "average of the worn pieces")}
+              icon={ShieldHalf}
+            />
+            <MetricTile
+              title={L("Incantamenti mancanti", "Missing enchants")}
+              value={String(s.missing_enchants)}
+              detail={L("slot incantabili senza incantamento", "enchantable slots without one")}
+              tint={s.missing_enchants > 0 ? "var(--caution)" : undefined}
+              icon={Sparkles}
+            />
+            {best && best.score_gain !== null ? (
+              <MetricTile
+                title={L("Miglior acquisto", "Best buy")}
+                value={`${Fmt.points(best.score_gain)} ` + L("punti", "points")}
+                detail={best.name + " · " + Fmt.coins(best.price)}
+                tint="var(--profit)"
+                icon={Star}
+              />
+            ) : (
+              <MetricTile
+                title={L("Pezzi migliori in vendita", "Better pieces on sale")}
+                value={String(within)}
+                detail={L("entro ", "within ") + Fmt.coins(s.budget)}
+                tint={within > 0 ? "var(--profit)" : undefined}
+                icon={CircleArrowUp}
+              />
+            )}
+          </>
         )}
       </TileGrid>
-      <RoleBar s={s} reload={p.reload} />
-      {s.gear_seen_at === null ? (
-        <div class="row ch-note muted">
-          <Info size={14} />
-          <span>{L("Equipaggiamento mai visto dall'addon: entra con questo personaggio e fai /reload.", "Gear never seen by the addon: log in with this character and /reload.")}</span>
-        </div>
+      {!read ? (
+        <NotReadBanner />
       ) : (
         !s.worn_stats_known && (
           <div class="row ch-note caution">
@@ -118,13 +136,15 @@ function Sheet(p: { s: CharacterSheetInfo; reload: () => void }) {
       {slot === null && s.picks.length > 0 && <PicksPanel s={s} />}
       {slot === null && s.market_best.length > 0 && <MarketBestPanel s={s} />}
       <div class="ch-pair">
-        <GearPanel s={s} />
+        {s.slots.length > 0 && <GearPanel s={s} />}
         <UpgradesPanel s={s} />
       </div>
-      <div class="ch-pair">
-        <TalentsPanel s={s} />
-        <StatsPanel s={s} />
-      </div>
+      {(s.talents.length > 0 || s.stats.length > 0) && (
+        <div class="ch-pair">
+          {s.talents.length > 0 && <TalentsPanel s={s} />}
+          {s.stats.length > 0 && <StatsPanel s={s} />}
+        </div>
+      )}
     </>
   );
 }
@@ -133,8 +153,8 @@ function Sheet(p: { s: CharacterSheetInfo; reload: () => void }) {
 
 const ROLES = ["strength", "agility", "ranged", "tank", "caster", "healer"];
 
-/** Which role the points are for, why, and the choice to change it. */
-function RoleBar(p: { s: CharacterSheetInfo; reload: () => void }) {
+/** Which role the points are for, the choice to change it, and why behind its "?". */
+function RolePicker(p: { s: CharacterSheetInfo; reload: () => void }) {
   const { app } = useStore();
   const s = p.s;
   let source: string;
@@ -167,51 +187,49 @@ function RoleBar(p: { s: CharacterSheetInfo; reload: () => void }) {
       if (app && !app.demo && app.wow_folder) await call("app.export_addon_data", { character_id: null }).catch(() => undefined);
     });
   const weight = (v: number) => v.toLocaleString(locale(), { maximumFractionDigits: 2 });
+  const help: string[] = [L("Ruolo: ", "Role: ") + source + "."];
+  if (s.build_weapons.length > 0) {
+    help.push(
+      L("I tuoi talenti migliorano: ", "Your talents improve: ") +
+        s.build_weapons.map(Fmt.category).join(", ") +
+        L(" (un'arma di questo tipo vale il 10% in più)", " (such a weapon is worth 10% more)"),
+    );
+  }
+  if (s.weights.length > 0) {
+    help.push(
+      L("Punti per ogni unità: ", "Points per unit: ") +
+        s.weights
+          .slice(0, 6)
+          .map((w) => `${Fmt.itemStat(w.key)} ${weight(w.value)}`)
+          .join(" · "),
+    );
+  }
+  help.push(
+    L(
+      "Ogni pezzo in vendita è confrontato con quello che indossi nello stesso slot: i punti in più sono la somma delle statistiche guadagnate (o perse) moltiplicate per questi pesi. Gli stessi punti compaiono nel tooltip in gioco.",
+      "Every piece on sale is compared with the one you wear in the same slot: the extra points are the stats gained (or lost) times these weights. The same points show in the in-game tooltip.",
+    ),
+  );
+  if (s.stats_pending > 0) {
+    help.push(
+      L(
+        `${s.stats_pending} pezzi in vendita non hanno ancora statistiche: l'addon le legge al prossimo login o /reload.`,
+        `${s.stats_pending} pieces on sale have no stats yet: the addon reads them at the next login or /reload.`,
+      ),
+    );
+  }
   return (
-    <Panel title={L("Come valuto i pezzi", "How pieces are rated")}>
-      <div class="row wrap ch-role">
-        <label class="row ch-label">
-          <span class="muted">{L("Ruolo", "Role")}</span>
-          <Select
-            value={s.role_source === "chosen" ? (s.role ?? "") : ""}
-            options={[{ value: "", label: automatic }, ...ROLES.map((r) => ({ value: r, label: Fmt.role(r) }))]}
-            onChange={(v) => setRole(v === "" ? null : v)}
-            width={260}
-          />
-        </label>
-        <span class="caption">{source}</span>
-      </div>
-      {s.build_weapons.length > 0 && (
-        <div class="caption">
-          {L("I tuoi talenti migliorano: ", "Your talents improve: ") +
-            s.build_weapons.map(Fmt.category).join(", ") +
-            L(" (un'arma di questo tipo vale il 10% in più)", " (such a weapon is worth 10% more)")}
-        </div>
-      )}
-      {s.weights.length > 0 && (
-        <div class="caption">
-          {L("Punti per ogni unità: ", "Points per unit: ") +
-            s.weights
-              .slice(0, 6)
-              .map((w) => `${Fmt.itemStat(w.key)} ${weight(w.value)}`)
-              .join(" · ")}
-        </div>
-      )}
-      <div class="caption">
-        {L(
-          "Ogni pezzo in vendita è confrontato con quello che indossi nello stesso slot: i punti in più sono la somma delle statistiche guadagnate (o perse) moltiplicate per questi pesi. Gli stessi punti compaiono nel tooltip in gioco.",
-          "Every piece on sale is compared with the one you wear in the same slot: the extra points are the stats gained (or lost) times these weights. The same points show in the in-game tooltip.",
-        )}
-      </div>
-      {s.stats_pending > 0 && (
-        <div class="caption">
-          {L(
-            `${s.stats_pending} pezzi in vendita non hanno ancora statistiche: l'addon le legge al prossimo login o /reload.`,
-            `${s.stats_pending} pieces on sale have no stats yet: the addon reads them at the next login or /reload.`,
-          )}
-        </div>
-      )}
-    </Panel>
+    <span class="row ch-label">
+      <span class="muted">{L("Ruolo", "Role")}</span>
+      <Select
+        value={s.role_source === "chosen" ? (s.role ?? "") : ""}
+        title={source}
+        options={[{ value: "", label: automatic }, ...ROLES.map((r) => ({ value: r, label: Fmt.role(r) }))]}
+        onChange={(v) => setRole(v === "" ? null : v)}
+        width={230}
+      />
+      <HelpTip label={L("Come valuto i pezzi", "How pieces are rated")}>{help}</HelpTip>
+    </span>
   );
 }
 
@@ -250,13 +268,13 @@ const qualityColor = (q: number | null) => (q !== null ? Fmt.qualityColor(q) : "
 
 function PicksPanel(p: { s: CharacterSheetInfo }) {
   return (
-    <Panel title={L("Da comprare prima", "Buy these first")}>
-      <div class="caption">
-        {L(
-          "I pezzi che migliorano di più il personaggio per l'oro che costano, uno per slot, entro il budget.",
-          "The pieces that improve the character most for the gold they cost, one per slot, within the budget.",
-        )}
-      </div>
+    <Panel
+      title={L("Da comprare prima", "Buy these first")}
+      help={L(
+        "I pezzi che migliorano di più il personaggio per l'oro che costano, uno per slot, entro il budget.",
+        "The pieces that improve the character most for the gold they cost, one per slot, within the budget.",
+      )}
+    >
       <div class="col ch-rows">
         {p.s.picks.map((u, i) => (
           <UpgradeRow key={i} u={u} s={p.s} showSlot />
@@ -273,13 +291,13 @@ function PicksPanel(p: { s: CharacterSheetInfo }) {
 function MarketBestPanel(p: { s: CharacterSheetInfo }) {
   const s = p.s;
   return (
-    <Panel title={L("Il meglio dell'asta per la tua build", "The auction house's best for your build")}>
-      <div class="caption">
-        {L(
-          "Per ogni slot il pezzo con più punti per il ruolo, su tutta la casa d'aste e a qualunque prezzo, tra quelli che puoi già indossare. Verde: migliora ciò che indossi; grigio: hai già di meglio.",
-          "For each slot the piece with the most points for the role, across the whole auction house and at any price, among those you can already wear. Green: better than what you wear; grey: you already have better.",
-        )}
-      </div>
+    <Panel
+      title={L("Il meglio dell'asta per la tua build", "The auction house's best for your build")}
+      help={L(
+        "Per ogni slot il pezzo con più punti per il ruolo, su tutta la casa d'aste e a qualunque prezzo, tra quelli che puoi già indossare. Verde: migliora ciò che indossi; grigio: hai già di meglio.",
+        "For each slot the piece with the most points for the role, across the whole auction house and at any price, among those you can already wear. Green: better than what you wear; grey: you already have better.",
+      )}
+    >
       <div class="col ch-rows">
         {s.market_best.map((u, i) => (
           <button key={i} class="ch-row ch-best" onClick={() => store.openItem(u.item_id)} title={u.name + " — " + L("clic per il mercato di questo pezzo", "click for this piece's market")}>
@@ -392,7 +410,14 @@ function UpgradesPanel(p: { s: CharacterSheetInfo }) {
       </button>
     );
   return (
-    <Panel title={title} trailing={trailing}>
+    <Panel
+      title={title}
+      trailing={trailing}
+      help={L(
+        'Punti: quanto il pezzo migliora il personaggio rispetto a quello che indossi, per il ruolo scelto sopra; sotto, le statistiche che cambiano. "stima": suffisso casuale non ancora visto in gioco, valori stimati dal livello oggetto (esatti appena lo vedi in un tooltip o all\'asta). Senza statistiche il confronto è per livello oggetto (ilvl). Clic su un pezzo per il mercato.',
+        'Points: how much the piece improves the character over the one you wear, for the role chosen above; below, the stats that change. "estimate": a random suffix not yet seen in game, values estimated from the item level (exact once you see it in a tooltip or at the auction house). Without stats pieces are compared by item level (ilvl). Click a piece for the market.',
+      )}
+    >
       {current && (
         <>
           <CurrentPiece slot={current} s={s} />
@@ -413,12 +438,6 @@ function UpgradesPanel(p: { s: CharacterSheetInfo }) {
           ))}
         </div>
       )}
-      <div class="caption">
-        {L(
-          'Punti: quanto il pezzo migliora il personaggio rispetto a quello che indossi, per il ruolo scelto sopra; sotto, le statistiche che cambiano. "stima": suffisso casuale non ancora visto in gioco, valori stimati dal livello oggetto (esatti appena lo vedi in un tooltip o all\'asta). Senza statistiche il confronto è per livello oggetto (ilvl). Clic su un pezzo per il mercato.',
-          'Points: how much the piece improves the character over the one you wear, for the role chosen above; below, the stats that change. "estimate": a random suffix not yet seen in game, values estimated from the item level (exact once you see it in a tooltip or at the auction house). Without stats pieces are compared by item level (ilvl). Click a piece for the market.',
-        )}
-      </div>
     </Panel>
   );
 }

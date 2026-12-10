@@ -846,12 +846,42 @@ impl Desktop {
 
     // ---------------------------------------------------------- channels
 
+    /// Replaces every saved channel with these (none: all removed).
     pub fn save_channels(&self, urls: &[String]) -> Result<(), ApiError> {
         let clean: Vec<String> = urls.iter().map(|u| u.trim().to_string()).filter(|u| !u.is_empty()).collect();
         if !clean.iter().all(|u| notification_channel_valid(u.clone())) {
             return Err(ApiError::invalid(self.t("Indirizzo non valido: usa un webhook Discord o https://ntfy.sh/argomento.", "Invalid address: use a Discord webhook or https://ntfy.sh/topic.")));
         }
         self.host.save_channels(&clean).map_err(ApiError::invalid)
+    }
+
+    /// The saved channels as the window may see them: the kind and a
+    /// masked address (the address itself never leaves this layer).
+    pub fn saved_channels(&self) -> Vec<SavedChannel> {
+        self.host.channels().iter().map(|u| SavedChannel { kind: channel_kind(u).into(), masked: mask_channel(u) }).collect()
+    }
+
+    /// Saves a Discord webhook, an ntfy topic or both, each in place of the
+    /// saved one of its kind: a channel left empty keeps what is saved.
+    pub fn update_channels(&self, discord: Option<&str>, ntfy: Option<&str>) -> Result<Vec<SavedChannel>, ApiError> {
+        let given = |u: Option<&str>| u.map(str::trim).filter(|u| !u.is_empty()).map(str::to_string);
+        let fresh: Vec<(&str, String)> = [("discord", given(discord)), ("ntfy", given(ntfy))].into_iter().filter_map(|(k, u)| u.map(|u| (k, u))).collect();
+        if fresh.is_empty() {
+            return Err(ApiError::invalid(self.t("Scrivi prima un indirizzo.", "Type an address first.")));
+        }
+        for (kind, url) in &fresh {
+            if channel_kind(url) != *kind || !notification_channel_valid(url.clone()) {
+                return Err(ApiError::invalid(if *kind == "discord" {
+                    self.t("Webhook non valido: usa un indirizzo https://discord.com/api/webhooks/….", "Invalid webhook: use a https://discord.com/api/webhooks/… address.")
+                } else {
+                    self.t("Argomento non valido: usa un indirizzo https://ntfy.sh/argomento.", "Invalid topic: use a https://ntfy.sh/topic address.")
+                }));
+            }
+        }
+        let mut urls: Vec<String> = self.host.channels().into_iter().filter(|u| !fresh.iter().any(|(k, _)| channel_kind(u) == *k)).collect();
+        urls.extend(fresh.into_iter().map(|(_, u)| u));
+        self.host.save_channels(&urls).map_err(ApiError::invalid)?;
+        Ok(self.saved_channels())
     }
 
     pub fn test_channel(&self, url: &str) -> Result<(), ApiError> {
@@ -944,7 +974,9 @@ impl Desktop {
             "sync_profiles" => ok(self.sync_profiles()?),
             "refresh_journal" => ok(self.refresh_journal()?),
             "channels" => ok(self.host.channels().len()),
+            "saved_channels" => ok(self.saved_channels()),
             "save_channels" => ok(self.save_channels(&arg::<Vec<String>>(args, "urls")?)?),
+            "update_channels" => ok(self.update_channels(arg::<Option<String>>(args, "discord")?.as_deref(), arg::<Option<String>>(args, "ntfy")?.as_deref())?),
             "test_channel" => ok(self.test_channel(&arg::<String>(args, "url")?)?),
             "set_autostart" => {
                 let on: bool = arg(args, "on")?;
@@ -1010,6 +1042,49 @@ fn alert_key(a: &AlertItem) -> String {
     format!("{}|{}|{}", a.kind, a.item_id.unwrap_or(0), a.title)
 }
 
+/// A saved notification channel as the window sees it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SavedChannel {
+    /// `discord`, `ntfy` or `other`.
+    pub kind: String,
+    /// The address with its secret part hidden: `discord.com/api/webhooks/…x9Kq`.
+    pub masked: String,
+}
+
+const DISCORD_PREFIXES: [&str; 2] = ["https://discord.com/api/webhooks/", "https://discordapp.com/api/webhooks/"];
+const NTFY_PREFIX: &str = "https://ntfy.sh/";
+
+/// `discord`, `ntfy` or `other`, from the address.
+fn channel_kind(url: &str) -> &'static str {
+    let u = url.trim();
+    if DISCORD_PREFIXES.iter().any(|p| u.starts_with(p)) {
+        "discord"
+    } else if u.starts_with(NTFY_PREFIX) {
+        "ntfy"
+    } else {
+        "other"
+    }
+}
+
+/// The public start of an address and at most the last four characters of
+/// its secret part (fewer when the secret is short), never the rest.
+fn mask_channel(url: &str) -> String {
+    let u = url.trim().trim_end_matches('/');
+    let (shown, secret) = match DISCORD_PREFIXES.iter().find(|p| u.starts_with(*p)) {
+        Some(p) => ("discord.com/api/webhooks/", &u[p.len()..]),
+        None if u.starts_with(NTFY_PREFIX) => ("ntfy.sh/", &u[NTFY_PREFIX.len()..]),
+        None => (u.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or(""), u),
+    };
+    let chars: Vec<char> = secret.chars().collect();
+    let tail = match chars.len() {
+        n if n >= 16 => 4,
+        n if n >= 8 => 2,
+        _ => 0,
+    };
+    let end: String = chars[chars.len() - tail..].iter().collect();
+    format!("{}{}…{}", shown, if shown.ends_with('/') || shown.is_empty() { "" } else { "/" }, end)
+}
+
 /// Standard base64, for images handed to the window.
 fn base64(bytes: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -1036,5 +1111,24 @@ mod tests {
         assert_eq!(base64(b"fo"), "Zm8=");
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn channels_are_told_apart_and_masked() {
+        let discord = "https://discord.com/api/webhooks/123456789012345678/AbCdEfGhIjKlMnOpQrStUvWx-yz_0123";
+        let ntfy = "https://ntfy.sh/my-long-secret-topic-42";
+        assert_eq!(channel_kind(discord), "discord");
+        assert_eq!(channel_kind("https://discordapp.com/api/webhooks/1/2"), "discord");
+        assert_eq!(channel_kind(ntfy), "ntfy");
+        assert_eq!(channel_kind("https://example.com/hook"), "other");
+        assert_eq!(mask_channel(discord), "discord.com/api/webhooks/…0123");
+        assert_eq!(mask_channel(ntfy), "ntfy.sh/…c-42");
+        // A short secret shows less of itself, or nothing.
+        assert_eq!(mask_channel("https://ntfy.sh/abcdefgh"), "ntfy.sh/…gh");
+        assert_eq!(mask_channel("https://ntfy.sh/abc"), "ntfy.sh/…");
+        assert_eq!(mask_channel("https://example.com/hook/secret-path-value"), "example.com/…alue");
+        for m in [mask_channel(discord), mask_channel(ntfy)] {
+            assert!(!m.contains("AbCdEf") && !m.contains("secret") && !m.contains("123456789012345678"), "{m}");
+        }
     }
 }

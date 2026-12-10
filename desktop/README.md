@@ -56,7 +56,9 @@ Then open http://127.0.0.1:4173/ (`?page=market&item=900004` opens a page).
 | `link_battlenet` | | `ProfileSync` (opens the browser, waits up to 5 min) |
 | `cancel_link`, `sync_profiles`, `refresh_journal` | | |
 | `channels` | | how many notification channels are saved |
-| `save_channels` | `urls` | |
+| `saved_channels` | | `[{ kind, masked }]`: which channels are saved (`discord`, `ntfy`), the address masked |
+| `update_channels` | `discord`, `ntfy` (either may be left out) | saves each in place of the saved one of its kind, keeps the other; the saved channels |
+| `save_channels` | `urls` | replaces every saved channel (`[]`: all removed) |
 | `test_channel` | `url` | |
 | `set_autostart` | `on` | |
 | `open_url` | `url` (https only) | |

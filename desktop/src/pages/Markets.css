@@ -58,6 +58,50 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The best trade: the item, its way and four figures. */
+.mk-hero {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.mk-hero-name {
+  font-size: 19px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.mk-hero .chip {
+  font-size: 12px;
+  padding: 2px 9px;
+}
+.mk-hero-figs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 36px;
+}
+.mk-hero-fig {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.mk-hero-value {
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mk-hero-roi {
+  font-size: 13px;
+  font-weight: 500;
+}
+.mk-hero-route {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .mk-best-text {
   font-size: 16px;
   font-weight: 500;
@@ -133,32 +177,61 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.mk-house-foot {
-  font-size: 11px;
-  color: var(--tertiary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
 /* ------------------------------------------------------------------- bar */
 
 .mk-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 14px;
   flex: none;
+}
+.mk-bar .tabs {
+  flex-wrap: wrap;
 }
 .mk-filters {
   display: flex;
   align-items: center;
   gap: 14px;
-  margin-left: auto;
 }
-.mk-query {
-  width: 150px;
-  margin-left: auto;
+/* "One item": a name or a number, the matches under it. */
+.mk-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.mk-search > svg {
+  position: absolute;
+  left: 9px;
+  color: var(--secondary);
+  pointer-events: none;
+}
+.mk-search input.mk-query {
+  width: 260px;
+  padding-left: 28px;
+}
+.mk-matches {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 360px;
+  z-index: 20;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+}
+.mk-matches button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  min-width: 0;
+}
+.mk-matches button:hover {
+  background: var(--selection);
 }
 
 /* ------------------------------------------------------------- the views */
@@ -307,15 +380,6 @@
   overflow: hidden;
   min-width: 260px;
   font-size: 12.5px;
-}
-.mk-footnote {
-  flex: none;
-  border-top: 1px solid var(--hairline);
-  background: var(--well);
-  padding: 8px 14px;
-  font-size: 11.5px;
-  color: var(--secondary);
-  text-align: center;
 }
 
 /* ------------------------------------------------------------ categories */

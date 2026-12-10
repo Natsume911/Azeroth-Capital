@@ -14,7 +14,7 @@ import { call } from "../bridge";
 import { L } from "../i18n";
 import { act, store, useLoad, useStore } from "../store";
 import { engine, type MapPointRecord, type Route } from "../generated/engine";
-import { EmptyState, Panel, Segmented, Select } from "../components/ui";
+import { EmptyState, HelpTip, Panel, Segmented, Select } from "../components/ui";
 import { MAP_RATIO, MapBanner, NodeBadge, cachedMap, chooseGameFolder, gameFolderText, gameMap, useSize, type MapPicture } from "./MapsCommon";
 
 interface MapState {
@@ -248,7 +248,7 @@ function Banner(p: { zone: string | null; hasGameRoot: boolean; loading: boolean
         icon={MapIcon}
         title={L(`Vedi la mappa vera di ${place}`, `See the real map of ${place}`)}
         text={gameFolderText()}
-        action={{ title: L("Scegli la cartella…", "Choose the folder…"), run: chooseGameFolder }}
+        actions={[{ title: L("Scegli la cartella…", "Choose the folder…"), run: chooseGameFolder }]}
       />
     );
   }
@@ -258,7 +258,7 @@ function Banner(p: { zone: string | null; hasGameRoot: boolean; loading: boolean
       tint="var(--caution)"
       title={L(`La mappa di ${place} non si può disegnare`, `The map of ${place} cannot be drawn`)}
       text={p.note ?? L("Sincronizza dopo essere entrato in gioco con l'addon aggiornato.", "Sync after logging in with the updated addon.")}
-      action={{ title: L("Scegli di nuovo…", "Choose again…"), run: chooseGameFolder }}
+      actions={[{ title: L("Scegli di nuovo…", "Choose again…"), run: chooseGameFolder }]}
     />
   );
 }
@@ -328,7 +328,13 @@ function SidePanel(p: { route: Route | null; loading: boolean; selected: number 
   const n = r.points.length;
   return (
     <aside class="maps-side">
-      <Panel title={L("Il tuo giro", "Your loop")}>
+      <Panel
+        title={L("Il tuo giro", "Your loop")}
+        help={L(
+          "Il giro collega i nodi nel modo più breve in linea d'aria: non sa di montagne, acqua o nemici.",
+          "The loop joins the nodes by the shortest way as the crow flies: it knows nothing of mountains, water or enemies.",
+        )}
+      >
         <div>
           <div class="maps-loop-title">{L(`${n} nodi, in quest'ordine`, `${n} nodes, in this order`)}</div>
           <div class="muted">{summary(r.points)}</div>
@@ -338,13 +344,15 @@ function SidePanel(p: { route: Route | null; loading: boolean; selected: number 
             <button
               key={`${pt.id}-${i}`}
               class={`maps-loop-row ${p.selected === i ? "on" : ""}`}
-              title={`${pt.x.toFixed(1)}, ${pt.y.toFixed(1)}`}
               aria-pressed={p.selected === i}
               onClick={() => p.setSelected(p.selected === i ? null : i)}
             >
               <NodeBadge kind={pt.kind} number={i + 1} size={22} />
               <span class="n">{pt.name}</span>
               {i === 0 && <span class="caption gold">{L("partenza", "start")}</span>}
+              <span class="caption num maps-xy">
+                {pt.x.toFixed(1)}, {pt.y.toFixed(1)}
+              </span>
             </button>
           ))}
         </div>
@@ -354,11 +362,14 @@ function SidePanel(p: { route: Route | null; loading: boolean; selected: number 
           <Send size={15} />
           {L("Manda il giro all'addon", "Send the loop to the addon")}
         </button>
-        <div class="muted">
-          {L(
-            "Poi in gioco scrivi /reload e /ac route. Con TomTom vedi tutti i nodi e la freccia ti porta dal primo; senza TomTom compare il segnalino della mappa, e /ac route next passa al nodo dopo. Sulla mappa del mondo il giro è già disegnato.",
-            "Then in game type /reload and /ac route. With TomTom you see every node and the arrow takes you to the first; without TomTom the map's pin appears, and /ac route next moves to the next node. The loop is already drawn on the world map.",
-          )}
+        <div class="row muted" style={{ gap: "4px" }}>
+          {L("Poi in gioco: /reload e /ac route.", "Then in game: /reload and /ac route.")}
+          <HelpTip>
+            {L(
+              "Poi in gioco scrivi /reload e /ac route. Con TomTom vedi tutti i nodi e la freccia ti porta dal primo; senza TomTom compare il segnalino della mappa, e /ac route next passa al nodo dopo. Sulla mappa del mondo il giro è già disegnato.",
+              "Then in game type /reload and /ac route. With TomTom you see every node and the arrow takes you to the first; without TomTom the map's pin appears, and /ac route next moves to the next node. The loop is already drawn on the world map.",
+            )}
+          </HelpTip>
         </div>
         <div>
           <button class="btn link" style={{ paddingLeft: 0 }} onClick={() => void copy(r.way_commands.join("\n"))}>
@@ -366,12 +377,6 @@ function SidePanel(p: { route: Route | null; loading: boolean; selected: number 
           </button>
         </div>
       </Panel>
-      <div class="caption maps-note">
-        {L(
-          "Il giro collega i nodi nel modo più breve in linea d'aria: non sa di montagne, acqua o nemici.",
-          "The loop joins the nodes by the shortest way as the crow flies: it knows nothing of mountains, water or enemies.",
-        )}
-      </div>
     </aside>
   );
 }

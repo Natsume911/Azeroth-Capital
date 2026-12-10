@@ -1,4 +1,4 @@
-/* The bargains page: tabs, the explanation, one table filling the page. */
+/* The bargains page: tabs with the budget, one table filling the page. */
 
 .tr-page {
   gap: 10px;
@@ -6,14 +6,11 @@
 .tr-bar {
   flex: none;
 }
-.tr-explain {
-  flex: none;
-  color: var(--secondary);
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  max-width: 980px;
+.tr-budget {
+  gap: 8px;
+}
+.tr-cross {
+  margin-left: 6px;
 }
 .tr-warning {
   flex: none;
@@ -53,13 +50,4 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.tr-note {
-  flex: none;
-  font-size: 11.5px;
-  color: var(--secondary);
-  text-align: center;
-  padding: 8px 14px;
-  border-top: 1px solid var(--hairline);
-  background: var(--well);
 }

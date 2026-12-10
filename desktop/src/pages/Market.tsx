@@ -39,13 +39,13 @@ function columns(): Column<MarketRow>[] {
     },
     { key: "min", title: L("Minimo", "Min"), num: true, width: 78, sort: byNum((r) => r.min_buyout), render: (r) => <Coins copper={r.min_buyout} /> },
     { key: "market", title: L("Mercato", "Market"), num: true, width: 78, sort: byNum((r) => r.market_value), render: (r) => <Coins copper={r.market_value} /> },
-    { key: "qty", title: L("Quantità", "Qty"), num: true, width: 58, sort: byNum((r) => r.quantity), render: (r) => String(r.quantity) },
-    { key: "sold", title: L("Venduti/g", "Sold/day"), num: true, width: 72, sort: byNum(soldKey), render: (r) => Fmt.number(r.sold_per_day) },
+    { key: "qty", title: L("Quantità", "Qty"), num: true, width: 58, sort: byNum((r) => r.quantity), render: (r) => Fmt.int(r.quantity) },
+    { key: "sold", title: L("Venduti/gg", "Sold/day"), num: true, width: 76, sort: byNum(soldKey), help: L("Venduti al giorno", "Sold per day"), render: (r) => Fmt.number(r.sold_per_day) },
     {
       key: "change",
-      title: "24h",
+      title: "24 h",
       num: true,
-      width: 66,
+      width: 76,
       sort: byNum(changeKey),
       render: (r) => <span style={{ color: Fmt.signedColor(r.change_24h) }}>{Fmt.percent(r.change_24h)}</span>,
     },
@@ -66,7 +66,7 @@ function columns(): Column<MarketRow>[] {
         </span>
       ),
     },
-    { key: "week", title: "7d", width: 84, sort: byNum(weekKey), render: (r) => <Sparkline values={r.sparkline} width={62} height={18} /> },
+    { key: "week", title: L("7 gg", "7 d"), width: 84, sort: byNum(weekKey), render: (r) => <Sparkline values={r.sparkline} width={62} height={18} /> },
   ];
 }
 
@@ -126,20 +126,25 @@ export function MarketPage() {
         <span title={L("Solo oggetti venduti almeno una volta al giorno.", "Only items sold at least once a day.")}>
           <Toggle checked={liquidOnly} onChange={setLiquidOnly} label={L("Solo liquidi", "Liquid only")} />
         </span>
-        <Select
-          value={sort}
-          width={170}
-          title={L("Le prime 500 righe, in quest'ordine", "The top 500 rows, in this order")}
-          onChange={setSort}
-          options={[
-            { value: "turnover", label: L("Per giro d'affari", "By turnover") },
-            { value: "velocity", label: L("Per vendite/g", "By sold/day") },
-            { value: "quantity", label: L("Per quantità", "By quantity") },
-            { value: "change", label: L("Per variazione", "By change") },
-            { value: "price", label: L("Per prezzo", "By price") },
-            { value: "name", label: L("Per nome", "By name") },
-          ]}
-        />
+        {/* Which 500 rows load; the column headers then sort what is shown. */}
+        {t && t.total_items > 500 && (
+          <label class="row" style={{ gap: "8px" }} title={L("Le prime 500 righe, in quest'ordine; le intestazioni delle colonne ordinano quelle mostrate.", "The top 500 rows, in this order; the column headers sort those shown.")}>
+            <span class="muted">{L("Primi 500 per", "Top 500 by")}</span>
+            <Select
+              value={sort}
+              width={160}
+              onChange={setSort}
+              options={[
+                { value: "turnover", label: L("Giro d'affari", "Turnover") },
+                { value: "velocity", label: L("Venduti al giorno", "Sold per day") },
+                { value: "quantity", label: L("Quantità", "Quantity") },
+                { value: "change", label: L("Variazione", "Change") },
+                { value: "price", label: L("Prezzo", "Price") },
+                { value: "name", label: L("Nome", "Name") },
+              ]}
+            />
+          </label>
+        )}
       </div>
       <div class={`mv-body ${selected !== null ? "mv-open" : ""}`}>
         <div class="card mv-table">
@@ -147,7 +152,7 @@ export function MarketPage() {
             <>
               <Table rows={t.rows} columns={columns()} rowKey={(r) => r.item_id} selected={selected} onRow={(r) => store.setNav({ item: r.item_id })} />
               <div class="row caption mv-footer">
-                <span class="grow">{L(`${t.rows.length} di ${t.total_items} oggetti`, `${t.rows.length} of ${t.total_items} items`)}</span>
+                <span class="grow">{L(`${Fmt.int(t.rows.length)} di ${Fmt.int(t.total_items)} oggetti`, `${Fmt.int(t.rows.length)} of ${Fmt.int(t.total_items)} items`)}</span>
                 {table.loading && <Spinner />}
                 <span>{Fmt.date(t.taken_at)}</span>
               </div>

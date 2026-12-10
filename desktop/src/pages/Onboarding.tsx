@@ -5,8 +5,9 @@
 import { useEffect, useState } from "preact/hooks";
 import { call } from "../bridge";
 import { L, setLang } from "../i18n";
+import * as Fmt from "../format";
 import { act, store, useStore } from "../store";
-import { Dialog, Select, Toggle } from "../components/ui";
+import { Dialog, Select } from "../components/ui";
 
 export function Onboarding() {
   const { app } = useStore();
@@ -58,21 +59,11 @@ export function Onboarding() {
         </div>
         <div class="row">
           <span class="grow">{L("Regione", "Region")}</span>
-          <Select value={region} width={200} options={["eu", "us", "kr", "tw"].map((r) => ({ value: r, label: r.toUpperCase() }))} onChange={setRegion} />
+          <Select value={region} width={200} options={Fmt.regions()} onChange={setRegion} />
         </div>
         <div class="row">
           <span class="grow">Ruleset</span>
-          <Select
-            value={ruleset}
-            width={200}
-            options={[
-              { value: "normal", label: "Normal" },
-              { value: "pvp", label: "PvP" },
-              { value: "rp", label: "RP" },
-              { value: "rp-pvp", label: "RP-PvP" },
-            ]}
-            onChange={setRuleset}
-          />
+          <Select value={ruleset} width={200} options={Fmt.rulesets()} onChange={setRuleset} />
         </div>
         <div class="row">
           <span class="grow">{L("Fazione", "Faction")}</span>
@@ -104,18 +95,16 @@ export function Onboarding() {
             "• Prices arrive hourly from Umbral Market (no key) or from the Blizzard API with your own credentials.\n• The addon records gold, bags, bank, recipes and sales; the app reads them after /reload and sends prices and lists back.\n• Everything stays on your PC. No telemetry, no in-game automation.",
           )}
         </div>
-        <Toggle
-          checked={accepted}
-          onChange={setAccepted}
-          label={
-            <span class="caption" style={{ color: "var(--text)" }}>
-              {L(
-                "Ho capito: mostrerò l'attribuzione delle fonti dati, i dati Blizzard sono conservati al massimo 30 giorni e l'app non è affiliata a Blizzard.",
-                "I understand: data sources are attributed, Blizzard data is kept at most 30 days, and the app is not affiliated with Blizzard.",
-              )}
-            </span>
-          }
-        />
+        {/* Consent is a checkbox, not an on/off switch. */}
+        <label class="checkbox">
+          <input type="checkbox" checked={accepted} onChange={(e) => setAccepted((e.target as HTMLInputElement).checked)} />
+          <span class="caption" style={{ color: "var(--text)" }}>
+            {L(
+              "Ho capito: mostrerò l'attribuzione delle fonti dati, i dati Blizzard sono conservati al massimo 30 giorni e l'app non è affiliata a Blizzard.",
+              "I understand: data sources are attributed, Blizzard data is kept at most 30 days, and the app is not affiliated with Blizzard.",
+            )}
+          </span>
+        </label>
       </div>
       <div class="row">
         <button

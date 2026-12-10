@@ -1,284 +1,289 @@
-// Settings, as the Mac app's SettingsView: market, price source and
-// Battle.net keys, the account, the game and the addon, notifications
-// outside the app, strategy, score, fees, the app itself, local data,
-// version, legal. Credentials and channel addresses go to Windows'
-// Credential Manager through the app layer and never come back here.
+// Settings, as the Mac app's SettingsView: a strip with four states (prices,
+// game, addon, Battle.net) above seven tabs: General, Game and addon,
+// Strategy, Data, Battle.net, Notifications, About. Every choice is saved
+// when it is made, merged onto the app's current settings; only secrets
+// (Battle.net keys, notification addresses) have their own save button.
+// Credentials and channel addresses go to Windows' Credential Manager
+// through the app layer and never come back here (channels only masked).
 
-import type { ComponentChildren } from "preact";
+import "./Settings.css";
 import { useEffect, useState } from "preact/hooks";
-import { Check, CircleCheck, Copy, FolderOpen, KeyRound, OctagonX } from "lucide-preact";
+import { CircleCheck, Copy, ExternalLink, FolderOpen, Lock, OctagonX } from "lucide-preact";
 import { call } from "../bridge";
 import { L } from "../i18n";
 import * as Fmt from "../format";
-import { act, store, useLoad, useStore } from "../store";
-import { engine, type AddonDiagnosticsInfo, type AppSettings, type UpdateInfo } from "../generated/engine";
-import { Panel, Select, Spinner, Toggle } from "../components/ui";
+import { act, market, store, useLoad, useStore, type AppState } from "../store";
+import { engine, type AddonDiagnosticsInfo, type AppSettings, type CharacterSummary, type Dashboard, type UpdateInfo } from "../generated/engine";
+import { Confirm, Disclosure, NumberField, Segmented, Select, SettingRow, SettingsGroup, SliderField, Spinner, StatusChip, Tabs, Toggle, ToneIcon, type Tone } from "../components/ui";
 
-function Section(p: { title: string; children: ComponentChildren }) {
-  return (
-    <Panel title={p.title} style={{ maxWidth: "860px" }}>
-      {p.children}
-    </Panel>
-  );
+type Tab = "generale" | "gioco" | "strategia" | "dati" | "battlenet" | "notifiche" | "info";
+const TABS: Tab[] = ["generale", "gioco", "strategia", "dati", "battlenet", "notifiche", "info"];
+
+function tabName(t: Tab): string {
+  switch (t) {
+    case "generale":
+      return L("Generale", "General");
+    case "gioco":
+      return L("Gioco e addon", "Game & addon");
+    case "strategia":
+      return L("Strategia", "Strategy");
+    case "dati":
+      return L("Dati", "Data");
+    case "battlenet":
+      return "Battle.net";
+    case "notifiche":
+      return L("Notifiche", "Notifications");
+    default:
+      return "Info";
+  }
 }
 
-function Field(p: { label: ComponentChildren; children: ComponentChildren; detail?: ComponentChildren }) {
-  return (
-    <div class="row" style={{ alignItems: "center", gap: "16px", minHeight: "32px" }}>
-      <div class="grow">
-        <div>{p.label}</div>
-        {p.detail && <div class="caption">{p.detail}</div>}
-      </div>
-      <div class="row" style={{ gap: "8px" }}>
-        {p.children}
-      </div>
-    </div>
-  );
-}
+/** Why a control is disabled, in place of its helper. */
+const NEEDS_FOLDER = () => L("Scegli prima la cartella del gioco.", "Choose the game folder first.");
+const NEEDS_KEYS = () => L("Salva prima le chiavi API.", "Save the API keys first.");
+const NOT_IN_DEMO = () => L("Non disponibile nella demo.", "Not available in the demo.");
 
-function Note(p: { children: ComponentChildren; color?: string }) {
-  return (
-    <div class="caption" style={p.color ? { color: p.color } : undefined}>
-      {p.children}
-    </div>
-  );
-}
+const save = (patch: Partial<AppSettings>, opts?: { refresh?: boolean }) => void store.saveSettings(patch, opts);
 
-function Slider(p: { label: string; value: number; min: number; max: number; step?: number; onChange: (v: number) => void }) {
-  return (
-    <Field label={p.label}>
-      <input type="range" min={p.min} max={p.max} step={p.step ?? 0.01} value={p.value} style={{ width: "220px", accentColor: "var(--gold)" }} onInput={(e) => p.onChange(Number((e.target as HTMLInputElement).value))} />
-      <span class="num" style={{ width: "48px" }}>
-        {Fmt.ratio(p.value)}
-      </span>
-    </Field>
-  );
+/** The latest time a character's Battle.net profile was read. */
+function linkedAt(chars: CharacterSummary[] | undefined): number | null {
+  const times = (chars ?? []).map((c) => c.profile_synced_at).filter((t): t is number => t !== null);
+  return times.length ? Math.max(...times) : null;
 }
-
-function Stepper(p: { label: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void }) {
-  const clamp = (v: number) => Math.min(p.max, Math.max(p.min, v));
-  return (
-    <Field label={p.label}>
-      <div class="segmented">
-        <button onClick={() => p.onChange(clamp(p.value - p.step))} aria-label="−">
-          −
-        </button>
-        <button onClick={() => p.onChange(clamp(p.value + p.step))} aria-label="+">
-          +
-        </button>
-      </div>
-    </Field>
-  );
-}
-
-const same = (a: AppSettings | null, b: AppSettings | null | undefined) => JSON.stringify(a) === JSON.stringify(b);
 
 export function SettingsPage() {
   const { app, nav } = useStore();
-  const [draft, setDraft] = useState<AppSettings | null>(app?.settings ?? null);
-  const [clientId, setClientId] = useState("");
-  const [clientSecret, setClientSecret] = useState("");
-  const [savedId, setSavedId] = useState<string | null>(null);
-  const [discord, setDiscord] = useState("");
-  const [ntfy, setNtfy] = useState("");
-  const [channels, setChannels] = useState(0);
-  const [channelsSaved, setChannelsSaved] = useState(false);
-  const stats = useLoad(() => engine.databaseStats(), [], { quiet: true });
+  const settings = store.settings();
+  const dashboard = useLoad(() => engine.dashboard(market()), [], { quiet: true });
   const diagnostics = useLoad(() => engine.addonDiagnostics(), [], { quiet: true });
-  const redirect = useLoad(() => engine.battlenetRedirectUri(), [], { quiet: true });
+  const characters = useLoad(() => engine.characters(), [], { quiet: true });
+  if (!app || !settings) return <div class="page" />;
+  const tab: Tab = (TABS as string[]).includes(nav.settingsTab) ? (nav.settingsTab as Tab) : "generale";
+  const open = (t: Tab) => store.setNav({ settingsTab: t });
+  const linked = linkedAt(characters.data);
 
-  useEffect(() => {
-    if (!draft && app?.settings) setDraft(app.settings);
-  }, [app?.settings]);
-  useEffect(() => {
-    void call<string | null>("app.credentials_id").then(setSavedId).catch(() => undefined);
-    void call<number>("app.channels").then(setChannels).catch(() => undefined);
-  }, [app?.has_credentials, app?.revision]);
-
-  if (!app || !draft) return <div class="page" />;
-  const set = (patch: Partial<AppSettings>) => setDraft({ ...draft, ...patch });
-  const dirty = !same(draft, app.settings);
-  const apply = () =>
-    void act(async () => {
-      await call("app.save_settings", { settings: draft });
-      await call("app.refresh", { force: false });
-    });
-  const Apply = () => (
-    <div class="row" style={{ justifyContent: "flex-end" }}>
-      <button class="btn primary" disabled={!dirty} onClick={apply}>
-        {L("Applica", "Apply")}
-      </button>
-    </div>
-  );
-
-  const addonStatus = (() => {
-    switch (app.addon_status) {
-      case "current":
-        return L("installato e aggiornato", "installed and up to date");
-      case "outdated":
-        return L("da aggiornare", "out of date");
-      case "missing":
-        return L("non installato: premi Installa", "not installed: press Install");
-      default:
-        return L("da controllare", "not checked yet");
-    }
-  })();
-  const syncDetail = !app.wow_folder
-    ? L("Scegli prima la cartella _forever_.", "Choose the _forever_ folder first.")
-    : !app.last_game_sync
-      ? L("In attesa del primo salvataggio del gioco (logout o /reload).", "Waiting for the game's first save (logout or /reload).")
-      : L(`Ultimo salvataggio del gioco importato: ${Fmt.date(app.last_game_sync)}.`, `Last game save imported: ${Fmt.date(app.last_game_sync)}.`);
+  let body;
+  switch (tab) {
+    case "gioco":
+      body = <GameTab app={app} diagnostics={diagnostics.data ?? null} />;
+      break;
+    case "strategia":
+      body = <StrategyTab s={settings} />;
+      break;
+    case "dati":
+      body = <DataTab app={app} s={settings} open={open} />;
+      break;
+    case "battlenet":
+      body = <BattleNetTab app={app} linked={linked} />;
+      break;
+    case "notifiche":
+      body = <NotificationsTab s={settings} />;
+      break;
+    case "info":
+      body = <AboutTab app={app} />;
+      break;
+    default:
+      body = <GeneralTab app={app} s={settings} appearance={nav.appearance} />;
+  }
 
   return (
-    <div class="page">
-      <Section title={L("Mercato", "Market")}>
-        <Field label={L("Regione", "Region")}>
-          <Select
-            value={draft.region}
-            width={200}
-            options={[
-              { value: "eu", label: "Europa (EU)" },
-              { value: "us", label: "Americhe (US)" },
-              { value: "kr", label: "Korea (KR)" },
-              { value: "tw", label: "Taiwan (TW)" },
-            ]}
-            onChange={(region) => set({ region })}
-          />
-        </Field>
-        <Field label="Ruleset">
-          <Select
-            value={draft.ruleset}
-            width={200}
-            options={["normal", "pvp", "rp", "rp-pvp"].map((r) => ({ value: r, label: Fmt.ruleset(r) }))}
-            onChange={(ruleset) => set({ ruleset })}
-          />
-        </Field>
-        <Field label={L("Casa d'aste", "Auction house")}>
-          <Select
-            value={draft.house}
-            width={200}
+    <div class="page set-page">
+      <StatusStrip app={app} dashboard={dashboard.data} diagnostics={diagnostics.data ?? null} linked={linked} open={open} />
+      <Tabs class="set-tabs" value={tab} tabs={TABS.map((t) => ({ value: t, label: tabName(t) }))} onChange={open} />
+      <div class="set-column">{body}</div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ status strip
+
+function addonState(app: AppState, d: AddonDiagnosticsInfo | null): { tone: Tone; text: string } {
+  switch (app.addon_status) {
+    case "current": {
+      const failed = d ? d.total - d.passed : 0;
+      if (d && failed > 0) return { tone: "warn", text: L(`${failed} controlli falliti`, `${failed} checks failed`) };
+      if (d && d.errors.length > 0) return { tone: "warn", text: L(`${d.errors.length} errori`, `${d.errors.length} errors`) };
+      return { tone: "ok", text: L("Aggiornato", "Up to date") };
+    }
+    case "outdated":
+      return { tone: "warn", text: L("Da aggiornare", "Out of date") };
+    case "missing":
+      return { tone: "err", text: L("Non installato", "Not installed") };
+    default:
+      return { tone: "off", text: L("Da controllare", "Not checked") };
+  }
+}
+
+function sourceShort(slug: string | null): string {
+  switch (slug) {
+    case "umbral":
+      return "Umbral";
+    case "blizzard":
+      return "Blizzard";
+    case "addon_scan":
+      return L("Scansione", "Scan");
+    default:
+      return Fmt.source(slug);
+  }
+}
+
+function StatusStrip(p: { app: AppState; dashboard: Dashboard | undefined; diagnostics: AddonDiagnosticsInfo | null; linked: number | null; open: (t: Tab) => void }) {
+  const { app, dashboard: d } = p;
+  let prices: { tone: Tone; text: string };
+  if (app.demo) prices = { tone: "off", text: "Demo" };
+  else if (!d?.snapshot_at) prices = { tone: "warn", text: L("Mai scaricati", "Never downloaded") };
+  else if (Date.now() / 1000 - d.snapshot_at > 3 * 3600) prices = { tone: "warn", text: `${Fmt.source(d.source)} · ${Fmt.age(d.snapshot_at)}` };
+  else prices = { tone: "ok", text: `${sourceShort(d.source)} · ${Fmt.age(d.snapshot_at)}` };
+
+  const game: { tone: Tone; text: string } = !app.wow_folder
+    ? { tone: "err", text: L("Cartella non scelta", "No folder chosen") }
+    : app.last_game_sync === null
+      ? { tone: "warn", text: L("In attesa di /reload", "Waiting for /reload") }
+      : { tone: "ok", text: L(`Letto ${Fmt.age(app.last_game_sync)}`, `Read ${Fmt.age(app.last_game_sync)}`) };
+
+  const addon = addonState(app, p.diagnostics);
+
+  const bnet: { tone: Tone | null; text: string } = app.linking_battlenet
+    ? { tone: null, text: L("Login in corso…", "Logging in…") }
+    : !app.has_credentials
+      ? { tone: "off", text: L("Non configurato", "Not set up") }
+      : p.linked === null
+        ? { tone: "off", text: L("Chiavi salvate", "Keys saved") }
+        : { tone: "ok", text: L(`Collegato · ${Fmt.age(p.linked)}`, `Linked · ${Fmt.age(p.linked)}`) };
+
+  const items: { key: string; tone: Tone | null; text: string; tab: Tab }[] = [
+    { key: L("Prezzi", "Prices"), ...prices, tab: "dati" },
+    { key: L("Gioco", "Game"), ...game, tab: "gioco" },
+    { key: "Addon", ...addon, tab: "gioco" },
+    { key: "Battle.net", ...bnet, tab: "battlenet" },
+  ];
+  return (
+    <div class="card set-status">
+      {items.map((it) => (
+        <button key={it.key} type="button" onClick={() => p.open(it.tab)} title={`${it.key}: ${it.text}`}>
+          {it.tone ? <ToneIcon tone={it.tone} /> : <Spinner />}
+          <div style={{ minWidth: 0 }}>
+            <div class="k">{it.key}</div>
+            <div class="v">{it.text}</div>
+          </div>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------- general
+
+function GeneralTab(p: { app: AppState; s: AppSettings; appearance: string }) {
+  const { app, s } = p;
+  return (
+    <>
+      <SettingsGroup title={L("Mercato", "Market")}>
+        <SettingRow label={L("Regione", "Region")}>
+          <Select value={s.region} width={220} options={Fmt.regions()} onChange={(region) => save({ region }, { refresh: true })} />
+        </SettingRow>
+        <SettingRow label="Ruleset">
+          <Select value={s.ruleset} width={220} options={Fmt.rulesets()} onChange={(ruleset) => save({ ruleset }, { refresh: true })} />
+        </SettingRow>
+        <SettingRow label={L("Casa d'aste", "Auction house")} helper={L("Si cambia anche dalla barra in alto.", "Also in the top bar.")}>
+          <Segmented
+            value={s.house}
             options={[
               { value: "alliance", label: L("Alleanza", "Alliance") },
               { value: "horde", label: L("Orda", "Horde") },
-              { value: "neutral", label: L("Blackwater (neutrale)", "Blackwater (neutral)") },
+              { value: "neutral", label: "Blackwater" },
             ]}
-            onChange={(house) => set({ house })}
+            onChange={(house) => save({ house }, { refresh: true })}
           />
-        </Field>
-        <Apply />
-      </Section>
+        </SettingRow>
+      </SettingsGroup>
 
-      <Section title={L("Fonte dei prezzi", "Price source")}>
-        <Field label={L("Fonte", "Source")}>
+      <SettingsGroup title={L("Lingua e aspetto", "Language & appearance")}>
+        <SettingRow label={L("Lingua", "Language")}>
           <Select
-            value={draft.source}
-            width={420}
+            value={s.language}
+            width={220}
             options={[
-              { value: "auto", label: L("Automatica (Umbral Market: volumi e storico subito)", "Automatic (Umbral Market: volumes and history at once)") },
-              { value: "blizzard", label: "Blizzard API" },
-              { value: "umbral", label: "Umbral Market" },
+              { value: "it", label: "Italiano" },
+              { value: "en", label: "English" },
             ]}
-            onChange={(source) => set({ source })}
+            onChange={(language) => save({ language })}
           />
-        </Field>
-        <Note>
-          {L(
-            "Umbral Market non richiede chiavi: prezzi orari, volumi di vendita stimati (TradeSkillMaster), variazioni e 90 giorni di storico. Con le credenziali Battle.net l'app collega l'account e scansiona ogni ora anche le aste ufficiali della tua casa: confrontando una scansione con la precedente ricava le vendite reali, che dopo 6 ore si affiancano alle stime TSM e dopo 3 giorni le sostituiscono. Scegliendo Blizzard API anche i prezzi arrivano dalle aste ufficiali.",
-            "Umbral Market needs no key: hourly prices, estimated sales volumes (TradeSkillMaster), changes and 90 days of history. With Battle.net credentials the app links the account and also scans your house's official auctions every hour: comparing each scan with the previous one it derives real sales, which join the TSM estimates after 6 hours and replace them after 3 days. With Blizzard API the prices come from the official auctions too.",
-          )}
-        </Note>
-        {app.has_credentials ? (
-          <Field
-            label={
-              <span class="row profit" style={{ gap: "6px" }}>
-                <KeyRound size={15} />
-                {L("Credenziali Battle.net in Gestione credenziali di Windows", "Battle.net credentials in Windows Credential Manager")}
-              </span>
-            }
-            detail={savedId ? `Client ID ${savedId.slice(0, 6)}…` : undefined}
+        </SettingRow>
+        <SettingRow label={L("Aspetto", "Appearance")}>
+          <Segmented
+            value={p.appearance}
+            options={[
+              { value: "light", label: L("Chiaro", "Light") },
+              { value: "dark", label: L("Scuro", "Dark") },
+              { value: "system", label: L("Sistema", "System") },
+            ]}
+            onChange={(appearance) => store.setNav({ appearance })}
+          />
+        </SettingRow>
+      </SettingsGroup>
+
+      <SettingsGroup title="App">
+        {app.autostart !== null && (
+          <SettingRow
+            label={L("Avvia con Windows", "Start with Windows")}
+            help={L(
+              "L'app parte ridotta nell'area di notifica e tiene aggiornati prezzi e addon mentre giochi. Chiudendo la finestra resta lì; per uscire usa Esci dal menu dell'icona.",
+              "The app starts minimized to the notification area and keeps prices and the addon up to date while you play. Closing the window keeps it there; to quit, use Quit in the icon's menu.",
+            )}
+            helper={L("Parte ridotta nell'area di notifica.", "Starts minimised in the notification area.")}
           >
-            <button class="btn danger" onClick={() => void act(() => call("app.delete_credentials"))}>
-              {L("Rimuovi", "Remove")}
-            </button>
-          </Field>
-        ) : (
-          <>
-            <div class="row">
-              <input type="text" placeholder="Client ID" value={clientId} class="grow" onInput={(e) => setClientId((e.target as HTMLInputElement).value)} />
-              <input type="password" placeholder="Client Secret" value={clientSecret} class="grow" onInput={(e) => setClientSecret((e.target as HTMLInputElement).value)} />
-            </div>
-            <div class="row">
-              <a onClick={() => void call("app.open_url", { url: "https://develop.battle.net/access/clients" })}>{L("Crea un client su develop.battle.net", "Create a client at develop.battle.net")}</a>
-              <div class="grow" />
-              <button
-                class="btn primary"
-                disabled={!clientId || !clientSecret}
-                onClick={() =>
-                  void act(async () => {
-                    await call("app.save_credentials", { client_id: clientId, client_secret: clientSecret });
-                    setClientId("");
-                    setClientSecret("");
-                  })
-                }
-              >
-                {L("Salva in modo sicuro", "Save securely")}
-              </button>
-            </div>
-            <Note>
-              {L(
-                "Le credenziali sono tue e restano solo in Gestione credenziali di Windows: non vengono mai scritte nel database, nei log o inviate altrove che a oauth.battle.net. Nessuna password Battle.net è richiesta.",
-                "The credentials are yours and stay only in Windows Credential Manager: never written to the database or logs, never sent anywhere but oauth.battle.net. No Battle.net password is ever asked.",
-              )}
-            </Note>
-          </>
+            <Toggle checked={!!app.autostart} onChange={(on) => void act(() => call("app.set_autostart", { on }))} />
+          </SettingRow>
         )}
-      </Section>
+        <SettingRow label={L("Modalità demo", "Demo mode")} helper={L("Mercato e personaggi fittizi, nessun download.", "Fictional market and characters, no downloads.")}>
+          <Toggle checked={app.demo} onChange={(on) => void act(() => call("app.set_demo", { on }))} />
+        </SettingRow>
+      </SettingsGroup>
+    </>
+  );
+}
 
-      <Section title={L("Account Battle.net", "Battle.net account")}>
-        <Note>
-          {L(
-            "Collega l'account per vedere subito tutti i tuoi personaggi, con livelli, professioni e ricette conosciute, anche quelli con cui non hai ancora giocato con l'addon. Oro, borse e aste arrivano dall'addon.",
-            "Link your account to see all your characters right away, with levels, professions and known recipes, including those you have not played with the addon yet. Gold, bags and auctions come from the addon.",
-          )}
-        </Note>
-        <Field label={L("URL di reindirizzamento", "Redirect URL")}>
-          <code class="selectable">{redirect.data ?? "…"}</code>
-          <button class="btn icon" title={L("Copia", "Copy")} onClick={() => redirect.data && void navigator.clipboard.writeText(redirect.data).then(() => store.notice(L("Copiato.", "Copied.")))}>
-            <Copy size={15} />
-          </button>
-        </Field>
-        <Note>{L('Una sola volta: aggiungi questo URL tra i "Redirect URLs" del tuo client su develop.battle.net.', 'Once: add this URL to the "Redirect URLs" of your client at develop.battle.net.')}</Note>
-        <div class="row">
-          {app.linking_battlenet ? (
-            <>
-              <Spinner />
-              <span class="muted">{L("In attesa del login nel browser…", "Waiting for the login in the browser…")}</span>
-              <div class="grow" />
-              <button class="btn" onClick={() => void call("app.cancel_link")}>
-                {L("Annulla", "Cancel")}
-              </button>
-            </>
-          ) : (
-            <>
-              <button class="btn primary" disabled={!app.has_credentials || app.demo} onClick={() => void act(() => call("app.link_battlenet"))}>
-                {L("Collega account Battle.net", "Link Battle.net account")}
-              </button>
-              <button class="btn" disabled={!app.has_credentials || app.demo} onClick={() => void act(() => call("app.sync_profiles"))}>
-                {L("Aggiorna profili", "Refresh profiles")}
-              </button>
-            </>
-          )}
-        </div>
-        <Note>
-          {L(
-            "Il login avviene sul sito di Blizzard: l'app non vede mai la tua password. Riceve un permesso di sola lettura del profilo WoW, usato una volta per l'elenco dei personaggi e poi scartato; i profili si aggiornano in seguito con le tue credenziali API, ogni sei ore. I dati del profilo scadono dopo 30 giorni senza aggiornamento, come richiedono i termini Blizzard.",
-            "You log in on Blizzard's site: the app never sees your password. It receives read-only access to your WoW profile, used once for the character list and then discarded; profiles then refresh with your API credentials every six hours. Profile data expires after 30 days without a refresh, as Blizzard's terms require.",
-          )}
-        </Note>
-      </Section>
+// ---------------------------------------------------------- game and addon
 
-      <Section title="World of Warcraft">
-        <Field label={L("Cartella _forever_", "_forever_ folder")} detail={<span class="selectable">{app.wow_folder ?? L("non scelta", "not chosen")}</span>}>
+function GameTab(p: { app: AppState; diagnostics: AddonDiagnosticsInfo | null }) {
+  const { app } = p;
+  const [details, setDetails] = useState(false);
+  const folder = app.wow_folder;
+  const addon = addonState(app, null);
+  const install = app.addon_status === "current" ? { label: L("Reinstalla", "Reinstall"), primary: false } : app.addon_status === "outdated" ? { label: L("Aggiorna", "Update"), primary: true } : { label: L("Installa", "Install"), primary: true };
+  const addonHelper = !folder
+    ? NEEDS_FOLDER()
+    : app.addon_status === "current"
+      ? L("Si aggiorna da solo con l'app.", "Updates itself with the app.")
+      : app.addon_status === "outdated"
+        ? L("Più vecchio di quello dell'app: aggiornalo, poi /reload in gioco.", "Older than the app's: update it, then /reload in game.")
+        : L("Poi attivalo in AddOns nella schermata dei personaggi.", "Then enable it under AddOns on the character screen.");
+
+  const d = p.diagnostics;
+  const hasReport = !!d && (d.total > 0 || d.errors.length > 0);
+  const failed = d ? d.total - d.passed : 0;
+  const errors = d?.errors.length ?? 0;
+  const selfTone: Tone = !hasReport ? "off" : failed > 0 || errors > 0 ? "warn" : "ok";
+  const selfText = !hasReport
+    ? L("In attesa", "Waiting")
+    : L(`${d!.passed} su ${d!.total}`, `${d!.passed} of ${d!.total}`) + (errors > 0 ? L(` · ${errors} errori`, ` · ${errors} errors`) : "");
+  const earlier = hasReport && !!app.addon_build && d!.addon_build !== app.addon_build;
+  const versionLine = `${app.app_version} (build ${app.build})${app.commit ? ` · ${app.commit}` : ""}`;
+
+  return (
+    <>
+      <SettingsGroup title={L("Stato", "Status")}>
+        <SettingRow
+          label={L("Cartella del gioco", "Game folder")}
+          help={L(
+            "La cartella _forever_ dentro World of Warcraft. L'app ci installa l'addon, legge i salvataggi dell'addon e le mappe del gioco, senza cambiare nulla del gioco.",
+            "The _forever_ folder inside World of Warcraft. The app installs the addon there and reads the addon's saves and the game's maps, without changing anything of the game.",
+          )}
+          helper={folder ? <span class="set-path">{folder}</span> : undefined}
+          helperTitle={folder ?? undefined}
+        >
+          {!folder && <StatusChip tone="err" text={L("Non scelta", "Not chosen")} />}
           <button class="btn" onClick={() => void act(() => call("app.detect_game_folder"))} title={L("Cerca il gioco dove si installa di solito", "Look for the game where it is usually installed")}>
             {L("Trova", "Find")}
           </button>
@@ -286,343 +291,69 @@ export function SettingsPage() {
             <FolderOpen size={15} />
             {L("Scegli…", "Choose…")}
           </button>
-        </Field>
-        {app.wow_folder && (
-          <Field label="Addon">
-            <span style={{ color: app.addon_status === "current" ? "var(--profit)" : "var(--caution)" }}>{addonStatus}</span>
-          </Field>
-        )}
-        <Field label={L("Sincronizza automaticamente col gioco", "Sync with the game automatically")} detail={syncDetail}>
-          <Toggle checked={app.auto_sync} onChange={(on) => void act(() => call("app.set_auto_sync", { on }))} />
-        </Field>
-        <div class="row wrap">
-          <button class="btn" disabled={!app.wow_folder} onClick={() => void act(() => call("app.install_addon"))}>
-            {L("Installa / aggiorna l'addon", "Install / update the addon")}
+        </SettingRow>
+        <SettingRow label="Addon" helper={addonHelper}>
+          <StatusChip tone={addon.tone} text={addon.text} />
+          <button class={`btn ${install.primary && folder ? "primary" : ""}`} disabled={!folder} onClick={() => void act(() => call("app.install_addon"))}>
+            {install.label}
           </button>
-          <button class="btn" disabled={!app.wow_folder} onClick={() => void act(() => call("app.import_game"))}>
+        </SettingRow>
+        <SettingRow label={L("Ultima lettura", "Last read")} helper={app.last_game_sync === null ? L("In gioco: logout o /reload.", "In game: log out or /reload.") : undefined}>
+          {app.last_game_sync === null ? <StatusChip tone="off" text={L("Mai", "Never")} /> : <span class="set-value" title={Fmt.date(app.last_game_sync)}>{Fmt.age(app.last_game_sync)}</span>}
+        </SettingRow>
+        {folder && (
+          <SettingRow
+            label={L("Autodiagnosi", "Self-test")}
+            help={L("L'addon fa l'autodiagnosi a ogni login: il rapporto arriva qui al primo /reload o logout.", "The addon runs its self-test at each login: the report arrives here at the first /reload or logout.")}
+            helper={earlier ? L("Rapporto di un addon precedente: in gioco /reload.", "Report from an earlier addon: /reload in game.") : undefined}
+            helperTone="caution"
+            helperTitle={
+              earlier
+                ? L(
+                    `Rapporto di un addon precedente (questa app porta il ${app.addon_build}): in gioco /reload, o chiudi e riapri il gioco se l'avviso in alto lo chiede.`,
+                    `Report from an earlier addon (this app ships ${app.addon_build}): /reload in game, or restart the game if the banner above says so.`,
+                  )
+                : undefined
+            }
+            below={details && hasReport ? <AddonHealth d={d!} built={app.addon_build} versionLine={versionLine} /> : undefined}
+          >
+            <StatusChip tone={selfTone} text={selfText} />
+            {hasReport && <Disclosure inline title={L("Dettagli", "Details")} open={details} onToggle={setDetails} />}
+          </SettingRow>
+        )}
+      </SettingsGroup>
+
+      <SettingsGroup
+        title={L("Sincronizzazione", "Sync")}
+        help={L(
+          "L'addon registra i tuoi dati in gioco; il client li scrive su disco al logout o con /reload. Con la sincronizzazione automatica l'app li importa appena il gioco li salva e prepara Data/AppData.lua nella cartella dell'addon (prezzi nei tooltip, lista della spesa, vendite, craft e percorsi), anche dopo ogni aggiornamento del mercato: in gioco basta /reload. L'addon si aggiorna da solo quando aggiorni l'app. L'app non scrive mai i SavedVariables.",
+          "The addon records your data in game; the client writes it to disk at logout or /reload. With automatic sync the app imports it as soon as the game saves it and prepares Data/AppData.lua in the addon folder (tooltip prices, shopping list, posts, crafts and routes), also after every market refresh: in game, /reload is enough. The addon updates itself when you update the app. The app never writes SavedVariables.",
+        )}
+      >
+        <SettingRow label={L("Sincronizzazione automatica", "Automatic sync")} helper={folder ? L("Importa a ogni salvataggio del gioco.", "Imports at every game save.") : NEEDS_FOLDER()}>
+          <Toggle checked={app.auto_sync} disabled={!folder} onChange={(on) => void act(() => call("app.set_auto_sync", { on }))} />
+        </SettingRow>
+        <SettingRow label={L("Importa dal gioco", "Import from the game")} helper={folder ? L("Legge subito l'ultimo salvataggio.", "Reads the latest save now.") : NEEDS_FOLDER()}>
+          <button class="btn" disabled={!folder} onClick={() => void act(() => call("app.import_game"))}>
             {L("Importa ora", "Import now")}
           </button>
-          <button class="btn" disabled={!app.wow_folder || app.demo} onClick={() => void act(() => call("app.export_addon_data", { character_id: null }))}>
+        </SettingRow>
+        <SettingRow
+          label={L("Esporta all'addon", "Export to the addon")}
+          helper={!folder ? NEEDS_FOLDER() : app.demo ? NOT_IN_DEMO() : L("Prezzi e liste per l'addon: poi /reload in gioco.", "Prices and lists for the addon: then /reload in game.")}
+        >
+          <button class="btn" disabled={!folder || app.demo} onClick={() => void act(() => call("app.export_addon_data", { character_id: null }))}>
             {L("Esporta ora", "Export now")}
           </button>
-        </div>
-        <AddonHealth d={diagnostics.data ?? null} hasFolder={!!app.wow_folder} built={app.addon_build} versionLine={`${app.app_version} (build ${app.build})${app.commit ? ` · ${app.commit}` : ""}`} />
-        <Note>
-          {L(
-            "L'addon registra i tuoi dati in gioco; il client li scrive su disco al logout o con /reload. Con la sincronizzazione automatica l'app li importa appena il gioco li salva e prepara Data/AppData.lua nella cartella dell'addon (prezzi nei tooltip, lista della spesa, vendite, craft e percorsi), anche dopo ogni aggiornamento del mercato: in gioco basta /reload. L'addon si aggiorna da solo quando aggiorni l'app. L'app non scrive mai i SavedVariables.",
-            "The addon records your data in game; the client writes it to disk at logout or /reload. With automatic sync the app imports it as soon as the game saves it and prepares Data/AppData.lua in the addon folder (tooltip prices, shopping list, posts, crafts and routes), also after every market refresh: in game, /reload is enough. The addon updates itself when you update the app. The app never writes SavedVariables.",
-          )}
-        </Note>
-      </Section>
-
-      <Section title={L("Notifiche fuori dall'app", "Notifications outside the app")}>
-        <Note>
-          {L(
-            "Le aste superate, i cooldown pronti, le occasioni e le soglie dei tuoi oggetti arrivano anche sul telefono o su Discord, una volta sola per avviso. L'app li invia direttamente, senza server intermedi.",
-            "Undercut auctions, ready cooldowns, bargains and your item thresholds also reach your phone or Discord, once per alert. The app sends them directly, with no server in between.",
-          )}
-        </Note>
-        {[
-          { title: "Discord webhook", value: discord, set: setDiscord, prompt: "https://discord.com/api/webhooks/…" },
-          { title: "ntfy", value: ntfy, set: setNtfy, prompt: "https://ntfy.sh/" + L("argomento-segreto", "secret-topic") },
-        ].map((c) => (
-          <div class="row" key={c.title}>
-            <span style={{ width: "130px" }}>{c.title}</span>
-            <input type="password" class="grow" placeholder={c.prompt} value={c.value} onInput={(e) => c.set((e.target as HTMLInputElement).value)} />
-            <button class="btn" disabled={!c.value.startsWith("https://")} onClick={() => void act(() => call("app.test_channel", { url: c.value }))}>
-              {L("Prova", "Test")}
-            </button>
-          </div>
-        ))}
-        <div class="row">
-          <button
-            class="btn primary"
-            onClick={() =>
-              void act(async () => {
-                await call("app.save_channels", { urls: [discord, ntfy] });
-                setChannelsSaved(true);
-                setChannels(await call<number>("app.channels"));
-              })
-            }
-          >
-            {L("Salva in modo sicuro", "Save securely")}
-          </button>
-          {channelsSaved && (
-            <span class="row profit" style={{ gap: "4px" }}>
-              <Check size={15} />
-              {L("Salvato", "Saved")}
-            </span>
-          )}
-          {!channelsSaved && channels > 0 && <span class="caption">{L(`${channels} indirizzi salvati (non vengono mostrati).`, `${channels} addresses saved (not shown).`)}</span>}
-          <div class="grow" />
-          <a onClick={() => void call("app.open_url", { url: "https://ntfy.sh" })}>{L("Cos'è ntfy", "What is ntfy")}</a>
-        </div>
-        <Note>
-          {L(
-            "Gli indirizzi restano in Gestione credenziali di Windows: chi conosce un webhook può scriverci. Per ntfy scegli un argomento lungo e difficile da indovinare, poi iscriviti dall'app ntfy sul telefono.",
-            "The addresses stay in Windows Credential Manager: whoever knows a webhook can post to it. For ntfy pick a long, hard-to-guess topic, then subscribe from the ntfy app on your phone.",
-          )}
-        </Note>
-      </Section>
-
-      <Section title={L("Strategia", "Strategy")}>
-        <Field label={L("Prezzo di vendita", "Sale price")}>
-          <Select
-            value={draft.sell_strategy}
-            width={320}
-            options={[
-              { value: "conservative", label: L("Prudente (min tra sottoquota e mercato)", "Conservative (min of undercut and market)") },
-              { value: "undercut_min", label: L("Sottoquota il minimo", "Undercut the minimum") },
-              { value: "market_value", label: L("Valore di mercato", "Market value") },
-            ]}
-            onChange={(sell_strategy) => set({ sell_strategy })}
-          />
-        </Field>
-        <Field label={L("Durata delle aste", "Listing duration")}>
-          <Select
-            value={draft.listing_duration}
-            width={120}
-            options={[
-              { value: "short", label: "2 h" },
-              { value: "medium", label: "8 h" },
-              { value: "long", label: "24 h" },
-            ]}
-            onChange={(listing_duration) => set({ listing_duration })}
-          />
-        </Field>
-        <Slider label={L("Quota del volume giornaliero", "Share of daily volume")} value={draft.market_share} min={0.02} max={0.5} onChange={(market_share) => set({ market_share })} />
-        <Slider label={L("Riserva di oro mai spesa", "Gold reserve never spent")} value={draft.planner_reserve} min={0} max={0.8} onChange={(planner_reserve) => set({ planner_reserve })} />
-        <Slider label={L("Sconto minimo per un'occasione", "Minimum bargain discount")} value={draft.flip_min_discount} min={0.05} max={0.6} onChange={(flip_min_discount) => set({ flip_min_discount })} />
-        <Stepper
-          label={L(`Craft massimi per ricetta: ${draft.planner_max_crafts}`, `Max crafts per recipe: ${draft.planner_max_crafts}`)}
-          value={draft.planner_max_crafts}
-          min={1}
-          max={500}
-          step={1}
-          onChange={(planner_max_crafts) => set({ planner_max_crafts })}
-        />
-        <Apply />
-      </Section>
-
-      <Section title={L("Punteggio delle operazioni tra mercati", "Score of the trades between markets")}>
-        <Slider label={L("Margine", "Margin")} value={draft.score_margin} min={0} max={1} onChange={(score_margin) => set({ score_margin })} />
-        <Slider label={L("Resa al giorno", "Return a day")} value={draft.score_daily_return} min={0} max={1} onChange={(score_daily_return) => set({ score_daily_return })} />
-        <Slider label={L("Liquidità", "Liquidity")} value={draft.score_liquidity} min={0} max={1} onChange={(score_liquidity) => set({ score_liquidity })} />
-        <Slider label={L("Affidabilità dei dati", "Data confidence")} value={draft.score_confidence} min={0} max={1} onChange={(score_confidence) => set({ score_confidence })} />
-        <Slider label={L("Tempo di vendita", "Time to sell")} value={draft.score_time} min={0} max={1} onChange={(score_time) => set({ score_time })} />
-        <Slider label={L("Stabilità del prezzo", "Price stability")} value={draft.score_stability} min={0} max={1} onChange={(score_stability) => set({ score_stability })} />
-        <Slider label={L("Spazio nel mercato", "Room in the market")} value={draft.score_room} min={0} max={1} onChange={(score_room) => set({ score_room })} />
-        <Note>
-          {L(
-            "Sono proporzioni: il punteggio le riporta a 100 in tutto, quindi conta quanto pesa una voce rispetto alle altre. Tutte a zero: i valori predefiniti (20, 20, 20, 15, 10, 5, 10).",
-            "They are proportions: the score brings them to 100 in all, so what counts is how much one weighs against the others. All at zero: the defaults (20, 20, 20, 15, 10, 5, 10).",
-          )}
-        </Note>
-        <Apply />
-      </Section>
-
-      <Section title={L("Commissioni d'asta", "Auction fees")}>
-        <Stepper
-          label={L(`Taglio fazione: ${Fmt.percent(draft.faction_cut_bps / 100, false)}`, `Faction cut: ${Fmt.percent(draft.faction_cut_bps / 100, false)}`)}
-          value={draft.faction_cut_bps}
-          min={0}
-          max={5000}
-          step={50}
-          onChange={(faction_cut_bps) => set({ faction_cut_bps })}
-        />
-        <Stepper
-          label={L(`Taglio Blackwater: ${Fmt.percent(draft.neutral_cut_bps / 100, false)}`, `Blackwater cut: ${Fmt.percent(draft.neutral_cut_bps / 100, false)}`)}
-          value={draft.neutral_cut_bps}
-          min={0}
-          max={5000}
-          step={50}
-          onChange={(neutral_cut_bps) => set({ neutral_cut_bps })}
-        />
-        <Note>
-          {L(
-            "Valori dal client di Forever: 5% sulle case di fazione, 15% a Blackwater; deposito 5/20/60% del prezzo del mercante per 2/8/24 ore. Correggili se Blizzard li cambia.",
-            "Values from the Forever client: 5% on faction houses, 15% at Blackwater; deposit 5/20/60% of the vendor price for 2/8/24 hours. Correct them if Blizzard changes them.",
-          )}
-        </Note>
-        <Apply />
-      </Section>
-
-      <Section title="App">
-        <Field label={L("Lingua", "Language")}>
-          <Select
-            value={draft.language}
-            width={160}
-            options={[
-              { value: "it", label: "Italiano" },
-              { value: "en", label: "English" },
-            ]}
-            onChange={(language) => set({ language })}
-          />
-        </Field>
-        <Field label={L("Aspetto", "Appearance")}>
-          <Select
-            value={nav.appearance}
-            width={160}
-            options={[
-              { value: "dark", label: L("Scuro", "Dark") },
-              { value: "light", label: L("Chiaro", "Light") },
-              { value: "system", label: L("Sistema", "System") },
-            ]}
-            onChange={(appearance) => store.setNav({ appearance })}
-          />
-        </Field>
-        <Stepper
-          label={L(`Aggiorna ogni ${draft.refresh_interval_minutes} minuti`, `Refresh every ${draft.refresh_interval_minutes} minutes`)}
-          value={draft.refresh_interval_minutes}
-          min={15}
-          max={1440}
-          step={15}
-          onChange={(refresh_interval_minutes) => set({ refresh_interval_minutes })}
-        />
-        <Stepper
-          label={L(`Conserva ${draft.history_days} giorni di storico`, `Keep ${draft.history_days} days of history`)}
-          value={draft.history_days}
-          min={7}
-          max={400}
-          step={1}
-          onChange={(history_days) => set({ history_days })}
-        />
-        {draft.history_days > 30 && (
-          <Note color="var(--caution)">
-            {L(
-              "Oltre 30 giorni: i dati di mercato derivano dall'API Blizzard, i cui termini ne limitano la conservazione a 30 giorni. Lascia 30 se distribuisci l'app.",
-              "Beyond 30 days: market data derives from the Blizzard API, whose terms limit retention to 30 days. Keep 30 if you distribute the app.",
-            )}
-          </Note>
-        )}
-        <Field label={L("Notifiche per occasioni e soglie", "Notifications for bargains and thresholds")}>
-          <Toggle checked={draft.notifications} onChange={(notifications) => set({ notifications })} />
-        </Field>
-        {app.autostart !== null && (
-          <Field
-            label={L("Avvia con Windows", "Start with Windows")}
-            detail={L(
-              "L'app parte ridotta nell'area di notifica e tiene aggiornati prezzi e addon mentre giochi. Chiudendo la finestra resta lì; per uscire usa Esci dal menu dell'icona.",
-              "The app starts minimized to the notification area and keeps prices and the addon up to date while you play. Closing the window keeps it there; to quit, use Quit in the icon's menu.",
-            )}
-          >
-            <Toggle checked={!!app.autostart} onChange={(on) => void act(() => call("app.set_autostart", { on }))} />
-          </Field>
-        )}
-        <Field label={L("Modalità demo (dati fittizi)", "Demo mode (fictional data)")}>
-          <Toggle checked={app.demo} onChange={(on) => void act(() => call("app.set_demo", { on }))} />
-        </Field>
-        <Apply />
-      </Section>
-
-      <Section title={L("Dati locali", "Local data")}>
-        {(stats.data ?? []).map((t) => (
-          <div class="row" key={t.table}>
-            <code class="grow">{t.table}</code>
-            <span class="num muted">{t.rows}</span>
-          </div>
-        ))}
-        <div class="row">
-          <button class="btn" onClick={() => void act(() => call("app.maintenance"))}>
-            {L("Manutenzione", "Maintenance")}
-          </button>
-          <button class="btn" onClick={() => void act(() => call("app.show_data_folder"))}>
-            {L("Mostra in Esplora file", "Show in File Explorer")}
-          </button>
-        </div>
-        <Note>
-          {L(
-            "Tutto resta su questo PC. Nessuna telemetria. I dati ottenuti dall'API Blizzard vengono cancellati dopo 30 giorni, come richiesto dai termini di Blizzard.",
-            "Everything stays on this PC. No telemetry. Data obtained from the Blizzard API is deleted after 30 days, as Blizzard's terms require.",
-          )}
-        </Note>
-      </Section>
-
-      <Section title={L("Versione e aggiornamenti", "Version and updates")}>
-        <Field label={L("Versione", "Version")}>
-          <span class="selectable">
-            {app.app_version} (build {app.build}){app.commit ? ` · ${app.commit}` : ""}
-          </span>
-        </Field>
-        <UpdateBox />
-      </Section>
-
-      <Section title={L("Note legali e fonti", "Legal and sources")}>
-        <div class="caption" style={{ color: "var(--text)" }}>
-          {L(
-            "Azeroth Capital è un progetto indipendente, non affiliato né approvato da Blizzard Entertainment. World of Warcraft è un marchio di Blizzard Entertainment, Inc.",
-            "Azeroth Capital is an independent project, not affiliated with or endorsed by Blizzard Entertainment. World of Warcraft is a trademark of Blizzard Entertainment, Inc.",
-          )}
-        </div>
-        <a class="caption" onClick={() => void call("app.open_url", { url: "https://umbralmarket.com/forever" })}>
-          Data by Umbral Market
-        </a>
-        <Note>{L("Volumi di vendita stimati: TradeSkillMaster (tramite Umbral Market).", "Estimated sales volumes: TradeSkillMaster (through Umbral Market).")}</Note>
-        <Note>
-          {L(
-            "Nessuna automazione: l'addon prepara acquisti, vendite e annullamenti, ma ognuno parte solo da un tuo clic, un'azione per clic.",
-            "No automation: the addon prepares purchases, posts and cancellations, but each one starts only from your click, one action per click.",
-          )}
-        </Note>
-        <Note>{L("Carattere Cinzel: SIL Open Font License. Icone: Lucide (ISC).", "Cinzel typeface: SIL Open Font License. Icons: Lucide (ISC).")}</Note>
-      </Section>
-    </div>
+        </SettingRow>
+      </SettingsGroup>
+    </>
   );
 }
 
-/** The in-app update: the latest release against this app. */
-function UpdateBox() {
-  const { app } = useStore();
-  const [info, setInfo] = useState<UpdateInfo | null>(app?.update ?? null);
-  const [checking, setChecking] = useState(false);
-  const check = () => {
-    setChecking(true);
-    void call<UpdateInfo>("app.check_update")
-      .then(setInfo)
-      .catch((e: Error) => store.fail(e.message))
-      .finally(() => setChecking(false));
-  };
-  const available = app?.platform === "windows";
-  return (
-    <div class="col">
-      <div class="row wrap">
-        <button class="btn" disabled={checking} onClick={check}>
-          {checking ? <Spinner /> : null}
-          {L("Cerca aggiornamenti", "Check for updates")}
-        </button>
-        {info && !info.newer && <span class="profit">{L("È l'ultima versione.", "This is the latest version.")}</span>}
-        {info?.newer && (
-          <>
-            <span class="gold strong">{L(`Disponibile la ${info.latest}.`, `Version ${info.latest} is available.`)}</span>
-            <a onClick={() => void call("app.open_url", { url: info.page })}>{L("Novità", "What's new")}</a>
-            {available && (
-              <button class="btn primary" disabled={app?.updating} onClick={() => void act(() => call("app.install_update"))}>
-                {app?.updating ? <Spinner /> : null}
-                {L("Aggiorna ora", "Update now")}
-              </button>
-            )}
-          </>
-        )}
-      </div>
-      <Note>
-        {L(
-          "L'app controlla da sola una volta al giorno. «Aggiorna ora» scarica il programma d'installazione dell'ultima versione da GitHub, ne verifica l'impronta con l'elenco della versione, chiude l'app e avvia l'installazione. I tuoi dati restano.",
-          "The app checks by itself once a day. “Update now” downloads the latest version's installer from GitHub, checks its fingerprint against the release's list, closes the app and starts the installation. Your data stays.",
-        )}
-      </Note>
-    </div>
-  );
-}
-
-function AddonHealth(p: { d: AddonDiagnosticsInfo | null; hasFolder: boolean; built: string | null; versionLine: string }) {
-  const [open, setOpen] = useState(false);
+/** The addon's self-test: when it ran, each check, notes, errors, and the report to copy. */
+function AddonHealth(p: { d: AddonDiagnosticsInfo; built: string | null; versionLine: string }) {
   const d = p.d;
-  if (!d || (d.total === 0 && d.errors.length === 0)) {
-    return p.hasFolder ? (
-      <Note>{L("L'addon fa l'autodiagnosi a ogni login: il rapporto arriva qui al primo /reload o logout.", "The addon runs its self-test at each login: the report arrives here at the first /reload or logout.")}</Note>
-    ) : null;
-  }
-  const fine = d.passed === d.total && d.errors.length === 0;
   const report = () => {
     const at = d.selftest_at ? Fmt.date(d.selftest_at) : "?";
     const lines = [`Azeroth Capital ${p.versionLine}`, `addon ${d.addon_build ?? "?"} · self-test ${at} · ${d.passed}/${d.total}`];
@@ -633,50 +364,676 @@ function AddonHealth(p: { d: AddonDiagnosticsInfo | null; hasFolder: boolean; bu
     return lines.join("\n");
   };
   return (
-    <div class="well col">
-      <button class="btn link" style={{ justifyContent: "space-between", width: "100%" }} onClick={() => setOpen(!open)}>
-        <span style={{ color: "var(--text)" }}>{L("Stato dell'addon", "Addon health")}</span>
-        <span style={{ color: fine ? "var(--profit)" : "var(--caution)" }}>
-          {L(`${d.passed} su ${d.total} a posto`, `${d.passed} of ${d.total} fine`)}
-          {d.errors.length ? L(` · ${d.errors.length} errori`, ` · ${d.errors.length} errors`) : ""} {open ? "▴" : "▾"}
-        </span>
-      </button>
-      {open && (
-        <div class="col" style={{ gap: "4px" }}>
-          <Note>{L(`Autodiagnosi ${Fmt.age(d.selftest_at)}, addon ${d.addon_build ?? "?"}.`, `Self-test ${Fmt.age(d.selftest_at)}, addon ${d.addon_build ?? "?"}.`)}</Note>
-          {p.built && d.addon_build !== p.built && (
-            <Note color="var(--caution)">
-              {L(
-                `Rapporto di un addon precedente (questa app porta il ${p.built}): in gioco /reload, o chiudi e riapri il gioco se l'avviso in alto lo chiede.`,
-                `Report from an earlier addon (this app ships ${p.built}): /reload in game, or restart the game if the banner above says so.`,
-              )}
-            </Note>
-          )}
-          {d.checks.map((c, i) => (
-            <div key={i} class="row caption" style={{ gap: "6px", color: "var(--text)" }}>
-              {c.ok ? <CircleCheck size={14} color="var(--profit)" /> : <OctagonX size={14} color="var(--loss)" />}
-              {c.name}
-              {c.detail ? ` — ${c.detail}` : ""}
-            </div>
-          ))}
-          {d.notes.map((n, i) => (
-            <code key={i} class="caption">
-              · {n}
-            </code>
-          ))}
-          {d.errors.map((e, i) => (
-            <code key={i} class="caption selectable" style={{ color: "var(--loss)" }}>
-              {Fmt.age(e.at)} ×{e.count}: {e.message}
-            </code>
-          ))}
-          <div>
-            <button class="btn small" onClick={() => void navigator.clipboard.writeText(report()).then(() => store.notice(L("Rapporto dell'addon copiato.", "Addon report copied.")))}>
-              <Copy size={13} />
-              {L("Copia il rapporto", "Copy the report")}
-            </button>
-          </div>
+    <div class="well set-checks">
+      <div class="caption">{L(`Autodiagnosi ${Fmt.age(d.selftest_at)}, addon ${d.addon_build ?? "?"}.`, `Self-test ${Fmt.age(d.selftest_at)}, addon ${d.addon_build ?? "?"}.`)}</div>
+      {d.checks.map((c, i) => (
+        <div key={i} class="row" style={{ color: "var(--text)" }}>
+          {c.ok ? <CircleCheck size={14} class="tone-ok" /> : <OctagonX size={14} class="tone-err" />}
+          {c.name}
+          {c.detail ? ` — ${c.detail}` : ""}
+        </div>
+      ))}
+      {d.notes.map((n, i) => (
+        <code key={i} class="caption">
+          · {n}
+        </code>
+      ))}
+      {d.errors.map((e, i) => (
+        <code key={i} class="caption selectable" style={{ color: "var(--loss)" }}>
+          {Fmt.age(e.at)} ×{e.count}: {e.message}
+        </code>
+      ))}
+      <div style={{ marginTop: "6px" }}>
+        <button class="btn small" onClick={() => void navigator.clipboard.writeText(report()).then(() => store.notice(L("Rapporto dell'addon copiato.", "Addon report copied.")))}>
+          <Copy size={13} />
+          {L("Copia il rapporto", "Copy the report")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- strategy
+
+const DEFAULT_WEIGHTS = { score_margin: 0.2, score_daily_return: 0.2, score_liquidity: 0.2, score_confidence: 0.15, score_time: 0.1, score_stability: 0.05, score_room: 0.1 };
+type Weight = keyof typeof DEFAULT_WEIGHTS;
+
+function weightName(k: Weight): string {
+  switch (k) {
+    case "score_margin":
+      return L("Margine", "Margin");
+    case "score_daily_return":
+      return L("Resa al giorno", "Return a day");
+    case "score_liquidity":
+      return L("Liquidità", "Liquidity");
+    case "score_confidence":
+      return L("Affidabilità dei dati", "Data confidence");
+    case "score_time":
+      return L("Tempo di vendita", "Time to sell");
+    case "score_stability":
+      return L("Stabilità del prezzo", "Price stability");
+    default:
+      return L("Spazio nel mercato", "Room in the market");
+  }
+}
+
+function sellHelper(v: string): string {
+  switch (v) {
+    case "undercut_min":
+      return L("Appena sotto l'asta più bassa.", "Just below the lowest auction.");
+    case "market_value":
+      return L("Il valore di mercato dell'oggetto.", "The item's market value.");
+    default:
+      return L("Il minore tra sottoquota e valore di mercato.", "The lower of undercut and market value.");
+  }
+}
+
+function StrategyTab(p: { s: AppSettings }) {
+  const s = p.s;
+  const [advanced, setAdvanced] = useState(() => localStorage.getItem("settingsAdvanced") === "true");
+  const toggleAdvanced = (open: boolean) => {
+    localStorage.setItem("settingsAdvanced", String(open));
+    setAdvanced(open);
+  };
+  const weights = Object.keys(DEFAULT_WEIGHTS) as Weight[];
+  /** A weight's actual share: its value over the sum (the defaults when all are zero). */
+  const share = (k: Weight, v: number) => {
+    const values = weights.map((w) => (w === k ? v : s[w]));
+    const sum = values.reduce((a, b) => a + b, 0);
+    return sum > 0 ? v / sum : DEFAULT_WEIGHTS[k];
+  };
+  return (
+    <>
+      <SettingsGroup title={L("Vendita", "Selling")}>
+        <SettingRow label={L("Prezzo di vendita", "Sale price")} helper={sellHelper(s.sell_strategy)}>
+          <Select
+            value={s.sell_strategy}
+            width={220}
+            options={[
+              { value: "conservative", label: L("Prudente", "Conservative") },
+              { value: "undercut_min", label: L("Sottoquota il minimo", "Undercut the minimum") },
+              { value: "market_value", label: L("Valore di mercato", "Market value") },
+            ]}
+            onChange={(sell_strategy) => save({ sell_strategy })}
+          />
+        </SettingRow>
+        <SettingRow label={L("Durata delle aste", "Listing duration")} helper={L("Il deposito cresce con la durata.", "The deposit grows with the duration.")}>
+          <Segmented
+            value={s.listing_duration}
+            options={[
+              { value: "short", label: "2 h" },
+              { value: "medium", label: "8 h" },
+              { value: "long", label: "24 h" },
+            ]}
+            onChange={(listing_duration) => save({ listing_duration })}
+          />
+        </SettingRow>
+        <SettingRow label={L("Quota del volume", "Volume share")} helper={L("Il piano non vende più di questa quota al giorno.", "The plan never sells more than this share a day.")}>
+          <SliderField label={L("Quota del volume", "Volume share")} value={s.market_share} min={0.02} max={0.5} format={(v) => Fmt.ratio(v)} onCommit={(market_share) => save({ market_share })} />
+        </SettingRow>
+      </SettingsGroup>
+
+      <SettingsGroup title={L("Piano di produzione", "Production plan")}>
+        <SettingRow label={L("Riserva di oro", "Gold reserve")} helper={L("Oro che il piano non spende mai.", "Gold the plan never spends.")}>
+          <SliderField label={L("Riserva di oro", "Gold reserve")} value={s.planner_reserve} min={0} max={0.8} format={(v) => Fmt.ratio(v)} onCommit={(planner_reserve) => save({ planner_reserve })} />
+        </SettingRow>
+        <SettingRow label={L("Craft per ricetta", "Crafts per recipe")} helper={L("Limite per ricetta in un piano.", "Cap per recipe in one plan.")}>
+          <NumberField label={L("Craft per ricetta", "Crafts per recipe")} value={s.planner_max_crafts} min={1} max={500} step={1} unit="max" onCommit={(planner_max_crafts) => save({ planner_max_crafts })} />
+        </SettingRow>
+      </SettingsGroup>
+
+      <SettingsGroup title={L("Occasioni", "Bargains")}>
+        <SettingRow label={L("Sconto minimo", "Minimum discount")} helper={L("Sotto il prezzo normale, per contare come occasione.", "Below the usual price, to count as a bargain.")}>
+          <SliderField label={L("Sconto minimo", "Minimum discount")} value={s.flip_min_discount} min={0.05} max={0.6} format={(v) => Fmt.ratio(v)} onCommit={(flip_min_discount) => save({ flip_min_discount })} />
+        </SettingRow>
+      </SettingsGroup>
+
+      <section class="set-group">
+        <div class="card set-card">
+          <Disclosure title={L("Avanzate", "Advanced")} summary={L("Punteggio tra mercati, commissioni d'asta", "Cross-market score, auction fees")} open={advanced} onToggle={toggleAdvanced} />
+        </div>
+      </section>
+
+      {advanced && (
+        <div class="set-advanced">
+          <SettingsGroup
+            title={L("Punteggio tra mercati", "Cross-market score")}
+            help={L(
+              "Pesi relativi: il punteggio li riporta a 100 in tutto, quindi conta quanto pesa una voce rispetto alle altre. Il numero a destra è la quota effettiva di ogni voce.",
+              "Relative weights: the score scales them to 100 in all, so what counts is how much one weighs against the others. The number on the right is each one's actual share.",
+            )}
+            trailing={
+              <button class="btn link" onClick={() => save({ ...DEFAULT_WEIGHTS })}>
+                {L("Ripristina predefiniti", "Restore defaults")}
+              </button>
+            }
+          >
+            {weights.map((k) => (
+              <SettingRow key={k} label={weightName(k)}>
+                <SliderField label={weightName(k)} value={s[k]} min={0} max={1} format={(v) => Fmt.ratio(share(k, v))} onCommit={(v) => save({ [k]: v } as Partial<AppSettings>)} />
+              </SettingRow>
+            ))}
+          </SettingsGroup>
+          <SettingsGroup
+            title={L("Commissioni d'asta", "Auction fees")}
+            help={L(
+              "Valori dal client di Forever: 5% sulle case di fazione, 15% a Blackwater; deposito 5/20/60% del prezzo del mercante per 2/8/24 ore. Correggili se Blizzard li cambia.",
+              "Values from the Forever client: 5% on faction houses, 15% at Blackwater; deposit 5/20/60% of the vendor price for 2/8/24 hours. Correct them if Blizzard changes them.",
+            )}
+          >
+            <SettingRow label={L("Taglio fazione", "Faction cut")}>
+              <NumberField label={L("Taglio fazione", "Faction cut")} value={s.faction_cut_bps / 100} min={0} max={50} step={0.5} decimals={1} unit="%" onCommit={(v) => save({ faction_cut_bps: Math.round(v * 100) })} />
+            </SettingRow>
+            <SettingRow label={L("Taglio Blackwater", "Blackwater cut")}>
+              <NumberField label={L("Taglio Blackwater", "Blackwater cut")} value={s.neutral_cut_bps / 100} min={0} max={50} step={0.5} decimals={1} unit="%" onCommit={(v) => save({ neutral_cut_bps: Math.round(v * 100) })} />
+            </SettingRow>
+          </SettingsGroup>
         </div>
       )}
-    </div>
+    </>
+  );
+}
+
+// -------------------------------------------------------------------- data
+
+function sourceHelper(v: string): string {
+  switch (v) {
+    case "umbral":
+      return L("Nessuna chiave: prezzi orari e 90 giorni di storico.", "No key: hourly prices and 90 days of history.");
+    case "blizzard":
+      return L("Aste ufficiali della tua casa, ogni ora.", "Your house's official auctions, every hour.");
+    default:
+      return L("Umbral Market, più le vendite reali con Battle.net.", "Umbral Market, plus real sales with Battle.net.");
+  }
+}
+
+function DataTab(p: { app: AppState; s: AppSettings; open: (t: Tab) => void }) {
+  const { app, s } = p;
+  const stats = useLoad(() => engine.databaseStats(), [], { quiet: true });
+  const [tables, setTables] = useState(false);
+  const rows = (stats.data ?? []).reduce((n, t) => n + t.rows, 0);
+  const keysNeeded = s.source === "blizzard" && !app.has_credentials;
+  return (
+    <>
+      <SettingsGroup title={L("Prezzi", "Prices")}>
+        <SettingRow
+          label={L("Fonte dei prezzi", "Price source")}
+          help={L(
+            "Umbral Market non richiede chiavi: prezzi orari, volumi di vendita stimati (TradeSkillMaster), variazioni e 90 giorni di storico. Con le credenziali Battle.net l'app collega l'account e scansiona ogni ora anche le aste ufficiali della tua casa: confrontando una scansione con la precedente ricava le vendite reali, che dopo 6 ore si affiancano alle stime TSM e dopo 3 giorni le sostituiscono. Scegliendo Blizzard API anche i prezzi arrivano dalle aste ufficiali.",
+            "Umbral Market needs no key: hourly prices, estimated sales volumes (TradeSkillMaster), changes and 90 days of history. With Battle.net credentials the app links the account and also scans your house's official auctions every hour: comparing each scan with the previous one it derives real sales, which join the TSM estimates after 6 hours and replace them after 3 days. With Blizzard API the prices come from the official auctions too.",
+          )}
+          helper={sourceHelper(s.source)}
+        >
+          {keysNeeded && (
+            <>
+              <StatusChip tone="warn" text={L("Servono le chiavi", "Keys needed")} />
+              <button class="btn link" onClick={() => p.open("battlenet")}>
+                Battle.net
+              </button>
+            </>
+          )}
+          <Select
+            value={s.source}
+            width={220}
+            options={[
+              { value: "auto", label: L("Automatica", "Automatic") },
+              { value: "umbral", label: "Umbral Market" },
+              { value: "blizzard", label: "Blizzard API" },
+            ]}
+            onChange={(source) => save({ source }, { refresh: true })}
+          />
+        </SettingRow>
+        <SettingRow label={L("Aggiornamento automatico", "Automatic refresh")} helper={app.next_refresh_at && !app.demo ? L(`Prossimo ${Fmt.until(app.next_refresh_at)}.`, `Next ${Fmt.until(app.next_refresh_at)}.`) : undefined}>
+          <NumberField
+            label={L("Aggiornamento automatico", "Automatic refresh")}
+            value={s.refresh_interval_minutes}
+            min={15}
+            max={1440}
+            step={15}
+            unit="min"
+            onCommit={(refresh_interval_minutes) => save({ refresh_interval_minutes })}
+          />
+        </SettingRow>
+        <SettingRow
+          label={L("Storico conservato", "History kept")}
+          help={
+            s.history_days > 30
+              ? L(
+                  "Oltre 30 giorni: i dati di mercato derivano dall'API Blizzard, i cui termini ne limitano la conservazione a 30 giorni. Lascia 30 se distribuisci l'app.",
+                  "Beyond 30 days: market data derives from the Blizzard API, whose terms limit retention to 30 days. Keep 30 if you distribute the app.",
+                )
+              : undefined
+          }
+          helper={s.history_days > 30 ? L("Oltre 30 giorni: limite dei termini Blizzard.", "Over 30 days: Blizzard's terms limit.") : undefined}
+          helperTone="caution"
+        >
+          <NumberField label={L("Storico conservato", "History kept")} value={s.history_days} min={7} max={400} step={1} unit={L("giorni", "days")} onCommit={(history_days) => save({ history_days })} />
+        </SettingRow>
+      </SettingsGroup>
+
+      <SettingsGroup
+        title={L("Dati locali", "Local data")}
+        help={L(
+          "Tutto resta su questo PC. Nessuna telemetria. I dati ottenuti dall'API Blizzard vengono cancellati dopo 30 giorni, come richiesto dai termini di Blizzard.",
+          "Everything stays on this PC. No telemetry. Data obtained from the Blizzard API is deleted after 30 days, as Blizzard's terms require.",
+        )}
+      >
+        <SettingRow
+          label="Database"
+          below={
+            tables ? (
+              <div class="well set-tables">
+                {(stats.data ?? []).map((t) => (
+                  <div class="row" key={t.table}>
+                    <code class="grow">{t.table}</code>
+                    <span class="num muted">{Fmt.int(t.rows)}</span>
+                  </div>
+                ))}
+              </div>
+            ) : undefined
+          }
+        >
+          <span class="set-value">{stats.data ? L(`${Fmt.int(rows)} righe`, `${Fmt.int(rows)} rows`) : "…"}</span>
+          <Disclosure inline title={L("Tabelle", "Tables")} open={tables} onToggle={setTables} />
+        </SettingRow>
+        <SettingRow label={L("Cartella dei dati", "Data folder")}>
+          <button class="btn" onClick={() => void act(() => call("app.show_data_folder"))}>
+            <FolderOpen size={15} />
+            {L("Mostra in Esplora file", "Show in File Explorer")}
+          </button>
+        </SettingRow>
+        <SettingRow label={L("Manutenzione", "Maintenance")} helper={L("Toglie i dati oltre lo storico; fatta anche all'avvio.", "Removes data past the history; also done at launch.")}>
+          <button
+            class="btn"
+            onClick={() =>
+              void act(async () => {
+                const n = await call<number>("app.maintenance");
+                store.notice(L(`${Fmt.int(n)} righe tolte.`, `${Fmt.int(n)} rows removed.`));
+                stats.reload();
+              })
+            }
+          >
+            {L("Esegui ora", "Run now")}
+          </button>
+        </SettingRow>
+      </SettingsGroup>
+    </>
+  );
+}
+
+// --------------------------------------------------------------- battle.net
+
+function BattleNetTab(p: { app: AppState; linked: number | null }) {
+  const { app } = p;
+  const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const redirect = useLoad(() => engine.battlenetRedirectUri(), [], { quiet: true });
+  useEffect(() => {
+    void call<string | null>("app.credentials_id").then(setSavedId).catch(() => undefined);
+  }, [app.has_credentials]);
+
+  const keysHelp = L(
+    "Le credenziali sono tue e restano solo in Gestione credenziali di Windows: non vengono mai scritte nel database, nei log o inviate altrove che a oauth.battle.net. Nessuna password Battle.net è richiesta.",
+    "The credentials are yours and stay only in Windows Credential Manager: never written to the database or logs, never sent anywhere but oauth.battle.net. No Battle.net password is ever asked.",
+  );
+  const blocked = !app.has_credentials ? NEEDS_KEYS() : app.demo ? NOT_IN_DEMO() : null;
+  const linkedChip = p.linked !== null ? <StatusChip tone="ok" text={L(`Collegato · ${Fmt.age(p.linked)}`, `Linked · ${Fmt.age(p.linked)}`)} /> : <StatusChip tone="off" text={L("Non collegato", "Not linked")} />;
+
+  return (
+    <>
+      {app.has_credentials ? (
+        <SettingsGroup title={L("Chiavi API", "API keys")} help={keysHelp}>
+          <SettingRow label={L("Credenziali", "Credentials")} helper={savedId ? `Client ID ${savedId.slice(0, 6)}…` : undefined}>
+            <StatusChip tone="ok" text={L("Salvate", "Saved")} />
+            <button class="btn danger-text" onClick={() => setConfirm(true)}>
+              {L("Rimuovi…", "Remove…")}
+            </button>
+          </SettingRow>
+        </SettingsGroup>
+      ) : (
+        <SettingsGroup
+          title={L("Chiavi API", "API keys")}
+          help={keysHelp}
+          footer={
+            <>
+              <span class="caption grow">
+                <Lock size={13} />
+                {L("Solo in Gestione credenziali di Windows.", "Only in Windows Credential Manager.")}
+              </span>
+              <button
+                class="btn primary"
+                disabled={!clientId.trim() || !clientSecret.trim()}
+                onClick={() =>
+                  void act(async () => {
+                    await call("app.save_credentials", { client_id: clientId, client_secret: clientSecret });
+                    setClientId("");
+                    setClientSecret("");
+                    store.notice(L("Salvato.", "Saved."));
+                  })
+                }
+              >
+                {L("Salva in modo sicuro", "Save securely")}
+              </button>
+            </>
+          }
+        >
+          <SettingRow label="Client" helper={L("Crealo una volta su develop.battle.net.", "Create it once at develop.battle.net.")}>
+            <button class="btn" onClick={() => void act(() => call("app.open_url", { url: "https://develop.battle.net/access/clients" }))}>
+              <ExternalLink size={15} />
+              {L("Crea un client", "Create a client")}
+            </button>
+          </SettingRow>
+          <SettingRow label="Client ID">
+            <input type="text" class="set-field" placeholder="Client ID" autoComplete="off" spellcheck={false} value={clientId} onInput={(e) => setClientId((e.target as HTMLInputElement).value)} />
+          </SettingRow>
+          <SettingRow label="Client Secret">
+            <input type="password" class="set-field" placeholder="Client Secret" autoComplete="off" value={clientSecret} onInput={(e) => setClientSecret((e.target as HTMLInputElement).value)} />
+          </SettingRow>
+        </SettingsGroup>
+      )}
+
+      <SettingsGroup
+        title="Account"
+        help={[
+          L(
+            "Collega l'account per vedere subito tutti i tuoi personaggi, con livelli, professioni e ricette conosciute, anche quelli con cui non hai ancora giocato con l'addon. Oro, borse e aste arrivano dall'addon.",
+            "Link your account to see all your characters right away, with levels, professions and known recipes, including those you have not played with the addon yet. Gold, bags and auctions come from the addon.",
+          ),
+          L(
+            "Il login avviene sul sito di Blizzard: l'app non vede mai la tua password. Riceve un permesso di sola lettura del profilo WoW, usato una volta per l'elenco dei personaggi e poi scartato; i profili si aggiornano in seguito con le tue credenziali API, ogni sei ore. I dati del profilo scadono dopo 30 giorni senza aggiornamento, come richiedono i termini Blizzard.",
+            "You log in on Blizzard's site: the app never sees your password. It receives read-only access to your WoW profile, used once for the character list and then discarded; profiles then refresh with your API credentials every six hours. Profile data expires after 30 days without a refresh, as Blizzard's terms require.",
+          ),
+        ]}
+      >
+        <SettingRow
+          label={L("Account Battle.net", "Battle.net account")}
+          helper={app.linking_battlenet ? L("In attesa del login nel browser…", "Waiting for the login in the browser…") : (blocked ?? L("Tutti i personaggi, con livelli e ricette.", "All characters, with levels and recipes."))}
+        >
+          {app.linking_battlenet ? (
+            <>
+              <Spinner />
+              <button class="btn" onClick={() => void call("app.cancel_link")}>
+                {L("Annulla", "Cancel")}
+              </button>
+            </>
+          ) : (
+            <>
+              {linkedChip}
+              <button class={`btn ${!blocked && p.linked === null ? "primary" : ""}`} disabled={!!blocked} onClick={() => void act(() => call("app.link_battlenet"))}>
+                {p.linked === null ? L("Collega", "Link") : L("Ricollega", "Link again")}
+              </button>
+            </>
+          )}
+        </SettingRow>
+        <SettingRow label={L("Profili", "Profiles")} helper={blocked ?? L("Si aggiornano da soli ogni 6 ore.", "They refresh by themselves every 6 hours.")}>
+          <button class="btn" disabled={!!blocked} onClick={() => void act(() => call("app.sync_profiles"))}>
+            {L("Aggiorna ora", "Refresh now")}
+          </button>
+        </SettingRow>
+        <SettingRow label={L("URL di reindirizzamento", "Redirect URL")} helper={L("Da aggiungere una volta ai Redirect URLs del client.", "Add it once to the client's Redirect URLs.")}>
+          <span class="set-code">{redirect.data ?? "…"}</span>
+          <button class="btn icon" title={L("Copia", "Copy")} aria-label={L("Copia", "Copy")} onClick={() => redirect.data && void navigator.clipboard.writeText(redirect.data).then(() => store.notice(L("Copiato.", "Copied.")))}>
+            <Copy size={15} />
+          </button>
+        </SettingRow>
+      </SettingsGroup>
+
+      {confirm && (
+        <Confirm
+          title={L("Rimuovere le chiavi Battle.net?", "Remove the Battle.net keys?")}
+          body={L(
+            "Prezzi Blizzard, vendite reali e profili smettono di aggiornarsi. Puoi salvarle di nuovo quando vuoi.",
+            "Blizzard prices, real sales and profiles stop refreshing. You can save them again at any time.",
+          )}
+          confirm={L("Rimuovi", "Remove")}
+          onClose={() => setConfirm(false)}
+          onConfirm={() => void act(() => call("app.delete_credentials"))}
+        />
+      )}
+    </>
+  );
+}
+
+// ------------------------------------------------------------ notifications
+
+interface SavedChannel {
+  kind: string;
+  masked: string;
+}
+
+function NotificationsTab(p: { s: AppSettings }) {
+  const { app } = useStore();
+  const [discord, setDiscord] = useState("");
+  const [ntfy, setNtfy] = useState("");
+  const [saved, setSaved] = useState<SavedChannel[] | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const load = () => void call<SavedChannel[]>("app.saved_channels").then(setSaved).catch(() => undefined);
+  useEffect(load, [app?.revision]);
+
+  const list = saved ?? [];
+  const of = (kind: string) => list.filter((c) => c.kind === kind).map((c) => c.masked);
+  const savedLine = (kind: string) => (of(kind).length ? L("Salvato: ", "Saved: ") + of(kind).join(", ") : null);
+  const ntfyLink = (
+    <a onClick={() => void act(() => call("app.open_url", { url: "https://ntfy.sh" }))}>
+      {L("Cos'è ntfy", "What is ntfy")} <ExternalLink size={11} />
+    </a>
+  );
+  const count = list.length;
+
+  return (
+    <>
+      <SettingsGroup title={L("Su questo computer", "On this computer")}>
+        <SettingRow label={L("Notifiche di sistema", "System notifications")} helper={L("Occasioni e soglie dei tuoi oggetti.", "Bargains and your item thresholds.")}>
+          <Toggle checked={p.s.notifications} onChange={(notifications) => save({ notifications })} />
+        </SettingRow>
+      </SettingsGroup>
+
+      <SettingsGroup
+        title={L("Telefono e Discord", "Phone and Discord")}
+        help={[
+          L(
+            "Le aste superate, i cooldown pronti, le occasioni e le soglie dei tuoi oggetti arrivano anche sul telefono o su Discord, una volta sola per avviso. L'app li invia direttamente, senza server intermedi.",
+            "Undercut auctions, ready cooldowns, bargains and your item thresholds also reach your phone or Discord, once per alert. The app sends them directly, with no server in between.",
+          ),
+          L(
+            "Gli indirizzi restano in Gestione credenziali di Windows: chi conosce un webhook può scriverci. Per ntfy scegli un argomento lungo e difficile da indovinare, poi iscriviti dall'app ntfy sul telefono.",
+            "The addresses stay in Windows Credential Manager: whoever knows a webhook can post to it. For ntfy pick a long, hard-to-guess topic, then subscribe from the ntfy app on your phone.",
+          ),
+        ]}
+        footer={
+          <>
+            {count > 0 && (
+              <button class="btn danger-text" onClick={() => setConfirm(true)}>
+                {L("Rimuovi i canali…", "Remove channels…")}
+              </button>
+            )}
+            <span class="caption grow" style={{ justifyContent: "flex-end" }}>
+              {L("Un campo vuoto tiene l'indirizzo salvato.", "An empty field keeps the saved address.")}
+            </span>
+            <button
+              class="btn primary"
+              disabled={!discord.trim() && !ntfy.trim()}
+              onClick={() =>
+                void act(async () => {
+                  const next = await call<SavedChannel[]>("app.update_channels", { discord: discord.trim() || null, ntfy: ntfy.trim() || null });
+                  setSaved(next);
+                  setDiscord("");
+                  setNtfy("");
+                  store.notice(L("Salvato.", "Saved."));
+                })
+              }
+            >
+              {L("Salva in modo sicuro", "Save securely")}
+            </button>
+          </>
+        }
+      >
+        <SettingRow label={L("Canali salvati", "Saved channels")}>
+          {count > 0 ? <StatusChip tone="ok" text={count === 1 ? L("1 canale", "1 channel") : L(`${count} canali`, `${count} channels`)} /> : <StatusChip tone="off" text={L("Nessuno", "None")} />}
+        </SettingRow>
+        <SettingRow label="Discord webhook" helper={savedLine("discord") ?? undefined}>
+          <input type="password" class="set-field wide" placeholder="https://discord.com/api/webhooks/…" autoComplete="off" value={discord} onInput={(e) => setDiscord((e.target as HTMLInputElement).value)} />
+          <button class="btn" disabled={!discord.trim().startsWith("https://")} onClick={() => void act(() => call("app.test_channel", { url: discord }))}>
+            {L("Prova", "Test")}
+          </button>
+        </SettingRow>
+        <SettingRow
+          label="ntfy"
+          helper={
+            <>
+              {savedLine("ntfy") ?? L("Un argomento lungo e segreto.", "A long, secret topic.")} {ntfyLink}
+            </>
+          }
+          helperTitle={savedLine("ntfy") ?? L("Un argomento lungo e segreto.", "A long, secret topic.")}
+        >
+          <input type="password" class="set-field wide" placeholder={"https://ntfy.sh/" + L("argomento-segreto", "secret-topic")} autoComplete="off" value={ntfy} onInput={(e) => setNtfy((e.target as HTMLInputElement).value)} />
+          <button class="btn" disabled={!ntfy.trim().startsWith("https://")} onClick={() => void act(() => call("app.test_channel", { url: ntfy }))}>
+            {L("Prova", "Test")}
+          </button>
+        </SettingRow>
+      </SettingsGroup>
+
+      {confirm && (
+        <Confirm
+          title={L("Rimuovere i canali di notifica?", "Remove the notification channels?")}
+          body={L("Discord e ntfy non riceveranno più avvisi.", "Discord and ntfy will no longer receive alerts.")}
+          confirm={L("Rimuovi", "Remove")}
+          onClose={() => setConfirm(false)}
+          onConfirm={() =>
+            void act(async () => {
+              await call("app.save_channels", { urls: [] });
+              setSaved([]);
+            })
+          }
+        />
+      )}
+    </>
+  );
+}
+
+// ------------------------------------------------------------------- about
+
+function AboutTab(p: { app: AppState }) {
+  const { app } = p;
+  return (
+    <>
+      <SettingsGroup title={L("Versione", "Version")}>
+        <SettingRow label="Azeroth Capital">
+          <span class="set-value selectable">
+            {app.app_version} (build {app.build}){app.commit ? ` · ${app.commit}` : ""}
+          </span>
+        </SettingRow>
+        <UpdateRow />
+      </SettingsGroup>
+
+      <SettingsGroup title="Privacy">
+        <SettingRow
+          label={L("Dati solo su questo PC", "Data only on this PC")}
+          help={L(
+            "Tutto resta su questo PC. Nessuna telemetria. I dati ottenuti dall'API Blizzard vengono cancellati dopo 30 giorni, come richiesto dai termini di Blizzard.",
+            "Everything stays on this PC. No telemetry. Data obtained from the Blizzard API is deleted after 30 days, as Blizzard's terms require.",
+          )}
+        >
+          <StatusChip tone="ok" text={L("Nessuna telemetria", "No telemetry")} />
+        </SettingRow>
+      </SettingsGroup>
+
+      <SettingsGroup title={L("Note legali e fonti", "Legal and sources")}>
+        <SettingRow
+          label={
+            <a onClick={() => void act(() => call("app.open_url", { url: "https://umbralmarket.com/forever" }))}>
+              Data by Umbral Market <ExternalLink size={12} />
+            </a>
+          }
+          helper={L("Volumi di vendita stimati: TradeSkillMaster (tramite Umbral Market).", "Estimated sales volumes: TradeSkillMaster (through Umbral Market).")}
+        />
+        <SettingRow
+          label={L("Nessuna automazione", "No automation")}
+          helper={L("Ogni acquisto, vendita o annullamento dell'addon parte da un tuo clic.", "Every purchase, post or cancellation by the addon starts from your click.")}
+          helperTitle={L(
+            "Nessuna automazione: l'addon prepara acquisti, vendite e annullamenti, ma ognuno parte solo da un tuo clic, un'azione per clic.",
+            "No automation: the addon prepares purchases, posts and cancellations, but each one starts only from your click, one action per click.",
+          )}
+        />
+        <div class="set-row-wrap">
+          <div class="set-row stack">
+            <div class="set-label">Blizzard</div>
+            <div class="set-legal">
+              {L(
+                "Azeroth Capital è un progetto indipendente, non affiliato né approvato da Blizzard Entertainment. World of Warcraft è un marchio di Blizzard Entertainment, Inc.",
+                "Azeroth Capital is an independent project, not affiliated with or endorsed by Blizzard Entertainment. World of Warcraft is a trademark of Blizzard Entertainment, Inc.",
+              )}
+            </div>
+          </div>
+        </div>
+        <SettingRow label={L("Licenze", "Licences")} helper={L("Carattere Cinzel: SIL Open Font License. Icone: Lucide (ISC).", "Cinzel typeface: SIL Open Font License. Icons: Lucide (ISC).")} />
+      </SettingsGroup>
+    </>
+  );
+}
+
+/** The in-app update: the latest release against this app. */
+function UpdateRow() {
+  const { app } = useStore();
+  const [info, setInfo] = useState<UpdateInfo | null>(app?.update ?? null);
+  const [checking, setChecking] = useState(false);
+  const check = () => {
+    setChecking(true);
+    void call<UpdateInfo>("app.check_update")
+      .then(setInfo)
+      .catch((e: Error) => store.fail(e.message))
+      .finally(() => setChecking(false));
+  };
+  const installable = app?.platform === "windows";
+  let control;
+  if (checking) {
+    control = (
+      <button class="btn" disabled>
+        <Spinner />
+        {L("Cerca aggiornamenti", "Check for updates")}
+      </button>
+    );
+  } else if (!info) {
+    control = (
+      <button class="btn" onClick={check}>
+        {L("Cerca aggiornamenti", "Check for updates")}
+      </button>
+    );
+  } else if (!info.newer) {
+    control = (
+      <>
+        <StatusChip tone="ok" text={L("Ultima versione", "Latest version")} />
+        <button class="btn link" onClick={check}>
+          {L("Ricontrolla", "Check again")}
+        </button>
+      </>
+    );
+  } else {
+    control = (
+      <>
+        <StatusChip tone="gold" text={L(`Disponibile la ${info.latest}`, `Version ${info.latest} available`)} />
+        <a onClick={() => void act(() => call("app.open_url", { url: info.page }))}>{L("Novità", "What's new")}</a>
+        {installable && (
+          <button class="btn primary" disabled={app?.updating} onClick={() => void act(() => call("app.install_update"))}>
+            {app?.updating ? <Spinner /> : null}
+            {L("Aggiorna ora", "Update now")}
+          </button>
+        )}
+      </>
+    );
+  }
+  return (
+    <SettingRow
+      label={L("Aggiornamenti", "Updates")}
+      help={L(
+        "L'app controlla da sola una volta al giorno. «Aggiorna ora» scarica il programma d'installazione dell'ultima versione da GitHub, ne verifica l'impronta con l'elenco della versione, chiude l'app e avvia l'installazione. I tuoi dati restano.",
+        "The app checks by itself once a day. “Update now” downloads the latest version's installer from GitHub, checks its fingerprint against the release's list, closes the app and starts the installation. Your data stays.",
+      )}
+      helper={L("Controllo automatico ogni giorno.", "Checked automatically every day.")}
+    >
+      {control}
+    </SettingRow>
   );
 }

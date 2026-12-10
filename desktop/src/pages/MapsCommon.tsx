@@ -178,8 +178,11 @@ export function NodeBadge(p: { kind: string; number: number; size?: number; high
 
 // ----------------------------------------------------------------- banner
 
-/** An invitation above a map: how to see the game's own maps, or why one is missing. */
-export function MapBanner(p: { icon: LucideIcon; tint?: string; title: string; text: ComponentChildren; action?: { title: string; run: () => void } }) {
+/**
+ * An invitation above a map: how to see the game's own maps, or why one is
+ * missing. Its buttons are plain: the page's one primary is its own action.
+ */
+export function MapBanner(p: { icon: LucideIcon; tint?: string; title: string; text: ComponentChildren; actions?: { title: string; run: () => void }[] }) {
   const Icon = p.icon;
   return (
     <div class="map-banner">
@@ -188,11 +191,11 @@ export function MapBanner(p: { icon: LucideIcon; tint?: string; title: string; t
         <div class="map-banner-title">{p.title}</div>
         <div class="map-banner-text">{p.text}</div>
       </div>
-      {p.action && (
-        <button class="btn primary maps-big" onClick={p.action.run}>
-          {p.action.title}
+      {p.actions?.map((a) => (
+        <button key={a.title} class="btn maps-big" onClick={a.run}>
+          {a.title}
         </button>
-      )}
+      ))}
     </div>
   );
 }
