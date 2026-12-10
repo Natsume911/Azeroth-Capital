@@ -4,7 +4,8 @@
 //! snapshot, and on demand (`capital calibrate`).
 //!
 //! Each table is measured before it is used: the price bands out of
-//! sample (the first half of the days against the second), the profit
+//! sample (the first half of the days against the second; two weeks ahead
+//! on a longer history, [`TWO_WEEK_DAYS`], with its own halves), the profit
 //! bands day by day on the plan's own picks. A table that fails its test
 //! on the house is kept, with its figures, but gives no range: the pages
 //! say "first estimate" and show no band. The persistence of the margins
@@ -12,8 +13,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use capital_core::backtest::decisions::{craft_picks, price_errors};
-use capital_core::calibration::{CalRow, MarginPersistence, PickBands, PriceBands};
+use capital_core::backtest::decisions::{craft_picks, price_errors, price_errors_at};
+use capital_core::calibration::{two_weeks_min_days, CalRow, MarginPersistence, PickBands, PriceBands, TWO_WEEK_HORIZON};
 use capital_core::market::MarketKey;
 use capital_core::{Timestamp, DAY};
 
@@ -21,6 +22,16 @@ use crate::{Engine, Result};
 
 /// Days of a house's history the tables are measured on.
 pub const CALIBRATION_DAYS: i64 = 30;
+/// Days of history the band two weeks ahead is measured on (as much as
+/// the history kept holds): its split needs [`TWO_WEEK_MIN_DAYS`].
+pub const TWO_WEEK_DAYS: i64 = 90;
+/// Days of prices before the first decision day of the errors (a week for
+/// the usual price, less the day itself).
+const WARMUP: usize = 6;
+/// Days of daily prices the band two weeks ahead needs before it can be
+/// measured at all (48): the 30 days kept by default have no decision day
+/// whose two weeks end before the second half of the split starts.
+pub const TWO_WEEK_MIN_DAYS: usize = two_weeks_min_days(WARMUP);
 /// Days of history a house needs before it is measured: a week for the
 /// usual price, another for the errors.
 pub const MIN_DAYS: usize = 14;
@@ -62,10 +73,12 @@ impl Bands {
 pub struct CalibrationReport {
     pub market: String,
     pub at: Timestamp,
-    /// Days of history measured on, and the first and last.
+    /// Days of history measured on, and the first and last; the days the
+    /// band two weeks ahead was measured on.
     pub days: usize,
     pub first_day: Option<Timestamp>,
     pub last_day: Option<Timestamp>,
+    pub two_weeks_days: usize,
     pub price: PriceBands,
     /// The profit bands in each reading (`market`, `asked`), and which one
     /// ships (none when neither passed).
@@ -88,13 +101,16 @@ fn as_rows(rows: Vec<(String, f64, i64)>) -> Vec<CalRow> {
 }
 
 impl Engine {
-    /// Measures the tables of a house on its last 30 days of history and
-    /// keeps them. Too little history: nothing is kept, the report says so
-    /// (its `days`).
+    /// Measures the tables of a house on its last 30 days of history (two
+    /// weeks ahead: 90) and keeps them. Too little history: nothing is
+    /// kept, the report says so (its `days`).
     pub fn calibrate(&self, market: &MarketKey, now: Timestamp) -> Result<CalibrationReport> {
         let since = now - CALIBRATION_DAYS * DAY;
         let db = self.db();
         let house = crate::backtest::daily_house(&db, market, since, now + 1)?;
+        // Two weeks ahead on the longer history, when there is one.
+        let longer = db.history_span(market)?.is_some_and(|(first, _, _)| first < since);
+        let long_house = if longer { Some(crate::backtest::daily_house(&db, market, now - TWO_WEEK_DAYS * DAY, now + 1)?) } else { None };
         let items = db.items()?;
         let recipes = crate::analysis::merged_recipes(&db)?;
         drop(db);
@@ -109,9 +125,14 @@ impl Engine {
         if house.days.len() < MIN_DAYS {
             return Ok(report);
         }
-        let errors = price_errors(&house, 6);
+        let mut errors = price_errors(&house, WARMUP);
+        // Their decision days are the longer history's own: the split
+        // keeps them apart.
+        let long = long_house.as_ref().unwrap_or(&house);
+        report.two_weeks_days = long.days.len();
+        errors.extend(price_errors_at(long, WARMUP, &[TWO_WEEK_HORIZON]));
         report.price = PriceBands::test_split(&errors);
-        let (picks, pairs) = craft_picks(&house, &items, &recipes, &BUDGETS, 6);
+        let (picks, pairs) = craft_picks(&house, &items, &recipes, &BUDGETS, WARMUP);
         report.picks_market = PickBands::measure(&picks, false);
         report.picks_asked = PickBands::measure(&picks, true);
         report.persistence = MarginPersistence::fit(&pairs);

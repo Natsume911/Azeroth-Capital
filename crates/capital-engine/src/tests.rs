@@ -1997,8 +1997,12 @@ fn the_demo_shows_its_ranges_from_invented_tables_that_pass() {
         assert!(b.price_ok().is_some() && b.picks_ok().is_some() && b.persistence_ok().is_some(), "{h:?}: {b:?}");
         let p = b.price.unwrap();
         assert!(p.test.iter().all(|t| (0.77..=0.83).contains(&t.coverage)), "{:?}", p.test);
-        // A week ahead too, on its own flag.
+        // A week ahead too, on its own flag; two weeks ahead the same.
         assert!(p.week_ships && p.week_state() == "passed" && p.week_test().is_some_and(|t| t.cases >= 1_000), "{h:?}: {:?}", p.week_test());
+        assert!(p.two_weeks_ships && p.two_weeks_state() == "passed" && p.two_weeks_test().is_some_and(|t| t.cases >= 1_000), "{h:?}: {:?}", p.two_weeks_test());
+        let (q7, _) = p.week_band(2, 3).unwrap();
+        let (q14, _) = p.two_weeks_band(2, 3).unwrap();
+        assert!(q14.p90 - q14.p10 > q7.p90 - q7.p10, "wider two weeks ahead: {q7:?} {q14:?}");
         let picks = b.picks.unwrap();
         assert!(picks.test.tested >= 200 && (0.75..=0.85).contains(&picks.test.coverage()) && picks.test.plan_days > 0, "{:?}", picks.test);
     }
@@ -2369,7 +2373,7 @@ fn the_stock_for_the_reset_plans_the_raid_week() {
     assert_eq!(s.days.len(), 7);
     assert_eq!((s.days[0].starts_at, s.days[0].weekday.as_str(), s.days[6].weekday.as_str()), (s.reset_at, "Wednesday", "Tuesday"));
     assert_eq!((s.when.as_str(), s.when_short.as_str()), ("Wednesday 9 December, 04:00 UTC", "Wed 9 Dec, 04:00 UTC"));
-    assert_eq!(s.not_added, "Not added to today's number: it is the stock for the reset's week.");
+    assert_eq!(s.not_added, "Not added to today's number: it is the stock for the reset's week, with the gold today's plan leaves free.");
     // The demo's consumables, not its transmute (a trade good no raid
     // watches) nor its materials.
     let ids: Vec<u32> = s.lines.iter().map(|l| l.item_id).collect();
@@ -2377,6 +2381,15 @@ fn the_stock_for_the_reset_plans_the_raid_week() {
     assert!(ids.iter().all(|id| [900_004, 900_005].contains(id)), "{ids:?}");
     let settings = e.settings().unwrap();
     let today = e.today(&m, None, NOW).unwrap();
+    // The gold today's plan leaves free: the character's less the reserve
+    // (today's own cash), less what today's other lines spend: its
+    // bargains, its trades (one of them of a product of the stock: not a
+    // craft of it), not its crafts of the stock's products.
+    let other: i64 = today.lines.iter().filter(|t| !(t.kind == "craft" && ids.contains(&t.item_id))).map(|t| t.gold.max(0)).sum();
+    assert!(other > 0 && today.lines.iter().any(|t| t.kind == "carry" && ids.contains(&t.item_id)), "{:?}", today.lines);
+    assert_eq!((s.today_gold, s.cash), (other, today.cash - other));
+    assert!(s.gold <= s.cash, "{} of {}", s.gold, s.cash);
+    let to_reset = (s.reset_at - NOW) as f64 / 86_400.0;
     for l in &s.lines {
         // The planner's rule over seven days of the user's share.
         assert_eq!(l.target, (l.sold_per_day * settings.market_share * 7.0).round() as u64, "{}", l.name);
@@ -2396,7 +2409,12 @@ fn the_stock_for_the_reset_plans_the_raid_week() {
         // No day without the rhythm's gate: three weeks of demo history are
         // too few.
         assert!(l.best_day.is_none() && l.day_text.is_none() && !l.post_text.contains("first on"), "{l:?}");
-        // A range at the week's horizon from the demo's tables, and what
+        // It sells on average the days to the reset, the middle of its lots
+        // and half a day on: the band of seven days up to a week, else of
+        // fourteen.
+        assert!((l.sale_days - (to_reset + (l.lots - 1) as f64 / 2.0 + 0.5)).abs() < 1e-9, "{l:?}");
+        assert_eq!(l.band_days, if l.sale_days <= 7.0 { 7 } else { 14 }, "{l:?}");
+        // A range at that horizon from the demo's tables, and what
         // falling back to before the raids' run-up would cost.
         assert!(l.outcome.p50.is_some() && l.outcome.evidence == capital_core::outcome::Evidence::Market, "{:?}", l.outcome);
         let (b, x) = (l.base_price.unwrap(), l.expected_price.unwrap());
@@ -2416,16 +2434,20 @@ fn the_stock_for_the_reset_plans_the_raid_week() {
     assert!(s.outcome.p10.unwrap() <= s.outcome.p50.unwrap() && s.outcome.p50.unwrap() <= s.outcome.p90.unwrap());
     assert!(s.headline.starts_with("For the reset on Wednesday 9 December (04:00 UTC): about "), "{}", s.headline);
     assert!(s.amount.starts_with("About ") && s.headline.ends_with(&s.amount[6..]), "{} / {}", s.amount, s.headline);
-    // The range is the week's: the demo's (invented) table a week ahead
-    // passed its own test.
-    assert_eq!(s.week_band, "passed");
-    assert!(s.evidence_text.starts_with("first estimate (market prices a week ahead, "), "{}", s.evidence_text);
+    // The ranges are a week and two weeks ahead: the demo's (invented)
+    // tables passed their own tests. Four and a half days from the reset,
+    // the elixir's three lots sell within a week, the draught's seven
+    // after it.
+    let band_of = |id: u32| s.lines.iter().find(|l| l.item_id == id).map(|l| (l.lots, l.band_days));
+    assert_eq!((band_of(900_004), band_of(900_005)), (Some((3, 7)), Some((7, 14))));
+    assert_eq!((s.week_band.as_str(), s.band_days), ("passed", 14));
+    assert!(s.evidence_text.starts_with("first estimate (market prices one and two weeks ahead, "), "{}", s.evidence_text);
     assert_eq!(s.risk, Some(s.lines.iter().filter_map(|l| l.risk).sum()));
     assert_eq!(s.base_at, Some(1_796_857_200 - 14 * 86_400), "the run-up of the raid opening");
-    // The rhythm: measured, too few weeks, on weeks before the raids.
+    // The rhythm: the raids have not opened yet, so no week is tested.
     assert_eq!((s.rhythm.state.as_str(), s.rhythm.cases, s.rhythm.tested_weeks), ("few", 0, 0), "{:?}", s.rhythm);
     assert!(s.rhythm.weeks_used >= 1 && s.rhythm.after_raid == 0);
-    assert!(s.rhythm.text.starts_with("Weekly rhythm: not measurable yet (0 cases over 0 weeks tested; it needs 30 over 2). The lots carry no day. Measured on weeks before the raids opened."), "{}", s.rhythm.text);
+    assert_eq!(s.rhythm.text, "Weekly rhythm: not measurable yet (tested only on weeks after the raids opened: it needs 2, so far 0). The lots carry no day.");
     assert_eq!(e.db().calibration(&format!("weekly:{}:state", m.id())).unwrap().map(|c| c.1), Some(0.0), "kept with the other gates");
     // Measured at most once a day.
     assert_eq!(e.reset_stock(&m, NOW + 3_600).unwrap().rhythm.measured_at, Some(NOW));
@@ -2436,7 +2458,9 @@ fn the_stock_for_the_reset_plans_the_raid_week() {
     e.save_settings(&it).unwrap();
     let s = e.reset_stock(&m, NOW).unwrap();
     assert!(s.headline.starts_with("Per il reset di mercoledì 9 dicembre (04:00 UTC): circa "), "{}", s.headline);
-    assert_eq!(s.not_added, "Non si somma al numero di oggi: è la scorta per la settimana del reset.");
+    assert_eq!(s.not_added, "Non si somma al numero di oggi: è la scorta per la settimana del reset, con l'oro che il piano di oggi lascia libero.");
+    assert_eq!(s.rhythm.text, "Ritmo della settimana: non ancora misurabile (si prova solo sulle settimane dopo l'apertura dei raid: ne servono 2, finora 0). I lotti non hanno un giorno.");
+    assert!(s.evidence_text.starts_with("stima iniziale (prezzi del mercato a una e a due settimane, "), "{}", s.evidence_text);
     for l in &s.lines {
         let under = capital_core::outcome::whole_gold(l.risk.unwrap()) == 0;
         let tail = if under { "renderebbe quasi lo stesso (meno di 1 g in meno).".to_string() } else { format!("renderebbe circa {} g in meno.", capital_core::outcome::whole_gold(l.risk.unwrap())) };
@@ -2451,18 +2475,17 @@ fn the_stock_for_the_reset_plans_the_raid_week() {
     assert!(e.reset_stock(&horde, NOW).is_ok());
 }
 
-#[test]
-fn a_rhythm_that_passed_its_gate_names_the_day() {
+/// A weekly rhythm measured an hour before `NOW` that passed its gate:
+/// the group's day 2 (Friday after a Wednesday reset) about 10 % over its
+/// week.
+fn store_passing_rhythm(e: &Engine, m: &MarketKey) {
     use capital_core::weekly::{Profile, RhythmGate, RhythmState};
-    let (e, m) = demo();
-    // A gate measured an hour ago that passed: the group's day 2 (Friday
-    // after a Wednesday reset) about 10 % over its week.
     let g = RhythmGate {
         state: RhythmState::On,
         cases: 160,
         tested_weeks: 4,
         weeks_used: 6,
-        after_raid: 0,
+        after_raid: 4,
         items: 40,
         mean_gain: Some(0.05),
         low: Some(0.02),
@@ -2471,15 +2494,79 @@ fn a_rhythm_that_passed_its_gate_names_the_day() {
     let prefix = format!("weekly:{}:", m.id());
     let rows: Vec<(String, f64, i64)> = g.to_rows(&prefix).into_iter().map(|r| (r.key, r.value, r.cases)).collect();
     e.db().put_calibrations(&rows, NOW - 3_600, None).unwrap();
+}
+
+#[test]
+fn a_rhythm_that_passed_its_gate_names_the_day() {
+    let (e, m) = demo();
+    store_passing_rhythm(&e, &m);
     let s = e.reset_stock(&m, NOW).unwrap();
     assert_eq!(s.rhythm.state, "on");
-    assert!(s.rhythm.text.starts_with("Weekly rhythm: the day picked gains +5.1 % on average (lower bound +2.0 %, over 160 cases in 4 weeks). Measured on weeks before the raids opened."), "{}", s.rhythm.text);
+    assert_eq!(s.rhythm.text, "Weekly rhythm: the day picked gains +5.1 % on average (lower bound +2.0 %, over 160 cases in 4 weeks).");
     for l in &s.lines {
-        assert_eq!((l.best_day, l.best_weekday.as_deref()), (Some(2), Some("Friday")), "{l:?}");
+        assert_eq!((l.best_day, l.best_weekday.as_deref(), l.day_sales_share), (Some(2), Some("Friday"), None), "{l:?}");
+        // The demo has no scans of its own: the sales by day are not
+        // measured, and the day says so.
         let d = l.day_text.as_deref().unwrap();
-        assert!(d.starts_with("Usually Friday costs about ") && d.ends_with(" % more than the week's average (measured over 6 weeks, before the raids opened)."), "{d}");
+        assert!(d.starts_with("Usually Friday costs about ") && d.ends_with(" % more than the week's average (measured over 6 weeks) (sales by day not measured)."), "{d}");
         assert!(l.post_text.ends_with(", the first on Friday.") || l.post_text.ends_with(", on Friday."), "{}", l.post_text);
         assert!(l.why.contains(d));
+    }
+    let mut it = e.settings().unwrap();
+    it.language = "it".into();
+    e.save_settings(&it).unwrap();
+    for l in &e.reset_stock(&m, NOW).unwrap().lines {
+        let d = l.day_text.as_deref().unwrap();
+        assert!(d.starts_with("Di solito il venerdì costa circa ") && d.ends_with(" più della media della settimana (misurato su 6 settimane) (vendite per giorno non misurate)."), "{d}");
+    }
+}
+
+/// Two complete raid weeks before `NOW` scanned hourly, the elixir
+/// selling a unit an hour, and `friday` an hour on day 2 (the Friday after
+/// a Wednesday reset): the house's own sales by day.
+fn scan_two_weeks(e: &Engine, m: &MarketKey, friday: u64) {
+    use capital_core::velocity::SalesEstimate;
+    let reset = e.reset_stock(m, NOW).unwrap().reset_at;
+    let start = reset - 3 * 7 * 86_400;
+    let mut db = e.db();
+    for h in 0..14 * 24 {
+        let units = if (h / 24) % 7 == 2 { friday } else { 1 };
+        db.record_sales(m, start + (h + 1) * 3_600, 3_600, &[SalesEstimate { item_id: 900_004, units, value: units as i64 * 1_000 }]).unwrap();
+    }
+}
+
+#[test]
+fn a_day_is_named_only_when_it_sells_at_least_as_much_as_the_average_day() {
+    // Friday sells three times the other days: a third of the week, over
+    // the average day's seventh. The draught has no sales of its own: its
+    // group's (the elixir's) stand for it.
+    let (e, m) = demo();
+    store_passing_rhythm(&e, &m);
+    scan_two_weeks(&e, &m, 3);
+    let s = e.reset_stock(&m, NOW).unwrap();
+    assert_eq!(s.lines.len(), 2);
+    for l in &s.lines {
+        assert_eq!(l.best_day, Some(2), "{l:?}");
+        assert!((l.day_sales_share.unwrap() - 72.0 / 216.0).abs() < 1e-9, "{l:?}");
+        let d = l.day_text.as_deref().unwrap();
+        assert!(d.starts_with("Usually Friday costs about ") && d.ends_with(" % more than the week's average and sells at least as much as the average day (measured over 6 weeks)."), "{d}");
+        // The lots stay sized on the average day's share.
+        assert!((l.absorb_per_day - l.sold_per_day * e.settings().unwrap().market_share).abs() < 1e-9);
+    }
+    let mut it = e.settings().unwrap();
+    it.language = "it".into();
+    e.save_settings(&it).unwrap();
+    let d = e.reset_stock(&m, NOW).unwrap().lines[0].day_text.clone().unwrap();
+    assert!(d.ends_with(" più della media della settimana e si vende almeno quanto la media (misurato su 6 settimane)."), "{d}");
+
+    // Friday dear because few buy: it sells nothing on that day. No day.
+    let (e, m) = demo();
+    store_passing_rhythm(&e, &m);
+    scan_two_weeks(&e, &m, 0);
+    let s = e.reset_stock(&m, NOW).unwrap();
+    for l in &s.lines {
+        assert_eq!((l.best_day, l.day_text.as_deref(), l.day_sales_share), (None, None, Some(0.0)), "{l:?}");
+        assert!(!l.post_text.contains("Friday") && !l.why.contains("Usually"), "{}", l.why);
     }
 }
 
@@ -2540,30 +2627,72 @@ fn the_stock_for_the_reset_says_what_the_raids_did_since_they_opened() {
 #[test]
 fn the_stock_for_the_reset_has_no_range_without_a_weeks_band_that_passed() {
     let (e, m) = demo();
-    // Tables that pass at one and three days, with nothing a week ahead:
-    // the lines keep their mean, the head line says "no range" and why.
+    // Tables that pass at one and three days, with nothing a week or two
+    // ahead: the lines keep their mean, the head line says "no range" and
+    // why (the longest band needed that did not pass: two weeks). With the
+    // 30 days of prices kept by default, two weeks ahead never can be
+    // measured: it says so, and where to keep more.
     store_passing_tables(&e, &m);
     let s = e.reset_stock(&m, NOW).unwrap();
     assert!(!s.lines.is_empty());
-    assert_eq!(s.week_band, "not_measured");
+    assert_eq!((s.week_band.as_str(), s.band_days), ("not_measured", 14));
     assert!(s.lines.iter().all(|l| l.outcome.p50.is_none() && l.outcome.evidence == capital_core::outcome::Evidence::FirstEstimate), "{:?}", s.lines[0].outcome);
     assert!(s.headline.ends_with("g (no range)"), "{}", s.headline);
-    assert_eq!(s.evidence_text, "no range: the one-week range is not measured yet");
-    // Today's plan still has its range: the one-week band asks nothing of it.
+    assert_eq!(e.settings().unwrap().history_days, 30);
+    assert_eq!(s.evidence_text, "no range: the two-week range needs about 48 days of prices and the app keeps 30 (Settings › Data)");
+    // Keeping 48 days or more, it is only not measured yet; Blizzard's own
+    // prices are kept 30 days whatever the setting says.
+    let mut more = e.settings().unwrap();
+    more.history_days = 90;
+    e.save_settings(&more).unwrap();
+    assert_eq!(e.reset_stock(&m, NOW).unwrap().evidence_text, "no range: the two-week range is not measured yet");
+    more.source = crate::SourcePreference::Blizzard;
+    e.save_settings(&more).unwrap();
+    assert_eq!(e.reset_stock(&m, NOW).unwrap().evidence_text, "no range: the two-week range needs about 48 days of prices and the app keeps 30 (Settings › Data)");
+    // Today's plan still has its range: the bands ahead ask nothing of it.
     assert!(e.today(&m, None, NOW).unwrap().outcome.p50.is_some());
-    // A week's band measured on enough cases that failed its test.
+
+    // The demo's tables, with the band two weeks ahead measured on enough
+    // cases and failing its test: the draught (seven lots, sold after the
+    // week) has no range, the elixir keeps its week's; the plan has none.
+    let (e, m) = demo();
+    let store = |price: &capital_core::calibration::PriceBands, at: i64| {
+        let rows: Vec<(String, f64, i64)> = price.to_rows(&crate::calibrate::prefix(&m, "price")).into_iter().map(|r| (r.key, r.value, r.cases)).collect();
+        e.db().put_calibrations(&rows, at, None).unwrap();
+    };
     let mut price = e.bands(&m).unwrap().price.unwrap();
-    price.test.push(capital_core::calibration::BandCoverage { h: 7, cases: 2_400, coverage: 0.66, ..Default::default() });
-    price.week_ships = false;
-    let rows: Vec<(String, f64, i64)> = price.to_rows(&crate::calibrate::prefix(&m, "price")).into_iter().map(|r| (r.key, r.value, r.cases)).collect();
-    e.db().put_calibrations(&rows, NOW + 60, None).unwrap();
+    price.two_weeks_ships = false;
+    price.test.iter_mut().filter(|t| t.h == 14).for_each(|t| t.coverage = 0.66);
+    store(&price, NOW + 60);
     let s = e.reset_stock(&m, NOW + 120).unwrap();
-    assert_eq!(s.week_band, "failed");
+    let ranged = |s: &crate::ResetStock, id: u32| s.lines.iter().find(|l| l.item_id == id).map(|l| (l.band_days, l.outcome.p50.is_some()));
+    assert_eq!((ranged(&s, 900_004), ranged(&s, 900_005)), (Some((7, true)), Some((14, false))));
+    assert!(s.outcome.p50.is_none() && s.headline.ends_with("g (no range)"), "{}", s.headline);
+    assert_eq!((s.week_band.as_str(), s.band_days), ("failed", 14));
+    assert_eq!(s.evidence_text, "no range: the two-week range does not pass its coverage test");
+    // The other way round: a week ahead fails, two weeks pass.
+    let mut price = e.bands(&m).unwrap().price.unwrap();
+    price.two_weeks_ships = true;
+    price.week_ships = false;
+    price.test.iter_mut().for_each(|t| t.coverage = if t.h == 7 { 0.66 } else { 0.8 });
+    store(&price, NOW + 180);
+    let s = e.reset_stock(&m, NOW + 240).unwrap();
+    assert_eq!((ranged(&s, 900_004), ranged(&s, 900_005)), (Some((7, false)), Some((14, true))));
+    assert_eq!((s.week_band.as_str(), s.band_days), ("failed", 7));
     assert_eq!(s.evidence_text, "no range: the one-week range does not pass its coverage test");
     let mut it = e.settings().unwrap();
     it.language = "it".into();
     e.save_settings(&it).unwrap();
-    let s = e.reset_stock(&m, NOW + 120).unwrap();
+    let s = e.reset_stock(&m, NOW + 240).unwrap();
     assert_eq!(s.evidence_text, "senza fascia: la fascia a una settimana non passa la prova di copertura");
     assert!(s.headline.ends_with(" g (senza fascia)"), "{}", s.headline);
+    price.two_weeks_ships = false;
+    price.week_ships = true;
+    price.test.retain(|t| t.h != 14);
+    store(&price, NOW + 300);
+    assert_eq!(e.reset_stock(&m, NOW + 360).unwrap().evidence_text, "senza fascia: la fascia a due settimane richiede circa 48 giorni di prezzi e l'app ne tiene 30 (Impostazioni › Dati)");
+    let mut more = e.settings().unwrap();
+    more.history_days = 60;
+    e.save_settings(&more).unwrap();
+    assert_eq!(e.reset_stock(&m, NOW + 360).unwrap().evidence_text, "senza fascia: la fascia a due settimane non è ancora misurata");
 }

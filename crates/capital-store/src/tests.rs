@@ -195,6 +195,15 @@ fn retention_and_sales() {
     }
     let v = s.sold_per_day(&market(), now - DAY, 6).unwrap().unwrap();
     assert!((v[&2447] - 48.0).abs() < 1e-9, "2 per hour = 48 per day");
+    // By day from a moment: an interval counts in the day it ends; one
+    // ending on the day's last second is still that day's.
+    let from = now - 6 * 3_600;
+    s.record_sales(&market(), from + DAY, 3_600, &[SalesEstimate { item_id: 2447, units: 3, value: 30 }]).unwrap();
+    s.record_sales(&market(), from + DAY + 3_600, 3_600, &[SalesEstimate { item_id: 2447, units: 1, value: 10 }]).unwrap();
+    let by_day = s.sales_by_day(&market(), from).unwrap();
+    assert_eq!(by_day[&2447], vec![(from, 12 * 2 + 3), (from + DAY, 1)]);
+    assert_eq!(s.scanned_by_day(&market(), from).unwrap(), vec![(from, 13 * 3_600), (from + DAY, 3_600)]);
+    assert!(s.sales_by_day(&market(), now + DAY).unwrap().is_empty());
 }
 
 #[test]

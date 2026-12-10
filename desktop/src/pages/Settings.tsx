@@ -750,7 +750,7 @@ function rangesSentence(c: CalibrationInfo): string {
   return L(`Fasce misurate ${onDay(c.measured_at!)}: ${price}, ${profit}.`, `Ranges measured ${onDay(c.measured_at!)}: ${price}, ${profit}.`);
 }
 
-/** The week-ahead price band's test in words: `passa`, `non passa`, `non misurata`. */
+/** A price band ahead's test (a week, two weeks) in words: `passa`, `non passa`, `non misurata`. */
 function weekStateName(state: string): string {
   switch (state) {
     case "passed":
@@ -764,20 +764,29 @@ function weekStateName(state: string): string {
 
 /**
  * `Prezzi a una settimana (solo scorte per il reset): 81 % dentro, 79 % a
- * prezzi alti, 340 casi (passa)`: the price band a week ahead on its own
- * line under the ranges, its coverage overall and on the dear rows, its
- * cases and its own test (amber when it fails). Only the stock for the
- * reset draws from it: it leaves the ranges' state as it is.
+ * prezzi alti, 340 casi (passa)`: a price band ahead (a week, two weeks)
+ * on its own line under the ranges, its coverage overall and on the dear
+ * rows, its cases and its own test (amber when it fails). Only the stock
+ * for the reset draws from them: they leave the ranges' state as it is.
  */
-function WeekAheadLine(p: { c: CalibrationInfo }) {
-  const c = p.c;
-  const label = L("Prezzi a una settimana (solo scorte per il reset)", "Prices a week ahead (stock for the reset only)");
+function AheadLine(p: { label: string; cases: number; cover: number | null; dear: number | null; state: string }) {
   const parts: string[] = [];
-  if (c.price_cover_7d !== null) parts.push(L(`${Fmt.ratio(c.price_cover_7d)} dentro`, `${Fmt.ratio(c.price_cover_7d)} inside`));
-  if (c.price_dear_7d !== null) parts.push(L(`${Fmt.ratio(c.price_dear_7d)} a prezzi alti`, `${Fmt.ratio(c.price_dear_7d)} at high prices`));
-  if (c.price_cases_7d > 0) parts.push(c.price_cases_7d === 1 ? L("1 caso", "1 case") : L(`${Fmt.int(c.price_cases_7d)} casi`, `${Fmt.int(c.price_cases_7d)} cases`));
-  const state = weekStateName(c.price_state_7d);
-  return <div style={c.price_state_7d === "failed" ? { color: "var(--caution)" } : undefined}>{parts.length ? `${label}: ${parts.join(", ")} (${state})` : `${label}: ${state}`}</div>;
+  if (p.cover !== null) parts.push(L(`${Fmt.ratio(p.cover)} dentro`, `${Fmt.ratio(p.cover)} inside`));
+  if (p.dear !== null) parts.push(L(`${Fmt.ratio(p.dear)} a prezzi alti`, `${Fmt.ratio(p.dear)} at high prices`));
+  if (p.cases > 0) parts.push(p.cases === 1 ? L("1 caso", "1 case") : L(`${Fmt.int(p.cases)} casi`, `${Fmt.int(p.cases)} cases`));
+  const state = weekStateName(p.state);
+  return <div style={p.state === "failed" ? { color: "var(--caution)" } : undefined}>{parts.length ? `${p.label}: ${parts.join(", ")} (${state})` : `${p.label}: ${state}`}</div>;
+}
+
+/** The price bands a week and two weeks ahead, a line each. */
+function AheadLines(p: { c: CalibrationInfo }) {
+  const c = p.c;
+  return (
+    <>
+      <AheadLine label={L("Prezzi a una settimana (solo scorte per il reset)", "Prices a week ahead (stock for the reset only)")} cases={c.price_cases_7d} cover={c.price_cover_7d} dear={c.price_dear_7d} state={c.price_state_7d} />
+      <AheadLine label={L("Prezzi a due settimane (solo scorte per il reset)", "Prices two weeks ahead (stock for the reset only)")} cases={c.price_cases_14d} cover={c.price_cover_14d} dear={c.price_dear_14d} state={c.price_state_14d} />
+    </>
+  );
 }
 
 /** The ranges' tables of this house: what their tests found, and a measurement on demand. */
@@ -805,7 +814,7 @@ function RangesRow() {
         measured ? (
           <div class="set-ranges">
             <div>{rangesSentence(measured)}</div>
-            <WeekAheadLine c={measured} />
+            <AheadLines c={measured} />
             {failed > 0 && (
               <div>{failed === 1 ? L("1 classe di prezzo non stimabile", "1 class of price cannot be estimated") : L(`${failed} classi di prezzo non stimabili`, `${failed} classes of price cannot be estimated`)}</div>
             )}

@@ -357,15 +357,16 @@ function rhythmChip(state: string): { text: string; color: string } | null {
   }
 }
 
-/** The week-ahead price band's state as a chip: amber when it fails its test. */
-function weekBandChip(state: string): { text: string; color: string } | null {
+/** The state of the price band ahead that decides (`days`: 7 or 14) as a chip: amber when it fails its test. */
+function weekBandChip(state: string, days: number): { text: string; color: string } | null {
+  const range = L(`fascia a ${days} giorni`, `${days}-day range`);
   switch (state) {
     case "passed":
-      return { text: L("fascia a una settimana", "one-week range"), color: "var(--secondary)" };
+      return { text: range, color: "var(--secondary)" };
     case "failed":
-      return { text: L("fascia a una settimana: non passa", "one-week range: fails its test"), color: "var(--caution)" };
+      return { text: L(`${range}: non passa`, `${range}: fails its test`), color: "var(--caution)" };
     case "not_measured":
-      return { text: L("fascia a una settimana: non misurata", "one-week range: not measured"), color: "var(--secondary)" };
+      return { text: L(`${range}: non misurata`, `${range}: not measured`), color: "var(--secondary)" };
     default:
       return null;
   }
@@ -379,13 +380,13 @@ function resetValue(l: ResetStockLineInfo): number {
 /**
  * The stock to have ready for the next weekly reset, after today's plan
  * (shown only when it has lines): the week's number with its range, the
- * rhythm's and the week-ahead band's state, a row per product, what the
+ * rhythm's and the band ahead's state (7 or 14 days), a row per product, what the
  * whole stock risks if prices fall back.
  */
 function ResetPanel(p: { r: ResetStockInfo }) {
   const r = p.r;
   const rhythm = rhythmChip(r.rhythm.state);
-  const band = weekBandChip(r.week_band);
+  const band = weekBandChip(r.week_band, r.band_days);
   const scale = rangeScale(r.lines.map((l) => l.outcome));
   // Amber only when the fall-back would take a tenth of what the stock brings.
   const heavy = r.risk !== null && r.risk >= r.outcome.mean / 10;

@@ -493,7 +493,13 @@ pub fn carry(houses: &[DailyHouse], items: &[ItemInfo], spec: &DecisionSpec) -> 
 /// value h days later / expected sale price)` at 1, 3 and 7 days (the
 /// week's horizon is tested on its own).
 pub fn price_errors(house: &DailyHouse, warmup: usize) -> Vec<crate::calibration::PriceError> {
-    use crate::calibration::{rel_class, tier, PriceError, DEAR, MEASURED_HORIZONS};
+    price_errors_at(house, warmup, &crate::calibration::MEASURED_HORIZONS)
+}
+
+/// [`price_errors`] at the horizons given (two weeks: on a longer history,
+/// [`crate::calibration::TWO_WEEK_HORIZON`]).
+pub fn price_errors_at(house: &DailyHouse, warmup: usize, horizons: &[u32]) -> Vec<crate::calibration::PriceError> {
+    use crate::calibration::{rel_class, tier, PriceError, DEAR};
     let n = house.days.len();
     let mut out = Vec::new();
     for t in warmup..n {
@@ -502,7 +508,7 @@ pub fn price_errors(house: &DailyHouse, warmup: usize) -> Vec<crate::calibration
             let Some((today, _)) = house.price(*item, t) else { continue };
             let u = usual.get(item).copied();
             let class = (tier(house.sold_per_day.get(item).copied()), rel_class(today, u));
-            for h in MEASURED_HORIZONS {
+            for &h in horizons {
                 let Some((actual, _)) = house.price(*item, t + h as usize) else { continue };
                 let sale = crate::pricing::expected_sale(today, u, f64::from(h)).max(1);
                 out.push(PriceError { t, h, tier: class.0, rel: class.1, dear: u.is_some_and(|u| today as f64 >= u as f64 * DEAR), r: (actual as f64 / sale as f64).ln() });
@@ -1198,6 +1204,9 @@ mod tests {
         let errors = price_errors(&h, 6);
         assert!(errors.iter().all(|e| e.t >= 6 && [1, 3, 7].contains(&e.h)));
         assert!(errors.iter().any(|e| e.h == 7) && errors.iter().filter(|e| e.h == 7).all(|e| e.t + 7 < 20), "a week ahead, within the history");
+        // Two weeks ahead only when asked (a longer history), within it.
+        let two = price_errors_at(&h, 0, &[crate::calibration::TWO_WEEK_HORIZON]);
+        assert!(!two.is_empty() && two.iter().all(|e| e.h == 14 && e.t + 14 < 20), "{two:?}");
         assert!(errors.iter().filter(|e| e.t + e.h as usize <= 7).all(|e| e.r.abs() < 1e-9), "a flat price is no error");
         assert!(errors.iter().any(|e| e.r > 0.3), "the jump is");
         let (picks, pairs) = craft_picks(&h, &[], &[recipe(10, 2, &[(1, 2)])], &[1_000_000], 6);

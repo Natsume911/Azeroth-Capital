@@ -460,7 +460,7 @@ struct TodayView: View {
 
     /// The stock for the next weekly reset (`reset_stock`), as today's plan
     /// says the day: the head line large with where it comes from, the
-    /// weekly rhythm and the week-ahead range as two chips, one row a
+    /// weekly rhythm and the range ahead (7 or 14 days) as two chips, one row a
     /// product, then the whole stock's fall-back risk. Not added to today's
     /// number; how it is worked out is behind the "?".
     private func resetPanel(_ r: ResetStockInfo) -> some View {
@@ -477,7 +477,7 @@ struct TodayView: View {
                     HStack(spacing: 6) {
                         Chip(text: Self.rhythmName(r.rhythm.state), color: r.rhythm.state == "on" ? Color.profit : Color.secondary)
                             .help(r.rhythm.text)
-                        Chip(text: Self.weekBandName(r.weekBand), color: r.weekBand == "failed" ? Color.caution : Color.secondary)
+                        Chip(text: Self.weekBandName(r.weekBand, days: r.bandDays), color: r.weekBand == "failed" ? Color.caution : Color.secondary)
                     }
                     .padding(.top, 3)
                 }
@@ -573,12 +573,14 @@ struct TodayView: View {
         }
     }
 
-    /// The week-ahead price range's state as its chip.
-    static func weekBandName(_ state: String) -> String {
+    /// The state of the price range ahead that decides (`days`: 7 or 14)
+    /// as its chip.
+    static func weekBandName(_ state: String, days: UInt32) -> String {
+        let range = L("fascia a \(days) giorni", "\(days)-day range")
         switch state {
-        case "passed": return L("fascia a una settimana", "one-week range")
-        case "failed": return L("fascia a una settimana: non passa", "one-week range: fails its test")
-        default: return L("fascia a una settimana: non misurata", "one-week range: not measured")
+        case "passed": return range
+        case "failed": return L("\(range): non passa", "\(range): fails its test")
+        default: return L("\(range): non misurata", "\(range): not measured")
         }
     }
 

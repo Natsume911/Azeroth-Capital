@@ -878,10 +878,16 @@ struct SettingsView: View {
     private func rangesReport(_ c: CalibrationInfo, at: Int64) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(rangesSentence(c, at: at)).font(.callout).fixedSize(horizontal: false, vertical: true)
-            // The week-ahead prices: a test of their own, used only by the
-            // stock for the reset; the sentence above does not count them.
-            Text(Self.weekRangeLine(c)).font(.callout)
+            // The prices a week and two weeks ahead: a test of their own
+            // each, used only by the stock for the reset; the sentence
+            // above does not count them.
+            Text(Self.aheadRangeLine(label: L("Prezzi a una settimana (solo scorte per il reset)", "Prices a week ahead (stock for the reset only)"),
+                                     cases: c.priceCases7d, cover: c.priceCover7d, dear: c.priceDear7d, state: c.priceState7d)).font(.callout)
                 .foregroundStyle(c.priceState7d == "failed" ? Color.caution : Color.primary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(Self.aheadRangeLine(label: L("Prezzi a due settimane (solo scorte per il reset)", "Prices two weeks ahead (stock for the reset only)"),
+                                     cases: c.priceCases14d, cover: c.priceCover14d, dear: c.priceDear14d, state: c.priceState14d)).font(.callout)
+                .foregroundStyle(c.priceState14d == "failed" ? Color.caution : Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
             if c.priceClassesFailed > 0 {
                 Text(c.priceClassesFailed == 1
@@ -924,24 +930,24 @@ struct SettingsView: View {
     }
 
     /// `Prezzi a una settimana (solo scorte per il reset): 81 % dentro, 79 %
-    /// a prezzi alti, 340 casi (passa)`: the week-ahead price range, how
-    /// often it held overall and on high prices, its test cases and state.
-    private static func weekRangeLine(_ c: CalibrationInfo) -> String {
-        let state: String
-        switch c.priceState7d {
-        case "passed": state = L("passa", "passes")
-        case "failed": state = L("non passa", "does not pass")
-        default: state = L("non misurata", "not measured")
+    /// a prezzi alti, 340 casi (passa)`: a price range ahead (a week, two
+    /// weeks), how often it held overall and on high prices, its test cases
+    /// and state.
+    private static func aheadRangeLine(label: String, cases: UInt32, cover: Double?, dear: Double?, state: String) -> String {
+        let verdict: String
+        switch state {
+        case "passed": verdict = L("passa", "passes")
+        case "failed": verdict = L("non passa", "does not pass")
+        default: verdict = L("non misurata", "not measured")
         }
         var parts: [String] = []
-        if let cover = c.priceCover7d { parts.append(L("\(Fmt.ratio(cover)) dentro", "\(Fmt.ratio(cover)) inside")) }
-        if let dear = c.priceDear7d { parts.append(L("\(Fmt.ratio(dear)) a prezzi alti", "\(Fmt.ratio(dear)) at high prices")) }
-        if c.priceCases7d > 0 {
-            parts.append(c.priceCases7d == 1 ? L("1 caso", "1 case") : L("\(Fmt.int(c.priceCases7d)) casi", "\(Fmt.int(c.priceCases7d)) cases"))
+        if let cover { parts.append(L("\(Fmt.ratio(cover)) dentro", "\(Fmt.ratio(cover)) inside")) }
+        if let dear { parts.append(L("\(Fmt.ratio(dear)) a prezzi alti", "\(Fmt.ratio(dear)) at high prices")) }
+        if cases > 0 {
+            parts.append(cases == 1 ? L("1 caso", "1 case") : L("\(Fmt.int(cases)) casi", "\(Fmt.int(cases)) cases"))
         }
-        let label = L("Prezzi a una settimana (solo scorte per il reset)", "Prices a week ahead (stock for the reset only)")
-        if parts.isEmpty { return label + ": " + state }
-        return label + ": " + parts.joined(separator: ", ") + " (" + state + ")"
+        if parts.isEmpty { return label + ": " + verdict }
+        return label + ": " + parts.joined(separator: ", ") + " (" + verdict + ")"
     }
 
     private func forecastCheckHelper(_ check: ForecastCheck?, empty: Bool) -> String {

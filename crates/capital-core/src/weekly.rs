@@ -15,16 +15,23 @@
 //!   group by its number of weeks: `(n · own + k · group) / (n + k)`, with
 //!   `k` = [`SHRINK_WEEKS`] (a convention, not an estimate).
 //! * The **gate**, in time order: each week of an item with at least two
-//!   of its weeks before it is a case. The best day of the profile made
-//!   from the earlier weeks only (the item's own, drawn toward the group of
-//!   the same earlier weeks) is scored in that week by its log ratio less
-//!   the week's mean log ratio: what posting on the day the profile picks
-//!   gains over posting on any day. The rhythm is used ([`RhythmState::On`])
-//!   with [`MIN_CASES`] cases over [`MIN_TESTED_WEEKS`] weeks at least, a
-//!   mean gain of [`MIN_GAIN`] at least (less is not worth waiting for: a
-//!   convention), and the 80 % lower bound of that mean above zero, by a
-//!   bootstrap that draws whole weeks (the items of one week move
-//!   together).
+//!   of its weeks before it, and that started after the latest raid
+//!   opening, is a case. The best day of the profile made from the earlier
+//!   weeks only (all of them, before the opening too: the item's own,
+//!   drawn toward the group of the same earlier weeks) is scored in that
+//!   week by its log ratio less the week's mean log ratio: what posting on
+//!   the day the profile picks gains over posting on any day. The weeks
+//!   before the raids opened may follow another rhythm: they train, they
+//!   are never tested on. The rhythm is used ([`RhythmState::On`]) with
+//!   [`MIN_CASES`] cases over [`MIN_TESTED_WEEKS`] weeks at least, all
+//!   after the opening, a mean gain of [`MIN_GAIN`] at least (less is not
+//!   worth waiting for: a convention), and the 80 % lower bound of that
+//!   mean above zero, by a bootstrap that draws whole weeks (the items of
+//!   one week move together).
+//! * **Price is not volume**: a day can be dear because few buy. Where the
+//!   house's own sales are measured (the hourly scans: [`SalesShares`]),
+//!   a day is named only when it sells at least as much as the average day
+//!   of its week.
 //!
 //! Weekly seasonal models lost to "back toward the week's median" on this
 //! market ([`crate::forecast`]): a rhythm that fails its gate is the
@@ -57,6 +64,12 @@ pub const MIN_GAIN: f64 = 0.02;
 pub const LOWER_QUANTILE: f64 = 0.10;
 /// Resamples of the bootstrap by whole weeks.
 pub const BOOTSTRAP: usize = 2_000;
+/// Hours of compared scans a day of a raid week needs for its sales to
+/// count: half of it (a convention).
+pub const MIN_SALES_HOURS: f64 = 12.0;
+/// Complete raid weeks of measured sales a day's share needs, the item's
+/// own or else its group's.
+pub const MIN_SALES_WEEKS: u32 = 2;
 
 /// An item's complete raid weeks: the week, counted from a reset (`anchor`:
 /// week 0 starts there, the weeks before it are negative), and each day's
@@ -204,7 +217,8 @@ impl RhythmState {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct RhythmGate {
     pub state: RhythmState,
-    /// Item-weeks scored, over how many weeks.
+    /// Item-weeks scored, over how many weeks (all after the raids
+    /// opened).
     pub cases: u32,
     pub tested_weeks: u32,
     /// The complete weeks measured (of any item), and how many of them
@@ -291,9 +305,16 @@ impl Mix {
     }
 }
 
+/// Whether a raid week (counted from `anchor`) started after the raids
+/// opened; none did before they have.
+pub fn after_opening(week: i64, anchor: Timestamp, raid_opened: Option<Timestamp>) -> bool {
+    raid_opened.is_some_and(|at| anchor + week * WEEK >= at)
+}
+
 /// The gate on the weeks of every item measured ([module docs](self)).
 /// `anchor` is the reset the weeks are counted from; `raid_opened` the
-/// moment the raids opened, when they have.
+/// moment the latest raids opened, when they have: only the weeks after it
+/// are tested (every week trains).
 pub fn measure(items: &[Weeks], anchor: Timestamp, raid_opened: Option<Timestamp>) -> RhythmGate {
     let all: BTreeSet<i64> = items.iter().flat_map(|w| w.keys().copied()).collect();
     let group = Profile::of(items.iter().flat_map(|w| w.values())).unwrap_or_default();
@@ -302,7 +323,7 @@ pub fn measure(items: &[Weeks], anchor: Timestamp, raid_opened: Option<Timestamp
     let mut by_week: BTreeMap<i64, Vec<f64>> = BTreeMap::new();
     for item in items {
         for (i, (&week, ratios)) in item.iter().enumerate() {
-            if i < MIN_WEEKS_BEFORE {
+            if i < MIN_WEEKS_BEFORE || !after_opening(week, anchor, raid_opened) {
                 continue;
             }
             let Some(group) = group_before.get(&week) else { continue };
@@ -339,7 +360,7 @@ pub fn measure(items: &[Weeks], anchor: Timestamp, raid_opened: Option<Timestamp
     } else {
         RhythmState::Worse
     };
-    let after_raid = raid_opened.map_or(0, |at| all.iter().filter(|w| anchor + **w * WEEK >= at).count() as u32);
+    let after_raid = all.iter().filter(|w| after_opening(**w, anchor, raid_opened)).count() as u32;
     RhythmGate {
         state,
         cases,
@@ -351,6 +372,68 @@ pub fn measure(items: &[Weeks], anchor: Timestamp, raid_opened: Option<Timestamp
         low,
         group,
     }
+}
+
+// ---------------------------------------------------------- sales by day
+
+/// Each day's share of a raid week's sales, measured on the house's own
+/// scans: over the complete weeks (every day scanned [`MIN_SALES_HOURS`]
+/// at least) in which it sold, each day's units over the hours scanned,
+/// as a share of the week's; the mean over those weeks.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SalesShares {
+    pub days: [f64; DAYS],
+    pub weeks: u32,
+}
+
+impl SalesShares {
+    /// Whether a day sells at least as much as the average day of its week
+    /// (a seventh of it).
+    pub fn at_least_average(&self, day: usize) -> bool {
+        self.days[day % DAYS] * DAYS as f64 >= 1.0 - 1e-9
+    }
+}
+
+/// The raid weeks ended by `now` whose seven days were all scanned
+/// [`MIN_SALES_HOURS`] at least: each day's seconds of compared scans.
+/// `scanned`: (start of a day of 24 hours aligned to the reset, seconds
+/// scanned in it).
+pub fn scanned_weeks(scanned: &[(Timestamp, i64)], anchor: Timestamp, now: Timestamp) -> BTreeMap<i64, [f64; DAYS]> {
+    let mut days: BTreeMap<i64, [f64; DAYS]> = BTreeMap::new();
+    for (at, secs) in scanned {
+        let (week, day) = day_of(*at, anchor);
+        days.entry(week).or_insert([0.0; DAYS])[day] += (*secs).max(0) as f64;
+    }
+    days.retain(|week, d| anchor + (week + 1) * WEEK <= now && d.iter().all(|s| *s >= MIN_SALES_HOURS * 3_600.0));
+    days
+}
+
+/// An item's (or a group's) [`SalesShares`] from its units sold per day
+/// (start of the day, units) over the weeks [`scanned_weeks`] kept; none
+/// under [`MIN_SALES_WEEKS`] weeks with a sale.
+pub fn sales_shares(sold: &[(Timestamp, u64)], scanned: &BTreeMap<i64, [f64; DAYS]>, anchor: Timestamp) -> Option<SalesShares> {
+    let mut units: BTreeMap<i64, [f64; DAYS]> = BTreeMap::new();
+    for (at, n) in sold {
+        let (week, day) = day_of(*at, anchor);
+        if scanned.contains_key(&week) {
+            units.entry(week).or_insert([0.0; DAYS])[day] += *n as f64;
+        }
+    }
+    let mut sum = [0.0; DAYS];
+    let mut weeks = 0u32;
+    for (week, u) in &units {
+        let hours = &scanned[week];
+        let rates: [f64; DAYS] = std::array::from_fn(|d| u[d] / hours[d]);
+        let total: f64 = rates.iter().sum();
+        if total <= 0.0 {
+            continue;
+        }
+        weeks += 1;
+        for (s, r) in sum.iter_mut().zip(rates) {
+            *s += r / total;
+        }
+    }
+    (weeks >= MIN_SALES_WEEKS).then(|| SalesShares { days: sum.map(|s| s / f64::from(weeks)), weeks })
 }
 
 #[cfg(test)]
@@ -377,6 +460,12 @@ mod tests {
     /// the store thins them): each item at its own level, a day's move
     /// `noise` (log) and, on day `peak`, `lift` more.
     fn market(items: usize, weeks: i64, peak: usize, lift: f64, noise: f64, seed: u64) -> Vec<Weeks> {
+        market_changing(items, weeks, (peak, lift), 0, (peak, lift), noise, seed)
+    }
+
+    /// [`market`] with one rhythm before the week `change` (counted from
+    /// `ANCHOR`: -1 is the last) and another from it on.
+    fn market_changing(items: usize, weeks: i64, before: (usize, f64), change: i64, after: (usize, f64), noise: f64, seed: u64) -> Vec<Weeks> {
         let mut rng = Rng(Mix(seed));
         let start = ANCHOR - weeks * WEEK;
         (0..items)
@@ -384,7 +473,8 @@ mod tests {
                 let level = 1_000.0 * (1.0 + i as f64 / 10.0);
                 let mut points = Vec::new();
                 for day in 0..weeks * 7 {
-                    let (_, d) = day_of(start + day * DAY, ANCHOR);
+                    let (w, d) = day_of(start + day * DAY, ANCHOR);
+                    let (peak, lift) = if w < change { before } else { after };
                     let base = level * ((if d == peak { lift } else { 0.0 }) + noise * rng.normal()).exp();
                     let per_day = if day >= (weeks - 2) * 7 { 4 } else { 1 };
                     for h in 0..per_day {
@@ -436,18 +526,30 @@ mod tests {
         assert_eq!((p.weeks, p.days[0], p.days[6], p.best_day()), (3, 0.2, -0.1, 0));
     }
 
+    /// The raids opened before every week of [`market`]'s six.
+    const OPENED: Option<Timestamp> = Some(ANCHOR - 8 * WEEK);
+
     #[test]
     fn a_real_weekly_pattern_passes_the_gate() {
-        // 40 items, 6 weeks, day 2 about 8 % dearer, days moving 3 %.
+        // 40 items, 6 weeks after the raids opened, day 2 about 8 % dearer,
+        // days moving 3 %.
         let items = market(40, 6, 2, 0.08, 0.03, 1);
-        let g = measure(&items, ANCHOR, None);
+        let g = measure(&items, ANCHOR, OPENED);
         assert_eq!(g.state, RhythmState::On, "{g:?}");
-        assert_eq!((g.tested_weeks, g.cases, g.weeks_used, g.items), (4, 160, 6, 40));
+        assert_eq!((g.tested_weeks, g.cases, g.weeks_used, g.items, g.after_raid), (4, 160, 6, 40, 6));
         assert!(g.gain_pct().unwrap() > 5.0 && g.low.unwrap() > 0.0, "{g:?}");
         assert_eq!(g.group.best_day(), 2);
-        assert_eq!(g.after_raid, 0, "no raid opened");
-        // The raids opened two weeks before the anchor: two weeks after.
-        assert_eq!(measure(&items, ANCHOR, Some(ANCHOR - 2 * WEEK)).after_raid, 2);
+        // The raids opened two weeks before the anchor: tested on those two
+        // only, still enough cases.
+        let two = measure(&items, ANCHOR, Some(ANCHOR - 2 * WEEK));
+        assert_eq!((two.state, two.tested_weeks, two.cases, two.after_raid, two.weeks_used), (RhythmState::On, 2, 80, 2, 6), "{two:?}");
+        // A week after the opening: one week tested, not yet; none before
+        // the raids open. Every week still trains the group.
+        let one = measure(&items, ANCHOR, Some(ANCHOR - WEEK));
+        assert_eq!((one.state, one.tested_weeks, one.cases, one.after_raid), (RhythmState::Few, 1, 40, 1), "{one:?}");
+        let none = measure(&items, ANCHOR, None);
+        assert_eq!((none.state, none.tested_weeks, none.cases, none.after_raid, none.mean_gain), (RhythmState::Few, 0, 0, 0, None), "{none:?}");
+        assert_eq!(none.group, g.group);
         // Kept in the calibration table and read back.
         let rows = g.to_rows("weekly:m:");
         let back = RhythmGate::from_rows(&rows, "weekly:m:").unwrap();
@@ -457,9 +559,23 @@ mod tests {
     }
 
     #[test]
+    fn a_pattern_that_held_only_before_the_raids_opened_does_not_pass() {
+        // Eight weeks: day 2 about 8 % dearer in the five before the raids
+        // opened, no rhythm in the three after.
+        let items = market_changing(40, 8, (2, 0.08), -3, (2, 0.0), 0.03, 6);
+        let g = measure(&items, ANCHOR, Some(ANCHOR - 3 * WEEK));
+        assert_eq!(g.state, RhythmState::Worse, "{g:?}");
+        assert_eq!((g.tested_weeks, g.cases, g.after_raid, g.weeks_used), (3, 120, 3, 8));
+        assert!(g.gain_pct().unwrap() < 2.0, "{g:?}");
+        // Tested on every week instead, the old rhythm would have passed.
+        let all = measure(&items, ANCHOR, OPENED);
+        assert_eq!((all.state, all.tested_weeks), (RhythmState::On, 6), "{all:?}");
+    }
+
+    #[test]
     fn no_pattern_is_measured_and_gains_nothing() {
         let items = market(40, 6, 2, 0.0, 0.03, 2);
-        let g = measure(&items, ANCHOR, None);
+        let g = measure(&items, ANCHOR, OPENED);
         assert_eq!(g.state, RhythmState::Worse, "{g:?}");
         assert_eq!((g.tested_weeks, g.cases), (4, 160));
         assert!(g.gain_pct().unwrap() < 2.0, "{g:?}");
@@ -468,7 +584,7 @@ mod tests {
     #[test]
     fn a_small_pattern_is_not_worth_waiting_for() {
         // About 1 %, steady: real, but under the 2 % asked.
-        let g = measure(&market(40, 6, 4, 0.01, 0.003, 3), ANCHOR, None);
+        let g = measure(&market(40, 6, 4, 0.01, 0.003, 3), ANCHOR, OPENED);
         assert_eq!(g.state, RhythmState::Worse, "{g:?}");
         assert!(g.low.unwrap() > 0.0 && g.gain_pct().unwrap() < 2.0, "{g:?}");
     }
@@ -476,14 +592,50 @@ mod tests {
     #[test]
     fn too_few_weeks_say_nothing() {
         // Three weeks: one week tested, whatever the pattern.
-        let g = measure(&market(40, 3, 2, 0.08, 0.03, 4), ANCHOR, None);
+        let g = measure(&market(40, 3, 2, 0.08, 0.03, 4), ANCHOR, OPENED);
         assert_eq!(g.state, RhythmState::Few, "{g:?}");
         assert_eq!((g.tested_weeks, g.cases), (1, 40));
         // Four weeks of too few items: under 30 cases.
-        let g = measure(&market(10, 4, 2, 0.08, 0.03, 5), ANCHOR, None);
+        let g = measure(&market(10, 4, 2, 0.08, 0.03, 5), ANCHOR, OPENED);
         assert_eq!((g.state, g.tested_weeks, g.cases), (RhythmState::Few, 2, 20), "{g:?}");
         // Nothing at all.
-        let g = measure(&[], ANCHOR, None);
+        let g = measure(&[], ANCHOR, OPENED);
         assert_eq!((g.state, g.cases, g.mean_gain, g.low), (RhythmState::Few, 0, None, None));
+    }
+
+    #[test]
+    fn a_days_share_of_the_sales_is_measured_on_complete_scanned_weeks() {
+        // Three weeks before the anchor scanned 20 hours a day; the last
+        // one with a day scanned 6 hours only.
+        let hours = |w: i64, d: i64| if w == -1 && d == 4 { 6 } else { 20 };
+        let scanned: Vec<(Timestamp, i64)> = (-3..0).flat_map(|w| (0..7).map(move |d| (ANCHOR + w * WEEK + d * DAY, hours(w, d) * 3_600))).collect();
+        let weeks = scanned_weeks(&scanned, ANCHOR, ANCHOR);
+        assert_eq!(weeks.keys().copied().collect::<Vec<_>>(), vec![-3, -2], "a day scanned under 12 hours leaves its week out");
+        assert_eq!(scanned_weeks(&scanned, ANCHOR, ANCHOR - WEEK - 1).len(), 1, "a week not ended is no week");
+        // Day 2 sells twice the others, day 5 half: over hours scanned.
+        let units = |d: i64| match d {
+            2 => 20,
+            5 => 5,
+            _ => 10,
+        };
+        let sold: Vec<(Timestamp, u64)> = (-3..0).flat_map(|w| (0..7).map(move |d| (ANCHOR + w * WEEK + d * DAY, units(d)))).collect();
+        let s = sales_shares(&sold, &weeks, ANCHOR).unwrap();
+        assert_eq!(s.weeks, 2);
+        assert!((s.days[2] - 20.0 / 75.0).abs() < 1e-12 && (s.days.iter().sum::<f64>() - 1.0).abs() < 1e-12, "{s:?}");
+        // A seventh is the average day: day 2 sells more, the others less.
+        assert!(s.at_least_average(2) && !s.at_least_average(0) && !s.at_least_average(5), "{s:?}");
+        assert!(SalesShares { days: [1.0 / 7.0; DAYS], weeks: 2 }.at_least_average(6), "the average day itself");
+        // A day scanned half as long with half the units sells as much.
+        let mut half = weeks.clone();
+        half.get_mut(&-3).unwrap()[3] /= 2.0;
+        let mut fewer = sold.clone();
+        for x in fewer.iter_mut().filter(|x| x.0 == ANCHOR - 3 * WEEK + 3 * DAY) {
+            x.1 = 5;
+        }
+        assert!((sales_shares(&fewer, &half, ANCHOR).unwrap().days[3] - s.days[3]).abs() < 1e-12);
+        // One week with sales is not enough; nothing scanned, nothing.
+        let once: Vec<(Timestamp, u64)> = sold.iter().copied().filter(|x| x.0 < ANCHOR - 2 * WEEK).collect();
+        assert!(sales_shares(&once, &weeks, ANCHOR).is_none());
+        assert!(sales_shares(&sold, &BTreeMap::new(), ANCHOR).is_none());
     }
 }

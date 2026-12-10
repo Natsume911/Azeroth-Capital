@@ -14,18 +14,29 @@
 //! * **How many**: the planner's own rule over the seven days of the raid
 //!   week at the user's share of the sales, what the characters hold (bags,
 //!   banks, mail) and still have on auction taking its share first; what
-//!   today's plan crafts of it counts toward the stock. The stock is not
-//!   added to today's number: it is the week's, and its texts say so.
+//!   today's plan crafts of it counts toward the stock. The gold is the
+//!   one today's plan leaves free: the character's, less the reserve, less
+//!   what today's plan spends on its other lines (its crafts of these
+//!   products are the stock's own). The stock is not added to today's
+//!   number: it is the week's, and its texts say so.
 //! * **How to post**: in lots that a day's share of the sales can take, one
 //!   a day, at most seven; on a day of the week only when the weekly rhythm
-//!   passed its gate ([`capital_core::weekly`]), never otherwise.
-//! * **What it should bring**: each line's range a week ahead: the house's
-//!   price band measured at seven days around the price expected within the
-//!   week, only when that band passed its own coverage test (never the
-//!   three-day one, too narrow for goods sold five to thirteen days on);
-//!   otherwise the mean alone, said to have no range and why. With the seed
-//!   every page draws with; the plan's range is the sum of its lines
-//!   scenario by scenario, as today's.
+//!   passed its gate ([`capital_core::weekly`]), never otherwise, and,
+//!   where the house's own sales by day are measured (the hourly scans),
+//!   only on a day that sells at least as much as the average day; the
+//!   lots stay sized on the average day's share.
+//! * **What it should bring**: each line's range when it sells: from now,
+//!   the reset is one to seven days away and its lots go one a day after
+//!   it, so a line sells on average the days to the reset, plus the middle
+//!   of its lots, plus half a day on. Up to seven days, the house's price
+//!   band measured at seven days; beyond, the one at fourteen; each only
+//!   when it passed its own coverage test (never the three-day one, too
+//!   narrow for goods sold that far on); otherwise the mean alone, said to
+//!   have no range and why (two weeks ahead needs about 48 days of prices
+//!   kept: with fewer it never can be measured, and it says so). Around
+//!   the price expected within the week,
+//!   with the seed every page draws with; the plan's range is the sum of
+//!   its lines scenario by scenario, as today's.
 //! * **What is at risk**: what the stock would bring less if prices went
 //!   back to where they stood when the run-up to the raids began (the
 //!   market value then, from the stored history); when that base is no
@@ -35,21 +46,22 @@
 //! is the move the previous event of the same kind made, applied to today's
 //! price: what the last event did, not a forecast.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use capital_core::calibration::CalRow;
+use capital_core::calibration::{CalRow, TWO_WEEK_HORIZON, WEEK_HORIZON};
 use capital_core::character::Location;
 use capital_core::crafting::{evaluate_all, CraftEvaluation};
 use capital_core::market::MarketKey;
 use capital_core::money::Copper;
 use capital_core::outcome::{item_class, key, lot_sample_through, whole_gold, Draws, Evidence, Outcome, Sample, SCENARIOS, SEED};
 use capital_core::planner::{plan_with, PlanContext, PlannedCraft, PlannerParams, QuantityLimit};
-use capital_core::weekly::{self, Profile, RhythmGate, RhythmState, WEEK};
+use capital_core::weekly::{self, Profile, RhythmGate, RhythmState, SalesShares, WEEK};
 use capital_core::{ItemId, Timestamp, DAY};
 
 use crate::analysis::{applied_risk, book_for, known_in_market, merged_recipes, tr, QUANTITY_RULE};
+use crate::calibrate::TWO_WEEK_MIN_DAYS;
 use crate::event_study::{EXPECTED_DOWN, EXPECTED_UP, FROM_DAY, TO_DAY};
 use crate::events::{next_reset, value_at, DatedEvent, Expect};
 use crate::views::{MarketFilter, MarketSort};
@@ -79,6 +91,9 @@ const DRAW_SALT: u32 = 6;
 /// A day named by the rhythm must be worth this much over the week
 /// (percent, rounded).
 const MIN_DAY_PCT: f64 = 1.0;
+/// Weeks of the scans' sales read for the share of each day (the scans
+/// are kept 30 days).
+const SALES_WEEKS: i64 = 5;
 
 // ------------------------------------------------------------------ words
 
@@ -263,6 +278,15 @@ pub struct ResetLine {
     pub best_day: Option<u8>,
     pub best_weekday: Option<String>,
     pub day_pct: Option<f64>,
+    /// With the rhythm in use, the measured share of the week's sales of
+    /// the day it picked (the average day: a seventh); none when the
+    /// house's sales by day are not measured. Under a seventh, no day.
+    pub day_sales_share: Option<f64>,
+    /// Days from now it sells on average (to the reset, the middle of its
+    /// lots, half a day), and the horizon of the band it draws from (7 up
+    /// to a week, else 14).
+    pub sale_days: f64,
+    pub band_days: u32,
     /// What the line should bring over the week: the crafts less their
     /// materials, what is held over a merchant's price, less the deposits
     /// expected to be lost.
@@ -327,17 +351,24 @@ pub struct ResetStock {
     /// already says it: "Circa 11 g (tra 7 e 17)".
     pub amount: String,
     pub evidence_text: String,
-    /// The house's price band a week ahead, the only one the lines draw
-    /// from: `passed`, `failed` (its coverage test), `not_measured`.
+    /// The house's price bands ahead the lines draw from (seven days, or
+    /// fourteen for those that sell later): the state of the one that
+    /// decides (`passed`, `failed` its coverage test, `not_measured`), and
+    /// its horizon in days: the longest needed that did not pass, else the
+    /// longest needed.
     pub week_band: String,
+    pub band_days: u32,
     /// The lines' sum, scenario by scenario (a band only when every line
     /// has one).
     pub outcome: Outcome,
     /// "Not added to today's number…", said once.
     pub not_added: String,
-    /// Gold to spend (the reserve set aside) and gold its materials take.
+    /// Gold to spend (the reserve set aside, and what today's plan spends
+    /// on its other lines) and gold its materials take; what today's plan
+    /// spends on its other lines.
     pub cash: Copper,
     pub gold: Copper,
+    pub today_gold: Copper,
     pub lines: Vec<ResetLine>,
     /// What the whole stock would bring less at the prices before the
     /// raids' run-up, and when that base was.
@@ -385,7 +416,12 @@ fn rhythm_text(settings: &Settings, g: &RhythmGate) -> String {
     let t = |it: &str, en: &str| tr(settings, it, en);
     let pct = |v: Option<f64>| v.map_or_else(|| "—".to_string(), |x| format!("{x:+.1}"));
     let (cases, weeks) = (g.cases, g.tested_weeks);
-    let mut s = match g.state {
+    match g.state {
+        // The gate is tested only on weeks after the raids opened.
+        RhythmState::Few if weeks < weekly::MIN_TESTED_WEEKS => t(
+            &format!("Ritmo della settimana: non ancora misurabile (si prova solo sulle settimane dopo l'apertura dei raid: ne servono {}, finora {weeks}). I lotti non hanno un giorno.", weekly::MIN_TESTED_WEEKS),
+            &format!("Weekly rhythm: not measurable yet (tested only on weeks after the raids opened: it needs {}, so far {weeks}). The lots carry no day.", weekly::MIN_TESTED_WEEKS),
+        ),
         RhythmState::Few => t(
             &format!("Ritmo della settimana: non ancora misurabile ({cases} casi su {weeks} settimane provate; ne servono {} su {}). I lotti non hanno un giorno.", weekly::MIN_CASES, weekly::MIN_TESTED_WEEKS),
             &format!("Weekly rhythm: not measurable yet ({cases} cases over {weeks} weeks tested; it needs {} over {}). The lots carry no day.", weekly::MIN_CASES, weekly::MIN_TESTED_WEEKS),
@@ -398,28 +434,38 @@ fn rhythm_text(settings: &Settings, g: &RhythmGate) -> String {
             &format!("Ritmo della settimana: il giorno scelto rende in media {} % (limite basso {} %, su {cases} casi in {weeks} settimane).", pct(g.gain_pct()), pct(g.low_pct())),
             &format!("Weekly rhythm: the day picked gains {} % on average (lower bound {} %, over {cases} cases in {weeks} weeks).", pct(g.gain_pct()), pct(g.low_pct())),
         ),
-    };
-    if g.after_raid < 2 && g.weeks_used > 0 {
-        s.push(' ');
-        s.push_str(&t("Misurato su settimane prima dell'apertura dei raid.", "Measured on weeks before the raids opened."));
     }
-    s
 }
 
-/// Where the number comes from; without a range, why: the week's band
-/// (`week`: `passed`, `failed`, `not_measured`) not measured yet or not
-/// passing its test, or a class of prices that cannot be estimated.
-fn evidence_text(settings: &Settings, o: &Outcome, lines: usize, week: &str) -> String {
+/// Where the number comes from; without a range, why: the band that
+/// decides (`state`: `passed`, `failed`, `not_measured`; at `days`, 7 or
+/// 14) not measured yet or not passing its test, or a class of prices that
+/// cannot be estimated. `needed`: the horizons the lines draw from. Two
+/// weeks ahead not measured with fewer days of prices kept than it needs
+/// (`kept`): it never can be, and it says so.
+fn evidence_text(settings: &Settings, o: &Outcome, lines: usize, state: &str, days: u32, needed: &BTreeSet<u32>, kept: u32) -> String {
     let t = |it: &str, en: &str| tr(settings, it, en);
     if lines == 0 {
         return t("con le ricette e le scorte che hai, niente da preparare", "with the recipes and stock you have, nothing to prepare");
     }
+    let (range_it, range_en) = if days == TWO_WEEK_HORIZON { ("la fascia a due settimane", "the two-week range") } else { ("la fascia a una settimana", "the one-week range") };
     match o.evidence {
-        Evidence::Market => t(&format!("stima iniziale (prezzi del mercato a una settimana, {} prezzi verificati)", o.cases), &format!("first estimate (market prices a week ahead, {} prices checked)", o.cases)),
+        Evidence::Market => {
+            let (ahead_it, ahead_en) = match (needed.contains(&WEEK_HORIZON), needed.contains(&TWO_WEEK_HORIZON)) {
+                (true, true) => ("a una e a due settimane", "one and two weeks ahead"),
+                (false, true) => ("a due settimane", "two weeks ahead"),
+                _ => ("a una settimana", "a week ahead"),
+            };
+            t(&format!("stima iniziale (prezzi del mercato {ahead_it}, {} prezzi verificati)", o.cases), &format!("first estimate (market prices {ahead_en}, {} prices checked)", o.cases))
+        }
         Evidence::CannotEstimate => t("nessuna fascia: una riga è in una classe di prezzi che qui non regge la prova (non stimabile)", "no range: a line is in a class of prices that fails its test here (cannot be estimated)"),
         Evidence::NotMeasured => t("nessuna fascia: vendite non misurate", "no range: sales not measured"),
-        Evidence::FirstEstimate if week == "failed" => t("senza fascia: la fascia a una settimana non passa la prova di copertura", "no range: the one-week range does not pass its coverage test"),
-        Evidence::FirstEstimate => t("senza fascia: la fascia a una settimana non è ancora misurata", "no range: the one-week range is not measured yet"),
+        Evidence::FirstEstimate if state == "failed" => t(&format!("senza fascia: {range_it} non passa la prova di copertura"), &format!("no range: {range_en} does not pass its coverage test")),
+        Evidence::FirstEstimate if days == TWO_WEEK_HORIZON && (kept as usize) < TWO_WEEK_MIN_DAYS => t(
+            &format!("senza fascia: la fascia a due settimane richiede circa {TWO_WEEK_MIN_DAYS} giorni di prezzi e l'app ne tiene {kept} (Impostazioni › Dati)"),
+            &format!("no range: the two-week range needs about {TWO_WEEK_MIN_DAYS} days of prices and the app keeps {kept} (Settings › Data)"),
+        ),
+        Evidence::FirstEstimate => t(&format!("senza fascia: {range_it} non è ancora misurata"), &format!("no range: {range_en} is not measured yet")),
     }
 }
 
@@ -467,8 +513,12 @@ impl Engine {
             days: (0..7u8).map(|d| ResetDay { day: d, starts_at: reset + i64::from(d) * DAY, weekday: weekday_name(weekday(reset + i64::from(d) * DAY), it).to_string() }).collect(),
             when,
             when_short,
-            not_added: t("Non si somma al numero di oggi: è la scorta per la settimana del reset.", "Not added to today's number: it is the stock for the reset's week."),
+            not_added: t(
+                "Non si somma al numero di oggi: è la scorta per la settimana del reset, con l'oro che il piano di oggi lascia libero.",
+                "Not added to today's number: it is the stock for the reset's week, with the gold today's plan leaves free.",
+            ),
             week_band: "not_measured".into(),
+            band_days: WEEK_HORIZON,
             ..Default::default()
         };
         let Some(book) = book else {
@@ -508,6 +558,28 @@ impl Engine {
         }
         let own_supply: BTreeMap<ItemId, u64> = products.iter().map(|p| (*p, held.get(p).copied().unwrap_or(0) + listed.get(p).copied().unwrap_or(0))).collect();
 
+        // What today's plan does: its crafts of these products count toward
+        // the stock (and their gold is the stock's); the gold its other
+        // lines spend is not the stock's.
+        let yield_of = |spell: u32| evaluations.iter().find(|e| e.spell_id == spell).map_or(1.0, |e| e.expected_yield);
+        let mut today_units: HashMap<ItemId, f64> = HashMap::new();
+        let mut today_gold: Copper = 0;
+        if let Ok(today) = self.today_with(&settings, market, None, now, false) {
+            for l in &today.lines {
+                if l.kind == "craft" && is_product(&l.item_id) {
+                    *today_units.entry(l.item_id).or_insert(0.0) += l.quantity as f64 * yield_of(l.spell_id);
+                } else {
+                    today_gold += l.gold.max(0);
+                }
+            }
+        }
+        out.today_gold = today_gold;
+        // The gold: the character's less the reserve (as today's), less
+        // what today's plan spends on its other lines.
+        let wealth = character.as_ref().map_or(0, |c| c.money.max(0));
+        let reserve = if settings.planner_reserve.is_finite() { settings.planner_reserve.clamp(0.0, 0.95) } else { 0.25 };
+        let free = ((wealth as f64 * (1.0 - reserve)).floor() as Copper - today_gold).max(0);
+
         // How many: the planner over the raid week.
         let mut curves = HashMap::new();
         if QUANTITY_RULE == capital_core::planner::QuantityRule::Liquidity {
@@ -517,8 +589,8 @@ impl Engine {
         }
         let ctx = PlanContext { quantity: QUANTITY_RULE, within_share: true, curves, bands: None, risk: applied_risk(&settings), seed: SEED };
         let params = PlannerParams {
-            budget: character.as_ref().map_or(0, |c| c.money.max(0)),
-            reserve: settings.planner_reserve,
+            budget: free,
+            reserve: 0.0,
             horizon_days: WEEK_DAYS,
             max_market_share: settings.market_share,
             max_crafts_per_recipe: settings.planner_max_crafts,
@@ -529,15 +601,6 @@ impl Engine {
         let plan = plan_with(&book, &recipes, &evaluations, &materials, &params, &ctx);
         out.cash = plan.cash_available;
         out.gold = plan.cash_needed;
-
-        // What today's plan crafts already, in units.
-        let yield_of = |spell: u32| evaluations.iter().find(|e| e.spell_id == spell).map_or(1.0, |e| e.expected_yield);
-        let mut today_units: HashMap<ItemId, f64> = HashMap::new();
-        if let Ok(today) = self.today_with(&settings, market, None, now, false) {
-            for l in today.lines.iter().filter(|l| l.kind == "craft") {
-                *today_units.entry(l.item_id).or_insert(0.0) += l.quantity as f64 * yield_of(l.spell_id);
-            }
-        }
 
         // The rhythm, measured at most once a day.
         let (gate, measured_at) = self.rhythm_gate(market, now, &products, raid_opened)?;
@@ -554,7 +617,9 @@ impl Engine {
             text: rhythm_text(&settings, &gate),
             ..rhythm_conventions()
         };
-        let before_raids = gate.after_raid < 2;
+        // Each day's share of the week's sales, where the scans measured
+        // it: only a day named by the rhythm asks.
+        let shares = if gate.state == RhythmState::On { self.day_shares(market, reset, now, &products)? } else { HashMap::new() };
 
         // The base of the fall-back risk: the latest raid whose run-up began
         // within the stored history.
@@ -584,12 +649,12 @@ impl Engine {
         };
 
         // The lines.
-        // The week's band, on its own test: the table's other horizons
-        // passing or not does not matter to it.
+        // The bands a week and two weeks ahead, each on its own test: the
+        // table's other horizons passing or not does not matter to them.
         let table = self.bands(market)?.price;
-        let week = table.as_ref().map_or("not_measured", |p| p.week_state());
-        out.week_band = week.to_string();
-        let draws = Draws::new(SCENARIOS, SEED, table.as_ref().filter(|p| p.week_ships).map_or(0.0, |p| p.rho));
+        let draws = Draws::new(SCENARIOS, SEED, table.as_ref().filter(|p| p.week_ships || p.two_weeks_ships).map_or(0.0, |p| p.rho));
+        let to_reset = (reset - now).max(0) as f64 / DAY as f64;
+        let mut needed: BTreeSet<u32> = BTreeSet::new();
         let keep = 1.0 - f64::from(book.fees.cut_bps) / 10_000.0;
         let share = settings.market_share.clamp(0.0, 1.0);
         let mut lines: Vec<(ResetLine, Option<Sample>)> = Vec::new();
@@ -627,12 +692,22 @@ impl Engine {
             } else {
                 None
             };
+            // Price is not volume: where the sales by day are measured, the
+            // day must sell at least as much as the average day.
+            let sales: Option<&SalesShares> = shares.get(&p);
+            let day_sales_share = day.zip(sales).map(|((d, _), s)| s.days[d]);
+            let day = day.filter(|(d, _)| !matches!(sales, Some(s) if !s.at_least_average(*d)));
             let day_wd = day.map(|(d, _)| weekday(reset + d as i64 * DAY));
             // What it should bring over the week.
             let center = book.sell_price_within(p, WEEK_DAYS);
             let fixed = cost + (h as f64) * vendor as f64 + book.expected_deposit_loss(p, units) as f64;
             let (tier, rel) = item_class(&book, p);
-            let band = table.as_ref().ok_or(Evidence::FirstEstimate).and_then(|t| t.week_band(tier, rel));
+            // When it sells: to the reset, the middle of its lots (one a
+            // day), half a day; the band of that horizon.
+            let sale_days = to_reset + (n_lots.max(1) - 1) as f64 / 2.0 + 0.5;
+            let band_days = if sale_days <= WEEK_DAYS { WEEK_HORIZON } else { TWO_WEEK_HORIZON };
+            needed.insert(band_days);
+            let band = table.as_ref().ok_or(Evidence::FirstEstimate).and_then(|t| t.ahead_band(band_days, tier, rel));
             let (outcome, sample) = match (center, band) {
                 (Some(c), Ok((q, cases))) => {
                     let s = lot_sample_through(&q, c as f64, units as f64, fixed, book.fees.cut_bps, &draws, key(p, DRAW_SALT));
@@ -701,10 +776,14 @@ impl Engine {
             };
             let day_text = day.zip(day_wd).map(|((_, pct), wd)| {
                 let (p, n) = (pct.round() as i64, gate.weeks_used);
-                let (before_it, before_en) = if before_raids { (", prima dell'apertura dei raid", ", before the raids opened") } else { ("", "") };
+                let (sells_it, sells_en, unmeasured_it, unmeasured_en) = if sales.is_some() {
+                    (" e si vende almeno quanto la media", " and sells at least as much as the average day", "", "")
+                } else {
+                    ("", "", " (vendite per giorno non misurate)", " (sales by day not measured)")
+                };
                 t(
-                    &format!("Di solito {} costa circa {} più della media della settimana (misurato su {n} settimane{before_it}).", the_day(wd, true), pct_it(p)),
-                    &format!("Usually {} costs about {p} % more than the week's average (measured over {n} weeks{before_en}).", the_day(wd, false)),
+                    &format!("Di solito {} costa circa {} più della media della settimana{sells_it} (misurato su {n} settimane){unmeasured_it}.", the_day(wd, true), pct_it(p)),
+                    &format!("Usually {} costs about {p} % more than the week's average{sells_en} (measured over {n} weeks){unmeasured_en}.", the_day(wd, false)),
                 )
             });
             let mut why = format!("{make_text} {post_text}");
@@ -734,6 +813,9 @@ impl Engine {
                     best_day: day.map(|(d, _)| d as u8),
                     best_weekday: day_wd.map(|wd| weekday_name(wd, it).to_string()),
                     day_pct: day.map(|(_, p)| p),
+                    day_sales_share,
+                    sale_days,
+                    band_days,
                     outcome,
                     expected_price: center,
                     base_price: base,
@@ -767,7 +849,19 @@ impl Engine {
         let lines: Vec<ResetLine> = lines.into_iter().map(|(l, _)| l).collect();
         out.headline = headline_in(&settings.language, reset, &out.outcome, lines.len());
         out.amount = amount_in(&settings.language, &out.outcome, lines.len());
-        out.evidence_text = evidence_text(&settings, &out.outcome, lines.len(), week);
+        // The band that decides: the longest needed that did not pass, else
+        // the longest needed (a week without lines).
+        if needed.is_empty() {
+            needed.insert(WEEK_HORIZON);
+        }
+        let state = |h: u32| table.as_ref().map_or("not_measured", |p| p.ahead_state(h));
+        let decides = needed.iter().rev().find(|h| state(**h) != "passed").or_else(|| needed.iter().next_back()).copied().unwrap_or(WEEK_HORIZON);
+        out.week_band = state(decides).to_string();
+        out.band_days = decides;
+        // The days of prices kept: Blizzard's own are kept 30 days whatever
+        // the setting says.
+        let kept = if settings.source == crate::SourcePreference::Blizzard { settings.history_days.min((capital_store::BLIZZARD_TTL_SECS / DAY) as u32) } else { settings.history_days };
+        out.evidence_text = evidence_text(&settings, &out.outcome, lines.len(), &out.week_band, decides, &needed, kept);
         // The whole stock's risk.
         let with_base: Vec<Copper> = lines.iter().filter_map(|l| l.risk).collect();
         out.risk = (!with_base.is_empty()).then(|| with_base.iter().sum());
@@ -809,16 +903,45 @@ impl Engine {
         Ok((g, now))
     }
 
-    /// Measures the weekly rhythm of `market` now ([`capital_core::weekly`]):
-    /// the weeks of the candidates and of the most traded consumables.
-    pub(crate) fn measure_rhythm(&self, market: &MarketKey, now: Timestamp, candidates: &[ItemId], raid_opened: Option<Timestamp>) -> Result<RhythmGate> {
-        let anchor = next_reset(market.region, now);
-        let since = anchor - (RHYTHM_WEEKS + 1) * WEEK;
+    /// The rhythm's group: the candidates and the most traded consumables.
+    fn rhythm_items(&self, market: &MarketKey, now: Timestamp, candidates: &[ItemId]) -> Result<Vec<ItemId>> {
         let table = self.market_table_filtered(market, "", &MarketFilter { category: "Consumable".into(), liquid_only: false }, MarketSort::Turnover, RHYTHM_UNIVERSE, now)?;
         let mut ids: Vec<ItemId> = candidates.to_vec();
         ids.extend(table.rows.iter().map(|r| r.item_id));
         ids.sort_unstable();
         ids.dedup();
+        Ok(ids)
+    }
+
+    /// Each product's share of the raid week's sales by day, from the
+    /// house's own scans ([`weekly::sales_shares`]): its own when it sold in
+    /// two complete weeks scanned, else the rhythm's group's; a product
+    /// with neither is left out (its sales by day are not measured).
+    fn day_shares(&self, market: &MarketKey, reset: Timestamp, now: Timestamp, products: &[ItemId]) -> Result<HashMap<ItemId, SalesShares>> {
+        let since = reset - SALES_WEEKS * WEEK;
+        let db = self.db();
+        let scanned = weekly::scanned_weeks(&db.scanned_by_day(market, since)?, reset, now);
+        if (scanned.len() as u32) < weekly::MIN_SALES_WEEKS {
+            return Ok(HashMap::new());
+        }
+        let sold = db.sales_by_day(market, since)?;
+        drop(db);
+        let mut group: BTreeMap<Timestamp, u64> = BTreeMap::new();
+        for id in self.rhythm_items(market, now, products)? {
+            for (at, n) in sold.get(&id).into_iter().flatten() {
+                *group.entry(*at).or_insert(0) += n;
+            }
+        }
+        let group = weekly::sales_shares(&group.into_iter().collect::<Vec<_>>(), &scanned, reset);
+        Ok(products.iter().filter_map(|p| sold.get(p).and_then(|v| weekly::sales_shares(v, &scanned, reset)).or_else(|| group.clone()).map(|s| (*p, s))).collect())
+    }
+
+    /// Measures the weekly rhythm of `market` now ([`capital_core::weekly`]):
+    /// the weeks of the candidates and of the most traded consumables.
+    pub(crate) fn measure_rhythm(&self, market: &MarketKey, now: Timestamp, candidates: &[ItemId], raid_opened: Option<Timestamp>) -> Result<RhythmGate> {
+        let anchor = next_reset(market.region, now);
+        let since = anchor - (RHYTHM_WEEKS + 1) * WEEK;
+        let ids = self.rhythm_items(market, now, candidates)?;
         let db = self.db();
         let mut items = Vec::new();
         for id in ids {

@@ -247,13 +247,14 @@ const RANGES_AGE: i64 = 3_600;
 
 /// Invented tables for the ranges of one demo house, in the form a
 /// measurement keeps them ([`crate::calibrate`]): price errors drawn around
-/// zero with a fixed spread (wider a week ahead), plan picks with a fixed spread around the
+/// zero with a fixed spread (wider a week ahead, wider still two weeks
+/// ahead), plan picks with a fixed spread around the
 /// price they counted, margins that fade over two weeks. Nothing here is
 /// measured on any real house: it only lets the demo show its ranges. The
 /// tables are put through the same tests a measurement puts them through,
 /// and ship only when they pass.
 fn demo_ranges(market: &MarketKey, seed: u64) -> Vec<(String, f64, i64)> {
-    use capital_core::calibration::{MarginPersistence, PersistPair, Pick, PickBands, PriceBands, PriceError, BAND_HORIZONS, PERSIST_DAYS, WEEK_HORIZON};
+    use capital_core::calibration::{MarginPersistence, PersistPair, Pick, PickBands, PriceBands, PriceError, BAND_HORIZONS, PERSIST_DAYS, TWO_WEEK_HORIZON, WEEK_HORIZON};
     use capital_core::outcome::Quantiles3;
     let mut rng = Rng(seed);
     // Price errors: four weeks of decision days, every tier and class.
@@ -269,6 +270,12 @@ fn demo_ranges(market: &MarketKey, seed: u64) -> Vec<(String, f64, i64)> {
     let mut week_rng = Rng(seed ^ 0x7DA7_5EED);
     let week_spread = Quantiles3::new(-0.34, 0.0, 0.40);
     errors.extend((0..4_200usize).map(|i| PriceError { t: i % 21, h: WEEK_HORIZON, tier: (i % 5) as u8, rel: ((i / 5) % 8) as u8, dear: false, r: week_spread.at_z(week_rng.normal()) }));
+    // Two weeks ahead, wider again, on the decision days of a longer
+    // history as a measurement takes them (nine weeks of decision days with
+    // two weeks after each; its own draws).
+    let mut two_rng = Rng(seed ^ 0x14DA_75EE);
+    let two_spread = Quantiles3::new(-0.42, 0.0, 0.50);
+    errors.extend((0..6_300usize).map(|i| PriceError { t: i % 63, h: TWO_WEEK_HORIZON, tier: (i % 5) as u8, rel: ((i / 5) % 8) as u8, dear: false, r: two_spread.at_z(two_rng.normal()) }));
     let price = PriceBands::test_split(&errors);
     // Plan picks: four weeks, two budgets a day, the demo's products.
     let products: [(u32, i64); 5] = [(900_004, 1_150), (900_005, 2_600), (900_007, 700), (900_009, 1_900), (900_011, 41_000)];

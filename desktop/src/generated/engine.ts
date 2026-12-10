@@ -1760,8 +1760,9 @@ export interface ResetStockInfo {
   /** The head line without the reset's date (the panel's title says it). */
   amount: string;
   evidence_text: string;
-  /** The price band a week ahead, the only one the lines draw from: `passed`, `failed` (its coverage test) or `not_measured`; without it, no line has a range and `evidence_text` says why. */
+  /** The price bands ahead the lines draw from (seven days, or fourteen for the lines that sell later on): the state of the one that decides (`passed`, `failed` its coverage test, or `not_measured`: the longest needed that did not pass, else the longest needed) and its horizon, `band_days` (7 or 14). A line whose band did not pass has no range, and so neither has the plan; `evidence_text` says which. */
   week_band: string;
+  band_days: number;
   /** The lines' sum, scenario by scenario. */
   outcome: OutcomeInfo;
   /** Said once: the stock is not added to today's number. */
@@ -1822,6 +1823,12 @@ export interface CalibrationInfo {
   price_dear_7d: number | null;
   price_used_7d: boolean;
   price_state_7d: string;
+  /** The same two weeks ahead (measured on a longer history, with its own halves): the stock for the reset's lines that sell more than a week from now draw from it. */
+  price_cases_14d: number;
+  price_cover_14d: number | null;
+  price_dear_14d: number | null;
+  price_used_14d: boolean;
+  price_state_14d: string;
   /** Profit bands of the crafts: the plan's past picks tested day by day, the share inside (75 to 85 % passes), whole plans inside, and whether they are used. */
   picks: number;
   picks_tested: number;

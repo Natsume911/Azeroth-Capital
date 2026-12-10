@@ -3450,10 +3450,14 @@ pub struct ResetStockInfo {
     /// The head line without the reset's date (the panel's title says it).
     pub amount: String,
     pub evidence_text: String,
-    /// The price band a week ahead, the only one the lines draw from:
-    /// `passed`, `failed` (its coverage test) or `not_measured`; without
-    /// it, no line has a range and `evidence_text` says why.
+    /// The price bands ahead the lines draw from (seven days, or fourteen
+    /// for the lines that sell later on): the state of the one that decides
+    /// (`passed`, `failed` its coverage test, or `not_measured`: the longest
+    /// needed that did not pass, else the longest needed) and its horizon,
+    /// `band_days` (7 or 14). A line whose band did not pass has no range,
+    /// and so neither has the plan; `evidence_text` says which.
     pub week_band: String,
+    pub band_days: u32,
     /// The lines' sum, scenario by scenario.
     pub outcome: OutcomeInfo,
     /// Said once: the stock is not added to today's number.
@@ -3487,6 +3491,7 @@ impl From<engine::ResetStock> for ResetStockInfo {
             amount: s.amount,
             evidence_text: s.evidence_text,
             week_band: s.week_band,
+            band_days: s.band_days,
             outcome: OutcomeInfo::from(&s.outcome),
             not_added: s.not_added,
             cash: s.cash,
@@ -3624,6 +3629,14 @@ pub struct CalibrationInfo {
     pub price_dear_7d: Option<f64>,
     pub price_used_7d: bool,
     pub price_state_7d: String,
+    /// The same two weeks ahead (measured on a longer history, with its
+    /// own halves): the stock for the reset's lines that sell more than a
+    /// week from now draw from it.
+    pub price_cases_14d: u32,
+    pub price_cover_14d: Option<f64>,
+    pub price_dear_14d: Option<f64>,
+    pub price_used_14d: bool,
+    pub price_state_14d: String,
     /// Profit bands of the crafts: the plan's past picks tested day by day,
     /// the share inside (75 to 85 % passes), whole plans inside, and
     /// whether they are used.
@@ -3660,6 +3673,11 @@ impl CalibrationInfo {
             price_dear_7d: cover(capital_core::calibration::WEEK_HORIZON, true),
             price_used_7d: price.is_some_and(|p| p.week_ships),
             price_state_7d: price.map_or("not_measured", |p| p.week_state()).into(),
+            price_cases_14d: price.and_then(|p| p.two_weeks_test()).map_or(0, |t| t.cases),
+            price_cover_14d: cover(capital_core::calibration::TWO_WEEK_HORIZON, false),
+            price_dear_14d: cover(capital_core::calibration::TWO_WEEK_HORIZON, true),
+            price_used_14d: price.is_some_and(|p| p.two_weeks_ships),
+            price_state_14d: price.map_or("not_measured", |p| p.two_weeks_state()).into(),
             picks: picks.map_or(0, |p| p.cases),
             picks_tested: picks.map_or(0, |p| p.test.tested),
             picks_cover: picks.filter(|p| p.test.tested > 0).map(|p| p.test.coverage()),

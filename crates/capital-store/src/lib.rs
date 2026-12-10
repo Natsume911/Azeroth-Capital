@@ -1381,6 +1381,32 @@ impl Store {
         Ok((observed, out))
     }
 
+    /// Units the scans saw sold since `since`, per item and per day of 24
+    /// hours from `since` (each day by its start): an interval counts in
+    /// the day it ends (the scans are hourly).
+    pub fn sales_by_day(&self, market: &MarketKey, since: Timestamp) -> Result<HashMap<ItemId, Vec<(Timestamp, u64)>>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT item_id, (at - 1 - ?2) / 86400 AS d, SUM(units) FROM sales WHERE market = ?1 AND at > ?2 GROUP BY item_id, d ORDER BY item_id, d",
+        )?;
+        let rows = stmt.query_map(params![market.id(), since], |r| Ok((r.get::<_, ItemId>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?;
+        let mut out: HashMap<ItemId, Vec<(Timestamp, u64)>> = HashMap::new();
+        for row in rows {
+            let (item, d, units) = row?;
+            out.entry(item).or_default().push((since + d * DAY, units.max(0) as u64));
+        }
+        Ok(out)
+    }
+
+    /// Seconds of compared scans since `since`, per day of 24 hours from
+    /// `since` (as [`Store::sales_by_day`] counts them).
+    pub fn scanned_by_day(&self, market: &MarketKey, since: Timestamp) -> Result<Vec<(Timestamp, i64)>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT (at - 1 - ?2) / 86400 AS d, SUM(seconds) FROM sales_intervals WHERE market = ?1 AND at > ?2 GROUP BY d ORDER BY d",
+        )?;
+        let rows = stmt.query_map(params![market.id(), since], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
+        rows.map(|r| r.map(|(d, secs)| (since + d * DAY, secs)).map_err(Into::into)).collect()
+    }
+
     // ------------------------------------------------------- auction lives
 
     /// The small number a house goes by in the lives' tables, made the

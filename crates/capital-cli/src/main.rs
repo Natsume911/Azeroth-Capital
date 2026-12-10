@@ -698,7 +698,11 @@ fn print_calibration(r: &capital_engine::calibrate::CalibrationReport) {
             pct(t.dear_below),
             t.width,
             t.dear_width,
-            if t.h == capital_core::calibration::WEEK_HORIZON { " (a week ahead: its own gate)" } else { "" }
+            match t.h {
+                capital_core::calibration::WEEK_HORIZON => " (a week ahead: its own gate)",
+                capital_core::calibration::TWO_WEEK_HORIZON => " (two weeks ahead: its own gate, on its own longer history)",
+                _ => "",
+            }
         );
     }
     let weak: Vec<_> = p.class_test.iter().filter(|(_, n, _)| *n > CLASS_FLOOR_CASES).take(4).collect();
@@ -709,15 +713,24 @@ fn print_calibration(r: &capital_engine::calibrate::CalibrationReport) {
     let failed = p.class_test.iter().filter(|(_, n, c)| *n > CLASS_FLOOR_CASES && *c < CLASS_FLOOR).count();
     println!("  Classes under {:.0} % with over {CLASS_FLOOR_CASES} cases: {failed} (\"cannot be estimated\"). Share of an error common to a day: {:.1} %.", CLASS_FLOOR * 100.0, p.rho * 100.0);
     println!("  Price bands at 1 and 3 days: {}.", if p.ships { "pass: ranges shown" } else { "do not pass: no range (\"first estimate\")" });
-    println!(
-        "  Price band a week ahead (its own gate, the same test; only the stock for the reset uses it): {}.",
-        match (p.week_state(), p.week_test()) {
-            ("passed", _) => "passes: the stock for the reset shows its ranges".to_string(),
-            ("failed", _) => "does not pass its coverage test: the stock for the reset has no range".to_string(),
-            (_, Some(t)) => format!("not measured: {} cases tested, {} needed; the stock for the reset has no range", t.cases, capital_core::calibration::MIN_TABLE),
-            _ => "not measured: the stock for the reset has no range".to_string(),
-        }
-    );
+    for (h, label) in [(capital_core::calibration::WEEK_HORIZON, "a week ahead"), (capital_core::calibration::TWO_WEEK_HORIZON, "two weeks ahead")] {
+        println!(
+            "  Price band {label} (its own gate, the same test; only the stock for the reset uses it): {}.",
+            match (p.ahead_state(h), p.test_at(h)) {
+                ("passed", _) => "passes: the stock for the reset shows its ranges".to_string(),
+                ("failed", _) => "does not pass its coverage test: the stock for the reset has no range where it needs it".to_string(),
+                (_, Some(t)) => format!("not measured: {} cases tested, {} needed; the stock for the reset has no range where it needs it", t.cases, capital_core::calibration::MIN_TABLE),
+                _ => "not measured: the stock for the reset has no range where it needs it".to_string(),
+            }
+        );
+    }
+    if r.two_weeks_days > 0 {
+        println!(
+            "  (Two weeks ahead measured on {} days of history, its own halves: under {} days its first half has no decision day whose two weeks end before the second half starts.)",
+            r.two_weeks_days,
+            capital_engine::calibrate::TWO_WEEK_MIN_DAYS
+        );
+    }
     println!();
     println!("Profit bands of the crafts (ln(price fetched the day after / price counted) of the plan's own picks, rule in use, 300 g and 5 000 g a day).");
     println!("Each day's picks get the bands of the picks before (4 days and 60 picks at least). Gate: {:.0} to {:.0} % inside on {MIN_PICKS} picks or more.", PICK_COVER.0 * 100.0, PICK_COVER.1 * 100.0);
@@ -842,9 +855,9 @@ fn print_reset_stock(s: &capital_engine::ResetStock) {
     };
     println!("{} · {}{}", s.headline, s.evidence_text, o.loss_tenths().filter(|_| o.p50.is_some()).map(|n| format!(" · loses {}", odds(n))).unwrap_or_default());
     println!("  {}", s.not_added);
-    println!("  price band a week ahead: {}", s.week_band.replace('_', " "));
+    println!("  price band ahead (the one that decides): {} days, {}", s.band_days, s.week_band.replace('_', " "));
     println!("  the raid week: {}", s.days.iter().map(|d| format!("day {} {} {}", d.day, d.weekday, show_day(d.starts_at))).collect::<Vec<_>>().join(", "));
-    println!("  materials {} of {} to spend", gold(s.gold), gold(s.cash));
+    println!("  materials {} of {} to spend (today's plan spends {} on its other lines)", gold(s.gold), gold(s.cash), gold(s.today_gold));
     for l in &s.lines {
         let band = match (l.outcome.p10, l.outcome.p50, l.outcome.p90) {
             (Some(lo), Some(mid), Some(hi)) => format!("{} ({} to {})", gold(mid), gold(lo), gold(hi)),
@@ -866,6 +879,12 @@ fn print_reset_stock(s: &capital_engine::ResetStock) {
             band
         );
         println!("        {}", l.why);
+        println!(
+            "        sells about {:.1} days from now: {}-day band{}",
+            l.sale_days,
+            l.band_days,
+            l.day_sales_share.map(|x| format!(" · the day picked takes {:.1} % of the week's sales (average 14.3 %)", x * 100.0)).unwrap_or_default()
+        );
         let price = |p: Option<i64>| p.map(gold).unwrap_or_else(|| "-".into());
         println!("        expected {} · before the run-up {} · {}", price(l.expected_price), price(l.base_price), if l.risk_text.is_empty() { "no raid run-up yet" } else { l.risk_text.as_str() });
     }
@@ -878,7 +897,7 @@ fn print_reset_stock(s: &capital_engine::ResetStock) {
     let r = &s.rhythm;
     let pct = |v: Option<f64>| v.map(|x| format!("{x:+.2} %")).unwrap_or_else(|| "-".into());
     println!(
-        "Weekly rhythm gate: {} · {} item-weeks over {} weeks tested (needs {} over {}) · mean gain {} (needs +{:.0} %), 80 % lower bound {} (needs above 0, bootstrap by whole weeks) · {} complete weeks of {} items, {} after the raids opened · shrink toward the group: k = {} weeks (a convention){}",
+        "Weekly rhythm gate: {} · {} item-weeks over {} weeks tested, all after the raids opened (needs {} over {}) · mean gain {} (needs +{:.0} %), 80 % lower bound {} (needs above 0, bootstrap by whole weeks) · {} complete weeks of {} items, {} after the raids opened · shrink toward the group: k = {} weeks (a convention){}",
         r.state,
         r.cases,
         r.tested_weeks,
