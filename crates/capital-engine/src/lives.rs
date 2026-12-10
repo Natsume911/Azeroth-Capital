@@ -526,7 +526,15 @@ impl Engine {
             (w(|h| h.curves_used()), w(|h| h.recon), n)
         };
         sentences.push(match state {
-            "no_scans" => t("Vite delle aste: servono le tue chiavi Battle.net, che leggono la casa d'aste ogni ora.", "Auction lives: they need your Battle.net keys, which read the auction house every hour."),
+            // A scan already came: the lives start with the next one.
+            "no_scans" if last_scan.is_some() => t(
+                &format!("Vite delle aste: la prima scansione è arrivata alle {} UTC; le vite partono dal confronto con la prossima, di solito entro un'ora.", clock(last_scan.unwrap_or(0))),
+                &format!("Auction lives: the first scan came at {} UTC; the lives start from the comparison with the next one, usually within the hour.", clock(last_scan.unwrap_or(0))),
+            ),
+            "no_scans" => t(
+                "Vite delle aste: nessuna scansione oraria ancora. Partono con le tue chiavi Battle.net, al prossimo aggiornamento dei prezzi.",
+                "Auction lives: no hourly scan yet. They start with your Battle.net keys, at the next price update.",
+            ),
             "collecting" => t(
                 &format!("Vite delle aste: {} giorni di scansioni su {DAYS_NEEDED}. Finché non bastano, la probabilità di vendita viene dal prezzo minimo ora per ora.", counts.days.min(DAYS_NEEDED)),
                 &format!("Auction lives: {} days of scans of {DAYS_NEEDED}. Until there are enough, the chance of selling comes from the hourly lowest price.", counts.days.min(DAYS_NEEDED)),
@@ -877,7 +885,7 @@ mod tests {
         let other = MarketKey::new(Region::Eu, "normal", House::Horde);
         let st = e.lives_state(&other, T0).unwrap();
         assert_eq!(st.state, "no_scans");
-        assert!(st.sentences[0].starts_with("Auction lives: they need your Battle.net keys"));
+        assert!(st.sentences[0].starts_with("Auction lives: no hourly scan yet."), "{}", st.sentences[0]);
     }
 
     #[test]

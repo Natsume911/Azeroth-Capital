@@ -301,7 +301,9 @@ function T.CycleLines()
 			ns.T("Clic: i craft uno per uno.", "Click: the crafts one by one."),
 		}, toProduction }
 	end
-	if c.cash then lines[#lines + 1] = { ns.T("Oro da spendere", "Gold to spend"), money(c.cash) } end
+	-- The gold the plan spends today; nothing to say when its materials are
+	-- already in the bags.
+	if c.cash and c.cash > 0 then lines[#lines + 1] = { ns.T("Oro che il piano spende", "Gold the plan spends"), money(c.cash) } end
 	local gold = ns.Session and ns.Session.SessionGold and ns.Session.SessionGold()
 	if gold then lines[#lines + 1] = { ns.T("Oro in questa sessione", "Gold this session"), gold } end
 	-- 1. Buy: what is still to buy, and where.
