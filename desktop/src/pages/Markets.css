@@ -97,14 +97,10 @@
   font-size: 13px;
   font-weight: 500;
 }
-.mk-hero-note {
-  font-size: 11.5px;
-  font-weight: 400;
-  color: var(--secondary);
-}
 .mk-detail-profit {
-  gap: 8px;
-  align-items: baseline;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 .mk-hero-route {
   white-space: nowrap;

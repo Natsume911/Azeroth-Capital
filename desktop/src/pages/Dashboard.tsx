@@ -30,9 +30,9 @@ import { L, locale } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad, useStore } from "../store";
 import { engine, type AlertItem, type CharacterSummary, type CooldownInfo, type Dashboard, type EventItemInfo, type GameEventInfo, type MarketTrendInfo, type MoneyPoint, type StockAdviceInfo, type TrendMoverInfo } from "../generated/engine";
-import { Chip, Coins, Disclosure, EmptyLine, EmptyState, MetricTile, Money, OutcomeFigure, Panel, Segmented, Spinner, TileGrid } from "../components/ui";
+import { Chip, Coins, Disclosure, EmptyLine, EmptyState, MetricTile, Money, OutcomeFigure, Panel, Segmented, Spinner, TileGrid, rangeScale } from "../components/ui";
 import { TimeChart } from "../components/charts";
-import { GoldLink, SetupStep, chooseGameFolder, countdown, dateOnly, dayStart, eventIcon, installAddon, measured, openCrafting, refreshNow, stockDetail, stockLine, stockTag, waitLine } from "./DashboardParts";
+import { GoldLink, SetupStep, chooseGameFolder, countdown, dateOnly, dayStart, eventIcon, installAddon, measured, openCrafting, refreshNow, StockRow } from "./DashboardParts";
 
 export function DashboardPage() {
   const dash = useLoad(() => engine.dashboard(market()), [], { quiet: true });
@@ -355,29 +355,15 @@ function WealthPanel(p: { points: MoneyPoint[]; days: number; onDays: (d: number
 
 /** What to do with the materials the characters own. */
 function StockPanel(p: { stock: StockAdviceInfo[] }) {
+  const stockScale = rangeScale(p.stock.slice(0, 4).map((a) => a.outcome));
   return (
     <Panel title={L("Le tue scorte", "Your stock")} trailing={<GoldLink onClick={() => store.openProduction("stock")}>{L("Apri Produzione", "Open Production")}</GoldLink>}>
       {p.stock.length === 0 ? (
         <EmptyLine text={L("Nessuna scorta letta dall'addon.", "No stock read by the addon.")} action={{ title: L("Importa dal gioco", "Import from the game"), run: () => store.openSettings("gioco") }} />
       ) : (
-        <div class="dx-list">
+        <div class="dx-list dx-rows">
           {p.stock.slice(0, 4).map((a) => (
-            <div key={a.item_id} class="dx-line dx-callout">
-              <span class="dx-chip-col">
-                <Chip text={Fmt.stockAction(a.action)} color={Fmt.stockColor(a.action)} />
-              </span>
-              <div class="lead">
-                <span class="dx-1line">{`${a.name} ×${a.quantity}`}</span>
-                <span class="caption dx-1line" title={stockDetail(a)}>
-                  {stockLine(a, true)}
-                </span>
-                {waitLine(a) && <span class="caption dx-1line">{waitLine(a)}</span>}
-              </div>
-              <div class="trail">
-                <Coins copper={a.value} />
-                {stockTag(a) && <Chip text={stockTag(a)!} color={Fmt.sellSpeedColor(a.speed)} />}
-              </div>
-            </div>
+            <StockRow key={a.item_id} a={a} scale={stockScale} />
           ))}
         </div>
       )}
@@ -530,6 +516,7 @@ function TopCrafts(p: { d: Dashboard }) {
 }
 
 function TopFlips(p: { d: Dashboard }) {
+  const scale = rangeScale(p.d.top_flips.map((f) => f.outcome));
   return (
     <Panel title={L("Occasioni d'acquisto", "Buying opportunities")} trailing={<GoldLink onClick={() => store.go("trading")}>{L("Apri Occasioni", "Open Bargains")}</GoldLink>}>
       {p.d.top_flips.length === 0 ? (
@@ -537,14 +524,10 @@ function TopFlips(p: { d: Dashboard }) {
       ) : (
         <div class="dx-list divided">
           {p.d.top_flips.map((f) => (
-            <div key={f.item_id} class="dx-line">
-              <div class="lead">
-                <span class="dx-1line">{f.name}</span>
-                <span class="caption">{L("sconto ", "discount ") + Fmt.ratio(f.discount) + ` · ${f.quantity}×`}</span>
-              </div>
-              <div class="trail">
-                <OutcomeFigure o={f.outcome} fallback={f.total_profit} loss stack />
-              </div>
+            <div key={f.item_id} class="dx-line dx-flip">
+              <span class="dx-1line dx-flip-name">{`${Fmt.int(f.quantity)}× ${f.name}`}</span>
+              <span class="caption num dx-flip-off">{L("sconto ", "discount ") + Fmt.ratio(f.discount)}</span>
+              <OutcomeFigure o={f.outcome} fallback={f.total_profit} loss scale={scale} />
             </div>
           ))}
         </div>

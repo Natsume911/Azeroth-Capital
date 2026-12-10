@@ -127,43 +127,234 @@ export function Money(p: { copper: number | null | undefined; signed?: boolean }
   );
 }
 
+// ------------------------------------------------------------- outcomes
+
+let tipSeq = 0;
+
 /**
- * What an action is expected to bring (the engine's `OutcomeInfo`), by the
- * rules every page follows: with a band (the house's tables passed) the
- * median and the band, `+4 g (tra 1 e 6)`, with, when the player's own
- * results bear on it, a small tag saying so (`verificato: 24 su 30 nella
- * fascia`), and, with `loss`, how often it loses; without one the mean as
- * the page shows money, with a small tag for why there is no band; with no
- * outcome at all, `fallback` (the figure shown before) and no tag. `stack`
- * puts the second part under the first, aligned right (`start`: left).
+ * A tooltip drawn over the page: it opens a moment after the pointer rests
+ * on its anchor, or at once when the anchor gets the keyboard's focus, and
+ * closes when either leaves (or the page scrolls). Spread `anchor` on the
+ * element it explains and put `pop(content)` anywhere inside the component.
  */
-export function OutcomeFigure(p: { o: OutcomeInfo | null | undefined; fallback: number; signed?: boolean; loss?: boolean; stack?: boolean; start?: boolean }) {
-  const signed = p.signed ?? true;
-  const cls = `outcome ${p.stack ? "stack" : ""} ${p.start ? "start" : ""}`;
-  const band = Fmt.band(p.o, signed);
-  if (band) {
-    const loss = p.loss ? Fmt.lossOdds(p.o) : null;
-    const own = Fmt.ownTag(p.o);
+export function useTip<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const [pos, setPos] = useState<{ left: number; top: number; placed: boolean } | null>(null);
+  const [id] = useState(() => `tip-${++tipSeq}`);
+  const show = (delay: number) => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      const r = ref.current?.getBoundingClientRect();
+      if (r) setPos({ left: r.left, top: r.bottom + 6, placed: false });
+    }, delay);
+  };
+  const hide = () => {
+    window.clearTimeout(timer.current);
+    setPos(null);
+  };
+  // Within the window: beside the right edge, above the anchor when there is no room under it.
+  useLayoutEffect(() => {
+    if (!pos || pos.placed || !pop.current || !ref.current) return;
+    const r = ref.current.getBoundingClientRect();
+    const w = pop.current.offsetWidth;
+    const h = pop.current.offsetHeight;
+    const left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8));
+    const top = r.bottom + 6 + h > window.innerHeight - 8 && r.top - h - 6 > 8 ? r.top - h - 6 : r.bottom + 6;
+    setPos({ left, top, placed: true });
+  }, [pos]);
+  useEffect(() => {
+    if (!pos) return;
+    document.addEventListener("scroll", hide, true);
+    window.addEventListener("resize", hide);
+    return () => {
+      document.removeEventListener("scroll", hide, true);
+      window.removeEventListener("resize", hide);
+    };
+  }, [pos !== null]);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return {
+    anchor: {
+      ref,
+      onMouseEnter: () => show(350),
+      onMouseLeave: hide,
+      onFocus: () => show(0),
+      onBlur: hide,
+      "aria-describedby": pos ? id : undefined,
+    },
+    pop: (content: ComponentChildren) =>
+      pos &&
+      createPortal(
+        <div id={id} ref={pop} role="tooltip" class="card tip" style={{ left: `${pos.left}px`, top: `${pos.top}px`, visibility: pos.placed ? "visible" : "hidden" }}>
+          {content}
+        </div>,
+        document.body,
+      ),
+  };
+}
+
+/** A tooltip's text: an optional title in bold, then one line each. */
+export function TipLines(p: { title?: string; lines: (string | null | undefined)[]; note?: string | null }) {
+  return (
+    <>
+      {p.title && <div class="tip-title">{p.title}</div>}
+      {p.lines
+        .filter((l): l is string => !!l)
+        .map((l, i) => (
+          <div key={i} class="tip-line">
+            {l}
+          </div>
+        ))}
+      {p.note && <div class="tip-note">{p.note}</div>}
+    </>
+  );
+}
+
+/** The span a group of range bars is drawn on: zero always inside it. */
+export interface RangeScale {
+  lo: number;
+  hi: number;
+}
+
+/** The scale of a group of outcomes, from the lowest P10 (or zero) to the highest P90 (or zero); none without a band. */
+export function rangeScale(list: (OutcomeInfo | null | undefined)[]): RangeScale | null {
+  let lo = 0;
+  let hi = 0;
+  let any = false;
+  for (const o of list) {
+    if (!Fmt.hasBand(o)) continue;
+    any = true;
+    lo = Math.min(lo, o.p10);
+    hi = Math.max(hi, o.p90);
+  }
+  return any && hi > lo ? { lo, hi } : null;
+}
+
+const BAR_W = 56;
+const BAR_H = 10;
+
+/**
+ * A band as a small bar: a track from P10 to P90 with a dot at the median,
+ * on the scale of its group so rows compare at a glance. A band that
+ * crosses zero shows the zero tick, its part below zero in the loss colour;
+ * `signed` colours the rest as a gain, otherwise neutral. Without a band, a
+ * faint dotted line keeps the place.
+ */
+export function RangeBar(p: { o: OutcomeInfo | null | undefined; scale?: RangeScale | null; signed?: boolean }) {
+  const o = p.o;
+  if (!Fmt.hasBand(o)) {
     return (
-      <span class={cls}>
-        <span class="num outcome-band" style={signed ? { color: Fmt.signedColor(p.o!.p50) } : undefined}>
-          {band}
-        </span>
-        {(loss || own) && (
-          <span class="outcome-sub">
-            {loss && <span class="outcome-note">{loss}</span>}
-            {own && <span class="outcome-tag">{own}</span>}
-          </span>
-        )}
-      </span>
+      <svg class="range-bar" width={BAR_W} height={BAR_H} aria-hidden="true">
+        <line class="rb-none" x1={2} x2={BAR_W - 2} y1={BAR_H / 2} y2={BAR_H / 2} />
+      </svg>
     );
   }
-  const tag = Fmt.evidenceTag(p.o);
-  const value = p.o ? p.o.mean : p.fallback;
+  const own = rangeScale([o]);
+  const s = p.scale && p.scale.lo <= o.p10 && p.scale.hi >= o.p90 ? p.scale : own;
+  const pad = 3;
+  const span = s ? s.hi - s.lo : 1;
+  const x = (v: number) => pad + ((v - (s ? s.lo : 0)) / span) * (BAR_W - 2 * pad);
+  const lo = x(o.p10);
+  const hi = Math.max(x(o.p90), lo + 1);
+  const zero = x(0);
+  const mid = x(o.p50);
+  const y = BAR_H / 2 - 1.5;
+  const crosses = o.p10 < 0 && o.p90 > 0;
+  const gain = p.signed === false ? "rb-neutral" : "rb-gain";
   return (
-    <span class={cls}>
-      {signed ? <Money copper={value} signed /> : <Coins copper={value} />}
+    <svg class="range-bar" width={BAR_W} height={BAR_H} aria-hidden="true">
+      <line class="rb-base" x1={pad} x2={BAR_W - pad} y1={BAR_H / 2} y2={BAR_H / 2} />
+      {o.p10 < 0 && <rect class="rb-loss" x={lo} y={y} width={Math.max((crosses ? zero : hi) - lo, 1)} height={3} rx={1.5} />}
+      {o.p90 > 0 && <rect class={gain} x={crosses ? zero : lo} y={y} width={Math.max(hi - (crosses ? zero : lo), 1)} height={3} rx={1.5} />}
+      {crosses && <line class="rb-zero" x1={zero} x2={zero} y1={0.5} y2={BAR_H - 0.5} />}
+      <circle class={o.p50 < 0 ? "rb-dot loss" : "rb-dot"} cx={mid} cy={BAR_H / 2} r={3} />
+    </svg>
+  );
+}
+
+/**
+ * What an action is expected to bring (the engine's `OutcomeInfo`) in a
+ * row, on one line: the median in compact money (`+61s`) and its band as a
+ * small bar on the group's `scale`; with `loss`, an amber chip when it
+ * loses 2 times in 10 or more. The band in words, how often it loses and
+ * the player's own results behind it are in its tooltip (`tip={false}`
+ * when the whole row has one). Without a band the mean, and why there is
+ * none in the tooltip; with no outcome at all, `fallback`. `point` is a
+ * figure that has no range by nature (a vendor's price, a sure profit):
+ * the bar's place stays empty, so the medians of a list still line up.
+ */
+export function OutcomeFigure(p: { o: OutcomeInfo | null | undefined; fallback: number; signed?: boolean; loss?: boolean; scale?: RangeScale | null; tip?: boolean; start?: boolean; point?: boolean }) {
+  const signed = p.signed ?? true;
+  const tip = useTip<HTMLSpanElement>();
+  const value = Fmt.median(p.o, p.fallback);
+  const chip = p.loss ? Fmt.lossChip(p.o) : null;
+  const withTip = p.tip !== false;
+  return (
+    <span class={`outcome ${p.start ? "start" : ""}`} {...(withTip ? tip.anchor : {})} tabIndex={withTip ? 0 : undefined}>
+      {chip && (
+        <span class="chip outcome-loss" style={{ color: "var(--caution)" }}>
+          {chip}
+        </span>
+      )}
+      <span class="num outcome-median" style={signed ? { color: Fmt.signedColor(value) } : undefined}>
+        {Fmt.compactCoins(value, signed)}
+      </span>
+      {p.point ? <span class="range-bar-space" aria-hidden="true" /> : <RangeBar o={p.o} scale={p.scale} signed={signed} />}
+      {withTip && tip.pop(<TipLines lines={Fmt.outcomeTip(p.o, p.fallback, signed)} />)}
+    </span>
+  );
+}
+
+/**
+ * A big single figure (a tile, the best trade): the median in compact
+ * money with its band under it, and how often it loses only when that
+ * matters (2 times in 10 or more); without a band the mean and why.
+ * `after` sits beside the median (a return, a unit).
+ */
+export function BandFigure(p: { o: OutcomeInfo | null | undefined; fallback: number; signed?: boolean; loss?: boolean; after?: ComponentChildren }) {
+  const signed = p.signed ?? true;
+  const parts = Fmt.bandParts(p.o, signed);
+  const value = Fmt.median(p.o, p.fallback);
+  const loss = parts && p.loss !== false ? Fmt.lossLine(p.o) : null;
+  const tag = parts ? null : Fmt.evidenceTag(p.o);
+  return (
+    <span class="band-figure">
+      <span class="band-top">
+        <span class="num band-median" style={signed ? { color: Fmt.signedColor(value) } : undefined}>
+          {parts ? parts.median : Fmt.compactCoins(value, signed)}
+        </span>
+        {p.after}
+      </span>
+      {parts && <span class="num band-range">{parts.range}</span>}
+      {loss && <span class="band-loss">{loss}</span>}
       {tag && <span class="outcome-tag">{tag}</span>}
+    </span>
+  );
+}
+
+/**
+ * An outcome in full words, for a detail pane: the median and the band
+ * with their full coins, then how often it loses (with `loss`) and the
+ * player's own results behind it, or why there is no band.
+ */
+export function OutcomeWords(p: { o: OutcomeInfo | null | undefined; fallback: number; signed?: boolean; loss?: boolean }) {
+  const signed = p.signed ?? true;
+  const words = Fmt.bandWords(p.o, signed);
+  const value = Fmt.median(p.o, p.fallback);
+  const notes = words ? [p.loss ? Fmt.lossOdds(p.o) : null, Fmt.ownTag(p.o)] : [Fmt.evidenceTag(p.o)];
+  return (
+    <span class="outcome-words">
+      <span class="num outcome-median" style={signed ? { color: Fmt.signedColor(value) } : undefined}>
+        {words ?? (signed ? Fmt.signedCoins(value) : Fmt.coins(value))}
+      </span>
+      {notes
+        .filter((n): n is string => !!n)
+        .map((n) => (
+          <span key={n} class="caption">
+            {n}
+          </span>
+        ))}
     </span>
   );
 }

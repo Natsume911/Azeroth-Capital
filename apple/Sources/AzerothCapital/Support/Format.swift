@@ -41,6 +41,34 @@ enum Fmt {
         (copper > 0 ? "+" : "") + coins(copper)
     }
 
+    /// An amount as a row shows it, never more than two coins: from 1g gold
+    /// and silver (`1g 44s`, the thousands grouped), under 1g silver only
+    /// (`61s`), under 1s copper (`45c`). Cut, not rounded, as the coins are;
+    /// `signed` writes the `+` of a gain. Full coins stay in tooltips and
+    /// detail panes. The Windows app writes the same (`compactCoins`).
+    static func compactCoins(_ copper: Int64, signed: Bool = false) -> String {
+        let v = copper.magnitude
+        let sign = copper < 0 ? "−" : (signed && copper > 0 ? "+" : "")
+        let g = v / 10_000, s = (v / 100) % 100
+        if g > 0 { return sign + int(g) + "g" + (s > 0 ? " \(s)s" : "") }
+        if s > 0 { return sign + "\(s)s" }
+        return sign + "\(v)c"
+    }
+
+    /// A sum as the end of a list says it: `circa 3 g` / `about 3g` from 1g
+    /// (whole gold, as the engine's sentences), under it the compact coins
+    /// (`circa 45s`).
+    static func aboutAmount(_ copper: Int64) -> String {
+        let body: String
+        if copper.magnitude >= 10_000 {
+            let n = goldNumber(copper, signed: false)
+            body = L("\(n) g", "\(n)g")
+        } else {
+            body = compactCoins(copper)
+        }
+        return L("circa \(body)", "about \(body)")
+    }
+
     // ------------------------------------------------------------ outcomes
 
     /// Copper to whole gold, halves away from zero: the rounding of the
@@ -74,24 +102,76 @@ enum Fmt {
         return o.evidence == "market" && o.p10 != nil && o.p50 != nil && o.p90 != nil
     }
 
-    /// The median and the band that holds eight cases in ten: `+4 g (tra
-    /// 1 e 6)` / `+4g (1 to 6)` when the three are whole gold, else each
-    /// with its coins: `+2g (tra −40s e +3g)`. The bounds carry their sign
-    /// when the band reaches below zero; `signed` writes the median's `+`.
-    /// Nil without a band. The Windows app writes the same (`format.ts`).
-    static func band(_ o: OutcomeInfo?, signed: Bool = true) -> String? {
+    /// The median and the band that holds eight cases in ten, in compact
+    /// money, in two parts for a big figure that puts the band under the
+    /// median: `+4 g` and `(tra 1 e 6)` / `+4g` and `(1 to 6)` when the three
+    /// are whole gold, else `+61s` and `(tra 13s e 1g 2s)`. The bounds carry
+    /// their sign when the band reaches below zero (`(tra −40s e +3g 5s)`);
+    /// `signed` writes the median's `+`. Nil without a band. The Windows app
+    /// writes the same (`bandParts`).
+    static func bandParts(_ o: OutcomeInfo?, signed: Bool = true) -> (median: String, range: String)? {
         guard let o, o.evidence == "market", let lo = o.p10, let mid = o.p50, let hi = o.p90 else { return nil }
         let crosses = lo < 0
         if [lo, mid, hi].allSatisfy({ $0.magnitude >= 10_000 }) {
             let m = goldNumber(mid, signed: signed)
             let l = goldNumber(lo, signed: crosses)
             let h = goldNumber(hi, signed: crosses)
-            return L("\(m) g (tra \(l) e \(h))", "\(m)g (\(l) to \(h))")
+            return (median: L("\(m) g", "\(m)g"), range: L("(tra \(l) e \(h))", "(\(l) to \(h))"))
         }
-        let m = rangeCoins(mid, signed: signed)
-        let l = rangeCoins(lo, signed: crosses)
-        let h = rangeCoins(hi, signed: crosses)
+        let l = compactCoins(lo, signed: crosses)
+        let h = compactCoins(hi, signed: crosses)
+        return (median: compactCoins(mid, signed: signed), range: L("(tra \(l) e \(h))", "(\(l) to \(h))"))
+    }
+
+    /// The band in words with its full coins, for a tooltip or a detail
+    /// pane: `+61s 94c (tra 13s 70c e 1g 2s)`, the bounds signed when the
+    /// band reaches below zero. Nil without a band.
+    static func bandWords(_ o: OutcomeInfo?, signed: Bool = true) -> String? {
+        guard let o, hasBand(o), let lo = o.p10, let mid = o.p50, let hi = o.p90 else { return nil }
+        let crosses = lo < 0
+        let l = crosses ? signedCoins(lo) : coins(lo)
+        let h = crosses ? signedCoins(hi) : coins(hi)
+        let m = signed ? signedCoins(mid) : coins(mid)
         return L("\(m) (tra \(l) e \(h))", "\(m) (\(l) to \(h))")
+    }
+
+    /// The figure a row shows: the median with a band, else the mean, else
+    /// `fallback` (no outcome at all).
+    static func median(_ o: OutcomeInfo?, fallback: Int64) -> Int64 {
+        if let o, hasBand(o), let mid = o.p50 { return mid }
+        return o?.mean ?? fallback
+    }
+
+    /// The loss odds that matter, from 2 in 10, as a row's small amber chip:
+    /// `perde 2 su 10` (`loses 2 in 10`). Nil under 2 in 10 or without a
+    /// band.
+    static func lossChip(_ o: OutcomeInfo?) -> String? {
+        guard let o, hasBand(o), let n = o.lossTenths, n >= 2 else { return nil }
+        if n >= 10 { return L("perde quasi sempre", "almost always loses") }
+        return L("perde \(n) su 10", "loses \(n) in 10")
+    }
+
+    /// `lossOdds` only when it matters (from 2 in 10), for the line under a
+    /// big figure.
+    static func lossLine(_ o: OutcomeInfo?) -> String? {
+        guard let o, hasBand(o), let n = o.lossTenths, n >= 2 else { return nil }
+        return lossOdds(o)
+    }
+
+    /// What a row's tooltip says of its outcome, line by line: the band with
+    /// its full coins, how often it loses (with `loss`), the player's own
+    /// results behind it; or the mean with why there is no band; `fallback`
+    /// with no outcome at all.
+    static func outcomeTip(_ o: OutcomeInfo?, fallback: Int64, signed: Bool = true, loss: Bool = true) -> [String] {
+        if let words = bandWords(o, signed: signed) {
+            let odds: String? = loss ? lossOdds(o) : nil
+            let lines: [String?] = [words, odds, ownTag(o)]
+            return lines.compactMap { $0 }
+        }
+        let value = o?.mean ?? fallback
+        let text = signed ? signedCoins(value) : coins(value)
+        if let tag = evidenceTag(o) { return [text + " · " + tag] }
+        return [text]
     }
 
     /// Why an outcome has no band, as its small tag (nil with a band, or
@@ -142,25 +222,6 @@ enum Fmt {
         if n == 0 { return L("\(verb) meno di una volta su 10", "\(verb) less than once in 10") }
         if n >= 10 { return L("\(verb) più di 9 volte su 10", "\(verb) more than 9 times in 10") }
         return n == 1 ? L("\(verb) 1 volta su 10", "\(verb) 1 time in 10") : L("\(verb) \(n) volte su 10", "\(verb) \(n) times in 10")
-    }
-
-    /// An outcome in one line of text, for sentences and tooltips: the
-    /// band (with how often it loses when `loss`) and the player's own
-    /// results behind it (`+4 g (tra 1 e 6) · verificato: 24 su 30 nella
-    /// fascia`), else the mean with its tag (`+3g 45s · stima iniziale`);
-    /// `fallback`, the figure shown before, when there is no outcome.
-    /// `signed`: a gain with its `+`.
-    static func outcome(_ o: OutcomeInfo?, fallback: Int64, signed: Bool = true, loss: Bool = false) -> String {
-        if let b = band(o, signed: signed) {
-            var text = b
-            if loss, let odds = lossOdds(o) { text += " · " + odds }
-            if let own = ownTag(o) { text += " · " + own }
-            return text
-        }
-        let value = o?.mean ?? fallback
-        let text = signed ? signedCoins(value) : coins(value)
-        if let tag = evidenceTag(o) { return text + " · " + tag }
-        return text
     }
 
     /// `12,5 %` in Italian, `12.5%` in English; a sign before a rise when
@@ -652,6 +713,37 @@ enum Fmt {
         }
     }
 
+    /// How soon a lot sells, as a row's small chip: `in giornata`, `2–3
+    /// giri`, `lenta` (`within the day`, `2–3 listings`, `slow`).
+    static func speedChip(_ key: String) -> String? {
+        switch key {
+        case "within_day": return L("in giornata", "within the day")
+        case "two_or_three": return L("2–3 giri", "2–3 listings")
+        case "slow": return L("lenta", "slow")
+        default: return nil
+        }
+    }
+
+    /// A sale's tags: the length to list it for (`24 h`, neutral) and how
+    /// soon it sells, in the speed's colour.
+    static func saleTags(hours: UInt32?, speed: String?) -> [RowTag] {
+        var tags: [RowTag] = []
+        if let hours { tags.append(RowTag(text: "\(hours) h", color: .secondary)) }
+        if let speed, let word = speedChip(speed) { tags.append(RowTag(text: word, color: Color.speed(speed))) }
+        return tags
+    }
+
+    /// What cut a line of the plan short, as its chip: `poco oro`, `poco
+    /// tempo`, `tetto per oggetto` in amber, a cooldown (`ricarica`) in
+    /// neutral; nil for any other reason (its sentence goes in the tooltip).
+    static func limitTag(stop: String, limit: String?) -> RowTag? {
+        if stop == "cash" || limit == "cash" { return RowTag(text: L("poco oro", "low gold"), color: .caution) }
+        if stop == "time" { return RowTag(text: L("poco tempo", "little time"), color: .caution) }
+        if stop == "item_cap" { return RowTag(text: L("tetto per oggetto", "item cap"), color: .caution) }
+        if limit == "cooldown" { return RowTag(text: L("ricarica", "cooldown"), color: .secondary) }
+        return nil
+    }
+
     static func warning(_ code: String) -> String {
         switch code {
         case "no_volume": return L("volume sconosciuto", "unknown volume")
@@ -690,11 +782,11 @@ extension Color {
         }
     }
 
-    /// How soon a lot sells: within the day, in two or three listings, slow.
+    /// How soon a lot sells: within the day as a gain, in two or three
+    /// listings neutral, slow amber.
     static func speed(_ key: String) -> Color {
         switch key {
         case "within_day": return .profit
-        case "two_or_three": return .gold
         case "slow": return .caution
         default: return .secondary
         }

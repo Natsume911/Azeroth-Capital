@@ -319,24 +319,12 @@ struct DashboardView: View {
                 EmptyLine(text: L("Nessuna scorta letta dall'addon.", "No stock read by the addon."),
                           action: (title: L("Importa dal gioco", "Import from the game"), run: { Task { await model.importFromGame() } }))
             }
-            ForEach(stock.prefix(4)) { a in
-                HStack(alignment: .top, spacing: 10) {
-                    Chip(text: Fmt.stockAction(a.action), color: Fmt.stockColor(a.action)).frame(width: 70, alignment: .leading)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: "\(a.name) ×\(a.quantity)").lineLimit(1)
-                        Text(StockAdviceView.short(a, underName: true)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            .help(StockAdviceView.detail(a))
-                        if let wait = StockAdviceView.waitSentence(a) {
-                            Text(wait).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(wait)
-                        }
-                    }
-                    Spacer()
-                    if let tag = StockAdviceView.lengthTag(a) {
-                        Chip(text: tag, color: Color.speed(a.speed ?? ""))
-                    }
-                    Text(coins: a.value).monospacedDigit()
-                }
-                .font(.callout)
+            // One row each: the advice in words and the sale's band are
+            // the tooltip.
+            let shown = Array(stock.prefix(4))
+            let scale = StockAdviceView.scale(shown)
+            ForEach(shown) { a in
+                StockAdviceRow(advice: a, scale: scale)
             }
         }
     }
@@ -461,19 +449,31 @@ struct DashboardView: View {
             if d.topFlips.isEmpty {
                 EmptyLine(text: L("Nessuna occasione sopra le soglie impostate.", "No opportunity above your thresholds."))
             }
+            let scale = RangeScale(d.topFlips.map { $0.outcome })
             ForEach(d.topFlips) { f in
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(f.name).lineLimit(1)
-                        Text(L("sconto ", "discount ") + Fmt.ratio(f.discount) + " · \(f.quantity)×").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    OutcomeText(outcome: f.outcome, fallback: f.totalProfit, loss: true, stacked: true)
-                }
+                flipRow(f, scale: scale)
                 Divider()
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// A bargain on one row: `5× Item`, its profit's median and range bar;
+    /// the discount, the prices and the band in full coins are the tooltip.
+    private func flipRow(_ f: Flip, scale: RangeScale) -> some View {
+        let deal = L("Sconto \(Fmt.ratio(f.discount)): compra a \(Fmt.coins(f.buyUnit)), rivendi a \(Fmt.coins(f.sellUnit)).",
+                     "Discount \(Fmt.ratio(f.discount)): buy at \(Fmt.coins(f.buyUnit)), resell at \(Fmt.coins(f.sellUnit)).")
+        let tip = ([f.name, deal] + Fmt.outcomeTip(f.outcome, fallback: f.totalProfit)).joined(separator: "\n")
+        return Button { model.openItem(f.itemId) } label: {
+            HStack(spacing: 8) {
+                Text(verbatim: "\(Fmt.int(f.quantity))× \(f.name)").lineLimit(1)
+                Spacer(minLength: 8)
+                OutcomeText(outcome: f.outcome, fallback: f.totalProfit, loss: true, scale: scale, tip: tip)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(tip)
     }
 
     private func alerts(_ d: Dashboard) -> some View {

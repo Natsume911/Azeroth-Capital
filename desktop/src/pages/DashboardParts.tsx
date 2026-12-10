@@ -12,7 +12,7 @@ import * as Fmt from "../format";
 import { act, store } from "../store";
 import { call } from "../bridge";
 import type { CharacterSummary, GameEventInfo, StockAdviceInfo } from "../generated/engine";
-import { HelpTip } from "../components/ui";
+import { Chip, HelpTip, OutcomeFigure, TipLines, useTip, type RangeScale } from "../components/ui";
 
 /** The start of today, local time, in unix seconds. */
 export function dayStart(): number {
@@ -64,13 +64,14 @@ export function measured(e: GameEventInfo): string | null {
 }
 
 /**
- * What a sale at auction brings: `circa 3 g (tra 2 e 4)` with the house's
- * band (and the player's own results behind it: `· tarato su 12 tue
- * vendite`), else the mean with why there is none (`circa 3g 20s (stima
- * iniziale)`), else the net the advice counted; none without any.
+ * What a sale at auction brings, with its full coins: `circa 3g 20s (tra
+ * 2g 5s e 4g)` with the house's band (and the player's own results behind
+ * it: `· tarato su 12 tue vendite`), else the mean with why there is none
+ * (`circa 3g 20s (stima iniziale)`), else the net the advice counted; none
+ * without any.
  */
 function saleValue(a: StockAdviceInfo): string | null {
-  const band = Fmt.band(a.outcome, false);
+  const band = Fmt.bandWords(a.outcome, false);
   const own = Fmt.ownTag(a.outcome);
   if (band) return L(`circa ${band}`, `about ${band}`) + (own ? ` · ${own}` : "");
   const tag = Fmt.evidenceTag(a.outcome);
@@ -89,25 +90,65 @@ export function waitLine(a: StockAdviceInfo): string | null {
 
 /**
  * A sale at auction with its length worked out, in one sentence: `Vendi
- * 20× Y a 24 h: circa 3 g (tra 2 e 4), in circa 11 ore.` (none for other
- * advice).
+ * 20× Y a 24 h: circa 3g 20s (tra 2g 5s e 4g), in circa 11 ore.` (none
+ * for other advice). `short`, for a row whose chips already say the
+ * length and whose figure says what it brings: `Vendila all'asta, in circa
+ * 11 ore.`
  */
 function sellSentence(a: StockAdviceInfo, short = false): string | null {
   if (a.action !== "sell" || a.duration_hours === null) return null;
-  const value = saleValue(a);
-  const net = value ? `: ${value}` : "";
   // The hours only when it sells within the day: otherwise the row's tag
   // says it takes two or three listings, and a median would read as a promise.
   const when = a.sell_hours !== null && a.speed === "within_day" ? `, in ${Fmt.aboutHours(a.sell_hours)}` : "";
-  // Under a line that already names the lot (`20× Y`), the lot is left out.
-  if (short) return L(`Vendi a ${a.duration_hours} h${net}${when}.`, `Sell for ${a.duration_hours} h${net}${when}.`);
+  if (short) return L(`Vendila all'asta${when}.`, `Sell it at auction${when}.`);
+  const value = saleValue(a);
+  const net = value ? `: ${value}` : "";
   return L(`Vendi ${a.quantity}× ${a.name} a ${a.duration_hours} h${net}${when}.`, `Sell ${a.quantity}× ${a.name} for ${a.duration_hours} h${net}${when}.`);
 }
 
-/** The length and the speed of a sale at auction, as a row's tag: `24 h · in giornata`. */
-export function stockTag(a: StockAdviceInfo): string | null {
-  if (a.action !== "sell" || a.duration_hours === null) return null;
-  return a.speed ? `${a.duration_hours} h · ${Fmt.sellSpeed(a.speed)}` : `${a.duration_hours} h`;
+/** A sale's length and speed as a row's chips: `24 h`, `in giornata` (none for other advice). */
+export function SaleChips(p: { duration: number | null; speed: string | null }) {
+  const speed = Fmt.speedChip(p.speed);
+  return (
+    <>
+      {p.duration !== null && <Chip text={`${p.duration} h`} color="var(--secondary)" title={L("Durata dell'asta", "Length of the auction")} />}
+      {speed && <Chip text={speed} color={Fmt.sellSpeedColor(p.speed)} title={L("Quanto presto vende", "How soon it sells")} />}
+    </>
+  );
+}
+
+/** Who holds a material, and where: `Main · Borse 20, Alt · Banca 5`. */
+export function holdersText(a: StockAdviceInfo): string {
+  return a.holders.map((h) => `${h.character} · ${Fmt.location(h.location)} ${h.quantity}`).join(", ");
+}
+
+/**
+ * A material's advice on one row: what to do as its chip, `20× name`, a
+ * sale's length and speed as chips, then what it brings: a sale at auction
+ * its median with the band as a bar on the list's `scale`, a craft what it
+ * gains over selling, anything else its value. The advice in words and who
+ * holds it are in its tooltip; a click opens the item.
+ */
+export function StockRow(p: { a: StockAdviceInfo; scale: RangeScale | null }) {
+  const a = p.a;
+  const tip = useTip<HTMLButtonElement>();
+  const name = `${Fmt.int(a.quantity)}× ${a.name}`;
+  const sale = a.action === "sell";
+  let figure: ComponentChildren;
+  if (sale) figure = <OutcomeFigure o={a.outcome} fallback={a.sell_net ?? a.value} signed={false} scale={p.scale} tip={false} />;
+  else if (a.action === "craft" && a.craft) figure = <OutcomeFigure o={null} fallback={a.craft.total_gain} point tip={false} />;
+  else figure = <OutcomeFigure o={null} fallback={a.value} signed={false} point tip={false} />;
+  return (
+    <button type="button" class="dx-line dx-row" onClick={() => store.openItem(a.item_id)} {...tip.anchor}>
+      <span class="dx-chip-col">
+        <Chip text={Fmt.stockAction(a.action)} color={Fmt.stockColor(a.action)} />
+      </span>
+      <span class="dx-row-name dx-1line">{name}</span>
+      <span class="dx-plan-tags">{sale && <SaleChips duration={a.duration_hours} speed={a.speed} />}</span>
+      {figure}
+      {tip.pop(<TipLines title={name} lines={[stockDetail(a)]} note={holdersText(a) || null} />)}
+    </button>
+  );
 }
 
 /** What to do with one owned material, in words. */

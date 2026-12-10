@@ -6,14 +6,15 @@
 
 import "./Dashboard.css";
 import type { ComponentChildren } from "preact";
-import { Swords, TriangleExclamationPoint } from "lucide-preact";
+import { ArrowLeftRight, Hammer, Repeat2, Swords, Tag, TriangleExclamationPoint } from "lucide-preact";
+import type { LucideIcon } from "lucide-preact";
 import { L } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore } from "../store";
 import { engine, type GameEventInfo, type GoalLogInfo, type GoldGoalInfo, type GoldTodayInfo, type OutcomeInfo, type Plan, type PlanLineInfo, type StockAdviceInfo, type TodayPlanInfo, type TradingView } from "../generated/engine";
-import { Chip, Disclosure, EmptyLine, Money, MoneyField, OutcomeFigure, Panel, Spinner } from "../components/ui";
+import { Chip, Disclosure, EmptyLine, Money, MoneyField, OutcomeFigure, Panel, Spinner, TipLines, rangeScale, useTip, type RangeScale } from "../components/ui";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { GoldLink, SetupStep, chooseGameFolder, countdown, dayStart, installAddon, measured, refreshNow, stockDetail, stockLine, stockTag, howInGame, howInGameLabel, waitLine } from "./DashboardParts";
+import { GoldLink, SetupStep, StockRow, chooseGameFolder, countdown, dayStart, installAddon, measured, refreshNow, howInGame, howInGameLabel } from "./DashboardParts";
 
 export function TodayPage() {
   const { app, nav } = useStore();
@@ -99,6 +100,20 @@ export function TodayPage() {
 /** The kinds of a line, in the order the plan lists them. */
 const KINDS = ["craft", "flip", "carry", "sell"];
 
+/** The symbol of each kind of line. */
+function kindIcon(kind: string): LucideIcon {
+  switch (kind) {
+    case "craft":
+      return Hammer;
+    case "flip":
+      return Repeat2;
+    case "carry":
+      return ArrowLeftRight;
+    default:
+      return Tag;
+  }
+}
+
 function kindName(kind: string): string {
   switch (kind) {
     case "craft":
@@ -156,18 +171,6 @@ function PlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold: GoldT
           </div>
           {p.gold && <Figure title={L("Oro oggi", "Gold today")} value={<Money copper={p.gold.change} signed />} />}
         </div>
-        {t.concentration && (
-          <div class="dx-concentration">
-            <TriangleExclamationPoint size={14} />
-            <span>{t.concentration}</span>
-          </div>
-        )}
-        {t.risk_note && (
-          <div class="caption">
-            {t.risk_note}{" "}
-            <a onClick={() => store.openSettings("strategia")}>{L("Impostazioni › Strategia", "Settings › Strategy")}</a>
-          </div>
-        )}
         {empty ? (
           <div class="dx-plan-empty">
             <span class="dx-callout">
@@ -184,17 +187,20 @@ function PlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold: GoldT
           <div class="dx-plan-groups">
             {KINDS.map((kind) => {
               const rows = t.lines.filter((l) => l.kind === kind);
-              return rows.length === 0 ? null : (
-                <div key={kind} class="dx-plan-group">
-                  <div class="dx-plan-kind">{kindName(kind)}</div>
-                  <div class="dx-list">
-                    {rows.map((l, i) => (
-                      <PlanLine key={`${kind}${l.item_id}:${i}`} l={l} />
-                    ))}
-                  </div>
-                </div>
-              );
+              return rows.length === 0 ? null : <PlanGroup key={kind} kind={kind} lines={rows} />;
             })}
+          </div>
+        )}
+        {t.concentration && (
+          <div class="dx-concentration">
+            <TriangleExclamationPoint size={14} />
+            <span>{t.concentration}</span>
+          </div>
+        )}
+        {t.risk_note && (
+          <div class="caption">
+            {t.risk_note}{" "}
+            <a onClick={() => store.openSettings("strategia")}>{L("Impostazioni › Strategia", "Settings › Strategy")}</a>
           </div>
         )}
         {t.left_out.length > 0 && (
@@ -231,20 +237,80 @@ function PlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold: GoldT
   );
 }
 
-/** A line of the plan: what and how many, why that many, what it brings; a click opens the item. */
-function PlanLine(p: { l: PlanLineInfo }) {
-  const l = p.l;
-  // A bargain bought whole already says in its reason how often it loses.
-  const loss = !(l.kind === "flip" && l.stop === "whole");
+/** The rows a group shows before the rest folds. */
+const FOLD = 5;
+
+/** What a line adds to the day: its median, else its mean. */
+function lineValue(l: PlanLineInfo): number {
+  return Fmt.median(l.outcome, l.outcome.mean);
+}
+
+/**
+ * The lines of one kind, the best first: at most five, the rest folded
+ * under one row that says how many and what they add (it opens in place);
+ * the heading carries the group's total. The bars share the group's scale.
+ */
+function PlanGroup(p: { kind: string; lines: PlanLineInfo[] }) {
+  const [open, setOpen] = useState(false);
+  const sorted = [...p.lines].sort((a, b) => lineValue(b) - lineValue(a));
+  const rest = sorted.slice(FOLD);
+  const shown = open || rest.length === 0 ? sorted : sorted.slice(0, FOLD);
+  const scale = rangeScale(sorted.map((l) => l.outcome));
+  const total = sorted.reduce((n, l) => n + lineValue(l), 0);
+  const restTotal = rest.reduce((n, l) => n + lineValue(l), 0);
   return (
-    <button class="dx-line" disabled={l.item_id === 0} onClick={() => store.openItem(l.item_id)}>
-      <div class="lead">
-        <div class="dx-callout dx-medium dx-1line" title={l.name}>{`${Fmt.int(l.quantity)}× ${l.name}`}</div>
-        {l.why && <div class="caption">{l.why}</div>}
+    <div class="dx-plan-group">
+      <div class="dx-plan-kind">
+        <span>{kindName(p.kind)}</span>
+        <span class="num dx-plan-total" style={{ color: Fmt.signedColor(total) }}>
+          {Fmt.compactCoins(total, true)}
+        </span>
       </div>
-      <div class="trail dx-callout">
-        <OutcomeFigure o={l.outcome} fallback={l.outcome.mean} loss={loss} stack />
+      <div class="dx-plan-rows">
+        {shown.map((l, i) => (
+          <PlanLine key={`${l.item_id}:${l.spell_id}:${i}`} l={l} scale={scale} />
+        ))}
+        {rest.length > 0 && (
+          <button type="button" class="dx-plan-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open
+              ? L("Mostra meno", "Show fewer")
+              : L(`+ altri ${rest.length} · ${Fmt.aboutAmount(restTotal)}`, `+ ${rest.length} more · ${Fmt.aboutAmount(restTotal)}`)}
+          </button>
+        )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * A line of the plan on one row: its symbol and `12× name`, the tags of
+ * why it has that quantity (a sale's length and speed, the limit that cut
+ * it), the median and its band as a bar; the band in words and the whole
+ * reason in its tooltip. A click opens the item.
+ */
+function PlanLine(p: { l: PlanLineInfo; scale: RangeScale | null }) {
+  const l = p.l;
+  const tip = useTip<HTMLButtonElement>();
+  const Icon = kindIcon(l.kind);
+  const name = `${Fmt.int(l.quantity)}× ${l.name}`;
+  const speed = Fmt.speedChip(l.speed);
+  const limit = Fmt.limitChip(l.stop, l.limit);
+  const inert = l.item_id === 0;
+  // A sale's reason is its length and speed, already on the chips.
+  const chipsSayWhy = l.kind === "sell" && l.stop === "whole";
+  return (
+    <button type="button" class={`dx-line dx-plan-line ${inert ? "inert" : ""}`} aria-disabled={inert} onClick={() => !inert && store.openItem(l.item_id)} {...tip.anchor}>
+      <span class="dx-plan-icon" aria-hidden="true">
+        <Icon size={14} />
+      </span>
+      <span class="dx-plan-name dx-1line">{name}</span>
+      <span class="dx-plan-tags">
+        {l.duration_hours !== null && <Chip text={`${l.duration_hours} h`} color="var(--secondary)" />}
+        {speed && <Chip text={speed} color={Fmt.sellSpeedColor(l.speed)} />}
+        {limit && <Chip text={limit.text} color={limit.color} />}
+      </span>
+      <OutcomeFigure o={l.outcome} fallback={l.outcome.mean} loss scale={p.scale} tip={false} />
+      {tip.pop(<TipLines title={name} lines={Fmt.outcomeTip(l.outcome, l.outcome.mean)} note={chipsSayWhy ? null : l.why || null} />)}
     </button>
   );
 }
@@ -325,7 +391,7 @@ function buyText(p: Plan): string {
 
 function craftText(p: Plan): string {
   const top = [...p.crafts].sort((a, b) => b.expected_profit - a.expected_profit).slice(0, 3);
-  const names = top.map((c) => `${c.crafts}× ${c.name} · ${Fmt.outcomeText(c.outcome, c.expected_profit)}`).join(", ");
+  const names = top.map((c) => `${c.crafts}× ${c.name} · ${Fmt.compactCoins(Fmt.median(c.outcome, c.expected_profit), true)}`).join(", ");
   const more = p.crafts.length > 3 ? L(` e altri ${p.crafts.length - 3}`, ` and ${p.crafts.length - 3} more`) : "";
   return names + more + ".";
 }
@@ -346,6 +412,7 @@ function sellText(p: Plan): string {
 function DealsPanel(p: { deals: TradingView | null; loaded: boolean }) {
   const vendor = (p.deals?.vendor_flips ?? []).slice(0, 2);
   const flips = (p.deals?.flips ?? []).slice(0, 3 - vendor.length);
+  const scale = rangeScale(flips.map((f) => f.outcome));
   return (
     <Panel title={L("Occasioni di oggi", "Today's bargains")} trailing={<GoldLink onClick={() => store.go("trading")}>{L("Tutte", "All")}</GoldLink>}>
       {vendor.length === 0 && flips.length === 0 ? (
@@ -355,24 +422,26 @@ function DealsPanel(p: { deals: TradingView | null; loaded: boolean }) {
           <div class="dx-callout muted">…</div>
         )
       ) : (
-        <div class="dx-list">
+        <div class="dx-list dx-rows">
           {vendor.map((v) => (
             <Line
               key={`v${v.item_id}`}
               id={v.item_id}
-              name={v.name}
+              name={`${Fmt.int(v.quantity)}× ${v.name}`}
               text={L(`Compra ${v.quantity} a ≤ ${Fmt.coins(v.max_unit)} e vendili al mercante.`, `Buy ${v.quantity} at ≤ ${Fmt.coins(v.max_unit)} and sell them to a vendor.`)}
               profit={v.profit}
+              scale={scale}
             />
           ))}
           {flips.map((f) => (
             <Line
               key={`f${f.item_id}`}
               id={f.item_id}
-              name={f.name}
+              name={`${Fmt.int(f.quantity)}× ${f.name}`}
               text={L(`Compra ${f.quantity} a ${Fmt.coins(f.buy_unit)}, rivendi a ${Fmt.coins(f.sell_unit)}.`, `Buy ${f.quantity} at ${Fmt.coins(f.buy_unit)}, resell at ${Fmt.coins(f.sell_unit)}.`)}
               profit={f.total_profit}
               outcome={f.outcome}
+              scale={scale}
             />
           ))}
         </div>
@@ -381,16 +450,15 @@ function DealsPanel(p: { deals: TradingView | null; loaded: boolean }) {
   );
 }
 
-function Line(p: { id: number; name: string; text: string; profit: number; outcome?: OutcomeInfo | null }) {
+/** A bargain on one row: what and how many, what it brings; what to do and the band in words in its tooltip. */
+function Line(p: { id: number; name: string; text: string; profit: number; outcome?: OutcomeInfo | null; scale: RangeScale | null }) {
+  const tip = useTip<HTMLButtonElement>();
   return (
-    <button class="dx-line" onClick={() => store.openItem(p.id)}>
-      <div class="lead">
-        <div class="dx-callout dx-medium dx-1line">{p.name}</div>
-        <div class="caption">{p.text}</div>
-      </div>
-      <div class="trail dx-callout">
-        <OutcomeFigure o={p.outcome} fallback={p.profit} loss stack />
-      </div>
+    <button type="button" class="dx-line dx-row" onClick={() => store.openItem(p.id)} {...tip.anchor}>
+      <span class="dx-row-name dx-1line">{p.name}</span>
+      <span class="dx-plan-tags" />
+      <OutcomeFigure o={p.outcome} fallback={p.profit} loss scale={p.scale} tip={false} point={p.outcome === undefined} />
+      {tip.pop(<TipLines title={p.name} lines={Fmt.outcomeTip(p.outcome, p.profit)} note={p.text} />)}
     </button>
   );
 }
@@ -399,30 +467,15 @@ function Line(p: { id: number; name: string; text: string; profit: number; outco
 
 function StockPanel(p: { stock: StockAdviceInfo[]; loaded: boolean }) {
   const useful = p.stock.filter((a) => a.action !== "keep").slice(0, 3);
+  const scale = rangeScale(useful.map((a) => a.outcome));
   return (
     <Panel title={L("Le tue scorte", "Your stock")} trailing={<GoldLink onClick={() => store.openProduction("stock")}>{L("Tutte", "All")}</GoldLink>}>
       {useful.length === 0 ? (
         <div class="dx-callout muted">{p.loaded ? L("Niente da fare con quello che hai in borsa, banca e posta.", "Nothing to do with what is in your bags, bank and mail.") : "…"}</div>
       ) : (
-        <div class="dx-list">
+        <div class="dx-list dx-rows">
           {useful.map((a) => (
-            <div key={a.item_id} class="dx-line">
-              <span class="dx-chip-col">
-                <Chip text={Fmt.stockAction(a.action)} color={Fmt.stockColor(a.action)} />
-              </span>
-              <div class="lead">
-                <div class="dx-callout dx-medium dx-1line">{`${a.quantity}× ${a.name}`}</div>
-                <div class="caption dx-1line" title={stockDetail(a)}>
-                  {stockLine(a, true)}
-                </div>
-                {waitLine(a) && <div class="caption dx-1line">{waitLine(a)}</div>}
-              </div>
-              {stockTag(a) && (
-                <div class="trail">
-                  <Chip text={stockTag(a)!} color={Fmt.sellSpeedColor(a.speed)} />
-                </div>
-              )}
-            </div>
+            <StockRow key={a.item_id} a={a} scale={scale} />
           ))}
         </div>
       )}

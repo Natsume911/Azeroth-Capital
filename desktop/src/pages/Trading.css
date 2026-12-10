@@ -43,7 +43,7 @@
 }
 .tr-sheet table.data td:first-child {
   max-width: 0;
-  min-width: 140px;
+  min-width: 116px;
 }
 .tr-name {
   display: block;

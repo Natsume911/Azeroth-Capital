@@ -9,7 +9,7 @@ import { L } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad } from "../store";
 import { engine, type FavorValueInfo, type Flip, type VendorFlipInfo } from "../generated/engine";
-import { Coins, EmptyState, Money, MoneyField, OutcomeFigure, Table, Tabs, type Column } from "../components/ui";
+import { Coins, EmptyState, Money, MoneyField, OutcomeFigure, Table, Tabs, rangeScale, type Column, type RangeScale } from "../components/ui";
 import "./Trading.css";
 
 type Tab = "vendor" | "flips" | "favor";
@@ -73,7 +73,8 @@ const name = (text: string) => (
   </span>
 );
 
-function flipColumns(): Column<Flip>[] {
+/** The bargains to resell at auction; the profit's bars share `scale`, the table's. */
+function flipColumns(scale: RangeScale | null): Column<Flip>[] {
   return [
     { key: "name", title: L("Oggetto", "Item"), render: (f) => name(f.name) },
     { key: "buy", title: L("Compra a", "Buy at"), num: true, render: (f) => <Coins copper={f.buy_unit} /> },
@@ -100,7 +101,7 @@ function flipColumns(): Column<Flip>[] {
     { key: "usual", title: L("Prezzo normale", "Usual price"), num: true, render: (f) => <Coins copper={f.reference_price} /> },
     { key: "discount", title: L("Sconto", "Discount"), num: true, width: 84, render: (f) => Fmt.ratio(f.discount) },
     { key: "sell", title: L("Rivendi a", "Resell at"), num: true, render: (f) => <Coins copper={f.sell_unit} /> },
-    { key: "profit", title: L("Profitto", "Profit"), num: true, render: (f) => <OutcomeFigure o={f.outcome} fallback={f.total_profit} loss stack /> },
+    { key: "profit", title: L("Profitto", "Profit"), num: true, render: (f) => <OutcomeFigure o={f.outcome} fallback={f.total_profit} loss scale={scale} /> },
     { key: "roi", title: L("Resa", "Return"), num: true, width: 74, render: (f) => Fmt.ratio(f.roi) },
     { key: "sold", title: L("Venduti/gg", "Sold/day"), num: true, width: 84, render: (f) => Fmt.number(f.sold_per_day) },
   ];
@@ -165,7 +166,7 @@ export function TradingPage() {
       content = (
         <Sheet>
           {data && data.flips.length > 0 ? (
-            <Table rows={data.flips} columns={flipColumns()} rowKey={(r) => data.flips.indexOf(r)} />
+            <Table rows={data.flips} columns={flipColumns(rangeScale(data.flips.map((f) => f.outcome)))} rowKey={(r) => data.flips.indexOf(r)} />
           ) : (
             <EmptyState icon={Tag} title={L("Nessuna occasione", "No bargains")} message={L("Oggi nulla che si vende spesso è abbastanza sotto il suo prezzo.", "Nothing that sells often is far enough below its price today.")} />
           )}

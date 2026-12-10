@@ -183,6 +183,34 @@
 .cr-event svg {
   flex: none;
 }
+/* A craft of the plan on one line: the name, an event beside it cut to the
+   room left, what it spends, the median and its bar. */
+.cr-craft-line {
+  align-items: center;
+}
+.cr-craft-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.cr-craft-name > .cr-ellipsis {
+  flex: 0 1 auto;
+}
+.cr-craft-name > .chip {
+  flex: none;
+}
+/* The event takes the room the name leaves (its flag at least). */
+.cr-event.inline {
+  flex: 1 1 0;
+  min-width: 16px;
+  overflow: hidden;
+  flex-wrap: nowrap;
+}
+.cr-spend {
+  flex: none;
+  white-space: nowrap;
+}
 .cr-actions {
   gap: 6px;
 }
@@ -234,32 +262,32 @@
 
 /* -------------------------------------------------------------- stock */
 
-/* The material's name and holders take what the advice leaves, up to a
-   quarter of the table, cut with an ellipsis. */
+/* One line a row: the material's name and holders take what the advice
+   leaves, up to a quarter of the table, cut with an ellipsis. */
 .cr-stock table.data th:first-child {
-  width: 24%;
+  width: 26%;
 }
 .cr-stock table.data td:first-child {
   max-width: 0;
-  min-width: 150px;
+  min-width: 140px;
 }
 .cr-material {
   min-width: 0;
 }
 .cr-holders {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--secondary);
 }
-/* The advice takes the room left, in one line. */
+/* The advice takes the room left, in one line cut to its cell. */
 .cr-stock table.data td:nth-child(4) {
   max-width: 0;
-  width: 40%;
+  width: 34%;
 }
 .cr-advice {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  min-width: 200px;
+  min-width: 0;
   font-size: 12.5px;
 }
 /* The advice and, for a sale at auction, its length and speed. */
@@ -273,7 +301,7 @@
 /* The path's cost as a range, under its figures. */
 .cr-path-cost {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: 4px 8px;
   font-size: 15px;
@@ -281,10 +309,3 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The plan's band under its median, in the tile of the expected profit. */
-.cr-tile-range {
-  display: block;
-  font-size: 14px;
-  font-weight: 500;
-  white-space: normal;
-}

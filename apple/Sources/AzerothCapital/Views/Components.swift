@@ -158,75 +158,203 @@ struct MoneyText: View {
     }
 }
 
-/// An outcome by the rules every page follows (`Fmt.band`): the median and
-/// its band, coloured as a gain or a loss, with how often it loses when
-/// `loss` and the tag of the player's own results behind it (`Fmt.ownTag`);
-/// without a band, the mean in coins with a small tag saying why; without
-/// an outcome, `fallback` as the page showed it before, with no tag.
-/// `stacked`: the tags or the odds on a second line (table cells).
+/// An outcome in a row, by the rules every range follows, on one line: the
+/// median in compact money (`Fmt.compactCoins`), coloured as a gain or a
+/// loss, and its range bar on `scale` (the group's, so rows compare; its
+/// own band when nil); with `loss`, a small amber chip when it loses 2 times
+/// in 10 or more (`perde 2 su 10`). Without a band, the mean and a faint
+/// dotted bar; without an outcome at all (a vendor's price, a sure profit),
+/// `fallback` and the bar's place left empty, so the figures of a list line
+/// up. The band in full coins, the odds, the player's own results behind it
+/// or why there is no band are the tooltip (`tip` in its place, for a row
+/// that says more).
 struct OutcomeText: View {
     let outcome: OutcomeInfo?
     let fallback: Int64
     /// A gain with its `+` (off for a sale or a cost).
     var signed = true
     var loss = false
-    var stacked = false
     /// Gains and losses in their colours (off for amounts that are
     /// neither, as what a sale brings or what a path costs).
     var tinted = true
+    var scale: RangeScale? = nil
+    var tip: String? = nil
 
     var body: some View {
-        Group {
-            if stacked {
-                VStack(alignment: .trailing, spacing: 2) {
-                    main
-                    second
+        let value = Fmt.median(outcome, fallback: fallback)
+        let chip: String? = loss ? Fmt.lossChip(outcome) : nil
+        let tipText = tip ?? Fmt.outcomeTip(outcome, fallback: fallback, signed: signed, loss: loss).joined(separator: "\n")
+        HStack(alignment: .center, spacing: 8) {
+            if let chip { Chip(text: chip, color: .caution) }
+            Text(verbatim: Fmt.compactCoins(value, signed: signed))
+                .fontWeight(.medium)
+                .monospacedDigit()
+                .foregroundStyle(tinted ? Color.signed(value) : Color.primary)
+                .lineLimit(1)
+                .fixedSize()
+            RangeBar(outcome: outcome, scale: scale ?? RangeScale([outcome]), tinted: tinted)
+        }
+        .help(tipText)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(tipText)
+    }
+}
+
+/// An outcome in a detail pane, in full: the median and its band in full
+/// coins (`Fmt.bandWords`), how often it loses from 2 in 10 (with `loss`)
+/// and the player's own results behind it; without a band, the mean with
+/// why there is none.
+struct OutcomeDetail: View {
+    let outcome: OutcomeInfo?
+    let fallback: Int64
+    var signed = true
+    var loss = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if let words = Fmt.bandWords(outcome, signed: signed) {
+                    Text(verbatim: words).fontWeight(.medium).monospacedDigit()
+                        .foregroundStyle(Color.signed(outcome?.p50 ?? 0))
+                } else {
+                    let value = outcome?.mean ?? fallback
+                    let amount: Text = signed ? Text(signedCoins: value) : Text(coins: value)
+                    amount.monospacedDigit().foregroundStyle(Color.signed(value))
+                    if let tag = Fmt.evidenceTag(outcome) { OutcomeTag(text: tag) }
                 }
-            } else {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    main
-                    second
-                }
+                if let own = Fmt.ownTag(outcome) { OutcomeTag(text: own) }
+            }
+            if loss, let odds = Fmt.lossLine(outcome) {
+                Text(odds).font(.caption).foregroundStyle(Color.caution)
             }
         }
-        .lineLimit(1)
-        .help(Fmt.outcome(outcome, fallback: fallback, signed: signed, loss: loss))
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The scale a group's range bars share: from its lowest P10 to its
+/// highest P90, zero always inside, so rows compare at a glance.
+struct RangeScale: Equatable {
+    let lo: Int64
+    let hi: Int64
+
+    init(lo: Int64, hi: Int64) {
+        self.lo = Swift.min(lo, 0)
+        self.hi = Swift.max(hi, 0)
     }
 
-    /// The median and its band, or the mean.
-    private var main: Text {
-        if let band = Fmt.band(outcome, signed: signed) {
-            return Text(verbatim: band).fontWeight(.medium).monospacedDigit().foregroundStyle(color(outcome?.p50 ?? 0))
+    /// Over the bands of a group (outcomes without one do not count).
+    init(_ outcomes: [OutcomeInfo?]) {
+        var lo: Int64 = 0
+        var hi: Int64 = 0
+        for item in outcomes {
+            guard let o = item, Fmt.hasBand(o), let p10 = o.p10, let p90 = o.p90 else { continue }
+            lo = Swift.min(lo, p10)
+            hi = Swift.max(hi, p90)
         }
-        let value = outcome?.mean ?? fallback
-        let amount: Text = signed ? Text(signedCoins: value) : Text(coins: value)
-        return amount.monospacedDigit().foregroundStyle(color(value))
+        self.init(lo: lo, hi: hi)
     }
 
-    /// How often the band loses (with `loss`) and the player's own results
-    /// behind it (`tarato su 43 tuoi lotti`, `verificato: 24 su 30 nella
-    /// fascia`) on one line; or why there is no band.
-    @ViewBuilder
-    private var second: some View {
-        if Fmt.hasBand(outcome) {
-            let odds: String? = loss ? Fmt.lossOdds(outcome) : nil
-            let own: String? = Fmt.ownTag(outcome)
-            if odds != nil || own != nil {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if let odds {
-                        Text(odds).font(.system(size: 11.5)).foregroundStyle(.secondary)
+    /// Where an amount falls on a bar `width` wide, the ends kept clear for
+    /// the median's dot.
+    func x(_ value: Int64, in width: CGFloat) -> CGFloat {
+        let inset: CGFloat = 3
+        let usable = Swift.max(width - 2 * inset, 1)
+        let span = Double(hi) - Double(lo)
+        guard span > 0 else { return width / 2 }
+        let f = Swift.min(Swift.max((Double(value) - Double(lo)) / span, 0), 1)
+        return inset + CGFloat(f) * usable
+    }
+}
+
+/// A band as a small bar: a short track from P10 to P90 with a dot at the
+/// median, on its group's scale. A band that crosses zero shows the zero
+/// tick, its part below zero in the loss colour; the rest as a gain, or in
+/// gold when `tinted` is off. An outcome without a band has a faint dotted
+/// line in its place; no outcome at all, the place empty. Plain shapes, so
+/// it draws the same on every macOS. The Windows app draws the same
+/// (`RangeBar`).
+struct RangeBar: View {
+    static let width: CGFloat = 56
+    let outcome: OutcomeInfo?
+    let scale: RangeScale
+    /// Gains and losses in their colours (off for what a sale brings or a
+    /// path costs: the track in gold).
+    var tinted = true
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let y = geo.size.height / 2
+            if let o = outcome, Fmt.hasBand(o), let lo = o.p10, let mid = o.p50, let hi = o.p90 {
+                let xLo = scale.x(lo, in: w)
+                let xHi = scale.x(hi, in: w)
+                let xMid = scale.x(mid, in: w)
+                let x0 = scale.x(0, in: w)
+                let crosses = lo < 0 && hi > 0
+                let gain = tinted ? Color.profit.opacity(0.7) : Color.gold.opacity(0.65)
+                ZStack {
+                    // The rail: the group's whole scale, faint.
+                    Rectangle().fill(Color.hairline)
+                        .frame(width: w - 6, height: 1)
+                        .position(x: w / 2, y: y)
+                    if crosses {
+                        segment(xLo, x0, Color.loss.opacity(0.75), y: y)
+                        segment(x0, xHi, gain, y: y)
+                    } else {
+                        segment(xLo, xHi, hi <= 0 ? Color.loss.opacity(0.75) : gain, y: y)
                     }
-                    if let own {
-                        OutcomeTag(text: own)
+                    if crosses {
+                        Rectangle().fill(Color.secondary)
+                            .frame(width: 1, height: geo.size.height - 1)
+                            .position(x: x0, y: y)
                     }
+                    Circle().fill(mid < 0 ? Color.loss : Color.primary)
+                        .frame(width: 6, height: 6)
+                        .overlay(Circle().stroke(Color.surface, lineWidth: 1.5))
+                        .position(x: xMid, y: y)
                 }
+            } else if outcome != nil {
+                // No band: a dotted line keeps the place.
+                Path { p in
+                    p.move(to: CGPoint(x: 2, y: y))
+                    p.addLine(to: CGPoint(x: w - 2, y: y))
+                }
+                .stroke(Color.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [1, 3]))
             }
-        } else if let tag = Fmt.evidenceTag(outcome) {
-            OutcomeTag(text: tag)
         }
+        .frame(width: Self.width, height: 10)
+        .accessibilityHidden(true)
     }
 
-    private func color(_ v: Int64) -> Color { tinted ? Color.signed(v) : Color.primary }
+    /// The track between two points, never thinner than a point.
+    private func segment(_ a: CGFloat, _ b: CGFloat, _ color: Color, y: CGFloat) -> some View {
+        let width = Swift.max(b - a, 1)
+        return Capsule().fill(color)
+            .frame(width: width, height: 3)
+            .position(x: a + width / 2, y: y)
+    }
+}
+
+/// A small tag of a row: its words and colour (amber for what cut it
+/// short, a speed's colour, neutral otherwise).
+struct RowTag: Hashable {
+    let text: String
+    let color: Color
+}
+
+/// A row's tags on its one line, as chips.
+struct RowTags: View {
+    let tags: [RowTag]
+
+    var body: some View {
+        if !tags.isEmpty {
+            HStack(spacing: 4) {
+                ForEach(tags, id: \.self) { t in Chip(text: t.text, color: t.color) }
+            }
+            .fixedSize()
+        }
+    }
 }
 
 /// A small outlined tag beside an outcome: why it has no band (`stima

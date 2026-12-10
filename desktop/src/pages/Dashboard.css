@@ -336,9 +336,10 @@ button.dx-mover:hover {
   margin-top: 1px;
 }
 
+/* Side by side only where a row keeps its name, tags and bar on one line. */
 .dx-pair {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
   gap: var(--gap);
   align-items: start;
 }
@@ -388,9 +389,14 @@ button.dx-mover:hover {
 .dx-plan-group {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
 }
+/* A group's heading: its kind, and on the right what the group adds. */
 .dx-plan-kind {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 1.1px;
@@ -399,12 +405,78 @@ button.dx-mover:hover {
   padding-bottom: 4px;
   border-bottom: 1px solid var(--hairline);
 }
-.dx-plan-group button.dx-line:disabled {
-  cursor: default;
-  opacity: 1;
+.dx-plan-total {
+  font-size: 12.5px;
+  letter-spacing: normal;
+  text-transform: none;
+  /* The total's right edge on the medians' (the bar and its gap after it). */
+  margin-right: 64px;
 }
-.dx-plan-group button.dx-line:disabled:hover {
+.dx-plan-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+/* A row of a range list, on one line: symbol, name, tags; on the right the
+   median and its bar. */
+button.dx-line.dx-row,
+button.dx-line.dx-plan-line {
+  align-items: center;
+  gap: 8px;
+  margin: 0 -8px;
+  padding: 5px 8px;
+  font-size: 13px;
+}
+.dx-rows {
+  gap: 0;
+}
+.dx-rows > button.dx-line.dx-row {
+  margin: 0 -8px;
+}
+.dx-plan-icon {
+  flex: none;
+  display: inline-flex;
+  color: var(--secondary);
+}
+.dx-row-name,
+.dx-plan-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-weight: 500;
+}
+/* The tags sit after the name; the room left pushes the figure right. */
+.dx-plan-tags {
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.dx-row .dx-chip-col {
+  margin-top: 0;
+}
+button.dx-line.inert {
+  cursor: default;
+}
+button.dx-line.inert:hover {
   background: none;
+}
+/* The fold under a group's best rows: how many more, what they add. */
+.dx-plan-fold {
+  align-self: flex-start;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--secondary);
+  padding: 5px 8px;
+  margin: 0 -8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.dx-plan-fold:hover {
+  background: var(--selection);
+  color: var(--text);
 }
 .dx-plan-empty {
   display: flex;
@@ -475,4 +547,16 @@ button.dx-mover:hover {
 }
 .dx-goal-memory .dx-medium {
   color: var(--text);
+}
+
+/* A bargain on the overview, on one line: name, discount, what it brings. */
+.dx-flip {
+  align-items: center;
+}
+.dx-flip-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.dx-flip-off {
+  flex: none;
 }

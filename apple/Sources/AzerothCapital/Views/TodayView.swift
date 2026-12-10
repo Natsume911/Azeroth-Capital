@@ -16,6 +16,8 @@ struct TodayView: View {
     @State private var today: TodayPlanInfo?
     @State private var todayLoaded = false
     @State private var leftOutOpen = false
+    /// The plan's groups opened past their first rows.
+    @State private var openKinds: Set<String> = []
 
     var body: some View {
         ScrollView {
@@ -125,8 +127,9 @@ struct TodayView: View {
     // ---------------------------------------------------------- today's plan
 
     /// The day as one number (`today_plan`): the head line with its band,
-    /// where the number comes from, then the plan's lines by kind and what
-    /// was left out. Until it is in, the skeleton.
+    /// where the number comes from and the pace, then the plan's lines by
+    /// kind, one row each, then its warnings and what was left out. Until it
+    /// is in, the skeleton.
     private var planPanel: some View {
         Panel(title: L("Il piano di oggi", "Today's plan"), help: todayHelp(today), helpLabel: L("Cosa c'è nel numero", "What is in the number"), trailing: AnyView(
             Button(L("Apri il piano", "Open the plan")) { model.openProduction("planner") }.buttonStyle(GoldLink())
@@ -162,17 +165,7 @@ struct TodayView: View {
                 Spacer(minLength: 8)
                 goldTodayFigure
             }
-            if let c = t.concentration {
-                Label(c, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Color.caution)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let note = t.riskNote {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    Button(L("Impostazioni › Strategia", "Settings › Strategy")) { model.openSettings(SettingsTab.strategy) }
-                        .buttonStyle(GoldLink()).font(.caption).fixedSize()
-                }
-            }
+            // Nothing else above the lines: the warnings come after them.
             if empty {
                 // The head line already says it: why, and what to do.
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -183,6 +176,17 @@ struct TodayView: View {
                 }
             } else {
                 planLines(t.lines)
+            }
+            if let c = t.concentration {
+                Label(c, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Color.caution)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let note = t.riskNote {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button(L("Impostazioni › Strategia", "Settings › Strategy")) { model.openSettings(SettingsTab.strategy) }
+                        .buttonStyle(GoldLink()).font(.caption).fixedSize()
+                }
             }
             if !t.leftOut.isEmpty { leftOut(t.leftOut) }
         }
@@ -211,45 +215,129 @@ struct TodayView: View {
         }
     }
 
+    /// The symbol of a kind of line, in place of the item's icon.
+    static func kindSymbol(_ kind: String) -> String {
+        switch kind {
+        case "craft": return "hammer"
+        case "flip": return "repeat"
+        case "carry": return "arrow.left.arrow.right"
+        default: return "tag"
+        }
+    }
+
+    /// The rows a group shows before its fold.
+    private static let shownRows = 5
+
     /// The plan's lines grouped by kind: crafts, bargains, trades between
-    /// houses, sales from stock. A row opens its item.
+    /// houses, sales from stock.
     private func planLines(_ lines: [PlanLineInfo]) -> some View {
         let known = Self.kindOrder.filter { k in lines.contains(where: { $0.kind == k }) }
         let others = Set(lines.map(\.kind)).subtracting(Self.kindOrder).sorted()
         let kinds: [String] = known + others
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 14) {
             ForEach(kinds, id: \.self) { kind in
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(Self.kindName(kind))
-                        .font(.system(size: 10.5, weight: .semibold)).tracking(1).textCase(.uppercase).foregroundStyle(.secondary)
-                    ForEach(Array(lines.filter { $0.kind == kind }.enumerated()), id: \.offset) { _, l in
-                        planLine(l)
-                    }
-                }
+                planGroup(kind, lines.filter { $0.kind == kind })
             }
         }
     }
 
-    /// `12× Item · +4g (1 to 6)`, and why it has that quantity under it.
-    private func planLine(_ l: PlanLineInfo) -> some View {
-        // A bargain bought whole already says in its reason how often it
-        // loses.
-        let loss = !(l.kind == "flip" && l.stop == "whole")
-        return Button { model.openItem(l.itemId) } label: {
+    /// A group: its name with its total on the right, its best rows by
+    /// median, the rest under one row that opens them in place. Every bar
+    /// of the group shares one scale, the folded rows' too.
+    private func planGroup(_ kind: String, _ group: [PlanLineInfo]) -> some View {
+        let rows: [PlanLineInfo] = group.sorted { (a: PlanLineInfo, b: PlanLineInfo) -> Bool in
+            Fmt.median(a.outcome, fallback: a.outcome.mean) > Fmt.median(b.outcome, fallback: b.outcome.mean)
+        }
+        let scale = RangeScale(rows.map { Optional($0.outcome) })
+        let total: Int64 = rows.reduce(0) { $0 + Fmt.median($1.outcome, fallback: $1.outcome.mean) }
+        let head = Array(rows.prefix(Self.shownRows))
+        let rest = Array(rows.dropFirst(Self.shownRows))
+        let restTotal: Int64 = rest.reduce(0) { $0 + Fmt.median($1.outcome, fallback: $1.outcome.mean) }
+        let open = openKinds.contains(kind)
+        return VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: "\(Fmt.int(l.quantity))× \(l.name)").font(.callout.weight(.medium)).lineLimit(1).help(l.name)
-                    if !l.why.isEmpty {
-                        Text(l.why).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(Self.kindName(kind))
+                    .font(.system(size: 10.5, weight: .semibold)).tracking(1).textCase(.uppercase).foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                // Over the rows' figures, the bar's width to its right.
+                Text(verbatim: Fmt.compactCoins(total, signed: true))
+                    .font(.callout.weight(.semibold)).monospacedDigit()
+                    .foregroundStyle(Color.signed(total))
+                    .padding(.trailing, RangeBar.width + 8)
+                    .help(L("Il gruppo in tutto: \(Fmt.signedCoins(total))", "The group in all: \(Fmt.signedCoins(total))"))
+            }
+            ForEach(Array(head.enumerated()), id: \.offset) { _, l in
+                planLine(l, scale: scale)
+            }
+            if !rest.isEmpty {
+                if open {
+                    ForEach(Array(rest.enumerated()), id: \.offset) { _, l in
+                        planLine(l, scale: scale)
                     }
                 }
+                foldRow(kind, count: rest.count, total: restTotal, open: open)
+            }
+        }
+    }
+
+    /// The row under a group's first rows: `+ altri 9 · circa 3 g` (`+ 9
+    /// more · about 3g`), which opens them in place; open, it closes them.
+    private func foldRow(_ kind: String, count: Int, total: Int64, open: Bool) -> some View {
+        Button {
+            let next: Set<String> = open ? openKinds.subtracting([kind]) : openKinds.union([kind])
+            withAnimation(.easeOut(duration: 0.15)) { openKinds = next }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .rotationEffect(.degrees(open ? 90 : 0))
+                Text(open
+                     ? L("Mostra meno", "Show fewer")
+                     : L("+ altri \(count) · \(Fmt.aboutAmount(total))", "+ \(count) more · \(Fmt.aboutAmount(total))"))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .font(.callout)
+            .foregroundStyle(Color.gold)
+            .padding(.leading, 26)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(open ? L("aperto", "open") : L("chiuso", "closed"))
+    }
+
+    /// A line of the plan on one row: its kind's symbol, `12× Item`, its
+    /// reason as tags (a sale's length and speed, what cut it short), then
+    /// the median and its range bar. Why it has that quantity, the band in
+    /// full coins and its odds are the tooltip. A row opens its item.
+    private func planLine(_ l: PlanLineInfo, scale: RangeScale) -> some View {
+        // A bargain bought whole already says in its reason how often it
+        // loses: the tooltip does not say it twice. A sale's reason is its
+        // length and speed, already its tags.
+        let flipWhole = l.kind == "flip" && l.stop == "whole"
+        let tagsSayWhy = l.kind == "sell" && l.stop == "whole"
+        var tags: [RowTag] = Fmt.saleTags(hours: l.durationHours, speed: l.speed)
+        if let cut = Fmt.limitTag(stop: l.stop, limit: l.limit) { tags.append(cut) }
+        let tip = ([l.name] + Fmt.outcomeTip(l.outcome, fallback: l.outcome.mean, loss: !flipWhole) + [tagsSayWhy ? "" : l.why])
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+        return Button { model.openItem(l.itemId) } label: {
+            HStack(spacing: 8) {
+                ItemIcon(icon: nil, size: 18, fallback: Self.kindSymbol(l.kind))
+                Text(verbatim: "\(Fmt.int(l.quantity))× \(l.name)")
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                RowTags(tags: tags)
                 Spacer(minLength: 8)
-                OutcomeText(outcome: l.outcome, fallback: l.outcome.mean, loss: loss, stacked: true).font(.callout)
+                OutcomeText(outcome: l.outcome, fallback: l.outcome.mean, loss: true, scale: scale, tip: tip)
+                    .font(.callout)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(l.itemId == 0)
+        .help(tip)
     }
 
     /// What the plan left out and why, closed until asked for.
@@ -335,7 +423,8 @@ struct TodayView: View {
 
     private func craftText(_ p: Plan) -> String {
         let top = p.crafts.sorted { $0.expectedProfit > $1.expectedProfit }.prefix(3)
-        let names = top.map { c in "\(c.crafts)× \(c.name) · \(Fmt.outcome(c.outcome, fallback: c.expectedProfit))" }.joined(separator: ", ")
+        // The median only: the range is in the plan above.
+        let names = top.map { c in "\(c.crafts)× \(c.name) · \(Fmt.compactCoins(Fmt.median(c.outcome, fallback: c.expectedProfit), signed: true))" }.joined(separator: ", ")
         let more = p.crafts.count > 3 ? L(" e altri \(p.crafts.count - 3)", " and \(p.crafts.count - 3) more") : ""
         return names + more + "."
     }
@@ -349,9 +438,10 @@ struct TodayView: View {
     // ------------------------------------------------------------ bargains
 
     private var dealsPanel: some View {
-        let vendor = (deals?.vendorFlips ?? []).prefix(2)
-        let flips = (deals?.flips ?? []).prefix(3 - vendor.count)
+        let vendor = Array((deals?.vendorFlips ?? []).prefix(2))
+        let flips = Array((deals?.flips ?? []).prefix(3 - vendor.count))
         let empty = vendor.isEmpty && flips.isEmpty
+        let scale = RangeScale(flips.map { $0.outcome })
         return Panel(title: L("Occasioni di oggi", "Today's bargains"), trailing: empty ? nil : AnyView(
             Button(L("Tutte", "All")) { model.go(to: .trading) }.buttonStyle(GoldLink())
         )) {
@@ -363,12 +453,16 @@ struct TodayView: View {
                     Text(verbatim: "…").font(.callout).foregroundStyle(.secondary)
                 }
             } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(Array(vendor), id: \.itemId) { v in
-                        line(v.itemId, v.name, L("Compra \(v.quantity) a ≤ \(Fmt.coins(v.maxUnit)) e vendili al mercante.", "Buy \(v.quantity) at ≤ \(Fmt.coins(v.maxUnit)) and sell them to a vendor."), v.profit)
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(vendor, id: \.itemId) { v in
+                        dealLine(v.itemId, quantity: v.quantity, name: v.name, symbol: "cart",
+                                 text: L("Compra \(v.quantity) a ≤ \(Fmt.coins(v.maxUnit)) e vendili al mercante.", "Buy \(v.quantity) at ≤ \(Fmt.coins(v.maxUnit)) and sell them to a vendor."),
+                                 profit: v.profit, outcome: nil, scale: scale)
                     }
-                    ForEach(Array(flips), id: \.itemId) { f in
-                        line(f.itemId, f.name, L("Compra \(f.quantity) a \(Fmt.coins(f.buyUnit)), rivendi a \(Fmt.coins(f.sellUnit)).", "Buy \(f.quantity) at \(Fmt.coins(f.buyUnit)), resell at \(Fmt.coins(f.sellUnit))."), f.totalProfit, outcome: f.outcome)
+                    ForEach(flips, id: \.itemId) { f in
+                        dealLine(f.itemId, quantity: f.quantity, name: f.name, symbol: Self.kindSymbol("flip"),
+                                 text: L("Compra \(f.quantity) a \(Fmt.coins(f.buyUnit)), rivendi a \(Fmt.coins(f.sellUnit)).", "Buy \(f.quantity) at \(Fmt.coins(f.buyUnit)), resell at \(Fmt.coins(f.sellUnit))."),
+                                 profit: f.totalProfit, outcome: f.outcome, scale: scale)
                     }
                 }
             }
@@ -376,27 +470,31 @@ struct TodayView: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
-    /// A bargain: its profit with its band and how often it loses (a sale
-    /// to a vendor has no band: its profit as before).
-    private func line(_ id: UInt32, _ name: String, _ text: String, _ profit: Int64, outcome: OutcomeInfo? = nil) -> some View {
-        Button { model.openItem(id) } label: {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(.callout.weight(.medium)).lineLimit(1)
-                    Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(text)
-                }
+    /// A bargain on one row: `5× Item`, its profit's median and range bar
+    /// (how often it loses as a chip from 2 in 10); what to buy and resell
+    /// at, the band in full coins and the odds are the tooltip. A sale to a
+    /// vendor has no band: its profit as before, the bar's place empty.
+    private func dealLine(_ id: UInt32, quantity: UInt64, name: String, symbol: String, text: String,
+                          profit: Int64, outcome: OutcomeInfo?, scale: RangeScale) -> some View {
+        let tip = ([name, text] + Fmt.outcomeTip(outcome, fallback: profit)).joined(separator: "\n")
+        return Button { model.openItem(id) } label: {
+            HStack(spacing: 8) {
+                ItemIcon(icon: nil, size: 18, fallback: symbol)
+                Text(verbatim: "\(Fmt.int(quantity))× \(name)").font(.callout.weight(.medium)).lineLimit(1)
                 Spacer(minLength: 8)
-                OutcomeText(outcome: outcome, fallback: profit, loss: true, stacked: true).font(.callout)
+                OutcomeText(outcome: outcome, fallback: profit, loss: true, scale: scale, tip: tip).font(.callout)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(tip)
     }
 
     // ---------------------------------------------------------------- stock
 
     private var stockPanel: some View {
-        let useful = stock.filter { $0.action != "keep" }.prefix(3)
+        let useful = Array(stock.filter { $0.action != "keep" }.prefix(3))
+        let scale = StockAdviceView.scale(useful)
         return Panel(title: L("Le tue scorte", "Your stock"), trailing: useful.isEmpty ? nil : AnyView(
             Button(L("Tutte", "All")) { model.openProduction("stock") }.buttonStyle(GoldLink())
         )) {
@@ -408,23 +506,9 @@ struct TodayView: View {
                     Text(verbatim: "…").font(.callout).foregroundStyle(.secondary)
                 }
             } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(Array(useful), id: \.itemId) { a in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Chip(text: Fmt.stockAction(a.action), color: Fmt.stockColor(a.action))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(verbatim: "\(a.quantity)× \(a.name)").font(.callout.weight(.medium)).lineLimit(1)
-                                Text(StockAdviceView.short(a, underName: true)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                    .help(StockAdviceView.detail(a))
-                                if let wait = StockAdviceView.waitSentence(a) {
-                                    Text(wait).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(wait)
-                                }
-                            }
-                            if let tag = StockAdviceView.lengthTag(a) {
-                                Spacer(minLength: 8)
-                                Chip(text: tag, color: Color.speed(a.speed ?? ""))
-                            }
-                        }
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(useful, id: \.itemId) { a in
+                        StockAdviceRow(advice: a, scale: scale)
                     }
                 }
             }

@@ -10,8 +10,8 @@ import { L, locale } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore } from "../store";
 import { engine, type Craft, type LevelingStepInfo, type LevelingViewInfo, type Plan, type RecipeOfferInfo, type StockAdviceInfo } from "../generated/engine";
-import { byNum, byText, Chip, Coins, EmptyState, ItemIcon, MetricTile, Money, MoneyField, OutcomeFigure, Panel, Segmented, Select, Spinner, Table, Tabs, TileGrid, Toggle, WarningChips, type Column } from "../components/ui";
-import { howInGame, howInGameLabel, stockDetail, stockLine, stockTag, waitLine } from "./DashboardParts";
+import { BandFigure, byNum, byText, Chip, Coins, EmptyState, ItemIcon, MetricTile, Money, MoneyField, OutcomeFigure, Panel, Segmented, Select, Spinner, Table, Tabs, TileGrid, Toggle, WarningChips, rangeScale, type Column } from "../components/ui";
+import { SaleChips, holdersText, howInGame, howInGameLabel, stockDetail, stockLine } from "./DashboardParts";
 import "./Crafting.css";
 
 /** Swift's `String.capitalized`: every word with a capital first letter. */
@@ -252,6 +252,8 @@ function Planner(p: { characterId: string | null }) {
   // Built again when the data or the character change, or on "Build plan".
   const plan = useLoad(() => engine.productionPlan(market(), p.characterId, budget, includeBank), [p.characterId]);
   const pl = plan.data;
+  // The bars of the plan's crafts on one scale.
+  const craftScale = rangeScale((pl?.crafts ?? []).map((c) => c.outcome));
   // When the plan on screen was built.
   const [builtAt, setBuiltAt] = useState<string | null>(null);
   useEffect(() => {
@@ -296,26 +298,29 @@ function Planner(p: { characterId: string | null }) {
           <TileGrid>
             <MetricTile title={L("Disponibile", "Available")} value={<Coins copper={pl.cash_available} />} detail={L("dopo la riserva", "after reserve")} />
             <MetricTile title={L("Da spendere", "To spend")} value={pl.cash_needed > 0 ? <Coins copper={pl.cash_needed} /> : "—"} />
-            <MetricTile title={L("Profitto atteso", "Expected profit")} value={<PlanProfit plan={pl} />} detail={[Fmt.lossOdds(pl.outcome) ?? Fmt.evidenceTag(pl.outcome), Fmt.ownTag(pl.outcome)].filter(Boolean).join(" · ") || undefined} />
+            <MetricTile title={L("Profitto atteso", "Expected profit")} value={<BandFigure o={pl.outcome} fallback={pl.expected_profit} />} detail={Fmt.ownTag(pl.outcome) ?? undefined} />
           </TileGrid>
           {builtAt && <div class="caption">{L(`Piano calcolato alle ${builtAt}.`, `Plan built at ${builtAt}.`)}</div>}
           {pl.crafts.length > 0 && <Cycle plan={pl} />}
           <Panel title={L("Produzione", "Production")}>
             <div class="col cr-lines">
               {pl.crafts.map((c) => (
-                <div class="cr-line" key={c.spell_id}>
+                <div class="cr-line cr-craft-line" key={c.spell_id}>
                   <span class="num cr-qty" style={{ width: "44px" }}>
                     {c.crafts}×
                   </span>
-                  <div class="grow">
-                    <div>{c.name}</div>
-                    {c.event_note && <EventNote text={c.event_note} />}
+                  <div class="grow cr-craft-name">
+                    <span class="cr-ellipsis" title={c.name}>
+                      {c.name}
+                    </span>
+                    <LimitChip limit={c.limit} />
+                    {c.event_note && <EventNote text={c.event_note} inline />}
                   </div>
-                  <span class="caption">
+                  <span class="caption cr-spend">
                     {L("spesa ", "spend ")}
                     {c.cash > 0 ? <Coins copper={c.cash} /> : "—"}
                   </span>
-                  <OutcomeFigure o={c.outcome} fallback={c.expected_profit} />
+                  <OutcomeFigure o={c.outcome} fallback={c.expected_profit} loss scale={craftScale} />
                 </div>
               ))}
             </div>
@@ -383,20 +388,6 @@ function Planner(p: { characterId: string | null }) {
   );
 }
 
-/** The plan's profit: its median and band once the house's tables passed, else the mean as before. */
-function PlanProfit(p: { plan: Plan }) {
-  const o = p.plan.outcome;
-  const band = Fmt.bandParts(o);
-  if (band) {
-    return (
-      <span style={{ color: Fmt.signedColor(o!.p50) }}>
-        {band.median} <span class="cr-tile-range">{band.range}</span>
-      </span>
-    );
-  }
-  return <Money copper={o ? o.mean : p.plan.expected_profit} signed />;
-}
-
 /** Text to the clipboard; the older way when the web view refuses the new one. */
 async function copyText(text: string) {
   try {
@@ -414,11 +405,18 @@ async function copyText(text: string) {
   }
 }
 
-function EventNote(p: { text: string }) {
+/** What cut a batch short, as its chip (`poco oro`, `ricarica`); none for any other reason. */
+function LimitChip(p: { limit: string | null }) {
+  const chip = Fmt.limitChip("whole", p.limit);
+  return chip ? <Chip text={chip.text} color={chip.color} /> : null;
+}
+
+/** An event that moves the item's price; `inline` beside a name, cut to the room left. */
+function EventNote(p: { text: string; inline?: boolean }) {
   return (
-    <div class="row cr-event">
+    <div class={`row cr-event ${p.inline ? "inline" : ""}`} title={p.text}>
       <FlagTriangleRight size={12} />
-      <span>{p.text}</span>
+      <span class={p.inline ? "cr-ellipsis" : undefined}>{p.text}</span>
     </div>
   );
 }
@@ -449,19 +447,27 @@ function Cycle(p: { plan: Plan }) {
               .join(", ")
           }
         />
-        <Step n={3} title={L("Vendi", "Sell")} summary={L(`Profitto atteso ${Fmt.outcomeText(pl.outcome, pl.expected_profit)}`, `Expected profit ${Fmt.outcomeText(pl.outcome, pl.expected_profit)}`)} />
+        <Step
+          n={3}
+          title={L("Vendi", "Sell")}
+          summary={L(`Profitto atteso ${Fmt.compactCoins(Fmt.median(pl.outcome, pl.expected_profit), true)}`, `Expected profit ${Fmt.compactCoins(Fmt.median(pl.outcome, pl.expected_profit), true)}`)}
+          hint={Fmt.outcomeTip(pl.outcome, pl.expected_profit).join("\n")}
+        />
       </div>
     </Panel>
   );
 }
 
-function Step(p: { n: number; title: string; summary: string }) {
+/** A step of the cycle: its number, its name, one line of summary (`hint`: that line's tooltip). */
+function Step(p: { n: number; title: string; summary: string; hint?: string }) {
   return (
     <div class="cr-step">
       <span class="cr-step-n num">{p.n}</span>
       <div class="cr-step-head">
         <span class="cr-step-title">{p.title}</span>
-        <span class="caption">{p.summary}</span>
+        <span class="caption" title={p.hint}>
+          {p.summary}
+        </span>
       </div>
     </div>
   );
@@ -511,21 +517,19 @@ function StockPanel(p: { plan: Plan }) {
 function StockAdvice() {
   const advice = useLoad(() => engine.stockAdvice(market()), []);
   const rows = advice.data ?? [];
+  // What the sales bring, on one scale for the whole table.
+  const scale = rangeScale(rows.map((a) => a.outcome));
   const columns: Column<StockAdviceInfo>[] = [
     {
       key: "name",
       title: L("Materiale", "Material"),
       sort: byText((a) => a.name),
       render: (a) => {
-        const holders = a.holders.map((h) => `${h.character} · ${Fmt.location(h.location)} ${h.quantity}`).join(", ");
+        const holders = holdersText(a);
         return (
-          <div class="cr-material">
-            <div class="cr-ellipsis" title={a.name}>
-              {a.name}
-            </div>
-            <div class="cr-ellipsis cr-holders" title={holders}>
-              {holders}
-            </div>
+          <div class="cr-material cr-ellipsis" title={holders ? `${a.name}\n${holders}` : a.name}>
+            {a.name}
+            {holders && <span class="cr-holders">{` · ${holders}`}</span>}
           </div>
         );
       },
@@ -535,41 +539,40 @@ function StockAdvice() {
       key: "action",
       title: L("Consiglio", "Advice"),
       sort: byText((a) => Fmt.stockAction(a.action)),
-      render: (a) => {
-        const tag = stockTag(a);
-        return (
-          <span class="cr-action">
-            <Chip text={Fmt.stockAction(a.action)} color={Fmt.stockColor(a.action)} />
-            {tag && <Chip text={tag} color={Fmt.sellSpeedColor(a.speed)} title={L("Durata dell'asta e quanto presto vende", "Length of the auction and how soon it sells")} />}
-          </span>
-        );
-      },
+      render: (a) => (
+        <span class="cr-action">
+          <Chip text={Fmt.stockAction(a.action)} color={Fmt.stockColor(a.action)} />
+          {a.action === "sell" && <SaleChips duration={a.duration_hours} speed={a.speed} />}
+        </span>
+      ),
     },
     {
-      // The advice in one line, the whole sentence as its tooltip.
+      // The advice in one line, the whole sentence (the band in words, whether waiting pays) as its tooltip.
       key: "detail",
       title: L("Cosa fare", "What to do"),
-      render: (a) => {
-        const wait = waitLine(a);
-        return (
-          <div class="cr-advice" title={stockDetail(a)}>
-            <div class="cr-ellipsis">{stockLine(a, true)}</div>
-            {wait && <div class="caption cr-ellipsis">{wait}</div>}
-          </div>
-        );
-      },
+      render: (a) => (
+        <div class="cr-advice" title={stockDetail(a)}>
+          {stockLine(a, true)}
+        </div>
+      ),
     },
     { key: "value", title: L("Valore", "Value"), num: true, sort: byNum((a) => a.value), render: (a) => <Coins copper={a.value} /> },
     {
       key: "sell",
       title: L("Venduto subito", "Sold as is"),
       num: true,
-      sort: byNum((a) => a.sell_net),
-      render: (a) => (
-        <span class="muted">
-          <Coins copper={a.sell_net} />
-        </span>
-      ),
+      sort: byNum((a) => (a.action === "sell" && a.outcome ? Fmt.median(a.outcome, a.sell_net ?? 0) : a.sell_net)),
+      // A sale at auction with its band and bar; any other row what a sale would bring, a point in grey.
+      render: (a) =>
+        a.action === "sell" && a.outcome ? (
+          <OutcomeFigure o={a.outcome} fallback={a.sell_net ?? a.value} signed={false} scale={scale} />
+        ) : a.sell_net !== null ? (
+          <span class="muted">
+            <OutcomeFigure o={null} fallback={a.sell_net} signed={false} point tip={false} />
+          </span>
+        ) : (
+          "—"
+        ),
     },
   ];
   let body: ComponentChildren;
@@ -784,8 +787,9 @@ function PathStep(p: { s: LevelingStepInfo }) {
 }
 
 /**
- * What reaching the path's end costs, by the rules of every range:
- * `Arrivare a 300 costa circa 85 g (tra 70 e 110)`, or the mean with why
+ * What reaching the path's end costs, by the rules of every range: the
+ * median in compact money and its band as a bar (`Arrivare a 300 costa
+ * circa 85g 20s`), the band in words in its tooltip, or the mean with why
  * there is no band; a path whose products pay for it "brings" instead.
  */
 function PathCost(p: { v: LevelingViewInfo }) {
@@ -795,12 +799,10 @@ function PathCost(p: { v: LevelingViewInfo }) {
   const gain = (o.p50 ?? o.mean) < 0;
   // A gain is shown as the cost turned around.
   const shown = gain ? { ...o, p10: o.p90 === null ? null : -o.p90, p50: o.p50 === null ? null : -o.p50, p90: o.p10 === null ? null : -o.p10, mean: -o.mean } : o;
-  const value = Fmt.band(shown, false) ?? Fmt.coins(shown.mean);
-  const tag = Fmt.evidenceTag(o) ?? Fmt.ownTag(o);
   return (
     <div class="cr-path-cost">
-      <span>{gain ? L(`Arrivare a ${to} rende circa ${value}`, `Reaching ${to} brings about ${value}`) : L(`Arrivare a ${to} costa circa ${value}`, `Reaching ${to} costs about ${value}`)}</span>
-      {tag && <span class="outcome-tag">{tag}</span>}
+      <span>{gain ? L(`Arrivare a ${to} rende circa`, `Reaching ${to} brings about`) : L(`Arrivare a ${to} costa circa`, `Reaching ${to} costs about`)}</span>
+      <OutcomeFigure o={shown} fallback={shown.mean} signed={false} start />
     </div>
   );
 }

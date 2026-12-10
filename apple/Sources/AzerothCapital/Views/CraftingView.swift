@@ -206,19 +206,9 @@ struct PlannerView: View {
                         "Il piano condivide budget e scorte tra le ricette, riduce il prezzo atteso man mano che aumenti l'offerta e non supera la tua quota del volume giornaliero. Compra e vendi sempre manualmente in gioco.",
                         "The plan shares budget and stock between recipes, lowers the expected price as you add supply and never exceeds your share of daily volume. Always buy and sell manually in game."
                     )) {
+                        let scale = RangeScale(p.crafts.map { $0.outcome })
                         ForEach(p.crafts) { c in
-                            HStack(alignment: .firstTextBaseline) {
-                                Text("\(c.crafts)×").monospacedDigit().frame(width: 44, alignment: .trailing)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(c.name)
-                                    if let note = c.eventNote {
-                                        Label(note, systemImage: "flag.2.crossed").font(.caption).foregroundStyle(Color.gold)
-                                    }
-                                }
-                                Spacer()
-                                Text(L("spesa ", "spend ") + Fmt.coins(c.cash)).font(.caption).foregroundStyle(.secondary)
-                                OutcomeText(outcome: c.outcome, fallback: c.expectedProfit)
-                            }
+                            craftRow(c, scale: scale)
                         }
                         if p.crafts.isEmpty { Text(L("Niente da produrre con questi vincoli.", "Nothing to craft with these constraints.")).foregroundStyle(.secondary) }
                     }
@@ -269,18 +259,51 @@ struct PlannerView: View {
         computedAt = plan == nil ? nil : Date()
     }
 
-    /// The plan's expected profit: its band once the house's tables passed
-    /// their test (how often it loses and the player's own results behind
-    /// it under it), else the mean with why there is none; the profit as
-    /// before when the plan has no outcome.
+    /// A batch of the plan on one row: `12×`, the recipe (a flag when an
+    /// event moves it, the event in its tooltip), what cut it short as a
+    /// tag, what it spends, then the profit's median and its range bar on
+    /// the plan's scale. The band in full coins and its odds are the
+    /// tooltip.
+    private func craftRow(_ c: PlannedCraft, scale: RangeScale) -> some View {
+        let tags: [RowTag] = [Fmt.limitTag(stop: "", limit: c.limit)].compactMap { $0 }
+        let tip = ([c.name] + Fmt.outcomeTip(c.outcome, fallback: c.expectedProfit)).joined(separator: "\n")
+        return HStack(spacing: 8) {
+            Text(verbatim: "\(c.crafts)×").monospacedDigit().frame(width: 44, alignment: .trailing)
+            Text(c.name).lineLimit(1).truncationMode(.tail).help(c.name)
+            if let note = c.eventNote {
+                Image(systemName: "flag.2.crossed").font(.caption).foregroundStyle(Color.gold).help(note)
+                    .accessibilityLabel(note)
+            }
+            RowTags(tags: tags)
+            Spacer(minLength: 8)
+            Text(L("spesa ", "spend ") + Fmt.compactCoins(c.cash)).font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                .help(L("spesa ", "spend ") + Fmt.coins(c.cash))
+            OutcomeText(outcome: c.outcome, fallback: c.expectedProfit, loss: true, scale: scale, tip: tip)
+        }
+    }
+
+    /// The plan's expected profit: its median in compact money with the
+    /// band under it once the house's tables passed their test (how often
+    /// it loses from 2 in 10, the player's own results behind it), else the
+    /// mean with why there is none; the profit as before when the plan has
+    /// no outcome. The band in full coins is the tooltip.
     @ViewBuilder
     private func profitTile(_ p: Plan) -> some View {
-        if let band = Fmt.band(p.outcome) {
-            let detail = [Fmt.lossOdds(p.outcome), Fmt.ownTag(p.outcome)].compactMap { $0 }.joined(separator: " · ")
-            MetricTile(title: L("Profitto atteso", "Expected profit"), value: band, detail: detail.isEmpty ? nil : detail, tint: Color.signed(p.outcome?.p50 ?? 0))
+        let tip = Fmt.outcomeTip(p.outcome, fallback: p.expectedProfit).joined(separator: "\n")
+        if let parts = Fmt.bandParts(p.outcome) {
+            let under: [String?] = [parts.range, Fmt.lossLine(p.outcome), Fmt.ownTag(p.outcome)]
+            let detail = under.compactMap { $0 }.joined(separator: " · ")
+            // In a Group: the tile has a `help` of its own (the "?").
+            Group {
+                MetricTile(title: L("Profitto atteso", "Expected profit"), value: parts.median, detail: detail, tint: Color.signed(p.outcome?.p50 ?? 0))
+            }
+            .help(tip)
         } else {
             let value = p.outcome?.mean ?? p.expectedProfit
-            MetricTile(title: L("Profitto atteso", "Expected profit"), copper: value, signed: true, detail: Fmt.evidenceTag(p.outcome), tint: Color.signed(value))
+            Group {
+                MetricTile(title: L("Profitto atteso", "Expected profit"), value: Fmt.compactCoins(value, signed: true), detail: Fmt.evidenceTag(p.outcome), tint: Color.signed(value))
+            }
+            .help(tip)
         }
     }
 
@@ -290,7 +313,8 @@ struct PlannerView: View {
         let buying = p.shopping.filter { !$0.fromVendor }.count
         let vendor = p.shopping.filter { $0.fromVendor }.count
         let crafts = p.crafts.reduce(0) { $0 + Int($1.crafts) }
-        let profit = Fmt.outcome(p.outcome, fallback: p.expectedProfit)
+        // The median only: the tile above has its range.
+        let profit = Fmt.compactCoins(Fmt.median(p.outcome, fallback: p.expectedProfit), signed: true)
         return Panel(title: L("Il giro: compra, crea, vendi", "The cycle: buy, craft, sell"), help: GameHowTo.text, helpLabel: GameHowTo.title) {
             VStack(alignment: .leading, spacing: 10) {
                 step(1, L("Compra i reagenti", "Buy the reagents"),
@@ -387,38 +411,38 @@ struct StockAdviceView: View {
     var body: some View {
         Group {
             if !advice.isEmpty {
+                // One line per row: who holds it, the whole advice and the
+                // sale's band in full coins are the tooltips.
+                let scale = Self.scale(advice)
                 Table(advice) {
                     TableColumn(L("Materiale", "Material")) { a in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(a.name).lineLimit(1)
-                            Text(a.holders.map { "\($0.character) · \(Fmt.location($0.location)) \($0.quantity)" }.joined(separator: ", "))
-                                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                        }
+                        Text(a.name).lineLimit(1)
+                            .help([a.name, StockAdviceView.holders(a)].filter { !$0.isEmpty }.joined(separator: "\n"))
                     }
-                    .width(min: 160, ideal: 200, max: 260)
+                    .width(min: 140, ideal: 190, max: 260)
                     TableColumn(L("Quantità", "Qty")) { a in Text("\(a.quantity)").numeric() }.width(56)
                     TableColumn(L("Consiglio", "Advice")) { a in
                         HStack(spacing: 4) {
                             Chip(text: Fmt.stockAction(a.action), color: Fmt.stockColor(a.action))
-                            if let tag = StockAdviceView.lengthTag(a) {
-                                Chip(text: tag, color: Color.speed(a.speed ?? ""))
-                                    .help(L("Durata dell'asta e quanto presto vende", "Length of the auction and how soon it sells"))
-                            }
+                            RowTags(tags: StockAdviceView.tags(a))
+                                .help(L("Durata dell'asta e quanto presto vende", "Length of the auction and how soon it sells"))
                         }
                     }
                     .width(min: 80, ideal: 190)
-                    // One line, and whether waiting pays under it; the whole
-                    // advice is the row's tooltip.
                     TableColumn(L("Cosa fare", "What to do")) { a in
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(StockAdviceView.short(a)).font(.callout).lineLimit(1)
-                            if let wait = StockAdviceView.waitSentence(a) {
-                                Text(wait).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                        }
-                        .help(StockAdviceView.detail(a))
+                        Text(StockAdviceView.short(a)).font(.callout).lineLimit(1)
+                            .help(StockAdviceView.detail(a))
                     }
-                    .width(min: 260)
+                    .width(min: 180, ideal: 240)
+                    // What the sale brings: its median and its range bar.
+                    TableColumn(L("Ricavo all'asta", "Auction proceeds")) { a in
+                        if a.action == "sell" {
+                            StockAdviceView.figure(a, scale: scale).numeric()
+                        } else {
+                            Text(verbatim: "—").foregroundStyle(.tertiary).numeric()
+                        }
+                    }
+                    .width(min: 110, ideal: 130)
                     TableColumn(L("Valore", "Value")) { a in Text(coins: a.value).numeric() }.width(90)
                     TableColumn(L("Venduto subito", "Sold as is")) { a in Text(coins: a.sellNet).numeric().foregroundStyle(.secondary) }.width(90)
                 }
@@ -440,18 +464,24 @@ struct StockAdviceView: View {
         }
     }
 
-    /// The advice in one line: `Crea 5× Draught of Clarity · +91s 5c`.
-    /// `underName`: the row already names the lot above this line (Today,
-    /// Overview), so a sale's sentence leaves it out.
-    static func short(_ a: StockAdviceInfo, underName: Bool = false) -> String {
+    /// The advice in a few words, its amount in compact money and without
+    /// a sale's band (the row's figure): `Crea 5× Draught of Clarity · +91s`,
+    /// `Al mercante · 12s`, `Vendi a 24 h, in circa 11 ore`, `Tienila`.
+    static func short(_ a: StockAdviceInfo) -> String {
         switch a.action {
         case "craft":
             guard let c = a.craft else { return Fmt.stockAction(a.action) }
-            return L("Crea \(c.crafts)× \(c.recipe) · \(Fmt.signedCoins(c.totalGain))", "Craft \(c.crafts)× \(c.recipe) · \(Fmt.signedCoins(c.totalGain))")
+            let gain = Fmt.compactCoins(c.totalGain, signed: true)
+            return L("Crea \(c.crafts)× \(c.recipe) · \(gain)", "Craft \(c.crafts)× \(c.recipe) · \(gain)")
         case "vendor":
-            return L("Al mercante", "To a vendor") + (a.vendorValue.map { " · " + Fmt.coins($0) } ?? "")
+            return L("Al mercante", "To a vendor") + (a.vendorValue.map { " · " + Fmt.compactCoins($0) } ?? "")
         case "sell":
-            if let sentence = sellSentence(a, short: underName) { return sentence }
+            if let hours = a.durationHours {
+                // The hours only when it sells within the day: otherwise
+                // its tag says it takes two or three listings.
+                let when = a.speed == "within_day" ? (a.sellHours.map { ", in " + Fmt.aboutHours($0) } ?? "") : ""
+                return L("Vendi a \(hours) h\(when)", "Sell for \(hours) h\(when)")
+            }
             return L("All'asta", "At auction") + (a.daysToSell.map { " · " + Fmt.days($0) } ?? "")
         default:
             if let d = a.daysToSell, d > 14 { return L("Tienila · \(Fmt.days(d)) per venderla", "Keep it · \(Fmt.days(d)) to sell") }
@@ -459,33 +489,60 @@ struct StockAdviceView: View {
         }
     }
 
-    /// The length to post a sale for and how soon it sells, as the row's
-    /// tag: `24 h · in giornata`. Nil for anything but a sale at auction.
-    static func lengthTag(_ a: StockAdviceInfo) -> String? {
-        guard a.action == "sell", let hours = a.durationHours else { return nil }
-        return "\(hours) h" + (a.speed.map { " · " + Fmt.speed($0) } ?? "")
+    /// Who holds a material, and where: `Alt · Borse 20, Main · Banca 5`.
+    static func holders(_ a: StockAdviceInfo) -> String {
+        a.holders.map { "\($0.character) · \(Fmt.location($0.location)) \($0.quantity)" }.joined(separator: ", ")
     }
 
-    /// A sale at auction with its length worked out, in one sentence:
-    /// `Vendi 20× Y a 24 h: circa 3 g (tra 2 e 4), in circa 11 ore.` Nil
-    /// for other advice. `short`: without the lot (`Vendi a 24 h: …`), under
-    /// a line that already names it.
-    static func sellSentence(_ a: StockAdviceInfo, short: Bool = false) -> String? {
+    /// A sale's tags: the length to post it for (`24 h`) and how soon it
+    /// sells (`in giornata`, `2–3 giri`, `lenta`). None for other advice.
+    static func tags(_ a: StockAdviceInfo) -> [RowTag] {
+        guard a.action == "sell" else { return [] }
+        return Fmt.saleTags(hours: a.durationHours, speed: a.speed)
+    }
+
+    /// The scale the sales of a list share for their range bars.
+    static func scale(_ advice: [StockAdviceInfo]) -> RangeScale {
+        RangeScale(advice.filter { $0.action == "sell" }.map { $0.outcome })
+    }
+
+    /// The figure of a row: what a sale brings with its range bar, the gain
+    /// of a craft over selling, what a vendor pays, else the stock's value.
+    static func figure(_ a: StockAdviceInfo, scale: RangeScale?, tip: String? = nil) -> OutcomeText {
+        switch a.action {
+        case "sell":
+            return OutcomeText(outcome: a.outcome, fallback: a.sellNet ?? a.value, signed: false, tinted: false, scale: scale, tip: tip)
+        case "craft":
+            if let c = a.craft {
+                return OutcomeText(outcome: nil, fallback: c.totalGain, scale: scale, tip: tip)
+            }
+            return OutcomeText(outcome: nil, fallback: a.value, signed: false, tinted: false, scale: scale, tip: tip)
+        case "vendor":
+            return OutcomeText(outcome: nil, fallback: a.vendorValue ?? a.value, signed: false, tinted: false, scale: scale, tip: tip)
+        default:
+            return OutcomeText(outcome: nil, fallback: a.value, signed: false, tinted: false, scale: scale, tip: tip)
+        }
+    }
+
+    /// A sale at auction with its length worked out, in one sentence for
+    /// the tooltip: `Vendi 20× Y a 24 h: circa 3g 20s 5c (tra 2g 10s e 4g),
+    /// in circa 11 ore.` Nil for other advice.
+    static func sellSentence(_ a: StockAdviceInfo) -> String? {
         guard a.action == "sell", let hours = a.durationHours else { return nil }
         let net = saleValue(a).map { ": " + $0 } ?? ""
         // The hours only when it sells within the day: otherwise the row's
         // tag says it takes two or three listings.
         let when = a.speed == "within_day" ? (a.sellHours.map { ", in " + Fmt.aboutHours($0) } ?? "") : ""
-        if short { return L("Vendi a \(hours) h\(net)\(when).", "Sell for \(hours) h\(net)\(when).") }
         return L("Vendi \(a.quantity)× \(a.name) a \(hours) h\(net)\(when).", "Sell \(a.quantity)× \(a.name) for \(hours) h\(net)\(when).")
     }
 
-    /// What a sale at auction brings: `circa 3 g (tra 2 e 4)` with the
-    /// house's band (and the player's own results behind it: `· tarato su
-    /// 12 tue vendite`), else the mean with why there is none (`circa 3g 20s
-    /// (stima iniziale)`), else the net the advice counted; nil without any.
+    /// What a sale at auction brings, in full coins for the tooltip: `circa
+    /// 3g 20s 5c (tra 2g 10s e 4g)` with the house's band (and the player's
+    /// own results behind it: `· tarato su 12 tue vendite`), else the mean
+    /// with why there is none (`circa 3g 20s (stima iniziale)`), else the
+    /// net the advice counted; nil without any.
     static func saleValue(_ a: StockAdviceInfo) -> String? {
-        if let band = Fmt.band(a.outcome, signed: false) {
+        if let band = Fmt.bandWords(a.outcome, signed: false) {
             let own = Fmt.ownTag(a.outcome).map { " · " + $0 } ?? ""
             return L("circa \(band)", "about \(band)") + own
         }
@@ -542,6 +599,35 @@ struct StockAdviceView: View {
             }
             return L("Tienila: nessun prezzo affidabile al momento.", "Keep it: no reliable price right now.")
         }
+    }
+}
+
+/// A piece of stock advice on one row (Today, Overview): what to do as a
+/// chip, `20× Item`, a sale's length and speed as tags, then its figure:
+/// what the sale brings with its range bar, a craft's gain over selling,
+/// what a vendor pays. The whole advice and who holds it are the tooltip;
+/// a click opens the item.
+struct StockAdviceRow: View {
+    @EnvironmentObject var model: AppModel
+    let advice: StockAdviceInfo
+    var scale: RangeScale? = nil
+
+    var body: some View {
+        let a = advice
+        let tip = [a.name, StockAdviceView.detail(a), StockAdviceView.holders(a)].filter { !$0.isEmpty }.joined(separator: "\n")
+        Button { model.openItem(a.itemId) } label: {
+            HStack(spacing: 8) {
+                Chip(text: Fmt.stockAction(a.action), color: Fmt.stockColor(a.action))
+                    .frame(width: 64, alignment: .leading)
+                Text(verbatim: "\(Fmt.int(a.quantity))× \(a.name)").font(.callout.weight(.medium)).lineLimit(1)
+                RowTags(tags: StockAdviceView.tags(a))
+                Spacer(minLength: 8)
+                StockAdviceView.figure(a, scale: scale, tip: tip).font(.callout)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(tip)
     }
 }
 
@@ -685,10 +771,15 @@ struct PathTo300View: View {
                             MetricTile(title: L("Craft", "Crafts"), value: "\(v.crafts)", detail: v.spareCrafts > 0 ? L("+\(v.spareCrafts) per stare tranquilli (19 su 20)", "+\(v.spareCrafts) to be safe (19 in 20)") : nil)
                         }
                         if let cost = v.costOutcome {
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            // One line: the median and its range bar; the
+                            // band in full coins is the tooltip.
+                            let shown = Self.shownCost(cost)
+                            let notes: [String?] = [Self.costSentence(cost, to: v.to, words: true), Fmt.evidenceTag(cost) ?? Fmt.ownTag(cost)]
+                            HStack(alignment: .center, spacing: 8) {
                                 Text(Self.costSentence(cost, to: v.to)).font(.callout.weight(.medium))
-                                if let tag = Fmt.evidenceTag(cost) ?? Fmt.ownTag(cost) { OutcomeTag(text: tag) }
+                                RangeBar(outcome: shown, scale: RangeScale([shown]), tinted: false)
                             }
+                            .help(notes.compactMap { $0 }.joined(separator: "\n"))
                         }
                         if !v.stop.isEmpty {
                             Text(v.stop).font(.callout).foregroundStyle(Color.caution)
@@ -744,21 +835,35 @@ struct PathTo300View: View {
         }
     }
 
-    /// What reaching the path's end costs net, by the rules of every range:
-    /// `Arrivare a 300 costa circa 85 g (tra 70 e 110)`, or the mean (its
-    /// tag beside the sentence); a path whose products pay for it "brings"
-    /// instead, the range turned around. A positive figure is a cost.
-    static func costSentence(_ cost: OutcomeInfo, to: UInt32) -> String {
-        let gain = (cost.p50 ?? cost.mean) < 0
+    /// Whether a path's products pay for it (its median, or mean, below
+    /// zero: a positive figure is a cost).
+    static func pathPays(_ cost: OutcomeInfo) -> Bool {
+        (cost.p50 ?? cost.mean) < 0
+    }
+
+    /// The cost as the sentence says it: turned around when the path pays
+    /// for itself, so the figure is what it brings.
+    static func shownCost(_ cost: OutcomeInfo) -> OutcomeInfo {
+        guard pathPays(cost) else { return cost }
         var shown = cost
-        if gain {
-            shown.p10 = cost.p90.map { -$0 }
-            shown.p50 = cost.p50.map { -$0 }
-            shown.p90 = cost.p10.map { -$0 }
-            shown.mean = -cost.mean
-        }
-        let value = Fmt.band(shown, signed: false) ?? Fmt.coins(shown.mean)
-        return gain
+        shown.p10 = cost.p90.map { -$0 }
+        shown.p50 = cost.p50.map { -$0 }
+        shown.p90 = cost.p10.map { -$0 }
+        shown.mean = -cost.mean
+        return shown
+    }
+
+    /// What reaching the path's end costs net, by the rules of every range:
+    /// `Arrivare a 300 costa circa 85g 20s` (the median, or the mean, in
+    /// compact money); `words`, for the tooltip, with the band in full coins
+    /// (`circa 85g 20s 10c (tra 70g e 110g 5s)`). A path whose products pay
+    /// for it "brings" instead, the range turned around.
+    static func costSentence(_ cost: OutcomeInfo, to: UInt32, words: Bool = false) -> String {
+        let shown = shownCost(cost)
+        let value = words
+            ? (Fmt.bandWords(shown, signed: false) ?? Fmt.coins(shown.mean))
+            : Fmt.compactCoins(Fmt.median(shown, fallback: shown.mean))
+        return pathPays(cost)
             ? L("Arrivare a \(to) rende circa \(value)", "Reaching \(to) brings about \(value)")
             : L("Arrivare a \(to) costa circa \(value)", "Reaching \(to) costs about \(value)")
     }

@@ -87,6 +87,7 @@ struct TradingView: View {
     private var flips: some View {
         Group {
             if let rows = data?.flips, !rows.isEmpty {
+                let scale = RangeScale(rows.map { $0.outcome })
                 Table(rows) {
                     TableColumn(L("Oggetto", "Item")) { f in Text(f.name).lineLimit(1) }.width(min: 160, ideal: 220)
                     TableColumn(L("Compra a", "Buy at")) { f in Text(coins: f.buyUnit).numeric() }
@@ -100,12 +101,14 @@ struct TradingView: View {
                     TableColumn(L("Prezzo normale", "Usual price")) { f in Text(coins: f.referencePrice).numeric() }
                     TableColumn(L("Sconto", "Discount")) { f in Text(Fmt.ratio(f.discount)).numeric() }.width(70)
                     TableColumn(L("Rivendi a", "Resell at")) { f in Text(coins: f.sellUnit).numeric() }
-                    // The profit as a range with how often it loses, or
-                    // the mean with why there is no range.
+                    // The profit's median and its range bar, how often it
+                    // loses as a chip from 2 in 10; or the mean with why
+                    // there is no range. The band in full coins is the
+                    // tooltip.
                     TableColumn(L("Profitto", "Profit")) { f in
-                        OutcomeText(outcome: f.outcome, fallback: f.totalProfit, loss: true, stacked: true)
+                        OutcomeText(outcome: f.outcome, fallback: f.totalProfit, loss: true, scale: scale).numeric()
                     }
-                    .width(min: 110, ideal: 170)
+                    .width(min: 110, ideal: 180)
                     TableColumn(L("Resa", "Return")) { f in Text(Fmt.ratio(f.roi)).numeric() }.width(60)
                     TableColumn(L("Venduti/gg", "Sold/day")) { f in Text(Fmt.number(f.soldPerDay)).numeric() }.width(70)
                 }

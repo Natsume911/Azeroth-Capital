@@ -105,35 +105,33 @@ struct MarketsView: View {
         .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Color.gold.opacity(0.45), lineWidth: 1))
     }
 
-    /// The profit of the best trade: `+4 g (tra 1 e 6) (20 %)` once the
-    /// destination's tables passed, with the player's own results behind
-    /// the range when they bear on it, else the mean in coins with why
-    /// there is no range (`non misurato` where its sales are an estimate);
-    /// its return beside it, how often it loses under it.
+    /// The profit of the best trade: its median in compact money with its
+    /// return beside it (`+4 g (20 %)`) and the band under it (`(tra 1 e
+    /// 6)`) once the destination's tables passed, with the player's own
+    /// results behind the range when they bear on it; else the mean with
+    /// why there is no range (`non misurato` where its sales are an
+    /// estimate). How often it loses under it, from 2 in 10. The band in
+    /// full coins is the tooltip.
     private func profitFigure(_ o: CrossTrade) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let parts = Fmt.bandParts(o.outcome)
+        let value = Fmt.median(o.outcome, fallback: o.netProfit)
+        return VStack(alignment: .leading, spacing: 2) {
             Text(L("Profitto", "Profit")).font(.caption).foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                profitValue(o)
+                Text(verbatim: parts?.median ?? Fmt.compactCoins(value, signed: true)).foregroundStyle(Color.signed(value))
                 if let tag = Fmt.evidenceTag(o.outcome) { OutcomeTag(text: tag) }
                 if let own = Fmt.ownTag(o.outcome) { OutcomeTag(text: own) }
                 Text(verbatim: "(\(Fmt.ratio(o.roi)))").foregroundStyle(.secondary)
             }
             .font(.title3.monospacedDigit().weight(.semibold))
-            if let odds = Fmt.lossOdds(o.outcome) {
-                Text(odds).font(.caption).foregroundStyle(.secondary)
+            if let range = parts?.range {
+                Text(verbatim: range).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            if let odds = Fmt.lossLine(o.outcome) {
+                Text(odds).font(.caption).foregroundStyle(Color.caution)
             }
         }
-        .help(Fmt.outcome(o.outcome, fallback: o.netProfit, loss: true))
-    }
-
-    /// The median and its band, or the mean in coins.
-    private func profitValue(_ o: CrossTrade) -> Text {
-        if let band = Fmt.band(o.outcome) {
-            return Text(verbatim: band).foregroundStyle(Color.signed(o.outcome?.p50 ?? 0))
-        }
-        let value = o.outcome?.mean ?? o.netProfit
-        return Text(signedCoins: value).foregroundStyle(Color.signed(value))
+        .help(Fmt.outcomeTip(o.outcome, fallback: o.netProfit).joined(separator: "\n"))
     }
 
     private func heroFigure(_ label: String, _ value: Text) -> some View {
@@ -351,15 +349,16 @@ struct MarketsView: View {
             if rows.isEmpty {
                 EmptyState(icon: "arrow.triangle.swap", title: emptyTitle, message: emptyMessage)
             } else {
+                let scale = RangeScale(rows.map { $0.outcome })
                 Table(rows, selection: $selected) {
                     TableColumn(L("Punti", "Score")) { o in ScoreBadge(score: o.score).help(L("Punteggio da 0 a 100: margine, resa, liquidità, dati, tempo, stabilità e spazio, pesati come in Impostazioni.", "Score from 0 to 100: margin, return, liquidity, data, time, stability and room, weighted as in Settings.")) }.width(42)
                     TableColumn(L("Oggetto", "Item")) { o in Text(o.name).lineLimit(1) }.width(min: 130, ideal: 180)
                     TableColumn(L("Percorso", "Route")) { o in Text(Self.route(o)).lineLimit(1) }.width(min: 110, ideal: 140)
                     TableColumn(L("Q.tà", "Qty")) { o in Text(Fmt.int(o.quantity)).numeric() }.width(40)
                     TableColumn(L("Profitto netto", "Net profit")) { o in
-                        OutcomeText(outcome: o.outcome, fallback: o.netProfit, loss: true, stacked: true)
+                        OutcomeText(outcome: o.outcome, fallback: o.netProfit, loss: true, scale: scale).numeric()
                     }
-                    .width(min: 96, ideal: 150)
+                    .width(min: 110, ideal: 170)
                     TableColumn(L("Capitale", "Capital")) { o in Text(coins: o.capital).numeric() }.width(min: 76, ideal: 88)
                     TableColumn(L("Resa", "Return")) { o in
                         Text(Fmt.ratio(o.roi)).numeric().help(L("Profitto netto sul capitale impegnato.", "Net profit over the capital tied up."))
@@ -415,9 +414,10 @@ struct MarketsView: View {
                     Text(Self.route(o)).font(.caption).foregroundStyle(.secondary)
                 }
                 Text(o.route).font(.callout).fixedSize(horizontal: false, vertical: true)
+                // A detail pane: the band in full coins.
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(L("Profitto netto", "Net profit")).font(.callout).foregroundStyle(.secondary)
-                    OutcomeText(outcome: o.outcome, fallback: o.netProfit, loss: true).font(.callout)
+                    OutcomeDetail(outcome: o.outcome, fallback: o.netProfit, loss: true).font(.callout)
                 }
                 ForEach(Array(o.lines.enumerated()), id: \.offset) { _, line in
                     Text(line).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -640,6 +640,7 @@ struct MarketsView: View {
                         }
                         if !c.opportunities.isEmpty {
                             Panel(title: L("Gli scambi di questo oggetto", "The trades of this item")) {
+                                let scale = RangeScale(c.opportunities.map { $0.outcome })
                                 VStack(alignment: .leading, spacing: 8) {
                                     ForEach(c.opportunities) { o in
                                         HStack(spacing: 10) {
@@ -648,7 +649,7 @@ struct MarketsView: View {
                                             Chip(text: o.kindName, color: Self.kindColor(o.kind))
                                             Spacer()
                                             Text(Fmt.int(o.quantity) + " ×").monospacedDigit().foregroundStyle(.secondary)
-                                            OutcomeText(outcome: o.outcome, fallback: o.netProfit, loss: true)
+                                            OutcomeText(outcome: o.outcome, fallback: o.netProfit, loss: true, scale: scale)
                                             Text(Fmt.days(o.daysToSell)).monospacedDigit().foregroundStyle(.secondary).frame(width: 60, alignment: .trailing)
                                         }
                                     }

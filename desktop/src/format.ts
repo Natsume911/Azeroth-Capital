@@ -53,6 +53,33 @@ export function signedCoins(copper: number | null | undefined): string {
   return (copper > 0 ? "+" : "") + coins(copper);
 }
 
+/**
+ * An amount as a row shows it, never more than two coins: from 1g gold and
+ * silver (`1g 44s`, the thousands grouped), under 1g silver only (`61s`),
+ * under 1s copper (`45c`). Cut, not rounded, as the coins are; `signed`
+ * writes the `+` of a gain. Full coins stay in tooltips and detail panes.
+ */
+export function compactCoins(copper: number | null | undefined, signed = false): string {
+  if (copper === null || copper === undefined || !Number.isFinite(copper)) return "—";
+  const a = Math.abs(Math.trunc(copper));
+  const sign = copper < 0 && a > 0 ? "−" : signed && a > 0 ? "+" : "";
+  const g = Math.floor(a / 10_000);
+  const s = Math.floor(a / 100) % 100;
+  if (g > 0) return `${sign}${g.toLocaleString(locale())}g${s > 0 ? ` ${s}s` : ""}`;
+  if (s > 0) return `${sign}${s}s`;
+  return `${sign}${a}c`;
+}
+
+/**
+ * A sum as the end of a list says it: `circa 3 g` / `about 3g` from 1g
+ * (whole gold, as the engine's sentences), under it the compact coins
+ * (`circa 45s`).
+ */
+export function aboutAmount(copper: number): string {
+  const body = Math.abs(copper) >= 10_000 ? gold(copper) : compactCoins(copper);
+  return L(`circa ${body}`, `about ${body}`);
+}
+
 // ------------------------------------------------------------- outcomes
 
 /** What an outcome needs for its band: the engine's `OutcomeInfo`. */
@@ -99,17 +126,12 @@ export function hasBand(o: Ranged | null | undefined): o is Ranged & { p10: numb
 }
 
 /**
- * The median and its band: `+4 g (tra 1 e 6)` / `+4g (1 to 6)` when the
- * three are whole gold, else each with its coin: `+2g (tra −40s e +3g)`.
- * The bounds carry their sign when the band reaches below zero; `signed`
- * writes the median's `+`. Null without a band.
+ * The median and its band in two parts, for a big figure that puts the
+ * band under the median: `+4 g` and `(tra 1 e 6)` when the three are whole
+ * gold, else in compact coins (`+61s` and `(tra 13s e 1g 2s)`). The bounds
+ * carry their sign when the band reaches below zero; `signed` writes the
+ * median's `+`. Null without a band.
  */
-export function band(o: Ranged | null | undefined, signed = true): string | null {
-  const parts = bandParts(o, signed);
-  return parts && `${parts.median} ${parts.range}`;
-}
-
-/** [`band`] in its two parts, for a figure that puts the band under the median: `+4 g` and `(tra 1 e 6)`. */
 export function bandParts(o: Ranged | null | undefined, signed = true): { median: string; range: string } | null {
   if (!hasBand(o)) return null;
   const crosses = o.p10 < 0;
@@ -119,9 +141,58 @@ export function bandParts(o: Ranged | null | undefined, signed = true): { median
     const hi = goldNumber(o.p90, crosses);
     return { median: L(`${mid} g`, `${mid}g`), range: L(`(tra ${lo} e ${hi})`, `(${lo} to ${hi})`) };
   }
-  const lo = rangeCoins(o.p10, crosses);
-  const hi = rangeCoins(o.p90, crosses);
-  return { median: rangeCoins(o.p50, signed), range: L(`(tra ${lo} e ${hi})`, `(${lo} to ${hi})`) };
+  const lo = compactCoins(o.p10, crosses);
+  const hi = compactCoins(o.p90, crosses);
+  return { median: compactCoins(o.p50, signed), range: L(`(tra ${lo} e ${hi})`, `(${lo} to ${hi})`) };
+}
+
+/**
+ * The band in words with its full coins, for a tooltip or a detail pane:
+ * `+61s 94c (tra 13s 70c e 1g 2s)`, the bounds signed when the band
+ * reaches below zero. Null without a band.
+ */
+export function bandWords(o: Ranged | null | undefined, signed = true): string | null {
+  if (!hasBand(o)) return null;
+  const crosses = o.p10 < 0;
+  const lo = crosses ? signedCoins(o.p10) : coins(o.p10);
+  const hi = crosses ? signedCoins(o.p90) : coins(o.p90);
+  const mid = signed ? signedCoins(o.p50) : coins(o.p50);
+  return L(`${mid} (tra ${lo} e ${hi})`, `${mid} (${lo} to ${hi})`);
+}
+
+/** The figure a row shows of an outcome: its median, else its mean; `fallback` with no outcome. */
+export function median(o: Ranged | null | undefined, fallback: number): number {
+  return hasBand(o) ? o.p50 : o ? o.mean : fallback;
+}
+
+/** The loss odds that matter, from 2 in 10: `perde 2 su 10` / `loses 2 in 10`, for a small chip. */
+export function lossChip(o: Ranged | null | undefined): string | null {
+  if (!hasBand(o) || o.loss_tenths === null || o.loss_tenths < 2) return null;
+  if (o.loss_tenths >= 10) return L("perde quasi sempre", "almost always loses");
+  return L(`perde ${o.loss_tenths} su 10`, `loses ${o.loss_tenths} in 10`);
+}
+
+/** [`lossOdds`] only when it matters (from 2 in 10), for the line under a big figure. */
+export function lossLine(o: Ranged | null | undefined): string | null {
+  return hasBand(o) && o.loss_tenths !== null && o.loss_tenths >= 2 ? lossOdds(o) : null;
+}
+
+/**
+ * What a row's tooltip says of its outcome, line by line: the band with its
+ * full coins, how often it loses (a `signed` gain), the player's own
+ * results behind it; or the mean with why there is no band; `fallback`
+ * with no outcome at all.
+ */
+export function outcomeTip(o: Ranged | null | undefined, fallback: number, signed = true): string[] {
+  const words = bandWords(o, signed);
+  if (words) {
+    // A sale's value or a cost loses nothing: the odds are a gain's.
+    return [words, signed ? lossOdds(o) : null, ownTag(o)].filter((x): x is string => !!x);
+  }
+  const value = o ? o.mean : fallback;
+  const text = signed ? signedCoins(value) : coins(value);
+  const tag = evidenceTag(o);
+  return [tag ? `${text} · ${tag}` : text];
 }
 
 /** Why an outcome has no band, as its small tag (none with a band). */
@@ -191,25 +262,6 @@ export function timesInTen(n: number, verb: string): string {
   if (n <= 0) return L(`${verb} meno di una volta su 10`, `${verb} less than once in 10`);
   if (n >= 10) return L(`${verb} più di 9 volte su 10`, `${verb} more than 9 times in 10`);
   return n === 1 ? L(`${verb} 1 volta su 10`, `${verb} 1 time in 10`) : L(`${verb} ${n} volte su 10`, `${verb} ${n} times in 10`);
-}
-
-/**
- * An outcome in one line of text, for sentences: the band with the
- * player's own results behind it (`+4 g (tra 1 e 6) · verificato: 24 su
- * 30 nella fascia`), else the mean with its tag (`+3g 45s · stima
- * iniziale`); `fallback` (the figure shown before) when there is no
- * outcome.
- */
-export function outcomeText(o: Ranged | null | undefined, fallback: number, signed = true): string {
-  const b = band(o, signed);
-  if (b) {
-    const own = ownTag(o);
-    return own ? `${b} · ${own}` : b;
-  }
-  const value = o ? o.mean : fallback;
-  const text = signed ? signedCoins(value) : coins(value);
-  const tag = evidenceTag(o);
-  return tag ? `${text} · ${tag}` : text;
 }
 
 /** Parses `250g`, `12g 50s`, `1,5g`, `34s`, `5c` or plain copper. */
@@ -821,18 +873,43 @@ export function sellSpeed(speed: string | null | undefined): string {
   }
 }
 
-/** The colour of a speed: green within the day, gold in a few listings, amber slow. */
+/** How soon a lot sells, as a row's small chip: `in giornata`, `2–3 giri`, `lenta`. */
+export function speedChip(speed: string | null | undefined): string | null {
+  switch (speed) {
+    case "within_day":
+      return L("in giornata", "within the day");
+    case "two_or_three":
+      return L("2–3 giri", "2–3 listings");
+    case "slow":
+      return L("lenta", "slow");
+    default:
+      return null;
+  }
+}
+
+/** The colour of a speed: green within the day, neutral in a few listings, amber slow. */
 export function sellSpeedColor(speed: string | null | undefined): string {
   switch (speed) {
     case "within_day":
       return "var(--profit)";
-    case "two_or_three":
-      return "var(--gold)";
     case "slow":
       return "var(--caution)";
     default:
       return "var(--secondary)";
   }
+}
+
+/**
+ * What cut a line of the plan short, as its chip: `poco oro`, `poco tempo`,
+ * `tetto per oggetto` in amber, a cooldown in neutral; none for any other
+ * reason (its sentence goes in the tooltip).
+ */
+export function limitChip(stop: string, limit: string | null): { text: string; color: string } | null {
+  if (stop === "cash" || limit === "cash") return { text: L("poco oro", "low gold"), color: "var(--caution)" };
+  if (stop === "time") return { text: L("poco tempo", "little time"), color: "var(--caution)" };
+  if (stop === "item_cap") return { text: L("tetto per oggetto", "item cap"), color: "var(--caution)" };
+  if (limit === "cooldown") return { text: L("ricarica", "cooldown"), color: "var(--secondary)" };
+  return null;
 }
 
 export function warning(code: string): string {
