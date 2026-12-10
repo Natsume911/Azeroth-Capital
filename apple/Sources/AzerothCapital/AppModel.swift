@@ -211,6 +211,59 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Writes queued one after the other: an earlier write never lands
+    /// after a later one.
+    private var settingsWrite: Task<Void, Never>?
+    /// A market field changed (region, ruleset, house, source): the prices
+    /// follow once the settings are written.
+    private var settingsRefreshPending = false
+
+    /// Changes one or more settings now and writes them. The change is made
+    /// on the settings the app holds at this moment, never on a copy taken
+    /// earlier (a page opened before the house was changed in the toolbar
+    /// cannot write the old house back), and what is written is always the
+    /// latest state. `refresh`: the market fields, which reload prices.
+    func updateSettings(refresh: Bool = false, _ change: (inout AppSettings) -> Void) {
+        guard var s = settings else { return }
+        change(&s)
+        guard s != settings else { return }
+        settings = s
+        Lang.current = s.language
+        market = MarketId(region: s.region, ruleset: s.ruleset, house: s.house)
+        if refresh { settingsRefreshPending = true }
+        let previous = settingsWrite
+        settingsWrite = Task {
+            await previous?.value
+            await self.writeSettings()
+        }
+    }
+
+    /// Writes the settings as they are now. A change made while writing
+    /// stays on screen: its own write follows this one.
+    private func writeSettings() async {
+        guard let client, let s = settings else { return }
+        do {
+            try await client.run { try $0.saveSettings(settings: s) }
+        } catch {
+            errorMessage = readableError(error)
+            await loadSettings()
+            return
+        }
+        guard settings == s else { return }
+        revision += 1
+        scheduleTimer()
+        if settingsRefreshPending {
+            settingsRefreshPending = false
+            await refresh(force: false)
+        }
+    }
+
+    /// When the next automatic refresh is due (nil when none is scheduled).
+    var nextRefreshAt: Date? {
+        guard let timer, timer.isValid else { return nil }
+        return timer.fireDate
+    }
+
     private func scheduleTimer() {
         timer?.invalidate()
         let minutes = Double(settings?.refreshIntervalMinutes ?? 60)
@@ -310,6 +363,20 @@ final class AppModel: ObservableObject {
     func openProduction(_ tab: String) {
         UserDefaults.standard.set(tab, forKey: "AzerothCapitalCraftingTab")
         go(to: .crafting)
+    }
+
+    /// The Settings tab shown, remembered between launches (the page reads
+    /// it as `@AppStorage("settingsTab")`): `generale`, `gioco`,
+    /// `strategia`, `dati`, `battlenet`, `notifiche`, `info`.
+    var settingsTab: String {
+        get { UserDefaults.standard.string(forKey: "settingsTab") ?? "generale" }
+        set { UserDefaults.standard.set(newValue, forKey: "settingsTab") }
+    }
+
+    /// Settings on one of its tabs, from a link on another page.
+    func openSettings(_ tab: String) {
+        settingsTab = tab
+        go(to: .settings)
     }
 
     /// The market page on one item: the table filtered to it, its detail open.
@@ -649,7 +716,7 @@ final class AppModel: ObservableObject {
     func linkBattleNet() async {
         guard let client, !linkingBattleNet else { return }
         guard let credentials = CredentialStore.load() else {
-            errorMessage = L("Salva prima le credenziali Battle.net qui sopra.", "Save your Battle.net credentials above first.")
+            errorMessage = L("Salva prima le chiavi API.", "Save the API keys first.")
             return
         }
         linkingBattleNet = true
@@ -680,12 +747,12 @@ final class AppModel: ObservableObject {
     /// Switches the app to another market (region, ruleset and house) and
     /// downloads its prices.
     func switchMarket(to m: MarketId) async {
-        guard var s = settings else { return }
-        s.region = m.region
-        s.ruleset = m.ruleset
-        s.house = m.house
-        await save(s)
-        await refresh(force: false)
+        updateSettings(refresh: true) { s in
+            s.region = m.region
+            s.ruleset = m.ruleset
+            s.house = m.house
+        }
+        await settingsWrite?.value
     }
 
     /// Opens the Production page on one character, in its faction's house.
@@ -693,12 +760,8 @@ final class AppModel: ObservableObject {
         craftingCharacter = characterId
         go(to: .crafting)
         let house = faction.lowercased()
-        if house == "alliance" || house == "horde", market.house != "neutral", market.house != house, var s = settings {
-            s.house = house
-            Task {
-                await save(s)
-                await refresh(force: false)
-            }
+        if house == "alliance" || house == "horde", market.house != "neutral", market.house != house {
+            updateSettings(refresh: true) { $0.house = house }
         }
     }
 

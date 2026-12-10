@@ -6,29 +6,22 @@ struct PortfolioView: View {
     @State private var portfolio: Portfolio?
     @State private var characters: [CharacterSummary] = []
     @State private var auctions: [OwnAuctionInfo] = []
+    /// The character whose removal is being confirmed.
+    @State private var removing: CharacterSummary?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let p = portfolio {
                     TileGrid {
-                        MetricTile(title: L("Patrimonio", "Net worth"), value: Fmt.gold(p.gold + p.goodsMarketValue), tint: .gold, icon: "banknote")
-                        MetricTile(title: L("Liquidazione", "Liquidation"), value: Fmt.gold(p.gold + p.goodsLiquidationValue),
-                                   detail: L("vendendo in 7 giorni senza crollare il prezzo", "selling over 7 days without crashing the price"), icon: "drop")
-                        MetricTile(title: L("Oro", "Gold"), value: Fmt.gold(p.gold), icon: "dollarsign.circle")
-                        MetricTile(title: L("Merci", "Goods"), value: Fmt.gold(p.goodsMarketValue), detail: L("\(p.unvaluedUnits) unità non valutate", "\(p.unvaluedUnits) units unvalued"), icon: "shippingbox")
-                    }
-                    if !p.byLocation.isEmpty {
-                        Panel(title: L("Per posizione", "By location")) {
-                            HStack(spacing: 24) {
-                                ForEach(p.byLocation.sorted(by: { $0.value > $1.value }), id: \.key) { entry in
-                                    VStack(alignment: .leading) {
-                                        Text(Fmt.location(entry.key)).font(.caption).foregroundStyle(.secondary)
-                                        Text(Fmt.gold(entry.value)).monospacedDigit()
-                                    }
-                                }
-                            }
-                        }
+                        MetricTile(title: L("Patrimonio", "Net worth"), copper: p.gold + p.goodsMarketValue, tint: .gold, icon: "banknote")
+                        MetricTile(title: L("Liquidazione", "Liquidation"), copper: p.gold + p.goodsLiquidationValue,
+                                   detail: L("vendendo in 7 giorni senza crollare il prezzo", "selling over 7 days without crashing the price"), icon: "drop",
+                                   help: L("Il valore di liquidazione considera il taglio d'asta e quanto il mercato riesce ad assorbire in una settimana. Oggetti vincolati e varianti senza prezzo non sono conteggiati.",
+                                           "Liquidation value accounts for the auction cut and how much the market can absorb in a week. Bound items and unpriced variants are not counted."))
+                        MetricTile(title: L("Oro", "Gold"), copper: p.gold, icon: "dollarsign.circle")
+                        // Where the goods are, as the tile's detail line.
+                        MetricTile(title: L("Merci", "Goods"), copper: p.goodsMarketValue, detail: goodsDetail(p), icon: "shippingbox")
                     }
                     if !p.staleSections.isEmpty {
                         Label(L("Dati non recenti: ", "Out-of-date data: ") + p.staleSections.joined(separator: ", "), systemImage: "clock.badge.exclamationmark")
@@ -37,20 +30,23 @@ struct PortfolioView: View {
                     Panel(title: L("Posizioni", "Positions")) {
                         Table(p.positions) {
                             TableColumn(L("Oggetto", "Item")) { pos in Text(pos.name) }.width(min: 180, ideal: 240)
-                            TableColumn(L("Quantità", "Qty")) { pos in Text("\(pos.quantity)").numeric() }.width(70)
+                            TableColumn(L("Quantità", "Qty")) { pos in Text(Fmt.int(pos.quantity)).numeric() }.width(70)
                             TableColumn(L("Dove", "Where")) { pos in Text(pos.locations.map(Fmt.location).joined(separator: ", ")).foregroundStyle(.secondary) }
                             TableColumn(L("Unitario", "Unit")) { pos in Text(coins: pos.unitMarket).numeric() }
                             TableColumn(L("Valore", "Value")) { pos in Text(coins: pos.marketValue).numeric() }
                             TableColumn(L("Liquidazione", "Liquidation")) { pos in Text(coins: pos.liquidationValue).numeric() }
-                            TableColumn(L("Giorni per vendere", "Days to sell")) { pos in Text(Fmt.number(pos.daysToLiquidate)).numeric() }
+                            TableColumn(L("Giorni per vendere", "Days to sell")) { pos in Text(Fmt.days(pos.daysToLiquidate)).numeric() }
                         }
                         .frame(minHeight: 320)
                     }
                 }
-                Panel(title: L("Le tue aste", "Your auctions")) {
+                Panel(title: L("Le tue aste", "Your auctions"), help: L(
+                    "Chi compra prende prima le unità più economiche: \"davanti a te\" sono quelle che venderanno prima della tua. La probabilità di vendita entro la scadenza usa il ritmo di vendita giornaliero (modello di Poisson). Le aste si aggiornano quando apri la casa d'aste in gioco.",
+                    "Buyers take the cheapest units first: \"ahead of you\" are the units that sell before yours. The chance of selling before expiry uses the daily sales pace (Poisson model). Auctions update when you open the auction house in game."
+                )) {
                     if auctions.isEmpty {
-                        Text(L("Nessuna asta registrata: apri la casa d'aste in gioco con l'addon attivo, poi /reload e importa.", "No auctions recorded: open the auction house in game with the addon enabled, then /reload and import."))
-                            .font(.callout).foregroundStyle(.secondary)
+                        EmptyLine(text: L("Nessuna asta registrata: apri la casa d'aste in gioco con l'addon attivo, poi /reload.", "No auctions recorded: open the auction house in game with the addon enabled, then /reload."),
+                                  action: (title: L("Importa dal gioco", "Import from the game"), run: { Task { await model.importFromGame() } }))
                     } else {
                         // Auctions in a house whose prices are not downloaded:
                         // say which, with the switch.
@@ -87,23 +83,25 @@ struct PortfolioView: View {
                                         .help(L("Prezzi di questa casa d'aste non scaricati.", "This auction house's prices are not downloaded."))
                                 }
                             }.width(100)
-                            TableColumn(L("Prezzo", "Price")) { a in Text("\(a.quantity)× \(Fmt.money(a.unitPrice))").numeric() }
+                            TableColumn(L("Prezzo", "Price")) { a in Text("\(Fmt.int(a.quantity))× \(Fmt.coins(a.unitPrice))").numeric() }
                             TableColumn(L("Minimo mercato", "Market min")) { a in Text(coins: a.marketMin).numeric() }
-                            TableColumn(L("Davanti a te", "Ahead of you")) { a in Text(a.unitsAhead.map { "\($0)" } ?? "—").numeric() }.width(80)
-                            TableColumn(L("Arrivo stimato", "Reached in")) { a in Text(Fmt.days(a.daysToReach)).numeric() }.width(90)
+                            TableColumn(L("Davanti a te", "Ahead of you")) { a in
+                                Text(a.unitsAhead.map { Fmt.int($0) } ?? "—").numeric()
+                                    .help(L("Unità più economiche della tua: chi compra le prende prima.", "Cheaper units than yours: buyers take them first."))
+                            }.width(80)
+                            TableColumn(L("Arrivo stimato", "Reached in")) { a in
+                                Text(Fmt.days(a.daysToReach)).numeric()
+                                    .help(L("Quando, al ritmo di vendita di oggi, toccherà alla tua asta.", "When, at today's sales pace, your auction's turn comes."))
+                            }.width(90)
                             TableColumn(L("Prob. vendita", "Sell chance")) { a in
                                 Text(a.sellProbability.map { Fmt.ratio($0) } ?? "—").monospacedDigit()
                                     .foregroundStyle((a.sellProbability ?? 1) < 0.5 ? Color.loss : Color.primary)
+                                    .help(L("Probabilità di vendere prima della scadenza (modello di Poisson sul ritmo giornaliero).", "Chance of selling before expiry (Poisson model on the daily pace)."))
                             }.width(90)
                             TableColumn(L("Ripubblica a", "Repost at")) { a in Text(coins: a.suggestedPrice).numeric() }
-                            TableColumn(L("Scade", "Expires")) { a in Text(a.hoursLeft.map { String(format: "%.0f h", $0) } ?? "—").foregroundStyle(.secondary) }.width(60)
+                            TableColumn(L("Scade", "Expires")) { a in Text(a.hoursLeft.map { Fmt.number($0, digits: 0) + " h" } ?? "—").foregroundStyle(.secondary) }.width(60)
                         }
                         .frame(minHeight: 160)
-                        Text(L(
-                            "Chi compra prende prima le unità più economiche: \"davanti a te\" sono quelle che venderanno prima della tua. La probabilità di vendita entro la scadenza usa il ritmo di vendita giornaliero (modello di Poisson). Le aste si aggiornano quando apri la casa d'aste in gioco.",
-                            "Buyers take the cheapest units first: \"ahead of you\" are the units that sell before yours. The chance of selling before expiry uses the daily sales pace (Poisson model). Auctions update when you open the auction house in game."
-                        ))
-                        .font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Panel(title: L("Personaggi", "Characters")) {
@@ -115,7 +113,7 @@ struct PortfolioView: View {
                                     if c.linked { Chip(text: "Battle.net", color: .blue) }
                                     if c.knownRecipes > 0 { Chip(text: L("\(c.knownRecipes) ricette", "\(c.knownRecipes) recipes"), color: .secondary) }
                                 }
-                                Text(verbatim: "\(L("Livello", "Level")) \(c.level) · \(c.market ?? "—") · \(c.professions.joined(separator: ", "))")
+                                Text(verbatim: "\(L("Livello", "Level")) \(c.level) · \(c.market.flatMap { MarketId(path: $0) }.map { Fmt.market($0) } ?? (c.market ?? "—")) · \(c.professions.joined(separator: ", "))")
                                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 if c.profileOnly {
                                     Text(L("Solo dal profilo Battle.net: entra in gioco con l'addon per oro, borse e aste.", "From the Battle.net profile only: log in with the addon for gold, bags and auctions."))
@@ -125,31 +123,54 @@ struct PortfolioView: View {
                                 }
                             }
                             Spacer()
-                            if !c.profileOnly { Text(Fmt.gold(c.money)).monospacedDigit() }
-                            Button(role: .destructive) {
-                                Task {
-                                    _ = await model.call { try $0.deleteCharacter(id: c.id) }
-                                    await model.reload()
-                                }
-                            } label: { Image(systemName: "trash") }
-                            .buttonStyle(.borderless)
-                            .help(L("Rimuovi dall'app (non dal gioco)", "Remove from the app (not from the game)"))
+                            if !c.profileOnly { Text(coins: c.money).monospacedDigit() }
+                            // Removing is in the row's menu and asks first (UX rule R11).
+                            Menu {
+                                Button(L("Rimuovi dall'app…", "Remove from the app…"), role: .destructive) { removing = c }
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                            }
+                            .menuStyle(.borderlessButton)
+                            .menuIndicator(.hidden)
+                            .fixedSize()
+                            .help(L("Altro", "More"))
                         }
                     }
                     if characters.isEmpty {
-                        Text(L("Collega l'account Battle.net o importa i personaggi da Impostazioni.", "Link your Battle.net account or import characters in Settings.")).foregroundStyle(.secondary)
+                        EmptyLine(text: L("Collega l'account Battle.net o importa i personaggi da Impostazioni.", "Link your Battle.net account or import characters in Settings."),
+                                  action: (title: L("Impostazioni", "Settings"), run: { model.openSettings(SettingsTab.game) }))
                     }
                 }
-                Text(L("Il valore di liquidazione considera il taglio d'asta e quanto il mercato riesce ad assorbire in una settimana. Oggetti vincolati e varianti senza prezzo non sono conteggiati.",
-                       "Liquidation value accounts for the auction cut and how much the market can absorb in a week. Bound items and unpriced variants are not counted."))
-                    .font(.caption).foregroundStyle(.secondary)
             }
             .padding(Theme.page)
+        }
+        .alert(L("Rimuovere \(removing?.name ?? "") dall'app?", "Remove \(removing?.name ?? "") from the app?"),
+               isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+               presenting: removing) { c in
+            Button(L("Annulla", "Cancel"), role: .cancel) {}
+            Button(L("Rimuovi", "Remove"), role: .destructive) { Task { await remove(c) } }
+        } message: { _ in
+            Text(L("Il personaggio resta nel gioco; i suoi dati tornano al prossimo /reload.", "The character stays in the game; its data comes back at the next /reload."))
         }
         .task(id: model.revision) {
             portfolio = await model.call { try $0.portfolio() }
             characters = await model.call { try $0.characters() } ?? []
             auctions = await model.call { try $0.ownAuctions() } ?? []
         }
+    }
+
+    /// Bank, auctions, bags…: where the goods are, by value.
+    private func goodsDetail(_ p: Portfolio) -> String? {
+        var parts = p.byLocation.sorted(by: { $0.value > $1.value }).map { "\(Fmt.location($0.key)) \(Fmt.coins($0.value))" }
+        if p.unvaluedUnits > 0 {
+            parts.append(L("\(p.unvaluedUnits) unità non valutate", "\(p.unvaluedUnits) units unvalued"))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private func remove(_ c: CharacterSummary) async {
+        let id = c.id
+        _ = await model.call { try $0.deleteCharacter(id: id) }
+        await model.reload()
     }
 }

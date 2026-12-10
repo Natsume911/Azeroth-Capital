@@ -16,20 +16,15 @@ struct CraftingView: View {
             HStack {
                 // The plan first: what to buy, craft and sell; then what to do
                 // with what you own; every recipe last.
-                Picker("", selection: $tab) {
-                    Text(L("Piano", "Plan")).tag("planner")
-                    Text(L("Le tue scorte", "Your stock")).tag("stock")
-                    Text(L("Tutte le ricette", "All recipes")).tag("lab")
-                    Text(L("Percorso a 300", "Path to 300")).tag("path")
-                    Text(L("Ricette da comprare", "Recipes to buy")).tag("recipes")
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
-                .onChange(of: tab) { UserDefaults.standard.set(tab, forKey: "AzerothCapitalCraftingTab") }
+                TabBar(tabs: Self.tabs, selection: $tab)
+                    .onChange(of: tab) { UserDefaults.standard.set(tab, forKey: "AzerothCapitalCraftingTab") }
+                if let help = tabHelp { HelpTip(help) }
                 Spacer()
                 CharacterPicker(selection: $model.craftingCharacter)
             }
-            .padding(10)
+            .padding(.horizontal, 10)
+            .padding(.top, 6)
+            Divider()
             switch tab {
             case "lab": lab
             case "planner": PlannerView(characterId: characterId)
@@ -39,6 +34,30 @@ struct CraftingView: View {
             }
         }
         .task(id: "\(model.revision)|\(characterId ?? "")|\(model.market.house)") { await load() }
+    }
+
+    private static var tabs: [PageTab] {
+        [
+            PageTab(id: "planner", title: L("Piano", "Plan")),
+            PageTab(id: "stock", title: L("Le tue scorte", "Your stock")),
+            PageTab(id: "lab", title: L("Tutte le ricette", "All recipes")),
+            PageTab(id: "path", title: L("Percorso a 300", "Path to 300")),
+            PageTab(id: "recipes", title: L("Ricette da comprare", "Recipes to buy")),
+        ]
+    }
+
+    /// What the tab shown counts and why, behind a "?" beside the tabs.
+    private var tabHelp: String? {
+        switch tab {
+        case "stock":
+            return L("Somma le scorte di tutti i personaggi di questa casa d'aste. Un craft è consigliato solo se rende almeno 50 argento e il 3% più che vendere i materiali, entro due giorni di vendite (un'asta lunga) e i cooldown. I craft condividono i reagenti: per un piano completo usa la scheda Piano.",
+                     "Adds up the stock of every character of this auction house. A craft is advised only when it beats selling the materials by at least 50 silver and 3%, within two days of sales (one long auction) and cooldowns. Crafts share reagents: for a complete plan use the Plan tab.")
+        case "recipes":
+            return L("Le ricette in vendita qui che un tuo personaggio può imparare: quanto costano, quanto rende un craft ai prezzi di oggi e in quanto tempo si ripagano vendendo la tua parte delle vendite del prodotto (un decimo). Passa il mouse sul giudizio per il perché.",
+                     "The recipes on sale here that a character of yours can learn: what they cost, what one craft earns at today's prices, and how soon they pay for themselves selling your share of the product's sales (a tenth). Hover the verdict for the reason.")
+        default:
+            return nil
+        }
     }
 
     private var filtered: [Craft] {
@@ -52,14 +71,14 @@ struct CraftingView: View {
                 HStack {
                     Picker(L("Professione", "Profession"), selection: $profession) {
                         Text(L("Tutte", "All")).tag("")
-                        ForEach(view?.professions ?? [], id: \.self) { Text($0.capitalized).tag($0) }
+                        ForEach(view?.professions ?? [], id: \.self) { Text(Fmt.profession($0)).tag($0) }
                     }
                     .frame(width: 240)
                     Toggle(L("Solo ricette note", "Known recipes only"), isOn: $knownOnly)
                     Spacer()
                 }
                 .padding(.horizontal, 10)
-                .padding(.bottom, 8)
+                .padding(.vertical, 8)
                 if filtered.isEmpty {
                     EmptyState(icon: "flask", title: L("Nessun craft da mostrare", "No crafts to show"),
                                message: L("Servono prezzi del mercato e ricette: aggiorna il mercato e apri le professioni in gioco (poi /reload e importa).", "Market prices and recipes are needed: refresh the market and open your professions in game (then /reload and import)."))
@@ -72,7 +91,7 @@ struct CraftingView: View {
                             }
                         }
                         .width(min: 150, ideal: 220)
-                        TableColumn(L("Costo", "Cost")) { c in Text(c.complete ? Fmt.money(c.cost) : "—").numeric() }
+                        TableColumn(L("Costo", "Cost")) { c in Text(coins: c.complete ? c.cost : nil).numeric() }
                         TableColumn(L("Ricavo netto", "Net revenue")) { c in Text(coins: c.revenueNet).numeric() }
                         TableColumn(L("Profitto", "Profit")) { c in MoneyText(copper: c.profit, signed: true) }
                         TableColumn(L("Margine", "Margin")) { c in Text(Fmt.ratio(c.margin)).numeric() }.width(70)
@@ -111,7 +130,7 @@ struct CraftDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text(craft.name).font(.title3.weight(.semibold))
-                Text(verbatim: "\(craft.profession.capitalized) · \(L("produce", "makes")) \(Fmt.number(craft.expectedYield, digits: 1))× \(craft.productName)")
+                Text(verbatim: "\(Fmt.profession(craft.profession)) · \(L("produce", "makes")) \(Fmt.number(craft.expectedYield, digits: 1))× \(craft.productName)")
                     .font(.caption).foregroundStyle(.secondary)
                 Panel(title: L("Reagenti", "Reagents")) {
                     ForEach(craft.reagents) { r in
@@ -128,9 +147,9 @@ struct CraftDetail: View {
                     HStack { Text(L("Costo totale", "Total cost")).bold(); Spacer(); Text(coins: craft.cost).monospacedDigit().bold() }
                 }
                 Panel(title: L("Economia del craft", "Craft economics")) {
-                    row(L("Prezzo di vendita unitario", "Unit sale price"), Fmt.money(craft.saleUnit))
-                    row(L("Deposito perso atteso", "Expected deposit loss"), Fmt.money(craft.expectedDepositLoss))
-                    row(L("Ricavo netto (dopo il taglio)", "Net revenue (after cut)"), Fmt.money(craft.revenueNet))
+                    row(L("Prezzo di vendita unitario", "Unit sale price"), Fmt.coins(craft.saleUnit))
+                    row(L("Deposito perso atteso", "Expected deposit loss"), Fmt.coins(craft.expectedDepositLoss))
+                    row(L("Ricavo netto (dopo il taglio)", "Net revenue (after cut)"), Fmt.coins(craft.revenueNet))
                     row(L("Probabilità di vendita", "Sell-through"), Fmt.ratio(craft.sellThrough))
                     row(L("Venduti al giorno", "Sold per day"), Fmt.number(craft.soldPerDay))
                     Divider()
@@ -153,25 +172,40 @@ struct PlannerView: View {
     @State private var budget: Int64?
     @State private var includeBank = true
     @State private var plan: Plan?
+    /// When the plan on screen was worked out.
+    @State private var computedAt: Date?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    MoneyField(title: L("Budget (vuoto = tutto l'oro)", "Budget (empty = all gold)"), copper: $budget)
+                // One control row, the primary beside its inputs.
+                HStack(spacing: 10) {
+                    Text(L("Budget", "Budget"))
+                    MoneyField(title: L("vuoto = tutto l'oro", "empty = all gold"), copper: $budget, onCommit: { Task { await load() } })
                     Toggle(L("Usa banca e posta", "Use bank and mail"), isOn: $includeBank)
                         .help(L("Conta anche ciò che hai in banca, nella posta e gli acquisti in arrivo, come l'esportazione per il gioco.", "Also count what is in the bank, in the mail and purchases on their way, as the export to the game does."))
-                    Spacer()
                     Button(L("Calcola piano", "Build plan")) { Task { await load() } }.buttonStyle(.borderedProminent)
+                    Spacer()
                 }
                 if let p = plan {
                     TileGrid {
-                        MetricTile(title: L("Disponibile", "Available"), value: Fmt.gold(p.cashAvailable), detail: L("dopo la riserva", "after reserve"))
-                        MetricTile(title: L("Da spendere", "To spend"), value: Fmt.gold(p.cashNeeded))
-                        MetricTile(title: L("Profitto atteso", "Expected profit"), value: Fmt.gold(p.expectedProfit), tint: Color.signed(p.expectedProfit))
+                        MetricTile(title: L("Disponibile", "Available"), copper: p.cashAvailable, detail: L("dopo la riserva", "after reserve"))
+                        if p.cashNeeded > 0 {
+                            MetricTile(title: L("Da spendere", "To spend"), copper: p.cashNeeded)
+                        } else {
+                            MetricTile(title: L("Da spendere", "To spend"), value: "—")
+                        }
+                        MetricTile(title: L("Profitto atteso", "Expected profit"), copper: p.expectedProfit, signed: true, tint: Color.signed(p.expectedProfit))
+                    }
+                    if let at = computedAt {
+                        Text(L("Piano calcolato alle \(at.formatted(date: .omitted, time: .shortened)).", "Plan built at \(at.formatted(date: .omitted, time: .shortened))."))
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                     if !p.crafts.isEmpty { cycle(p) }
-                    Panel(title: L("Produzione", "Production")) {
+                    Panel(title: L("Produzione", "Production"), help: L(
+                        "Il piano condivide budget e scorte tra le ricette, riduce il prezzo atteso man mano che aumenti l'offerta e non supera la tua quota del volume giornaliero. Compra e vendi sempre manualmente in gioco.",
+                        "The plan shares budget and stock between recipes, lowers the expected price as you add supply and never exceeds your share of daily volume. Always buy and sell manually in game."
+                    )) {
                         ForEach(p.crafts) { c in
                             HStack(alignment: .firstTextBaseline) {
                                 Text("\(c.crafts)×").monospacedDigit().frame(width: 44, alignment: .trailing)
@@ -182,7 +216,7 @@ struct PlannerView: View {
                                     }
                                 }
                                 Spacer()
-                                Text(L("spesa ", "spend ") + Fmt.money(c.cash)).font(.caption).foregroundStyle(.secondary)
+                                Text(L("spesa ", "spend ") + Fmt.coins(c.cash)).font(.caption).foregroundStyle(.secondary)
                                 MoneyText(copper: c.expectedProfit, signed: true)
                             }
                         }
@@ -216,11 +250,6 @@ struct PlannerView: View {
                     }
                     stockPanel(p)
                     ForEach(p.notes, id: \.self) { Text("· " + $0).font(.caption).foregroundStyle(.secondary) }
-                    Text(L(
-                        "Il piano condivide budget e scorte tra le ricette, riduce il prezzo atteso man mano che aumenti l'offerta e non supera la tua quota del volume giornaliero. Compra e vendi sempre manualmente in gioco.",
-                        "The plan shares budget and stock between recipes, lowers the expected price as you add supply and never exceeds your share of daily volume. Always buy and sell manually in game."
-                    ))
-                    .font(.caption).foregroundStyle(.secondary)
                 } else {
                     EmptyState(icon: "function", title: L("Pianificatore di produzione", "Production planner"),
                                message: L("Indica il budget e calcola: il piano usa solo ricette che conosci.", "Set a budget and build: the plan only uses recipes you know."))
@@ -237,43 +266,34 @@ struct PlannerView: View {
         let budget = self.budget
         let bank = includeBank
         plan = await model.call { try $0.productionPlan(market: market, characterId: character, budget: budget, includeBank: bank) }
+        computedAt = plan == nil ? nil : Date()
     }
 
-    /// The plan as three steps, and where each happens in the game.
+    /// The plan as three steps, one line of data each; how each is done in
+    /// game is behind "Come farlo in gioco", the same as on Today.
     private func cycle(_ p: Plan) -> some View {
         let buying = p.shopping.filter { !$0.fromVendor }.count
         let vendor = p.shopping.filter { $0.fromVendor }.count
         let crafts = p.crafts.reduce(0) { $0 + Int($1.crafts) }
-        return Panel(title: L("Il giro: compra, crea, vendi", "The cycle: buy, craft, sell")) {
+        return Panel(title: L("Il giro: compra, crea, vendi", "The cycle: buy, craft, sell"), help: GameHowTo.text, helpLabel: GameHowTo.title) {
             VStack(alignment: .leading, spacing: 10) {
                 step(1, L("Compra i reagenti", "Buy the reagents"),
-                     L("\(buying) all'asta" + (vendor > 0 ? ", \(vendor) dal mercante" : "") + " · \(Fmt.money(p.cashNeeded))",
-                       "\(buying) at the auction house" + (vendor > 0 ? ", \(vendor) from a vendor" : "") + " · \(Fmt.money(p.cashNeeded))"),
-                     L("In gioco: con Auctionator, scheda Shopping, lista \"Azeroth Capital · Spesa\" (quantità e prezzo massimo già impostati); senza, il nostro pannello all'asta, scheda Compra. I reagenti da mercante li compri col pannello accanto al mercante.",
-                       "In game: with Auctionator, Shopping tab, list \"Azeroth Capital · Shopping\" (quantity and price ceiling set); without it, our auction panel, Buy tab. Vendor reagents come from the panel beside the merchant."))
+                     L("\(buying) all'asta" + (vendor > 0 ? ", \(vendor) dal mercante" : "") + " · \(Fmt.coins(p.cashNeeded))",
+                       "\(buying) at the auction house" + (vendor > 0 ? ", \(vendor) from a vendor" : "") + " · \(Fmt.coins(p.cashNeeded))"))
                 step(2, L("Crea", "Craft"),
-                     L("\(crafts) craft: ", "\(crafts) crafts: ") + p.crafts.prefix(3).map { "\($0.crafts)× \($0.name)" }.joined(separator: ", "),
-                     L("Gli acquisti arrivano per posta: raccoglili (pulsante Raccogli tutto accanto alla posta). Poi apri la professione: accanto compare \"da creare\" con questi craft, un clic per lotto.",
-                       "Purchases arrive by mail: collect them (Collect all, beside the mailbox). Then open the profession: \"to craft\" appears beside it with these crafts, one click per batch."))
+                     L("\(crafts) craft: ", "\(crafts) crafts: ") + p.crafts.prefix(3).map { "\($0.crafts)× \($0.name)" }.joined(separator: ", "))
                 step(3, L("Vendi", "Sell"),
-                     L("Profitto atteso \(Fmt.money(p.expectedProfit))", "Expected profit \(Fmt.money(p.expectedProfit))"),
-                     L("Metti all'asta i prodotti: con Auctionator, scheda Vendi; senza, il nostro pannello, scheda Vendi. Il tooltip dell'oggetto mostra il prezzo consigliato e il minimo sotto cui non scendere.",
-                       "List the products: with Auctionator, Selling tab; without it, our panel, Sell tab. The item's tooltip shows the suggested price and the floor not to go below."))
+                     L("Profitto atteso \(Fmt.signedCoins(p.expectedProfit))", "Expected profit \(Fmt.signedCoins(p.expectedProfit))"))
             }
         }
     }
 
-    private func step(_ n: Int, _ title: String, _ summary: String, _ how: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
+    private func step(_ n: Int, _ title: String, _ summary: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text("\(n)").font(.headline.monospacedDigit()).foregroundStyle(Color.gold)
                 .frame(width: 24, height: 24).background(Color.gold.opacity(0.14), in: Circle())
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title).font(.callout.weight(.semibold))
-                    Text(summary).font(.caption).foregroundStyle(.secondary)
-                }
-                Text(how).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
+            Text(title).font(.callout.weight(.semibold))
+            Text(summary).font(.callout).foregroundStyle(.secondary).lineLimit(1).help(summary)
         }
     }
 
@@ -300,7 +320,8 @@ extension PlannerView {
     /// What the plan takes from what the character owns, and how fresh that
     /// inventory is: a bank seen days ago may no longer hold those reagents.
     func stockPanel(_ p: Plan) -> some View {
-        Panel(title: L("Dalle tue scorte", "From your stock")) {
+        Panel(title: L("Dalle tue scorte", "From your stock"),
+              help: L("Borse, banca e posta si aggiornano quando l'addon le vede: apri banca e posta in gioco, poi /reload.", "Bags, bank and mail update when the addon sees them: open the bank and the mailbox in game, then /reload.")) {
             HStack(spacing: 14) {
                 if let name = p.characterName { Text(name).font(.callout.weight(.medium)) }
                 ForEach(p.stockSeen, id: \.section) { s in
@@ -319,8 +340,6 @@ extension PlannerView {
                     Spacer()
                 }
             }
-            Text(L("Borse, banca e posta si aggiornano quando l'addon le vede: apri banca e posta in gioco, poi /reload.", "Bags, bank and mail update when the addon sees them: open the bank and the mailbox in game, then /reload."))
-                .font(.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -366,9 +385,9 @@ struct StockAdviceView: View {
                         Chip(text: Fmt.stockAction(a.action), color: Fmt.stockColor(a.action))
                     }
                     .width(80)
-                    // The advice takes the room left, on up to four lines.
+                    // One line; the whole advice is the row's tooltip.
                     TableColumn(L("Cosa fare", "What to do")) { a in
-                        Text(StockAdviceView.detail(a)).font(.callout).lineLimit(4).fixedSize(horizontal: false, vertical: true)
+                        Text(StockAdviceView.short(a)).font(.callout).lineLimit(1)
                             .help(StockAdviceView.detail(a))
                     }
                     .width(min: 260)
@@ -377,16 +396,14 @@ struct StockAdviceView: View {
                 }
             } else if loaded {
                 EmptyState(icon: "shippingbox", title: L("Nessuna scorta da valutare", "No stock to assess"),
-                           message: L("Importa i personaggi con l'addon (borse, banca e posta) e aggiorna il mercato: qui comparirà, per ogni materiale, se conviene craftarlo, venderlo o tenerlo.",
-                                      "Import your characters with the addon (bags, bank and mail) and refresh the market: for each material you will see whether to craft it, sell it or keep it."))
+                           message: L("Servono borse, banca e posta lette dall'addon.", "It needs bags, bank and mail read by the addon."),
+                           action: (title: L("Importa dal gioco", "Import from the game"), run: { Task { await model.importFromGame() } }),
+                           help: L("Importa i personaggi con l'addon (borse, banca e posta) e aggiorna il mercato: qui comparirà, per ogni materiale, se conviene craftarlo, venderlo o tenerlo.",
+                                   "Import your characters with the addon (bags, bank and mail) and refresh the market: for each material you will see whether to craft it, sell it or keep it."),
+                           prominent: false)
             } else {
                 ProgressView().padding(40)
             }
-        }
-        .overlay(alignment: .bottom) {
-            Text(L("Somma le scorte di tutti i personaggi di questa casa d'aste. Un craft è consigliato solo se rende almeno 50 argento e il 3% più che vendere i materiali, entro due giorni di vendite (un'asta lunga) e i cooldown. I craft condividono i reagenti: per un piano completo usa la scheda Piano.",
-                   "Adds up the stock of every character of this auction house. A craft is advised only when it beats selling the materials by at least 50 silver and 3%, within two days of sales (one long auction) and cooldowns. Crafts share reagents: for a complete plan use the Plan tab."))
-                .font(.caption2).foregroundStyle(.secondary).padding(8).frame(maxWidth: .infinity).background(.bar)
         }
         .task(id: "\(model.revision)|\(model.market.house)") {
             let market = model.market
@@ -395,13 +412,29 @@ struct StockAdviceView: View {
         }
     }
 
+    /// The advice in one line: `Crea 5× Draught of Clarity · +91s 5c`.
+    static func short(_ a: StockAdviceInfo) -> String {
+        switch a.action {
+        case "craft":
+            guard let c = a.craft else { return Fmt.stockAction(a.action) }
+            return L("Crea \(c.crafts)× \(c.recipe) · \(Fmt.signedCoins(c.totalGain))", "Craft \(c.crafts)× \(c.recipe) · \(Fmt.signedCoins(c.totalGain))")
+        case "vendor":
+            return L("Al mercante", "To a vendor") + (a.vendorValue.map { " · " + Fmt.coins($0) } ?? "")
+        case "sell":
+            return L("All'asta", "At auction") + (a.daysToSell.map { " · " + Fmt.days($0) } ?? "")
+        default:
+            if let d = a.daysToSell, d > 14 { return L("Tienila · \(Fmt.days(d)) per venderla", "Keep it · \(Fmt.days(d)) to sell") }
+            return L("Tienila", "Keep it")
+        }
+    }
+
     static func detail(_ a: StockAdviceInfo) -> String {
         switch a.action {
         case "craft":
             guard let c = a.craft else { return "" }
             let sold = Fmt.number(c.productSoldPerDay)
-            var s = L("Crea \(c.crafts)× \(c.recipe) con \(c.crafter): +\(Fmt.money(c.totalGain)) rispetto a vendere. Il mercato ne compra circa \(sold) al giorno: di più non conviene.",
-                      "Craft \(c.crafts)× \(c.recipe) with \(c.crafter): +\(Fmt.money(c.totalGain)) over selling. The market buys about \(sold) a day: more does not pay.")
+            var s = L("Crea \(c.crafts)× \(c.recipe) con \(c.crafter): \(Fmt.signedCoins(c.totalGain)) rispetto a vendere. Il mercato ne compra circa \(sold) al giorno: di più non conviene.",
+                      "Craft \(c.crafts)× \(c.recipe) with \(c.crafter): \(Fmt.signedCoins(c.totalGain)) over selling. The market buys about \(sold) a day: more does not pay.")
             if c.materialUsed < a.quantity {
                 let rest = a.quantity - c.materialUsed
                 let used = c.materialUsed
@@ -444,25 +477,28 @@ struct RecipesToBuyView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top) {
-                Text(L(
-                    "Le ricette in vendita qui che un tuo personaggio può imparare: quanto costano, quanto rende un craft ai prezzi di oggi e in quanto tempo si ripagano vendendo la tua parte delle vendite del prodotto (un decimo). Passa il mouse sul giudizio per il perché.",
-                    "The recipes on sale here that a character of yours can learn: what they cost, what one craft earns at today's prices, and how soon they pay for themselves selling your share of the product's sales (a tenth). Hover the verdict for the reason."
-                ))
-                .font(.caption).foregroundStyle(.secondary)
+            HStack {
                 Spacer()
                 Toggle(L("Anche quelle che non convengono", "Also those not worth it"), isOn: $all)
             }
             .padding(.horizontal, 10)
+            .padding(.top, 8)
             if rows.isEmpty {
-                EmptyState(
-                    icon: "book.closed",
-                    title: loaded ? L("Nessuna ricetta da comprare ora", "No recipe to buy right now") : L("Cerco le ricette in vendita…", "Looking for recipes on sale…"),
-                    message: L(
-                        "Qui compaiono le ricette, gli schemi e le formule in vendita in questa casa che un tuo personaggio può usare. Servono il catalogo delle ricette (si scarica da solo) e i tuoi personaggi con le loro professioni (dall'addon o da Battle.net).",
-                        "Here appear the recipes, patterns and formulas on sale in this house that a character of yours can use. It needs the recipe catalogue (downloaded by itself) and your characters with their professions (from the addon or Battle.net)."
+                if loaded {
+                    EmptyState(
+                        icon: "book.closed",
+                        title: L("Nessuna ricetta da comprare", "No recipe to buy"),
+                        message: L("Servono le professioni dei personaggi.", "Your characters' professions are needed."),
+                        action: fixAction,
+                        help: L(
+                            "Qui compaiono le ricette, gli schemi e le formule in vendita in questa casa che un tuo personaggio può usare. Servono il catalogo delle ricette (si scarica da solo) e i tuoi personaggi con le loro professioni (dall'addon o da Battle.net).",
+                            "Here appear the recipes, patterns and formulas on sale in this house that a character of yours can use. It needs the recipe catalogue (downloaded by itself) and your characters with their professions (from the addon or Battle.net)."
+                        ),
+                        prominent: false
                     )
-                )
+                } else {
+                    EmptyState(icon: "book.closed", title: L("Cerco le ricette in vendita…", "Looking for recipes on sale…"), message: "")
+                }
             } else {
                 Table(rows) {
                     TableColumn(L("Ricetta", "Recipe")) { o in
@@ -503,6 +539,15 @@ struct RecipesToBuyView: View {
             offers = await model.quietCall { try $0.recipeOffers(market: market) } ?? []
             loaded = true
         }
+    }
+
+    /// What fills this tab: the game's professions, or Battle.net's
+    /// profiles when there is no game folder.
+    private var fixAction: (title: String, run: () -> Void) {
+        if model.wowFolder != nil {
+            return (title: L("Importa dal gioco", "Import from the game"), run: { Task { await model.importFromGame() } })
+        }
+        return (title: L("Collega Battle.net", "Link Battle.net"), run: { model.openSettings(SettingsTab.battleNet) })
     }
 
     private func verdict(_ v: String) -> String {
@@ -552,10 +597,10 @@ struct PathTo300View: View {
                         }
                         TileGrid {
                             MetricTile(title: L("Abilità", "Skill"), value: "\(v.skill) → \(v.to)", detail: "\(v.character) · \(v.professionName)")
-                            MetricTile(title: L("Costo netto", "Net cost"), value: Fmt.gold(-v.net), detail: L("materiali e ricette, meno ciò che rivendi", "materials and recipes, less what you sell back"), tint: v.net < 0 ? .loss : .profit)
-                            MetricTile(title: L("Materiali", "Materials"), value: Fmt.gold(v.costMaterials))
-                            MetricTile(title: L("Ricette", "Recipes"), value: Fmt.gold(v.costRecipes))
-                            MetricTile(title: L("Rivendendo", "Selling back"), value: Fmt.gold(v.recovered), tint: .profit)
+                            MetricTile(title: L("Costo netto", "Net cost"), copper: -v.net, detail: L("materiali e ricette, meno ciò che rivendi", "materials and recipes, less what you sell back"), tint: v.net < 0 ? .loss : .profit)
+                            MetricTile(title: L("Materiali", "Materials"), copper: v.costMaterials)
+                            MetricTile(title: L("Ricette", "Recipes"), copper: v.costRecipes)
+                            MetricTile(title: L("Rivendendo", "Selling back"), copper: v.recovered, tint: .profit)
                             MetricTile(title: L("Craft", "Crafts"), value: "\(v.crafts)", detail: v.spareCrafts > 0 ? L("+\(v.spareCrafts) per stare tranquilli (19 su 20)", "+\(v.spareCrafts) to be safe (19 in 20)") : nil)
                         }
                         if !v.stop.isEmpty {
@@ -576,7 +621,7 @@ struct PathTo300View: View {
                                         HStack {
                                             Button(b.name) { model.openItem(b.itemId) }.buttonStyle(GoldLink())
                                             Spacer()
-                                            Text("\(b.quantity)").monospacedDigit()
+                                            Text(Fmt.int(b.quantity)).monospacedDigit()
                                             if b.short > 0 {
                                                 Text(L("\(b.short) non in vendita", "\(b.short) not on sale")).font(.caption).foregroundStyle(Color.caution)
                                             }

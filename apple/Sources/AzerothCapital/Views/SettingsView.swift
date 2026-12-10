@@ -2,369 +2,407 @@ import AppKit
 import SwiftUI
 import CapitalCore
 
+/// The Settings tabs, by the keys other pages open them with
+/// (`model.openSettings(SettingsTab.game)`).
+enum SettingsTab {
+    static let general = "generale"
+    static let game = "gioco"
+    static let strategy = "strategia"
+    static let data = "dati"
+    static let battleNet = "battlenet"
+    static let notifications = "notifiche"
+    static let about = "info"
+
+    static var all: [PageTab] {
+        [
+            PageTab(id: general, title: L("Generale", "General")),
+            PageTab(id: game, title: L("Gioco e addon", "Game & addon")),
+            PageTab(id: strategy, title: L("Strategia", "Strategy")),
+            PageTab(id: data, title: L("Dati", "Data")),
+            PageTab(id: battleNet, title: "Battle.net"),
+            PageTab(id: notifications, title: L("Notifiche", "Notifications")),
+            PageTab(id: about, title: L("Info", "About")),
+        ]
+    }
+}
+
+/// Settings in seven tabs, with the state of prices, game, addon and
+/// Battle.net always in view above them. Every choice takes effect when it
+/// is made (no Apply button): each one goes through
+/// `model.updateSettings`, which changes the settings the app holds now,
+/// never a copy taken when this page opened, so a change made elsewhere
+/// (the house in the toolbar) is never written back with an old value.
+/// Only secrets, the Battle.net keys and the channel addresses, have a
+/// button that saves them to the Keychain.
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
-    @State private var draft: AppSettings?
+    @AppStorage("settingsTab") private var tab = SettingsTab.general
+    @AppStorage("settingsAdvanced") private var advancedOpen = false
+    @AppStorage("appearance") private var appearance = "system"
     @State private var clientId = ""
     @State private var clientSecret = ""
     @State private var stats: [TableCount] = []
     @State private var discordURL = ""
     @State private var ntfyURL = ""
-    @State private var channelsSaved = false
+    @State private var channelsLoaded = false
+    @State private var savedChannels = 0
     @State private var diagnostics: AddonDiagnosticsInfo?
-    @State private var updateChecked: String?
-    @AppStorage("appearance") private var appearance = "system"
+    /// When the account's profiles were last synced (nil: never linked).
+    @State private var profilesSyncedAt: Int64?
+    @State private var checkingUpdate = false
+    @State private var latestChecked = false
+    @State private var showReport = false
+    @State private var showTables = false
+    @State private var showTestBuilds = false
+    @State private var confirming: Confirmation?
+
+    /// What a destructive action asks before it runs (UX rule R11).
+    private enum Confirmation {
+        case removeKeys, removeChannels
+    }
 
     var body: some View {
-        Form {
-            if let binding = Binding($draft) {
-                marketSection(binding)
-                sourceSection(binding)
-                accountSection
-                gameSection
-                notificationsSection
-                strategySection(binding)
-                scoreSection(binding)
-                feesSection(binding)
-                appSection(binding)
-            }
-            dataSection
-            updateSection
-            legalSection
-        }
-        .formStyle(.grouped)
-        .task(id: model.revision) {
-            if draft == nil {
-                draft = model.settings
-                let urls = ChannelStore.load()
-                discordURL = urls.first(where: { $0.contains("discord") }) ?? ""
-                ntfyURL = urls.first(where: { $0.contains("ntfy.sh") }) ?? ""
-            }
-            stats = await model.call { try $0.databaseStats() } ?? []
-            diagnostics = await model.call { try $0.addonDiagnostics() } ?? nil
-        }
-    }
-
-    // ------------------------------------------------------------ sections
-
-    private func marketSection(_ s: Binding<AppSettings>) -> some View {
-        Section(L("Mercato", "Market")) {
-            Picker(L("Regione", "Region"), selection: s.region) {
-                Text("Europa (EU)").tag("eu")
-                Text("Americhe (US)").tag("us")
-                Text("Korea (KR)").tag("kr")
-                Text("Taiwan (TW)").tag("tw")
-            }
-            Picker("Ruleset", selection: s.ruleset) {
-                Text("Normal").tag("normal")
-                Text("PvP").tag("pvp")
-                Text("RP").tag("rp")
-                Text("RP-PvP").tag("rp-pvp")
-            }
-            Picker(L("Casa d'aste", "Auction house"), selection: s.house) {
-                Text(L("Alleanza", "Alliance")).tag("alliance")
-                Text(L("Orda", "Horde")).tag("horde")
-                Text(L("Blackwater (neutrale)", "Blackwater (neutral)")).tag("neutral")
-            }
-            saveButton
-        }
-    }
-
-    private func sourceSection(_ s: Binding<AppSettings>) -> some View {
-        Section(L("Fonte dei prezzi", "Price source")) {
-            Picker(L("Fonte", "Source"), selection: s.source) {
-                Text(L("Automatica (Umbral Market: volumi e storico subito)", "Automatic (Umbral Market: volumes and history at once)")).tag("auto")
-                Text("Blizzard API").tag("blizzard")
-                Text("Umbral Market").tag("umbral")
-            }
-            Text(L(
-                "Umbral Market non richiede chiavi: prezzi orari, volumi di vendita stimati (TradeSkillMaster), variazioni e 90 giorni di storico. Con le credenziali Battle.net l'app collega l'account e scansiona ogni ora anche le aste ufficiali della tua casa: confrontando una scansione con la precedente ricava le vendite reali, che dopo 6 ore si affiancano alle stime TSM e dopo 3 giorni le sostituiscono. Scegliendo Blizzard API anche i prezzi arrivano dalle aste ufficiali.",
-                "Umbral Market needs no key: hourly prices, estimated sales volumes (TradeSkillMaster), changes and 90 days of history. With Battle.net credentials the app links the account and also scans your house's official auctions every hour: comparing each scan with the previous one it derives real sales, which join the TSM estimates after 6 hours and replace them after 3 days. With Blizzard API the prices come from the official auctions too."
-            ))
-            .font(.caption).foregroundStyle(.secondary)
-            if model.hasCredentials {
-                HStack {
-                    Label(L("Credenziali Battle.net nel Portachiavi", "Battle.net credentials in the Keychain"), systemImage: "key.fill").foregroundStyle(Color.profit)
-                    Spacer()
-                    Button(L("Rimuovi", "Remove"), role: .destructive) { model.deleteCredentials() }
-                }
-            } else {
-                TextField("Client ID", text: $clientId)
-                SecureField("Client Secret", text: $clientSecret)
-                HStack {
-                    Link(L("Crea un client su develop.battle.net", "Create a client at develop.battle.net"), destination: URL(string: "https://develop.battle.net/access/clients")!)
-                    Spacer()
-                    Button(L("Salva nel Portachiavi", "Save to Keychain")) {
-                        if model.saveCredentials(id: clientId, secret: clientSecret) {
-                            clientId = ""
-                            clientSecret = ""
-                        }
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 16) {
+                SettingsStatus(items: [pricesStatus, gameStatus, addonStatus, battleNetStatus]) { tab = $0 }
+                VStack(spacing: 0) {
+                    HStack {
+                        SettingsTabBar(tabs: SettingsTab.all, selection: $tab)
+                        Spacer(minLength: 0)
                     }
-                    .disabled(clientId.isEmpty || clientSecret.isEmpty)
-                }
-                Text(L(
-                    "Le credenziali sono tue e restano solo nel Portachiavi di questo Mac: non vengono mai scritte nel database, nei log o inviate altrove che a oauth.battle.net. Nessuna password Battle.net è richiesta.",
-                    "The credentials are yours and stay only in this Mac's Keychain: never written to the database or logs, never sent anywhere but oauth.battle.net. No Battle.net password is ever asked."
-                ))
-                .font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private var accountSection: some View {
-        Section(L("Account Battle.net", "Battle.net account")) {
-            Text(L(
-                "Collega l'account per vedere subito tutti i tuoi personaggi, con livelli, professioni e ricette conosciute, anche quelli con cui non hai ancora giocato con l'addon. Oro, borse e aste arrivano dall'addon.",
-                "Link your account to see all your characters right away, with levels, professions and known recipes, including those you have not played with the addon yet. Gold, bags and auctions come from the addon."
-            ))
-            .font(.caption).foregroundStyle(.secondary)
-            LabeledContent(L("URL di reindirizzamento", "Redirect URL")) {
-                HStack {
-                    Text(battlenetRedirectUri()).font(.callout.monospaced()).textSelection(.enabled)
-                    Button {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(battlenetRedirectUri(), forType: .string)
-                    } label: { Image(systemName: "doc.on.doc") }
-                    .buttonStyle(.borderless)
-                    .help(L("Copia", "Copy"))
+                    Divider()
                 }
             }
-            Text(L(
-                "Una sola volta: aggiungi questo URL tra i \"Redirect URLs\" del tuo client su develop.battle.net.",
-                "Once: add this URL to the \"Redirect URLs\" of your client at develop.battle.net."
-            ))
-            .font(.caption).foregroundStyle(.secondary)
-            HStack {
-                if model.linkingBattleNet {
-                    ProgressView().controlSize(.small)
-                    Text(L("In attesa del login nel browser…", "Waiting for the login in the browser…")).foregroundStyle(.secondary)
-                    Spacer()
-                    Button(L("Annulla", "Cancel")) { model.cancelBattleNetLink() }
-                } else {
-                    Button(L("Collega account Battle.net", "Link Battle.net account")) { Task { await model.linkBattleNet() } }
-                        .disabled(!model.hasCredentials || model.demoMode)
-                    Button(L("Aggiorna profili", "Refresh profiles")) { Task { await model.syncProfiles() } }
-                        .disabled(!model.hasCredentials || model.demoMode)
-                }
+            .frame(maxWidth: 760, alignment: .leading)
+            .padding(.horizontal, Theme.page)
+            .padding(.top, Theme.page)
+            Form {
+                tabContent
             }
-            Text(L(
-                "Il login avviene sul sito di Blizzard: l'app non vede mai la tua password. Riceve un permesso di sola lettura del profilo WoW, usato una volta per l'elenco dei personaggi e poi scartato; i profili si aggiornano in seguito con le tue credenziali API, ogni sei ore. I dati del profilo scadono dopo 30 giorni senza aggiornamento, come richiedono i termini Blizzard.",
-                "You log in on Blizzard's site: the app never sees your password. It receives read-only access to your WoW profile, used once for the character list and then discarded; profiles then refresh with your API credentials every six hours. Profile data expires after 30 days without a refresh, as Blizzard's terms require."
-            ))
-            .font(.caption).foregroundStyle(.secondary)
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .frame(maxWidth: 800, alignment: .leading)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .task(id: model.revision) { await load() }
+        .alert(confirmTitle, isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), presenting: confirming) { c in
+            Button(L("Annulla", "Cancel"), role: .cancel) {}
+            Button(L("Rimuovi", "Remove"), role: .destructive) { perform(c) }
+        } message: { c in
+            Text(confirmMessage(c))
         }
     }
 
-    private var notificationsSection: some View {
-        Section(L("Notifiche fuori dall'app", "Notifications outside the app")) {
-            Text(L(
-                "Le aste superate, i cooldown pronti, le occasioni e le soglie dei tuoi oggetti arrivano anche sul telefono o su Discord, una volta sola per avviso. L'app li invia direttamente, senza server intermedi.",
-                "Undercut auctions, ready cooldowns, bargains and your item thresholds also reach your phone or Discord, once per alert. The app sends them directly, with no server in between."
-            ))
-            .font(.caption).foregroundStyle(.secondary)
-            channelField("Discord webhook", text: $discordURL, prompt: "https://discord.com/api/webhooks/…")
-            channelField("ntfy", text: $ntfyURL, prompt: "https://ntfy.sh/" + L("argomento-segreto", "secret-topic"))
-            HStack {
-                Button(L("Salva nel Portachiavi", "Save to Keychain")) {
-                    channelsSaved = model.saveChannels([discordURL, ntfyURL])
-                }
-                if channelsSaved { Label(L("Salvato", "Saved"), systemImage: "checkmark").foregroundStyle(Color.profit) }
-                Spacer()
-                Link(L("Cos'è ntfy", "What is ntfy"), destination: URL(string: "https://ntfy.sh")!)
-            }
-            Text(L(
-                "Gli indirizzi restano nel Portachiavi: chi conosce un webhook può scriverci. Per ntfy scegli un argomento lungo e difficile da indovinare, poi iscriviti dall'app ntfy sul telefono.",
-                "The addresses stay in the Keychain: whoever knows a webhook can post to it. For ntfy pick a long, hard-to-guess topic, then subscribe from the ntfy app on your phone."
-            ))
-            .font(.caption).foregroundStyle(.secondary)
+    private func load() async {
+        if !channelsLoaded {
+            let urls = ChannelStore.load()
+            discordURL = urls.first(where: { $0.contains("discord") }) ?? ""
+            ntfyURL = urls.first(where: { $0.contains("ntfy") }) ?? ""
+            savedChannels = urls.count
+            channelsLoaded = true
         }
+        stats = await model.call { try $0.databaseStats() } ?? []
+        diagnostics = await model.call { try $0.addonDiagnostics() } ?? nil
+        let characters = await model.quietCall { try $0.characters() } ?? []
+        profilesSyncedAt = characters.compactMap(\.profileSyncedAt).max()
     }
 
-    private func channelField(_ title: String, text: Binding<String>, prompt: String) -> some View {
-        HStack {
-            SecureField(title, text: text, prompt: Text(prompt))
-            Button(L("Prova", "Test")) { Task { await model.testChannel(text.wrappedValue) } }
-                .disabled(!notificationChannelValid(url: text.wrappedValue))
-        }
-    }
-
-    private var gameSection: some View {
-        Section("World of Warcraft") {
-            HStack {
-                VStack(alignment: .leading) {
-                    Text(L("Cartella _forever_", "_forever_ folder"))
-                    Text(model.wowFolder?.path ?? L("non scelta", "not chosen")).font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button(L("Scegli…", "Choose…")) { model.chooseGameFolder() }
-            }
-            if model.wowFolder != nil {
-                LabeledContent(L("Addon", "Addon")) {
-                    Text(addonStatusText).foregroundStyle(model.addonStatus == "current" ? Color.profit : Color.caution)
-                }
-            }
-            Toggle(isOn: $model.autoSync) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L("Sincronizza automaticamente col gioco", "Sync with the game automatically"))
-                    Text(syncDetail).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            HStack {
-                Button(L("Installa / aggiorna l'addon", "Install / update the addon")) { Task { await model.installAddon() } }
-                Button(L("Importa ora", "Import now")) { Task { await model.importFromGame() } }
-                Button(L("Esporta ora", "Export now")) { Task { await model.exportAddonData() } }
-            }
-            addonHealth
-            Text(L(
-                "L'addon registra i tuoi dati in gioco; il client li scrive su disco al logout o con /reload. Con la sincronizzazione automatica l'app li importa appena il gioco li salva e prepara Data/AppData.lua nella cartella dell'addon (prezzi nei tooltip, lista della spesa, vendite, craft e percorsi), anche dopo ogni aggiornamento del mercato: in gioco basta /reload. L'addon si aggiorna da solo quando aggiorni l'app. L'app non scrive mai i SavedVariables.",
-                "The addon records your data in game; the client writes it to disk at logout or /reload. With automatic sync the app imports it as soon as the game saves it and prepares Data/AppData.lua in the addon folder (tooltip prices, shopping list, posts, crafts and routes), also after every market refresh: in game, /reload is enough. The addon updates itself when you update the app. The app never writes SavedVariables."
-            ))
-            .font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    private func strategySection(_ s: Binding<AppSettings>) -> some View {
-        Section(L("Strategia", "Strategy")) {
-            Picker(L("Prezzo di vendita", "Sale price"), selection: s.sellStrategy) {
-                Text(L("Prudente (min tra sottoquota e mercato)", "Conservative (min of undercut and market)")).tag("conservative")
-                Text(L("Sottoquota il minimo", "Undercut the minimum")).tag("undercut_min")
-                Text(L("Valore di mercato", "Market value")).tag("market_value")
-            }
-            Picker(L("Durata delle aste", "Listing duration"), selection: s.listingDuration) {
-                Text("2 h").tag("short")
-                Text("8 h").tag("medium")
-                Text("24 h").tag("long")
-            }
-            slider(L("Quota del volume giornaliero", "Share of daily volume"), s.marketShare, 0.02...0.5)
-            slider(L("Riserva di oro mai spesa", "Gold reserve never spent"), s.plannerReserve, 0...0.8)
-            slider(L("Sconto minimo per un'occasione", "Minimum bargain discount"), s.flipMinDiscount, 0.05...0.6)
-            Stepper(L("Craft massimi per ricetta: \(s.wrappedValue.plannerMaxCrafts)", "Max crafts per recipe: \(s.wrappedValue.plannerMaxCrafts)"), value: s.plannerMaxCrafts, in: 1...500)
-            saveButton
-        }
-    }
-
-    /// What the score of a trade between houses is made of.
-    private func scoreSection(_ s: Binding<AppSettings>) -> some View {
-        Section(L("Punteggio delle operazioni tra mercati", "Score of the trades between markets")) {
-            slider(L("Margine", "Margin"), s.scoreMargin, 0...1)
-            slider(L("Resa al giorno", "Return a day"), s.scoreDailyReturn, 0...1)
-            slider(L("Liquidità", "Liquidity"), s.scoreLiquidity, 0...1)
-            slider(L("Affidabilità dei dati", "Data confidence"), s.scoreConfidence, 0...1)
-            slider(L("Tempo di vendita", "Time to sell"), s.scoreTime, 0...1)
-            slider(L("Stabilità del prezzo", "Price stability"), s.scoreStability, 0...1)
-            slider(L("Spazio nel mercato", "Room in the market"), s.scoreRoom, 0...1)
-            Text(L(
-                "Sono proporzioni: il punteggio le riporta a 100 in tutto, quindi conta quanto pesa una voce rispetto alle altre. Tutte a zero: i valori predefiniti (20, 20, 20, 15, 10, 5, 10).",
-                "They are proportions: the score brings them to 100 in all, so what counts is how much one weighs against the others. All at zero: the defaults (20, 20, 20, 15, 10, 5, 10)."
-            ))
-            .font(.caption).foregroundStyle(.secondary)
-            saveButton
-        }
-    }
-
-    private func feesSection(_ s: Binding<AppSettings>) -> some View {
-        Section(L("Commissioni d'asta", "Auction fees")) {
-            Stepper(L("Taglio fazione: \(Fmt.percent(Double(s.wrappedValue.factionCutBps) / 100, signed: false))", "Faction cut: \(Fmt.percent(Double(s.wrappedValue.factionCutBps) / 100, signed: false))"),
-                    value: s.factionCutBps, in: 0...5_000, step: 50)
-            Stepper(L("Taglio Blackwater: \(Fmt.percent(Double(s.wrappedValue.neutralCutBps) / 100, signed: false))", "Blackwater cut: \(Fmt.percent(Double(s.wrappedValue.neutralCutBps) / 100, signed: false))"),
-                    value: s.neutralCutBps, in: 0...5_000, step: 50)
-            Text(L(
-                "Valori dal client di Forever: 5% sulle case di fazione, 15% a Blackwater; deposito 5/20/60% del prezzo del mercante per 2/8/24 ore. Correggili se Blizzard li cambia.",
-                "Values from the Forever client: 5% on faction houses, 15% at Blackwater; deposit 5/20/60% of the vendor price for 2/8/24 hours. Correct them if Blizzard changes them."
-            ))
-            .font(.caption).foregroundStyle(.secondary)
-            saveButton
-        }
-    }
-
-    private func appSection(_ s: Binding<AppSettings>) -> some View {
-        Section(L("App", "App")) {
-            Picker(L("Lingua", "Language"), selection: s.language) {
-                Text("Italiano").tag("it")
-                Text("English").tag("en")
-            }
-            Picker(L("Aspetto", "Appearance"), selection: $appearance) {
-                Text(L("Scuro", "Dark")).tag("dark")
-                Text(L("Chiaro", "Light")).tag("light")
-                Text(L("Sistema", "System")).tag("system")
-            }
-            Stepper(L("Aggiorna ogni \(s.wrappedValue.refreshIntervalMinutes) minuti", "Refresh every \(s.wrappedValue.refreshIntervalMinutes) minutes"),
-                    value: s.refreshIntervalMinutes, in: 15...1_440, step: 15)
-            Stepper(L("Conserva \(s.wrappedValue.historyDays) giorni di storico", "Keep \(s.wrappedValue.historyDays) days of history"),
-                    value: s.historyDays, in: 7...400, step: 1)
-            if s.wrappedValue.historyDays > 30 {
-                Text(L(
-                    "Oltre 30 giorni: i dati di mercato derivano dall'API Blizzard, i cui termini ne limitano la conservazione a 30 giorni. Lascia 30 se distribuisci l'app.",
-                    "Beyond 30 days: market data derives from the Blizzard API, whose terms limit retention to 30 days. Keep 30 if you distribute the app."
-                ))
-                .font(.caption).foregroundStyle(.orange)
-            }
-            Toggle(L("Notifiche per occasioni e soglie", "Notifications for bargains and thresholds"), isOn: s.notifications)
-            Toggle(L("Modalità demo (dati fittizi)", "Demo mode (fictional data)"), isOn: Binding(get: { model.demoMode }, set: { on in Task { await model.setDemo(on) } }))
-            saveButton
-        }
-    }
-
-    private var dataSection: some View {
-        Section(L("Dati locali", "Local data")) {
-            ForEach(stats, id: \.table) { t in
-                HStack { Text(t.table).font(.callout.monospaced()); Spacer(); Text("\(t.rows)").monospacedDigit().foregroundStyle(.secondary) }
-            }
-            HStack {
-                Button(L("Manutenzione", "Maintenance")) { Task { _ = await model.call { try $0.maintenance() }; await model.reload() } }
-                Button(L("Mostra nel Finder", "Show in Finder")) {
-                    NSWorkspace.shared.activateFileViewerSelecting([AppModel.databaseURL(demo: model.demoMode)])
-                }
-            }
-            Text(L(
-                "Tutto resta su questo Mac. Nessuna telemetria. I dati ottenuti dall'API Blizzard vengono cancellati dopo 30 giorni, come richiesto dai termini di Blizzard.",
-                "Everything stays on this Mac. No telemetry. Data obtained from the Blizzard API is deleted after 30 days, as Blizzard's terms require."
-            ))
-            .font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    /// What `/ac selftest` found and the errors the addon caught, with a Copy
-    /// button: what to send when something does not work in game.
     @ViewBuilder
-    private var addonHealth: some View {
-        if let d = diagnostics, d.total > 0 || !d.errors.isEmpty {
-            DisclosureGroup {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(L("Autodiagnosi \(Fmt.age(d.selftestAt)), addon \(d.addonBuild ?? "?").", "Self-test \(Fmt.age(d.selftestAt)), addon \(d.addonBuild ?? "?")."))
-                        .font(.caption).foregroundStyle(.secondary)
-                    if let built = AppInfo.addonBuild, d.addonBuild != built {
-                        Text(L("Rapporto di un addon precedente (questa app porta il \(built)): in gioco /reload, o chiudi e riapri il gioco se l'avviso in alto lo chiede.",
-                               "Report from an earlier addon (this app ships \(built)): /reload in game, or restart the game if the banner above says so."))
-                            .font(.caption).foregroundStyle(Color.caution)
+    private var tabContent: some View {
+        switch tab {
+        case SettingsTab.game: gameTab
+        case SettingsTab.strategy: strategyTab
+        case SettingsTab.data: dataTab
+        case SettingsTab.battleNet: battleNetTab
+        case SettingsTab.notifications: notificationsTab
+        case SettingsTab.about: aboutTab
+        default: generalTab
+        }
+    }
+
+    /// A setting bound to the app's current settings: reading shows what
+    /// the app holds, writing goes through the one save path.
+    private func binding<T: Equatable>(_ key: WritableKeyPath<AppSettings, T>, _ current: T, refresh: Bool = false) -> Binding<T> {
+        Binding(
+            get: { model.settings?[keyPath: key] ?? current },
+            set: { v in model.updateSettings(refresh: refresh) { $0[keyPath: key] = v } }
+        )
+    }
+
+    // ------------------------------------------------------------ status
+
+    private var pricesStatus: StatusItem {
+        let key = L("Prezzi", "Prices")
+        if model.demoMode { return StatusItem(key: key, tone: .off, value: "Demo", tab: SettingsTab.data) }
+        guard let d = model.dashboard, let at = d.snapshotAt else {
+            return StatusItem(key: key, tone: .warn, value: L("Mai scaricati", "Never downloaded"), tab: SettingsTab.data)
+        }
+        let old = Date().timeIntervalSince1970 - TimeInterval(at) > 3 * 3_600
+        if old { return StatusItem(key: key, tone: .warn, value: "\(Fmt.source(d.source)) · \(Fmt.age(at))", tab: SettingsTab.data) }
+        return StatusItem(key: key, tone: .ok, value: "\(Self.sourceShort(d.source)) · \(Fmt.age(at))", tab: SettingsTab.data)
+    }
+
+    static func sourceShort(_ slug: String?) -> String {
+        switch slug {
+        case "umbral": return "Umbral"
+        case "blizzard": return "Blizzard"
+        case "addon_scan": return L("Scansione", "Scan")
+        default: return Fmt.source(slug)
+        }
+    }
+
+    private var gameStatus: StatusItem {
+        let key = L("Gioco", "Game")
+        guard model.wowFolder != nil else {
+            return StatusItem(key: key, tone: .err, value: L("Cartella non scelta", "No folder chosen"), tab: SettingsTab.game)
+        }
+        guard let last = model.lastGameSync else {
+            return StatusItem(key: key, tone: .warn, value: L("In attesa di /reload", "Waiting for /reload"), tab: SettingsTab.game)
+        }
+        let age = Fmt.age(Int64(last.timeIntervalSince1970))
+        return StatusItem(key: key, tone: .ok, value: L("Letto \(age)", "Read \(age)"), tab: SettingsTab.game)
+    }
+
+    /// The addon's state; with the self-test (the status strip), failed
+    /// checks or caught errors turn an up-to-date addon to attention.
+    private func addonState(selfTest: Bool) -> (tone: StatusTone, text: String) {
+        switch model.addonStatus {
+        case "current":
+            if selfTest, let d = diagnostics {
+                let failed = Int(d.total) - Int(d.passed)
+                if failed > 0 { return (.warn, L("\(failed) controlli falliti", "\(failed) checks failed")) }
+                if !d.errors.isEmpty { return (.warn, L("\(d.errors.count) errori", "\(d.errors.count) errors")) }
+            }
+            return (.ok, L("Aggiornato", "Up to date"))
+        case "outdated": return (.warn, L("Da aggiornare", "Out of date"))
+        case "missing": return (.err, L("Non installato", "Not installed"))
+        default: return (.off, L("Da controllare", "Not checked"))
+        }
+    }
+
+    private var addonStatus: StatusItem {
+        let s = addonState(selfTest: true)
+        return StatusItem(key: "Addon", tone: s.tone, value: s.text, tab: SettingsTab.game)
+    }
+
+    private var battleNetStatus: StatusItem {
+        if model.linkingBattleNet {
+            return StatusItem(key: "Battle.net", tone: .off, value: L("Login in corso…", "Logging in…"), tab: SettingsTab.battleNet, busy: true)
+        }
+        if !model.hasCredentials {
+            return StatusItem(key: "Battle.net", tone: .off, value: L("Non configurato", "Not set up"), tab: SettingsTab.battleNet)
+        }
+        guard let at = profilesSyncedAt else {
+            return StatusItem(key: "Battle.net", tone: .off, value: L("Chiavi salvate", "Keys saved"), tab: SettingsTab.battleNet)
+        }
+        return StatusItem(key: "Battle.net", tone: .ok, value: L("Collegato · \(Fmt.age(at))", "Linked · \(Fmt.age(at))"), tab: SettingsTab.battleNet)
+    }
+
+    // --------------------------------------------------------- Generale
+
+    @ViewBuilder
+    private var generalTab: some View {
+        if let s = model.settings {
+            SettingsGroup(L("Mercato", "Market")) {
+                SettingRow(L("Regione", "Region")) {
+                    Picker("", selection: binding(\.region, s.region, refresh: true)) {
+                        ForEach(Fmt.regions, id: \.self) { r in Text(Fmt.region(r)).tag(r) }
                     }
-                    ForEach(Array(d.checks.enumerated()), id: \.offset) { _, c in
-                        Label {
-                            Text(c.name + (c.detail.map { " — \($0)" } ?? "")).font(.caption)
-                        } icon: {
-                            Image(systemName: c.ok ? "checkmark.circle.fill" : "xmark.octagon.fill").foregroundStyle(c.ok ? Color.profit : Color.loss)
-                        }
-                    }
-                    ForEach(d.notes, id: \.self) { Text("· " + $0).font(.caption.monospaced()).foregroundStyle(.secondary) }
-                    ForEach(Array(d.errors.enumerated()), id: \.offset) { _, e in
-                        Text(verbatim: "\(Fmt.age(e.at)) ×\(e.count): \(e.message)").font(.caption.monospaced()).foregroundStyle(Color.loss).textSelection(.enabled)
-                    }
-                    Button(L("Copia il rapporto", "Copy the report")) {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(diagnosticsReport(d), forType: .string)
-                        model.status = L("Rapporto dell'addon copiato.", "Addon report copied.")
-                    }
+                    .labelsHidden()
+                    .frame(width: 220)
                 }
-            } label: {
-                LabeledContent(L("Stato dell'addon", "Addon health")) {
-                    Text(L("\(d.passed) su \(d.total) a posto", "\(d.passed) of \(d.total) fine") + (d.errors.isEmpty ? "" : L(" · \(d.errors.count) errori", " · \(d.errors.count) errors")))
-                        .foregroundStyle(d.passed == d.total && d.errors.isEmpty ? Color.profit : Color.caution)
+                SettingRow("Ruleset") {
+                    Picker("", selection: binding(\.ruleset, s.ruleset, refresh: true)) {
+                        ForEach(["normal", "pvp", "rp", "rp-pvp"], id: \.self) { r in Text(Fmt.ruleset(r)).tag(r) }
+                    }
+                    .labelsHidden()
+                    .frame(width: 220)
+                }
+                SettingRow(L("Casa d'aste", "Auction house"), helper: L("Si cambia anche dalla barra in alto.", "Also in the top bar.")) {
+                    Picker("", selection: binding(\.house, s.house, refresh: true)) {
+                        Text(L("Alleanza", "Alliance")).tag("alliance")
+                        Text(L("Orda", "Horde")).tag("horde")
+                        Text("Blackwater").tag("neutral")
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
                 }
             }
-        } else if model.wowFolder != nil {
-            Text(L("L'addon fa l'autodiagnosi a ogni login: il rapporto arriva qui al primo /reload o logout.", "The addon runs its self-test at each login: the report arrives here at the first /reload or logout."))
-                .font(.caption).foregroundStyle(.secondary)
+            SettingsGroup(L("Lingua e aspetto", "Language & appearance")) {
+                SettingRow(L("Lingua", "Language")) {
+                    Picker("", selection: binding(\.language, s.language)) {
+                        Text("Italiano").tag("it")
+                        Text("English").tag("en")
+                    }
+                    .labelsHidden()
+                    .frame(width: 220)
+                }
+                SettingRow(L("Aspetto", "Appearance")) {
+                    Picker("", selection: $appearance) {
+                        Text(L("Chiaro", "Light")).tag("light")
+                        Text(L("Scuro", "Dark")).tag("dark")
+                        Text(L("Sistema", "System")).tag("system")
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                }
+            }
         }
+        SettingsGroup("App") {
+            SettingRow(L("Modalità demo", "Demo mode"), helper: L("Mercato e personaggi fittizi, nessun download.", "Fictional market and characters, no downloads.")) {
+                Toggle("", isOn: Binding(get: { model.demoMode }, set: { on in Task { await model.setDemo(on) } }))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+            }
+        }
+    }
+
+    // ---------------------------------------------------- Gioco e addon
+
+    private var noFolderReason: String { L("Scegli prima la cartella del gioco.", "Choose the game folder first.") }
+    private var demoReason: String { L("Non disponibile nella demo.", "Not available in the demo.") }
+
+    @ViewBuilder
+    private var gameTab: some View {
+        let hasFolder = model.wowFolder != nil
+        SettingsGroup(L("Stato", "Status")) {
+            SettingRow(L("Cartella del gioco", "Game folder"),
+                       help: L("La cartella _forever_ dentro World of Warcraft. L'app ci installa l'addon, legge i salvataggi dell'addon e le mappe del gioco, senza cambiare nulla del gioco.",
+                               "The _forever_ folder inside World of Warcraft. The app installs the addon there and reads the addon's saves and the game's maps, without changing anything of the game."),
+                       helper: model.wowFolder?.path, mono: true) {
+                if !hasFolder { StatusChip(tone: .err, text: L("Non scelta", "Not chosen")) }
+                Button { model.chooseGameFolder() } label: { Label(L("Scegli…", "Choose…"), systemImage: "folder") }
+            }
+            SettingRow("Addon", helper: addonHelper) {
+                let state = addonState(selfTest: false)
+                StatusChip(tone: state.tone, text: state.text)
+                addonButton.disabled(!hasFolder)
+            }
+            SettingRow(L("Ultima lettura", "Last read"), helper: model.lastGameSync == nil ? L("In gioco: logout o /reload.", "In game: log out or /reload.") : nil) {
+                if let last = model.lastGameSync {
+                    Text(Fmt.age(Int64(last.timeIntervalSince1970))).foregroundStyle(.secondary)
+                } else {
+                    StatusChip(tone: .off, text: L("Mai", "Never"))
+                }
+            }
+            if hasFolder {
+                selfTestRow
+                if showReport, let d = diagnostics, d.total > 0 || !d.errors.isEmpty {
+                    addonReport(d)
+                }
+            }
+        }
+        SettingsGroup(L("Sincronizzazione", "Sync"), help: L(
+            "L'addon registra i tuoi dati in gioco; il client li scrive su disco al logout o con /reload. Con la sincronizzazione automatica l'app li importa appena il gioco li salva e prepara Data/AppData.lua nella cartella dell'addon (prezzi nei tooltip, lista della spesa, vendite, craft e percorsi), anche dopo ogni aggiornamento del mercato: in gioco basta /reload. L'addon si aggiorna da solo quando aggiorni l'app. L'app non scrive mai i SavedVariables.",
+            "The addon records your data in game; the client writes it to disk at logout or /reload. With automatic sync the app imports it as soon as the game saves it and prepares Data/AppData.lua in the addon folder (tooltip prices, shopping list, posts, crafts and routes), also after every market refresh: in game, /reload is enough. The addon updates itself when you update the app. The app never writes SavedVariables."
+        )) {
+            SettingRow(L("Sincronizzazione automatica", "Automatic sync"),
+                       helper: hasFolder ? L("Importa a ogni salvataggio del gioco.", "Imports at every game save.") : noFolderReason) {
+                Toggle("", isOn: $model.autoSync)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .disabled(!hasFolder)
+            }
+            SettingRow(L("Importa dal gioco", "Import from the game"),
+                       helper: hasFolder ? L("Legge subito l'ultimo salvataggio.", "Reads the latest save now.") : noFolderReason) {
+                Button(L("Importa ora", "Import now")) { Task { await model.importFromGame() } }
+                    .disabled(!hasFolder)
+            }
+            SettingRow(L("Esporta all'addon", "Export to the addon"),
+                       helper: !hasFolder ? noFolderReason : (model.demoMode ? demoReason : L("Prezzi e liste per l'addon: poi /reload in gioco.", "Prices and lists for the addon: then /reload in game."))) {
+                Button(L("Esporta ora", "Export now")) { Task { await model.exportAddonData() } }
+                    .disabled(!hasFolder || model.demoMode)
+            }
+        }
+    }
+
+    private var addonHelper: String? {
+        guard model.wowFolder != nil else { return noFolderReason }
+        switch model.addonStatus {
+        case "current": return L("Si aggiorna da solo con l'app.", "Updates itself with the app.")
+        case "outdated": return L("Più vecchio di quello dell'app: aggiornalo, poi /reload in gioco.", "Older than the app's: update it, then /reload in game.")
+        default: return L("Poi attivalo in AddOns nella schermata dei personaggi.", "Then enable it under AddOns on the character screen.")
+        }
+    }
+
+    /// One button whose label follows the addon's state: the tab's primary
+    /// while the addon is missing or out of date.
+    @ViewBuilder
+    private var addonButton: some View {
+        switch model.addonStatus {
+        case "current":
+            Button(L("Reinstalla", "Reinstall")) { Task { await model.installAddon() } }
+        case "outdated":
+            Button(L("Aggiorna", "Update")) { Task { await model.installAddon() } }
+                .buttonStyle(.borderedProminent)
+        default:
+            Button(L("Installa", "Install")) { Task { await model.installAddon() } }
+                .buttonStyle(.borderedProminent)
+        }
+    }
+
+    @ViewBuilder
+    private var selfTestRow: some View {
+        let report: AddonDiagnosticsInfo? = diagnostics.flatMap { d -> AddonDiagnosticsInfo? in
+            (d.total > 0 || !d.errors.isEmpty) ? d : nil
+        }
+        let earlier: Bool = {
+            guard let d = report, let built = AppInfo.addonBuild else { return false }
+            return d.addonBuild != built
+        }()
+        SettingRow(L("Autodiagnosi", "Self-test"),
+                   help: L("L'addon fa l'autodiagnosi a ogni login: il rapporto arriva qui al primo /reload o logout.",
+                           "The addon runs its self-test at each login: the report arrives here at the first /reload or logout."),
+                   helper: earlier ? L("Rapporto di un addon precedente: in gioco /reload.", "Report from an earlier addon: /reload in game.") : nil,
+                   caution: true) {
+            if let d = report {
+                let fine = d.passed == d.total && d.errors.isEmpty
+                StatusChip(tone: fine ? .ok : .warn,
+                           text: L("\(d.passed) su \(d.total)", "\(d.passed) of \(d.total)") + (d.errors.isEmpty ? "" : L(" · \(d.errors.count) errori", " · \(d.errors.count) errors")))
+                Disclosure(L("Dettagli", "Details"), isOpen: $showReport, link: true)
+            } else {
+                StatusChip(tone: .off, text: L("In attesa", "Waiting"))
+            }
+        }
+    }
+
+    /// What `/ac selftest` found and the errors the addon caught, with a
+    /// Copy button: what to send when something does not work in game.
+    private func addonReport(_ d: AddonDiagnosticsInfo) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(L("Autodiagnosi \(Fmt.age(d.selftestAt)), addon \(d.addonBuild ?? "?").", "Self-test \(Fmt.age(d.selftestAt)), addon \(d.addonBuild ?? "?")."))
+                .font(.caption).foregroundStyle(.secondary)
+            if let built = AppInfo.addonBuild, d.addonBuild != built {
+                Text(L("Rapporto di un addon precedente (questa app porta il \(built)): in gioco /reload, o chiudi e riapri il gioco se l'avviso in alto lo chiede.",
+                       "Report from an earlier addon (this app ships \(built)): /reload in game, or restart the game if the banner above says so."))
+                    .font(.caption).foregroundStyle(Color.caution).fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(Array(d.checks.enumerated()), id: \.offset) { _, c in
+                Label {
+                    Text(c.name + (c.detail.map { " — \($0)" } ?? "")).font(.caption)
+                } icon: {
+                    Image(systemName: c.ok ? "checkmark.circle" : "xmark.circle").foregroundStyle(c.ok ? Color.profit : Color.loss)
+                }
+            }
+            ForEach(d.notes, id: \.self) { Text("· " + $0).font(.caption.monospaced()).foregroundStyle(.secondary) }
+            ForEach(Array(d.errors.enumerated()), id: \.offset) { _, e in
+                Text(verbatim: "\(Fmt.age(e.at)) ×\(e.count): \(e.message)").font(.caption.monospaced()).foregroundStyle(Color.loss).textSelection(.enabled)
+            }
+            Button {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(diagnosticsReport(d), forType: .string)
+                model.status = L("Rapporto dell'addon copiato.", "Addon report copied.")
+            } label: {
+                Label(L("Copia il rapporto", "Copy the report"), systemImage: "doc.on.doc")
+            }
+            .controlSize(.small)
+            .padding(.top, 4)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.well, in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func diagnosticsReport(_ d: AddonDiagnosticsInfo) -> String {
@@ -377,101 +415,532 @@ struct SettingsView: View {
         return lines.joined(separator: "\n")
     }
 
-    private var addonStatusText: String {
-        switch model.addonStatus {
-        case "current": return L("installato e aggiornato", "installed and up to date")
-        case "outdated": return L("da aggiornare", "out of date")
-        case "missing": return L("non installato: premi Installa", "not installed: press Install")
-        default: return L("da controllare", "not checked yet")
-        }
-    }
+    // -------------------------------------------------------- Strategia
 
-    private var syncDetail: String {
-        guard model.wowFolder != nil else { return L("Scegli prima la cartella _forever_.", "Choose the _forever_ folder first.") }
-        guard let last = model.lastGameSync else { return L("In attesa del primo salvataggio del gioco (logout o /reload).", "Waiting for the game's first save (logout or /reload).") }
-        return L("Ultimo salvataggio del gioco importato: \(last.formatted(date: .abbreviated, time: .shortened)).", "Last game save imported: \(last.formatted(date: .abbreviated, time: .shortened)).")
-    }
+    /// The weights of the cross-market score as the engine ships them.
+    private static let defaultWeights: (margin: Double, daily: Double, liquidity: Double, confidence: Double, time: Double, stability: Double, room: Double) =
+        (0.20, 0.20, 0.20, 0.15, 0.10, 0.05, 0.10)
 
-    private var updateSection: some View {
-        Section(L("Versione e aggiornamenti", "Version and updates")) {
-            LabeledContent(L("Versione", "Version"), value: AppInfo.versionLine)
-            HStack {
-                Button(L("Cerca aggiornamenti", "Check for updates")) {
-                    Task {
-                        let found = await model.checkUpdate(quiet: false)
-                        updateChecked = found.map { $0.newer ? nil : L("È l'ultima versione.", "This is the latest version.") } ?? nil
+    @ViewBuilder
+    private var strategyTab: some View {
+        if let s = model.settings {
+            SettingsGroup(L("Vendita", "Selling")) {
+                SettingRow(L("Prezzo di vendita", "Sale price"), helper: saleHelper(s.sellStrategy)) {
+                    Picker("", selection: binding(\.sellStrategy, s.sellStrategy)) {
+                        Text(L("Prudente", "Conservative")).tag("conservative")
+                        Text(L("Sottoquota il minimo", "Undercut the minimum")).tag("undercut_min")
+                        Text(L("Valore di mercato", "Market value")).tag("market_value")
+                    }
+                    .labelsHidden()
+                    .frame(width: 220)
+                }
+                SettingRow(L("Durata delle aste", "Listing duration"), helper: L("Il deposito cresce con la durata.", "The deposit grows with the duration.")) {
+                    Picker("", selection: binding(\.listingDuration, s.listingDuration)) {
+                        Text("2 h").tag("short")
+                        Text("8 h").tag("medium")
+                        Text("24 h").tag("long")
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                SettingRow(L("Quota del volume", "Volume share"), helper: L("Il piano non vende più di questa quota al giorno.", "The plan never sells more than this share a day.")) {
+                    SliderField(value: s.marketShare, range: 0.02...0.5, shown: { Fmt.ratio($0) },
+                                onCommit: { v in model.updateSettings { $0.marketShare = v } })
+                }
+            }
+            SettingsGroup(L("Piano di produzione", "Production plan")) {
+                SettingRow(L("Riserva di oro", "Gold reserve"), helper: L("Oro che il piano non spende mai.", "Gold the plan never spends.")) {
+                    SliderField(value: s.plannerReserve, range: 0...0.8, shown: { Fmt.ratio($0) },
+                                onCommit: { v in model.updateSettings { $0.plannerReserve = v } })
+                }
+                SettingRow(L("Craft per ricetta", "Crafts per recipe"), helper: L("Limite per ricetta in un piano.", "Cap per recipe in one plan.")) {
+                    NumberField(value: Double(s.plannerMaxCrafts), range: 1...500, step: 1, unit: "max") { v in
+                        model.updateSettings { $0.plannerMaxCrafts = UInt32(v.rounded()) }
                     }
                 }
-                if let u = model.update {
-                    Text(L("Disponibile la \(u.latest).", "Version \(u.latest) is available.")).foregroundStyle(Color.gold)
-                    if let page = URL(string: u.page) { Link(L("Novità", "What's new"), destination: page) }
-                    Button(L("Scarica e apri", "Download and open")) { Task { await model.installUpdate() } }
+            }
+            SettingsGroup(L("Occasioni", "Bargains")) {
+                SettingRow(L("Sconto minimo", "Minimum discount"), helper: L("Sotto il prezzo normale, per contare come occasione.", "Below the usual price, to count as a bargain.")) {
+                    SliderField(value: s.flipMinDiscount, range: 0.05...0.6, shown: { Fmt.ratio($0) },
+                                onCommit: { v in model.updateSettings { $0.flipMinDiscount = v } })
+                }
+            }
+            Section {
+                Disclosure(L("Avanzate", "Advanced"),
+                           summary: L("Punteggio tra mercati, commissioni d'asta", "Cross-market score, auction fees"),
+                           isOpen: $advancedOpen)
+            }
+            if advancedOpen {
+                SettingsGroup(L("Punteggio tra mercati", "Cross-market score"),
+                              help: L("Pesi relativi: il punteggio li riporta a 100 in tutto, quindi conta quanto pesa una voce rispetto alle altre. Il numero a destra è la quota effettiva di ogni voce.",
+                                      "Relative weights: the score scales them to 100 in all, so what counts is how much one weighs against the others. The number on the right is each one's actual share."),
+                              trailing: AnyView(Button(L("Ripristina predefiniti", "Restore defaults")) { restoreWeights() }.buttonStyle(GoldLink()))) {
+                    let w = Self.defaultWeights
+                    weightRow(L("Margine", "Margin"), \.scoreMargin, w.margin, s)
+                    weightRow(L("Resa al giorno", "Return a day"), \.scoreDailyReturn, w.daily, s)
+                    weightRow(L("Liquidità", "Liquidity"), \.scoreLiquidity, w.liquidity, s)
+                    weightRow(L("Affidabilità dei dati", "Data confidence"), \.scoreConfidence, w.confidence, s)
+                    weightRow(L("Tempo di vendita", "Time to sell"), \.scoreTime, w.time, s)
+                    weightRow(L("Stabilità del prezzo", "Price stability"), \.scoreStability, w.stability, s)
+                    weightRow(L("Spazio nel mercato", "Room in the market"), \.scoreRoom, w.room, s)
+                }
+                SettingsGroup(L("Commissioni d'asta", "Auction fees"), help: L(
+                    "Valori dal client di Forever: 5% sulle case di fazione, 15% a Blackwater; deposito 5/20/60% del prezzo del mercante per 2/8/24 ore. Correggili se Blizzard li cambia.",
+                    "Values from the Forever client: 5% on faction houses, 15% at Blackwater; deposit 5/20/60% of the vendor price for 2/8/24 hours. Correct them if Blizzard changes them."
+                )) {
+                    SettingRow(L("Taglio fazione", "Faction cut")) {
+                        NumberField(value: Double(s.factionCutBps) / 100, range: 0...50, step: 0.5, decimals: 1, unit: "%") { v in
+                            model.updateSettings { $0.factionCutBps = UInt32((v * 100).rounded()) }
+                        }
+                    }
+                    SettingRow(L("Taglio Blackwater", "Blackwater cut")) {
+                        NumberField(value: Double(s.neutralCutBps) / 100, range: 0...50, step: 0.5, decimals: 1, unit: "%") { v in
+                            model.updateSettings { $0.neutralCutBps = UInt32((v * 100).rounded()) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func saleHelper(_ strategy: String) -> String {
+        switch strategy {
+        case "undercut_min": return L("Appena sotto l'asta più bassa.", "Just below the lowest auction.")
+        case "market_value": return L("Il valore di mercato dell'oggetto.", "The item's market value.")
+        default: return L("Il minore tra sottoquota e valore di mercato.", "The lower of undercut and market value.")
+        }
+    }
+
+    private static func weightSum(_ s: AppSettings) -> Double {
+        s.scoreMargin + s.scoreDailyReturn + s.scoreLiquidity + s.scoreConfidence + s.scoreTime + s.scoreStability + s.scoreRoom
+    }
+
+    /// One weight of the score: the number beside it is its actual share of
+    /// the whole (the default share when every weight is zero).
+    private func weightRow(_ label: String, _ key: WritableKeyPath<AppSettings, Double>, _ fallback: Double, _ s: AppSettings) -> some View {
+        let others = Self.weightSum(s) - s[keyPath: key]
+        return SettingRow(label) {
+            SliderField(value: s[keyPath: key], range: 0...1, shown: { v in
+                let total = others + v
+                return Fmt.ratio(total > 0 ? v / total : fallback)
+            }, onCommit: { v in
+                model.updateSettings { $0[keyPath: key] = v }
+            })
+        }
+    }
+
+    private func restoreWeights() {
+        let w = Self.defaultWeights
+        model.updateSettings { s in
+            s.scoreMargin = w.margin
+            s.scoreDailyReturn = w.daily
+            s.scoreLiquidity = w.liquidity
+            s.scoreConfidence = w.confidence
+            s.scoreTime = w.time
+            s.scoreStability = w.stability
+            s.scoreRoom = w.room
+        }
+    }
+
+    // ------------------------------------------------------------- Dati
+
+    @ViewBuilder
+    private var dataTab: some View {
+        if let s = model.settings {
+            SettingsGroup(L("Prezzi", "Prices")) {
+                SettingRow(L("Fonte dei prezzi", "Price source"),
+                           help: L(
+                               "Umbral Market non richiede chiavi: prezzi orari, volumi di vendita stimati (TradeSkillMaster), variazioni e 90 giorni di storico. Con le credenziali Battle.net l'app collega l'account e scansiona ogni ora anche le aste ufficiali della tua casa: confrontando una scansione con la precedente ricava le vendite reali, che dopo 6 ore si affiancano alle stime TSM e dopo 3 giorni le sostituiscono. Scegliendo Blizzard API anche i prezzi arrivano dalle aste ufficiali.",
+                               "Umbral Market needs no key: hourly prices, estimated sales volumes (TradeSkillMaster), changes and 90 days of history. With Battle.net credentials the app links the account and also scans your house's official auctions every hour: comparing each scan with the previous one it derives real sales, which join the TSM estimates after 6 hours and replace them after 3 days. With Blizzard API the prices come from the official auctions too."
+                           ),
+                           helper: sourceHelper(s.source)) {
+                    if s.source == "blizzard" && !model.hasCredentials {
+                        StatusChip(tone: .warn, text: L("Servono le chiavi", "Keys needed"))
+                        Button("Battle.net") { tab = SettingsTab.battleNet }.buttonStyle(GoldLink())
+                    }
+                    Picker("", selection: binding(\.source, s.source, refresh: true)) {
+                        Text(L("Automatica", "Automatic")).tag("auto")
+                        Text("Umbral Market").tag("umbral")
+                        Text("Blizzard API").tag("blizzard")
+                    }
+                    .labelsHidden()
+                    .frame(width: 220)
+                }
+                SettingRow(L("Aggiornamento automatico", "Automatic refresh"), helper: nextRefreshText) {
+                    NumberField(value: Double(s.refreshIntervalMinutes), range: 15...1_440, step: 15, unit: "min") { v in
+                        model.updateSettings { $0.refreshIntervalMinutes = UInt32(v.rounded()) }
+                    }
+                }
+                SettingRow(L("Storico conservato", "History kept"),
+                           help: s.historyDays > 30 ? L(
+                               "Oltre 30 giorni: i dati di mercato derivano dall'API Blizzard, i cui termini ne limitano la conservazione a 30 giorni. Lascia 30 se distribuisci l'app.",
+                               "Beyond 30 days: market data derives from the Blizzard API, whose terms limit retention to 30 days. Keep 30 if you distribute the app."
+                           ) : nil,
+                           helper: s.historyDays > 30 ? L("Oltre 30 giorni: limite dei termini Blizzard.", "Over 30 days: Blizzard's terms limit.") : nil,
+                           caution: true) {
+                    NumberField(value: Double(s.historyDays), range: 7...400, step: 1, unit: L("giorni", "days")) { v in
+                        model.updateSettings { $0.historyDays = UInt32(v.rounded()) }
+                    }
+                }
+            }
+        }
+        SettingsGroup(L("Dati locali", "Local data"), help: privacyText) {
+            SettingRow("Database") {
+                let rows = stats.reduce(Int64(0)) { $0 + $1.rows }
+                Text(L("\(Fmt.int(rows)) righe", "\(Fmt.int(rows)) rows")).monospacedDigit().foregroundStyle(.secondary)
+                Disclosure(L("Tabelle", "Tables"), isOpen: $showTables, link: true)
+            }
+            if showTables {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 24), GridItem(.flexible())], alignment: .leading, spacing: 4) {
+                    ForEach(stats, id: \.table) { t in
+                        HStack {
+                            Text(t.table).font(.caption.monospaced())
+                            Spacer()
+                            Text(Fmt.int(t.rows)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(10)
+                .background(Color.well, in: RoundedRectangle(cornerRadius: 8))
+            }
+            SettingRow(L("Cartella dei dati", "Data folder")) {
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([AppModel.databaseURL(demo: model.demoMode)])
+                } label: {
+                    Label(L("Mostra nel Finder", "Show in Finder"), systemImage: "folder")
+                }
+            }
+            SettingRow(L("Manutenzione", "Maintenance"), helper: L("Toglie i dati oltre lo storico; fatta anche all'avvio.", "Removes data past the history; also done at launch.")) {
+                Button(L("Esegui ora", "Run now")) { Task { await runMaintenance() } }
+            }
+        }
+    }
+
+    private func sourceHelper(_ source: String) -> String {
+        switch source {
+        case "umbral": return L("Nessuna chiave: prezzi orari e 90 giorni di storico.", "No key: hourly prices and 90 days of history.")
+        case "blizzard": return L("Aste ufficiali della tua casa, ogni ora.", "Your house's official auctions, every hour.")
+        default: return L("Umbral Market, più le vendite reali con Battle.net.", "Umbral Market, plus real sales with Battle.net.")
+        }
+    }
+
+    private var nextRefreshText: String? {
+        guard !model.demoMode, let next = model.nextRefreshAt else { return nil }
+        return L("Prossimo ", "Next ") + Fmt.until(Int64(next.timeIntervalSince1970)) + "."
+    }
+
+    private var privacyText: String {
+        L("Tutto resta su questo Mac. Nessuna telemetria. I dati ottenuti dall'API Blizzard vengono cancellati dopo 30 giorni, come richiesto dai termini di Blizzard.",
+          "Everything stays on this Mac. No telemetry. Data obtained from the Blizzard API is deleted after 30 days, as Blizzard's terms require.")
+    }
+
+    private func runMaintenance() async {
+        guard let removed = await model.call({ try $0.maintenance() }) else { return }
+        await model.reload()
+        model.status = L("\(Fmt.int(removed)) righe tolte.", "\(Fmt.int(removed)) rows removed.")
+    }
+
+    // -------------------------------------------------------- Battle.net
+
+    private var canLink: Bool { model.hasCredentials && !model.demoMode }
+
+    @ViewBuilder
+    private var battleNetTab: some View {
+        SettingsGroup(L("Chiavi API", "API keys"), help: L(
+            "Le credenziali sono tue e restano solo nel Portachiavi di questo Mac: non vengono mai scritte nel database, nei log o inviate altrove che a oauth.battle.net. Nessuna password Battle.net è richiesta.",
+            "The credentials are yours and stay only in this Mac's Keychain: never written to the database or logs, never sent anywhere but oauth.battle.net. No Battle.net password is ever asked."
+        )) {
+            if model.hasCredentials {
+                SettingRow(L("Credenziali", "Credentials")) {
+                    StatusChip(tone: .ok, text: L("Salvate", "Saved"))
+                    Button(L("Rimuovi…", "Remove…")) { confirming = .removeKeys }
+                        .buttonStyle(DangerTextButtonStyle())
+                }
+            } else {
+                SettingRow("Client", helper: L("Crealo una volta su develop.battle.net.", "Create it once at develop.battle.net.")) {
+                    Button {
+                        if let url = URL(string: "https://develop.battle.net/access/clients") { NSWorkspace.shared.open(url) }
+                    } label: {
+                        Label(L("Crea un client", "Create a client"), systemImage: "arrow.up.right.square")
+                    }
+                }
+                SettingRow("Client ID") {
+                    TextField("", text: $clientId, prompt: Text(verbatim: "Client ID"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 300)
+                }
+                SettingRow("Client Secret") {
+                    SecureField("", text: $clientSecret, prompt: Text(verbatim: "Client Secret"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 300)
+                }
+                HStack {
+                    Label(L("Solo nel Portachiavi di questo Mac.", "Only in this Mac's Keychain."), systemImage: "lock")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(L("Salva nel Portachiavi", "Save to Keychain")) { saveKeys() }
                         .buttonStyle(.borderedProminent)
-                        .disabled(model.updating)
-                    if model.updating { ProgressView().controlSize(.small) }
-                } else if let note = updateChecked {
-                    Text(note).foregroundStyle(Color.profit)
+                        .disabled(clientId.trimmingCharacters(in: .whitespaces).isEmpty || clientSecret.isEmpty)
                 }
             }
-            Text(L(
-                "L'app cerca una versione nuova all'avvio. «Scarica e apri» scarica l'immagine disco della nuova versione da GitHub, ne verifica l'impronta con l'elenco della versione e la apre: trascina l'app su Applicazioni per sostituire questa. I tuoi dati restano.",
-                "The app looks for a new version at launch. “Download and open” downloads the new version's disk image from GitHub, checks its fingerprint against the release's list and opens it: drag the app onto Applications to replace this one. Your data stays."
-            ))
-            .font(.caption).foregroundStyle(.secondary)
-            HStack {
-                Text(AppInfo.updateCommand).font(.caption.monospaced()).textSelection(.enabled).lineLimit(2)
-                Spacer()
-                Button(L("Copia", "Copy")) {
+        }
+        SettingsGroup("Account", help: L(
+            "Collega l'account per vedere subito tutti i tuoi personaggi, con livelli, professioni e ricette conosciute, anche quelli con cui non hai ancora giocato con l'addon. Oro, borse e aste arrivano dall'addon.",
+            "Link your account to see all your characters right away, with levels, professions and known recipes, including those you have not played with the addon yet. Gold, bags and auctions come from the addon."
+        ) + "\n\n" + L(
+            "Il login avviene sul sito di Blizzard: l'app non vede mai la tua password. Riceve un permesso di sola lettura del profilo WoW, usato una volta per l'elenco dei personaggi e poi scartato; i profili si aggiornano in seguito con le tue credenziali API, ogni sei ore. I dati del profilo scadono dopo 30 giorni senza aggiornamento, come richiedono i termini Blizzard.",
+            "You log in on Blizzard's site: the app never sees your password. It receives read-only access to your WoW profile, used once for the character list and then discarded; profiles then refresh with your API credentials every six hours. Profile data expires after 30 days without a refresh, as Blizzard's terms require."
+        )) {
+            SettingRow(L("Account Battle.net", "Battle.net account"), helper: linkReason ?? L("Tutti i personaggi, con livelli e ricette.", "All characters, with levels and recipes.")) {
+                if model.linkingBattleNet {
+                    ProgressView().controlSize(.small)
+                    Text(L("In attesa del login nel browser…", "Waiting for the login in the browser…")).foregroundStyle(.secondary)
+                    Button(L("Annulla", "Cancel")) { model.cancelBattleNetLink() }
+                } else {
+                    if let at = profilesSyncedAt {
+                        StatusChip(tone: .ok, text: L("Collegato · \(Fmt.age(at))", "Linked · \(Fmt.age(at))"))
+                        Button(L("Ricollega", "Link again")) { Task { await model.linkBattleNet() } }
+                            .disabled(!canLink)
+                    } else {
+                        StatusChip(tone: .off, text: L("Non collegato", "Not linked"))
+                        if canLink {
+                            Button(L("Collega", "Link")) { Task { await model.linkBattleNet() } }
+                                .buttonStyle(.borderedProminent)
+                        } else {
+                            Button(L("Collega", "Link")) {}
+                                .disabled(true)
+                        }
+                    }
+                }
+            }
+            SettingRow(L("Profili", "Profiles"), helper: linkReason ?? L("Si aggiornano da soli ogni 6 ore.", "They refresh by themselves every 6 hours.")) {
+                Button(L("Aggiorna ora", "Refresh now")) { Task { await model.syncProfiles() } }
+                    .disabled(!canLink || model.linkingBattleNet)
+            }
+            SettingRow(L("URL di reindirizzamento", "Redirect URL"), helper: L("Da aggiungere una volta ai Redirect URLs del client.", "Add it once to the client's Redirect URLs.")) {
+                Text(battlenetRedirectUri()).font(.system(size: 12, weight: .regular, design: .monospaced)).textSelection(.enabled)
+                Button {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(AppInfo.updateCommand, forType: .string)
-                    model.status = L("Comando copiato: incollalo nel Terminale.", "Command copied: paste it into Terminal.")
+                    NSPasteboard.general.setString(battlenetRedirectUri(), forType: .string)
+                    model.status = L("Copiato.", "Copied.")
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                }
+                .buttonStyle(.borderless)
+                .help(L("Copia", "Copy"))
+            }
+        }
+    }
+
+    /// Why linking is not possible now, in place of the row's helper.
+    private var linkReason: String? {
+        if !model.hasCredentials { return L("Salva prima le chiavi API.", "Save the API keys first.") }
+        if model.demoMode { return demoReason }
+        return nil
+    }
+
+    private func saveKeys() {
+        if model.saveCredentials(id: clientId, secret: clientSecret) {
+            clientId = ""
+            clientSecret = ""
+            model.status = L("Salvato.", "Saved.")
+        }
+    }
+
+    // ---------------------------------------------------------- Notifiche
+
+    @ViewBuilder
+    private var notificationsTab: some View {
+        if let s = model.settings {
+            SettingsGroup(L("Su questo computer", "On this computer")) {
+                SettingRow(L("Notifiche di sistema", "System notifications"), helper: L("Occasioni e soglie dei tuoi oggetti.", "Bargains and your item thresholds.")) {
+                    Toggle("", isOn: binding(\.notifications, s.notifications))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
             }
-            Text(L(
-                "Per avere subito l'ultima build di prova (prima che diventi una versione), incolla questo comando nel Terminale: scarica l'ultima build verificata, sostituisce l'app, la firma su questo Mac e la riapre. I tuoi dati restano. Serve una volta GitHub CLI (brew install gh, poi gh auth login).",
-                "For the latest test build at once (before it becomes a version), paste this command into Terminal: it downloads the latest verified build, replaces the app, signs it on this Mac and reopens it. Your data stays. It needs GitHub CLI once (brew install gh, then gh auth login)."
-            ))
-            .font(.caption).foregroundStyle(.secondary)
         }
-    }
-
-    private var legalSection: some View {
-        Section(L("Note legali e fonti", "Legal and sources")) {
-            Text(L(
-                "Azeroth Capital è un progetto indipendente, non affiliato né approvato da Blizzard Entertainment. World of Warcraft è un marchio di Blizzard Entertainment, Inc.",
-                "Azeroth Capital is an independent project, not affiliated with or endorsed by Blizzard Entertainment. World of Warcraft is a trademark of Blizzard Entertainment, Inc."
-            ))
-            .font(.caption)
-            Link("Data by Umbral Market", destination: URL(string: "https://umbralmarket.com/forever")!).font(.caption)
-            Text(L("Volumi di vendita stimati: TradeSkillMaster (tramite Umbral Market).", "Estimated sales volumes: TradeSkillMaster (through Umbral Market)."))
-                .font(.caption).foregroundStyle(.secondary)
-            Text(L("Nessuna automazione: l'addon prepara acquisti, vendite e annullamenti, ma ognuno parte solo da un tuo clic, un'azione per clic.", "No automation: the addon prepares purchases, posts and cancellations, but each one starts only from your click, one action per click."))
-                .font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    // ------------------------------------------------------------- helpers
-
-    private var saveButton: some View {
-        HStack {
-            Spacer()
-            Button(L("Applica", "Apply")) {
-                guard let d = draft else { return }
-                Task {
-                    await model.save(d)
-                    draft = model.settings
-                    await model.refresh(force: false)
-                }
+        SettingsGroup(L("Telefono e Discord", "Phone and Discord"), help: L(
+            "Le aste superate, i cooldown pronti, le occasioni e le soglie dei tuoi oggetti arrivano anche sul telefono o su Discord, una volta sola per avviso. L'app li invia direttamente, senza server intermedi.",
+            "Undercut auctions, ready cooldowns, bargains and your item thresholds also reach your phone or Discord, once per alert. The app sends them directly, with no server in between."
+        ) + "\n\n" + L(
+            "Gli indirizzi restano nel Portachiavi: chi conosce un webhook può scriverci. Per ntfy scegli un argomento lungo e difficile da indovinare, poi iscriviti dall'app ntfy sul telefono.",
+            "The addresses stay in the Keychain: whoever knows a webhook can post to it. For ntfy pick a long, hard-to-guess topic, then subscribe from the ntfy app on your phone."
+        )) {
+            SettingRow("Discord webhook") {
+                channelField($discordURL, prompt: "https://discord.com/api/webhooks/…")
             }
-            .disabled(draft == model.settings)
+            SettingRow("ntfy", helper: L("Un argomento lungo e segreto.", "A long, secret topic."),
+                       link: (title: L("Cos'è ntfy", "What is ntfy"), url: URL(string: "https://ntfy.sh")!)) {
+                channelField($ntfyURL, prompt: "https://ntfy.sh/" + L("argomento-segreto", "secret-topic"))
+            }
+            HStack {
+                if savedChannels > 0 {
+                    Button(L("Rimuovi i canali…", "Remove channels…")) { confirming = .removeChannels }
+                        .buttonStyle(DangerTextButtonStyle())
+                }
+                Spacer()
+                Button(L("Salva nel Portachiavi", "Save to Keychain")) { saveChannels() }
+                    .buttonStyle(.borderedProminent)
+            }
         }
     }
 
-    private func slider(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
-        HStack {
-            Text(title)
-            Slider(value: value, in: range)
-            Text(Fmt.ratio(value.wrappedValue)).monospacedDigit().frame(width: 50, alignment: .trailing)
+    private func channelField(_ text: Binding<String>, prompt: String) -> some View {
+        HStack(spacing: 8) {
+            SecureField("", text: text, prompt: Text(verbatim: prompt))
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 340)
+            Button(L("Prova", "Test")) { Task { await model.testChannel(text.wrappedValue) } }
+                .disabled(!notificationChannelValid(url: text.wrappedValue))
+        }
+    }
+
+    private func saveChannels() {
+        if model.saveChannels([discordURL, ntfyURL]) {
+            savedChannels = ChannelStore.load().count
+            model.status = L("Salvato.", "Saved.")
+        }
+    }
+
+    // --------------------------------------------------------------- Info
+
+    @ViewBuilder
+    private var aboutTab: some View {
+        SettingsGroup(L("Versione", "Version")) {
+            SettingRow("Azeroth Capital") {
+                Text(AppInfo.versionLine).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            SettingRow(L("Aggiornamenti", "Updates"),
+                       help: L(
+                           "L'app cerca una versione nuova all'avvio. «Scarica e apri» scarica l'immagine disco della nuova versione da GitHub, ne verifica l'impronta con l'elenco della versione e la apre: trascina l'app su Applicazioni per sostituire questa. I tuoi dati restano.",
+                           "The app looks for a new version at launch. “Download and open” downloads the new version's disk image from GitHub, checks its fingerprint against the release's list and opens it: drag the app onto Applications to replace this one. Your data stays."
+                       ),
+                       helper: L("Controllo automatico all'avvio.", "Checked automatically at launch.")) {
+                updateControl
+            }
+            Disclosure(L("Build di prova", "Test builds"), isOpen: $showTestBuilds)
+            if showTestBuilds {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .top) {
+                        Text(AppInfo.updateCommand).font(.caption.monospaced()).textSelection(.enabled).lineLimit(2)
+                        Spacer()
+                        Button(L("Copia", "Copy")) {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(AppInfo.updateCommand, forType: .string)
+                            model.status = L("Comando copiato: incollalo nel Terminale.", "Command copied: paste it into Terminal.")
+                        }
+                    }
+                    Text(L(
+                        "Per avere subito l'ultima build di prova (prima che diventi una versione), incolla questo comando nel Terminale: scarica l'ultima build verificata, sostituisce l'app, la firma su questo Mac e la riapre. I tuoi dati restano. Serve una volta GitHub CLI (brew install gh, poi gh auth login).",
+                        "For the latest test build at once (before it becomes a version), paste this command into Terminal: it downloads the latest verified build, replaces the app, signs it on this Mac and reopens it. Your data stays. It needs GitHub CLI once (brew install gh, then gh auth login)."
+                    ))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.well, in: RoundedRectangle(cornerRadius: 8))
+            }
+        }
+        SettingsGroup("Privacy") {
+            SettingRow(L("Dati solo su questo Mac", "Data only on this Mac"), help: privacyText) {
+                StatusChip(tone: .ok, text: L("Nessuna telemetria", "No telemetry"))
+            }
+        }
+        SettingsGroup(L("Note legali e fonti", "Legal and sources")) {
+            VStack(alignment: .leading, spacing: 1) {
+                Link(destination: URL(string: "https://umbralmarket.com/forever")!) {
+                    HStack(spacing: 3) {
+                        Text(verbatim: "Data by Umbral Market")
+                        Image(systemName: "arrow.up.right").font(.caption)
+                    }
+                }
+                Text(L("Volumi di vendita stimati: TradeSkillMaster (tramite Umbral Market).", "Estimated sales volumes: TradeSkillMaster (through Umbral Market)."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            SettingRow(L("Nessuna automazione", "No automation"),
+                       helper: L("Ogni acquisto, vendita o annullamento dell'addon parte da un tuo clic.", "Every purchase, post or cancellation by the addon starts from your click.")) {
+                EmptyView()
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: "Blizzard").font(.system(size: 13, weight: .medium))
+                Text(L(
+                    "Azeroth Capital è un progetto indipendente, non affiliato né approvato da Blizzard Entertainment. World of Warcraft è un marchio di Blizzard Entertainment, Inc.",
+                    "Azeroth Capital is an independent project, not affiliated with or endorsed by Blizzard Entertainment. World of Warcraft is a trademark of Blizzard Entertainment, Inc."
+                ))
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            // The Mac app draws its icons with the system's symbols: only the
+            // typeface needs a licence line.
+            SettingRow(L("Licenze", "Licences"), helper: L("Carattere Cinzel: SIL Open Font License.", "Cinzel typeface: SIL Open Font License.")) {
+                EmptyView()
+            }
+        }
+    }
+
+    /// The update row by state: not checked, latest, or a newer version.
+    @ViewBuilder
+    private var updateControl: some View {
+        if let u = model.update {
+            StatusChip(tone: .gold, text: L("Disponibile la \(u.latest)", "Version \(u.latest) available"))
+            if let page = URL(string: u.page) { Link(L("Novità", "What's new"), destination: page) }
+            if model.updating { ProgressView().controlSize(.small) }
+            Button(L("Scarica e apri", "Download and open")) { Task { await model.installUpdate() } }
+                .buttonStyle(.borderedProminent)
+                .disabled(model.updating)
+        } else if latestChecked {
+            StatusChip(tone: .ok, text: L("Ultima versione", "Latest version"))
+            Button(L("Ricontrolla", "Check again")) { Task { await checkForUpdate() } }
+                .buttonStyle(GoldLink())
+                .disabled(checkingUpdate)
+        } else {
+            if checkingUpdate { ProgressView().controlSize(.small) }
+            Button(L("Cerca aggiornamenti", "Check for updates")) { Task { await checkForUpdate() } }
+                .disabled(checkingUpdate)
+        }
+    }
+
+    private func checkForUpdate() async {
+        checkingUpdate = true
+        let found = await model.checkUpdate(quiet: false)
+        checkingUpdate = false
+        latestChecked = found != nil && model.update == nil
+    }
+
+    // ------------------------------------------------------ confirmations
+
+    private var confirmTitle: String {
+        if case .some(.removeChannels) = confirming {
+            return L("Rimuovere i canali di notifica?", "Remove the notification channels?")
+        }
+        return L("Rimuovere le chiavi Battle.net?", "Remove the Battle.net keys?")
+    }
+
+    private func confirmMessage(_ c: Confirmation) -> String {
+        switch c {
+        case .removeKeys:
+            return L("Prezzi Blizzard, vendite reali e profili smettono di aggiornarsi. Puoi salvarle di nuovo quando vuoi.",
+                     "Blizzard prices, real sales and profiles stop refreshing. You can save them again at any time.")
+        case .removeChannels:
+            return L("Discord e ntfy non riceveranno più avvisi.", "Discord and ntfy will no longer receive alerts.")
+        }
+    }
+
+    private func perform(_ c: Confirmation) {
+        switch c {
+        case .removeKeys:
+            model.deleteCredentials()
+        case .removeChannels:
+            if model.saveChannels([]) {
+                discordURL = ""
+                ntfyURL = ""
+                savedChannels = 0
+                model.status = L("Canali rimossi.", "Channels removed.")
+            }
         }
     }
 }

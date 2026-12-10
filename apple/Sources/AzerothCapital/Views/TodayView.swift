@@ -15,19 +15,17 @@ struct TodayView: View {
 
     var body: some View {
         ScrollView {
+            // The answer first: the cycle that makes gold today; the goal and
+            // the next event after it.
             VStack(alignment: .leading, spacing: Theme.gap) {
-                header
-                GoalPanel()
                 if !ready { setup }
                 cyclePanel
                 HStack(alignment: .top, spacing: Theme.gap) {
                     dealsPanel
                     stockPanel
                 }
+                GoalPanel()
                 if let e = events.first(where: { $0.kind == "raid" }) { eventPanel(e) }
-                Text(L("Per l'analisi completa del mercato: Mercato e, sotto Altro, Panoramica, Domanda e Occasioni.",
-                       "For the full market analysis: Market and, under More, Overview, Demand and Bargains."))
-                    .font(.caption).foregroundStyle(.secondary)
             }
             .padding(Theme.page)
         }
@@ -46,27 +44,6 @@ struct TodayView: View {
         loaded = true
     }
 
-    // ------------------------------------------------------------- header
-
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L("Cosa fare oggi", "What to do today")).font(.title2.weight(.semibold))
-                Text(L("Il giro che fa oro: compra i materiali, crea, vendi. In gioco lo stesso elenco è nel riquadro Prossimo passo, e un tasto fa ogni passo.",
-                       "The cycle that makes gold: buy the materials, craft, sell. In game the same list is in the Next step panel, and one key does each step."))
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer()
-            if let g = gold, g.characters > 0 {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(L("Oro oggi", "Gold today")).font(.caption).foregroundStyle(.secondary)
-                    Text((g.change >= 0 ? "+" : "−") + Fmt.money(abs(g.change))).font(.title3.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(g.change >= 0 ? Color.profit : Color.loss)
-                }
-            }
-        }
-    }
-
     // -------------------------------------------------------------- setup
 
     /// Ready when prices are in, the addon is installed and the game has
@@ -76,7 +53,9 @@ struct TodayView: View {
     }
 
     private var setup: some View {
-        Panel(title: L("Per iniziare", "To start")) {
+        Panel(title: L("Per iniziare", "To start"), trailing: AnyView(
+            Button(L("Impostazioni", "Settings")) { model.openSettings(SettingsTab.game) }.buttonStyle(GoldLink())
+        )) {
             VStack(alignment: .leading, spacing: 10) {
                 SetupStep(done: (model.dashboard?.quoteCount ?? 0) > 0, title: L("Prezzi del mercato scaricati", "Market prices downloaded"),
                           detail: L("Premi Aggiorna (⌘R).", "Press Refresh (⌘R).")) {
@@ -96,58 +75,66 @@ struct TodayView: View {
                 }
             }
         }
-        .card()
     }
 
     // -------------------------------------------------------------- cycle
 
     private var cyclePanel: some View {
-        Panel(title: L("Il tuo giro", "Your cycle"), trailing: AnyView(
+        Panel(title: L("Il tuo giro", "Your cycle"), help: GameHowTo.text, helpLabel: GameHowTo.title, trailing: AnyView(
             Button(L("Apri il piano", "Open the plan")) { model.openProduction("planner") }.buttonStyle(GoldLink())
         )) {
             if let p = plan, !p.crafts.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(alignment: .firstTextBaseline, spacing: 18) {
-                        figure(L("Guadagno atteso", "Expected profit"), Fmt.money(p.expectedProfit), Color.profit)
-                        figure(L("Da spendere", "To spend"), Fmt.money(p.cashNeeded), Color.primary)
-                        if let who = p.characterName { figure(L("Per", "For"), who, Color.primary) }
+                        figure(L("Guadagno atteso", "Expected profit"), Text(coins: p.expectedProfit), Color.profit)
+                        figure(L("Da spendere", "To spend"), p.cashNeeded > 0 ? Text(coins: p.cashNeeded) : Text(verbatim: "—"), Color.primary)
+                        if let who = p.characterName { figure(L("Per", "For"), Text(who), Color.primary) }
+                        goldTodayFigure
                     }
-                    step(1, L("Compra", "Buy"), buyText(p), L("In gioco: il tasto Prossimo passo all'asta, o la lista di Auctionator «Azeroth Capital · Spesa».", "In game: the Next step key at the auction house, or Auctionator's list “Azeroth Capital · Shopping”."))
-                    step(2, L("Crea", "Craft"), craftText(p), L("In gioco: alla finestra della professione, un lotto per pressione.", "In game: at the profession window, one batch per press."))
-                    step(3, L("Vendi", "Sell"), sellText(p), L("In gioco: pannello d'asta, scheda Vendi, al prezzo dell'app.", "In game: auction panel, Sell tab, at the app's price."))
+                    step(1, L("Compra", "Buy"), buyText(p))
+                    step(2, L("Crea", "Craft"), craftText(p))
+                    step(3, L("Vendi", "Sell"), sellText(p))
                 }
             } else if let p = plan {
                 VStack(alignment: .leading, spacing: 6) {
+                    goldTodayFigure
                     Text(L("Nessun craft conviene adesso.", "No craft pays right now.")).font(.callout.weight(.medium))
                     ForEach(p.notes.prefix(3), id: \.self) { Text("· " + $0).font(.caption).foregroundStyle(.secondary) }
                     Text(L("Guarda le occasioni e le tue scorte qui sotto: spesso rendono di più.", "Look at the bargains and your stock below: they often pay more."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } else if loaded {
-                Text(L("Il piano ha bisogno dei prezzi del mercato e delle ricette dei tuoi personaggi.", "The plan needs market prices and your characters' recipes."))
-                    .font(.callout).foregroundStyle(.secondary)
+                EmptyLine(text: L("Il piano ha bisogno dei prezzi del mercato e delle ricette dei tuoi personaggi.", "The plan needs market prices and your characters' recipes."))
             } else {
                 ProgressView()
             }
         }
-        .card()
     }
 
-    private func figure(_ title: String, _ value: String, _ tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.title3.monospacedDigit().weight(.semibold)).foregroundStyle(tint)
+    /// The account's gold since midnight, as a fourth figure of the cycle.
+    @ViewBuilder
+    private var goldTodayFigure: some View {
+        if let g = gold, g.characters > 0 {
+            figure(L("Oro oggi", "Gold today"), Text(signedCoins: g.change), Color.signed(g.change))
         }
     }
 
-    private func step(_ n: Int, _ title: String, _ text: String, _ where_: String) -> some View {
+    private func figure(_ title: String, _ value: Text, _ tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            value.font(.title3.monospacedDigit().weight(.semibold)).foregroundStyle(tint)
+        }
+    }
+
+    /// A step: its title and the one line of data; how to do it in game is
+    /// behind "Come farlo in gioco".
+    private func step(_ n: Int, _ title: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Text("\(n)").font(.headline.monospacedDigit()).foregroundStyle(Color.gold)
                 .frame(width: 26, height: 26).background(Color.gold.opacity(0.14), in: Circle())
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.headline)
                 Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
-                Text(where_).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -167,7 +154,7 @@ struct TodayView: View {
 
     private func craftText(_ p: Plan) -> String {
         let top = p.crafts.sorted { $0.expectedProfit > $1.expectedProfit }.prefix(3)
-        let names = top.map { "\($0.crafts)× \($0.name) (+\(Fmt.money($0.expectedProfit)))" }.joined(separator: ", ")
+        let names = top.map { "\($0.crafts)× \($0.name) (\(Fmt.signedCoins($0.expectedProfit)))" }.joined(separator: ", ")
         let more = p.crafts.count > 3 ? L(" e altri \(p.crafts.count - 3)", " and \(p.crafts.count - 3) more") : ""
         return names + more + "."
     }
@@ -181,27 +168,31 @@ struct TodayView: View {
     // ------------------------------------------------------------ bargains
 
     private var dealsPanel: some View {
-        Panel(title: L("Occasioni di oggi", "Today's bargains"), trailing: AnyView(
+        let vendor = (deals?.vendorFlips ?? []).prefix(2)
+        let flips = (deals?.flips ?? []).prefix(3 - vendor.count)
+        let empty = vendor.isEmpty && flips.isEmpty
+        return Panel(title: L("Occasioni di oggi", "Today's bargains"), trailing: empty ? nil : AnyView(
             Button(L("Tutte", "All")) { model.go(to: .trading) }.buttonStyle(GoldLink())
         )) {
-            let vendor = (deals?.vendorFlips ?? []).prefix(2)
-            let flips = (deals?.flips ?? []).prefix(3 - vendor.count)
-            if vendor.isEmpty && flips.isEmpty {
-                Text(loaded ? L("Nessuna occasione sicura adesso.", "No safe bargain right now.") : "…")
-                    .font(.callout).foregroundStyle(.secondary)
+            if empty {
+                if loaded {
+                    EmptyLine(text: L("Nessuna occasione sicura adesso.", "No safe bargain right now."),
+                              action: (title: L("Apri Occasioni", "Open Bargains"), run: { model.go(to: .trading) }))
+                } else {
+                    Text(verbatim: "…").font(.callout).foregroundStyle(.secondary)
+                }
             } else {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(Array(vendor), id: \.itemId) { v in
-                        line(v.itemId, v.name, L("Compra \(v.quantity) a ≤ \(Fmt.money(v.maxUnit)) e vendili al mercante.", "Buy \(v.quantity) at ≤ \(Fmt.money(v.maxUnit)) and sell them to a vendor."), v.profit)
+                        line(v.itemId, v.name, L("Compra \(v.quantity) a ≤ \(Fmt.coins(v.maxUnit)) e vendili al mercante.", "Buy \(v.quantity) at ≤ \(Fmt.coins(v.maxUnit)) and sell them to a vendor."), v.profit)
                     }
                     ForEach(Array(flips), id: \.itemId) { f in
-                        line(f.itemId, f.name, L("Compra \(f.quantity) a \(Fmt.money(f.buyUnit)), rivendi a \(Fmt.money(f.sellUnit)).", "Buy \(f.quantity) at \(Fmt.money(f.buyUnit)), resell at \(Fmt.money(f.sellUnit))."), f.totalProfit)
+                        line(f.itemId, f.name, L("Compra \(f.quantity) a \(Fmt.coins(f.buyUnit)), rivendi a \(Fmt.coins(f.sellUnit)).", "Buy \(f.quantity) at \(Fmt.coins(f.buyUnit)), resell at \(Fmt.coins(f.sellUnit))."), f.totalProfit)
                     }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .card()
     }
 
     private func line(_ id: UInt32, _ name: String, _ text: String, _ profit: Int64) -> some View {
@@ -209,10 +200,10 @@ struct TodayView: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).font(.callout.weight(.medium)).lineLimit(1)
-                    Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(text)
                 }
                 Spacer(minLength: 8)
-                Text("+" + Fmt.money(profit)).font(.callout.monospacedDigit()).foregroundStyle(Color.profit)
+                Text(signedCoins: profit).font(.callout.monospacedDigit()).foregroundStyle(Color.profit)
             }
             .contentShape(Rectangle())
         }
@@ -222,13 +213,17 @@ struct TodayView: View {
     // ---------------------------------------------------------------- stock
 
     private var stockPanel: some View {
-        Panel(title: L("Le tue scorte", "Your stock"), trailing: AnyView(
+        let useful = stock.filter { $0.action != "keep" }.prefix(3)
+        return Panel(title: L("Le tue scorte", "Your stock"), trailing: useful.isEmpty ? nil : AnyView(
             Button(L("Tutte", "All")) { model.openProduction("stock") }.buttonStyle(GoldLink())
         )) {
-            let useful = stock.filter { $0.action != "keep" }.prefix(3)
             if useful.isEmpty {
-                Text(loaded ? L("Niente da fare con quello che hai in borsa, banca e posta.", "Nothing to do with what is in your bags, bank and mail.") : "…")
-                    .font(.callout).foregroundStyle(.secondary)
+                if loaded {
+                    EmptyLine(text: L("Niente da fare con quello che hai in borsa, banca e posta.", "Nothing to do with what is in your bags, bank and mail."),
+                              action: (title: L("Apri Produzione", "Open Production"), run: { model.openProduction("stock") }))
+                } else {
+                    Text(verbatim: "…").font(.callout).foregroundStyle(.secondary)
+                }
             } else {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(Array(useful), id: \.itemId) { a in
@@ -236,8 +231,8 @@ struct TodayView: View {
                             Chip(text: Fmt.stockAction(a.action), color: Fmt.stockColor(a.action))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: "\(a.quantity)× \(a.name)").font(.callout.weight(.medium)).lineLimit(1)
-                                Text(StockAdviceView.detail(a)).font(.caption).foregroundStyle(.secondary).lineLimit(3)
-                                    .fixedSize(horizontal: false, vertical: true)
+                                Text(StockAdviceView.short(a)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    .help(StockAdviceView.detail(a))
                             }
                         }
                     }
@@ -245,7 +240,6 @@ struct TodayView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .card()
     }
 
     // ---------------------------------------------------------------- event
@@ -269,7 +263,25 @@ struct TodayView: View {
                 if let m = DashboardView.measured(e) { Text(m).font(.caption).foregroundStyle(.secondary) }
             }
         }
-        .card()
+    }
+}
+
+/// How each step of the cycle is done in game: the same explanation on
+/// Today and on Production ("Come farlo in gioco").
+enum GameHowTo {
+    static var title: String { L("Come farlo in gioco", "How to do it in game") }
+
+    static var text: String {
+        [
+            L("Il giro che fa oro: compra i materiali, crea, vendi. In gioco lo stesso elenco è nel riquadro Prossimo passo, e un tasto fa ogni passo.",
+              "The cycle that makes gold: buy the materials, craft, sell. In game the same list is in the Next step panel, and one key does each step."),
+            L("Compra: il tasto Prossimo passo all'asta; con Auctionator, scheda Shopping, lista \"Azeroth Capital · Spesa\" (quantità e prezzo massimo già impostati); senza, il nostro pannello all'asta, scheda Compra. I reagenti da mercante li compri col pannello accanto al mercante.",
+              "Buy: the Next step key at the auction house; with Auctionator, Shopping tab, list \"Azeroth Capital · Shopping\" (quantity and price ceiling set); without it, our auction panel, Buy tab. Vendor reagents come from the panel beside the merchant."),
+            L("Crea: gli acquisti arrivano per posta: raccoglili (pulsante Raccogli tutto accanto alla posta). Poi apri la professione: accanto compare \"da creare\" con questi craft, un clic per lotto.",
+              "Craft: purchases arrive by mail: collect them (Collect all, beside the mailbox). Then open the profession: \"to craft\" appears beside it with these crafts, one click per batch."),
+            L("Vendi: metti all'asta i prodotti al prezzo dell'app: con Auctionator, scheda Vendi; senza, il nostro pannello, scheda Vendi. Il tooltip dell'oggetto mostra il prezzo consigliato e il minimo sotto cui non scendere.",
+              "Sell: list the products at the app's price: with Auctionator, Selling tab; without it, our panel, Sell tab. The item's tooltip shows the suggested price and the floor not to go below."),
+        ].joined(separator: "\n\n")
     }
 }
 
@@ -287,41 +299,47 @@ struct GoalPanel: View {
     private var hasGoal: Bool { goalCopper > 0 && goalDeadline > 0 }
 
     var body: some View {
-        Panel(title: L("Il tuo obiettivo", "Your goal"), trailing: hasGoal && !editing ? AnyView(Button(L("Cambia", "Change")) { editing = true }.buttonStyle(GoldLink())) : nil) {
-            if !hasGoal || editing {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(L("Voglio arrivare a", "I want to reach"))
-                        MoneyField(title: "1000g", copper: $amount)
-                        Text(L("entro il", "by"))
-                        DatePicker("", selection: $date, in: Date()..., displayedComponents: .date).labelsHidden().fixedSize()
-                        Button(L("Imposta", "Set")) {
-                            guard let a = amount, a > 0 else { return }
-                            goalCopper = Int(a)
-                            goalDeadline = Int(Calendar.current.date(bySettingHour: 23, minute: 59, second: 0, of: date)?.timeIntervalSince1970 ?? date.timeIntervalSince1970)
+        Panel(title: L("Il tuo obiettivo", "Your goal"),
+              help: L("L'app confronta l'oro di tutti i tuoi personaggi con il ritmo che hai tenuto davvero nell'ultima settimana, e ti dice quanto serve al giorno.",
+                      "The app sets the gold of all your characters against the pace you actually kept over the last week, and tells you what it takes a day."),
+              trailing: hasGoal && !editing ? AnyView(Button(L("Cambia", "Change")) { editing = true }.buttonStyle(GoldLink())) : nil) {
+            if editing {
+                HStack {
+                    Text(L("Voglio arrivare a", "I want to reach"))
+                    MoneyField(title: "1000g", copper: $amount)
+                    Text(L("entro il", "by"))
+                    DatePicker("", selection: $date, in: Date()..., displayedComponents: .date).labelsHidden().fixedSize()
+                    Button(L("Imposta", "Set")) {
+                        guard let a = amount, a > 0 else { return }
+                        goalCopper = Int(a)
+                        goalDeadline = Int(Calendar.current.date(bySettingHour: 23, minute: 59, second: 0, of: date)?.timeIntervalSince1970 ?? date.timeIntervalSince1970)
+                        editing = false
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled((amount ?? 0) <= 0)
+                    Button(L("Annulla", "Cancel")) { editing = false }
+                    Spacer(minLength: 0)
+                    if hasGoal {
+                        Button(L("Togli l'obiettivo", "Remove the goal")) {
+                            goalCopper = 0
+                            goalDeadline = 0
                             editing = false
                         }
-                        .buttonStyle(.borderedProminent)
-                        .disabled((amount ?? 0) <= 0)
-                        if hasGoal {
-                            Button(L("Togli l'obiettivo", "Remove the goal")) {
-                                goalCopper = 0
-                                goalDeadline = 0
-                                editing = false
-                            }
-                        }
+                        .buttonStyle(DangerTextButtonStyle())
                     }
-                    Text(L(
-                        "L'app confronta l'oro di tutti i tuoi personaggi con il ritmo che hai tenuto davvero nell'ultima settimana, e ti dice quanto serve al giorno.",
-                        "The app sets the gold of all your characters against the pace you actually kept over the last week, and tells you what it takes a day."
-                    ))
-                    .font(.caption).foregroundStyle(.secondary)
+                }
+            } else if !hasGoal {
+                // No goal: one line, and the link that opens the form.
+                HStack(spacing: 8) {
+                    Text(L("Nessun obiettivo", "No goal")).font(.callout).foregroundStyle(.secondary)
+                    Button(L("Imposta", "Set")) { editing = true }.buttonStyle(GoldLink()).font(.callout)
+                    Spacer(minLength: 0)
                 }
             } else if let d = info {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(Fmt.gold(d.current)).font(.title2.weight(.semibold).monospacedDigit()).foregroundStyle(Color.gold)
-                        Text(L("di \(Fmt.gold(d.goal)) entro il \(Fmt.date(d.deadline))", "of \(Fmt.gold(d.goal)) by \(Fmt.date(d.deadline))")).foregroundStyle(.secondary)
+                        Text(coins: d.current).font(.title2.weight(.semibold).monospacedDigit()).foregroundStyle(Color.gold)
+                        Text(L("di \(Fmt.coins(d.goal)) entro il \(Fmt.date(d.deadline))", "of \(Fmt.coins(d.goal)) by \(Fmt.date(d.deadline))")).foregroundStyle(.secondary)
                     }
                     ProgressView(value: d.goal > 0 ? min(1, Double(d.current) / Double(d.goal)) : 0).tint(d.remaining == 0 ? Color.profit : Color.gold)
                     Text(summary(d)).font(.caption)
@@ -339,16 +357,16 @@ struct GoalPanel: View {
 
     private func summary(_ d: GoldGoalInfo) -> String {
         if d.remaining == 0 { return L("Obiettivo raggiunto.", "Goal reached.") }
-        var s = L("Mancano \(Fmt.gold(d.remaining)) in \(Int(d.daysLeft.rounded(.up))) giorni", "\(Fmt.gold(d.remaining)) to go in \(Int(d.daysLeft.rounded(.up))) days")
-        s += d.neededPerDay.map { L(": \(Fmt.gold($0)) al giorno.", ": \(Fmt.gold($0)) a day.") } ?? "."
+        var s = L("Mancano \(Fmt.coins(d.remaining)) in \(Int(d.daysLeft.rounded(.up))) giorni", "\(Fmt.coins(d.remaining)) to go in \(Int(d.daysLeft.rounded(.up))) days")
+        s += d.neededPerDay.map { L(": \(Fmt.coins($0)) al giorno.", ": \(Fmt.coins($0)) a day.") } ?? "."
         let days = Int(d.paceDays.rounded())
         if let pace = d.pacePerDay {
             if pace <= 0 {
                 s += " " + L("Negli ultimi \(days) giorni il tuo oro non è cresciuto.", "Your gold has not grown over the last \(days) days.")
             } else if let eta = d.eta {
                 let inTime = eta <= d.deadline
-                s += " " + L("Al ritmo degli ultimi \(days) giorni (\(Fmt.gold(pace)) al giorno) ci arrivi il \(Fmt.date(eta)): \(inTime ? "in tempo" : "dopo la scadenza").",
-                             "At the last \(days) days' pace (\(Fmt.gold(pace)) a day) you get there on \(Fmt.date(eta)): \(inTime ? "in time" : "after the deadline").")
+                s += " " + L("Al ritmo degli ultimi \(days) giorni (\(Fmt.coins(pace)) al giorno) ci arrivi il \(Fmt.date(eta)): \(inTime ? "in tempo" : "dopo la scadenza").",
+                             "At the last \(days) days' pace (\(Fmt.coins(pace)) a day) you get there on \(Fmt.date(eta)): \(inTime ? "in time" : "after the deadline").")
             }
         } else {
             s += " " + L("Il ritmo si misura dopo almeno un giorno di dati dell'addon.", "The pace is measured after at least a day of the addon's data.")

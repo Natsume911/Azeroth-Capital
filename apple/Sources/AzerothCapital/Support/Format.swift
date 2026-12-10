@@ -2,27 +2,119 @@ import AppKit
 import SwiftUI
 import CapitalCore
 
+/// One format per kind of number (UX rule R9): money as coins, never as
+/// decimal gold; decimals with the separator of the app's language
+/// ("26,3" in Italian); days as "gg" in Italian, never "g" (g is gold);
+/// one helper for percentages.
 enum Fmt {
-    /// `12g 34s 56c`
+    /// The locale of the language chosen in Settings (not the system's).
+    static var locale: Locale { Locale(identifier: Lang.current == "it" ? "it_IT" : "en_US") }
+
+    /// `12g 04s 56c`, zero-padded as the engine writes it: for plain text
+    /// that leaves the screen (CSV, clipboard). On screen use `coins`.
     static func money(_ copper: Int64) -> String { formatMoney(copper: copper) }
     static func money(_ copper: Int64?) -> String { copper.map(money) ?? "—" }
 
-    /// `1 234.56g`
+    /// `1 234.56g`: decimal gold, kept for plain-text exports only (R9:
+    /// never on screen).
     static func gold(_ copper: Int64) -> String { formatGoldCompact(copper: copper) }
 
-    static func percent(_ value: Double?, signed: Bool = true, digits: Int = 1) -> String {
-        guard let v = value, v.isFinite else { return "—" }
-        let s = String(format: "%.\(digits)f%%", v)
-        return signed && v > 0 ? "+" + s : s
+    /// An amount as `Text(coins:)` shows it, without the coin colours, for
+    /// sentences and tooltips: `12g 34s`, `34s 5c`, `1.234g`.
+    static func coins(_ copper: Int64) -> String {
+        let sign = copper < 0 ? "−" : ""
+        let v = copper.magnitude
+        let g = v / 10_000, s = (v / 100) % 100, c = v % 100
+        if g >= 1_000 { return sign + int(g) + "g" }
+        if g > 0 { return sign + "\(g)g" + (s > 0 ? " \(s)s" : "") }
+        if s > 0 { return sign + "\(s)s" + (c > 0 ? " \(c)c" : "") }
+        return sign + "\(c)c"
     }
 
+    static func coins(_ copper: Int64?) -> String {
+        guard let copper else { return "—" }
+        return coins(copper)
+    }
+
+    /// `+12g 34s` for a gain, `−3s` for a loss.
+    static func signedCoins(_ copper: Int64) -> String {
+        (copper > 0 ? "+" : "") + coins(copper)
+    }
+
+    /// `12,5 %` in Italian, `12.5%` in English; a sign before a rise when
+    /// `signed`.
+    static func percent(_ value: Double?, signed: Bool = true, digits: Int = 1) -> String {
+        guard let v = value, v.isFinite else { return "—" }
+        // The sign follows the value as shown: -0.04 at no decimals is "0 %".
+        let scale = pow(10.0, Double(max(0, digits)))
+        let shown = (v * scale).rounded() / scale
+        let body = number(abs(v), digits: digits) + (Lang.current == "it" ? "\u{00A0}%" : "%")
+        if shown < 0 { return "−" + body }
+        return signed && shown > 0 ? "+" + body : body
+    }
+
+    /// A fraction as a percentage: 0.2 → `20 %`.
     static func ratio(_ value: Double) -> String {
         percent(value * 100, signed: false, digits: 0)
     }
 
+    /// `26,3` in Italian, `26.3` in English, with the language's grouping.
     static func number(_ value: Double?, digits: Int = 1) -> String {
         guard let v = value, v.isFinite else { return "—" }
-        return String(format: "%.\(digits)f", v)
+        return v.formatted(.number.precision(.fractionLength(max(0, digits))).locale(locale))
+    }
+
+    /// A count with the language's grouping: `17.042` in Italian.
+    static func int<T: BinaryInteger>(_ value: T) -> String {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.locale = locale
+        return f.string(from: NSNumber(value: Int64(clamping: value))) ?? String(value)
+    }
+
+    /// The regions a market can be in, in the order of the pickers.
+    static let regions = ["eu", "us", "kr", "tw"]
+
+    /// A region by its key, as Settings and the welcome screen list it.
+    static func region(_ slug: String) -> String {
+        switch slug {
+        case "eu": return L("Europa (EU)", "Europe (EU)")
+        case "us": return L("Americhe (US)", "Americas (US)")
+        case "kr": return L("Corea (KR)", "Korea (KR)")
+        case "tw": return "Taiwan (TW)"
+        default: return slug.uppercased()
+        }
+    }
+
+    /// A playable race as the game names it (`Human`, `NightElf`, `Scourge`).
+    static func race(_ token: String) -> String {
+        let key = token.lowercased().filter { $0.isLetter }
+        let names: [String: (String, String)] = [
+            "human": ("Umano", "Human"), "dwarf": ("Nano", "Dwarf"), "nightelf": ("Elfo della notte", "Night Elf"),
+            "gnome": ("Gnomo", "Gnome"), "orc": ("Orco", "Orc"), "undead": ("Non morto", "Undead"), "scourge": ("Non morto", "Undead"),
+            "tauren": ("Tauren", "Tauren"), "troll": ("Troll", "Troll"),
+        ]
+        guard let n = names[key] else { return token }
+        return L(n.0, n.1)
+    }
+
+    /// A continent of the Atlas: its data names continents in English, the
+    /// one with an Italian name gets it here.
+    static func continent(_ name: String) -> String {
+        switch name {
+        case "Eastern Kingdoms": return L("Regni Orientali", "Eastern Kingdoms")
+        default: return name
+        }
+    }
+
+    /// An auction house by its key.
+    static func house(_ slug: String) -> String {
+        switch slug.lowercased() {
+        case "alliance": return L("Alleanza", "Alliance")
+        case "horde": return L("Orda", "Horde")
+        case "neutral": return "Blackwater"
+        default: return slug.capitalized
+        }
     }
 
     static func date(_ unix: Int64?) -> String {
@@ -73,13 +165,7 @@ enum Fmt {
     }
 
     static func market(_ id: MarketId) -> String {
-        let house: String
-        switch id.house {
-        case "alliance": house = L("Alleanza", "Alliance")
-        case "horde": house = L("Orda", "Horde")
-        default: house = "Blackwater"
-        }
-        return "\(id.region.uppercased()) · \(ruleset(id.ruleset)) · \(house)"
+        "\(id.region.uppercased()) · \(ruleset(id.ruleset)) · \(house(id.house))"
     }
 
     static func ruleset(_ slug: String) -> String {
@@ -209,13 +295,13 @@ enum Fmt {
         return sorted.prefix(max).map { "\(itemStat($0.key)) \(plain($0.value))" }.joined(separator: " · ")
     }
 
-    /// Points with a sign: `+14`, `+2.5`, `-3`.
+    /// Points with a sign: `+14`, `+2,5`, `-3`.
     static func points(_ v: Double) -> String {
-        v.formatted(.number.precision(.fractionLength(abs(v) >= 10 ? 0...0 : 0...1)).sign(strategy: .always(includingZero: false)))
+        v.formatted(.number.precision(.fractionLength(abs(v) >= 10 ? 0...0 : 0...1)).sign(strategy: .always(includingZero: false)).locale(locale))
     }
 
     private static func plain(_ v: Double) -> String {
-        v.formatted(.number.precision(.fractionLength(0...1)))
+        v.formatted(.number.precision(.fractionLength(0...1)).locale(locale))
     }
 
     /// What a role means, in a few words.
@@ -256,7 +342,7 @@ enum Fmt {
     }
 
     static func statValue(_ key: String, _ value: Double) -> String {
-        ["crit", "hit", "spellCrit"].contains(key) ? String(format: "%.2f%%", value) : String(format: "%.0f", value)
+        ["crit", "hit", "spellCrit"].contains(key) ? percent(value, signed: false, digits: 2) : number(value, digits: 0)
     }
 
     /// An item class from the catalogue, in the app's language.
@@ -304,7 +390,7 @@ enum Fmt {
     static func until(_ unix: Int64) -> String {
         let s = max(0, Int(TimeInterval(unix) - Date().timeIntervalSince1970))
         let d = s / 86_400, h = (s % 86_400) / 3_600, m = (s % 3_600) / 60
-        if d > 0 { return L("tra \(d) g \(h) h", "in \(d) d \(h) h") }
+        if d > 0 { return L("tra \(d) gg \(h) h", "in \(d) d \(h) h") }
         if h > 0 { return L("tra \(h) h \(m) min", "in \(h) h \(m) min") }
         return L("tra \(m) min", "in \(m) min")
     }
@@ -366,10 +452,11 @@ enum Fmt {
         }
     }
 
+    /// A duration in days: `5 h` under a day, else `2,2 gg` (`2.2 d`).
     static func days(_ d: Double?) -> String {
         guard let d, d.isFinite else { return "—" }
-        if d < 1 { return String(format: L("%.0f h", "%.0f h"), d * 24) }
-        return String(format: L("%.1f g", "%.1f d"), d)
+        if d < 1 { return number(d * 24, digits: 0) + " h" }
+        return number(d, digits: 1) + L(" gg", " d")
     }
 
     static func warning(_ code: String) -> String {

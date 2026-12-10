@@ -149,9 +149,10 @@ struct MapsView: View {
                 }
             }
             Spacer(minLength: 8)
+            // A plain button: the page's one primary is the route action.
             if !loadingMap {
                 Button(hasGameRoot ? L("Scegli di nuovo…", "Choose again…") : L("Scegli la cartella…", "Choose the folder…")) { chooseGameRoot() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
                     .controlSize(.large)
             }
         }
@@ -167,7 +168,9 @@ struct MapsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.gap) {
                 if let r = route, !r.points.isEmpty {
-                    Panel(title: L("Il tuo giro", "Your loop")) {
+                    Panel(title: L("Il tuo giro", "Your loop"),
+                          help: L("Il giro collega i nodi nel modo più breve in linea d'aria: non sa di montagne, acqua o nemici.",
+                                  "The loop joins the nodes by the shortest way as the crow flies: it knows nothing of mountains, water or enemies.")) {
                         Text(L("\(r.points.count) nodi, in quest'ordine", "\(r.points.count) nodes, in this order"))
                             .font(.title3.weight(.semibold))
                         Text(verbatim: summary(r.points)).font(.callout).foregroundStyle(.secondary)
@@ -176,7 +179,10 @@ struct MapsView: View {
                                 Button { selected = selected == i ? nil : i } label: {
                                     HStack(spacing: 10) {
                                         NodeBadge(kind: p.kind, number: i + 1, size: 22)
-                                        Text(verbatim: p.name).foregroundStyle(.primary)
+                                        Text(verbatim: p.name).foregroundStyle(.primary).lineLimit(1)
+                                        // Where each node is: the names repeat, the places do not.
+                                        Text(verbatim: String(format: "%.1f, %.1f", p.x, p.y))
+                                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                                         Spacer()
                                         if i == 0 {
                                             Text(L("partenza", "start")).font(.caption).foregroundStyle(Color.gold)
@@ -201,19 +207,19 @@ struct MapsView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
-                        Text(L("Poi in gioco scrivi /reload e /ac route. Con TomTom vedi tutti i nodi e la freccia ti porta dal primo; senza TomTom compare il segnalino della mappa, e /ac route next passa al nodo dopo. Sulla mappa del mondo il giro è già disegnato.",
-                               "Then in game type /reload and /ac route. With TomTom you see every node and the arrow takes you to the first; without TomTom the map's pin appears, and /ac route next moves to the next node. The loop is already drawn on the world map."))
-                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 4) {
+                            Text(L("Poi in gioco: /reload e /ac route.", "Then in game: /reload and /ac route.")).font(.callout).foregroundStyle(.secondary)
+                            HelpTip(L("Poi in gioco scrivi /reload e /ac route. Con TomTom vedi tutti i nodi e la freccia ti porta dal primo; senza TomTom compare il segnalino della mappa, e /ac route next passa al nodo dopo. Sulla mappa del mondo il giro è già disegnato.",
+                                      "Then in game type /reload and /ac route. With TomTom you see every node and the arrow takes you to the first; without TomTom the map's pin appears, and /ac route next moves to the next node. The loop is already drawn on the world map."))
+                        }
                         Button(L("Copia i punti per TomTom (/way)", "Copy the points for TomTom (/way)")) { copy(r.wayCommands.joined(separator: "\n")) }
                             .buttonStyle(.link)
                     }
-                    Text(L("Il giro collega i nodi nel modo più breve in linea d'aria: non sa di montagne, acqua o nemici.",
-                           "The loop joins the nodes by the shortest way as the crow flies: it knows nothing of mountains, water or enemies."))
-                        .font(.caption).foregroundStyle(.secondary)
                 } else {
                     EmptyState(icon: "leaf", title: L("Nessun nodo", "No nodes"),
-                               message: L("Raccogli erbe, minerali o pesca con l'addon attivo: ogni nodo si segna da solo, con zona e posizione. Dopo /reload compare qui, con il giro più breve tra i nodi.",
-                                          "Gather herbs, ore or fish with the addon on: every node is noted by itself, with zone and position. After /reload it shows here, with the shortest loop between the nodes."))
+                               message: L("Raccogli con l'addon attivo, poi /reload.", "Gather with the addon on, then /reload."),
+                               help: L("Raccogli erbe, minerali o pesca con l'addon attivo: ogni nodo si segna da solo, con zona e posizione. Dopo /reload compare qui, con il giro più breve tra i nodi.",
+                                       "Gather herbs, ore or fish with the addon on: every node is noted by itself, with zone and position. After /reload it shows here, with the shortest loop between the nodes."))
                 }
             }
             .padding(Theme.page - 6)

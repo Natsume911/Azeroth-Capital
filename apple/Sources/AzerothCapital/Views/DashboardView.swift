@@ -11,6 +11,8 @@ struct DashboardView: View {
     @State private var stock: [StockAdviceInfo] = []
     @State private var events: [GameEventInfo] = []
     @State private var wealthDays: UInt32 = 30
+    /// The events whose details are open.
+    @State private var openEvents: Set<String> = []
     @AppStorage("setupDismissed") private var setupDismissed = false
 
     var body: some View {
@@ -19,15 +21,16 @@ struct DashboardView: View {
                 VStack(alignment: .leading, spacing: Theme.gap) {
                     if !setupDismissed, !model.demoMode, !setupDone(d) { setupPanel(d) }
                     kpis(d)
-                    if events.contains(where: { $0.kind != "reset" }) { eventsPanel }
                     if wealth.count >= 2 { wealthPanel }
+                    if events.contains(where: { $0.kind != "reset" }) { eventsPanel }
+                    // By what can be acted on first; an empty panel is one line.
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 380), spacing: Theme.gap, alignment: .top)], alignment: .leading, spacing: Theme.gap) {
-                        alerts(d)
-                        stockPanel
-                        trendPanel
+                        if !d.alerts.isEmpty { alerts(d) }
                         cooldownPanel
                         topCrafts(d)
                         topFlips(d)
+                        trendPanel
+                        stockPanel
                         characters(d)
                     }
                     dataHealth(d)
@@ -53,7 +56,8 @@ struct DashboardView: View {
                     "Scarica i prezzi del tuo mercato con Aggiorna, poi installa l'addon e importa i tuoi personaggi da Impostazioni. Puoi anche esplorare la demo.",
                     "Download your market's prices with Refresh, then install the addon and import your characters from Settings. You can also explore the demo."
                 ),
-                action: (L("Aggiorna il mercato", "Refresh the market"), { Task { await model.refresh(force: true) } })
+                action: (L("Aggiorna il mercato", "Refresh the market"), { Task { await model.refresh(force: true) } }),
+                link: (L("Apri Impostazioni", "Open Settings"), { model.openSettings(SettingsTab.game) })
             )
         }
     }
@@ -64,50 +68,78 @@ struct DashboardView: View {
     /// items each event moves, with their prices now.
     private var eventsPanel: some View {
         Panel(title: L("Eventi", "Events")) {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
                 ForEach(events, id: \.id) { e in
                     VStack(alignment: .leading, spacing: 6) {
+                        // One line per event; what it moves behind Details.
                         HStack(alignment: .firstTextBaseline) {
                             Image(systemName: Self.eventIcon(e.kind)).foregroundStyle(Color.gold)
-                            Text(e.title).font(.callout.weight(.semibold))
+                            Text(e.title).font(.callout.weight(.semibold)).lineLimit(1)
+                            if !e.announced {
+                                Chip(text: L("non annunciato", "not announced"), color: .caution)
+                                    .help(L("Non annunciato da Blizzard. La data viene da: ", "Not announced by Blizzard. The date comes from: ") + e.source + ".")
+                            }
                             Spacer()
                             Text(Self.countdown(e.startsAt)).font(.callout.monospacedDigit()).foregroundStyle(Color.gold)
                             Text(Date(timeIntervalSince1970: TimeInterval(e.startsAt)).formatted(date: .abbreviated, time: .shortened))
                                 .font(.caption).foregroundStyle(.secondary)
+                            Disclosure(L("Dettagli", "Details"), isOpen: eventOpen(e.id), link: true)
                         }
-                        Text(e.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        if let end = e.endsAt {
-                            Text(L("Fino al ", "Until ") + Date(timeIntervalSince1970: TimeInterval(end)).formatted(date: .abbreviated, time: .omitted) + ".")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        // A date Blizzard did not announce is said to be one.
-                        if !e.announced {
-                            Text(L("Non annunciato da Blizzard. La data viene da: ", "Not announced by Blizzard. The date comes from: ") + e.source + ".")
-                                .font(.caption2).foregroundStyle(Color.caution).fixedSize(horizontal: false, vertical: true)
-                        }
-                        if let m = Self.measured(e) {
-                            Text(m).font(.caption.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-                        }
-                        // Day by day, by kind of item, and what the last one did.
-                        ForEach(e.study, id: \.self) { line in
-                            Text(line).font(.caption).fixedSize(horizontal: false, vertical: true)
-                        }
-                        let onSale = e.items.filter { $0.itemId != nil }
-                        let missing = e.items.filter { $0.itemId == nil }.map(\.name)
-                        if !onSale.isEmpty {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 10, alignment: .leading)], alignment: .leading, spacing: 4) {
-                                ForEach(Array(onSale.enumerated()), id: \.offset) { _, i in eventItem(i) }
-                            }
-                        }
-                        // Items not on sale here: one line, not a wall of empty rows.
-                        if !missing.isEmpty {
-                            Text(L("Non in vendita su questa casa d'aste: ", "Not on sale on this auction house: ") + missing.joined(separator: ", ") + ".")
-                                .font(.caption2).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
-                        }
+                        if openEvents.contains(e.id) { eventDetail(e) }
                     }
                 }
             }
         }
+    }
+
+    private func eventOpen(_ id: String) -> Binding<Bool> {
+        Binding(get: { openEvents.contains(id) }, set: { on in setEvent(id, open: on) })
+    }
+
+    private func setEvent(_ id: String, open: Bool) {
+        if open {
+            openEvents.insert(id)
+        } else {
+            openEvents.remove(id)
+        }
+    }
+
+    /// What the event is, what it moved, and the items it moves now.
+    private func eventDetail(_ e: GameEventInfo) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(e.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let end = e.endsAt {
+                Text(L("Fino al ", "Until ") + Date(timeIntervalSince1970: TimeInterval(end)).formatted(date: .abbreviated, time: .omitted) + ".")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            // A date Blizzard did not announce is said to be one.
+            if !e.announced {
+                Text(L("Non annunciato da Blizzard. La data viene da: ", "Not announced by Blizzard. The date comes from: ") + e.source + ".")
+                    .font(.caption2).foregroundStyle(Color.caution).fixedSize(horizontal: false, vertical: true)
+            }
+            if let m = Self.measured(e) {
+                Text(m).font(.caption.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+            }
+            // Day by day, by kind of item, and what the last one did.
+            ForEach(e.study, id: \.self) { line in
+                Text(line).font(.caption).fixedSize(horizontal: false, vertical: true)
+            }
+            let onSale = e.items.filter { $0.itemId != nil }
+            let missing = e.items.filter { $0.itemId == nil }.map(\.name)
+            if !onSale.isEmpty {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 10, alignment: .leading)], alignment: .leading, spacing: 4) {
+                    ForEach(Array(onSale.enumerated()), id: \.offset) { _, i in eventItem(i) }
+                }
+            }
+            // Items not on sale here: one line, not a wall of empty rows.
+            if !missing.isEmpty {
+                Text(L("Non in vendita su questa casa d'aste: ", "Not on sale on this auction house: ") + missing.joined(separator: ", ") + ".")
+                    .font(.caption2).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.well, in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func eventItem(_ i: EventItemInfo) -> some View {
@@ -166,10 +198,10 @@ struct DashboardView: View {
 
     static func countdown(_ at: Int64) -> String {
         let left = at - Int64(Date().timeIntervalSince1970)
-        if left <= -86_400 { return L("iniziato da \(-left / 86_400) g", "started \(-left / 86_400) d ago") }
+        if left <= -86_400 { return L("iniziato da \(-left / 86_400) gg", "started \(-left / 86_400) d ago") }
         if left <= 0 { return L("in corso", "under way") }
         let days = left / 86_400, hours = (left % 86_400) / 3_600, minutes = (left % 3_600) / 60
-        if days > 0 { return L("tra \(days) g \(hours) h", "in \(days) d \(hours) h") }
+        if days > 0 { return L("tra \(days) gg \(hours) h", "in \(days) d \(hours) h") }
         if hours > 0 { return L("tra \(hours) h \(minutes) min", "in \(hours) h \(minutes) min") }
         return L("tra \(minutes) min", "in \(minutes) min")
     }
@@ -203,7 +235,7 @@ struct DashboardView: View {
                 }
                 SetupStep(done: model.hasCredentials, title: L("Account Battle.net (facoltativo)", "Battle.net account (optional)"),
                           detail: L("Tutti i personaggi dell'account, con livelli e ricette.", "Every character of the account, with levels and recipes.")) {
-                    Button(L("Impostazioni", "Settings")) { model.go(to: .settings) }
+                    Button(L("Impostazioni", "Settings")) { model.openSettings(SettingsTab.battleNet) }
                 }
             }
         }
@@ -218,9 +250,9 @@ struct DashboardView: View {
     private var wealthPanel: some View {
         Panel(title: L("Oro nel tempo", "Gold over time"), trailing: AnyView(
             Picker("", selection: $wealthDays) {
-                Text(L("7g", "7d")).tag(UInt32(7))
-                Text(L("30g", "30d")).tag(UInt32(30))
-                Text(L("90g", "90d")).tag(UInt32(90))
+                Text(L("7 gg", "7 d")).tag(UInt32(7))
+                Text(L("30 gg", "30 d")).tag(UInt32(30))
+                Text(L("90 gg", "90 d")).tag(UInt32(90))
             }
             .pickerStyle(.segmented)
             .fixedSize()
@@ -228,10 +260,10 @@ struct DashboardView: View {
             let first = wealth.first?.copper ?? 0
             let last = wealth.last?.copper ?? 0
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(Fmt.gold(last)).font(.title2.weight(.semibold).monospacedDigit()).foregroundStyle(Color.gold)
-                Text((last >= first ? "+" : "") + Fmt.gold(last - first)).font(.callout.monospacedDigit()).foregroundStyle(Color.signed(last - first))
+                Text(coins: last).font(.title2.weight(.semibold).monospacedDigit()).foregroundStyle(Color.gold)
+                Text(signedCoins: last - first).font(.callout.monospacedDigit()).foregroundStyle(Color.signed(last - first))
                 if first > 0 {
-                    Text(String(format: "%+.1f%%", Double(last - first) / Double(first) * 100)).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                    Text(Fmt.percent(Double(last - first) / Double(first) * 100)).font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                 }
             }
             Chart(wealth, id: \.at) { p in
@@ -263,34 +295,37 @@ struct DashboardView: View {
 
     private func kpis(_ d: Dashboard) -> some View {
         TileGrid {
-            MetricTile(title: L("Patrimonio", "Net worth"), value: Fmt.gold(d.gold + d.goodsMarketValue),
-                       detail: L("liquidabile ", "liquidation ") + Fmt.gold(d.gold + d.goodsLiquidationValue), tint: .gold, icon: "banknote")
-            MetricTile(title: L("Oro", "Gold"), value: Fmt.gold(d.gold), detail: d.characters.count == 1 ? L("1 personaggio", "1 character") : L("\(d.characters.count) personaggi", "\(d.characters.count) characters"), icon: "dollarsign.circle")
-            MetricTile(title: L("Merci", "Goods"), value: Fmt.gold(d.goodsMarketValue), detail: L("a valore di mercato", "at market value"), icon: "shippingbox")
+            MetricTile(title: L("Patrimonio", "Net worth"), copper: d.gold + d.goodsMarketValue,
+                       detail: L("liquidabile ", "liquidation ") + Fmt.coins(d.gold + d.goodsLiquidationValue), tint: .gold, icon: "banknote")
+            MetricTile(title: L("Oro", "Gold"), copper: d.gold, detail: d.characters.count == 1 ? L("1 personaggio", "1 character") : L("\(d.characters.count) personaggi", "\(d.characters.count) characters"), icon: "dollarsign.circle")
+            MetricTile(title: L("Merci", "Goods"), copper: d.goodsMarketValue, detail: L("a valore di mercato", "at market value"), icon: "shippingbox")
             if let g = gold {
-                MetricTile(title: L("Oro oggi", "Gold today"), value: (g.change >= 0 ? "+" : "") + Fmt.gold(g.change),
-                           detail: L("vendite ", "sales ") + Fmt.gold(g.sales) + " · " + L("acquisti ", "buys ") + Fmt.gold(g.purchases),
+                MetricTile(title: L("Oro oggi", "Gold today"), copper: g.change, signed: true,
+                           detail: L("vendite ", "sales ") + Fmt.coins(g.sales) + " · " + L("acquisti ", "buys ") + Fmt.coins(g.purchases),
                            tint: Color.signed(g.change), icon: "sun.max")
             }
-            MetricTile(title: L("Flusso 7 giorni", "7-day flow"), value: Fmt.gold(d.netFlow7d),
-                       detail: L("30 giorni ", "30 days ") + Fmt.gold(d.netFlow30d), tint: Color.signed(d.netFlow7d), icon: "arrow.up.arrow.down")
-            MetricTile(title: L("Mercato", "Market"), value: "\(d.quoteCount)", detail: L("oggetti quotati · ", "items quoted · ") + Fmt.age(d.snapshotAt), icon: "building.columns")
+            MetricTile(title: L("Flusso 7 giorni", "7-day flow"), copper: d.netFlow7d, signed: true,
+                       detail: L("30 giorni ", "30 days ") + Fmt.signedCoins(d.netFlow30d), tint: Color.signed(d.netFlow7d), icon: "arrow.up.arrow.down")
+            MetricTile(title: L("Mercato", "Market"), value: Fmt.int(d.quoteCount), detail: L("oggetti quotati · ", "items quoted · ") + Fmt.age(d.snapshotAt), icon: "building.columns")
         }
     }
 
     /// What to do with the materials the characters own.
     private var stockPanel: some View {
-        Panel(title: L("Le tue scorte", "Your stock"), trailing: AnyView(Button(L("Crafting Lab", "Crafting Lab")) { model.go(to: .crafting) }.buttonStyle(GoldLink()))) {
+        Panel(title: L("Le tue scorte", "Your stock"),
+              help: L("Importa i personaggi con l'addon: qui vedrai cosa conviene craftare, vendere o tenere tra borse, banche e posta.", "Import your characters with the addon: here you will see what to craft, sell or keep across bags, banks and mail."),
+              trailing: AnyView(Button(L("Apri Produzione", "Open Production")) { model.openProduction("stock") }.buttonStyle(GoldLink()))) {
             if stock.isEmpty {
-                Text(L("Importa i personaggi con l'addon: qui vedrai cosa conviene craftare, vendere o tenere tra borse, banche e posta.", "Import your characters with the addon: here you will see what to craft, sell or keep across bags, banks and mail."))
-                    .font(.callout).foregroundStyle(.secondary)
+                EmptyLine(text: L("Nessuna scorta letta dall'addon.", "No stock read by the addon."),
+                          action: (title: L("Importa dal gioco", "Import from the game"), run: { Task { await model.importFromGame() } }))
             }
             ForEach(stock.prefix(4)) { a in
                 HStack(alignment: .top, spacing: 10) {
                     Chip(text: Fmt.stockAction(a.action), color: Fmt.stockColor(a.action)).frame(width: 70, alignment: .leading)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: "\(a.name) ×\(a.quantity)").lineLimit(1)
-                        Text(StockAdviceView.detail(a)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        Text(StockAdviceView.short(a)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            .help(StockAdviceView.detail(a))
                     }
                     Spacer()
                     Text(coins: a.value).monospacedDigit()
@@ -301,7 +336,8 @@ struct DashboardView: View {
     }
 
     private var trendPanel: some View {
-        Panel(title: L("Tendenza del mercato (24 h)", "Market trend (24 h)")) {
+        Panel(title: L("Tendenza del mercato (24 h)", "Market trend (24 h)"),
+              help: L("Solo oggetti liquidi (almeno 3 vendite al giorno e 10 unità in vendita). Mediana dell'ultimo giorno contro quella del giorno prima; stabili entro ±3%; esclusi i salti oltre +200% o −90%, dovuti a inserzioni isolate.", "Only liquid items (at least 3 sales a day and 10 units listed). The last day's median against the day before; stable within ±3%; jumps beyond +200% or −90%, caused by isolated listings, are left out.")) {
             if let t = trend, t.rising + t.falling + t.stable > 0 {
                 HStack(spacing: 18) {
                     Label("\(t.rising)", systemImage: "arrow.up.right").foregroundStyle(Color.profit)
@@ -310,7 +346,7 @@ struct DashboardView: View {
                     Spacer()
                     if let idx = t.indexChange24h {
                         VStack(alignment: .trailing, spacing: 0) {
-                            Text(String(format: "%+.1f%%", idx)).font(.title3.monospacedDigit().weight(.semibold)).foregroundStyle(Color.signed(Int64(idx * 100)))
+                            Text(Fmt.percent(idx)).font(.title3.monospacedDigit().weight(.semibold)).foregroundStyle(Color.signed(idx))
                             Text(L("indice ponderato", "weighted index")).font(.caption2).foregroundStyle(.secondary)
                         }
                     }
@@ -320,11 +356,8 @@ struct DashboardView: View {
                     movers(L("In salita", "Rising"), t.gainers)
                     movers(L("In discesa", "Falling"), t.losers)
                 }
-                Text(L("Solo oggetti liquidi (almeno 3 vendite al giorno e 10 unità in vendita). Mediana dell'ultimo giorno contro quella del giorno prima; stabili entro ±3%; esclusi i salti oltre +200% o −90%, dovuti a inserzioni isolate.", "Only liquid items (at least 3 sales a day and 10 units listed). The last day's median against the day before; stable within ±3%; jumps beyond +200% or −90%, caused by isolated listings, are left out."))
-                    .font(.caption2).foregroundStyle(.secondary)
             } else {
-                Text(L("Serve almeno un giorno di storico per la tendenza.", "The trend needs at least a day of history."))
-                    .font(.callout).foregroundStyle(.secondary)
+                EmptyLine(text: L("Serve almeno un giorno di storico per la tendenza.", "The trend needs at least a day of history."))
             }
         }
         .frame(maxWidth: .infinity)
@@ -341,7 +374,7 @@ struct DashboardView: View {
                     HStack {
                         Text(m.name).lineLimit(1)
                         Spacer()
-                        Text(String(format: "%+.0f%%", m.change24h)).monospacedDigit().foregroundStyle(m.change24h >= 0 ? Color.profit : Color.loss)
+                        Text(Fmt.percent(m.change24h, digits: 0)).monospacedDigit().foregroundStyle(m.change24h >= 0 ? Color.profit : Color.loss)
                     }
                     .font(.caption)
                 }
@@ -352,10 +385,15 @@ struct DashboardView: View {
     }
 
     private var cooldownPanel: some View {
-        Panel(title: L("Cooldown delle professioni", "Profession cooldowns")) {
+        Panel(title: L("Cooldown delle professioni", "Profession cooldowns"),
+              help: cooldowns.isEmpty ? L("Nessuna ricetta con cooldown conosciuta. Apri le professioni in gioco con l'addon, o collega l'account Battle.net.", "No known recipe with a cooldown. Open your professions in game with the addon, or link your Battle.net account.") : nil) {
             if cooldowns.isEmpty {
-                Text(L("Nessuna ricetta con cooldown conosciuta. Apri le professioni in gioco con l'addon, o collega l'account Battle.net.", "No known recipe with a cooldown. Open your professions in game with the addon, or link your Battle.net account."))
-                    .font(.callout).foregroundStyle(.secondary)
+                if model.hasCredentials {
+                    EmptyLine(text: L("Nessuna ricetta con cooldown conosciuta.", "No known recipe with a cooldown."))
+                } else {
+                    EmptyLine(text: L("Nessuna ricetta con cooldown conosciuta.", "No known recipe with a cooldown."),
+                              action: (title: L("Collega Battle.net", "Link Battle.net"), run: { model.openSettings(SettingsTab.battleNet) }))
+                }
             }
             ForEach(Array(cooldowns.prefix(6).enumerated()), id: \.offset) { _, c in
                 // Never seen in the profession window: Battle.net knows the
@@ -388,21 +426,22 @@ struct DashboardView: View {
     }
 
     private func topCrafts(_ d: Dashboard) -> some View {
-        Panel(title: L("Migliori craft", "Best crafts"), trailing: AnyView(Button(L("Crafting Lab", "Crafting Lab")) { model.go(to: .crafting) }.buttonStyle(GoldLink()))) {
+        Panel(title: L("Migliori craft", "Best crafts"),
+              help: d.topCrafts.isEmpty ? L("Nessun craft redditizio con le ricette note. Importa i personaggi e apri le professioni in gioco.", "No profitable craft with known recipes. Import your characters and open your professions in game.") : nil,
+              trailing: AnyView(Button(L("Apri Produzione", "Open Production")) { model.openProduction("lab") }.buttonStyle(GoldLink()))) {
             if d.topCrafts.isEmpty {
-                Text(L("Nessun craft redditizio con le ricette note. Importa i personaggi e apri le professioni in gioco.", "No profitable craft with known recipes. Import your characters and open your professions in game."))
-                    .font(.callout).foregroundStyle(.secondary)
+                EmptyLine(text: L("Nessun craft redditizio con le ricette note.", "No profitable craft with known recipes."))
             }
             ForEach(d.topCrafts) { c in
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(c.name).lineLimit(1)
-                        Text(c.profession.capitalized).font(.caption).foregroundStyle(.secondary)
+                        Text(Fmt.profession(c.profession)).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 2) {
                         MoneyText(copper: c.profit, signed: true)
-                        Text(L("al giorno ", "per day ") + Fmt.money(c.dailyPotential)).font(.caption).foregroundStyle(.secondary)
+                        Text(L("al giorno ", "per day ") + Fmt.coins(c.dailyPotential)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Divider()
@@ -412,10 +451,9 @@ struct DashboardView: View {
     }
 
     private func topFlips(_ d: Dashboard) -> some View {
-        Panel(title: L("Occasioni d'acquisto", "Buying opportunities"), trailing: AnyView(Button(L("Trading Desk", "Trading Desk")) { model.go(to: .trading) }.buttonStyle(GoldLink()))) {
+        Panel(title: L("Occasioni d'acquisto", "Buying opportunities"), trailing: AnyView(Button(L("Apri Occasioni", "Open Bargains")) { model.go(to: .trading) }.buttonStyle(GoldLink()))) {
             if d.topFlips.isEmpty {
-                Text(L("Nessuna occasione sopra le soglie impostate.", "No opportunity above your thresholds."))
-                    .font(.callout).foregroundStyle(.secondary)
+                EmptyLine(text: L("Nessuna occasione sopra le soglie impostate.", "No opportunity above your thresholds."))
             }
             ForEach(d.topFlips) { f in
                 HStack {
@@ -434,9 +472,6 @@ struct DashboardView: View {
 
     private func alerts(_ d: Dashboard) -> some View {
         Panel(title: L("Avvisi", "Alerts")) {
-            if d.alerts.isEmpty {
-                Text(L("Tutto tranquillo.", "All quiet.")).font(.callout).foregroundStyle(.secondary)
-            }
             ForEach(d.alerts) { a in
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: a.kind == "undercut" ? "arrow.down.right.circle.fill" : (a.kind == "cooldown_ready" ? "hourglass.bottomhalf.filled" : (a.severity >= 3 ? "exclamationmark.triangle.fill" : (a.severity == 2 ? "bell.badge.fill" : "info.circle"))))
@@ -459,15 +494,16 @@ struct DashboardView: View {
     }
 
     private func characters(_ d: Dashboard) -> some View {
-        Panel(title: L("Personaggi", "Characters")) {
+        Panel(title: L("Personaggi", "Characters"),
+              help: d.characters.isEmpty ? L("Nessun personaggio. Collega l'account Battle.net da Impostazioni, oppure installa l'addon, entra in gioco, fai /reload e importa.", "No characters. Link your Battle.net account in Settings, or install the addon, log in, /reload and import.") : nil) {
             if d.characters.isEmpty {
-                Text(L("Nessun personaggio. Collega l'account Battle.net da Impostazioni, oppure installa l'addon, entra in gioco, fai /reload e importa.", "No characters. Link your Battle.net account in Settings, or install the addon, log in, /reload and import."))
-                    .font(.callout).foregroundStyle(.secondary)
+                EmptyLine(text: L("Nessun personaggio.", "No characters."),
+                          action: (title: L("Impostazioni", "Settings"), run: { model.openSettings(SettingsTab.game) }))
             }
             ForEach(d.characters) { c in
                 Button { model.openCrafting(characterId: c.id, faction: c.faction) } label: { characterRow(c) }
                     .buttonStyle(.plain)
-                    .help(L("Apri il Crafting Lab di \(c.name)", "Open \(c.name)'s Crafting Lab"))
+                    .help(L("Apri Produzione per \(c.name)", "Open Production for \(c.name)"))
             }
         }
         .frame(maxWidth: .infinity)
@@ -480,7 +516,7 @@ struct DashboardView: View {
                     Text(c.name).font(.callout.weight(.medium))
                     if c.linked { Chip(text: "Battle.net", color: .blue) }
                 }
-                Text(verbatim: "\(L("Livello", "Level")) \(c.level) · \(c.faction.capitalized) · \(c.professions.joined(separator: ", "))")
+                Text(verbatim: "\(L("Livello", "Level")) \(c.level) · \(Fmt.house(c.faction)) · \(c.professions.joined(separator: ", "))")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
@@ -488,7 +524,7 @@ struct DashboardView: View {
                 if c.profileOnly {
                     Text(L("oro con l'addon", "gold via addon")).font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Text(Fmt.gold(c.money)).monospacedDigit()
+                    Text(coins: c.money).monospacedDigit()
                 }
                 Text(Fmt.age(c.updatedAt)).font(.caption2).foregroundStyle(.secondary)
             }
@@ -499,8 +535,8 @@ struct DashboardView: View {
 
     private func dataHealth(_ d: Dashboard) -> some View {
         HStack(spacing: 16) {
-            Label("\(d.recipeCount) " + L("ricette nel catalogo", "recipes in catalogue"), systemImage: "book")
-            Label(String(format: L("%.0f giorni di storico", "%.0f days of history"), d.historyDays), systemImage: "clock.arrow.circlepath")
+            Label(Fmt.int(d.recipeCount) + " " + L("ricette nel catalogo", "recipes in catalogue"), systemImage: "book")
+            Label(Fmt.number(d.historyDays, digits: 0) + L(" giorni di storico", " days of history"), systemImage: "clock.arrow.circlepath")
             Label(Fmt.source(d.source), systemImage: "antenna.radiowaves.left.and.right")
         }
         .font(.caption)

@@ -19,6 +19,10 @@ struct AtlasView: View {
     @State private var full: [UInt32: NSImage] = [:]
     @State private var hasGameRoot = GameRoot.resolve() != nil
     @State private var drawing = false
+    /// The zones shown: a name to find, and a continent (`all`, a
+    /// continent's map id, or `others` for battlegrounds and the rest).
+    @State private var search = ""
+    @State private var region = "all"
 
     var body: some View {
         Group {
@@ -41,12 +45,27 @@ struct AtlasView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.gap + 6) {
                 if let a = atlas {
-                    if let world = a.world { hero(world) }
-                    if !hasGameRoot || a.noted == 0 { setup(noted: a.noted) }
-                    instances(a.instances)
-                    ForEach(a.continents, id: \.map.mapId) { c in continent(c) }
-                    if !a.others.isEmpty {
-                        section(title: L("Campi di battaglia e altro", "Battlegrounds and more"), story: nil, zones: a.others)
+                    header(a)
+                    if !hasGameRoot || a.noted == 0 || a.instances.isEmpty { infoBar(a) }
+                    if !search.isEmpty && nothingFound(a) {
+                        EmptyLine(text: L("Nessuna zona con questo nome.", "No zone by that name."),
+                                  action: (title: L("Mostra tutto", "Show all"), run: { showAll() }))
+                    }
+                    let continents = a.continents.filter { region == "all" || region == String($0.map.mapId) }
+                    ForEach(continents, id: \.map.mapId) { c in
+                        let zones = matching(c.zones)
+                        if !zones.isEmpty { continent(c, zones: zones) }
+                    }
+                    if region == "all" || region == "others" {
+                        let others = matching(a.others)
+                        if !others.isEmpty {
+                            section(title: L("Campi di battaglia e altro", "Battlegrounds and more"), story: nil, zones: others)
+                        }
+                    }
+                    // Dungeons and raids after the continents.
+                    if region == "all" {
+                        let list = a.instances.filter { matches($0.name, $0.zoneName) }
+                        if (a.instances.isEmpty ? search.isEmpty : !list.isEmpty) { instances(list) }
                     }
                 } else {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 200)
@@ -56,58 +75,69 @@ struct AtlasView: View {
         }
     }
 
-    /// The painted map of Azeroth, with its name and story over it.
-    private func hero(_ world: AtlasMapDto) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            if let image = full[world.mapId] ?? thumbs[world.mapId] {
-                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
-                    .frame(maxWidth: .infinity).frame(height: 300).clipped()
-            } else {
-                // No picture until the game's own painting is drawn: never
-                // one that is not the game's.
-                LinearGradient(colors: [Color.well, Color.surface], startPoint: .top, endPoint: .bottom)
-                    .frame(maxWidth: .infinity).frame(height: 170)
+    /// The title line, with the world's story behind "?", and the ways to
+    /// find a zone: a name and a continent.
+    private func header(_ a: AtlasViewDto) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            Text(verbatim: a.world?.name ?? L("Atlante", "Atlas")).font(Theme.brand(26)).foregroundStyle(Color.goldBright)
+            if let story = a.world?.story { HelpTip(story) }
+            Spacer(minLength: 12)
+            TextField(L("Cerca una zona", "Find a zone"), text: $search)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 200)
+            Picker("", selection: $region) {
+                Text(L("Tutto", "All")).tag("all")
+                ForEach(a.continents, id: \.map.mapId) { c in Text(Fmt.continent(c.map.name)).tag(String(c.map.mapId)) }
+                if !a.others.isEmpty { Text(L("Campi di battaglia", "Battlegrounds")).tag("others") }
             }
-            LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .center, endPoint: .bottom)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(verbatim: world.name).font(Theme.brand(34)).foregroundStyle(Color.goldBright)
-                if let story = world.story {
-                    Text(verbatim: story).font(.callout).foregroundStyle(.white.opacity(0.9)).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 760, alignment: .leading)
-                }
-            }
-            .padding(20)
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
         }
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Color.gold.opacity(0.35), lineWidth: 1))
+    }
+
+    private func showAll() {
+        search = ""
+        region = "all"
+    }
+
+    /// A name (in English or as shown) that holds the search, or a second
+    /// name (an instance's zone) that does.
+    private func matches(_ name: String, _ more: String? = nil) -> Bool {
+        let q = search.trimmingCharacters(in: .whitespaces)
+        if q.isEmpty { return true }
+        if name.localizedCaseInsensitiveContains(q) || Fmt.continent(name).localizedCaseInsensitiveContains(q) { return true }
+        if let more, more.localizedCaseInsensitiveContains(q) { return true }
+        return false
+    }
+
+    private func matching(_ zones: [AtlasMapDto]) -> [AtlasMapDto] {
+        zones.filter { matches($0.name) }
+    }
+
+    private func nothingFound(_ a: AtlasViewDto) -> Bool {
+        let continents = a.continents.filter { region == "all" || region == String($0.map.mapId) }
+        let zones = continents.flatMap { $0.zones } + (region == "all" || region == "others" ? a.others : [])
+        let instances = region == "all" ? a.instances.filter { matches($0.name, $0.zoneName) } : []
+        return matching(zones).isEmpty && instances.isEmpty
     }
 
     /// Blizzard's own dungeons and raids: their pictures and descriptions,
-    /// from the game's Adventure Guide.
-    @ViewBuilder
+    /// from the game's Adventure Guide; with none yet, the line that says
+    /// how to get them.
     private func instances(_ list: [AtlasInstanceDto]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(L("Dungeon e incursioni", "Dungeons and raids")).font(Theme.brand(24)).foregroundStyle(Color.gold)
             if list.isEmpty {
-                HStack(spacing: 14) {
-                    Image(systemName: "book.closed.fill").font(.system(size: 24)).foregroundStyle(Color.gold)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(L("Le tavole ufficiali della Guida dell'avventuriero", "The Adventure Guide's official pictures")).font(.headline)
-                        Text(L("Immagini e descrizioni di ogni dungeon e incursione arrivano dall'API ufficiale di Blizzard, in italiano: servono le tue chiavi Battle.net (Impostazioni).",
-                               "Every dungeon's and raid's picture and description come from Blizzard's official API: it takes your Battle.net keys (Settings)."))
-                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 8)
-                    Button(L("Scarica ora", "Download now")) {
-                        Task {
-                            if await model.refreshJournal() == false {
-                                model.errorMessage = L("Aggiungi le chiavi Battle.net nelle Impostazioni, poi riprova.", "Add the Battle.net keys in Settings, then try again.")
-                            }
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
+                HStack(spacing: 8) {
+                    Image(systemName: "book.closed.fill").foregroundStyle(Color.gold)
+                    Text(L("Immagini e descrizioni di ogni dungeon e incursione arrivano dall'API ufficiale di Blizzard, in italiano: servono le tue chiavi Battle.net.",
+                           "Every dungeon's and raid's picture and description come from Blizzard's official API: it takes your Battle.net keys."))
+                        .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    Button(L("Impostazioni", "Settings")) { model.openSettings(SettingsTab.battleNet) }.buttonStyle(GoldLink())
+                    Button(L("Scarica ora", "Download now")) { downloadJournal() }.buttonStyle(GoldLink())
+                    Spacer(minLength: 0)
                 }
-                .padding(16)
-                .card()
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: Theme.gap, alignment: .top)], alignment: .leading, spacing: Theme.gap) {
                     ForEach(list, id: \.id) { i in
@@ -122,33 +152,54 @@ struct AtlasView: View {
         }
     }
 
-    /// What it takes to see the game's own maps and facts.
-    private func setup(noted: UInt32) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: "map.fill").font(.system(size: 26)).foregroundStyle(Color.gold)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L("Le mappe dipinte del gioco, zona per zona", "The game's painted maps, zone by zone")).font(.headline)
-                Text(!hasGameRoot
-                     ? L("Scegli una volta la cartella World of Warcraft: l'app ne legge le mappe sul tuo Mac, senza cambiare nulla.",
-                         "Choose the World of Warcraft folder once: the app reads its maps on your Mac and changes nothing.")
-                     : L("Entra in gioco una volta con l'addon aggiornato: annota da solo mappe, livelli, punti di volo e dungeon di ogni zona. Poi sincronizza.",
-                         "Log in once with the updated addon: it notes every zone's map, levels, flight points and dungeons by itself. Then sync."))
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    /// The Adventure Guide now; without keys, says where they go.
+    private func downloadJournal() {
+        Task {
+            if await model.refreshJournal() == false {
+                model.errorMessage = L("Aggiungi le chiavi Battle.net nelle Impostazioni, poi riprova.", "Add the Battle.net keys in Settings, then try again.")
+            }
+        }
+    }
+
+    /// One bar for what the Atlas still needs (the game folder or a first
+    /// login for the painted maps, the Battle.net keys for the dungeons'
+    /// pictures): a plain button for each step not done.
+    private func infoBar(_ a: AtlasViewDto) -> some View {
+        let maps: String? = !hasGameRoot
+            ? L("Scegli una volta la cartella World of Warcraft: l'app ne legge le mappe sul tuo Mac, senza cambiare nulla.",
+                "Choose the World of Warcraft folder once: the app reads its maps on your Mac and changes nothing.")
+            : (a.noted == 0
+                ? L("Entra in gioco una volta con l'addon aggiornato: annota da solo mappe, livelli, punti di volo e dungeon di ogni zona. Poi sincronizza.",
+                    "Log in once with the updated addon: it notes every zone's map, levels, flight points and dungeons by itself. Then sync.")
+                : nil)
+        let title = maps != nil
+            ? L("Le mappe dipinte del gioco, zona per zona", "The game's painted maps, zone by zone")
+            : L("Le tavole ufficiali della Guida dell'avventuriero", "The Adventure Guide's official pictures")
+        let text = maps ?? L("Immagini e descrizioni di dungeon e incursioni, dall'API ufficiale di Blizzard.", "Pictures and descriptions of dungeons and raids, from Blizzard's official API.")
+        return HStack(spacing: 14) {
+            Image(systemName: "map.fill").font(.system(size: 22)).foregroundStyle(Color.gold)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline)
+                Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             if !hasGameRoot {
                 Button(L("Scegli la cartella…", "Choose the folder…")) { chooseGameRoot() }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .buttonStyle(.bordered)
+            }
+            if a.instances.isEmpty {
+                Button(L("Scarica le tavole", "Download the pictures")) { downloadJournal() }
+                    .buttonStyle(.bordered)
             }
         }
-        .padding(16)
+        .padding(14)
         .frame(maxWidth: .infinity)
         .background(Color.surface, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Color.gold.opacity(0.5), lineWidth: 1))
     }
 
-    private func continent(_ c: AtlasContinentDto) -> some View {
-        section(title: c.map.name, story: c.map.story, zones: c.zones, banner: thumbs[c.map.mapId])
+    private func continent(_ c: AtlasContinentDto, zones: [AtlasMapDto]) -> some View {
+        section(title: Fmt.continent(c.map.name), story: c.map.story, zones: zones, banner: thumbs[c.map.mapId])
     }
 
     private func section(title: String, story: String?, zones: [AtlasMapDto], banner: NSImage? = nil) -> some View {
@@ -158,9 +209,10 @@ struct AtlasView: View {
                     Image(nsImage: banner).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
                         .frame(width: 180, height: 120).clipShape(RoundedRectangle(cornerRadius: 8))
                 }
-                VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(verbatim: title).font(Theme.brand(24)).foregroundStyle(Color.gold)
-                    if let story { Text(verbatim: story).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                    // The story behind "?": the zones come first.
+                    if let story { HelpTip(story) }
                 }
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: Theme.gap, alignment: .top)], alignment: .leading, spacing: Theme.gap) {
@@ -181,7 +233,6 @@ struct AtlasView: View {
         drawing = true
         defer { drawing = false }
         var ids: [UInt32] = []
-        if let w = a.world, w.hasArt { ids.append(w.mapId) }
         for c in a.continents {
             if c.map.hasArt { ids.append(c.map.mapId) }
             ids += c.zones.filter(\.hasArt).map(\.mapId)
@@ -190,7 +241,6 @@ struct AtlasView: View {
         for id in ids where thumbs[id] == nil {
             let found = await model.gameMap(mapId: id)
             guard let url = found.image, let image = NSImage(contentsOf: url) else { continue }
-            if id == a.world?.mapId { full[id] = image }
             thumbs[id] = image.scaled(toWidth: 480)
         }
     }
@@ -317,7 +367,7 @@ private struct ZoneDetail: View {
     private func header(_ z: AtlasZoneDto) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(verbatim: z.map.name).font(Theme.brand(30)).foregroundStyle(Color.goldBright)
-            if let parent = z.parentName { Text(verbatim: parent).font(.title3).foregroundStyle(.secondary) }
+            if let parent = z.parentName { Text(verbatim: Fmt.continent(parent)).font(.title3).foregroundStyle(.secondary) }
             Spacer()
             if let lo = z.map.levelMin, let hi = z.map.levelMax {
                 Text(L("Livelli \(lo)–\(hi)", "Levels \(lo)–\(hi)"))

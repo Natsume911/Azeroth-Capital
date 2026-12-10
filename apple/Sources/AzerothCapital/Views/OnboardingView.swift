@@ -28,11 +28,12 @@ struct OnboardingView: View {
                     Text("English").tag("en")
                 }
                 .onChange(of: language) { v in Lang.current = v }
+                // The same lists as Settings.
                 Picker(L("Regione", "Region"), selection: $region) {
-                    Text("EU").tag("eu"); Text("US").tag("us"); Text("KR").tag("kr"); Text("TW").tag("tw")
+                    ForEach(Fmt.regions, id: \.self) { r in Text(Fmt.region(r)).tag(r) }
                 }
                 Picker("Ruleset", selection: $ruleset) {
-                    Text("Normal").tag("normal"); Text("PvP").tag("pvp"); Text("RP").tag("rp"); Text("RP-PvP").tag("rp-pvp")
+                    ForEach(["normal", "pvp", "rp", "rp-pvp"], id: \.self) { r in Text(Fmt.ruleset(r)).tag(r) }
                 }
                 Picker(L("Fazione", "Faction"), selection: $house) {
                     Text(L("Alleanza", "Alliance")).tag("alliance"); Text(L("Orda", "Horde")).tag("horde")
@@ -47,6 +48,7 @@ struct OnboardingView: View {
                     "• Prices arrive hourly from Umbral Market (no key) or from the Blizzard API with your own credentials.\n• The addon records gold, bags, bank, recipes and sales; the app reads them after /reload.\n• Everything stays on your Mac. No telemetry, no in-game automation."
                 ))
                 .font(.callout)
+                // Consent is a checkbox, not an on/off switch.
                 Toggle(isOn: $accepted) {
                     Text(L(
                         "Ho capito: mostrerò l'attribuzione delle fonti dati, i dati Blizzard sono conservati al massimo 30 giorni e l'app non è affiliata a Blizzard.",
@@ -54,6 +56,7 @@ struct OnboardingView: View {
                     ))
                     .font(.caption)
                 }
+                .toggleStyle(.checkbox)
             }
             HStack {
                 Button(L("Esplora la demo", "Explore the demo")) {
@@ -107,14 +110,14 @@ struct MenuBarView: View {
             Text(Fmt.market(model.market)).font(.caption.monospaced()).foregroundStyle(.secondary)
             if let d = model.dashboard {
                 HStack {
-                    MetricTile(title: L("Patrimonio", "Net worth"), value: Fmt.gold(d.gold + d.goodsMarketValue), tint: .gold)
-                    MetricTile(title: L("Flusso 7g", "7d flow"), value: Fmt.gold(d.netFlow7d), tint: Color.signed(d.netFlow7d))
+                    MetricTile(title: L("Patrimonio", "Net worth"), copper: d.gold + d.goodsMarketValue, tint: .gold)
+                    MetricTile(title: L("Flusso 7 gg", "7-day flow"), copper: d.netFlow7d, signed: true, tint: Color.signed(d.netFlow7d))
                 }
                 if let c = d.topCrafts.first {
-                    Label("\(c.name): \(Fmt.money(c.profit))", systemImage: "flask").font(.caption).lineLimit(1)
+                    Label("\(c.name): \(Fmt.signedCoins(c.profit))", systemImage: "flask").font(.caption).lineLimit(1)
                 }
                 if let f = d.topFlips.first {
-                    Label("\(f.name): +\(Fmt.money(f.totalProfit))", systemImage: "tag").font(.caption).lineLimit(1)
+                    Label("\(f.name): \(Fmt.signedCoins(f.totalProfit))", systemImage: "tag").font(.caption).lineLimit(1)
                 }
                 ForEach(d.alerts.prefix(3)) { a in
                     Label(a.title, systemImage: "bell").font(.caption).lineLimit(1)

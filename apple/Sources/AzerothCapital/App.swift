@@ -133,7 +133,9 @@ struct RootView: View {
                     .help(L("Mercato fittizio: nessun dato reale.", "Fictional market: no real data."))
             }
             MarketPicker()
-            if let d = model.dashboard, let at = d.snapshotAt {
+            // In the demo the chip above and the status bar already say where
+            // prices come from.
+            if !model.demoMode, let d = model.dashboard, let at = d.snapshotAt {
                 VStack(alignment: .trailing, spacing: 0) {
                     Text(Fmt.source(d.source)).font(.caption2.weight(.medium))
                     Text(Fmt.age(at)).font(.caption2).foregroundStyle(.secondary)
@@ -184,12 +186,7 @@ struct MarketPicker: View {
     }
 
     private func switchHouse(_ house: String) {
-        guard var s = model.settings, s.house != house else { return }
-        s.house = house
-        Task {
-            await model.save(s)
-            await model.refresh(force: false)
-        }
+        model.updateSettings(refresh: true) { $0.house = house }
     }
 }
 
@@ -323,7 +320,7 @@ struct SidebarFooter: View {
         VStack(alignment: .leading, spacing: 3) {
             if let d = model.dashboard {
                 Text(L("Patrimonio", "Net worth")).font(.system(size: 10, weight: .semibold)).tracking(1).textCase(.uppercase).foregroundStyle(.secondary)
-                Text(Fmt.gold(d.gold + d.goodsMarketValue)).font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(Color.gold)
+                Text(coins: d.gold + d.goodsMarketValue).font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(Color.gold)
             }
             Text("v\(engineVersion())").font(.caption2).foregroundStyle(.tertiary)
         }

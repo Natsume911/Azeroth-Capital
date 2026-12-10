@@ -12,12 +12,19 @@ struct CharacterView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
+            // Configuration in the control row (character, role, budget); the
+            // sheet itself below.
+            HStack(spacing: 12) {
                 CharacterPicker(selection: $model.sheetCharacter, noneLabel: L("Ultimo giocato", "Last played"))
+                if let s = sheet {
+                    rolePicker(s)
+                    HelpTip(roleHelp(s))
+                }
                 Spacer()
-                TextField(L("Budget (vuoto = oro del personaggio)", "Budget (empty = the character's gold)"), text: $budgetText)
+                Text(L("Budget", "Budget"))
+                TextField(L("vuoto = oro del personaggio", "empty = the character's gold"), text: $budgetText)
                     .textFieldStyle(.roundedBorder)
-                    .frame(width: 260)
+                    .frame(width: 200)
                     .onSubmit { Task { await load() } }
             }
             .padding(10)
@@ -45,49 +52,80 @@ struct CharacterView: View {
     @ViewBuilder
     private func content(_ s: CharacterSheetInfo) -> some View {
         let best = s.picks.first
+        let read = s.gearSeenAt != nil
         VStack(alignment: .leading, spacing: Theme.gap) {
             TileGrid {
                 MetricTile(title: s.name, value: "\(L("Livello", "Level")) \(s.level)",
-                           detail: [s.race, s.class.map(Fmt.className), s.spec].compactMap { $0 }.joined(separator: " · "), icon: "person.fill")
-                MetricTile(title: L("Livello oggetti", "Item level"), value: s.averageItemLevel.map { String(format: "%.1f", $0) } ?? "—",
-                           detail: L("media dei pezzi indossati", "average of the worn pieces"), icon: "shield.lefthalf.filled")
-                MetricTile(title: L("Incantamenti mancanti", "Missing enchants"), value: "\(s.missingEnchants)",
-                           detail: L("slot incantabili senza incantamento", "enchantable slots without one"), tint: s.missingEnchants > 0 ? Color.caution : Color.primary, icon: "sparkles")
-                if let best, let g = best.scoreGain {
-                    MetricTile(title: L("Miglior acquisto", "Best buy"), value: "\(Fmt.points(g)) " + L("punti", "points"),
-                               detail: best.name + " · " + Fmt.money(best.price), tint: Color.profit, icon: "star.fill")
-                } else {
-                    MetricTile(title: L("Pezzi migliori in vendita", "Better pieces on sale"), value: "\(s.upgrades.filter { $0.withinBudget }.count)",
-                               detail: L("entro ", "within ") + Fmt.gold(s.budget), tint: s.upgrades.contains { $0.withinBudget } ? Color.profit : Color.primary, icon: "arrow.up.circle")
+                           detail: [s.race.map(Fmt.race), s.class.map(Fmt.className), s.spec].compactMap { $0 }.joined(separator: " · "), icon: "person.fill")
+                // The figures of the gear only once the addon has read it.
+                if read {
+                    MetricTile(title: L("Livello oggetti", "Item level"), value: Fmt.number(s.averageItemLevel),
+                               detail: L("media dei pezzi indossati", "average of the worn pieces"), icon: "shield.lefthalf.filled")
+                    MetricTile(title: L("Incantamenti mancanti", "Missing enchants"), value: "\(s.missingEnchants)",
+                               detail: L("slot incantabili senza incantamento", "enchantable slots without one"), tint: s.missingEnchants > 0 ? Color.caution : Color.primary, icon: "sparkles")
+                    if let best, let g = best.scoreGain {
+                        MetricTile(title: L("Miglior acquisto", "Best buy"), value: "\(Fmt.points(g)) " + L("punti", "points"),
+                                   detail: best.name + " · " + Fmt.coins(best.price), tint: Color.profit, icon: "star.fill")
+                    } else {
+                        MetricTile(title: L("Pezzi migliori in vendita", "Better pieces on sale"), value: "\(s.upgrades.filter { $0.withinBudget }.count)",
+                                   detail: L("entro ", "within ") + Fmt.coins(s.budget), tint: s.upgrades.contains { $0.withinBudget } ? Color.profit : Color.primary, icon: "arrow.up.circle")
+                    }
                 }
             }
-            roleBar(s)
-            if s.gearSeenAt == nil {
-                Label(L("Equipaggiamento mai visto dall'addon: entra con questo personaggio e fai /reload.", "Gear never seen by the addon: log in with this character and /reload."), systemImage: "info.circle")
-                    .font(.callout).foregroundStyle(.secondary)
+            if !read {
+                // One empty state for the whole sheet, with the action that fills it.
+                HStack(spacing: 12) {
+                    Image(systemName: "info.circle").font(.title3).foregroundStyle(Color.gold)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L("Questo personaggio non è ancora stato letto", "This character has not been read yet")).font(.callout.weight(.medium))
+                        Text(L("Entra in gioco con questo personaggio e fai /reload.", "Log in with this character and /reload.")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(L("Importa dal gioco", "Import from the game")) { Task { await model.importFromGame() } }
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .card()
             } else if !s.wornStatsKnown {
-                Label(L("Mancano le statistiche dei pezzi: le legge l'addon aggiornato. Entra in gioco e fai /reload (chiudi e riapri il gioco se l'avviso in alto lo chiede). Intanto il confronto è per livello oggetto.",
-                        "The pieces' stats are missing: the updated addon reads them. Log in and /reload (restart the game if the banner above asks). Meanwhile pieces are compared by item level."),
+                Label(L("Mancano le statistiche dei pezzi: intanto il confronto è per livello oggetto.", "The pieces' stats are missing: meanwhile pieces are compared by item level."),
                       systemImage: "info.circle")
-                    .font(.callout).foregroundStyle(Color.caution)
+                    .font(.callout).foregroundStyle(Color.caution).lineLimit(1)
+                    .help(L("Mancano le statistiche dei pezzi: le legge l'addon aggiornato. Entra in gioco e fai /reload (chiudi e riapri il gioco se l'avviso in alto lo chiede). Intanto il confronto è per livello oggetto.",
+                            "The pieces' stats are missing: the updated addon reads them. Log in and /reload (restart the game if the banner above asks). Meanwhile pieces are compared by item level."))
             }
             if model.characterSlot == nil, !s.picks.isEmpty { picksPanel(s) }
             if model.characterSlot == nil, !s.marketBest.isEmpty { marketBestPanel(s) }
             HStack(alignment: .top, spacing: Theme.gap) {
-                gearPanel(s).frame(maxWidth: .infinity)
+                if !s.slots.isEmpty { gearPanel(s).frame(maxWidth: .infinity) }
                 upgradesPanel(s).frame(maxWidth: .infinity)
             }
-            HStack(alignment: .top, spacing: Theme.gap) {
-                talentsPanel(s).frame(maxWidth: .infinity)
-                statsPanel(s).frame(maxWidth: .infinity)
+            if !s.talents.isEmpty || !s.stats.isEmpty {
+                HStack(alignment: .top, spacing: Theme.gap) {
+                    if !s.talents.isEmpty { talentsPanel(s).frame(maxWidth: .infinity) }
+                    if !s.stats.isEmpty { statsPanel(s).frame(maxWidth: .infinity) }
+                }
             }
         }
     }
 
     // ------------------------------------------------------------- role
 
-    /// Which role the points are for, why, and the choice to change it.
-    private func roleBar(_ s: CharacterSheetInfo) -> some View {
+    /// Which role the points are for: automatic (with the role it found)
+    /// or one chosen here.
+    private func rolePicker(_ s: CharacterSheetInfo) -> some View {
+        Picker(L("Ruolo", "Role"), selection: Binding(
+            get: { s.roleSource == "chosen" ? (s.role ?? "") : "" },
+            set: { value in Task { await setRole(s.characterId, value.isEmpty ? nil : value) } }
+        )) {
+            Text(L("Automatico", "Automatic") + (s.roleSource != "chosen" ? s.role.map { " (\(Fmt.role($0)))" } ?? "" : "")).tag("")
+            ForEach(["strength", "agility", "ranged", "tank", "caster", "healer"], id: \.self) { r in Text(Fmt.role(r)).tag(r) }
+        }
+        .frame(width: 260)
+    }
+
+    /// How pieces are rated: where the role comes from, the weights, what
+    /// the points mean.
+    private func roleHelp(_ s: CharacterSheetInfo) -> String {
         let source: String = {
             switch s.roleSource {
             case "chosen": return L("scelto da te", "chosen by you")
@@ -98,36 +136,20 @@ struct CharacterView: View {
             default: return L("non determinato: scegli il ruolo", "unknown: choose the role")
             }
         }()
-        return Panel(title: L("Come valuto i pezzi", "How pieces are rated")) {
-            HStack(spacing: 12) {
-                Picker(L("Ruolo", "Role"), selection: Binding(
-                    get: { s.roleSource == "chosen" ? (s.role ?? "") : "" },
-                    set: { value in Task { await setRole(s.characterId, value.isEmpty ? nil : value) } }
-                )) {
-                    Text(L("Automatico", "Automatic") + (s.roleSource != "chosen" ? s.role.map { " (\(Fmt.role($0)))" } ?? "" : "")).tag("")
-                    ForEach(["strength", "agility", "ranged", "tank", "caster", "healer"], id: \.self) { r in Text(Fmt.role(r)).tag(r) }
-                }
-                .frame(width: 320)
-                Text(source).font(.caption).foregroundStyle(.secondary)
-                Spacer()
-            }
-            if !s.buildWeapons.isEmpty {
-                Text(L("I tuoi talenti migliorano: ", "Your talents improve: ") + s.buildWeapons.map(Fmt.category).joined(separator: ", ")
-                     + L(" (un'arma di questo tipo vale il 10% in più)", " (such a weapon is worth 10% more)"))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            if !s.weights.isEmpty {
-                Text(L("Punti per ogni unità: ", "Points per unit: ") + s.weights.prefix(6).map { "\(Fmt.itemStat($0.key)) \($0.value.formatted(.number.precision(.fractionLength(0...2))))" }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Text(L("Ogni pezzo in vendita è confrontato con quello che indossi nello stesso slot: i punti in più sono la somma delle statistiche guadagnate (o perse) moltiplicate per questi pesi. Gli stessi punti compaiono nel tooltip in gioco.",
-                   "Every piece on sale is compared with the one you wear in the same slot: the extra points are the stats gained (or lost) times these weights. The same points show in the in-game tooltip."))
-                .font(.caption).foregroundStyle(.secondary)
-            if s.statsPending > 0 {
-                Text(L("\(s.statsPending) pezzi in vendita non hanno ancora statistiche: l'addon le legge al prossimo login o /reload.", "\(s.statsPending) pieces on sale have no stats yet: the addon reads them at the next login or /reload."))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+        var parts = [L("Ruolo: ", "Role: ") + source + "."]
+        if !s.buildWeapons.isEmpty {
+            parts.append(L("I tuoi talenti migliorano: ", "Your talents improve: ") + s.buildWeapons.map(Fmt.category).joined(separator: ", ")
+                         + L(" (un'arma di questo tipo vale il 10% in più)", " (such a weapon is worth 10% more)"))
         }
+        if !s.weights.isEmpty {
+            parts.append(L("Punti per ogni unità: ", "Points per unit: ") + s.weights.prefix(6).map { "\(Fmt.itemStat($0.key)) \(Fmt.number($0.value, digits: 2))" }.joined(separator: " · "))
+        }
+        parts.append(L("Ogni pezzo in vendita è confrontato con quello che indossi nello stesso slot: i punti in più sono la somma delle statistiche guadagnate (o perse) moltiplicate per questi pesi. Gli stessi punti compaiono nel tooltip in gioco.",
+                       "Every piece on sale is compared with the one you wear in the same slot: the extra points are the stats gained (or lost) times these weights. The same points show in the in-game tooltip."))
+        if s.statsPending > 0 {
+            parts.append(L("\(s.statsPending) pezzi in vendita non hanno ancora statistiche: l'addon le legge al prossimo login o /reload.", "\(s.statsPending) pieces on sale have no stats yet: the addon reads them at the next login or /reload."))
+        }
+        return parts.joined(separator: "\n\n")
     }
 
     private func setRole(_ id: String, _ role: String?) async {
@@ -139,10 +161,9 @@ struct CharacterView: View {
     // ------------------------------------------------------------ picks
 
     private func picksPanel(_ s: CharacterSheetInfo) -> some View {
-        Panel(title: L("Da comprare prima", "Buy these first")) {
-            Text(L("I pezzi che migliorano di più il personaggio per l'oro che costano, uno per slot, entro il budget.",
-                   "The pieces that improve the character most for the gold they cost, one per slot, within the budget."))
-                .font(.caption).foregroundStyle(.secondary)
+        Panel(title: L("Da comprare prima", "Buy these first"),
+              help: L("I pezzi che migliorano di più il personaggio per l'oro che costano, uno per slot, entro il budget.",
+                      "The pieces that improve the character most for the gold they cost, one per slot, within the budget.")) {
             VStack(spacing: 2) {
                 ForEach(Array(s.picks.enumerated()), id: \.offset) { _, u in upgradeRow(u, s, showSlot: true) }
             }
@@ -155,10 +176,9 @@ struct CharacterView: View {
     /// whatever it costs: what to aim for.
     private func marketBestPanel(_ s: CharacterSheetInfo) -> some View {
         let title = L("Il meglio dell'asta per la tua build", "The auction house's best for your build")
-        return Panel(title: title) {
-            Text(L("Per ogni slot il pezzo con più punti per il ruolo, su tutta la casa d'aste e a qualunque prezzo, tra quelli che puoi già indossare. Verde: migliora ciò che indossi; grigio: hai già di meglio.",
-                   "For each slot the piece with the most points for the role, across the whole auction house and at any price, among those you can already wear. Green: better than what you wear; grey: you already have better."))
-                .font(.caption).foregroundStyle(.secondary)
+        return Panel(title: title,
+                     help: L("Per ogni slot il pezzo con più punti per il ruolo, su tutta la casa d'aste e a qualunque prezzo, tra quelli che puoi già indossare. Verde: migliora ciò che indossi; grigio: hai già di meglio.",
+                             "For each slot the piece with the most points for the role, across the whole auction house and at any price, among those you can already wear. Green: better than what you wear; grey: you already have better.")) {
             VStack(spacing: 2) {
                 ForEach(Array(s.marketBest.enumerated()), id: \.offset) { _, u in
                     Button { model.openItem(u.itemId) } label: {
@@ -252,7 +272,10 @@ struct CharacterView: View {
         let current = s.slots.first { $0.slot == model.characterSlot }
         let title = model.characterSlot.map { L("Aggiornamenti · ", "Upgrades · ") + Fmt.slot($0) } ?? L("Aggiornamenti all'asta", "Upgrades on the auction house")
         let trailing: AnyView? = model.characterSlot == nil ? nil : AnyView(Button(L("Tutti gli slot", "All slots")) { model.characterSlot = nil }.buttonStyle(GoldLink()))
-        return Panel(title: title, trailing: trailing) {
+        return Panel(title: title, help: L(
+            "Punti: quanto il pezzo migliora il personaggio rispetto a quello che indossi, per il ruolo scelto sopra; sotto, le statistiche che cambiano. \"stima\": suffisso casuale non ancora visto in gioco, valori stimati dal livello oggetto (esatti appena lo vedi in un tooltip o all'asta). Senza statistiche il confronto è per livello oggetto (ilvl). Clic su un pezzo per il mercato.",
+            "Points: how much the piece improves the character over the one you wear, for the role chosen above; below, the stats that change. \"estimate\": a random suffix not yet seen in game, values estimated from the item level (exact once you see it in a tooltip or at the auction house). Without stats pieces are compared by item level (ilvl). Click a piece for the market."
+        ), trailing: trailing) {
             if let current {
                 currentPiece(current, s)
                 Divider()
@@ -266,11 +289,6 @@ struct CharacterView: View {
             VStack(spacing: 2) {
                 ForEach(Array(list.enumerated()), id: \.offset) { _, u in upgradeRow(u, s, showSlot: model.characterSlot == nil) }
             }
-            Text(L(
-                "Punti: quanto il pezzo migliora il personaggio rispetto a quello che indossi, per il ruolo scelto sopra; sotto, le statistiche che cambiano. \"stima\": suffisso casuale non ancora visto in gioco, valori stimati dal livello oggetto (esatti appena lo vedi in un tooltip o all'asta). Senza statistiche il confronto è per livello oggetto (ilvl). Clic su un pezzo per il mercato.",
-                "Points: how much the piece improves the character over the one you wear, for the role chosen above; below, the stats that change. \"estimate\": a random suffix not yet seen in game, values estimated from the item level (exact once you see it in a tooltip or at the auction house). Without stats pieces are compared by item level (ilvl). Click a piece for the market."
-            ))
-            .font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -358,9 +376,6 @@ struct CharacterView: View {
             AnyView(Text(n > 0 ? L("\(n) punti liberi", "\(n) unspent points") : L("tutti spesi", "all spent"))
                         .foregroundStyle(n > 0 ? Color.caution : Color.secondary))
         }) {
-            if s.talents.isEmpty {
-                Text(L("Talenti non ancora letti dall'addon: entra con questo personaggio e fai /reload.", "Talents not read by the addon yet: log in with this character and /reload.")).font(.callout).foregroundStyle(.secondary)
-            }
             ForEach(s.talents, id: \.name) { tree in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
@@ -378,9 +393,6 @@ struct CharacterView: View {
 
     private func statsPanel(_ s: CharacterSheetInfo) -> some View {
         Panel(title: L("Statistiche", "Stats")) {
-            if s.stats.isEmpty {
-                Text(L("Statistiche non ancora lette dall'addon.", "Stats not read by the addon yet.")).font(.callout).foregroundStyle(.secondary)
-            }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], alignment: .leading, spacing: 8) {
                 ForEach(s.stats.sorted(by: { Fmt.statOrder($0.key) < Fmt.statOrder($1.key) }), id: \.key) { stat in
                     VStack(alignment: .leading, spacing: 1) {

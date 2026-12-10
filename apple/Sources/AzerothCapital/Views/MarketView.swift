@@ -34,9 +34,9 @@ struct MarketView: View {
                         .width(min: 140, ideal: 180)
                         TableColumn(L("Minimo", "Min"), value: \.minBuyout) { r in Text(coins: r.minBuyout).numeric() }.width(min: 64, ideal: 76)
                         TableColumn(L("Mercato", "Market"), value: \.marketValue) { r in Text(coins: r.marketValue).numeric() }.width(min: 64, ideal: 76)
-                        TableColumn(L("Quantità", "Qty"), value: \.quantity) { r in Text("\(r.quantity)").numeric() }.width(min: 44, ideal: 50)
-                        TableColumn(L("Venduti/g", "Sold/day"), value: \.soldSortKey) { r in Text(Fmt.number(r.soldPerDay)).numeric() }.width(min: 50, ideal: 60)
-                        TableColumn("24h", value: \.changeSortKey) { r in Text(Fmt.percent(r.change24h)).foregroundStyle(Color.signed(r.change24h)).numeric() }.width(min: 46, ideal: 52)
+                        TableColumn(L("Quantità", "Qty"), value: \.quantity) { r in Text(Fmt.int(r.quantity)).numeric() }.width(min: 44, ideal: 50)
+                        TableColumn(L("Venduti/gg", "Sold/day"), value: \.soldSortKey) { r in Text(Fmt.number(r.soldPerDay)).numeric() }.width(min: 50, ideal: 64)
+                        TableColumn("24 h", value: \.changeSortKey) { r in Text(Fmt.percent(r.change24h)).foregroundStyle(Color.signed(r.change24h)).numeric() }.width(min: 46, ideal: 52)
                         TableColumn(L("Liquidità", "Liquidity"), value: \.supplySortKey) { r in
                             HStack(spacing: 4) {
                                 Chip(text: Fmt.liquidity(r.liquidity.grade), color: Color.liquidity(r.liquidity.grade))
@@ -45,7 +45,7 @@ struct MarketView: View {
                             .help(L("Giorni di offerta: quanto durerebbero le scorte in vendita al ritmo attuale di vendita.", "Days of supply: how long the listed stock lasts at the current sales pace."))
                         }
                         .width(min: 80, ideal: 90)
-                        TableColumn("7d", value: \.weekSortKey) { r in Sparkline(values: r.sparkline).frame(height: 18) }.width(min: 50, ideal: 64)
+                        TableColumn(L("7 gg", "7 d"), value: \.weekSortKey) { r in Sparkline(values: r.sparkline).frame(height: 18) }.width(min: 50, ideal: 64)
                     }
                     footer(table)
                 } else {
@@ -114,24 +114,29 @@ struct MarketView: View {
             Toggle(L("Solo liquidi", "Liquid only"), isOn: $liquidOnly)
                 .fixedSize()
                 .help(L("Solo oggetti venduti almeno una volta al giorno.", "Only items sold at least once a day."))
-            Picker(L("Prime 500 per", "Top 500 by"), selection: $sort) {
-                Text(L("Per giro d'affari", "By turnover")).tag("turnover")
-                Text(L("Per vendite/g", "By sold/day")).tag("velocity")
-                Text(L("Per quantità", "By quantity")).tag("quantity")
-                Text(L("Per variazione", "By change")).tag("change")
-                Text(L("Per prezzo", "By price")).tag("price")
-                Text(L("Per nome", "By name")).tag("name")
+            // Which 500 rows load; the column headers sort what is shown.
+            // Only worth showing when the market has more than 500 items.
+            if (table?.totalItems ?? 0) > 500 {
+                Text(L("Primi 500 per", "Top 500 by")).foregroundStyle(.secondary)
+                Picker(L("Primi 500 per", "Top 500 by"), selection: $sort) {
+                    Text(L("Giro d'affari", "Turnover")).tag("turnover")
+                    Text(L("Vendite al giorno", "Sold a day")).tag("velocity")
+                    Text(L("Quantità", "Quantity")).tag("quantity")
+                    Text(L("Variazione", "Change")).tag("change")
+                    Text(L("Prezzo", "Price")).tag("price")
+                    Text(L("Nome", "Name")).tag("name")
+                }
+                .labelsHidden()
+                .frame(width: 150)
+                .help(L("Quali 500 righe caricare; le intestazioni delle colonne ordinano quelle mostrate.", "Which 500 rows to load; the column headers sort those shown."))
             }
-            .labelsHidden()
-            .frame(width: 160)
-            .help(L("Le prime 500 righe, in quest'ordine", "The top 500 rows, in this order"))
             Spacer(minLength: 0)
         }
     }
 
     private func footer(_ t: MarketTable) -> some View {
         HStack {
-            Text(L("\(t.rows.count) di \(t.totalItems) oggetti", "\(t.rows.count) of \(t.totalItems) items"))
+            Text(L("\(Fmt.int(t.rows.count)) di \(Fmt.int(t.totalItems)) oggetti", "\(Fmt.int(t.rows.count)) of \(Fmt.int(t.totalItems)) items"))
             Spacer()
             Text(Fmt.date(t.takenAt))
         }
@@ -169,19 +174,19 @@ struct ItemDetailView: View {
     /// A coming event that moves this item, and how.
     @State private var event: GameEventInfo?
     @State private var eventItem: EventItemInfo?
+    @State private var showStats = false
 
     var body: some View {
         ScrollView {
             if let d = detail {
+                // The decision first (price, references, liquidity), the one
+                // action (watch) before the forecast and the statistics.
                 VStack(alignment: .leading, spacing: 14) {
                     header(d)
                     if let e = event, let i = eventItem { eventNote(e, i) }
                     chart(d)
-                    if let f = (horizon == "24h" ? d.forecast24h : d.forecast7d) { forecastSummary(f) }
                     if !refs.isEmpty { referencesPanel }
                     if let l = d.liquidity { liquidityPanel(l) }
-                    stats(d)
-                    watch(d)
                     if !d.craftedBy.isEmpty { crafted(d) }
                     if !d.usedIn.isEmpty {
                         Panel(title: L("Usato in", "Used in")) {
@@ -189,6 +194,9 @@ struct ItemDetailView: View {
                         }
                     }
                     if !d.holdings.isEmpty { holdings(d) }
+                    watch(d)
+                    if let f = (horizon == "24h" ? d.forecast24h : d.forecast7d) { forecastSummary(f) }
+                    stats(d)
                 }
                 .padding(16)
             } else {
@@ -240,10 +248,16 @@ struct ItemDetailView: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 4) {
                 ItemName(name: d.item.name, quality: d.item.quality).font(.title3.weight(.semibold))
-                Text("#\(d.item.id)" + (d.item.className.map { " · \($0)" } ?? "") + (d.item.itemLevel.map { " · ilvl \($0)" } ?? ""))
+                Text("#\(d.item.id)" + (d.item.className.map { " · \(Fmt.category($0))" } ?? "") + (d.item.itemLevel.map { " · ilvl \($0)" } ?? ""))
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
+            // Watch from the header: the same call as the panel below.
+            Button { Task { await toggleWatch(d) } } label: {
+                Image(systemName: d.watched ? "star.fill" : "star").foregroundStyle(Color.gold)
+            }
+            .buttonStyle(.borderless)
+            .help(d.watched ? L("Smetti di osservare", "Unwatch") : L("Osserva", "Watch"))
             if let url = d.sourceUrl.flatMap(URL.init(string:)) {
                 Link(destination: url) { Image(systemName: "arrow.up.right.square") }
                     .help(L("Scheda su Umbral Market", "Item page on Umbral Market"))
@@ -312,8 +326,10 @@ struct ItemDetailView: View {
         let end = Date(timeIntervalSince1970: TimeInterval(max(now, points.last?.at ?? now)))
         let firstSeen = window.first.map { Date(timeIntervalSince1970: TimeInterval($0.at)) }
         return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(L("Prezzo (oro)", "Price (gold)")).font(.headline)
+            HStack(spacing: 4) {
+                Text(L("Prezzo", "Price")).font(.headline)
+                HelpTip(L("A destra di \"ora\" la previsione, con la fascia all'80 %. L'app registra un punto a ogni aggiornamento del mercato: lo storico si allunga da solo.",
+                          "Right of \"now\" is the forecast, with its 80 % band. The app records a point at every market refresh: the history grows by itself."))
                 Spacer()
                 Picker("", selection: $horizon) {
                     Text(L("24 ore", "24 hours")).tag("24h")
@@ -368,7 +384,7 @@ struct ItemDetailView: View {
             .chartYAxis {
                 AxisMarks(position: .trailing) { value in
                     AxisGridLine().foregroundStyle(Color.hairline)
-                    AxisValueLabel { Text(Fmt.money(Int64(((value.as(Double.self) ?? 0) * 10_000).rounded()))).font(.caption2) }
+                    AxisValueLabel { Text(Fmt.coins(Int64(((value.as(Double.self) ?? 0) * 10_000).rounded()))).font(.caption2) }
                 }
             }
             .chartXAxis {
@@ -384,11 +400,11 @@ struct ItemDetailView: View {
             .chartLegend(position: .top, alignment: .leading)
             .frame(height: 240)
             if window.count < 2 {
-                Text(L("Pochi punti in questo periodo: l'app ne registra uno a ogni aggiornamento del mercato.", "Few points in this period: the app records one at every market refresh."))
+                Text(L("Pochi punti in questo periodo.", "Few points in this period."))
                     .font(.caption).foregroundStyle(.secondary)
             } else if let first = firstSeen, first.timeIntervalSince(start) > 86_400 {
-                Text(L("Storico disponibile dal \(first.formatted(date: .abbreviated, time: .omitted)): si allunga a ogni aggiornamento. A destra di \"ora\" la previsione, con la fascia all'80 %.",
-                       "History available since \(first.formatted(date: .abbreviated, time: .omitted)): it grows with every refresh. Right of \"now\" is the forecast, with its 80 % band."))
+                Text(L("Storico disponibile dal \(first.formatted(date: .abbreviated, time: .omitted)).",
+                       "History available since \(first.formatted(date: .abbreviated, time: .omitted))."))
                     .font(.caption).foregroundStyle(.secondary)
             } else if scale.clipped {
                 Text(L("Picchi isolati fuori scala: un singolo giorno anomalo non schiaccia il grafico.", "Isolated spikes off the scale: one odd day does not flatten the chart."))
@@ -417,8 +433,8 @@ struct ItemDetailView: View {
         var s: String
         switch f.model {
         case "Naive", "Exponential smoothing":
-            s = L("Nessuna tendenza ha retto sui dati passati: la previsione migliore è che il prezzo resti intorno a \(Fmt.money(end)). La fascia dice quanto può muoversi.",
-                  "No trend held up on the past data: the best forecast is that the price stays around \(Fmt.money(end)). The band says how far it may move.")
+            s = L("Nessuna tendenza ha retto sui dati passati: la previsione migliore è che il prezzo resti intorno a \(Fmt.coins(end)). La fascia dice quanto può muoversi.",
+                  "No trend held up on the past data: the best forecast is that the price stays around \(Fmt.coins(end)). The band says how far it may move.")
         case "Recent trend (drift)":
             s = L("Segue la tendenza delle ultime due settimane, che sui dati passati ha previsto meglio di un prezzo fermo: \(Fmt.percent(f.expectedChangePct)) a fine periodo.",
                   "It follows the trend of the last two weeks, which forecast better than a still price on the past data: \(Fmt.percent(f.expectedChangePct)) by the end of the period.")
@@ -434,6 +450,8 @@ struct ItemDetailView: View {
         return s
     }
 
+    /// The forecast in one line: change, direction, the price at the end of
+    /// the period and its 80 % band. The model and its scores are behind "?".
     private func forecastSummary(_ f: PriceForecast) -> some View {
         let last = f.points.last
         let confidence: String = {
@@ -443,39 +461,32 @@ struct ItemDetailView: View {
             default: return L("bassa", "low")
             }
         }()
-        return Panel(title: L("Previsione", "Forecast")) {
-            HStack(spacing: 18) {
-                VStack(alignment: .leading) {
-                    Text(Fmt.percent(f.expectedChangePct)).font(.title3.monospacedDigit().weight(.semibold)).foregroundStyle(Color.signed(f.expectedChangePct))
-                    Text(f.direction == "up" ? L("in salita", "rising") : (f.direction == "down" ? L("in discesa", "falling") : L("stabile", "flat")))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+        let direction = f.direction == "up" ? L("in salita", "rising") : (f.direction == "down" ? L("in discesa", "falling") : L("stabile", "flat"))
+        let modelLine = Self.modelName(f.model) + " · " + L("affidabilità ", "confidence ") + confidence
+            + (f.mase.map { " · MASE " + Fmt.number($0, digits: 2) } ?? "")
+        let help = modelLine + "\n\n" + Self.modelMeaning(f, event: event) + "\n\n" + L(
+            "Modello scelto con backtest sullo storico locale (MASE < 1 batte la previsione ingenua). La fascia mostra l'incertezza: non è una garanzia.",
+            "Model chosen by backtesting on local history (MASE < 1 beats the naive forecast). The band shows the uncertainty: not a guarantee."
+        )
+        return Panel(title: L("Previsione", "Forecast"), help: help) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(Fmt.percent(f.expectedChangePct)).font(.callout.monospacedDigit().weight(.semibold)).foregroundStyle(Color.signed(f.expectedChangePct))
+                Text(verbatim: "· " + direction).foregroundStyle(.secondary)
                 if let last {
-                    VStack(alignment: .leading) {
-                        Text(coins: last.mean).monospacedDigit()
-                        Text("80%: \(Fmt.money(last.lo80)) – \(Fmt.money(last.hi80))").font(.caption).foregroundStyle(.secondary)
-                    }
+                    Text(verbatim: "·").foregroundStyle(.secondary)
+                    Text(coins: last.mean).monospacedDigit()
+                    Text(verbatim: "(\(Fmt.coins(last.lo80)) – \(Fmt.coins(last.hi80)))").font(.caption).foregroundStyle(.secondary)
                 }
-                Spacer()
-                VStack(alignment: .trailing) {
-                    Text(Self.modelName(f.model)).font(.caption.weight(.medium))
-                    Text(L("affidabilità ", "confidence ") + confidence + (f.mase.map { String(format: " · MASE %.2f", $0) } ?? ""))
-                        .font(.caption2).foregroundStyle(.secondary)
-                }
+                Spacer(minLength: 0)
             }
-            Text(Self.modelMeaning(f, event: event))
-                .font(.caption).fixedSize(horizontal: false, vertical: true)
-            Text(L(
-                "Modello scelto con backtest sullo storico locale (MASE < 1 batte la previsione ingenua). La fascia mostra l'incertezza: non è una garanzia.",
-                "Model chosen by backtesting on local history (MASE < 1 beats the naive forecast). The band shows the uncertainty: not a guarantee."
-            ))
-            .font(.caption2).foregroundStyle(.secondary)
+            .font(.callout)
         }
     }
 
     /// Every reference price side by side, as traders compare them.
     private var referencesPanel: some View {
-        Panel(title: L("Riferimenti di prezzo", "Price references")) {
+        Panel(title: L("Riferimenti di prezzo", "Price references"),
+              help: L("Le altre case d'aste sono quelle della stessa regione e ruleset, all'ultimo aggiornamento (massimo 2 giorni).", "Other houses are those of the same region and ruleset, at their last refresh (at most 2 days old).")) {
             let market = refs.first(where: { $0.kind == "market" })?.value
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12, alignment: .leading)], alignment: .leading, spacing: 10) {
                 ForEach(refs, id: \.kind) { r in
@@ -484,14 +495,12 @@ struct ItemDetailView: View {
                         Text(coins: r.value).font(.callout.monospacedDigit())
                         if let m = market, m > 0, r.kind != "market" {
                             let pct = (Double(r.value) / Double(m) - 1) * 100
-                            Text(String(format: "%+.0f%%", pct)).font(.caption2.monospacedDigit())
+                            Text(Fmt.percent(pct, digits: 0)).font(.caption2.monospacedDigit())
                                 .foregroundStyle(abs(pct) < 3 ? Color.secondary : (pct > 0 ? Color.profit : Color.loss))
                         }
                     }
                 }
             }
-            Text(L("Le altre case d'aste sono quelle della stessa regione e ruleset, all'ultimo aggiornamento (massimo 2 giorni).", "Other houses are those of the same region and ruleset, at their last refresh (at most 2 days old)."))
-                .font(.caption2).foregroundStyle(.secondary)
         }
     }
 
@@ -499,41 +508,47 @@ struct ItemDetailView: View {
         Panel(title: L("Liquidità", "Liquidity"), trailing: AnyView(Chip(text: Fmt.liquidity(l.grade), color: Color.liquidity(l.grade)))) {
             HStack(spacing: 24) {
                 stat(L("Venduti al giorno", "Sold per day"), Fmt.number(l.soldPerDay))
-                stat(L("Giro d'affari al giorno", "Turnover per day"), Fmt.money(l.turnoverPerDay))
+                stat(L("Giro d'affari al giorno", "Turnover per day"), Fmt.coins(l.turnoverPerDay))
                 stat(L("Giorni di offerta", "Days of supply"), Fmt.days(l.daysOfSupply))
             }
         }
     }
 
+    /// The rest of the statistics, folded: minimum, market value and median
+    /// are already among the references.
     private func stats(_ d: ItemDetail) -> some View {
-        Panel(title: L("Statistiche 14 giorni", "14-day statistics")) {
-            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 6) {
-                if let q = d.quote {
-                    GridRow {
-                        stat(L("Minimo", "Min"), Fmt.money(q.minBuyout))
-                        stat(L("Mercato", "Market"), Fmt.money(q.marketValue))
-                        stat(L("Mediana", "Median"), Fmt.money(q.median))
+        VStack(alignment: .leading, spacing: 10) {
+            Disclosure(L("Altre statistiche", "More statistics"), summary: L("14 giorni", "14 days"), isOpen: $showStats)
+            if showStats {
+                Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 6) {
+                    if let q = d.quote {
+                        GridRow {
+                            stat(L("Quantità", "Quantity"), Fmt.int(q.quantity))
+                            stat(L("Aste", "Auctions"), Fmt.int(q.auctions))
+                            stat(L("Venduti al giorno", "Sold a day"), Fmt.number(q.soldPerDay))
+                        }
                     }
-                    GridRow {
-                        stat(L("Quantità", "Quantity"), "\(q.quantity)")
-                        stat(L("Aste", "Auctions"), "\(q.auctions)")
-                        stat(L("Venduti/g", "Sold/day"), Fmt.number(q.soldPerDay))
-                    }
-                }
-                if let s = d.stats14d {
-                    GridRow {
-                        stat(L("Mediana 14g", "14d median"), Fmt.money(s.median))
-                        stat(L("Volatilità", "Volatility"), s.volatility.map { Fmt.percent($0 * 100, signed: false) } ?? "—")
-                        stat(L("Trend/giorno", "Trend/day"), Fmt.percent(s.trendPctPerDay))
-                    }
-                    GridRow {
-                        stat("Z-score", Fmt.number(s.zScore, digits: 2))
-                        stat("7d", Fmt.percent(s.change7d))
-                        stat(L("Ritorno alla media", "Mean reversion"), d.halfLifeHours.map { String(format: L("%.0f h", "%.0f h"), $0) } ?? "—")
+                    if let s = d.stats14d {
+                        GridRow {
+                            stat(L("Mediana 14 gg", "14 d median"), Fmt.coins(s.median))
+                            stat(L("Volatilità", "Volatility"), s.volatility.map { Fmt.percent($0 * 100, signed: false) } ?? "—")
+                                .help(L("Quanto il prezzo oscilla da un giorno all'altro.", "How much the price swings from one day to the next."))
+                            stat(L("Trend al giorno", "Trend a day"), Fmt.percent(s.trendPctPerDay))
+                        }
+                        GridRow {
+                            stat("Z-score", Fmt.number(s.zScore, digits: 2))
+                                .help(L("Quanto il prezzo di oggi è lontano dalla sua media, in deviazioni standard: sotto −2 è insolitamente basso.",
+                                        "How far today's price is from its mean, in standard deviations: below −2 is unusually low."))
+                            stat(L("7 gg", "7 d"), Fmt.percent(s.change7d))
+                            stat(L("Ritorno alla media", "Mean reversion"), d.halfLifeHours.map { Fmt.number($0, digits: 0) + " h" } ?? "—")
+                        }
                     }
                 }
             }
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .card()
     }
 
     private func stat(_ label: String, _ value: String) -> some View {
@@ -550,26 +565,30 @@ struct ItemDetailView: View {
                 MoneyField(title: L("Avvisa sopra", "Alert above"), copper: $alertAbove)
                 Spacer()
                 if d.watched {
-                    Button(L("Smetti di osservare", "Unwatch")) {
-                        Task {
-                            let market = model.market
-                            _ = await model.call { try $0.unwatch(market: market, itemId: d.item.id) }
-                            await model.reload()
-                        }
-                    }
+                    Button(L("Smetti di osservare", "Unwatch")) { Task { await unwatch(d) } }
                 }
-                Button(d.watched ? L("Aggiorna avvisi", "Update alerts") : L("Osserva", "Watch")) {
-                    Task {
-                        let market = model.market
-                        let below = alertBelow
-                        let above = alertAbove
-                        _ = await model.call { try $0.watch(market: market, itemId: d.item.id, alertBelow: below, alertAbove: above) }
-                        await model.reload()
-                    }
-                }
-                .buttonStyle(.borderedProminent)
+                Button(d.watched ? L("Aggiorna avvisi", "Update alerts") : L("Osserva", "Watch")) { Task { await watchItem(d) } }
+                    .buttonStyle(.borderedProminent)
             }
         }
+    }
+
+    private func watchItem(_ d: ItemDetail) async {
+        let market = model.market
+        let below = alertBelow
+        let above = alertAbove
+        _ = await model.call { try $0.watch(market: market, itemId: d.item.id, alertBelow: below, alertAbove: above) }
+        await model.reload()
+    }
+
+    private func unwatch(_ d: ItemDetail) async {
+        let market = model.market
+        _ = await model.call { try $0.unwatch(market: market, itemId: d.item.id) }
+        await model.reload()
+    }
+
+    private func toggleWatch(_ d: ItemDetail) async {
+        if d.watched { await unwatch(d) } else { await watchItem(d) }
     }
 
     private func crafted(_ d: ItemDetail) -> some View {
@@ -580,7 +599,7 @@ struct ItemDetailView: View {
                         Text(c.name).font(.callout.weight(.medium))
                         if c.known { Image(systemName: "checkmark.seal.fill").foregroundStyle(Color.profit).help(L("Ricetta nota", "Known recipe")) }
                         Spacer()
-                        Text(L("costo ", "cost ") + Fmt.money(c.cost)).font(.caption).foregroundStyle(.secondary)
+                        Text(L("costo ", "cost ") + Fmt.coins(c.cost)).font(.caption).foregroundStyle(.secondary)
                         MoneyText(copper: c.profit, signed: true)
                     }
                     Text(c.reagents.map { "\($0.quantity)× \($0.name)" }.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
@@ -596,7 +615,7 @@ struct ItemDetailView: View {
                     Text(h.character)
                     Text(Fmt.location(h.location)).foregroundStyle(.secondary)
                     Spacer()
-                    Text("\(h.quantity)").monospacedDigit()
+                    Text(Fmt.int(h.quantity)).monospacedDigit()
                 }
                 .font(.callout)
             }

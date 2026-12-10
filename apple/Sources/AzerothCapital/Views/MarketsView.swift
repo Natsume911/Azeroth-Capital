@@ -21,6 +21,8 @@ struct MarketsView: View {
     @State private var onlyMine = true
     @State private var item: CrossItem?
     @State private var query = ""
+    /// Items whose name matches the search of "Un oggetto", to pick from.
+    @State private var matches: [MarketRow] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -63,20 +65,38 @@ struct MarketsView: View {
 
     // ---------------------------------------------------------- the answer
 
+    /// The answer: the best trade as figures (what, where, how much, how
+    /// long), the engine's sentence only when there is none.
     private func bestPanel(_ d: CrossMarket) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 Text(L("La migliore operazione ora", "The best trade now"))
                     .font(.system(size: 11, weight: .semibold)).tracking(1.2).textCase(.uppercase).foregroundStyle(Color.gold)
                 Spacer()
-                Text(who(d)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(who(d)).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(who(d))
             }
-            Text(d.best).font(.title3.weight(.medium)).fixedSize(horizontal: false, vertical: true).lineLimit(3)
+            if let o = d.plan.first {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(o.name).font(.title2.weight(.semibold)).lineLimit(1)
+                    Chip(text: Self.route(o), color: .gold)
+                    Spacer(minLength: 8)
+                    Button(L("Confronta le case", "Compare the houses")) { compareHouses(o) }
+                }
+                HStack(alignment: .top, spacing: 28) {
+                    heroFigure(L("Quantità", "Quantity"), Text(Fmt.int(o.quantity)))
+                    heroFigure(L("Compri a", "Buy at"), Text(coins: o.buyTotal))
+                    heroFigure(L("Profitto", "Profit"), profitText(o))
+                    heroFigure(L("Tempo", "Time"), Text(verbatim: "~" + Fmt.days(o.daysToSell)))
+                }
+                Text(o.route).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(o.route)
+            } else {
+                Text(d.best).font(.callout).fixedSize(horizontal: false, vertical: true).lineLimit(3)
+            }
             if !d.missing.isEmpty {
                 Label(L("Mancano prezzi recenti per: \(d.missing.joined(separator: ", ")). Aggiorna il mercato.",
                         "No recent prices for: \(d.missing.joined(separator: ", ")). Refresh the market."),
                       systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(Color.caution)
+                    .font(.caption).foregroundStyle(Color.caution).lineLimit(1)
             }
         }
         .padding(16)
@@ -85,12 +105,33 @@ struct MarketsView: View {
         .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Color.gold.opacity(0.45), lineWidth: 1))
     }
 
+    /// `+1g 20s (20 %)`: the profit in coins, its return beside it.
+    private func profitText(_ o: CrossTrade) -> Text {
+        let profit: Text = Text(signedCoins: o.netProfit).foregroundStyle(Color.profit)
+        let share: Text = Text(verbatim: " (\(Fmt.ratio(o.roi)))").foregroundStyle(Color.secondary)
+        return profit + share
+    }
+
+    private func heroFigure(_ label: String, _ value: Text) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            value.font(.title3.monospacedDigit().weight(.semibold))
+        }
+    }
+
+    private func compareHouses(_ o: CrossTrade) {
+        query = String(o.itemId)
+        matches = []
+        tab = "compare"
+        Task { await compare(o.itemId) }
+    }
+
     private func who(_ d: CrossMarket) -> String {
         if d.character.isEmpty {
             return L("Nessun personaggio importato: ogni casa è guardata come raggiungibile.", "No character imported: every house is looked at as reachable.")
         }
         let alt = d.otherFactionCharacter ? L(" · hai un personaggio dell'altra fazione", " · you have a character of the other faction") : ""
-        return "\(d.character) · \(Self.houseName(d.home)) · \(Fmt.money(d.capital))\(alt)"
+        return "\(d.character) · \(Self.houseName(d.home)) · \(Fmt.coins(d.capital))\(alt)"
     }
 
     static func houseName(_ h: String) -> String {
@@ -99,38 +140,46 @@ struct MarketsView: View {
 
     // -------------------------------------------------------------- houses
 
+    /// Three figures per house and how it is reached; the rest behind the
+    /// card's "?".
     private func houseTile(_ h: CrossHouse) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
+            HStack(spacing: 4) {
                 Text(h.name).font(.headline).lineLimit(1).fixedSize()
+                HelpTip(houseDetail(h), label: L("Altri dati della casa", "More about the house"))
                 Spacer(minLength: 4)
                 accessChip(h.access)
             }
             HStack(alignment: .top, spacing: 8) {
-                fact(L("In vendita", "Listed"), Fmt.gold(h.listedValue))
-                fact(L("Scambi/giorno", "Sold a day"), h.turnoverPerDay.map { Fmt.gold($0) } ?? "—", note: Self.salesName(h.sales))
-                fact(L("Offerta", "Supply"), Fmt.days(h.daysOfSupply))
+                fact(L("In vendita", "Listed"), Text(coins: h.listedValue))
+                fact(L("Scambi/giorno", "Sold a day"), Text(coins: h.turnoverPerDay), note: Self.salesName(h.sales))
+                fact(L("Taglio", "Cut"), Text(Fmt.percent(h.cutPercent, signed: false, digits: 0)))
             }
-            HStack(alignment: .top, spacing: 8) {
-                fact("24 h · 7 " + L("g", "d"), "\(Fmt.percent(h.change24h.map { $0 * 100 })) · \(Fmt.percent(h.change7d.map { $0 * 100 }))")
-                fact(L("Aste", "Auctions"), "\(h.auctions)", note: L("\(h.items) oggetti", "\(h.items) items"))
-                fact(L("Taglio", "Cut"), Fmt.percent(h.cutPercent, signed: false, digits: 0))
-            }
-            Text(L("Dati \(h.confidence)/100 · prezzi di \(Fmt.age(Int64(Date().timeIntervalSince1970) - h.ageSecs))",
-                   "Data \(h.confidence)/100 · prices from \(Fmt.age(Int64(Date().timeIntervalSince1970) - h.ageSecs))"))
-                .font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
-                .help(L("Affidabilità dei dati: freschezza, origine delle vendite, storico, numero di aste.",
-                        "Data confidence: freshness, where the sales come from, history, number of auctions."))
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .card()
     }
 
-    private func fact(_ label: String, _ value: String, note: String? = nil) -> some View {
+    /// What the card leaves out: supply, changes, auctions and how far the
+    /// data can be trusted.
+    private func houseDetail(_ h: CrossHouse) -> String {
+        var parts = [L("Offerta", "Supply") + ": " + Fmt.days(h.daysOfSupply)]
+        if h.change24h != nil || h.change7d != nil {
+            parts.append(L("24 h · 7 gg", "24 h · 7 d") + ": " + Fmt.percent(h.change24h.map { $0 * 100 }) + " · " + Fmt.percent(h.change7d.map { $0 * 100 }))
+        }
+        parts.append(L("Aste: \(Fmt.int(h.auctions)) su \(Fmt.int(h.items)) oggetti", "Auctions: \(Fmt.int(h.auctions)) over \(Fmt.int(h.items)) items"))
+        let age = Fmt.age(Int64(Date().timeIntervalSince1970) - h.ageSecs)
+        parts.append(L("Dati \(h.confidence)/100 · prezzi di \(age)", "Data \(h.confidence)/100 · prices from \(age)"))
+        parts.append(L("Affidabilità dei dati: freschezza, origine delle vendite, storico, numero di aste.",
+                       "Data confidence: freshness, where the sales come from, history, number of auctions."))
+        return parts.joined(separator: "\n")
+    }
+
+    private func fact(_ label: String, _ value: Text, note: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(label).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-            Text(value).font(.callout.monospacedDigit().weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
+            value.font(.callout.monospacedDigit().weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
             if let note { Text(note).font(.caption2).foregroundStyle(.tertiary).lineLimit(1) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -155,17 +204,39 @@ struct MarketsView: View {
 
     // ----------------------------------------------------------------- bar
 
+    private static var tabs: [PageTab] {
+        [
+            PageTab(id: "plan", title: L("Il tuo oro", "Your gold")),
+            PageTab(id: "trades", title: L("Tutte le operazioni", "Every trade")),
+            PageTab(id: "stock", title: L("Vendi ciò che hai", "Sell what you hold")),
+            PageTab(id: "categories", title: L("Categorie", "Categories")),
+            PageTab(id: "compare", title: L("Un oggetto", "One item")),
+        ]
+    }
+
+    /// What the tab shown needs explaining: its columns, or how it counts.
+    private var tabHelp: String? {
+        switch tab {
+        case "plan", "trades":
+            return L("Punti: punteggio da 0 a 100: margine, resa, liquidità, dati, tempo, stabilità e spazio, pesati come in Impostazioni.", "Score: from 0 to 100: margin, return, liquidity, data, time, stability and room, weighted as in Settings.")
+                + "\n" + L("Resa: profitto netto sul capitale impegnato.", "Return: net profit over the capital tied up.")
+                + "\n" + L("Tempo: giorni stimati per vendere tutto al ritmo del mercato.", "Time: estimated days to sell it all at the market's pace.")
+                + "\n" + L("Dati: affidabilità dei dati da 0 a 100: freschezza, origine delle vendite, storico.", "Data: data confidence from 0 to 100: freshness, where the sales come from, history.")
+        case "stock":
+            return L("Netto dopo il taglio della casa e il deposito che ci si aspetta di perdere. Un'altra casa è consigliata solo se rende almeno il 10% in più.",
+                     "Net after the house's cut and the deposit expected to be lost. Another house is advised only when it brings at least 10% more.")
+        case "categories":
+            return L("Dove costa meno ogni categoria: 1,00× è la casa più economica, 1,20× costa il 20% in più (mediana degli oggetti che si vendono). Sotto: liquidità mediana da 0 a 100 e numero di oggetti.",
+                     "Where each category costs least: 1.00× is the cheapest house, 1.20× costs 20% more (median of the items that sell). Below: median liquidity from 0 to 100 and number of items.")
+        default:
+            return nil
+        }
+    }
+
     private func bar(_ d: CrossMarket) -> some View {
         HStack(spacing: 12) {
-            Picker("", selection: $tab) {
-                Text(L("Il tuo oro", "Your gold")).tag("plan")
-                Text(L("Tutte le operazioni", "Every trade")).tag("trades")
-                Text(L("Vendi ciò che hai", "Sell what you hold")).tag("stock")
-                Text(L("Categorie", "Categories")).tag("categories")
-                Text(L("Un oggetto", "One item")).tag("compare")
-            }
-            .pickerStyle(.segmented)
-            .fixedSize()
+            TabBar(tabs: Self.tabs, selection: $tab)
+            if let help = tabHelp { HelpTip(help) }
             Spacer()
             if tab == "trades" {
                 Toggle(L("Solo quelle che posso fare", "Only those I can make"), isOn: $onlyMine).toggleStyle(.checkbox)
@@ -183,12 +254,35 @@ struct MarketsView: View {
                 .fixedSize()
             }
             if tab == "compare" {
-                TextField(L("Numero dell'oggetto", "Item number"), text: $query)
-                    .textFieldStyle(.roundedBorder).frame(width: 150)
-                    .onSubmit { if let id = UInt32(query.trimmingCharacters(in: .whitespaces)) { Task { await compare(id) } } }
+                // A name (searched as on the Market page) or an item's number.
+                TextField(L("Nome o numero dell'oggetto", "Item name or number"), text: $query)
+                    .textFieldStyle(.roundedBorder).frame(width: 220)
+                    .onSubmit { Task { await findItem() } }
             }
         }
-        .padding(.horizontal, Theme.page).padding(.bottom, 10)
+        .padding(.horizontal, Theme.page)
+    }
+
+    /// The item typed in "Un oggetto": its number compares it at once; a
+    /// name lists the matches to pick (one match is compared at once).
+    private func findItem() async {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return }
+        if let id = UInt32(q) {
+            matches = []
+            await compare(id)
+            return
+        }
+        let market = model.market
+        let found = await model.quietCall { try $0.marketTable(market: market, query: q, sort: "turnover", limit: 12, category: "", liquidOnly: false) }
+        let rows = found?.rows ?? []
+        if rows.count == 1, let only = rows.first {
+            matches = []
+            await compare(only.itemId)
+        } else {
+            matches = rows
+            if rows.isEmpty { model.status = L("Nessun oggetto con questo nome.", "No item with this name.") }
+        }
     }
 
     @ViewBuilder
@@ -220,16 +314,22 @@ struct MarketsView: View {
                 EmptyState(icon: "arrow.triangle.swap", title: emptyTitle, message: emptyMessage)
             } else {
                 Table(rows, selection: $selected) {
-                    TableColumn(L("Punti", "Score")) { o in ScoreBadge(score: o.score) }.width(42)
+                    TableColumn(L("Punti", "Score")) { o in ScoreBadge(score: o.score).help(L("Punteggio da 0 a 100: margine, resa, liquidità, dati, tempo, stabilità e spazio, pesati come in Impostazioni.", "Score from 0 to 100: margin, return, liquidity, data, time, stability and room, weighted as in Settings.")) }.width(42)
                     TableColumn(L("Oggetto", "Item")) { o in Text(o.name).lineLimit(1) }.width(min: 130, ideal: 180)
                     TableColumn(L("Percorso", "Route")) { o in Text(Self.route(o)).lineLimit(1) }.width(min: 110, ideal: 140)
-                    TableColumn(L("Q.tà", "Qty")) { o in Text("\(o.quantity)").numeric() }.width(40)
+                    TableColumn(L("Q.tà", "Qty")) { o in Text(Fmt.int(o.quantity)).numeric() }.width(40)
                     TableColumn(L("Profitto netto", "Net profit")) { o in MoneyText(copper: o.netProfit, signed: true) }.width(min: 84, ideal: 96)
                     TableColumn(L("Capitale", "Capital")) { o in Text(coins: o.capital).numeric() }.width(min: 76, ideal: 88)
-                    TableColumn(L("Resa", "Return")) { o in Text(Fmt.ratio(o.roi)).numeric() }.width(46)
-                    TableColumn(L("Tempo", "Time")) { o in Text(Fmt.days(o.daysToSell)).numeric() }.width(50)
+                    TableColumn(L("Resa", "Return")) { o in
+                        Text(Fmt.ratio(o.roi)).numeric().help(L("Profitto netto sul capitale impegnato.", "Net profit over the capital tied up."))
+                    }.width(46)
+                    TableColumn(L("Tempo", "Time")) { o in
+                        Text(Fmt.days(o.daysToSell)).numeric().help(L("Giorni stimati per vendere tutto al ritmo del mercato.", "Estimated days to sell it all at the market's pace."))
+                    }.width(56)
                     TableColumn(L("Tipo", "Kind")) { o in Chip(text: o.kindName, color: Self.kindColor(o.kind)) }.width(min: 96, ideal: 130)
-                    TableColumn(L("Dati", "Data")) { o in Text("\(o.confidence)").numeric() }.width(36)
+                    TableColumn(L("Dati", "Data")) { o in
+                        Text("\(o.confidence)").numeric().help(L("Affidabilità dei dati da 0 a 100: freschezza, origine delle vendite, storico.", "Data confidence from 0 to 100: freshness, where the sales come from, history."))
+                    }.width(36)
                 }
                 if let o = rows.first(where: { $0.id == selected }) {
                     Divider()
@@ -283,7 +383,7 @@ struct MarketsView: View {
                     HStack(spacing: 8) {
                         Text(Self.factorName(r.factor)).font(.caption).frame(width: 130, alignment: .leading)
                         ProgressView(value: min(max(r.value, 0), 1)).tint(Color.gold)
-                        Text(String(format: "+%.0f", r.points)).font(.caption.monospacedDigit()).frame(width: 30, alignment: .trailing)
+                        Text("+" + Fmt.number(r.points, digits: 0)).font(.caption.monospacedDigit()).frame(width: 30, alignment: .trailing)
                     }
                 }
                 if o.access == "with_alt" {
@@ -292,11 +392,7 @@ struct MarketsView: View {
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 HStack {
-                    Button(L("Confronta le case", "Compare the houses")) {
-                        query = String(o.itemId)
-                        tab = "compare"
-                        Task { await compare(o.itemId) }
-                    }
+                    Button(L("Confronta le case", "Compare the houses")) { compareHouses(o) }
                     Button(L("Apri nel mercato", "Open in Market")) { model.openItem(o.itemId) }
                 }
                 .padding(.top, 4)
@@ -313,26 +409,24 @@ struct MarketsView: View {
         Group {
             if d.stock.isEmpty {
                 EmptyState(icon: "shippingbox", title: L("Niente da vendere in borse, banca e posta", "Nothing to sell in bags, bank and mail"),
-                           message: L("Qui compare dove conviene vendere ciò che hai: la tua casa, Blackwater o un mercante. Serve l'addon, che legge borse, banca e posta.",
-                                      "Where to sell what you hold appears here: your own house, Blackwater or a merchant. It takes the addon, which reads bags, bank and mail."))
+                           message: L("Serve l'addon, che legge borse, banca e posta.", "It takes the addon, which reads bags, bank and mail."),
+                           action: (title: L("Importa dal gioco", "Import from the game"), run: { Task { await model.importFromGame() } }),
+                           help: L("Qui compare dove conviene vendere ciò che hai: la tua casa, Blackwater o un mercante. Serve l'addon, che legge borse, banca e posta.",
+                                   "Where to sell what you hold appears here: your own house, Blackwater or a merchant. It takes the addon, which reads bags, bank and mail."),
+                           prominent: false)
             } else {
                 Table(d.stock) {
                     TableColumn(L("Oggetto", "Item")) { l in Text(l.name).lineLimit(1) }.width(min: 130, ideal: 180)
-                    TableColumn(L("Q.tà", "Qty")) { l in Text("\(l.quantity)").numeric() }.width(44)
+                    TableColumn(L("Q.tà", "Qty")) { l in Text(Fmt.int(l.quantity)).numeric() }.width(44)
                     TableColumn(L("Vendi a", "Sell at")) { l in Text(Self.sellAt(l)).lineLimit(1) }.width(min: 80, ideal: 96)
                     TableColumn(L("Netto", "Net")) { l in Text(coins: Self.bestNet(l)).numeric() }.width(min: 76, ideal: 90)
                     TableColumn(L("A casa tua", "At home")) { l in Text(coins: l.homeNet).numeric() }.width(min: 76, ideal: 90)
                     TableColumn(L("In più", "Gain")) { l in MoneyText(copper: l.gain, signed: true) }.width(min: 70, ideal: 84)
                     TableColumn(L("Consiglio", "Advice")) { l in
-                        Text(l.line).font(.callout).foregroundStyle(.secondary).lineLimit(2).help(l.line)
+                        Text(l.line).font(.callout).foregroundStyle(.secondary).lineLimit(1).help(l.line)
                     }.width(min: 260, ideal: 440)
                 }
             }
-        }
-        .overlay(alignment: .bottom) {
-            Text(L("Netto dopo il taglio della casa e il deposito che ci si aspetta di perdere. Un'altra casa è consigliata solo se rende almeno il 10% in più.",
-                   "Net after the house's cut and the deposit expected to be lost. Another house is advised only when it brings at least 10% more."))
-                .font(.caption2).foregroundStyle(.secondary).padding(8).frame(maxWidth: .infinity).background(.bar)
         }
     }
 
@@ -358,9 +452,6 @@ struct MarketsView: View {
     private func categories(_ d: CrossMarket) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text(L("Dove costa meno ogni categoria: 1,00× è la casa più economica, 1,20× costa il 20% in più (mediana degli oggetti che si vendono). Sotto: liquidità mediana da 0 a 100 e numero di oggetti.",
-                       "Where each category costs least: 1.00× is the cheapest house, 1.20× costs 20% more (median of the items that sell). Below: median liquidity from 0 to 100 and number of items."))
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
                     GridRow {
                         Text(L("Categoria", "Category")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -392,7 +483,7 @@ struct MarketsView: View {
             tint = Color.well
         }
         return VStack(alignment: .leading, spacing: 2) {
-            Text(index.map { String(format: "%.2f×", $0) } ?? "—").font(.callout.monospacedDigit().weight(.medium))
+            Text(index.map { Fmt.number($0, digits: 2) + "×" } ?? "—").font(.callout.monospacedDigit().weight(.medium))
             Text(c.map { L("liquidità \($0.liquidity) · \($0.items) oggetti", "liquidity \($0.liquidity) · \($0.items) items") } ?? L("non in vendita", "not listed"))
                 .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
@@ -410,14 +501,14 @@ struct MarketsView: View {
 
     private var metrics: [Metric] {
         [
-            Metric(id: L("Prezzo minimo", "Lowest price")) { Fmt.money($0.min) },
-            Metric(id: L("Valore di mercato", "Market value")) { Fmt.money($0.market) + ($0.outlier ? " ⚠︎" : "") },
-            Metric(id: L("Mediana del mese", "Month's median")) { h in h.historyMedian.map { Fmt.money($0) } ?? "—" },
-            Metric(id: L("In vendita", "Listed")) { L("\($0.quantity) in \($0.auctions) aste", "\($0.quantity) in \($0.auctions) auctions") },
+            Metric(id: L("Prezzo minimo", "Lowest price")) { Fmt.coins($0.min) },
+            Metric(id: L("Valore di mercato", "Market value")) { Fmt.coins($0.market) + ($0.outlier ? " ⚠︎" : "") },
+            Metric(id: L("Mediana del mese", "Month's median")) { h in Fmt.coins(h.historyMedian) },
+            Metric(id: L("In vendita", "Listed")) { L("\(Fmt.int($0.quantity)) in \(Fmt.int($0.auctions)) aste", "\(Fmt.int($0.quantity)) in \(Fmt.int($0.auctions)) auctions") },
             Metric(id: L("Venduti al giorno", "Sold a day")) { "\(Fmt.number($0.soldPerDay)) (\(Self.salesName($0.sales)))" },
             Metric(id: L("Quota che si vende", "Sell-through")) { h in h.sellThrough.map { Fmt.ratio($0) } ?? "—" },
-            Metric(id: L("Giorni di offerta", "Days of supply")) { Fmt.number($0.daysOfSupply) },
-            Metric(id: L("Netto per unità venduta", "Net per unit sold")) { Fmt.money($0.netUnit) },
+            Metric(id: L("Giorni di offerta", "Days of supply")) { Fmt.days($0.daysOfSupply) },
+            Metric(id: L("Netto per unità venduta", "Net per unit sold")) { Fmt.coins($0.netUnit) },
             Metric(id: L("Comprarne 10", "Buying 10")) { Self.cost($0, 10) },
             Metric(id: L("Comprarne 50", "Buying 50")) { Self.cost($0, 50) },
             Metric(id: L("Variazione 7 giorni", "7-day change")) { h in Fmt.percent(h.change7d.map { $0 * 100 }) },
@@ -428,7 +519,7 @@ struct MarketsView: View {
 
     static func cost(_ h: CrossHouseItem, _ units: UInt64) -> String {
         guard let c = h.buyCosts.first(where: { $0.units == units }) else { return L("non così tanti a un prezzo noto", "not that many at a known price") }
-        return Fmt.money(c.total) + (h.exactDepth ? "" : " ~")
+        return Fmt.coins(c.total) + (h.exactDepth ? "" : " ~")
     }
 
     private struct HousePoint: Identifiable {
@@ -440,7 +531,9 @@ struct MarketsView: View {
 
     private var comparison: some View {
         Group {
-            if let c = item {
+            if !matches.isEmpty {
+                matchList
+            } else if let c = item {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Theme.gap) {
                         HStack(alignment: .firstTextBaseline) {
@@ -486,7 +579,7 @@ struct MarketsView: View {
                                             Text(Self.route(o)).frame(width: 190, alignment: .leading)
                                             Chip(text: o.kindName, color: Self.kindColor(o.kind))
                                             Spacer()
-                                            Text("\(o.quantity) ×").monospacedDigit().foregroundStyle(.secondary)
+                                            Text(Fmt.int(o.quantity) + " ×").monospacedDigit().foregroundStyle(.secondary)
                                             MoneyText(copper: o.netProfit, signed: true)
                                             Text(Fmt.days(o.daysToSell)).monospacedDigit().foregroundStyle(.secondary).frame(width: 60, alignment: .trailing)
                                         }
@@ -499,9 +592,37 @@ struct MarketsView: View {
                 }
             } else {
                 EmptyState(icon: "square.split.2x1", title: L("Un oggetto nelle tre case", "One item in the three houses"),
-                           message: L("Scegli un'operazione e premi «Confronta le case», oppure scrivi qui sopra il numero dell'oggetto.",
-                                      "Pick a trade and press “Compare the houses”, or type the item's number above."))
+                           message: L("Scrivi qui sopra il nome o il numero dell'oggetto, o premi «Confronta le case» su un'operazione.",
+                                      "Type the item's name or number above, or press “Compare the houses” on a trade."))
             }
+        }
+    }
+
+    /// The items whose name matches the search, to pick one.
+    private var matchList: some View {
+        ScrollView {
+            Panel(title: L("Scegli l'oggetto", "Pick the item")) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(matches) { r in
+                        Button {
+                            matches = []
+                            query = r.name
+                            Task { await compare(r.itemId) }
+                        } label: {
+                            HStack(spacing: 8) {
+                                ItemIcon(icon: r.icon, quality: r.quality, size: 22)
+                                ItemName(name: r.name, quality: r.quality)
+                                Spacer()
+                                Text(coins: r.marketValue).font(.callout.monospacedDigit())
+                            }
+                            .padding(.vertical, 3)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(Theme.page)
         }
     }
 

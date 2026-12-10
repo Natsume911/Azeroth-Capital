@@ -8,6 +8,8 @@ struct AccountingView: View {
     @State private var entries: [LedgerLine] = []
     @State private var crafts: [CraftResultInfo] = []
     @State private var showAdd = false
+    /// The ledger entry whose deletion is being confirmed.
+    @State private var deleting: LedgerLine?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -19,6 +21,8 @@ struct AccountingView: View {
                     Text(L("1 anno", "1 year")).tag(365)
                 }
                 .frame(width: 220)
+                HelpTip(L("Le vendite e gli acquisti all'asta arrivano dalle fatture nella posta in gioco (apri la cassetta postale con l'addon attivo). Il profitto per oggetto usa il costo FIFO degli acquisti registrati; un oggetto creato costa i reagenti che ha consumato (l'addon conta le creazioni dalla versione 0.6). Ciò che hai raccolto da te non ha costo.",
+                          "Auction sales and purchases come from the invoices in your in-game mailbox (open the mailbox with the addon enabled). Per-item profit uses the FIFO cost of recorded purchases; a crafted item costs the reagents it used up (the addon counts crafts from version 0.6). What you gathered yourself has no cost."))
                 Spacer()
                 Button {
                     Task {
@@ -35,47 +39,74 @@ struct AccountingView: View {
             .padding(10)
             if let r = report {
                 TileGrid {
-                    MetricTile(title: L("Entrate", "Income"), value: Fmt.gold(r.income), tint: .profit)
-                    MetricTile(title: L("Uscite", "Expenses"), value: Fmt.gold(r.expenses), tint: .loss)
-                    MetricTile(title: L("Flusso netto", "Net flow"), value: Fmt.gold(r.netCashFlow), tint: Color.signed(r.netCashFlow))
-                    MetricTile(title: L("Tagli d'asta pagati", "Auction cuts paid"), value: Fmt.gold(r.feesPaid))
-                    MetricTile(title: L("Profitto realizzato (FIFO)", "Realised profit (FIFO)"), value: Fmt.gold(r.realizedProfit),
-                               detail: r.unitsWithoutCost > 0
-                                   ? L("\(r.unitsWithoutCost) pezzi venduti senza costo noto", "\(r.unitsWithoutCost) units sold with no known cost")
-                                   : L("acquisti e creazioni al loro costo", "purchases and crafts at their cost"),
-                               tint: Color.signed(r.realizedProfit))
+                    MetricTile(title: L("Entrate", "Income"), copper: r.income, tint: .profit)
+                    MetricTile(title: L("Uscite", "Expenses"), copper: r.expenses, tint: .loss)
+                    MetricTile(title: L("Flusso netto", "Net flow"), copper: r.netCashFlow, signed: true, tint: Color.signed(r.netCashFlow))
+                    MetricTile(title: L("Tagli d'asta pagati", "Auction cuts paid"), copper: r.feesPaid)
+                    MetricTile(title: L("Profitto realizzato", "Realised profit"), copper: r.realizedProfit, signed: true,
+                               detail: r.unitsWithoutCost > 0 ? nil : L("acquisti e creazioni al loro costo", "purchases and crafts at their cost"),
+                               tint: Color.signed(r.realizedProfit),
+                               help: L("Metodo FIFO: ogni pezzo venduto costa quanto i primi acquisti registrati non ancora venduti; un oggetto creato costa i reagenti che ha consumato. I pezzi venduti senza costo noto contano a costo zero.",
+                                       "FIFO method: each unit sold costs what the earliest recorded purchases not yet sold cost; a crafted item costs the reagents it used up. Units sold with no known cost count at zero cost."),
+                               badge: r.unitsWithoutCost > 0 ? L("\(Fmt.int(r.unitsWithoutCost)) pz senza costo", "\(Fmt.int(r.unitsWithoutCost)) units without cost") : nil)
                 }
                 .padding(.horizontal, 10)
             }
             if !crafts.isEmpty {
                 CraftResultsPanel(rows: crafts).padding(.horizontal, 10).padding(.top, 10)
             }
+            ledger
+                .padding(10)
+        }
+        .alert(L("Eliminare questo movimento?", "Delete this entry?"),
+               isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+               presenting: deleting) { e in
+            Button(L("Annulla", "Cancel"), role: .cancel) {}
+            Button(L("Elimina", "Delete"), role: .destructive) { Task { await delete(e) } }
+        } message: { e in
+            Text(verbatim: "\(kind(e.kind)) · \(e.itemName) · \(Fmt.signedCoins(e.amount))")
+        }
+        .sheet(isPresented: $showAdd) { AddEntrySheet { await load() }.environmentObject(model) }
+        .task(id: "\(model.revision)|\(days)") { await load() }
+    }
+
+    /// The ledger. The counterparty column shows only when some entry names
+    /// one (the game's invoices often do not).
+    @ViewBuilder
+    private var ledger: some View {
+        if entries.contains(where: { $0.counterparty != nil }) {
             Table(entries) {
                 TableColumn(L("Data", "Date")) { e in Text(Fmt.date(e.at)) }.width(150)
                 TableColumn(L("Tipo", "Type")) { e in Text(kind(e.kind)) }.width(110)
                 TableColumn(L("Oggetto", "Item")) { e in Text(e.itemName) }
-                TableColumn(L("Qtà", "Qty")) { e in Text("\(e.quantity)").numeric() }.width(50)
+                TableColumn(L("Qtà", "Qty")) { e in Text(Fmt.int(e.quantity)).numeric() }.width(50)
                 TableColumn(L("Importo", "Amount")) { e in MoneyText(copper: e.amount, signed: true) }
-                TableColumn(L("Taglio", "Cut")) { e in Text(e.fee > 0 ? Fmt.money(e.fee) : "").numeric() }
+                TableColumn(L("Taglio", "Cut")) { e in Text(coins: e.fee > 0 ? e.fee : nil).numeric() }
                 TableColumn(L("Controparte", "Counterparty")) { e in
                     // The invoice does not always name the buyer (commodities
                     // sold to several players, for one).
-                    Text(e.counterparty ?? L("non indicato", "not given")).foregroundStyle(e.counterparty == nil ? Color.secondary.opacity(0.6) : Color.secondary)
+                    Text(e.counterparty ?? "—").foregroundStyle(.secondary)
                         .help(e.counterparty == nil ? L("La fattura del gioco non riporta sempre l'acquirente, per esempio quando una merce va a più compratori.", "The game's invoice does not always name the buyer, for instance when a commodity goes to several buyers.") : "")
                 }
-                TableColumn("") { e in
-                    Button { Task { _ = await model.call { try $0.deleteLedgerEntry(id: e.id) }; await load() } } label: { Image(systemName: "trash") }
-                        .buttonStyle(.borderless)
-                }
-                .width(30)
+                TableColumn("") { e in RowDeleteButton { deleting = e } }.width(30)
             }
-            .padding(10)
-            Text(L("Le vendite e gli acquisti all'asta arrivano dalle fatture nella posta in gioco (apri la cassetta postale con l'addon attivo). Il profitto per oggetto usa il costo FIFO degli acquisti registrati; un oggetto creato costa i reagenti che ha consumato (l'addon conta le creazioni dalla versione 0.6). Ciò che hai raccolto da te non ha costo.",
-                   "Auction sales and purchases come from the invoices in your in-game mailbox (open the mailbox with the addon enabled). Per-item profit uses the FIFO cost of recorded purchases; a crafted item costs the reagents it used up (the addon counts crafts from version 0.6). What you gathered yourself has no cost."))
-                .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.bottom, 10)
+        } else {
+            Table(entries) {
+                TableColumn(L("Data", "Date")) { e in Text(Fmt.date(e.at)) }.width(150)
+                TableColumn(L("Tipo", "Type")) { e in Text(kind(e.kind)) }.width(110)
+                TableColumn(L("Oggetto", "Item")) { e in Text(e.itemName) }
+                TableColumn(L("Qtà", "Qty")) { e in Text(Fmt.int(e.quantity)).numeric() }.width(50)
+                TableColumn(L("Importo", "Amount")) { e in MoneyText(copper: e.amount, signed: true) }
+                TableColumn(L("Taglio", "Cut")) { e in Text(coins: e.fee > 0 ? e.fee : nil).numeric() }
+                TableColumn("") { e in RowDeleteButton { deleting = e } }.width(30)
+            }
         }
-        .sheet(isPresented: $showAdd) { AddEntrySheet { await load() }.environmentObject(model) }
-        .task(id: "\(model.revision)|\(days)") { await load() }
+    }
+
+    private func delete(_ e: LedgerLine) async {
+        let id = e.id
+        _ = await model.call { try $0.deleteLedgerEntry(id: id) }
+        await load()
     }
 
     private func kind(_ k: String) -> String {
@@ -144,13 +175,36 @@ struct AddEntrySheet: View {
     }
 }
 
+/// The delete button of a ledger row: it appears while the pointer is over
+/// it, and asks before deleting (UX rule R11).
+private struct RowDeleteButton: View {
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "trash").foregroundStyle(Color.loss)
+        }
+        .buttonStyle(.borderless)
+        .opacity(hovering ? 1 : 0)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .help(L("Elimina questo movimento…", "Delete this entry…"))
+        .accessibilityLabel(L("Elimina questo movimento", "Delete this entry"))
+    }
+}
+
 /// Each recipe crafted in the period: what the app expected when you made
 /// it, beside what its units brought once sold.
 struct CraftResultsPanel: View {
     let rows: [CraftResultInfo]
 
     var body: some View {
-        Panel(title: L("Creazioni: previsto e realizzato", "Crafts: expected and realised")) {
+        Panel(title: L("Creazioni: previsto e realizzato", "Crafts: expected and realised"), help: L(
+            "Previsto: ciò che l'app si aspettava quando hai creato, ai prezzi di quel momento. Realizzato: quanto hanno reso i pezzi venduti, al netto del taglio, meno i reagenti comprati per loro (FIFO). I pezzi non ancora venduti restano fuori finché non si vendono.",
+            "Expected: what the app expected when you crafted, at that moment's prices. Realised: what the units sold brought, net of the cut, less the reagents bought for them (FIFO). Units not sold yet stay out until they sell."
+        )) {
             VStack(alignment: .leading, spacing: 6) {
                 Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                     GridRow {
@@ -172,16 +226,11 @@ struct CraftResultsPanel: View {
                             Text(coins: r.expectedNetPerUnit).monospacedDigit()
                             Text(coins: r.realizedNetPerUnit).monospacedDigit()
                                 .foregroundStyle(r.realizedNetPerUnit.flatMap { real in r.expectedNetPerUnit.map { Color.signed(real - $0) } } ?? Color.primary)
-                            Text(r.expectedProfitOfSold.map { ($0 > 0 ? "+" : "") + Fmt.money($0) } ?? "—").monospacedDigit()
+                            Text(r.expectedProfitOfSold.map { Fmt.signedCoins($0) } ?? "—").monospacedDigit()
                             MoneyText(copper: r.realized, signed: true)
                         }
                     }
                 }
-                Text(L(
-                    "Previsto: ciò che l'app si aspettava quando hai creato, ai prezzi di quel momento. Realizzato: quanto hanno reso i pezzi venduti, al netto del taglio, meno i reagenti comprati per loro (FIFO). I pezzi non ancora venduti restano fuori finché non si vendono.",
-                    "Expected: what the app expected when you crafted, at that moment's prices. Realised: what the units sold brought, net of the cut, less the reagents bought for them (FIFO). Units not sold yet stay out until they sell."
-                ))
-                .font(.caption).foregroundStyle(.secondary)
             }
         }
     }
