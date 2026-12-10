@@ -214,14 +214,24 @@ fn next_session(at: u32, sessions: &[u32]) -> u32 {
 
 /// The length to list a lot for ([module docs](self)).
 pub fn pick_duration(lot: &LotToSell) -> DurationAdvice {
-    let mut per = [DurationOutcome { hours: 0, p_first: 0.0, sold: 0.0, lost_listings: 0.0, net_per_unit: 0.0 }; 3];
     let per_hour = lot.sold_per_day.max(0.0) / 24.0;
+    pick_duration_with(lot, &|d, at| {
+        let rate = per_hour * rhythm_over(at % 24, d);
+        crate::liquidity::sell_odds(lot.quantity, lot.ahead, rate, lot.curve, f64::from(d), lot.correction).p_first
+    })
+}
+
+/// [`pick_duration`] with the chance that a listing of `d` hours posted at
+/// hour of the day `at` (UTC) sells the lot given by `chance(d, at)`: the
+/// chances of the house's own auctions ([`crate::lives`]) where they are
+/// used, the reconstruction from the hourly lowest price elsewhere.
+pub fn pick_duration_with(lot: &LotToSell, chance: &dyn Fn(u32, u32) -> f64) -> DurationAdvice {
+    let mut per = [DurationOutcome { hours: 0, p_first: 0.0, sold: 0.0, lost_listings: 0.0, net_per_unit: 0.0 }; 3];
     for (k, d) in DURATIONS.iter().enumerate() {
         let mut at = lot.now_hour % 24;
         let (mut unsold, mut sold, mut lost, mut first) = (1.0f64, 0.0f64, 0.0f64, 0.0f64);
         for listing in 0..crate::fees::MAX_LISTINGS {
-            let rate = per_hour * rhythm_over(at % 24, *d);
-            let p = crate::liquidity::sell_odds(lot.quantity, lot.ahead, rate, lot.curve, f64::from(*d), lot.correction).p_first;
+            let p = chance(*d, at % 24).clamp(0.0, 1.0);
             if listing == 0 {
                 first = p;
             }

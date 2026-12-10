@@ -250,6 +250,17 @@ pub struct SellAdviceInfo {
     /// Own auctions the chance was corrected on: "tuned on N of your
     /// auctions" (0: "first estimate", the market's figures alone).
     pub tuned_on: u32,
+    /// Where the chance comes from: `auctions` (this house's own auctions
+    /// followed hour by hour by the Battle.net scans, for a length whose
+    /// test they passed), `hours` (the reconstruction from the item's
+    /// hourly lowest price), `first` (first estimate); the auctions of the
+    /// lot's cell when from auctions; whether the hours of sale were
+    /// measured on the house; and the segment of the liquidity card's
+    /// source line, joined to the others with " · ", in the app's language.
+    pub odds_source: String,
+    pub odds_cases: u32,
+    pub sale_hours: bool,
+    pub odds_text: String,
 }
 
 impl From<&engine::SellAdvice> for SellAdviceInfo {
@@ -264,6 +275,10 @@ impl From<&engine::SellAdvice> for SellAdviceInfo {
             curve_days: a.curve_days,
             sessions: a.sessions,
             tuned_on: a.tuned_on,
+            odds_source: a.odds_source.clone(),
+            odds_cases: a.odds_cases,
+            sale_hours: a.sale_hours,
+            odds_text: a.odds_text.clone(),
             sessions_source: match a.sessions_source {
                 engine::SessionsSource::Measured => "measured",
                 engine::SessionsSource::Setting => "setting",
@@ -3368,6 +3383,150 @@ impl CalibrationInfo {
             picks_used: b.picks_ok().is_some(),
             persistence_cases: b.persistence.as_ref().map_or(0, |p| p.cases()),
             persistence_used: b.persistence_ok().is_some(),
+        }
+    }
+}
+
+/// The lives of a house's auctions from the hourly Battle.net scans, for
+/// Settings › Data: what is kept, whether the player's auctions are found
+/// by id or by price, and whether the chances from real auctions passed
+/// their test (and why not).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct AuctionLivesInfo {
+    pub market: String,
+    /// A scan of the house was compared with the one before in the last
+    /// three hours; when the last scan was taken.
+    pub tracking: bool,
+    pub last_scan: Option<i64>,
+    /// Days with scans compared, of the 7 the first test needs.
+    pub days: u32,
+    pub days_needed: u32,
+    /// Raw lives kept (7 days), those still open, rows of the curves (30
+    /// days), and the whole database file in bytes.
+    pub lives: u64,
+    pub open: u64,
+    pub curve_rows: u64,
+    pub database_bytes: i64,
+    /// `id` (the game's ids agreed with the scans' on `id_needed` of the
+    /// player's auctions, none against) or `price` (item, quantity, price
+    /// and time); agreeing and contradicting auctions so far.
+    pub matching: String,
+    pub id_matches: u32,
+    pub id_contradictions: u32,
+    pub id_needed: u32,
+    /// `no_scans`, `collecting`, `few`, `worse`, `on`, `reverted`.
+    pub state: String,
+    /// The test per length of auction (2, 8, 24 hours).
+    pub horizons: Vec<LivesHorizonInfo>,
+    /// The hours of sale measured on the house are used.
+    pub sale_hours: bool,
+    pub measured_at: Option<i64>,
+    /// The player's own auctions gone early in the scans whose end the
+    /// addon recorded, and those he had cancelled.
+    pub own_gone_early: u32,
+    pub own_cancelled: u32,
+    /// The lines of Settings › Data, in the app's language.
+    pub sentences: Vec<String>,
+}
+
+/// The test of the chances from real auctions at one length.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct LivesHorizonInfo {
+    pub hours: u32,
+    /// `on`, `few`, `worse`, `reverted`.
+    pub state: String,
+    /// Auctions held out and scored over the last 30 days, and the days.
+    pub cases: u64,
+    pub days: u32,
+    /// Brier scores (lower is better): the chances from real auctions and
+    /// the reconstruction from the lowest price; the upper end of the 95 %
+    /// interval of their difference (below zero: better beyond the noise,
+    /// what the test asks).
+    pub brier_auctions: f64,
+    pub brier_reconstruction: f64,
+    pub difference_high: f64,
+    pub in_use: bool,
+}
+
+impl From<engine::LivesState> for AuctionLivesInfo {
+    fn from(s: engine::LivesState) -> Self {
+        AuctionLivesInfo {
+            market: s.market,
+            tracking: s.tracking,
+            last_scan: s.last_scan,
+            days: s.days,
+            days_needed: s.days_needed,
+            lives: s.lives,
+            open: s.open,
+            curve_rows: s.curve_rows,
+            database_bytes: s.database_bytes,
+            matching: s.matching,
+            id_matches: s.id_matches,
+            id_contradictions: s.id_contradictions,
+            id_needed: s.id_needed,
+            state: s.state,
+            horizons: s
+                .horizons
+                .iter()
+                .map(|h| LivesHorizonInfo { hours: h.hours, state: h.state().into(), cases: h.cases, days: h.days, brier_auctions: h.curves_used(), brier_reconstruction: h.recon, difference_high: h.diff_high, in_use: h.in_use })
+                .collect(),
+            sale_hours: s.sale_hours,
+            measured_at: s.measured_at,
+            own_gone_early: s.own_gone_early,
+            own_cancelled: s.own_cancelled,
+            sentences: s.sentences,
+        }
+    }
+}
+
+/// One of the player's auctions the hourly scans saw go (the record's
+/// "closed while you were away"): provisional until the addon's own record
+/// confirms or corrects it.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct AwayAuctionInfo {
+    pub character: String,
+    pub market: String,
+    pub item_id: u32,
+    pub name: String,
+    pub quantity: u64,
+    pub unit_price: i64,
+    pub posted_at: i64,
+    /// `early` (probably sold), `withdrawn` (probably cancelled), `late`
+    /// (probably expired).
+    pub gone: String,
+    /// The last scan it was there and the first it was missing from.
+    pub gone_after: i64,
+    pub gone_by: i64,
+    /// `id` or `price`.
+    pub matched: String,
+    /// No session of the character covered those hours.
+    pub away: bool,
+    /// `provisional`, `confirmed`, `corrected`.
+    pub state: String,
+    /// What the addon recorded: `sold`, `expired`, `cancelled`.
+    pub outcome: Option<String>,
+    /// The line, in the app's language.
+    pub text: String,
+}
+
+impl From<engine::AwayAuction> for AwayAuctionInfo {
+    fn from(a: engine::AwayAuction) -> Self {
+        AwayAuctionInfo {
+            character: a.character,
+            market: a.market,
+            item_id: a.item_id,
+            name: a.name,
+            quantity: a.quantity,
+            unit_price: a.unit_price,
+            posted_at: a.posted_at,
+            gone: a.gone,
+            gone_after: a.gone_after,
+            gone_by: a.gone_by,
+            matched: a.matched,
+            away: a.away,
+            state: a.state,
+            outcome: a.outcome,
+            text: a.text,
         }
     }
 }

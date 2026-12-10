@@ -163,6 +163,15 @@ impl Engine {
         let rows = merge_auctions(export, now);
         if !rows.is_empty() {
             db.upsert_own_auctions(&rows)?;
+            // The auctions just learned, looked for in the scans already
+            // taken of their houses.
+            let markets: std::collections::BTreeSet<&str> = rows.iter().map(|r| r.market.as_str()).collect();
+            for m in markets {
+                let at = db.setting(&crate::refresh::scan_key_of(m))?.and_then(|v| v.parse::<Timestamp>().ok());
+                if let Some(at) = at {
+                    crate::lives::track_own(&db, m, at)?;
+                }
+            }
         }
         drop(db);
         self.match_outcomes(export, now)

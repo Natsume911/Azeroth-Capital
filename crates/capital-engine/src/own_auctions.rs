@@ -47,6 +47,16 @@ pub struct OwnAuctionView {
     /// player's auctions, an invoice, the game's message), not an estimate.
     #[serde(default)]
     pub sold_known: bool,
+    /// When the hourly scans of the house saw it go with time left after
+    /// the game's last look (probably sold): the last scan it was there,
+    /// the first it was missing from, and how it was found in them (`id`
+    /// or `price`). The scans replace the guess from the prices.
+    #[serde(default)]
+    pub gone_after: Option<Timestamp>,
+    #[serde(default)]
+    pub gone_by: Option<Timestamp>,
+    #[serde(default)]
+    pub gone_match: Option<String>,
 }
 
 /// The prices must be this much newer than the game's look at the auctions
@@ -152,6 +162,10 @@ impl Engine {
         // Outcomes the addon recorded: a sale it saw is a fact, and replaces
         // the estimate from the prices.
         let recorded = db.own_auction_records(now - 3 * capital_core::DAY)?;
+        // What the hourly scans saw of the auctions not ended yet: surer
+        // than the prices, short of the addon's own record.
+        let scans: Vec<capital_store::OwnScan> = db.own_scans(None, now - 3 * capital_core::DAY)?.into_iter().filter(|r| r.outcome.is_none() && (r.trace.gone.is_some() || r.trace.seen.is_some())).collect();
+        let mut used_scans: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut books: HashMap<String, Option<(Timestamp, PriceBook)>> = HashMap::new();
         let mut out = Vec::new();
         // Units already counted as sold per house, item and price: several
@@ -200,6 +214,29 @@ impl Engine {
                     }
                     _ => None,
                 };
+                // The scans: gone with time left after the game's look
+                // (probably sold), gone in its last hours (not sold), or
+                // still on sale in a scan after it, with what went of it.
+                let scan = scans.iter().find(|r| {
+                    !used_scans.contains(&r.id) && r.character_id == c.id && r.market == key && r.item_id == h.item_id && (r.unit_price - unit_price).abs() <= 1 && r.quantity >= h.quantity
+                });
+                let mut gone = (None, None, None);
+                let sold_units = match scan {
+                    Some(r) if r.trace.gone.as_deref() == Some("early") && r.trace.gone_at.is_some_and(|g| seen.map_or(true, |s| g > s)) => {
+                        used_scans.insert(r.id.clone());
+                        gone = (r.trace.after, r.trace.gone_at, r.trace.matched.clone());
+                        Some(h.quantity)
+                    }
+                    Some(r) if matches!(r.trace.gone.as_deref(), Some("late") | Some("withdrawn")) => {
+                        used_scans.insert(r.id.clone());
+                        Some(0)
+                    }
+                    Some(r) if r.trace.gone.is_none() && r.trace.seen.zip(seen).is_some_and(|(sc, s)| sc > s) => {
+                        used_scans.insert(r.id.clone());
+                        Some(h.quantity.saturating_sub(r.trace.left.unwrap_or(h.quantity)))
+                    }
+                    _ => sold_units,
+                };
                 let fact = recorded.iter().find(|r| {
                     r.character_id == c.id && r.item_id == h.item_id && r.unit_price == unit_price && r.outcome == Some(capital_core::record::Outcome::Sold) && r.ended_at.zip(seen).is_some_and(|(e, s)| e >= s)
                 });
@@ -240,6 +277,9 @@ impl Engine {
                     sold_units,
                     sold_net,
                     sold_known,
+                    gone_after: gone.0.filter(|_| !sold_known),
+                    gone_by: gone.1.filter(|_| !sold_known),
+                    gone_match: gone.2.filter(|_| !sold_known),
                 });
             }
         }
@@ -329,6 +369,17 @@ impl Engine {
                         tr(&settings, &format!("Venduta: {}", a.name), &format!("Sold: {}", a.name)),
                         tr(&settings, &format!("{}: {n} a {price} venduti. {net} netti alla posta.", a.character), &format!("{}: {n} at {price} sold. {net} net in the mail.", a.character)),
                     )
+                } else if let (Some(after), Some(by)) = (a.gone_after, a.gone_by) {
+                    let clock = |t: Timestamp| format!("{:02}:{:02}", t.rem_euclid(capital_core::DAY) / 3_600, t.rem_euclid(3_600) / 60);
+                    let (how_it, how_en) = if a.gone_match.as_deref() == Some("id") { ("abbinata per identificativo", "matched by id") } else { ("abbinata per prezzo", "matched by price") };
+                    (
+                        tr(&settings, &format!("Probabilmente venduta: {}", a.name), &format!("Probably sold: {}", a.name)),
+                        tr(
+                            &settings,
+                            &format!("{}: {n} a {price} spariti dalla casa d'aste tra le {} e le {} UTC (scansioni orarie, {how_it}). Circa {net} netti alla posta, finché non arriva la fattura.", a.character, clock(after), clock(by)),
+                            &format!("{}: {n} at {price} gone from the auction house between {} and {} UTC (hourly scans, {how_en}). About {net} net in the mail, until the invoice arrives.", a.character, clock(after), clock(by)),
+                        ),
+                    )
                 } else {
                     (
                         tr(&settings, &format!("Probabilmente venduta: {}", a.name), &format!("Probably sold: {}", a.name)),
@@ -363,13 +414,21 @@ impl Engine {
         let net = format_money(sold.iter().map(|a| a.sold_net.unwrap_or(0)).sum());
         let n = sold.len();
         let first = sold.iter().max_by_key(|a| a.sold_net.unwrap_or(0)).map(|a| a.item_id);
+        let scanned = sold.iter().filter(|a| a.gone_by.is_some()).count();
+        let (from_it, from_en) = if scanned == n {
+            ("dalle scansioni orarie della casa", "from the hourly scans of the house")
+        } else if scanned > 0 {
+            ("dalle scansioni orarie e dai prezzi dell'ultima ora", "from the hourly scans and the latest prices")
+        } else {
+            ("stima dai prezzi dell'ultima ora", "an estimate from the latest prices")
+        };
         Ok(Some(Notice {
             kind: "sold".into(),
             item_id: first,
             text: tr(
                 &settings,
-                &format!("Mentre eri via: {n} aste probabilmente vendute, circa {net} netti da ritirare alla posta (stima dai prezzi dell'ultima ora)."),
-                &format!("While you were away: {n} auctions probably sold, about {net} net to collect from the mail (an estimate from the latest prices)."),
+                &format!("Mentre eri via: {n} aste probabilmente vendute, circa {net} netti da ritirare alla posta ({from_it})."),
+                &format!("While you were away: {n} auctions probably sold, about {net} net to collect from the mail ({from_en})."),
             ),
         }))
     }

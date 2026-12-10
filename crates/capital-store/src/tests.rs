@@ -441,7 +441,7 @@ fn the_goals_memory_and_what_an_advice_realised_are_kept() {
         conn.execute("INSERT INTO advice_outcome(advice_id, posted, sold, updated_at) VALUES (1, 5, 3, 200)", []).unwrap();
     }
     let s = Store::open(&path).unwrap();
-    assert_eq!(s.schema_version().unwrap(), 12);
+    assert_eq!(s.schema_version().unwrap(), schema::MIGRATIONS.len() as i64);
     let o = &s.advice_outcomes(0).unwrap()[0];
     assert_eq!((o.posted, o.sold, o.realised, o.left_units, o.left_value), (5, 3, None, 0, 0), "kept, with nothing realised yet");
     // A closed batch: its profit and what was left at the merchant's price.
@@ -482,4 +482,96 @@ fn the_goals_memory_and_what_an_advice_realised_are_kept() {
     assert_eq!(s.goal_days(None).unwrap().len(), 2);
     s.enforce_retention(deadline + 31 * 86_400, MAX_HISTORY_SECS).unwrap();
     assert!(s.goal_days(None).unwrap().is_empty());
+}
+
+#[test]
+fn auction_lives_are_kept_compact_and_short() {
+    use capital_core::lives::{step, LifeEnd};
+    use capital_core::velocity::{RawAuction, TimeLeft};
+    let raw = |id: u64, qty: u64, price: i64, tl: TimeLeft| RawAuction { id, item_id: 2447, variant: String::new(), quantity: qty, unit_price: price, time_left: tl };
+    let mut s = Store::open_in_memory().unwrap();
+    let m = "eu/normal/alliance";
+    let t0 = 86_400 * 20_000;
+    let sales: HashMap<ItemId, f64> = [(2447, 120.0)].into_iter().collect();
+    let s0 = vec![raw(1, 5, 100, TimeLeft::VeryLong)];
+    let s1 = vec![raw(1, 5, 100, TimeLeft::VeryLong), raw(2, 10, 99, TimeLeft::VeryLong), raw(3, 4, 120, TimeLeft::Long)];
+    let s2 = vec![raw(3, 4, 120, TimeLeft::Long)];
+    // The first scan pair: two lives start (the auction of the first scan
+    // has none: its posting time is not known).
+    let ended = s.record_life_step(m, &step(&s0, t0, &s1, t0 + 3_600, &sales), t0, t0 + 3_600).unwrap();
+    assert!(ended.is_empty());
+    assert_eq!(s.life_counts(m).unwrap().lives, 2);
+    // An hour later the new lowest is gone with hours left: gone early.
+    let ended = s.record_life_step(m, &step(&s1, t0 + 3_600, &s2, t0 + 7_200, &sales), t0 + 3_600, t0 + 7_200).unwrap();
+    assert_eq!(ended.len(), 1, "auction 1 had no life");
+    let l = &ended[0];
+    assert_eq!((l.auction_id, l.end, l.first_seen, l.last_seen, l.ended_at), (2, LifeEnd::GoneEarly, t0 + 3_600, t0 + 3_600, Some(t0 + 7_200)));
+    assert_eq!(l.day_sales, Some(120.0));
+    assert_eq!(s.life(m, 2).unwrap().unwrap().end, LifeEnd::GoneEarly);
+    let rows = s.life_curve_rows(m, 0, i64::MAX).unwrap();
+    assert_eq!(rows.iter().map(|r| (r.horizon, r.cases, r.gone)).collect::<Vec<_>>(), vec![(2, 1, 1), (24, 1, 1)]);
+    assert_eq!(s.life_hour_rows(m, 0, i64::MAX).unwrap().iter().map(|r| r.seconds).sum::<i64>(), 7_200);
+    // The scans break off: the open life is cut, and what it showed counts
+    // at two hours (it was there for longer).
+    assert_eq!(s.cut_lives(m, t0 + 3 * 3_600 + 7_200).unwrap(), 1);
+    let l = s.life(m, 3).unwrap().unwrap();
+    assert_eq!(l.end, LifeEnd::Cut);
+    assert!(s.life_curve_rows(m, 0, i64::MAX).unwrap().iter().any(|r| r.horizon == 2 && r.cases == 1 && r.gone == 0));
+    assert_eq!(s.lives_first_seen(m, t0, t0 + 3_601).unwrap().len(), 2);
+    assert_eq!(s.lives_of_items(m, &[2447], t0).unwrap().len(), 2);
+    assert!(s.lives_of_items(m, &[1], t0).unwrap().is_empty());
+    // Scores, and the retention: raw lives 7 days, the rest 30.
+    let day = t0 / 86_400;
+    s.put_life_scores(m, &[capital_core::lives::DayScore { day, horizon: 24, cases: 10, curves: 1.0, curves_quarter: 1.1, recon: 2.0, recon_hours: 1.9, diff_sq: 0.5, hours_diff_sq: 0.1 }]).unwrap();
+    assert_eq!(s.life_scores(m, 0).unwrap()[0].diff_sq, 0.5);
+    s.enforce_retention(t0 + 8 * 86_400, MAX_HISTORY_SECS).unwrap();
+    assert_eq!(s.life_counts(m).unwrap().lives, 0);
+    assert!(!s.life_curve_rows(m, 0, i64::MAX).unwrap().is_empty() && !s.life_scores(m, 0).unwrap().is_empty());
+    s.enforce_retention(t0 + 31 * 86_400, MAX_HISTORY_SECS).unwrap();
+    assert!(s.life_curve_rows(m, 0, i64::MAX).unwrap().is_empty() && s.life_scores(m, 0).unwrap().is_empty() && s.life_hour_rows(m, 0, i64::MAX).unwrap().is_empty());
+    assert!(s.stats().unwrap().contains_key("auction_life"));
+    assert!(s.database_bytes().unwrap() > 0);
+}
+
+#[test]
+fn what_the_scans_saw_of_own_auctions_is_kept_beside_the_record() {
+    use capital_core::record::{Outcome, OwnAuctionRecord};
+    let mut s = Store::open_in_memory().unwrap();
+    let t0 = 86_400 * 20_000;
+    let rec = OwnAuctionRecord {
+        id: "C1:42".into(),
+        character_id: "C1".into(),
+        market: "eu/normal/alliance".into(),
+        auction_id: Some(42),
+        item_id: 2447,
+        quantity: 5,
+        unit_price: 100,
+        duration: 24,
+        deposit: 30,
+        ahead: Some(0),
+        lowest: Some(101),
+        posted_at: t0,
+        outcome: None,
+        ended_at: None,
+        sold: 0,
+        source: None,
+        advice_id: None,
+        previous: None,
+    };
+    s.upsert_own_auctions(std::slice::from_ref(&rec)).unwrap();
+    let trace = ScanTrace { scan_id: Some(42), matched: Some("id".into()), seen: Some(t0 + 3_600), left: Some(5), gone: Some("early".into()), after: Some(t0 + 3_600), gone_at: Some(t0 + 7_200) };
+    s.set_own_scan("C1:42", &trace).unwrap();
+    s.set_own_id_check("C1:42", 1).unwrap();
+    s.set_own_id_check("C1:42", -1).unwrap();
+    // The addon's record later says how it ended: the scans' trace stays.
+    s.upsert_own_auctions(&[OwnAuctionRecord { outcome: Some(Outcome::Sold), ended_at: Some(t0 + 9_000), sold: 5, source: Some("mail".into()), ..rec }]).unwrap();
+    let rows = s.own_scans(Some("eu/normal/alliance"), 0).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!((rows[0].outcome, rows[0].id_check, &rows[0].trace), (Some(Outcome::Sold), Some(1), &trace), "the first check stays");
+    assert!(s.own_scans(Some("eu/normal/horde"), 0).unwrap().is_empty());
+    assert_eq!(s.own_scans(None, 0).unwrap().len(), 1);
+    // Forgotten after 30 days; the auction stays in the record.
+    s.enforce_retention(t0 + 31 * 86_400, MAX_HISTORY_SECS).unwrap();
+    let rows = s.own_scans(None, 0).unwrap();
+    assert_eq!((rows[0].trace.clone(), rows[0].id_check, rows[0].outcome), (ScanTrace::default(), None, Some(Outcome::Sold)));
 }

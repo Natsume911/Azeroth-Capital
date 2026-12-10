@@ -428,6 +428,86 @@ ALTER TABLE advice_outcome ADD COLUMN realised INTEGER;
 ALTER TABLE advice_outcome ADD COLUMN left_units INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE advice_outcome ADD COLUMN left_value INTEGER NOT NULL DEFAULT 0;
 "#,
+    // 13 — the lives of a house's auctions, scan after scan of the official
+    // feed (with the player's own keys): when each was first and last seen,
+    // where it stood then, and how it went (gone early, gone late, still
+    // open, or cut where the scans broke off). Derived from Blizzard data:
+    // the raw lives are kept 7 days, what they add up to (the chance of
+    // being gone early by cell, the hours of the day they went in, the daily
+    // scores of those chances on auctions held out of their fit) 30 days.
+    // A house is a small number here (`life_house`), so that the raw lives
+    // stay compact; only the market's id and numbers are kept, never a
+    // seller. And, on the player's own auctions, what the scans saw of each
+    // (the auction it is in the feed, matched by id or by price; when it was
+    // last seen and its units then; when it went, early or late; whether the
+    // game's id agreed with the feed's), forgotten after 30 days.
+    r#"
+CREATE TABLE life_house (
+    id     INTEGER PRIMARY KEY,
+    market TEXT    NOT NULL UNIQUE
+);
+
+CREATE TABLE auction_life (
+    house      INTEGER NOT NULL,
+    auction_id INTEGER NOT NULL,
+    item_id    INTEGER NOT NULL,
+    quantity   INTEGER NOT NULL,
+    left_units INTEGER NOT NULL,
+    unit_price INTEGER NOT NULL,
+    first_seen INTEGER NOT NULL,
+    last_seen  INTEGER NOT NULL,
+    tl_first   INTEGER NOT NULL,
+    tl_last    INTEGER NOT NULL,
+    rel        INTEGER NOT NULL,
+    ahead      INTEGER NOT NULL,
+    sales10    INTEGER,
+    ended      INTEGER NOT NULL DEFAULT 0,
+    ended_at   INTEGER,
+    PRIMARY KEY (house, auction_id)
+) WITHOUT ROWID;
+
+CREATE TABLE life_curve (
+    house   INTEGER NOT NULL,
+    day     INTEGER NOT NULL,
+    horizon INTEGER NOT NULL,
+    cell    INTEGER NOT NULL,
+    cases   INTEGER NOT NULL,
+    gone    INTEGER NOT NULL,
+    PRIMARY KEY (house, day, horizon, cell)
+) WITHOUT ROWID;
+
+CREATE TABLE life_hours (
+    house   INTEGER NOT NULL,
+    day     INTEGER NOT NULL,
+    hour    INTEGER NOT NULL,
+    seconds INTEGER NOT NULL,
+    units   INTEGER NOT NULL,
+    PRIMARY KEY (house, day, hour)
+) WITHOUT ROWID;
+
+CREATE TABLE life_score (
+    house          INTEGER NOT NULL,
+    day            INTEGER NOT NULL,
+    horizon        INTEGER NOT NULL,
+    cases          INTEGER NOT NULL,
+    curves         REAL    NOT NULL,
+    curves_quarter REAL    NOT NULL,
+    recon          REAL    NOT NULL,
+    recon_hours    REAL    NOT NULL,
+    diff_sq        REAL    NOT NULL DEFAULT 0,
+    hours_diff_sq  REAL    NOT NULL DEFAULT 0,
+    PRIMARY KEY (house, day, horizon)
+) WITHOUT ROWID;
+
+ALTER TABLE own_auction ADD COLUMN scan_id INTEGER;
+ALTER TABLE own_auction ADD COLUMN scan_match TEXT;
+ALTER TABLE own_auction ADD COLUMN scan_seen INTEGER;
+ALTER TABLE own_auction ADD COLUMN scan_left INTEGER;
+ALTER TABLE own_auction ADD COLUMN scan_gone TEXT;
+ALTER TABLE own_auction ADD COLUMN scan_after INTEGER;
+ALTER TABLE own_auction ADD COLUMN scan_gone_at INTEGER;
+ALTER TABLE own_auction ADD COLUMN id_check INTEGER;
+"#,
 ];
 
 /// The migration (1-based) after which no name of another player is kept:

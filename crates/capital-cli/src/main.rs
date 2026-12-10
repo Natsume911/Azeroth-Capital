@@ -197,6 +197,22 @@ enum Command {
         /// auctions, and the guard. Needs no market data.
         #[arg(long)]
         tuning: bool,
+        /// The offline gate of the lives of the auctions: simulated houses
+        /// scanned every hour (a market with plenty of trade and a thin
+        /// one) through the whole pipeline of the app, in a database of
+        /// their own: the lives read against the truth, the chances against
+        /// the simulated chance of being bought, the gate in the product,
+        /// Brier scores with their intervals. A simulation: it proves the
+        /// pipeline, not the real market. Needs no market data.
+        #[arg(long)]
+        lives: bool,
+        /// With --lives: a big house (tens of thousands of listings) in a
+        /// temporary database file, to measure how much the database grows.
+        #[arg(long)]
+        big: bool,
+        /// With --lives: seeds of each house (default 1).
+        #[arg(long)]
+        seeds: Option<u64>,
         /// Simulated players for --goal and --tuning.
         #[arg(long)]
         players: Option<usize>,
@@ -237,6 +253,11 @@ enum Command {
         #[arg(long)]
         character: Option<String>,
     },
+    /// The lives of this house's auctions from the hourly Battle.net
+    /// scans: what is kept and how much room it takes, whether your own
+    /// auctions are found in the scans by id or by price, and whether the
+    /// chances from real auctions passed their test (and why not).
+    Lives,
     /// The record of your own results: your auctions by length (sold,
     /// expired, cancelled, deposits lost), what the app said would sell
     /// within the day and how often it did, the price you were paid against
@@ -966,6 +987,125 @@ fn print_paper(market: &MarketKey, r: &capital_core::backtest::decisions::PaperR
     println!("Asked prices, not sales: a comparison on paper, never a measure of what the app earned you.");
 }
 
+fn mib(bytes: i64) -> String {
+    format!("{:.1} MB", bytes as f64 / 1_048_576.0)
+}
+
+fn print_lives(s: &capital_engine::LivesState) {
+    println!("Auction lives at {} (from the hourly Battle.net scans; nothing leaves this computer).", s.market);
+    match s.last_scan {
+        Some(at) => println!("Last scan: {} UTC; {}.", show_day(at), if s.tracking { "following the auctions" } else { "not following now (no scan in the last three hours)" }),
+        None => println!("No scan of this house yet (they need Battle.net keys)."),
+    }
+    println!(
+        "Kept: {} raw lives (7 days; {} still open), {} rows of curves (30 days), {} days of scans of the {} the first test needs. Database file: {}.",
+        s.lives,
+        s.open,
+        s.curve_rows,
+        s.days,
+        s.days_needed,
+        mib(s.database_bytes)
+    );
+    println!(
+        "Gate a (your auctions in the scans): matched by {}; ids agreed on {} of your auctions, against on {} ({} must agree, none against).",
+        s.matching, s.id_matches, s.id_contradictions, s.id_needed
+    );
+    println!("Gate b (chances from real auctions): {}.", s.state);
+    for h in &s.horizons {
+        println!(
+            "  {:>2} h: {:<8} {:>6} held-out auctions over {} days; Brier, real auctions {:.4}, reconstruction from the lowest price {:.4}; difference {:+.4}, upper end of its 95 % interval {:+.4}{}",
+            h.hours,
+            h.state(),
+            h.cases,
+            h.days,
+            h.curves_used(),
+            h.recon,
+            h.diff,
+            h.diff_high,
+            if h.quarters { " (by quarter of the day)" } else { "" }
+        );
+    }
+    println!("Hours of sale measured on the house: {}.", if s.sale_hours { "used" } else { "not used" });
+    if s.own_gone_early > 0 {
+        println!("Your auctions gone early with an end recorded: {}, of which you cancelled {}.", s.own_gone_early, s.own_cancelled);
+    }
+    for line in &s.sentences {
+        println!("  · {line}");
+    }
+}
+
+fn print_lives_sim(reports: &[capital_engine::lives_sim::LivesSimReport]) {
+    println!("The lives of the auctions on simulated houses whose truth is known, through the app's whole pipeline. A simulation: it proves the pipeline, not the real market.");
+    for r in reports {
+        let c = &r.check;
+        println!(
+            "\n{} house (seed {}): {} items, {} days, {} scans, {:.0} listings a scan, {:.0} new auctions an hour; {} auctions posted in the days checked, {} never seen by a scan ({:.0} %).",
+            r.spec.name,
+            r.spec.seed,
+            r.spec.items,
+            r.spec.days,
+            r.scans,
+            r.listed,
+            r.new_per_hour,
+            c.posted,
+            c.never_seen,
+            c.never_seen as f64 * 100.0 / c.posted.max(1) as f64
+        );
+        println!(
+            "  Lives read: {}; gone early {} (bought or cancelled: {}, of which cancelled {}); withdrawn {} (really cancelled {}); gone late {} (really expired {}); cut {}.",
+            c.lives, c.gone_early, c.early_right, c.early_cancelled, c.withdrawn, c.withdrawn_right, c.gone_late, c.late_expired, c.cut
+        );
+        for x in &r.recovery {
+            println!(
+                "  {:>2} h: {} cells with {}+ lives ({} lives): gone early {:.3} against bought {:.3} on average; gap {:+.3} on average (tolerance {:.2}), largest {:.3}, {} cells over {:.2}: {}",
+                x.hours,
+                x.cells,
+                capital_engine::lives_sim::CHECK_MIN_CASES,
+                x.cases,
+                x.mean_gone,
+                x.mean_bought,
+                x.mean_gap,
+                capital_engine::lives_sim::RECOVERY_TOLERANCE,
+                x.max_gap,
+                x.cells_over,
+                capital_engine::lives_sim::CELL_TOLERANCE,
+                if x.passes { "holds" } else if x.cells == 0 { "no cell to check" } else { "does not hold" }
+            );
+        }
+        for b in &r.brier {
+            println!(
+                "  {:>2} h held out: {} auctions; Brier on \"gone early\" real auctions {:.4}, reconstruction {:.4}, difference {:+.4} (95 % {:+.4} to {:+.4}); on \"bought\" (the truth, unseen by the app) {:.4} against {:.4}, {:+.4} ({:+.4} to {:+.4})",
+                b.hours, b.cases, b.curves, b.recon, b.diff, b.diff_low, b.diff_high, b.curves_bought, b.recon_bought, b.diff_bought, b.diff_bought_low, b.diff_bought_high
+            );
+        }
+        println!(
+            "  The gate in the product: {}; lengths in use: {:?} (by quarter of the day: {:?}); hours of sale measured: {}.",
+            r.state,
+            r.in_use,
+            r.quarters,
+            if r.sale_hours { "used" } else { "not used" }
+        );
+        let o = &r.own;
+        println!(
+            "  Your auctions: {} posted, {} found in the scans ({} by id); gone early {} (bought {}, cancelled {}); gone late {} (expired {}); the record confirmed {}, corrected {}; matching by {} ({} agreed, {} against).",
+            o.posted, o.matched, o.by_id, o.gone_early, o.early_bought, o.early_cancelled, o.gone_late, o.late_expired, o.confirmed, o.corrected, o.matching, o.id_matches, o.id_contradictions
+        );
+        if let Some(d) = &r.db {
+            println!(
+                "  Database: {} at the end ({} of it the lives: {} raw lives, {:.0} bytes each, {} rows of curves); {} rows of the last scan; by day: {}.",
+                mib(d.bytes),
+                mib(d.lives_bytes),
+                d.lives,
+                d.bytes_per_life,
+                d.curve_rows,
+                d.last_scan_rows,
+                d.bytes_by_day.iter().map(|b| format!("{:.0}", *b as f64 / 1_048_576.0)).collect::<Vec<_>>().join(" ")
+            );
+        }
+        println!("  Expected: {}. {}.", r.expect, r.verdict);
+    }
+}
+
 fn pct(v: Option<f64>) -> String {
     v.map(|x| format!("{x:+.1}%")).unwrap_or_else(|| "—".into())
 }
@@ -1392,6 +1532,29 @@ fn run(cli: Cli) -> Result<(), String> {
             }
             print_goal_gate(&capital_core::goal::sim::gate(&spec));
         }
+        Command::Backtest { lives: true, big, seeds, .. } => {
+            let seeds = seeds.unwrap_or(1).clamp(1, 20);
+            let mut reports = Vec::new();
+            if big {
+                for k in 0..seeds {
+                    let path = std::env::temp_dir().join(format!("capital-lives-{}-{k}.sqlite", std::process::id()));
+                    for f in [path.clone(), path.with_extension("sqlite-wal"), path.with_extension("sqlite-shm")] {
+                        let _ = std::fs::remove_file(f);
+                    }
+                    let r = capital_engine::lives_sim::simulate_lives(&capital_core::lives::sim::HouseSpec::big(2026_1210 + k), Some(&path));
+                    for f in [path.clone(), path.with_extension("sqlite-wal"), path.with_extension("sqlite-shm")] {
+                        let _ = std::fs::remove_file(f);
+                    }
+                    reports.push(r.map_err(e)?);
+                }
+            } else {
+                for k in 0..seeds {
+                    reports.push(capital_engine::lives_sim::simulate_lives(&capital_core::lives::sim::HouseSpec::rich(2026_1210 + k), None).map_err(e)?);
+                    reports.push(capital_engine::lives_sim::simulate_lives(&capital_core::lives::sim::HouseSpec::thin(2026_1210 + k), None).map_err(e)?);
+                }
+            }
+            print_lives_sim(&reports);
+        }
         Command::Backtest { tuning: true, players, .. } => {
             print_tuning_gate(&capital_core::calibration::own::sim::gate(players.unwrap_or(200).max(20), 2026_1210));
         }
@@ -1503,6 +1666,17 @@ fn run(cli: Cli) -> Result<(), String> {
         Command::Track => {
             let r = engine.track_record(t).map_err(e)?;
             print_track(&r);
+        }
+        Command::Lives => {
+            let s = engine.lives_state(&market, t).map_err(e)?;
+            print_lives(&s);
+            let away = engine.away_auctions(t).map_err(e)?;
+            if !away.is_empty() {
+                println!("\nYour auctions the scans saw go (last 7 days):");
+                for a in away {
+                    println!("  {} — {} × {} at {}: {}", a.character, a.quantity, a.name, format_money(a.unit_price), a.text);
+                }
+            }
         }
         Command::Calibrate => {
             let r = engine.calibrate(&market, t).map_err(e)?;

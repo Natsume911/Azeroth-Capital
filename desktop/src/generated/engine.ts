@@ -164,6 +164,11 @@ export interface SellAdviceInfo {
   sessions_source: string;
   /** Own auctions the chance was corrected on: "tuned on N of your auctions" (0: "first estimate", the market's figures alone). */
   tuned_on: number;
+  /** Where the chance comes from: `auctions` (this house's own auctions followed hour by hour by the Battle.net scans, for a length whose test they passed), `hours` (the reconstruction from the item's hourly lowest price), `first` (first estimate); the auctions of the lot's cell when from auctions; whether the hours of sale were measured on the house; and the segment of the liquidity card's source line, joined to the others with " · ", in the app's language. */
+  odds_source: string;
+  odds_cases: number;
+  sale_hours: boolean;
+  odds_text: string;
 }
 
 /** The record of the player's own results (the last 30 days). */
@@ -1686,6 +1691,80 @@ export interface CalibrationInfo {
   persistence_used: boolean;
 }
 
+/** The lives of a house's auctions from the hourly Battle.net scans, for Settings › Data: what is kept, whether the player's auctions are found by id or by price, and whether the chances from real auctions passed their test (and why not). */
+export interface AuctionLivesInfo {
+  market: string;
+  /** A scan of the house was compared with the one before in the last three hours; when the last scan was taken. */
+  tracking: boolean;
+  last_scan: number | null;
+  /** Days with scans compared, of the 7 the first test needs. */
+  days: number;
+  days_needed: number;
+  /** Raw lives kept (7 days), those still open, rows of the curves (30 days), and the whole database file in bytes. */
+  lives: number;
+  open: number;
+  curve_rows: number;
+  database_bytes: number;
+  /** `id` (the game's ids agreed with the scans' on `id_needed` of the player's auctions, none against) or `price` (item, quantity, price and time); agreeing and contradicting auctions so far. */
+  matching: string;
+  id_matches: number;
+  id_contradictions: number;
+  id_needed: number;
+  /** `no_scans`, `collecting`, `few`, `worse`, `on`, `reverted`. */
+  state: string;
+  /** The test per length of auction (2, 8, 24 hours). */
+  horizons: LivesHorizonInfo[];
+  /** The hours of sale measured on the house are used. */
+  sale_hours: boolean;
+  measured_at: number | null;
+  /** The player's own auctions gone early in the scans whose end the addon recorded, and those he had cancelled. */
+  own_gone_early: number;
+  own_cancelled: number;
+  /** The lines of Settings › Data, in the app's language. */
+  sentences: string[];
+}
+
+/** The test of the chances from real auctions at one length. */
+export interface LivesHorizonInfo {
+  hours: number;
+  /** `on`, `few`, `worse`, `reverted`. */
+  state: string;
+  /** Auctions held out and scored over the last 30 days, and the days. */
+  cases: number;
+  days: number;
+  /** Brier scores (lower is better): the chances from real auctions and the reconstruction from the lowest price; the upper end of the 95 % interval of their difference (below zero: better beyond the noise, what the test asks). */
+  brier_auctions: number;
+  brier_reconstruction: number;
+  difference_high: number;
+  in_use: boolean;
+}
+
+/** One of the player's auctions the hourly scans saw go (the record's "closed while you were away"): provisional until the addon's own record confirms or corrects it. */
+export interface AwayAuctionInfo {
+  character: string;
+  market: string;
+  item_id: number;
+  name: string;
+  quantity: number;
+  unit_price: number;
+  posted_at: number;
+  /** `early` (probably sold), `withdrawn` (probably cancelled), `late` (probably expired). */
+  gone: string;
+  /** The last scan it was there and the first it was missing from. */
+  gone_after: number;
+  gone_by: number;
+  /** `id` or `price`. */
+  matched: string;
+  /** No session of the character covered those hours. */
+  away: boolean;
+  /** `provisional`, `confirmed`, `corrected`. */
+  state: string;
+  /** What the addon recorded: `sold`, `expired`, `cancelled`. */
+  outcome: string | null;
+  /** The line, in the app's language. */
+  text: string;
+}
+
 /** Every engine call the window may make. */
 export const engine = {
   formatMoney: (copper: number) => call<string>("format_money", { copper: copper }),
@@ -1720,6 +1799,8 @@ export const engine = {
   itemDetail: (market: MarketId, itemId: number) => call<ItemDetail>("item_detail", { market: market, item_id: itemId }),
   itemLiquidity: (market: MarketId, itemId: number, quantity: number | null) => call<LiquidityInfo | null>("item_liquidity", { market: market, item_id: itemId, quantity: quantity }),
   trackRecord: () => call<TrackRecordInfo>("track_record", {}),
+  auctionLives: (market: MarketId) => call<AuctionLivesInfo>("auction_lives", { market: market }),
+  awayAuctions: () => call<AwayAuctionInfo[]>("away_auctions", {}),
   backtest: (market: MarketId, hourly: boolean, days: number) => call<BacktestReport>("backtest", { market: market, hourly: hourly, days: days }),
   crafting: (market: MarketId, characterId: string | null) => call<CraftingView>("crafting", { market: market, character_id: characterId }),
   productionPlan: (market: MarketId, characterId: string | null, budget: number | null, includeBank: boolean) => call<Plan>("production_plan", { market: market, character_id: characterId, budget: budget, include_bank: includeBank }),

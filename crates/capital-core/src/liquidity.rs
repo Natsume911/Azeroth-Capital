@@ -147,10 +147,17 @@ pub const RHYTHM: [f64; 24] = [
 
 /// The mean of [`RHYTHM`] over `hours` hours from hour of the day `start`.
 pub fn rhythm_over(start: u32, hours: u32) -> f64 {
+    rhythm_over_with(&RHYTHM, start, hours)
+}
+
+/// The mean of a rhythm of the day (24 factors, UTC) over `hours` hours
+/// from hour of the day `start`: [`RHYTHM`], or the hours of sale measured
+/// on the house's own auctions ([`crate::lives::sale_rhythm`]).
+pub fn rhythm_over_with(rhythm: &[f64; 24], start: u32, hours: u32) -> f64 {
     if hours == 0 {
         return 1.0;
     }
-    (0..hours).map(|i| RHYTHM[((start + i) % 24) as usize]).sum::<f64>() / hours as f64
+    (0..hours).map(|i| rhythm[((start + i) % 24) as usize]).sum::<f64>() / hours as f64
 }
 
 /// The chance that a listing put one copper under the lowest price stays
@@ -364,6 +371,24 @@ pub struct SellOdds {
 /// whose truth is known, the rule in use before (a Poisson count of the
 /// day's sales, the queue standing still) said 0.97 where 0.69 of the units
 /// sold.
+/// The chance alone that `quantity` units after `ahead` sell out from one
+/// listing of `duration_hours` at `per_hour` sold an hour while at the
+/// front ([`sell_odds`]'s `p_first`, without the share sold).
+pub fn sell_chance(quantity: u64, ahead: f64, per_hour: f64, curve: &FrontCurve, duration_hours: f64) -> f64 {
+    let q = quantity as f64;
+    if q <= 0.0 {
+        return 1.0;
+    }
+    let ahead = if ahead.is_finite() { ahead.max(0.0) } else { 0.0 };
+    let rate = if per_hour.is_finite() { per_hour.max(0.0) } else { 0.0 };
+    let hours = if duration_hours.is_finite() { duration_hours.max(0.0) } else { 0.0 };
+    let capacity = rate * hours;
+    if capacity <= 0.0 {
+        return 0.0;
+    }
+    curve.survival(hours, (ahead + q) / capacity)
+}
+
 pub fn sell_odds(quantity: u64, ahead: f64, per_hour: f64, curve: &FrontCurve, duration_hours: f64, correction: f64) -> SellOdds {
     let q = quantity as f64;
     let ahead = if ahead.is_finite() { ahead.max(0.0) } else { 0.0 };

@@ -13,8 +13,9 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
-use capital_core::duration::{pick_duration, DurationAdvice, DurationReason, LotToSell, FACTION_RATES, NEUTRAL_RATES};
-use capital_core::liquidity::{liquidity_backtest, rhythm_over, sell_odds, undercut_rate, FrontCurve, LiquidityBacktest, Speed, FRONT_N0_DAYS};
+use capital_core::duration::{pick_duration_with, DurationAdvice, DurationReason, LotToSell, FACTION_RATES, NEUTRAL_RATES};
+use capital_core::liquidity::{liquidity_backtest, rhythm_over_with, sell_chance, sell_odds, undercut_rate, FrontCurve, LiquidityBacktest, Speed, FRONT_N0_DAYS, RHYTHM};
+use capital_core::lives::Cell;
 use capital_core::market::{House, MarketKey};
 use capital_core::money::Copper;
 use capital_core::pricing::PriceBook;
@@ -75,6 +76,34 @@ pub struct SellAdvice {
     /// correction is scored against).
     #[serde(default)]
     pub p_prior: f64,
+    /// Where the chance comes from: `auctions` (the house's own auctions
+    /// followed hour by hour, the length's test passed), `hours` (the
+    /// reconstruction from the item's hourly lowest price), `first` (the
+    /// curve of much-traded items); the auctions of its cell when from
+    /// auctions; whether the hours of sale were measured on the house; the
+    /// segment of the liquidity card's source line (joined to the others
+    /// with " · "), in the app's language.
+    #[serde(default)]
+    pub odds_source: String,
+    #[serde(default)]
+    pub odds_cases: u32,
+    #[serde(default)]
+    pub sale_hours: bool,
+    #[serde(default)]
+    pub odds_text: String,
+}
+
+/// A count with its thousands grouped as each language writes them.
+fn group(n: u64, it: bool) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(if it { '.' } else { ',' });
+        }
+        out.push(ch);
+    }
+    out
 }
 
 /// Own auctions with an outcome before the chance of selling is corrected
@@ -210,7 +239,21 @@ impl Engine {
             now_hour: (now.rem_euclid(DAY) / 3_600) as u32,
             correction: 1.0,
         };
-        let a: DurationAdvice = pick_duration(&lot);
+        // The chance of a listing: the reconstruction from the hourly lowest
+        // price (its hours of sale measured on the house's auctions when
+        // they passed their test), or the chances of the house's own
+        // auctions for the lengths whose test they passed.
+        let lives = self.lives_odds(market)?;
+        let rhythm = lives.as_ref().and_then(|l| l.rhythm).unwrap_or(RHYTHM);
+        let q = quantity.max(1);
+        let chance = |d: u32, at: u32| -> (f64, Option<u64>) {
+            let prior = sell_chance(q, ahead, sold / 24.0 * rhythm_over_with(&rhythm, at, d), &curve, f64::from(d));
+            match &lives {
+                Some(l) => l.chance(d, Cell::of(sold, 1_000, ahead + q as f64, at), prior),
+                None => (prior, None),
+            }
+        };
+        let a: DurationAdvice = pick_duration_with(&lot, &|d, at| chance(d, at).0);
         let chosen = a.outcome(a.best).copied().unwrap_or(a.per_duration[2]);
         // Corrected on the player's own auctions once the ladder uses it
         // (enough auctions, and better than the prior on them).
@@ -225,10 +268,27 @@ impl Engine {
         let p24 = if a.best == 24 {
             p_first
         } else {
-            let raw = sell_odds(quantity.max(1), ahead, sold / 24.0 * rhythm_over(lot.now_hour, 24), &curve, 24.0, 1.0).p_first;
+            let raw = chance(24, lot.now_hour).0;
             if tuned { cal.apply(raw, item_record.0, item_record.1) } else { raw }
         };
         let odds = sell_odds(quantity.max(1), ahead, sold / 24.0, &curve, f64::from(a.best), 1.0);
+        // Where the chance comes from, in a line for the liquidity card.
+        let settings = self.settings()?;
+        let from_lives = chance(a.best, lot.now_hour).1;
+        let sale_hours = lives.as_ref().is_some_and(|l| l.rhythm.is_some());
+        let odds_source = if from_lives.is_some() { "auctions" } else if curve.days > 0.0 { "hours" } else { "first" };
+        let mut odds_text = match from_lives {
+            Some(n) => crate::analysis::tr(
+                &settings,
+                &format!("probabilità: da {} aste di questa casa seguite ora per ora (un'annullata conta come sparita)", group(n, true)),
+                &format!("chance: from {} auctions of this house followed hour by hour (a cancelled one counts as gone)", group(n, false)),
+            ),
+            None if curve.days > 0.0 => crate::analysis::tr(&settings, "probabilità: dal prezzo minimo ora per ora", "chance: from the hourly lowest price"),
+            None => crate::analysis::tr(&settings, "probabilità: stima iniziale", "chance: first estimate"),
+        };
+        if sale_hours {
+            odds_text.push_str(&crate::analysis::tr(&settings, " · ore di vendita: misurate su questa casa", " · hours of sale: measured on this house"));
+        }
         Ok(Some(SellAdvice {
             duration_hours: a.best,
             p_first,
@@ -241,6 +301,10 @@ impl Engine {
             sessions_source: source,
             tuned_on: if tuned { cal.cases as u32 } else { 0 },
             p_prior: chosen.p_first,
+            odds_source: odds_source.into(),
+            odds_cases: from_lives.unwrap_or(0).min(u64::from(u32::MAX)) as u32,
+            sale_hours,
+            odds_text,
         }))
     }
 

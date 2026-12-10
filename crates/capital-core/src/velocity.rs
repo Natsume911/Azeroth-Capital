@@ -132,6 +132,28 @@ pub struct Movement {
 /// `elapsed_secs` apart, by item id. Empty when the gap is not positive or
 /// longer than 12 h.
 pub fn movements(previous: &[RawAuction], current: &[RawAuction], elapsed_secs: i64) -> Vec<Movement> {
+    let mut out: BTreeMap<ItemId, Movement> = BTreeMap::new();
+    for (a, sold, withdrawn) in fates(previous, current, elapsed_secs) {
+        let m = out.entry(a.item_id).or_insert(Movement { item_id: a.item_id, sold: 0, sold_value: 0, withdrawn: 0 });
+        m.sold += sold;
+        m.sold_value = m.sold_value.saturating_add(a.unit_price.saturating_mul(sold as Copper));
+        m.withdrawn += withdrawn;
+    }
+    out.into_values().collect()
+}
+
+/// The ids of the auctions that went with time left between two scans and
+/// were withdrawn by their owners by the rules above (a cheaper one of the
+/// same item stood the whole time, or the same units came back cheaper):
+/// not bought.
+pub fn withdrawn_ids(previous: &[RawAuction], current: &[RawAuction], elapsed_secs: i64) -> HashSet<u64> {
+    let now: HashSet<u64> = current.iter().map(|a| a.id).collect();
+    fates(previous, current, elapsed_secs).into_iter().filter(|(a, _, w)| *w > 0 && !now.contains(&a.id)).map(|(a, _, _)| a.id).collect()
+}
+
+/// What each base auction of the scan before did by the next: units
+/// bought, units withdrawn (only those that moved).
+fn fates<'a>(previous: &'a [RawAuction], current: &[RawAuction], elapsed_secs: i64) -> Vec<(&'a RawAuction, u64, u64)> {
     if elapsed_secs <= 0 || elapsed_secs >= TimeLeft::VeryLong.min_remaining_secs() {
         return Vec::new();
     }
@@ -157,22 +179,16 @@ pub fn movements(previous: &[RawAuction], current: &[RawAuction], elapsed_secs: 
         prices.sort_unstable();
     }
 
-    let mut out: BTreeMap<ItemId, Movement> = BTreeMap::new();
-    let mut add = |a: &RawAuction, sold: u64, withdrawn: u64| {
-        let m = out.entry(a.item_id).or_insert(Movement { item_id: a.item_id, sold: 0, sold_value: 0, withdrawn: 0 });
-        m.sold += sold;
-        m.sold_value = m.sold_value.saturating_add(a.unit_price.saturating_mul(sold as Copper));
-        m.withdrawn += withdrawn;
-    };
+    let mut out: Vec<(&RawAuction, u64, u64)> = Vec::new();
     // Gone with time left and nothing cheaper standing: sold, or posted again.
     let mut open: Vec<&RawAuction> = Vec::new();
     for a in previous.iter().filter(|a| counts(a)) {
         match now.get(&a.id) {
-            Some(c) if c.quantity < a.quantity => add(a, a.quantity - c.quantity, 0),
+            Some(c) if c.quantity < a.quantity => out.push((a, a.quantity - c.quantity, 0)),
             Some(_) => {}
             None if a.time_left.min_remaining_secs() > elapsed_secs => {
                 if stayed.get(&a.item_id).is_some_and(|cheaper| a.unit_price > *cheaper) {
-                    add(a, 0, a.quantity);
+                    out.push((a, 0, a.quantity));
                 } else {
                     open.push(a);
                 }
@@ -190,11 +206,11 @@ pub fn movements(previous: &[RawAuction], current: &[RawAuction], elapsed_secs: 
             (under > 0).then(|| prices.remove(under - 1))
         });
         match repost {
-            Some(_) => add(a, 0, a.quantity),
-            None => add(a, a.quantity, 0),
+            Some(_) => out.push((a, 0, a.quantity)),
+            None => out.push((a, a.quantity, 0)),
         }
     }
-    out.into_values().collect()
+    out
 }
 
 /// Why two consecutive scans must not be compared, if they must not: a
@@ -328,6 +344,14 @@ mod tests {
         let prev = vec![a(1, 40, 5, 1_000, TimeLeft::VeryLong), a(2, 40, 5, 900, TimeLeft::Short)];
         let curr = vec![a(2, 40, 5, 900, TimeLeft::Short)];
         assert_eq!(movements(&prev, &curr, 3_600), vec![Movement { item_id: 40, sold: 0, sold_value: 0, withdrawn: 5 }], "but a cheaper one that stayed still tells");
+    }
+
+    #[test]
+    fn the_withdrawn_are_named() {
+        let prev = vec![a(1, 10, 200, 1_000, TimeLeft::VeryLong), a(2, 10, 50, 990, TimeLeft::VeryLong), a(4, 11, 3, 500, TimeLeft::VeryLong)];
+        let curr = vec![a(2, 10, 50, 990, TimeLeft::VeryLong), a(3, 10, 200, 980, TimeLeft::VeryLong)];
+        assert_eq!(withdrawn_ids(&prev, &curr, 3_600), [1].into_iter().collect(), "1 went while a cheaper one stood; 4 may have been bought");
+        assert!(withdrawn_ids(&prev, &curr, 13 * 3_600).is_empty());
     }
 
     #[test]

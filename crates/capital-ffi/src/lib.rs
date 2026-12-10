@@ -662,6 +662,20 @@ impl AzerothEngine {
         Ok(self.inner.track_record(now())?.into())
     }
 
+    /// The lives of a house's auctions from the hourly Battle.net scans
+    /// (Settings › Data): what is kept, how the player's auctions are found
+    /// in the scans, and whether the chances from real auctions passed
+    /// their test, with the reason in the app's language.
+    pub fn auction_lives(&self, market: MarketId) -> Result<AuctionLivesInfo> {
+        Ok(self.inner.lives_state(&market_key(&market)?, now())?.into())
+    }
+
+    /// The player's auctions the hourly scans saw go in the last seven
+    /// days (the record's "closed while you were away"), newest first.
+    pub fn away_auctions(&self) -> Result<Vec<AwayAuctionInfo>> {
+        Ok(self.inner.away_auctions(now())?.into_iter().map(AwayAuctionInfo::from).collect())
+    }
+
     /// How the forecasts and the sale price would have done on the
     /// market's own history over the last `days` days (daily, or hourly).
     pub fn backtest(&self, market: MarketId, hourly: bool, days: u32) -> Result<BacktestReport> {

@@ -57,6 +57,14 @@ pub struct RefreshReport {
     pub sales_items: u32,
 }
 
+/// What a downloaded market added.
+pub(crate) struct Ingested {
+    pub taken_at: Timestamp,
+    pub quotes: u32,
+    pub learned: u32,
+    pub sales_items: u32,
+}
+
 /// Fetch log of the sales scans beside Umbral.
 const SALES_SCAN_LOG: &str = "blizzard-scan";
 
@@ -83,8 +91,13 @@ fn remember_suffixes(db: &capital_store::Store, found: &[(String, String)]) -> R
 }
 
 /// Setting: when the last raw scan of a house was taken.
-fn scan_key(market: &MarketKey) -> String {
-    format!("scan.at:{}", market.id())
+pub(crate) fn scan_key(market: &MarketKey) -> String {
+    scan_key_of(&market.id())
+}
+
+/// The same, for a market's id (`eu/normal/alliance`).
+pub(crate) fn scan_key_of(market: &str) -> String {
+    format!("scan.at:{market}")
 }
 
 /// Setting: what the stored recipe catalogue holds (raised when the parser
@@ -176,6 +189,11 @@ impl Engine {
             let _ = self.fetch_gear_stats(market, creds, now);
         }
         let report = self.refresh_market_inner(market, credentials, now, force)?;
+        // Once a day, the chances from the lives of the house's auctions
+        // tested again on the days held out (best effort).
+        if credentials.is_some() {
+            let _ = self.lives_gate_if_due(market, now);
+        }
         if report.outcome == RefreshOutcome::Updated {
             // The demand forecast's input; a failure here must not fail the
             // refresh.
@@ -247,70 +265,86 @@ impl Engine {
             }
             MarketFetch::Fetched(f) => f,
         };
+        let validators = fetched.validators.clone();
+        let ingested = self.ingest_fetch(market, *fetched, now)?;
+        let ok = FetchLog {
+            last_attempt: Some(now),
+            last_success: Some(now),
+            last_modified: (!validators.is_empty()).then(|| serde_json::to_string(&validators).unwrap_or_default()),
+            etag: None,
+            last_error: None,
+        };
+        self.db().put_fetch_log(source.as_str(), &key, &ok)?;
+        // A new hour of prices: the hours at the front and the undercuts of
+        // the house (at most every six hours).
+        self.update_front_stats(market, now)?;
+        // Once a day, the tables of the ranges measured again on the house's
+        // history (best effort: the prices are in either way).
+        let _ = self.calibrate_if_due(market, now);
+        let mut learned = ingested.learned;
+        if let Some(token) = token {
+            learned += self.resolve_item_names(market, &token, now).unwrap_or(0);
+        }
+        Ok(report(RefreshOutcome::Updated, Some(ingested.taken_at), ingested.quotes, learned, ingested.sales_items))
+    }
+
+    /// What a downloaded market does to the database: with a raw scan of
+    /// the official feed, the sales inferred against the scan before, the
+    /// lives of the auctions and the player's own among them, the scan kept
+    /// for the next comparison; the sales a day sized to the house; the
+    /// items learned and the snapshot.
+    pub(crate) fn ingest_fetch(&self, market: &MarketKey, fetched: capital_sources::FetchedMarket, now: Timestamp) -> Result<Ingested> {
+        let settings = self.settings()?;
         let mut snapshot = fetched.snapshot;
         let mut sales_items = 0u32;
-        {
-            let mut db = self.db();
-            if let Some(raw) = &fetched.raw {
-                // Infer sales against the previous raw scan of this house.
-                let previous = db.latest_snapshot_info(market)?.filter(|i| i.source == SourceKind::Blizzard);
-                if let Some(prev) = previous {
-                    let elapsed = snapshot.taken_at - prev.taken_at;
-                    let prev_scan = db.last_scan(market)?;
-                    if let Some(why) = scan_anomaly(&prev_scan, raw) {
-                        db.set_setting(&skipped_key(market), &format!("{why}@{}", snapshot.taken_at))?;
-                    } else if elapsed > 0 && !prev_scan.is_empty() {
-                        let sales = infer_sales(&prev_scan, raw, elapsed);
-                        if elapsed < 12 * 3_600 {
-                            sales_items = sales.len() as u32;
-                            db.record_sales(market, snapshot.taken_at, elapsed, &sales)?;
-                        }
-                    }
-                }
-                db.replace_last_scan(market, raw)?;
-                db.set_setting(&scan_key(market), &snapshot.taken_at.to_string())?;
-                if let Some(velocity) = db.sold_per_day(market, now - 7 * DAY, 6)? {
-                    for q in snapshot.quotes.iter_mut().filter(|q| q.is_base()) {
-                        q.sold_per_day = Some(velocity.get(&q.item_id).copied().unwrap_or(0.0));
+        let mut db = self.db();
+        if let Some(raw) = &fetched.raw {
+            // Infer sales against the previous raw scan of this house.
+            let previous = db.latest_snapshot_info(market)?.filter(|i| i.source == SourceKind::Blizzard);
+            let prev_scan = db.last_scan(market)?;
+            let prev_at = db.setting(&scan_key(market))?.and_then(|v| v.parse::<Timestamp>().ok());
+            let anomaly = scan_anomaly(&prev_scan, raw);
+            if let Some(prev) = previous {
+                let elapsed = snapshot.taken_at - prev.taken_at;
+                if let Some(why) = anomaly {
+                    db.set_setting(&skipped_key(market), &format!("{why}@{}", snapshot.taken_at))?;
+                } else if elapsed > 0 && !prev_scan.is_empty() {
+                    let sales = infer_sales(&prev_scan, raw, elapsed);
+                    if elapsed < 12 * 3_600 {
+                        sales_items = sales.len() as u32;
+                        db.record_sales(market, snapshot.taken_at, elapsed, &sales)?;
                     }
                 }
             }
-            if fetched.raw.is_none() {
-                // The source's figure is the region's average for a house:
-                // sized to this house before it meets our own scans.
-                if let Some(factor) = house_factor(&db, &settings, market)? {
-                    for q in snapshot.quotes.iter_mut().filter(|q| q.is_base()) {
-                        q.sold_per_day = q.sold_per_day.map(|s| s * factor);
-                    }
+            if let Some(velocity) = db.sold_per_day(market, now - 7 * DAY, 6)? {
+                for q in snapshot.quotes.iter_mut().filter(|q| q.is_base()) {
+                    q.sold_per_day = Some(velocity.get(&q.item_id).copied().unwrap_or(0.0));
                 }
-                blend_own_sales(&db, market, &mut snapshot.quotes, now)?;
             }
-            if !fetched.suffixes.is_empty() {
-                remember_suffixes(&db, &fetched.suffixes)?;
-            }
-            let learned = db.upsert_items(&fetched.items, now)? as u32;
-            db.insert_snapshot(&snapshot, now)?;
-            let ok = FetchLog {
-                last_attempt: Some(now),
-                last_success: Some(now),
-                last_modified: (!fetched.validators.is_empty()).then(|| serde_json::to_string(&fetched.validators).unwrap_or_default()),
-                etag: None,
-                last_error: None,
-            };
-            db.put_fetch_log(source.as_str(), &key, &ok)?;
-            drop(db);
-            // A new hour of prices: the hours at the front and the
-            // undercuts of the house (at most every six hours).
-            self.update_front_stats(market, now)?;
-            // Once a day, the tables of the ranges measured again on the
-            // house's history (best effort: the prices are in either way).
-            let _ = self.calibrate_if_due(market, now);
-            let mut learned = learned;
-            if let Some(token) = token {
-                learned += self.resolve_item_names(market, &token, now).unwrap_or(0);
-            }
-            Ok(report(RefreshOutcome::Updated, Some(snapshot.taken_at), snapshot.quotes.len() as u32, learned, sales_items))
+            // The lives of the auctions against the scan before (an
+            // anomalous scan cuts them: it replaces the last one here).
+            let day_sales: HashMap<capital_core::ItemId, f64> = snapshot.quotes.iter().filter(|q| q.is_base()).filter_map(|q| Some((q.item_id, q.sold_per_day?))).collect();
+            crate::lives::track_scan(&mut db, market, &prev_scan, prev_at, raw, snapshot.taken_at, anomaly.is_none(), &day_sales)?;
+            db.replace_last_scan(market, raw)?;
+            db.set_setting(&scan_key(market), &snapshot.taken_at.to_string())?;
+            crate::lives::track_own(&db, &market.id(), snapshot.taken_at)?;
         }
+        if fetched.raw.is_none() {
+            // The source's figure is the region's average for a house:
+            // sized to this house before it meets our own scans.
+            if let Some(factor) = house_factor(&db, &settings, market)? {
+                for q in snapshot.quotes.iter_mut().filter(|q| q.is_base()) {
+                    q.sold_per_day = q.sold_per_day.map(|s| s * factor);
+                }
+            }
+            blend_own_sales(&db, market, &mut snapshot.quotes, now)?;
+        }
+        if !fetched.suffixes.is_empty() {
+            remember_suffixes(&db, &fetched.suffixes)?;
+        }
+        let learned = db.upsert_items(&fetched.items, now)? as u32;
+        db.insert_snapshot(&snapshot, now)?;
+        Ok(Ingested { taken_at: snapshot.taken_at, quotes: snapshot.quotes.len() as u32, learned, sales_items })
     }
 
     /// Scans the official auction feed of `market`, at most hourly, and
@@ -346,7 +380,8 @@ impl Engine {
         let previous = db.setting(&scan_key(market))?.and_then(|v| v.parse::<Timestamp>().ok());
         let prev_scan = db.last_scan(market)?;
         if let Some(why) = scan_anomaly(&prev_scan, raw) {
-            // Keep the last good scan: the next one is compared with it.
+            // Keep the last good scan: the next one is compared with it (and
+            // the lives go on from it).
             db.set_setting(&skipped_key(market), &format!("{why}@{taken}"))?;
         } else {
             if let Some(prev) = previous {
@@ -358,8 +393,17 @@ impl Engine {
                     db.record_sales(market, taken, elapsed, &sales)?;
                 }
             }
+            // The lives of the auctions, with the sales a day of the prices
+            // in use (the source's, sized to the house and blended with
+            // these scans).
+            let day_sales: HashMap<capital_core::ItemId, f64> = db
+                .latest_snapshot(market)?
+                .map(|s| s.quotes.iter().filter(|q| q.is_base()).filter_map(|q| Some((q.item_id, q.sold_per_day?))).collect())
+                .unwrap_or_default();
+            crate::lives::track_scan(&mut db, market, &prev_scan, previous, raw, taken, true, &day_sales)?;
             db.replace_last_scan(market, raw)?;
             db.set_setting(&scan_key(market), &taken.to_string())?;
+            crate::lives::track_own(&db, &market.id(), taken)?;
         }
         let ok = FetchLog {
             last_attempt: Some(now),

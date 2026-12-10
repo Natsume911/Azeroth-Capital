@@ -52,6 +52,8 @@ Blizzard AH ───┘     │                      └─► sales (inferred 
      └─► last_scan (for the comparison with the next hour's scan)
 ```
 - One request per house per hour (Umbral); conditional `If-Modified-Since` requests no more than once every 10 minutes (Blizzard).
+- With the player's Battle.net keys, each scan that replaces the last one (at most three hours later) also follows the **lives of the auctions**: every auction that appeared between the two scans starts a life (where it stood against the lowest price, the units ahead of it, its length read from its band of time left), and every one that went ends it: *gone early* (with time left: bought, or cancelled; public data cannot tell the two apart, except where a cheaper auction of the item stood the whole time or the same units came back cheaper, which reads as *withdrawn*), *gone late* (in its last band: most likely expired, though a sale in those hours reads the same) or *cut* (the scans broke off). The chance of being gone early within 2, 8 and 24 hours is therefore an upper bound of the chance of a sale by the share of cancellations no scan can see (on the player's own auctions the share is seen, and shown), and a lower bound by the sales of a listing's last band and those bought before the first scan saw them. Raw lives are kept 4 days (the scores reach three days back); their counts by cell, the hours of the day they went in and the daily scores 30 days. Once a day the auctions of a day the counts were not fitted on are scored against the reconstruction from the hourly lowest price; a length uses the counts only while they score better beyond the noise of the comparison, and only at 2 hours: past the first hours a cancellation cannot be told from a sale, and on simulated houses the 24-hour counts were no better against the true sales though they passed the test (`capital lives`; offline, on simulated houses: `capital backtest --lives`).
+- The player's own auctions are looked for in the same lives: by the game's id once five of them carried the same number in the game and in a scan with the same item, units and price and none another, by item, units, price and time until then. What the scans saw stays beside the addon's record and never enters its scores.
 - After an error the app retries after 5 minutes; the next allowed time is recorded in `fetch_log`.
 
 **Player**
@@ -66,7 +68,7 @@ engine.export_addon_data ─► Interface/AddOns/AzerothCapital/Data/AppData.lua
 
 ## Database (SQLite)
 
-`settings`, `items`, `recipes` (key `source:id`, so the addon and the catalogues do not overwrite each other), `recipe_reagents`, `snapshots`, `quotes`, `price_history` (with `source` for retention), `last_scan`, `sales`, `sales_intervals`, `characters` (JSON), `ledger` (deterministic IDs for deduplication), `points`, `watchlist`, `fetch_log`.
+`settings`, `items`, `recipes` (key `source:id`, so the addon and the catalogues do not overwrite each other), `recipe_reagents`, `snapshots`, `quotes`, `price_history` (with `source` for retention), `last_scan`, `sales`, `sales_intervals`, `characters` (JSON), `ledger` (deterministic IDs for deduplication), `points`, `watchlist`, `fetch_log`; the lives of the auctions in `auction_life` (4 days, a house as a small number from `life_house`), `life_curve`, `life_hours` and `life_score` (30 days).
 
 Paths:
 - macOS (sandboxed app): `~/Library/Containers/com.natsume911.AzerothCapital/Data/Library/Application Support/AzerothCapital/capital.sqlite`; the demo uses `demo.sqlite` in the same folder. The CLI finds this path on its own.

@@ -748,7 +748,11 @@ impl Store {
     /// * the player's own record (auctions, advice, scores, plan values,
     ///   time played) is kept [`MAX_HISTORY_SECS`]; the market prices an
     ///   advice rested on and the liquidity worked out from the hourly
-    ///   prices [`BLIZZARD_TTL_SECS`].
+    ///   prices [`BLIZZARD_TTL_SECS`];
+    /// * the lives of the auctions seen in the scans: raw 7 days
+    ///   ([`capital_core::lives::RAW_DAYS`]), their curves, hours and scores
+    ///   [`BLIZZARD_TTL_SECS`], what the scans saw of the player's own
+    ///   auctions as long.
     pub fn enforce_retention(&mut self, now: Timestamp, keep_secs: i64) -> Result<usize> {
         let ttl = now - BLIZZARD_TTL_SECS;
         let keep = keep_secs.clamp(DAY, MAX_HISTORY_SECS);
@@ -773,6 +777,18 @@ impl Store {
         n += tx.execute("DELETE FROM plan_value WHERE day < ?1", [own.div_euclid(DAY)])?;
         n += tx.execute("DELETE FROM play_time WHERE day < ?1", [own.div_euclid(DAY)])?;
         n += tx.execute("DELETE FROM goal_log WHERE deadline < ?1", [now - GOAL_LOG_AFTER_SECS])?;
+        // The lives of the auctions (from Blizzard's data): raw 7 days, what
+        // they add up to 30; what the scans saw of the player's own
+        // auctions is forgotten after 30 days (the record stays).
+        n += tx.execute("DELETE FROM auction_life WHERE first_seen < ?1", [now - capital_core::lives::RAW_DAYS * DAY])?;
+        n += tx.execute("DELETE FROM life_curve WHERE day < ?1", [ttl.div_euclid(DAY)])?;
+        n += tx.execute("DELETE FROM life_hours WHERE day < ?1", [ttl.div_euclid(DAY)])?;
+        n += tx.execute("DELETE FROM life_score WHERE day < ?1", [ttl.div_euclid(DAY)])?;
+        n += tx.execute(
+            "UPDATE own_auction SET scan_id = NULL, scan_match = NULL, scan_seen = NULL, scan_left = NULL, scan_gone = NULL, scan_after = NULL, scan_gone_at = NULL, id_check = NULL
+             WHERE posted_at < ?1 AND (scan_id IS NOT NULL OR scan_seen IS NOT NULL OR scan_gone IS NOT NULL OR id_check IS NOT NULL)",
+            [ttl],
+        )?;
         tx.commit()?;
         Ok(n)
     }
@@ -1365,6 +1381,276 @@ impl Store {
         Ok((observed, out))
     }
 
+    // ------------------------------------------------------- auction lives
+
+    /// The small number a house goes by in the lives' tables, made the
+    /// first time.
+    fn life_house(conn: &Connection, market: &str) -> Result<i64> {
+        conn.execute("INSERT OR IGNORE INTO life_house(market) VALUES (?1)", [market])?;
+        Ok(conn.query_row("SELECT id FROM life_house WHERE market = ?1", [market], |r| r.get(0))?)
+    }
+
+    fn life_house_opt(&self, market: &str) -> Result<Option<i64>> {
+        Ok(self.conn.query_row("SELECT id FROM life_house WHERE market = ?1", [market], |r| r.get(0)).optional()?)
+    }
+
+    /// Records what a scan taken at `at` says against the one before
+    /// (`prev_at`): the lives that start, those that end (with their units
+    /// and band at the scan before), the hour watched; and adds the lives
+    /// that ended to their day's curves. Returns the lives that ended.
+    pub fn record_life_step(&mut self, market: &str, step: &capital_core::lives::Step, prev_at: Timestamp, at: Timestamp) -> Result<Vec<capital_core::lives::AuctionLife>> {
+        use capital_core::lives::{band_code, LifeEnd};
+        let tx = self.conn.transaction()?;
+        let house = Self::life_house(&tx, market)?;
+        let mut ended = Vec::new();
+        {
+            let mut put = tx.prepare_cached(
+                "INSERT OR IGNORE INTO auction_life(house, auction_id, item_id, quantity, left_units, unit_price, first_seen, last_seen, tl_first, tl_last, rel, ahead, sales10, ended)
+                 VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6, ?6, ?7, ?7, ?8, ?9, ?10, 0)",
+            )?;
+            for l in &step.new {
+                put.execute(params![
+                    house,
+                    l.auction_id as i64,
+                    l.item_id,
+                    l.quantity as i64,
+                    l.unit_price,
+                    l.first_seen,
+                    band_code(l.band_first),
+                    l.rel_permille,
+                    l.ahead as i64,
+                    l.day_sales.map(|s| (s * 10.0).round() as i64)
+                ])?;
+            }
+            let mut end = tx.prepare_cached(&format!(
+                "UPDATE auction_life SET ended = ?1, ended_at = ?2, last_seen = ?3, left_units = ?4, tl_last = ?5
+                 WHERE house = ?6 AND auction_id = ?7 AND ended = 0 RETURNING {LIFE_COLUMNS}"
+            ))?;
+            for g in &step.gone {
+                if let Some(l) = end.query_row(params![g.end.code(), at, prev_at, g.left as i64, band_code(g.band_last), house, g.auction_id as i64], life_from_row).optional()? {
+                    debug_assert!(l.end != LifeEnd::Open);
+                    ended.push(l);
+                }
+            }
+            let day = (prev_at + step.seconds / 2).div_euclid(DAY);
+            tx.execute(
+                "INSERT INTO life_hours(house, day, hour, seconds, units) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(house, day, hour) DO UPDATE SET seconds = seconds + excluded.seconds, units = units + excluded.units",
+                params![house, day, step.hour, step.seconds, step.units as i64],
+            )?;
+            add_to_curves(&tx, house, &ended)?;
+        }
+        tx.commit()?;
+        Ok(ended)
+    }
+
+    /// Cuts every open life of a house (the scans broke off after
+    /// `last_seen`): what came of them is unknown; what they showed until
+    /// then is added to the curves. Returns how many.
+    pub fn cut_lives(&mut self, market: &str, last_seen: Timestamp) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let Some(house) = tx.query_row("SELECT id FROM life_house WHERE market = ?1", [market], |r| r.get::<_, i64>(0)).optional()? else {
+            return Ok(0);
+        };
+        let cut: Vec<capital_core::lives::AuctionLife> = {
+            let mut stmt = tx.prepare_cached(&format!("UPDATE auction_life SET ended = 3, last_seen = MAX(first_seen, ?1) WHERE house = ?2 AND ended = 0 RETURNING {LIFE_COLUMNS}"))?;
+            let rows = stmt.query_map(params![last_seen, house], life_from_row)?;
+            rows.collect::<std::result::Result<_, _>>()?
+        };
+        add_to_curves(&tx, house, &cut)?;
+        tx.commit()?;
+        Ok(cut.len())
+    }
+
+    /// The life of an auction of a house, by the feed's id.
+    pub fn life(&self, market: &str, auction_id: u64) -> Result<Option<capital_core::lives::AuctionLife>> {
+        let Some(house) = self.life_house_opt(market)? else { return Ok(None) };
+        let mut stmt = self.conn.prepare_cached(&format!("SELECT {LIFE_COLUMNS} FROM auction_life WHERE house = ?1 AND auction_id = ?2"))?;
+        Ok(stmt.query_row(params![house, auction_id as i64], life_from_row).optional()?)
+    }
+
+    /// The lives of a house first seen in `from..to`.
+    pub fn lives_first_seen(&self, market: &str, from: Timestamp, to: Timestamp) -> Result<Vec<capital_core::lives::AuctionLife>> {
+        let Some(house) = self.life_house_opt(market)? else { return Ok(Vec::new()) };
+        let mut stmt = self.conn.prepare_cached(&format!("SELECT {LIFE_COLUMNS} FROM auction_life WHERE house = ?1 AND first_seen >= ?2 AND first_seen < ?3"))?;
+        let rows = stmt.query_map(params![house, from, to], life_from_row)?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// The lives of some items of a house first seen from `since` on (to
+    /// find the player's auctions by price).
+    pub fn lives_of_items(&self, market: &str, items: &[ItemId], since: Timestamp) -> Result<Vec<capital_core::lives::AuctionLife>> {
+        let Some(house) = self.life_house_opt(market)? else { return Ok(Vec::new()) };
+        if items.is_empty() {
+            return Ok(Vec::new());
+        }
+        let wanted: std::collections::HashSet<ItemId> = items.iter().copied().collect();
+        let mut stmt = self.conn.prepare_cached(&format!("SELECT {LIFE_COLUMNS} FROM auction_life WHERE house = ?1 AND first_seen >= ?2"))?;
+        let rows = stmt.query_map(params![house, since], life_from_row)?;
+        let mut out = Vec::new();
+        for r in rows {
+            let l = r?;
+            if wanted.contains(&l.item_id) {
+                out.push(l);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The curves' counts of a house for the days `from_day..to_day`.
+    pub fn life_curve_rows(&self, market: &str, from_day: i64, to_day: i64) -> Result<Vec<capital_core::lives::CurveRow>> {
+        let Some(house) = self.life_house_opt(market)? else { return Ok(Vec::new()) };
+        let mut stmt = self.conn.prepare_cached("SELECT day, horizon, cell, cases, gone FROM life_curve WHERE house = ?1 AND day >= ?2 AND day < ?3")?;
+        let rows = stmt.query_map(params![house, from_day, to_day], |r| {
+            Ok(capital_core::lives::CurveRow {
+                day: r.get(0)?,
+                horizon: r.get::<_, i64>(1)?.max(0) as u32,
+                cell: capital_core::lives::Cell::from_code(r.get(2)?),
+                cases: r.get::<_, i64>(3)?.max(0) as u64,
+                gone: r.get::<_, i64>(4)?.max(0) as u64,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// The hours watched of a house for the days `from_day..to_day`.
+    pub fn life_hour_rows(&self, market: &str, from_day: i64, to_day: i64) -> Result<Vec<capital_core::lives::HourRow>> {
+        let Some(house) = self.life_house_opt(market)? else { return Ok(Vec::new()) };
+        let mut stmt = self.conn.prepare_cached("SELECT day, hour, seconds, units FROM life_hours WHERE house = ?1 AND day >= ?2 AND day < ?3")?;
+        let rows = stmt.query_map(params![house, from_day, to_day], |r| {
+            Ok(capital_core::lives::HourRow { day: r.get(0)?, hour: r.get::<_, i64>(1)?.max(0) as u32, seconds: r.get(2)?, units: r.get::<_, i64>(3)?.max(0) as u64 })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Keeps the scores of days of auctions held out of the fit.
+    pub fn put_life_scores(&mut self, market: &str, scores: &[capital_core::lives::DayScore]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        let house = Self::life_house(&tx, market)?;
+        {
+            let mut put = tx.prepare_cached(
+                "INSERT OR REPLACE INTO life_score(house, day, horizon, cases, curves, curves_quarter, recon, recon_hours, diff_sq, hours_diff_sq) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            )?;
+            for s in scores {
+                put.execute(params![house, s.day, s.horizon, s.cases as i64, s.curves, s.curves_quarter, s.recon, s.recon_hours, s.diff_sq, s.hours_diff_sq])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The scores of a house from `from_day` on.
+    pub fn life_scores(&self, market: &str, from_day: i64) -> Result<Vec<capital_core::lives::DayScore>> {
+        let Some(house) = self.life_house_opt(market)? else { return Ok(Vec::new()) };
+        let mut stmt = self.conn.prepare_cached("SELECT day, horizon, cases, curves, curves_quarter, recon, recon_hours, diff_sq, hours_diff_sq FROM life_score WHERE house = ?1 AND day >= ?2 ORDER BY day, horizon")?;
+        let rows = stmt.query_map(params![house, from_day], |r| {
+            Ok(capital_core::lives::DayScore {
+                day: r.get(0)?,
+                horizon: r.get::<_, i64>(1)?.max(0) as u32,
+                cases: r.get::<_, i64>(2)?.max(0) as u64,
+                curves: r.get(3)?,
+                curves_quarter: r.get(4)?,
+                recon: r.get(5)?,
+                recon_hours: r.get(6)?,
+                diff_sq: r.get(7)?,
+                hours_diff_sq: r.get(8)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// How much of a house's lives is kept.
+    pub fn life_counts(&self, market: &str) -> Result<LifeCounts> {
+        let Some(house) = self.life_house_opt(market)? else { return Ok(LifeCounts::default()) };
+        let (lives, open, last): (i64, i64, Option<i64>) = self.conn.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(ended = 0), 0), MAX(first_seen) FROM auction_life WHERE house = ?1",
+            [house],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let curve_rows: i64 = self.conn.query_row("SELECT COUNT(*) FROM life_curve WHERE house = ?1", [house], |r| r.get(0))?;
+        let (days, first_day): (i64, Option<i64>) = self.conn.query_row("SELECT COUNT(DISTINCT day), MIN(day) FROM life_hours WHERE house = ?1", [house], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(LifeCounts { lives: lives.max(0) as u64, open: open.max(0) as u64, curve_rows: curve_rows.max(0) as u64, days: days.max(0) as u32, first_day, last_first_seen: last })
+    }
+
+    /// One auction of the latest scan of a house, by id.
+    pub fn last_scan_entry(&self, market: &str, auction_id: u64) -> Result<Option<RawAuction>> {
+        let mut stmt = self.conn.prepare_cached("SELECT auction_id, item_id, variant, quantity, unit_price, time_left FROM last_scan WHERE market = ?1 AND auction_id = ?2")?;
+        Ok(stmt
+            .query_row(params![market, auction_id as i64], |r| {
+                let tl: String = r.get(5)?;
+                Ok(RawAuction {
+                    id: r.get::<_, i64>(0)? as u64,
+                    item_id: r.get(1)?,
+                    variant: r.get(2)?,
+                    quantity: r.get::<_, i64>(3)?.max(0) as u64,
+                    unit_price: r.get(4)?,
+                    time_left: TimeLeft::parse(&tl).unwrap_or(TimeLeft::Short),
+                })
+            })
+            .optional()?)
+    }
+
+    /// The player's auctions with what the scans saw of them: those of a
+    /// house (`None`: every house) posted from `since` on, oldest first.
+    pub fn own_scans(&self, market: Option<&str>, since: Timestamp) -> Result<Vec<OwnScan>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT id, character_id, market, auction_id, item_id, quantity, unit_price, duration, posted_at, outcome, ended_at, sold, source,
+                    scan_id, scan_match, scan_seen, scan_left, scan_gone, scan_after, scan_gone_at, id_check
+             FROM own_auction WHERE posted_at >= ?1 AND (?2 IS NULL OR market = ?2) ORDER BY posted_at, id",
+        )?;
+        let rows = stmt.query_map(params![since, market], |r| {
+            Ok(OwnScan {
+                id: r.get(0)?,
+                character_id: r.get(1)?,
+                market: r.get(2)?,
+                auction_id: r.get(3)?,
+                item_id: r.get(4)?,
+                quantity: r.get::<_, i64>(5)?.max(0) as u64,
+                unit_price: r.get(6)?,
+                duration: r.get::<_, i64>(7)?.max(0) as u32,
+                posted_at: r.get(8)?,
+                outcome: r.get::<_, Option<String>>(9)?.as_deref().and_then(capital_core::record::Outcome::parse),
+                ended_at: r.get(10)?,
+                sold: r.get::<_, i64>(11)?.max(0) as u64,
+                source: r.get(12)?,
+                trace: ScanTrace {
+                    scan_id: r.get::<_, Option<i64>>(13)?.map(|v| v as u64),
+                    matched: r.get(14)?,
+                    seen: r.get(15)?,
+                    left: r.get::<_, Option<i64>>(16)?.map(|v| v.max(0) as u64),
+                    gone: r.get(17)?,
+                    after: r.get(18)?,
+                    gone_at: r.get(19)?,
+                },
+                id_check: r.get(20)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// What the scans saw of one of the player's auctions.
+    pub fn set_own_scan(&self, id: &str, t: &ScanTrace) -> Result<()> {
+        self.conn.execute(
+            "UPDATE own_auction SET scan_id = ?1, scan_match = ?2, scan_seen = ?3, scan_left = ?4, scan_gone = ?5, scan_after = ?6, scan_gone_at = ?7 WHERE id = ?8",
+            params![t.scan_id.map(|v| v as i64), t.matched, t.seen, t.left.map(|v| v as i64), t.gone, t.after, t.gone_at, id],
+        )?;
+        Ok(())
+    }
+
+    /// Whether the game's id of one of the player's auctions agreed with
+    /// the feed's (1) or not (−1).
+    pub fn set_own_id_check(&self, id: &str, check: i64) -> Result<()> {
+        self.conn.execute("UPDATE own_auction SET id_check = ?1 WHERE id = ?2 AND id_check IS NULL", params![check, id])?;
+        Ok(())
+    }
+
+    /// The size of the database file, bytes (pages in use and free).
+    pub fn database_bytes(&self) -> Result<i64> {
+        let pages: i64 = self.conn.pragma_query_value(None, "page_count", |r| r.get(0))?;
+        let size: i64 = self.conn.pragma_query_value(None, "page_size", |r| r.get(0))?;
+        Ok(pages * size)
+    }
+
     /// Thins history older than [`FULL_RESOLUTION_SECS`] to the last point
     /// of each UTC day. Returns the number of rows removed.
     pub fn compact_history(&mut self, now: Timestamp) -> Result<usize> {
@@ -1679,7 +1965,7 @@ impl Store {
     /// Size statistics for the settings screen.
     pub fn stats(&self) -> Result<BTreeMap<String, i64>> {
         let mut out = BTreeMap::new();
-        for table in ["items", "recipes", "snapshots", "quotes", "price_history", "sales", "characters", "ledger", "points", "watchlist"] {
+        for table in ["items", "recipes", "snapshots", "quotes", "price_history", "sales", "characters", "ledger", "points", "watchlist", "auction_life", "life_curve"] {
             let n: i64 = self.conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))?;
             out.insert(table.to_string(), n);
         }
@@ -1760,6 +2046,102 @@ fn rekey_named_invoices(tx: &rusqlite::Transaction) -> Result<()> {
 /// hashed as it is).
 fn invoice_id_from_key_raw(character_id: &str, key: &str) -> String {
     format!("inv-{:016x}", capital_core::ledger::fnv1a(format!("{character_id}|{key}").as_bytes()))
+}
+
+/// How much of a house's auction lives is kept.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct LifeCounts {
+    /// Raw lives kept (7 days), and those still open.
+    pub lives: u64,
+    pub open: u64,
+    /// Rows of the curves (30 days).
+    pub curve_rows: u64,
+    /// Days with scans compared, and the first of them.
+    pub days: u32,
+    pub first_day: Option<i64>,
+    /// When the latest life started.
+    pub last_first_seen: Option<Timestamp>,
+}
+
+/// What the scans saw of one of the player's auctions.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ScanTrace {
+    /// The auction it is in the feed, and how it was found: `id` (the
+    /// game's id is the feed's) or `price` (item, units, price and time).
+    pub scan_id: Option<u64>,
+    pub matched: Option<String>,
+    /// The latest scan it was seen on sale in, and its units then.
+    pub seen: Option<Timestamp>,
+    pub left: Option<u64>,
+    /// `early` or `late`; the last scan it was there and the first it was
+    /// missing from.
+    pub gone: Option<String>,
+    pub after: Option<Timestamp>,
+    pub gone_at: Option<Timestamp>,
+}
+
+/// One of the player's auctions, with what the scans saw of it.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct OwnScan {
+    pub id: String,
+    pub character_id: String,
+    pub market: String,
+    pub auction_id: Option<i64>,
+    pub item_id: ItemId,
+    pub quantity: u64,
+    pub unit_price: i64,
+    pub duration: u32,
+    pub posted_at: Timestamp,
+    /// What the addon recorded, once it did.
+    pub outcome: Option<capital_core::record::Outcome>,
+    pub ended_at: Option<Timestamp>,
+    pub sold: u64,
+    pub source: Option<String>,
+    pub trace: ScanTrace,
+    /// 1: the game's id agreed with the feed's; −1: it did not.
+    pub id_check: Option<i64>,
+}
+
+const LIFE_COLUMNS: &str = "auction_id, item_id, quantity, left_units, unit_price, first_seen, last_seen, tl_first, tl_last, rel, ahead, sales10, ended, ended_at";
+
+fn life_from_row(r: &Row<'_>) -> rusqlite::Result<capital_core::lives::AuctionLife> {
+    use capital_core::lives::{band_of, LifeEnd};
+    Ok(capital_core::lives::AuctionLife {
+        auction_id: r.get::<_, i64>(0)? as u64,
+        item_id: r.get(1)?,
+        quantity: r.get::<_, i64>(2)?.max(0) as u64,
+        left: r.get::<_, i64>(3)?.max(0) as u64,
+        unit_price: r.get(4)?,
+        first_seen: r.get(5)?,
+        last_seen: r.get(6)?,
+        band_first: band_of(r.get(7)?),
+        band_last: band_of(r.get(8)?),
+        rel_permille: r.get::<_, i64>(9)?.clamp(0, u32::MAX as i64) as u32,
+        ahead: r.get::<_, i64>(10)?.max(0) as u64,
+        day_sales: r.get::<_, Option<i64>>(11)?.map(|v| v as f64 / 10.0),
+        end: LifeEnd::from_code(r.get(12)?),
+        ended_at: r.get(13)?,
+    })
+}
+
+/// Adds lives that ended to their day's curves.
+fn add_to_curves(tx: &rusqlite::Transaction, house: i64, lives: &[capital_core::lives::AuctionLife]) -> Result<()> {
+    let mut sums: BTreeMap<(i64, u32, i64), (i64, i64)> = BTreeMap::new();
+    for l in lives {
+        for (h, cell, gone) in capital_core::lives::contributions(l) {
+            let e = sums.entry((l.first_seen.div_euclid(DAY), h, cell.code())).or_default();
+            e.0 += 1;
+            e.1 += i64::from(gone);
+        }
+    }
+    let mut stmt = tx.prepare_cached(
+        "INSERT INTO life_curve(house, day, horizon, cell, cases, gone) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(house, day, horizon, cell) DO UPDATE SET cases = cases + excluded.cases, gone = gone + excluded.gone",
+    )?;
+    for ((day, h, cell), (cases, gone)) in sums {
+        stmt.execute(params![house, day, h, cell, cases, gone])?;
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
