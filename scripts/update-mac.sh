@@ -1,16 +1,26 @@
 #!/bin/bash
-# Azeroth Capital: installs the latest build on this Mac.
+# Azeroth Capital: installs the latest version on this Mac.
 #
 #   bash "/Applications/Azeroth Capital.app/Contents/Resources/update-mac.sh"
 #
-# The app itself shows this command in Settings, with a Copy button.
+# The app itself shows this command when a new version is out, with a Copy
+# button. The sandboxed app cannot replace itself, and a disk image it
+# downloads is quarantined, so macOS refuses to open the app copied from
+# it; a file this script downloads with curl is not, so the new version
+# opens at once.
 #
-# Downloads the macOS build of the newest green CI run on main with GitHub
-# CLI (GitHub asks for a sign-in to download build artifacts: `gh auth login` once), checks it, quits
-# the app, replaces it and opens it again. Your data lives outside the app
+# By default it installs the latest published release: it reads the
+# release's SHA256SUMS.txt, downloads the disk image named there, checks its
+# SHA-256 against that list (as the app's own update check does), copies
+# the app out of it, quits the app, replaces it and opens it again. Your
+# data lives outside the app
 # (~/Library/Containers/com.natsume911.AzerothCapital) and stays.
 #
-# Before anything is installed, the archive must prove where it comes from:
+# --ci installs instead the macOS build of the newest green CI run on main
+# (a test build) with GitHub CLI (GitHub asks for a sign-in to download
+# build artifacts: `gh auth login` once).
+#
+# Before a test build is installed, the archive must prove where it comes from:
 # for every build of main, GitHub keeps a signed statement (build
 # provenance) that those exact bytes were built by this repository's CI
 # workflow. An archive without one is refused. The code signature is checked
@@ -23,9 +33,11 @@
 # login keychain, created on first use: from then on the Keychain
 # recognises every update. If that fails, the CI signature is kept.
 #
-# Options (for testing): --zip FILE (skip the download and the provenance
-# check), --dest APP, --no-open, --force, --verify-only (with --zip: check
-# the file's provenance and stop). AC_KEYCHAIN / AC_KEYCHAIN_PASSWORD:
+# Options: --ci (the latest test build), --dmg FILE (a release's disk image
+# already downloaded: skip the download and the checksum), --zip FILE (a
+# test build's archive: skip the download and the provenance check), --dest
+# APP, --no-open, --force, --verify-only (with --zip: check the file's
+# provenance and stop). AC_KEYCHAIN / AC_KEYCHAIN_PASSWORD:
 # keychain for the signing identity (default: the login keychain).
 set -euo pipefail
 
@@ -42,18 +54,22 @@ fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 [[ "$(uname -s)" == "Darwin" ]] || fail "this script updates the macOS app and must run on a Mac."
 
 ZIP=""
+DMG=""
+CI=0
 DEST=""
 OPEN=1
 FORCE=0
 VERIFY_ONLY=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --zip) ZIP="$2"; shift 2 ;;
+    --zip) ZIP="$2"; CI=1; shift 2 ;;
+    --dmg) DMG="$2"; shift 2 ;;
+    --ci) CI=1; shift ;;
     --dest) DEST="$2"; shift 2 ;;
     --no-open) OPEN=0; shift ;;
     --force) FORCE=1; shift ;;
     --verify-only) VERIFY_ONLY=1; shift ;;
-    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
     *) fail "unknown option: $1" ;;
   esac
 done
@@ -99,8 +115,53 @@ if [[ $VERIFY_ONLY == 1 ]]; then
   exit 0
 fi
 
+# A version as a number that sorts: 0.8.0 -> 800, 1.2.10 -> 1002010.
+version_number() {
+  local IFS=. a b c
+  read -r a b c <<< "$1"
+  [[ "${a:-}" =~ ^[0-9]+$ && "${b:-0}" =~ ^[0-9]+$ && "${c:-0}" =~ ^[0-9]+$ ]] || { echo 0; return; }
+  echo $(( a * 1000000 + ${b:-0} * 1000 + ${c:-0} ))
+}
+
+# ------------------------------------------------------- release (default)
+RELEASE_VERSION=""
+if [[ $CI == 0 ]]; then
+  BASE="https://github.com/$REPO/releases/latest/download"
+  INSTALLED_VERSION=""
+  if [[ -d "$DEST" ]]; then INSTALLED_VERSION="$(plist "$DEST" CFBundleShortVersionString)"; fi
+  if [[ -z "$DMG" ]]; then
+    say "Looking for the latest version…"
+    curl -fsSL --retry 2 -o "$TMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt" \
+      || fail "cannot reach GitHub's releases: check the connection and try again."
+    LINE="$(grep -E '^[0-9a-f]{64}  AzerothCapital-[0-9]+\.[0-9]+\.[0-9]+\.dmg$' "$TMP/SHA256SUMS.txt" | head -1)"
+    [[ -n "$LINE" ]] || fail "the latest release lists no disk image for the Mac."
+    SUM="${LINE%% *}"
+    NAME="${LINE##* }"
+    RELEASE_VERSION="${NAME#AzerothCapital-}"
+    RELEASE_VERSION="${RELEASE_VERSION%.dmg}"
+    if [[ -n "$INSTALLED_VERSION" && $FORCE == 0 ]] \
+        && (( $(version_number "$INSTALLED_VERSION") >= $(version_number "$RELEASE_VERSION") )); then
+      say "You already have the latest version ($INSTALLED_VERSION)."
+      exit 0
+    fi
+    say "Downloading Azeroth Capital $RELEASE_VERSION…"
+    curl -fL --retry 2 --progress-bar -o "$TMP/$NAME" "$BASE/$NAME" || fail "the download failed: try again."
+    [[ "$(shasum -a 256 "$TMP/$NAME" | awk '{ print $1 }')" == "$SUM" ]] \
+      || fail "the downloaded disk image does not match the release's checksum. Nothing was installed."
+    say "Checksum verified."
+    DMG="$TMP/$NAME"
+  fi
+  [[ -f "$DMG" ]] || fail "disk image not found: $DMG"
+  mkdir -p "$TMP/mnt" "$TMP/new"
+  hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$TMP/mnt" "$DMG" >/dev/null \
+    || fail "cannot open the disk image."
+  ditto "$TMP/mnt/$APP_NAME" "$TMP/new/$APP_NAME" || { hdiutil detach "$TMP/mnt" -quiet || true; fail "the disk image does not contain $APP_NAME."; }
+  hdiutil detach "$TMP/mnt" -quiet || hdiutil detach "$TMP/mnt" -force -quiet || true
+  if [[ -z "$RELEASE_VERSION" ]]; then RELEASE_VERSION="$(plist "$TMP/new/$APP_NAME" CFBundleShortVersionString)"; fi
+fi
+
 # ---------------------------------------------------------------- download
-if [[ -z "$ZIP" ]]; then
+if [[ $CI == 1 && -z "$ZIP" ]]; then
   if ! command -v gh >/dev/null 2>&1; then
     say "GitHub CLI is needed (one-time setup):"
     say "  brew install gh        (or the installer from https://cli.github.com)"
@@ -138,10 +199,12 @@ if [[ -z "$ZIP" ]]; then
   say "Checking where the build comes from…"
   provenance "$ZIP" "$RUN"
 fi
-[[ -f "$ZIP" ]] || fail "archive not found: $ZIP"
+if [[ $CI == 1 ]]; then
+  [[ -f "$ZIP" ]] || fail "archive not found: $ZIP"
+  ditto -x -k "$ZIP" "$TMP/new"
+fi
 
 # ------------------------------------------------------------------ checks
-ditto -x -k "$ZIP" "$TMP/new"
 NEW="$TMP/new/$APP_NAME"
 [[ -d "$NEW" ]] || fail "the archive does not contain $APP_NAME."
 [[ "$(plist "$NEW" CFBundleIdentifier)" == "$BUNDLE_ID" ]] || fail "the archive does not contain Azeroth Capital."
@@ -153,7 +216,17 @@ NEW_BUILD="$(plist "$NEW" CFBundleVersion)"
 if [[ -n "${RUN_NUMBER:-}" && "$NEW_BUILD" != "$RUN_NUMBER" ]]; then
   fail "the archive holds build $NEW_BUILD, not the build chosen ($RUN_NUMBER). Nothing was installed."
 fi
-if [[ $FORCE == 0 && -d "$DEST" ]]; then
+# A release must be the version its file is named after and never older
+# than the one installed; a test build is ordered by its build number.
+if [[ $CI == 0 ]]; then
+  [[ "$(plist "$NEW" CFBundleShortVersionString)" == "$RELEASE_VERSION" ]] \
+    || fail "the disk image holds version $(plist "$NEW" CFBundleShortVersionString), not $RELEASE_VERSION. Nothing was installed."
+  OLD_VERSION=""
+  if [[ -d "$DEST" ]]; then OLD_VERSION="$(plist "$DEST" CFBundleShortVersionString)"; fi
+  if [[ $FORCE == 0 && -n "$OLD_VERSION" ]] && (( $(version_number "$RELEASE_VERSION") < $(version_number "$OLD_VERSION") )); then
+    fail "version $RELEASE_VERSION is older than the installed $OLD_VERSION. Nothing was installed (--force to go back on purpose)."
+  fi
+elif [[ $FORCE == 0 && -d "$DEST" ]]; then
   OLD_BUILD="$(plist "$DEST" CFBundleVersion)"
   if [[ "$NEW_BUILD" =~ ^[0-9]+$ && "$OLD_BUILD" =~ ^[0-9]+$ && "$NEW_BUILD" -lt "$OLD_BUILD" ]]; then
     fail "the archive holds build $NEW_BUILD, older than the installed $OLD_BUILD. Nothing was installed (--force to go back on purpose)."

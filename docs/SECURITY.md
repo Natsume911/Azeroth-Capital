@@ -32,7 +32,10 @@
 - macOS notifications appear only once the user allows them at the system's prompt.
 - Text from data (item, character and recipe names, addon error messages) is shown as plain text, never read as Markdown, so it cannot become a link.
 - The update command the app shows (Settings) quotes its path for the shell, so a folder with any name cannot run anything when the command is pasted.
-- **Updates** (`scripts/update-mac.sh`, bundled with the app):
+- **Updates** (`scripts/update-mac.sh`, bundled with the app). By default it installs the latest published release:
+  - reads that release's `SHA256SUMS.txt` over HTTPS from GitHub, downloads the disk image it names with `curl` and refuses it unless its SHA-256 matches (the same check as the app's own update check); the version inside must be the one the file is named after, and never older than the one installed (`--force` to go back on purpose);
+  - a file `curl` downloads carries no quarantine flag, so the new version opens without the warning a disk image downloaded by the sandboxed app gets; the bundle identifier and the code signature are checked as below.
+- With `--ci` (a test build) the script instead:
   - downloads only from a green CI run of a push to this repository's own `main` (a pull request from a fork whose branch is also called `main` is not one), through an authenticated GitHub CLI;
   - refuses an archive that cannot prove where it comes from: for every build of `main`, CI records a **build-provenance statement** (signed through GitHub's Sigstore service, kept by GitHub) for the archive's exact bytes, and the script checks it with `gh attestation verify`, pinned to this repository and its CI workflow. CI itself checks that its package passes and that the same file with one byte more does not;
   - checks the provenance against the exact identity of the CI workflow on `main` (not a prefix), on GitHub's own runners, and, where the GitHub CLI reports it, against the run chosen; the build number inside the archive must be that run's, and never older than the one installed (`--force` to go back on purpose);

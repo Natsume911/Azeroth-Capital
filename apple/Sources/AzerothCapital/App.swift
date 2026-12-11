@@ -230,13 +230,15 @@ struct UpdateBanner: View {
                 Image(systemName: "arrow.down.circle.fill").foregroundStyle(Color.gold)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L("Disponibile Azeroth Capital \(u.latest) (hai la \(u.current)).", "Azeroth Capital \(u.latest) is available (you have \(u.current)).")).font(.callout.weight(.medium))
-                    Text(L("Si apre l'immagine disco: trascina l'app su Applicazioni. I tuoi dati restano.", "The disk image opens: drag the app onto Applications. Your data stays.")).font(.caption).foregroundStyle(.secondary)
+                    Text(L("Copia il comando e incollalo nel Terminale: scarica la nuova versione, la controlla, sostituisce l'app e la riapre. I tuoi dati restano.", "Copy the command and paste it into Terminal: it downloads the new version, checks it, replaces the app and opens it again. Your data stays.")).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if let page = URL(string: u.page) { Link(L("Novità", "What's new"), destination: page).font(.callout) }
-                Button(L("Scarica e apri", "Download and open")) { Task { await model.installUpdate() } }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(model.updating)
+                Button(L("Copia il comando", "Copy the command")) {
+                    AppInfo.copyUpdateCommand()
+                    model.status = L("Comando copiato: incollalo nel Terminale.", "Command copied: paste it into Terminal.")
+                }
+                .buttonStyle(.borderedProminent)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)

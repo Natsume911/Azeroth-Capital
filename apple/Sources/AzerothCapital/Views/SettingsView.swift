@@ -1233,8 +1233,8 @@ struct SettingsView: View {
             }
             SettingRow(L("Aggiornamenti", "Updates"),
                        help: L(
-                           "L'app cerca una versione nuova all'avvio. «Scarica e apri» scarica l'immagine disco della nuova versione da GitHub, ne verifica l'impronta con l'elenco della versione e la apre: trascina l'app su Applicazioni per sostituire questa. I tuoi dati restano.",
-                           "The app looks for a new version at launch. “Download and open” downloads the new version's disk image from GitHub, checks its fingerprint against the release's list and opens it: drag the app onto Applications to replace this one. Your data stays."
+                           "L'app cerca una versione nuova all'avvio. «Copia il comando»: incollalo nel Terminale e il comando scarica la nuova versione da GitHub, ne verifica l'impronta con l'elenco della versione, sostituisce l'app e la riapre, senza avvisi di macOS. «Scarica e apri» apre invece l'immagine disco: trascina l'app su Applicazioni, ma macOS può rifiutarsi di aprirla perché l'app non è firmata da Apple. I tuoi dati restano.",
+                           "The app looks for a new version at launch. “Copy the command”: paste it into Terminal and it downloads the new version from GitHub, checks its fingerprint against the release's list, replaces the app and opens it again, with no macOS warning. “Download and open” opens the disk image instead: drag the app onto Applications, but macOS may refuse to open it since the app is not signed by Apple. Your data stays."
                        ),
                        helper: L("Controllo automatico all'avvio.", "Checked automatically at launch.")) {
                 updateControl
@@ -1243,11 +1243,11 @@ struct SettingsView: View {
             if showTestBuilds {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .top) {
-                        Text(AppInfo.updateCommand).font(.caption.monospaced()).textSelection(.enabled).lineLimit(2)
+                        Text(AppInfo.testBuildCommand).font(.caption.monospaced()).textSelection(.enabled).lineLimit(2)
                         Spacer()
                         Button(L("Copia", "Copy")) {
                             NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(AppInfo.updateCommand, forType: .string)
+                            NSPasteboard.general.setString(AppInfo.testBuildCommand, forType: .string)
                             model.status = L("Comando copiato: incollalo nel Terminale.", "Command copied: paste it into Terminal.")
                         }
                     }
@@ -1317,8 +1317,12 @@ struct SettingsView: View {
             if let page = URL(string: u.page) { Link(L("Novità", "What's new"), destination: page) }
             if model.updating { ProgressView().controlSize(.small) }
             Button(L("Scarica e apri", "Download and open")) { Task { await model.installUpdate() } }
-                .buttonStyle(.borderedProminent)
                 .disabled(model.updating)
+            Button(L("Copia il comando", "Copy the command")) {
+                AppInfo.copyUpdateCommand()
+                model.status = L("Comando copiato: incollalo nel Terminale.", "Command copied: paste it into Terminal.")
+            }
+            .buttonStyle(.borderedProminent)
         } else if latestChecked {
             StatusChip(tone: .ok, text: L("Ultima versione", "Latest version"))
             Button(L("Ricontrolla", "Check again")) { Task { await checkForUpdate() } }

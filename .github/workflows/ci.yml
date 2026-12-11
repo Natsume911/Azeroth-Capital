@@ -222,4 +222,16 @@ jobs:
           scripts/update-mac.sh --zip dist/AzerothCapital-macOS.zip --dest "$DEST" --no-open
           codesign -d -r- "$DEST" 2>&1 | diff "$RUNNER_TEMP/req1.txt" -
           test "$(security find-certificate -a -c "Azeroth Capital Local Signing" "$KC" | grep -c 'labl')" = 1
+          # A release's disk image, as the default (release) mode installs it
+          # once it has downloaded and checked it.
+          STAGE="$RUNNER_TEMP/dmg-stage"
+          mkdir -p "$STAGE" && cp -R "dist/Azeroth Capital.app" "$STAGE/" && ln -s /Applications "$STAGE/Applications"
+          hdiutil create -volname "Azeroth Capital" -srcfolder "$STAGE" -ov -format UDZO "$RUNNER_TEMP/release.dmg" >/dev/null
+          DEST2="$RUNNER_TEMP/release/Azeroth Capital.app"
+          mkdir -p "$(dirname "$DEST2")"
+          scripts/update-mac.sh --dmg "$RUNNER_TEMP/release.dmg" --dest "$DEST2" --no-open | tee "$RUNNER_TEMP/release.log"
+          if grep -q "local signing failed" "$RUNNER_TEMP/release.log"; then exit 1; fi
+          codesign --verify --strict "$DEST2"
+          codesign -d --entitlements - --xml "$DEST2" | grep -q com.apple.security.app-sandbox
+          test -z "$(xattr -p com.apple.quarantine "$DEST2" 2>/dev/null)"
           security delete-keychain "$KC"

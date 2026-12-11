@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// Version of this build and how to update it.
@@ -25,6 +26,15 @@ enum AppInfo {
     /// cannot replace itself.
     static var updateCommand: String {
         updateCommand(for: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/update-mac.sh").path)
+    }
+
+    /// The same script for the latest test build (`--ci`).
+    static var testBuildCommand: String { updateCommand + " --ci" }
+
+    /// Puts the update command on the clipboard.
+    static func copyUpdateCommand() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(updateCommand, forType: .string)
     }
 
     /// The command for a script at `path`, safe to paste whatever the folder

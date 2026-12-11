@@ -3,6 +3,11 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Changed
+- **Updating the Mac app in one command.** When a new version is out, the app now shows **Copy the command**: paste it into Terminal and it downloads the new version from GitHub, checks it against the release's checksums, replaces the app and opens it again. Your data stays. A disk image the app downloads itself is quarantined by macOS, which then refuses to open the app copied from it (the app is not notarized by Apple); a file the command downloads is not, so the new version opens at once. *Download and open* is still there. Test builds take the same command with `--ci`.
+
 ## 0.8.0
 
 ### New

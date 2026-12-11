@@ -168,7 +168,7 @@ The **companion** (`AzerothCapital-Windows.zip`, `capital.exe`) stays available 
 
 ## Quick start (macOS)
 
-Download **AzerothCapital-<version>.dmg** from the [latest release](https://github.com/Natsume911/Azeroth-Capital/releases/latest) (Apple silicon, macOS 14+), open it and drag the app into Applications. The first time, macOS asks you to confirm it in **System Settings → Privacy & Security → Open Anyway** (the app is not notarized yet).
+Download **AzerothCapital-<version>.dmg** from the [latest release](https://github.com/Natsume911/Azeroth-Capital/releases/latest) (Apple silicon, macOS 14+), open it and drag the app into Applications. The first time, macOS asks you to confirm it in **System Settings → Privacy & Security → Open Anyway** (the app is not notarized yet). After that, when a new version is out the app shows **Copy the command**: paste it into Terminal and it downloads the new version, checks it against the release's checksums, replaces the app and opens it again, with no warning from macOS.
 
 To check that a download was built by this repository's own workflow, with [GitHub CLI](https://cli.github.com):
 
