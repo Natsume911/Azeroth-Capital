@@ -23,7 +23,9 @@
 //!    price stays" by 11 to 17 % at one to seven days ahead, and beat every
 //!    per-item choice among classic models (naive, drift, seasonal naive,
 //!    exponential smoothing, damped Holt, Holt-Winters), which had won the
-//!    series' own folds and lost afterwards.
+//!    series' own folds and lost afterwards. A daily price below its week
+//!    stays a day before it is drawn back: dips come back slower than
+//!    spikes ([`dip_weight`]).
 //! 5. **Backtest** on the series' own recent past, rolling origin, scored
 //!    with MASE relative to the naive forecast on the same folds. Each fold
 //!    is trained on what was known at its origin and nothing later: its
@@ -61,7 +63,8 @@ pub enum ModelKind {
     /// The last price drawn back toward the median of the last week, more
     /// the further ahead: the gap to the week closes by about half in a day
     /// and two thirds in three on real prices (the weights of
-    /// [`crate::pricing::today_weight`], the same the decisions use).
+    /// [`crate::pricing::today_weight`], the same the decisions use); a
+    /// daily price below its week stays a day first ([`dip_weight`]).
     Reverting,
 }
 
@@ -145,6 +148,31 @@ pub struct Forecast {
     /// bands are built from (the backtest measures how far it is off).
     #[serde(default)]
     pub spread: f64,
+}
+
+impl Forecast {
+    /// The same forecast with "the price stays" for its path: every point
+    /// at the last price with its bands as wide as they were, no change
+    /// expected, the naive model's score. What a house's own check of the
+    /// pull ([`crate::backtest::PullGate`]) gives the items of a group where
+    /// drawing the price back toward its week did not beat the price
+    /// staying on the last days.
+    pub fn held(&self) -> Forecast {
+        let last = self.last_price.max(1);
+        let mut f = self.clone();
+        for p in &mut f.points {
+            let k = last as f64 / p.mean.max(1) as f64;
+            let moved = |c: Copper| (c as f64 * k).round() as Copper;
+            *p = ForecastPoint { at: p.at, mean: last, lo80: moved(p.lo80), hi80: moved(p.hi80), lo95: moved(p.lo95), hi95: moved(p.hi95) };
+        }
+        f.model = ModelKind::Naive;
+        f.mase = self.scores.iter().find(|s| s.model == ModelKind::Naive).map(|s| s.mase);
+        f.smape = None;
+        f.expected_change_pct = 0.0;
+        f.direction = Direction::Flat;
+        f.confidence = Confidence::Low;
+        f
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -298,7 +326,11 @@ pub fn forecast(points: &[PricePoint], spec: ForecastSpec) -> Option<Forecast> {
     // three folds wins by luck alone).
     let chosen = ModelKind::Reverting;
 
-    let fitted = fit(chosen, &y, season, step).or_else(|| fit(ModelKind::Naive, &y, 0, step))?;
+    // The path shown lets a dip stay a day ([`dip_weight`]). The folds
+    // above did not: their errors set the bands' spread and the
+    // confidence's veto, both measured on the pull as it was, and kept so.
+    let mut fitted = fit(chosen, &y, season, step).or_else(|| fit(ModelKind::Naive, &y, 0, step))?;
+    fitted.dip = true;
     let path = fitted.forecast(horizon);
     // The spread of a step, from the steps that were seen: residuals on
     // filled-in points are near zero by construction.
@@ -542,6 +574,9 @@ struct Fitted {
     residuals: Vec<f64>,
     /// Grid step in seconds (the reverting model's weights depend on it).
     step: i64,
+    /// A last price below its week stays a day ([`dip_weight`]): the path
+    /// shown, not the folds of the backtest.
+    dip: bool,
 }
 
 impl Fitted {
@@ -558,7 +593,8 @@ impl Fitted {
                 ModelKind::SimpleExponential => self.level,
                 ModelKind::Reverting => {
                     let last = *self.history.last().unwrap_or(&self.level);
-                    self.level + (last - self.level) * reverting_weight(step, self.step)
+                    let w = if self.dip && last < self.level { dip_weight(step, self.step) } else { reverting_weight(step, self.step) };
+                    self.level + (last - self.level) * w
                 }
                 ModelKind::Drift => self.level + damped_sum(self.phi, step) * self.trend,
                 ModelKind::DampedHolt => self.level + damped_sum(self.phi, step) * self.trend,
@@ -648,15 +684,46 @@ fn reverting_weight(steps: usize, step: i64) -> f64 {
     }
 }
 
+/// [`reverting_weight`] for a last price below its week's median on a
+/// daily grid: a dip stays a day. On the market value of the EU Alliance
+/// houses (the month to 10 December), on the median item, a price below its
+/// week had not come back at all a day later on the Roleplay house and only
+/// a quarter of the way on the Normal one, while a price above its week came
+/// 36 to 60 % of the way back: drawn half-way, the dips lost to "the price
+/// stays" a day ahead (by 12 % on the Roleplay house). So a day ahead it is
+/// the last price, from three days on the weight of any price away from its
+/// week, in a straight line between. Chosen on the days before 4 December
+/// of those two houses; on the days after, held out, the forecast a day
+/// ahead gained on six houses (both factions and Blackwater of EU Normal
+/// and Roleplay, four of them never looked at before): on the Roleplay
+/// Alliance house from 2 % worse than the price staying to 3 % better.
+/// Hourly grids keep their weights: not measured there.
+fn dip_weight(steps: usize, step: i64) -> f64 {
+    if step < crate::DAY {
+        return reverting_weight(steps, step);
+    }
+    let days = steps as f64 * step as f64 / crate::DAY as f64;
+    let far = crate::pricing::today_weight(3.0);
+    if days <= 1.0 {
+        1.0
+    } else if days >= 3.0 {
+        crate::pricing::today_weight(days)
+    } else {
+        1.0 + (far - 1.0) * (days - 1.0) / 2.0
+    }
+}
+
 fn fit(kind: ModelKind, y: &[f64], season: usize, step: i64) -> Option<Fitted> {
     if y.len() < 3 {
         return None;
     }
-    let base = |kind| Fitted { kind, level: 0.0, trend: 0.0, phi: 1.0, seasonals: Vec::new(), history: Vec::new(), season, residuals: Vec::new(), step };
+    let base = |kind| Fitted { kind, level: 0.0, trend: 0.0, phi: 1.0, seasonals: Vec::new(), history: Vec::new(), season, residuals: Vec::new(), step, dip: false };
     match kind {
         ModelKind::Reverting => {
             // The week's median at each point, from what came before it.
             let week = week_steps(step);
+            // The one-step residuals of the pull half-way, dips included:
+            // the spread the bands' widths were measured in units of.
             let w1 = reverting_weight(1, step);
             let median_before = |t: usize| median(&mut y[t.saturating_sub(week)..t].to_vec());
             let mut f = base(kind);
@@ -763,7 +830,7 @@ fn run_ses(y: &[f64], alpha: f64) -> (f64, Fitted) {
         level += alpha * e;
     }
     let sse = residuals.iter().map(|e| e * e).sum();
-    (sse, Fitted { kind: ModelKind::SimpleExponential, level, trend: 0.0, phi: 1.0, seasonals: Vec::new(), history: Vec::new(), season: 0, residuals, step: 0 })
+    (sse, Fitted { kind: ModelKind::SimpleExponential, level, trend: 0.0, phi: 1.0, seasonals: Vec::new(), history: Vec::new(), season: 0, residuals, step: 0, dip: false })
 }
 
 fn run_holt(y: &[f64], alpha: f64, beta: f64, phi: f64) -> (f64, Fitted) {
@@ -778,7 +845,7 @@ fn run_holt(y: &[f64], alpha: f64, beta: f64, phi: f64) -> (f64, Fitted) {
         level = new_level;
     }
     let sse = residuals.iter().map(|e| e * e).sum();
-    (sse, Fitted { kind: ModelKind::DampedHolt, level, trend, phi, seasonals: Vec::new(), history: Vec::new(), season: 0, residuals, step: 0 })
+    (sse, Fitted { kind: ModelKind::DampedHolt, level, trend, phi, seasonals: Vec::new(), history: Vec::new(), season: 0, residuals, step: 0, dip: false })
 }
 
 fn run_hw(y: &[f64], m: usize, alpha: f64, beta: f64, gamma: f64, phi: f64) -> (f64, Fitted) {
@@ -801,7 +868,7 @@ fn run_hw(y: &[f64], m: usize, alpha: f64, beta: f64, gamma: f64, phi: f64) -> (
     let n = y.len();
     let ordered: Vec<f64> = (0..m).map(|i| seasonal[(n + i) % m]).collect();
     let sse = residuals.iter().map(|e| e * e).sum();
-    (sse, Fitted { kind: ModelKind::HoltWinters, level, trend, phi, seasonals: ordered, history: Vec::new(), season: m, residuals, step: 0 })
+    (sse, Fitted { kind: ModelKind::HoltWinters, level, trend, phi, seasonals: ordered, history: Vec::new(), season: m, residuals, step: 0, dip: false })
 }
 
 #[cfg(test)]
@@ -854,6 +921,49 @@ mod tests {
         let calm = forecast(&points, ForecastSpec::DAILY).unwrap();
         assert_eq!(calm.confidence, Confidence::Low);
         assert!(calm.expected_change_pct.abs() < 6.0, "{}", calm.expected_change_pct);
+    }
+
+    #[test]
+    fn a_dip_stays_a_day_then_comes_back() {
+        // A month of daily prices around 1g, and today 67s: a day ahead the
+        // price stays (dips came back slower than spikes on real prices),
+        // two days ahead a third of the way back, from three days drawn back
+        // as a spike is.
+        let mut rng = Lcg(13);
+        let mut points: Vec<PricePoint> = (0..29).map(|d| PricePoint { at: 1_700_006_400 + d * DAY, price: (10_000.0 * (0.03 * rng.normal()).exp()).round() as Copper }).collect();
+        points.push(PricePoint { at: 1_700_006_400 + 29 * DAY, price: 6_700 });
+        let week: Vec<f64> = points[23..].iter().map(|p| (p.price as f64).ln()).collect();
+        let m = median(&mut week.clone()).exp();
+        let f = forecast(&points, ForecastSpec::DAILY).unwrap();
+        assert_eq!(f.points[0].mean, 6_700, "{:?}", f.points[0]);
+        assert!(f.points[0].lo80 < 6_700 && f.points[0].hi80 > 6_700);
+        let two = 6_700f64.powf(0.675) * m.powf(0.325);
+        assert!((f.points[1].mean as f64 - two).abs() < 2.0, "{} vs {two}", f.points[1].mean);
+        assert!((f.points[2].mean as f64 - 6_700f64.powf(0.35) * m.powf(0.65)).abs() < 2.0, "{}", f.points[2].mean);
+        assert_eq!(f.direction, Direction::Up);
+        // Hourly, a dip is drawn back as before: half-way from six hours.
+        let mut values: Vec<f64> = (0..200).map(|_| 10_000.0 * (0.01 * rng.normal()).exp()).collect();
+        *values.last_mut().unwrap() = 6_700.0;
+        let h = forecast(&hourly(&values), ForecastSpec::HOURLY).unwrap();
+        assert!(h.points[0].mean > 6_700 && h.points[5].mean as f64 > 6_700.0 * 1.15, "{:?}", &h.points[..6]);
+    }
+
+    #[test]
+    fn a_held_forecast_is_the_price_staying_in_bands_as_wide() {
+        let mut rng = Lcg(11);
+        let mut points: Vec<PricePoint> = (0..29).map(|d| PricePoint { at: 1_700_006_400 + d * DAY, price: (10_000.0 * (0.03 * rng.normal()).exp()).round() as Copper }).collect();
+        points.push(PricePoint { at: 1_700_006_400 + 29 * DAY, price: 15_000 });
+        let f = forecast(&points, ForecastSpec::DAILY).unwrap();
+        let h = f.held();
+        assert_eq!(h.points.len(), f.points.len());
+        for (a, b) in f.points.iter().zip(&h.points) {
+            assert_eq!((b.at, b.mean), (a.at, 15_000));
+            let width = |p: &ForecastPoint| (p.hi80 as f64 / p.lo80 as f64, p.hi95 as f64 / p.lo95 as f64);
+            assert!((width(a).0 - width(b).0).abs() < 0.01 && (width(a).1 - width(b).1).abs() < 0.01, "{a:?} {b:?}");
+            assert!(b.lo95 <= b.lo80 && b.lo80 < b.mean && b.mean < b.hi80 && b.hi80 <= b.hi95);
+        }
+        assert_eq!((h.model, h.direction, h.confidence), (ModelKind::Naive, Direction::Flat, Confidence::Low));
+        assert_eq!((h.expected_change_pct, h.mase, h.last_price), (0.0, Some(1.0), f.last_price));
     }
 
     #[test]

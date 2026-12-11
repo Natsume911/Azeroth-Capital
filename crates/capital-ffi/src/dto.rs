@@ -3747,9 +3747,12 @@ pub struct AuctionLivesInfo {
     /// addon recorded, and those he had cancelled.
     pub own_gone_early: u32,
     pub own_cancelled: u32,
-    /// The lines of Settings › Data, in the app's language; the last says
-    /// where the chance of selling comes from and why (the house's daily
-    /// test of the chance from the hourly sales).
+    /// The lines of Settings › Data, in the app's language; the last but
+    /// one says where the chance of selling comes from and why (the house's
+    /// daily test of the chance from the hourly sales), the last how the
+    /// 7-day forecasts are made for each group of the house's items by
+    /// copper traded a day and why (the house's daily check of the pull
+    /// back toward the week against "the price stays").
     pub sentences: Vec<String>,
 }
 

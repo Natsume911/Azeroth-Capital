@@ -300,6 +300,18 @@ impl Engine {
         };
         let expected = |days: f64| book.as_ref().and_then(|(_, b)| b.expected_price(item_id, days));
         let (expected_price_1d, expected_price_3d) = (expected(1.0), expected(3.0));
+        // The house's check of the pull back toward the week, for the group
+        // of its items by copper traded a day this one is in: where the pull
+        // lost to the price staying on the last days, the price stays.
+        drop(db);
+        let held = match self.pull_gate(market)? {
+            Some(gate) if gate.groups.iter().any(|g| g.stays) => book.as_ref().is_some_and(|(s, _)| {
+                let busy = capital_core::backtest::busy_groups(s.quotes.iter().filter(|q| q.is_base()).map(|q| (q.item_id, q.sold_per_day.unwrap_or(0.0) * q.market_value as f64)));
+                gate.stays(busy.get(&item_id).copied().unwrap_or("rest"))
+            }),
+            _ => false,
+        };
+        let forecast_7d = forecast(&mv, ForecastSpec::DAILY).map(|f| if held { f.held() } else { f });
         Ok(ItemDetail {
             item,
             market: market.id(),
@@ -310,7 +322,7 @@ impl Engine {
             history,
             stats_14d: analyze(&mv, 14 * DAY),
             forecast_24h: forecast(&mv, ForecastSpec::HOURLY),
-            forecast_7d: forecast(&mv, ForecastSpec::DAILY),
+            forecast_7d,
             half_life_hours: mean_reversion_half_life(&mv, ForecastSpec::HOURLY),
             crafted_by,
             used_in,

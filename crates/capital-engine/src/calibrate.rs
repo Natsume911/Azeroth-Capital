@@ -10,10 +10,17 @@
 //! on the house is kept, with its figures, but gives no range: the pages
 //! say "first estimate" and show no band. The persistence of the margins
 //! (the recipes to buy) needs its cases at every horizon.
+//!
+//! Beside them, the check of the 7-day forecast's pull back toward the
+//! week ([`PullGate`]): the forecast's own walk-forward test on the house's
+//! stored prices, scored on the last 7 complete days, group by group of the
+//! house's items by copper traded a day; a group where the pull did not
+//! beat "the price stays" gets the price staying until the next check.
 
 use serde::{Deserialize, Serialize};
 
 use capital_core::backtest::decisions::{craft_picks, price_errors, price_errors_at};
+use capital_core::backtest::{BacktestSpec, PullGate, PULL_DAYS, PULL_MIN_CELLS};
 use capital_core::calibration::{two_weeks_min_days, CalRow, MarginPersistence, PickBands, PriceBands, TWO_WEEK_HORIZON};
 use capital_core::market::MarketKey;
 use capital_core::{Timestamp, DAY};
@@ -48,6 +55,8 @@ pub struct Bands {
     pub price: Option<PriceBands>,
     pub picks: Option<PickBands>,
     pub persistence: Option<MarginPersistence>,
+    /// The check of the forecast's pull, group by group of items.
+    pub pull: Option<PullGate>,
     pub at: Option<Timestamp>,
 }
 
@@ -86,6 +95,10 @@ pub struct CalibrationReport {
     pub picks_asked: PickBands,
     pub picks_reading: Option<String>,
     pub persistence: MarginPersistence,
+    /// The check of the 7-day forecast's pull on the last days, group by
+    /// group of the house's items by copper traded a day.
+    #[serde(default)]
+    pub pull: PullGate,
 }
 
 pub(crate) fn prefix(market: &MarketKey, table: &str) -> String {
@@ -147,9 +160,13 @@ impl Engine {
         } else {
             report.picks_market.clone()
         };
+        // The forecast's pull, checked on the last complete days.
+        let check = BacktestSpec { targets_from: Some((now.div_euclid(DAY) - PULL_DAYS) * DAY), ..BacktestSpec::daily() };
+        report.pull = PullGate::measure(&self.backtest(market, &check, CALIBRATION_DAYS as u32, now + 1)?);
         let mut rows = report.price.to_rows(&prefix(market, "price"));
         rows.extend(shipped.to_rows(&prefix(market, "pick")));
         rows.extend(report.persistence.to_rows(&prefix(market, "persist")));
+        rows.extend(report.pull.to_rows(&prefix(market, "pull")));
         let mut db = self.db();
         db.put_calibrations(&as_tuples(rows), now, Some("ranges measured on the house's stored prices"))?;
         db.set_setting(&format!("{STAMP}:{}", market.id()), &now.to_string())?;
@@ -192,6 +209,54 @@ impl Engine {
         if let Some((_, rows)) = db.calibration_run(&prefix(market, "persist"))? {
             out.persistence = MarginPersistence::from_rows(&as_rows(rows), &prefix(market, "persist"));
         }
+        drop(db);
+        out.pull = self.pull_gate(market)?;
         Ok(out)
     }
+
+    /// The check of the forecast's pull as last measured (none: never).
+    pub fn pull_gate(&self, market: &MarketKey) -> Result<Option<PullGate>> {
+        let key = prefix(market, "pull");
+        Ok(self.db().calibration_run(&key)?.and_then(|(_, rows)| PullGate::from_rows(&as_rows(rows), &key)))
+    }
+}
+
+/// The sentence of Settings › Data on the 7-day forecast: whether each
+/// group of the house's items is drawn back toward its week or stays as it
+/// is, and how the pull did against the price staying on the last days.
+pub fn pull_sentence(gate: Option<&PullGate>, settings: &crate::settings::Settings) -> String {
+    let t = |it: &str, en: &str| crate::analysis::tr(settings, it, en);
+    let Some(gate) = gate.filter(|g| g.groups.iter().any(|x| x.cells > 0)) else {
+        return t(
+            "Previsioni a una settimana: ogni prezzo è riportato verso la mediana della sua settimana. Con due settimane di prezzi salvati l'app lo verifica ogni giorno contro “il prezzo resta com'è”, gruppo per gruppo di oggetti, e per un gruppo dove questo ha fatto meglio tiene il prezzo com'è.",
+            "Forecasts a week ahead: each price is drawn back toward its week's median. Once there are two weeks of saved prices the app checks this every day against “the price stays”, group by group of items, and keeps the price as it is for a group where that did better.",
+        );
+    };
+    let parts: Vec<String> = gate
+        .groups
+        .iter()
+        .filter(|g| g.cells > 0)
+        .map(|g| {
+            let name = match g.group.as_str() {
+                "top 100" => t("i 100 oggetti più scambiati (oro al giorno)", "the 100 busiest items (gold traded a day)"),
+                "101-300" => t("i 200 seguenti", "the next 200"),
+                _ => t("gli altri", "the rest"),
+            };
+            let pct = g.ratio().map_or(0, |r| ((1.0 - r).abs() * 100.0).round() as i64);
+            let verdict = if g.stays {
+                t(&format!("il prezzo resta com'è (riportato verso la mediana era meno preciso del {pct} %)"), &format!("the price stays as it is (drawn back toward the median it was {pct} % less accurate)"))
+            } else if g.ratio().is_some_and(|r| r < 1.0) {
+                t(&format!("riportati verso la mediana (più precisi del {pct} %)"), &format!("drawn back toward the median ({pct} % more accurate)"))
+            } else if g.cells < PULL_MIN_CELLS {
+                t("riportati verso la mediana (troppo poche previsioni per dirlo)", "drawn back toward the median (too few forecasts to tell)")
+            } else {
+                t("riportati verso la mediana", "drawn back toward the median")
+            };
+            format!("{name}: {verdict}")
+        })
+        .collect();
+    t(
+        &format!("Previsioni a una settimana, verificate sugli ultimi {PULL_DAYS} giorni contro “il prezzo resta com'è”: {}.", parts.join("; ")),
+        &format!("Forecasts a week ahead, checked on the last {PULL_DAYS} days against “the price stays”: {}.", parts.join("; ")),
+    )
 }

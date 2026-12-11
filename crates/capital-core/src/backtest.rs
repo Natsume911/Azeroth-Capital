@@ -186,6 +186,11 @@ pub struct BacktestReport {
     pub by_liquidity: Vec<GroupScore>,
     /// Cells where the last price stood at least 25 % above the usual one.
     pub dear: Vec<GroupScore>,
+    /// By the item's rank in the house's copper traded a day
+    /// ([`BUSY_GROUPS`]): what the house's check of the pull is made of
+    /// ([`PullGate`]).
+    #[serde(default)]
+    pub by_turnover: Vec<GroupScore>,
 }
 
 /// The tier of an item's sales a day.
@@ -197,6 +202,28 @@ pub fn liquidity_tier(sold_per_day: Option<f64>) -> &'static str {
         Some(s) if s < 100.0 => "10-100/day",
         Some(_) => "100+/day",
     }
+}
+
+/// A house's items by copper traded a day (sales a day times price),
+/// busiest first: the first 100, the next 200 (to 300), the rest. On the
+/// market value of the two big EU Normal houses (the month to 10 December)
+/// the forecast lost to "the price stays" on their 100 busiest items by 13
+/// to 21 % at one to seven days ahead, while it beat it on the house as a
+/// whole by 11 to 16 %: prices that many players trade every day move on
+/// news (the raids' run-up), not on one odd listing, and do not come back
+/// to their week. On the Roleplay and Blackwater houses it won on those
+/// items too. Each group is checked on its own ([`PullGate`]).
+pub const BUSY_GROUPS: [(&str, usize); 3] = [("top 100", 100), ("101-300", 300), ("rest", usize::MAX)];
+
+/// Each item's group of [`BUSY_GROUPS`] by its rank in copper traded a day
+/// (`turnover`: item and copper a day; ties by id). An item with none
+/// traded is in the rest, whatever its rank.
+pub fn busy_groups(turnover: impl IntoIterator<Item = (ItemId, f64)>) -> HashMap<ItemId, &'static str> {
+    let mut v: Vec<(ItemId, f64)> = turnover.into_iter().map(|(i, t)| (i, if t.is_finite() && t > 0.0 { t } else { 0.0 })).collect();
+    v.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    v.dedup_by_key(|x| x.0);
+    let rest = BUSY_GROUPS[BUSY_GROUPS.len() - 1].0;
+    v.into_iter().enumerate().map(|(rank, (item, t))| (item, if t > 0.0 { BUSY_GROUPS.iter().find(|g| rank < g.1).map_or(rest, |g| g.0) } else { rest })).collect()
 }
 
 fn confidence_name(c: Confidence) -> &'static str {
@@ -255,6 +282,9 @@ pub fn walk_forward(series: &BTreeMap<ItemId, Vec<PricePoint>>, sold_per_day: &H
         }
     }
     let mut report = BacktestReport { step_secs: step, items: periods.len(), ..Default::default() };
+    // The busiest items by copper traded a day: sales a day at the latest
+    // price.
+    let busy = busy_groups(periods.iter().map(|(item, by)| (*item, sold_per_day.get(item).copied().unwrap_or(0.0) * by.values().next_back().map_or(0.0, |v| v.exp()))));
     let Some(partial) = periods.values().filter_map(|p| p.keys().next_back().copied()).max() else { return report };
     report.partial_period = Some(partial * step);
     let from = spec.targets_from.map(|t| t.div_euclid(step));
@@ -312,7 +342,7 @@ pub fn walk_forward(series: &BTreeMap<ItemId, Vec<PricePoint>>, sold_per_day: &H
             let dear = usual.is_some_and(|u| last.exp() >= u as f64 * DEAR);
             let conf = confidence_name(f.confidence).to_string();
             let model = f.model.label().to_string();
-            let mut counted: Vec<(u8, String)> = vec![(0, conf), (1, model), (2, tier.to_string())];
+            let mut counted: Vec<(u8, String)> = vec![(0, conf), (1, model), (2, tier.to_string()), (4, busy.get(item).copied().unwrap_or("rest").to_string())];
             if dear {
                 counted.push((3, "dear".into()));
             }
@@ -395,7 +425,8 @@ pub fn walk_forward(series: &BTreeMap<ItemId, Vec<PricePoint>>, sold_per_day: &H
             0 => report.by_confidence.push(g),
             1 => report.by_model.push(g),
             2 => report.by_liquidity.push(g),
-            _ => report.dear.push(g),
+            3 => report.dear.push(g),
+            _ => report.by_turnover.push(g),
         }
     }
     report
@@ -426,6 +457,102 @@ fn resampled(items: &[[f64; 5]], a: usize, b: usize) -> Option<(f64, f64)> {
     }
     let lo = quantile(&mut ratios.clone(), 0.025);
     Some((lo, quantile(&mut ratios, 0.975)))
+}
+
+/// Cells a group of items needs before its check can turn the pull off.
+pub const PULL_MIN_CELLS: usize = 300;
+/// The last complete days the check scores.
+pub const PULL_DAYS: i64 = 7;
+
+/// The house's check of the 7-day forecast's pull back toward the week,
+/// group by group of its items by copper traded ([`BUSY_GROUPS`]): the
+/// forecast's own walk-forward test ([`walk_forward`]) scored only on the
+/// targets of the last [`PULL_DAYS`] complete days, the summed error of the
+/// pull at one, three and seven days against that of "the price stays" on
+/// the same cells. Where the pull did not do better, on [`PULL_MIN_CELLS`]
+/// cells at least, the group's forecasts are the price staying
+/// ([`crate::forecast::Forecast::held`]) until the next check, a day later.
+/// On the two big EU Normal houses (days held out, 4 to 10 December) it
+/// turned the pull off for the 100 busiest items, where it had been 15 to
+/// 23 % worse than the price staying, and on some days for the next 200; on
+/// the Roleplay and Blackwater houses it left it on (but for a few days on
+/// the busiest items of the Roleplay Horde house).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PullGate {
+    pub groups: Vec<PullGroup>,
+}
+
+/// One group of the check.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PullGroup {
+    /// Its name in [`BUSY_GROUPS`].
+    pub group: String,
+    /// Cells scored (an item, an origin, a horizon).
+    pub cells: usize,
+    /// Summed absolute log errors of the pull and of the price staying.
+    pub pull: f64,
+    pub stay: f64,
+    /// The price stays for this group's forecasts.
+    pub stays: bool,
+}
+
+impl PullGroup {
+    /// The pull's error over that of the price staying (under 1: better).
+    pub fn ratio(&self) -> Option<f64> {
+        (self.stay > 0.0).then(|| self.pull / self.stay)
+    }
+}
+
+impl PullGate {
+    /// The check from a walk-forward test scored on the last days (its
+    /// `by_turnover` groups, every horizon of 1, 3 and 7 days pooled).
+    pub fn measure(r: &BacktestReport) -> PullGate {
+        let groups = BUSY_GROUPS
+            .iter()
+            .filter_map(|(name, _)| {
+                let rows: Vec<&GroupScore> = r.by_turnover.iter().filter(|g| g.group == *name && [1, 3, 7].contains(&g.horizon)).collect();
+                if rows.is_empty() {
+                    return None;
+                }
+                let cells = rows.iter().map(|g| g.errors.cells).sum::<usize>();
+                let pull = rows.iter().map(|g| g.errors.forecast).sum::<f64>();
+                let stay = rows.iter().map(|g| g.errors.naive).sum::<f64>();
+                Some(PullGroup { group: (*name).to_string(), cells, pull, stay, stays: cells >= PULL_MIN_CELLS && pull >= stay })
+            })
+            .collect();
+        PullGate { groups }
+    }
+
+    /// Whether the price stays for the forecasts of `group`.
+    pub fn stays(&self, group: &str) -> bool {
+        self.groups.iter().any(|g| g.group == group && g.stays)
+    }
+
+    /// Its rows for the store's `calibration` table, under `prefix`.
+    pub fn to_rows(&self, prefix: &str) -> Vec<crate::calibration::CalRow> {
+        let mut out = Vec::new();
+        for g in &self.groups {
+            let Some(i) = BUSY_GROUPS.iter().position(|b| b.0 == g.group) else { continue };
+            let cases = g.cells as i64;
+            let row = |k: &str, value: f64| crate::calibration::CalRow { key: format!("{prefix}{i}:{k}"), value, cases };
+            out.extend([row("pull", g.pull), row("stay", g.stay), row("stays", f64::from(u8::from(g.stays)))]);
+        }
+        out
+    }
+
+    /// The check back from its rows (those of one run); `None` without any.
+    pub fn from_rows(rows: &[crate::calibration::CalRow], prefix: &str) -> Option<PullGate> {
+        let get = |i: usize, k: &str| rows.iter().find(|r| r.key == format!("{prefix}{i}:{k}"));
+        let groups: Vec<PullGroup> = BUSY_GROUPS
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (name, _))| {
+                let (pull, stay, stays) = (get(i, "pull")?, get(i, "stay")?, get(i, "stays")?);
+                Some(PullGroup { group: (*name).to_string(), cells: pull.cases.max(0) as usize, pull: pull.value, stay: stay.value, stays: stays.value > 0.5 })
+            })
+            .collect();
+        (!groups.is_empty()).then_some(PullGate { groups })
+    }
 }
 
 #[cfg(test)]
@@ -529,6 +656,60 @@ mod tests {
         let r = walk_forward(&hourly, &HashMap::new(), &BacktestSpec { min_history: 12, ..BacktestSpec::hourly() });
         assert_eq!(r.step_secs, 3_600);
         assert!(r.horizons.iter().any(|h| h.horizon == 1 && h.errors.cells > 0), "{:?}", r.horizons);
+    }
+
+    #[test]
+    fn the_busiest_items_that_move_on_keep_their_price_and_the_rest_are_drawn_back() {
+        // 330 items, 28 days. The 100 with the most copper traded climb day
+        // after day (a market many players trade moves on news and does not
+        // come back to its week); the others' prices spike and come back.
+        let mut rng = Lcg(31);
+        let mut series = market(330, 28, 17);
+        let mut sold = HashMap::new();
+        for item in 1..=330u32 {
+            if item <= 100 {
+                let mut v = 50_000.0f64;
+                let pts = (0..28)
+                    .map(|d| {
+                        v *= (0.03 + 0.03 * rng.normal()).exp();
+                        PricePoint { at: T0 + d * DAY, price: v.round() as Copper }
+                    })
+                    .collect();
+                series.insert(item, pts);
+            }
+            sold.insert(item, if item <= 100 { 400.0 } else { 3.0 });
+        }
+        let spec = BacktestSpec { targets_from: Some(T0 + 21 * DAY), ..BacktestSpec::daily() };
+        let r = walk_forward(&series, &sold, &spec);
+        // Every cell is in one group of copper traded.
+        for h in &r.horizons {
+            assert_eq!(r.by_turnover.iter().filter(|g| g.horizon == h.horizon).map(|g| g.errors.cells).sum::<usize>(), h.errors.cells);
+        }
+        let gate = PullGate::measure(&r);
+        assert_eq!(gate.groups.iter().map(|g| g.group.as_str()).collect::<Vec<_>>(), ["top 100", "101-300", "rest"]);
+        let top = &gate.groups[0];
+        assert!(top.cells >= PULL_MIN_CELLS && top.ratio().unwrap() > 1.0 && top.stays, "{top:?}");
+        assert!(gate.stays("top 100") && !gate.stays("101-300") && !gate.stays("rest"), "{gate:?}");
+        assert!(gate.groups[1].ratio().unwrap() < 1.0);
+        // Kept in the store and read back.
+        assert_eq!(PullGate::from_rows(&gate.to_rows("band:x:pull:"), "band:x:pull:"), Some(gate.clone()));
+        assert_eq!(PullGate::from_rows(&[], "band:x:pull:"), None);
+        // Too few cells never turn the pull off, however it did.
+        let few = BacktestSpec { targets_from: Some(T0 + 26 * DAY), horizons: vec![1], ..BacktestSpec::daily() };
+        let small: BTreeMap<ItemId, Vec<PricePoint>> = series.iter().filter(|(k, _)| **k <= 10).map(|(k, v)| (*k, v.clone())).collect();
+        let g = PullGate::measure(&walk_forward(&small, &sold, &few));
+        assert!(g.groups[0].cells < PULL_MIN_CELLS && !g.stays("top 100"), "{g:?}");
+    }
+
+    #[test]
+    fn items_are_ranked_by_copper_traded() {
+        let mut turnover: Vec<(ItemId, f64)> = (1..=400).map(|i| (i, f64::from(i))).collect();
+        turnover.push((401, f64::NAN));
+        let g = busy_groups(turnover);
+        assert_eq!((g[&400], g[&301], g[&300], g[&101], g[&100], g[&1], g[&401]), ("top 100", "top 100", "101-300", "101-300", "rest", "rest", "rest"));
+        // Ties by id: the lower first. None traded: the rest, whatever its rank.
+        let g = busy_groups((1..=150).map(|i| (i, 1.0)).chain([(151, 0.0)]));
+        assert_eq!((g[&100], g[&101], g[&151]), ("top 100", "101-300", "rest"));
     }
 
     #[test]

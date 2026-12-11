@@ -640,6 +640,8 @@ impl Engine {
         // Where the chance of selling comes from, and why (the house's daily
         // test against the rule and the base rate).
         sentences.push(crate::liquidity::odds_sentence(odds.as_ref(), &settings));
+        // The 7-day forecast's own check, beside the forecasts' block.
+        sentences.push(crate::calibrate::pull_sentence(self.pull_gate(market)?.as_ref(), &settings));
         Ok(LivesState {
             market: m,
             tracking: last_scan.is_some_and(|s| now - s <= BREAK_SECS) && counts.lives > 0,

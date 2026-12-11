@@ -555,6 +555,7 @@ fn print_backtest(market: &MarketKey, r: &capital_core::backtest::BacktestReport
     table("By the forecast's confidence label", &r.by_confidence);
     table("By the model the forecast chose", &r.by_model);
     table("By sales a day (latest prices)", &r.by_liquidity);
+    table("By copper traded a day at the house (its busiest items first: the house's check of the pull is made of these)", &r.by_turnover);
     table("Where the last price stood 25 %+ above the usual one (what choosing the dearest picks); sale price ratio below", &r.dear);
     for g in &r.dear {
         println!("  dear {}{unit}: sale {} / naive, mix {}", g.horizon, ratio(g.errors.sale_vs_naive()), ratio(g.errors.mix_vs_naive()));
@@ -954,6 +955,21 @@ fn print_calibration(r: &capital_engine::calibrate::CalibrationReport) {
         println!("  {h:>2} days: {n:>6} cases, P10 {:+.2} P50 {:+.2} P90 {:+.2}", q.p10, q.p50, q.p90);
     }
     println!("  Recipes to buy: {}.", if r.persistence.ready() { "\"pays for itself within 30 days N times in 10\"" } else { "too few cases: no odds" });
+    println!();
+    println!(
+        "The 7-day forecast's pull back toward the week, checked on the last {} complete days by groups of items by copper traded a day (error at 1, 3 and 7 days pooled, over that of \"the price stays\"; the price stays for a group where the pull did not do better on {} cells or more):",
+        capital_core::backtest::PULL_DAYS,
+        capital_core::backtest::PULL_MIN_CELLS
+    );
+    for g in &r.pull.groups {
+        println!(
+            "  {:<8} {:>6} cells  pull / stays {}  -> {}",
+            g.group,
+            g.cells,
+            g.ratio().map(|x| format!("{x:.3}")).unwrap_or_else(|| "—".into()),
+            if g.stays { "the price stays" } else { "drawn back toward the week" }
+        );
+    }
 }
 
 fn print_allocation(market: &MarketKey, r: &capital_core::backtest::decisions::AllocationReport) {

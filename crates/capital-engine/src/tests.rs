@@ -2700,6 +2700,87 @@ fn the_stock_for_the_reset_has_no_range_without_a_weeks_band_that_passed() {
     assert_eq!(e.reset_stock(&m, NOW + 360).unwrap().evidence_text, "senza fascia: la fascia a due settimane non è ancora misurata");
 }
 
+/// A house whose 100 busiest items climb day after day while the others'
+/// prices spike and come back: the daily check of the 7-day forecast's pull
+/// keeps the price as it is for the busiest ones only, the item page shows
+/// it, and Settings › Data says so.
+#[test]
+fn the_busiest_items_keep_their_price_where_the_pull_lost_on_the_last_days() {
+    use capital_core::auctions::{MarketSnapshot, PriceQuote};
+    use capital_core::forecast::ModelKind;
+    use capital_store::HistoryRow;
+    let e = engine_with(Arc::new(MockClient::new()));
+    let m = e.active_market().unwrap();
+    let now = (NOW / capital_core::DAY) * capital_core::DAY + 15 * 3_600;
+    let first = now / capital_core::DAY - 29;
+    let mut seed = 7u64;
+    let mut unit = move || {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        ((seed >> 11) as f64) / ((1u64 << 53) as f64)
+    };
+    let mut normal = move || (-2.0 * unit().max(1e-12).ln()).sqrt() * (2.0 * std::f64::consts::PI * unit()).cos();
+    let (mut history, mut quotes) = (Vec::new(), Vec::new());
+    for item in 1..=330u32 {
+        let busy = item <= 100;
+        let mut v = 50_000.0f64;
+        let mut price = 0i64;
+        for d in 0..30i64 {
+            price = if busy {
+                v *= (0.03 + 0.03 * normal()).exp();
+                v.round() as i64
+            } else {
+                let spike = if normal() > 1.0 { 0.6 } else { 0.0 };
+                (20_000.0 * (spike + 0.05 * normal()).exp()).round() as i64
+            };
+            history.push((item, HistoryRow { at: (first + d) * capital_core::DAY, min_buyout: price, market_value: price, quantity: 100 }));
+        }
+        quotes.push(PriceQuote {
+            item_id: item,
+            variant: String::new(),
+            min_buyout: price,
+            market_value: price,
+            median: price,
+            quantity: 100,
+            auctions: 10,
+            sold_per_day: Some(if busy { 400.0 } else { 3.0 }),
+            change_24h: None,
+            sale_rate: None,
+            avg_sale: None,
+            depth: Vec::new(),
+        });
+    }
+    {
+        let mut db = e.db();
+        db.import_history(&m, SourceKind::Umbral, &history).unwrap();
+        db.insert_snapshot(&MarketSnapshot { market: m.clone(), source: SourceKind::Umbral, taken_at: now - 3_600, quotes }, now).unwrap();
+    }
+    // Never checked: every item is drawn back toward its week, and the
+    // sentence says when the check comes.
+    assert!(e.pull_gate(&m).unwrap().is_none());
+    assert_eq!(e.item_detail(&m, 1, now).unwrap().forecast_7d.unwrap().model, ModelKind::Reverting);
+    let said = e.lives_state(&m, now).unwrap().sentences.last().unwrap().clone();
+    assert!(said.starts_with("Forecasts a week ahead: each price is drawn back toward its week's median. Once there are two weeks"), "{said}");
+    // Checked with the other tables of the day, and kept.
+    let r = e.calibrate(&m, now).unwrap();
+    assert!(r.pull.stays("top 100") && !r.pull.stays("101-300") && !r.pull.stays("rest"), "{:?}", r.pull);
+    assert_eq!(e.bands(&m).unwrap().pull.as_ref(), Some(&r.pull));
+    // The item page: the busiest item's price stays, in bands as wide; the
+    // others are still drawn back.
+    let busy = e.item_detail(&m, 1, now).unwrap().forecast_7d.unwrap();
+    assert_eq!(busy.model, ModelKind::Naive);
+    assert!(busy.points.iter().all(|p| p.mean == busy.last_price && p.lo80 < p.mean && p.mean < p.hi80), "{busy:?}");
+    assert_eq!(e.item_detail(&m, 200, now).unwrap().forecast_7d.unwrap().model, ModelKind::Reverting);
+    // Settings › Data says which and why, in both languages.
+    let said = e.lives_state(&m, now).unwrap().sentences.last().unwrap().clone();
+    assert!(said.starts_with("Forecasts a week ahead, checked on the last 7 days against “the price stays”: the 100 busiest items (gold traded a day): the price stays as it is (drawn back toward the median it was "), "{said}");
+    assert!(said.contains("; the next 200: drawn back toward the median (") && said.contains("; the rest: drawn back toward the median (") && said.ends_with("more accurate)."), "{said}");
+    let mut it = e.settings().unwrap();
+    it.language = "it".into();
+    e.save_settings(&it).unwrap();
+    let said = e.lives_state(&m, now).unwrap().sentences.last().unwrap().clone();
+    assert!(said.starts_with("Previsioni a una settimana, verificate sugli ultimi 7 giorni contro “il prezzo resta com'è”: i 100 oggetti più scambiati (oro al giorno): il prezzo resta com'è"), "{said}");
+}
+
 /// A house whose sales are measured hour by hour and come in bursts: the
 /// daily test puts the chance from the hourly sales in use, the liquidity
 /// card and the duration advice take it, and Settings › Data says which
@@ -2717,7 +2798,7 @@ fn the_chance_of_selling_comes_from_the_hourly_sales_once_its_test_passes() {
     // Before any test: the rule, and the sentence says when it is tried.
     let st = e.lives_state(&m, now).unwrap();
     assert_eq!(
-        st.sentences.last().unwrap(),
+        st.sentences.iter().rev().nth(1).unwrap(),
         "Chance of selling: from the hourly lowest price; the one from the hourly sales is tested every day once the house has 11 days of prices and sales hour by hour."
     );
     // 40 items: each its sales a day (3 to 60), its buyers a day (1 to 12,
@@ -2787,7 +2868,7 @@ fn the_chance_of_selling_comes_from_the_hourly_sales_once_its_test_passes() {
     let a = l.advice.unwrap();
     assert_eq!((a.odds_source.as_str(), a.odds_text.as_str()), ("sales", "chance: from this house's hourly sales"));
     let st = e.lives_state(&m, now).unwrap();
-    let said = st.sentences.last().unwrap();
+    let said = st.sentences.iter().rev().nth(1).unwrap();
     assert!(said.starts_with("Chance of selling: from this house's hourly sales, since on held-out days it beats the reconstruction from the lowest price and the house's average (Brier "), "{said}");
     assert!(said.ends_with("(the limit is 10)."), "{said}");
     // Had the rule lost to the base rate as well: the house's average by
@@ -2801,7 +2882,7 @@ fn the_chance_of_selling_comes_from_the_hourly_sales_once_its_test_passes() {
     assert_eq!(a.odds_source, "base");
     let k = [2, 8, 24].iter().position(|d| *d == a.duration_hours).unwrap();
     assert!((a.p_prior - base.base_rates[k]).abs() < 1e-9, "{a:?}");
-    let said = e.lives_state(&m, now).unwrap().sentences.last().unwrap().clone();
+    let said = e.lives_state(&m, now).unwrap().sentences.iter().rev().nth(1).unwrap().clone();
     assert!(said.starts_with("Chance of selling: this house's average by length, since on held-out days the reconstruction from the lowest price does worse (Brier "), "{said}");
     assert!(said.contains("and the one from the hourly sales strays up to 14 points from the share that sold out, on ") && said.ends_with(" listings (the limit is 10)."), "{said}");
     // Had it lost to the rule: the rule stays, said so.
@@ -2809,13 +2890,13 @@ fn the_chance_of_selling_comes_from_the_hourly_sales_once_its_test_passes() {
     rule.in_use = OddsInUse::Rule;
     rule.sales.brier = rule.rule.brier + 0.01;
     e.db().set_setting(&format!("sell_odds.usable:{}", m.id()), &serde_json::to_string(&rule).unwrap()).unwrap();
-    let said = e.lives_state(&m, now).unwrap().sentences.last().unwrap().clone();
+    let said = e.lives_state(&m, now).unwrap().sentences.iter().rev().nth(1).unwrap().clone();
     assert!(said.starts_with("Chance of selling: from the hourly lowest price, since on held-out days the one from the hourly sales does not beat it (Brier "), "{said}");
     assert_eq!(e.item_liquidity(&m, 700_003, None, now).unwrap().unwrap().advice.unwrap().odds_source, "hours");
     // In Italian too.
     let mut s = e.settings().unwrap();
     s.language = "it".into();
     e.save_settings(&s).unwrap();
-    let said = e.lives_state(&m, now).unwrap().sentences.last().unwrap().clone();
+    let said = e.lives_state(&m, now).unwrap().sentences.iter().rev().nth(1).unwrap().clone();
     assert!(said.starts_with("Probabilità di vendita: dal prezzo minimo ora per ora, perché sui giorni tenuti da parte quella dalle vendite orarie non fa meglio (Brier 0,"), "{said}");
 }

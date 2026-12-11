@@ -525,6 +525,7 @@ struct ItemDetailView: View {
         case "Exponential smoothing": return L("Livellamento esponenziale", "Exponential smoothing")
         case "Damped trend (Holt)": return L("Tendenza smorzata (Holt)", "Damped trend (Holt)")
         case "Holt-Winters (seasonal)": return L("Holt-Winters (stagionale)", "Holt-Winters (seasonal)")
+        case "Back toward the week's median": return L("Ritorno verso la settimana", "Back toward the week's median")
         default: return label
         }
     }
@@ -544,6 +545,9 @@ struct ItemDetailView: View {
                   "It follows the trend of the last two weeks, which forecast better than a still price on the past data: \(Fmt.percent(f.expectedChangePct)) by the end of the period.")
         case "Damped trend (Holt)":
             s = L("Una tendenza che rallenta: \(Fmt.percent(f.expectedChangePct)) a fine periodo.", "A trend that slows down: \(Fmt.percent(f.expectedChangePct)) by the end of the period.")
+        case "Back toward the week's median":
+            s = L("Il prezzo tende a tornare verso quello della sua ultima settimana, che sui dati passati ha previsto meglio di un prezzo fermo: circa \(Fmt.coins(end)) a fine periodo. Un prezzo sceso sotto la settimana resta così il primo giorno.",
+                  "The price tends to go back toward its last week's, which forecast better than a still price on the past data: about \(Fmt.coins(end)) by the end of the period. A price that fell below its week stays there the first day.")
         default:
             s = L("Un ritmo che si ripete (ore della sera, giorni di reset): la linea lo segue.", "A rhythm that repeats (evening hours, reset days): the line follows it.")
         }
