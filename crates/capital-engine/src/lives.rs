@@ -42,6 +42,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
+use capital_core::liquidity::sales::OddsInUse;
 use capital_core::liquidity::{rhythm_over_with, sell_chance, FrontCurve, RHYTHM};
 use capital_core::lives::{
     gate, hour_of, sale_rhythm, step, AuctionLife, Cell, DayScore, IdCheck, IdEvidence, LifeCurves, LifeEnd, LivesGate, BREAK_SECS, FIT_DAYS, GATE_MIN_CASES, GATE_WINDOW_DAYS,
@@ -493,6 +494,14 @@ impl Engine {
         let settings = self.settings()?;
         let t = |a: &str, b: &str| tr(&settings, a, b);
         let m = market.id();
+        // Where the chance of selling comes from without the lives (the
+        // house's daily test of it).
+        let odds = self.sales_odds(market)?;
+        let (from_it, from_en, from_short_it, from_short_en) = match odds.as_ref().map(|o| o.in_use) {
+            Some(OddsInUse::Sales) => ("dalle vendite orarie di questa casa", "from this house's hourly sales", "dalle vendite orarie di questa casa", "from this house's hourly sales"),
+            Some(OddsInUse::Base) => ("dalla media di questa casa per durata", "from this house's average by length", "dalla media di questa casa per durata", "from this house's average by length"),
+            _ => ("dal prezzo minimo ora per ora", "from the hourly lowest price", "dal prezzo minimo", "from the lowest price"),
+        };
         let db = self.db();
         let counts = db.life_counts(&m)?;
         let last_scan = db.setting(&crate::refresh::scan_key(market))?.and_then(|v| v.parse::<i64>().ok());
@@ -536,18 +545,18 @@ impl Engine {
                 "Auction lives: no hourly scan yet. They start with your Battle.net keys, at the next price update.",
             ),
             "collecting" => t(
-                &format!("Vite delle aste: {} giorni di scansioni su {DAYS_NEEDED}. Finché non bastano, la probabilità di vendita viene dal prezzo minimo ora per ora.", counts.days.min(DAYS_NEEDED)),
-                &format!("Auction lives: {} days of scans of {DAYS_NEEDED}. Until there are enough, the chance of selling comes from the hourly lowest price.", counts.days.min(DAYS_NEEDED)),
+                &format!("Vite delle aste: {} giorni di scansioni su {DAYS_NEEDED}. Finché non bastano, la probabilità di vendita viene {from_it}.", counts.days.min(DAYS_NEEDED)),
+                &format!("Auction lives: {} days of scans of {DAYS_NEEDED}. Until there are enough, the chance of selling comes {from_en}.", counts.days.min(DAYS_NEEDED)),
             ),
             "few" => t(
-                &format!("Vite delle aste: ancora poche aste tenute da parte per la prova ({}; ne servono {GATE_MIN_CASES} per durata). La probabilità di vendita resta quella dal prezzo minimo.", count(gate.cases(), true)),
-                &format!("Auction lives: still few auctions held out for the test ({}; it takes {GATE_MIN_CASES} per length). The chance of selling stays the one from the lowest price.", count(gate.cases(), false)),
+                &format!("Vite delle aste: ancora poche aste tenute da parte per la prova ({}; ne servono {GATE_MIN_CASES} per durata). La probabilità di vendita resta quella {from_short_it}.", count(gate.cases(), true)),
+                &format!("Auction lives: still few auctions held out for the test ({}; it takes {GATE_MIN_CASES} per length). The chance of selling stays the one {from_short_en}.", count(gate.cases(), false)),
             ),
             "reverted" => t(
                 "Vite delle aste: per due settimane hanno fatto peggio della ricostruzione dal prezzo minimo; si torna alla ricostruzione.",
                 "Auction lives: for two weeks they did worse than the reconstruction from the lowest price; back to the reconstruction.",
             ),
-            "not_used" => t("Vite delle aste: la probabilità di vendita resta quella dal prezzo minimo.", "Auction lives: the chance of selling stays the one from the lowest price."),
+            "not_used" => t(&format!("Vite delle aste: la probabilità di vendita resta quella {from_short_it}."), &format!("Auction lives: the chance of selling stays the one {from_short_en}.")),
             "on" => {
                 let on: Vec<&capital_core::lives::HorizonGate> = gate.horizons.iter().filter(|h| h.in_use).collect();
                 let hours: Vec<u32> = on.iter().map(|h| h.hours).collect();
@@ -628,6 +637,9 @@ impl Engine {
                 t("Ore di vendita: quelle delle inserzioni; le ore misurate sulle aste non fanno meglio.", "Hours of sale: those of the listings; the hours measured on the auctions do not do better.")
             });
         }
+        // Where the chance of selling comes from, and why (the house's daily
+        // test against the rule and the base rate).
+        sentences.push(crate::liquidity::odds_sentence(odds.as_ref(), &settings));
         Ok(LivesState {
             market: m,
             tracking: last_scan.is_some_and(|s| now - s <= BREAK_SECS) && counts.lives > 0,

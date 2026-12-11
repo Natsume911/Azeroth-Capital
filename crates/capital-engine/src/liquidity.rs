@@ -8,13 +8,21 @@
 //! are drawn toward the curve 60 much-traded items shared on a week of
 //! real hours, with the weight of eight days ([`FRONT_N0_DAYS`], measured
 //! again by `capital backtest --liquidity` and kept in `calibration`).
+//!
+//! When the house's sales are measured hour by hour, the items get the
+//! curve of the sales that reached the front too
+//! ([`capital_core::liquidity::sales`]), and once a day the chance from it
+//! is tested on held-out days against the reconstruction and the base
+//! rate ([`Engine::sales_odds_gate`]): a lot's chance, and so the length of
+//! its auction, come from whichever passed ([`SalesOdds`]).
 
 use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
 use capital_core::duration::{pick_duration_with, DurationAdvice, DurationReason, LotToSell, FACTION_RATES, NEUTRAL_RATES};
-use capital_core::liquidity::{liquidity_backtest, rhythm_over_with, sell_chance, sell_odds, undercut_rate, FrontCurve, LiquidityBacktest, Speed, FRONT_N0_DAYS, RHYTHM};
+use capital_core::liquidity::sales::{sales_chance, sales_odds_test, tier, trailing_rates, OddsInUse, OddsScore, Recalibration, SalesCurve, SalesOddsTest, TIERS, TRAIL_HOURS};
+use capital_core::liquidity::{liquidity_backtest, rhythm_over_with, sell_chance, sell_odds, undercut_rate, FrontCurve, LiquidityBacktest, Speed, DURATIONS, FRONT_N0_DAYS, RHYTHM};
 use capital_core::lives::Cell;
 use capital_core::market::{House, MarketKey};
 use capital_core::money::Copper;
@@ -35,6 +43,76 @@ pub const N0_KEY: &str = "front_n0";
 /// Days of play the addon must have measured before the sessions it saw
 /// replace the player's choice.
 const MEASURED_DAYS: usize = 7;
+/// Settings, by house: the chance of selling the daily test put in use
+/// (with its scores and recalibration), when it last ran, and the curves
+/// of the sales that reached the front by tier of sales a day.
+const ODDS_KEY: &str = "sell_odds.usable";
+const ODDS_STAMP: &str = "sell_odds.at";
+const ODDS_GROUPS: &str = "sell_odds.groups";
+/// The test of the chance of selling runs at most this often.
+const ODDS_EVERY: i64 = DAY;
+/// Days of the house's hours it is run on (the hourly sales kept).
+pub const ODDS_DAYS: u32 = 30;
+
+/// What `front_stats.curve` holds: the curve of hours at the front, and,
+/// when the house's sales are measured hour by hour, the curve of the
+/// sales that reached the front ([`SalesCurve`]). Read as a bare
+/// [`FrontCurve`] too (the extra field is ignored).
+#[derive(Serialize, Deserialize)]
+struct StoredCurves {
+    #[serde(flatten)]
+    front: FrontCurve,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sales: Option<SalesCurve>,
+}
+
+/// The chance of selling a house uses, as its daily test left it: which
+/// one, the scores behind the verdict, and what the chance from the hourly
+/// sales needs (its recalibration, the weight of the tier's curve); the
+/// base rate of each length.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SalesOdds {
+    pub at: Timestamp,
+    /// The house had hours of sales enough to run the test.
+    pub measured: bool,
+    pub in_use: OddsInUse,
+    pub enough: bool,
+    pub cases: usize,
+    pub days_scored: usize,
+    pub base: OddsScore,
+    pub rule: OddsScore,
+    pub sales: OddsScore,
+    pub map: Recalibration,
+    pub base_rates: [f64; 3],
+    pub n0_days: f64,
+}
+
+impl SalesOdds {
+    fn of(t: &SalesOddsTest, at: Timestamp) -> SalesOdds {
+        SalesOdds {
+            at,
+            measured: true,
+            in_use: t.in_use,
+            enough: t.enough,
+            cases: t.cases,
+            days_scored: t.days_scored,
+            base: t.base,
+            rule: t.rule,
+            sales: t.sales,
+            map: t.map.clone(),
+            base_rates: t.base_rates,
+            n0_days: t.n0_days,
+        }
+    }
+}
+
+/// Where a lot's chance comes from (before the house's own auctions).
+#[derive(Clone, Copy, PartialEq)]
+enum Prior<'a> {
+    Rule,
+    Sales(&'a SalesCurve, &'a Recalibration),
+    Base([f64; 3]),
+}
 
 /// Where the number of sessions a day comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,9 +155,11 @@ pub struct SellAdvice {
     #[serde(default)]
     pub p_prior: f64,
     /// Where the chance comes from: `auctions` (the house's own auctions
-    /// followed hour by hour, the length's test passed), `hours` (the
-    /// reconstruction from the item's hourly lowest price), `first` (the
-    /// curve of much-traded items); the auctions of its cell when from
+    /// followed hour by hour, the length's test passed), `sales` (the
+    /// house's sales measured hour by hour, its daily test passed), `hours`
+    /// (the reconstruction from the item's hourly lowest price), `first`
+    /// (the curve of much-traded items), `base` (the house's average by
+    /// length, the reconstruction having lost to it); the auctions of its cell when from
     /// auctions; whether the hours of sale were measured on the house; the
     /// segment of the liquidity card's source line (joined to the others
     /// with " · "), in the app's language.
@@ -244,15 +324,33 @@ impl Engine {
             now_hour: (now.rem_euclid(DAY) / 3_600) as u32,
             correction: 1.0,
         };
-        // The chance of a listing: the reconstruction from the hourly lowest
-        // price (its hours of sale measured on the house's auctions when
-        // they passed their test), or the chances of the house's own
-        // auctions for the lengths whose test they passed.
+        // The chance of a listing: the one the house's daily test put in use
+        // (from the hourly sales, recalibrated; the reconstruction from the
+        // hourly lowest price, its hours of sale measured on the house's
+        // auctions when they passed their test; or the house's base rate),
+        // or the chances of the house's own auctions for the lengths whose
+        // test they passed.
         let lives = self.lives_odds(market)?;
         let rhythm = lives.as_ref().and_then(|l| l.rhythm).unwrap_or(RHYTHM);
+        let odds = self.sales_odds(market)?;
+        let in_use = odds.as_ref().map_or(OddsInUse::Rule, |o| o.in_use);
+        let own_sales = match (&odds, in_use) {
+            (Some(o), OddsInUse::Sales) => self.sales_curve(market, item, sold, o.n0_days)?,
+            _ => None,
+        };
+        let prior_of = match (&odds, in_use, &own_sales) {
+            (Some(o), OddsInUse::Sales, Some(c)) => Prior::Sales(c, &o.map),
+            (Some(o), OddsInUse::Base, _) => Prior::Base(o.base_rates),
+            _ => Prior::Rule,
+        };
         let q = quantity.max(1);
         let chance = |d: u32, at: u32| -> (f64, Option<u64>) {
-            let prior = sell_chance(q, ahead, sold / 24.0 * rhythm_over_with(&rhythm, at, d), &curve, f64::from(d));
+            let prior = match prior_of {
+                // The curves were measured on the app's rhythm of the day.
+                Prior::Sales(c, map) => map.apply(sales_chance(q, ahead, sold / 24.0 * capital_core::liquidity::rhythm_over(at, d), c, f64::from(d))),
+                Prior::Base(rates) => DURATIONS.iter().position(|x| *x == d).map_or(rates[2], |k| rates[k]),
+                Prior::Rule => sell_chance(q, ahead, sold / 24.0 * rhythm_over_with(&rhythm, at, d), &curve, f64::from(d)),
+            };
             match &lives {
                 Some(l) => l.chance(d, Cell::of(sold, 1_000, ahead + q as f64, at), prior),
                 None => (prior, None),
@@ -281,15 +379,23 @@ impl Engine {
         let settings = self.settings()?;
         let from_lives = chance(a.best, lot.now_hour).1;
         let sale_hours = lives.as_ref().is_some_and(|l| l.rhythm.is_some());
-        let odds_source = if from_lives.is_some() { "auctions" } else if curve.days > 0.0 { "hours" } else { "first" };
-        let mut odds_text = match from_lives {
-            Some(n) => crate::analysis::tr(
+        let odds_source = match (from_lives, prior_of) {
+            (Some(_), _) => "auctions",
+            (None, Prior::Sales(..)) => "sales",
+            (None, Prior::Base(_)) => "base",
+            (None, Prior::Rule) if curve.days > 0.0 => "hours",
+            (None, Prior::Rule) => "first",
+        };
+        let mut odds_text = match (from_lives, prior_of) {
+            (Some(n), _) => crate::analysis::tr(
                 &settings,
                 &format!("probabilità: da {} aste di questa casa seguite ora per ora (un'annullata conta come sparita)", group(n, true)),
                 &format!("chance: from {} auctions of this house followed hour by hour (a cancelled one counts as gone)", group(n, false)),
             ),
-            None if curve.days > 0.0 => crate::analysis::tr(&settings, "probabilità: dal prezzo minimo ora per ora", "chance: from the hourly lowest price"),
-            None => crate::analysis::tr(&settings, "probabilità: stima iniziale", "chance: first estimate"),
+            (None, Prior::Sales(..)) => crate::analysis::tr(&settings, "probabilità: dalle vendite orarie di questa casa", "chance: from this house's hourly sales"),
+            (None, Prior::Base(_)) => crate::analysis::tr(&settings, "probabilità: la media di questa casa per durata", "chance: this house's average by length"),
+            (None, Prior::Rule) if curve.days > 0.0 => crate::analysis::tr(&settings, "probabilità: dal prezzo minimo ora per ora", "chance: from the hourly lowest price"),
+            (None, Prior::Rule) => crate::analysis::tr(&settings, "probabilità: stima iniziale", "chance: first estimate"),
         };
         if sale_hours {
             odds_text.push_str(&crate::analysis::tr(&settings, " · ore di vendita: misurate su questa casa", " · hours of sale: measured on this house"));
@@ -378,21 +484,33 @@ impl Engine {
         }))
     }
 
-    /// Works out again, at most every six hours, the hours at the front and
-    /// the undercuts of the most sold items of a house from its stored
-    /// hourly prices (after each new snapshot).
-    pub fn update_front_stats(&self, market: &MarketKey, now: Timestamp) -> Result<usize> {
-        let key = format!("{FRONT_STAMP}:{}", market.id());
-        let db = self.db();
-        if db.setting(&key)?.and_then(|v| v.parse::<i64>().ok()).is_some_and(|at| now - at < FRONT_EVERY && at <= now) {
-            return Ok(0);
-        }
-        let Some(snapshot) = db.latest_snapshot(market)? else { return Ok(0) };
+    /// The items whose liquidity is kept at a house: the most sold (one a
+    /// day at least) of its latest snapshot, with their sales a day.
+    fn front_items(&self, market: &MarketKey) -> Result<Vec<(ItemId, f64)>> {
+        let Some(snapshot) = self.db().latest_snapshot(market)? else { return Ok(Vec::new()) };
         let mut items: Vec<(ItemId, f64)> = snapshot.quotes.iter().filter(|q| q.is_base()).filter_map(|q| Some((q.item_id, q.sold_per_day.filter(|s| *s >= 1.0)?))).collect();
         items.sort_by(|a, b| b.1.total_cmp(&a.1));
         items.truncate(FRONT_ITEMS);
+        Ok(items)
+    }
+
+    /// Works out again, at most every six hours, the hours at the front and
+    /// the undercuts of the most sold items of a house from its stored
+    /// hourly prices (after each new snapshot); with the house's sales
+    /// measured hour by hour, the curves of the sales that reached the
+    /// front too, the item's own and its tier's.
+    pub fn update_front_stats(&self, market: &MarketKey, now: Timestamp) -> Result<usize> {
+        let key = format!("{FRONT_STAMP}:{}", market.id());
+        if self.db().setting(&key)?.and_then(|v| v.parse::<i64>().ok()).is_some_and(|at| now - at < FRONT_EVERY && at <= now) {
+            return Ok(0);
+        }
+        let items = self.front_items(market)?;
+        if items.is_empty() {
+            return Ok(0);
+        }
+        let db = self.db();
         // Item by item (the store's index): the most sold only.
-        let mut series: BTreeMap<ItemId, Vec<Option<Copper>>> = BTreeMap::new();
+        let mut series: BTreeMap<ItemId, (i64, Vec<Option<Copper>>)> = BTreeMap::new();
         for (item, _) in &items {
             let rows = db.history(market, *item, now - HOURS_WINDOW)?;
             let (Some(first), Some(last)) = (rows.first().map(|r| r.at.div_euclid(3_600)), rows.last().map(|r| r.at.div_euclid(3_600))) else { continue };
@@ -401,12 +519,21 @@ impl Engine {
                 let i = (r.at.div_euclid(3_600) - first) as usize;
                 v[i] = Some(v[i].map_or(r.min_buyout, |m: Copper| m.min(r.min_buyout)));
             }
-            series.insert(*item, v);
+            series.insert(*item, (first, v));
         }
+        // The house's sales hour by hour, when measured (the week before the
+        // window too: the sales a day known at each hour).
+        let sales_since = now - HOURS_WINDOW - TRAIL_HOURS as i64 * 3_600;
+        let measured = match db.sales_source(market, sales_since)? {
+            Some((source, seconds)) if seconds >= 72 * 3_600 => Some(db.hourly_sales(market, &source, sales_since)?),
+            _ => None,
+        };
         drop(db);
+        let observed: std::collections::HashSet<i64> = measured.as_ref().map(|(h, _)| h.iter().map(|at| at.div_euclid(3_600)).collect()).unwrap_or_default();
         let mut rows = Vec::new();
-        for (item, _) in items {
-            let Some(v) = series.get(&item) else { continue };
+        let mut by_tier: Vec<Vec<SalesCurve>> = vec![Vec::new(); TIERS];
+        for (item, sold) in items {
+            let Some((first, v)) = series.get(&item) else { continue };
             let seen = v.iter().filter(|m| m.is_some()).count() as i64;
             if seen < 24 {
                 continue;
@@ -416,13 +543,106 @@ impl Engine {
             if curve.is_none() && undercut.is_none() {
                 continue;
             }
-            rows.push((item, seen, curve.map(|c| serde_json::to_string(&c).unwrap_or_default()).unwrap_or_default(), undercut));
+            let sales = measured.as_ref().and_then(|(_, units)| {
+                // One slot per hour from a week before the item's first.
+                let from = first - TRAIL_HOURS as i64;
+                let mut s: Vec<Option<f64>> = (0..(v.len() + TRAIL_HOURS) as i64).map(|i| observed.contains(&(from + i)).then_some(0.0)).collect();
+                for (at, n) in units.get(&item).into_iter().flatten() {
+                    if let Some(slot) = usize::try_from(at.div_euclid(3_600) - from).ok().and_then(|i| s.get_mut(i)).filter(|x| x.is_some()) {
+                        *slot = Some(*n as f64);
+                    }
+                }
+                let rates = trailing_rates(&s);
+                SalesCurve::from_history(v, &s[TRAIL_HOURS..], &rates[TRAIL_HOURS..], first.rem_euclid(24) as u32)
+            });
+            if let Some(c) = &sales {
+                by_tier[tier(sold)].push(c.clone());
+            }
+            let json = curve.map(|front| serde_json::to_string(&StoredCurves { front, sales: sales.map(|c| c.rounded()) }).unwrap_or_default()).unwrap_or_default();
+            rows.push((item, seen, json, undercut));
         }
+        let groups: Vec<Option<SalesCurve>> = by_tier.iter().map(|v| SalesCurve::pooled(v).map(|c| c.rounded())).collect();
         let mut db = self.db();
         let rows: Vec<(ItemId, i64, String, Option<f64>)> = rows;
         let n = db.put_front_stats(market, &rows, now)?;
+        db.set_setting(&format!("{ODDS_GROUPS}:{}", market.id()), &serde_json::to_string(&groups).unwrap_or_default())?;
         db.set_setting(&key, &now.to_string())?;
         Ok(n)
+    }
+
+    /// The curve of the sales that reached the front of an item that sells
+    /// `sold_per_day` a day: its own, drawn toward its tier's by its days
+    /// (`n0`), or its tier's alone. `None` without either.
+    pub(crate) fn sales_curve(&self, market: &MarketKey, item: ItemId, sold_per_day: f64, n0: f64) -> Result<Option<SalesCurve>> {
+        let db = self.db();
+        let own = db.front_stats(market, item)?.and_then(|s| s.2).and_then(|c| serde_json::from_str::<StoredCurves>(&c).ok()).and_then(|s| s.sales);
+        let groups: Vec<Option<SalesCurve>> = db.setting(&format!("{ODDS_GROUPS}:{}", market.id()))?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+        let group = groups.get(tier(sold_per_day)).cloned().flatten();
+        Ok(match (own, group) {
+            (Some(o), Some(g)) => Some(o.shrunk_toward(&g, n0)),
+            (Some(o), None) => Some(o),
+            (None, g) => g,
+        })
+    }
+
+    /// The chance of selling the house's daily test put in use; `None`
+    /// before the first test.
+    pub fn sales_odds(&self, market: &MarketKey) -> Result<Option<SalesOdds>> {
+        Ok(self.db().setting(&format!("{ODDS_KEY}:{}", market.id()))?.and_then(|v| serde_json::from_str(&v).ok()))
+    }
+
+    /// The test of the chance of selling on the house's hours
+    /// ([`sales_odds_test`]): the items whose liquidity is kept, the last
+    /// `days` days before `until`, the units sold hour by hour as measured;
+    /// with `regret`, the duration rule's table with each chance. `None`
+    /// with fewer than 72 hours of sales measured. Reads only.
+    pub fn sales_odds_check(&self, market: &MarketKey, days: u32, until: Timestamp, regret: bool) -> Result<Option<SalesOddsTest>> {
+        let since = until - i64::from(days.max(1)) * DAY;
+        let items: Vec<ItemId> = self.front_items(market)?.into_iter().map(|(i, _)| i).collect();
+        let Some((series, hour0, first_at, measured)) = self.measured_hours(market, since, until, Some(&items))? else { return Ok(None) };
+        let share = self.settings()?.market_share;
+        Ok(Some(sales_odds_test(&series, hour0, first_at, &measured, share, regret)))
+    }
+
+    /// The test of the chance of selling again when the last is a day old
+    /// (after a new snapshot). Returns whether it ran.
+    pub fn sales_odds_gate_if_due(&self, market: &MarketKey, now: Timestamp) -> Result<bool> {
+        let stamp = format!("{ODDS_STAMP}:{}", market.id());
+        if self.db().setting(&stamp)?.and_then(|v| v.parse::<i64>().ok()).is_some_and(|at| now - at < ODDS_EVERY && at <= now) {
+            return Ok(false);
+        }
+        self.sales_odds_gate(market, now)?;
+        self.db().set_setting(&stamp, &now.to_string())?;
+        Ok(true)
+    }
+
+    /// The test now: which chance of selling the house uses from here on
+    /// ([`SalesOddsTest::verdict`]), kept with its scores (the numbers in
+    /// `calibration` too).
+    pub fn sales_odds_gate(&self, market: &MarketKey, now: Timestamp) -> Result<SalesOdds> {
+        let test = self.sales_odds_check(market, ODDS_DAYS, now, false)?;
+        let odds = test.as_ref().map_or(SalesOdds { at: now, ..Default::default() }, |t| SalesOdds::of(t, now));
+        let m = market.id();
+        let mut db = self.db();
+        db.set_setting(&format!("{ODDS_KEY}:{m}"), &serde_json::to_string(&odds).unwrap_or_default())?;
+        if let Some(t) = &test {
+            let cases = t.cases as i64;
+            let in_use = match t.in_use {
+                OddsInUse::Rule => 0.0,
+                OddsInUse::Sales => 1.0,
+                OddsInUse::Base => 2.0,
+            };
+            let rows: Vec<(String, f64, i64)> = vec![
+                (format!("sell_odds:{m}:brier_sales"), t.sales.brier, cases),
+                (format!("sell_odds:{m}:brier_rule"), t.rule.brier, cases),
+                (format!("sell_odds:{m}:brier_base"), t.base.brier, cases),
+                (format!("sell_odds:{m}:gap_sales"), t.sales.gap.unwrap_or(f64::NAN), cases),
+                (format!("sell_odds:{m}:gap_rule"), t.rule.gap.unwrap_or(f64::NAN), cases),
+                (format!("sell_odds:{m}:in_use"), in_use, cases),
+            ];
+            db.put_calibrations(&rows, now, Some("chance of selling out from the hourly sales against the rule from the lowest price and the base rate, Brier on held-out days of replays that sell what each hour sold; in use: 0 rule, 1 sales, 2 base"))?;
+        }
+        Ok(odds)
     }
 
     /// `capital backtest --liquidity`: the liquidity test on the house's
@@ -430,7 +650,7 @@ impl Engine {
     /// weight of the class curve it measures is kept in `calibration`.
     pub fn backtest_liquidity(&self, market: &MarketKey, days: u32, until: Timestamp) -> Result<LiquidityBacktest> {
         let db = self.db();
-        let (series, hour0, first_at) = hourly_series(&db, market, until - i64::from(days.max(1)) * DAY, until)?;
+        let (series, hour0, first_at) = hourly_series(&db, market, None, until - i64::from(days.max(1)) * DAY, until)?;
         let sold: HashMap<ItemId, f64> = db
             .latest_snapshot(market)?
             .map(|s| s.quotes.iter().filter(|q| q.is_base()).filter_map(|q| Some((q.item_id, q.sold_per_day?))).collect())
@@ -450,11 +670,29 @@ impl Engine {
     /// hours measured in the period. Reads only.
     pub fn backtest_liquidity_measured(&self, market: &MarketKey, days: u32, until: Timestamp) -> Result<Option<LiquidityBacktest>> {
         let since = until - i64::from(days.max(1)) * DAY;
+        let Some((series, hour0, first_at, measured)) = self.measured_hours(market, since, until, None)? else { return Ok(None) };
+        let share = self.settings()?.market_share;
+        Ok(Some(capital_core::liquidity::liquidity_backtest_measured(&series, hour0, first_at, &measured, share)))
+    }
+
+    /// The lowest price hour by hour from `since` to `until` of the house's
+    /// items (or of `items`), and the units each sold in the hours the
+    /// house's sales were observed (its own scans or auctionhouse.tk.gg,
+    /// whichever observed it longer; `None` where not observed), aligned:
+    /// the series, the hour of the day of their first slot, its time, the
+    /// sales. `None` with fewer than 72 hours observed in the period.
+    #[allow(clippy::type_complexity)]
+    fn measured_hours(
+        &self,
+        market: &MarketKey,
+        since: Timestamp,
+        until: Timestamp,
+        items: Option<&[ItemId]>,
+    ) -> Result<Option<(BTreeMap<ItemId, Vec<Option<Copper>>>, u32, Timestamp, BTreeMap<ItemId, Vec<Option<f64>>>)>> {
         let db = self.db();
-        let (series, hour0, first_at) = hourly_series(&db, market, since, until)?;
+        let (series, hour0, first_at) = hourly_series(&db, market, items, since, until)?;
         let Some((source, _)) = db.sales_source(market, since)? else { return Ok(None) };
         let (hours, sold) = db.hourly_sales(market, &source, since)?;
-        let share = self.settings_with(&db)?.market_share;
         drop(db);
         let first = first_at.div_euclid(3_600);
         let len = series.values().map(Vec::len).max().unwrap_or(0) as i64;
@@ -473,11 +711,86 @@ impl Engine {
             }
             measured.insert(*item, m);
         }
-        Ok(Some(capital_core::liquidity::liquidity_backtest_measured(&series, hour0, first_at, &measured, share)))
+        Ok(Some((series, hour0, first_at, measured)))
     }
 
     fn settings_with(&self, db: &capital_store::Store) -> Result<crate::Settings> {
         Ok(db.setting("settings.v1")?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default())
+    }
+}
+
+/// Where the chance of selling comes from and why, in one sentence of the
+/// app's language (Settings › Data): the house's daily test of the chance
+/// from the hourly sales against the rule and the base rate.
+pub(crate) fn odds_sentence(odds: Option<&SalesOdds>, settings: &crate::Settings) -> String {
+    use capital_core::liquidity::sales::{CALIBRATION_DAYS, GAP_MAX, GATE_MIN_CASES, GATE_MIN_DAYS, WARM_DAYS};
+    let it = settings.language != "en";
+    let brier = |v: f64| {
+        let s = format!("{v:.3}");
+        if it {
+            s.replace('.', ",")
+        } else {
+            s
+        }
+    };
+    let points = |g: Option<f64>| g.map_or_else(|| "—".to_string(), |g| format!("{:.0}", g * 100.0));
+    let limit = format!("{:.0}", GAP_MAX * 100.0);
+    let tr = |a: String, b: String| if it { a } else { b };
+    let Some(o) = odds.filter(|o| o.measured) else {
+        let days = WARM_DAYS + CALIBRATION_DAYS + 1;
+        return tr(
+            format!("Probabilità di vendita: dal prezzo minimo ora per ora; quella dalle vendite orarie si prova ogni giorno quando la casa ha {days} giorni di prezzi e vendite ora per ora."),
+            format!("Chance of selling: from the hourly lowest price; the one from the hourly sales is tested every day once the house has {days} days of prices and sales hour by hour."),
+        );
+    };
+    if !o.enough {
+        return tr(
+            format!(
+                "Probabilità di vendita: dal prezzo minimo ora per ora; per provare quella dalle vendite orarie servono {} inserzioni su {GATE_MIN_DAYS} giorni tenuti da parte (finora {} su {}).",
+                group(GATE_MIN_CASES as u64, true),
+                group(o.cases as u64, true),
+                o.days_scored
+            ),
+            format!(
+                "Chance of selling: from the hourly lowest price; testing the one from the hourly sales takes {} listings over {GATE_MIN_DAYS} held-out days ({} over {} so far).",
+                group(GATE_MIN_CASES as u64, false),
+                group(o.cases as u64, false),
+                o.days_scored
+            ),
+        );
+    }
+    let (s, r, b, n, g) = (brier(o.sales.brier), brier(o.rule.brier), brier(o.base.brier), group(o.cases as u64, it), points(o.sales.gap));
+    // Why the chance from the hourly sales is not used: the first test it
+    // failed.
+    let why = |against_base: bool| {
+        if against_base && o.sales.brier >= o.base.brier {
+            tr(format!("non fa meglio della media (Brier {s} contro {b} su {n} inserzioni)"), format!("does not beat the average (Brier {s} against {b} on {n} listings)"))
+        } else if !against_base && o.sales.brier >= o.rule.brier {
+            tr(format!("non fa meglio (Brier {s} contro {r} su {n} inserzioni)"), format!("does not beat it (Brier {s} against {r} on {n} listings)"))
+        } else {
+            tr(
+                format!("si scosta fino a {g} punti dalla quota che si è venduta, su {n} inserzioni (il limite è {limit})"),
+                format!("strays up to {g} points from the share that sold out, on {n} listings (the limit is {limit})"),
+            )
+        }
+    };
+    match o.in_use {
+        OddsInUse::Sales => tr(
+            format!(
+                "Probabilità di vendita: dalle vendite orarie di questa casa, perché sui giorni tenuti da parte fa meglio della ricostruzione dal prezzo minimo e della media della casa (Brier {s} contro {r} e {b} su {n} inserzioni) e le sue probabilità si scostano al più di {g} punti dalla quota che si è venduta (il limite è {limit})."
+            ),
+            format!(
+                "Chance of selling: from this house's hourly sales, since on held-out days it beats the reconstruction from the lowest price and the house's average (Brier {s} against {r} and {b} on {n} listings) and its chances stray at most {g} points from the share that sold out (the limit is {limit})."
+            ),
+        ),
+        OddsInUse::Rule => tr(
+            format!("Probabilità di vendita: dal prezzo minimo ora per ora, perché sui giorni tenuti da parte quella dalle vendite orarie {}.", why(false)),
+            format!("Chance of selling: from the hourly lowest price, since on held-out days the one from the hourly sales {}.", why(false)),
+        ),
+        OddsInUse::Base => tr(
+            format!("Probabilità di vendita: la media di questa casa per durata, perché sui giorni tenuti da parte la ricostruzione dal prezzo minimo fa peggio (Brier {r} contro {b}) e quella dalle vendite orarie {}.", why(true)),
+            format!("Chance of selling: this house's average by length, since on held-out days the reconstruction from the lowest price does worse (Brier {r} against {b}) and the one from the hourly sales {}.", why(true)),
+        ),
     }
 }
 
@@ -497,9 +810,22 @@ pub(crate) fn deposit_rates(fees: &capital_core::fees::FeeSchedule, house: House
 
 /// The lowest price of each item hour by hour from `since` to `until`
 /// (one slot per hour from the first hour seen; `None` where not seen),
-/// the hour of the day of the first slot (UTC) and its time.
-fn hourly_series(db: &capital_store::Store, market: &MarketKey, since: Timestamp, until: Timestamp) -> Result<(BTreeMap<ItemId, Vec<Option<Copper>>>, u32, Timestamp)> {
-    let rows = db.history_rows(market, since)?;
+/// the hour of the day of the first slot (UTC) and its time: every item of
+/// the house, or `items` (read one by one).
+fn hourly_series(db: &capital_store::Store, market: &MarketKey, items: Option<&[ItemId]>, since: Timestamp, until: Timestamp) -> Result<(BTreeMap<ItemId, Vec<Option<Copper>>>, u32, Timestamp)> {
+    let rows = match items {
+        None => db.history_rows(market, since)?,
+        Some(items) => {
+            let mut rows = BTreeMap::new();
+            for item in items {
+                let r = db.history(market, *item, since)?;
+                if !r.is_empty() {
+                    rows.insert(*item, r);
+                }
+            }
+            rows
+        }
+    };
     let first = rows.values().flatten().filter(|r| r.at < until).map(|r| r.at.div_euclid(3_600)).min();
     let last = rows.values().flatten().filter(|r| r.at < until).map(|r| r.at.div_euclid(3_600)).max();
     let (Some(first), Some(last)) = (first, last) else { return Ok((BTreeMap::new(), 0, 0)) };

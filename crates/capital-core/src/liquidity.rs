@@ -199,6 +199,14 @@ impl FrontCurve {
                 }
             }
         }
+        let hours = minimums.iter().filter(|m| m.is_some()).count();
+        FrontCurve::from_shares(&shares, hours)
+    }
+
+    /// The curve of the shares of hours at the front of the listings of
+    /// each length ([`front_share`]), with `hours_seen` hours of prices
+    /// behind them. `None` with fewer than a day of 24-hour listings.
+    pub fn from_shares(shares: &[Vec<f64>; 3], hours_seen: usize) -> Option<FrontCurve> {
         if shares[2].len() < 24 {
             return None;
         }
@@ -208,8 +216,7 @@ impl FrontCurve {
                 at_least[k][j] = v.iter().filter(|s| **s >= *x - 1e-9).count() as f64 / v.len().max(1) as f64;
             }
         }
-        let hours = minimums.iter().filter(|m| m.is_some()).count();
-        Some(FrontCurve { at_least, days: hours as f64 / 24.0 })
+        Some(FrontCurve { at_least, days: hours_seen as f64 / 24.0 })
     }
 
     /// An item's curve drawn toward the class's: its own days weigh
@@ -784,7 +791,7 @@ pub struct LiquidityBacktest {
     pub brier_poisson: f64,
     pub brier_base: f64,
     /// Largest gap between the predicted and the replayed share, over the
-    /// tenths of prediction with 200 cases or more.
+    /// fifths of prediction with 200 cases or more ([`reliability_gap`]).
     pub reliability_gap: Option<f64>,
     pub regret: Vec<DurationRegret>,
     /// The house's curve on the first half, pooled over its items.
@@ -815,6 +822,49 @@ fn pearson(a: &[f64], b: &[f64]) -> Option<f64> {
 fn mean_front(minimums: &[Option<Copper>], from: usize, to: usize) -> Option<f64> {
     let v: Vec<f64> = (from..to).filter_map(|s| front_share(minimums, s, 24)).collect();
     (v.len() >= 12).then(|| v.iter().sum::<f64>() / v.len() as f64)
+}
+
+/// The largest gap between the chance predicted and the share that sold
+/// out, over the fifths of prediction (0 to 0.2, …, 0.8 to 1) with 200
+/// cases or more: `(predicted, outcome)` pairs, the outcome 0 or 1.
+pub fn reliability_gap(cases: &[(f64, f64)]) -> Option<f64> {
+    let mut gap: Option<f64> = None;
+    for bin in 0..5 {
+        let (lo, hi) = (bin as f64 * 0.2, if bin == 4 { 1.01 } else { (bin + 1) as f64 * 0.2 });
+        let (mut n, mut p, mut y) = (0usize, 0.0, 0.0);
+        for (pi, yi) in cases.iter().filter(|c| c.0 >= lo && c.0 < hi) {
+            n += 1;
+            p += pi;
+            y += yi;
+        }
+        if n >= 200 {
+            let g = ((p - y) / n as f64).abs();
+            gap = Some(gap.map_or(g, |x: f64| x.max(g)));
+        }
+    }
+    gap
+}
+
+/// How much an item's own hours at the front are its own: the correlation
+/// over the items of their mean share in the two halves of `hours`, the
+/// items that had both, and the weight of the class (or house) curve in
+/// days of an item's own hours, `n (1 − r) / r` (the default when the
+/// correlation is not positive).
+fn halves_weight<'a>(series: impl IntoIterator<Item = &'a [Option<Copper>]>, hours: usize) -> (Option<f64>, usize, f64) {
+    let half = hours / 2;
+    let (mut a, mut b) = (Vec::new(), Vec::new());
+    for v in series {
+        if let (Some(x), Some(y)) = (mean_front(v, 0, half.saturating_sub(24)), mean_front(v, half, hours.saturating_sub(24))) {
+            a.push(x);
+            b.push(y);
+        }
+    }
+    let c = pearson(&a, &b);
+    let n0 = match c.filter(|c| *c > 0.0) {
+        Some(c) => (half as f64 / 24.0 * (1.0 - c) / c).clamp(1.0, 60.0),
+        None => FRONT_N0_DAYS,
+    };
+    (c, a.len(), n0)
 }
 
 /// Runs the liquidity test on hourly lowest prices: `series` per item, one
@@ -892,19 +942,7 @@ fn run_liquidity_backtest(
 
     // Two halves: is an item's share of hours at the front its own?
     let half = hours / 2;
-    let (mut a, mut b) = (Vec::new(), Vec::new());
-    for (_, v, _) in &usable {
-        if let (Some(x), Some(y)) = (mean_front(v, 0, half.saturating_sub(24)), mean_front(v, half, hours.saturating_sub(24))) {
-            a.push(x);
-            b.push(y);
-        }
-    }
-    r.halves_items = a.len();
-    r.halves_correlation = pearson(&a, &b);
-    let half_days = half as f64 / 24.0;
-    if let Some(c) = r.halves_correlation.filter(|c| *c > 0.0) {
-        r.n0_days = (half_days * (1.0 - c) / c).clamp(1.0, 60.0);
-    }
+    (r.halves_correlation, r.halves_items, r.n0_days) = halves_weight(usable.iter().map(|u| u.1.as_slice()), hours);
 
     // The chance of selling out: predicted from the first half, replayed
     // on the second.
@@ -947,17 +985,7 @@ fn run_liquidity_backtest(
         r.brier = cases.iter().map(|c| (c.0 - c.3).powi(2)).sum::<f64>() / n;
         r.brier_poisson = cases.iter().map(|c| (c.1 - c.3).powi(2)).sum::<f64>() / n;
         r.brier_base = cases.iter().map(|c| (c.2 - c.3).powi(2)).sum::<f64>() / n;
-        let mut gap: Option<f64> = None;
-        for bin in 0..5 {
-            let (lo, hi) = (bin as f64 * 0.2, if bin == 4 { 1.01 } else { (bin + 1) as f64 * 0.2 });
-            let in_bin: Vec<&(f64, f64, f64, f64)> = cases.iter().filter(|c| c.0 >= lo && c.0 < hi).collect();
-            if in_bin.len() >= 200 {
-                let m = in_bin.len() as f64;
-                let g = (in_bin.iter().map(|c| c.0).sum::<f64>() / m - in_bin.iter().map(|c| c.3).sum::<f64>() / m).abs();
-                gap = Some(gap.map_or(g, |x: f64| x.max(g)));
-            }
-        }
-        r.reliability_gap = gap;
+        r.reliability_gap = reliability_gap(&cases.iter().map(|c| (c.0, c.3)).collect::<Vec<_>>());
     }
 
     // The duration rule against the best fixed length, on a 10 s margin.
@@ -1037,6 +1065,7 @@ fn run_liquidity_backtest(
     r
 }
 
+pub mod sales;
 pub mod sim;
 
 #[cfg(test)]

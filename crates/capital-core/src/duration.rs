@@ -17,7 +17,9 @@
 //! to expire, `r_d · V` the deposit of one unit. Each listing is posted at
 //! a session of the player (the first now), covers its hours of the day
 //! (sales follow the day's rhythm), and sells out by the curve of hours at
-//! the front ([`crate::liquidity::sell_odds`]). The longest wins when two
+//! the front ([`crate::liquidity::sell_odds`]), or by whichever chance the
+//! house's daily test put in use ([`pick_duration_with`]: the one from the
+//! hourly sales, [`crate::liquidity::sales`]). The longest wins when two
 //! come within 2 % of the margin: fewer trips to the mailbox, and on sale
 //! through the next day's peak. The 2 % is a tie, not an estimate: it keeps
 //! the advice from changing on differences the reconstruction cannot tell.

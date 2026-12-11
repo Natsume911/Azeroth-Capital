@@ -265,11 +265,14 @@ pub struct SellAdviceInfo {
     pub tuned_on: u32,
     /// Where the chance comes from: `auctions` (this house's own auctions
     /// followed hour by hour by the Battle.net scans, for a length whose
-    /// test they passed), `hours` (the reconstruction from the item's
-    /// hourly lowest price), `first` (first estimate); the auctions of the
-    /// lot's cell when from auctions; whether the hours of sale were
-    /// measured on the house; and the segment of the liquidity card's
-    /// source line, joined to the others with " · ", in the app's language.
+    /// test they passed), `sales` (the house's sales measured hour by hour,
+    /// once its daily test passed), `hours` (the reconstruction from the
+    /// item's hourly lowest price), `first` (first estimate), `base` (the
+    /// house's average by length, when the reconstruction lost to it); the
+    /// auctions of the lot's cell when from auctions; whether the hours of
+    /// sale were measured on the house; and the segment of the liquidity
+    /// card's source line, joined to the others with " · ", in the app's
+    /// language.
     pub odds_source: String,
     pub odds_cases: u32,
     pub sale_hours: bool,
@@ -3744,7 +3747,9 @@ pub struct AuctionLivesInfo {
     /// addon recorded, and those he had cancelled.
     pub own_gone_early: u32,
     pub own_cancelled: u32,
-    /// The lines of Settings › Data, in the app's language.
+    /// The lines of Settings › Data, in the app's language; the last says
+    /// where the chance of selling comes from and why (the house's daily
+    /// test of the chance from the hourly sales).
     pub sentences: Vec<String>,
 }
 

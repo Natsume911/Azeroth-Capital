@@ -166,7 +166,10 @@ enum Command {
         /// The liquidity test instead: hours at the front of the queue and
         /// undercuts from the stored hourly prices, how steady they are
         /// between two halves of the period, and what the duration rule
-        /// would have lost against the best fixed duration.
+        /// would have lost against the best fixed duration; with the
+        /// house's sales measured hour by hour, the same on replays that
+        /// sell what each hour sold, and the app's daily test of the chance
+        /// from the hourly sales on held-out days (the last 30 days).
         #[arg(long)]
         liquidity: bool,
         /// The allocation test instead: the plan of the crafts made again
@@ -667,9 +670,16 @@ fn print_liquidity_backtest(market: &MarketKey, r: &capital_core::liquidity::Liq
         println!("The house's curve on the first half (chance of at least 1 / 10 / 25 / 50 / 100 % of the hours at the front): 2 h {}; 8 h {}; 24 h {}.", row(0), row(1), row(2));
     }
     println!("Duration rule against the best fixed length, replayed on the second half (10 s margin, a tenth of a day's sales, three listings at most):");
-    for g in &r.regret {
+    print_regret(&r.regret, "  ");
+    println!();
+}
+
+/// The duration rule's table: per sessions a day and merchant price, its
+/// net a unit against each fixed length's.
+fn print_regret(rows: &[capital_core::liquidity::DurationRegret], indent: &str) {
+    for g in rows {
         println!(
-            "  {} session(s) a day, merchant price {:>4}: rule {:>6.1} c a unit, fixed 2 h {:>6.1} / 8 h {:>6.1} / 24 h {:>6.1}; best fixed {:>2} h; regret {:+.1} % of the margin (picked 2/8/24 h: {}/{}/{})",
+            "{indent}{} session(s) a day, merchant price {:>4}: rule {:>6.1} c a unit, fixed 2 h {:>6.1} / 8 h {:>6.1} / 24 h {:>6.1}; best fixed {:>2} h; regret {:+.1} % of the margin (picked 2/8/24 h: {}/{}/{})",
             g.sessions,
             format_money(g.vendor),
             g.rule_net,
@@ -682,6 +692,75 @@ fn print_liquidity_backtest(market: &MarketKey, r: &capital_core::liquidity::Liq
             g.picks[1],
             g.picks[2]
         );
+    }
+}
+
+/// The test of the chance of selling from the hourly sales (the product's
+/// daily gate): the scores on held-out days, the verdict, the duration
+/// rule's table under each chance.
+fn print_sales_odds(market: &MarketKey, t: &capital_core::liquidity::sales::SalesOddsTest) {
+    use capital_core::liquidity::sales::{OddsInUse, OddsScore, CALIBRATION_DAYS, GAP_MAX, GATE_MIN_CASES, GATE_MIN_DAYS, WARM_DAYS};
+    let gap = |s: &OddsScore| s.gap.map(|g| format!("{:>2.0}", g * 100.0)).unwrap_or_else(|| " —".into());
+    println!(
+        "Chance to sell out from the hourly sales at {}: {} items, {} hours; each day predicted from the days before it only (curves fitted again, the sales a day known at each hour), from the {}th day of windows; listings of 2, 8 and 24 h of a tenth of the sales a day, one copper under the lowest price, every hour.",
+        market.id(),
+        t.items,
+        t.hours,
+        WARM_DAYS + 1
+    );
+    if t.cases == 0 {
+        println!("Too few days of hourly prices and sales to score any ({} predicted, {} needed before the first scored).", t.days_predicted, CALIBRATION_DAYS);
+        println!();
+        return;
+    }
+    println!(
+        "Scored: {} days from {} ({} predicted; the first {} only teach the recalibration, then each day's is fitted on the days before it), {} listings, {:.1} % sold out; weight of the tier's curve n0 = {:.1} days.",
+        t.days_scored,
+        t.first_scored.map(show_day).unwrap_or_default(),
+        t.days_predicted,
+        CALIBRATION_DAYS,
+        t.cases,
+        t.sold_out * 100.0,
+        t.n0_days
+    );
+    for (label, s) in [("base rate (by length)", &t.base), ("rule in use (hours at the front x a steady rate)", &t.rule), ("from the hourly sales, raw", &t.raw), ("from the hourly sales, recalibrated", &t.sales)] {
+        println!("  {label:<50} Brier {:.4}  reliability gap {} points", s.brier, gap(s));
+    }
+    for l in &t.lengths {
+        println!(
+            "  {:>2} h: {:>7} listings, {:>5.1} % sold out; Brier base {:.4} / rule {:.4} / sales {:.4}; reliability gap base {} / rule {} / sales {} points",
+            l.hours,
+            l.cases,
+            l.sold_out * 100.0,
+            l.base.brier,
+            l.rule.brier,
+            l.sales.brier,
+            gap(&l.base),
+            gap(&l.rule),
+            gap(&l.sales)
+        );
+    }
+    let bins = |v: &[capital_core::liquidity::sales::Bin]| v.iter().map(|b| format!("{:.1}-{:.1}: {} at {:.2} sold {:.2}", b.from, b.from + 0.2, b.cases, b.predicted, b.sold_out)).collect::<Vec<_>>().join(" | ");
+    println!("  Reliability, fifths of the chance (listings, mean chance, share sold out):");
+    println!("    rule:  {}", bins(&t.bins_rule));
+    println!("    sales: {}", bins(&t.bins_sales));
+    let verdict = match t.in_use {
+        _ if !t.enough => format!("not judged: {} listings over {} days scored, {GATE_MIN_CASES} over {GATE_MIN_DAYS} needed; the rule stays", t.cases, t.days_scored),
+        OddsInUse::Sales => "passes: the chance from the hourly sales is used".to_string(),
+        OddsInUse::Rule => "does not pass: the rule stays".to_string(),
+        OddsInUse::Base => "does not pass, and the rule loses to the base rate: the base rate is used".to_string(),
+    };
+    println!("  Gate (beat the base rate and the rule on Brier, reliability gap under {:.0} points, a convention): {verdict}.", GAP_MAX * 100.0);
+    if !t.regret_rule.is_empty() {
+        println!("Duration rule against the best fixed length on the days scored (10 s margin, a tenth of the sales a day known then, three listings at most):");
+        println!("  with the rule in use (before):");
+        print_regret(&t.regret_rule, "    ");
+        println!("  with the chance from the hourly sales, recalibrated{}:", if t.in_use == OddsInUse::Sales { " (in use)" } else { "" });
+        print_regret(&t.regret_sales, "    ");
+        if t.in_use == OddsInUse::Base {
+            println!("  with the base rate (in use):");
+            print_regret(&t.regret_base, "    ");
+        }
     }
     println!();
 }
@@ -741,6 +820,10 @@ fn print_tk_validation(market: &MarketKey, v: &capital_engine::tk_check::TkValid
             print_liquidity_backtest(market, l);
         }
         None => println!("Liquidity with the hours' sales: fewer than 72 hours measured."),
+    }
+    if let Some(t) = &v.sales_odds {
+        println!("--- The chance of selling from the hourly sales, on held-out days (the app's daily test) ---");
+        print_sales_odds(market, t);
     }
     if !v.sales_by_hour.is_empty() {
         println!(
@@ -1856,6 +1939,16 @@ fn run(cli: Cli) -> Result<(), String> {
             if liquidity {
                 let r = engine.backtest_liquidity(&market, days, until).map_err(e)?;
                 print_liquidity_backtest(&market, &r);
+                // With the house's sales measured hour by hour: the replays
+                // that sell what each hour sold, and the chance from those
+                // hours on held-out days.
+                if let Some(r) = engine.backtest_liquidity_measured(&market, days, until).map_err(e)? {
+                    println!("The replays selling what the house sold each hour (sales a day: the first half's):");
+                    print_liquidity_backtest(&market, &r);
+                }
+                if let Some(t) = engine.sales_odds_check(&market, days.min(capital_engine::liquidity::ODDS_DAYS), until, true).map_err(e)? {
+                    print_sales_odds(&market, &t);
+                }
             }
             if let Some(kind) = decisions {
                 use capital_core::backtest::decisions::{DecisionKind, DecisionSpec, Reading};

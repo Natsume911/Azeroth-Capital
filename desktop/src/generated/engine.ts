@@ -168,7 +168,7 @@ export interface SellAdviceInfo {
   sessions_source: string;
   /** Own auctions the chance was corrected on: "tuned on N of your auctions" (0: "first estimate", the market's figures alone). */
   tuned_on: number;
-  /** Where the chance comes from: `auctions` (this house's own auctions followed hour by hour by the Battle.net scans, for a length whose test they passed), `hours` (the reconstruction from the item's hourly lowest price), `first` (first estimate); the auctions of the lot's cell when from auctions; whether the hours of sale were measured on the house; and the segment of the liquidity card's source line, joined to the others with " · ", in the app's language. */
+  /** Where the chance comes from: `auctions` (this house's own auctions followed hour by hour by the Battle.net scans, for a length whose test they passed), `sales` (the house's sales measured hour by hour, once its daily test passed), `hours` (the reconstruction from the item's hourly lowest price), `first` (first estimate), `base` (the house's average by length, when the reconstruction lost to it); the auctions of the lot's cell when from auctions; whether the hours of sale were measured on the house; and the segment of the liquidity card's source line, joined to the others with " · ", in the app's language. */
   odds_source: string;
   odds_cases: number;
   sale_hours: boolean;
@@ -1874,7 +1874,7 @@ export interface AuctionLivesInfo {
   /** The player's own auctions gone early in the scans whose end the addon recorded, and those he had cancelled. */
   own_gone_early: number;
   own_cancelled: number;
-  /** The lines of Settings › Data, in the app's language. */
+  /** The lines of Settings › Data, in the app's language; the last says where the chance of selling comes from and why (the house's daily test of the chance from the hourly sales). */
   sentences: string[];
 }
 

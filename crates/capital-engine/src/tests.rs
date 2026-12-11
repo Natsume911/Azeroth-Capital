@@ -2699,3 +2699,123 @@ fn the_stock_for_the_reset_has_no_range_without_a_weeks_band_that_passed() {
     e.save_settings(&more).unwrap();
     assert_eq!(e.reset_stock(&m, NOW + 360).unwrap().evidence_text, "senza fascia: la fascia a due settimane non è ancora misurata");
 }
+
+/// A house whose sales are measured hour by hour and come in bursts: the
+/// daily test puts the chance from the hourly sales in use, the liquidity
+/// card and the duration advice take it, and Settings › Data says which
+/// and why.
+#[test]
+fn the_chance_of_selling_comes_from_the_hourly_sales_once_its_test_passes() {
+    use capital_core::auctions::{MarketSnapshot, PriceQuote};
+    use capital_core::liquidity::sales::OddsInUse;
+    use capital_store::HistoryRow;
+    let e = engine_with(Arc::new(MockClient::new()));
+    let m = e.active_market().unwrap();
+    let days = 21i64;
+    let now = (NOW / 3_600) * 3_600;
+    let start = now - days * capital_core::DAY;
+    // Before any test: the rule, and the sentence says when it is tried.
+    let st = e.lives_state(&m, now).unwrap();
+    assert_eq!(
+        st.sentences.last().unwrap(),
+        "Chance of selling: from the hourly lowest price; the one from the hourly sales is tested every day once the house has 11 days of prices and sales hour by hour."
+    );
+    // 40 items: each its sales a day (3 to 60), its buyers a day (1 to 12,
+    // each taking several units: most hours sell nothing), its pace of
+    // undercuts; hour by hour for three weeks.
+    let mut seed = 42u64;
+    let mut unit = move || {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        ((seed >> 11) as f64) / ((1u64 << 53) as f64)
+    };
+    let hours: Vec<i64> = (0..days * 24).map(|h| start + h * 3_600).collect();
+    let (mut history, mut sales, mut quotes) = (Vec::new(), Vec::new(), Vec::new());
+    for i in 0..40u32 {
+        let item = 700_000 + i;
+        let per_day = 3.0 * (20f64.ln() * unit()).exp();
+        let buyer = (per_day / (12f64.ln() * unit()).exp()).max(1.0);
+        let (undercut, back) = (0.05 + 0.7 * unit(), 0.2 + 0.6 * unit());
+        let mut price = 10_000i64;
+        for at in &hours {
+            let pace = per_day / 24.0 * capital_core::liquidity::RHYTHM[(at.rem_euclid(capital_core::DAY) / 3_600) as usize];
+            if unit() < (pace / buyer).min(1.0) {
+                sales.push((item, *at, (2.0 * buyer * unit()).round().max(1.0) as u64, 0));
+            }
+            if unit() < undercut {
+                price -= 1 + (unit() * 50.0) as i64;
+            } else if price < 10_000 && unit() < back {
+                price = 10_000;
+            }
+            history.push((item, HistoryRow { at: *at, min_buyout: price, market_value: price, quantity: 50 }));
+        }
+        quotes.push(PriceQuote {
+            item_id: item,
+            variant: String::new(),
+            min_buyout: price,
+            market_value: price,
+            median: price,
+            quantity: 50,
+            auctions: 5,
+            sold_per_day: Some(per_day),
+            change_24h: None,
+            sale_rate: None,
+            avg_sale: None,
+            depth: Vec::new(),
+        });
+    }
+    {
+        let mut db = e.db();
+        db.fill_history(&m, capital_store::TK_SOURCE, &history, 3_600).unwrap();
+        db.record_hourly_sales(&m, capital_store::TK_SOURCE, &hours, &sales).unwrap();
+        db.insert_snapshot(&MarketSnapshot { market: m.clone(), source: SourceKind::Import, taken_at: now - 3_600, quotes }, now).unwrap();
+    }
+    // The curves of the sales that reached the front, kept beside the
+    // front curve (which still reads as one).
+    assert!(e.update_front_stats(&m, now).unwrap() >= 30);
+    assert!(e.sales_curve(&m, 700_003, 10.0, 8.0).unwrap().is_some());
+    assert!(e.front_curve(&m, 700_003).unwrap().days > 0.0);
+    // The daily test: it passes, its numbers are kept, and it runs at most
+    // once a day.
+    assert!(e.sales_odds_gate_if_due(&m, now).unwrap());
+    assert!(!e.sales_odds_gate_if_due(&m, now + 3_600).unwrap());
+    let odds = e.sales_odds(&m).unwrap().unwrap();
+    assert_eq!(odds.in_use, OddsInUse::Sales, "{odds:?}");
+    assert!(odds.sales.brier < odds.rule.brier && odds.sales.brier < odds.base.brier && odds.sales.gap.unwrap() < 0.10);
+    assert_eq!(e.db().calibration(&format!("sell_odds:{}:in_use", m.id())).unwrap().map(|c| c.1), Some(1.0));
+    // The liquidity card and the length of auction use it.
+    let l = e.item_liquidity(&m, 700_003, None, now).unwrap().unwrap();
+    let a = l.advice.unwrap();
+    assert_eq!((a.odds_source.as_str(), a.odds_text.as_str()), ("sales", "chance: from this house's hourly sales"));
+    let st = e.lives_state(&m, now).unwrap();
+    let said = st.sentences.last().unwrap();
+    assert!(said.starts_with("Chance of selling: from this house's hourly sales, since on held-out days it beats the reconstruction from the lowest price and the house's average (Brier "), "{said}");
+    assert!(said.ends_with("(the limit is 10)."), "{said}");
+    // Had the rule lost to the base rate as well: the house's average by
+    // length, said so.
+    let mut base = odds.clone();
+    base.in_use = OddsInUse::Base;
+    base.sales.gap = Some(0.14);
+    base.rule.brier = base.base.brier + 0.02;
+    e.db().set_setting(&format!("sell_odds.usable:{}", m.id()), &serde_json::to_string(&base).unwrap()).unwrap();
+    let a = e.item_liquidity(&m, 700_003, None, now).unwrap().unwrap().advice.unwrap();
+    assert_eq!(a.odds_source, "base");
+    let k = [2, 8, 24].iter().position(|d| *d == a.duration_hours).unwrap();
+    assert!((a.p_prior - base.base_rates[k]).abs() < 1e-9, "{a:?}");
+    let said = e.lives_state(&m, now).unwrap().sentences.last().unwrap().clone();
+    assert!(said.starts_with("Chance of selling: this house's average by length, since on held-out days the reconstruction from the lowest price does worse (Brier "), "{said}");
+    assert!(said.contains("and the one from the hourly sales strays up to 14 points from the share that sold out, on ") && said.ends_with(" listings (the limit is 10)."), "{said}");
+    // Had it lost to the rule: the rule stays, said so.
+    let mut rule = odds.clone();
+    rule.in_use = OddsInUse::Rule;
+    rule.sales.brier = rule.rule.brier + 0.01;
+    e.db().set_setting(&format!("sell_odds.usable:{}", m.id()), &serde_json::to_string(&rule).unwrap()).unwrap();
+    let said = e.lives_state(&m, now).unwrap().sentences.last().unwrap().clone();
+    assert!(said.starts_with("Chance of selling: from the hourly lowest price, since on held-out days the one from the hourly sales does not beat it (Brier "), "{said}");
+    assert_eq!(e.item_liquidity(&m, 700_003, None, now).unwrap().unwrap().advice.unwrap().odds_source, "hours");
+    // In Italian too.
+    let mut s = e.settings().unwrap();
+    s.language = "it".into();
+    e.save_settings(&s).unwrap();
+    let said = e.lives_state(&m, now).unwrap().sentences.last().unwrap().clone();
+    assert!(said.starts_with("Probabilità di vendita: dal prezzo minimo ora per ora, perché sui giorni tenuti da parte quella dalle vendite orarie non fa meglio (Brier 0,"), "{said}");
+}
