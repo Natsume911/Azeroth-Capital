@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.9.0
 
 ### Changed
 - **The addon works inside the game's own windows.** It no longer opens windows of its own: what to do shows where you already look, and you press the game's own buttons to buy, post, cancel and craft.
