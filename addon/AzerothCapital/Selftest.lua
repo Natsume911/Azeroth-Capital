@@ -1,6 +1,7 @@
 -- Azeroth Capital — /ac selftest: which game functions the addon relies on
 -- this client actually has, whether the game loaded every file of the
--- addon, and a few readings that settle open questions (how the client
+-- addon, which hooks into the game's own windows attached (or why not), and
+-- a few readings that settle open questions (how the client
 -- prices your own commodity auctions, which talent system it uses). It
 -- also runs quietly at each login, so the app's Settings always show the
 -- last session. Saved for the app; nothing leaves your computer.
@@ -44,7 +45,7 @@ local MODULES = {
 	{ "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
 	{ "Market.lua", "GetPrice" }, { "Items.lua", "Items" }, { "Routes.lua", "Mark" }, { "Places.lua", "Places" }, { "AuctionQueue.lua", "Queue" }, { "Auctions.lua", "Auctions" },
 	{ "Windows.lua", "Windows" }, { "Leveling.lua", "Leveling" }, { "Trainer.lua", "Trainer" }, { "SkillData.lua", "SkillData" }, { "RankGuide.lua", "RankGuide" }, { "Planner.lua", "Planner" }, { "MapArt.lua", "MapArt" }, { "MapPins.lua", "MapPins" }, { "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Scan.lua", "Scan" }, { "Guard.lua", "Guard" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
-	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Terminal.lua", "Terminal" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
+	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Native.lua", "Native" }, { "NativeAuction.lua", "NativeAuction" }, { "NativeCraft.lua", "NativeCraft" }, { "Terminal.lua", "Terminal" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
 }
 
 function ns.MissingFiles()
@@ -91,6 +92,12 @@ function ns.Selftest(quiet)
 		local label = ns.T(check[1][1], check[1][2])
 		results[#results + 1] = { n = label, ok = ok, x = (#missing > 0) and table.concat(missing, ", ") or nil }
 		if ok then passed = passed + 1 else failed[#failed + 1] = label end
+	end
+	-- Each hook into the game's own windows: attached, waiting for its
+	-- window to load, or off on this client (and why).
+	for _, r in ipairs(ns.Native and ns.Native.Results() or {}) do
+		results[#results + 1] = r
+		if r.ok then passed = passed + 1 else failed[#failed + 1] = r.n end
 	end
 	local talents = talentSystem()
 	results[#results + 1] = { n = ns.T("Talenti", "Talents"), ok = talents ~= nil, x = talents }

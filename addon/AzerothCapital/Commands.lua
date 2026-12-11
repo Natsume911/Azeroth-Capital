@@ -6,8 +6,10 @@ local RULESETS = { auto = true, normal = true, pvp = true, rp = true, ["rp-pvp"]
 
 local function help()
 	ns.Print(ns.T("comandi:", "commands:"))
+	print("  " .. ns.T("Tutto è nelle finestre del gioco: tooltip, professione, casa d'aste. Il piano di oggi è nel tooltip del pulsante sulla minimappa.", "Everything is in the game's own windows: tooltips, the profession window, the auction house. Today's plan is in the minimap button's tooltip."))
 	print("  /ac — " .. ns.T("apre o chiude il terminale (Oggi, Mercato, Produzione, Vendi)", "opens or closes the terminal (Today, Market, Production, Sell)"))
 	print("  /ac help — " .. ns.T("questo elenco", "this list"))
+	print("  /ac panels — " .. ns.T("i pannelli dell'addon si aprono da soli on/off (spenti di base)", "the addon's panels open by themselves on/off (off by default)"))
 	print("  /ac options — " .. ns.T("la pagina delle opzioni: ogni interruttore con la sua spiegazione", "the options page: every switch with what it does"))
 	print("  /ac sync — " .. ns.T("salva e ricarica per scambiare i dati con l'app (due volte: manda, poi riceve)", "save and reload to exchange data with the app (twice: send, then receive)"))
 	print("  /ac scan — " .. ns.T("scansione completa della casa d'aste (all'asta, una ogni 15 min)", "full auction house scan (at the auction house, one every 15 min)"))
@@ -23,7 +25,7 @@ local function help()
 	print("  /ac go <" .. ns.T("nome|zona|banca|posta|asta|mercante|istruttore", "name|zone|bank|mail|auction|merchant|trainer") .. "> — " .. ns.T("ti porta al luogo con TomTom (o il pin della mappa)", "takes you to the place with TomTom (or the map pin)"))
 	print("  /ac ruleset <auto|normal|pvp|rp|rp-pvp> — " .. ns.T("forza il ruleset se non rilevato", "force the ruleset if not detected"))
 	print("  /ac tooltip — " .. ns.T("attiva/disattiva i prezzi nei tooltip", "toggle tooltip prices"))
-	print("  /ac hud — " .. ns.T("mostra/nascondi Prossimo passo", "show/hide Next step"))
+	print("  /ac hud — " .. ns.T("mostra/nascondi Prossimo passo (anche: clic sul pulsante della minimappa)", "show/hide Next step (also: a click on the minimap button)"))
 	print("  /ac windows — " .. ns.T("rimette al loro posto le finestre spostate", "puts the windows you moved back in their places"))
 	print("  /ac ah — " .. ns.T("attiva/disattiva il Pannello asta", "toggle the Auction panel"))
 	print("  /ac notices — " .. ns.T("avvisi dell'app (aste superate…)", "notices from the app (undercut auctions…)"))
@@ -169,7 +171,22 @@ local function handler(msg)
 		ns.Print(on and ns.T("Pannello asta attivo.", "Auction panel on.") or ns.T("Pannello asta disattivato.", "Auction panel off."))
 	elseif cmd == "hud" then
 		local on = ns.Session.Toggle()
-		ns.Print(on and ns.T("Prossimo passo attivo (trascinalo dove vuoi).", "Next step on (drag it where you like).") or ns.T("Prossimo passo nascosto: il clic destro sulla minimappa o il tasto lo riportano.", "Next step hidden: a right click on the minimap button or the key brings it back."))
+		ns.Print(on and ns.T("Prossimo passo attivo (trascinalo dove vuoi).", "Next step on (drag it where you like).") or ns.T("Prossimo passo nascosto: un clic sul pulsante della minimappa lo riporta.", "Next step hidden: a click on the minimap button brings it back."))
+	elseif cmd == "panels" or cmd == "pannelli" then
+		local on = not ns.PanelsOn()
+		ns.db.settings.panels = on or nil
+		if on then
+			if ns.db.settings.hud == false then ns.db.settings.hud = nil end
+			if ns.Session and ns.Session.Show then ns.Session.Show() end
+			if AuctionHouseFrame and AuctionHouseFrame.IsShown and AuctionHouseFrame:IsShown() and ns.AuctionUI then ns.AuctionUI.Show() end
+			if ns.CraftQueue and ns.CraftQueue.open and ns.CraftQueue.Show then ns.CraftQueue.Show() end
+		else
+			if ns.Session and ns.Session.frame then ns.Session.frame:Hide() end
+			if ns.AuctionUI and ns.AuctionUI.frame then ns.AuctionUI.frame:Hide() end
+			if ns.CraftQueue and ns.CraftQueue.frame then ns.CraftQueue.frame:Hide() end
+		end
+		ns.Print(on and ns.T("Pannelli attivi: Prossimo passo, Pannello asta e Pannello professione si aprono da soli.", "Panels on: Next step, the Auction panel and the Profession panel open by themselves.")
+			or ns.T("Pannelli spenti: tutto è nelle finestre del gioco. Il terminale resta sul clic destro della minimappa e /ac.", "Panels off: everything is in the game's own windows. The terminal stays on the minimap's right click and /ac."))
 	elseif cmd == "level" then
 		-- How sure the path's shopping list is to be enough: the average
 		-- number of crafts, or what is enough 95 or 99 times in 100.
@@ -188,7 +205,9 @@ local function handler(msg)
 	elseif cmd == "notices" then
 		if ns.ShowNotices() == 0 then ns.Print(ns.T("Nessun avviso dall'app.", "No notices from the app.")) end
 	elseif cmd == "craft" then
-		ns.db.settings.craftPanel = ns.db.settings.craftPanel == false
+		ns.db.settings.craftPanel = not (ns.PanelsOn() and ns.db.settings.craftPanel ~= false)
+		-- Turned on by name: the panels open by themselves again.
+		if ns.db.settings.craftPanel then ns.db.settings.panels = true end
 		if not ns.db.settings.craftPanel and ns.CraftQueue.frame then ns.CraftQueue.frame:Hide() end
 		ns.Print(ns.db.settings.craftPanel and ns.T("Pannello professione attivo.", "Profession panel on.") or ns.T("Pannello professione disattivato.", "Profession panel off."))
 	elseif cmd == "pins" then

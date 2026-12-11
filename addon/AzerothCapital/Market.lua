@@ -1,5 +1,6 @@
 -- Azeroth Capital — market data handed over by the desktop app
--- (Data/AppData.lua): prices in item tooltips and a small read-only API.
+-- (Data/AppData.lua): what to do with an item and its price in item
+-- tooltips, and a small read-only API.
 
 local _, ns = ...
 
@@ -212,6 +213,11 @@ local function planLines(tooltip, itemID)
 	return false
 end
 
+-- The addon's block in an item tooltip: first what to do with the item,
+-- in plain words with the number (Native.lua's verdict), then at most two
+-- lines, the price and the sales a day with where they come from. The
+-- rest (the gear's points, a recipe's figures, the plan's details, a
+-- coming event, the references) only while Shift is held.
 local function addLines(tooltip, itemID, link)
 	if not (ns.db and ns.db.settings.tooltip) or not itemID then return end
 	local min, market, sold = ns.GetPrice(itemID)
@@ -219,47 +225,58 @@ local function addLines(tooltip, itemID, link)
 	local gain, changes, role, effects
 	if link and ns.Fit then gain, changes, role, effects = ns.Fit(link) end
 	local teaches = ns.RecipeItems and ns.RecipeItems.Entry(itemID) ~= nil
-	if not min and not gain and not teaches and not (ns.EventFor and ns.EventFor(itemID)) then return end
+	local dir, event
+	if ns.EventFor then dir, event = ns.EventFor(itemID) end
+	local verdict = ns.Verdict and ns.Verdict(itemID, link, { min = min, gain = gain })
+	if not min and not gain and not teaches and not event and not verdict then return end
+	local shift = IsShiftKeyDown and IsShiftKeyDown() and true or false
 	local d = appData() or {}
 	local source = ns.PriceSource(itemID)
 	local scanned = source == "scan"
 	local age = scanned and ns.Scan.AgeText() or ageText(d.generated)
 	if source == "auctionator" then age = ns.Auctionator.AgeText(select(2, ns.Auctionator.Price(itemID))) end
-	tooltip:AddLine(" ")
-	tooltip:AddDoubleLine("|cffd9b866Azeroth Capital|r", "|cff888888" .. age .. "|r")
-	if gain then fitLines(tooltip, gain, changes or {}, role, effects) end
-	-- An item that teaches a recipe: whether the recipe is worth buying.
-	if teaches then ns.RecipeItems.Tooltip(tooltip, itemID) end
-	planLines(tooltip, itemID)
-	-- A coming event that moves this item.
-	local dir, event
-	if ns.EventFor then dir, event = ns.EventFor(itemID) end
-	if dir and event then
-		local what = dir > 0 and ns.T("domanda in salita", "demand rising") or ns.T("prezzo in calo", "price falling")
-		tooltip:AddDoubleLine(ns.T("Evento", "Event"), what .. " · " .. ns.Until(tonumber(event.at)), 1, 0.82, 0, dir > 0 and 0.3 or 1, dir > 0 and 1 or 0.35, dir > 0 and 0.3 or 0.35)
-		tooltip:AddLine("|cff888888" .. ns.Plain(event.title) .. "|r")
+	local more = gain ~= nil or teaches or event ~= nil or min ~= nil
+	local right = "|cff888888" .. (age or "") .. "|r" .. ((more and not shift) and ("  |cff666666" .. ns.T("Maiusc +", "Shift +") .. "|r") or "")
+	if verdict then
+		local c = verdict.color or { 0.85, 0.72, 0.4 }
+		tooltip:AddDoubleLine(verdict.text, right, c[1], c[2], c[3], 1, 1, 1)
+	else
+		tooltip:AddDoubleLine("|cffd9b866Azeroth Capital|r", right)
 	end
 	if min then
-		tooltip:AddDoubleLine(ns.T("Valore di mercato", "Market value"), money(market), 1, 1, 1, 1, 1, 1)
-		tooltip:AddDoubleLine(ns.T("Prezzo minimo", "Min buyout"), money(min), 1, 1, 1, 1, 1, 1)
+		tooltip:AddDoubleLine(ns.T("Prezzo", "Price"), money(min) .. ((market and market ~= min) and ("  |cff888888" .. ns.T("valore ", "value ") .. money(market) .. "|r") or ""), 1, 1, 1, 1, 1, 1)
 		if sold then
 			-- Where the figure comes from: sales seen at this house went
 			-- into it, or it is only the estimate for the whole region.
 			tooltip:AddDoubleLine(ns.T("Venduti al giorno", "Sold per day"), string.format("%.1f", sold) .. ns.SalesNote(itemID), 1, 1, 1, 1, 1, 1)
 		end
-		-- A merchant pays at once what the auction house would net at best.
-		if ns.Guard then
-			local vendor, net = ns.Guard.VendorPrice(itemID), math.floor(min * (1 - ns.Guard.Cut()))
-			if vendor and vendor >= net then
-				tooltip:AddDoubleLine(ns.T("Rende di più al mercante", "A merchant pays more"), money(vendor) .. "  |cff888888" .. ns.T("all'asta ", "at auction ") .. money(net) .. ns.T(" netti", " net") .. "|r", 1, 0.76, 0.3, 1, 1, 1)
-			end
+	end
+	if shift then
+		if gain then fitLines(tooltip, gain, changes or {}, role, effects) end
+		-- An item that teaches a recipe: whether the recipe is worth buying.
+		if teaches then ns.RecipeItems.Tooltip(tooltip, itemID) end
+		planLines(tooltip, itemID)
+		-- A coming event that moves this item.
+		if dir and event then
+			local what = dir > 0 and ns.T("domanda in salita", "demand rising") or ns.T("prezzo in calo", "price falling")
+			tooltip:AddDoubleLine(ns.T("Evento", "Event"), what .. " · " .. ns.Until(tonumber(event.at)), 1, 0.82, 0, dir > 0 and 0.3 or 1, dir > 0 and 1 or 0.35, dir > 0 and 0.3 or 0.35)
+			tooltip:AddLine("|cff888888" .. ns.Plain(event.title) .. "|r")
 		end
-		if scanned then
-			tooltip:AddLine("|cff666666" .. ns.T("Dati: la tua scansione in gioco", "Data: your in-game scan") .. "|r")
-		elseif source == "auctionator" then
-			tooltip:AddLine("|cff666666" .. ns.T("Dati: i prezzi di Auctionator", "Data: Auctionator's prices") .. "|r")
-		elseif d.attribution and d.attribution ~= "" then
-			tooltip:AddLine("|cff666666" .. ns.Plain(tostring(d.attribution)) .. "|r")
+		if min then
+			-- A merchant pays at once what the auction house would net at best.
+			if ns.Guard then
+				local vendor, net = ns.Guard.VendorPrice(itemID), math.floor(min * (1 - ns.Guard.Cut()))
+				if vendor and vendor >= net then
+					tooltip:AddDoubleLine(ns.T("Rende di più al mercante", "A merchant pays more"), money(vendor) .. "  |cff888888" .. ns.T("all'asta ", "at auction ") .. money(net) .. ns.T(" netti", " net") .. "|r", 1, 0.76, 0.3, 1, 1, 1)
+				end
+			end
+			if scanned then
+				tooltip:AddLine("|cff666666" .. ns.T("Dati: la tua scansione in gioco", "Data: your in-game scan") .. "|r")
+			elseif source == "auctionator" then
+				tooltip:AddLine("|cff666666" .. ns.T("Dati: i prezzi di Auctionator", "Data: Auctionator's prices") .. "|r")
+			elseif d.attribution and d.attribution ~= "" then
+				tooltip:AddLine("|cff666666" .. ns.Plain(tostring(d.attribution)) .. "|r")
+			end
 		end
 	end
 	tooltip:Show()
@@ -274,16 +291,21 @@ local function tooltipLink(tooltip)
 end
 
 function ns.OnLoad()
+	local N = ns.Native
 	if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
 		TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
 			if data and data.id then ns.Safe(addLines, tooltip, data.id, tooltipLink(tooltip)) end
 		end)
+		if N then N.Set("tooltip", "attached") end
 	elseif GameTooltip and GameTooltip.HookScript then
 		GameTooltip:HookScript("OnTooltipSetItem", function(tooltip)
 			local _, link = tooltip:GetItem()
 			local id = link and tonumber(link:match("item:(%d+)"))
 			ns.Safe(addLines, tooltip, id, link)
 		end)
+		if N then N.Set("tooltip", "attached") end
+	elseif N then
+		N.Set("tooltip", "off", ns.T("manca TooltipDataProcessor e GameTooltip", "missing TooltipDataProcessor and GameTooltip"))
 	end
 end
 

@@ -2,6 +2,8 @@
 
 Interface **16001** (client 1.60.x, "Camelot" project). Lua 5.1. No required dependencies; **TomTom** is optional.
 
+The addon works **inside the game's own windows**: no window of its own opens by itself. What to do with an item is the first line of its tooltip, the profession window shows each recipe's profit and writes the plan's quantity in its own box, the auction house gets the shopping list over its search and the right price already written when you sell. Every purchase, post, cancel and craft is your click on the game's own button. The addon's panels (the Next step card, the Auction and Profession panels, the terminal) are still there, off by default, a click away.
+
 ## Installation
 
 - **From CurseForge**: [curseforge.com/wow/addons/azeroth-capital](https://www.curseforge.com/wow/addons/azeroth-capital). Each release is uploaded there too.
@@ -9,7 +11,27 @@ Interface **16001** (client 1.60.x, "Camelot" project). Lua 5.1. No required dep
 - **Manually**: copy `addon/AzerothCapital` into `World of Warcraft/_forever_/Interface/AddOns/`, or use `scripts/install-addon.sh "/Applications/World of Warcraft/_forever_"`.
 - In game: character screen → AddOns → enable "Azeroth Capital".
 
-## Usage
+## In the game's own windows
+
+What you see, where, and what you do:
+
+| Where | What you see | You |
+|---|---|---|
+| **An item's tooltip** (bags, auction house, loot, links) | First, what to do with the item, in plain words with the number: *Buy up to 20 at ≤ 12s*, *Craft 5 · +60s*, *Sell at 54c (sells within the day)*, *Keep it: …*, *To a merchant: 3s* (also: a bargain, a trade between houses, a recipe worth learning, a piece of gear for you, a reagent the plan needs). Then at most two lines: the price (and the market value) and the sales a day with where they come from. Everything else (a coming event, the references and the data's source, the gear's points and stats, a recipe's figures, the plan's band) only while **Shift** is held; the first line says *Shift +* when there is more. | read it |
+| **The profession window** | On each row of the game's recipe list, a short label on the right: the profit of one craft (green when it pays, grey otherwise, nothing when a price is unknown), a gold **•5** on the plan's recipes (with the crafts left) and *to level* on the path's next recipe. Picking a planned recipe **writes the plan's count in the game's own quantity box** (as many as the bags allow; the path's next recipe gets the crafts its stretch takes); the game resets the box when it checks the recipe again, and the count goes back in, unless you typed a number of your own or a batch is under way. The recipe's pane gets one line: *Plan: 5 · earns about 60s* or *To level: 3 to 125*. | press the game's **Create** |
+| **The auction house, buying** | A slim strip of chips along the top of the window, on the buy pages: the shopping list's lines still to buy (*Earthroot ×20 ≤ 15s*: the plan's, the path's, bargains, trades to carry; with Auctionator its list stays as it is and the strip is there too). A click runs the game's own search; on the game's commodity buy page the **quantity box gets what is left to buy** (no more than is on sale within the ceiling, once the search is in) and the price ceiling shows under the game's unit price (*Ceiling 15s · 20 to go*, red when the game's price is over it). After a purchase the rest goes back in the box. A line bought in full leaves the strip; purchases from any window count. | press the game's **Buy** |
+| **The auction house, selling** | Put an item in the game's sell window (right-click it in the bags, or drag it): **the price is written for you** (the seller's guard's: one copper under the first real price on sale, bait skipped, inside the plan's band) with the length the duration advice picks, and one line under the Post button says why: *Right price · earns 3g 20s*, *Careful: under your cost (54c)*, *the competition sells under your cost; at this price better wait*, or the bait warning. When the window's own search comes back the price follows it, unless you typed another. Hover the line for every reason; when it offers a better price (*Click: use 59c*), a click puts it in. | press the game's **Post** |
+| **The bags, at the auction house** | A small gold corner on the slots holding what the plan or the stock for the reset says to sell today. | right-click: the game's sell window |
+| **The auction house's Auctions tab** | Your undercut auctions get a small red label with the price under yours (*undercut: 12s*). Opening the tab searches your auctions quietly (searching needs no click). | the game's **Cancel** |
+| **Login** | One chat line with today's plan: *Azeroth Capital: today buy 6 materials, craft 5 Elixir, sell 4 products: about 38g.* (in Italian *oggi compra 6 materiali, crea 5 Elixir, vendi 4 prodotti: circa 38 g.*). The undercut auctions the app found close the same line (and show in the middle of the screen, with a sound). Nothing to do: no line. The first time, with no prices yet: *open the auction house, prices are read by themselves.* | |
+| **The minimap button** | Its tooltip lists the same steps and where each is done (*Buy 6 materials · auction house, list over the search*, *Craft 5 Elixir · Alchemy, quantity written*, *Sell 4 products · auction house, gold corner in the bags*), today's number, and what the clicks do: **click**, the Next step card; **right click**, the terminal. | |
+| **The Next step key** (when bound) | It acts on the game's windows: at the auction house it writes the buy page's quantity, else searches the next chip, else puts the next thing to sell in the game's sell window (priced), else opens the Auctions tab for undercuts; at a profession window it picks the next planned recipe the bags allow (else the path's) in the game's list, count written; at the mailbox, bank and merchant it runs the errand; anywhere else it says the step in one chat line and sets the way there (TomTom or the map pin). | it never buys, posts, cancels or crafts |
+
+**The panels, on demand.** The Next step card, the Auction panel, the Profession panel and the terminal stay in the addon. **Options → Azeroth Capital panels** (or `/ac panels`) makes the card, the Auction panel and the Profession panel open by themselves again, as before; at any time the minimap button (click: the card; right click: the terminal) and `/ac` open them. A save from an earlier version gets the panels turned off once, and the first login after says where they went. The mail and bank errands are unchanged: they run by themselves, and their small panel shows only while working or when something is left.
+
+**When a hook cannot attach.** Every hook into a game window follows the frame names and fields of the client's own UI source (`Blizzard_AuctionHouseUI`, `Blizzard_Professions`, the bags' `ContainerFrame`; read from the Forever branch of the game's interface code) and is guarded: if a frame or a field is missing on this client, that part stays off and the rest works. `/ac selftest` lists each one, *In game: …*, as **attached**, **waiting** (the game loads the auction and profession windows the first time they open) or **off**, with what is missing; the app's Settings show the last report. These hooks were built on that source and tested on the addon's simulation of the client; the first visits to the auction house and a profession window with this version are their check on the real client.
+
+## What it records
 
 | When | What it records |
 |---|---|
@@ -29,7 +51,7 @@ Interface **16001** (client 1.60.x, "Camelot" project). Lua 5.1. No required dep
 
 Data reaches the app **after a reload or logout**: the game decides when to write the files, and reads the app's only when it loads. *Sync with the app* in the terminal (or `/ac sync`) makes it two clicks: the first saves and reloads; once the app has had time to write the new data, the **Next step** card shows *New data from the app* with a **Load** button, the second click. The time of the first click is kept until the sync is over, so the data the app wrote after it counts as new (before, the second click moved that time on and the addon kept asking). A terminal that was open opens again after each reload. If two loads bring nothing new, the card stops offering it and says the app has not written (is it open?).
 
-**Points in the tooltip.** When you hover over a piece of gear (in your bags, in loot, at the auction house, Auctionator results included), the tooltip shows *For you (role): +N points*, that is, how much it is worth compared with the piece you wear in that slot, with the stats that change underneath. The stat weights and the role come from the app (the **Character** page, where you can change role); without data from the app the line does not appear.
+**Points in the tooltip.** When you hover over a piece of gear (in your bags, in loot, at the auction house, Auctionator results included) and nothing else is to be done with it, the tooltip's first line is *For you: +N points*, that is, how much it is worth compared with the piece you wear in that slot; with Shift held, *For you (role): +N points* and the stats that change. The stat weights and the role come from the app (the **Character** page, where you can change role); without data from the app the line does not appear.
 
 ## The terminal
 
@@ -48,11 +70,11 @@ Data reaches the app **after a reload or logout**: the game decides when to writ
 
 **Without the desktop app** the terminal uses what the addon knows by itself (its scans and their history, your recipes, your bags): *Today* starts with the guide's step (the first time, its three steps to start), the bargains of this house, the recipes worth crafting now, what to sell from your bags and where it pays more (at auction net of the cut, or to a merchant) and what to carry between your house and Blackwater; *Production* lists the recipes that pay; *Sell* lists the bags at today's prices; *Market* draws an item's week, its 24-hour and 7-day change, the market's move and its most traded items from your own scans; the search finds what your bags hold and what your recipes use. An item's page in *Market* also lists its cheapest price levels from your last scan. See [On its own, without the app](#on-its-own-without-the-app).
 
-The footer says how old the app's data is (red after 12 hours) and its source. A round button with the logo on the minimap's edge opens it too (right click: the Next step card; drag it along the edge to move it; the options hide it). The terminal closes when combat starts and opens out of combat (its profession buttons are secure buttons).
+The footer says how old the app's data is (red after 12 hours) and its source. The round button with the logo on the minimap's edge opens it too, with a right click (a click opens the Next step card, its tooltip says today's plan; drag it along the edge to move it; the options hide it). The terminal closes when combat starts and opens out of combat (its profession buttons are secure buttons).
 
 ## Full auction house scan
 
-It starts by itself a few seconds after you open the auction house when the last scan is over half an hour old, once the auction panel's own searches are done (the panel's status line says it is waiting for them, then how far the scan has read; nothing goes to chat). The options page (or `/ac autoscan`) turns it off. By hand: at the auction house, `/ac scan` (or *Scan the auction house* in the terminal's Market tab) asks the server for every listing of the house you stand at, Blackwater included. The server allows one scan about every 15 minutes; a scan another addon makes is read too. The listings are read in slices, so the game does not stall, and summed up per item: lowest unit price, units and auctions on sale, a market value (the mean of the cheapest 15 % of units) and the five cheapest price levels.
+It starts by itself a few seconds after you open the auction house when the last scan is over half an hour old, once the searches running at that moment are done (the Auctions tab's quiet check, or the optional Auction panel's, whose status line says it is waiting, then how far the scan has read; nothing goes to chat). The options page (or `/ac autoscan`) turns it off. By hand: at the auction house, `/ac scan` (or *Scan the auction house* in the terminal's Market tab) asks the server for every listing of the house you stand at, Blackwater included. The server allows one scan about every 15 minutes; a scan another addon makes is read too. The listings are read in slices, so the game does not stall, and summed up per item: lowest unit price, units and auctions on sale, a market value (the mean of the cheapest 15 % of units) and the five cheapest price levels.
 
 Tooltips and the terminal use the scan's prices at once when they are newer than the app's data for that house (the tooltip says *scan 5 min ago*). The last scan of each house is kept for a week, so Blackwater's does not replace your faction's: prices are those of the house you stand at (or belong to). At the next save the app imports the last scan of every house as prices of that house, keeping the sales a day it already knew.
 
@@ -65,9 +87,9 @@ The addon keeps, for each house it scans, a record a day of every item: its mark
 - **Usual price**: the median of the item's daily market values, once there are three days of them. The seller's guard holds a post's price to one and a half times it, as it does with the app's.
 - **Sales a day (estimate)**: the units that went from the cheapest prices between two close scans, net of the ones newly listed there, over the hours those pairs cover (four hours at least). A seller who takes units down and lists them again cheaper moves nothing. Units listed and bought between two scans are not seen, so the figure leans low; the tooltip says *estimate from your scans, N h*.
 - **Deposits lost**: a 24-hour auction that expires keeps its deposit. Every profit the addon works out (recipes, bargains, trades) takes off the deposits expected to be lost before the units sell: the deposit times (1 − p) + (1 − p)² + (1 − p)³, where p is the chance one listing sells (sales a day over units on sale plus sales a day; even when unknown), for at most three listings. The deposit rate is the one the game asked the last time you posted for 24 hours at that kind of house, else 60 % (faction) or 300 % (Blackwater, still to be confirmed in game) of what a merchant pays.
-- **Bargains** (Buy tab, terminal, Next step, Auctionator's *Bargains* list): the app's rule on these figures. An item on sale at least 20 % under the lower of its usual price and today's market value, selling five a day or more, bought up to a quarter of a day's sales within the gold you carry and resold just under that price after the cut.
+- **Bargains** (the chips over the auction house's search, the tooltip, the terminal, the optional Buy tab and Next step, Auctionator's *Bargains* list): the app's rule on these figures. An item on sale at least 20 % under the lower of its usual price and today's market value, selling five a day or more, bought up to a quarter of a day's sales within the gold you carry and resold just under that price after the cut.
 - **To carry between houses**: from your house to Blackwater or back, an item whose price here (scan an hour old at most) leaves a 10 % margin after the other house's cut at its usual price there (three days of it, its last scan a day old at most), a tenth of three days of its sales there and 50 silver of profit at least.
-- **Sell tab**: what your bags hold that pays more at auction than at a merchant, at today's price, never below a floor (what a merchant pays after the cut, and four fifths of the usual price) nor above one and a half times the usual price, no more than a day's sales when known.
+- **To sell** (the tooltip's *Sell at…*, the price written in the game's sell window, the optional Sell tab): what your bags hold that pays more at auction than at a merchant, at today's price, never below a floor (what a merchant pays after the cut, and four fifths of the usual price) nor above one and a half times the usual price, no more than a day's sales when known.
 - **Next step**: prices to read, bargains and what to carry (to buy), mail, the best recipe your bags allow (a day's sales at most), what to sell.
 
 What only the app can add: sales measured for the whole region and hourly from Blizzard's data while you are not playing, alerts on your phone or Discord, the plan across all your characters and the history of months. An addon cannot reach the internet nor run while the game is closed.
@@ -91,7 +113,7 @@ The app works the figures out: the public recipe catalogue says which items teac
 
 ## Seller's guard
 
-The game's sell window fills in the lowest price on sale by itself. One unit listed at half price is then enough to make the next seller post a whole stack at that price, and whoever listed it buys the stack back. The guard stands in the auction window while you sell and reads the price you are about to post:
+The game's sell window fills in the lowest price on sale by itself. One unit listed at half price is then enough to make the next seller post a whole stack at that price, and whoever listed it buys the stack back. The guard works in the game's own sell window: when an item goes in, it **writes its price there** (one copper under the first real price on sale, bait skipped, never above the plan's maximum nor under its floor, whole silver where the client takes no copper) and the length the rule below picks, and keeps **one line under the Post button** while you sell: *Right price · earns 3g 20s* when nothing is wrong, else the first thing that is. It reads the price in the window (yours or the one it wrote):
 
 | It says | When |
 |---|---|
@@ -106,15 +128,15 @@ The game's sell window fills in the lowest price on sale by itself. One unit lis
 
 **The length of an auction.** The deposit an hour on sale is the same at every length (5, 20, 60 % of the merchant's price for 2, 8, 24 h): the length changes how much an expiry costs, the hours your goods are off the market until you come back, and the cost of cancelling. For each length the guard works out, per unit, the margin times the chance the lot sells within the three listings you would make, less the deposits of the listings expected to expire; each listing goes up at one of your sessions (once a day at 21:00 UTC, or as the app measured or you told it), sells in the hours it stays at the front of the queue (on a real week, half of them) at the sales of those hours of the day. The longest wins within 2 % of the margin. It is the app's rule (`capital-core` duration.rs), checked against the same cases (`fixtures/parity.lua`); when the app has sent a length for the item (its `sell` table, worked out on the house's own hourly prices) that one is used. The Sell tab's length button starts from it for each item and says *(advised)*; the Undercut tab says what cancelling costs (the auction's deposit), for how long a repost would stay at the front, and whether it pays.
 
-Under them, always: the net per unit after the cut (5 %, or 15 % at Blackwater) and the deposit. A button puts the advised price (just under the first real level, never under your floor) in the price field; posting stays your click on the game's own button, and the guard never posts, buys or cancels.
+On hover, every reason, the net per unit after the cut (5 %, or 15 % at Blackwater) and the deposit, and what it compared with. When it has a better price to offer (just under the first real level, never under your floor), the line ends with *Click: use 59c* and a click puts it in the price field; posting stays your click on the game's own button, and the guard never posts, buys or cancels.
 
 It compares with the search the sell window just made (the live book), else the price levels of your last scan of this house (up to two hours old), else the app's prices for this house, and says which under the advice. Materials need a 10 % gap to count as far below, gear 25 %; gear with a random suffix is not compared with other suffixes. Prices of another house are never a reference.
 
-It stands beside the game's two sell frames and, when Auctionator is installed, its selling tab. A post from any other window at a bait price or below the merchant's is said on screen right after. The addon's own Sell tab applies the same reading: it prices under the first real level and says which units it skipped. Nothing here needs the desktop app. Drag the box to move it; `/ac guard` turns it off and on, and `/ac selftest` lists the windows it found.
+It stands in the game's two sell frames (commodities and items) and, when Auctionator is installed, beside its selling tab as a small box with a *Use* button (drag it to move it). A post from any other window at a bait price or below the merchant's is said on screen right after. The optional Auction panel's Sell tab applies the same reading: it prices under the first real level and says which units it skipped. Nothing here needs the desktop app. `/ac guard` turns it, and the written price, off and on; `/ac selftest` lists the windows it found.
 
-## Next step: the guide
+## Next step: the guide (optional panel)
 
-**Next step** (*Prossimo passo*) is the one place that says what to do now and does it. Everything else (the terminal, the Auction panel, the Profession panel, the errand panels) is where the work happens or the details live. It is a small card (top right, drag it where you like):
+One of the optional panels: off by default (the login line, the minimap button's tooltip and the game's windows carry the day), it opens with a click on the minimap button or `/ac hud`, and by itself at login with the panels on. **Next step** (*Prossimo passo*) says what to do now and does it. It is a small card (top right, drag it where you like):
 
 - **The step, in plain words, on one line**: *Buy 6 materials at the auction house*. Under it, at most three short lines of what comes after.
 - **One big button that does the step.** Where the step happens, the action itself: *Buy 30*, *Craft 5*, *Post at 54c*, *Cancel auction*, *Collect*, *Take from the bank*. Elsewhere, **Take me there**: a TomTom waypoint (or the game's map pin) to the nearest place you have used of that kind (the auction house whose prices the app sent first; for merchant reagents, a merchant you met who sells them; for a rank, the trainer of your faction). For a craft away from the profession window, **Open Alchemy**: a secure button that opens the profession, as the terminal's Production buttons do (it leaves the card when combat starts and comes back after it).
@@ -128,9 +150,9 @@ The order of the steps: new data from the app; the auction mail, when you stand 
 
 It also says what an errand just did (*Auction mail collected (+12g). 1 letter from players left to you.*), when the app's data is over 12 hours old, and when a sync is over.
 
-Closing it is remembered; the minimap button's right click and the key bring it back (no command needed). It follows bags, money, mail and the game's windows as they change.
+Closing it is remembered; a click on the minimap button brings it back (no command needed). It follows bags, money, mail and the game's windows as they change.
 
-**The key and the button are one action.** Each press does one thing, where you are:
+**The key and the button are one action** while the card is open (with it closed and the panels off, the key works on the game's windows instead: see [In the game's own windows](#in-the-games-own-windows)). Each press does one thing, where you are:
 
 | Where | One press |
 |---|---|
@@ -143,9 +165,9 @@ Closing it is remembered; the minimap button's right click and the key bring it 
 
 The key cannot open a profession (the game allows that only to a secure button): there it shows the card, whose button does. For a macro: `/click AzerothCapitalNextButton`. Blizzard's rules allow an addon to buy, post, cancel or craft only on a key press or click of yours, one action each: the key never runs on its own, and does nothing in combat.
 
-## Auction house panel
+## Auction house panel (optional)
 
-When you open the auction house, the **Auction panel** (*Pannello asta*) appears to the right of the window, with three tabs, and runs itself as far as the game allows:
+One of the optional panels. With the panels on (**Options → Azeroth Capital panels**, or `/ac panels`), when you open the auction house the **Auction panel** (*Pannello asta*) appears to the right of the window, with three tabs, and runs itself as far as the game allows (the same lists the chips, the written prices and the gold corners carry in the game's window when it is off):
 
 - It opens on the **first tab with something to do**, in the order Buy, Sell, Undercut: lines still to buy (the plan's, the path's, bargains), products in your bags to post, your own auctions to check. It never opens on an empty Undercut tab: with nothing to do it says *Nothing to do here*.
 - It **searches the whole tab by itself**: every line of Buy (then the products of the planned crafts, for the margins), each product's lowest price on Sell, every auction of yours on Undercut. The searches wait when the server is busy and go on by themselves; the full scan waits for them.
@@ -177,7 +199,7 @@ Nothing is bought, posted or cancelled by the check: searching is not a restrict
 
 ### With Auctionator
 
-The Auction panel opens beside Auctionator's window as well, for selling and undercuts and, unless you choose otherwise, for buying.
+The shopping chips sit over the game's window whether Auctionator is there or not. With the panels on, the Auction panel opens beside Auctionator's window as well, for selling and undercuts and, unless you choose otherwise, for buying.
 
 - The addon also hands Auctionator the app's lists: in its **Shopping** tab you will find **Azeroth Capital · Shopping** and **Azeroth Capital · Bargains**. Each line is an exact search with the **quantity** you are missing and the app's **maximum price**: Auctionator shows only the listings within that price, and pre-fills the quantity in the purchase window.
 - **Buy with Auctionator's list** (options page, off by default): the plan's lines then leave the panel's Buy tab, and the Next step card says *Buy 6 materials with Auctionator's list*.
@@ -185,9 +207,9 @@ The Auction panel opens beside Auctionator's window as well, for selling and und
 - Purchases made with Auctionator, or with the game's own window, go into the addon's log just like those made from the panel. They leave the list on your next visit and the app counts them at the next import.
 - Only its public API is used (`Auctionator.API.v1`: `ConvertToSearchString`, `CreateShoppingList`). Every call is guarded: if Auctionator changes, the game does not break and `/ac selftest` reports it.
 
-### Profession panel and recipe profit
+### Profession panel and recipe profit (optional)
 
-Next to the profession window the **Profession panel** (*Pannello professione*) appears with three tabs. The options page (or `/ac craft`) shows or hides it.
+The game's own recipe list carries each recipe's profit, the plan's marks and the plan's count (see [In the game's own windows](#in-the-games-own-windows)). With the panels on, next to the profession window the **Profession panel** (*Pannello professione*) appears too, with three tabs; `/ac craft` shows or hides it.
 
 **Plan**: the crafts from the production plan the app exported for that profession, most profitable first, with how many the reagents in your bags allow. Select a row and press **Craft N**: one click starts a batch. Crafted items are deducted from the plan. The Next step key crafts the plan's batch from either tab.
 
@@ -231,7 +253,7 @@ Taking mail, moving bank items and buying from a merchant need no click in the g
 
 **Not checked on this client yet.** These calls have not been verified on WoW Forever. Every call is guarded: an errand that errors or does nothing (the letter is still there, the stack did not move, the gold did not change) stops, says so, and leaves its button; from then on that errand waits for the button until its option is turned off and on again. What happened the first time each errand ran, and since, is in the self-test (`/ac selftest`, and the app's Settings): *mail on open: worked the first time, 4 runs, last run ok*.
 
-**Notices**: at login, at most one chat line. When the app has flagged undercut auctions: an alert in the centre of the screen with a short sound, *3 auctions undercut according to the app: see the Auction panel at the auction house*; otherwise the app's first notice (for example what probably sold while you were away). The rest is in the terminal's Sell tab and the Next step card (`/ac notices` prints them all).
+**Notices**: at login they are part of the day's one chat line. When the app has flagged undercut auctions, the line ends with *3 auctions undercut according to the app: see the auction house's Auctions tab*, and an alert shows in the centre of the screen with a short sound; with nothing else to say, the line is the app's first notice of what probably sold while you were away. The rest is in the terminal's Sell tab (`/ac notices` prints them all).
 
 ## Trainers
 
@@ -267,11 +289,11 @@ The Market tab has the same as two buttons beside the item's name: **At the AH**
 
 ## Options
 
-Every switch of the addon is on one page, with a line that says what it does: **Esc → Options → AddOns → Azeroth Capital**, the terminal's **Options** button, or `/ac options`. Two columns of checkboxes: Next step, the Auction panel, *Buy with Auctionator's list*, the Profession panel, the three errands (*Collect the auction mail*, *Take from the bank*, *Buy reagents from the merchant*), the automatic scan (when the last one is over half an hour old), tooltips, the seller's guard, the alert sound, the minimap button, the world map's points and node recording. One button chooses how sure the path's shopping list is (the average, 95 or 99 times in 100), three set the terminal's size (80% to 130%), one puts the windows back in their places. A checkbox and its `/ac` command, where it has one, are the same switch.
+Every switch of the addon is on one page, with a line that says what it does: **Esc → Options → AddOns → Azeroth Capital**, the terminal's **Options** button, or `/ac options`. Two columns of checkboxes: **Azeroth Capital panels** (off: the card, the Auction and Profession panels open only when asked), *Buy with Auctionator's list* (for the Auction panel), the three errands (*Collect the auction mail*, *Take from the bank*, *Buy reagents from the merchant*), the automatic scan (when the last one is over half an hour old), *What to do in tooltips*, the seller's guard (the written price and its line), the alert sound, the minimap button, the world map's points and node recording. One button chooses how sure the path's shopping list is (the average, 95 or 99 times in 100), three set the terminal's size (80% to 130%), one puts the windows back in their places. A checkbox and its `/ac` command, where it has one, are the same switch.
 
 ## Windows
 
-Every panel of the addon is a window you can move: drag it by its title bar (or any empty part) and it stays there, also after a reload. Each panel that opens with a game window (auction house, profession, mail, merchant, bank) closes with it: when the game says the visit is over, when the game's window is no longer on screen, or when you are no longer at that NPC, whichever comes first. `/ac windows` puts every window back where it opens by default. The *Next step* panel and the terminal stay until you close them (`/ac hud`, `/ac`).
+The addon's panels are off by default (see [In the game's own windows](#in-the-games-own-windows)); opened, each is a window you can move: drag it by its title bar (or any empty part) and it stays there, also after a reload. Each panel that opens with a game window (auction house, profession, mail, merchant, bank) closes with it: when the game says the visit is over, when the game's window is no longer on screen, or when you are no longer at that NPC, whichever comes first. `/ac windows` puts every window back where it opens by default. The *Next step* panel and the terminal stay until you close them (`/ac hud`, `/ac`).
 
 ## Commands
 
@@ -279,6 +301,7 @@ Every panel of the addon is a window you can move: drag it by its title bar (or 
 |---|---|
 | `/ac` | the terminal on/off |
 | `/ac help` | help |
+| `/ac panels` | the addon's panels open by themselves on/off (off by default: everything is in the game's own windows) |
 | `/ac options` | the options page |
 | `/ac windows` | puts every window you moved back in its place |
 | `/ac level average` · `95` · `99` | how sure the path's shopping list is to be enough for each stretch: the average number of crafts, or what is enough 95 (the default) or 99 times in 100 |
@@ -296,16 +319,16 @@ Every panel of the addon is a window you can move: drag it by its title bar (or 
 | `/ac route next` / `clear` / `list` | next point, remove, list of routes |
 | `/ac go <name\|zone\|bank\|mail\|auction\|merchant\|trainer>` | the way to a place: a TomTom waypoint with its arrow, or the map's pin (`/ac vai` too) |
 | `/ac ruleset auto\|normal\|pvp\|rp\|rp-pvp` | forces the ruleset if it is not detected |
-| `/ac tooltip` | prices in tooltips on/off |
-| `/ac ah` | the Auction panel on/off (default: on, Auctionator or not) |
+| `/ac tooltip` | the tooltip's block (what to do, price, sales a day) on/off |
+| `/ac ah` | the Auction panel on/off (turning it on turns the panels on) |
 | `/ac notices` | notices from the app's last export (undercut auctions…) |
 | `/ac sound` | alert sound on/off |
-| `/ac craft` | the Profession panel on/off |
-| `/ac hud` | the Next step card on/off |
+| `/ac craft` | the Profession panel on/off (turning it on turns the panels on) |
+| `/ac hud` | the Next step card on/off (also: a click on the minimap button) |
 | `/ac lang it\|en\|auto` | addon language (automatic: the app's) |
 | `/ac pins` | points and routes on the game's world map on/off |
 | `/ac nodes` | automatic recording of gathering nodes on/off (on by default: herbs, ore and fishing spots are marked on their own as you gather) |
-| `/ac selftest` | checks the game functions the addon uses, and what the errands did on this client; after the next sync the result and the recorded errors appear in the app's Settings |
+| `/ac selftest` | checks the game functions the addon uses, which hooks into the game's windows attached (or why not), and what the errands did on this client; after the next sync the result and the recorded errors appear in the app's Settings |
 
 Alias: `/azerothcapital`.
 
@@ -317,7 +340,8 @@ File: `_forever_/WTF/Account/<ACCOUNT>/SavedVariables/AzerothCapital.lua` (one p
 AzerothCapitalDB = {
   schema = 2, addon = "0.2.0",
   client = { interface = 16001, build = "1.60.1", locale = "itIT", region = "eu" },
-  settings = { ruleset = "auto", tooltip = true, auctionPanel = nil|false, alertSound = true, craftPanel = true,
+  settings = { ruleset = "auto", tooltip = true, native = 1 (the in-game default applied), panels = nil|true (the panels open by themselves),
+               auctionPanel = nil|true|false, alertSound = true, craftPanel = true,
                hud = nil|true|false, auctionatorBuy = nil|true, autoMail = nil|false, autoBank = nil|false, autoMerchant = nil|true },
   sync = { at = <unix: the first click>, loads = n, terminal = tab to open again },  -- while a sync is pending
   auto = { mail|bank|merchant = { first = { at, ok, x = why }, last = { … }, n = runs, off = true when it waits for its button } },
@@ -412,11 +436,11 @@ API for other addons: `AzerothCapitalAPI.GetPrice(itemID)` → `minBuyout, marke
 ## Tests
 
 ```bash
-cd addon/tests && lua5.1 test_addon.lua && lua5.1 test_auction.lua && lua5.1 test_guard.lua && lua5.1 test_crafting.lua && lua5.1 test_recipes.lua && lua5.1 test_leveling.lua && lua5.1 test_planner.lua && lua5.1 test_security.lua && lua5.1 test_maps.lua && lua5.1 test_windows.lua
+cd addon/tests && lua5.1 test_addon.lua && lua5.1 test_auction.lua && lua5.1 test_guard.lua && lua5.1 test_crafting.lua && lua5.1 test_recipes.lua && lua5.1 test_leveling.lua && lua5.1 test_planner.lua && lua5.1 test_security.lua && lua5.1 test_maps.lua && lua5.1 test_windows.lua && lua5.1 test_native.lua
 ```
 
-The suite simulates the client APIs (bags, bank, professions, mail, auctions, map, tooltips, TomTom, and auction house search, purchase, posting and cancelling) and checks about 1,300 behaviours. The simulator fails any restricted call made outside a click, as well as a second call within the same click. It also writes `out/AzerothCapital.lua` in the game's format; that file must match `fixtures/addon_harness_output.lua`, which the Rust engine reads in its tests. `test_appdata.lua` loads an `AppData.lua` generated by the engine into an empty Lua environment.
+The suite simulates the client APIs (bags, bank, professions, mail, auctions, map, tooltips, TomTom, and auction house search, purchase, posting and cancelling) and checks about 1,400 behaviours. `test_native.lua` models the game's own windows the hooks use (the auction house's search bar, buy page, sell windows and Auctions tab, the bags' slot buttons, the profession window's recipe list, count box and recipe pane), from the client's UI source, and checks each hook: it attaches when the frame is there and stays off, without errors, when it is not; the tooltip's first line in each case; the count written in the profession box; the price written in the sell window; the chips built from the shopping list and gone once bought; the gold corners; the login line; and the migration of the old default. The simulator fails any restricted call made outside a click, as well as a second call within the same click. It also writes `out/AzerothCapital.lua` in the game's format; that file must match `fixtures/addon_harness_output.lua`, which the Rust engine reads in its tests. `test_appdata.lua` loads an `AppData.lua` generated by the engine into an empty Lua environment.
 
 ## Blizzard policy
 
-The addon is free, with its source code visible, and has no ads or donation requests in game. It is no bot: every purchase, post, cancel and craft is your click or key press, one per action, opening a profession is a secure button you click, and no loop or timer runs restricted actions. What the game does not restrict it does by itself: searches and scans, collecting the auction house's mail, moving bank items to the bags, showing its own panels, and (only when you turn it on) buying the plan's reagents from a merchant. It has no fast-buy or sniper feature, shares no data with other players, and needs no account.
+The addon is free, with its source code visible, and has no ads or donation requests in game. It is no bot: every purchase, post, cancel and craft is your click on the game's own button (with the optional panels, a click or key press of yours on theirs, one per action), opening a profession is a secure button you click, and no loop or timer runs restricted actions. What the game does not restrict it does by itself: searches and scans, writing a quantity or a price in the game's own boxes, collecting the auction house's mail, moving bank items to the bags, and (only when you turn it on) buying the plan's reagents from a merchant. It has no fast-buy or sniper feature, shares no data with other players, and needs no account.

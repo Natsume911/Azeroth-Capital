@@ -237,8 +237,14 @@ check(min == 95 and market == 100 and sold == 250, "public API prices")
 check(select(3, AzerothCapitalAPI.GetPrice(118)) == nil, "unknown volume is nil")
 local tip = mock.newTooltip()
 mock.tooltipHooks[1](tip, { id = 2447 })
-check(tip.shown and #tip.lines >= 5, "tooltip lines added")
-check(tip.lines[#tip.lines]:find("Umbral") ~= nil, "attribution in tooltip")
+check(tip.shown and #tip.lines == 3, "tooltip block: a first line and at most two more: " .. table.concat(tip.lines, " / "))
+check(tip.lines[1]:find("Azeroth Capital", 1, true) and tip.lines[1]:find("Maiusc +", 1, true) and tip.lines[2] == "Prezzo | 95c  |cff888888valore 100c|r" and tip.lines[3] == "Venduti al giorno | 250.0",
+	"nothing to do with it: the name, then the price and the sales a day (Shift shows more)")
+IsShiftKeyDown = function() return true end
+tip = mock.newTooltip()
+mock.tooltipHooks[1](tip, { id = 2447 })
+check(tip.lines[#tip.lines]:find("Umbral") ~= nil and not tip.lines[1]:find("Maiusc", 1, true), "with Shift: the references, the attribution last")
+IsShiftKeyDown = function() return false end
 ns.db.settings.tooltip = false
 local quiet = mock.newTooltip()
 mock.tooltipHooks[1](quiet, { id = 2447 })
@@ -253,17 +259,27 @@ check(ns.NextEvent() == nil, "nothing beyond four days")
 AzerothCapitalAppData.events = { { at = mock.now + 2 * 86400 + 11 * 3600 + 60, title = "Raids open", items = { [2447] = 1 } } }
 local ev = mock.newTooltip()
 mock.tooltipHooks[1](ev, { id = 2447 })
-check(table.concat(ev.lines, "\n"):find("Evento | domanda in salita · tra 2 g 11 h", 1, true) ~= nil, "the event in the tooltip: " .. table.concat(ev.lines, " / "))
+check(table.concat(ev.lines, "\n"):find("Evento", 1, true) == nil and #ev.lines == 3, "the event waits for Shift")
+IsShiftKeyDown = function() return true end
+ev = mock.newTooltip()
+mock.tooltipHooks[1](ev, { id = 2447 })
+check(table.concat(ev.lines, "\n"):find("Evento | domanda in salita · tra 2 g 11 h", 1, true) ~= nil, "the event in the tooltip with Shift: " .. table.concat(ev.lines, " / "))
+IsShiftKeyDown = function() return false end
 AzerothCapitalAppData.events = nil
 -- The plan in the tooltip: what is still to buy, the price to sell at.
 AzerothCapitalAppData.shopping[#AzerothCapitalAppData.shopping + 1] = { i = 2447, n = 12, cost = 1200, max = 110, vendor = false, name = "Peacebloom" }
 AzerothCapitalAppData.posts = { { i = 4368, n = 1, min = 3500, normal = 4400, max = 6000, name = "Flying Tiger Goggles" } }
 local planned = mock.newTooltip()
 mock.tooltipHooks[1](planned, { id = 2447 })
-check(table.concat(planned.lines, "\n"):find("Da comprare | 12", 1, true) ~= nil, "still to buy, in the tooltip: " .. table.concat(planned.lines, " / "))
+check(planned.lines[1]:find("Compra fino a 12 a ≤ 1s 10c", 1, true) == 1, "still to buy, the tooltip's first line: " .. table.concat(planned.lines, " / "))
 local selling = mock.newTooltip()
 mock.tooltipHooks[1](selling, { id = 4368 })
-check(table.concat(selling.lines, "\n"):find("Vendi a | 4400c", 1, true) ~= nil, "the price to sell at, in the tooltip: " .. table.concat(selling.lines, " / "))
+check(selling.lines[1]:find("Vendi a 44s", 1, true) == 1, "the price to sell at, the tooltip's first line: " .. table.concat(selling.lines, " / "))
+IsShiftKeyDown = function() return true end
+selling = mock.newTooltip()
+mock.tooltipHooks[1](selling, { id = 4368 })
+check(table.concat(selling.lines, "\n"):find("Vendi a | 4400c", 1, true) ~= nil, "with Shift the plan's band too: " .. table.concat(selling.lines, " / "))
+IsShiftKeyDown = function() return false end
 AzerothCapitalAppData.posts = nil
 table.remove(AzerothCapitalAppData.shopping)
 -- A trade between houses in the tooltip: where to buy, up to which price,
@@ -271,8 +287,13 @@ table.remove(AzerothCapitalAppData.shopping)
 AzerothCapitalAppData.carry = { { i = 4368, n = 2, max = 3000, sell = 4400, at = "neutral", to = "alliance", p = 2000, d = 1.5, name = "Flying Tiger Goggles" } }
 local carried = mock.newTooltip()
 mock.tooltipHooks[1](carried, { id = 4368 })
+check(carried.lines[1]:find("Compra fino a 2 a ≤ 30s, rivendi a 44s", 1, true) == 1, "a trade between houses, the tooltip's first line: " .. table.concat(carried.lines, " / "))
+IsShiftKeyDown = function() return true end
+carried = mock.newTooltip()
+mock.tooltipHooks[1](carried, { id = 4368 })
 check(table.concat(carried.lines, "\n"):find("Blackwater (neutrale) → Alleanza | compra fino a 3000c", 1, true) ~= nil and table.concat(carried.lines, "\n"):find("rivendi a 4400c", 1, true) ~= nil,
-	"a trade between houses, in the tooltip: " .. table.concat(carried.lines, " / "))
+	"with Shift, where to buy and sell: " .. table.concat(carried.lines, " / "))
+IsShiftKeyDown = function() return false end
 AzerothCapitalAppData.carry = nil
 
 mock.printed = {}
@@ -341,8 +362,12 @@ do
 	check(gain and math.abs(gain + 5.65) < 1e-6 and changes[1].k == "AGILITY" and changes[1].d == -4, "points against the worn piece: " .. tostring(gain))
 	local tt = mock.newTooltip(cap)
 	mock.tooltipHooks[1](tt, { id = 15211 })
+	check(tt.lines[1]:find("Per te: -6 punti", 1, true) == 1 and not table.concat(tt.lines, "\n"):find("Agilità -4", 1, true), "the gear's points, the first line; the breakdown waits for Shift: " .. table.concat(tt.lines, " / "))
+	IsShiftKeyDown = function() return true end
+	tt = mock.newTooltip(cap)
+	mock.tooltipHooks[1](tt, { id = 15211 })
 	local joined = table.concat(tt.lines, "\n")
-	check(joined:find("Per te (fisico, Agilità)", 1, true) and joined:find("punti", 1, true) and joined:find("Agilità -4", 1, true), "the tooltip says the points and why: " .. joined)
+	check(joined:find("Per te (fisico, Agilità)", 1, true) and joined:find("punti", 1, true) and joined:find("Agilità -4", 1, true), "with Shift the tooltip says the points and why: " .. joined)
 	check(ns.Fit(mock.link(4368)) == nil, "the worn piece is not compared with itself")
 	-- An effect the stats do not tell (a proc, a use) is said to be left out.
 	check(select(4, ns.Fit(cap)) == false and not joined:find("Effetti speciali", 1, true), "no note when neither piece has an effect")
@@ -351,6 +376,7 @@ do
 	local noted = mock.newTooltip(cap)
 	mock.tooltipHooks[1](noted, { id = 15211 })
 	check(table.concat(noted.lines, "\n"):find("Effetti speciali (proc, usi) non contati nei punti", 1, true) ~= nil, "and the tooltip says so")
+	IsShiftKeyDown = function() return false end
 	C_Item.GetItemSpell = nil
 	mock.cachedItems[15212] = true
 	check(ns.Fit(mock.link(15212)) == nil, "a plate helm gives a priest no points, however good its stats")

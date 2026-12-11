@@ -1,6 +1,6 @@
 # Getting started
 
-A complete run on your Mac, from installation to the auction panel in game. It takes about 20 minutes. On Windows, see [Windows](#windows) at the end.
+A complete run on your Mac, from installation to the auction house in game. It takes about 20 minutes. On Windows, see [Windows](#windows) at the end.
 
 ## 1. Download the app
 
@@ -44,7 +44,7 @@ The **To start** panel on Today follows these steps and has a button for each on
 
 ## 5. Automatic sync
 
-No buttons needed. Every time the game saves (`/reload`, logout or quitting), the app imports the data within about ten seconds and prepares the new lists for the addon. The same happens after every market refresh. In game, the **Load** button on the Next step card (or a `/reload`) loads them. When you update the app, the addon updates itself too.
+No buttons needed. Every time the game saves (`/reload`, logout or quitting), the app imports the data within about ten seconds and prepares the new lists for the addon. The same happens after every market refresh. In game, a `/reload` loads them (or *Sync* in the terminal, then **Load**). When you update the app, the addon updates itself too.
 
 You will find it under **Settings → World of Warcraft**, with the time of the last imported save. *Import now* and *Export now* are still available.
 
@@ -56,17 +56,18 @@ You will find it under **Settings → World of Warcraft**, with the time of the 
 
 ## 6. From the app to the game
 
-1. After the sync, press **Load** on the Next step card in game (or type `/reload`).
-2. Type `/ac`: the **terminal** opens, with *Today*, *Market* (search any item), *Production* and *Sell*: what the app worked out, in the game.
-3. The **Next step** card (top right) says what to do now (buy, craft, sell) and its big button does it; when you are elsewhere it says **Take me there**. Press **Choose a key** on the card, then the key you want: each press then does the next action where you are. The mailbox's auction mail is collected and the bank's reagents taken out by themselves.
-4. Hover over an item: the tooltip shows the prices.
-5. Open the auction house.
-   - **With Auctionator**: in its *Shopping* tab you will find the lists **Azeroth Capital · Shopping** and **Azeroth Capital · Bargains**, with quantity and maximum price already set. Buy from there as usual: the addon records the purchases. Our Auction panel opens beside it for selling and undercut auctions; an option in the addon's settings leaves the plan's buying to Auctionator.
-   - **Without Auctionator**: the **Azeroth Capital panel** appears on the right, with the **Buy**, **Sell** and **Undercut** tabs.
-   - **First try: a single small purchase.** *Search*, check the maximum price, buy one unit, then confirm.
-   - **Sell**: press *Search* and check the suggested price before posting.
-   - **Undercut**: *Check all* searches your auctions. Cancelling takes one click per auction (*Cancel auction*).
-6. Open a profession: if the plan includes crafts, the **craft queue** (**Azeroth Capital — to craft**) appears next to it.
+The addon works inside the game's own windows: no window of its own opens by itself, and you press the game's own buttons.
+
+1. After the sync, type `/reload`. At login one chat line says the day's plan: *Azeroth Capital: today buy 6 materials, craft 5 Elixir, sell 4 products: about 38g.* Hover the round button on the minimap for the same steps and where each is done.
+2. Hover over an item: the tooltip's first line says what to do with it (*Buy up to 20 at ≤ 12s*, *Craft 5 · +60s*, *Sell at 54c*), then its price and sales a day. Hold **Shift** for the rest.
+3. Open the auction house.
+   - **Buy**: over the game's window, a strip lists what to buy as chips (*Earthroot ×20 ≤ 15s*). Click one: the game searches it and its buy page already holds the quantity left, with your price ceiling under the game's price. **First try: a single small purchase**: lower the quantity to 1 and press the game's **Buy**, then confirm. A bought line leaves the strip.
+   - **With Auctionator**: in its *Shopping* tab you will also find the lists **Azeroth Capital · Shopping** and **Azeroth Capital · Bargains**, with quantity and maximum price already set. Buy from wherever you like: the addon records every purchase.
+   - **Sell**: what to sell today has a gold corner in your bags. Right-click it: the game's sell window opens with the right price and length already written, and one line under **Post** says why (*Right price · earns 3g 20s*, or a warning: bait, under your cost). Check it, then press **Post**.
+   - **Undercut**: on the game's **Auctions** tab your undercut auctions have a red label; cancel with the game's button.
+4. Open a profession: the game's recipe list shows each recipe's profit, a gold mark on the plan's recipes and *to level* on the path's next one. Pick a planned recipe: its count is already in the game's box; press **Create**.
+5. The mailbox's auction mail is collected and the bank's reagents taken out by themselves.
+6. Optional: `/ac` opens the **terminal** (*Today*, *Market*, *Production*, *Sell*); a click on the minimap button opens the **Next step** card, whose *Choose a key* binds a key that does the next step on the game's windows. To have the card and the Auction and Profession panels open by themselves as before, turn on **Azeroth Capital panels** in the options (Esc → Options → AddOns → Azeroth Capital) or type `/ac panels`.
 
 ## 7. Optional: Battle.net account
 

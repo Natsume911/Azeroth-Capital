@@ -1,0 +1,721 @@
+-- Azeroth Capital — the auction house, inside the game's own window
+-- (Blizzard_AuctionHouseUI, read from the client's own UI source):
+--
+--   Buy    a slim strip over the window with the shopping list's lines as
+--          chips ("Earthroot ×20 ≤ 15s"). A click runs the game's own
+--          search; on the game's commodity buy page the quantity box gets
+--          what is left to buy and the price ceiling shows under the
+--          game's price. The game's Buy button buys; a bought line leaves
+--          the strip (the ledger counts purchases from any window).
+--   Sell   an item put in the game's sell window gets the seller's guard's
+--          price and the length the duration advice picks, with one line
+--          under the Post button saying why (Guard.lua). The game's Post
+--          button posts.
+--   Bags   while the house is open, the bag slots holding what the plan or
+--          the stock for the reset says to sell today get a gold corner;
+--          the game's right-click puts them in the sell window.
+--   Undercut  on the game's Auctions tab, your undercut auctions get a red
+--          label; cancelling is the game's button.
+--
+-- Searching is a normal query; nothing here buys, posts or cancels.
+
+local _, ns = ...
+local N = ns.Native
+local A = { chips = {} }
+ns.NativeAuction = A
+
+local function T(it, en) return ns.T(it, en) end
+local WHITE8 = "Interface\\Buttons\\WHITE8X8"
+local RED, GREEN = { 1, 0.36, 0.33 }, { 0.4, 0.86, 0.5 }
+
+-- What the addon adds to a game frame is kept beside it, never in it:
+-- weak tables keyed by the frame (the price written, the corner, a label).
+local function weak() return setmetatable({}, { __mode = "k" }) end
+local written, setAt, corners, labels, ceilings = weak(), weak(), weak(), weak(), weak()
+
+local WAIT = { "si aggancia quando apri la casa d'aste", "attaches when the auction house opens" }
+N.Define("auction:chips", { "Asta: lista della spesa sopra la ricerca", "Auction: the shopping list over the search" }, WAIT)
+N.Define("auction:buy", { "Asta: quantità e tetto quando compri", "Auction: quantity and ceiling when buying" }, WAIT)
+N.Define("auction:sell", { "Asta: prezzo scritto quando vendi", "Auction: the price written when selling" }, WAIT)
+N.Define("auction:bags", { "Asta: angolo d'oro su cosa vendere", "Auction: gold corner on what to sell" }, { "si aggancia al login", "attaches at login" })
+N.Define("auction:undercut", { "Asta: superate nella scheda Aste", "Auction: undercut in the Auctions tab" }, WAIT)
+
+local function soon(key, f, delay)
+	if ns.Debounce then ns.Debounce(key, delay or 0.1, f) else ns.Safe(f) end
+end
+
+local function later(f, delay)
+	if C_Timer and C_Timer.After then C_Timer.After(delay or 0, function() ns.Safe(f) end) else ns.Safe(f) end
+end
+
+local function notLoaded()
+	if type(AuctionHouseFrame) ~= "table" then
+		return T("la casa d'aste non è ancora caricata (il gioco la carica alla prima apertura)", "the auction house is not loaded yet (the game loads it when first opened)")
+	end
+	return nil
+end
+
+-- ------------------------------------------------------------------ chips
+
+-- The lines still to buy at this house: the plan's (Auctionator's list or
+-- not), the path's, the bargains, the trades to carry. { i, name, need,
+-- max, kind }
+function A.Lines()
+	local Q = ns.Queue
+	local out = {}
+	if not (Q and Q.BuyList) then return out end
+	for _, e in ipairs((Q.BuyList(true))) do
+		if (tonumber(e.need) or 0) > 0 and (tonumber(e.max) or 0) > 0 then out[#out + 1] = e end
+	end
+	return out
+end
+
+-- What was added to a frame (for the self-test and the tests).
+function A.Added(frame)
+	return { written = written[frame], corner = corners[frame], label = labels[frame], ceiling = ceilings[frame] }
+end
+
+function A.Line(itemID)
+	if not itemID then return nil end
+	for _, e in ipairs(A.Lines()) do
+		if e.i == itemID then return e end
+	end
+	return nil
+end
+
+function A.ChipText(e)
+	return string.format("%s ×%d ≤ %s", tostring(e.name or ("#" .. tostring(e.i))), e.need, ns.Coins(e.max))
+end
+
+local function chipTooltip(self)
+	local e = self.entry
+	if not (GameTooltip and (e or self.rest)) then return end
+	GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+	if self.rest then
+		GameTooltip:AddLine(T("Altre righe da comprare", "More lines to buy"), 0.85, 0.72, 0.4)
+		for _, r in ipairs(self.rest) do GameTooltip:AddLine(A.ChipText(r), 1, 1, 1) end
+		GameTooltip:AddLine(T("Il tasto del Prossimo passo le cerca una dopo l'altra.", "The Next step key searches them one after another."), 0.6, 0.6, 0.6, true)
+	else
+		GameTooltip:AddLine(tostring(e.name), 0.85, 0.72, 0.4)
+		GameTooltip:AddLine(string.format(T("Ne mancano %d, a non più di %s l'uno.", "%d still to buy, at no more than %s each."), e.need, ns.Coins(e.max)), 1, 1, 1, true)
+		local why = e.kind == "deal" and T("Un'occasione: rivendila.", "A bargain: sell it again.")
+			or (e.kind == "carry" and T("Da rivendere all'altra casa d'aste.", "To sell at the other auction house."))
+			or (e.level and T("Per salire di professione.", "To level the profession."))
+			or T("Per il piano di oggi.", "For today's plan.")
+		GameTooltip:AddLine(why, 0.75, 0.75, 0.75, true)
+		GameTooltip:AddLine(T("Clic: la cerca. Sulla pagina del gioco la quantità è già scritta; compri col pulsante Compra.", "Click: searches it. On the game's page the quantity is already written; you buy with its Buy button."), 0.6, 0.6, 0.6, true)
+	end
+	GameTooltip:Show()
+end
+
+local function newChip(bar)
+	local b = CreateFrame("Button", nil, bar, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	b:SetHeight(20)
+	if b.SetBackdrop then
+		b:SetBackdrop({ bgFile = WHITE8, edgeFile = WHITE8, edgeSize = 1 })
+		b:SetBackdropColor(0.06, 0.05, 0.04, 0.92)
+		b:SetBackdropBorderColor(0.85, 0.72, 0.4, 0.6)
+	end
+	b.text = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	b.text:SetPoint("CENTER", b, "CENTER", 0, 0)
+	b:SetScript("OnClick", function(self) if self.entry then ns.Safe(A.Search, self.entry) end end)
+	b:SetScript("OnEnter", function(self) ns.Safe(chipTooltip, self) end)
+	b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	return b
+end
+
+-- The strip: a child of the game's search bar (so it shows on the buy
+-- pages only), along the top edge of the auction window.
+function A.BuildStrip()
+	if A.bar then return A.bar end
+	local ah = AuctionHouseFrame
+	local bar = CreateFrame("Frame", "AzerothCapitalShoppingChips", ah.SearchBar)
+	bar:SetHeight(22)
+	bar:SetPoint("BOTTOMLEFT", ah, "TOPLEFT", 58, 4)
+	bar:SetPoint("BOTTOMRIGHT", ah, "TOPRIGHT", -6, 4)
+	bar.label = bar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	bar.label:SetPoint("LEFT", bar, "LEFT", 0, 0)
+	bar.label:SetText(T("Da comprare:", "To buy:"))
+	bar.chips, bar.more = {}, false
+	A.bar = bar
+	return bar
+end
+
+local function width(fs, text)
+	local w = fs and fs.GetStringWidth and tonumber((fs:GetStringWidth()))
+	if w and w > 0 then return w end
+	return #tostring(text or "") * 6
+end
+
+-- Puts the lines on the strip, as many as fit, the rest behind "+N".
+function A.RefreshChips()
+	local bar = A.bar
+	if not bar then return 0 end
+	local lines = A.Lines()
+	A.shown = lines
+	local room = tonumber(bar.GetWidth and bar:GetWidth()) or 0
+	if room <= 0 then room = 700 end
+	local x = width(bar.label, bar.label:GetText()) + 8
+	local used = 0
+	for i, e in ipairs(lines) do
+		local b = bar.chips[i] or newChip(bar)
+		bar.chips[i] = b
+		local text = A.ChipText(e)
+		b.text:SetText(text)
+		local w = width(b.text, text) + 14
+		local last = i == #lines
+		if x + w > room - (last and 0 or 44) then break end
+		b.entry, b.rest = e, false
+		b:SetWidth(w)
+		b:ClearAllPoints()
+		b:SetPoint("LEFT", bar, "LEFT", x, 0)
+		b:Show()
+		x, used = x + w + 4, i
+	end
+	-- The lines that do not fit: one chip that lists them.
+	local rest = {}
+	for i = used + 1, #lines do rest[#rest + 1] = lines[i] end
+	local more = bar.more
+	if #rest > 0 then
+		more = more or newChip(bar)
+		bar.more = more
+		more.entry, more.rest = false, rest
+		more.text:SetText("+" .. #rest)
+		more:SetWidth(30)
+		more:ClearAllPoints()
+		more:SetPoint("LEFT", bar, "LEFT", x, 0)
+		more:Show()
+	elseif more then
+		more:Hide()
+	end
+	for i = used + 1, #bar.chips do
+		bar.chips[i].entry = false
+		bar.chips[i]:Hide()
+	end
+	if #lines == 0 then bar:Hide() else bar:Show() end
+	A.used = used
+	return #lines
+end
+
+-- A chip's click (and the key): the game's own search for the line; its
+-- buy page gets the quantity written.
+function A.Search(e)
+	if not e then return nil end
+	A.lastChip = e.i
+	local how = ns.Items and ns.Items.ToAuction(e.i, e.name)
+	if how == "page" then A.WriteBuyQuantity(e.i) end
+	return how
+end
+
+-- ----------------------------------------------------- the game's buy page
+
+local function buyPage()
+	local ah = AuctionHouseFrame
+	local f = type(ah) == "table" and ah.CommoditiesBuyFrame
+	local d = type(f) == "table" and f.BuyDisplay
+	if type(d) ~= "table" then return nil end
+	return f, d
+end
+
+local function shownItem(f)
+	if not (f and f.IsShown and f:IsShown() and type(f.GetItemID) == "function") then return nil end
+	local ok, id = pcall(f.GetItemID, f)
+	return ok and id or nil
+end
+
+-- Units others sell within the ceiling, from the search the client holds
+-- (nil before it came).
+local function within(itemID, max)
+	local Q = ns.Queue
+	if not (Q and Q.CommodityRows and C_AuctionHouse and C_AuctionHouse.GetNumCommoditySearchResults) then return nil end
+	if (C_AuctionHouse.GetNumCommoditySearchResults(itemID) or 0) == 0 then return nil end
+	local n = 0
+	for _, r in ipairs(Q.CommodityRows(itemID)) do
+		if not r.own and r.unit <= max then n = n + r.qty end
+	end
+	return n
+end
+
+-- The ceiling under the game's unit price: green while the price is within
+-- it, red over it.
+function A.UpdateCeiling(unitPrice)
+	local f, d = buyPage()
+	if not d then return end
+	local e = A.Line(shownItem(f))
+	local text = ceilings[d]
+	if not text then
+		if not e then return end
+		text = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		-- The buy page lays its rows out by itself: this line stays out of it.
+		text.ignoreInLayout = true
+		text:SetPoint("TOPLEFT", type(d.UnitPrice) == "table" and d.UnitPrice or d, "BOTTOMLEFT", 0, -1)
+		ceilings[d] = text
+	end
+	if not e then text:Hide() return end
+	local price = tonumber(unitPrice)
+	if not price and type(d.UnitPrice) == "table" and type(d.UnitPrice.GetAmount) == "function" then price = tonumber((d.UnitPrice:GetAmount())) end
+	if price and price > e.max then
+		text:SetText(string.format(T("Sopra il tuo tetto di %s: comprane meno o aspetta.", "Over your ceiling of %s: buy fewer or wait."), ns.Coins(e.max)))
+		text:SetTextColor(RED[1], RED[2], RED[3])
+	else
+		text:SetText(string.format(T("Tetto %s · ne mancano %d", "Ceiling %s · %d to go"), ns.Coins(e.max), e.need))
+		text:SetTextColor(GREEN[1], GREEN[2], GREEN[3])
+	end
+	text:Show()
+end
+
+-- Writes what is left to buy (no more than is on sale within the ceiling,
+-- once the search is in) in the game's quantity box, the way the box's own
+-- typing does. A number the player typed stays. True when the box holds
+-- the line's quantity.
+function A.WriteBuyQuantity(itemID)
+	local f, d = buyPage()
+	local shown = shownItem(f)
+	if not shown or (itemID and shown ~= itemID) then return false end
+	A.UpdateCeiling()
+	local e = A.Line(shown)
+	local input = d.QuantityInput
+	if not (e and type(input) == "table" and type(input.GetQuantity) == "function") then return false end
+	local qty = e.need
+	local n = within(shown, e.max)
+	if n and n > 0 then qty = math.min(qty, n) end
+	local current = tonumber((input:GetQuantity())) or 0
+	if current == qty then return true end
+	-- The game's 1, or what it capped of ours, is replaced; the player's own number is not.
+	if current > 1 and not (A.writtenItem == shown and current <= (A.written or 0)) then return false end
+	local ah = AuctionHouseFrame
+	local event = AuctionHouseFrameMixin and AuctionHouseFrameMixin.Event and AuctionHouseFrameMixin.Event.CommoditiesQuantitySelectionChanged
+	if event and type(ah.TriggerEvent) == "function" then
+		ah:TriggerEvent(event, qty)
+	elseif type(input.SetQuantity) == "function" then
+		input:SetQuantity(qty)
+	else
+		return false
+	end
+	A.written, A.writtenItem = qty, shown
+	A.UpdateCeiling()
+	return true
+end
+
+-- ------------------------------------------------------- the sell window
+
+local function sellFrames()
+	local ah = AuctionHouseFrame
+	if type(ah) ~= "table" then return {} end
+	local out = {}
+	for _, f in ipairs({ ah.CommoditiesSellFrame, ah.ItemSellFrame }) do
+		if type(f) == "table" and type(f.PriceInput) == "table" and type(f.GetItem) == "function" then out[#out + 1] = f end
+	end
+	return out
+end
+
+local function call(f, method, ...)
+	if type(f) ~= "table" or type(f[method]) ~= "function" then return nil end
+	local ok, v = pcall(f[method], f, ...)
+	if ok then return v end
+	return nil
+end
+
+-- Writes a price (and, when `withDuration`, the length) in a game sell
+-- window, as the player would type it.
+function A.WritePrice(frame, s, itemID, withDuration)
+	frame.PriceInput:SetAmount(s.price)
+	if withDuration and s.duration and type(frame.Duration) == "table" and type(frame.Duration.SetDuration) == "function" then
+		pcall(frame.Duration.SetDuration, frame.Duration, s.duration)
+		local menu = frame.Duration.Dropdown
+		if type(menu) == "table" and type(menu.GenerateMenu) == "function" then pcall(menu.GenerateMenu, menu) end
+	end
+	call(frame, "UpdatePostState")
+	written[frame] = { item = itemID, price = s.price }
+	local G = ns.Guard
+	local adapter = G and G.AdapterFor and G.AdapterFor(frame)
+	if adapter then
+		adapter.written = { item = itemID, price = s.price, under = s.under }
+		adapter.key = nil
+		ns.Safe(G.Update, adapter)
+	end
+end
+
+-- An item went in the game's sell window (by the bags' right-click, a drag
+-- or the key): the guard's price and length are written.
+function A.OnSellItem(frame, location)
+	local G = ns.Guard
+	written[frame], setAt[frame] = nil, ns.Now()
+	local adapter = G and G.AdapterFor and G.AdapterFor(frame)
+	if adapter then adapter.written = nil end
+	if not (G and G.Enabled() and location) then return end
+	if type(location) == "table" and type(location.IsValid) == "function" and not location:IsValid() then return end
+	-- The window may have refused the item (a sale of several under way).
+	if call(frame, "GetItem") ~= location then return end
+	local itemID = C_Item and C_Item.GetItemID and C_Item.GetItemID(location)
+	if not itemID then return end
+	local link = C_Item.GetItemLink and C_Item.GetItemLink(location)
+	local s = G.SellPrice(itemID, tonumber(call(frame, "GetQuantity")) or 1, link)
+	if s then A.WritePrice(frame, s, itemID, true) end
+end
+
+-- The window's own search came back: the price follows it, unless the
+-- player typed another one.
+function A.OnSellResults(itemID)
+	local G = ns.Guard
+	if not (G and G.Enabled()) then return end
+	for _, frame in ipairs(sellFrames()) do
+		local location = frame:IsShown() and call(frame, "GetItem")
+		local id = location and C_Item.GetItemID(location)
+		if id and id == itemID then
+			local w = written[frame]
+			local current = tonumber(call(frame.PriceInput, "GetAmount"))
+			local ours = (w and w.item == itemID and current == w.price) or (not w and setAt[frame] and ns.Now() - setAt[frame] <= 10)
+			if ours then
+				local s = G.SellPrice(itemID, tonumber(call(frame, "GetQuantity")) or 1, C_Item.GetItemLink and C_Item.GetItemLink(location))
+				if s and s.price ~= current then A.WritePrice(frame, s, itemID, not w) end
+			end
+		end
+	end
+end
+
+-- ------------------------------------------------------------------- bags
+
+-- What the plan and the stock for the reset say to sell today (the items
+-- in the bags), as a set of item ids.
+function A.SellNow()
+	local set = {}
+	local Q = ns.Queue
+	for _, e in ipairs(Q and Q.PostList and (Q.PostList()) or {}) do set[e.i] = true end
+	return set
+end
+
+local function corner(button, on)
+	local c = corners[button]
+	if on and not c then
+		c = button:CreateTexture(nil, "OVERLAY")
+		if c.SetColorTexture then c:SetColorTexture(0.85, 0.72, 0.4, 0.95) else c:SetTexture(WHITE8) c:SetVertexColor(0.85, 0.72, 0.4, 0.95) end
+		c:SetSize(8, 8)
+		c:SetPoint("TOPRIGHT", button, "TOPRIGHT", -2, -2)
+		corners[button] = c
+	end
+	if c then
+		if on then c:Show() else c:Hide() end
+	end
+end
+
+-- Paints the gold corners while the house is open, takes them away when
+-- it closes. Returns how many slots are marked.
+function A.PaintBags()
+	local enum = ContainerFrameUtil_EnumerateContainerFrames
+	if type(enum) ~= "function" then return 0 end
+	local open = ns.Items and ns.Items.AuctionOpen and ns.Items.AuctionOpen()
+	local sell = open and A.SellNow() or {}
+	local marked = 0
+	for _, frame in enum() do
+		if type(frame) == "table" and type(frame.EnumerateValidItems) == "function" then
+			for _, button in frame:EnumerateValidItems() do
+				local on = false
+				if open and type(button) == "table" and type(button.GetBagID) == "function" then
+					local info = C_Container.GetContainerItemInfo(button:GetBagID(), button:GetID())
+					on = (info and sell[info.itemID] and not info.isBound and ns.VariantFromLink(info.hyperlink) == "") and true or false
+				end
+				if type(button) == "table" then corner(button, on) end
+				if on then marked = marked + 1 end
+			end
+		end
+	end
+	A.marked = marked
+	return marked
+end
+
+local function paintBagsSoon() soon("bagcorners", A.PaintBags, 0.1) end
+
+-- --------------------------------------------------------------- undercut
+
+-- The cheapest price others ask for the item of one of your auctions, when
+-- it is under yours: from a search a moment ago (the game's or the
+-- addon's), else your scan of this house under two hours old. nil when it
+-- is not undercut or nothing tells.
+function A.Undercut(info)
+	if type(info) ~= "table" or info.status == 1 or not info.buyoutAmount or not info.itemKey then return nil end
+	local id = info.itemKey.itemID
+	local mine = ns.OwnUnitPrice(info.buyoutAmount, info.quantity or 1)
+	local cheapest
+	local live = ns.Guard and ns.Guard.live and ns.Guard.live[id]
+	if live and ns.Now() - (tonumber(live.at) or 0) <= 180 then
+		cheapest = live.levels and live.levels[1] and live.levels[1][1]
+	else
+		local s = ns.Scan and ns.Scan.Last()
+		local p = s and s.items and s.items[id]
+		if type(p) == "table" and s.market == ns.Scan.Market() and ns.Now() - (tonumber(s.at) or 0) <= 2 * 3600 then cheapest = tonumber(p[1]) end
+	end
+	if cheapest and cheapest < mine then return cheapest end
+	return nil
+end
+
+local function rowInfo(frame, elementData)
+	local row = rawget(frame, "rowData")
+	if type(row) == "table" then return row end
+	local data = elementData
+	if data == nil and type(frame.GetElementData) == "function" then
+		local ok, v = pcall(frame.GetElementData, frame)
+		data = ok and v or nil
+	end
+	if type(data) == "number" and C_AuctionHouse and C_AuctionHouse.GetOwnedAuctionInfo then return C_AuctionHouse.GetOwnedAuctionInfo(data) end
+	return type(data) == "table" and data or nil
+end
+
+function A.PaintRow(frame, elementData)
+	if type(frame) ~= "table" then return false end
+	local c = A.Undercut(rowInfo(frame, elementData))
+	local label = labels[frame]
+	if c and not label then
+		-- In the bid column, which buyout-only auctions leave empty.
+		label = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+		local w = tonumber(PRICE_DISPLAY_WIDTH) or 120
+		label:SetPoint("RIGHT", frame, "RIGHT", -(50 + 10 + w + 10 + 4), 0)
+		label:SetJustifyH("RIGHT")
+		label:SetTextColor(RED[1], RED[2], RED[3])
+		labels[frame] = label
+	end
+	if not label then return false end
+	if c then
+		label:SetText(string.format(T("superata: %s", "undercut: %s"), ns.Coins(c)))
+		label:Show()
+		return true
+	end
+	label:Hide()
+	return false
+end
+
+local function auctionsList()
+	local ah = AuctionHouseFrame
+	local f = type(ah) == "table" and ah.AuctionsFrame
+	local list = type(f) == "table" and f.AllAuctionsList
+	return f, list, type(list) == "table" and list.ScrollBox or nil
+end
+
+function A.PaintAuctions()
+	local _, _, box = auctionsList()
+	if type(box) ~= "table" or type(box.ForEachFrame) ~= "function" then return 0 end
+	local n = 0
+	box:ForEachFrame(function(frame, elementData)
+		if A.PaintRow(frame, elementData) then n = n + 1 end
+	end)
+	A.undercutShown = n
+	return n
+end
+
+local function paintAuctionsSoon() soon("undercutlabels", A.PaintAuctions, 0.1) end
+
+-- The Auctions tab opened: your auctions are searched quietly (searching
+-- needs no click), so the labels say what is undercut now. Not while the
+-- optional Auction panel works on its own lists.
+function A.CheckOwned()
+	local Q, UI = ns.Queue, ns.AuctionUI
+	if not Q or Q.Busy() or Q.Searching() then return false end
+	if UI and UI.frame and UI.frame:IsShown() then return false end
+	Q.BuildCancel()
+	A.checking = true
+	if #Q.entries > 0 then return Q.CheckAll() end
+	return false
+end
+
+function A.HasUndercut()
+	for _, a in ipairs(C_AuctionHouse and C_AuctionHouse.GetOwnedAuctions and C_AuctionHouse.GetOwnedAuctions() or {}) do
+		if A.Undercut(a) then return true end
+	end
+	return false
+end
+
+-- --------------------------------------------------------------- the key
+
+local function sellItem()
+	for _, f in ipairs(sellFrames()) do
+		local location = f:IsShown() and call(f, "GetItem")
+		local id = location and C_Item.GetItemID(location)
+		if id then return id end
+	end
+	return nil
+end
+
+-- The Next step key at the auction house, on the game's window: the buy
+-- page's quantity, else the next line of the list searched, else the next
+-- thing to sell put in the game's sell window, else the Auctions tab for
+-- undercuts. nil away from the auction house.
+function A.Next()
+	if not (ns.Items and ns.Items.AuctionOpen()) then return nil end
+	local ah = AuctionHouseFrame
+	local f, d = buyPage()
+	local onPage = shownItem(f)
+	if onPage and A.Line(onPage) and type(d.QuantityInput) == "table" then
+		local before = d.QuantityInput:GetQuantity()
+		A.WriteBuyQuantity(onPage)
+		if d.QuantityInput:GetQuantity() ~= before then return "quantity" end
+	end
+	local lines = A.Lines()
+	if #lines > 0 then
+		local current = (onPage and A.Line(onPage)) and onPage or A.lastChip
+		local pick = lines[1]
+		for i, e in ipairs(lines) do
+			if e.i == current then pick = lines[i % #lines + 1] end
+		end
+		A.Search(pick)
+		return "search"
+	end
+	local Q = ns.Queue
+	local posts = Q and Q.PostList and (Q.PostList()) or {}
+	if #posts > 0 and type(ah.SetPostItem) == "function" and ItemLocation then
+		local now = sellItem()
+		local pick = posts[1]
+		for i, e in ipairs(posts) do
+			if e.i == (now or A.lastSell) then pick = posts[i % #posts + 1] end
+		end
+		local slot = Q.FindInBags(pick.i)
+		if slot then
+			A.lastSell = pick.i
+			pcall(ah.SetPostItem, ah, ItemLocation:CreateFromBagAndSlot(slot.bag, slot.slot))
+			return "sell"
+		end
+	end
+	if A.HasUndercut() and type(ah.SetDisplayMode) == "function" and AuctionHouseFrameDisplayMode then
+		pcall(ah.SetDisplayMode, ah, AuctionHouseFrameDisplayMode.Auctions)
+		return "auctions"
+	end
+	ns.Print(T("niente da comprare, vendere o annullare qui.", "nothing to buy, sell or cancel here."))
+	return "idle"
+end
+
+-- ---------------------------------------------------------------- attach
+
+function A.Attach()
+	N.Try("auction:chips", function()
+		local wait = notLoaded()
+		if wait then return "wait", wait end
+		local missing = N.Missing({ { "AuctionHouseFrame.SearchBar", "table" } })
+		if missing then return false, missing end
+		if N.Missing({ { "AuctionHouseFrame.SelectBrowseResult", "function" } }) and N.Missing({ { "AuctionHouseFrame.SetSearchText", "function" }, { "AuctionHouseFrame.SearchBar.StartSearch", "function" } }) then
+			return false, "AuctionHouseFrame.SelectBrowseResult"
+		end
+		A.BuildStrip()
+		return true
+	end)
+	N.Try("auction:buy", function()
+		local wait = notLoaded()
+		if wait then return "wait", wait end
+		local missing = N.Missing({ { "AuctionHouseFrame.SelectBrowseResult", "function" }, { "AuctionHouseFrame.CommoditiesBuyFrame.GetItemID", "function" },
+			{ "AuctionHouseFrame.CommoditiesBuyFrame.BuyDisplay.QuantityInput.GetQuantity", "function" } })
+		if missing then return false, missing end
+		if N.Missing({ { "AuctionHouseFrameMixin.Event.CommoditiesQuantitySelectionChanged", "string" }, { "AuctionHouseFrame.TriggerEvent", "function" } })
+			and N.Missing({ { "AuctionHouseFrame.CommoditiesBuyFrame.BuyDisplay.QuantityInput.SetQuantity", "function" } }) then
+			return false, "AuctionHouseFrameMixin.Event.CommoditiesQuantitySelectionChanged"
+		end
+		local ah = AuctionHouseFrame
+		N.Hook(ah, "SelectBrowseResult", function(_, result)
+			local key = type(result) == "table" and result.itemKey
+			A.WriteBuyQuantity(type(key) == "table" and key.itemID or nil)
+		end)
+		N.Hook(ah.CommoditiesBuyFrame.BuyDisplay, "SetPrice", function(_, unitPrice) A.UpdateCeiling(unitPrice) end)
+		return true
+	end)
+	N.Try("auction:sell", function()
+		local wait = notLoaded()
+		if wait then return "wait", wait end
+		local frames = sellFrames()
+		if #frames == 0 then return false, "AuctionHouseFrame.CommoditiesSellFrame.PriceInput" end
+		local hooked = 0
+		for _, f in ipairs(frames) do
+			if type(f.PriceInput.SetAmount) == "function" and N.Hook(f, "SetItem", function(self, location) A.OnSellItem(self, location) end) then hooked = hooked + 1 end
+		end
+		if hooked == 0 then return false, "AuctionHouseFrame.CommoditiesSellFrame.SetItem" end
+		if ns.Guard and ns.Guard.Attach then ns.Guard.Attach() end
+		return true
+	end)
+	N.Try("auction:undercut", function()
+		local wait = notLoaded()
+		if wait then return "wait", wait end
+		local missing = N.Missing({ { "AuctionHouseFrame.AuctionsFrame.AllAuctionsList.ScrollBox.ForEachFrame", "function" } })
+		if missing then return false, missing end
+		local f, _, box = auctionsList()
+		if ScrollUtil and type(ScrollUtil.AddInitializedFrameCallback) == "function" then
+			ScrollUtil.AddInitializedFrameCallback(box, function() paintAuctionsSoon() end, A)
+		end
+		if type(f.HookScript) == "function" then
+			f:HookScript("OnShow", function()
+				ns.Safe(A.CheckOwned)
+				paintAuctionsSoon()
+			end)
+		end
+		return true
+	end)
+end
+
+local function attachBags()
+	N.Try("auction:bags", function()
+		if type(ContainerFrameUtil_EnumerateContainerFrames) ~= "function" then return false, "ContainerFrameUtil_EnumerateContainerFrames" end
+		-- Bags opened while the house is open are painted too.
+		if type(ContainerFrame_GenerateFrame) == "function" and hooksecurefunc then
+			hooksecurefunc("ContainerFrame_GenerateFrame", function() paintBagsSoon() end)
+		end
+		return true
+	end)
+end
+
+-- -------------------------------------------------------------- events
+
+ns.On("PLAYER_LOGIN", function() attachBags() end)
+ns.On("ADDON_LOADED", function(_, name)
+	if name == "Blizzard_AuctionHouseUI" then A.Attach() end
+end)
+ns.On("AUCTION_HOUSE_SHOW", function()
+	A.Attach()
+	attachBags()
+	A.lastChip, A.written, A.writtenItem = nil, nil, nil
+	A.RefreshChips()
+	later(A.PaintBags, 0.3)
+	-- The self-test the app reads says how this visit attached.
+	if ns.Selftest then later(function() ns.Selftest(true) end, 1) end
+end)
+ns.On("AUCTION_HOUSE_CLOSED", function()
+	A.checking = nil
+	A.PaintBags()
+end)
+ns.On("BAG_UPDATE_DELAYED", function()
+	if ns.Items and ns.Items.AuctionOpen() then
+		paintBagsSoon()
+		soon("chips", A.RefreshChips, 0.2)
+	end
+end)
+-- A purchase from any window: the line leaves the strip, and on the buy
+-- page the rest of it goes back in the quantity box (the game resets it
+-- to 1 after a purchase).
+ns.On("COMMODITY_PURCHASE_SUCCEEDED", function()
+	later(function()
+		A.RefreshChips()
+		A.WriteBuyQuantity()
+	end, 0.2)
+end)
+ns.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function() later(A.RefreshChips, 0.2) end)
+ns.On("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, itemID)
+	later(function()
+		A.OnSellResults(itemID)
+		A.WriteBuyQuantity(itemID)
+		paintAuctionsSoon()
+	end, 0.05)
+end)
+ns.On("ITEM_SEARCH_RESULTS_UPDATED", function(_, itemKey)
+	later(function()
+		if type(itemKey) == "table" then A.OnSellResults(itemKey.itemID) end
+		paintAuctionsSoon()
+	end, 0.05)
+end)
+ns.On("OWNED_AUCTIONS_UPDATED", function() paintAuctionsSoon() end)
+-- Your auctions arrived after the Auctions tab opened: they are searched now.
+do
+	local before = ns.OnOwnedArrived
+	ns.OnOwnedArrived = function()
+		if before then before() end
+		local Q = ns.Queue
+		if A.checking and Q and Q.mode == "cancel" and #Q.entries > 0 and not Q.Searching() and not Q.Busy() then
+			local untouched = true
+			for _, e in ipairs(Q.entries) do if e.results then untouched = false end end
+			if untouched then Q.CheckAll() end
+		end
+	end
+end

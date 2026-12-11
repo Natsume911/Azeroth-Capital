@@ -126,8 +126,12 @@ end
 -- ------------------------------------------------------------ the tooltip
 local tip = mock.newTooltip()
 mock.tooltipHooks[1](tip, { id = 13517 })
+check(has(tip.lines[1], "Comprala: si ripaga in 42 craft"), "the verdict is the tooltip's first line: " .. table.concat(tip.lines, " / "))
+IsShiftKeyDown = function() return true end
+tip = mock.newTooltip()
+mock.tooltipHooks[1](tip, { id = 13517 })
 text = table.concat(tip.lines, "\n")
-check(has(text, "Insegna | Minor Healing Potion") and has(text, "Profitto per craft | +121c") and has(text, "si ripaga in 42 craft"), "the advice is on the item's tooltip: " .. text)
+check(has(text, "Insegna | Minor Healing Potion") and has(text, "Profitto per craft | +121c") and has(text, "si ripaga in 42 craft"), "with Shift the advice is on the item's tooltip: " .. text)
 -- The sales figure says where it comes from.
 do
 	local sold = function()
@@ -148,6 +152,7 @@ tip = mock.newTooltip()
 mock.tooltipHooks[1](tip, { id = 13518 })
 text = table.concat(tip.lines, "\n")
 check(has(text, "Insegna | Elixir of Lion's Strength") and has(text, "Non rende"), "also for a recipe that is not on sale at the auction house")
+IsShiftKeyDown = function() return false end
 tip = mock.newTooltip()
 mock.tooltipHooks[1](tip, { id = 765 })
 check(not has(table.concat(tip.lines, "\n"), "Insegna"), "nothing on other items")

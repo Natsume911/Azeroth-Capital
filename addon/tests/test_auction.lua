@@ -23,7 +23,10 @@ local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
 mock.fire("PLAYER_LOGIN")
 local Q, UI = ns.Queue, ns.AuctionUI
-check(AzerothCapitalDB.settings.auctionPanel == nil and UI.Enabled() and AzerothCapitalDB.settings.alertSound == true, "panel (no Auctionator) and sound on by default")
+check(not UI.Enabled() and AzerothCapitalDB.settings.panels == nil and AzerothCapitalDB.settings.alertSound == true, "the panels are off by default (the game's own window carries the work), the sound on")
+-- This file tests the optional Auction panel: the panels are turned on.
+AzerothCapitalDB.settings.panels = true
+check(AzerothCapitalDB.settings.auctionPanel == nil and UI.Enabled(), "with the panels on, the Auction panel is on (no Auctionator)")
 
 AzerothCapitalAppData = {
 	version = 2, generated = mock.now - 3600, market = "eu/normal/alliance", attribution = "Data by Umbral Market",
@@ -42,7 +45,9 @@ AzerothCapitalAppData = {
 -- -------------------------------------------------------- login notices
 mock.printed, mock.onScreen, mock.sounds = {}, {}, 0
 mock.fire("PLAYER_LOGIN")
-check(#mock.onScreen == 1 and mock.onScreen[1]:find("1 aste superate") ~= nil and mock.onScreen[1]:find("Pannello asta", 1, true) ~= nil, "undercut alert on screen at login, pointing to the Auction panel")
+check(#mock.onScreen == 1 and mock.onScreen[1]:find("1 asta superata") ~= nil, "undercut alert on screen at login")
+check(#mock.printed == 1 and mock.printed[1]:find("1 asta superata secondo l'app", 1, true) ~= nil and mock.printed[1]:find("scheda Aste", 1, true) ~= nil,
+	"in the day's one chat line, pointing to the game's Auctions tab: " .. table.concat(mock.printed, " / "))
 check(mock.sounds == 1, "alert sound")
 check(#mock.printed == 1, "one chat line at login, no more: " .. table.concat(mock.printed, " / "))
 
@@ -1163,13 +1168,13 @@ end
 do
 	local button = AzerothCapitalMinimapButton
 	check(button ~= nil and button:IsShown(), "the logo on the minimap's edge")
-	button.OnClick(button, "LeftButton")
-	check(AzerothCapitalTerminal and AzerothCapitalTerminal:IsShown(), "a click opens the terminal")
-	button.OnClick(button, "LeftButton")
+	button.OnClick(button, "RightButton")
+	check(AzerothCapitalTerminal and AzerothCapitalTerminal:IsShown(), "a right click opens the terminal")
+	button.OnClick(button, "RightButton")
 	check(not AzerothCapitalTerminal:IsShown(), "another closes it")
 	local panel = AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown()
-	button.OnClick(button, "RightButton")
-	check((AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown()) ~= panel, "a right click shows or hides the Next step panel")
+	button.OnClick(button, "LeftButton")
+	check((AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown()) ~= panel, "a click shows or hides the Next step panel")
 	ns.Command("minimap")
 	check(not button:IsShown() and ns.db.settings.minimap == false, "/ac minimap hides it, remembered")
 	ns.Command("minimap")

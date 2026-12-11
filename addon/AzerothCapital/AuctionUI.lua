@@ -5,6 +5,7 @@
 -- a tab is done moves on to the next one with work (Buy → Sell → Undercut)
 -- and searches it. Searching needs no click; every purchase, post and
 -- cancel stays one click of the big button (or the Next step key) each.
+-- It is one of the optional panels, off by default (Core.lua, ns.PanelsOn).
 
 local _, ns = ...
 local Q = ns.Queue
@@ -359,13 +360,16 @@ function UI.Build()
 	return f
 end
 
--- On by default, Auctionator or not (it opens beside Auctionator's window
--- for selling and undercuts, and for buying unless its list was chosen);
--- the options page or /ac ah turns it off.
+-- Off by default with the other panels: the game's own auction window
+-- carries the shopping chips, the written prices and the gold corners
+-- (NativeAuction.lua). With the panels on (options, /ac panels) it opens
+-- beside the auction house again, Auctionator or not (beside Auctionator's
+-- window for selling and undercuts, and for buying unless its list was
+-- chosen); /ac ah turns this one off or on.
 function UI.Enabled()
 	local s = ns.db and ns.db.settings
 	if not s then return false end
-	return s.auctionPanel ~= false
+	return s.panels == true and s.auctionPanel ~= false
 end
 
 -- The panel at the auction house: on the first tab with something to do,
@@ -382,13 +386,16 @@ function UI.Show(force)
 end
 
 function UI.Toggle()
-	ns.db.settings.auctionPanel = not UI.Enabled()
-	if ns.db.settings.auctionPanel and AuctionHouseFrame and AuctionHouseFrame:IsShown() then
+	local on = not UI.Enabled()
+	ns.db.settings.auctionPanel = on
+	-- Turned on by name: the panels open by themselves again.
+	if on then ns.db.settings.panels = true end
+	if on and AuctionHouseFrame and AuctionHouseFrame:IsShown() then
 		UI.Show()
 	elseif UI.frame then
 		UI.frame:Hide()
 	end
-	return ns.db.settings.auctionPanel
+	return on
 end
 
 ns.On("AUCTION_HOUSE_SHOW", function() UI.Show() end)
@@ -411,7 +418,8 @@ function ns.Alert(text)
 end
 
 -- Notices the app wrote at its last export (undercut auctions, …), in chat
--- (the terminal's Sell tab lists them too).
+-- (the terminal's Sell tab lists them too). At login they are part of the
+-- day's one chat line (Session.lua).
 function ns.ShowNotices(limit)
 	local d = ns.AppData()
 	local list = d and d.notices or {}
@@ -427,26 +435,6 @@ function ns.ShowNotices(limit)
 	end
 	return #list
 end
-
--- At login, one chat line at most: the undercut auctions the app found
--- (also in the middle of the screen, with a sound), else the first other
--- notice. The rest is in the terminal and the Next step panel.
-ns.On("PLAYER_LOGIN", function()
-	local function show()
-		local d = ns.AppData()
-		local undercut = 0
-		for _, n in ipairs(d and d.notices or {}) do
-			if n.kind == "undercut" then undercut = undercut + 1 end
-		end
-		if undercut > 0 then
-			ns.Alert(string.format(ns.T("%d aste superate secondo l'app: vedi il Pannello asta alla casa d'aste.", "%d auctions undercut according to the app: see the Auction panel at the auction house."), undercut))
-			return
-		end
-		local first = d and d.notices and d.notices[1]
-		if first then ns.Print((first.kind == "sold" and "|cff66db80" or "|cffff9030") .. ns.Plain(first.text) .. "|r") end
-	end
-	if C_Timer and C_Timer.After then C_Timer.After(6, function() ns.Safe(show) end) else ns.Safe(show) end
-end)
 
 -- The next game event the app knows of within four days, as a sentence:
 -- "Raids open: …: in 2 d 11 h." (nil when none).

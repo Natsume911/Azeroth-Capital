@@ -1,12 +1,17 @@
 -- Azeroth Capital — core: namespace, saved data, events, helpers.
 --
 -- Design rules:
---  * No bots. Buying, posting, cancelling, crafting and opening a
---    profession happen only when the player clicks a button or presses the
---    Next step key, one game action each (the game enforces this for those
---    functions, and the addon never works around it). What the game allows
+--  * Inside the game's own windows. What to do shows where the player
+--    already looks: the item's tooltip, the profession window, the auction
+--    house's search, sell window and bags (Native*.lua). The addon's own
+--    panels stay, off by default, opened on demand.
+--  * No bots. Buying, posting, cancelling and crafting stay the player's
+--    own click on the game's buttons (the addon writes the quantity or the
+--    price, the game's button does the rest); the optional panels make one
+--    game action per click of theirs. The game enforces this for those
+--    functions, and the addon never works around it. What the game allows
 --    without a click (searching, reading and taking mail, moving bank
---    items, showing the addon's own panels) the addon does by itself.
+--    items, writing in the game's own boxes) the addon does by itself.
 --  * No network and no hidden data. Everything recorded is visible in
 --    WTF/Account/<ACCOUNT>/SavedVariables/AzerothCapital.lua, which the
 --    desktop app reads after a logout or /reload.
@@ -212,7 +217,8 @@ function ns.DetectRuleset()
 end
 
 function ns.InitDB()
-	if type(AzerothCapitalDB) ~= "table" or (AzerothCapitalDB.schema or 0) < ns.SCHEMA then
+	local fresh = type(AzerothCapitalDB) ~= "table" or (AzerothCapitalDB.schema or 0) < ns.SCHEMA
+	if fresh then
 		-- Schema 1 (prototype) stored a hex-encoded string: start over.
 		AzerothCapitalDB = { schema = ns.SCHEMA, characters = {}, schematics = {}, points = {}, settings = {} }
 	end
@@ -229,6 +235,16 @@ function ns.InitDB()
 	-- auctionPanel: nil = automatic (shown unless Auctionator is there).
 	if db.settings.alertSound == nil then db.settings.alertSound = true end
 	if db.settings.craftPanel == nil then db.settings.craftPanel = true end
+	-- The addon works inside the game's own windows: its panels (the guide
+	-- card, the Auction and Profession panels, the terminal) open only when
+	-- asked (`panels` = true opens them by themselves again). Saved settings
+	-- from before get this default once, and the login says where the
+	-- panels went; a new player starts with it.
+	if db.settings.native == nil then
+		db.settings.native = 1
+		db.settings.panels = nil
+		ns.panelsMoved = not fresh or nil
+	end
 	if type(db.purchases) ~= "table" then db.purchases = {} end
 	local build, _, _, interface = nil, nil, nil, nil
 	if GetBuildInfo then build, _, _, interface = GetBuildInfo() end
@@ -240,6 +256,29 @@ function ns.InitDB()
 	}
 	ns.db = db
 	if not db.noNames and ns.ForgetNames then ns.ForgetNames(db) end
+end
+
+-- Whether the addon's own panels open by themselves (off by default: the
+-- game's windows carry everything; the minimap button and /ac still open
+-- them on demand).
+function ns.PanelsOn()
+	return ns.db ~= nil and ns.db.settings.panels == true
+end
+
+-- Copper as short plain text for sentences and labels: "3g 20s", "12s
+-- 50c", "54c" (copper dropped from a gold up).
+function ns.Coins(copper)
+	local c = math.floor(math.abs(tonumber(copper) or 0) + 0.5)
+	local g, s, cp = math.floor(c / 10000), math.floor(c / 100) % 100, c % 100
+	if g > 0 then return g .. "g" .. (s > 0 and (" " .. s .. "s") or "") end
+	if s > 0 then return s .. "s" .. (cp > 0 and (" " .. cp .. "c") or "") end
+	return cp .. "c"
+end
+
+-- A gain or a loss: "+60s", "-12s 30c".
+function ns.Signed(copper)
+	local v = tonumber(copper) or 0
+	return (v < 0 and "-" or "+") .. ns.Coins(v)
 end
 
 -- The record of the logged-in character, created on first use.

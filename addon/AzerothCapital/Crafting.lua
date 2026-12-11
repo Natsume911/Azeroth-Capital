@@ -11,7 +11,9 @@
 --            by what one skill point costs at today's prices.
 --
 -- Each click starts one cast (a batch is one cast of the game's); nothing
--- runs on its own.
+-- runs on its own. It is one of the optional panels, off by default: the
+-- game's own recipe list carries the profit, the plan's marks and count
+-- (NativeCraft.lua).
 
 local _, ns = ...
 local C = {}
@@ -869,7 +871,9 @@ end
 -- The panel opens with the profession window: on the plan when it has
 -- crafts for this profession, else on the recipes and their profit.
 local function show()
-	if not (ns.db and ns.db.settings.craftPanel ~= false) then return end
+	-- One of the optional panels: off by default, the game's window shows the
+	-- profit, the plan's marks and quantity by itself (NativeCraft.lua).
+	if not (ns.PanelsOn() and ns.db.settings.craftPanel ~= false) then return end
 	local planned = ns.AppData() and #C.Entries() > 0
 	local recipes = #C.Recipes()
 	-- An enchanter knows no recipe that makes an item: the path is the panel.

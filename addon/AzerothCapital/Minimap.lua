@@ -1,7 +1,8 @@
--- Azeroth Capital — the button on the minimap's edge, with the logo: a
--- click opens the terminal, a right click the Next step panel; drag it
--- along the edge to move it (the place is remembered). /ac minimap hides or
--- shows it.
+-- Azeroth Capital — the button on the minimap's edge, with the logo. Its
+-- tooltip says today's plan in three steps and where each is done, with no
+-- window of its own; a click opens the Next step card, a right click the
+-- terminal (both are optional panels, off by default); drag it along the
+-- edge to move it (the place is remembered). /ac minimap hides or shows it.
 
 local _, ns = ...
 local B = {}
@@ -34,6 +35,42 @@ local function cursorAngle()
 	return math.deg(math.atan2(cy / scale - my, cx / scale - mx))
 end
 
+local function upper(s)
+	return (tostring(s or ""):gsub("^%l", string.upper))
+end
+
+-- The tooltip: today's three steps and where each happens, the day's
+-- number, then what the clicks do.
+function B.Tooltip(tt)
+	tt:AddLine("Azeroth Capital", 0.85, 0.72, 0.4)
+	local S = ns.Session
+	local t = S and S.Today and S.Today() or { crafts = {} }
+	if t.first then
+		tt:AddLine(ns.T("Apri la casa d'aste: i prezzi si leggono da soli.", "Open the auction house: prices are read by themselves."), 1, 1, 1, true)
+	elseif t.other then
+		tt:AddLine(t.other.title, 1, 0.56, 0.19, true)
+	else
+		local buy, craft, sell = S.StepWords(t)
+		local any = false
+		local function step(text, where)
+			tt:AddDoubleLine(upper(text), where, 1, 1, 1, 0.6, 0.6, 0.6)
+			any = true
+		end
+		if buy then step(buy, ns.T("casa d'aste · lista sopra la ricerca", "auction house · list over the search")) end
+		if craft then
+			local prof = t.crafts[1].prof and S.ProfessionName(t.crafts[1].prof) or t.crafts[1].prof
+			step(craft, (prof and (tostring(prof) .. " · ") or "") .. ns.T("quantità già scritta", "quantity written"))
+		end
+		if sell then step(sell, ns.T("casa d'aste · angolo d'oro nelle borse", "auction house · gold corner in the bags")) end
+		if t.undercut then step(t.undercut.title, ns.T("casa d'aste · scheda Aste", "auction house · Auctions tab")) end
+		if not any then tt:AddLine(ns.T("Niente da fare per oggi.", "Nothing to do today."), 0.6, 0.6, 0.6) end
+		if t.gold then tt:AddLine(string.format(ns.T("Oggi circa %s", "Today about %s"), S.GoldText(t.gold)), 0.25, 0.75, 0.5) end
+	end
+	tt:AddLine(" ")
+	tt:AddLine(ns.T("Clic: Prossimo passo · Clic destro: terminale", "Click: Next step · Right click: terminal"), 0.6, 0.6, 0.6)
+	tt:AddLine(ns.T("Trascina: sposta il pulsante", "Drag: move the button"), 0.6, 0.6, 0.6)
+end
+
 local function build()
 	if not Minimap then return nil end
 	local b = CreateFrame("Button", "AzerothCapitalMinimapButton", Minimap)
@@ -59,9 +96,9 @@ local function build()
 	if b.SetHighlightTexture then b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight") end
 	b:SetScript("OnClick", function(_, button)
 		if button == "RightButton" then
-			if ns.Session then ns.Safe(ns.Session.Toggle) end
-		elseif ns.Terminal then
-			ns.Safe(ns.Terminal.Toggle)
+			if ns.Terminal then ns.Safe(ns.Terminal.Toggle) end
+		elseif ns.Session then
+			ns.Safe(ns.Session.Toggle)
 		end
 	end)
 	b:SetScript("OnDragStart", function(self)
@@ -77,10 +114,7 @@ local function build()
 	b:SetScript("OnEnter", function(self)
 		if not GameTooltip then return end
 		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-		GameTooltip:AddLine("Azeroth Capital", 0.85, 0.72, 0.4)
-		GameTooltip:AddLine(ns.T("Clic: il terminale", "Click: the terminal"), 1, 1, 1)
-		GameTooltip:AddLine(ns.T("Clic destro: Prossimo passo", "Right click: Next step"), 1, 1, 1)
-		GameTooltip:AddLine(ns.T("Trascina: sposta il pulsante", "Drag: move the button"), 0.6, 0.6, 0.6)
+		ns.Safe(B.Tooltip, GameTooltip)
 		GameTooltip:Show()
 	end)
 	b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)

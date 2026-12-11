@@ -12,6 +12,11 @@
 -- the stock for the reset, the path) > sell (the bags, the reset's lot of
 -- today) > undercuts > all done. Every press of the button or the key is
 -- one action of yours, as Blizzard's rules ask; nothing runs on its own.
+--
+-- The card is one of the optional panels: off by default, it opens from
+-- the minimap button (click) and /ac hud. Without it the day is said in
+-- one chat line at login (S.LoginLine) and in the minimap button's
+-- tooltip, and the key acts on the game's own windows (ns.NextAction).
 
 local _, ns = ...
 local S = {}
@@ -273,7 +278,8 @@ function S.Tasks()
 		else
 			title = string.format(ns.T("Compra %s alla casa d'aste", "Buy %s at the auction house"), count(deals, "occasione", "occasioni", "bargain", "bargains"))
 		end
-		add({ key = "buy", place = "auction", title = title, auctionator = auction > 0 and ns.AuctionUI.BuyWithAuctionator() or nil })
+		add({ key = "buy", place = "auction", title = title, auctionator = auction > 0 and ns.AuctionUI.BuyWithAuctionator() or nil,
+			count = auction + path > 0 and auction + path or deals, what = auction + path > 0 and "materials" or "bargains" })
 	end
 	if #vendor > 0 then
 		add({ key = "merchant", place = "merchant", item = vendor[1].i,
@@ -298,7 +304,7 @@ function S.Tasks()
 			add({ key = "rank", place = "trainer", title = string.format(ns.T("Impara %s dall'istruttore", "Learn %s at the trainer"), k.name), places = k.places })
 		else
 			local what = k.kind == "reset" and ns.T(" per il reset", " for the reset") or (k.kind == "path" and ns.T(" (verso 300)", " (to 300)") or "")
-			add({ key = "craft", place = "craft", spell = k.spell, n = k.n, prof = k.prof, kind = k.kind,
+			add({ key = "craft", place = "craft", spell = k.spell, n = k.n, prof = k.prof, kind = k.kind, name = k.name,
 				title = string.format(ns.T("Crea %d %s%s", "Craft %d %s%s"), k.n, k.name, what) })
 		end
 	end
@@ -316,7 +322,7 @@ function S.Tasks()
 		post = #(Q and Q.OwnPosts and Q.OwnPosts() or {})
 	end
 	if post > 0 then
-		add({ key = "sell", place = "auction", title = string.format(ns.T("Metti all'asta %s", "Post %s"), count(post, "oggetto", "oggetti", "item", "items")) })
+		add({ key = "sell", place = "auction", count = post, title = string.format(ns.T("Metti all'asta %s", "Post %s"), count(post, "oggetto", "oggetti", "item", "items")) })
 	end
 
 	-- Undercuts the app saw, until the Undercut tab has checked them.
@@ -325,7 +331,7 @@ function S.Tasks()
 		if n.kind == "undercut" then undercut = undercut + 1 end
 	end
 	if undercut > 0 and not (Q and Q.checkedAt and Q.checkedAt >= (tonumber(d.generated) or 0)) then
-		add({ key = "undercut", place = "auction", title = string.format(ns.T("Ricontrolla %s", "Check %s"), count(undercut, "asta superata", "aste superate", "undercut auction", "undercut auctions")) })
+		add({ key = "undercut", place = "auction", count = undercut, title = string.format(ns.T("Ricontrolla %s", "Check %s"), count(undercut, "asta superata", "aste superate", "undercut auction", "undercut auctions")) })
 	end
 	return tasks
 end
@@ -511,11 +517,33 @@ end
 -- One step: the button and the key both come here. `direct`: from a
 -- button on screen (the key first shows the card when it is hidden, unless
 -- there is an action to do where the player stands).
+--
+-- With the panels off (the default) and the card not called up, the key
+-- works on the game's own windows and never opens one of the addon's: at
+-- the auction house it searches the next shopping chip, writes the
+-- quantity, puts the next thing to sell in the sell window; at a
+-- profession it picks the next planned recipe (its quantity written).
+-- Buying, posting, cancelling and crafting stay the game's buttons. The
+-- errands where you stand (mail, bank, merchant) still run from it; the
+-- rest is said in one chat line, with the way there when it is known.
 function ns.NextAction(direct)
 	if inCombat() then return "combat" end
+	local native = not direct and not ns.PanelsOn() and not (S.frame and S.frame:IsShown())
+	if native and ns.Native and ns.Native.Next then
+		local did = ns.Native.Next()
+		if did then return did end
+	end
 	local card = S.Card()
 	local b = card.button or { kind = "none" }
-	if not direct and not (S.frame and S.frame:IsShown()) and b.kind ~= "action" then
+	if native then
+		if b.kind == "reload" then return ns.Sync() and "reload" or "idle" end
+		if b.kind == "go" then return (ns.Places and ns.Places.Go(b.place)) and "go" or "idle" end
+		local errand = b.kind == "action" and (b.at == "mail" or b.at == "bank" or b.at == "merchant")
+		if not errand then
+			if card.title then ns.Print(card.title) end
+			return "said"
+		end
+	elseif not direct and not (S.frame and S.frame:IsShown()) and b.kind ~= "action" then
 		S.Show(true)
 		return "shown"
 	end
@@ -892,9 +920,150 @@ local function refreshSoon()
 end
 S.RefreshSoon = refreshSoon
 
+-- ------------------------------------------------- the day, without a window
+
+-- Today's plan in three steps, from the guide's tasks: { buy, crafts =
+-- { … }, sell, undercut, other, first, gold }. `first`: no prices yet (no
+-- app, no scan). `gold`: the day's number (today's median, else its mean,
+-- else the plan's expected profit), in copper.
+function S.Today()
+	local t = { crafts = {} }
+	local d = ns.AppData()
+	t.first = not d and not (ns.Scan and ns.Scan.Last()) or nil
+	local lists = ns.Lists()
+	-- The plan's crafts still to make, whether the bags hold their
+	-- materials yet or not (they are bought first), the best first.
+	local C, seen = ns.CraftQueue, {}
+	for _, line in ipairs(lists.crafts or {}) do
+		local sch = ns.db and ns.db.schematics and ns.db.schematics[line.spell]
+		local left = math.max(0, (tonumber(line.n) or 0) - (C and C.Done and C.Done(line.spell) or 0))
+		if left > 0 and not seen[line.spell] then
+			seen[line.spell] = true
+			t.crafts[#t.crafts + 1] = { key = "craft", kind = "plan", spell = line.spell, n = left, name = ns.Plain(line.name or (sch and sch.name) or ""), prof = sch and sch.prof, profit = tonumber(line.profit) or 0 }
+		end
+	end
+	table.sort(t.crafts, function(a, b) return a.profit > b.profit end)
+	for _, task in ipairs(S.Tasks()) do
+		if task.key == "buy" then t.buy = task
+		elseif task.key == "craft" and not seen[task.spell] then t.crafts[#t.crafts + 1] = task
+		elseif task.key == "sell" then t.sell = task
+		elseif task.key == "undercut" then t.undercut = task
+		elseif task.key == "other" then t.other = task end
+	end
+	-- What the plan sells: its products wherever they are (the app counted
+	-- bags, bank and mail), and today's lot for the reset in the bags.
+	if d then
+		local n, products = 0, {}
+		for _, l in ipairs(lists.posts or {}) do
+			if positive(l.n) and not products[l.i] then products[l.i], n = true, n + 1 end
+		end
+		for _, l in ipairs(ns.Queue and ns.Queue.ResetLots and ns.Queue.ResetLots() or {}) do
+			if not products[l.i] and bagCount(l.i) > 0 then products[l.i], n = true, n + 1 end
+		end
+		if n > (t.sell and t.sell.count or 0) then t.sell = { key = "sell", place = "auction", count = n } end
+	end
+	local today = type(lists.today) == "table" and lists.today or nil
+	local gold
+	if today and tonumber(today.lines) ~= 0 then gold = tonumber(today.p50) or tonumber(today.mean) end
+	if not gold and type(lists.plan) == "table" then gold = tonumber(lists.plan.profit) end
+	t.gold = positive(gold) and gold or nil
+	return t
+end
+
+-- "38 g" / "38g", or silver and copper under a gold.
+function S.GoldText(copper)
+	local g = ns.Terminal and ns.Terminal.Gold and ns.Terminal.Gold(copper) or math.floor((tonumber(copper) or 0) / 10000 + 0.5)
+	if g < 1 then return ns.Coins(copper) end
+	return string.format(ns.T("%d g", "%dg"), g)
+end
+
+-- The three steps as words: "compra 6 materiali", "crea 5 Elixir e
+-- un'altra ricetta", "vendi 4 prodotti" (nil for a step with nothing).
+function S.StepWords(t)
+	local buy, craft, sell
+	if t.buy and (t.buy.count or 0) > 0 then
+		buy = string.format(ns.T("compra %s", "buy %s"), t.buy.what == "bargains" and count(t.buy.count, "occasione", "occasioni", "bargain", "bargains")
+			or count(t.buy.count, "materiale", "materiali", "material", "materials"))
+	end
+	local first = t.crafts[1]
+	if first then
+		craft = string.format(ns.T("crea %d %s", "craft %d %s"), first.n or 0, tostring(first.name or ""))
+		if #t.crafts > 1 then
+			craft = craft .. (#t.crafts == 2 and ns.T(" e un'altra ricetta", " and one more recipe")
+				or string.format(ns.T(" e altre %d ricette", " and %d more recipes"), #t.crafts - 1))
+		end
+	end
+	if t.sell and (t.sell.count or 0) > 0 then
+		sell = string.format(ns.T("vendi %s", "sell %s"), count(t.sell.count, "prodotto", "prodotti", "product", "products"))
+	end
+	return buy, craft, sell
+end
+
+-- The login's one chat line (nil when there is nothing to say):
+--   "oggi compra 6 materiali, crea 5 Elixir, vendi 4 prodotti: circa 38 g."
+-- the first time "apri la casa d'aste, i prezzi si leggono da soli.", and
+-- the undercut auctions the app found at the end of it.
+function S.LoginLine()
+	local t = S.Today()
+	local d = ns.AppData()
+	local undercut = 0
+	for _, n in ipairs(d and d.notices or {}) do
+		if n.kind == "undercut" then undercut = undercut + 1 end
+	end
+	local line
+	if t.first then
+		line = ns.T("apri la casa d'aste, i prezzi si leggono da soli.", "open the auction house, prices are read by themselves.")
+	elseif t.other then
+		line = t.other.title .. ". " .. (t.other.detail or "")
+	else
+		local parts = {}
+		for _, w in ipairs({ S.StepWords(t) }) do if w then parts[#parts + 1] = w end end
+		if #parts > 0 then
+			line = ns.T("oggi ", "today ") .. table.concat(parts, ", ")
+				.. (t.gold and (": " .. string.format(ns.T("circa %s", "about %s"), S.GoldText(t.gold))) or "") .. "."
+		end
+	end
+	if undercut > 0 then
+		local said = string.format(ns.T("%s secondo l'app: guardale nella scheda Aste della casa d'aste.", "%s according to the app: see the auction house's Auctions tab."),
+			count(undercut, "asta superata", "aste superate", "undercut auction", "undercut auctions"))
+		line = line and (line .. " " .. said) or said
+	elseif not line then
+		-- Nothing to do: what probably sold while away, when the app said so.
+		local first = d and d.notices and d.notices[1]
+		if first and first.kind == "sold" then line = ns.Plain(first.text) end
+	end
+	return line, undercut
+end
+
+-- The panels of before are off now: said once, at the first login after.
+function S.MovedLine()
+	return ns.T("ora lavora dentro le finestre del gioco: il tooltip dice cosa fare, la professione mostra il profitto e scrive la quantità, la casa d'aste ha la lista sopra la ricerca e il prezzo già scritto. I pannelli sono spenti: riaccendili in Opzioni (Pannelli di Azeroth Capital); il terminale è sul clic destro della minimappa e in /ac.",
+		"now works inside the game's own windows: the tooltip says what to do, the profession window shows the profit and writes the quantity, the auction house has the list over its search and the price already written. The panels are off: turn them back on in Options (Azeroth Capital panels); the terminal is on the minimap button's right click and /ac.")
+end
+
+ns.On("PLAYER_LOGIN", function()
+	local function say()
+		if ns.panelsMoved then
+			ns.panelsMoved = nil
+			ns.Print(S.MovedLine())
+		end
+		local line, undercut = S.LoginLine()
+		if line then ns.Print(line) end
+		-- Undercuts also in the middle of the screen, with the alert's sound.
+		if undercut > 0 then
+			local text = count(undercut, "asta superata", "aste superate", "auction undercut", "auctions undercut")
+			if UIErrorsFrame and UIErrorsFrame.AddMessage then UIErrorsFrame:AddMessage(text, 1, 0.6, 0.2) end
+			if ns.db.settings.alertSound ~= false and PlaySound and SOUNDKIT and SOUNDKIT.TELL_MESSAGE then PlaySound(SOUNDKIT.TELL_MESSAGE) end
+		end
+	end
+	if C_Timer and C_Timer.After then C_Timer.After(6, function() ns.Safe(say) end) else ns.Safe(say) end
+end)
+
 ns.On("PLAYER_LOGIN", function()
 	S.Start()
-	if ns.db.settings.hud ~= false then
+	-- The card opens by itself only with the panels on; the minimap button,
+	-- /ac hud and a sync waiting to load bring it up on demand.
+	if ns.PanelsOn() and ns.db.settings.hud ~= false then
 		if C_Timer and C_Timer.After then C_Timer.After(7, function() ns.Safe(S.Show) end) else S.Show() end
 	end
 	-- The countdown and the session's gold move on their own.

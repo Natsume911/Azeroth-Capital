@@ -24,6 +24,8 @@ end
 
 local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
+-- This file tests how the optional panels move and close: the panels are turned on (they are off by default).
+AzerothCapitalDB.settings.panels = true
 mock.fire("PLAYER_LOGIN")
 local W = ns.Windows
 AzerothCapitalDB.settings.autoScan = false

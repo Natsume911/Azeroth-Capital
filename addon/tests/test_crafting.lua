@@ -19,6 +19,8 @@ local function has(text, part) return type(text) == "string" and text:find(part,
 
 local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
+-- This file tests the optional Profession panel: the panels are turned on (they are off by default).
+AzerothCapitalDB.settings.panels = true
 mock.fire("PLAYER_LOGIN")
 local C = ns.CraftQueue
 -- The addon's own path to 300 has its tests in test_planner.lua: here the

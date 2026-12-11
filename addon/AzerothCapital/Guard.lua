@@ -6,10 +6,14 @@
 -- your last scan), the merchant's price and the house's cut, and says so
 -- in the auction window before you post.
 --
--- It only advises: the post button stays the game's own, and the guard
--- never posts, buys or cancels anything. It needs nothing from the desktop
--- app; with the app's data it also knows the sales per day and your floor.
--- /ac guard turns it off and on.
+-- In the game's own sell window it is one line under the Post button
+-- ("prezzo giusto · rende 3g 20s", the bait warning, "attento: sotto il
+-- tuo costo"), its reasons on hover; NativeAuction.lua writes the price it
+-- works out (G.SellPrice) when an item goes in. Beside Auctionator's sale
+-- box it is a small box. It never posts, buys or cancels anything: the
+-- post button stays the game's own. It needs nothing from the desktop app;
+-- with the app's data it also knows the sales per day and your floor.
+-- /ac guard turns it (and the written price) off and on.
 
 local _, ns = ...
 local G = {}
@@ -197,6 +201,7 @@ function G.Assess(a)
 		add(chosen and chosen ~= d.best and "warn" or "ok", text)
 	end
 
+	out.floor = floor
 	local deposit, qty = tonumber(a.deposit), tonumber(a.qty)
 	if deposit and deposit > 0 and qty and qty > 0 and deposit >= DEPOSIT_HEAVY * net * qty then
 		add("warn", string.format(T("Deposito alto: %s, persi se non vende (il %d%% dell'incasso).", "A heavy deposit: %s, lost if it does not sell (%d%% of the takings)."), money(deposit), math.floor(deposit / (net * qty) * 100 + 0.5)))
@@ -516,6 +521,12 @@ function G.Duration(itemID, qty, price, book)
 	local hour = math.floor(ns.Now() / 3600) % 24
 	local a = G.PickDuration({ margin = net - vendor, vendor = vendor, rates = G.DepositRates(neutral), qty = qty, ahead = ahead,
 		sold = sold, sessions = G.ListHours(), hour = hour })
+	-- The app worked the length out on a week of real hours: its answer
+	-- stands (the outcomes above still say what the other length does).
+	local d = ns.AppData()
+	local line = d and type(d.sell) == "table" and d.sell[itemID]
+	local appHours = type(line) == "table" and tonumber(line.d)
+	if appHours and a.reason ~= "not_worth" and G.Outcome(a, appHours) then a.best, a.reason = appHours, "app" end
 	-- Hours to sell: the units before and the lot, at the front about half
 	-- the hours (the curve's mean over a day).
 	a.hours = (ahead + qty) / (0.49 * sold / 24)
@@ -628,6 +639,39 @@ function G.Ask(itemID, ctx)
 	local min = ns.GetPrice(itemID)
 	if min and min >= value * (1 - GAP_COMMODITY) then return heldToUsual(itemID, math.min(min, value), ctx), value, sold, source end
 	return heldToUsual(itemID, value, ctx), value, sold, source
+end
+
+-- The price to write in the game's sell window for `qty` of an item: the
+-- guard's price (the first real price on sale, bait skipped, held to what
+-- the item usually sells for) one copper under it, inside the plan's band
+-- when the item has one (never above its maximum; at its floor when the
+-- competition is under it: `under`), whole silver where the client takes
+-- no copper, and the length the duration advice picks (an id of
+-- Queue.DURATIONS, or nil). nil when nothing tells a price, or for an item
+-- with a random suffix (other suffixes are no reference).
+function G.SellPrice(itemID, qty, link)
+	if not itemID or (link and ns.VariantFromLink and ns.VariantFromLink(link) ~= "") then return nil end
+	local Q = ns.Queue
+	local band = Q and Q.BandFor and Q.BandFor(itemID)
+	local ask, _, _, source = G.Ask(itemID)
+	local price = ask
+	if ask and (source == "live" or source == "scan") then price = ask - 1 end
+	if not price and band then price = band.normal end
+	if not price or price <= 0 then return nil end
+	local under
+	if band then
+		if price > band.max then price = band.max end
+		if price < band.min then price, under = band.min, true end
+	end
+	if C_AuctionHouse and type(C_AuctionHouse.SupportsCopperValues) == "function" then
+		local ok, copper = pcall(C_AuctionHouse.SupportsCopperValues)
+		if ok and copper == false then
+			price = math.max(100, math.floor(price / 100) * 100)
+			if band and price < band.min then price = math.ceil(band.min / 100) * 100 end
+		end
+	end
+	local duration = Q and Q.AdvisedDuration and Q.AdvisedDuration(itemID, qty, price)
+	return { price = price, duration = duration, under = under, floor = band and band.min or nil, plan = band and band.plan or nil }
 end
 
 -- The advice for posting `qty` of an item at `price` each, from everything
@@ -795,23 +839,106 @@ local function render(adapter, a)
 	box:Show()
 end
 
+-- The one line under the game's Post button: what is wrong with the price
+-- (the bait, a merchant paying more, under your cost), else that it is
+-- right and what it brings. `written`: the price NativeAuction.lua wrote
+-- for this item ({ price, under }). Returns the text and its level.
+function G.LineText(a, qty, written)
+	local first = a.lines[1]
+	local use = a.suggest and ("  |cffd9b866" .. string.format(T("Clic: usa %s", "Click: use %s"), money(a.suggest)) .. "|r") or ""
+	if first and first.level == "bad" then return first.text .. use, "bad" end
+	if a.floor and a.price < a.floor then
+		return string.format(T("Attento: sotto il tuo costo (%s).", "Careful: under your cost (%s)."), ns.Coins(a.floor)), "warn"
+	end
+	if written and written.under and written.price == a.price then
+		return T("Attento: la concorrenza vende sotto il tuo costo; a questo prezzo meglio aspettare.", "Careful: the competition sells under your cost; at this price better wait."), "warn"
+	end
+	if first and first.level == "warn" then return first.text .. use, "warn" end
+	-- Nothing to compare with (an item with a random suffix, too few on
+	-- sale, no prices yet): said, never called right.
+	if not first or first.level == "none" then return first and first.text or G.SourceText(a.source), "none" end
+	local net = (tonumber(a.net) or 0) * math.max(1, tonumber(qty) or 1)
+	return string.format(T("Prezzo giusto · rende %s", "Right price · earns %s"), ns.Coins(net)), "ok"
+end
+
+local function renderLine(adapter, a, qty)
+	local line = adapter.line
+	local text, level = G.LineText(a, qty, adapter.written)
+	local c = COLOR[level] or COLOR.none
+	line.text:SetText(text)
+	line.text:SetTextColor(c[1], c[2], c[3])
+	line.level = level
+	line:Show()
+end
+
+-- Its reasons, on hover: every line of the advice, the net and the source.
+local function lineTooltip(adapter, owner)
+	local a = adapter.advice
+	if not (a and GameTooltip) then return end
+	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+	local c = COLOR[a.level] or COLOR.none
+	GameTooltip:AddLine(title(a.level), c[1], c[2], c[3])
+	for _, l in ipairs(a.lines) do
+		local lc = COLOR[l.level] or COLOR.none
+		GameTooltip:AddLine(l.text, lc[1], lc[2], lc[3], true)
+	end
+	GameTooltip:AddLine(a.netLine, 0.62, 0.62, 0.62, true)
+	GameTooltip:AddLine(G.SourceText(a.source), 0.5, 0.5, 0.5, true)
+	GameTooltip:Show()
+end
+
+-- The line's frame, in the free room under the game's Post button.
+local function buildLine(adapter)
+	local f = adapter.frame
+	local line = CreateFrame("Button", nil, f)
+	-- The sell window lays its rows out by itself: the line stays out of it.
+	line.ignoreInLayout = true
+	line:SetSize(330, 46)
+	line:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 14, 108)
+	line.text = line:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	line.text:SetPoint("TOPLEFT", line, "TOPLEFT", 0, 0)
+	line.text:SetWidth(330)
+	line.text:SetJustifyH("LEFT")
+	line.text:SetJustifyV("TOP")
+	if line.text.SetWordWrap then line.text:SetWordWrap(true) end
+	-- The advised price goes in the price field with a click; posting stays
+	-- the game's button.
+	line:SetScript("OnClick", function()
+		local a = adapter.advice
+		if a and a.suggest then
+			try(adapter.set, a.suggest)
+			adapter.key = nil
+			ns.Safe(G.Update, adapter)
+		end
+	end)
+	line:SetScript("OnEnter", function(self) ns.Safe(lineTooltip, adapter, self) end)
+	line:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	line:Hide()
+	return line
+end
+
 -- Reads the window the adapter stands for and shows the advice; works
 -- again only when something changed.
 function G.Update(adapter)
-	local box = adapter.box
-	if not box then return end
-	if not G.Enabled() then box:Hide() adapter.key = nil return end
+	local box, line = adapter.box, adapter.line
+	if not (box or line) then return end
+	local function hide()
+		if box then box:Hide() end
+		if line then line:Hide() end
+	end
+	if not G.Enabled() then hide() adapter.key = nil return end
 	local itemID, location = try(adapter.item)
 	local price = tonumber(try(adapter.price)) or 0
 	if not itemID or price <= 0 then
-		box:Hide()
+		hide()
 		adapter.key, adapter.advice, adapter.shown = nil, nil, nil
 		return
 	end
 	local qty = tonumber(try(adapter.qty)) or 1
 	local duration = tonumber(try(adapter.duration))
 	local deposit = tonumber(try(adapter.deposit))
-	local key = table.concat({ itemID, price, qty, duration or 0, deposit or 0, G.stamp or 0, ns.Scan and ns.Scan.Last() and ns.Scan.Last().at or 0 }, ":")
+	local key = table.concat({ itemID, price, qty, duration or 0, deposit or 0, G.stamp or 0, ns.Scan and ns.Scan.Last() and ns.Scan.Last().at or 0,
+		adapter.written and adapter.written.price or 0 }, ":")
 	if key == adapter.key then return end
 	adapter.key = key
 	local link = location and C_Item and try(C_Item.GetItemLink, location) or nil
@@ -832,7 +959,7 @@ function G.Update(adapter)
 	end
 	local a = G.Evaluate(itemID, price, qty, { link = link, commodity = adapter.commodity, deposit = deposit, duration = duration })
 	adapter.advice, adapter.shown = a, a and itemID or nil
-	if a then render(adapter, a) else box:Hide() end
+	if not a then hide() elseif line then renderLine(adapter, a, qty) else render(adapter, a) end
 end
 
 -- The game's own sell frames (Blizzard_AuctionHouseUI): the item in the
@@ -840,7 +967,7 @@ end
 local function gameAdapter(frame, commodity)
 	if type(frame) ~= "table" or type(frame.PriceInput) ~= "table" or type(frame.GetItem) ~= "function" then return nil end
 	return {
-		name = commodity and "game:commodities" or "game:items", frame = frame, commodity = commodity,
+		name = commodity and "game:commodities" or "game:items", frame = frame, commodity = commodity, inline = true,
 		item = function()
 			local loc = frame:GetItem()
 			if not loc or (loc.IsValid and not loc:IsValid()) then return nil end
@@ -880,7 +1007,8 @@ local function attach(adapter)
 	for _, a in ipairs(G.adapters) do
 		if a.frame == adapter.frame then return end
 	end
-	adapter.box = build(adapter)
+	-- In the game's own window, one line; beside another addon's, a box.
+	if adapter.inline then adapter.line = buildLine(adapter) else adapter.box = build(adapter) end
 	-- A child of the window, so it runs only while the window is shown.
 	adapter.ticker = CreateFrame("Frame", nil, adapter.frame)
 	local wait = 0
@@ -906,6 +1034,14 @@ function G.Attach()
 	return #G.adapters
 end
 
+-- The guard beside a sell window (nil when it is not there).
+function G.AdapterFor(frame)
+	for _, a in ipairs(G.adapters) do
+		if a.frame == frame then return a end
+	end
+	return nil
+end
+
 -- For /ac selftest: which sell windows the guard stands beside.
 function G.Status()
 	local names = {}
@@ -924,10 +1060,11 @@ function G.Toggle()
 	return on
 end
 
--- Whether a guard box is showing this item right now.
+-- Whether a guard box or line is showing this item right now.
 local function showing(itemID)
 	for _, a in ipairs(G.adapters) do
-		if a.shown == itemID and a.box and a.box:IsShown() then return true end
+		local shown = (a.box and a.box:IsShown()) or (a.line and a.line:IsShown())
+		if a.shown == itemID and shown then return true end
 	end
 	return false
 end

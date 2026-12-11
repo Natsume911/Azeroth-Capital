@@ -186,44 +186,49 @@ do
 	mock.fire("AUCTION_HOUSE_SHOW")
 	check(#G.adapters == 1, "once")
 	local adapter = G.adapters[1]
-	local box = adapter.box
+	local line = adapter.line
+	check(line ~= nil and adapter.box == nil, "in the game's own window the guard is one line, not a box")
+	GameTooltip = mock.newTooltip()
+	GameTooltip.SetOwner = function() end
+	GameTooltip.Hide = function() end
 
 	-- The window searched the item: the bait is there.
 	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
 	adapter.ticker.OnUpdate(adapter.ticker, 0.3)
-	check(box:IsShown() and has(box.title:GetText(), "attenzione"), "the box shows with the warning")
-	check(has(box.text:GetText(), "Sembra un'esca") and has(box.text:GetText(), "Netto se vende: 46c"), "the bait and the net")
-	check(has(box.source:GetText(), "in questo momento"), "and the source")
+	check(line:IsShown() and has(line.text:GetText(), "Sembra un'esca") and adapter.advice.level == "bad", "the line shows the bait warning")
+	check(has(line.text:GetText(), "Clic: usa 99c"), "with the advised price a click away: " .. tostring(line.text:GetText()))
+	line.OnEnter(line)
+	local reasons = table.concat(GameTooltip.lines, "\n")
+	check(has(reasons, "attenzione") and has(reasons, "Netto se vende: 46c") and has(reasons, "in questo momento"), "its reasons, the net and the source on hover: " .. reasons)
 	check(AzerothCapitalDB.depositRate and AzerothCapitalDB.depositRate.faction == 3, "the deposit the game asks for 24 hours is kept as this kind of house's rate")
-	check(box.use:IsShown() and has(box.use:GetText(), "Usa 99c"), "a button offers the advised price")
 
 	-- One click puts it in the price field; posting stays the game's button.
-	box.use:Click()
+	line:Click()
 	check(state.price == 99, "the advised price goes in the price field")
-	check(has(box.title:GetText(), "in linea") and not box.use:IsShown(), "and the box follows")
+	check(has(line.text:GetText(), "Prezzo giusto · rende 18s 80c") and adapter.advice.level ~= "bad", "and the line follows: the price is right, and what 20 bring: " .. tostring(line.text:GetText()))
 	check(#mock.calls == 0, "nothing was posted, bought or cancelled by the guard")
 
 	-- Typing another price is read at the next tick.
 	state.price = 60
 	adapter.ticker.OnUpdate(adapter.ticker, 0.3)
-	check(has(box.text:GetText(), "Sembra basso") or has(box.text:GetText(), "esca"), "a new price is read by itself")
+	check(has(line.text:GetText(), "Sembra basso") or has(line.text:GetText(), "esca"), "a new price is read by itself")
 
 	-- An empty slot hides it; so does /ac guard.
 	state.loc = nil
 	G.Update(adapter)
-	check(not box:IsShown(), "no item, no box")
+	check(not line:IsShown(), "no item, no line")
 	state.loc, state.price = { bag = 0, slot = 1 }, 49
 	G.Update(adapter)
-	check(box:IsShown(), "back with the item")
+	check(line:IsShown(), "back with the item")
 	SlashCmdList.AZEROTHCAPITAL("guard")
-	check(AzerothCapitalDB.settings.guard == false and not box:IsShown(), "/ac guard turns it off")
+	check(AzerothCapitalDB.settings.guard == false and not line:IsShown(), "/ac guard turns it off")
 	SlashCmdList.AZEROTHCAPITAL("guard")
-	check(AzerothCapitalDB.settings.guard == true and box:IsShown(), "and on again")
+	check(AzerothCapitalDB.settings.guard == true and line:IsShown(), "and on again")
 
 	-- A window that changes shape breaks nothing.
 	sell.PriceInput.GetAmount = function() error("gone") end
 	G.Update(adapter)
-	check(not box:IsShown() and #(AzerothCapitalDB.errors or {}) == 0, "a failing read hides the box, without errors")
+	check(not line:IsShown() and #(AzerothCapitalDB.errors or {}) == 0, "a failing read hides the line, without errors")
 	sell.PriceInput.GetAmount = function() return state.price end
 
 	-- A post from another window at a bait price: said right after.
@@ -239,7 +244,7 @@ do
 	G.Update(adapter)
 	mock.onScreen = {}
 	other:Click()
-	check(#mock.onScreen == 0, "no second warning when the box shows it")
+	check(#mock.onScreen == 0, "no second warning when the line shows it")
 	state.loc = nil
 	G.Update(adapter)
 	other.OnClick = function() C_AuctionHouse.PostCommodity({ bag = 0, slot = 1 }, 3, 20, 99) end
@@ -314,16 +319,23 @@ do
 	check(ns.GetPrice(9999999) == nil, "nor an item it does not know")
 	local a = G.Evaluate(2447, 70, 20, { commodity = true })
 	check(a.source == "auctionator" and a.level == "warn" and has(a.lines[1].text, "30%") and has(G.SourceText(a.source), "Auctionator"), "the guard compares with it, and says so")
-	-- The tooltip says where the price comes from, and when a merchant pays more.
+	-- The tooltip says where the price comes from, and when a merchant pays
+	-- more (the references with Shift held).
 	local tip = mock.newTooltip()
 	mock.tooltipHooks[1](tip, { id = 2447 })
 	local text = table.concat(tip.lines, "\n")
-	check(has(text, "Auctionator, oggi") and has(text, "Valore di mercato | 100c") and has(text, "Dati: i prezzi di Auctionator"), "prices in the tooltip from Auctionator: " .. text)
+	check(has(text, "Auctionator, oggi") and has(text, "Prezzo | 100c") and not has(text, "Dati:"), "prices in the tooltip from Auctionator, the references kept for Shift: " .. text)
+	IsShiftKeyDown = function() return true end
+	tip = mock.newTooltip()
+	mock.tooltipHooks[1](tip, { id = 2447 })
+	text = table.concat(tip.lines, "\n")
+	check(has(text, "Dati: i prezzi di Auctionator"), "with Shift, where they come from: " .. text)
 	check(not has(text, "mercante"), "no merchant line when the auction pays more")
 	tip = mock.newTooltip()
 	mock.tooltipHooks[1](tip, { id = 3371 })
 	text = table.concat(tip.lines, "\n")
-	check(has(text, "Rende di più al mercante | 1c") and has(text, "all'asta 0c netti") and has(text, "Auctionator, 1 g fa"), "a merchant pays more than the auction nets: " .. text)
+	check(has(tip.lines[1], "Al mercante: 1c") and has(text, "Rende di più al mercante | 1c") and has(text, "all'asta 0c netti") and has(text, "Auctionator, 1 g fa"), "a merchant pays more than the auction nets, said first: " .. text)
+	IsShiftKeyDown = function() return false end
 	-- A version of Auctionator without these functions, or one that fails, breaks nothing.
 	Auctionator.API.v1.GetAuctionPriceByItemID = function() error("changed") end
 	check(ns.GetPrice(2447) == nil, "a failing call is no price")

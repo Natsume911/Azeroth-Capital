@@ -9,8 +9,11 @@
 --
 -- Searching is a normal query. Buying, posting and cancelling are
 -- restricted by the game to hardware events: each one happens only inside
--- the click handler of the panel's button, one game action per click.
--- Nothing here loops over restricted calls or acts on its own.
+-- the click handler of the optional panel's button, one game action per
+-- click. Nothing here loops over restricted calls or acts on its own. With
+-- the panels off (the default) the lists feed the game's own window
+-- (NativeAuction.lua: the chips, the sell window's price, the corners) and
+-- the Auctions tab's quiet check of your auctions; the game's buttons act.
 
 local _, ns = ...
 local Q = {}
@@ -236,8 +239,9 @@ end
 -- The Buy tab's lines, worked out without touching the queue: the list,
 -- the session's budget and what it already spent, and the status line.
 -- With Auctionator's list chosen for buying, the plan's lines are bought
--- there and the panel keeps the rest.
-function Q.BuyList()
+-- there and the panel keeps the rest; `all`: every line all the same (the
+-- shopping chips over the game's search show the whole list).
+function Q.BuyList(all)
 	local matches, exported, here = Q.HouseMatches()
 	-- At another house of the same economy (Blackwater for a faction's
 	-- prices, or the other way round) the lists of the exported house do
@@ -264,7 +268,7 @@ function Q.BuyList()
 	local ledger = Q.Ledger()
 	local list, budget = {}, 0
 	-- The plan's lines go to Auctionator's list when the player chose it.
-	local planHere = not (ns.AuctionUI and ns.AuctionUI.BuyWithAuctionator and ns.AuctionUI.BuyWithAuctionator())
+	local planHere = all or not (ns.AuctionUI and ns.AuctionUI.BuyWithAuctionator and ns.AuctionUI.BuyWithAuctionator())
 	for _, l in ipairs((matches and planHere) and ns.Lists().shopping or {}) do
 		if not l.vendor and positive(l.max) and positive(l.n) then
 			budget = budget + l.n * l.max
@@ -430,6 +434,22 @@ function Q.MarkResetLot(itemID)
 	for id, day in pairs(c.resetLots) do
 		if type(day) ~= "number" or day < today() - 8 then c.resetLots[id] = nil end
 	end
+end
+
+-- The price band of an item to post: the plan's (min, normal, max) when
+-- the app's lists are for this house, else today's lot of the stock for the
+-- reset. nil when neither has it (the guard's price stands alone then).
+function Q.BandFor(itemID)
+	if ns.AppData() and not Q.HouseMatches() then return nil end
+	for _, l in ipairs(ns.Lists().posts or {}) do
+		if l.i == itemID and positive(l.min) and positive(l.normal) and positive(l.max) and l.min <= l.normal and l.normal <= l.max then
+			return { min = l.min, normal = l.normal, max = l.max, plan = true }
+		end
+	end
+	for _, l in ipairs(Q.ResetLots()) do
+		if l.i == itemID then return { min = l.min, normal = l.normal, max = l.max, reset = true } end
+	end
+	return nil
 end
 
 -- The Sell tab's lines without touching the queue, and its status line.

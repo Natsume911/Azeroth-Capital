@@ -28,7 +28,7 @@
 ## In short
 
 - **What it is**: a free auction house and gold-making tool for World of Warcraft: Forever (the classic-era game launched in November 2026): an in-game addon and a desktop app for macOS and Windows.
-- **What the addon does**: it advises at the moment you act. Before you post it warns when the price is bait, below a merchant's or far under today's value; before you buy a recipe it says in how many crafts it pays for itself; beside the profession window it shows the profit of every recipe and what a skill point costs; before you buy materials it checks the margins again.
+- **What the addon does**: it works inside the game's own windows and advises at the moment you act. An item's tooltip starts with what to do with it (*Craft 5 · +60s*, *Sell at 54c*, *Buy up to 20 at ≤ 12s*); the profession window shows each recipe's profit and writes the plan's quantity in its own box; at the auction house the shopping list sits over the search and the right price is already written when you sell, with a warning when a price is bait or under your cost. You press the game's own buttons; no window of the addon's own is needed.
 - **Does the addon need the app?** No. On its own it guards your posts, scans the auction house for prices (or reads Auctionator's), values your recipes and your bags, and works out each profession's path to 300. The app adds what needs history and sales: the production plan, the quantities the market buys, the recipes worth buying, forecasts and alerts.
 - **Does it automate?** No: one click or key press per action, as Blizzard's add-on policy requires; no sniper, no fast buying.
 - **Works with** Auctionator (shopping lists, prices, selling tab). No TradeSkillMaster account, groups or operations needed.
@@ -81,27 +81,27 @@ The app opens on **Today**: what to do now to make gold, in plain words. *Your c
 
 ### In game (addon)
 - **Automatic sync**: when the game saves (`/reload`, logout), the app imports the data and prepares the new lists for the addon, also after every market refresh. The addon updates together with the app; when an update adds new files, the app tells you to quit and restart WoW, because `/reload` is not enough.
-- **Prices in item tooltips**, and the plan where it applies: *To buy* (how many are left, at most at what price) and *Sell at* (with the floor not to go below). On gear, *For you*: the points the piece gains or loses for your character over the one you wear, and the stats that change.
-- **Auction house panel**:
-  - buy within the price ceiling, checking the final total;
-  - post in the right price range;
-  - cancel undercut auctions.
+- **Inside the game's own windows, no window of the addon's own**: what to do, where you already look.
+  - *Item tooltips*: the first line says what to do with the item, with the number (*Buy up to 20 at ≤ 12s*, *Craft 5 · +60s*, *Sell at 54c (sells within the day)*, *Keep it: …*, *To a merchant: 3s*; on gear, *For you: +12 points*); then the price and sales a day with their source. Shift shows the rest (event, references, the gear's stats, a recipe's figures).
+  - *Profession window*: each recipe of the game's list shows its profit per craft (green when it pays), a gold mark on the plan's recipes and *to level* on the path's next one; picking a planned recipe writes the plan's count in the game's quantity box, and the recipe's pane says *Plan: 5 · earns about 60s*. You press the game's Create.
+  - *Auction house*: the shopping list as chips over the window (*Earthroot ×20 ≤ 15s*); a click runs the game's search and its buy page gets the quantity left and the price ceiling; a bought line leaves the strip. Put an item in the game's sell window and the right price and length are written, with one line saying why (*Right price · earns 3g 20s*, *Careful: under your cost*, the bait warning). What to sell today gets a gold corner in your bags; undercut auctions get a red label on the game's Auctions tab. You press the game's Buy, Post and Cancel.
+  - *Login*: one chat line with the day's plan (*today buy 6 materials, craft 5 Elixir, sell 4 products: about 38g*); the minimap button's tooltip lists the same steps and where.
 
-  Every action is a click of yours, within a spending limit: the plan's budget, counting every purchase since the app's last export (a reload does not reset it). Every auction house purchase is recorded, whichever window made it (this panel, Auctionator or the game's own), and purchases still on their way in the mail already count as yours, so no list buys twice.
-- **With Auctionator**: the app's lists become Auctionator shopping lists (*Azeroth Capital · Shopping* and *Azeroth Capital · Bargains*), with quantity and price ceiling. Our Auction panel opens beside it all the same, for selling and undercut auctions; an option leaves the plan's buying to Auctionator's list.
-- **Seller's guard**: when you put something up for sale, a box in the auction window says if the price you are about to post copies a bait listing (*only 1 at 50s, then 4,200 at 1g*), is below what a merchant pays, far under today's price or under your floor, with the net after the cut. One click takes the advised price; posting stays yours. It needs no desktop app.
+  Every auction house purchase is recorded, whichever window made it (the game's own, Auctionator, or the optional panel), and purchases still on their way in the mail already count as yours, so no list buys twice.
+- **The panels, on demand**: the Next step card, the Auction panel (buy within the price ceiling checking the final total, post in the right price range, cancel undercut auctions, within the plan's spending limit) and the Profession panel are off by default. *Azeroth Capital panels* in the options (or `/ac panels`) opens them by themselves again; the minimap button (click: Next step; right click: the terminal) and `/ac` open them any time.
+- **With Auctionator**: the app's lists become Auctionator shopping lists (*Azeroth Capital · Shopping* and *Azeroth Capital · Bargains*), with quantity and price ceiling; the chips stay over the game's window too. With the panels on, our Auction panel opens beside it for selling and undercut auctions; an option leaves the plan's buying to Auctionator's list.
+- **Seller's guard**: when you put something up for sale, it writes the right price in the game's sell window and one line under the Post button says if a price copies a bait listing (*only 1 at 50s, then 4,200 at 1g*), is below what a merchant pays, far under today's price or under your cost, or that it is right and what it earns. One click takes the advised price; posting stays yours. It needs no desktop app.
 - **Is this recipe worth buying?** The tooltip of an item that teaches a recipe says, before you buy it, what a craft earns at today's prices, how many of the product sell a day, in how many crafts the recipe pays for itself, and whether one of your characters already knows it.
-- **Profit on every recipe** in the profession window: each recipe you know with its profit per craft at today's prices (product net of the cut, reagents at a merchant's or the auction house's price), sales a day when known, and a note when selling the reagents pays more. It needs no desktop app.
+- **Profit on every recipe** in the profession window's own list: each recipe you know with its profit per craft at today's prices (product net of the cut, reagents at a merchant's or the auction house's price); the optional Profession panel adds sales a day and a note when selling the reagents pays more. It needs no desktop app.
 - **Margins checked on the spot**: at the auction house, before you buy the plan's materials, the addon searches the products too and prices each planned craft again at the prices of that minute; what would now lose money is set aside and named.
-- **The path to 300 of each profession**, beside the profession window: which recipe from which skill to which at your auction house's prices, following each recipe's colours (orange, yellow, green, grey), with the crafts left from where you stand, the ranks and where to learn them (trainer, book or quest), the recipes to learn and where (your trainer's own skill and price, or the item to buy and what it costs today), and the whole shopping list, recipes included, sent to the auction panel in one click. It needs no desktop app: the addon works it out from the recipes the game lists, the game's skill thresholds and your scan's prices; with the app the path also sells what the market takes of each product.
-- **Windows like the game's**: every panel drags by its title bar, stays where you leave it and closes with the game window it belongs to.
+- **The path to 300 of each profession**: its next recipe marked *to level* in the game's list with the crafts its stretch takes written in the count box and, in the optional Profession panel, which recipe from which skill to which at your auction house's prices, following each recipe's colours (orange, yellow, green, grey), with the crafts left from where you stand, the ranks and where to learn them (trainer, book or quest), the recipes to learn and where (your trainer's own skill and price, or the item to buy and what it costs today), and the whole shopping list, recipes included, sent to the auction panel in one click. It needs no desktop app: the addon works it out from the recipes the game lists, the game's skill thresholds and your scan's prices; with the app the path also sells what the market takes of each product.
+- **Windows like the game's**: every optional panel drags by its title bar, stays where you leave it and closes with the game window it belongs to.
 - **Prices from the first minute**: your own scan, the app's hourly data, or the prices Auctionator already has, whichever is there.
-- **Minimap button** with the logo: click for the terminal, right click for the Next step panel.
+- **Minimap button** with the logo: its tooltip says today's plan in three steps and where; click for the Next step card, right click for the terminal.
 - **Full auction house scan in game** (by itself when you open the auction house, or `/ac scan`; about once every 15 minutes): prices of the house you stand at, Blackwater included, right now. Tooltips and the terminal use them at once; the app imports them at the next save.
 - **The terminal in game** (`/ac`): one window with four tabs. *Today*: your cycle (buy, craft, sell) with the plan's expected profit, today's bargains, your stock and the next event. *Market*: search any item by name or ID for its prices, sales a day, a week of prices as a chart and what your plan says about it, plus the market's move and its most traded items. *Production*: what is left to craft and to buy. *Sell*: what your bags can post and at what price, and undercut auctions. The numbers are the app's; nothing needs the desktop while you play.
-- **Next step panel**: what to do now in the cycle (buy, collect the mail, craft, sell), the gold this session made and the next event; it follows bags, money and mail as you play (`/ac hud`).
-- **One guide, one button, one key**: the *Next step* card says what to do now and its big button does it (*Take me there* when you are elsewhere, *Open Alchemy* for a craft); *Choose a key* on the card binds a key to the same action in one press. Each press does one action where you are. At the auction house it buys the plan line by line (a whole line per purchase, about two presses per material), at the profession window it crafts a whole planned batch, at the mailbox, merchant and bank it runs their errand. Every press is one action of yours, as Blizzard requires; `/click AzerothCapitalNextButton` for macros.
-- **Craft queue** beside the profession window, one click per batch.
+- **Next step card** (optional): what to do now in the cycle (buy, collect the mail, craft, sell), the gold this session made and the next event; it follows bags, money and mail as you play (a click on the minimap button, or `/ac hud`).
+- **One key**: *Choose a key* on the card binds the Next step to a key. With the panels off it works on the game's windows: at the auction house it searches the next chip, writes the quantity and puts the next thing to sell in the sell window, priced; at the profession window it picks the next planned recipe, count written; at the mailbox, merchant and bank it runs their errand. The game's buttons buy, post and craft. With the card open, it does the card's action (one action of yours per press, as Blizzard requires); `/click AzerothCapitalNextButton` for macros.
 - **Errands** beside the game's windows: buy the plan's vendor reagents at the merchant, collect the auction house mail, take the plan's reagents out of the bank.
 - **Gathering routes** on the game's own world map, with TomTom or the map pin, and in the app on the zone's real map (drawn from the game installed on your Mac). Herb, ore and fishing nodes record themselves when you loot them.
 - **Places with TomTom**: the trainers, merchants, auction houses, banks and mailboxes you use are noted by themselves, and the rank trainers of the path to 300 come with their position. A click (on a rank in the path, a pin on the world map) or `/ac go bank` sets a TomTom waypoint with its arrow, or the game's map pin.
@@ -192,12 +192,12 @@ For development: after the first build, open `apple/Package.swift` in Xcode.
 
 ## First launch
 
-A step-by-step guide to your first run, from the download to the auction house panel in game: [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md).
+A step-by-step guide to your first run, from the download to the auction house in game: [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md).
 
 1. Choose language, region, ruleset and faction, and accept the notes on the data sources.
 2. **Prices**: they work right away with Umbral Market. For the Blizzard API, create a free client at [develop.battle.net](https://develop.battle.net/access/clients) and paste the Client ID and Client Secret in Settings: they stay in the Keychain.
 3. **Addon**: follow the *To start* panel on Today. Choose the `_forever_` folder and install the addon. In game, enable "Azeroth Capital", open your bank, mailbox and professions, then `/reload`.
-4. From here on everything is automatic: the app imports every game save and prepares prices and lists for the addon. In game, the *Load* button on the Next step card (or `/reload`) is all it takes.
+4. From here on everything is automatic: the app imports every game save and prepares prices and lists for the addon. In game, `/reload` (or *Sync* in the terminal, then *Load*) is all it takes; the login line says the day's plan.
 5. **Updates**: Settings → *Version and updates* → *Copy*, then paste the command into Terminal. You need GitHub CLI, once.
 
 Just want to look around? Settings → *Demo mode (fictional data)* (a made-up market and items).
@@ -216,10 +216,11 @@ The addon is on [CurseForge](https://www.curseforge.com/wow/addons/azeroth-capit
 /ac route [zone|next|clear|list]
 /ac go bank|mail|auction|trainer|NAME   the way there: TomTom (or the map pin)
 /ac ruleset auto|normal|pvp|rp|rp-pvp
-/ac tooltip           tooltip prices on/off
+/ac panels            the addon's panels open by themselves on/off (off: all in the game's windows)
+/ac tooltip           what to do and prices in tooltips on/off
 /ac ah                auction house panel on/off
-/ac craft             craft queue beside the profession on/off
-/ac hud               Next step panel on/off
+/ac craft             profession panel on/off
+/ac hud               Next step card on/off (also: click the minimap button)
 /ac notices           notices from the app (undercut auctions…)
 /ac sound             alert sound on/off
 /ac lang it|en|auto   addon language (auto: the app's)
@@ -283,7 +284,7 @@ Details, threat model and the latest audit (with fixes) in [`docs/SECURITY.md`](
 
 ## Documentation
 
-- [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md) — step-by-step first run, from the download to the auction house panel in game
+- [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md) — step-by-step first run, from the download to the auction house in game
 - [`docs/ADDON.md`](docs/ADDON.md) — addon guide: commands, SavedVariables schema, `AppData.lua`
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — modules, data flows, database, Windows port
 - [`docs/SECURITY.md`](docs/SECURITY.md) — threat model and controls

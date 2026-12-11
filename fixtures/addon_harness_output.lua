@@ -523,13 +523,11 @@ AzerothCapitalDB = {
 			[7] = "map art of 0 maps, 0 explored areas; API missing; world map pins not drawn yet",
 			[8] = "trainer windows read: cooking 2; API present, item links",
 			[9] = "game windows: auction AuctionHouseFrame, bank ?, craft ProfessionsFrame, mail ?, merchant ?; visit state not readable",
-			[10] = "panel auction: closed, beside AuctionHouseFrame, game window AuctionHouseFrame",
-			[11] = "panel craft: open, beside ProfessionsFrame, game window ProfessionsFrame",
-			[12] = "panel mail: closed, on screen, game window not on screen",
-			[13] = "client 1.60.1 (71309), interface 16001",
-			[14] = "locale itIT",
+			[10] = "panel mail: closed, on screen, game window not on screen",
+			[11] = "client 1.60.1 (71309), interface 16001",
+			[12] = "locale itIT",
 		},
-		["ok"] = 15,
+		["ok"] = 16,
 		["r"] = {
 			[1] = {
 				["n"] = "File dell'addon",
@@ -588,17 +586,63 @@ AzerothCapitalDB = {
 				["ok"] = true,
 			},
 			[15] = {
+				["n"] = "Nel gioco: Tooltip: cosa fare con l'oggetto",
+				["ok"] = true,
+				["x"] = "agganciato",
+			},
+			[16] = {
+				["n"] = "Nel gioco: Asta: lista della spesa sopra la ricerca",
+				["ok"] = false,
+				["x"] = "spento: manca AuctionHouseFrame.SearchBar",
+			},
+			[17] = {
+				["n"] = "Nel gioco: Asta: quantità e tetto quando compri",
+				["ok"] = false,
+				["x"] = "spento: manca AuctionHouseFrame.CommoditiesBuyFrame",
+			},
+			[18] = {
+				["n"] = "Nel gioco: Asta: prezzo scritto quando vendi",
+				["ok"] = false,
+				["x"] = "spento: manca AuctionHouseFrame.CommoditiesSellFrame.PriceInput",
+			},
+			[19] = {
+				["n"] = "Nel gioco: Asta: angolo d'oro su cosa vendere",
+				["ok"] = false,
+				["x"] = "spento: manca ContainerFrameUtil_EnumerateContainerFrames",
+			},
+			[20] = {
+				["n"] = "Nel gioco: Asta: superate nella scheda Aste",
+				["ok"] = false,
+				["x"] = "spento: manca AuctionHouseFrame.AuctionsFrame",
+			},
+			[21] = {
+				["n"] = "Nel gioco: Professione: profitto nell'elenco delle ricette",
+				["ok"] = false,
+				["x"] = "spento: manca ProfessionsFrame.CraftingPage",
+			},
+			[22] = {
+				["n"] = "Nel gioco: Professione: quantità del piano nel riquadro",
+				["ok"] = false,
+				["x"] = "spento: manca ProfessionsFrame.CraftingPage",
+			},
+			[23] = {
+				["n"] = "Nel gioco: Professione: una riga nei dettagli",
+				["ok"] = false,
+				["x"] = "spento: manca ProfessionsFrame.CraftingPage",
+			},
+			[24] = {
 				["n"] = "Talenti",
 				["ok"] = true,
 				["x"] = "classic",
 			},
 		},
-		["total"] = 15,
+		["total"] = 24,
 		["v"] = "0.7.0",
 	},
 	["settings"] = {
 		["alertSound"] = true,
 		["craftPanel"] = true,
+		["native"] = 1,
 		["ruleset"] = "auto",
 		["tooltip"] = true,
 		["windows"] = {

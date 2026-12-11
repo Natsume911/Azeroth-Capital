@@ -1,0 +1,342 @@
+-- Azeroth Capital — inside the game's own windows. No window of the
+-- addon's own is needed for the day's work:
+--   * an item's tooltip starts with what to do with it, in plain words
+--     with the number (N.Verdict, shown by Market.lua);
+--   * the profession window shows each recipe's profit, marks the plan's
+--     recipes and the path's next one, and writes the plan's quantity in
+--     its own box (NativeCraft.lua);
+--   * the auction house gets the shopping list as chips over its search,
+--     the quantity and price ceiling when buying, the right price written
+--     when selling, a gold corner on what to sell and a red label on
+--     undercut auctions (NativeAuction.lua);
+--   * the login says the day's plan in one chat line, the minimap button's
+--     tooltip lists its steps (Session.lua, Minimap.lua).
+--
+-- Every hook into a Blizzard frame is attached through N.Try: a frame or a
+-- field this client does not have leaves that part off and says why in
+-- /ac selftest; the rest works. Buying, posting, cancelling and crafting
+-- stay the player's own click on the game's buttons: nothing here calls
+-- them.
+
+local _, ns = ...
+local N = { list = {}, by = {} }
+ns.Native = N
+
+local function T(it, en) return ns.T(it, en) end
+
+-- -------------------------------------------------------------- the hooks
+
+-- An integration with a game window: `key`, its name for the self-test
+-- ({ it, en }) and what it waits for before the window is loaded.
+function N.Define(key, label, waits)
+	local e = N.by[key]
+	if e then return e end
+	e = { key = key, label = label, waits = waits, state = "waiting" }
+	N.by[key] = e
+	N.list[#N.list + 1] = e
+	return e
+end
+
+-- Sets an integration's state: "attached", "waiting" (its window is not
+-- loaded yet) or "off" (this client lacks what it needs), with the reason.
+function N.Set(key, state, why)
+	local e = N.by[key]
+	if not e then return end
+	e.state, e.why = state, why and tostring(why):sub(1, 160) or nil
+end
+
+-- The value at a dotted path from the globals ("AuctionHouseFrame.SearchBar")
+-- when it has the type wanted; second value: the path that is missing.
+function N.Find(path, want)
+	local t = _G
+	local walked = {}
+	local parts = {}
+	for part in path:gmatch("[^%.]+") do parts[#parts + 1] = part end
+	for i, part in ipairs(parts) do
+		walked[#walked + 1] = part
+		t = t[part]
+		if i == #parts then
+			if (want and type(t) ~= want) or t == nil then return nil, table.concat(walked, ".") end
+		elseif type(t) ~= "table" then
+			return nil, table.concat(walked, ".")
+		end
+	end
+	return t
+end
+
+-- The first of `paths` ({ path, type }) that is missing, or nil when all
+-- are there.
+function N.Missing(paths)
+	for _, p in ipairs(paths) do
+		local _, missing = N.Find(p[1], p[2])
+		if missing then return missing end
+	end
+	return nil
+end
+
+-- Runs a post-hook after `obj[method]` (the original runs untouched; an
+-- error in `fn` is caught). False when there is nothing to hook.
+function N.Hook(obj, method, fn)
+	if not (hooksecurefunc and type(obj) == "table" and type(obj[method]) == "function") then return false end
+	hooksecurefunc(obj, method, function(...) ns.Safe(fn, ...) end)
+	return true
+end
+
+-- Attaches an integration once: `attach` returns true (attached), "wait"
+-- and why (its window is not loaded yet), or false and what is missing.
+-- An error leaves it off and is recorded.
+function N.Try(key, attach)
+	local e = N.by[key]
+	if not e then return nil end
+	if e.state == "attached" then return "attached" end
+	local ok, done, why = pcall(attach)
+	if not ok then
+		N.Set(key, "off", done)
+		ns.RecordError(done)
+	elseif done == true then
+		N.Set(key, "attached")
+	elseif done == "wait" then
+		N.Set(key, "waiting", why)
+	else
+		N.Set(key, "off", why and (T("manca ", "missing ") .. tostring(why)) or nil)
+	end
+	return e.state
+end
+
+-- For /ac selftest: one result per integration ({ n, ok, x }); waiting
+-- is fine (the game loads those windows when they first open).
+function N.Results()
+	local out = {}
+	for _, e in ipairs(N.list) do
+		local text
+		if e.state == "attached" then
+			text = T("agganciato", "attached")
+		elseif e.state == "waiting" then
+			text = T("in attesa: ", "waiting: ") .. tostring(e.why or T(e.waits[1], e.waits[2]))
+		else
+			text = T("spento: ", "off: ") .. tostring(e.why or "?")
+		end
+		out[#out + 1] = { n = T("Nel gioco: ", "In game: ") .. T(e.label[1], e.label[2]), ok = e.state ~= "off", x = text }
+	end
+	return out
+end
+
+-- The key on the game's own windows (Session.lua's ns.NextAction): the
+-- auction house's step, else the profession window's. nil elsewhere.
+function N.Next()
+	local A, K = ns.NativeAuction, ns.NativeCraft
+	local did = A and A.Next and A.Next()
+	if did then return did end
+	return K and K.Next and K.Next() or nil
+end
+
+N.Define("tooltip", { "Tooltip: cosa fare con l'oggetto", "Tooltip: what to do with the item" }, { "si aggancia al caricamento", "attaches when the addon loads" })
+
+-- Shift shows more in a tooltip: an item tooltip already on screen is drawn
+-- again when it is pressed or let go (where the client can).
+ns.On("MODIFIER_STATE_CHANGED", function(_, key)
+	if key ~= "LSHIFT" and key ~= "RSHIFT" then return end
+	local tt = GameTooltip
+	if type(tt) == "table" and tt.IsShown and tt:IsShown() and type(tt.RefreshData) == "function" then pcall(tt.RefreshData, tt) end
+end)
+
+-- ------------------------------------------------------------ the verdict
+
+local GOLD = { 0.85, 0.72, 0.4 }
+local GREEN = { 0.4, 0.86, 0.5 }
+local ORANGE = { 1, 0.76, 0.3 }
+local RED = { 1, 0.36, 0.33 }
+local GREY = { 0.62, 0.62, 0.62 }
+N.COLORS = { gold = GOLD, green = GREEN, orange = ORANGE, red = RED, grey = GREY }
+
+local function positive(v)
+	return type(v) == "number" and v == v and v > 0 and v < 1e15
+end
+
+local function coins(c) return ns.Coins(c) end
+
+local function bags(itemID)
+	return (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, false)) or 0
+end
+
+-- How fast a lot sells, in words: the app's measure for the item, else the
+-- guard's estimate from the sales a day (nil when unknown).
+function N.Speed(itemID, qty, price)
+	local d = ns.AppData()
+	local line = d and type(d.sell) == "table" and d.sell[itemID]
+	local s = type(line) == "table" and line.s
+	local hours
+	if s == "within_day" then hours = 12 elseif s == "two_or_three" then hours = 48 elseif s == "slow" then hours = 100 end
+	if not hours and ns.Guard and ns.Guard.Duration and positive(price) then
+		local a = ns.Guard.Duration(itemID, qty or 1, price)
+		hours = a and tonumber(a.hours)
+	end
+	if not hours then return nil end
+	if hours <= 24 then return T("si vende in giornata", "sells within the day") end
+	if hours <= 72 then return T("si vende in 2-3 giorni", "sells in 2-3 days") end
+	return T("si vende piano", "sells slowly")
+end
+
+local function sellAt(itemID, price, qty)
+	local speed = N.Speed(itemID, qty, price)
+	return string.format(T("Vendi a %s", "Sell at %s"), coins(price)) .. (speed and (" (" .. speed .. ")") or "")
+end
+
+-- What the planned crafts left make and use, for the verdict.
+local function plannedCrafts(lists)
+	local C = ns.CraftQueue
+	local out = {}
+	for _, line in ipairs(lists.crafts or {}) do
+		local sch = ns.db and ns.db.schematics and ns.db.schematics[line.spell]
+		local n = tonumber(line.n) or 0
+		local left = n - (C and C.Done and C.Done(line.spell) or 0)
+		if sch and left > 0 then
+			out[#out + 1] = { spell = line.spell, sch = sch, left = left, name = ns.Plain(line.name or sch.name or ""),
+				profit = (tonumber(line.profit) and n > 0) and math.floor(line.profit * left / n + 0.5) or nil }
+		end
+	end
+	return out
+end
+
+-- What to do with an item, in one line of plain words with the number:
+-- { text, color, kind }, or nil when there is nothing to say. In order:
+-- buy it (the plan's list, a bargain, a trade between houses), craft it
+-- (the plan, the stock for the reset), sell it (the plan, today's lot,
+-- your bags), the app's word on your stock, a merchant paying more, a
+-- recipe worth learning, a piece of gear for you, a reagent to keep.
+-- `o`: { min = lowest price, gain = gear points } when already known.
+function N.Verdict(itemID, link, o)
+	if not itemID then return nil end
+	o = o or {}
+	local d = ns.AppData()
+	local lists = ns.Lists()
+	local Q, G = ns.Queue, ns.Guard
+	local bought = (d and Q and Q.Ledger and Q.Ledger().bought) or {}
+
+	-- Buy.
+	for _, l in ipairs(lists.shopping or {}) do
+		if l.i == itemID and positive(l.n) then
+			local need = l.n - (bought[itemID] or 0)
+			if need > 0 and l.vendor then
+				return { text = string.format(T("Compra %d da un mercante", "Buy %d from a merchant"), need), color = GOLD, kind = "buy" }
+			elseif need > 0 and positive(l.max) then
+				return { text = string.format(T("Compra fino a %d a ≤ %s", "Buy up to %d at ≤ %s"), need, coins(l.max)), color = GOLD, kind = "buy" }
+			end
+		end
+	end
+	local deals = d and d.deals or (ns.History and ns.History.Deals and ns.History.Deals()) or {}
+	for _, l in ipairs(deals) do
+		if l.i == itemID and positive(l.n) and positive(l.max) then
+			local need = l.n - (bought[itemID] or 0)
+			if need > 0 then
+				return { text = string.format(T("Compra fino a %d a ≤ %s (occasione)", "Buy up to %d at ≤ %s (a bargain)"), need, coins(l.max)), color = GOLD, kind = "buy" }
+			end
+		end
+	end
+	for _, l in ipairs(type(lists.carry) == "table" and lists.carry or {}) do
+		if l.i == itemID and positive(l.max) and positive(l.sell) and positive(l.n) then
+			local need = l.n - (bought[itemID] or 0)
+			if need > 0 then
+				return { text = string.format(T("Compra fino a %d a ≤ %s, rivendi a %s", "Buy up to %d at ≤ %s, sell at %s"), need, coins(l.max), coins(l.sell)), color = GOLD, kind = "buy" }
+			end
+		end
+	end
+
+	-- Craft.
+	local planned = plannedCrafts(lists)
+	for _, k in ipairs(planned) do
+		if k.sch.out == itemID then
+			return { text = string.format(T("Crea %d", "Craft %d"), k.left) .. (k.profit and (" · " .. ns.Signed(k.profit)) or ""), color = GOLD, kind = "craft" }
+		end
+	end
+	local reset = d and type(d.reset) == "table" and type(d.reset.lines) == "table" and d.reset.lines or {}
+	for _, l in ipairs(reset) do
+		local spell = tonumber(l.spell)
+		if l.i == itemID and spell and spell > 0 then
+			local left = (tonumber(l.n) or 0) - (ns.CraftQueue and ns.CraftQueue.Done(spell) or 0)
+			if left > 0 then return { text = string.format(T("Crea %d per il reset", "Craft %d for the reset"), left), color = GOLD, kind = "craft" } end
+		end
+	end
+
+	-- Sell.
+	for _, l in ipairs(lists.posts or {}) do
+		if l.i == itemID and positive(l.normal) then
+			return { text = sellAt(itemID, l.normal, math.max(1, math.min(tonumber(l.n) or 1, math.max(1, bags(itemID))))), color = GREEN, kind = "sell" }
+		end
+	end
+	for _, l in ipairs(reset) do
+		if l.i == itemID and (tonumber(l.lots) or 0) > 0 and bags(itemID) > 0 and G then
+			local c = ns.Char and ns.Char()
+			local posted = c and type(c.resetLots) == "table" and c.resetLots[itemID]
+			local ask = posted ~= math.floor(ns.Now() / 86400) and G.Ask(itemID)
+			if ask then return { text = string.format(T("Vendi un lotto oggi a %s (reset)", "Sell one lot today at %s (reset)"), coins(ask)), color = GREEN, kind = "sell" } end
+		end
+	end
+
+	-- The app's word on the stock.
+	local stock = d and type(d.terminal) == "table" and d.terminal.stock or {}
+	for _, l in ipairs(type(stock) == "table" and stock or {}) do
+		if l.i == itemID then
+			local text = type(l.text) == "string" and l.text ~= "" and ns.Plain(l.text) or nil
+			if l.action == "keep" then
+				return { text = T("Tienilo", "Keep it") .. (text and (": " .. text) or ""), color = GREY, kind = "keep" }
+			elseif l.action == "vendor" and G and G.VendorPrice(itemID) then
+				return { text = string.format(T("Al mercante: %s", "To a merchant: %s"), coins(G.VendorPrice(itemID))), color = ORANGE, kind = "vendor" }
+			elseif l.action == "sell" and positive(tonumber(l.value)) and positive(tonumber(l.n)) then
+				return { text = sellAt(itemID, math.floor(l.value / l.n), l.n), color = GREEN, kind = "sell" }
+			elseif l.action == "craft" then
+				return { text = T("Crealo", "Craft with it") .. (text and (": " .. text) or ""), color = GOLD, kind = "craft" }
+			end
+		end
+	end
+
+	-- Without the app: what the bags hold that pays more at auction.
+	local min = o.min or (ns.GetPrice(itemID))
+	local cut = G and G.Cut() or 0.05
+	local vendor = G and G.VendorPrice(itemID)
+	if not d and G and bags(itemID) > 0 and (not link or ns.VariantFromLink(link) == "") then
+		local ask = G.Ask(itemID)
+		if ask and not (vendor and vendor >= math.floor(ask * (1 - cut))) then
+			return { text = sellAt(itemID, ask, bags(itemID)), color = GREEN, kind = "sell" }
+		end
+	end
+
+	-- A merchant pays at once what the auction house would net at best.
+	if vendor and min and vendor >= math.floor(min * (1 - cut)) then
+		return { text = string.format(T("Al mercante: %s", "To a merchant: %s"), coins(vendor)), color = ORANGE, kind = "vendor" }
+	end
+
+	-- An item that teaches a recipe.
+	local R = ns.RecipeItems
+	local a = R and R.Entry and R.Entry(itemID) and R.Advice(itemID)
+	if a then
+		if a.known then return { text = T("La conosci già", "You already know it"), color = GREY, kind = "recipe" } end
+		if a.level == "good" and a.crafts then
+			return { text = string.format(T("Comprala: si ripaga in %d craft", "Buy it: it pays for itself in %d crafts"), a.crafts), color = GREEN, kind = "recipe" }
+		end
+		if a.profit and a.profit <= 0 then
+			return { text = string.format(T("Non rende: %s a craft", "Does not pay: %s a craft"), ns.Signed(a.profit)), color = RED, kind = "recipe" }
+		end
+		if a.level == "slow" then return { text = T("Rende poco: il prodotto si vende piano", "Pays little: the product sells slowly"), color = ORANGE, kind = "recipe" } end
+	end
+
+	-- A piece of gear against the one worn.
+	local gain = o.gain
+	if gain == nil and link and ns.Fit then gain = ns.Fit(link) end
+	if gain then
+		if math.abs(gain) < 0.5 then return { text = T("Per te: come quello che indossi", "For you: same as what you wear"), color = GREY, kind = "gear" } end
+		local n = math.floor(math.abs(gain) + 0.5)
+		return { text = string.format(T("Per te: %s%d punti", "For you: %s%d points"), gain > 0 and "+" or "-", n), color = gain > 0 and GREEN or RED, kind = "gear" }
+	end
+
+	-- A reagent the plan still needs.
+	for _, k in ipairs(planned) do
+		for _, r in ipairs(type(k.sch.r) == "table" and k.sch.r or {}) do
+			if r[1] == itemID then
+				return { text = string.format(T("Tienilo: serve per %s", "Keep it: it goes into %s"), k.name), color = GREY, kind = "keep" }
+			end
+		end
+	end
+	return nil
+end
+ns.Verdict = N.Verdict

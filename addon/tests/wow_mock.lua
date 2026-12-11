@@ -522,6 +522,239 @@ AUCTION_REMOVED_MAIL_SUBJECT = "Auction cancelled: %s"
 ERR_AUCTION_SOLD_S = "A buyer has been found for your auction of %s."
 ERR_AUCTION_EXPIRED_S = "Your auction of %s has expired."
 
+-- ------------------------------------------------- the game's own windows
+-- Blizzard_AuctionHouseUI, Blizzard_Professions and the bags as the addon's
+-- hooks see them: the frame names, fields and methods of the client's own
+-- UI source (Gethe/wow-ui-source, branch forever), only what the hooks
+-- read, write or call, behaving the way the game's code does (a sell
+-- window's default price, a buy page's quantity capped by the supply, the
+-- profession window resetting its count to 1). M.installBlizzardFrames()
+-- puts them in place of the plain widgets the other tests use.
+
+-- Blizzard's CallbackRegistry: callbacks get their owner first.
+local function callbackRegistry(t)
+	t.callbacks = {}
+	t.RegisterCallback = function(self, event, fn, owner)
+		self.callbacks[event] = self.callbacks[event] or {}
+		table.insert(self.callbacks[event], { fn = fn, owner = owner })
+	end
+	t.TriggerEvent = function(self, event, ...)
+		for _, c in ipairs(self.callbacks[event] or {}) do c.fn(c.owner, ...) end
+	end
+	return t
+end
+M.callbackRegistry = callbackRegistry
+
+ScrollBoxListMixin = { Event = { OnInitializedFrame = "OnInitializedFrame" } }
+-- A ScrollBox: frames shown for element data; SetRows initializes them
+-- the way a list view does (frames reused, OnInitializedFrame after each).
+function M.scrollBox()
+	local box = callbackRegistry(M.widget())
+	box.rows = {}
+	function box:ForEachFrame(fn)
+		for _, r in ipairs(self.rows) do fn(r.frame, r.data) end
+	end
+	function box:SetRows(list, init)
+		for i, data in ipairs(list) do
+			local frame = (self.rows[i] and self.rows[i].frame) or M.widget()
+			if init then init(frame, data) end
+			self.rows[i] = { frame = frame, data = data }
+			self:TriggerEvent(ScrollBoxListMixin.Event.OnInitializedFrame, frame, data)
+		end
+		for i = #self.rows, #list + 1, -1 do self.rows[i] = nil end
+	end
+	return box
+end
+
+-- A recipe row's element data: a tree node whose data has the recipe.
+function M.recipeNode(id)
+	return { GetData = function() return { recipeInfo = { recipeID = id } } end }
+end
+
+M.craftable, M.recasts = {}, 0
+function M.installBlizzardFrames()
+	ScrollUtil = {
+		AddInitializedFrameCallback = function(box, callback, owner)
+			box:RegisterCallback(ScrollBoxListMixin.Event.OnInitializedFrame, function(o, frame, data) callback(o, frame, data) end, owner)
+		end,
+	}
+	AuctionHouseFrameMixin = { Event = { CommoditiesQuantitySelectionChanged = "CommoditiesQuantitySelectionChanged", CategorySelected = "CategorySelected" } }
+	AuctionHouseFrameDisplayMode = { Buy = "Buy", CommoditiesBuy = "CommoditiesBuy", ItemBuy = "ItemBuy", CommoditiesSell = "CommoditiesSell", ItemSell = "ItemSell", Auctions = "Auctions" }
+	C_AuctionHouse.GetItemKeyInfo = function(key) return { itemID = key.itemID, isCommodity = M.commodities[key.itemID] == true } end
+
+	-- The auction house: search bar, buy page, sell windows, Auctions tab.
+	local ah = callbackRegistry(M.widget())
+	ah.shown = false
+	ah.SearchBar = M.widget()
+	ah.browsed = {}
+	function ah.SearchBar.StartSearch() ah.browsed[#ah.browsed + 1] = ah.searchText end
+	function ah:SetSearchText(text) self.searchText = text return true end
+	function ah:SetDisplayMode(mode) self.displayMode = mode end
+	function ah:GetDisplayMode() return self.displayMode end
+
+	local buy = M.widget()
+	buy.shown = false
+	function buy:GetItemID() return self.itemID end
+	local display = M.widget()
+	display.QuantityInput = { value = 1 }
+	function display.QuantityInput:GetQuantity() return self.value end
+	function display.QuantityInput:SetQuantity(n) self.value = n end
+	display.UnitPrice = M.widget()
+	display.UnitPrice.amount = 0
+	function display.UnitPrice:GetAmount() return self.amount end
+	function display:SetPrice(unit, total) self.UnitPrice.amount, self.total = unit, total end
+	-- As the game: capped by what is on sale once the search is in; the
+	-- unit price is the average of the cheapest units.
+	function display:SetQuantitySelected(qty)
+		local results = M.commodityResults[buy.itemID]
+		local unit, total = 0, 0
+		if results and #results > 0 then
+			local supply, left = 0, qty
+			for _, r in ipairs(results) do
+				supply = supply + r.quantity
+				local take = math.min(left, r.quantity)
+				total, left = total + take * r.unitPrice, left - take
+			end
+			qty = math.min(qty, supply)
+			unit = qty > 0 and math.floor(total / qty) or 0
+		end
+		self.QuantityInput.value = qty
+		self:SetPrice(unit, total)
+	end
+	buy.BuyDisplay = display
+	ah.CommoditiesBuyFrame = buy
+	ah:RegisterCallback(AuctionHouseFrameMixin.Event.CommoditiesQuantitySelectionChanged, function(_, qty) display:SetQuantitySelected(qty) end, display)
+	-- A browse result picked: a commodity opens its buy page at 1.
+	function ah:SelectBrowseResult(result)
+		local id = result.itemKey.itemID
+		self.selected = id
+		if M.commodities[id] then
+			buy.itemID, buy.shown = id, true
+			display:SetQuantitySelected(1)
+			self.displayMode = "CommoditiesBuy"
+		else
+			buy.shown = false
+			self.displayMode = "ItemBuy"
+		end
+	end
+
+	-- The sell windows: an item put in gets the game's default price (its
+	-- vendor price times a multiplier, at least a silver; 100c here) and,
+	-- for a commodity, its whole stack as the quantity.
+	local function sellFrame(commodity)
+		local f = M.widget()
+		f.shown = false
+		f.PriceInput = { amount = 0 }
+		function f.PriceInput:GetAmount() return self.amount end
+		function f.PriceInput:SetAmount(v) self.amount = v end
+		f.Duration = { index = 3 }
+		function f.Duration:GetDuration() return self.index end
+		function f.Duration:SetDuration(i) self.index = i end
+		f.Duration.Dropdown = { generated = 0 }
+		function f.Duration.Dropdown:GenerateMenu() self.generated = self.generated + 1 end
+		f.qty, f.updates = 1, 0
+		function f:GetItem() return self.location end
+		function f:GetQuantity() return self.qty end
+		function f:GetDuration() return self.Duration.index end
+		function f:GetDepositAmount() return 15 * self.qty end
+		function f:UpdatePostState() self.updates = self.updates + 1 end
+		function f:SetItem(location)
+			self.location = location
+			if location then
+				local c = M.containers[location.bag]
+				local e = c and c[location.slot]
+				self.PriceInput.amount = 100
+				self.qty = commodity and e and e.stackCount or 1
+				self.shown = true
+			end
+		end
+		return f
+	end
+	ah.CommoditiesSellFrame, ah.ItemSellFrame = sellFrame(true), sellFrame(false)
+	function ah:SetPostItem(location)
+		local c = M.containers[location.bag]
+		local e = c and c[location.slot]
+		if not e then return end
+		local frame = M.commodities[e.itemID] and self.CommoditiesSellFrame or self.ItemSellFrame
+		local other = frame == self.CommoditiesSellFrame and self.ItemSellFrame or self.CommoditiesSellFrame
+		other.shown = false
+		frame:SetItem(location)
+		self.displayMode = M.commodities[e.itemID] and "CommoditiesSell" or "ItemSell"
+	end
+
+	-- The Auctions tab: its list of your auctions, each row with the
+	-- auction it shows (rowData).
+	local auctions = M.widget()
+	auctions.shown, auctions.scripts = false, {}
+	function auctions:HookScript(name, fn) self.scripts[name] = fn end
+	function auctions:Show()
+		self.shown = true
+		if self.scripts.OnShow then self.scripts.OnShow(self) end
+	end
+	auctions.AllAuctionsList = { ScrollBox = M.scrollBox() }
+	ah.AuctionsFrame = auctions
+	AuctionHouseFrame = ah
+
+	-- The bags: a container frame per bag, a button per slot.
+	local frames = {}
+	for _, bag in ipairs({ 0, 1 }) do
+		local frame = M.widget()
+		frame.buttons = {}
+		for slot = 1, C_Container.GetContainerNumSlots(bag) do
+			local b = M.widget()
+			b.bag, b.slot = bag, slot
+			function b:GetBagID() return self.bag end
+			function b:GetID() return self.slot end
+			frame.buttons[slot] = b
+		end
+		function frame:EnumerateValidItems() return ipairs(self.buttons) end
+		frames[#frames + 1] = frame
+	end
+	M.bagFrames = frames
+	ContainerFrameUtil_EnumerateContainerFrames = function() return ipairs(frames) end
+	M.bagsGenerated = 0
+	function ContainerFrame_GenerateFrame() M.bagsGenerated = M.bagsGenerated + 1 end
+
+	-- The profession window's crafting page: the recipe list, the count box
+	-- and the recipe's pane. Checking the recipe again (ValidateControls)
+	-- resets the count to one more than the casts left, as the game does.
+	C_TradeSkillUI.GetCraftableCount = function(id) return M.craftable[id] or 0 end
+	C_TradeSkillUI.GetRemainingRecasts = function() return M.recasts end
+	local prof = M.widget()
+	prof.shown = false
+	local page = M.widget()
+	page.RecipeList = { ScrollBox = M.scrollBox() }
+	local box = { value = 0 }
+	function box:GetValue() return self.value end
+	function box:SetValue(v) self.value = v end
+	function box:SetMinMaxValues(lo, hi) self.min, self.max = lo, hi end
+	page.CreateMultipleInputBox = box
+	local form = M.widget()
+	function form:GetRecipeInfo() return self.recipe end
+	page.SchematicForm = form
+	function page:SetupMultipleInputBox(count, countMax)
+		if count > 0 and countMax > 0 then
+			box:SetValue(count)
+			box:SetMinMaxValues(1, countMax)
+		else
+			box:SetValue(0)
+		end
+	end
+	function page:ValidateControls()
+		local info = form.recipe
+		if not info then return end
+		local countMax = C_TradeSkillUI.GetCraftableCount(info.recipeID)
+		if countMax > 0 then self:SetupMultipleInputBox(C_TradeSkillUI.GetRemainingRecasts() + 1, countMax) else self:SetupMultipleInputBox(0, 0) end
+	end
+	function page:SelectRecipe(info)
+		form.recipe = info
+		self:ValidateControls()
+	end
+	prof.CraftingPage = page
+	ProfessionsFrame = prof
+	return ah, prof
+end
+
 -- ------------------------------------------------------- addon loading
 
 -- Loads the addon files listed in the .toc, in order, like the client.

@@ -1,0 +1,381 @@
+-- Tests of the addon inside the game's own windows (Native*.lua, the
+-- tooltip's verdict, the login line, the migration of the old default),
+-- against the simulated client with Lua 5.1:
+--
+--   cd addon/tests && lua5.1 test_native.lua
+--
+-- The game's frames are modelled on the client's UI source
+-- (wow_mock.lua, M.installBlizzardFrames). The mock fails any restricted
+-- call (buy, post, cancel) made outside a click: here nothing of the addon
+-- may make one at all, the game's buttons do.
+
+package.path = "./?.lua;" .. package.path
+local mock = dofile("wow_mock.lua")
+
+local failures, passed = 0, 0
+local function check(cond, msg)
+	if cond then
+		passed = passed + 1
+	else
+		failures = failures + 1
+		io.stderr:write("FAIL: " .. msg .. "\n")
+	end
+end
+local function has(s, part) return type(s) == "string" and s:find(part, 1, true) ~= nil end
+local function joined(t) return table.concat(t or {}, "\n") end
+
+local ns = mock.loadAddon("../AzerothCapital")
+mock.fire("ADDON_LOADED", "AzerothCapital")
+local N, A, K, S, Q, G = ns.Native, ns.NativeAuction, ns.NativeCraft, ns.Session, ns.Queue, ns.Guard
+
+-- --------------------------------------------- the new default, and the old
+check(AzerothCapitalDB.settings.native == 1 and AzerothCapitalDB.settings.panels == nil and not ns.PanelsOn(), "a new player starts with the panels off")
+check(ns.panelsMoved == nil, "and has nothing to be told about where they went")
+mock.printed = {}
+mock.fire("PLAYER_LOGIN")
+check(#mock.printed == 1 and has(mock.printed[1], "Azeroth Capital|r: apri la casa d'aste, i prezzi si leggono da soli."), "the first time, one line without prices: " .. joined(mock.printed))
+check(not (AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown()) and not (AzerothCapitalTerminal and AzerothCapitalTerminal:IsShown()), "no window of the addon's own opens at login")
+
+-- A save from before: the new default once, and one line on where the panels went.
+AzerothCapitalDB = { schema = 2, characters = {}, schematics = {}, points = {}, settings = { tooltip = true, craftPanel = true, auctionPanel = true, hud = true } }
+ns.InitDB()
+check(ns.db.settings.native == 1 and ns.db.settings.panels == nil and ns.panelsMoved == true, "an older save gets the panels off, once")
+check(not ns.AuctionUI.Enabled(), "its Auction panel no longer opens by itself, though it was on")
+mock.printed = {}
+mock.fire("PLAYER_LOGIN")
+check(#mock.printed == 2 and has(mock.printed[1], "ora lavora dentro le finestre del gioco") and has(mock.printed[1], "Pannelli di Azeroth Capital") and has(mock.printed[1], "clic destro della minimappa"),
+	"the first login after says where the panels went, then the day's line: " .. joined(mock.printed))
+check(not (AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown()), "the card stays closed")
+ns.InitDB()
+mock.printed = {}
+mock.fire("PLAYER_LOGIN")
+check(not has(joined(mock.printed), "ora lavora dentro"), "said once only")
+ns.Command("panels")
+check(ns.PanelsOn() and AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown(), "/ac panels turns them back on (the card shows)")
+ns.InitDB()
+check(ns.PanelsOn(), "and they stay on: the migration is not repeated")
+ns.Command("panels")
+check(not ns.PanelsOn() and not AzerothCapitalNextStep:IsShown(), "/ac panels turns them off again")
+check(ns.Options.State("panels") == false, "the options page shows the same switch")
+
+-- ------------------------------------- hooks off where the frames are not
+AzerothCapitalDB.errors = nil
+local savedAH, savedProf = AuctionHouseFrame, ProfessionsFrame
+AuctionHouseFrame = nil
+A.Attach()
+check(N.by["auction:chips"].state == "waiting" and has(N.by["auction:chips"].why, "non è ancora caricata"), "before the game loads its auction window, the hooks wait")
+-- A client whose window lacks the fields: that part stays off, says why, no error.
+AuctionHouseFrame = savedAH
+mock.fire("AUCTION_HOUSE_SHOW")
+check(N.by["auction:chips"].state == "off" and has(N.by["auction:chips"].why, "AuctionHouseFrame.SearchBar"), "a window without the search bar: the chips are off, and why")
+check(N.by["auction:buy"].state == "off" and N.by["auction:sell"].state == "off" and N.by["auction:undercut"].state == "off", "and so are the other auction hooks")
+check(N.by["auction:bags"].state == "off" and has(N.by["auction:bags"].why, "ContainerFrameUtil_EnumerateContainerFrames"), "bags without the game's enumerator: off")
+mock.fire("TRADE_SKILL_SHOW")
+check(N.by["craft:list"].state == "off" and has(N.by["craft:list"].why, "ProfessionsFrame.CraftingPage"), "a profession window without its crafting page: off")
+check(N.by["tooltip"].state == "attached", "the tooltip hook works all the same")
+check(#(AzerothCapitalDB.errors or {}) == 0, "no error recorded by any of it")
+ns.Selftest(true)
+local listed = {}
+for _, r in ipairs(AzerothCapitalDB.selftest.r) do listed[r.n] = r end
+local chipsResult = listed["Nel gioco: Asta: lista della spesa sopra la ricerca"]
+check(chipsResult and chipsResult.ok == false and has(chipsResult.x, "spento: manca AuctionHouseFrame.SearchBar"), "/ac selftest lists the integration as off, with the reason")
+check(listed["Nel gioco: Tooltip: cosa fare con l'oggetto"] and listed["Nel gioco: Tooltip: cosa fare con l'oggetto"].x == "agganciato", "and the tooltip as attached")
+check(AzerothCapitalDB.selftest.total == #AzerothCapitalDB.selftest.r, "every result counted")
+mock.fire("AUCTION_HOUSE_CLOSED")
+
+-- ---------------------------------------------------------- the day's data
+local counts = { [2447] = 40, [765] = 7, [3371] = 65 }
+C_Item.GetItemCount = function(id) return counts[id] or 0 end
+AzerothCapitalDB.settings.autoScan = false
+ns.Planner.For = function() return nil end
+AzerothCapitalAppData = {
+	version = 3, generated = mock.now - 3600, market = "eu/normal/alliance", attribution = "Data by Umbral Market",
+	prices = { [2447] = { 95, 100, 2500 }, [765] = { 50, 60, 3000 }, [118] = { 900, 950, 400 }, [3371] = { 20, 20, 900 }, [12360] = { 1500, 1600, 20 },
+		[2449] = { 300, 320, 50 }, [4368] = { 4000, 4500, 3 } },
+	sell = { [765] = { d = 8, p = 9, t = 3, q = 7, s = "within_day" } },
+	shopping = { { i = 2447, n = 30, cost = 3000, max = 110, vendor = false, name = "Peacebloom" } },
+	deals = {}, carry = {},
+	posts = { { i = 765, n = 7, min = 40, normal = 60, max = 90, name = "Silverleaf" } },
+	crafts = { { spell = 2330, n = 5, profit = 6000, name = "Minor Healing Potion" } },
+	plan = { profit = 380000, cash = 3300 },
+	terminal = { stock = { { i = 4368, n = 1, action = "keep", value = 4500, name = "Flying Tiger Goggles", text = "il prezzo sale dopo il reset" } } },
+	routes = {}, notices = {},
+}
+-- The recipes and their reagents, read when a profession window opens.
+mock.fire("TRADE_SKILL_SHOW")
+mock.fire("TRADE_SKILL_CLOSE")
+check(ns.db.schematics[2330] and ns.db.schematics[2330].out == 118, "the recipe's schematic is recorded")
+
+-- --------------------------------------------------------------- tooltip
+local function tooltip(id, link)
+	local t = mock.newTooltip(link)
+	mock.tooltipHooks[1](t, { id = id })
+	return t
+end
+local tip = tooltip(2447)
+check(has(tip.lines[1], "Compra fino a 30 a ≤ 1s 10c"), "buy: the first line says how many and up to what: " .. joined(tip.lines))
+check(#tip.lines == 3 and tip.lines[2] == "Prezzo | 95c  |cff888888valore 100c|r" and tip.lines[3] == "Venduti al giorno | 250.0", "then at most two lines, the price and the sales a day")
+tip = tooltip(118)
+check(has(tip.lines[1], "Crea 5 · +60s"), "craft: the plan's crafts left and what they earn: " .. joined(tip.lines))
+tip = tooltip(765)
+check(has(tip.lines[1], "Vendi a 60c (si vende in giornata)"), "sell: the price and how fast it sells: " .. joined(tip.lines))
+tip = tooltip(4368)
+check(has(tip.lines[1], "Tienilo: il prezzo sale dopo il reset"), "keep: the app's word on the stock: " .. joined(tip.lines))
+tip = tooltip(12360)
+check(has(tip.lines[1], "Al mercante: 20s"), "a merchant pays more than the auction nets: " .. joined(tip.lines))
+tip = tooltip(2449)
+check(has(tip.lines[1], "Azeroth Capital") and #tip.lines == 3, "nothing to do with it: the name, the price, the sales: " .. joined(tip.lines))
+check(not has(joined(tooltip(4368).lines), "Umbral"), "the references wait for Shift")
+IsShiftKeyDown = function() return true end
+check(has(joined(tooltip(4368).lines), "Umbral"), "with Shift they are there")
+IsShiftKeyDown = function() return false end
+-- A reagent the plan needs, with nothing else to say about it.
+AzerothCapitalAppData.prices[3371] = { 20, 20, 900 }
+check(N.Verdict(3371) and N.Verdict(3371).text == "Tienilo: serve per Minor Healing Potion", "keep: a reagent the plan still needs: " .. tostring(N.Verdict(3371) and N.Verdict(3371).text))
+check(N.Verdict(nil) == nil and N.Verdict(99999999) == nil, "no item, or an unknown one: nothing to say")
+
+-- ------------------------------------------------------------ the login
+do
+	local line = S.LoginLine()
+	check(line == "oggi compra 1 materiale, crea 5 Minor Healing Potion, vendi 1 prodotto: circa 38 g.", "the day's plan in one sentence: " .. tostring(line))
+	mock.printed = {}
+	mock.fire("PLAYER_LOGIN")
+	check(#mock.printed == 1 and has(mock.printed[1], "Azeroth Capital|r: oggi compra 1 materiale"), "said once at login, in one chat line: " .. joined(mock.printed))
+	AzerothCapitalAppData.notices = { { kind = "undercut", i = 118, text = "Minor Healing Potion: superata" } }
+	line = S.LoginLine()
+	check(has(line, "circa 38 g. 1 asta superata secondo l'app: guardale nella scheda Aste"), "undercuts close the same line: " .. tostring(line))
+	AzerothCapitalAppData.notices = {}
+	local saved = { AzerothCapitalAppData.shopping, AzerothCapitalAppData.posts, AzerothCapitalAppData.crafts, AzerothCapitalAppData.plan }
+	AzerothCapitalAppData.shopping, AzerothCapitalAppData.posts, AzerothCapitalAppData.crafts, AzerothCapitalAppData.plan = {}, {}, {}, nil
+	check(S.LoginLine() == nil, "nothing to do: no line at all")
+	AzerothCapitalAppData.shopping, AzerothCapitalAppData.posts, AzerothCapitalAppData.crafts, AzerothCapitalAppData.plan = saved[1], saved[2], saved[3], saved[4]
+	-- The minimap button's tooltip: the same steps, and where.
+	local tt = mock.newTooltip()
+	ns.MinimapButton.Tooltip(tt)
+	local text = joined(tt.lines)
+	check(has(text, "Compra 1 materiale | casa d'aste · lista sopra la ricerca") and has(text, "Crea 5 Minor Healing Potion | Alchimia · quantità già scritta")
+		and has(text, "Vendi 1 prodotto | casa d'aste · angolo d'oro nelle borse") and has(text, "Oggi circa 38 g"), "the minimap tooltip lists the three steps and where: " .. text)
+	check(has(text, "Clic: Prossimo passo · Clic destro: terminale"), "and what its clicks do")
+end
+
+-- ------------------------------------------------------- the game's frames
+local ah, prof = mock.installBlizzardFrames()
+AzerothCapitalDB.errors = nil
+
+-- ------------------------------------------------- the profession window
+do
+	local C = ns.CraftQueue
+	C.PathStep = function(name, skill)
+		return { spell = 3170, name = "Elixir of Lion's Strength", crafts = 3, n = 3, ready = 4, known = true, row = { to = 125 } }
+	end
+	C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionName = "Alchemy", skillLevel = 110, maxSkillLevel = 150 } end
+	prof:Show()
+	mock.fire("TRADE_SKILL_SHOW")
+	check(N.by["craft:list"].state == "attached" and N.by["craft:quantity"].state == "attached" and N.by["craft:details"].state == "attached", "the profession hooks attach to the game's crafting page")
+	local page = prof.CraftingPage
+	local box, form = page.CreateMultipleInputBox, page.SchematicForm
+	-- The game's list shows its rows: each gets its label.
+	page.RecipeList.ScrollBox:SetRows({ mock.recipeNode(2330), mock.recipeNode(3170), mock.recipeNode(2332) })
+	local rows = page.RecipeList.ScrollBox.rows
+	local plan = K.Added(rows[1].frame).label
+	check(plan and plan:IsShown() and has(plan:GetText(), "•5") and has(plan:GetText(), "|cff66db80+6s 75c|r"), "a planned recipe: the gold mark and its profit in green: " .. tostring(plan and plan:GetText()))
+	local path = K.Added(rows[2].frame).label
+	check(path and has(path:GetText(), "per salire") and not has(path:GetText(), "+"), "the path's next recipe: «per salire» (no price known, no profit): " .. tostring(path and path:GetText()))
+	check(K.Added(rows[3].frame).label == nil, "a recipe with nothing known: no label")
+	-- A recipe that loses money: grey.
+	AzerothCapitalAppData.prices[118] = { 100, 100, 400 }
+	K.Forget()
+	K.PaintList()
+	check(has(K.Added(rows[1].frame).label:GetText(), "|cff9e9e9e-"), "a recipe that does not pay: its profit in grey: " .. K.Added(rows[1].frame).label:GetText())
+	AzerothCapitalAppData.prices[118] = { 900, 950, 400 }
+	K.Forget()
+	K.PaintList()
+	-- Picking the planned recipe writes the plan's count in the game's box,
+	-- as many as the bags allow.
+	mock.craftable[2330], mock.craftable[3170] = 3, 4
+	page:SelectRecipe({ recipeID = 2330 })
+	check(box.value == 3, "the plan's 5, capped to the 3 the bags allow, in the game's own box: " .. tostring(box.value))
+	check(K.Added(form).line and K.Added(form).line:GetText() == "Piano: 5 · rende circa 60s", "the recipe's pane says the plan: " .. tostring(K.Added(form).line and K.Added(form).line:GetText()))
+	mock.craftable[2330] = 10
+	page:ValidateControls()
+	check(box.value == 5, "the game resets its count when it checks again; the plan's count goes back in: " .. tostring(box.value))
+	box.value = 2
+	K.Sync()
+	check(box.value == 2, "a number the player typed stays")
+	box.value = 5
+	mock.recasts = 2
+	page:ValidateControls()
+	check(box.value == 3, "while a batch is under way the game's count stands")
+	mock.recasts = 0
+	-- The path's next recipe: its stretch.
+	page:SelectRecipe({ recipeID = 3170 })
+	check(box.value == 3 and K.Added(form).line:GetText() == "Per salire: 3 fino a 125", "the path's recipe: its 3 crafts and «Per salire: 3 fino a 125»: " .. tostring(box.value) .. " " .. tostring(K.Added(form).line:GetText()))
+	mock.craftable[2332] = 2
+	page:SelectRecipe({ recipeID = 2332 })
+	check(box.value == 1 and not K.Added(form).line:IsShown(), "any other recipe: the game's count, no line")
+	-- The key picks the next planned recipe in the game's list.
+	AzerothCapital_Next()
+	check(form.recipe and form.recipe.recipeID == 2330 and box.value == 5, "the Next step key picks the planned recipe, count written")
+	check(#mock.crafted == 0, "nothing crafted: the game's Create button does that")
+	prof:Hide()
+	mock.fire("TRADE_SKILL_CLOSE")
+end
+
+-- ------------------------------------------------------ the auction house
+mock.commodityResults = {}
+ah:Show()
+mock.fire("AUCTION_HOUSE_SHOW")
+for _, key in ipairs({ "auction:chips", "auction:buy", "auction:sell", "auction:bags", "auction:undercut" }) do
+	check(N.by[key].state == "attached", key .. " attaches to the game's auction window: " .. tostring(N.by[key].state) .. " " .. tostring(N.by[key].why))
+end
+check(#(AzerothCapitalDB.errors or {}) == 0, "no errors attaching: " .. joined((function() local t = {} for _, e in ipairs(AzerothCapitalDB.errors or {}) do t[#t + 1] = e.m end return t end)()))
+
+-- Buy: the chips, a click, the game's buy page.
+do
+	local bar = A.bar
+	check(bar and bar:IsShown() and bar.chips[1] and bar.chips[1]:IsShown() and bar.chips[1].text:GetText() == "Peacebloom ×30 ≤ 1s 10c", "the shopping list as chips over the search: " .. tostring(bar and bar.chips[1] and bar.chips[1].text:GetText()))
+	bar.chips[1]:Click()
+	local d = ah.CommoditiesBuyFrame.BuyDisplay
+	check(ah.selected == 2447 and ah.CommoditiesBuyFrame:IsShown(), "a click runs the game's own search: its buy page opens")
+	check(d.QuantityInput.value == 30, "the quantity box gets what is left to buy: " .. tostring(d.QuantityInput.value))
+	local ceiling = A.Added(d).ceiling
+	check(ceiling and ceiling:IsShown() and has(ceiling:GetText(), "Tetto 1s 10c · ne mancano 30"), "the ceiling under the game's price")
+	-- The search comes in: no more than is on sale within the ceiling.
+	mock.commodityResults[2447] = { { unitPrice = 100, quantity = 10, numOwnerItems = 0 }, { unitPrice = 105, quantity = 10, numOwnerItems = 0 }, { unitPrice = 200, quantity = 50, numOwnerItems = 0 } }
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
+	check(d.QuantityInput.value == 20, "once the search is in: the 20 on sale within the ceiling: " .. tostring(d.QuantityInput.value))
+	check(has(ceiling:GetText(), "Tetto") and d.UnitPrice.amount <= 110, "the game's price is within it")
+	d.QuantityInput.value = 25
+	A.WriteBuyQuantity(2447)
+	check(d.QuantityInput.value == 25, "a number the player typed stays")
+	ah:TriggerEvent(AuctionHouseFrameMixin.Event.CommoditiesQuantitySelectionChanged, 70)
+	check(has(ceiling:GetText(), "Sopra il tuo tetto di 1s 10c"), "over the ceiling, it says so in red: " .. ceiling:GetText())
+	-- The player buys 20 with the game's button (two clicks: Buy, then the
+	-- game's confirmation): the line shrinks, the box gets the rest.
+	ah:TriggerEvent(AuctionHouseFrameMixin.Event.CommoditiesQuantitySelectionChanged, 20)
+	local gameBuy = mock.widget()
+	gameBuy.OnClick = function() C_AuctionHouse.StartCommoditiesPurchase(2447, 20) end
+	gameBuy:Click()
+	mock.fire("COMMODITY_PRICE_UPDATED", 102, 2050)
+	local gameConfirm = mock.widget()
+	gameConfirm.OnClick = function() C_AuctionHouse.ConfirmCommoditiesPurchase(2447, 20) end
+	gameConfirm:Click()
+	d.QuantityInput.value = 1 -- the game resets its box after a purchase
+	mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
+	check(Q.Ledger().bought[2447] == 20, "the purchase made with the game's buttons is in the ledger")
+	check(bar.chips[1].text:GetText() == "Peacebloom ×10 ≤ 1s 10c", "the chip says what is left: " .. tostring(bar.chips[1].text:GetText()))
+	check(d.QuantityInput.value == 10, "and the box gets the rest: " .. tostring(d.QuantityInput.value))
+	gameBuy.OnClick = function() C_AuctionHouse.StartCommoditiesPurchase(2447, 10) end
+	gameBuy:Click()
+	gameConfirm.OnClick = function() C_AuctionHouse.ConfirmCommoditiesPurchase(2447, 10) end
+	gameConfirm:Click()
+	mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
+	check(not bar:IsShown() and not bar.chips[1]:IsShown(), "a line bought in full leaves the strip")
+	check(#mock.violations == 0, "no restricted call outside a click")
+end
+
+-- Sell: the game's sell window gets the guard's price and length.
+do
+	local sell = ah.CommoditiesSellFrame
+	function sell:GetDepositAmount() return 2 * self.qty end
+	local adapter = G.AdapterFor(sell)
+	check(adapter and adapter.line, "the guard stands beside the game's sell window, as one line")
+	ah:SetPostItem(ItemLocation:CreateFromBagAndSlot(0, 3))
+	check(sell.location and sell.PriceInput.amount == 60 and sell.qty == 7, "the price is written for the player: the plan's 60c (no search yet): " .. tostring(sell.PriceInput.amount))
+	check(sell.Duration.index == 2 and sell.Duration.Dropdown.generated > 0, "the length the duration advice picks (8 h)")
+	check(adapter.line:IsShown() and adapter.line.text:GetText() == "Prezzo giusto · rende 3s 99c", "one line under it says why: " .. tostring(adapter.line.text:GetText()))
+	-- The window's own search comes in: the price follows the market.
+	mock.commodityResults[765] = { { unitPrice = 55, quantity = 500, numOwnerItems = 0 }, { unitPrice = 56, quantity = 900, numOwnerItems = 0 } }
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
+	check(sell.PriceInput.amount == 54, "one copper under the cheapest seller once the search is in: " .. tostring(sell.PriceInput.amount))
+	-- A price typed by the player: read at once; under the cost, it says so.
+	sell.PriceInput.amount = 39
+	adapter.ticker.OnUpdate(adapter.ticker, 0.3)
+	check(adapter.line.text:GetText() == "Attento: sotto il tuo costo (40c).", "under your cost, it says so: " .. tostring(adapter.line.text:GetText()))
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
+	check(sell.PriceInput.amount == 39, "and a typed price is not written over")
+	-- Bait on sale: the guard's price skips it; copying it is warned.
+	mock.commodityResults[765] = { { unitPrice = 30, quantity = 1, numOwnerItems = 0 }, { unitPrice = 60, quantity = 900, numOwnerItems = 0 }, { unitPrice = 61, quantity = 1200, numOwnerItems = 0 } }
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
+	ah:SetPostItem(ItemLocation:CreateFromBagAndSlot(0, 3))
+	check(sell.PriceInput.amount == 59, "the bait is skipped: 59c, under the real price: " .. tostring(sell.PriceInput.amount))
+	sell.PriceInput.amount = 30
+	adapter.ticker.OnUpdate(adapter.ticker, 0.3)
+	check(has(adapter.line.text:GetText(), "Sembra un'esca") and has(adapter.line.text:GetText(), "Clic: usa 59c"), "the bait warning stays: " .. tostring(adapter.line.text:GetText()))
+	-- The competition under your cost: the floor is written, and why.
+	mock.commodityResults[765] = { { unitPrice = 35, quantity = 500, numOwnerItems = 0 }, { unitPrice = 36, quantity = 900, numOwnerItems = 0 } }
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
+	ah:SetPostItem(ItemLocation:CreateFromBagAndSlot(0, 3))
+	check(sell.PriceInput.amount == 40 and has(adapter.line.text:GetText(), "la concorrenza vende sotto il tuo costo"), "competition under the cost: the floor, and better wait: " .. tostring(adapter.line.text:GetText()))
+	-- An item with a random suffix: no other suffix is a reference, the
+	-- game's price stays and the line says why.
+	local itemSell = ah.ItemSellFrame
+	ah:SetPostItem(ItemLocation:CreateFromBagAndSlot(1, 2))
+	local itemLine = G.AdapterFor(itemSell) and G.AdapterFor(itemSell).line
+	check(itemSell.location and itemSell.PriceInput.amount == 100, "a piece with a random suffix: the game's own price stays")
+	if itemLine then G.Update(G.AdapterFor(itemSell)) end
+	check(itemLine and has(itemLine.text:GetText(), "variante") and not has(itemLine.text:GetText(), "Prezzo giusto"), "and the line says there is no reference: " .. tostring(itemLine and itemLine.text:GetText()))
+	-- The guard off: nothing written.
+	ns.Command("guard")
+	ah:SetPostItem(ItemLocation:CreateFromBagAndSlot(0, 3))
+	check(sell.PriceInput.amount == 100, "with the guard off the game's own price stays")
+	ns.Command("guard")
+	check(#mock.calls == 2 + 2 and #mock.violations == 0, "nothing posted: the game's Post button does it")
+end
+
+-- Bags: a gold corner on what to sell today.
+do
+	local first, silverleaf = mock.bagFrames[1].buttons[1], mock.bagFrames[1].buttons[3]
+	A.PaintBags()
+	check(A.Added(silverleaf).corner and A.Added(silverleaf).corner:IsShown(), "the plan's product in the bags gets a gold corner")
+	check(not (A.Added(first).corner and A.Added(first).corner:IsShown()), "the rest does not")
+	check(A.marked == 1, "one slot marked")
+end
+
+-- Undercut: a red label on the game's Auctions tab.
+do
+	mock.searches = {}
+	ah.AuctionsFrame:Show()
+	check(mock.searches[1] == 118, "the Auctions tab searches your auctions quietly")
+	mock.commodityResults[118] = { { unitPrice = 4000, quantity = 3, numOwnerItems = 0 }, { unitPrice = 4500, quantity = 5, numOwnerItems = 5 } }
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 118)
+	local box = ah.AuctionsFrame.AllAuctionsList.ScrollBox
+	box:SetRows({ 1, 2 }, function(frame, data) frame.rowData = mock.owned[data] end)
+	local label = A.Added(box.rows[1].frame).label
+	check(label and label:IsShown() and label:GetText() == "superata: 40s", "the undercut auction gets a red label with the price under it: " .. tostring(label and label:GetText()))
+	check(A.Added(box.rows[2].frame).label == nil, "a sold one does not")
+	check(A.HasUndercut(), "the key knows there is one")
+	check(#mock.violations == 0 and #mock.calls == 4, "nothing cancelled: the game's button does it")
+end
+
+-- The key at the auction house, with the panels off: the game's window.
+do
+	AzerothCapitalAppData.shopping = { { i = 2447, n = 50, cost = 5000, max = 110, vendor = false, name = "Peacebloom" } }
+	A.RefreshChips()
+	ah.CommoditiesBuyFrame.shown = false
+	AzerothCapital_Next()
+	check(ah.selected == 2447 and ah.CommoditiesBuyFrame.BuyDisplay.QuantityInput.value == 20, "the Next step key searches the next chip; its page gets the quantity")
+	AzerothCapitalAppData.shopping = {}
+	A.RefreshChips()
+	AzerothCapital_Next()
+	check(ah.CommoditiesSellFrame.location and ah.CommoditiesSellFrame.location.slot == 3 and ah.CommoditiesSellFrame.PriceInput.amount == 40, "then it puts the next thing to sell in the game's sell window, priced")
+	check(not (AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown()) and not (ns.AuctionUI.frame and ns.AuctionUI.frame:IsShown()), "and opens no window of the addon's own")
+	check(#mock.violations == 0 and #mock.calls == 4, "the key never buys, posts or cancels")
+end
+
+-- Closed: the corners go.
+ah:Hide()
+mock.fire("AUCTION_HOUSE_CLOSED")
+check(not A.Added(mock.bagFrames[1].buttons[3]).corner:IsShown(), "the corners go when the auction house closes")
+check(#(AzerothCapitalDB.errors or {}) == 0, "no error recorded: " .. joined((function() local t = {} for _, e in ipairs(AzerothCapitalDB.errors or {}) do t[#t + 1] = e.m end return t end)()))
+
+-- /ac selftest, with the game's windows there.
+ns.Selftest(true)
+local attached = 0
+for _, r in ipairs(AzerothCapitalDB.selftest.r) do
+	if has(r.n, "Nel gioco:") and r.x == "agganciato" then attached = attached + 1 end
+end
+check(attached == #N.list, "every integration is listed as attached: " .. attached .. " of " .. #N.list)
+
+io.write(string.format("native tests: %d passed, %d failed\n", passed, failures))
+os.exit(failures == 0 and 0 or 1)
