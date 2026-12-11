@@ -175,7 +175,7 @@ T = {
             ("Rispetta i termini di Blizzard?", "L'app usa l'API ufficiale con le tue credenziali personali e conserva i dati per al massimo 30 giorni. L'addon è gratuito, con codice visibile, e ogni azione d'asta richiede un tuo clic."),
             ("Funziona su Windows?", "Sì: un piccolo companion tiene aggiornati in background prezzi, liste e punti dell'equipaggiamento dell'addon. Si installa con un doppio clic. L'app completa per Windows è in sviluppo sullo stesso motore."),
             ("E su iPhone?", "Per ora no: il lavoro va all'addon, all'app per Mac e al companion per Windows."),
-            ("Da dove arrivano i prezzi?", "Dalla scansione in gioco della casa d'aste in cui sei, da Umbral Market (prezzi orari aggregati, volumi da TradeSkillMaster), dall'API di Blizzard con le tue credenziali, o dai prezzi che Auctionator ha già."),
+            ("Da dove arrivano i prezzi?", "Dalla scansione in gioco della casa d'aste in cui sei, da Umbral Market (prezzi orari aggregati, volumi da TradeSkillMaster), dall'API di Blizzard con le tue credenziali, o dai prezzi che Auctionator ha già. Le vendite al giorno della tua casa sono misurate da auctionhouse.tk.gg, senza chiavi."),
             ("Dove si scarica?", "Da questo sito, alla sezione Scarica: l'app per macOS (.dmg), il companion per Windows (.zip) o il solo addon (.zip). L'app e il companion installano l'addon da soli."),
         ],
         "addon_title": "L'addon Azeroth Capital per WoW: Forever",
@@ -230,14 +230,15 @@ T = {
         ],
         "footer_disclaimer": "Azeroth Capital è un progetto indipendente, non affiliato né approvato da Blizzard Entertainment. World of Warcraft è un marchio di Blizzard Entertainment, Inc.",
         "footer_data": "Prezzi aggregati: Data by Umbral Market",
+        "footer_tk": "Vendite e prezzi orari per casa: auctionhouse.tk.gg (dati derivati dall'API di Blizzard)",
         "privacy_title": "Informativa privacy",
-        "privacy_updated": "Ultimo aggiornamento: 7 dicembre 2026",
+        "privacy_updated": "Ultimo aggiornamento: 10 dicembre 2026",
         "privacy": [
             ("In breve", "Azeroth Capital non ha server, non raccoglie dati personali e non usa telemetria. Tutto ciò che l'app sa resta sul tuo Mac."),
             ("Cosa conserva l'app, sul tuo Mac", "I prezzi del mercato e il loro storico (30 giorni per impostazione predefinita), i dati dei tuoi personaggi letti dall'addon (oro, borse, banca, posta, aste, professioni, cooldown) e dal profilo Battle.net se lo colleghi, e la tua contabilità d'asta. Il database si trova nel contenitore dell'app, protetto dalla sandbox di macOS."),
             ("Credenziali e segreti", "Le credenziali API di Battle.net e gli indirizzi delle notifiche (Discord, ntfy) sono salvati solo nel Portachiavi di macOS, non vengono mai scritti nel database né nei log. La password Battle.net non viene mai chiesta: il login avviene sul sito di Blizzard."),
-            ("Con chi parla l'app", "Solo con questi indirizzi, in HTTPS: oauth.battle.net e le API Blizzard della tua regione (prezzi e profili), umbralmarket.com (prezzi senza chiavi), raw.githubusercontent.com (il calendario degli eventi del progetto: un file pubblico scaricato, senza inviare nulla di tuo), e discord.com o ntfy.sh solo se configuri le notifiche. Ogni altro indirizzo è bloccato dall'app."),
-            ("Dati Blizzard", "Come richiedono i termini dell'API Blizzard, i dati ottenuti dall'API vengono aggiornati o cancellati entro 30 giorni."),
+            ("Con chi parla l'app", "Solo con questi indirizzi, in HTTPS: oauth.battle.net e le API Blizzard della tua regione (prezzi e profili), umbralmarket.com (prezzi senza chiavi), auctionhouse.tk.gg (vendite e prezzi orari per casa: richieste anonime, con un User-Agent generico e solo la chiave della casa), raw.githubusercontent.com (il calendario degli eventi del progetto: un file pubblico scaricato, senza inviare nulla di tuo), e discord.com o ntfy.sh solo se configuri le notifiche. Ogni altro indirizzo è bloccato dall'app."),
+            ("Dati Blizzard", "Come richiedono i termini dell'API Blizzard, i dati ottenuti dall'API vengono aggiornati o cancellati entro 30 giorni. Lo stesso vale per lo storico di mercato delle fonti della comunità, che deriva dall'API di Blizzard: 30 giorni per impostazione predefinita; i dati orari di auctionhouse.tk.gg sempre 30 giorni."),
             ("L'addon", "L'addon non comunica in rete. Scrive i dati nel file SavedVariables del gioco, sul tuo computer, che l'app legge."),
             ("Cancellare tutto", "Rimuovi l'app e la sua cartella nel contenitore (~/Library/Containers/com.natsume911.AzerothCapital), le voci \"Azeroth Capital\" nel Portachiavi e la cartella dell'addon."),
             ("Contatti", "Per domande apri una segnalazione sul repository del progetto."),
@@ -325,7 +326,7 @@ T = {
             ("Does it respect Blizzard's terms?", "The app uses the official API with your personal credentials and keeps its data for at most 30 days. The addon is free, with visible source, and every auction action needs your click."),
             ("Does it run on Windows?", "Yes: a small companion keeps the addon's prices, lists and gear points up to date in the background. It installs with a double-click. The full Windows app is being built on the same engine."),
             ("And on iPhone?", "Not for now: the work goes into the addon, the Mac app and the Windows companion."),
-            ("Where do prices come from?", "From the in-game scan of the auction house you stand at, from Umbral Market (hourly aggregated prices, volumes from TradeSkillMaster), from the Blizzard API with your own credentials, or from the prices Auctionator already has."),
+            ("Where do prices come from?", "From the in-game scan of the auction house you stand at, from Umbral Market (hourly aggregated prices, volumes from TradeSkillMaster), from the Blizzard API with your own credentials, or from the prices Auctionator already has. Your house's sales a day are measured by auctionhouse.tk.gg, with no keys."),
             ("Where do I download it?", "From this site, in the Download section: the macOS app (.dmg), the Windows companion (.zip) or the addon alone (.zip). The app and the companion install the addon for you."),
         ],
         "addon_title": "The Azeroth Capital addon for WoW: Forever",
@@ -380,14 +381,15 @@ T = {
         ],
         "footer_disclaimer": "Azeroth Capital is an independent project, not affiliated with or endorsed by Blizzard Entertainment. World of Warcraft is a trademark of Blizzard Entertainment, Inc.",
         "footer_data": "Aggregated prices: Data by Umbral Market",
+        "footer_tk": "Sales and hourly prices per house: auctionhouse.tk.gg (data derived from Blizzard's API)",
         "privacy_title": "Privacy policy",
-        "privacy_updated": "Last updated: 7 December 2026",
+        "privacy_updated": "Last updated: 10 December 2026",
         "privacy": [
             ("In short", "Azeroth Capital has no servers, collects no personal data and uses no telemetry. Everything the app knows stays on your Mac."),
             ("What the app keeps, on your Mac", "Market prices and their history (30 days by default), your characters' data read by the addon (gold, bags, bank, mail, auctions, professions, cooldowns) and from the Battle.net profile if you link it, and your auction accounting. The database lives in the app's container, protected by the macOS sandbox."),
             ("Credentials and secrets", "Battle.net API credentials and notification addresses (Discord, ntfy) are stored only in the macOS Keychain, never in the database or in logs. Your Battle.net password is never asked: you log in on Blizzard's site."),
-            ("Who the app talks to", "Only these addresses, over HTTPS: oauth.battle.net and your region's Blizzard APIs (prices and profiles), umbralmarket.com (prices without keys), raw.githubusercontent.com (the project's event calendar: a public file downloaded, sending nothing of yours), and discord.com or ntfy.sh only if you set up notifications. Every other address is blocked by the app."),
-            ("Blizzard data", "As the Blizzard API terms require, data obtained from the API is refreshed or deleted within 30 days."),
+            ("Who the app talks to", "Only these addresses, over HTTPS: oauth.battle.net and your region's Blizzard APIs (prices and profiles), umbralmarket.com (prices without keys), auctionhouse.tk.gg (sales and hourly prices per house: anonymous requests, with a generic User-Agent and only the house's key), raw.githubusercontent.com (the project's event calendar: a public file downloaded, sending nothing of yours), and discord.com or ntfy.sh only if you set up notifications. Every other address is blocked by the app."),
+            ("Blizzard data", "As the Blizzard API terms require, data obtained from the API is refreshed or deleted within 30 days. The same goes for the market history of the community sources, which derives from Blizzard's API: 30 days by default; auctionhouse.tk.gg's hourly data always 30 days."),
             ("The addon", "The addon never uses the network. It writes its data into the game's SavedVariables file on your computer, which the app reads."),
             ("Deleting everything", "Remove the app and its container folder (~/Library/Containers/com.natsume911.AzerothCapital), the \"Azeroth Capital\" Keychain items and the addon folder."),
             ("Contact", "For questions, open an issue on the project's repository."),
@@ -521,7 +523,7 @@ def footer(t, prefix):
     return f"""<footer>
   <div class="foot-brand"><img src="{prefix}assets/mark.svg" alt="" width="22" height="25"> Azeroth Capital</div>
   <p>{html.escape(t['footer_disclaimer'])}</p>
-  <p><a href="https://umbralmarket.com/forever">{html.escape(t['footer_data'])}</a> · <a href="{REPO}">GitHub</a> · <a href="{link(t['lang'], t['lang'], 'privacy.html')}">{t['nav_privacy']}</a></p>
+  <p><a href="https://umbralmarket.com/forever">{html.escape(t['footer_data'])}</a> · <a href="https://auctionhouse.tk.gg">{html.escape(t['footer_tk'])}</a> · <a href="{REPO}">GitHub</a> · <a href="{link(t['lang'], t['lang'], 'privacy.html')}">{t['nav_privacy']}</a></p>
 </footer>
 </body>
 </html>
@@ -730,7 +732,7 @@ def llms(full):
         "- Platforms: the addon runs in the game on any computer; the app on macOS 14 or later; the companion on Windows 10 and 11.",
         "- Price: free. No paid features, no subscription, no account, no ads.",
         "- It does not automate: buying, posting, cancelling and crafting need one click or key press each, as Blizzard's add-on policy requires. It has no sniper or fast-buy feature.",
-        "- Data stays on the player's computer. Prices come from the in-game scan, Umbral Market, the Blizzard API with the player's own credentials, or Auctionator's own prices.",
+        "- Data stays on the player's computer. Prices come from the in-game scan, Umbral Market, the Blizzard API with the player's own credentials, or Auctionator's own prices; each house's sales a day are measured by auctionhouse.tk.gg.",
         "- The addon works on its own; the app adds the production plan, sales a day, forecasts and alerts.",
         f"- Download: {SITE}#download (direct links: macOS app {rel['mac'][0]} ; Windows companion {rel['win'][0]} ; addon only {rel['addon'][0]})",
         f"- All versions: {DOWNLOAD}",

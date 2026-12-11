@@ -475,7 +475,16 @@ pub struct Replay {
 /// (hours of the day) after each expiry. `None` when a listing would run
 /// past the history.
 pub fn replay(minimums: &[Option<Copper>], hour0: u32, start: usize, quantity: f64, per_hour: f64, duration: u32, sessions: &[u32]) -> Option<Replay> {
-    match replay_partly(minimums, hour0, start, quantity, per_hour, duration, sessions)? {
+    replay_measured(minimums, None, hour0, start, quantity, per_hour, duration, sessions)
+}
+
+/// [`replay`] on the units sold hour by hour where they were measured
+/// (`sales`, aligned with `minimums`): a lot at the front sells what the
+/// house sold that hour; an hour not measured falls back to `per_hour`
+/// times [`RHYTHM`].
+#[allow(clippy::too_many_arguments)]
+pub fn replay_measured(minimums: &[Option<Copper>], sales: Option<&[Option<f64>]>, hour0: u32, start: usize, quantity: f64, per_hour: f64, duration: u32, sessions: &[u32]) -> Option<Replay> {
+    match replay_partly(minimums, sales, hour0, start, quantity, per_hour, duration, sessions)? {
         (r, None) => Some(r),
         (_, Some(_)) => None,
     }
@@ -485,7 +494,8 @@ pub fn replay(minimums: &[Option<Copper>], hour0: u32, start: usize, quantity: f
 /// what it did so far, and the units still unsold when the history ended
 /// (`None` when it ran its course). `None` when even the first listing
 /// does not fit.
-fn replay_partly(minimums: &[Option<Copper>], hour0: u32, start: usize, quantity: f64, per_hour: f64, duration: u32, sessions: &[u32]) -> Option<(Replay, Option<f64>)> {
+#[allow(clippy::too_many_arguments)]
+fn replay_partly(minimums: &[Option<Copper>], sales: Option<&[Option<f64>]>, hour0: u32, start: usize, quantity: f64, per_hour: f64, duration: u32, sessions: &[u32]) -> Option<(Replay, Option<f64>)> {
     let mut left = quantity.max(0.0);
     let mut at = start;
     let mut out = Replay { sold: 0.0, first_sold_out: false, expired_units: 0.0, listings: 0 };
@@ -503,7 +513,11 @@ fn replay_partly(minimums: &[Option<Copper>], hour0: u32, start: usize, quantity
                 break;
             }
             if minimums[h].is_some_and(|m| m >= ask) {
-                let sell = (per_hour * RHYTHM[(hour0 as usize + h) % 24]).min(left);
+                let hour = match sales.and_then(|v| v.get(h).copied().flatten()) {
+                    Some(units) => units.max(0.0),
+                    None => per_hour * RHYTHM[(hour0 as usize + h) % 24],
+                };
+                let sell = hour.min(left);
                 left -= sell;
                 out.sold += sell;
             }
@@ -775,6 +789,10 @@ pub struct LiquidityBacktest {
     pub regret: Vec<DurationRegret>,
     /// The house's curve on the first half, pooled over its items.
     pub house_curve: Option<FrontCurve>,
+    /// Whether the replays followed the units sold hour by hour as measured
+    /// (each item's sales a day then its first half's).
+    #[serde(default)]
+    pub measured_sales: bool,
 }
 
 fn pearson(a: &[f64], b: &[f64]) -> Option<f64> {
@@ -803,6 +821,41 @@ fn mean_front(minimums: &[Option<Copper>], from: usize, to: usize) -> Option<f64
 /// slot per hour from `first_at` (hour of the day `hour0`, UTC), `None`
 /// where not seen. A lot is a tenth (`share`) of the item's sales a day.
 pub fn liquidity_backtest(series: &std::collections::BTreeMap<ItemId, Vec<Option<Copper>>>, hour0: u32, first_at: i64, sold_per_day: &std::collections::HashMap<ItemId, f64>, share: f64) -> LiquidityBacktest {
+    run_liquidity_backtest(series, hour0, first_at, sold_per_day, share, None)
+}
+
+/// [`liquidity_backtest`] on the units sold hour by hour as measured
+/// (`sales`, aligned with `series`; `None` where an hour was not observed):
+/// every replay sells what the house sold that hour while the lot is at
+/// the front, and an item's sales a day are its measured mean over the
+/// first half (what was known when the chances were predicted).
+pub fn liquidity_backtest_measured(
+    series: &std::collections::BTreeMap<ItemId, Vec<Option<Copper>>>,
+    hour0: u32,
+    first_at: i64,
+    sales: &std::collections::BTreeMap<ItemId, Vec<Option<f64>>>,
+    share: f64,
+) -> LiquidityBacktest {
+    let hours = series.values().map(Vec::len).max().unwrap_or(0);
+    let half = hours / 2;
+    let sold: std::collections::HashMap<ItemId, f64> = sales
+        .iter()
+        .filter_map(|(item, v)| {
+            let seen: Vec<f64> = v.iter().take(half).flatten().copied().collect();
+            (seen.len() >= 24).then(|| (*item, seen.iter().sum::<f64>() / seen.len() as f64 * 24.0))
+        })
+        .collect();
+    run_liquidity_backtest(series, hour0, first_at, &sold, share, Some(sales))
+}
+
+fn run_liquidity_backtest(
+    series: &std::collections::BTreeMap<ItemId, Vec<Option<Copper>>>,
+    hour0: u32,
+    first_at: i64,
+    sold_per_day: &std::collections::HashMap<ItemId, f64>,
+    share: f64,
+    measured: Option<&std::collections::BTreeMap<ItemId, Vec<Option<f64>>>>,
+) -> LiquidityBacktest {
     let hours = series.values().map(Vec::len).max().unwrap_or(0);
     let usable: Vec<(ItemId, &Vec<Option<Copper>>, f64)> = series
         .iter()
@@ -811,7 +864,8 @@ pub fn liquidity_backtest(series: &std::collections::BTreeMap<ItemId, Vec<Option
             (v.iter().filter(|m| m.is_some()).count() >= 72).then_some((*item, v, sold))
         })
         .collect();
-    let mut r = LiquidityBacktest { items: usable.len(), hours, n0_days: FRONT_N0_DAYS, ..Default::default() };
+    let sales_of = |item: &ItemId| measured.and_then(|m| m.get(item)).map(Vec::as_slice);
+    let mut r = LiquidityBacktest { items: usable.len(), hours, n0_days: FRONT_N0_DAYS, measured_sales: measured.is_some(), ..Default::default() };
     if usable.is_empty() {
         return r;
     }
@@ -862,12 +916,12 @@ pub fn liquidity_backtest(series: &std::collections::BTreeMap<ItemId, Vec<Option
     let own: Vec<Option<FrontCurve>> = usable.iter().map(|(_, v, _)| FrontCurve::from_history(&v[..half.min(v.len())])).collect();
     let house = FrontCurve::pooled(own.iter().flatten()).unwrap_or(FrontCurve::CLASS);
     r.house_curve = Some(house.clone());
-    for ((_, v, sold), own) in usable.iter().zip(&own) {
+    for ((item, v, sold), own) in usable.iter().zip(&own) {
         let first: Vec<Option<Copper>> = v[..half.min(v.len())].to_vec();
         let curve = own.as_ref().map(|c| c.shrunk_toward(&house, r.n0_days)).unwrap_or_else(|| house.clone());
         let q = (sold * share).round().max(1.0);
         for s in 0..half.saturating_sub(24) {
-            if let Some(rp) = replay(&first, hour0, s, q, sold / 24.0, 24, &[]) {
+            if let Some(rp) = replay_measured(&first, sales_of(item), hour0, s, q, sold / 24.0, 24, &[]) {
                 base_n.0 += 1;
                 base_n.1 += usize::from(rp.first_sold_out);
             }
@@ -875,11 +929,11 @@ pub fn liquidity_backtest(series: &std::collections::BTreeMap<ItemId, Vec<Option
         curves.push(curve);
     }
     let base = base_n.1 as f64 / base_n.0.max(1) as f64;
-    for ((_, v, sold), curve) in usable.iter().zip(&curves) {
+    for ((item, v, sold), curve) in usable.iter().zip(&curves) {
         let q = (sold * share).round().max(1.0);
         for d in [8u32, 24] {
             for s in half..hours.saturating_sub(d as usize) {
-                let Some(rp) = replay(v, hour0, s, q, sold / 24.0, d, &[]) else { continue };
+                let Some(rp) = replay_measured(v, sales_of(item), hour0, s, q, sold / 24.0, d, &[]) else { continue };
                 let at = (hour0 + s as u32) % 24;
                 let p = sell_odds(q as u64, 0.0, sold / 24.0 * rhythm_over(at, d), curve, f64::from(d), 1.0).p_first;
                 let pois = poisson_at_least(sold * f64::from(d) / 24.0, q as u64);
@@ -915,7 +969,7 @@ pub fn liquidity_backtest(series: &std::collections::BTreeMap<ItemId, Vec<Option
             let mut rule = 0.0f64;
             let mut picks = [0usize; 3];
             let mut counted = 0usize;
-            for ((_, v, sold), curve) in usable.iter().zip(&curves) {
+            for ((item, v, sold), curve) in usable.iter().zip(&curves) {
                 let q = (sold * share).round().max(1.0);
                 let (mut item_fixed, mut item_rule, mut n) = ([0.0f64; 3], 0.0f64, 0usize);
                 for s in half..hours {
@@ -927,7 +981,7 @@ pub fn liquidity_backtest(series: &std::collections::BTreeMap<ItemId, Vec<Option
                         .iter()
                         .enumerate()
                         .map(|(k, d)| {
-                            replay(v, hour0, s, q, sold / 24.0, *d, &hours_of)
+                            replay_measured(v, sales_of(item), hour0, s, q, sold / 24.0, *d, &hours_of)
                                 .map(|rp| (margin * rp.sold - crate::duration::FACTION_RATES[k] * vendor as f64 * rp.expired_units) / q)
                         })
                         .collect();
@@ -1138,5 +1192,30 @@ mod tests {
         assert!((poisson_at_least(1_000.0, 1_000) - 0.5).abs() < 0.02);
         assert!((normal_cdf(0.0) - 0.5).abs() < 1e-7);
         assert!((normal_cdf(1.96) - 0.975).abs() < 1e-3);
+    }
+}
+
+#[cfg(test)]
+mod measured_tests {
+    use super::*;
+
+    #[test]
+    fn a_replay_sells_what_was_measured_each_hour() {
+        let at_front: Vec<Option<Copper>> = vec![Some(100); 30];
+        // Measured: nothing for two hours, then 3 an hour; one hour not
+        // observed falls back to the rate.
+        let mut sales: Vec<Option<f64>> = vec![Some(0.0), Some(0.0), Some(0.0)];
+        sales.extend(std::iter::repeat(Some(3.0)).take(27));
+        sales[5] = None;
+        let r = replay_measured(&at_front, Some(&sales), 0, 0, 7.0, 10.0, 8, &[]).unwrap();
+        assert!(r.first_sold_out);
+        assert!((r.sold - 7.0).abs() < 1e-9);
+        // The same lot on the rate alone sells within the first hour.
+        let fast = replay(&at_front, 0, 0, 7.0, 10.0, 8, &[]).unwrap();
+        assert!(fast.first_sold_out);
+        // Nothing measured: nothing sold, the deposit lost.
+        let none: Vec<Option<f64>> = vec![Some(0.0); 30];
+        let r = replay_measured(&at_front, Some(&none), 0, 0, 7.0, 10.0, 8, &[]).unwrap();
+        assert!(!r.first_sold_out && r.sold == 0.0 && r.expired_units > 0.0);
     }
 }

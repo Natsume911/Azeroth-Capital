@@ -1,0 +1,417 @@
+//! The check of the measured sales on real data (`capital backtest --source
+//! tk`): a sample of a house's most traded items read from
+//! auctionhouse.tk.gg (720 hours and the daily candles of each, one at a
+//! time and spaced, kept in a cache folder so a second run asks for
+//! nothing), put in a database of its own as 30 days of hourly overviews
+//! would have left it (the sample is that database's whole market), and the
+//! app's own tests run on it: the forecasts against "the price stays", the
+//! price bands' coverage, the weekly rhythm with its sales by day, the
+//! liquidity's chance of selling (Brier) with the hours' sales measured;
+//! and the sales a day measured at the house against the region's estimate
+//! sized to it.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
+
+use serde::Serialize;
+
+use capital_core::auctions::{MarketSnapshot, PriceQuote, SourceKind};
+use capital_core::backtest::{BacktestReport, BacktestSpec};
+use capital_core::liquidity::LiquidityBacktest;
+use capital_core::market::MarketKey;
+use capital_core::weekly::{self, RhythmGate, SalesShares};
+use capital_core::{ItemId, Timestamp, DAY};
+use capital_sources::tk::{self, hour_of, ItemHistory, Overview, Tk};
+use capital_sources::umbral::Umbral;
+use capital_store::{HistoryRow, TK_SOURCE};
+
+use crate::calibrate::CalibrationReport;
+use crate::{Engine, EngineError, Result};
+
+/// A house's sample: its overview and the histories of its items.
+#[derive(Clone, Debug)]
+pub struct TkSample {
+    pub market: MarketKey,
+    pub key: String,
+    pub overview: Overview,
+    pub histories: Vec<ItemHistory>,
+    /// Items asked for, read from the cache, downloaded, missing.
+    pub asked: usize,
+    pub cached: usize,
+    pub downloaded: usize,
+    pub missing: usize,
+}
+
+/// The sales a day measured at the house against the region's estimate.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct SalesComparison {
+    /// Items listed, and those with a measured figure (24 hours).
+    pub listed: usize,
+    pub measured: usize,
+    /// Of those, the ones the price feed also estimates, and the ones it
+    /// has no estimate for.
+    pub with_estimate: usize,
+    pub without_estimate: usize,
+    /// Measured 0 in the 24 hours where the estimate says it sells.
+    pub measured_zero: usize,
+    /// The units measured over the units estimated, every item with an
+    /// estimate (measured 0 included).
+    pub units_ratio_all: Option<f64>,
+    /// The same with the confirmed units only (partial fills and what went
+    /// below them: a floor of the floor).
+    pub sure_ratio_all: Option<f64>,
+    /// Measured over estimate, items with both above zero: quartiles,
+    /// share within a factor of 2, share where the estimate is higher; and
+    /// the units of all of them over the units estimated.
+    pub both: usize,
+    pub ratio_p25: Option<f64>,
+    pub ratio_median: Option<f64>,
+    pub ratio_p75: Option<f64>,
+    pub within_two: f64,
+    pub estimate_higher: f64,
+    pub units_ratio: Option<f64>,
+    /// The same on the sample's items, measured over its last 7 days.
+    pub sample_both: usize,
+    pub sample_ratio_median: Option<f64>,
+    pub sample_within_two: f64,
+    /// The estimate in use is the feed's figure sized to the house by its
+    /// listings (`house_factor`), when the sizes were read.
+    pub house_factor: Option<f64>,
+}
+
+/// What `capital backtest --source tk` found.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct TkValidation {
+    pub market: String,
+    pub key: String,
+    /// Items with a history, hourly price points, hours of sales observed,
+    /// the first and last hour, when the site's current rules began.
+    pub items: usize,
+    pub price_points: usize,
+    pub sales_hours: usize,
+    pub first: Option<Timestamp>,
+    pub last: Option<Timestamp>,
+    pub method_since: Option<Timestamp>,
+    pub daily: BacktestReport,
+    pub hourly: BacktestReport,
+    pub calibration: CalibrationReport,
+    /// The rhythm's gate as the app measures it (weeks after the raids
+    /// opened tested), and with every week tested; the items of its group.
+    pub rhythm: RhythmGate,
+    pub rhythm_every_week: RhythmGate,
+    pub rhythm_items: usize,
+    pub raid_opened: Option<Timestamp>,
+    /// Complete raid weeks of hourly sales measured, the group's items with
+    /// a share of their own, the group's shares; the same from the daily
+    /// candles.
+    pub sales_weeks: usize,
+    pub own_shares: usize,
+    pub group_shares: Option<SalesShares>,
+    pub candle_weeks: usize,
+    pub candle_own_shares: usize,
+    pub candle_group_shares: Option<SalesShares>,
+    /// The liquidity test with the sales a day measured, and with the
+    /// hours' sales measured in the replays.
+    pub liquidity: LiquidityBacktest,
+    pub liquidity_hourly: Option<LiquidityBacktest>,
+    /// The sales of each hour of the day (UTC) measured, as a factor of the
+    /// mean, and their correlation with the rhythm the app assumes.
+    pub sales_by_hour: Vec<f64>,
+    pub rhythm_correlation: Option<f64>,
+    pub comparison: SalesComparison,
+}
+
+fn quantile(v: &[f64], q: f64) -> Option<f64> {
+    if v.is_empty() {
+        return None;
+    }
+    let mut v = v.to_vec();
+    v.sort_by(|a, b| a.total_cmp(b));
+    let i = ((v.len() - 1) as f64 * q).round() as usize;
+    Some(v[i])
+}
+
+fn pearson(a: &[f64], b: &[f64]) -> Option<f64> {
+    let n = a.len().min(b.len());
+    if n < 3 {
+        return None;
+    }
+    let (ma, mb) = (a.iter().sum::<f64>() / n as f64, b.iter().sum::<f64>() / n as f64);
+    let (mut ab, mut aa, mut bb) = (0.0, 0.0, 0.0);
+    for i in 0..n {
+        ab += (a[i] - ma) * (b[i] - mb);
+        aa += (a[i] - ma).powi(2);
+        bb += (b[i] - mb).powi(2);
+    }
+    (aa > 0.0 && bb > 0.0).then(|| ab / (aa * bb).sqrt())
+}
+
+/// Ratios of measured over estimated, items with both above zero.
+fn ratios(pairs: &[(f64, f64)]) -> (usize, Option<f64>, Option<f64>, Option<f64>, f64, f64) {
+    let r: Vec<f64> = pairs.iter().filter(|(m, e)| *m > 0.0 && *e > 0.0).map(|(m, e)| m / e).collect();
+    let n = r.len();
+    let share = |f: &dyn Fn(f64) -> bool| if n > 0 { r.iter().filter(|x| f(**x)).count() as f64 / n as f64 } else { 0.0 };
+    (n, quantile(&r, 0.25), quantile(&r, 0.5), quantile(&r, 0.75), share(&|x| (0.5..=2.0).contains(&x)), share(&|x| x < 1.0))
+}
+
+impl Engine {
+    /// The sample of `market`: the overview and the `n` items with the most
+    /// copper traded over its 24 hours (one unit sold at least), 720 hours
+    /// each. Read from `cache` when there (`markets.json`,
+    /// `<key>/overview.json`, `<key>/item-<id>.json`), else downloaded one
+    /// at a time, spaced, and kept there.
+    pub fn tk_sample(&self, market: &MarketKey, n: usize, cache: Option<&Path>) -> Result<TkSample> {
+        let settings = self.settings()?;
+        let key = tk::market_key(market, &settings.house_map).ok_or_else(|| EngineError::Invalid(format!("auctionhouse.tk.gg has no house for {market}")))?;
+        let source = Tk::new(self.http.as_ref());
+        let dir = cache.map(|c| c.join(&key));
+        if let Some(d) = &dir {
+            std::fs::create_dir_all(d).map_err(|e| EngineError::Io(e.to_string()))?;
+        }
+        let read = |p: &Path| std::fs::read(p).ok();
+        let write = |p: &Path, body: &[u8]| -> Result<()> {
+            let tmp = p.with_extension("part");
+            std::fs::write(&tmp, body).and_then(|_| std::fs::rename(&tmp, p)).map_err(|e| EngineError::Io(e.to_string()))
+        };
+        let overview_path = dir.as_ref().map(|d| d.join("overview.json"));
+        let body = match overview_path.as_deref().and_then(read) {
+            Some(b) => b,
+            None => {
+                let snapshot = source.fetch_markets()?.into_iter().find(|h| h.key == key).and_then(|h| h.snapshot);
+                let b = source.overview_body(&key, snapshot)?;
+                if let Some(p) = &overview_path {
+                    write(p, &b)?;
+                }
+                b
+            }
+        };
+        let overview = tk::parse_overview(&body, &key)?;
+        let mut picks: Vec<&tk::OverviewItem> = overview.items.iter().filter(|i| i.sold_24h.unwrap_or(0) >= 1).collect();
+        picks.sort_by(|a, b| b.value_24h.unwrap_or(0).cmp(&a.value_24h.unwrap_or(0)).then(a.id.cmp(&b.id)));
+        picks.truncate(n);
+        let mut sample = TkSample { market: market.clone(), key: key.clone(), overview: overview.clone(), histories: Vec::new(), asked: picks.len(), cached: 0, downloaded: 0, missing: 0 };
+        for it in picks {
+            let path = dir.as_ref().map(|d| d.join(format!("item-{}.json", it.id)));
+            let body = match path.as_deref().and_then(read) {
+                Some(b) => {
+                    sample.cached += 1;
+                    b
+                }
+                None => {
+                    crate::tk::pace();
+                    match source.item_body(&key, it.id, tk::MAX_HOURS, Some(overview.taken_at)) {
+                        Ok(b) => {
+                            if let Some(p) = &path {
+                                write(p, &b)?;
+                            }
+                            sample.downloaded += 1;
+                            b
+                        }
+                        Err(capital_sources::SourceError::Status { status: 404, .. }) => {
+                            sample.missing += 1;
+                            continue;
+                        }
+                        Err(e) => return Err(e.into()),
+                    }
+                }
+            };
+            match tk::parse_item(&body, &key, it.id) {
+                Ok(h) => sample.histories.push(h),
+                Err(_) => sample.missing += 1,
+            }
+        }
+        Ok(sample)
+    }
+
+    /// The region's sales a day for a house as the app estimates them
+    /// without measuring: the price feed's figure sized to the house by its
+    /// listings. Two requests to the feed (its items, the sizes of the
+    /// houses).
+    pub fn regional_sales(&self, market: &MarketKey) -> Result<(HashMap<ItemId, f64>, Option<f64>)> {
+        let settings = self.settings()?;
+        let umbral = Umbral::new(self.http.as_ref());
+        let fetched = match umbral.fetch_market(market, &settings.house_map)? {
+            capital_sources::MarketFetch::Fetched(f) => f,
+            capital_sources::MarketFetch::NotModified => return Ok((HashMap::new(), None)),
+        };
+        let factor = umbral.fetch_house_sizes(market.region).ok().and_then(|sizes| {
+            let id = settings.house_map.get(&market.ruleset)?.house_id(market.house);
+            capital_sources::umbral::house_factor(&sizes, id)
+        });
+        let est = fetched.snapshot.quotes.iter().filter(|q| q.is_base()).filter_map(|q| Some((q.item_id, q.sold_per_day? * factor.unwrap_or(1.0)))).collect();
+        Ok((est, factor))
+    }
+
+    /// Puts a sample in this database as 30 days of hourly overviews would
+    /// have left it, its items being the whole market here: the catalogue
+    /// from the overview, the hours of sales of the items (the hours of the
+    /// site's current rules), the latest prices with the sales a day
+    /// measured over the last 7 days, the hourly asks, the daily candles.
+    /// For a database of its own only: in the app's, the sample would
+    /// read as the whole house. Returns the time of its last hour.
+    pub fn import_tk_sample(&self, sample: &TkSample) -> Result<Timestamp> {
+        let market = &sample.market;
+        let now = sample.histories.iter().filter_map(|h| h.hours.last().map(|p| p.at)).chain([sample.overview.taken_at]).max().unwrap_or(0) + 60;
+        let infos: Vec<_> = sample.overview.items.iter().filter_map(|i| i.info.clone()).collect();
+        self.db().upsert_items(&infos, now)?;
+        let mut hours: HashSet<Timestamp> = HashSet::new();
+        let mut rows = Vec::new();
+        for h in &sample.histories {
+            let since = h.method_since.unwrap_or(i64::MIN);
+            for p in h.hours.iter().filter(|p| p.at >= since) {
+                if let Some(sold) = p.sold {
+                    let at = hour_of(p.at);
+                    hours.insert(at);
+                    rows.push((h.item_id, at, sold, p.value.unwrap_or(0)));
+                }
+            }
+        }
+        let mut hours: Vec<Timestamp> = hours.into_iter().collect();
+        hours.sort_unstable();
+        self.db().record_hourly_sales(market, TK_SOURCE, &hours, &rows)?;
+        let rates = self.db().sales_observation(market, now - 7 * DAY)?.1;
+        let sampled: HashSet<ItemId> = sample.histories.iter().map(|h| h.item_id).collect();
+        let quotes: Vec<PriceQuote> = sample
+            .overview
+            .items
+            .iter()
+            .filter(|i| sampled.contains(&i.id))
+            .filter_map(|i| {
+                let ask = i.ask?;
+                let sold = Some(rates.get(&i.id).copied().unwrap_or(0.0));
+                Some(PriceQuote {
+                    item_id: i.id,
+                    variant: String::new(),
+                    min_buyout: ask,
+                    market_value: ask,
+                    median: i.median.unwrap_or(ask),
+                    quantity: i.listed,
+                    auctions: i.listings,
+                    sold_per_day: sold,
+                    change_24h: None,
+                    sale_rate: None,
+                    avg_sale: i.price_paid(),
+                    depth: Vec::new(),
+                })
+            })
+            .collect();
+        let snapshot = MarketSnapshot { market: market.clone(), source: SourceKind::Import, taken_at: hour_of(sample.overview.taken_at), quotes };
+        self.db().insert_snapshot(&snapshot, now)?;
+        for h in &sample.histories {
+            let asks: Vec<(ItemId, HistoryRow)> = h
+                .hours
+                .iter()
+                .filter_map(|p| Some((h.item_id, HistoryRow { at: hour_of(p.at), min_buyout: p.ask?, market_value: p.ask?, quantity: p.listed.unwrap_or(0) })))
+                .collect();
+            let mut db = self.db();
+            db.fill_history(market, TK_SOURCE, &asks, 3_600)?;
+            db.put_tk_daily(market, h.item_id, &h.daily)?;
+        }
+        Ok(now)
+    }
+
+    /// Runs the app's tests on a sample put in this database
+    /// ([`Engine::import_tk_sample`]) and compares the sales measured with
+    /// the region's estimate (`regional`, sized by `factor`).
+    pub fn tk_validation(&self, sample: &TkSample, now: Timestamp, regional: &HashMap<ItemId, f64>, factor: Option<f64>) -> Result<TkValidation> {
+        let market = &sample.market;
+        let mut v = TkValidation { market: market.id(), key: sample.key.clone(), items: sample.histories.len(), ..Default::default() };
+        v.method_since = sample.histories.iter().filter_map(|h| h.method_since).min();
+        v.price_points = sample.histories.iter().map(|h| h.hours.iter().filter(|p| p.ask.is_some()).count()).sum();
+        let (hours, sold) = self.db().hourly_sales(market, TK_SOURCE, 0)?;
+        v.sales_hours = hours.len();
+        v.first = sample.histories.iter().filter_map(|h| h.hours.first().map(|p| p.at)).min();
+        v.last = sample.histories.iter().filter_map(|h| h.hours.last().map(|p| p.at)).max();
+
+        // The forecasts against "the price stays".
+        v.daily = self.backtest(market, &BacktestSpec::daily(), 400, now)?;
+        v.hourly = self.backtest(market, &BacktestSpec::hourly(), 400, now)?;
+        // The price bands' coverage.
+        v.calibration = self.calibrate(market, now)?;
+        // The weekly rhythm, and its sales by day measured.
+        let reset = crate::events::next_reset(market.region, now);
+        v.raid_opened = self.calendar().dated(market.region).iter().filter(|e| e.kind == "raid" && e.at <= now).map(|e| e.at).max();
+        v.rhythm = self.measure_rhythm(market, now, &[], v.raid_opened)?;
+        v.rhythm_every_week = self.measure_rhythm(market, now, &[], Some(0))?;
+        let group = self.rhythm_items(market, now, &[])?;
+        v.rhythm_items = group.len();
+        let since = reset - 5 * weekly::WEEK;
+        let shares = |scanned: &BTreeMap<i64, [f64; weekly::DAYS]>, by_item: &HashMap<ItemId, Vec<(Timestamp, u64)>>| {
+            let own = group.iter().filter(|id| by_item.get(id).and_then(|s| weekly::sales_shares(s, scanned, reset)).is_some()).count();
+            let mut sum: BTreeMap<Timestamp, u64> = BTreeMap::new();
+            for id in &group {
+                for (at, n) in by_item.get(id).into_iter().flatten() {
+                    *sum.entry(*at).or_insert(0) += n;
+                }
+            }
+            (own, weekly::sales_shares(&sum.into_iter().collect::<Vec<_>>(), scanned, reset))
+        };
+        {
+            let db = self.db();
+            let scanned = weekly::scanned_weeks(&db.scanned_by_day(market, since)?, reset, now);
+            let by_day = db.sales_by_day(market, since)?;
+            v.sales_weeks = scanned.len();
+            (v.own_shares, v.group_shares) = shares(&scanned, &by_day);
+            let (days, by_item) = db.tk_daily_sales(market, since)?;
+            let scanned = weekly::scanned_weeks(&days, reset, now);
+            v.candle_weeks = scanned.len();
+            (v.candle_own_shares, v.candle_group_shares) = shares(&scanned, &by_item);
+        }
+        // The liquidity: the sales a day measured, then the hours' sales.
+        v.liquidity = self.backtest_liquidity(market, 30, now)?;
+        v.liquidity_hourly = self.backtest_liquidity_measured(market, 30, now)?;
+        // The hours of the day the sales fall in, against the app's rhythm.
+        let mut by_hour = [0.0f64; 24];
+        let mut seen = [0usize; 24];
+        for h in &hours {
+            seen[(h.rem_euclid(DAY) / 3_600) as usize] += 1;
+        }
+        for (at, n) in sold.values().flatten() {
+            by_hour[(at.rem_euclid(DAY) / 3_600) as usize] += *n as f64;
+        }
+        let rates: Vec<f64> = (0..24).map(|i| if seen[i] > 0 { by_hour[i] / seen[i] as f64 } else { 0.0 }).collect();
+        let mean = rates.iter().sum::<f64>() / 24.0;
+        if mean > 0.0 && seen.iter().all(|s| *s > 0) {
+            v.sales_by_hour = rates.iter().map(|r| r / mean).collect();
+            v.rhythm_correlation = pearson(&v.sales_by_hour, &capital_core::liquidity::RHYTHM);
+        }
+
+        // Measured against the region's estimate.
+        let c = &mut v.comparison;
+        c.house_factor = factor;
+        c.listed = sample.overview.items.len();
+        let mut pairs = Vec::new();
+        let (mut units, mut estimated) = (0.0, 0.0);
+        let (mut units_all, mut estimated_all, mut sure_all) = (0.0, 0.0, 0.0);
+        for i in &sample.overview.items {
+            let Some(m) = i.sold_24h else { continue };
+            c.measured += 1;
+            match regional.get(&i.id).copied().filter(|e| e.is_finite() && *e >= 0.0) {
+                Some(e) => {
+                    c.with_estimate += 1;
+                    if m == 0 && e > 0.0 {
+                        c.measured_zero += 1;
+                    }
+                    pairs.push((m as f64, e));
+                    units_all += m as f64;
+                    estimated_all += e;
+                    sure_all += i.sure_24h.unwrap_or(0) as f64;
+                    if m > 0 && e > 0.0 {
+                        units += m as f64;
+                        estimated += e;
+                    }
+                }
+                None => c.without_estimate += 1,
+            }
+        }
+        (c.both, c.ratio_p25, c.ratio_median, c.ratio_p75, c.within_two, c.estimate_higher) = ratios(&pairs);
+        c.units_ratio = (estimated > 0.0).then(|| units / estimated);
+        c.units_ratio_all = (estimated_all > 0.0).then(|| units_all / estimated_all);
+        c.sure_ratio_all = (estimated_all > 0.0).then(|| sure_all / estimated_all);
+        let week = self.db().sales_observation(market, now - 7 * DAY)?.1;
+        let sample_pairs: Vec<(f64, f64)> = sample.histories.iter().filter_map(|h| Some((week.get(&h.item_id).copied().unwrap_or(0.0), *regional.get(&h.item_id)?))).collect();
+        let (n, _, median, _, within, _) = ratios(&sample_pairs);
+        (c.sample_both, c.sample_ratio_median, c.sample_within_two) = (n, median, within);
+        Ok(v)
+    }
+}

@@ -77,6 +77,10 @@ pub struct Settings {
     /// `None`: no goal.
     pub goal_gold: Option<i64>,
     pub goal_deadline: Option<i64>,
+    /// Sales measured per house by auctionhouse.tk.gg (and its hourly
+    /// prices in the history's gaps): on by default; off forgets what it
+    /// brought.
+    pub tk_sales: bool,
 }
 
 /// The values of [`Settings::risk_profile`].
@@ -114,6 +118,7 @@ impl Default for Settings {
             time_choice: "usual".into(),
             goal_gold: None,
             goal_deadline: None,
+            tk_sales: true,
         }
     }
 }
@@ -204,7 +209,13 @@ impl Engine {
         let mut s = settings.clone();
         s.ruleset = ruleset::normalize(&s.ruleset);
         let json = serde_json::to_string(&s).map_err(|e| EngineError::Invalid(e.to_string()))?;
-        self.db().set_setting(KEY, &json)?;
+        let was_on = self.settings()?.tk_sales;
+        let mut db = self.db();
+        db.set_setting(KEY, &json)?;
+        // The measured sales turned off: what they brought goes.
+        if was_on && !s.tk_sales {
+            db.forget_tk()?;
+        }
         Ok(())
     }
 }

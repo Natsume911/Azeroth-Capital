@@ -132,16 +132,26 @@ pub(crate) fn house_factor(db: &capital_store::Store, settings: &crate::Settings
     Ok(capital_sources::umbral::house_factor(&sizes, id))
 }
 
-/// Sales per day from our own scans of this house, combined with the
-/// source's estimate (TradeSkillMaster's regional figure, through Umbral)
-/// item by item: the estimate counts as `PRIOR_DAYS` days of observation,
-/// so `rate = (estimate × PRIOR_DAYS + units seen) / (PRIOR_DAYS + days
-/// observed)`. Our own sales take over as the days add up, and an item not
-/// seen selling for a while drifts down instead of dropping to zero.
+/// Sales per day measured at this house, in place of the source's
+/// estimate (TradeSkillMaster's regional figure, through Umbral). Measured
+/// by auctionhouse.tk.gg over a day at least: the measured figure, as it is
+/// (a floor: the site never counts what could have expired). From our own
+/// scans: combined with the estimate item by item, the estimate counting as
+/// `PRIOR_DAYS` days of observation, so `rate = (estimate × PRIOR_DAYS +
+/// units seen) / (PRIOR_DAYS + days observed)`: our own sales take over as
+/// the days add up, and an item not seen selling for a while drifts down
+/// instead of dropping to zero.
 pub(crate) fn blend_own_sales(db: &capital_store::Store, market: &MarketKey, quotes: &mut [capital_core::auctions::PriceQuote], now: Timestamp) -> Result<()> {
     const PRIOR_DAYS: f64 = 2.0;
-    let (observed, rates) = db.sales_observation(market, now - 7 * DAY)?;
+    let Some(o) = db.sales_observed(market, now - 7 * DAY)? else { return Ok(()) };
+    let (observed, rates) = (o.seconds, o.rates);
     let hours = observed as f64 / 3_600.0;
+    if o.source == capital_store::TK_SOURCE && hours >= crate::tk::MEASURED_MIN_HOURS {
+        for q in quotes.iter_mut().filter(|q| q.is_base()) {
+            q.sold_per_day = Some(rates.get(&q.item_id).copied().unwrap_or(0.0));
+        }
+        return Ok(());
+    }
     if hours < OWN_SALES_MIN_HOURS {
         return Ok(());
     }
@@ -188,6 +198,10 @@ impl Engine {
             // the addon (which reads the rest in game).
             let _ = self.fetch_gear_stats(market, creds, now);
         }
+        // Sales and hourly prices measured at the house by
+        // auctionhouse.tk.gg, before the prices, so the sales a day they
+        // carry are the measured ones (best effort, at most hourly).
+        let _ = self.refresh_tk(market, now);
         let report = self.refresh_market_inner(market, credentials, now, force)?;
         // Once a day, the chances from the lives of the house's auctions
         // tested again on the days held out (best effort).
@@ -559,6 +573,10 @@ impl Engine {
     /// Imports daily history for the market so charts and forecasts work
     /// from the first day (at most once a day per market).
     pub fn backfill_history(&self, market: &MarketKey, now: Timestamp, force: bool) -> Result<u32> {
+        // The histories of the items that matter from auctionhouse.tk.gg, a
+        // few each round until they are in (best effort; only the house
+        // played or looked at).
+        let _ = self.backfill_tk(market, now);
         let key = format!("history:{}", market.id());
         let log = self.db().fetch_log("umbral", &key)?;
         if !force && log.last_success.map(|t| now - t < DAILY).unwrap_or(false) {

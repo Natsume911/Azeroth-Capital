@@ -57,6 +57,15 @@ pub const USUAL_WINDOW_SECS: i64 = 7 * DAY;
 pub const USUAL_MIN_DAYS: usize = 3;
 /// Maximum retention of anything obtained from the Blizzard API.
 pub const BLIZZARD_TTL_SECS: i64 = 30 * DAY;
+/// The source of the sales the house's own scans of the official feed
+/// infer.
+pub const SCAN_SALES: &str = "blizzard";
+/// The source of the sales and hourly prices auctionhouse.tk.gg measures
+/// per house (derived from Blizzard's data: 30 days, like the scans).
+pub const TK_SOURCE: &str = "tk";
+/// That source's daily candles, as history points (kept as long as the
+/// user's history setting says, like the other daily histories).
+pub const TK_DAILY_SOURCE: &str = "tk_daily";
 /// Longest history the user may choose to keep (other sources).
 pub const MAX_HISTORY_SECS: i64 = 400 * DAY;
 /// The odds said of a gold goal are kept this long after its deadline.
@@ -104,6 +113,26 @@ pub struct FetchLog {
     pub last_modified: Option<String>,
     pub etag: Option<String>,
     pub last_error: Option<String>,
+}
+
+/// What the sales of a house rest on since a moment: the source chosen
+/// (the one that observed it longest; the house's own scans on a tie), its
+/// seconds observed, and each item's units sold per day in them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SalesObservation {
+    pub source: String,
+    pub seconds: i64,
+    pub rates: HashMap<ItemId, f64>,
+}
+
+/// What was downloaded of an item from auctionhouse.tk.gg: when its hourly
+/// history, when its daily candles, and whether its candles are due again
+/// (the hourly overviews missed a day).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TkItemState {
+    pub history_at: Option<Timestamp>,
+    pub daily_at: Option<Timestamp>,
+    pub daily_due: bool,
 }
 
 pub struct Store {
@@ -749,6 +778,9 @@ impl Store {
     ///   time played) is kept [`MAX_HISTORY_SECS`]; the market prices an
     ///   advice rested on and the liquidity worked out from the hourly
     ///   prices [`BLIZZARD_TTL_SECS`];
+    /// * the sales and hourly prices measured per house by
+    ///   auctionhouse.tk.gg: [`BLIZZARD_TTL_SECS`] (derived from Blizzard's
+    ///   data); its daily candles as long as `keep_secs`;
     /// * the lives of the auctions seen in the scans: raw 7 days
     ///   ([`capital_core::lives::RAW_DAYS`]), their curves, hours and scores
     ///   [`BLIZZARD_TTL_SECS`], what the scans saw of the player's own
@@ -758,8 +790,13 @@ impl Store {
         let keep = keep_secs.clamp(DAY, MAX_HISTORY_SECS);
         self.usual.replace(None);
         let tx = self.conn.transaction()?;
-        let mut n = tx.execute("DELETE FROM price_history WHERE source = 'blizzard' AND at < ?1", [ttl])?;
+        // The hourly prices of auctionhouse.tk.gg derive from Blizzard's
+        // data like the scans: 30 days. Its daily candles follow the
+        // setting, as the other daily histories do.
+        let mut n = tx.execute("DELETE FROM price_history WHERE source IN ('blizzard', 'tk') AND at < ?1", [ttl])?;
         n += tx.execute("DELETE FROM price_history WHERE at < ?1", [now - keep])?;
+        n += tx.execute("DELETE FROM tk_daily WHERE day < ?1", [now - keep])?;
+        n += tx.execute("DELETE FROM tk_items WHERE COALESCE(history_at, daily_at, 0) < ?1", [ttl])?;
         n += tx.execute("DELETE FROM snapshots WHERE source = 'blizzard' AND taken_at < ?1", [ttl])?;
         n += tx.execute("DELETE FROM sales WHERE at < ?1", [ttl])?;
         n += tx.execute("DELETE FROM sales_intervals WHERE at < ?1", [ttl])?;
@@ -1333,21 +1370,58 @@ impl Store {
         Ok(())
     }
 
-    /// Records the sales inferred over an interval ending at `at`.
+    /// Records the sales the house's own scans inferred over an interval
+    /// ending at `at`.
     pub fn record_sales(&mut self, market: &MarketKey, at: Timestamp, seconds: i64, sales: &[SalesEstimate]) -> Result<()> {
         let tx = self.conn.transaction()?;
         tx.execute(
-            "INSERT OR REPLACE INTO sales_intervals(market, at, seconds) VALUES (?1, ?2, ?3)",
-            params![market.id(), at, seconds],
+            "INSERT OR REPLACE INTO sales_intervals(market, source, at, seconds) VALUES (?1, ?2, ?3, ?4)",
+            params![market.id(), SCAN_SALES, at, seconds],
         )?;
         {
-            let mut stmt = tx.prepare_cached("INSERT OR REPLACE INTO sales(market, item_id, at, units, value) VALUES (?1, ?2, ?3, ?4, ?5)")?;
+            let mut stmt = tx.prepare_cached("INSERT OR REPLACE INTO sales(market, source, item_id, at, units, value) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
             for s in sales {
-                stmt.execute(params![market.id(), s.item_id, at, s.units as i64, s.value])?;
+                stmt.execute(params![market.id(), SCAN_SALES, s.item_id, at, s.units as i64, s.value])?;
             }
         }
         tx.commit()?;
         Ok(())
+    }
+
+    /// Records hours of sales measured by another source (`source`): the
+    /// hours observed (each a full hour, by its start) and the units sold
+    /// in them, `(item, hour, units, value)`. An hour given again replaces
+    /// what it held. Returns the rows written.
+    pub fn record_hourly_sales(&mut self, market: &MarketKey, source: &str, hours: &[Timestamp], rows: &[(ItemId, Timestamp, u64, i64)]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let m = market.id();
+        let mut n = 0;
+        {
+            let mut hour = tx.prepare_cached("INSERT OR REPLACE INTO sales_intervals(market, source, at, seconds) VALUES (?1, ?2, ?3, 3600)")?;
+            for at in hours {
+                n += hour.execute(params![m, source, at])?;
+            }
+            let mut row = tx.prepare_cached("INSERT OR REPLACE INTO sales(market, source, item_id, at, units, value) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+            for (item, at, units, value) in rows.iter().filter(|r| r.2 > 0) {
+                n += row.execute(params![m, source, item, at, *units as i64, value])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// The source of a house's sales since `since`: the one that observed
+    /// it longest (the house's own scans on a tie), with its seconds.
+    pub fn sales_source(&self, market: &MarketKey, since: Timestamp) -> Result<Option<(String, i64)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT source, SUM(seconds) AS s FROM sales_intervals WHERE market = ?1 AND at >= ?2 GROUP BY source
+                 HAVING s > 0 ORDER BY s DESC, source = 'blizzard' DESC LIMIT 1",
+                params![market.id(), since],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+            )
+            .optional()?)
     }
 
     /// Units sold per day per item, from inferred sales since `since`
@@ -1358,37 +1432,44 @@ impl Store {
         Ok((observed >= min_hours * 3_600).then_some(rates))
     }
 
-    /// Seconds of market observed by consecutive scans since `since`, and
-    /// the units sold per day of every item seen selling in them.
+    /// Seconds of market observed since `since`, and the units sold per day
+    /// of every item seen selling in them, from the source that observed it
+    /// longest ([`Store::sales_observed`]).
     pub fn sales_observation(&self, market: &MarketKey, since: Timestamp) -> Result<(i64, HashMap<ItemId, f64>)> {
-        let observed: i64 = self.conn.query_row(
-            "SELECT COALESCE(SUM(seconds), 0) FROM sales_intervals WHERE market = ?1 AND at >= ?2",
-            params![market.id(), since],
-            |r| r.get(0),
-        )?;
-        if observed <= 0 {
-            return Ok((0, HashMap::new()));
-        }
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT item_id, SUM(units) FROM sales WHERE market = ?1 AND at >= ?2 GROUP BY item_id",
-        )?;
-        let rows = stmt.query_map(params![market.id(), since], |r| Ok((r.get::<_, ItemId>(0)?, r.get::<_, i64>(1)?)))?;
-        let mut out = HashMap::new();
-        for row in rows {
-            let (item, units) = row?;
-            out.insert(item, units as f64 * DAY as f64 / observed as f64);
-        }
-        Ok((observed, out))
+        Ok(self.sales_observed(market, since)?.map(|o| (o.seconds, o.rates)).unwrap_or_default())
     }
 
-    /// Units the scans saw sold since `since`, per item and per day of 24
-    /// hours from `since` (each day by its start): an interval counts in
-    /// the day it ends (the scans are hourly).
-    pub fn sales_by_day(&self, market: &MarketKey, since: Timestamp) -> Result<HashMap<ItemId, Vec<(Timestamp, u64)>>> {
+    /// The sales of a house since `since` from one source: the one that
+    /// observed it longest. Only the sales of the hours it observed count
+    /// (a source can hold an item's older hours, downloaded on their own).
+    pub fn sales_observed(&self, market: &MarketKey, since: Timestamp) -> Result<Option<SalesObservation>> {
+        let Some((source, seconds)) = self.sales_source(market, since)? else { return Ok(None) };
         let mut stmt = self.conn.prepare_cached(
-            "SELECT item_id, (at - 1 - ?2) / 86400 AS d, SUM(units) FROM sales WHERE market = ?1 AND at > ?2 GROUP BY item_id, d ORDER BY item_id, d",
+            "SELECT item_id, SUM(units) FROM sales WHERE market = ?1 AND source = ?3 AND at >= ?2
+               AND at IN (SELECT at FROM sales_intervals WHERE market = ?1 AND source = ?3 AND at >= ?2)
+             GROUP BY item_id",
         )?;
-        let rows = stmt.query_map(params![market.id(), since], |r| Ok((r.get::<_, ItemId>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?;
+        let rows = stmt.query_map(params![market.id(), since, source], |r| Ok((r.get::<_, ItemId>(0)?, r.get::<_, i64>(1)?)))?;
+        let mut rates = HashMap::new();
+        for row in rows {
+            let (item, units) = row?;
+            rates.insert(item, units as f64 * DAY as f64 / seconds as f64);
+        }
+        Ok(Some(SalesObservation { source, seconds, rates }))
+    }
+
+    /// Units sold since `since`, per item and per day of 24 hours from
+    /// `since` (each day by its start): an interval counts in the day it
+    /// ends (the scans are hourly). From the source that observed the
+    /// house longest.
+    pub fn sales_by_day(&self, market: &MarketKey, since: Timestamp) -> Result<HashMap<ItemId, Vec<(Timestamp, u64)>>> {
+        let Some((source, _)) = self.sales_source(market, since)? else { return Ok(HashMap::new()) };
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT item_id, (at - 1 - ?2) / 86400 AS d, SUM(units) FROM sales WHERE market = ?1 AND source = ?3 AND at > ?2
+               AND at IN (SELECT at FROM sales_intervals WHERE market = ?1 AND source = ?3 AND at > ?2)
+             GROUP BY item_id, d ORDER BY item_id, d",
+        )?;
+        let rows = stmt.query_map(params![market.id(), since, source], |r| Ok((r.get::<_, ItemId>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?;
         let mut out: HashMap<ItemId, Vec<(Timestamp, u64)>> = HashMap::new();
         for row in rows {
             let (item, d, units) = row?;
@@ -1397,14 +1478,159 @@ impl Store {
         Ok(out)
     }
 
-    /// Seconds of compared scans since `since`, per day of 24 hours from
-    /// `since` (as [`Store::sales_by_day`] counts them).
+    /// Seconds observed since `since`, per day of 24 hours from `since` (as
+    /// [`Store::sales_by_day`] counts them, from the same source).
     pub fn scanned_by_day(&self, market: &MarketKey, since: Timestamp) -> Result<Vec<(Timestamp, i64)>> {
+        let Some((source, _)) = self.sales_source(market, since)? else { return Ok(Vec::new()) };
         let mut stmt = self.conn.prepare_cached(
-            "SELECT (at - 1 - ?2) / 86400 AS d, SUM(seconds) FROM sales_intervals WHERE market = ?1 AND at > ?2 GROUP BY d ORDER BY d",
+            "SELECT (at - 1 - ?2) / 86400 AS d, SUM(seconds) FROM sales_intervals WHERE market = ?1 AND source = ?3 AND at > ?2 GROUP BY d ORDER BY d",
         )?;
-        let rows = stmt.query_map(params![market.id(), since], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
+        let rows = stmt.query_map(params![market.id(), since, source], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
         rows.map(|r| r.map(|(d, secs)| (since + d * DAY, secs)).map_err(Into::into)).collect()
+    }
+
+    /// Each hour's units sold of the items of a house from `source`, from
+    /// `since`, with the hours observed: `(hours, item -> [(hour, units)])`
+    /// (the hourly sales a replay can follow).
+    pub fn hourly_sales(&self, market: &MarketKey, source: &str, since: Timestamp) -> Result<(Vec<Timestamp>, HashMap<ItemId, Vec<(Timestamp, u64)>>)> {
+        let mut hours = self.conn.prepare_cached("SELECT at FROM sales_intervals WHERE market = ?1 AND source = ?2 AND at >= ?3 ORDER BY at")?;
+        let hours: Vec<Timestamp> = hours.query_map(params![market.id(), source, since], |r| r.get(0))?.collect::<std::result::Result<_, _>>()?;
+        let mut stmt = self.conn.prepare_cached("SELECT item_id, at, units FROM sales WHERE market = ?1 AND source = ?2 AND at >= ?3 ORDER BY item_id, at")?;
+        let rows = stmt.query_map(params![market.id(), source, since], |r| Ok((r.get::<_, ItemId>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?;
+        let mut out: HashMap<ItemId, Vec<(Timestamp, u64)>> = HashMap::new();
+        for row in rows {
+            let (item, at, units) = row?;
+            out.entry(item).or_default().push((at, units.max(0) as u64));
+        }
+        Ok((hours, out))
+    }
+
+    /// Adds history points of `source` only where an item has none yet in
+    /// the same period of `bucket` seconds (an hour, a day), from any
+    /// source: the gaps of a house's history, never over a point it has.
+    /// Returns the points added.
+    pub fn fill_history(&mut self, market: &MarketKey, source: &str, rows: &[(ItemId, HistoryRow)], bucket: i64) -> Result<usize> {
+        self.usual.replace(None);
+        let bucket = bucket.max(1);
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        {
+            let mut has = tx.prepare_cached("SELECT 1 FROM price_history WHERE market = ?1 AND item_id = ?2 AND at >= ?3 AND at < ?4 LIMIT 1")?;
+            let mut add = tx.prepare_cached(
+                "INSERT OR IGNORE INTO price_history(market, item_id, at, min_buyout, market_value, quantity, source)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            let m = market.id();
+            for (item, r) in rows.iter().filter(|(_, r)| r.min_buyout > 0 || r.market_value > 0) {
+                let from = r.at.div_euclid(bucket) * bucket;
+                if has.exists(params![m, item, from, from + bucket])? {
+                    continue;
+                }
+                n += add.execute(params![m, item, r.at, r.min_buyout, r.market_value, r.quantity as i64, source])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// Stores the daily candles of an item from auctionhouse.tk.gg (a day
+    /// given again replaces the one held: the day still going on grows).
+    pub fn put_tk_daily(&mut self, market: &MarketKey, item: ItemId, days: &[capital_core::auctions::DayCandle]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        {
+            let mut stmt = tx.prepare_cached(
+                "INSERT OR REPLACE INTO tk_daily(market, item_id, day, open, high, low, close, vol, value, listed, hours, sure)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            )?;
+            let m = market.id();
+            for d in days {
+                n += stmt.execute(params![m, item, d.day, d.open, d.high, d.low, d.close, d.vol.map(|v| v as i64), d.value, d.listed.map(|v| v as i64), d.hours, d.sure.map(|v| v as i64)])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// The daily candles of an item from `since`, oldest first.
+    pub fn tk_daily(&self, market: &MarketKey, item: ItemId, since: Timestamp) -> Result<Vec<capital_core::auctions::DayCandle>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT day, open, high, low, close, vol, value, listed, hours, sure FROM tk_daily WHERE market = ?1 AND item_id = ?2 AND day >= ?3 ORDER BY day",
+        )?;
+        let rows = stmt.query_map(params![market.id(), item, since], |r| {
+            Ok(capital_core::auctions::DayCandle {
+                day: r.get(0)?,
+                open: r.get(1)?,
+                high: r.get(2)?,
+                low: r.get(3)?,
+                close: r.get(4)?,
+                vol: r.get::<_, Option<i64>>(5)?.map(|v| v.max(0) as u64),
+                value: r.get(6)?,
+                listed: r.get::<_, Option<i64>>(7)?.map(|v| v.max(0) as u64),
+                hours: r.get(8)?,
+                sure: r.get::<_, Option<i64>>(9)?.map(|v| v.max(0) as u64),
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// The units each item sold per day from the daily candles of a house
+    /// since `since`, by the middle of each UTC day; and each day's hours
+    /// observed (the most hours any item of the day was listed). Only the
+    /// days counted by the source's current rules (with confirmed units).
+    pub fn tk_daily_sales(&self, market: &MarketKey, since: Timestamp) -> Result<(Vec<(Timestamp, i64)>, HashMap<ItemId, Vec<(Timestamp, u64)>>)> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT item_id, day, vol, hours FROM tk_daily WHERE market = ?1 AND day >= ?2 AND vol IS NOT NULL AND sure IS NOT NULL ORDER BY item_id, day",
+        )?;
+        let rows = stmt.query_map(params![market.id(), since], |r| Ok((r.get::<_, ItemId>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?)))?;
+        let mut sold: HashMap<ItemId, Vec<(Timestamp, u64)>> = HashMap::new();
+        let mut hours: BTreeMap<Timestamp, i64> = BTreeMap::new();
+        for row in rows {
+            let (item, day, vol, h) = row?;
+            let noon = day + DAY / 2;
+            sold.entry(item).or_default().push((noon, vol.max(0) as u64));
+            let e = hours.entry(noon).or_insert(0);
+            *e = (*e).max(h.clamp(0, 24));
+        }
+        Ok((hours.into_iter().map(|(at, h)| (at, h * 3_600)).collect(), sold))
+    }
+
+    /// What was downloaded of each item of a house from auctionhouse.tk.gg.
+    pub fn tk_items(&self, market: &MarketKey) -> Result<HashMap<ItemId, TkItemState>> {
+        let mut stmt = self.conn.prepare_cached("SELECT item_id, history_at, daily_at, daily_due FROM tk_items WHERE market = ?1")?;
+        let rows = stmt.query_map([market.id()], |r| {
+            Ok((r.get::<_, ItemId>(0)?, TkItemState { history_at: r.get(1)?, daily_at: r.get(2)?, daily_due: r.get::<_, i64>(3)? != 0 }))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn set_tk_item(&self, market: &MarketKey, item: ItemId, state: &TkItemState) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO tk_items(market, item_id, history_at, daily_at, daily_due) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![market.id(), item, state.history_at, state.daily_at, i64::from(state.daily_due)],
+        )?;
+        Ok(())
+    }
+
+    /// The daily candles of every item downloaded at a house are due again
+    /// (the hourly overviews missed hours). Returns the items marked.
+    pub fn mark_tk_daily_due(&self, market: &MarketKey) -> Result<usize> {
+        Ok(self.conn.execute("UPDATE tk_items SET daily_due = 1 WHERE market = ?1 AND history_at IS NOT NULL", [market.id()])?)
+    }
+
+    /// Forgets everything a source of measured sales brought (the user
+    /// turned it off): its sales and hours, its history points, its
+    /// candles and what was downloaded. Returns the rows removed.
+    pub fn forget_tk(&mut self) -> Result<usize> {
+        self.usual.replace(None);
+        let tx = self.conn.transaction()?;
+        let mut n = tx.execute("DELETE FROM sales WHERE source = ?1", [TK_SOURCE])?;
+        n += tx.execute("DELETE FROM sales_intervals WHERE source = ?1", [TK_SOURCE])?;
+        n += tx.execute("DELETE FROM price_history WHERE source IN (?1, ?2)", [TK_SOURCE, TK_DAILY_SOURCE])?;
+        n += tx.execute("DELETE FROM tk_daily", [])?;
+        n += tx.execute("DELETE FROM tk_items", [])?;
+        tx.commit()?;
+        Ok(n)
     }
 
     // ------------------------------------------------------- auction lives
@@ -1991,7 +2217,7 @@ impl Store {
     /// Size statistics for the settings screen.
     pub fn stats(&self) -> Result<BTreeMap<String, i64>> {
         let mut out = BTreeMap::new();
-        for table in ["items", "recipes", "snapshots", "quotes", "price_history", "sales", "characters", "ledger", "points", "watchlist", "auction_life", "life_curve"] {
+        for table in ["items", "recipes", "snapshots", "quotes", "price_history", "sales", "tk_daily", "characters", "ledger", "points", "watchlist", "auction_life", "life_curve"] {
             let n: i64 = self.conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))?;
             out.insert(table.to_string(), n);
         }

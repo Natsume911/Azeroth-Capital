@@ -27,6 +27,8 @@ struct Cli {
     command: Command,
 }
 
+// Parsed once per run: the size of the backtest's options does not matter.
+#[allow(clippy::large_enum_variant)]
 #[derive(Subcommand)]
 enum Command {
     /// Fill the database with fictional demo data.
@@ -223,6 +225,24 @@ enum Command {
         /// halving in a week), on top of the regime that drifts.
         #[arg(long, allow_hyphen_values = true)]
         decay: Option<f64>,
+        /// `tk`: the check of the sales measured per house on real data.
+        /// The --items most traded items of the house (copper over 24
+        /// hours) are read from auctionhouse.tk.gg, 720 hours and the daily
+        /// candles each, one at a time and spaced (about 3 s an item), into
+        /// a database of their own in memory (never the app's); the
+        /// forecasts, the price bands, the weekly rhythm and the liquidity
+        /// are tested on them, and the sales a day measured at the house
+        /// are set against the region's estimate (two requests to Umbral
+        /// Market). With --cache, what was downloaded is kept there and
+        /// read again on the next run.
+        #[arg(long, value_name = "tk")]
+        source: Option<String>,
+        /// With --source tk: items of the sample (default 300).
+        #[arg(long, default_value_t = 300)]
+        items: usize,
+        /// With --source tk: a folder for the downloaded data.
+        #[arg(long)]
+        cache: Option<PathBuf>,
     },
     /// Your gold goal with the odds of reaching it: set it with --gold and
     /// --by, remove it with --clear. "7 in 10. You reach 1,000g by 24
@@ -664,6 +684,95 @@ fn print_liquidity_backtest(market: &MarketKey, r: &capital_core::liquidity::Liq
         );
     }
     println!();
+}
+
+/// `capital backtest --source tk`.
+fn print_tk_validation(market: &MarketKey, v: &capital_engine::tk_check::TkValidation) {
+    let day = |t: Option<i64>| t.map(show_day).unwrap_or_else(|| "—".into());
+    let pct = |x: f64| format!("{:.0}%", x * 100.0);
+    let num = |x: Option<f64>| x.map(|v| format!("{v:.2}")).unwrap_or_else(|| "—".into());
+    println!();
+    println!("=== Sales measured per house (auctionhouse.tk.gg) at {} ({}) ===", market.id(), v.key);
+    println!(
+        "{} items, {} hourly prices, {} hours of sales observed, from {} to {}; the site's current rules of inference since {} (sales before it not used).",
+        v.items,
+        v.price_points,
+        v.sales_hours,
+        day(v.first),
+        day(v.last),
+        day(v.method_since)
+    );
+    println!();
+    println!("--- Forecasts against \"the price stays\" (daily: 1, 3, 7 days) ---");
+    print_backtest(market, &v.daily);
+    println!();
+    println!("--- The 24-hour forecast (hourly: 1, 6, 12, 24 hours) ---");
+    print_backtest(market, &v.hourly);
+    println!();
+    println!("--- Price bands ---");
+    print_calibration(&v.calibration);
+    println!();
+    println!("--- Weekly rhythm (raids opened {}) ---", day(v.raid_opened));
+    for (label, g) in [("as the app measures it (weeks after the raids opened tested)", &v.rhythm), ("every week tested", &v.rhythm_every_week)] {
+        println!(
+            "  {label}: {} — {} item-weeks over {} weeks tested, {} complete weeks of {} items ({} after the raids opened), mean gain {} (80 % lower bound {}).",
+            g.state.as_str(),
+            g.cases,
+            g.tested_weeks,
+            g.weeks_used,
+            g.items,
+            g.after_raid,
+            g.gain_pct().map(|x| format!("{x:+.1}%")).unwrap_or_else(|| "—".into()),
+            g.low_pct().map(|x| format!("{x:+.1}%")).unwrap_or_else(|| "—".into())
+        );
+    }
+    let shares = |s: &Option<capital_core::weekly::SalesShares>| {
+        s.as_ref().map(|s| format!("{} (over {} weeks)", s.days.iter().map(|d| format!("{:.0}%", d * 100.0)).collect::<Vec<_>>().join(" "), s.weeks)).unwrap_or_else(|| "not measured".into())
+    };
+    println!("  Group of the rhythm: {} items (the most traded consumables).", v.rhythm_items);
+    println!("  Sales by day from the hourly sales: {} complete raid weeks; {} items with shares of their own; the group's shares by day of the raid week: {}.", v.sales_weeks, v.own_shares, shares(&v.group_shares));
+    println!("  Sales by day from the daily candles: {} complete raid weeks; {} items with shares of their own; the group's: {}.", v.candle_weeks, v.candle_own_shares, shares(&v.candle_group_shares));
+    println!();
+    println!("--- Liquidity, with the sales a day measured (7 days) ---");
+    print_liquidity_backtest(market, &v.liquidity);
+    match &v.liquidity_hourly {
+        Some(l) => {
+            println!("--- Liquidity, the replays selling what the house sold each hour (sales a day: the first half's) ---");
+            print_liquidity_backtest(market, l);
+        }
+        None => println!("Liquidity with the hours' sales: fewer than 72 hours measured."),
+    }
+    if !v.sales_by_hour.is_empty() {
+        println!(
+            "Sales by hour of the day (UTC, a factor of the mean): {}; correlation with the rhythm the app assumes: {}.",
+            v.sales_by_hour.iter().map(|x| format!("{x:.2}")).collect::<Vec<_>>().join(" "),
+            num(v.rhythm_correlation)
+        );
+    }
+    let c = &v.comparison;
+    println!();
+    println!("--- Sales a day: measured here against the region's estimate sized to the house ---");
+    println!(
+        "{} items listed; {} with sales measured over 24 hours (all of them get \"measured here\" instead of the estimate); {} of them also estimated by the price feed, {} with no estimate there; {} measured 0 where the estimate says they sell. House factor applied to the estimate: {}.",
+        c.listed,
+        c.measured,
+        c.with_estimate,
+        c.without_estimate,
+        c.measured_zero,
+        num(c.house_factor)
+    );
+    println!(
+        "Measured / estimate on {} items with both above zero: quartiles {} / {} / {}; within a factor of 2: {}; estimate higher: {}; units measured over units estimated: {}.",
+        c.both,
+        num(c.ratio_p25),
+        num(c.ratio_median),
+        num(c.ratio_p75),
+        pct(c.within_two),
+        pct(c.estimate_higher),
+        num(c.units_ratio)
+    );
+    println!("Every item with an estimate, measured 0 included: units measured over units estimated {}; confirmed units only over units estimated {}.", num(c.units_ratio_all), num(c.sure_ratio_all));
+    println!("The sample's items measured over 7 days / estimate: {} items, median {}, within a factor of 2: {}.", c.sample_both, num(c.sample_ratio_median), pct(c.sample_within_two));
 }
 
 /// `capital track`.
@@ -1617,6 +1726,30 @@ fn run(cli: Cli) -> Result<(), String> {
                 }
                 std::thread::sleep(std::time::Duration::from_secs(10));
             }
+        }
+        Command::Backtest { source: Some(source), items, cache, .. } => {
+            if source != "tk" {
+                return Err(format!("unknown source `{source}` (expected tk)"));
+            }
+            // A database of its own: the sample would read as the whole
+            // house in the app's.
+            let check = Engine::in_memory(std::sync::Arc::new(capital_sources::http::UreqClient::new(capital_sources::USER_AGENT))).map_err(e)?;
+            println!("Reading the sample of {} from auctionhouse.tk.gg (one item at a time, about 3 s apart)…", market.id());
+            let sample = check.tk_sample(&market, items, cache.as_deref()).map_err(e)?;
+            println!(
+                "Sample {}: {} items asked, {} read from the cache, {} downloaded, {} without a history.",
+                sample.key, sample.asked, sample.cached, sample.downloaded, sample.missing
+            );
+            let at = check.import_tk_sample(&sample).map_err(e)?;
+            let (regional, factor) = match check.regional_sales(&market) {
+                Ok(r) => r,
+                Err(err) => {
+                    println!("The region's estimate could not be read ({err}): no comparison.");
+                    (Default::default(), None)
+                }
+            };
+            let v = check.tk_validation(&sample, at, &regional, factor).map_err(e)?;
+            print_tk_validation(&market, &v);
         }
         Command::Backtest { goal: true, players, paths, decay, .. } => {
             let mut spec = capital_core::goal::sim::SimSpec::default();

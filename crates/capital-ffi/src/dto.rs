@@ -91,6 +91,14 @@ pub struct AppSettings {
     pub goal_gold: Option<i64>,
     #[serde(default)]
     pub goal_deadline: Option<i64>,
+    /// Sales measured per house by auctionhouse.tk.gg (on by default;
+    /// turning it off forgets what it brought).
+    #[serde(default = "yes")]
+    pub tk_sales: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// What an action, or a plan, is expected to bring: the median and the
@@ -208,6 +216,11 @@ pub struct LiquidityInfo {
     /// region's estimate sized to the house).
     pub per_hour: Option<f64>,
     pub sales_source: String,
+    /// The same in words, for the card's sources line: seen at this house,
+    /// measured here by auctionhouse.tk.gg (an estimate on gear and other
+    /// non-commodities), or the region's estimate; empty elsewhere.
+    #[serde(default)]
+    pub sales_text: String,
     /// Hours between two undercuts; `hours` (the app's hourly prices) or
     /// `scans` (the addon's); none: not measured.
     pub undercut_every_hours: Option<f64>,
@@ -558,6 +571,7 @@ impl From<engine::ItemLiquidity> for LiquidityInfo {
             grade: grade.into(),
             per_hour: l.per_hour,
             sales_source: l.sales_source,
+            sales_text: l.sales_text,
             undercut_every_hours: l.undercut_every_hours,
             undercut_source: l.undercut_source,
             front_share: Some(l.front_share),
@@ -1794,6 +1808,7 @@ impl From<&capital_core::liquidity::Liquidity> for LiquidityInfo {
             days_of_supply: l.days_of_supply,
             per_hour: None,
             sales_source: String::new(),
+            sales_text: String::new(),
             undercut_every_hours: None,
             undercut_source: None,
             front_share: None,

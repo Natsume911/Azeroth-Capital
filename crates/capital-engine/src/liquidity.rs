@@ -120,6 +120,11 @@ pub struct ItemLiquidity {
     pub sold_per_day: Option<f64>,
     pub per_hour: Option<f64>,
     pub sales_source: String,
+    /// Where the figure comes from, in words: seen at this house (its own
+    /// scans), measured here by auctionhouse.tk.gg (an estimate for gear
+    /// and other non-commodities), or the region's estimate.
+    #[serde(default)]
+    pub sales_text: String,
     /// Hours between two undercuts (someone listing under the lowest
     /// price), from the stored hours or the addon's scans; `None`: not
     /// measured.
@@ -349,12 +354,20 @@ impl Engine {
         let net = book.fees.net_of_cut(book.sell_price(item).unwrap_or(q.market_value));
         let vendor = book.item(item).and_then(|i| i.vendor_sell).unwrap_or(0);
         let advice = self.sell_advice(market, &book, item, lot, 0.0, net - vendor, now)?;
-        let sales_hours = self.db().sales_observation(market, now - 7 * DAY).map(|(s, _)| s as f64 / 3_600.0).unwrap_or(0.0);
+        let origin = self.sales_origin(market, now)?;
+        let sales_text = if origin.by_tk() {
+            crate::tk::tk_words(&settings, origin.hours, self.tk_estimate_only(item)?)
+        } else if origin.measured() {
+            crate::analysis::tr(&settings, "vendite: viste in questa casa", "sales: seen at this house")
+        } else {
+            crate::analysis::tr(&settings, "vendite: stima regionale adattata alla casa", "sales: regional estimate sized to the house")
+        };
         Ok(Some(ItemLiquidity {
             item_id: item,
             sold_per_day: sold,
             per_hour: sold.map(|s| s / 24.0),
-            sales_source: if sales_hours >= crate::addon_data::OWN_SALES_HOURS { "house" } else { "regional" }.into(),
+            sales_source: if origin.measured() { "house" } else { "regional" }.into(),
+            sales_text,
             undercut_every_hours,
             undercut_source,
             front_share: curve.mean_share(24.0),
@@ -428,6 +441,39 @@ impl Engine {
             db.put_calibration(&format!("{N0_KEY}:{}", market.id()), until, r.n0_days, r.halves_items as i64, Some("weight of the class curve, days: n (1 - r) / r over two halves of the hours"))?;
         }
         Ok(r)
+    }
+
+    /// The liquidity test with the house's sales measured hour by hour
+    /// (its own scans, or auctionhouse.tk.gg, whichever observed it
+    /// longer): the replays sell what the house sold each hour, and each
+    /// item's sales a day are its first half's. `None` with fewer than 72
+    /// hours measured in the period. Reads only.
+    pub fn backtest_liquidity_measured(&self, market: &MarketKey, days: u32, until: Timestamp) -> Result<Option<LiquidityBacktest>> {
+        let since = until - i64::from(days.max(1)) * DAY;
+        let db = self.db();
+        let (series, hour0, first_at) = hourly_series(&db, market, since, until)?;
+        let Some((source, _)) = db.sales_source(market, since)? else { return Ok(None) };
+        let (hours, sold) = db.hourly_sales(market, &source, since)?;
+        let share = self.settings_with(&db)?.market_share;
+        drop(db);
+        let first = first_at.div_euclid(3_600);
+        let len = series.values().map(Vec::len).max().unwrap_or(0) as i64;
+        let observed: std::collections::HashSet<i64> = hours.iter().map(|h| h.div_euclid(3_600) - first).filter(|i| (0..len).contains(i)).collect();
+        if observed.len() < 72 {
+            return Ok(None);
+        }
+        let mut measured: BTreeMap<ItemId, Vec<Option<f64>>> = BTreeMap::new();
+        for (item, v) in &series {
+            let mut m: Vec<Option<f64>> = (0..v.len() as i64).map(|i| observed.contains(&i).then_some(0.0)).collect();
+            for (at, n) in sold.get(item).into_iter().flatten() {
+                let i = at.div_euclid(3_600) - first;
+                if let Some(slot) = usize::try_from(i).ok().and_then(|i| m.get_mut(i)).filter(|s| s.is_some()) {
+                    *slot = Some(*n as f64);
+                }
+            }
+            measured.insert(*item, m);
+        }
+        Ok(Some(capital_core::liquidity::liquidity_backtest_measured(&series, hour0, first_at, &measured, share)))
     }
 
     fn settings_with(&self, db: &capital_store::Store) -> Result<crate::Settings> {

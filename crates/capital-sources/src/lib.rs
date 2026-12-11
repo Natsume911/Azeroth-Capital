@@ -10,6 +10,10 @@
 //! * [`umbral`]: Umbral Market, a free community API with pre-aggregated
 //!   prices for every house, item metadata, recipes and daily history. No
 //!   key; visible attribution required.
+//! * [`tk`]: auctionhouse.tk.gg, a free hobby project with an open, keyless
+//!   API: the sales of every hour measured at each house, the cheapest ask
+//!   of every hour, item histories of 30 days and daily candles. Polled at
+//!   most once an hour per house; item histories one at a time.
 //!
 //! Providers never persist anything: they return domain values and the
 //! engine decides what to store. All requests go to a fixed allowlist of
@@ -21,6 +25,7 @@ pub mod houses;
 pub mod journal;
 pub mod notify;
 pub mod profile;
+pub mod tk;
 pub mod umbral;
 pub mod updates;
 
@@ -37,6 +42,9 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     "kr.api.blizzard.com",
     "tw.api.blizzard.com",
     "umbralmarket.com",
+    // Sales and hourly prices measured per house (a GET of public data;
+    // generic User-Agent, nothing about the player).
+    "auctionhouse.tk.gg",
     // The event calendar file of this project (a GET of a public file;
     // nothing about the player is sent).
     "raw.githubusercontent.com",
@@ -151,6 +159,8 @@ mod tests {
     fn url_allowlist() {
         assert!(check_url("https://eu.api.blizzard.com/data/wow/ruleset/index").is_ok());
         assert!(check_url("https://umbralmarket.com/api/forever/v1/items?region=eu").is_ok());
+        assert!(check_url("https://auctionhouse.tk.gg/api/m/eu-2-119?v=1796938637000").is_ok());
+        assert!(check_url("https://auctionhouse.tk.gg.evil.test/api/markets").is_err());
         assert!(check_url("http://umbralmarket.com/").is_err(), "plain HTTP refused");
         assert!(check_url("https://umbralmarket.com.evil.test/").is_err());
         assert!(check_url("https://discord.com:443@evil.test/").is_err(), "user info");

@@ -50,6 +50,8 @@ mod settings;
 pub mod sheet;
 pub mod stock;
 pub mod terminal;
+pub mod tk;
+pub mod tk_check;
 pub mod today;
 pub mod tuning;
 pub mod updates;

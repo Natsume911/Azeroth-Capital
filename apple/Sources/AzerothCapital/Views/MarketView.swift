@@ -774,7 +774,7 @@ struct ItemDetailView: View {
     /// followed hour by hour, the hourly lowest price or a first estimate).
     static func liquiditySources(_ l: LiquidityInfo) -> String {
         var parts = [
-            l.salesSource == "house" ? L("vendite: viste in questa casa", "sales: seen at this house") : L("vendite: stima regionale adattata alla casa", "sales: regional estimate sized to the house"),
+            !l.salesText.isEmpty ? l.salesText : (l.salesSource == "house" ? L("vendite: viste in questa casa", "sales: seen at this house") : L("vendite: stima regionale adattata alla casa", "sales: regional estimate sized to the house")),
             l.frontHours > 0 ? L("in testa: dalle ultime \(Fmt.int(l.frontHours)) ore", "at the front: from the last \(Fmt.int(l.frontHours)) hours") : L("in testa: stima iniziale", "at the front: first estimate"),
         ]
         if let a = l.sell, a.tunedOn > 0 {

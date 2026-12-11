@@ -669,6 +669,18 @@ struct SettingsView: View {
                     .labelsHidden()
                     .frame(width: 220)
                 }
+                SettingRow(L("Vendite misurate per casa (auctionhouse.tk.gg)", "Sales measured per house (auctionhouse.tk.gg)"),
+                           help: L(
+                               "auctionhouse.tk.gg è un progetto amatoriale gratuito che legge ogni ora le aste di ogni casa di WoW Forever dall'API di Blizzard e ne deduce le vendite. Con questa opzione l'app scarica ogni ora la panoramica della tua casa (e delle altre due del ruleset, per il confronto tra case): le vendite di ognuna delle ultime 24 ore diventano le vendite al giorno misurate qui, al posto della stima regionale, e i prezzi orari riempiono le ore che mancano allo storico. Per gli oggetti che contano (prodotti e materiali del piano, scorta per il reset, oggetti degli eventi) scarica una volta 30 giorni di storico orario e le candele giornaliere, pochi oggetti per aggiornamento, uno alla volta. Le vendite sono contate per difetto: un'asta che poteva scadere non conta mai come venduta; sugli oggetti che non si impilano (equipaggiamento) sono solo stime. I dati orari si cancellano dopo 30 giorni, le candele giornaliere seguono lo storico conservato. Nessuna chiave e nulla di tuo nelle richieste. Spegnendola l'app dimentica quello che ha portato.",
+                               "auctionhouse.tk.gg is a free hobby project that reads every WoW Forever auction house every hour from Blizzard's API and infers its sales. With this on, the app downloads your house's overview every hour (and the other two houses of the ruleset, for the comparison between houses): the units sold in each of the last 24 hours become the sales a day measured here, in place of the regional estimate, and the hourly prices fill the hours missing from the history. For the items that matter (the plan's products and materials, the stock for the reset, the items the events watch) it downloads 30 days of hourly history and the daily candles once, a few items per refresh, one at a time. Sales are counted low: an auction that could have expired never counts as sold; on items that do not stack (gear) they are estimates only. Hourly data is deleted after 30 days; the daily candles follow the history kept. No key, and nothing of yours in the requests. Turned off, the app forgets what it brought."
+                           ),
+                           helper: L("Vendite e prezzi orari per casa: auctionhouse.tk.gg (dati derivati dall'API di Blizzard)", "Sales and hourly prices per house: auctionhouse.tk.gg (data derived from Blizzard's API)"),
+                           wrap: true,
+                           link: (title: "auctionhouse.tk.gg", url: URL(string: "https://auctionhouse.tk.gg")!)) {
+                    Toggle("", isOn: binding(\.tkSales, s.tkSales, refresh: true))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                }
                 SettingRow(L("Aggiornamento automatico", "Automatic refresh"), helper: nextRefreshText) {
                     NumberField(value: Double(s.refreshIntervalMinutes), range: 15...1_440, step: 15, unit: "min") { v in
                         model.updateSettings { $0.refreshIntervalMinutes = UInt32(v.rounded()) }
@@ -1264,6 +1276,17 @@ struct SettingsView: View {
                     }
                 }
                 Text(L("Volumi di vendita stimati: TradeSkillMaster (tramite Umbral Market).", "Estimated sales volumes: TradeSkillMaster (through Umbral Market)."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Link(destination: URL(string: "https://auctionhouse.tk.gg")!) {
+                    HStack(spacing: 3) {
+                        Text(verbatim: "auctionhouse.tk.gg")
+                        Image(systemName: "arrow.up.right").font(.caption)
+                    }
+                }
+                Text(L("Vendite e prezzi orari per casa: auctionhouse.tk.gg (dati derivati dall'API di Blizzard). Progetto amatoriale, non affiliato a Blizzard.",
+                       "Sales and hourly prices per house: auctionhouse.tk.gg (data derived from Blizzard's API). A hobby project, not affiliated with Blizzard."))
                     .font(.caption).foregroundStyle(.secondary)
             }
             SettingRow(L("Nessuna automazione", "No automation"),

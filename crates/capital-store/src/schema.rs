@@ -508,6 +508,61 @@ ALTER TABLE own_auction ADD COLUMN scan_after INTEGER;
 ALTER TABLE own_auction ADD COLUMN scan_gone_at INTEGER;
 ALTER TABLE own_auction ADD COLUMN id_check INTEGER;
 "#,
+    // 14 — sales by source: those the house's own scans infer (`blizzard`)
+    // and those measured per house by auctionhouse.tk.gg (`tk`) side by
+    // side, never added together (both derive from Blizzard's data: 30
+    // days). That source's daily candles of the items that matter (kept as
+    // long as the history setting says) and what was downloaded of each.
+    r#"
+CREATE TABLE sales_new (
+    market   TEXT    NOT NULL,
+    source   TEXT    NOT NULL,
+    item_id  INTEGER NOT NULL,
+    at       INTEGER NOT NULL,
+    units    INTEGER NOT NULL,
+    value    INTEGER NOT NULL,
+    PRIMARY KEY (market, source, item_id, at)
+) WITHOUT ROWID;
+INSERT INTO sales_new(market, source, item_id, at, units, value) SELECT market, 'blizzard', item_id, at, units, value FROM sales;
+DROP TABLE sales;
+ALTER TABLE sales_new RENAME TO sales;
+
+CREATE TABLE sales_intervals_new (
+    market   TEXT    NOT NULL,
+    source   TEXT    NOT NULL,
+    at       INTEGER NOT NULL,
+    seconds  INTEGER NOT NULL,
+    PRIMARY KEY (market, source, at)
+) WITHOUT ROWID;
+INSERT INTO sales_intervals_new(market, source, at, seconds) SELECT market, 'blizzard', at, seconds FROM sales_intervals;
+DROP TABLE sales_intervals;
+ALTER TABLE sales_intervals_new RENAME TO sales_intervals;
+
+CREATE TABLE tk_daily (
+    market   TEXT    NOT NULL,
+    item_id  INTEGER NOT NULL,
+    day      INTEGER NOT NULL,
+    open     INTEGER,
+    high     INTEGER,
+    low      INTEGER,
+    close    INTEGER,
+    vol      INTEGER,
+    value    INTEGER,
+    listed   INTEGER,
+    hours    INTEGER NOT NULL,
+    sure     INTEGER,
+    PRIMARY KEY (market, item_id, day)
+) WITHOUT ROWID;
+
+CREATE TABLE tk_items (
+    market     TEXT    NOT NULL,
+    item_id    INTEGER NOT NULL,
+    history_at INTEGER,
+    daily_at   INTEGER,
+    daily_due  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (market, item_id)
+) WITHOUT ROWID;
+"#,
 ];
 
 /// The migration (1-based) after which no name of another player is kept:

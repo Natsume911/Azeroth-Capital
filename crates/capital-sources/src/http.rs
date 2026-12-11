@@ -164,17 +164,21 @@ mod ureq_client {
 
     impl HttpClient for UreqClient {
         fn send(&self, request: &HttpRequest) -> Result<HttpResponse, HttpError> {
+            // A request may name its own User-Agent (a source that asks for
+            // a generic one): it replaces the app's, never joins it.
+            let agent = request.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("user-agent")).map(|(_, v)| v.as_str()).unwrap_or(&self.user_agent);
+            let others = || request.headers.iter().filter(|(k, _)| !k.eq_ignore_ascii_case("user-agent"));
             let result = match request.method {
                 Method::Get => {
-                    let mut req = self.agent.get(&request.url).header("User-Agent", &self.user_agent);
-                    for (k, v) in &request.headers {
+                    let mut req = self.agent.get(&request.url).header("User-Agent", agent);
+                    for (k, v) in others() {
                         req = req.header(k.as_str(), v.as_str());
                     }
                     req.config().timeout_global(Some(request.timeout)).build().call()
                 }
                 Method::Post => {
-                    let mut req = self.agent.post(&request.url).header("User-Agent", &self.user_agent);
-                    for (k, v) in &request.headers {
+                    let mut req = self.agent.post(&request.url).header("User-Agent", agent);
+                    for (k, v) in others() {
                         req = req.header(k.as_str(), v.as_str());
                     }
                     match &request.body {

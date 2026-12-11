@@ -904,7 +904,7 @@ impl Engine {
     }
 
     /// The rhythm's group: the candidates and the most traded consumables.
-    fn rhythm_items(&self, market: &MarketKey, now: Timestamp, candidates: &[ItemId]) -> Result<Vec<ItemId>> {
+    pub(crate) fn rhythm_items(&self, market: &MarketKey, now: Timestamp, candidates: &[ItemId]) -> Result<Vec<ItemId>> {
         let table = self.market_table_filtered(market, "", &MarketFilter { category: "Consumable".into(), liquid_only: false }, MarketSort::Turnover, RHYTHM_UNIVERSE, now)?;
         let mut ids: Vec<ItemId> = candidates.to_vec();
         ids.extend(table.rows.iter().map(|r| r.item_id));
@@ -914,17 +914,27 @@ impl Engine {
     }
 
     /// Each product's share of the raid week's sales by day, from the
-    /// house's own scans ([`weekly::sales_shares`]): its own when it sold in
-    /// two complete weeks scanned, else the rhythm's group's; a product
-    /// with neither is left out (its sales by day are not measured).
+    /// house's measured hourly sales (its own scans, or auctionhouse.tk.gg,
+    /// whichever observed it longer) or, with fewer than two complete weeks
+    /// of those, from the daily candles of the site for the items
+    /// downloaded (each UTC day counted in the raid day its middle falls
+    /// in) ([`weekly::sales_shares`]): its own when it sold in two complete
+    /// weeks measured, else the rhythm's group's; a product with neither is
+    /// left out (its sales by day are not measured).
     fn day_shares(&self, market: &MarketKey, reset: Timestamp, now: Timestamp, products: &[ItemId]) -> Result<HashMap<ItemId, SalesShares>> {
         let since = reset - SALES_WEEKS * WEEK;
         let db = self.db();
-        let scanned = weekly::scanned_weeks(&db.scanned_by_day(market, since)?, reset, now);
+        let mut scanned = weekly::scanned_weeks(&db.scanned_by_day(market, since)?, reset, now);
+        let sold = if (scanned.len() as u32) >= weekly::MIN_SALES_WEEKS {
+            db.sales_by_day(market, since)?
+        } else {
+            let (days, sold) = db.tk_daily_sales(market, since)?;
+            scanned = weekly::scanned_weeks(&days, reset, now);
+            sold
+        };
         if (scanned.len() as u32) < weekly::MIN_SALES_WEEKS {
             return Ok(HashMap::new());
         }
-        let sold = db.sales_by_day(market, since)?;
         drop(db);
         let mut group: BTreeMap<Timestamp, u64> = BTreeMap::new();
         for id in self.rhythm_items(market, now, products)? {

@@ -229,6 +229,7 @@ impl AzerothEngine {
             time_choice: s.time_choice.clone(),
             goal_gold: s.goal_gold,
             goal_deadline: s.goal_deadline,
+            tk_sales: s.tk_sales,
         })
     }
 
@@ -282,6 +283,7 @@ impl AzerothEngine {
         s.language = settings.language;
         s.terms_acknowledged = settings.terms_acknowledged;
         s.sessions_per_day = settings.sessions_per_day.min(3);
+        s.tk_sales = settings.tk_sales;
         // A choice, never a number: an unknown value keeps the one saved.
         if capital_engine::settings_choices::RISK_PROFILES.contains(&settings.risk_profile.as_str()) {
             s.risk_profile = settings.risk_profile;

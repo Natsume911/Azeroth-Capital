@@ -53,6 +53,7 @@ The app opens on **Today**: what to do now to make gold, in plain words. *Your c
 
 ### Market and forecasts
 - **Prices from your auction house** (Alliance, Horde, Blackwater): from **Umbral Market** with no keys, or from the **official Blizzard API** with your own credentials. In the second case the app computes the statistics itself and **derives real sales** by comparing the hourly scans (an auction cancelled to be posted again cheaper is not counted as sold).
+- **Sales measured at your house, no keys needed**: every hour the app reads [auctionhouse.tk.gg](https://auctionhouse.tk.gg)'s overview of your house (and of the other two of your ruleset), which infers each hour's sales from Blizzard's hourly snapshots. Its units sold replace the region's estimate wherever the app needs a sales figure ("measured here by auctionhouse.tk.gg, 24 h, at least": a floor, since an auction that could have expired is never counted; on gear and other non-commodities, an estimate), its hourly prices fill the hours missing from the history, and for the items that matter (the plan's products and materials, the stock for the reset, the items the events watch) it reads 30 days of hourly history and the daily candles once, one item at a time. On by default (Settings › Data); `capital backtest --source tk` runs the app's tests on a sample of a house's real data.
 - **Robust market value and liquidity** for every item: sales per day, days of supply, liquidity grade. Plus the 24-hour **market trend** with a weighted index.
 - **24-hour and 7-day forecasts** with 80% and 95% bands:
   - the model is chosen with a backtest on your own history, each test knowing only what was known at the time;
@@ -265,7 +266,7 @@ Everything stays on your Mac:
 - **no telemetry and no account**;
 - Battle.net credentials and notification addresses are kept only in the Keychain;
 - the app talks only to a fixed list of hosts, over HTTPS, without following redirects;
-- market history is kept for 30 days (configurable), as Blizzard's terms require;
+- market history is kept for 30 days (configurable), as Blizzard's terms require; the hourly data of auctionhouse.tk.gg always 30 days;
 - the app is sandboxed with minimal permissions;
 - game files are read, never executed.
 
@@ -274,6 +275,7 @@ Details, threat model and the latest audit (with fixes) in [`docs/SECURITY.md`](
 ## Sources and attribution
 
 - Prices: **[Data by Umbral Market](https://umbralmarket.com/forever)**; estimated sales volumes: TradeSkillMaster (through Umbral Market).
+- Sales and hourly prices per house: **[auctionhouse.tk.gg](https://auctionhouse.tk.gg)** (data derived from Blizzard's API; a free hobby project, not affiliated with Blizzard).
 - Blizzard Entertainment data through the Battle.net API, with the user's own credentials.
 - Recipes and the items that teach them: Umbral Market's recipe catalogue.
 - Combat numbers behind the gear points (rating conversions, attack power to weapon damage, Strength to attack power) were checked against the game tables published with the open-source **[WoWSims Forever](https://github.com/wowsims/forever)** simulator (MIT); no code of it is used.

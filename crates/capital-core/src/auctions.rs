@@ -131,6 +131,28 @@ impl SourceKind {
     }
 }
 
+/// One UTC day of an item at a house, as a source that keeps daily candles
+/// gives it (auctionhouse.tk.gg): prices per unit in copper.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DayCandle {
+    /// The start of the day (00:00 UTC).
+    pub day: Timestamp,
+    pub open: Option<Copper>,
+    pub high: Option<Copper>,
+    pub low: Option<Copper>,
+    pub close: Option<Copper>,
+    /// Units traded (`None`: no hour of the day could be compared).
+    pub vol: Option<u64>,
+    pub value: Option<Copper>,
+    /// Mean units listed.
+    pub listed: Option<u64>,
+    /// Hourly snapshots of the day with the item listed.
+    pub hours: u32,
+    /// Confirmed units (`None` for the days before the source's current
+    /// rules of inference).
+    pub sure: Option<u64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MarketSnapshot {
     pub market: MarketKey,

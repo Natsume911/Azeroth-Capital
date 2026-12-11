@@ -584,3 +584,99 @@ fn what_the_scans_saw_of_own_auctions_is_kept_beside_the_record() {
     let rows = s.own_scans(None, 0).unwrap();
     assert_eq!((rows[0].trace.clone(), rows[0].id_check, rows[0].outcome), (ScanTrace::default(), None, Some(Outcome::Sold)));
 }
+
+#[test]
+fn the_scans_sales_survive_the_upgrade_to_sales_by_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v13.sqlite");
+    {
+        let mut conn = rusqlite::Connection::open(&path).unwrap();
+        for (i, sql) in schema::MIGRATIONS.iter().enumerate().take(13) {
+            let tx = conn.transaction().unwrap();
+            if i + 1 == schema::NO_NAMES {
+                rekey_named_invoices(&tx).unwrap();
+            }
+            tx.execute_batch(sql).unwrap();
+            tx.pragma_update(None, "user_version", (i + 1) as i64).unwrap();
+            tx.commit().unwrap();
+        }
+        conn.execute("INSERT INTO sales_intervals(market, at, seconds) VALUES ('eu/normal/alliance', 7200, 3600)", []).unwrap();
+        conn.execute("INSERT INTO sales(market, item_id, at, units, value) VALUES ('eu/normal/alliance', 2447, 7200, 6, 60)", []).unwrap();
+    }
+    let s = Store::open(&path).unwrap();
+    let o = s.sales_observed(&market(), 0).unwrap().unwrap();
+    assert_eq!((o.source.as_str(), o.seconds), (SCAN_SALES, 3_600), "the old rows are the scans'");
+    assert!((o.rates[&2447] - 144.0).abs() < 1e-9);
+}
+
+#[test]
+fn sales_of_two_sources_are_never_added_together() {
+    use capital_core::velocity::SalesEstimate;
+    let mut s = Store::open_in_memory().unwrap();
+    let h0 = 1_796_936_400;
+    // The house's own scans: three hours, 2 units an hour.
+    for h in 0..3 {
+        s.record_sales(&market(), h0 + h * 3_600, 3_600, &[SalesEstimate { item_id: 2447, units: 2, value: 20 }]).unwrap();
+    }
+    assert_eq!(s.sales_observed(&market(), 0).unwrap().unwrap().source, SCAN_SALES);
+    // The measured hours: 24 of them, 1 unit an hour, and one older hour of
+    // the item downloaded on its own, outside the hours observed.
+    let hours: Vec<Timestamp> = (0..24).map(|h| h0 - 21 * 3_600 + h * 3_600).collect();
+    let mut rows: Vec<(ItemId, Timestamp, u64, i64)> = hours.iter().map(|at| (2447, *at, 1, 10)).collect();
+    rows.push((2447, h0 - 300 * 3_600, 500, 5_000));
+    rows.push((7909, h0, 0, 0));
+    assert_eq!(s.record_hourly_sales(&market(), TK_SOURCE, &hours, &rows).unwrap(), 24 + 25, "units 0 are not rows");
+    // Given again (the next overview repeats 23 hours): the same rows.
+    s.record_hourly_sales(&market(), TK_SOURCE, &hours, &rows).unwrap();
+    let o = s.sales_observed(&market(), 0).unwrap().unwrap();
+    assert_eq!((o.source.as_str(), o.seconds), (TK_SOURCE, 24 * 3_600), "the source that observed longest");
+    assert!((o.rates[&2447] - 24.0).abs() < 1e-9, "its hours only, never the scans' nor an hour it did not observe: {}", o.rates[&2447]);
+    assert_eq!(s.sales_source(&market(), h0).unwrap(), Some((SCAN_SALES.to_string(), 3 * 3_600)), "a tie goes to the scans");
+    let by_day = s.sales_by_day(&market(), h0 - 22 * 3_600).unwrap();
+    assert_eq!(by_day[&2447].iter().map(|d| d.1).sum::<u64>(), 24);
+    assert_eq!(s.scanned_by_day(&market(), h0 - 22 * 3_600).unwrap().iter().map(|d| d.1).sum::<i64>(), 24 * 3_600);
+    let (observed, sold) = s.hourly_sales(&market(), TK_SOURCE, h0 - DAY).unwrap();
+    assert_eq!((observed.len(), sold[&2447].len()), (24, 24));
+    // Turned off: everything it brought goes.
+    s.fill_history(&market(), TK_SOURCE, &[(2447, HistoryRow { at: h0, min_buyout: 9, market_value: 9, quantity: 1 })], 3_600).unwrap();
+    assert!(s.forget_tk().unwrap() > 24 + 25);
+    assert_eq!(s.sales_observed(&market(), 0).unwrap().unwrap().source, SCAN_SALES);
+    assert!(s.history(&market(), 2447, 0).unwrap().is_empty());
+}
+
+#[test]
+fn measured_hours_fill_the_gaps_and_keep_to_thirty_days() {
+    let mut s = Store::open_in_memory().unwrap();
+    let now = 100 * DAY + 1_800;
+    s.insert_snapshot(&snapshot(now - 3_000, 100), now).unwrap();
+    let row = |at: Timestamp, p: i64| (2447, HistoryRow { at, min_buyout: p, market_value: p, quantity: 5 });
+    // The hour of the snapshot already has its point; two hours do not.
+    let n = s.fill_history(&market(), TK_SOURCE, &[row(now - 3_600 - 600, 1), row(now - 2 * 3_600, 7), row(now - 3 * 3_600, 8)], 3_600).unwrap();
+    assert_eq!(n, 2);
+    let h = s.history(&market(), 2447, 0).unwrap();
+    assert_eq!(h.iter().map(|r| r.market_value).collect::<Vec<_>>(), vec![8, 7, snapshot(0, 100).quotes[0].market_value], "never over a point the house has");
+    // A day: only a day without any point.
+    assert_eq!(s.fill_history(&market(), TK_DAILY_SOURCE, &[row(now - DAY / 2, 3)], DAY).unwrap(), 0);
+    assert_eq!(s.fill_history(&market(), TK_DAILY_SOURCE, &[row(now - 40 * DAY, 3), row(now - 5 * DAY, 4)], DAY).unwrap(), 2);
+    let candle = capital_core::auctions::DayCandle { day: now - 40 * DAY, close: Some(3), vol: Some(12), sure: Some(4), hours: 20, ..Default::default() };
+    s.put_tk_daily(&market(), 2447, &[candle, capital_core::auctions::DayCandle { day: now - 5 * DAY, vol: Some(9), sure: None, hours: 24, ..candle }]).unwrap();
+    s.set_tk_item(&market(), 2447, &TkItemState { history_at: Some(now - 5 * DAY), daily_at: Some(now - 5 * DAY), daily_due: false }).unwrap();
+    assert_eq!(s.mark_tk_daily_due(&market()).unwrap(), 1);
+    assert!(s.tk_items(&market()).unwrap()[&2447].daily_due);
+    let (days, sold) = s.tk_daily_sales(&market(), 0).unwrap();
+    assert_eq!((days.len(), sold[&2447].clone()), (1, vec![(now - 40 * DAY + DAY / 2, 12)]), "a day before the source's current rules does not count");
+    assert_eq!(days[0].1, 20 * 3_600);
+    // Ninety days of history kept: the hourly points go at 30 days, the
+    // daily candles and their points stay.
+    s.fill_history(&market(), TK_SOURCE, &[row(now - 35 * DAY, 2)], 3_600).unwrap();
+    s.enforce_retention(now, 90 * DAY).unwrap();
+    let kept: Vec<i64> = s.history(&market(), 2447, 0).unwrap().iter().map(|r| r.at).collect();
+    assert!(!kept.contains(&(now - 35 * DAY)) && kept.contains(&(now - 40 * DAY)), "{kept:?}");
+    assert_eq!(s.tk_daily(&market(), 2447, 0).unwrap().len(), 2);
+    // Thirty days: the candles go too.
+    s.enforce_retention(now, 30 * DAY).unwrap();
+    assert_eq!(s.tk_daily(&market(), 2447, 0).unwrap().len(), 1);
+    assert_eq!(s.tk_items(&market()).unwrap().len(), 1);
+    s.enforce_retention(now + 26 * DAY, 30 * DAY).unwrap();
+    assert!(s.tk_items(&market()).unwrap().is_empty(), "downloaded again when still wanted, after its data has gone");
+}

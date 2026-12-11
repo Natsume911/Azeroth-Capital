@@ -57,6 +57,8 @@ export interface AppSettings {
   /** The player's gold goal (copper) and its deadline (Unix time: the end of the chosen day); `None` for no goal. Also set by `set_goal`. */
   goal_gold: number | null;
   goal_deadline: number | null;
+  /** Sales measured per house by auctionhouse.tk.gg (on by default; turning it off forgets what it brought). */
+  tk_sales: boolean;
 }
 
 /** What an action, or a plan, is expected to bring: the median and the band that holds eight cases in ten, the mean, the chance of a loss. Copper. The band is there only when the house's tables passed their test (`evidence` = `market`); otherwise only the mean, and the words for why: `first_estimate`, `cannot_estimate`, `not_measured`. */
@@ -130,6 +132,8 @@ export interface LiquidityInfo {
   /** Liquidity at the player's own price (`item_liquidity`; empty in the other places this record appears). Units sold an hour, and where the sales come from: `house` (seen selling here) or `regional` (the region's estimate sized to the house). */
   per_hour: number | null;
   sales_source: string;
+  /** The same in words, for the card's sources line: seen at this house, measured here by auctionhouse.tk.gg (an estimate on gear and other non-commodities), or the region's estimate; empty elsewhere. */
+  sales_text: string;
   /** Hours between two undercuts; `hours` (the app's hourly prices) or `scans` (the addon's); none: not measured. */
   undercut_every_hours: number | null;
   undercut_source: string | null;

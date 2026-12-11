@@ -1,0 +1,572 @@
+//! Sales and hourly prices measured per house by auctionhouse.tk.gg
+//! ([`capital_sources::tk`]), beside the price feed: Umbral stays the price
+//! source the tables of the ranges are measured on; this adds what that
+//! feed cannot give without the player's Battle.net keys.
+//!
+//! * **Every hour** (at most once an hour per house, the versioned URL):
+//!   the overview of the house. Its last 24 hours of units sold go into
+//!   the sales (source `tk`), each hour once; its hourly cheapest asks fill
+//!   the hours of the history that have no point (never over one, and not
+//!   the last two hours, which the price feed covers). The sales a day of
+//!   the house's items are then measured here ([`Engine::sales_origin`]),
+//!   ahead of the region's estimate.
+//! * **Once per item** that matters (the products and materials of the
+//!   crafts the market's characters know, the stock for the reset, the
+//!   items the events watch, the most traded consumables; [`MAX_ITEMS`] at
+//!   most): 720 hours of hourly asks and the daily candles, one item at a
+//!   time, [`capital_sources::tk::ITEM_GAP`] apart, [`ITEMS_PER_ROUND`] a
+//!   refresh and [`ITEMS_PER_DAY`] a day at most. Then only the daily
+//!   candles, and only when the overviews missed hours (the app was off
+//!   for more than a day).
+//!
+//! Retention: the hourly data derives from Blizzard's, like the scans: 30
+//! days. The daily candles follow the history setting, like the price
+//! feed's daily history. Turning the source off forgets all of it.
+
+use std::collections::HashSet;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+use capital_core::market::MarketKey;
+use capital_core::{ItemId, Timestamp, DAY};
+use capital_sources::tk::{self, hour_of, ItemHistory, Overview, Tk};
+use capital_sources::SourceError;
+use capital_store::{FetchLog, HistoryRow, TkItemState, TK_DAILY_SOURCE, TK_SOURCE};
+
+use crate::analysis::{book_for, known_in_market, merged_recipes, tr};
+use crate::{Engine, Result, Settings};
+
+/// The fetch log's source.
+pub const TK_LOG: &str = "tk";
+/// An overview of a house at most this often (the site's fair use).
+const OVERVIEW_EVERY: Timestamp = 3_600;
+/// The site had no newer snapshot: look again after this.
+const NOT_NEWER_WAIT: Timestamp = 15 * 60;
+/// After an error, wait this long.
+const FAILURE_WAIT: Timestamp = 15 * 60;
+/// The list of houses is reused this long by the houses of a refresh.
+const MARKETS_FRESH: Timestamp = 10 * 60;
+/// Item histories a refresh asks for at most (one at a time, spaced).
+pub const ITEMS_PER_ROUND: usize = 12;
+/// Item histories a day at most, every house together.
+pub const ITEMS_PER_DAY: u32 = 300;
+/// Items of a house whose history is downloaded at most.
+pub const MAX_ITEMS: usize = 300;
+/// The most profitable crafts whose product and materials are downloaded.
+const PLAN_CRAFTS: usize = 40;
+/// Hours of an overview's own: the hours before this many are left to the
+/// price feed (its latest snapshot covers them).
+const FEED_HOURS: Timestamp = 2 * 3_600;
+/// Hours a house's sales measured here need before they replace the
+/// region's estimate (an overview brings 23 or 24).
+pub const MEASURED_MIN_HOURS: f64 = 20.0;
+/// The overviews missed more than this: the daily candles are due again.
+const GAP: Timestamp = 25 * 3_600;
+
+/// Setting: the snapshot of the house last read (seconds).
+fn at_key(market: &MarketKey) -> String {
+    format!("tk.at:{}", market.id())
+}
+/// Setting: the list of houses and their snapshots, with when it was read.
+const MARKETS_KEY: &str = "tk.markets";
+/// Setting: the items whose sales are estimates only (non-commodities).
+const ESTIMATES_KEY: &str = "tk.estimates";
+/// Setting: item histories asked today (`day,count`).
+const DAY_COUNT_KEY: &str = "tk.items.day";
+
+/// The time between two item histories in this process.
+fn gap() -> Duration {
+    if cfg!(test) {
+        Duration::ZERO
+    } else {
+        tk::ITEM_GAP
+    }
+}
+
+static LAST_ITEM: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Waits until the previous item history of this process is
+/// [`capital_sources::tk::ITEM_GAP`] old: one at a time, spaced.
+pub fn pace() {
+    let mut last = LAST_ITEM.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(at) = *last {
+        let wait = gap().saturating_sub(at.elapsed());
+        if !wait.is_zero() {
+            std::thread::sleep(wait);
+        }
+    }
+    *last = Some(Instant::now());
+}
+
+/// What an overview added.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TkRefresh {
+    pub market: String,
+    pub taken_at: Timestamp,
+    /// Hours of sales observed, the rows of sales written, the hours of
+    /// prices added to the history's gaps.
+    pub hours: u32,
+    pub sales_rows: u32,
+    pub prices_added: u32,
+    pub items: u32,
+}
+
+/// Where the sales a day of a house come from, for the words beside them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SalesOrigin {
+    /// `tk` (measured here by auctionhouse.tk.gg), `blizzard` (the house's
+    /// own scans) or empty (the region's estimate).
+    pub source: String,
+    pub hours: f64,
+}
+
+impl SalesOrigin {
+    pub fn measured(&self) -> bool {
+        match self.source.as_str() {
+            TK_SOURCE => self.hours >= MEASURED_MIN_HOURS,
+            "" => false,
+            _ => self.hours >= crate::addon_data::OWN_SALES_HOURS,
+        }
+    }
+
+    pub fn by_tk(&self) -> bool {
+        self.source == TK_SOURCE && self.measured()
+    }
+}
+
+/// "24 h", "3 days": the time the sales were measured over.
+fn window(settings: &Settings, hours: f64) -> String {
+    if hours < 36.0 {
+        "24 h".to_string()
+    } else {
+        let d = (hours / 24.0).round().max(2.0);
+        tr(settings, &format!("{d:.0} giorni"), &format!("{d:.0} days"))
+    }
+}
+
+/// The words of the sales a day measured by the site, for an item
+/// (`estimate_only`: a non-commodity, whose sales are estimates).
+pub fn tk_words(settings: &Settings, hours: f64, estimate_only: bool) -> String {
+    let w = window(settings, hours);
+    if estimate_only {
+        tr(settings, &format!("vendite: stimate qui da auctionhouse.tk.gg, {w} (stima)"), &format!("sales: estimated here by auctionhouse.tk.gg, {w} (estimate)"))
+    } else {
+        tr(settings, &format!("vendite: misurate qui da auctionhouse.tk.gg, {w}, almeno"), &format!("sales: measured here by auctionhouse.tk.gg, {w}, at least"))
+    }
+}
+
+impl Engine {
+    /// Where the sales a day of `market` come from now.
+    pub fn sales_origin(&self, market: &MarketKey, now: Timestamp) -> Result<SalesOrigin> {
+        Ok(match self.db().sales_observed(market, now - 7 * DAY)? {
+            Some(o) => SalesOrigin { source: o.source, hours: o.seconds as f64 / 3_600.0 },
+            None => SalesOrigin::default(),
+        })
+    }
+
+    /// Whether the site counts an item's sales as estimates only.
+    pub fn tk_estimate_only(&self, item: ItemId) -> Result<bool> {
+        Ok(self.estimate_only_items()?.contains(&item))
+    }
+
+    /// Every item the site counts as estimates only (non-commodities).
+    pub fn tk_estimate_items(&self) -> Result<Vec<ItemId>> {
+        Ok(self.db().setting(ESTIMATES_KEY)?.and_then(|v| serde_json::from_str::<Vec<ItemId>>(&v).ok()).unwrap_or_default())
+    }
+
+    fn estimate_only_items(&self) -> Result<HashSet<ItemId>> {
+        Ok(self.db().setting(ESTIMATES_KEY)?.and_then(|v| serde_json::from_str::<Vec<ItemId>>(&v).ok()).unwrap_or_default().into_iter().collect())
+    }
+
+    /// The snapshot the site holds of a house, from its list of houses
+    /// (read again when older than ten minutes).
+    fn tk_snapshot(&self, key: &str, now: Timestamp) -> Result<Option<Timestamp>> {
+        #[derive(Serialize, Deserialize, Default)]
+        struct Kept {
+            at: Timestamp,
+            houses: Vec<(String, Option<Timestamp>)>,
+        }
+        let kept: Option<Kept> = self.db().setting(MARKETS_KEY)?.and_then(|v| serde_json::from_str(&v).ok());
+        let kept = match kept.filter(|k| k.at <= now && now - k.at < MARKETS_FRESH) {
+            Some(k) => k,
+            None => {
+                let houses = Tk::new(self.http.as_ref()).fetch_markets()?;
+                let k = Kept { at: now, houses: houses.into_iter().map(|h| (h.key, h.snapshot)).collect() };
+                self.db().set_setting(MARKETS_KEY, &serde_json::to_string(&k).unwrap_or_default())?;
+                k
+            }
+        };
+        Ok(kept.houses.into_iter().find(|(k, _)| k == key).and_then(|(_, s)| s))
+    }
+
+    /// Reads the overview of `market` from auctionhouse.tk.gg when the site
+    /// has a newer snapshot, at most once an hour (best effort beside the
+    /// price feed). `None`: off, not a house the site knows, too soon, or
+    /// nothing newer.
+    pub fn refresh_tk(&self, market: &MarketKey, now: Timestamp) -> Result<Option<TkRefresh>> {
+        let settings = self.settings()?;
+        if !settings.tk_sales {
+            return Ok(None);
+        }
+        let Some(key) = tk::market_key(market, &settings.house_map) else { return Ok(None) };
+        let log = self.db().fetch_log(TK_LOG, &key)?;
+        let wait = match (&log.last_error, log.last_success == log.last_attempt) {
+            (Some(_), _) => FAILURE_WAIT,
+            (None, true) => OVERVIEW_EVERY,
+            (None, false) => NOT_NEWER_WAIT,
+        };
+        if log.last_attempt.is_some_and(|t| t <= now && now - t < wait) {
+            return Ok(None);
+        }
+        let result = (|| -> Result<Option<TkRefresh>> {
+            let Some(snapshot) = self.tk_snapshot(&key, now)? else { return Ok(None) };
+            let last = self.db().setting(&at_key(market))?.and_then(|v| v.parse::<Timestamp>().ok());
+            if last.is_some_and(|l| snapshot <= l) {
+                return Ok(None);
+            }
+            let overview = Tk::new(self.http.as_ref()).fetch_overview(&key, Some(snapshot))?;
+            self.ingest_tk_overview(market, &overview, now).map(Some)
+        })();
+        let db = self.db();
+        match &result {
+            Ok(r) => db.put_fetch_log(TK_LOG, &key, &FetchLog { last_attempt: Some(now), last_success: if r.is_some() { Some(now) } else { log.last_success }, ..Default::default() })?,
+            Err(e) => db.put_fetch_log(TK_LOG, &key, &FetchLog { last_attempt: Some(now), last_error: Some(e.to_string()), ..log })?,
+        }
+        result
+    }
+
+    /// What an overview does to the database: its hours of sales (each
+    /// hour once, by its start), the hours of prices the history lacks
+    /// (not the last two: the price feed's), the items whose sales are
+    /// estimates; the daily candles due again after a gap.
+    pub fn ingest_tk_overview(&self, market: &MarketKey, overview: &Overview, now: Timestamp) -> Result<TkRefresh> {
+        let slots = overview.compared_slots();
+        let hours: Vec<Timestamp> = slots.iter().map(|i| overview.slot_hour(*i)).collect();
+        let feed_from = hour_of(overview.taken_at.min(now)) - FEED_HOURS + 3_600;
+        let mut sales = Vec::new();
+        let mut prices = Vec::new();
+        let mut estimates = Vec::new();
+        for it in &overview.items {
+            if it.estimate_only {
+                estimates.push(it.id);
+            }
+            let paid = it.price_paid().unwrap_or(0);
+            for i in &slots {
+                if let Some(n) = it.sold.get(*i).copied().flatten().filter(|n| *n > 0) {
+                    sales.push((it.id, overview.slot_hour(*i), n, paid.saturating_mul(n as i64)));
+                }
+            }
+            for (i, ask) in it.asks.iter().enumerate() {
+                let at = overview.slot_hour(i);
+                if let Some(ask) = ask.filter(|_| at < feed_from) {
+                    let quantity = if i + 1 == tk::OVERVIEW_HOURS { it.listed } else { it.avg_listed.unwrap_or(it.listed) };
+                    prices.push((it.id, HistoryRow { at, min_buyout: ask, market_value: ask, quantity }));
+                }
+            }
+        }
+        let mut db = self.db();
+        let previous = db.setting(&at_key(market))?.and_then(|v| v.parse::<Timestamp>().ok());
+        let sales_rows = db.record_hourly_sales(market, TK_SOURCE, &hours, &sales)? - hours.len();
+        let prices_added = db.fill_history(market, TK_SOURCE, &prices, 3_600)?;
+        if previous.is_some_and(|p| overview.taken_at - p > GAP) {
+            db.mark_tk_daily_due(market)?;
+        }
+        db.set_setting(&at_key(market), &overview.taken_at.to_string())?;
+        drop(db);
+        if !estimates.is_empty() {
+            let mut known = self.estimate_only_items()?;
+            let before = known.len();
+            known.extend(estimates);
+            if known.len() != before {
+                let mut v: Vec<ItemId> = known.into_iter().collect();
+                v.sort_unstable();
+                self.db().set_setting(ESTIMATES_KEY, &serde_json::to_string(&v).unwrap_or_default())?;
+            }
+        }
+        Ok(TkRefresh {
+            market: market.id(),
+            taken_at: overview.taken_at,
+            hours: hours.len() as u32,
+            sales_rows: sales_rows as u32,
+            prices_added: prices_added as u32,
+            items: overview.items.len() as u32,
+        })
+    }
+
+    /// What one item's history does to the database: its hourly asks in
+    /// the gaps of the history (not the last two hours), its daily candles
+    /// (and a point for a day with none), what was downloaded.
+    pub fn ingest_tk_item(&self, market: &MarketKey, history: &ItemHistory, full: bool, now: Timestamp) -> Result<usize> {
+        let feed_from = hour_of(now) - FEED_HOURS + 3_600;
+        let id = history.item_id;
+        let hours: Vec<(ItemId, HistoryRow)> = history
+            .hours
+            .iter()
+            .filter(|h| h.at < feed_from)
+            .filter_map(|h| Some((id, HistoryRow { at: hour_of(h.at), min_buyout: h.ask?, market_value: h.ask?, quantity: h.listed.unwrap_or(0) })))
+            .collect();
+        // A day's close stands at its last hour: a day with no point at all
+        // (before the hours kept) gets it.
+        let days: Vec<(ItemId, HistoryRow)> = history
+            .daily
+            .iter()
+            .filter(|d| d.day + DAY <= hour_of(now))
+            .filter_map(|d| Some((id, HistoryRow { at: d.day + DAY - 3_600, min_buyout: d.close?, market_value: d.close?, quantity: d.listed.unwrap_or(0) })))
+            .collect();
+        let mut db = self.db();
+        let mut n = if full { db.fill_history(market, TK_SOURCE, &hours, 3_600)? } else { 0 };
+        n += db.fill_history(market, TK_DAILY_SOURCE, &days, DAY)?;
+        db.put_tk_daily(market, id, &history.daily)?;
+        let before = db.tk_items(market)?.get(&id).copied().unwrap_or_default();
+        db.set_tk_item(market, id, &TkItemState { history_at: if full { Some(now) } else { before.history_at }, daily_at: Some(now), daily_due: false })?;
+        Ok(n)
+    }
+
+    /// The items of a house whose history is worth downloading, the most
+    /// useful first: the products and materials of the most profitable
+    /// crafts the market's characters know, the stock for the reset (their
+    /// consumables), the items the events around now watch, then the most
+    /// traded consumables (the weekly rhythm's group). [`MAX_ITEMS`] at
+    /// most.
+    pub fn tk_wanted(&self, market: &MarketKey, now: Timestamp) -> Result<Vec<ItemId>> {
+        let settings = self.settings()?;
+        let db = self.db();
+        let Some((_, book)) = book_for(&db, &settings, market)? else { return Ok(Vec::new()) };
+        let characters = db.characters()?;
+        let recipes = merged_recipes(&db)?;
+        drop(db);
+        let known = known_in_market(&characters, market);
+        let mut out: Vec<ItemId> = Vec::new();
+        let mut seen = HashSet::new();
+        let mut push = |id: ItemId, out: &mut Vec<ItemId>| {
+            if id > 0 && book.quote(id).is_some() && seen.insert(id) {
+                out.push(id);
+            }
+        };
+        let is_consumable = |id: ItemId| book.item(id).and_then(|i| i.class_name.as_deref()).is_some_and(|c| crate::reset_stock::CLASSES.iter().any(|k| c.eq_ignore_ascii_case(k)));
+        let mut evaluations: Vec<_> = capital_core::crafting::evaluate_all(&book, &recipes, &known, &settings.crafting).into_iter().filter(|e| e.known && e.complete).collect();
+        evaluations.sort_by_key(|e| std::cmp::Reverse(e.profit));
+        for e in evaluations.iter().filter(|e| e.profit > 0).take(PLAN_CRAFTS) {
+            push(e.product_id, &mut out);
+            for r in &e.reagents {
+                push(r.item_id, &mut out);
+            }
+        }
+        for e in evaluations.iter().filter(|e| is_consumable(e.product_id)) {
+            push(e.product_id, &mut out);
+        }
+        // The items the events from two weeks ago to three weeks ahead watch.
+        let names: HashSet<String> = self
+            .calendar()
+            .dated(market.region)
+            .iter()
+            .filter(|e| e.at >= now - 14 * DAY && e.at <= now + 21 * DAY)
+            .flat_map(|e| e.watch.iter().map(|(n, _)| n.to_lowercase()))
+            .collect();
+        if !names.is_empty() {
+            let mut watched: Vec<ItemId> = book.quotes().filter(|q| q.is_base() && names.contains(&book.name(q.item_id).to_lowercase())).map(|q| q.item_id).collect();
+            watched.sort_unstable();
+            for id in watched {
+                push(id, &mut out);
+            }
+        }
+        // The most traded consumables (gold a day).
+        let mut traded: Vec<(ItemId, f64)> = book
+            .quotes()
+            .filter(|q| q.is_base() && book.item(q.item_id).and_then(|i| i.class_name.as_deref()).is_some_and(|c| c.eq_ignore_ascii_case("consumable")))
+            .map(|q| (q.item_id, q.market_value as f64 * q.sold_per_day.unwrap_or(0.0)))
+            .filter(|(_, t)| *t > 0.0)
+            .collect();
+        traded.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        for (id, _) in traded {
+            push(id, &mut out);
+        }
+        out.truncate(MAX_ITEMS);
+        Ok(out)
+    }
+
+    /// Downloads the histories of the items of `market` that matter and
+    /// have none yet (or whose daily candles are due again), one at a time
+    /// and spaced, [`ITEMS_PER_ROUND`] at most, [`ITEMS_PER_DAY`] a day.
+    /// Only for the house the player looks at or plays in. Returns the
+    /// items read.
+    pub fn backfill_tk(&self, market: &MarketKey, now: Timestamp) -> Result<usize> {
+        let settings = self.settings()?;
+        if !settings.tk_sales {
+            return Ok(0);
+        }
+        let Some(key) = tk::market_key(market, &settings.house_map) else { return Ok(0) };
+        if settings.market() != *market && self.last_played_market()?.as_ref() != Some(market) {
+            return Ok(0);
+        }
+        let Some(snapshot) = self.db().setting(&at_key(market))?.and_then(|v| v.parse::<Timestamp>().ok()) else { return Ok(0) };
+        let today = now.div_euclid(DAY);
+        let asked = self
+            .db()
+            .setting(DAY_COUNT_KEY)?
+            .and_then(|v| v.split_once(',').and_then(|(d, n)| Some((d.parse::<i64>().ok()?, n.parse::<u32>().ok()?))))
+            .filter(|(d, _)| *d == today)
+            .map_or(0, |(_, n)| n);
+        if asked >= ITEMS_PER_DAY {
+            return Ok(0);
+        }
+        let wanted = self.tk_wanted(market, now)?;
+        let state = self.db().tk_items(market)?;
+        let mut due: Vec<(ItemId, bool)> = wanted.iter().filter(|id| state.get(id).map_or(true, |s| s.history_at.is_none())).map(|id| (*id, true)).collect();
+        due.extend(wanted.iter().filter(|id| state.get(id).is_some_and(|s| s.history_at.is_some() && s.daily_due)).map(|id| (*id, false)));
+        due.truncate(ITEMS_PER_ROUND.min((ITEMS_PER_DAY - asked) as usize));
+        let source = Tk::new(self.http.as_ref());
+        let (mut read, mut count) = (0usize, asked);
+        let log_key = format!("items:{key}");
+        let mut error = None;
+        for (id, full) in due {
+            pace();
+            count += 1;
+            match source.fetch_item(&key, id, if full { tk::MAX_HOURS } else { 1 }, Some(snapshot)) {
+                Ok(h) => {
+                    self.ingest_tk_item(market, &h, full, now)?;
+                    read += 1;
+                }
+                // The site has no history of it here: not asked again.
+                Err(SourceError::Status { status: 404, .. }) => {
+                    self.db().set_tk_item(market, id, &TkItemState { history_at: Some(now), daily_at: Some(now), daily_due: false })?;
+                }
+                Err(e) => {
+                    error = Some(e.to_string());
+                    break;
+                }
+            }
+        }
+        let db = self.db();
+        db.set_setting(DAY_COUNT_KEY, &format!("{today},{count}"))?;
+        db.put_fetch_log(TK_LOG, &log_key, &FetchLog { last_attempt: Some(now), last_success: error.is_none().then_some(now), last_error: error, ..Default::default() })?;
+        Ok(read)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use capital_core::item::ItemInfo;
+    use capital_core::market::{House, Region};
+    use capital_sources::http::MockClient;
+
+    use super::*;
+
+    const MARKETS: &str = include_str!("../../../fixtures/tk/markets.json");
+    const OVERVIEW: &str = include_str!("../../../fixtures/tk/overview.json");
+    const ITEM: &str = include_str!("../../../fixtures/tk/item.json");
+    /// The overview's snapshot.
+    const T: Timestamp = 1_796_938_637;
+
+    /// The price feed of the same house, its sales a day the region's.
+    fn umbral(ts: Timestamp) -> String {
+        format!(
+            r#"{{"region":"eu","faction":"alliance","ts":{ts},"fields":["id","minp","mkt","med","qty","n","sold_per_day","name"],
+               "rows":[[14047,500,505,510,4200,150,2600.0,"Runecloth"],[25,1500,1500,1500,1,1,0.5,"Worn Shortsword"],[15997,49,49,49,31700,19,30000.0,"Thorium Shells"]]}}"#
+        )
+    }
+
+    fn mock() -> Arc<MockClient> {
+        let m = Arc::new(MockClient::new());
+        m.route("https://auctionhouse.tk.gg/api/markets", 200, MARKETS);
+        m.route("https://auctionhouse.tk.gg/api/m/eu-2-119?", 200, OVERVIEW);
+        m.route("https://auctionhouse.tk.gg/api/m/eu-2-119/item/14047", 200, ITEM);
+        m.route("https://umbralmarket.com/api/forever/v1/items", 200, umbral(T - 300));
+        m
+    }
+
+    fn market() -> MarketKey {
+        MarketKey::new(Region::Eu, "rp", House::Alliance)
+    }
+
+    fn tk_requests(m: &MockClient) -> Vec<capital_sources::http::HttpRequest> {
+        m.requests.lock().unwrap().iter().filter(|r| r.url.starts_with(tk::BASE)).cloned().collect()
+    }
+
+    #[test]
+    fn the_overview_is_read_once_an_hour_and_its_sales_are_measured_here() {
+        let m = mock();
+        let e = Engine::in_memory(m.clone()).unwrap();
+        let now = T + 600;
+        e.refresh_market(&market(), None, now, false).unwrap();
+        // The list of houses, then the overview at its snapshot.
+        let asked = tk_requests(&m);
+        assert_eq!(asked.iter().map(|r| r.url.as_str()).collect::<Vec<_>>(), vec!["https://auctionhouse.tk.gg/api/markets", "https://auctionhouse.tk.gg/api/m/eu-2-119?v=1796938637000"]);
+        assert!(asked.iter().all(|r| r.headers.contains(&("User-Agent".to_string(), tk::USER_AGENT.to_string()))));
+        // The sales a day are the ones measured here: 14 365 units in the
+        // 23 hours compared, never the region's 2 600 sized to the house.
+        let origin = e.sales_origin(&market(), now).unwrap();
+        assert_eq!((origin.source.as_str(), origin.hours), (TK_SOURCE, 23.0));
+        let snap = e.db().latest_snapshot(&market()).unwrap().unwrap();
+        let sold = |id: ItemId| snap.quotes.iter().find(|q| q.item_id == id).unwrap().sold_per_day.unwrap();
+        assert!((sold(14047) - 14_365.0 * 24.0 / 23.0).abs() < 1e-6, "{}", sold(14047));
+        assert_eq!(sold(25), 0.0, "listed, nothing sold in the day");
+        // Said where it comes from: a floor on goods that stack, an
+        // estimate on gear.
+        let words = e.item_liquidity(&market(), 14047, None, now).unwrap().unwrap();
+        assert_eq!((words.sales_source.as_str(), words.sales_text.as_str()), ("house", "sales: measured here by auctionhouse.tk.gg, 24 h, at least"));
+        assert!(e.tk_estimate_only(25).unwrap() && !e.tk_estimate_only(14047).unwrap());
+        let mut s = e.settings().unwrap();
+        s.language = "it".into();
+        e.save_settings(&s).unwrap();
+        assert_eq!(tk_words(&e.settings().unwrap(), 23.0, true), "vendite: stimate qui da auctionhouse.tk.gg, 24 h (stima)");
+        assert_eq!(tk_words(&e.settings().unwrap(), 160.0, false), "vendite: misurate qui da auctionhouse.tk.gg, 7 giorni, almeno");
+        // The hours of prices the history lacked are filled, never the last
+        // two (the feed's) nor the hour the house missed.
+        let history = e.db().history(&market(), 14047, 0).unwrap();
+        let tk_hours: Vec<Timestamp> = history.iter().map(|r| r.at).filter(|at| at % 3_600 == 0 && *at < hour_of(T) - 3_600).collect();
+        assert_eq!(tk_hours.len(), 21, "22 hours before the last two, less the one missed");
+        assert!(history.iter().any(|r| r.at == T - 300), "the feed's own point stays");
+        // Within the hour: nothing asked again.
+        let before = tk_requests(&m).len();
+        assert!(e.refresh_tk(&market(), now + 1_800).unwrap().is_none());
+        assert_eq!(tk_requests(&m).len(), before);
+        // An hour later the site has nothing newer: the list only.
+        assert!(e.refresh_tk(&market(), now + 3_700).unwrap().is_none());
+        assert_eq!(tk_requests(&m).len(), before + 1);
+        // Turned off: nothing asked, and what it brought is forgotten.
+        let mut s = e.settings().unwrap();
+        s.tk_sales = false;
+        e.save_settings(&s).unwrap();
+        assert!(e.refresh_tk(&market(), now + 9_000).unwrap().is_none());
+        assert_eq!(tk_requests(&m).len(), before + 1);
+        assert_eq!(e.sales_origin(&market(), now).unwrap(), SalesOrigin::default());
+        assert!(e.db().history(&market(), 14047, 0).unwrap().iter().all(|r| r.at == T - 300));
+    }
+
+    #[test]
+    fn the_items_that_matter_are_read_one_at_a_time_and_once() {
+        let m = mock();
+        let e = Engine::in_memory(m.clone()).unwrap();
+        let now = T + 600;
+        let mut s = e.settings().unwrap();
+        s.ruleset = "rp".into();
+        e.save_settings(&s).unwrap();
+        e.refresh_market(&market(), None, now, false).unwrap();
+        // The rhythm's group: the most traded consumables.
+        let mut info = ItemInfo::named(14047, "Runecloth");
+        info.class_name = Some("Consumable".into());
+        e.db().upsert_items(&[info], now).unwrap();
+        assert_eq!(e.tk_wanted(&market(), now).unwrap(), vec![14047]);
+        assert_eq!(e.backfill_tk(&market(), now).unwrap(), 1);
+        let item_calls: Vec<String> = tk_requests(&m).into_iter().map(|r| r.url).filter(|u| u.contains("/item/")).collect();
+        assert_eq!(item_calls, vec!["https://auctionhouse.tk.gg/api/m/eu-2-119/item/14047?hours=720&v=1796938637000".to_string()]);
+        let state = e.db().tk_items(&market()).unwrap()[&14047];
+        assert_eq!((state.history_at, state.daily_due), (Some(now), false));
+        assert_eq!(e.db().tk_daily(&market(), 14047, 0).unwrap().len(), 3);
+        // Read once: the next rounds ask for nothing.
+        assert_eq!(e.backfill_tk(&market(), now + 3_600).unwrap(), 0);
+        assert_eq!(tk_requests(&m).into_iter().filter(|r| r.url.contains("/item/")).count(), 1);
+        // The overviews missed more than a day: the candles alone, again.
+        e.db().mark_tk_daily_due(&market()).unwrap();
+        assert_eq!(e.backfill_tk(&market(), now + 7_200).unwrap(), 1);
+        assert!(tk_requests(&m).last().unwrap().url.contains("/item/14047?hours=1&"));
+        // Another house than the one played or looked at: nothing.
+        let other = market().with_house(House::Horde);
+        assert_eq!(e.backfill_tk(&other, now).unwrap(), 0);
+    }
+}

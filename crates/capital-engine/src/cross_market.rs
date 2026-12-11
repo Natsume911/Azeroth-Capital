@@ -313,6 +313,51 @@ fn sales_text(settings: &Settings, s: SalesSource) -> String {
     }
 }
 
+/// The houses of a region and ruleset whose sales a day are measured by
+/// auctionhouse.tk.gg (and over how many hours), and the items it counts
+/// as estimates only: the words of a measured figure name it.
+struct TkLabels {
+    hours: std::collections::HashMap<String, f64>,
+    estimates: std::collections::HashSet<ItemId>,
+}
+
+impl TkLabels {
+    fn of(engine: &Engine, market: &MarketKey, now: Timestamp) -> Result<TkLabels> {
+        let mut hours = std::collections::HashMap::new();
+        for h in House::ALL {
+            let o = engine.sales_origin(&market.with_house(h), now)?;
+            if o.by_tk() {
+                hours.insert(h.as_str().to_string(), o.hours);
+            }
+        }
+        let mut estimates = std::collections::HashSet::new();
+        if !hours.is_empty() {
+            for id in engine.tk_estimate_items()? {
+                estimates.insert(id);
+            }
+        }
+        Ok(TkLabels { hours, estimates })
+    }
+
+    /// Says where a measured figure comes from, in the trades sold at a
+    /// house whose sales the site measures.
+    fn apply(&self, settings: &Settings, views: &mut [OpportunityView]) {
+        if self.hours.is_empty() {
+            return;
+        }
+        let generic = sales_text(settings, SalesSource::Measured);
+        for v in views.iter_mut().filter(|v| v.sales == "measured") {
+            let Some(h) = self.hours.get(&v.sell) else { continue };
+            let words = crate::tk::tk_words(settings, *h, self.estimates.contains(&v.item_id));
+            for line in v.lines.iter_mut() {
+                if line.contains(&generic) {
+                    *line = line.replace(&generic, &words);
+                }
+            }
+        }
+    }
+}
+
 fn percent(x: f64) -> String {
     format!("{:.0}%", x * 100.0)
 }
@@ -771,9 +816,12 @@ impl Engine {
             rank(&mut found, params.min_profit);
         }
         let ranges = TradeRanges::new(self, market)?;
-        let plan: Vec<OpportunityView> = markets.allocate(&trader, &found).iter().map(|o| ranges.view(&settings, &data, o)).collect();
+        let labels = TkLabels::of(self, market, now)?;
+        let mut plan: Vec<OpportunityView> = markets.allocate(&trader, &found).iter().map(|o| ranges.view(&settings, &data, o)).collect();
+        labels.apply(&settings, &mut plan);
         let executable = found.iter().filter(|o| o.access == Access::Direct).count();
-        let opportunities: Vec<OpportunityView> = found.iter().take(MAX_OPPORTUNITIES).map(|o| ranges.view(&settings, &data, o)).collect();
+        let mut opportunities: Vec<OpportunityView> = found.iter().take(MAX_OPPORTUNITIES).map(|o| ranges.view(&settings, &data, o)).collect();
+        labels.apply(&settings, &mut opportunities);
 
         let best = match plan.first() {
             Some(o) => format!(
@@ -885,7 +933,11 @@ impl Engine {
             houses: c.houses.iter().map(|h| house_item_view(&settings, &trader, &data, item, h)).collect(),
             buy_at: c.buy_at.map(|h| h.as_str().to_string()).unwrap_or_default(),
             sell_at: c.sell_at.map(|h| h.as_str().to_string()).unwrap_or_default(),
-            opportunities: opportunities.iter().map(|o| opportunity_view(&settings, o)).collect(),
+            opportunities: {
+                let mut v: Vec<OpportunityView> = opportunities.iter().map(|o| opportunity_view(&settings, o)).collect();
+                TkLabels::of(self, market, now)?.apply(&settings, &mut v);
+                v
+            },
             lines,
         }))
     }
@@ -900,12 +952,15 @@ impl Engine {
         let (data, _) = load(self, &settings, market, now)?;
         let params = params_of(&settings);
         let markets = Markets::new(&data, &params);
+        let labels = TkLabels::of(self, market, now)?;
         Ok(characters
             .iter()
             .map(|c| {
                 let trader = trader_of(Some(c), &all, market);
                 let found = markets.opportunities(&trader);
-                markets.allocate(&trader, &found).iter().map(|o| opportunity_view(&settings, o)).collect()
+                let mut v: Vec<OpportunityView> = markets.allocate(&trader, &found).iter().map(|o| opportunity_view(&settings, o)).collect();
+                labels.apply(&settings, &mut v);
+                v
             })
             .collect())
     }

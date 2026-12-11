@@ -134,7 +134,10 @@ fn refreshes_from_umbral_with_throttling() {
     assert!(r.items_learned >= 3);
     let again = e.refresh_market(&m, None, NOW + 60, true).unwrap();
     assert!(matches!(again.outcome, RefreshOutcome::Throttled { next_allowed_at } if next_allowed_at == NOW + 3_600), "Umbral: once per hour even when forced");
-    assert_eq!(mock.requests.lock().unwrap().len(), 1);
+    assert_eq!(mock.requests.lock().unwrap().iter().filter(|r| r.url.starts_with("https://umbralmarket.com/")).count(), 1);
+    // The sales measured per house were asked for beside it (no answer
+    // here), once: an error waits a quarter of an hour.
+    assert_eq!(mock.requests.lock().unwrap().iter().filter(|r| r.url.starts_with("https://auctionhouse.tk.gg/")).count(), 1);
     let table = e.market_table(&m, "thorium", MarketSort::Name, 10, NOW).unwrap();
     assert_eq!(table.rows[0].name, "Thorium Bar");
     assert_eq!(table.attribution, "Data by Umbral Market");

@@ -599,7 +599,7 @@ function LiquidityPanel(p: { d: ItemDetail }) {
   const a = l?.sell ?? null;
   const sources: string[] = [];
   if (l && atPrice) {
-    sources.push(l.sales_source === "house" ? L("vendite: viste in questa casa", "sales: seen at this house") : L("vendite: stima regionale adattata alla casa", "sales: regional estimate sized to the house"));
+    sources.push(l.sales_text || (l.sales_source === "house" ? L("vendite: viste in questa casa", "sales: seen at this house") : L("vendite: stima regionale adattata alla casa", "sales: regional estimate sized to the house")));
     sources.push(l.front_hours > 0 ? L(`in testa: dalle ultime ${Fmt.int(l.front_hours)} ore`, `at the front: from the last ${Fmt.int(l.front_hours)} hours`) : L("in testa: stima iniziale", "at the front: first estimate"));
   }
   return (
