@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.10.0
 
 ### Changed
 - **The app installs the world catalogue too.** Installing or updating the addon from the app (Settings, Mac and Windows) now also puts the catalogue's folder (*AzerothCapital_World*) beside the addon when the app carries it; the Windows release builds it as the Mac one does. A new folder is read by the game only at start: the app says to restart it.
