@@ -3,6 +3,13 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Changed
+- **The buy page never suggests buying above your ceiling.** When nothing on sale is within the plan's price ceiling, the quantity box gets the game's least (1), not the plan's quantity, and the line under the price says not to buy now.
+- **No purchase without your click, anywhere.** The option to buy the plan's reagents from a merchant as it opens is gone (a setting saved by an older version is ignored): at a merchant, the panel's button or the Next step key buys one batch per press. Collecting the auction house's mail and taking reagents out of the bank stay automatic: they buy nothing.
+- **Mac updates check where a release was built.** With GitHub CLI installed and signed in, the update command also checks GitHub's build-provenance statement for the release's disk image, as it already did for test builds; without it, it says the checksum is the only check. The release workflow now makes that statement before attaching any file, so no release is published without it.
+
 ## 0.9.0
 
 ### Changed

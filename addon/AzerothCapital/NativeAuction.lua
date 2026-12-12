@@ -254,7 +254,11 @@ function A.UpdateCeiling(unitPrice)
 	if not e then text:Hide() return end
 	local price = tonumber(unitPrice)
 	if not price and type(d.UnitPrice) == "table" and type(d.UnitPrice.GetAmount) == "function" then price = tonumber((d.UnitPrice:GetAmount())) end
-	if price and price > e.max then
+	local n = within(shownItem(f), e.max)
+	if n == 0 then
+		text:SetText(string.format(T("Niente sotto il tuo tetto di %s: non comprare ora.", "Nothing under your ceiling of %s: do not buy now."), ns.Coins(e.max)))
+		text:SetTextColor(RED[1], RED[2], RED[3])
+	elseif price and price > e.max then
 		text:SetText(string.format(T("Sopra il tuo tetto di %s: comprane meno o aspetta.", "Over your ceiling of %s: buy fewer or wait."), ns.Coins(e.max)))
 		text:SetTextColor(RED[1], RED[2], RED[3])
 	else
@@ -278,7 +282,10 @@ function A.WriteBuyQuantity(itemID)
 	if not (e and type(input) == "table" and type(input.GetQuantity) == "function") then return false end
 	local qty = e.need
 	local n = within(shown, e.max)
-	if n and n > 0 then qty = math.min(qty, n) end
+	-- Once the search is in, no more than is on sale within the ceiling;
+	-- with nothing there, the game's least (1), never the plan's quantity:
+	-- the line under the price says to wait.
+	if n then qty = math.max(1, math.min(qty, n)) end
 	local current = tonumber((input:GetQuantity())) or 0
 	if current == qty then return true end
 	-- The game's 1, or what it capped of ours, is replaced; the player's own number is not.

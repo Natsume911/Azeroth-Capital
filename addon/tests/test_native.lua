@@ -274,6 +274,27 @@ do
 	check(#mock.violations == 0, "no restricted call outside a click")
 end
 
+-- Nothing on sale within the ceiling: the box never gets the plan's
+-- quantity, only the game's least, and the line says not to buy now.
+do
+	local line = AzerothCapitalAppData.shopping[1]
+	line.n = 60 -- 30 bought above: 30 left
+	A.RefreshChips()
+	local e = A.Line(2447)
+	check(e and e.need == 30, "30 left to buy: " .. tostring(e and e.need))
+	A.Search(e)
+	local d = ah.CommoditiesBuyFrame.BuyDisplay
+	local results = mock.commodityResults[2447]
+	mock.commodityResults[2447] = { { unitPrice = 500, quantity = 40, numOwnerItems = 0 } }
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
+	check(d.QuantityInput.value == 1, "nothing within the ceiling: the box holds 1, not the plan's 30: " .. tostring(d.QuantityInput.value))
+	local ceiling = A.Added(d).ceiling
+	check(ceiling and has(ceiling:GetText(), "Niente sotto il tuo tetto di 1s 10c"), "and it says not to buy now: " .. tostring(ceiling and ceiling:GetText()))
+	mock.commodityResults[2447] = results
+	line.n = 30
+	A.RefreshChips()
+end
+
 -- Sell: the game's sell window gets the guard's price and length.
 do
 	local sell = ah.CommoditiesSellFrame

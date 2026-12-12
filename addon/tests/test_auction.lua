@@ -492,8 +492,8 @@ end
 local E = ns.Errands
 mock.now = mock.now + 30
 
--- Merchant: buying on open is an option, off by default (it spends gold);
--- the panel's button buys the plan's merchant reagents, one click each.
+-- Merchant: never by itself (every purchase is the player's click); the
+-- panel's button buys the plan's merchant reagents, one click each.
 local spentBefore = Q.Ledger().spent
 check(AzerothCapitalDB.settings.autoMerchant == nil and not E.AutoOn("merchant") and E.AutoOn("mail") and E.AutoOn("bank"), "mail and bank by themselves by default, the merchant not")
 mock.fire("MERCHANT_SHOW")
@@ -511,31 +511,19 @@ check(logged.v == true and logged.i == 3371 and logged.n == 20 and logged.s == 4
 check(Q.Ledger().spent == spentBefore, "not counted against the auction budget")
 mock.fire("MERCHANT_CLOSED")
 check(not mp:IsShown(), "hidden with the merchant")
--- Turned on: the plan's reagents are bought as the merchant opens.
+-- A setting an older version saved to buy on open is ignored: nothing is
+-- bought without a click, and the option is gone.
 do
 	local line = AzerothCapitalAppData.shopping[2]
 	line.n = 40
-	ns.Options.Toggle("autoMerchant")
-	check(AzerothCapitalDB.settings.autoMerchant == true and E.AutoOn("merchant"), "the option turns it on")
+	AzerothCapitalDB.settings.autoMerchant = true
+	check(not E.AutoOn("merchant"), "the merchant never buys by itself")
+	local before = #mock.bought
 	mock.fire("MERCHANT_SHOW")
-	check(#mock.bought == 2 and mock.bought[2][1] == 3371 and mock.bought[2][2] == 20 and #E.VendorList() == 0, "bought by itself when the merchant opened")
-	local r = AzerothCapitalDB.auto.merchant
-	check(r and r.first.ok and r.n == 1 and not r.off, "and recorded as working on this client")
+	check(#mock.bought == before and #E.VendorList() == 1, "nothing bought on open, even with the old setting")
 	mock.fire("MERCHANT_CLOSED")
-	-- A purchase that does nothing (the gold does not move): taken back,
-	-- the automatic run stops and the button stays.
-	line.n = 60
-	local buy = BuyMerchantItem
-	BuyMerchantItem = function() end
-	local logBefore = #AzerothCapitalDB.purchases.log
-	mock.fire("MERCHANT_SHOW")
-	check(#AzerothCapitalDB.purchases.log == logBefore and r.last.ok == false and r.off and r.first.ok, "a purchase that did nothing is not logged, and the merchant goes back to its button")
-	check(mp:IsShown() and mp.button:IsEnabled() and #E.VendorList() == 1, "the button is there to try by hand")
-	BuyMerchantItem = buy
-	mock.fire("MERCHANT_CLOSED")
+	AzerothCapitalDB.settings.autoMerchant = nil
 	line.n = 20
-	ns.Options.Toggle("autoMerchant")
-	check(AzerothCapitalDB.settings.autoMerchant == nil, "and off again")
 end
 
 -- Mail: the auction house's mail is collected as the mailbox opens; a

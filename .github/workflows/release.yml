@@ -56,15 +56,18 @@ jobs:
           mv dist/addon/AzerothCapital-*.zip dist/AzerothCapital-addon.zip
       - name: Checksums
         run: cd dist && shasum -a 256 *.dmg *.zip > SHA256SUMS.txt
-      - name: Attach to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/release-upload.sh dist/*.dmg dist/AzerothCapital-addon.zip dist/SHA256SUMS.txt
+      # The provenance statement first: if it cannot be made (the signing
+      # service failed), nothing is attached and the job is run again,
+      # rather than a release whose files cannot prove where they come from.
       - uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
             dist/*.dmg
             dist/AzerothCapital-addon.zip
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release-upload.sh dist/*.dmg dist/AzerothCapital-addon.zip dist/SHA256SUMS.txt
 
   # The Windows companion, attached to the same release.
   windows:

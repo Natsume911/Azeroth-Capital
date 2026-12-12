@@ -40,12 +40,13 @@ end
 
 -- ------------------------------------------------------- automatic runs
 
--- The option of each errand: mail and bank on unless turned off, the
--- merchant off unless turned on.
+-- The option of each errand: mail and bank on unless turned off. The
+-- merchant never buys by itself: every purchase is the player's click (a
+-- setting saved by an older version that turned it on is ignored).
 function E.Auto(kind)
 	local s = ns.db and ns.db.settings
 	if not s then return false end
-	if kind == "merchant" then return s.autoMerchant == true end
+	if kind == "merchant" then return false end
 	if kind == "mail" then return s.autoMail ~= false end
 	return s.autoBank ~= false
 end

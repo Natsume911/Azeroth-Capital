@@ -33,11 +33,19 @@
 # login keychain, created on first use: from then on the Keychain
 # recognises every update. If that fails, the CI signature is kept.
 #
-# Options: --ci (the latest test build), --dmg FILE (a release's disk image
-# already downloaded: skip the download and the checksum), --zip FILE (a
-# test build's archive: skip the download and the provenance check), --dest
-# APP, --no-open, --force, --verify-only (with --zip: check the file's
-# provenance and stop). AC_KEYCHAIN / AC_KEYCHAIN_PASSWORD:
+# A release's disk image must also prove where it comes from, when GitHub
+# CLI is installed and signed in: the release workflow records a
+# build-provenance statement for it (as CI does for test builds), checked
+# with `gh attestation verify` against the exact identity of the release
+# workflow for that version's tag. Without GitHub CLI the checksum is the
+# only check, and the script says so.
+#
+# Options: --ci (the latest test build), --no-provenance (a release on its
+# checksum alone, e.g. one whose statement could not be made), --dmg FILE (a
+# release's disk image already on disk, for testing: no download, checksum
+# or provenance check), --zip FILE (a test build's archive, for testing: no
+# download or provenance check), --dest APP, --no-open, --force,
+# --verify-only (with --zip: check the file's provenance and stop). AC_KEYCHAIN / AC_KEYCHAIN_PASSWORD:
 # keychain for the signing identity (default: the login keychain).
 set -euo pipefail
 
@@ -56,6 +64,7 @@ fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 ZIP=""
 DMG=""
 CI=0
+PROVENANCE=1
 DEST=""
 OPEN=1
 FORCE=0
@@ -65,6 +74,7 @@ while [[ $# -gt 0 ]]; do
     --zip) ZIP="$2"; CI=1; shift 2 ;;
     --dmg) DMG="$2"; shift 2 ;;
     --ci) CI=1; shift ;;
+    --no-provenance) PROVENANCE=0; shift ;;
     --dest) DEST="$2"; shift 2 ;;
     --no-open) OPEN=0; shift ;;
     --force) FORCE=1; shift ;;
@@ -123,6 +133,23 @@ version_number() {
   echo $(( a * 1000000 + ${b:-0} * 1000 + ${c:-0} ))
 }
 
+# A release's disk image: GitHub's statement that the release workflow of
+# this repository built these exact bytes for that version's tag. Without
+# GitHub CLI (or signed out), said and skipped: the checksum stands alone.
+release_provenance() {
+  if ! command -v gh >/dev/null 2>&1 || ! gh auth status -h github.com >/dev/null 2>&1 || ! gh attestation verify --help >/dev/null 2>&1; then
+    say "Note: checked against the release's checksums only. To check where it was built too: brew install gh, then gh auth login."
+    return 0
+  fi
+  if ! gh attestation verify "$1" -R "$REPO" \
+      --cert-identity "https://github.com/$REPO/.github/workflows/release.yml@refs/tags/v$2" \
+      --deny-self-hosted-runners > "$TMP/provenance.out" 2> "$TMP/provenance.log"; then
+    sed 's/^/  /' "$TMP/provenance.log" >&2 || true
+    fail "this disk image has no statement that the project's release workflow built it for v$2. Nothing was installed (--no-provenance installs it on the checksum alone)."
+  fi
+  say "Provenance verified: built by the release workflow of $REPO for v$2."
+}
+
 # ------------------------------------------------------- release (default)
 RELEASE_VERSION=""
 if [[ $CI == 0 ]]; then
@@ -150,6 +177,9 @@ if [[ $CI == 0 ]]; then
       || fail "the downloaded disk image does not match the release's checksum. Nothing was installed."
     say "Checksum verified."
     DMG="$TMP/$NAME"
+    if [[ $PROVENANCE == 1 ]]; then release_provenance "$DMG" "$RELEASE_VERSION"; fi
+  else
+    say "Note: a disk image given by hand is not checked (testing option)."
   fi
   [[ -f "$DMG" ]] || fail "disk image not found: $DMG"
   mkdir -p "$TMP/mnt" "$TMP/new"
