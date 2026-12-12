@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.9.8
 
 ### Changed
 - **At a merchant, what sells for more at auction.** In the game's merchant window, each item that sells at the auction house for more than it costs gets a short label on its button, the profit of a unit (*+42s 61c all'asta* / *+42s 61c at auction*), and one line in its tooltip (*Rivendilo all'asta: +42s 61c netti l'uno, se ne vendono circa 8 al giorno, ne ha ancora 3 · compra 2* / *Resell it at auction: +42s 61c net each, about 8 sell a day, 3 left · buy 2*): the addon's one valuation (the app's price, else your scan of this house with its sales a day) less the house's cut and the deposits expected to be lost, less the merchant's price a unit. Nothing when the sales a day are unknown; the labels follow the pages and hide on the buyback tab. With the app, its resales give the figures. Without it, the merchants already seen give the terminal's *Today* rows (*Dal mercante all'asta*) and the guide's task (*Compra 2 Formula: … da Mercante (demo) e rivendili all'asta*), whose *Take me there* leads to the merchant. You buy with your own click; the merchant errand still buys the plan's reagents only.
