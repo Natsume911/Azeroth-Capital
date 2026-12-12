@@ -3,14 +3,20 @@
 --
 --   List     each row of the game's recipe list gets a short label on its
 --            right: the profit of one craft (green when it pays, grey
---            otherwise, nothing when a price is unknown), a gold mark on
---            the plan's recipes and «per salire» on the path's next one.
+--            otherwise, «(mercante)» when a merchant pays more, nothing
+--            when a price is unknown), a gold mark on the plan's recipes,
+--            «per salire · 1s 16c a punto» on the path's next one, «Tool ·
+--            made once» on a tool's recipe, the tool a recipe lacks.
 --   Quantity picking a planned recipe writes the plan's quantity (as many
 --            as the bags allow) in the game's own quantity box; the path's
 --            next recipe gets the crafts its stretch takes. The game's
 --            Create button crafts.
---   Details  the recipe's pane gets one line: «Piano: 5 · rende circa 60s»
---            or «Per salire: 3 fino a 125».
+--   Details  the recipe's pane gets its lines: «Piano: 5 · rende circa
+--            60s», one craft's three facts («Costo 3s 21c · ricavo 2s 5c
+--            (mercante) · -1s 16c a creazione»), and on the path's recipe
+--            «Per salire: 10 fino a 100 · circa 1s 16c a punto, 11s 60c in
+--            tutto», the rest of the rank against the gold, and what the
+--            gold cannot pay.
 --
 -- Nothing here crafts: the count is written, the click is yours.
 
@@ -26,6 +32,7 @@ local lines = setmetatable({}, { __mode = "k" })
 local GOLD = "|cffd9b866"
 local GREEN = "|cff66db80"
 local GREY = "|cff9e9e9e"
+local ORANGE = "|cffff9933"
 
 local WAIT = { "si aggancia quando apri una professione", "attaches when a profession window opens" }
 N.Define("craft:list", { "Professione: profitto nell'elenco delle ricette", "Profession: profit in the recipe list" }, WAIT)
@@ -56,7 +63,7 @@ end
 
 -- What the plan and the path say about a recipe: { plan = crafts left,
 -- profit = what they earn (copper), path = crafts its stretch takes, to =
--- the skill it reaches }.
+-- the skill it reaches, step = the path's step (PathStep) }.
 function K.Info(spell)
 	local out = {}
 	if not spell then return out end
@@ -76,6 +83,7 @@ function K.Info(spell)
 	if step and step.spell == spell and step.known and not step.rank then
 		out.path = step.crafts or step.n
 		out.to = step.row and step.row.to
+		out.step = step
 	end
 	return out
 end
@@ -83,28 +91,72 @@ end
 -- Prices are worked out once a few seconds for the whole list (its rows
 -- share their reagents).
 local memo, memoAt = nil, 0
+local function prices()
+	if not memo or ns.Now() - memoAt > 5 then memo, memoAt = {}, ns.Now() end
+	return memo
+end
 local function value(spell)
 	local C = ns.CraftQueue
 	if not (C and C.Value) then return nil end
-	if not memo or ns.Now() - memoAt > 5 then memo, memoAt = {}, ns.Now() end
-	local ok, v = pcall(C.Value, spell, memo)
+	local ok, v = pcall(C.Value, spell, prices())
 	return ok and v or nil
 end
 function K.Forget() memo = nil end
 
--- A row's label: the plan's gold mark or «per salire», then the profit of
--- one craft. nil when there is nothing to say.
+-- The product of a recipe when it is a profession tool (made once, kept).
+local function toolOf(spell)
+	local C = ns.CraftQueue
+	local rec = C and C.Record and C.Record(spell)
+	local out = type(rec) == "table" and tonumber(rec.out)
+	return (out and C.IsTool(out)) and out or nil
+end
+
+-- What the path's stretch costs from here (Leveling.lua's RowCost).
+function K.PathCost(step)
+	local L = ns.Leveling
+	if not (L and step and step.row and step.row.kind == "c") then return nil end
+	local ok, c = pcall(L.RowCost, step.row, prices())
+	return ok and c or nil
+end
+
+-- One craft's profit with where it sells: «+12s» green, «-1s 16c» grey,
+-- «(mercante)» when a merchant pays more than the auction house nets.
+function K.ProfitText(v)
+	if not (v and v.profit) then return nil end
+	local text = (v.profit > 0 and GREEN or GREY) .. ns.Signed(v.profit) .. "|r"
+	if v.outlet == "merchant" then text = text .. GREY .. T(" (mercante)", " (merchant)") .. "|r" end
+	return text
+end
+
+-- A row's label: the plan's gold mark, or «per salire · 1s 16c a punto»
+-- (the net cost of a skill point on the path's next recipe, never a bare
+-- negative number), or the profit of one craft with where it sells; a
+-- tool's recipe says it is made once; a recipe that asks for a tool the
+-- character lacks says which. nil when there is nothing to say.
 function K.Label(spell)
+	local C = ns.CraftQueue
 	local v = value(spell)
-	local profit = v and v.profit
 	local info = K.Info(spell)
 	local parts = {}
-	if info.plan then
+	if toolOf(spell) then
+		if info.path then parts[#parts + 1] = GOLD .. T("per salire", "to level") .. "|r" end
+		parts[#parts + 1] = GOLD .. T("Strumento · si crea una volta", "Tool · made once") .. "|r"
+	elseif info.plan then
 		parts[#parts + 1] = GOLD .. "•" .. info.plan .. "|r"
+		parts[#parts + 1] = K.ProfitText(v)
 	elseif info.path then
-		parts[#parts + 1] = GOLD .. T("per salire", "to level") .. "|r"
+		local c = K.PathCost(info.step)
+		if c and c.point > 0 then
+			parts[#parts + 1] = GOLD .. string.format(T("per salire · %s a punto", "to level · %s a point"), ns.Coins(c.point)) .. "|r"
+		else
+			parts[#parts + 1] = GOLD .. T("per salire", "to level") .. "|r"
+			if c and v and v.profit and v.profit > 0 then parts[#parts + 1] = K.ProfitText(v) end
+		end
+	else
+		parts[#parts + 1] = K.ProfitText(v)
 	end
-	if profit then parts[#parts + 1] = (profit > 0 and GREEN or GREY) .. ns.Signed(profit) .. "|r" end
+	local missing = C and C.MissingTool and C.MissingTool(spell)
+	if missing then parts[#parts + 1] = ORANGE .. string.format(T("serve %s", "needs %s"), C.ToolName(missing)) .. "|r" end
 	if #parts == 0 then return nil end
 	return table.concat(parts, " ")
 end
@@ -121,21 +173,84 @@ function K.Want(spell)
 	return info.plan or info.path
 end
 
--- The line in the recipe's pane.
+-- «Costo 3s 21c · ricavo 2s 5c (mercante) · -1s 16c a creazione»: one
+-- craft's three facts, which add up.
+function K.Facts(v)
+	if not v then return nil end
+	if not v.cost then
+		return #v.missing > 0 and string.format(T("Manca il prezzo di: %s", "No price for: %s"), table.concat(v.missing, ", ")) or nil
+	end
+	local text = string.format(T("Costo %s", "Cost %s"), ns.Coins(v.cost))
+	if v.revenue then
+		text = text .. " · " .. string.format(T("ricavo %s", "fetches %s"), ns.Coins(v.revenue)) .. (v.outlet == "merchant" and T(" (mercante)", " (merchant)") or "")
+	else
+		text = text .. " · " .. T("ricavo sconosciuto", "sale price unknown")
+	end
+	if v.profit then text = text .. " · " .. string.format(T("%s a creazione", "%s a craft"), ns.Signed(v.profit)) end
+	return text
+end
+
+-- A tool's recipe: what it is for and what it costs once, or that the
+-- character holds it already.
+function K.ToolText(item, v)
+	local C = ns.CraftQueue
+	local uses = C.ToolUses(item)
+	local serves = T("non si consuma", "it is never used up")
+	if #uses == 1 then
+		serves = string.format(T("serve per %s", "serves %s"), uses[1])
+	elseif #uses > 1 then
+		serves = string.format(T("serve per %d ricette (%s)", "serves %d recipes (%s)"), #uses, table.concat(uses, ", ", 1, math.min(3, #uses)) .. (#uses > 3 and "…" or ""))
+	end
+	if C.HasTool(item) then
+		return string.format(T("Ce l'hai già: resta nelle borse, %s.", "You have it already: it stays in your bags, %s."), serves)
+	end
+	return string.format(T("Strumento: resta nelle borse, %s.", "Tool: it stays in your bags, %s."), serves)
+		.. ((v and v.cost) and (" " .. string.format(T("Costo %s", "Cost %s"), ns.Coins(v.cost))) or "")
+end
+
+-- The recipe's pane: the plan's line, one craft's three facts (or the
+-- tool's), a tool the recipe asks for and the character lacks, and on the
+-- path's recipe the stretch with the cost of a point and in all, the rest
+-- of the rank against the gold, and what the gold cannot pay.
 function K.DetailText(spell)
+	local C = ns.CraftQueue
 	local info = K.Info(spell)
+	local v = value(spell)
+	local out = {}
 	if info.plan then
-		return info.profit and string.format(T("Piano: %d · rende circa %s", "Plan: %d · earns about %s"), info.plan, ns.Coins(info.profit))
+		out[#out + 1] = info.profit and string.format(T("Piano: %d · rende circa %s", "Plan: %d · earns about %s"), info.plan, ns.Coins(info.profit))
 			or string.format(T("Piano: %d", "Plan: %d"), info.plan)
 	end
-	if info.path then
-		return info.to and string.format(T("Per salire: %d fino a %d", "To level: %d to %d"), info.path, info.to) or string.format(T("Per salire: %d", "To level: %d"), info.path)
+	local tool = toolOf(spell)
+	if tool then
+		out[#out + 1] = K.ToolText(tool, v)
+	else
+		out[#out + 1] = K.Facts(v)
 	end
-	local v = value(spell)
-	if v and v.profit then
-		return string.format(T("Una creazione rende %s", "One craft earns %s"), ns.Signed(v.profit))
+	local missing = C and C.MissingTool and C.MissingTool(spell)
+	if missing then out[#out + 1] = string.format(T("Serve %s: non ce l'hai.", "Needs %s: you do not have it."), C.ToolName(missing)) end
+	local step = info.step
+	if step then
+		local L = ns.Leveling
+		if step.tool then
+			out[#out + 1] = string.format(T("Per salire: prima %s, una volta sola.", "To level: first %s, once."), step.name)
+		else
+			local c = K.PathCost(step)
+			local head = info.to and string.format(T("Per salire: %d fino a %d", "To level: %d to %d"), info.path, info.to) or string.format(T("Per salire: %d", "To level: %d"), info.path)
+			if c and c.point > 0 then
+				head = head .. " · " .. string.format(T("circa %s a punto, %s in tutto", "about %s a point, %s in all"), ns.Coins(c.point), ns.Coins(c.total))
+			elseif c then
+				head = head .. " · " .. T("si ripaga", "it pays for itself")
+			end
+			out[#out + 1] = head
+		end
+		local total = L and step.rows and L.ToNextText(step.rows, step.skill, prices())
+		if total then out[#out + 1] = (total:gsub("^%l", string.upper)) end
+		local cap = L and L.Capital(step.row, step.path, prices())
+		if cap and cap.text then out[#out + 1] = cap.text .. "." end
 	end
-	return nil
+	if #out == 0 then return nil end
+	return table.concat(out, "\n")
 end
 
 -- --------------------------------------------------------- the game's list
@@ -185,12 +300,10 @@ local function listBox()
 end
 
 function K.PaintList()
-	local box = listBox()
-	if not (box and type(box.ForEachFrame) == "function") then return 0 end
 	local n = 0
-	box:ForEachFrame(function(frame, elementData)
+	if not N.EachRow(listBox(), function(frame, elementData)
 		if K.PaintRow(frame, elementData) then n = n + 1 end
-	end)
+	end) then return 0 end
 	K.painted = n
 	return n
 end

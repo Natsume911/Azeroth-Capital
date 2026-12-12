@@ -95,6 +95,8 @@ function Sidebar(p: { page: Page; dashboard?: Dashboard }) {
             <div class="worth">
               <Coins copper={p.dashboard.gold + p.dashboard.goods_market_value} />
             </div>
+            {/* Net worth counts goods at market value: the gold beside it is what can be spent now. */}
+            <div class="faint small">{L("oro disponibile ", "gold available ") + Fmt.coins(p.dashboard.gold)}</div>
           </>
         )}
         <div class="faint small">v{store.app?.app_version}</div>

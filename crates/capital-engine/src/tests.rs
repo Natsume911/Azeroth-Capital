@@ -15,7 +15,11 @@ fn engine_with(mock: Arc<MockClient>) -> Engine {
 }
 
 fn demo() -> (Engine, MarketKey) {
-    let e = engine_with(Arc::new(MockClient::new()));
+    demo_with(Arc::new(MockClient::new()))
+}
+
+fn demo_with(mock: Arc<MockClient>) -> (Engine, MarketKey) {
+    let e = engine_with(mock);
     e.seed_demo(NOW).unwrap();
     let m = e.active_market().unwrap();
     (e, m)
@@ -35,6 +39,53 @@ fn settings_round_trip_and_validation() {
     s.planner_reserve = 0.2;
     s.fees_faction.cut_bps = 9_000;
     assert!(e.save_settings(&s).is_err());
+}
+
+/// A newer release the app's check finds is kept in the settings and goes
+/// into the addon's data (the game says it at login), until a check finds
+/// the running version is the latest.
+#[test]
+fn a_newer_app_goes_into_the_addons_data_until_it_is_the_latest() {
+    let mock = Arc::new(MockClient::new());
+    let latest = "https://api.github.com/repos/Natsume911/Azeroth-Capital/releases/latest";
+    let release = |tag: &str| format!(r#"{{"tag_name":"v{tag}","html_url":"https://github.com/Natsume911/Azeroth-Capital/releases/tag/v{tag}","draft":false,"prerelease":false,"assets":[]}}"#);
+    mock.route(latest, 200, release("99.0.0"));
+    let (e, m) = demo_with(mock.clone());
+    assert!(e.addon_payload(&m, None, &[], NOW).unwrap().update.is_none(), "no check yet: nothing");
+    let check = e.check_update("0.9.1").unwrap();
+    assert!(check.newer);
+    let known = e.known_update().unwrap().expect("kept");
+    assert_eq!((known.latest.as_str(), known.current.as_str()), ("99.0.0", "0.9.1"));
+    assert!(known.page.ends_with("/v99.0.0") && known.checked_at > 0);
+    let payload = e.addon_payload(&m, None, &[], NOW).unwrap();
+    assert_eq!(payload.update, Some(("99.0.0".to_string(), "0.9.1".to_string())));
+    assert!(crate::addon_data::render(&payload).contains("update = { v = \"99.0.0\", cur = \"0.9.1\" },"));
+    // The app updated: its check finds itself the latest, and forgets it.
+    let mock2 = Arc::new(MockClient::new());
+    mock2.route(latest, 200, release("99.0.0"));
+    let e2 = engine_with(mock2);
+    e2.keep_update(&crate::updates::UpdateCheck { current: "0.9.1".into(), latest: "99.0.0".into(), newer: true, page: String::new(), published_at: None, files: vec![] }, NOW).unwrap();
+    assert!(e2.known_update().unwrap().is_some());
+    assert!(!e2.check_update("99.0.0").unwrap().newer);
+    assert!(e2.known_update().unwrap().is_none(), "cleared once the running version is the latest");
+    // A version this build already is (or passed) is not announced.
+    e2.keep_update(&crate::updates::UpdateCheck { current: "0.0.1".into(), latest: "0.0.2".into(), newer: true, page: String::new(), published_at: None, files: vec![] }, NOW).unwrap();
+    assert!(e2.known_update().unwrap().is_none(), "this build is past it");
+}
+
+/// The net worth counts goods at market value; the apps show beside it the
+/// gold the characters actually have («Patrimonio 214g · oro disponibile
+/// 3g 5s»): the dashboard's gold is exactly that.
+#[test]
+fn the_net_worth_comes_with_the_gold_the_characters_have() {
+    let (e, m) = demo();
+    let d = e.dashboard(&m, NOW).unwrap();
+    let held: i64 = d.characters.iter().map(|c| c.money.max(0)).sum();
+    assert_eq!(d.gold, held, "the gold available is the characters' own");
+    let worth = d.gold + d.goods_market_value;
+    assert!(worth > d.gold && d.goods_market_value > 0, "goods make the net worth more than the gold that can be spent");
+    let p = e.portfolio(NOW).unwrap();
+    assert_eq!((p.gold, p.net_worth_market()), (d.gold, worth), "the Portfolio page says the same");
 }
 
 #[test]
@@ -1593,6 +1644,51 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         for k in 0..3 {
             assert!((a.per_duration[k].p_first - p[k]).abs() < 1e-6, "{c:?}");
             assert!((a.per_duration[k].net_per_unit - net[k]).abs() < 1e-3, "{c:?}");
+        }
+    }
+    // One craft valued: the one valuation every page shows.
+    use capital_core::crafting::{craft_value, ProductPrice, ReagentPrice};
+    let craft_cases = cases("craft");
+    assert!(craft_cases.len() >= 8);
+    for c in &craft_cases {
+        let reagents: Vec<ReagentPrice> = c
+            .get("r")
+            .and_then(|v| v.as_table())
+            .map(|l| {
+                (1..=l.len() as i64)
+                    .filter_map(|i| l.get_index(i).and_then(|v| v.as_table()))
+                    .map(|r| ReagentPrice {
+                        quantity: int(r, "n").unwrap_or(1) as u64,
+                        ask: int(r, "ask"),
+                        buy: int(r, "buy"),
+                        sell: int(r, "sell"),
+                        held: int(r, "held").unwrap_or(0) as u64,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let v = craft_value(
+            &ProductPrice {
+                ask: int(c, "ask"),
+                sold_per_day: num(c, "sold"),
+                cut_bps: int(c, "cut").unwrap() as u32,
+                deposits_lost: int(c, "lost").unwrap_or(0),
+                merchant: int(c, "vendor"),
+                yield_: num(c, "yield").unwrap(),
+            },
+            &reagents,
+        );
+        assert_eq!(v.auction, int(c, "auction"), "auction of {c:?}");
+        assert_eq!(v.merchant, int(c, "merchant"), "merchant of {c:?}");
+        assert_eq!(v.revenue, int(c, "revenue"), "revenue of {c:?}");
+        assert_eq!(v.outlet.map(|o| o.as_str()), c.get("outlet").and_then(|o| o.as_str()), "outlet of {c:?}");
+        assert_eq!(v.cost, int(c, "cost"), "cost of {c:?}");
+        assert_eq!(v.profit, int(c, "profit"), "profit of {c:?}");
+        let basis: Vec<&str> = v.reagents.iter().filter_map(|r| r.basis.map(|b| b.as_str())).collect();
+        let want: Vec<&str> = c.get("basis").and_then(|v| v.as_table()).map(|l| (1..=l.len() as i64).filter_map(|i| l.get_index(i).and_then(|v| v.as_str())).collect()).unwrap_or_default();
+        assert_eq!(basis, want, "bases of {c:?}");
+        if let Some(held) = ints(c, "held") {
+            assert_eq!(v.reagents.iter().map(|r| r.held as i64).collect::<Vec<_>>(), held, "held of {c:?}");
         }
     }
 }

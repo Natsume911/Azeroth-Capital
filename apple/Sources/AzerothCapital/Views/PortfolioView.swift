@@ -14,7 +14,8 @@ struct PortfolioView: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let p = portfolio {
                     TileGrid {
-                        MetricTile(title: L("Patrimonio", "Net worth"), copper: p.gold + p.goodsMarketValue, tint: .gold, icon: "banknote")
+                        MetricTile(title: L("Patrimonio", "Net worth"), copper: p.gold + p.goodsMarketValue,
+                                   detail: L("oro disponibile ", "gold available ") + Fmt.coins(p.gold), tint: .gold, icon: "banknote")
                         MetricTile(title: L("Liquidazione", "Liquidation"), copper: p.gold + p.goodsLiquidationValue,
                                    detail: L("vendendo in 7 giorni senza crollare il prezzo", "selling over 7 days without crashing the price"), icon: "drop",
                                    help: L("Il valore di liquidazione considera il taglio d'asta e quanto il mercato riesce ad assorbire in una settimana. Oggetti vincolati e varianti senza prezzo non sono conteggiati.",

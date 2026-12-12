@@ -296,7 +296,7 @@ struct DashboardView: View {
     private func kpis(_ d: Dashboard) -> some View {
         TileGrid {
             MetricTile(title: L("Patrimonio", "Net worth"), copper: d.gold + d.goodsMarketValue,
-                       detail: L("liquidabile ", "liquidation ") + Fmt.coins(d.gold + d.goodsLiquidationValue), tint: .gold, icon: "banknote")
+                       detail: L("oro disponibile ", "gold available ") + Fmt.coins(d.gold) + " · " + L("liquidabile ", "liquidation ") + Fmt.coins(d.gold + d.goodsLiquidationValue), tint: .gold, icon: "banknote")
             MetricTile(title: L("Oro", "Gold"), copper: d.gold, detail: d.characters.count == 1 ? L("1 personaggio", "1 character") : L("\(d.characters.count) personaggi", "\(d.characters.count) characters"), icon: "dollarsign.circle")
             MetricTile(title: L("Merci", "Goods"), copper: d.goodsMarketValue, detail: L("a valore di mercato", "at market value"), icon: "shippingbox")
             if let g = gold {

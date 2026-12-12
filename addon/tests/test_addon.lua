@@ -449,11 +449,50 @@ local id, enchant, gems = ns.ParseItemLink("|cff1eff00|Hitem:4368:15:7909::::::3
 check(id == 4368 and enchant == 15 and #gems == 1 and gems[1] == 7909, "enchant and gems from the link")
 check(AzerothCapitalDB.items[4368] == nil or AzerothCapitalDB.items[4368].e == "INVTYPE_HEAD", "item facts carry the slot")
 
+-- Values the client keeps secret (during an encounter) are left alone.
+do
+	local secretText = "A buyer has been found for your auction of Linen Cloth."
+	issecretvalue = function(v) return v == secretText or v == 77777 end
+	check(ns.Auctions.MessageKind(secretText) == nil, "a secret game message is not read")
+	check(ns.Auctions.MessageKind("A buyer has been found for your auction of Wool Cloth.") == "s", "a message that is not secret still is")
+	local power = UnitAttackPower
+	UnitAttackPower = function() return 77777, 4, 0 end
+	ns.CaptureStats()
+	local st = ns.Char().stats
+	check(st.ap == nil and st.str ~= nil, "a secret attack power is not added up or kept")
+	UnitAttackPower, issecretvalue = power, nil
+	ns.CaptureStats()
+	check(ns.Char().stats.ap == 54, "attack power read again once it is not secret")
+	-- A game list not laid out yet (no view): its rows are not asked for.
+	local box = mock.scrollBox()
+	box:SetRows({ {}, {} })
+	local seen = 0
+	check(ns.Native.EachRow(box, function() seen = seen + 1 end) and seen == 2, "rows of a list laid out")
+	box.view = nil
+	check(ns.Native.EachRow(box, function() seen = seen + 1 end) == false and seen == 2, "a list with no view yet is left alone")
+end
+
 -- Self-test and the error log.
 check(AzerothCapitalDB.selftest ~= nil and AzerothCapitalDB.selftest.b == "dev", "self-test ran by itself at login, with the addon's build")
 check(#ns.MissingFiles() == 0 and AzerothCapitalDB.selftest.r[1].ok, "every file of the addon loaded")
+mock.printed = {}
 local stOk, stTotal = ns.Selftest()
 check(stTotal >= 10 and stOk >= 1 and AzerothCapitalDB.selftest.total == stTotal, "self-test saved: " .. stOk .. "/" .. stTotal)
+do
+	-- The report in a window to read and copy; one line in chat.
+	local w = AzerothCapitalSelftestWindow
+	check(#mock.printed == 1 and mock.printed[1]:find("su " .. stTotal .. " a posto", 1, true) ~= nil, "one line in chat: " .. tostring(mock.printed[1]))
+	check(w and w:IsShown() and w.text:find("OK  File dell'addon", 1, true) ~= nil and w.text:find("client 1.60.1", 1, true) ~= nil, "the window shows the results and the notes")
+	check(w.edit:GetText() == w.text and not w.text:find("|c", 1, true), "plain text, ready to copy")
+	w.edit.OnTextChanged(w.edit, true)
+	w.edit:SetText("typed")
+	w.edit.OnTextChanged(w.edit, true)
+	check(w.edit:GetText() == w.text, "typing into it puts the report back")
+	check(ns.Command and true, "commands loaded")
+	mock.printed = {}
+	ns.Command("log")
+	check(#mock.printed == 1 and w:IsShown(), "/ac log opens the same window")
+end
 do
 	-- A file the game did not load (added by an update, before a restart).
 	local saved = ns.Auctionator
@@ -470,6 +509,14 @@ ns.Safe(boomer)
 local boom
 for _, e in ipairs(AzerothCapitalDB.errors) do if e.m:find("boom", 1, true) then boom = e end end
 check(boom and boom.n == 2, "errors kept once, counted")
+do
+	local w = ns.SelftestWindow()
+	check(w.text:find("2 volte", 1, true) ~= nil and w.text:find("boom", 1, true) ~= nil and w.clear:IsEnabled(), "the window lists the errors, with how many times")
+	local saved = AzerothCapitalDB.errors
+	w.clear:Click()
+	check(#AzerothCapitalDB.errors == 0 and w.text:find("nessuno", 1, true) ~= nil and not w.clear:IsEnabled(), "the errors can be cleared from the window")
+	AzerothCapitalDB.errors = saved
+end
 for _, e in ipairs(AzerothCapitalDB.errors) do if e ~= boom then io.stderr:write("recorded error: " .. e.m .. "\n") end end
 AzerothCapitalDB.errors = nil
 

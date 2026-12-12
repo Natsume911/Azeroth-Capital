@@ -61,8 +61,21 @@ check(#recipes == 2 and recipes[1].spell == 2330 and recipes[2].spell == 3170, "
 local v = recipes[1]
 -- Minor Healing Potion: asks 300, nets 285; Peacebloom 100 + Silverleaf 60 + a vial from the merchant.
 check(v.ask == 300 and v.net == 285, "the product at the first real price of its book, net of the 5 % cut")
-check(v.cost == math.floor(100 + 60 + vial + 0.5) and v.profit == 285 - v.cost, "reagents at today's value, the vial at the merchant's price")
-check(v.reagents[3].vendor == true and v.reagents[1].vendor == false, "which reagent comes from a merchant")
+-- The bags hold every reagent: each counted at what selling it would net
+-- (Peacebloom 100 less the 5 % cut, Silverleaf 60 less 3, the vial at the
+-- 1c a merchant pays for it).
+check(v.cost == 95 + 57 + 1 and v.profit == 285 - v.cost, "held reagents at what selling them would net: " .. tostring(v.cost))
+check(v.reagents[1].basis == "held" and v.reagents[3].basis == "held" and v.reagents[3].heldUnit == 1, "and the tooltip can say so")
+do
+	-- Nothing held: today's value at auction, the vial at the merchant's price.
+	local saved = counts
+	counts = {}
+	local bought = C.Value(2330)
+	counts = saved
+	check(bought.cost == math.floor(100 + 60 + vial + 0.5) and bought.profit == 285 - bought.cost, "reagents at today's value, the vial at the merchant's price")
+	check(bought.reagents[3].vendor == true and bought.reagents[1].vendor == false and bought.reagents[1].basis == "auction", "which reagent comes from a merchant")
+	check(bought.revenue == 285 and bought.outlet == "auction" and bought.profit == bought.revenue - bought.cost, "cost, what it fetches and the profit agree")
+end
 check(v.craftable == 3 and v.sold == nil, "how many the bags allow; no sales data without the app")
 check(v.sellReagents == false, "crafting pays more than selling the herbs")
 check(recipes[2].profit == nil and has(table.concat(recipes[2].missing, ","), "#2449"), "a reagent with no price: the profit is unknown, and it says which")
@@ -75,7 +88,14 @@ check(cp.craft:GetText() == "Scegli una ricetta" and not cp.craft:IsEnabled(), "
 
 -- The breakdown, for the row's tooltip.
 local lines = table.concat(C.Explain(v), "\n")
-check(has(lines, "Si vende a 300c: netti 285c") and has(lines, "1 × Peacebloom: 100c") and has(lines, "(mercante)"), "what it sells at and what each reagent costs")
+check(has(lines, "Si vende a 300c: netti 285c") and has(lines, "1 × Peacebloom: 95c (ce l'hai: quanto renderebbe venderlo)"), "what it sells at and what each reagent counts, held ones said so: " .. lines)
+do
+	local saved = counts
+	counts = {}
+	local bought = table.concat(C.Explain(C.Value(2330)), "\n")
+	counts = saved
+	check(has(bought, "1 × Peacebloom: 100c") and has(bought, "1 × Empty Vial: 20c (mercante)"), "bought: today's value, or a merchant's price: " .. bought)
+end
 check(has(lines, "Profitto per craft: +" .. ns.Money(v.profit)) and has(lines, "creane poche alla volta"), "the profit, and the caution without sales data")
 check(has(table.concat(C.Explain(recipes[2]), "\n"), "Manca il prezzo di: #2449"), "what is missing")
 
@@ -136,12 +156,14 @@ recipes = C.Recipes()
 check(#recipes == 2 and recipes[1].profit ~= nil and recipes[2].profit ~= nil, "the app's prices fill every recipe")
 -- The elixir: asks 150, nets 142; two herbs at 32.
 local elixir = recipes[1].spell == 3170 and recipes[1] or recipes[2]
-check(elixir.net == 142 and elixir.cost == 64 and elixir.profit == 78 and elixir.sold == 12, "profit and sales a day from the app's data")
+-- The elixir: asks 150, nets 143 (the cut of 7c 50 rounded down, as the
+-- engine takes it); two herbs at 32, one of them held (31 sold).
+check(elixir.net == 143 and elixir.cost == 63 and elixir.profit == 80 and elixir.sold == 12, "profit and sales a day from the app's data: " .. tostring(elixir.net) .. " " .. tostring(elixir.cost) .. " " .. tostring(elixir.profit))
 -- One seller's lone auction far above what the elixir sold for all week
 -- is no sale price: held to 1.5 times the usual price the app sends.
 AzerothCapitalAppData.usual = { [2454] = 60 }
 local held = C.Value(3170)
-check(held.ask == 90 and held.net == 85 and held.profit == 21, "the sale price held to 1.5 times the usual price")
+check(held.ask == 90 and held.net == 86 and held.profit == 23, "the sale price held to 1.5 times the usual price")
 AzerothCapitalAppData.usual = { [2454] = 200 }
 check(C.Value(3170).ask == 150, "a price within the usual range stands")
 AzerothCapitalAppData.usual = nil
@@ -193,19 +215,21 @@ do
 	check(#level == 2 and level[1].spell == 2330 and level[2].spell == 3170, "the cheapest point first")
 	local potion, elixir = level[1], level[2]
 	-- Potion: reagents 164, nets 285 at auction, yellow (3 points in 4 crafts).
-	check(potion.point.chance == 0.75 and potion.point.sells and math.abs(potion.point.sold - (164 - 285) / 0.75) < 1e-9 and potion.point.best < 0, "a product that sells pays for the point")
-	check(math.abs(potion.point.sure - 164 / 0.75) < 1e-9, "and what it costs for sure, the product to a merchant")
+	check(potion.cost == 95 + 57 + 1 and potion.net == 285, "the potion: what it fetches and its reagents, held ones at what they would net")
+	check(potion.point.chance == 0.75 and potion.point.sells and math.abs(potion.point.sold - (potion.cost - 285) / 0.75) < 1e-9 and potion.point.best < 0, "a product that sells pays for the point")
+	check(math.abs(potion.point.sure - potion.cost / 0.75) < 1e-9, "and what it costs for sure, the product to a merchant")
 	-- Elixir: two herbs at 32, orange (a point a craft), no sales.
-	check(elixir.point.chance == 1 and not elixir.point.sells and elixir.point.best == 64 and elixir.point.sold == 64 - 142, "without sales the sure figure counts")
+	check(elixir.cost == 63 and elixir.outlet == "none" and elixir.revenue == 0, "a product the house sells none of and no merchant buys: worth nothing")
+	check(elixir.point.chance == 1 and not elixir.point.sells and elixir.point.best == 63 and elixir.point.sold == 63 - 143, "without sales the sure figure counts")
 
 	cp.tabs.level:Click()
 	check(C.view == "level" and not cp.tabs.level:IsEnabled(), "the Level up tab")
 	check(has(cp.rows[1].left:GetText(), "Minor Healing Potion") and has(cp.rows[1].left:GetText(), "|cffffff00"), "a yellow recipe in yellow")
 	check(has(cp.rows[1].right:GetText(), "in guadagno"), "leveling at a profit says so")
-	check(has(cp.rows[2].left:GetText(), "|cffff8040") and has(cp.rows[2].right:GetText(), "64c/punto"), "an orange recipe and the cost of its point")
+	check(has(cp.rows[2].left:GetText(), "|cffff8040") and has(cp.rows[2].right:GetText(), "63c/punto"), "an orange recipe and the cost of its point: " .. tostring(cp.rows[2].right:GetText()))
 	check(has(cp.status:GetText(), "Abilità 135 di 150. Il punto più economico adesso: Minor Healing Potion."), "the skill and the cheapest point: " .. tostring(cp.status:GetText()))
 	local lines = table.concat(C.ExplainPoint(elixir), "\n")
-	check(has(lines, "arancione: un punto a ogni craft") and has(lines, "Reagenti per un craft: 64c") and has(lines, "al mercante: 64c a punto"), "the sum behind the point")
+	check(has(lines, "arancione: un punto a ogni craft") and has(lines, "Reagenti per un craft: 63c") and has(lines, "al mercante: 63c a punto"), "the sum behind the point: " .. lines)
 	check(has(lines, "sale in guadagno") and has(lines, "non so se si vende"), "the auction figure, and that it is not counted without sales data")
 	check(has(table.concat(C.ExplainPoint(potion), "\n"), "gialla: circa 3 punti ogni 4 craft (stima)"), "a yellow recipe's chance is said to be an estimate")
 	-- Pick and craft one, as in the Profit tab.
@@ -287,8 +311,9 @@ do
 	check(#mock.searches == 3 and mock.searches[3] == 118, "the materials, then the product of the planned craft")
 	check(not Q.scanAll and Q.probing == nil, "the check ends by itself")
 	local m = Q.margins.list[1]
-	-- 300 less 5 % = 285; herbs at the book just read (100 + 60) and a vial at the merchant's 4.
-	check(m.spell == 2330 and m.now == 121 and m.plan == 60 and m.n == 5, "the craft priced again on the books just read")
+	-- 300 less 5 % = 285; the herbs and vials held, at what selling them
+	-- would net on the books just read (95 + 57) and at a merchant's 1c.
+	check(m.spell == 2330 and m.now == 132 and m.plan == 60 and m.n == 5, "the craft priced again on the books just read: " .. tostring(m.now))
 	check(has(Q.status, "Margini controllati adesso: 1 craft del piano in guadagno"), "the panel says the plan still pays")
 	check(Q.NextStep() == "buy" and #mock.onScreen == 0, "and buying goes on")
 
@@ -299,8 +324,8 @@ do
 	mock.searches, mock.onScreen = {}, {}
 	Q.CheckAll()
 	answer()
-	check(Q.margins.list[1].now == -22, "a craft that loses money at today's prices")
-	check(has(Q.status, "In perdita adesso: Minor Healing Potion (-22c)") and has(Q.status, "I 2 materiali solo per loro non si comprano"), "said in the panel: " .. tostring(Q.status))
+	check(Q.margins.list[1].now == -10, "a craft that loses money at today's prices: " .. tostring(Q.margins.list[1].now))
+	check(has(Q.status, "In perdita adesso: Minor Healing Potion (-10c)") and has(Q.status, "I 2 materiali solo per loro non si comprano"), "said in the panel: " .. tostring(Q.status))
 	check(#mock.onScreen == 0, "not in the middle of the screen: that is for undercut auctions only")
 	check(Q.entries[1].loss ~= nil and Q.entries[2].loss ~= nil and Q.NextStep() == "next", "their materials are not offered to buy")
 	local calls = #mock.calls

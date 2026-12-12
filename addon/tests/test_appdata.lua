@@ -105,6 +105,11 @@ for _, l in ipairs(reset.lines) do
 	assert(type(l.i) == "number" and type(l.spell) == "number" and l.n >= 0 and l.h >= 0 and l.lots >= 1 and l.lots <= 7, "a row of the stock")
 	assert(type(l.name) == "string" and type(l.why) == "string" and l.why ~= "" and type(l.risk) == "string", "a row's name and reasons")
 end
+-- A newer app, only while the app's check knows of one: two versions.
+if d.update ~= nil then
+	local function version(v) return type(v) == "string" and v:match("^%d+%.%d+%.%d+$") ~= nil end
+	assert(type(d.update) == "table" and version(d.update.v) and version(d.update.cur) and d.update.v ~= d.update.cur, "a newer app: the latest version and the running one")
+end
 for _, r in ipairs(d.routes) do
 	assert(type(r.zone) == "string" and type(r.points) == "table", "route")
 	for _, p in ipairs(r.points) do assert(p[1] >= 0 and p[1] <= 100 and p[2] >= 0 and p[2] <= 100, "coordinates") end

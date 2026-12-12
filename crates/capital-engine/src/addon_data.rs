@@ -413,6 +413,9 @@ pub struct AddonPayload {
     pub hours: Vec<u32>,
     /// The stock for the next weekly reset (none: nothing to prepare).
     pub reset: Option<ResetBlock>,
+    /// A newer release of the app its last check found: (the latest
+    /// version, the running one). The addon says it at login.
+    pub update: Option<(String, String)>,
 }
 
 /// How an item is best sold (`sell` in AppData).
@@ -553,6 +556,10 @@ pub fn render(p: &AddonPayload) -> String {
         );
     }
     let _ = writeln!(s, "\t}},\n\tsessions = {},", p.sessions.clamp(1, 3));
+    // A newer app: { v = latest, cur = running } (only while there is one).
+    if let Some((latest, current)) = &p.update {
+        let _ = writeln!(s, "\tupdate = {{ v = {}, cur = {} }},", lua_string(latest), lua_string(current));
+    }
     if !p.hours.is_empty() {
         let hours: Vec<String> = p.hours.iter().map(|h| (h % 24).to_string()).collect();
         let _ = writeln!(s, "\thours = {{ {} }},", hours.join(", "));
@@ -1051,9 +1058,11 @@ impl Engine {
                 .map(|l| ResetRow { item_id: l.item_id, spell_id: l.spell_id, name: l.name, make: l.to_make, held: l.held + l.listed, lots: l.lots, why: l.why, risk: l.risk_text })
                 .collect(),
         });
+        // A newer app the last check found: the game says so at login.
+        let update = self.known_update().ok().flatten().map(|u| (u.latest, u.current));
         let db = self.db();
         let Some((snapshot, book)) = book_for(&db, &settings, market)? else {
-            return Ok(AddonPayload { market: market.id(), generated: now, basis, language: settings.language.clone(), routes, notices, events, terminal, paid, ..Default::default() });
+            return Ok(AddonPayload { market: market.id(), generated: now, basis, language: settings.language.clone(), routes, notices, events, terminal, paid, update, ..Default::default() });
         };
         let recipe_items = recipe_item_lines(&db, &book, &settings).unwrap_or_default();
         // Sales seen at this house in the last week (own hourly scans of
@@ -1160,6 +1169,7 @@ impl Engine {
             sessions: 1,
             hours: Vec::new(),
             reset,
+            update,
         };
         drop(db);
         let default_character = character.map(|c| c.id.clone());
@@ -1640,6 +1650,7 @@ mod tests {
                 context: None,
                 lines: vec![ResetRow { item_id: 900_004, spell_id: 990_001, name: "Elixir \"x\"".into(), make: 40, held: 15, lots: 7, why: "Why\n]]".into(), risk: "R".into() }],
             }),
+            update: Some(("0.9.2".into(), "0.9.1".into())),
         };
         let text = render(&payload);
         let vars = capital_savedvars::lua::parse_file(&text).unwrap();
@@ -1666,6 +1677,10 @@ mod tests {
         assert_eq!((sell.get("d").unwrap().as_i64(), sell.get("p").unwrap().as_i64(), sell.get("q").unwrap().as_i64()), (Some(24), Some(8), Some(20)));
         assert_eq!((sell.get("t").unwrap().as_f64(), sell.get("u"), sell.get("s").and_then(|v| v.as_str())), (Some(11.0), None, Some("within_day")));
         assert_eq!(t.get("sessions").unwrap().as_i64(), Some(3));
+        // A newer app: the latest version and the running one.
+        let update = t.get("update").unwrap().as_table().unwrap();
+        assert_eq!((update.get("v").and_then(|v| v.as_str()), update.get("cur").and_then(|v| v.as_str())), (Some("0.9.2"), Some("0.9.1")));
+        assert!(!render(&AddonPayload { update: None, ..payload.clone() }).contains("update ="), "nothing when the app is the latest");
         let hours = t.get("hours").unwrap().as_table().unwrap();
         assert_eq!((hours.len(), hours.get_index(3).and_then(|v| v.as_i64())), (3, Some(21)));
         let plan = mine.get("plan").unwrap().as_table().unwrap();

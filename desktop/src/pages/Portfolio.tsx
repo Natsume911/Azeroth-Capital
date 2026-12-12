@@ -183,7 +183,13 @@ export function PortfolioPage() {
         <>
           <div class="pf-tiles">
             <TileGrid>
-              <MetricTile title={L("Patrimonio", "Net worth")} value={<Coins copper={p.gold + p.goods_market_value} />} tint="var(--gold)" icon={Banknote} />
+              <MetricTile
+                title={L("Patrimonio", "Net worth")}
+                value={<Coins copper={p.gold + p.goods_market_value} />}
+                detail={L("oro disponibile ", "gold available ") + Fmt.coins(p.gold)}
+                tint="var(--gold)"
+                icon={Banknote}
+              />
               <MetricTile
                 title={L("Liquidazione", "Liquidation")}
                 value={<Coins copper={p.gold + p.goods_liquidation_value} />}

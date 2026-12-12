@@ -323,6 +323,8 @@ struct SidebarFooter: View {
             if let d = model.dashboard {
                 Text(L("Patrimonio", "Net worth")).font(.system(size: 10, weight: .semibold)).tracking(1).textCase(.uppercase).foregroundStyle(.secondary)
                 Text(coins: d.gold + d.goodsMarketValue).font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(Color.gold)
+                // Net worth counts goods at market value: the gold beside it is what can be spent now.
+                Text(L("oro disponibile ", "gold available ") + Fmt.coins(d.gold)).font(.caption).foregroundStyle(.secondary)
             }
             Text("v\(engineVersion())").font(.caption2).foregroundStyle(.tertiary)
         }

@@ -177,78 +177,378 @@ function C.Difficulty(spell)
 	return rank, tonumber(info.numSkillUps)
 end
 
--- One craft of a recipe at today's prices: what the product nets after the
--- house's cut, what the reagents cost (a merchant's price for what
--- merchants sell, else today's value at the auction house), and the profit.
--- `missing` lists what has no price; the profit is then unknown.
--- `memo`: prices already asked in this pass (a list of recipes shares its
--- reagents), so each item is priced once.
-function C.Value(spell, memo)
+-- ------------------------------------------------------------- tools
+
+-- The profession tools of the game (game facts): made or bought once, kept
+-- in the bags, never used up, and asked for by later recipes. Item → the
+-- recipe that makes it, when a profession does, and its English name (the
+-- client's own name, in its language, comes first).
+C.TOOLS = {
+	[6218] = { spell = 7421, en = "Runed Copper Rod" },
+	[6339] = { spell = 7795, en = "Runed Silver Rod" },
+	[11130] = { spell = 13628, en = "Runed Golden Rod" },
+	[11145] = { spell = 13702, en = "Runed Truesilver Rod" },
+	[16207] = { spell = 20051, en = "Runed Arcanite Rod" },
+	[6219] = { spell = 7430, en = "Arclight Spanner" },
+	[10498] = { spell = 12590, en = "Gyromatic Micro-Adjustor" },
+	[9149] = { spell = 11459, en = "Philosopher's Stone" },
+	[5956] = { en = "Blacksmith Hammer" },
+	[2901] = { en = "Mining Pick" },
+	[7005] = { en = "Skinning Knife" },
+}
+
+function C.IsTool(itemID)
+	return itemID ~= nil and C.TOOLS[tonumber(itemID) or 0] ~= nil
+end
+
+function C.ToolName(itemID)
+	local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID)
+	if not name and C_Item and C_Item.GetItemInfo then name = C_Item.GetItemInfo(itemID) end
+	local t = C.TOOLS[itemID]
+	return ns.Plain(type(name) == "string" and name or (t and t.en) or ("#" .. tostring(itemID)))
+end
+
+-- Whether the character holds the tool (bags or bank).
+function C.HasTool(itemID)
+	return ((C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, true)) or 0) > 0
+end
+
+-- A recipe as recorded (learned, not learned, or making no item).
+local function recordOf(spell)
+	local db = ns.db or {}
+	return (db.schematics and db.schematics[spell]) or (db.unlearned and db.unlearned[spell]) or (type(db.effects) == "table" and db.effects[spell]) or nil
+end
+C.Record = recordOf
+
+-- The tools a recipe asks for, as the profession window said (items of
+-- C.TOOLS).
+function C.ToolsOf(spell)
+	local s = spell and recordOf(spell)
+	local out = {}
+	for _, id in ipairs(type(s) == "table" and type(s.tools) == "table" and s.tools or {}) do
+		if C.IsTool(id) then out[#out + 1] = id end
+	end
+	return out
+end
+
+-- The first tool a recipe asks for that the character does not hold.
+function C.MissingTool(spell)
+	for _, id in ipairs(C.ToolsOf(spell)) do
+		if not C.HasTool(id) then return id end
+	end
+	return nil
+end
+
+-- The recipes recorded that ask for a tool: their names.
+function C.ToolUses(itemID)
+	local names, seen = {}, {}
+	local db = ns.db or {}
+	for _, set in ipairs({ db.schematics or {}, db.unlearned or {}, type(db.effects) == "table" and db.effects or {} }) do
+		for spell, s in pairs(set) do
+			if type(s) == "table" and type(s.tools) == "table" and not seen[spell] then
+				for _, id in ipairs(s.tools) do
+					if id == itemID then
+						seen[spell] = true
+						names[#names + 1] = ns.Plain(tostring(s.name or ("#" .. tostring(spell))))
+					end
+				end
+			end
+		end
+	end
+	table.sort(names)
+	return names
+end
+
+-- The recipe that makes a tool: one recorded (learned or not), else the
+-- game's.
+function C.ToolMaker(itemID)
+	local db = ns.db or {}
+	for _, set in ipairs({ db.schematics or {}, db.unlearned or {} }) do
+		for spell, s in pairs(set) do
+			if type(s) == "table" and s.out == itemID then return spell end
+		end
+	end
+	local t = C.TOOLS[itemID]
+	return t and t.spell or nil
+end
+
+-- What having the tool costs once: its recipe's reagents (held ones at
+-- what they would net), else buying it (a merchant's price, else today's
+-- value at auction). cost, how ("make" or "buy"), the recipe.
+function C.ToolCost(itemID, memo)
+	local maker = C.ToolMaker(itemID)
+	local v = maker and C.Value(maker, memo)
+	if v and v.cost then return v.cost, "make", maker end
+	local vendor = ns.VendorBuyPrice and ns.VendorBuyPrice(itemID)
+	if vendor then return vendor, "buy", maker end
+	local value
+	if ns.Guard then value = select(2, ns.Guard.Ask(itemID, memo)) end
+	if value then return value, "buy", maker end
+	return nil, nil, maker
+end
+
+-- What the profession window says a recipe asks for besides its reagents
+-- (C_TradeSkillUI.GetRecipeRequirements, where the client has it): the
+-- tools among them, by name in the client's language.
+function C.ReadTools(spell)
+	local T = C_TradeSkillUI
+	if not (T and T.GetRecipeRequirements) then return nil end
+	local ok, reqs = pcall(T.GetRecipeRequirements, spell)
+	if not ok or type(reqs) ~= "table" then return nil end
+	local byName = {}
+	for id, t in pairs(C.TOOLS) do
+		byName[C.ToolName(id):lower()] = id
+		byName[t.en:lower()] = id
+	end
+	local out = {}
+	for _, r in ipairs(reqs) do
+		local id = type(r) == "table" and type(r.name) == "string" and byName[ns.Plain(r.name):lower()]
+		if id then out[#out + 1] = id end
+	end
+	return out
+end
+
+-- ------------------------------------------------------ the one valuation
+
+local function round(x) return math.floor(x + 0.5) end
+local function positive(v)
+	v = tonumber(v)
+	return (v and v > 0) and v or nil
+end
+
+-- What `gross` nets after a cut of `bps` basis points: the cut rounded
+-- down, as the engine takes it.
+local floor = math.floor
+local function netOfCut(gross, bps)
+	if gross <= 0 then return gross end
+	return gross - floor(gross * bps / 10000)
+end
+C.NetOfCut = netOfCut
+
+-- One craft valued, the engine's `craft_value` (crafting.rs), checked
+-- against the same cases (fixtures/parity.lua, `craft`): a unit of the
+-- product at the better of what it nets at auction (its price less the
+-- cut, times the yield, less the deposits expected to be lost; not when
+-- the house is known to sell none) and what a merchant pays (a merchant on
+-- a tie: it pays at once); each reagent's held units at what selling one
+-- would net (never above buying it back), the rest at the cheaper of its
+-- auction price and a merchant's.
+--   o: { ask, sold, cut (basis points), lost, vendor, yield,
+--        r = { { n, ask, buy (a merchant sells at), sell (a merchant pays), held, i } } }
+--   (or, for a list of hundreds of recipes valued at once, `count` and
+--   `get(k)` → n, ask, buy, sell, held, i: no table a reagent)
+-- Returns { auction, merchant, revenue, outlet ("auction", "merchant",
+-- "none"), cost, profit, reagents = { { i, n, unit, vendor (bought from a
+-- merchant), held, heldUnit, total, basis ("auction", "merchant",
+-- "held") } } }; nil where a price it needs is unknown.
+local function fromList(list)
+	return function(k)
+		local r = list[k]
+		return r.n or 1, r.ask, r.buy, r.sell, r.held, r.i
+	end
+end
+
+local function worth(ask, sold, bps, lost, vendor, y, count, get, out)
+	if not (y and y > 0) then y = 1 end
+	bps = bps or 500
+	local sells = not (sold and sold <= 0)
+	local reagents = {}
+	out = out or {}
+	out.reagents = reagents
+	ask = positive(ask)
+	if ask and sells then
+		lost = lost or 0
+		out.auction = round(netOfCut(ask, bps) * y) - (lost > 0 and lost or 0)
+	end
+	vendor = positive(vendor)
+	if vendor then out.merchant = round(vendor * y) end
+	if out.auction and out.merchant and out.merchant >= out.auction then
+		out.revenue, out.outlet = out.merchant, "merchant"
+	elseif out.auction then
+		out.revenue, out.outlet = out.auction, "auction"
+	elseif out.merchant then
+		out.revenue, out.outlet = out.merchant, "merchant"
+	elseif not sells then
+		out.revenue, out.outlet = 0, "none"
+	end
+	local cost = 0
+	for k = 1, count do
+		local n, rAsk, buy, sell, held, id = get(k)
+		if rAsk and rAsk <= 0 then rAsk = nil end
+		if buy and buy <= 0 then buy = nil end
+		local unit, at
+		if rAsk and buy and buy <= rAsk then
+			unit, at = buy, "merchant"
+		elseif rAsk then
+			unit, at = rAsk, "auction"
+		elseif buy then
+			unit, at = buy, "merchant"
+		end
+		held = held or 0
+		if held < 0 then held = 0 elseif held > n then held = n end
+		local rest = n - held
+		local heldUnit, total
+		if held > 0 then
+			local net = rAsk and netOfCut(rAsk, bps)
+			if sell and sell <= 0 then sell = nil end
+			local resale = (net and sell) and (net > sell and net or sell) or (net or sell)
+			heldUnit = (resale and unit) and (resale < unit and resale or unit) or (resale or unit)
+		end
+		if held == 0 then
+			total = rest == 0 and 0 or (unit and unit * rest)
+		elseif rest == 0 then
+			total = heldUnit and heldUnit * held
+		elseif heldUnit and unit then
+			total = heldUnit * held + unit * rest
+		end
+		cost = (cost and total) and (cost + total) or nil
+		reagents[k] = { i = id, n = n, unit = unit, vendor = at == "merchant", held = held, heldUnit = heldUnit, total = total, basis = (held > 0 and rest == 0) and "held" or at }
+	end
+	out.cost = cost
+	if out.revenue and cost then out.profit = out.revenue - cost end
+	return out
+end
+C.WorthOf = worth
+
+function C.Worth(o)
+	local count, get = o.count, o.get
+	if not get then
+		local list = o.r or {}
+		count, get = #list, fromList(list)
+	end
+	return worth(tonumber(o.ask), tonumber(o.sold), tonumber(o.cut), tonumber(o.lost), tonumber(o.vendor), tonumber(o.yield), count, get)
+end
+
+-- One craft of a recipe at today's prices, by the one valuation above:
+-- what the product fetches at auction (after the house's cut and the
+-- deposits expected to be lost) and from a merchant, the better one, what
+-- the reagents cost (the cheaper of a merchant's price and today's value
+-- at the auction house; those held at what selling them would net) and
+-- the profit. `missing` lists what has no price; the profit is then
+-- unknown. `memo`: prices already asked in this pass (a list of recipes
+-- shares its reagents), so each item is priced once. `crafts`: as many
+-- crafts at once (1 by default; what is held covers the first ones).
+function C.Value(spell, memo, crafts)
 	local s = ns.db and ((ns.db.schematics and ns.db.schematics[spell]) or (ns.db.unlearned and ns.db.unlearned[spell]))
 	local G = ns.Guard
 	if not (s and s.out and type(s.r) == "table" and G) then return nil end
+	crafts = math.max(1, math.floor(tonumber(crafts) or 1))
+	memo = memo or {}
 	local function priceOf(id)
-		local m = memo and memo[id]
+		local m = memo[id]
 		if not m then
 			m = { G.Ask(id, memo) }
 			m.vendor = ns.VendorBuyPrice and ns.VendorBuyPrice(id) or false
-			if memo then memo[id] = m end
+			memo[id] = m
 		end
 		return m[1], m[2], m[3], m[4], m.vendor or nil
 	end
-	local yield = ((tonumber(s.min) or 1) + (tonumber(s.max) or tonumber(s.min) or 1)) / 2
-	local cut = G.Cut()
-	local ask, _, sold, source = priceOf(s.out)
-	local v = { spell = spell, name = ns.Plain(s.name or ""), out = s.out, yield = yield, ask = ask, sold = sold, source = source, reagents = {}, missing = {} }
-	if ask then
-		-- Net of the cut and of the deposits expected to be lost while the
-		-- products wait to sell (relisted up to three times).
-		local _, _, onSale = ns.Scan and ns.Scan.Price and ns.Scan.Price(s.out)
-		v.depositLoss = G.ExpectedDepositLoss(G.VendorPrice(s.out), yield, G.SellThrough(sold, onSale), cut > 0.05)
-		v.net = math.floor(ask * (1 - cut)) * yield - v.depositLoss
-	else
-		v.missing[#v.missing + 1] = itemName(s.out)
+	-- What a merchant pays for an item: asked only for a product and for
+	-- the reagents held.
+	local function sellOf(id)
+		local m = memo[id]
+		if m.sell == nil then m.sell = G.VendorPrice(id) or false end
+		return m.sell or nil
 	end
-	local cost, resale = 0, 0
-	for _, r in ipairs(s.r) do
-		local id, qty = r[1], tonumber(r[2]) or 1
-		local rAsk, value, _, _, vendor = priceOf(id)
-		local unit = vendor or value
-		v.reagents[#v.reagents + 1] = { i = id, n = qty, unit = unit, vendor = vendor ~= nil }
-		if unit then cost = cost + unit * qty else v.missing[#v.missing + 1] = itemName(id) end
+	-- What the character holds (bags, bank, the mailbox, purchases on
+	-- their way), read once a pass.
+	local held = memo.held
+	if not held then
+		held = (ns.Sets and ns.Sets.Holdings and ns.Sets.Holdings(true)) or function(id) return (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id, true)) or 0 end
+		memo.held = held
+	end
+	local yield = ((tonumber(s.min) or 1) + (tonumber(s.max) or tonumber(s.min) or 1)) / 2
+	local units = yield * crafts
+	local cut = G.Cut()
+	local bps = math.floor(cut * 10000 + 0.5)
+	local ask, _, sold, source = priceOf(s.out)
+	local merchant = sellOf(s.out)
+	local v = { spell = spell, name = ns.Plain(s.name or ""), out = s.out, yield = yield, crafts = crafts, ask = ask, sold = sold, source = source, missing = {} }
+	v.depositLoss = 0
+	if ask then
+		local _, _, onSale = ns.Scan and ns.Scan.Price and ns.Scan.Price(s.out)
+		v.depositLoss = G.ExpectedDepositLoss(merchant, math.max(1, round(units)), G.SellThrough(sold, onSale), cut > 0.05)
+		-- What it nets at auction, whatever the sales.
+		v.net = round(netOfCut(ask, bps) * units) - v.depositLoss
+	end
+	local resale = 0
+	local function get(k)
+		local r = s.r[k]
+		local id = r[1]
+		local qty = (tonumber(r[2]) or 1) * crafts
+		local _, value, _, _, vendor = priceOf(id)
+		local have = tonumber(held(id)) or 0
 		-- What the reagents would bring sold as they are (those bought from
 		-- a merchant bring nothing back).
-		if not vendor and rAsk then resale = resale + math.floor(rAsk * (1 - cut)) * qty end
+		if not vendor and value then resale = resale + netOfCut(value, bps) * qty end
+		return qty, value, vendor, have > 0 and sellOf(id) or nil, have, id
 	end
-	local reagentsPriced = #v.missing == 0 or (#v.missing == 1 and not ask)
-	if reagentsPriced then v.cost = math.floor(cost + 0.5) end
-	if #v.missing == 0 then
-		v.profit = math.floor(v.net - cost + 0.5)
-		v.margin = cost > 0 and v.profit / cost or nil
+	-- (The answer goes into `v` itself: auction, merchant, revenue, outlet,
+	-- cost, profit, reagents.)
+	local w = worth(ask, sold, bps, v.depositLoss, merchant, units, #s.r, get, v)
+	if not w.revenue then v.missing[#v.missing + 1] = itemName(s.out) end
+	for _, x in ipairs(w.reagents) do
+		if x.total == nil then v.missing[#v.missing + 1] = itemName(x.i) end
+	end
+	if w.profit then
+		v.margin = (w.cost and w.cost > 0) and w.profit / w.cost or nil
 		-- Selling the reagents as they are would bring more than the product.
-		v.sellReagents = resale > v.net
+		v.sellReagents = resale > w.revenue
 	end
 	v.craftable = C.Craftable(spell) or 0
 	-- What one skill point costs with this recipe: the reagents, less what
-	-- the product brings back, over the points a craft is expected to give.
+	-- the product fetches, over the points a craft is expected to give.
 	local rank, ups = C.Difficulty(spell)
 	v.rank = rank
 	local chance = rank and CHANCE[rank]
 	if chance and v.cost and (ups == nil or ups > 0) then
-		local points = chance * math.max(1, ups or 1)
-		local merchant = (G.VendorPrice(s.out) or 0) * yield
-		local sells = v.sold ~= nil and v.sold >= 1
+		local points = chance * math.max(1, ups or 1) * crafts
 		v.point = {
-			chance = chance, ups = math.max(1, ups or 1), sells = sells,
+			chance = chance, ups = math.max(1, ups or 1), sells = sold ~= nil and sold >= 1,
 			-- The product handed to a merchant: what the point costs for sure.
-			sure = (v.cost - merchant) / points,
+			sure = (v.cost - (w.merchant or 0)) / points,
 			-- The product sold at auction at today's price.
 			sold = v.net and (v.cost - v.net) / points or nil,
 		}
-		-- The auction figure counts only when the app knows the product sells.
-		v.point.best = (sells and v.point.sold) or v.point.sure
+		-- Where the product fetches the most (the one valuation).
+		v.point.best = w.revenue and (v.cost - w.revenue) / points or v.point.sure
 	end
 	return v
+end
+
+-- What a craft's product fetches, for its tooltip: at auction (after the
+-- cut and the deposits) and from a merchant, a unit each, the better one
+-- first. nil when the item is no product of a recipe the addon knows.
+local products, productsKey
+local function isProduct(itemID)
+	local db = ns.db
+	local key = tostring(db.schematics) .. ":" .. tostring(db.unlearned) .. ":" .. tostring(ns.Planner and ns.Planner.listed or 0)
+	if productsKey ~= key then
+		-- (The items recipes make, gathered again when the recipes listed change.)
+		products, productsKey = {}, key
+		for _, set in ipairs({ db.schematics or {}, db.unlearned or {} }) do
+			for _, s in pairs(set) do
+				if type(s) == "table" and tonumber(s.out) then products[tonumber(s.out)] = true end
+			end
+		end
+	end
+	return products[itemID] == true
+end
+
+function C.ProductWorth(itemID)
+	local G = ns.Guard
+	if not (itemID and G and ns.db) or not isProduct(itemID) then return nil end
+	local ask, _, sold = G.Ask(itemID)
+	local cut = G.Cut()
+	local merchant = G.VendorPrice(itemID)
+	local lost = 0
+	if ask then
+		local _, _, onSale = ns.Scan and ns.Scan.Price and ns.Scan.Price(itemID)
+		lost = G.ExpectedDepositLoss(merchant, 1, G.SellThrough(sold, onSale), cut > 0.05)
+	end
+	local w = C.Worth({ ask = ask, sold = sold, cut = math.floor(cut * 10000 + 0.5), lost = lost, vendor = merchant, yield = 1 })
+	if not w.revenue then return nil end
+	return w
 end
 
 -- The recipes of the open profession that still give skill, by the cost
@@ -355,13 +655,20 @@ function C.PathStep(professionName, skill, max)
 	if not (L and professionName and skill) then return nil end
 	local path, slug = L.Path(professionName)
 	if not path then return nil end
-	for _, r in ipairs(L.Rows(path, skill, max or 0)) do
+	local rows = L.Rows(path, skill, max or 0)
+	for _, r in ipairs(rows) do
 		if r.kind == "r" and r.due then return { rank = r, slug = slug, prof = professionName } end
+		if r.kind == "t" then
+			-- A tool the next steps ask for: made once (or bought).
+			local ready = (r.spell and r.known) and (C.Craftable(r.spell) or 0) or 0
+			return { spell = r.spell, name = r.name, crafts = 1, ready = ready, n = math.min(1, ready), known = r.known, tool = r.tool,
+				enchant = false, slug = slug, prof = professionName, row = r, path = path, rows = rows, skill = skill }
+		end
 		if r.kind == "c" then
 			local ready = r.known and (C.Craftable(r.step.id) or 0) or 0
 			local n = r.crafts and math.min(r.crafts, ready) or ready
 			return { spell = r.step.id, name = L.Name(r.step), crafts = r.crafts, ready = ready, n = n, known = r.known,
-				enchant = (tonumber(r.step.p) or 0) == 0, learn = r.learn, slug = slug, prof = professionName, row = r }
+				enchant = (tonumber(r.step.p) or 0) == 0, learn = r.learn, slug = slug, prof = professionName, row = r, path = path, rows = rows, skill = skill }
 		end
 	end
 	return nil
@@ -412,20 +719,48 @@ local function profitText(v)
 	if not v.profit then return "|cff9e9e9e" .. ns.T("manca un prezzo", "a price is missing") .. "|r" end
 	local color = v.profit >= 0 and "|cff66db80" or "|cffff5c54"
 	local text = color .. (v.profit < 0 and "-" or "+") .. ns.Money(math.abs(v.profit)) .. "|r"
+	if v.outlet == "merchant" then text = text .. " |cff9e9e9e" .. ns.T("(mercante)", "(merchant)") .. "|r" end
 	if v.sold then text = text .. string.format(" |cff9e9e9e· %d%s|r", math.floor(v.sold + 0.5), ns.T("/g", "/d")) end
 	return text
 end
 
--- The breakdown of a recipe, for the tooltip of its row.
+-- The breakdown of a recipe, for the tooltip of its row: what the product
+-- fetches at auction and from a merchant and which one counts, what each
+-- reagent costs and how it is counted (bought at auction, from a merchant,
+-- or held: what selling it would net), the profit; a tool's recipe and a
+-- tool the recipe lacks.
 function C.Explain(v)
 	local lines = {}
+	if v.out and C.IsTool(v.out) then
+		lines[#lines + 1] = string.format(ns.T("Strumento: si crea una volta e resta nelle borse (%s).", "A tool: made once, it stays in your bags (%s)."),
+			C.HasTool(v.out) and ns.T("ce l'hai già", "you have it already") or (v.cost and string.format(ns.T("costa %s", "costs %s"), ns.Money(v.cost)) or ns.T("costo sconosciuto", "cost unknown")))
+	end
 	if v.ask then
-		lines[#lines + 1] = string.format(ns.T("Si vende a %s: netti %s dopo il taglio%s.", "Sells at %s: %s net after the cut%s."), ns.Money(v.ask), ns.Money(v.net),
+		lines[#lines + 1] = string.format(ns.T("Si vende a %s: netti %s dopo il taglio e i depositi%s.", "Sells at %s: %s net after the cut and the deposits%s."), ns.Money(v.ask), ns.Money(v.net or 0),
 			v.yield ~= 1 and string.format(ns.T(" (ne escono %.1f)", " (makes %.1f)"), v.yield) or "")
 	end
-	for _, r in ipairs(v.reagents) do
-		lines[#lines + 1] = string.format("%d × %s: %s", r.n, itemName(r.i), r.unit and (ns.Money(math.floor(r.unit * r.n + 0.5)) .. (r.vendor and ns.T(" (mercante)", " (merchant)") or "")) or ns.T("prezzo sconosciuto", "price unknown"))
+	if v.merchant then lines[#lines + 1] = string.format(ns.T("Un mercante paga %s.", "A merchant pays %s."), ns.Money(v.merchant)) end
+	if v.outlet == "merchant" and v.auction then
+		lines[#lines + 1] = ns.T("Conta il mercante: paga più dell'asta.", "The merchant counts: it pays more than the auction house.")
+	elseif v.outlet == "merchant" then
+		lines[#lines + 1] = ns.T("Conta il mercante.", "The merchant counts.")
+	elseif v.outlet == "none" then
+		lines[#lines + 1] = ns.T("Non si vende e i mercanti non lo comprano: non vale niente.", "It does not sell and merchants do not buy it: it is worth nothing.")
 	end
+	for _, r in ipairs(v.reagents) do
+		local how = ""
+		if r.basis == "held" then
+			how = ns.T(" (ce l'hai: quanto renderebbe venderlo)", " (held: what selling it would net)")
+		elseif (r.held or 0) > 0 then
+			how = string.format(ns.T(" (%d li hai: quanto renderebbe venderli; il resto %s)", " (%d held: what selling them would net; the rest %s)"), r.held,
+				r.vendor and ns.T("dal mercante", "from a merchant") or ns.T("all'asta", "at auction"))
+		elseif r.vendor then
+			how = ns.T(" (mercante)", " (merchant)")
+		end
+		lines[#lines + 1] = string.format("%d × %s: %s", r.n, itemName(r.i), r.total and (ns.Money(math.floor(r.total + 0.5)) .. how) or ns.T("prezzo sconosciuto", "price unknown"))
+	end
+	local tool = C.MissingTool(v.spell)
+	if tool then lines[#lines + 1] = string.format(ns.T("Serve %s: non ce l'hai.", "Needs %s: you do not have it."), C.ToolName(tool)) end
 	if v.profit then
 		lines[#lines + 1] = string.format(ns.T("Profitto per craft: %s%s", "Profit per craft: %s%s"), (v.profit < 0 and "-" or "+") .. ns.Money(math.abs(v.profit)), v.margin and string.format(" (%d%%)", math.floor(v.margin * 100 + 0.5)) or "")
 		if v.sellReagents then lines[#lines + 1] = ns.T("Rende di più vendere i reagenti così come sono.", "Selling the reagents as they are pays more.") end
@@ -456,7 +791,13 @@ function C.ExplainPoint(v)
 	if p.sold then
 		local at = p.sold <= 0 and ns.T("sale in guadagno", "levels at a profit") or (ns.Money(math.floor(p.sold + 0.5)) .. ns.T(" a punto", " a point"))
 		lines[#lines + 1] = string.format(ns.T("Col prodotto venduto all'asta a %s: %s%s", "With the product sold at auction at %s: %s%s"), ns.Money(v.ask), at,
-			p.sells and "." or ns.T(" (non so se si vende: conta il mercante).", " (no sales data: the merchant figure counts)."))
+			p.sells and "." or (v.outlet == "auction" and ns.T(" (vendite al giorno sconosciute).", " (sales a day unknown).") or ns.T(" (non so se si vende: conta il mercante).", " (no sales data: the merchant figure counts).")))
+	end
+	-- What counts: where the product fetches the most.
+	if p.best then
+		local at = p.best <= 0 and ns.T("in guadagno", "at a profit") or (ns.Money(math.floor(p.best + 0.5)) .. ns.T(" a punto", " a point"))
+		lines[#lines + 1] = string.format(ns.T("Conta: %s (%s).", "Counted: %s (%s)."), at,
+			v.outlet == "merchant" and ns.T("al mercante", "to a merchant") or (v.outlet == "auction" and ns.T("all'asta", "at auction") or ns.T("il prodotto non vale niente", "the product is worth nothing")))
 	end
 	return lines
 end
@@ -494,15 +835,17 @@ local function refreshPath(f, path, slug, skill, max)
 	C.offset = math.max(0, math.min(C.offset, math.max(0, #list - ROWS)))
 	-- The recipe the button crafts: the one picked, else the current step's.
 	local current
+	-- (A tool to make once comes first, as its own step.)
+	local function craftable(r) return r.kind == "c" or (r.kind == "t" and r.spell ~= nil) end
 	for _, r in ipairs(rows) do
-		if r.kind == "c" then
+		if craftable(r) then
 			if r.step.id == C.recipe then current = r break end
 			current = current or r
 		end
 	end
 	if current and current.step.id ~= C.recipe then
 		local picked = false
-		for _, r in ipairs(rows) do if r.kind == "c" and r.step.id == C.recipe then picked = true end end
+		for _, r in ipairs(rows) do if craftable(r) and r.step.id == C.recipe then picked = true end end
 		if not picked then C.recipe = current.step.id end
 	end
 	for r = 1, ROWS do
@@ -517,7 +860,7 @@ local function refreshPath(f, path, slug, skill, max)
 			local left, right = L.RowText(v, skill)
 			row.left:SetText(left)
 			row.right:SetText(right)
-			if v.kind == "c" and v.step.id == C.recipe then row.left:SetTextColor(0.85, 0.72, 0.4) else row.left:SetTextColor(0.85, 0.85, 0.85) end
+			if (v.kind == "c" or v.kind == "t") and v.step.id == C.recipe then row.left:SetTextColor(0.85, 0.72, 0.4) else row.left:SetTextColor(0.85, 0.85, 0.85) end
 			row:Show()
 		else
 			row:Hide()
@@ -538,6 +881,10 @@ local function refreshPath(f, path, slug, skill, max)
 		-- The whole stretch in one click, as far as the bags allow.
 		local n = current.crafts and math.min(current.crafts, ready or 0) or (ready or 0)
 		local label = ns.T("Mancano reagenti", "Missing reagents")
+		-- The gold less the reserve does not pay what one craft lacks: no
+		-- count, the status says what to sell first.
+		local cap = n == 0 and L.Capital(current, path)
+		if cap and cap.short then label = ns.T("Capitale insufficiente", "Not enough capital") end
 		if n > 0 and current.crafts and n >= current.crafts then
 			label = string.format(ns.T("Crea tutti (%d)", "Craft all (%d)"), n)
 		elseif n > 0 then

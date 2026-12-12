@@ -263,7 +263,22 @@ function Q.BuyList(all)
 	-- need no app.
 	local level = ns.Leveling and ns.Leveling.BuyLines and ns.Leveling.BuyLines(Q.BoughtSince, matches) or {}
 	local sets = ns.Sets and ns.Sets.Compute() or { lines = {}, loose = {}, why = {}, left = 0 }
+	-- The path's purchases ask the gold first: when what one craft of its
+	-- next step lacks costs more than the gold less the reserve leaves, none
+	-- of them is offered and the line says what to sell first; otherwise
+	-- the rest of the rank's cost is said before the first purchase.
+	local pathNote
+	if #level > 0 and ns.Leveling and ns.Leveling.PathCapital then
+		local cap, total = ns.Leveling.PathCapital(ns.Leveling.Sent(), sets)
+		if cap and cap.short then
+			level, pathNote = {}, cap.text
+		elseif total then
+			pathNote = ns.T("Per salire ", "To level ") .. total
+		end
+	end
+	sets.pathNote = pathNote
 	if not matches and #carry == 0 and #level == 0 and #ownDeals == 0 then
+		if pathNote then return {}, 0, 0, pathNote .. ".", sets end
 		if alone then
 			return {}, 0, 0, ns.T("Niente da comprare adesso. Le occasioni arrivano dalle tue scansioni dopo qualche giorno.",
 				"Nothing to buy right now. Bargains come from your scans after a few days."), sets
@@ -273,11 +288,12 @@ function Q.BuyList(all)
 	local d = ns.AppData()
 	local ledger = Q.Ledger()
 	local list, budget = {}, 0
-	-- With the app, nothing beyond the gold the plan's sets leave: each line
-	-- gets what it still pays for at its ceiling.
+	-- Nothing beyond the gold the plan's sets leave, less the reserve (the
+	-- plan's, or without the app a quarter of the gold the session started
+	-- with): each line gets what it still pays for at its ceiling.
 	local left = sets.left
 	local function fits(n, max)
-		if n <= 0 or not d then return math.max(0, n) end
+		if n <= 0 then return math.max(0, n) end
 		n = math.min(n, math.floor(math.max(0, left) / math.max(1, max)))
 		left = left - n * max
 		return n
@@ -354,6 +370,7 @@ function Q.BuyList(all)
 	-- A batch held back says why, after the rest.
 	local why = matches and ns.Sets and ns.Sets.WhyLine(sets)
 	if why then status = status .. " " .. why .. "." end
+	if pathNote then status = status .. " " .. pathNote .. "." end
 	return list, budget, ledger.spent, status, sets
 end
 

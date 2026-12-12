@@ -97,7 +97,7 @@ function Overview(p: { d: Dashboard }) {
           <MetricTile
             title={L("Patrimonio", "Net worth")}
             value={<Coins copper={d.gold + d.goods_market_value} />}
-            detail={L("liquidabile ", "liquidation ") + Fmt.coins(d.gold + d.goods_liquidation_value)}
+            detail={L("oro disponibile ", "gold available ") + Fmt.coins(d.gold) + " · " + L("liquidabile ", "liquidation ") + Fmt.coins(d.gold + d.goods_liquidation_value)}
             tint="var(--gold)"
             icon={Banknote}
           />

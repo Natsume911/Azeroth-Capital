@@ -1,4 +1,13 @@
 //! Crafting economics: the profit of one craft of each recipe in a market.
+//!
+//! One valuation, written once here and once in the addon
+//! (`C.Worth`, Crafting.lua; the shared cases are in `fixtures/parity.lua`):
+//! a crafted unit is worth the better of what it nets at auction (today's
+//! price after the cut, less the deposits expected to be lost on listings
+//! that expire) and what a merchant pays for it; a craft's profit is that
+//! times the yield, less its reagents, each at the cheaper of its auction
+//! price and a merchant's, or, for the units already held, at what selling
+//! them would net. Every page that shows a craft's profit reads it.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -8,6 +17,189 @@ use crate::pricing::{PriceBook, PriceSource};
 use crate::recipe::Recipe;
 use crate::money::Copper;
 use crate::ItemId;
+
+/// Where a crafted unit fetches the most.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outlet {
+    /// At auction, after the cut and the deposits expected to be lost.
+    #[default]
+    Auction,
+    /// A merchant pays more (or the same, at once and for sure).
+    Merchant,
+    /// Nobody buys it: no merchant price, and the house is known not to.
+    None,
+}
+
+impl Outlet {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Outlet::Auction => "auction",
+            Outlet::Merchant => "merchant",
+            Outlet::None => "none",
+        }
+    }
+}
+
+/// How a reagent's units are counted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReagentBasis {
+    /// Bought at auction.
+    Auction,
+    /// Bought from a merchant.
+    Merchant,
+    /// Already held: at what selling them would net.
+    Held,
+}
+
+impl ReagentBasis {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ReagentBasis::Auction => "auction",
+            ReagentBasis::Merchant => "merchant",
+            ReagentBasis::Held => "held",
+        }
+    }
+}
+
+/// The product of a craft, as the valuation sees it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ProductPrice {
+    /// Today's price of a unit at auction, before the cut.
+    pub ask: Option<Copper>,
+    /// Units the house sells a day: a product known to sell none is not
+    /// counted at auction.
+    pub sold_per_day: Option<f64>,
+    /// The house's cut, in basis points (500 = 5 %).
+    pub cut_bps: u32,
+    /// Deposits expected to be lost listing one craft's output.
+    pub deposits_lost: Copper,
+    /// What a merchant pays for a unit.
+    pub merchant: Option<Copper>,
+    /// Units one craft makes (an average for a random yield).
+    pub yield_: f64,
+}
+
+/// One reagent of a craft, as the valuation sees it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReagentPrice {
+    pub quantity: u64,
+    /// What a unit costs at auction.
+    pub ask: Option<Copper>,
+    /// What a merchant sells a unit for.
+    pub buy: Option<Copper>,
+    /// What a merchant pays for a unit.
+    pub sell: Option<Copper>,
+    /// Units already held (counted first, at what selling them would net).
+    pub held: u64,
+}
+
+/// What one reagent costs the craft.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReagentValue {
+    /// The cheaper of the auction's and a merchant's price, for the units
+    /// bought, and where.
+    pub unit: Option<Copper>,
+    pub bought_at: Option<ReagentBasis>,
+    /// Units counted as held, and what one nets sold.
+    pub held: u64,
+    pub held_unit: Option<Copper>,
+    pub total: Option<Copper>,
+    /// `Held` when every unit is held, else where the units are bought.
+    pub basis: Option<ReagentBasis>,
+}
+
+/// One craft valued: what its output fetches at auction and from a
+/// merchant, the better one, its reagents and the profit (each `None`
+/// when a price it needs is unknown).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CraftValue {
+    pub auction: Option<Copper>,
+    pub merchant: Option<Copper>,
+    pub revenue: Option<Copper>,
+    pub outlet: Option<Outlet>,
+    pub cost: Option<Copper>,
+    pub profit: Option<Copper>,
+    pub reagents: Vec<ReagentValue>,
+}
+
+/// What `gross` nets after a cut of `cut_bps`: the cut is rounded down,
+/// as [`crate::fees::FeeSchedule::net_of_cut`] takes it.
+pub fn net_of_cut(gross: Copper, cut_bps: u32) -> Copper {
+    gross - crate::money::apply_bps(gross.max(0), cut_bps)
+}
+
+/// The one valuation of a craft (`C.Worth` in the addon; the shared cases
+/// are `fixtures/parity.lua`'s `craft`):
+///
+/// * at auction: a unit's price after the cut, times the yield (rounded),
+///   less the deposits expected to be lost; not counted when the house is
+///   known to sell none of it;
+/// * from a merchant: what it pays for a unit times the yield (rounded);
+/// * the better of the two (a merchant on a tie: it pays at once);
+/// * each reagent's held units at what selling one would net (the better
+///   of its auction price after the cut and a merchant's, never more than
+///   buying it back costs), the rest at the cheaper of its auction price
+///   and a merchant's.
+pub fn craft_value(product: &ProductPrice, reagents: &[ReagentPrice]) -> CraftValue {
+    let y = if product.yield_.is_finite() && product.yield_ > 0.0 { product.yield_ } else { 1.0 };
+    let sells = product.sold_per_day.map_or(true, |s| !(s.is_finite() && s <= 0.0));
+    let auction = product
+        .ask
+        .filter(|a| *a > 0 && sells)
+        .map(|a| (net_of_cut(a, product.cut_bps) as f64 * y).round() as Copper - product.deposits_lost.max(0));
+    let merchant = product.merchant.filter(|m| *m > 0).map(|m| (m as f64 * y).round() as Copper);
+    let (revenue, outlet) = match (auction, merchant) {
+        (Some(a), Some(m)) if m >= a => (Some(m), Some(Outlet::Merchant)),
+        (Some(a), _) => (Some(a), Some(Outlet::Auction)),
+        (None, Some(m)) => (Some(m), Some(Outlet::Merchant)),
+        (None, None) if !sells => (Some(0), Some(Outlet::None)),
+        (None, None) => (None, None),
+    };
+    let mut cost: Option<Copper> = Some(0);
+    let mut lines = Vec::with_capacity(reagents.len());
+    for r in reagents {
+        let ask = r.ask.filter(|v| *v > 0);
+        let buy = r.buy.filter(|v| *v > 0);
+        let (unit, bought_at) = match (ask, buy) {
+            (Some(a), Some(b)) if b <= a => (Some(b), Some(ReagentBasis::Merchant)),
+            (Some(a), _) => (Some(a), Some(ReagentBasis::Auction)),
+            (None, Some(b)) => (Some(b), Some(ReagentBasis::Merchant)),
+            (None, None) => (None, None),
+        };
+        let resale = match (ask.map(|a| net_of_cut(a, product.cut_bps)), r.sell.filter(|v| *v > 0)) {
+            (Some(a), Some(s)) => Some(a.max(s)),
+            (a, s) => a.or(s),
+        };
+        let held_unit = match (resale, unit) {
+            (Some(v), Some(u)) => Some(v.min(u)),
+            (v, u) => v.or(u),
+        };
+        let held = r.held.min(r.quantity);
+        let rest = r.quantity - held;
+        let total = match (held, rest) {
+            (0, 0) => Some(0),
+            (0, _) => unit.map(|u| u.saturating_mul(rest as Copper)),
+            (_, 0) => held_unit.map(|v| v.saturating_mul(held as Copper)),
+            _ => match (held_unit, unit) {
+                (Some(v), Some(u)) => Some(v.saturating_mul(held as Copper).saturating_add(u.saturating_mul(rest as Copper))),
+                _ => None,
+            },
+        };
+        cost = match (cost, total) {
+            (Some(c), Some(t)) => Some(c.saturating_add(t)),
+            _ => None,
+        };
+        let basis = if held > 0 && rest == 0 { Some(ReagentBasis::Held) } else { bought_at };
+        lines.push(ReagentValue { unit, bought_at, held, held_unit, total, basis });
+    }
+    let profit = match (revenue, cost) {
+        (Some(r), Some(c)) => Some(r - c),
+        _ => None,
+    };
+    CraftValue { auction, merchant, revenue, outlet, cost, profit, reagents: lines }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CraftingParams {
@@ -69,9 +261,18 @@ pub struct CraftEvaluation {
     pub sale_unit: Copper,
     /// Expected deposit lost per craft (auctions that expire).
     pub expected_deposit_loss: Copper,
-    /// What we receive for one craft's output after cut and expected
-    /// deposit loss.
+    /// What we receive for one craft's output at auction, after cut and
+    /// expected deposit loss.
     pub revenue_net: Copper,
+    /// What a merchant pays for one craft's output (`None`: merchants do
+    /// not buy it).
+    #[serde(default)]
+    pub merchant_net: Option<Copper>,
+    /// Where the output fetches the most ([`craft_value`]): the profit
+    /// counts that.
+    #[serde(default)]
+    pub outlet: Outlet,
+    /// The better of `revenue_net` and `merchant_net`, less `cost`.
     pub profit: Copper,
     /// `profit / cost`.
     pub margin: f64,
@@ -82,6 +283,18 @@ pub struct CraftEvaluation {
     pub daily_potential: Option<Copper>,
     pub known: bool,
     pub warnings: Vec<CraftWarning>,
+}
+
+impl CraftEvaluation {
+    /// The profit of one craft sold at auction, whatever a merchant pays:
+    /// what the production plan, which lists its products, weighs.
+    pub fn auction_profit(&self) -> Copper {
+        if self.complete {
+            self.revenue_net - self.cost
+        } else {
+            0
+        }
+    }
 }
 
 /// Evaluates one craft of each recipe. Recipes whose product has no market
@@ -159,17 +372,45 @@ pub fn evaluate(book: &PriceBook, recipe: &Recipe, known: bool, params: &Craftin
         warnings.push(CraftWarning::Cooldown);
     }
 
-    let gross = (sale_unit as f64 * expected_yield).round() as Copper;
     let sell_through = book.sell_through(recipe.product_id);
-    let vendor_sell = book.item(recipe.product_id).and_then(|i| i.vendor_sell);
+    let vendor_sell = book.item(recipe.product_id).and_then(|i| i.vendor_sell).filter(|v| *v > 0);
     let deposit_loss = book.fees.expected_deposit_loss(
         vendor_sell,
         expected_yield.round().max(1.0) as u64,
         params.duration,
         sell_through,
     );
-    let revenue_net = book.fees.net_of_cut(gross) - deposit_loss;
-    let profit = revenue_net - cost;
+    // The one valuation. Each reagent comes in as the whole quantity's
+    // cost (an order book walked is no single unit price); nothing is
+    // held at the market's scale.
+    let value = craft_value(
+        &ProductPrice {
+            ask: Some(sale_unit),
+            sold_per_day: book.sold_per_day(recipe.product_id),
+            cut_bps: book.fees.cut_bps,
+            deposits_lost: deposit_loss,
+            merchant: vendor_sell,
+            yield_: expected_yield,
+        },
+        &reagents
+            .iter()
+            .map(|r| {
+                let vendor = r.source == Some(PriceSource::Vendor);
+                ReagentPrice {
+                    quantity: 1,
+                    ask: r.total_cost.filter(|_| !vendor),
+                    buy: r.total_cost.filter(|_| vendor),
+                    sell: None,
+                    held: 0,
+                }
+            })
+            .collect::<Vec<_>>(),
+    );
+    // At auction whatever the sales (the plan's own allocation counts it).
+    let revenue_net = (net_of_cut(sale_unit, book.fees.cut_bps) as f64 * expected_yield).round() as Copper - deposit_loss;
+    let merchant_net = value.merchant;
+    let outlet = value.outlet.unwrap_or_default();
+    let profit = value.revenue.unwrap_or(revenue_net) - cost;
     let margin = if cost > 0 { profit as f64 / cost as f64 } else { 0.0 };
 
     let sold_per_day = book.sold_per_day(recipe.product_id);
@@ -208,6 +449,8 @@ pub fn evaluate(book: &PriceBook, recipe: &Recipe, known: bool, params: &Craftin
         sale_unit,
         expected_deposit_loss: deposit_loss,
         revenue_net,
+        merchant_net,
+        outlet,
         profit: if complete { profit } else { 0 },
         margin: if complete { margin } else { 0.0 },
         sold_per_day,
@@ -323,6 +566,56 @@ mod tests {
         let book = demo_book().with_usual(std::collections::HashMap::from([(3, 500)]));
         let e = evaluate(&book, &elixir_recipe(), true, &CraftingParams::default()).unwrap();
         assert_eq!(e.sale_unit, 750);
+    }
+
+    #[test]
+    fn a_wand_that_loses_at_auction_loses_less_at_a_merchant() {
+        // Simple Wood from a merchant (41c, 60c at auction), a Greater Magic
+        // Essence at auction (2s 80c); the wand lists at 1s 90c and a
+        // merchant pays 2s 5c for it.
+        let wand = ProductPrice { ask: Some(190), sold_per_day: Some(3.0), cut_bps: 500, deposits_lost: 6, merchant: Some(205), yield_: 1.0 };
+        let reagents = [ReagentPrice { quantity: 1, ask: Some(60), buy: Some(41), ..Default::default() }, ReagentPrice { quantity: 1, ask: Some(280), ..Default::default() }];
+        let v = craft_value(&wand, &reagents);
+        assert_eq!(v.auction, Some(190 - 9 - 6), "the price less the cut and the deposits expected to be lost");
+        assert_eq!((v.merchant, v.revenue, v.outlet), (Some(205), Some(205), Some(Outlet::Merchant)));
+        assert_eq!(v.cost, Some(41 + 280));
+        // The three numbers agree: cost, what it fetches, the profit.
+        assert_eq!(v.profit, Some(v.revenue.unwrap() - v.cost.unwrap()));
+        assert_eq!(v.profit, Some(-116));
+        assert_eq!(v.reagents.iter().map(|r| r.basis).collect::<Vec<_>>(), vec![Some(ReagentBasis::Merchant), Some(ReagentBasis::Auction)]);
+        // The essence held: counted at what selling it would net (2s 66c).
+        let held = [reagents[0].clone(), ReagentPrice { held: 1, ..reagents[1].clone() }];
+        let v = craft_value(&wand, &held);
+        assert_eq!(v.cost, Some(41 + 266));
+        assert_eq!(v.reagents[1].basis, Some(ReagentBasis::Held));
+    }
+
+    #[test]
+    fn a_product_a_merchant_pays_more_for_is_counted_at_the_merchant() {
+        use crate::auctions::{MarketSnapshot, SourceKind};
+        use crate::fees::FeeSchedule;
+        use crate::item::ItemInfo;
+        use crate::market::{House, MarketKey, Region};
+        let mut book = demo_book();
+        // A merchant pays 9s 50c for the elixir; the house nets 8s 29c.
+        let mut elixir = ItemInfo::named(3, "Demo Elixir");
+        elixir.vendor_sell = Some(950);
+        book = PriceBook::new(
+            &MarketSnapshot {
+                market: MarketKey::new(Region::Eu, "normal", House::Alliance),
+                source: SourceKind::Demo,
+                taken_at: 1_000,
+                quotes: book.quotes().cloned().collect(),
+            },
+            &[ItemInfo::named(1, "Demo Herb"), ItemInfo::named(2, "Demo Vial"), elixir],
+            FeeSchedule::FACTION,
+        );
+        let e = evaluate(&book, &elixir_recipe(), true, &CraftingParams::default()).unwrap();
+        assert_eq!((e.outlet, e.merchant_net), (Outlet::Merchant, Some(950)));
+        assert_eq!(e.profit, 950 - 460);
+        // The plan lists its products: it weighs the auction's figure.
+        assert_eq!(e.auction_profit(), e.revenue_net - 460);
+        assert!(e.auction_profit() < e.profit);
     }
 
     #[test]

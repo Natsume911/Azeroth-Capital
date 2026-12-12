@@ -15,6 +15,12 @@ import { SaleChips, holdersText, howInGame, howInGameLabel, paidLine, stockDetai
 import "./Crafting.css";
 
 /** Swift's `String.capitalized`: every word with a capital first letter. */
+/** What one craft's output fetches where it fetches the most (the profit
+ * counts that): at auction, or from a merchant when it pays more. */
+function craftRevenue(c: Craft): number {
+  return c.outlet === "merchant" && c.merchant_net !== null ? c.merchant_net : c.outlet === "none" ? 0 : c.revenue_net;
+}
+
 function capitalized(s: string): string {
   return s.toLowerCase().replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase());
 }
@@ -119,7 +125,18 @@ function Lab(p: { characterId: string | null }) {
       ),
     },
     { key: "cost", title: L("Costo", "Cost"), num: true, sort: byNum((c) => (c.complete ? c.cost : null)), render: (c) => (c.complete ? <Coins copper={c.cost} /> : "—") },
-    { key: "revenue", title: L("Ricavo netto", "Net revenue"), num: true, sort: byNum((c) => c.revenue_net), render: (c) => <Coins copper={c.revenue_net} /> },
+    {
+      key: "revenue",
+      title: L("Ricavo netto", "Net revenue"),
+      num: true,
+      sort: byNum((c) => craftRevenue(c)),
+      render: (c) => (
+        <span>
+          <Coins copper={craftRevenue(c)} />
+          {c.outlet === "merchant" && <span class="faint small"> {L("(mercante)", "(merchant)")}</span>}
+        </span>
+      ),
+    },
     { key: "profit", title: L("Profitto", "Profit"), num: true, sort: byNum((c) => c.profit), render: (c) => <Money copper={c.profit} signed /> },
     { key: "margin", title: L("Margine", "Margin"), num: true, width: 70, sort: byNum((c) => c.margin), render: (c) => Fmt.ratio(c.margin) },
     { key: "daily", title: L("Al giorno", "Per day"), num: true, sort: byNum((c) => c.daily_potential), render: (c) => <Coins copper={c.daily_potential} /> },
@@ -228,13 +245,17 @@ function CraftDetail(p: { craft: Craft }) {
         <div class="col cr-tight">
           {row(L("Prezzo di vendita unitario", "Unit sale price"), <Coins copper={craft.sale_unit} />)}
           {row(L("Deposito perso atteso", "Expected deposit loss"), <Coins copper={craft.expected_deposit_loss} />)}
-          {row(L("Ricavo netto (dopo il taglio)", "Net revenue (after cut)"), <Coins copper={craft.revenue_net} />)}
+          {row(L("Ricavo netto all'asta (dopo il taglio)", "Net revenue at auction (after cut)"), <Coins copper={craft.revenue_net} />)}
+          {craft.merchant_net !== null && row(L("Dal mercante", "From a merchant"), <Coins copper={craft.merchant_net} />)}
           {row(L("Probabilità di vendita", "Sell-through"), Fmt.ratio(craft.sell_through))}
           {row(L("Venduti al giorno", "Sold per day"), Fmt.number(craft.sold_per_day))}
         </div>
         <div class="cr-divider" />
         <div class="row cr-kv strong">
-          <span class="grow">{L("Profitto per craft", "Profit per craft")}</span>
+          <span class="grow">
+            {L("Profitto per craft", "Profit per craft")}
+            {craft.outlet === "merchant" && <span class="faint small"> {L("· venduto al mercante", "· sold to a merchant")}</span>}
+          </span>
           <Money copper={craft.profit} signed />
         </div>
       </Panel>

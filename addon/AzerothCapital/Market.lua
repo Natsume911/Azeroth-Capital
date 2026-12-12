@@ -165,6 +165,23 @@ function ns.PaidLine(itemID, held)
 	return text .. string.format(ns.T(" · oggi ne ricavi %s: %s in tutto", " · today they net %s: %s in all"), ns.Coins(net), signed)
 end
 
+-- What a craft's product fetches, a unit, at auction (after the cut and
+-- the deposits expected to be lost) and from a merchant, the better one
+-- first: «2s 5c dal mercante · 1s 75c all'asta». nil for an item no recipe
+-- the addon knows makes, or with no price either way.
+function ns.WorthLine(itemID)
+	local C = ns.CraftQueue
+	local w = C and C.ProductWorth and C.ProductWorth(itemID)
+	if not w then return nil end
+	local auction = w.auction and w.auction > 0 and string.format(ns.T("%s all'asta", "%s at auction"), ns.Coins(w.auction)) or nil
+	local merchant = w.merchant and string.format(ns.T("%s dal mercante", "%s from a merchant"), ns.Coins(w.merchant)) or nil
+	if auction and merchant then
+		if w.outlet == "merchant" then return merchant .. " · " .. auction end
+		return auction .. " · " .. merchant
+	end
+	return auction or merchant
+end
+
 -- Whether the prices shown come from the player's own scan.
 function ns.PriceFromScan(itemID)
 	return ns.Scan ~= nil and ns.Scan.Price(itemID) ~= nil
@@ -298,7 +315,9 @@ local function addLines(tooltip, itemID, link)
 	local verdict = ns.Verdict and ns.Verdict(itemID, link, { min = min, gain = gain })
 	-- What the units held were bought for, beside what they net today.
 	local paid = (not link or ns.VariantFromLink(link) == "") and ns.PaidLine and ns.PaidLine(itemID) or nil
-	if not min and not gain and not teaches and not event and not verdict and not paid then return end
+	-- A craft's product: what it fetches at auction and from a merchant.
+	local worth = (not link or ns.VariantFromLink(link) == "") and ns.WorthLine and ns.WorthLine(itemID) or nil
+	if not min and not gain and not teaches and not event and not verdict and not paid and not worth then return end
 	local shift = IsShiftKeyDown and IsShiftKeyDown() and true or false
 	local d = appData() or {}
 	local source = ns.PriceSource(itemID)
@@ -314,6 +333,7 @@ local function addLines(tooltip, itemID, link)
 		tooltip:AddDoubleLine("|cffd9b866Azeroth Capital|r", right)
 	end
 	if paid then tooltip:AddLine("|cffaaaaaa" .. paid .. "|r") end
+	if worth then tooltip:AddDoubleLine(ns.T("Ricavo", "Fetches"), worth, 1, 1, 1, 1, 1, 1) end
 	if min then
 		tooltip:AddDoubleLine(ns.T("Prezzo", "Price"), money(min) .. ((market and market ~= min) and ("  |cff888888" .. ns.T("valore ", "value ") .. money(market) .. "|r") or ""), 1, 1, 1, 1, 1, 1)
 		if sold then

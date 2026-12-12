@@ -463,7 +463,12 @@ export interface Craft {
   cost: number;
   sale_unit: number;
   expected_deposit_loss: number;
+  /** One craft's output at auction, after the cut and the deposits. */
   revenue_net: number;
+  /** What a merchant pays for one craft's output. */
+  merchant_net: number | null;
+  /** Where the output fetches the most, which the profit counts: `auction`, `merchant` or `none`. */
+  outlet: string;
   profit: number;
   margin: number;
   sold_per_day: number | null;

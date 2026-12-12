@@ -162,17 +162,137 @@ function ns.Selftest(quiet)
 	ns.db.selftest = { at = ns.Now(), v = ns.version, b = ns.build, ok = passed, total = #results, r = results, notes = notes }
 	if quiet then return passed, #results end
 
-	ns.Print(string.format(ns.T("autodiagnosi: %d su %d a posto.", "self-test: %d of %d fine."), passed, #results))
-	for _, r in ipairs(results) do
-		print(string.format("  %s %s%s", r.ok and "|cff60ff60✓|r" or "|cffff6060✗|r", r.n, r.x and (" — " .. r.x) or ""))
-	end
-	for _, n in ipairs(notes) do print("  · " .. ns.Plain(n)) end
+	-- One line in chat; the report in its own window, to read and copy.
 	local errors = ns.db.errors and #ns.db.errors or 0
-	if errors > 0 then
-		print("  " .. string.format(ns.T("%d errori registrati: l'app li mostra in Impostazioni dopo la prossima sincronizzazione.", "%d errors recorded: the app shows them in Settings after the next sync."), errors))
+	ns.Print(string.format(ns.T("autodiagnosi: %d su %d a posto%s.", "self-test: %d of %d fine%s."), passed, #results,
+		errors > 0 and string.format(ns.T(" · %d errori registrati", " · %d errors recorded"), errors) or ""))
+	if not pcall(ns.SelftestWindow) then
+		for _, line in ipairs(ns.SelftestReport()) do print("  " .. line) end
 	end
-	print("  " .. ns.T("Il rapporto arriva all'app alla prossima sincronizzazione o logout.", "The report reaches the app at the next sync or logout."))
 	return passed, #results
+end
+
+-- ------------------------------------------------------------ the window
+
+-- Text for the window: what the client and the addon wrote, with the
+-- game's escape sequences neutralised, whole (not cut as in chat).
+local function plain(v)
+	return (tostring(v or ""):gsub("|", "||"):gsub("%c", " "))
+end
+
+local function when(at)
+	at = tonumber(at)
+	if not at or type(date) ~= "function" then return nil end
+	local ok, text = pcall(date, "%d/%m %H:%M", at)
+	return ok and text or nil
+end
+
+-- The last report and the errors recorded, newest first, as lines.
+function ns.SelftestReport()
+	local st, out = ns.db and ns.db.selftest, {}
+	if type(st) ~= "table" then
+		return { ns.T("Nessun rapporto ancora: scrivi /ac selftest.", "No report yet: type /ac selftest.") }
+	end
+	out[#out + 1] = string.format(ns.T("Autodiagnosi: %d su %d a posto · addon %s%s", "Self-test: %d of %d fine · addon %s%s"),
+		tonumber(st.ok) or 0, tonumber(st.total) or 0, plain(st.v), when(st.at) and (" · " .. when(st.at)) or "")
+	out[#out + 1] = ""
+	for _, r in ipairs(st.r or {}) do
+		out[#out + 1] = string.format("%s  %s%s", r.ok and "OK" or "NO", plain(r.n), r.x and (" — " .. plain(r.x)) or "")
+	end
+	out[#out + 1] = ""
+	out[#out + 1] = ns.T("Note", "Notes")
+	for _, n in ipairs(st.notes or {}) do out[#out + 1] = "  · " .. plain(n) end
+	out[#out + 1] = ""
+	local errors = ns.db.errors or {}
+	if #errors == 0 then
+		out[#out + 1] = ns.T("Errori registrati: nessuno.", "Errors recorded: none.")
+	else
+		out[#out + 1] = string.format(ns.T("Errori registrati: %d", "Errors recorded: %d"), #errors)
+		for i = #errors, 1, -1 do
+			local e = errors[i]
+			local head = {}
+			if when(e.at) then head[#head + 1] = when(e.at) end
+			if e.v then head[#head + 1] = "addon " .. plain(e.v) end
+			head[#head + 1] = string.format(ns.T("%d volte", "%d times"), tonumber(e.n) or 1)
+			out[#out + 1] = "  " .. table.concat(head, " · ")
+			out[#out + 1] = "    " .. plain(e.m)
+		end
+	end
+	return out
+end
+
+local win
+
+local function buildWindow()
+	local f = CreateFrame("Frame", "AzerothCapitalSelftestWindow", UIParent, "BasicFrameTemplateWithInset")
+	f:SetSize(620, 460)
+	f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+	f:SetFrameStrata("DIALOG")
+	f:SetClampedToScreen(true)
+	f:SetMovable(true)
+	f:EnableMouse(true)
+	f:RegisterForDrag("LeftButton")
+	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+	f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+	local title = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	title:SetPoint("TOP", f, "TOP", 0, -6)
+	title:SetText(ns.T("Azeroth Capital · autodiagnosi", "Azeroth Capital · self-test"))
+	-- The report in a box that scrolls, selectable to copy; what is typed
+	-- into it puts the report back.
+	local scroll = CreateFrame("ScrollFrame", "AzerothCapitalSelftestScroll", f, "UIPanelScrollFrameTemplate")
+	scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -32)
+	scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -34, 46)
+	local edit = CreateFrame("EditBox", nil, scroll)
+	edit:SetMultiLine(true)
+	edit:SetAutoFocus(false)
+	edit:SetMaxLetters(0)
+	edit:EnableMouse(true)
+	edit:SetFontObject(ChatFontNormal or GameFontHighlightSmall)
+	edit:SetWidth(566)
+	edit:SetScript("OnEscapePressed", function() f:Hide() end)
+	edit:SetScript("OnTextChanged", function(self, user)
+		if user and self:GetText() ~= f.text then self:SetText(f.text or "") end
+	end)
+	scroll:SetScrollChild(edit)
+	f.scroll, f.edit = scroll, edit
+	local function button(width, x, text, run)
+		local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+		b:SetSize(width, 24)
+		b:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", x, 14)
+		b:SetText(text)
+		b:SetScript("OnClick", function() ns.Safe(run) end)
+		return b
+	end
+	f.pick = button(170, 14, ns.T("Seleziona tutto", "Select all"), function()
+		edit:SetFocus()
+		edit:HighlightText()
+	end)
+	f.again = button(150, 190, ns.T("Rifai il controllo", "Check again"), function()
+		ns.Selftest(true)
+		ns.SelftestWindow()
+	end)
+	f.clear = button(150, 346, ns.T("Svuota gli errori", "Clear the errors"), function()
+		ns.db.errors = {}
+		ns.SelftestWindow()
+	end)
+	f.hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	f.hint:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 20)
+	f.hint:SetText(IsMacClient and IsMacClient() and ns.T("Cmd+C copia", "Cmd+C copies") or ns.T("Ctrl+C copia", "Ctrl+C copies"))
+	if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "AzerothCapitalSelftestWindow") end
+	f:Hide()
+	return f
+end
+
+-- Shows the last report, from the top. /ac selftest opens it.
+function ns.SelftestWindow()
+	win = win or buildWindow()
+	win.text = table.concat(ns.SelftestReport(), "\n")
+	win.edit:SetText(win.text)
+	win.edit:SetCursorPosition(0)
+	win.scroll:SetVerticalScroll(0)
+	if ns.db.errors and #ns.db.errors > 0 then win.clear:Enable() else win.clear:Disable() end
+	win:Show()
+	return win
 end
 
 -- At each login, quietly: the app always has the last session's report.

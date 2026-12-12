@@ -270,7 +270,12 @@ function S.Tasks()
 		end
 	end
 	local held = sets and ns.Sets.WhyLine(sets)
-	local path = ns.Leveling and ns.Leveling.ShoppingLeft and ns.Leveling.ShoppingLeft() or 0
+	-- The path's purchases: none when the gold less the reserve does not
+	-- pay its next step, which says what to sell first instead.
+	local path, capital = 0, nil
+	if ns.Leveling and ns.Leveling.ShoppingLeft then path, capital = ns.Leveling.ShoppingLeft() end
+	path = path or 0
+	if capital then add({ key = "capital", title = capital }) end
 	local deals = (not d and ns.History) and (#ns.History.Deals() + #ns.History.Carry()) or 0
 	if auction + path + deals > 0 then
 		local title
@@ -480,7 +485,7 @@ end
 function S.ButtonFor(t)
 	if not t then return { kind = "none" } end
 	if t.key == "sync" then return { kind = "reload", label = ns.T("Carica", "Load") } end
-	if t.key == "other" then return { kind = "none" } end
+	if t.key == "other" or t.key == "capital" then return { kind = "none" } end
 	local E, C = ns.Errands, ns.CraftQueue
 	if t.here then
 		if t.place == "auction" then
@@ -1042,6 +1047,18 @@ function S.LoginLine()
 	return line, undercut
 end
 
+-- A newer desktop app the app's own check found (AppData `update`): the
+-- addon cannot reach the internet, the app tells it. nil when there is
+-- none.
+function S.UpdateLine()
+	local d = ns.AppData()
+	local u = d and type(d.update) == "table" and d.update
+	local latest, current = u and u.v, u and u.cur
+	local function version(v) return type(v) == "string" and v:match("^%d+%.%d+%.%d+$") ~= nil end
+	if not (version(latest) and version(current)) or latest == current then return nil end
+	return string.format(ns.T("È uscita Azeroth Capital %s (hai la %s): aggiornala dall'app.", "Azeroth Capital %s is out (you have %s): update it from the app."), latest, current)
+end
+
 -- The panels of before are off now: said once, at the first login after.
 function S.MovedLine()
 	return ns.T("ora lavora dentro le finestre del gioco: il tooltip dice cosa fare, la professione mostra il profitto e scrive la quantità, la casa d'aste ha la lista sopra la ricerca e il prezzo già scritto. I pannelli sono spenti: riaccendili in Opzioni (Pannelli di Azeroth Capital); il terminale è sul clic destro della minimappa e in /ac.",
@@ -1056,6 +1073,9 @@ ns.On("PLAYER_LOGIN", function()
 		end
 		local line, undercut = S.LoginLine()
 		if line then ns.Print(line) end
+		-- A new version of the app: one more line, only then.
+		local update = S.UpdateLine()
+		if update then ns.Print(update) end
 		-- Undercuts also in the middle of the screen, with the alert's sound.
 		if undercut > 0 then
 			local text = count(undercut, "asta superata", "aste superate", "auction undercut", "auctions undercut")

@@ -415,7 +415,9 @@ fn plan_once(
 
     let mut candidates: Vec<Candidate> = Vec::new();
     for e in evaluations {
-        if !e.complete || e.profit < params.min_profit {
+        // The plan lists its products at auction: what they net there counts,
+        // not a merchant's price (the profit every page shows).
+        if !e.complete || e.auction_profit() < params.min_profit {
             continue;
         }
         if params.known_only && !e.known {

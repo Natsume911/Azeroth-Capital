@@ -1,0 +1,321 @@
+-- Economic accuracy and capital while levelling, with Lua 5.1:
+--
+--   cd addon/tests && lua5.1 test_economy.lua
+--
+-- The one valuation on a real case (a Greater Magic Wand that loses at
+-- auction and less at a merchant): the profession row, the recipe's pane
+-- and the tooltip say the same three numbers; the path's cost a skill
+-- point; the path with gold for less than one set (no quantity, «sell
+-- first»); the profession tools (made once, a step of the path, the
+-- reserve); and the line that says a new version of the app is out.
+
+package.path = "./?.lua;" .. package.path
+local mock = dofile("wow_mock.lua")
+
+local failures, passed = 0, 0
+local function check(cond, msg)
+	if cond then
+		passed = passed + 1
+	else
+		failures = failures + 1
+		io.stderr:write("FAIL: " .. msg .. "\n")
+	end
+end
+local function has(text, part) return type(text) == "string" and text:find(part, 1, true) ~= nil end
+
+local ns = mock.loadAddon("../AzerothCapital")
+mock.fire("ADDON_LOADED", "AzerothCapital")
+mock.fire("PLAYER_LOGIN")
+AzerothCapitalDB.settings.autoScan = false
+local C, K, L, Q, S = ns.CraftQueue, ns.NativeCraft, ns.Leveling, ns.Queue, ns.Session
+local counts = {}
+C_Item.GetItemCount = function(id) return counts[id] or 0 end
+
+-- ---------------------------------------------------------------- items
+local WAND, WOOD, ESSENCE, ROD, SILVER_ROD, DUST = 11288, 4470, 10939, 6339, 6338, 10940
+local WAND_SPELL, ROD_SPELL, BRACER, BRACER2 = 14807, 7795, 990001, 990002
+-- name, quality, ilvl, min level, stack, what a merchant pays, class, subclass, bind
+mock.itemInfo[WAND] = { "Greater Magic Wand", 2, 13, 0, 1, 205, 2, 19, 0 }
+mock.itemInfo[WOOD] = { "Simple Wood", 1, 5, 0, 20, 9, 7, 5, 0 }
+mock.itemInfo[ESSENCE] = { "Greater Magic Essence", 2, 15, 0, 10, 0, 7, 12, 0 }
+mock.itemInfo[ROD] = { "Verga Runica d'Argento", 1, 15, 0, 1, 500, 15, 0, 0 }
+mock.itemInfo[SILVER_ROD] = { "Silver Rod", 1, 15, 0, 1, 50, 7, 7, 0 }
+mock.itemInfo[DUST] = { "Strange Dust", 1, 15, 0, 20, 30, 7, 12, 0 }
+for _, id in ipairs({ WAND, WOOD, ESSENCE, ROD, SILVER_ROD, DUST }) do mock.cachedItems[id] = true end
+
+local guid = UnitGUID("player")
+local char = ns.Char()
+char.recipes = char.recipes or {}
+char.recipes[WAND_SPELL], char.recipes[ROD_SPELL], char.recipes[BRACER], char.recipes[BRACER2] = true, true, true, true
+char.professions = { { name = "Enchanting", rank = 90, max = 150 } }
+AzerothCapitalDB.schematics[WAND_SPELL] = { name = "Greater Magic Wand", prof = "Enchanting", out = WAND, min = 1, max = 1, r = { { WOOD, 1 }, { ESSENCE, 1 } } }
+AzerothCapitalDB.schematics[ROD_SPELL] = { name = "Runed Silver Rod", prof = "Enchanting", out = ROD, min = 1, max = 1, r = { { SILVER_ROD, 1 }, { DUST, 6 } } }
+-- Enchantments make no item; these two ask for the rod (as the profession
+-- window says: C_TradeSkillUI.GetRecipeRequirements, read below).
+AzerothCapitalDB.effects = {
+	[BRACER] = { name = "Enchant Bracer - Lesser Strength", prof = "Enchanting", r = { { DUST, 2 } } },
+	[BRACER2] = { name = "Enchant Bracer - Lesser Stamina", prof = "Enchanting", r = { { DUST, 2 } } },
+}
+-- A merchant sells Simple Wood at 41c (and the house at 60c).
+AzerothCapitalDB.merchants = { ["Creature-0-1-0-1-1-1"] = { name = "Trade Supplies", at = mock.now, items = { { i = WOOD, n = 1, p = 41 } } } }
+
+local skill, cap = 90, 150
+C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionName = "Enchanting", skillLevel = skill, maxSkillLevel = cap } end
+C_TradeSkillUI.GetRecipeInfo = function(id) return { recipeID = id, name = (AzerothCapitalDB.schematics[id] or AzerothCapitalDB.effects[id] or {}).name, learned = true } end
+
+-- The app's path: the wand from 90 to 100 (orange all the way: a point a
+-- craft), then the two bracer enchantments to 150, then the Expert rank.
+local function path()
+	return {
+		name = "Enchanting", from = 90, to = 150, target = 300, at = mock.now - 600, stop = "", notes = {},
+		steps = {
+			{ k = "c", id = WAND_SPELL, n = "Greater Magic Wand", a = 90, b = 100, y = 100, g = 120, x = 10, c = 3210, r = 0, v = 2050, l = "known", ls = 0, li = 0, p = WAND, made = 10, kept = 0, ah = 0, ve = 10,
+				m = { { ESSENCE, 10, 0, 10, 0, 2800, "auction", 0, "Greater Magic Essence" }, { WOOD, 10, 0, 10, 0, 410, "vendor", 0, "Simple Wood" } }, t = {} },
+			{ k = "c", id = BRACER, n = "Enchant Bracer - Lesser Strength", a = 100, b = 125, y = 130, g = 150, x = 25, c = 7500, r = 0, v = 0, l = "known", ls = 0, li = 0, p = 0, made = 0, kept = 0, ah = 0, ve = 0,
+				m = { { DUST, 50, 0, 50, 0, 7500, "auction", 0, "Strange Dust" } }, t = {} },
+			{ k = "c", id = BRACER2, n = "Enchant Bracer - Lesser Stamina", a = 125, b = 150, y = 155, g = 175, x = 25, c = 7500, r = 0, v = 0, l = "known", ls = 0, li = 0, p = 0, made = 0, kept = 0, ah = 0, ve = 0,
+				m = { { DUST, 50, 0, 50, 0, 7500, "auction", 0, "Strange Dust" } }, t = {} },
+			{ k = "r", rank = "expert", n = "Esperto", a = 150, b = 225, lv = 20, fs = 125, how = "trainer", basis = "guides", places = {}, t = {} },
+		},
+		buy = { { ESSENCE, 10, 0, 2800, false, "Greater Magic Essence" }, { DUST, 100, 0, 15000, false, "Strange Dust" }, { WOOD, 10, 0, 410, true, "Simple Wood" } },
+	}
+end
+AzerothCapitalAppData = {
+	generated = mock.now - 600, market = ns.Scan.Market(), deals = {},
+	-- [item] = { lowest price, market value, sales a day × 10 }
+	prices = { [WAND] = { 190, 190, 30 }, [ESSENCE] = { 280, 280, 500 }, [WOOD] = { 60, 60, 100 }, [SILVER_ROD] = { 1990, 1990, 50 }, [DUST] = { 150, 150, 900 } },
+	chars = { [guid] = { shopping = {}, posts = {}, crafts = {}, leveling = { enchanting = path() } } },
+}
+C.open = true
+
+-- ------------------------------------------------- one valuation: the wand
+do
+	local v = C.Value(WAND_SPELL)
+	-- At auction: 1s 90c less the 9c cut and 6c of deposits expected to
+	-- be lost (a merchant pays 2s 5c, 60 % of it a listing, one in twenty
+	-- expiring): 1s 75c. A merchant pays 2s 5c: the merchant counts.
+	check(v.auction == 175 and v.merchant == 205 and v.revenue == 205 and v.outlet == "merchant", "the wand: 1s 75c at auction, 2s 5c from a merchant, the merchant counts")
+	-- Simple Wood at the merchant's 41c (cheaper than the house's 60c), the
+	-- essence at the house's 2s 80c.
+	check(v.reagents[1].basis == "merchant" and v.reagents[1].total == 41 and v.reagents[2].basis == "auction" and v.reagents[2].total == 280, "each reagent at the cheaper of the auction's and a merchant's price")
+	check(v.cost == 321 and v.profit == -116, "costs 3s 21c, loses 1s 16c: " .. tostring(v.cost) .. " " .. tostring(v.profit))
+	-- The three numbers agree with one another.
+	check(v.revenue - v.cost == v.profit, "cost, what it fetches and the profit agree")
+	-- It loses less at a merchant than at auction.
+	check(v.auction - v.cost < v.profit, "it loses less sold to a merchant than at auction")
+	-- The row says the loss in grey, and where it sells (with another
+	-- profession open, the wand is no path's recipe).
+	local info = C_TradeSkillUI.GetBaseProfessionInfo
+	C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionName = "Tailoring", skillLevel = 90, maxSkillLevel = 150 } end
+	local label = K.Label(WAND_SPELL)
+	C_TradeSkillUI.GetBaseProfessionInfo = info
+	check(has(label, "|cff9e9e9e-1s 16c|r") and has(label, "(mercante)") and not has(label, "per salire"), "the row: the loss in grey, and that a merchant pays more: " .. tostring(label))
+	-- The pane: the three facts in one line.
+	local pane = K.DetailText(WAND_SPELL)
+	check(has(pane, "Costo 3s 21c · ricavo 2s 5c (mercante) · -1s 16c a creazione"), "the pane's three facts: " .. tostring(pane))
+	-- The tooltip of the wand: what it fetches, the better one first.
+	check(ns.WorthLine(WAND) == "2s 5c dal mercante · 1s 75c all'asta", "the product's tooltip, the merchant first: " .. tostring(ns.WorthLine(WAND)))
+	local tt = mock.newTooltip()
+	ns.TooltipLines(tt, WAND)
+	check(has(table.concat(tt.lines, "\n"), "Ricavo | 2s 5c dal mercante · 1s 75c all'asta"), "and the tooltip shows it: " .. table.concat(tt.lines, " / "))
+	check(ns.WorthLine(ESSENCE) == nil, "an item no known recipe makes: no such line")
+	-- Held, the essence counts at what selling it would net (2s 80c less
+	-- 14c of cut), and the tooltip says so.
+	counts[ESSENCE] = 1
+	local held = C.Value(WAND_SPELL)
+	check(held.reagents[2].basis == "held" and held.reagents[2].total == 266 and held.profit == 205 - 41 - 266, "a reagent held: what selling it would net")
+	check(has(table.concat(C.Explain(held), "\n"), "1 × Greater Magic Essence: " .. ns.Money(266) .. " (ce l'hai: quanto renderebbe venderlo)"), "the tooltip says which: " .. table.concat(C.Explain(held), " / "))
+	counts[ESSENCE] = nil
+end
+
+-- --------------------------------------------- the path's cost a point
+do
+	-- The wand is the path's next recipe at 90: 10 crafts to 100, one point
+	-- each. Ten wands: 10 × 41 + 10 × 280 = 32s 10c of reagents; a merchant
+	-- pays 10 × 2s 5c = 20s 50c: 11s 60c in all, 1s 16c a point.
+	K.Forget()
+	local label = K.Label(WAND_SPELL)
+	check(has(label, "per salire · 1s 16c a punto") and not has(label, "-"), "the path's row: the net cost of a skill point, never a bare negative number: " .. tostring(label))
+	local pane = K.DetailText(WAND_SPELL)
+	check(has(pane, "Costo 3s 21c · ricavo 2s 5c (mercante) · -1s 16c a creazione"), "the pane keeps one craft's three facts: " .. tostring(pane))
+	check(has(pane, "Per salire: 10 fino a 100 · circa 1s 16c a punto, 11s 60c in tutto"), "and the stretch, its cost a point and in all: " .. tostring(pane))
+	-- The rest of the rank before the first purchase: the wand's 11s 60c
+	-- and the bracers' 75s each (the path's own figures: no prices for an
+	-- enchantment's product), against the gold.
+	check(has(pane, "Da 90 a 150: circa 1g 61s, ne hai 31g 20s"), "the cost to the rank's cap and the gold, before buying: " .. tostring(pane))
+	-- The cost a point agrees with one craft's loss (orange: a point a craft).
+	local step = K.Info(WAND_SPELL).step
+	local c = K.PathCost(step)
+	check(c.live and c.crafts == 10 and c.points == 10 and c.total == 1160 and c.point == 116, "per point = what the crafts lose over the points they give")
+	check(c.point == -C.Value(WAND_SPELL).profit, "an orange recipe: the cost a point is one craft's loss")
+	-- A stretch the addon cannot price now: the path's own figures.
+	local rows = L.Rows(AzerothCapitalAppData.chars[guid].leveling.enchanting, 90, 150)
+	local bracer = L.RowCost(rows[2])
+	check(not bracer.live and bracer.total == 7500 and bracer.point == 300, "an enchantment's stretch: the path's net cost, 3s a point")
+	-- The panel's row says it a point too.
+	local _, right = L.RowText(rows[1], 90)
+	check(has(right, "×10") and has(right, ns.Money(116) .. " a punto"), "the Level up row: " .. tostring(right))
+end
+
+-- ------------------------------------------- gold for less than one set
+do
+	-- 1s 71c, and the session started with them: a quarter is kept back
+	-- (43c), 1s 28c can be spent; one wand lacks 3s 21c of reagents.
+	mock.player.money = 171
+	S.startMoney = 171
+	counts[WAND] = 7
+	K.Forget()
+	local sets = ns.Sets.Compute()
+	check(sets.reserve == 43 and sets.left == 128, "the reserve: a quarter of the gold the session started with")
+	local pane = K.DetailText(WAND_SPELL)
+	-- Seven wands held: a merchant pays 14s 35c for them, the house nets
+	-- 12s 22c (12s 67c less 45c of deposits).
+	check(has(pane, "Capitale insufficiente: vendi prima 7 Greater Magic Wand (circa 14s 35c dal mercante, 12s 22c all'asta)."), "the pane says what to sell first, and where it pays more: " .. tostring(pane))
+	-- No quantity: the bags hold no reagents, nothing is offered to buy.
+	mock.craftable = mock.craftable or {}
+	local cap = L.Capital(K.Info(WAND_SPELL).step.row, K.Info(WAND_SPELL).step.path)
+	check(cap.short and cap.need == 321 and cap.spendable == 128 and cap.money == 171, "one craft's missing set against the gold less the reserve")
+	-- The path's materials on the Buy list: none offered, the line instead.
+	L.SendToBuy(AzerothCapitalAppData.chars[guid].leveling.enchanting, "enchanting", L.Rows(AzerothCapitalAppData.chars[guid].leveling.enchanting, 90, 150))
+	check(#L.BuyLines(Q.BoughtSince) > 0, "the path's lines were sent")
+	local list, _, _, status, built = Q.BuyList(true)
+	local essence = false
+	for _, e in ipairs(list) do if e.i == ESSENCE or e.i == DUST then essence = true end end
+	check(not essence and has(status, "Capitale insufficiente: vendi prima 7 Greater Magic Wand"), "no path purchase below the reserve, and the status says why: " .. tostring(status))
+	check(has(built.pathNote, "vendi prima"), "the chips' strip gets the same line")
+	check(#ns.NativeAuction.Lines() == 0, "no chip to click")
+	-- The Next step: no materials to buy, the line instead.
+	local n, text = L.ShoppingLeft()
+	check(n == 0 and has(text, "Capitale insufficiente"), "the Next step counts no path purchase")
+	local capital
+	for _, t in ipairs(S.Tasks()) do if t.key == "capital" then capital = t end end
+	check(capital and has(capital.title, "vendi prima 7 Greater Magic Wand") and S.ButtonFor(capital).kind == "none", "the Next step card says it, with no button that buys")
+	-- Nothing held to sell: the amounts instead.
+	counts[WAND] = nil
+	cap = L.Capital(K.Info(WAND_SPELL).step.row, K.Info(WAND_SPELL).step.path)
+	check(cap.short and cap.text == "Capitale insufficiente: una creazione chiede 3s 21c, puoi spendere 1s 28c (riserva 43c)", "nothing to sell: what one craft asks and what can be spent: " .. tostring(cap.text))
+	-- Without the app (the addon alone): the same, from the character's
+	-- gold and the addon's own rule.
+	local saved = AzerothCapitalAppData
+	AzerothCapitalAppData = nil
+	-- (Prices from a scan of this house.)
+	AzerothCapitalDB.scan = { at = mock.now - 60, market = ns.Scan.Market(), listings = 2, items = { [ESSENCE] = { 280, 50, 5, 280, { 280, 50 } }, [WAND] = { 190, 10, 2, 190, { 190, 10 } } } }
+	local own = path()
+	local alone = L.Capital(L.Rows(own, 90, 150)[1], own)
+	check(alone and alone.short and alone.need == 321 and alone.reserve == 43 and alone.money == 171 and has(alone.text, "Capitale insufficiente"), "addon alone: the character's gold, a quarter of the session's start kept back")
+	AzerothCapitalAppData, AzerothCapitalDB.scan = saved, nil
+	-- Gold enough: the path's purchases come, the rank's cost first said.
+	mock.player.money, S.startMoney = 312045, 312045
+	K.Forget()
+	list, _, _, status = Q.BuyList(true)
+	essence = false
+	for _, e in ipairs(list) do if e.i == ESSENCE then essence = true end end
+	check(essence and has(status, "Per salire da 90 a 150: circa 1g 61s, ne hai 31g 20s"), "with the gold: the purchases, and the rank's cost before the first: " .. tostring(status))
+	L.ClearBuy()
+end
+
+-- ----------------------------------------------------------------- tools
+do
+	-- What the profession window tells: the bracers ask for the rod.
+	C_TradeSkillUI.GetRecipeRequirements = function(id)
+		if id == BRACER or id == BRACER2 then return { { name = "Verga Runica d'Argento", met = false, type = 2 }, { name = "Anvil", met = true, type = 1 } } end
+		return {}
+	end
+	local tools = C.ReadTools(BRACER)
+	check(#tools == 1 and tools[1] == ROD, "a tool the window names is read: " .. tostring(tools[1]))
+	AzerothCapitalDB.effects[BRACER].tools = tools
+	AzerothCapitalDB.effects[BRACER2].tools = C.ReadTools(BRACER2)
+	check(C.IsTool(ROD) and C.IsTool(6218) and C.IsTool(9149) and not C.IsTool(WAND), "the profession tools are known")
+
+	-- The rod's recipe: no profit, made once; its cost is the reagents.
+	K.Forget()
+	local label = K.Label(ROD_SPELL)
+	check(has(label, "Strumento · si crea una volta") and not has(label, "+") and not has(label, "-"), "the rod's row: a tool, no profit: " .. tostring(label))
+	local pane = K.DetailText(ROD_SPELL)
+	check(has(pane, "Strumento: resta nelle borse, serve per 2 ricette (Enchant Bracer - Lesser Stamina, Enchant Bracer - Lesser Strength). Costo 28s 90c"), "the rod's pane: what it serves and what it costs: " .. tostring(pane))
+	-- A recipe that asks for the rod says so.
+	check(has(K.Label(BRACER), "serve Verga Runica d'Argento"), "a recipe that needs the rod says so on its row: " .. tostring(K.Label(BRACER)))
+
+	-- The path needs the rod after the wand: one step, once, apart from
+	-- the cost a point.
+	local p = AzerothCapitalAppData.chars[guid].leveling.enchanting
+	local rows = L.Rows(p, 90, 150)
+	local kinds = {}
+	for _, r in ipairs(rows) do kinds[#kinds + 1] = r.kind end
+	check(table.concat(kinds, ",") == "c,t,c,c,r", "the rod comes once, before the first step that needs it: " .. table.concat(kinds, ","))
+	local rod = rows[2]
+	check(rod.tool == ROD and rod.spell == ROD_SPELL and rod.cost == 2890 and rod.how == "make", "made with its recipe: 28s 90c")
+	check(L.RowCost(rows[3]).point == 300 and L.RowCost(rows[4]).point == 300, "the cost a point of the steps that need it leaves the rod out")
+	local total = L.ToNext(rows, 90)
+	check(total.total == 1160 + 7500 + 7500 + 2890 and #total.tools == 1, "the rank's cost counts the rod once")
+	check(has(L.ToNextText(rows, 90), "(con Verga Runica d'Argento 28s 90c una tantum)"), "and says it: " .. L.ToNextText(rows, 90))
+	local left, right = L.RowText(rod, 100)
+	check(has(left, "Una tantum: Verga Runica d'Argento") and has(right, "da creare") and has(right, ns.Money(2890)), "the panel's row: " .. left .. " " .. right)
+	-- The rod's reagents go on the path's shopping list, once.
+	local auction = L.Shopping(p, L.Rows(p, 100, 150), 0)
+	local silver
+	for _, e in ipairs(auction) do if e.i == SILVER_ROD then silver = e end end
+	check(silver and silver.n == 1, "the rod's reagents on the path's list")
+
+	-- At 100, the rod is the next step: the reserve case. 30s, the session
+	-- started with them: 7s 50c kept back, 22s 50c to spend; the rod's set
+	-- costs 28s 90c. Said, with what would be left, not hidden.
+	skill = 100
+	char.professions[1].rank = 100
+	mock.player.money, S.startMoney = 3000, 3000
+	K.Forget()
+	local step = K.Info(ROD_SPELL).step
+	check(step and step.tool == ROD and K.Want(ROD_SPELL) == 1, "the rod's recipe is the path's next step: one craft")
+	pane = K.DetailText(ROD_SPELL)
+	check(has(pane, "Per salire: prima Verga Runica d'Argento, una volta sola."), "the pane says the step: " .. tostring(pane))
+	check(has(pane, "Verga Runica d'Argento costa 28s 90c, sotto la riserva: con 30s ti restano 1s 10c"), "under the reserve: what is left, the player decides: " .. tostring(pane))
+	counts[WAND] = 7
+	K.Forget()
+	pane = K.DetailText(ROD_SPELL)
+	check(has(pane, "Oppure vendi prima 7 Greater Magic Wand"), "and what could be sold first: " .. tostring(pane))
+	counts[WAND] = nil
+
+	-- The rod held (bags or bank): no step, the recipe says so.
+	counts[ROD] = 1
+	K.Forget()
+	kinds = {}
+	for _, r in ipairs(L.Rows(p, 90, 150)) do kinds[#kinds + 1] = r.kind end
+	check(table.concat(kinds, ",") == "c,c,c,r", "a tool held is no step: " .. table.concat(kinds, ","))
+	check(has(K.DetailText(ROD_SPELL), "Ce l'hai già: resta nelle borse, serve per 2 ricette"), "the rod's pane says it is held: " .. tostring(K.DetailText(ROD_SPELL)))
+	check(not has(K.Label(BRACER), "serve"), "a recipe whose tool is held says nothing of it")
+	counts[ROD] = nil
+	skill, char.professions[1].rank = 90, 90
+	mock.player.money, S.startMoney = 312045, 312045
+	C_TradeSkillUI.GetRecipeRequirements = nil
+end
+
+-- ----------------------------------------------- a new version of the app
+do
+	check(S.UpdateLine() == nil, "no update known: no line")
+	mock.printed = {}
+	mock.fire("PLAYER_LOGIN")
+	local said = table.concat(mock.printed, "\n")
+	check(not has(said, "È uscita"), "nothing at login when there is no update")
+	local tt = mock.newTooltip()
+	ns.MinimapButton.Tooltip(tt)
+	check(not has(table.concat(tt.lines, "\n"), "È uscita"), "nor in the minimap button's tooltip")
+
+	AzerothCapitalAppData.update = { v = "0.9.2", cur = "0.9.1" }
+	check(S.UpdateLine() == "È uscita Azeroth Capital 0.9.2 (hai la 0.9.1): aggiornala dall'app.", "the line: " .. tostring(S.UpdateLine()))
+	mock.printed = {}
+	mock.fire("PLAYER_LOGIN")
+	said = table.concat(mock.printed, "\n")
+	check(has(said, "È uscita Azeroth Capital 0.9.2 (hai la 0.9.1): aggiornala dall'app."), "one more chat line at login: " .. said)
+	tt = mock.newTooltip()
+	ns.MinimapButton.Tooltip(tt)
+	check(has(table.concat(tt.lines, "\n"), "È uscita Azeroth Capital 0.9.2 (hai la 0.9.1): aggiornala dall'app."), "the same line in the minimap button's tooltip")
+	ns.SetLanguage("en")
+	check(S.UpdateLine() == "Azeroth Capital 0.9.2 is out (you have 0.9.1): update it from the app.", "in English: " .. tostring(S.UpdateLine()))
+	ns.SetLanguage("it")
+	AzerothCapitalAppData.update = { v = "<b>", cur = "0.9.1" }
+	check(S.UpdateLine() == nil, "only version numbers are said")
+	AzerothCapitalAppData.update = nil
+end
+
+io.write(string.format("economy tests: %d passed, %d failed\n", passed, failures))
+if failures > 0 then os.exit(1) end

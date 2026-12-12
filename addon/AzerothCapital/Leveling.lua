@@ -216,18 +216,40 @@ function L.LearnText(step, learn, slug, short)
 	return text
 end
 
+-- A tool the next steps ask for and the character lacks: made (or bought)
+-- once, a step of its own before the first craft that needs it. Its cost
+-- is an investment, not a cost per skill point.
+local function toolRow(item)
+	local C = ns.CraftQueue
+	local cost, how, maker = C.ToolCost(item)
+	local known = maker and knows(maker) or false
+	local name = C.ToolName(item)
+	return { kind = "t", tool = item, spell = maker, how = how, cost = cost, known = known, name = name, crafts = 1,
+		step = { n = name, id = maker or 0, p = item } }
+end
+
 -- The steps still ahead of `skill`: a craft step from where you stand
 -- (with the crafts it is expected to take from there and its share of the
--- whole step), a rank whose cap is above the one you have.
+-- whole step), a rank whose cap is above the one you have, and a tool to
+-- make once before the first step that needs it, when you lack it.
 function L.Rows(path, skill, max)
 	local rows = {}
 	skill, max = num(skill), num(max)
+	local C = ns.CraftQueue
+	local tooled = {}
 	for _, s in ipairs(path.steps) do
 		if s.k == "r" then
 			if num(s.b) > max then
 				rows[#rows + 1] = { kind = "r", step = s, due = skill >= num(s.a) }
 			end
 		elseif num(s.b) > skill then
+			local tool = C and C.MissingTool and C.MissingTool(num(s.id))
+			if tool and not tooled[tool] then
+				tooled[tool] = true
+				local t = toolRow(tool)
+				t.at, t.forStep = math.max(num(s.a), skill), s
+				rows[#rows + 1] = t
+			end
 			local from = math.max(num(s.a), skill)
 			local whole = L.Crafts(s.y, s.g, num(s.a), num(s.b))
 			local left = L.Crafts(s.y, s.g, from, num(s.b))
@@ -243,6 +265,219 @@ function L.Rows(path, skill, max)
 		end
 	end
 	return rows
+end
+
+-- What a stretch costs from where you stand: by the one valuation when
+-- its recipe's prices are known now (the reagents, those held at what they
+-- would net, less what the products fetch, the better of the auction house
+-- and a merchant), else by the path's own figures. { crafts, points, total
+-- (≤ 0: it levels at a profit), point (a skill point), live }. A tool's
+-- step: { total = its cost once, tool = true }.
+function L.RowCost(row, memo)
+	if row.kind == "t" then
+		return row.cost and { total = row.cost, tool = true, crafts = 1, points = 0 } or nil
+	end
+	if row.kind ~= "c" then return nil end
+	local points = num(row.to) - num(row.from)
+	if points <= 0 then return nil end
+	local crafts = row.crafts
+	local C = ns.CraftQueue
+	local v = crafts and crafts > 0 and C and C.Value and C.Value(num(row.step.id), memo, crafts)
+	local total, live
+	if v and v.profit then
+		total, live = -v.profit, true
+	else
+		total = (num(row.step.c) - num(row.step.v)) * num(row.share)
+	end
+	return { crafts = crafts, points = points, total = total, point = total / points, live = live, value = v }
+end
+
+-- What the path costs from where you stand to the next rank's cap (or its
+-- end): the stretches' net cost and the tools made once. { from, to,
+-- total, tools = { { name, cost } } }; nil when nothing is left.
+function L.ToNext(rows, skill, memo)
+	local to, total, tools, any = num(skill), 0, {}, false
+	for _, r in ipairs(rows) do
+		if r.kind == "r" then break end
+		local c = L.RowCost(r, memo)
+		if r.kind == "t" then
+			if c then
+				total = total + c.total
+				tools[#tools + 1] = { name = r.name, cost = c.total }
+			end
+		elseif r.kind == "c" then
+			any = true
+			total = total + (c and c.total or num(r.net)) + ((r.known or not r.learn) and 0 or num(r.step.r))
+			to = math.max(to, num(r.to))
+		end
+	end
+	if not any and #tools == 0 then return nil end
+	return { from = num(skill), to = to, total = total, tools = tools }
+end
+
+-- «da 90 a 150: circa 1g 61s, ne hai 1s 71c»: the cost of the rest of the
+-- rank before the first purchase, against the gold of the character.
+function L.ToNextText(rows, skill, memo)
+	local t = L.ToNext(rows, skill, memo)
+	if not t then return nil end
+	local money = (GetMoney and GetMoney()) or 0
+	local cost = t.total > 0 and string.format(ns.T("circa %s", "about %s"), ns.Coins(t.total)) or ns.T("si ripaga", "it pays for itself")
+	local text = string.format(ns.T("da %d a %d: %s, ne hai %s", "%d to %d: %s, you have %s"), t.from, t.to, cost, ns.Coins(money))
+	if #t.tools > 0 then
+		local parts = {}
+		for _, x in ipairs(t.tools) do parts[#parts + 1] = string.format("%s %s", x.name, ns.Coins(x.cost)) end
+		text = text .. string.format(ns.T(" (con %s una tantum)", " (with %s once)"), table.concat(parts, ", "))
+	end
+	return text
+end
+
+-- What the next step of the path asks of the gold: one craft of its recipe
+-- (what the bags, bank and mail lack, priced at the cheaper of the
+-- auction's and a merchant's price), or the tool to have once, against
+-- what can be spent now: the gold less the plan's reserve, after the
+-- plan's complete sets (Sets.lua); without the app's plan, the addon's own
+-- rule: a quarter of the gold the session started with is kept back.
+-- { need, spendable, reserve, money, short (the gold less the reserve does
+-- not pay it), below (it pays it only by going under the reserve), sell =
+-- what to sell first, text }; nil when nothing is to buy.
+function L.Capital(row, path, memo, sets)
+	if not row then return nil end
+	local C = ns.CraftQueue
+	memo = memo or {}
+	local need
+	if row.kind == "t" then
+		local maker = row.spell
+		local v = maker and C.Value(maker, memo)
+		if v and v.cost then
+			need = 0
+			for _, x in ipairs(v.reagents) do need = need + math.max(0, x.n - (x.held or 0)) * (x.unit or 0) end
+		else
+			need = row.cost
+		end
+	elseif row.kind == "c" then
+		local v = C.Value(num(row.step.id), memo, 1)
+		if not v then return nil end
+		need = 0
+		for _, x in ipairs(v.reagents) do
+			local missing = math.max(0, x.n - (x.held or 0))
+			if missing > 0 then
+				if not x.unit then return nil end
+				need = need + missing * x.unit
+			end
+		end
+	end
+	if not need or need <= 0 then return nil end
+	sets = sets or (ns.Sets and ns.Sets.Compute()) or nil
+	local spendable, reserve, money
+	if sets then
+		spendable, reserve, money = sets.left, sets.reserve, sets.money
+	else
+		money = (GetMoney and GetMoney()) or 0
+		spendable, reserve = money, 0
+	end
+	local out = { need = need, spendable = spendable, reserve = reserve, money = money, row = row }
+	if need <= spendable then return out end
+	out.short = true
+	out.below = need <= money
+	out.sell = L.SellFirst(path, memo)
+	local sell = out.sell and L.SellText(out.sell)
+	if row.kind == "t" and out.below then
+		-- A tool: the player decides; what is left is said.
+		out.text = string.format(ns.T("%s costa %s, sotto la riserva: con %s ti restano %s", "%s costs %s, below the reserve: with %s you keep %s"), row.name, ns.Coins(need), ns.Coins(money), ns.Coins(money - need))
+			.. (sell and (". " .. string.format(ns.T("Oppure vendi prima %s", "Or sell first %s"), sell)) or "")
+	elseif sell then
+		out.text = string.format(ns.T("Capitale insufficiente: vendi prima %s", "Not enough capital: sell first %s"), sell)
+	else
+		out.text = string.format(ns.T("Capitale insufficiente: una creazione chiede %s, puoi spendere %s (riserva %s)", "Not enough capital: one craft asks %s, you can spend %s (reserve %s)"),
+			ns.Coins(need), ns.Coins(math.max(0, spendable)), ns.Coins(reserve))
+	end
+	return out
+end
+
+-- What the character holds that the path made (its products), or that
+-- its profession makes, worth selling: the one that fetches the most, with
+-- what it fetches at auction and from a merchant. { i, name, n, auction,
+-- merchant, best }.
+function L.SellFirst(path, memo)
+	local C, G = ns.CraftQueue, ns.Guard
+	if not (C and G) then return nil end
+	local items, seen = {}, {}
+	local function add(id)
+		id = num(id)
+		if id > 0 and not seen[id] and not C.IsTool(id) then
+			seen[id] = true
+			items[#items + 1] = id
+		end
+	end
+	for _, s in ipairs(type(path) == "table" and type(path.steps) == "table" and path.steps or {}) do
+		if s.k == "c" then add(s.p) end
+	end
+	local c = ns.Char and ns.Char()
+	for spell in pairs(type(c) == "table" and type(c.recipes) == "table" and c.recipes or {}) do
+		local sch = ns.db and ns.db.schematics and ns.db.schematics[spell]
+		if type(sch) == "table" then add(sch.out) end
+	end
+	local best
+	local cut = G.Cut()
+	for _, id in ipairs(items) do
+		local n = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id, false)) or 0
+		if n > 0 then
+			local ask, _, sold = G.Ask(id, memo)
+			local merchant = G.VendorPrice(id)
+			local lost = ask and G.ExpectedDepositLoss(merchant, n, G.SellThrough(sold, 0), cut > 0.05) or 0
+			local w = C.Worth({ ask = ask, sold = sold, cut = math.floor(cut * 10000 + 0.5), lost = lost, vendor = merchant, yield = n })
+			if w.revenue and w.revenue > 0 and (not best or w.revenue > best.best) then
+				best = { i = id, name = C.ToolName(id), n = n, auction = w.auction, merchant = w.merchant, best = w.revenue }
+			end
+		end
+	end
+	return best
+end
+
+-- «7 Greater Magic Wand (circa 14s 35c dal mercante, 12s 22c all'asta)»: where
+-- it pays more first.
+function L.SellText(x)
+	local parts = {}
+	local auction = x.auction and x.auction > 0 and string.format(ns.T("%s all'asta", "%s at auction"), ns.Coins(x.auction)) or nil
+	local merchant = x.merchant and string.format(ns.T("%s dal mercante", "%s from a merchant"), ns.Coins(x.merchant)) or nil
+	if auction and merchant and (x.merchant or 0) >= (x.auction or 0) then
+		parts = { merchant, auction }
+	else
+		parts = { auction, merchant }
+	end
+	local shown = {}
+	for _, p in ipairs(parts) do if p then shown[#shown + 1] = p end end
+	return string.format("%d %s (%s%s)", x.n, x.name, ns.T("circa ", "about "), table.concat(shown, ", "))
+end
+
+-- The first step of a path still ahead (a tool to make, or a craft).
+function L.NextRow(rows)
+	for _, r in ipairs(rows) do
+		if r.kind == "t" or r.kind == "c" then return r end
+		if r.kind == "r" and r.due then return nil end
+	end
+	return nil
+end
+
+-- The path of one of the character's professions by its key, where it
+-- stands now (the open window's skill when it is that profession).
+function L.Current(slug)
+	local c = ns.Char and ns.Char()
+	if type(c) ~= "table" then return nil end
+	for _, p in ipairs(type(c.professions) == "table" and c.professions or {}) do
+		if ns.ProfessionSlug(p.name) == slug then
+			local skill, max = num(p.rank), num(p.max)
+			local T = C_TradeSkillUI
+			local open = ns.CraftQueue and ns.CraftQueue.open and T and T.GetBaseProfessionInfo and T.GetBaseProfessionInfo()
+			if type(open) == "table" and ns.ProfessionSlug(open.professionName) == slug and tonumber(open.skillLevel) then
+				skill, max = num(open.skillLevel), num(open.maxSkillLevel)
+			end
+			local path = L.Path(p.name)
+			if not path then return nil end
+			return path, L.Rows(path, skill, max), skill, max, p.name
+		end
+	end
+	return nil
 end
 
 -- Crafts and net cost of what is left of the path.
@@ -284,6 +519,23 @@ function L.Shopping(path, rows, sure)
 					need[m[1]] = e
 				end
 			end
+		elseif r.kind == "t" then
+			-- A tool made once: what one craft of its recipe lacks (the
+			-- recipe's set, whole); a tool no recipe makes, bought.
+			local C, G = ns.CraftQueue, ns.Guard
+			local v = r.spell and C and C.Value(r.spell)
+			local list = v and v.reagents or { { i = r.tool, n = 1, held = 0 } }
+			for _, x in ipairs(list) do
+				local n = math.max(0, num(x.n) - num(x.held))
+				if n > 0 then
+					local merchant = ns.VendorBuyPrice and ns.VendorBuyPrice(x.i)
+					local value
+					if G then value = select(2, G.Ask(x.i)) end
+					local e = need[x.i] or { i = x.i, n = 0, name = C.ToolName(x.i), vendor = merchant ~= nil and (not value or merchant <= value) }
+					e.n, e.value = e.n + n, value
+					need[x.i] = e
+				end
+			end
 		end
 	end
 	local unit = {}
@@ -292,10 +544,11 @@ function L.Shopping(path, rows, sure)
 	end
 	local auction, vendor = {}, {}
 	for id, e in pairs(need) do
+		local price = (unit[id] and unit[id] > 0) and unit[id] or num(e.value)
 		if e.vendor then
 			vendor[#vendor + 1] = e
-		elseif unit[id] and unit[id] > 0 then
-			e.max = math.ceil(unit[id] * 1.10 - 1e-6) + 1
+		elseif price > 0 then
+			e.max = math.ceil(price * 1.10 - 1e-6) + 1
 			auction[#auction + 1] = e
 		end
 	end
@@ -430,18 +683,36 @@ function L.NextShopping()
 	return nil
 end
 
+-- The gold against a profession's path (by its key): its next step's
+-- capital (L.Capital) and the rest of the rank's cost in words. `sets`:
+-- Sets.Compute()'s, when already worked out.
+function L.PathCapital(slug, sets)
+	if not slug then return nil end
+	local path, rows, skill = L.Current(slug)
+	if not path then return nil end
+	return L.Capital(L.NextRow(rows), path, nil, sets), L.ToNextText(rows, skill)
+end
+
 -- Lines of a path left to buy: those sent to the Buy list, else (when the
 -- path is what is left and the player did not take it back) those it
--- would send. Reads only.
+-- would send; none when the gold less the reserve does not pay the next
+-- step (second value: what to say instead). Reads only.
 function L.ShoppingLeft()
+	local n, slug = 0, nil
 	if L.Sent() then
 		local lines = L.BuyLines(ns.Queue and ns.Queue.BoughtSince, nil)
-		if #lines > 0 then return #lines end
+		if #lines > 0 then n, slug = #lines, L.Sent() end
 	end
-	local c = ns.Char and ns.Char()
-	if type(c) ~= "table" or c.levelAuto == false or not L.PlanDone() then return 0 end
-	local s = L.NextShopping()
-	return s and s.n or 0
+	if n == 0 then
+		local c = ns.Char and ns.Char()
+		if type(c) ~= "table" or c.levelAuto == false or not L.PlanDone() then return 0 end
+		local s = L.NextShopping()
+		if not s then return 0 end
+		n, slug = s.n, s.slug
+	end
+	local cap = L.PathCapital(slug)
+	if cap and cap.short then return 0, cap.text end
+	return n
 end
 
 -- At the auction house, when the path is what is left to do: its shopping
@@ -464,6 +735,12 @@ local COLOUR = { [0] = "|cffff8040", [1] = "|cffffff00", [2] = "|cff40bf40", [3]
 -- A row's two texts.
 function L.RowText(row, skill)
 	local s = row.step
+	if row.kind == "t" then
+		-- A tool to have once: an investment, apart from the cost per point.
+		local cost = row.cost and ns.Money(math.floor(row.cost + 0.5)) or "?"
+		return string.format("|cffd9b866%s %s|r", ns.T("Una tantum:", "Once:"), row.name),
+			string.format("%s · %s", row.how == "buy" and ns.T("da comprare", "to buy") or ns.T("da creare", "to make"), cost)
+	end
 	if row.kind == "r" then
 		-- Where this character learns it: its faction's place, or anyone's.
 		local place = ns.Places and ns.Places.ForRank(s.places)
@@ -471,7 +748,9 @@ function L.RowText(row, skill)
 		return string.format("|cffd9b866%s %s|r", row.due and ns.T("Ora:", "Now:") or "▲", tostring(s.n)), where
 	end
 	local left = string.format("%s%d–%d %s|r", COLOUR[L.Colour(s.y, s.g, math.max(num(skill), row.from))] or "", row.from, row.to, L.Name(s))
-	local cost = row.net <= 0 and ("|cff66db80" .. ns.T("si ripaga", "pays for itself") .. "|r") or ns.Money(math.floor(row.net + 0.5))
+	-- The net cost of a skill point, never a bare negative number.
+	local c = L.RowCost(row)
+	local cost = (not c or c.point <= 0) and ("|cff66db80" .. ns.T("si ripaga", "pays for itself") .. "|r") or string.format(ns.T("%s a punto", "%s a point"), ns.Money(math.floor(c.point + 0.5)))
 	local right = string.format("×%s · %s", row.crafts and tostring(row.crafts) or "?", cost)
 	-- A recipe you do not know says so before anything else.
 	if row.learn then right = "|cffd9b866" .. ns.T("impara", "learn") .. "|r · " .. right end
@@ -482,6 +761,9 @@ end
 -- (`path`: the profession's key, to look its trainers' lines up).
 function L.Explain(row, skill, path)
 	local s, lines = row.step, {}
+	if row.kind == "t" then
+		return L.ToolLines(row)
+	end
 	if row.kind == "c" and row.learn then lines[#lines + 1] = L.LearnText(s, row.learn, path) end
 	if row.kind == "c" and row.current and row.from > num(s.a) then
 		lines[#lines + 1] = string.format(ns.T("Da dove sei (%d): circa %d creazioni fino a %d.", "From where you are (%d): about %d crafts to %d."), row.from, row.crafts or 0, row.to)
@@ -527,7 +809,30 @@ function L.Status(path, rows, skill, max, slug)
 		or ns.T("Fino a %d: %d %s, circa %d creazioni, %s.", "To %d: %d %s, about %d crafts, %s."), num(path.to), steps,
 		steps == 1 and ns.T("passo", "step") or ns.T("passi", "steps"), crafts, cost)
 	if path.stop and path.stop ~= "" then text = text .. " " .. ns.Plain(tostring(path.stop)) end
+	-- A step the gold cannot pay says so.
+	local cap = L.Capital(L.NextRow(rows), path)
+	if cap and cap.text then text = text .. " " .. cap.text .. "." end
 	return text
+end
+
+-- A tool's step, in a few lines: what it is, what it serves, what it costs
+-- once.
+function L.ToolLines(row)
+	local C = ns.CraftQueue
+	local lines = { string.format(ns.T("Investimento una tantum: %s, %s.", "A one-time investment: %s, %s."), row.name, row.cost and ns.Coins(row.cost) or ns.T("prezzo sconosciuto", "price unknown")) }
+	local uses = C.ToolUses(row.tool)
+	if #uses == 1 then
+		lines[#lines + 1] = string.format(ns.T("Resta nelle borse e serve per %s.", "It stays in your bags and serves %s."), uses[1])
+	elseif #uses > 1 then
+		lines[#lines + 1] = string.format(ns.T("Resta nelle borse e serve per %d ricette (%s).", "It stays in your bags and serves %d recipes (%s)."), #uses, table.concat(uses, ", ", 1, math.min(3, #uses)) .. (#uses > 3 and "…" or ""))
+	end
+	if row.how == "buy" then
+		lines[#lines + 1] = ns.T("Nessuna ricetta che conosci lo crea: si compra.", "No recipe you know makes it: it is bought.")
+	elseif row.spell and not row.known then
+		lines[#lines + 1] = ns.T("La ricetta che lo crea va imparata prima.", "The recipe that makes it is to learn first.")
+	end
+	lines[#lines + 1] = ns.T("Contato nel costo fino al rango, non nel costo a punto.", "Counted in the cost to the rank, not in the cost a point.")
+	return lines
 end
 
 -- -------------------------------------------------- your crafts, counted

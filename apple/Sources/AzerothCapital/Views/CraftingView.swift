@@ -92,7 +92,13 @@ struct CraftingView: View {
                         }
                         .width(min: 150, ideal: 220)
                         TableColumn(L("Costo", "Cost")) { c in Text(coins: c.complete ? c.cost : nil).numeric() }
-                        TableColumn(L("Ricavo netto", "Net revenue")) { c in Text(coins: c.revenueNet).numeric() }
+                        // Where the output fetches the most (the profit counts that).
+                        TableColumn(L("Ricavo netto", "Net revenue")) { c in
+                            HStack(spacing: 4) {
+                                Text(coins: c.outlet == "merchant" ? (c.merchantNet ?? c.revenueNet) : (c.outlet == "none" ? 0 : c.revenueNet)).numeric()
+                                if c.outlet == "merchant" { Text(L("(mercante)", "(merchant)")).font(.caption).foregroundStyle(.secondary) }
+                            }
+                        }
                         TableColumn(L("Profitto", "Profit")) { c in MoneyText(copper: c.profit, signed: true) }
                         TableColumn(L("Margine", "Margin")) { c in Text(Fmt.ratio(c.margin)).numeric() }.width(70)
                         TableColumn(L("Al giorno", "Per day")) { c in Text(coins: c.dailyPotential).numeric() }
@@ -149,11 +155,17 @@ struct CraftDetail: View {
                 Panel(title: L("Economia del craft", "Craft economics")) {
                     row(L("Prezzo di vendita unitario", "Unit sale price"), Fmt.coins(craft.saleUnit))
                     row(L("Deposito perso atteso", "Expected deposit loss"), Fmt.coins(craft.expectedDepositLoss))
-                    row(L("Ricavo netto (dopo il taglio)", "Net revenue (after cut)"), Fmt.coins(craft.revenueNet))
+                    row(L("Ricavo netto all'asta (dopo il taglio)", "Net revenue at auction (after cut)"), Fmt.coins(craft.revenueNet))
+                    if let m = craft.merchantNet { row(L("Dal mercante", "From a merchant"), Fmt.coins(m)) }
                     row(L("Probabilità di vendita", "Sell-through"), Fmt.ratio(craft.sellThrough))
                     row(L("Venduti al giorno", "Sold per day"), Fmt.number(craft.soldPerDay))
                     Divider()
-                    HStack { Text(L("Profitto per craft", "Profit per craft")).bold(); Spacer(); MoneyText(copper: craft.profit, signed: true).bold() }
+                    HStack {
+                        Text(L("Profitto per craft", "Profit per craft")).bold()
+                        if craft.outlet == "merchant" { Text(L("· venduto al mercante", "· sold to a merchant")).font(.caption).foregroundStyle(.secondary) }
+                        Spacer()
+                        MoneyText(copper: craft.profit, signed: true).bold()
+                    }
                 }
                 WarningChips(codes: craft.warnings)
             }

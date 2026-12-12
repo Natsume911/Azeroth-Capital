@@ -105,6 +105,16 @@ end
 
 -- For /ac selftest: one result per integration ({ n, ok, x }); waiting
 -- is fine (the game loads those windows when they first open).
+-- Each row a game list shows now. A list the game has not laid out yet
+-- has no view (the Auctions tab's list gets one when the tab is first
+-- shown): asking it for its rows then is an error inside the game's code.
+function N.EachRow(box, fn)
+	if type(box) ~= "table" or type(box.ForEachFrame) ~= "function" then return false end
+	if type(box.GetView) == "function" and box:GetView() == nil then return false end
+	box:ForEachFrame(fn)
+	return true
+end
+
 function N.Results()
 	local out = {}
 	for _, e in ipairs(N.list) do

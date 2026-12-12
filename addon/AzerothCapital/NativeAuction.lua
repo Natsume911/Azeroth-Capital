@@ -214,6 +214,9 @@ function A.RefreshChips()
 	end
 	local Q = ns.Queue
 	local why = sets and ns.Sets and Q and Q.HouseMatches and Q.HouseMatches() and ns.Sets.WhyLine(sets) or nil
+	-- The path's line: the rest of the rank's cost before the first
+	-- purchase, or what to sell first when the gold does not pay a step.
+	if not why and sets and sets.pathNote then why = sets.pathNote end
 	A.why = why
 	if bar.why then
 		bar.why:ClearAllPoints()
@@ -537,11 +540,10 @@ end
 
 function A.PaintAuctions()
 	local _, _, box = auctionsList()
-	if type(box) ~= "table" or type(box.ForEachFrame) ~= "function" then return 0 end
 	local n = 0
-	box:ForEachFrame(function(frame, elementData)
+	if not N.EachRow(box, function(frame, elementData)
 		if A.PaintRow(frame, elementData) then n = n + 1 end
-	end)
+	end) then return 0 end
 	A.undercutShown = n
 	return n
 end
@@ -623,7 +625,7 @@ function A.Next()
 		return "auctions"
 	end
 	-- A planned craft held back (no complete set) says why.
-	local why = sets and ns.Sets and ns.Sets.WhyLine(sets)
+	local why = sets and ((ns.Sets and ns.Sets.WhyLine(sets)) or sets.pathNote)
 	ns.Print(why or T("niente da comprare, vendere o annullare qui.", "nothing to buy, sell or cancel here."))
 	return "idle"
 end

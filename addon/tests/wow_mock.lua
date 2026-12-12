@@ -550,8 +550,11 @@ ScrollBoxListMixin = { Event = { OnInitializedFrame = "OnInitializedFrame" } }
 -- the way a list view does (frames reused, OnInitializedFrame after each).
 function M.scrollBox()
 	local box = callbackRegistry(M.widget())
-	box.rows = {}
+	box.rows, box.view = {}, {}
+	-- No view until the game lays the list out (box.view = nil).
+	function box:GetView() return rawget(self, "view") end
 	function box:ForEachFrame(fn)
+		if not rawget(self, "view") then error("ScrollBox.lua:595: attempt to index a nil value") end
 		for _, r in ipairs(self.rows) do fn(r.frame, r.data) end
 	end
 	function box:SetRows(list, init)

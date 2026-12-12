@@ -77,5 +77,18 @@ for i, c in ipairs(Parity.headline) do
 end
 check(#Parity.headline >= 4, "headline cases")
 
+-- One craft valued: the one valuation every place shows.
+for i, c in ipairs(Parity.craft) do
+	local w = ns.CraftQueue.Worth(c)
+	for _, k in ipairs({ "auction", "merchant", "revenue", "outlet", "cost", "profit" }) do
+		check(w[k] == c[k], string.format("craft %d: %s %s, not %s", i, k, tostring(w[k]), tostring(c[k])))
+	end
+	local basis, held = {}, {}
+	for k, r in ipairs(w.reagents) do basis[k], held[k] = r.basis, r.held end
+	check(same(basis, c.basis), string.format("craft %d: bases %s, not %s", i, show(basis), show(c.basis)))
+	if c.held then check(same(held, c.held), string.format("craft %d: held %s, not %s", i, show(held), show(c.held))) end
+end
+check(#Parity.craft >= 8, "craft cases")
+
 io.write(string.format("parity tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

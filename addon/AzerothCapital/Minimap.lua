@@ -66,6 +66,9 @@ function B.Tooltip(tt)
 		if not any then tt:AddLine(ns.T("Niente da fare per oggi.", "Nothing to do today."), 0.6, 0.6, 0.6) end
 		if t.gold then tt:AddLine(string.format(ns.T("Oggi circa %s", "Today about %s"), S.GoldText(t.gold)), 0.25, 0.75, 0.5) end
 	end
+	-- A new version of the desktop app, as the app found it.
+	local update = S and S.UpdateLine and S.UpdateLine()
+	if update then tt:AddLine(update, 1, 0.56, 0.19, true) end
 	tt:AddLine(" ")
 	tt:AddLine(ns.T("Clic: Prossimo passo · Clic destro: terminale", "Click: Next step · Right click: terminal"), 0.6, 0.6, 0.6)
 	tt:AddLine(ns.T("Trascina: sposta il pulsante", "Drag: move the button"), 0.6, 0.6, 0.6)

@@ -253,6 +253,19 @@ local function keepEffect(id, effect)
 	return true
 end
 
+-- The tools each recipe asks for (a rod, a spanner), read once a session
+-- per recipe where the client tells them, kept on its record.
+local toolsRead = {}
+local function noteTools(id)
+	if toolsRead[id] or not (ns.CraftQueue and ns.CraftQueue.ReadTools) then return end
+	toolsRead[id] = true
+	local tools = ns.CraftQueue.ReadTools(id)
+	if not tools then return end
+	local rec = ns.CraftQueue.Record(id)
+	if type(rec) ~= "table" then return end
+	rec.tools = #tools > 0 and tools or nil
+end
+
 function ns.CaptureRecipes()
 	local T = C_TradeSkillUI
 	if not (T and T.GetAllRecipeIDs and T.GetRecipeInfo) then return end
@@ -316,6 +329,7 @@ function ns.CaptureRecipes()
 					end
 				end
 			end
+			noteTools(id)
 		end
 	end
 	if learned > 0 then ns.Seen(c, "recipes") end

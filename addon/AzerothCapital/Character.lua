@@ -356,9 +356,11 @@ end
 
 local STAT_KEYS = { "str", "agi", "sta", "int", "spi" }
 
+-- Read out of combat: in a fight the stats carry its buffs, and the client
+-- may keep them secret. A secret value is never added up or kept.
 function ns.CaptureStats()
 	local c = ns.Char()
-	if not (c and UnitStat) then return end
+	if not (c and UnitStat) or ns.InCombat() then return end
 	local s = {}
 	for k, key in ipairs(STAT_KEYS) do
 		local _, effective = UnitStat("player", k)
@@ -370,7 +372,9 @@ function ns.CaptureStats()
 	end
 	if UnitAttackPower then
 		local base, pos, neg = UnitAttackPower("player")
-		s.ap = (base or 0) + (pos or 0) + (neg or 0)
+		if not (ns.Secret(base) or ns.Secret(pos) or ns.Secret(neg)) then
+			s.ap = (tonumber(base) or 0) + (tonumber(pos) or 0) + (tonumber(neg) or 0)
+		end
 	end
 	if GetCritChance then s.crit = GetCritChance() end
 	if GetSpellCritChance then s.spellCrit = GetSpellCritChance(2) end
@@ -381,7 +385,7 @@ function ns.CaptureStats()
 	if UnitPowerMax then s.mana = UnitPowerMax("player", 0) end
 	-- Values the client keeps secret from addons are left out.
 	for k, v in pairs(s) do
-		if type(v) ~= "number" or (issecretvalue and issecretvalue(v)) then s[k] = nil end
+		if type(v) ~= "number" or ns.Secret(v) then s[k] = nil end
 	end
 	c.stats = s
 	ns.Seen(c, "stats")

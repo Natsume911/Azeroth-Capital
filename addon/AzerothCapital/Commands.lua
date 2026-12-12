@@ -32,7 +32,7 @@ local function help()
 	print("  /ac sound — " .. ns.T("attiva/disattiva il suono degli avvisi", "toggle the alert sound"))
 	print("  /ac craft — " .. ns.T("attiva/disattiva il Pannello professione", "toggle the Profession panel"))
 	print("  /ac lang <it|en|auto> — " .. ns.T("lingua dell'addon (automatica: quella dell'app)", "addon language (automatic: the app's)"))
-	print("  /ac selftest — " .. ns.T("verifica le funzioni del gioco usate dall'addon", "check the game functions the addon uses"))
+	print("  /ac selftest — " .. ns.T("verifica l'addon e mostra gli errori registrati, in una finestra da copiare", "check the addon and show the errors recorded, in a window to copy"))
 	print("  /ac pins — " .. ns.T("punti e percorsi sulla mappa del mondo on/off", "points and routes on the world map on/off"))
 	print("  /ac nodes — " .. ns.T("registrazione automatica dei nodi di raccolta on/off", "automatic gathering node recording on/off"))
 	print("  " .. ns.T("I dati arrivano all'app dopo /reload o logout.", "Data reaches the app after /reload or logout."))
@@ -217,7 +217,7 @@ local function handler(msg)
 	elseif cmd == "nodes" then
 		ns.db.settings.autoNodes = ns.db.settings.autoNodes == false
 		ns.Print(ns.db.settings.autoNodes and ns.T("Registrazione automatica dei nodi di raccolta attiva.", "Automatic gathering node recording on.") or ns.T("Registrazione automatica dei nodi disattivata.", "Automatic node recording off."))
-	elseif cmd == "selftest" then
+	elseif cmd == "selftest" or cmd == "log" or cmd == "errors" then
 		ns.Selftest()
 	elseif cmd == "lang" then
 		local want = (rest or ""):lower()

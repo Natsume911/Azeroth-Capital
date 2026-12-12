@@ -239,8 +239,10 @@ function A.ReturnKind(subject)
 end
 
 -- A game message about an auction: the outcome and the item's name.
+-- A message the client keeps secret (during an encounter) is left: the
+-- letter that follows records the outcome.
 function A.MessageKind(text)
-	if type(text) ~= "string" then return nil end
+	if type(text) ~= "string" or ns.Secret(text) then return nil end
 	for outcome, fmt in pairs({ s = ERR_AUCTION_SOLD_S, e = ERR_AUCTION_EXPIRED_S }) do
 		local p = pattern(fmt)
 		local name = p and text:match(p)

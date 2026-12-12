@@ -73,6 +73,46 @@ Parity = {
 	-- `G.PickDuration`. `curve`: the class's ("class"), every hour at the
 	-- front ("all"), none ("never"). p: chance the first listing of 2, 8, 24
 	-- hours sells the lot; net: per unit at 2, 8, 24 hours (copper).
+	-- One craft valued (crafting.rs `craft_value`, Crafting.lua `C.Worth`):
+	-- a unit of the product at the better of what it nets at auction (the
+	-- price less the cut rounded down, times the yield rounded, less the
+	-- deposits expected to be lost, `lost`; not when the house is known to
+	-- sell none, `sold` = 0) and what a merchant pays (`vendor`, times the
+	-- yield rounded; a merchant on a tie); each reagent's held units at what
+	-- selling one nets (the better of its price after the cut and `sell`,
+	-- never above the cheaper buying price), the rest at the cheaper of its
+	-- auction price (`ask`) and a merchant's (`buy`). `cut` in basis points.
+	-- `basis`: "auction", "merchant" or "held" (every unit held) per reagent.
+	craft = {
+		-- The wand: loses at auction, less at a merchant.
+		{ ask = 190, sold = 3, cut = 500, lost = 6, vendor = 205, yield = 1, r = { { n = 1, ask = 60, buy = 41 }, { n = 1, ask = 280 } },
+			auction = 175, merchant = 205, revenue = 205, outlet = "merchant", cost = 321, profit = -116, basis = { "merchant", "auction" } },
+		-- A random yield: the net of a unit times 1.5, rounded (half up).
+		{ ask = 899, sold = 400, cut = 500, lost = 26, vendor = 100, yield = 1.5, r = { { n = 2, ask = 220 }, { n = 1, ask = 25, buy = 20 } },
+			auction = 1257, merchant = 150, revenue = 1257, outlet = "auction", cost = 460, profit = 797, basis = { "auction", "merchant" } },
+		-- Held reagents at what selling them nets (95 of 100; 48 of 50, one held of two).
+		{ ask = 500, sold = 10, cut = 500, lost = 0, yield = 1, r = { { n = 3, ask = 100, sell = 20, held = 3 }, { n = 2, ask = 50, held = 1 } },
+			auction = 475, revenue = 475, outlet = "auction", cost = 383, profit = 92, basis = { "held", "auction" }, held = { 3, 1 } },
+		-- A merchant's good held: what a merchant pays for it.
+		{ cut = 500, lost = 0, vendor = 300, yield = 1, r = { { n = 4, buy = 20, sell = 5, held = 9 } },
+			merchant = 300, revenue = 300, outlet = "merchant", cost = 20, profit = 280, basis = { "held" }, held = { 4 } },
+		-- Known not to sell, and no merchant buys it: worth nothing.
+		{ ask = 400, sold = 0, cut = 500, lost = 0, yield = 1, r = { { n = 1, ask = 64 } },
+			revenue = 0, outlet = "none", cost = 64, profit = -64, basis = { "auction" } },
+		-- No price for the product: the profit is unknown.
+		{ cut = 500, lost = 0, yield = 1, r = { { n = 1, ask = 10 } }, cost = 10, basis = { "auction" } },
+		-- A reagent with no price: the cost and the profit are unknown.
+		{ ask = 300, cut = 500, lost = 5, yield = 1, r = { { n = 1, ask = 10 }, { n = 2 } }, auction = 280, revenue = 280, outlet = "auction", basis = { "auction" } },
+		-- Blackwater: a 15 % cut; buying at auction is cheaper than the merchant.
+		{ ask = 1000, sold = 50, cut = 1500, lost = 100, vendor = 900, yield = 1, r = { { n = 1, ask = 500, buy = 600 } },
+			auction = 750, merchant = 900, revenue = 900, outlet = "merchant", cost = 500, profit = 400, basis = { "auction" } },
+		-- A tie goes to the merchant (211 less 10 of cut, less 1 of deposits).
+		{ ask = 211, sold = 5, cut = 500, lost = 1, vendor = 200, yield = 1, r = { { n = 1, buy = 150 } },
+			auction = 200, merchant = 200, revenue = 200, outlet = "merchant", cost = 150, profit = 50, basis = { "merchant" } },
+		-- Held units never count above buying them back (sold at 90 after the cut, bought from a merchant at 60).
+		{ ask = 800, sold = 9, cut = 500, lost = 0, yield = 2, r = { { n = 2, ask = 95, buy = 60, held = 2 } },
+			auction = 1520, revenue = 1520, outlet = "auction", cost = 120, profit = 1400, basis = { "held" }, held = { 2 } },
+	},
 	duration = {
 		{ margin = 1000, vendor = 100, neutral = false, qty = 40, ahead = 0, sold = 400, sessions = 1, hour = 21, correction = 1, curve = "class", best = 24, reason = "best", p = { 0.172913386, 0.638673538, 0.780000000 }, net = { 423.828255, 942.045231, 972.609120 } },
 		{ margin = 1000, vendor = 2000, neutral = false, qty = 25, ahead = 0, sold = 400, sessions = 3, hour = 13, correction = 1, curve = "class", best = 8, reason = "best", p = { 0.331170047, 0.705678697, 0.830000000 }, net = { 593.577377, 809.657705, 750.511400 } },

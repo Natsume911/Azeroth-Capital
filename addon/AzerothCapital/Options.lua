@@ -185,6 +185,8 @@ local function build()
 	y = y - 32
 	f.windows = button(280, 16, ns.T("Rimetti le finestre al loro posto", "Put the windows back in their places"), function() if ns.Command then ns.Command("windows") end end)
 	f.terminal = button(214, 312, ns.T("Apri il terminale", "Open the terminal"), function() if ns.Terminal then ns.Terminal.Show() end end)
+	y = y - 32
+	f.selftest = button(280, 16, ns.T("Autodiagnosi ed errori", "Self-test and errors"), function() ns.Selftest() end)
 	f:SetScript("OnShow", function() ns.Safe(O.Refresh) end)
 	O.frame = f
 	-- In the game's options, under AddOns.

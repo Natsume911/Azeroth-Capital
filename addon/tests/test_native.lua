@@ -178,7 +178,8 @@ do
 	page.RecipeList.ScrollBox:SetRows({ mock.recipeNode(2330), mock.recipeNode(3170), mock.recipeNode(2332) })
 	local rows = page.RecipeList.ScrollBox.rows
 	local plan = K.Added(rows[1].frame).label
-	check(plan and plan:IsShown() and has(plan:GetText(), "•5") and has(plan:GetText(), "|cff66db80+6s 75c|r"), "a planned recipe: the gold mark and its profit in green: " .. tostring(plan and plan:GetText()))
+	local potion = ns.CraftQueue.Value(2330)
+	check(plan and plan:IsShown() and has(plan:GetText(), "•5") and has(plan:GetText(), "|cff66db80" .. ns.Signed(potion.profit) .. "|r") and potion.profit > 0, "a planned recipe: the gold mark and its profit in green: " .. tostring(plan and plan:GetText()))
 	local path = K.Added(rows[2].frame).label
 	check(path and has(path:GetText(), "per salire") and not has(path:GetText(), "+"), "the path's next recipe: «per salire» (no price known, no profit): " .. tostring(path and path:GetText()))
 	check(K.Added(rows[3].frame).label == nil, "a recipe with nothing known: no label")
@@ -195,7 +196,9 @@ do
 	mock.craftable[2330], mock.craftable[3170] = 3, 4
 	page:SelectRecipe({ recipeID = 2330 })
 	check(box.value == 3, "the plan's 5, capped to the 3 the bags allow, in the game's own box: " .. tostring(box.value))
-	check(K.Added(form).line and K.Added(form).line:GetText() == "Piano: 5 · rende circa 60s", "the recipe's pane says the plan: " .. tostring(K.Added(form).line and K.Added(form).line:GetText()))
+	local pane = K.Added(form).line and K.Added(form).line:GetText()
+	check(pane == "Piano: 5 · rende circa 60s\n" .. string.format("Costo %s · ricavo %s · %s a creazione", ns.Coins(potion.cost), ns.Coins(potion.revenue), ns.Signed(potion.profit)),
+		"the recipe's pane says the plan, then one craft's three facts: " .. tostring(pane))
 	mock.craftable[2330] = 10
 	page:ValidateControls()
 	check(box.value == 5, "the game resets its count when it checks again; the plan's count goes back in: " .. tostring(box.value))
@@ -209,7 +212,7 @@ do
 	mock.recasts = 0
 	-- The path's next recipe: its stretch.
 	page:SelectRecipe({ recipeID = 3170 })
-	check(box.value == 3 and K.Added(form).line:GetText() == "Per salire: 3 fino a 125", "the path's recipe: its 3 crafts and «Per salire: 3 fino a 125»: " .. tostring(box.value) .. " " .. tostring(K.Added(form).line:GetText()))
+	check(box.value == 3 and has(K.Added(form).line:GetText(), "\nPer salire: 3 fino a 125"), "the path's recipe: its 3 crafts and «Per salire: 3 fino a 125»: " .. tostring(box.value) .. " " .. tostring(K.Added(form).line:GetText()))
 	mock.craftable[2332] = 2
 	page:SelectRecipe({ recipeID = 2332 })
 	check(box.value == 1 and not K.Added(form).line:IsShown(), "any other recipe: the game's count, no line")

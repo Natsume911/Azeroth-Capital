@@ -73,8 +73,9 @@ end
 
 -- What the character holds of an item: bags and bank, the mailbox as last
 -- seen, and what was bought at auction since (it waits in the mailbox).
--- Returns a function, each item read once.
-function S.Holdings()
+-- Returns a function, each item read once (`direct`: read each time, for
+-- a caller that asks for each item once anyway).
+function S.Holdings(direct)
 	local c = ns.Char and ns.Char() or {}
 	local mail = {}
 	for _, h in ipairs(type(c.mail) == "table" and c.mail or {}) do
@@ -83,6 +84,11 @@ function S.Holdings()
 	local seen = type(c.seen) == "table" and tonumber(c.seen.mail) or 0
 	local Q = ns.Queue
 	for id, n in pairs(Q and Q.BoughtSince and Q.BoughtSince(seen) or {}) do mail[id] = (mail[id] or 0) + n end
+	if direct then
+		return function(item)
+			return ((C_Item and C_Item.GetItemCount and C_Item.GetItemCount(item, true)) or 0) + (mail[item] or 0)
+		end
+	end
 	local memo = {}
 	return function(item)
 		local v = memo[item]

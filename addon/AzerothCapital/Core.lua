@@ -154,6 +154,12 @@ function ns.Plain(s)
 	return s
 end
 
+-- A value the client keeps secret from addons (in combat, during an
+-- encounter): it reads as a string or a number, but using it is an error.
+function ns.Secret(v)
+	return issecretvalue ~= nil and issecretvalue(v) == true
+end
+
 function ns.InCombat()
 	return InCombatLockdown and InCombatLockdown() or false
 end

@@ -800,7 +800,13 @@ pub struct Craft {
     pub cost: i64,
     pub sale_unit: i64,
     pub expected_deposit_loss: i64,
+    /// One craft's output at auction, after the cut and the deposits.
     pub revenue_net: i64,
+    /// What a merchant pays for one craft's output.
+    pub merchant_net: Option<i64>,
+    /// Where the output fetches the most, which the profit counts:
+    /// `auction`, `merchant` or `none`.
+    pub outlet: String,
     pub profit: i64,
     pub margin: f64,
     pub sold_per_day: Option<f64>,
@@ -1578,6 +1584,8 @@ impl From<&CraftEvaluation> for Craft {
             sale_unit: e.sale_unit,
             expected_deposit_loss: e.expected_deposit_loss,
             revenue_net: e.revenue_net,
+            merchant_net: e.merchant_net,
+            outlet: e.outlet.as_str().to_string(),
             profit: e.profit,
             margin: e.margin,
             sold_per_day: e.sold_per_day,
