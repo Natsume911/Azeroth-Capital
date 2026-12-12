@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.9.9
 
 ### Changed
 - **One share of each dust's sales, whoever makes it.** Gear bought to disenchant and crafts to disenchant draw on the same sales of dust, essences and shards: deals are served best first and each keeps only the pieces whose results still fit in the player's share, after what the plan's crafts to disenchant already make (Today, the Bargains page and the addon's own deals, with shared cases between the app and the addon). Two deals making the same dust no longer both count the whole share.
