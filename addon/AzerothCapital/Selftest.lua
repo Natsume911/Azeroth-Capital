@@ -45,7 +45,7 @@ local MODULES = {
 	{ "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
 	{ "Market.lua", "GetPrice" }, { "Items.lua", "Items" }, { "Routes.lua", "Mark" }, { "Places.lua", "Places" }, { "AuctionQueue.lua", "Queue" }, { "Auctions.lua", "Auctions" },
 	{ "Windows.lua", "Windows" }, { "Leveling.lua", "Leveling" }, { "Trainer.lua", "Trainer" }, { "SkillData.lua", "SkillData" }, { "RankGuide.lua", "RankGuide" }, { "Planner.lua", "Planner" }, { "MapArt.lua", "MapArt" }, { "MapPins.lua", "MapPins" }, { "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Scan.lua", "Scan" }, { "Guard.lua", "Guard" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
-	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Native.lua", "Native" }, { "NativeAuction.lua", "NativeAuction" }, { "NativeCraft.lua", "NativeCraft" }, { "Terminal.lua", "Terminal" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
+	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Native.lua", "Native" }, { "NativeAuction.lua", "NativeAuction" }, { "NativeCraft.lua", "NativeCraft" }, { "Disenchant.lua", "Disenchant" }, { "Terminal.lua", "Terminal" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
 }
 
 function ns.MissingFiles()

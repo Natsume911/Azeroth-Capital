@@ -159,7 +159,7 @@ C_Container = {
 		local c = M.containers[bag]
 		local e = c and c[slot]
 		if not e then return nil end
-		return { itemID = e.itemID, stackCount = e.stackCount, isBound = e.isBound or false, hyperlink = link(e.itemID, e.bonus) }
+		return { itemID = e.itemID, stackCount = e.stackCount, isBound = e.isBound or false, isLocked = e.locked == true, hyperlink = link(e.itemID, e.bonus) }
 	end,
 }
 
@@ -380,6 +380,12 @@ M.loot = {}
 M.fishing = false
 function GetNumLootItems() return #M.loot end
 function GetLootSlotLink(i) return M.loot[i] and M.loot[i].link end
+-- texture, name, quantity, currencyID, quality, locked, …
+function GetLootSlotInfo(i)
+	local l = M.loot[i]
+	if not l then return nil end
+	return 0, "Item", l.quantity or 1, nil, 1, false, false, nil, true
+end
 function GetLootSourceInfo(i) return M.loot[i] and M.loot[i].source end
 function IsFishingLoot() return M.fishing end
 
@@ -505,8 +511,9 @@ M.tooltipHooks = {}
 TooltipDataProcessor = { AddTooltipPostCall = function(_, fn) M.tooltipHooks[#M.tooltipHooks + 1] = fn end }
 -- A tooltip, showing `link` when given (GetItem returns name and link).
 function M.newTooltip(link)
-	local t = { lines = {} }
-	function t:GetItem() return link and "Item", link end
+	local t = { lines = {}, link = link }
+	function t:GetItem() return self.link and "Item", self.link end
+	function t:SetOwner(owner) self.owner = owner end
 	function t:AddLine(l) self.lines[#self.lines + 1] = l end
 	function t:AddDoubleLine(a, b) self.lines[#self.lines + 1] = tostring(a) .. " | " .. tostring(b) end
 	function t:Show() self.shown = true end
@@ -761,6 +768,18 @@ function M.installBlizzardFrames()
 	function ClassTrainerFrame_InitServiceButton() end
 	GameTooltip = GameTooltip or M.newTooltip()
 	GameTooltip.SetTrainerService = function(self, index) self.trainerIndex = index end
+	-- Blizzard_AuctionHouseUI's tooltip of a listing (Classic family): the
+	-- item's own tooltip (the tooltip hooks run), the sellers, shown.
+	AuctionHouseUtil = {
+		SetAuctionHouseTooltip = function(owner, rowData)
+			local tt = GameTooltip
+			tt.lines, tt.link = {}, rowData.itemLink or M.link(rowData.itemKey.itemID)
+			tt:SetOwner(owner, "ANCHOR_RIGHT")
+			for _, hook in ipairs(M.tooltipHooks) do hook(tt, { id = rowData.itemKey.itemID }) end
+			if rowData.owners then tt:AddLine("Seller: " .. tostring(rowData.owners[1])) end
+			tt:Show()
+		end,
+	}
 	return ah, prof
 end
 

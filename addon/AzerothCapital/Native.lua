@@ -216,7 +216,8 @@ end
 -- craft it (the plan, the stock for the reset), sell it (the plan, today's
 -- lot, your bags), the app's word on your stock, a merchant paying more, a
 -- recipe worth learning, a piece of gear for you, a reagent to keep.
--- `o`: { min = lowest price, gain = gear points } when already known.
+-- `o`: { min = lowest price, gain = gear points, de = the disenchant
+-- advice (false: none) } when already known.
 function N.Verdict(itemID, link, o)
 	if not itemID then return nil end
 	o = o or {}
@@ -325,11 +326,18 @@ function N.Verdict(itemID, link, o)
 		end
 	end
 
+	-- A piece of gear worth more disenchanted, for a character who can
+	-- disenchant it: neither selling it at auction nor to a merchant is
+	-- the word (the tooltip's disenchant line says so, Disenchant.lua).
+	local de = o.de
+	if de == nil and ns.Disenchant then de = ns.Disenchant.Advice(itemID, link) end
+	local disenchant = de and de.value.best == "disenchant" and de.can
+
 	-- Without the app: what the bags hold that pays more at auction.
 	local min = o.min or (ns.GetPrice(itemID))
 	local cut = G and G.Cut() or 0.05
 	local vendor = G and G.VendorPrice(itemID)
-	if not d and G and bags(itemID) > 0 and (not link or ns.VariantFromLink(link) == "") then
+	if not disenchant and not d and G and bags(itemID) > 0 and (not link or ns.VariantFromLink(link) == "") then
 		local ask = G.Ask(itemID)
 		if ask and not (vendor and vendor >= math.floor(ask * (1 - cut))) then
 			return { text = sellAt(itemID, ask, bags(itemID)), color = GREEN, kind = "sell" }
@@ -337,7 +345,7 @@ function N.Verdict(itemID, link, o)
 	end
 
 	-- A merchant pays at once what the auction house would net at best.
-	if vendor and min and vendor >= math.floor(min * (1 - cut)) then
+	if not disenchant and vendor and min and vendor >= math.floor(min * (1 - cut)) then
 		return { text = string.format(T("Al mercante: %s", "To a merchant: %s"), coins(vendor)), color = ORANGE, kind = "vendor" }
 	end
 

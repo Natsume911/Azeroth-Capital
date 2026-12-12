@@ -45,6 +45,7 @@ Session.lua
 Native.lua
 NativeAuction.lua
 NativeCraft.lua
+Disenchant.lua
 Terminal.lua
 Minimap.lua
 Options.lua

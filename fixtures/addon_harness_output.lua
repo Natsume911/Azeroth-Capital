@@ -527,7 +527,7 @@ AzerothCapitalDB = {
 			[11] = "client 1.60.1 (71309), interface 16001",
 			[12] = "locale itIT",
 		},
-		["ok"] = 17,
+		["ok"] = 18,
 		["r"] = {
 			[1] = {
 				["n"] = "File dell'addon",
@@ -641,12 +641,22 @@ AzerothCapitalDB = {
 				["x"] = "spento: manca GameTooltip",
 			},
 			[26] = {
+				["n"] = "Nel gioco: Disincanto: i tuoi risultati",
+				["ok"] = true,
+				["x"] = "agganciato",
+			},
+			[27] = {
+				["n"] = "Nel gioco: Asta: comprarlo per disincantare",
+				["ok"] = false,
+				["x"] = "spento: manca AuctionHouseUtil",
+			},
+			[28] = {
 				["n"] = "Talenti",
 				["ok"] = true,
 				["x"] = "classic",
 			},
 		},
-		["total"] = 26,
+		["total"] = 28,
 		["v"] = "0.7.0",
 	},
 	["settings"] = {

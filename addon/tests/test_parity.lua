@@ -90,5 +90,36 @@ for i, c in ipairs(Parity.craft) do
 end
 check(#Parity.craft >= 8, "craft cases")
 
+-- Disenchanting: the rules, the one valuation, the essences.
+local De = ns.Disenchant
+for i, c in ipairs(Parity.disenchant_rules) do
+	local got = De.Yields(c.q, c.gear, c.ilvl)
+	check(De.Skill(c.ilvl) == c.skill, string.format("disenchant rule %d: skill %s, not %s", i, tostring(De.Skill(c.ilvl)), tostring(c.skill)))
+	check(#(got or {}) == #(c.r or {}), string.format("disenchant rule %d: %d results, not %d", i, #(got or {}), #(c.r or {})))
+	for k, want in ipairs(c.r or {}) do
+		local y = got and got[k]
+		check(y and y[1] == want[1] and math.abs(y[2] - want[2]) < 1e-12 and y[3] == want[3] and y[4] == want[4],
+			string.format("disenchant rule %d, result %d: %s", i, k, y and string.format("{%d, %s, %d, %d}", y[1], tostring(y[2]), y[3], y[4]) or "none"))
+	end
+end
+check(#Parity.disenchant_rules >= 37, "disenchant rule cases")
+for i, c in ipairs(Parity.disenchant) do
+	local v = De.Value(c)
+	for _, k in ipairs({ "de", "auction", "merchant", "best" }) do
+		check(v[k] == c[k], string.format("disenchant %d: %s %s, not %s", i, k, tostring(v[k]), tostring(c[k])))
+	end
+	for k = 1, #c.r do
+		check(v.units[k] == c.units[k], string.format("disenchant %d: unit %d %s, not %s", i, k, tostring(v.units[k]), tostring(c.units[k])))
+	end
+	local profit, roi = De.Purchase(v.de, c.price)
+	check(profit == c.profit and near(roi and math.floor(roi * 1e12 + 0.5) / 1e12, c.roi), string.format("disenchant %d: bought %s %s, not %s %s", i, tostring(profit), tostring(roi), tostring(c.profit), tostring(c.roi)))
+end
+check(#Parity.disenchant >= 10, "disenchant cases")
+for i, c in ipairs(Parity.essence) do
+	local way, gain = De.Conversion(De.Unit(c.la, c.lv, c.cut), De.Unit(c.ga, c.gv, c.cut))
+	check(way == c.way and gain == c.gain, string.format("essence %d: %s %s, not %s %s", i, tostring(way), tostring(gain), tostring(c.way), tostring(c.gain)))
+end
+check(#Parity.essence >= 5, "essence cases")
+
 io.write(string.format("parity tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

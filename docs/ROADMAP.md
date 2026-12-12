@@ -72,7 +72,7 @@ What Azeroth Capital already does, and what is coming.
 ## 0.4 — More data, fewer dependencies
 
 - [x] Full auction house scan in game, as a price source that needs no keys (Blackwater included).
-- [ ] Disenchant value.
+- [x] Disenchant value.
 - [ ] Gathering nodes from openly licensed data, and routes ranked by gold per hour.
 
 ## 0.5 — Distribution

@@ -1,0 +1,674 @@
+-- Azeroth Capital — disenchanting. For an item that can be disenchanted,
+-- one line in its tooltip says whether to disenchant it, sell it to a
+-- merchant or put it up for auction, the three numbers beside it, the
+-- better first (each result with its chance and value under Shift); at
+-- the auction house, whether buying a listing to disenchant it earns or
+-- loses; on an essence, whether three lesser fetch more than one greater
+-- (or the reverse). The player's own disenchants are recorded on this
+-- computer (AzerothCapitalDB.disenchants) and, once a band has 20 of them,
+-- their average shows beside the estimate. Nothing leaves the computer.
+--
+-- The rules are game facts used as an estimate: the classic-era game's
+-- disenchanting (WoW Forever runs classic-era content), by quality, item
+-- level band and armor or weapon, each possible result with its chance
+-- and quantities, and the Enchanting skill an item of a level needs.
+-- They were written as game facts after checking two public sources
+-- against each other (the Wowpedia wiki's "Disenchanting tables" page and
+-- foreverdb.net's disenchanting page, its classic data). Forever may
+-- differ: a report on the game's bug tracker says green weapons of item
+-- level 21-30 give no essence there. What the player's own disenchants
+-- give is measured for that reason.
+--
+-- The engine has the same rules and the same valuation (capital-core
+-- disenchant.rs); the shared cases are fixtures/parity.lua's
+-- `disenchant_rules`, `disenchant` and `essence`. Disenchanting stays the
+-- player's own cast: nothing here casts it.
+
+local _, ns = ...
+local D = {}
+ns.Disenchant = D
+local N = ns.Native
+
+local function T(it, en) return ns.T(it, en) end
+
+-- ------------------------------------------------------------- the rules
+
+-- The materials, as the client numbers them.
+local STRANGE, SOUL, VISION, DREAM, ILLUSION = 10940, 11083, 11137, 11176, 16204
+local LESSER_MAGIC, GREATER_MAGIC, LESSER_ASTRAL, GREATER_ASTRAL = 10938, 10939, 10998, 11082
+local LESSER_MYSTIC, GREATER_MYSTIC, LESSER_NETHER, GREATER_NETHER = 11134, 11135, 11174, 11175
+local LESSER_ETERNAL, GREATER_ETERNAL = 16202, 16203
+local SMALL_GLIMMERING, LARGE_GLIMMERING, SMALL_GLOWING, LARGE_GLOWING = 10978, 11084, 11138, 11139
+local SMALL_RADIANT, LARGE_RADIANT, SMALL_BRILLIANT, LARGE_BRILLIANT = 11177, 11178, 14343, 14344
+local NEXUS = 20725
+
+-- Each tier's lesser and greater essence: three lesser make one greater,
+-- one greater splits into three lesser (a right-click in the bags).
+D.ESSENCES = {
+	{ LESSER_MAGIC, GREATER_MAGIC }, { LESSER_ASTRAL, GREATER_ASTRAL }, { LESSER_MYSTIC, GREATER_MYSTIC },
+	{ LESSER_NETHER, GREATER_NETHER }, { LESSER_ETERNAL, GREATER_ETERNAL },
+}
+
+-- The rules, in the order they are looked up: { quality (2 green, 3 blue,
+-- 4 epic), "armor" or "weapon" (nil: both), the band's highest item level
+-- (nil: no limit), its results { item, chance, least, most } }. Green
+-- armor gives mostly dust, a green weapon mostly essence (the two chances
+-- swapped); a blue item a shard, an epic shards or a Nexus Crystal.
+D.RULES = {
+	{ 2, "armor", 15, { { STRANGE, 0.80, 1, 2 }, { LESSER_MAGIC, 0.20, 1, 2 } } },
+	{ 2, "armor", 20, { { STRANGE, 0.75, 2, 3 }, { GREATER_MAGIC, 0.20, 1, 2 }, { SMALL_GLIMMERING, 0.05, 1, 1 } } },
+	{ 2, "armor", 25, { { STRANGE, 0.75, 4, 6 }, { LESSER_ASTRAL, 0.15, 1, 2 }, { SMALL_GLIMMERING, 0.10, 1, 1 } } },
+	{ 2, "armor", 30, { { SOUL, 0.75, 1, 2 }, { GREATER_ASTRAL, 0.20, 1, 2 }, { LARGE_GLIMMERING, 0.05, 1, 1 } } },
+	{ 2, "armor", 35, { { SOUL, 0.75, 2, 5 }, { LESSER_MYSTIC, 0.20, 1, 2 }, { SMALL_GLOWING, 0.05, 1, 1 } } },
+	{ 2, "armor", 40, { { VISION, 0.75, 1, 2 }, { GREATER_MYSTIC, 0.20, 1, 2 }, { LARGE_GLOWING, 0.05, 1, 1 } } },
+	{ 2, "armor", 45, { { VISION, 0.75, 2, 5 }, { LESSER_NETHER, 0.20, 1, 2 }, { SMALL_RADIANT, 0.05, 1, 1 } } },
+	{ 2, "armor", 50, { { DREAM, 0.75, 1, 2 }, { GREATER_NETHER, 0.20, 1, 2 }, { LARGE_RADIANT, 0.05, 1, 1 } } },
+	{ 2, "armor", 55, { { DREAM, 0.75, 2, 5 }, { LESSER_ETERNAL, 0.20, 1, 2 }, { SMALL_BRILLIANT, 0.05, 1, 1 } } },
+	{ 2, "armor", 60, { { ILLUSION, 0.75, 1, 2 }, { GREATER_ETERNAL, 0.20, 1, 2 }, { LARGE_BRILLIANT, 0.05, 1, 1 } } },
+	{ 2, "armor", nil, { { ILLUSION, 0.75, 2, 5 }, { GREATER_ETERNAL, 0.20, 2, 3 }, { LARGE_BRILLIANT, 0.05, 1, 1 } } },
+	{ 2, "weapon", 15, { { STRANGE, 0.20, 1, 2 }, { LESSER_MAGIC, 0.80, 1, 2 } } },
+	{ 2, "weapon", 20, { { STRANGE, 0.20, 2, 3 }, { GREATER_MAGIC, 0.75, 1, 2 }, { SMALL_GLIMMERING, 0.05, 1, 1 } } },
+	{ 2, "weapon", 25, { { STRANGE, 0.15, 4, 6 }, { LESSER_ASTRAL, 0.75, 1, 2 }, { SMALL_GLIMMERING, 0.10, 1, 1 } } },
+	{ 2, "weapon", 30, { { SOUL, 0.20, 1, 2 }, { GREATER_ASTRAL, 0.75, 1, 2 }, { LARGE_GLIMMERING, 0.05, 1, 1 } } },
+	{ 2, "weapon", 35, { { SOUL, 0.20, 2, 5 }, { LESSER_MYSTIC, 0.75, 1, 2 }, { SMALL_GLOWING, 0.05, 1, 1 } } },
+	{ 2, "weapon", 40, { { VISION, 0.20, 1, 2 }, { GREATER_MYSTIC, 0.75, 1, 2 }, { LARGE_GLOWING, 0.05, 1, 1 } } },
+	{ 2, "weapon", 45, { { VISION, 0.20, 2, 5 }, { LESSER_NETHER, 0.75, 1, 2 }, { SMALL_RADIANT, 0.05, 1, 1 } } },
+	{ 2, "weapon", 50, { { DREAM, 0.20, 1, 2 }, { GREATER_NETHER, 0.75, 1, 2 }, { LARGE_RADIANT, 0.05, 1, 1 } } },
+	{ 2, "weapon", 55, { { DREAM, 0.20, 2, 5 }, { LESSER_ETERNAL, 0.75, 1, 2 }, { SMALL_BRILLIANT, 0.05, 1, 1 } } },
+	{ 2, "weapon", 60, { { ILLUSION, 0.20, 1, 2 }, { GREATER_ETERNAL, 0.75, 1, 2 }, { LARGE_BRILLIANT, 0.05, 1, 1 } } },
+	{ 2, "weapon", nil, { { ILLUSION, 0.20, 2, 5 }, { GREATER_ETERNAL, 0.75, 2, 3 }, { LARGE_BRILLIANT, 0.05, 1, 1 } } },
+	{ 3, nil, 25, { { SMALL_GLIMMERING, 1.0, 1, 1 } } },
+	{ 3, nil, 30, { { LARGE_GLIMMERING, 1.0, 1, 1 } } },
+	{ 3, nil, 35, { { SMALL_GLOWING, 1.0, 1, 1 } } },
+	{ 3, nil, 40, { { LARGE_GLOWING, 1.0, 1, 1 } } },
+	{ 3, nil, 45, { { SMALL_RADIANT, 1.0, 1, 1 } } },
+	{ 3, nil, 50, { { LARGE_RADIANT, 1.0, 1, 1 } } },
+	{ 3, nil, 55, { { SMALL_BRILLIANT, 1.0, 1, 1 } } },
+	{ 3, nil, nil, { { LARGE_BRILLIANT, 0.995, 1, 1 }, { NEXUS, 0.005, 1, 1 } } },
+	{ 4, nil, 45, { { SMALL_RADIANT, 1.0, 2, 4 } } },
+	{ 4, nil, 50, { { LARGE_RADIANT, 1.0, 2, 4 } } },
+	{ 4, nil, 55, { { SMALL_BRILLIANT, 1.0, 2, 4 } } },
+	{ 4, nil, 60, { { NEXUS, 1.0, 1, 1 } } },
+	{ 4, nil, 75, { { NEXUS, 1.0, 1, 2 } } },
+	{ 4, "weapon", 80, { { NEXUS, 0.33, 1, 1 }, { NEXUS, 0.67, 2, 2 } } },
+	{ 4, nil, nil, { { NEXUS, 1.0, 1, 2 } } },
+}
+
+-- The band of the rules an item falls in: its results and its row (nil
+-- for an item that gives nothing).
+local function rule(quality, gear, level)
+	level = tonumber(level)
+	if not level or level <= 0 then return nil end
+	for _, r in ipairs(D.RULES) do
+		if r[1] == quality and (r[2] == nil or r[2] == gear) and (r[3] == nil or level <= r[3]) then return r end
+	end
+	return nil
+end
+
+-- What disenchanting an item of `quality`, `gear` ("armor", "weapon") and
+-- item `level` gives: { { item, chance, least, most } }, or nil.
+function D.Yields(quality, gear, level)
+	local r = rule(quality, gear, level)
+	return r and r[4] or nil
+end
+
+-- The Enchanting skill needed to disenchant an item of item `level`.
+local SKILL = { { 20, 1 }, { 25, 25 }, { 30, 50 }, { 35, 75 }, { 40, 100 }, { 45, 125 }, { 50, 150 }, { 55, 175 }, { 60, 200 } }
+function D.Skill(level)
+	level = tonumber(level) or 0
+	for _, s in ipairs(SKILL) do
+		if level <= s[1] then return s[2] end
+	end
+	return 225
+end
+
+-- Where the client wears an item that is no gear to disenchant: a shirt,
+-- a tabard, a bag, ammunition, nothing at all.
+local NOT_GEAR = { [""] = true, INVTYPE_BODY = true, INVTYPE_TABARD = true, INVTYPE_BAG = true, INVTYPE_QUIVER = true, INVTYPE_AMMO = true, INVTYPE_NON_EQUIP_IGNORE = true }
+
+-- An item that can be disenchanted, from what the client says of it:
+-- { quality, gear, level, yields, skill, band } (band: the key its
+-- observed results are kept under), or nil (white or grey, no armor or
+-- weapon, worn nowhere, not loaded yet).
+function D.Facts(itemID, link)
+	local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+	if not (info and (link or itemID)) then return nil end
+	local _, _, quality, level, _, _, _, _, equipLoc, _, _, classID = info(link or itemID)
+	local gear = (classID == 2 and "weapon") or (classID == 4 and "armor") or nil
+	if not gear or NOT_GEAR[equipLoc or ""] then return nil end
+	quality = tonumber(quality)
+	local r = rule(quality, gear, level)
+	if not r then return nil end
+	return { quality = quality, gear = gear, level = tonumber(level), yields = r[4], skill = D.Skill(level), band = quality .. ":" .. (r[2] or "any") .. ":" .. tostring(r[3] or "top") }
+end
+
+-- The game's word that an item cannot be disenchanted, when the client
+-- writes it in the item's tooltip data (not every client does).
+function D.Flagged(data)
+	local word = ITEM_DISENCHANT_NOT_DISENCHANTABLE
+	if type(word) ~= "string" or type(data) ~= "table" or type(data.lines) ~= "table" then return false end
+	for _, line in ipairs(data.lines) do
+		if type(line) == "table" and line.leftText == word then return true end
+	end
+	return false
+end
+
+-- ---------------------------------------------------------- the valuation
+
+local function positive(v)
+	v = tonumber(v)
+	return (v and v > 0 and v < 1e15) and v or nil
+end
+
+-- What one unit of a result is worth: what it nets at auction after the
+-- cut (rounded down, as the engine takes it), or what a merchant pays when
+-- that is more. nil when neither is known.
+function D.Unit(ask, vendor, bps)
+	ask, vendor = positive(ask), positive(vendor)
+	local net = ask and ns.CraftQueue.NetOfCut(ask, bps or 500)
+	if net and vendor then return math.max(net, vendor) end
+	return net or vendor
+end
+
+-- The best of the three options: "disenchant", "merchant", "auction";
+-- "tie" when two are worth the same, "unknown" when a price it needs is
+-- missing (the item's at a house that may sell it, or a result's).
+local function best(de, merchant, auction, sells)
+	if de == nil or (auction == nil and sells) then return "unknown" end
+	local top = de
+	if merchant and merchant > top then top = merchant end
+	if auction and auction > top then top = auction end
+	local n, pick = 0, nil
+	for _, o in ipairs({ { "disenchant", de }, { "merchant", merchant }, { "auction", auction } }) do
+		if o[2] == top then n, pick = n + 1, o[1] end
+	end
+	return n == 1 and pick or "tie"
+end
+
+-- The one valuation of disenchanting, the engine's `disenchant_value`:
+--   o: { ask, sold, cut (basis points), lost, vendor (what a merchant pays
+--        for the item), r = { { p, min, max, ask, vendor } } (its results) }
+-- The item at auction and from a merchant as a craft's product is valued
+-- (Crafting.lua's C.Worth, a yield of one); disenchanting it at Σ chance ×
+-- quantity × unit value of each result, rounded once. Returns { de,
+-- auction, merchant, best, units = { each result's unit value }, sells
+-- (false: the house is known to sell none) }; a value is nil when a price
+-- it needs is unknown.
+function D.Value(o)
+	local bps = tonumber(o.cut) or 500
+	local w = ns.CraftQueue.Worth({ ask = o.ask, sold = o.sold, cut = bps, lost = o.lost, vendor = o.vendor, yield = 1 })
+	local sum, known, units = 0, #(o.r or {}) > 0, {}
+	for k, r in ipairs(o.r or {}) do
+		local unit = D.Unit(r.ask, r.vendor, bps)
+		units[k] = unit
+		if unit then sum = sum + r.p * ((r.min + r.max) / 2) * unit else known = false end
+	end
+	local de = known and math.floor(sum + 0.5) or nil
+	local sold = tonumber(o.sold)
+	local sells = not (sold and sold <= 0)
+	return { de = de, auction = w.auction, merchant = w.merchant, units = units, sells = sells, best = best(de, w.merchant, w.auction, sells) }
+end
+
+-- Buying an item at `price` to disenchant it: what is left after the
+-- price, and that over the price (nil when the value is unknown).
+function D.Purchase(expected, price)
+	price = tonumber(price)
+	if not (expected and price and price > 0) then return nil end
+	local profit = expected - price
+	return profit, profit / price
+end
+
+-- Which way converting essences pays ("split": one greater into three
+-- lesser, "join": three lesser into one greater) and by how much, from
+-- what a unit of each is worth; nil when they are worth the same or a
+-- price is missing.
+function D.Conversion(lesser, greater)
+	if not (lesser and greater) then return nil end
+	local three = lesser * 3
+	if three > greater then return "split", three - greater end
+	if greater > three then return "join", greater - three end
+	return nil
+end
+
+-- The other essence of a tier, and whether `itemID` is the greater one.
+function D.EssencePair(itemID)
+	for _, e in ipairs(D.ESSENCES) do
+		if e[1] == itemID then return e[2], false end
+		if e[2] == itemID then return e[1], true end
+	end
+	return nil
+end
+
+-- --------------------------------------------------- today, at this house
+
+local function cutBps()
+	local G = ns.Guard
+	return math.floor((G and G.Cut() or 0.05) * 10000 + 0.5)
+end
+
+-- What one unit of an item is worth as a result (today's price here).
+local function unitHere(itemID, bps)
+	local G = ns.Guard
+	if not G then return nil end
+	return D.Unit((G.Ask(itemID)), G.VendorPrice(itemID), bps)
+end
+
+-- The character's Enchanting skill, nil without the profession.
+local ENCHANTING = 333
+function D.Rank()
+	if GetProfessions and GetProfessionInfo then
+		for _, index in pairs({ GetProfessions() }) do
+			local name, _, rank, _, _, _, line = GetProfessionInfo(index)
+			if line == ENCHANTING or (ns.ProfessionSlug and ns.ProfessionSlug(name) == "enchanting") then return tonumber(rank) or 0 end
+		end
+		return nil
+	end
+	local guid = UnitGUID and UnitGUID("player")
+	local c = guid and ns.db and type(ns.db.characters) == "table" and ns.db.characters[guid]
+	for _, p in ipairs(type(c) == "table" and type(c.professions) == "table" and c.professions or {}) do
+		if ns.ProfessionSlug and ns.ProfessionSlug(p.name) == "enchanting" then return tonumber(p.rank) or 0 end
+	end
+	return nil
+end
+
+-- What the player's own disenchants of an item's band gave: the average
+-- value of one at today's prices and how many there were (nil and the
+-- count when a price is missing or there are none).
+D.OBSERVED = 20
+function D.Observed(facts, bps)
+	local seen = ns.db and type(ns.db.disenchants) == "table" and type(ns.db.disenchants.bands) == "table" and ns.db.disenchants.bands[facts.band]
+	local n = type(seen) == "table" and tonumber(seen.n) or 0
+	if n <= 0 then return nil, 0 end
+	local sum = 0
+	for id, units in pairs(type(seen.r) == "table" and seen.r or {}) do
+		local unit = unitHere(id, bps)
+		if not unit then return nil, n end
+		sum = sum + (tonumber(units) or 0) / n * unit
+	end
+	return math.floor(sum + 0.5), n
+end
+
+-- An item's advice at this house: its facts, the valuation, the skill it
+-- needs against the character's, the observed average. nil for an item
+-- that cannot be disenchanted. `data`: the tooltip's data, when known.
+function D.Advice(itemID, link, data)
+	local facts = itemID and D.Facts(itemID, link)
+	if not facts or D.Flagged(data) then return nil end
+	local G = ns.Guard
+	if not (G and ns.CraftQueue) then return nil end
+	local bps = cutBps()
+	-- The item at auction: today's price here, never another suffix's.
+	local ask, sold
+	if not link or ns.VariantFromLink(link) == "" then
+		ask, _, sold = G.Ask(itemID)
+	end
+	local vendor = G.VendorPrice(itemID)
+	local lost = 0
+	if ask then
+		local _, _, onSale = ns.Scan and ns.Scan.Price and ns.Scan.Price(itemID)
+		lost = G.ExpectedDepositLoss(vendor, 1, G.SellThrough(sold, onSale), bps > 500)
+	end
+	local r = {}
+	for k, y in ipairs(facts.yields) do
+		r[k] = { p = y[2], min = y[3], max = y[4], ask = (G.Ask(y[1])), vendor = G.VendorPrice(y[1]), i = y[1] }
+	end
+	local v = D.Value({ ask = ask, sold = sold, cut = bps, lost = lost, vendor = vendor, r = r })
+	local rank = D.Rank()
+	local observed, n = D.Observed(facts, bps)
+	return { facts = facts, value = v, results = r, skill = facts.skill, rank = rank, can = rank ~= nil and rank >= facts.skill, observed = observed, n = n }
+end
+
+-- ---------------------------------------------------------- the words
+
+local GOLD, GREEN, ORANGE, GREY = { 0.85, 0.72, 0.4 }, { 0.4, 0.86, 0.5 }, { 1, 0.76, 0.3 }, { 0.62, 0.62, 0.62 }
+
+local function coins(c) return ns.Coins(c) end
+
+local function needs(skill)
+	if skill <= 1 then return T("Serve Incantamento", "Needs Enchanting") end
+	return string.format(T("Serve Incantamento %d", "Needs Enchanting %d"), skill)
+end
+
+-- The tooltip's line: the verdict word (or the skill it needs) and the
+-- three options, the better first. Returns left, right, color.
+function D.Line(a)
+	local v = a.value
+	local options = {}
+	local de
+	if v.de then
+		de = string.format(T("disincanto ~%s (stima", "disenchant ~%s (estimate"), coins(v.de))
+		if a.observed and a.n >= D.OBSERVED then
+			de = de .. string.format(T("; %s osservato su %d", "; %s observed over %d"), coins(a.observed), a.n)
+		end
+		de = de .. ")"
+	else
+		de = T("disincanto: manca un prezzo", "disenchant: a price is missing")
+	end
+	options[#options + 1] = { v.de, de }
+	if v.merchant then options[#options + 1] = { v.merchant, string.format(T("mercante %s", "merchant %s"), coins(v.merchant)) } end
+	if v.auction then
+		options[#options + 1] = { v.auction, string.format(T("asta %s", "auction %s"), coins(v.auction)) }
+	elseif v.sells then
+		options[#options + 1] = { nil, T("asta: nessun prezzo", "auction: no price") }
+	else
+		options[#options + 1] = { nil, T("asta: non si vende", "auction: does not sell") }
+	end
+	-- The better first; those without a number last, in their order.
+	for k, o in ipairs(options) do o[3] = k end
+	table.sort(options, function(x, y)
+		if x[1] and y[1] then
+			if x[1] ~= y[1] then return x[1] > y[1] end
+		elseif x[1] or y[1] then
+			return x[1] ~= nil
+		end
+		return x[3] < y[3]
+	end)
+	local parts = {}
+	for k, o in ipairs(options) do parts[k] = o[2] end
+	local right = table.concat(parts, " · ")
+	right = right:sub(1, 1):upper() .. right:sub(2)
+	local left, color
+	if v.best == "disenchant" then
+		if a.can then left, color = T("Disincantalo", "Disenchant it"), GOLD else left, color = needs(a.skill), ORANGE end
+	elseif v.best == "merchant" then
+		left, color = T("Vendilo al mercante", "Sell it to a merchant"), ORANGE
+	elseif v.best == "auction" then
+		left, color = T("Mettilo all'asta", "Put it up for auction"), GREEN
+	elseif v.best == "tie" then
+		left, color = T("Si equivalgono", "They are even"), GREY
+	else
+		left, color = T("Non si sa", "Unknown"), GREY
+	end
+	return left, right, color
+end
+
+local function itemName(id)
+	local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+	if not name and C_Item and C_Item.GetItemInfo then name = C_Item.GetItemInfo(id) end
+	return ns.Plain(name or ("#" .. tostring(id)))
+end
+
+local function percent(p)
+	local x = p * 100
+	if math.abs(x - math.floor(x + 0.5)) < 1e-9 then return string.format("%d%%", math.floor(x + 0.5)) end
+	return string.format("%.1f%%", x)
+end
+
+-- Under Shift: each result with its chance, quantity and value, the skill
+-- needed against the character's, the player's own count for the band.
+function D.Details(a)
+	local out = {}
+	for k, r in ipairs(a.results) do
+		local qty = r.min == r.max and tostring(r.min) or (r.min .. "-" .. r.max)
+		local unit = a.value.units[k]
+		out[#out + 1] = { string.format("%s  %s × %s", percent(r.p), qty, itemName(r.i)), unit and string.format(T("%s l'uno", "%s each"), coins(unit)) or T("nessun prezzo", "no price") }
+	end
+	local skill = string.format(T("Richiede Incantamento %d", "Requires Enchanting %d"), a.skill)
+	if a.rank then skill = skill .. string.format(T(" (tu %d)", " (you %d)"), a.rank) else skill = skill .. T(" (non ce l'hai)", " (you have none)") end
+	out[#out + 1] = { skill }
+	if a.n > 0 then
+		local text = string.format(T("I tuoi disincanti di questa fascia: %d", "Your disenchants of this band: %d"), a.n)
+		if a.n < D.OBSERVED then text = text .. string.format(T(" (la media da %d)", " (the average from %d)"), D.OBSERVED) end
+		out[#out + 1] = { text }
+	end
+	out[#out + 1] = { T("Stima dalle regole del gioco; i tuoi risultati restano su questo computer.", "An estimate from the game's rules; your results stay on this computer.") }
+	return out
+end
+
+-- The tooltip's one line for an item (Market.lua's block).
+function D.Tooltip(tooltip, a)
+	local left, right, c = D.Line(a)
+	tooltip:AddDoubleLine(left, right, c[1], c[2], c[3], 1, 1, 1)
+end
+
+-- The details, while Shift is held.
+function D.TooltipDetails(tooltip, a)
+	for _, l in ipairs(D.Details(a)) do
+		if l[2] then tooltip:AddDoubleLine("|cffaaaaaa" .. l[1] .. "|r", l[2], 1, 1, 1, 0.75, 0.75, 0.75) else tooltip:AddLine("|cff888888" .. l[1] .. "|r", 1, 1, 1, true) end
+	end
+end
+
+-- The line of a listing at the auction house: buying it at `price` to
+-- disenchant it earns or loses, and how much over the price. nil for an
+-- item that cannot be disenchanted.
+function D.BuyLine(itemID, link, price)
+	local a = D.Advice(itemID, link)
+	if not a then return nil end
+	local profit, roi = D.Purchase(a.value.de, price)
+	local text, color
+	if not profit then
+		text, color = T("Comprarlo per disincantare: manca un prezzo", "Buying it to disenchant: a price is missing"), GREY
+	else
+		local pct = math.floor(math.abs(roi) * 100 + 0.5)
+		if profit < 0 then
+			text, color = string.format(T("Comprarlo per disincantare: perde %s (−%d%%)", "Buying it to disenchant: loses %s (−%d%%)"), coins(-profit), pct), ORANGE
+		else
+			text, color = string.format(T("Comprarlo per disincantare: rende +%s (+%d%%)", "Buying it to disenchant: earns +%s (+%d%%)"), coins(profit), pct), GREEN
+		end
+	end
+	if not a.can then text = text .. " · " .. needs(a.skill):gsub("^%u", string.lower) end
+	return text, color
+end
+
+-- On an essence: one line when converting it before selling fetches more
+-- than selling it as it is (each at what it nets after the cut, or a
+-- merchant's price). nil otherwise.
+function D.EssenceLine(itemID)
+	local other, greater = D.EssencePair(itemID)
+	if not other then return nil end
+	local bps = cutBps()
+	local lesser, big
+	if greater then lesser, big = unitHere(other, bps), unitHere(itemID, bps) else lesser, big = unitHere(itemID, bps), unitHere(other, bps) end
+	local way, gain = D.Conversion(lesser, big)
+	if greater and way == "split" then
+		return string.format(T("3 Inferiori valgono più di 1 Superiore: convertila prima di vendere (+%s a conversione)", "3 Lesser are worth more than 1 Greater: convert it before selling (+%s a conversion)"), coins(gain))
+	elseif not greater and way == "join" then
+		return string.format(T("1 Superiore vale più di 3 Inferiori: convertile prima di vendere (+%s a conversione)", "1 Greater is worth more than 3 Lesser: convert them before selling (+%s a conversion)"), coins(gain))
+	end
+	return nil
+end
+
+-- --------------------------------------------- the player's own results
+
+D.LOG = 100 -- disenchants kept one by one (the bands keep every count)
+D.KINDS = 8 -- different results kept a band
+
+local function store()
+	local db = ns.db
+	if not db then return nil end
+	if type(db.disenchants) ~= "table" then db.disenchants = {} end
+	local s = db.disenchants
+	if type(s.bands) ~= "table" then s.bands = {} end
+	if type(s.log) ~= "table" then s.log = {} end
+	return s
+end
+
+-- Records one disenchant: the item and what came out ({ [item] = units }).
+-- The bands keep the counts the average is made of; the log keeps the
+-- last ones, capped.
+function D.Record(itemID, facts, got)
+	local s = store()
+	if not (s and facts and type(got) == "table") then return false end
+	local band = s.bands[facts.band]
+	if type(band) ~= "table" then
+		band = { n = 0, r = {} }
+		s.bands[facts.band] = band
+	end
+	band.n = (tonumber(band.n) or 0) + 1
+	local kinds = 0
+	for _ in pairs(band.r) do kinds = kinds + 1 end
+	local copy = {}
+	for id, units in pairs(got) do
+		if band.r[id] or kinds < D.KINDS then
+			if not band.r[id] then kinds = kinds + 1 end
+			band.r[id] = (tonumber(band.r[id]) or 0) + units
+		end
+		copy[id] = units
+	end
+	s.log[#s.log + 1] = { at = ns.Now(), i = itemID, q = facts.quality, l = facts.level, b = facts.band, r = copy }
+	while #s.log > D.LOG do table.remove(s.log, 1) end
+	return true
+end
+
+-- The cast, as the client tells it: Disenchant's spell (13262 in the
+-- classic-era game; another number with the same name counts too), the
+-- item locked in the bags while it is cast, then the loot window's slots.
+D.SPELL = 13262
+function D.IsDisenchant(spellID)
+	if spellID == nil or ns.Secret(spellID) then return false end
+	if spellID == D.SPELL then return true end
+	local name = C_Spell and C_Spell.GetSpellName
+	if type(name) ~= "function" then return false end
+	local ok1, a = pcall(name, spellID)
+	local ok2, b = pcall(name, D.SPELL)
+	return ok1 and ok2 and a ~= nil and a == b
+end
+
+local function slotInfo(bag, slot)
+	local get = C_Container and C_Container.GetContainerItemInfo
+	if not get then return nil end
+	local ok, info = pcall(get, bag, slot)
+	return ok and type(info) == "table" and info or nil
+end
+
+-- The item being disenchanted: the one the client just locked, else a
+-- locked item in the bags that can be disenchanted.
+local function lockedItem()
+	local l = D.locked
+	if l then
+		local info = slotInfo(l.bag, l.slot)
+		if info and info.isLocked and info.itemID == l.id then return info end
+	end
+	local bags = ns.BagIDs and ns.BagIDs() or { 0, 1, 2, 3, 4 }
+	for _, bag in ipairs(bags) do
+		local n = C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerNumSlots(bag) or 0
+		for slot = 1, n do
+			local info = slotInfo(bag, slot)
+			if info and info.isLocked and D.Facts(info.itemID, info.hyperlink) then return info end
+		end
+	end
+	return nil
+end
+
+local function begin()
+	local info = lockedItem()
+	local facts = info and D.Facts(info.itemID, info.hyperlink)
+	D.pending = facts and { id = info.itemID, facts = facts, at = ns.Now() } or nil
+	return D.pending
+end
+
+-- The loot window after a disenchant: what came out, recorded. A slot from
+-- a creature or an object is someone else's loot.
+local OTHER = { "^Creature", "^GameObject", "^Vehicle", "^Pet" }
+function D.ReadLoot()
+	local p = D.pending
+	if not (p and p.done and ns.Now() - p.done <= 5) then return false end
+	if not (GetNumLootItems and GetLootSlotLink) then return false end
+	local got, any = {}, false
+	for slot = 1, (GetNumLootItems() or 0) do
+		local source = GetLootSourceInfo and GetLootSourceInfo(slot)
+		local foreign = false
+		for _, pattern in ipairs(OTHER) do
+			if type(source) == "string" and source:find(pattern) then foreign = true end
+		end
+		local link = not foreign and GetLootSlotLink(slot)
+		local id = type(link) == "string" and tonumber(link:match("item:(%d+)"))
+		if id then
+			local qty = GetLootSlotInfo and select(3, GetLootSlotInfo(slot))
+			qty = math.max(1, math.floor(tonumber(qty) or 1))
+			got[id], any = (got[id] or 0) + qty, true
+		end
+	end
+	if not any then return false end
+	D.pending = nil
+	return D.Record(p.id, p.facts, got)
+end
+
+-- Off when this client lacks what the record reads (said in /ac selftest).
+N.Define("disenchant", { "Disincanto: i tuoi risultati", "Disenchant: your results" }, { "si aggancia al login", "attaches at login" })
+N.Define("auction:disenchant", { "Asta: comprarlo per disincantare", "Auction: buying to disenchant" }, { "si aggancia quando apri la casa d'aste", "attaches when the auction house opens" })
+
+function D.Attach()
+	N.Try("disenchant", function()
+		local missing = N.Missing({ { "GetNumLootItems", "function" }, { "GetLootSlotLink", "function" }, { "GetLootSlotInfo", "function" },
+			{ "C_Container.GetContainerItemInfo", "function" }, { "C_Container.GetContainerNumSlots", "function" } })
+		if missing then return false, missing end
+		local valid = C_EventUtils and C_EventUtils.IsEventValid
+		for _, event in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "ITEM_LOCK_CHANGED", "LOOT_OPENED" }) do
+			if valid and not valid(event) then return false, event end
+		end
+		return true
+	end)
+	return N.by.disenchant.state == "attached"
+end
+
+local function recording() return N.by.disenchant.state == "attached" end
+
+ns.On("PLAYER_LOGIN", function() D.Attach() end)
+ns.On("ITEM_LOCK_CHANGED", function(_, bag, slot)
+	if not (recording() and slot) then return end
+	local info = slotInfo(bag, slot)
+	if info and info.isLocked then D.locked = { bag = bag, slot = slot, id = info.itemID } end
+end)
+-- The player's own Disenchant (a cast the client keeps secret is none).
+local function mine(unit, spellID)
+	return not ns.Secret(unit) and unit == "player" and D.IsDisenchant(spellID)
+end
+ns.On("UNIT_SPELLCAST_START", function(_, unit, _, spellID)
+	if recording() and mine(unit, spellID) then begin() end
+end)
+ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
+	if not (recording() and mine(unit, spellID)) then return end
+	local p = D.pending or begin()
+	if p then p.done = ns.Now() end
+end)
+local function failed(_, unit, _, spellID)
+	if mine(unit, spellID) then D.pending = nil end
+end
+ns.On("UNIT_SPELLCAST_FAILED", failed)
+ns.On("UNIT_SPELLCAST_INTERRUPTED", failed)
+ns.On("LOOT_READY", function() if recording() then ns.Safe(D.ReadLoot) end end)
+-- The window that opens after the cast is the disenchant's: when it held
+-- none of it (someone else's loot), the cast is not waited for any more.
+ns.On("LOOT_OPENED", function()
+	if not recording() then return end
+	local ok, read = pcall(D.ReadLoot)
+	if not ok then ns.RecordError(read) end
+	if not (ok and read) and D.pending and D.pending.done then D.pending = nil end
+end)
+ns.On("LOOT_CLOSED", function() D.pending = nil end)
+
+-- --------------------------------------------- a listing at the house
+
+-- The game's tooltip of a listing (Blizzard_AuctionHouseUI's
+-- AuctionHouseUtil.SetAuctionHouseTooltip): one more line with what
+-- buying it to disenchant earns or loses, at the listing's price.
+function D.OnListingTooltip(_, rowData)
+	if type(rowData) ~= "table" or type(GameTooltip) ~= "table" then return end
+	local key = rowData.itemKey
+	local id = type(key) == "table" and tonumber(key.itemID)
+	local qty = math.max(1, tonumber(rowData.quantity) or 1)
+	local price = tonumber(rowData.buyoutAmount)
+	price = price and math.floor(price / qty) or tonumber(rowData.minPrice)
+	if not (id and price and price > 0) then return end
+	local text, c = D.BuyLine(id, type(rowData.itemLink) == "string" and rowData.itemLink or nil, price)
+	if not text then return end
+	GameTooltip:AddLine(text, c[1], c[2], c[3])
+	GameTooltip:Show()
+end
+
+function D.AttachAuction()
+	N.Try("auction:disenchant", function()
+		if type(AuctionHouseFrame) ~= "table" then
+			return "wait", T("la casa d'aste non è ancora caricata (il gioco la carica alla prima apertura)", "the auction house is not loaded yet (the game loads it when first opened)")
+		end
+		local missing = N.Missing({ { "AuctionHouseUtil.SetAuctionHouseTooltip", "function" } })
+		if missing then return false, missing end
+		return N.Hook(AuctionHouseUtil, "SetAuctionHouseTooltip", D.OnListingTooltip)
+	end)
+end
+
+ns.On("ADDON_LOADED", function(_, name)
+	if name == "Blizzard_AuctionHouseUI" then D.AttachAuction() end
+end)
+ns.On("AUCTION_HOUSE_SHOW", function() D.AttachAuction() end)

@@ -120,6 +120,20 @@ pub struct ItemDetail {
     pub expected_price_1d: Option<i64>,
     #[serde(default)]
     pub expected_price_3d: Option<i64>,
+    /// For an item that can be disenchanted: disenchant it, sell it to a
+    /// merchant or at auction (an estimate from the game's rules).
+    #[serde(default)]
+    pub disenchant: Option<DisenchantView>,
+}
+
+/// An item's three options and the best ([`capital_core::disenchant`]),
+/// the Enchanting skill it needs and its results' names, in the order of
+/// `value.yields`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DisenchantView {
+    pub value: capital_core::disenchant::DisenchantValue,
+    pub skill: u32,
+    pub names: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -300,6 +314,12 @@ impl Engine {
         };
         let expected = |days: f64| book.as_ref().and_then(|(_, b)| b.expected_price(item_id, days));
         let (expected_price_1d, expected_price_3d) = (expected(1.0), expected(3.0));
+        // Gear: disenchanted at the house's prices of its results.
+        let disenchant = book.as_ref().and_then(|(_, b)| {
+            let (value, skill) = capital_core::disenchant::disenchant_in(b, &item)?;
+            let names = value.yields.iter().map(|y| b.name(y.item_id)).collect();
+            Some(DisenchantView { value, skill, names })
+        });
         // The house's check of the pull back toward the week, for the group
         // of its items by copper traded a day this one is in: where the pull
         // was significantly worse than the price staying on the last days
@@ -330,6 +350,7 @@ impl Engine {
             holdings,
             watch,
             source_url,
+            disenchant,
         })
     }
 

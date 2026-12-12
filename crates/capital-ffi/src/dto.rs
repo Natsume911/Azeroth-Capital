@@ -846,6 +846,66 @@ pub struct ItemDetail {
     /// What its market value is expected to be in a day and in three.
     pub expected_price_1d: Option<i64>,
     pub expected_price_3d: Option<i64>,
+    /// For an item that can be disenchanted: its three options and the
+    /// best (an estimate from the game's rules).
+    pub disenchant: Option<DisenchantInfo>,
+}
+
+/// Disenchant an item, sell it to a merchant or at auction: the expected
+/// value of disenchanting one (its results at the house's prices after
+/// the cut, or a merchant's; `None` when a result has no price), what a
+/// merchant pays (`None`: merchants do not buy it), what it nets at
+/// auction (`None` without a price, or when the house sells none), and
+/// the best.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct DisenchantInfo {
+    pub expected: Option<i64>,
+    pub merchant: Option<i64>,
+    pub auction: Option<i64>,
+    /// `disenchant`, `merchant`, `auction`, `tie` (two are worth the
+    /// most) or `unknown` (a price the comparison needs is missing).
+    pub best: String,
+    /// The Enchanting skill it needs.
+    pub skill: u32,
+    pub results: Vec<DisenchantResultInfo>,
+}
+
+/// One possible result of a disenchant: its chance, how many come out
+/// (from `min` to `max`) and what a unit is worth.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct DisenchantResultInfo {
+    pub item_id: u32,
+    pub name: String,
+    pub chance: f64,
+    pub min: u32,
+    pub max: u32,
+    pub unit: Option<i64>,
+}
+
+impl From<&engine::DisenchantView> for DisenchantInfo {
+    fn from(d: &engine::DisenchantView) -> Self {
+        let v = &d.value;
+        DisenchantInfo {
+            expected: v.expected,
+            merchant: v.merchant,
+            auction: v.auction,
+            best: v.best.as_str().into(),
+            skill: d.skill,
+            results: v
+                .yields
+                .iter()
+                .enumerate()
+                .map(|(k, y)| DisenchantResultInfo {
+                    item_id: y.item_id,
+                    name: d.names.get(k).cloned().unwrap_or_default(),
+                    chance: y.chance,
+                    min: y.min,
+                    max: y.max,
+                    unit: y.unit,
+                })
+                .collect(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]

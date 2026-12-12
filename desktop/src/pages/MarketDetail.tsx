@@ -10,7 +10,7 @@ import { call } from "../bridge";
 import { L, locale } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, useLoad } from "../store";
-import { engine, type EventItemInfo, type GameEventInfo, type ItemDetail, type LastTimePathInfo, type LiquidityInfo, type PriceForecast, type PriceRefInfo } from "../generated/engine";
+import { engine, type DisenchantInfo, type EventItemInfo, type GameEventInfo, type ItemDetail, type LastTimePathInfo, type LiquidityInfo, type PriceForecast, type PriceRefInfo } from "../generated/engine";
 import { Chip, Coins, Disclosure, HelpTip, ItemIcon, ItemName, Money, MoneyField, NumberField, Panel, Segmented, Spinner } from "../components/ui";
 import { TimeChart, type Band, type Rule, type Series } from "../components/charts";
 
@@ -169,6 +169,7 @@ export function MarketDetail(p: { itemId: number; onClose: () => void }) {
       <PriceChart d={d} horizon={horizon} setHorizon={setHorizon} event={event} lastTime={lastTime.data ?? null} />
       {refRows.length > 0 && <References refs={refRows} />}
       {(d.liquidity || regionSales(d)) && <LiquidityPanel key={id} d={d} />}
+      {d.disenchant && <Disenchant d={d.disenchant} />}
       {d.crafted_by.length > 0 && <Crafted d={d} />}
       {d.used_in.length > 0 && (
         <Panel title={L("Usato in", "Used in")}>
@@ -747,6 +748,63 @@ function Watch(p: { d: ItemDetail }) {
             {d.watched ? L("Aggiorna avvisi", "Update alerts") : L("Osserva", "Watch")}
           </button>
         </div>
+      </div>
+    </Panel>
+  );
+}
+
+/** The best of an item's options, in words (DisenchantInfo.best). */
+function disenchantVerdict(d: DisenchantInfo): string {
+  switch (d.best) {
+    case "disenchant":
+      return d.skill > 1
+        ? L(`Disincantalo (serve Incantamento ${d.skill}).`, `Disenchant it (it needs Enchanting ${d.skill}).`)
+        : L("Disincantalo.", "Disenchant it.");
+    case "merchant":
+      return L("Vendilo al mercante.", "Sell it to a merchant.");
+    case "auction":
+      return L("Mettilo all'asta.", "Put it up for auction.");
+    case "tie":
+      return L("Due strade rendono uguale: nessuna scelta.", "Two ways pay the same: no pick.");
+    default:
+      return L("Manca un prezzo: nessuna scelta.", "A price is missing: no pick.");
+  }
+}
+
+/**
+ * Disenchant it, sell it to a merchant or at auction, as the addon's line in
+ * the item's tooltip: the three options, the better first, the best marked,
+ * and each result with its chance.
+ */
+function Disenchant(p: { d: DisenchantInfo }) {
+  const d = p.d;
+  const options = [
+    { key: "disenchant", label: L("Disincanto (stima)", "Disenchant (estimate)"), value: d.expected, none: L("manca un prezzo", "a price is missing") },
+    { key: "merchant", label: L("Mercante", "Merchant"), value: d.merchant, none: L("non lo compra", "does not buy it") },
+    { key: "auction", label: L("Asta, netto", "Auction, net"), value: d.auction, none: L("nessun prezzo", "no price") },
+  ].sort((a, b) => (b.value ?? -Infinity) - (a.value ?? -Infinity));
+  // A chance as the game's tables write it: 75 %, 0.5 %.
+  const chance = (c: number) => Fmt.ratio(c, Math.abs(c * 100 - Math.round(c * 100)) < 1e-9 ? 0 : 1);
+  const results = d.results.map((r) => `${chance(r.chance)} ${r.min === r.max ? r.min : `${r.min}-${r.max}`}× ${r.name}`).join(" · ");
+  return (
+    <Panel
+      title={L("Disincanto", "Disenchant")}
+      help={L(
+        "Stima dalle regole del gioco classico: ogni risultato con la sua probabilità, al prezzo di questa casa meno la commissione (o a quello del mercante, se paga di più). Nel gioco l'addon mostra anche la media dei tuoi disincanti.",
+        "An estimate from the classic game's rules: each result with its chance, at this house's price less the cut (or a merchant's, when it pays more). In game the addon also shows the average of your own disenchants.",
+      )}
+    >
+      <div class="col" style={{ gap: "4px" }}>
+        {options.map((o) => (
+          <div key={o.key} class="row" style={{ gap: "6px" }}>
+            <span style={{ fontWeight: o.key === d.best ? 600 : 400 }}>{o.label}</span>
+            {o.key === d.best && <Chip text={L("meglio", "best")} color="var(--profit)" />}
+            <div class="grow" />
+            {o.value === null ? <span class="muted">{o.none}</span> : <Coins copper={o.value} />}
+          </div>
+        ))}
+        <div class="caption">{disenchantVerdict(d)}</div>
+        {results && <div class="caption">{results}</div>}
       </div>
     </Panel>
   );

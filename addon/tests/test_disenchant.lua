@@ -1,0 +1,318 @@
+-- Disenchanting, with Lua 5.1:
+--
+--   cd addon/tests && lua5.1 test_disenchant.lua
+--
+-- The rules looked up (green armor and weapons, blue, epic, white), the
+-- expected value of a disenchant, the tooltip's line with its verdict
+-- (disenchant it, a merchant, the auction house; the skill it needs when
+-- the character's is too low), the line of a listing at the auction house,
+-- the player's own disenchants recorded from the cast, the locked item and
+-- the loot window (their average shown from 20), the essences' conversion
+-- and the record turned off on a client that lacks what it reads.
+
+package.path = "./?.lua;" .. package.path
+local mock = dofile("wow_mock.lua")
+
+local failures, passed = 0, 0
+local function check(cond, msg)
+	if cond then
+		passed = passed + 1
+	else
+		failures = failures + 1
+		io.stderr:write("FAIL: " .. msg .. "\n")
+	end
+end
+local function has(text, part) return type(text) == "string" and text:find(part, 1, true) ~= nil end
+local function joined(lines) return table.concat(lines or {}, " / ") end
+
+local ns = mock.loadAddon("../AzerothCapital")
+mock.fire("ADDON_LOADED", "AzerothCapital")
+mock.fire("PLAYER_LOGIN")
+AzerothCapitalDB.settings.autoScan = false
+local D, N = ns.Disenchant, ns.Native
+
+-- ---------------------------------------------------------------- items
+local HELM, SWORD, CLOTH_CAP, SHIRT, WHITE_SWORD = 990101, 990102, 990103, 990104, 990105
+local SOUL, LESSER_MYSTIC, GREATER_MYSTIC, SMALL_GLOWING = 11083, 11134, 11135, 11138
+-- name, quality, ilvl, min level, stack, what a merchant pays, class, subclass, bind, slot
+mock.itemInfo[HELM] = { "Demo Scaled Helm", 2, 33, 28, 1, 8600, 4, 3, 2, "INVTYPE_HEAD" }
+mock.itemInfo[SWORD] = { "Demo Sword", 2, 33, 28, 1, 8600, 2, 7, 2, "INVTYPE_WEAPON" }
+mock.itemInfo[CLOTH_CAP] = { "Demo Blue Cap", 3, 23, 18, 1, 900, 4, 1, 2, "INVTYPE_HEAD" }
+mock.itemInfo[SHIRT] = { "Demo Green Shirt", 2, 30, 25, 1, 100, 4, 0, 2, "INVTYPE_BODY" }
+mock.itemInfo[WHITE_SWORD] = { "Demo White Sword", 1, 33, 28, 1, 900, 2, 7, 2, "INVTYPE_WEAPON" }
+mock.itemInfo[SOUL] = { "Soul Dust", 1, 30, 0, 20, 0, 7, 12, 0 }
+mock.itemInfo[LESSER_MYSTIC] = { "Lesser Mystic Essence", 2, 35, 0, 10, 0, 7, 12, 0 }
+mock.itemInfo[GREATER_MYSTIC] = { "Greater Mystic Essence", 2, 40, 0, 10, 0, 7, 12, 0 }
+mock.itemInfo[SMALL_GLOWING] = { "Small Glowing Shard", 2, 35, 0, 20, 0, 7, 12, 0 }
+for _, id in ipairs({ HELM, SWORD, CLOTH_CAP, SHIRT, WHITE_SWORD, SOUL, LESSER_MYSTIC, GREATER_MYSTIC, SMALL_GLOWING }) do mock.cachedItems[id] = true end
+local names = { [SOUL] = "Soul Dust", [LESSER_MYSTIC] = "Lesser Mystic Essence", [SMALL_GLOWING] = "Small Glowing Shard" }
+C_Item.GetItemNameByID = function(id) return names[id] end
+
+-- The character's professions: none that disenchants, until it learns.
+local enchanting
+GetProfessions = function() return 1, nil, nil, nil, nil end
+GetProfessionInfo = function()
+	if enchanting then return "Incantamento", 1, enchanting, 150, 0, 0, 333 end
+	return "Alchimia", 1, 165, 225, 0, 0, 171
+end
+
+-- Today's prices at this house: Soul Dust nets 20s, a Lesser Mystic
+-- Essence 1g 5s, the shard 2g (after the 5 % cut); the helm 90s.
+local function prices(helm)
+	AzerothCapitalAppData = {
+		generated = mock.now - 600, market = ns.Scan.Market(), deals = {}, chars = {},
+		prices = { [SOUL] = { 2105, 2105, 900 }, [LESSER_MYSTIC] = { 11052, 11052, 300 }, [SMALL_GLOWING] = { 21052, 21052, 50 },
+			[GREATER_MYSTIC] = { 30000, 30000, 100 }, [HELM] = { helm, helm, 100 }, [SWORD] = { helm, helm, 100 } },
+	}
+end
+prices(9000)
+
+local function tooltip(id, link)
+	local t = mock.newTooltip(link or mock.link(id))
+	mock.tooltipHooks[1](t, { id = id })
+	return t
+end
+local function lineWith(t, part)
+	for _, l in ipairs(t.lines) do if has(l, part) then return l end end
+	return nil
+end
+
+-- ------------------------------------------------------------ the rules
+do
+	local armor = D.Yields(2, "armor", 23)
+	check(armor and #armor == 3 and armor[1][1] == 10940 and armor[1][2] == 0.75 and armor[1][3] == 4 and armor[1][4] == 6, "green armor of 21-25: 4 to 6 Strange Dust three times in four")
+	check(armor[2][1] == 10998 and armor[2][2] == 0.15 and armor[3][1] == 10978 and armor[3][2] == 0.10, "then the Lesser Astral Essence and the shard")
+	local weapon = D.Yields(2, "weapon", 23)
+	check(weapon[1][2] == 0.15 and weapon[2][2] == 0.75, "a green weapon swaps the dust's and the essence's chances")
+	check(D.Yields(2, "armor", 20)[2][1] == 10939 and D.Yields(2, "armor", 21)[2][1] == 10998, "the bands' edges: 20 and 21")
+	check(D.Yields(3, "armor", 33)[1][1] == SMALL_GLOWING and #D.Yields(3, "weapon", 63) == 2, "a blue item gives a shard (a Nexus Crystal, rarely, from 56)")
+	check(D.Yields(4, "armor", 58)[1][1] == 20725 and D.Yields(4, "weapon", 78)[2][3] == 2 and D.Yields(4, "armor", 78)[1][4] == 2, "an epic gives Nexus Crystals")
+	check(D.Yields(1, "armor", 33) == nil and D.Yields(0, "weapon", 33) == nil and D.Yields(5, "weapon", 70) == nil, "white, grey and legendary items give nothing")
+	check(D.Skill(15) == 1 and D.Skill(21) == 25 and D.Skill(33) == 75 and D.Skill(60) == 200 and D.Skill(61) == 225, "the skill it needs rises with the item level")
+	for _, r in ipairs(D.RULES) do
+		local total = 0
+		for _, y in ipairs(r[4]) do total = total + y[2] end
+		check(math.abs(total - 1) < 1e-9, "every band's chances add up to one: " .. tostring(r[1]) .. " " .. tostring(r[3]))
+	end
+	local f = D.Facts(HELM)
+	check(f and f.quality == 2 and f.gear == "armor" and f.level == 33 and f.skill == 75 and f.band == "2:armor:35", "a green helm: its facts from the client")
+	check(D.Facts(SHIRT) == nil and D.Facts(WHITE_SWORD) == nil and D.Facts(SOUL) == nil, "a shirt, a white sword, a material: nothing")
+end
+
+-- ---------------------------------------------------- the expected value
+do
+	-- 0.75 × 3.5 × 20s + 0.20 × 1.5 × 1g 5s + 0.05 × 1 × 2g = 52s 50c + 31s 50c + 10s = 94s.
+	local v = D.Value({ ask = 9000, sold = 10, cut = 500, lost = 272, vendor = 8600, r = {
+		{ p = 0.75, min = 2, max = 5, ask = 2105 }, { p = 0.20, min = 1, max = 2, ask = 11052 }, { p = 0.05, min = 1, max = 1, ask = 21052 } } })
+	check(v.de == 9400 and v.units[1] == 2000 and v.units[2] == 10500 and v.units[3] == 20000, "the expected value of a disenchant: " .. tostring(v.de))
+	check(v.auction == 8278 and v.merchant == 8600 and v.best == "disenchant", "against 82s 78c at auction and 86s from a merchant: disenchant it")
+	local unknown = D.Value({ ask = 9000, cut = 500, vendor = 8600, r = { { p = 1, min = 1, max = 1 } } })
+	check(unknown.de == nil and unknown.best == "unknown", "a result without a price: unknown, never guessed")
+	check(D.Value({ ask = 1000, cut = 500, r = { { p = 1, min = 1, max = 1, ask = 1000 } } }).best == "tie", "the same either way: a tie")
+	local profit, roi = D.Purchase(9400, 11800)
+	check(profit == -2400 and math.abs(roi + 2400 / 11800) < 1e-12, "bought at 1g 18s, it loses 24s")
+	check(D.Purchase(nil, 11800) == nil, "and nothing when the value is unknown")
+end
+
+-- --------------------------------------------- the tooltip and verdicts
+do
+	-- No Enchanting: the verdict to disenchant becomes the skill it needs.
+	local t = tooltip(HELM)
+	local line = lineWith(t, "Disincanto ~")
+	check(line == "Serve Incantamento 75 | Disincanto ~94s (stima) · mercante 86s · asta 82s 78c", "no Enchanting: the skill it needs instead of the verdict: " .. joined(t.lines))
+	-- An enchanter of 60: still too low.
+	enchanting = 60
+	check(lineWith(tooltip(HELM), "Disincanto ~") == "Serve Incantamento 75 | Disincanto ~94s (stima) · mercante 86s · asta 82s 78c", "a skill of 60 is not 75")
+	enchanting = 120
+	t = tooltip(HELM)
+	check(lineWith(t, "Disincanto ~") == "Disincantalo | Disincanto ~94s (stima) · mercante 86s · asta 82s 78c", "an enchanter: disenchant it, the better first: " .. joined(t.lines))
+	check(not lineWith(t, "Al mercante") and not lineWith(t, "Vendi a"), "and the first line does not say to sell it: " .. joined(t.lines))
+	-- One line more than the block had: the first line, this one, the price and the sales a day.
+	check(#t.lines == 4 and has(t.lines[3], "Prezzo") and has(t.lines[4], "Venduti al giorno"), "one line added by default: " .. joined(t.lines))
+	local before = #t.lines
+	-- The details only under Shift: each result, its chance and value.
+	local shift = IsShiftKeyDown
+	IsShiftKeyDown = function() return true end
+	t = tooltip(HELM)
+	IsShiftKeyDown = shift
+	check(lineWith(t, "75%  2-5 × Soul Dust") and has(lineWith(t, "75%  2-5 × Soul Dust"), "20s l'uno") and lineWith(t, "5%  1 × Small Glowing Shard"), "under Shift: each result with its chance, quantity and value: " .. joined(t.lines))
+	check(lineWith(t, "Richiede Incantamento 75 (tu 120)") and lineWith(t, "restano su questo computer"), "the skill against the character's, and that the results stay here")
+	check(#t.lines > before, "more lines under Shift than without")
+	-- At auction it nets more: put it up for auction.
+	prices(10917)
+	t = tooltip(HELM)
+	check(lineWith(t, "isincanto ~") == "Mettilo all'asta | Asta 1g 1s · disincanto ~94s (stima) · mercante 86s", "the auction nets 1g 1s: put it up for auction: " .. joined(t.lines))
+	-- A merchant pays more than both.
+	mock.itemInfo[HELM][6] = 12000
+	t = tooltip(HELM)
+	check(lineWith(t, "isincanto ~") == "Vendilo al mercante | Mercante 1g 20s · asta 99s 93c · disincanto ~94s (stima)", "a merchant pays 1g 20s: sell it to a merchant: " .. joined(t.lines))
+	mock.itemInfo[HELM][6] = 8600
+	prices(9000)
+	-- The game's other words.
+	ns.SetLanguage("en")
+	check(lineWith(tooltip(HELM), "Disenchant ~") == "Disenchant it | Disenchant ~94s (estimate) · merchant 86s · auction 82s 78c", "in English: " .. joined(tooltip(HELM).lines))
+	ns.SetLanguage("it")
+	-- A suffix of its own: another suffix's price is no reference.
+	local monkey = "|cff1eff00|Hitem:" .. HELM .. "::::::::38::::1:12743|h[Demo Scaled Helm of the Monkey]|h|r"
+	check(lineWith(tooltip(HELM, monkey), "Disincanto ~") == "Non si sa | Disincanto ~94s (stima) · mercante 86s · asta: nessun prezzo", "a helm of the Monkey: no auction price, no verdict: " .. joined(tooltip(HELM, monkey).lines))
+	-- Known to sell none here: the disenchant and the merchant compete.
+	AzerothCapitalAppData.prices[HELM] = { 9000, 9000, 0 }
+	check(lineWith(tooltip(HELM), "isincanto ~") == "Disincantalo | Disincanto ~94s (stima) · mercante 86s · asta: non si vende", "the house sells none: " .. joined(tooltip(HELM).lines))
+	prices(9000)
+	-- A blue cap: a Small Glimmering Shard, no price for it.
+	check(lineWith(tooltip(CLOTH_CAP), "isincanto") == "Non si sa | Mercante 9s · disincanto: manca un prezzo · asta: nessun prezzo", "a missing price is said: " .. joined(tooltip(CLOTH_CAP).lines))
+	-- White, a shirt, a material: no such line.
+	for _, id in ipairs({ WHITE_SWORD, SHIRT, SOUL }) do
+		check(not lineWith(tooltip(id), "isincant"), "nothing for item " .. id .. ": " .. joined(tooltip(id).lines))
+	end
+	-- The game's word that the item cannot be disenchanted, when written.
+	ITEM_DISENCHANT_NOT_DISENCHANTABLE = "Cannot be disenchanted"
+	local tt = mock.newTooltip(mock.link(HELM))
+	mock.tooltipHooks[1](tt, { id = HELM, lines = { { leftText = "Demo Scaled Helm" }, { leftText = "Cannot be disenchanted" } } })
+	check(not lineWith(tt, "Disincanto ~"), "flagged by the game: nothing")
+	ITEM_DISENCHANT_NOT_DISENCHANTABLE = nil
+	-- The verdict alone (the first line of the tooltip).
+	local v = ns.Verdict(HELM, mock.link(HELM))
+	check(v == nil or (v.kind ~= "vendor" and v.kind ~= "sell"), "the verdict does not say to sell what is worth more disenchanted: " .. tostring(v and v.text))
+end
+
+-- ------------------------------------------------- a listing at the house
+do
+	local ah = mock.installBlizzardFrames()
+	ah:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(N.by["auction:disenchant"].state == "attached", "the listing's tooltip hook attaches: " .. tostring(N.by["auction:disenchant"].why))
+	AuctionHouseUtil.SetAuctionHouseTooltip({}, { itemKey = { itemID = HELM }, buyoutAmount = 11800, quantity = 1, owners = { "Seller" } })
+	local lines = GameTooltip.lines
+	check(lines[#lines] == "Comprarlo per disincantare: perde 24s (−20%)", "bought at 1g 18s it loses 24s, a fifth of the price: " .. joined(lines))
+	AuctionHouseUtil.SetAuctionHouseTooltip({}, { itemKey = { itemID = HELM }, buyoutAmount = 8000, quantity = 1 })
+	lines = GameTooltip.lines
+	check(lines[#lines] == "Comprarlo per disincantare: rende +14s (+18%)", "at 80s it earns 14s: " .. joined(lines))
+	-- A browse result: its lowest price. A sword of the same level gives
+	-- mostly essence: 1g 42s 13c expected.
+	AuctionHouseUtil.SetAuctionHouseTooltip({}, { itemKey = { itemID = SWORD }, minPrice = 15000 })
+	lines = GameTooltip.lines
+	check(lines[#lines] == "Comprarlo per disincantare: perde 7s 87c (−5%)", "a browse result at 1g 50s: " .. joined(lines))
+	enchanting = nil
+	AuctionHouseUtil.SetAuctionHouseTooltip({}, { itemKey = { itemID = HELM }, buyoutAmount = 8000, quantity = 1 })
+	lines = GameTooltip.lines
+	check(lines[#lines] == "Comprarlo per disincantare: rende +14s (+18%) · serve Incantamento 75", "without the skill, it says so: " .. joined(lines))
+	enchanting = 120
+	AuctionHouseUtil.SetAuctionHouseTooltip({}, { itemKey = { itemID = WHITE_SWORD }, buyoutAmount = 500 })
+	check(not has(GameTooltip.lines[#GameTooltip.lines], "disincantare"), "nothing for a white item")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+end
+
+-- ------------------------------------------------- the essences
+do
+	-- Three lesser net 3 × 1g 5s = 3g 15s; one greater 2g 85s: split it.
+	local line = lineWith(tooltip(GREATER_MYSTIC), "Inferiori")
+	check(line == "|cffd9b8663 Inferiori valgono più di 1 Superiore: convertila prima di vendere (+30s a conversione)|r", "on the greater: three lesser fetch 30s more: " .. tostring(line))
+	check(not lineWith(tooltip(LESSER_MYSTIC), "Superiore"), "and nothing on the lesser")
+	-- One greater at 4g (3g 80c net): join them.
+	AzerothCapitalAppData.prices[GREATER_MYSTIC] = { 40000, 40000, 100 }
+	line = lineWith(tooltip(LESSER_MYSTIC), "Superiore")
+	check(line == "|cffd9b8661 Superiore vale più di 3 Inferiori: convertile prima di vendere (+65s a conversione)|r", "on the lesser: one greater fetches 65s more: " .. tostring(line))
+	check(not lineWith(tooltip(GREATER_MYSTIC), "Inferiori"), "and nothing on the greater")
+	-- Worth the same: no line.
+	AzerothCapitalAppData.prices[GREATER_MYSTIC] = { 33157, 33157, 100 }
+	check(not lineWith(tooltip(LESSER_MYSTIC), "Superiore") and not lineWith(tooltip(GREATER_MYSTIC), "Inferiori"), "worth the same: nothing either way")
+	check(D.Conversion(100, 250) == "split" and select(2, D.Conversion(100, 330)) == 30 and D.Conversion(nil, 300) == nil, "the rule")
+	AzerothCapitalAppData.prices[GREATER_MYSTIC] = { 30000, 30000, 100 }
+end
+
+-- ----------------------------------------- the player's own disenchants
+local function disenchant(loot, opts)
+	opts = opts or {}
+	mock.containers[2] = { { itemID = HELM, stackCount = 1, locked = true } }
+	mock.fire("ITEM_LOCK_CHANGED", 2, 1)
+	mock.fire("UNIT_SPELLCAST_START", "player", "Cast-3-1", opts.spell or 13262)
+	if opts.interrupted then
+		mock.fire("UNIT_SPELLCAST_INTERRUPTED", "player", "Cast-3-1", opts.spell or 13262)
+	else
+		mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3-1", opts.spell or 13262)
+	end
+	mock.containers[2] = nil
+	mock.loot = loot
+	mock.fire("LOOT_READY", false)
+	mock.fire("LOOT_OPENED", false)
+	mock.fire("LOOT_CLOSED")
+	mock.loot = {}
+end
+local SOURCE = "Item-5555-0-4000000012345678"
+do
+	check(N.by.disenchant.state == "attached", "the record attaches at login")
+	check(AzerothCapitalDB.disenchants == nil, "nothing saved before the first disenchant")
+	disenchant({ { link = mock.link(SOUL), quantity = 3, source = SOURCE } })
+	local s = AzerothCapitalDB.disenchants
+	local band = s and s.bands["2:armor:35"]
+	check(band and band.n == 1 and band.r[SOUL] == 3, "a disenchant recorded: the band and what came out")
+	check(#s.log == 1 and s.log[1].i == HELM and s.log[1].q == 2 and s.log[1].l == 33 and s.log[1].r[SOUL] == 3, "and in the log: the item, its quality, its level")
+	-- Cancelled, someone else's loot, another spell: nothing.
+	disenchant({ { link = mock.link(SOUL), quantity = 2, source = SOURCE } }, { interrupted = true })
+	disenchant({ { link = mock.link(SOUL), quantity = 2, source = "Creature-0-1-0-1-1-1" } })
+	disenchant({ { link = mock.link(SOUL), quantity = 2, source = SOURCE } }, { spell = 2330 })
+	-- A cast the client keeps secret (in an encounter) is not read.
+	issecretvalue = function(v) return v == "secret" end
+	mock.containers[2] = { { itemID = HELM, stackCount = 1, locked = true } }
+	mock.fire("UNIT_SPELLCAST_START", "secret", "Cast-3-1", 13262)
+	mock.fire("UNIT_SPELLCAST_SUCCEEDED", "secret", "Cast-3-1", 13262)
+	mock.containers[2] = nil
+	mock.loot = { { link = mock.link(SOUL), quantity = 2, source = SOURCE } }
+	mock.fire("LOOT_OPENED", false)
+	mock.fire("LOOT_CLOSED")
+	mock.loot = {}
+	issecretvalue = nil
+	check(band.n == 1 and band.r[SOUL] == 3, "an interrupted cast, a creature's loot, another spell, a secret cast: nothing recorded")
+	-- Fewer than 20: the count under Shift, no average yet.
+	for _ = 1, 14 do disenchant({ { link = mock.link(SOUL), quantity = 3, source = SOURCE } }) end
+	for _ = 1, 4 do disenchant({ { link = mock.link(LESSER_MYSTIC), quantity = 1, source = SOURCE } }) end
+	check(band.n == 19, "nineteen disenchants: " .. tostring(band.n))
+	check(lineWith(tooltip(HELM), "Disincanto ~") == "Disincantalo | Disincanto ~94s (stima) · mercante 86s · asta 82s 78c", "under twenty: the estimate alone")
+	local shift = IsShiftKeyDown
+	IsShiftKeyDown = function() return true end
+	check(lineWith(tooltip(HELM), "I tuoi disincanti di questa fascia: 19 (la media da 20)"), "and the count under Shift: " .. joined(tooltip(HELM).lines))
+	IsShiftKeyDown = shift
+	-- The twentieth: 45 Soul Dust, 4 essences and a shard in 20 disenchants,
+	-- 76s each at today's prices, beside the estimate.
+	disenchant({ { link = mock.link(SMALL_GLOWING), quantity = 1, source = SOURCE } })
+	check(lineWith(tooltip(HELM), "Disincanto ~") == "Disincantalo | Disincanto ~94s (stima; 76s osservato su 20) · mercante 86s · asta 82s 78c", "twenty: the observed average beside the estimate: " .. joined(tooltip(HELM).lines))
+	-- The log is capped; the bands keep counting.
+	for _ = 1, 105 do D.Record(HELM, D.Facts(HELM), { [SOUL] = 3 }) end
+	check(#s.log == D.LOG and band.n == 125, "the log keeps the last " .. D.LOG .. ", the band counts all: " .. #s.log .. " " .. band.n)
+	-- A different item of another band: its own count.
+	mock.containers[2] = { { itemID = SWORD, stackCount = 1, locked = true } }
+	D.locked = nil
+	mock.fire("UNIT_SPELLCAST_START", "player", "Cast-3-2", 13262)
+	mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-3-2", 13262)
+	mock.containers[2] = nil
+	mock.loot = { { link = mock.link(LESSER_MYSTIC), quantity = 2, source = SOURCE } }
+	mock.fire("LOOT_OPENED", false)
+	mock.loot = {}
+	check(s.bands["2:weapon:35"] and s.bands["2:weapon:35"].n == 1 and s.bands["2:weapon:35"].r[LESSER_MYSTIC] == 2, "a sword, found locked in the bags: the weapons' band")
+	-- Nothing leaves the computer: the record is saved data only.
+	check(type(s.bands) == "table" and s.log[#s.log].i == SWORD, "saved in AzerothCapitalDB")
+end
+
+-- ------------------------------------- a client without what it reads
+do
+	local slotInfo = GetLootSlotInfo
+	GetLootSlotInfo = nil
+	N.Set("disenchant", "waiting")
+	check(D.Attach() == false and N.by.disenchant.state == "off" and has(N.by.disenchant.why, "GetLootSlotInfo"), "no GetLootSlotInfo: the record is off, and why")
+	ns.Selftest(true)
+	local row
+	for _, r in ipairs(AzerothCapitalDB.selftest.r) do if r.n == "Nel gioco: Disincanto: i tuoi risultati" then row = r end end
+	check(row and row.ok == false and has(row.x, "spento: manca GetLootSlotInfo"), "/ac selftest says so: " .. tostring(row and row.x))
+	local n = AzerothCapitalDB.disenchants.bands["2:armor:35"].n
+	disenchant({ { link = mock.link(SOUL), quantity = 3, source = SOURCE } })
+	check(AzerothCapitalDB.disenchants.bands["2:armor:35"].n == n, "and nothing is recorded")
+	check(lineWith(tooltip(HELM), "Disincanto ~") ~= nil, "the tooltip line stays")
+	GetLootSlotInfo = slotInfo
+	N.Set("disenchant", "waiting")
+	check(D.Attach() == true, "back on with it")
+	check(#(AzerothCapitalDB.errors or {}) == 0, "no error recorded: " .. joined((function() local t = {} for _, e in ipairs(AzerothCapitalDB.errors or {}) do t[#t + 1] = e.m end return t end)()))
+end
+
+io.write(string.format("disenchant tests: %d passed, %d failed\n", passed, failures))
+if failures > 0 then os.exit(1) end

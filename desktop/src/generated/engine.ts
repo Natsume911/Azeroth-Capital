@@ -505,6 +505,30 @@ export interface ItemDetail {
   /** What its market value is expected to be in a day and in three. */
   expected_price_1d: number | null;
   expected_price_3d: number | null;
+  /** For an item that can be disenchanted: its three options and the best (an estimate from the game's rules). */
+  disenchant: DisenchantInfo | null;
+}
+
+/** Disenchant an item, sell it to a merchant or at auction: the expected value of disenchanting one (its results at the house's prices after the cut, or a merchant's; `None` when a result has no price), what a merchant pays (`None`: merchants do not buy it), what it nets at auction (`None` without a price, or when the house sells none), and the best. */
+export interface DisenchantInfo {
+  expected: number | null;
+  merchant: number | null;
+  auction: number | null;
+  /** `disenchant`, `merchant`, `auction`, `tie` (two are worth the most) or `unknown` (a price the comparison needs is missing). */
+  best: string;
+  /** The Enchanting skill it needs. */
+  skill: number;
+  results: DisenchantResultInfo[];
+}
+
+/** One possible result of a disenchant: its chance, how many come out (from `min` to `max`) and what a unit is worth. */
+export interface DisenchantResultInfo {
+  item_id: number;
+  name: string;
+  chance: number;
+  min: number;
+  max: number;
+  unit: number | null;
 }
 
 export interface CraftingView {

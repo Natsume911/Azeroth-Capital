@@ -647,6 +647,7 @@ impl AzerothEngine {
             source_url: d.source_url,
             expected_price_1d: d.expected_price_1d,
             expected_price_3d: d.expected_price_3d,
+            disenchant: d.disenchant.as_ref().map(DisenchantInfo::from),
         })
     }
 

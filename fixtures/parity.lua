@@ -113,6 +113,114 @@ Parity = {
 		{ ask = 800, sold = 9, cut = 500, lost = 0, yield = 2, r = { { n = 2, ask = 95, buy = 60, held = 2 } },
 			auction = 1520, revenue = 1520, outlet = "auction", cost = 120, profit = 1400, basis = { "held" }, held = { 2 } },
 	},
+	-- What disenchanting an item gives, by the game's rules (disenchant.rs
+	-- `yields` and `required_skill`, Disenchant.lua `D.Yields` and
+	-- `D.Skill`): an item of quality `q` (2 green, 3 blue, 4 epic), `gear`
+	-- and item level `ilvl`, the Enchanting skill it needs and its results
+	-- { item, chance, least, most }, in order; none for an item that gives
+	-- nothing. A case for each band of the rules.
+	disenchant_rules = {
+		{ q = 2, gear = "armor", ilvl = 15, skill = 1, r = { { 10940, 0.8, 1, 2 }, { 10938, 0.2, 1, 2 } } },
+		{ q = 2, gear = "armor", ilvl = 20, skill = 1, r = { { 10940, 0.75, 2, 3 }, { 10939, 0.2, 1, 2 }, { 10978, 0.05, 1, 1 } } },
+		{ q = 2, gear = "armor", ilvl = 25, skill = 25, r = { { 10940, 0.75, 4, 6 }, { 10998, 0.15, 1, 2 }, { 10978, 0.1, 1, 1 } } },
+		{ q = 2, gear = "armor", ilvl = 30, skill = 50, r = { { 11083, 0.75, 1, 2 }, { 11082, 0.2, 1, 2 }, { 11084, 0.05, 1, 1 } } },
+		{ q = 2, gear = "armor", ilvl = 35, skill = 75, r = { { 11083, 0.75, 2, 5 }, { 11134, 0.2, 1, 2 }, { 11138, 0.05, 1, 1 } } },
+		{ q = 2, gear = "armor", ilvl = 40, skill = 100, r = { { 11137, 0.75, 1, 2 }, { 11135, 0.2, 1, 2 }, { 11139, 0.05, 1, 1 } } },
+		{ q = 2, gear = "armor", ilvl = 45, skill = 125, r = { { 11137, 0.75, 2, 5 }, { 11174, 0.2, 1, 2 }, { 11177, 0.05, 1, 1 } } },
+		{ q = 2, gear = "armor", ilvl = 50, skill = 150, r = { { 11176, 0.75, 1, 2 }, { 11175, 0.2, 1, 2 }, { 11178, 0.05, 1, 1 } } },
+		{ q = 2, gear = "armor", ilvl = 55, skill = 175, r = { { 11176, 0.75, 2, 5 }, { 16202, 0.2, 1, 2 }, { 14343, 0.05, 1, 1 } } },
+		{ q = 2, gear = "armor", ilvl = 60, skill = 200, r = { { 16204, 0.75, 1, 2 }, { 16203, 0.2, 1, 2 }, { 14344, 0.05, 1, 1 } } },
+		{ q = 2, gear = "armor", ilvl = 70, skill = 225, r = { { 16204, 0.75, 2, 5 }, { 16203, 0.2, 2, 3 }, { 14344, 0.05, 1, 1 } } },
+		{ q = 2, gear = "weapon", ilvl = 1, skill = 1, r = { { 10940, 0.2, 1, 2 }, { 10938, 0.8, 1, 2 } } },
+		{ q = 2, gear = "weapon", ilvl = 16, skill = 1, r = { { 10940, 0.2, 2, 3 }, { 10939, 0.75, 1, 2 }, { 10978, 0.05, 1, 1 } } },
+		{ q = 2, gear = "weapon", ilvl = 21, skill = 25, r = { { 10940, 0.15, 4, 6 }, { 10998, 0.75, 1, 2 }, { 10978, 0.1, 1, 1 } } },
+		{ q = 2, gear = "weapon", ilvl = 26, skill = 50, r = { { 11083, 0.2, 1, 2 }, { 11082, 0.75, 1, 2 }, { 11084, 0.05, 1, 1 } } },
+		{ q = 2, gear = "weapon", ilvl = 31, skill = 75, r = { { 11083, 0.2, 2, 5 }, { 11134, 0.75, 1, 2 }, { 11138, 0.05, 1, 1 } } },
+		{ q = 2, gear = "weapon", ilvl = 36, skill = 100, r = { { 11137, 0.2, 1, 2 }, { 11135, 0.75, 1, 2 }, { 11139, 0.05, 1, 1 } } },
+		{ q = 2, gear = "weapon", ilvl = 41, skill = 125, r = { { 11137, 0.2, 2, 5 }, { 11174, 0.75, 1, 2 }, { 11177, 0.05, 1, 1 } } },
+		{ q = 2, gear = "weapon", ilvl = 46, skill = 150, r = { { 11176, 0.2, 1, 2 }, { 11175, 0.75, 1, 2 }, { 11178, 0.05, 1, 1 } } },
+		{ q = 2, gear = "weapon", ilvl = 51, skill = 175, r = { { 11176, 0.2, 2, 5 }, { 16202, 0.75, 1, 2 }, { 14343, 0.05, 1, 1 } } },
+		{ q = 2, gear = "weapon", ilvl = 56, skill = 200, r = { { 16204, 0.2, 1, 2 }, { 16203, 0.75, 1, 2 }, { 14344, 0.05, 1, 1 } } },
+		{ q = 2, gear = "weapon", ilvl = 70, skill = 225, r = { { 16204, 0.2, 2, 5 }, { 16203, 0.75, 2, 3 }, { 14344, 0.05, 1, 1 } } },
+		{ q = 3, gear = "armor", ilvl = 13, skill = 1, r = { { 10978, 1.0, 1, 1 } } },
+		{ q = 3, gear = "armor", ilvl = 28, skill = 50, r = { { 11084, 1.0, 1, 1 } } },
+		{ q = 3, gear = "armor", ilvl = 33, skill = 75, r = { { 11138, 1.0, 1, 1 } } },
+		{ q = 3, gear = "armor", ilvl = 38, skill = 100, r = { { 11139, 1.0, 1, 1 } } },
+		{ q = 3, gear = "armor", ilvl = 43, skill = 125, r = { { 11177, 1.0, 1, 1 } } },
+		{ q = 3, gear = "armor", ilvl = 48, skill = 150, r = { { 11178, 1.0, 1, 1 } } },
+		{ q = 3, gear = "armor", ilvl = 53, skill = 175, r = { { 14343, 1.0, 1, 1 } } },
+		{ q = 3, gear = "armor", ilvl = 66, skill = 225, r = { { 14344, 0.995, 1, 1 }, { 20725, 0.005, 1, 1 } } },
+		{ q = 4, gear = "armor", ilvl = 23, skill = 25, r = { { 11177, 1.0, 2, 4 } } },
+		{ q = 4, gear = "armor", ilvl = 48, skill = 150, r = { { 11178, 1.0, 2, 4 } } },
+		{ q = 4, gear = "armor", ilvl = 53, skill = 175, r = { { 14343, 1.0, 2, 4 } } },
+		{ q = 4, gear = "armor", ilvl = 58, skill = 200, r = { { 20725, 1.0, 1, 1 } } },
+		{ q = 4, gear = "weapon", ilvl = 68, skill = 225, r = { { 20725, 1.0, 1, 2 } } },
+		{ q = 4, gear = "weapon", ilvl = 78, skill = 225, r = { { 20725, 0.33, 1, 1 }, { 20725, 0.67, 2, 2 } } },
+		{ q = 4, gear = "armor", ilvl = 85, skill = 225, r = { { 20725, 1.0, 1, 2 } } },
+		{ q = 4, gear = "armor", ilvl = 78, skill = 225, r = { { 20725, 1.0, 1, 2 } } },
+		{ q = 3, gear = "weapon", ilvl = 63, skill = 225, r = { { 14344, 0.995, 1, 1 }, { 20725, 0.005, 1, 1 } } },
+		{ q = 1, gear = "armor", ilvl = 33, skill = 75 }, -- white: nothing
+		{ q = 0, gear = "weapon", ilvl = 33, skill = 75 }, -- grey: nothing
+		{ q = 5, gear = "weapon", ilvl = 75, skill = 225 }, -- legendary: nothing
+		{ q = 2, gear = "armor", ilvl = 0, skill = 1 }, -- no level: nothing
+	},
+	-- An item's three options (disenchant.rs `disenchant_value` and
+	-- `purchase`, Disenchant.lua `D.Value` and `D.Purchase`): the item at
+	-- auction and from a merchant as a craft's product (`ask`, `sold`,
+	-- `cut` in basis points, `lost`, `vendor`; a yield of one), and
+	-- disenchanting it at Σ chance × quantity × unit value of its results
+	-- `r` ({ p, min, max, ask, vendor }), each unit at the better of its
+	-- price after the cut (rounded down) and a merchant's, the sum rounded
+	-- once (`de`, `units`). `best`: "disenchant", "merchant", "auction",
+	-- "tie" when two are worth the most, "unknown" when a result has no
+	-- price or the item none at a house that may sell it. Bought at
+	-- `price`: `profit` and `roi`.
+	disenchant = {
+		-- A green helm of 33: 94s disenchanted, 82s 78c at auction, 86s from a merchant.
+		{ ask = 9000, sold = 10, cut = 500, lost = 272, vendor = 8600, r = { { p = 0.75, min = 2, max = 5, ask = 2105 }, { p = 0.20, min = 1, max = 2, ask = 11052 }, { p = 0.05, min = 1, max = 1, ask = 21052 } },
+			de = 9400, auction = 8278, merchant = 8600, best = "disenchant", units = { 2000, 10500, 20000 }, price = 11800, profit = -2400, roi = -0.203389830508 },
+		-- The same at 1g 9s 17c: 1g 1s at auction.
+		{ ask = 10917, sold = 10, cut = 500, lost = 272, vendor = 8600, r = { { p = 0.75, min = 2, max = 5, ask = 2105 }, { p = 0.20, min = 1, max = 2, ask = 11052 }, { p = 0.05, min = 1, max = 1, ask = 21052 } },
+			de = 9400, auction = 10100, merchant = 8600, best = "auction", units = { 2000, 10500, 20000 }, price = 8000, profit = 1400, roi = 0.175 },
+		-- A merchant pays more than either.
+		{ ask = 10917, sold = 10, cut = 500, lost = 272, vendor = 12000, r = { { p = 0.75, min = 2, max = 5, ask = 2105 }, { p = 0.20, min = 1, max = 2, ask = 11052 }, { p = 0.05, min = 1, max = 1, ask = 21052 } },
+			de = 9400, auction = 10100, merchant = 12000, best = "merchant", units = { 2000, 10500, 20000 } },
+		-- A result without a price: the value, the best and the purchase are unknown.
+		{ ask = 9000, sold = 10, cut = 500, lost = 272, vendor = 8600, r = { { p = 0.75, min = 2, max = 5, ask = 2105 }, { p = 0.20, min = 1, max = 2 }, { p = 0.05, min = 1, max = 1, ask = 21052 } },
+			auction = 8278, merchant = 8600, best = "unknown", units = { 2000, nil, 20000 }, price = 5000 },
+		-- No price for the item at a house that may sell it: unknown.
+		{ sold = 2, cut = 500, vendor = 900, r = { { p = 1.0, min = 1, max = 1, ask = 1500 } }, de = 1425, merchant = 900, best = "unknown", units = { 1425 } },
+		-- Known not to sell there: the merchant and the disenchant compete.
+		{ sold = 0, cut = 500, vendor = 900, r = { { p = 1.0, min = 1, max = 1, ask = 1500 } }, de = 1425, merchant = 900, best = "disenchant", units = { 1425 } },
+		-- 9s 50c disenchanted, 9s 50c at auction: a tie, no pick.
+		{ ask = 1000, sold = 3, cut = 500, lost = 0, vendor = 200, r = { { p = 1.0, min = 1, max = 1, ask = 1000 } }, de = 950, auction = 950, merchant = 200, best = "tie", units = { 950 } },
+		-- The merchant and the auction alike, above the disenchant: a tie too.
+		{ ask = 500, sold = 5, cut = 500, lost = 0, vendor = 475, r = { { p = 1.0, min = 1, max = 1, ask = 400 } }, de = 380, auction = 475, merchant = 475, best = "tie", units = { 380 } },
+		-- A result a merchant pays more for than the house nets (97 against 95).
+		{ ask = 300, sold = 8, cut = 500, lost = 4, vendor = 120, r = { { p = 0.20, min = 1, max = 2, ask = 100, vendor = 97 }, { p = 0.80, min = 1, max = 2, ask = 40, vendor = 3 } },
+			de = 75, auction = 281, merchant = 120, best = "auction", units = { 97, 38 }, price = 199, profit = -124, roi = -0.623115577889 },
+		-- Blackwater (a 15 % cut): a blue item, its shard and the rare crystal.
+		{ ask = 25000, sold = 4, cut = 1500, lost = 900, vendor = 6000, r = { { p = 0.995, min = 1, max = 1, ask = 30000 }, { p = 0.005, min = 1, max = 1, ask = 600000 } },
+			de = 27923, auction = 20350, merchant = 6000, best = "disenchant", units = { 25500, 510000 }, price = 24000, profit = 3923, roi = 0.163458333333 },
+		-- An epic weapon of 76-80: one crystal or, more often, two.
+		{ ask = 900000, sold = 1, cut = 500, lost = 3000, vendor = 40000, r = { { p = 0.33, min = 1, max = 1, ask = 450000 }, { p = 0.67, min = 2, max = 2, ask = 450000 } },
+			de = 713925, auction = 852000, merchant = 40000, best = "auction", units = { 427500, 427500 }, price = 700000, profit = 13925, roi = 0.019892857143 },
+	},
+	-- Converting essences before selling them (disenchant.rs `conversion`,
+	-- Disenchant.lua `D.Conversion`): a lesser and a greater essence each
+	-- at the better of its price after the cut and a merchant's (`la`,
+	-- `lv`; `ga`, `gv`); "split" when three lesser are worth more than one
+	-- greater, "join" when one greater is worth more than three lesser,
+	-- and by how much (`gain`); nothing when they are worth the same or a
+	-- price is missing.
+	essence = {
+		{ cut = 500, la = 11052, ga = 30000, way = "split", gain = 3000 },
+		{ cut = 500, la = 11052, ga = 40000, way = "join", gain = 6500 },
+		{ cut = 500, la = 11052, ga = 33157 }, -- 3 × 1g 5s = 3g 15s either way
+		{ cut = 500, ga = 30000 }, -- no price for the lesser
+		{ cut = 1500, la = 1000, ga = 2800, way = "split", gain = 170 },
+		{ cut = 500, la = 10, lv = 30, ga = 80, way = "split", gain = 14 }, -- a merchant pays 30c for a lesser
+	},
 	duration = {
 		{ margin = 1000, vendor = 100, neutral = false, qty = 40, ahead = 0, sold = 400, sessions = 1, hour = 21, correction = 1, curve = "class", best = 24, reason = "best", p = { 0.172913386, 0.638673538, 0.780000000 }, net = { 423.828255, 942.045231, 972.609120 } },
 		{ margin = 1000, vendor = 2000, neutral = false, qty = 25, ahead = 0, sold = 400, sessions = 3, hour = 13, correction = 1, curve = "class", best = 8, reason = "best", p = { 0.331170047, 0.705678697, 0.830000000 }, net = { 593.577377, 809.657705, 750.511400 } },

@@ -1691,6 +1691,74 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
             assert_eq!(v.reagents.iter().map(|r| r.held as i64).collect::<Vec<_>>(), held, "held of {c:?}");
         }
     }
+    // Disenchanting: the rules, the one valuation, the essences.
+    use capital_core::disenchant::{conversion, disenchant_value, purchase, required_skill, result_unit, yields, Gear, Yield, YieldPrice};
+    use capital_core::item::Quality;
+    let rule_cases = cases("disenchant_rules");
+    assert!(rule_cases.len() >= 37);
+    let list = |t: &capital_savedvars::lua::LuaTable, k: &str| -> Vec<capital_savedvars::lua::LuaTable> {
+        t.get(k).and_then(|v| v.as_table()).map(|l| (1..=l.len() as i64).filter_map(|i| l.get_index(i).and_then(|v| v.as_table()).cloned()).collect()).unwrap_or_default()
+    };
+    for c in &rule_cases {
+        let ilvl = int(c, "ilvl").unwrap() as u32;
+        let gear = if c.get("gear").and_then(|v| v.as_str()) == Some("weapon") { Gear::Weapon } else { Gear::Armor };
+        let got = Quality::from_index(int(c, "q").unwrap() as u8).map_or(&[][..], |q| yields(q, gear, ilvl));
+        assert_eq!(i64::from(required_skill(ilvl)), int(c, "skill").unwrap(), "skill of {c:?}");
+        let want: Vec<Yield> = list(c, "r")
+            .iter()
+            .map(|y| Yield {
+                item_id: y.get_index(1).and_then(|v| v.as_i64()).unwrap() as u32,
+                chance: y.get_index(2).and_then(|v| v.as_f64()).unwrap(),
+                min: y.get_index(3).and_then(|v| v.as_i64()).unwrap() as u32,
+                max: y.get_index(4).and_then(|v| v.as_i64()).unwrap() as u32,
+            })
+            .collect();
+        assert_eq!(got.len(), want.len(), "results of {c:?}");
+        for (g, w) in got.iter().zip(&want) {
+            assert!(g.item_id == w.item_id && (g.chance - w.chance).abs() < 1e-12 && g.min == w.min && g.max == w.max, "{g:?} of {c:?}");
+        }
+    }
+    let value_cases = cases("disenchant");
+    assert!(value_cases.len() >= 10);
+    for c in &value_cases {
+        let results = list(c, "r");
+        let rules: Vec<Yield> = results
+            .iter()
+            .map(|y| Yield { item_id: 0, chance: num(y, "p").unwrap(), min: int(y, "min").unwrap() as u32, max: int(y, "max").unwrap() as u32 })
+            .collect();
+        let prices: Vec<YieldPrice> = results.iter().map(|y| YieldPrice { ask: int(y, "ask"), merchant: int(y, "vendor") }).collect();
+        let item = ProductPrice {
+            ask: int(c, "ask"),
+            sold_per_day: num(c, "sold"),
+            cut_bps: int(c, "cut").unwrap() as u32,
+            deposits_lost: int(c, "lost").unwrap_or(0),
+            merchant: int(c, "vendor"),
+            yield_: 1.0,
+        };
+        let v = disenchant_value(&item, &rules, &prices);
+        assert_eq!(v.expected, int(c, "de"), "value of {c:?}");
+        assert_eq!(v.auction, int(c, "auction"), "auction of {c:?}");
+        assert_eq!(v.merchant, int(c, "merchant"), "merchant of {c:?}");
+        assert_eq!(v.best.as_str(), c.get("best").and_then(|b| b.as_str()).unwrap(), "best of {c:?}");
+        let units = c.get("units").and_then(|v| v.as_table()).unwrap();
+        for (k, y) in v.yields.iter().enumerate() {
+            assert_eq!(y.unit, units.get_index(k as i64 + 1).and_then(|v| v.as_i64()), "unit {k} of {c:?}");
+        }
+        let bought = int(c, "price").and_then(|p| purchase(v.expected, p));
+        assert_eq!(bought.map(|b| b.profit), int(c, "profit"), "profit of {c:?}");
+        match (bought, num(c, "roi")) {
+            (Some(b), Some(r)) => assert!((b.roi - r).abs() < 1e-9, "roi of {c:?}: {}", b.roi),
+            (b, r) => assert_eq!(b.is_some(), r.is_some(), "roi of {c:?}"),
+        }
+    }
+    let essence_cases = cases("essence");
+    assert!(essence_cases.len() >= 5);
+    for c in &essence_cases {
+        let cut = int(c, "cut").unwrap() as u32;
+        let got = conversion(result_unit(int(c, "la"), int(c, "lv"), cut), result_unit(int(c, "ga"), int(c, "gv"), cut));
+        assert_eq!(got.map(|(w, _)| w.as_str()), c.get("way").and_then(|v| v.as_str()), "way of {c:?}");
+        assert_eq!(got.map(|(_, g)| g), int(c, "gain"), "gain of {c:?}");
+    }
 }
 
 #[test]
@@ -3029,4 +3097,51 @@ fn the_chance_of_selling_comes_from_the_hourly_sales_once_its_test_passes() {
     e.save_settings(&s).unwrap();
     let said = e.lives_state(&m, now).unwrap().sentences.iter().rev().nth(1).unwrap().clone();
     assert!(said.starts_with("Probabilità di vendita: dal prezzo minimo ora per ora, perché sui giorni tenuti da parte quella dalle vendite orarie non fa meglio (Brier 0,"), "{said}");
+}
+
+/// An item's page says whether to disenchant it, sell it to a merchant or
+/// at auction; an item that cannot be disenchanted has no such part.
+#[test]
+fn an_items_page_says_whether_to_disenchant_it() {
+    use capital_core::auctions::PriceQuote;
+    use capital_core::disenchant::{Choice, SMALL_GLOWING};
+    use capital_core::item::{ItemInfo, Quality};
+    let (e, m) = demo();
+    assert!(e.item_detail(&m, 900_004, NOW).unwrap().disenchant.is_none(), "a consumable");
+    let mut helm = ItemInfo::named(990_101, "Demo Scaled Helm");
+    helm.quality = Some(Quality::Rare);
+    helm.class_name = Some("Armor".into());
+    helm.item_level = Some(33);
+    helm.equip_slot = Some("INVTYPE_HEAD".into());
+    helm.vendor_sell = Some(900);
+    let shard = ItemInfo::named(SMALL_GLOWING, "Small Glowing Shard");
+    let quote = |item_id: u32, price: i64, sold: f64| PriceQuote {
+        item_id,
+        variant: String::new(),
+        min_buyout: price,
+        market_value: price,
+        median: price,
+        quantity: 5,
+        auctions: 1,
+        sold_per_day: Some(sold),
+        change_24h: None,
+        sale_rate: None,
+        avg_sale: None,
+        depth: Vec::new(),
+    };
+    {
+        let mut db = e.db();
+        db.upsert_items(&[helm, shard], NOW).unwrap();
+        let mut snap = db.latest_snapshot(&m).unwrap().unwrap();
+        snap.taken_at += 60;
+        snap.quotes.push(quote(990_101, 3_000, 1.0));
+        snap.quotes.push(quote(SMALL_GLOWING, 4_000, 20.0));
+        db.insert_snapshot(&snap, snap.taken_at).unwrap();
+    }
+    let d = e.item_detail(&m, 990_101, NOW + 60).unwrap().disenchant.expect("a blue helm can be disenchanted");
+    assert_eq!(d.skill, 75);
+    assert_eq!(d.names, vec!["Small Glowing Shard".to_string()]);
+    assert_eq!(d.value.merchant, Some(900));
+    assert!(d.value.expected.unwrap() > d.value.auction.unwrap(), "{:?}", d.value);
+    assert_eq!(d.value.best, Choice::Disenchant);
 }

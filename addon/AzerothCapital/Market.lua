@@ -299,11 +299,13 @@ end
 
 -- The addon's block in an item tooltip: first what to do with the item,
 -- in plain words with the number (Native.lua's verdict), for an item held
--- that was bought what it cost beside what it nets today, then at most two
--- lines, the price and the sales a day with where they come from. The
--- rest (the gear's points, a recipe's figures, the plan's details, a
--- coming event, the references) only while Shift is held.
-local function addLines(tooltip, itemID, link)
+-- that was bought what it cost beside what it nets today, for a piece of
+-- gear whether to disenchant it (or for an essence whether to convert it),
+-- then at most two lines, the price and the sales a day with where they
+-- come from. The rest (the gear's points, a disenchant's results, a
+-- recipe's figures, the plan's details, a coming event, the references)
+-- only while Shift is held.
+local function addLines(tooltip, itemID, link, data)
 	if not (ns.db and ns.db.settings.tooltip) or not itemID then return end
 	local min, market, sold = ns.GetPrice(itemID)
 	if link and ns.LearnStats then ns.LearnStats(link) end
@@ -312,19 +314,24 @@ local function addLines(tooltip, itemID, link)
 	local teaches = ns.RecipeItems and ns.RecipeItems.Entry(itemID) ~= nil
 	local dir, event
 	if ns.EventFor then dir, event = ns.EventFor(itemID) end
-	local verdict = ns.Verdict and ns.Verdict(itemID, link, { min = min, gain = gain })
+	-- A piece of gear: disenchant it, or sell it to a merchant or at
+	-- auction (Disenchant.lua); an essence worth converting first.
+	local De = ns.Disenchant
+	local de = De and De.Advice(itemID, link, data) or nil
+	local essence = De and De.EssenceLine(itemID) or nil
+	local verdict = ns.Verdict and ns.Verdict(itemID, link, { min = min, gain = gain, de = de or false })
 	-- What the units held were bought for, beside what they net today.
 	local paid = (not link or ns.VariantFromLink(link) == "") and ns.PaidLine and ns.PaidLine(itemID) or nil
 	-- A craft's product: what it fetches at auction and from a merchant.
 	local worth = (not link or ns.VariantFromLink(link) == "") and ns.WorthLine and ns.WorthLine(itemID) or nil
-	if not min and not gain and not teaches and not event and not verdict and not paid and not worth then return end
+	if not min and not gain and not teaches and not event and not verdict and not paid and not worth and not de and not essence then return end
 	local shift = IsShiftKeyDown and IsShiftKeyDown() and true or false
 	local d = appData() or {}
 	local source = ns.PriceSource(itemID)
 	local scanned = source == "scan"
 	local age = scanned and ns.Scan.AgeText() or ageText(d.generated)
 	if source == "auctionator" then age = ns.Auctionator.AgeText(select(2, ns.Auctionator.Price(itemID))) end
-	local more = gain ~= nil or teaches or event ~= nil or min ~= nil
+	local more = gain ~= nil or teaches or event ~= nil or min ~= nil or de ~= nil
 	local right = "|cff888888" .. (age or "") .. "|r" .. ((more and not shift) and ("  |cff666666" .. ns.T("Maiusc +", "Shift +") .. "|r") or "")
 	if verdict then
 		local c = verdict.color or { 0.85, 0.72, 0.4 }
@@ -334,6 +341,8 @@ local function addLines(tooltip, itemID, link)
 	end
 	if paid then tooltip:AddLine("|cffaaaaaa" .. paid .. "|r") end
 	if worth then tooltip:AddDoubleLine(ns.T("Ricavo", "Fetches"), worth, 1, 1, 1, 1, 1, 1) end
+	if de then De.Tooltip(tooltip, de) end
+	if essence then tooltip:AddLine("|cffd9b866" .. essence .. "|r", 1, 1, 1, true) end
 	if min then
 		tooltip:AddDoubleLine(ns.T("Prezzo", "Price"), money(min) .. ((market and market ~= min) and ("  |cff888888" .. ns.T("valore ", "value ") .. money(market) .. "|r") or ""), 1, 1, 1, 1, 1, 1)
 		if sold then
@@ -344,6 +353,8 @@ local function addLines(tooltip, itemID, link)
 	end
 	if shift then
 		if gain then fitLines(tooltip, gain, changes or {}, role, effects) end
+		-- Each result of a disenchant, its chance and value; the skill.
+		if de then De.TooltipDetails(tooltip, de) end
 		-- An item that teaches a recipe: whether the recipe is worth buying.
 		if teaches then ns.RecipeItems.Tooltip(tooltip, itemID) end
 		planLines(tooltip, itemID)
@@ -385,7 +396,7 @@ function ns.OnLoad()
 	local N = ns.Native
 	if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
 		TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
-			if data and data.id then ns.Safe(addLines, tooltip, data.id, tooltipLink(tooltip)) end
+			if data and data.id then ns.Safe(addLines, tooltip, data.id, tooltipLink(tooltip), data) end
 		end)
 		if N then N.Set("tooltip", "attached") end
 	elseif GameTooltip and GameTooltip.HookScript then

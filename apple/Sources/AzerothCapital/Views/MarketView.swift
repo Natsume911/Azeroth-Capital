@@ -198,6 +198,7 @@ struct ItemDetailView: View {
                     chart(d)
                     if !refs.isEmpty { referencesPanel }
                     if d.liquidity != nil || Self.regionSales(d.quote) != nil { liquidityPanel(d) }
+                    if let de = d.disenchant { disenchant(de) }
                     if !d.craftedBy.isEmpty { crafted(d) }
                     if !d.usedIn.isEmpty {
                         Panel(title: L("Usato in", "Used in")) {
@@ -900,6 +901,57 @@ struct ItemDetailView: View {
         if d.watched { await unwatch(d) } else { await watchItem(d) }
     }
 
+    /// The best of an item's options, in words (`DisenchantInfo.best`).
+    private func disenchantVerdict(_ d: DisenchantInfo) -> String {
+        switch d.best {
+        case "disenchant":
+            return d.skill > 1 ? L("Disincantalo (serve Incantamento \(d.skill)).", "Disenchant it (it needs Enchanting \(d.skill)).") : L("Disincantalo.", "Disenchant it.")
+        case "merchant": return L("Vendilo al mercante.", "Sell it to a merchant.")
+        case "auction": return L("Mettilo all'asta.", "Put it up for auction.")
+        case "tie": return L("Due strade rendono uguale: nessuna scelta.", "Two ways pay the same: no pick.")
+        default: return L("Manca un prezzo: nessuna scelta.", "A price is missing: no pick.")
+        }
+    }
+
+    /// A chance as the game's tables write it: 75 %, 0,5 %.
+    private func chance(_ c: Double) -> String {
+        let whole = abs(c * 100 - (c * 100).rounded()) < 1e-9
+        return Fmt.percent(c * 100, signed: false, digits: whole ? 0 : 1)
+    }
+
+    /// Disenchant it, sell it to a merchant or at auction, as the addon's
+    /// line in the item's tooltip: the three options, the better first, the
+    /// best marked, and each result with its chance.
+    private func disenchant(_ d: DisenchantInfo) -> some View {
+        var options: [DisenchantOption] = [
+            DisenchantOption(key: "disenchant", label: L("Disincanto (stima)", "Disenchant (estimate)"), value: d.expected, none: L("manca un prezzo", "a price is missing")),
+            DisenchantOption(key: "merchant", label: L("Mercante", "Merchant"), value: d.merchant, none: L("non lo compra", "does not buy it")),
+            DisenchantOption(key: "auction", label: L("Asta, netto", "Auction, net"), value: d.auction, none: L("nessun prezzo", "no price")),
+        ]
+        options.sort { ($0.value ?? Int64.min) > ($1.value ?? Int64.min) }
+        let results = d.results.map { r -> String in
+            let qty = r.min == r.max ? "\(r.min)" : "\(r.min)-\(r.max)"
+            return "\(chance(r.chance)) \(qty)× \(r.name)"
+        }.joined(separator: " · ")
+        return Panel(title: L("Disincanto", "Disenchant"),
+                     help: L("Stima dalle regole del gioco classico: ogni risultato con la sua probabilità, al prezzo di questa casa meno la commissione (o a quello del mercante, se paga di più). Nel gioco l'addon mostra anche la media dei tuoi disincanti.",
+                             "An estimate from the classic game's rules: each result with its chance, at this house's price less the cut (or a merchant's, when it pays more). In game the addon also shows the average of your own disenchants.")) {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(options) { o in
+                    HStack(spacing: 6) {
+                        Text(o.label).fontWeight(o.key == d.best ? .semibold : .regular)
+                        if o.key == d.best { Chip(text: L("meglio", "best"), color: .profit) }
+                        Spacer()
+                        if let v = o.value { MoneyText(copper: v) } else { Text(o.none).foregroundStyle(.secondary) }
+                    }
+                    .font(.callout)
+                }
+                Text(disenchantVerdict(d)).font(.caption).foregroundStyle(.secondary)
+                if !results.isEmpty { Text(results).font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+    }
+
     private func crafted(_ d: ItemDetail) -> some View {
         Panel(title: L("Si produce con", "Crafted with")) {
             ForEach(d.craftedBy) { c in
@@ -930,6 +982,16 @@ struct ItemDetailView: View {
             }
         }
     }
+}
+
+/// One of an item's three options in its Disenchant panel.
+private struct DisenchantOption: Identifiable {
+    let key: String
+    let label: String
+    let value: Int64?
+    /// What is said when the value is unknown.
+    let none: String
+    var id: String { key }
 }
 
 /// Sort keys for the market table's column headers (missing values last).

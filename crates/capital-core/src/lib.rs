@@ -22,6 +22,7 @@ pub mod character;
 pub mod crafting;
 pub mod cross;
 pub mod demand;
+pub mod disenchant;
 pub mod duration;
 pub mod fees;
 pub mod goal;

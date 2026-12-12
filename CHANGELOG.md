@@ -3,6 +3,15 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Changed
+- **Disenchant, sell to a merchant or put it up for auction.** The tooltip of a green, blue or epic piece of gear now has one line with its three options, the better first, and the word: *Disenchant it*, *Sell it to a merchant* or *Put it up for auction* (*Disenchant ~94s (estimate) · merchant 86s · auction 82s 78c*). Disenchanting is valued at what each possible result nets at this house after the cut (or a merchant's price, when more), weighed by its chance and quantity, from the classic-era game's disenchanting rules: an estimate, said so. When your Enchanting is too low, or you have none, the line says *Needs Enchanting 75* instead of the word. Under Shift, each result with its chance and value and the skill against yours. A missing price or a tie is said, never guessed.
+- **Buying to disenchant, at the auction house.** The tooltip of a listing adds what buying it to disenchant earns or loses at its price: *Buying it to disenchant: loses 24s (−20%)*.
+- **Your own disenchants, measured.** The addon records what your disenchants give (the item, its quality and level band, the results from the loot window) in its saved data, on your computer only; once a band has 20 of them, their average at today's prices shows beside the estimate (*76s observed over 20*).
+- **Essences converted before selling.** On a lesser or greater essence, one line when converting it first fetches more than selling it as it is: *3 Lesser are worth more than 1 Greater: convert it before selling (+30s a conversion)*, or the reverse.
+- **A Disenchant panel on the item's page** in the Mac and Windows apps: the same three options from the engine, the best marked, and each result with its chance. The addon and the apps check the same cases, so they say the same numbers.
+
 ## 0.9.4
 
 ### Changed
