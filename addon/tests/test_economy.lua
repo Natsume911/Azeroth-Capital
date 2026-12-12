@@ -230,7 +230,7 @@ do
 	-- The rod's recipe: no profit, made once; its cost is the reagents.
 	K.Forget()
 	local label = K.Label(ROD_SPELL)
-	check(has(label, "Strumento · si crea una volta") and not has(label, "+") and not has(label, "-"), "the rod's row: a tool, no profit: " .. tostring(label))
+	check(label == "|cffd9b866Strumento|r", "the rod's row: a tool, no profit, a short word so the rod's name shows: " .. tostring(label))
 	local pane = K.DetailText(ROD_SPELL)
 	check(has(pane, "Strumento: resta nelle borse, serve per 2 ricette (Enchant Bracer - Lesser Stamina, Enchant Bracer - Lesser Strength). Costo 28s 90c"), "the rod's pane: what it serves and what it costs: " .. tostring(pane))
 	-- A recipe that asks for the rod says so.
@@ -315,6 +315,43 @@ do
 	AzerothCapitalAppData.update = { v = "<b>", cur = "0.9.1" }
 	check(S.UpdateLine() == nil, "only version numbers are said")
 	AzerothCapitalAppData.update = nil
+end
+
+-- ------------------------------------- a row with no overlap, a pane at the foot
+do
+	-- The game's row: 400 wide, its name 300, the craftable count " [16] "
+	-- 30 after it, the skill-up arrow 16 before it.
+	local row = mock.widget()
+	function row:GetWidth() return 400 end
+	row.Label = mock.widget()
+	row.Label.w = 300
+	function row.Label:GetWidth() return self.w end
+	function row.Label:SetWidth(w) self.w = w end
+	row.Count = mock.widget()
+	function row.Count:GetStringWidth() return 30 end
+	row.SkillUps = mock.widget()
+	function row.SkillUps:GetWidth() return 16 end
+	K.PaintRow(row, mock.recipeNode(WAND_SPELL))
+	local label = K.Added(row).label
+	function label:GetStringWidth() return 150 end
+	K.PaintRow(row, mock.recipeNode(WAND_SPELL))
+	check(row.Label.w == 400 - 150 - 30 - 16 - 22, "the name is cut so that it, the game's count and the label fit: " .. row.Label.w)
+	-- A locked recipe: the label stands left of the game's lock.
+	row.Label.w = 300
+	row.LockedIcon = mock.widget()
+	function row.LockedIcon:GetWidth() return 20 end
+	K.PaintRow(row, mock.recipeNode(WAND_SPELL))
+	check(row.Label.w == 400 - 150 - 30 - 16 - 20 - 22, "and the lock's room too: " .. row.Label.w)
+	-- The recipe's pane: its lines at the foot, above the game's track box.
+	local form = mock.widget()
+	local anchors = {}
+	form.CreateFontString = function()
+		local f = mock.widget()
+		function f:SetPoint(a, _, b, x, y) anchors[#anchors + 1] = table.concat({ a, b, x, y }, " ") end
+		return f
+	end
+	K.Detail({ SchematicForm = form }, WAND_SPELL)
+	check(anchors[1] == "BOTTOMLEFT BOTTOMLEFT 22 46" and anchors[2] == "BOTTOMRIGHT BOTTOMRIGHT -22 46", "the pane's lines stand at its foot, not over the recipe's name: " .. table.concat(anchors, " / "))
 end
 
 -- ------------------------------------------------ the trainer's window

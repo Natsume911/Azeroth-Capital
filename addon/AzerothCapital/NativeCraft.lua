@@ -141,8 +141,8 @@ function K.Label(spell)
 	local info = K.Info(spell)
 	local parts = {}
 	if toolOf(spell) then
-		if info.path then parts[#parts + 1] = GOLD .. T("per salire", "to level") .. "|r" end
-		parts[#parts + 1] = GOLD .. T("Strumento · si crea una volta", "Tool · made once") .. "|r"
+		-- Short: the rods' names differ only at their end, which must show.
+		parts[#parts + 1] = GOLD .. T("Strumento", "Tool") .. "|r"
 	elseif info.plan then
 		parts[#parts + 1] = GOLD .. "•" .. info.plan .. "|r"
 		parts[#parts + 1] = K.ProfitText(v)
@@ -283,12 +283,26 @@ function K.PaintRow(frame, elementData)
 	if not text then label:Hide() return nil end
 	label:SetText(text)
 	label:Show()
-	-- A long recipe name is cut short instead of running under the label.
+	-- Right of the row, left of the game's lock when it shows one.
+	local lock = frame.LockedIcon
+	local locked = type(lock) == "table" and type(lock.IsShown) == "function" and lock:IsShown()
+	label:ClearAllPoints()
+	if locked then label:SetPoint("RIGHT", lock, "LEFT", -2, 0) else label:SetPoint("RIGHT", frame, "RIGHT", -4, 0) end
+	-- The recipe's name is cut short so that it, the game's count after it
+	-- ("[16]") and the label all fit: the game sizes the name for its own
+	-- elements only.
 	local name = frame.Label
 	local w = tonumber(label.GetStringWidth and label:GetStringWidth())
 	local rowW = tonumber(frame.GetWidth and frame:GetWidth())
 	if type(name) == "table" and type(name.GetWidth) == "function" and w and rowW and rowW > 0 then
-		local room = rowW - w - 34
+		local function width(f)
+			if type(f) ~= "table" or type(f.IsShown) ~= "function" or not f:IsShown() then return 0 end
+			-- A font string's text, else the frame (a button has no text width).
+			local w = type(f.GetStringWidth) == "function" and tonumber((f:GetStringWidth())) or nil
+			if not w and type(f.GetWidth) == "function" then w = tonumber((f:GetWidth())) end
+			return w or 0
+		end
+		local room = rowW - w - width(frame.Count) - width(frame.SkillUps) - (locked and width(lock) or 0) - 22
 		local now = tonumber((name:GetWidth()))
 		if now and room > 40 and now > room then name:SetWidth(room) end
 	end
@@ -359,11 +373,15 @@ function K.Detail(p, spell)
 	local text = spell and K.DetailText(spell)
 	local line = lines[form]
 	if text and not line then
+		-- At the foot of the pane, above the game's "track recipe" box: the
+		-- top holds the recipe's name and what it requires, and the space
+		-- under the reagents is left to the game and other addons.
 		line = form:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 		line.ignoreInLayout = true
-		line:SetPoint("TOPRIGHT", form, "TOPRIGHT", -16, -14)
-		line:SetWidth(240)
-		line:SetJustifyH("RIGHT")
+		line:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", 22, 46)
+		line:SetPoint("BOTTOMRIGHT", form, "BOTTOMRIGHT", -22, 46)
+		line:SetJustifyH("LEFT")
+		if line.SetJustifyV then line:SetJustifyV("BOTTOM") end
 		lines[form] = line
 	end
 	if not line then return nil end
