@@ -1,4 +1,5 @@
 import SwiftUI
+import CapitalCore
 
 // A goal that is a choice, not a typed number: a profession of a character
 // at 300. The engine derives the gold it asks from the path to 300 at

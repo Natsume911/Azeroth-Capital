@@ -1138,7 +1138,41 @@ struct GoalPanel: View {
     }
 
     /// The profession picked, else the first one offered.
-    private var choice: GoalChoiceInfo? { choices.first { $0.key == picked } ?? choices.first }
+    private var choice: GoalChoiceInfo? {
+        if let found = choices.first(where: { $0.key == picked }) { return found }
+        return choices.first
+    }
+
+    /// The picker's selection: the profession picked, else the first one.
+    private var pickedKey: Binding<String> {
+        Binding(get: { choice?.key ?? "" }, set: { picked = $0 })
+    }
+
+    /// Whether the goal can be set: an amount for gold, a profession picked.
+    private var canSet: Bool {
+        if kind == "gold" {
+            guard let a = amount else { return false }
+            return a > 0
+        }
+        return choice != nil
+    }
+
+    /// Sets the goal chosen, to the end of the chosen day (local time).
+    private func setGoalNow() {
+        let end = Calendar.current.date(bySettingHour: 23, minute: 59, second: 0, of: date) ?? date
+        let deadline = Int64(end.timeIntervalSince1970)
+        if kind == "profession" {
+            guard let c = choice else { return }
+            Task {
+                if await model.setProfessionGoal(c, deadline: deadline) { editing = false }
+            }
+            return
+        }
+        guard let a = amount, a > 0 else { return }
+        Task {
+            if await model.setGoal(a, deadline: deadline) { editing = false }
+        }
+    }
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1156,31 +1190,16 @@ struct GoalPanel: View {
                         .font(.callout).foregroundStyle(.secondary)
                 } else {
                     Text(L("Voglio portare a 300", "I want to take to 300"))
-                    Picker("", selection: Binding(get: { choice?.key ?? "" }, set: { picked = $0 })) {
+                    Picker("", selection: pickedKey) {
                         ForEach(choices, id: \.key) { c in Text(c.pickerLabel).tag(c.key) }
                     }
                     .labelsHidden().fixedSize()
                 }
                 Text(L("entro il", "by"))
                 DatePicker("", selection: $date, in: Date()..., displayedComponents: .date).labelsHidden().fixedSize()
-                Button(L("Imposta", "Set")) {
-                    // The end of the chosen day, local time.
-                    let end = Calendar.current.date(bySettingHour: 23, minute: 59, second: 0, of: date) ?? date
-                    let deadline = Int64(end.timeIntervalSince1970)
-                    if kind == "profession" {
-                        guard let c = choice else { return }
-                        Task {
-                            if await model.setProfessionGoal(c, deadline: deadline) { editing = false }
-                        }
-                        return
-                    }
-                    guard let a = amount, a > 0 else { return }
-                    Task {
-                        if await model.setGoal(a, deadline: deadline) { editing = false }
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(kind == "gold" ? (amount ?? 0) <= 0 : choice == nil)
+                Button(L("Imposta", "Set")) { setGoalNow() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!canSet)
                 Button(L("Annulla", "Cancel")) { editing = false }
                 Spacer(minLength: 0)
                 if hasGoal || plan != nil {
