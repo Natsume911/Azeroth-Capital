@@ -6,6 +6,7 @@ The addon's section is also its release notes on CurseForge.
 ## 0.9.1
 
 ### Changed
+- **Your stock no longer says "sell" for what the plan uses.** The stock advice (the app's *Your stock* and the terminal's) now leaves out the units the production plan's crafts take from what you hold: before, the same materials could be advised for a craft and for sale.
 - **A purchase or sale is no longer counted twice in the accounts.** The addon read an auction invoice the moment the mail arrived, before the game had the item's name, and again once it had it: the same purchase was kept twice, once without a name, doubling what the accounts showed spent. Invoices are now read once the name is there, and the app removes the nameless copies already saved at the next import.
 - **The buy page never suggests buying above your ceiling.** When nothing on sale is within the plan's price ceiling, the quantity box gets the game's least (1), not the plan's quantity, and the line under the price says not to buy now.
 - **No purchase without your click, anywhere.** The option to buy the plan's reagents from a merchant as it opens is gone (a setting saved by an older version is ignored): at a merchant, the panel's button or the Next step key buys one batch per press. Collecting the auction house's mail and taking reagents out of the bank stay automatic: they buy nothing.

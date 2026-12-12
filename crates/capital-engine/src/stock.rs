@@ -134,7 +134,16 @@ impl Engine {
         Ok(capital_core::ledger::held_cost(&entries, &held))
     }
 
+    /// The advice on what is held beyond what the production plan takes
+    /// from stock: the units the plan's crafts use are the plan's, never
+    /// advised for sale as well.
     pub fn stock_advice(&self, market: &MarketKey, now: Timestamp) -> Result<Vec<StockAdvice>> {
+        let taken: HashMap<ItemId, u64> = self.addon_plan(market, None).map(|p| p.from_stock.iter().copied().collect()).unwrap_or_default();
+        self.stock_advice_except(market, now, &taken)
+    }
+
+    /// The advice on what is held less `taken` (units a plan uses).
+    pub fn stock_advice_except(&self, market: &MarketKey, now: Timestamp, taken: &HashMap<ItemId, u64>) -> Result<Vec<StockAdvice>> {
         let settings = self.settings()?;
         let paid = self.held_costs().unwrap_or_default();
         let db = self.db();
@@ -157,6 +166,12 @@ impl Engine {
                 holders.entry(item).or_default().push(StockHolder { character: c.name.clone(), location, quantity });
             }
         }
+        for (item, n) in taken {
+            if let Some(q) = pool.get_mut(item) {
+                *q = q.saturating_sub(*n);
+            }
+        }
+        pool.retain(|_, q| *q > 0);
         let known: Vec<(String, HashSet<u32>)> = characters.iter().map(|c| (c.name.clone(), c.known_recipe_set())).collect();
         // Units already on auction, per item: with what is in the bags, banks
         // and mail, the product the player already has to sell.

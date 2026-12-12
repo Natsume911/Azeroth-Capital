@@ -293,15 +293,16 @@ impl Engine {
         // 4. The sales from stock: what each adds over a merchant's price.
         // The units the plan's crafts take from stock are the crafts': they
         // are not sold as well.
-        let stock = self.stock_advice(market, now).unwrap_or_default();
         let taken: std::collections::HashMap<u32, u64> = plan.as_ref().map(|p| p.from_stock.iter().copied().collect()).unwrap_or_default();
+        let stock = self.stock_advice_except(market, now, &taken).unwrap_or_default();
         {
             let db = self.db();
             let book = crate::analysis::book_for(&db, &settings, market)?.map(|(_, b)| b);
             drop(db);
             if let Some(book) = book {
                 for a in stock.iter().filter(|a| a.action == "sell") {
-                    let quantity = a.quantity.saturating_sub(taken.get(&a.item_id).copied().unwrap_or(0));
+                    // (The units the crafts take are left out of the advice.)
+                    let quantity = a.quantity;
                     if quantity == 0 {
                         continue;
                     }
@@ -604,7 +605,7 @@ mod tests {
         let plan = e.addon_plan(&m, None).unwrap();
         let taken = plan.from_stock.iter().find(|(i, _)| *i == 900_001).map_or(0, |(_, n)| *n);
         assert_eq!(taken, 4, "the plan crafts with the Moonpetal held");
-        assert!(e.stock_advice(&m, now).unwrap().iter().any(|a| a.item_id == 900_001 && a.action == "sell"), "the stock advice alone would sell them");
+        assert!(!e.stock_advice(&m, now).unwrap().iter().any(|a| a.item_id == 900_001 && a.action == "sell"), "the stock advice does not sell what the plan's crafts take");
         let t = e.today(&m, None, now).unwrap();
         assert!(t.lines.iter().any(|l| l.kind == "craft"), "the batch is in today's plan");
         assert!(!t.lines.iter().any(|l| l.kind == "sell" && l.item_id == 900_001), "and the Moonpetal it takes are not sold as well: {:?}", t.lines.iter().map(|l| (&l.kind, l.item_id, l.quantity)).collect::<Vec<_>>());
