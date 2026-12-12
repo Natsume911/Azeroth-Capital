@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.9.5
 
 ### Changed
 - **Disenchant, sell to a merchant or put it up for auction.** The tooltip of a green, blue or epic piece of gear now has one line with its three options, the better first, and the word: *Disenchant it*, *Sell it to a merchant* or *Put it up for auction* (*Disenchant ~94s (estimate) · merchant 86s · auction 82s 78c*). Disenchanting is valued at what each possible result nets at this house after the cut (or a merchant's price, when more), weighed by its chance and quantity, from the classic-era game's disenchanting rules: an estimate, said so. When your Enchanting is too low, or you have none, the line says *Needs Enchanting 75* instead of the word. Under Shift, each result with its chance and value and the skill against yours. A missing price or a tie is said, never guessed.
