@@ -3,6 +3,11 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Changed
+- The Mac update command says when the latest version has just been published and its files are still being built, instead of reporting a connection problem.
+
 ## 0.9.1
 
 ### Changed

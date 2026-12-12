@@ -158,8 +158,14 @@ if [[ $CI == 0 ]]; then
   if [[ -d "$DEST" ]]; then INSTALLED_VERSION="$(plist "$DEST" CFBundleShortVersionString)"; fi
   if [[ -z "$DMG" ]]; then
     say "Looking for the latest version…"
-    curl -fsSL --retry 2 -o "$TMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt" \
-      || fail "cannot reach GitHub's releases: check the connection and try again."
+    if ! curl -fsSL --retry 2 -o "$TMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt"; then
+      # The latest release is out but its files are still being built (it
+      # takes about half an hour), or GitHub cannot be reached.
+      if curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null | grep -q '"tag_name"'; then
+        fail "the latest version has just been published and GitHub is still building its files: try again in half an hour."
+      fi
+      fail "cannot reach GitHub's releases: check the connection and try again."
+    fi
     LINE="$(grep -E '^[0-9a-f]{64}  AzerothCapital-[0-9]+\.[0-9]+\.[0-9]+\.dmg$' "$TMP/SHA256SUMS.txt" | head -1)"
     [[ -n "$LINE" ]] || fail "the latest release lists no disk image for the Mac."
     SUM="${LINE%% *}"
