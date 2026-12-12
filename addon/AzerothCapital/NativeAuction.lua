@@ -715,6 +715,9 @@ ns.On("AUCTION_HOUSE_SHOW", function()
 	A.Attach()
 	attachBags()
 	A.lastChip, A.written, A.writtenItem = nil, nil, nil
+	-- The path's purchases join the buy list here too: with the panels off
+	-- (the default) nothing else sends them, and the strip stayed empty.
+	if ns.Leveling and ns.Leveling.AutoSend then ns.Safe(ns.Leveling.AutoSend) end
 	A.RefreshChips()
 	later(A.PaintBags, 0.3)
 	-- The self-test the app reads says how this visit attached.

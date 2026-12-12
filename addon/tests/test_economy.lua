@@ -354,6 +354,31 @@ do
 	check(anchors[1] == "BOTTOMLEFT BOTTOMLEFT 22 46" and anchors[2] == "BOTTOMRIGHT BOTTOMRIGHT -22 46", "the pane's lines stand at its foot, not over the recipe's name: " .. table.concat(anchors, " / "))
 end
 
+-- ------------------------------ the path's purchases reach the strip by default
+do
+	-- The panels are off (the default): opening the auction house still puts
+	-- the path's materials on the buy list, so the strip over the search
+	-- shows them.
+	AzerothCapitalDB.settings.panels = nil
+	-- (The login above read the simulated client's professions again.)
+	local professions = ns.Char().professions
+	ns.Char().professions = { { name = "Enchanting", rank = 90, max = 150 } }
+	L.ClearBuy()
+	check(L.Sent() == nil, "nothing sent yet")
+	local ah = mock.installBlizzardFrames()
+	ah:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(L.Sent() == "enchanting", "opening the auction house sends the path's purchases: " .. tostring(L.Sent()))
+	local lines = ns.NativeAuction.Lines()
+	local dust
+	for _, e in ipairs(lines) do if e.i == DUST then dust = e end end
+	check(dust ~= nil and dust.need > 0, "and the strip lists the path's Strange Dust")
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	L.ClearBuy()
+	ns.Char().professions = professions
+end
+
 -- ------------------------------------------------ the trainer's window
 do
 	-- A trainer lists the wand (it makes an item), a bracer enchantment
