@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.9.4
 
 ### Changed
 - **No more overlap in the profession window.** The recipe pane's lines (the plan, one craft's facts, the path's stretch and the rest of the rank) stood at its top right, over the recipe's name and what it requires; they now stand at its foot, above the game's *track recipe* box. On the recipe list, the label could cover the game's craftable count after a name (*[16]*): the name is now cut short so that it, the count and the label all fit, and the label stands left of the game's lock on a locked recipe. A tool's recipe now says only *Tool*, so the end of the rods' names (which tell them apart) shows.
