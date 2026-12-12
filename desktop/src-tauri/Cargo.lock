@@ -304,7 +304,7 @@ dependencies = [
 
 [[package]]
 name = "azeroth-capital"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "capital-desktop",
  "keyring",
@@ -500,7 +500,7 @@ dependencies = [
 
 [[package]]
 name = "capital-core"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -508,7 +508,7 @@ dependencies = [
 
 [[package]]
 name = "capital-desktop"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "capital-ffi",
  "serde",
@@ -517,7 +517,7 @@ dependencies = [
 
 [[package]]
 name = "capital-engine"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "capital-core",
  "capital-gamefiles",
@@ -533,7 +533,7 @@ dependencies = [
 
 [[package]]
 name = "capital-ffi"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "capital-core",
  "capital-engine",
@@ -548,7 +548,7 @@ dependencies = [
 
 [[package]]
 name = "capital-gamefiles"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "flate2",
  "thiserror 2.0.21",
@@ -556,7 +556,7 @@ dependencies = [
 
 [[package]]
 name = "capital-savedvars"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "capital-core",
  "serde",
@@ -566,7 +566,7 @@ dependencies = [
 
 [[package]]
 name = "capital-sources"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "capital-core",
  "serde",
@@ -578,7 +578,7 @@ dependencies = [
 
 [[package]]
 name = "capital-store"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "capital-core",
  "capital-savedvars",

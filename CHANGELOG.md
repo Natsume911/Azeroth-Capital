@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.9.1
 
 ### Changed
 - **A purchase or sale is no longer counted twice in the accounts.** The addon read an auction invoice the moment the mail arrived, before the game had the item's name, and again once it had it: the same purchase was kept twice, once without a name, doubling what the accounts showed spent. Invoices are now read once the name is there, and the app removes the nameless copies already saved at the next import.
