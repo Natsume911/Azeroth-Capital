@@ -327,14 +327,18 @@ local function addLines(tooltip, itemID, link, data)
 	local paid = (not link or ns.VariantFromLink(link) == "") and ns.PaidLine and ns.PaidLine(itemID) or nil
 	-- A craft's product: what it fetches at auction and from a merchant.
 	local worth = (not link or ns.VariantFromLink(link) == "") and ns.WorthLine and ns.WorthLine(itemID) or nil
-	if not min and not gain and not teaches and not event and not verdict and not paid and not worth and not de and not essence then return end
 	local shift = IsShiftKeyDown and IsShiftKeyDown() and true or false
+	-- Where to find it (World.lua): the world catalogue, loaded the first
+	-- time Shift asks for it.
+	local W = ns.World
+	local world = W and ((shift and W.ItemLines(itemID)) or (not shift and W.Has(itemID))) or nil
+	if not min and not gain and not teaches and not event and not verdict and not paid and not worth and not de and not essence and not world then return end
 	local d = appData() or {}
 	local source = ns.PriceSource(itemID)
 	local scanned = source == "scan"
 	local age = scanned and ns.Scan.AgeText() or ageText(d.generated)
 	if source == "auctionator" then age = ns.Auctionator.AgeText(select(2, ns.Auctionator.Price(itemID))) end
-	local more = gain ~= nil or teaches or event ~= nil or min ~= nil or de ~= nil
+	local more = gain ~= nil or teaches or event ~= nil or min ~= nil or de ~= nil or world ~= nil
 	local right = "|cff888888" .. (age or "") .. "|r" .. ((more and not shift) and ("  |cff666666" .. ns.T("Maiusc: dettagli", "Shift: details") .. "|r") or "")
 	if verdict then
 		local c = verdict.color or { 0.85, 0.72, 0.4 }
@@ -371,6 +375,10 @@ local function addLines(tooltip, itemID, link, data)
 			local what = dir > 0 and ns.T("domanda in salita", "demand rising") or ns.T("prezzo in calo", "price falling")
 			tooltip:AddDoubleLine(ns.T("Evento", "Event"), what .. " · " .. ns.Until(tonumber(event.at)), 1, 0.82, 0, dir > 0 and 0.3 or 1, dir > 0 and 1 or 0.35, dir > 0 and 0.3 or 0.35)
 			tooltip:AddLine("|cff888888" .. ns.Plain(event.title) .. "|r")
+		end
+		-- The cheapest merchant and the best drop (at most 3 lines).
+		if type(world) == "table" then
+			for _, line in ipairs(world) do tooltip:AddLine(line, 0.82, 0.82, 0.82, true) end
 		end
 		if min then
 			-- A merchant pays at once what the auction house would net at best.

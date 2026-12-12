@@ -39,7 +39,7 @@ pub fn profession_slug(name: &str) -> Option<&'static str> {
     PROFESSIONS.iter().find(|(slug, it, en)| n == *slug || n == it.to_lowercase() || n == en.to_lowercase() || n == slug.replace('-', " ")).map(|p| p.0)
 }
 
-fn profession_name(settings: &Settings, slug: &str) -> String {
+pub(crate) fn profession_name(settings: &Settings, slug: &str) -> String {
     PROFESSIONS.iter().find(|p| p.0 == slug).map(|p| tr(settings, p.1, p.2)).unwrap_or_else(|| slug.to_string())
 }
 

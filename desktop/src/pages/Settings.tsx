@@ -1437,6 +1437,7 @@ function AboutTab(p: { app: AppState }) {
             "Sales and hourly prices per house: auctionhouse.tk.gg (data derived from Blizzard's API). A hobby project, not affiliated with Blizzard.",
           )}
         />
+        <WorldSourceRow />
         <SettingRow
           label={L("Nessuna automazione", "No automation")}
           helper={L("Ogni acquisto, vendita o annullamento dell'addon parte da un tuo clic.", "Every purchase, post or cancellation by the addon starts from your click.")}
@@ -1459,6 +1460,36 @@ function AboutTab(p: { app: AppState }) {
         <SettingRow label={L("Licenze", "Licences")} helper={L("Carattere Cinzel: SIL Open Font License. Icone: Lucide (ISC).", "Cinzel typeface: SIL Open Font License. Icons: Lucide (ISC).")} />
       </SettingsGroup>
     </>
+  );
+}
+
+const WORLD_URL = "https://github.com/JIVESCORP/eg-link-output-wowf";
+
+/** The world catalogue: its credit (the licence asks for it), how old it is and what it holds. */
+function WorldSourceRow() {
+  const status = useLoad(() => engine.worldStatus(), [], { quiet: true });
+  const w = status.data;
+  const held = w && w.sources > 0
+    ? L(
+        `Build ${w.build ?? "?"}, dati fino al ${w.at ?? "?"}: ${Fmt.int(w.merchants)} mercanti, ${Fmt.int(w.offers)} offerte, ${Fmt.int(w.sources)} fonti di bottino, ${Fmt.int(w.creatures)} creature, ${Fmt.int(w.trainers)} istruttori. Scaricato una volta al giorno, solo i file cambiati.`,
+        `Build ${w.build ?? "?"}, data up to ${w.at ?? "?"}: ${Fmt.int(w.merchants)} merchants, ${Fmt.int(w.offers)} offers, ${Fmt.int(w.sources)} loot sources, ${Fmt.int(w.creatures)} creatures, ${Fmt.int(w.trainers)} trainers. Downloaded once a day, only the files that changed.`,
+      )
+    : w?.last_error
+      ? L(`Non ancora scaricato: ${w.last_error}`, `Not downloaded yet: ${w.last_error}`)
+      : L("Non ancora scaricato: arriva con il prossimo aggiornamento dei prezzi.", "Not downloaded yet: it comes with the next price refresh.");
+  return (
+    <SettingRow
+      label={
+        <a onClick={() => void act(() => call("app.open_url", { url: WORLD_URL }))}>
+          {L("Dati del mondo: Efficient Games", "World data: Efficient Games")} <ExternalLink size={12} />
+        </a>
+      }
+      helper={`${w?.credit ?? L("Dati del mondo: Efficient Games (CC BY 4.0), selezionati e uniti tra le build del gioco", "World data: Efficient Games (CC BY 4.0), selected and merged across game builds")}. ${held}`}
+      helperTitle={L(
+        "Mercanti e prezzi, istruttori, creature, nodi e pesca con quello che lasciano cadere: il set di dati EG Link di Efficient Games (https://efficient.games), licenza CC BY 4.0, raccolto dai giocatori che usano il loro addon. L'app lo seleziona e lo unisce tra le build del gioco. I contenuti del gioco (i nomi) sono di Blizzard Entertainment. Nessun dato personale.",
+        "Merchants and prices, trainers, creatures, nodes and fishing with what they drop: Efficient Games' EG Link data set (https://efficient.games), CC BY 4.0, gathered by the players who use their addon. The app selects it and merges it across the game's builds. Game content (names) belongs to Blizzard Entertainment. No personal data.",
+      )}
+    />
   );
 }
 

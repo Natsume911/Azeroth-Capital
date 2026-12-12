@@ -209,6 +209,7 @@ struct ItemDetailView: View {
                             Text(d.usedIn.joined(separator: " · ")).font(.callout)
                         }
                     }
+                    WhereToFindPanel(itemId: d.item.id)
                     if !d.holdings.isEmpty { holdings(d) }
                     watch(d)
                     forecastPanel(d)

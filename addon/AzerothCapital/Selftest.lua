@@ -51,7 +51,7 @@ local MODULES = {
 	{ "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
 	{ "Market.lua", "GetPrice" }, { "Items.lua", "Items" }, { "Routes.lua", "Mark" }, { "Places.lua", "Places" }, { "AuctionQueue.lua", "Queue" }, { "Auctions.lua", "Auctions" },
 	{ "Windows.lua", "Windows" }, { "Leveling.lua", "Leveling" }, { "Trainer.lua", "Trainer" }, { "SkillData.lua", "SkillData" }, { "RankGuide.lua", "RankGuide" }, { "Planner.lua", "Planner" }, { "MapArt.lua", "MapArt" }, { "MapPins.lua", "MapPins" }, { "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Scan.lua", "Scan" }, { "Guard.lua", "Guard" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
-	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Native.lua", "Native" }, { "NativeAuction.lua", "NativeAuction" }, { "NativeCraft.lua", "NativeCraft" }, { "Disenchant.lua", "Disenchant" }, { "Resale.lua", "Resale" }, { "Calendar.lua", "Calendar" }, { "Terminal.lua", "Terminal" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
+	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Native.lua", "Native" }, { "NativeAuction.lua", "NativeAuction" }, { "NativeCraft.lua", "NativeCraft" }, { "Disenchant.lua", "Disenchant" }, { "Resale.lua", "Resale" }, { "World.lua", "World" }, { "Calendar.lua", "Calendar" }, { "Terminal.lua", "Terminal" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
 }
 
 function ns.MissingFiles()
@@ -102,6 +102,13 @@ function ns.Selftest(quiet)
 	-- Each hook into the game's own windows: attached, waiting for its
 	-- window to load, or off on this client (and why).
 	for _, r in ipairs(ns.Native and ns.Native.Results() or {}) do
+		results[#results + 1] = r
+		if r.ok then passed = passed + 1 else failed[#failed + 1] = r.n end
+	end
+	-- The world catalogue (World.lua): installed, loaded with its date, or
+	-- why not.
+	if ns.World then
+		local r = ns.World.SelftestRow()
 		results[#results + 1] = r
 		if r.ok then passed = passed + 1 else failed[#failed + 1] = r.n end
 	end
@@ -158,6 +165,11 @@ function ns.Selftest(quiet)
 	end
 	-- The game's calendar: what it listed for the app, or why not.
 	if ns.Calendar then notes[#notes + 1] = ns.Calendar.Status() end
+	-- The world catalogue and its credit (CC BY 4.0).
+	if ns.World then
+		notes[#notes + 1] = ns.World.Status()
+		notes[#notes + 1] = "World data: Efficient Games (CC BY 4.0), selected and merged across game builds"
+	end
 	-- The errands that ran by themselves (mail, bank, merchant): whether
 	-- they worked on this client the first time, and since.
 	for _, line in ipairs(ns.Errands and ns.Errands.Status and ns.Errands.Status() or {}) do notes[#notes + 1] = line end

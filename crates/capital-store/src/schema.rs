@@ -625,6 +625,109 @@ INSERT INTO merchant_offers_seen(npc_id, item_id, seen_by, merchant, faction, pr
 DROP TABLE merchant_offers;
 ALTER TABLE merchant_offers_seen RENAME TO merchant_offers;
 "#,
+    // 17 — the world catalogue: Efficient Games' EG Link data set (CC BY
+    // 4.0), third-party reference data, not Blizzard's API. What was kept
+    // of each build's files (`world_file`, trimmed JSON, replaced when the
+    // file changes), and their merge across builds (replaced whole after
+    // each download): merchants and their offers by standing (`costs`, a
+    // JSON list of [standing, copper]), sources of loot with their counts
+    // and positions (a JSON list of [map, x, y]), the items they drop,
+    // creatures, objects' names, trainers and what they teach.
+    r#"
+CREATE TABLE world_file (
+    build      TEXT    NOT NULL,
+    dataset    TEXT    NOT NULL,
+    records    INTEGER NOT NULL,
+    collected  TEXT,
+    fetched_at INTEGER NOT NULL,
+    body       TEXT    NOT NULL,
+    PRIMARY KEY (build, dataset)
+) WITHOUT ROWID;
+
+CREATE TABLE world_merchant (
+    npc_id  INTEGER PRIMARY KEY,
+    name    TEXT    NOT NULL,
+    side    TEXT,
+    map_id  INTEGER,
+    x       REAL,
+    y       REAL,
+    repairs INTEGER NOT NULL DEFAULT 0,
+    build   TEXT    NOT NULL
+);
+
+CREATE TABLE world_offer (
+    npc_id  INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    costs   TEXT    NOT NULL,
+    stack   INTEGER NOT NULL,
+    stock   INTEGER,
+    build   TEXT    NOT NULL,
+    PRIMARY KEY (npc_id, item_id)
+) WITHOUT ROWID;
+CREATE INDEX world_offer_item ON world_offer(item_id);
+
+CREATE TABLE world_source (
+    key            TEXT    PRIMARY KEY,
+    kind           TEXT    NOT NULL,
+    id             INTEGER NOT NULL,
+    spell          INTEGER,
+    windows        INTEGER NOT NULL,
+    looked         INTEGER NOT NULL DEFAULT 0,
+    empty          INTEGER NOT NULL DEFAULT 0,
+    coins          INTEGER NOT NULL DEFAULT 0,
+    copper         INTEGER NOT NULL DEFAULT 0,
+    copper_windows INTEGER NOT NULL DEFAULT 0,
+    level_min      INTEGER,
+    level_max      INTEGER,
+    positions      TEXT    NOT NULL DEFAULT '[]',
+    build          TEXT    NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE world_drop (
+    source   TEXT    NOT NULL,
+    item_id  INTEGER NOT NULL,
+    drops    INTEGER NOT NULL,
+    quantity INTEGER NOT NULL,
+    windows  INTEGER NOT NULL,
+    quest    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (source, item_id)
+) WITHOUT ROWID;
+CREATE INDEX world_drop_item ON world_drop(item_id);
+
+CREATE TABLE world_creature (
+    npc_id         INTEGER PRIMARY KEY,
+    name           TEXT    NOT NULL,
+    level_min      INTEGER,
+    level_max      INTEGER,
+    classification INTEGER
+);
+
+CREATE TABLE world_object (
+    object_id INTEGER PRIMARY KEY,
+    name      TEXT    NOT NULL
+);
+
+CREATE TABLE world_trainer (
+    npc_id INTEGER PRIMARY KEY,
+    name   TEXT    NOT NULL,
+    side   TEXT,
+    map_id INTEGER,
+    x      REAL,
+    y      REAL,
+    kind   INTEGER,
+    build  TEXT    NOT NULL
+);
+
+CREATE TABLE world_training (
+    npc_id   INTEGER NOT NULL,
+    spell_id INTEGER NOT NULL,
+    level    INTEGER,
+    skill    INTEGER,
+    cost     INTEGER,
+    PRIMARY KEY (npc_id, spell_id)
+) WITHOUT ROWID;
+CREATE INDEX world_training_spell ON world_training(spell_id);
+"#,
 ];
 
 /// The migration (1-based) after which no name of another player is kept:

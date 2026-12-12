@@ -56,6 +56,7 @@ pub mod today;
 pub mod tuning;
 pub mod updates;
 mod views;
+pub mod world;
 pub mod wow;
 
 use std::path::Path;

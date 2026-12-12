@@ -50,6 +50,11 @@ fn entries() -> HashMap<u32, AtlasEntry> {
     doc.maps.into_iter().filter_map(|(k, v)| Some((k.parse().ok()?, v))).collect()
 }
 
+/// The English names of the Atlas's maps, by id.
+pub(crate) fn english_names() -> HashMap<u32, String> {
+    entries().into_iter().map(|(id, e)| (id, e.name)).collect()
+}
+
 /// One map of the Atlas, as listed.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct AtlasMap {

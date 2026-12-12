@@ -745,3 +745,43 @@ fn the_addons_own_price_history_fills_the_gaps_and_keeps_to_thirty_days() {
     db.enforce_retention(now, 400 * DAY).unwrap();
     assert!(db.history(&m, 2447, 0).unwrap().iter().all(|r| r.at >= now - BLIZZARD_TTL_SECS), "older than 30 days: gone");
 }
+
+#[test]
+fn the_world_catalogue_is_kept_and_replaced_whole() {
+    use capital_core::world::*;
+    let mut db = Store::open_in_memory().unwrap();
+    // A file kept per build, replaced by a newer copy of it.
+    let f = WorldFile { build: "1.60.1.71346".into(), dataset: "loot".into(), records: 3, collected: Some("2026-12-12".into()), fetched_at: 10, bytes: 0 };
+    db.put_world_file(&f, "{}").unwrap();
+    db.put_world_file(&WorldFile { records: 4, ..f.clone() }, "{\"sources\":{}}").unwrap();
+    let files = db.world_files().unwrap();
+    assert_eq!((files.len(), files[0].records, files[0].bytes), (1, 4, 14));
+    assert_eq!(db.world_file_bodies().unwrap()[0].2, "{\"sources\":{}}");
+    let cat = WorldCatalogue {
+        merchants: vec![CatalogueMerchant { npc_id: 5, name: "Merchant (demo)".into(), side: Some("horde".into()), map_id: Some(1411), x: Some(50.5), y: Some(40.25), repairs: true, build: "1.60.1.71346".into() }],
+        offers: vec![CatalogueOffer { npc_id: 5, item_id: 2589, costs: vec![(4, 100), (5, 95)], stack: 5, stock: Some(2), build: "1.60.1.71346".into() }],
+        sources: vec![CatalogueSource { key: "npc:30".into(), kind: "npc".into(), id: 30, windows: 12, looked: 10, empty: 1, coins: 4, copper: 80, copper_windows: 4, level_min: Some(5), level_max: Some(6), positions: vec![(1429, 41.23, 52.47)], build: "1.60.1.71346".into(), ..Default::default() }],
+        drops: vec![CatalogueDrop { source: "npc:30".into(), item_id: 2589, drops: 5, quantity: 7, windows: 12, quest: false }],
+        creatures: vec![CatalogueCreature { npc_id: 30, name: "Forest Spider".into(), level_min: Some(5), level_max: Some(6), classification: Some(0) }],
+        objects: vec![(1617, "Silverleaf".into())],
+        trainers: vec![CatalogueTrainer { npc_id: 6, name: "Trainer (demo)".into(), kind: Some(2), build: "1.60.1.71346".into(), ..Default::default() }],
+        trainings: vec![CatalogueTraining { npc_id: 6, spell_id: 2259, level: Some(5), skill: None, cost: Some(100) }],
+    };
+    db.replace_world(&cat).unwrap();
+    assert_eq!(db.world_merchants().unwrap()[&5], cat.merchants[0]);
+    assert_eq!(db.world_offers(Some(2589)).unwrap(), cat.offers);
+    assert!(db.world_offers(Some(1)).unwrap().is_empty());
+    let (s, d) = db.world_sources(Some(2589)).unwrap().pop().unwrap();
+    assert_eq!(s.positions, vec![(1429, 41.2, 52.5)], "positions kept to a tenth");
+    assert_eq!((s.windows, s.looked, s.level_max), (12, 10, Some(6)));
+    assert_eq!(d.unwrap(), cat.drops[0]);
+    assert_eq!(db.world_sources(None).unwrap().len(), 1);
+    assert_eq!(db.world_drops().unwrap()["npc:30"], cat.drops);
+    assert_eq!(db.world_creatures().unwrap()[&30], cat.creatures[0]);
+    assert_eq!(db.world_objects().unwrap()[&1617], "Silverleaf");
+    assert_eq!(db.world_trainers_teaching(&[2259]).unwrap(), vec![(cat.trainers[0].clone(), cat.trainings[0].clone())]);
+    // Replaced whole: what the next merge lacks is gone.
+    db.replace_world(&WorldCatalogue::default()).unwrap();
+    let counts = db.world_counts().unwrap();
+    assert_eq!((counts["world_merchant"], counts["world_source"], counts["world_file"]), (0, 0, 1));
+}

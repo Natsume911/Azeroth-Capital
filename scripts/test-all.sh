@@ -14,12 +14,18 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 LUA="${LUA:-lua5.1}"
 LUAC="${LUAC:-luac5.1}"
 echo "==> Addon syntax (Lua 5.1)"
-for f in addon/AzerothCapital/*.lua addon/AzerothCapital/Data/*.lua; do "$LUAC" -p "$f"; done
+for f in addon/AzerothCapital/*.lua addon/AzerothCapital/Data/*.lua addon/tests/world_fixture.lua; do "$LUAC" -p "$f"; done
 echo "==> Addon tests"
-(cd addon/tests && "$LUA" test_addon.lua && "$LUA" test_auction.lua && "$LUA" test_guard.lua && "$LUA" test_crafting.lua && "$LUA" test_recipes.lua && "$LUA" test_leveling.lua && "$LUA" test_planner.lua && "$LUA" test_security.lua && "$LUA" test_maps.lua && "$LUA" test_places.lua && "$LUA" test_windows.lua && "$LUA" test_parity.lua && "$LUA" test_history.lua && "$LUA" test_auctions.lua && "$LUA" test_native.lua && "$LUA" test_sets.lua && "$LUA" test_never_half_recipe.lua && "$LUA" test_economy.lua && "$LUA" test_disenchant.lua && "$LUA" test_resale.lua && "$LUA" test_calendar.lua && "$LUA" test_firstrun.lua)
+(cd addon/tests && "$LUA" test_addon.lua && "$LUA" test_auction.lua && "$LUA" test_guard.lua && "$LUA" test_crafting.lua && "$LUA" test_recipes.lua && "$LUA" test_leveling.lua && "$LUA" test_planner.lua && "$LUA" test_security.lua && "$LUA" test_maps.lua && "$LUA" test_places.lua && "$LUA" test_windows.lua && "$LUA" test_parity.lua && "$LUA" test_history.lua && "$LUA" test_auctions.lua && "$LUA" test_native.lua && "$LUA" test_sets.lua && "$LUA" test_never_half_recipe.lua && "$LUA" test_economy.lua && "$LUA" test_disenchant.lua && "$LUA" test_resale.lua && "$LUA" test_calendar.lua && "$LUA" test_firstrun.lua && "$LUA" test_world.lua)
 
 echo "==> Calendar from Blizzard's news: the parser on saved pages"
 python3 -I scripts/test_calendar_news.py
+
+echo "==> World catalogue: the pack's script on synthetic data, its shape in Lua"
+WORLD_TMP="$(mktemp -d)"
+python3 -I scripts/test_build_world_pack.py "$WORLD_TMP/WorldData.lua"
+(cd addon/tests && "$LUA" test_world.lua "$WORLD_TMP/WorldData.lua")
+rm -rf "$WORLD_TMP"
 
 echo "==> Contract: the addon's rank guide = the engine's"
 python3 scripts/gen-skill-data.py --check

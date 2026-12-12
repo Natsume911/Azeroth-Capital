@@ -33,7 +33,7 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "addon/AzerothCapital/": "Addon/AzerothCapital/"
+      "addon/": "Addon/"
     },
     "windows": {
       "nsis": {

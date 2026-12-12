@@ -17,4 +17,12 @@ if [[ -f "$TARGET/AzerothCapital/Data/AppData.lua" ]]; then
 fi
 rm -rf "$TARGET/AzerothCapital"
 mv "$STAGE" "$TARGET/AzerothCapital"
+# The world catalogue beside it, when its data was generated
+# (python3 -I scripts/build-world-pack.py).
+if [[ -f "$ROOT/addon/AzerothCapital_World/WorldData.lua" ]]; then
+  rm -rf "$TARGET/.AzerothCapital_World.installing"
+  cp -R "$ROOT/addon/AzerothCapital_World" "$TARGET/.AzerothCapital_World.installing"
+  rm -rf "$TARGET/AzerothCapital_World"
+  mv "$TARGET/.AzerothCapital_World.installing" "$TARGET/AzerothCapital_World"
+fi
 echo "Installed in $TARGET/AzerothCapital — restart WoW (or /reload) and enable \"Azeroth Capital\"."

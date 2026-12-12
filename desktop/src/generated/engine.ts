@@ -680,6 +680,10 @@ export interface MerchantResaleInfo {
   sold_per_day: number;
   /** "Sales: 8.0 a day (measured here)". */
   evidence: string;
+  /** `visited` (a merchant the player's characters saw) or `catalogue` (the world catalogue's). */
+  origin: string;
+  /** Where a catalogue merchant stands («Duskwood 73.7, 48.8»; empty when not known). */
+  place: string;
 }
 
 /** One result of gear disenchanted: the units the deal's items give on average and what one is worth (net). */
@@ -2182,6 +2186,173 @@ export interface AwayAuctionInfo {
   text: string;
 }
 
+/** A place on a game map. */
+export interface WorldPlaceDto {
+  map_id: number | null;
+  zone: string | null;
+  /** Map percentages (0–100). */
+  x: number | null;
+  y: number | null;
+  /** `/way <zone> <x> <y> <name>` for TomTom, when the spot is known. */
+  waypoint: string | null;
+}
+
+/** A merchant selling an item. */
+export interface WorldMerchantDto {
+  npc_id: number;
+  name: string;
+  /** `alliance`, `horde` (`None`: not said). */
+  side: string | null;
+  place: WorldPlaceDto;
+  /** One purchase (`stack` units), and a unit. */
+  price: number;
+  unit_price: number;
+  stack: number;
+  /** The standing the price was seen at, in words. */
+  standing: string | null;
+  /** The most a limited stock holds (`None`: unlimited). */
+  stock: number | null;
+  build: string | null;
+  /** Seen under an older build than the newest known. */
+  older_build: boolean;
+  /** `visited` or `catalogue`. */
+  origin: string;
+}
+
+/** A source dropping an item. */
+export interface WorldDropDto {
+  key: string;
+  /** `creature`, `skinning`, `mining`, `herbalism`, `pickpocket`, `object`, `fishing`, `container`. */
+  kind: string;
+  name: string;
+  place: WorldPlaceDto;
+  level_min: number | null;
+  level_max: number | null;
+  elite: boolean;
+  /** Expected units a kill (or opening). */
+  chance: number;
+  /** «34%» or «visto cadere 2 volte su 5». */
+  chance_text: string;
+  shown: boolean;
+  drops: number;
+  windows: number;
+  /** Drops only for a character on the quest that needs it. */
+  quest: boolean;
+}
+
+/** A trainer teaching a recipe. */
+export interface WorldTrainerDto {
+  npc_id: number;
+  name: string;
+  side: string | null;
+  place: WorldPlaceDto;
+  cost: number | null;
+  level: number | null;
+  skill: number | null;
+}
+
+/** A recipe making an item, and where it is learned. */
+export interface WorldRecipeDto {
+  spell_id: number;
+  name: string;
+  profession: string;
+  skill: number | null;
+  recipe_item_id: number | null;
+  recipe_item_name: string | null;
+  sold_by: WorldMerchantDto[];
+  trainers: WorldTrainerDto[];
+}
+
+/** Where an item is found: merchants, drops, recipes. */
+export interface WhereToFindDto {
+  item_id: number;
+  name: string;
+  merchants: WorldMerchantDto[];
+  drops: WorldDropDto[];
+  recipes: WorldRecipeDto[];
+  has_catalogue: boolean;
+  /** Why nothing is listed, when nothing is. */
+  empty_note: string | null;
+  /** The data set's credit line, in the app's language. */
+  credit: string;
+  build: string | null;
+  at: string | null;
+}
+
+/** One item of a place to farm. */
+export interface FarmLootDto {
+  item_id: number;
+  name: string;
+  /** Expected units a kill (or opening). */
+  units: number;
+  unit_value: number | null;
+}
+
+/** A place to farm. */
+export interface FarmSpotDto {
+  key: string;
+  /** `creature`, `herbalism`, `mining`, `fishing`. */
+  kind: string;
+  name: string;
+  place: WorldPlaceDto;
+  /** Positions around the thickest spot, and of all. */
+  density: number;
+  positions: number;
+  level_min: number | null;
+  level_max: number | null;
+  /** A kill's worth (coins included) while the market takes every unit. */
+  per_kill: number;
+  coins: number;
+  /** Kills a day before an item is past the player's share of its sales, and a kill's worth beyond. */
+  cap_kills: number | null;
+  after_cap: number | null;
+  /** Much of the worth rests on items seen only a few times. */
+  rough: boolean;
+  /** Loot windows the counts come from. */
+  windows: number;
+  unpriced: number;
+  /** Its skins are counted too. */
+  skinning: boolean;
+  skill_note: string | null;
+  top: FarmLootDto[];
+  /** The line, in the app's language. */
+  words: string;
+}
+
+/** Where a character makes the most a kill. */
+export interface FarmIndexDto {
+  character_id: string | null;
+  character: string | null;
+  level: number | null;
+  spots: FarmSpotDto[];
+  empty_note: string | null;
+  /** What the list leaves out and why. */
+  rules: string;
+  /** «ritmo non misurato». */
+  pace: string;
+  credit: string;
+  has_catalogue: boolean;
+  priced: boolean;
+}
+
+/** What the world catalogue holds (Settings › data sources). */
+export interface WorldStatusDto {
+  /** The newest game build merged, and the newest day collected. */
+  build: string | null;
+  at: string | null;
+  files: number;
+  bytes: number;
+  merchants: number;
+  offers: number;
+  sources: number;
+  drops: number;
+  creatures: number;
+  trainers: number;
+  last_success: number | null;
+  last_error: string | null;
+  credit: string;
+}
+
 /** Every engine call the window may make. */
 export const engine = {
   formatMoney: (copper: number) => call<string>("format_money", { copper: copper }),
@@ -2198,6 +2369,10 @@ export const engine = {
   crossMarket: (market: MarketId, characterId: string | null) => call<CrossMarket>("cross_market", { market: market, character_id: characterId }),
   crossItem: (market: MarketId, itemId: number, characterId: string | null) => call<CrossItem | null>("cross_item", { market: market, item_id: itemId, character_id: characterId }),
   refreshRecipes: (force: boolean) => call<number>("refresh_recipes", { force: force }),
+  refreshWorld: (force: boolean) => call<number>("refresh_world", { force: force }),
+  worldStatus: () => call<WorldStatusDto>("world_status", {}),
+  whereToFind: (market: MarketId, itemId: number) => call<WhereToFindDto>("where_to_find", { market: market, item_id: itemId }),
+  farmIndex: (market: MarketId, characterId: string | null) => call<FarmIndexDto>("farm_index", { market: market, character_id: characterId }),
   backfillHistory: (market: MarketId, force: boolean) => call<number>("backfill_history", { market: market, force: force }),
   databaseStats: () => call<TableCount[]>("database_stats", {}),
   cooldowns: (market: MarketId) => call<CooldownInfo[]>("cooldowns", { market: market }),

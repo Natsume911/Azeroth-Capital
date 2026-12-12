@@ -31,3 +31,6 @@ site/release.json
 /desktop/src-tauri/target/
 /desktop/src-tauri/gen/
 /desktop/src-tauri/addon/
+
+# Python bytecode of the scripts
+__pycache__/

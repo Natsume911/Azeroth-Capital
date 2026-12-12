@@ -450,7 +450,7 @@ function T.DealLines(limit)
 	-- From a merchant to the auction house: what, where, the profit of a unit.
 	for k, o in ipairs(ns.Resale and ns.Resale.List(limit or 5) or {}) do
 		local n = tonumber(o.n) or 1
-		local where = o.m or ns.T("un mercante", "a merchant")
+		local where = (ns.Resale.Who and ns.Resale.Who(o)) or o.m or ns.T("un mercante", "a merchant")
 		local right = (o.m and (o.m:sub(1, 16) .. " · ") or "") .. GREEN .. "+" .. short(o.profit) .. "|r"
 		local tip = { o.name,
 			string.format(ns.T("Dal mercante all'asta: compra %d da %s a %s l'uno.", "Merchant to auction: buy %d from %s at %s each."), n, where, money(o.buy)),
@@ -663,7 +663,7 @@ function T.Item(id)
 	end
 	for _, o in ipairs(ns.Resale and ns.Resale.List() or {}) do
 		if o.i == id then
-			item.notes[#item.notes + 1] = string.format(ns.T("Dal mercante all'asta: compralo da %s a %s, rende %s l'uno.", "Merchant to auction: buy it from %s at %s, it earns %s each."), o.m or ns.T("un mercante", "a merchant"), money(o.buy), ns.Signed(o.profit))
+			item.notes[#item.notes + 1] = string.format(ns.T("Dal mercante all'asta: compralo da %s a %s, rende %s l'uno.", "Merchant to auction: buy it from %s at %s, it earns %s each."), (ns.Resale.Who and ns.Resale.Who(o)) or o.m or ns.T("un mercante", "a merchant"), money(o.buy), ns.Signed(o.profit))
 		end
 	end
 	for _, l in ipairs(term().stock or {}) do

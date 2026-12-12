@@ -572,6 +572,8 @@ impl Engine {
         // real one exists yet): what an item's chart draws "like last
         // time".
         self.keep_study(&alliance, &previous_raid_study(&alliance, now))?;
+        // A small invented world catalogue: where the demo's goods are.
+        self.seed_demo_world()?;
 
         let mut s = settings;
         s.house = House::Alliance;

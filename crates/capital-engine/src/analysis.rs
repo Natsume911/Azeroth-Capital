@@ -865,13 +865,23 @@ impl Engine {
         // the history the app keeps (Settings: 30 days by default).
         let side = (market.house != capital_core::market::House::Neutral).then_some(house);
         let seen_since = now - i64::from(settings.history_days) * DAY;
-        let mut merchant_resales = capital_core::merchant::merchant_resales(&book, &refs, &all_offers, &params, side, tradeable, seen_since);
+        // The merchants of the world catalogue join those the player saw
+        // (whose prices win), under the same rule of builds.
+        let (resale_offers, visited, world_merchants) = crate::world::resale_offers(&self.db(), now)?;
+        let mut merchant_resales = capital_core::merchant::merchant_resales(&book, &refs, &resale_offers, &params, side, tradeable, seen_since);
         merchant_resales.truncate(200);
         // Where the usual prices come from, when the addon's scans filled
         // days of this house's history.
         let history_note = history_origin.as_ref().map(|w| format!(" · {w}")).unwrap_or_default();
+        let zones = if world_merchants.is_empty() { HashMap::new() } else { self.zone_names()? };
         for r in merchant_resales.iter_mut() {
             r.evidence = sales_evidence(&settings, r.sold_per_day, None, &origin) + &history_note;
+            if visited.contains(&(r.npc_id, r.item_id)) {
+                r.origin = "visited".into();
+            } else {
+                r.origin = "catalogue".into();
+                r.place = world_merchants.get(&r.npc_id).map(|m| crate::world::merchant_place(&zones, m)).unwrap_or_default();
+            }
         }
         // Gear below what disenchanting it gives, on prices that are current.
         // An item of a band with 20 of the player's own disenchants is

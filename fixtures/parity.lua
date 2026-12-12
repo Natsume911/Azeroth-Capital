@@ -430,7 +430,12 @@ Parity = {
 				{ npc = 9, i = 30, p = 1000, at = 300, b = "1.60.1.71309", by = "B" },
 				{ npc = 9, i = 30, p = 900, at = 250, b = "1.60.1.71309", by = "A" },
 				{ npc = 10, i = 40, p = 500, at = 50 },
-			}, expect = { ["8:20"] = 20000, ["9:30"] = 900 } },
+			}, expect = { ["7:20"] = 100000, ["8:20"] = 20000, ["9:30"] = 900 } }, -- the same game version: merchant 7 holds
+			-- One merchant's item seen under two builds: the newer build's price, though seen earlier.
+			{ client = "1.60.1.71309", rows = {
+				{ npc = 11, i = 50, p = 500, at = 400, b = "1.60.1.71000", by = "A" },
+				{ npc = 11, i = 50, p = 450, at = 300, b = "1.60.1.71309", by = "B" },
+			}, expect = { ["11:50"] = 450 } },
 			{ client = "1.60.1", me = "C", rows = {
 				{ npc = 9, i = 30, p = 1000, at = 300, b = "1.60.1.71309", by = "B" },
 				{ npc = 9, i = 30, p = 900, at = 250, b = "1.60.1.71309", by = "A" },
@@ -451,5 +456,92 @@ Parity = {
 				{ npc = 9, i = 30, p = 1000, at = 300, b = "1.60.1.71309", by = "B" },
 			}, expect = { ["9:30"] = 1000 } },
 		},
+	},
+	-- A drop chance from the world catalogue (Efficient Games' loot counts,
+	-- merged across builds and a source's `|quest` and `|group` keys):
+	-- capital-core world.rs `drop_chance`, the addon's World.lua. A source
+	-- opened `windows` times, the item in `drops` of them. The chance a kill
+	-- (or an opening) is `looted` × drops / windows, where `looted` is the
+	-- share of corpses with loot, (looked − empty) / looked over the corpses
+	-- looked at solo (`looked`: deaths − unknown), only with 10 or more of
+	-- them, else 1 (nodes, chests, fishing: 1). It is shown as a percentage
+	-- only when the Wilson 90 % interval (z = 1.645) of p = min(drops,
+	-- windows) / windows is narrower than half of p (4 × half-width < p);
+	-- the percentage is ⌊chance × 100 + 0.5⌋, at most 100, "<1%" when
+	-- that is 0. Otherwise the counts: «visto cadere N volte su M» / «seen
+	-- dropping N times in M» (N = 1: «1 volta», «once»).
+	world_chance = {
+		{ drops = 9, windows = 9, chance = 1.0, it = "100%", en = "100%" }, -- a herb from its node
+		{ drops = 3, windows = 3, chance = 1.0, it = "100%", en = "100%" }, -- the fewest that show 100 %
+		{ drops = 2, windows = 2, chance = 1.0, it = "visto cadere 2 volte su 2", en = "seen dropping 2 times in 2" },
+		{ drops = 2, windows = 5, chance = 0.4, it = "visto cadere 2 volte su 5", en = "seen dropping 2 times in 5" },
+		{ drops = 1, windows = 3, chance = 0.333333333333, it = "visto cadere 1 volta su 3", en = "seen dropping once in 3" },
+		{ drops = 1, windows = 1, chance = 1.0, it = "visto cadere 1 volta su 1", en = "seen dropping once in 1" },
+		{ drops = 60, windows = 100, looked = 100, empty = 20, chance = 0.48, it = "48%", en = "48%" }, -- a fifth of the corpses empty
+		{ drops = 30, windows = 40, looked = 25, empty = 5, chance = 0.6, it = "60%", en = "60%" },
+		{ drops = 5, windows = 8, looked = 8, empty = 4, chance = 0.625, it = "visto cadere 5 volte su 8", en = "seen dropping 5 times in 8" }, -- under 10 corpses: no share
+		{ drops = 13, windows = 19, chance = 0.684210526316, it = "68%", en = "68%" }, -- a fishing spot
+		{ drops = 6, windows = 19, chance = 0.315789473684, it = "visto cadere 6 volte su 19", en = "seen dropping 6 times in 19" },
+		{ drops = 12, windows = 10, chance = 1.2, it = "100%", en = "100%" }, -- two slots in a window: at most 100
+		{ drops = 100, windows = 5000, chance = 0.02, it = "2%", en = "2%" },
+		{ drops = 40, windows = 2000, chance = 0.02, it = "visto cadere 40 volte su 2000", en = "seen dropping 40 times in 2000" }, -- still too wide
+		{ drops = 160, windows = 40000, chance = 0.004, it = "<1%", en = "<1%" },
+	},
+	-- What one kill (or opening) of a source is worth at this house:
+	-- capital-core world.rs `farm_value`, the addon's World.lua. Each item
+	-- comes `looted` × q / windows units a kill (`looted` as in
+	-- `world_chance`; `q` the units seen in all the windows), each unit at
+	-- the house's one valuation: at auction the price less the cut (rounded
+	-- down, `cut` in basis points) less the deposits expected to be lost a
+	-- unit (`lost`), not when the house is known to sell none (`sold` = 0)
+	-- nor for a bound item (`bound`); from a merchant (`vendor`); the
+	-- better, a merchant on a tie, never under 0; a quest item 0; no price
+	-- at all: not counted (`unpriced`). Coins: `looted` × `copper`, the
+	-- average copper a window (coins / windows × copper / copperWindows of
+	-- the data). `per_kill`: the sum, rounded once (half up). The market's
+	-- cap: an item valued at auction whose sales a day are known takes
+	-- max(1, ⌊sold × max_share⌋) units a day; `cap_kills` = ⌊the least over
+	-- those items of their units a day / units a kill + 1e-9⌋ (nil when no
+	-- item is capped); `after_cap`: a kill's worth once every capped item
+	-- is past its cap (those at their merchant price, or 0), rounded once
+	-- (nil when no item is capped). `values`: each item's unit value.
+	farm_value = {
+		-- A creature: linen, a green, a grey, a quest item; a fifth of the corpses empty.
+		{ cut = 500, max_share = 0.1, windows = 40, looked = 50, empty = 10, copper = 25, items = {
+			{ q = 30, ask = 100, sold = 400, vendor = 13, lost = 2 },
+			{ q = 1, ask = 50000, sold = 2, vendor = 1500, lost = 300 },
+			{ q = 20, vendor = 40 },
+			{ q = 10, quest = true },
+		}, expect = { values = { 93, 47200, 40, 0 }, per_kill = 1036, cap_kills = 50, after_cap = 74, unpriced = 0 } },
+		-- A herb node: the herb, a rarer one without a merchant, an item without any price.
+		{ cut = 500, max_share = 0.1, windows = 9, items = {
+			{ q = 16, ask = 30, sold = 1000, vendor = 4, lost = 1 },
+			{ q = 1, ask = 2000, sold = 50, lost = 20 },
+			{ q = 1 },
+		}, expect = { values = { 28, 1880 }, per_kill = 259, cap_kills = 45, after_cap = 7, unpriced = 1 } },
+		-- Blackwater (a 15 % cut); 455.5 rounds up.
+		{ cut = 1500, max_share = 0.1, windows = 12, copper = 40.5, items = {
+			{ q = 12, ask = 500, sold = 30, vendor = 100, lost = 10 },
+		}, expect = { values = { 415 }, per_kill = 456, cap_kills = 3, after_cap = 141, unpriced = 0 } },
+		-- Known not to sell here: a merchant's price, else nothing.
+		{ cut = 500, max_share = 0.1, windows = 10, items = {
+			{ q = 5, ask = 900, sold = 0, vendor = 50 },
+			{ q = 5, ask = 900, sold = 0 },
+		}, expect = { values = { 50, 0 }, per_kill = 25, unpriced = 0 } },
+		-- A bound item: its merchant price only; sales unknown: no cap.
+		{ cut = 500, max_share = 0.1, windows = 10, items = {
+			{ q = 1, ask = 9000, sold = 3, vendor = 700, bound = true },
+			{ q = 4, ask = 250, lost = 3, vendor = 10 },
+		}, expect = { values = { 700, 235 }, per_kill = 164, unpriced = 0 } },
+		-- A tie goes to the merchant (211 less 10 of cut, less 1); under 10 corpses: no share.
+		{ cut = 500, max_share = 0.25, windows = 8, looked = 8, empty = 4, copper = 12, items = {
+			{ q = 8, ask = 211, sold = 5, vendor = 200, lost = 1 },
+		}, expect = { values = { 200 }, per_kill = 212, unpriced = 0 } },
+		-- 0.8 × 6 / 20 a kill: 12 a day are 50 kills, not 49.
+		{ cut = 500, max_share = 0.1, windows = 20, looked = 30, empty = 6, items = {
+			{ q = 6, ask = 40, sold = 120, vendor = 5, lost = 8 },
+		}, expect = { values = { 30 }, per_kill = 7, cap_kills = 50, after_cap = 1, unpriced = 0 } },
+		-- Coins only.
+		{ cut = 500, max_share = 0.1, windows = 5, copper = 100, expect = { values = {}, per_kill = 100, unpriced = 0 } },
 	},
 }

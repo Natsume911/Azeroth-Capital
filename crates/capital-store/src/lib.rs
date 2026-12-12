@@ -122,6 +122,20 @@ pub struct FetchLog {
     pub last_error: Option<String>,
 }
 
+/// One file of the world data set kept ([`Store::world_files`]).
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct WorldFile {
+    pub build: String,
+    pub dataset: String,
+    /// Records the index said it holds, and its last day collected: the
+    /// file is downloaded again when either changes.
+    pub records: i64,
+    pub collected: Option<String>,
+    pub fetched_at: Timestamp,
+    /// Bytes kept (trimmed JSON).
+    pub bytes: i64,
+}
+
 /// What the sales of a house rest on since a moment: the source chosen
 /// (the one that observed it longest; the house's own scans on a tie), its
 /// seconds observed, and each item's units sold per day in them.
@@ -1363,6 +1377,229 @@ impl Store {
             return Ok(());
         }
         self.set_setting(CLIENT_BUILD, build)
+    }
+
+    // ------------------------------------------------------- world catalogue
+
+    /// The files of the world data set kept, without their bodies.
+    pub fn world_files(&self) -> Result<Vec<WorldFile>> {
+        let mut stmt = self.conn.prepare_cached("SELECT build, dataset, records, collected, fetched_at, LENGTH(body) FROM world_file ORDER BY build, dataset")?;
+        let rows = stmt.query_map([], |r| Ok(WorldFile { build: r.get(0)?, dataset: r.get(1)?, records: r.get(2)?, collected: r.get(3)?, fetched_at: r.get(4)?, bytes: r.get(5)? }))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// What was kept of every file: (build, dataset, body).
+    pub fn world_file_bodies(&self) -> Result<Vec<(String, String, String)>> {
+        let mut stmt = self.conn.prepare_cached("SELECT build, dataset, body FROM world_file ORDER BY build, dataset")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Keeps a file of the world data set (replacing the build's earlier
+    /// copy of it).
+    pub fn put_world_file(&self, f: &WorldFile, body: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO world_file(build, dataset, records, collected, fetched_at, body) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![f.build, f.dataset, f.records, f.collected, f.fetched_at, body],
+        )?;
+        Ok(())
+    }
+
+    /// Replaces the merged catalogue with `c`, in one transaction.
+    pub fn replace_world(&mut self, c: &capital_core::world::WorldCatalogue) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for t in ["world_merchant", "world_offer", "world_source", "world_drop", "world_creature", "world_object", "world_trainer", "world_training"] {
+            tx.execute(&format!("DELETE FROM {t}"), [])?;
+        }
+        {
+            let mut put = tx.prepare("INSERT OR REPLACE INTO world_merchant(npc_id, name, side, map_id, x, y, repairs, build) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?;
+            for m in &c.merchants {
+                put.execute(params![m.npc_id, m.name, m.side, m.map_id, m.x, m.y, m.repairs, m.build])?;
+            }
+            let mut put = tx.prepare("INSERT OR REPLACE INTO world_offer(npc_id, item_id, costs, stack, stock, build) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+            for o in &c.offers {
+                put.execute(params![o.npc_id, o.item_id, serde_json::to_string(&o.costs).unwrap_or_else(|_| "[]".into()), o.stack, o.stock, o.build])?;
+            }
+            let mut put = tx.prepare(
+                "INSERT OR REPLACE INTO world_source(key, kind, id, spell, windows, looked, empty, coins, copper, copper_windows, level_min, level_max, positions, build)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+            )?;
+            for s in &c.sources {
+                let positions: Vec<(u32, f64, f64)> = s.positions.iter().map(|(m, x, y)| (*m, (x * 10.0).round() / 10.0, (y * 10.0).round() / 10.0)).collect();
+                put.execute(params![
+                    s.key,
+                    s.kind,
+                    s.id,
+                    s.spell,
+                    s.windows as i64,
+                    s.looked as i64,
+                    s.empty as i64,
+                    s.coins as i64,
+                    s.copper as i64,
+                    s.copper_windows as i64,
+                    s.level_min,
+                    s.level_max,
+                    serde_json::to_string(&positions).unwrap_or_else(|_| "[]".into()),
+                    s.build
+                ])?;
+            }
+            let mut put = tx.prepare("INSERT OR REPLACE INTO world_drop(source, item_id, drops, quantity, windows, quest) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+            for d in &c.drops {
+                put.execute(params![d.source, d.item_id, d.drops as i64, d.quantity as i64, d.windows as i64, d.quest])?;
+            }
+            let mut put = tx.prepare("INSERT OR REPLACE INTO world_creature(npc_id, name, level_min, level_max, classification) VALUES (?1, ?2, ?3, ?4, ?5)")?;
+            for cr in &c.creatures {
+                put.execute(params![cr.npc_id, cr.name, cr.level_min, cr.level_max, cr.classification])?;
+            }
+            let mut put = tx.prepare("INSERT OR REPLACE INTO world_object(object_id, name) VALUES (?1, ?2)")?;
+            for (id, name) in &c.objects {
+                put.execute(params![id, name])?;
+            }
+            let mut put = tx.prepare("INSERT OR REPLACE INTO world_trainer(npc_id, name, side, map_id, x, y, kind, build) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?;
+            for t in &c.trainers {
+                put.execute(params![t.npc_id, t.name, t.side, t.map_id, t.x, t.y, t.kind, t.build])?;
+            }
+            let mut put = tx.prepare("INSERT OR REPLACE INTO world_training(npc_id, spell_id, level, skill, cost) VALUES (?1, ?2, ?3, ?4, ?5)")?;
+            for t in &c.trainings {
+                put.execute(params![t.npc_id, t.spell_id, t.level, t.skill, t.cost])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The catalogue's merchants, by id.
+    pub fn world_merchants(&self) -> Result<HashMap<u32, capital_core::world::CatalogueMerchant>> {
+        let mut stmt = self.conn.prepare_cached("SELECT npc_id, name, side, map_id, x, y, repairs, build FROM world_merchant")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(capital_core::world::CatalogueMerchant { npc_id: r.get(0)?, name: r.get(1)?, side: r.get(2)?, map_id: r.get(3)?, x: r.get(4)?, y: r.get(5)?, repairs: r.get(6)?, build: r.get(7)? })
+        })?;
+        let mut out = HashMap::new();
+        for m in rows {
+            let m = m?;
+            out.insert(m.npc_id, m);
+        }
+        Ok(out)
+    }
+
+    /// The catalogue's offers: of one item, or all of them.
+    pub fn world_offers(&self, item: Option<ItemId>) -> Result<Vec<capital_core::world::CatalogueOffer>> {
+        let sql = "SELECT npc_id, item_id, costs, stack, stock, build FROM world_offer WHERE ?1 IS NULL OR item_id = ?1 ORDER BY item_id, npc_id";
+        let mut stmt = self.conn.prepare_cached(sql)?;
+        let rows = stmt.query_map(params![item], |r| {
+            let costs: String = r.get(2)?;
+            Ok(capital_core::world::CatalogueOffer { npc_id: r.get(0)?, item_id: r.get(1)?, costs: serde_json::from_str(&costs).unwrap_or_default(), stack: r.get(3)?, stock: r.get(4)?, build: r.get(5)? })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    fn world_source_row(r: &Row) -> rusqlite::Result<capital_core::world::CatalogueSource> {
+        let positions: String = r.get(12)?;
+        let n = |i: usize| -> rusqlite::Result<u64> { Ok(r.get::<_, i64>(i)?.max(0) as u64) };
+        Ok(capital_core::world::CatalogueSource {
+            key: r.get(0)?,
+            kind: r.get(1)?,
+            id: r.get(2)?,
+            spell: r.get(3)?,
+            windows: n(4)?,
+            looked: n(5)?,
+            empty: n(6)?,
+            coins: n(7)?,
+            copper: n(8)?,
+            copper_windows: n(9)?,
+            level_min: r.get(10)?,
+            level_max: r.get(11)?,
+            positions: serde_json::from_str(&positions).unwrap_or_default(),
+            build: r.get(13)?,
+        })
+    }
+
+    /// The catalogue's sources of loot: those dropping `item` (with its
+    /// counts), or every source when `item` is `None` (each with no drop).
+    pub fn world_sources(&self, item: Option<ItemId>) -> Result<Vec<(capital_core::world::CatalogueSource, Option<capital_core::world::CatalogueDrop>)>> {
+        const COLUMNS: &str = "s.key, s.kind, s.id, s.spell, s.windows, s.looked, s.empty, s.coins, s.copper, s.copper_windows, s.level_min, s.level_max, s.positions, s.build";
+        match item {
+            Some(item) => {
+                let mut stmt = self.conn.prepare_cached(&format!("SELECT {COLUMNS}, d.drops, d.quantity, d.windows, d.quest FROM world_drop d JOIN world_source s ON s.key = d.source WHERE d.item_id = ?1"))?;
+                let rows = stmt.query_map([item], |r| {
+                    let s = Self::world_source_row(r)?;
+                    let n = |i: usize| -> rusqlite::Result<u64> { Ok(r.get::<_, i64>(i)?.max(0) as u64) };
+                    let d = capital_core::world::CatalogueDrop { source: s.key.clone(), item_id: item, drops: n(14)?, quantity: n(15)?, windows: n(16)?, quest: r.get(17)? };
+                    Ok((s, Some(d)))
+                })?;
+                Ok(rows.collect::<std::result::Result<_, _>>()?)
+            }
+            None => {
+                let mut stmt = self.conn.prepare_cached(&format!("SELECT {COLUMNS} FROM world_source s"))?;
+                let rows = stmt.query_map([], |r| Ok((Self::world_source_row(r)?, None)))?;
+                Ok(rows.collect::<std::result::Result<_, _>>()?)
+            }
+        }
+    }
+
+    /// Every item of every source, by source key.
+    pub fn world_drops(&self) -> Result<HashMap<String, Vec<capital_core::world::CatalogueDrop>>> {
+        let mut stmt = self.conn.prepare_cached("SELECT source, item_id, drops, quantity, windows, quest FROM world_drop ORDER BY source, item_id")?;
+        let rows = stmt.query_map([], |r| {
+            let n = |i: usize| -> rusqlite::Result<u64> { Ok(r.get::<_, i64>(i)?.max(0) as u64) };
+            Ok(capital_core::world::CatalogueDrop { source: r.get(0)?, item_id: r.get(1)?, drops: n(2)?, quantity: n(3)?, windows: n(4)?, quest: r.get(5)? })
+        })?;
+        let mut out: HashMap<String, Vec<capital_core::world::CatalogueDrop>> = HashMap::new();
+        for d in rows {
+            let d = d?;
+            out.entry(d.source.clone()).or_default().push(d);
+        }
+        Ok(out)
+    }
+
+    /// The catalogue's creatures, by id.
+    pub fn world_creatures(&self) -> Result<HashMap<u32, capital_core::world::CatalogueCreature>> {
+        let mut stmt = self.conn.prepare_cached("SELECT npc_id, name, level_min, level_max, classification FROM world_creature")?;
+        let rows = stmt.query_map([], |r| Ok(capital_core::world::CatalogueCreature { npc_id: r.get(0)?, name: r.get(1)?, level_min: r.get(2)?, level_max: r.get(3)?, classification: r.get(4)? }))?;
+        let mut out = HashMap::new();
+        for c in rows {
+            let c = c?;
+            out.insert(c.npc_id, c);
+        }
+        Ok(out)
+    }
+
+    /// The English names of the catalogue's objects, by id.
+    pub fn world_objects(&self) -> Result<HashMap<u32, String>> {
+        let mut stmt = self.conn.prepare_cached("SELECT object_id, name FROM world_object")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// The trainers teaching any of `spells`, with what each asks.
+    pub fn world_trainers_teaching(&self, spells: &[u32]) -> Result<Vec<(capital_core::world::CatalogueTrainer, capital_core::world::CatalogueTraining)>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT t.npc_id, t.name, t.side, t.map_id, t.x, t.y, t.kind, t.build, s.spell_id, s.level, s.skill, s.cost
+             FROM world_training s JOIN world_trainer t ON t.npc_id = s.npc_id WHERE s.spell_id = ?1",
+        )?;
+        let mut out = Vec::new();
+        for spell in spells {
+            let rows = stmt.query_map([spell], |r| {
+                Ok((
+                    capital_core::world::CatalogueTrainer { npc_id: r.get(0)?, name: r.get(1)?, side: r.get(2)?, map_id: r.get(3)?, x: r.get(4)?, y: r.get(5)?, kind: r.get(6)?, build: r.get(7)? },
+                    capital_core::world::CatalogueTraining { npc_id: r.get(0)?, spell_id: r.get(8)?, level: r.get(9)?, skill: r.get(10)?, cost: r.get(11)? },
+                ))
+            })?;
+            for row in rows {
+                out.push(row?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Rows of each table of the merged catalogue.
+    pub fn world_counts(&self) -> Result<BTreeMap<String, i64>> {
+        let mut out = BTreeMap::new();
+        for table in ["world_file", "world_merchant", "world_offer", "world_source", "world_drop", "world_creature", "world_object", "world_trainer", "world_training"] {
+            let n: i64 = self.conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))?;
+            out.insert(table.to_string(), n);
+        }
+        Ok(out)
     }
 
     // ------------------------------------------------------- demand profile

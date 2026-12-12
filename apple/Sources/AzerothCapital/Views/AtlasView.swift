@@ -6,8 +6,8 @@ import CapitalCore
 /// own painted maps (drawn from the game installed on this Mac, never
 /// shipped), what the game says of each zone (levels, flight points,
 /// dungeon entrances, through the addon), the places the characters used,
-/// the rank trainers of the path to 300, and a few sentences of story
-/// written for the app.
+/// the rank trainers of the path to 300, a few sentences of story written
+/// for the app, and where the character farms best (the world catalogue).
 @MainActor
 struct AtlasView: View {
     @EnvironmentObject var model: AppModel
@@ -47,6 +47,7 @@ struct AtlasView: View {
                 if let a = atlas {
                     header(a)
                     if !hasGameRoot || a.noted == 0 || a.instances.isEmpty { infoBar(a) }
+                    if search.isEmpty && region == "all" { WhereToFarmPanel() }
                     if !search.isEmpty && nothingFound(a) {
                         EmptyLine(text: L("Nessuna zona con questo nome.", "No zone by that name."),
                                   action: (title: L("Mostra tutto", "Show all"), run: { showAll() }))

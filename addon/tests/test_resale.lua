@@ -207,16 +207,21 @@ do
 	end
 	local function again() mock.now = mock.now + 1 scan(ITEMS) end
 	check(recipe() and recipe().buy == 4000, "seen under this build: in use")
-	-- A hotfix build: the prices seen before it are not used.
+	-- A hotfix build of the same game version: the prices seen before it
+	-- still hold (hotfixes come every day or two).
 	local build = GetBuildInfo
 	GetBuildInfo = function() return "1.60.1", "71400", "Dec 9 2026", 16001 end
 	again()
-	check(#R.OwnLines() == 0, "an older build's prices: nothing until the merchant is seen again")
+	check(recipe() and recipe().buy == 4000, "a hotfix build of the same version: still in use")
+	-- A new game version: the prices seen before it are not used.
+	GetBuildInfo = function() return "1.60.2", "71500", "Jan 9 2027", 16001 end
+	again()
+	check(#R.OwnLines() == 0, "a new game version: nothing until the merchant is seen again")
 	-- Seen again under it: back.
 	mock.openMerchant()
 	mock.closeMerchant()
 	again()
-	check(recipe() and AzerothCapitalDB.merchants[NPC].b == "1.60.1.71400", "seen again under the new build: in use")
+	check(recipe() and AzerothCapitalDB.merchants[NPC].b == "1.60.2.71500", "seen again under the new version: in use")
 	GetBuildInfo = build
 	mock.openMerchant()
 	mock.closeMerchant()

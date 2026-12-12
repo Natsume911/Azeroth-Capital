@@ -202,5 +202,28 @@ for i, c in ipairs(Parity.offers.pick) do
 end
 check(#Parity.offers.pick >= 5, "offers pick cases")
 
+-- A drop chance from the world catalogue: the percentage, or the counts.
+local Wo = ns.World
+for i, c in ipairs(Parity.world_chance or {}) do
+	local chance = Wo.Chance(c.drops, c.windows, c.looked, c.empty)
+	check(near(chance, c.chance), string.format("world_chance %d: %s, not %s", i, tostring(chance), tostring(c.chance)))
+	for _, lang in ipairs({ "it", "en" }) do
+		local got = Wo.ChanceText(c.drops, c.windows, c.looked, c.empty, lang)
+		check(got == c[lang], string.format("world_chance %d (%s): %q, not %q", i, lang, tostring(got), c[lang]))
+	end
+end
+check(#(Parity.world_chance or {}) >= 10, "world_chance cases")
+
+-- What a kill (or an opening) of a source is worth at this house.
+for i, c in ipairs(Parity.farm_value or {}) do
+	local v = Wo.FarmValue(c)
+	local e = c.expect
+	check(same(v.values, e.values), string.format("farm_value %d: values %s, not %s", i, show(v.values), show(e.values)))
+	for _, k in ipairs({ "per_kill", "cap_kills", "after_cap", "unpriced" }) do
+		check(v[k] == e[k], string.format("farm_value %d: %s %s, not %s", i, k, tostring(v[k]), tostring(e[k])))
+	end
+end
+check(#(Parity.farm_value or {}) >= 6, "farm_value cases")
+
 io.write(string.format("parity tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

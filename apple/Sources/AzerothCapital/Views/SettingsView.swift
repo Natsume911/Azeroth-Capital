@@ -1289,6 +1289,7 @@ struct SettingsView: View {
                        "Sales and hourly prices per house: auctionhouse.tk.gg (data derived from Blizzard's API). A hobby project, not affiliated with Blizzard."))
                     .font(.caption).foregroundStyle(.secondary)
             }
+            WorldSourceRow()
             SettingRow(L("Nessuna automazione", "No automation"),
                        helper: L("Ogni acquisto, vendita o annullamento dell'addon parte da un tuo clic.", "Every purchase, post or cancellation by the addon starts from your click.")) {
                 EmptyView()

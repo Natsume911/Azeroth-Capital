@@ -1089,6 +1089,12 @@ pub struct MerchantResaleInfo {
     pub sold_per_day: f64,
     /// "Sales: 8.0 a day (measured here)".
     pub evidence: String,
+    /// `visited` (a merchant the player's characters saw) or `catalogue`
+    /// (the world catalogue's).
+    pub origin: String,
+    /// Where a catalogue merchant stands («Duskwood 73.7, 48.8»; empty
+    /// when not known).
+    pub place: String,
 }
 
 /// One result of gear disenchanted: the units the deal's items give on
@@ -4348,6 +4354,327 @@ impl From<engine::AwayAuction> for AwayAuctionInfo {
             state: a.state,
             outcome: a.outcome,
             text: a.text,
+        }
+    }
+}
+
+// ------------------------------------------------------- world catalogue
+
+/// A place on a game map.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct WorldPlaceDto {
+    pub map_id: Option<u32>,
+    pub zone: Option<String>,
+    /// Map percentages (0–100).
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    /// `/way <zone> <x> <y> <name>` for TomTom, when the spot is known.
+    pub waypoint: Option<String>,
+}
+
+impl From<engine::world::WorldPlace> for WorldPlaceDto {
+    fn from(p: engine::world::WorldPlace) -> Self {
+        WorldPlaceDto { map_id: p.map_id, zone: p.zone, x: p.x, y: p.y, waypoint: p.waypoint }
+    }
+}
+
+/// A merchant selling an item.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct WorldMerchantDto {
+    pub npc_id: u32,
+    pub name: String,
+    /// `alliance`, `horde` (`None`: not said).
+    pub side: Option<String>,
+    pub place: WorldPlaceDto,
+    /// One purchase (`stack` units), and a unit.
+    pub price: i64,
+    pub unit_price: i64,
+    pub stack: u32,
+    /// The standing the price was seen at, in words.
+    pub standing: Option<String>,
+    /// The most a limited stock holds (`None`: unlimited).
+    pub stock: Option<u32>,
+    pub build: Option<String>,
+    /// Seen under an older build than the newest known.
+    pub older_build: bool,
+    /// `visited` or `catalogue`.
+    pub origin: String,
+}
+
+impl From<engine::world::WorldMerchantOffer> for WorldMerchantDto {
+    fn from(m: engine::world::WorldMerchantOffer) -> Self {
+        WorldMerchantDto {
+            npc_id: m.npc_id,
+            name: m.name,
+            side: m.side,
+            place: m.place.into(),
+            price: m.price,
+            unit_price: m.unit_price,
+            stack: m.stack,
+            standing: m.standing,
+            stock: m.stock,
+            build: m.build,
+            older_build: m.older_build,
+            origin: m.origin,
+        }
+    }
+}
+
+/// A source dropping an item.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct WorldDropDto {
+    pub key: String,
+    /// `creature`, `skinning`, `mining`, `herbalism`, `pickpocket`,
+    /// `object`, `fishing`, `container`.
+    pub kind: String,
+    pub name: String,
+    pub place: WorldPlaceDto,
+    pub level_min: Option<u32>,
+    pub level_max: Option<u32>,
+    pub elite: bool,
+    /// Expected units a kill (or opening).
+    pub chance: f64,
+    /// «34%» or «visto cadere 2 volte su 5».
+    pub chance_text: String,
+    pub shown: bool,
+    pub drops: u64,
+    pub windows: u64,
+    /// Drops only for a character on the quest that needs it.
+    pub quest: bool,
+}
+
+impl From<engine::world::WorldDropInfo> for WorldDropDto {
+    fn from(d: engine::world::WorldDropInfo) -> Self {
+        WorldDropDto {
+            key: d.key,
+            kind: d.kind,
+            name: d.name,
+            place: d.place.into(),
+            level_min: d.level_min,
+            level_max: d.level_max,
+            elite: d.elite,
+            chance: d.chance,
+            chance_text: d.chance_text,
+            shown: d.shown,
+            drops: d.drops,
+            windows: d.windows,
+            quest: d.quest,
+        }
+    }
+}
+
+/// A trainer teaching a recipe.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct WorldTrainerDto {
+    pub npc_id: u32,
+    pub name: String,
+    pub side: Option<String>,
+    pub place: WorldPlaceDto,
+    pub cost: Option<i64>,
+    pub level: Option<u32>,
+    pub skill: Option<u32>,
+}
+
+/// A recipe making an item, and where it is learned.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct WorldRecipeDto {
+    pub spell_id: u32,
+    pub name: String,
+    pub profession: String,
+    pub skill: Option<u32>,
+    pub recipe_item_id: Option<u32>,
+    pub recipe_item_name: Option<String>,
+    pub sold_by: Vec<WorldMerchantDto>,
+    pub trainers: Vec<WorldTrainerDto>,
+}
+
+/// Where an item is found: merchants, drops, recipes.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct WhereToFindDto {
+    pub item_id: u32,
+    pub name: String,
+    pub merchants: Vec<WorldMerchantDto>,
+    pub drops: Vec<WorldDropDto>,
+    pub recipes: Vec<WorldRecipeDto>,
+    pub has_catalogue: bool,
+    /// Why nothing is listed, when nothing is.
+    pub empty_note: Option<String>,
+    /// The data set's credit line, in the app's language.
+    pub credit: String,
+    pub build: Option<String>,
+    pub at: Option<String>,
+}
+
+impl From<engine::world::WhereToFind> for WhereToFindDto {
+    fn from(w: engine::world::WhereToFind) -> Self {
+        WhereToFindDto {
+            item_id: w.item_id,
+            name: w.name,
+            merchants: w.merchants.into_iter().map(Into::into).collect(),
+            drops: w.drops.into_iter().map(Into::into).collect(),
+            recipes: w
+                .recipes
+                .into_iter()
+                .map(|r| WorldRecipeDto {
+                    spell_id: r.spell_id,
+                    name: r.name,
+                    profession: r.profession,
+                    skill: r.skill,
+                    recipe_item_id: r.recipe_item_id,
+                    recipe_item_name: r.recipe_item_name,
+                    sold_by: r.sold_by.into_iter().map(Into::into).collect(),
+                    trainers: r
+                        .trainers
+                        .into_iter()
+                        .map(|t| WorldTrainerDto { npc_id: t.npc_id, name: t.name, side: t.side, place: t.place.into(), cost: t.cost, level: t.level, skill: t.skill })
+                        .collect(),
+                })
+                .collect(),
+            has_catalogue: w.has_catalogue,
+            empty_note: w.empty_note,
+            credit: w.credit,
+            build: w.build,
+            at: w.at,
+        }
+    }
+}
+
+/// One item of a place to farm.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct FarmLootDto {
+    pub item_id: u32,
+    pub name: String,
+    /// Expected units a kill (or opening).
+    pub units: f64,
+    pub unit_value: Option<i64>,
+}
+
+/// A place to farm.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct FarmSpotDto {
+    pub key: String,
+    /// `creature`, `herbalism`, `mining`, `fishing`.
+    pub kind: String,
+    pub name: String,
+    pub place: WorldPlaceDto,
+    /// Positions around the thickest spot, and of all.
+    pub density: u32,
+    pub positions: u32,
+    pub level_min: Option<u32>,
+    pub level_max: Option<u32>,
+    /// A kill's worth (coins included) while the market takes every unit.
+    pub per_kill: i64,
+    pub coins: i64,
+    /// Kills a day before an item is past the player's share of its
+    /// sales, and a kill's worth beyond.
+    pub cap_kills: Option<u64>,
+    pub after_cap: Option<i64>,
+    /// Much of the worth rests on items seen only a few times.
+    pub rough: bool,
+    /// Loot windows the counts come from.
+    pub windows: u64,
+    pub unpriced: u32,
+    /// Its skins are counted too.
+    pub skinning: bool,
+    pub skill_note: Option<String>,
+    pub top: Vec<FarmLootDto>,
+    /// The line, in the app's language.
+    pub words: String,
+}
+
+/// Where a character makes the most a kill.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct FarmIndexDto {
+    pub character_id: Option<String>,
+    pub character: Option<String>,
+    pub level: Option<u32>,
+    pub spots: Vec<FarmSpotDto>,
+    pub empty_note: Option<String>,
+    /// What the list leaves out and why.
+    pub rules: String,
+    /// «ritmo non misurato».
+    pub pace: String,
+    pub credit: String,
+    pub has_catalogue: bool,
+    pub priced: bool,
+}
+
+impl From<engine::world::FarmIndex> for FarmIndexDto {
+    fn from(f: engine::world::FarmIndex) -> Self {
+        FarmIndexDto {
+            character_id: f.character_id,
+            character: f.character,
+            level: f.level,
+            spots: f
+                .spots
+                .into_iter()
+                .map(|s| FarmSpotDto {
+                    key: s.key,
+                    kind: s.kind,
+                    name: s.name,
+                    place: s.place.into(),
+                    density: s.density,
+                    positions: s.positions,
+                    level_min: s.level_min,
+                    level_max: s.level_max,
+                    per_kill: s.per_kill,
+                    coins: s.coins,
+                    cap_kills: s.cap_kills,
+                    after_cap: s.after_cap,
+                    rough: s.rough,
+                    windows: s.windows,
+                    unpriced: s.unpriced,
+                    skinning: s.skinning,
+                    skill_note: s.skill_note,
+                    top: s.top.into_iter().map(|t| FarmLootDto { item_id: t.item_id, name: t.name, units: t.units, unit_value: t.unit_value }).collect(),
+                    words: s.words,
+                })
+                .collect(),
+            empty_note: f.empty_note,
+            rules: f.rules,
+            pace: f.pace,
+            credit: f.credit,
+            has_catalogue: f.has_catalogue,
+            priced: f.priced,
+        }
+    }
+}
+
+/// What the world catalogue holds (Settings › data sources).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct WorldStatusDto {
+    /// The newest game build merged, and the newest day collected.
+    pub build: Option<String>,
+    pub at: Option<String>,
+    pub files: u32,
+    pub bytes: i64,
+    pub merchants: u32,
+    pub offers: u32,
+    pub sources: u32,
+    pub drops: u32,
+    pub creatures: u32,
+    pub trainers: u32,
+    pub last_success: Option<i64>,
+    pub last_error: Option<String>,
+    pub credit: String,
+}
+
+impl From<engine::world::WorldStatus> for WorldStatusDto {
+    fn from(w: engine::world::WorldStatus) -> Self {
+        WorldStatusDto {
+            build: w.build,
+            at: w.at,
+            files: w.files,
+            bytes: w.bytes,
+            merchants: w.merchants,
+            offers: w.offers,
+            sources: w.sources,
+            drops: w.drops,
+            creatures: w.creatures,
+            trainers: w.trainers,
+            last_success: w.last_success,
+            last_error: w.last_error,
+            credit: w.credit,
         }
     }
 }

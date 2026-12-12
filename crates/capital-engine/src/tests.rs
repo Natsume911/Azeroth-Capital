@@ -1969,6 +1969,68 @@ fn merchant_offers_hold_by_build_and_character_as_in_the_addon() {
     }
 }
 
+/// `fixtures/parity.lua`'s `world_chance` and `farm_value`: a drop chance
+/// from the world catalogue and what a kill is worth (the addon's
+/// World.lua answers the same).
+#[test]
+fn world_chances_and_farm_values_answer_as_in_the_addon() {
+    use capital_core::world::{chance_text, drop_chance, farm_value, FarmItem};
+    use capital_savedvars::lua::LuaTable;
+    let file = capital_savedvars::lua::parse_file(include_str!("../../../fixtures/parity.lua")).unwrap();
+    let parity = file.get("Parity").and_then(|v| v.as_table()).unwrap();
+    let cases = |name: &str| parity.get(name).and_then(|v| v.as_table()).unwrap().entries.values().filter_map(|v| v.as_table()).cloned().collect::<Vec<_>>();
+    let int = |t: &LuaTable, k: &str| t.get(k).and_then(|v| v.as_i64());
+    let num = |t: &LuaTable, k: &str| t.get(k).and_then(|v| v.as_f64());
+    let chances = cases("world_chance");
+    assert!(chances.len() >= 10);
+    for c in &chances {
+        let d = drop_chance(int(c, "drops").unwrap() as u64, int(c, "windows").unwrap() as u64, int(c, "looked").unwrap_or(0) as u64, int(c, "empty").unwrap_or(0) as u64);
+        assert!((d.chance - num(c, "chance").unwrap()).abs() < 1e-9, "{c:?}: {}", d.chance);
+        for lang in ["it", "en"] {
+            assert_eq!(chance_text(lang, &d), c.get(lang).and_then(|v| v.as_str()).unwrap(), "{c:?}");
+        }
+    }
+    let farms = cases("farm_value");
+    assert!(farms.len() >= 6);
+    for c in &farms {
+        let items: Vec<FarmItem> = c
+            .get("items")
+            .and_then(|v| v.as_table())
+            .map(|l| {
+                (1..=l.len() as i64)
+                    .filter_map(|i| l.get_index(i).and_then(|v| v.as_table()))
+                    .map(|r| FarmItem {
+                        quantity: int(r, "q").unwrap() as u64,
+                        ask: int(r, "ask"),
+                        sold_per_day: num(r, "sold"),
+                        merchant: int(r, "vendor"),
+                        deposits_lost: int(r, "lost").unwrap_or(0),
+                        bound: r.get("bound").and_then(|v| v.as_bool()).unwrap_or(false),
+                        quest: r.get("quest").and_then(|v| v.as_bool()).unwrap_or(false),
+                        ..Default::default()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let v = farm_value(
+            int(c, "windows").unwrap() as u64,
+            int(c, "looked").unwrap_or(0) as u64,
+            int(c, "empty").unwrap_or(0) as u64,
+            num(c, "copper").unwrap_or(0.0),
+            &items,
+            int(c, "cut").unwrap() as u32,
+            num(c, "max_share").unwrap(),
+        );
+        let expect = c.get("expect").and_then(|v| v.as_table()).unwrap();
+        let values: Vec<Option<i64>> = expect.get("values").and_then(|v| v.as_table()).map(|l| (1..=items.len() as i64).map(|i| l.get_index(i).and_then(|v| v.as_i64())).collect()).unwrap();
+        assert_eq!(v.values, values, "{c:?}");
+        assert_eq!(v.per_kill, int(expect, "per_kill").unwrap(), "{c:?}");
+        assert_eq!(v.cap_kills.map(|k| k as i64), int(expect, "cap_kills"), "{c:?}");
+        assert_eq!(v.after_cap, int(expect, "after_cap"), "{c:?}");
+        assert_eq!(i64::from(v.unpriced), int(expect, "unpriced").unwrap(), "{c:?}");
+    }
+}
+
 #[test]
 fn a_gold_goal_is_measured_against_the_accounts_own_pace() {
     let (e, _) = demo();

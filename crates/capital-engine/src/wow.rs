@@ -6,6 +6,10 @@ use std::path::{Path, PathBuf};
 use crate::{EngineError, Result};
 
 pub const ADDON_NAME: &str = "AzerothCapital";
+/// The world catalogue: a load-on-demand addon of its own that travels
+/// beside the addon (its data file is generated at release).
+pub const WORLD_NAME: &str = "AzerothCapital_World";
+const WORLD_DATA: &str = "WorldData.lua";
 pub const SAVED_VARIABLES_FILE: &str = "AzerothCapital.lua";
 
 /// Usual locations of the `_forever_` folder.
@@ -123,7 +127,44 @@ pub fn install_addon(source: &Path, forever_root: &Path) -> Result<InstallReport
     } else {
         std::fs::rename(&staging, &target).map_err(io)?;
     }
+    // The world catalogue beside it, when the app carries one (with its
+    // data): installed the same way. A new or changed addon folder is read
+    // by the game only at start.
+    let (mut files, mut restart_game) = (files, restart_game);
+    if let Some(world) = source.parent().map(|p| p.join(WORLD_NAME)).filter(|w| w.join(format!("{WORLD_NAME}.toc")).is_file() && w.join(WORLD_DATA).is_file()) {
+        let (copied, changed) = install_world(&world, &addons)?;
+        files += copied;
+        restart_game = restart_game || changed;
+    }
     Ok(InstallReport { path: target.display().to_string(), files, replaced_previous: replaced, restart_game })
+}
+
+/// Swaps in the world catalogue folder; returns the files copied and
+/// whether the installed one was missing or different.
+fn install_world(source: &Path, addons: &Path) -> Result<(u32, bool)> {
+    let target = addons.join(WORLD_NAME);
+    let staging = addons.join(format!(".{WORLD_NAME}.installing"));
+    if staging.exists() {
+        std::fs::remove_dir_all(&staging).map_err(io)?;
+    }
+    let files = copy_tree(source, &staging, 0)?;
+    let toc = |dir: &Path| std::fs::read(dir.join(format!("{WORLD_NAME}.toc"))).ok();
+    let changed = !target.exists() || toc(&target) != toc(source);
+    if target.exists() {
+        let old = addons.join(format!(".{WORLD_NAME}.old"));
+        if old.exists() {
+            std::fs::remove_dir_all(&old).map_err(io)?;
+        }
+        std::fs::rename(&target, &old).map_err(io)?;
+        if let Err(e) = std::fs::rename(&staging, &target) {
+            let _ = std::fs::rename(&old, &target);
+            return Err(io(e));
+        }
+        let _ = std::fs::remove_dir_all(&old);
+    } else {
+        std::fs::rename(&staging, &target).map_err(io)?;
+    }
+    Ok((files, changed))
 }
 
 /// Where the installed addon stands against the copy bundled with the app.
@@ -295,6 +336,30 @@ mod tests {
         assert_eq!(addon_state(&src, &root), AddonState::Outdated, "the app's newer copy replaces it");
         let leftovers: Vec<_> = std::fs::read_dir(root.join("Interface/AddOns")).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
         assert_eq!(leftovers.len(), 1, "{leftovers:?}");
+    }
+
+    #[test]
+    fn installs_the_world_catalogue_beside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("_forever_");
+        fake_install(&root);
+        let src = dir.path().join("Addon").join(ADDON_NAME);
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("AzerothCapital.toc"), "## Interface: 16001").unwrap();
+        // Without its data file, the catalogue is not installed.
+        let world = dir.path().join("Addon").join(WORLD_NAME);
+        std::fs::create_dir_all(&world).unwrap();
+        std::fs::write(world.join("AzerothCapital_World.toc"), "## Interface: 16001\n## LoadOnDemand: 1\nWorldData.lua").unwrap();
+        install_addon(&src, &root).unwrap();
+        assert!(!root.join("Interface/AddOns").join(WORLD_NAME).exists());
+        std::fs::write(world.join(WORLD_DATA), "AzerothCapitalWorld = {}").unwrap();
+        let r = install_addon(&src, &root).unwrap();
+        assert!(root.join("Interface/AddOns").join(WORLD_NAME).join(WORLD_DATA).is_file());
+        assert!(r.restart_game, "a new addon folder is read at start");
+        let r = install_addon(&src, &root).unwrap();
+        assert!(!r.restart_game, "the same catalogue again: /reload is enough");
+        let leftovers: Vec<_> = std::fs::read_dir(root.join("Interface/AddOns")).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
+        assert_eq!(leftovers.len(), 2, "{leftovers:?}");
     }
 
     #[test]

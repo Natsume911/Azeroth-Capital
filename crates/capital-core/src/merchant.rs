@@ -80,30 +80,50 @@ pub fn newest_build<'a>(builds: impl IntoIterator<Item = Option<&'a str>>) -> Op
     })
 }
 
+/// The game's version of a build: its first three numbers (`1.60.1` of
+/// `1.60.1.71309`). Hotfix builds change only the last one.
+fn version(build: &str) -> Vec<u64> {
+    build.trim().split('.').take(3).map(|p| p.trim().parse::<u64>().unwrap_or(0)).collect()
+}
+
 /// Whether an offer seen under `build` still holds when `newest` is the
-/// newest build seen: not under an older one. An offer whose build is not
-/// known counts as older than any build that is (it was seen before
-/// builds were kept); with no build known at all, every offer holds.
+/// newest build seen: seen under the same game version (the client
+/// changes build every day or two with hotfixes, which rarely touch a
+/// merchant; a newer sighting of the same merchant's item replaces it in
+/// [`current_offers`]), or a newer one. An offer whose build is not known
+/// counts as older than any build that is (it was seen before builds were
+/// kept); with no build known at all, every offer holds.
 pub fn holds(build: Option<&str>, newest: Option<&str>) -> bool {
     match (build.filter(|b| !b.trim().is_empty()), newest) {
         (_, None) => true,
         (None, Some(_)) => false,
-        (Some(b), Some(n)) => compare_builds(b, n) != Ordering::Less,
+        (Some(b), Some(n)) => compare_builds(b, n) != Ordering::Less || version(b) == version(n),
     }
 }
 
-/// The offers in use, one for each merchant and item: those seen under
-/// the newest build (`newest`, else the newest of the offers' own); for
-/// `character`, the price it saw itself when it saw that merchant, else
-/// the latest one seen.
+/// The offers in use, one for each merchant and item: those that hold
+/// ([`holds`]) against the newest build (`newest`, else the newest of the
+/// offers' own), the one seen under the newest build first; for
+/// `character`, the price it saw itself under that build, else the latest
+/// one seen.
 pub fn current_offers(rows: &[SeenOffer], newest: Option<&str>, character: Option<&str>) -> Vec<MerchantOffer> {
     let newest = newest_build(rows.iter().map(|r| r.build.as_deref()).chain(std::iter::once(newest)));
     let mut best: HashMap<(u32, ItemId), &SeenOffer> = HashMap::new();
     for r in rows.iter().filter(|r| holds(r.build.as_deref(), newest)) {
         let own = |x: &SeenOffer| character.is_some() && x.character.as_deref() == character;
+        // A newer build's sighting replaces an older one's (a hotfix may
+        // have changed the price); within one build, the character's own,
+        // then the latest.
+        let newer = |x: &SeenOffer, y: &SeenOffer| match (x.build.as_deref(), y.build.as_deref()) {
+            (Some(a), Some(b)) => compare_builds(a, b),
+            (Some(_), None) => Ordering::Greater,
+            (None, Some(_)) => Ordering::Less,
+            (None, None) => Ordering::Equal,
+        };
         match best.get(&(r.npc_id, r.item_id)) {
-            Some(b) if own(b) && !own(r) => {}
-            Some(b) if own(b) == own(r) && b.seen_at >= r.seen_at => {}
+            Some(b) if newer(b, r) == Ordering::Greater => {}
+            Some(b) if newer(b, r) == Ordering::Equal && own(b) && !own(r) => {}
+            Some(b) if newer(b, r) == Ordering::Equal && own(b) == own(r) && b.seen_at >= r.seen_at => {}
             _ => {
                 best.insert((r.npc_id, r.item_id), r);
             }
@@ -242,6 +262,15 @@ pub struct MerchantResale {
     /// Where the sales a day come from, in words (set by the engine).
     #[serde(default)]
     pub evidence: String,
+    /// Where the offer comes from (set by the engine): `visited` (a
+    /// merchant the player's characters saw) or `catalogue` (the world
+    /// catalogue's, which the player's own prices override).
+    #[serde(default)]
+    pub origin: String,
+    /// Where a catalogue merchant stands, in words («Duskwood 73.7, 48.8»;
+    /// set by the engine, empty when not known).
+    #[serde(default)]
+    pub place: String,
 }
 
 /// What merchants sell for gold that nets more at auction, on this house
@@ -324,6 +353,8 @@ pub fn merchant_resales(
             profit,
             sold_per_day: sold,
             evidence: String::new(),
+            origin: String::new(),
+            place: String::new(),
         });
     }
     out.sort_by(|a, b| b.profit.cmp(&a.profit).then(a.item_id.cmp(&b.item_id)));
@@ -544,7 +575,7 @@ mod tests {
     }
 
     #[test]
-    fn an_offer_of_an_older_build_is_not_used_and_a_character_keeps_its_own_price() {
+    fn an_offer_holds_within_its_game_version_and_a_character_keeps_its_own_price() {
         // The 9 December build: a reagent went from 10 g to 2 g. Merchant 7
         // was seen before it, merchant 8 after; merchant 9 by two characters
         // (the second with a discount), merchant 10 before builds were kept.
@@ -556,7 +587,15 @@ mod tests {
             seen(10, 40, 500, 50, None, None),
         ];
         let any = current_offers(&rows, None, None);
-        assert_eq!(any.iter().map(|o| (o.npc_id, o.price)).collect::<Vec<_>>(), vec![(8, Some(20_000)), (9, Some(1_000))], "the older build and the unknown one are left out; the latest visit's price");
+        assert_eq!(
+            any.iter().map(|o| (o.npc_id, o.price)).collect::<Vec<_>>(),
+            vec![(7, Some(100_000)), (8, Some(20_000)), (9, Some(1_000))],
+            "an earlier hotfix build of the same version holds; the unknown build is left out; the latest visit's price"
+        );
+        // The same merchant's item seen under two builds: the newer build's
+        // price, though seen earlier.
+        let twice = vec![seen(11, 50, 500, 400, Some("1.60.1.71000"), Some("A")), seen(11, 50, 450, 300, Some("1.60.1.71309"), Some("B"))];
+        assert_eq!(current_offers(&twice, None, Some("A")).remove(0).price, Some(450), "a newer build's price beats one's own older one");
         let a = current_offers(&rows, None, Some("A"));
         assert_eq!(a.iter().find(|o| o.npc_id == 9).unwrap().price, Some(900), "A's own price");
         assert_eq!(current_offers(&rows, None, Some("C")).iter().find(|o| o.npc_id == 9).unwrap().price, Some(1_000), "a character that never saw it: the latest");

@@ -22,6 +22,10 @@ STAGE=desktop/src-tauri/addon
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
 cp -R addon/AzerothCapital "$STAGE/AzerothCapital"
+# The world catalogue beside it, when its data was generated (at release).
+if [[ -f addon/AzerothCapital_World/WorldData.lua ]]; then
+  cp -R addon/AzerothCapital_World "$STAGE/AzerothCapital_World"
+fi
 ADDON_BUILD="${BUILD}-${COMMIT}"
 sed -i.bak -e "s/^ns.build = \"dev\"\$/ns.build = \"${ADDON_BUILD}\"/" "$STAGE/AzerothCapital/Core.lua"
 rm -f "$STAGE/AzerothCapital/Core.lua.bak"

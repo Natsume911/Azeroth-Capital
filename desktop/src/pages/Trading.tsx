@@ -118,7 +118,20 @@ const itemLink = (id: number, text: string) => (
 function resaleColumns(): Column<MerchantResaleInfo>[] {
   return [
     { key: "name", title: L("Oggetto", "Item"), render: (r) => itemLink(r.item_id, r.name) },
-    { key: "merchant", title: L("Mercante", "Merchant"), render: (r) => <span class="muted tr-name">{r.merchant}</span> },
+    {
+      key: "merchant",
+      title: L("Mercante", "Merchant"),
+      render: (r) => (
+        <span class="muted tr-name" title={r.place || undefined}>
+          {r.merchant}
+          {r.origin === "catalogue" ? ` · ${L("dal catalogo", "from the catalogue")}${r.place ? ` (${r.place})` : ""}` : ` · ${L("visto da te", "seen by you")}`}
+        </span>
+      ),
+      help: L(
+        "«Visto da te»: un mercante aperto dai tuoi personaggi, al prezzo che hai visto. «Dal catalogo»: un mercante del catalogo del mondo (Efficient Games, CC BY 4.0), con dove si trova; il tuo prezzo vale sul suo appena lo apri.",
+        "«Seen by you»: a merchant your characters opened, at the price you saw. «From the catalogue»: a merchant of the world catalogue (Efficient Games, CC BY 4.0), with where it stands; your price wins over its own once you open it.",
+      ),
+    },
     {
       key: "buy",
       title: L("Compri a (l'uno)", "Buy at (each)"),
@@ -345,16 +358,19 @@ export function TradingPage() {
           ) : data && data.merchants_seen === 0 ? (
             <EmptyState
               icon={StoreIcon}
-              title={L("Nessun mercante visto finora", "No merchant seen yet")}
-              message={L("Apri un mercante in gioco: l'addon ne legge la merce.", "Open a merchant in game: the addon reads what it sells.")}
+              title={L("Nessun mercante da rivendere finora", "No merchant to resell from yet")}
+              message={L(
+                "Apri un mercante in gioco (l'addon ne legge la merce) o aspetta il catalogo del mondo, che arriva con l'aggiornamento dei prezzi: nessuno dei suoi mercanti vende ora qualcosa che all'asta renda di più.",
+                "Open a merchant in game (the addon reads what it sells) or wait for the world catalogue, which comes with the price refresh: none of its merchants sells anything that nets more at auction now.",
+              )}
             />
           ) : (
             <EmptyState
               icon={StoreIcon}
               title={L("Niente da rivendere dai mercanti adesso", "Nothing from a merchant to resell right now")}
               message={L(
-                "I mercanti visti non vendono nulla che all'asta renda di più, tolti taglio e depositi, tra le merci di cui si conoscono le vendite al giorno. Apri altri mercanti in gioco, o riguarda dopo il prossimo aggiornamento dei prezzi.",
-                "The merchants seen sell nothing that nets more at auction after the cut and deposits, among the goods whose daily sales are known. Open more merchants in game, or look again after the next price update.",
+                "Né i mercanti visti né quelli del catalogo del mondo vendono qualcosa che all'asta renda di più, tolti taglio e depositi, tra le merci di cui si conoscono le vendite al giorno. Riguarda dopo il prossimo aggiornamento dei prezzi.",
+                "Neither the merchants seen nor those of the world catalogue sell anything that nets more at auction after the cut and deposits, among the goods whose daily sales are known. Look again after the next price update.",
               )}
             />
           )}

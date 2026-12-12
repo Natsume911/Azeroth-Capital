@@ -359,11 +359,38 @@ impl AzerothEngine {
         Ok(self.inner.cross_item(&market_key(&market)?, item_id, character_id.as_deref(), now())?.map(CrossItem::from))
     }
 
-    /// Community recipe catalogue and the event calendar (daily).
+    /// Community recipe catalogue, the event calendar and the world
+    /// catalogue (each daily).
     pub fn refresh_recipes(&self, force: bool) -> Result<u32> {
         // A calendar that cannot be fetched leaves the one in use.
         let _ = self.inner.refresh_calendar(now(), force);
+        // Likewise the world catalogue (its index once a day, then only the
+        // files that changed).
+        let _ = self.inner.refresh_world(now(), force);
         Ok(self.inner.refresh_recipes(now(), force)?)
+    }
+
+    /// Downloads the world catalogue now when due (or `force`): returns the
+    /// files downloaded.
+    pub fn refresh_world(&self, force: bool) -> Result<u32> {
+        Ok(self.inner.refresh_world(now(), force)?)
+    }
+
+    /// What the world catalogue holds, its age and its credit line.
+    pub fn world_status(&self) -> Result<WorldStatusDto> {
+        Ok(self.inner.world_status()?.into())
+    }
+
+    /// Where an item is found: merchants (the catalogue's and those the
+    /// characters saw), what drops it with its chance, recipes making it.
+    pub fn where_to_find(&self, market: MarketId, item_id: u32) -> Result<WhereToFindDto> {
+        Ok(self.inner.where_to_find(&market_key(&market)?, item_id, now())?.into())
+    }
+
+    /// Where a character (the one asked for, else the one played last)
+    /// makes the most a kill at the market's prices.
+    pub fn farm_index(&self, market: MarketId, character_id: Option<String>) -> Result<FarmIndexDto> {
+        Ok(self.inner.farm_index(&market_key(&market)?, character_id.as_deref(), now())?.into())
     }
 
     /// Daily price history backfill for charts and forecasts (daily).
@@ -825,6 +852,8 @@ impl AzerothEngine {
                     profit: r.profit,
                     sold_per_day: r.sold_per_day,
                     evidence: r.evidence,
+                    origin: r.origin,
+                    place: r.place,
                 })
                 .collect(),
             disenchant_deals: t

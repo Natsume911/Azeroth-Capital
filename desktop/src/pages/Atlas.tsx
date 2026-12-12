@@ -2,8 +2,9 @@
 // own painted maps (drawn from the game installed on this PC, never
 // shipped), what the game says of each zone (levels, flight points,
 // dungeon entrances, through the addon), the places the characters used,
-// the rank trainers of the path to 300, and a few sentences of story
-// written for the app. As the Mac app's AtlasView.
+// the rank trainers of the path to 300, a few sentences of story written
+// for the app, and where the character farms best (the world catalogue).
+// As the Mac app's AtlasView.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { LucideIcon } from "lucide-preact";
@@ -15,6 +16,7 @@ import { act, store, useLoad, useStore } from "../store";
 import { engine, type AtlasInstanceDto, type AtlasMapDto, type AtlasPin, type AtlasViewDto, type AtlasZoneDto } from "../generated/engine";
 import { EmptyLine, HelpTip, Panel, Segmented, Spinner } from "../components/ui";
 import { MAP_RATIO, MapBanner, cachedMap, cachedThumb, chooseGameFolder, gameFolderText, gameMap, gameMapThumb, nodeColour, nodeSymbol, type MapPicture } from "./MapsCommon";
+import { WhereToFarm } from "./World";
 import "./Atlas.css";
 
 export function AtlasPage() {
@@ -130,6 +132,7 @@ function Home(p: { atlas: AtlasViewDto; hasGameRoot: boolean; open: (id: number)
         />
       </div>
       <Setup hasGameRoot={p.hasGameRoot} noted={a.noted} journal={a.instances.length > 0} />
+      {!q && part === 0 && <WhereToFarm />}
       {q && nothing && <EmptyLine text={L("Nessuna zona con questo nome.", "No zone by that name.")} action={{ title: L("Mostra tutto", "Show all"), run: () => (setQuery(""), setPart(0)) }} />}
       {continents.map(({ c, zones }) =>
         zones.length > 0 ? <Section key={c.map.map_id} title={placeName(c.map.name)} story={c.map.story} zones={zones} banner={cachedThumb(c.map.map_id)} open={p.open} /> : null,

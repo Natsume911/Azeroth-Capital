@@ -38,6 +38,15 @@ house and bags.
 - **At a merchant**, the goods that sell at the auction house for more than they cost get a label on
   their button (*+42s at auction*) and one line in their tooltip (*Resell it at auction: +42s net each,
   about 8 sell a day, 3 left*), after the house's cut and the deposits. You buy them with your own click.
+- **Where to find it**: hold Shift on an item's tooltip for the cheapest merchant of your side (*Merchant:
+  Corina Steele (Elwynn Forest) · 5s 36c · limited*) and the best place it drops, with its chance when
+  enough kills were seen, else the counts (*Drops from: … · 48%*, *… · seen dropping 2 times in 5*).
+- **What a kill is worth**: in the open world a creature's tooltip says *Worth about 12s a kill (from 140
+  kills)* at your auction house's prices (only where enough of its loot was seen), and `/ac farm` lists the
+  five best spots for your level in your zone and the nearby ones, each with *Take me there* (TomTom or the
+  game's map pin). No gold an hour is guessed: that needs your own pace, not measured yet. Merchants you
+  have not visited yet join the merchant-to-auction tips, marked *from the catalogue*. The world catalogue
+  is a second folder in the same download, loaded only when one of these needs it.
 - **For an enchanter**, gear on sale below what disenchanting it gives on average joins the bargains:
   *Buy 3 items to disenchant at the auction house*, then *Disenchant 3 items*. What you bought for that
   is never offered for sale.
@@ -69,6 +78,10 @@ your own auction house; your accounts and the record of how past advice turned o
 
 No account, no ads, nothing shared with other players: your data stays on your computer. Prices: Umbral
 Market. Sales and hourly prices per house: auctionhouse.tk.gg (data derived from Blizzard's API).
+World data: Efficient Games (CC BY 4.0), selected and merged across game builds: data from
+[Efficient Games](https://efficient.games), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (the EG Link output data set; the addon selects it
+and merges it across the game's builds). Game content belongs to Blizzard Entertainment.
 Azeroth Capital is an independent project, not affiliated with or endorsed by Blizzard Entertainment.
 
 ## In italiano
@@ -79,9 +92,14 @@ lista della spesa (sempre ricette complete, nei limiti dell'oro che hai) e il pr
 quando vendi. La prima volta apri la casa d'aste: legge tutti i prezzi in pochi secondi; poi il tooltip di
 ogni oggetto ti dice cosa farne. Quello che serve per salire di professione non te lo fa vendere. Dal
 mercante, la merce che all'asta rende di più ha un'etichetta (*+42s all'asta*); per chi ha Incantamento,
-l'equipaggiamento in vendita sotto quanto rende disincantato entra tra le occasioni. Ogni
+l'equipaggiamento in vendita sotto quanto rende disincantato entra tra le occasioni. Con Maiusc sul
+tooltip, *Dove trovarlo*: il mercante più economico della tua fazione e dove cade, con la probabilità o
+quante volte è stato visto cadere; sul tooltip di una creatura *Vale circa 12s a uccisione (su 140
+uccisioni)* ai prezzi della tua casa d'aste, e `/ac farm` ti dice dove farmare al tuo livello, con
+*Portami lì* (l'oro all'ora no: serve il tuo ritmo, non ancora misurato). Ogni
 acquisto, vendita e creazione è un tuo clic. Gratuito, senza account; l'app desktop gratuita (facoltativa)
 per Mac e Windows prepara il piano del giorno: github.com/Natsume911/Azeroth-Capital.
+Dati del mondo: Efficient Games (CC BY 4.0), selezionati e uniti tra le build del gioco.
 
 ---
 
@@ -96,5 +114,6 @@ Interface › Names: untick your own name) and crop the chat:
 3. The auction house with the shopping list over the search, one item's buy page open.
 4. The sell window with the price written and the line under it.
 5. Bags open at the auction house, with the gold corners.
+6. An item's tooltip with Shift held: *Where to find it*.
 
 Never upload art taken from the game's files other than these screenshots of the game's own interface.

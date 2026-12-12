@@ -86,6 +86,10 @@ plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
 # The addon travels inside the app so it can be installed from Settings.
 cp -R addon/AzerothCapital "$APP/Contents/Resources/Addon/"
+# The world catalogue beside it, when its data was generated (at release).
+if [[ -f addon/AzerothCapital_World/WorldData.lua ]]; then
+  cp -R addon/AzerothCapital_World "$APP/Contents/Resources/Addon/"
+fi
 # Stamped with this build, so the addon's self-test says which code the game
 # runs ("<build>-<commit>", as the app's Settings compare it).
 ADDON_BUILD="${BUILD_NUMBER}-${COMMIT}"

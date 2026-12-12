@@ -14,6 +14,9 @@ rm -rf "$OUT" "$ROOT/dist/AzerothCapital-Windows.zip"
 mkdir -p "$OUT/Addon"
 cp target/release/capital.exe "$OUT/"
 cp -R addon/AzerothCapital "$OUT/Addon/"
+if [[ -f addon/AzerothCapital_World/WorldData.lua ]]; then
+  cp -R addon/AzerothCapital_World "$OUT/Addon/"
+fi
 # Stamped with this build, like the macOS app's copy.
 sed -i -e "s/^ns.build = \"dev\"\$/ns.build = \"${BUILD_NUMBER}-${COMMIT}\"/" "$OUT/Addon/AzerothCapital/Core.lua"
 grep -q "^ns.build = \"${BUILD_NUMBER}-${COMMIT}\"\$" "$OUT/Addon/AzerothCapital/Core.lua" || { echo "addon build stamp failed" >&2; exit 1; }

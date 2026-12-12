@@ -1,7 +1,8 @@
 // The item's detail beside the market table, as the Mac app's ItemDetailView
 // (MarketView.swift), in the order of the decision: the verdict first (what
 // to do with the units held, else how it sells here), the price and its chart,
-// the reference prices, liquidity, recipes, holdings, watch and alerts, the
+// the reference prices, liquidity, recipes, where to find it (merchants,
+// drops, recipes of the world catalogue), holdings, watch and alerts, the
 // forecast in one line, the other statistics folded away.
 
 import type { ComponentChildren } from "preact";
@@ -15,6 +16,7 @@ import { engine, type DisenchantInfo, type EventItemInfo, type GameEventInfo, ty
 import { stockDetail, stockLine } from "./DashboardParts";
 import { Chip, Coins, Disclosure, HelpTip, ItemIcon, ItemName, Money, MoneyField, NumberField, Panel, Segmented, Spinner } from "../components/ui";
 import { TimeChart, type Band, type Rule, type Series } from "../components/charts";
+import { WhereToFind } from "./World";
 
 type Horizon = "24h" | "7d" | "30d";
 
@@ -179,6 +181,7 @@ export function MarketDetail(p: { itemId: number; onClose: () => void }) {
           <div class="mv-callout">{d.used_in.join(" · ")}</div>
         </Panel>
       )}
+      <WhereToFind key={`where-${id}`} itemId={id} />
       {d.holdings.length > 0 && <Holdings d={d} />}
       <Watch d={d} />
       {(forecast || d.expected_price_1d !== null || d.expected_price_3d !== null) && <ForecastSummary f={forecast} d={d} event={event} />}

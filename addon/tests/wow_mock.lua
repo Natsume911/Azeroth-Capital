@@ -23,7 +23,7 @@ Enum = {
 	BagIndex = { Backpack = 0, ReagentBag = 5, Bank = -1, CharacterBankTab_1 = 6, CharacterBankTab_2 = 7, CharacterBankTab_3 = 8 },
 	GameRule = { PvPRuleset = 101, RPRuleset = 102, HardcoreRuleset = 103 },
 	CraftingReagentType = { Basic = 1, Optional = 0 },
-	TooltipDataType = { Item = 0 },
+	TooltipDataType = { Item = 0, Unit = 2 },
 	AuctionHouseSortOrder = { Price = 0, Name = 1 },
 	ItemCommodityStatus = { Unknown = 0, Item = 1, Commodity = 2 },
 }

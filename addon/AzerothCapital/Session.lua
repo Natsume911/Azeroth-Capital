@@ -389,7 +389,8 @@ function S.Tasks()
 	-- the plan's reagents only; the player buys these at the merchant.
 	local resale = ns.Resale and ns.Resale.List(1)[1]
 	if resale then
-		add({ key = "resale", place = "merchant", item = resale.i, title = ns.Resale.TaskText(resale) })
+		-- A merchant of the world catalogue: its own place, for «Portami lì».
+		add({ key = "resale", place = "merchant", item = resale.i, spot = resale.place, title = ns.Resale.TaskText(resale) })
 	end
 
 	-- The bank: what the plan still needs and what is to be sold now.
@@ -631,7 +632,8 @@ function S.ButtonFor(t)
 	if t.key == "rank" then
 		place = ns.Places and ns.Places.ForRank and ns.Places.ForRank(t.places)
 	elseif t.place then
-		place = S.PlaceFor(t.place, t.item)
+		-- A task that names a merchant of the world catalogue goes to it.
+		place = t.spot or S.PlaceFor(t.place, t.item)
 	end
 	if place and (tonumber(place.map) or 0) > 0 then
 		return { kind = "go", label = ns.T("Portami lì", "Take me there"), place = place }

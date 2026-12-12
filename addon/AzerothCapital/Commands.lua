@@ -36,6 +36,7 @@ local function help(all)
 	print("  /ac craft — " .. ns.T("Pannello professione on/off", "Profession panel on/off"))
 	print("  /ac windows — " .. ns.T("rimette al loro posto le finestre spostate", "puts the windows you moved back in their places"))
 	print("  /ac go <" .. ns.T("nome|zona|banca|posta|asta|mercante|istruttore", "name|zone|bank|mail|auction|merchant|trainer") .. "> — " .. ns.T("ti porta al luogo con TomTom (o il segnalino della mappa)", "takes you to the place with TomTom (or the map pin)"))
+	print("  /ac farm [n] — " .. ns.T("i 5 posti migliori dove farmare al tuo livello qui e nelle zone vicine; con n ti porta al posto n", "the 5 best spots to farm at your level here and in the nearby zones; with n takes you to spot n"))
 	print("  /ac mark <" .. ns.T("nome", "name") .. "> [" .. ns.T("tipo", "type") .. "] — " .. ns.T("segna la tua posizione sulla mappa", "marks your position on the map"))
 	print("  /ac pins — " .. ns.T("punti e percorsi sulla mappa del mondo on/off", "points and routes on the world map on/off"))
 	print("  /ac nodes — " .. ns.T("segna da sola i nodi di raccolta on/off", "records gathering nodes by itself on/off"))
@@ -43,6 +44,7 @@ local function help(all)
 	print("  /ac lang <it|en|auto> — " .. ns.T("lingua dell'addon (automatica: quella dell'app se c'è, se no quella del gioco)", "addon language (automatic: the app's if there is one, else the game's)"))
 	print("  /ac ruleset <auto|normal|pvp|rp|rp-pvp> — " .. ns.T("il tipo di reame, se non riconosciuto", "the realm type, if not detected"))
 	print("  /ac selftest — " .. ns.T("verifica l'addon e mostra gli errori registrati, in una finestra da copiare", "checks the addon and shows the errors recorded, in a window to copy"))
+	print("  /ac about — " .. ns.T("versione e da dove vengono i dati", "version and where the data comes from"))
 	print("  /ac sync — " .. ns.T("scambia i dati con l'app (salva e ricarica)", "exchanges data with the app (saves and reloads)") .. APP)
 	print("  /ac shop — " .. ns.T("lista della spesa del piano", "the plan's shopping list") .. APP)
 	print("  /ac recipes — " .. ns.T("ricette in vendita che si ripagano per le tue professioni", "recipes on sale that pay for themselves for your professions") .. APP)
@@ -181,6 +183,10 @@ local function handler(msg)
 		ns.Mark(name or rest, kind)
 	elseif cmd == "go" or cmd == "vai" then
 		if ns.Places then ns.Places.Command(rest) end
+	elseif cmd == "farm" then
+		if ns.World then ns.World.Farm(rest) end
+	elseif cmd == "about" or cmd == "info" then
+		if ns.World then ns.World.About() end
 	elseif cmd == "route" then
 		local arg = rest:lower()
 		if arg == "clear" then

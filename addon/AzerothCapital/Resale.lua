@@ -23,8 +23,10 @@
 -- again at the next visit), at the price this character saw itself where
 -- it saw that merchant (reputation discounts), else the latest seen. The
 -- rules are the engine's (merchant.rs `resale_unit`, `compare_builds`,
--- `current_offers`; fixtures/parity.lua's `resale` and `offers`). Buying
--- stays the player's click.
+-- `current_offers`; fixtures/parity.lua's `resale` and `offers`). The
+-- world catalogue's merchants (World.lua) join them under the same build
+-- rule, marked «dal catalogo», with the way there. Buying stays the
+-- player's click.
 
 local _, ns = ...
 local R = {}
@@ -158,10 +160,24 @@ end
 
 -- Whether an offer seen under `b` holds when `newest` is the newest build
 -- seen: not an older one; an unknown build is older than any known one.
+-- The game's version of a build: its first three numbers ("1.60.1" of
+-- "1.60.1.71309"); hotfix builds change only the last one.
+local function version(b)
+	local parts = {}
+	for part in (tostring(b) .. "."):gmatch("([^.]*)%.") do
+		if #parts == 3 then break end
+		parts[#parts + 1] = tonumber(part:match("^%s*(%d+)%s*$")) or 0
+	end
+	return table.concat(parts, ".")
+end
+
+-- An offer holds when seen under the newest build or under the same game
+-- version (hotfixes come every day or two and rarely touch a merchant; a
+-- newer sighting of the same merchant's item replaces it in R.Current).
 function R.Holds(b, newest)
 	if not known(newest) then return true end
 	if not known(b) then return false end
-	return R.CompareBuilds(b, newest) >= 0
+	return R.CompareBuilds(b, newest) >= 0 or version(b) == version(newest)
 end
 
 -- The offers in use among `rows` ({ npc, i, p, at, b, by }): those seen
@@ -173,11 +189,20 @@ function R.Current(rows, client, me)
 	for _, r in ipairs(rows) do newest = R.Newer(newest, r.b) end
 	local best = {}
 	local function mine(r) return me ~= nil and r.by == me end
+	-- A newer build's sighting first (a hotfix may have changed the price);
+	-- within one build, the character's own, then the latest.
+	local function newer(x, y)
+		if known(x.b) and known(y.b) then return R.CompareBuilds(x.b, y.b) end
+		if known(x.b) then return 1 end
+		if known(y.b) then return -1 end
+		return 0
+	end
 	for _, r in ipairs(rows) do
 		if R.Holds(r.b, newest) then
 			local key = tostring(r.npc) .. ":" .. tostring(r.i)
 			local b = best[key]
-			if not b or (mine(r) and not mine(b)) or (mine(r) == mine(b) and (tonumber(r.at) or 0) > (tonumber(b.at) or 0)) then best[key] = r end
+			local cmp = b and newer(r, b) or 1
+			if cmp > 0 or (cmp == 0 and ((mine(r) and not mine(b)) or (mine(r) == mine(b) and (tonumber(r.at) or 0) > (tonumber(b.at) or 0)))) then best[key] = r end
 		end
 	end
 	return best
@@ -218,8 +243,27 @@ local function sameFaction(faction)
 	return type(faction) ~= "string" or not mine or faction == mine
 end
 
+-- The offers of the world catalogue's merchants (World.lua), loaded for
+-- it when there are prices to weigh them with: only those seen under the
+-- newest build this character knows (its client's, its own visits'),
+-- never one of a merchant it saw itself (its own prices win).
+local function catalogueOffers(rows, client, scan, d)
+	local W = ns.World
+	if not (W and W.Offers) or not (scan or d) then return {} end
+	if not W.Loaded() and not W.Ensure() then return {} end
+	local newest = known(client) and client or nil
+	for _, r in ipairs(rows) do newest = R.Newer(newest, r.b) end
+	local out = {}
+	for _, r in ipairs(W.Offers()) do
+		if R.Holds(r.b, newest) then out[#out + 1] = r end
+	end
+	return out
+end
+
 -- The goods of the merchants this character's faction has seen, worth
--- reselling here: the best merchant for each item, the most profit first.
+-- reselling here, and those of the world catalogue's merchants of its
+-- side (marked `cat`, «dal catalogo»): the best merchant for each item,
+-- the most profit first.
 local own = {}
 function R.OwnLines()
 	local merchants = ns.db and ns.db.merchants
@@ -228,15 +272,23 @@ function R.OwnLines()
 	local d = ns.AppData()
 	local me = UnitGUID and UnitGUID("player")
 	local key = table.concat({ tostring(merchants), tostring(ns.MerchantStamp and ns.MerchantStamp()), tostring(scan and scan.at), tostring(ns.Scan and ns.Scan.Market()),
-		tostring(ns.History and ns.History.Hours()), tostring(d and d.generated), tostring(UnitFactionGroup and UnitFactionGroup("player")), tostring(me) }, "|")
+		tostring(ns.History and ns.History.Hours()), tostring(d and d.generated), tostring(UnitFactionGroup and UnitFactionGroup("player")), tostring(me),
+		tostring(ns.World and ns.World.Loaded()) }, "|")
 	if own.key == key then return own.list end
 	local best = {}
-	for _, r in pairs(R.Current(offerRows(merchants), ns.ClientBuild and ns.ClientBuild(), me)) do
+	local client = ns.ClientBuild and ns.ClientBuild()
+	local rows = offerRows(merchants)
+	local offers = R.Current(rows, client, me)
+	for _, r in ipairs(catalogueOffers(rows, client, scan, d)) do
+		local k = "cat:" .. tostring(r.npc) .. ":" .. tostring(r.i)
+		if not offers[k] then offers[k] = r end
+	end
+	for _, r in pairs(offers) do
 		if sameFaction(r.f) then
 			local o = R.Value(r.i, r.p, r.n, r.a)
 			local b = best[r.i]
 			if o and o.profit >= least() and (not b or o.profit > b.profit or (o.profit == b.profit and (r.npc or 0) < (b.npc or 0))) then
-				o.npc, o.m = r.npc, r.m
+				o.npc, o.m, o.cat, o.place = r.npc, r.m, r.cat, r.place
 				best[r.i] = o
 			end
 		end
@@ -321,14 +373,24 @@ function R.Line(o)
 	return text
 end
 
+-- Who sells it: «Mercante (demo)», or «Corina Steele (dal catalogo)» for
+-- a merchant of the world catalogue nobody here has seen yet; nil when
+-- the line does not say.
+function R.Who(o)
+	if not o.m then return nil end
+	if o.cat then return o.m .. T(" (dal catalogo)", " (from the catalogue)") end
+	return o.m
+end
+
 -- The guide's task: «Compra 5 Formula: … da Mercante (demo) e rivendili
 -- all'asta».
 function R.TaskText(o)
 	local n = tonumber(o.n) or 1
 	local name = ns.Plain(o.name or itemName(o.i))
-	if o.m then
-		if n == 1 then return string.format(T("Compra 1 %s da %s e rivendilo all'asta", "Buy 1 %s from %s and resell it at auction"), name, o.m) end
-		return string.format(T("Compra %d %s da %s e rivendili all'asta", "Buy %d %s from %s and resell them at auction"), n, name, o.m)
+	local who = R.Who(o)
+	if who then
+		if n == 1 then return string.format(T("Compra 1 %s da %s e rivendilo all'asta", "Buy 1 %s from %s and resell it at auction"), name, who) end
+		return string.format(T("Compra %d %s da %s e rivendili all'asta", "Buy %d %s from %s and resell them at auction"), n, name, who)
 	end
 	if n == 1 then return string.format(T("Compra 1 %s da un mercante e rivendilo all'asta", "Buy 1 %s from a merchant and resell it at auction"), name) end
 	return string.format(T("Compra %d %s da un mercante e rivendili all'asta", "Buy %d %s from a merchant and resell them at auction"), n, name)

@@ -569,10 +569,12 @@ AzerothCapitalDB = {
 			[9] = "game windows: auction AuctionHouseFrame, bank ?, craft ProfessionsFrame, mail ?, merchant ?; visit state not readable",
 			[10] = "panel mail: closed, on screen, game window not on screen",
 			[11] = "game calendar: 4 events in 3 months (faire 1, holiday 1, other 1, raid 1), read 0 min ago",
-			[12] = "client 1.60.1 (71309), interface 16001",
-			[13] = "locale itIT",
+			[12] = "world pack: unreadable",
+			[13] = "World data: Efficient Games (CC BY 4.0), selected and merged across game builds",
+			[14] = "client 1.60.1 (71309), interface 16001",
+			[15] = "locale itIT",
 		},
-		["ok"] = 20,
+		["ok"] = 21,
 		["r"] = {
 			[1] = {
 				["n"] = "File dell'addon",
@@ -714,12 +716,22 @@ AzerothCapitalDB = {
 				["x"] = "spento: manca GameTooltip",
 			},
 			[32] = {
+				["n"] = "Nel gioco: Tooltip delle creature: quanto vale un'uccisione",
+				["ok"] = true,
+				["x"] = "agganciato",
+			},
+			[33] = {
+				["n"] = "Catalogo del mondo (Efficient Games)",
+				["ok"] = false,
+				["x"] = "spento: manca C_AddOns.LoadAddOn",
+			},
+			[34] = {
 				["n"] = "Talenti",
 				["ok"] = true,
 				["x"] = "classic",
 			},
 		},
-		["total"] = 32,
+		["total"] = 34,
 		["v"] = "0.7.0",
 	},
 	["settings"] = {

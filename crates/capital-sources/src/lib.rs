@@ -10,6 +10,9 @@
 //! * [`umbral`]: Umbral Market, a free community API with pre-aggregated
 //!   prices for every house, item metadata, recipes and daily history. No
 //!   key; visible attribution required.
+//! * [`eglink`]: Efficient Games' EG Link output data set (CC BY 4.0):
+//!   merchants, trainers, loot counts and creatures of the world, read at
+//!   most once a day, only the files that changed.
 //! * [`tk`]: auctionhouse.tk.gg, a free hobby project with an open, keyless
 //!   API: the sales of every hour measured at each house, the cheapest ask
 //!   of every hour, item histories of 30 days and daily candles. Polled at
@@ -20,6 +23,7 @@
 //! HTTPS hosts (see [`ALLOWED_HOSTS`]).
 
 pub mod blizzard;
+pub mod eglink;
 pub mod http;
 pub mod houses;
 pub mod journal;
@@ -45,8 +49,8 @@ pub const ALLOWED_HOSTS: &[&str] = &[
     // Sales and hourly prices measured per house (a GET of public data;
     // generic User-Agent, nothing about the player).
     "auctionhouse.tk.gg",
-    // The event calendar file of this project (a GET of a public file;
-    // nothing about the player is sent).
+    // The event calendar file of this project, and Efficient Games' world
+    // data set (GETs of public files; nothing about the player is sent).
     "raw.githubusercontent.com",
     // Notifications the player sets up (webhook URLs stay in the keychain).
     "discord.com",
@@ -135,7 +139,7 @@ pub fn check_url(url: &str) -> Result<()> {
     // On the shared file host, only this project's own files.
     let path = &rest[authority.len()..];
     let own = |prefix: &str| path.starts_with(prefix) && !path.contains("..") && !path.contains("//");
-    if host == "raw.githubusercontent.com" && !own(OWN_FILES) {
+    if host == "raw.githubusercontent.com" && !own(OWN_FILES) && !own(WORLD_FILES) {
         return Err(denied());
     }
     // On GitHub, only this repository's releases.
@@ -148,8 +152,10 @@ pub fn check_url(url: &str) -> Result<()> {
     Ok(())
 }
 
-/// The only folder read from raw.githubusercontent.com.
+/// The folders read from raw.githubusercontent.com: this project's own
+/// files, and the world data set's ([`eglink`]).
 const OWN_FILES: &str = "/Natsume911/Azeroth-Capital/main/";
+const WORLD_FILES: &str = "/JIVESCORP/eg-link-output-wowf/main/data/";
 
 #[cfg(test)]
 mod tests {
@@ -183,5 +189,8 @@ mod tests {
         assert!(check_url("https://raw.githubusercontent.com/evil/x/main/a.json").is_err(), "another repository on the shared host");
         assert!(check_url("https://raw.githubusercontent.com/Natsume911/Azeroth-Capital/main/../../evil/x/a").is_err());
         assert!(check_url("https://raw.githubusercontent.com/Natsume911/Azeroth-Capital-evil/main/a").is_err());
+        assert!(check_url("https://raw.githubusercontent.com/JIVESCORP/eg-link-output-wowf/main/data/wowf/1.60.1.71346/loot.json").is_ok());
+        assert!(check_url("https://raw.githubusercontent.com/JIVESCORP/eg-link-output-wowf/main/README.md").is_err(), "only its data folder");
+        assert!(check_url("https://raw.githubusercontent.com/JIVESCORP/eg-link-output-wowf/main/data/../../evil/x").is_err());
     }
 }
