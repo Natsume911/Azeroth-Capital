@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.9.3
 
 ### Changed
 - **The trainer's window says what each recipe costs and returns.** At a profession trainer, each line gets a short label (the profit of one craft and where it sells; for an enchantment, which makes no item, what its materials cost; *on the path* when the path to 300 uses it), and its tooltip, under the game's, one craft's cost, what it fetches and the result, each material with its price, where the path uses it with the cost of a point, or for a recipe that earns how many crafts pay for learning it. Before, the trainer's window was only read, for the path.
