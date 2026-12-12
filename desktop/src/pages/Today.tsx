@@ -7,7 +7,7 @@
 
 import "./Dashboard.css";
 import type { ComponentChildren } from "preact";
-import { ArrowLeftRight, Hammer, Repeat2, Swords, Tag, TriangleExclamationPoint } from "lucide-preact";
+import { ArrowLeftRight, Hammer, Repeat2, Sparkles, Store as StoreIcon, Swords, Tag, TriangleExclamationPoint } from "lucide-preact";
 import type { LucideIcon } from "lucide-preact";
 import { L } from "../i18n";
 import * as Fmt from "../format";
@@ -105,7 +105,7 @@ export function TodayPage() {
 // ----------------------------------------------------------- today's plan
 
 /** The kinds of a line, in the order the plan lists them. */
-const KINDS = ["craft", "flip", "carry", "sell"];
+const KINDS = ["craft", "flip", "resale", "disenchant", "carry", "sell"];
 
 /** The symbol of each kind of line. */
 function kindIcon(kind: string): LucideIcon {
@@ -114,6 +114,10 @@ function kindIcon(kind: string): LucideIcon {
       return Hammer;
     case "flip":
       return Repeat2;
+    case "resale":
+      return StoreIcon;
+    case "disenchant":
+      return Sparkles;
     case "carry":
       return ArrowLeftRight;
     default:
@@ -127,6 +131,10 @@ function kindName(kind: string): string {
       return L("Creazioni", "Crafts");
     case "flip":
       return L("Compra e rivendi", "Buy and resell");
+    case "resale":
+      return L("Dal mercante all'asta", "Merchant to auction");
+    case "disenchant":
+      return L("Da disincantare", "To disenchant");
     case "carry":
       return L("Tra case", "Between houses");
     default:
@@ -331,9 +339,14 @@ function openLine(l: { kind: string; item_id: number; spell_id: number; name: st
   else if (l.item_id > 0) store.openItem(l.item_id, l.name);
 }
 
+/** A purchase from a merchant to sell at auction, or at auction to disenchant, is a bargain too. */
+function purposeOf(kind: string) {
+  return Fmt.purpose(kind === "resale" || kind === "disenchant" ? "flip" : kind);
+}
+
 /** What a line is for, as its coloured tag (the addon's words). */
 function PurposeChip(p: { kind: string }) {
-  const tag = Fmt.purpose(p.kind);
+  const tag = purposeOf(p.kind);
   return <Chip text={tag.text} color={tag.color} title={tag.title} />;
 }
 
@@ -511,6 +524,10 @@ function moveWhat(l: PlanLineInfo): string {
       return l.gold > 0 ? L(`Compra i materiali e crea ${n}`, `Buy the materials and craft ${n}`) : L(`Crea ${n}`, `Craft ${n}`);
     case "flip":
       return L(`Compra ${n} e rimettili all'asta`, `Buy ${n} and post them again`);
+    case "resale":
+      return L(`Compra ${n} dal mercante e rivendili all'asta`, `Buy ${n} from the merchant and sell them at auction`);
+    case "disenchant":
+      return L(`Compra ${n} all'asta e disincantali`, `Buy ${n} at auction and disenchant them`);
     case "carry":
       return L(`Compra ${n} e rivendili nell'altra casa d'aste`, `Buy ${n} and sell them at the other auction house`);
     default:
@@ -528,6 +545,10 @@ function moveWhere(l: PlanLineInfo): string {
         : L("finestra della professione: la ricetta è segnata in oro, la quantità già scritta", "the profession window: the recipe is marked in gold, the quantity written");
     case "flip":
       return `${strip}; ${L("poi rimettili all'asta col prezzo già scritto", "then post them again, price written")}`;
+    case "resale":
+      return L("il mercante (pagina Occasioni › Dal mercante all'asta); poi la casa d'aste, prezzo già scritto", "the merchant (Bargains page › Merchant to auction); then the auction house, price written");
+    case "disenchant":
+      return `${strip}; ${L("poi Disincanta dalle borse e metti all'asta polveri, essenze e frammenti", "then Disenchant from the bags and post the dust, essences and shards")}`;
     case "carry":
       return `${strip}; ${L("poi l'altra casa d'aste (pagina Tra mercati)", "then the other auction house (Cross-market page)")}`;
     default:
@@ -724,12 +745,12 @@ function listWords(names: string[], max = 3): string {
 
 /** What today's plan buys: the materials of its crafts, the bargains and the trades between houses, and the gold it spends. */
 function buyText(lines: PlanLineInfo[]): string {
-  const buys = lines.filter((l) => (l.kind === "craft" && l.gold > 0) || l.kind === "flip" || l.kind === "carry");
+  const buys = lines.filter((l) => (l.kind === "craft" && l.gold > 0) || l.kind === "flip" || l.kind === "resale" || l.kind === "disenchant" || l.kind === "carry");
   if (buys.length === 0) return L("Niente da comprare: i materiali li hai già.", "Nothing to buy: you already have the materials.");
   const names = buys.map((l) => {
     const n = `${Fmt.int(l.quantity)}× ${l.name}`;
     if (l.kind === "craft") return L(`i materiali per ${n}`, `the materials for ${n}`);
-    return `${n} (${Fmt.purpose(l.kind).text})`;
+    return `${n} (${purposeOf(l.kind).text})`;
   });
   const spend = buys.reduce((n, l) => n + l.gold, 0);
   return `${listWords(names)}. ${L(`Spendi in tutto ${Fmt.coins(spend)}.`, `You spend ${Fmt.coins(spend)} in all.`)}`;
@@ -746,7 +767,13 @@ function craftText(lines: PlanLineInfo[]): string {
 function sellText(lines: PlanLineInfo[]): string {
   const here = lines.filter((l) => l.kind !== "carry");
   const away = lines.filter((l) => l.kind === "carry");
-  const names = here.map((l) => (l.kind === "craft" ? L(`${l.name} (dalle creazioni)`, `${l.name} (from the crafts)`) : `${Fmt.int(l.quantity)}× ${l.name}`));
+  const names = here.map((l) =>
+    l.kind === "craft"
+      ? L(`${l.name} (dalle creazioni)`, `${l.name} (from the crafts)`)
+      : l.kind === "disenchant"
+        ? L(`quello che danno ${Fmt.int(l.quantity)}× ${l.name} disincantati`, `what ${Fmt.int(l.quantity)}× ${l.name} give disenchanted`)
+        : `${Fmt.int(l.quantity)}× ${l.name}`,
+  );
   let s = names.length > 0 ? listWords(names) + "." : "";
   if (away.length > 0) s += (s ? " " : "") + L(`Nell'altra casa d'aste: ${listWords(away.map((l) => l.name))}.`, `At the other auction house: ${listWords(away.map((l) => l.name))}.`);
   return s + " " + L("Il prezzo è già scritto, mai sotto il tuo costo (taglio della casa d'aste e deposito compresi).", "The price is already written, never under your cost (auction house cut and deposit included).");
@@ -757,10 +784,14 @@ function sellText(lines: PlanLineInfo[]): string {
 function DealsPanel(p: { deals: TradingView | null; loaded: boolean }) {
   const vendor = (p.deals?.vendor_flips ?? []).slice(0, 2);
   const flips = (p.deals?.flips ?? []).slice(0, 3 - vendor.length);
+  // Room left: goods from a merchant, then gear to disenchant some character can.
+  const resales = (p.deals?.merchant_resales ?? []).slice(0, Math.max(0, 3 - vendor.length - flips.length));
+  const skill = p.deals?.enchanting ?? null;
+  const de = (p.deals?.disenchant_deals ?? []).filter((d) => skill !== null && skill >= d.skill).slice(0, Math.max(0, 3 - vendor.length - flips.length - resales.length));
   const scale = rangeScale(flips.map((f) => f.outcome));
   return (
     <Panel title={L("Occasioni di oggi", "Today's bargains")} trailing={<GoldLink onClick={() => store.go("trading")}>{L("Tutte", "All")}</GoldLink>}>
-      {vendor.length === 0 && flips.length === 0 ? (
+      {vendor.length === 0 && flips.length === 0 && resales.length === 0 && de.length === 0 ? (
         p.loaded ? (
           <EmptyLine text={L("Nessuna occasione sicura adesso.", "No safe bargain right now.")} action={{ title: L("Apri Occasioni", "Open Bargains"), run: () => store.go("trading") }} />
         ) : (
@@ -788,6 +819,34 @@ function DealsPanel(p: { deals: TradingView | null; loaded: boolean }) {
               text={L(`Compra ${f.quantity} a ${Fmt.coins(f.buy_unit)} l'uno, rivendi a ${Fmt.coins(f.sell_unit)} l'uno.`, `Buy ${f.quantity} at ${Fmt.coins(f.buy_unit)} each, resell at ${Fmt.coins(f.sell_unit)} each.`)}
               profit={f.total_profit}
               outcome={f.outcome}
+              scale={scale}
+            />
+          ))}
+          {resales.map((r) => (
+            <Line
+              key={`r${r.item_id}`}
+              id={r.item_id}
+              item={r.name}
+              name={`${Fmt.int(r.quantity)}× ${r.name}`}
+              text={L(
+                `Compra ${r.quantity} da ${r.merchant} a ${Fmt.coins(r.buy_unit)} l'uno e rivendili all'asta: ${Fmt.coins(r.net_unit)} netti l'uno.`,
+                `Buy ${r.quantity} from ${r.merchant} at ${Fmt.coins(r.buy_unit)} each and sell them at auction: ${Fmt.coins(r.net_unit)} net each.`,
+              )}
+              profit={r.profit}
+              scale={scale}
+            />
+          ))}
+          {de.map((d) => (
+            <Line
+              key={`d${d.item_id}`}
+              id={d.item_id}
+              item={d.name}
+              name={`${Fmt.int(d.quantity)}× ${d.name}`}
+              text={L(
+                `Compra ${d.quantity} a non più di ${Fmt.coins(d.max_unit)} l'uno e disincantali: in media ${Fmt.coins(d.expected)} l'uno.`,
+                `Buy ${d.quantity} at no more than ${Fmt.coins(d.max_unit)} each and disenchant them: ${Fmt.coins(d.expected)} each on average.`,
+              )}
+              profit={d.profit}
               scale={scale}
             />
           ))}

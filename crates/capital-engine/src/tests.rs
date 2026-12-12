@@ -1811,6 +1811,37 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         assert_eq!(got.map(|(w, _)| w.as_str()), c.get("way").and_then(|v| v.as_str()), "way of {c:?}");
         assert_eq!(got.map(|(_, g)| g), int(c, "gain"), "gain of {c:?}");
     }
+    // Buying from a merchant to sell at auction: a unit's price, net and
+    // profit.
+    let resale_cases = cases("resale");
+    assert!(resale_cases.len() >= 5);
+    for c in &resale_cases {
+        let u = capital_core::merchant::resale_unit(int(c, "price").unwrap(), int(c, "stack").unwrap() as u32, int(c, "sell_unit").unwrap(), int(c, "cut_bps").unwrap() as u32, int(c, "deposit_loss").unwrap());
+        let want = c.get("expect").and_then(|v| v.as_table()).unwrap();
+        assert_eq!((Some(u.buy_unit), Some(u.net_unit), Some(u.profit_unit)), (int(want, "buy_unit"), int(want, "net_unit"), int(want, "profit_unit")), "{c:?}");
+    }
+    // Buying gear to disenchant: the ceiling, and the items the results'
+    // sales allow.
+    let de = parity.get("de_deal").and_then(|v| v.as_table()).unwrap();
+    let group = |k: &str| -> Vec<capital_savedvars::lua::LuaTable> {
+        let l = de.get(k).and_then(|v| v.as_table()).unwrap();
+        (1..=l.len() as i64).filter_map(|i| l.get_index(i).and_then(|v| v.as_table()).cloned()).collect()
+    };
+    let ceilings = group("ceiling");
+    assert!(ceilings.len() >= 6);
+    for c in &ceilings {
+        let got = capital_core::disenchant::deal_ceiling(int(c, "expected"), int(c, "min_profit").unwrap(), num(c, "min_discount").unwrap());
+        assert_eq!(got, c.get("expect").and_then(|v| v.as_table()).and_then(|w| int(w, "max_unit")), "{c:?}");
+    }
+    let caps = group("cap");
+    assert!(caps.len() >= 5);
+    for c in &caps {
+        let lines = list(c, "r");
+        let rules: Vec<Yield> = lines.iter().map(|y| Yield { item_id: int(y, "item").unwrap() as u32, chance: num(y, "p").unwrap(), min: int(y, "min").unwrap() as u32, max: int(y, "max").unwrap() as u32 }).collect();
+        let sold = |item: u32| lines.iter().find(|y| int(y, "item") == Some(i64::from(item))).and_then(|y| num(y, "sold"));
+        let got = capital_core::disenchant::results_cap(&rules, sold, num(c, "share").unwrap());
+        assert_eq!(got.map(|n| n as i64), c.get("expect").and_then(|v| v.as_table()).and_then(|w| int(w, "units")), "{c:?}");
+    }
 }
 
 #[test]
@@ -3197,3 +3228,143 @@ fn an_items_page_says_whether_to_disenchant_it() {
     assert!(d.value.expected.unwrap() > d.value.auction.unwrap(), "{:?}", d.value);
     assert_eq!(d.value.best, Choice::Disenchant);
 }
+
+/// The demo with a merchant of each side selling `item` (a demo good that
+/// sells at auction) for a third of its value, and a blue helm of 33 on
+/// sale below what its Small Glowing Shard is worth, in prices taken just
+/// after the demo's. Returns the engine, the market, the good.
+fn arbitrage_demo() -> (Engine, MarketKey, u32) {
+    use capital_core::disenchant::SMALL_GLOWING;
+    use capital_core::item::{ItemInfo, Quality};
+    use capital_core::merchant::MerchantOffer;
+    let (e, m) = demo();
+    let mut snap = e.db().latest_snapshot(&m).unwrap().unwrap();
+    let good = snap.quotes.iter().filter(|q| q.sold_per_day.unwrap_or(0.0) >= 8.0 && q.market_value >= 1_000).max_by_key(|q| q.market_value).unwrap();
+    let (item, value) = (good.item_id, good.market_value);
+    let mut helm = ItemInfo::named(990_500, "Demo Helm");
+    helm.quality = Some(Quality::Rare);
+    helm.class_name = Some("Armor".into());
+    helm.item_level = Some(33);
+    helm.equip_slot = Some("INVTYPE_HEAD".into());
+    helm.vendor_sell = Some(900);
+    let shard = ItemInfo::named(SMALL_GLOWING, "Small Glowing Shard");
+    e.db().upsert_items(&[helm, shard], NOW).unwrap();
+    let q = |item_id, price, quantity: u64, sold| capital_core::auctions::PriceQuote {
+        item_id,
+        variant: String::new(),
+        min_buyout: price,
+        market_value: price,
+        median: price,
+        quantity,
+        auctions: quantity as u32,
+        sold_per_day: sold,
+        change_24h: None,
+        sale_rate: None,
+        avg_sale: None,
+        depth: vec![],
+    };
+    let mut h = q(990_500, 2_000, 1, Some(1.0));
+    h.market_value = 3_000;
+    h.median = 3_000;
+    snap.quotes.push(h);
+    snap.quotes.push(q(SMALL_GLOWING, 4_000, 30, Some(20.0)));
+    snap.taken_at = NOW + 1;
+    e.db().insert_snapshot(&snap, NOW + 1).unwrap();
+    let offer = |npc_id, faction: &str| MerchantOffer {
+        npc_id,
+        merchant: format!("Supplier {npc_id} (demo)"),
+        faction: Some(faction.into()),
+        item_id: item,
+        price: Some(value / 3),
+        stack: 1,
+        available: Some(1),
+        favor: None,
+        seen_at: NOW - 3_600,
+    };
+    e.db().upsert_merchant_offers(&[offer(4242, "alliance"), offer(4343, "horde")]).unwrap();
+    (e, m, item)
+}
+
+fn set_enchanting(e: &Engine, id: &str, rank: Option<u32>) {
+    let mut c = e.db().characters().unwrap().into_iter().find(|c| c.id == id).unwrap();
+    c.professions.retain(|p| p.name != "Enchanting");
+    if let Some(rank) = rank {
+        c.professions.push(capital_core::character::ProfessionSkill { name: "Enchanting".into(), rank, max_rank: 300 });
+    }
+    c.updated_at += 1;
+    e.db().upsert_character(&c).unwrap();
+}
+
+#[test]
+fn the_trading_view_buys_from_this_sides_merchants_and_gear_to_disenchant() {
+    let (e, m, item) = arbitrage_demo();
+    let t = e.trading(&m, None, NOW).unwrap();
+    assert_eq!(t.merchants_seen, 2);
+    // The Alliance house: the Alliance merchant only, one left in stock.
+    assert_eq!(t.merchant_resales.len(), 1, "{:?}", t.merchant_resales);
+    let r = &t.merchant_resales[0];
+    assert_eq!((r.item_id, r.npc_id, r.quantity, r.available), (item, 4242, 1, Some(1)));
+    assert!(r.profit_unit > 0 && r.net_unit < r.sell_unit && r.profit == r.profit_unit);
+    assert!(r.evidence.starts_with("Sales: ") && r.evidence.contains(" a day"), "{}", r.evidence);
+    // The neutral house: either side's merchant.
+    let neutral = e.trading(&m.with_house(House::Neutral), None, NOW).unwrap();
+    assert!(neutral.merchant_resales.iter().all(|r| r.item_id == item));
+    // The helm: its shard sells 20 a day, the player's share 5.
+    let d = t.disenchant_deals.iter().find(|d| d.item_id == 990_500).expect("a deal to disenchant");
+    assert_eq!((d.skill, d.item_level, d.quantity, d.cost, d.binding), (75, 33, 1, 2_000, capital_core::disenchant::SMALL_GLOWING));
+    assert!(d.expected > d.max_unit && d.max_unit >= 2_000 && d.profit == d.expected - 2_000, "{d:?}");
+    assert!(d.evidence.starts_with("Small Glowing Shard sales: 20 a day"), "{}", d.evidence);
+    // Every deal is on the page whatever the characters' Enchanting.
+    assert_eq!(t.enchanting, None);
+}
+
+#[test]
+fn no_deal_to_disenchant_on_old_prices() {
+    let (e, m, _) = arbitrage_demo();
+    assert!(!e.trading(&m, None, NOW + 2 * 86_400).unwrap().disenchant_deals.is_empty());
+    assert!(e.trading(&m, None, NOW + 2 * 86_400 + 60).unwrap().disenchant_deals.is_empty(), "the shard's price is over two days old");
+}
+
+#[test]
+fn the_addon_gets_the_deals_its_character_can_disenchant_and_the_resales_apart() {
+    let (e, m, item) = arbitrage_demo();
+    let p = e.addon_payload(&m, Some("demo-liraen"), &[], NOW).unwrap();
+    assert!(!p.deals.iter().any(|d| d.de), "no Enchanting, no deal to disenchant");
+    assert!(!p.deals.iter().any(|d| d.item_id == item), "a merchant's good is never an auction purchase");
+    assert_eq!(p.resales.iter().map(|r| (r.item_id, r.npc_id, r.quantity, r.available)).collect::<Vec<_>>(), vec![(item, 4242, 1, Some(1))]);
+    let mine = p.characters.iter().find(|c| c.character_id == "demo-liraen").unwrap();
+    assert_eq!(mine.resales, p.resales);
+    set_enchanting(&e, "demo-liraen", Some(50));
+    assert!(!e.addon_payload(&m, Some("demo-liraen"), &[], NOW).unwrap().deals.iter().any(|d| d.de), "skill 50, the helm needs 75");
+    set_enchanting(&e, "demo-liraen", Some(75));
+    let p = e.addon_payload(&m, Some("demo-liraen"), &[], NOW).unwrap();
+    let de = p.deals.iter().find(|d| d.de).expect("skill 75 can");
+    let t = e.trading(&m, None, NOW).unwrap();
+    let d = t.disenchant_deals.iter().find(|d| d.item_id == 990_500).unwrap();
+    assert_eq!((de.item_id, de.quantity, de.max_unit, de.sell_unit, de.vendor), (990_500, d.quantity, d.max_unit, d.expected, false));
+    assert_eq!(t.enchanting, Some(75));
+    let text = crate::addon_data::render(&p);
+    assert!(text.contains(" de = true,") && text.contains("resales = {"), "{text}");
+}
+
+#[test]
+fn todays_plan_names_the_resale_and_the_disenchant() {
+    let (e, m, item) = arbitrage_demo();
+    set_enchanting(&e, "demo-liraen", Some(300));
+    let t = e.today(&m, Some("demo-liraen"), NOW).unwrap();
+    let kinds: Vec<(&str, u32)> = t.lines.iter().map(|l| (l.kind.as_str(), l.item_id)).chain(t.left_out.iter().map(|l| (l.kind.as_str(), l.item_id))).collect();
+    assert!(kinds.contains(&("resale", item)), "{kinds:?}");
+    assert!(kinds.contains(&("disenchant", 990_500)), "{kinds:?}");
+    let en = crate::settings::Settings::default();
+    for l in t.lines.iter().filter(|l| l.kind == "resale" || l.kind == "disenchant") {
+        assert!(l.why.starts_with(if l.kind == "resale" { "Buy from the merchant, sell at auction" } else { "Buy at auction and disenchant" }) || l.stop != "whole", "{}", l.why);
+    }
+    assert_eq!(crate::today::deal_why_for_test(&en), ("Buy from the merchant, sell at auction.".to_string(), "Buy at auction and disenchant: the value is an average.".to_string()));
+    let it = crate::settings::Settings { language: "it".into(), ..Default::default() };
+    assert_eq!(crate::today::deal_why_for_test(&it), ("Compra dal mercante, rivendi all'asta.".to_string(), "Compra all'asta e disincanta: il valore è una media.".to_string()));
+    // Without Enchanting, no deal to disenchant in the plan.
+    set_enchanting(&e, "demo-liraen", None);
+    let t = e.today(&m, Some("demo-liraen"), NOW).unwrap();
+    assert!(!t.lines.iter().any(|l| l.kind == "disenchant") && !t.left_out.iter().any(|l| l.kind == "disenchant"));
+}
+

@@ -37,7 +37,8 @@ const PREVIOUS: &str = "today.prev";
 /// A line of today's plan.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TodayLine {
-    /// `craft`, `flip`, `carry` or `sell`.
+    /// `craft`, `flip`, `carry`, `sell`, `resale` (bought from a merchant,
+    /// sold at auction) or `disenchant` (bought at auction to disenchant).
     pub kind: String,
     pub key: String,
     pub item_id: u32,
@@ -241,6 +242,11 @@ impl Engine {
             /// A batch: how long it takes to sell, and the units a craft
             /// makes.
             sell: Option<(SellTime, f64)>,
+            /// The line's kind when it is not the allocation's own: a
+            /// purchase from a merchant to sell at auction (`resale`) or
+            /// at auction to disenchant (`disenchant`), allotted as a
+            /// bargain is.
+            label: Option<&'static str>,
         }
         let mut extra: Vec<Extra> = Vec::new();
         // Minutes of `n` actions at the auction house (0 until measured).
@@ -274,7 +280,7 @@ impl Engine {
                     cases,
                 });
                 let per_craft = c.units / f64::from(c.crafts.max(1));
-                extra.push(Extra { wanted: u64::from(c.crafts), limit: c.limit, share_cap: c.share_cap, next_sells: c.next_sells, spell_id: c.spell_id, posts: 1, buys: reagents as u32, speed: None, duration: None, sell: c.sell_time.map(|t| (t, per_craft)) });
+                extra.push(Extra { wanted: u64::from(c.crafts), limit: c.limit, share_cap: c.share_cap, next_sells: c.next_sells, spell_id: c.spell_id, posts: 1, buys: reagents as u32, speed: None, duration: None, sell: c.sell_time.map(|t| (t, per_craft)), label: None });
             }
         }
         // 2. The bargains of the house, unit by unit.
@@ -289,7 +295,34 @@ impl Engine {
                     let sample = s.unwrap_or_else(|| point(f.total_profit as f64));
                     let step = Step { gold: f.total_cost / q as Copper, minutes: at(2.0) / q as f64, value: Sample(sample.0.iter().map(|v| v / q as f64).collect()) };
                     actions.push(Action { kind: ActionKind::Flip, item_id: f.item_id, key: format!("flip:{}", f.item_id), name: f.name.clone(), steps: vec![step; q], evidence: o.evidence, cases: o.cases });
-                    extra.push(Extra { wanted: f.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None });
+                    extra.push(Extra { wanted: f.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: None });
+                }
+                // Goods from a merchant of the character's side, sold at
+                // auction: unit by unit as a bargain, the sale drawn the
+                // same way.
+                let side = character.as_ref().map(|c| c.faction.clone());
+                let of_side = |r: &&capital_core::merchant::MerchantResale| match (&side, r.faction.as_deref()) {
+                    (Some(want), Some(seen)) if !seen.is_empty() => seen.eq_ignore_ascii_case(want),
+                    _ => true,
+                };
+                for r in tv.merchant_resales.iter().filter(of_side).filter(|r| r.quantity > 0).take(MAX_FLIPS) {
+                    let (o, s) = capital_core::outcome::flip_outcome(&book, &price, &resale_as_flip(r), &draws);
+                    let q = r.quantity as usize;
+                    let sample = s.unwrap_or_else(|| point(r.profit as f64));
+                    let step = Step { gold: r.cost / q as Copper, minutes: at(2.0) / q as f64, value: Sample(sample.0.iter().map(|v| v / q as f64).collect()) };
+                    actions.push(Action { kind: ActionKind::Flip, item_id: r.item_id, key: format!("resale:{}:{}", r.item_id, r.npc_id), name: r.name.clone(), steps: vec![step; q], evidence: o.evidence, cases: o.cases });
+                    extra.push(Extra { wanted: r.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: Some("resale") });
+                }
+                // Gear to disenchant, for a character whose Enchanting can.
+                let skill = character.as_ref().and_then(crate::analysis::enchanting_skill);
+                for d in tv.disenchant_deals.iter().filter(|d| d.quantity > 0 && skill.is_some_and(|s| s >= d.skill)).take(MAX_FLIPS) {
+                    let (o, s) = disenchant_outcome(&book, &price, d, &draws);
+                    let q = d.quantity as usize;
+                    let sample = s.unwrap_or_else(|| point(d.profit as f64));
+                    let posts = d.results.len().max(1) as u32;
+                    let step = Step { gold: d.cost / q as Copper, minutes: at(1.0 + f64::from(posts)) / q as f64, value: Sample(sample.0.iter().map(|v| v / q as f64).collect()) };
+                    actions.push(Action { kind: ActionKind::Flip, item_id: d.item_id, key: format!("disenchant:{}", d.item_id), name: d.name.clone(), steps: vec![step; q], evidence: o.evidence, cases: o.cases });
+                    extra.push(Extra { wanted: d.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts, buys: 1, speed: None, duration: None, sell: None, label: Some("disenchant") });
                 }
             }
         }
@@ -302,7 +335,7 @@ impl Engine {
             }
             let step = Step { gold: o.capital, minutes: at(2.0), value: sample.unwrap_or_else(|| point(o.net_profit as f64)) };
             actions.push(Action { kind: ActionKind::Carry, item_id: o.item_id, key: format!("carry:{}:{}:{}", o.item_id, o.buy.as_str(), o.sell.as_str()), name: o.name.clone(), steps: vec![step], evidence: outcome.evidence, cases: outcome.cases });
-            extra.push(Extra { wanted: o.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None });
+            extra.push(Extra { wanted: o.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: None });
         }
         // 4. The sales from stock: what each adds over a merchant's price.
         // The units the plan's crafts take from stock are the crafts': they
@@ -326,7 +359,7 @@ impl Engine {
                     let sample = s.unwrap_or_else(|| point(a.sell_net.unwrap_or(0) as f64 * share));
                     let step = Step { gold: 0, minutes: at(1.0), value: Sample(sample.0.iter().map(|v| v - vendor).collect()) };
                     actions.push(Action { kind: ActionKind::Sell, item_id: a.item_id, key: format!("sell:{}", a.item_id), name: a.name.clone(), steps: vec![step], evidence: o.evidence, cases: o.cases });
-                    extra.push(Extra { wanted: quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 0, speed: a.speed.clone(), duration: a.duration, sell: None });
+                    extra.push(Extra { wanted: quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 0, speed: a.speed.clone(), duration: a.duration, sell: None, label: None });
                 }
             }
         }
@@ -374,8 +407,12 @@ impl Engine {
             let stop = if l.steps < act.steps.len() { l.stop } else { Stop::Whole };
             // How long the line's own crafts take to sell.
             let sell = x.sell.map(|(t, per_craft)| crate::analysis::sell_time_words(&settings, &t, quantity as f64 * per_craft, &origin));
+            let why_text = match (x.label, stop) {
+                (Some(label), Stop::Whole) => deal_why(&settings, label, &line_outcome),
+                _ => why(&settings, act.kind, stop, x.limit, quantity, x.wanted, x.share_cap, x.next_sells, x.sell.as_ref().map(|s| &s.0), &line_outcome, x.speed.as_deref(), x.duration),
+            };
             lines.push(TodayLine {
-                kind: act.kind.as_str().into(),
+                kind: x.label.unwrap_or(act.kind.as_str()).into(),
                 key: act.key.clone(),
                 item_id: act.item_id,
                 spell_id: x.spell_id,
@@ -384,7 +421,7 @@ impl Engine {
                 wanted: x.wanted,
                 gold: l.gold,
                 minutes: minutes.map(|_| l.minutes),
-                why: why(&settings, act.kind, stop, x.limit, quantity, x.wanted, x.share_cap, x.next_sells, x.sell.as_ref().map(|s| &s.0), &line_outcome, x.speed.as_deref(), x.duration),
+                why: why_text,
                 outcome: line_outcome,
                 stop: stop.as_str().into(),
                 limit: x.limit.map(|q| q.as_str().into()),
@@ -402,7 +439,7 @@ impl Engine {
             .map(|(i, stop)| {
                 let act = &actions[*i];
                 let share = act.steps.first().map_or(0.0, |s| s.gold as f64 / wealth.max(1) as f64);
-                TodayLeftOut { kind: act.kind.as_str().into(), item_id: act.item_id, name: act.name.clone(), why_code: stop.as_str().into(), why: left_out_why(&settings, *stop, share) }
+                TodayLeftOut { kind: extra[*i].label.unwrap_or(act.kind.as_str()).into(), item_id: act.item_id, name: act.name.clone(), why_code: stop.as_str().into(), why: left_out_why(&settings, *stop, share) }
             })
             .collect();
         for name in behind {
@@ -632,6 +669,90 @@ fn why(settings: &Settings, kind: ActionKind, stop: Stop, limit: Option<Quantity
             }
         }
     }
+}
+
+/// A purchase from a merchant to sell at auction, as the bargain it is
+/// allotted as: bought at the merchant's price, resold at the bargains'
+/// price, its deposits in the difference between the net and the price.
+fn resale_as_flip(r: &capital_core::merchant::MerchantResale) -> capital_core::trading::FlipOpportunity {
+    use capital_core::trading::{FlipOpportunity, Reference, ReferenceKind};
+    FlipOpportunity {
+        item_id: r.item_id,
+        name: r.name.clone(),
+        buy_unit: r.buy_unit,
+        quantity: r.quantity,
+        quantity_estimated: false,
+        max_quantity: r.quantity,
+        reference: Reference { price: r.sell_unit, kind: ReferenceKind::SnapshotMedian },
+        sell_unit: r.sell_unit,
+        max_buy: r.buy_unit,
+        net_per_unit: r.profit_unit,
+        total_cost: r.cost,
+        total_profit: r.profit,
+        roi: if r.cost > 0 { r.profit as f64 / r.cost as f64 } else { 0.0 },
+        discount: 0.0,
+        sold_per_day: r.sold_per_day,
+        outcome: None,
+    }
+}
+
+/// Gear bought to disenchant: its cost is known; each result's units (the
+/// average yield) are sold a day ahead, their price drawn from the
+/// result's class as a bargain's is, after the cut; a result a merchant
+/// pays more for is at that price. The yield's own spread is not drawn:
+/// the range is the results' prices'.
+fn disenchant_outcome(book: &capital_core::pricing::PriceBook, bands: &capital_core::calibration::PriceBands, d: &capital_core::disenchant::DisenchantDeal, draws: &Draws) -> (Outcome, Option<Sample>) {
+    use capital_core::outcome::{item_class, key, lot_sample};
+    let point = Outcome::point(d.profit, Evidence::FirstEstimate);
+    let mut total = vec![-(d.cost as f64); SCENARIOS];
+    let mut cases = u32::MAX;
+    for r in &d.results {
+        let ask = book.craft_sale_price(r.item_id).filter(|a| *a > 0);
+        match ask {
+            Some(a) if r.unit <= book.fees.net_of_cut(a) => match lot_sample(bands, item_class(book, r.item_id), a as f64, 1.0, r.units, 0.0, book.fees.cut_bps, draws, key(r.item_id, 6)) {
+                Ok((s, c)) => {
+                    for (t, v) in total.iter_mut().zip(s.0) {
+                        *t += v;
+                    }
+                    cases = cases.min(c);
+                }
+                Err(e) => return (Outcome { evidence: e, ..point }, None),
+            },
+            _ => {
+                for t in total.iter_mut() {
+                    *t += r.units * r.unit as f64;
+                }
+            }
+        }
+    }
+    let sample = Sample(total);
+    (sample.outcome(Evidence::Market, if cases == u32::MAX { 0 } else { cases }), Some(sample))
+}
+
+/// Why a purchase to sell at auction from a merchant, or to disenchant,
+/// is in the plan whole: what it is, and how often it loses when it can.
+fn deal_why(settings: &Settings, label: &str, o: &Outcome) -> String {
+    let t = |it: &str, en: &str| tr(settings, it, en);
+    let (it, en) = match label {
+        "resale" => ("Compra dal mercante, rivendi all'asta", "Buy from the merchant, sell at auction"),
+        _ => ("Compra all'asta e disincanta", "Buy at auction and disenchant"),
+    };
+    match o.loss_tenths() {
+        Some(n) => {
+            let odds = times_in_ten(settings, n);
+            t(&format!("{it}: perde {odds}."), &format!("{en}: loses {odds}."))
+        }
+        None if label == "disenchant" => t(&format!("{it}: il valore è una media."), &format!("{en}: the value is an average.")),
+        None => t(&format!("{it}."), &format!("{en}.")),
+    }
+}
+
+/// [`deal_why`] of a line without a range, for the tests: the resale's
+/// and the disenchant's.
+#[cfg(test)]
+pub(crate) fn deal_why_for_test(settings: &Settings) -> (String, String) {
+    let o = Outcome::point(100, Evidence::FirstEstimate);
+    (deal_why(settings, "resale", &o), deal_why(settings, "disenchant", &o))
 }
 
 /// A chance in tenths as every page says it: "2 times in 10", "1 time in

@@ -173,6 +173,8 @@ struct TodayView: View {
         case "craft":
             return l.gold > 0 ? L("Compra i materiali e crea \(n)", "Buy the materials and craft \(n)") : L("Crea \(n)", "Craft \(n)")
         case "flip": return L("Compra \(n) e rimettili all'asta", "Buy \(n) and post them again")
+        case "resale": return L("Compra \(n) dal mercante e rivendili all'asta", "Buy \(n) from the merchant and sell them at auction")
+        case "disenchant": return L("Compra \(n) all'asta e disincantali", "Buy \(n) at auction and disenchant them")
         case "carry": return L("Compra \(n) e rivendili nell'altra casa d'aste", "Buy \(n) and sell them at the other auction house")
         default: return L("Vendi \(n)", "Sell \(n)")
         }
@@ -188,6 +190,8 @@ struct TodayView: View {
                 ? strip + "; " + L("poi la finestra della professione, quantità già scritta", "then the profession window, quantity written")
                 : L("finestra della professione: la ricetta è segnata in oro, la quantità già scritta", "the profession window: the recipe is marked in gold, the quantity written")
         case "flip": return strip + "; " + L("poi rimettili all'asta col prezzo già scritto", "then post them again, price written")
+        case "resale": return L("il mercante (pagina Occasioni › Dal mercante all'asta); poi la casa d'aste, prezzo già scritto", "the merchant (Bargains page › Merchant to auction); then the auction house, price written")
+        case "disenchant": return strip + "; " + L("poi Disincanta dalle borse e metti all'asta polveri, essenze e frammenti", "then Disenchant from the bags and post the dust, essences and shards")
         case "carry": return strip + "; " + L("poi l'altra casa d'aste (pagina Tra mercati)", "then the other auction house (Cross-market page)")
         default: return L("casa d'aste: angolo d'oro nelle borse, clic destro, prezzo già scritto", "auction house: gold corner in the bags, right-click, price written")
         }
@@ -229,7 +233,7 @@ struct TodayView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .fixedSize(horizontal: false, vertical: true)
-                                RowTags(tags: [Fmt.purpose(l.kind)])
+                                RowTags(tags: [Self.purposeOf(l.kind)])
                             }
                             let first = t.lines.count > 1
                                 ? L("È la riga del piano che rende di più oggi.", "It is the plan's line that earns most today.")
@@ -407,12 +411,20 @@ struct TodayView: View {
     }
 
     /// The kinds of line, in the order of the day.
-    private static let kindOrder = ["craft", "flip", "carry", "sell"]
+    private static let kindOrder = ["craft", "flip", "resale", "disenchant", "carry", "sell"]
+
+    /// A purchase from a merchant to sell at auction, or at auction to
+    /// disenchant, is a bargain too.
+    static func purposeOf(_ kind: String) -> RowTag {
+        Fmt.purpose(kind == "resale" || kind == "disenchant" ? "flip" : kind)
+    }
 
     static func kindName(_ kind: String) -> String {
         switch kind {
         case "craft": return L("Creazioni", "Crafts")
         case "flip": return L("Compra e rivendi", "Buy and resell")
+        case "resale": return L("Dal mercante all'asta", "Merchant to auction")
+        case "disenchant": return L("Da disincantare", "To disenchant")
         case "carry": return L("Tra case", "Between houses")
         case "sell": return L("Vendi dalle scorte", "Sell from stock")
         default: return kind
@@ -424,6 +436,8 @@ struct TodayView: View {
         switch kind {
         case "craft": return "hammer"
         case "flip": return "repeat"
+        case "resale": return "storefront"
+        case "disenchant": return "sparkles"
         case "carry": return "arrow.left.arrow.right"
         default: return "tag"
         }
@@ -524,10 +538,10 @@ struct TodayView: View {
         // A bargain bought whole already says in its reason how often it
         // loses: the tooltip does not say it twice. A sale's reason is its
         // length and speed, already its tags.
-        let flipWhole = l.kind == "flip" && l.stop == "whole"
+        let flipWhole = ["flip", "resale", "disenchant"].contains(l.kind) && l.stop == "whole"
         let tagsSayWhy = l.kind == "sell" && l.stop == "whole"
         // What the line is for first, then why it has that quantity.
-        var tags: [RowTag] = [Fmt.purpose(l.kind)] + Fmt.saleTags(hours: l.durationHours, speed: l.speed)
+        var tags: [RowTag] = [Self.purposeOf(l.kind)] + Fmt.saleTags(hours: l.durationHours, speed: l.speed)
         if let cut = Fmt.limitTag(stop: l.stop, limit: l.limit) { tags.append(cut) }
         if let sells = Fmt.sellDaysTag(l.sellDays) { tags.append(sells) }
         let over = l.kind == "sell" ? L("In più rispetto al mercante.", "Over a merchant's price.") : ""
@@ -637,14 +651,14 @@ struct TodayView: View {
     /// What today's plan buys: the materials of its crafts, the bargains and
     /// the trades between houses, and the gold it spends.
     static func buyText(_ lines: [PlanLineInfo]) -> String {
-        let buys = lines.filter { ($0.kind == "craft" && $0.gold > 0) || $0.kind == "flip" || $0.kind == "carry" }
+        let buys = lines.filter { ($0.kind == "craft" && $0.gold > 0) || ["flip", "resale", "disenchant", "carry"].contains($0.kind) }
         if buys.isEmpty {
             return L("Niente da comprare: i materiali li hai già.", "Nothing to buy: you already have the materials.")
         }
         let names: [String] = buys.map { l in
             let n = "\(Fmt.int(l.quantity))× \(l.name)"
             if l.kind == "craft" { return L("i materiali per \(n)", "the materials for \(n)") }
-            return "\(n) (\(Fmt.purpose(l.kind).text))"
+            return "\(n) (\(purposeOf(l.kind).text))"
         }
         let spend: Int64 = buys.reduce(0) { $0 + $1.gold }
         return listWords(names) + ". " + L("Spendi in tutto \(Fmt.coins(spend)).", "You spend \(Fmt.coins(spend)) in all.")
@@ -663,7 +677,11 @@ struct TodayView: View {
         let here = lines.filter { $0.kind != "carry" }
         let away = lines.filter { $0.kind == "carry" }
         let names: [String] = here.map { l in
-            l.kind == "craft" ? L("\(l.name) (dalle creazioni)", "\(l.name) (from the crafts)") : "\(Fmt.int(l.quantity))× \(l.name)"
+            if l.kind == "craft" { return L("\(l.name) (dalle creazioni)", "\(l.name) (from the crafts)") }
+            if l.kind == "disenchant" {
+                return L("quello che danno \(Fmt.int(l.quantity))× \(l.name) disincantati", "what \(Fmt.int(l.quantity))× \(l.name) give disenchanted")
+            }
+            return "\(Fmt.int(l.quantity))× \(l.name)"
         }
         var s = names.isEmpty ? "" : listWords(names) + "."
         if !away.isEmpty {
@@ -829,7 +847,12 @@ struct TodayView: View {
     private var dealsPanel: some View {
         let vendor = Array((deals?.vendorFlips ?? []).prefix(2))
         let flips = Array((deals?.flips ?? []).prefix(3 - vendor.count))
-        let empty = vendor.isEmpty && flips.isEmpty
+        // Room left: goods from a merchant, then gear to disenchant some
+        // character can.
+        let resales = Array((deals?.merchantResales ?? []).prefix(max(0, 3 - vendor.count - flips.count)))
+        let skill = deals?.enchanting
+        let de = Array((deals?.disenchantDeals ?? []).filter { d in skill.map { $0 >= d.skill } ?? false }.prefix(max(0, 3 - vendor.count - flips.count - resales.count)))
+        let empty = vendor.isEmpty && flips.isEmpty && resales.isEmpty && de.isEmpty
         let scale = RangeScale(flips.map { $0.outcome })
         return Panel(title: L("Occasioni di oggi", "Today's bargains"), trailing: empty ? nil : AnyView(
             Button(L("Tutte", "All")) { model.go(to: .trading) }.buttonStyle(GoldLink())
@@ -852,6 +875,18 @@ struct TodayView: View {
                         dealLine(f.itemId, quantity: f.quantity, name: f.name, symbol: Self.kindSymbol("flip"),
                                  text: L("Compra \(f.quantity) a \(Fmt.coins(f.buyUnit)) l'uno, rivendi a \(Fmt.coins(f.sellUnit)) l'uno.", "Buy \(f.quantity) at \(Fmt.coins(f.buyUnit)) each, resell at \(Fmt.coins(f.sellUnit)) each."),
                                  profit: f.totalProfit, outcome: f.outcome, scale: scale)
+                    }
+                    ForEach(resales, id: \.itemId) { r in
+                        dealLine(r.itemId, quantity: r.quantity, name: r.name, symbol: Self.kindSymbol("resale"),
+                                 text: L("Compra \(r.quantity) da \(r.merchant) a \(Fmt.coins(r.buyUnit)) l'uno e rivendili all'asta: \(Fmt.coins(r.netUnit)) netti l'uno.",
+                                         "Buy \(r.quantity) from \(r.merchant) at \(Fmt.coins(r.buyUnit)) each and sell them at auction: \(Fmt.coins(r.netUnit)) net each."),
+                                 profit: r.profit, outcome: nil, scale: scale)
+                    }
+                    ForEach(de, id: \.itemId) { d in
+                        dealLine(d.itemId, quantity: d.quantity, name: d.name, symbol: Self.kindSymbol("disenchant"),
+                                 text: L("Compra \(d.quantity) a non più di \(Fmt.coins(d.maxUnit)) l'uno e disincantali: in media \(Fmt.coins(d.expected)) l'uno.",
+                                         "Buy \(d.quantity) at no more than \(Fmt.coins(d.maxUnit)) each and disenchant them: \(Fmt.coins(d.expected)) each on average."),
+                                 profit: d.profit, outcome: nil, scale: scale)
                     }
                 }
             }

@@ -108,10 +108,12 @@ function A.Line(itemID)
 end
 
 -- What a line to buy is for: "plan" (the day's plan: to earn), "path"
--- (the path to 300), "deal" (a bargain to sell again), "carry" (to sell
--- at another auction house), "reset" (the stock for the reset).
+-- (the path to 300), "deal" (a bargain to sell again), "disenchant" (gear
+-- to disenchant), "carry" (to sell at another auction house), "reset"
+-- (the stock for the reset).
 function A.Purpose(e)
 	if type(e) ~= "table" then return nil end
+	if e.kind == "deal" and e.de then return "disenchant" end
 	if e.kind == "deal" then return "deal" end
 	if e.kind == "carry" then return "carry" end
 	if e.level and not e.set then return "path" end
@@ -140,6 +142,7 @@ A.PURPOSES = {
 	plan = { "|cff66db80", "per guadagnare", "to earn" },
 	path = { "|cffd9b866", "per salire", "to level" },
 	deal = { "|cff6fb8ff", "occasione", "bargain" },
+	disenchant = { "|cff4fd6c8", "disincanto", "disenchant" },
 	carry = { "|cffc79bff", "tra case", "between houses" },
 	reset = { "|cffff9030", "per il reset", "for the reset" },
 }
@@ -186,7 +189,8 @@ local function chipTooltip(self)
 			return
 		end
 		GameTooltip:AddLine(string.format(T("Ne mancano %d, a non più di %s l'uno.", "%d still to buy, at no more than %s each."), e.need, ns.Coins(e.max)), 1, 1, 1, true)
-		local why = e.kind == "deal" and T("Un'occasione: rivendila.", "A bargain: sell it again.")
+		local why = (e.kind == "deal" and e.de and ns.Disenchant and string.format(T("Da disincantare: %s.", "To disenchant: %s."), (ns.Disenchant.AverageText(e))))
+			or (e.kind == "deal" and T("Un'occasione: rivendila.", "A bargain: sell it again."))
 			or (e.kind == "carry" and T("Da rivendere all'altra casa d'aste.", "To sell at the other auction house."))
 			or (e.level and T("Per salire di professione.", "To level the profession."))
 			or T("Per il piano di oggi.", "For today's plan.")

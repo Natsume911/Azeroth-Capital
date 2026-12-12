@@ -192,9 +192,48 @@ function Q.Ledger()
 	return { spent = spent, bought = bought }
 end
 
+-- The bargains for this character. With the app: its list (the
+-- character's own when the app sent one), the gear to disenchant only
+-- when this character can disenchant it. Without: the addon's own from
+-- its scans of this house, then the gear to disenchant (Disenchant.lua).
+function Q.AppDeals()
+	local d = ns.AppData()
+	if not d then return {} end
+	local mine = ns.Lists()
+	local list = type(mine.deals) == "table" and mine.deals or (type(d.deals) == "table" and d.deals) or {}
+	local D = ns.Disenchant
+	local out = {}
+	for _, l in ipairs(list) do
+		if not l.de or (D and D.Can(l.i) ~= false) then out[#out + 1] = l end
+	end
+	return out
+end
+
+function Q.OwnDeals()
+	local out = {}
+	for _, l in ipairs(ns.History and ns.History.Deals() or {}) do out[#out + 1] = l end
+	for _, l in ipairs(ns.Disenchant and ns.Disenchant.Deals and ns.Disenchant.Deals(20) or {}) do out[#out + 1] = l end
+	return out
+end
+
+function Q.Deals()
+	if ns.AppData() then return Q.AppDeals() end
+	return Q.OwnDeals()
+end
+
+-- Whether a purchase of the item at the auction house is one to
+-- disenchant: a line of the list to disenchant.
+local function toDisenchant(itemID)
+	for _, l in ipairs(Q.Deals()) do
+		if l.i == itemID and l.de then return true end
+	end
+	return false
+end
+
 -- `vendor`: bought from a merchant (straight into the bags, not by mail).
--- A purchase at the auction house keeps the house it was made at and the
--- number of the app's advice its line was (`k`).
+-- A purchase at the auction house keeps the house it was made at, the
+-- number of the app's advice its line was (`k`) and, for gear bought to
+-- disenchant, `de` (never offered for sale afterwards).
 function Q.Record(itemID, quantity, copper, vendor)
 	local p = Q.Log()
 	local c = ns.Char()
@@ -203,6 +242,8 @@ function Q.Record(itemID, quantity, copper, vendor)
 		entry.h = ns.CurrentHouse and ns.CurrentHouse() == "neutral" and "n" or "f"
 		local e = Q.Current()
 		if e and e.i == itemID and e.k then entry.k = e.k end
+		local ok, de = pcall(toDisenchant, itemID)
+		if ok and de then entry.de = true end
 		if ns.Play then ns.Play.Count("buys") end
 	end
 	p.log[#p.log + 1] = entry
@@ -256,7 +297,7 @@ function Q.BuyList(all)
 	-- to the other one, worked out from the addon's own scans.
 	local alone = not ns.AppData() and ns.History ~= nil
 	local ownDeals = {}
-	if alone then ownDeals, carry = ns.History.Deals(), ns.History.Carry() end
+	if alone then ownDeals, carry = Q.OwnDeals(), ns.History.Carry() end
 	-- The materials and recipes of a profession's path, when sent from the
 	-- profession window: the app's path is for the house the app exported,
 	-- the addon's own for the house whose prices it was worked out at. They
@@ -326,12 +367,14 @@ function Q.BuyList(all)
 			end
 		end
 	end
-	for _, l in ipairs(matches and planHere and d.deals or ownDeals) do
+	-- The bargains, the gear to disenchant among them (`de`: bought to
+	-- disenchant, never sold again).
+	for _, l in ipairs(matches and planHere and Q.AppDeals() or ownDeals) do
 		if positive(l.max) and positive(l.n) then
 			local need = fits(l.n - (ledger.bought[l.i] or 0), l.max)
 			if need > 0 then
 				budget = budget + need * l.max
-				list[#list + 1] = { kind = "deal", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, sell = l.sell, k = tonumber(l.k) }
+				list[#list + 1] = { kind = "deal", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, sell = l.sell, k = tonumber(l.k), de = l.de and true or nil }
 			end
 		end
 	end
@@ -492,12 +535,14 @@ function Q.BandFor(itemID)
 end
 
 -- The Sell tab's lines without touching the queue, and its status line.
+-- What was bought to disenchant is never offered (Disenchant.lua D.Held).
 function Q.PostList()
 	local list = {}
+	local held = ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {}
 	if not ns.AppData() then
 		for _, l in ipairs(Q.OwnPosts()) do
 			local slot, count = findInBags(l.i)
-			if slot and count > 0 then
+			if slot and count > 0 and not held[l.i] then
 				list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name), need = math.min(l.n, count), min = l.min, normal = l.normal, max = l.max, advised = Q.AdvisedDuration(l.i, math.min(l.n, count), l.normal) }
 			end
 		end
@@ -512,7 +557,7 @@ function Q.PostList()
 		local qty = math.min(positive(l.n) and l.n or count, count)
 		-- A malformed band is never posted.
 		local band = positive(l.min) and positive(l.normal) and positive(l.max) and l.min <= l.normal and l.normal <= l.max
-		if slot and qty > 0 and band then
+		if slot and qty > 0 and band and not held[l.i] then
 			seen[l.i] = true
 			list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name), need = qty, min = l.min, normal = l.normal, max = l.max, k = tonumber(l.k), advised = Q.AdvisedDuration(l.i, qty, l.normal) }
 		end
@@ -520,7 +565,7 @@ function Q.PostList()
 	-- Today's lot of the stock for the reset.
 	for _, l in ipairs(Q.ResetLots()) do
 		local slot, count = findInBags(l.i)
-		if slot and count > 0 and not seen[l.i] then
+		if slot and count > 0 and not seen[l.i] and not held[l.i] then
 			local qty = math.min(l.n, count)
 			list[#list + 1] = { kind = "post", i = l.i, name = ns.Plain(l.name) .. ns.T(" (lotto del reset)", " (reset lot)"), need = qty, min = l.min, normal = l.normal, max = l.max, reset = true, advised = Q.AdvisedDuration(l.i, qty, l.normal) }
 		end
@@ -907,7 +952,7 @@ local function analyse(e, rows)
 			if r.unit <= e.max and not r.own then units = units + r.qty end
 		end
 		e.available, e.cheapest = units, competitor
-		if e.kind == "deal" and ns.Guard then
+		if e.kind == "deal" and not e.de and ns.Guard then
 			-- A bargain is one while the item still sells for more: not when
 			-- the price everyone asks has come down to it, nor when the next
 			-- listing up nets no more than the ceiling.

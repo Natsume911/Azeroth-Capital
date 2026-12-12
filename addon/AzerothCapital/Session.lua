@@ -311,6 +311,23 @@ function S.Tasks()
 		add({ key = "merchant", place = "merchant", item = vendor[1].i,
 			title = string.format(ns.T("Compra %s da un mercante", "Buy %s from a merchant"), count(#vendor, "reagente", "reagenti", "reagent", "reagents")) })
 	end
+	-- Gear to buy at auction and disenchant (an enchanter's; the app's or
+	-- the addon's own from its scan).
+	local toDisenchant = 0
+	for _, l in ipairs(Q and Q.Deals and Q.Deals() or {}) do
+		if l.de then toDisenchant = toDisenchant + math.max(0, (tonumber(l.n) or 0) - (d and bought[l.i] or 0)) end
+	end
+	if toDisenchant > 0 then
+		add({ key = "debuy", place = "auction", count = toDisenchant,
+			title = string.format(ns.T("Compra %s da disincantare all'asta", "Buy %s to disenchant at the auction house"), count(toDisenchant, "oggetto", "oggetti", "item", "items")) })
+	end
+	-- The best of the goods a merchant sells for less than the auction house
+	-- nets (Resale.lua): never the merchant errand's purchase, which buys
+	-- the plan's reagents only; the player buys these at the merchant.
+	local resale = ns.Resale and ns.Resale.List(1)[1]
+	if resale then
+		add({ key = "resale", place = "merchant", item = resale.i, title = ns.Resale.TaskText(resale) })
+	end
 
 	-- The bank: what the plan still needs and what is to be sold now.
 	local inBank = E and E.InBank and E.InBank() or {}
@@ -337,14 +354,23 @@ function S.Tasks()
 		end
 	end
 
+	-- What was bought to disenchant, in the bags: the player casts it.
+	local disenchant = 0
+	for _, n in pairs(ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {}) do disenchant = disenchant + n end
+	if disenchant > 0 then
+		add({ key = "disenchant", count = disenchant, title = string.format(ns.T("Disincanta %s", "Disenchant %s"), count(disenchant, "oggetto", "oggetti", "item", "items")) })
+	end
+
 	-- Sell: the plan's products in the bags and the reset's lot of today.
+	-- (Never what was bought to disenchant.)
 	local post, seen = 0, {}
 	if d then
+		local keep = ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {}
 		for _, l in ipairs(lists.posts or {}) do
-			if bagCount(l.i) > 0 then post, seen[l.i] = post + 1, true end
+			if bagCount(l.i) > 0 and not keep[l.i] then post, seen[l.i] = post + 1, true end
 		end
 		for _, l in ipairs(Q and Q.ResetLots and Q.ResetLots() or {}) do
-			if not seen[l.i] and bagCount(l.i) > 0 then post = post + 1 end
+			if not seen[l.i] and not keep[l.i] and bagCount(l.i) > 0 then post = post + 1 end
 		end
 	else
 		post = #(Q and Q.OwnPosts and Q.OwnPosts() or {})
@@ -455,7 +481,7 @@ function S.Card()
 			if t.place == S.at and t.key ~= "craft" and t.key ~= "learn" then
 				local E = ns.Errands
 				local doable = (S.at == "mail" and t.key == "mail")
-					or (S.at == "merchant" and E and #E.VendorList() > 0)
+					or (S.at == "merchant" and t.key == "merchant" and E and #E.VendorList() > 0)
 					or (S.at == "bank" and E and (E.bankRunning or #E.InBank() > 0))
 				if doable then
 					current = t
@@ -508,7 +534,10 @@ end
 function S.ButtonFor(t)
 	if not t then return { kind = "none" } end
 	if t.key == "sync" then return { kind = "reload", label = ns.T("Carica", "Load") } end
-	if t.key == "other" or t.key == "capital" then return { kind = "none" } end
+	if t.key == "other" or t.key == "capital" or t.key == "disenchant" then return { kind = "none" } end
+	-- At a merchant already: its goods' labels say what to buy, the click is
+	-- the player's.
+	if t.key == "resale" and S.at == "merchant" then return { kind = "none" } end
 	local E, C = ns.Errands, ns.CraftQueue
 	if t.here then
 		if t.place == "auction" then
@@ -1003,8 +1032,9 @@ function S.Today()
 	-- bags, bank and mail), and today's lot for the reset in the bags.
 	if d then
 		local n, products = 0, {}
+		local keep = ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {}
 		for _, l in ipairs(lists.posts or {}) do
-			if positive(l.n) and not products[l.i] then products[l.i], n = true, n + 1 end
+			if positive(l.n) and not products[l.i] and not keep[l.i] then products[l.i], n = true, n + 1 end
 		end
 		for _, l in ipairs(ns.Queue and ns.Queue.ResetLots and ns.Queue.ResetLots() or {}) do
 			if not products[l.i] and bagCount(l.i) > 0 then products[l.i], n = true, n + 1 end
@@ -1063,9 +1093,10 @@ end
 function S.LoginLine()
 	local t = S.Today()
 	local d = ns.AppData()
-	local undercut = 0
+	local undercut, hold = 0, 0
 	for _, n in ipairs(d and d.notices or {}) do
 		if n.kind == "undercut" then undercut = undercut + 1 end
+		if n.kind == "undercut_hold" then hold = hold + 1 end
 	end
 	local line
 	if t.first then
@@ -1089,7 +1120,20 @@ function S.LoginLine()
 		local said = string.format(ns.T("%s, secondo l'app: guardale nella scheda Aste della casa d'aste.", "%s, according to the app: see the auction house's Auctions tab."),
 			S.UndercutWords(undercut))
 		line = line and (line .. " " .. said) or said
-	elseif not line then
+	end
+	-- Undercut too, but not worth chasing (worth little, or the cheaper ones
+	-- sell far below the usual): counted, so the number matches what the
+	-- auction house shows, with where the reasons are.
+	if hold > 0 then
+		local said = hold == 1 and ns.T("Un'altra tua asta ha qualcuno sotto, ma non conviene inseguirlo (/ac notices).", "One more auction of yours is undercut, but not worth chasing (/ac notices).")
+			or string.format(ns.T("Altre %d tue aste hanno qualcuno sotto, ma non conviene inseguirlo (/ac notices).", "%d more auctions of yours are undercut, but not worth chasing (/ac notices)."), hold)
+		if undercut == 0 then
+			said = hold == 1 and ns.T("Una tua asta ha qualcuno sotto, ma non conviene inseguirlo, secondo l'app (/ac notices).", "One auction of yours is undercut, but not worth chasing, according to the app (/ac notices).")
+				or string.format(ns.T("%d tue aste hanno qualcuno sotto, ma non conviene inseguirlo, secondo l'app (/ac notices).", "%d auctions of yours are undercut, but not worth chasing, according to the app (/ac notices)."), hold)
+		end
+		line = line and (line .. " " .. said) or said
+	end
+	if not line then
 		-- Nothing to do: what probably sold while away, when the app said so.
 		local first = d and d.notices and d.notices[1]
 		if first and first.kind == "sold" then line = ns.Plain(first.text) end

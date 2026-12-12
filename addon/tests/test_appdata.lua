@@ -18,6 +18,22 @@ end
 assert(n > 0, "no prices")
 for _, line in ipairs(d.shopping) do assert(type(line.i) == "number" and type(line.name) == "string" and line.max >= 1, "shopping line") end
 for _, l in ipairs(d.deals) do assert(type(l.i) == "number" and l.max > 0 and l.sell > 0, "deal line") end
+-- Gear to disenchant among the bargains: `sell` is what one gives
+-- disenchanted (net, on average), the ceiling under it.
+for _, l in ipairs(d.deals) do
+	assert(l.de == nil or l.de == true, "a deal's mark to disenchant")
+	if l.de then assert(l.n >= 1 and l.max < l.sell, "a deal to disenchant: under what it gives") end
+end
+-- Goods to buy from a merchant and sell at auction (Resale.lua reads them):
+-- never in an auction house list.
+local function resales(list, where)
+	assert(list == nil or type(list) == "table", "resales " .. where)
+	for _, l in ipairs(list or {}) do
+		assert(type(l.i) == "number" and l.n >= 1 and l.buy >= 1 and l.sell >= 1 and l.net > l.buy and type(l.npc) == "number", "a resale " .. where)
+		assert(type(l.m) == "string" and type(l.name) == "string" and (l.lim == nil or l.lim >= 1), "a resale's merchant " .. where)
+	end
+end
+resales(d.resales, "(default)")
 for _, l in ipairs(d.posts) do assert(l.min <= l.normal and l.normal <= l.max, "post band") end
 for _, n in ipairs(d.notices) do assert(type(n.text) == "string", "notice") end
 -- What the units held were bought for: an average price and the units it covers.
@@ -66,6 +82,7 @@ for guid, lists in pairs(d.chars) do
 		if ranged then assert(t.p10 <= t.p50 and t.p50 <= t.p90, "today's band in order") end
 	end
 	assert(type(guid) == "string" and type(lists.shopping) == "table" and type(lists.posts) == "table" and type(lists.crafts) == "table", "character lists")
+	resales(lists.resales, "of a character")
 	for _, l in ipairs(lists.posts) do assert(l.min <= l.normal and l.normal <= l.max, "character post band") end
 	-- The path to 300 of each profession: craft steps that follow each
 	-- other, ranks with somewhere to go, materials that add up.

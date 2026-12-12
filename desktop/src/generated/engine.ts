@@ -631,7 +631,72 @@ export interface TradingView {
   flips: Flip[];
   vendor_flips: VendorFlipInfo[];
   favor_values: FavorValueInfo[];
+  /** Goods a merchant sells for less than they net at auction here. */
+  merchant_resales: MerchantResaleInfo[];
+  /** Gear on sale below what disenchanting it gives, on average. */
+  disenchant_deals: DisenchantDealInfo[];
+  /** Merchants the addon has seen selling for gold. */
+  merchants_seen: number;
+  /** The highest Enchanting skill of the characters trading here. */
+  enchanting: number | null;
   history_backed: boolean;
+}
+
+/** Goods to buy from a merchant and sell at auction: a unit's price at the merchant, its resale price, what it nets after the cut and the deposits expected to be lost, the units the player's share of the sales takes (no more than the merchant has). */
+export interface MerchantResaleInfo {
+  item_id: number;
+  name: string;
+  npc_id: number;
+  merchant: string;
+  faction: string | null;
+  /** Units a purchase gives. */
+  stack: number;
+  buy_unit: number;
+  /** Limited supply when seen (`None`: unlimited). */
+  available: number | null;
+  sell_unit: number;
+  net_unit: number;
+  profit_unit: number;
+  quantity: number;
+  cost: number;
+  profit: number;
+  sold_per_day: number;
+  /** "Sales: 8.0 a day (measured here)". */
+  evidence: string;
+}
+
+/** One result of gear disenchanted: the units the deal's items give on average and what one is worth (net). */
+export interface DealResultInfo {
+  item_id: number;
+  name: string;
+  units: number;
+  unit: number;
+}
+
+/** Gear on sale below what disenchanting it gives, on average. */
+export interface DisenchantDealInfo {
+  item_id: number;
+  name: string;
+  /** `uncommon`, `rare`, `epic`. */
+  quality: string;
+  item_level: number;
+  /** The Enchanting skill it needs. */
+  skill: number;
+  /** What disenchanting one gives on average, net of the cut. */
+  expected: number;
+  buy_unit: number;
+  /** The highest price worth paying. */
+  max_unit: number;
+  quantity: number;
+  cost: number;
+  /** Expected on average. */
+  profit: number;
+  roi: number;
+  results: DealResultInfo[];
+  /** The result whose sales cap the quantity. */
+  binding: number;
+  /** "Soul Dust sales: 120 a day (the region's estimate)". */
+  evidence: string;
 }
 
 export interface Position {

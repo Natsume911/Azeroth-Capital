@@ -356,6 +356,13 @@ function N.ItemState(data)
 end
 ns.ItemState = N.ItemState
 
+-- «Compra fino a 3, max 75s (occasione)», or for gear to disenchant
+-- «(da disincantare)».
+function N.DealText(need, max, de)
+	if de then return string.format(T("Compra fino a %d, max %s (da disincantare)", "Buy up to %d, max %s (to disenchant)"), need, coins(max)) end
+	return string.format(T("Compra fino a %d, max %s (occasione)", "Buy up to %d, max %s (a bargain)"), need, coins(max))
+end
+
 function N.Verdict(itemID, link, o)
 	if not itemID then return nil end
 	o = o or {}
@@ -379,7 +386,7 @@ function N.Verdict(itemID, link, o)
 		if e.i == itemID and (tonumber(e.need) or 0) > 0 and not (e.level and not e.set) then entry = e break end
 	end
 	if entry and entry.kind == "deal" then
-		return { text = string.format(T("Compra fino a %d, max %s (occasione)", "Buy up to %d, max %s (a bargain)"), entry.need, coins(entry.max)), color = GOLD, kind = "buy" }
+		return { text = N.DealText(entry.need, entry.max, entry.de), color = GOLD, kind = "buy" }
 	elseif entry and entry.kind == "carry" then
 		return { text = string.format(T("Compra fino a %d, max %s, rivendi a %s", "Buy up to %d, max %s, sell at %s"), entry.need, coins(entry.max), coins(entry.sell)), color = GOLD, kind = "buy" }
 	elseif entry then
@@ -396,12 +403,12 @@ function N.Verdict(itemID, link, o)
 		if left == nil then return need end
 		return math.min(need, math.floor(math.max(0, left) / math.max(1, max)))
 	end
-	local deals = d and d.deals or (ns.History and ns.History.Deals and ns.History.Deals()) or {}
+	local deals = Q and Q.Deals and Q.Deals() or {}
 	for _, l in ipairs(Q and Q.HouseMatches and (Q.HouseMatches()) and {} or deals) do
 		if l.i == itemID and positive(l.n) and positive(l.max) then
 			local need = within(l.n - (bought[itemID] or 0), l.max)
 			if need > 0 then
-				return { text = string.format(T("Compra fino a %d, max %s (occasione)", "Buy up to %d, max %s (a bargain)"), need, coins(l.max)), color = GOLD, kind = "buy" }
+				return { text = N.DealText(need, l.max, l.de), color = GOLD, kind = "buy" }
 			end
 		end
 	end
@@ -439,13 +446,16 @@ function N.Verdict(itemID, link, o)
 		end
 	end
 
-	-- Sell.
-	for _, l in ipairs(bound and {} or lists.posts or {}) do
+	-- Sell. Not what was bought to disenchant: its word is the disenchant
+	-- line's (Disenchant.lua).
+	local toDisenchant = (ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {})[itemID] ~= nil
+	local noSale = bound or toDisenchant
+	for _, l in ipairs(noSale and {} or lists.posts or {}) do
 		if l.i == itemID and positive(l.normal) then
 			return { text = sellAt(itemID, l.normal, math.max(1, math.min(tonumber(l.n) or 1, math.max(1, bags(itemID))))), color = GREEN, kind = "sell" }
 		end
 	end
-	for _, l in ipairs(bound and {} or reset) do
+	for _, l in ipairs(noSale and {} or reset) do
 		if l.i == itemID and (tonumber(l.lots) or 0) > 0 and bags(itemID) > 0 and G then
 			local c = ns.Char and ns.Char()
 			local posted = c and type(c.resetLots) == "table" and c.resetLots[itemID]
@@ -463,7 +473,7 @@ function N.Verdict(itemID, link, o)
 				return { text = T("Tienilo", "Keep it") .. (text and (": " .. text) or ""), color = GREY, kind = "keep" }
 			elseif l.action == "vendor" and G and G.VendorPrice(itemID) then
 				return { text = string.format(T("Al mercante: %s", "To a merchant: %s"), coins(G.VendorPrice(itemID))), color = ORANGE, kind = "vendor" }
-			elseif l.action == "sell" and not bound and positive(tonumber(l.value)) and positive(tonumber(l.n)) then
+			elseif l.action == "sell" and not noSale and positive(tonumber(l.value)) and positive(tonumber(l.n)) then
 				return { text = sellAt(itemID, math.floor(l.value / l.n), l.n), color = GREEN, kind = "sell" }
 			elseif l.action == "craft" then
 				-- «Usalo: crea 5× … con …»: the material goes into a craft.
@@ -496,7 +506,7 @@ function N.Verdict(itemID, link, o)
 	local min = o.min or (ns.GetPrice(itemID))
 	local cut = G and G.Cut() or 0.05
 	local vendor = G and G.VendorPrice(itemID)
-	if not keep and not bound and not d and G and bags(itemID) > 0 and (not link or ns.VariantFromLink(link) == "") then
+	if not keep and not noSale and not d and G and bags(itemID) > 0 and (not link or ns.VariantFromLink(link) == "") then
 		local ask = G.Ask(itemID)
 		if ask and not (vendor and vendor >= math.floor(ask * (1 - cut))) then
 			return { text = sellAt(itemID, ask, bags(itemID)), color = GREEN, kind = "sell" }

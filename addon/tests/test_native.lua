@@ -172,6 +172,21 @@ do
 	AzerothCapitalAppData.notices = { { kind = "undercut", i = 118, text = "Minor Healing Potion: superata" } }
 	line = S.LoginLine()
 	check(has(line, "il prossimo passo. 1 tua asta ha qualcuno sotto di te, secondo l'app: guardale nella scheda Aste"), "undercuts close the same line: " .. tostring(line))
+	-- Undercut but not worth chasing: counted, so the number matches the
+	-- auction house, and not to be repeated as a task.
+	AzerothCapitalAppData.notices[2] = { kind = "undercut_hold", i = 765, text = "Sotto di te, ma lasciala: Silverleaf — Liraen a 19c: vale 1s 90c in tutto" }
+	AzerothCapitalAppData.notices[3] = { kind = "undercut_hold", i = 2447, text = "Sotto di te, ma lasciala: Peacebloom — Liraen a 15c: vale 2s 10c in tutto" }
+	line = S.LoginLine()
+	check(has(line, "Aste della casa d'aste. Altre 2 tue aste hanno qualcuno sotto, ma non conviene inseguirlo (/ac notices)."), "the rest counted, with where the reasons are: " .. tostring(line))
+	local undercutTasks = 0
+	for _, t in ipairs(S.Tasks()) do if t.key == "undercut" then undercutTasks = undercutTasks + (t.count or 0) end end
+	check(undercutTasks <= 1, "only the one worth reposting is a task: " .. undercutTasks)
+	table.remove(AzerothCapitalAppData.notices, 1)
+	line = S.LoginLine()
+	check(has(line, "2 tue aste hanno qualcuno sotto, ma non conviene inseguirlo, secondo l'app (/ac notices)."), "alone, said with its source: " .. tostring(line))
+	mock.printed = {}
+	ns.ShowNotices()
+	check(has(joined(mock.printed), "|cff9d9d9d•|r Sotto di te, ma lasciala: Silverleaf"), "in /ac notices, in grey with the reason: " .. joined(mock.printed))
 	AzerothCapitalAppData.notices = {}
 	local saved = { AzerothCapitalAppData.shopping, AzerothCapitalAppData.posts, AzerothCapitalAppData.crafts, AzerothCapitalAppData.plan }
 	AzerothCapitalAppData.shopping, AzerothCapitalAppData.posts, AzerothCapitalAppData.crafts, AzerothCapitalAppData.plan = {}, {}, {}, nil
@@ -432,6 +447,11 @@ do
 	ClassTrainerFrame_InitServiceButton(row, { skillIndex = 1 })
 	check(ns.NativeCraft.Added(row).label == nil, "a row of a line the addon knows nothing of gets no label")
 end
+
+-- A merchant's window: its label and tooltip hooks attach as it opens.
+mock.openMerchant()
+mock.closeMerchant()
+check(N.by["merchant:labels"].state == "attached" and N.by["merchant:tooltip"].state == "attached", "the merchant's hooks attach: " .. tostring(N.by["merchant:labels"].why) .. " " .. tostring(N.by["merchant:tooltip"].why))
 
 -- /ac selftest, with the game's windows there.
 ns.Selftest(true)

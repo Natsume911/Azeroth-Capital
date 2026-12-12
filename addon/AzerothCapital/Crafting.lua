@@ -466,7 +466,7 @@ function C.Value(spell, memo, crafts)
 	local v = { spell = spell, name = ns.Plain(s.name or ""), out = s.out, yield = yield, crafts = crafts, ask = ask, sold = sold, source = source, missing = {} }
 	v.depositLoss = 0
 	if ask then
-		local _, _, onSale = ns.Scan and ns.Scan.Price and ns.Scan.Price(s.out)
+		local onSale = ns.Scan and ns.Scan.Price and select(3, ns.Scan.Price(s.out))
 		v.depositLoss = G.ExpectedDepositLoss(merchant, math.max(1, round(units)), G.SellThrough(sold, onSale), cut > 0.05)
 		-- What it nets at auction, whatever the sales.
 		v.net = round(netOfCut(ask, bps) * units) - v.depositLoss
@@ -543,7 +543,7 @@ function C.ProductWorth(itemID)
 	local merchant = G.VendorPrice(itemID)
 	local lost = 0
 	if ask then
-		local _, _, onSale = ns.Scan and ns.Scan.Price and ns.Scan.Price(itemID)
+		local onSale = ns.Scan and ns.Scan.Price and select(3, ns.Scan.Price(itemID))
 		lost = G.ExpectedDepositLoss(merchant, 1, G.SellThrough(sold, onSale), cut > 0.05)
 	end
 	local w = C.Worth({ ask = ask, sold = sold, cut = math.floor(cut * 10000 + 0.5), lost = lost, vendor = merchant, yield = 1 })

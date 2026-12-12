@@ -23,8 +23,10 @@ H.MIN_DAYS = 3        -- days of prices before a usual price is said
 H.MIN_HOURS = 4       -- hours of scan pairs before sales a day are said
 H.FLAT = 0.03         -- a move within ±3 % is flat
 -- The app's own rules (capital-core trading.rs and cross.rs), so both
--- say the same.
-H.DEAL = { discount = 0.20, sold = 5, share = 0.25, keep = 0.98 }
+-- say the same. `profit`: the least a unit must earn (the bargains'
+-- `min_profit_per_unit`; the merchant resales and the gear to
+-- disenchant keep it too).
+H.DEAL = { discount = 0.20, sold = 5, share = 0.25, keep = 0.98, profit = 1 }
 H.CARRY = { margin = 0.10, sold = 0.5, share = 0.10, days = 3, profit = 5000, age = DAY }
 
 local function now() return ns.Now() end

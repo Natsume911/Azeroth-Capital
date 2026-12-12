@@ -768,6 +768,7 @@ function M.installBlizzardFrames()
 	function ClassTrainerFrame_InitServiceButton() end
 	GameTooltip = GameTooltip or M.newTooltip()
 	GameTooltip.SetTrainerService = function(self, index) self.trainerIndex = index end
+	M.installMerchantFrame()
 	-- Blizzard_AuctionHouseUI's tooltip of a listing (Classic family): the
 	-- item's own tooltip (the tooltip hooks run), the sellers, shown.
 	AuctionHouseUtil = {
@@ -781,6 +782,72 @@ function M.installBlizzardFrames()
 		end,
 	}
 	return ah, prof
+end
+
+-- Blizzard_UIPanels_Game's merchant window (Mainline/MerchantFrame.lua and
+-- .xml, which the client loads for its game type): MerchantItem1..12, each
+-- with its ItemButton whose ID is the item's index; ten items a page on
+-- the merchant's tab (1), twelve on the buyback tab (2); the page and the
+-- tab in MerchantFrame.page and .selectedTab; MerchantFrame_Update lays
+-- the page out (the game calls it on opening, paging and changing tab);
+-- the game's tooltip of an item, GameTooltip:SetMerchantItem(index).
+M.buyback = {}
+function M.installMerchantFrame()
+	MERCHANT_ITEMS_PER_PAGE, BUYBACK_ITEMS_PER_PAGE = 10, 12
+	local f = M.widget()
+	f.shown, f.page, f.selectedTab = false, 1, 1
+	MerchantFrame = f
+	for i = 1, 12 do
+		local slot, b = M.widget(), M.widget()
+		b.id = 0
+		function b:SetID(n) self.id = n end
+		function b:GetID() return self.id end
+		slot.ItemButton = b
+		_G["MerchantItem" .. i] = slot
+		_G["MerchantItem" .. i .. "ItemButton"] = b
+	end
+	function MerchantFrame_Update()
+		local per = f.selectedTab == 1 and MERCHANT_ITEMS_PER_PAGE or BUYBACK_ITEMS_PER_PAGE
+		local n = f.selectedTab == 1 and GetMerchantNumItems() or #M.buyback
+		for i = 1, 12 do
+			local index = f.selectedTab == 1 and (f.page - 1) * per + i or i
+			local b = _G["MerchantItem" .. i .. "ItemButton"]
+			if i <= per and index <= n then
+				b:SetID(index)
+				b:Show()
+			else
+				b:Hide()
+			end
+		end
+	end
+	GameTooltip = GameTooltip or M.newTooltip()
+	GameTooltip.SetMerchantItem = function(self, index)
+		local id = GetMerchantItemID(index)
+		self.lines, self.link, self.merchantIndex = {}, id and M.link(id), index
+		for _, hook in ipairs(M.tooltipHooks) do hook(self, { id = id }) end
+		self:Show()
+	end
+	return f
+end
+
+-- The merchant's window opens (the game's MERCHANT_SHOW: its first page),
+-- turns a page, changes tab, closes.
+function M.openMerchant()
+	MerchantFrame.shown, MerchantFrame.page, MerchantFrame.selectedTab = true, 1, 1
+	M.fire("MERCHANT_SHOW")
+	MerchantFrame_Update()
+end
+function M.merchantPage(page)
+	MerchantFrame.page = page
+	MerchantFrame_Update()
+end
+function M.merchantTab(tab)
+	MerchantFrame.selectedTab = tab
+	MerchantFrame_Update()
+end
+function M.closeMerchant()
+	MerchantFrame.shown = false
+	M.fire("MERCHANT_CLOSED")
 end
 
 -- -------------------------------------------------------------- calendar

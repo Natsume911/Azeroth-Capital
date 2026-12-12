@@ -1025,7 +1025,79 @@ pub struct TradingView {
     pub flips: Vec<Flip>,
     pub vendor_flips: Vec<VendorFlipInfo>,
     pub favor_values: Vec<FavorValueInfo>,
+    /// Goods a merchant sells for less than they net at auction here.
+    pub merchant_resales: Vec<MerchantResaleInfo>,
+    /// Gear on sale below what disenchanting it gives, on average.
+    pub disenchant_deals: Vec<DisenchantDealInfo>,
+    /// Merchants the addon has seen selling for gold.
+    pub merchants_seen: u32,
+    /// The highest Enchanting skill of the characters trading here.
+    pub enchanting: Option<u32>,
     pub history_backed: bool,
+}
+
+/// Goods to buy from a merchant and sell at auction: a unit's price at
+/// the merchant, its resale price, what it nets after the cut and the
+/// deposits expected to be lost, the units the player's share of the
+/// sales takes (no more than the merchant has).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct MerchantResaleInfo {
+    pub item_id: u32,
+    pub name: String,
+    pub npc_id: u32,
+    pub merchant: String,
+    pub faction: Option<String>,
+    /// Units a purchase gives.
+    pub stack: u32,
+    pub buy_unit: i64,
+    /// Limited supply when seen (`None`: unlimited).
+    pub available: Option<u32>,
+    pub sell_unit: i64,
+    pub net_unit: i64,
+    pub profit_unit: i64,
+    pub quantity: u64,
+    pub cost: i64,
+    pub profit: i64,
+    pub sold_per_day: f64,
+    /// "Sales: 8.0 a day (measured here)".
+    pub evidence: String,
+}
+
+/// One result of gear disenchanted: the units the deal's items give on
+/// average and what one is worth (net).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct DealResultInfo {
+    pub item_id: u32,
+    pub name: String,
+    pub units: f64,
+    pub unit: i64,
+}
+
+/// Gear on sale below what disenchanting it gives, on average.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct DisenchantDealInfo {
+    pub item_id: u32,
+    pub name: String,
+    /// `uncommon`, `rare`, `epic`.
+    pub quality: String,
+    pub item_level: u32,
+    /// The Enchanting skill it needs.
+    pub skill: u32,
+    /// What disenchanting one gives on average, net of the cut.
+    pub expected: i64,
+    pub buy_unit: i64,
+    /// The highest price worth paying.
+    pub max_unit: i64,
+    pub quantity: u64,
+    pub cost: i64,
+    /// Expected on average.
+    pub profit: i64,
+    pub roi: f64,
+    pub results: Vec<DealResultInfo>,
+    /// The result whose sales cap the quantity.
+    pub binding: u32,
+    /// "Soul Dust sales: 120 a day (the region's estimate)".
+    pub evidence: String,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]

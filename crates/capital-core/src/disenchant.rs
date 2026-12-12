@@ -19,7 +19,10 @@
 //!
 //! The same rules and the same valuation are written once in the addon
 //! (Disenchant.lua); the shared cases are `fixtures/parity.lua`'s
-//! `disenchant_rules`, `disenchant` and `essence`.
+//! `disenchant_rules`, `disenchant`, `essence` and `de_deal`.
+//!
+//! [`disenchant_deals`] looks over a whole house for gear on sale below
+//! what disenchanting it is expected to give, on average.
 
 use serde::{Deserialize, Serialize};
 
@@ -27,7 +30,8 @@ use crate::crafting::{craft_value, net_of_cut, ProductPrice};
 use crate::item::{ItemInfo, Quality};
 use crate::money::Copper;
 use crate::pricing::PriceBook;
-use crate::ItemId;
+use crate::trading::FlipParams;
+use crate::{ItemId, Timestamp};
 
 // The materials, as the client numbers them.
 pub const STRANGE_DUST: ItemId = 10940;
@@ -414,6 +418,184 @@ pub fn disenchant_in(book: &PriceBook, info: &ItemInfo) -> Option<(DisenchantVal
     Some((disenchant_value(&item, rules, &prices), required_skill(level)))
 }
 
+/// The highest price worth paying for an item to disenchant, expected to
+/// give `expected` (net, on average): it still leaves the bargains' least
+/// profit (`min_profit`) and their discount (`min_discount`) below the
+/// expected value, as a bargain's ceiling is its discount below its usual
+/// price. `None` when the value is unknown or nothing is worth paying.
+/// The shared cases are `fixtures/parity.lua`'s `de_deal.ceiling`.
+pub fn deal_ceiling(expected: Option<Copper>, min_profit: Copper, min_discount: f64) -> Option<Copper> {
+    let e = expected?;
+    let discount = if min_discount.is_finite() { min_discount.clamp(0.0, 1.0) } else { 0.0 };
+    let ceiling = (e - min_profit).min(((e as f64) * (1.0 - discount)).floor() as Copper);
+    (ceiling >= 1).then_some(ceiling)
+}
+
+/// The units each result comes out at, on average, for one item
+/// disenchanted (a result listed twice, as the Nexus Crystal of the epic
+/// weapons, adds up), in the order of `yields`.
+pub fn units_per_item(yields: &[Yield]) -> Vec<(ItemId, f64)> {
+    let mut out: Vec<(ItemId, f64)> = Vec::new();
+    for y in yields {
+        let a = y.chance * y.average();
+        match out.iter_mut().find(|(i, _)| *i == y.item_id) {
+            Some(e) => e.1 += a,
+            None => out.push((y.item_id, a)),
+        }
+    }
+    out
+}
+
+/// How many items the results' sales allow disenchanting: each result's
+/// units sold within the bargains' horizon at the player's share of its
+/// sales a day ([`crate::merchant::share_cap`]), over the units an item
+/// gives on average; the result that allows the fewest decides. `None`
+/// when a result's sales a day are unknown or none. The shared cases are
+/// `fixtures/parity.lua`'s `de_deal.cap`.
+pub fn results_cap(yields: &[Yield], sold_per_day: impl Fn(ItemId) -> Option<f64>, max_share: f64) -> Option<u64> {
+    results_cap_by(yields, sold_per_day, max_share).map(|(n, _)| n)
+}
+
+/// [`results_cap`] and the result that decides it.
+fn results_cap_by(yields: &[Yield], sold_per_day: impl Fn(ItemId) -> Option<f64>, max_share: f64) -> Option<(u64, ItemId)> {
+    let mut least: Option<(u64, ItemId)> = None;
+    for (item, per_item) in units_per_item(yields) {
+        let cap = crate::merchant::share_cap(sold_per_day(item), max_share)?;
+        if per_item <= 0.0 {
+            continue;
+        }
+        let n = ((cap as f64) / per_item + 1e-9).floor() as u64;
+        if least.map_or(true, |(m, _)| n < m) {
+            least = Some((n, item));
+        }
+    }
+    least
+}
+
+/// One result of a deal: the units the deal's items give on average, what
+/// a unit is worth ([`result_unit`]) and its sales a day.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DealResult {
+    pub item_id: ItemId,
+    pub name: String,
+    pub units: f64,
+    pub unit: Copper,
+    pub sold_per_day: f64,
+}
+
+/// Gear on sale for less than disenchanting it is expected to give.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DisenchantDeal {
+    pub item_id: ItemId,
+    pub name: String,
+    pub quality: Quality,
+    pub item_level: u32,
+    /// The Enchanting skill it needs.
+    pub skill: u32,
+    /// What disenchanting one is expected to give, on average, net of the
+    /// cut ([`disenchant_value`]).
+    pub expected: Copper,
+    /// The cheapest listing now.
+    pub buy_unit: Copper,
+    /// The highest price worth paying ([`deal_ceiling`]).
+    pub max_unit: Copper,
+    /// Items to buy at or below the ceiling: the listings there (one
+    /// auction's worth when the order book is unknown), no more than the
+    /// results' sales allow ([`results_cap`]) nor the budget buys.
+    pub quantity: u64,
+    pub cost: Copper,
+    /// Expected, on average: the items' value less their cost.
+    pub profit: Copper,
+    pub roi: f64,
+    pub results: Vec<DealResult>,
+    /// The result whose sales cap the quantity.
+    pub binding: ItemId,
+    /// Where the sales a day come from, in words (set by the engine).
+    #[serde(default)]
+    pub evidence: String,
+}
+
+/// Gear on sale at this house (`book`) for less than disenchanting it is
+/// expected to give: each item that can be disenchanted ([`gear_of`]),
+/// valued by [`disenchant_in`] (its results at the house's prices after
+/// the cut, or what a merchant pays for them when more), bought at or
+/// below [`deal_ceiling`] (the bargains' least profit and discount,
+/// `params`), as many as the listings there, the results' sales
+/// ([`results_cap`] at the bargains' share) and the budget allow. An item
+/// a merchant pays as much for is left out (it is a resale to a
+/// merchant); so is every item when the house's prices are older than
+/// `max_age` at `now`. Best expected profit first.
+pub fn disenchant_deals(book: &PriceBook, params: &FlipParams, now: Timestamp, max_age: i64) -> Vec<DisenchantDeal> {
+    if now - book.taken_at > max_age {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for q in book.quotes().filter(|q| q.is_base() && q.min_buyout > 0) {
+        let Some(info) = book.item(q.item_id) else { continue };
+        let Some((quality, gear, level)) = gear_of(info) else { continue };
+        let Some((value, skill)) = disenchant_in(book, info) else { continue };
+        let Some(expected) = value.expected.filter(|e| *e > 0) else { continue };
+        if value.merchant.is_some_and(|m| m >= expected) {
+            continue;
+        }
+        let Some(max_unit) = deal_ceiling(Some(expected), params.min_profit_per_unit, params.min_discount) else { continue };
+        if q.min_buyout > max_unit {
+            continue;
+        }
+        let rules = yields(quality, gear, level);
+        let Some((cap, binding)) = results_cap_by(rules, |id| book.sold_per_day(id), params.max_share) else { continue };
+        // The listings at or below the ceiling, cheapest first.
+        let levels: Vec<(Copper, u64)> = if q.depth.is_empty() {
+            vec![(q.min_buyout, (q.quantity / u64::from(q.auctions.max(1))).max(1))]
+        } else {
+            q.depth.iter().filter(|l| l.price <= max_unit).map(|l| (l.price, l.quantity)).collect()
+        };
+        let (mut quantity, mut cost) = (0u64, 0 as Copper);
+        for (price, units) in levels {
+            let affordable = (params.budget.saturating_sub(cost).max(0) / price.max(1)) as u64;
+            let take = units.min(cap - quantity).min(affordable);
+            quantity += take;
+            cost = cost.saturating_add(price.saturating_mul(take as Copper));
+            if take < units {
+                break;
+            }
+        }
+        let profit = expected.saturating_mul(quantity as Copper) - cost;
+        if quantity == 0 || profit <= 0 {
+            continue;
+        }
+        let results = units_per_item(rules)
+            .into_iter()
+            .map(|(item_id, per_item)| DealResult {
+                item_id,
+                name: book.name(item_id),
+                units: per_item * quantity as f64,
+                unit: value.yields.iter().find(|y| y.item_id == item_id).and_then(|y| y.unit).unwrap_or(0),
+                sold_per_day: book.sold_per_day(item_id).unwrap_or(0.0),
+            })
+            .collect();
+        out.push(DisenchantDeal {
+            item_id: q.item_id,
+            name: book.name(q.item_id),
+            quality,
+            item_level: level,
+            skill,
+            expected,
+            buy_unit: q.min_buyout,
+            max_unit,
+            quantity,
+            cost,
+            profit,
+            roi: profit as f64 / cost as f64,
+            results,
+            binding,
+            evidence: String::new(),
+        });
+    }
+    out.sort_by(|a, b| b.profit.cmp(&a.profit).then(a.item_id.cmp(&b.item_id)));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -538,6 +720,105 @@ mod tests {
         assert_eq!(essence_pair(GREATER_ASTRAL), Some((LESSER_ASTRAL, true)));
         assert_eq!(essence_pair(LESSER_ETERNAL), Some((GREATER_ETERNAL, false)));
         assert_eq!(essence_pair(STRANGE_DUST), None);
+    }
+
+    #[test]
+    fn the_ceiling_leaves_the_bargains_profit_and_discount() {
+        assert_eq!(deal_ceiling(Some(9_400), 1, 0.2), Some(7_520));
+        assert_eq!(deal_ceiling(Some(1_000), 300, 0.2), Some(700), "the least profit binds");
+        assert_eq!(deal_ceiling(Some(3), 1, 0.2), Some(2));
+        assert_eq!(deal_ceiling(Some(1), 1, 0.2), None);
+        assert_eq!(deal_ceiling(None, 1, 0.2), None);
+        assert_eq!(deal_ceiling(Some(27_923), 1, 0.0), Some(27_922));
+        // Bought at the ceiling, the purchase still earns the least profit.
+        let p = purchase(Some(1_000), deal_ceiling(Some(1_000), 300, 0.2).unwrap()).unwrap();
+        assert!(p.profit >= 300 && p.roi >= 0.2 / 0.8 - 1e-9, "{p:?}");
+    }
+
+    #[test]
+    fn the_results_sales_cap_the_items() {
+        let helm = yields(Quality::Uncommon, Gear::Armor, 33);
+        let sold = |s: [Option<f64>; 3]| move |id: ItemId| match id {
+            SOUL_DUST => s[0],
+            LESSER_MYSTIC => s[1],
+            _ => s[2],
+        };
+        assert_eq!(results_cap(helm, sold([Some(120.0), Some(30.0), Some(4.0)]), 0.25), Some(11), "the dust binds: 30 a day, 2.625 an item");
+        assert_eq!(results_cap_by(helm, sold([Some(120.0), Some(30.0), Some(4.0)]), 0.25).map(|x| x.1), Some(SOUL_DUST));
+        assert_eq!(results_cap(helm, sold([Some(120.0), None, Some(4.0)]), 0.25), None, "a result's sales unknown");
+        assert_eq!(results_cap(helm, sold([Some(120.0), Some(30.0), Some(0.0)]), 0.25), None, "a result that does not sell");
+        // An epic weapon of 78: 1.67 crystals an item, one sold a day by the player.
+        let epic = yields(Quality::Epic, Gear::Weapon, 78);
+        assert_eq!(units_per_item(epic).len(), 1, "the crystal once");
+        assert_eq!(results_cap(epic, |_| Some(6.0), 0.25), Some(0));
+        assert_eq!(results_cap(yields(Quality::Rare, Gear::Armor, 33), |_| Some(2.0), 0.25), Some(1), "at least one, as a bargain");
+    }
+
+    /// A blue helm of 33 (a Small Glowing Shard, skill 75) on sale at 20s,
+    /// 25s (two) and 35s (five); the shard at 40s, `sold` a day.
+    fn deal_book(sold: Option<f64>, depth: bool) -> (PriceBook, ItemInfo) {
+        use crate::auctions::PriceLevel;
+        let mut h = quote(500, 2_000, 3_000, 8, Some(1.0));
+        h.auctions = 8;
+        if depth {
+            h.depth = vec![PriceLevel { price: 2_000, quantity: 1 }, PriceLevel { price: 2_500, quantity: 2 }, PriceLevel { price: 3_500, quantity: 5 }];
+        }
+        let s = MarketSnapshot { market: MarketKey::new(Region::Eu, "normal", House::Alliance), source: SourceKind::Demo, taken_at: 1_000, quotes: vec![h, quote(SMALL_GLOWING, 4_000, 4_000, 30, sold)] };
+        let mut helm = ItemInfo::named(500, "Demo Helm");
+        helm.quality = Some(Quality::Rare);
+        helm.class_name = Some("Armor".into());
+        helm.item_level = Some(33);
+        helm.equip_slot = Some("INVTYPE_HEAD".into());
+        helm.vendor_sell = Some(900);
+        (PriceBook::new(&s, &[helm.clone()], FeeSchedule::FACTION), helm)
+    }
+
+    fn deal_params(budget: Copper) -> FlipParams {
+        FlipParams { budget, ..Default::default() }
+    }
+
+    #[test]
+    fn gear_below_its_disenchant_value_is_a_deal() {
+        let (book, helm) = deal_book(Some(20.0), true);
+        let expected = disenchant_in(&book, &helm).unwrap().0.expected.unwrap();
+        let deals = disenchant_deals(&book, &deal_params(1_000_000), 1_000, 2 * crate::DAY);
+        assert_eq!(deals.len(), 1);
+        let d = &deals[0];
+        assert_eq!((d.item_id, d.skill, d.item_level, d.quality, d.expected), (500, 75, 33, Quality::Rare, expected));
+        assert_eq!(d.max_unit, deal_ceiling(Some(expected), 1, 0.2).unwrap());
+        assert!(d.max_unit >= 2_500 && d.max_unit < 3_500, "{d:?}");
+        // The three listings under the ceiling; the shard sells 5 a day for the player.
+        assert_eq!((d.quantity, d.cost, d.buy_unit), (3, 2_000 + 2 * 2_500, 2_000));
+        assert_eq!(d.profit, 3 * expected - 7_000);
+        assert_eq!(d.binding, SMALL_GLOWING);
+        assert_eq!(d.results, vec![DealResult { item_id: SMALL_GLOWING, name: book.name(SMALL_GLOWING), units: 3.0, unit: expected, sold_per_day: 20.0 }]);
+        // The budget buys two.
+        assert_eq!(disenchant_deals(&book, &deal_params(4_500), 1_000, 2 * crate::DAY)[0].quantity, 2);
+        // Without the order book: one auction's worth at the cheapest price.
+        let (book, _) = deal_book(Some(20.0), false);
+        let d = &disenchant_deals(&book, &deal_params(1_000_000), 1_000, 2 * crate::DAY)[0];
+        assert_eq!((d.quantity, d.cost), (1, 2_000));
+    }
+
+    #[test]
+    fn the_shards_sales_cap_the_deal_and_unknown_sales_or_old_prices_leave_none() {
+        let (book, _) = deal_book(Some(4.0), true);
+        assert_eq!(disenchant_deals(&book, &deal_params(1_000_000), 1_000, 2 * crate::DAY)[0].quantity, 1, "one shard a day for the player");
+        let (book, _) = deal_book(None, true);
+        assert!(disenchant_deals(&book, &deal_params(1_000_000), 1_000, 2 * crate::DAY).is_empty(), "the shard's sales unknown");
+        let (book, _) = deal_book(Some(20.0), true);
+        assert!(disenchant_deals(&book, &deal_params(1_000_000), 1_000 + 2 * crate::DAY + 1, 2 * crate::DAY).is_empty(), "the shard's price is too old");
+        assert!(disenchant_deals(&book, &deal_params(0), 1_000, 2 * crate::DAY).is_empty(), "no gold, no deal");
+    }
+
+    #[test]
+    fn gear_a_merchant_pays_as_much_for_is_no_deal() {
+        let (book, mut helm) = deal_book(Some(20.0), true);
+        let expected = disenchant_in(&book, &helm).unwrap().0.expected.unwrap();
+        helm.vendor_sell = Some(expected);
+        let s = MarketSnapshot { market: MarketKey::new(Region::Eu, "normal", House::Alliance), source: SourceKind::Demo, taken_at: 1_000, quotes: book.quotes().cloned().collect() };
+        let book = PriceBook::new(&s, &[helm], FeeSchedule::FACTION);
+        assert!(disenchant_deals(&book, &deal_params(1_000_000), 1_000, 2 * crate::DAY).is_empty());
     }
 
     #[test]

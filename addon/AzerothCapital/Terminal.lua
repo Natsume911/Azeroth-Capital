@@ -102,7 +102,7 @@ local function knownNames()
 		end
 	end
 	local d, lists, t = data(), ns.Lists(), term()
-	add(lists.shopping) add(lists.posts) add(d and d.deals) add(t.movers) add(t.best) add(t.stock)
+	add(lists.shopping) add(lists.posts) add(d and d.deals) add(lists.deals) add(lists.resales) add(t.movers) add(t.best) add(t.stock)
 	-- What the bags hold and what the known recipes make and use: the
 	-- search finds them without the app too.
 	local function known(id)
@@ -379,12 +379,14 @@ function T.TodayLayout(cycleRows, resetRows)
 end
 
 -- The bargains: the app's, or without it the addon's own from its scans
--- of this house (and the cut of that house).
+-- of this house (and the cut of that house); the gear to disenchant among
+-- them only for a character who can (AuctionQueue.lua Q.Deals).
 function T.Deals()
 	local d = data()
-	if d then return d.deals or {}, exportedCut(), false end
+	local Q = ns.Queue
+	if d then return Q and Q.AppDeals() or d.deals or {}, exportedCut(), false end
 	if not ns.History then return {}, 0.05, false end
-	return ns.History.Deals(), ns.History.Cut(ns.Scan and ns.Scan.Market and ns.Scan.Market()), true
+	return Q and Q.OwnDeals() or ns.History.Deals(), ns.History.Cut(ns.Scan and ns.Scan.Market and ns.Scan.Market()), true
 end
 
 -- The trades between houses: the app's, or the addon's own.
@@ -396,30 +398,73 @@ function T.Carry()
 	return ns.History and ns.History.Carry() or {}, true
 end
 
+-- The kinds of bargains beside the plain ones, tagged at the start of
+-- their row: gear to disenchant, goods from a merchant to resell.
+local TEAL, VIOLET = "|cff4fd6c8", "|cffc79bff"
+
 -- The bargains with what each earns: bought within its ceiling and sold
--- again at the auction house (after the cut) or to a merchant.
+-- again at the auction house (after the cut) or to a merchant; gear to
+-- buy and disenchant («Da disincantare», what it gives on average); what a
+-- merchant sells for less than the auction house nets («Dal mercante
+-- all'asta», where, the profit of a unit: Resale.lua). The most earned
+-- first.
 function T.DealLines(limit)
-	local out = {}
+	local rows = {}
 	local deals, cut, own = T.Deals()
-	for _, l in ipairs(deals) do
-		if #out >= (limit or 5) then break end
+	local D = ns.Disenchant
+	for k, l in ipairs(deals) do
 		local n, max, sell = tonumber(l.n) or 0, tonumber(l.max) or 0, tonumber(l.sell) or 0
-		local net = l.vendor and sell or math.floor(sell * (1 - cut))
-		local gain = (net - max) * n
 		local name = ns.Plain(l.name or "")
-		local right = "max " .. money(max) .. (gain > 0 and ("  " .. GREEN .. "+" .. short(gain) .. "|r") or "")
-		local tip = { name, string.format(ns.T("Compra fino a %d, a non più di %s l'uno.", "Buy up to %d, at no more than %s each."), n, money(max)) }
-		if l.vendor then
-			tip[#tip + 1] = string.format(ns.T("Rivendi a un mercante qualsiasi a %s l'uno: guadagno sicuro, senza taglio.", "Sell to any merchant at %s each: a sure profit, with no cut."), money(sell))
+		if l.de then
+			-- What one gives disenchanted is already net, and an average.
+			local gain = (sell - max) * n
+			local right = "max " .. money(max) .. (gain > 0 and ("  " .. GREEN .. ns.T("in media +", "avg +") .. short(gain) .. "|r") or "")
+			local average, observed
+			if D then average, observed = D.AverageText(l) end
+			local tip = { name,
+				string.format(ns.T("Da disincantare: compra fino a %d, a non più di %s l'uno.", "To disenchant: buy up to %d, at no more than %s each."), n, money(max)),
+				string.format(ns.T("Disincantato rende %s.", "Disenchanted it gives %s."), average or money(sell)),
+				observed and ns.T("La media dei tuoi disincanti di questa fascia, ai prezzi di oggi dopo il taglio.", "The average of your own disenchants of this band, at today's prices after the cut.")
+					or ns.T("Stima dalle regole del gioco, ai prezzi di oggi dopo il taglio.", "An estimate from the game's rules, at today's prices after the cut."),
+				ns.T("Il Disincanto lo lanci tu, dalle borse.", "You cast Disenchant yourself, from your bags.") }
+			if own then tip[#tip + 1] = ns.T("Dalla tua scansione di questa casa d'aste.", "From your scan of this auction house.") end
+			tip[#tip + 1] = ns.T("Clic: prezzi e storico.", "Click: prices and history.")
+			rows[#rows + 1] = { gain, k, { TEAL .. ns.T("Da disincantare", "To disenchant") .. "|r " .. string.format("%d× %s", n, name), right, l.i, tip } }
 		else
-			tip[#tip + 1] = string.format(ns.T("Rimetti all'asta a %s: dopo il taglio del %d%% restano %s l'uno.", "List again at %s: after the %d%% cut %s each is left."), money(sell), math.floor(cut * 100 + 0.5), money(net))
+			local net = l.vendor and sell or math.floor(sell * (1 - cut))
+			local gain = (net - max) * n
+			local right = "max " .. money(max) .. (gain > 0 and ("  " .. GREEN .. "+" .. short(gain) .. "|r") or "")
+			local tip = { name, string.format(ns.T("Compra fino a %d, a non più di %s l'uno.", "Buy up to %d, at no more than %s each."), n, money(max)) }
+			if l.vendor then
+				tip[#tip + 1] = string.format(ns.T("Rivendi a un mercante qualsiasi a %s l'uno: guadagno sicuro, senza taglio.", "Sell to any merchant at %s each: a sure profit, with no cut."), money(sell))
+			else
+				tip[#tip + 1] = string.format(ns.T("Rimetti all'asta a %s: dopo il taglio del %d%% restano %s l'uno.", "List again at %s: after the %d%% cut %s each is left."), money(sell), math.floor(cut * 100 + 0.5), money(net))
+			end
+			if own then
+				tip[#tip + 1] = string.format(ns.T("Dalle tue scansioni: circa %.0f venduti al giorno (stima), una settimana di prezzi.", "From your scans: about %.0f sold a day (estimate), a week of prices."), tonumber(l.sold) or 0)
+			end
+			tip[#tip + 1] = ns.T("Clic: prezzi e storico.", "Click: prices and history.")
+			rows[#rows + 1] = { gain, k, { string.format("%d× %s", n, name), right, l.i, tip } }
 		end
-		if own then
-			tip[#tip + 1] = string.format(ns.T("Dalle tue scansioni: circa %.0f venduti al giorno (stima), una settimana di prezzi.", "From your scans: about %.0f sold a day (estimate), a week of prices."), tonumber(l.sold) or 0)
-		end
-		tip[#tip + 1] = ns.T("Clic: prezzi e storico.", "Click: prices and history.")
-		out[#out + 1] = { string.format("%d× %s", n, name), right, l.i, tip }
 	end
+	-- From a merchant to the auction house: what, where, the profit of a unit.
+	for k, o in ipairs(ns.Resale and ns.Resale.List(limit or 5) or {}) do
+		local n = tonumber(o.n) or 1
+		local where = o.m or ns.T("un mercante", "a merchant")
+		local right = (o.m and (o.m:sub(1, 16) .. " · ") or "") .. GREEN .. "+" .. short(o.profit) .. "|r"
+		local tip = { o.name,
+			string.format(ns.T("Dal mercante all'asta: compra %d da %s a %s l'uno.", "Merchant to auction: buy %d from %s at %s each."), n, where, money(o.buy)),
+			string.format(ns.T("All'asta a %s: dopo il taglio e i depositi restano %s l'uno, %s in più.", "At auction at %s: after the cut and deposits %s each is left, %s more."), money(o.sell), money(o.net), money(o.profit)) }
+		if tonumber(o.sold) and o.sold > 0 then
+			tip[#tip + 1] = string.format(ns.T("Se ne vendono circa %s al giorno.", "About %s sell a day."), o.sold >= 1 and tostring(math.floor(o.sold + 0.5)) or string.format("%.1f", o.sold))
+		end
+		if tonumber(o.lim) then tip[#tip + 1] = string.format(ns.T("Il mercante ne aveva %d.", "The merchant had %d."), o.lim) end
+		tip[#tip + 1] = ns.T("Il clic sulla merce è tuo: l'addon non compra.", "The click on the goods is yours: the addon does not buy.")
+		rows[#rows + 1] = { o.profit * n, 1000 + k, { VIOLET .. ns.T("Dal mercante all'asta", "Merchant to auction") .. "|r " .. string.format("%d× %s", n, o.name), right, o.i, tip } }
+	end
+	table.sort(rows, function(a, b) if a[1] ~= b[1] then return a[1] > b[1] end return a[2] < b[2] end)
+	local out = {}
+	for k = 1, math.min(#rows, limit or 5) do out[k] = rows[k][3] end
 	return out
 end
 
@@ -529,11 +574,13 @@ function T.LocalStock(limit)
 			end
 		end
 	end
+	-- What was bought to disenchant is not for sale.
+	local held = ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {}
 	local cut, out = G.Cut(), {}
 	for _, id in ipairs(order) do
 		local ask = G.Ask(id)
 		local net = ask and math.floor(ask * (1 - cut))
-		if net and not (N and N.Needs and N.Needs(id, needed)) then
+		if net and not held[id] and not (N and N.Needs and N.Needs(id, needed)) then
 			local vendor = G.VendorPrice(id)
 			local toVendor = vendor ~= nil and vendor >= net
 			out[#out + 1] = { i = id, n = count[id], action = toVendor and "vendor" or "sell", unit = toVendor and vendor or ask,
@@ -607,8 +654,17 @@ function T.Item(id)
 	for _, l in ipairs(lists.posts or {}) do
 		if l.i == id then item.notes[#item.notes + 1] = string.format(ns.T("Da vendere: %d a %s, mai sotto %s.", "To sell: %d at %s, never below %s."), l.n or 0, money(l.normal), money(l.min)) end
 	end
-	for _, l in ipairs(d and d.deals or {}) do
-		if l.i == id then item.notes[#item.notes + 1] = string.format(ns.T("Occasione: compra fino a %s, rivendi a %s.", "Bargain: buy up to %s, resell at %s."), money(l.max), money(l.sell)) end
+	for _, l in ipairs(ns.Queue and ns.Queue.Deals() or {}) do
+		if l.i == id and l.de then
+			item.notes[#item.notes + 1] = string.format(ns.T("Da disincantare: compra fino a %s, disincantato rende %s.", "To disenchant: buy up to %s, disenchanted it gives %s."), money(l.max), (ns.Disenchant.AverageText(l)))
+		elseif l.i == id then
+			item.notes[#item.notes + 1] = string.format(ns.T("Occasione: compra fino a %s, rivendi a %s.", "Bargain: buy up to %s, resell at %s."), money(l.max), money(l.sell))
+		end
+	end
+	for _, o in ipairs(ns.Resale and ns.Resale.List() or {}) do
+		if o.i == id then
+			item.notes[#item.notes + 1] = string.format(ns.T("Dal mercante all'asta: compralo da %s a %s, rende %s l'uno.", "Merchant to auction: buy it from %s at %s, it earns %s each."), o.m or ns.T("un mercante", "a merchant"), money(o.buy), ns.Signed(o.profit))
+		end
 	end
 	for _, l in ipairs(term().stock or {}) do
 		if l.i == id and type(l.text) == "string" then item.notes[#item.notes + 1] = ns.T("Le tue scorte: ", "Your stock: ") .. ns.Plain(l.text) end
@@ -1269,11 +1325,14 @@ local function fillSell(p)
 		p.posts:SetTitle(ns.T("Dalle borse: dove rende di più", "From your bags: where it pays more"))
 		p.posts:Fill(stockLines(18), ns.T("Servono i prezzi: apri la casa d'aste.", "Prices needed: open the auction house."))
 	end
-	local notices = {}
+	local notices, hold = {}, {}
 	for _, n in ipairs((data() or {}).notices or {}) do
 		if n.kind == "sold" then table.insert(notices, 1, { GREEN .. ns.Plain(n.text or "") .. "|r", "", n.i }) end
 		if n.kind == "undercut" then notices[#notices + 1] = { ns.Plain(n.text or ""), "", n.i } end
+		-- Undercut but not worth chasing: after the rest, in grey, with why.
+		if n.kind == "undercut_hold" then hold[#hold + 1] = { GREY .. ns.Plain(n.text or "") .. "|r", "", n.i } end
 	end
+	for _, l in ipairs(hold) do notices[#notices + 1] = l end
 	p.notices:Fill(notices, data() and ns.T("Nessuno vende sotto le tue aste.", "No auction of yours is undercut.")
 		or ns.T("Alla casa d'aste, scheda Aste: un'etichetta rossa dice chi vende sotto di te.", "At the auction house, Auctions tab: a red label says who sells below you."))
 end

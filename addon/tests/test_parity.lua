@@ -121,5 +121,28 @@ for i, c in ipairs(Parity.essence) do
 end
 check(#Parity.essence >= 5, "essence cases")
 
+-- From a merchant to the auction house: a unit's cost, net and profit.
+local Rs = ns.Resale
+for i, c in ipairs(Parity.resale or {}) do
+	local buy, net, profit = Rs.Figures(c.price, c.stack, c.sell_unit, c.cut_bps, c.deposit_loss)
+	local e = c.expect
+	check(buy == e.buy_unit and net == e.net_unit and profit == e.profit_unit,
+		string.format("resale %d: %s %s %s, not %s %s %s", i, tostring(buy), tostring(net), tostring(profit), tostring(e.buy_unit), tostring(e.net_unit), tostring(e.profit_unit)))
+end
+check(#(Parity.resale or {}) >= 5, "resale cases")
+
+-- Gear bought at auction to disenchant: the ceiling, the results' cap.
+local deDeal = Parity.de_deal or {}
+for i, c in ipairs(deDeal.ceiling or {}) do
+	local max = De.Ceiling(c.expected, c.min_profit, c.min_discount)
+	check(max == c.expect.max_unit, string.format("de_deal ceiling %d: %s, not %s", i, tostring(max), tostring(c.expect.max_unit)))
+end
+check(#(deDeal.ceiling or {}) >= 5, "de_deal ceiling cases")
+for i, c in ipairs(deDeal.cap or {}) do
+	local units = De.Cap(c.r, c.share)
+	check(units == c.expect.units, string.format("de_deal cap %d: %s, not %s", i, tostring(units), tostring(c.expect.units)))
+end
+check(#(deDeal.cap or {}) >= 5, "de_deal cap cases")
+
 io.write(string.format("parity tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

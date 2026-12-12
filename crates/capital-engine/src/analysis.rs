@@ -256,9 +256,71 @@ pub struct TradingView {
     /// Gold per Merchant's Favor point, through each sellable reward.
     #[serde(default)]
     pub favor_values: Vec<capital_core::merchant::FavorValue>,
+    /// Goods merchants sell for less than they net at auction here:
+    /// bought from the merchant, sold at auction.
+    #[serde(default)]
+    pub merchant_resales: Vec<capital_core::merchant::MerchantResale>,
+    /// Gear on sale here below what disenchanting it gives, on average
+    /// (every one, whatever the characters' Enchanting: each says the
+    /// skill it needs).
+    #[serde(default)]
+    pub disenchant_deals: Vec<capital_core::disenchant::DisenchantDeal>,
+    /// Merchants the addon has seen selling for gold (none yet: the page
+    /// says to open one in game).
+    #[serde(default)]
+    pub merchants_seen: u32,
+    /// The highest Enchanting skill of the characters trading here (`None`:
+    /// none has Enchanting): the deals to disenchant it reaches.
+    #[serde(default)]
+    pub enchanting: Option<u32>,
     /// True when references come from local history (otherwise from the
     /// current order book only, which is much less reliable).
     pub history_backed: bool,
+}
+
+/// Prices older than this make no deal to disenchant: the age past which
+/// the trades between houses stop comparing a house's prices
+/// (`cross_market`'s `STALE_SECS`), the bargains having no rule of their
+/// own (they use the house's latest prices whatever their age).
+pub const DISENCHANT_PRICES_SECS: i64 = 2 * DAY;
+
+/// The Enchanting skill of a character (`None`: it has no Enchanting).
+pub(crate) fn enchanting_skill(c: &Character) -> Option<u32> {
+    c.professions.iter().find(|p| crate::leveling::profession_slug(&p.name) == Some("enchanting")).map(|p| p.rank)
+}
+
+/// Where the sales a day come from, as the batches say it: " (measured
+/// here by auctionhouse.tk.gg, at least)", " (measured here)", " (the
+/// region's estimate)".
+pub(crate) fn origin_words(settings: &Settings, origin: &crate::tk::SalesOrigin) -> String {
+    if origin.by_tk() {
+        tr(settings, " (misurate qui da auctionhouse.tk.gg, almeno)", " (measured here by auctionhouse.tk.gg, at least)")
+    } else if origin.measured() {
+        tr(settings, " (misurate qui)", " (measured here)")
+    } else {
+        tr(settings, " (stima della regione)", " (the region's estimate)")
+    }
+}
+
+/// Units sold a day as the pages write them: whole from 10, else one
+/// decimal.
+fn sold_words(sold: f64) -> String {
+    if sold >= 10.0 {
+        format!("{sold:.0}")
+    } else {
+        format!("{sold:.1}")
+    }
+}
+
+/// What a trade's units are sized on: "Sales: 8.0 a day (measured
+/// here)", or for a deal to disenchant the result that decides, "Soul
+/// Dust sales: 120 a day (the region's estimate)".
+pub(crate) fn sales_evidence(settings: &Settings, sold: f64, of: Option<&str>, origin: &crate::tk::SalesOrigin) -> String {
+    let (n, src) = (sold_words(sold), origin_words(settings, origin));
+    match of {
+        Some(name) => tr(settings, &format!("Vendite di {name}: {n} al giorno{src}"), &format!("{name} sales: {n} a day{src}")),
+        None => tr(settings, &format!("Vendite: {n} al giorno{src}"), &format!("Sales: {n} a day{src}")),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -355,14 +417,8 @@ fn sell_when(settings: &Settings, days: f64) -> String {
 pub(crate) fn sell_time_words(settings: &Settings, t: &capital_core::planner::SellTime, units: f64, origin: &crate::tk::SalesOrigin) -> (f64, String) {
     let on_sale = t.ahead + t.held;
     let days = if t.sold_per_day > 0.0 { (on_sale as f64 + units) / t.sold_per_day } else { f64::INFINITY };
-    let sold = if t.sold_per_day >= 10.0 { format!("{:.0}", t.sold_per_day) } else { format!("{:.1}", t.sold_per_day) };
-    let source = if origin.by_tk() {
-        tr(settings, " (misurate qui da auctionhouse.tk.gg, almeno)", " (measured here by auctionhouse.tk.gg, at least)")
-    } else if origin.measured() {
-        tr(settings, " (misurate qui)", " (measured here)")
-    } else {
-        tr(settings, " (stima della regione)", " (the region's estimate)")
-    };
+    let sold = sold_words(t.sold_per_day);
+    let source = origin_words(settings, origin);
     let when = sell_when(settings, days);
     (days, tr(settings, &format!("Si vende {when}: {on_sale} in vendita, {sold} al giorno{source}."), &format!("Sells {when}: {on_sale} on sale, {sold} a day{source}.")))
 }
@@ -612,13 +668,28 @@ impl Engine {
         Ok(p)
     }
 
-    /// Bargains to buy and relist in one house, and resale to a merchant
-    /// (trades between houses: [`Engine::cross_market`]).
+    /// Bargains to buy and relist in one house, resale to a merchant, goods
+    /// a merchant sells for less than they net here and gear to buy and
+    /// disenchant (trades between houses: [`Engine::cross_market`]).
     pub fn trading(&self, market: &MarketKey, budget: Option<i64>, now: Timestamp) -> Result<TradingView> {
         let settings = self.settings()?;
+        let origin = self.sales_origin(market, now)?;
         let db = self.db();
+        let all_offers = db.merchant_offers()?;
+        let merchants_seen = all_offers.iter().filter(|o| o.price.is_some()).map(|o| o.npc_id).collect::<HashSet<_>>().len() as u32;
+        let enchanting = db.characters()?.iter().filter(|c| c.trades_in(market)).filter_map(enchanting_skill).max();
         let Some((_, book)) = book_for(&db, &settings, market)? else {
-            return Ok(TradingView { market: market.id(), flips: vec![], vendor_flips: vec![], favor_values: vec![], history_backed: false });
+            return Ok(TradingView {
+                market: market.id(),
+                flips: vec![],
+                vendor_flips: vec![],
+                favor_values: vec![],
+                merchant_resales: vec![],
+                disenchant_deals: vec![],
+                merchants_seen,
+                enchanting,
+                history_backed: false,
+            });
         };
         let refs = references(&db, market, now)?;
         let budget = budget.unwrap_or_else(|| {
@@ -642,20 +713,36 @@ impl Engine {
         for f in flips.iter_mut() {
             f.outcome = Some(capital_core::outcome::flip_outcome(&book, price, f, &draws).0);
         }
-        let db = self.db();
 
         // Vendor resale: instant profit, no auction cut, no risk.
         let vendor_flips = capital_core::merchant::vendor_flips(&book, |id| book.item(id).and_then(|i| i.vendor_sell), 100);
         // Merchant's Favor rewards of this side's quartermasters.
         let house = market.house.as_str();
-        let offers: Vec<_> = db
-            .merchant_offers()?
-            .into_iter()
+        let tradeable = |id: ItemId| book.item(id).and_then(|i| i.binding).map(|b| b.tradeable()).unwrap_or(true);
+        let offers: Vec<_> = all_offers
+            .iter()
             .filter(|o| market.house == capital_core::market::House::Neutral || o.faction.as_deref().map(|f| f == house).unwrap_or(true))
+            .cloned()
             .collect();
-        let favor_values =
-            capital_core::merchant::favor_values(&book, &offers, |id| book.item(id).and_then(|i| i.binding).map(|b| b.tradeable()).unwrap_or(true));
-        Ok(TradingView { market: market.id(), flips, vendor_flips, favor_values, history_backed: !refs.is_empty() })
+        let favor_values = capital_core::merchant::favor_values(&book, &offers, tradeable);
+        // Goods a merchant of this side sells for less than they net here
+        // (at the neutral house, a merchant of either side's), seen within
+        // the history the app keeps (Settings: 30 days by default).
+        let side = (market.house != capital_core::market::House::Neutral).then_some(house);
+        let seen_since = now - i64::from(settings.history_days) * DAY;
+        let mut merchant_resales = capital_core::merchant::merchant_resales(&book, &refs, &all_offers, &params, side, tradeable, seen_since);
+        merchant_resales.truncate(200);
+        for r in merchant_resales.iter_mut() {
+            r.evidence = sales_evidence(&settings, r.sold_per_day, None, &origin);
+        }
+        // Gear below what disenchanting it gives, on prices that are current.
+        let mut disenchant_deals = capital_core::disenchant::disenchant_deals(&book, &params, now, DISENCHANT_PRICES_SECS);
+        disenchant_deals.truncate(200);
+        for d in disenchant_deals.iter_mut() {
+            let sold = d.results.iter().find(|r| r.item_id == d.binding).map_or(0.0, |r| r.sold_per_day);
+            d.evidence = sales_evidence(&settings, sold, Some(&book.name(d.binding)), &origin);
+        }
+        Ok(TradingView { market: market.id(), flips, vendor_flips, favor_values, merchant_resales, disenchant_deals, merchants_seen, enchanting, history_backed: !refs.is_empty() })
     }
 
     /// Net worth of all characters, each valued in its own faction market.

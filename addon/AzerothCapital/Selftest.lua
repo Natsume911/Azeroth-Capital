@@ -33,6 +33,9 @@ local CHECKS = {
 	{ { "Borse e banca", "Bags and bank" }, { "C_Container.GetContainerNumSlots", "C_Container.GetContainerItemInfo", "C_Container.UseContainerItem" } },
 	{ { "Posta", "Mail" }, { "GetInboxHeaderInfo", "GetInboxInvoiceInfo", "TakeInboxMoney", "TakeInboxItem" } },
 	{ { "Mercanti", "Merchants" }, { "GetMerchantNumItems", "C_MerchantFrame.GetItemInfo", "BuyMerchantItem" } },
+	-- The goods worth reselling at auction, read at the merchant's window
+	-- (Resale.lua): without these the labels and the tooltip line are off.
+	{ { "Mercante: cosa rivendere all'asta", "Merchant: what to resell at auction" }, { "GetMerchantNumItems", "GetMerchantItemID", "C_MerchantFrame.GetItemInfo" } },
 	{ { "Oggetti", "Items" }, { "C_Item.GetItemInfo", "C_Item.GetItemInfoInstant", "C_Item.GetDetailedItemLevelInfo" } },
 	{ { "Equipaggiamento", "Gear" }, { "GetInventoryItemLink" } },
 	{ { "Statistiche", "Stats" }, { "UnitStat", "UnitArmor" } },
@@ -48,7 +51,7 @@ local MODULES = {
 	{ "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
 	{ "Market.lua", "GetPrice" }, { "Items.lua", "Items" }, { "Routes.lua", "Mark" }, { "Places.lua", "Places" }, { "AuctionQueue.lua", "Queue" }, { "Auctions.lua", "Auctions" },
 	{ "Windows.lua", "Windows" }, { "Leveling.lua", "Leveling" }, { "Trainer.lua", "Trainer" }, { "SkillData.lua", "SkillData" }, { "RankGuide.lua", "RankGuide" }, { "Planner.lua", "Planner" }, { "MapArt.lua", "MapArt" }, { "MapPins.lua", "MapPins" }, { "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Scan.lua", "Scan" }, { "Guard.lua", "Guard" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
-	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Native.lua", "Native" }, { "NativeAuction.lua", "NativeAuction" }, { "NativeCraft.lua", "NativeCraft" }, { "Disenchant.lua", "Disenchant" }, { "Calendar.lua", "Calendar" }, { "Terminal.lua", "Terminal" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
+	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Native.lua", "Native" }, { "NativeAuction.lua", "NativeAuction" }, { "NativeCraft.lua", "NativeCraft" }, { "Disenchant.lua", "Disenchant" }, { "Resale.lua", "Resale" }, { "Calendar.lua", "Calendar" }, { "Terminal.lua", "Terminal" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
 }
 
 function ns.MissingFiles()

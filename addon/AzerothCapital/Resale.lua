@@ -1,0 +1,339 @@
+-- Azeroth Capital — from a merchant to the auction house. Some goods a
+-- merchant sells (a recipe in limited supply, a reagent) sell at the
+-- auction house for more than they cost, after the house's cut and the
+-- deposits expected to be lost. Inside the game's own merchant window
+-- (Blizzard_UIPanels_Game's MerchantFrame, read from the client's own UI
+-- source):
+--
+--   Labels   each item of the merchant's page worth reselling gets a short
+--            label on its button, «+12s all'asta» (the profit of a unit);
+--            the labels follow the pages and hide on the buyback tab.
+--   Tooltip  the item's tooltip gets one line: «Rivendilo all'asta: +12s
+--            netti l'uno, se ne vendono circa 8 al giorno» (and how many
+--            the merchant has left, how many to buy).
+--
+-- The figures: the app's `resales` (per character) for the items it names
+-- at that merchant; any other item by the addon's one valuation (Guard.lua
+-- G.Ask: the app's price, else the last scan of this house, with its sales
+-- a day). An item whose sales a day are unknown gets nothing: nothing is
+-- guessed. Without the app, the merchants already seen (Merchant.lua,
+-- ns.db.merchants) give the same list for the terminal's Today and the
+-- guide's task. The rule is the engine's (merchant.rs `resale_unit`,
+-- fixtures/parity.lua's `resale`). Buying stays the player's click.
+
+local _, ns = ...
+local R = {}
+ns.Resale = R
+local N = ns.Native
+
+local function T(it, en) return ns.T(it, en) end
+local function coins(c) return ns.Coins(c) end
+
+-- What a unit costs and nets: a purchase of `stack` units at `price` costs
+-- ⌈price / stack⌉ a unit; sold at `sell` it nets the price less the cut
+-- (`bps`, rounded down) less the deposits expected to be lost on it
+-- (`lost`). Returns buy, net, profit (net − buy).
+function R.Figures(price, stack, sell, bps, lost)
+	local buy = math.ceil(price / math.max(1, tonumber(stack) or 1))
+	local net = ns.CraftQueue.NetOfCut(sell, bps) - (tonumber(lost) or 0)
+	return buy, net, net - buy
+end
+
+-- The least a unit must earn: the bargains' (History.lua H.DEAL.profit).
+local function least()
+	local deal = ns.History and ns.History.DEAL
+	return deal and tonumber(deal.profit) or 1
+end
+
+local function share()
+	local deal = ns.History and ns.History.DEAL
+	return deal and tonumber(deal.share) or 0.25
+end
+
+local function itemName(id)
+	local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+	if not name and C_Item and C_Item.GetItemInfo then name = C_Item.GetItemInfo(id) end
+	return name or ("#" .. tostring(id))
+end
+
+-- An item bought at `price` for `stack` units (`available` left, nil when
+-- unlimited), by the one valuation at this house: { i, buy, sell, net,
+-- profit, sold, n, lim }. n: the player's share of a day's sales, as a
+-- bargain's, no more than the merchant has. nil when the price, or the
+-- sales a day, are unknown, or nothing sells.
+function R.Value(itemID, price, stack, available)
+	local G = ns.Guard
+	price, available = tonumber(price), tonumber(available)
+	if not (G and ns.CraftQueue and itemID and price and price > 0) or available == 0 then return nil end
+	if available and available < 0 then available = nil end
+	local ask, _, sold = G.Ask(itemID)
+	sold = tonumber(sold)
+	if not (ask and ask > 0 and sold and sold > 0) then return nil end
+	local cut = G.Cut()
+	local bps = math.floor(cut * 10000 + 0.5)
+	-- (Read on its own: `a and f()` would keep only f's first value.)
+	local onSale
+	if ns.Scan and ns.Scan.Price then onSale = select(3, ns.Scan.Price(itemID)) end
+	local lost = G.ExpectedDepositLoss(G.VendorPrice(itemID), 1, G.SellThrough(sold, onSale), cut > 0.05)
+	local buy, net, profit = R.Figures(price, stack, ask, bps, lost)
+	local n = math.max(1, math.floor(sold * share()))
+	if available then n = math.min(n, available) end
+	return { i = itemID, buy = buy, sell = ask, net = net, profit = profit, sold = sold, n = n, lim = available }
+end
+
+-- ---------------------------------------------------- the app's list
+
+local function positive(v)
+	v = tonumber(v)
+	return v ~= nil and v > 0 and v < 1e15
+end
+
+local function fromApp(l)
+	local buy, net = tonumber(l.buy), tonumber(l.net)
+	return { i = l.i, name = ns.Plain(l.name or itemName(l.i)), buy = buy, sell = tonumber(l.sell), net = net, profit = net - buy,
+		n = tonumber(l.n), lim = tonumber(l.lim), npc = tonumber(l.npc), m = type(l.m) == "string" and ns.Plain(l.m) or nil,
+		sold = select(3, ns.GetPrice(l.i)), app = true }
+end
+
+-- The app's resales for this character: { i, name, n, buy, sell, net, npc,
+-- m, lim } (never in an auction house list).
+function R.AppLines()
+	local out = {}
+	if not ns.AppData() then return out end
+	local list = ns.Lists().resales
+	for _, l in ipairs(type(list) == "table" and list or {}) do
+		if type(l) == "table" and tonumber(l.i) and positive(l.buy) and tonumber(l.net) and positive(l.n) then out[#out + 1] = fromApp(l) end
+	end
+	return out
+end
+
+-- The app's line for an item at merchant `npc` (any merchant when the
+-- line or the merchant does not say).
+function R.AppLine(itemID, npc)
+	for _, o in ipairs(R.AppLines()) do
+		if o.i == itemID and (not npc or not o.npc or o.npc == npc) then return o end
+	end
+	return nil
+end
+
+-- ------------------------------------------- the merchants already seen
+
+local function sameFaction(m)
+	local mine = UnitFactionGroup and UnitFactionGroup("player")
+	return type(m.faction) ~= "string" or not mine or m.faction == mine
+end
+
+-- The goods of the merchants this character's faction has seen, worth
+-- reselling here: the best merchant for each item, the most profit first.
+local own = {}
+function R.OwnLines()
+	local merchants = ns.db and ns.db.merchants
+	if type(merchants) ~= "table" then return {} end
+	local scan = ns.Scan and ns.Scan.Current and ns.Scan.Current()
+	local d = ns.AppData()
+	local key = table.concat({ tostring(merchants), tostring(ns.MerchantStamp and ns.MerchantStamp()), tostring(scan and scan.at), tostring(ns.Scan and ns.Scan.Market()),
+		tostring(ns.History and ns.History.Hours()), tostring(d and d.generated), tostring(UnitFactionGroup and UnitFactionGroup("player")) }, "|")
+	if own.key == key then return own.list end
+	local best = {}
+	for npc, m in pairs(merchants) do
+		if type(m) == "table" and type(m.items) == "table" and sameFaction(m) then
+			for _, e in ipairs(m.items) do
+				if type(e) == "table" and e.i and tonumber(e.p) and not e.f then
+					local o = R.Value(e.i, e.p, e.n, e.a)
+					local b = best[e.i]
+					if o and o.profit >= least() and (not b or o.profit > b.profit or (o.profit == b.profit and (tonumber(npc) or 0) < (b.npc or 0))) then
+						o.npc, o.m = tonumber(npc), type(m.name) == "string" and ns.Plain(m.name) or nil
+						best[e.i] = o
+					end
+				end
+			end
+		end
+	end
+	local list = {}
+	for _, o in pairs(best) do
+		o.name = ns.Plain(itemName(o.i))
+		list[#list + 1] = o
+	end
+	table.sort(list, function(a, b)
+		local x, y = a.profit * a.n, b.profit * b.n
+		if x ~= y then return x > y end
+		return a.i < b.i
+	end)
+	own.key, own.list = key, list
+	return list
+end
+
+-- What to buy from a merchant and resell at auction: the app's list, or
+-- without it the addon's own; at most `limit` (20), the best first.
+function R.List(limit)
+	local list = ns.AppData() and R.AppLines() or R.OwnLines()
+	local out = {}
+	for k = 1, math.min(#list, limit or 20) do out[k] = list[k] end
+	return out
+end
+
+-- ------------------------------------------------ the merchant window
+
+local function npcID()
+	local guid = UnitGUID and UnitGUID("npc")
+	if type(guid) ~= "string" or ns.Secret(guid) then return nil end
+	local kind, _, _, _, _, id = strsplit("-", guid)
+	if kind ~= "Creature" and kind ~= "Vehicle" then return nil end
+	return tonumber(id)
+end
+
+-- The item at `index` of the open merchant, when reselling it at auction
+-- earns at least the bargains' least: the app's figures for it at this
+-- merchant, else the one valuation. Gold prices only; nil otherwise.
+function R.At(index)
+	if not (index and GetMerchantItemID and C_MerchantFrame and C_MerchantFrame.GetItemInfo) then return nil end
+	local id = GetMerchantItemID(index)
+	local info = C_MerchantFrame.GetItemInfo(index)
+	if not (id and type(info) == "table") then return nil end
+	local price = tonumber(info.price) or 0
+	if price <= 0 or info.hasExtendedCost then return nil end
+	local avail = tonumber(info.numAvailable)
+	if avail == 0 then return nil end
+	if avail and avail < 0 then avail = nil end
+	local o = R.AppLine(id, npcID())
+	if o then
+		-- What the merchant has left, as the window says it now.
+		if avail then o.lim, o.n = avail, math.min(o.n or avail, avail) end
+	else
+		o = R.Value(id, price, info.stackCount, avail)
+	end
+	if not (o and o.profit and o.profit >= least()) then return nil end
+	return o
+end
+
+local GREEN = "|cff66db80"
+
+-- «+12s all'asta».
+function R.Label(o)
+	return GREEN .. string.format(T("+%s all'asta", "+%s at auction"), coins(o.profit)) .. "|r"
+end
+
+local function soldText(sold)
+	if sold >= 1 then return tostring(math.floor(sold + 0.5)) end
+	return string.format("%.1f", sold)
+end
+
+-- «Rivendilo all'asta: +12s netti l'uno, se ne vendono circa 8 al giorno,
+-- ne ha ancora 3 · compra 3».
+function R.Line(o)
+	local text = string.format(T("Rivendilo all'asta: +%s netti l'uno", "Resell it at auction: +%s net each"), coins(o.profit))
+	local sold = tonumber(o.sold)
+	if sold and sold > 0 then text = text .. string.format(T(", se ne vendono circa %s al giorno", ", about %s sell a day"), soldText(sold)) end
+	if tonumber(o.lim) then text = text .. string.format(T(", ne ha ancora %d", ", %d left"), o.lim) end
+	if positive(o.n) then text = text .. string.format(T(" · compra %d", " · buy %d"), o.n) end
+	return text
+end
+
+-- The guide's task: «Compra 5 Formula: … da Mercante (demo) e rivendili
+-- all'asta».
+function R.TaskText(o)
+	local n = tonumber(o.n) or 1
+	local name = ns.Plain(o.name or itemName(o.i))
+	if o.m then
+		if n == 1 then return string.format(T("Compra 1 %s da %s e rivendilo all'asta", "Buy 1 %s from %s and resell it at auction"), name, o.m) end
+		return string.format(T("Compra %d %s da %s e rivendili all'asta", "Buy %d %s from %s and resell them at auction"), n, name, o.m)
+	end
+	if n == 1 then return string.format(T("Compra 1 %s da un mercante e rivendilo all'asta", "Buy 1 %s from a merchant and resell it at auction"), name) end
+	return string.format(T("Compra %d %s da un mercante e rivendili all'asta", "Buy %d %s from a merchant and resell them at auction"), n, name)
+end
+
+-- What the addon adds to a game frame is kept beside it, never in it.
+local labels = setmetatable({}, { __mode = "k" })
+
+function R.Added(button)
+	return labels[button]
+end
+
+local function onMerchantTab()
+	local f = MerchantFrame
+	if type(f) ~= "table" or not (f.IsShown and f:IsShown()) then return false end
+	return f.selectedTab == nil or f.selectedTab == 1
+end
+
+-- Labels on the items of the merchant's page (none on the buyback tab or
+-- with the window closed). Returns how many are shown.
+function R.Paint()
+	local per = tonumber(MERCHANT_ITEMS_PER_PAGE) or 10
+	local slots = math.max(per, tonumber(BUYBACK_ITEMS_PER_PAGE) or 12)
+	local on = onMerchantTab()
+	local page = on and math.max(1, tonumber(MerchantFrame.page) or 1) or 1
+	local total = on and GetMerchantNumItems and (GetMerchantNumItems() or 0) or 0
+	local shown = 0
+	for i = 1, slots do
+		local button = _G["MerchantItem" .. i .. "ItemButton"]
+		if type(button) == "table" then
+			local index = (page - 1) * per + i
+			local o = on and i <= per and index <= total and R.At(index) or nil
+			local label = labels[button]
+			if o and not label and type(button.CreateFontString) == "function" then
+				label = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+				-- At the bottom right of the item's slot, beside its price.
+				label:SetPoint("BOTTOMRIGHT", _G["MerchantItem" .. i] or button, "BOTTOMRIGHT", 0, -1)
+				label:SetJustifyH("RIGHT")
+				labels[button] = label
+			end
+			if label then
+				if o then
+					label:SetText(R.Label(o))
+					label:Show()
+					shown = shown + 1
+				else
+					label:Hide()
+				end
+			end
+		end
+	end
+	R.shown = shown
+	return shown
+end
+
+function R.HideLabels()
+	for _, label in pairs(labels) do label:Hide() end
+	R.shown = 0
+end
+
+-- The game's tooltip of a merchant's item (GameTooltip:SetMerchantItem):
+-- one line when reselling it pays.
+function R.OnMerchantTooltip(tooltip, index)
+	if type(MerchantFrame) == "table" and MerchantFrame.selectedTab and MerchantFrame.selectedTab ~= 1 then return end
+	local o = R.At(index)
+	if not o then return end
+	tooltip:AddLine(R.Line(o), 0.4, 0.86, 0.5, true)
+	tooltip:Show()
+end
+
+-- ---------------------------------------------------------------- attach
+
+-- Off when this client lacks what they read (said in /ac selftest).
+local WAIT = { "si aggancia quando apri un mercante", "attaches when a merchant opens" }
+N.Define("merchant:labels", { "Mercante: guadagno all'asta sulla merce", "Merchant: auction profit on the goods" }, WAIT)
+N.Define("merchant:tooltip", { "Mercante: una riga nel tooltip della merce", "Merchant: one line in the goods' tooltip" }, WAIT)
+
+local API = { { "GetMerchantNumItems", "function" }, { "GetMerchantItemID", "function" }, { "C_MerchantFrame.GetItemInfo", "function" } }
+
+function R.Attach()
+	N.Try("merchant:labels", function()
+		local missing = N.Missing(API) or N.Missing({ { "MerchantFrame", "table" }, { "MerchantFrame_Update", "function" }, { "MerchantItem1ItemButton", "table" } })
+		if missing then return false, missing end
+		return N.Hook(_G, "MerchantFrame_Update", R.Paint)
+	end)
+	N.Try("merchant:tooltip", function()
+		local missing = N.Missing(API) or N.Missing({ { "GameTooltip.SetMerchantItem", "function" } })
+		if missing then return false, missing end
+		return N.Hook(GameTooltip, "SetMerchantItem", R.OnMerchantTooltip)
+	end)
+end
+
+local function on(key) return N.by[key] and N.by[key].state == "attached" end
+
+ns.On("PLAYER_LOGIN", function() R.Attach() end)
+ns.On("MERCHANT_SHOW", function()
+	R.Attach()
+	if on("merchant:labels") then ns.Safe(R.Paint) end
+end)
+ns.On("MERCHANT_CLOSED", function() R.HideLabels() end)

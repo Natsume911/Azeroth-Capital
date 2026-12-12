@@ -805,6 +805,51 @@ impl AzerothEngine {
                     merchant: v.merchant,
                 })
                 .collect(),
+            merchant_resales: t
+                .merchant_resales
+                .into_iter()
+                .map(|r| MerchantResaleInfo {
+                    item_id: r.item_id,
+                    name: r.name,
+                    npc_id: r.npc_id,
+                    merchant: r.merchant,
+                    faction: r.faction,
+                    stack: r.stack,
+                    buy_unit: r.buy_unit,
+                    available: r.available,
+                    sell_unit: r.sell_unit,
+                    net_unit: r.net_unit,
+                    profit_unit: r.profit_unit,
+                    quantity: r.quantity,
+                    cost: r.cost,
+                    profit: r.profit,
+                    sold_per_day: r.sold_per_day,
+                    evidence: r.evidence,
+                })
+                .collect(),
+            disenchant_deals: t
+                .disenchant_deals
+                .into_iter()
+                .map(|d| DisenchantDealInfo {
+                    item_id: d.item_id,
+                    name: d.name,
+                    quality: format!("{:?}", d.quality).to_lowercase(),
+                    item_level: d.item_level,
+                    skill: d.skill,
+                    expected: d.expected,
+                    buy_unit: d.buy_unit,
+                    max_unit: d.max_unit,
+                    quantity: d.quantity,
+                    cost: d.cost,
+                    profit: d.profit,
+                    roi: d.roi,
+                    results: d.results.into_iter().map(|r| DealResultInfo { item_id: r.item_id, name: r.name, units: r.units, unit: r.unit }).collect(),
+                    binding: d.binding,
+                    evidence: d.evidence,
+                })
+                .collect(),
+            merchants_seen: t.merchants_seen,
+            enchanting: t.enchanting,
             history_backed: t.history_backed,
         })
     }

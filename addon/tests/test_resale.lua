@@ -1,0 +1,449 @@
+-- Two trades beside the bargains, with Lua 5.1:
+--
+--   cd addon/tests && lua5.1 test_resale.lua
+--
+-- From a merchant to the auction house (Resale.lua): the labels on the
+-- game's merchant window and the line in an item's tooltip, by the one
+-- valuation (a scan of this house, its sales a day), limited supply,
+-- unknown sales a day (nothing), the buyback tab and the pages, the app's
+-- `resales`, the guide's task and its place, never the merchant errand's
+-- purchase, the terminal's rows; the self-test when the client lacks what
+-- it reads. Buying gear to disenchant it (Disenchant.lua): from the scan
+-- for an enchanter (skill high or low), the chip's purpose and dot, the
+-- guide's two tasks, the app's `de` deals, never posted afterwards.
+
+package.path = "./?.lua;" .. package.path
+local mock = dofile("wow_mock.lua")
+
+local failures, passed = 0, 0
+local function check(cond, msg)
+	if cond then
+		passed = passed + 1
+	else
+		failures = failures + 1
+		io.stderr:write("FAIL: " .. msg .. "\n")
+	end
+end
+local function has(text, part) return type(text) == "string" and text:find(part, 1, true) ~= nil end
+local function joined(lines) return table.concat(lines or {}, " / ") end
+
+local ns = mock.loadAddon("../AzerothCapital")
+mock.fire("ADDON_LOADED", "AzerothCapital")
+mock.fire("PLAYER_LOGIN")
+AzerothCapitalDB.settings.autoScan = false
+mock.installBlizzardFrames()
+local R, D, N, Q, S, A, T = ns.Resale, ns.Disenchant, ns.Native, ns.Queue, ns.Session, ns.NativeAuction, ns.Terminal
+local MARKET = ns.Scan.Market()
+local DAY = 86400
+local today = math.floor(mock.now / DAY)
+
+-- ---------------------------------------------------------------- items
+local RECIPE, THREAD, FLUX, SPICE, FAR = 990201, 990202, 990203, 990204, 990211
+local HELM, SOUL, LESSER_MYSTIC, SMALL_GLOWING = 990101, 11083, 11134, 11138
+-- name, quality, ilvl, min level, stack, what a merchant pays, class, subclass, bind, slot
+mock.itemInfo[RECIPE] = { "Formula: Demo Enchant", 2, 30, 0, 1, 1000, 9, 8, 0 }
+mock.itemInfo[THREAD] = { "Demo Thread", 1, 5, 0, 20, 5, 7, 5, 0 }
+mock.itemInfo[FLUX] = { "Demo Flux", 1, 5, 0, 20, 100, 7, 11, 0 }
+mock.itemInfo[SPICE] = { "Demo Spice", 1, 5, 0, 20, 2, 7, 8, 0 }
+mock.itemInfo[FAR] = { "Demo Far Reagent", 1, 5, 0, 20, 2, 7, 5, 0 }
+mock.itemInfo[HELM] = { "Demo Scaled Helm", 2, 33, 28, 1, 900, 4, 3, 2, "INVTYPE_HEAD" }
+mock.itemInfo[SOUL] = { "Soul Dust", 1, 30, 0, 20, 0, 7, 12, 0 }
+mock.itemInfo[LESSER_MYSTIC] = { "Lesser Mystic Essence", 2, 35, 0, 10, 0, 7, 12, 0 }
+mock.itemInfo[SMALL_GLOWING] = { "Small Glowing Shard", 2, 35, 0, 20, 0, 7, 12, 0 }
+for _, id in ipairs({ RECIPE, THREAD, FLUX, SPICE, FAR, HELM, SOUL, LESSER_MYSTIC, SMALL_GLOWING }) do mock.cachedItems[id] = true end
+local names = { [RECIPE] = "Formula: Demo Enchant", [THREAD] = "Demo Thread", [HELM] = "Demo Scaled Helm", [FAR] = "Demo Far Reagent" }
+C_Item.GetItemNameByID = function(id) return names[id] end
+local counts = {}
+C_Item.GetItemCount = function(id) return counts[id] or 0 end
+
+-- A merchant of this faction: a recipe in limited supply, thread by five,
+-- flux the house sells for less, spice nobody is known to buy, a Favor
+-- reward, and on its second page a far reagent.
+local NPC = 990300
+mock.npc = { guid = "Creature-0-1-0-1-" .. NPC .. "-0000", name = "Mercante (demo)" }
+mock.merchant = {
+	{ itemID = RECIPE, price = 4000, stackCount = 1, numAvailable = 3 },
+	{ itemID = THREAD, price = 100, stackCount = 5, numAvailable = -1 },
+	{ itemID = FLUX, price = 5000, stackCount = 1, numAvailable = -1 },
+	{ itemID = SPICE, price = 10, stackCount = 1, numAvailable = -1 },
+	{ itemID = 271621, price = 0, stackCount = 1, numAvailable = -1, hasExtendedCost = true, cost = { { 1000, "|cffffffff|Hcurrency:3402:0|h[Merchant's Favor]|h|r" } } },
+}
+for k = 6, 10 do mock.merchant[k] = { itemID = 3371, price = 20, stackCount = 1, numAvailable = -1 } end
+mock.merchant[11] = { itemID = FAR, price = 10, stackCount = 1, numAvailable = -1 }
+
+-- The house's last scan, and a day of sales between scans: the recipe
+-- sells 8 a day at 90s, the thread 40 at 1s, the flux at 40s; the spice is
+-- on sale and nobody is known to buy it (not in the record).
+local function scan(items)
+	AzerothCapitalDB.scan = { at = mock.now - 60, market = MARKET, listings = 10, items = items }
+end
+local function sales(list)
+	local h = { day = today, hours = { [today] = 24 }, items = {} }
+	for id, s in pairs(list) do h.items[id] = string.format("%d:%d:%d:%d:%d", today, s[1], s[1], s[2], s[3]) end
+	AzerothCapitalDB.history = { [MARKET] = h }
+end
+local ITEMS = {
+	[RECIPE] = { 9000, 4, 4, 9000, { 9000, 4 } },
+	[THREAD] = { 100, 200, 10, 100, { 100, 200 } },
+	[FLUX] = { 4000, 30, 6, 4000, { 4000, 30 } },
+	[SPICE] = { 900, 40, 4, 900, { 900, 40 } },
+	[FAR] = { 300, 100, 5, 300, { 300, 100 } },
+	[HELM] = { 5000, 4, 4, 5000, { 5000, 1, 6000, 2, 8000, 1 } },
+	[SOUL] = { 2105, 900, 30, 2105, { 2105, 900 } },
+	[LESSER_MYSTIC] = { 11052, 300, 20, 11052, { 11052, 300 } },
+	[SMALL_GLOWING] = { 21052, 50, 10, 21052, { 21052, 50 } },
+}
+scan(ITEMS)
+sales({ [RECIPE] = { 9000, 4, 8 }, [THREAD] = { 100, 200, 40 }, [FLUX] = { 4000, 30, 10 }, [FAR] = { 300, 100, 20 }, [HELM] = { 5000, 4, 1 },
+	[SOUL] = { 2105, 900, 120 }, [LESSER_MYSTIC] = { 11052, 300, 30 }, [SMALL_GLOWING] = { 21052, 50, 4 } })
+
+-- ------------------------------------------------------ the merchant
+do
+	check(N.by["merchant:labels"].state == "waiting" or N.by["merchant:labels"].state == "off", "before a merchant: not attached yet")
+	mock.openMerchant()
+	check(N.by["merchant:labels"].state == "attached" and N.by["merchant:tooltip"].state == "attached", "the merchant's hooks attach: " .. tostring(N.by["merchant:labels"].why))
+	check(AzerothCapitalDB.merchants[NPC] and AzerothCapitalDB.merchants[NPC].name == "Mercante (demo)", "the merchant's goods are recorded as before")
+
+	-- The recipe: 90s at auction, less the 5 % cut (4s 50c) and the
+	-- deposits expected to be lost (60 % of 10s a listing, sold 8 a day with
+	-- 4 on sale: 2s 89c), less 40s: +42s 61c a unit.
+	local o = R.At(1)
+	check(o and o.buy == 4000 and o.net == 8261 and o.profit == 4261 and o.sold == 8 and o.lim == 3 and o.n == 2, "the recipe by the one valuation: " .. (o and string.format("%s %s %s %s %s %s", o.buy, o.net, o.profit, o.sold, tostring(o.lim), o.n) or "nil"))
+	local label = R.Added(MerchantItem1ItemButton)
+	check(label and label:IsShown() and label:GetText() == "|cff66db80+42s 61c all'asta|r", "its button's label: " .. tostring(label and label:GetText()))
+	-- Thread by five at 1s: 20c a unit, 1s at auction: 95c less the
+	-- deposits, still more than 20c.
+	local thread = R.At(2)
+	check(thread and thread.buy == 20 and thread.profit > 0 and R.Added(MerchantItem2ItemButton):IsShown(), "a stack of five: the price of a unit, rounded up: " .. tostring(thread and thread.buy))
+	-- The flux costs more than the house nets; the spice's sales are
+	-- unknown; the Favor reward is no gold price: no label, nothing guessed.
+	check(R.At(3) == nil and not (R.Added(MerchantItem3ItemButton) and R.Added(MerchantItem3ItemButton):IsShown()), "a loss: no label")
+	check(R.At(4) == nil and not (R.Added(MerchantItem4ItemButton) and R.Added(MerchantItem4ItemButton):IsShown()), "unknown sales a day: no label")
+	check(R.At(5) == nil and R.Added(MerchantItem5ItemButton) == nil, "a Favor reward: no label")
+	check(R.shown == 2, "two labels on the first page: " .. tostring(R.shown))
+
+	-- The tooltip: one line.
+	GameTooltip:SetMerchantItem(1)
+	local last = GameTooltip.lines[#GameTooltip.lines]
+	check(last == "Rivendilo all'asta: +42s 61c netti l'uno, se ne vendono circa 8 al giorno, ne ha ancora 3 · compra 2", "the recipe's tooltip line: " .. joined(GameTooltip.lines))
+	GameTooltip:SetMerchantItem(4)
+	check(not has(joined(GameTooltip.lines), "Rivendilo"), "none on the spice: " .. joined(GameTooltip.lines))
+	ns.SetLanguage("en")
+	GameTooltip:SetMerchantItem(1)
+	check(GameTooltip.lines[#GameTooltip.lines] == "Resell it at auction: +42s 61c net each, about 8 sell a day, 3 left · buy 2", "in English: " .. joined(GameTooltip.lines))
+	mock.merchantPage(1)
+	check(R.Added(MerchantItem1ItemButton):GetText() == "|cff66db80+42s 61c at auction|r", "the label in English")
+	ns.SetLanguage("it")
+
+	-- The second page: its own items get the labels.
+	mock.merchantPage(2)
+	check(MerchantItem1ItemButton:GetID() == 11 and R.Added(MerchantItem1ItemButton):IsShown() and has(R.Added(MerchantItem1ItemButton):GetText(), "all'asta"), "page two: the far reagent's label on the first button")
+	check(not R.Added(MerchantItem2ItemButton):IsShown(), "the recipe's label does not stay on the second button")
+	mock.merchantPage(1)
+	check(R.Added(MerchantItem1ItemButton):IsShown() and R.Added(MerchantItem2ItemButton):IsShown(), "back to page one")
+	-- The buyback tab: nothing.
+	mock.merchantTab(2)
+	check(not R.Added(MerchantItem1ItemButton):IsShown() and not R.Added(MerchantItem2ItemButton):IsShown() and R.shown == 0, "the buyback tab: no labels")
+	mock.merchantTab(1)
+	check(R.shown == 2, "the merchant's tab again: the labels")
+	-- The last one sold: no label.
+	mock.merchant[1].numAvailable = 0
+	mock.merchantPage(1)
+	check(not R.Added(MerchantItem1ItemButton):IsShown(), "none left: no label")
+	mock.merchant[1].numAvailable = 3
+	mock.merchantPage(1)
+	mock.closeMerchant()
+	check(not R.Added(MerchantItem1ItemButton):IsShown() and not R.Added(MerchantItem2ItemButton):IsShown(), "the window closed: the labels go")
+	check(#mock.bought == 0, "nothing bought: the click is the player's")
+end
+
+-- ------------------------------ without the app: the merchants seen
+do
+	local list = R.List()
+	check(#list == 3 and list[1].i == RECIPE and list[1].m == "Mercante (demo)" and list[1].npc == NPC, "the merchants seen give the list, the recipe first: " .. #list .. " " .. tostring(list[1] and list[1].i))
+	-- The guide: one task, at the merchant, the way there.
+	local task
+	for _, t in ipairs(S.Tasks()) do if t.key == "resale" then task = t end end
+	check(task and task.title == "Compra 2 Formula: Demo Enchant da Mercante (demo) e rivendili all'asta" and task.place == "merchant" and task.item == RECIPE, "the guide's task: " .. tostring(task and task.title))
+	local place = S.PlaceFor("merchant", RECIPE)
+	check(place and place.id == NPC, "the merchant who sells it is the place")
+	local b = S.ButtonFor(task)
+	check(b.kind == "go" and b.place and b.place.id == NPC, "Take me there finds the merchant: " .. tostring(b.kind))
+	-- The terminal's Today.
+	local rows = T.DealLines(5)
+	local row
+	for _, r in ipairs(rows) do if r[3] == RECIPE then row = r end end
+	-- (The terminal's coins are the game's own textures: the mock writes «4261c».)
+	check(row and has(row[1], "Dal mercante all'asta") and has(row[1], "2× Formula: Demo Enchant") and has(row[2], "Mercante (demo)") and has(row[2], "+4261c"), "a Merchant to auction row: " .. tostring(row and (row[1] .. " | " .. row[2])))
+	check(row and has(joined(row[4]), "compra 2 da Mercante (demo) a 4000c l'uno") and has(joined(row[4]), "restano 8261c l'uno, 4261c in più") and has(joined(row[4]), "Se ne vendono circa 8 al giorno"), "its tooltip: " .. tostring(row and joined(row[4])))
+	-- Another faction's merchant: not for this character.
+	AzerothCapitalDB.merchants[NPC].faction = "Horde"
+	mock.now = mock.now + 1
+	scan(ITEMS) -- (a newer scan: the list is worked out again)
+	check(#R.OwnLines() == 0, "a Horde merchant: nothing for an Alliance character")
+	AzerothCapitalDB.merchants[NPC].faction = "Alliance"
+	mock.now = mock.now + 1
+	scan(ITEMS)
+	-- In English.
+	ns.SetLanguage("en")
+	check(R.TaskText(R.List()[1]) == "Buy 2 Formula: Demo Enchant from Mercante (demo) and resell them at auction", "the task in English")
+	ns.SetLanguage("it")
+end
+
+-- ----------------------------------------------- the app's resales
+local guid = UnitGUID("player")
+local function appData(extra)
+	local d = {
+		generated = mock.now - 600, market = MARKET, prices = { [RECIPE] = { 9000, 9000, 80 } }, deals = {}, posts = {}, shopping = {}, crafts = {},
+		chars = { [guid] = { shopping = {}, posts = {}, crafts = {}, resales = {
+			{ i = RECIPE, name = "Formula: Demo Enchant", n = 3, buy = 4000, sell = 9000, net = 8300, npc = NPC, m = "Mercante (demo)", lim = 3 },
+		} } },
+	}
+	for k, v in pairs(extra or {}) do d[k] = v end
+	AzerothCapitalAppData = d
+end
+do
+	appData({ shopping = { { i = 3371, n = 10, cost = 200, max = 21, vendor = true, name = "Empty Vial" } } })
+	AzerothCapitalAppData.chars[guid].shopping = AzerothCapitalAppData.shopping
+	mock.openMerchant()
+	-- The app's numbers for the recipe at this merchant: 83s net, +43s.
+	local label = R.Added(MerchantItem1ItemButton)
+	check(label:IsShown() and label:GetText() == "|cff66db80+43s all'asta|r", "the app's figures on the label: " .. tostring(label:GetText()))
+	GameTooltip:SetMerchantItem(1)
+	check(GameTooltip.lines[#GameTooltip.lines] == "Rivendilo all'asta: +43s netti l'uno, se ne vendono circa 8 al giorno, ne ha ancora 3 · compra 3", "the app's line: " .. joined(GameTooltip.lines))
+	-- The guide: its task, the merchant's place.
+	local task
+	for _, t in ipairs(S.Tasks()) do if t.key == "resale" then task = t end end
+	check(task and task.title == "Compra 3 Formula: Demo Enchant da Mercante (demo) e rivendili all'asta" and task.place == "merchant" and task.item == RECIPE, "the app's resale in the guide: " .. tostring(task and task.title))
+	-- Never the merchant errand's purchase: it buys the plan's reagents.
+	local E = ns.Errands
+	local vl = E.VendorList()
+	check(#vl == 1 and vl[1].i == 3371, "the merchant errand: the plan's reagents only")
+	local card = S.Card()
+	check(card.task and card.task.key == "merchant" and card.button.kind == "action", "at the merchant the card's action is the reagents': " .. tostring(card.task and card.task.key))
+	ns.NextAction(true)
+	check(#mock.bought == 1 and mock.bought[1][1] == 3371, "one press buys the vials, never the recipe")
+	-- With the reagents bought, the resale is said, and nothing is bought.
+	AzerothCapitalAppData.chars[guid].shopping = {}
+	AzerothCapitalAppData.shopping = {}
+	card = S.Card()
+	check(card.task and card.task.key == "resale" and card.button.kind == "none", "at the merchant the resale's step has no button: " .. tostring(card.task and card.task.key) .. " " .. tostring(card.button.kind))
+	local before = #mock.bought
+	ns.NextAction(true)
+	check(#mock.bought == before, "and the key buys nothing")
+	mock.closeMerchant()
+	-- Not in any auction house list.
+	for _, e in ipairs(Q.BuyList(true)) do check(e.i ~= RECIPE, "the resale is not on the auction house's list") end
+	-- Bought: the tooltip says to sell it at auction, never to a merchant.
+	counts[RECIPE] = 3
+	local v = ns.Verdict(RECIPE, mock.link(RECIPE))
+	check(not (v and v.kind == "vendor"), "a recipe bought to resell: never «Al mercante»: " .. tostring(v and v.text))
+	counts[RECIPE] = nil
+	AzerothCapitalAppData = nil
+end
+
+-- -------------------------------------------- gear to disenchant
+-- The character's Enchanting: none, too low, enough.
+local enchanting
+GetProfessions = function() return 1, nil, nil, nil, nil end
+GetProfessionInfo = function()
+	if enchanting then return "Incantamento", 1, enchanting, 300, 0, 0, 333 end
+	return "Alchimia", 1, 165, 225, 0, 0, 171
+end
+local function deLines()
+	local out = {}
+	for _, l in ipairs(Q.Deals()) do if l.de then out[#out + 1] = l end end
+	return out
+end
+do
+	check(#deLines() == 0, "no Enchanting: no gear to disenchant")
+	enchanting = 60
+	check(#deLines() == 0, "Enchanting 60, the helm needs 75: none")
+	enchanting = 120
+	-- The helm disenchants on average into 94s at today's prices; at most
+	-- 75s 20c (the bargains' fifth under it); three are on sale within it
+	-- (50s, 60s, 60s); the dust's sales allow eleven a day.
+	local l = deLines()[1]
+	check(l and l.i == HELM and l.max == 7520 and l.sell == 9400 and l.n == 3 and l.cost == 17000 and l.p == 11200 and l.skill == 75, "the helm to disenchant: " .. (l and string.format("%s %s %s %s %s", l.max, l.sell, l.n, l.cost, l.p) or "none"))
+	-- Not described by the client yet: skipped, not asked for.
+	local cachedByID = C_Item.IsItemDataCachedByID
+	C_Item.IsItemDataCachedByID = function(id) return id ~= HELM end
+	mock.now = mock.now + 1
+	scan(ITEMS)
+	check(#deLines() == 0, "an item the client has not loaded is skipped")
+	C_Item.IsItemDataCachedByID = cachedByID
+	mock.now = mock.now + 1
+	scan(ITEMS)
+	-- The results' sales unknown: not listed.
+	local h = AzerothCapitalDB.history[MARKET]
+	local essence = h.items[LESSER_MYSTIC]
+	h.items[LESSER_MYSTIC] = nil
+	mock.now = mock.now + 1
+	scan(ITEMS)
+	check(#deLines() == 0, "a result nobody is known to buy: not listed")
+	h.items[LESSER_MYSTIC] = essence
+	mock.now = mock.now + 1
+	scan(ITEMS)
+	check(#deLines() == 1, "back with its sales")
+
+	-- With 34 disenchants of its band recorded, their average stands: 1g 1s
+	-- 47c at today's prices, a ceiling of 81s 17c, four within it.
+	AzerothCapitalDB.disenchants = { bands = { ["2:armor:35"] = { n = 34, r = { [SOUL] = 100, [LESSER_MYSTIC] = 10, [SMALL_GLOWING] = 2 } } }, log = {} }
+	mock.now = mock.now + 1
+	scan(ITEMS)
+	local seen = deLines()[1]
+	check(seen and seen.sell == 10147 and seen.observed == 34 and seen.max == 8117 and seen.n == 4, "the observed average: " .. (seen and string.format("%s %s %s %s", seen.sell, tostring(seen.observed), seen.max, seen.n) or "none"))
+	check(seen and D.AverageText(seen) == "in media 1g 1s l'uno, osservato su 34", "said so: " .. tostring(seen and D.AverageText(seen)))
+	ns.SetLanguage("en")
+	check(seen and D.AverageText(seen) == "on average 1g 1s each, observed over 34", "in English: " .. tostring(seen and D.AverageText(seen)))
+	ns.SetLanguage("it")
+	AzerothCapitalDB.disenchants = nil
+	mock.now = mock.now + 1
+	scan(ITEMS)
+
+	-- The auction house's strip: a chip with its own purpose and dot.
+	local lines = A.Lines()
+	local chip
+	for _, e in ipairs(lines) do if e.i == HELM then chip = e end end
+	check(chip and chip.de and A.Purpose(chip) == "disenchant" and chip.need == 3 and chip.max == 7520, "the strip's line: to disenchant: " .. tostring(chip and A.Purpose(chip)))
+	check(chip and A.ChipLabel(chip) == "|cff4fd6c8•|r Demo Scaled Helm ×3 max 75s 20c" and A.PurposeTag(chip) == "|cff4fd6c8disincanto|r", "its dot, and its word: " .. tostring(chip and A.ChipLabel(chip)))
+	-- On the game's window: a chip, and its tooltip with the word and what
+	-- one gives, on average.
+	AuctionHouseFrame:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	local button
+	for _, b in ipairs(A.bar and A.bar.chips or {}) do if b.entry and b.entry.i == HELM then button = b end end
+	check(button and button.text:GetText() == "|cff4fd6c8•|r Demo Scaled Helm ×3 max 75s 20c", "the helm's chip on the strip: " .. tostring(button and button.text:GetText()))
+	if button then
+		GameTooltip.lines = {}
+		button.OnEnter(button)
+		check(has(joined(GameTooltip.lines), "|cff4fd6c8disincanto|r") and has(joined(GameTooltip.lines), "Da disincantare: in media 94s l'uno."), "the chip's tooltip: " .. joined(GameTooltip.lines))
+	end
+	AuctionHouseFrame:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	-- The terminal's Today.
+	local row
+	for _, r in ipairs(T.DealLines(5)) do if r[3] == HELM then row = r end end
+	check(row and has(row[1], "Da disincantare") and has(row[1], "3× Demo Scaled Helm") and has(row[2], "max 7520c") and has(row[2], "in media +5640c"), "the Today row: " .. tostring(row and (row[1] .. " | " .. row[2])))
+	check(row and has(joined(row[4]), "Disincantato rende in media 94s l'uno.") and has(joined(row[4]), "Stima dalle regole del gioco"), "said as an average: " .. tostring(row and joined(row[4])))
+	-- The guide: buy them at the auction house.
+	local task
+	for _, t in ipairs(S.Tasks()) do if t.key == "debuy" then task = t end end
+	check(task and task.title == "Compra 3 oggetti da disincantare all'asta" and task.place == "auction", "the guide's purchase: " .. tostring(task and task.title))
+	-- The tooltip's word on the helm, away from the house: buy it to disenchant.
+	local v = ns.Verdict(HELM, mock.link(HELM))
+	check(v and v.text == "Compra fino a 3, max 75s 20c (da disincantare)", "the verdict: " .. tostring(v and v.text))
+
+	-- In the bags, before it was bought to disenchant: a helm to sell.
+	mock.containers[2] = { { itemID = HELM, stackCount = 1 }, { itemID = HELM, stackCount = 1 }, { itemID = HELM, stackCount = 1 } }
+	counts[HELM] = 3
+	local function posted()
+		for _, e in ipairs(Q.PostList()) do if e.i == HELM then return true end end
+		return false
+	end
+	check(posted(), "a helm found in the bags is offered for sale")
+	-- Bought at the auction house as a line to disenchant: marked, then
+	-- never offered for sale; the guide says to disenchant them.
+	Q.Record(HELM, 3, 17000)
+	local log = AzerothCapitalDB.purchases.log
+	check(log[#log].de == true, "the purchase is marked as one to disenchant")
+	check(not posted(), "never posted")
+	check(#deLines() == 0, "bought since the scan: nothing more to buy")
+	local keys = {}
+	for _, t in ipairs(S.Tasks()) do keys[t.key] = t end
+	check(not keys.debuy and keys.disenchant and keys.disenchant.title == "Disincanta 3 oggetti" and keys.disenchant.place == nil, "the guide: disenchant them, no place: " .. tostring(keys.disenchant and keys.disenchant.title))
+	check(S.ButtonFor(keys.disenchant).kind == "none", "the player casts it: no button")
+	check(not keys.sell, "nothing to post")
+	ns.SetLanguage("en")
+	keys = {}
+	for _, t in ipairs(S.Tasks()) do keys[t.key] = t end
+	check(keys.disenchant.title == "Disenchant 3 items", "in English: " .. tostring(keys.disenchant.title))
+	ns.SetLanguage("it")
+	-- Its tooltip: no «Vendi a», the disenchant line.
+	local t = mock.newTooltip(mock.link(HELM))
+	mock.tooltipHooks[1](t, { id = HELM })
+	check(not has(t.lines[1], "Vendi a") and has(joined(t.lines), "Disincantalo"), "the tooltip: disenchant it: " .. joined(t.lines))
+	-- Even when the app says to post it.
+	appData({ posts = { { i = HELM, n = 3, min = 4000, normal = 5000, max = 7000, name = "Demo Scaled Helm" } } })
+	AzerothCapitalAppData.chars = nil
+	v = ns.Verdict(HELM, mock.link(HELM))
+	check(not (v and v.kind == "sell"), "the app's post: not for gear bought to disenchant: " .. tostring(v and v.text))
+	check(not posted(), "and not on the Sell list")
+	keys = {}
+	for _, task in ipairs(S.Tasks()) do keys[task.key] = task end
+	check(not keys.sell and keys.disenchant, "the guide: disenchant them, nothing to post")
+	counts[HELM], mock.containers[2] = nil, nil
+end
+
+-- ---------------------------------------- the app's gear to disenchant
+do
+	AzerothCapitalDB.purchases = nil
+	appData({ deals = {
+		{ i = HELM, n = 2, max = 7000, sell = 9400, de = true, name = "Demo Scaled Helm" },
+		{ i = THREAD, n = 5, max = 60, sell = 100, name = "Demo Thread" },
+	} })
+	AzerothCapitalAppData.chars = nil
+	local l = deLines()[1]
+	check(l and l.i == HELM and #Q.Deals() == 2, "the app's deal to disenchant, for an enchanter")
+	enchanting = 60
+	check(#deLines() == 0 and #Q.Deals() == 1, "not for a character who cannot disenchant it")
+	enchanting = 120
+	local lines = A.Lines()
+	local chip
+	for _, e in ipairs(lines) do if e.i == HELM then chip = e end end
+	check(chip and A.Purpose(chip) == "disenchant", "the app's line on the strip: to disenchant")
+	-- What it gives disenchanted is already net: no cut taken off again.
+	local row
+	for _, r in ipairs(T.DealLines(5)) do if r[3] == HELM then row = r end end
+	check(row and has(row[2], "max 7000c") and has(row[2], "in media +4800c"), "the app's Today row: " .. tostring(row and row[2]))
+	ns.SetLanguage("en")
+	for _, r in ipairs(T.DealLines(5)) do if r[3] == HELM then row = r end end
+	check(has(row[1], "To disenchant") and has(row[2], "avg +4800c"), "in English: " .. tostring(row[1] .. " | " .. row[2]))
+	ns.SetLanguage("it")
+	-- Its search: no «reselling no longer pays» (it is not resold), which a
+	-- bargain with the same listings gets.
+	mock.itemResults[HELM] = { { buyoutAmount = 6000, quantity = 1, auctionID = 81 }, { buyoutAmount = 7100, quantity = 1, auctionID = 82 } }
+	local function searched(de)
+		Q.mode, Q.index = "buy", 1
+		Q.entries = { { kind = "deal", de = de, i = HELM, name = "Demo Scaled Helm", need = 2, max = 7000, sell = 9400 } }
+		Q.OnItemResults({ itemID = HELM })
+		return Q.entries[1]
+	end
+	check(searched(nil).loss ~= nil, "a bargain whose next listing nets no more than its ceiling: «reselling no longer pays»")
+	local e = searched(true)
+	check(e.loss == nil and e.available == 1, "a line to disenchant: not resold, no such check: " .. tostring(e.loss))
+	Q.entries = {}
+	local task
+	for _, t in ipairs(S.Tasks()) do if t.key == "debuy" then task = t end end
+	check(task and task.title == "Compra 2 oggetti da disincantare all'asta", "the guide, with the app: " .. tostring(task and task.title))
+	AzerothCapitalAppData = nil
+end
+
+-- ---------------------------------- a client without what it reads
+do
+	local id = GetMerchantItemID
+	GetMerchantItemID = nil
+	N.Set("merchant:labels", "waiting")
+	N.Set("merchant:tooltip", "waiting")
+	R.Attach()
+	check(N.by["merchant:labels"].state == "off" and has(N.by["merchant:labels"].why, "GetMerchantItemID"), "no GetMerchantItemID: the labels are off, and why")
+	check(N.by["merchant:tooltip"].state == "off", "and the tooltip line")
+	ns.Selftest(true)
+	local row, api
+	for _, r in ipairs(AzerothCapitalDB.selftest.r) do
+		if r.n == "Nel gioco: Mercante: guadagno all'asta sulla merce" then row = r end
+		if r.n == "Mercante: cosa rivendere all'asta" then api = r end
+	end
+	check(row and row.ok == false and has(row.x, "spento: manca GetMerchantItemID"), "/ac selftest says so: " .. tostring(row and row.x))
+	check(api and api.ok == false and has(api.x, "GetMerchantItemID"), "and the API's row: " .. tostring(api and api.x))
+	GetMerchantItemID = id
+	ns.Selftest(true)
+	for _, r in ipairs(AzerothCapitalDB.selftest.r) do
+		if r.n == "Mercante: cosa rivendere all'asta" then api = r end
+	end
+	check(api.ok == true, "the API back")
+	check(#(AzerothCapitalDB.errors or {}) == 0, "no error recorded: " .. joined((function() local t = {} for _, e in ipairs(AzerothCapitalDB.errors or {}) do t[#t + 1] = e.m end return t end)()))
+end
+
+io.write(string.format("resale tests: %d passed, %d failed\n", passed, failures))
+if failures > 0 then os.exit(1) end

@@ -1,11 +1,16 @@
-//! What merchants sell, as the addon saw it, and the two trades it enables:
-//! auction listings below what a vendor pays (instant, no auction cut) and
-//! the gold value of a Merchant's Favor point.
+//! What merchants sell, as the addon saw it, and the trades it enables:
+//! auction listings below what a vendor pays (instant, no auction cut),
+//! goods a merchant sells for less than they net at auction (bought from
+//! the merchant, sold at auction), and the gold value of a Merchant's
+//! Favor point.
+
+use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
 use crate::money::Copper;
 use crate::pricing::PriceBook;
+use crate::trading::{FlipParams, Reference, ReferenceKind};
 use crate::{ItemId, Timestamp};
 
 /// One line of a merchant's inventory.
@@ -69,6 +74,176 @@ pub fn vendor_flips(book: &PriceBook, vendor_sell: impl Fn(ItemId) -> Option<Cop
         out.push(VendorFlip { item_id: q.item_id, name: book.name(q.item_id), vendor_sell: vs, quantity, cost, profit, max_unit: vs - 1 });
     }
     out.sort_by_key(|f| std::cmp::Reverse(f.profit));
+    out
+}
+
+/// The bargains' price to resell an item at on this house
+/// ([`crate::trading::find_flips`]'s `sell_unit`, the price a post is
+/// listed at): 98 % of the lowest of its reference (the local history's
+/// median, else the order book's), today's market value and the value it
+/// is expected to have by the time it sells. `None` without a price.
+/// Written apart from `find_flips` (which keeps its own copy); a test
+/// checks that the two agree.
+pub fn bargain_sell_unit(book: &PriceBook, references: &HashMap<ItemId, Reference>, item: ItemId) -> Option<Copper> {
+    let q = book.quote(item)?;
+    let reference = references.get(&item).copied().unwrap_or(Reference { price: q.median, kind: ReferenceKind::SnapshotMedian });
+    if reference.price <= 0 {
+        return None;
+    }
+    let base = if q.market_value > 0 { reference.price.min(q.market_value) } else { reference.price };
+    let base = book.expected_price(item, 1.0).filter(|p| *p > 0).map_or(base, |p| base.min(p));
+    let sell = ((base as f64) * 0.98).floor() as Copper;
+    (sell > 0).then_some(sell)
+}
+
+/// The bargains' cap on the units of an item (`find_flips`' demand cap):
+/// the player's share (`max_share`) of a day's sales, at least one unit.
+/// `None` when the sales a day are unknown or none: no quantity is
+/// guessed.
+pub fn share_cap(sold_per_day: Option<f64>, max_share: f64) -> Option<u64> {
+    let sold = sold_per_day.filter(|s| s.is_finite() && *s > 0.0)?;
+    let share = if max_share.is_finite() { max_share.clamp(0.0, 1.0) } else { 0.0 };
+    Some(((sold * share).floor() as u64).max(1))
+}
+
+/// One unit bought from a merchant and sold at auction (the shared cases
+/// are `fixtures/parity.lua`'s `resale`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResaleUnit {
+    /// What a unit costs at the merchant: the purchase's price over the
+    /// units it gives, rounded up.
+    pub buy_unit: Copper,
+    /// What a unit nets at auction: the resale price less the cut (rounded
+    /// down) less the deposits expected to be lost on it.
+    pub net_unit: Copper,
+    pub profit_unit: Copper,
+}
+
+/// A purchase of `stack` units at `price` from a merchant, a unit sold at
+/// `sell_unit` with a cut of `cut_bps` and `deposit_loss` copper of
+/// deposits expected to be lost a unit.
+pub fn resale_unit(price: Copper, stack: u32, sell_unit: Copper, cut_bps: u32, deposit_loss: Copper) -> ResaleUnit {
+    let stack = Copper::from(stack.max(1));
+    let buy_unit = if price > 0 { (price + stack - 1) / stack } else { price };
+    let net_unit = crate::crafting::net_of_cut(sell_unit, cut_bps) - deposit_loss;
+    ResaleUnit { buy_unit, net_unit, profit_unit: net_unit - buy_unit }
+}
+
+/// Goods a merchant sells for less than they net at auction.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MerchantResale {
+    pub item_id: ItemId,
+    pub name: String,
+    pub npc_id: u32,
+    pub merchant: String,
+    /// The faction of the character who saw the merchant (`alliance`,
+    /// `horde`): the one that can buy from it.
+    pub faction: Option<String>,
+    /// Units a purchase gives.
+    pub stack: u32,
+    pub buy_unit: Copper,
+    /// Limited supply (purchases left when seen); `None`: unlimited.
+    pub available: Option<u32>,
+    /// The bargains' resale price at auction ([`bargain_sell_unit`]).
+    pub sell_unit: Copper,
+    pub net_unit: Copper,
+    pub profit_unit: Copper,
+    /// Units to buy: the player's share of a day's sales ([`share_cap`]),
+    /// no more than the merchant has, in whole purchases, within the
+    /// budget.
+    pub quantity: u64,
+    /// What the purchases cost at the merchant.
+    pub cost: Copper,
+    pub profit: Copper,
+    pub sold_per_day: f64,
+    /// Where the sales a day come from, in words (set by the engine).
+    #[serde(default)]
+    pub evidence: String,
+}
+
+/// What merchants sell for gold that nets more at auction, on this house
+/// (`book`): the offers seen since `seen_since` of goods that can be
+/// traded (`tradeable`), of `faction` when given (an offer whose faction
+/// is not known is kept), the cheapest merchant of each item. Each unit
+/// is sold at the bargains' price ([`bargain_sell_unit`]) after the cut
+/// and the deposits expected to be lost (`params.duration`), and earns at
+/// least the bargains' least profit (`params.min_profit_per_unit`); the
+/// units are the player's share of a day's sales as the bargains count it
+/// ([`share_cap`] at `params.max_share`), never more than the merchant's
+/// limited supply nor than the budget buys. An item whose sales a day are
+/// unknown is not listed. Best total profit first.
+pub fn merchant_resales(
+    book: &PriceBook,
+    references: &HashMap<ItemId, Reference>,
+    offers: &[MerchantOffer],
+    params: &FlipParams,
+    faction: Option<&str>,
+    tradeable: impl Fn(ItemId) -> bool,
+    seen_since: Timestamp,
+) -> Vec<MerchantResale> {
+    let unit_of = |o: &MerchantOffer| o.price.map(|p| resale_unit(p, o.stack, 0, 0, 0).buy_unit);
+    let mut cheapest: HashMap<ItemId, &MerchantOffer> = HashMap::new();
+    for o in offers {
+        if o.price.map_or(true, |p| p <= 0) || o.favor.is_some() || o.seen_at < seen_since || o.available == Some(0) || !tradeable(o.item_id) {
+            continue;
+        }
+        if let (Some(want), Some(seen)) = (faction, o.faction.as_deref()) {
+            if !seen.is_empty() && !seen.eq_ignore_ascii_case(want) {
+                continue;
+            }
+        }
+        match cheapest.get(&o.item_id) {
+            Some(b) if unit_of(b) <= unit_of(o) => {}
+            _ => {
+                cheapest.insert(o.item_id, o);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (item, o) in cheapest {
+        let Some(price) = o.price else { continue };
+        let Some(sell_unit) = bargain_sell_unit(book, references, item) else { continue };
+        let Some(sold) = book.sold_per_day(item).filter(|s| *s > 0.0) else { continue };
+        let Some(cap) = share_cap(Some(sold), params.max_share) else { continue };
+        let vendor_sell = book.item(item).and_then(|i| i.vendor_sell);
+        let deposit = book.fees.expected_deposit_loss(vendor_sell, 1, params.duration, book.sell_through(item));
+        let u = resale_unit(price, o.stack, sell_unit, book.fees.cut_bps, deposit);
+        if u.profit_unit < params.min_profit_per_unit {
+            continue;
+        }
+        // Whole purchases: as many as the share of the sales takes, the
+        // merchant has and the budget pays.
+        let stack = u64::from(o.stack.max(1));
+        let mut purchases = cap / stack;
+        if let Some(left) = o.available {
+            purchases = purchases.min(u64::from(left));
+        }
+        purchases = purchases.min((params.budget.max(0) / price) as u64);
+        let quantity = purchases * stack;
+        let profit = u.profit_unit.saturating_mul(quantity as Copper);
+        if quantity == 0 || profit <= 0 {
+            continue;
+        }
+        out.push(MerchantResale {
+            item_id: item,
+            name: book.name(item),
+            npc_id: o.npc_id,
+            merchant: o.merchant.clone(),
+            faction: o.faction.clone(),
+            stack: o.stack.max(1),
+            buy_unit: u.buy_unit,
+            available: o.available,
+            sell_unit,
+            net_unit: u.net_unit,
+            profit_unit: u.profit_unit,
+            quantity,
+            cost: price.saturating_mul(purchases as Copper),
+            profit,
+            sold_per_day: sold,
+            evidence: String::new(),
+        });
+    }
+    out.sort_by(|a, b| b.profit.cmp(&a.profit).then(a.item_id.cmp(&b.item_id)));
     out
 }
 
@@ -136,6 +311,107 @@ mod tests {
         let f = &flips[0];
         assert_eq!((f.quantity, f.cost, f.profit, f.max_unit), (8, 5 * 80 + 3 * 95, 8 * 100 - (5 * 80 + 3 * 95), 99));
         assert!(vendor_flips(&b, |_| Some(100), 1_000).is_empty(), "crumbs filtered");
+    }
+
+    fn offer(npc_id: u32, faction: Option<&str>, item_id: ItemId, price: Copper, stack: u32, available: Option<u32>, seen_at: Timestamp) -> MerchantOffer {
+        MerchantOffer { npc_id, merchant: format!("Merchant {npc_id} (demo)"), faction: faction.map(str::to_string), item_id, price: Some(price), stack, available, favor: None, seen_at }
+    }
+
+    /// A formula selling 8 a day at 1g, a reagent selling 400 a day at
+    /// 50c, an item without sales, a bound one.
+    fn resale_book() -> PriceBook {
+        use crate::crafting::fixtures::quote;
+        let quotes = vec![quote(10, 10_000, 10_000, 4, Some(8.0)), quote(20, 50, 50, 900, Some(400.0)), quote(30, 9_000, 9_000, 2, None), quote(40, 9_000, 9_000, 2, Some(10.0))];
+        let snap = MarketSnapshot { market: MarketKey::new(Region::Eu, "normal", House::Alliance), source: SourceKind::Demo, taken_at: 0, quotes };
+        let mut items: Vec<ItemInfo> = [(10, "Formula (demo)"), (20, "Reagent (demo)"), (30, "Unsold (demo)"), (40, "Bound (demo)")].into_iter().map(|(i, n)| ItemInfo::named(i, n)).collect();
+        items[0].vendor_sell = Some(250);
+        PriceBook::new(&snap, &items, FeeSchedule::FACTION)
+    }
+
+    fn params() -> FlipParams {
+        FlipParams { budget: 10_000_000, ..Default::default() }
+    }
+
+    #[test]
+    fn a_unit_from_a_merchant_rounds_up_and_nets_the_cut_and_deposits() {
+        assert_eq!(resale_unit(1_000, 3, 900, 500, 12), ResaleUnit { buy_unit: 334, net_unit: 843, profit_unit: 509 });
+        assert_eq!(resale_unit(2_000, 5, 999, 500, 0), ResaleUnit { buy_unit: 400, net_unit: 950, profit_unit: 550 }, "a cut of 49.95 is 49");
+        assert_eq!(resale_unit(500, 1, 520, 500, 10).profit_unit, -16);
+        assert_eq!(resale_unit(7, 0, 1_234, 1_500, 3).buy_unit, 7, "a stack of 0 is one unit");
+    }
+
+    #[test]
+    fn the_resale_price_is_the_bargains_one() {
+        use crate::auctions::PriceLevel;
+        use crate::crafting::fixtures::quote;
+        use crate::trading::find_flips;
+        let mut q = quote(1, 600, 1_000, 100, Some(40.0));
+        q.depth = vec![PriceLevel { price: 600, quantity: 6 }, PriceLevel { price: 1_000, quantity: 94 }];
+        let snap = MarketSnapshot { market: MarketKey::new(Region::Eu, "normal", House::Alliance), source: SourceKind::Demo, taken_at: 0, quotes: vec![q] };
+        let refs: HashMap<ItemId, Reference> = [(1, Reference { price: 1_000, kind: ReferenceKind::HistoryMedian })].into_iter().collect();
+        for usual in [None, Some(640)] {
+            let mut b = PriceBook::new(&snap, &[], FeeSchedule::FACTION);
+            if let Some(u) = usual {
+                b = b.with_usual(HashMap::from([(1, u)]));
+            }
+            let flip = &find_flips(&b, &refs, &params())[0];
+            assert_eq!(bargain_sell_unit(&b, &refs, 1), Some(flip.sell_unit), "usual {usual:?}");
+            // Without a history, the order book's median.
+            let none = HashMap::new();
+            assert_eq!(bargain_sell_unit(&b, &none, 1), find_flips(&b, &none, &FlipParams { min_discount: 0.0, ..params() }).first().map(|f| f.sell_unit));
+        }
+        assert_eq!(bargain_sell_unit(&PriceBook::new(&snap, &[], FeeSchedule::FACTION), &refs, 2), None, "no price, no resale");
+    }
+
+    #[test]
+    fn a_merchant_good_is_resold_up_to_the_share_of_the_sales() {
+        let b = resale_book();
+        let offers = [offer(7, Some("alliance"), 10, 4_000, 1, None, 100), offer(7, Some("alliance"), 20, 60, 1, None, 100)];
+        let r = merchant_resales(&b, &HashMap::new(), &offers, &params(), Some("alliance"), |_| true, 0);
+        assert_eq!(r.len(), 1, "the reagent nets less than it costs: {r:?}");
+        let f = &r[0];
+        let sell = bargain_sell_unit(&b, &HashMap::new(), 10).unwrap();
+        let deposit = b.fees.expected_deposit_loss(Some(250), 1, crate::fees::AuctionDuration::Long, b.sell_through(10));
+        assert!(deposit > 0);
+        assert_eq!((f.buy_unit, f.sell_unit, f.net_unit), (4_000, sell, b.fees.net_of_cut(sell) - deposit));
+        assert_eq!(f.profit_unit, f.net_unit - 4_000);
+        // A quarter of 8 a day: 2 units.
+        assert_eq!((f.quantity, f.cost, f.profit, f.sold_per_day), (2, 8_000, 2 * f.profit_unit, 8.0));
+        assert_eq!((f.npc_id, f.merchant.as_str(), f.faction.as_deref()), (7, "Merchant 7 (demo)", Some("alliance")));
+    }
+
+    #[test]
+    fn limited_supply_whole_purchases_and_the_budget_cap_the_units() {
+        let b = resale_book();
+        let one_left = [offer(7, None, 10, 4_000, 1, Some(1), 100)];
+        assert_eq!(merchant_resales(&b, &HashMap::new(), &one_left, &params(), None, |_| true, 0)[0].quantity, 1, "the merchant has one left");
+        // Three to a purchase, two sold a day by the player: no whole purchase.
+        let threes = [offer(7, None, 10, 12_000, 3, None, 100)];
+        assert!(merchant_resales(&b, &HashMap::new(), &threes, &params(), None, |_| true, 0).is_empty());
+        let poor = FlipParams { budget: 3_999, ..params() };
+        assert!(merchant_resales(&b, &HashMap::new(), &[offer(7, None, 10, 4_000, 1, None, 100)], &poor, None, |_| true, 0).is_empty(), "not even one within the budget");
+        // Sold out: nothing.
+        assert!(merchant_resales(&b, &HashMap::new(), &[offer(7, None, 10, 4_000, 1, Some(0), 100)], &params(), None, |_| true, 0).is_empty());
+    }
+
+    #[test]
+    fn no_sales_a_day_old_offers_bound_goods_and_the_other_faction_are_left_out() {
+        let b = resale_book();
+        let p = params();
+        let none = HashMap::new();
+        assert!(merchant_resales(&b, &none, &[offer(7, None, 30, 10, 1, None, 100)], &p, None, |_| true, 0).is_empty(), "sales a day unknown: no quantity guessed");
+        assert!(merchant_resales(&b, &none, &[offer(7, None, 40, 10, 1, None, 100)], &p, None, |id| id != 40, 0).is_empty(), "a bound good cannot be sold");
+        assert!(merchant_resales(&b, &none, &[offer(7, None, 10, 4_000, 1, None, 100)], &p, None, |_| true, 101).is_empty(), "seen too long ago");
+        let horde = [offer(8, Some("Horde"), 10, 4_000, 1, None, 100)];
+        assert!(merchant_resales(&b, &none, &horde, &p, Some("alliance"), |_| true, 0).is_empty(), "a Horde merchant for an Alliance character");
+        assert_eq!(merchant_resales(&b, &none, &horde, &p, Some("horde"), |_| true, 0).len(), 1);
+        assert_eq!(merchant_resales(&b, &none, &horde, &p, None, |_| true, 0).len(), 1, "any faction (the neutral house)");
+        let mut favor = offer(7, None, 10, 4_000, 1, None, 100);
+        favor.favor = Some(10);
+        assert!(merchant_resales(&b, &none, &[favor], &p, None, |_| true, 0).is_empty(), "a Favor reward is no gold purchase");
+        // Two merchants: the cheaper one.
+        let two = [offer(7, None, 10, 4_000, 1, None, 100), offer(9, None, 10, 3_500, 1, None, 100)];
+        assert_eq!(merchant_resales(&b, &none, &two, &p, None, |_| true, 0)[0].npc_id, 9);
     }
 
     #[test]

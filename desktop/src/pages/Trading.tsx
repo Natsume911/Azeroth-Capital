@@ -1,18 +1,20 @@
-// Bargains: auctions to resell to a vendor or at auction, and what a
-// Merchant's Favor point is worth; trades between houses have their own page
-// (Cross-market), linked from the tabs row. As the Mac app's TradingView.swift.
+// Bargains: auctions to resell to a vendor or at auction, goods a merchant
+// sells for less than they net at auction, gear to buy and disenchant, and
+// what a Merchant's Favor point is worth; trades between houses have their
+// own page (Cross-market), linked from the tabs row. As the Mac app's
+// TradingView.swift.
 
 import { useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Badge, ShoppingCart, Tag, TriangleExclamationPoint } from "lucide-preact";
+import { Badge, ShoppingCart, Sparkles, Store as StoreIcon, Tag, TriangleExclamationPoint } from "lucide-preact";
 import { L } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad } from "../store";
-import { engine, type FavorValueInfo, type Flip, type TradingView, type VendorFlipInfo } from "../generated/engine";
+import { engine, type DisenchantDealInfo, type FavorValueInfo, type Flip, type MerchantResaleInfo, type TradingView, type VendorFlipInfo } from "../generated/engine";
 import { Coins, EmptyState, Money, MoneyField, OutcomeFigure, Table, Tabs, rangeScale, type Column, type RangeScale } from "../components/ui";
 import "./Trading.css";
 
-type Tab = "vendor" | "flips" | "favor";
+type Tab = "vendor" | "flips" | "resale" | "disenchant" | "favor";
 
 /** What each tab is for, in one sentence. */
 function explain(tab: Tab): string {
@@ -26,6 +28,16 @@ function explain(tab: Tab): string {
       return L(
         "Oggetti che si vendono spesso, oggi molto sotto il loro prezzo normale: comprali e rimettili all'asta al prezzo indicato (taglio della casa d'aste e deposito già contati).",
         "Items that sell often, today well below their usual price: buy them and post them again at the price shown (cut and deposit already counted).",
+      );
+    case "resale":
+      return L(
+        "Merci che un mercante vende a meno di quanto rendono all'asta: comprale dal mercante e mettile all'asta al prezzo indicato (taglio della casa d'aste e depositi già contati).",
+        "Goods a merchant sells for less than they net at auction: buy them from the merchant and post them at the price shown (cut and deposits already counted).",
+      );
+    case "disenchant":
+      return L(
+        "Pezzi all'asta che costano meno di quanto dà disincantarli, in media: comprali entro il prezzo massimo, disincantali e vendi polveri, essenze e frammenti.",
+        "Gear on sale for less than disenchanting it gives, on average: buy it within the price ceiling, disenchant it and sell the dust, essences and shards.",
       );
     default:
       return L("Quanto oro vale un punto di Merchant's Favor per ogni ricompensa che puoi rivendere.", "How much gold a Merchant's Favor point is worth through each reward you can sell.");
@@ -53,6 +65,28 @@ function note(tab: Tab): string[] {
           "Items listed for less than a vendor pays appear here: buy them and sell them straight away, with no auction cut. Vendor prices come from the addon (items seen in your bags) and the Blizzard API.",
         ),
       ];
+    case "resale":
+      return [
+        L(
+          "Non sono nella riga «Da comprare» della casa d'aste: si comprano dal mercante, poi le metti all'asta come il resto. La quantità è la tua quota delle vendite di un giorno, mai più di quante ne aveva il mercante quando l'hai visto.",
+          "They are not in the auction house's «To buy» row: you buy them from the merchant, then post them like the rest. The quantity is your share of a day's sales, never more than the merchant had when you saw it.",
+        ),
+        L(
+          "I mercanti e i loro prezzi arrivano dall'addon: ogni mercante che apri in gioco viene letto, e si vede solo quello della tua fazione.",
+          "Merchants and their prices come from the addon: every merchant you open in game is read, and only your faction's is shown.",
+        ),
+      ];
+    case "disenchant":
+      return [
+        L(
+          "Il valore è una media: ogni disincanto dà una quantità a caso secondo le regole del gioco. Polveri, essenze e frammenti ai prezzi di oggi al netto del taglio (o a quanto li paga un mercante, se di più).",
+          "The value is an average: each disenchant gives a random amount by the game's rules. Dust, essences and shards at today's prices after the cut (or what a merchant pays for them, if more).",
+        ),
+        L(
+          "La quantità è quella che le vendite al giorno di polveri, essenze e frammenti assorbono per te. In gioco sono nella riga «Da comprare» della casa d'aste solo per un personaggio con abbastanza Incantamento.",
+          "The quantity is what the daily sales of the dust, essences and shards take from you. In game they are in the auction house's «To buy» row only for a character with enough Enchanting.",
+        ),
+      ];
     default:
       return [
         L(
@@ -72,6 +106,117 @@ const name = (text: string) => (
     {text}
   </span>
 );
+
+/** An item's name that opens its page. */
+const itemLink = (id: number, text: string) => (
+  <a class="tr-name" title={text} onClick={() => store.openItem(id, text)}>
+    {text}
+  </a>
+);
+
+/** Goods from a merchant to sell at auction. */
+function resaleColumns(): Column<MerchantResaleInfo>[] {
+  return [
+    { key: "name", title: L("Oggetto", "Item"), render: (r) => itemLink(r.item_id, r.name) },
+    { key: "merchant", title: L("Mercante", "Merchant"), render: (r) => <span class="muted tr-name">{r.merchant}</span> },
+    {
+      key: "buy",
+      title: L("Compri a (l'uno)", "Buy at (each)"),
+      num: true,
+      render: (r) => <Coins copper={r.buy_unit} />,
+      help: L("Il prezzo del mercante per un'unità (una confezione divisa per le unità che dà, arrotondato in su).", "The merchant's price for one unit (a purchase over the units it gives, rounded up)."),
+    },
+    { key: "sell", title: L("Rivendi a (l'uno)", "Resell at (each)"), num: true, render: (r) => <Coins copper={r.sell_unit} /> },
+    {
+      key: "net",
+      title: L("Netto l'uno", "Net each"),
+      num: true,
+      render: (r) => <Coins copper={r.net_unit} />,
+      help: L("Quanto ti resta all'asta per un'unità, tolti il taglio della casa d'aste e i depositi che probabilmente perderai.", "What a unit leaves you at auction after the cut and the deposits you will probably lose."),
+    },
+    {
+      key: "lim",
+      title: L("Disponibili", "In stock"),
+      num: true,
+      width: 90,
+      render: (r) =>
+        r.available === null ? (
+          <span class="muted" title={L("Il mercante non ha un limite.", "The merchant has no limit.")}>
+            —
+          </span>
+        ) : (
+          <span title={L("Quante ne aveva il mercante quando l'hai visto: ne rimette altre col tempo.", "How many the merchant had when you saw it: it restocks over time.")}>{Fmt.int(r.available)}</span>
+        ),
+    },
+    {
+      key: "qty",
+      title: L("Quantità", "Qty"),
+      num: true,
+      width: 80,
+      render: (r) => <span title={r.evidence}>{Fmt.int(r.quantity)}</span>,
+      help: L("La tua quota delle vendite di un giorno, mai più di quante ne ha il mercante.", "Your share of a day's sales, never more than the merchant has."),
+    },
+    { key: "profit", title: L("Profitto", "Profit"), num: true, render: (r) => <Money copper={r.profit} signed /> },
+  ];
+}
+
+/** "Small Glowing Shard ×3.0, Soul Dust ×7.9": what the deal's items give on average. */
+function resultsText(d: DisenchantDealInfo): string {
+  return d.results.map((r) => `${r.name} ×${Fmt.number(r.units)}`).join(", ");
+}
+
+/** Gear to buy and disenchant; `skill`: the highest Enchanting of the characters here. */
+function disenchantColumns(skill: number | null): Column<DisenchantDealInfo>[] {
+  return [
+    { key: "name", title: L("Oggetto", "Item"), render: (d) => itemLink(d.item_id, d.name) },
+    { key: "max", title: L("Prezzo massimo", "Price ceiling"), num: true, render: (d) => <Coins copper={d.max_unit} />, help: Fmt.GLOSSARY.prezzo_massimo() },
+    {
+      key: "expected",
+      title: L("Rende in media (l'uno)", "Gives on average (each)"),
+      num: true,
+      render: (d) => <Coins copper={d.expected} />,
+      help: L(
+        "Quanto dà disincantarne uno, in media, al netto del taglio: il singolo disincanto può dare di più o di meno.",
+        "What disenchanting one gives on average, after the cut: a single disenchant may give more or less.",
+      ),
+    },
+    {
+      key: "skill",
+      title: L("Incantamento", "Enchanting"),
+      num: true,
+      width: 110,
+      render: (d) =>
+        skill !== null && skill >= d.skill ? (
+          <span title={L(`Serve Incantamento ${d.skill}: un tuo personaggio ce l'ha.`, `Needs Enchanting ${d.skill}: one of your characters has it.`)}>{Fmt.int(d.skill)}</span>
+        ) : (
+          <span class="caution" title={L("Nessun tuo personaggio arriva a questo livello di Incantamento.", "None of your characters reaches this Enchanting skill.")}>
+            {L(`serve ${d.skill}`, `needs ${d.skill}`)}
+          </span>
+        ),
+    },
+    {
+      key: "results",
+      title: L("Dà in media", "Gives on average"),
+      render: (d) => (
+        <span class="muted tr-name" title={resultsText(d)}>
+          {resultsText(d)}
+        </span>
+      ),
+    },
+    {
+      key: "qty",
+      title: L("Quantità", "Qty"),
+      num: true,
+      width: 80,
+      render: (d) => <span title={d.evidence}>{Fmt.int(d.quantity)}</span>,
+      help: L(
+        "I pezzi in vendita entro il prezzo massimo, non più di quanti polveri, essenze e frammenti che danno si vendono per te in un giorno.",
+        "The pieces on sale within the price ceiling, no more than the dust, essences and shards they give sell for you in a day.",
+      ),
+    },
+    { key: "profit", title: L("Profitto in media", "Profit on average"), num: true, render: (d) => <Money copper={d.profit} signed /> },
+  ];
+}
 
 /** The bargains to resell at auction; the profit's bars share `scale`, the table's. */
 function flipColumns(scale: RangeScale | null): Column<Flip>[] {
@@ -152,6 +297,8 @@ function firstWithRows(d: TradingView | undefined): Tab {
   if (!d) return "vendor";
   if (d.vendor_flips.length > 0) return "vendor";
   if (d.flips.length > 0) return "flips";
+  if (d.merchant_resales.length > 0) return "resale";
+  if (d.disenchant_deals.length > 0) return "disenchant";
   if (d.favor_values.length > 0) return "favor";
   return "vendor";
 }
@@ -184,6 +331,48 @@ export function TradingPage() {
               message={L(
                 "Oggi nulla che si vende spesso è abbastanza sotto il suo prezzo normale. Le occasioni cambiano a ogni aggiornamento dei prezzi: riguarda più tardi.",
                 "Nothing that sells often is far enough below its usual price today. Bargains change with every price update: look again later.",
+              )}
+            />
+          )}
+        </Sheet>
+      );
+      break;
+    case "resale":
+      content = (
+        <Sheet>
+          {data && data.merchant_resales.length > 0 ? (
+            <Table rows={data.merchant_resales} columns={resaleColumns()} rowKey={(r) => data.merchant_resales.indexOf(r)} />
+          ) : data && data.merchants_seen === 0 ? (
+            <EmptyState
+              icon={StoreIcon}
+              title={L("Nessun mercante visto finora", "No merchant seen yet")}
+              message={L("Apri un mercante in gioco: l'addon ne legge la merce.", "Open a merchant in game: the addon reads what it sells.")}
+            />
+          ) : (
+            <EmptyState
+              icon={StoreIcon}
+              title={L("Niente da rivendere dai mercanti adesso", "Nothing from a merchant to resell right now")}
+              message={L(
+                "I mercanti visti non vendono nulla che all'asta renda di più, tolti taglio e depositi, tra le merci di cui si conoscono le vendite al giorno. Apri altri mercanti in gioco, o riguarda dopo il prossimo aggiornamento dei prezzi.",
+                "The merchants seen sell nothing that nets more at auction after the cut and deposits, among the goods whose daily sales are known. Open more merchants in game, or look again after the next price update.",
+              )}
+            />
+          )}
+        </Sheet>
+      );
+      break;
+    case "disenchant":
+      content = (
+        <Sheet>
+          {data && data.disenchant_deals.length > 0 ? (
+            <Table rows={data.disenchant_deals} columns={disenchantColumns(data.enchanting)} rowKey={(r) => data.disenchant_deals.indexOf(r)} />
+          ) : (
+            <EmptyState
+              icon={Sparkles}
+              title={L("Niente da disincantare adesso", "Nothing to disenchant right now")}
+              message={L(
+                "Nessun pezzo all'asta costa abbastanza meno di quanto dà disincantarlo, in media. Servono prezzi di polveri, essenze e frammenti di meno di due giorni, e le loro vendite al giorno.",
+                "No piece on sale costs far enough below what disenchanting it gives, on average. It takes prices of the dust, essences and shards under two days old, and their daily sales.",
               )}
             />
           )}
@@ -229,6 +418,8 @@ export function TradingPage() {
         tabs={[
           { value: "vendor", label: L("Al mercante", "To a vendor"), title: explain("vendor") },
           { value: "flips", label: L("All'asta", "At auction"), title: explain("flips") },
+          { value: "resale", label: L("Dal mercante all'asta", "Merchant to auction"), title: explain("resale") },
+          { value: "disenchant", label: L("Da disincantare", "To disenchant"), title: explain("disenchant") },
           { value: "favor", label: L("Favore", "Favor"), title: explain("favor") },
         ]}
         help={[explain(tab), ...note(tab)]}
@@ -247,6 +438,17 @@ export function TradingPage() {
           </>
         }
       />
+      {tab === "disenchant" && data && data.disenchant_deals.length > 0 && data.enchanting === null && (
+        <div class="row caution small tr-warning">
+          <TriangleExclamationPoint size={14} style={{ flex: "none" }} />
+          <span>
+            {L(
+              "Nessun tuo personaggio ha Incantamento: ogni riga dice il livello che serve per disincantarla.",
+              "None of your characters has Enchanting: each row says the skill it takes to disenchant it.",
+            )}
+          </span>
+        </div>
+      )}
       {data && !data.history_backed && (
         <div class="row caution small tr-warning">
           <TriangleExclamationPoint size={14} style={{ flex: "none" }} />

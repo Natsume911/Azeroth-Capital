@@ -112,6 +112,8 @@ The app opens on **Today**: what to do now to make gold, in plain words. On top,
 ### Trading
 - **Bargains** below the historical median.
 - **Vendor resale**: auctions priced below what a vendor pays.
+- **Merchant to auction**: what a merchant the addon saw sells for less than it nets at auction (after the cut and the deposits), sized on your share of a day's sales and the merchant's supply.
+- **To disenchant**: gear on sale below what disenchanting it gives on average, with the most to pay and the Enchanting it needs, sized on what the dust, essences and shards sell a day.
 - **Merchant's Favor value** for every reward.
 - **Cross-market**: the Alliance, Horde and Blackwater houses compared for your character: the best trade it can make now, with every cost, the time to sell and what the figures rest on; where to sell what you hold; one item in the three houses ([how it is worked out](docs/CROSS-MARKET.md)).
 

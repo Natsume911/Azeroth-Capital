@@ -438,7 +438,9 @@ function ns.ShowNotices(limit)
 	ns.Print(string.format(ns.T("dall'app (%d h fa):", "from the app (%d h ago):"), hours))
 	for k = 1, math.min(#list, limit or #list) do
 		-- What probably sold is good news, in green; the rest wants a look.
-		print("  " .. (list[k].kind == "sold" and "|cff66db80•|r " or "|cffff9030•|r ") .. ns.Plain(list[k].text))
+		-- Undercut but not worth chasing, in grey: its reason is in the text.
+		local dot = list[k].kind == "sold" and "|cff66db80•|r " or list[k].kind == "undercut_hold" and "|cff9d9d9d•|r " or "|cffff9030•|r "
+		print("  " .. dot .. ns.Plain(list[k].text))
 	end
 	if limit and #list > limit then
 		print("  " .. string.format(ns.T("…e altri %d (terminale, scheda Vendi).", "…and %d more (terminal, Sell tab)."), #list - limit))

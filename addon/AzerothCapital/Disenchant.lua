@@ -4,9 +4,12 @@
 -- better first (each result with its chance and value under Shift); at
 -- the auction house, whether buying a listing to disenchant it earns or
 -- loses; on an essence, whether three lesser fetch more than one greater
--- (or the reverse). The player's own disenchants are recorded on this
--- computer (AzerothCapitalDB.disenchants) and, once a band has 20 of them,
--- their average shows beside the estimate. Nothing leaves the computer.
+-- (or the reverse); for an enchanter, the gear on sale below what
+-- disenchanting it gives, among the bargains (D.Deals; what was bought for
+-- it is never offered for sale, D.Held). The player's own disenchants are
+-- recorded on this computer (AzerothCapitalDB.disenchants) and, once a
+-- band has 20 of them, their average shows beside the estimate. Nothing
+-- leaves the computer.
 --
 -- The rules are game facts used as an estimate: the classic-era game's
 -- disenchanting (WoW Forever runs classic-era content), by quality, item
@@ -21,8 +24,9 @@
 --
 -- The engine has the same rules and the same valuation (capital-core
 -- disenchant.rs); the shared cases are fixtures/parity.lua's
--- `disenchant_rules`, `disenchant` and `essence`. Disenchanting stays the
--- player's own cast: nothing here casts it.
+-- `disenchant_rules`, `disenchant`, `essence` and `de_deal`. Buying and
+-- disenchanting stay the player's own click and cast: nothing here does
+-- either.
 
 local _, ns = ...
 local D = {}
@@ -310,7 +314,7 @@ function D.Advice(itemID, link, data, state)
 	local vendor = G.VendorPrice(itemID)
 	local lost = 0
 	if ask then
-		local _, _, onSale = ns.Scan and ns.Scan.Price and ns.Scan.Price(itemID)
+		local onSale = ns.Scan and ns.Scan.Price and select(3, ns.Scan.Price(itemID))
 		lost = G.ExpectedDepositLoss(vendor, 1, G.SellThrough(sold, onSale), bps > 500)
 	end
 	local r = {}
@@ -675,6 +679,223 @@ ns.On("LOOT_OPENED", function()
 	if not (ok and read) and D.pending and D.pending.done then D.pending = nil end
 end)
 ns.On("LOOT_CLOSED", function() D.pending = nil end)
+
+-- ------------------------------------- gear to buy and disenchant
+--
+-- An enchanter can buy gear on sale below what disenchanting it gives:
+-- from the app (its `deals` marked `de`), or without it from the last full
+-- scan of this house. The rules are the engine's (disenchant.rs
+-- `deal_ceiling`, `results_cap`; fixtures/parity.lua's `de_deal`).
+
+-- Whether this character can disenchant an item (nil when the client
+-- cannot describe the item yet).
+function D.Can(itemID, link)
+	local facts = itemID and D.Facts(itemID, link)
+	if not facts then return nil end
+	local rank = D.Rank()
+	return rank ~= nil and rank >= facts.skill
+end
+
+-- The most worth paying for an item whose disenchant gives `expected`
+-- (net, on average): it keeps the bargains' least profit a unit and their
+-- discount under the value. nil under a copper or with no value.
+function D.Ceiling(expected, minProfit, discount)
+	expected = tonumber(expected)
+	if not expected then return nil end
+	local max = math.min(expected - (tonumber(minProfit) or 1), math.floor(expected * (1 - (tonumber(discount) or 0))))
+	if max < 1 then return nil end
+	return max
+end
+
+-- How many items the results' sales allow: each result ({ item, p, min,
+-- max, sold }; the same item twice adds up) comes out at Σ p × (min +
+-- max) / 2 units an item, and the player's `share` of its sales a day sells
+-- at least one unit, as a bargain's. The least over the results; nil when
+-- a result's sales a day are unknown or none.
+function D.Cap(results, share)
+	local per, sold, order = {}, {}, {}
+	for _, r in ipairs(results or {}) do
+		local id = r.item
+		if per[id] == nil then
+			order[#order + 1] = id
+			per[id] = 0
+		end
+		per[id] = per[id] + r.p * (r.min + r.max) / 2
+		if sold[id] == nil then sold[id] = tonumber(r.sold) end
+	end
+	local units
+	for _, id in ipairs(order) do
+		local s = sold[id]
+		if not s or s <= 0 then return nil end
+		if per[id] > 0 then
+			local sells = math.max(1, math.floor(s * share))
+			local n = math.floor(sells / per[id] + 1e-9)
+			if not units or n < units then units = n end
+		end
+	end
+	return units
+end
+
+local function dealRules()
+	local deal = ns.History and ns.History.DEAL or {}
+	return tonumber(deal.profit) or 1, tonumber(deal.discount) or 0.20, tonumber(deal.share) or 0.25
+end
+
+-- The client can describe the item without asking the server: a scan
+-- holds thousands of items, none of them is loaded for this.
+local function described(id)
+	local cachedByID = C_Item and C_Item.IsItemDataCachedByID
+	if type(cachedByID) == "function" then
+		local ok, yes = pcall(cachedByID, id)
+		if ok and yes == false then return false end
+	end
+	return true
+end
+
+local function dealName(id)
+	local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+	if not name and C_Item and C_Item.GetItemInfo then name = C_Item.GetItemInfo(id) end
+	return name or ("#" .. tostring(id))
+end
+
+-- The scan's gear worth disenchanting, worked out once a scan: { i, max,
+-- sell (what one gives, net, on average), cap (the items the results'
+-- sales allow), flat (the scan's cheapest levels), units, auctions, skill,
+-- observed (disenchants of its band, from 20) }.
+function D.WorkCandidates(market, scan, rank)
+	local G, H = ns.Guard, ns.History
+	if not (G and H and type(scan) == "table" and type(scan.items) == "table") then return {} end
+	local minProfit, discount, share = dealRules()
+	local bps = math.floor(H.Cut(market) * 10000 + 0.5)
+	local instant = C_Item and C_Item.GetItemInfoInstant
+	-- Each result priced once for the whole scan.
+	local units, sales, ctx = {}, {}, {}
+	local function result(id)
+		if units[id] == nil then
+			local ask = G.Ask(id, ctx)
+			units[id] = { ask = ask, vendor = G.VendorPrice(id) }
+			sales[id] = select(3, ns.GetPrice(id))
+		end
+		return units[id]
+	end
+	local out = {}
+	for id, p in pairs(scan.items) do
+		local price = type(p) == "table" and tonumber(p[1])
+		local gear = true
+		if instant then
+			local _, _, _, loc, _, class = instant(id)
+			gear = (class == 2 or class == 4) and not NOT_GEAR[loc or ""]
+		end
+		if price and price > 0 and gear and described(id) then
+			local facts = D.Facts(id)
+			if facts and facts.skill <= rank then
+				local r, yields = {}, {}
+				for k, y in ipairs(facts.yields) do
+					local u = result(y[1])
+					r[k] = { p = y[2], min = y[3], max = y[4], ask = u.ask, vendor = u.vendor }
+					yields[k] = { item = y[1], p = y[2], min = y[3], max = y[4], sold = sales[y[1]] }
+				end
+				local expected = D.Value({ cut = bps, r = r }).de
+				local observed, n = D.Observed(facts, bps)
+				if observed and n >= D.OBSERVED then expected = observed else n = nil end
+				local max = D.Ceiling(expected, minProfit, discount)
+				if max and price <= max then
+					local cap = D.Cap(yields, share)
+					if cap and cap > 0 then
+						out[#out + 1] = { i = id, max = max, sell = expected, cap = cap, flat = type(p[5]) == "table" and p[5] or {},
+							units = tonumber(p[2]) or 1, auctions = tonumber(p[3]) or 1, low = price, skill = facts.skill, observed = n }
+					end
+				end
+			end
+		end
+	end
+	return out
+end
+
+-- Gear to buy at this house and disenchant, from its last scan (an hour
+-- old at most), for a character who can: each within its ceiling, up to
+-- what the results' sales allow less what was bought since the scan,
+-- within the gold there is, the best first. The lines a bargain has
+-- ({ i, n, max, sell, p, cost, name }) and `de`, `skill`, `observed`.
+local candidates = {}
+function D.Deals(limit)
+	local rank = D.Rank()
+	local S, H = ns.Scan, ns.History
+	if not (rank and S and S.ForHouse and H) then return {} end
+	local market = S.Market()
+	local scan = S.ForHouse(market)
+	if not scan or ns.Now() - (tonumber(scan.at) or 0) > 3600 then return {} end
+	local seen = ns.db and type(ns.db.disenchants) == "table" and type(ns.db.disenchants.log) == "table" and #ns.db.disenchants.log or 0
+	local key = table.concat({ tostring(market), tostring(scan.at), tostring(rank), tostring(H.Hours(market)), tostring(seen),
+		tostring(ns.AppData() and ns.AppData().generated) }, "|")
+	if candidates.key ~= key then candidates.key, candidates.list = key, D.WorkCandidates(market, scan, rank) end
+	local budget = (GetMoney and GetMoney()) or 0
+	local bought = ns.Queue and ns.Queue.BoughtSince and ns.Queue.BoughtSince(tonumber(scan.at) or 0) or {}
+	local out = {}
+	for _, c in ipairs(candidates.list) do
+		-- What was bought since the scan were its cheapest listings.
+		local skip = bought[c.i] or 0
+		local want = c.cap - skip
+		local n, cost = 0, 0
+		local flat = c.flat
+		if #flat < 2 then flat = { c.low, math.max(1, math.floor(c.units / math.max(1, c.auctions))) } end
+		for k = 1, #flat - 1, 2 do
+			local units = flat[k + 1]
+			local gone = math.min(skip, units)
+			skip, units = skip - gone, units - gone
+			if flat[k] <= c.max and n < want and units > 0 then
+				local take = math.min(want - n, units)
+				if cost + take * flat[k] > budget then take = math.floor((budget - cost) / flat[k]) end
+				if take <= 0 then break end
+				n, cost = n + take, cost + take * flat[k]
+			end
+		end
+		local profit = c.sell * n - cost
+		if n > 0 and profit > 0 then
+			out[#out + 1] = { i = c.i, n = n, max = c.max, sell = c.sell, p = profit, cost = cost, name = dealName(c.i), de = true, skill = c.skill, observed = c.observed }
+		end
+	end
+	table.sort(out, function(a, b) if a.p ~= b.p then return a.p > b.p end return a.i < b.i end)
+	while limit and #out > limit do table.remove(out) end
+	return out
+end
+
+-- What the bags hold that was bought to disenchant (a purchase at the
+-- auction house of a line to disenchant, in the last 30 days), for a
+-- character who can: { [item] = units }. Never offered for sale.
+function D.Held()
+	local out = {}
+	local p = ns.db and ns.db.purchases
+	local log = type(p) == "table" and type(p.log) == "table" and p.log or {}
+	local guid = UnitGUID and UnitGUID("player")
+	local bought = {}
+	for _, e in ipairs(log) do
+		if type(e) == "table" and e.de and not e.v and e.i and (not e.c or not guid or e.c == guid) then
+			bought[e.i] = (bought[e.i] or 0) + (tonumber(e.n) or 0)
+		end
+	end
+	for id, n in pairs(bought) do
+		local inBags = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id, false)) or 0
+		local units = math.min(n, inBags)
+		if units > 0 and D.Can(id) ~= false then out[id] = units end
+	end
+	return out
+end
+
+-- What one gives, said as an average: «in media 94s l'uno» (and
+-- «osservato su 34» from 20 of the player's own disenchants of its band,
+-- their count the second value).
+function D.AverageText(l)
+	local text = string.format(T("in media %s l'uno", "on average %s each"), coins(tonumber(l.sell) or 0))
+	local n = tonumber(l.observed)
+	if not n then
+		local facts = l.i and D.Facts(l.i)
+		local _, seen = facts and D.Observed(facts, cutBps())
+		if seen and seen >= D.OBSERVED then n = seen end
+	end
+	if n then text = text .. string.format(T(", osservato su %d", ", observed over %d"), n) end
+	return text, n
+end
 
 -- --------------------------------------------- a listing at the house
 

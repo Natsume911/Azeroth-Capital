@@ -100,9 +100,76 @@ pub struct DealLine {
     pub sell_unit: i64,
     /// Resold to a merchant (a sure price, no cut) rather than at auction.
     pub vendor: bool,
+    /// Bought to disenchant (`de = true`): `sell_unit` is then what
+    /// disenchanting one is expected to give, on average, net of the cut.
+    pub de: bool,
     /// The number of the advice this line is (`k`): the addon writes it
     /// beside what it does from the line.
     pub advice: Option<i64>,
+}
+
+/// Goods to buy from a merchant and sell at auction (`resales`): never an
+/// auction house purchase.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResaleLine {
+    pub item_id: u32,
+    pub name: String,
+    /// Units to buy.
+    pub quantity: u64,
+    /// A unit's price at the merchant, its resale price at auction and
+    /// what it nets there after the cut and the deposits expected to be
+    /// lost.
+    pub buy_unit: i64,
+    pub sell_unit: i64,
+    pub net_unit: i64,
+    pub npc_id: u32,
+    pub merchant: String,
+    /// Limited supply when seen (`None`: unlimited).
+    pub available: Option<u32>,
+}
+
+/// Resales handed to the addon for a character at most.
+const MAX_RESALE_LINES: usize = 20;
+/// Deals to disenchant handed to the addon at most.
+const MAX_DE_DEALS: usize = 20;
+
+fn resale_lines(t: &crate::analysis::TradingView, faction: &str) -> Vec<ResaleLine> {
+    t.merchant_resales
+        .iter()
+        .filter(|r| r.faction.as_deref().map_or(true, |f| f.is_empty() || faction.is_empty() || f.eq_ignore_ascii_case(faction)))
+        .take(MAX_RESALE_LINES)
+        .map(|r| ResaleLine {
+            item_id: r.item_id,
+            name: r.name.clone(),
+            quantity: r.quantity,
+            buy_unit: r.buy_unit,
+            sell_unit: r.sell_unit,
+            net_unit: r.net_unit,
+            npc_id: r.npc_id,
+            merchant: r.merchant.clone(),
+            available: r.available,
+        })
+        .collect()
+}
+
+fn render_resales(s: &mut String, indent: &str, lines: &[ResaleLine]) {
+    let _ = writeln!(s, "{indent}resales = {{");
+    for l in lines.iter().take(MAX_RESALE_LINES) {
+        let _ = writeln!(
+            s,
+            "{indent}\t{{ i = {}, n = {}, buy = {}, sell = {}, net = {}, npc = {},{} m = {}, name = {} }},",
+            l.item_id,
+            l.quantity,
+            l.buy_unit,
+            l.sell_unit,
+            l.net_unit,
+            l.npc_id,
+            l.available.map(|a| format!(" lim = {a},")).unwrap_or_default(),
+            lua_string(&l.merchant),
+            lua_string(&l.name)
+        );
+    }
+    let _ = writeln!(s, "{indent}}},");
 }
 
 /// Goods to buy at one house and sell at another: a trade between houses
@@ -297,6 +364,8 @@ pub struct CharacterLists {
     pub leveling: Vec<crate::LevelingView>,
     /// What to buy at one house and sell at another.
     pub carry: Vec<CarryLine>,
+    /// What to buy from a merchant of its side and sell at auction.
+    pub resales: Vec<ResaleLine>,
 }
 
 /// What the in-game terminal shows beyond the lists: the market's move, its
@@ -389,6 +458,9 @@ pub struct AddonPayload {
     pub paid: Vec<(u32, i64, u64)>,
     pub shopping: Vec<ShopLine>,
     pub deals: Vec<DealLine>,
+    /// What the default character may buy from a merchant and sell at
+    /// auction (each character's own are in its lists).
+    pub resales: Vec<ResaleLine>,
     pub posts: Vec<PostLine>,
     pub crafts: Vec<CraftLine>,
     pub routes: Vec<RoutePlan>,
@@ -597,17 +669,22 @@ pub fn render(p: &AddonPayload) -> String {
     for d in &p.deals {
         let _ = writeln!(
             s,
-            "\t\t{{ i = {}, n = {}, max = {}, sell = {},{}{} name = {} }},",
+            "\t\t{{ i = {}, n = {}, max = {}, sell = {},{}{}{} name = {} }},",
             d.item_id,
             d.quantity,
             d.max_unit,
             d.sell_unit,
             if d.vendor { " vendor = true," } else { "" },
+            if d.de { " de = true," } else { "" },
             advice_field(d.advice),
             lua_string(&d.name)
         );
     }
-    s.push_str("\t},\n\tposts = {\n");
+    s.push_str("\t},\n");
+    // Goods to buy from a merchant and sell at auction: never searched at
+    // the auction house.
+    render_resales(&mut s, "\t", &p.resales);
+    s.push_str("\tposts = {\n");
     for l in &p.posts {
         let _ = writeln!(
             s,
@@ -712,6 +789,7 @@ pub fn render(p: &AddonPayload) -> String {
             );
         }
         s.push_str("\t\t\t},\n");
+        render_resales(&mut s, "\t\t\t", &c.resales);
         render_leveling(&mut s, &c.leveling);
         s.push_str("\t\t},\n");
     }
@@ -1104,6 +1182,7 @@ impl Engine {
                     max_unit: f.max_unit,
                     sell_unit: f.vendor_sell,
                     vendor: true,
+                    de: false,
                 });
                 // In game the ceiling decides on the live listings: up to
                 // what the player's share of the sales can resell.
@@ -1115,6 +1194,7 @@ impl Engine {
                     max_unit: f.max_buy,
                     sell_unit: f.sell_unit,
                     vendor: false,
+                    de: false,
                 });
                 let mut seen = std::collections::HashSet::new();
                 vendor.chain(flips).filter(|d| d.max_unit > 0 && seen.insert(d.item_id)).collect()
@@ -1125,6 +1205,28 @@ impl Engine {
         let character = match character_id {
             Some(id) => characters.iter().find(|c| c.id == id),
             None => characters.iter().find(|c| c.trades_in(market)),
+        };
+        // Gear to disenchant, when the character's Enchanting can: in the
+        // auction house's lists, its expected value (an average) as the
+        // price it is worth.
+        let mut deals = deals;
+        if let (Some(t), Some(skill)) = (trading.as_ref(), character.and_then(crate::analysis::enchanting_skill)) {
+            let mut seen: std::collections::HashSet<u32> = deals.iter().map(|d| d.item_id).collect();
+            deals.extend(t.disenchant_deals.iter().filter(|d| d.skill <= skill && d.max_unit > 0 && seen.insert(d.item_id)).take(MAX_DE_DEALS).map(|d| DealLine {
+                advice: None,
+                item_id: d.item_id,
+                name: d.name.clone(),
+                quantity: d.quantity,
+                max_unit: d.max_unit,
+                sell_unit: d.expected,
+                vendor: false,
+                de: true,
+            }));
+        }
+        let resales = match (trading.as_ref(), character) {
+            (Some(t), Some(c)) => resale_lines(t, &c.faction),
+            (Some(t), None) => resale_lines(t, ""),
+            _ => Vec::new(),
         };
         let posts = character.map(|c| post_lines(c, &book, plan.as_ref())).unwrap_or_default();
         // What each planned craft takes, for the addon's complete sets.
@@ -1149,6 +1251,7 @@ impl Engine {
                 today,
                 leveling,
                 carry,
+                resales: trading.as_ref().map(|t| resale_lines(t, &c.faction)).unwrap_or_default(),
             });
         }
 
@@ -1169,6 +1272,7 @@ impl Engine {
             paid,
             shopping,
             deals,
+            resales,
             posts,
             crafts,
             routes,
@@ -1296,7 +1400,7 @@ impl Engine {
         }
         if let Some(character) = default_character {
             for d in payload.deals.iter_mut() {
-                let a = advice(character, "flip", d.item_id, 0, d.quantity as f64, Some(d.sell_unit), Some(d.max_unit.saturating_mul(d.quantity as i64)), AdviceForecast::default(), None);
+                let a = advice(character, if d.de { "disenchant" } else { "flip" }, d.item_id, 0, d.quantity as f64, Some(d.sell_unit), Some(d.max_unit.saturating_mul(d.quantity as i64)), AdviceForecast::default(), None);
                 d.advice = Some(self.log_advice(a, None)?);
             }
         }
@@ -1587,7 +1691,11 @@ mod tests {
             usual: vec![(2447, 11)],
             paid: vec![(2447, 1_400, 60), (765, 0, 3)],
             shopping: vec![ShopLine { item_id: 3371, name: "Vial\"x".into(), quantity: 5, cost: 100, max_unit: 23, from_vendor: false, advice: Some(3), used_for: vec![] }],
-            deals: vec![DealLine { item_id: 1, name: "D".into(), quantity: 2, max_unit: 50, sell_unit: 90, vendor: true, advice: None }],
+            deals: vec![
+                DealLine { item_id: 1, name: "D".into(), quantity: 2, max_unit: 50, sell_unit: 90, vendor: true, de: false, advice: None },
+                DealLine { item_id: 4, name: "Helm \"x\"".into(), quantity: 3, max_unit: 3_040, sell_unit: 3_800, vendor: false, de: true, advice: Some(8) },
+            ],
+            resales: vec![ResaleLine { item_id: 10, name: "Formula: \"x\"".into(), quantity: 2, buy_unit: 4_000, sell_unit: 9_800, net_unit: 9_160, npc_id: 7, merchant: "Merchant \"demo\"".into(), available: Some(1) }],
             posts: vec![PostLine { item_id: 2, name: "P".into(), quantity: 3, min_unit: 10, normal_unit: 20, max_unit: 30, advice: Some(4) }],
             crafts: vec![],
             routes: vec![route],
@@ -1626,6 +1734,7 @@ mod tests {
                 today: Some((capital_core::outcome::Outcome { p10: Some(205_000), p50: Some(375_000), p90: Some(524_999), mean: 380_000, p_loss: Some(0.04), evidence: capital_core::outcome::Evidence::Market, cases: 412, own: Default::default() }, 3)),
                 leveling: Vec::new(),
                 carry: vec![CarryLine { item_id: 9, name: "Carry\"me".into(), quantity: 4, max_unit: 450, sell_unit: 900, buy: "neutral".into(), sell: "alliance".into(), profit: 1_500, days: 1.5, advice: None }],
+                resales: vec![ResaleLine { item_id: 11, name: "R".into(), quantity: 5, buy_unit: 10, sell_unit: 30, net_unit: 25, npc_id: 8, merchant: "M".into(), available: None }],
             }],
             events: vec![EventLine { at: 1_796_857_200, title: "Raids \"open\"".into(), items: vec![(13468, 1), (12360, -1)] }],
             terminal: TerminalData {
@@ -1722,6 +1831,25 @@ mod tests {
         assert_eq!((carry.get("i").unwrap().as_i64(), carry.get("n").unwrap().as_i64(), carry.get("max").unwrap().as_i64(), carry.get("sell").unwrap().as_i64()), (Some(9), Some(4), Some(450), Some(900)));
         assert_eq!((carry.get("at").unwrap().as_str(), carry.get("to").unwrap().as_str(), carry.get("name").unwrap().as_str()), (Some("neutral"), Some("alliance"), Some("Carry\"me")));
         assert_eq!((carry.get("p").unwrap().as_i64(), carry.get("d").unwrap().as_f64()), (Some(1_500), Some(1.5)));
+        // Deals: a resale to a merchant, and gear to disenchant (`de`), its
+        // expected value as the price it is worth.
+        let deals = t.get("deals").unwrap().as_table().unwrap();
+        let vendor = deals.get_index(1).unwrap().as_table().unwrap();
+        assert_eq!((vendor.get("vendor").and_then(|v| v.as_bool()), vendor.get("de")), (Some(true), None));
+        let de = deals.get_index(2).unwrap().as_table().unwrap();
+        assert_eq!((de.get("i").unwrap().as_i64(), de.get("n").unwrap().as_i64(), de.get("max").unwrap().as_i64(), de.get("sell").unwrap().as_i64()), (Some(4), Some(3), Some(3_040), Some(3_800)));
+        assert_eq!((de.get("de").and_then(|v| v.as_bool()), de.get("vendor"), de.get("k").unwrap().as_i64(), de.get("name").unwrap().as_str()), (Some(true), None, Some(8), Some("Helm \"x\"")));
+        // Goods from a merchant to sell at auction: their own list, at the
+        // top (the default character's) and by character; no `lim` when
+        // the supply is unlimited.
+        let r = t.get("resales").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
+        let ints = |t: &capital_savedvars::lua::LuaTable, keys: &[&str]| keys.iter().map(|k| t.get(k).and_then(|v| v.as_i64())).collect::<Vec<_>>();
+        assert_eq!(ints(r, &["i", "n", "buy", "sell", "net", "npc", "lim"]), vec![Some(10), Some(2), Some(4_000), Some(9_800), Some(9_160), Some(7), Some(1)]);
+        assert_eq!((r.get("m").unwrap().as_str(), r.get("name").unwrap().as_str()), (Some("Merchant \"demo\""), Some("Formula: \"x\"")));
+        let mine_r = mine.get("resales").unwrap().as_table().unwrap();
+        assert_eq!(mine_r.len(), 1);
+        let r = mine_r.get_index(1).unwrap().as_table().unwrap();
+        assert_eq!((r.get("i").unwrap().as_i64(), r.get("lim")), (Some(11), None));
         // The terminal: trend, movers, best sellers, a week of prices, stock.
         let term = t.get("terminal").unwrap().as_table().unwrap();
         let trend = term.get("trend").unwrap().as_table().unwrap();

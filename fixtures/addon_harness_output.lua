@@ -567,7 +567,7 @@ AzerothCapitalDB = {
 			[12] = "client 1.60.1 (71309), interface 16001",
 			[13] = "locale itIT",
 		},
-		["ok"] = 19,
+		["ok"] = 20,
 		["r"] = {
 			[1] = {
 				["n"] = "File dell'addon",
@@ -614,93 +614,107 @@ AzerothCapitalDB = {
 				["ok"] = true,
 			},
 			[12] = {
-				["n"] = "Oggetti",
+				["n"] = "Mercante: cosa rivendere all'asta",
 				["ok"] = true,
 			},
 			[13] = {
-				["n"] = "Equipaggiamento",
+				["n"] = "Oggetti",
 				["ok"] = true,
 			},
 			[14] = {
-				["n"] = "Statistiche",
+				["n"] = "Equipaggiamento",
 				["ok"] = true,
 			},
 			[15] = {
-				["n"] = "Calendario del gioco",
+				["n"] = "Statistiche",
 				["ok"] = true,
 			},
 			[16] = {
+				["n"] = "Calendario del gioco",
+				["ok"] = true,
+			},
+			[17] = {
 				["n"] = "Nel gioco: Tooltip: cosa fare con l'oggetto",
 				["ok"] = true,
 				["x"] = "agganciato",
 			},
-			[17] = {
+			[18] = {
 				["n"] = "Nel gioco: Asta: lista della spesa sopra la ricerca",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseFrame.SearchBar",
 			},
-			[18] = {
+			[19] = {
 				["n"] = "Nel gioco: Asta: quantità e prezzo massimo quando compri",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseFrame.CommoditiesBuyFrame",
 			},
-			[19] = {
+			[20] = {
 				["n"] = "Nel gioco: Asta: prezzo scritto quando vendi",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseFrame.CommoditiesSellFrame.PriceInput",
 			},
-			[20] = {
+			[21] = {
 				["n"] = "Nel gioco: Asta: angolo d'oro su cosa vendere",
 				["ok"] = false,
 				["x"] = "spento: manca ContainerFrameUtil_EnumerateContainerFrames",
 			},
-			[21] = {
+			[22] = {
 				["n"] = "Nel gioco: Asta: chi vende sotto di te, nella scheda Aste",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseFrame.AuctionsFrame",
 			},
-			[22] = {
+			[23] = {
 				["n"] = "Nel gioco: Professione: profitto nell'elenco delle ricette",
 				["ok"] = false,
 				["x"] = "spento: manca ProfessionsFrame.CraftingPage",
 			},
-			[23] = {
+			[24] = {
 				["n"] = "Nel gioco: Professione: quantità del piano nel riquadro",
 				["ok"] = false,
 				["x"] = "spento: manca ProfessionsFrame.CraftingPage",
 			},
-			[24] = {
+			[25] = {
 				["n"] = "Nel gioco: Professione: una riga nei dettagli",
 				["ok"] = false,
 				["x"] = "spento: manca ProfessionsFrame.CraftingPage",
 			},
-			[25] = {
+			[26] = {
 				["n"] = "Nel gioco: Istruttore: costo e profitto di ogni ricetta",
 				["ok"] = true,
 				["x"] = "in attesa: si aggancia quando apri un istruttore",
 			},
-			[26] = {
+			[27] = {
 				["n"] = "Nel gioco: Istruttore: materiali e resa nel tooltip",
 				["ok"] = false,
 				["x"] = "spento: manca GameTooltip",
 			},
-			[27] = {
+			[28] = {
 				["n"] = "Nel gioco: Disincanto: i tuoi risultati",
 				["ok"] = true,
 				["x"] = "agganciato",
 			},
-			[28] = {
+			[29] = {
 				["n"] = "Nel gioco: Asta: comprarlo per disincantare",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseUtil",
 			},
-			[29] = {
+			[30] = {
+				["n"] = "Nel gioco: Mercante: guadagno all'asta sulla merce",
+				["ok"] = false,
+				["x"] = "spento: manca MerchantFrame",
+			},
+			[31] = {
+				["n"] = "Nel gioco: Mercante: una riga nel tooltip della merce",
+				["ok"] = false,
+				["x"] = "spento: manca GameTooltip",
+			},
+			[32] = {
 				["n"] = "Talenti",
 				["ok"] = true,
 				["x"] = "classic",
 			},
 		},
-		["total"] = 29,
+		["total"] = 32,
 		["v"] = "0.7.0",
 	},
 	["settings"] = {

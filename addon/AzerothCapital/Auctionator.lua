@@ -57,8 +57,9 @@ function A.Lists(api)
 			shop[#shop + 1] = A.Term(api, e.name, tonumber(e.max), e.need)
 		end
 	end
-	-- Without the app: the bargains from the addon's own scans.
-	local list = d and d.deals or (ns.History and ns.History.Deals()) or {}
+	-- Without the app: the bargains from the addon's own scans. The gear
+	-- to disenchant among them only for a character who can.
+	local list = ns.Queue.Deals()
 	local left = sets and sets.left or 0
 	for _, l in ipairs(list) do
 		if type(l.name) == "string" and not bought[l.i] then

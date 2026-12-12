@@ -112,16 +112,28 @@ fn hours_en(h: f64) -> String {
 /// costs a deposit and a trip for a few coppers.
 const ALERT_MIN_VALUE: i64 = 2_000;
 
-/// Whether an undercut auction is worth cancelling and reposting: worth
-/// something, and the repost not below three quarters of the market value
-/// (the addon's floor).
-fn worth_reposting(a: &OwnAuctionView) -> bool {
-    if a.unit_price.saturating_mul(a.quantity as i64) < ALERT_MIN_VALUE {
-        return false;
+/// Why an undercut auction is not worth cancelling and reposting, in
+/// Italian and English: worth too little in all, or the repost would go
+/// below three quarters of the market value (the addon's floor). `None`:
+/// worth reposting.
+fn hold_reason(a: &OwnAuctionView) -> Option<(String, String)> {
+    let value = a.unit_price.saturating_mul(a.quantity as i64);
+    if value < ALERT_MIN_VALUE {
+        let v = format_money(value);
+        return Some((
+            format!("vale {v} in tutto, ripubblicarla costa più di quanto rende"),
+            format!("it is worth {v} in all, reposting costs more than it brings"),
+        ));
     }
     match (a.status.suggested_price, a.market_value) {
-        (Some(repost), Some(mv)) if mv > 0 => repost as f64 >= mv as f64 * 0.75,
-        _ => true,
+        (Some(repost), Some(mv)) if mv > 0 && (repost as f64) < mv as f64 * 0.75 => {
+            let (below, usual) = (format_money(a.status.market_min.unwrap_or(repost)), format_money(mv));
+            Some((
+                format!("chi è sotto vende a {below} contro un solito di {usual}: meglio aspettare che quei pezzi si vendano"),
+                format!("the cheaper ones ask {below} against a usual {usual}: better wait for them to sell"),
+            ))
+        }
+        _ => None,
     }
 }
 
@@ -302,8 +314,23 @@ impl Engine {
         Ok(self
             .own_auctions(now)?
             .into_iter()
-            .filter(|a| a.market == market.id() && a.status.state == QueueState::Undercut && worth_reposting(a) && a.sold_units != Some(a.quantity))
+            .filter(|a| a.market == market.id() && a.status.state == QueueState::Undercut && a.sold_units != Some(a.quantity))
             .map(|a| {
+                // Undercut, but not worth chasing: said too, with the
+                // reason, so the count matches what the auction house
+                // shows; never pushed (severity 1).
+                if let Some((why_it, why_en)) = hold_reason(&a) {
+                    let price = format_money(a.unit_price);
+                    return Alert {
+                        kind: AlertKind::Undercut,
+                        item_id: Some(a.item_id),
+                        title: tr(&settings, &format!("Sotto di te, ma lasciala: {}", a.name), &format!("Undercut, but leave it: {}", a.name)),
+                        detail: tr(&settings, &format!("{} a {price}: {why_it}.", a.character), &format!("{} at {price}: {why_en}.", a.character)),
+                        price: Some(a.unit_price),
+                        reference: a.status.market_min,
+                        severity: 1,
+                    };
+                }
                 // Only what is known: without the order book the units ahead
                 // and the chance to sell are left out, not shown as "?".
                 let mut facts_it = Vec::new();
@@ -438,7 +465,7 @@ impl Engine {
         Ok(self
             .undercut_alerts(market, now)?
             .into_iter()
-            .map(|a| Notice { kind: "undercut".into(), item_id: a.item_id, text: format!("{} — {}", a.title, a.detail) })
+            .map(|a| Notice { kind: if a.severity >= 2 { "undercut" } else { "undercut_hold" }.into(), item_id: a.item_id, text: format!("{} — {}", a.title, a.detail) })
             .collect())
     }
 }
@@ -494,6 +521,44 @@ mod tests {
         assert!(alerts.iter().any(|a| a.kind == AlertKind::Undercut && a.item_id == Some(900_004)));
         let notices = e.undercut_notices(&market, now).unwrap();
         assert!(!notices.is_empty() && notices[0].text.contains("Repost"));
+
+        // Undercut but not worth chasing: listed with the reason, never pushed.
+        let mut small = views[0].clone();
+        small.unit_price = 15;
+        small.quantity = 14;
+        let (it, en) = hold_reason(&small).expect("worth too little");
+        assert!(it.contains("vale 2s 10c in tutto") && en.contains("worth 2s 10c in all"), "{it} / {en}");
+        let mut dumped = views[0].clone();
+        dumped.status.suggested_price = Some(699);
+        dumped.status.market_min = Some(700);
+        dumped.market_value = Some(1_000);
+        let (it, _) = hold_reason(&dumped).expect("below three quarters of the usual");
+        assert!(it.contains("7s") && it.contains("10s") && it.contains("aspettare"), "{it}");
+        dumped.status.suggested_price = Some(800);
+        assert!(hold_reason(&dumped).is_none(), "worth reposting");
+        let mut c = e.characters().unwrap().remove(0);
+        c.holdings.push(Holding {
+            item_id: 900_004,
+            variant: String::new(),
+            quantity: 1,
+            location: Location::Auctions,
+            bound: false,
+            listed_unit_price: Some(1_900),
+            expires_at: Some(now + 3_600),
+            listed_house: None,
+        });
+        c.updated_at += 1;
+        e.db().upsert_character(&c).unwrap();
+        let view = e.own_auctions(now).unwrap().into_iter().find(|v| v.unit_price == 1_900).unwrap();
+        if view.status.state == QueueState::Undercut {
+            let alerts = e.undercut_alerts(&market, now).unwrap();
+            let hold = alerts.iter().find(|a| a.price == Some(1_900)).expect("listed");
+            assert_eq!(hold.severity, 1);
+            assert!(hold.title.starts_with("Undercut, but leave it") || hold.title.starts_with("Sotto di te, ma lasciala"), "{}", hold.title);
+            assert!(!crate::notify::worth_pushing(hold), "not pushed");
+            let notices = e.undercut_notices(&market, now).unwrap();
+            assert!(notices.iter().any(|n| n.kind == "undercut_hold") && notices.iter().any(|n| n.kind == "undercut"));
+        }
     }
 }
 

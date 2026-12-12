@@ -1878,6 +1878,18 @@ fn run(cli: Cli) -> Result<(), String> {
             for f in v.flips.iter().take(20) {
                 println!("  {:<34} buy {:>5} × {:>12}  ref {:>12}  profit {:>14}", f.name.chars().take(34).collect::<String>(), f.quantity, format_money(f.buy_unit), format_money(f.reference.price), format_money(f.total_profit));
             }
+            if !v.merchant_resales.is_empty() {
+                println!("Merchant to auction:");
+            }
+            for r in v.merchant_resales.iter().take(20) {
+                println!("  {:<34} buy {:>5} × {:>12} at {}  net {:>12} each  profit {:>14}", r.name.chars().take(34).collect::<String>(), r.quantity, format_money(r.buy_unit), r.merchant, format_money(r.net_unit), format_money(r.profit));
+            }
+            if !v.disenchant_deals.is_empty() {
+                println!("To disenchant (values are averages):");
+            }
+            for d in v.disenchant_deals.iter().take(20) {
+                println!("  {:<34} buy {:>5} ≤ {:>12}  on average {:>12} each  Enchanting {:>3}  profit {:>14}", d.name.chars().take(34).collect::<String>(), d.quantity, format_money(d.max_unit), format_money(d.expected), d.skill, format_money(d.profit));
+            }
             println!("Trades between the houses (Alliance, Horde, Blackwater): `capital markets`.");
         }
         Command::Portfolio => {

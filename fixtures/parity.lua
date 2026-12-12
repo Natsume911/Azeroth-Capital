@@ -221,6 +221,58 @@ Parity = {
 		{ cut = 1500, la = 1000, ga = 2800, way = "split", gain = 170 },
 		{ cut = 500, la = 10, lv = 30, ga = 80, way = "split", gain = 14 }, -- a merchant pays 30c for a lesser
 	},
+	-- Buying from a merchant to sell at auction (merchant.rs `resale_unit`,
+	-- the addon's merchant labels): a purchase of `stack` units at `price`
+	-- costs `buy_unit` = ⌈price / stack⌉ a unit; a unit sold at `sell_unit`
+	-- (the bargains' resale price) nets `net_unit` = the price less the cut
+	-- (`cut_bps`, rounded down as `net_of_cut`) less the deposits expected
+	-- to be lost on it (`deposit_loss`, a unit); `profit_unit` = net − buy.
+	resale = {
+		{ price = 1000, stack = 3, sell_unit = 900, cut_bps = 500, deposit_loss = 12, expect = { buy_unit = 334, net_unit = 843, profit_unit = 509 } }, -- 333.3 rounds up
+		{ price = 500, stack = 1, sell_unit = 520, cut_bps = 500, deposit_loss = 10, expect = { buy_unit = 500, net_unit = 484, profit_unit = -16 } }, -- a loss
+		{ price = 2000, stack = 5, sell_unit = 999, cut_bps = 500, deposit_loss = 0, expect = { buy_unit = 400, net_unit = 950, profit_unit = 550 } }, -- a cut of 49.95 is 49
+		{ price = 7, stack = 20, sell_unit = 1234, cut_bps = 1500, deposit_loss = 3, expect = { buy_unit = 1, net_unit = 1046, profit_unit = 1045 } }, -- Blackwater; 0.35 is 1
+		{ price = 1200, stack = 4, sell_unit = 330, cut_bps = 500, deposit_loss = 1, expect = { buy_unit = 300, net_unit = 313, profit_unit = 13 } },
+		{ price = 1001, stack = 20, sell_unit = 60, cut_bps = 500, deposit_loss = 0, expect = { buy_unit = 51, net_unit = 57, profit_unit = 6 } },
+		{ price = 100, stack = 1, sell_unit = 110, cut_bps = 500, deposit_loss = 20, expect = { buy_unit = 100, net_unit = 85, profit_unit = -15 } }, -- the deposits eat the margin
+	},
+	-- Buying gear at auction to disenchant it (disenchant.rs
+	-- `deal_ceiling` and `results_cap`). `ceiling`: the highest price that
+	-- still leaves the bargains' least profit a unit (`min_profit`) and
+	-- their discount (`min_discount`) below the expected value (`expected`,
+	-- net): min(expected − min_profit, ⌊expected × (1 − min_discount)⌋);
+	-- nil when that is under 1 copper or the value is unknown. `cap`: the
+	-- items whose results the player's share of their sales sells in a day,
+	-- as the bargains' units: each result (`r`, by `item`; the same item
+	-- twice adds up) comes out at Σ p × (min + max) / 2 units an item and
+	-- sells max(1, ⌊sold × share⌋) units; the items are the least over the
+	-- results of ⌊that / units an item + 1e-9⌋; nil when a result's sales
+	-- a day are unknown or none.
+	de_deal = {
+		ceiling = {
+			{ expected = 9400, min_profit = 1, min_discount = 0.2, expect = { max_unit = 7520 } },
+			{ expected = 1000, min_profit = 300, min_discount = 0.2, expect = { max_unit = 700 } }, -- the least profit binds
+			{ expected = 3, min_profit = 1, min_discount = 0.2, expect = { max_unit = 2 } },
+			{ expected = 1, min_profit = 1, min_discount = 0.2, expect = {} }, -- nothing to pay
+			{ min_profit = 1, min_discount = 0.2, expect = {} }, -- a result without a price
+			{ expected = 27923, min_profit = 1, min_discount = 0, expect = { max_unit = 27922 } },
+			{ expected = 12345, min_profit = 1, min_discount = 0.25, expect = { max_unit = 9258 } },
+			{ expected = -5, min_profit = 1, min_discount = 0.2, expect = {} },
+		},
+		cap = {
+			-- A green helm of 33: the dust binds (30 a day of 120, 2.625 an item).
+			{ share = 0.25, r = { { item = 11083, p = 0.75, min = 2, max = 5, sold = 120 }, { item = 11134, p = 0.2, min = 1, max = 2, sold = 30 }, { item = 11138, p = 0.05, min = 1, max = 1, sold = 4 } }, expect = { units = 11 } },
+			-- The same, the essence's sales unknown: not listed.
+			{ share = 0.25, r = { { item = 11083, p = 0.75, min = 2, max = 5, sold = 120 }, { item = 11134, p = 0.2, min = 1, max = 2 }, { item = 11138, p = 0.05, min = 1, max = 1, sold = 4 } }, expect = {} },
+			{ share = 0.25, r = { { item = 11138, p = 1, min = 1, max = 1, sold = 10 } }, expect = { units = 2 } },
+			-- An epic weapon of 78: 1.67 crystals an item, one sold a day: none.
+			{ share = 0.25, r = { { item = 20725, p = 0.33, min = 1, max = 1, sold = 6 }, { item = 20725, p = 0.67, min = 2, max = 2, sold = 6 } }, expect = { units = 0 } },
+			{ share = 0.25, r = { { item = 11138, p = 1, min = 1, max = 1, sold = 0 } }, expect = {} }, -- known not to sell
+			{ share = 0.25, r = { { item = 11138, p = 1, min = 1, max = 1, sold = 2 } }, expect = { units = 1 } }, -- at least one, as a bargain
+			-- A green weapon of 20: the essence binds; a shard sold once a day allows 20.
+			{ share = 0.25, r = { { item = 10940, p = 0.2, min = 2, max = 3, sold = 200 }, { item = 10939, p = 0.75, min = 1, max = 2, sold = 40 }, { item = 10978, p = 0.05, min = 1, max = 1, sold = 1 } }, expect = { units = 8 } },
+		},
+	},
 	duration = {
 		{ margin = 1000, vendor = 100, neutral = false, qty = 40, ahead = 0, sold = 400, sessions = 1, hour = 21, correction = 1, curve = "class", best = 24, reason = "best", p = { 0.172913386, 0.638673538, 0.780000000 }, net = { 423.828255, 942.045231, 972.609120 } },
 		{ margin = 1000, vendor = 2000, neutral = false, qty = 25, ahead = 0, sold = 400, sessions = 3, hour = 13, correction = 1, curve = "class", best = 8, reason = "best", p = { 0.331170047, 0.705678697, 0.830000000 }, net = { 593.577377, 809.657705, 750.511400 } },

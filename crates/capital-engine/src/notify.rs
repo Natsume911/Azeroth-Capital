@@ -30,8 +30,9 @@ pub struct PushReport {
     pub errors: Vec<String>,
 }
 
-fn worth_pushing(a: &Alert) -> bool {
-    matches!(a.kind, AlertKind::Undercut | AlertKind::Sold | AlertKind::CooldownReady | AlertKind::BelowTarget | AlertKind::AboveTarget | AlertKind::Bargain | AlertKind::PriceSpike | AlertKind::SupplyDrop)
+pub(crate) fn worth_pushing(a: &Alert) -> bool {
+    // An undercut not worth chasing (severity 1) is listed, not pushed.
+    (a.kind != AlertKind::Undercut || a.severity >= 2) && matches!(a.kind, AlertKind::Undercut | AlertKind::Sold | AlertKind::CooldownReady | AlertKind::BelowTarget | AlertKind::AboveTarget | AlertKind::Bargain | AlertKind::PriceSpike | AlertKind::SupplyDrop)
 }
 
 fn key(a: &Alert) -> String {

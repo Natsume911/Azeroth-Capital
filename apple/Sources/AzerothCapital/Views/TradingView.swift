@@ -16,6 +16,8 @@ struct TradingView: View {
         guard let d = data else { return "vendor" }
         if !d.vendorFlips.isEmpty { return "vendor" }
         if !d.flips.isEmpty { return "flips" }
+        if !d.merchantResales.isEmpty { return "resale" }
+        if !d.disenchantDeals.isEmpty { return "disenchant" }
         if !d.favorValues.isEmpty { return "favor" }
         return "vendor"
     }
@@ -47,8 +49,17 @@ struct TradingView: View {
                             "Little local history yet: the reference is the current median, less reliable. Let the app refresh for a few days."))
                     .padding(.horizontal, 12).padding(.vertical, 6)
             }
+            if tab == "disenchant", let d = data, !d.disenchantDeals.isEmpty, d.enchanting == nil {
+                Label(L("Nessun tuo personaggio ha Incantamento: ogni riga dice il livello che serve per disincantarla.",
+                        "None of your characters has Enchanting: each row says the skill it takes to disenchant it."),
+                      systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(Color.caution).lineLimit(1)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+            }
             switch tab {
             case "flips": flips
+            case "resale": resale
+            case "disenchant": disenchant
             case "favor": favor
             default: vendor
             }
@@ -60,6 +71,8 @@ struct TradingView: View {
         [
             PageTab(id: "vendor", title: L("Al mercante", "To a vendor"), help: explain("vendor")),
             PageTab(id: "flips", title: L("All'asta", "At auction"), help: explain("flips")),
+            PageTab(id: "resale", title: L("Dal mercante all'asta", "Merchant to auction"), help: explain("resale")),
+            PageTab(id: "disenchant", title: L("Da disincantare", "To disenchant"), help: explain("disenchant")),
             PageTab(id: "favor", title: L("Favore", "Favor"), help: explain("favor")),
         ]
     }
@@ -70,6 +83,12 @@ struct TradingView: View {
         case "flips":
             return L("In gioco ogni acquisto è un tuo clic, entro il prezzo massimo: alla casa d'aste le occasioni sono nella riga «Da comprare» sopra la ricerca del gioco; un clic le cerca e la quantità è già scritta. Con Auctionator sono anche nella lista Azeroth Capital · Occasioni.",
                      "In game every purchase is your click, within the price ceiling: at the auction house bargains are in the «To buy» row over the game's search; a click searches one and the quantity is already written. With Auctionator they are also in the Azeroth Capital · Bargains list.")
+        case "resale":
+            return L("Non sono nella riga «Da comprare» della casa d'aste: si comprano dal mercante, poi le metti all'asta come il resto. La quantità è la tua quota delle vendite di un giorno, mai più di quante ne aveva il mercante quando l'hai visto. I mercanti e i loro prezzi arrivano dall'addon: ogni mercante che apri in gioco viene letto, e si vede solo quello della tua fazione.",
+                     "They are not in the auction house's «To buy» row: you buy them from the merchant, then post them like the rest. The quantity is your share of a day's sales, never more than the merchant had when you saw it. Merchants and their prices come from the addon: every merchant you open in game is read, and only your faction's is shown.")
+        case "disenchant":
+            return L("Il valore è una media: ogni disincanto dà una quantità a caso secondo le regole del gioco. Polveri, essenze e frammenti ai prezzi di oggi al netto del taglio (o a quanto li paga un mercante, se di più). La quantità è quella che le loro vendite al giorno assorbono per te. In gioco sono nella riga «Da comprare» della casa d'aste solo per un personaggio con abbastanza Incantamento.",
+                     "The value is an average: each disenchant gives a random amount by the game's rules. Dust, essences and shards at today's prices after the cut (or what a merchant pays for them, if more). The quantity is what their daily sales take from you. In game they are in the auction house's «To buy» row only for a character with enough Enchanting.")
         case "favor":
             return L("Solo ricompense vendibili all'asta; il valore è al netto del taglio. Le ricompense vincolate (ricette, certificazioni) valgono per il loro uso, non in oro.",
                      "Only rewards that can be sold at auction; values are net of the cut. Bound rewards (recipes, certifications) are worth their use, not gold.")
@@ -88,6 +107,12 @@ struct TradingView: View {
         case "flips":
             return L("Oggetti che si vendono spesso, oggi molto sotto il loro prezzo normale: comprali e rimettili all'asta al prezzo indicato (taglio della casa d'aste e deposito già contati).",
                      "Items that sell often, today well below their usual price: buy them and post them again at the price shown (cut and deposit already counted).")
+        case "resale":
+            return L("Merci che un mercante vende a meno di quanto rendono all'asta: comprale dal mercante e mettile all'asta al prezzo indicato (taglio della casa d'aste e depositi già contati).",
+                     "Goods a merchant sells for less than they net at auction: buy them from the merchant and post them at the price shown (cut and deposits already counted).")
+        case "disenchant":
+            return L("Pezzi all'asta che costano meno di quanto dà disincantarli, in media: comprali entro il prezzo massimo, disincantali e vendi polveri, essenze e frammenti.",
+                     "Gear on sale for less than disenchanting it gives, on average: buy it within the price ceiling, disenchant it and sell the dust, essences and shards.")
         case "favor":
             return L("Quanto oro vale un punto di Merchant's Favor per ogni ricompensa che puoi rivendere.",
                      "How much gold a Merchant's Favor point is worth through each reward you can sell.")
@@ -129,6 +154,92 @@ struct TradingView: View {
                 EmptyState(icon: "tag", title: L("Nessuna occasione all'asta adesso", "No bargain at auction right now"),
                            message: L("Oggi nulla che si vende spesso è abbastanza sotto il suo prezzo normale. Le occasioni cambiano a ogni aggiornamento dei prezzi: riguarda più tardi.",
                                       "Nothing that sells often is far enough below its usual price today. Bargains change with every price update: look again later."))
+            }
+        }
+    }
+
+    /// An item's name that opens its page.
+    private func itemLink(_ id: UInt32, _ name: String) -> some View {
+        Button { model.openItem(id, name: name) } label: {
+            Text(name).lineLimit(1).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(name + " — " + L("clic per il dettaglio di mercato", "click for the market detail"))
+    }
+
+    private var resale: some View {
+        Group {
+            if let rows = data?.merchantResales, !rows.isEmpty {
+                Table(rows) {
+                    TableColumn(L("Oggetto", "Item")) { r in itemLink(r.itemId, r.name) }.width(min: 150, ideal: 210)
+                    TableColumn(L("Mercante", "Merchant")) { r in Text(r.merchant).foregroundStyle(.secondary).lineLimit(1) }.width(min: 100, ideal: 150)
+                    TableColumn(L("Compri a (l'uno)", "Buy at (each)")) { r in
+                        Text(coins: r.buyUnit).numeric()
+                            .help(L("Il prezzo del mercante per un'unità (una confezione divisa per le unità che dà, arrotondato in su).", "The merchant's price for one unit (a purchase over the units it gives, rounded up)."))
+                    }
+                    TableColumn(L("Rivendi a (l'uno)", "Resell at (each)")) { r in Text(coins: r.sellUnit).numeric() }
+                    TableColumn(L("Netto l'uno", "Net each")) { r in
+                        Text(coins: r.netUnit).numeric()
+                            .help(L("Quanto ti resta all'asta per un'unità, tolti il taglio della casa d'aste e i depositi che probabilmente perderai.", "What a unit leaves you at auction after the cut and the deposits you will probably lose."))
+                    }
+                    TableColumn(L("Disponibili", "In stock")) { r in
+                        if let left = r.available {
+                            Text(Fmt.int(left)).numeric()
+                                .help(L("Quante ne aveva il mercante quando l'hai visto: ne rimette altre col tempo.", "How many the merchant had when you saw it: it restocks over time."))
+                        } else {
+                            Text("—").foregroundStyle(.secondary).help(L("Il mercante non ha un limite.", "The merchant has no limit."))
+                        }
+                    }.width(80)
+                    TableColumn(L("Quantità", "Qty")) { r in Text(Fmt.int(r.quantity)).numeric().help(r.evidence) }.width(60)
+                    TableColumn(L("Profitto", "Profit")) { r in MoneyText(copper: r.profit, signed: true) }
+                }
+            } else if (data?.merchantsSeen ?? 0) == 0 {
+                EmptyState(icon: "storefront", title: L("Nessun mercante visto finora", "No merchant seen yet"),
+                           message: L("Apri un mercante in gioco: l'addon ne legge la merce.", "Open a merchant in game: the addon reads what it sells."))
+            } else {
+                EmptyState(icon: "storefront", title: L("Niente da rivendere dai mercanti adesso", "Nothing from a merchant to resell right now"),
+                           message: L("I mercanti visti non vendono nulla che all'asta renda di più, tolti taglio e depositi, tra le merci di cui si conoscono le vendite al giorno. Apri altri mercanti in gioco, o riguarda dopo il prossimo aggiornamento dei prezzi.",
+                                      "The merchants seen sell nothing that nets more at auction after the cut and deposits, among the goods whose daily sales are known. Open more merchants in game, or look again after the next price update."))
+            }
+        }
+    }
+
+    /// "Small Glowing Shard ×3.0, Soul Dust ×7.9": what the deal's items give on average.
+    private static func resultsText(_ d: DisenchantDealInfo) -> String {
+        d.results.map { "\($0.name) ×\(Fmt.number($0.units))" }.joined(separator: ", ")
+    }
+
+    private var disenchant: some View {
+        Group {
+            if let rows = data?.disenchantDeals, !rows.isEmpty {
+                let skill = data?.enchanting
+                Table(rows) {
+                    TableColumn(L("Oggetto", "Item")) { d in itemLink(d.itemId, d.name) }.width(min: 150, ideal: 210)
+                    TableColumn(L("Prezzo massimo", "Price ceiling")) { d in Text(coins: d.maxUnit).numeric().help(Fmt.glossary("prezzo_massimo")) }
+                    TableColumn(L("Rende in media (l'uno)", "Gives on average (each)")) { d in
+                        Text(coins: d.expected).numeric()
+                            .help(L("Quanto dà disincantarne uno, in media, al netto del taglio: il singolo disincanto può dare di più o di meno.",
+                                    "What disenchanting one gives on average, after the cut: a single disenchant may give more or less."))
+                    }
+                    TableColumn(L("Incantamento", "Enchanting")) { d in
+                        if let s = skill, s >= d.skill {
+                            Text(Fmt.int(d.skill)).numeric()
+                                .help(L("Serve Incantamento \(d.skill): un tuo personaggio ce l'ha.", "Needs Enchanting \(d.skill): one of your characters has it."))
+                        } else {
+                            Text(L("serve \(d.skill)", "needs \(d.skill)")).foregroundStyle(Color.caution)
+                                .help(L("Nessun tuo personaggio arriva a questo livello di Incantamento.", "None of your characters reaches this Enchanting skill."))
+                        }
+                    }.width(90)
+                    TableColumn(L("Dà in media", "Gives on average")) { d in
+                        Text(Self.resultsText(d)).foregroundStyle(.secondary).lineLimit(1).help(Self.resultsText(d))
+                    }.width(min: 120, ideal: 200)
+                    TableColumn(L("Quantità", "Qty")) { d in Text(Fmt.int(d.quantity)).numeric().help(d.evidence) }.width(60)
+                    TableColumn(L("Profitto in media", "Profit on average")) { d in MoneyText(copper: d.profit, signed: true) }
+                }
+            } else {
+                EmptyState(icon: "sparkles", title: L("Niente da disincantare adesso", "Nothing to disenchant right now"),
+                           message: L("Nessun pezzo all'asta costa abbastanza meno di quanto dà disincantarlo, in media. Servono prezzi di polveri, essenze e frammenti di meno di due giorni, e le loro vendite al giorno.",
+                                      "No piece on sale costs far enough below what disenchanting it gives, on average. It takes prices of the dust, essences and shards under two days old, and their daily sales."))
             }
         }
     }
@@ -180,3 +291,6 @@ struct TradingView: View {
         data = await model.call { try $0.trading(market: market, budget: budget) }
     }
 }
+
+extension MerchantResaleInfo: Identifiable { public var id: String { "\(itemId):\(npcId)" } }
+extension DisenchantDealInfo: Identifiable { public var id: UInt32 { itemId } }

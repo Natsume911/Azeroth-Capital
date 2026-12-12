@@ -34,7 +34,13 @@ house and bags.
   game's own search and writes the quantity. It never offers half a recipe: the reagents of a craft are
   offered only together, only when the gold you have now pays for all of them and all are on sale within
   their most to pay; otherwise it says why. Each line says what it is for: *to earn*, *to level*, *bargain*,
-  *between houses*, *for the reset*.
+  *disenchant*, *between houses*, *for the reset*.
+- **At a merchant**, the goods that sell at the auction house for more than they cost get a label on
+  their button (*+42s at auction*) and one line in their tooltip (*Resell it at auction: +42s net each,
+  about 8 sell a day, 3 left*), after the house's cut and the deposits. You buy them with your own click.
+- **For an enchanter**, gear on sale below what disenchanting it gives on average joins the bargains:
+  *Buy 3 items to disenchant at the auction house*, then *Disenchant 3 items*. What you bought for that
+  is never offered for sale.
 - **Selling: the right price is already written** in the game's sell window, with the advised length and
   one line on why (*fair price, nets 3g 20s*; *careful: under your cost*; a warning when the lowest
   listing is a bait).
@@ -71,7 +77,9 @@ Azeroth Capital ti aiuta a fare oro dentro le finestre del gioco: nel tooltip co
 nella finestra della professione il profitto di ogni ricetta e la quantità del piano, alla casa d'aste la
 lista della spesa (sempre ricette complete, nei limiti dell'oro che hai) e il prezzo giusto già scritto
 quando vendi. La prima volta apri la casa d'aste: legge tutti i prezzi in pochi secondi; poi il tooltip di
-ogni oggetto ti dice cosa farne. Quello che serve per salire di professione non te lo fa vendere. Ogni
+ogni oggetto ti dice cosa farne. Quello che serve per salire di professione non te lo fa vendere. Dal
+mercante, la merce che all'asta rende di più ha un'etichetta (*+42s all'asta*); per chi ha Incantamento,
+l'equipaggiamento in vendita sotto quanto rende disincantato entra tra le occasioni. Ogni
 acquisto, vendita e creazione è un tuo clic. Gratuito, senza account; l'app desktop gratuita (facoltativa)
 per Mac e Windows prepara il piano del giorno: github.com/Natsume911/Azeroth-Capital.
 
