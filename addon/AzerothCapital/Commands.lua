@@ -91,19 +91,20 @@ local function shop()
 		ns.Print(ns.T("Lista vuota: crea un piano di produzione nell'app ed esportalo.", "Empty list: create a production plan in the app and export it."))
 		return
 	end
+	-- What to buy now: complete sets only, a craft's reagents together,
+	-- within the gold less the plan's reserve (Sets.lua).
+	local sets = ns.Sets.Compute()
 	ns.Print(ns.T("Lista della spesa:", "Shopping list:"))
-	-- The app's quantities already count bags, bank and mail; what was
-	-- bought since comes from the purchase log.
-	local bought = ns.Queue and ns.Queue.Ledger and ns.Queue.Ledger().bought or {}
 	local total = 0
-	for _, line in ipairs(shopping) do
-		local got = bought[line.i] or 0
-		local missing = math.max(0, (line.n or 0) - got)
-		total = total + (line.cost or 0)
-		print(string.format("  %s × %d%s  ≈ %s%s", ns.Plain(line.name), line.n or 0, got > 0 and string.format(" (%s %d)", ns.T("comprati", "bought"), got) or "", ns.Money(line.cost or 0), line.vendor and ns.T("  [mercante]", "  [vendor]") or ""))
-		if missing == 0 then print("    |cff55ff55✓|r") end
+	for _, e in ipairs(ns.Sets.All(sets)) do
+		total = total + (e.cost or 0)
+		print(string.format("  %s × %d  ≈ %s%s", e.name, e.need, ns.Money(e.cost or 0), e.vendor and ns.T("  [mercante]", "  [vendor]") or ""))
+		if e.set then print("    |cff888888" .. ns.Sets.BuyText(e, true) .. "|r") end
 	end
+	for _, why in ipairs(sets.why) do print("  |cffff9040" .. why .. "|r") end
+	if #ns.Sets.All(sets) == 0 and #sets.why == 0 then print("    |cff55ff55✓|r " .. ns.T("niente da comprare", "nothing to buy")) end
 	print(string.format("  %s %s", ns.T("Totale stimato:", "Estimated total:"), ns.Money(total)))
+	print("  |cff888888" .. ns.Sets.GoldText(sets) .. "|r")
 end
 
 local function handler(msg)

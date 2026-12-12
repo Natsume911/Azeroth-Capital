@@ -2703,7 +2703,9 @@ fn the_stock_for_the_reset_has_no_range_without_a_weeks_band_that_passed() {
 /// A house whose 100 busiest items climb day after day while the others'
 /// prices spike and come back: the daily check of the 7-day forecast's pull
 /// keeps the price as it is for the busiest ones only, the item page shows
-/// it, and Settings › Data says so.
+/// it, and Settings › Data says so with the intervals. A group with too few
+/// items keeps the last check's choice, read back from the store (not one
+/// older than the check's window).
 #[test]
 fn the_busiest_items_keep_their_price_where_the_pull_lost_on_the_last_days() {
     use capital_core::auctions::{MarketSnapshot, PriceQuote};
@@ -2719,8 +2721,10 @@ fn the_busiest_items_keep_their_price_where_the_pull_lost_on_the_last_days() {
         ((seed >> 11) as f64) / ((1u64 << 53) as f64)
     };
     let mut normal = move || (-2.0 * unit().max(1e-12).ln()).sqrt() * (2.0 * std::f64::consts::PI * unit()).cos();
-    let (mut history, mut quotes) = (Vec::new(), Vec::new());
-    for item in 1..=330u32 {
+    // 320 items: the 100 busiest, the next 200, and 20 in the rest (fewer
+    // than the check needs for an interval).
+    let (mut history, mut quotes, mut turnover) = (Vec::new(), Vec::new(), Vec::new());
+    for item in 1..=320u32 {
         let busy = item <= 100;
         let mut v = 50_000.0f64;
         let mut price = 0i64;
@@ -2734,6 +2738,8 @@ fn the_busiest_items_keep_their_price_where_the_pull_lost_on_the_last_days() {
             };
             history.push((item, HistoryRow { at: (first + d) * capital_core::DAY, min_buyout: price, market_value: price, quantity: 100 }));
         }
+        let sold = if busy { 400.0 } else { 3.0 };
+        turnover.push((item, sold * price as f64));
         quotes.push(PriceQuote {
             item_id: item,
             variant: String::new(),
@@ -2742,13 +2748,15 @@ fn the_busiest_items_keep_their_price_where_the_pull_lost_on_the_last_days() {
             median: price,
             quantity: 100,
             auctions: 10,
-            sold_per_day: Some(if busy { 400.0 } else { 3.0 }),
+            sold_per_day: Some(sold),
             change_24h: None,
             sale_rate: None,
             avg_sale: None,
             depth: Vec::new(),
         });
     }
+    let groups = capital_core::backtest::busy_groups(turnover);
+    let in_rest = *groups.iter().find(|(_, g)| **g == "rest").unwrap().0;
     {
         let mut db = e.db();
         db.import_history(&m, SourceKind::Umbral, &history).unwrap();
@@ -2760,9 +2768,20 @@ fn the_busiest_items_keep_their_price_where_the_pull_lost_on_the_last_days() {
     assert_eq!(e.item_detail(&m, 1, now).unwrap().forecast_7d.unwrap().model, ModelKind::Reverting);
     let said = e.lives_state(&m, now).unwrap().sentences.last().unwrap().clone();
     assert!(said.starts_with("Forecasts a week ahead: each price is drawn back toward its week's median. Once there are two weeks"), "{said}");
+    // A choice kept by a check older than the window is not carried over.
+    let key = format!("band:{}:pull:", m.id());
+    let rest_stays = |at: i64| {
+        let rows: Vec<(String, f64, i64)> = [("pull", 1.0), ("stay", 1.0), ("stays", 1.0), ("kept", 1.0)].iter().map(|(k, v)| (format!("{key}2:{k}"), *v, 0)).collect();
+        e.db().put_calibrations(&rows, at, None).unwrap();
+    };
+    rest_stays(now - 8 * capital_core::DAY);
     // Checked with the other tables of the day, and kept.
     let r = e.calibrate(&m, now).unwrap();
     assert!(r.pull.stays("top 100") && !r.pull.stays("101-300") && !r.pull.stays("rest"), "{:?}", r.pull);
+    let [top, next, rest] = [&r.pull.groups[0], &r.pull.groups[1], &r.pull.groups[2]];
+    assert!(top.ci.unwrap().0 > 1.0 && !top.kept && (top.items, top.days) == (100, 7), "{top:?}");
+    assert!(next.ci.unwrap().1 < 1.0 && !next.kept, "{next:?}");
+    assert!(rest.ci.is_none() && rest.kept && (rest.items, rest.days) == (20, 7), "{rest:?}");
     assert_eq!(e.bands(&m).unwrap().pull.as_ref(), Some(&r.pull));
     // The item page: the busiest item's price stays, in bands as wide; the
     // others are still drawn back.
@@ -2770,15 +2789,30 @@ fn the_busiest_items_keep_their_price_where_the_pull_lost_on_the_last_days() {
     assert_eq!(busy.model, ModelKind::Naive);
     assert!(busy.points.iter().all(|p| p.mean == busy.last_price && p.lo80 < p.mean && p.mean < p.hi80), "{busy:?}");
     assert_eq!(e.item_detail(&m, 200, now).unwrap().forecast_7d.unwrap().model, ModelKind::Reverting);
-    // Settings › Data says which and why, in both languages.
+    assert_eq!(e.item_detail(&m, in_rest, now).unwrap().forecast_7d.unwrap().model, ModelKind::Reverting);
+    // Settings › Data says which and why, with the intervals, in both
+    // languages.
     let said = e.lives_state(&m, now).unwrap().sentences.last().unwrap().clone();
-    assert!(said.starts_with("Forecasts a week ahead, checked on the last 7 days against “the price stays”: the 100 busiest items (gold traded a day): the price stays as it is (drawn back toward the median it was "), "{said}");
-    assert!(said.contains("; the next 200: drawn back toward the median (") && said.contains("; the rest: drawn back toward the median (") && said.ends_with("more accurate)."), "{said}");
+    assert!(said.starts_with("Forecasts a week ahead, checked every day on the last 7 days against “the price stays” (error of the pull toward the median over that of the price staying, with its 95 % interval resampling items and days; the choice changes only when the whole interval is above 1 or below 1): the 100 busiest items (gold traded a day): the price stays as it is, 1."), "{said}");
+    assert!(said.contains("; the next 200: drawn back toward the median, 0.") && said.contains("; the rest: drawn back toward the median, 0."), "{said}");
+    assert!(said.ends_with(", kept for lack of evidence (20 items over 7 days; the check needs 30 over 5)."), "{said}");
+    let (lo, hi) = top.ci.unwrap();
+    assert!(said.contains(&format!("{:.3} ({lo:.3}–{hi:.3}); the next 200", top.ratio().unwrap())), "{said}");
+    // The next check keeps the last one's choice where its interval does
+    // not settle it: the rest's, here set to the price staying.
+    rest_stays(now + 60);
+    let r = e.calibrate(&m, now + 120).unwrap();
+    assert!(r.pull.stays("top 100") && !r.pull.stays("101-300") && r.pull.stays("rest") && r.pull.groups[2].kept, "{:?}", r.pull);
+    assert_eq!(e.item_detail(&m, in_rest, now + 120).unwrap().forecast_7d.unwrap().model, ModelKind::Naive);
+    let said = e.lives_state(&m, now + 120).unwrap().sentences.last().unwrap().clone();
+    assert!(said.contains("; the rest: the price stays as it is, 0.") && said.ends_with(", kept for lack of evidence (20 items over 7 days; the check needs 30 over 5)."), "{said}");
     let mut it = e.settings().unwrap();
     it.language = "it".into();
     e.save_settings(&it).unwrap();
-    let said = e.lives_state(&m, now).unwrap().sentences.last().unwrap().clone();
-    assert!(said.starts_with("Previsioni a una settimana, verificate sugli ultimi 7 giorni contro “il prezzo resta com'è”: i 100 oggetti più scambiati (oro al giorno): il prezzo resta com'è"), "{said}");
+    let said = e.lives_state(&m, now + 120).unwrap().sentences.last().unwrap().clone();
+    assert!(said.starts_with("Previsioni a una settimana, verificate ogni giorno sugli ultimi 7 giorni contro “il prezzo resta com'è”"), "{said}");
+    assert!(said.contains(": i 100 oggetti più scambiati (oro al giorno): il prezzo resta com'è, 1,") && said.contains("; gli altri: il prezzo resta com'è, 0,"), "{said}");
+    assert!(said.ends_with(", scelta tenuta per mancanza di prove (20 oggetti su 7 giorni; la verifica ne vuole 30 su 5)."), "{said}");
 }
 
 /// A house whose sales are measured hour by hour and come in bursts: the

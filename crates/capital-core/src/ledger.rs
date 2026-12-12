@@ -246,16 +246,65 @@ pub struct PnlReport {
     pub batches: Vec<BatchPnl>,
 }
 
+/// The lots each item still has open, oldest first, by `#id` (or the name
+/// in lower case): (units, unit cost, the craft batch they come from; none
+/// for a purchase).
+type Lots = HashMap<String, VecDeque<(u64, f64, Option<usize>)>>;
+
 /// Profit and loss between `from` and `to` (inclusive). FIFO lots are built
 /// from *all* purchases up to `to`, so sales in the period consume older
 /// purchases correctly.
 pub fn pnl(entries: &[LedgerEntry], from: Timestamp, to: Timestamp) -> PnlReport {
+    fifo(entries, from, to).0
+}
+
+/// What the units still held of an item were bought for.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HeldCost {
+    /// The units held that a purchase accounts for.
+    pub units: u64,
+    /// Their average price, and all of it.
+    pub unit_cost: Copper,
+    pub total: Copper,
+}
+
+/// What the units still held of each item were bought for, with `pnl`'s
+/// FIFO: sales and crafts take the oldest lots first, so the units still
+/// held are the newest of the lots left open; of `held` units (all the
+/// characters', wherever they are), those a purchase accounts for and what
+/// they cost. Units made by a craft, or that no purchase accounts for
+/// (gathered, looted), have no price paid. Items with none are left out.
+pub fn held_cost(entries: &[LedgerEntry], held: &BTreeMap<ItemId, u64>) -> BTreeMap<ItemId, HeldCost> {
+    let (_, lots) = fifo(entries, Timestamp::MIN, Timestamp::MAX);
+    let mut out = BTreeMap::new();
+    for (&item, &n) in held {
+        let Some(queue) = lots.get(&format!("#{item}")) else { continue };
+        let (mut left, mut units, mut cost) = (n, 0u64, 0.0f64);
+        for (lot, unit, origin) in queue.iter().rev() {
+            if left == 0 {
+                break;
+            }
+            let take = left.min(*lot);
+            left -= take;
+            if origin.is_none() {
+                units += take;
+                cost += take as f64 * unit;
+            }
+        }
+        if units > 0 {
+            out.insert(item, HeldCost { units, unit_cost: (cost / units as f64).round() as Copper, total: cost.round() as Copper });
+        }
+    }
+    out
+}
+
+/// The ledger walked in time order: the report for `from`..`to` and the
+/// lots left open at `to`.
+fn fifo(entries: &[LedgerEntry], from: Timestamp, to: Timestamp) -> (PnlReport, Lots) {
     let mut sorted: Vec<&LedgerEntry> = entries.iter().filter(|e| e.at <= to).collect();
     sorted.sort_by(|a, b| a.at.cmp(&b.at).then(a.id.cmp(&b.id)));
 
     let mut report = PnlReport { from, to, ..Default::default() };
-    // (units, unit cost, the craft batch they come from).
-    type Lots = HashMap<String, VecDeque<(u64, f64, Option<usize>)>>;
     let mut lots: Lots = HashMap::new();
     let mut items: BTreeMap<String, ItemPnl> = BTreeMap::new();
     // Each craft batch: its reagents' cost until its product is entered,
@@ -374,7 +423,7 @@ pub fn pnl(entries: &[LedgerEntry], from: Timestamp, to: Timestamp) -> PnlReport
         .collect();
     report.items.sort_by_key(|i| std::cmp::Reverse(i.realized));
     report.batches = batches.into_iter().filter(|b| b.at >= from).collect();
-    report
+    (report, lots)
 }
 
 #[cfg(test)]
@@ -427,6 +476,45 @@ mod tests {
             counterparty: None,
             note: batch.map(str::to_string),
         }
+    }
+
+    #[test]
+    fn the_units_still_held_cost_what_their_newest_open_lots_cost() {
+        // 100 herbs at 10s, then 100 at 14s; 120 sold: FIFO leaves 80 at 14s.
+        let entries = vec![
+            item(100, EntryKind::Purchase, 1, "Herb", 100, -100_000, None),
+            item(200, EntryKind::Purchase, 1, "Herb", 100, -140_000, None),
+            item(300, EntryKind::Sale, 1, "Herb", 120, 150_000, None),
+        ];
+        let held = |n: u64| BTreeMap::from([(1, n)]);
+        assert_eq!(held_cost(&entries, &held(80))[&1], HeldCost { units: 80, unit_cost: 1_400, total: 112_000 });
+        // Fewer held than the lots say (some used up unrecorded): the
+        // newest are the ones left.
+        assert_eq!(held_cost(&entries, &held(30))[&1], HeldCost { units: 30, unit_cost: 1_400, total: 42_000 });
+        // More held than bought: the cost covers the bought ones only.
+        assert_eq!(held_cost(&entries, &held(500))[&1].units, 80);
+        // A sale into the second lot: an average of what is left.
+        let mut more = entries.clone();
+        more.push(item(250, EntryKind::Purchase, 1, "Herb", 20, -20_000, None));
+        let c = held_cost(&more, &held(100))[&1];
+        assert_eq!((c.units, c.total), (100, 80 * 1_400 + 20 * 1_000));
+        assert_eq!(c.unit_cost, 1_320);
+        // Nothing held, or nothing ever bought: nothing said.
+        assert!(held_cost(&entries, &held(0)).is_empty());
+        assert!(held_cost(&entries, &BTreeMap::from([(9, 10)])).is_empty());
+    }
+
+    #[test]
+    fn units_made_by_a_craft_have_no_price_paid() {
+        let entries = vec![
+            item(100, EntryKind::Purchase, 1, "Herb", 10, -10_000, None),
+            item(200, EntryKind::Consumed, 1, "Herb", 10, 0, Some("batch:a")),
+            item(200, EntryKind::Crafted, 2, "Potion", 5, 0, Some("batch:a")),
+            item(300, EntryKind::Purchase, 2, "Potion", 2, -3_000, None),
+        ];
+        let c = held_cost(&entries, &BTreeMap::from([(1, 3), (2, 7)]));
+        assert!(!c.contains_key(&1), "the herbs went into the potions");
+        assert_eq!(c[&2], HeldCost { units: 2, unit_cost: 1_500, total: 3_000 }, "only the two potions bought");
     }
 
     #[test]

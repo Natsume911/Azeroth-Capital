@@ -225,6 +225,10 @@ pub struct ShoppingLine {
     /// The planned crafts this purchase is for, the biggest share first.
     #[serde(default)]
     pub used_for: Vec<String>,
+    /// The same, by spell, with the units bought for each: what lets the
+    /// addon keep a craft's reagents together (never half a recipe).
+    #[serde(default)]
+    pub for_crafts: Vec<(u32, u64)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -267,6 +271,16 @@ pub struct ProductionPlan {
     pub outcome: Option<Outcome>,
     #[serde(default)]
     pub quantity_rule: QuantityRule,
+    /// The gold the plan was made with, before the reserve, and the share
+    /// of it kept back: the addon weighs the player's gold of the moment
+    /// against them before suggesting a purchase.
+    #[serde(default)]
+    pub budget: Copper,
+    #[serde(default)]
+    pub reserve: f64,
+    /// The character whose gold and stock the plan was made with.
+    #[serde(default)]
+    pub character_id: Option<String>,
 }
 
 /// A product with more than this many days of sales already on sale is no
@@ -670,7 +684,8 @@ fn plan_once(
                 quantity: *qty,
                 cost: a.total,
                 from_vendor: a.source == crate::pricing::PriceSource::Vendor,
-                used_for: uses.into_iter().map(|(i, _)| candidates[i].eval.name.clone()).collect(),
+                used_for: uses.iter().map(|(i, _)| candidates[*i].eval.name.clone()).collect(),
+                for_crafts: uses.iter().map(|(i, n)| (candidates[*i].eval.spell_id, *n)).collect(),
             })
         })
         .collect();
@@ -701,6 +716,9 @@ fn plan_once(
         slow,
         outcome: Some(outcome),
         quantity_rule: ctx.quantity,
+        budget: params.budget.max(0),
+        reserve,
+        character_id: None,
     }
 }
 
@@ -746,6 +764,39 @@ mod tests {
         let herbs = p.shopping.iter().find(|s| s.item_id == 1).unwrap();
         assert_eq!(herbs.quantity, 32);
         assert_eq!(herbs.used_for, vec![p.crafts[0].name.clone()], "each purchase says what it is for");
+        assert_eq!(herbs.for_crafts, vec![(p.crafts[0].spell_id, 32)], "and how many units for each craft");
+        assert_eq!((p.budget, p.reserve), (10_000, 0.25), "the gold it was made with and the reserve kept");
+    }
+
+    #[test]
+    fn a_reagent_two_crafts_share_says_how_many_units_each_takes() {
+        use crate::auctions::{MarketSnapshot, SourceKind};
+        use crate::fees::FeeSchedule;
+        use crate::item::ItemInfo;
+        use crate::market::{House, MarketKey, Region};
+        use crate::recipe::Reagent;
+        // The elixir takes 2 herbs and a vial; the tonic 3 herbs.
+        let s = MarketSnapshot {
+            market: MarketKey::new(Region::Eu, "normal", House::Alliance),
+            source: SourceKind::Demo,
+            taken_at: 1_000,
+            quotes: vec![quote(1, 200, 220, 5_000, Some(300.0)), quote(2, 20, 20, 500, Some(500.0)), quote(3, 900, 950, 180, Some(400.0)), quote(4, 1_500, 1_600, 50, Some(300.0))],
+        };
+        let items = vec![ItemInfo::named(1, "Demo Herb"), ItemInfo::named(2, "Demo Vial"), ItemInfo::named(3, "Demo Elixir"), ItemInfo::named(4, "Demo Tonic")];
+        let book = PriceBook::new(&s, &items, FeeSchedule::FACTION);
+        let tonic = Recipe { spell_id: 12, name: "Demo Tonic".into(), product_id: 4, reagents: vec![Reagent { item_id: 1, quantity: 3 }], ..elixir_recipe() };
+        let recipes = vec![elixir_recipe(), tonic];
+        let evals = evaluate_all(&book, &recipes, &[11, 12].into_iter().collect(), &CraftingParams::default());
+        let p = plan(&book, &recipes, &evals, &BTreeMap::new(), &PlannerParams { budget: 10_000_000, ..Default::default() });
+        assert_eq!(p.crafts.len(), 2, "{:?}", p.crafts);
+        let herbs = p.shopping.iter().find(|l| l.item_id == 1).unwrap();
+        let crafts = |spell: u32| u64::from(p.crafts.iter().find(|c| c.spell_id == spell).unwrap().crafts);
+        let mut units: Vec<(u32, u64)> = herbs.for_crafts.clone();
+        units.sort_unstable();
+        assert_eq!(units, vec![(11, 2 * crafts(11)), (12, 3 * crafts(12))], "each craft's share of the herbs");
+        assert_eq!(herbs.for_crafts.iter().map(|(_, n)| n).sum::<u64>(), herbs.quantity);
+        let vials = p.shopping.iter().find(|l| l.item_id == 2).unwrap();
+        assert_eq!(vials.for_crafts, vec![(11, crafts(11))], "the vials are the elixir's alone");
     }
 
     #[test]

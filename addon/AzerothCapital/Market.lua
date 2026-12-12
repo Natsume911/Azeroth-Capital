@@ -110,6 +110,61 @@ function ns.SalesNote(itemID)
 	return ""
 end
 
+-- What the units of an item this character holds were bought for, the
+-- newest first (the oldest went first, as the app's FIFO has it): the
+-- addon's own purchases since the app's export, then the app's figure (its
+-- ledger's lots still open, `paid`). { units, unit, total, held } or nil
+-- when no price paid is known.
+local function positiveNumber(v) return type(v) == "number" and v == v and v > 0 and v < 1e15 end
+function ns.Paid(itemID, held)
+	if not itemID then return nil end
+	held = held or (ns.Sets and ns.Sets.Holdings()(itemID)) or ((C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, true)) or 0)
+	if held <= 0 then return nil end
+	local d = appData()
+	local basis = d and (tonumber(d.basis) or tonumber(d.generated)) or 0
+	local units, cost = 0, 0
+	local log = ns.Queue and ns.Queue.Log and ns.db and ns.Queue.Log().log or {}
+	local guid = UnitGUID and UnitGUID("player")
+	for k = #log, 1, -1 do
+		if units >= held then break end
+		local e = log[k]
+		local n, spent = type(e) == "table" and tonumber(e.n) or 0, type(e) == "table" and tonumber(e.s) or 0
+		if n > 0 and spent > 0 and e.i == itemID and (tonumber(e.at) or 0) > basis and (not e.c or not guid or e.c == guid) then
+			local take = math.min(n, held - units)
+			units, cost = units + take, cost + take * spent / n
+		end
+	end
+	local p = d and type(d.paid) == "table" and d.paid[itemID]
+	if units < held and type(p) == "table" and positiveNumber(tonumber(p.c)) and positiveNumber(tonumber(p.n)) then
+		local take = math.min(p.n, held - units)
+		units, cost = units + take, cost + take * p.c
+	end
+	if units <= 0 then return nil end
+	return { units = units, unit = math.floor(cost / units + 0.5), total = math.floor(cost + 0.5), held = held }
+end
+
+-- What the units held were bought for beside what one nets today (at
+-- auction after the cut, or a merchant's price when that is more), in one
+-- short line: «Pagate 14s l'una · oggi ne ricavi 13s: −1g in tutto». nil
+-- when the price paid is unknown. It informs only: what was paid is sunk,
+-- what to do weighs today's options alone.
+function ns.PaidLine(itemID, held)
+	local p = ns.Paid(itemID, held)
+	if not p then return nil end
+	local G = ns.Guard
+	local net
+	local ask = G and G.Ask and G.Ask(itemID)
+	if positiveNumber(ask) then net = math.floor(ask * (1 - G.Cut())) end
+	local vendor = G and G.VendorPrice and G.VendorPrice(itemID)
+	if positiveNumber(vendor) and (not net or vendor > net) then net = vendor end
+	local part = p.units < p.held and string.format(ns.T(" (%d di %d)", " (%d of %d)"), p.units, p.held) or ""
+	local text = string.format(ns.T("Pagate %s l'una%s", "Paid %s each%s"), ns.Coins(p.unit), part)
+	if not net then return text end
+	local diff = (net - p.unit) * p.units
+	local signed = (diff > 0 and "+" or (diff < 0 and "−" or "")) .. ns.Coins(diff)
+	return text .. string.format(ns.T(" · oggi ne ricavi %s: %s in tutto", " · today they net %s: %s in all"), ns.Coins(net), signed)
+end
+
 -- Whether the prices shown come from the player's own scan.
 function ns.PriceFromScan(itemID)
 	return ns.Scan ~= nil and ns.Scan.Price(itemID) ~= nil
@@ -179,7 +234,8 @@ local function fitLines(tooltip, gain, changes, role, effects)
 end
 
 -- The plan, where it matters: how many are still to buy (and the most to
--- pay), or the price to sell at and the floor.
+-- pay), with every craft it is for, the rest of each set and the gold
+-- behind it; or the price to sell at and the floor.
 local function planLines(tooltip, itemID)
 	local lists = ns.Lists and ns.Lists()
 	if type(lists) ~= "table" then return false end
@@ -198,15 +254,26 @@ local function planLines(tooltip, itemID)
 			return true
 		end
 	end
+	local sets = ns.Sets and appData() and ns.Sets.Compute()
+	local e = sets and ns.Sets.LineFor(sets, itemID)
+	if e and not e.vendor then
+		tooltip:AddDoubleLine(ns.T("Da comprare", "To buy"), string.format("%d  |cff888888%s %s|r", e.need, ns.T("al massimo", "at most"), money(tonumber(e.max) or 0)), 1, 0.82, 0, 1, 1, 1)
+		if e.set then
+			tooltip:AddLine("|cffaaaaaa" .. ns.Sets.BuyText(e, true) .. "|r", 1, 1, 1, true)
+			tooltip:AddLine("|cff888888" .. ns.Sets.GoldText(sets) .. "|r", 1, 1, 1, true)
+		end
+		return true
+	end
+	-- A reagent of the plan held, or held back with its set: every reagent.
+	local text = sets and ns.Sets.ReagentText(sets, itemID, true)
+	if text then
+		tooltip:AddLine("|cffaaaaaa" .. text .. "|r", 1, 1, 1, true)
+		if #sets.why > 0 then tooltip:AddLine("|cff888888" .. ns.Sets.GoldText(sets) .. "|r", 1, 1, 1, true) end
+		return true
+	end
 	for _, l in ipairs(lists.shopping or {}) do
 		if l.i == itemID and not l.vendor and tonumber(l.n) then
-			local ledger = ns.Queue and ns.Queue.Ledger and ns.Queue.Ledger()
-			local need = l.n - (ledger and ledger.bought[itemID] or 0)
-			if need > 0 then
-				tooltip:AddDoubleLine(ns.T("Da comprare", "To buy"), string.format("%d  |cff888888%s %s|r", need, ns.T("al massimo", "at most"), money(tonumber(l.max) or 0)), 1, 0.82, 0, 1, 1, 1)
-			else
-				tooltip:AddDoubleLine(ns.T("Da comprare", "To buy"), ns.T("fatto", "done"), 1, 0.82, 0, 0.3, 1, 0.3)
-			end
+			tooltip:AddDoubleLine(ns.T("Da comprare", "To buy"), ns.T("fatto", "done"), 1, 0.82, 0, 0.3, 1, 0.3)
 			return true
 		end
 	end
@@ -214,7 +281,8 @@ local function planLines(tooltip, itemID)
 end
 
 -- The addon's block in an item tooltip: first what to do with the item,
--- in plain words with the number (Native.lua's verdict), then at most two
+-- in plain words with the number (Native.lua's verdict), for an item held
+-- that was bought what it cost beside what it nets today, then at most two
 -- lines, the price and the sales a day with where they come from. The
 -- rest (the gear's points, a recipe's figures, the plan's details, a
 -- coming event, the references) only while Shift is held.
@@ -228,7 +296,9 @@ local function addLines(tooltip, itemID, link)
 	local dir, event
 	if ns.EventFor then dir, event = ns.EventFor(itemID) end
 	local verdict = ns.Verdict and ns.Verdict(itemID, link, { min = min, gain = gain })
-	if not min and not gain and not teaches and not event and not verdict then return end
+	-- What the units held were bought for, beside what they net today.
+	local paid = (not link or ns.VariantFromLink(link) == "") and ns.PaidLine and ns.PaidLine(itemID) or nil
+	if not min and not gain and not teaches and not event and not verdict and not paid then return end
 	local shift = IsShiftKeyDown and IsShiftKeyDown() and true or false
 	local d = appData() or {}
 	local source = ns.PriceSource(itemID)
@@ -243,6 +313,7 @@ local function addLines(tooltip, itemID, link)
 	else
 		tooltip:AddDoubleLine("|cffd9b866Azeroth Capital|r", right)
 	end
+	if paid then tooltip:AddLine("|cffaaaaaa" .. paid .. "|r") end
 	if min then
 		tooltip:AddDoubleLine(ns.T("Prezzo", "Price"), money(min) .. ((market and market ~= min) and ("  |cff888888" .. ns.T("valore ", "value ") .. money(market) .. "|r") or ""), 1, 1, 1, 1, 1, 1)
 		if sold then

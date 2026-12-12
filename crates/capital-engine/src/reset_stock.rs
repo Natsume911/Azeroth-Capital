@@ -716,6 +716,12 @@ impl Engine {
                 (Some(c), Err(e)) => (Outcome::point((units as f64 * book.fees.net_of_cut(c) as f64 - fixed).round() as Copper, e), None),
                 (None, _) => (Outcome::point(-(fixed.round() as Copper), Evidence::FirstEstimate), None),
             };
+            // A product only to sell that would bring under a gold over a
+            // merchant's price is no stock for the week: left out (it read
+            // "about 0g", one row per odd unit in the bags).
+            if to_make == 0 && outcome.mean < 10_000 {
+                continue;
+            }
             // What is at risk if prices go back to before the run-up.
             let base = match base_event {
                 Some(e) => {

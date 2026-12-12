@@ -956,18 +956,27 @@ fn print_calibration(r: &capital_engine::calibrate::CalibrationReport) {
     }
     println!("  Recipes to buy: {}.", if r.persistence.ready() { "\"pays for itself within 30 days N times in 10\"" } else { "too few cases: no odds" });
     println!();
-    println!(
-        "The 7-day forecast's pull back toward the week, checked on the last {} complete days by groups of items by copper traded a day (error at 1, 3 and 7 days pooled, over that of \"the price stays\"; the price stays for a group where the pull did not do better on {} cells or more):",
-        capital_core::backtest::PULL_DAYS,
-        capital_core::backtest::PULL_MIN_CELLS
-    );
+    {
+        use capital_core::backtest::{PULL_DAYS, PULL_MIN_DAYS, PULL_MIN_ITEMS};
+        println!(
+            "The 7-day forecast's pull back toward the week, checked on the last {PULL_DAYS} complete days by groups of items by copper traded a day (error at 1, 3 and 7 days pooled, over that of \"the price stays\", with its 95 % interval resampling items and days, from {PULL_MIN_ITEMS} items over {PULL_MIN_DAYS} days; the price stays from a check whose whole interval is above 1 to one whose whole interval is below 1):"
+        );
+    }
     for g in &r.pull.groups {
         println!(
-            "  {:<8} {:>6} cells  pull / stays {}  -> {}",
+            "  {:<8} {:>6} cells, {:>5} items, {} days  pull / stays {} {}  -> {}{}",
             g.group,
             g.cells,
+            g.items,
+            g.days,
             g.ratio().map(|x| format!("{x:.3}")).unwrap_or_else(|| "—".into()),
-            if g.stays { "the price stays" } else { "drawn back toward the week" }
+            g.ci.map(|(lo, hi)| format!("[{lo:.3}-{hi:.3}]")).unwrap_or_else(|| "[no interval]".into()),
+            if g.stays { "the price stays" } else { "drawn back toward the week" },
+            match (g.kept, g.ci) {
+                (false, _) => "",
+                (true, Some(_)) => " (kept: no clear difference)",
+                (true, None) => " (kept: too few items or days)",
+            }
         );
     }
 }

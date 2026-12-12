@@ -863,6 +863,11 @@ export interface StockAdviceInfo {
   /** A sale at auction: what it brings as a range ("about 3g (2 to 4)"), and the chance, in tenths, that waiting three days fetches more ("in three days it is worth more 6 times in 10"). */
   outcome: OutcomeInfo | null;
   wait_tenths: number | null;
+  /** What the units held were bought for (the ledger's FIFO lots still open): the average price and the units it covers; what a unit nets today; the difference over those units. It informs only: the advice weighs today's options alone. */
+  paid_unit: number | null;
+  paid_units: number;
+  net_unit: number | null;
+  paid_diff: number | null;
 }
 
 /** Outcome of a Battle.net account link or profile refresh. */

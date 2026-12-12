@@ -191,6 +191,11 @@ pub struct BacktestReport {
     /// ([`PullGate`]).
     #[serde(default)]
     pub by_turnover: Vec<GroupScore>,
+    /// The same cells item by item and target day by target day, at the
+    /// horizons the check pools ([`PULL_HORIZONS`]): what its interval
+    /// resamples. Daily runs only.
+    #[serde(skip)]
+    pub pull_cells: Vec<PullCell>,
 }
 
 /// The tier of an item's sales a day.
@@ -297,6 +302,7 @@ pub fn walk_forward(series: &BTreeMap<ItemId, Vec<PricePoint>>, sold_per_day: &H
     let mut moves: BTreeMap<usize, [usize; 4]> = BTreeMap::new();
     let mut groups: BTreeMap<(u8, String, usize), Tally> = BTreeMap::new();
     let mut per_item: BTreeMap<(usize, ItemId), [f64; 5]> = BTreeMap::new();
+    let mut pull_cells: BTreeMap<(ItemId, i64), PullCell> = BTreeMap::new();
 
     for (item, by) in &periods {
         let keys: Vec<i64> = by.keys().copied().collect();
@@ -390,6 +396,14 @@ pub fn walk_forward(series: &BTreeMap<ItemId, Vec<PricePoint>>, sold_per_day: &H
                     g.errors.add(&e);
                     g.covered80 += usize::from(in80);
                 }
+                if step == DAY && PULL_HORIZONS.contains(&h) {
+                    let day = o + h as i64 - 1;
+                    let group = busy.get(item).copied().unwrap_or("rest");
+                    let c = pull_cells.entry((*item, day)).or_insert(PullCell { group, item: *item, day, cells: 0, pull: 0.0, stay: 0.0 });
+                    c.cells += 1;
+                    c.pull += e[0];
+                    c.stay += e[1];
+                }
                 let target = (o + h as i64 - 1) * step;
                 report.last_target = Some(report.last_target.map_or(target, |l| l.max(target)));
             }
@@ -429,6 +443,7 @@ pub fn walk_forward(series: &BTreeMap<ItemId, Vec<PricePoint>>, sold_per_day: &H
             _ => report.by_turnover.push(g),
         }
     }
+    report.pull_cells = pull_cells.into_values().collect();
     report
 }
 
@@ -459,24 +474,131 @@ fn resampled(items: &[[f64; 5]], a: usize, b: usize) -> Option<(f64, f64)> {
     Some((lo, quantile(&mut ratios, 0.975)))
 }
 
-/// Cells a group of items needs before its check can turn the pull off.
-pub const PULL_MIN_CELLS: usize = 300;
+/// The horizons the check of the pull pools, in days.
+pub const PULL_HORIZONS: [usize; 3] = [1, 3, 7];
 /// The last complete days the check scores.
 pub const PULL_DAYS: i64 = 7;
+/// Distinct items a group needs before the check works out its interval.
+/// A convention, not a measure: with fewer units to resample, the interval
+/// is too ragged to act on. Under it, or under [`PULL_MIN_DAYS`], the group
+/// keeps its choice.
+pub const PULL_MIN_ITEMS: usize = 30;
+/// Distinct target days (of the [`PULL_DAYS`]) a group needs, likewise.
+pub const PULL_MIN_DAYS: usize = 5;
+/// Resamples of the check's interval.
+pub const PULL_RESAMPLES: usize = 1_000;
+
+/// One item's forecasts scored on one target day by the check of the pull,
+/// at the horizons it pools ([`PULL_HORIZONS`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PullCell {
+    /// The item's group in [`BUSY_GROUPS`].
+    pub group: &'static str,
+    pub item: ItemId,
+    /// The target day (days since the epoch).
+    pub day: i64,
+    /// Forecasts scored (one per horizon at most).
+    pub cells: u32,
+    /// Summed absolute log errors of the pull and of the price staying.
+    pub pull: f64,
+    pub stay: f64,
+}
+
+/// The distinct values, sorted.
+fn distinct<T: Ord>(v: impl Iterator<Item = T>) -> Vec<T> {
+    let mut v: Vec<T> = v.collect();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
+/// 95 % interval of the pull's summed error over the price staying's on
+/// `cells`, resampling whole items and whole target days at once: each
+/// resample draws the items with replacement and, independently, the days,
+/// and counts a cell as many times as its item was drawn times its day was
+/// (the two-way, or "pigeonhole", bootstrap). Items, because the forecasts
+/// of one item on overlapping horizons score the same prices from nearly
+/// the same past: a 7-day forecast from Monday and a 3-day one from
+/// Thursday land on the same Sunday. Days, because a day's move across the
+/// house (a patch, the raids' run-up) hits its busiest items together. On
+/// the market value of four EU houses (the month to 10 December, every
+/// daily check), the median width of the interval on the 100 busiest items
+/// was 0.06 to 0.08 resampling single forecasts, 0.08 to 0.13 resampling
+/// the items alone and 0.13 to 0.16 resampling both; on the rest of a house
+/// the days alone doubled it (0.012 to 0.025 on a Normal one). Both at once
+/// errs on the wide side, the safe one for a switch. Deterministic: the same
+/// cells give the same interval. None without an error of the price
+/// staying.
+pub fn pull_interval(cells: &[PullCell]) -> Option<(f64, f64)> {
+    if cells.iter().map(|c| c.stay).sum::<f64>() <= 0.0 {
+        return None;
+    }
+    let items = distinct(cells.iter().map(|c| c.item));
+    let days = distinct(cells.iter().map(|c| c.day));
+    let at: Vec<(usize, usize)> = cells.iter().map(|c| (items.binary_search(&c.item).unwrap_or(0), days.binary_search(&c.day).unwrap_or(0))).collect();
+    let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+    let mut draw = |n: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        ((seed >> 33) as usize) % n
+    };
+    let (mut by_item, mut by_day) = (vec![0u32; items.len()], vec![0u32; days.len()]);
+    let mut ratios: Vec<f64> = Vec::with_capacity(PULL_RESAMPLES);
+    for _ in 0..PULL_RESAMPLES {
+        by_item.fill(0);
+        by_day.fill(0);
+        for _ in 0..items.len() {
+            by_item[draw(items.len())] += 1;
+        }
+        for _ in 0..days.len() {
+            by_day[draw(days.len())] += 1;
+        }
+        let (mut pull, mut stay) = (0.0, 0.0);
+        for (c, &(i, d)) in cells.iter().zip(&at) {
+            let w = f64::from(by_item[i] * by_day[d]);
+            pull += w * c.pull;
+            stay += w * c.stay;
+        }
+        if stay > 0.0 {
+            ratios.push(pull / stay);
+        }
+    }
+    if ratios.is_empty() {
+        return None;
+    }
+    let lo = quantile(&mut ratios, 0.025);
+    Some((lo, quantile(&mut ratios, 0.975)))
+}
 
 /// The house's check of the 7-day forecast's pull back toward the week,
 /// group by group of its items by copper traded ([`BUSY_GROUPS`]): the
 /// forecast's own walk-forward test ([`walk_forward`]) scored only on the
 /// targets of the last [`PULL_DAYS`] complete days, the summed error of the
-/// pull at one, three and seven days against that of "the price stays" on
-/// the same cells. Where the pull did not do better, on [`PULL_MIN_CELLS`]
-/// cells at least, the group's forecasts are the price staying
-/// ([`crate::forecast::Forecast::held`]) until the next check, a day later.
-/// On the two big EU Normal houses (days held out, 4 to 10 December) it
-/// turned the pull off for the 100 busiest items, where it had been 15 to
-/// 23 % worse than the price staying, and on some days for the next 200; on
-/// the Roleplay and Blackwater houses it left it on (but for a few days on
-/// the busiest items of the Roleplay Horde house).
+/// pull at one, three and seven days over that of "the price stays" on the
+/// same cells, with its 95 % interval ([`pull_interval`]). A group's
+/// forecasts switch to the price staying
+/// ([`crate::forecast::Forecast::held`]) only when the whole interval is
+/// above 1 (the pull significantly worse), and back to the pull only when
+/// the whole interval is below 1 (significantly better). Otherwise, and
+/// under [`PULL_MIN_ITEMS`] items or [`PULL_MIN_DAYS`] days, the group
+/// keeps the last check's choice, the pull on a first check. Checked once
+/// a day, each check sharing six of its seven days with the one before:
+/// the 2,000-odd forecasts of a group are a hundred items on a week, not
+/// as many independent cases, and a group whose pull does about as well
+/// as the price staying no longer changes from one day to the next.
+///
+/// Day by day over the month to 10 December, on the market value of the
+/// Normal and Roleplay houses of both factions: the 100 busiest items of
+/// the two Normal houses switched to the price staying on 3 and 5 December
+/// and kept it, where the old rule (the pull off wherever it did no
+/// better, on 300 forecasts) had switched them on 23 November and, on the
+/// Horde house, back and forth three times. No other group switched; the
+/// old rule had also switched the next 200 of both Normal houses for their
+/// last 9 and 3 days, and the Roleplay Horde house's busiest items for 6
+/// days, whose forecasts the pull did better. The price of waiting for the
+/// evidence, on the days held out (4 to 10 December): the Normal houses'
+/// 100 busiest items were up to 15 % less accurate than with the old rule
+/// at three and seven days (2 % at most a day ahead), their next 200 up to
+/// 5 %; the houses as a whole, 0.2 % at most.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PullGate {
     pub groups: Vec<PullGroup>,
@@ -489,11 +611,24 @@ pub struct PullGroup {
     pub group: String,
     /// Cells scored (an item, an origin, a horizon).
     pub cells: usize,
+    /// The distinct items and target days they come from.
+    #[serde(default)]
+    pub items: usize,
+    #[serde(default)]
+    pub days: usize,
     /// Summed absolute log errors of the pull and of the price staying.
     pub pull: f64,
     pub stay: f64,
+    /// 95 % interval of [`PullGroup::ratio`] ([`pull_interval`]); none
+    /// under [`PULL_MIN_ITEMS`] items or [`PULL_MIN_DAYS`] days.
+    #[serde(default)]
+    pub ci: Option<(f64, f64)>,
     /// The price stays for this group's forecasts.
     pub stays: bool,
+    /// The interval did not settle the choice (it holds 1, or there is
+    /// none): it is the last check's, or the pull on a first check.
+    #[serde(default)]
+    pub kept: bool,
 }
 
 impl PullGroup {
@@ -501,23 +636,41 @@ impl PullGroup {
     pub fn ratio(&self) -> Option<f64> {
         (self.stay > 0.0).then(|| self.pull / self.stay)
     }
+
+    /// The check of `group` on its cells, `before` the choice the last
+    /// check left it (true: the price stays; none: the pull).
+    pub fn check(group: &str, cells: &[PullCell], before: Option<bool>) -> PullGroup {
+        let items = distinct(cells.iter().map(|c| c.item)).len();
+        let days = distinct(cells.iter().map(|c| c.day)).len();
+        let ci = if items >= PULL_MIN_ITEMS && days >= PULL_MIN_DAYS { pull_interval(cells) } else { None };
+        let settled = ci.and_then(|(lo, hi)| if lo > 1.0 { Some(true) } else if hi < 1.0 { Some(false) } else { None });
+        PullGroup {
+            group: group.to_string(),
+            cells: cells.iter().map(|c| c.cells as usize).sum(),
+            items,
+            days,
+            pull: cells.iter().map(|c| c.pull).sum(),
+            stay: cells.iter().map(|c| c.stay).sum(),
+            ci,
+            stays: settled.or(before).unwrap_or(false),
+            kept: settled.is_none(),
+        }
+    }
 }
 
 impl PullGate {
     /// The check from a walk-forward test scored on the last days (its
-    /// `by_turnover` groups, every horizon of 1, 3 and 7 days pooled).
-    pub fn measure(r: &BacktestReport) -> PullGate {
+    /// [`BacktestReport::pull_cells`]), each group's choice carried over
+    /// from `before`, the last check, where the interval does not settle
+    /// it. A group with no cell is left out, unless it has a choice to
+    /// keep.
+    pub fn measure(r: &BacktestReport, before: Option<&PullGate>) -> PullGate {
         let groups = BUSY_GROUPS
             .iter()
             .filter_map(|(name, _)| {
-                let rows: Vec<&GroupScore> = r.by_turnover.iter().filter(|g| g.group == *name && [1, 3, 7].contains(&g.horizon)).collect();
-                if rows.is_empty() {
-                    return None;
-                }
-                let cells = rows.iter().map(|g| g.errors.cells).sum::<usize>();
-                let pull = rows.iter().map(|g| g.errors.forecast).sum::<f64>();
-                let stay = rows.iter().map(|g| g.errors.naive).sum::<f64>();
-                Some(PullGroup { group: (*name).to_string(), cells, pull, stay, stays: cells >= PULL_MIN_CELLS && pull >= stay })
+                let cells: Vec<PullCell> = r.pull_cells.iter().filter(|c| c.group == *name).copied().collect();
+                let was = before.and_then(|b| b.choice(name));
+                (!cells.is_empty() || was.is_some()).then(|| PullGroup::check(name, &cells, was))
             })
             .collect();
         PullGate { groups }
@@ -528,6 +681,14 @@ impl PullGate {
         self.groups.iter().any(|g| g.group == group && g.stays)
     }
 
+    /// The choice in force for `group`, as the next check carries it over:
+    /// none when the group was not checked, or when its choice was made
+    /// without an interval (by the check of an earlier version, which had
+    /// none: the next check starts again from the pull).
+    pub fn choice(&self, group: &str) -> Option<bool> {
+        self.groups.iter().find(|g| g.group == group && (g.ci.is_some() || g.kept)).map(|g| g.stays)
+    }
+
     /// Its rows for the store's `calibration` table, under `prefix`.
     pub fn to_rows(&self, prefix: &str) -> Vec<crate::calibration::CalRow> {
         let mut out = Vec::new();
@@ -535,7 +696,11 @@ impl PullGate {
             let Some(i) = BUSY_GROUPS.iter().position(|b| b.0 == g.group) else { continue };
             let cases = g.cells as i64;
             let row = |k: &str, value: f64| crate::calibration::CalRow { key: format!("{prefix}{i}:{k}"), value, cases };
-            out.extend([row("pull", g.pull), row("stay", g.stay), row("stays", f64::from(u8::from(g.stays)))]);
+            let flag = |b: bool| f64::from(u8::from(b));
+            out.extend([row("pull", g.pull), row("stay", g.stay), row("stays", flag(g.stays)), row("kept", flag(g.kept)), row("items", g.items as f64), row("days", g.days as f64)]);
+            if let Some((lo, hi)) = g.ci {
+                out.extend([row("lo", lo), row("hi", hi)]);
+            }
         }
         out
     }
@@ -548,7 +713,19 @@ impl PullGate {
             .enumerate()
             .filter_map(|(i, (name, _))| {
                 let (pull, stay, stays) = (get(i, "pull")?, get(i, "stay")?, get(i, "stays")?);
-                Some(PullGroup { group: (*name).to_string(), cells: pull.cases.max(0) as usize, pull: pull.value, stay: stay.value, stays: stays.value > 0.5 })
+                let value = |k: &str| get(i, k).map(|r| r.value);
+                let count = |k: &str| value(k).map_or(0, |v| v.max(0.0).round() as usize);
+                Some(PullGroup {
+                    group: (*name).to_string(),
+                    cells: pull.cases.max(0) as usize,
+                    items: count("items"),
+                    days: count("days"),
+                    pull: pull.value,
+                    stay: stay.value,
+                    ci: value("lo").zip(value("hi")),
+                    stays: stays.value > 0.5,
+                    kept: value("kept").is_some_and(|v| v > 0.5),
+                })
             })
             .collect();
         (!groups.is_empty()).then_some(PullGate { groups })
@@ -685,20 +862,149 @@ mod tests {
         for h in &r.horizons {
             assert_eq!(r.by_turnover.iter().filter(|g| g.horizon == h.horizon).map(|g| g.errors.cells).sum::<usize>(), h.errors.cells);
         }
-        let gate = PullGate::measure(&r);
+        // The check's cells are the same, item by item and day by day.
+        assert_eq!(r.pull_cells.iter().map(|c| c.cells as usize).sum::<usize>(), r.by_turnover.iter().map(|g| g.errors.cells).sum::<usize>());
+        let gate = PullGate::measure(&r, None);
         assert_eq!(gate.groups.iter().map(|g| g.group.as_str()).collect::<Vec<_>>(), ["top 100", "101-300", "rest"]);
         let top = &gate.groups[0];
-        assert!(top.cells >= PULL_MIN_CELLS && top.ratio().unwrap() > 1.0 && top.stays, "{top:?}");
+        let (lo, hi) = top.ci.unwrap();
+        assert!(top.items == 100 && top.days == 6 && 1.0 < lo && lo <= top.ratio().unwrap() && top.ratio().unwrap() <= hi, "{top:?}");
+        assert!(top.stays && !top.kept, "{top:?}");
         assert!(gate.stays("top 100") && !gate.stays("101-300") && !gate.stays("rest"), "{gate:?}");
-        assert!(gate.groups[1].ratio().unwrap() < 1.0);
-        // Kept in the store and read back.
-        assert_eq!(PullGate::from_rows(&gate.to_rows("band:x:pull:"), "band:x:pull:"), Some(gate.clone()));
-        assert_eq!(PullGate::from_rows(&[], "band:x:pull:"), None);
-        // Too few cells never turn the pull off, however it did.
+        assert!(gate.groups[1].ci.unwrap().1 < 1.0 && !gate.groups[1].kept, "{gate:?}");
+        // Kept in the store and read back; the next check carries its choices.
+        let p = "band:x:pull:";
+        assert_eq!(PullGate::from_rows(&gate.to_rows(p), p), Some(gate.clone()));
+        assert_eq!(PullGate::from_rows(&[], p), None);
+        assert_eq!((gate.choice("top 100"), gate.choice("101-300")), (Some(true), Some(false)));
+        // A check of an earlier version, without an interval, still holds
+        // until the next one, which starts again from the pull.
+        let old: Vec<_> = gate.to_rows(p).into_iter().filter(|r| [":pull", ":stay", ":stays"].iter().any(|k| r.key.ends_with(k))).collect();
+        let old = PullGate::from_rows(&old, p).unwrap();
+        assert!(old.stays("top 100") && old.choice("top 100").is_none() && old.groups[0].ci.is_none(), "{old:?}");
+        // Too few items and days: no interval, and the choice is kept,
+        // however the pull did; a group with no cell keeps its choice too.
         let few = BacktestSpec { targets_from: Some(T0 + 26 * DAY), horizons: vec![1], ..BacktestSpec::daily() };
         let small: BTreeMap<ItemId, Vec<PricePoint>> = series.iter().filter(|(k, _)| **k <= 10).map(|(k, v)| (*k, v.clone())).collect();
-        let g = PullGate::measure(&walk_forward(&small, &sold, &few));
-        assert!(g.groups[0].cells < PULL_MIN_CELLS && !g.stays("top 100"), "{g:?}");
+        let r = walk_forward(&small, &sold, &few);
+        let g = PullGate::measure(&r, None);
+        assert!(g.groups.len() == 1 && g.groups[0].items == 10 && g.groups[0].days == 1 && g.groups[0].ci.is_none(), "{g:?}");
+        assert!(g.groups[0].ratio().unwrap() > 1.0 && !g.stays("top 100") && g.groups[0].kept, "{g:?}");
+        let g = PullGate::measure(&r, Some(&gate));
+        let said: Vec<(&str, bool, bool)> = g.groups.iter().map(|x| (x.group.as_str(), x.stays, x.kept)).collect();
+        assert_eq!(said, [("top 100", true, true), ("101-300", false, true), ("rest", false, true)]);
+    }
+
+    /// The check's cells of `items` items on the target days `days`: the
+    /// price staying off by about 10 %, the pull by `ratio(item, day)` times
+    /// that, each cell with noise of its own.
+    fn pull_cells(items: u32, days: std::ops::Range<i64>, rng: &mut Lcg, ratio: impl Fn(ItemId, i64) -> f64) -> Vec<PullCell> {
+        let mut out = Vec::new();
+        for day in days {
+            for item in 1..=items {
+                let stay = 0.1 * (0.5 * rng.normal()).exp();
+                let pull = stay * ratio(item, day) * (0.3 * rng.normal() - 0.045).exp();
+                out.push(PullCell { group: "top 100", item, day, cells: 3, pull, stay });
+            }
+        }
+        out
+    }
+
+    /// Fixed effects of each item and each day (normal, sd 1).
+    fn effects(n: usize, rng: &mut Lcg) -> Vec<f64> {
+        (0..n).map(|_| rng.normal()).collect()
+    }
+
+    #[test]
+    fn a_group_clearly_worse_switches_to_the_price_staying_and_back_when_clearly_better() {
+        let mut rng = Lcg(5);
+        let (fi, fd) = (effects(101, &mut rng), effects(8, &mut rng));
+        let (fi, fd) = (&fi, &fd);
+        let around = |r: f64| move |i: ItemId, d: i64| r * (0.1 * fi[i as usize] + 0.05 * fd[d as usize]).exp();
+        let worse = pull_cells(100, 0..7, &mut rng, around(1.15));
+        let g = PullGroup::check("top 100", &worse, None);
+        let (lo, hi) = g.ci.unwrap();
+        assert!((g.items, g.days, g.cells) == (100, 7, 2_100) && 1.0 < lo && lo < g.ratio().unwrap() && g.ratio().unwrap() < hi, "{g:?}");
+        assert!(g.stays && !g.kept, "{g:?}");
+        // The same interval again: the same cells give the same answer.
+        assert_eq!(pull_interval(&worse), g.ci);
+        let better = pull_cells(100, 0..7, &mut rng, around(0.85));
+        let g = PullGroup::check("top 100", &better, Some(true));
+        assert!(g.ci.unwrap().1 < 1.0 && !g.stays && !g.kept, "{g:?}");
+        // Too few items, or too few days: no interval, nothing switches.
+        let thin = pull_cells(20, 0..7, &mut rng, around(1.15));
+        let short = pull_cells(100, 0..4, &mut rng, around(1.15));
+        for c in [&thin, &short] {
+            let g = PullGroup::check("top 100", c, None);
+            assert!(g.ratio().unwrap() > 1.0 && g.ci.is_none() && !g.stays && g.kept, "{g:?}");
+        }
+    }
+
+    #[test]
+    fn a_noisy_group_does_not_flip_from_one_day_to_the_next() {
+        // A month of a group where the pull does as well as the price
+        // staying, give or take each item's and each day's luck, checked
+        // every day on the week before. The old rule (the pull off
+        // whenever it did no better) changed its mind again and again; the
+        // interval keeps the pull, and never goes back and forth.
+        let mut rng = Lcg(11);
+        let (fi, fd) = (effects(101, &mut rng), effects(31, &mut rng));
+        let cells = pull_cells(100, 0..30, &mut rng, |i, d| (0.1 * fi[i as usize] + 0.02 * fd[d as usize]).exp());
+        let (mut old, mut new) = (Vec::new(), Vec::new());
+        let mut before = None;
+        for today in 7..=30 {
+            let week: Vec<PullCell> = cells.iter().filter(|c| (today - PULL_DAYS..today).contains(&c.day)).copied().collect();
+            let g = PullGroup::check("top 100", &week, before);
+            assert!(g.ci.is_some() && g.items == 100 && g.days == 7, "day {today}: {g:?}");
+            old.push(g.pull >= g.stay);
+            new.push(g.stays);
+            before = Some(g.stays);
+        }
+        // Changes of mind, from the pull at first.
+        let changes = |v: &[bool]| usize::from(v[0]) + v.windows(2).filter(|w| w[0] != w[1]).count();
+        assert!(changes(&old) >= 3, "{old:?}");
+        assert!(changes(&new) == 0, "{new:?}");
+    }
+
+    #[test]
+    fn hysteresis_keeps_the_last_choice_until_the_interval_settles_it() {
+        let mut rng = Lcg(23);
+        let (fi, fd) = (effects(101, &mut rng), effects(8, &mut rng));
+        let (fi, fd) = (&fi, &fd);
+        let around = |r: f64| move |i: ItemId, d: i64| r * (0.1 * fi[i as usize] + 0.05 * fd[d as usize]).exp();
+        let (worse, even, better) = (pull_cells(100, 0..7, &mut rng, around(1.15)), pull_cells(100, 0..7, &mut rng, around(1.0)), pull_cells(100, 0..7, &mut rng, around(0.85)));
+        let g = PullGroup::check("top 100", &even, None);
+        let (lo, hi) = g.ci.unwrap();
+        assert!(lo < 1.0 && 1.0 < hi, "{g:?}");
+        // An open interval keeps whatever was chosen, the pull at first.
+        assert_eq!([None, Some(false), Some(true)].map(|b| PullGroup::check("top 100", &even, b)).map(|g| (g.stays, g.kept)), [(false, true), (false, true), (true, true)]);
+        // Day after day: the price stays from the first clearly worse
+        // week, through the open ones, to the first clearly better one.
+        let mut before = None;
+        let mut said = Vec::new();
+        for week in [&even, &worse, &even, &even, &better, &even] {
+            let g = PullGroup::check("top 100", week, before);
+            said.push((g.stays, g.kept));
+            before = Some(g.stays);
+        }
+        assert_eq!(said, [(false, true), (true, false), (true, true), (true, true), (false, false), (false, true)]);
+    }
+
+    #[test]
+    fn one_bad_day_for_the_whole_house_does_not_switch_a_group() {
+        // Every item does the same: the pull a little better than the price
+        // staying on six days, far worse on the seventh (a move across the
+        // house). Summed, the pull is worse; resampling the items alone
+        // would call it settled, as all of them agree. The days are what
+        // the evidence is short of, and the interval holds 1.
+        let mut rng = Lcg(41);
+        let cells: Vec<PullCell> = pull_cells(100, 0..7, &mut rng, |_, d| if d == 3 { 1.8 } else { 0.97 })
+            .into_iter()
+            .map(|c| if c.day == 3 { PullCell { pull: c.pull * 3.0, stay: c.stay * 3.0, ..c } } else { c })
+            .collect();
+        let g = PullGroup::check("top 100", &cells, None);
+        let (lo, hi) = g.ci.unwrap();
+        assert!(g.ratio().unwrap() > 1.1 && lo < 1.0 && 1.0 < hi && !g.stays && g.kept, "{g:?}");
     }
 
     #[test]

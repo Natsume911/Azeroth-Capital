@@ -135,6 +135,23 @@ check(not named, "no buyer's or seller's name kept")
 check(c.invoices[1].id == "sale|Elixir of Lion's Strength|5|42750||" .. math.floor(c.invoices[1].at / 3600) .. "#1", "the key keeps an empty slot where the name was: " .. tostring(c.invoices[1].id))
 check(c.invoices[1].dep == 900, "the deposit of a sale")
 table.remove(mock.mail, 2)
+-- A purchase letter read before the client has the item's name: left for
+-- the next read, then kept once, with its name (it was kept twice before).
+do
+	local before, savedMoney, savedMail = #c.invoices, c.mailMoney, c.mail
+	local letter = { money = 0, daysLeft = 29.9, items = {}, invoice = { "buyer", nil, "Someseller", 83700, 83700, 0, 0, 0, 0, 0, 57 } }
+	table.insert(mock.mail, letter)
+	mock.fire("MAIL_INBOX_UPDATE")
+	check(#c.invoices == before, "an invoice without its item's name is not kept yet")
+	letter.invoice[2] = "Firebloom"
+	mock.fire("MAIL_INBOX_UPDATE")
+	mock.fire("MAIL_INBOX_UPDATE")
+	check(#c.invoices == before + 1 and c.invoices[#c.invoices].item == "Firebloom" and c.invoices[#c.invoices].n == 57, "then once, with its name")
+	table.remove(mock.mail)
+	-- (The save the engine's tests read stays as it was.)
+	while #c.invoices > before do table.remove(c.invoices) end
+	c.mailMoney, c.mail = savedMoney, savedMail
+end
 mock.fire("MAIL_CLOSED")
 AzerothCapitalDB.settings.autoMail = nil
 

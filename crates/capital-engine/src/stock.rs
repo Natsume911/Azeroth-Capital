@@ -10,6 +10,10 @@
 //!   reasonable time;
 //! * **vendor**: a merchant pays more than the auction house would;
 //! * **keep**: no price, or too little demand to sell now.
+//!
+//! Beside the advice, what the units held were bought for (the ledger's
+//! FIFO lots still open) against what a unit nets today: it only informs,
+//! what was paid is sunk and the advice weighs today's options alone.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -99,11 +103,40 @@ pub struct StockAdvice {
     pub outcome: Option<capital_core::outcome::Outcome>,
     #[serde(default)]
     pub wait_tenths: Option<u8>,
+    /// What the units held were bought for: their average price and the
+    /// units a purchase accounts for (the ledger's FIFO lots still open,
+    /// the newest first); what a unit nets today (at auction after the cut
+    /// and the deposits, or a merchant's price when that is more); and the
+    /// difference over those units. None when no purchase is known.
+    #[serde(default)]
+    pub paid_unit: Option<Copper>,
+    #[serde(default)]
+    pub paid_units: u64,
+    #[serde(default)]
+    pub net_unit: Option<Copper>,
+    #[serde(default)]
+    pub paid_diff: Option<Copper>,
 }
 
 impl Engine {
+    /// What the units the characters hold (bags, bank, mail, on auction)
+    /// were bought for, by item: the ledger's FIFO lots still open
+    /// ([`capital_core::ledger::held_cost`]).
+    pub fn held_costs(&self) -> Result<BTreeMap<ItemId, capital_core::ledger::HeldCost>> {
+        let db = self.db();
+        let entries = db.ledger(i64::MIN / 2, i64::MAX / 2)?;
+        let mut held: BTreeMap<ItemId, u64> = BTreeMap::new();
+        for c in db.characters()?.iter().filter(|c| !c.profile_only()) {
+            for (item, n) in c.stock(&[Location::Bags, Location::Bank, Location::Mail, Location::Auctions]) {
+                *held.entry(item).or_insert(0) += n;
+            }
+        }
+        Ok(capital_core::ledger::held_cost(&entries, &held))
+    }
+
     pub fn stock_advice(&self, market: &MarketKey, now: Timestamp) -> Result<Vec<StockAdvice>> {
         let settings = self.settings()?;
+        let paid = self.held_costs().unwrap_or_default();
         let db = self.db();
         let Some((_, book)) = book_for(&db, &settings, market)? else { return Ok(Vec::new()) };
         let characters: Vec<_> = db.characters()?.into_iter().filter(|c| c.trades_in(market) && !c.profile_only()).collect();
@@ -191,16 +224,19 @@ impl Engine {
                 if crafts == 0 {
                     continue;
                 }
-                // Owned materials count at what selling them would net,
-                // missing ones at their purchase price.
+                // What is held counts toward the crafts' reagents first, at
+                // what selling it would net; only the rest is bought, at its
+                // purchase price.
                 let mut cost: Copper = 0;
                 let mut needs_buying = false;
                 for g in &e.reagents {
                     let need = u64::from(g.quantity.max(1)) * crafts;
-                    let owned = pool.get(&g.item_id).copied().unwrap_or(0) >= need;
-                    let unit = if owned { book.craft_material_value(g.item_id).or(g.unit_cost) } else { g.unit_cost };
-                    cost = cost.saturating_add(unit.unwrap_or(0).saturating_mul(i64::from(g.quantity)));
-                    needs_buying |= !owned;
+                    let held = pool.get(&g.item_id).copied().unwrap_or(0).min(need);
+                    let own = book.craft_material_value(g.item_id).or(g.unit_cost).unwrap_or(0);
+                    let bought = g.unit_cost.unwrap_or(0);
+                    let total = own.saturating_mul(held as Copper).saturating_add(bought.saturating_mul((need - held) as Copper));
+                    cost = cost.saturating_add((total as f64 / crafts as f64).round() as Copper);
+                    needs_buying |= held < need;
                 }
                 // The more of it put on sale, the lower it sells: on average
                 // half the drop at the cap.
@@ -258,6 +294,19 @@ impl Engine {
                 let vendor = info.and_then(|i| i.vendor_sell).unwrap_or(0);
                 sales.push((item, quantity, net_unit - vendor));
             }
+            // What the units held were bought for, against what one nets
+            // today: it informs, the advice above does not weigh it.
+            let auction_unit = sell_net.filter(|v| *v > 0).map(|v| v / quantity.max(1) as Copper);
+            let vendor_unit = info.and_then(|i| i.vendor_sell).filter(|v| *v > 0);
+            let net_unit = match (auction_unit, vendor_unit) {
+                (Some(a), Some(v)) => Some(a.max(v)),
+                (a, v) => a.or(v),
+            };
+            let (paid_unit, paid_units) = paid.get(&item).map_or((None, 0), |h| (Some(h.unit_cost), h.units.min(quantity)));
+            let paid_diff = match (paid_unit, net_unit) {
+                (Some(p), Some(n)) if paid_units > 0 => Some((n - p).saturating_mul(paid_units as Copper)),
+                _ => None,
+            };
             out.push(StockAdvice {
                 item_id: item,
                 name: book.name(item),
@@ -274,6 +323,10 @@ impl Engine {
                 speed: None,
                 outcome: None,
                 wait_tenths: None,
+                paid_unit: paid_unit.filter(|_| paid_units > 0),
+                paid_units,
+                net_unit,
+                paid_diff,
             });
         }
         // What each sale brings, as a range, and whether waiting pays.
@@ -307,6 +360,40 @@ mod tests {
 
     use capital_core::character::Holding;
     use capital_sources::http::MockClient;
+
+    #[test]
+    fn what_the_units_held_cost_sits_beside_what_they_net_today() {
+        use capital_core::ledger::EntryKind;
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        let now = 1_796_400_000;
+        e.seed_demo(now).unwrap();
+        let market = e.active_market().unwrap();
+        let before = e.stock_advice(&market, now).unwrap();
+        let essence = before.iter().find(|a| a.item_id == 900_010).unwrap().clone();
+        assert_eq!((essence.paid_unit, essence.paid_units, essence.paid_diff), (None, 0, None), "nothing bought: nothing said");
+        // Bought at 14s, then more at 10s, some of the first sold: what is
+        // held is the newest units still open.
+        let who = e.characters().unwrap()[0].id.clone();
+        e.add_ledger_entry(&who, EntryKind::Purchase, "Ember Essence (demo)", Some(900_010), 4, -5_600, now - 3 * 86_400, None).unwrap();
+        e.add_ledger_entry(&who, EntryKind::Purchase, "Ember Essence (demo)", Some(900_010), 20, -20_000, now - 2 * 86_400, None).unwrap();
+        e.add_ledger_entry(&who, EntryKind::Sale, "Ember Essence (demo)", Some(900_010), 4, 6_000, now - 86_400, None).unwrap();
+        let after = e.stock_advice(&market, now).unwrap();
+        let a = after.iter().find(|a| a.item_id == 900_010).unwrap();
+        assert_eq!(a.action, essence.action, "what was paid does not change the advice");
+        assert_eq!(a.value, essence.value);
+        assert_eq!((a.paid_unit, a.paid_units), (Some(1_000), a.quantity.min(20)), "the units held came from the 10s lot");
+        // What a unit nets today: at auction, or a merchant's when more.
+        let net = a.net_unit.unwrap();
+        let auction = a.sell_net.filter(|v| *v > 0).map(|v| v / a.quantity as i64);
+        let vendor = a.vendor_value.map(|v| v / a.quantity as i64);
+        assert_eq!(Some(net), auction.max(vendor));
+        assert_eq!(a.paid_diff, Some((net - 1_000) * a.paid_units as i64));
+        // The addon gets the same price paid, for its tooltip.
+        let payload = e.addon_payload(&market, None, &[], now).unwrap();
+        let (_, cost, units) = payload.paid.iter().find(|(i, _, _)| *i == 900_010).copied().unwrap();
+        assert_eq!(cost, 1_000);
+        assert!(units >= a.paid_units && units <= 20);
+    }
 
     #[test]
     fn advises_every_owned_material_across_characters() {

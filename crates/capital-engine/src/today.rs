@@ -291,19 +291,27 @@ impl Engine {
             extra.push(Extra { wanted: o.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None });
         }
         // 4. The sales from stock: what each adds over a merchant's price.
+        // The units the plan's crafts take from stock are the crafts': they
+        // are not sold as well.
         let stock = self.stock_advice(market, now).unwrap_or_default();
+        let taken: std::collections::HashMap<u32, u64> = plan.as_ref().map(|p| p.from_stock.iter().copied().collect()).unwrap_or_default();
         {
             let db = self.db();
             let book = crate::analysis::book_for(&db, &settings, market)?.map(|(_, b)| b);
             drop(db);
             if let Some(book) = book {
                 for a in stock.iter().filter(|a| a.action == "sell") {
-                    let vendor = a.vendor_value.unwrap_or(0) as f64;
-                    let (o, s) = capital_core::outcome::sale_outcome(&book, &price, a.item_id, a.quantity, &draws);
-                    let sample = s.unwrap_or_else(|| point(a.sell_net.unwrap_or(0) as f64));
+                    let quantity = a.quantity.saturating_sub(taken.get(&a.item_id).copied().unwrap_or(0));
+                    if quantity == 0 {
+                        continue;
+                    }
+                    let share = quantity as f64 / a.quantity.max(1) as f64;
+                    let vendor = a.vendor_value.unwrap_or(0) as f64 * share;
+                    let (o, s) = capital_core::outcome::sale_outcome(&book, &price, a.item_id, quantity, &draws);
+                    let sample = s.unwrap_or_else(|| point(a.sell_net.unwrap_or(0) as f64 * share));
                     let step = Step { gold: 0, minutes: at(1.0), value: Sample(sample.0.iter().map(|v| v - vendor).collect()) };
                     actions.push(Action { kind: ActionKind::Sell, item_id: a.item_id, key: format!("sell:{}", a.item_id), name: a.name.clone(), steps: vec![step], evidence: o.evidence, cases: o.cases });
-                    extra.push(Extra { wanted: a.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 0, speed: a.speed.clone(), duration: a.duration });
+                    extra.push(Extra { wanted: quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 0, speed: a.speed.clone(), duration: a.duration });
                 }
             }
         }
@@ -571,4 +579,34 @@ pub(crate) fn times_in_ten(settings: &Settings, n: u8) -> String {
 /// record keeps it (`plan_value`): (median or mean, low, high).
 pub(crate) fn plan_value_of(o: &Outcome) -> (Copper, Option<Copper>, Option<Copper>) {
     (o.p50.unwrap_or(o.mean), o.p10, o.p90)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn what_the_crafts_take_from_stock_is_not_sold_as_well() {
+        let e = Engine::in_memory(Arc::new(capital_sources::http::MockClient::new())).unwrap();
+        let now = 1_796_400_000;
+        e.seed_demo(now).unwrap();
+        let m = e.active_market().unwrap();
+        // A few Moonpetal held: too few for the stock advice to craft with
+        // (it says sell them), all of them taken by the plan's batch.
+        for mut c in e.characters().unwrap() {
+            for h in c.holdings.iter_mut().filter(|h| h.item_id == 900_001) {
+                h.quantity = 4;
+            }
+            e.db().upsert_character(&c).unwrap();
+        }
+        let plan = e.addon_plan(&m, None).unwrap();
+        let taken = plan.from_stock.iter().find(|(i, _)| *i == 900_001).map_or(0, |(_, n)| *n);
+        assert_eq!(taken, 4, "the plan crafts with the Moonpetal held");
+        assert!(e.stock_advice(&m, now).unwrap().iter().any(|a| a.item_id == 900_001 && a.action == "sell"), "the stock advice alone would sell them");
+        let t = e.today(&m, None, now).unwrap();
+        assert!(t.lines.iter().any(|l| l.kind == "craft"), "the batch is in today's plan");
+        assert!(!t.lines.iter().any(|l| l.kind == "sell" && l.item_id == 900_001), "and the Moonpetal it takes are not sold as well: {:?}", t.lines.iter().map(|l| (&l.kind, l.item_id, l.quantity)).collect::<Vec<_>>());
+    }
 }

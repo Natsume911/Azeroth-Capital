@@ -20,6 +20,7 @@ Capture.lua
 Character.lua
 Merchant.lua
 Market.lua
+Sets.lua
 Items.lua
 Routes.lua
 Places.lua

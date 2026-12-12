@@ -245,6 +245,7 @@ impl Engine {
             db.set_setting(ITEM_STATS_KEY, &serde_json::to_string(&cache).unwrap_or_default())?;
         }
         report.ledger_new = db.insert_ledger(&export.ledger)? as u32;
+        db.drop_nameless_ledger_twins()?;
         // Crafts made in game: reagents used up and units made, so what a
         // product sells for is counted against what its reagents cost.
         if !export.produced.is_empty() {

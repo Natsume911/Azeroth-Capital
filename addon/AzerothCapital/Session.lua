@@ -255,11 +255,13 @@ function S.Tasks()
 		end
 	end
 
-	-- Buy: the plan's lines at auction, the path's, the addon's own bargains.
+	-- Buy: the plan's complete sets at auction and at a merchant (only the
+	-- crafts the gold and the listings can complete), the path's, the
+	-- addon's own bargains.
 	local auction, vendor = 0, {}
-	for _, l in ipairs(lists.shopping or {}) do
-		local need = positive(l.n) and l.n - (bought[l.i] or 0) or 0
-		if need > 0 then
+	local sets = d and ns.Sets and ns.Sets.Compute()
+	for _, l in ipairs(sets and ns.Sets.All(sets) or {}) do
+		if l.need > 0 then
 			if l.vendor then
 				vendor[#vendor + 1] = l
 			elseif positive(l.max) then
@@ -267,6 +269,7 @@ function S.Tasks()
 			end
 		end
 	end
+	local held = sets and ns.Sets.WhyLine(sets)
 	local path = ns.Leveling and ns.Leveling.ShoppingLeft and ns.Leveling.ShoppingLeft() or 0
 	local deals = (not d and ns.History) and (#ns.History.Deals() + #ns.History.Carry()) or 0
 	if auction + path + deals > 0 then
@@ -279,7 +282,8 @@ function S.Tasks()
 			title = string.format(ns.T("Compra %s alla casa d'aste", "Buy %s at the auction house"), count(deals, "occasione", "occasioni", "bargain", "bargains"))
 		end
 		add({ key = "buy", place = "auction", title = title, auctionator = auction > 0 and ns.AuctionUI.BuyWithAuctionator() or nil,
-			count = auction + path > 0 and auction + path or deals, what = auction + path > 0 and "materials" or "bargains" })
+			count = auction + path > 0 and auction + path or deals, what = auction + path > 0 and "materials" or "bargains", detail = held or nil })
+		held = nil
 	end
 	if #vendor > 0 then
 		add({ key = "merchant", place = "merchant", item = vendor[1].i,
@@ -333,6 +337,9 @@ function S.Tasks()
 	if undercut > 0 and not (Q and Q.checkedAt and Q.checkedAt >= (tonumber(d.generated) or 0)) then
 		add({ key = "undercut", place = "auction", count = undercut, title = string.format(ns.T("Ricontrolla %s", "Check %s"), count(undercut, "asta superata", "aste superate", "undercut auction", "undercut auctions")) })
 	end
+	-- A planned craft whose set cannot be completed, when nothing else is
+	-- to buy: last, so it holds up nothing.
+	if held then add({ key = "sets", title = held }) end
 	return tasks
 end
 

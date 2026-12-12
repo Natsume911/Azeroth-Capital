@@ -11,7 +11,7 @@ import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore } from "../store";
 import { engine, type Craft, type LevelingStepInfo, type LevelingViewInfo, type Plan, type RecipeOfferInfo, type StockAdviceInfo } from "../generated/engine";
 import { BandFigure, byNum, byText, Chip, Coins, EmptyState, ItemIcon, MetricTile, Money, MoneyField, OutcomeFigure, Panel, Segmented, Select, Spinner, Table, Tabs, TileGrid, Toggle, WarningChips, rangeScale, type Column } from "../components/ui";
-import { SaleChips, holdersText, howInGame, howInGameLabel, stockDetail, stockLine } from "./DashboardParts";
+import { SaleChips, holdersText, howInGame, howInGameLabel, paidLine, stockDetail, stockLine } from "./DashboardParts";
 import "./Crafting.css";
 
 /** Swift's `String.capitalized`: every word with a capital first letter. */
@@ -550,11 +550,16 @@ function StockAdvice() {
       // The advice in one line, the whole sentence (the band in words, whether waiting pays) as its tooltip.
       key: "detail",
       title: L("Cosa fare", "What to do"),
-      render: (a) => (
-        <div class="cr-advice" title={stockDetail(a)}>
-          {stockLine(a, true)}
-        </div>
-      ),
+      // What the units held were bought for, beside what they net today, under it.
+      render: (a) => {
+        const paid = paidLine(a);
+        return (
+          <div class="cr-advice" title={paid ? `${stockDetail(a)}\n${paid}` : stockDetail(a)}>
+            {stockLine(a, true)}
+            {paid && <div class="caption muted">{paid}</div>}
+          </div>
+        );
+      },
     },
     { key: "value", title: L("Valore", "Value"), num: true, sort: byNum((a) => a.value), render: (a) => <Coins copper={a.value} /> },
     {

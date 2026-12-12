@@ -408,6 +408,12 @@ function ns.CaptureMail()
 			-- The third value names the other player: never read.
 			local kind, itemName, _, bid, _, deposit, consignment, _, _, _, qty = GetInboxInvoiceInfo(i)
 			local entry
+			-- The client gives the item's name a moment after the mail: an
+			-- invoice read before is left for the next read, or it would be
+			-- kept twice (once without its name, once with it).
+			if type(itemName) ~= "string" or itemName == "" then
+				kind = nil
+			end
 			if kind == "seller" and bid and bid > 0 then
 				local cut = consignment or 0
 				entry = { kind = "sale", item = itemName, n = qty or 1, amount = bid - cut, cut = cut }

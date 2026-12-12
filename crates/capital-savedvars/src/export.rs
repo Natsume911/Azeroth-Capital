@@ -717,7 +717,8 @@ fn decode_character(key: &str, t: &LuaTable, default_region: Option<&str>, defau
     // addon numbers them when it rewrites its file, and as the app's
     // database was keyed when names were forgotten.
     let mut copies: BTreeMap<String, u32> = BTreeMap::new();
-    let ledger: Vec<LedgerEntry> = list(t, "invoices").filter_map(|i| invoice(&id, i, &mut copies)).collect();
+    let mut ledger: Vec<LedgerEntry> = list(t, "invoices").filter_map(|i| invoice(&id, i, &mut copies)).collect();
+    drop_nameless_twins(&mut ledger);
 
     // { [profession] = { r = highest skill a line with an item asked, t = when } }
     let trainer_reach: BTreeMap<String, u32> = t
@@ -930,6 +931,15 @@ fn holding(e: &LuaTable, location: Location, seen_at: Option<Timestamp>) -> Opti
         },
         listed_house: string(e, "h"),
     })
+}
+
+/// An invoice the addon read before the client had the item's name (saved
+/// by versions before 0.9.1) is the same letter as the one read after with
+/// it: the nameless copy goes when a named one of the same kind, quantity
+/// and amount sits within the hour.
+pub fn drop_nameless_twins(entries: &mut Vec<LedgerEntry>) {
+    let named: Vec<(EntryKind, u64, i64, i64)> = entries.iter().filter(|e| !e.item_name.is_empty()).map(|e| (e.kind, e.quantity, e.amount, e.at)).collect();
+    entries.retain(|e| !e.item_name.is_empty() || !named.iter().any(|(k, q, a, at)| *k == e.kind && *q == e.quantity && *a == e.amount && (at - e.at).abs() < 3_600));
 }
 
 fn invoice(character_id: &str, i: &LuaTable, copies: &mut BTreeMap<String, u32>) -> Option<LedgerEntry> {
@@ -1427,5 +1437,22 @@ mod tests {
         assert!(matches!(decode_file("AzerothCapitalDB = 3"), Err(ExportError::NotATable)));
         assert!(matches!(decode_file("AzerothCapitalDB = { schema = 99 }"), Err(ExportError::UnsupportedSchema(99))));
         assert!(matches!(decode_file("AzerothCapitalDB = { schema = 1 }"), Err(ExportError::UnsupportedSchema(1))));
+    }
+}
+
+#[cfg(test)]
+mod nameless_twin_tests {
+    use super::*;
+
+    fn entry(id: &str, name: &str, at: i64) -> LedgerEntry {
+        LedgerEntry { id: id.into(), at, character_id: "c".into(), kind: EntryKind::Purchase, item_id: None, item_name: name.into(), quantity: 57, amount: -83_700, fee: 0, counterparty: None, note: None }
+    }
+
+    #[test]
+    fn an_invoice_read_before_its_name_is_not_kept_twice() {
+        let mut l = vec![entry("a", "", 1_000), entry("b", "Firebloom", 1_200), entry("c", "", 9_000)];
+        drop_nameless_twins(&mut l);
+        let ids: Vec<&str> = l.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, ["b", "c"], "the nameless twin goes; a nameless invoice with no named twin stays");
     }
 }

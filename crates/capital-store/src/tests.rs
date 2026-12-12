@@ -680,3 +680,13 @@ fn measured_hours_fill_the_gaps_and_keep_to_thirty_days() {
     s.enforce_retention(now + 26 * DAY, 30 * DAY).unwrap();
     assert!(s.tk_items(&market()).unwrap().is_empty(), "downloaded again when still wanted, after its data has gone");
 }
+
+#[test]
+fn nameless_ledger_twins_are_removed() {
+    use capital_core::ledger::{EntryKind, LedgerEntry};
+    let mut db = Store::open_in_memory().unwrap();
+    let entry = |id: &str, name: &str, at: i64| LedgerEntry { id: id.into(), at, character_id: "c".into(), kind: EntryKind::Purchase, item_id: None, item_name: name.into(), quantity: 57, amount: -83_700, fee: 0, counterparty: None, note: None };
+    db.insert_ledger(&[entry("a", "", 1_000), entry("b", "Firebloom", 1_200), entry("c", "", 9_000)]).unwrap();
+    assert_eq!(db.drop_nameless_ledger_twins().unwrap(), 1, "only the twin of a named row");
+    assert_eq!(db.drop_nameless_ledger_twins().unwrap(), 0);
+}

@@ -126,7 +126,7 @@ mod tests {
     fn renders_plan_and_ledger() {
         let plan = ProductionPlan {
             crafts: vec![],
-            shopping: vec![ShoppingLine { item_id: 3371, name: "Empty Vial".into(), quantity: 20, cost: 80, from_vendor: true, used_for: vec![] }],
+            shopping: vec![ShoppingLine { item_id: 3371, name: "Empty Vial".into(), quantity: 20, cost: 80, from_vendor: true, used_for: vec![], for_crafts: vec![] }],
             from_stock: vec![],
             cash_needed: 80,
             cash_available: 100,

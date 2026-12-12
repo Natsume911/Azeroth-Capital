@@ -1321,6 +1321,14 @@ pub struct StockAdviceInfo {
     /// ("in three days it is worth more 6 times in 10").
     pub outcome: Option<OutcomeInfo>,
     pub wait_tenths: Option<u8>,
+    /// What the units held were bought for (the ledger's FIFO lots still
+    /// open): the average price and the units it covers; what a unit nets
+    /// today; the difference over those units. It informs only: the advice
+    /// weighs today's options alone.
+    pub paid_unit: Option<i64>,
+    pub paid_units: u64,
+    pub net_unit: Option<i64>,
+    pub paid_diff: Option<i64>,
 }
 
 impl From<engine::StockAdvice> for StockAdviceInfo {
@@ -1352,6 +1360,10 @@ impl From<engine::StockAdvice> for StockAdviceInfo {
             speed: a.speed,
             outcome: outcome_info(&a.outcome),
             wait_tenths: a.wait_tenths,
+            paid_unit: a.paid_unit,
+            paid_units: a.paid_units,
+            net_unit: a.net_unit,
+            paid_diff: a.paid_diff,
         }
     }
 }

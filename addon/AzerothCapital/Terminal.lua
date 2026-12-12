@@ -164,13 +164,14 @@ end
 -- The cycle as the app planned it, with what is already done this session.
 function T.Cycle()
 	local lists = ns.Lists()
-	local bought = (ns.Queue and ns.Queue.Ledger and ns.Queue.Ledger().bought) or {}
 	local c = { buy = 0, cost = 0, merchant = 0, crafts = {}, posts = 0 }
-	for _, l in ipairs(lists.shopping or {}) do
-		local need = positive(l.n) and l.n - (bought[l.i] or 0) or 0
-		if need > 0 then
+	-- What there is to buy: the plan's complete sets only (Sets.lua).
+	local sets = ns.AppData() and ns.Sets and ns.Sets.Compute()
+	c.sets = sets
+	for _, l in ipairs(sets and ns.Sets.All(sets) or {}) do
+		if l.need > 0 then
 			if l.vendor then c.merchant = c.merchant + 1
-			elseif positive(l.max) then c.buy, c.cost = c.buy + 1, c.cost + need * l.max end
+			elseif positive(l.max) then c.buy, c.cost = c.buy + 1, c.cost + (l.cost or l.need * l.max) end
 		end
 	end
 	for _, line in ipairs(lists.crafts or {}) do
@@ -198,16 +199,21 @@ function T.Missing(spell, crafts, names)
 	local out = {}
 	if not (sch and type(sch.r) == "table") then return out end
 	local count = C_Item and C_Item.GetItemCount
+	-- What the plan buys now: the complete sets' lines only.
 	local shop = {}
-	for _, l in ipairs(ns.Lists().shopping or {}) do shop[l.i] = l end
+	local sets = ns.AppData() and ns.Sets and ns.Sets.Compute()
+	for _, l in ipairs(sets and ns.Sets.All(sets) or {}) do shop[l.i] = l end
 	for _, r in ipairs(sch.r) do
 		local id, need = r[1], (tonumber(r[2]) or 0) * (tonumber(crafts) or 1)
 		local bags = count and count(id, false) or 0
 		if id and need > bags then
 			local all = count and count(id, true) or bags
 			local l = shop[id]
+			-- A reagent of a craft whose set cannot be completed: why.
+			local b = not l and sets and ns.Sets.BatchOf(sets, id)
 			out[#out + 1] = { i = id, name = T.Name(id, names), need = need, have = bags, bank = math.max(0, (tonumber(all) or bags) - bags),
-				buy = l and not l.vendor and tonumber(l.max) or nil, vendor = l and l.vendor and true or false }
+				buy = l and not l.vendor and tonumber(l.max) or nil, vendor = l and l.vendor and true or false,
+				wait = b and b.fit == 0 and ns.Sets.WhyNot(b) or nil }
 		end
 	end
 	return out
@@ -254,6 +260,7 @@ function T.CraftState(k, names)
 				if m.bank >= m.need - m.have then where = string.format(ns.T("in banca (%d)", "in the bank (%d)"), m.bank)
 				elseif m.buy then where = string.format(ns.T("nella lista d'acquisto, ≤ %s", "on the shopping list, ≤ %s"), money(m.buy))
 				elseif m.vendor then where = ns.T("dal mercante", "from a merchant")
+				elseif m.wait then where = m.wait
 				else where = ns.T("non nella lista: sincronizza per un piano nuovo", "not on the list: sync for a new plan") end
 				tip[#tip + 1] = string.format(ns.T("%s: ne servono %d, nelle borse %d (%s)", "%s: %d needed, %d in your bags (%s)"), m.name, m.need, m.have, where)
 			end
@@ -425,6 +432,9 @@ function T.StockAdvice(limit)
 		local name = ns.Plain(l.name or "")
 		local tip = { string.format("%d× %s", l.n or 0, name) }
 		if type(l.text) == "string" and l.text ~= "" then tip[#tip + 1] = ns.Plain(l.text) end
+		-- What the units held were bought for, beside what they net today.
+		local paid = ns.PaidLine and ns.PaidLine(l.i)
+		if paid then tip[#tip + 1] = paid .. "." end
 		tip[#tip + 1] = ns.T("Clic: prezzi e storico dell'oggetto.", "Click: the item's prices and history.")
 		out[#out + 1] = { string.format("%d× %s", l.n or 0, name), (words[l.action] or "") .. " · " .. short(tonumber(l.value)), l.i, tip }
 	end
@@ -578,8 +588,17 @@ function T.Item(id)
 	if not item.change24 and ns.History then item.change24 = ns.History.Change(id) end
 	item.soldOwn = ns.SalesSource and ns.SalesSource(id) == "scans"
 	local lists = ns.Lists()
-	for _, l in ipairs(lists.shopping or {}) do
-		if l.i == id then item.notes[#item.notes + 1] = string.format(ns.T("Nel piano: compra %d, al massimo %s l'uno.", "In the plan: buy %d, at most %s each."), l.n or 0, money(l.max)) end
+	-- The plan's purchase of it (a complete set: which craft it is for and
+	-- what else the set needs), or what it is held for, or why to wait.
+	local sets = d and ns.Sets and ns.Sets.Compute()
+	local line = sets and ns.Sets.LineFor(sets, id)
+	local reagent = sets and not line and ns.Sets.ReagentText(sets, id, true)
+	if line and line.set then
+		item.notes[#item.notes + 1] = string.format(ns.T("Nel piano: %s, al massimo %s l'uno.", "In the plan: %s, at most %s each."), ns.Sets.BuyText(line, true), money(line.max))
+	elseif line then
+		item.notes[#item.notes + 1] = string.format(ns.T("Nel piano: compra %d, al massimo %s l'uno.", "In the plan: buy %d, at most %s each."), line.need, money(line.max))
+	elseif reagent then
+		item.notes[#item.notes + 1] = ns.T("Nel piano: ", "In the plan: ") .. reagent .. "."
 	end
 	for _, l in ipairs(lists.posts or {}) do
 		if l.i == id then item.notes[#item.notes + 1] = string.format(ns.T("Da vendere: %d a %s, mai sotto %s.", "To sell: %d at %s, never below %s."), l.n or 0, money(l.normal), money(l.min)) end
@@ -590,6 +609,9 @@ function T.Item(id)
 	for _, l in ipairs(term().stock or {}) do
 		if l.i == id and type(l.text) == "string" then item.notes[#item.notes + 1] = ns.T("Le tue scorte: ", "Your stock: ") .. ns.Plain(l.text) end
 	end
+	-- What the units held were bought for, beside what they net today.
+	local paid = ns.PaidLine and ns.PaidLine(id)
+	if paid then item.notes[#item.notes + 1] = paid .. "." end
 	-- An item that teaches a recipe: whether it is worth buying.
 	local advice = ns.RecipeItems and ns.RecipeItems.Advice(id)
 	if advice then
@@ -1169,20 +1191,26 @@ local function fillProduction(p)
 		p.crafts:SetTitle(ns.T("Ricette che rendono (per craft · pronti)", "Recipes that pay (per craft · ready)"))
 		p.crafts:Fill(recipeLines(15), ns.T("Apri una professione, e la casa d'aste per i prezzi.", "Open a profession, and the auction house for prices."))
 	end
-	local bought = (ns.Queue and ns.Queue.Ledger and ns.Queue.Ledger().bought) or {}
+	-- What to buy now: the plan's complete sets, a craft's reagents
+	-- together, each saying which craft it is for; then a line for each
+	-- craft whose set cannot be completed, and why.
 	local shop = {}
-	for _, l in ipairs(ns.Lists().shopping or {}) do
-		local need = positive(l.n) and l.n - (bought[l.i] or 0) or 0
-		local left = string.format("%d× %s", math.max(0, need), ns.Plain(l.name or ""))
-		local right = need <= 0 and GREEN .. ns.T("comprato", "bought") .. "|r" or (l.vendor and ns.T("mercante", "merchant") or ("≤ " .. money(l.max)))
+	local sets = c.sets
+	for _, l in ipairs(sets and ns.Sets.All(sets) or {}) do
+		local left = string.format("%d× %s", l.need, l.name or "")
+		local right = l.vendor and ns.T("mercante", "merchant") or ("≤ " .. money(l.max))
+		if l.set then right = GREY .. ns.Sets.For(l) .. "|r  " .. right end
 		-- A click with the auction house open searches the material there,
 		-- as a shopping list should; else its page in the Market tab.
-		local item, name = l.i, ns.Plain(l.name or "")
-		local tip = { name, l.vendor and ns.T("Si compra dal mercante.", "Bought from a merchant.")
+		local item, name = l.i, l.name or ""
+		local tip = { name, ns.Sets.BuyText(l, true) .. ".", l.vendor and ns.T("Si compra dal mercante.", "Bought from a merchant.")
 			or ns.T("Clic con la casa d'aste aperta: lo cerca lì. Altrimenti apre la sua scheda nel Mercato.", "Click with the auction house open: it searches it there. Else it opens its page in the Market tab.") }
 		shop[#shop + 1] = { left, right, item, tip, function()
 			if not (ns.Items and ns.Items.ToAuction(item, name)) then T.ShowItem(item) end
 		end }
+	end
+	for _, why in ipairs(sets and sets.why or {}) do
+		shop[#shop + 1] = { RED .. why .. "|r", "", nil, { why, ns.Sets.GoldText(sets) } }
 	end
 	p.shop:Fill(shop, data() and ns.T("Niente da comprare.", "Nothing to buy.") or ns.T("La lista della spesa nasce dal piano dell'app.", "The shopping list comes from the app's plan."))
 	-- Secure buttons change only out of combat.

@@ -2,11 +2,15 @@
 -- (Blizzard_AuctionHouseUI, read from the client's own UI source):
 --
 --   Buy    a slim strip over the window with the shopping list's lines as
---          chips ("Earthroot ×20 ≤ 15s"). A click runs the game's own
---          search; on the game's commodity buy page the quantity box gets
---          what is left to buy and the price ceiling shows under the
---          game's price. The game's Buy button buys; a bought line leaves
---          the strip (the ledger counts purchases from any window).
+--          chips ("Earthroot ×20 ≤ 15s"), the plan's by complete sets, a
+--          craft's reagents together (Sets.lua): a craft the gold or the
+--          listings cannot complete offers nothing, and the strip says
+--          why in one line. A click runs the game's own search; on the
+--          game's commodity buy page the quantity box gets what is left to
+--          buy and the price ceiling, the craft and the rest of its set
+--          show under the game's price. The game's Buy button buys; a
+--          bought line leaves the strip (the ledger counts purchases from
+--          any window).
 --   Sell   an item put in the game's sell window gets the seller's guard's
 --          price and the length the duration advice picks, with one line
 --          under the Post button saying why (Guard.lua). The game's Post
@@ -57,17 +61,18 @@ end
 
 -- ------------------------------------------------------------------ chips
 
--- The lines still to buy at this house: the plan's (Auctionator's list or
--- not), the path's, the bargains, the trades to carry. { i, name, need,
--- max, kind }
+-- The lines still to buy at this house: the plan's complete sets
+-- (Auctionator's list or not), the path's, the bargains, the trades to
+-- carry. { i, name, need, max, kind }; second value: the sets (Sets.lua).
 function A.Lines()
 	local Q = ns.Queue
 	local out = {}
 	if not (Q and Q.BuyList) then return out end
-	for _, e in ipairs((Q.BuyList(true))) do
+	local list, _, _, _, sets = Q.BuyList(true)
+	for _, e in ipairs(list) do
 		if (tonumber(e.need) or 0) > 0 and (tonumber(e.max) or 0) > 0 then out[#out + 1] = e end
 	end
-	return out
+	return out, sets
 end
 
 -- What was added to a frame (for the self-test and the tests).
@@ -97,6 +102,16 @@ local function chipTooltip(self)
 		GameTooltip:AddLine(T("Il tasto del Prossimo passo le cerca una dopo l'altra.", "The Next step key searches them one after another."), 0.6, 0.6, 0.6, true)
 	else
 		GameTooltip:AddLine(tostring(e.name), 0.85, 0.72, 0.4)
+		if e.set and ns.Sets then
+			-- What it is for and the rest of the set; all of it on Shift.
+			local shift = IsShiftKeyDown and IsShiftKeyDown() and true or false
+			GameTooltip:AddLine(ns.Sets.BuyText(e, shift), 1, 1, 1, true)
+			GameTooltip:AddLine(string.format(T("A non più di %s l'uno.", "At no more than %s each."), ns.Coins(e.max)), 0.75, 0.75, 0.75, true)
+			if shift and A.sets then GameTooltip:AddLine(ns.Sets.GoldText(A.sets), 0.6, 0.6, 0.6, true) end
+			GameTooltip:AddLine(T("Clic: la cerca. Sulla pagina del gioco la quantità è già scritta; compri col pulsante Compra.", "Click: searches it. On the game's page the quantity is already written; you buy with its Buy button."), 0.6, 0.6, 0.6, true)
+			GameTooltip:Show()
+			return
+		end
 		GameTooltip:AddLine(string.format(T("Ne mancano %d, a non più di %s l'uno.", "%d still to buy, at no more than %s each."), e.need, ns.Coins(e.max)), 1, 1, 1, true)
 		local why = e.kind == "deal" and T("Un'occasione: rivendila.", "A bargain: sell it again.")
 			or (e.kind == "carry" and T("Da rivendere all'altra casa d'aste.", "To sell at the other auction house."))
@@ -137,6 +152,11 @@ function A.BuildStrip()
 	bar.label:SetPoint("LEFT", bar, "LEFT", 0, 0)
 	bar.label:SetText(T("Da comprare:", "To buy:"))
 	bar.chips, bar.more = {}, false
+	-- Why a planned craft offers nothing (no complete set), in one line:
+	-- after the label when there are no chips, above them when there are.
+	bar.why = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	bar.why:SetTextColor(1, 0.76, 0.3)
+	bar.why:Hide()
 	A.bar = bar
 	return bar
 end
@@ -151,8 +171,8 @@ end
 function A.RefreshChips()
 	local bar = A.bar
 	if not bar then return 0 end
-	local lines = A.Lines()
-	A.shown = lines
+	local lines, sets = A.Lines()
+	A.shown, A.sets = lines, sets
 	local room = tonumber(bar.GetWidth and bar:GetWidth()) or 0
 	if room <= 0 then room = 700 end
 	local x = width(bar.label, bar.label:GetText()) + 8
@@ -192,7 +212,20 @@ function A.RefreshChips()
 		bar.chips[i].entry = false
 		bar.chips[i]:Hide()
 	end
-	if #lines == 0 then bar:Hide() else bar:Show() end
+	local Q = ns.Queue
+	local why = sets and ns.Sets and Q and Q.HouseMatches and Q.HouseMatches() and ns.Sets.WhyLine(sets) or nil
+	A.why = why
+	if bar.why then
+		bar.why:ClearAllPoints()
+		if why and #lines == 0 then
+			bar.why:SetPoint("LEFT", bar.label, "RIGHT", 6, 0)
+		elseif why then
+			bar.why:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, 2)
+		end
+		bar.why:SetText(why or "")
+		if why then bar.why:Show() else bar.why:Hide() end
+	end
+	if #lines == 0 and not why then bar:Hide() else bar:Show() end
 	A.used = used
 	return #lines
 end
@@ -261,6 +294,10 @@ function A.UpdateCeiling(unitPrice)
 	elseif price and price > e.max then
 		text:SetText(string.format(T("Sopra il tuo tetto di %s: comprane meno o aspetta.", "Over your ceiling of %s: buy fewer or wait."), ns.Coins(e.max)))
 		text:SetTextColor(RED[1], RED[2], RED[3])
+	elseif e.set and ns.Sets then
+		-- The craft it is for, and the rest of its set on the line below.
+		text:SetText(string.format(T("Tetto %s · %d %s", "Ceiling %s · %d %s"), ns.Coins(e.max), e.need, ns.Sets.For(e)) .. "\n(" .. ns.Sets.Also(e) .. ")")
+		text:SetTextColor(GREEN[1], GREEN[2], GREEN[3])
 	else
 		text:SetText(string.format(T("Tetto %s · ne mancano %d", "Ceiling %s · %d to go"), ns.Coins(e.max), e.need))
 		text:SetTextColor(GREEN[1], GREEN[2], GREEN[3])
@@ -556,7 +593,7 @@ function A.Next()
 		A.WriteBuyQuantity(onPage)
 		if d.QuantityInput:GetQuantity() ~= before then return "quantity" end
 	end
-	local lines = A.Lines()
+	local lines, sets = A.Lines()
 	if #lines > 0 then
 		local current = (onPage and A.Line(onPage)) and onPage or A.lastChip
 		local pick = lines[1]
@@ -585,7 +622,9 @@ function A.Next()
 		pcall(ah.SetDisplayMode, ah, AuctionHouseFrameDisplayMode.Auctions)
 		return "auctions"
 	end
-	ns.Print(T("niente da comprare, vendere o annullare qui.", "nothing to buy, sell or cancel here."))
+	-- A planned craft held back (no complete set) says why.
+	local why = sets and ns.Sets and ns.Sets.WhyLine(sets)
+	ns.Print(why or T("niente da comprare, vendere o annullare qui.", "nothing to buy, sell or cancel here."))
 	return "idle"
 end
 
@@ -702,9 +741,15 @@ ns.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function() later(A.RefreshChips, 0.2) 
 ns.On("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, itemID)
 	later(function()
 		A.OnSellResults(itemID)
+		-- What the search found decides which sets can be completed.
+		if A.bar and ns.Items and ns.Items.AuctionOpen() then A.RefreshChips() end
 		A.WriteBuyQuantity(itemID)
 		paintAuctionsSoon()
 	end, 0.05)
+end)
+-- The gold of the moment pays the sets: the chips follow it.
+ns.On("PLAYER_MONEY", function()
+	if ns.Items and ns.Items.AuctionOpen() then soon("chips", A.RefreshChips, 0.2) end
 end)
 ns.On("ITEM_SEARCH_RESULTS_UPDATED", function(_, itemKey)
 	later(function()

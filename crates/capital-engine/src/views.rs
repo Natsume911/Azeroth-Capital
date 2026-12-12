@@ -302,7 +302,8 @@ impl Engine {
         let (expected_price_1d, expected_price_3d) = (expected(1.0), expected(3.0));
         // The house's check of the pull back toward the week, for the group
         // of its items by copper traded a day this one is in: where the pull
-        // lost to the price staying on the last days, the price stays.
+        // was significantly worse than the price staying on the last days
+        // (or that choice is kept for lack of evidence), the price stays.
         drop(db);
         let held = match self.pull_gate(market)? {
             Some(gate) if gate.groups.iter().any(|g| g.stays) => book.as_ref().is_some_and(|(s, _)| {

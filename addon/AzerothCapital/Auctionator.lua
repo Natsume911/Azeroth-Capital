@@ -41,25 +41,34 @@ function A.Term(api, name, ceiling, quantity)
 	return '"' .. name .. '"'
 end
 
--- What is still to buy: the shopping list less what was bought since the
--- app's export (with any window), and the bargains. None when the app's
--- prices are for another region or ruleset than this character's.
+-- What is still to buy: the plan's complete sets, a craft's reagents
+-- together and only crafts the gold (less the plan's reserve) and the
+-- listings can complete (Sets.lua), and the bargains within the gold the
+-- sets leave. None when the app's prices are for another region or
+-- ruleset than this character's.
 function A.Lists(api)
 	local shop, deals = {}, {}
 	if ns.Queue.OtherEconomy() then return shop, deals end
 	local bought = ns.Queue.Ledger().bought
-	for _, l in ipairs(ns.Lists().shopping or {}) do
-		local need = (tonumber(l.n) or 0) - (bought[l.i] or 0)
-		if not l.vendor and need > 0 and type(l.name) == "string" then
-			shop[#shop + 1] = A.Term(api, ns.Plain(l.name), tonumber(l.max), need)
+	local d = ns.AppData()
+	local sets = ns.Sets and ns.Sets.Compute()
+	for _, e in ipairs(sets and ns.Sets.All(sets) or {}) do
+		if not e.vendor and e.need > 0 and type(e.name) == "string" then
+			shop[#shop + 1] = A.Term(api, e.name, tonumber(e.max), e.need)
 		end
 	end
-	local d = ns.AppData()
 	-- Without the app: the bargains from the addon's own scans.
 	local list = d and d.deals or (ns.History and ns.History.Deals()) or {}
+	local left = sets and sets.left or 0
 	for _, l in ipairs(list) do
 		if type(l.name) == "string" and not bought[l.i] then
-			deals[#deals + 1] = A.Term(api, ns.Plain(l.name), tonumber(l.max), tonumber(l.n))
+			local n, max = tonumber(l.n), tonumber(l.max)
+			-- With the app, no more than the gold the sets leave pays.
+			if d and n and max and max > 0 then
+				n = math.min(n, math.floor(math.max(0, left) / max))
+				left = left - n * max
+			end
+			if not d or (n and n > 0) then deals[#deals + 1] = A.Term(api, ns.Plain(l.name), max, n) end
 		end
 	end
 	return shop, deals

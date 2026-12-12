@@ -33,10 +33,12 @@ local function rowText(e)
 	local tag = e.kind == "deal" and ns.T(" (occasione)", " (bargain)") or ""
 	-- Bought here to be sold at another house.
 	if e.kind == "carry" then tag = " |cffd9b866→ " .. Q.HouseName(e.to) .. "|r" end
+	-- A line of the plan's sets: the craft it is for.
+	if e.set and e.uses and e.uses[1] and ns.Sets then tag = " |cff9d9d9d· " .. ns.Sets.For(e) .. "|r" end
 	local right = "≤ " .. ns.Money(e.max)
 	-- Once searched: how many are on sale within the ceiling.
 	if e.loss then
-		right = "|cffff6060" .. ns.T("non conviene", "not worth it") .. "|r"
+		right = "|cffff6060" .. (e.held and ns.T("set incompleto", "set incomplete") or ns.T("non conviene", "not worth it")) .. "|r"
 	elseif e.results and (e.available or 0) > 0 then
 		right = string.format("|cff60ff60%d|r ≤ %s", e.available, ns.Money(e.max))
 	elseif e.results then

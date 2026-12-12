@@ -71,6 +71,21 @@ pub struct ShopLine {
     /// The number of the advice this line is (`k`): the addon writes it
     /// beside what it does from the line.
     pub advice: Option<i64>,
+    /// The planned crafts the line is for (spell, units bought for it), the
+    /// biggest share first: the addon offers a craft's reagents together
+    /// and says what each purchase is for.
+    pub used_for: Vec<(u32, u64)>,
+}
+
+/// One reagent of a planned craft, for one craft.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CraftReagent {
+    pub item_id: u32,
+    pub per_craft: u32,
+    /// The plan buys it from a merchant (never at the auction house), at
+    /// this unit price when known.
+    pub vendor: bool,
+    pub vendor_price: Option<i64>,
 }
 
 /// A bargain to buy and resell.
@@ -157,6 +172,9 @@ pub struct CraftLine {
     pub cost: i64,
     pub units: f64,
     pub paper: Option<(i64, i64, i64)>,
+    /// What one craft takes: the addon checks the whole set is held, on
+    /// sale within its ceiling and paid for before offering any of it.
+    pub reagents: Vec<CraftReagent>,
 }
 
 /// An item that teaches a recipe, valued before it is bought: what one
@@ -260,6 +278,12 @@ pub struct CharacterLists {
     /// The plan's expected profit and the gold it spends.
     pub plan_profit: i64,
     pub plan_cash: i64,
+    /// The gold the plan was made with, the share of it kept in reserve and
+    /// the character it is for: in game the purchases are weighed against
+    /// the gold of the moment less that reserve.
+    pub plan_gold: i64,
+    pub plan_reserve: f64,
+    pub plan_for: Option<String>,
     /// Today's plan as one number ([`crate::TodayPlan`]): its median and
     /// band, its mean, the cases behind it, and its lines (none: nothing to
     /// do); `None` for the characters past the first few.
@@ -354,6 +378,10 @@ pub struct AddonPayload {
     /// What the priced items usually sold for here lately (those with a
     /// known usual price): a sale is not expected far above it.
     pub usual: Vec<(u32, i64)>,
+    /// What the units the characters hold were bought for: (item, average
+    /// price, units it covers), from the ledger's FIFO lots still open. The
+    /// addon's tooltip sets it beside what they net today.
+    pub paid: Vec<(u32, i64, u64)>,
     pub shopping: Vec<ShopLine>,
     pub deals: Vec<DealLine>,
     pub posts: Vec<PostLine>,
@@ -428,6 +456,45 @@ fn advice_field(advice: Option<i64>) -> String {
     advice.filter(|k| *k > 0).map(|k| format!(" k = {k},")).unwrap_or_default()
 }
 
+/// ` u = { { s = spell, n = units }, … },` for a shopping line bought for
+/// planned crafts, nothing otherwise.
+fn uses_field(uses: &[(u32, u64)]) -> String {
+    if uses.is_empty() {
+        return String::new();
+    }
+    let parts: Vec<String> = uses.iter().map(|(spell, n)| format!("{{ s = {spell}, n = {n} }}")).collect();
+    format!(" u = {{ {} }},", parts.join(", "))
+}
+
+/// ` r = { { i = item, n = per craft[, v = true, p = merchant's price] }, … },`
+/// for a planned craft whose reagents are known.
+fn reagents_field(reagents: &[CraftReagent]) -> String {
+    if reagents.is_empty() {
+        return String::new();
+    }
+    let parts: Vec<String> = reagents
+        .iter()
+        .map(|r| {
+            let mut t = format!("{{ i = {}, n = {}", r.item_id, r.per_craft);
+            if r.vendor {
+                t.push_str(", v = true");
+                if let Some(p) = r.vendor_price.filter(|p| *p > 0) {
+                    let _ = write!(t, ", p = {p}");
+                }
+            }
+            t.push_str(" }");
+            t
+        })
+        .collect();
+    format!(" r = {{ {} }},", parts.join(", "))
+}
+
+/// The planner's reserve as the addon reads it: a share between 0 and
+/// 0.95 (the default quarter when unknown).
+fn reserve_of(r: f64) -> f64 {
+    if r.is_finite() { r.clamp(0.0, 0.95) } else { 0.25 }
+}
+
 /// A finite number for Lua, or `nil`.
 fn lua_number(v: Option<f64>) -> String {
     match v.filter(|x| x.is_finite()) {
@@ -465,6 +532,11 @@ pub fn render(p: &AddonPayload) -> String {
     for (id, usual) in p.usual.iter().filter(|(_, u)| *u > 0).take(MAX_PRICED_ITEMS) {
         let _ = writeln!(s, "\t\t[{id}] = {usual},");
     }
+    // What the units held were bought for: [itemID] = { c = average price, n = units }.
+    s.push_str("\t},\n\tpaid = {\n");
+    for (id, cost, units) in p.paid.iter().filter(|(_, c, n)| *c > 0 && *n > 0).take(MAX_PRICED_ITEMS) {
+        let _ = writeln!(s, "\t\t[{id}] = {{ c = {cost}, n = {units} }},");
+    }
     // How to sell: [itemID] = { d = hours, p = tenths sold out, t = hours, q = lot, u = hours between undercuts }
     s.push_str("\t},\n\tsell = {\n");
     for l in p.sell.iter().take(MAX_SELL_LINES) {
@@ -489,13 +561,14 @@ pub fn render(p: &AddonPayload) -> String {
     for l in &p.shopping {
         let _ = writeln!(
             s,
-            "\t\t{{ i = {}, n = {}, cost = {}, max = {}, vendor = {},{} name = {} }},",
+            "\t\t{{ i = {}, n = {}, cost = {}, max = {}, vendor = {},{}{} name = {} }},",
             l.item_id,
             l.quantity,
             l.cost,
             l.max_unit,
             l.from_vendor,
             advice_field(l.advice),
+            uses_field(&l.used_for),
             lua_string(&l.name)
         );
     }
@@ -529,7 +602,7 @@ pub fn render(p: &AddonPayload) -> String {
     }
     s.push_str("\t},\n\tcrafts = {\n");
     for c in &p.crafts {
-        let _ = writeln!(s, "\t\t{{ spell = {}, n = {}, profit = {},{} name = {} }},", c.spell_id, c.crafts, c.profit, advice_field(c.advice), lua_string(&c.name));
+        let _ = writeln!(s, "\t\t{{ spell = {}, n = {}, profit = {},{}{} name = {} }},", c.spell_id, c.crafts, c.profit, advice_field(c.advice), reagents_field(&c.reagents), lua_string(&c.name));
     }
     s.push_str("\t},\n\tchars = {\n");
     for c in &p.characters {
@@ -538,13 +611,14 @@ pub fn render(p: &AddonPayload) -> String {
         for l in &c.shopping {
             let _ = writeln!(
                 s,
-                "\t\t\t\t{{ i = {}, n = {}, cost = {}, max = {}, vendor = {},{} name = {} }},",
+                "\t\t\t\t{{ i = {}, n = {}, cost = {}, max = {}, vendor = {},{}{} name = {} }},",
                 l.item_id,
                 l.quantity,
                 l.cost,
                 l.max_unit,
                 l.from_vendor,
                 advice_field(l.advice),
+                uses_field(&l.used_for),
                 lua_string(&l.name)
             );
         }
@@ -564,7 +638,7 @@ pub fn render(p: &AddonPayload) -> String {
         }
         s.push_str("\t\t\t},\n\t\t\tcrafts = {\n");
         for k in &c.crafts {
-            let _ = writeln!(s, "\t\t\t\t{{ spell = {}, n = {}, profit = {},{} name = {} }},", k.spell_id, k.crafts, k.profit, advice_field(k.advice), lua_string(&k.name));
+            let _ = writeln!(s, "\t\t\t\t{{ spell = {}, n = {}, profit = {},{}{} name = {} }},", k.spell_id, k.crafts, k.profit, advice_field(k.advice), reagents_field(&k.reagents), lua_string(&k.name));
         }
         s.push_str("\t\t\t},\n");
         if let Some(role) = &c.role {
@@ -579,7 +653,13 @@ pub fn render(p: &AddonPayload) -> String {
         for id in c.want.iter().take(200) {
             let _ = write!(s, " {id},");
         }
-        let _ = writeln!(s, " }},\n\t\t\tplan = {{ profit = {}, cash = {} }},", c.plan_profit, c.plan_cash);
+        // The plan's figures, the gold it was made with, the share of it
+        // kept back and the character it is for.
+        let _ = write!(s, " }},\n\t\t\tplan = {{ profit = {}, cash = {}, gold = {}, reserve = {:.3}", c.plan_profit, c.plan_cash, c.plan_gold.max(0), reserve_of(c.plan_reserve));
+        if let Some(who) = &c.plan_for {
+            let _ = write!(s, ", who = {}", lua_string(who));
+        }
+        s.push_str(" },\n");
         // Today's plan as one number: the band only when it is measured
         // (`ev = "market"`); else the mean alone, said to have no range.
         if let Some((o, n_lines)) = &c.today {
@@ -946,6 +1026,9 @@ impl Engine {
             })
             .collect();
         let basis = self.db().setting(BASIS_KEY)?.and_then(|v| v.parse::<Timestamp>().ok());
+        // What the units held were bought for (before the database guard
+        // below: it takes it on its own).
+        let paid: Vec<(u32, i64, u64)> = self.held_costs().unwrap_or_default().into_iter().map(|(i, h)| (i, h.unit_cost, h.units)).collect();
         let trading = self.trading(market, None, now).ok();
         let routes: Vec<RoutePlan> = zones.iter().filter_map(|z| self.route(z, None).ok()).filter(|r| !r.points.is_empty()).collect();
         // What probably sold while the game was closed first, then the
@@ -970,7 +1053,7 @@ impl Engine {
         });
         let db = self.db();
         let Some((snapshot, book)) = book_for(&db, &settings, market)? else {
-            return Ok(AddonPayload { market: market.id(), generated: now, basis, language: settings.language.clone(), routes, notices, events, terminal, ..Default::default() });
+            return Ok(AddonPayload { market: market.id(), generated: now, basis, language: settings.language.clone(), routes, notices, events, terminal, paid, ..Default::default() });
         };
         let recipe_items = recipe_item_lines(&db, &book, &settings).unwrap_or_default();
         // Sales seen at this house in the last week (own hourly scans of
@@ -1021,19 +1104,25 @@ impl Engine {
             None => characters.iter().find(|c| c.trades_in(market)),
         };
         let posts = character.map(|c| post_lines(c, &book, plan.as_ref())).unwrap_or_default();
-        let crafts = plan.as_ref().map(craft_lines).unwrap_or_default();
+        // What each planned craft takes, for the addon's complete sets.
+        let recipes = crate::analysis::merged_recipes(&db).unwrap_or_default();
+        let by_spell: std::collections::HashMap<u32, &capital_core::recipe::Recipe> = recipes.iter().map(|r| (r.spell_id, r)).collect();
+        let crafts = plan.as_ref().map(|p| craft_lines(p, &by_spell, &book)).unwrap_or_default();
         let mut lists: Vec<CharacterLists> = Vec::with_capacity(players.len());
         for (((((c, p), sheet), leveling), carry), today) in players.iter().zip(&plans).zip(sheets).zip(paths.drain(..)).zip(carries.drain(..)).zip(todays.drain(..)) {
             lists.push(CharacterLists {
                 character_id: c.id.clone(),
                 shopping: p.as_ref().map(shop_lines).unwrap_or_default(),
                 posts: post_lines(c, &book, p.as_ref()),
-                crafts: p.as_ref().map(craft_lines).unwrap_or_default(),
+                crafts: p.as_ref().map(|p| craft_lines(p, &by_spell, &book)).unwrap_or_default(),
                 role: sheet.as_ref().and_then(|s| s.role.clone()),
                 weights: sheet.as_ref().map(|s| s.weights.iter().map(|w| (w.key.clone(), w.value)).collect()).unwrap_or_default(),
                 want: sheet.map(|s| s.wanted).unwrap_or_default(),
                 plan_profit: p.as_ref().map(|p| p.expected_profit).unwrap_or(0),
                 plan_cash: p.as_ref().map(|p| p.cash_needed).unwrap_or(0),
+                plan_gold: p.as_ref().map(|p| p.budget).unwrap_or(0),
+                plan_reserve: p.as_ref().map(|p| p.reserve).unwrap_or(0.25),
+                plan_for: p.as_ref().and_then(|p| p.character_id.clone()),
                 today,
                 leveling,
                 carry,
@@ -1054,6 +1143,7 @@ impl Engine {
             language: settings.language.clone(),
             prices,
             usual,
+            paid,
             shopping,
             deals,
             posts,
@@ -1323,15 +1413,37 @@ fn shop_lines(p: &ProductionPlan) -> Vec<ShopLine> {
                 // (A hair under, so 10 % of 100 is 110, not 111 from rounding.)
                 max_unit: ((unit as f64) * (1.0 + headroom) - 1e-6).ceil() as i64 + 1,
                 from_vendor: l.from_vendor,
+                used_for: l.for_crafts.clone(),
             }
         })
         .collect()
 }
 
-fn craft_lines(p: &ProductionPlan) -> Vec<CraftLine> {
+/// The plan's crafts, each with what one craft takes: a reagent the plan
+/// buys from a merchant (or that a merchant sells for less than the auction
+/// house asks) is marked, with the merchant's price.
+fn craft_lines(p: &ProductionPlan, recipes: &std::collections::HashMap<u32, &capital_core::recipe::Recipe>, book: &capital_core::pricing::PriceBook) -> Vec<CraftLine> {
+    let reagents = |spell: u32, crafts: u32| -> Vec<CraftReagent> {
+        let Some(r) = recipes.get(&spell) else { return Vec::new() };
+        r.normalized_reagents()
+            .into_iter()
+            .map(|g| {
+                let line = p.shopping.iter().find(|l| l.item_id == g.item_id);
+                let vendor = match line {
+                    Some(l) => l.from_vendor,
+                    None => book.acquire(g.item_id, u64::from(g.quantity) * u64::from(crafts.max(1))).is_some_and(|a| a.source == capital_core::pricing::PriceSource::Vendor),
+                };
+                let vendor_price = vendor
+                    .then(|| book.item(g.item_id).and_then(|i| i.vendor_price()).or_else(|| line.filter(|l| l.quantity > 0).map(|l| (l.cost as f64 / l.quantity as f64).ceil() as i64)))
+                    .flatten();
+                CraftReagent { item_id: g.item_id, per_craft: g.quantity, vendor, vendor_price }
+            })
+            .collect()
+    };
     p.crafts
         .iter()
         .map(|c| CraftLine {
+            reagents: reagents(c.spell_id, c.crafts),
             spell_id: c.spell_id,
             name: c.name.clone(),
             crafts: c.crafts,
@@ -1448,7 +1560,8 @@ mod tests {
             language: "it".into(),
             prices: vec![(2447, 10, 12, Some(3.25)), (765, 5, 6, None)],
             usual: vec![(2447, 11)],
-            shopping: vec![ShopLine { item_id: 3371, name: "Vial\"x".into(), quantity: 5, cost: 100, max_unit: 23, from_vendor: false, advice: Some(3) }],
+            paid: vec![(2447, 1_400, 60), (765, 0, 3)],
+            shopping: vec![ShopLine { item_id: 3371, name: "Vial\"x".into(), quantity: 5, cost: 100, max_unit: 23, from_vendor: false, advice: Some(3), used_for: vec![] }],
             deals: vec![DealLine { item_id: 1, name: "D".into(), quantity: 2, max_unit: 50, sell_unit: 90, vendor: true, advice: None }],
             posts: vec![PostLine { item_id: 2, name: "P".into(), quantity: 3, min_unit: 10, normal_unit: 20, max_unit: 30, advice: Some(4) }],
             crafts: vec![],
@@ -1456,14 +1569,34 @@ mod tests {
             notices: vec![Notice { kind: "undercut".into(), item_id: Some(2), text: "x\n]]".into() }],
             characters: vec![CharacterLists {
                 character_id: "Player-1-A\"B".into(),
-                shopping: vec![ShopLine { item_id: 1, name: "S".into(), quantity: 2, cost: 10, max_unit: 6, from_vendor: false, advice: Some(5) }],
+                shopping: vec![ShopLine { item_id: 1, name: "S".into(), quantity: 2, cost: 10, max_unit: 6, from_vendor: false, advice: Some(5), used_for: vec![(7, 2)] }],
                 posts: vec![],
-                crafts: vec![CraftLine { spell_id: 7, name: "C".into(), crafts: 1, profit: 5, advice: Some(6), p10: None, p90: None, product_id: 0, p50: None, cost: 0, units: 1.0, paper: None }],
+                crafts: vec![CraftLine {
+                    spell_id: 7,
+                    name: "C".into(),
+                    crafts: 1,
+                    profit: 5,
+                    advice: Some(6),
+                    p10: None,
+                    p90: None,
+                    product_id: 0,
+                    p50: None,
+                    cost: 0,
+                    units: 1.0,
+                    paper: None,
+                    reagents: vec![
+                        CraftReagent { item_id: 1, per_craft: 2, vendor: false, vendor_price: None },
+                        CraftReagent { item_id: 3371, per_craft: 1, vendor: true, vendor_price: Some(4) },
+                    ],
+                }],
                 role: Some("agility".into()),
                 weights: vec![("AGILITY".into(), 1.0), ("STAMINA".into(), 0.6), ("bad key".into(), 9.0)],
                 want: vec![4368, 15210],
                 plan_profit: 1234,
                 plan_cash: 99,
+                plan_gold: 400_000,
+                plan_reserve: 0.25,
+                plan_for: Some("Player-1-A\"B".into()),
                 today: Some((capital_core::outcome::Outcome { p10: Some(205_000), p50: Some(375_000), p90: Some(524_999), mean: 380_000, p_loss: Some(0.04), evidence: capital_core::outcome::Evidence::Market, cases: 412, own: Default::default() }, 3)),
                 leveling: Vec::new(),
                 carry: vec![CarryLine { item_id: 9, name: "Carry\"me".into(), quantity: 4, max_unit: 450, sell_unit: 900, buy: "neutral".into(), sell: "alliance".into(), profit: 1_500, days: 1.5, advice: None }],
@@ -1537,6 +1670,18 @@ mod tests {
         assert_eq!((hours.len(), hours.get_index(3).and_then(|v| v.as_i64())), (3, Some(21)));
         let plan = mine.get("plan").unwrap().as_table().unwrap();
         assert_eq!((plan.get("profit").unwrap().as_i64(), plan.get("cash").unwrap().as_i64()), (Some(1234), Some(99)));
+        // The gold the plan was made with, its reserve and whose it is.
+        assert_eq!((plan.get("gold").unwrap().as_i64(), plan.get("reserve").unwrap().as_f64(), plan.get("who").unwrap().as_str()), (Some(400_000), Some(0.25), Some("Player-1-A\"B")));
+        // A craft's reagents per craft, a merchant's marked with its price;
+        // a shopping line's crafts with the units for each.
+        let r = craft.get("r").unwrap().as_table().unwrap();
+        let herb = r.get_index(1).unwrap().as_table().unwrap();
+        let vial = r.get_index(2).unwrap().as_table().unwrap();
+        assert_eq!((herb.get("i").unwrap().as_i64(), herb.get("n").unwrap().as_i64(), herb.get("v")), (Some(1), Some(2), None));
+        assert_eq!((vial.get("i").unwrap().as_i64(), vial.get("v").and_then(|v| v.as_bool()), vial.get("p").unwrap().as_i64()), (Some(3371), Some(true), Some(4)));
+        let u = shop.get("u").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
+        assert_eq!((u.get("s").unwrap().as_i64(), u.get("n").unwrap().as_i64()), (Some(7), Some(2)));
+        assert!(t.get("shopping").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap().get("u").is_none(), "a line for no craft has no `u`");
         // Goods to buy at one house and sell at another.
         let carry = mine.get("carry").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
         assert_eq!((carry.get("i").unwrap().as_i64(), carry.get("n").unwrap().as_i64(), carry.get("max").unwrap().as_i64(), carry.get("sell").unwrap().as_i64()), (Some(9), Some(4), Some(450), Some(900)));
@@ -1561,6 +1706,11 @@ mod tests {
         assert_eq!(prices.get_index(765).unwrap().as_table().unwrap().get_index(3).unwrap().as_i64(), Some(-1));
         let usual = t.get("usual").unwrap().as_table().unwrap();
         assert_eq!(usual.get_index(2447).unwrap().as_i64(), Some(11));
+        // What the units held were bought for; an unknown cost left out.
+        let paid = t.get("paid").unwrap().as_table().unwrap();
+        let herb = paid.get_index(2447).unwrap().as_table().unwrap();
+        assert_eq!((herb.get("c").unwrap().as_i64(), herb.get("n").unwrap().as_i64()), (Some(1_400), Some(60)));
+        assert!(paid.get_index(765).is_none());
         assert!(usual.get_index(765).is_none());
         let shop = t.get("shopping").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
         assert_eq!(shop.get("max").unwrap().as_i64(), Some(23));
@@ -1629,10 +1779,57 @@ mod tests {
     }
 
     #[test]
+    fn every_purchase_names_its_crafts_and_every_craft_its_whole_set() {
+        use std::sync::Arc;
+        let e = Engine::in_memory(Arc::new(capital_sources::http::MockClient::new())).unwrap();
+        let now = 1_796_400_000;
+        e.seed_demo(now).unwrap();
+        let market = e.active_market().unwrap();
+        // Empty bags and a purse: the plan buys its reagents.
+        for mut c in e.characters().unwrap() {
+            c.holdings.clear();
+            c.money = 20_000_000;
+            e.db().upsert_character(&c).unwrap();
+        }
+        let reserve = e.settings().unwrap().planner_reserve;
+        let payload = e.addon_payload(&market, None, &[], now).unwrap();
+        let characters = e.characters().unwrap();
+        let mut planned = 0;
+        for c in &payload.characters {
+            if c.crafts.is_empty() {
+                continue;
+            }
+            planned += 1;
+            // The plan is this character's, made with its gold.
+            let me = characters.iter().find(|x| x.id == c.character_id).unwrap();
+            assert_eq!(c.plan_for.as_deref(), Some(c.character_id.as_str()));
+            assert_eq!((c.plan_gold, c.plan_reserve), (me.money.max(0), reserve));
+            for k in &c.crafts {
+                assert!(!k.reagents.is_empty() && k.reagents.iter().all(|r| r.per_craft > 0), "{}: what one craft takes", k.name);
+            }
+            for l in &c.shopping {
+                assert!(!l.used_for.is_empty(), "{}: every purchase is for a planned craft", l.name);
+                assert_eq!(l.used_for.iter().map(|(_, n)| n).sum::<u64>(), l.quantity, "{}: the crafts' shares add up to the line", l.name);
+                for (spell, n) in &l.used_for {
+                    let k = c.crafts.iter().find(|k| k.spell_id == *spell).unwrap_or_else(|| panic!("{}: for a craft of the plan", l.name));
+                    let r = k.reagents.iter().find(|r| r.item_id == l.item_id).unwrap_or_else(|| panic!("{}: a reagent of {}", l.name, k.name));
+                    assert!(*n <= u64::from(r.per_craft) * u64::from(k.crafts), "{}: no more than {} takes", l.name, k.name);
+                    assert_eq!(r.vendor, l.from_vendor, "{}: bought where the plan buys it", l.name);
+                }
+            }
+        }
+        assert!(planned > 0, "the demo plans crafts");
+        assert!(payload.characters.iter().any(|c| c.shopping.len() >= 2), "and buys their reagents");
+        let text = render(&payload);
+        assert!(text.contains(" u = { { s = ") && text.contains(" r = { { i = ") && text.contains("reserve = 0.250"), "written for the addon");
+        capital_savedvars::lua::parse_file(&text).unwrap();
+    }
+
+    #[test]
     fn ceilings_leave_a_profit_and_floors_cover_the_cost() {
         use capital_core::planner::{PlannedCraft, ShoppingLine};
         let craft = |name: &str, cash, profit| PlannedCraft { spell_id: 1, name: name.into(), product_id: 50, product_name: "P".into(), crafts: 10, cash, expected_profit: profit, units: 10.0, ..Default::default() };
-        let line = |used: &str| ShoppingLine { item_id: 9, name: "Herb".into(), quantity: 100, cost: 10_000, from_vendor: false, used_for: vec![used.into()] };
+        let line = |used: &str| ShoppingLine { item_id: 9, name: "Herb".into(), quantity: 100, cost: 10_000, from_vendor: false, used_for: vec![used.into()], for_crafts: vec![] };
         let mut p = ProductionPlan {
             crafts: vec![craft("Thin", 10_000, 400), craft("Fat", 10_000, 5_000)],
             shopping: vec![line("Thin"), line("Fat")],

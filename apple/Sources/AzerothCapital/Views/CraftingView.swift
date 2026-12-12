@@ -429,9 +429,16 @@ struct StockAdviceView: View {
                         }
                     }
                     .width(min: 80, ideal: 190)
+                    // What the units held were bought for, beside what they
+                    // net today, under the advice.
                     TableColumn(L("Cosa fare", "What to do")) { a in
-                        Text(StockAdviceView.short(a)).font(.callout).lineLimit(1)
-                            .help(StockAdviceView.detail(a))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(StockAdviceView.short(a)).font(.callout).lineLimit(1)
+                            if let paid = StockAdviceView.paid(a) {
+                                Text(verbatim: paid).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                        .help([StockAdviceView.detail(a), StockAdviceView.paid(a) ?? ""].filter { !$0.isEmpty }.joined(separator: "\n"))
                     }
                     .width(min: 180, ideal: 240)
                     // What the sale brings: its median and its range bar.
@@ -487,6 +494,19 @@ struct StockAdviceView: View {
             if let d = a.daysToSell, d > 14 { return L("Tienila · \(Fmt.days(d)) per venderla", "Keep it · \(Fmt.days(d)) to sell") }
             return L("Tienila", "Keep it")
         }
+    }
+
+    /// What the units held were bought for beside what one nets today, in
+    /// one short line: `Pagate 14s l'una · oggi ne ricavi 13s: −1g in
+    /// tutto` (and how many of them, when the purchases cover only part).
+    /// Nil when no purchase is known. It informs only: what was paid is
+    /// sunk, the advice weighs today's options alone.
+    static func paid(_ a: StockAdviceInfo) -> String? {
+        guard let unit = a.paidUnit, a.paidUnits > 0 else { return nil }
+        let part = a.paidUnits < a.quantity ? L(" (\(a.paidUnits) di \(a.quantity))", " (\(a.paidUnits) of \(a.quantity))") : ""
+        let paid = L("Pagate \(Fmt.coins(unit)) l'una\(part)", "Paid \(Fmt.coins(unit)) each\(part)")
+        guard let net = a.netUnit, let diff = a.paidDiff else { return paid }
+        return paid + L(" · oggi ne ricavi \(Fmt.coins(net)): \(Fmt.signedCoins(diff)) in tutto", " · today they net \(Fmt.coins(net)): \(Fmt.signedCoins(diff)) in all")
     }
 
     /// Who holds a material, and where: `Alt · Borse 20, Main · Banca 5`.
@@ -614,7 +634,7 @@ struct StockAdviceRow: View {
 
     var body: some View {
         let a = advice
-        let tip = [a.name, StockAdviceView.detail(a), StockAdviceView.holders(a)].filter { !$0.isEmpty }.joined(separator: "\n")
+        let tip = [a.name, StockAdviceView.detail(a), StockAdviceView.paid(a) ?? "", StockAdviceView.holders(a)].filter { !$0.isEmpty }.joined(separator: "\n")
         Button { model.openItem(a.itemId) } label: {
             HStack(spacing: 8) {
                 Chip(text: Fmt.stockAction(a.action), color: Fmt.stockColor(a.action))

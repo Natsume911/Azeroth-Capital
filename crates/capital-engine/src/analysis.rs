@@ -490,6 +490,7 @@ impl Engine {
             ..Default::default()
         };
         let mut p = plan_with(&book, &recipes, &evaluations, &stock, &params, &ctx);
+        p.character_id = character.map(|c| c.id.clone());
         if let Some(tb) = tuned.as_ref().filter(|_| QUANTITY_RULE == capital_core::planner::QuantityRule::Share) {
             let t = plan_with(&book, &recipes, &evaluations, &stock, &params, &PlanContext { bands: Some(tb), ..ctx });
             if t.crafts.len() == p.crafts.len() && t.crafts.iter().zip(&p.crafts).all(|(a, b)| a.spell_id == b.spell_id && a.crafts == b.crafts) {

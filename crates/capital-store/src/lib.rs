@@ -2029,6 +2029,21 @@ impl Store {
 
     /// Inserts entries, ignoring ids already present. Returns how many were
     /// new.
+    /// Removes ledger rows kept twice by addons before 0.9.1: an invoice read
+    /// before the client had the item's name, beside the same invoice read
+    /// with it (same character, kind, quantity and amount, within the hour).
+    /// Returns the rows removed.
+    pub fn drop_nameless_ledger_twins(&self) -> Result<usize> {
+        Ok(self.conn.execute(
+            "DELETE FROM ledger WHERE item_name = '' AND EXISTS (
+                SELECT 1 FROM ledger AS named
+                WHERE named.character_id = ledger.character_id AND named.kind = ledger.kind
+                  AND named.quantity = ledger.quantity AND named.amount = ledger.amount
+                  AND named.item_name <> '' AND abs(named.at - ledger.at) < 3600)",
+            [],
+        )?)
+    }
+
     pub fn insert_ledger(&mut self, entries: &[LedgerEntry]) -> Result<usize> {
         let tx = self.conn.transaction()?;
         let mut n = 0;

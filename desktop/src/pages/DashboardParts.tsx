@@ -117,6 +117,22 @@ export function SaleChips(p: { duration: number | null; speed: string | null }) 
   );
 }
 
+/**
+ * What the units held were bought for beside what one nets today, in one
+ * short line: `Pagate 14s l'una · oggi ne ricavi 13s: −1g in tutto` (and
+ * how many of them, when the purchases cover only part). None when no
+ * purchase is known. It informs only: what was paid is sunk, the advice
+ * weighs today's options alone.
+ */
+export function paidLine(a: StockAdviceInfo): string | null {
+  if (a.paid_unit === null || a.paid_units <= 0) return null;
+  const part = a.paid_units < a.quantity ? L(` (${a.paid_units} di ${a.quantity})`, ` (${a.paid_units} of ${a.quantity})`) : "";
+  const paid = L(`Pagate ${Fmt.coins(a.paid_unit)} l'una${part}`, `Paid ${Fmt.coins(a.paid_unit)} each${part}`);
+  if (a.net_unit === null || a.paid_diff === null) return paid;
+  const diff = Fmt.signedCoins(a.paid_diff);
+  return paid + L(` · oggi ne ricavi ${Fmt.coins(a.net_unit)}: ${diff} in tutto`, ` · today they net ${Fmt.coins(a.net_unit)}: ${diff} in all`);
+}
+
 /** Who holds a material, and where: `Main · Borse 20, Alt · Banca 5`. */
 export function holdersText(a: StockAdviceInfo): string {
   return a.holders.map((h) => `${h.character} · ${Fmt.location(h.location)} ${h.quantity}`).join(", ");
@@ -146,7 +162,7 @@ export function StockRow(p: { a: StockAdviceInfo; scale: RangeScale | null }) {
       <span class="dx-row-name dx-1line">{name}</span>
       <span class="dx-plan-tags">{sale && <SaleChips duration={a.duration_hours} speed={a.speed} />}</span>
       {figure}
-      {tip.pop(<TipLines title={name} lines={[stockDetail(a)]} note={holdersText(a) || null} />)}
+      {tip.pop(<TipLines title={name} lines={[stockDetail(a), paidLine(a)]} note={holdersText(a) || null} />)}
     </button>
   );
 }

@@ -200,9 +200,11 @@ end
 
 -- What to do with an item, in one line of plain words with the number:
 -- { text, color, kind }, or nil when there is nothing to say. In order:
--- buy it (the plan's list, a bargain, a trade between houses), craft it
--- (the plan, the stock for the reset), sell it (the plan, today's lot,
--- your bags), the app's word on your stock, a merchant paying more, a
+-- buy it (the plan's complete sets, saying which craft it is for and what
+-- else the set needs; a bargain; a trade between houses), a reagent of
+-- the plan you hold or one to wait for (its set cannot be completed),
+-- craft it (the plan, the stock for the reset), sell it (the plan, today's
+-- lot, your bags), the app's word on your stock, a merchant paying more, a
 -- recipe worth learning, a piece of gear for you, a reagent to keep.
 -- `o`: { min = lowest price, gain = gear points } when already known.
 function N.Verdict(itemID, link, o)
@@ -213,34 +215,57 @@ function N.Verdict(itemID, link, o)
 	local Q, G = ns.Queue, ns.Guard
 	local bought = (d and Q and Q.Ledger and Q.Ledger().bought) or {}
 
-	-- Buy.
-	for _, l in ipairs(lists.shopping or {}) do
-		if l.i == itemID and positive(l.n) then
-			local need = l.n - (bought[itemID] or 0)
-			if need > 0 and l.vendor then
-				return { text = string.format(T("Compra %d da un mercante", "Buy %d from a merchant"), need), color = GOLD, kind = "buy" }
-			elseif need > 0 and positive(l.max) then
-				return { text = string.format(T("Compra fino a %d a ≤ %s", "Buy up to %d at ≤ %s"), need, coins(l.max)), color = GOLD, kind = "buy" }
-			end
-		end
+	-- Buy: the plan's complete sets (an older app's lines one by one), then
+	-- the bargains and the trades between houses, all within the gold less
+	-- the plan's reserve: the quantities of the auction house's list here
+	-- (AuctionQueue.lua), the merchant's for the plan's merchant reagents.
+	local sets = d and ns.Sets and ns.Sets.Compute() or nil
+	local entry
+	for _, e in ipairs(Q and Q.BuyList and (Q.BuyList(true)) or {}) do
+		if e.i == itemID and (tonumber(e.need) or 0) > 0 and not (e.level and not e.set) then entry = e break end
+	end
+	if entry and entry.kind == "deal" then
+		return { text = string.format(T("Compra fino a %d a ≤ %s (occasione)", "Buy up to %d at ≤ %s (a bargain)"), entry.need, coins(entry.max)), color = GOLD, kind = "buy" }
+	elseif entry and entry.kind == "carry" then
+		return { text = string.format(T("Compra fino a %d a ≤ %s, rivendi a %s", "Buy up to %d at ≤ %s, sell at %s"), entry.need, coins(entry.max), coins(entry.sell)), color = GOLD, kind = "buy" }
+	elseif entry then
+		return { text = ns.Sets.BuyText(entry), color = GOLD, kind = "buy", line = entry }
+	end
+	local line = sets and ns.Sets.LineFor(sets, itemID)
+	if line and line.vendor and line.need > 0 then
+		return { text = ns.Sets.BuyText(line), color = GOLD, kind = "buy", line = line }
+	end
+	-- Elsewhere than at the house the list is for: the app's bargains and
+	-- the trades from another house, each within the gold the sets leave.
+	local left = sets and sets.left
+	local function within(need, max)
+		if left == nil then return need end
+		return math.min(need, math.floor(math.max(0, left) / math.max(1, max)))
 	end
 	local deals = d and d.deals or (ns.History and ns.History.Deals and ns.History.Deals()) or {}
-	for _, l in ipairs(deals) do
+	for _, l in ipairs(Q and Q.HouseMatches and (Q.HouseMatches()) and {} or deals) do
 		if l.i == itemID and positive(l.n) and positive(l.max) then
-			local need = l.n - (bought[itemID] or 0)
+			local need = within(l.n - (bought[itemID] or 0), l.max)
 			if need > 0 then
 				return { text = string.format(T("Compra fino a %d a ≤ %s (occasione)", "Buy up to %d at ≤ %s (a bargain)"), need, coins(l.max)), color = GOLD, kind = "buy" }
 			end
 		end
 	end
+	local here = ns.CurrentHouse and ns.CurrentHouse() == "neutral" and "neutral" or ((UnitFactionGroup and UnitFactionGroup("player")) or ""):lower()
 	for _, l in ipairs(type(lists.carry) == "table" and lists.carry or {}) do
-		if l.i == itemID and positive(l.max) and positive(l.sell) and positive(l.n) then
-			local need = l.n - (bought[itemID] or 0)
+		if l.i == itemID and l.at ~= here and positive(l.max) and positive(l.sell) and positive(l.n) then
+			local need = within(l.n - (bought[itemID] or 0), l.max)
 			if need > 0 then
 				return { text = string.format(T("Compra fino a %d a ≤ %s, rivendi a %s", "Buy up to %d at ≤ %s, sell at %s"), need, coins(l.max), coins(l.sell)), color = GOLD, kind = "buy" }
 			end
 		end
 	end
+
+	-- A reagent of the plan: what the units held are for and what the set
+	-- still lacks, or why not to buy it now.
+	local reagent, how = nil, nil
+	if sets then reagent, how = ns.Sets.ReagentText(sets, itemID) end
+	if reagent then return { text = reagent, color = how == "wait" and ORANGE or GREY, kind = how == "wait" and "wait" or "keep" } end
 
 	-- Craft.
 	local planned = plannedCrafts(lists)

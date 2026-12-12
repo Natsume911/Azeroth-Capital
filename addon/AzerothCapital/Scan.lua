@@ -176,6 +176,8 @@ local function finish()
 	S.running, S.acc, S.auctions = false, nil, nil
 	say(string.format(ns.T("Prezzi aggiornati: %d inserzioni, %d oggetti.", "Prices updated: %d listings, %d items."), S.read, count))
 	if ns.Terminal and ns.Terminal.Refresh then ns.Safe(ns.Terminal.Refresh) end
+	-- What is on sale decides which of the plan's sets can be completed.
+	if ns.NativeAuction and ns.NativeAuction.RefreshChips then ns.Safe(ns.NativeAuction.RefreshChips) end
 end
 
 -- Reads one slice of the listings, then the next on the next frame.

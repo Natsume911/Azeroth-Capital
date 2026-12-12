@@ -155,8 +155,9 @@ impl Forecast {
     /// at the last price with its bands as wide as they were, no change
     /// expected, the naive model's score. What a house's own check of the
     /// pull ([`crate::backtest::PullGate`]) gives the items of a group where
-    /// drawing the price back toward its week did not beat the price
-    /// staying on the last days.
+    /// drawing the price back toward its week was significantly worse than
+    /// the price staying on the last days (a choice kept until the check
+    /// finds it significantly better).
     pub fn held(&self) -> Forecast {
         let last = self.last_price.max(1);
         let mut f = self.clone();

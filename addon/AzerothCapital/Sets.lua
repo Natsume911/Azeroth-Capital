@@ -1,0 +1,507 @@
+-- Azeroth Capital — never half a recipe. The plan's purchases are offered
+-- by complete sets, worked out live:
+--
+--   what      for each planned craft batch, what one craft takes (the
+--             app's `r` on the craft line; the recipe as the profession
+--             window showed it when the app did not say), times the crafts
+--             still to make;
+--   held      less what the character holds: bags and bank, the mailbox
+--             as last seen and what was bought at auction since (it waits
+--             there);
+--   price     each missing unit at the cheapest units on sale within its
+--             line's ceiling (the game's search the client holds, else the
+--             last scan of this house, else the ceiling itself), or at the
+--             merchant's price for what the plan buys from a merchant;
+--   fit       a batch gets the fewest of: the plan's crafts still to make,
+--             the whole sets the gold of the moment pays once the plan's
+--             reserve is kept (a share of the gold the plan was made
+--             with), and the sets on sale within the ceilings. Batches are
+--             served in the plan's order and share the gold, the bags and
+--             the listings.
+--
+-- A batch that fits no craft offers none of its reagents, and says why in
+-- one line. Every place that suggests a purchase reads from here: the
+-- chips, the buy page and the key at the auction house (NativeAuction.lua),
+-- the Auction panel's Buy tab (AuctionQueue.lua), Auctionator's list, the
+-- merchant's errand, the tooltip, the guide's card and the terminal; each
+-- says which craft a purchase is for and what else the set needs. Lines
+-- from an older app (no `u`) are offered one by one as before, within the
+-- same gold. Nothing here buys.
+
+local _, ns = ...
+local S = {}
+ns.Sets = S
+
+-- The planner's default share of the gold kept back, when the app does not
+-- say; a scan older than this says nothing of what is on sale now.
+S.RESERVE = 0.25
+S.SCAN_HOURS = 24
+
+local function num(v) return tonumber(v) or 0 end
+local function positive(v) return type(v) == "number" and v == v and v > 0 and v < 1e15 end
+local function T(it, en) return ns.T(it, en) end
+
+-- An item's name: the app's line, else the game's.
+function S.Name(item, line)
+	if line and type(line.name) == "string" and line.name ~= "" then return ns.Plain(line.name) end
+	local n = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(item)
+	if not n and C_Item and C_Item.GetItemInfo then n = C_Item.GetItemInfo(item) end
+	return type(n) == "string" and ns.Plain(n) or ("#" .. tostring(item))
+end
+
+-- The gold there is to spend now (the gold of the moment less the plan's
+-- reserve), the reserve and the gold. The reserve is a share of the gold
+-- the plan was made with: it stays put as purchases spend the gold, so
+-- they never eat into it. An older app's data, or a plan made with another
+-- character's gold: a quarter of the gold the session started with.
+function S.Budget(lists)
+	lists = lists or ns.Lists()
+	local plan = type(lists.plan) == "table" and lists.plan or {}
+	local money = (GetMoney and GetMoney()) or 0
+	local share = tonumber(plan.reserve)
+	if not (share and share >= 0 and share < 1) then share = S.RESERVE end
+	local guid = UnitGUID and UnitGUID("player")
+	local mine = not (type(plan.who) == "string" and plan.who ~= "" and guid ~= nil and plan.who ~= guid)
+	local base = mine and tonumber(plan.gold) or nil
+	if not (base and base > 0) then
+		local session = ns.Session
+		base = (session and tonumber(session.startMoney)) or money
+	end
+	local reserve = math.floor(base * share + 0.5)
+	return math.max(0, money - reserve), reserve, money
+end
+
+-- What the character holds of an item: bags and bank, the mailbox as last
+-- seen, and what was bought at auction since (it waits in the mailbox).
+-- Returns a function, each item read once.
+function S.Holdings()
+	local c = ns.Char and ns.Char() or {}
+	local mail = {}
+	for _, h in ipairs(type(c.mail) == "table" and c.mail or {}) do
+		if type(h) == "table" and tonumber(h.i) then mail[h.i] = (mail[h.i] or 0) + num(h.n) end
+	end
+	local seen = type(c.seen) == "table" and tonumber(c.seen.mail) or 0
+	local Q = ns.Queue
+	for id, n in pairs(Q and Q.BoughtSince and Q.BoughtSince(seen) or {}) do mail[id] = (mail[id] or 0) + n end
+	local memo = {}
+	return function(item)
+		local v = memo[item]
+		if v == nil then
+			v = ((C_Item and C_Item.GetItemCount and C_Item.GetItemCount(item, true)) or 0) + (mail[item] or 0)
+			memo[item] = v
+		end
+		return v
+	end
+end
+
+-- The last scan of the house the player is at, while recent.
+local function houseScan()
+	local Sc = ns.Scan
+	local s = Sc and Sc.ForHouse and Sc.Market and Sc.ForHouse(Sc.Market())
+	if s and ns.Now() - num(s.at) <= S.SCAN_HOURS * 3600 then return s end
+	return nil
+end
+
+-- Units others sell within `max`, cheapest first ({ unit, units }), and
+-- where that comes from: the game's search the client holds ("search"),
+-- else the scan's cheapest price levels ("scan": an item the scan did not
+-- see is not on sale). nil when nothing tells.
+function S.OnSale(item, max, scan)
+	local Q = ns.Queue
+	if C_AuctionHouse and C_AuctionHouse.GetNumCommoditySearchResults and Q and Q.CommodityRows
+		and (C_AuctionHouse.GetNumCommoditySearchResults(item) or 0) > 0 then
+		local out = {}
+		for _, r in ipairs(Q.CommodityRows(item)) do
+			if not r.own and r.unit <= max and r.qty > 0 then out[#out + 1] = { r.unit, r.qty } end
+		end
+		table.sort(out, function(a, b) return a[1] < b[1] end)
+		return out, "search"
+	end
+	if not scan then return nil end
+	local p = type(scan.items) == "table" and scan.items[item]
+	local out = {}
+	if type(p) == "table" then
+		local flat = type(p[5]) == "table" and p[5] or { p[1], p[2] }
+		for k = 1, #flat - 1, 2 do
+			local unit, units = num(flat[k]), num(flat[k + 1])
+			if unit > 0 and unit <= max and units > 0 then out[#out + 1] = { unit, units } end
+		end
+	end
+	return out, "scan"
+end
+
+-- What a merchant charges for a unit: the merchants visited, else the app.
+local function merchantPrice(item, r, line)
+	local p = ns.VendorBuyPrice and ns.VendorBuyPrice(item)
+	if not positive(p) then p = tonumber(r and r.p) end
+	if not positive(p) and line and positive(tonumber(line.n)) and positive(tonumber(line.cost)) then p = math.ceil(line.cost / line.n) end
+	return positive(p) and p or 0
+end
+
+-- What one craft of a planned recipe takes: { i, per, vendor, price, max,
+-- name, line }. nil for a craft of an older app that names no reagents
+-- (no set to keep); an empty list when the set cannot be known.
+local function reagentsOf(k, spell, shop, bound)
+	local list = {}
+	if type(k.r) == "table" and #k.r > 0 then
+		for _, r in ipairs(k.r) do
+			if type(r) == "table" and tonumber(r.i) and num(r.n) > 0 then list[#list + 1] = { i = tonumber(r.i), per = num(r.n), v = r.v == true, p = r.p } end
+		end
+	elseif bound then
+		local sch = ns.db and ns.db.schematics and ns.db.schematics[spell]
+		for _, r in ipairs(type(sch) == "table" and type(sch.r) == "table" and sch.r or {}) do
+			if tonumber(r[1]) and num(r[2]) > 0 then list[#list + 1] = { i = tonumber(r[1]), per = num(r[2]) } end
+		end
+	else
+		return nil
+	end
+	local out, at = {}, {}
+	for _, r in ipairs(list) do
+		local g = at[r.i]
+		if g then
+			g.per = g.per + r.per
+		else
+			local line = shop[r.i]
+			local vendor = r.v or (line and line.vendor == true) or false
+			g = { i = r.i, per = r.per, vendor = vendor, line = line, name = S.Name(r.i, line),
+				max = (line and not line.vendor and positive(tonumber(line.max))) and tonumber(line.max) or nil }
+			if vendor then g.price = merchantPrice(r.i, r, line) end
+			at[r.i] = g
+			out[#out + 1] = g
+		end
+	end
+	return out
+end
+
+-- The cost of `n` units from what is still on sale (nil levels: unknown,
+-- at the ceiling), and how many there are.
+local function price(levels, n, max)
+	if not levels then return n * max, n end
+	local cost, got = 0, 0
+	for _, l in ipairs(levels) do
+		if got >= n then break end
+		local take = math.min(n - got, l[2])
+		cost, got = cost + take * l[1], got + take
+	end
+	return cost, got
+end
+
+local function take(levels, n)
+	for _, l in ipairs(levels or {}) do
+		if n <= 0 then break end
+		local t = math.min(n, l[2])
+		l[2], n = l[2] - t, n - t
+	end
+end
+
+-- Everything there is to buy for the plan now. `opts.skip`: { [spell] =
+-- reason } for batches not to serve (a craft at a loss right now).
+--   lines    the plan's purchases, a line per item, grouped by craft in
+--            the plan's order: { kind = "shop", set = true, i, name, need,
+--            max (the ceiling; a merchant's price for `vendor`), vendor,
+--            k, cost, uses = { { batch, n } } }
+--   loose    an older app's lines, one by one within the gold left
+--   batches  { spell, name, left, fit, limit, short, cost, reagents = {
+--            { i, name, per, vendor, held, buy, cost, missing } } }
+--   why      a line for each batch that fits no craft
+--   spendable, reserve, money, left (the gold the plan's purchases leave)
+function S.Compute(opts)
+	opts = opts or {}
+	local out = { lines = {}, loose = {}, batches = {}, why = {}, spent = 0 }
+	local lists = ns.Lists()
+	local spendable, reserve, money = S.Budget(lists)
+	out.spendable, out.reserve, out.money, out.left = spendable, reserve, money, spendable
+	if not (ns.AppData and ns.AppData()) then return out end
+	local plan = type(lists.plan) == "table" and lists.plan or {}
+	out.planGold = tonumber(plan.gold)
+	local guid = UnitGUID and UnitGUID("player")
+	local foreign = type(plan.who) == "string" and plan.who ~= "" and guid ~= nil and plan.who ~= guid
+	local shop, bound = {}, {}
+	for _, l in ipairs(type(lists.shopping) == "table" and lists.shopping or {}) do
+		local i = type(l) == "table" and tonumber(l.i)
+		if i then
+			shop[i] = shop[i] or l
+			for _, u in ipairs(type(l.u) == "table" and l.u or {}) do
+				if type(u) == "table" and tonumber(u.s) then bound[tonumber(u.s)] = true end
+			end
+		end
+	end
+	local held = S.Holdings()
+	local C = ns.CraftQueue
+	for _, k in ipairs(type(lists.crafts) == "table" and lists.crafts or {}) do
+		local spell = type(k) == "table" and tonumber(k.spell)
+		local reagents = spell and reagentsOf(k, spell, shop, bound[spell])
+		if reagents then
+			local left = math.max(0, num(k.n) - (C and C.Done and C.Done(spell) or 0))
+			out.batches[#out.batches + 1] = { spell = spell, name = ns.Plain(k.name or ""), left = left, fit = 0, cost = 0, reagents = reagents }
+		end
+	end
+
+	-- The whole batch against what is held (what a held reagent's tooltip
+	-- says is still missing).
+	local whole = {}
+	for _, b in ipairs(out.batches) do
+		for _, g in ipairs(b.reagents) do
+			if whole[g.i] == nil then whole[g.i] = held(g.i) end
+			local need = g.per * b.left
+			local h = math.min(whole[g.i], need)
+			whole[g.i] = whole[g.i] - h
+			g.missing = need - h
+		end
+	end
+
+	-- The crafts that fit, one at a time, batch after batch.
+	local scan = houseScan()
+	local pool, sale = {}, {}
+	local function heldLeft(i)
+		if pool[i] == nil then pool[i] = held(i) end
+		return pool[i]
+	end
+	local function onSale(g)
+		local s = sale[g.i]
+		if s == nil then
+			s = { levels = (S.OnSale(g.i, g.max, scan)) }
+			sale[g.i] = s
+		end
+		return s.levels
+	end
+	for _, b in ipairs(out.batches) do
+		for _, g in ipairs(b.reagents) do g.held, g.buy, g.cost = 0, 0, 0 end
+		if foreign then
+			b.limit = "foreign"
+		elseif opts.skip and opts.skip[b.spell] then
+			b.limit, b.skipWhy = "skip", tostring(opts.skip[b.spell])
+		elseif #b.reagents == 0 then
+			b.limit = "unknown"
+		end
+		while not b.limit and b.fit < b.left do
+			local step, cost = {}, 0
+			for _, g in ipairs(b.reagents) do
+				local h = math.min(heldLeft(g.i), g.per)
+				local n, c = g.per - h, 0
+				if n > 0 then
+					if g.vendor then
+						c = n * (g.price or 0)
+					elseif not g.max then
+						b.limit, b.short = "list", g
+						break
+					else
+						local got
+						c, got = price(onSale(g), n, g.max)
+						if got < n then
+							b.limit, b.short = "scan", g
+							break
+						end
+					end
+				end
+				step[#step + 1] = { g = g, h = h, n = n, c = c }
+				cost = cost + c
+			end
+			if not b.limit and cost > out.left then b.limit = "gold" end
+			if b.limit then break end
+			for _, t in ipairs(step) do
+				pool[t.g.i] = pool[t.g.i] - t.h
+				t.g.held, t.g.buy, t.g.cost = t.g.held + t.h, t.g.buy + t.n, t.g.cost + t.c
+				if t.n > 0 and not t.g.vendor then take(onSale(t.g), t.n) end
+			end
+			b.fit, b.cost, out.left = b.fit + 1, b.cost + cost, out.left - cost
+		end
+		if b.left > 0 and b.fit == 0 then
+			local why = S.WhyNot(b)
+			local dup = false
+			for _, w in ipairs(out.why) do if w == why then dup = true end end
+			if not dup then out.why[#out.why + 1] = why end
+		end
+	end
+
+	-- A line per item, in the order of the first craft that buys it.
+	local byItem = {}
+	for _, b in ipairs(out.batches) do
+		for _, g in ipairs(b.fit > 0 and b.reagents or {}) do
+			if g.buy > 0 then
+				local e = byItem[g.i]
+				if not e then
+					e = { kind = "shop", set = true, i = g.i, name = g.name, need = 0, cost = 0, vendor = g.vendor, uses = {},
+						max = g.vendor and (g.price or 0) or g.max, k = g.line and tonumber(g.line.k) or nil }
+					byItem[g.i] = e
+					out.lines[#out.lines + 1] = e
+				end
+				e.need, e.cost = e.need + g.buy, e.cost + g.cost
+				e.uses[#e.uses + 1] = { batch = b, n = g.buy }
+			end
+		end
+	end
+
+	-- An older app's lines (no crafts named): one by one, within the gold
+	-- left, at their ceiling.
+	local Q = ns.Queue
+	local bought = Q and Q.Ledger and Q.Ledger().bought or {}
+	for _, l in ipairs(type(lists.shopping) == "table" and lists.shopping or {}) do
+		local i = type(l) == "table" and tonumber(l.i)
+		if i and type(l.u) ~= "table" and positive(tonumber(l.n)) then
+			local need = l.n - (bought[i] or 0)
+			local unit = l.vendor and merchantPrice(i, nil, l) or tonumber(l.max)
+			if need > 0 and positive(unit) then
+				local n = math.min(need, math.floor(out.left / unit))
+				if n > 0 then
+					out.loose[#out.loose + 1] = { kind = "shop", i = i, name = S.Name(i, l), need = n, max = l.vendor and unit or l.max, vendor = l.vendor == true, k = tonumber(l.k), cost = n * unit }
+					out.left = out.left - n * unit
+				end
+			end
+		end
+	end
+	out.spent = spendable - out.left
+	return out
+end
+
+-- Everything the plan suggests buying now: the sets' lines, then an older
+-- app's.
+function S.All(r)
+	local out = {}
+	for _, e in ipairs(r.lines) do out[#out + 1] = e end
+	for _, e in ipairs(r.loose) do out[#out + 1] = e end
+	return out
+end
+
+-- The plan's line for an item (merchant or auction), or nil.
+function S.LineFor(r, item)
+	for _, e in ipairs(r.lines) do if e.i == item then return e end end
+	for _, e in ipairs(r.loose) do if e.i == item then return e end end
+	return nil
+end
+
+-- The first batch of the plan with crafts left that takes an item, and
+-- the reagent.
+function S.BatchOf(r, item)
+	for _, b in ipairs(r.batches) do
+		if b.left > 0 then
+			for _, g in ipairs(b.reagents) do
+				if g.i == item then return b, g end
+			end
+		end
+	end
+	return nil
+end
+
+-- ---------------------------------------------------------------- words
+
+-- "a, b e c" / "a, b and c", at most `limit` shown then "e altri 2".
+local function list(parts, limit)
+	limit = limit or #parts
+	local shown = {}
+	for k = 1, math.min(#parts, limit) do shown[k] = parts[k] end
+	local more = #parts - #shown
+	if more > 0 then return table.concat(shown, ", ") .. string.format(T(" e altri %d", " and %d more"), more) end
+	if #shown <= 1 then return shown[1] or "" end
+	return table.concat(shown, ", ", 1, #shown - 1) .. T(" e ", " and ") .. shown[#shown]
+end
+
+-- What a batch still needs besides `item`: what is bought for the crafts
+-- that fit, or (`missing`) all the plan's crafts still lack. nil: nothing.
+function S.Rest(b, item, limit, missing)
+	local parts = {}
+	for _, g in ipairs(b.reagents) do
+		local n = missing and g.missing or g.buy
+		if g.i ~= item and (n or 0) > 0 then
+			parts[#parts + 1] = string.format("%d %s", n, g.name) .. (g.vendor and T(" dal mercante", " from a merchant") or "")
+		end
+	end
+	if #parts == 0 then return nil end
+	return list(parts, limit)
+end
+
+-- "per 20 Elixir of Greater Firepower" (and the other crafts, or how many).
+function S.For(e, long)
+	local first = e.uses and e.uses[1]
+	if not first then return "" end
+	local text = string.format(T("per %d %s", "for %d %s"), first.batch.fit, first.batch.name)
+	if #e.uses > 1 then
+		if long then
+			local more = {}
+			for k = 2, #e.uses do more[#more + 1] = string.format("%d %s", e.uses[k].batch.fit, e.uses[k].batch.name) end
+			text = text .. T(" e ", " and ") .. list(more)
+		elseif #e.uses == 2 then
+			text = text .. T(" e un'altra ricetta", " and one more recipe")
+		else
+			text = text .. string.format(T(" e altre %d ricette", " and %d more recipes"), #e.uses - 1)
+		end
+	end
+	return text
+end
+
+-- "servono anche 20 Crystal Vial dal mercante e 60 Fire Oil", or that the
+-- rest is held.
+function S.Also(e, long)
+	local first = e.uses and e.uses[1]
+	if not first then return nil end
+	local rest = S.Rest(first.batch, e.i, long and 99 or 2)
+	return rest and string.format(T("servono anche %s", "also needs %s"), rest) or T("il resto ce l'hai", "you have the rest")
+end
+
+-- A purchase in one line: «Compra 60 · per 20 Elixir of Greater Firepower
+-- (servono anche 20 Crystal Vial dal mercante e 60 Fire Oil)». `long`
+-- (Shift): every craft and every reagent.
+function S.BuyText(e, long)
+	if not e.set then
+		if e.vendor then return string.format(T("Compra %d da un mercante", "Buy %d from a merchant"), e.need) end
+		return string.format(T("Compra fino a %d a ≤ %s", "Buy up to %d at ≤ %s"), e.need, ns.Coins(e.max))
+	end
+	local head = e.vendor and string.format(T("Compra %d da un mercante · %s", "Buy %d from a merchant · %s"), e.setNeed or e.need, S.For(e, long))
+		or string.format(T("Compra %d · %s", "Buy %d · %s"), e.setNeed or e.need, S.For(e, long))
+	if e.levelNeed and e.levelNeed > 0 then head = head .. string.format(T(", +%d per salire di professione", ", +%d to level the profession"), e.levelNeed) end
+	return head .. " (" .. S.Also(e, long) .. ")"
+end
+
+-- Why a batch fits no craft, in one line.
+function S.WhyNot(b)
+	if b.limit == "scan" then
+		return string.format(T("%s: manca %s sotto il tetto — non comprare il resto", "%s: no %s under the ceiling — do not buy the rest"), b.name, b.short.name)
+	elseif b.limit == "gold" then
+		return string.format(T("%s: oro insufficiente per un set completo", "%s: not enough gold for a complete set"), b.name)
+	elseif b.limit == "list" then
+		return string.format(T("%s: manca %s e il piano non lo compra — sincronizza", "%s: %s is missing and the plan does not buy it — sync"), b.name, b.short.name)
+	elseif b.limit == "unknown" then
+		return string.format(T("%s: reagenti sconosciuti — apri la professione", "%s: reagents unknown — open the profession"), b.name)
+	elseif b.limit == "foreign" then
+		return T("Il piano è di un altro personaggio: sincronizza nell'app", "The plan is another character's: sync in the app")
+	elseif b.limit == "skip" then
+		return string.format("%s: %s", b.name, b.skipWhy or "")
+	end
+	return b.name
+end
+
+-- The strip's one line: the first reason, and how many more.
+function S.WhyLine(r)
+	if #r.why == 0 then return nil end
+	return r.why[1] .. (#r.why > 1 and string.format(" (+%d)", #r.why - 1) or "")
+end
+
+-- A reagent of the plan the player holds, or one of a batch that fits no
+-- craft: «Hai 60 · per 20 Elixir of X: mancano 20 Crystal Vial e 60 Fire
+-- Oil», or «Non comprarlo ora: …». nil when the item is neither.
+function S.ReagentText(r, item, long)
+	local b, g = S.BatchOf(r, item)
+	if not b then return nil end
+	local have = S.Holdings()(item)
+	if have > 0 then
+		local rest = S.Rest(b, item, long and 99 or 2, true)
+		local head = string.format(T("Hai %d · per %d %s", "You have %d · for %d %s"), have, b.left, b.name)
+		if rest then return head .. string.format(T(": mancano %s", ": still missing %s"), rest), "held" end
+		return head .. T(": il set è completo", ": the set is complete"), "held"
+	end
+	if b.fit == 0 then
+		if b.limit == "scan" then
+			return string.format(T("Non comprarlo ora: per %s manca %s sotto il tetto", "Do not buy it now: %s lacks %s under the ceiling"), b.name, b.short.name), "wait"
+		elseif b.limit == "gold" then
+			return string.format(T("Non comprarlo ora: l'oro non basta per un set completo di %s", "Do not buy it now: your gold does not pay a complete set of %s"), b.name), "wait"
+		end
+		return T("Non comprarlo ora: ", "Do not buy it now: ") .. S.WhyNot(b), "wait"
+	end
+	return nil
+end
+
+-- The gold behind the suggestions, for the Shift lines.
+function S.GoldText(r)
+	return string.format(T("Oro %s, riserva del piano %s: spendibili %s, i set ne usano %s.", "Gold %s, the plan's reserve %s: %s to spend, the sets use %s."),
+		ns.Coins(r.money), ns.Coins(r.reserve), ns.Coins(r.spendable), ns.Coins(r.spent))
+end

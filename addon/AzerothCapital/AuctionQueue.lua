@@ -237,10 +237,15 @@ function Q.CarryLines(here)
 end
 
 -- The Buy tab's lines, worked out without touching the queue: the list,
--- the session's budget and what it already spent, and the status line.
--- With Auctionator's list chosen for buying, the plan's lines are bought
--- there and the panel keeps the rest; `all`: every line all the same (the
--- shopping chips over the game's search show the whole list).
+-- the session's budget and what it already spent, the status line, and the
+-- plan's sets (Sets.lua). With Auctionator's list chosen for buying, the
+-- plan's lines are bought there and the panel keeps the rest; `all`: every
+-- line all the same (the shopping chips over the game's search show the
+-- whole list).
+--
+-- The plan's lines come by complete sets, grouped by craft; the path's,
+-- the bargains and the trades to carry follow, within the gold the sets
+-- leave of what there is to spend once the plan's reserve is kept.
 function Q.BuyList(all)
 	local matches, exported, here = Q.HouseMatches()
 	-- At another house of the same economy (Blackwater for a faction's
@@ -257,45 +262,59 @@ function Q.BuyList(all)
 	-- the addon's own for the house whose prices it was worked out at. They
 	-- need no app.
 	local level = ns.Leveling and ns.Leveling.BuyLines and ns.Leveling.BuyLines(Q.BoughtSince, matches) or {}
+	local sets = ns.Sets and ns.Sets.Compute() or { lines = {}, loose = {}, why = {}, left = 0 }
 	if not matches and #carry == 0 and #level == 0 and #ownDeals == 0 then
 		if alone then
 			return {}, 0, 0, ns.T("Niente da comprare adesso. Le occasioni arrivano dalle tue scansioni dopo qualche giorno.",
-				"Nothing to buy right now. Bargains come from your scans after a few days.")
+				"Nothing to buy right now. Bargains come from your scans after a few days."), sets
 		end
-		return {}, 0, 0, wrongHouseText()
+		return {}, 0, 0, wrongHouseText(), sets
 	end
 	local d = ns.AppData()
 	local ledger = Q.Ledger()
 	local list, budget = {}, 0
+	-- With the app, nothing beyond the gold the plan's sets leave: each line
+	-- gets what it still pays for at its ceiling.
+	local left = sets.left
+	local function fits(n, max)
+		if n <= 0 or not d then return math.max(0, n) end
+		n = math.min(n, math.floor(math.max(0, left) / math.max(1, max)))
+		left = left - n * max
+		return n
+	end
 	-- The plan's lines go to Auctionator's list when the player chose it.
 	local planHere = all or not (ns.AuctionUI and ns.AuctionUI.BuyWithAuctionator and ns.AuctionUI.BuyWithAuctionator())
-	for _, l in ipairs((matches and planHere) and ns.Lists().shopping or {}) do
-		if not l.vendor and positive(l.max) and positive(l.n) then
-			budget = budget + l.n * l.max
-			-- The app already counted bags, bank and mail at `basis`.
-			local need = l.n - (ledger.bought[l.i] or 0)
-			if need > 0 then
-				list[#list + 1] = { kind = "shop", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, k = tonumber(l.k) }
+	if matches and planHere then
+		-- Complete sets, a craft's reagents together; an older app's lines
+		-- one by one. (The app already counted bags, bank and mail.)
+		for _, e in ipairs(ns.Sets and ns.Sets.All(sets) or {}) do
+			if not e.vendor and positive(e.max) and e.need > 0 then
+				budget = budget + e.need * e.max
+				list[#list + 1] = e
 			end
 		end
 	end
 	-- The path's lines (an item the plan buys too is one line, at the lower
 	-- ceiling). A recipe to learn says what it is.
 	for _, l in ipairs(level) do
-		budget = budget + l.n * l.max
-		local same
-		for _, e in ipairs(list) do if e.kind == "shop" and e.i == l.i then same = e end end
-		if same then
-			same.need, same.max = same.need + l.n, math.min(same.max, l.max)
-		else
-			list[#list + 1] = { kind = "shop", i = l.i, name = ns.Plain(l.name) .. (l.recipe and ns.T(" (da imparare)", " (to learn)") or ""), need = l.n, max = l.max, level = true, recipe = l.recipe or nil }
+		local n = fits(l.n, l.max)
+		if n > 0 then
+			budget = budget + n * l.max
+			local same
+			for _, e in ipairs(list) do if e.kind == "shop" and e.i == l.i then same = e end end
+			if same then
+				same.setNeed = same.setNeed or same.need
+				same.need, same.max, same.levelNeed = same.need + n, math.min(same.max, l.max), (same.levelNeed or 0) + n
+			else
+				list[#list + 1] = { kind = "shop", i = l.i, name = ns.Plain(l.name) .. (l.recipe and ns.T(" (da imparare)", " (to learn)") or ""), need = n, max = l.max, level = true, recipe = l.recipe or nil }
+			end
 		end
 	end
 	for _, l in ipairs(matches and planHere and d.deals or ownDeals) do
 		if positive(l.max) and positive(l.n) then
-			budget = budget + l.n * l.max
-			local need = l.n - (ledger.bought[l.i] or 0)
+			local need = fits(l.n - (ledger.bought[l.i] or 0), l.max)
 			if need > 0 then
+				budget = budget + need * l.max
 				list[#list + 1] = { kind = "deal", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, sell = l.sell, k = tonumber(l.k) }
 			end
 		end
@@ -306,9 +325,9 @@ function Q.BuyList(all)
 	for _, l in ipairs(carry) do
 		local same
 		for _, e in ipairs(list) do if e.i == l.i then same = e end end
-		local need = l.n - (ledger.bought[l.i] or 0)
-		if not same and need > 0 then
-			budget = budget + l.n * l.max
+		local need = not same and fits(l.n - (ledger.bought[l.i] or 0), l.max) or 0
+		if need > 0 then
+			budget = budget + need * l.max
 			gain = gain + (tonumber(l.p) or 0)
 			list[#list + 1] = { kind = "carry", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, sell = l.sell, to = l.to, profit = tonumber(l.p), days = tonumber(l.d), k = tonumber(l.k) }
 		end
@@ -332,11 +351,14 @@ function Q.BuyList(all)
 	else
 		status = ns.T("Niente da comprare.", "Nothing to buy.")
 	end
-	return list, budget, ledger.spent, status
+	-- A batch held back says why, after the rest.
+	local why = matches and ns.Sets and ns.Sets.WhyLine(sets)
+	if why then status = status .. " " .. why .. "." end
+	return list, budget, ledger.spent, status, sets
 end
 
 function Q.BuildBuy()
-	Q.mode, Q.postWarning = "buy", nil
+	Q.mode, Q.postWarning, Q.skip = "buy", nil, nil
 	stopSearching()
 	local list, budget, spent, status = Q.BuyList()
 	Q.entries, Q.index, Q.budget, Q.spent = list, 1, budget, spent
@@ -641,6 +663,36 @@ end
 
 local PROBE_WAIT = 3 -- seconds a product's search may take before the next press goes on
 
+-- The plan's sets again, with what the searches found and what was bought
+-- since: a set line's quantity follows them, and a line whose craft no
+-- longer fits (a reagent gone from under its ceiling, the gold, a craft at
+-- a loss now: `Q.skip`) is held back with the reason.
+function Q.RefreshSets()
+	if not (ns.Sets and Q.mode == "buy") then return nil end
+	local sets = ns.Sets.Compute({ skip = Q.skip })
+	local now = {}
+	for _, l in ipairs(sets.lines) do if not l.vendor then now[l.i] = l end end
+	for _, e in ipairs(Q.entries) do
+		if e.set then
+			local l, level = now[e.i], e.levelNeed or 0
+			if l then
+				e.need, e.uses, e.cost, e.loss, e.held = l.need + level, l.uses, l.cost, nil, nil
+				e.setNeed = level > 0 and l.need or nil
+			else
+				e.need, e.setNeed = level, level > 0 and 0 or nil
+				if level == 0 then
+					local spell = e.uses and e.uses[1] and e.uses[1].batch.spell
+					for _, b in ipairs(sets.batches) do
+						if b.spell == spell then e.loss = ns.Sets.WhyNot(b) end
+					end
+					e.loss, e.held = e.loss or ns.T("set incompleto", "set incomplete"), true
+				end
+			end
+		end
+	end
+	return sets
+end
+
 local probeNext
 
 -- The whole list is searched: what can be bought within its ceiling first
@@ -651,14 +703,19 @@ local function finishBuy()
 	local margins = Q.HouseMatches() and Q.Margins() or {}
 	Q.margins = { at = ns.Now(), list = margins }
 	local losing, gaining, names = {}, 0, {}
+	Q.skip = {}
 	for _, m in ipairs(margins) do
 		if m.now and m.now < 0 then
 			losing[m.spell] = true
+			Q.skip[m.spell] = ns.T("in perdita adesso", "at a loss right now")
 			names[#names + 1] = string.format("%s (-%s)", m.name, ns.Money(-m.now))
 		elseif m.now then
 			gaining = gaining + 1
 		end
 	end
+	-- The sets with what the searches found: a craft at a loss now, or one
+	-- whose reagent is gone from under its ceiling, is held back whole.
+	Q.RefreshSets()
 	-- Who uses each material: one bought only for losing crafts is left.
 	local users = {}
 	for _, m in ipairs(margins) do
@@ -670,21 +727,23 @@ local function finishBuy()
 			users[r[1]] = u
 		end
 	end
-	local ready, none, left = {}, {}, {}
+	local ready, none, left, sets = {}, {}, {}, {}
 	for _, e in ipairs(Q.entries) do
-		if e.kind == "shop" then
+		if e.kind == "shop" and not e.set then
 			local u = users[e.i]
 			e.loss = (u and u.all > 0 and u.losing == u.all) and string.format(ns.T("solo per %s, ora in perdita", "only for %s, at a loss now"), u.name) or nil
 		end
-		if e.loss then
+		if e.loss or e.need <= 0 then
 			left[#left + 1] = e
 		elseif (e.available or 0) > 0 then
-			ready[#ready + 1] = e
+			-- The plan's sets keep their order, a craft's reagents together.
+			if e.set then sets[#sets + 1] = e else ready[#ready + 1] = e end
 		else
 			none[#none + 1] = e
 		end
 	end
 	table.sort(ready, function(a, b) return a.need * a.max > b.need * b.max end)
+	for k = #sets, 1, -1 do table.insert(ready, 1, sets[k]) end
 	local n = #ready
 	for _, e in ipairs(none) do ready[#ready + 1] = e end
 	for _, e in ipairs(left) do ready[#ready + 1] = e end
@@ -851,9 +910,12 @@ local function analyse(e, rows)
 		if e.loss then
 			setStatus(string.format("%s: %s.", e.name, e.loss))
 		else
-			setStatus(units > 0
+			-- A line of the plan's sets says which craft it is for and what
+			-- else the set needs.
+			local why = (e.set and ns.Sets) and (" " .. ns.Sets.BuyText(e) .. ".") or ""
+			setStatus((units > 0
 				and string.format(ns.T("%s: %d disponibili entro %s (minimo %s).", "%s: %d available within %s (lowest %s)."), e.name, units, ns.Money(e.max), ns.Money(competitor))
-				or string.format(ns.T("%s: niente sotto %s.", "%s: nothing under %s."), e.name, ns.Money(e.max)))
+				or string.format(ns.T("%s: niente sotto %s.", "%s: nothing under %s."), e.name, ns.Money(e.max))) .. why)
 		end
 	elseif e.kind == "post" then
 		-- A few units far below everything else are bait, not competition:
@@ -1011,6 +1073,14 @@ end
 function Q.BuyCurrent()
 	local e = Q.Current()
 	if not e or Q.pending then return false end
+	-- A line of the plan's sets buys only while its whole set still fits.
+	if e.set then
+		Q.RefreshSets()
+		if e.need <= 0 then
+			setStatus(string.format("%s: %s.", e.name, e.loss or ns.T("set incompleto", "set incomplete")))
+			return false
+		end
+	end
 	if e.commodity then
 		local qty = math.min(e.need, e.available or 0)
 		if qty <= 0 then setStatus(ns.T("Niente da comprare a questo prezzo.", "Nothing to buy at this price.")) return false end

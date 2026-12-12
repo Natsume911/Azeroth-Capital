@@ -143,7 +143,9 @@ end
 
 -- ------------------------------------------------------------- merchant
 
--- The plan's merchant reagents this merchant sells, still to buy.
+-- The plan's merchant reagents this merchant sells, still to buy: only for
+-- the crafts whose whole set the gold and the auction house can complete
+-- (Sets.lua), each with the craft it is for.
 function E.VendorList()
 	local d = ns.AppData()
 	if not (d and GetMerchantNumItems and C_MerchantFrame and C_MerchantFrame.GetItemInfo) then return {} end
@@ -155,13 +157,12 @@ function E.VendorList()
 			sold[id] = { index = index, price = info.price, stack = math.max(1, info.stackCount or 1) }
 		end
 	end
-	local bought = ns.Queue and ns.Queue.Ledger and ns.Queue.Ledger().bought or {}
 	local out = {}
-	for _, l in ipairs(ns.Lists().shopping or {}) do
+	local sets = ns.Sets and ns.Sets.Compute()
+	for _, l in ipairs(sets and ns.Sets.All(sets) or {}) do
 		local s = l.vendor and sold[l.i]
-		local need = (tonumber(l.n) or 0) - (bought[l.i] or 0)
-		if s and need > 0 then
-			out[#out + 1] = { i = l.i, name = ns.Plain(l.name), need = need, index = s.index, price = s.price, stack = s.stack }
+		if s and l.need > 0 then
+			out[#out + 1] = { i = l.i, name = l.name, need = l.need, index = s.index, price = s.price, stack = s.stack, line = l }
 		end
 	end
 	return out
@@ -212,7 +213,9 @@ local function refreshMerchant()
 	if not f:IsShown() then return end
 	local lines = {}
 	for k = 1, math.min(#list, #f.lines) do
-		lines[k] = string.format("%s ×%d", list[k].name, list[k].need)
+		-- The craft each is for.
+		local line = list[k].line
+		lines[k] = string.format("%s ×%d", list[k].name, list[k].need) .. ((line and line.set and ns.Sets) and (" · " .. ns.Sets.For(line)) or "")
 	end
 	setLines(f, lines)
 	f.status:SetText(E.merchantStatus)
