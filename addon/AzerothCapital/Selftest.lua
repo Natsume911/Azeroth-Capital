@@ -205,7 +205,9 @@ function ns.SelftestReport()
 		out[#out + 1] = string.format("%s  %s%s", r.ok and "OK" or "NO", plain(r.n), r.x and (" — " .. plain(r.x)) or "")
 	end
 	out[#out + 1] = ""
-	out[#out + 1] = ns.T("Note", "Notes")
+	-- The notes stay as they are (technical, in English): they are for
+	-- whoever reads a bug report.
+	out[#out + 1] = ns.T("Note tecniche (in inglese, per una segnalazione)", "Technical notes (for a bug report)")
 	for _, n in ipairs(st.notes or {}) do out[#out + 1] = "  · " .. plain(n) end
 	out[#out + 1] = ""
 	local errors = ns.db.errors or {}

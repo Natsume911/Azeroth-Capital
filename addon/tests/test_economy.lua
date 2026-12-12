@@ -138,11 +138,11 @@ do
 	check(has(label, "per salire · 1s 16c a punto") and not has(label, "-"), "the path's row: the net cost of a skill point, never a bare negative number: " .. tostring(label))
 	local pane = K.DetailText(WAND_SPELL)
 	check(has(pane, "Costo 3s 21c · ricavo 2s 5c (mercante) · -1s 16c a creazione"), "the pane keeps one craft's three facts: " .. tostring(pane))
-	check(has(pane, "Per salire: 10 fino a 100 · circa 1s 16c a punto, 11s 60c in tutto"), "and the stretch, its cost a point and in all: " .. tostring(pane))
+	check(has(pane, "Per salire: 10 creazioni, fino a 100 · circa 1s 16c a punto, 11s 60c in tutto"), "and the stretch, its cost a point and in all: " .. tostring(pane))
 	-- The rest of the rank before the first purchase: the wand's 11s 60c
 	-- and the bracers' 75s each (the path's own figures: no prices for an
 	-- enchantment's product), against the gold.
-	check(has(pane, "Da 90 a 150: circa 1g 61s, ne hai 31g 20s"), "the cost to the rank's cap and the gold, before buying: " .. tostring(pane))
+	check(has(pane, "Da 90 a 150 servono circa 1g 61s; hai 31g 20s."), "the cost to the rank's cap and the gold, before buying: " .. tostring(pane))
 	-- The cost a point agrees with one craft's loss (orange: a point a craft).
 	local step = K.Info(WAND_SPELL).step
 	local c = K.PathCost(step)
@@ -155,6 +155,54 @@ do
 	-- The panel's row says it a point too.
 	local _, right = L.RowText(rows[1], 90)
 	check(has(right, "×10") and has(right, ns.Money(116) .. " a punto"), "the Level up row: " .. tostring(right))
+	-- With Shift, the pane adds what else the path weighed for the stretch,
+	-- in two lines at most.
+	local enchanting = AzerothCapitalAppData.chars[guid].leveling.enchanting
+	enchanting.steps[1].t = { "Da 90 a 100: circa 10 creazioni (10 punti).", "Alternative considerate: Enchant Bracer - Lesser Strength +3s. Non usabili qui: Runed Copper Rod (tempo di ricarica lungo)." }
+	check(not has(K.DetailText(WAND_SPELL), "Alternative considerate"), "not without Shift")
+	IsShiftKeyDown = function() return true end
+	local shifted = K.DetailText(WAND_SPELL)
+	check(has(shifted, "Alternative considerate: Enchant Bracer - Lesser Strength +3s.|r\n") and has(shifted, "Non usabili qui: Runed Copper Rod (tempo di ricarica lungo).|r"), "with Shift, two lines: " .. tostring(shifted))
+	IsShiftKeyDown = function() return false end
+	enchanting.steps[1].t = {}
+	-- In English.
+	ns.SetLanguage("en")
+	local pane = K.DetailText(WAND_SPELL)
+	check(has(pane, "To level: 10 crafts, up to 100 · about 1s 16c a point, 11s 60c in all") and has(pane, "90 to 150 needs about 1g 61s; you have 31g 20s."), "the pane in English: " .. tostring(pane))
+	ns.SetLanguage("it")
+end
+
+-- ------------------------------- the path's next recipe is still to learn
+do
+	-- After the trainer the next step is an enchantment not known yet, which
+	-- the trainer should teach (no window read): the row, the pane and the
+	-- key say to learn it first.
+	local BOOTS = 990003
+	AzerothCapitalDB.effects[BOOTS] = { name = "Enchant Boots - Minor Agility", prof = "Enchanting", r = { { DUST, 2 } } }
+	local p = path()
+	p.steps[1] = { k = "c", id = BOOTS, n = "Enchant Boots - Minor Agility", a = 90, b = 100, y = 100, g = 120, x = 10, c = 3000, r = 0, v = 0, l = "trainer_estimated", ls = 100, li = 0, p = 0,
+		made = 0, kept = 0, ah = 0, ve = 0, m = { { DUST, 20, 0, 20, 0, 3000, "auction", 0, "Strange Dust" } }, t = {} }
+	AzerothCapitalAppData.chars[guid].leveling.enchanting = p
+	K.Forget()
+	check(has(K.Label(BOOTS), "per salire · impara"), "the recipe's row: to level, learn it: " .. tostring(K.Label(BOOTS)))
+	local first = "Per salire: prima impara Enchant Boots - Minor Agility dall'istruttore (da abilità 100, da confermare), poi 10 creazioni fino a 100."
+	check(has(K.DetailText(BOOTS), first), "its pane: " .. tostring(K.DetailText(BOOTS)))
+	check(has(K.DetailText(WAND_SPELL), first) and has(K.DetailText(WAND_SPELL), "Da 90 a 150 servono circa"), "and any recipe's pane, with the rest of the rank: " .. tostring(K.DetailText(WAND_SPELL)))
+	check(K.Want(BOOTS) == nil, "no count is written for a recipe still to learn")
+	-- The Next step key at the profession window says it, and picks it.
+	local picked
+	ProfessionsFrame = { IsShown = function() return true end, CraftingPage = { SelectRecipe = function(_, info) picked = info.recipeID end } }
+	mock.printed = {}
+	check(K.Next() == "learn" and picked == BOOTS, "the key: to learn, the recipe picked in the list")
+	check(has(mock.printed[#mock.printed], first), "and said in the chat: " .. tostring(mock.printed[#mock.printed]))
+	ns.SetLanguage("en")
+	check(has(K.DetailText(BOOTS), "To level: first learn Enchant Boots - Minor Agility at the trainer (from skill 100, to be confirmed), then 10 crafts to 100.") and has(K.Label(BOOTS), "to level · learn"),
+		"in English: " .. tostring(K.DetailText(BOOTS)))
+	ns.SetLanguage("it")
+	ProfessionsFrame = nil
+	AzerothCapitalAppData.chars[guid].leveling.enchanting = path()
+	AzerothCapitalDB.effects[BOOTS] = nil
+	K.Forget()
 end
 
 -- ------------------------------------------- gold for less than one set
@@ -210,7 +258,7 @@ do
 	list, _, _, status = Q.BuyList(true)
 	essence = false
 	for _, e in ipairs(list) do if e.i == ESSENCE then essence = true end end
-	check(essence and has(status, "Per salire da 90 a 150: circa 1g 61s, ne hai 31g 20s"), "with the gold: the purchases, and the rank's cost before the first: " .. tostring(status))
+	check(essence and has(status, "Per salire da 90 a 150 servono circa 1g 61s; hai 31g 20s"), "with the gold: the purchases, and the rank's cost before the first: " .. tostring(status))
 	L.ClearBuy()
 end
 
@@ -389,7 +437,10 @@ do
 		{ "Enchant Bracer - Lesser Strength", "available", 100, 2250, nil },
 		{ "Runed Silver Rod", "used", 85, 0, "|cffffffff|Hitem:" .. ROD .. "::::|h[Runed Silver Rod]|h|r" },
 		{ "Enchant Boots - Unknown", "unavailable", 160, 4000, nil },
+		-- The rank the window offers, on a line of its own.
+		{ "Incantatore Esperto", "unavailable", 125, 5000, nil },
 	}
+	GetTrainerServiceStepIndex = function() return 5 end
 	GetNumTrainerServices = function() return #services end
 	GetTrainerServiceInfo = function(i) return services[i][1], services[i][2], nil, 0 end
 	GetTrainerServiceSkillReq = function(i) return "Enchanting", services[i][3], true end
@@ -402,6 +453,11 @@ do
 	mock.fire("TRAINER_SHOW")
 	check(K.TrainerSpell(1) == WAND_SPELL and K.TrainerSpell(2) == BRACER, "a line is the recipe that makes its item, else the one of its name")
 	check(K.TrainerSpell(3) == nil and K.TrainerSpell(4) == nil, "nothing for a recipe known already, nor for one the profession window never listed")
+	-- The rank line, noted with the cap it lifts: what the rank costs.
+	local rankLine = AzerothCapitalDB.trainers.enchanting.lines["Incantatore Esperto"]
+	check(rankLine and rankLine.rk == 150 and rankLine.c == 5000, "the window's rank, noted with the cap it lifts")
+	check(ns.Trainer.RankFee("enchanting", { key = "expert", cap = 225, level = 20, from = 125 }, 150) == 5000, "what the Expert rank costs at the trainer")
+	GetTrainerServiceStepIndex = nil
 	-- The wand: the path's first stretch, and what one craft loses.
 	local wand = K.TrainerLabel(1)
 	check(has(wand, "nel percorso") and has(wand, "-1s 16c") and has(wand, "(mercante)"), "the wand's row: on the path, the loss and where it sells: " .. tostring(wand))

@@ -161,7 +161,7 @@ function ns.PaidLine(itemID, held)
 	local text = string.format(ns.T("Pagate %s l'una%s", "Paid %s each%s"), ns.Coins(p.unit), part)
 	if not net then return text end
 	local diff = (net - p.unit) * p.units
-	local signed = (diff > 0 and "+" or (diff < 0 and "−" or "")) .. ns.Coins(diff)
+	local signed = (diff > 0 and "+" or (diff < 0 and "-" or "")) .. ns.Coins(diff)
 	return text .. string.format(ns.T(" · oggi ne ricavi %s: %s in tutto", " · today they net %s: %s in all"), ns.Coins(net), signed)
 end
 
@@ -266,7 +266,7 @@ local function planLines(tooltip, itemID)
 	-- where to sell it.
 	for _, l in ipairs(type(lists.carry) == "table" and lists.carry or {}) do
 		if l.i == itemID and tonumber(l.max) and tonumber(l.sell) and ns.Queue and ns.Queue.HouseName then
-			tooltip:AddDoubleLine(string.format("%s → %s", ns.Queue.HouseName(l.at), ns.Queue.HouseName(l.to)),
+			tooltip:AddDoubleLine(string.format("%s -> %s", ns.Queue.HouseName(l.at), ns.Queue.HouseName(l.to)),
 				string.format("%s %s  |cff888888%s %s|r", ns.T("compra fino a", "buy up to"), money(tonumber(l.max)), ns.T("rivendi a", "sell at"), money(tonumber(l.sell))), 1, 0.82, 0, 1, 1, 1)
 			return true
 		end
@@ -335,7 +335,7 @@ local function addLines(tooltip, itemID, link, data)
 	local age = scanned and ns.Scan.AgeText() or ageText(d.generated)
 	if source == "auctionator" then age = ns.Auctionator.AgeText(select(2, ns.Auctionator.Price(itemID))) end
 	local more = gain ~= nil or teaches or event ~= nil or min ~= nil or de ~= nil
-	local right = "|cff888888" .. (age or "") .. "|r" .. ((more and not shift) and ("  |cff666666" .. ns.T("Maiusc +", "Shift +") .. "|r") or "")
+	local right = "|cff888888" .. (age or "") .. "|r" .. ((more and not shift) and ("  |cff666666" .. ns.T("Maiusc: dettagli", "Shift: details") .. "|r") or "")
 	if verdict then
 		local c = verdict.color or { 0.85, 0.72, 0.4 }
 		tooltip:AddDoubleLine(verdict.text, right, c[1], c[2], c[3], 1, 1, 1)

@@ -334,27 +334,50 @@ local function needs(skill)
 	return string.format(T("Serve Incantamento %d", "Needs Enchanting %d"), skill)
 end
 
--- The tooltip's line: the verdict word (or the skill it needs) and the
--- three options, the better first. Returns left, right, color.
+-- What selling the item is worth, the better of a merchant and the
+-- auction house: "merchant", "auction", "tie", "unknown" (the auction
+-- house may sell it and its price is not known), or "none" (bound, or the
+-- house sells none, and no merchant price either).
+local function sale(v, bound)
+	local merchant, auction = v.merchant, (not bound) and v.auction or nil
+	if auction == nil and v.sells and not bound then return "unknown" end
+	if merchant and auction then
+		if auction > merchant then return "auction" end
+		if merchant > auction then return "merchant" end
+		return "tie"
+	end
+	if auction then return "auction" end
+	if merchant then return "merchant" end
+	return "none"
+end
+D.Sale = sale
+
+-- The tooltip's line: the verdict and the options, the better first, by
+-- one valuation (D.Value). A character who can disenchant the item weighs
+-- disenchanting too; for anyone else the verdict is the better of a
+-- merchant and the auction house, and what an enchanter would get is said
+-- only under Shift (D.Details). Returns left, right, color.
 function D.Line(a)
 	local v = a.value
 	local options = {}
-	local de
-	if v.de then
-		de = string.format(T("disincanto ~%s (stima", "disenchant ~%s (estimate"), coins(v.de))
-		if a.observed and a.n >= D.OBSERVED then
-			de = de .. string.format(T("; %s osservato su %d", "; %s observed over %d"), coins(a.observed), a.n)
+	if a.can then
+		local de
+		if v.de then
+			de = string.format(T("disincanto ~%s (stima", "disenchant ~%s (estimate"), coins(v.de))
+			if a.observed and a.n >= D.OBSERVED then
+				de = de .. string.format(T("; %s osservato su %d", "; %s observed over %d"), coins(a.observed), a.n)
+			end
+			de = de .. ")"
+		else
+			de = T("disincanto: manca un prezzo", "disenchant: a price is missing")
 		end
-		de = de .. ")"
-	else
-		de = T("disincanto: manca un prezzo", "disenchant: a price is missing")
+		options[#options + 1] = { v.de, de }
 	end
-	options[#options + 1] = { v.de, de }
 	if v.merchant then options[#options + 1] = { v.merchant, string.format(T("mercante %s", "merchant %s"), coins(v.merchant)) } end
 	if a.bound then
 		options[#options + 1] = { nil, T("asta: è vincolato", "auction: it is bound") }
 	elseif v.auction then
-		options[#options + 1] = { v.auction, string.format(T("asta %s", "auction %s"), coins(v.auction)) }
+		options[#options + 1] = { v.auction, string.format(T("asta ~%s netti", "auction ~%s net"), coins(v.auction)) }
 	elseif v.sells then
 		options[#options + 1] = { nil, T("asta: nessun prezzo", "auction: no price") }
 	else
@@ -374,17 +397,20 @@ function D.Line(a)
 	for k, o in ipairs(options) do parts[k] = o[2] end
 	local right = table.concat(parts, " · ")
 	right = right:sub(1, 1):upper() .. right:sub(2)
+	local best = a.can and v.best or sale(v, a.bound)
 	local left, color
-	if v.best == "disenchant" then
-		if a.can then left, color = T("Disincantalo", "Disenchant it"), GOLD else left, color = needs(a.skill), ORANGE end
-	elseif v.best == "merchant" then
+	if best == "disenchant" then
+		left, color = T("Disincantalo", "Disenchant it"), GOLD
+	elseif best == "merchant" then
 		left, color = T("Vendilo al mercante", "Sell it to a merchant"), ORANGE
-	elseif v.best == "auction" then
+	elseif best == "auction" then
 		left, color = T("Mettilo all'asta", "Put it up for auction"), GREEN
-	elseif v.best == "tie" then
+	elseif best == "tie" then
 		left, color = T("Si equivalgono", "They are even"), GREY
+	elseif best == "none" then
+		left, color = T("Nessun prezzo noto", "No known price"), GREY
 	else
-		left, color = T("Non si sa", "Unknown"), GREY
+		left, color = T("Prezzo all'asta sconosciuto: apri la casa d'aste", "Auction price unknown: open the auction house"), GREY
 	end
 	return left, right, color
 end
@@ -405,6 +431,11 @@ end
 -- needed against the character's, the player's own count for the band.
 function D.Details(a)
 	local out = {}
+	-- Not an enchanter (or not enough of one): what disenchanting it would
+	-- give, said here only.
+	if not a.can and a.value.de then
+		out[#out + 1] = { string.format(T("Un incantatore ne ricaverebbe ~%s", "An enchanter would get ~%s from it"), coins(a.value.de)) }
+	end
 	for k, r in ipairs(a.results) do
 		local qty = r.min == r.max and tostring(r.min) or (r.min .. "-" .. r.max)
 		local unit = a.value.units[k]
@@ -448,7 +479,7 @@ function D.BuyLine(itemID, link, price)
 	else
 		local pct = math.floor(math.abs(roi) * 100 + 0.5)
 		if profit < 0 then
-			text, color = string.format(T("Comprarlo per disincantare: perde %s (−%d%%)", "Buying it to disenchant: loses %s (−%d%%)"), coins(-profit), pct), ORANGE
+			text, color = string.format(T("Comprarlo per disincantare: perde %s (-%d%%)", "Buying it to disenchant: loses %s (-%d%%)"), coins(-profit), pct), ORANGE
 		else
 			text, color = string.format(T("Comprarlo per disincantare: rende +%s (+%d%%)", "Buying it to disenchant: earns +%s (+%d%%)"), coins(profit), pct), GREEN
 		end

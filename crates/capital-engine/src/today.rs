@@ -423,7 +423,7 @@ impl Engine {
                 item_id: 0,
                 name,
                 why_code: "slow".into(),
-                why: t("Non si vende nei giri che fai: resterebbe in banca.", "It does not sell within the listings you make: it would stay in the bank."),
+                why: t("Non si vende nelle aste che fai: resterebbe in banca.", "It does not sell within the listings you make: it would stay in the bank."),
             });
         }
         // One line weighing half the day's gain or more.
@@ -439,11 +439,12 @@ impl Engine {
         };
         let headline = headline(&settings, &outcome, lines.len());
         let evidence_text = if lines.is_empty() {
-            t("con l'oro e il tempo che hai: aggiorna i prezzi o importa il personaggio", "with the gold and time you have: refresh the prices or import your character")
+            let prices = self.db().latest_snapshot_info(market)?.is_some_and(|i| i.quote_count > 0);
+            empty_text(&settings, prices, character.is_some())
         } else {
             evidence_text(&settings, &outcome, bands.at.is_some())
         };
-        let counts_text = t(&format!("{buys} acquisti, {crafts} craft, {posts} aste"), &format!("{buys} purchases, {crafts} crafts, {posts} auctions"));
+        let counts_text = counts_text(&settings, buys, crafts, posts);
         let gold_worth = matches!(a.binding, Binding::Gold | Binding::Both).then(|| (a.shadow_gold * 1_000_000.0).round() as Copper);
         let hour_worth = matches!(a.binding, Binding::Time | Binding::Both).then(|| (a.shadow_minute * 60.0).round() as Copper);
         Ok(TodayPlan {
@@ -522,6 +523,30 @@ pub fn headline_in(language: &str, o: &Outcome, lines: usize) -> String {
     }
 }
 
+/// Why a plan has no line, under its head line: what is missing (the
+/// prices of this house, the character), else that nothing earns enough
+/// with the gold and time there are. Never "nothing to do" while data is
+/// missing: the page points to the first steps.
+pub fn empty_text(settings: &Settings, prices: bool, character: bool) -> String {
+    let t = |it: &str, en: &str| tr(settings, it, en);
+    match (prices, character) {
+        (false, false) => t("mancano i prezzi e il tuo personaggio", "the prices and your character are missing"),
+        (false, true) => t("mancano i prezzi di questa casa d'aste", "this auction house's prices are missing"),
+        (true, false) => t("manca il tuo personaggio: entra in gioco con l'addon e scrivi /reload", "your character is missing: log in with the addon and type /reload"),
+        (true, true) => t("con l'oro e il tempo che hai, oggi niente rende abbastanza", "with the gold and time you have, nothing earns enough today"),
+    }
+}
+
+/// What the plan takes, until the player's minutes are measured: `6
+/// acquisti, 1 creazione, 6 aste` (`6 purchases, 1 craft, 6 auctions`).
+pub fn counts_text(settings: &Settings, buys: u32, crafts: u32, posts: u32) -> String {
+    let n = |k: u32, one_it: &str, many_it: &str, one_en: &str, many_en: &str| {
+        let (one, many) = if settings.language == "it" { (one_it, many_it) } else { (one_en, many_en) };
+        format!("{k} {}", if k == 1 { one } else { many })
+    };
+    [n(buys, "acquisto", "acquisti", "purchase", "purchases"), n(crafts, "creazione", "creazioni", "craft", "crafts"), n(posts, "asta", "aste", "auction", "auctions")].join(", ")
+}
+
 fn evidence_text(settings: &Settings, o: &Outcome, measured: bool) -> String {
     let t = |it: &str, en: &str| tr(settings, it, en);
     if o.evidence.ranged() && o.own.level != capital_core::outcome::OwnLevel::None {
@@ -567,7 +592,7 @@ fn why(settings: &Settings, kind: ActionKind, stop: Stop, limit: Option<Quantity
             Some(QuantityLimit::Share) => t(&format!("{quantity}: la tua quota ({share}%) di un giorno di vendite."), &format!("{quantity}: your share ({share}%) of a day's sales.")),
             Some(QuantityLimit::Cash) => t(&format!("{quantity}: finito l'oro."), &format!("{quantity}: the gold ran out.")),
             Some(QuantityLimit::Price) => t(&format!("{quantity}: di più renderebbe meno, il prezzo scende con quante ne metti in vendita."), &format!("{quantity}: more would earn less, the price falls with the units you list.")),
-            Some(QuantityLimit::Max) => t(&format!("{quantity}: il massimo di craft per ricetta."), &format!("{quantity}: the most crafts a recipe may have.")),
+            Some(QuantityLimit::Max) => t(&format!("{quantity}: il massimo di creazioni per ricetta."), &format!("{quantity}: the most crafts a recipe may have.")),
             Some(QuantityLimit::Cooldown) => t("1: c'è un tempo di ricarica.", "1: it has a cooldown."),
             Some(QuantityLimit::Materials) => t(&format!("{quantity}: non ci sono altri materiali in vendita."), &format!("{quantity}: no more materials on sale.")),
             Some(QuantityLimit::SupplyAhead) => {
@@ -596,7 +621,7 @@ fn why(settings: &Settings, kind: ActionKind, stop: Stop, limit: Option<Quantity
         (ActionKind::Sell, Stop::Whole) => {
             let speed_word = match speed {
                 Some("within_day") => t("in giornata", "within the day"),
-                Some("two_or_three") => t("in due o tre giri", "in two or three listings"),
+                Some("two_or_three") => t("in due o tre giorni", "in two or three days"),
                 Some("slow") => t("lenta", "slow"),
                 _ => String::new(),
             };
@@ -653,6 +678,31 @@ mod tests {
         let t = e.today(&m, None, now).unwrap();
         assert!(t.lines.iter().any(|l| l.kind == "craft"), "the batch is in today's plan");
         assert!(!t.lines.iter().any(|l| l.kind == "sell" && l.item_id == 900_001), "and the Moonpetal it takes are not sold as well: {:?}", t.lines.iter().map(|l| (&l.kind, l.item_id, l.quantity)).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn an_empty_plan_says_what_is_missing_never_nothing_to_do() {
+        let it = Settings { language: "it".into(), ..Default::default() };
+        let en = Settings::default();
+        assert_eq!(empty_text(&it, false, false), "mancano i prezzi e il tuo personaggio");
+        assert_eq!(empty_text(&en, false, false), "the prices and your character are missing");
+        assert_eq!(empty_text(&it, false, true), "mancano i prezzi di questa casa d'aste");
+        assert_eq!(empty_text(&it, true, false), "manca il tuo personaggio: entra in gioco con l'addon e scrivi /reload");
+        assert_eq!(empty_text(&en, true, true), "with the gold and time you have, nothing earns enough today");
+        // A fresh engine: no prices, no character.
+        let e = Engine::in_memory(Arc::new(capital_sources::http::MockClient::new())).unwrap();
+        let m = e.settings().unwrap().market();
+        let t = e.today(&m, None, 1_796_400_000).unwrap();
+        assert!(t.lines.is_empty());
+        assert_eq!(t.evidence_text, "the prices and your character are missing");
+    }
+
+    #[test]
+    fn the_counts_say_creazioni_in_italian_and_one_in_the_singular() {
+        let it = Settings { language: "it".into(), ..Default::default() };
+        assert_eq!(counts_text(&it, 4, 5, 6), "4 acquisti, 5 creazioni, 6 aste");
+        assert_eq!(counts_text(&it, 1, 1, 1), "1 acquisto, 1 creazione, 1 asta");
+        assert_eq!(counts_text(&Settings::default(), 4, 1, 0), "4 purchases, 1 craft, 0 auctions");
     }
 
     #[test]

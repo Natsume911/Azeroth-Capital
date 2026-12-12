@@ -167,9 +167,43 @@ local function itemName(id)
 	return type(name) == "string" and ns.Plain(name) or nil
 end
 
+-- The merchant the addon saw selling an item for gold, the cheapest a
+-- unit: { name, zone (where the addon noted them, when it did), price,
+-- text = "Name (Zone)", and, when the zone is for higher levels than the
+-- character's, "Name (Zone: zona per i livelli 45–55, sei al 30)" }. nil
+-- when none was seen.
+function L.MerchantOf(item)
+	item = num(item)
+	if item <= 0 or not ns.db then return nil end
+	local best
+	for id, m in pairs(type(ns.db.merchants) == "table" and ns.db.merchants or {}) do
+		for _, e in ipairs(type(m) == "table" and type(m.items) == "table" and m.items or {}) do
+			local unit = e.i == item and tonumber(e.p) and not e.f and e.p / math.max(1, num(e.n)) or nil
+			if unit and (not best or unit < best.price) then
+				local place = type(ns.db.places) == "table" and ns.db.places["npc:" .. tostring(id)] or nil
+				best = { name = ns.Plain(tostring(m.name or "?")), zone = type(place) == "table" and type(place.z) == "string" and place.z or nil, price = unit,
+					map = type(place) == "table" and tonumber(place.map) or nil }
+			end
+		end
+	end
+	if not best then return nil end
+	local lo, hi
+	if best.map and C_Map and C_Map.GetMapLevels then lo, hi = C_Map.GetMapLevels(best.map) end
+	local level = UnitLevel and tonumber(UnitLevel("player")) or 0
+	local high = tonumber(lo) and tonumber(hi) and tonumber(lo) > level and level > 0
+	if best.zone then
+		best.text = high and string.format(ns.T("%s (%s: zona per i livelli %d–%d, sei al %d)", "%s (%s: a zone for levels %d–%d, you are %d)"), best.name, best.zone, lo, hi, level)
+			or string.format("%s (%s)", best.name, best.zone)
+	else
+		best.text = best.name
+	end
+	return best
+end
+
 -- How a step's recipe, not known yet, is learned: `how` ("auction",
 -- "vendor", "trainer", "trainer_estimated"), the item that teaches it with
--- its name and how many of it the bags hold, the skill it asks, its price.
+-- its name and how many of it the bags hold, the merchant who sells it,
+-- the skill it asks, its price.
 function L.Learn(step)
 	local how = tostring(step.l or "")
 	if how == "" or how == "known" then how = "trainer_estimated" end
@@ -178,7 +212,11 @@ function L.Learn(step)
 	if item then
 		out.name = itemName(item)
 		out.have = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(item, false)) or 0
+		if how == "vendor" then out.merchant = L.MerchantOf(item) end
 	end
+	-- An estimated recipe: from where it turns yellow, the latest it can be
+	-- learned (the path's own rule), never earlier.
+	if how == "trainer_estimated" and not out.skill and num(step.y) > 0 then out.skill = num(step.y) end
 	return out
 end
 
@@ -195,15 +233,17 @@ function L.LearnText(step, learn, slug, short)
 		return string.format(ns.T("Prima compra %s all'asta%s e usalo", "First buy %s at the auction house%s and use it"), what,
 			price and string.format(ns.T(" (circa %s)", " (about %s)"), price) or "") .. teaches
 	elseif learn.how == "vendor" then
-		return string.format(ns.T("Prima compra %s da un mercante%s e usalo", "First buy %s from a merchant%s and use it"), what,
-			price and (" (" .. price .. ")") or "") .. teaches
+		local m = learn.merchant
+		return string.format(ns.T("Prima compra %s da %s%s e usalo", "First buy %s from %s%s and use it"), what,
+			m and m.text or ns.T("un mercante", "a merchant"), price and (" (" .. price .. ")") or "") .. teaches
 	elseif learn.how == "trainer" then
 		return string.format(ns.T("Prima impara %s dall'istruttore%s%s.", "First learn %s from the trainer%s%s."), recipe,
 			learn.skill and string.format(ns.T(", da abilità %d", ", from skill %d"), learn.skill) or "", price and (" (" .. price .. ")") or "")
 	end
-	-- A guess: say so, and what the trainer's window said when one was read.
-	local text = string.format(ns.T("Prima impara %s: dovrebbe insegnarla l'istruttore%s (stima).", "First learn %s: the trainer should teach it%s (an estimate)."), recipe,
-		learn.skill and string.format(ns.T(" intorno ad abilità %d", " around skill %d"), learn.skill) or "")
+	-- A guess: from where it turns yellow, the latest it can be; say so,
+	-- and what the trainer's window said when one was read.
+	local text = string.format(ns.T("Prima impara %s dall'istruttore%s (da confermare dall'istruttore).", "First learn %s from the trainer%s (to be confirmed at the trainer)."), recipe,
+		learn.skill and string.format(ns.T(", al più tardi da abilità %d", ", at the latest from skill %d"), learn.skill) or "")
 	if slug and ns.Trainer and ns.Trainer.Fact and ns.Trainer.Seen then
 		local at, cost = ns.Trainer.Fact(slug, num(step.p), step.n)
 		if at then
@@ -315,20 +355,91 @@ function L.ToNext(rows, skill, memo)
 	return { from = num(skill), to = to, total = total, tools = tools }
 end
 
--- «da 90 a 150: circa 1g 61s, ne hai 1s 71c»: the cost of the rest of the
--- rank before the first purchase, against the gold of the character.
+-- «da 90 a 150 servono circa 1g 61s; hai 1s 71c»: the cost of the rest of
+-- the rank before the first purchase, against the gold of the character
+-- (lower case, no full stop: it follows «Per salire» on the auction list,
+-- and the profession window writes it as a sentence).
 function L.ToNextText(rows, skill, memo)
 	local t = L.ToNext(rows, skill, memo)
 	if not t then return nil end
 	local money = (GetMoney and GetMoney()) or 0
-	local cost = t.total > 0 and string.format(ns.T("circa %s", "about %s"), ns.Coins(t.total)) or ns.T("si ripaga", "it pays for itself")
-	local text = string.format(ns.T("da %d a %d: %s, ne hai %s", "%d to %d: %s, you have %s"), t.from, t.to, cost, ns.Coins(money))
+	local tools = ""
 	if #t.tools > 0 then
 		local parts = {}
 		for _, x in ipairs(t.tools) do parts[#parts + 1] = string.format("%s %s", x.name, ns.Coins(x.cost)) end
-		text = text .. string.format(ns.T(" (con %s una tantum)", " (with %s once)"), table.concat(parts, ", "))
+		tools = string.format(ns.T(" (con %s una tantum)", " (with %s once)"), table.concat(parts, ", "))
 	end
-	return text
+	if t.total > 0 then
+		return string.format(ns.T("da %d a %d servono circa %s%s; hai %s", "%d to %d needs about %s%s; you have %s"), t.from, t.to, ns.Coins(t.total), tools, ns.Coins(money))
+	end
+	return string.format(ns.T("da %d a %d si ripaga%s; hai %s", "%d to %d pays for itself%s; you have %s"), t.from, t.to, tools, ns.Coins(money))
+end
+
+-- «Per salire: prima impara Enchanted Thorium Bar dall'istruttore (da
+-- abilità 250, da confermare), poi 10 creazioni fino a 260.»: the step a
+-- recipe still to learn stands in front of, in one sentence (the
+-- profession window's pane and its key). nil for a recipe known.
+function L.LearnFirst(row, slug)
+	if not (row and row.kind == "c" and row.learn) then return nil end
+	local s, learn = row.step, row.learn
+	local recipe = L.Name(s)
+	local first
+	if learn.item and num(learn.have) > 0 then
+		first = string.format(ns.T("prima usa «%s» che hai nelle borse", "first use “%s” from your bags"), learn.name or recipe)
+	elseif learn.how == "vendor" or learn.how == "auction" then
+		local what = learn.name and ("«" .. learn.name .. "»") or string.format(ns.T("l'oggetto che insegna %s", "the item that teaches %s"), recipe)
+		local where = learn.how == "vendor" and (learn.merchant and learn.merchant.text or ns.T("un mercante", "a merchant")) or nil
+		first = where and string.format(ns.T("prima compra %s da %s%s", "first buy %s from %s%s"), what, where, learn.cost and (" (" .. ns.Money(learn.cost) .. ")") or "")
+			or string.format(ns.T("prima compra %s all'asta%s", "first buy %s at the auction house%s"), what, learn.cost and string.format(ns.T(" (circa %s)", " (about %s)"), ns.Money(learn.cost)) or "")
+	else
+		-- The trainer: what its window said, else the path's estimate.
+		local at, cost, sure = learn.skill, learn.cost, learn.how == "trainer"
+		if not sure and slug and ns.Trainer and ns.Trainer.Fact then
+			local seen, price = ns.Trainer.Fact(slug, num(s.p), s.n)
+			if seen then at, cost, sure = seen, price, true end
+		end
+		local detail = {}
+		if at then detail[#detail + 1] = string.format(ns.T("da abilità %d", "from skill %d"), at) end
+		if cost then detail[#detail + 1] = ns.Money(cost) end
+		if not sure then detail[#detail + 1] = ns.T("da confermare", "to be confirmed") end
+		first = string.format(ns.T("prima impara %s dall'istruttore%s", "first learn %s at the trainer%s"), recipe, #detail > 0 and (" (" .. table.concat(detail, ", ") .. ")") or "")
+	end
+	local crafts = row.crafts and string.format(ns.T(", poi %d creazioni fino a %d", ", then %d crafts to %d"), row.crafts, num(row.to)) or ""
+	return ns.T("Per salire: ", "To level: ") .. first .. crafts .. "."
+end
+
+-- What the next task asks when the path's next recipe is still to learn
+-- (for the Next step card): «Impara %s dall'istruttore», or the item to
+-- buy or use. nil when nothing is to learn first.
+function L.LearnTitle(row)
+	if not (row and row.kind == "c" and row.learn) then return nil end
+	local learn, recipe = row.learn, L.Name(row.step)
+	if learn.item and num(learn.have) > 0 then return string.format(ns.T("Usa %s", "Use %s"), learn.name or recipe) end
+	if learn.how == "vendor" then return string.format(ns.T("Compra %s da un mercante", "Buy %s from a merchant"), learn.name or recipe) end
+	if learn.how == "auction" then return string.format(ns.T("Compra %s all'asta", "Buy %s at the auction house"), learn.name or recipe) end
+	return string.format(ns.T("Impara %s dall'istruttore", "Learn %s at the trainer"), recipe)
+end
+
+-- The alternatives the path weighed for a step and the recipes it could
+-- not use: its sentence (the app's last line of the step, or the addon's
+-- own), cut in two at «Non usabili qui» for a pane that has little room.
+local ALT = { "Alternative considerate", "Alternatives considered" }
+local OUT = { " Non usabili qui:", " Not usable here:" }
+function L.AltLines(step)
+	if type(step) ~= "table" then return nil end
+	local line = type(step.alt) == "string" and step.alt or nil
+	if not line then
+		local t = type(step.t) == "table" and step.t or {}
+		local last = t[#t]
+		if type(last) == "string" and (last:find(ALT[1], 1, true) == 1 or last:find(ALT[2], 1, true) == 1) then line = last end
+	end
+	if not line then return nil end
+	line = ns.Plain(line)
+	for _, cut in ipairs(OUT) do
+		local at = line:find(cut, 1, true)
+		if at then return { line:sub(1, at - 1), line:sub(at + 1) } end
+	end
+	return { line }
 end
 
 -- What the next step of the path asks of the gold: one craft of its recipe

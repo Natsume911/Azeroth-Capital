@@ -4,9 +4,10 @@
 --   List     each row of the game's recipe list gets a short label on its
 --            right: the profit of one craft (green when it pays, grey
 --            otherwise, «(mercante)» when a merchant pays more, nothing
---            when a price is unknown), a gold mark on the plan's recipes,
---            «per salire · 1s 16c a punto» on the path's next one, «Tool ·
---            made once» on a tool's recipe, the tool a recipe lacks.
+--            when a price is unknown), «piano ×5» on the plan's recipes,
+--            «per salire · 1s 16c a punto» on the path's next one («per
+--            salire · impara» while it is still to learn), «Tool · made
+--            once» on a tool's recipe, the tool a recipe lacks.
 --   Quantity picking a planned recipe writes the plan's quantity (as many
 --            as the bags allow) in the game's own quantity box; the path's
 --            next recipe gets the crafts its stretch takes. The game's
@@ -14,9 +15,13 @@
 --   Details  the recipe's pane gets its lines: «Piano: 5 · rende circa
 --            60s», one craft's three facts («Costo 3s 21c · ricavo 2s 5c
 --            (mercante) · -1s 16c a creazione»), and on the path's recipe
---            «Per salire: 10 fino a 100 · circa 1s 16c a punto, 11s 60c in
---            tutto», the rest of the rank against the gold, and what the
---            gold cannot pay.
+--            «Per salire: 10 creazioni, fino a 100 · circa 1s 16c a punto,
+--            11s 60c in tutto», the rest of the rank against the gold («Da
+--            90 a 150 servono circa 1g 61s; hai 1s 71c.»), and what the
+--            gold cannot pay; with Shift, the other recipes the path
+--            weighed for the stretch. When the path's next recipe is still
+--            to learn: «Per salire: prima impara … dall'istruttore (…), poi
+--            10 creazioni fino a 100.», on whatever recipe is picked.
 --
 -- Nothing here crafts: the count is written, the click is yours.
 
@@ -63,9 +68,18 @@ end
 
 -- --------------------------------------------------------------- the facts
 
+-- The path's current step at the open profession window (Crafting.lua's
+-- PathStep: a recipe, known or still to learn, a tool, or a rank), or nil.
+local function pathStep()
+	local C = ns.CraftQueue
+	local name, skill, max = openProfession()
+	return name and skill and C and C.PathStep and C.PathStep(name, skill, max or 0) or nil
+end
+
 -- What the plan and the path say about a recipe: { plan = crafts left,
 -- profit = what they earn (copper), path = crafts its stretch takes, to =
--- the skill it reaches, step = the path's step (PathStep) }.
+-- the skill it reaches, step = the path's step (PathStep), learn = the
+-- path's step when this recipe is the next one and still to learn }.
 function K.Info(spell)
 	local out = {}
 	if not spell then return out end
@@ -80,12 +94,13 @@ function K.Info(spell)
 			end
 		end
 	end
-	local name, skill, max = openProfession()
-	local step = name and skill and C and C.PathStep and C.PathStep(name, skill, max or 0)
+	local step = pathStep()
 	if step and step.spell == spell and step.known and not step.rank then
 		out.path = step.crafts or step.n
 		out.to = step.row and step.row.to
 		out.step = step
+	elseif step and step.spell == spell and not step.known and step.learn then
+		out.learn = step
 	end
 	return out
 end
@@ -144,8 +159,11 @@ function K.Label(spell)
 		-- Short: the rods' names differ only at their end, which must show.
 		parts[#parts + 1] = GOLD .. T("Strumento", "Tool") .. "|r"
 	elseif info.plan then
-		parts[#parts + 1] = GOLD .. "•" .. info.plan .. "|r"
+		parts[#parts + 1] = GOLD .. string.format(T("piano ×%d", "plan ×%d"), info.plan) .. "|r"
 		parts[#parts + 1] = K.ProfitText(v)
+	elseif info.learn then
+		-- The path's next recipe, still to learn: the pane says how.
+		parts[#parts + 1] = GOLD .. T("per salire · impara", "to level · learn") .. "|r"
 	elseif info.path then
 		local c = K.PathCost(info.step)
 		if c and c.point > 0 then
@@ -231,24 +249,36 @@ function K.DetailText(spell)
 	end
 	local missing = C and C.MissingTool and C.MissingTool(spell)
 	if missing then out[#out + 1] = string.format(T("Serve %s: non ce l'hai.", "Needs %s: you do not have it."), C.ToolName(missing)) end
+	local L = ns.Leveling
 	local step = info.step
+	-- The path's next recipe is still to learn: said on whatever recipe is
+	-- picked, since nothing of the path can be crafted before.
+	local cur = not step and pathStep() or nil
+	local first = cur and not cur.known and cur.learn and L and L.LearnFirst and L.LearnFirst(cur.row, cur.slug)
+	if first then out[#out + 1] = first end
 	if step then
-		local L = ns.Leveling
 		if step.tool then
 			out[#out + 1] = string.format(T("Per salire: prima %s, una volta sola.", "To level: first %s, once."), step.name)
 		else
 			local c = K.PathCost(step)
-			local head = info.to and string.format(T("Per salire: %d fino a %d", "To level: %d to %d"), info.path, info.to) or string.format(T("Per salire: %d", "To level: %d"), info.path)
+			local head = info.to and string.format(T("Per salire: %d creazioni, fino a %d", "To level: %d crafts, up to %d"), info.path, info.to)
+				or string.format(T("Per salire: %d creazioni", "To level: %d crafts"), info.path)
 			if c and c.point > 0 then
 				head = head .. " · " .. string.format(T("circa %s a punto, %s in tutto", "about %s a point, %s in all"), ns.Coins(c.point), ns.Coins(c.total))
 			elseif c then
 				head = head .. " · " .. T("si ripaga", "it pays for itself")
 			end
 			out[#out + 1] = head
+			-- With Shift: what else the path weighed for the stretch.
+			local alt = IsShiftKeyDown and IsShiftKeyDown() and L and L.AltLines and step.row and L.AltLines(step.row.step)
+			for _, line in ipairs(alt or {}) do out[#out + 1] = GREY .. line .. "|r" end
 		end
-		local total = L and step.rows and L.ToNextText(step.rows, step.skill, prices())
-		if total then out[#out + 1] = (total:gsub("^%l", string.upper)) end
-		local cap = L and L.Capital(step.row, step.path, prices())
+	end
+	local at = step or (first and cur) or nil
+	if at then
+		local total = L and at.rows and L.ToNextText(at.rows, at.skill, prices())
+		if total then out[#out + 1] = (total:gsub("^%l", string.upper)) .. "." end
+		local cap = step and L and L.Capital(step.row, step.path, prices())
 		if cap and cap.text then out[#out + 1] = cap.text .. "." end
 	end
 	if #out == 0 then return nil end
@@ -408,12 +438,19 @@ function K.Next()
 	for _, e in ipairs(C and C.Entries and C.Entries() or {}) do
 		if math.min(e.n, e.craftable) > 0 then choices[#choices + 1] = e.spell end
 	end
+	local step = #choices == 0 and pathStep() or nil
+	if step and step.spell and step.known and (step.ready or 0) > 0 then choices[1] = step.spell end
 	if #choices == 0 then
-		local name, skill, max = openProfession()
-		local step = name and skill and C and C.PathStep and C.PathStep(name, skill, max or 0)
-		if step and step.spell and step.known and (step.ready or 0) > 0 then choices[1] = step.spell end
-	end
-	if #choices == 0 then
+		-- The path's next recipe is still to learn: say how, and pick it in
+		-- the list when the window lists it.
+		local first = step and not step.known and step.learn and ns.Leveling and ns.Leveling.LearnFirst and ns.Leveling.LearnFirst(step.row, step.slug)
+		if first then
+			ns.Print(first)
+			local info = step.spell and C_TradeSkillUI and C_TradeSkillUI.GetRecipeInfo and C_TradeSkillUI.GetRecipeInfo(step.spell)
+			if type(info) == "table" then pcall(p.SelectRecipe, p, info) end
+			K.Sync()
+			return "learn"
+		end
 		ns.Print(T("niente da creare qui con quello che hai nelle borse.", "nothing to craft here with what your bags hold."))
 		return "idle"
 	end
@@ -713,6 +750,13 @@ ns.On("TRADE_SKILL_SHOW", function()
 		if C_Timer and C_Timer.After then C_Timer.After(1, function() ns.Safe(ns.Selftest, true) end) else ns.Safe(ns.Selftest, true) end
 	end
 end)
+-- Shift shows (and hides) what else the path weighed, in the pane.
+ns.On("MODIFIER_STATE_CHANGED", function(_, key)
+	if type(key) == "string" and not key:find("SHIFT", 1, true) then return end
+	local p = page()
+	if p and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown() then ns.Safe(function() K.Detail(p, current(p)) end) end
+end)
+
 -- Bags, prices and the plan move the labels and the count.
 for _, event in ipairs({ "BAG_UPDATE_DELAYED", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_ITEM_CRAFTED_RESULT" }) do
 	ns.On(event, function()

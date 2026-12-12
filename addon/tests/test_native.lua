@@ -33,7 +33,7 @@ check(AzerothCapitalDB.settings.native == 1 and AzerothCapitalDB.settings.panels
 check(ns.panelsMoved == nil, "and has nothing to be told about where they went")
 mock.printed = {}
 mock.fire("PLAYER_LOGIN")
-check(#mock.printed == 1 and has(mock.printed[1], "Azeroth Capital|r: apri la casa d'aste, i prezzi si leggono da soli."), "the first time, one line without prices: " .. joined(mock.printed))
+check(#mock.printed == 1 and has(mock.printed[1], "Azeroth Capital|r: prima volta? Apri la casa d'aste: leggo tutti i prezzi in pochi secondi. Poi il tooltip di ogni oggetto ti dice cosa farne."), "the first time, one line without prices: " .. joined(mock.printed))
 check(not (AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown()) and not (AzerothCapitalTerminal and AzerothCapitalTerminal:IsShown()), "no window of the addon's own opens at login")
 
 -- A save from before: the new default once, and one line on where the panels went.
@@ -113,7 +113,7 @@ local function tooltip(id, link)
 	return t
 end
 local tip = tooltip(2447)
-check(has(tip.lines[1], "Compra fino a 30 a ≤ 1s 10c"), "buy: the first line says how many and up to what: " .. joined(tip.lines))
+check(has(tip.lines[1], "Compra fino a 30, max 1s 10c"), "buy: the first line says how many and up to what: " .. joined(tip.lines))
 check(#tip.lines == 3 and tip.lines[2] == "Prezzo | 95c  |cff888888valore 100c|r" and tip.lines[3] == "Venduti al giorno | 250.0", "then at most two lines, the price and the sales a day")
 tip = tooltip(118)
 check(has(tip.lines[1], "Crea 5 · +60s"), "craft: the plan's crafts left and what they earn: " .. joined(tip.lines))
@@ -140,6 +140,15 @@ tip = tooltip(765)
 check(has(tip.lines[1], "Vendi a 60c (si vende in giornata)"), "sell: the price and how fast it sells: " .. joined(tip.lines))
 tip = tooltip(4368)
 check(has(tip.lines[1], "Tienilo: il prezzo sale dopo il reset"), "keep: the app's word on the stock: " .. joined(tip.lines))
+do
+	-- The app's word to craft with a material held: «Usalo: crea …», not
+	-- «Crealo: Crea …» (it is used, not made).
+	local stock = AzerothCapitalAppData.terminal.stock
+	AzerothCapitalAppData.terminal.stock = { { i = 4368, n = 15, action = "craft", value = 9000, name = "Flying Tiger Goggles", text = "Crea 5× Draught con Liraen: +90s rispetto a vendere." } }
+	tip = tooltip(4368)
+	check(tip.lines[1]:find("Usalo: crea 5× Draught con Liraen: +90s rispetto a vendere", 1, true) == 1, "craft with it: use it, then what it makes: " .. joined(tip.lines))
+	AzerothCapitalAppData.terminal.stock = stock
+end
 tip = tooltip(12360)
 check(has(tip.lines[1], "Al mercante: 20s"), "a merchant pays more than the auction nets: " .. joined(tip.lines))
 tip = tooltip(2449)
@@ -156,13 +165,13 @@ check(N.Verdict(nil) == nil and N.Verdict(99999999) == nil, "no item, or an unkn
 -- ------------------------------------------------------------ the login
 do
 	local line = S.LoginLine()
-	check(line == "oggi compra 1 materiale, crea 5 Minor Healing Potion, vendi 1 prodotto: circa 38 g.", "the day's plan in one sentence: " .. tostring(line))
+	check(line == "oggi compra 1 materiale, crea 5 Minor Healing Potion, vendi 1 oggetto. Guadagno previsto circa 38 g. Clic sul pulsante della minimappa: il prossimo passo.", "the day's plan in one sentence, the number labelled and where the next step is: " .. tostring(line))
 	mock.printed = {}
 	mock.fire("PLAYER_LOGIN")
 	check(#mock.printed == 1 and has(mock.printed[1], "Azeroth Capital|r: oggi compra 1 materiale"), "said once at login, in one chat line: " .. joined(mock.printed))
 	AzerothCapitalAppData.notices = { { kind = "undercut", i = 118, text = "Minor Healing Potion: superata" } }
 	line = S.LoginLine()
-	check(has(line, "circa 38 g. 1 asta superata secondo l'app: guardale nella scheda Aste"), "undercuts close the same line: " .. tostring(line))
+	check(has(line, "il prossimo passo. 1 tua asta ha qualcuno sotto di te, secondo l'app: guardale nella scheda Aste"), "undercuts close the same line: " .. tostring(line))
 	AzerothCapitalAppData.notices = {}
 	local saved = { AzerothCapitalAppData.shopping, AzerothCapitalAppData.posts, AzerothCapitalAppData.crafts, AzerothCapitalAppData.plan }
 	AzerothCapitalAppData.shopping, AzerothCapitalAppData.posts, AzerothCapitalAppData.crafts, AzerothCapitalAppData.plan = {}, {}, {}, nil
@@ -173,8 +182,8 @@ do
 	ns.MinimapButton.Tooltip(tt)
 	local text = joined(tt.lines)
 	check(has(text, "Compra 1 materiale | casa d'aste · lista sopra la ricerca") and has(text, "Crea 5 Minor Healing Potion | Alchimia · quantità già scritta")
-		and has(text, "Vendi 1 prodotto | casa d'aste · angolo d'oro nelle borse") and has(text, "Oggi circa 38 g"), "the minimap tooltip lists the three steps and where: " .. text)
-	check(has(text, "Clic: Prossimo passo · Clic destro: terminale"), "and what its clicks do")
+		and has(text, "Vendi 1 oggetto | casa d'aste · angolo d'oro nelle borse") and has(text, "Guadagno previsto circa 38 g"), "the minimap tooltip lists the three steps and where: " .. text)
+	check(has(text, "Clic: il prossimo passo · Clic destro: terminale"), "and what its clicks do")
 end
 
 -- ------------------------------------------------------- the game's frames
@@ -198,7 +207,10 @@ do
 	local rows = page.RecipeList.ScrollBox.rows
 	local plan = K.Added(rows[1].frame).label
 	local potion = ns.CraftQueue.Value(2330)
-	check(plan and plan:IsShown() and has(plan:GetText(), "•5") and has(plan:GetText(), "|cff66db80" .. ns.Signed(potion.profit) .. "|r") and potion.profit > 0, "a planned recipe: the gold mark and its profit in green: " .. tostring(plan and plan:GetText()))
+	check(plan and plan:IsShown() and has(plan:GetText(), "piano ×5") and has(plan:GetText(), "|cff66db80" .. ns.Signed(potion.profit) .. "|r") and potion.profit > 0, "a planned recipe: the gold mark and its profit in green: " .. tostring(plan and plan:GetText()))
+	ns.SetLanguage("en")
+	check(has(K.Label(2330), "plan ×5"), "the plan's mark in English: " .. tostring(K.Label(2330)))
+	ns.SetLanguage("it")
 	local path = K.Added(rows[2].frame).label
 	check(path and has(path:GetText(), "per salire") and not has(path:GetText(), "+"), "the path's next recipe: «per salire» (no price known, no profit): " .. tostring(path and path:GetText()))
 	check(K.Added(rows[3].frame).label == nil, "a recipe with nothing known: no label")
@@ -231,7 +243,7 @@ do
 	mock.recasts = 0
 	-- The path's next recipe: its stretch.
 	page:SelectRecipe({ recipeID = 3170 })
-	check(box.value == 3 and has(K.Added(form).line:GetText(), "\nPer salire: 3 fino a 125"), "the path's recipe: its 3 crafts and «Per salire: 3 fino a 125»: " .. tostring(box.value) .. " " .. tostring(K.Added(form).line:GetText()))
+	check(box.value == 3 and has(K.Added(form).line:GetText(), "\nPer salire: 3 creazioni, fino a 125"), "the path's recipe: its 3 crafts and «Per salire: 3 creazioni, fino a 125»: " .. tostring(box.value) .. " " .. tostring(K.Added(form).line:GetText()))
 	mock.craftable[2332] = 2
 	page:SelectRecipe({ recipeID = 2332 })
 	check(box.value == 1 and not K.Added(form).line:IsShown(), "any other recipe: the game's count, no line")
@@ -255,23 +267,23 @@ check(#(AzerothCapitalDB.errors or {}) == 0, "no errors attaching: " .. joined((
 -- Buy: the chips, a click, the game's buy page.
 do
 	local bar = A.bar
-	check(bar and bar:IsShown() and bar.chips[1] and bar.chips[1]:IsShown() and bar.chips[1].text:GetText() == "Peacebloom ×30 ≤ 1s 10c", "the shopping list as chips over the search: " .. tostring(bar and bar.chips[1] and bar.chips[1].text:GetText()))
+	check(bar and bar:IsShown() and bar.chips[1] and bar.chips[1]:IsShown() and bar.chips[1].text:GetText() == "|cff66db80•|r Peacebloom ×30 max 1s 10c" and A.ChipText(bar.chips[1].entry) == "Peacebloom ×30 max 1s 10c · |cff66db80per guadagnare|r", "the shopping list as chips over the search, each with a dot of what it is for (the word in its tooltip): " .. tostring(bar and bar.chips[1] and bar.chips[1].text:GetText()))
 	bar.chips[1]:Click()
 	local d = ah.CommoditiesBuyFrame.BuyDisplay
 	check(ah.selected == 2447 and ah.CommoditiesBuyFrame:IsShown(), "a click runs the game's own search: its buy page opens")
 	check(d.QuantityInput.value == 30, "the quantity box gets what is left to buy: " .. tostring(d.QuantityInput.value))
 	local ceiling = A.Added(d).ceiling
-	check(ceiling and ceiling:IsShown() and has(ceiling:GetText(), "Tetto 1s 10c · ne mancano 30"), "the ceiling under the game's price")
+	check(ceiling and ceiling:IsShown() and has(ceiling:GetText(), "Prezzo massimo 1s 10c · ne mancano 30 · |cff66db80per guadagnare|r"), "the most to pay under the game's price, and what for: " .. tostring(ceiling and ceiling:GetText()))
 	-- The search comes in: no more than is on sale within the ceiling.
 	mock.commodityResults[2447] = { { unitPrice = 100, quantity = 10, numOwnerItems = 0 }, { unitPrice = 105, quantity = 10, numOwnerItems = 0 }, { unitPrice = 200, quantity = 50, numOwnerItems = 0 } }
 	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
 	check(d.QuantityInput.value == 20, "once the search is in: the 20 on sale within the ceiling: " .. tostring(d.QuantityInput.value))
-	check(has(ceiling:GetText(), "Tetto") and d.UnitPrice.amount <= 110, "the game's price is within it")
+	check(has(ceiling:GetText(), "Prezzo massimo") and d.UnitPrice.amount <= 110, "the game's price is within it")
 	d.QuantityInput.value = 25
 	A.WriteBuyQuantity(2447)
 	check(d.QuantityInput.value == 25, "a number the player typed stays")
 	ah:TriggerEvent(AuctionHouseFrameMixin.Event.CommoditiesQuantitySelectionChanged, 70)
-	check(has(ceiling:GetText(), "Sopra il tuo tetto di 1s 10c"), "over the ceiling, it says so in red: " .. ceiling:GetText())
+	check(has(ceiling:GetText(), "Sopra il tuo prezzo massimo di 1s 10c"), "over the ceiling, it says so in red: " .. ceiling:GetText())
 	-- The player buys 20 with the game's button (two clicks: Buy, then the
 	-- game's confirmation): the line shrinks, the box gets the rest.
 	ah:TriggerEvent(AuctionHouseFrameMixin.Event.CommoditiesQuantitySelectionChanged, 20)
@@ -285,7 +297,7 @@ do
 	d.QuantityInput.value = 1 -- the game resets its box after a purchase
 	mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
 	check(Q.Ledger().bought[2447] == 20, "the purchase made with the game's buttons is in the ledger")
-	check(bar.chips[1].text:GetText() == "Peacebloom ×10 ≤ 1s 10c", "the chip says what is left: " .. tostring(bar.chips[1].text:GetText()))
+	check(bar.chips[1].text:GetText() == "|cff66db80•|r Peacebloom ×10 max 1s 10c", "the chip says what is left: " .. tostring(bar.chips[1].text:GetText()))
 	check(d.QuantityInput.value == 10, "and the box gets the rest: " .. tostring(d.QuantityInput.value))
 	gameBuy.OnClick = function() C_AuctionHouse.StartCommoditiesPurchase(2447, 10) end
 	gameBuy:Click()
@@ -311,7 +323,7 @@ do
 	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
 	check(d.QuantityInput.value == 1, "nothing within the ceiling: the box holds 1, not the plan's 30: " .. tostring(d.QuantityInput.value))
 	local ceiling = A.Added(d).ceiling
-	check(ceiling and has(ceiling:GetText(), "Niente sotto il tuo tetto di 1s 10c"), "and it says not to buy now: " .. tostring(ceiling and ceiling:GetText()))
+	check(ceiling and has(ceiling:GetText(), "Nessuno vende sotto il tuo prezzo massimo di 1s 10c"), "and it says not to buy now: " .. tostring(ceiling and ceiling:GetText()))
 	mock.commodityResults[2447] = results
 	line.n = 30
 	A.RefreshChips()
@@ -385,7 +397,7 @@ do
 	local box = ah.AuctionsFrame.AllAuctionsList.ScrollBox
 	box:SetRows({ 1, 2 }, function(frame, data) frame.rowData = mock.owned[data] end)
 	local label = A.Added(box.rows[1].frame).label
-	check(label and label:IsShown() and label:GetText() == "superata: 40s", "the undercut auction gets a red label with the price under it: " .. tostring(label and label:GetText()))
+	check(label and label:IsShown() and label:GetText() == "c'è chi vende a 40s", "the undercut auction gets a red label with the price under it: " .. tostring(label and label:GetText()))
 	check(A.Added(box.rows[2].frame).label == nil, "a sold one does not")
 	check(A.HasUndercut(), "the key knows there is one")
 	check(#mock.violations == 0 and #mock.calls == 4, "nothing cancelled: the game's button does it")

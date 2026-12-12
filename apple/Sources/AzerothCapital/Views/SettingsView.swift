@@ -237,7 +237,7 @@ struct SettingsView: View {
                     .labelsHidden()
                     .frame(width: 220)
                 }
-                SettingRow("Ruleset") {
+                SettingRow(L("Tipo di reame", "Realm type")) {
                     Picker("", selection: binding(\.ruleset, s.ruleset, refresh: true)) {
                         ForEach(["normal", "pvp", "rp", "rp-pvp"], id: \.self) { r in Text(Fmt.ruleset(r)).tag(r) }
                     }
@@ -321,7 +321,7 @@ struct SettingsView: View {
             }
         }
         SettingsGroup(L("Sincronizzazione", "Sync"), help: L(
-            "L'addon registra i tuoi dati in gioco; il client li scrive su disco al logout o con /reload. Con la sincronizzazione automatica l'app li importa appena il gioco li salva e prepara Data/AppData.lua nella cartella dell'addon (prezzi nei tooltip, lista della spesa, vendite, craft e percorsi), anche dopo ogni aggiornamento del mercato: in gioco basta /reload. L'addon si aggiorna da solo quando aggiorni l'app. L'app non scrive mai i SavedVariables.",
+            "L'addon registra i tuoi dati in gioco; il client li scrive su disco al logout o con /reload. Con la sincronizzazione automatica l'app li importa appena il gioco li salva e prepara Data/AppData.lua nella cartella dell'addon (prezzi nei tooltip, lista della spesa, vendite, creazioni e percorsi), anche dopo ogni aggiornamento del mercato: in gioco basta /reload. L'addon si aggiorna da solo quando aggiorni l'app. L'app non scrive mai i SavedVariables.",
             "The addon records your data in game; the client writes it to disk at logout or /reload. With automatic sync the app imports it as soon as the game saves it and prepares Data/AppData.lua in the addon folder (tooltip prices, shopping list, posts, crafts and routes), also after every market refresh: in game, /reload is enough. The addon updates itself when you update the app. The app never writes SavedVariables."
         )) {
             SettingRow(L("Sincronizzazione automatica", "Automatic sync"),
@@ -464,7 +464,7 @@ struct SettingsView: View {
                     .labelsHidden()
                     .fixedSize()
                 }
-                SettingRow(L("Tempo oggi", "Time today"), helper: timeHelper) {
+                SettingRow(L("Quanto tempo hai oggi?", "How much time do you have today?"), helper: timeHelper) {
                     Picker("", selection: binding(\.timeChoice, s.timeChoice)) {
                         Text(L("Ho poco tempo", "Little time")).tag("short")
                         Text(L("Il solito", "The usual")).tag("usual")
@@ -524,7 +524,7 @@ struct SettingsView: View {
                     SliderField(value: s.plannerReserve, range: 0...0.8, shown: { Fmt.ratio($0) },
                                 onCommit: { v in model.updateSettings { $0.plannerReserve = v } })
                 }
-                SettingRow(L("Craft per ricetta", "Crafts per recipe"), helper: L("Limite per ricetta in un piano.", "Cap per recipe in one plan.")) {
+                SettingRow(L("Creazioni per ricetta", "Crafts per recipe"), helper: L("Limite per ricetta in un piano.", "Cap per recipe in one plan.")) {
                     NumberField(value: Double(s.plannerMaxCrafts), range: 1...500, step: 1, unit: "max") { v in
                         model.updateSettings { $0.plannerMaxCrafts = UInt32(v.rounded()) }
                     }
@@ -538,7 +538,7 @@ struct SettingsView: View {
             }
             Section {
                 Disclosure(L("Avanzate", "Advanced"),
-                           summary: L("Punteggio tra mercati, commissioni d'asta", "Cross-market score, auction fees"),
+                           summary: L("Punteggio tra mercati, taglio e depositi della casa d'aste", "Cross-market score, auction fees"),
                            isOpen: $advancedOpen)
             }
             if advancedOpen {
@@ -555,7 +555,7 @@ struct SettingsView: View {
                     weightRow(L("Stabilità del prezzo", "Price stability"), \.scoreStability, w.stability, s)
                     weightRow(L("Spazio nel mercato", "Room in the market"), \.scoreRoom, w.room, s)
                 }
-                SettingsGroup(L("Commissioni d'asta", "Auction fees"), help: L(
+                SettingsGroup(L("Taglio e depositi della casa d'aste", "Auction fees"), help: L(
                     "Valori dal client di Forever: 5% sulle case di fazione, 15% a Blackwater; deposito 5/20/60% del prezzo del mercante per 2/8/24 ore. Correggili se Blizzard li cambia.",
                     "Values from the Forever client: 5% on faction houses, 15% at Blackwater; deposit 5/20/60% of the vendor price for 2/8/24 hours. Correct them if Blizzard changes them."
                 )) {
@@ -1180,7 +1180,7 @@ struct SettingsView: View {
             }
         }
         SettingsGroup(L("Telefono e Discord", "Phone and Discord"), help: L(
-            "Le aste superate, i cooldown pronti, le occasioni e le soglie dei tuoi oggetti arrivano anche sul telefono o su Discord, una volta sola per avviso. L'app li invia direttamente, senza server intermedi.",
+            "Le aste con qualcuno sotto di te, i tempi di ricarica pronti, le occasioni e le soglie dei tuoi oggetti arrivano anche sul telefono o su Discord, una volta sola per avviso. L'app li invia direttamente, senza server intermedi.",
             "Undercut auctions, ready cooldowns, bargains and your item thresholds also reach your phone or Discord, once per alert. The app sends them directly, with no server in between."
         ) + "\n\n" + L(
             "Gli indirizzi restano nel Portachiavi: chi conosce un webhook può scriverci. Per ntfy scegli un argomento lungo e difficile da indovinare, poi iscriviti dall'app ntfy sul telefono.",

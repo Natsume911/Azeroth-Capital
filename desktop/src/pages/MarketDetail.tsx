@@ -1,5 +1,6 @@
 // The item's detail beside the market table, as the Mac app's ItemDetailView
-// (MarketView.swift), in the order of the decision: the price and its chart,
+// (MarketView.swift), in the order of the decision: the verdict first (what
+// to do with the units held, else how it sells here), the price and its chart,
 // the reference prices, liquidity, recipes, holdings, watch and alerts, the
 // forecast in one line, the other statistics folded away.
 
@@ -11,6 +12,7 @@ import { L, locale } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, useLoad } from "../store";
 import { engine, type DisenchantInfo, type EventItemInfo, type GameEventInfo, type ItemDetail, type LastTimePathInfo, type LiquidityInfo, type PriceForecast, type PriceRefInfo } from "../generated/engine";
+import { stockDetail, stockLine } from "./DashboardParts";
 import { Chip, Coins, Disclosure, HelpTip, ItemIcon, ItemName, Money, MoneyField, NumberField, Panel, Segmented, Spinner } from "../components/ui";
 import { TimeChart, type Band, type Rule, type Series } from "../components/charts";
 
@@ -165,6 +167,7 @@ export function MarketDetail(p: { itemId: number; onClose: () => void }) {
   return (
     <div class="mv-detail-body">
       <Header d={d} onClose={p.onClose} />
+      <Verdict d={d} />
       {event && eventItem && <EventNote e={event} i={eventItem} />}
       <PriceChart d={d} horizon={horizon} setHorizon={setHorizon} event={event} lastTime={lastTime.data ?? null} />
       {refRows.length > 0 && <References refs={refRows} />}
@@ -180,6 +183,47 @@ export function MarketDetail(p: { itemId: number; onClose: () => void }) {
       <Watch d={d} />
       {(forecast || d.expected_price_1d !== null || d.expected_price_3d !== null) && <ForecastSummary f={forecast} d={d} event={event} />}
       <Stats d={d} />
+    </div>
+  );
+}
+
+/**
+ * The verdict, first: what to do with the units held (the stock advice, the
+ * same sentence as Production › Your stock), else the best of disenchant,
+ * merchant and auction, else how it sells here; how long what is on sale
+ * takes to sell, in plain words.
+ */
+function Verdict(p: { d: ItemDetail }) {
+  const d = p.d;
+  const advice = useLoad(() => engine.stockAdvice(market()), [d.item.id], { quiet: true });
+  const a = (advice.data ?? []).find((x) => x.item_id === d.item.id) ?? null;
+  let head: string | null = null;
+  let detail: string | null = null;
+  if (a && a.action !== "keep") {
+    head = stockLine(a);
+    // The whole sentence under it, without saying the head twice.
+    const full = stockDetail(a);
+    const rest = full.startsWith(head) ? full.slice(head.length).trim() : full;
+    detail = rest && rest !== head ? rest : null;
+  } else if (d.disenchant && d.disenchant.best !== "unknown" && d.disenchant.best !== "tie") {
+    head = disenchantVerdict(d.disenchant);
+  } else if (a) {
+    head = stockLine(a);
+  } else if (d.liquidity) {
+    const speed = Fmt.liquidity(d.liquidity.grade);
+    head = L(`Non ne hai. Liquidità ${speed}: circa ${Fmt.number(d.liquidity.sold_per_day)} venduti al giorno.`, `You hold none. Liquidity ${speed}: about ${Fmt.number(d.liquidity.sold_per_day)} sold a day.`);
+  }
+  const supply = d.liquidity?.days_of_supply ?? null;
+  if (!head && supply === null) return null;
+  return (
+    <div class="mv-verdict">
+      {head && <div class="mv-verdict-head">{head}</div>}
+      {detail && <div class="caption">{detail}</div>}
+      {supply !== null && (
+        <div class="caption" title={Fmt.GLOSSARY.liquidita()}>
+          {L(`Tempo per vendere tutto quello in vendita, al ritmo di oggi: ${Fmt.days(supply)}`, `Time to sell everything on sale, at today's pace: ${Fmt.days(supply)}`)}
+        </div>
+      )}
     </div>
   );
 }
@@ -450,7 +494,7 @@ function References(p: { refs: PriceRefInfo[] }) {
     <Panel
       title={L("Riferimenti di prezzo", "Price references")}
       help={L(
-        "Le altre case d'aste sono quelle della stessa regione e ruleset, all'ultimo aggiornamento (massimo 2 giorni).",
+        "Le altre case d'aste sono quelle della stessa regione e dello stesso tipo di reame, all'ultimo aggiornamento (massimo 2 giorni).",
         "Other houses are those of the same region and ruleset, at their last refresh (at most 2 days old).",
       )}
     >
@@ -644,8 +688,12 @@ function LiquidityPanel(p: { d: ItemDetail }) {
       {base && (
         <div class="mv-stats">
           <Stat label={L("Venduti al giorno", "Sold per day")} value={Fmt.number(base.sold_per_day)} />
-          <Stat label={L("Giro d'affari al giorno", "Turnover per day")} value={<Coins copper={base.turnover_per_day} />} />
-          <Stat label={L("Giorni di offerta", "Days of supply")} value={Fmt.days(base.days_of_supply)} />
+          <Stat label={L("Oro scambiato al giorno", "Turnover per day")} value={<Coins copper={base.turnover_per_day} />} />
+          <Stat
+            label={L("Tempo per vendere tutto", "Time to sell it all")}
+            value={Fmt.days(base.days_of_supply)}
+            help={L("Quanto durerebbe tutto quello in vendita al ritmo di vendita di oggi.", "How long everything on sale would last at today's pace of sales.")}
+          />
         </div>
       )}
       {q && (q.sale_rate !== null || q.avg_sale !== null) && (
@@ -790,7 +838,7 @@ function Disenchant(p: { d: DisenchantInfo }) {
     <Panel
       title={L("Disincanto", "Disenchant")}
       help={L(
-        "Stima dalle regole del gioco classico: ogni risultato con la sua probabilità, al prezzo di questa casa meno la commissione (o a quello del mercante, se paga di più). Nel gioco l'addon mostra anche la media dei tuoi disincanti.",
+        "Stima dalle regole del gioco classico: ogni risultato con la sua probabilità, al prezzo di questa casa meno il taglio della casa d'aste (o a quello del mercante, se paga di più). Nel gioco l'addon mostra anche la media dei tuoi disincanti.",
         "An estimate from the classic game's rules: each result with its chance, at this house's price less the cut (or a merchant's, when it pays more). In game the addon also shows the average of your own disenchants.",
       )}
     >

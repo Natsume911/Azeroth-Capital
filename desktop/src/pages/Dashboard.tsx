@@ -97,7 +97,7 @@ function Overview(p: { d: Dashboard }) {
           <MetricTile
             title={L("Patrimonio", "Net worth")}
             value={<Coins copper={d.gold + d.goods_market_value} />}
-            detail={L("oro disponibile ", "gold available ") + Fmt.coins(d.gold) + " · " + L("liquidabile ", "liquidation ") + Fmt.coins(d.gold + d.goods_liquidation_value)}
+            detail={L("oro in tasca ", "gold on hand ") + Fmt.coins(d.gold) + " · " + L("se vendi tutto in 7 giorni ", "if you sell it all in 7 days ") + Fmt.coins(d.gold + d.goods_liquidation_value)}
             tint="var(--gold)"
             icon={Banknote}
           />
@@ -248,7 +248,7 @@ function EventItem(p: { i: EventItemInfo }) {
     );
   }
   return (
-    <button class="dx-event-item" disabled={i.item_id === null} onClick={() => i.item_id !== null && store.openItem(i.item_id)} title={i.name + " — " + i.why}>
+    <button class="dx-event-item" disabled={i.item_id === null} onClick={() => i.item_id !== null && store.openItem(i.item_id, i.name)} title={i.name + " — " + i.why}>
       <span style={{ color: up ? "var(--profit)" : "var(--loss)", display: "inline-flex", flex: "none" }}>{up ? <ArrowUpRight size={13} /> : <ArrowDownRight size={13} />}</span>
       <span class="grow" style={{ display: "flex", flexDirection: "column" }}>
         <span class="dx-1line">{i.name}</span>
@@ -423,7 +423,7 @@ function Movers(p: { title: string; list: TrendMoverInfo[] }) {
       <h4>{p.title}</h4>
       {p.list.length === 0 && <div class="caption">—</div>}
       {p.list.map((m) => (
-        <button key={m.item_id} class="dx-mover" onClick={() => store.openItem(m.item_id)}>
+        <button key={m.item_id} class="dx-mover" onClick={() => store.openItem(m.item_id, m.name)}>
           <span class="grow dx-1line">{m.name}</span>
           <span class="num" style={{ color: m.change_24h >= 0 ? "var(--profit)" : "var(--loss)" }}>
             {Fmt.percent(m.change_24h, true, 0)}
@@ -436,13 +436,13 @@ function Movers(p: { title: string; list: TrendMoverInfo[] }) {
 
 function CooldownPanel(p: { cooldowns: CooldownInfo[] }) {
   return (
-    <Panel title={L("Cooldown delle professioni", "Profession cooldowns")}>
+    <Panel title={L("Tempi di ricarica delle professioni", "Profession cooldowns")}>
       {p.cooldowns.length === 0 ? (
         <div class="dx-callout muted dx-1line" title={L(
-            "Nessuna ricetta con cooldown conosciuta. Apri le professioni in gioco con l'addon, o collega l'account Battle.net.",
+            "Nessuna ricetta con tempo di ricarica conosciuta. Apri le professioni in gioco con l'addon, o collega l'account Battle.net.",
             "No known recipe with a cooldown. Open your professions in game with the addon, or link your Battle.net account.",
           )}>
-          {L("Nessuna ricetta con cooldown conosciuta.", "No known recipe with a cooldown.")}
+          {L("Nessuna ricetta con tempo di ricarica conosciuta.", "No known recipe with a cooldown.")}
         </div>
       ) : (
         <div class="dx-list">
@@ -484,13 +484,13 @@ function CooldownPanel(p: { cooldowns: CooldownInfo[] }) {
 
 function TopCrafts(p: { d: Dashboard }) {
   return (
-    <Panel title={L("Migliori craft", "Best crafts")} trailing={<GoldLink onClick={() => store.openProduction("lab")}>{L("Apri Produzione", "Open Production")}</GoldLink>}>
+    <Panel title={L("Creazioni migliori", "Best crafts")} trailing={<GoldLink onClick={() => store.openProduction("lab")}>{L("Apri Produzione", "Open Production")}</GoldLink>}>
       {p.d.top_crafts.length === 0 ? (
         <div
           class="dx-callout muted dx-1line"
-          title={L("Nessun craft redditizio con le ricette note. Importa i personaggi e apri le professioni in gioco.", "No profitable craft with known recipes. Import your characters and open your professions in game.")}
+          title={L("Nessuna creazione redditizia con le ricette note. Importa i personaggi e apri le professioni in gioco.", "No profitable craft with known recipes. Import your characters and open your professions in game.")}
         >
-          {L("Nessun craft redditizio con le ricette note.", "No profitable craft with known recipes.")}
+          {L("Nessuna creazione redditizia con le ricette note.", "No profitable craft with known recipes.")}
         </div>
       ) : (
         <div class="dx-list divided">

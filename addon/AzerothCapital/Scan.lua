@@ -27,6 +27,27 @@ local function say(text)
 	if ns.AuctionUI and ns.AuctionUI.Refresh then ns.Safe(ns.AuctionUI.Refresh) end
 end
 
+-- The very first scan (none was ever completed) says in chat when it
+-- starts and when it ends, with what to do next: the auction panel that
+-- shows its progress is off by default. Later scans are silent.
+local function panelShown()
+	local UI = ns.AuctionUI
+	return UI and UI.frame and UI.frame.IsShown and UI.frame:IsShown() and true or false
+end
+local function firstStart()
+	S.first = S.Last() == nil
+	if S.first and not panelShown() then
+		ns.Print(ns.T("leggo i prezzi della casa d'aste (pochi secondi, tieni aperta la finestra)…", "reading the auction house's prices (a few seconds, keep the window open)…"))
+	end
+end
+local function firstEnd(count)
+	if not S.first then return end
+	S.first = nil
+	if panelShown() then return end
+	ns.Print(string.format(ns.T("prezzi letti: %d oggetti. Passa il mouse su un oggetto: il tooltip dice cosa farne. Poi apri la tua professione: ogni ricetta mostra quanto rende.",
+		"prices read: %d items. Hover over an item: the tooltip says what to do with it. Then open your profession: each recipe shows what it earns."), count))
+end
+
 -- A scan that hears nothing for a minute (no answer from the server, or a
 -- read that broke half-way) is given up, so the next one can start.
 -- Checked every minute while a scan runs, and again before any new one.
@@ -116,6 +137,7 @@ function S.Start()
 	end
 	S.running, S.requested, S.market, S.waitQueue = true, now(), S.Market(), nil
 	watch()
+	firstStart()
 	C_AuctionHouse.ReplicateItems()
 	say(ns.T("Scansione di tutta la casa: il server risponde in pochi secondi…", "Scanning the whole house: the server answers in a few seconds…"))
 	return true
@@ -175,6 +197,7 @@ local function finish()
 	if ns.History then ns.Safe(ns.History.Record, scan, previous) end
 	S.running, S.acc, S.auctions = false, nil, nil
 	say(string.format(ns.T("Prezzi aggiornati: %d inserzioni, %d oggetti.", "Prices updated: %d listings, %d items."), S.read, count))
+	firstEnd(count)
 	if ns.Terminal and ns.Terminal.Refresh then ns.Safe(ns.Terminal.Refresh) end
 	-- What is on sale decides which of the plan's sets can be completed.
 	if ns.NativeAuction and ns.NativeAuction.RefreshChips then ns.Safe(ns.NativeAuction.RefreshChips) end
@@ -216,6 +239,7 @@ function S.OnReplicate()
 	if not S.running then
 		if not S.atAuctionHouse or S.Wait() > 0 then return end
 		S.running, S.requested, S.market = true, now(), S.Market()
+		firstStart()
 	end
 	S.total = C_AuctionHouse.GetNumReplicateItems() or 0
 	S.index, S.read, S.acc, S.auctions = 0, 0, {}, {}
@@ -264,7 +288,8 @@ function S.AgeText()
 	local s = S.Current()
 	if not s then return nil end
 	local minutes = math.floor((now() - (tonumber(s.at) or now())) / 60)
-	local text = minutes < 60 and string.format(ns.T("scansione di %d min fa", "scan %d min ago"), minutes)
+	local text = (minutes < 1 and ns.T("scansione di adesso", "scan just now"))
+		or (minutes < 60 and string.format(ns.T("scansione di %d min fa", "scan %d min ago"), minutes))
 		or string.format(ns.T("scansione di %d h fa", "scan %d h ago"), math.floor(minutes / 60))
 	local label = s.market ~= S.Market() and houseLabel(s.market)
 	if label then text = text .. " · " .. label end

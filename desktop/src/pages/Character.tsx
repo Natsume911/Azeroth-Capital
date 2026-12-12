@@ -300,7 +300,7 @@ function MarketBestPanel(p: { s: CharacterSheetInfo }) {
     >
       <div class="col ch-rows">
         {s.market_best.map((u, i) => (
-          <button key={i} class="ch-row ch-best" onClick={() => store.openItem(u.item_id)} title={u.name + " — " + L("clic per il mercato di questo pezzo", "click for this piece's market")}>
+          <button key={i} class="ch-row ch-best" onClick={() => store.openItem(u.item_id, u.name)} title={u.name + " — " + L("clic per il mercato di questo pezzo", "click for this piece's market")}>
             <span class="caption ch-slot-name">{Fmt.slot(u.slot)}</span>
             <GearIcon icon={u.icon} quality={u.quality} slot={u.slot} size={26} />
             <span class="col grow ch-text">
@@ -451,7 +451,7 @@ function UpgradeRow(p: { u: UpgradeInfo; s: CharacterSheetInfo; showSlot: boolea
     <button
       class="ch-row ch-upgrade"
       style={{ opacity: u.within_budget ? 1 : 0.7 }}
-      onClick={() => store.openItem(u.item_id)}
+      onClick={() => store.openItem(u.item_id, u.name)}
       title={u.name + " — " + L("clic per il mercato di questo pezzo", "click for this piece's market")}
     >
       <GearIcon icon={u.icon} quality={u.quality} slot={u.slot} size={30} />

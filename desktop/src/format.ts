@@ -423,16 +423,17 @@ export function house(h: string): string {
   }
 }
 
+/** A realm type, in the game client's own words: `Normale`, `PvP`, `GdR`, `GdR-PvP`. */
 export function ruleset(slug: string): string {
   switch (slug) {
     case "normal":
-      return "Normal";
+      return L("Normale", "Normal");
     case "pvp":
       return "PvP";
     case "rp":
-      return "RP";
+      return L("GdR", "RP");
     case "rp-pvp":
-      return "RP-PvP";
+      return L("GdR-PvP", "RP-PvP");
     default:
       return cap(slug);
   }
@@ -448,7 +449,7 @@ export function regions(): { value: string; label: string }[] {
   ];
 }
 
-/** The rulesets, as both pickers show them. */
+/** The realm types, as both pickers show them. */
 export function rulesets(): { value: string; label: string }[] {
   return ["normal", "pvp", "rp", "rp-pvp"].map((r) => ({ value: r, label: ruleset(r) }));
 }
@@ -734,7 +735,7 @@ export function queueState(state: string): string {
     case "tied":
       return L("a pari prezzo", "tied");
     case "undercut":
-      return L("superata", "undercut");
+      return L("qualcuno sotto", "undercut");
     default:
       return L("sconosciuto", "unknown");
   }
@@ -753,10 +754,15 @@ export function queueColor(state: string): string {
   }
 }
 
+/**
+ * What to do with a material held, as its chip: `Usa` for a material that
+ * goes into a craft (never `Crea` on a raw material), `Vendi`, `Mercante`,
+ * `Tieni`.
+ */
 export function stockAction(a: string): string {
   switch (a) {
     case "craft":
-      return L("Crea", "Craft");
+      return L("Usa", "Use");
     case "sell":
       return L("Vendi", "Sell");
     case "vendor":
@@ -865,7 +871,7 @@ export function sellSpeed(speed: string | null | undefined): string {
     case "within_day":
       return L("in giornata", "within the day");
     case "two_or_three":
-      return L("in due o tre giri", "in two or three listings");
+      return L("in due o tre giorni", "in two or three days");
     case "slow":
       return L("lenta", "slow");
     default:
@@ -873,13 +879,13 @@ export function sellSpeed(speed: string | null | undefined): string {
   }
 }
 
-/** How soon a lot sells, as a row's small chip: `in giornata`, `2–3 giri`, `lenta`. */
+/** How soon a lot sells, as a row's small chip: `in giornata`, `2–3 giorni`, `lenta`. */
 export function speedChip(speed: string | null | undefined): string | null {
   switch (speed) {
     case "within_day":
       return L("in giornata", "within the day");
     case "two_or_three":
-      return L("2–3 giri", "2–3 listings");
+      return L("2–3 giorni", "2–3 days");
     case "slow":
       return L("lenta", "slow");
     default:
@@ -913,15 +919,15 @@ export function sellDaysChip(days: number | null | undefined): { text: string; c
 
 /**
  * What cut a line of the plan short, as its chip: `poco oro`, `poco tempo`,
- * `tetto per oggetto` in amber, a cooldown and the units already on sale
+ * `massimo per oggetto` in amber, a cooldown and the units already on sale
  * ahead (`coda di 3 giorni`: one more would wait longer) in neutral; none
  * for any other reason (its sentence goes in the tooltip).
  */
 export function limitChip(stop: string, limit: string | null): { text: string; color: string } | null {
   if (stop === "cash" || limit === "cash") return { text: L("poco oro", "low gold"), color: "var(--caution)" };
   if (stop === "time") return { text: L("poco tempo", "little time"), color: "var(--caution)" };
-  if (stop === "item_cap") return { text: L("tetto per oggetto", "item cap"), color: "var(--caution)" };
-  if (limit === "cooldown") return { text: L("ricarica", "cooldown"), color: "var(--secondary)" };
+  if (stop === "item_cap") return { text: L("massimo per oggetto", "item cap"), color: "var(--caution)" };
+  if (limit === "cooldown") return { text: L("tempo di ricarica", "cooldown"), color: "var(--secondary)" };
   // The engine's longest wait (SUPPLY_WAIT_DAYS): one more would wait longer.
   if (limit === "supply_ahead") return { text: L("coda di 3 giorni", "3-day queue"), color: "var(--secondary)" };
   return null;
@@ -934,7 +940,7 @@ export function warning(code: string): string {
     case "illiquid":
       return L("poco liquido", "illiquid");
     case "cooldown":
-      return "cooldown";
+      return L("tempo di ricarica", "cooldown");
     case "random_yield":
       return L("resa variabile", "random yield");
     case "estimated_prices":
@@ -949,3 +955,72 @@ export function signedColor(v: number | null | undefined): string {
   if (v === null || v === undefined) return "var(--secondary)";
   return v > 0 ? "var(--profit)" : v < 0 ? "var(--loss)" : "var(--secondary)";
 }
+
+/**
+ * What a line is for, as its coloured tag, the same words and hues as the
+ * addon's: `per guadagnare` (the plan's crafts and sales), `per salire` (the
+ * path to 300), `occasione` (a bargain), `tra case` (a trade between
+ * houses), `per il reset` (the stock for the weekly reset). `kind`: a plan
+ * line's kind (`craft`, `flip`, `carry`, `sell`), or `earn`, `level`,
+ * `deal`, `reset`.
+ */
+export function purpose(kind: string): { text: string; color: string; title: string } {
+  switch (kind) {
+    case "flip":
+    case "deal":
+    case "vendor":
+      return { text: L("occasione", "bargain"), color: "var(--purpose-deal)", title: L("Comprata sotto il suo prezzo, per rivenderla.", "Bought under its price, to sell again.") };
+    case "carry":
+      return { text: L("tra case", "between houses"), color: "var(--purpose-carry)", title: L("Comprata qui, da rivendere in un'altra casa d'aste.", "Bought here, to sell at another auction house.") };
+    case "level":
+      return { text: L("per salire", "to level"), color: "var(--purpose-level)", title: L("Per salire di professione.", "To level the profession.") };
+    case "reset":
+      return { text: L("per il reset", "for the reset"), color: "var(--purpose-reset)", title: L("Scorta per il reset settimanale: a parte, non si somma a oggi.", "Stock for the weekly reset: apart, not added to today.") };
+    default:
+      return { text: L("per guadagnare", "to earn"), color: "var(--purpose-earn)", title: L("Per il guadagno di oggi.", "For today's gain.") };
+  }
+}
+
+/** The short words a beginner meets, explained in one sentence each (the glossary on hover). */
+export const GLOSSARY: Record<string, () => string> = {
+  riserva: () =>
+    L(
+      "Riserva: la parte dell'oro che il piano non spende mai (un quarto, di base), per gli imprevisti.",
+      "Reserve: the part of your gold the plan never spends (a quarter, by default), for the unexpected.",
+    ),
+  prezzo_massimo: () =>
+    L(
+      "Prezzo massimo: oltre questo prezzo l'unità non conviene più; in gioco la riga «Da comprare» non compra sopra.",
+      "Price ceiling: above this price a unit no longer pays; in game the «To buy» row buys nothing over it.",
+    ),
+  deposito: () =>
+    L(
+      "Deposito perso: la casa d'aste trattiene il deposito di un'asta che scade invenduta; il piano conta quelle che probabilmente scadranno.",
+      "Deposit lost: the auction house keeps the deposit of an auction that expires unsold; the plan counts those that probably will.",
+    ),
+  fascia: () =>
+    L(
+      "Fascia: tra il caso basso e quello alto, otto giorni su dieci il risultato cade qui.",
+      "Range: between the low case and the high one; eight days in ten the result falls here.",
+    ),
+  reset: () =>
+    L(
+      "Reset: il riavvio settimanale delle incursioni; nei giorni prima, pozioni, cibi e incantamenti si vendono di più.",
+      "Reset: the weekly restart of the raids; in the days before it, potions, food and enchantments sell more.",
+    ),
+  lotto: () =>
+    L(
+      "Lotto: un gruppo di creazioni fatte insieme e messe all'asta insieme.",
+      "Batch: a group of crafts made together and posted together.",
+    ),
+  liquidita: () =>
+    L(
+      "Liquidità: quanto in fretta un oggetto si vende all'asta; alta vuol dire in giornata.",
+      "Liquidity: how fast an item sells at auction; high means within the day.",
+    ),
+  taglio: () =>
+    L(
+      "Taglio della casa d'aste: la parte del prezzo che la casa d'aste trattiene quando l'oggetto si vende (5% in quelle di fazione, 15% a Blackwater).",
+      "Auction house cut: the part of the price the auction house keeps when the item sells (5% at the faction houses, 15% at Blackwater).",
+    ),
+};

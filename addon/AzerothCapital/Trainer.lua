@@ -3,9 +3,11 @@
 -- The game's files do not say at which skill a trainer teaches a recipe:
 -- the trainer's window does. Each time you open a profession trainer the
 -- addon notes every line the window lists (its name, the skill it asks,
--- its price, the item it makes). The desktop app's path to 300 then uses
--- the real skill and price instead of an estimate, and the Level up tab
--- says so at once. Read-only: nothing is learned or bought here.
+-- its price, the item it makes; the rank it offers with its price). The
+-- path to 300 then uses the real skill and price instead of an estimate:
+-- the addon's own path at once, the profession window's lines too, the
+-- desktop app's at its next export. Read-only: nothing is learned or
+-- bought here.
 
 local _, ns = ...
 local T = {}
@@ -37,6 +39,9 @@ function T.Read()
 	if not (ns.db and GetNumTrainerServices and GetTrainerServiceInfo and GetTrainerServiceSkillReq and ns.ProfessionSlug) then return out end
 	if IsTradeskillTrainer and not IsTradeskillTrainer() then return out end
 	local now = ns.Now()
+	-- The rank the window offers (the profession's next one) has a line of
+	-- its own: noted with the cap it lifts, the character's cap now.
+	local stepIndex = GetTrainerServiceStepIndex and tonumber((GetTrainerServiceStepIndex())) or nil
 	for i = 1, math.min(tonumber(GetNumTrainerServices()) or 0, MAX_LINES) do
 		local name, kind, _, level = GetTrainerServiceInfo(i)
 		local skillName, rank = GetTrainerServiceSkillReq(i)
@@ -53,8 +58,9 @@ function T.Read()
 				lv = (tonumber(level) or 0) > 0 and math.floor(tonumber(level)) or nil,
 				t = now,
 			}
+			if i == stepIndex and not item then line.rk = T.Cap(slug) end
 			local old = t.lines[name]
-			local o = out[slug] or { read = 0, changed = 0 }
+			local o = out[slug] or { read = 0, changed = 0, name = skillName }
 			out[slug] = o
 			o.read = o.read + 1
 			if item and line.s > (o.reach or 0) then o.reach = line.s end
@@ -101,6 +107,49 @@ function T.Fact(slug, itemID, name)
 	return nil
 end
 
+-- The character's cap in a profession now (0 when it has none).
+function T.Cap(slug)
+	local c = ns.Char and ns.Char()
+	for _, p in ipairs(type(c) == "table" and type(c.professions) == "table" and c.professions or {}) do
+		if type(p) == "table" and ns.ProfessionSlug(p.name) == slug then return tonumber(p.max) or 0 end
+	end
+	return 0
+end
+
+-- What a trainer's window asked for a rank ({ key, cap, level, from }; its
+-- line names no item): the line the window offered as its rank when the
+-- character's cap was `before`, else a line that asks the rank's
+-- character level (from level 10: the first rank asks little), or its
+-- skill when no recipe the profession window listed has that name. nil
+-- when no window said.
+function T.RankFee(slug, rank, before)
+	local t = ns.db and type(ns.db.trainers) == "table" and ns.db.trainers[slug]
+	if type(t) ~= "table" or type(t.lines) ~= "table" or type(rank) ~= "table" then return nil end
+	local names = {}
+	for _, set in ipairs({ ns.db.schematics or {}, ns.db.unlearned or {}, type(ns.db.effects) == "table" and ns.db.effects or {} }) do
+		for _, rec in pairs(set) do
+			if type(rec) == "table" and type(rec.name) == "string" then names[rec.name] = true end
+		end
+	end
+	local best, bestAt, how
+	for name, l in pairs(t.lines) do
+		if type(l) == "table" and not l.i and tonumber(l.c) then
+			local fits
+			if before and tonumber(l.rk) and tonumber(l.rk) == tonumber(before) then
+				fits = 3
+			elseif tonumber(rank.level) and tonumber(rank.level) >= 10 and tonumber(l.lv) == tonumber(rank.level) then
+				fits = 2
+			elseif tonumber(l.s) == tonumber(rank.from) and not names[name] then
+				fits = 1
+			end
+			if fits and (not how or fits > how or (fits == how and (tonumber(l.t) or 0) > bestAt)) then
+				best, bestAt, how = tonumber(l.c), tonumber(l.t) or 0, fits
+			end
+		end
+	end
+	return best
+end
+
 -- For the self-test: lines known by profession.
 -- Whether this character opened a trainer's window of the profession that
 -- lists what is taught around `skill` (a line asking at most fifteen
@@ -127,15 +176,16 @@ end
 local told = false
 local function read()
 	local total, changed, names = 0, 0, {}
-	for slug, o in pairs(T.Read()) do
+	for _, o in pairs(T.Read()) do
 		total, changed = total + o.read, changed + o.changed
-		names[#names + 1] = slug
+		-- The profession as the game names it, in the client's language.
+		names[#names + 1] = ns.Plain(tostring(o.name))
 	end
 	if changed > 0 and not told then
 		told = true
 		table.sort(names)
-		ns.Print(string.format(ns.T("Istruttore letto (%s): %d righe con l'abilità che chiede. Il percorso della professione le userà al posto delle stime dopo la prossima sincronizzazione.",
-			"Trainer read (%s): %d lines with the skill each asks. The profession's path will use them instead of its estimates after the next sync."), table.concat(names, ", "), total))
+		ns.Print(string.format(ns.T("Istruttore di %s letto: %d righe. Il percorso verso 300 ne tiene già conto.", "%s trainer read: %d lines. The path to 300 already uses them."),
+			table.concat(names, ", "), total))
 	end
 end
 

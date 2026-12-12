@@ -258,7 +258,7 @@ function T.CraftState(k, names)
 			if #tip < 8 then
 				local where
 				if m.bank >= m.need - m.have then where = string.format(ns.T("in banca (%d)", "in the bank (%d)"), m.bank)
-				elseif m.buy then where = string.format(ns.T("nella lista d'acquisto, ≤ %s", "on the shopping list, ≤ %s"), money(m.buy))
+				elseif m.buy then where = string.format(ns.T("nella lista d'acquisto, max %s", "on the shopping list, max %s"), money(m.buy))
 				elseif m.vendor then where = ns.T("dal mercante", "from a merchant")
 				elseif m.wait then where = m.wait
 				else where = ns.T("non nella lista: sincronizza per un piano nuovo", "not on the list: sync for a new plan") end
@@ -305,9 +305,9 @@ function T.CycleLines()
 	elseif c.profit then
 		lines[#lines + 1] = { ns.T("Guadagno atteso del piano", "The plan's expected profit"), GREEN .. money(c.profit) .. "|r", nil, {
 			ns.T("Guadagno atteso del piano", "The plan's expected profit"),
-			ns.T("Dai craft del piano, dopo il taglio e i materiali. Solo ricette che questo personaggio conosce, in quantità che l'asta assorbe.",
+			ns.T("Dalle creazioni del piano, dopo il taglio e i materiali. Solo ricette che questo personaggio conosce, in quantità che l'asta assorbe.",
 				"From the plan's crafts, after the cut and the materials. Only recipes this character knows, in quantities the house takes."),
-			ns.T("Clic: i craft uno per uno.", "Click: the crafts one by one."),
+			ns.T("Clic: le creazioni una per una.", "Click: the crafts one by one."),
 		}, toProduction }
 	end
 	-- The gold the plan spends today; nothing to say when its materials are
@@ -407,7 +407,7 @@ function T.DealLines(limit)
 		local net = l.vendor and sell or math.floor(sell * (1 - cut))
 		local gain = (net - max) * n
 		local name = ns.Plain(l.name or "")
-		local right = "≤ " .. money(max) .. (gain > 0 and ("  " .. GREEN .. "+" .. short(gain) .. "|r") or "")
+		local right = "max " .. money(max) .. (gain > 0 and ("  " .. GREEN .. "+" .. short(gain) .. "|r") or "")
 		local tip = { name, string.format(ns.T("Compra fino a %d, a non più di %s l'uno.", "Buy up to %d, at no more than %s each."), n, money(max)) }
 		if l.vendor then
 			tip[#tip + 1] = string.format(ns.T("Rivendi a un mercante qualsiasi a %s l'uno: guadagno sicuro, senza taglio.", "Sell to any merchant at %s each: a sure profit, with no cut."), money(sell))
@@ -426,7 +426,7 @@ end
 -- The app's advice on what the characters hold, with its sentence.
 function T.StockAdvice(limit)
 	local out = {}
-	local words = { craft = ns.T("crea", "craft"), sell = ns.T("vendi", "sell"), vendor = ns.T("al mercante", "to vendor"), keep = ns.T("tieni", "keep") }
+	local words = { craft = ns.T("usalo", "use it"), sell = ns.T("vendi", "sell"), vendor = ns.T("al mercante", "to vendor"), keep = ns.T("tieni", "keep") }
 	for _, l in ipairs(term().stock or {}) do
 		if #out >= (limit or 5) then break end
 		local name = ns.Plain(l.name or "")
@@ -502,7 +502,7 @@ function T.PathLines(limit)
 					if i <= 5 then tip[#tip + 1] = line end
 				end
 			end
-			tip[#tip + 1] = ns.T("Apri la professione: la scheda Level up ha tutto il percorso e manda la spesa all'asta.", "Open the profession: the Level up tab has the whole path and sends the shopping to the auction house.")
+			tip[#tip + 1] = ns.T("Apri la professione: la ricetta del percorso è segnata «per salire» e la finestra scrive quante creazioni fare.", "Open the profession: the path's recipe is marked “to level” and the window writes how many crafts to make.")
 			out[#out + 1] = { left, right, nil, tip, toProduction }
 		end
 	end
@@ -511,10 +511,14 @@ end
 
 -- What the bags hold that can be sold, from the addon's own prices: at the
 -- auction house when that nets more than a merchant pays, else to a
--- merchant. The most valuable first. Only items with a price here.
+-- merchant. The most valuable first. Only items with a price here; never
+-- what your professions still need (a material of the path to 300, the
+-- recipe it learns, a recipe of yours not known yet: Native.lua).
 function T.LocalStock(limit)
 	local G = ns.Guard
 	if not (C_Container and G) then return {} end
+	local N = ns.Native
+	local needed = N and N.Needed and N.Needed() or {}
 	local count, order = {}, {}
 	for bag = 0, 5 do
 		for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
@@ -529,7 +533,7 @@ function T.LocalStock(limit)
 	for _, id in ipairs(order) do
 		local ask = G.Ask(id)
 		local net = ask and math.floor(ask * (1 - cut))
-		if net then
+		if net and not (N and N.Needs and N.Needs(id, needed)) then
 			local vendor = G.VendorPrice(id)
 			local toVendor = vendor ~= nil and vendor >= net
 			out[#out + 1] = { i = id, n = count[id], action = toVendor and "vendor" or "sell", unit = toVendor and vendor or ask,
@@ -699,7 +703,7 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 	local col = { rows = {}, x = x, y = y }
 	col.title = text(parent, "GameFontNormalSmall", width)
 	col.title:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
-	col.title:SetText(string.upper(title))
+	col.title:SetText(ns.Upper(title))
 	col.title:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
 	col.hair = hairline(parent, x, y - 14, width)
 	for r = 1, rows do
@@ -745,7 +749,7 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 		b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 		col.rows[r] = b
 	end
-	function col:SetTitle(t) self.title:SetText(string.upper(t)) end
+	function col:SetTitle(t) self.title:SetText(ns.Upper(t)) end
 	-- The section moved to `top`, showing at most `max` of its rows.
 	function col:Place(top, max)
 		self.y, self.max = top, max
@@ -882,7 +886,6 @@ local function fillTodayAlone(p)
 		lines[#lines + 1] = { GREY .. (hours >= ns.History.MIN_HOURS and ns.T("Nessuna occasione sicura adesso.", "No safe bargain right now.")
 			or ns.T("Occasioni: dopo 3 giorni di prezzi e qualche ora di scansioni.", "Bargains: after 3 days of prices and a few hours of scans.")) .. "|r", "" }
 	end
-	lines[#lines + 1] = { GREY .. ns.T("L'app gratuita aggiunge dati regionali e avvisi a gioco chiuso", "The free app adds regional data and alerts while the game is closed") .. "|r", "" }
 	p.cycle:SetTitle(ns.T("Occasioni dalle tue scansioni", "Bargains from your scans"))
 	p.cycle:Fill(lines)
 	p.deals:SetTitle(ns.T("Da creare con profitto", "Worth crafting"))
@@ -893,14 +896,18 @@ local function fillTodayAlone(p)
 	p.carry:Place(-262, 4)
 	p.carry:SetShown(true)
 	p.carry:Fill(T.CarryLines(4), ns.T("Scansiona la tua casa e Blackwater per qualche giorno: qui cosa portare dall'una all'altra.", "Scan your house and Blackwater for a few days: here, what to carry from one to the other."))
-	-- The professions as the game last reported them.
-	local profs = {}
+	-- The path to 300 of each profession, worked out in the game (the
+	-- addon's own planner); a profession with no path yet shows its skill.
+	local profs = T.PathLines(3)
+	local paths = #profs
 	local c = ns.Char and ns.Char()
 	for _, pr in ipairs(type(c) == "table" and type(c.professions) == "table" and c.professions or {}) do
-		if #profs < 3 then profs[#profs + 1] = { string.format("%s %d / %d", tostring(pr.name), tonumber(pr.rank) or 0, tonumber(pr.max) or 0), "" } end
+		if #profs < 3 and not (ns.Leveling and ns.Leveling.Path(pr.name)) then
+			profs[#profs + 1] = { string.format("%s %d / %d", tostring(pr.name), tonumber(pr.rank) or 0, tonumber(pr.max) or 0), "" }
+		end
 	end
-	p.paths:SetTitle(ns.T("Professioni", "Professions"))
-	p.paths:Fill(profs, ns.T("Apri una professione: Level up dice come salire spendendo meno.", "Open a profession: Level up says how to rise for less."))
+	p.paths:SetTitle(paths > 0 and ns.T("Professioni: verso 300", "Professions: to 300") or ns.T("Professioni", "Professions"))
+	p.paths:Fill(profs, ns.T("Apri una professione: il percorso verso 300 dice come salire spendendo meno.", "Open a profession: the path to 300 says how to rise for less."))
 	p.event:SetText("")
 end
 
@@ -1040,7 +1047,7 @@ function T.FillItem(p, id)
 	local parts = {}
 	if item.change24 then parts[#parts + 1] = "24 h " .. pct(item.change24) end
 	if item.change7 then parts[#parts + 1] = ns.T("7 giorni ", "7 days ") .. pct(item.change7) end
-	p.change:SetText(#parts > 0 and table.concat(parts, "   ") or GREY .. ns.T("Nessuno storico: arriva dall'app, o da qualche giorno di tue scansioni.", "No history yet: it comes from the app, or from a few days of your scans.") .. "|r")
+	p.change:SetText(#parts > 0 and table.concat(parts, "   ") or GREY .. ns.T("Nessuno storico: serve qualche giorno di tue scansioni.", "No history yet: a few days of your scans are needed.") .. "|r")
 	local heights, lo, hi = T.Bars(item.week)
 	local top = 104
 	for i, bar in ipairs(p.bars) do
@@ -1076,7 +1083,7 @@ local function fillMarket(p)
 			pct(tonumber(trend.index)), tonumber(trend.up) or 0, tonumber(trend.down) or 0, tonumber(trend.flat) or 0)
 			.. (t.trend and "" or (GREY .. ns.T(" · dalle tue scansioni", " · from your scans") .. "|r")))
 	else
-		p.trend:SetText(GREY .. ns.T("Andamento del mercato: dall'app, o da due giorni di tue scansioni.", "Market trend: from the app, or from two days of your scans.") .. "|r")
+		p.trend:SetText(GREY .. ns.T("Andamento del mercato: dopo due giorni di tue scansioni.", "Market trend: after two days of your scans.") .. "|r")
 	end
 	local movers = {}
 	for _, m in ipairs(t.movers or {}) do movers[#movers + 1] = { ns.Plain(m.name or ""), pct(tonumber(m.pct)), m.i } end
@@ -1188,7 +1195,7 @@ local function fillProduction(p)
 		p.crafts:Fill(crafts, ns.T("Niente da creare: il piano è fatto.", "Nothing to craft: the plan is done."))
 	else
 		-- No plan without the app: the recipes that pay, per craft.
-		p.crafts:SetTitle(ns.T("Ricette che rendono (per craft · pronti)", "Recipes that pay (per craft · ready)"))
+		p.crafts:SetTitle(ns.T("Ricette che rendono (a creazione · pronte)", "Recipes that pay (per craft · ready)"))
 		p.crafts:Fill(recipeLines(15), ns.T("Apri una professione, e la casa d'aste per i prezzi.", "Open a profession, and the auction house for prices."))
 	end
 	-- What to buy now: the plan's complete sets, a craft's reagents
@@ -1198,7 +1205,7 @@ local function fillProduction(p)
 	local sets = c.sets
 	for _, l in ipairs(sets and ns.Sets.All(sets) or {}) do
 		local left = string.format("%d× %s", l.need, l.name or "")
-		local right = l.vendor and ns.T("mercante", "merchant") or ("≤ " .. money(l.max))
+		local right = l.vendor and ns.T("mercante", "merchant") or ("max " .. money(l.max))
 		if l.set then right = GREY .. ns.Sets.For(l) .. "|r  " .. right end
 		-- A click with the auction house open searches the material there,
 		-- as a shopping list should; else its page in the Market tab.
@@ -1212,7 +1219,20 @@ local function fillProduction(p)
 	for _, why in ipairs(sets and sets.why or {}) do
 		shop[#shop + 1] = { RED .. why .. "|r", "", nil, { why, ns.Sets.GoldText(sets) } }
 	end
-	p.shop:Fill(shop, data() and ns.T("Niente da comprare.", "Nothing to buy.") or ns.T("La lista della spesa nasce dal piano dell'app.", "The shopping list comes from the app's plan."))
+	-- Without the app: what the auction house's list holds (the path to
+	-- 300, the bargains and trades from your scans), each with its purpose.
+	if not data() then
+		local A = ns.NativeAuction
+		for _, e in ipairs(A and A.ToBuy and A.ToBuy() or {}) do
+			local item, name = e.i, e.name or ""
+			local tag = A.PurposeTag and A.PurposeTag(e) or ""
+			shop[#shop + 1] = { string.format("%d× %s", e.need, name), tag .. "  max " .. money(e.max), item,
+				{ name, string.format(ns.T("Ne mancano %d, a non più di %s l'uno.", "%d still to buy, at no more than %s each."), e.need, money(e.max)),
+					ns.T("Clic con la casa d'aste aperta: lo cerca lì. Altrimenti apre la sua scheda nel Mercato.", "Click with the auction house open: it searches it there. Else it opens its page in the Market tab.") },
+				function() if not (ns.Items and ns.Items.ToAuction(item, name)) then T.ShowItem(item) end end }
+		end
+	end
+	p.shop:Fill(shop, ns.T("Niente da comprare adesso.", "Nothing to buy right now."))
 	-- Secure buttons change only out of combat.
 	if not (InCombatLockdown and InCombatLockdown()) then
 		local profs = T.Professions()
@@ -1231,7 +1251,7 @@ end
 
 local function buildSell(p)
 	p.posts = column(p, ns.T("Da mettere all'asta", "To post"), 16, -8, 340, 18)
-	p.notices = column(p, ns.T("Aste superate", "Undercut auctions"), 384, -8, 340, 18)
+	p.notices = column(p, ns.T("Le tue aste", "Your auctions"), 384, -8, 340, 18)
 end
 
 local function fillSell(p)
@@ -1239,7 +1259,7 @@ local function fillSell(p)
 	for _, l in ipairs(ns.Lists().posts or {}) do
 		local n = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(l.i, false)) or 0
 		if n > 0 then
-			posts[#posts + 1] = { string.format("%d× %s", math.min(n, l.n or n), ns.Plain(l.name or "")), money(l.normal) .. GREY .. " ≥ " .. money(l.min) .. "|r", l.i }
+			posts[#posts + 1] = { string.format("%d× %s", math.min(n, l.n or n), ns.Plain(l.name or "")), money(l.normal) .. GREY .. " min " .. money(l.min) .. "|r", l.i }
 		end
 	end
 	if data() then
@@ -1254,7 +1274,8 @@ local function fillSell(p)
 		if n.kind == "sold" then table.insert(notices, 1, { GREEN .. ns.Plain(n.text or "") .. "|r", "", n.i }) end
 		if n.kind == "undercut" then notices[#notices + 1] = { ns.Plain(n.text or ""), "", n.i } end
 	end
-	p.notices:Fill(notices, data() and ns.T("Nessuna asta superata.", "No undercut auctions.") or ns.T("All'asta: la scheda Superate del pannello le controlla.", "At the auction house: the panel's Undercut tab checks them."))
+	p.notices:Fill(notices, data() and ns.T("Nessuno vende sotto le tue aste.", "No auction of yours is undercut.")
+		or ns.T("Alla casa d'aste, scheda Aste: un'etichetta rossa dice chi vende sotto di te.", "At the auction house, Auctions tab: a red label says who sells below you."))
 end
 
 local TABS = {
@@ -1378,8 +1399,16 @@ local function build()
 	f.sync:SetScript("OnEnter", function(self)
 		if not GameTooltip then return end
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		GameTooltip:AddLine(ns.T("Sincronizza con l'app", "Sync with the app"), 0.85, 0.72, 0.4)
-		GameTooltip:AddLine(ns.T("Il gioco passa i dati all'app solo quando salva. Il primo clic salva e ricarica; quando l'app ha preparato i dati nuovi, «Carica» (qui o nel Prossimo passo) li carica.", "The game hands its data to the app only when it saves. The first click saves and reloads; once the app has prepared the new data, “Load” (here or in Next step) loads it."), 1, 1, 1, true)
+		if T.SyncState() == "app" then
+			GameTooltip:AddLine(ns.T("App desktop gratuita (facoltativa)", "Free desktop app (optional)"), 0.85, 0.72, 0.4)
+			GameTooltip:AddLine(ns.T("Aggiunge il piano del giorno, i dati della regione e gli avvisi a gioco chiuso. Senza app l'addon funziona lo stesso. Clic: il link da copiare.", "It adds the day's plan, the region's data and alerts while the game is closed. Without it the addon works all the same. Click: the link to copy."), 1, 1, 1, true)
+		elseif T.SyncState() == "installed" then
+			GameTooltip:AddLine(ns.T("Ricarica il gioco", "Reload the game"), 0.85, 0.72, 0.4)
+			GameTooltip:AddLine(ns.T("Con l'app installata e aperta: ricarico il gioco e leggo i suoi dati.", "With the app installed and open: I reload the game and read its data."), 1, 1, 1, true)
+		else
+			GameTooltip:AddLine(ns.T("Sincronizza con l'app", "Sync with the app"), 0.85, 0.72, 0.4)
+			GameTooltip:AddLine(ns.T("Il gioco passa i dati all'app solo quando salva. Il primo clic salva e ricarica; quando l'app ha preparato i dati nuovi, «Carica» (qui o nel Prossimo passo) li carica.", "The game hands its data to the app only when it saves. The first click saves and reloads; once the app has prepared the new data, “Load” (here or in Next step) loads it."), 1, 1, 1, true)
+		end
 		GameTooltip:Show()
 	end)
 	f.sync:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -1427,13 +1456,26 @@ function T.ApplyScale()
 	f:SetScale(math.max(0.8, math.min(1.3, v)))
 end
 
+-- What the button beside the footer does: "app" (no app data ever
+-- loaded: the free app's link), "installed" (pressed once already: a
+-- second press reloads for an app just installed), "load" (the app's new
+-- data is ready), "sync".
+function T.SyncState()
+	local S = ns.Session
+	if S and S.syncReady then return "load" end
+	if data() or (S and S.SyncPending and S.SyncPending()) then return "sync" end
+	if S and S.syncAsked and ns.Now() - S.syncAsked < 120 then return "installed" end
+	return "app"
+end
+
 -- "Data from the app: 3 h ago · eu/normal/alliance · Data by Umbral Market"
 function T.Footer()
 	local d = data()
 	if not d then
 		local scan = ns.Scan and ns.Scan.AgeText()
-		if scan then return string.format(ns.T("Senza app: prezzi dalla tua %s. L'app gratuita aggiunge piano, occasioni e previsioni.", "Without the app: prices from your %s. The free app adds the plan, bargains and forecasts."), scan) end
-		return ns.T("Nessun dato dall'app né scansione: apri la casa d'aste (la scansione parte da sola), o l'app e poi Sincronizza.", "No data from the app and no scan: open the auction house (the scan starts by itself), or the app and then Sync.")
+		local app = ns.T("App gratuita (facoltativa): ", "Free app (optional): ") .. ns.APP_URL
+		if scan then return string.format(ns.T("Senza app: prezzi dalla tua %s · %s", "Without the app: prices from your %s · %s"), scan, app) end
+		return string.format(ns.T("Ancora nessun prezzo: apri la casa d'aste, li leggo in pochi secondi · %s", "No prices yet: open the auction house, I read them in a few seconds · %s"), app)
 	end
 	local hours = math.max(0, (ns.Now() - (tonumber(d.generated) or ns.Now())) / 3600)
 	local age = hours < 1 and ns.T("meno di un'ora fa", "less than an hour ago") or string.format(ns.T("%d h fa", "%d h ago"), math.floor(hours))
@@ -1466,7 +1508,9 @@ function T.Refresh()
 		end
 	end
 	local d = data()
-	f.sync:SetText(ns.Session and ns.Session.syncReady and ns.T("Carica i dati nuovi", "Load the new data") or ns.T("Sincronizza con l'app", "Sync with the app"))
+	local state = T.SyncState()
+	f.sync:SetText((state == "load" and ns.T("Carica i dati nuovi", "Load the new data")) or (state == "app" and ns.T("App desktop gratuita", "Free desktop app"))
+		or (state == "installed" and ns.T("Ricarica: app installata", "Reload: app installed")) or ns.T("Sincronizza con l'app", "Sync with the app"))
 	f.market:SetText(d and tostring(d.market or "") or "")
 	f.footer:SetText(T.Footer())
 end

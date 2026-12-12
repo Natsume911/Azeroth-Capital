@@ -19,7 +19,7 @@ UI.ORDER = { "buy", "post", "cancel" }
 local function tabLabel(mode)
 	if mode == "buy" then return ns.T("Compra", "Buy") end
 	if mode == "post" then return ns.T("Vendi", "Sell") end
-	return ns.T("Superate", "Undercut")
+	return ns.T("Le tue aste", "Undercut")
 end
 UI.TabLabel = tabLabel
 
@@ -27,20 +27,23 @@ local function rowText(e)
 	if e.kind == "post" then
 		return string.format("%s ×%d", e.name, e.need), e.price and ns.Money(e.price) or ns.Money(e.normal)
 	elseif e.kind == "cancel" then
-		local mark = e.undercut and "|cffff6060▼|r " or (e.results and "|cff60ff60✓|r " or "")
+		local mark = e.undercut and (ns.CROSS .. " ") or (e.results and (ns.TICK .. " ") or "")
 		return mark .. string.format("%s ×%d", e.name, e.need), ns.Money(e.mine)
 	end
-	local tag = e.kind == "deal" and ns.T(" (occasione)", " (bargain)") or ""
+	-- What the line is for, in colour (NativeAuction.lua: the same tags as
+	-- the shopping list over the search).
+	local A = ns.NativeAuction
+	local tag = A and A.PurposeTag and (" " .. A.PurposeTag(e)) or ""
 	-- Bought here to be sold at another house.
-	if e.kind == "carry" then tag = " |cffd9b866→ " .. Q.HouseName(e.to) .. "|r" end
+	if e.kind == "carry" then tag = tag .. " |cffd9b866-> " .. Q.HouseName(e.to) .. "|r" end
 	-- A line of the plan's sets: the craft it is for.
-	if e.set and e.uses and e.uses[1] and ns.Sets then tag = " |cff9d9d9d· " .. ns.Sets.For(e) .. "|r" end
-	local right = "≤ " .. ns.Money(e.max)
-	-- Once searched: how many are on sale within the ceiling.
+	if e.set and e.uses and e.uses[1] and ns.Sets then tag = tag .. " |cff9d9d9d· " .. ns.Sets.For(e) .. "|r" end
+	local right = "max " .. ns.Money(e.max)
+	-- Once searched: how many are on sale within the most to pay.
 	if e.loss then
-		right = "|cffff6060" .. (e.held and ns.T("set incompleto", "set incomplete") or ns.T("non conviene", "not worth it")) .. "|r"
+		right = "|cffff6060" .. (e.held and ns.T("materiali incompleti", "set incomplete") or ns.T("non conviene", "not worth it")) .. "|r"
 	elseif e.results and (e.available or 0) > 0 then
-		right = string.format("|cff60ff60%d|r ≤ %s", e.available, ns.Money(e.max))
+		right = string.format("|cff60ff60%d|r max %s", e.available, ns.Money(e.max))
 	elseif e.results then
 		right = "|cff9d9d9d" .. ns.T("niente ", "none ") .. right .. "|r"
 	end

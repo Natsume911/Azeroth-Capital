@@ -202,7 +202,7 @@ do
 	check(t and t.lines["Journeyman Cook"] and t.lines["Journeyman Cook"].s == 50 and t.lines["Journeyman Cook"].lv == 10 and t.lines["Journeyman Cook"].i == nil, "a rank: the skill and the level it asks")
 	check(t and t.lines["Cooking"] == nil and t.lines["Riding"] == nil, "headers and lines that ask no profession are left out")
 	local told = 0
-	for _, l in ipairs(mock.printed) do if l:find("Istruttore letto (cooking): 2 righe", 1, true) then told = told + 1 end end
+	for _, l in ipairs(mock.printed) do if l:find("Istruttore di Cooking letto: 2 righe. Il percorso verso 300 ne tiene già conto.", 1, true) then told = told + 1 end end
 	check(told == 1, "said once a visit, though the window was read twice: " .. told)
 	local skill, cost = ns.Trainer.Fact("cooking", 17222, "whatever the client calls it")
 	check(skill == 200 and cost == 5000 and ns.Trainer.Fact("cooking", 0, "Journeyman Cook") == 50 and ns.Trainer.Fact("cooking", 1, "Nothing") == nil and ns.Trainer.Fact("alchemy", 17222) == nil, "a fact by the item made, else by name")
@@ -255,7 +255,7 @@ check(select(3, AzerothCapitalAPI.GetPrice(118)) == nil, "unknown volume is nil"
 local tip = mock.newTooltip()
 mock.tooltipHooks[1](tip, { id = 2447 })
 check(tip.shown and #tip.lines == 3, "tooltip block: a first line and at most two more: " .. table.concat(tip.lines, " / "))
-check(tip.lines[1]:find("Azeroth Capital", 1, true) and tip.lines[1]:find("Maiusc +", 1, true) and tip.lines[2] == "Prezzo | 95c  |cff888888valore 100c|r" and tip.lines[3] == "Venduti al giorno | 250.0",
+check(tip.lines[1]:find("Azeroth Capital", 1, true) and tip.lines[1]:find("Maiusc: dettagli", 1, true) and tip.lines[2] == "Prezzo | 95c  |cff888888valore 100c|r" and tip.lines[3] == "Venduti al giorno | 250.0",
 	"nothing to do with it: the name, then the price and the sales a day (Shift shows more)")
 IsShiftKeyDown = function() return true end
 tip = mock.newTooltip()
@@ -288,7 +288,7 @@ AzerothCapitalAppData.shopping[#AzerothCapitalAppData.shopping + 1] = { i = 2447
 AzerothCapitalAppData.posts = { { i = 4368, n = 1, min = 3500, normal = 4400, max = 6000, name = "Flying Tiger Goggles" } }
 local planned = mock.newTooltip()
 mock.tooltipHooks[1](planned, { id = 2447 })
-check(planned.lines[1]:find("Compra fino a 12 a ≤ 1s 10c", 1, true) == 1, "still to buy, the tooltip's first line: " .. table.concat(planned.lines, " / "))
+check(planned.lines[1]:find("Compra fino a 12, max 1s 10c", 1, true) == 1, "still to buy, the tooltip's first line: " .. table.concat(planned.lines, " / "))
 local selling = mock.newTooltip()
 mock.tooltipHooks[1](selling, { id = 4368 })
 check(selling.lines[1]:find("Vendi a 44s", 1, true) == 1, "the price to sell at, the tooltip's first line: " .. table.concat(selling.lines, " / "))
@@ -304,11 +304,11 @@ table.remove(AzerothCapitalAppData.shopping)
 AzerothCapitalAppData.carry = { { i = 4368, n = 2, max = 3000, sell = 4400, at = "neutral", to = "alliance", p = 2000, d = 1.5, name = "Flying Tiger Goggles" } }
 local carried = mock.newTooltip()
 mock.tooltipHooks[1](carried, { id = 4368 })
-check(carried.lines[1]:find("Compra fino a 2 a ≤ 30s, rivendi a 44s", 1, true) == 1, "a trade between houses, the tooltip's first line: " .. table.concat(carried.lines, " / "))
+check(carried.lines[1]:find("Compra fino a 2, max 30s, rivendi a 44s", 1, true) == 1, "a trade between houses, the tooltip's first line: " .. table.concat(carried.lines, " / "))
 IsShiftKeyDown = function() return true end
 carried = mock.newTooltip()
 mock.tooltipHooks[1](carried, { id = 4368 })
-check(table.concat(carried.lines, "\n"):find("Blackwater (neutrale) → Alleanza | compra fino a 3000c", 1, true) ~= nil and table.concat(carried.lines, "\n"):find("rivendi a 4400c", 1, true) ~= nil,
+check(table.concat(carried.lines, "\n"):find("Blackwater (neutrale) -> Alleanza | compra fino a 3000c", 1, true) ~= nil and table.concat(carried.lines, "\n"):find("rivendi a 4400c", 1, true) ~= nil,
 	"with Shift, where to buy and sell: " .. table.concat(carried.lines, " / "))
 IsShiftKeyDown = function() return false end
 AzerothCapitalAppData.carry = nil
@@ -317,7 +317,9 @@ mock.printed = {}
 ns.Command("shop")
 check(#mock.printed >= 3, "shopping list printed")
 ns.Command("price 2447")
-check(mock.printed[#mock.printed]:find("#2447") ~= nil, "price command")
+-- The item's name, not its number, and where the price comes from.
+check(mock.printed[#mock.printed]:find("Peacebloom: minimo 95c · mercato 100c · 250.0 venduti al giorno (dall'app)", 1, true) ~= nil and not mock.printed[#mock.printed]:find("#2447", 1, true),
+	"price command: " .. tostring(mock.printed[#mock.printed]))
 
 ns.Command("route")
 check(mock.userWaypoint and mock.userWaypoint.map == 1429 and math.abs(mock.userWaypoint.x - 0.412) < 1e-9, "map pin without TomTom")

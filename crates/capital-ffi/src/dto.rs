@@ -2992,8 +2992,50 @@ pub struct LevelingStepInfo {
     pub rank: String,
     /// `trainer`, `book` or `quest`, for a rank.
     pub how: String,
+    /// What the trainer asks for a rank (read in a trainer's window:
+    /// `fee_known`); a book's or a quest's rank asks nothing (known, 0).
+    pub fee: i64,
+    pub fee_known: bool,
+    /// Who sells the recipe's item and where, when a merchant the addon
+    /// saw sells it ("Merchant (Zone)").
+    pub learn_where: String,
+    /// What the crafts over the average (enough 19 times in 20) cost in
+    /// materials.
+    pub spare_cost: i64,
+    /// The best other recipes weighed for the stretch, and the recipes
+    /// that give points there and could not be used, with why.
+    pub alternatives: Vec<LevelingAlternativeInfo>,
+    pub excluded: Vec<LevelingExcludedInfo>,
+    /// Both in one sentence (also the last of `lines`).
+    pub alt_line: String,
     /// The step in sentences, its sum included.
     pub lines: Vec<String>,
+}
+
+/// A recipe that could take a stretch instead of the path's own.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct LevelingAlternativeInfo {
+    pub spell_id: u32,
+    pub name: String,
+    /// What the stretch would cost more in gold on it (below zero: less,
+    /// for more crafts).
+    pub extra: i64,
+    pub crafts: u64,
+    /// Crafts more (below zero: fewer) than the path's recipe takes.
+    pub extra_crafts: i64,
+    /// Its price, counted in `extra`.
+    pub recipe_cost: i64,
+}
+
+/// A recipe that gives points in a stretch and could not be used.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct LevelingExcludedInfo {
+    pub spell_id: u32,
+    pub name: String,
+    /// `no_source`, `no_price`, `not_taught`, `doubtful`, `cooldown`.
+    pub why: String,
+    /// The reason in words.
+    pub text: String,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
@@ -3027,7 +3069,19 @@ pub struct LevelingViewInfo {
     pub net: i64,
     pub crafts: u64,
     pub rank_costs: i64,
+    /// What trainers ask for the ranks on the way (as their windows read in
+    /// game said), and how many ranks' fees are not known (not counted).
+    pub rank_fees: i64,
+    pub fees_unknown: u32,
     pub spare_crafts: u64,
+    /// What the materials of the spare crafts cost.
+    pub spare_cost: i64,
+    /// The net cost with everything: materials, recipes, ranks (books,
+    /// quests, known fees), less what is sold back; below zero a gain.
+    pub total: i64,
+    /// The gold to keep aside to be safe 19 times in 20 (the spare crafts'
+    /// materials, recipes and ranks included, before selling back).
+    pub keep_aside: i64,
     /// Why the path ends before the target, in words (empty when it does not).
     pub stop: String,
     pub notes: Vec<String>,
@@ -3077,6 +3131,17 @@ impl From<engine::leveling::LevelingView> for LevelingViewInfo {
                     to_vendor: s.to_vendor,
                     rank: s.rank,
                     how: s.how,
+                    fee: s.fee,
+                    fee_known: s.fee_known,
+                    learn_where: s.learn_where,
+                    spare_cost: s.spare_cost,
+                    alternatives: s
+                        .alternatives
+                        .into_iter()
+                        .map(|a| LevelingAlternativeInfo { spell_id: a.spell_id, name: a.name, extra: a.extra, crafts: a.crafts, extra_crafts: a.extra_crafts, recipe_cost: a.recipe_cost })
+                        .collect(),
+                    excluded: s.excluded.into_iter().map(|e| LevelingExcludedInfo { spell_id: e.spell_id, name: e.name, why: e.why, text: e.text }).collect(),
+                    alt_line: s.alt_line,
                     lines: s.lines,
                 })
                 .collect(),
@@ -3087,7 +3152,12 @@ impl From<engine::leveling::LevelingView> for LevelingViewInfo {
             net: v.net,
             crafts: v.crafts,
             rank_costs: v.rank_costs,
+            rank_fees: v.rank_fees,
+            fees_unknown: v.fees_unknown,
             spare_crafts: v.spare_crafts,
+            spare_cost: v.spare_cost,
+            total: v.total,
+            keep_aside: v.keep_aside,
             stop: v.stop,
             notes: v.notes,
             market: v.market,

@@ -96,7 +96,7 @@ do
 	counts = saved
 	check(has(bought, "1 × Peacebloom: 100c") and has(bought, "1 × Empty Vial: 20c (mercante)"), "bought: today's value, or a merchant's price: " .. bought)
 end
-check(has(lines, "Profitto per craft: +" .. ns.Money(v.profit)) and has(lines, "creane poche alla volta"), "the profit, and the caution without sales data")
+check(has(lines, "Profitto a creazione: +" .. ns.Money(v.profit)) and has(lines, "creane poche alla volta"), "the profit, and the caution without sales data")
 check(has(table.concat(C.Explain(recipes[2]), "\n"), "Manca il prezzo di: #2449"), "what is missing")
 
 -- Pick a recipe: one craft per click.
@@ -229,9 +229,9 @@ do
 	check(has(cp.rows[2].left:GetText(), "|cffff8040") and has(cp.rows[2].right:GetText(), "63c/punto"), "an orange recipe and the cost of its point: " .. tostring(cp.rows[2].right:GetText()))
 	check(has(cp.status:GetText(), "Abilità 135 di 150. Il punto più economico adesso: Minor Healing Potion."), "the skill and the cheapest point: " .. tostring(cp.status:GetText()))
 	local lines = table.concat(C.ExplainPoint(elixir), "\n")
-	check(has(lines, "arancione: un punto a ogni craft") and has(lines, "Reagenti per un craft: 63c") and has(lines, "al mercante: 63c a punto"), "the sum behind the point: " .. lines)
+	check(has(lines, "arancione: un punto a ogni creazione") and has(lines, "Reagenti per una creazione: 63c") and has(lines, "al mercante: 63c a punto"), "the sum behind the point: " .. lines)
 	check(has(lines, "sale in guadagno") and has(lines, "non so se si vende"), "the auction figure, and that it is not counted without sales data")
-	check(has(table.concat(C.ExplainPoint(potion), "\n"), "gialla: circa 3 punti ogni 4 craft (stima)"), "a yellow recipe's chance is said to be an estimate")
+	check(has(table.concat(C.ExplainPoint(potion), "\n"), "gialla: circa 3 punti ogni 4 creazioni (stima)"), "a yellow recipe's chance is said to be an estimate")
 	-- Pick and craft one, as in the Profit tab.
 	counts[2449] = 2
 	mock.crafted = {}
@@ -314,7 +314,7 @@ do
 	-- 300 less 5 % = 285; the herbs and vials held, at what selling them
 	-- would net on the books just read (95 + 57) and at a merchant's 1c.
 	check(m.spell == 2330 and m.now == 132 and m.plan == 60 and m.n == 5, "the craft priced again on the books just read: " .. tostring(m.now))
-	check(has(Q.status, "Margini controllati adesso: 1 craft del piano in guadagno"), "the panel says the plan still pays")
+	check(has(Q.status, "Margini controllati adesso: 1 creazione del piano in guadagno"), "the panel says the plan still pays")
 	check(Q.NextStep() == "buy" and #mock.onScreen == 0, "and buying goes on")
 
 	-- The product fell since the app planned: its materials are left.
@@ -432,7 +432,9 @@ do
 	T.Select("production")
 	local prod = T.panes.production
 	check(has(prod.crafts.title:GetText(), "RICETTE CHE RENDONO") and prod.crafts.rows[1].left:GetText() == "Minor Healing Potion", "Production lists the recipes that pay")
-	check(has(prod.shop.rows[1].left:GetText(), "piano dell'app"), "and says what the app adds")
+	-- Without the app the shopping column falls back to the auction
+	-- house's own list (the path, the bargains), silently.
+	check(has(prod.shop.rows[1].left:GetText(), "Niente da comprare adesso") and not has(prod.shop.rows[1].left:GetText(), "app"), "and says, without naming the app, that there is nothing to buy: " .. tostring(prod.shop.rows[1].left:GetText()))
 	-- Only a profession the game reports for this character gets a button
 	-- (the name becomes the spell it casts).
 	check(#T.Professions() == 0, "no button for a profession the game does not report")
@@ -448,7 +450,7 @@ do
 	AzerothCapitalDB.scan = nil
 	T.Select("today")
 	check(has(today.guideTitle:GetText(), "Per cominciare") and has(today.guideLines[1]:GetText(), "Apri la casa d'aste") and has(today.stock.rows[1].left:GetText(), "Servono i prezzi"), "with no prices it says what to do")
-	check(has(T.Footer(), "Nessun dato dall'app né scansione"), "and so does the footer")
+	check(has(T.Footer(), "Ancora nessun prezzo: apri la casa d'aste") and has(T.Footer(), "App gratuita (facoltativa): github.com/Natsume911/Azeroth-Capital"), "and so does the footer, with the free app's link: " .. T.Footer())
 
 	-- With the app back, the lists are the plan's again.
 	AzerothCapitalAppData = saved

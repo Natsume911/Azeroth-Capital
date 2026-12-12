@@ -116,6 +116,46 @@ check(has(table.concat(g.t, " "), "Item 9001") and has(table.concat(g.t, " "), "
 check(has(table.concat(a.t, " "), "29 non in vendita ora"), "what the house does not list is said")
 check(has(table.concat(p.notes, " "), "senza l'app") and has(table.concat(p.notes, " "), "Altre 1 ricette non sono contate"), "the notes say what the path rests on")
 
+-- Each stretch says what else it weighed and what it could not use, as
+-- the app's last line of a step does.
+check(has(a.t[#a.t], "Alternative considerate: nessun'altra ricetta nota fa tutto questo tratto.") and has(a.t[#a.t], "Non usabili qui: Epsilon (manca il prezzo di Item 104)."),
+	"Alpha's stretch: nothing else takes it, Epsilon lacks a price: " .. tostring(a.t[#a.t]))
+check(b.alts[1] and b.alts[1].name == "Alpha" and b.alts[1].extra > 0 and has(b.alt, "Alternative considerate: Alpha +"), "Beta's: Alpha weighed, at what it costs more: " .. tostring(b.alt))
+check(has(b.alt, "Delta (non so dove si impara)") and has(b.alt, "Epsilon (manca il prezzo di Item 104)") and b.t[#b.t] == b.alt, "and the recipes it could not use, with why: " .. tostring(b.alt))
+local two = L.AltLines(b)
+check(two and #two == 2 and has(two[1], "Alpha") and has(two[2], "Non usabili qui: "), "in two lines for the profession window's pane")
+-- The rank's trainer price: not known until its window is read.
+check(rank.fk == false and rank.fee == 0 and p.unread == 1 and p.fees == 0 and has(table.concat(rank.t, " "), "non è ancora noto"), "a rank's price unknown, and said so")
+check(has(table.concat(p.notes, " "), "Il prezzo dell'istruttore per 1 rango non è ancora noto"), "in the notes too")
+AzerothCapitalDB.trainers = { testing = { at = mock.now, lines = { ["Journeyman Tester"] = { s = 50, c = 500, lv = 10, t = mock.now } } } }
+local paid = plan()
+local paidRank
+for _, s in ipairs(paid.steps) do if s.k == "r" then paidRank = s end end
+check(paidRank and paidRank.fk and paidRank.fee == 500 and paid.fees == 500 and paid.unread == 0, "read in the trainer's window: by the level the rank asks")
+check(has(table.concat(paidRank.t, " "), "All'istruttore costa " .. ns.Money(500) .. " (letto nella sua finestra)."), "and said: " .. table.concat(paidRank.t, " / "))
+-- The line the window offered as its rank, noted with the cap it lifts.
+AzerothCapitalDB.trainers.testing.lines["Testing"] = { s = 50, c = 700, rk = 75, t = mock.now }
+check(ns.Trainer.RankFee("testing", { key = "journeyman", level = 10, from = 50, cap = 150 }, 75) == 700, "the window's own rank line first")
+check(ns.Trainer.RankFee("testing", { key = "expert", level = 20, from = 125, cap = 225 }, 150) == nil, "and nothing for a rank no window offered")
+AzerothCapitalDB.trainers = nil
+
+-- The skill an estimated recipe is counted from: the app's rule (the
+-- shared cases of fixtures/parity.lua; the engine's side: leveling.rs).
+dofile("../../fixtures/parity.lua")
+for i, c in ipairs(Parity.learn) do
+	local at, est = P.LearnAt(c.y, c.item, c.trainer)
+	check(at == c.at and est == c.est, string.format("learn %d: %s %s, not %s %s", i, tostring(at), tostring(est), tostring(c.at), tostring(c.est)))
+end
+check(#Parity.learn >= 5, "learn cases")
+-- An item that does not say its skill: from yellow, marked as a guess.
+local noskill = plan({ items = { [3] = { item = 9001, price = 100, vendor = true } } })
+for _, s in ipairs(noskill.steps) do
+	if s.k == "c" and s.id == 3 then
+		check(s.a >= 90 and has(table.concat(s.t, " "), "la conto da 90, dove diventa gialla"), "never earlier than yellow, and said: " .. table.concat(s.t, " / "))
+		break
+	end
+end
+
 -- A product worth more at a merchant than its materials is a wrong price,
 -- not a way to make gold: it never counts for more than they cost.
 check(b.v == b.x * 150, "what the merchant pays is shown as it is")
@@ -247,6 +287,12 @@ check(L.Path("Alchemy") == last, "and not for ever")
 c.professions[1].rank = 30
 later = L.Path("Alchemy")
 check(has(P.Status(), "alchemy 3") and has(P.Status(), "thresholds of"), "the self-test line: " .. P.Status())
+
+-- The terminal's Today, without the app: the path's line for the
+-- profession, not just its skill.
+local pathLines = ns.Terminal.PathLines(3)
+check(#pathLines == 1 and has(pathLines[1][1], "Alchemy 30") and has(pathLines[1][2], "×"), "the terminal shows the own path: " .. tostring(pathLines[1] and pathLines[1][1]))
+check(has(table.concat(pathLines[1][4], "\n"), "Apri la professione: la ricetta del percorso è segnata «per salire»"), "and its tooltip says where to go: " .. table.concat(pathLines[1][4], " / "))
 
 -- The rows, the shopping and the status read it as they read the app's.
 local rows = L.Rows(later, 30, 75)

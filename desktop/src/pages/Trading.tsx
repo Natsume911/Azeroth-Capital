@@ -8,7 +8,7 @@ import { Badge, ShoppingCart, Tag, TriangleExclamationPoint } from "lucide-preac
 import { L } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad } from "../store";
-import { engine, type FavorValueInfo, type Flip, type VendorFlipInfo } from "../generated/engine";
+import { engine, type FavorValueInfo, type Flip, type TradingView, type VendorFlipInfo } from "../generated/engine";
 import { Coins, EmptyState, Money, MoneyField, OutcomeFigure, Table, Tabs, rangeScale, type Column, type RangeScale } from "../components/ui";
 import "./Trading.css";
 
@@ -19,12 +19,12 @@ function explain(tab: Tab): string {
   switch (tab) {
     case "vendor":
       return L(
-        "Aste più economiche di quanto paga un mercante: comprale e vendile a un mercante qualsiasi. Guadagno sicuro, senza commissioni.",
+        "Aste più economiche di quanto paga un mercante: comprale e vendile a un mercante qualsiasi. Guadagno sicuro, senza il taglio della casa d'aste.",
         "Auctions cheaper than what a vendor pays: buy them and sell them to any vendor. A sure profit, with no cut.",
       );
     case "flips":
       return L(
-        "Oggetti che si vendono spesso, oggi molto sotto il loro prezzo normale: comprali e rimettili all'asta al prezzo indicato (commissione e deposito già contati).",
+        "Oggetti che si vendono spesso, oggi molto sotto il loro prezzo normale: comprali e rimettili all'asta al prezzo indicato (taglio della casa d'aste e deposito già contati).",
         "Items that sell often, today well below their usual price: buy them and post them again at the price shown (cut and deposit already counted).",
       );
     default:
@@ -38,18 +38,18 @@ function note(tab: Tab): string[] {
     case "flips":
       return [
         L(
-          "In gioco ogni acquisto è un tuo clic, entro il prezzo massimo: le occasioni sono già in Auctionator (lista Azeroth Capital · Occasioni) e nella scheda Compra del pannello d'asta.",
-          "In game every purchase is your click, within the price ceiling: bargains are already in Auctionator (Azeroth Capital · Bargains list) and in the Buy tab of the auction panel.",
+          "In gioco ogni acquisto è un tuo clic, entro il prezzo massimo: alla casa d'aste le occasioni sono nella riga «Da comprare» sopra la ricerca del gioco; un clic le cerca e la quantità è già scritta. Con Auctionator sono anche nella lista Azeroth Capital · Occasioni.",
+          "In game every purchase is your click, within the price ceiling: at the auction house bargains are in the «To buy» row over the game's search; a click searches one and the quantity is already written. With Auctionator they are also in the Azeroth Capital · Bargains list.",
         ),
       ];
     case "vendor":
       return [
         L(
-          "Sono anche in gioco, con il prezzo massimo già impostato: nella lista Azeroth Capital · Occasioni di Auctionator, o nella scheda Compra del nostro pannello d'asta.",
-          "They are in the game too, with the price ceiling already set: in Auctionator's Azeroth Capital · Bargains list, or in the Buy tab of our auction panel.",
+          "Sono anche in gioco, con il prezzo massimo già impostato: alla casa d'aste nella riga «Da comprare» sopra la ricerca del gioco (un clic le cerca, la quantità è già scritta), e con Auctionator nella lista Azeroth Capital · Occasioni. Poi le vendi a un mercante qualsiasi.",
+          "They are in the game too, with the price ceiling already set: at the auction house in the «To buy» row over the game's search (a click searches one, the quantity is already written), and with Auctionator in the Azeroth Capital · Bargains list. Then you sell them to any merchant.",
         ),
         L(
-          "Qui compaiono gli oggetti all'asta a meno di quanto li paga un mercante: comprali e vendili subito, senza taglio d'asta. I prezzi del mercante arrivano dall'addon (oggetti visti nelle borse) e dall'API Blizzard.",
+          "Qui compaiono gli oggetti all'asta a meno di quanto li paga un mercante: comprali e vendili subito, senza il taglio della casa d'aste. I prezzi del mercante arrivano dall'addon (oggetti visti nelle borse) e dall'API Blizzard.",
           "Items listed for less than a vendor pays appear here: buy them and sell them straight away, with no auction cut. Vendor prices come from the addon (items seen in your bags) and the Blizzard API.",
         ),
       ];
@@ -77,7 +77,7 @@ const name = (text: string) => (
 function flipColumns(scale: RangeScale | null): Column<Flip>[] {
   return [
     { key: "name", title: L("Oggetto", "Item"), render: (f) => name(f.name) },
-    { key: "buy", title: L("Compra a", "Buy at"), num: true, render: (f) => <Coins copper={f.buy_unit} /> },
+    { key: "buy", title: L("Prezzo l'uno", "Price each"), num: true, render: (f) => <Coins copper={f.buy_unit} />, help: L("Quanto paghi un'unità all'asta oggi.", "What one unit costs at auction today.") },
     {
       key: "qty",
       title: L("Quantità", "Qty"),
@@ -100,7 +100,7 @@ function flipColumns(scale: RangeScale | null): Column<Flip>[] {
     },
     { key: "usual", title: L("Prezzo normale", "Usual price"), num: true, render: (f) => <Coins copper={f.reference_price} /> },
     { key: "discount", title: L("Sconto", "Discount"), num: true, width: 84, render: (f) => Fmt.ratio(f.discount) },
-    { key: "sell", title: L("Rivendi a", "Resell at"), num: true, render: (f) => <Coins copper={f.sell_unit} /> },
+    { key: "sell", title: L("Rivendi a (l'uno)", "Resell at (each)"), num: true, render: (f) => <Coins copper={f.sell_unit} /> },
     { key: "profit", title: L("Profitto", "Profit"), num: true, render: (f) => <OutcomeFigure o={f.outcome} fallback={f.total_profit} loss scale={scale} /> },
     { key: "roi", title: L("Resa", "Return"), num: true, width: 74, render: (f) => Fmt.ratio(f.roi) },
     { key: "sold", title: L("Venduti/gg", "Sold/day"), num: true, width: 84, render: (f) => Fmt.number(f.sold_per_day) },
@@ -111,9 +111,9 @@ function vendorColumns(): Column<VendorFlipInfo>[] {
   return [
     { key: "name", title: L("Oggetto", "Item"), render: (f) => name(f.name) },
     { key: "vendor", title: L("Il mercante paga", "Vendor pays"), num: true, render: (f) => <Coins copper={f.vendor_sell} /> },
-    { key: "max", title: L("Compra fino a", "Buy up to"), num: true, render: (f) => <Coins copper={f.max_unit} /> },
+    { key: "max", title: L("Prezzo massimo", "Price ceiling"), num: true, render: (f) => <Coins copper={f.max_unit} />, help: Fmt.GLOSSARY.prezzo_massimo() },
     { key: "qty", title: L("Quantità", "Qty"), num: true, width: 80, render: (f) => Fmt.int(f.quantity) },
-    { key: "cost", title: L("Costo", "Cost"), num: true, render: (f) => <Coins copper={f.cost} /> },
+    { key: "cost", title: L("Spendi", "You spend"), num: true, render: (f) => <Coins copper={f.cost} /> },
     { key: "profit", title: L("Profitto", "Profit"), num: true, render: (f) => <Money copper={f.profit} signed /> },
   ];
 }
@@ -147,13 +147,23 @@ function Sheet(p: { children: ComponentChildren }) {
   );
 }
 
+/** The first tab with rows, in the tabs' order (the sure profit first): the page never opens on an empty list when another has some. */
+function firstWithRows(d: TradingView | undefined): Tab {
+  if (!d) return "vendor";
+  if (d.vendor_flips.length > 0) return "vendor";
+  if (d.flips.length > 0) return "flips";
+  if (d.favor_values.length > 0) return "favor";
+  return "vendor";
+}
+
 export function TradingPage() {
-  // The sure profit first (a vendor always pays), then resale.
-  const [tab, setTab] = useState<Tab>("vendor");
+  // Until a tab is chosen, the first one with rows.
+  const [chosen, setTab] = useState<Tab | null>(null);
   const budget = useRef<number | null>(null);
   const [applied, setApplied] = useState<number | null>(null);
   const loaded = useLoad(() => engine.trading(market(), applied), [applied]);
   const data = loaded.data;
+  const tab: Tab = chosen ?? firstWithRows(data);
 
   const compute = () => {
     if (budget.current === applied) loaded.reload();
@@ -168,7 +178,14 @@ export function TradingPage() {
           {data && data.flips.length > 0 ? (
             <Table rows={data.flips} columns={flipColumns(rangeScale(data.flips.map((f) => f.outcome)))} rowKey={(r) => data.flips.indexOf(r)} />
           ) : (
-            <EmptyState icon={Tag} title={L("Nessuna occasione", "No bargains")} message={L("Oggi nulla che si vende spesso è abbastanza sotto il suo prezzo.", "Nothing that sells often is far enough below its price today.")} />
+            <EmptyState
+              icon={Tag}
+              title={L("Nessuna occasione all'asta adesso", "No bargain at auction right now")}
+              message={L(
+                "Oggi nulla che si vende spesso è abbastanza sotto il suo prezzo normale. Le occasioni cambiano a ogni aggiornamento dei prezzi: riguarda più tardi.",
+                "Nothing that sells often is far enough below its usual price today. Bargains change with every price update: look again later.",
+              )}
+            />
           )}
         </Sheet>
       );
@@ -181,8 +198,11 @@ export function TradingPage() {
           ) : (
             <EmptyState
               icon={ShoppingCart}
-              title={L("Niente sotto il prezzo del mercante", "Nothing below vendor price")}
-              message={L("I prezzi del mercante arrivano dall'addon e dall'API Blizzard.", "Vendor prices come from the addon and the Blizzard API.")}
+              title={L("Nessuna asta sotto il prezzo del mercante adesso", "No auction below a merchant's price right now")}
+              message={L(
+                "Capita di rado: compare quando qualcuno mette all'asta un oggetto a meno di quanto lo paga un mercante. Guarda la scheda All'asta, o riguarda dopo il prossimo aggiornamento dei prezzi.",
+                "It is rare: it shows when someone lists an item for less than a merchant pays. Look at the At auction tab, or again after the next price update.",
+              )}
             />
           )}
         </Sheet>

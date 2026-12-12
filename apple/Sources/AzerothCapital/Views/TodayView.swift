@@ -1,12 +1,13 @@
 import SwiftUI
 import CapitalCore
 
-/// The home page: what to do now to make gold, in the order of the game's
-/// cycle (buy, craft, sell) and in plain words, as the addon's Next step
-/// panel says it in game. Every block links to its detail page.
+/// The home page: the next move first (one action, why, the gold, where in
+/// the game, with the time the player has today beside it), then today's
+/// plan as one number, the stock for the reset apart, and the cycle (buy,
+/// craft, sell) built from the same lines, in plain words. Every line says
+/// what it is for. Every block links to its detail page.
 struct TodayView: View {
     @EnvironmentObject var model: AppModel
-    @State private var plan: Plan?
     @State private var stock: [StockAdviceInfo] = []
     @State private var deals: CapitalCore.TradingView?
     @State private var events: [GameEventInfo] = []
@@ -30,6 +31,7 @@ struct TodayView: View {
             // gold; the goal and the next event after it.
             VStack(alignment: .leading, spacing: Theme.gap) {
                 if !ready { setup }
+                nextMovePanel
                 planPanel
                 if let r = reset, !r.lines.isEmpty { resetPanel(r) }
                 cyclePanel
@@ -74,9 +76,7 @@ struct TodayView: View {
 
     private func load() async {
         let market = model.market
-        let character = model.craftingCharacter
         let dayStart = Int64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970)
-        plan = await model.quietCall { try $0.productionPlan(market: market, characterId: character, budget: nil, includeBank: true) }
         stock = await model.quietCall { try $0.stockAdvice(market: market) } ?? []
         deals = await model.quietCall { try $0.trading(market: market, budget: nil) }
         events = await model.quietCall { try $0.upcomingEvents(market: market) } ?? []
@@ -117,31 +117,188 @@ struct TodayView: View {
         }
     }
 
+    // ----------------------------------------------------------- next move
+
+    /// A setup step as the next move: what, why, where, and its button.
+    private struct SetupMove {
+        let what: String
+        let why: String
+        let place: String
+        let buttonTitle: String?
+        let run: (() -> Void)?
+    }
+
+    /// The setup step still to do, as the next move; nil once the prices,
+    /// the addon and the game are in.
+    private var setupMove: SetupMove? {
+        if (model.dashboard?.quoteCount ?? 0) == 0 {
+            return SetupMove(what: L("Scarica i prezzi del mercato", "Download the market prices"),
+                             why: L("Senza prezzi il piano non sa cosa rende.", "Without prices the plan cannot tell what pays."),
+                             place: L("qui nell'app: Aggiorna (⌘R)", "here in the app: Refresh (⌘R)"),
+                             buttonTitle: L("Aggiorna", "Refresh"),
+                             run: { Task { await model.refresh(force: true) } })
+        }
+        if model.addonStatus != "current" {
+            let noFolder = model.wowFolder == nil
+            let run: () -> Void
+            if noFolder {
+                run = { model.chooseGameFolder() }
+            } else {
+                run = { Task { await model.installAddon() } }
+            }
+            return SetupMove(what: L("Installa l'addon", "Install the addon"),
+                             why: L("L'addon legge oro, borse, banca e ricette dei tuoi personaggi.", "The addon reads your characters' gold, bags, bank and recipes."),
+                             place: L("qui nell'app; poi in gioco attivalo in AddOns nella schermata dei personaggi", "here in the app; then enable it under AddOns on the character screen"),
+                             buttonTitle: noFolder ? L("Scegli la cartella…", "Choose the folder…") : L("Installa", "Install"),
+                             run: run)
+        }
+        if model.lastGameSync == nil {
+            return SetupMove(what: L("Entra in gioco e scrivi /reload", "Log in and type /reload"),
+                             why: L("Così l'app legge il tuo personaggio: oro, borse, banca, posta e professioni.", "So the app reads your character: gold, bags, bank, mail and professions."),
+                             place: L("in gioco: apri banca, posta e professioni, poi /reload", "in game: open the bank, mailbox and professions, then /reload"),
+                             buttonTitle: nil, run: nil)
+        }
+        return nil
+    }
+
+    /// What a line of the plan adds to the day: its median, else its mean.
+    private static func lineValue(_ l: PlanLineInfo) -> Int64 {
+        Fmt.median(l.outcome, fallback: l.outcome.mean)
+    }
+
+    /// What a line asks to do, in one imperative sentence.
+    static func moveWhat(_ l: PlanLineInfo) -> String {
+        let n = "\(Fmt.int(l.quantity))× \(l.name)"
+        switch l.kind {
+        case "craft":
+            return l.gold > 0 ? L("Compra i materiali e crea \(n)", "Buy the materials and craft \(n)") : L("Crea \(n)", "Craft \(n)")
+        case "flip": return L("Compra \(n) e rimettili all'asta", "Buy \(n) and post them again")
+        case "carry": return L("Compra \(n) e rivendili nell'altra casa d'aste", "Buy \(n) and sell them at the other auction house")
+        default: return L("Vendi \(n)", "Sell \(n)")
+        }
+    }
+
+    /// Where in the game a line is done: the game's own windows, as the
+    /// addon marks them.
+    static func moveWhere(_ l: PlanLineInfo) -> String {
+        let strip = L("casa d'aste, riga «Da comprare» sopra la ricerca (quantità già scritta)", "auction house, «To buy» row over the search (quantity written)")
+        switch l.kind {
+        case "craft":
+            return l.gold > 0
+                ? strip + "; " + L("poi la finestra della professione, quantità già scritta", "then the profession window, quantity written")
+                : L("finestra della professione: la ricetta è segnata in oro, la quantità già scritta", "the profession window: the recipe is marked in gold, the quantity written")
+        case "flip": return strip + "; " + L("poi rimettili all'asta col prezzo già scritto", "then post them again, price written")
+        case "carry": return strip + "; " + L("poi l'altra casa d'aste (pagina Tra mercati)", "then the other auction house (Cross-market page)")
+        default: return L("casa d'aste: angolo d'oro nelle borse, clic destro, prezzo già scritto", "auction house: gold corner in the bags, right-click, price written")
+        }
+    }
+
+    /// A plan line's own page: a craft its recipe in Production › Plan,
+    /// anything else its item.
+    private func open(_ l: PlanLineInfo) {
+        if l.kind == "craft", l.spellId > 0 {
+            model.openRecipe(l.spellId)
+        } else if l.itemId > 0 {
+            model.openItem(l.itemId, name: l.name)
+        }
+    }
+
+    /// The next move, at the top of the page: one action (the setup step
+    /// still to do, else the plan's line that earns most), why, the gold,
+    /// where in the game; the time the player has today beside it.
+    @ViewBuilder
+    private var nextMovePanel: some View {
+        let setup = ready ? nil : setupMove
+        let top = (today?.lines ?? []).max { Self.lineValue($0) < Self.lineValue($1) }
+        if setup != nil || top != nil {
+            Panel(title: L("Prossima mossa", "Next move"), help: GameHowTo.text, helpLabel: GameHowTo.title) {
+                HStack(alignment: .top, spacing: 28) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        if let m = setup {
+                            Text(m.what).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                            Text(m.why).font(.callout).fixedSize(horizontal: false, vertical: true)
+                            (Text(L("Dove: ", "Where: ")).fontWeight(.semibold) + Text(m.place)).font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let title = m.buttonTitle, let run = m.run {
+                                Button(title) { run() }.buttonStyle(.borderedProminent)
+                            }
+                        } else if let l = top, let t = today {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Button { open(l) } label: {
+                                    Text(Self.moveWhat(l)).font(.title3.weight(.semibold)).multilineTextAlignment(.leading)
+                                }
+                                .buttonStyle(.plain)
+                                .fixedSize(horizontal: false, vertical: true)
+                                RowTags(tags: [Fmt.purpose(l.kind)])
+                            }
+                            let first = t.lines.count > 1
+                                ? L("È la riga del piano che rende di più oggi.", "It is the plan's line that earns most today.")
+                                : L("È l'unica riga del piano di oggi.", "It is the only line of today's plan.")
+                            let spend = l.gold > 0 ? " " + L("Spendi \(Fmt.coins(l.gold)).", "You spend \(Fmt.coins(l.gold)).") : ""
+                            Text(first + spend).font(.callout).fixedSize(horizontal: false, vertical: true)
+                            let value = Self.lineValue(l)
+                            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                Text(l.kind == "sell" ? L("In più rispetto al mercante:", "Over a merchant's price:") : L("Guadagno previsto:", "Expected gain:"))
+                                    .font(.caption).foregroundStyle(.secondary)
+                                Text(Fmt.aboutAmount(value)).font(.callout.weight(.semibold).monospacedDigit()).foregroundStyle(Color.signed(value))
+                            }
+                            (Text(L("Dove: ", "Where: ")).fontWeight(.semibold) + Text(Self.moveWhere(l))).font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if setup == nil { timeChoice }
+                }
+            }
+        }
+    }
+
+    /// The time choice: how much of the player's usual session today's
+    /// plan may take (the same setting as Settings › Strategy).
+    @ViewBuilder
+    private var timeChoice: some View {
+        if let s = model.settings {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(L("Quanto tempo hai oggi?", "How much time do you have today?")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                Picker("", selection: Binding(get: { s.timeChoice }, set: { v in model.updateSettings { $0.timeChoice = v } })) {
+                    Text(L("Ho poco tempo", "Little time")).tag("short")
+                    Text(L("Il solito", "The usual")).tag("usual")
+                    Text(L("Tanto tempo", "Plenty of time")).tag("long")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                if let minutes = today?.timeLimit {
+                    Text(L("Circa \(Fmt.int(Int(minutes.rounded()))) minuti, misurati sulle tue sessioni.", "About \(Fmt.int(Int(minutes.rounded()))) minutes, measured on your sessions."))
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text(L("Conta da quando l'addon ha misurato una settimana di gioco.", "It counts once the addon has measured a week of play."))
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: 340, alignment: .leading)
+        }
+    }
+
     // -------------------------------------------------------------- cycle
 
-    /// The production plan's buy → craft → sell steps.
+    /// The cycle that makes gold, built from today's plan itself (the same
+    /// lines, never another plan): what to buy, craft and sell, one line
+    /// each, and where in the game; how each is done is behind the "?".
+    @ViewBuilder
     private var cyclePanel: some View {
-        Panel(title: L("Il tuo giro", "Your cycle"), help: GameHowTo.text, helpLabel: GameHowTo.title, trailing: AnyView(
-            Button(L("Apri il piano", "Open the plan")) { model.openProduction("planner") }.buttonStyle(GoldLink())
-        )) {
-            if let p = plan, !p.crafts.isEmpty {
+        if let t = today, !t.lines.isEmpty {
+            Panel(title: L("Il tuo giro", "Your cycle"), help: GameHowTo.text, helpLabel: GameHowTo.title, trailing: AnyView(
+                Button(L("Apri il piano", "Open the plan")) { model.openProduction("planner") }.buttonStyle(GoldLink())
+            )) {
                 VStack(alignment: .leading, spacing: 14) {
-                    step(1, L("Compra", "Buy"), buyText(p))
-                    step(2, L("Crea", "Craft"), craftText(p))
-                    step(3, L("Vendi", "Sell"), sellText(p))
+                    step(1, L("Compra", "Buy"), Self.buyText(t.lines), L("Casa d'aste: riga «Da comprare» sopra la ricerca.", "Auction house: «To buy» row over the search."))
+                    step(2, L("Crea", "Craft"), Self.craftText(t.lines), L("Finestra della professione: quantità già scritta.", "Profession window: quantity already written."))
+                    step(3, L("Vendi", "Sell"), Self.sellText(t.lines), L("Casa d'aste: angolo d'oro nelle borse, clic destro.", "Auction house: gold corner in the bags, right-click."))
                 }
-            } else if let p = plan {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(L("Nessun craft conviene adesso.", "No craft pays right now.")).font(.callout.weight(.medium))
-                    ForEach(p.notes.prefix(3), id: \.self) { Text("· " + $0).font(.caption).foregroundStyle(.secondary) }
-                    Text(L("Guarda le occasioni e le tue scorte qui sotto: spesso rendono di più.", "Look at the bargains and your stock below: they often pay more."))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            } else if loaded {
-                EmptyLine(text: L("Il piano ha bisogno dei prezzi del mercato e delle ricette dei tuoi personaggi.", "The plan needs market prices and your characters' recipes."))
-            } else {
-                ProgressView()
             }
+        } else if !todayLoaded {
+            ProgressView()
         }
     }
 
@@ -158,15 +315,37 @@ struct TodayView: View {
             if let t = today {
                 todayPlan(t)
             } else if todayLoaded {
-                EmptyLine(text: L("Il piano ha bisogno dei prezzi del mercato e delle ricette dei tuoi personaggi.", "The plan needs market prices and your characters' recipes."))
+                EmptyLine(text: ready
+                    ? L("Il piano ha bisogno dei prezzi del mercato e delle ricette dei tuoi personaggi.", "The plan needs market prices and your characters' recipes.")
+                    : L("Ancora nessun piano: segui i tre passi di «Per iniziare» qui sopra.", "No plan yet: follow the three steps of «To start» above."))
             } else {
                 ProgressView()
             }
         }
     }
 
+    /// Prices or the character missing: the plan cannot be made yet (not
+    /// "nothing to do").
+    private func dataMissing(_ t: TodayPlanInfo) -> Bool {
+        (model.dashboard?.quoteCount ?? 0) == 0 || t.character == nil
+    }
+
+    /// The sentence an empty plan shows: what is missing and where to go,
+    /// else that nothing earns enough today.
+    private func emptyPlanText(_ t: TodayPlanInfo) -> String {
+        let why: String = t.evidenceText.isEmpty ? "" : t.evidenceText.prefix(1).uppercased() + String(t.evidenceText.dropFirst()) + "."
+        if !dataMissing(t) {
+            return (why + " " + L("Guarda le occasioni e le tue scorte qui sotto.", "Look at the bargains and your stock below.")).trimmingCharacters(in: .whitespaces)
+        }
+        if !ready {
+            return (why + " " + L("Segui i tre passi di «Per iniziare» qui sopra.", "Follow the three steps of «To start» above.")).trimmingCharacters(in: .whitespaces)
+        }
+        return why
+    }
+
     private func todayPlan(_ t: TodayPlanInfo) -> some View {
         let empty = t.lines.isEmpty
+        let missing = empty && dataMissing(t)
         // For whom, and the gold an hour or the counts, on one small line.
         let who: String? = t.character.map { L("per \($0)", "for \($0)") }
         let howLong: String? = empty ? nil : pace(t)
@@ -174,7 +353,10 @@ struct TodayView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 18) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(t.headline).font(.title2.weight(.semibold)).textSelection(.enabled)
+                    if !missing {
+                        Text(L("Guadagno previsto oggi", "Expected gain today")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    }
+                    Text(missing ? L("Ancora nessun piano", "No plan yet") : t.headline).font(.title2.weight(.semibold)).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                     if !empty, !t.evidenceText.isEmpty {
                         Text(t.evidenceText).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -188,12 +370,13 @@ struct TodayView: View {
             }
             // Nothing else above the lines: the warnings come after them.
             if empty {
-                // The head line already says it: why, and what to do.
+                // What is missing and where to go (never "nothing to do"
+                // while data is missing).
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(L("Con l'oro e il tempo che hai non c'è niente da fare oggi: aggiorna i prezzi o importa il personaggio.",
-                           "Nothing to do today with the gold and time you have: refresh the prices or import your character."))
-                        .font(.callout).fixedSize(horizontal: false, vertical: true)
-                    Button(L("Aggiorna", "Refresh")) { Task { await model.refresh(force: true) } }
+                    Text(emptyPlanText(t)).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    if (model.dashboard?.quoteCount ?? 0) == 0 {
+                        Button(L("Aggiorna", "Refresh")) { Task { await model.refresh(force: true) } }
+                    }
                 }
             } else {
                 planLines(t.lines)
@@ -228,7 +411,7 @@ struct TodayView: View {
 
     static func kindName(_ kind: String) -> String {
         switch kind {
-        case "craft": return L("Craft", "Craft")
+        case "craft": return L("Creazioni", "Crafts")
         case "flip": return L("Compra e rivendi", "Buy and resell")
         case "carry": return L("Tra case", "Between houses")
         case "sell": return L("Vendi dalle scorte", "Sell from stock")
@@ -279,6 +462,11 @@ struct TodayView: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(Self.kindName(kind))
                     .font(.system(size: 10.5, weight: .semibold)).tracking(1).textCase(.uppercase).foregroundStyle(.secondary)
+                // A sale from stock counts what it adds over a merchant's
+                // price: said once, on the group.
+                if kind == "sell" {
+                    Text(L("in più rispetto al mercante", "over a merchant's price")).font(.caption).foregroundStyle(.tertiary)
+                }
                 Spacer(minLength: 8)
                 // Over the rows' figures, the bar's width to its right.
                 Text(verbatim: Fmt.compactCoins(total, signed: true))
@@ -338,13 +526,16 @@ struct TodayView: View {
         // length and speed, already its tags.
         let flipWhole = l.kind == "flip" && l.stop == "whole"
         let tagsSayWhy = l.kind == "sell" && l.stop == "whole"
-        var tags: [RowTag] = Fmt.saleTags(hours: l.durationHours, speed: l.speed)
+        // What the line is for first, then why it has that quantity.
+        var tags: [RowTag] = [Fmt.purpose(l.kind)] + Fmt.saleTags(hours: l.durationHours, speed: l.speed)
         if let cut = Fmt.limitTag(stop: l.stop, limit: l.limit) { tags.append(cut) }
         if let sells = Fmt.sellDaysTag(l.sellDays) { tags.append(sells) }
-        let tip = ([l.name] + Fmt.outcomeTip(l.outcome, fallback: l.outcome.mean, loss: !flipWhole) + [tagsSayWhy ? "" : l.why, l.sellText ?? ""])
+        let over = l.kind == "sell" ? L("In più rispetto al mercante.", "Over a merchant's price.") : ""
+        let tip = ([l.name, over] + Fmt.outcomeTip(l.outcome, fallback: l.outcome.mean, loss: !flipWhole) + [tagsSayWhy ? "" : l.why, l.sellText ?? ""])
             .filter { !$0.isEmpty }
             .joined(separator: "\n")
-        return Button { model.openItem(l.itemId) } label: {
+        // A craft opens its recipe in the plan, anything else its item.
+        return Button { open(l) } label: {
             HStack(spacing: 8) {
                 ItemIcon(icon: nil, size: 18, fallback: Self.kindSymbol(l.kind))
                 Text(verbatim: "\(Fmt.int(l.quantity))× \(l.name)")
@@ -378,11 +569,11 @@ struct TodayView: View {
     }
 
     /// Behind the panel's "?": what is in the number, what its band means,
-    /// what more gold or time would bring, the gold used.
+    /// what more gold or time would bring, the gold used, the words.
     private func todayHelp(_ info: TodayPlanInfo?) -> String {
         var parts: [String] = [
-            L("Netto: dopo il taglio della casa e i depositi delle aste che scadono. Craft, occasioni, scambi tra case e vendite dalle scorte insieme; una vendita dalle scorte conta quello che aggiunge al prezzo del mercante.",
-              "Net: after the house's cut and the deposits of listings that expire. Crafts, bargains, trades between houses and sales from stock together; a sale from stock counts what it adds over a merchant's price."),
+            L("Guadagno previsto oggi, netto: dopo il taglio della casa d'aste e i depositi delle aste che scadono. Creazioni, occasioni, scambi tra case e vendite dalle scorte insieme; una vendita dalle scorte conta quello che aggiunge al prezzo del mercante. La scorta per il reset è a parte e non si somma.",
+              "Today's expected gain, net: after the auction house cut and the deposits of listings that expire. Crafts, bargains, trades between houses and sales from stock together; a sale from stock counts what it adds over a merchant's price. The stock for the reset is apart and not added."),
         ]
         guard let t = info else { return parts[0] }
         if Fmt.hasBand(t.outcome) {
@@ -395,11 +586,13 @@ struct TodayView: View {
         if let h = t.hourWorth {
             parts.append(L("Un'ora in più renderebbe circa \(Fmt.rangeCoins(h)).", "An hour more would bring about \(Fmt.rangeCoins(h))."))
         }
-        parts.append(L("Oro usato \(Fmt.coins(t.gold)) di \(Fmt.coins(t.cash)).", "Gold used \(Fmt.coins(t.gold)) of \(Fmt.coins(t.cash))."))
+        parts.append(L("Il piano spende \(Fmt.coins(t.gold)) dei \(Fmt.coins(t.cash)) che puoi spendere.", "The plan spends \(Fmt.coins(t.gold)) of the \(Fmt.coins(t.cash)) you can spend."))
         if t.keptPrevious {
             parts.append(L("Il piano è quello di prima: il nuovo non valeva il cambio.",
                            "The plan is the one from before: the new one was not worth the change."))
         }
+        parts.append(Fmt.glossary("fascia"))
+        parts.append(Fmt.glossary("taglio"))
         return parts.joined(separator: "\n\n")
     }
 
@@ -407,7 +600,8 @@ struct TodayView: View {
     @ViewBuilder
     private var goldTodayFigure: some View {
         if let g = gold, g.characters > 0 {
-            figure(L("Oro oggi", "Gold today"), Text(signedCoins: g.change), Color.signed(g.change))
+            figure(L("Già guadagnati oggi", "Already made today"), Text(signedCoins: g.change), Color.signed(g.change))
+                .help(L("Quanto è cambiato l'oro di tutti i tuoi personaggi da mezzanotte.", "How much the gold of all your characters changed since midnight."))
         }
     }
 
@@ -418,44 +612,66 @@ struct TodayView: View {
         }
     }
 
-    /// A step: its title and the one line of data; how to do it in game is
-    /// behind "Come farlo in gioco".
-    private func step(_ n: Int, _ title: String, _ text: String) -> some View {
+    /// A step: its title, the one line of data and where in the game; how
+    /// to do it is behind "Come farlo in gioco".
+    private func step(_ n: Int, _ title: String, _ text: String, _ place: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Text("\(n)").font(.headline.monospacedDigit()).foregroundStyle(Color.gold)
                 .frame(width: 26, height: 26).background(Color.gold.opacity(0.14), in: Circle())
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.headline)
                 Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(place).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
-    private func buyText(_ p: Plan) -> String {
-        let auction = p.shopping.filter { !$0.fromVendor }
-        let vendor = p.shopping.filter { $0.fromVendor }
-        if auction.isEmpty && vendor.isEmpty {
+    /// A list of names in words: `a, b e altri 3` (never `e altri 1`: the
+    /// last one is named).
+    private static func listWords(_ names: [String], max: Int = 3) -> String {
+        if names.count <= max + 1 { return names.joined(separator: ", ") }
+        let rest = names.count - max
+        return names.prefix(max).joined(separator: ", ") + L(" e altri \(rest)", " and \(rest) more")
+    }
+
+    /// What today's plan buys: the materials of its crafts, the bargains and
+    /// the trades between houses, and the gold it spends.
+    static func buyText(_ lines: [PlanLineInfo]) -> String {
+        let buys = lines.filter { ($0.kind == "craft" && $0.gold > 0) || $0.kind == "flip" || $0.kind == "carry" }
+        if buys.isEmpty {
             return L("Niente da comprare: i materiali li hai già.", "Nothing to buy: you already have the materials.")
         }
-        let names = auction.prefix(3).map { "\($0.quantity)× \($0.name)" }.joined(separator: ", ")
-        var s = L("\(auction.count) materiali all'asta", "\(auction.count) materials at the auction house")
-        if !names.isEmpty { s += " (" + names + (auction.count > 3 ? L(" e altri", " and more") : "") + ")" }
-        if !vendor.isEmpty { s += L(", \(vendor.count) dal mercante", ", \(vendor.count) from a merchant") }
-        return s + "."
+        let names: [String] = buys.map { l in
+            let n = "\(Fmt.int(l.quantity))× \(l.name)"
+            if l.kind == "craft" { return L("i materiali per \(n)", "the materials for \(n)") }
+            return "\(n) (\(Fmt.purpose(l.kind).text))"
+        }
+        let spend: Int64 = buys.reduce(0) { $0 + $1.gold }
+        return listWords(names) + ". " + L("Spendi in tutto \(Fmt.coins(spend)).", "You spend \(Fmt.coins(spend)) in all.")
     }
 
-    private func craftText(_ p: Plan) -> String {
-        let top = p.crafts.sorted { $0.expectedProfit > $1.expectedProfit }.prefix(3)
-        // The median only: the range is in the plan above.
-        let names = top.map { c in "\(c.crafts)× \(c.name) · \(Fmt.compactCoins(Fmt.median(c.outcome, fallback: c.expectedProfit), signed: true))" }.joined(separator: ", ")
-        let more = p.crafts.count > 3 ? L(" e altri \(p.crafts.count - 3)", " and \(p.crafts.count - 3) more") : ""
-        return names + more + "."
+    /// What today's plan crafts.
+    static func craftText(_ lines: [PlanLineInfo]) -> String {
+        let crafts = lines.filter { $0.kind == "craft" }
+        if crafts.isEmpty { return L("Nessuna creazione oggi.", "No crafts today.") }
+        return listWords(crafts.map { "\(Fmt.int($0.quantity))× \($0.name)" }) + "."
     }
 
-    private func sellText(_ p: Plan) -> String {
-        let units = p.crafts.reduce(0.0) { $0 + $1.units }
-        return L("Metti all'asta i \(Fmt.number(units, digits: 0)) prodotti, mai sotto il minimo che il pannello mostra: copre costo, commissione e deposito.",
-                 "Post the \(Fmt.number(units, digits: 0)) products, never below the floor the panel shows: it covers cost, cut and deposit.")
+    /// What today's plan sells here: the crafts' products, the bargains and
+    /// the sales from stock (a trade sells at the other house).
+    static func sellText(_ lines: [PlanLineInfo]) -> String {
+        let here = lines.filter { $0.kind != "carry" }
+        let away = lines.filter { $0.kind == "carry" }
+        let names: [String] = here.map { l in
+            l.kind == "craft" ? L("\(l.name) (dalle creazioni)", "\(l.name) (from the crafts)") : "\(Fmt.int(l.quantity))× \(l.name)"
+        }
+        var s = names.isEmpty ? "" : listWords(names) + "."
+        if !away.isEmpty {
+            let other = listWords(away.map(\.name))
+            s += (s.isEmpty ? "" : " ") + L("Nell'altra casa d'aste: \(other).", "At the other auction house: \(other).")
+        }
+        return s + " " + L("Il prezzo è già scritto, mai sotto il tuo costo (taglio della casa d'aste e deposito compresi).",
+                           "The price is already written, never under your cost (auction house cut and deposit included).")
     }
 
     // -------------------------------------------------- stock for the reset
@@ -466,11 +682,14 @@ struct TodayView: View {
     /// product, then the whole stock's fall-back risk. Not added to today's
     /// number; how it is worked out is behind the "?".
     private func resetPanel(_ r: ResetStockInfo) -> some View {
-        let title = L("Scorte per il reset", "Stock for the reset")
+        let title = L("Scorta per il reset", "Stock for the reset")
         return Panel(title: r.whenShort.isEmpty ? title : title + " · " + r.whenShort,
                      help: resetHelp(r), helpLabel: L("Come si calcola", "How it is worked out")) {
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
+                    Text(L("Scorta per il reset (a parte, non si somma al guadagno di oggi)", "Stock for the reset (apart, not added to today's gain)"))
+                        .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        .help(Fmt.glossary("reset"))
                     Text(r.amount).font(.title2.weight(.semibold)).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                     if !r.evidenceText.isEmpty {
@@ -525,20 +744,21 @@ struct TodayView: View {
     /// tags, then the median and its range bar. Why it has that quantity
     /// and its fall-back risk are the tooltip. A row opens its item.
     private func resetLine(_ l: ResetStockLineInfo, scale: RangeScale) -> some View {
-        var tags: [RowTag] = []
+        var tags: [RowTag] = [Fmt.purpose("reset")]
         if l.lots > 0 {
             tags.append(RowTag(text: "\(Fmt.int(l.lots)) × \(Fmt.int(l.lotSize))", color: .secondary))
         }
         if let hours = l.durationHours { tags.append(RowTag(text: "\(hours) h", color: .secondary)) }
         if let day = l.bestWeekday, !day.isEmpty { tags.append(RowTag(text: day, color: .secondary)) }
-        let tip = ([l.name] + Fmt.outcomeTip(l.outcome, fallback: l.outcome.mean) + [l.why, l.riskText])
+        let lots = l.lots > 0 ? L("\(Fmt.int(l.lots)) lotti da \(Fmt.int(l.lotSize)). ", "\(Fmt.int(l.lots)) batches of \(Fmt.int(l.lotSize)). ") + Fmt.glossary("lotto") : ""
+        let tip = ([l.name] + Fmt.outcomeTip(l.outcome, fallback: l.outcome.mean) + [l.why, l.riskText, lots])
             .filter { !$0.isEmpty }
             .joined(separator: "\n")
         let craft = l.kind == "craft"
         let quantity = craft
             ? L("da fare \(Fmt.int(l.left))", "to make \(Fmt.int(l.left))")
             : L("da vendere \(Fmt.int(l.units))", "to sell \(Fmt.int(l.units))")
-        return Button { model.openItem(l.itemId) } label: {
+        return Button { model.openItem(l.itemId, name: l.name) } label: {
             HStack(spacing: 8) {
                 ItemIcon(icon: nil, size: 18, fallback: Self.kindSymbol(l.kind))
                 Text(verbatim: l.name)
@@ -625,12 +845,12 @@ struct TodayView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(vendor, id: \.itemId) { v in
                         dealLine(v.itemId, quantity: v.quantity, name: v.name, symbol: "cart",
-                                 text: L("Compra \(v.quantity) a ≤ \(Fmt.coins(v.maxUnit)) e vendili al mercante.", "Buy \(v.quantity) at ≤ \(Fmt.coins(v.maxUnit)) and sell them to a vendor."),
+                                 text: L("Compra \(v.quantity) a non più di \(Fmt.coins(v.maxUnit)) l'uno e vendili al mercante.", "Buy \(v.quantity) at no more than \(Fmt.coins(v.maxUnit)) each and sell them to a merchant."),
                                  profit: v.profit, outcome: nil, scale: scale)
                     }
                     ForEach(flips, id: \.itemId) { f in
                         dealLine(f.itemId, quantity: f.quantity, name: f.name, symbol: Self.kindSymbol("flip"),
-                                 text: L("Compra \(f.quantity) a \(Fmt.coins(f.buyUnit)), rivendi a \(Fmt.coins(f.sellUnit)).", "Buy \(f.quantity) at \(Fmt.coins(f.buyUnit)), resell at \(Fmt.coins(f.sellUnit))."),
+                                 text: L("Compra \(f.quantity) a \(Fmt.coins(f.buyUnit)) l'uno, rivendi a \(Fmt.coins(f.sellUnit)) l'uno.", "Buy \(f.quantity) at \(Fmt.coins(f.buyUnit)) each, resell at \(Fmt.coins(f.sellUnit)) each."),
                                  profit: f.totalProfit, outcome: f.outcome, scale: scale)
                     }
                 }
@@ -646,10 +866,11 @@ struct TodayView: View {
     private func dealLine(_ id: UInt32, quantity: UInt64, name: String, symbol: String, text: String,
                           profit: Int64, outcome: OutcomeInfo?, scale: RangeScale) -> some View {
         let tip = ([name, text] + Fmt.outcomeTip(outcome, fallback: profit)).joined(separator: "\n")
-        return Button { model.openItem(id) } label: {
+        return Button { model.openItem(id, name: name) } label: {
             HStack(spacing: 8) {
                 ItemIcon(icon: nil, size: 18, fallback: symbol)
                 Text(verbatim: "\(Fmt.int(quantity))× \(name)").font(.callout.weight(.medium)).lineLimit(1)
+                RowTags(tags: [Fmt.purpose("deal")])
                 Spacer(minLength: 8)
                 OutcomeText(outcome: outcome, fallback: profit, loss: true, scale: scale, tip: tip).font(.callout)
             }
@@ -709,21 +930,24 @@ struct TodayView: View {
     }
 }
 
-/// How each step of the cycle is done in game: the same explanation on
-/// Today and on Production ("Come farlo in gioco").
+/// How each step of the cycle is done in game, in the game's own windows
+/// (the addon's panels are off by default): the same explanation on Today
+/// and on Production ("Come farlo in gioco").
 enum GameHowTo {
     static var title: String { L("Come farlo in gioco", "How to do it in game") }
 
     static var text: String {
         [
-            L("Il giro che fa oro: compra i materiali, crea, vendi. In gioco lo stesso elenco è nel riquadro Prossimo passo, e un tasto fa ogni passo.",
-              "The cycle that makes gold: buy the materials, craft, sell. In game the same list is in the Next step panel, and one key does each step."),
-            L("Compra: il tasto Prossimo passo all'asta; con Auctionator, scheda Shopping, lista \"Azeroth Capital · Spesa\" (quantità e prezzo massimo già impostati); senza, il nostro pannello all'asta, scheda Compra. I reagenti da mercante li compri col pannello accanto al mercante.",
-              "Buy: the Next step key at the auction house; with Auctionator, Shopping tab, list \"Azeroth Capital · Shopping\" (quantity and price ceiling set); without it, our auction panel, Buy tab. Vendor reagents come from the panel beside the merchant."),
-            L("Crea: gli acquisti arrivano per posta: raccoglili (pulsante Raccogli tutto accanto alla posta). Poi apri la professione: accanto compare \"da creare\" con questi craft, un clic per lotto.",
-              "Craft: purchases arrive by mail: collect them (Collect all, beside the mailbox). Then open the profession: \"to craft\" appears beside it with these crafts, one click per batch."),
-            L("Vendi: metti all'asta i prodotti al prezzo dell'app: con Auctionator, scheda Vendi; senza, il nostro pannello, scheda Vendi. Il tooltip dell'oggetto mostra il prezzo consigliato e il minimo sotto cui non scendere.",
-              "Sell: list the products at the app's price: with Auctionator, Selling tab; without it, our panel, Sell tab. The item's tooltip shows the suggested price and the floor not to go below."),
+            L("Il giro che fa oro: compra i materiali, crea, vendi. L'addon lavora dentro le finestre del gioco: ogni acquisto, creazione e asta è un tuo clic sul pulsante del gioco.",
+              "The cycle that makes gold: buy the materials, craft, sell. The addon works inside the game's own windows: every purchase, craft and auction is your click on the game's button."),
+            L("Compra: alla casa d'aste, sopra la ricerca del gioco, c'è la riga «Da comprare» con i materiali del piano (quelli di una creazione tutti insieme). Clic su un materiale: il gioco lo cerca e la quantità è già scritta, con il prezzo massimo sotto il prezzo. Compri col pulsante Compra del gioco. I reagenti del mercante: dal mercante, il pulsante accanto alla sua finestra ne compra un lotto a ogni clic.",
+              "Buy: at the auction house, over the game's search, the «To buy» row holds the plan's materials (those of one craft all together). Click a material: the game searches it and the quantity is already written, with the price ceiling under the price. You buy with the game's Buy button. Merchant reagents: at the merchant, the button beside its window buys one batch per click."),
+            L("Crea: gli acquisti arrivano per posta e l'addon li raccoglie da solo quando apri la cassetta. Apri la professione: le ricette del piano sono segnate in oro; scegline una e la quantità è già scritta nella finestra del gioco. Premi Crea.",
+              "Craft: purchases arrive by mail and the addon collects them by itself when you open the mailbox. Open the profession: the plan's recipes are marked in gold; pick one and the quantity is already written in the game's window. Press Create."),
+            L("Vendi: alla casa d'aste, nelle borse, un angolo d'oro segna cosa vendere oggi. Clic destro sull'oggetto: si apre la finestra di vendita del gioco con il prezzo già scritto (mai sotto il tuo costo) e una riga che dice perché. Poi il pulsante del gioco per metterlo all'asta.",
+              "Sell: at the auction house, a gold corner in the bags marks what to sell today. Right-click the item: the game's sell window opens with the price already written (never under your cost) and one line that says why. Then the game's button to post it."),
+            L("Il riquadro Prossimo passo e i pannelli dell'addon sono spenti di base: il riquadro si apre con un clic sul pulsante della minimappa; per averli sempre, Opzioni › Pannelli di Azeroth Capital.",
+              "The Next step card and the addon's panels are off by default: a click on the minimap button opens the card; to have them always, Options › Azeroth Capital panels."),
         ].joined(separator: "\n\n")
     }
 }

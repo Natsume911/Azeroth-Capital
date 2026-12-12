@@ -46,7 +46,8 @@ function B.Tooltip(tt)
 	local S = ns.Session
 	local t = S and S.Today and S.Today() or { crafts = {} }
 	if t.first then
-		tt:AddLine(ns.T("Apri la casa d'aste: i prezzi si leggono da soli.", "Open the auction house: prices are read by themselves."), 1, 1, 1, true)
+		tt:AddLine(ns.T("Prima volta? Apri la casa d'aste: leggo tutti i prezzi in pochi secondi. Poi il tooltip di ogni oggetto ti dice cosa farne.",
+			"First time? Open the auction house: I read all its prices in a few seconds. Then every item's tooltip tells you what to do with it."), 1, 1, 1, true)
 	elseif t.other then
 		tt:AddLine(t.other.title, 1, 0.56, 0.19, true)
 	else
@@ -64,13 +65,14 @@ function B.Tooltip(tt)
 		if sell then step(sell, ns.T("casa d'aste · angolo d'oro nelle borse", "auction house · gold corner in the bags")) end
 		if t.undercut then step(t.undercut.title, ns.T("casa d'aste · scheda Aste", "auction house · Auctions tab")) end
 		if not any then tt:AddLine(ns.T("Niente da fare per oggi.", "Nothing to do today."), 0.6, 0.6, 0.6) end
-		if t.gold then tt:AddLine(string.format(ns.T("Oggi circa %s", "Today about %s"), S.GoldText(t.gold)), 0.25, 0.75, 0.5) end
+		local gain = S.GainText and S.GainText(t)
+		if gain then tt:AddLine(gain, 0.25, 0.75, 0.5) end
 	end
 	-- A new version of the desktop app, as the app found it.
 	local update = S and S.UpdateLine and S.UpdateLine()
 	if update then tt:AddLine(update, 1, 0.56, 0.19, true) end
 	tt:AddLine(" ")
-	tt:AddLine(ns.T("Clic: Prossimo passo · Clic destro: terminale", "Click: Next step · Right click: terminal"), 0.6, 0.6, 0.6)
+	tt:AddLine(ns.T("Clic: il prossimo passo · Clic destro: terminale", "Click: the next step · Right click: terminal"), 0.6, 0.6, 0.6)
 	tt:AddLine(ns.T("Trascina: sposta il pulsante", "Drag: move the button"), 0.6, 0.6, 0.6)
 end
 

@@ -351,12 +351,14 @@ enum Fmt {
         "\(id.region.uppercased()) · \(ruleset(id.ruleset)) · \(house(id.house))"
     }
 
+    /// A realm type, in the game client's own words: `Normale`, `PvP`,
+    /// `GdR`, `GdR-PvP`.
     static func ruleset(_ slug: String) -> String {
         switch slug {
-        case "normal": return "Normal"
+        case "normal": return L("Normale", "Normal")
         case "pvp": return "PvP"
-        case "rp": return "RP"
-        case "rp-pvp": return "RP-PvP"
+        case "rp": return L("GdR", "RP")
+        case "rp-pvp": return L("GdR-PvP", "RP-PvP")
         default: return slug.capitalized
         }
     }
@@ -564,7 +566,7 @@ enum Fmt {
         switch state {
         case "leading": return L("primo", "leading")
         case "tied": return L("a pari prezzo", "tied")
-        case "undercut": return L("superata", "undercut")
+        case "undercut": return L("qualcuno sotto", "undercut")
         default: return L("sconosciuto", "unknown")
         }
     }
@@ -578,9 +580,12 @@ enum Fmt {
         return L("tra \(m) min", "in \(m) min")
     }
 
+    /// What to do with a material held, as its chip: `Usa` for a material
+    /// that goes into a craft (never `Crea` on a raw material), `Vendi`,
+    /// `Mercante`, `Tieni`.
     static func stockAction(_ a: String) -> String {
         switch a {
-        case "craft": return L("Crea", "Craft")
+        case "craft": return L("Usa", "Use")
         case "sell": return L("Vendi", "Sell")
         case "vendor": return L("Mercante", "Vendor")
         default: return L("Tieni", "Keep")
@@ -707,18 +712,18 @@ enum Fmt {
     static func speed(_ key: String) -> String {
         switch key {
         case "within_day": return L("in giornata", "within the day")
-        case "two_or_three": return L("in due o tre giri", "in two or three listings")
+        case "two_or_three": return L("in due o tre giorni", "in two or three days")
         case "slow": return L("lenta", "slow")
         default: return "—"
         }
     }
 
     /// How soon a lot sells, as a row's small chip: `in giornata`, `2–3
-    /// giri`, `lenta` (`within the day`, `2–3 listings`, `slow`).
+    /// giorni`, `lenta` (`within the day`, `2–3 days`, `slow`).
     static func speedChip(_ key: String) -> String? {
         switch key {
         case "within_day": return L("in giornata", "within the day")
-        case "two_or_three": return L("2–3 giri", "2–3 listings")
+        case "two_or_three": return L("2–3 giorni", "2–3 days")
         case "slow": return L("lenta", "slow")
         default: return nil
         }
@@ -745,25 +750,74 @@ enum Fmt {
     }
 
     /// What cut a line of the plan short, as its chip: `poco oro`, `poco
-    /// tempo`, `tetto per oggetto` in amber, a cooldown (`ricarica`) and the
+    /// tempo`, `massimo per oggetto` in amber, a cooldown (`tempo di ricarica`) and the
     /// units already on sale ahead (`coda di 3 giorni`: one more would wait
     /// longer) in neutral; nil for any other reason (its sentence goes in
     /// the tooltip).
     static func limitTag(stop: String, limit: String?) -> RowTag? {
         if stop == "cash" || limit == "cash" { return RowTag(text: L("poco oro", "low gold"), color: .caution) }
         if stop == "time" { return RowTag(text: L("poco tempo", "little time"), color: .caution) }
-        if stop == "item_cap" { return RowTag(text: L("tetto per oggetto", "item cap"), color: .caution) }
-        if limit == "cooldown" { return RowTag(text: L("ricarica", "cooldown"), color: .secondary) }
+        if stop == "item_cap" { return RowTag(text: L("massimo per oggetto", "item cap"), color: .caution) }
+        if limit == "cooldown" { return RowTag(text: L("tempo di ricarica", "cooldown"), color: .secondary) }
         // The engine's longest wait (SUPPLY_WAIT_DAYS): one more would wait longer.
         if limit == "supply_ahead" { return RowTag(text: L("coda di 3 giorni", "3-day queue"), color: .secondary) }
         return nil
+    }
+
+    /// What a line is for, as its coloured tag, the same words and hues as
+    /// the addon's: `per guadagnare` (the plan's crafts and sales), `per
+    /// salire` (the path to 300), `occasione` (a bargain), `tra case` (a
+    /// trade between houses), `per il reset` (the stock for the weekly
+    /// reset). `kind`: a plan line's kind (`craft`, `flip`, `carry`,
+    /// `sell`), or `earn`, `level`, `deal`, `reset`.
+    static func purpose(_ kind: String) -> RowTag {
+        switch kind {
+        case "flip", "deal", "vendor": return RowTag(text: L("occasione", "bargain"), color: .purposeDeal)
+        case "carry": return RowTag(text: L("tra case", "between houses"), color: .purposeCarry)
+        case "level": return RowTag(text: L("per salire", "to level"), color: .gold)
+        case "reset": return RowTag(text: L("per il reset", "for the reset"), color: .purposeReset)
+        default: return RowTag(text: L("per guadagnare", "to earn"), color: .profit)
+        }
+    }
+
+    /// The short words a beginner meets, explained in one sentence each
+    /// (the glossary on hover, the same as the Windows app's).
+    static func glossary(_ term: String) -> String {
+        switch term {
+        case "riserva":
+            return L("Riserva: la parte dell'oro che il piano non spende mai (un quarto, di base), per gli imprevisti.",
+                     "Reserve: the part of your gold the plan never spends (a quarter, by default), for the unexpected.")
+        case "prezzo_massimo":
+            return L("Prezzo massimo: oltre questo prezzo l'unità non conviene più; in gioco la riga «Da comprare» non compra sopra.",
+                     "Price ceiling: above this price a unit no longer pays; in game the «To buy» row buys nothing over it.")
+        case "deposito":
+            return L("Deposito perso: la casa d'aste trattiene il deposito di un'asta che scade invenduta; il piano conta quelle che probabilmente scadranno.",
+                     "Deposit lost: the auction house keeps the deposit of an auction that expires unsold; the plan counts those that probably will.")
+        case "fascia":
+            return L("Fascia: tra il caso basso e quello alto, otto giorni su dieci il risultato cade qui.",
+                     "Range: between the low case and the high one; eight days in ten the result falls here.")
+        case "reset":
+            return L("Reset: il riavvio settimanale delle incursioni; nei giorni prima, pozioni, cibi e incantamenti si vendono di più.",
+                     "Reset: the weekly restart of the raids; in the days before it, potions, food and enchantments sell more.")
+        case "lotto":
+            return L("Lotto: un gruppo di creazioni fatte insieme e messe all'asta insieme.",
+                     "Batch: a group of crafts made together and posted together.")
+        case "liquidita":
+            return L("Liquidità: quanto in fretta un oggetto si vende all'asta; alta vuol dire in giornata.",
+                     "Liquidity: how fast an item sells at auction; high means within the day.")
+        case "taglio":
+            return L("Taglio della casa d'aste: la parte del prezzo che la casa d'aste trattiene quando l'oggetto si vende (5% in quelle di fazione, 15% a Blackwater).",
+                     "Auction house cut: the part of the price the auction house keeps when the item sells (5% at the faction houses, 15% at Blackwater).")
+        default:
+            return ""
+        }
     }
 
     static func warning(_ code: String) -> String {
         switch code {
         case "no_volume": return L("volume sconosciuto", "unknown volume")
         case "illiquid": return L("poco liquido", "illiquid")
-        case "cooldown": return L("cooldown", "cooldown")
+        case "cooldown": return L("tempo di ricarica", "cooldown")
         case "random_yield": return L("resa variabile", "random yield")
         case "estimated_prices": return L("prezzi stimati", "estimated prices")
         default:

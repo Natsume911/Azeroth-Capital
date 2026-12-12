@@ -392,8 +392,8 @@ pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String>
         notes.push(format!(
             "{}: {}.",
             match n {
-                1 => tr(settings, "1 ricetta esclusa perché la domanda non basta per un solo craft con la quota di mercato scelta", "1 recipe left out: demand too low for one craft at the chosen market share"),
-                _ => tr(settings, &format!("{n} ricette escluse perché la domanda non basta per un solo craft con la quota di mercato scelta"), &format!("{n} recipes left out: demand too low for one craft at the chosen market share")),
+                1 => tr(settings, "1 ricetta esclusa perché la domanda non basta per una sola creazione con la quota di mercato scelta", "1 recipe left out: demand too low for one craft at the chosen market share"),
+                _ => tr(settings, &format!("{n} ricette escluse perché la domanda non basta per una sola creazione con la quota di mercato scelta"), &format!("{n} recipes left out: demand too low for one craft at the chosen market share")),
             },
             list(&p.low_demand)
         ));
@@ -449,8 +449,8 @@ pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String>
         notes.push(format!(
             "{}: {}.",
             match n {
-                1 => tr(settings, "1 ricetta esclusa perché non si vende nei giri che fai: resterebbe in banca", "1 recipe left out: it does not sell within the listings you make, it would stay in the bank"),
-                _ => tr(settings, &format!("{n} ricette escluse perché non si vendono nei giri che fai: resterebbero in banca"), &format!("{n} recipes left out: they do not sell within the listings you make, they would stay in the bank")),
+                1 => tr(settings, "1 ricetta esclusa perché non si vende nelle aste che metti: resterebbe in banca", "1 recipe left out: it does not sell within the listings you make, it would stay in the bank"),
+                _ => tr(settings, &format!("{n} ricette escluse perché non si vendono nelle aste che metti: resterebbero in banca"), &format!("{n} recipes left out: they do not sell within the listings you make, they would stay in the bank")),
             },
             list(&p.slow)
         ));
@@ -784,7 +784,7 @@ impl Engine {
                 detail: match cd.profit {
                     Some(p) if p > 0 => tr(
                         &settings,
-                        &format!("{}: cooldown terminato, profitto atteso {} a craft.", cd.character, capital_core::money::format_money(p)),
+                        &format!("{}: tempo di ricarica finito, profitto atteso {} a creazione.", cd.character, capital_core::money::format_money(p)),
                         &format!("{}: cooldown over, expected profit {} per craft.", cd.character, capital_core::money::format_money(p)),
                     ),
                     _ => tr(&settings, &format!("{}: cooldown terminato.", cd.character), &format!("{}: cooldown over.", cd.character)),

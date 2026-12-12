@@ -54,12 +54,12 @@ function columns(): Column<MarketRow>[] {
       title: L("Liquidità", "Liquidity"),
       width: 112,
       sort: byNum(supplyKey),
-      help: L("Giorni di offerta: quanto durerebbero le scorte in vendita al ritmo attuale di vendita.", "Days of supply: how long the listed stock lasts at the current sales pace."),
+      help: L("Tempo per vendere tutto: quanto durerebbe quello in vendita al ritmo di vendita di oggi.", "Time to sell it all: how long what is on sale lasts at today's pace of sales."),
       render: (r) => (
         <span
           class="row"
           style={{ gap: "5px" }}
-          title={L("Giorni di offerta: quanto durerebbero le scorte in vendita al ritmo attuale di vendita.", "Days of supply: how long the listed stock lasts at the current sales pace.")}
+          title={L("Tempo per vendere tutto: quanto durerebbe quello in vendita al ritmo di vendita di oggi. ", "Time to sell it all: how long what is on sale lasts at today's pace of sales. ") + Fmt.GLOSSARY.liquidita()}
         >
           <Chip text={Fmt.liquidity(r.liquidity.grade)} color={Fmt.liquidityColor(r.liquidity.grade)} />
           <span class="caption num">{Fmt.days(r.liquidity.days_of_supply)}</span>
@@ -135,7 +135,7 @@ export function MarketPage() {
               width={160}
               onChange={setSort}
               options={[
-                { value: "turnover", label: L("Giro d'affari", "Turnover") },
+                { value: "turnover", label: L("Oro scambiato", "Turnover") },
                 { value: "velocity", label: L("Venduti al giorno", "Sold per day") },
                 { value: "quantity", label: L("Quantità", "Quantity") },
                 { value: "change", label: L("Variazione", "Change") },

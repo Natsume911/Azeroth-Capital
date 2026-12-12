@@ -37,12 +37,12 @@ function tabHelp(tab: CraftTab): ComponentChildren {
       );
     case "stock":
       return L(
-        "Somma le scorte di tutti i personaggi di questa casa d'aste. Un craft è consigliato solo se rende almeno 50 argento e il 3% più che vendere i materiali, entro due giorni di vendite (un'asta lunga) e i cooldown. I craft condividono i reagenti: per un piano completo usa la scheda Piano.",
-        "Adds up the stock of every character of this auction house. A craft is advised only when it beats selling the materials by at least 50 silver and 3%, within two days of sales (one long auction) and cooldowns. Crafts share reagents: for a complete plan use the Plan tab.",
+        "Somma le scorte di tutti i personaggi di questa casa d'aste. Una creazione è consigliata solo se rende almeno 50 argento e il 3% più che vendere i materiali, entro due giorni di vendite (un'asta lunga) e i tempi di ricarica. Le creazioni condividono i reagenti: per un piano completo usa la scheda Piano. Incassi: quello che resta dopo il taglio della casa d'aste.",
+        "Adds up the stock of every character of this auction house. A craft is advised only when it beats selling the materials by at least 50 silver and 3%, within two days of sales (one long auction) and cooldowns. Crafts share reagents: for a complete plan use the Plan tab. Takings: what is left after the auction house cut.",
       );
     case "recipes":
       return L(
-        "Le ricette in vendita qui che un tuo personaggio può imparare: quanto costano, quanto rende un craft ai prezzi di oggi e in quanto tempo si ripagano vendendo la tua parte delle vendite del prodotto (un decimo). Passa il mouse sul giudizio per il perché.",
+        "Le ricette in vendita qui che un tuo personaggio può imparare: quanto costano, quanto rende una creazione ai prezzi di oggi e in quanto tempo si ripagano vendendo la tua parte delle vendite del prodotto (un decimo). Passa il mouse sul giudizio per il perché.",
         "The recipes on sale here that a character of yours can learn: what they cost, what one craft earns at today's prices, and how soon they pay for themselves selling your share of the product's sales (a tenth). Hover the verdict for the reason.",
       );
     default:
@@ -177,7 +177,7 @@ function Lab(p: { characterId: string | null }) {
             ) : (
               <EmptyState
                 icon={FlaskConical}
-                title={L("Nessun craft da mostrare", "No crafts to show")}
+                title={L("Nessuna ricetta da mostrare", "No crafts to show")}
                 message={L(
                   "Servono prezzi del mercato e ricette: aggiorna il mercato e apri le professioni in gioco (poi /reload e importa).",
                   "Market prices and recipes are needed: refresh the market and open your professions in game (then /reload and import).",
@@ -241,11 +241,11 @@ function CraftDetail(p: { craft: Craft }) {
           <Coins copper={craft.cost} />
         </div>
       </Panel>
-      <Panel title={L("Economia del craft", "Craft economics")} class="cr-inner">
+      <Panel title={L("Conti di una creazione", "Craft economics")} class="cr-inner">
         <div class="col cr-tight">
           {row(L("Prezzo di vendita unitario", "Unit sale price"), <Coins copper={craft.sale_unit} />)}
-          {row(L("Deposito perso atteso", "Expected deposit loss"), <Coins copper={craft.expected_deposit_loss} />)}
-          {row(L("Ricavo netto all'asta (dopo il taglio)", "Net revenue at auction (after cut)"), <Coins copper={craft.revenue_net} />)}
+          <span title={Fmt.GLOSSARY.deposito()}>{row(L("Deposito perso atteso", "Expected deposit loss"), <Coins copper={craft.expected_deposit_loss} />)}</span>
+          {row(L("Incassi all'asta (dopo il taglio della casa d'aste)", "Takings at auction (after the auction house cut)"), <Coins copper={craft.revenue_net} />)}
           {craft.merchant_net !== null && row(L("Dal mercante", "From a merchant"), <Coins copper={craft.merchant_net} />)}
           {row(L("Probabilità di vendita", "Sell-through"), Fmt.ratio(craft.sell_through))}
           {row(L("Venduti al giorno", "Sold per day"), Fmt.number(craft.sold_per_day))}
@@ -253,7 +253,7 @@ function CraftDetail(p: { craft: Craft }) {
         <div class="cr-divider" />
         <div class="row cr-kv strong">
           <span class="grow">
-            {L("Profitto per craft", "Profit per craft")}
+            {L("Profitto per creazione", "Profit per craft")}
             {craft.outlet === "merchant" && <span class="faint small"> {L("· venduto al mercante", "· sold to a merchant")}</span>}
           </span>
           <Money copper={craft.profit} signed />
@@ -267,12 +267,25 @@ function CraftDetail(p: { craft: Craft }) {
 // -------------------------------------------------------------- planner
 
 function Planner(p: { characterId: string | null }) {
-  const { app } = useStore();
+  const { app, nav } = useStore();
   const [budget, setBudget] = useState<number | null>(null);
   const [includeBank, setIncludeBank] = useState(true);
   // Built again when the data or the character change, or on "Build plan".
   const plan = useLoad(() => engine.productionPlan(market(), p.characterId, budget, includeBank), [p.characterId]);
   const pl = plan.data;
+  // What the reserve keeps aside: the plan may spend the rest of the gold (or
+  // of the budget), `cash_available` = gold × (1 − reserve).
+  const reserve = store.settings()?.planner_reserve ?? 0.25;
+  const kept = pl && reserve > 0 && reserve < 1 ? Math.round((pl.cash_available * reserve) / (1 - reserve)) : 0;
+  // A recipe opened from another page (Today's plan): its row shown and marked.
+  const focus = nav.craftingFocus;
+  useEffect(() => {
+    if (focus === null || !pl) return;
+    const row = document.querySelector(`[data-spell="${focus}"]`);
+    row?.scrollIntoView({ block: "center" });
+    const t = setTimeout(() => store.setNav({ craftingFocus: null }), 4000);
+    return () => clearTimeout(t);
+  }, [focus, pl]);
   // The bars of the plan's crafts on one scale.
   const craftScale = rangeScale((pl?.crafts ?? []).map((c) => c.outcome));
   // When the plan on screen was built.
@@ -317,16 +330,21 @@ function Planner(p: { characterId: string | null }) {
       {pl ? (
         <>
           <TileGrid>
-            <MetricTile title={L("Disponibile", "Available")} value={<Coins copper={pl.cash_available} />} detail={L("dopo la riserva", "after reserve")} />
-            <MetricTile title={L("Da spendere", "To spend")} value={pl.cash_needed > 0 ? <Coins copper={pl.cash_needed} /> : "—"} />
-            <MetricTile title={L("Profitto atteso", "Expected profit")} value={<BandFigure o={pl.outcome} fallback={pl.expected_profit} />} detail={Fmt.ownTag(pl.outcome) ?? undefined} />
+            <MetricTile
+              title={L("Puoi spendere", "You can spend")}
+              value={<Coins copper={pl.cash_available} />}
+              detail={kept > 0 ? L(`${Fmt.coins(kept)} restano da parte (riserva)`, `${Fmt.coins(kept)} kept aside (reserve)`) : L("niente resta da parte", "nothing kept aside")}
+              help={Fmt.GLOSSARY.riserva()}
+            />
+            <MetricTile title={L("Il piano spende", "The plan spends")} value={pl.cash_needed > 0 ? <Coins copper={pl.cash_needed} /> : <Coins copper={0} />} />
+            <MetricTile title={L("Guadagno previsto", "Expected gain")} value={<BandFigure o={pl.outcome} fallback={pl.expected_profit} />} detail={Fmt.ownTag(pl.outcome) ?? undefined} />
           </TileGrid>
           {builtAt && <div class="caption">{L(`Piano calcolato alle ${builtAt}.`, `Plan built at ${builtAt}.`)}</div>}
           {pl.crafts.length > 0 && <Cycle plan={pl} />}
           <Panel title={L("Produzione", "Production")}>
             <div class="col cr-lines">
               {pl.crafts.map((c) => (
-                <div class="cr-line cr-craft-line" key={c.spell_id}>
+                <div class={`cr-line cr-craft-line ${focus === c.spell_id ? "cr-focus" : ""}`} key={c.spell_id} data-spell={c.spell_id}>
                   <span class="num cr-qty" style={{ width: "44px" }}>
                     {c.crafts}×
                   </span>
@@ -334,13 +352,14 @@ function Planner(p: { characterId: string | null }) {
                     <span class="cr-ellipsis" title={c.name}>
                       {c.name}
                     </span>
+                    <Chip text={Fmt.purpose("earn").text} color={Fmt.purpose("earn").color} title={Fmt.purpose("earn").title} />
                     <LimitChip limit={c.limit} />
                     <SellDaysChip days={c.sell_days} text={c.sell_text} />
                     {c.event_note && <EventNote text={c.event_note} inline />}
                   </div>
                   <span class="caption cr-spend">
-                    {L("spesa ", "spend ")}
-                    {c.cash > 0 ? <Coins copper={c.cash} /> : "—"}
+                    {L("spendi ", "spend ")}
+                    <Coins copper={c.cash} />
                   </span>
                   <OutcomeFigure o={c.outcome} fallback={c.expected_profit} loss scale={craftScale} />
                 </div>
@@ -384,9 +403,10 @@ function Planner(p: { characterId: string | null }) {
                     {s.quantity}×
                   </span>
                   <div class="grow">
-                    <div>
+                    <div class="row" style={{ gap: "6px" }}>
                       {s.name}
                       {s.from_vendor && <span class="cr-tag">{L("mercante", "vendor")}</span>}
+                      <Chip text={Fmt.purpose("earn").text} color={Fmt.purpose("earn").color} title={Fmt.purpose("earn").title} />
                     </div>
                     {s.used_for.length > 0 && <div class="caption">{L("per ", "for ") + s.used_for.slice(0, 3).join(", ")}</div>}
                     {s.event_note && <EventNote text={s.event_note} />}
@@ -455,20 +475,20 @@ function Cycle(p: { plan: Plan }) {
   const buying = pl.shopping.filter((s) => !s.from_vendor).length;
   const vendor = pl.shopping.filter((s) => s.from_vendor).length;
   const crafts = pl.crafts.reduce((n, c) => n + c.crafts, 0);
-  const need = pl.cash_needed > 0 ? Fmt.coins(pl.cash_needed) : "—";
+  const need = Fmt.coins(Math.max(0, pl.cash_needed));
   return (
     <Panel title={L("Il giro: compra, crea, vendi", "The cycle: buy, craft, sell")} help={howInGame()} helpLabel={howInGameLabel()}>
       <div class="col cr-steps">
         <Step
           n={1}
           title={L("Compra i reagenti", "Buy the reagents")}
-          summary={L(`${buying} all'asta` + (vendor > 0 ? `, ${vendor} dal mercante` : "") + ` · ${need}`, `${buying} at the auction house` + (vendor > 0 ? `, ${vendor} from a vendor` : "") + ` · ${need}`)}
+          summary={L(`${buying} all'asta` + (vendor > 0 ? `, ${vendor} dal mercante` : "") + ` · spendi ${need}`, `${buying} at the auction house` + (vendor > 0 ? `, ${vendor} from a vendor` : "") + ` · spend ${need}`)}
         />
         <Step
           n={2}
           title={L("Crea", "Craft")}
           summary={
-            L(`${crafts} craft: `, `${crafts} crafts: `) +
+            L(`${crafts} ${crafts === 1 ? "creazione" : "creazioni"}: `, `${crafts} ${crafts === 1 ? "craft" : "crafts"}: `) +
             pl.crafts
               .slice(0, 3)
               .map((c) => `${c.crafts}× ${c.name}`)
@@ -478,7 +498,7 @@ function Cycle(p: { plan: Plan }) {
         <Step
           n={3}
           title={L("Vendi", "Sell")}
-          summary={L(`Profitto atteso ${Fmt.compactCoins(Fmt.median(pl.outcome, pl.expected_profit), true)}`, `Expected profit ${Fmt.compactCoins(Fmt.median(pl.outcome, pl.expected_profit), true)}`)}
+          summary={L(`Guadagno previsto ${Fmt.compactCoins(Fmt.median(pl.outcome, pl.expected_profit), true)} · prezzo già scritto in gioco`, `Expected gain ${Fmt.compactCoins(Fmt.median(pl.outcome, pl.expected_profit), true)} · price written in game`)}
           hint={Fmt.outcomeTip(pl.outcome, pl.expected_profit).join("\n")}
         />
       </div>
@@ -554,8 +574,10 @@ function StockAdvice() {
       sort: byText((a) => a.name),
       render: (a) => {
         const holders = holdersText(a);
+        // The market value only in the tooltip: one figure per stack, its takings.
+        const worth = L(`Valore di mercato: ${Fmt.coins(a.value)}`, `Market value: ${Fmt.coins(a.value)}`);
         return (
-          <div class="cr-material cr-ellipsis" title={holders ? `${a.name}\n${holders}` : a.name}>
+          <div class="cr-material cr-ellipsis" title={[a.name, holders, worth].filter((x) => !!x).join("\n")}>
             {a.name}
             {holders && <span class="cr-holders">{` · ${holders}`}</span>}
           </div>
@@ -589,10 +611,10 @@ function StockAdvice() {
         );
       },
     },
-    { key: "value", title: L("Valore", "Value"), num: true, sort: byNum((a) => a.value), render: (a) => <Coins copper={a.value} /> },
     {
       key: "sell",
-      title: L("Venduto subito", "Sold as is"),
+      title: L("Incassi (dopo il taglio)", "Takings (after the cut)"),
+      help: Fmt.GLOSSARY.taglio(),
       num: true,
       sort: byNum((a) => (a.action === "sell" && a.outcome ? Fmt.median(a.outcome, a.sell_net ?? 0) : a.sell_net)),
       // A sale at auction with its band and bar; any other row what a sale would bring, a point in grey.
@@ -627,7 +649,7 @@ function StockAdvice() {
         icon={Package}
         title={L("Nessuna scorta da valutare", "No stock to assess")}
         message={L(
-          "Importa i personaggi con l'addon (borse, banca e posta) e aggiorna il mercato: qui comparirà, per ogni materiale, se conviene craftarlo, venderlo o tenerlo.",
+          "Importa i personaggi con l'addon (borse, banca e posta) e aggiorna il mercato: qui comparirà, per ogni materiale, se conviene usarlo in una creazione, venderlo o tenerlo.",
           "Import your characters with the addon (bags, bank and mail) and refresh the market: for each material you will see whether to craft it, sell it or keep it.",
         )}
       />
@@ -688,9 +710,9 @@ function RecipesToBuy() {
       ),
     },
     { key: "price", title: L("Prezzo", "Price"), num: true, sort: byNum((o) => o.price), render: (o) => <Coins copper={o.price} />, help: L("L'asta più economica della ricetta.", "The recipe's cheapest auction.") },
-    { key: "profit", title: L("Profitto a craft", "Profit a craft"), num: true, sort: byNum((o) => o.profit), render: (o) => (o.profit === null ? "—" : <Money copper={o.profit} signed />) },
+    { key: "profit", title: L("Profitto a creazione", "Profit a craft"), num: true, sort: byNum((o) => o.profit), render: (o) => (o.profit === null ? "—" : <Money copper={o.profit} signed />) },
     { key: "sold", title: L("Venduti/giorno", "Sold/day"), num: true, sort: byNum((o) => o.sold_per_day), render: (o) => Fmt.number(o.sold_per_day) },
-    { key: "back", title: L("Si ripaga in", "Pays back in"), num: true, sort: byNum((o) => o.days_to_pay_back), render: (o) => (o.crafts_to_pay_back === null ? "—" : `${o.crafts_to_pay_back} ${L("craft", "crafts")}${o.days_to_pay_back !== null ? ` · ${Fmt.days(o.days_to_pay_back)}` : ""}`) },
+    { key: "back", title: L("Si ripaga in", "Pays back in"), num: true, sort: byNum((o) => o.days_to_pay_back), render: (o) => (o.crafts_to_pay_back === null ? "—" : `${o.crafts_to_pay_back} ${o.crafts_to_pay_back === 1 ? L("creazione", "craft") : L("creazioni", "crafts")}${o.days_to_pay_back !== null ? ` · ${Fmt.days(o.days_to_pay_back)}` : ""}`) },
     {
       key: "who",
       title: L("Chi", "Who"),
@@ -757,7 +779,7 @@ function learnLabel(s: LevelingStepInfo): string {
     case "trainer":
       return L(`Dall'istruttore (${s.learn_skill})`, `From the trainer (${s.learn_skill})`);
     case "trainer_estimated":
-      return L(`Dall'istruttore, stima (${s.learn_skill})`, `From the trainer, estimated (${s.learn_skill})`);
+      return L(`Dall'istruttore da ${s.learn_skill}, da confermare`, `From the trainer from ${s.learn_skill}, to be confirmed`);
     case "vendor":
       return L("Dal mercante", "From a merchant");
     case "auction":
@@ -767,17 +789,65 @@ function learnLabel(s: LevelingStepInfo): string {
   }
 }
 
+/** `+1g 66s, 2 creazioni in più (ricetta 20s compresa)`: what a weighed
+ *  recipe would have cost the stretch more. */
+function alternativeText(a: LevelingStepInfo["alternatives"][number]): string {
+  const parts = [a.extra === 0 ? L("stesso costo", "same cost") : Fmt.signedCoins(a.extra)];
+  if (a.extra_crafts > 0) parts.push(L(`${a.extra_crafts} ${a.extra_crafts === 1 ? "creazione" : "creazioni"} in più`, `${a.extra_crafts} more ${a.extra_crafts === 1 ? "craft" : "crafts"}`));
+  if (a.extra_crafts < 0) parts.push(L(`${-a.extra_crafts} ${a.extra_crafts === -1 ? "creazione" : "creazioni"} in meno`, `${-a.extra_crafts} fewer ${a.extra_crafts === -1 ? "craft" : "crafts"}`));
+  const text = parts.join(", ");
+  return a.recipe_cost > 0 ? `${text} ${L(`(ricetta ${Fmt.coins(a.recipe_cost)} compresa)`, `(recipe ${Fmt.coins(a.recipe_cost)} included)`)}` : text;
+}
+
+/** Under a step, folded: the other recipes the path weighed for the
+ *  stretch with what each would cost more, and those it could not use. */
+function PathAlternatives(p: { s: LevelingStepInfo }) {
+  const s = p.s;
+  const [open, setOpen] = useState(false);
+  const count = s.alternatives.length + s.excluded.length;
+  return (
+    <div class="col" style={{ gap: "2px", paddingLeft: "84px" }} onClick={(e) => e.stopPropagation()}>
+      <a class="caption" onClick={() => setOpen(!open)}>
+        {open ? "▾" : "▸"} {L("Alternative considerate", "Alternatives considered")}
+        {count > 0 ? ` (${count})` : ""}
+      </a>
+      {open && (
+        <div class="col" style={{ gap: "2px" }}>
+          {s.alternatives.length === 0 && <div class="caption">{L("Nessun'altra ricetta nota fa tutto questo tratto.", "No other known recipe takes all of this stretch.")}</div>}
+          {s.alternatives.map((a) => (
+            <div key={a.spell_id} class="row caption" style={{ color: "var(--text)" }}>
+              <span class="grow">{a.name}</span>
+              <span class="num" style={{ color: a.extra > 0 ? "var(--loss)" : undefined }}>
+                {alternativeText(a)}
+              </span>
+            </div>
+          ))}
+          {s.excluded.length > 0 && <div class="caption strong">{L("Non usabili qui", "Not usable here")}</div>}
+          {s.excluded.map((x) => (
+            <div key={x.spell_id} class="row caption">
+              <span class="grow">{x.name}</span>
+              <span>{x.text}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PathStep(p: { s: LevelingStepInfo }) {
   const s = p.s;
   const [open, setOpen] = useState(false);
   if (s.kind === "rank") {
+    const fee = s.extra_cost + (s.fee_known ? s.fee : 0);
     return (
       <div class="well col" style={{ gap: "4px", borderLeft: "3px solid var(--gold)" }}>
         <div class="row">
           <span class="strong gold">{s.title}</span>
           <span class="caption">{L(`da abilità ${s.from}`, `from skill ${s.from}`)}</span>
           <div class="grow" />
-          {s.extra_cost > 0 && <Coins copper={s.extra_cost} />}
+          {!s.fee_known && <span class="caption caution">{L("prezzo dell'istruttore non letto", "trainer's price not read")}</span>}
+          {fee > 0 && <Coins copper={fee} />}
         </div>
         {s.lines.map((l, i) => (
           <div key={i} class="caption" style={{ color: "var(--text)" }}>
@@ -794,9 +864,9 @@ function PathStep(p: { s: LevelingStepInfo }) {
           {s.from} → {s.to}
         </span>
         <span class="strong grow">{s.title}</span>
-        <Chip text={learnLabel(s)} color={s.learn === "known" ? "var(--profit)" : "var(--gold)"} />
+        <Chip text={learnLabel(s)} color={s.learn === "known" ? "var(--profit)" : "var(--gold)"} title={s.learn_where || undefined} />
         <span class="num" style={{ width: "120px" }} title={L(`Bastano 19 volte su 20: ${s.crafts_95}`, `Enough 19 times in 20: ${s.crafts_95}`)}>
-          {s.crafts} {L("craft", "crafts")}
+          {s.crafts} {L(s.crafts === 1 ? "creazione" : "creazioni", s.crafts === 1 ? "craft" : "crafts")}
         </span>
         <span style={{ width: "120px", textAlign: "right" }} title={L("Netto della tappa: ricavi meno costi", "The step's net: revenue less costs")}>
           <Money copper={-s.net} signed />
@@ -808,35 +878,41 @@ function PathStep(p: { s: LevelingStepInfo }) {
       </div>
       {open && (
         <div class="col" style={{ gap: "2px", paddingLeft: "84px" }}>
-          {s.lines.map((l, i) => (
-            <div key={i} class="caption" style={{ color: "var(--text)" }}>
-              {l}
-            </div>
-          ))}
+          {s.lines
+            .filter((l) => l !== s.alt_line)
+            .map((l, i) => (
+              <div key={i} class="caption" style={{ color: "var(--text)" }}>
+                {l}
+              </div>
+            ))}
         </div>
       )}
+      <PathAlternatives s={s} />
     </div>
   );
 }
 
 /**
- * What reaching the path's end costs, by the rules of every range: the
- * median in compact money and its band as a bar (`Arrivare a 300 costa
- * circa 85g 20s`), the band in words in its tooltip, or the mean with why
- * there is no band; a path whose products pay for it "brings" instead.
+ * The path's one headline: what it likely costs, its median with the band
+ * under it (or the point figure without the house's bands), everything
+ * included (materials, recipes, ranks), less what is sold back. Titled by
+ * its sign: a red "Costo netto", or a green "Guadagno netto +X" when the
+ * products pay for the path.
  */
-function PathCost(p: { v: LevelingViewInfo }) {
-  const o = p.v.cost_outcome;
-  if (!o) return null;
-  const to = p.v.to;
-  const gain = (o.p50 ?? o.mean) < 0;
+function PathHeadline(p: { v: LevelingViewInfo }) {
+  const v = p.v;
+  const o = v.cost_outcome;
+  const gain = Fmt.median(o, v.total) < 0;
   // A gain is shown as the cost turned around.
-  const shown = gain ? { ...o, p10: o.p90 === null ? null : -o.p90, p50: o.p50 === null ? null : -o.p50, p90: o.p10 === null ? null : -o.p10, mean: -o.mean } : o;
+  const shown = o && gain ? { ...o, p10: o.p90 === null ? null : -o.p90, p50: o.p50 === null ? null : -o.p50, p90: o.p10 === null ? null : -o.p10, mean: -o.mean } : o;
+  const unread = v.fees_unknown > 0 ? L(` · istruttore non letto per ${v.fees_unknown} ${v.fees_unknown === 1 ? "rango" : "ranghi"}: non compreso`, ` · trainer not read for ${v.fees_unknown} ${v.fees_unknown === 1 ? "rank" : "ranks"}: not included`) : "";
   return (
-    <div class="cr-path-cost">
-      <span>{gain ? L(`Arrivare a ${to} rende circa`, `Reaching ${to} brings about`) : L(`Arrivare a ${to} costa circa`, `Reaching ${to} costs about`)}</span>
-      <OutcomeFigure o={shown} fallback={shown.mean} signed={false} start />
-    </div>
+    <MetricTile
+      title={gain ? L("Guadagno netto", "Net gain") : L("Costo netto", "Net cost")}
+      value={<BandFigure o={shown} fallback={gain ? -v.total : v.total} signed={gain} loss={false} />}
+      detail={L("probabile, con ricette e ranghi, meno ciò che rivendi", "likely, recipes and ranks included, less what you sell back") + unread}
+      tint={gain ? "var(--profit)" : "var(--loss)"}
+    />
   );
 }
 
@@ -866,13 +942,21 @@ function PathTo300(p: { characterId: string | null }) {
       {list.length > 1 && <Segmented value={v.profession} options={list.map((x) => ({ value: x.profession, label: `${x.profession_name} ${x.skill}` }))} onChange={setPick} />}
       <TileGrid>
         <MetricTile title={L("Abilità", "Skill")} value={`${v.skill} → ${v.to}`} detail={`${v.character} · ${v.profession_name}${v.to < v.target ? L(` · obiettivo ${v.target}`, ` · target ${v.target}`) : ""}`} />
-        <MetricTile title={L("Costo netto", "Net cost")} value={<Coins copper={-v.net} />} detail={L("materiali e ricette, meno ciò che rivendi", "materials and recipes, less what you sell back")} tint={v.net > 0 ? "var(--loss)" : "var(--profit)"} />
-        <MetricTile title={L("Materiali", "Materials")} value={<Coins copper={v.cost_materials} />} detail={v.rank_costs > 0 ? L(`più ${Fmt.coins(v.rank_costs)} per i gradi`, `plus ${Fmt.coins(v.rank_costs)} for the ranks`) : undefined} />
-        <MetricTile title={L("Ricette", "Recipes")} value={<Coins copper={v.cost_recipes} />} />
+        <PathHeadline v={v} />
+        <MetricTile
+          title={L("Da tenere da parte", "To keep aside")}
+          value={<Coins copper={v.keep_aside} />}
+          detail={
+            v.spare_crafts > 0
+              ? L(`per stare tranquilli 19 volte su 20: anche ${v.spare_crafts} creazioni in più; prima di rivendere`, `to be safe 19 times in 20: ${v.spare_crafts} more crafts too; before selling back`)
+              : L("materiali, ricette e ranghi, prima di rivendere", "materials, recipes and ranks, before selling back")
+          }
+        />
+        <MetricTile title={L("Ricette e ranghi", "Recipes and ranks")} value={<Coins copper={v.cost_recipes + v.rank_costs + v.rank_fees} />} detail={L("compresi nel costo netto", "included in the net cost")} />
+        <MetricTile title={L("Materiali", "Materials")} value={<Coins copper={v.cost_materials} />} />
         <MetricTile title={L("Rivendendo", "Selling back")} value={<Coins copper={v.recovered} />} tint="var(--profit)" />
-        <MetricTile title={L("Craft", "Crafts")} value={String(v.crafts)} detail={v.spare_crafts > 0 ? L(`+${v.spare_crafts} per stare tranquilli (19 su 20)`, `+${v.spare_crafts} to be safe (19 in 20)`) : undefined} />
+        <MetricTile title={L("Creazioni", "Crafts")} value={String(v.crafts)} detail={v.spare_crafts > 0 ? L(`+${v.spare_crafts} per stare tranquilli (19 su 20)`, `+${v.spare_crafts} to be safe (19 in 20)`) : undefined} />
       </TileGrid>
-      <PathCost v={v} />
       {v.stop && (
         <div class="well caution" style={{ fontSize: "13px" }}>
           {v.stop}
@@ -891,7 +975,7 @@ function PathTo300(p: { characterId: string | null }) {
             rows={v.shopping}
             rowKey={(b) => b.item_id}
             columns={[
-              { key: "name", title: L("Oggetto", "Item"), sort: byText((b) => b.name), render: (b) => <a onClick={() => store.openItem(b.item_id)}>{b.name}</a> },
+              { key: "name", title: L("Oggetto", "Item"), sort: byText((b) => b.name), render: (b) => <a onClick={() => store.openItem(b.item_id, b.name)}>{b.name}</a> },
               { key: "qty", title: L("Quantità", "Quantity"), num: true, sort: byNum((b) => b.quantity), render: (b) => b.quantity },
               { key: "short", title: L("Non in vendita", "Not on sale"), num: true, sort: byNum((b) => b.short), render: (b) => (b.short > 0 ? <span class="caution">{b.short}</span> : "") },
               { key: "where", title: L("Dove", "Where"), render: (b) => (b.vendor ? L("mercante", "merchant") : L("asta", "auction")) },

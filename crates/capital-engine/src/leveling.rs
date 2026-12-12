@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use capital_core::character::{Character, Location};
-use capital_core::leveling::{self as core, colour, Colour, LevelingInput, LevelingParams, Rank, ReagentSource, RecipeSource, SkillRecipe, Step, Stop, TrainerFact};
+use capital_core::leveling::{self as core, colour, Colour, LevelingInput, LevelingParams, Rank, ReagentSource, RecipeSource, SkillRecipe, Step, Stop, TrainerLine, Unusable};
 use capital_core::market::MarketKey;
 use capital_core::pricing::PriceBook;
 
@@ -186,8 +186,51 @@ pub struct LevelingStep {
     pub places: Vec<Place>,
     /// Where the rank's facts come from: `game`, `original`, `forever`.
     pub basis: String,
+    /// What the trainer asks for the rank, as a trainer's window read in
+    /// game said (`fee_known`); 0 and not known otherwise, or for a rank
+    /// learned from a book or a quest (`fee_known` true: nothing to pay).
+    pub fee: i64,
+    pub fee_known: bool,
+    /// Who sells the recipe's item and where, when a merchant the addon
+    /// saw sells it ("Merchant (Zone)"); empty otherwise.
+    pub learn_where: String,
+    /// What the crafts over the average that make the stretch enough 19
+    /// times in 20 cost in materials.
+    pub spare_cost: i64,
+    /// The best other recipes the path weighed for the stretch, and the
+    /// recipes that give points there and it could not use, with why.
+    pub alternatives: Vec<LevelingAlternative>,
+    pub excluded: Vec<LevelingExcluded>,
+    /// Both in one sentence (also the last of `lines`, for the addon).
+    pub alt_line: String,
     /// The step in sentences, the sum included (the tooltip's lines).
     pub lines: Vec<String>,
+}
+
+/// A recipe that could take a stretch instead of the path's own.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct LevelingAlternative {
+    pub spell_id: u32,
+    pub name: String,
+    /// What the stretch would cost more in gold on it (below zero: less,
+    /// for more crafts or a change the path counts for its time).
+    pub extra: i64,
+    pub crafts: u64,
+    /// Crafts more (below zero: fewer) than the path's recipe takes.
+    pub extra_crafts: i64,
+    /// Its price, counted in `extra` (0 when known or learned anyway).
+    pub recipe_cost: i64,
+}
+
+/// A recipe that gives points in a stretch and the path could not use.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct LevelingExcluded {
+    pub spell_id: u32,
+    pub name: String,
+    /// `no_source`, `no_price`, `not_taught`, `doubtful`, `cooldown`.
+    pub why: String,
+    /// The reason in words ("no price for Salt").
+    pub text: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -221,8 +264,22 @@ pub struct LevelingView {
     /// What the ranks on the way ask for beyond the crafts: a book, the
     /// items of a quest, at the house's prices (0 when none is priced).
     pub rank_costs: i64,
-    /// Crafts over the average that make every stretch sure 19 times in 20.
+    /// What trainers ask for the ranks on the way, as their windows read in
+    /// game said, and how many ranks' fees are not known yet (not counted).
+    pub rank_fees: i64,
+    pub fees_unknown: u32,
+    /// Crafts over the average that make every stretch sure 19 times in 20,
+    /// and what their materials cost.
     pub spare_crafts: u64,
+    pub spare_cost: i64,
+    /// The net cost of the path with everything it asks: materials,
+    /// recipes, the ranks' books, quests and known fees, less what is sold
+    /// back (`net` leaves the ranks out). A negative figure is a gain.
+    pub total: i64,
+    /// The gold to keep aside to be safe 19 times in 20: the materials of
+    /// the crafts that make every stretch enough that often, the recipes
+    /// and the ranks, before anything is sold back.
+    pub keep_aside: i64,
     /// Why the path ends before the target, in words (empty when it does not).
     pub stop: String,
     pub notes: Vec<String>,
@@ -242,9 +299,9 @@ pub struct LevelingView {
 /// three days on. A positive figure is a cost.
 pub fn path_outcome(v: &LevelingView, book: &capital_core::pricing::PriceBook, bands: Option<&capital_core::calibration::PriceBands>, draws: &capital_core::outcome::Draws) -> capital_core::outcome::Outcome {
     use capital_core::outcome::{item_class, key, Evidence, Outcome, Sample};
-    let point = Outcome::point(v.net, Evidence::FirstEstimate);
+    let point = Outcome::point(v.total, Evidence::FirstEstimate);
     let Some(bands) = bands else { return point };
-    let fixed = (v.cost_recipes + v.rank_costs) as f64;
+    let fixed = (v.cost_recipes + v.rank_costs + v.rank_fees) as f64;
     let mut s = Sample::constant(draws.scenarios, fixed);
     let mut cases = u32::MAX;
     for (i, st) in v.steps.iter().enumerate().filter(|(_, st)| st.kind == "craft" && st.crafts > 0) {
@@ -325,8 +382,81 @@ fn basis_text(settings: &Settings, basis: &str) -> Option<String> {
     }
 }
 
+/// A merchant the addon saw selling an item for gold: the price of one
+/// unit, who and where (the zone and the levels it is for, when the
+/// addon noted them).
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Seller {
+    price: i64,
+    name: String,
+    zone: Option<String>,
+    levels: Option<(u32, u32)>,
+}
+
+impl Seller {
+    fn place(&self) -> String {
+        match &self.zone {
+            Some(z) if !z.is_empty() => format!("{} ({})", self.name, z),
+            _ => self.name.clone(),
+        }
+    }
+}
+
+/// Why a recipe could not be used, in words.
+fn unusable_text(settings: &Settings, book: &PriceBook, why: &Unusable) -> (String, String) {
+    let t = |it: &str, en: &str| tr(settings, it, en);
+    match why {
+        Unusable::NoSource => ("no_source".into(), t("nessun oggetto che la insegna è in vendita", "no item that teaches it is on sale")),
+        Unusable::NoPrice { item_id } => ("no_price".into(), format!("{} {}", t("manca il prezzo di", "no price for"), book.name(*item_id))),
+        Unusable::NotTaught => ("not_taught".into(), t("l'istruttore non la insegna", "the trainer does not teach it")),
+        Unusable::Doubtful => ("doubtful".into(), t("dubbia: il prodotto vale troppo per una ricetta dell'istruttore", "doubtful: its product is worth too much for a trainer's recipe")),
+        Unusable::Cooldown => ("cooldown".into(), t("tempo di ricarica lungo", "long cooldown")),
+    }
+}
+
+/// An amount with its sign: `+5s`, `-20c`.
+fn signed(copper: i64) -> String {
+    if copper < 0 {
+        format!("-{}", coins(-copper))
+    } else {
+        format!("+{}", coins(copper))
+    }
+}
+
+/// The alternatives a stretch weighed and the recipes it could not use,
+/// in one sentence: "Alternative considerate: B +5s; C +10s, 3 creazioni
+/// in più. Non usabili qui: S (manca il prezzo di Sale)."
+fn alt_line(settings: &Settings, alts: &[LevelingAlternative], excluded: &[LevelingExcluded]) -> String {
+    let t = |it: &str, en: &str| tr(settings, it, en);
+    let mut out = if alts.is_empty() {
+        t("Alternative considerate: nessun'altra ricetta nota fa tutto questo tratto.", "Alternatives considered: no other known recipe takes all of this stretch.")
+    } else {
+        let parts: Vec<String> = alts
+            .iter()
+            .map(|a| {
+                let mut p = format!("{} {}", a.name, if a.extra == 0 { t("stesso costo", "same cost") } else { signed(a.extra) });
+                if a.extra_crafts > 0 {
+                    p.push_str(&format!(", {} {}", a.extra_crafts, if a.extra_crafts == 1 { t("creazione in più", "more craft") } else { t("creazioni in più", "more crafts") }));
+                } else if a.extra_crafts < 0 {
+                    p.push_str(&format!(", {} {}", -a.extra_crafts, if a.extra_crafts == -1 { t("creazione in meno", "fewer craft") } else { t("creazioni in meno", "fewer crafts") }));
+                }
+                if a.recipe_cost > 0 {
+                    p.push_str(&format!(" ({} {} {})", t("ricetta", "recipe"), coins(a.recipe_cost), t("compresa", "included")));
+                }
+                p
+            })
+            .collect();
+        format!("{} {}.", t("Alternative considerate:", "Alternatives considered:"), parts.join("; "))
+    };
+    if !excluded.is_empty() {
+        let parts: Vec<String> = excluded.iter().map(|e| format!("{} ({})", e.name, e.text)).collect();
+        out.push_str(&format!(" {} {}.", t("Non usabili qui:", "Not usable here:"), parts.join(", ")));
+    }
+    out
+}
+
 #[allow(clippy::too_many_arguments)]
-fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[SkillRecipe], trainer: &HashMap<u32, TrainerFact>, trainer_reach: Option<u32>, profession: &str, who: &Subject) -> LevelingView {
+fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[SkillRecipe], lines: &[TrainerLine], trainer_reach: Option<u32>, profession: &str, who: &Subject, sellers: &HashMap<u32, Seller>) -> LevelingView {
     let g = guide();
     let overrides = g.professions.get(profession).cloned().unwrap_or_default();
     let ranks: Vec<Rank> = g
@@ -334,13 +464,31 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
         .iter()
         .map(|r| Rank { from_skill: overrides.ranks.get(&r.key).and_then(|o| o.from_skill).unwrap_or(r.from_skill), ..r.clone() })
         .collect();
+    // What trainers' windows listed in game: the real skill and price of
+    // recipes, and what the ranks cost.
+    let trainer = core::trainer_facts(recipes, lines, profession);
+    let fees = core::rank_fees(recipes, lines, profession, &ranks);
     let lead = core::trainer_lead(recipes, profession).unwrap_or(5);
     let params = LevelingParams { trainer_lead: lead, ..Default::default() };
     // The recipes that come with the profession are known as soon as it is
     // learned, whatever the character's list says.
     let mut known = who.known.clone();
     known.extend(overrides.starter.iter().copied());
-    let input = LevelingInput { profession, skill: who.skill, cap: who.cap, level: who.level, recipes, known: &known, known_recipes: &who.known_recipes, ranks: &ranks, trainer, trainer_reach, stock: &who.stock };
+    let merchants: HashMap<u32, i64> = sellers.iter().map(|(item, s)| (*item, s.price)).collect();
+    let input = LevelingInput {
+        profession,
+        skill: who.skill,
+        cap: who.cap,
+        level: who.level,
+        recipes,
+        known: &known,
+        known_recipes: &who.known_recipes,
+        ranks: &ranks,
+        trainer: &trainer,
+        trainer_reach,
+        stock: &who.stock,
+        merchants: &merchants,
+    };
     let plan = core::plan(book, &input, &params);
     let names: HashMap<u32, &str> = recipes.iter().map(|r| (r.spell_id, r.name.as_str())).collect();
     let t = |it: &str, en: &str| tr(settings, it, en);
@@ -348,6 +496,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
     // An item of the house by its name (a rank's book, a quest's items).
     let by_name = |name: &str| book.quotes().find(|q| book.name(q.item_id).eq_ignore_ascii_case(name)).map(|q| q.item_id);
     let (mut rank_costs, mut spare_crafts) = (0i64, 0u64);
+    let (mut rank_fees, mut fees_unknown) = (0i64, 0u32);
 
     let mut steps = Vec::new();
     for s in &plan.steps {
@@ -420,6 +569,28 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                     Some(_) if !listed.is_empty() => lines.push(format!("{}: {}.", t("Dall'istruttore", "From the trainer"), listed)),
                     _ => lines.push(t("Da un istruttore della professione.", "From a trainer of the profession.")),
                 }
+                // What the trainer asks: read in a trainer's window, else
+                // not known and left out of the total (said so).
+                let at_trainer = how.map_or(true, |h| h.how == "trainer");
+                let (fee, fee_known) = match fees.get(&r.rank.key) {
+                    _ if !at_trainer => (0, true),
+                    Some(c) => (*c, true),
+                    None => (0, false),
+                };
+                if at_trainer {
+                    lines.push(if fee_known {
+                        format!("{} {} {}", t("All'istruttore costa", "At the trainer it costs"), coins(fee), t("(letto nella sua finestra): è nel totale.", "(read in the trainer's window): it is in the total."))
+                    } else {
+                        t(
+                            "Il prezzo dell'istruttore non è ancora noto e non è nel totale: apri l'istruttore con l'addon e lo leggo.",
+                            "The trainer's price is not known yet and is not in the total: open the trainer with the addon and it is read.",
+                        )
+                    });
+                }
+                rank_fees += fee;
+                if !fee_known {
+                    fees_unknown += 1;
+                }
                 if let Some(note) = g.rank_notes.get(&r.rank.key).and_then(|n| n.get(if settings.language == "en" { "en" } else { "it" })) {
                     lines.push(note.clone());
                 }
@@ -438,6 +609,8 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                     basis,
                     lines,
                     extra_cost,
+                    fee,
+                    fee_known,
                     ..Default::default()
                 });
                 rank_costs += extra_cost;
@@ -502,32 +675,34 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                         t("I materiali che avanzano si rivendono.", "The materials left over can be sold again.")
                     ));
                 }
+                let mut learn_where = String::new();
                 let (learn, learn_skill, learn_item) = match &c.source {
                     RecipeSource::Known => ("known".to_string(), 0, 0),
                     RecipeSource::Trainer { skill, estimated: true, .. } => {
                         // The game's files do not say at which skill a
-                        // trainer teaches: the path counts on the cautious
-                        // guess, and says the usual one to ask from.
+                        // trainer teaches: the path counts on it from where
+                        // it turns yellow, the latest it can be learned, and
+                        // says the usual skill to ask from.
                         let early = c.yellow.saturating_sub(usual).max(1);
-                        lines.push(if early < *skill {
-                            format!(
-                                "{} {} {} {} {} {} ({}).",
-                                t("La ricetta: dall'istruttore. Chiedila da abilità", "The recipe: from the trainer. Ask for it from skill"),
-                                early,
-                                t("(le ricette di questa professione si imparano di solito", "(recipes of this profession are usually learned"),
+                        let mut line = format!(
+                            "{} {}{}",
+                            t("La ricetta: dall'istruttore, al più tardi da abilità", "The recipe: from the trainer, at the latest from skill"),
+                            skill,
+                            t(
+                                ", dove diventa gialla: da confermare dall'istruttore (i file del gioco non dicono a che abilità la insegna; aprilo con l'addon e diventa un dato).",
+                                ", where it turns yellow: to be confirmed at the trainer (the game's files do not say at which skill it is taught; open it with the addon and it becomes a fact)."
+                            )
+                        );
+                        if early < *skill {
+                            line.push_str(&format!(
+                                " {} {} {} {}.",
+                                t("Di solito le ricette di questa professione si imparano", "This profession's recipes are usually learned"),
                                 usual,
-                                t("punti prima di diventare gialle); il percorso conta di averla al più tardi a", "points before they turn yellow); the path counts on having it by"),
-                                skill,
-                                t("stime: i file del gioco non dicono a che abilità la insegna; apri un istruttore con l'addon e diventa un dato", "estimates: the game's files do not say at which skill it is taught; open a trainer with the addon and it becomes a fact")
-                            )
-                        } else {
-                            format!(
-                                "{} {} ({}).",
-                                t("La ricetta: dall'istruttore, intorno ad abilità", "The recipe: from the trainer, around skill"),
-                                skill,
-                                t("stima: i file del gioco non dicono a che abilità la insegna; apri un istruttore con l'addon e diventa un dato", "an estimate: the game's files do not say at which skill it is taught; open a trainer with the addon and it becomes a fact")
-                            )
-                        });
+                                t("punti prima: chiedila da", "points earlier: ask for it from"),
+                                early
+                            ));
+                        }
+                        lines.push(line);
                         ("trainer_estimated".to_string(), *skill, 0)
                     }
                     RecipeSource::Trainer { skill, cost, .. } => {
@@ -538,13 +713,31 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                         ("trainer".to_string(), *skill, 0)
                     }
                     RecipeSource::Item { item_id, price, vendor } => {
-                        lines.push(format!(
-                            "{} «{}», {} {}.",
+                        // A merchant the addon saw: who, where, and what the
+                        // house asks instead.
+                        let seller = sellers.get(item_id).filter(|s| *vendor && s.price == *price);
+                        let mut line = format!(
+                            "{} «{}», {} {}",
                             t("La ricetta: dall'oggetto", "The recipe: from the item"),
                             book.name(*item_id),
                             coins(*price),
-                            if *vendor { t("da un mercante", "from a merchant") } else { t("all'asta", "at the auction house") }
-                        ));
+                            match seller {
+                                Some(s) => format!("{} {}", t("da", "from"), s.place()),
+                                None if *vendor => t("da un mercante", "from a merchant"),
+                                None => t("all'asta", "at the auction house"),
+                            }
+                        );
+                        if let Some(s) = seller {
+                            learn_where = s.place();
+                            if let Some(h) = book.acquire(*item_id, 1).filter(|a| a.source != capital_core::pricing::PriceSource::Vendor && a.total > *price) {
+                                line.push_str(&format!("; {} {}", t("all'asta costa", "the auction house asks"), coins(h.total)));
+                            }
+                            if let Some((lo, hi)) = s.levels.filter(|(lo, _)| *lo > who.level) {
+                                line.push_str(&format!(" ({} {lo}–{hi}, {} {})", t("in una zona per i livelli", "in a zone for levels"), t("sei al", "you are"), who.level));
+                            }
+                        }
+                        line.push('.');
+                        lines.push(line);
                         (if *vendor { "vendor" } else { "auction" }.to_string(), 0, *item_id)
                     }
                 };
@@ -601,6 +794,24 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                 } else {
                     format!("{} {}.", t("Si ripaga: ne esci con", "It pays for itself: you come out with"), coins(-net))
                 });
+                // What else the path weighed for the stretch: last, so the
+                // addon (which keeps eight lines) gets it too.
+                let alternatives: Vec<LevelingAlternative> = c
+                    .alternatives
+                    .iter()
+                    .map(|a| LevelingAlternative { spell_id: a.spell_id, name: a.name.clone(), extra: a.extra, crafts: a.crafts, extra_crafts: a.extra_crafts, recipe_cost: a.recipe_cost })
+                    .collect();
+                let excluded: Vec<LevelingExcluded> = c
+                    .excluded
+                    .iter()
+                    .map(|e| {
+                        let (why, text) = unusable_text(settings, book, &e.why);
+                        LevelingExcluded { spell_id: e.spell_id, name: e.name.clone(), why, text }
+                    })
+                    .collect();
+                let alt = alt_line(settings, &alternatives, &excluded);
+                lines.truncate(7);
+                lines.push(alt.clone());
                 steps.push(LevelingStep {
                     kind: "craft".into(),
                     title: c.name.clone(),
@@ -628,6 +839,11 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
                     kept: c.kept,
                     to_auction: c.to_auction,
                     to_vendor: c.to_vendor,
+                    learn_where,
+                    spare_cost: c.spare_cost,
+                    alternatives,
+                    excluded,
+                    alt_line: alt,
                     lines,
                     ..Default::default()
                 });
@@ -676,34 +892,54 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
             "The path counts 50c for the time of each craft and 10s for each change of recipe, so it does not hop between recipes to save a few coppers. A product counts at the auction price only when at least two sell a day, and for as many as your house takes in a week; the others go to a merchant.",
         ));
     }
-    if rank_costs > 0 {
+    // What the total holds, and what it cannot hold yet.
+    if !plan.steps.is_empty() {
+        let mut held = vec![t("i materiali", "the materials")];
+        if plan.cost_recipes > 0 {
+            held.push(format!("{} ({})", t("le ricette", "the recipes"), coins(plan.cost_recipes)));
+        }
+        if rank_costs + rank_fees > 0 {
+            held.push(format!("{} ({})", t("i ranghi", "the ranks"), coins(rank_costs + rank_fees)));
+        }
+        let last = held.pop().unwrap_or_default();
+        let list = if held.is_empty() { last } else { format!("{} {} {}", held.join(", "), t("e", "and"), last) };
+        notes.push(format!("{} {}{}", t("Il costo netto comprende", "The net cost holds"), list, t(", meno ciò che rivendi.", ", less what you sell back.")));
+    }
+    if fees_unknown > 0 {
         notes.push(format!(
-            "{} {} {}",
-            t("Oltre alle creazioni, i ranghi sul percorso chiedono un libro o gli oggetti di una missione:", "Beyond the crafts, the ranks on the way ask for a book or the items of a quest:"),
-            coins(rank_costs),
-            t("ai prezzi di oggi, non contati nel netto qui sopra (sono nel passo di ogni rango).", "at today's prices, not counted in the net above (they are in each rank's step).")
+            "{} {}",
+            plural(settings, fees_unknown as u64, "rango sul percorso:", "ranghi sul percorso:", "rank on the way:", "ranks on the way:"),
+            t(
+                "il prezzo dell'istruttore non è ancora noto e non è compreso. Apri l'istruttore con l'addon e lo leggo.",
+                "the trainer's price is not known yet and is not included. Open the trainer with the addon and it is read."
+            )
         ));
     }
     if spare_crafts > 0 {
         notes.push(format!(
-            "{} {} {}",
+            "{} {} ({}){}",
             t("Le creazioni sono medie: con i soli materiali della lista un tratto non tutto arancione riesce poco più di una volta su due. Per riuscire 19 volte su 20 in ogni tratto servono in tutto", "The crafts are averages: with the list's materials alone a stretch that is not orange all the way succeeds little more than one time in two. To succeed 19 times in 20 on every stretch it takes"),
             plural(settings, spare_crafts, "creazione in più", "creazioni in più", "more craft", "more crafts"),
-            t("(nel dettaglio di ogni passo); quello che avanza si rivende.", "in all (in each step's detail); what is left over can be sold again.")
+            coins(plan.cost_spare),
+            t(
+                ": sono nella cifra da tenere da parte; quello che avanza si rivende.",
+                " in all: they are in the gold to keep aside; what is left over can be sold again."
+            )
         ));
     }
     if plan.estimated > 0 {
         notes.push(format!(
-            "{} {} {} {} {}",
+            "{} {} {}",
             plan.estimated,
             if plan.estimated == 1 {
                 t("ricetta del percorso viene dall'istruttore a un'abilità stimata:", "recipe of the path comes from the trainer at an estimated skill:")
             } else {
                 t("ricette del percorso vengono dall'istruttore a un'abilità stimata:", "recipes of the path come from the trainer at an estimated skill:")
             },
-            lead,
-            t("punti prima di diventare gialle, come il quarto più prudente delle ricette di questa professione che si imparano da un oggetto.", "points before they turn yellow, like the most cautious quarter of this profession's recipes that are learned from an item."),
-            t("Se l'istruttore non la offre ancora, continua con la ricetta di prima.", "If the trainer does not offer it yet, go on with the recipe before it.")
+            t(
+                "il percorso la conta da dove diventa gialla, il più tardi possibile, così nessun tratto parte prima di quando si può. Da confermare dall'istruttore: aprilo con l'addon e diventa un dato.",
+                "the path counts on it from where it turns yellow, the latest it can be, so no stretch starts before it can. To be confirmed at the trainer: open it with the addon and it becomes a fact."
+            )
         ));
     }
     if !plan.unlisted.is_empty() {
@@ -758,7 +994,12 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
         net: plan.net(),
         crafts: plan.crafts,
         rank_costs,
+        rank_fees,
+        fees_unknown,
         spare_crafts,
+        spare_cost: plan.cost_spare,
+        total: plan.net() + rank_costs + rank_fees,
+        keep_aside: plan.cost_materials + plan.cost_spare + plan.cost_recipes + rank_costs + rank_fees,
         stop,
         notes,
         market: market.id(),
@@ -769,6 +1010,40 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
 
 fn plural(settings: &Settings, n: u64, it_one: &str, it_many: &str, en_one: &str, en_many: &str) -> String {
     format!("{n} {}", if n == 1 { tr(settings, it_one, en_one) } else { tr(settings, it_many, en_many) })
+}
+
+/// The merchants the addon saw selling, for gold, an item that teaches one
+/// of `recipes` (a few at a time included): the cheapest for each item,
+/// with where the addon noted them standing and the levels the zone is
+/// for. A merchant of the other faction is left out.
+fn sellers(db: &capital_store::Store, recipes: &[SkillRecipe], faction: &str) -> Result<HashMap<u32, Seller>> {
+    let teaching: HashSet<u32> = recipes.iter().flat_map(|r| r.taught_by.iter().copied()).collect();
+    let mut out: HashMap<u32, (Seller, u32)> = HashMap::new();
+    for o in db.merchant_offers()? {
+        let Some(price) = o.price.filter(|p| *p > 0 && o.favor.is_none() && teaching.contains(&o.item_id)) else { continue };
+        if !faction.is_empty() && o.faction.as_deref().is_some_and(|f| !f.is_empty() && !f.eq_ignore_ascii_case(faction)) {
+            continue;
+        }
+        let unit = price / i64::from(o.stack.max(1));
+        if out.get(&o.item_id).is_some_and(|(s, _)| s.price <= unit) {
+            continue;
+        }
+        out.insert(o.item_id, (Seller { price: unit, name: o.merchant.clone(), zone: None, levels: None }, o.npc_id));
+    }
+    if out.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let places = db.places(None)?;
+    let mut levels: HashMap<u32, Option<(u32, u32)>> = HashMap::new();
+    for (seller, npc) in out.values_mut() {
+        let Some(p) = places.iter().find(|p| p.npc_id == Some(*npc)) else { continue };
+        seller.zone = Some(p.zone.clone()).filter(|z| !z.is_empty());
+        if let std::collections::hash_map::Entry::Vacant(e) = levels.entry(p.map_id) {
+            e.insert(db.map_art(p.map_id)?.and_then(|m| m.levels));
+        }
+        seller.levels = levels[&p.map_id];
+    }
+    Ok(out.into_iter().map(|(item, (s, _))| (item, s)).collect())
 }
 
 fn subject(c: &Character, profession: &str) -> Subject {
@@ -802,8 +1077,9 @@ impl Engine {
         if recipes.is_empty() {
             return Ok(None);
         }
-        // What trainers' windows listed in game: the real skill and price.
-        let trainer = core::trainer_facts(&recipes, &db.trainer_lines(slug)?, slug);
+        // What trainers' windows listed in game: the real skill and price
+        // of recipes and ranks.
+        let lines = db.trainer_lines(slug)?;
         let who = match (start, &character) {
             (Some(skill), _) => {
                 let cap = guide().ranks.iter().map(|r| r.cap).filter(|cap| *cap >= skill.max(1)).min().unwrap_or(core::MAX_SKILL);
@@ -829,8 +1105,9 @@ impl Engine {
             (None, Some(c)) => c.trainer_reach.get(slug).copied(),
             _ => None,
         };
+        let sellers = sellers(&db, &recipes, &who.faction)?;
         drop(db);
-        let mut view = build(&settings, &book, market, &recipes, &trainer, reach, slug, &who);
+        let mut view = build(&settings, &book, market, &recipes, &lines, reach, slug, &who, &sellers);
         let bands = self.bands(market)?;
         let price = bands.price_ok();
         let draws = capital_core::outcome::Draws::new(capital_core::outcome::SCENARIOS, capital_core::outcome::SEED, price.map_or(0.0, |p| p.rho));
@@ -881,6 +1158,146 @@ mod tests {
                 }
                 assert!(how.places.iter().all(|x| !x.npc.is_empty() && !x.zone.is_empty()));
             }
+        }
+    }
+
+    use std::sync::Arc;
+
+    use capital_core::leveling::TrainerLine;
+    use capital_core::market::MarketKey;
+    use capital_sources::http::MockClient;
+
+    const NOW: i64 = 1_796_400_000;
+
+    fn demo() -> (Engine, MarketKey) {
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        e.seed_demo(NOW).unwrap();
+        let m = e.active_market().unwrap();
+        (e, m)
+    }
+
+    fn crafts(v: &LevelingView) -> Vec<&LevelingStep> {
+        v.steps.iter().filter(|s| s.kind == "craft").collect()
+    }
+
+    #[test]
+    fn the_total_holds_ranks_and_the_trainers_fee_once_read() {
+        let (e, m) = demo();
+        // The demo character: Alchemy 210 of 225, level 42; the artisan
+        // rank (a trainer's) is on the way, its fee not read yet.
+        let v = e.leveling(&m, None, "alchemy", None).unwrap().unwrap();
+        let rank = v.steps.iter().find(|s| s.kind == "rank").unwrap();
+        assert!(!rank.fee_known && rank.fee == 0 && v.fees_unknown == 1 && v.rank_fees == 0);
+        assert!(rank.lines.iter().any(|l| l.contains("non è nel totale") || l.contains("not in the total")), "{:?}", rank.lines);
+        assert!(v.notes.iter().any(|n| n.contains("not included") || n.contains("non è compreso")), "{:?}", v.notes);
+        // One total with everything; the gold to keep aside on top of it
+        // holds the spare crafts' materials and nothing sold back.
+        assert_eq!(v.total, v.net + v.rank_costs + v.rank_fees);
+        assert!(v.spare_cost > 0 && v.spare_cost == crafts(&v).iter().map(|s| s.spare_cost).sum::<i64>());
+        assert_eq!(v.keep_aside, v.cost_materials + v.spare_cost + v.cost_recipes + v.rank_costs + v.rank_fees);
+        // The trainer's window lists the rank (by its skill and level, in
+        // the client's own words): the fee is in the total and the range.
+        let line = TrainerLine { profession: "alchemy".into(), name: "Alchimista Artigiano".into(), skill: 200, cost: Some(50_000), product_id: None, level: Some(35), seen_at: NOW };
+        e.db().upsert_trainer_lines(&[line]).unwrap();
+        let after = e.leveling(&m, None, "alchemy", None).unwrap().unwrap();
+        let rank = after.steps.iter().find(|s| s.kind == "rank").unwrap();
+        assert!(rank.fee_known && rank.fee == 50_000 && after.fees_unknown == 0 && after.rank_fees == 50_000);
+        assert!(rank.lines.iter().any(|l| l.contains("5g")), "{:?}", rank.lines);
+        assert_eq!(after.total, v.total + 50_000);
+        assert_eq!(after.keep_aside, v.keep_aside + 50_000);
+        let (o, o_before) = (after.cost_outcome.unwrap(), v.cost_outcome.unwrap());
+        assert_eq!(o.p50.map(|p| p - 50_000), o_before.p50, "the fee moves the whole range: {o:?} {o_before:?}");
+    }
+
+    #[test]
+    fn a_trainers_recipe_not_read_yet_waits_for_its_yellow() {
+        let (e, m) = demo();
+        let v = e.leveling(&m, None, "alchemy", None).unwrap().unwrap();
+        // The philter turns yellow at 285 and no trainer's window listed it:
+        // counted from 285, never earlier, to be confirmed at the trainer.
+        let philter = crafts(&v).into_iter().find(|s| s.title.starts_with("Philter")).unwrap();
+        assert_eq!((philter.learn.as_str(), philter.learn_skill), ("trainer_estimated", 285));
+        assert!(philter.from >= 285, "{}", philter.from);
+        assert!(philter.lines.iter().any(|l| l.contains("da confermare dall'istruttore") || l.contains("to be confirmed at the trainer")), "{:?}", philter.lines);
+    }
+
+    #[test]
+    fn each_stretch_says_what_else_was_weighed() {
+        let (e, m) = demo();
+        let v = e.leveling(&m, None, "alchemy", None).unwrap().unwrap();
+        for s in crafts(&v) {
+            // In one sentence, the last one (the addon keeps eight lines).
+            assert!(s.lines.len() <= 8 && s.lines.last() == Some(&s.alt_line), "{:?}", s.lines);
+            assert!(s.alt_line.starts_with("Alternative considerate") || s.alt_line.starts_with("Alternatives considered"), "{}", s.alt_line);
+            assert!(s.alternatives.len() <= 3 && s.excluded.len() <= 5);
+        }
+        // The first stretch: the draught, the elixir weighed at a known
+        // extra cost, the transmute left out for its cooldown.
+        let first = crafts(&v)[0];
+        let elixir = first.alternatives.iter().find(|a| a.name.starts_with("Elixir")).expect("weighed");
+        assert!(elixir.extra > 0 && first.alt_line.contains(&format!("+{}", coins(elixir.extra))), "{}", first.alt_line);
+        assert!(first.excluded.iter().any(|x| x.why == "cooldown" && x.name.starts_with("Transmute")), "{:?}", first.excluded);
+    }
+
+    #[test]
+    fn a_recipe_a_merchant_sells_says_who_and_where() {
+        use capital_core::merchant::MerchantOffer;
+        use capital_core::routes::{MapArt, NotedPlace};
+        let (e, m) = demo();
+        // A recipe taught by an item, learnable at 250: cheap to craft. Not
+        // on sale at the house; a merchant in a zone for levels 45-55 sells
+        // a few of it for 1g.
+        let mut recipes = e.db().skill_recipes(None).unwrap();
+        recipes.push(SkillRecipe {
+            spell_id: 990_050,
+            recipe_id: None,
+            name: "Tonic of Dusk (demo)".into(),
+            profession: "alchemy".into(),
+            product_id: 0,
+            yield_min: 1,
+            yield_max: 1,
+            reagents: vec![capital_core::recipe::Reagent { item_id: 900_002, quantity: 1 }],
+            taught_by: vec![900_013],
+            learn: Some(250),
+            yellow: 260,
+            grey: 320,
+            cooldown_secs: None,
+        });
+        e.db().replace_skill_recipes(&recipes, NOW).unwrap();
+        let off = |v: &LevelingView| crafts(v).into_iter().find(|s| s.title.starts_with("Tonic")).map(|s| s.learn.clone());
+        let v = e.leveling(&m, None, "alchemy", None).unwrap().unwrap();
+        assert_eq!(off(&v), None, "no item that teaches it is on sale");
+        assert!(crafts(&v).iter().any(|s| s.excluded.iter().any(|x| x.name.starts_with("Tonic") && x.why == "no_source")), "said why");
+        let offer = MerchantOffer { npc_id: 4242, merchant: "Supplier (demo)".into(), faction: Some("Alliance".into()), item_id: 900_013, price: Some(10_000), stack: 1, available: Some(1), favor: None, seen_at: NOW };
+        e.db().upsert_merchant_offers(&[offer]).unwrap();
+        let place = NotedPlace { key: "npc:4242".into(), kind: "merchant".into(), name: "Supplier (demo)".into(), npc_id: Some(4242), map_id: 1444, x: 30.0, y: 40.0, zone: "Feralas".into(), at: NOW, ..Default::default() };
+        e.db().upsert_places(&[place]).unwrap();
+        e.db().upsert_map_art(&[MapArt { map_id: 1444, name: "Feralas".into(), levels: Some((45, 55)), ..Default::default() }], NOW).unwrap();
+        let v = e.leveling(&m, None, "alchemy", None).unwrap().unwrap();
+        let tonic = crafts(&v).into_iter().find(|s| s.title.starts_with("Tonic")).expect("bought from the merchant and used");
+        assert_eq!((tonic.learn.as_str(), tonic.learn_item, tonic.recipe_cost, tonic.learn_where.as_str()), ("vendor", 900_013, 10_000, "Supplier (demo) (Feralas)"));
+        assert!(tonic.from >= 250);
+        let line = tonic.lines.iter().find(|l| l.contains("Supplier")).expect("the learn line");
+        assert!(line.contains("1g") && line.contains("45–55") && line.contains("42"), "{line}");
+        // A merchant of the other faction is no help.
+        let horde = MerchantOffer { npc_id: 4242, merchant: "Supplier (demo)".into(), faction: Some("Horde".into()), item_id: 900_013, price: Some(10_000), stack: 1, available: Some(1), favor: None, seen_at: NOW + 1 };
+        e.db().upsert_merchant_offers(&[horde]).unwrap();
+        assert_eq!(off(&e.leveling(&m, None, "alchemy", None).unwrap().unwrap()), None);
+    }
+
+    /// The addon's planner counts an estimated recipe from the same skill
+    /// (the cases of fixtures/parity.lua; the addon's side:
+    /// addon/tests/test_planner.lua).
+    #[test]
+    fn the_learn_rule_answers_the_shared_cases_as_the_addon_does() {
+        let file = capital_savedvars::lua::parse_file(include_str!("../../../fixtures/parity.lua")).unwrap();
+        let parity = file.get("Parity").and_then(|v| v.as_table()).unwrap();
+        let cases: Vec<_> = parity.get("learn").and_then(|v| v.as_table()).unwrap().entries.values().filter_map(|v| v.as_table()).cloned().collect();
+        assert!(cases.len() >= 5);
+        let int = |t: &capital_savedvars::lua::LuaTable, k: &str| t.get(k).and_then(|v| v.as_i64()).map(|v| v as u32);
+        for c in &cases {
+            let (at, est) = core::learn_at(int(c, "y").unwrap(), int(c, "item"), int(c, "trainer"));
+            assert_eq!((at, est), (int(c, "at").unwrap(), c.get("est").and_then(|v| v.as_bool()).unwrap()), "{c:?}");
         }
     }
 

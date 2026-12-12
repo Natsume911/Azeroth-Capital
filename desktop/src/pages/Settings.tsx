@@ -182,7 +182,7 @@ function GeneralTab(p: { app: AppState; s: AppSettings; appearance: string }) {
         <SettingRow label={L("Regione", "Region")}>
           <Select value={s.region} width={220} options={Fmt.regions()} onChange={(region) => save({ region }, { refresh: true })} />
         </SettingRow>
-        <SettingRow label="Ruleset">
+        <SettingRow label={L("Tipo di reame", "Realm type")}>
           <Select value={s.ruleset} width={220} options={Fmt.rulesets()} onChange={(ruleset) => save({ ruleset }, { refresh: true })} />
         </SettingRow>
         <SettingRow label={L("Casa d'aste", "Auction house")} helper={L("Si cambia anche dalla barra in alto.", "Also in the top bar.")}>
@@ -326,7 +326,7 @@ function GameTab(p: { app: AppState; diagnostics: AddonDiagnosticsInfo | null })
       <SettingsGroup
         title={L("Sincronizzazione", "Sync")}
         help={L(
-          "L'addon registra i tuoi dati in gioco; il client li scrive su disco al logout o con /reload. Con la sincronizzazione automatica l'app li importa appena il gioco li salva e prepara Data/AppData.lua nella cartella dell'addon (prezzi nei tooltip, lista della spesa, vendite, craft e percorsi), anche dopo ogni aggiornamento del mercato: in gioco basta /reload. L'addon si aggiorna da solo quando aggiorni l'app. L'app non scrive mai i SavedVariables.",
+          "L'addon registra i tuoi dati in gioco; il client li scrive su disco al logout o con /reload. Con la sincronizzazione automatica l'app li importa appena il gioco li salva e prepara Data/AppData.lua nella cartella dell'addon (prezzi nei tooltip, lista della spesa, vendite, creazioni e percorsi), anche dopo ogni aggiornamento del mercato: in gioco basta /reload. L'addon si aggiorna da solo quando aggiorni l'app. L'app non scrive mai i SavedVariables.",
           "The addon records your data in game; the client writes it to disk at logout or /reload. With automatic sync the app imports it as soon as the game saves it and prepares Data/AppData.lua in the addon folder (tooltip prices, shopping list, posts, crafts and routes), also after every market refresh: in game, /reload is enough. The addon updates itself when you update the app. The app never writes SavedVariables.",
         )}
       >
@@ -485,7 +485,7 @@ function StrategyTab(p: { s: AppSettings }) {
             onChange={(risk_profile) => save({ risk_profile })}
           />
         </SettingRow>
-        <SettingRow label={L("Tempo oggi", "Time today")} helper={timeHelper}>
+        <SettingRow label={L("Quanto tempo hai oggi?", "How much time do you have today?")} helper={timeHelper}>
           <Segmented value={s.time_choice} options={times} onChange={(time_choice) => save({ time_choice })} />
         </SettingRow>
       </SettingsGroup>
@@ -536,8 +536,8 @@ function StrategyTab(p: { s: AppSettings }) {
         <SettingRow label={L("Riserva di oro", "Gold reserve")} helper={L("Oro che il piano non spende mai.", "Gold the plan never spends.")}>
           <SliderField label={L("Riserva di oro", "Gold reserve")} value={s.planner_reserve} min={0} max={0.8} format={(v) => Fmt.ratio(v)} onCommit={(planner_reserve) => save({ planner_reserve })} />
         </SettingRow>
-        <SettingRow label={L("Craft per ricetta", "Crafts per recipe")} helper={L("Limite per ricetta in un piano.", "Cap per recipe in one plan.")}>
-          <NumberField label={L("Craft per ricetta", "Crafts per recipe")} value={s.planner_max_crafts} min={1} max={500} step={1} unit="max" onCommit={(planner_max_crafts) => save({ planner_max_crafts })} />
+        <SettingRow label={L("Creazioni per ricetta", "Crafts per recipe")} helper={L("Limite per ricetta in un piano.", "Cap per recipe in one plan.")}>
+          <NumberField label={L("Creazioni per ricetta", "Crafts per recipe")} value={s.planner_max_crafts} min={1} max={500} step={1} unit="max" onCommit={(planner_max_crafts) => save({ planner_max_crafts })} />
         </SettingRow>
       </SettingsGroup>
 
@@ -549,7 +549,7 @@ function StrategyTab(p: { s: AppSettings }) {
 
       <section class="set-group">
         <div class="card set-card">
-          <Disclosure title={L("Avanzate", "Advanced")} summary={L("Punteggio tra mercati, commissioni d'asta", "Cross-market score, auction fees")} open={advanced} onToggle={toggleAdvanced} />
+          <Disclosure title={L("Avanzate", "Advanced")} summary={L("Punteggio tra mercati, taglio e depositi della casa d'aste", "Cross-market score, auction fees")} open={advanced} onToggle={toggleAdvanced} />
         </div>
       </section>
 
@@ -574,7 +574,7 @@ function StrategyTab(p: { s: AppSettings }) {
             ))}
           </SettingsGroup>
           <SettingsGroup
-            title={L("Commissioni d'asta", "Auction fees")}
+            title={L("Taglio e depositi della casa d'aste", "Auction fees")}
             help={L(
               "Valori dal client di Forever: 5% sulle case di fazione, 15% a Blackwater; deposito 5/20/60% del prezzo del mercante per 2/8/24 ore. Correggili se Blizzard li cambia.",
               "Values from the Forever client: 5% on faction houses, 15% at Blackwater; deposit 5/20/60% of the vendor price for 2/8/24 hours. Correct them if Blizzard changes them.",
@@ -1311,7 +1311,7 @@ function NotificationsTab(p: { s: AppSettings }) {
         title={L("Telefono e Discord", "Phone and Discord")}
         help={[
           L(
-            "Le aste superate, i cooldown pronti, le occasioni e le soglie dei tuoi oggetti arrivano anche sul telefono o su Discord, una volta sola per avviso. L'app li invia direttamente, senza server intermedi.",
+            "Le aste con qualcuno sotto di te, i tempi di ricarica pronti, le occasioni e le soglie dei tuoi oggetti arrivano anche sul telefono o su Discord, una volta sola per avviso. L'app li invia direttamente, senza server intermedi.",
             "Undercut auctions, ready cooldowns, bargains and your item thresholds also reach your phone or Discord, once per alert. The app sends them directly, with no server in between.",
           ),
           L(

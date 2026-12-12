@@ -143,7 +143,7 @@ struct DashboardView: View {
     }
 
     private func eventItem(_ i: EventItemInfo) -> some View {
-        Button { if let id = i.itemId { model.openItem(id) } } label: {
+        Button { if let id = i.itemId { model.openItem(id, name: i.name) } } label: {
             HStack(spacing: 6) {
                 Image(systemName: i.expect == "up" ? "arrow.up.right" : "arrow.down.right")
                     .foregroundStyle(i.expect == "up" ? Color.profit : Color.loss).font(.caption)
@@ -297,7 +297,7 @@ struct DashboardView: View {
     private func kpis(_ d: Dashboard) -> some View {
         TileGrid {
             MetricTile(title: L("Patrimonio", "Net worth"), copper: d.gold + d.goodsMarketValue,
-                       detail: L("oro disponibile ", "gold available ") + Fmt.coins(d.gold) + " · " + L("liquidabile ", "liquidation ") + Fmt.coins(d.gold + d.goodsLiquidationValue), tint: .gold, icon: "banknote")
+                       detail: L("oro in tasca ", "gold on hand ") + Fmt.coins(d.gold) + " · " + L("se vendi tutto in 7 giorni ", "if you sell it all in 7 days ") + Fmt.coins(d.gold + d.goodsLiquidationValue), tint: .gold, icon: "banknote")
             MetricTile(title: L("Oro", "Gold"), copper: d.gold, detail: d.characters.count == 1 ? L("1 personaggio", "1 character") : L("\(d.characters.count) personaggi", "\(d.characters.count) characters"), icon: "dollarsign.circle")
             MetricTile(title: L("Merci", "Goods"), copper: d.goodsMarketValue, detail: L("a valore di mercato", "at market value"), icon: "shippingbox")
             if let g = gold {
@@ -314,7 +314,7 @@ struct DashboardView: View {
     /// What to do with the materials the characters own.
     private var stockPanel: some View {
         Panel(title: L("Le tue scorte", "Your stock"),
-              help: L("Importa i personaggi con l'addon: qui vedrai cosa conviene craftare, vendere o tenere tra borse, banche e posta.", "Import your characters with the addon: here you will see what to craft, sell or keep across bags, banks and mail."),
+              help: L("Importa i personaggi con l'addon: qui vedrai cosa conviene usare nelle creazioni, vendere o tenere tra borse, banche e posta.", "Import your characters with the addon: here you will see what to craft, sell or keep across bags, banks and mail."),
               trailing: AnyView(Button(L("Apri Produzione", "Open Production")) { model.openProduction("stock") }.buttonStyle(GoldLink()))) {
             if stock.isEmpty {
                 EmptyLine(text: L("Nessuna scorta letta dall'addon.", "No stock read by the addon."),
@@ -364,7 +364,7 @@ struct DashboardView: View {
             if list.isEmpty { Text("—").font(.caption).foregroundStyle(.secondary) }
             ForEach(list, id: \.itemId) { m in
                 Button {
-                    model.openItem(m.itemId)
+                    model.openItem(m.itemId, name: m.name)
                 } label: {
                     HStack {
                         Text(m.name).lineLimit(1)
@@ -380,13 +380,13 @@ struct DashboardView: View {
     }
 
     private var cooldownPanel: some View {
-        Panel(title: L("Cooldown delle professioni", "Profession cooldowns"),
-              help: cooldowns.isEmpty ? L("Nessuna ricetta con cooldown conosciuta. Apri le professioni in gioco con l'addon, o collega l'account Battle.net.", "No known recipe with a cooldown. Open your professions in game with the addon, or link your Battle.net account.") : nil) {
+        Panel(title: L("Tempi di ricarica delle professioni", "Profession cooldowns"),
+              help: cooldowns.isEmpty ? L("Nessuna ricetta con tempo di ricarica conosciuta. Apri le professioni in gioco con l'addon, o collega l'account Battle.net.", "No known recipe with a cooldown. Open your professions in game with the addon, or link your Battle.net account.") : nil) {
             if cooldowns.isEmpty {
                 if model.hasCredentials {
-                    EmptyLine(text: L("Nessuna ricetta con cooldown conosciuta.", "No known recipe with a cooldown."))
+                    EmptyLine(text: L("Nessuna ricetta con tempo di ricarica conosciuta.", "No known recipe with a cooldown."))
                 } else {
-                    EmptyLine(text: L("Nessuna ricetta con cooldown conosciuta.", "No known recipe with a cooldown."),
+                    EmptyLine(text: L("Nessuna ricetta con tempo di ricarica conosciuta.", "No known recipe with a cooldown."),
                               action: (title: L("Collega Battle.net", "Link Battle.net"), run: { model.openSettings(SettingsTab.battleNet) }))
                 }
             }
@@ -421,11 +421,11 @@ struct DashboardView: View {
     }
 
     private func topCrafts(_ d: Dashboard) -> some View {
-        Panel(title: L("Migliori craft", "Best crafts"),
-              help: d.topCrafts.isEmpty ? L("Nessun craft redditizio con le ricette note. Importa i personaggi e apri le professioni in gioco.", "No profitable craft with known recipes. Import your characters and open your professions in game.") : nil,
+        Panel(title: L("Creazioni migliori", "Best crafts"),
+              help: d.topCrafts.isEmpty ? L("Nessuna creazione redditizia con le ricette note. Importa i personaggi e apri le professioni in gioco.", "No profitable craft with known recipes. Import your characters and open your professions in game.") : nil,
               trailing: AnyView(Button(L("Apri Produzione", "Open Production")) { model.openProduction("lab") }.buttonStyle(GoldLink()))) {
             if d.topCrafts.isEmpty {
-                EmptyLine(text: L("Nessun craft redditizio con le ricette note.", "No profitable craft with known recipes."))
+                EmptyLine(text: L("Nessuna creazione redditizia con le ricette note.", "No profitable craft with known recipes."))
             }
             ForEach(d.topCrafts) { c in
                 HStack {
@@ -465,7 +465,7 @@ struct DashboardView: View {
         let deal = L("Sconto \(Fmt.ratio(f.discount)): compra a \(Fmt.coins(f.buyUnit)), rivendi a \(Fmt.coins(f.sellUnit)).",
                      "Discount \(Fmt.ratio(f.discount)): buy at \(Fmt.coins(f.buyUnit)), resell at \(Fmt.coins(f.sellUnit)).")
         let tip = ([f.name, deal] + Fmt.outcomeTip(f.outcome, fallback: f.totalProfit)).joined(separator: "\n")
-        return Button { model.openItem(f.itemId) } label: {
+        return Button { model.openItem(f.itemId, name: f.name) } label: {
             HStack(spacing: 8) {
                 Text(verbatim: "\(Fmt.int(f.quantity))× \(f.name)").lineLimit(1)
                 Spacer(minLength: 8)

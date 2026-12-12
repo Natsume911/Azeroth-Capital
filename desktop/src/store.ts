@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { call } from "./bridge";
-import { setLang } from "./i18n";
+import { setLang, systemLanguage } from "./i18n";
 import type { AppSettings, MarketId, RefreshResult } from "./generated/engine";
 
 /** The app layer's state (crates/capital-desktop/src/app.rs, AppState). */
@@ -59,8 +59,10 @@ export interface Nav {
   back: Page[];
   /** The item whose detail is open on the market page. */
   item: number | null;
-  /** The search the market page opens with (an item's id from a link). */
+  /** The search the market page opens with (an item's name from a link, else its id). */
   marketQuery: string | null;
+  /** The recipe (spell id) the Production page's plan opens on, from a link (null: none). */
+  craftingFocus: number | null;
   /** The character the Production page shows (null: everyone). */
   craftingCharacter: string | null;
   /** Production page tab: planner, stock, lab. */
@@ -84,6 +86,7 @@ class Store {
     back: [],
     item: params.get("item") ? Number(params.get("item")) : null,
     marketQuery: null,
+    craftingFocus: null,
     craftingCharacter: null,
     craftingTab: localStorage.getItem("craftingTab") || "planner",
     sheetCharacter: null,
@@ -109,7 +112,9 @@ class Store {
 
   setApp(s: AppState) {
     this.app = s;
-    setLang(s.settings?.language);
+    // Until the welcome screen is done the language is the system's: the
+    // stored one is only the engine's default then.
+    setLang(s.settings?.terms_acknowledged ? s.settings.language : systemLanguage());
     this.emit();
   }
 
@@ -186,10 +191,20 @@ class Store {
     return this.saving;
   }
 
-  /** The market page on one item: the table filtered to it, its detail open. */
-  openItem(id: number) {
-    this.nav = { ...this.nav, item: id, marketQuery: String(id) };
+  /**
+   * The market page on one item: the table filtered to it, its detail open.
+   * The search box shows the item's name when the link knows it (a number
+   * means nothing to a player), else its id.
+   */
+  openItem(id: number, name?: string | null) {
+    this.nav = { ...this.nav, item: id, marketQuery: name?.trim() ? name.trim() : String(id) };
     this.go("market");
+  }
+
+  /** Production › Plan on one recipe (a craft line's own page): the row shown and marked. */
+  openRecipe(spellId: number) {
+    this.setNav({ craftingTab: "planner", craftingFocus: spellId });
+    this.go("crafting");
   }
 
   openProduction(tab: string) {

@@ -47,21 +47,21 @@ check(R.Advice(2447) == nil, "an item that teaches nothing gets no advice")
 local a = R.Advice(13517)
 check(a.teaches == "Minor Healing Potion" and a.profit == 121 and a.sold == 400, "what it teaches, the profit of a craft, the sales a day")
 check(a.price == 5000 and a.crafts == 42 and math.abs(a.days - 42 / 40) < 1e-9, "42 crafts to pay for it; a tenth of the sales is yours")
-check(a.level == "good" and has(a.verdict, "A 5000c al minimo d'asta si ripaga in 42 craft: circa 2 giorni vendendo la tua parte."), "the verdict in a sentence: " .. a.verdict)
+check(a.level == "good" and has(a.verdict, "A 5000c al minimo d'asta si ripaga in 42 creazioni: circa 2 giorni vendendo la tua parte."), "the verdict in a sentence: " .. a.verdict)
 check(a.lines[1][1] == "Insegna" and a.lines[1][2] == "Minor Healing Potion", "the first line says what it teaches")
 local text = ""
 for _, l in ipairs(a.lines) do text = text .. l[1] .. " | " .. l[2] .. "\n" end
-check(has(text, "Richiede | Alchimia 55 (tu 180)") and has(text, "Profitto per craft | +121c") and has(text, "Se ne vendono | 400.0 al giorno"), "skill needed next to yours, profit, sales: " .. text)
+check(has(text, "Richiede | Alchimia 55 (tu 180)") and has(text, "Profitto a creazione | +121c") and has(text, "Se ne vendono | 400.0 al giorno"), "skill needed next to yours, profit, sales: " .. text)
 
 -- At a merchant its price there counts, limited supply included.
 AzerothCapitalDB.merchants = { [7] = { name = "Recipe Seller", at = mock.now, items = { { i = 13517, n = 1, p = 2000, a = 1 } } } }
 a = R.Advice(13517)
-check(a.price == 2000 and a.crafts == 17 and has(a.verdict, "A 2000c dal mercante si ripaga in 17 craft"), "the merchant's price when a merchant sells it")
+check(a.price == 2000 and a.crafts == 17 and has(a.verdict, "A 2000c dal mercante si ripaga in 17 creazioni"), "the merchant's price when a merchant sells it")
 AzerothCapitalDB.merchants = {}
 
 -- A recipe whose craft loses money.
 a = R.Advice(13518)
-check(a.level == "bad" and has(a.verdict, "Non rende: ogni craft perde 40c"), "a recipe that does not pay says so")
+check(a.level == "bad" and has(a.verdict, "Non rende: ogni creazione perde 40c"), "a recipe that does not pay says so")
 local skillLine
 for _, l in ipairs(a.lines) do if l[1] == "Richiede" then skillLine = l end end
 check(skillLine and skillLine[2] == "Alchimia 250 (tu 180)" and skillLine[3] == "slow", "a skill you do not have yet is marked")
@@ -78,7 +78,7 @@ check(a.level == "unknown" and a.profit == nil and has(a.verdict, "Non so dire s
 
 -- A cooldown recipe, known by another of your characters.
 a = R.Advice(50003)
-check(a.level == "slow" and a.crafts == 5 and has(a.verdict, "uno per cooldown") and a.days == nil, "a cooldown recipe pays back one craft per cooldown")
+check(a.level == "slow" and a.crafts == 5 and has(a.verdict, "una per tempo di ricarica") and a.days == nil, "a cooldown recipe pays back one craft per cooldown")
 text = ""
 for _, l in ipairs(a.lines) do text = text .. l[1] .. " | " .. l[2] .. "\n" end
 check(has(text, "La conosce già | Other Alt") and not a.known, "who of yours already knows it")
@@ -93,7 +93,7 @@ check(a.level == "good" and a.price == nil and has(a.verdict, "non conosco il pr
 -- Its own cheapest auction comes with its value, when the price list does not hold it.
 AzerothCapitalAppData.recipes[50006].c = 3000
 a = R.Advice(50006)
-check(a.price == 3000 and a.crafts == 30 and has(a.verdict, "A 3000c al minimo d'asta si ripaga in 30 craft"), "the recipe's own price sent by the app")
+check(a.price == 3000 and a.crafts == 30 and has(a.verdict, "A 3000c al minimo d'asta si ripaga in 30 creazioni"), "the recipe's own price sent by the app")
 AzerothCapitalAppData.recipes[50006].c = nil
 
 -- The app says this character knows it (by name), or the game does (by product).
@@ -113,7 +113,7 @@ do
 	mock.printed = {}
 	check(R.Print(8) == 2, "/ac recipes lists them")
 	local out = table.concat(mock.printed, "\n")
-	check(has(out, "Minor Healing Potion — costa 5000c, +121c a craft, si ripaga in 42 craft (circa 2 giorni)"), "with price, profit and payback: " .. out)
+	check(has(out, "Minor Healing Potion — costa 5000c, +121c a creazione, si ripaga in 42 creazioni (circa 2 giorni)"), "with price, profit and payback: " .. out)
 	mock.printed = {}
 	SlashCmdList.AZEROTHCAPITAL("recipes")
 	check(has(table.concat(mock.printed, "\n"), "ricette in vendita che si ripagano prima"), "the command")
@@ -126,12 +126,12 @@ end
 -- ------------------------------------------------------------ the tooltip
 local tip = mock.newTooltip()
 mock.tooltipHooks[1](tip, { id = 13517 })
-check(has(tip.lines[1], "Comprala: si ripaga in 42 craft"), "the verdict is the tooltip's first line: " .. table.concat(tip.lines, " / "))
+check(has(tip.lines[1], "Comprala: si ripaga in 42 creazioni"), "the verdict is the tooltip's first line: " .. table.concat(tip.lines, " / "))
 IsShiftKeyDown = function() return true end
 tip = mock.newTooltip()
 mock.tooltipHooks[1](tip, { id = 13517 })
 text = table.concat(tip.lines, "\n")
-check(has(text, "Insegna | Minor Healing Potion") and has(text, "Profitto per craft | +121c") and has(text, "si ripaga in 42 craft"), "with Shift the advice is on the item's tooltip: " .. text)
+check(has(text, "Insegna | Minor Healing Potion") and has(text, "Profitto a creazione | +121c") and has(text, "si ripaga in 42 creazioni"), "with Shift the advice is on the item's tooltip: " .. text)
 -- The sales figure says where it comes from.
 do
 	local sold = function()
@@ -162,7 +162,7 @@ mock.fire("TRADE_SKILL_SHOW")
 a = R.Advice(13517)
 check(a.known and a.level == "known" and a.lines[2][1] == "La conosci già", "a recipe you already know is said to be known")
 -- The terminal's item page says it too.
-check(has(table.concat(ns.Terminal.Item(50004).notes, "\n"), "Insegna Slow One. A 5000c al minimo d'asta si ripaga in 500 craft: più di un mese"), "the terminal's item page carries the verdict")
+check(has(table.concat(ns.Terminal.Item(50004).notes, "\n"), "Insegna Slow One. A 5000c al minimo d'asta si ripaga in 500 creazioni: più di un mese"), "the terminal's item page carries the verdict")
 mock.fire("TRADE_SKILL_CLOSE")
 
 -- ------------------------------------------------------- without the app

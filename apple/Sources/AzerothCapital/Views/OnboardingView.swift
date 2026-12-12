@@ -32,7 +32,7 @@ struct OnboardingView: View {
                 Picker(L("Regione", "Region"), selection: $region) {
                     ForEach(Fmt.regions, id: \.self) { r in Text(Fmt.region(r)).tag(r) }
                 }
-                Picker("Ruleset", selection: $ruleset) {
+                Picker(L("Tipo di reame", "Realm type"), selection: $ruleset) {
                     ForEach(["normal", "pvp", "rp", "rp-pvp"], id: \.self) { r in Text(Fmt.ruleset(r)).tag(r) }
                 }
                 Picker(L("Fazione", "Faction"), selection: $house) {

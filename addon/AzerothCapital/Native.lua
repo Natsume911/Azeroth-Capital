@@ -221,6 +221,78 @@ function N.SellsText(sells, left, n)
 end
 ns.SellsText = N.SellsText
 
+-- ------------------------------------------------- what your professions need
+
+-- What the character's own professions still need, by item: the materials
+-- of the steps of a path to 300 still ahead (`kind` "path", the
+-- profession and the units the steps use), the item that teaches a recipe
+-- the path learns ("learn", from which skill), a tool the path makes once
+-- ("path"). Read from the path (Leveling.lua) as it stands now; the
+-- addon's own lists of things to sell leave these out.
+function N.Needed()
+	local out = {}
+	local L, c = ns.Leveling, ns.Char and ns.Char()
+	if not (L and L.Current and type(c) == "table" and type(c.professions) == "table") then return out end
+	for _, p in ipairs(c.professions) do
+		local slug = ns.ProfessionSlug and ns.ProfessionSlug(p.name)
+		local ok, path, rows = pcall(L.Current, slug)
+		if ok and path and type(rows) == "table" then
+			for _, r in ipairs(rows) do
+				if r.kind == "c" then
+					local share = tonumber(r.share) or 1
+					for _, m in ipairs(type(r.step.m) == "table" and r.step.m or {}) do
+						local id, n = tonumber(m[1]), math.ceil((tonumber(m[2]) or 0) * share - 1e-9)
+						if id and n > 0 then
+							local e = out[id]
+							if not e then
+								e = { kind = "path", prof = p.name, n = 0 }
+								out[id] = e
+							end
+							if e.kind == "path" then e.n = e.n + n end
+						end
+					end
+					local l = r.learn
+					if l and l.item and not (out[l.item] and out[l.item].kind == "learn") then
+						out[l.item] = { kind = "learn", prof = p.name, from = tonumber(r.step.a) or tonumber(r.from) or 0 }
+					end
+				elseif r.kind == "t" and tonumber(r.tool) and not out[r.tool] then
+					out[r.tool] = { kind = "path", prof = p.name, n = 1 }
+				end
+			end
+		end
+	end
+	return out
+end
+
+-- What the character's professions need of one item: the path's (above),
+-- else an item that teaches a recipe of one of its professions it does not
+-- know yet ({ kind = "recipe", prof }). nil when nothing. `needed`:
+-- N.Needed() when already worked out.
+function N.Needs(itemID, needed)
+	if not itemID then return nil end
+	local e = (needed or N.Needed())[itemID]
+	if e then return e end
+	local R = ns.RecipeItems
+	local prof = R and R.ForMe and R.ForMe(itemID)
+	if prof then return { kind = "recipe", prof = prof } end
+	return nil
+end
+
+-- The verdict for an item the professions need (`held`: units of it in
+-- the bags and the bank; none held, a material is not "kept").
+local function neededText(need, held)
+	if need.kind == "path" and held == 0 then
+		return string.format(T("Serve per salire di %s (%d)", "Your %s path uses it (%d)"), tostring(need.prof), need.n or 0)
+	end
+	if need.kind == "learn" then
+		return string.format(T("Imparala: il percorso di %s la usa da %d", "Learn it: your %s path uses it from %d"), tostring(need.prof), need.from or 0)
+	elseif need.kind == "recipe" then
+		return string.format(T("Imparala: è una ricetta di %s che non conosci", "Learn it: a %s recipe you do not know yet"), tostring(need.prof))
+	end
+	return string.format(T("Tienilo: serve per salire di %s (%d)", "Keep it: your %s path uses it (%d)"), tostring(need.prof), need.n or 0)
+end
+N.NeededText = neededText
+
 -- What the planned crafts left make and use, for the verdict.
 local function plannedCrafts(lists)
 	local C = ns.CraftQueue
@@ -307,9 +379,9 @@ function N.Verdict(itemID, link, o)
 		if e.i == itemID and (tonumber(e.need) or 0) > 0 and not (e.level and not e.set) then entry = e break end
 	end
 	if entry and entry.kind == "deal" then
-		return { text = string.format(T("Compra fino a %d a ≤ %s (occasione)", "Buy up to %d at ≤ %s (a bargain)"), entry.need, coins(entry.max)), color = GOLD, kind = "buy" }
+		return { text = string.format(T("Compra fino a %d, max %s (occasione)", "Buy up to %d, max %s (a bargain)"), entry.need, coins(entry.max)), color = GOLD, kind = "buy" }
 	elseif entry and entry.kind == "carry" then
-		return { text = string.format(T("Compra fino a %d a ≤ %s, rivendi a %s", "Buy up to %d at ≤ %s, sell at %s"), entry.need, coins(entry.max), coins(entry.sell)), color = GOLD, kind = "buy" }
+		return { text = string.format(T("Compra fino a %d, max %s, rivendi a %s", "Buy up to %d, max %s, sell at %s"), entry.need, coins(entry.max), coins(entry.sell)), color = GOLD, kind = "buy" }
 	elseif entry then
 		return { text = ns.Sets.BuyText(entry), color = GOLD, kind = "buy", line = entry }
 	end
@@ -329,7 +401,7 @@ function N.Verdict(itemID, link, o)
 		if l.i == itemID and positive(l.n) and positive(l.max) then
 			local need = within(l.n - (bought[itemID] or 0), l.max)
 			if need > 0 then
-				return { text = string.format(T("Compra fino a %d a ≤ %s (occasione)", "Buy up to %d at ≤ %s (a bargain)"), need, coins(l.max)), color = GOLD, kind = "buy" }
+				return { text = string.format(T("Compra fino a %d, max %s (occasione)", "Buy up to %d, max %s (a bargain)"), need, coins(l.max)), color = GOLD, kind = "buy" }
 			end
 		end
 	end
@@ -338,7 +410,7 @@ function N.Verdict(itemID, link, o)
 		if l.i == itemID and l.at ~= here and positive(l.max) and positive(l.sell) and positive(l.n) then
 			local need = within(l.n - (bought[itemID] or 0), l.max)
 			if need > 0 then
-				return { text = string.format(T("Compra fino a %d a ≤ %s, rivendi a %s", "Buy up to %d at ≤ %s, sell at %s"), need, coins(l.max), coins(l.sell)), color = GOLD, kind = "buy" }
+				return { text = string.format(T("Compra fino a %d, max %s, rivendi a %s", "Buy up to %d, max %s, sell at %s"), need, coins(l.max), coins(l.sell)), color = GOLD, kind = "buy" }
 			end
 		end
 	end
@@ -394,23 +466,37 @@ function N.Verdict(itemID, link, o)
 			elseif l.action == "sell" and not bound and positive(tonumber(l.value)) and positive(tonumber(l.n)) then
 				return { text = sellAt(itemID, math.floor(l.value / l.n), l.n), color = GREEN, kind = "sell" }
 			elseif l.action == "craft" then
-				return { text = T("Crealo", "Craft with it") .. (text and (": " .. text) or ""), color = GOLD, kind = "craft" }
+				-- «Usalo: crea 5× … con …»: the material goes into a craft.
+				local how = text and text:gsub("%.$", "")
+				how = how and (how:sub(1, 1):lower() .. how:sub(2))
+				return { text = T("Usalo", "Use it") .. (how and (": " .. how) or ""), color = GOLD, kind = "craft" }
 			end
 		end
 	end
 
-	-- A piece of gear worth more disenchanted, for a character who can
-	-- disenchant it: neither selling it at auction nor to a merchant is
-	-- the word (the tooltip's disenchant line says so, Disenchant.lua).
+	-- What your professions still need: a material of the path to 300, the
+	-- recipe it learns, a recipe of yours not known yet. Never to sell.
+	local need = N.Needs(itemID)
+	if need and need.kind ~= "recipe" then
+		local held = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, true)) or 0
+		return { text = neededText(need, held), color = need.kind == "learn" and GOLD or GREY, kind = need.kind == "learn" and "recipe" or "keep" }
+	end
+
+	-- A piece of gear that can be disenchanted: the tooltip's one line
+	-- (Disenchant.lua) weighs a merchant, the auction house and, for a
+	-- character who can, disenchanting, by one valuation; no second figure
+	-- here.
 	local de = o.de
 	if de == nil and ns.Disenchant then de = ns.Disenchant.Advice(itemID, link, nil, o.state) end
-	local disenchant = de and de.value.best == "disenchant" and de.can
+	local valued = de and true or false
+	-- A recipe of your professions not known yet is not sold either.
+	local keep = valued or need ~= nil
 
 	-- Without the app: what the bags hold that pays more at auction.
 	local min = o.min or (ns.GetPrice(itemID))
 	local cut = G and G.Cut() or 0.05
 	local vendor = G and G.VendorPrice(itemID)
-	if not disenchant and not bound and not d and G and bags(itemID) > 0 and (not link or ns.VariantFromLink(link) == "") then
+	if not keep and not bound and not d and G and bags(itemID) > 0 and (not link or ns.VariantFromLink(link) == "") then
 		local ask = G.Ask(itemID)
 		if ask and not (vendor and vendor >= math.floor(ask * (1 - cut))) then
 			return { text = sellAt(itemID, ask, bags(itemID)), color = GREEN, kind = "sell" }
@@ -418,7 +504,7 @@ function N.Verdict(itemID, link, o)
 	end
 
 	-- A merchant pays at once what the auction house would net at best.
-	if not disenchant and vendor and (bound or (min and vendor >= math.floor(min * (1 - cut)))) then
+	if not keep and vendor and (bound or (min and vendor >= math.floor(min * (1 - cut)))) then
 		return { text = string.format(T("Al mercante: %s", "To a merchant: %s"), coins(vendor)), color = ORANGE, kind = "vendor" }
 	end
 
@@ -428,13 +514,14 @@ function N.Verdict(itemID, link, o)
 	if a then
 		if a.known then return { text = T("La conosci già", "You already know it"), color = GREY, kind = "recipe" } end
 		if a.level == "good" and a.crafts then
-			return { text = string.format(T("Comprala: si ripaga in %d craft", "Buy it: it pays for itself in %d crafts"), a.crafts), color = GREEN, kind = "recipe" }
+			return { text = string.format(T("Comprala: si ripaga in %d creazioni", "Buy it: it pays for itself in %d crafts"), a.crafts), color = GREEN, kind = "recipe" }
 		end
 		if a.profit and a.profit <= 0 then
-			return { text = string.format(T("Non rende: %s a craft", "Does not pay: %s a craft"), ns.Signed(a.profit)), color = RED, kind = "recipe" }
+			return { text = string.format(T("Non rende: %s a creazione", "Does not pay: %s a craft"), ns.Signed(a.profit)), color = RED, kind = "recipe" }
 		end
 		if a.level == "slow" then return { text = T("Rende poco: il prodotto si vende piano", "Pays little: the product sells slowly"), color = ORANGE, kind = "recipe" } end
 	end
+	if need then return { text = neededText(need), color = GOLD, kind = "recipe" } end
 
 	-- A piece of gear against the one worn.
 	local gain = o.gain

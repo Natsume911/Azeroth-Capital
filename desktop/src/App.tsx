@@ -66,8 +66,10 @@ function NavItem(p: { page: Page; active: boolean }) {
 }
 
 function Sidebar(p: { page: Page; dashboard?: Dashboard }) {
-  const main: Page[] = ["today", "crafting", "market", "markets", "character"];
-  const more: Page[] = ["dashboard", "trading", "demand", "portfolio", "accounting", "maps", "atlas"];
+  // What a player uses every session first (the bargains before the trades
+  // between houses); analysis below.
+  const main: Page[] = ["today", "crafting", "market", "trading", "markets", "character"];
+  const more: Page[] = ["dashboard", "demand", "portfolio", "accounting", "maps", "atlas"];
   return (
     <aside class="sidebar">
       <div class="lockup" aria-label="Azeroth Capital">
@@ -95,8 +97,10 @@ function Sidebar(p: { page: Page; dashboard?: Dashboard }) {
             <div class="worth">
               <Coins copper={p.dashboard.gold + p.dashboard.goods_market_value} />
             </div>
-            {/* Net worth counts goods at market value: the gold beside it is what can be spent now. */}
-            <div class="faint small">{L("oro disponibile ", "gold available ") + Fmt.coins(p.dashboard.gold)}</div>
+            {/* Net worth counts goods at market value: the gold beside it is what the characters carry. */}
+            <div class="faint small" title={L("L'oro dei tuoi personaggi, senza le merci.", "Your characters' gold, without the goods.")}>
+              {L("oro in tasca ", "gold on hand ") + Fmt.coins(p.dashboard.gold)}
+            </div>
           </>
         )}
         <div class="faint small">v{store.app?.app_version}</div>
@@ -182,9 +186,35 @@ function UpdateBanner() {
   );
 }
 
+/** Leaves the demo for the player's own data: the real database, the addon installed when the game is found, fresh prices. */
+async function startWithOwnData() {
+  await call("app.set_demo", { on: false });
+  const app = store.app;
+  if (app?.wow_folder && app.addon_status !== "current") await call("app.install_addon").catch(() => undefined);
+  store.open("today");
+  await call("app.refresh", { force: true });
+}
+
+/** In the demo, always in sight: what it is, and the way out. */
+function DemoBanner() {
+  return (
+    <div class="banner" style={{ background: "color-mix(in srgb, var(--caution) 10%, transparent)" }}>
+      <TriangleExclamationPoint size={18} color="var(--caution)" />
+      <div class="grow">
+        <div class="strong">{L("Stai guardando la demo: mercato e personaggi inventati.", "You are looking at the demo: an invented market and characters.")}</div>
+        <div class="caption">{L("Quando vuoi, passa ai prezzi veri e ai tuoi personaggi.", "Whenever you like, move to the real prices and your own characters.")}</div>
+      </div>
+      <button class="btn primary" onClick={() => void act(startWithOwnData)}>
+        {L("Inizia con i tuoi dati", "Start with your own data")}
+      </button>
+    </div>
+  );
+}
+
 function Banners() {
   const { app } = useStore();
-  if (!app || app.demo) return null;
+  if (!app) return null;
+  if (app.demo) return <DemoBanner />;
   const played = app.played_market;
   const otherEconomy = played && (played.region !== app.market.region || played.ruleset !== app.market.ruleset);
   return (

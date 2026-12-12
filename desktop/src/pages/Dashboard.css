@@ -579,3 +579,63 @@ button.dx-line.inert:hover {
 .dx-flip-off {
   flex: none;
 }
+
+/* A labelled number: what it is, small, over it. */
+.dx-figure-label {
+  font-weight: 500;
+}
+/* The sale group's note, beside its heading: what its figures count. */
+.dx-plan-kind-note {
+  margin-left: 8px;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--tertiary);
+}
+
+/* The next move: one action on the left, the time choice on the right. */
+.dx-move-body {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 32px;
+  flex-wrap: wrap;
+}
+.dx-move-main {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 420px;
+}
+.dx-move-head {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dx-move-what {
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text);
+  text-align: left;
+  padding: 0;
+}
+button.dx-move-what:hover {
+  color: var(--gold);
+}
+.dx-move-gold {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.dx-move-where {
+  font-weight: 600;
+  color: var(--text);
+}
+.dx-time {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 0 1 auto;
+  max-width: 360px;
+}

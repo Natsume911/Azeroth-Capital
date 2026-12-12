@@ -49,12 +49,13 @@ struct RootView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $model.page) {
-                // What a player uses every session first; analysis below.
+                // What a player uses every session first (the bargains
+                // before the trades between houses); analysis below.
                 Section {
-                    row(.today); row(.crafting); row(.market); row(.markets); row(.character)
+                    row(.today); row(.crafting); row(.market); row(.trading); row(.markets); row(.character)
                 }
                 Section(L("Altro", "More")) {
-                    row(.dashboard); row(.trading); row(.demand); row(.portfolio); row(.accounting); row(.maps); row(.atlas)
+                    row(.dashboard); row(.demand); row(.portfolio); row(.accounting); row(.maps); row(.atlas)
                 }
                 Section {
                     row(.settings)
@@ -73,6 +74,7 @@ struct RootView: View {
         } detail: {
             VStack(spacing: 0) {
                 UpdateBanner()
+                DemoBanner()
                 EconomyBanner()
                 RestartBanner()
                 Group {
@@ -220,6 +222,39 @@ struct EconomyBanner: View {
     }
 }
 
+/// In the demo, always in sight: what it is, and the way out to the
+/// player's own data (the real database, fresh prices).
+struct DemoBanner: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        if model.demoMode {
+            HStack(spacing: 12) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.caution)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L("Stai guardando la demo: mercato e personaggi inventati.", "You are looking at the demo: an invented market and characters."))
+                        .font(.callout.weight(.medium))
+                    Text(L("Quando vuoi, passa ai prezzi veri e ai tuoi personaggi.", "Whenever you like, move to the real prices and your own characters."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(L("Inizia con i tuoi dati", "Start with your own data")) {
+                    Task {
+                        await model.setDemo(false)
+                        model.page = .today
+                        await model.refresh(force: true)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Color.caution.opacity(0.10))
+            Divider()
+        }
+    }
+}
+
 /// A newer version of the app is out: one click downloads and opens it.
 struct UpdateBanner: View {
     @EnvironmentObject var model: AppModel
@@ -323,8 +358,9 @@ struct SidebarFooter: View {
             if let d = model.dashboard {
                 Text(L("Patrimonio", "Net worth")).font(.system(size: 10, weight: .semibold)).tracking(1).textCase(.uppercase).foregroundStyle(.secondary)
                 Text(coins: d.gold + d.goodsMarketValue).font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(Color.gold)
-                // Net worth counts goods at market value: the gold beside it is what can be spent now.
-                Text(L("oro disponibile ", "gold available ") + Fmt.coins(d.gold)).font(.caption).foregroundStyle(.secondary)
+                // Net worth counts goods at market value: the gold beside it is what the characters carry.
+                Text(L("oro in tasca ", "gold on hand ") + Fmt.coins(d.gold)).font(.caption).foregroundStyle(.secondary)
+                    .help(L("L'oro dei tuoi personaggi, senza le merci.", "Your characters' gold, without the goods."))
             }
             Text("v\(engineVersion())").font(.caption2).foregroundStyle(.tertiary)
         }

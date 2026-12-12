@@ -296,7 +296,7 @@ struct TrackRecordPanel: View {
     /// against expected, the chances of selling with their table.
     private var numbers: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(L("L'addon registra ogni asta che metti e come finisce: dalla lista delle tue aste, dalla posta e dai messaggi del gioco. Un lotto è un craft consigliato dall'app che hai messo all'asta, seguito finché non si chiude. Gli ultimi 30 giorni, tutti i personaggi.",
+            Text(L("L'addon registra ogni asta che metti e come finisce: dalla lista delle tue aste, dalla posta e dai messaggi del gioco. Un lotto sono le creazioni consigliate dall'app che hai messo all'asta, seguito finché non si chiude. Gli ultimi 30 giorni, tutti i personaggi.",
                    "The addon records every auction you post and how it ends: from your auctions list, the mail and the game's messages. A batch is a craft the app advised that you put up for auction, followed until it closes. The last 30 days, every character."))
                 .fixedSize(horizontal: false, vertical: true)
             Text(L("Con meno di 10 risultati l'app dice solo quanti sono; da 10 i conti; da 30 mette ciò che ti ha detto accanto a ciò che è successo, con quanto è normale: se le nostre parole fossero giuste 8 volte su 10, il conto cadrebbe lì 9 volte su 10.",

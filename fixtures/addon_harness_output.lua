@@ -640,7 +640,7 @@ AzerothCapitalDB = {
 				["x"] = "spento: manca AuctionHouseFrame.SearchBar",
 			},
 			[18] = {
-				["n"] = "Nel gioco: Asta: quantità e tetto quando compri",
+				["n"] = "Nel gioco: Asta: quantità e prezzo massimo quando compri",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseFrame.CommoditiesBuyFrame",
 			},
@@ -655,7 +655,7 @@ AzerothCapitalDB = {
 				["x"] = "spento: manca ContainerFrameUtil_EnumerateContainerFrames",
 			},
 			[21] = {
-				["n"] = "Nel gioco: Asta: superate nella scheda Aste",
+				["n"] = "Nel gioco: Asta: chi vende sotto di te, nella scheda Aste",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseFrame.AuctionsFrame",
 			},

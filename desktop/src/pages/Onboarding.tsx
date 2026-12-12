@@ -4,14 +4,16 @@
 
 import { useEffect, useState } from "preact/hooks";
 import { call } from "../bridge";
-import { L, setLang } from "../i18n";
+import { L, setLang, systemLanguage } from "../i18n";
 import * as Fmt from "../format";
 import { act, store, useStore } from "../store";
 import { Dialog, Select } from "../components/ui";
 
 export function Onboarding() {
   const { app } = useStore();
-  const [language, setLanguage] = useState(app?.settings?.language ?? (navigator.language.startsWith("it") ? "it" : "en"));
+  // The system's language until the terms are acknowledged (the stored one
+  // is only the engine's default then); after, the one chosen.
+  const [language, setLanguage] = useState(app?.settings?.terms_acknowledged ? app.settings.language : systemLanguage());
   const [region, setRegion] = useState(app?.settings?.region ?? "eu");
   const [ruleset, setRuleset] = useState(app?.settings?.ruleset ?? "normal");
   const [house, setHouse] = useState(app?.settings?.house === "horde" ? "horde" : "alliance");
@@ -62,7 +64,7 @@ export function Onboarding() {
           <Select value={region} width={200} options={Fmt.regions()} onChange={setRegion} />
         </div>
         <div class="row">
-          <span class="grow">Ruleset</span>
+          <span class="grow">{L("Tipo di reame", "Realm type")}</span>
           <Select value={ruleset} width={200} options={Fmt.rulesets()} onChange={setRuleset} />
         </div>
         <div class="row">

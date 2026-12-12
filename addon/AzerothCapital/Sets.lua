@@ -463,7 +463,7 @@ end
 function S.BuyText(e, long)
 	if not e.set then
 		if e.vendor then return string.format(T("Compra %d da un mercante", "Buy %d from a merchant"), e.need) end
-		return string.format(T("Compra fino a %d a ≤ %s", "Buy up to %d at ≤ %s"), e.need, ns.Coins(e.max))
+		return string.format(T("Compra fino a %d, max %s", "Buy up to %d, max %s"), e.need, ns.Coins(e.max))
 	end
 	local head = e.vendor and string.format(T("Compra %d da un mercante · %s", "Buy %d from a merchant · %s"), e.setNeed or e.need, S.For(e, long))
 		or string.format(T("Compra %d · %s", "Buy %d · %s"), e.setNeed or e.need, S.For(e, long))
@@ -481,9 +481,9 @@ end
 -- Why a batch fits no craft, in one line.
 function S.WhyNot(b)
 	if b.limit == "scan" then
-		return string.format(T("%s: manca %s sotto il tetto — non comprare il resto", "%s: no %s under the ceiling — do not buy the rest"), b.name, b.short.name)
+		return string.format(T("%s: nessuno vende %s sotto il prezzo massimo — non comprare il resto", "%s: no %s within the most to pay — do not buy the rest"), b.name, b.short.name)
 	elseif b.limit == "gold" then
-		return string.format(T("%s: oro insufficiente per un set completo", "%s: not enough gold for a complete set"), b.name)
+		return string.format(T("%s: l'oro non basta per tutti i materiali di una creazione", "%s: your gold does not pay all the materials of one craft"), b.name)
 	elseif b.limit == "list" then
 		return string.format(T("%s: manca %s e il piano non lo compra — sincronizza", "%s: %s is missing and the plan does not buy it — sync"), b.name, b.short.name)
 	elseif b.limit == "unknown" then
@@ -513,13 +513,13 @@ function S.ReagentText(r, item, long)
 		local rest = S.Rest(b, item, long and 99 or 2, true)
 		local head = string.format(T("Hai %d · per %d %s", "You have %d · for %d %s"), have, b.left, b.name)
 		if rest then return head .. string.format(T(": mancano %s", ": still missing %s"), rest), "held" end
-		return head .. T(": il set è completo", ": the set is complete"), "held"
+		return head .. T(": hai tutti i materiali", ": you have all the materials"), "held"
 	end
 	if b.fit == 0 then
 		if b.limit == "scan" then
-			return string.format(T("Non comprarlo ora: per %s manca %s sotto il tetto", "Do not buy it now: %s lacks %s under the ceiling"), b.name, b.short.name), "wait"
+			return string.format(T("Non comprarlo ora: per %s nessuno vende %s sotto il prezzo massimo", "Do not buy it now: for %s, no %s within the most to pay"), b.name, b.short.name), "wait"
 		elseif b.limit == "gold" then
-			return string.format(T("Non comprarlo ora: l'oro non basta per un set completo di %s", "Do not buy it now: your gold does not pay a complete set of %s"), b.name), "wait"
+			return string.format(T("Non comprarlo ora: l'oro non basta per tutti i materiali di una creazione di %s", "Do not buy it now: your gold does not pay all the materials of one craft of %s"), b.name), "wait"
 		end
 		return T("Non comprarlo ora: ", "Do not buy it now: ") .. S.WhyNot(b), "wait"
 	end
@@ -528,6 +528,6 @@ end
 
 -- The gold behind the suggestions, for the Shift lines.
 function S.GoldText(r)
-	return string.format(T("Oro %s, riserva del piano %s: spendibili %s, i set ne usano %s.", "Gold %s, the plan's reserve %s: %s to spend, the sets use %s."),
+	return string.format(T("Oro %s: %s restano da parte (riserva), puoi spenderne %s; il piano ne usa %s.", "Gold %s: %s stay aside (the reserve), you can spend %s; the plan uses %s."),
 		ns.Coins(r.money), ns.Coins(r.reserve), ns.Coins(r.spendable), ns.Coins(r.spent))
 end

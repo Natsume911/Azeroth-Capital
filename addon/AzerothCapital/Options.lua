@@ -41,7 +41,8 @@ O.ITEMS = {
 		help = { "Alla cassetta: oro, acquisti e aste tornate, da sola. Le lettere dei giocatori restano.", "At the mailbox: gold, purchases and returned auctions, by itself. Players' letters stay." },
 		flip = errand("mail", "autoMail", true), state = function() return settings().autoMail ~= false end },
 	{ key = "autoBank", label = { "Prendi dalla banca", "Take from the bank" },
-		help = { "In banca: i reagenti che servono ancora al piano e quello che è da vendere ora.", "At the bank: the reagents the plan still needs and what is to be sold now." },
+		help = { "In banca: i reagenti che servono ancora al piano e quello che è da vendere ora. Il piano lo fa l'app desktop gratuita (facoltativa, github.com/Natsume911/Azeroth-Capital); senza app prendi tu quello che ti serve.",
+			"At the bank: the reagents the plan still needs and what is to be sold now. The plan comes from the free desktop app (optional, github.com/Natsume911/Azeroth-Capital); without it, take what you need yourself." },
 		flip = errand("bank", "autoBank", true), state = function() return settings().autoBank ~= false end },
 	{ key = "autoscan", cmd = "autoscan", label = { "Scansione quando apri l'asta", "Scan when the auction house opens" },
 		help = { "Legge da sola tutti i prezzi della casa, se l'ultima scansione ha più di mezz'ora.", "Reads every price of the house by itself, when the last scan is over half an hour old." },
@@ -53,16 +54,16 @@ O.ITEMS = {
 		help = { "Scrive il prezzo giusto nella vendita della casa d'aste e dice perché; avvisa se copia un'esca o è sotto il tuo costo.", "Writes the right price in the auction house's sell window and says why; warns if it copies bait or is under your cost." },
 		state = function() return ns.Guard ~= nil and ns.Guard.Enabled() end },
 	{ key = "sound", cmd = "sound", label = { "Suono degli avvisi", "Alert sound" },
-		help = { "Un suono con l'avviso delle aste superate.", "A sound with the undercut auctions alert." },
+		help = { "Un suono quando qualcuno vende sotto le tue aste.", "A sound with the undercut auctions alert." },
 		state = function() return settings().alertSound ~= false end },
 	{ key = "minimap", cmd = "minimap", label = { "Pulsante sulla minimappa", "Minimap button" },
-		help = { "Il tooltip dice il piano di oggi. Clic: Prossimo passo. Clic destro: il terminale.", "Its tooltip says today's plan. Click: Next step. Right click: the terminal." },
+		help = { "Il tooltip dice il piano di oggi. Clic: il prossimo passo. Clic destro: il terminale.", "Its tooltip says today's plan. Click: the next step. Right click: the terminal." },
 		state = function() return settings().minimap ~= false end },
 	{ key = "pins", cmd = "pins", label = { "Punti sulla mappa del mondo", "Points on the world map" },
-		help = { "Percorsi di farming, nodi e luoghi sulla mappa del gioco.", "Farming routes, nodes and places on the game's map." },
+		help = { "Percorsi di raccolta, nodi e luoghi sulla mappa del gioco.", "Gathering routes, nodes and places on the game's map." },
 		state = function() return settings().mapPins ~= false end },
 	{ key = "nodes", cmd = "nodes", label = { "Registra i nodi di raccolta", "Record gathering nodes" },
-		help = { "Segna erbe e vene che raccogli, per i percorsi dell'app.", "Notes the herbs and veins you gather, for the app's routes." },
+		help = { "Segna erbe e vene che raccogli: punti sulla mappa e, con l'app, percorsi di raccolta.", "Notes the herbs and veins you gather: points on the map and, with the app, gathering routes." },
 		state = function() return settings().autoNodes ~= false end },
 }
 
@@ -179,7 +180,7 @@ local function build()
 	end
 	-- The path's shopping list: a click moves to the next choice.
 	f.sure = button(280, 16, "", O.CycleSure)
-	f.smaller = button(28, 312, "−", function() O.SetScale(O.Scale() - 0.1) end)
+	f.smaller = button(28, 312, "-", function() O.SetScale(O.Scale() - 0.1) end)
 	f.scale = button(150, 344, "", function() O.SetScale(1) end)
 	f.larger = button(28, 498, "+", function() O.SetScale(O.Scale() + 0.1) end)
 	y = y - 32

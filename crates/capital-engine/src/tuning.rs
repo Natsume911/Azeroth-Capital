@@ -260,7 +260,7 @@ impl Engine {
             text: match measured {
                 Some((h, c)) => tr(
                     &settings,
-                    &format!("Minuti per azione, misurati: {h:.1} alla casa d'aste, {c:.1} per un craft."),
+                    &format!("Minuti per azione, misurati: {h:.1} alla casa d'aste, {c:.1} per una creazione."),
                     &format!("Minutes per action, measured: {h:.1} at the auction house, {c:.1} per craft."),
                 ),
                 None => tr(&settings, "Minuti per azione: non ancora misurati (10 azioni per tipo).", "Minutes per action: not measured yet (10 actions of each kind)."),

@@ -84,7 +84,7 @@ export function MapsPage() {
               <Segmented
                 value={wholeZone ? "zone" : "loop"}
                 options={[
-                  { value: "loop", label: L("Sul giro", "On the loop") },
+                  { value: "loop", label: L("Sul percorso", "On the loop") },
                   { value: "zone", label: L("Zona intera", "Whole zone") },
                 ]}
                 onChange={(v) => setWholeZone(v === "zone")}
@@ -318,7 +318,7 @@ function SidePanel(p: { route: Route | null; loading: boolean; selected: number 
           icon={Leaf}
           title={L("Nessun nodo", "No nodes")}
           message={L(
-            "Raccogli erbe, minerali o pesca con l'addon attivo: ogni nodo si segna da solo, con zona e posizione. Dopo /reload compare qui, con il giro più breve tra i nodi.",
+            "Raccogli erbe, minerali o pesca con l'addon attivo: ogni nodo si segna da solo, con zona e posizione. Dopo /reload compare qui, con il percorso di raccolta più breve tra i nodi.",
             "Gather herbs, ore or fish with the addon on: every node is noted by itself, with zone and position. After /reload it shows here, with the shortest loop between the nodes.",
           )}
         />
@@ -329,9 +329,9 @@ function SidePanel(p: { route: Route | null; loading: boolean; selected: number 
   return (
     <aside class="maps-side">
       <Panel
-        title={L("Il tuo giro", "Your loop")}
+        title={L("Il tuo percorso di raccolta", "Your gathering loop")}
         help={L(
-          "Il giro collega i nodi nel modo più breve in linea d'aria: non sa di montagne, acqua o nemici.",
+          "Il percorso collega i nodi nel modo più breve in linea d'aria: non sa di montagne, acqua o nemici.",
           "The loop joins the nodes by the shortest way as the crow flies: it knows nothing of mountains, water or enemies.",
         )}
       >
@@ -360,13 +360,13 @@ function SidePanel(p: { route: Route | null; loading: boolean; selected: number 
       <Panel title={L("Nel gioco", "In game")}>
         <button class="btn primary maps-big maps-send" onClick={sendToAddon}>
           <Send size={15} />
-          {L("Manda il giro all'addon", "Send the loop to the addon")}
+          {L("Manda il percorso all'addon", "Send the loop to the addon")}
         </button>
         <div class="row muted" style={{ gap: "4px" }}>
           {L("Poi in gioco: /reload e /ac route.", "Then in game: /reload and /ac route.")}
           <HelpTip>
             {L(
-              "Poi in gioco scrivi /reload e /ac route. Con TomTom vedi tutti i nodi e la freccia ti porta dal primo; senza TomTom compare il segnalino della mappa, e /ac route next passa al nodo dopo. Sulla mappa del mondo il giro è già disegnato.",
+              "Poi in gioco scrivi /reload e /ac route. Con TomTom vedi tutti i nodi e la freccia ti porta dal primo; senza TomTom compare il segnalino della mappa, e /ac route next passa al nodo dopo. Sulla mappa del mondo il percorso è già disegnato.",
               "Then in game type /reload and /ac route. With TomTom you see every node and the arrow takes you to the first; without TomTom the map's pin appears, and /ac route next moves to the next node. The loop is already drawn on the world map.",
             )}
           </HelpTip>

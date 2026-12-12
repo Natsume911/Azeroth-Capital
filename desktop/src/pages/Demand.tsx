@@ -25,7 +25,7 @@ export function DemandPage() {
           <ItemsPanel
             title={L(`Materiali: domanda attesa tra ${Math.trunc(f.horizon_days)} giorni`, `Materials: expected demand in ${Math.trunc(f.horizon_days)} days`)}
             note={L(
-              "Quanto ogni materiale viene consumato dai craft di ciascuna fascia di livello, pesato su come le fasce stanno cambiando.",
+              "Quanto ogni materiale viene consumato dalle creazioni di ciascuna fascia di livello, pesato su come le fasce stanno cambiando.",
               "How much each material is consumed by the crafts of each level range, weighted by how the ranges are moving.",
             )}
             rows={d.materials}
@@ -254,7 +254,7 @@ function ItemsPanel(p: { title: string; note: string; rows: DemandItemInfo[] }) 
           {L("Niente da mostrare con i dati attuali.", "Nothing to show with the current data.")}
         </div>
       ) : (
-        <Table rows={p.rows} columns={columns} rowKey={(r) => r.item_id} maxHeight="372px" onRow={(r) => store.openItem(r.item_id)} />
+        <Table rows={p.rows} columns={columns} rowKey={(r) => r.item_id} maxHeight="372px" onRow={(r) => store.openItem(r.item_id, r.name)} />
       )}
     </Panel>
   );

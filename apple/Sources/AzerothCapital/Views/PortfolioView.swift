@@ -15,10 +15,10 @@ struct PortfolioView: View {
                 if let p = portfolio {
                     TileGrid {
                         MetricTile(title: L("Patrimonio", "Net worth"), copper: p.gold + p.goodsMarketValue,
-                                   detail: L("oro disponibile ", "gold available ") + Fmt.coins(p.gold), tint: .gold, icon: "banknote")
-                        MetricTile(title: L("Liquidazione", "Liquidation"), copper: p.gold + p.goodsLiquidationValue,
-                                   detail: L("vendendo in 7 giorni senza crollare il prezzo", "selling over 7 days without crashing the price"), icon: "drop",
-                                   help: L("Il valore di liquidazione considera il taglio d'asta e quanto il mercato riesce ad assorbire in una settimana. Oggetti vincolati e varianti senza prezzo non sono conteggiati.",
+                                   detail: L("oro in tasca ", "gold on hand ") + Fmt.coins(p.gold), tint: .gold, icon: "banknote")
+                        MetricTile(title: L("Se vendi tutto in 7 giorni", "If you sell it all in 7 days"), copper: p.gold + p.goodsLiquidationValue,
+                                   detail: L("oro in tasca più gli incassi, dopo il taglio, senza far crollare il prezzo", "gold on hand plus the takings, after the cut, without crashing the price"), icon: "drop",
+                                   help: L("L'oro in tasca più quanto incassi vendendo tutto in 7 giorni: conta il taglio della casa d'aste e quanto il mercato riesce ad assorbire in una settimana. Oggetti vincolati e varianti senza prezzo non sono conteggiati.",
                                            "Liquidation value accounts for the auction cut and how much the market can absorb in a week. Bound items and unpriced variants are not counted."))
                         MetricTile(title: L("Oro", "Gold"), copper: p.gold, icon: "dollarsign.circle")
                         // Where the goods are, as the tile's detail line.
@@ -34,8 +34,8 @@ struct PortfolioView: View {
                             TableColumn(L("Quantità", "Qty")) { pos in Text(Fmt.int(pos.quantity)).numeric() }.width(70)
                             TableColumn(L("Dove", "Where")) { pos in Text(pos.locations.map(Fmt.location).joined(separator: ", ")).foregroundStyle(.secondary) }
                             TableColumn(L("Unitario", "Unit")) { pos in Text(coins: pos.unitMarket).numeric() }
-                            TableColumn(L("Valore", "Value")) { pos in Text(coins: pos.marketValue).numeric() }
-                            TableColumn(L("Liquidazione", "Liquidation")) { pos in Text(coins: pos.liquidationValue).numeric() }
+                            TableColumn(L("Valore di mercato", "Market value")) { pos in Text(coins: pos.marketValue).numeric() }
+                            TableColumn(L("Se vendi tutto in 7 giorni", "If you sell it all in 7 days")) { pos in Text(coins: pos.liquidationValue).numeric() }
                             TableColumn(L("Giorni per vendere", "Days to sell")) { pos in Text(Fmt.days(pos.daysToLiquidate)).numeric() }
                         }
                         .frame(minHeight: 320)
@@ -63,7 +63,7 @@ struct PortfolioView: View {
                         }
                         Table(auctions) {
                             TableColumn(L("Oggetto", "Item")) { a in
-                                Button { model.openItem(a.itemId) } label: {
+                                Button { model.openItem(a.itemId, name: a.name) } label: {
                                     HStack(spacing: 6) {
                                         ItemIcon(icon: a.icon, size: 20)
                                         VStack(alignment: .leading, spacing: 0) {

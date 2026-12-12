@@ -181,7 +181,7 @@ struct CharacterView: View {
                              "For each slot the piece with the most points for the role, across the whole auction house and at any price, among those you can already wear. Green: better than what you wear; grey: you already have better.")) {
             VStack(spacing: 2) {
                 ForEach(Array(s.marketBest.enumerated()), id: \.offset) { _, u in
-                    Button { model.openItem(u.itemId) } label: {
+                    Button { model.openItem(u.itemId, name: u.name) } label: {
                         HStack(spacing: 10) {
                             Text(Fmt.slot(u.slot)).font(.caption).foregroundStyle(.secondary).frame(width: 84, alignment: .leading)
                             ItemIcon(icon: u.icon, quality: u.quality, size: 26, fallback: Fmt.slotSymbol(u.slot))
@@ -293,7 +293,7 @@ struct CharacterView: View {
     }
 
     private func upgradeRow(_ u: UpgradeInfo, _ s: CharacterSheetInfo, showSlot: Bool) -> some View {
-        Button { model.openItem(u.itemId) } label: {
+        Button { model.openItem(u.itemId, name: u.name) } label: {
             HStack(alignment: .top, spacing: 10) {
                 ItemIcon(icon: u.icon, quality: u.quality, size: 30, fallback: Fmt.slotSymbol(u.slot))
                 VStack(alignment: .leading, spacing: 2) {

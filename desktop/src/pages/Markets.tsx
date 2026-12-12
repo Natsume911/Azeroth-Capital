@@ -125,7 +125,7 @@ export function MarketsPage() {
           icon={ArrowLeftRight}
           title={L("Nessun confronto disponibile", "No comparison available")}
           message={L(
-            "Aggiorna i prezzi: il confronto usa le tre case d'asta della stessa regione e dello stesso ruleset.",
+            "Aggiorna i prezzi: il confronto usa le tre case d'aste della stessa regione e dello stesso tipo di reame.",
             "Refresh the prices: the comparison uses the three auction houses of the same region and ruleset.",
           )}
         />
@@ -178,7 +178,7 @@ export function MarketsPage() {
   let help: ComponentChildren = null;
   if (tab === "stock") {
     help = L(
-      "Netto dopo il taglio della casa e il deposito che ci si aspetta di perdere. Un'altra casa è consigliata solo se rende almeno il 10% in più.",
+      "Netto dopo il taglio della casa d'aste e il deposito che ci si aspetta di perdere. Un'altra casa è consigliata solo se rende almeno il 10% in più.",
       "Net after the house's cut and the deposit expected to be lost. Another house is advised only when it brings at least 10% more.",
     );
   } else if (tab === "categories") {
@@ -356,10 +356,11 @@ function BestPanel(p: { d: CrossMarket; onCompare: (o: CrossTrade) => void }) {
           </div>
           <div class="mk-hero-figs">
             <HeroFigure label={L("Quantità", "Quantity")}>{Fmt.int(o.quantity)}</HeroFigure>
-            <HeroFigure label={L("Compri a", "Buy for")}>
-              <span title={L(`${Fmt.coins(o.buy_unit)} l'uno`, `${Fmt.coins(o.buy_unit)} each`)}>
-                <Coins copper={o.buy_total} />
-              </span>
+            <HeroFigure label={L("Spendi", "You spend")}>
+              <Coins copper={o.buy_total} />
+            </HeroFigure>
+            <HeroFigure label={L("Prezzo l'uno", "Price each")}>
+              <Coins copper={o.buy_unit} />
             </HeroFigure>
             <HeroFigure label={L("Profitto", "Profit")}>
               <BandFigure o={o.outcome} fallback={o.net_profit} after={<span class="muted mk-hero-roi">({Fmt.ratio(o.roi)})</span>} />
@@ -561,7 +562,7 @@ function TradeDetail(p: { o: CrossTrade; onClose: () => void; onCompare: () => v
         <button class="btn" onClick={p.onCompare}>
           {L("Confronta le case", "Compare the houses")}
         </button>
-        <button class="btn" onClick={() => store.openItem(o.item_id)}>
+        <button class="btn" onClick={() => store.openItem(o.item_id, o.name)}>
           {L("Apri nel mercato", "Open in Market")}
         </button>
       </div>
@@ -729,7 +730,7 @@ function metrics(): { id: string; value: (h: CrossHouseItem) => ComponentChildre
     { id: L("In vendita", "Listed"), value: (h) => L(`${Fmt.int(h.quantity)} in ${Fmt.int(h.auctions)} aste`, `${Fmt.int(h.quantity)} in ${Fmt.int(h.auctions)} auctions`) },
     { id: L("Venduti al giorno", "Sold a day"), value: (h) => `${Fmt.number(h.sold_per_day)} (${salesName(h.sales)})` },
     { id: L("Quota che si vende", "Sell-through"), value: (h) => (h.sell_through !== null ? Fmt.ratio(h.sell_through) : "—") },
-    { id: L("Giorni di offerta", "Days of supply"), value: (h) => Fmt.days(h.days_of_supply) },
+    { id: L("Tempo per vendere tutto", "Time to sell it all"), value: (h) => Fmt.days(h.days_of_supply) },
     { id: L("Netto per unità venduta", "Net per unit sold"), value: (h) => <Coins copper={h.net_unit} /> },
     { id: L("Comprarne 10", "Buying 10"), value: (h) => cost(h, 10) },
     { id: L("Comprarne 50", "Buying 50"), value: (h) => cost(h, 50) },
@@ -771,7 +772,7 @@ function Comparison(p: { item: CrossItem | null; loading: boolean }) {
         <div class="mk-compare-name">{c.name}</div>
         <span class="caption">#{c.item_id}</span>
         <div class="grow" />
-        <button class="btn" onClick={() => store.openItem(c.item_id)}>
+        <button class="btn" onClick={() => store.openItem(c.item_id, c.name)}>
           {L("Apri nel mercato", "Open in Market")}
         </button>
       </div>

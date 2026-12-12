@@ -102,7 +102,7 @@ local function byName(itemID)
 		for spell, sch in pairs(set) do
 			if type(sch) == "table" and type(sch.name) == "string" and ns.Plain(sch.name):lower() == taught then
 				local v = ns.CraftQueue and ns.CraftQueue.Value and ns.CraftQueue.Value(spell)
-				return { o = sch.out, n = sch.name, p = v and v.profit or nil, d = v and v.sold or nil, local_ = true }
+				return { o = sch.out, n = sch.name, p = v and v.profit or nil, d = v and v.sold or nil, local_ = true, spell = spell, prof = sch.prof }
 			end
 		end
 	end
@@ -115,6 +115,39 @@ function R.Entry(itemID)
 	local r = d and type(d.recipes) == "table" and d.recipes[itemID]
 	if type(r) == "table" and r.o then return r end
 	return byName(itemID)
+end
+
+-- Whether this character knows the recipe an entry teaches: it makes its
+-- product with a recipe it knows, it knows the very spell, or the app names
+-- it among those who know it.
+local function knownBy(r)
+	if makes(r.o) then return true end
+	local c = ns.Char()
+	if r.spell and c and type(c.recipes) == "table" and c.recipes[r.spell] then return true end
+	local others = type(r.w) == "string" and r.w or nil
+	if others and c and type(c.name) == "string" then
+		for name in others:gmatch("[^,]+") do
+			if name:gsub("^%s+", ""):gsub("%s+$", "") == c.name then return true end
+		end
+	end
+	return false
+end
+
+-- An item that teaches a recipe of one of this character's professions,
+-- not known yet: the profession's name (as the game names it); nil for
+-- any other item. Such an item is not sold (Native.lua's verdict, the
+-- lists of what to sell).
+function R.ForMe(itemID)
+	local r = itemID and R.Entry(itemID)
+	if not r or knownBy(r) then return nil end
+	local c = ns.Char()
+	local list = c and type(c.professions) == "table" and c.professions or {}
+	local slug = r.f or (r.prof and ns.ProfessionSlug and ns.ProfessionSlug(r.prof))
+	for _, p in ipairs(list) do
+		if type(p.name) == "string" and ((r.prof and p.name == r.prof) or (slug and ns.ProfessionSlug and ns.ProfessionSlug(p.name) == slug)) then return p.name end
+	end
+	if r.f and ownSkill(r.f) then return professionName(r.f) end
+	return nil
 end
 
 -- What the recipe costs to buy: a merchant's price when one sells it, else
@@ -150,14 +183,8 @@ function R.Advice(itemID)
 	line(ns.T("Insegna", "Teaches"), a.teaches)
 
 	-- Who knows it already.
-	local mine = makes(r.o)
-	local c = ns.Char()
+	local mine = knownBy(r)
 	local others = type(r.w) == "string" and r.w or nil
-	if not mine and others and c and type(c.name) == "string" then
-		for name in others:gmatch("[^,]+") do
-			if name:gsub("^%s+", ""):gsub("%s+$", "") == c.name then mine = true end
-		end
-	end
 	a.known = mine
 	if mine then
 		line(ns.T("La conosci già", "You already know it"), ns.T("non serve comprarla", "no need to buy it"), "known")
@@ -182,9 +209,9 @@ function R.Advice(itemID)
 
 	-- What a craft earns and how fast the product sells.
 	if a.profit then
-		line(ns.T("Profitto per craft", "Profit per craft"), (a.profit < 0 and "-" or "+") .. ns.Money(math.abs(a.profit)), a.profit > 0 and "good" or "bad")
+		line(ns.T("Profitto a creazione", "Profit per craft"), (a.profit < 0 and "-" or "+") .. ns.Money(math.abs(a.profit)), a.profit > 0 and "good" or "bad")
 	else
-		line(ns.T("Profitto per craft", "Profit per craft"), ns.T("sconosciuto: manca un prezzo", "unknown: a price is missing"), "unknown")
+		line(ns.T("Profitto a creazione", "Profit per craft"), ns.T("sconosciuto: manca un prezzo", "unknown: a price is missing"), "unknown")
 	end
 	if a.sold then line(ns.T("Se ne vendono", "Sold a day"), string.format(ns.T("%.1f al giorno", "%.1f"), a.sold)) end
 
@@ -199,19 +226,19 @@ function R.Advice(itemID)
 		a.verdict = ns.T("Non so dire se rende: il prodotto o un reagente non ha un prezzo qui.", "Cannot tell whether it pays: the product or a reagent has no price here.")
 	elseif a.profit <= 0 then
 		a.level = "bad"
-		a.verdict = string.format(ns.T("Non rende: ogni craft perde %s ai prezzi di oggi.", "It does not pay: every craft loses %s at today's prices."), ns.Money(-a.profit))
+		a.verdict = string.format(ns.T("Non rende: ogni creazione perde %s ai prezzi di oggi.", "It does not pay: every craft loses %s at today's prices."), ns.Money(-a.profit))
 	elseif not a.sold or a.sold < THIN then
 		a.level = "slow"
 		a.verdict = ns.T("Rende sulla carta, ma il prodotto si vende poco o non si sa quanto.", "It pays on paper, but the product hardly sells, or it is not known how much.")
 	elseif not price then
 		a.level = "good"
-		a.verdict = ns.T("Ogni craft rende; non conosco il prezzo della ricetta.", "Every craft pays; the recipe's price is not known.")
+		a.verdict = ns.T("Ogni creazione rende; non conosco il prezzo della ricetta.", "Every craft pays; the recipe's price is not known.")
 	else
 		local where = from == "merchant" and ns.T("dal mercante", "at the merchant") or ns.T("al minimo d'asta", "at the lowest auction")
-		local head = string.format(ns.T("A %s %s si ripaga in %d craft", "At %s %s it pays for itself in %d crafts"), ns.Money(math.floor(price + 0.5)), where, a.crafts)
+		local head = string.format(ns.T("A %s %s si ripaga in %d creazioni", "At %s %s it pays for itself in %d crafts"), ns.Money(math.floor(price + 0.5)), where, a.crafts)
 		if r.cd then
 			a.level = "slow"
-			a.verdict = head .. ns.T(", uno per cooldown.", ", one per cooldown.")
+			a.verdict = head .. ns.T(", una per tempo di ricarica.", ", one per cooldown.")
 		elseif a.days <= 7 then
 			a.level = "good"
 			a.verdict = head .. string.format(ns.T(": circa %d giorni vendendo la tua parte.", ": about %d days selling your share."), math.max(1, math.ceil(a.days)))
@@ -256,7 +283,8 @@ end
 function R.Print(limit)
 	local best = R.Best(limit or 8)
 	if not ns.AppData() then
-		ns.Print(ns.T("le ricette da comprare arrivano dall'app: aprila, poi Sincronizza nel terminale.", "the recipes worth buying come from the app: open it, then Sync in the terminal."))
+		ns.Print(ns.NeedsApp({ "Le ricette in vendita che si ripagano", "The recipes on sale that pay for themselves" },
+			{ "passa il mouse su una ricetta all'asta o dal mercante: il tooltip dice se si ripaga.", "hover over a recipe at the auction house or a merchant: the tooltip says whether it pays." }))
 		return 0
 	end
 	if #best == 0 then
@@ -266,8 +294,8 @@ function R.Print(limit)
 	ns.Print(ns.T("ricette in vendita che si ripagano prima, per le tue professioni:", "recipes on sale that pay for themselves soonest, for your professions:"))
 	for _, a in ipairs(best) do
 		print(string.format("  |cff66db80•|r %s — %s %s, +%s %s, %s",
-			a.teaches, ns.T("costa", "costs"), ns.Money(math.floor(a.price + 0.5)), ns.Money(a.profit), ns.T("a craft", "a craft"),
-			string.format(ns.T("si ripaga in %d craft (circa %d giorni)", "pays for itself in %d crafts (about %d days)"), a.crafts, math.max(1, math.ceil(a.days)))))
+			a.teaches, ns.T("costa", "costs"), ns.Money(math.floor(a.price + 0.5)), ns.Money(a.profit), ns.T("a creazione", "a craft"),
+			string.format(ns.T("si ripaga in %d creazioni (circa %d giorni)", "pays for itself in %d crafts (about %d days)"), a.crafts, math.max(1, math.ceil(a.days)))))
 	end
 	return #best
 end

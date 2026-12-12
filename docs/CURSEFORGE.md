@@ -20,16 +20,21 @@ house and bags.
 
 ## What you see in game
 
+- **The first time**: open the auction house. The addon reads every price in a few seconds and says in chat
+  when it is done; then hover an item (its tooltip says what to do with it) and open your profession
+  (each recipe shows what it earns).
 - **Tooltips say what to do with an item**, in one line: *Craft 5 · +60s*, *Sell at 54c (sells within the
   day)*, *Buy 60 · for 20 Elixir of … (also needs 20 Crystal Vial from a merchant and 60 Fire Oil)*,
   *You have 57 · for …: still missing …*. For what you bought, a second line: *Paid 14s each · today they
-  net 13s*. Hold Shift for the details.
+  net 13s*. What your own path to 300 still needs is never offered for sale: *Keep it: your Alchemy path
+  uses it (42)*, *Learn it: your Alchemy path uses it from 90*. Hold Shift for the details.
 - **The profession window shows each recipe's profit** on its row, marks the recipes of your plan and the
   next one of your path to 300, and writes the plan's quantity in the game's own box: you press Create.
 - **The auction house shows your shopping list** over its search, as small buttons: one click runs the
   game's own search and writes the quantity. It never offers half a recipe: the reagents of a craft are
   offered only together, only when the gold you have now pays for all of them and all are on sale within
-  their ceiling; otherwise it says why.
+  their most to pay; otherwise it says why. Each line says what it is for: *to earn*, *to level*, *bargain*,
+  *between houses*, *for the reset*.
 - **Selling: the right price is already written** in the game's sell window, with the advised length and
   one line on why (*fair price, nets 3g 20s*; *careful: under your cost*; a warning when the lowest
   listing is a bait).
@@ -49,7 +54,7 @@ Sell; a *Next step* card) are still there for who wants them: right-click the mi
 tooltips, each recipe's profit, the seller's guard, bargains and the path to 300 work without anything
 else.
 
-**With the free desktop app** (macOS and Windows; its source is on GitHub) the addon receives a plan made
+**With the free desktop app** (macOS and Windows; github.com/Natsume911/Azeroth-Capital, optional) the addon receives a plan made
 for your character: the crafts, bargains and sales of the day within your gold and time, with what each
 should bring as a measured range; the stock to prepare for the weekly raid reset; sales a day measured on
 your own auction house; your accounts and the record of how past advice turned out.
@@ -65,8 +70,10 @@ Azeroth Capital is an independent project, not affiliated with or endorsed by Bl
 Azeroth Capital ti aiuta a fare oro dentro le finestre del gioco: nel tooltip cosa fare con un oggetto,
 nella finestra della professione il profitto di ogni ricetta e la quantità del piano, alla casa d'aste la
 lista della spesa (sempre ricette complete, nei limiti dell'oro che hai) e il prezzo giusto già scritto
-quando vendi. Ogni acquisto, vendita e creazione è un tuo clic. Gratuito, senza account; l'app desktop
-gratuita per Mac e Windows prepara il piano del giorno.
+quando vendi. La prima volta apri la casa d'aste: legge tutti i prezzi in pochi secondi; poi il tooltip di
+ogni oggetto ti dice cosa farne. Quello che serve per salire di professione non te lo fa vendere. Ogni
+acquisto, vendita e creazione è un tuo clic. Gratuito, senza account; l'app desktop gratuita (facoltativa)
+per Mac e Windows prepara il piano del giorno: github.com/Natsume911/Azeroth-Capital.
 
 ---
 

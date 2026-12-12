@@ -42,7 +42,7 @@ struct MarketView: View {
                                 Chip(text: Fmt.liquidity(r.liquidity.grade), color: Color.liquidity(r.liquidity.grade))
                                 Text(Fmt.days(r.liquidity.daysOfSupply)).font(.caption).foregroundStyle(.secondary)
                             }
-                            .help(L("Giorni di offerta: quanto durerebbero le scorte in vendita al ritmo attuale di vendita.", "Days of supply: how long the listed stock lasts at the current sales pace."))
+                            .help(L("Tempo per vendere tutto: quanto durerebbe quello in vendita al ritmo di vendita di oggi. ", "Time to sell it all: how long what is on sale lasts at today's pace of sales. ") + Fmt.glossary("liquidita"))
                         }
                         .width(min: 80, ideal: 90)
                         TableColumn(L("7 gg", "7 d"), value: \.weekSortKey) { r in Sparkline(values: r.sparkline).frame(height: 18) }.width(min: 50, ideal: 64)
@@ -119,7 +119,7 @@ struct MarketView: View {
             if (table?.totalItems ?? 0) > 500 {
                 Text(L("Primi 500 per", "Top 500 by")).foregroundStyle(.secondary)
                 Picker(L("Primi 500 per", "Top 500 by"), selection: $sort) {
-                    Text(L("Giro d'affari", "Turnover")).tag("turnover")
+                    Text(L("Oro scambiato", "Turnover")).tag("turnover")
                     Text(L("Vendite al giorno", "Sold a day")).tag("velocity")
                     Text(L("Quantità", "Quantity")).tag("quantity")
                     Text(L("Variazione", "Change")).tag("change")
@@ -186,6 +186,9 @@ struct ItemDetailView: View {
     @State private var lastTime: LastTimePathInfo?
     /// The path's point under the pointer, with its label on the chart.
     @State private var pathHover: PathPointInfo?
+    /// The stock advice for this item, when the player holds some: the
+    /// verdict at the top.
+    @State private var advice: StockAdviceInfo?
 
     var body: some View {
         ScrollView {
@@ -194,6 +197,7 @@ struct ItemDetailView: View {
                 // action (watch) before the forecast and the statistics.
                 VStack(alignment: .leading, spacing: 14) {
                     header(d)
+                    verdict(d)
                     if let e = event, let i = eventItem { eventNote(e, i) }
                     chart(d)
                     if !refs.isEmpty { referencesPanel }
@@ -236,6 +240,48 @@ struct ItemDetailView: View {
         eventItem = event?.items.first { $0.itemId == id }
         lastTime = await model.quietCall { try $0.lastTimePath(market: market, itemId: id) } ?? nil
         pathHover = nil
+        advice = (await model.quietCall { try $0.stockAdvice(market: market) } ?? []).first { $0.itemId == id }
+    }
+
+    /// The verdict, first: what to do with the units held (the stock
+    /// advice, the same words as Production › Your stock), else the best of
+    /// disenchant, merchant and auction, else how it sells here; how long
+    /// what is on sale takes to sell, in plain words.
+    @ViewBuilder
+    private func verdict(_ d: ItemDetail) -> some View {
+        let head: String? = {
+            if let a = advice, a.action != "keep" { return StockAdviceView.short(a) }
+            if let de = d.disenchant, de.best != "unknown", de.best != "tie" { return disenchantVerdict(de) }
+            if let a = advice { return StockAdviceView.short(a) }
+            if let l = d.liquidity {
+                let sold = l.soldPerDay.map { Fmt.number($0) } ?? "—"
+                return L("Non ne hai. Liquidità \(Fmt.liquidity(l.grade)): circa \(sold) venduti al giorno.", "You hold none. Liquidity \(Fmt.liquidity(l.grade)): about \(sold) sold a day.")
+            }
+            return nil
+        }()
+        // The whole sentence under the head, without saying it twice.
+        let more: String? = advice.flatMap { a -> String? in
+            guard a.action != "keep" else { return nil }
+            let full = StockAdviceView.detail(a)
+            let short = StockAdviceView.short(a)
+            let rest = full.hasPrefix(short) ? String(full.dropFirst(short.count)).trimmingCharacters(in: .whitespaces) : full
+            return rest.isEmpty ? nil : rest
+        }
+        let supply = d.liquidity?.daysOfSupply
+        if head != nil || supply != nil {
+            VStack(alignment: .leading, spacing: 3) {
+                if let head { Text(head).font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true) }
+                if let more, more != head { Text(more).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if let supply {
+                    Text(L("Tempo per vendere tutto quello in vendita, al ritmo di oggi: \(Fmt.days(supply))", "Time to sell everything on sale, at today's pace: \(Fmt.days(supply))"))
+                        .font(.caption).foregroundStyle(.secondary)
+                        .help(Fmt.glossary("liquidita"))
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.gold.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+        }
     }
 
     private func eventNote(_ e: GameEventInfo, _ i: EventItemInfo) -> some View {
@@ -634,7 +680,7 @@ struct ItemDetailView: View {
     /// Every reference price side by side, as traders compare them.
     private var referencesPanel: some View {
         Panel(title: L("Riferimenti di prezzo", "Price references"),
-              help: L("Le altre case d'aste sono quelle della stessa regione e ruleset, all'ultimo aggiornamento (massimo 2 giorni).", "Other houses are those of the same region and ruleset, at their last refresh (at most 2 days old).")) {
+              help: L("Le altre case d'aste sono quelle della stessa regione e dello stesso tipo di reame, all'ultimo aggiornamento (massimo 2 giorni).", "Other houses are those of the same region and ruleset, at their last refresh (at most 2 days old).")) {
             let market = refs.first(where: { $0.kind == "market" })?.value
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12, alignment: .leading)], alignment: .leading, spacing: 10) {
                 ForEach(refs, id: \.kind) { r in
@@ -689,8 +735,8 @@ struct ItemDetailView: View {
                 if let base {
                     HStack(spacing: 24) {
                         stat(L("Venduti al giorno", "Sold per day"), Fmt.number(base.soldPerDay))
-                        stat(L("Giro d'affari al giorno", "Turnover per day"), Fmt.coins(base.turnoverPerDay))
-                        stat(L("Giorni di offerta", "Days of supply"), Fmt.days(base.daysOfSupply))
+                        stat(L("Oro scambiato al giorno", "Turnover per day"), Fmt.coins(base.turnoverPerDay))
+                        stat(L("Tempo per vendere tutto", "Time to sell it all"), Fmt.days(base.daysOfSupply))
                     }
                 }
                 if let region = Self.regionSales(d.quote) {
@@ -934,7 +980,7 @@ struct ItemDetailView: View {
             return "\(chance(r.chance)) \(qty)× \(r.name)"
         }.joined(separator: " · ")
         return Panel(title: L("Disincanto", "Disenchant"),
-                     help: L("Stima dalle regole del gioco classico: ogni risultato con la sua probabilità, al prezzo di questa casa meno la commissione (o a quello del mercante, se paga di più). Nel gioco l'addon mostra anche la media dei tuoi disincanti.",
+                     help: L("Stima dalle regole del gioco classico: ogni risultato con la sua probabilità, al prezzo di questa casa meno il taglio della casa d'aste (o a quello del mercante, se paga di più). Nel gioco l'addon mostra anche la media dei tuoi disincanti.",
                              "An estimate from the classic game's rules: each result with its chance, at this house's price less the cut (or a merchant's, when it pays more). In game the addon also shows the average of your own disenchants.")) {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(options) { o in

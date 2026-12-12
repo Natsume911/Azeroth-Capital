@@ -102,6 +102,9 @@ final class AppModel: ObservableObject {
     /// The search the market page opens with (an item's id, from a link
     /// elsewhere): the table shows that item, not the whole market.
     @Published var marketQuery: String?
+    /// The recipe (spell id) Production › Plan opens on, from a link (nil:
+    /// none).
+    @Published var craftingFocus: UInt32?
     /// The character the Production page shows (nil: every character).
     @Published var craftingCharacter: String?
     /// The character the Character page shows (nil: the one played last).
@@ -193,7 +196,7 @@ final class AppModel: ObservableObject {
         do {
             let s = try await client.run { try $0.settings() }
             settings = s
-            Lang.current = s.language
+            Lang.current = Lang.of(s)
             market = MarketId(region: s.region, ruleset: s.ruleset, house: s.house)
         } catch {
             errorMessage = readableError(error)
@@ -229,7 +232,7 @@ final class AppModel: ObservableObject {
         change(&s)
         guard s != settings else { return }
         settings = s
-        Lang.current = s.language
+        Lang.current = Lang.of(s)
         market = MarketId(region: s.region, ruleset: s.ruleset, house: s.house)
         if refresh { settingsRefreshPending = true }
         let previous = settingsWrite
@@ -442,11 +445,21 @@ final class AppModel: ObservableObject {
         go(to: .settings)
     }
 
-    /// The market page on one item: the table filtered to it, its detail open.
-    func openItem(_ id: UInt32) {
+    /// The market page on one item: the table filtered to it, its detail
+    /// open. The search box shows the item's name when the link knows it (a
+    /// number means nothing to a player), else its id.
+    func openItem(_ id: UInt32, name: String? = nil) {
         selectedItem = id
-        marketQuery = String(id)
+        let n = name?.trimmingCharacters(in: .whitespaces) ?? ""
+        marketQuery = n.isEmpty ? String(id) : n
         go(to: .market)
+    }
+
+    /// Production › Plan on one recipe (a craft line's own page): the row
+    /// shown and marked.
+    func openRecipe(_ spellId: UInt32) {
+        craftingFocus = spellId
+        openProduction("planner")
     }
 
     /// The Adventure Guide now (the Atlas's button). False without keys.

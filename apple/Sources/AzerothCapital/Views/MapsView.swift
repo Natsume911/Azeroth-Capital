@@ -103,7 +103,7 @@ struct MapsView: View {
                     .padding(8)
                 if let r = route, !r.points.isEmpty {
                     Picker("", selection: $wholeZone) {
-                        Text(L("Sul giro", "On the loop")).tag(false)
+                        Text(L("Sul percorso", "On the loop")).tag(false)
                         Text(L("Zona intera", "Whole zone")).tag(true)
                     }
                     .pickerStyle(.segmented)
@@ -168,8 +168,8 @@ struct MapsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.gap) {
                 if let r = route, !r.points.isEmpty {
-                    Panel(title: L("Il tuo giro", "Your loop"),
-                          help: L("Il giro collega i nodi nel modo più breve in linea d'aria: non sa di montagne, acqua o nemici.",
+                    Panel(title: L("Il tuo percorso di raccolta", "Your gathering loop"),
+                          help: L("Il percorso collega i nodi nel modo più breve in linea d'aria: non sa di montagne, acqua o nemici.",
                                   "The loop joins the nodes by the shortest way as the crow flies: it knows nothing of mountains, water or enemies.")) {
                         Text(L("\(r.points.count) nodi, in quest'ordine", "\(r.points.count) nodes, in this order"))
                             .font(.title3.weight(.semibold))
@@ -202,14 +202,14 @@ struct MapsView: View {
                         Button {
                             Task { await model.exportAddonData() }
                         } label: {
-                            Label(L("Manda il giro all'addon", "Send the loop to the addon"), systemImage: "paperplane.fill")
+                            Label(L("Manda il percorso all'addon", "Send the loop to the addon"), systemImage: "paperplane.fill")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
                         HStack(spacing: 4) {
                             Text(L("Poi in gioco: /reload e /ac route.", "Then in game: /reload and /ac route.")).font(.callout).foregroundStyle(.secondary)
-                            HelpTip(L("Poi in gioco scrivi /reload e /ac route. Con TomTom vedi tutti i nodi e la freccia ti porta dal primo; senza TomTom compare il segnalino della mappa, e /ac route next passa al nodo dopo. Sulla mappa del mondo il giro è già disegnato.",
+                            HelpTip(L("Poi in gioco scrivi /reload e /ac route. Con TomTom vedi tutti i nodi e la freccia ti porta dal primo; senza TomTom compare il segnalino della mappa, e /ac route next passa al nodo dopo. Sulla mappa del mondo il percorso è già disegnato.",
                                       "Then in game type /reload and /ac route. With TomTom you see every node and the arrow takes you to the first; without TomTom the map's pin appears, and /ac route next moves to the next node. The loop is already drawn on the world map."))
                         }
                         Button(L("Copia i punti per TomTom (/way)", "Copy the points for TomTom (/way)")) { copy(r.wayCommands.joined(separator: "\n")) }
@@ -218,7 +218,7 @@ struct MapsView: View {
                 } else {
                     EmptyState(icon: "leaf", title: L("Nessun nodo", "No nodes"),
                                message: L("Raccogli con l'addon attivo, poi /reload.", "Gather with the addon on, then /reload."),
-                               help: L("Raccogli erbe, minerali o pesca con l'addon attivo: ogni nodo si segna da solo, con zona e posizione. Dopo /reload compare qui, con il giro più breve tra i nodi.",
+                               help: L("Raccogli erbe, minerali o pesca con l'addon attivo: ogni nodo si segna da solo, con zona e posizione. Dopo /reload compare qui, con il percorso di raccolta più breve tra i nodi.",
                                        "Gather herbs, ore or fish with the addon on: every node is noted by itself, with zone and position. After /reload it shows here, with the shortest loop between the nodes."))
                 }
             }

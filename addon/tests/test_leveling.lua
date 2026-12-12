@@ -122,7 +122,7 @@ check(rows[1].learn == nil and rows[3].learn and rows[3].learn.how == "trainer_e
 check(rows[4].learn and rows[4].learn.how == "auction" and rows[4].learn.item == 4567 and rows[4].learn.cost == 500, "an item that teaches it, and its price")
 local _, right = L.RowText(rows[3], skill)
 check(has(right, "impara") and has(right, "×" .. rows[3].crafts) and not has(select(2, L.RowText(rows[1], skill)), "impara"), "the row of a recipe to learn says so: " .. right)
-check(L.Explain(rows[3], skill)[1] == "Prima impara Elixir of Lion's Strength: dovrebbe insegnarla l'istruttore intorno ad abilità 85 (stima).", "an estimate is called one: " .. L.Explain(rows[3], skill)[1])
+check(L.Explain(rows[3], skill)[1] == "Prima impara Elixir of Lion's Strength dall'istruttore, al più tardi da abilità 85 (da confermare dall'istruttore).", "an estimate is called one, to be confirmed at the trainer: " .. L.Explain(rows[3], skill)[1])
 -- Once a trainer's window listed it, the tooltip gives the real skill at once.
 check(not has(table.concat(L.Explain(rows[3], skill, "alchemy"), "\n"), "letto nella sua finestra"), "nothing read at a trainer yet: nothing claimed")
 AzerothCapitalDB.trainers = { alchemy = { at = mock.now, lines = { ["Elisir di forza leonina"] = { s = 50, c = 100, i = 2454, t = mock.now } } } }
@@ -132,7 +132,7 @@ check(L.Explain(rows[3], skill, "alchemy")[1] == "Prima impara Elixir of Lion's 
 AzerothCapitalDB.trainers = { alchemy = { at = mock.now, lines = { ["Altro"] = { s = 80, c = 100, i = 999, t = mock.now } } } }
 check(not has(L.Explain(rows[3], skill, "alchemy")[1], "non c'era"), "another character's window says nothing about this one")
 ns.Char().trainers = { alchemy = { r = 80, t = mock.now } }
-check(has(L.Explain(rows[3], skill, "alchemy")[1], "(stima). Nella finestra dell'istruttore che hai aperto non c'era"), "a trainer that does not list it: said, not hidden: " .. L.Explain(rows[3], skill, "alchemy")[1])
+check(has(L.Explain(rows[3], skill, "alchemy")[1], "(da confermare dall'istruttore). Nella finestra dell'istruttore che hai aperto non c'era"), "a trainer that does not list it: said, not hidden: " .. L.Explain(rows[3], skill, "alchemy")[1])
 ns.Char().trainers = { alchemy = { r = 20, t = mock.now } }
 check(not has(L.Explain(rows[3], skill, "alchemy")[1], "non c'era"), "a trainer of the first recipes says nothing about the later ones")
 ns.Char().trainers = nil
@@ -146,6 +146,41 @@ check(L.Explain(L.Rows(p, skill, cap)[4], skill)[1] == "Hai «Recipe: Elixir of 
 check(L.Status(p, { L.Rows(p, 110, 150)[1] }, 110, 150, "alchemy") == "Abilità 110 di 150. Hai «Recipe: Elixir of Wisdom» nelle borse: usalo. Poi fino a 150: 1 passo, circa 64 creazioni, netto " .. ns.Money(8500) .. ". Il percorso si ferma a 150: il rango Esperto chiede il livello 20 (sei al 12).",
 	"the status line is short: " .. L.Status(p, { L.Rows(p, 110, 150)[1] }, 110, 150, "alchemy"))
 counts[4567] = nil
+-- The step a recipe still to learn stands in front of, in one sentence
+-- (the profession window's pane and key), and the task it makes.
+check(L.LearnFirst(rows[3]) == "Per salire: prima impara Elixir of Lion's Strength dall'istruttore (da abilità 85, " .. ns.Money(rows[3].learn.cost) .. ", da confermare), poi " .. rows[3].crafts .. " creazioni fino a 110.",
+	"to level, first learn it: " .. tostring(L.LearnFirst(rows[3])))
+check(L.LearnTitle(rows[3]) == "Impara Elixir of Lion's Strength dall'istruttore" and L.LearnFirst(rows[1]) == nil and L.LearnTitle(rows[1]) == nil, "the task, and nothing for a recipe known")
+AzerothCapitalDB.trainers = { alchemy = { at = mock.now, lines = { ["Elisir di forza leonina"] = { s = 50, c = 100, i = 2454, t = mock.now } } } }
+check(L.LearnFirst(rows[3], "alchemy") == "Per salire: prima impara Elixir of Lion's Strength dall'istruttore (da abilità 50, " .. ns.Money(100) .. "), poi " .. rows[3].crafts .. " creazioni fino a 110.",
+	"the trainer's own word once its window was read: " .. tostring(L.LearnFirst(rows[3], "alchemy")))
+ns.SetLanguage("en")
+check(L.LearnFirst(rows[3], "alchemy") == "To level: first learn Elixir of Lion's Strength at the trainer (from skill 50, " .. ns.Money(100) .. "), then " .. rows[3].crafts .. " crafts to 110.",
+	"in English: " .. tostring(L.LearnFirst(rows[3], "alchemy")))
+check(L.LearnTitle(rows[3]) == "Learn Elixir of Lion's Strength at the trainer", "the task in English")
+AzerothCapitalDB.trainers = nil
+check(L.LearnFirst(rows[3]) == "To level: first learn Elixir of Lion's Strength at the trainer (from skill 85, " .. ns.Money(rows[3].learn.cost) .. ", to be confirmed), then " .. rows[3].crafts .. " crafts to 110.", "an estimate in English: " .. tostring(L.LearnFirst(rows[3])))
+ns.SetLanguage("it")
+check(has(L.LearnFirst(rows[4]), "Per salire: prima compra l'oggetto che insegna Elixir of Wisdom all'asta (circa " .. ns.Money(500) .. "), poi"), "an item to buy first: " .. tostring(L.LearnFirst(rows[4])))
+-- A merchant the addon saw sells the item: who and where.
+AzerothCapitalDB.merchants = { [7001] = { name = "Mercante (demo)", items = { { i = 4567, p = 100, n = 1, a = 1 } } } }
+AzerothCapitalDB.places = { ["npc:7001"] = { k = "merchant", n = "Mercante (demo)", id = 7001, map = 1440, x = 30, y = 40, z = "Ashenvale" } }
+local m = L.MerchantOf(4567)
+check(m and m.price == 100 and m.text == "Mercante (demo) (Ashenvale)", "the merchant and where the addon noted them: " .. tostring(m and m.text))
+local bought = { k = "c", id = 3171, n = "Elixir of Wisdom", a = 110, b = 150, y = 90, g = 130, x = 10, c = 0, r = 100, v = 0, l = "vendor", ls = 0, li = 4567, p = 3383, made = 0, kept = 0, ah = 0, ve = 0, m = {}, t = {} }
+check(L.LearnText(bought, L.Learn(bought)) == "Prima compra «Recipe: Elixir of Wisdom» da Mercante (demo) (Ashenvale) (" .. ns.Money(100) .. ") e usalo: insegna Elixir of Wisdom.",
+	"the learn line names them: " .. L.LearnText(bought, L.Learn(bought)))
+-- In a zone for higher levels than the character's: said.
+local levels = C_Map.GetMapLevels
+C_Map.GetMapLevels = function(map) if map == 1440 then return 45, 55 end end
+check(L.MerchantOf(4567).text == "Mercante (demo) (Ashenvale: zona per i livelli 45–55, sei al " .. UnitLevel("player") .. ")", "a zone for higher levels: " .. L.MerchantOf(4567).text)
+C_Map.GetMapLevels = levels
+AzerothCapitalDB.merchants, AzerothCapitalDB.places = nil, nil
+-- What the path weighed, cut for a pane with little room.
+local alt = L.AltLines({ t = { "Da 1 a 2.", "Alternative considerate: Beta +5s, 3 creazioni in più. Non usabili qui: Delta (non so dove si impara)." } })
+check(alt and #alt == 2 and alt[1] == "Alternative considerate: Beta +5s, 3 creazioni in più." and alt[2] == "Non usabili qui: Delta (non so dove si impara).", "the alternatives line in two: " .. tostring(alt and table.concat(alt, " | ")))
+check(L.AltLines({ t = { "Da 1 a 2." } }) == nil and #L.AltLines({ alt = "Alternatives considered: no other known recipe takes all of this stretch." }) == 1, "none without the line; the own path's own")
+
 -- The game's own name of a recipe (the client's language) when it has one.
 C_Spell = { GetSpellName = function(id) return id == 3170 and "Elisir di forza leonina" or nil end }
 check(L.Name(p.steps[3]) == "Elisir di forza leonina" and L.Name(p.steps[1]) == "Minor Healing Potion", "a recipe is called as the profession window calls it")
@@ -270,7 +305,7 @@ C.recipe = nil
 C.Refresh()
 check(has(cp.rows[2].left:GetText(), "80–110 Elixir of Lion's Strength") and not has(cp.rows[2].left:GetText(), "Lavorante"), "the rank learned is no longer a step")
 check(cp.craft:GetText() == "Ricetta da imparare" and not cp.craft:IsEnabled(), "a recipe to learn cannot be crafted yet")
-check(has(cp.rows[2].right:GetText(), "impara") and has(cp.status:GetText(), "Abilità 80 di 150. Prima impara Elixir of Lion's Strength: dovrebbe insegnarla l'istruttore"), "and the panel says what to do first: " .. tostring(cp.status:GetText()))
+check(has(cp.rows[2].right:GetText(), "impara") and has(cp.status:GetText(), "Abilità 80 di 150. Prima impara Elixir of Lion's Strength dall'istruttore, al più tardi da abilità 85"), "and the panel says what to do first: " .. tostring(cp.status:GetText()))
 -- Once learned (the profession window lists it as known) it can.
 learned[3170] = true
 ns.CaptureRecipes()
@@ -326,6 +361,46 @@ check(t.n == 24 and t.up == 14 and math.abs(t.exp - 12) < 1e-9, "yellow and gree
 check(has(L.Measured(), "14 punti su 24; la regola ne prevedeva 12."), "and the count is said: " .. tostring(L.Measured()))
 L.Count(p, 424242, 75, 76)
 check(t.n == 24, "a craft that is not of the path is left out")
+
+-- -------------------------------------------- the guide's learn task
+-- The path's next recipe is still to learn: the guide says so first, in
+-- the form the recipe is learned (trainer, or the item at the auction
+-- house), and never as a craft.
+do
+	local c = ns.Char()
+	local profs = c.professions
+	local function learnTask()
+		for _, task in ipairs(ns.Session.Tasks()) do if task.key == "learn" then return task end end
+		return nil
+	end
+	local function crafts()
+		local n = 0
+		for _, task in ipairs(ns.Session.Tasks()) do if task.key == "craft" and task.prof == "Alchimia" then n = n + 1 end end
+		return n
+	end
+	c.recipes = c.recipes or {}
+	local recipes = c.recipes
+	local knew = recipes[3170]
+	recipes[3170] = nil
+	skill, cap = 80, 150
+	c.professions = { { name = "Alchimia", rank = 80, max = 150 } }
+	local task = learnTask()
+	check(task and task.title == "Impara Elixir of Lion's Strength dall'istruttore" and task.place == nil and crafts() == 0,
+		"a recipe from the trainer: the task, and no craft of it: " .. tostring(task and task.title))
+	local card = ns.Session.Card()
+	check(card.task and card.task.key == "learn" and card.button.kind == "none", "the card says it, with no button that would do something else")
+	skill = 115
+	c.professions[1].rank = 115
+	task = learnTask()
+	check(task and has(task.title, "all'asta") and task.place == "auction" and task.item == 4567 and crafts() == 0,
+		"a recipe sold at the auction house: buy it there: " .. tostring(task and task.title))
+	recipes[3170] = knew or { }
+	skill, c.professions[1].rank = 80, 80
+	check(learnTask() == nil and crafts() == 1, "once learned the task is gone, and the craft takes its place")
+	recipes[3170] = knew
+	c.professions = profs
+	skill, cap = 150, 150
+end
 
 io.write(string.format("leveling tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

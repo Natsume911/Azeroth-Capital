@@ -193,7 +193,7 @@ function G.Assess(a)
 		if alt and best then
 			local miss = math.floor((1 - alt.p_first) * 10 + 0.5)
 			local diff = math.floor((alt.net - best.net) * q + 0.5)
-			text = text .. string.format(T("; a %d h scade %d volte su 10, %s%s.", "; at %d h it expires %d times in 10, %s%s."), alt.hours, miss, diff < 0 and "−" or "+", money(math.abs(diff)))
+			text = text .. string.format(T("; a %d h scade %d volte su 10, %s%s.", "; at %d h it expires %d times in 10, %s%s."), alt.hours, miss, diff < 0 and "-" or "+", money(math.abs(diff)))
 		else
 			text = text .. "."
 		end

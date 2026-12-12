@@ -60,6 +60,13 @@ local function count(n, it1, itN, en1, enN)
 	return n .. " " .. (n == 1 and ns.T(it1, en1) or ns.T(itN, enN))
 end
 
+-- Your auctions with someone selling for less: «2 tue aste hanno qualcuno
+-- sotto di te» ("superata" is the game's word for an outbid bid).
+function S.UndercutWords(n)
+	if n == 1 then return ns.T("1 tua asta ha qualcuno sotto di te", "1 auction of yours is undercut") end
+	return string.format(ns.T("%d tue aste hanno qualcuno sotto di te", "%d auctions of yours are undercut"), n)
+end
+
 -- Hours since the app wrote its prices and lists (nil without them).
 function S.DataAgeHours()
 	local d = ns.AppData()
@@ -164,7 +171,8 @@ end
 
 -- The crafts the bags allow now, in the guide's order: the plan's (the
 -- most profitable first), the stock for the reset's, then a path's
--- stretch. Each { spell, n, name, prof, kind }.
+-- stretch, or the recipe it asks to learn first. Each { spell, n, name,
+-- prof, kind }; a recipe to learn: { kind = "learn", title, place, item }.
 function S.Crafts()
 	local out = {}
 	local C = ns.CraftQueue
@@ -220,6 +228,15 @@ function S.Crafts()
 			out[#out + 1] = { kind = "rank", name = tostring(step.rank.step.n), prof = p.name, places = step.rank.step.places }
 		elseif step and step.known and not step.enchant and step.n > 0 then
 			out[#out + 1] = { kind = "path", spell = step.spell, n = step.n, name = step.name, prof = p.name }
+		elseif step and not step.known and step.learn and ns.Leveling and ns.Leveling.LearnTitle then
+			-- The path's next recipe is still to learn: that comes first.
+			local learn = step.learn
+			local title = ns.Leveling.LearnTitle(step.row)
+			local inBags = learn.item and (tonumber(learn.have) or 0) > 0
+			if title then
+				out[#out + 1] = { kind = "learn", title = title, prof = p.name, item = learn.item,
+					place = not inBags and (learn.how == "vendor" and "merchant" or learn.how == "auction" and "auction") or nil }
+			end
 		end
 	end
 	return out
@@ -251,7 +268,7 @@ function S.Tasks()
 	if not d then
 		local scan = ns.Scan and ns.Scan.ForHouse(ns.Scan.Market())
 		if not scan or ns.Now() - (tonumber(scan.at) or 0) > 12 * 3600 then
-			add({ key = "prices", place = "auction", title = ns.T("Apri la casa d'aste: i prezzi si leggono da soli", "Open the auction house: prices are read by themselves") })
+			add({ key = "prices", place = "auction", title = ns.T("Apri la casa d'aste: leggo tutti i prezzi in pochi secondi", "Open the auction house: I read all its prices in a few seconds") })
 		end
 	end
 
@@ -311,6 +328,8 @@ function S.Tasks()
 	for _, k in ipairs(S.Crafts()) do
 		if k.kind == "rank" then
 			add({ key = "rank", place = "trainer", title = string.format(ns.T("Impara %s dall'istruttore", "Learn %s at the trainer"), k.name), places = k.places })
+		elseif k.kind == "learn" then
+			add({ key = "learn", place = k.place, item = k.item, prof = k.prof, title = k.title })
 		else
 			local what = k.kind == "reset" and ns.T(" per il reset", " for the reset") or (k.kind == "path" and ns.T(" (verso 300)", " (to 300)") or "")
 			add({ key = "craft", place = "craft", spell = k.spell, n = k.n, prof = k.prof, kind = k.kind, name = k.name,
@@ -340,7 +359,7 @@ function S.Tasks()
 		if n.kind == "undercut" then undercut = undercut + 1 end
 	end
 	if undercut > 0 and not (Q and Q.checkedAt and Q.checkedAt >= (tonumber(d.generated) or 0)) then
-		add({ key = "undercut", place = "auction", count = undercut, title = string.format(ns.T("Ricontrolla %s", "Check %s"), count(undercut, "asta superata", "aste superate", "undercut auction", "undercut auctions")) })
+		add({ key = "undercut", place = "auction", count = undercut, title = string.format(ns.T("Ricontrolla le tue aste: %s", "Check your auctions: %s"), S.UndercutWords(undercut)) })
 	end
 	-- A planned craft whose set cannot be completed, when nothing else is
 	-- to buy: last, so it holds up nothing.
@@ -367,7 +386,7 @@ local function auctionTitle()
 	elseif Q.mode == "post" then
 		return string.format(ns.T("Metti all'asta %s", "Post %s"), count(n, "oggetto", "oggetti", "item", "items"))
 	end
-	return string.format(ns.T("Annulla %s", "Cancel %s"), count(n, "asta superata", "aste superate", "undercut auction", "undercut auctions"))
+	return string.format(ns.T("Annulla %s", "Cancel %s"), count(n, "asta con qualcuno sotto di te", "aste con qualcuno sotto di te", "undercut auction", "undercut auctions"))
 end
 
 -- What the craft at the open profession window is: the plan's batch, the
@@ -379,7 +398,7 @@ local function craftHere()
 	if e then return { kind = "plan", spell = e.spell, n = math.min(e.n, e.craftable), name = e.name } end
 	local openName = openProfession()
 	for _, k in ipairs(S.Crafts()) do
-		if k.kind ~= "plan" and k.kind ~= "rank" and (not k.prof or not openName or sameProfession(k.prof, openName)) then return k end
+		if k.kind ~= "plan" and k.kind ~= "rank" and k.kind ~= "learn" and (not k.prof or not openName or sameProfession(k.prof, openName)) then return k end
 	end
 	return nil
 end
@@ -399,10 +418,12 @@ function S.Card()
 		card.title = ns.T("Per cominciare", "To start")
 		local key = S.Key()
 		card.after = {
-			"|cff9d9d9d•|r " .. ns.T("Apri la casa d'aste: i prezzi si leggono da soli", "Open the auction house: prices are read by themselves"),
-			(key and "|cff60ff60✓|r " or "|cff9d9d9d•|r ") .. ns.T("Scegli un tasto (facoltativo)", "Choose a key (optional)"),
-			"|cff9d9d9d•|r " .. ns.T("Collega l'app gratuita per il computer (facoltativo)", "Connect the free desktop app (optional)"),
+			"|cff9d9d9d•|r " .. ns.T("Apri la casa d'aste: leggo tutti i prezzi in pochi secondi", "Open the auction house: I read all its prices in a few seconds"),
+			(key and (ns.TICK .. " ") or "|cff9d9d9d•|r ") .. ns.T("Scegli un tasto per il Prossimo passo (facoltativo)", "Choose a key for the Next step (optional)"),
+			"|cff9d9d9d•|r " .. ns.T("App desktop gratuita (facoltativa): ", "Free desktop app (optional): ") .. ns.APP_URL,
 		}
+		-- The app's link, to copy (the game cannot open it).
+		card.link = true
 		-- At the auction house already, the scan is on its way: no button.
 		current = S.at == "auction" and { key = "other" } or { key = "prices", place = "auction" }
 	end
@@ -431,7 +452,7 @@ function S.Card()
 		end
 	elseif not current and S.at then
 		for _, t in ipairs(tasks) do
-			if t.place == S.at and t.key ~= "craft" then
+			if t.place == S.at and t.key ~= "craft" and t.key ~= "learn" then
 				local E = ns.Errands
 				local doable = (S.at == "mail" and t.key == "mail")
 					or (S.at == "merchant" and E and #E.VendorList() > 0)
@@ -471,7 +492,9 @@ function S.Card()
 	elseif S.syncDone and ns.Now() - S.syncDone < 600 then
 		card.note = GREEN .. ns.T("Dati dell'app aggiornati.", "The app's data is up to date.") .. "|r"
 	elseif S.syncNothing then
-		card.note = ORANGE .. ns.T("L'app non ha scritto dati nuovi: è aperta? Poi Sincronizza nel terminale.", "The app wrote no new data: is it open? Then Sync in the terminal.") .. "|r"
+		card.note = ORANGE .. (d and ns.T("L'app non ha scritto dati nuovi: è aperta? Poi Sincronizza nel terminale.", "The app wrote no new data: is it open? Then Sync in the terminal.")
+			or string.format(ns.T("L'app non ha scritto dati: è installata e aperta? Si scarica da %s.", "The app wrote no data: is it installed and open? It downloads from %s."), ns.APP_DOWNLOAD)) .. "|r"
+		card.link = not d or nil
 	else
 		local age = S.DataAgeHours()
 		if age and age > STALE_HOURS then
@@ -794,6 +817,12 @@ local function build()
 	f.button = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
 	f.button:SetSize(WIDTH - 24, 28)
 	f.button:SetScript("OnClick", function() S.Press() end)
+	-- The free app's link, to copy (the first time, or when it is missing).
+	f.link = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	f.link:SetSize(WIDTH - 24, 18)
+	f.link:SetText(ns.T("Copia il link dell'app gratuita", "Copy the free app's link"))
+	f.link:SetScript("OnClick", function() ns.CopyAppLink() end)
+	f.link:Hide()
 	-- At the bottom: the key, or a small button to choose one.
 	f.key = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
 	f.key:SetSize(WIDTH - 24, 18)
@@ -856,6 +885,14 @@ function S.Refresh()
 	else
 		f.note:SetText("")
 		f.note:Hide()
+	end
+	if card.link then
+		f.link:ClearAllPoints()
+		f.link:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y - 2)
+		f.link:Show()
+		y = y - 22
+	else
+		f.link:Hide()
 	end
 	-- The big button, or the secure one that opens a profession.
 	local b = card.button
@@ -1006,15 +1043,23 @@ function S.StepWords(t)
 		end
 	end
 	if t.sell and (t.sell.count or 0) > 0 then
-		sell = string.format(ns.T("vendi %s", "sell %s"), count(t.sell.count, "prodotto", "prodotti", "product", "products"))
+		sell = string.format(ns.T("vendi %s", "sell %s"), count(t.sell.count, "oggetto", "oggetti", "item", "items"))
 	end
 	return buy, craft, sell
 end
 
+-- "Guadagno previsto circa 38 g" (nil without the day's number).
+function S.GainText(t)
+	if not t.gold then return nil end
+	return string.format(ns.T("Guadagno previsto circa %s", "Expected profit about %s"), S.GoldText(t.gold))
+end
+
 -- The login's one chat line (nil when there is nothing to say):
---   "oggi compra 6 materiali, crea 5 Elixir, vendi 4 prodotti: circa 38 g."
--- the first time "apri la casa d'aste, i prezzi si leggono da soli.", and
--- the undercut auctions the app found at the end of it.
+--   "oggi compra 6 materiali, crea 5 Elixir, vendi 4 oggetti. Guadagno
+--   previsto circa 38 g. Clic sul pulsante della minimappa: il prossimo
+--   passo."
+-- the first time "prima volta? Apri la casa d'aste: …", and the undercut
+-- auctions the app found at the end of it.
 function S.LoginLine()
 	local t = S.Today()
 	local d = ns.AppData()
@@ -1024,20 +1069,25 @@ function S.LoginLine()
 	end
 	local line
 	if t.first then
-		line = ns.T("apri la casa d'aste, i prezzi si leggono da soli.", "open the auction house, prices are read by themselves.")
+		line = ns.T("prima volta? Apri la casa d'aste: leggo tutti i prezzi in pochi secondi. Poi il tooltip di ogni oggetto ti dice cosa farne.",
+			"first time? Open the auction house: I read all its prices in a few seconds. Then every item's tooltip tells you what to do with it.")
 	elseif t.other then
 		line = t.other.title .. ". " .. (t.other.detail or "")
 	else
 		local parts = {}
 		for _, w in ipairs({ S.StepWords(t) }) do if w then parts[#parts + 1] = w end end
 		if #parts > 0 then
-			line = ns.T("oggi ", "today ") .. table.concat(parts, ", ")
-				.. (t.gold and (": " .. string.format(ns.T("circa %s", "about %s"), S.GoldText(t.gold))) or "") .. "."
+			local gain = S.GainText(t)
+			line = ns.T("oggi ", "today ") .. table.concat(parts, ", ") .. "." .. (gain and (" " .. gain .. ".") or "")
+			-- Where the steps are, one click away.
+			if ns.db and ns.db.settings.minimap ~= false then
+				line = line .. " " .. ns.T("Clic sul pulsante della minimappa: il prossimo passo.", "Click the minimap button: the next step.")
+			end
 		end
 	end
 	if undercut > 0 then
-		local said = string.format(ns.T("%s secondo l'app: guardale nella scheda Aste della casa d'aste.", "%s according to the app: see the auction house's Auctions tab."),
-			count(undercut, "asta superata", "aste superate", "undercut auction", "undercut auctions"))
+		local said = string.format(ns.T("%s, secondo l'app: guardale nella scheda Aste della casa d'aste.", "%s, according to the app: see the auction house's Auctions tab."),
+			S.UndercutWords(undercut))
 		line = line and (line .. " " .. said) or said
 	elseif not line then
 		-- Nothing to do: what probably sold while away, when the app said so.
@@ -1078,7 +1128,7 @@ ns.On("PLAYER_LOGIN", function()
 		if update then ns.Print(update) end
 		-- Undercuts also in the middle of the screen, with the alert's sound.
 		if undercut > 0 then
-			local text = count(undercut, "asta superata", "aste superate", "auction undercut", "auctions undercut")
+			local text = S.UndercutWords(undercut)
 			if UIErrorsFrame and UIErrorsFrame.AddMessage then UIErrorsFrame:AddMessage(text, 1, 0.6, 0.2) end
 			if ns.db.settings.alertSound ~= false and PlaySound and SOUNDKIT and SOUNDKIT.TELL_MESSAGE then PlaySound(SOUNDKIT.TELL_MESSAGE) end
 		end
@@ -1138,6 +1188,22 @@ function ns.Sync()
 		return false
 	end
 	if not ReloadUI then return false end
+	-- No data from the app has ever been loaded: there is nothing to
+	-- exchange, and a reload would only lead to «no new data». The first
+	-- press says where the free app is (its link to copy); a second press
+	-- soon after, from a player who has just installed it, reloads.
+	if not ns.AppData() and not S.SyncPending() then
+		local asked = S.syncAsked and ns.Now() - S.syncAsked < 120
+		if not asked then
+			S.syncAsked = ns.Now()
+			ns.Print(string.format(ns.T("Sincronizza serve all'app desktop gratuita (facoltativa): si scarica da %s. Senza app l'addon fa tutto da solo con i prezzi della casa d'aste. Già installata e aperta? Premi di nuovo: ricarico il gioco e leggo i suoi dati.",
+				"Sync is for the free desktop app (optional): it downloads from %s. Without it the addon does everything by itself with the auction house's prices. Already installed and open? Press again: I reload the game and read its data."), ns.APP_DOWNLOAD))
+			ns.CopyAppLink()
+			if ns.Terminal and ns.Terminal.Refresh then ns.Safe(ns.Terminal.Refresh) end
+			return false
+		end
+		S.syncAsked = nil
+	end
 	if S.SyncPending() then
 		-- The second press loads: the first press's time stands.
 		ns.db.sync.loads = (tonumber(ns.db.sync.loads) or 0) + 1

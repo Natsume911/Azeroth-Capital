@@ -140,12 +140,12 @@ impl Engine {
                 let cooldown = r.cooldown_secs.is_some();
                 let price = q.min_buyout;
                 let (crafts, days, level) = payback_at(settings.market_share, Some(price), profit, sold, cooldown);
-                let head = format!("{} {} {}", tr(&settings, "Si ripaga in", "It pays for itself in"), crafts.unwrap_or(0), tr(&settings, "craft", "crafts"));
+                let head = format!("{} {} {}", tr(&settings, "Si ripaga in", "It pays for itself in"), crafts.unwrap_or(0), tr(&settings, "creazioni", "crafts"));
                 let (verdict, reason) = if learners.is_empty() && !known_by.is_empty() && later.is_empty() {
                     ("known", tr(&settings, "La conoscete già.", "You already know it."))
                 } else {
                     let reason = match (level, profit) {
-                        ("bad", Some(p)) if p <= 0 => format!("{} {}", tr(&settings, "Non rende: ogni craft perde", "It does not pay: every craft loses"), money(-p)),
+                        ("bad", Some(p)) if p <= 0 => format!("{} {}", tr(&settings, "Non rende: ogni creazione perde", "It does not pay: every craft loses"), money(-p)),
                         ("unknown", _) => tr(&settings, "Non so dire se rende: il prodotto o un reagente non ha un prezzo qui.", "Cannot tell whether it pays: the product or a reagent has no price here."),
                         ("slow", _) if sold.map_or(true, |s| s < THIN) => tr(&settings, "Rende sulla carta, ma il prodotto si vende poco o non si sa quanto.", "It pays on paper, but the product hardly sells, or it is not known how much."),
                         ("slow", _) if cooldown => format!("{head}{}", tr(&settings, ", uno per cooldown.", ", one per cooldown.")),

@@ -68,10 +68,13 @@ do
 	local bar = A.bar
 	local texts = {}
 	for i = 1, 4 do texts[i] = bar.chips[i] and bar.chips[i]:IsShown() and bar.chips[i].text:GetText() end
-	check(texts[1] == "Firebloom ×80 ≤ 1s 10c" and texts[2] == "Fire Oil ×60 ≤ 3s" and texts[3] == "Gromsblood ×20 ≤ 4s",
-		"the chips follow the crafts (Firebloom and Fire Oil, then Gromsblood), not the app's order: " .. table.concat({ tostring(texts[1]), tostring(texts[2]), tostring(texts[3]) }, " | "))
+	-- Each chip has a dot of what it is for (the word in its tooltip);
+	-- what does not fit goes behind "+N".
+	check(texts[1] == "|cff66db80•|r Firebloom ×80 max 1s 10c" and texts[2] == "|cff66db80•|r Fire Oil ×60 max 3s"
+		and texts[3] == "|cff66db80•|r Gromsblood ×20 max 4s" and A.ChipText(A.shown[3]) == "Gromsblood ×20 max 4s · |cff66db80per guadagnare|r" and bar.more:IsShown() and bar.more.text:GetText() == "+1",
+		"the chips follow the crafts (Firebloom and Fire Oil, then Gromsblood), not the app's order: " .. table.concat({ tostring(texts[1]), tostring(texts[2]), tostring(A.shown[3] and A.ChipText(A.shown[3])) }, " | "))
 	local last = A.shown[#A.shown]
-	check(#A.shown == 4 and A.ChipText(last) == "Flying Tiger Goggles ×2 ≤ 10s", "the bargain after the sets, within the gold they leave: " .. tostring(last and A.ChipText(last)))
+	check(#A.shown == 4 and A.ChipText(last) == "Flying Tiger Goggles ×2 max 10s · |cff6fb8ffoccasione|r", "the bargain after the sets, within the gold they leave: " .. tostring(last and A.ChipText(last)))
 	check(not bar.why:IsShown(), "nothing held back: no line")
 	-- The chip's tooltip names the craft and the rest of the set.
 	GameTooltip = mock.newTooltip()
@@ -85,7 +88,7 @@ do
 	local d = ah.CommoditiesBuyFrame.BuyDisplay
 	check(ah.selected == W.FIREBLOOM and d.QuantityInput.value == 80, "a click: the buy page gets the sets' 80: " .. tostring(d.QuantityInput.value))
 	local ceiling = A.Added(d).ceiling
-	check(ceiling and has(ceiling:GetText(), "Tetto 1s 10c · 80 per 20 Elixir of Greater Firepower e un'altra ricetta") and has(ceiling:GetText(), "servono anche 20 Crystal Vial dal mercante e 60 Fire Oil"),
+	check(ceiling and has(ceiling:GetText(), "Prezzo massimo 1s 10c · 80 per 20 Elixir of Greater Firepower e un'altra ricetta · |cff66db80per guadagnare|r") and has(ceiling:GetText(), "servono anche 20 Crystal Vial dal mercante e 60 Fire Oil"),
 		"the line under the price names the craft and the rest of the set: " .. tostring(ceiling and ceiling:GetText()))
 end
 
@@ -105,7 +108,7 @@ do
 	local t = mock.newTooltip()
 	mock.tooltipHooks[1](t, { id = W.FIREBLOOM })
 	local text = table.concat(t.lines, "\n")
-	check(has(t.lines[1], "Compra 60 · per 20 Elixir of Greater Firepower") and has(text, "Da comprare | 60") and has(text, "Oro 100g, riserva del piano 25g: spendibili 75g"), "with Shift, the ceiling and the gold: " .. text)
+	check(has(t.lines[1], "Compra 60 · per 20 Elixir of Greater Firepower") and has(text, "Da comprare | 60") and has(text, "Oro 100g: 25g restano da parte (riserva), puoi spenderne 75g"), "with Shift, the ceiling and the gold: " .. text)
 	IsShiftKeyDown = function() return false end
 end
 
@@ -117,13 +120,13 @@ do
 	check(batch(r, W.ELIXIR).fit == 1 and batch(r, W.BRUTE).fit == 0, "one craft of the first fits (10s 70c), the second's 9s 20c no longer does")
 	local n = needs(r.lines)
 	check(n[W.FIREBLOOM] == 3 and n[W.FIRE_OIL] == 3 and n[W.VIAL] == 1 and n[W.GROMSBLOOD] == nil, "only one complete set is offered: 3 Firebloom, 3 Fire Oil, 1 vial")
-	check(r.why[1] == "Elixir of Brute Force: oro insufficiente per un set completo", "the batch that fits nothing says why: " .. tostring(r.why[1]))
+	check(r.why[1] == "Elixir of Brute Force: l'oro non basta per tutti i materiali di una creazione", "the batch that fits nothing says why: " .. tostring(r.why[1]))
 	A.RefreshChips()
-	check(A.bar.chips[1].text:GetText() == "Firebloom ×3 ≤ 1s 10c" and A.bar.chips[2].text:GetText() == "Fire Oil ×3 ≤ 3s" and not (A.bar.chips[3] and A.bar.chips[3]:IsShown()),
+	check(A.bar.chips[1].text:GetText() == "|cff66db80•|r Firebloom ×3 max 1s 10c" and A.bar.chips[2].text:GetText() == "|cff66db80•|r Fire Oil ×3 max 3s" and not (A.bar.chips[3] and A.bar.chips[3]:IsShown()),
 		"the chips: one set, nothing of the other craft, no bargain beyond the gold")
-	check(A.bar.why:IsShown() and A.bar.why:GetText() == "Elixir of Brute Force: oro insufficiente per un set completo", "the strip says why in one line: " .. tostring(A.bar.why:GetText()))
+	check(A.bar.why:IsShown() and A.bar.why:GetText() == "Elixir of Brute Force: l'oro non basta per tutti i materiali di una creazione", "the strip says why in one line: " .. tostring(A.bar.why:GetText()))
 	local v = N.Verdict(W.GROMSBLOOD)
-	check(v and v.kind == "wait" and v.text == "Non comprarlo ora: l'oro non basta per un set completo di Elixir of Brute Force", "the held-back reagent's tooltip says not to buy it now: " .. tostring(v and v.text))
+	check(v and v.kind == "wait" and v.text == "Non comprarlo ora: l'oro non basta per tutti i materiali di una creazione di Elixir of Brute Force", "the held-back reagent's tooltip says not to buy it now: " .. tostring(v and v.text))
 end
 
 -- ---------------------------------------------- gold for no complete set
@@ -131,12 +134,12 @@ W.state(mock, ns, { money = W.KEPT + 500 })
 do
 	local r = S.Compute()
 	check(#r.lines == 0 and #r.loose == 0 and r.spent == 0, "nothing offered")
-	check(S.WhyLine(r) == "Elixir of Greater Firepower: oro insufficiente per un set completo (+1)", "one line, and how many more: " .. tostring(S.WhyLine(r)))
+	check(S.WhyLine(r) == "Elixir of Greater Firepower: l'oro non basta per tutti i materiali di una creazione (+1)", "one line, and how many more: " .. tostring(S.WhyLine(r)))
 	A.RefreshChips()
-	check(A.bar:IsShown() and not A.bar.chips[1]:IsShown() and has(A.bar.why:GetText(), "oro insufficiente"), "the strip stays, with the reason and no chip")
+	check(A.bar:IsShown() and not A.bar.chips[1]:IsShown() and has(A.bar.why:GetText(), "l'oro non basta"), "the strip stays, with the reason and no chip")
 	mock.printed = {}
 	AzerothCapital_Next()
-	check(has(table.concat(mock.printed, " "), "Elixir of Greater Firepower: oro insufficiente per un set completo"), "the key says why instead of searching: " .. table.concat(mock.printed, " "))
+	check(has(table.concat(mock.printed, " "), "Elixir of Greater Firepower: l'oro non basta per tutti i materiali di una creazione"), "the key says why instead of searching: " .. table.concat(mock.printed, " "))
 end
 
 -- ---------------------------------- a reagent of the set absent from the scan
@@ -146,9 +149,9 @@ do
 	check(batch(r, W.ELIXIR).fit == 0 and batch(r, W.ELIXIR).limit == "scan" and batch(r, W.BRUTE).fit == 10, "the batch whose Fire Oil is not on sale is held back whole; the other is not")
 	local n = needs(r.lines)
 	check(n[W.FIREBLOOM] == 20 and n[W.FIRE_OIL] == nil and n[W.VIAL] == 10, "only the second craft's Firebloom and vials: not the first's 60 Firebloom")
-	check(r.why[1] == "Elixir of Greater Firepower: manca Fire Oil sotto il tetto — non comprare il resto", "and why: " .. tostring(r.why[1]))
+	check(r.why[1] == "Elixir of Greater Firepower: nessuno vende Fire Oil sotto il prezzo massimo — non comprare il resto", "and why: " .. tostring(r.why[1]))
 	local v = N.Verdict(W.FIRE_OIL)
-	check(v and v.text == "Non comprarlo ora: per Elixir of Greater Firepower manca Fire Oil sotto il tetto", "the missing reagent's tooltip: " .. tostring(v and v.text))
+	check(v and v.text == "Non comprarlo ora: per Elixir of Greater Firepower nessuno vende Fire Oil sotto il prezzo massimo", "the missing reagent's tooltip: " .. tostring(v and v.text))
 	-- The game's own search, newer than the scan, finds Fire Oil after all.
 	mock.commodityResults[W.FIRE_OIL] = { { unitPrice = 280, quantity = 100, numOwnerItems = 0 } }
 	r = S.Compute()
@@ -207,7 +210,7 @@ end
 W.state(mock, ns, { bags = { [W.FIREBLOOM] = 80, [W.FIRE_OIL] = 60, [W.VIAL] = 30, [W.GROMSBLOOD] = 20 } })
 do
 	local v = N.Verdict(W.FIRE_OIL)
-	check(v and v.text == "Hai 60 · per 20 Elixir of Greater Firepower: il set è completo", "everything held: the set is complete: " .. tostring(v and v.text))
+	check(v and v.text == "Hai 60 · per 20 Elixir of Greater Firepower: hai tutti i materiali", "everything held: the set is complete: " .. tostring(v and v.text))
 	check(#S.Compute().lines == 0, "and nothing to buy")
 end
 
@@ -241,13 +244,13 @@ do
 	local entries = {}
 	for _, e in ipairs(Q.entries) do entries[#entries + 1] = string.format("%d:%d", e.i, e.need) end
 	check(table.concat(entries, ",") == "4625:3,6371:3", "the panel's Buy tab: the one complete set: " .. table.concat(entries, ","))
-	check(has(Q.status, "Elixir of Brute Force: oro insufficiente per un set completo"), "and its status says why the other waits: " .. tostring(Q.status))
+	check(has(Q.status, "Elixir of Brute Force: l'oro non basta per tutti i materiali di una creazione"), "and its status says why the other waits: " .. tostring(Q.status))
 	-- The guide's card and the key away from the auction house.
 	local buy, sets
 	for _, t in ipairs(ns.Session.Tasks()) do
 		if t.key == "buy" then buy = t elseif t.key == "sets" then sets = t end
 	end
-	check(buy and buy.count == 2 and buy.detail == "Elixir of Brute Force: oro insufficiente per un set completo", "the card's buy step: 2 materials, and why the rest waits: " .. tostring(buy and buy.title))
+	check(buy and buy.count == 2 and buy.detail == "Elixir of Brute Force: l'oro non basta per tutti i materiali di una creazione", "the card's buy step: 2 materials, and why the rest waits: " .. tostring(buy and buy.title))
 	-- The terminal: the cycle and the Production rows.
 	local c = ns.Terminal.Cycle()
 	check(c.buy == 2 and c.merchant == 1 and c.cost == 3 * 100 + 3 * 250, "the terminal's cycle counts the complete set only: " .. c.buy .. " " .. c.cost)
@@ -264,7 +267,7 @@ do
 	ns.Command("shop")
 	print = oldPrint
 	local out = table.concat(printed, "\n")
-	check(has(out, "Firebloom × 3") and has(out, "Compra 3 · per 1 Elixir of Greater Firepower") and has(out, "Elixir of Brute Force: oro insufficiente"), "/ac shop: " .. out)
+	check(has(out, "Firebloom × 3") and has(out, "Compra 3 · per 1 Elixir of Greater Firepower") and has(out, "Elixir of Brute Force: l'oro non basta"), "/ac shop: " .. out)
 end
 
 -- ------------------------- what the units held cost, and what they net today
@@ -277,14 +280,14 @@ do
 	G.Ask = function(id) if id == W.FIREBLOOM then return 1369 end return ask(id) end
 	local p = ns.Paid(W.FIREBLOOM)
 	check(p and p.units == 100 and p.unit == 1400, "the app's price paid for the units held")
-	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 14s l'una · oggi ne ricavi 13s: −1g in tutto", "the line: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
+	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 14s l'una · oggi ne ricavi 13s: -1g in tutto", "the line: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
 	ns.SetLanguage("en")
-	check(ns.PaidLine(W.FIREBLOOM) == "Paid 14s each · today they net 13s: −1g in all", "in English: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
+	check(ns.PaidLine(W.FIREBLOOM) == "Paid 14s each · today they net 13s: -1g in all", "in English: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
 	ns.SetLanguage("it")
 	-- The tooltip: the verdict first, the price paid second.
 	local t = mock.newTooltip()
 	mock.tooltipHooks[1](t, { id = W.FIREBLOOM })
-	check(t.lines[1]:find("Hai 100 · per 20 Elixir of Greater Firepower", 1, true) == 1 and t.lines[2] == "|cffaaaaaaPagate 14s l'una · oggi ne ricavi 13s: −1g in tutto|r", "the tooltip: " .. table.concat(t.lines, " / "))
+	check(t.lines[1]:find("Hai 100 · per 20 Elixir of Greater Firepower", 1, true) == 1 and t.lines[2] == "|cffaaaaaaPagate 14s l'una · oggi ne ricavi 13s: -1g in tutto|r", "the tooltip: " .. table.concat(t.lines, " / "))
 	-- Bought since the export, by the addon (20 more, on their way by
 	-- mail): the newest units first (FIFO sells the oldest first), the
 	-- app's lots for the rest.
@@ -292,11 +295,11 @@ do
 	Q.Record(W.FIREBLOOM, 20, 20000)
 	p = ns.Paid(W.FIREBLOOM)
 	check(p.units == 120 and p.unit == math.floor((20 * 1000 + 100 * 1400) / 120 + 0.5), "20 bought at 10s since, the app's 100 at 14s: " .. p.unit)
-	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 13s 33c l'una · oggi ne ricavi 13s: −39s 60c in tutto", "and the line follows: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
+	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 13s 33c l'una · oggi ne ricavi 13s: -39s 60c in tutto", "and the line follows: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
 	-- More held than any purchase explains: the line says how many it is for.
 	ns.db.purchases.log = {}
 	C_Item.GetItemCount = function(id) if id == W.FIREBLOOM then return 150 end return 0 end
-	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 14s l'una (100 di 150) · oggi ne ricavi 13s: −1g in tutto", "part of them: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
+	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 14s l'una (100 di 150) · oggi ne ricavi 13s: -1g in tutto", "part of them: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
 	-- A gain says so; no price today, the price paid alone.
 	G.Ask = function(id) if id == W.FIREBLOOM then return 2000 end return ask(id) end
 	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 14s l'una (100 di 150) · oggi ne ricavi 19s: +5g in tutto", "a gain: " .. tostring(ns.PaidLine(W.FIREBLOOM)))

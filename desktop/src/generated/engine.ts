@@ -1507,8 +1507,43 @@ export interface LevelingStepInfo {
   rank: string;
   /** `trainer`, `book` or `quest`, for a rank. */
   how: string;
+  /** What the trainer asks for a rank (read in a trainer's window: `fee_known`); a book's or a quest's rank asks nothing (known, 0). */
+  fee: number;
+  fee_known: boolean;
+  /** Who sells the recipe's item and where, when a merchant the addon saw sells it ("Merchant (Zone)"). */
+  learn_where: string;
+  /** What the crafts over the average (enough 19 times in 20) cost in materials. */
+  spare_cost: number;
+  /** The best other recipes weighed for the stretch, and the recipes that give points there and could not be used, with why. */
+  alternatives: LevelingAlternativeInfo[];
+  excluded: LevelingExcludedInfo[];
+  /** Both in one sentence (also the last of `lines`). */
+  alt_line: string;
   /** The step in sentences, its sum included. */
   lines: string[];
+}
+
+/** A recipe that could take a stretch instead of the path's own. */
+export interface LevelingAlternativeInfo {
+  spell_id: number;
+  name: string;
+  /** What the stretch would cost more in gold on it (below zero: less, for more crafts). */
+  extra: number;
+  crafts: number;
+  /** Crafts more (below zero: fewer) than the path's recipe takes. */
+  extra_crafts: number;
+  /** Its price, counted in `extra`. */
+  recipe_cost: number;
+}
+
+/** A recipe that gives points in a stretch and could not be used. */
+export interface LevelingExcludedInfo {
+  spell_id: number;
+  name: string;
+  /** `no_source`, `no_price`, `not_taught`, `doubtful`, `cooldown`. */
+  why: string;
+  /** The reason in words. */
+  text: string;
 }
 
 export interface LevelingBuyInfo {
@@ -1539,7 +1574,16 @@ export interface LevelingViewInfo {
   net: number;
   crafts: number;
   rank_costs: number;
+  /** What trainers ask for the ranks on the way (as their windows read in game said), and how many ranks' fees are not known (not counted). */
+  rank_fees: number;
+  fees_unknown: number;
   spare_crafts: number;
+  /** What the materials of the spare crafts cost. */
+  spare_cost: number;
+  /** The net cost with everything: materials, recipes, ranks (books, quests, known fees), less what is sold back; below zero a gain. */
+  total: number;
+  /** The gold to keep aside to be safe 19 times in 20 (the spare crafts' materials, recipes and ranks included, before selling back). */
+  keep_aside: number;
   /** Why the path ends before the target, in words (empty when it does not). */
   stop: string;
   notes: string[];

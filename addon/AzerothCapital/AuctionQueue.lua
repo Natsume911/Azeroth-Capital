@@ -702,7 +702,7 @@ function Q.RefreshSets()
 					for _, b in ipairs(sets.batches) do
 						if b.spell == spell then e.loss = ns.Sets.WhyNot(b) end
 					end
-					e.loss, e.held = e.loss or ns.T("set incompleto", "set incomplete"), true
+					e.loss, e.held = e.loss or ns.T("materiali incompleti", "set incomplete"), true
 				end
 			end
 		end
@@ -771,7 +771,8 @@ local function finishBuy()
 		if #left > 0 then warn = warn .. string.format(ns.T(" I %d materiali solo per loro non si comprano.", " The %d materials only for them are not bought."), #left) end
 		text = text .. " " .. warn
 	elseif gaining > 0 then
-		text = text .. " " .. string.format(ns.T("Margini controllati adesso: %d craft del piano in guadagno.", "Margins checked right now: %d planned crafts still pay."), gaining)
+		text = text .. " " .. (gaining == 1 and ns.T("Margini controllati adesso: 1 creazione del piano in guadagno.", "Margins checked right now: 1 planned craft still pays.")
+			or string.format(ns.T("Margini controllati adesso: %d creazioni del piano in guadagno.", "Margins checked right now: %d planned crafts still pay."), gaining))
 	end
 	setStatus(text)
 	Q.Idle()
@@ -866,10 +867,10 @@ local function continueScan()
 	-- The app's undercut notices are answered for this session.
 	Q.checkedAt = ns.Now()
 	if #undercut > 0 then
-		setStatus(string.format(ns.T("%d aste superate: annullale un clic alla volta.", "%d auctions undercut: cancel them one click at a time."), #undercut)
+		setStatus(string.format(ns.T("%d tue aste hanno qualcuno sotto di te: annullale un clic alla volta.", "%d auctions undercut: cancel them one click at a time."), #undercut)
 			.. (held > 0 and string.format(ns.T(" Altre %d meglio lasciarle (annullare perde il deposito).", " %d more are better left (cancelling loses the deposit)."), held) or ""))
 	elseif held > 0 then
-		setStatus(string.format(ns.T("%d aste superate, ma conviene lasciarle: ripubblicare andrebbe sotto il minimo o le unità più economiche si vendono presto.", "%d auctions undercut, but better left: a repost would go below the floor, or the cheaper units sell soon."), held))
+		setStatus(string.format(ns.T("%d tue aste hanno qualcuno sotto di te, ma conviene lasciarle: ripubblicare andrebbe sotto il minimo o le unità più economiche si vendono presto.", "%d auctions undercut, but better left: a repost would go below the floor, or the cheaper units sell soon."), held))
 	else
 		setStatus(ns.T("Tutte le tue aste sono le più economiche.", "All your auctions are the cheapest."))
 	end
@@ -1007,14 +1008,14 @@ local function analyse(e, rows)
 		end
 		if not Q.scanAll then
 			if e.hold == "floor" then
-				setStatus(string.format(ns.T("%s: superata a %s, sotto il tuo minimo %s: meglio aspettare (annullare perde il deposito).", "%s: undercut at %s, below your floor %s: better wait (cancelling loses the deposit)."), e.name, ns.Money(competitor), ns.Money(e.floor)))
+				setStatus(string.format(ns.T("%s: c'è chi vende a %s, sotto il tuo minimo %s: meglio aspettare (annullare perde il deposito).", "%s: undercut at %s, below your floor %s: better wait (cancelling loses the deposit)."), e.name, ns.Money(competitor), ns.Money(e.floor)))
 			elseif e.hold == "soon" then
-				setStatus(string.format(ns.T("%s: superata, ma davanti ci sono solo %d unità e se ne vendono circa %d al giorno: meglio aspettare (annullare perde il deposito).", "%s: undercut, but only %d units are ahead and about %d sell a day: better wait (cancelling loses the deposit)."), e.name, e.ahead, math.floor(e.sold + 0.5)))
+				setStatus(string.format(ns.T("%s: qualcuno sotto di te, ma davanti ci sono solo %d unità e se ne vendono circa %d al giorno: meglio aspettare (annullare perde il deposito).", "%s: undercut, but only %d units are ahead and about %d sell a day: better wait (cancelling loses the deposit)."), e.name, e.ahead, math.floor(e.sold + 0.5)))
 			else
 				local cost = e.undercut and ns.Guard and ns.Guard.CancelCost and ns.Guard.CancelCost(e)
 				e.cancelCost = cost
 				setStatus(e.undercut
-					and string.format(ns.T("%s: superata (%s contro il tuo %s).", "%s: undercut (%s vs your %s)."), e.name, ns.Money(competitor), ns.Money(e.mine))
+					and string.format(ns.T("%s: c'è chi vende a %s, tu a %s.", "%s: undercut (%s vs your %s)."), e.name, ns.Money(competitor), ns.Money(e.mine))
 						.. (cost and (" " .. cost.text) or ns.T(" Annullare perde il deposito.", " Cancelling loses the deposit."))
 					or string.format(ns.T("%s: sei ancora il più economico.", "%s: you are still the cheapest."), e.name))
 			end
@@ -1094,7 +1095,7 @@ function Q.BuyCurrent()
 	if e.set then
 		Q.RefreshSets()
 		if e.need <= 0 then
-			setStatus(string.format("%s: %s.", e.name, e.loss or ns.T("set incompleto", "set incomplete")))
+			setStatus(string.format("%s: %s.", e.name, e.loss or ns.T("materiali incompleti", "set incomplete")))
 			return false
 		end
 	end

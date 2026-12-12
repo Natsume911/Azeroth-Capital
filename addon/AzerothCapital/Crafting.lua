@@ -609,7 +609,7 @@ function C.PriceSource()
 	if Auctionator and ns.Auctionator and ns.Auctionator.Price and type(Auctionator.API) == "table" then
 		return ns.T("Prezzi: quelli di Auctionator. Una scansione all'asta li aggiorna tutti.", "Prices: Auctionator's. A scan at the auction house refreshes them all.")
 	end
-	return ns.T("Nessun prezzo: apri la casa d'aste (la scansione parte da sola) o usa l'app.", "No prices: open the auction house (the scan starts by itself) or use the app.")
+	return ns.T("Nessun prezzo: apri la casa d'aste, li leggo in pochi secondi.", "No prices: open the auction house, I read them in a few seconds.")
 end
 
 C.view = "plan"    -- "plan", "recipes" or "level"
@@ -717,8 +717,9 @@ end
 
 local function profitText(v)
 	if not v.profit then return "|cff9e9e9e" .. ns.T("manca un prezzo", "a price is missing") .. "|r" end
-	local color = v.profit >= 0 and "|cff66db80" or "|cffff5c54"
-	local text = color .. (v.profit < 0 and "-" or "+") .. ns.Money(math.abs(v.profit)) .. "|r"
+	local even = math.floor(math.abs(v.profit) + 0.5) == 0
+	local color = even and "|cff9e9e9e" or (v.profit > 0 and "|cff66db80" or "|cffff5c54")
+	local text = color .. (even and ns.T("pari", "even") or ((v.profit < 0 and "-" or "+") .. ns.Money(math.abs(v.profit)))) .. "|r"
 	if v.outlet == "merchant" then text = text .. " |cff9e9e9e" .. ns.T("(mercante)", "(merchant)") .. "|r" end
 	if v.sold then text = text .. string.format(" |cff9e9e9e· %d%s|r", math.floor(v.sold + 0.5), ns.T("/g", "/d")) end
 	return text
@@ -762,7 +763,7 @@ function C.Explain(v)
 	local tool = C.MissingTool(v.spell)
 	if tool then lines[#lines + 1] = string.format(ns.T("Serve %s: non ce l'hai.", "Needs %s: you do not have it."), C.ToolName(tool)) end
 	if v.profit then
-		lines[#lines + 1] = string.format(ns.T("Profitto per craft: %s%s", "Profit per craft: %s%s"), (v.profit < 0 and "-" or "+") .. ns.Money(math.abs(v.profit)), v.margin and string.format(" (%d%%)", math.floor(v.margin * 100 + 0.5)) or "")
+		lines[#lines + 1] = string.format(ns.T("Profitto a creazione: %s%s", "Profit per craft: %s%s"), (v.profit < 0 and "-" or "+") .. ns.Money(math.abs(v.profit)), v.margin and string.format(" (%d%%)", math.floor(v.margin * 100 + 0.5)) or "")
 		if v.sellReagents then lines[#lines + 1] = ns.T("Rende di più vendere i reagenti così come sono.", "Selling the reagents as they are pays more.") end
 	else
 		lines[#lines + 1] = string.format(ns.T("Manca il prezzo di: %s.", "No price for: %s."), table.concat(v.missing, ", "))
@@ -784,9 +785,9 @@ end
 -- The sum behind the cost of a point, for the tooltip of its row.
 function C.ExplainPoint(v)
 	local p, lines = v.point, {}
-	local colour = ({ [0] = ns.T("arancione: un punto a ogni craft", "orange: a point at every craft"), [1] = ns.T("gialla: circa 3 punti ogni 4 craft (stima)", "yellow: about 3 points in 4 crafts (estimate)"), [2] = ns.T("verde: circa 1 punto ogni 4 craft (stima)", "green: about 1 point in 4 crafts (estimate)") })[v.rank]
+	local colour = ({ [0] = ns.T("arancione: un punto a ogni creazione", "orange: a point at every craft"), [1] = ns.T("gialla: circa 3 punti ogni 4 creazioni (stima)", "yellow: about 3 points in 4 crafts (estimate)"), [2] = ns.T("verde: circa 1 punto ogni 4 creazioni (stima)", "green: about 1 point in 4 crafts (estimate)") })[v.rank]
 	lines[#lines + 1] = ns.T("Ricetta ", "Recipe ") .. colour .. (p.ups > 1 and string.format(ns.T(", fino a %d punti", ", up to %d points"), p.ups) or "") .. "."
-	lines[#lines + 1] = string.format(ns.T("Reagenti per un craft: %s.", "Reagents for one craft: %s."), ns.Money(v.cost))
+	lines[#lines + 1] = string.format(ns.T("Reagenti per una creazione: %s.", "Reagents for one craft: %s."), ns.Money(v.cost))
 	lines[#lines + 1] = string.format(ns.T("Col prodotto dato al mercante: %s a punto.", "With the product given to a merchant: %s a point."), ns.Money(math.max(0, math.floor(p.sure + 0.5))))
 	if p.sold then
 		local at = p.sold <= 0 and ns.T("sale in guadagno", "levels at a profit") or (ns.Money(math.floor(p.sold + 0.5)) .. ns.T(" a punto", " a point"))
@@ -1041,7 +1042,7 @@ local function refresh()
 		f.craft:SetText(ns.T("Niente da creare", "Nothing to craft"))
 		f.craft:Disable()
 	end
-	f.status:SetText(#entries == 0 and ns.T("Nessun craft del piano per questa professione: guarda Profitto, o crea un piano nell'app.", "No planned craft for this profession: see Profit, or make a plan in the app.") or C.status)
+	f.status:SetText(#entries == 0 and ns.T("Nessuna creazione del piano per questa professione: guarda Profitto.", "No planned craft for this profession: see Profit.") or C.status)
 end
 C.Refresh = refresh
 

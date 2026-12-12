@@ -39,7 +39,7 @@ struct MarketsView: View {
                 content(d)
             } else if loaded {
                 EmptyState(icon: "arrow.triangle.swap", title: L("Nessun confronto disponibile", "No comparison available"),
-                           message: L("Aggiorna i prezzi: il confronto usa le tre case d'asta della stessa regione e dello stesso ruleset.",
+                           message: L("Aggiorna i prezzi: il confronto usa le tre case d'aste della stessa regione e dello stesso tipo di reame.",
                                       "Refresh the prices: the comparison uses the three auction houses of the same region and ruleset."))
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -84,7 +84,8 @@ struct MarketsView: View {
                 }
                 HStack(alignment: .top, spacing: 28) {
                     heroFigure(L("Quantità", "Quantity"), Text(Fmt.int(o.quantity)))
-                    heroFigure(L("Compri a", "Buy at"), Text(coins: o.buyTotal))
+                    heroFigure(L("Spendi", "You spend"), Text(coins: o.buyTotal))
+                    heroFigure(L("Prezzo l'uno", "Price each"), Text(coins: o.buyUnit))
                     profitFigure(o)
                     heroFigure(L("Tempo", "Time"), Text(verbatim: "~" + Fmt.days(o.daysToSell)))
                 }
@@ -259,7 +260,7 @@ struct MarketsView: View {
                 + "\n" + L("Tempo: giorni stimati per vendere tutto al ritmo del mercato.", "Time: estimated days to sell it all at the market's pace.")
                 + "\n" + L("Dati: affidabilità dei dati da 0 a 100: freschezza, origine delle vendite, storico.", "Data: data confidence from 0 to 100: freshness, where the sales come from, history.")
         case "stock":
-            return L("Netto dopo il taglio della casa e il deposito che ci si aspetta di perdere. Un'altra casa è consigliata solo se rende almeno il 10% in più.",
+            return L("Netto dopo il taglio della casa d'aste e il deposito che ci si aspetta di perdere. Un'altra casa è consigliata solo se rende almeno il 10% in più.",
                      "Net after the house's cut and the deposit expected to be lost. Another house is advised only when it brings at least 10% more.")
         case "categories":
             return L("Dove costa meno ogni categoria: 1,00× è la casa più economica, 1,20× costa il 20% in più (mediana degli oggetti che si vendono). Sotto: liquidità mediana da 0 a 100 e numero di oggetti.",
@@ -438,7 +439,7 @@ struct MarketsView: View {
                 }
                 HStack {
                     Button(L("Confronta le case", "Compare the houses")) { compareHouses(o) }
-                    Button(L("Apri nel mercato", "Open in Market")) { model.openItem(o.itemId) }
+                    Button(L("Apri nel mercato", "Open in Market")) { model.openItem(o.itemId, name: o.name) }
                 }
                 .padding(.top, 4)
             }
@@ -570,7 +571,7 @@ struct MarketsView: View {
             Metric(id: L("In vendita", "Listed")) { L("\(Fmt.int($0.quantity)) in \(Fmt.int($0.auctions)) aste", "\(Fmt.int($0.quantity)) in \(Fmt.int($0.auctions)) auctions") },
             Metric(id: L("Venduti al giorno", "Sold a day")) { "\(Fmt.number($0.soldPerDay)) (\(Self.salesName($0.sales)))" },
             Metric(id: L("Quota che si vende", "Sell-through")) { h in h.sellThrough.map { Fmt.ratio($0) } ?? "—" },
-            Metric(id: L("Giorni di offerta", "Days of supply")) { Fmt.days($0.daysOfSupply) },
+            Metric(id: L("Tempo per vendere tutto", "Time to sell it all")) { Fmt.days($0.daysOfSupply) },
             Metric(id: L("Netto per unità venduta", "Net per unit sold")) { Fmt.coins($0.netUnit) },
             Metric(id: L("Comprarne 10", "Buying 10")) { Self.cost($0, 10) },
             Metric(id: L("Comprarne 50", "Buying 50")) { Self.cost($0, 50) },
@@ -603,7 +604,7 @@ struct MarketsView: View {
                             Text(c.name).font(.title3.weight(.semibold))
                             Text("#\(c.itemId)").font(.caption).foregroundStyle(.secondary)
                             Spacer()
-                            Button(L("Apri nel mercato", "Open in Market")) { model.openItem(c.itemId) }
+                            Button(L("Apri nel mercato", "Open in Market")) { model.openItem(c.itemId, name: c.name) }
                         }
                         ForEach(Array(c.lines.enumerated()), id: \.offset) { _, line in
                             Text(line).font(.callout).fixedSize(horizontal: false, vertical: true)

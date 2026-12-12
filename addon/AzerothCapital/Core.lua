@@ -281,10 +281,45 @@ function ns.Coins(copper)
 	return cp .. "c"
 end
 
--- A gain or a loss: "+60s", "-12s 30c".
+-- A gain or a loss: "+60s", "-12s 30c"; neither: "pari" / "even".
 function ns.Signed(copper)
 	local v = tonumber(copper) or 0
+	if math.floor(math.abs(v) + 0.5) == 0 then return ns.T("pari", "even") end
 	return (v < 0 and "-" or "+") .. ns.Coins(v)
+end
+
+-- Where the free desktop app is (it is optional: the addon works alone).
+-- The game cannot open a link: it is shown to copy (ns.Items.Copy).
+ns.APP_URL = "github.com/Natsume911/Azeroth-Capital"
+ns.APP_DOWNLOAD = ns.APP_URL .. "/releases"
+
+-- The app's link in the copy box, with a title saying what it is.
+function ns.CopyAppLink()
+	if not (ns.Items and ns.Items.Copy) then return false end
+	return ns.Items.Copy(ns.APP_DOWNLOAD, ns.T("App desktop gratuita (facoltativa): copia il link", "Free desktop app (optional): copy the link"))
+end
+
+-- What the app adds to a feature that needs it, said once: the link and
+-- what to do in game instead. `what`: the feature ({ it, en }); `alt`:
+-- the in-game alternative ({ it, en }).
+function ns.NeedsApp(what, alt)
+	local text = string.format(ns.T("%s: serve l'app desktop gratuita (facoltativa), %s.", "%s: needs the free desktop app (optional), %s."), ns.T(what[1], what[2]), ns.APP_URL)
+	if alt then text = text .. " " .. ns.T("In gioco: ", "In game: ") .. ns.T(alt[1], alt[2]) end
+	return text
+end
+
+-- A tick and a cross the game always draws (the ready check's icons):
+-- "✓" is missing from the chat font.
+ns.TICK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:0|t"
+ns.CROSS = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:0|t"
+
+-- Upper case that keeps the Italian accents ("più" → "PIÙ", not "PIù":
+-- string.upper changes single bytes only).
+local ACCENTS = { ["à"] = "À", ["è"] = "È", ["é"] = "É", ["ì"] = "Ì", ["ò"] = "Ò", ["ù"] = "Ù" }
+function ns.Upper(s)
+	s = string.upper(tostring(s or ""))
+	for low, up in pairs(ACCENTS) do s = s:gsub(low, up) end
+	return s
 end
 
 -- The record of the logged-in character, created on first use.

@@ -309,3 +309,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+
+/* A recipe opened from another page: its row marked for a few seconds. */
+.cr-craft-line.cr-focus {
+  background: var(--selection);
+  border-radius: 8px;
+  transition: background 0.6s;
+}

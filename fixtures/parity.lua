@@ -232,4 +232,18 @@ Parity = {
 		{ margin = 1000, vendor = 200, neutral = false, qty = 30, ahead = 0, sold = 300, sessions = 1, hour = 21, correction = 0.5, curve = "class", best = 24, reason = "best", p = { 0.000000000, 0.465265516, 0.720000000 }, net = { -30.000000, 808.154386, 932.405760 } },
 		{ margin = 2500, vendor = 0, neutral = false, qty = 5, ahead = 0, sold = 0, sessions = 1, hour = 21, correction = 1, curve = "class", best = 24, reason = "not_worth", p = { 0.000000000, 0.000000000, 0.000000000 }, net = { 0.000000, 0.000000, 0.000000 } },
 	},
+	-- The skill from which a recipe the character does not know is counted
+	-- on: a trainer's window (`trainer`), else the skill its item asks
+	-- (`item`); without either where it turns yellow (`y`), the latest it
+	-- can be learned, as an estimate (`est`). leveling.rs `learn_at`
+	-- (crates/capital-engine/src/leveling.rs tests read this), Planner.lua
+	-- `P.LearnAt` (addon/tests/test_planner.lua).
+	learn = {
+		{ y = 250, at = 250, est = true }, -- an enchanted bar: no orange range, never 240
+		{ y = 250, trainer = 240, at = 240, est = false },
+		{ y = 250, item = 235, at = 235, est = false },
+		{ y = 250, item = 235, trainer = 245, at = 245, est = false }, -- the window wins
+		{ y = 120, trainer = 0, at = 1, est = false }, -- a line that asks no skill
+		{ y = 0, at = 1, est = true },
+	},
 }

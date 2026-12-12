@@ -26,8 +26,8 @@ function positionColumns(): Column<Position>[] {
     { key: "qty", title: L("Quantità", "Qty"), num: true, width: 80, render: (p) => Fmt.int(p.quantity) },
     { key: "where", title: L("Dove", "Where"), render: (p) => <span class="muted">{p.locations.map(Fmt.location).join(", ")}</span> },
     { key: "unit", title: L("Unitario", "Unit"), num: true, render: (p) => <Coins copper={p.unit_market} /> },
-    { key: "value", title: L("Valore", "Value"), num: true, render: (p) => <Coins copper={p.market_value} /> },
-    { key: "liq", title: L("Liquidazione", "Liquidation"), num: true, render: (p) => <Coins copper={p.liquidation_value} /> },
+    { key: "value", title: L("Valore di mercato", "Market value"), num: true, render: (p) => <Coins copper={p.market_value} /> },
+    { key: "liq", title: L("Se vendi tutto in 7 giorni", "If you sell it all in 7 days"), num: true, render: (p) => <Coins copper={p.liquidation_value} />, help: L("Quanto incassi, dopo il taglio della casa d'aste, vendendo quello che il mercato assorbe in una settimana.", "What you take in, after the auction house cut, selling what the market absorbs in a week.") },
     { key: "days", title: L("Giorni per vendere", "Days to sell"), num: true, render: (p) => Fmt.number(p.days_to_liquidate) },
   ];
 }
@@ -38,7 +38,7 @@ function auctionColumns(): Column<OwnAuctionInfo>[] {
       key: "item",
       title: L("Oggetto", "Item"),
       render: (a) => (
-        <button class="pf-item" title={a.name + " — " + L("clic per il dettaglio di mercato", "click for the market detail")} onClick={() => store.openItem(a.item_id)}>
+        <button class="pf-item" title={a.name + " — " + L("clic per il dettaglio di mercato", "click for the market detail")} onClick={() => store.openItem(a.item_id, a.name)}>
           <ItemIcon icon={a.icon} size={20} />
           <span class="col" style={{ gap: 0, minWidth: 0 }}>
             <span class="pf-name">{a.name}</span>
@@ -186,17 +186,17 @@ export function PortfolioPage() {
               <MetricTile
                 title={L("Patrimonio", "Net worth")}
                 value={<Coins copper={p.gold + p.goods_market_value} />}
-                detail={L("oro disponibile ", "gold available ") + Fmt.coins(p.gold)}
+                detail={L("oro in tasca ", "gold on hand ") + Fmt.coins(p.gold)}
                 tint="var(--gold)"
                 icon={Banknote}
               />
               <MetricTile
-                title={L("Liquidazione", "Liquidation")}
+                title={L("Se vendi tutto in 7 giorni", "If you sell it all in 7 days")}
                 value={<Coins copper={p.gold + p.goods_liquidation_value} />}
-                detail={L("vendendo in 7 giorni senza crollare il prezzo", "selling over 7 days without crashing the price")}
+                detail={L("oro in tasca più gli incassi, dopo il taglio, senza far crollare il prezzo", "gold on hand plus the takings, after the cut, without crashing the price")}
                 icon={Droplet}
                 help={L(
-                  "Il valore di liquidazione considera il taglio d'asta e quanto il mercato riesce ad assorbire in una settimana. Oggetti vincolati e varianti senza prezzo non sono conteggiati.",
+                  "L'oro in tasca più quanto incassi vendendo tutto in 7 giorni: conta il taglio della casa d'aste e quanto il mercato riesce ad assorbire in una settimana. Oggetti vincolati e varianti senza prezzo non sono conteggiati.",
                   "Liquidation value accounts for the auction cut and how much the market can absorb in a week. Bound items and unpriced variants are not counted.",
                 )}
               />

@@ -110,7 +110,8 @@ impl Default for Settings {
             refresh_interval_minutes: 60,
             history_days: 30,
             notifications: true,
-            // The welcome screen sets the system's language; English until then.
+            // A first launch takes the system's language (`Engine::settings`);
+            // the welcome screen sets the one chosen.
             language: "en".into(),
             terms_acknowledged: false,
             sessions_per_day: 0,
@@ -123,7 +124,59 @@ impl Default for Settings {
     }
 }
 
+/// The language of a locale name as the systems write it (`it_IT.UTF-8`,
+/// `it-IT`, `it`, `en_US`, `C`): `it` for Italian, `en` for anything else.
+pub fn language_of_locale(name: &str) -> &'static str {
+    let lower = name.trim().to_ascii_lowercase();
+    let code = lower.split(|c: char| !c.is_ascii_alphabetic()).next().unwrap_or("");
+    if code == "it" {
+        "it"
+    } else {
+        "en"
+    }
+}
+
+/// The system's language, for the settings of a first launch: `it` on an
+/// Italian system, else `en`. On Windows the user's interface language; on
+/// the other systems the first of `LC_ALL`, `LC_MESSAGES`, `LANG` and
+/// `LANGUAGE` that is set (a Mac app without them speaks English until the
+/// welcome screen, where the Mac app shows the system's own). Always `en`
+/// in this crate's tests, whose texts are English.
+pub fn system_language() -> &'static str {
+    if cfg!(test) {
+        return "en";
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetUserDefaultUILanguage() -> u16;
+        }
+        // SAFETY: the call takes no argument and only returns the user's
+        // interface language (a LANGID).
+        let id = unsafe { GetUserDefaultUILanguage() };
+        // The primary language is the low ten bits; LANG_ITALIAN is 0x10.
+        if id & 0x3ff == 0x10 {
+            return "it";
+        }
+    }
+    for var in ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"] {
+        if let Ok(v) = std::env::var(var) {
+            if !v.trim().is_empty() {
+                return language_of_locale(&v);
+            }
+        }
+    }
+    "en"
+}
+
 impl Settings {
+    /// The settings of a first launch: the defaults in the system's
+    /// language (an Italian player does not land in English).
+    pub fn first_launch() -> Settings {
+        Settings { language: system_language().into(), ..Settings::default() }
+    }
+
     pub fn market(&self) -> MarketKey {
         MarketKey::new(self.region, &self.ruleset, self.house)
     }
@@ -199,8 +252,8 @@ impl Settings {
 impl Engine {
     pub fn settings(&self) -> Result<Settings> {
         match self.db().setting(KEY)? {
-            Some(json) => Ok(serde_json::from_str(&json).unwrap_or_default()),
-            None => Ok(Settings::default()),
+            Some(json) => Ok(serde_json::from_str(&json).unwrap_or_else(|_| Settings::first_launch())),
+            None => Ok(Settings::first_launch()),
         }
     }
 
@@ -217,5 +270,22 @@ impl Engine {
             db.forget_tk()?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_first_launch_speaks_the_systems_language() {
+        for (name, lang) in [("it_IT.UTF-8", "it"), ("it-IT", "it"), ("it", "it"), ("IT_ch", "it"), ("en_US.UTF-8", "en"), ("de_DE", "en"), ("C", "en"), ("C.UTF-8", "en"), ("", "en")] {
+            assert_eq!(language_of_locale(name), lang, "{name}");
+        }
+        // Tests read English texts whatever the machine's locale.
+        assert_eq!(system_language(), "en");
+        let first = Settings::first_launch();
+        assert_eq!(first, Settings { language: first.language.clone(), ..Settings::default() });
+        assert!(!first.terms_acknowledged, "the welcome screen still shows");
     }
 }

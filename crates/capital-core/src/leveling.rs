@@ -14,9 +14,10 @@
 //! * **When a recipe can be learned.** An item that teaches a recipe states
 //!   the skill it needs (game data). The game's files do not say at which
 //!   skill a trainer teaches one: that comes from a trainer's window once
-//!   the player has opened it ([`TrainerFact`]), and until then from an
-//!   estimate ([`LevelingParams::trainer_lead`] points before yellow),
-//!   marked as such.
+//!   the player has opened it ([`TrainerFact`]), and until then the path
+//!   counts on it from the skill at which it turns yellow, the latest it
+//!   can be learned ([`learn_at`]), marked as an estimate: never earlier
+//!   than possible, so no stretch starts where the player cannot.
 //! * **Ranks.** A profession is capped by its rank; the next rank needs a
 //!   character level. The path stops where the level does not allow more.
 //!
@@ -194,13 +195,32 @@ pub struct TrainerFact {
     pub cost: Option<Copper>,
 }
 
+/// The skill from which a recipe the character does not know can be used,
+/// and whether that is an estimate: what a trainer's window said, else the
+/// skill its item asks; without either, the skill at which it turns yellow,
+/// the latest it can be learned (a recipe is learnable at the latest where
+/// it stops being orange), marked as an estimate. Never earlier than
+/// possible: a recipe whose orange range is nothing (learnable 250, yellow
+/// 250) is not counted on at 240. The addon's own planner follows the same
+/// rule (Planner.lua `P.LearnAt`; the shared cases are in
+/// fixtures/parity.lua).
+pub fn learn_at(yellow: u32, item_skill: Option<u32>, trainer_skill: Option<u32>) -> (u32, bool) {
+    if let Some(s) = trainer_skill {
+        return (s.max(1), false);
+    }
+    if let Some(s) = item_skill.filter(|s| *s > 0) {
+        return (s, false);
+    }
+    (yellow.max(1), true)
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LevelingParams {
     pub target: u32,
-    /// How many points before yellow a trainer's recipe is taken to be
-    /// learnable when no trainer's window has been seen. The engine takes
-    /// it from the profession's own recipe items (a low quartile of their
-    /// lead), so the estimate errs on the late side.
+    /// How many points before yellow the profession's recipe items can be
+    /// learned, at their low quartile: said to the player as a hint (ask
+    /// the trainer from there), never counted on. The path counts a
+    /// trainer's recipe no window has listed from yellow ([`learn_at`]).
     pub trainer_lead: u32,
     /// Share of a product's daily sales counted as the player's.
     pub share: f64,
@@ -253,6 +273,11 @@ pub struct LevelingInput<'a> {
     pub trainer_reach: Option<u32>,
     /// Units the character already has, by item.
     pub stock: &'a HashMap<ItemId, u64>,
+    /// What one unit costs at a merchant the addon saw selling it for gold,
+    /// limited supply included (a recipe a merchant sells a few of): with
+    /// the house's price, the cheaper is counted for an item that teaches
+    /// a recipe.
+    pub merchants: &'a HashMap<ItemId, Copper>,
 }
 
 /// A line of a profession trainer's window as the game listed it: what it
@@ -298,6 +323,38 @@ pub fn trainer_facts(recipes: &[SkillRecipe], lines: &[TrainerLine], profession:
         }
     }
     out
+}
+
+/// What trainers' windows asked for each rank of a profession, by the
+/// rank's key: a line that makes no item and is no recipe of the
+/// profession, asking the rank's skill or its character level (the
+/// window's own names of ranks differ by language and client). A line
+/// that fits two ranks, or none, says nothing.
+pub fn rank_fees(recipes: &[SkillRecipe], lines: &[TrainerLine], profession: &str, ranks: &[Rank]) -> HashMap<String, Copper> {
+    let mut out: HashMap<String, (Copper, i64)> = HashMap::new();
+    for line in lines.iter().filter(|l| l.profession == profession && l.product_id.unwrap_or(0) == 0) {
+        let Some(cost) = line.cost.filter(|c| *c >= 0) else { continue };
+        let name = line.name.trim();
+        if recipes.iter().any(|r| r.profession == profession && r.name.eq_ignore_ascii_case(name)) {
+            continue;
+        }
+        let by_skill: Vec<&Rank> = ranks.iter().filter(|r| r.from_skill == line.skill).collect();
+        let by_level: Vec<&Rank> = ranks.iter().filter(|r| line.level == Some(r.level) && r.level > 1).collect();
+        let both: Vec<&&Rank> = by_skill.iter().filter(|r| by_level.iter().any(|l| l.key == r.key)).collect();
+        let rank = match (both.as_slice(), by_skill.as_slice(), by_level.as_slice()) {
+            ([one], _, _) => Some(**one),
+            ([], [one], []) | ([], [], [one]) => Some(*one),
+            _ => None,
+        };
+        if let Some(rank) = rank {
+            // The window read last wins.
+            let e = out.entry(rank.key.clone()).or_insert((cost, line.seen_at));
+            if line.seen_at >= e.1 {
+                *e = (cost, line.seen_at);
+            }
+        }
+    }
+    out.into_iter().map(|(k, (c, _))| (k, c)).collect()
 }
 
 /// How a recipe of the path is obtained.
@@ -376,6 +433,64 @@ pub struct CraftStep {
     pub to_auction: u64,
     pub to_vendor: u64,
     pub recovered: Copper,
+    /// What the materials of the crafts over the average that make the
+    /// stretch enough 19 times in 20 (`crafts_95 − crafts`) cost, bought
+    /// after everything the path buys.
+    #[serde(default)]
+    pub spare_cost: Copper,
+    /// The best other recipes that could take the same stretch, by what
+    /// they would cost more (the cheapest first, at most three).
+    #[serde(default)]
+    pub alternatives: Vec<Alternative>,
+    /// Recipes that give points in the stretch and the path could not use,
+    /// with the reason (at most five).
+    #[serde(default)]
+    pub excluded: Vec<Excluded>,
+}
+
+/// A recipe that could take a stretch of the path instead of the path's
+/// own, priced the same way (the same prices, the same products sold).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Alternative {
+    pub spell_id: u32,
+    pub name: String,
+    /// What the stretch would cost more in gold on it (below zero: less,
+    /// but its crafts or a change of recipe count for more time than that
+    /// saves: the path counts 50c a craft and 10s a change).
+    pub extra: Copper,
+    /// Crafts it would take for the stretch, and how many more than the
+    /// path's recipe takes (below zero: fewer).
+    pub crafts: u64,
+    pub extra_crafts: i64,
+    /// What learning it would cost (0 when known, or learned anyway for
+    /// another stretch of the path).
+    pub recipe_cost: Copper,
+}
+
+/// Why a recipe that gives points in a stretch is not on the path.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "why", rename_all = "snake_case")]
+pub enum Unusable {
+    /// It is learned from an item, and no item that teaches it is on sale
+    /// at the house or at a merchant the addon saw.
+    NoSource,
+    /// A material has no price (none on sale, no merchant sells it).
+    NoPrice { item_id: ItemId },
+    /// The trainers' windows read in game list what is taught at its skill,
+    /// and not it.
+    NotTaught,
+    /// Taken for a trainer's, but its product sells for far more than a
+    /// trainer's recipe would leave ([`DOUBTFUL_MARGIN`]).
+    Doubtful,
+    /// Its cooldown is too long to level with.
+    Cooldown,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Excluded {
+    pub spell_id: u32,
+    pub name: String,
+    pub why: Unusable,
 }
 
 impl CraftStep {
@@ -431,6 +546,10 @@ pub struct LevelingPlan {
     pub cost_materials: Copper,
     pub cost_recipes: Copper,
     pub recovered: Copper,
+    /// What the materials of the crafts over the average cost, for every
+    /// stretch to be enough 19 times in 20 ([`CraftStep::spare_cost`]).
+    #[serde(default)]
+    pub cost_spare: Copper,
     pub crafts: u64,
     pub stop: Option<Stop>,
     /// Steps whose recipe comes from a trainer at an estimated skill.
@@ -509,6 +628,29 @@ impl Candidate<'_> {
         };
         let units = self.per * n;
         (materials - units * self.vendor).max(0.0) - (self.auction - self.vendor).max(0.0) * self.cap.min(units) + self.effort * n
+    }
+
+    /// The crafts from `lo` to `hi` (infinite when it turns grey on the way).
+    fn crafts(&self, lo: u32, hi: u32, bonus: f64) -> f64 {
+        expected_crafts(self.recipe.yellow, self.recipe.grey, lo, hi, bonus)
+    }
+
+    /// What the stretch from `a` to `b` costs on this recipe, as the first
+    /// pass prices it (crafts counted from the first skill it can be used
+    /// at), and the crafts it takes: with the time of the crafts counted,
+    /// and in gold alone. `None` when it cannot take the whole stretch
+    /// (learned later, or grey before its end).
+    fn stretch(&self, a: u32, b: u32, bonus: f64) -> Option<(f64, f64, f64)> {
+        if self.avail > a || self.recipe.grey < b {
+            return None;
+        }
+        let before = self.crafts(self.avail, a, bonus);
+        let crafts = self.crafts(a, b, bonus);
+        if !before.is_finite() || !crafts.is_finite() {
+            return None;
+        }
+        let with_time = self.net(before + crafts) - self.net(before);
+        Some((with_time, with_time - self.effort * crafts, crafts))
     }
 }
 
@@ -640,6 +782,7 @@ pub fn plan(book: &PriceBook, input: &LevelingInput, params: &LevelingParams) ->
         cost_materials: 0,
         cost_recipes: 0,
         recovered: 0,
+        cost_spare: 0,
         crafts: 0,
         stop: None,
         estimated: 0,
@@ -675,31 +818,50 @@ pub fn plan(book: &PriceBook, input: &LevelingInput, params: &LevelingParams) ->
     for r in recipes.iter().filter(|r| r.product_id > 0) {
         *makes.entry(r.product_id).or_default() += 1;
     }
+    // Recipes that would give points and the path cannot use: why, and
+    // the first skill they would be used at.
+    let mut unusable: Vec<(&SkillRecipe, Unusable, u32)> = Vec::new();
     for r in &recipes {
         let entry = if r.is_known_by(input.known, input.known_recipes) {
             Some((0, RecipeSource::Known, 0.0))
         } else if let Some(fact) = input.trainer.get(&r.spell_id) {
             Some((fact.skill, RecipeSource::Trainer { skill: fact.skill, estimated: false, cost: fact.cost }, fact.cost.unwrap_or(0) as f64))
         } else if r.taught_by.is_empty() {
-            let skill = r.yellow.saturating_sub(params.trainer_lead).max(1);
+            let (skill, _) = learn_at(r.yellow, None, None);
             // The trainers' windows read in game list what is taught at
             // this skill, each line with its item, and this recipe's item
             // is not there: no trainer teaches it, whatever the guess.
             if makes.get(&r.product_id) == Some(&1) && input.trainer_reach.is_some_and(|reach| skill <= reach) {
                 if r.grey > from {
                     out.unlisted.push(r.spell_id);
+                    unusable.push((r, Unusable::NotTaught, skill));
                 }
                 None
             } else {
                 Some((skill, RecipeSource::Trainer { skill, estimated: true, cost: None }, 0.0))
             }
         } else {
-            // The cheapest of the items that teach it and can be bought.
-            r.taught_by
+            // The cheapest of the items that teach it and can be bought: at
+            // the house, from a merchant of the game's data, or from one the
+            // addon saw selling it (a few at a time, often for less).
+            let found = r
+                .taught_by
                 .iter()
-                .filter_map(|item| book.acquire(*item, 1).map(|a| (*item, a.total, a.source == PriceSource::Vendor)))
+                .filter_map(|item| {
+                    let house = book.acquire(*item, 1).map(|a| (a.total, a.source == PriceSource::Vendor));
+                    let merchant = input.merchants.get(item).copied().filter(|p| *p > 0).map(|p| (p, true));
+                    match (house, merchant) {
+                        (Some(h), Some(m)) => Some(if m.0 <= h.0 { m } else { h }),
+                        (h, m) => h.or(m),
+                    }
+                    .map(|(price, vendor)| (*item, price, vendor))
+                })
                 .min_by_key(|(_, price, _)| *price)
-                .map(|(item_id, price, vendor)| (r.learn.unwrap_or_else(|| r.yellow.saturating_sub(params.trainer_lead)).max(1), RecipeSource::Item { item_id, price, vendor }, price as f64))
+                .map(|(item_id, price, vendor)| (learn_at(r.yellow, r.learn, None).0, RecipeSource::Item { item_id, price, vendor }, price as f64));
+            if found.is_none() && r.grey > from {
+                unusable.push((r, Unusable::NoSource, learn_at(r.yellow, r.learn, None).0));
+            }
+            found
         };
         if let Some(e) = entry {
             sources.insert(r.spell_id, e);
@@ -715,16 +877,27 @@ pub fn plan(book: &PriceBook, input: &LevelingInput, params: &LevelingParams) ->
     let mut options: Vec<Candidate> = Vec::new();
     for r in &recipes {
         let Some((avail, source, fixed)) = sources.get(&r.spell_id).cloned() else { continue };
-        if !pricer.usable(r) || avail >= goal || r.grey <= from.max(avail) {
+        if avail >= goal || r.grey <= from.max(avail) {
             continue;
         }
         let at = avail.max(from);
+        if !pricer.usable(r) {
+            if !r.reagents.is_empty() {
+                unusable.push((r, Unusable::Cooldown, at));
+            }
+            continue;
+        }
         let mut curve = Vec::with_capacity(GRID.len());
+        let mut unpriced = None;
         for n in GRID {
             let mut cost = Some(0.0);
             for g in &r.reagents {
                 let units = n * g.quantity as u64;
-                cost = cost.zip(pricer.unit(g.item_id, at, units, MAKE_DEPTH, r.spell_id)).map(|(c, (unit, _))| c + unit * units as f64);
+                let unit = pricer.unit(g.item_id, at, units, MAKE_DEPTH, r.spell_id);
+                if unit.is_none() && unpriced.is_none() {
+                    unpriced = Some(g.item_id);
+                }
+                cost = cost.zip(unit).map(|(c, (unit, _))| c + unit * units as f64);
             }
             match cost {
                 Some(c) => curve.push(c),
@@ -732,12 +905,15 @@ pub fn plan(book: &PriceBook, input: &LevelingInput, params: &LevelingParams) ->
             }
         }
         if curve.len() < GRID.len() {
-            continue; // a material has no price
+            // A material has no price.
+            unusable.push((r, Unusable::NoPrice { item_id: unpriced.unwrap_or(0) }, at));
+            continue;
         }
         let (vendor, auction, cap) = pricer.outlets(r.product_id);
         let brings = auction as f64 * r.expected_yield();
         if matches!(source, RecipeSource::Trainer { estimated: true, .. }) && curve[0] > 0.0 && brings > DOUBTFUL_MARGIN * curve[0] && brings - curve[0] >= DOUBTFUL_PROFIT {
             out.doubtful.push(r.spell_id);
+            unusable.push((r, Unusable::Doubtful, at));
             continue;
         }
         options.push(Candidate { recipe: r, avail: at, source, fixed, curve, vendor: vendor as f64, auction: auction as f64, cap: cap as f64, per: r.expected_yield(), effort: params.craft_effort.max(0.01) });
@@ -807,6 +983,7 @@ pub fn plan(book: &PriceBook, input: &LevelingInput, params: &LevelingParams) ->
     let mut bought: BTreeMap<ItemId, (u64, u64, Copper, bool)> = BTreeMap::new(); // quantity, short, total, vendor
     let mut made_by: HashMap<ItemId, Vec<usize>> = HashMap::new(); // product → the craft steps that made it
     let mut learned: HashSet<u32> = HashSet::new();
+    let on_path: HashSet<u32> = stretches.iter().map(|(k, _, _)| options[*k].recipe.spell_id).collect();
     for (k, a, b) in stretches {
         let o = &options[k];
         // A stretch that crosses the cap of a rank is cut there.
@@ -842,8 +1019,12 @@ pub fn plan(book: &PriceBook, input: &LevelingInput, params: &LevelingParams) ->
                 to_auction: 0,
                 to_vendor: 0,
                 recovered: 0,
+                spare_cost: 0,
+                alternatives: Vec::new(),
+                excluded: Vec::new(),
             };
-            if learned.insert(o.recipe.spell_id) {
+            let first = learned.insert(o.recipe.spell_id);
+            if first {
                 step.recipe_cost = o.fixed.round() as Copper;
                 if matches!(o.source, RecipeSource::Trainer { estimated: true, .. }) {
                     out.estimated += 1;
@@ -851,6 +1032,8 @@ pub fn plan(book: &PriceBook, input: &LevelingInput, params: &LevelingParams) ->
             } else if !matches!(o.source, RecipeSource::Known) {
                 step.source = RecipeSource::Known;
             }
+            step.alternatives = alternatives(&options, k, (a, b), &on_path, first, params.chance_bonus, crafts);
+            step.excluded = excluded_in(&unusable, a, b);
             for g in &o.recipe.reagents {
                 obtain(&pricer, &mut have, &mut bought, &mut made_by, &mut out.steps, &mut step, g.item_id, crafts * g.quantity as u64, g.quantity, None, a, MAKE_DEPTH, o.recipe.spell_id);
             }
@@ -892,16 +1075,87 @@ pub fn plan(book: &PriceBook, input: &LevelingInput, params: &LevelingParams) ->
         c.recovered = c.to_auction as Copper * auction + c.to_vendor as Copper * vendor;
     }
 
+    // The crafts over the average that make each stretch enough 19 times
+    // in 20: their materials, bought after everything the path buys.
+    let mut spare: HashMap<ItemId, u64> = HashMap::new();
+    for s in out.steps.iter_mut() {
+        let Step::Craft(c) = s else { continue };
+        let extra = c.crafts_95.saturating_sub(c.crafts);
+        let Some(r) = recipes.iter().find(|r| r.spell_id == c.spell_id).filter(|_| extra > 0) else { continue };
+        let mut cost = 0.0;
+        for g in &r.reagents {
+            let units = extra * g.quantity as u64;
+            match pricer.unit(g.item_id, c.from, units, MAKE_DEPTH, r.spell_id) {
+                Some((unit, Some(_))) => cost += unit * units as f64,
+                Some((unit, None)) => {
+                    let base = bought.get(&g.item_id).map_or(0, |e| e.0) + spare.get(&g.item_id).copied().unwrap_or(0);
+                    cost += match (pricer.buy_total(g.item_id, base), pricer.buy_total(g.item_id, base + units)) {
+                        (Some(lo), Some(hi)) => (hi.0 - lo.0) as f64,
+                        _ => unit * units as f64,
+                    };
+                    *spare.entry(g.item_id).or_default() += units;
+                }
+                None => {}
+            }
+        }
+        c.spare_cost = cost.round() as Copper;
+    }
+
     for s in &out.steps {
         if let Step::Craft(c) = s {
             out.cost_materials += c.cost;
             out.cost_recipes += c.recipe_cost;
             out.recovered += c.recovered;
+            out.cost_spare += c.spare_cost;
             out.crafts += c.crafts;
         }
     }
     out.shopping = bought.into_iter().filter(|(_, v)| v.0 > 0).map(|(item_id, (quantity, short, total, vendor))| ShoppingItem { item_id, quantity, short, total, vendor }).collect();
     out
+}
+
+/// The best other recipes for the stretch `(a, b)` that `options[k]`
+/// takes: those that can take all of it, by what they would cost more as
+/// the first pass counts it (the time of the crafts included), at most
+/// three. The recipe's price counts unless it is known or learned anyway
+/// for another stretch of the path.
+fn alternatives(options: &[Candidate], k: usize, (a, b): (u32, u32), on_path: &HashSet<u32>, first: bool, bonus: f64, crafts: u64) -> Vec<Alternative> {
+    let chosen = &options[k];
+    let Some((own_time, own_gold, _)) = chosen.stretch(a, b, bonus) else { return Vec::new() };
+    let own_fixed = if first { chosen.fixed } else { 0.0 };
+    let mut found: Vec<(f64, Alternative)> = options
+        .iter()
+        .filter(|o| o.recipe.spell_id != chosen.recipe.spell_id)
+        .filter_map(|o| {
+            let (time, gold, n) = o.stretch(a, b, bonus)?;
+            let fixed = if on_path.contains(&o.recipe.spell_id) { 0.0 } else { o.fixed };
+            let n = (n - 1e-9).ceil().max(1.0) as u64;
+            let alt = Alternative {
+                spell_id: o.recipe.spell_id,
+                name: o.recipe.name.clone(),
+                extra: ((gold + fixed) - (own_gold + own_fixed)).round() as Copper,
+                crafts: n,
+                extra_crafts: n as i64 - crafts as i64,
+                recipe_cost: fixed.round() as Copper,
+            };
+            Some(((time + fixed) - (own_time + own_fixed), alt))
+        })
+        .collect();
+    found.sort_by(|x, y| x.0.total_cmp(&y.0).then_with(|| x.1.name.cmp(&y.1.name)));
+    found.into_iter().take(3).map(|(_, alt)| alt).collect()
+}
+
+/// The recipes the path could not use that give points between `a` and
+/// `b`, those that would cover most of it first, at most five.
+fn excluded_in(unusable: &[(&SkillRecipe, Unusable, u32)], a: u32, b: u32) -> Vec<Excluded> {
+    let mut found: Vec<(u32, Excluded)> = unusable
+        .iter()
+        .filter(|(r, _, start)| *start < b && r.grey > a)
+        .map(|(r, why, start)| (r.grey.min(b) - (*start).max(a).min(r.grey.min(b)), Excluded { spell_id: r.spell_id, name: r.name.clone(), why: why.clone() }))
+        .collect();
+    found.sort_by(|x, y| y.0.cmp(&x.0).then_with(|| x.1.name.cmp(&y.1.name)));
+    let mut seen = HashSet::new();
+    found.into_iter().map(|(_, e)| e).filter(|e| seen.insert(e.spell_id)).take(5).collect()
 }
 
 /// Puts each rank right before the first craft step that starts at or
@@ -1073,6 +1327,7 @@ mod tests {
         trainer: HashMap<u32, TrainerFact>,
         trainer_reach: Option<u32>,
         stock: HashMap<ItemId, u64>,
+        merchants: HashMap<ItemId, Copper>,
         ranks: Vec<Rank>,
         skill: u32,
         cap: u32,
@@ -1082,11 +1337,11 @@ mod tests {
     impl Case {
         fn new(recipes: Vec<SkillRecipe>) -> Case {
             let known = recipes.iter().map(|r| r.spell_id).collect();
-            Case { recipes, known, effort: 0.0, trainer: HashMap::new(), trainer_reach: None, stock: HashMap::new(), ranks: Vec::new(), skill: 1, cap: 300, level: 60 }
+            Case { recipes, known, effort: 0.0, trainer: HashMap::new(), trainer_reach: None, stock: HashMap::new(), merchants: HashMap::new(), ranks: Vec::new(), skill: 1, cap: 300, level: 60 }
         }
         fn run(&self, book: &PriceBook, target: u32) -> LevelingPlan {
             let none = HashSet::new();
-            let input = LevelingInput { profession: "tailoring", skill: self.skill, cap: self.cap, level: self.level, recipes: &self.recipes, known: &self.known, known_recipes: &none, ranks: &self.ranks, trainer: &self.trainer, trainer_reach: self.trainer_reach, stock: &self.stock };
+            let input = LevelingInput { profession: "tailoring", skill: self.skill, cap: self.cap, level: self.level, recipes: &self.recipes, known: &self.known, known_recipes: &none, ranks: &self.ranks, trainer: &self.trainer, trainer_reach: self.trainer_reach, stock: &self.stock, merchants: &self.merchants };
             plan(book, &input, &LevelingParams { target, craft_effort: self.effort, step_effort: 0.0, min_sold_per_day: 0.5, ..Default::default() })
         }
     }
@@ -1176,12 +1431,12 @@ mod tests {
         let b = book(vec![quote(1, 10, 10, 100_000, None)], vec![ItemInfo::named(1, "Cloth")]);
         let mut case = Case::new(vec![recipe(11, "Old", 0, &[(1, 4)], 20, 200), recipe(12, "New", 0, &[(1, 1)], 60, 100)]);
         case.known = [11].into_iter().collect();
-        // Nothing seen at a trainer: taken as learnable five points before
-        // yellow, and said to be an estimate.
+        // Nothing seen at a trainer: taken as learnable where it turns
+        // yellow, the latest it can be, and said to be an estimate.
         let p = case.run(&b, 80);
         let c = crafts(&p);
-        assert_eq!((c[0].name.as_str(), c[0].to, c[1].name.as_str()), ("Old", 55, "New"), "{c:#?}");
-        assert_eq!(c[1].source, RecipeSource::Trainer { skill: 55, estimated: true, cost: None });
+        assert_eq!((c[0].name.as_str(), c[0].to, c[1].name.as_str()), ("Old", 60, "New"), "{c:#?}");
+        assert_eq!(c[1].source, RecipeSource::Trainer { skill: 60, estimated: true, cost: None });
         assert_eq!(p.estimated, 1);
         // The trainer's window said 40, for 2s: used from 40, and paid.
         case.trainer.insert(12, TrainerFact { skill: 40, cost: Some(200) });
@@ -1251,13 +1506,13 @@ mod tests {
     fn a_recipe_the_trainer_read_in_game_does_not_list_is_no_trainers() {
         // Cloth at 10c. "Old" is known; "New" (a hat) and "Charm" (no item)
         // have no item that teaches them, so both are guessed a trainer's,
-        // learnable five points before yellow: at 55.
+        // learnable at the latest where they turn yellow: at 60.
         let b = book(vec![quote(1, 10, 10, 100_000, None)], vec![ItemInfo::named(1, "Cloth"), ItemInfo::named(2, "Hat")]);
         let mut case = Case::new(vec![recipe(11, "Old", 0, &[(1, 4)], 20, 200), recipe(12, "New", 2, &[(1, 1)], 60, 100), recipe(13, "Charm", 0, &[(1, 2)], 60, 100)]);
         case.known = [11].into_iter().collect();
         let p = case.run(&b, 80);
         assert!(p.unlisted.is_empty() && crafts(&p).iter().any(|c| c.name == "New"), "no trainer read: the guess stands");
-        // A window read up to skill 40 says nothing of what is taught at 55.
+        // A window read up to skill 40 says nothing of what is taught at 60.
         case.trainer_reach = Some(40);
         let p = case.run(&b, 80);
         assert!(p.unlisted.is_empty() && crafts(&p).iter().any(|c| c.name == "New"));
@@ -1471,6 +1726,161 @@ mod tests {
         let p = case.run(&b, 300);
         assert!(p.steps.is_empty() && p.stop.is_none());
         assert_eq!((p.from, p.to), (300, 300));
+    }
+
+    #[test]
+    fn an_estimated_recipe_is_never_counted_on_before_it_can_be_learned() {
+        // The shared rule: a window's skill, else the item's, else yellow.
+        assert_eq!(learn_at(250, None, None), (250, true));
+        assert_eq!(learn_at(250, None, Some(240)), (240, false));
+        assert_eq!(learn_at(250, Some(235), None), (235, false));
+        assert_eq!(learn_at(250, Some(235), Some(245)), (245, false), "the window wins");
+        assert_eq!(learn_at(0, None, None), (1, true));
+        // An enchanted bar learnable at 250 and yellow at 250 (no orange
+        // range): taught by a trainer whose window was not read. However
+        // cheap, the path does not start it at 240, the old lead's guess.
+        let b = book(vec![quote(1, 10, 10, 100_000, None)], vec![ItemInfo::named(1, "Cloth")]);
+        let mut case = Case::new(vec![recipe(11, "Old", 0, &[(1, 5)], 200, 300), recipe(12, "Bar", 0, &[(1, 1)], 250, 270)]);
+        // Many recipe items with a ten-point lead: the old guess said 240.
+        for i in 0..8 {
+            let mut r = recipe(100 + i, "Item", 0, &[(9, 1)], 150, 170);
+            r.taught_by = vec![50];
+            r.learn = Some(140);
+            case.recipes.push(r);
+        }
+        assert_eq!(trainer_lead(&case.recipes, "tailoring"), Some(10));
+        case.known = [11].into_iter().collect();
+        case.skill = 240;
+        let p = case.run(&b, 260);
+        let c = crafts(&p);
+        assert_eq!(c.iter().map(|c| (c.name.as_str(), c.from, c.to)).collect::<Vec<_>>(), vec![("Old", 240, 250), ("Bar", 250, 260)], "{c:#?}");
+        assert_eq!(c[1].source, RecipeSource::Trainer { skill: 250, estimated: true, cost: None });
+        assert_eq!(p.estimated, 1);
+        // An item that does not say the skill it asks: from yellow too.
+        let mut item = recipe(13, "Pattern", 0, &[(1, 1)], 250, 270);
+        item.taught_by = vec![60];
+        let b = book(vec![quote(1, 10, 10, 100_000, None), quote(60, 100, 100, 3, None)], vec![ItemInfo::named(1, "Cloth"), ItemInfo::named(60, "Pattern: Bar")]);
+        let mut case = Case::new(vec![recipe(11, "Old", 0, &[(1, 5)], 200, 300), item]);
+        case.known = [11].into_iter().collect();
+        case.skill = 240;
+        let c = case.run(&b, 260);
+        assert!(crafts(&c).iter().all(|s| s.name != "Pattern" || s.from >= 250), "{:#?}", crafts(&c));
+    }
+
+    #[test]
+    fn a_recipe_a_merchant_sells_for_less_is_bought_there() {
+        // The pattern is listed at 3g 78s; a merchant the addon saw sells it
+        // (a few at a time) for 1g.
+        let items = vec![ItemInfo::named(1, "Cloth"), ItemInfo::named(50, "Pattern")];
+        let mut cheap = recipe(12, "Cheap", 0, &[(1, 1)], 300, 320);
+        cheap.taught_by = vec![50];
+        cheap.learn = Some(1);
+        let mut case = Case::new(vec![recipe(11, "Dear", 0, &[(1, 40)], 300, 320), cheap]);
+        case.known = [11].into_iter().collect();
+        let b = book(vec![quote(1, 10, 10, 1_000_000, None), quote(50, 37_800, 37_800, 3, None)], items);
+        let p = case.run(&b, 101);
+        assert_eq!(crafts(&p)[0].source, RecipeSource::Item { item_id: 50, price: 37_800, vendor: false });
+        case.merchants.insert(50, 10_000);
+        let p = case.run(&b, 101);
+        assert_eq!(crafts(&p)[0].source, RecipeSource::Item { item_id: 50, price: 10_000, vendor: true });
+        assert_eq!(p.cost_recipes, 10_000);
+        // A merchant asking more than the house: the house.
+        case.merchants.insert(50, 50_000);
+        assert_eq!(crafts(&case.run(&b, 101))[0].source, RecipeSource::Item { item_id: 50, price: 37_800, vendor: false });
+    }
+
+    #[test]
+    fn each_stretch_says_what_else_it_weighed_and_what_it_could_not_use() {
+        // Cloth 10c, salt has no price. "Best" takes 1 cloth, "Second" 2,
+        // "Third" 3 (all orange past 100). "Salted" would be cheapest but
+        // its salt has no price; "Pattern" is taught by an item nobody
+        // sells; "Slow" has a day's cooldown; "Early" turns grey at 30.
+        let b = book(vec![quote(1, 10, 10, 1_000_000, None)], vec![ItemInfo::named(1, "Cloth"), ItemInfo::named(9, "Salt")]);
+        let mut pattern = recipe(15, "Pattern", 0, &[(1, 1)], 300, 320);
+        pattern.taught_by = vec![70];
+        pattern.learn = Some(1);
+        let mut slow = recipe(16, "Slow", 0, &[(1, 1)], 300, 320);
+        slow.cooldown_secs = Some(86_400);
+        let case = Case::new(vec![
+            recipe(11, "Best", 0, &[(1, 1)], 300, 320),
+            recipe(12, "Second", 0, &[(1, 2)], 300, 320),
+            recipe(13, "Third", 0, &[(1, 3)], 300, 320),
+            recipe(14, "Salted", 0, &[(9, 1)], 300, 320),
+            pattern,
+            slow,
+            recipe(17, "Early", 0, &[(1, 1)], 20, 30),
+        ]);
+        let mut case = case;
+        case.known = [11, 12, 13, 14, 16, 17].into_iter().collect();
+        case.skill = 50;
+        let p = case.run(&b, 100);
+        let c = crafts(&p);
+        assert_eq!(c.len(), 1, "{c:#?}");
+        assert_eq!((c[0].name.as_str(), c[0].crafts), ("Best", 50));
+        // The others, by what they cost more: 50 crafts × 10c, × 20c.
+        let alts: Vec<(&str, Copper, i64)> = c[0].alternatives.iter().map(|a| (a.name.as_str(), a.extra, a.extra_crafts)).collect();
+        assert_eq!(alts, vec![("Second", 500, 0), ("Third", 1_000, 0)]);
+        // And why the rest were not used ("Early" gives no points there).
+        let why: Vec<(&str, &Unusable)> = c[0].excluded.iter().map(|e| (e.name.as_str(), &e.why)).collect();
+        assert_eq!(why, vec![("Pattern", &Unusable::NoSource), ("Salted", &Unusable::NoPrice { item_id: 9 }), ("Slow", &Unusable::Cooldown)]);
+        // A recipe to learn counts its price against the stretch.
+        let mut dear = recipe(18, "Taught", 0, &[(1, 1)], 300, 320);
+        dear.taught_by = vec![71];
+        dear.learn = Some(1);
+        case.recipes.push(dear);
+        case.recipes[0].reagents[0].quantity = 2; // "Best" now 20c a craft
+        let b = book(vec![quote(1, 10, 10, 1_000_000, None), quote(71, 2_000, 2_000, 2, None)], vec![ItemInfo::named(1, "Cloth"), ItemInfo::named(71, "Pattern: Taught")]);
+        let p = case.run(&b, 100);
+        let c = crafts(&p);
+        let taught = c[0].alternatives.iter().find(|a| a.name == "Taught").expect("weighed");
+        // 50 crafts save 500c, the pattern costs 2000c: 1500c more.
+        assert_eq!((taught.extra, taught.recipe_cost), (1_500, 2_000), "{:#?}", c[0].alternatives);
+    }
+
+    #[test]
+    fn the_spare_crafts_are_priced_after_what_the_path_buys() {
+        // A green stretch: the average is short about half the times. The
+        // crafts over it take their full materials, bought after the
+        // path's own, up the order book.
+        let mut q = quote(1, 10, 10, 1_000_000, None);
+        q.depth = vec![PriceLevel { price: 10, quantity: 100 }, PriceLevel { price: 30, quantity: 1_000_000 }];
+        let b = book(vec![q], vec![ItemInfo::named(1, "Cloth")]);
+        let case = Case::new(vec![recipe(11, "Green", 0, &[(1, 1)], 100, 160)]);
+        let mut case = case;
+        case.skill = 130;
+        let p = case.run(&b, 150);
+        let c = crafts(&p);
+        assert!(c[0].crafts_95 > c[0].crafts, "{:?}", (c[0].crafts, c[0].crafts_95));
+        let extra = c[0].crafts_95 - c[0].crafts;
+        let bought = c[0].reagents[0].buy;
+        let expected = if bought >= 100 { extra as i64 * 30 } else { (100 - bought).min(extra) as i64 * 10 + extra.saturating_sub(100 - bought) as i64 * 30 };
+        assert_eq!(c[0].spare_cost, expected, "{bought} bought, {extra} more");
+        assert_eq!(p.cost_spare, c[0].spare_cost);
+        // Orange all the way: nothing spare.
+        let case = Case::new(vec![recipe(11, "Orange", 0, &[(1, 1)], 300, 320)]);
+        assert_eq!(case.run(&b, 50).cost_spare, 0);
+    }
+
+    #[test]
+    fn a_trainers_window_tells_what_a_rank_costs() {
+        let recipes = vec![recipe(11, "Linen Shirt", 100, &[(1, 1)], 40, 80)];
+        let line = |name: &str, skill: u32, cost: Option<Copper>, level: Option<u32>, at: i64| TrainerLine { profession: "tailoring".into(), name: name.into(), skill, cost, product_id: None, level, seen_at: at };
+        let lines = vec![
+            // By its skill and its level, whatever the client calls it.
+            line("Sarto Lavorante", 50, Some(500), Some(10), 5),
+            // By its skill alone.
+            line("Expert Tailor", 125, Some(10_000), None, 5),
+            // A recipe line is no rank, nor is one that fits no rank.
+            line("Linen Shirt", 50, Some(10), Some(10), 5),
+            line("Something", 77, Some(1), None, 5),
+            // Seen twice: the later read wins.
+            line("Artisan Tailor", 200, Some(50_000), Some(35), 5),
+            line("Artigiano", 200, Some(45_000), Some(35), 9),
+        ];
+        let fees = rank_fees(&recipes, &lines, "tailoring", &ranks());
+        assert_eq!(fees.len(), 3, "{fees:?}");
+        assert_eq!((fees["journeyman"], fees["expert"], fees["artisan"]), (500, 10_000, 45_000));
+        assert!(rank_fees(&recipes, &lines, "cooking", &ranks()).is_empty());
     }
 
     #[test]

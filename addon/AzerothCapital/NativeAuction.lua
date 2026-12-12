@@ -39,10 +39,10 @@ local written, setAt, corners, labels, ceilings = weak(), weak(), weak(), weak()
 
 local WAIT = { "si aggancia quando apri la casa d'aste", "attaches when the auction house opens" }
 N.Define("auction:chips", { "Asta: lista della spesa sopra la ricerca", "Auction: the shopping list over the search" }, WAIT)
-N.Define("auction:buy", { "Asta: quantità e tetto quando compri", "Auction: quantity and ceiling when buying" }, WAIT)
+N.Define("auction:buy", { "Asta: quantità e prezzo massimo quando compri", "Auction: quantity and most to pay when buying" }, WAIT)
 N.Define("auction:sell", { "Asta: prezzo scritto quando vendi", "Auction: the price written when selling" }, WAIT)
 N.Define("auction:bags", { "Asta: angolo d'oro su cosa vendere", "Auction: gold corner on what to sell" }, { "si aggancia al login", "attaches at login" })
-N.Define("auction:undercut", { "Asta: superate nella scheda Aste", "Auction: undercut in the Auctions tab" }, WAIT)
+N.Define("auction:undercut", { "Asta: chi vende sotto di te, nella scheda Aste", "Auction: undercut auctions in the Auctions tab" }, WAIT)
 
 local function soon(key, f, delay)
 	if ns.Debounce then ns.Debounce(key, delay or 0.1, f) else ns.Safe(f) end
@@ -75,6 +75,25 @@ function A.Lines()
 	return out, sets
 end
 
+-- The lines to buy as the list over the search has them; away from the
+-- auction house, before the path to 300 has put its shopping there (it
+-- does when the house opens), what it will put: the same count as the
+-- Next step's.
+function A.ToBuy()
+	local lines = A.Lines()
+	local L = ns.Leveling
+	if #lines > 0 or not (L and L.ShoppingLeft and L.NextShopping and L.Shopping and L.Sure) then return lines end
+	if (L.ShoppingLeft()) <= 0 then return lines end
+	local s = L.NextShopping()
+	for _, e in ipairs(s and (L.Shopping(s.path, s.rows, L.Sure())) or {}) do
+		if (tonumber(e.max) or 0) > 0 and (tonumber(e.n) or 0) > 0 then
+			lines[#lines + 1] = { kind = "shop", level = true, i = e.i, need = e.n, max = e.max, recipe = e.recipe or nil,
+				name = ns.Plain(e.name or "") .. (e.recipe and T(" (da imparare)", " (to learn)") or "") }
+		end
+	end
+	return lines
+end
+
 -- What was added to a frame (for the self-test and the tests).
 function A.Added(frame)
 	return { written = written[frame], corner = corners[frame], label = labels[frame], ceiling = ceilings[frame] }
@@ -88,8 +107,60 @@ function A.Line(itemID)
 	return nil
 end
 
+-- What a line to buy is for: "plan" (the day's plan: to earn), "path"
+-- (the path to 300), "deal" (a bargain to sell again), "carry" (to sell
+-- at another auction house), "reset" (the stock for the reset).
+function A.Purpose(e)
+	if type(e) ~= "table" then return nil end
+	if e.kind == "deal" then return "deal" end
+	if e.kind == "carry" then return "carry" end
+	if e.level and not e.set then return "path" end
+	-- A line of the plan's sets bought only for crafts of the stock for the
+	-- reset.
+	local d = ns.AppData()
+	local reset = {}
+	for _, l in ipairs(d and type(d.reset) == "table" and type(d.reset.lines) == "table" and d.reset.lines or {}) do
+		if tonumber(l.spell) then reset[tonumber(l.spell)] = true end
+	end
+	local uses = type(e.uses) == "table" and e.uses or {}
+	if #uses > 0 then
+		local all = true
+		for _, u in ipairs(uses) do
+			local spell = type(u) == "table" and type(u.batch) == "table" and tonumber(u.batch.spell)
+			if not (spell and reset[spell]) then all = false end
+		end
+		if all then return "reset" end
+	end
+	return "plan"
+end
+
+-- The purpose as a short coloured tag (the same words and colours as the
+-- desktop app's).
+A.PURPOSES = {
+	plan = { "|cff66db80", "per guadagnare", "to earn" },
+	path = { "|cffd9b866", "per salire", "to level" },
+	deal = { "|cff6fb8ff", "occasione", "bargain" },
+	carry = { "|cffc79bff", "tra case", "between houses" },
+	reset = { "|cffff9030", "per il reset", "for the reset" },
+}
+function A.PurposeTag(e)
+	local p = A.PURPOSES[A.Purpose(e) or ""]
+	if not p then return "" end
+	return p[1] .. T(p[2], p[3]) .. "|r"
+end
+
 function A.ChipText(e)
-	return string.format("%s ×%d ≤ %s", tostring(e.name or ("#" .. tostring(e.i))), e.need, ns.Coins(e.max))
+	local tag = A.PurposeTag(e)
+	return string.format("%s ×%d max %s", tostring(e.name or ("#" .. tostring(e.i))), e.need, ns.Coins(e.max)) .. (tag ~= "" and (" · " .. tag) or "")
+end
+
+-- On the strip itself the purpose is a coloured dot (its word is in the
+-- chip's tooltip and on the buy page): the words would leave room for two
+-- chips only.
+function A.ChipLabel(e)
+	local p = A.PURPOSES[A.Purpose(e) or ""]
+	local dot = p and (p[1] .. "•|r ") or ""
+	return dot .. string.format("%s ×%d max %s", tostring(e.name or ("#" .. tostring(e.i))), e.need, ns.Coins(e.max))
 end
 
 local function chipTooltip(self)
@@ -102,6 +173,8 @@ local function chipTooltip(self)
 		GameTooltip:AddLine(T("Il tasto del Prossimo passo le cerca una dopo l'altra.", "The Next step key searches them one after another."), 0.6, 0.6, 0.6, true)
 	else
 		GameTooltip:AddLine(tostring(e.name), 0.85, 0.72, 0.4)
+		local purpose = A.PurposeTag(e)
+		if purpose ~= "" then GameTooltip:AddLine(purpose) end
 		if e.set and ns.Sets then
 			-- What it is for and the rest of the set; all of it on Shift.
 			local shift = IsShiftKeyDown and IsShiftKeyDown() and true or false
@@ -164,7 +237,8 @@ end
 local function width(fs, text)
 	local w = fs and fs.GetStringWidth and tonumber((fs:GetStringWidth()))
 	if w and w > 0 then return w end
-	return #tostring(text or "") * 6
+	-- (Colour codes take no room.)
+	return #(tostring(text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) * 6
 end
 
 -- Puts the lines on the strip, as many as fit, the rest behind "+N".
@@ -180,7 +254,7 @@ function A.RefreshChips()
 	for i, e in ipairs(lines) do
 		local b = bar.chips[i] or newChip(bar)
 		bar.chips[i] = b
-		local text = A.ChipText(e)
+		local text = A.ChipLabel(e)
 		b.text:SetText(text)
 		local w = width(b.text, text) + 14
 		local last = i == #lines
@@ -292,17 +366,17 @@ function A.UpdateCeiling(unitPrice)
 	if not price and type(d.UnitPrice) == "table" and type(d.UnitPrice.GetAmount) == "function" then price = tonumber((d.UnitPrice:GetAmount())) end
 	local n = within(shownItem(f), e.max)
 	if n == 0 then
-		text:SetText(string.format(T("Niente sotto il tuo tetto di %s: non comprare ora.", "Nothing under your ceiling of %s: do not buy now."), ns.Coins(e.max)))
+		text:SetText(string.format(T("Nessuno vende sotto il tuo prezzo massimo di %s: non comprare ora.", "Nothing on sale within your most to pay of %s: do not buy now."), ns.Coins(e.max)))
 		text:SetTextColor(RED[1], RED[2], RED[3])
 	elseif price and price > e.max then
-		text:SetText(string.format(T("Sopra il tuo tetto di %s: comprane meno o aspetta.", "Over your ceiling of %s: buy fewer or wait."), ns.Coins(e.max)))
+		text:SetText(string.format(T("Sopra il tuo prezzo massimo di %s: comprane meno o aspetta.", "Over your most to pay of %s: buy fewer or wait."), ns.Coins(e.max)))
 		text:SetTextColor(RED[1], RED[2], RED[3])
 	elseif e.set and ns.Sets then
 		-- The craft it is for, and the rest of its set on the line below.
-		text:SetText(string.format(T("Tetto %s · %d %s", "Ceiling %s · %d %s"), ns.Coins(e.max), e.need, ns.Sets.For(e)) .. "\n(" .. ns.Sets.Also(e) .. ")")
+		text:SetText(string.format(T("Prezzo massimo %s · %d %s", "Most to pay %s · %d %s"), ns.Coins(e.max), e.need, ns.Sets.For(e)) .. " · " .. A.PurposeTag(e) .. "\n(" .. ns.Sets.Also(e) .. ")")
 		text:SetTextColor(GREEN[1], GREEN[2], GREEN[3])
 	else
-		text:SetText(string.format(T("Tetto %s · ne mancano %d", "Ceiling %s · %d to go"), ns.Coins(e.max), e.need))
+		text:SetText(string.format(T("Prezzo massimo %s · ne mancano %d", "Most to pay %s · %d to go"), ns.Coins(e.max), e.need) .. " · " .. A.PurposeTag(e))
 		text:SetTextColor(GREEN[1], GREEN[2], GREEN[3])
 	end
 	text:Show()
@@ -523,7 +597,7 @@ function A.PaintRow(frame, elementData)
 	end
 	if not label then return false end
 	if c then
-		label:SetText(string.format(T("superata: %s", "undercut: %s"), ns.Coins(c)))
+		label:SetText(string.format(T("c'è chi vende a %s", "undercut at %s"), ns.Coins(c)))
 		label:Show()
 		return true
 	end

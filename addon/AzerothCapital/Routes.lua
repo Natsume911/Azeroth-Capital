@@ -140,7 +140,11 @@ end
 function ns.ShowRoute(zone)
 	local route = findRoute(zone)
 	if not route or type(route.points) ~= "table" or #route.points == 0 then
-		ns.Print(ns.T("Nessun percorso: crealo nell'app (Mappe) ed esportalo, poi Sincronizza nel terminale.", "No route: plan one in the app (Maps), export it, then Sync in the terminal."))
+		if not ns.AppData() then
+			ns.Print(ns.NeedsApp({ "I percorsi di raccolta", "Gathering routes" }, { "/ac mark segna un punto sulla mappa dove sei.", "/ac mark marks a point on the map where you stand." }))
+		else
+			ns.Print(ns.T("Nessun percorso: crealo nell'app (Mappe) ed esportalo, poi Sincronizza nel terminale.", "No route: plan one in the app (Maps), export it, then Sync in the terminal."))
+		end
 		return false
 	end
 	ns.ClearRoute()
@@ -177,7 +181,7 @@ end
 function ns.ListRoutes()
 	local list = routes()
 	if #list == 0 then
-		ns.Print(ns.T("Nessun percorso esportato dall'app.", "No routes exported by the app."))
+		ns.Print(ns.AppData() and ns.T("Nessun percorso esportato dall'app.", "No routes exported by the app.") or ns.NeedsApp({ "I percorsi di raccolta", "Gathering routes" }, { "/ac mark segna un punto sulla mappa dove sei.", "/ac mark marks a point on the map where you stand." }))
 		return
 	end
 	for _, r in ipairs(list) do

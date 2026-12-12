@@ -245,3 +245,17 @@
   padding-top: 8px;
   border-top: 1px solid var(--hairline);
 }
+
+/* The verdict, first under the item's name: what to do with it. */
+.mv-verdict {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--gold) 9%, transparent);
+}
+.mv-verdict-head {
+  font-weight: 600;
+  line-height: 1.35;
+}

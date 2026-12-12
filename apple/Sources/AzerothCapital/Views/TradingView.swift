@@ -5,13 +5,26 @@ struct TradingView: View {
     @EnvironmentObject var model: AppModel
     @State private var data: CapitalCore.TradingView?
     @State private var budget: Int64?
-    @State private var tab = "vendor"
+    /// The tab the player chose; until then, the first one with rows.
+    @State private var chosen: String?
+
+    /// The tab shown: the one chosen, else the first with rows in the tabs'
+    /// order (the sure profit first): the page never opens on an empty
+    /// list when another has some.
+    private var tab: String {
+        if let chosen { return chosen }
+        guard let d = data else { return "vendor" }
+        if !d.vendorFlips.isEmpty { return "vendor" }
+        if !d.flips.isEmpty { return "flips" }
+        if !d.favorValues.isEmpty { return "favor" }
+        return "vendor"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 // The sure profit first (a vendor always pays), then resale.
-                TabBar(tabs: Self.tabs, selection: $tab)
+                TabBar(tabs: Self.tabs, selection: Binding(get: { tab }, set: { chosen = $0 }))
                 HelpTip(Self.footnote(tab))
                 Spacer()
                 Text(L("Budget", "Budget"))
@@ -55,14 +68,14 @@ struct TradingView: View {
     static func footnote(_ tab: String) -> String {
         switch tab {
         case "flips":
-            return L("In gioco ogni acquisto è un tuo clic, entro il prezzo massimo: le occasioni sono già in Auctionator (lista Azeroth Capital · Occasioni) e nella scheda Compra del pannello d'asta.",
-                     "In game every purchase is your click, within the price ceiling: bargains are already in Auctionator (Azeroth Capital · Bargains list) and in the Buy tab of the auction panel.")
+            return L("In gioco ogni acquisto è un tuo clic, entro il prezzo massimo: alla casa d'aste le occasioni sono nella riga «Da comprare» sopra la ricerca del gioco; un clic le cerca e la quantità è già scritta. Con Auctionator sono anche nella lista Azeroth Capital · Occasioni.",
+                     "In game every purchase is your click, within the price ceiling: at the auction house bargains are in the «To buy» row over the game's search; a click searches one and the quantity is already written. With Auctionator they are also in the Azeroth Capital · Bargains list.")
         case "favor":
             return L("Solo ricompense vendibili all'asta; il valore è al netto del taglio. Le ricompense vincolate (ricette, certificazioni) valgono per il loro uso, non in oro.",
                      "Only rewards that can be sold at auction; values are net of the cut. Bound rewards (recipes, certifications) are worth their use, not gold.")
         default:
-            return L("Sono anche in gioco, con il prezzo massimo già impostato: nella lista Azeroth Capital · Occasioni di Auctionator, o nella scheda Compra del nostro pannello d'asta.",
-                     "They are in the game too, with the price ceiling already set: in Auctionator's Azeroth Capital · Bargains list, or in the Buy tab of our auction panel.")
+            return L("Sono anche in gioco, con il prezzo massimo già impostato: alla casa d'aste nella riga «Da comprare» sopra la ricerca del gioco (un clic le cerca, la quantità è già scritta), e con Auctionator nella lista Azeroth Capital · Occasioni. Poi le vendi a un mercante qualsiasi.",
+                     "They are in the game too, with the price ceiling already set: at the auction house in the «To buy» row over the game's search (a click searches one, the quantity is already written), and with Auctionator in the Azeroth Capital · Bargains list. Then you sell them to any merchant.")
         }
     }
 
@@ -70,10 +83,10 @@ struct TradingView: View {
     static func explain(_ tab: String) -> String {
         switch tab {
         case "vendor":
-            return L("Aste più economiche di quanto paga un mercante: comprale e vendile a un mercante qualsiasi. Guadagno sicuro, senza commissioni.",
+            return L("Aste più economiche di quanto paga un mercante: comprale e vendile a un mercante qualsiasi. Guadagno sicuro, senza il taglio della casa d'aste.",
                      "Auctions cheaper than what a vendor pays: buy them and sell them to any vendor. A sure profit, with no cut.")
         case "flips":
-            return L("Oggetti che si vendono spesso, oggi molto sotto il loro prezzo normale: comprali e rimettili all'asta al prezzo indicato (commissione e deposito già contati).",
+            return L("Oggetti che si vendono spesso, oggi molto sotto il loro prezzo normale: comprali e rimettili all'asta al prezzo indicato (taglio della casa d'aste e deposito già contati).",
                      "Items that sell often, today well below their usual price: buy them and post them again at the price shown (cut and deposit already counted).")
         case "favor":
             return L("Quanto oro vale un punto di Merchant's Favor per ogni ricompensa che puoi rivendere.",
@@ -90,7 +103,7 @@ struct TradingView: View {
                 let scale = RangeScale(rows.map { $0.outcome })
                 Table(rows) {
                     TableColumn(L("Oggetto", "Item")) { f in Text(f.name).lineLimit(1) }.width(min: 160, ideal: 220)
-                    TableColumn(L("Compra a", "Buy at")) { f in Text(coins: f.buyUnit).numeric() }
+                    TableColumn(L("Prezzo l'uno", "Price each")) { f in Text(coins: f.buyUnit).numeric() }
                     TableColumn(L("Quantità", "Qty")) { f in
                         Text(f.quantityEstimated ? "≥ \(Fmt.int(f.quantity))" : Fmt.int(f.quantity)).numeric()
                             .help(f.quantityEstimated
@@ -100,7 +113,7 @@ struct TradingView: View {
                     }.width(60)
                     TableColumn(L("Prezzo normale", "Usual price")) { f in Text(coins: f.referencePrice).numeric() }
                     TableColumn(L("Sconto", "Discount")) { f in Text(Fmt.ratio(f.discount)).numeric() }.width(70)
-                    TableColumn(L("Rivendi a", "Resell at")) { f in Text(coins: f.sellUnit).numeric() }
+                    TableColumn(L("Rivendi a (l'uno)", "Resell at (each)")) { f in Text(coins: f.sellUnit).numeric() }
                     // The profit's median and its range bar, how often it
                     // loses as a chip from 2 in 10; or the mean with why
                     // there is no range. The band in full coins is the
@@ -113,8 +126,9 @@ struct TradingView: View {
                     TableColumn(L("Venduti/gg", "Sold/day")) { f in Text(Fmt.number(f.soldPerDay)).numeric() }.width(70)
                 }
             } else {
-                EmptyState(icon: "tag", title: L("Nessuna occasione", "No bargains"),
-                           message: L("Nessun oggetto che si vende spesso è oggi abbastanza sotto il suo prezzo normale.", "No item that sells often is far enough below its usual price today."))
+                EmptyState(icon: "tag", title: L("Nessuna occasione all'asta adesso", "No bargain at auction right now"),
+                           message: L("Oggi nulla che si vende spesso è abbastanza sotto il suo prezzo normale. Le occasioni cambiano a ogni aggiornamento dei prezzi: riguarda più tardi.",
+                                      "Nothing that sells often is far enough below its usual price today. Bargains change with every price update: look again later."))
             }
         }
     }
@@ -125,15 +139,16 @@ struct TradingView: View {
                 Table(rows) {
                     TableColumn(L("Oggetto", "Item")) { f in Text(f.name).lineLimit(1) }.width(min: 160, ideal: 240)
                     TableColumn(L("Il mercante paga", "Vendor pays")) { f in Text(coins: f.vendorSell).numeric() }
-                    TableColumn(L("Compra fino a", "Buy up to")) { f in Text(coins: f.maxUnit).numeric() }
+                    TableColumn(L("Prezzo massimo", "Price ceiling")) { f in Text(coins: f.maxUnit).numeric().help(Fmt.glossary("prezzo_massimo")) }
                     TableColumn(L("Quantità", "Qty")) { f in Text(Fmt.int(f.quantity)).numeric() }.width(70)
-                    TableColumn(L("Costo", "Cost")) { f in Text(coins: f.cost).numeric() }
+                    TableColumn(L("Spendi", "You spend")) { f in Text(coins: f.cost).numeric() }
                     TableColumn(L("Profitto", "Profit")) { f in MoneyText(copper: f.profit, signed: true) }
                 }
             } else {
-                EmptyState(icon: "cart", title: L("Niente sotto il prezzo del mercante", "Nothing below vendor price"),
-                           message: L("Nessuna asta costa meno di quanto paga un mercante.", "No auction costs less than a vendor pays."),
-                           help: L("Qui compaiono gli oggetti all'asta a meno di quanto li paga un mercante: comprali e vendili subito, senza taglio d'asta. I prezzi del mercante arrivano dall'addon (oggetti visti nelle borse) e dall'API Blizzard.",
+                EmptyState(icon: "cart", title: L("Nessuna asta sotto il prezzo del mercante adesso", "No auction below a merchant's price right now"),
+                           message: L("Capita di rado: compare quando qualcuno mette all'asta un oggetto a meno di quanto lo paga un mercante. Guarda la scheda All'asta, o riguarda dopo il prossimo aggiornamento dei prezzi.",
+                                      "It is rare: it shows when someone lists an item for less than a merchant pays. Look at the At auction tab, or again after the next price update."),
+                           help: L("Qui compaiono gli oggetti all'asta a meno di quanto li paga un mercante: comprali e vendili subito, senza il taglio della casa d'aste. I prezzi del mercante arrivano dall'addon (oggetti visti nelle borse) e dall'API Blizzard.",
                                    "Items listed for less than a vendor pays appear here: buy them and sell them straight away, with no auction cut. Vendor prices come from the addon (items seen in your bags) and the Blizzard API."))
             }
         }

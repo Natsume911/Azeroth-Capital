@@ -14,7 +14,7 @@ struct DemandView: View {
                     metrics(d, f)
                     itemsPanel(
                         title: L("Materiali: domanda attesa tra \(Int(f.horizonDays)) giorni", "Materials: expected demand in \(Int(f.horizonDays)) days"),
-                        note: L("Quanto ogni materiale viene consumato dai craft di ciascuna fascia di livello, pesato su come le fasce stanno cambiando.", "How much each material is consumed by the crafts of each level range, weighted by how the ranges are moving."),
+                        note: L("Quanto ogni materiale viene consumato dalle creazioni di ciascuna fascia di livello, pesato su come le fasce stanno cambiando.", "How much each material is consumed by the crafts of each level range, weighted by how the ranges are moving."),
                         rows: d.materials
                     )
                     itemsPanel(

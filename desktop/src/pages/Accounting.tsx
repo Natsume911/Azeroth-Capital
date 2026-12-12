@@ -261,7 +261,7 @@ function recordHelp(t: TrackRecordInfo): ComponentChildren {
   const out: ComponentChildren[] = [
     <p key="what">
       {L(
-        "L'addon registra ogni asta che metti e come finisce: dalla lista delle tue aste, dalla posta e dai messaggi del gioco; un lotto di craft è seguito dal consiglio alle sue aste. Gli ultimi 30 giorni, tutti i personaggi.",
+        "L'addon registra ogni asta che metti e come finisce: dalla lista delle tue aste, dalla posta e dai messaggi del gioco; un lotto di creazioni è seguito dal consiglio alle sue aste. Gli ultimi 30 giorni, tutti i personaggi.",
         "The addon records every auction you post and how it ends: from your auctions list, the mail and the game's messages; a batch of crafts is followed from the advice to its auctions. The last 30 days, every character.",
       )}
     </p>,

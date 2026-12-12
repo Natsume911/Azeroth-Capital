@@ -64,6 +64,11 @@ extension Color {
     static let coinCopper = adaptive(light: NSColor(hex: 0x9A5A2C), dark: NSColor(hex: 0xD08A55))
 
     static let panel = surface
+
+    // What a line is for: the same words and hues as the addon's tags.
+    static let purposeDeal = adaptive(light: NSColor(hex: 0x2F6DB5), dark: NSColor(hex: 0x6FB8FF))
+    static let purposeCarry = adaptive(light: NSColor(hex: 0x7048B8), dark: NSColor(hex: 0xC79BFF))
+    static let purposeReset = adaptive(light: NSColor(hex: 0xC25A12), dark: NSColor(hex: 0xFF9030))
 }
 
 // MARK: - Brand mark

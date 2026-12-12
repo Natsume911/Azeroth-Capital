@@ -45,8 +45,8 @@ AzerothCapitalAppData = {
 -- -------------------------------------------------------- login notices
 mock.printed, mock.onScreen, mock.sounds = {}, {}, 0
 mock.fire("PLAYER_LOGIN")
-check(#mock.onScreen == 1 and mock.onScreen[1]:find("1 asta superata") ~= nil, "undercut alert on screen at login")
-check(#mock.printed == 1 and mock.printed[1]:find("1 asta superata secondo l'app", 1, true) ~= nil and mock.printed[1]:find("scheda Aste", 1, true) ~= nil,
+check(#mock.onScreen == 1 and mock.onScreen[1]:find("1 tua asta ha qualcuno sotto di te", 1, true) ~= nil, "undercut alert on screen at login")
+check(#mock.printed == 1 and mock.printed[1]:find("1 tua asta ha qualcuno sotto di te, secondo l'app", 1, true) ~= nil and not mock.printed[1]:find("superat", 1, true) and mock.printed[1]:find("scheda Aste", 1, true) ~= nil,
 	"in the day's one chat line, pointing to the game's Auctions tab: " .. table.concat(mock.printed, " / "))
 check(mock.sounds == 1, "alert sound")
 check(#mock.printed == 1, "one chat line at login, no more: " .. table.concat(mock.printed, " / "))
@@ -835,7 +835,7 @@ do
 	}
 	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 118)
 	card = S.Card()
-	check(card.title == "Annulla 1 asta superata" and card.button.label == "Annulla asta", "the card: cancel the undercut one: " .. tostring(card.title))
+	check(card.title == "Annulla 1 asta con qualcuno sotto di te" and card.button.label == "Annulla asta", "the card: cancel the undercut one: " .. tostring(card.title))
 	check(press() == "auction" and mock.lastCall()[1] == "CancelAuction", "one press cancels")
 	check(not ns.AuctionUI.nothing and Q.NextStep() == "done", "everything done here")
 	mock.fire("AUCTION_HOUSE_CLOSED")
@@ -916,7 +916,8 @@ do
 	AzerothCapitalAppData, AzerothCapitalDB.scan, AzerothCapitalDB.scans = nil, nil, nil
 	card = S.Card()
 	check(card.first and card.title == "Per cominciare" and #card.after == 3 and card.after[1]:find("Apri la casa d'aste", 1, true) ~= nil
-		and card.after[2]:find("Scegli un tasto", 1, true) ~= nil and card.after[3]:find("app gratuita", 1, true) ~= nil, "the first card: three steps")
+		and card.after[2]:find("Scegli un tasto", 1, true) ~= nil and card.after[3]:find("App desktop gratuita (facoltativa): github.com/Natsume911/Azeroth-Capital", 1, true) ~= nil
+		and card.after[2]:find("Scegli un tasto per il Prossimo passo (facoltativo)", 1, true) ~= nil and card.link == true, "the first card: three steps, the app's link to copy")
 	check(card.button.kind == "go", "and the way to the auction house when one is known")
 
 	-- Choose a key: the card waits for the next key and binds it.
@@ -939,7 +940,7 @@ do
 	f.OnKeyDown(f, "F")
 	check(bindings.F == "AZEROTHCAPITAL_NEXT" and savedSet == 2 and not S.capturing, "the key bound and saved")
 	check(S.keyNote and S.keyNote:find("Interagisci", 1, true) ~= nil and f.key:GetText():find("Tasto F", 1, true) ~= nil, "the card says the key, and what it did before: " .. tostring(f.key:GetText()))
-	check(S.Card().after[2]:find("✓", 1, true) ~= nil, "the first card ticks the key")
+	check(S.Card().after[2]:find(ns.TICK, 1, true) == 1, "the first card ticks the key (the ready check's icon: the font has no ✓)")
 	f.key:Click()
 	f.OnKeyDown(f, "G")
 	check(bindings.G == "AZEROTHCAPITAL_NEXT" and bindings.F == nil, "one key: choosing another frees the first")
@@ -1040,7 +1041,7 @@ do
 	AzerothCapitalAppData = { version = 2, generated = mock.now - 3600, market = "eu/normal/alliance", prices = { [2447] = { 95, 120, 2500 } } }
 	local min, market, sold = ns.GetPrice(2447)
 	check(min == 100 and market == 100 and sold == 250, "scan prices, the app's sales a day")
-	check(ns.PriceFromScan(2447) and S.AgeText():find("min fa", 1, true) ~= nil, "the tooltip says the prices are the player's scan")
+	check(ns.PriceFromScan(2447) and S.AgeText() == "scansione di adesso", "the tooltip says the prices are the player's scan, of just now: " .. tostring(S.AgeText()))
 	AzerothCapitalAppData.market = "eu/normal/horde"
 	check(ns.GetPrice(2447) == 95, "a scan of another house is not used for this one")
 	AzerothCapitalAppData.market, AzerothCapitalAppData.generated = "eu/normal/alliance", mock.now + 60
@@ -1245,7 +1246,7 @@ do
 		local right, craftTip = T.CraftState(k, {})
 		local craft = { "5× Minor Healing Potion", right, nil, craftTip }
 		check(right:find("mancano 1 materiali", 1, true) ~= nil, "a craft the bags cannot make says how many materials are short: " .. tostring(right))
-		check(tip(craft):find("Peacebloom: ne servono 5, nelle borse 0 (nella lista d'acquisto, ≤ " .. ns.Money(110) .. ")", 1, true) ~= nil, "and which, and where it comes from: " .. tip(craft))
+		check(tip(craft):find("Peacebloom: ne servono 5, nelle borse 0 (nella lista d'acquisto, max " .. ns.Money(110) .. ")", 1, true) ~= nil, "and which, and where it comes from: " .. tip(craft))
 		check(tip(craft):find("Silverleaf", 1, true) == nil, "what the bags hold is not listed as missing")
 		T.Select("production")
 		local row = T.panes.production.crafts.rows[1]

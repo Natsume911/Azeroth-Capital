@@ -474,7 +474,7 @@ fn limit_text(settings: &Settings, limit: Option<QuantityLimit>) -> Option<Strin
     Some(match limit? {
         QuantityLimit::Share => return None,
         QuantityLimit::Cash => t("Di più non si può: finito l'oro.", "No more: the gold ran out."),
-        QuantityLimit::Max => t(&format!("Di più non si può: il massimo di craft per ricetta ({}).", settings.planner_max_crafts), &format!("No more: the most crafts a recipe may have ({}).", settings.planner_max_crafts)),
+        QuantityLimit::Max => t(&format!("Di più non si può: il massimo di creazioni per ricetta ({}).", settings.planner_max_crafts), &format!("No more: the most crafts a recipe may have ({}).", settings.planner_max_crafts)),
         QuantityLimit::Materials => t("Di più non si può: non ci sono altri materiali in vendita.", "No more: no more materials on sale."),
         QuantityLimit::Cooldown => t("Uno solo: c'è un tempo di ricarica.", "Just one: it has a cooldown."),
         QuantityLimit::Price => t("Di più renderebbe meno: il prezzo scende con quante ne metti in vendita.", "More would earn less: the price falls with the units you list."),
@@ -767,7 +767,7 @@ impl Engine {
                 } else if excluded(&plan.crumbs) {
                     ("crumbs", t(" Niente da creare: un lotto renderebbe troppo poco.", " Nothing to make: a batch would earn too little."))
                 } else if excluded(&plan.low_demand) {
-                    ("low_demand", t(" Niente da creare: la tua quota non basta per un craft.", " Nothing to make: your share is not enough for a craft."))
+                    ("low_demand", t(" Niente da creare: la tua quota non basta per una creazione.", " Nothing to make: your share is not enough for a craft."))
                 } else {
                     ("no_gain", t(" Niente da creare: ai prezzi di oggi non rende.", " Nothing to make: it does not pay at today's prices."))
                 };
