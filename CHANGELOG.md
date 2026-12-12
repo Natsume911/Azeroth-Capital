@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.9.7
 
 ### Changed
 - **Today starts with the next move.** On top of Today (Windows and Mac apps), one action: what to do, why, the gold it brings and where in the game, the plan's line that earns most (*Vendi 6× Ember Essence · In più rispetto al mercante: circa 6 g · Dove: casa d'aste: angolo d'oro nelle borse, clic destro, prezzo già scritto*), or, before the first steps are done, the step still to do with its button (*Scarica i prezzi del mercato*, *Installa l'addon*, *Entra in gioco e scrivi /reload*). Beside it, *How much time do you have today?* (*Ho poco tempo*, *Il solito*, *Tanto tempo*), the setting that was only in Settings › Strategy; until the addon has measured a week of play it says it counts from then.
