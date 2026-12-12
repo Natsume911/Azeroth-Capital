@@ -11,6 +11,16 @@
 //! whose truth is known (`capital backtest --goal`, [`ODDS_IN_USE`]); the
 //! trend of the plan's value is measured and kept, and enters the odds only
 //! when it passes the same gate ([`TREND_IN_USE`]).
+//!
+//! A goal is also a choice anchored to game facts, never a typed number: a
+//! profession of a character at 300 ([`GoalPlan`]). Its gold target is
+//! derived from the path to 300 at today's prices (the gold to have for
+//! the next stretch, up to the next rank), and it is funded in stages by
+//! the capital rule ([`capital_core::leveling::capital`]): when the gold
+//! less the reserve does not pay the stretch, the plan says what is
+//! missing, what can be sold first and the earning phase with its chance
+//! and date; then the purchase, the crafts, the rank and its requirement.
+//! No step it says can be done now costs more than what can be spent.
 
 use std::collections::BTreeMap;
 
@@ -43,6 +53,23 @@ pub const ODDS_IN_USE: bool = true;
 /// than the spread alone (0.136 against 0.378) and still misses a class
 /// by 17 points: neither passes there.
 pub const TREND_IN_USE: bool = false;
+/// Whether the chance of a whole non-gold goal is shown (a profession at
+/// 300 by the date: earning, buying and the crafts' time together). Not
+/// yet: it has not been backtested. The earning phase's chance is shown:
+/// it is the gold goal's own question (that much gold by the date, on the
+/// account's own days), which passed its gate ([`ODDS_IN_USE`]). The gate
+/// this one needs, on `capital backtest --goal`'s simulated players: a
+/// path whose gold target is derived again each day from prices that
+/// drift, crafts drawn with the game's chance of a point, days of play
+/// that hold the crafting time; a Brier score below the date of arrival's,
+/// and every class with 300 cases within 4 points, as the gold goal's.
+pub const PATH_ODDS_IN_USE: bool = false;
+/// The kinds of goal the player picks from. Riding is not among them: the
+/// cost of the training and the mount on Forever comes from guides, not
+/// from the game's data or a window the addon reads.
+pub const GOAL_KINDS: [&str; 2] = ["gold", "profession"];
+/// Where a non-gold goal is kept (the settings hold the gold goal).
+const TARGET_KEY: &str = "goal_target";
 /// Days of the record the odds look at.
 pub const GOAL_HISTORY_DAYS: i64 = 28;
 /// The budgets the plan's value is worked out at, as shares of today's.
@@ -117,6 +144,19 @@ pub(crate) fn day_words(at: Timestamp, it: bool) -> String {
     if it { format!("{d} {}", IT[m - 1]) } else { format!("{d} {}", EN[m - 1]) }
 }
 
+/// The day with its Italian article (`il 24 dicembre`, `l'11 dicembre`,
+/// `dell'8 gennaio`): `article` is `il`, `Il` or `del`.
+pub(crate) fn day_with_article(at: Timestamp, article: &str) -> String {
+    let d = day_words(at, true);
+    let elided = d.starts_with("8 ") || d.starts_with("11 ");
+    match (article, elided) {
+        ("Il", true) => format!("L'{d}"),
+        ("del", true) => format!("dell'{d}"),
+        (_, true) => format!("l'{d}"),
+        (a, false) => format!("{a} {d}"),
+    }
+}
+
 /// A chance in tenths as the goal says it: "7 in 10", never "10 in 10"
 /// nor "0 in 10".
 pub(crate) fn tenths_words(n: u8, it: bool) -> String {
@@ -147,6 +187,8 @@ impl Engine {
     /// Sets (or, with `None`, removes) the gold goal: the player's own
     /// target, kept in the settings.
     pub fn set_goal(&self, goal: Option<Copper>, deadline: Option<Timestamp>) -> Result<()> {
+        // One goal at a time: a gold goal set (or none) ends a profession's.
+        self.db().delete_setting(TARGET_KEY)?;
         let mut s = self.settings()?;
         match (goal.filter(|g| *g > 0), deadline.filter(|d| *d > 0)) {
             (Some(g), Some(d)) => {
@@ -220,12 +262,12 @@ impl Engine {
             .goal_days(None)?
             .into_iter()
             .map(|r| {
-                let when = day_words(r.day * DAY + DAY, it);
+                let when = if it { day_with_article(r.day * DAY + DAY, "Il") } else { day_words(r.day * DAY + DAY, false) };
                 let said = r.tenths.map(|t| tenths_words(t, it));
                 let text = match (said, it) {
-                    (Some(s), true) => format!("Il {when} l'app diceva {s}."),
+                    (Some(s), true) => format!("{when} l'app diceva {s}."),
                     (Some(s), false) => format!("On {when} the app said {s}."),
-                    (None, true) => format!("Il {when}: non ancora misurabile."),
+                    (None, true) => format!("{when}: non ancora misurabile."),
                     (None, false) => format!("On {when}: not measurable yet."),
                 };
                 GoalLogEntry {
@@ -377,7 +419,7 @@ impl Engine {
             g.odds = "past".into();
             g.headline = t("Scadenza passata", "Deadline passed");
             g.sentence = t(
-                &format!("La scadenza del {date} è passata: mancano {} a {gold_word}.", gold_words(g.remaining, true)),
+                &format!("La scadenza {} è passata: mancano {} a {gold_word}.", day_with_article(g.deadline, "del"), gold_words(g.remaining, true)),
                 &format!("The deadline of {date} has passed: {} short of {gold_word}.", gold_words(g.remaining, false)),
             );
             return Ok(());
@@ -456,7 +498,7 @@ impl Engine {
         g.trend_used = odds.trend_used;
         g.headline = format!("{} · {}", tenths_words(odds.tenths, it), word.text(it));
         g.sentence = t(
-            &format!("Arrivi a {} entro il {} {}, se non fai spese straordinarie.", gold_words(g.goal, true), day_words(g.deadline, true), cases_words(odds.tenths, true)),
+            &format!("Arrivi a {} entro {} {}, se non fai spese straordinarie.", gold_words(g.goal, true), day_with_article(g.deadline, "il"), cases_words(odds.tenths, true)),
             &format!("You reach {} by {} {}, if you make no extraordinary purchase.", gold_words(g.goal, false), day_words(g.deadline, false), cases_words(odds.tenths, false)),
         );
         if let Some((l, o)) = lever {
@@ -526,6 +568,498 @@ impl Engine {
     }
 }
 
+// ---------------------------------------------------- goals of other kinds
+
+/// A non-gold goal as kept: a profession of a character at 300, by a date.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GoalTarget {
+    /// `profession`.
+    pub kind: String,
+    pub character_id: String,
+    /// The profession's key (`enchanting` …).
+    pub profession: String,
+    pub deadline: Timestamp,
+}
+
+/// A goal the player can pick: the gold goal (its amount and date chosen
+/// in the form), or a profession of a character at 300, with the gold its
+/// path derives at today's prices.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct GoalChoice {
+    /// `gold` or `profession`.
+    pub kind: String,
+    pub character_id: String,
+    pub character: String,
+    pub profession: String,
+    pub profession_name: String,
+    pub skill: u32,
+    pub target: u32,
+    /// The gold to have for the next stretch and for the whole path (none
+    /// when the path has no prices yet).
+    pub next_gold: Option<Copper>,
+    pub whole_gold: Option<Copper>,
+    /// "Liraen (demo) · Incantamento 213 → 300".
+    pub label: String,
+}
+
+/// A phase of a goal, in order: `sell` (something held, first), `earn`
+/// (the gold the next stretch lacks, with its chance and date), `buy`,
+/// `craft`, `rank`, `level` (a level the next rank asks), `rest` (the
+/// stretches after), `stop` (where the path ends for want of a recipe or a
+/// price).
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct GoalPhase {
+    pub kind: String,
+    pub title: String,
+    pub detail: String,
+    /// The gold of the phase: what it brings (sell), what is to earn,
+    /// what is to spend (buy, rank, rest); 0 when none.
+    pub gold: Copper,
+    pub from: u32,
+    pub to: u32,
+    /// It can be done now: a purchase it holds is within what can be spent.
+    pub now: bool,
+    /// The earning phase's chance by the date, in tenths, its word and
+    /// its dates of arrival (P10, median, P90).
+    pub tenths: Option<u8>,
+    pub word: Option<String>,
+    pub eta_p10: Option<Timestamp>,
+    pub eta_p50: Option<Timestamp>,
+    pub eta_p90: Option<Timestamp>,
+    /// What a rank's requirement rests on (`guides`, `original`, `game`).
+    pub basis: String,
+}
+
+/// A goal of a kind other than gold, with its derived gold and its phases.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct GoalPlan {
+    pub kind: String,
+    pub character_id: String,
+    pub character: String,
+    pub profession: String,
+    pub profession_name: String,
+    pub skill: u32,
+    pub target: u32,
+    /// Where the path arrives (the target, or where it stops).
+    pub reach: u32,
+    pub deadline: Timestamp,
+    /// The derived gold: what the next stretch asks (to keep aside), and
+    /// the whole path.
+    pub derived_gold: Copper,
+    pub whole_gold: Copper,
+    /// The capital rule on the next stretch: the character's gold, the
+    /// reserve, what can be spent, what is missing, the gold to have, and
+    /// the verdict (`ok`, `sell_first`, `short`; `reached`, `no_path`).
+    pub money: Copper,
+    pub reserve: Copper,
+    pub spendable: Copper,
+    pub missing: Copper,
+    pub to_have: Copper,
+    pub verdict: String,
+    /// The share of the gold kept in reserve.
+    pub reserve_share: f64,
+    /// "Incantamento 213 → 300: prossimo tratto 12g", and a sentence.
+    pub headline: String,
+    pub sentence: String,
+    pub phases: Vec<GoalPhase>,
+    pub notes: Vec<String>,
+    /// The earning phase as a gold goal: the account's gold plus what is
+    /// to earn, by the date, with its odds (none when nothing is to earn).
+    pub earn: Option<GoldGoal>,
+}
+
+/// "Incantamento", "Enchanting".
+fn profession_words(settings: &Settings, slug: &str) -> String {
+    crate::leveling::PROFESSIONS.iter().find(|p| p.0 == slug).map(|p| tr(settings, p.1, p.2)).unwrap_or_else(|| slug.to_string())
+}
+
+fn rank_words(settings: &Settings, key: &str) -> String {
+    match key {
+        "apprentice" => tr(settings, "Apprendista", "Apprentice"),
+        "journeyman" => tr(settings, "Lavorante", "Journeyman"),
+        "expert" => tr(settings, "Esperto", "Expert"),
+        "artisan" => tr(settings, "Artigiano", "Artisan"),
+        other => other.to_string(),
+    }
+}
+
+impl Engine {
+    /// The goal of a kind other than gold, when one is kept.
+    pub fn goal_target(&self) -> Result<Option<GoalTarget>> {
+        Ok(self.db().setting(TARGET_KEY)?.and_then(|j| serde_json::from_str::<GoalTarget>(&j).ok()).filter(|t| t.kind == "profession"))
+    }
+
+    /// Sets the goal to a profession of a character at 300 by `deadline`
+    /// (the end of the chosen day): a choice, the gold it asks derived
+    /// from the path. It replaces the gold goal (one goal at a time).
+    pub fn set_profession_goal(&self, character_id: &str, profession: &str, deadline: Timestamp) -> Result<()> {
+        let slug = crate::leveling::profession_slug(profession).ok_or_else(|| crate::EngineError::Invalid(format!("no path for the profession {profession}")))?;
+        let has = self.db().characters()?.into_iter().any(|c| c.id == character_id && c.professions.iter().any(|p| crate::leveling::profession_slug(&p.name) == Some(slug)));
+        if !has {
+            return Err(crate::EngineError::Invalid("the character does not have this profession".into()));
+        }
+        if deadline <= 0 {
+            return Err(crate::EngineError::Invalid("a goal needs a date".into()));
+        }
+        self.set_goal(None, None)?;
+        let target = GoalTarget { kind: "profession".into(), character_id: character_id.to_string(), profession: slug.to_string(), deadline };
+        let json = serde_json::to_string(&target).map_err(|e| crate::EngineError::Invalid(e.to_string()))?;
+        self.db().set_setting(TARGET_KEY, &json)?;
+        Ok(())
+    }
+
+    /// The goals the player can pick: the gold goal, and each profession of
+    /// a character not at 300 yet that has a path, with the gold the path
+    /// derives.
+    pub fn goal_choices(&self) -> Result<Vec<GoalChoice>> {
+        let settings = self.settings()?;
+        let mut out = vec![GoalChoice { kind: "gold".into(), label: tr(&settings, "Oro", "Gold"), ..Default::default() }];
+        let characters = self.db().characters()?;
+        for c in &characters {
+            let market = c.home_market().unwrap_or_else(|| settings.market());
+            for p in &c.professions {
+                let Some(slug) = crate::leveling::profession_slug(&p.name) else { continue };
+                if p.rank >= capital_core::leveling::MAX_SKILL || out.iter().any(|o| o.character_id == c.id && o.profession == slug) {
+                    continue;
+                }
+                let view = self.leveling(&market, Some(&c.id), slug, None)?;
+                let next = view.as_ref().and_then(|v| crate::leveling::stretches(v).first().map(|s| s.gold));
+                let name = profession_words(&settings, slug);
+                out.push(GoalChoice {
+                    kind: "profession".into(),
+                    character_id: c.id.clone(),
+                    character: c.name.clone(),
+                    profession: slug.to_string(),
+                    profession_name: name.clone(),
+                    skill: p.rank,
+                    target: capital_core::leveling::MAX_SKILL,
+                    next_gold: next,
+                    whole_gold: view.as_ref().filter(|v| !v.steps.is_empty()).map(|v| v.keep_aside),
+                    label: format!("{} · {} {} → {}", c.name, name, p.rank, capital_core::leveling::MAX_SKILL),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// The goal of a kind other than gold with its phases, when one is kept
+    /// (`None`: the goal is gold, or there is none).
+    pub fn goal_plan(&self, now: Timestamp) -> Result<Option<GoalPlan>> {
+        let Some(target) = self.goal_target()? else { return Ok(None) };
+        let settings = self.settings()?;
+        let t = |a: &str, b: &str| tr(&settings, a, b);
+        let Some(c) = self.db().characters()?.into_iter().find(|c| c.id == target.character_id) else { return Ok(None) };
+        let slug = target.profession.as_str();
+        let skill = c.professions.iter().find(|p| crate::leveling::profession_slug(&p.name) == Some(slug)).map(|p| p.rank).unwrap_or(0);
+        let name = profession_words(&settings, slug);
+        let max = capital_core::leveling::MAX_SKILL;
+        let mut plan = GoalPlan {
+            kind: "profession".into(),
+            character_id: c.id.clone(),
+            character: c.name.clone(),
+            profession: slug.to_string(),
+            profession_name: name.clone(),
+            skill,
+            target: max,
+            reach: skill,
+            deadline: target.deadline,
+            money: c.money.max(0),
+            ..Default::default()
+        };
+        plan.headline = format!("{name} {skill} → {max}");
+        if skill >= max {
+            plan.verdict = "reached".into();
+            plan.sentence = t(&format!("Ci sei già: {name} {skill}."), &format!("You are there already: {name} {skill}."));
+            return Ok(Some(plan));
+        }
+        let market = c.home_market().unwrap_or_else(|| settings.market());
+        let Some(view) = self.leveling(&market, Some(&c.id), slug, None)? else {
+            plan.verdict = "no_path".into();
+            plan.sentence = t(
+                "Il percorso non si può calcolare: mancano i prezzi della casa d'aste o le ricette della professione.",
+                "The path cannot be worked out: the auction house's prices or the profession's recipes are missing.",
+            );
+            return Ok(Some(plan));
+        };
+        plan.reach = view.to;
+        plan.whole_gold = view.keep_aside;
+        let stretches = crate::leveling::stretches(&view);
+        let share = if settings.planner_reserve.is_finite() { settings.planner_reserve.clamp(0.0, 0.95) } else { capital_core::leveling::RESERVE };
+        plan.reserve_share = share;
+        let Some(next) = stretches.first().cloned() else {
+            plan.verdict = "no_path".into();
+            plan.sentence = if view.stop.is_empty() { t("Nessun passo del percorso da qui.", "No step of the path from here.") } else { view.stop.clone() };
+            self.stop_phases(&mut plan, &view, &settings);
+            return Ok(Some(plan));
+        };
+        plan.derived_gold = next.gold;
+        plan.headline = t(
+            &format!("{name} {skill} → {max}: prossimo tratto {}", crate::analysis::coins(next.gold)),
+            &format!("{name} {skill} → {max}: next stretch {}", crate::analysis::coins(next.gold)),
+        );
+        // What the character holds that its profession makes, to sell first.
+        let sell = if next.gold > 0 { self.sell_first(&market, &c, slug, &view, now)? } else { None };
+        let cap = capital_core::leveling::capital(
+            &capital_core::leveling::CapitalInput { need: next.gold, money: c.money, base: None, spent: 0, sell: sell.is_some(), tool: false },
+            share,
+        );
+        let (spendable, short) = match &cap {
+            Some(k) => {
+                plan.reserve = k.reserve;
+                plan.spendable = k.spendable;
+                plan.missing = k.missing;
+                plan.to_have = k.to_have;
+                plan.verdict = k.verdict.as_str().into();
+                (k.spendable, k.short)
+            }
+            None => {
+                plan.verdict = "ok".into();
+                plan.spendable = (c.money.max(0) - capital_core::leveling::reserve_of(c.money, share)).max(0);
+                plan.reserve = capital_core::leveling::reserve_of(c.money, share);
+                (plan.spendable, false)
+            }
+        };
+        let coins = crate::analysis::coins;
+        plan.sentence = if short {
+            t(
+                &format!("Con {} ne puoi spendere {} ({} restano da parte): per il tratto fino a {} ne mancano {}. Prima guadagni, poi compri e sali.", coins(plan.money), coins(spendable), coins(plan.reserve), next.to, coins(plan.missing)),
+                &format!("With {} you can spend {} ({} stay aside): {} short of the stretch to {}. First earn, then buy and level.", coins(plan.money), coins(spendable), coins(plan.reserve), coins(plan.missing), next.to),
+            )
+        } else {
+            t(
+                &format!("Con {} ne puoi spendere {} ({} restano da parte): il tratto fino a {} si paga ora.", coins(plan.money), coins(spendable), coins(plan.reserve), next.to),
+                &format!("With {} you can spend {} ({} stay aside): the stretch to {} is paid now.", coins(plan.money), coins(spendable), coins(plan.reserve), next.to),
+            )
+        };
+        if short {
+            if let Some((what, value)) = &sell {
+                plan.phases.push(GoalPhase {
+                    kind: "sell".into(),
+                    title: t(&format!("Vendi prima {what}"), &format!("Sell first {what}")),
+                    detail: t(
+                        &format!("Circa {}: conta per la fase di guadagno, ai prezzi di oggi.", coins(*value)),
+                        &format!("About {}: it counts toward the earning phase, at today's prices.", coins(*value)),
+                    ),
+                    gold: *value,
+                    now: true,
+                    ..Default::default()
+                });
+            }
+            let earn = self.earn_phase(&mut plan, &next, now, &settings)?;
+            plan.phases.push(earn);
+        }
+        // The stretch: its purchase, then its crafts (a rank first when it
+        // opens the stretch).
+        let paid_now = !short;
+        let first_rank = next.steps.first().map(|i| &view.steps[*i]).filter(|s| s.kind == "rank");
+        if let Some(r) = first_rank {
+            plan.phases.push(rank_phase(r, &settings, paid_now && r.fee_known && r.fee + r.extra_cost <= spendable));
+        }
+        let buy = next.gold - first_rank.map_or(0, |r| r.fee + r.extra_cost);
+        if buy > 0 {
+            plan.phases.push(GoalPhase {
+                kind: "buy".into(),
+                title: t(&format!("Compra per {}", coins(buy)), &format!("Buy for {}", coins(buy))),
+                detail: {
+                    let mut d = t(
+                        &format!("Materiali e ricette del tratto {}–{}, con le creazioni che bastano 19 volte su 20; quello che avanza si rivende.", next.from, next.to),
+                        &format!("Materials and recipes of the stretch {}–{}, with the crafts that are enough 19 times in 20; what is left over can be sold again.", next.from, next.to),
+                    );
+                    if short {
+                        d.push(' ');
+                        d.push_str(&t("Dopo la fase di guadagno.", "After the earning phase."));
+                    }
+                    d
+                },
+                gold: buy,
+                from: next.from,
+                to: next.to,
+                now: paid_now && buy <= spendable,
+                ..Default::default()
+            });
+        }
+        if next.crafts > 0 {
+            plan.phases.push(GoalPhase {
+                kind: "craft".into(),
+                title: t(&format!("Sali da {} a {}", next.from, next.to), &format!("Level from {} to {}", next.from, next.to)),
+                detail: if next.net > 0 {
+                    t(
+                        &format!("Circa {} creazioni; costo netto {} (quello che rivendi è già tolto).", next.crafts, coins(next.net)),
+                        &format!("About {} crafts; net cost {} (what you sell back is taken off).", next.crafts, coins(next.net)),
+                    )
+                } else {
+                    t(&format!("Circa {} creazioni; si ripaga rivendendo i prodotti.", next.crafts), &format!("About {} crafts; it pays for itself selling the products.", next.crafts))
+                },
+                from: next.from,
+                to: next.to,
+                now: paid_now,
+                ..Default::default()
+            });
+        }
+        if next.fee_unknown {
+            plan.notes.push(t(
+                "Il prezzo dell'istruttore per il rango non è ancora noto e non è nella cifra: apri l'istruttore con l'addon e lo leggo.",
+                "The trainer's price of the rank is not known yet and is not in the figure: open the trainer with the addon and it is read.",
+            ));
+        }
+        // After the stretch: the next rank, then the rest in one figure.
+        let mut rest = stretches.iter().skip(1);
+        if let Some(after) = rest.next() {
+            if let Some(r) = after.steps.first().map(|i| &view.steps[*i]).filter(|s| s.kind == "rank") {
+                plan.phases.push(rank_phase(r, &settings, false));
+            }
+            let more: Copper = std::iter::once(after).chain(rest).map(|s| s.gold).sum::<Copper>() - after.steps.first().map(|i| &view.steps[*i]).filter(|s| s.kind == "rank").map_or(0, |r| r.fee + r.extra_cost);
+            let end = stretches.last().map_or(after.to, |s| s.to);
+            if more > 0 {
+                plan.phases.push(GoalPhase {
+                    kind: "rest".into(),
+                    title: t(&format!("Poi fino a {end}: {}", coins(more)), &format!("Then to {end}: {}", coins(more))),
+                    detail: t("Il resto del percorso ai prezzi di oggi, da finanziare tratto per tratto.", "The rest of the path at today's prices, funded one stretch at a time."),
+                    gold: more,
+                    from: after.from,
+                    to: end,
+                    ..Default::default()
+                });
+            }
+        }
+        self.stop_phases(&mut plan, &view, &settings);
+        plan.notes.push(t(
+            "L'obiettivo in oro viene dal percorso ai prezzi di oggi: si ricalcola a ogni sincronizzazione.",
+            "The gold target comes from the path at today's prices: it is worked out again at every sync.",
+        ));
+        if !PATH_ODDS_IN_USE && short {
+            plan.notes.push(t(
+                &format!("La probabilità è quella della fase di guadagno; quella di arrivare a {max} entro la data non è ancora misurata."),
+                &format!("The chance is the earning phase's; the chance of reaching {max} by the date is not measured yet."),
+            ));
+        }
+        Ok(Some(plan))
+    }
+
+    /// The phase of a level the path stops at (its requirement and what it
+    /// rests on), or of a stretch no recipe can take.
+    fn stop_phases(&self, plan: &mut GoalPlan, view: &crate::leveling::LevelingView, settings: &Settings) {
+        let t = |a: &str, b: &str| tr(settings, a, b);
+        if !view.stop_rank.is_empty() {
+            let rank = rank_words(settings, &view.stop_rank);
+            let basis = crate::leveling::requirement_basis(settings, &view.stop_basis);
+            plan.phases.push(GoalPhase {
+                kind: "level".into(),
+                title: t(&format!("{rank}: serve il livello {}", view.stop_level), &format!("{rank}: level {} needed", view.stop_level)),
+                detail: if basis.is_some() && !view.stop.is_empty() { view.stop.clone() } else { format!("{}{}", view.stop, basis.map(|b| format!(" {}{b}.", t("Il requisito: ", "The requirement: "))).unwrap_or_default()) },
+                from: view.to,
+                to: view.to,
+                basis: view.stop_basis.clone(),
+                ..Default::default()
+            });
+        } else if !view.stop.is_empty() {
+            plan.phases.push(GoalPhase { kind: "stop".into(), title: t(&format!("Il percorso si ferma a {}", view.to), &format!("The path stops at {}", view.to)), detail: view.stop.clone(), from: view.to, to: view.to, ..Default::default() });
+        }
+    }
+
+    /// The earning phase of a stretch the gold less the reserve does not
+    /// pay: the gold to earn for a plan made then to pay it with its
+    /// reserve kept, with the gold goal's odds of earning it by the date.
+    fn earn_phase(&self, plan: &mut GoalPlan, next: &crate::leveling::Stretch, now: Timestamp, settings: &Settings) -> Result<GoalPhase> {
+        let t = |a: &str, b: &str| tr(settings, a, b);
+        let coins = crate::analysis::coins;
+        let to_earn = (plan.to_have - plan.money).max(0);
+        let current = self.gold_history(now - 7 * DAY, now, 200)?.last().map(|p| p.1).unwrap_or(plan.money);
+        let g = self.gold_goal(current + to_earn, plan.deadline, now)?;
+        let pct = (plan.reserve_share * 100.0).round() as u32;
+        let mut detail = t(
+            &format!(
+                "Il tratto fino a {} chiede {} e la riserva resta il {pct}% dell'oro: lo paghi con {} in tasca (ne hai {}). Il piano di Oggi è la fase di guadagno.",
+                next.to,
+                coins(next.gold),
+                coins(plan.to_have),
+                coins(plan.money)
+            ),
+            &format!(
+                "The stretch to {} asks {} and the reserve stays {pct}% of the gold: you pay it with {} on hand (you have {}). Today's plan is the earning phase.",
+                next.to,
+                coins(next.gold),
+                coins(plan.to_have),
+                coins(plan.money)
+            ),
+        );
+        let mut phase = GoalPhase { kind: "earn".into(), title: t(&format!("Guadagna {}", coins(to_earn)), &format!("Earn {}", coins(to_earn))), gold: to_earn, now: true, ..Default::default() };
+        match g.odds.as_str() {
+            "odds" => {
+                let tenths = g.reach_tenths.unwrap_or(0);
+                phase.tenths = Some(tenths);
+                phase.word = g.reach_word.clone();
+                phase.eta_p10 = g.eta_p10;
+                phase.eta_p50 = g.eta_p50;
+                phase.eta_p90 = g.eta_p90;
+                detail.push(' ');
+                detail.push_str(&t(
+                    &format!("Ci arrivi entro {} {}, se non fai spese straordinarie.", day_with_article(plan.deadline, "il"), cases_words(tenths, true)),
+                    &format!("You get there by {} {}, if you make no extraordinary purchase.", day_words(plan.deadline, false), cases_words(tenths, false)),
+                ));
+                if let Some(d) = g.eta_p50 {
+                    detail.push(' ');
+                    detail.push_str(&t(&format!("La data più probabile: {}.", day_with_article(d, "il")), &format!("Most likely date: {}.", day_words(d, false))));
+                }
+            }
+            "past" => {
+                detail.push(' ');
+                detail.push_str(&t("La data dell'obiettivo è passata: scegline un'altra per sapere quando ci arrivi.", "The goal's date has passed: choose another to know when you get there."));
+            }
+            _ if !g.sentence.is_empty() => {
+                detail.push(' ');
+                detail.push_str(&g.sentence);
+            }
+            _ => {}
+        }
+        if !g.need_text.is_empty() {
+            detail.push(' ');
+            detail.push_str(&g.need_text);
+        }
+        phase.detail = detail;
+        plan.earn = Some(g);
+        Ok(phase)
+    }
+
+    /// What the character holds that its profession makes (the path's
+    /// products and those of the recipes of the profession), not a
+    /// material the path uses, worth selling: the one that fetches the
+    /// most, in words ("7 × Elixir (demo) all'asta"), with what it fetches.
+    fn sell_first(&self, market: &capital_core::market::MarketKey, c: &capital_core::character::Character, slug: &str, view: &crate::leveling::LevelingView, now: Timestamp) -> Result<Option<(String, Copper)>> {
+        let settings = self.settings()?;
+        let mut made: std::collections::HashSet<u32> = view.steps.iter().filter(|s| s.product_id > 0).map(|s| s.product_id).collect();
+        made.extend(self.db().skill_recipes(Some(slug))?.into_iter().filter(|r| r.product_id > 0).map(|r| r.product_id));
+        let used: std::collections::HashSet<u32> = view.steps.iter().flat_map(|s| s.reagents.iter().map(|r| r.item_id)).collect();
+        let best = self
+            .stock_advice(market, now)?
+            .into_iter()
+            .filter(|a| made.contains(&a.item_id) && !used.contains(&a.item_id) && matches!(a.action.as_str(), "sell" | "vendor") && a.value > 0)
+            .filter(|a| a.holders.iter().any(|h| h.character == c.name))
+            .max_by_key(|a| a.value);
+        Ok(best.map(|a| {
+            let place = if a.action == "vendor" { tr(&settings, "dal mercante", "to a merchant") } else { tr(&settings, "all'asta", "at auction") };
+            (format!("{} × {} {place}", a.quantity, a.name), a.value)
+        }))
+    }
+}
+
+/// A rank of the path as a phase: what it asks (level, skill, the trainer's
+/// fee or the book's price) and what that rests on.
+fn rank_phase(r: &crate::leveling::LevelingStep, settings: &Settings, now: bool) -> GoalPhase {
+    let t = |a: &str, b: &str| tr(settings, a, b);
+    let gold = r.fee + r.extra_cost;
+    let basis = crate::leveling::requirement_basis(settings, &r.basis);
+    let mut title = if r.level > 1 {
+        t(&format!("{}: dal livello {}, da abilità {}", r.title, r.level, r.from_skill), &format!("{}: from level {}, from skill {}", r.title, r.level, r.from_skill))
+    } else {
+        r.title.clone()
+    };
+    if let Some(b) = &basis {
+        title.push_str(&format!(" ({b})"));
+    }
+    GoalPhase { kind: "rank".into(), title, detail: r.lines.iter().skip(1).cloned().collect::<Vec<_>>().join(" "), gold, from: r.from, to: r.to, now, basis: r.basis.clone(), ..Default::default() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -542,5 +1076,140 @@ mod tests {
         assert_eq!(tenths_words(10, false), "more than 9 in 10");
         assert_eq!(tenths_words(0, true), "meno di 1 su 10");
         assert_eq!(cases_words(7, true), "in circa 7 casi su 10");
+        // The article before 8 and 11.
+        assert_eq!(day_with_article(1_798_153_140, "il"), "il 24 dicembre");
+        assert_eq!(day_with_article(1_798_153_140 - 13 * DAY, "il"), "l'11 dicembre");
+        assert_eq!(day_with_article(1_798_153_140 - 16 * DAY, "del"), "dell'8 dicembre");
+        assert_eq!(day_with_article(1_798_153_140 - 13 * DAY, "Il"), "L'11 dicembre");
+    }
+
+    /// The addon's capital rule answers the same cases (fixtures/parity.lua's
+    /// `capital`; the addon's side: addon/tests/test_leveling.lua).
+    #[test]
+    fn the_capital_rule_answers_the_shared_cases_as_the_addon_does() {
+        use capital_core::leveling::{capital, CapitalInput};
+        let file = capital_savedvars::lua::parse_file(include_str!("../../../fixtures/parity.lua")).unwrap();
+        let parity = file.get("Parity").and_then(|v| v.as_table()).unwrap();
+        let cases: Vec<_> = parity.get("capital").and_then(|v| v.as_table()).unwrap().entries.values().filter_map(|v| v.as_table()).cloned().collect();
+        assert!(cases.len() >= 8);
+        let int = |t: &capital_savedvars::lua::LuaTable, k: &str| t.get(k).and_then(|v| v.as_i64());
+        let flag = |t: &capital_savedvars::lua::LuaTable, k: &str| t.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+        for c in &cases {
+            let input = CapitalInput { need: int(c, "need").unwrap(), money: int(c, "money").unwrap(), base: int(c, "base"), spent: int(c, "spent").unwrap_or(0), sell: flag(c, "sell"), tool: flag(c, "tool") };
+            let got = capital(&input, c.get("share").and_then(|v| v.as_f64()).unwrap_or(f64::NAN));
+            let Some(want) = c.get("expect").and_then(|v| v.as_table()) else {
+                assert!(got.is_none(), "{c:?}");
+                continue;
+            };
+            let got = got.unwrap_or_else(|| panic!("{c:?}"));
+            assert_eq!(
+                (got.reserve, got.spendable, got.short, got.below, got.missing, got.to_have, got.verdict.as_str()),
+                (
+                    int(want, "reserve").unwrap(),
+                    int(want, "spendable").unwrap(),
+                    flag(want, "short"),
+                    flag(want, "below"),
+                    int(want, "missing").unwrap(),
+                    int(want, "to_have").unwrap(),
+                    want.get("verdict").and_then(|v| v.as_str()).unwrap()
+                ),
+                "{c:?}"
+            );
+        }
+    }
+
+    use std::sync::Arc;
+
+    use capital_core::character::ProfessionSkill;
+    use capital_core::leveling::SkillRecipe;
+    use capital_core::recipe::Reagent;
+    use capital_sources::http::MockClient;
+
+    const NOW: i64 = 1_796_400_000;
+
+    /// The demo with an enchanter of 213 who has 3g and level 30, its two
+    /// enchantments of the demo's essences: the owner's own case.
+    fn poor_enchanter() -> Engine {
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        e.seed_demo(NOW).unwrap();
+        let mut s = e.settings().unwrap();
+        s.language = "it".into();
+        e.save_settings(&s).unwrap();
+        let mut recipes = e.db().skill_recipes(None).unwrap();
+        let enchantment = |id: u32, name: &str, reagents: Vec<Reagent>, yellow: u32, grey: u32| SkillRecipe {
+            spell_id: id,
+            recipe_id: None,
+            name: name.into(),
+            profession: "enchanting".into(),
+            product_id: 0,
+            yield_min: 1,
+            yield_max: 1,
+            reagents,
+            taught_by: Vec::new(),
+            learn: None,
+            yellow,
+            grey,
+            cooldown_secs: None,
+        };
+        recipes.push(enchantment(990_201, "Enchant Bracer - Glow (demo)", vec![Reagent { item_id: 900_010, quantity: 1 }], 215, 240));
+        recipes.push(enchantment(990_202, "Enchant Cloak - Dusk (demo)", vec![Reagent { item_id: 900_010, quantity: 2 }, Reagent { item_id: 900_003, quantity: 1 }], 245, 270));
+        e.db().replace_skill_recipes(&recipes, NOW).unwrap();
+        let mut c = e.db().characters().unwrap().into_iter().find(|c| c.id == "demo-liraen").unwrap();
+        c.money = 30_000;
+        c.level = 30;
+        c.professions.push(ProfessionSkill { name: "Enchanting".into(), rank: 213, max_rank: 225 });
+        c.known_recipes.push(990_201);
+        e.db().upsert_character(&c).unwrap();
+        e
+    }
+
+    #[test]
+    fn a_profession_goal_derives_its_gold_and_is_funded_in_stages() {
+        let e = poor_enchanter();
+        // The choices: gold, and each profession not at 300 with the gold
+        // its path derives.
+        let choices = e.goal_choices().unwrap();
+        assert_eq!(choices[0].kind, "gold");
+        let ench = choices.iter().find(|c| c.profession == "enchanting").expect("a choice");
+        assert_eq!((ench.skill, ench.target, ench.label.as_str()), (213, 300, "Liraen (demo) · Incantamento 213 → 300"));
+        assert!(ench.next_gold.is_some_and(|g| g > 0), "{ench:?}");
+        e.set_profession_goal("demo-liraen", "Incantamento", NOW + 14 * DAY).unwrap();
+        assert!(e.settings().unwrap().goal_gold.is_none() && e.goal(NOW).unwrap().is_none(), "one goal at a time");
+        let p = e.goal_plan(NOW).unwrap().expect("a plan");
+        // 3g, a quarter kept: 2g 25s to spend, the stretch to 225 asks more.
+        assert_eq!((p.money, p.reserve, p.spendable), (30_000, 7_500, 22_500));
+        assert_eq!(p.derived_gold, ench.next_gold.unwrap());
+        assert!(p.derived_gold > p.spendable && p.missing == p.derived_gold - p.spendable && p.verdict == "short", "{p:?}");
+        assert!(p.to_have - capital_core::leveling::reserve_of(p.to_have, 0.25) >= p.derived_gold);
+        assert!(p.sentence.contains("ne mancano") && p.headline.starts_with("Incantamento 213 → 300: prossimo tratto "), "{} / {}", p.headline, p.sentence);
+        // First the earning phase, with its chance and its date.
+        let earn = &p.phases[0];
+        assert_eq!(earn.kind, "earn", "{:?}", p.phases);
+        assert_eq!(earn.gold, p.to_have - p.money);
+        assert!(earn.tenths.is_some() && earn.eta_p50.is_some(), "{earn:?}");
+        assert!(earn.detail.contains(" casi su 10") && earn.detail.contains("se non fai spese straordinarie") && earn.detail.contains("la riserva resta il 25% dell'oro"), "{}", earn.detail);
+        // No step said to be doable now costs more than what can be spent.
+        for ph in p.phases.iter().filter(|ph| matches!(ph.kind.as_str(), "buy" | "craft" | "rank" | "rest")) {
+            assert!(!ph.now || ph.gold <= p.spendable, "{ph:?}");
+        }
+        let buy = p.phases.iter().find(|ph| ph.kind == "buy").expect("the purchase");
+        assert!(!buy.now && buy.gold == p.derived_gold && buy.detail.contains("Dopo la fase di guadagno"), "{buy:?}");
+        let craft = p.phases.iter().find(|ph| ph.kind == "craft").expect("the crafts");
+        assert_eq!((craft.from, craft.to, craft.now), (213, 225, false));
+        // Artisan asks level 35: what Forever guides report, said so.
+        let level = p.phases.iter().find(|ph| ph.kind == "level").expect("the level");
+        assert!(level.title.contains("Artigiano") && level.title.contains("35") && level.basis == "guides", "{level:?}");
+        assert!(level.detail.contains("da guide, non verificato"), "{}", level.detail);
+        assert!(p.notes.iter().any(|n| n.contains("non è ancora misurata")), "{:?}", p.notes);
+        // Rich enough: the stretch is paid now, no earning phase.
+        let mut c = e.db().characters().unwrap().into_iter().find(|c| c.id == "demo-liraen").unwrap();
+        c.money = 10_000_000;
+        e.db().upsert_character(&c).unwrap();
+        let rich = e.goal_plan(NOW).unwrap().unwrap();
+        assert_eq!(rich.verdict, "ok");
+        assert!(rich.phases.iter().all(|ph| ph.kind != "earn") && rich.phases.iter().any(|ph| ph.kind == "buy" && ph.now), "{:?}", rich.phases);
+        // A gold goal set ends it.
+        e.set_goal(Some(20_000_000), Some(NOW + 10 * DAY)).unwrap();
+        assert!(e.goal_plan(NOW).unwrap().is_none() && e.goal_target().unwrap().is_none());
     }
 }

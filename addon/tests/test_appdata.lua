@@ -80,6 +80,12 @@ for guid, lists in pairs(d.chars) do
 		local ranged = t.p50 ~= nil
 		assert(ranged == (t.ev == "market"), "a band only when measured")
 		if ranged then assert(t.p10 <= t.p50 and t.p50 <= t.p90, "today's band in order") end
+		-- Its first step, in the app's words: there whenever the plan has lines.
+		assert((t.first ~= nil) == (t.lines > 0), "the plan's first step with its lines")
+		if t.first then
+			local f = t.first
+			assert(type(f.k) == "string" and type(f.t) == "string" and f.t ~= "" and f.n >= 1 and type(f.v) == "number" and f.g >= 0, "the first step's kind, words, quantity and gain")
+		end
 	end
 	assert(type(guid) == "string" and type(lists.shopping) == "table" and type(lists.posts) == "table" and type(lists.crafts) == "table", "character lists")
 	resales(lists.resales, "of a character")

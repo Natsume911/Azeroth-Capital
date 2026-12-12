@@ -690,3 +690,58 @@ fn nameless_ledger_twins_are_removed() {
     assert_eq!(db.drop_nameless_ledger_twins().unwrap(), 1, "only the twin of a named row");
     assert_eq!(db.drop_nameless_ledger_twins().unwrap(), 0);
 }
+
+#[test]
+fn the_players_own_disenchants_are_kept_as_counts_that_only_grow() {
+    use capital_core::disenchant::ObservedBand;
+    let mut db = Store::open_in_memory().unwrap();
+    let band = |n: u32, dust: u64| ("2:armor:35".to_string(), ObservedBand { n, results: vec![(11083, dust), (11134, 2)] });
+    assert_eq!(db.upsert_disenchant_bands(&[band(20, 70)], 1_000).unwrap(), 1);
+    // An older save with fewer of the band leaves it as it is.
+    assert_eq!(db.upsert_disenchant_bands(&[band(12, 40)], 2_000).unwrap(), 0);
+    assert_eq!(db.disenchant_bands().unwrap()["2:armor:35"], band(20, 70).1);
+    db.upsert_disenchant_bands(&[band(21, 74)], 3_000).unwrap();
+    assert_eq!(db.disenchant_bands().unwrap()["2:armor:35"].n, 21);
+    // One by one: the same disenchant read again is kept once; kept as long
+    // as the player's own record, the counts for good.
+    let one = capital_savedvars::export::DisenchantRecord { at: 5_000, item_id: 990_101, band: "2:armor:35".into(), quality: Some(2), item_level: Some(33), results: vec![(11083, 3)] };
+    assert_eq!(db.insert_disenchant_log(&[one.clone(), one.clone()]).unwrap(), 1);
+    assert_eq!(db.disenchant_log(0).unwrap(), vec![one.clone()]);
+    let now = 5_000 + MAX_HISTORY_SECS + DAY;
+    db.enforce_retention(now, 30 * DAY).unwrap();
+    assert!(db.disenchant_log(0).unwrap().is_empty());
+    assert_eq!(db.disenchant_bands().unwrap()["2:armor:35"].n, 21);
+}
+
+#[test]
+fn the_recipes_that_make_no_item_are_kept_by_character() {
+    use capital_savedvars::export::KnownEffect;
+    let mut db = Store::open_in_memory().unwrap();
+    let effect = |id: u32, name: &str| KnownEffect { spell_id: id, name: name.into(), profession: Some("Incantamento".into()), reagents: vec![Reagent { item_id: 10940, quantity: 1 }] };
+    db.put_known_effects("Player-1", &[effect(7418, "Enchant Bracer - Minor Health"), effect(7420, "Enchant Chest - Minor Health")], 1_000).unwrap();
+    db.put_known_effects("Player-2", &[effect(7418, "Enchant Bracer - Minor Health")], 1_000).unwrap();
+    assert_eq!(db.known_effects(None).unwrap().len(), 3);
+    // A character's list is replaced whole.
+    db.put_known_effects("Player-1", &[effect(7420, "Enchant Chest - Minor Health")], 2_000).unwrap();
+    let mine = db.known_effects(Some("Player-1")).unwrap();
+    assert_eq!(mine.iter().map(|(_, e)| e.spell_id).collect::<Vec<_>>(), vec![7420]);
+    assert_eq!(mine[0].1, effect(7420, "Enchant Chest - Minor Health"));
+}
+
+#[test]
+fn the_addons_own_price_history_fills_the_gaps_and_keeps_to_thirty_days() {
+    let mut db = Store::open_in_memory().unwrap();
+    let m = market();
+    let now = 100 * DAY;
+    db.insert_snapshot(&snapshot(now - 2 * DAY, 150), now).unwrap();
+    let day = |d: i64, mv: i64| (2447, HistoryRow { at: d * DAY + DAY / 2, min_buyout: mv - 5, market_value: mv, quantity: 30 });
+    // The app's own day stays; the days it lacks come from the addon.
+    let added = db.fill_history(&m, ADDON_HISTORY_SOURCE, &[day(98, 999), day(97, 140), day(96, 145)], DAY).unwrap();
+    assert_eq!(added, 2);
+    let h = db.history(&m, 2447, 0).unwrap();
+    assert_eq!(h.iter().filter(|r| r.market_value == 999).count(), 0);
+    // Market prices: 30 days, whatever the history setting.
+    db.fill_history(&m, ADDON_HISTORY_SOURCE, &[day(60, 130)], DAY).unwrap();
+    db.enforce_retention(now, 400 * DAY).unwrap();
+    assert!(db.history(&m, 2447, 0).unwrap().iter().all(|r| r.at >= now - BLIZZARD_TTL_SECS), "older than 30 days: gone");
+}

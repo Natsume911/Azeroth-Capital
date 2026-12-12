@@ -8,6 +8,12 @@
 //! times the yield, less its reagents, each at the cheaper of its auction
 //! price and a merchant's, or, for the units already held, at what selling
 //! them would net. Every page that shows a craft's profit reads it.
+//!
+//! A piece of gear has a third outlet: disenchanting it, for a character
+//! whose Enchanting reaches it ([`craft_value_with`], [`DisenchantOffer`];
+//! `C.Worth` with `de` in the addon, the shared cases are
+//! `fixtures/parity.lua`'s `craft_de`). The product goes to one outlet, the
+//! one worth the most, and is never counted in two.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -29,6 +35,8 @@ pub enum Outlet {
     Merchant,
     /// Nobody buys it: no merchant price, and the house is known not to.
     None,
+    /// Disenchanted, its results sold: worth more than selling it.
+    Disenchant,
 }
 
 impl Outlet {
@@ -37,8 +45,35 @@ impl Outlet {
             Outlet::Auction => "auction",
             Outlet::Merchant => "merchant",
             Outlet::None => "none",
+            Outlet::Disenchant => "disenchant",
         }
     }
+}
+
+/// The profession tools of the game (game facts): made or bought once,
+/// kept in the bags, never used up, and asked for by later recipes; never
+/// disenchanted. The addon's list is `C.TOOLS` (Crafting.lua).
+pub const TOOLS: [ItemId; 11] = [6218, 6339, 11130, 11145, 16207, 6219, 10498, 9149, 5956, 2901, 7005];
+
+/// Disenchanting a craft's product: what one unit gives on average, net of
+/// the cut (the estimate from the game's rules, or the player's own
+/// average from [`crate::disenchant::OBSERVED_MIN`] disenchants of its
+/// band), how many items the results' sales allow a day
+/// ([`crate::disenchant::results_cap`]) and who disenchants it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DisenchantOffer {
+    pub unit: Copper,
+    pub cap: u64,
+    /// The character with the Enchanting it needs (a name).
+    #[serde(default)]
+    pub by: Option<String>,
+    /// The player's own disenchants of its band the value rests on (`None`:
+    /// the estimate from the game's rules).
+    #[serde(default)]
+    pub observed: Option<u32>,
+    /// The Enchanting skill it needs.
+    #[serde(default)]
+    pub skill: u32,
 }
 
 /// How a reagent's units are counted.
@@ -117,6 +152,9 @@ pub struct ReagentValue {
 pub struct CraftValue {
     pub auction: Option<Copper>,
     pub merchant: Option<Copper>,
+    /// What the output gives disenchanted, net, on average (`None`: no such
+    /// outlet).
+    pub disenchant: Option<Copper>,
     pub revenue: Option<Copper>,
     pub outlet: Option<Outlet>,
     pub cost: Option<Copper>,
@@ -143,6 +181,20 @@ pub fn net_of_cut(gross: Copper, cut_bps: u32) -> Copper {
 ///   buying it back costs), the rest at the cheaper of its auction price
 ///   and a merchant's.
 pub fn craft_value(product: &ProductPrice, reagents: &[ReagentPrice]) -> CraftValue {
+    craft_value_with(product, reagents, None)
+}
+
+/// [`craft_value`] with disenchanting as a third outlet (`C.Worth` with
+/// `de` in the addon; the shared cases are `fixtures/parity.lua`'s
+/// `craft_de.outlet`): `disenchant` is what one unit gives disenchanted,
+/// net, on average; the output's worth it is that times the yield
+/// (rounded). It is the outlet only when it gives strictly more than
+/// selling (a tie sells: no cast to make), and only where selling is known:
+/// with an auction price, or at a house known to sell none (no price at a
+/// house that may sell it leaves the sale the better-known outlet, as
+/// [`crate::disenchant::disenchant_value`] never guesses). One outlet: the
+/// revenue and the profit count that one alone.
+pub fn craft_value_with(product: &ProductPrice, reagents: &[ReagentPrice], disenchant: Option<Copper>) -> CraftValue {
     let y = if product.yield_.is_finite() && product.yield_ > 0.0 { product.yield_ } else { 1.0 };
     let sells = product.sold_per_day.map_or(true, |s| !(s.is_finite() && s <= 0.0));
     let auction = product
@@ -156,6 +208,11 @@ pub fn craft_value(product: &ProductPrice, reagents: &[ReagentPrice]) -> CraftVa
         (None, Some(m)) => (Some(m), Some(Outlet::Merchant)),
         (None, None) if !sells => (Some(0), Some(Outlet::None)),
         (None, None) => (None, None),
+    };
+    let disenchant = disenchant.filter(|d| *d > 0).map(|d| (d as f64 * y).round() as Copper);
+    let (revenue, outlet) = match disenchant {
+        Some(d) if (auction.is_some() || !sells) && revenue.map_or(true, |r| d > r) => (Some(d), Some(Outlet::Disenchant)),
+        _ => (revenue, outlet),
     };
     let mut cost: Option<Copper> = Some(0);
     let mut lines = Vec::with_capacity(reagents.len());
@@ -198,7 +255,7 @@ pub fn craft_value(product: &ProductPrice, reagents: &[ReagentPrice]) -> CraftVa
         (Some(r), Some(c)) => Some(r - c),
         _ => None,
     };
-    CraftValue { auction, merchant, revenue, outlet, cost, profit, reagents: lines }
+    CraftValue { auction, merchant, disenchant, revenue, outlet, cost, profit, reagents: lines }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -272,7 +329,15 @@ pub struct CraftEvaluation {
     /// counts that.
     #[serde(default)]
     pub outlet: Outlet,
-    /// The better of `revenue_net` and `merchant_net`, less `cost`.
+    /// What one craft's output gives disenchanted, net, on average, when a
+    /// character can disenchant it ([`craft_value_with`]); and the offer it
+    /// comes from (who, the results' cap, observed or estimated).
+    #[serde(default)]
+    pub disenchant_net: Option<Copper>,
+    #[serde(default)]
+    pub disenchant: Option<DisenchantOffer>,
+    /// The best of `revenue_net`, `merchant_net` and `disenchant_net`, less
+    /// `cost`.
     pub profit: Copper,
     /// `profit / cost`.
     pub margin: f64,
@@ -295,6 +360,30 @@ impl CraftEvaluation {
             0
         }
     }
+
+    /// Whether the output goes to be disenchanted (its one outlet).
+    pub fn to_disenchant(&self) -> bool {
+        self.outlet == Outlet::Disenchant && self.disenchant_net.is_some()
+    }
+
+    /// What one craft's output brings the production plan: disenchanted
+    /// when that is its outlet, else at auction (the plan lists its
+    /// products there).
+    pub fn plan_revenue(&self) -> Copper {
+        match self.disenchant_net {
+            Some(d) if self.to_disenchant() => d,
+            _ => self.revenue_net,
+        }
+    }
+
+    /// The profit of one craft as the plan weighs it ([`Self::plan_revenue`]).
+    pub fn plan_profit(&self) -> Copper {
+        if self.complete {
+            self.plan_revenue() - self.cost
+        } else {
+            0
+        }
+    }
 }
 
 /// Evaluates one craft of each recipe. Recipes whose product has no market
@@ -306,8 +395,22 @@ pub fn evaluate_all(
     known: &HashSet<u32>,
     params: &CraftingParams,
 ) -> Vec<CraftEvaluation> {
-    let mut out: Vec<CraftEvaluation> =
-        recipes.iter().filter_map(|r| evaluate(book, r, known.contains(&r.spell_id) || r.is_known_by(known), params)).collect();
+    evaluate_all_with(book, recipes, known, params, |_| None)
+}
+
+/// [`evaluate_all`] with disenchanting offered for the products
+/// `disenchant` says (a piece of gear a character can disenchant).
+pub fn evaluate_all_with(
+    book: &PriceBook,
+    recipes: &[Recipe],
+    known: &HashSet<u32>,
+    params: &CraftingParams,
+    disenchant: impl Fn(&Recipe) -> Option<DisenchantOffer>,
+) -> Vec<CraftEvaluation> {
+    let mut out: Vec<CraftEvaluation> = recipes
+        .iter()
+        .filter_map(|r| evaluate_with(book, r, known.contains(&r.spell_id) || r.is_known_by(known), params, disenchant(r).as_ref()))
+        .collect();
     out.sort_by(|a, b| {
         b.complete
             .cmp(&a.complete)
@@ -319,6 +422,16 @@ pub fn evaluate_all(
 }
 
 pub fn evaluate(book: &PriceBook, recipe: &Recipe, known: bool, params: &CraftingParams) -> Option<CraftEvaluation> {
+    evaluate_with(book, recipe, known, params, None)
+}
+
+/// [`evaluate`] with disenchanting the product offered (`offer`: what a
+/// unit gives disenchanted, the items the results' sales allow a day, who
+/// disenchants it): the third outlet of [`craft_value_with`]. A recipe on
+/// that outlet has its daily potential from the results' cap, not from the
+/// product's sales.
+pub fn evaluate_with(book: &PriceBook, recipe: &Recipe, known: bool, params: &CraftingParams, offer: Option<&DisenchantOffer>) -> Option<CraftEvaluation> {
+    let offer = offer.filter(|o| o.unit > 0 && o.cap > 0);
     // A recipe with no materials is one the source read badly: its whole
     // price would pass for profit.
     if recipe.normalized_reagents().is_empty() {
@@ -383,7 +496,7 @@ pub fn evaluate(book: &PriceBook, recipe: &Recipe, known: bool, params: &Craftin
     // The one valuation. Each reagent comes in as the whole quantity's
     // cost (an order book walked is no single unit price); nothing is
     // held at the market's scale.
-    let value = craft_value(
+    let value = craft_value_with(
         &ProductPrice {
             ask: Some(sale_unit),
             sold_per_day: book.sold_per_day(recipe.product_id),
@@ -405,21 +518,33 @@ pub fn evaluate(book: &PriceBook, recipe: &Recipe, known: bool, params: &Craftin
                 }
             })
             .collect::<Vec<_>>(),
+        offer.map(|o| o.unit),
     );
     // At auction whatever the sales (the plan's own allocation counts it).
     let revenue_net = (net_of_cut(sale_unit, book.fees.cut_bps) as f64 * expected_yield).round() as Copper - deposit_loss;
     let merchant_net = value.merchant;
     let outlet = value.outlet.unwrap_or_default();
+    let disenchant_net = value.disenchant.filter(|_| offer.is_some());
     let profit = value.revenue.unwrap_or(revenue_net) - cost;
     let margin = if cost > 0 { profit as f64 / cost as f64 } else { 0.0 };
 
     let sold_per_day = book.sold_per_day(recipe.product_id);
-    let daily_potential = match sold_per_day {
-        None => {
+    // Disenchanted, the units a day are the items the results' sales allow.
+    let to_disenchant = outlet == Outlet::Disenchant;
+    let daily_potential = match (offer.filter(|_| to_disenchant), sold_per_day) {
+        (Some(o), _) => {
+            let mut crafts_per_day = o.cap as f64 / expected_yield.max(1e-9);
+            if recipe.has_cooldown() {
+                let per_day = recipe.cooldown_secs.filter(|c| *c > 0).map(|c| crate::DAY as f64 / c as f64).unwrap_or(1.0);
+                crafts_per_day = crafts_per_day.min(per_day);
+            }
+            Some((profit as f64 * crafts_per_day).round() as Copper)
+        }
+        (None, None) => {
             warnings.push(CraftWarning::NoVolumeData);
             None
         }
-        Some(sold) => {
+        (None, Some(sold)) => {
             if sold < 1.0 {
                 warnings.push(CraftWarning::Illiquid);
             }
@@ -451,6 +576,8 @@ pub fn evaluate(book: &PriceBook, recipe: &Recipe, known: bool, params: &Craftin
         revenue_net,
         merchant_net,
         outlet,
+        disenchant_net,
+        disenchant: offer.filter(|_| disenchant_net.is_some()).cloned(),
         profit: if complete { profit } else { 0 },
         margin: if complete { margin } else { 0.0 },
         sold_per_day,
@@ -616,6 +743,46 @@ mod tests {
         // The plan lists its products: it weighs the auction's figure.
         assert_eq!(e.auction_profit(), e.revenue_net - 460);
         assert!(e.auction_profit() < e.profit);
+    }
+
+    #[test]
+    fn gear_disenchanted_for_more_than_it_sells_goes_to_that_outlet_alone() {
+        // Bracers list at 5s (4s 65c net), a merchant pays 1s 20c; disenchanted they give 7s.
+        let bracers = ProductPrice { ask: Some(500), sold_per_day: Some(4.0), cut_bps: 500, deposits_lost: 10, merchant: Some(120), yield_: 1.0 };
+        let leather = [ReagentPrice { quantity: 2, ask: Some(150), ..Default::default() }];
+        let v = craft_value_with(&bracers, &leather, Some(700));
+        assert_eq!((v.auction, v.merchant, v.disenchant), (Some(465), Some(120), Some(700)));
+        assert_eq!((v.revenue, v.outlet, v.profit), (Some(700), Some(Outlet::Disenchant), Some(400)), "one outlet: the revenue counts it alone");
+        // Worth less disenchanted, or the same: sold.
+        assert_eq!(craft_value_with(&bracers, &leather, Some(465)).outlet, Some(Outlet::Auction), "a tie sells");
+        assert_eq!(craft_value_with(&bracers, &leather, Some(300)).revenue, Some(465));
+        // No price at a house that may sell it: the sale is not known, the disenchant is not chosen.
+        let unpriced = ProductPrice { ask: None, sold_per_day: None, ..bracers.clone() };
+        assert_eq!(craft_value_with(&unpriced, &leather, Some(700)).outlet, Some(Outlet::Merchant));
+        // Without the outlet, the valuation every page had.
+        assert_eq!(craft_value_with(&bracers, &leather, None), craft_value(&bracers, &leather));
+    }
+
+    #[test]
+    fn an_offer_to_disenchant_moves_the_profit_and_the_days_potential() {
+        let book = demo_book();
+        // The elixir (8s 55c net at auction) disenchanted for 12s a unit,
+        // 15 a day as the results' sales allow.
+        let offer = DisenchantOffer { unit: 1_200, cap: 15, by: Some("Liraen Ashwood".into()), observed: None, skill: 75 };
+        let e = evaluate_with(&book, &elixir_recipe(), true, &CraftingParams::default(), Some(&offer)).unwrap();
+        assert_eq!((e.outlet, e.disenchant_net, e.profit), (Outlet::Disenchant, Some(1_200), 1_200 - 460));
+        assert!(e.to_disenchant() && e.plan_revenue() == 1_200 && e.plan_profit() == 740);
+        assert_eq!(e.daily_potential, Some(740 * 15), "the results' cap, not the product's sales");
+        assert_eq!(e.disenchant.as_ref().and_then(|o| o.by.as_deref()), Some("Liraen Ashwood"));
+        // Worth less than the auction's: offered, not the outlet; the plan lists it.
+        let low = DisenchantOffer { unit: 500, ..offer.clone() };
+        let e = evaluate_with(&book, &elixir_recipe(), true, &CraftingParams::default(), Some(&low)).unwrap();
+        assert_eq!((e.outlet, e.disenchant_net), (Outlet::Auction, Some(500)));
+        assert!(!e.to_disenchant() && e.plan_profit() == e.auction_profit());
+        // Nothing the results' sales allow: no offer at all.
+        let none = DisenchantOffer { cap: 0, ..offer };
+        let e = evaluate_with(&book, &elixir_recipe(), true, &CraftingParams::default(), Some(&none)).unwrap();
+        assert_eq!((e.outlet, e.disenchant_net, e.disenchant), (Outlet::Auction, None, None));
     }
 
     #[test]

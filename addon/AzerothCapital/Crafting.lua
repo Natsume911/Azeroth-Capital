@@ -332,13 +332,19 @@ C.NetOfCut = netOfCut
 -- the house is known to sell none) and what a merchant pays (a merchant on
 -- a tie: it pays at once); each reagent's held units at what selling one
 -- would net (never above buying it back), the rest at the cheaper of its
--- auction price and a merchant's.
---   o: { ask, sold, cut (basis points), lost, vendor, yield,
+-- auction price and a merchant's. A piece of gear the character can
+-- disenchant has a third outlet (`de`: what one unit gives disenchanted,
+-- net, on average; crafting.rs `craft_value_with`, the cases of
+-- fixtures/parity.lua's `craft_de`): the output disenchanted is worth that
+-- times the yield, and goes there only when it gives strictly more than
+-- selling (a tie sells) and the sale is known (an auction price, or a
+-- house known to sell none). One outlet: the revenue counts it alone.
+--   o: { ask, sold, cut (basis points), lost, vendor, yield, de,
 --        r = { { n, ask, buy (a merchant sells at), sell (a merchant pays), held, i } } }
 --   (or, for a list of hundreds of recipes valued at once, `count` and
 --   `get(k)` → n, ask, buy, sell, held, i: no table a reagent)
--- Returns { auction, merchant, revenue, outlet ("auction", "merchant",
--- "none"), cost, profit, reagents = { { i, n, unit, vendor (bought from a
+-- Returns { auction, merchant, disenchant, revenue, outlet ("auction",
+-- "merchant", "none", "disenchant"), cost, profit, reagents = { { i, n, unit, vendor (bought from a
 -- merchant), held, heldUnit, total, basis ("auction", "merchant",
 -- "held") } } }; nil where a price it needs is unknown.
 local function fromList(list)
@@ -348,7 +354,7 @@ local function fromList(list)
 	end
 end
 
-local function worth(ask, sold, bps, lost, vendor, y, count, get, out)
+local function worth(ask, sold, bps, lost, vendor, y, count, get, out, de)
 	if not (y and y > 0) then y = 1 end
 	bps = bps or 500
 	local sells = not (sold and sold <= 0)
@@ -370,6 +376,13 @@ local function worth(ask, sold, bps, lost, vendor, y, count, get, out)
 		out.revenue, out.outlet = out.merchant, "merchant"
 	elseif not sells then
 		out.revenue, out.outlet = 0, "none"
+	end
+	de = positive(de)
+	if de then
+		out.disenchant = round(de * y)
+		if (out.auction or not sells) and (out.revenue == nil or out.disenchant > out.revenue) then
+			out.revenue, out.outlet = out.disenchant, "disenchant"
+		end
 	end
 	local cost = 0
 	for k = 1, count do
@@ -416,7 +429,7 @@ function C.Worth(o)
 		local list = o.r or {}
 		count, get = #list, fromList(list)
 	end
-	return worth(tonumber(o.ask), tonumber(o.sold), tonumber(o.cut), tonumber(o.lost), tonumber(o.vendor), tonumber(o.yield), count, get)
+	return worth(tonumber(o.ask), tonumber(o.sold), tonumber(o.cut), tonumber(o.lost), tonumber(o.vendor), tonumber(o.yield), count, get, nil, tonumber(o.de))
 end
 
 -- One craft of a recipe at today's prices, by the one valuation above:
@@ -483,9 +496,17 @@ function C.Value(spell, memo, crafts)
 		if not vendor and value then resale = resale + netOfCut(value, bps) * qty end
 		return qty, value, vendor, have > 0 and sellOf(id) or nil, have, id
 	end
-	-- (The answer goes into `v` itself: auction, merchant, revenue, outlet,
-	-- cost, profit, reagents.)
-	local w = worth(ask, sold, bps, v.depositLoss, merchant, units, #s.r, get, v)
+	-- A piece of gear this character can disenchant: a third outlet, for as
+	-- many units as the results' sales allow a day (more would flood them).
+	local D = ns.Disenchant
+	-- (The path to 300 values its crafts without it, as the app's does:
+	-- `memo.noDisenchant`.)
+	local offer = not memo.noDisenchant and D and D.CraftOffer and D.CraftOffer(s.out, memo) or nil
+	if offer and units > offer.cap then offer = nil end
+	v.offer = offer
+	-- (The answer goes into `v` itself: auction, merchant, disenchant,
+	-- revenue, outlet, cost, profit, reagents.)
+	local w = worth(ask, sold, bps, v.depositLoss, merchant, units, #s.r, get, v, offer and offer.unit)
 	if not w.revenue then v.missing[#v.missing + 1] = itemName(s.out) end
 	for _, x in ipairs(w.reagents) do
 		if x.total == nil then v.missing[#v.missing + 1] = itemName(x.i) end
@@ -546,8 +567,12 @@ function C.ProductWorth(itemID)
 		local onSale = ns.Scan and ns.Scan.Price and select(3, ns.Scan.Price(itemID))
 		lost = G.ExpectedDepositLoss(merchant, 1, G.SellThrough(sold, onSale), cut > 0.05)
 	end
-	local w = C.Worth({ ask = ask, sold = sold, cut = math.floor(cut * 10000 + 0.5), lost = lost, vendor = merchant, yield = 1 })
+	-- Gear this character can disenchant: what one gives, beside the sale.
+	local D = ns.Disenchant
+	local offer = D and D.CraftOffer and D.CraftOffer(itemID)
+	local w = C.Worth({ ask = ask, sold = sold, cut = math.floor(cut * 10000 + 0.5), lost = lost, vendor = merchant, yield = 1, de = offer and offer.unit })
 	if not w.revenue then return nil end
+	w.offer = offer
 	return w
 end
 
@@ -721,6 +746,7 @@ local function profitText(v)
 	local color = even and "|cff9e9e9e" or (v.profit > 0 and "|cff66db80" or "|cffff5c54")
 	local text = color .. (even and ns.T("pari", "even") or ((v.profit < 0 and "-" or "+") .. ns.Money(math.abs(v.profit)))) .. "|r"
 	if v.outlet == "merchant" then text = text .. " |cff9e9e9e" .. ns.T("(mercante)", "(merchant)") .. "|r" end
+	if v.outlet == "disenchant" then text = text .. " |cff9e9e9e" .. string.format(ns.T("(disincanto ~%s)", "(disenchant ~%s)"), ns.Coins(v.disenchant)) .. "|r" end
 	if v.sold then text = text .. string.format(" |cff9e9e9e· %d%s|r", math.floor(v.sold + 0.5), ns.T("/g", "/d")) end
 	return text
 end
@@ -747,6 +773,14 @@ function C.Explain(v)
 		lines[#lines + 1] = ns.T("Conta il mercante.", "The merchant counts.")
 	elseif v.outlet == "none" then
 		lines[#lines + 1] = ns.T("Non si vende e i mercanti non lo comprano: non vale niente.", "It does not sell and merchants do not buy it: it is worth nothing.")
+	end
+	-- Gear this character can disenchant: what it gives, and whether that counts.
+	if v.disenchant and v.offer then
+		local basis = v.offer.observed and string.format(ns.T("in media, osservato su %d", "on average, observed over %d"), v.offer.observed) or ns.T("in media, stima", "on average, estimate")
+		lines[#lines + 1] = string.format(ns.T("Disincantato rende ~%s (%s).", "Disenchanted it gives ~%s (%s)."), ns.Money(v.disenchant), basis)
+		if v.outlet == "disenchant" then
+			lines[#lines + 1] = ns.T("Conta il disincanto: rende più che venderlo. Da disincantare.", "Disenchanting counts: it gives more than selling it. To disenchant.")
+		end
 	end
 	for _, r in ipairs(v.reagents) do
 		local how = ""

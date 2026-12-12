@@ -700,7 +700,7 @@ impl AzerothEngine {
 
     pub fn production_plan(&self, market: MarketId, character_id: Option<String>, budget: Option<i64>, include_bank: bool) -> Result<Plan> {
         let key = market_key(&market)?;
-        let p = self.inner.production_plan(&key, character_id.as_deref(), budget, include_bank)?;
+        let p = self.inner.production_plan_at(&key, character_id.as_deref(), budget, include_bank, now())?;
         let mut plan = Plan::from(&p);
         // Names of what the plan takes from the stock, and when the addon
         // last saw that stock: a plan is only as fresh as its inventory.
@@ -846,11 +846,13 @@ impl AzerothEngine {
                     results: d.results.into_iter().map(|r| DealResultInfo { item_id: r.item_id, name: r.name, units: r.units, unit: r.unit }).collect(),
                     binding: d.binding,
                     evidence: d.evidence,
+                    observed: d.observed,
                 })
                 .collect(),
             merchants_seen: t.merchants_seen,
             enchanting: t.enchanting,
             history_backed: t.history_backed,
+            history_origin: t.history_origin,
         })
     }
 
@@ -909,6 +911,24 @@ impl AzerothEngine {
     /// the chosen day); either `None` removes it.
     pub fn set_goal(&self, goal: Option<i64>, deadline: Option<i64>) -> Result<()> {
         Ok(self.inner.set_goal(goal, deadline)?)
+    }
+
+    /// The goals the player can pick: the gold goal, and each profession of
+    /// a character not at 300 with the gold its path derives.
+    pub fn goal_choices(&self) -> Result<Vec<GoalChoiceInfo>> {
+        Ok(self.inner.goal_choices()?.into_iter().map(GoalChoiceInfo::from).collect())
+    }
+
+    /// Sets the goal to a profession of a character at 300 by `deadline`
+    /// (the end of the chosen day); it replaces the gold goal.
+    pub fn set_profession_goal(&self, character_id: String, profession: String, deadline: i64) -> Result<()> {
+        Ok(self.inner.set_profession_goal(&character_id, &profession, deadline)?)
+    }
+
+    /// The goal of a kind other than gold with its phases (`None`: the goal
+    /// is gold, or there is none).
+    pub fn goal_plan(&self) -> Result<Option<GoalPlanInfo>> {
+        Ok(self.inner.goal_plan(now())?.map(GoalPlanInfo::from))
     }
 
     /// The hours the player lists at (Settings, Strategy).

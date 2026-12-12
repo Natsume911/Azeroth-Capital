@@ -467,8 +467,14 @@ export interface Craft {
   revenue_net: number;
   /** What a merchant pays for one craft's output. */
   merchant_net: number | null;
-  /** Where the output fetches the most, which the profit counts: `auction`, `merchant` or `none`. */
+  /** Where the output fetches the most, which the profit counts: `auction`, `merchant`, `none` or `disenchant` (a character of the account disenchants it: `disenchanter`). */
   outlet: string;
+  /** What one craft's output gives disenchanted, net, on average, when a character of the account can disenchant it (whatever the outlet). */
+  disenchant_net: number | null;
+  /** Who would disenchant it (a character's name). */
+  disenchanter: string | null;
+  /** The player's own disenchants of its band the value rests on (`None`: the estimate from the game's rules). */
+  disenchant_observed: number | null;
   profit: number;
   margin: number;
   sold_per_day: number | null;
@@ -519,6 +525,11 @@ export interface DisenchantInfo {
   /** The Enchanting skill it needs. */
   skill: number;
   results: DisenchantResultInfo[];
+  /** The player's own disenchants of its band (recorded by the addon): their average at today's prices and how many. */
+  observed_value: number | null;
+  observed_count: number | null;
+  /** The value the deals and a craft's disenchant outlet count: the player's average once the band has 20, else the estimate. */
+  counted: number | null;
 }
 
 /** One possible result of a disenchant: its chance, how many come out (from `min` to `max`) and what a unit is worth. */
@@ -560,6 +571,10 @@ export interface PlannedCraft {
   /** Days until the batch's last unit sells behind the units on sale and the player's own, and the sentence that says it ("Sells in ~2 days: 319 on sale, 198 a day (…)"). */
   sell_days: number | null;
   sell_text: string | null;
+  /** Where the batch's units go: `auction`, or `disenchant` (crafted to disenchant: its results are sold, nothing of it is listed). */
+  outlet: string;
+  /** Who disenchants them (a character's name), on that outlet. */
+  disenchanter: string | null;
 }
 
 export interface ShoppingLine {
@@ -640,6 +655,8 @@ export interface TradingView {
   /** The highest Enchanting skill of the characters trading here. */
   enchanting: number | null;
   history_backed: boolean;
+  /** Where that history comes from when the addon's own scans filled days the app had none of ("Usual prices: also from your in-game scans (6 days of 14)."). */
+  history_origin: string | null;
 }
 
 /** Goods to buy from a merchant and sell at auction: a unit's price at the merchant, its resale price, what it nets after the cut and the deposits expected to be lost, the units the player's share of the sales takes (no more than the merchant has). */
@@ -695,8 +712,10 @@ export interface DisenchantDealInfo {
   results: DealResultInfo[];
   /** The result whose sales cap the quantity. */
   binding: number;
-  /** "Soul Dust sales: 120 a day (the region's estimate)". */
+  /** "Soul Dust sales: 120 a day (the region's estimate)", and what the value rests on when the player's own disenchants set it. */
   evidence: string;
+  /** The player's own disenchants of its band `expected` rests on (`None`: the estimate from the game's rules). */
+  observed: number | null;
 }
 
 export interface Position {
@@ -1529,6 +1548,23 @@ export interface RecipeOfferInfo {
   /** The chance, in tenths, that it pays for itself within 30 days as the house's margins have faded, and the median day among the times it does ("within 30 days 7 times in 10 (usually in 9 days)"); none: too little history ("first estimate"). */
   payback_tenths: number | null;
   payback_days_p50: number | null;
+  /** Where `price` comes from: `auction`, `merchant`, `trainer`; `favor` when only Merchant's Favor buys it (`price` 0: never a gold value). */
+  source: string;
+  auction_price: number | null;
+  /** The cheapest merchant the addon saw selling it for gold: price of one, who (and where), how many it had left (none: no limit). */
+  merchant_price: number | null;
+  merchant: string;
+  merchant_left: number | null;
+  /** Its cost in Merchant's Favor at a merchant the addon saw, and who. */
+  favor: number | null;
+  favor_merchant: string;
+  /** A trainer's window read in game lists it: skill and price. */
+  trainer_skill: number | null;
+  trainer_cost: number | null;
+  /** The game client's own words on where the recipe comes from. */
+  source_text: string | null;
+  /** Every source in words, the price's first. */
+  sources: string[];
 }
 
 export interface LevelingReagentInfo {
@@ -1732,9 +1768,74 @@ export interface GoalLogInfo {
   text: string;
 }
 
+/** A goal the player can pick (a choice, never a typed number): the gold goal, or a profession of a character at 300 with the gold its path derives at today's prices. */
+export interface GoalChoiceInfo {
+  /** `gold` or `profession`. */
+  kind: string;
+  character_id: string;
+  character: string;
+  profession: string;
+  profession_name: string;
+  skill: number;
+  target: number;
+  /** The gold to have for the next stretch and the whole path (none without prices). */
+  next_gold: number | null;
+  whole_gold: number | null;
+  label: string;
+}
+
+/** A phase of a goal: `sell`, `earn` (with its chance and dates), `buy`, `craft`, `rank`, `level` (a level the next rank asks), `rest`, `stop`. */
+export interface GoalPhaseInfo {
+  kind: string;
+  title: string;
+  detail: string;
+  gold: number;
+  from: number;
+  to: number;
+  /** It can be done now (a purchase within what can be spent). */
+  now: boolean;
+  tenths: number | null;
+  word: string | null;
+  eta_p10: number | null;
+  eta_p50: number | null;
+  eta_p90: number | null;
+  /** What a rank's requirement rests on: `guides`, `original`, `game`. */
+  basis: string;
+}
+
+/** A goal of a kind other than gold (a profession at 300), with the gold it derives, the capital rule on its next stretch and its phases. */
+export interface GoalPlanInfo {
+  kind: string;
+  character_id: string;
+  character: string;
+  profession: string;
+  profession_name: string;
+  skill: number;
+  target: number;
+  reach: number;
+  deadline: number;
+  /** The next stretch's gold (to keep aside) and the whole path's. */
+  derived_gold: number;
+  whole_gold: number;
+  money: number;
+  reserve: number;
+  spendable: number;
+  missing: number;
+  to_have: number;
+  /** `ok`, `sell_first`, `short`, `reached`, `no_path`. */
+  verdict: string;
+  reserve_share: number;
+  headline: string;
+  sentence: string;
+  phases: GoalPhaseInfo[];
+  notes: string[];
+  /** The earning phase as a gold goal with its odds. */
+  earn: GoldGoalInfo | null;
+}
+
 /** A line of today's plan. */
 export interface PlanLineInfo {
-  /** `craft`, `flip`, `carry` or `sell`. */
+  /** `craft`, `flip`, `carry`, `sell`, `resale`, `disenchant` or `cooldown` (a profession cooldown ready now: its one craft). */
   kind: string;
   item_id: number;
   spell_id: number;
@@ -1743,23 +1844,33 @@ export interface PlanLineInfo {
   quantity: number;
   /** What it would have had without the plan's limits (the "40"). */
   wanted: number;
+  /** The gold it ties up (none for a sale from stock). */
   gold: number;
-  /** Minutes, when the player's times are measured. */
+  /** Minutes, when the player's times are measured for what the line does; else why not, in words ("not measured: the trip to the merchant"). */
   minutes: number | null;
+  minutes_why: string | null;
   /** What the line adds to the day: a batch, a bargain or a trade, its profit; a sale from stock, what it brings over a merchant's price (the goods are already yours). */
   outcome: OutcomeInfo;
+  /** Where the outcome comes from, in words; it says why there is no band nor chance of a loss when there is none. */
+  evidence_text: string;
   /** `whole`, `value`, `cash`, `time`, `item_cap`. */
   stop: string;
   /** A batch: `share`, `liquidity`, `supply_ahead`, `cash`, `price`, `max`, `cooldown`, `materials`. */
   limit: string | null;
   share_cap: number;
   next_sells_tenths: number | null;
-  /** A batch: days until its last unit sells behind the units on sale and the player's own, and the sentence that says it. */
+  /** Days until the line's gold comes back, by one rule for every kind (its units at the house's sales a day, your share of them), and the sentence that says it, or why it is not known. */
   sell_days: number | null;
   sell_text: string | null;
   /** Why it has this quantity, in the app's language ("12, not 40: the next one sells 6 times in 10 and does not cover its materials"). A sale from stock: the length to list it for and how fast it sells (`within_day`, `two_or_three`, `slow`), for a page's tags; `why` says the same in words. */
   duration_hours: number | null;
   speed: string | null;
+  /** A cooldown: what it is worth a day (a craft's profit over its length), its length, and whether that is the table's estimate. */
+  per_day: number | null;
+  cooldown_secs: number | null;
+  cooldown_estimated: boolean;
+  /** A batch: where its units go (`auction`, `disenchant`, …). */
+  outlet: string | null;
   why: string;
 }
 
@@ -1768,7 +1879,7 @@ export interface LeftOutInfo {
   kind: string;
   item_id: number;
   name: string;
-  /** `value`, `cash`, `time`, `item_cap`, `slow`, `behind`. */
+  /** `value`, `cash`, `time`, `item_cap`, `slow`, `behind`, `untimed` (minutes not measured while time binds), `cooldown` (not ready yet, or sharing its cooldown with a better one). */
   why_code: string;
   why: string;
 }
@@ -1797,6 +1908,9 @@ export interface TodayPlanInfo {
   gold: number;
   lines: PlanLineInfo[];
   left_out: LeftOutInfo[];
+  /** The next step: the index of the line that earns most (the one the game's guide shows first), and what to do, in words. */
+  next: number | null;
+  next_text: string | null;
   /** What 100g more, and an hour more, would be worth today (copper), when that limit binds; behind the "?". */
   gold_worth: number | null;
   hour_worth: number | null;
@@ -2125,6 +2239,9 @@ export const engine = {
   goldGoal: (goal: number, deadline: number) => call<GoldGoalInfo>("gold_goal", { goal: goal, deadline: deadline }),
   goal: () => call<GoldGoalInfo | null>("goal", {}),
   setGoal: (goal: number | null, deadline: number | null) => call<null>("set_goal", { goal: goal, deadline: deadline }),
+  goalChoices: () => call<GoalChoiceInfo[]>("goal_choices", {}),
+  setProfessionGoal: (characterId: string, profession: string, deadline: number) => call<null>("set_profession_goal", { character_id: characterId, profession: profession, deadline: deadline }),
+  goalPlan: () => call<GoalPlanInfo | null>("goal_plan", {}),
   listHours: () => call<ListHoursInfo>("list_hours", {}),
   goalLog: () => call<GoalLogInfo[]>("goal_log", {}),
   recipeOffers: (market: MarketId) => call<RecipeOfferInfo[]>("recipe_offers", { market: market }),

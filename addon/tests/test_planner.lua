@@ -339,5 +339,28 @@ for _, r in ipairs(P.Recipes("enchanting")) do listed[r.id] = r end
 check(listed[7418] and listed[7418].out == 0 and listed[7421] and listed[7421].out == 6218, "both are recipes of the path")
 check(C.Craftable(7418) == 0, "its reagents are counted in the bags")
 
+-- What the game client says of where a recipe not learned yet comes from:
+-- kept as it says it, colours, icons and line breaks aside, read once.
+do
+	local T = C_TradeSkillUI
+	local saved, ids, info = AzerothCapitalDB.sources, T.GetAllRecipeIDs, T.GetRecipeInfo
+	AzerothCapitalDB.sources = nil
+	T.GetAllRecipeIDs = function() return { 2330, 9999 } end
+	T.GetRecipeInfo = function(id) return { recipeID = id, name = "R" .. id, learned = id ~= 9999 } end
+	local asked = 0
+	T.GetRecipeSourceText = function(id)
+		asked = asked + 1
+		if id == 9999 then return "|cffffd200Venditore:|r Mallory|n|cffffd200Zona:|r Elwynn |TInterface\\Icons\\coin:0|t" end
+		return nil
+	end
+	check(P.ReadSources() == 1 and AzerothCapitalDB.sources[9999] == "Venditore: Mallory; Zona: Elwynn", "the client's text, plain: " .. tostring(AzerothCapitalDB.sources and AzerothCapitalDB.sources[9999]))
+	check(asked == 1, "only the recipe not learned is asked: " .. asked)
+	check(P.ReadSources() == 0 and asked == 1, "read once")
+	check(L.SourceText(9999) == "Venditore: Mallory; Zona: Elwynn" and L.SourceText(2330) == nil, "the path reads it back")
+	check(P.SourceText("|cffff0000|r") == nil and P.SourceText(nil) == nil, "nothing said, nothing kept")
+	T.GetRecipeSourceText, T.GetAllRecipeIDs, T.GetRecipeInfo = nil, ids, info
+	AzerothCapitalDB.sources = saved
+end
+
 io.write(string.format("planner: %d passed, %d failed\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

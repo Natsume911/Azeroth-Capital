@@ -8,21 +8,37 @@
 //! What a line counts: a batch of crafts, what its units fetch less its
 //! materials and the deposits it expects to lose; a bargain or a trade,
 //! the same less its purchase; a sale from stock, what it adds over a
-//! merchant's price (the goods are already the player's). The range of the
+//! merchant's price (the goods are already the player's); a profession
+//! cooldown that is ready (`cooldown`), its one craft. The range of the
 //! plan is the sum of its lines scenario by scenario; it is shown only when
 //! every line has one, and the number without it is the mean, said to have
 //! no range.
+//!
+//! Every line, whatever its kind, carries the same figures worked out the
+//! same way: the gold it ties up; what it is expected to add, with its
+//! band and its chance of a loss when its tables have their cases (else
+//! its evidence says why not); its minutes, measured on the player's own
+//! days for what it does (else why they are not: the trip to a merchant or
+//! to another house, the disenchanting); the days until its gold comes
+//! back, by one rule for every kind
+//! ([`capital_core::liquidity::days_to_sell`], the stock advice's and the
+//! trades'); and its evidence in words. When time is what the plan runs
+//! into, a line whose minutes are not measured is left out, said so: it
+//! cannot be weighed in gold a minute.
+
+use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use capital_core::allocate::{allocate, Action, ActionKind, Binding, Limits, Step, Stop};
+use capital_core::allocate::{allocate, Action, ActionKind, Allocation, Binding, Limits, Step, Stop};
 use capital_core::market::MarketKey;
 use capital_core::money::Copper;
 use capital_core::outcome::{whole_gold, Draws, Evidence, Outcome, Sample, SCENARIOS};
 use capital_core::planner::{QuantityLimit, SellTime};
-use capital_core::{Timestamp, DAY};
+use capital_core::pricing::PriceBook;
+use capital_core::{ItemId, Timestamp, DAY};
 
-use crate::analysis::tr;
+use crate::analysis::{coins, tr};
 use crate::settings::Settings;
 use crate::{Engine, Result};
 
@@ -38,7 +54,8 @@ const PREVIOUS: &str = "today.prev";
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TodayLine {
     /// `craft`, `flip`, `carry`, `sell`, `resale` (bought from a merchant,
-    /// sold at auction) or `disenchant` (bought at auction to disenchant).
+    /// sold at auction), `disenchant` (bought at auction to disenchant) or
+    /// `cooldown` (a profession cooldown ready now: its one craft).
     pub kind: String,
     pub key: String,
     pub item_id: u32,
@@ -49,13 +66,24 @@ pub struct TodayLine {
     /// What the line would have had without the plan's limits (the
     /// batch's crafts, the bargain's units).
     pub wanted: u64,
+    /// The gold it ties up: the materials to buy, the purchase (none for a
+    /// sale from stock).
     pub gold: Copper,
-    /// Minutes, when the player's times are measured.
+    /// Minutes, when the player's times are measured for what the line
+    /// does; else why they are not (`minutes_why`: not measured yet, the
+    /// trip to a merchant or to another house, the disenchanting).
     pub minutes: Option<f64>,
+    #[serde(default)]
+    pub minutes_why: Option<String>,
     /// What the line adds to the day: a batch, a bargain or a trade, its
     /// profit; a sale from stock, what it brings over a merchant's price
     /// (the goods are already the player's).
     pub outcome: Outcome,
+    /// Where `outcome` comes from, in words ("first estimate (market
+    /// prices, 412 past batches)"), which also says why there is no band
+    /// nor chance of a loss when there is none.
+    #[serde(default)]
+    pub evidence_text: String,
     /// Why it has this quantity: the plan's `stop` (`whole`, `value`,
     /// `cash`, `time`, `item_cap`) and, for a batch, the planner's
     /// `limit` (`share`, `liquidity`, `cash`, `price`, `max`, `cooldown`,
@@ -64,15 +92,30 @@ pub struct TodayLine {
     pub limit: Option<String>,
     pub share_cap: u32,
     pub next_sells: Option<f64>,
-    /// A batch: the days until its last unit sells behind the units on
-    /// sale and the player's own, and the sentence that says it ("Sells in
-    /// ~2 days: 319 on sale, 198 a day (…)").
+    /// The days until the line's gold comes back, for every kind by one
+    /// rule ([`capital_core::liquidity::days_to_sell`]: its units at the
+    /// house's sales a day, the player's share of them or more when they
+    /// are a larger part of what is on sale), and the sentence that says
+    /// it ("Cash back in ~2 days: 319 on sale, 198 a day (measured here),
+    /// your share 25%."), or why it is not known.
     pub sell_days: Option<f64>,
     pub sell_text: Option<String>,
     /// A sale from stock: the length to list it for and how fast it sells
     /// (`within_day`, `two_or_three`, `slow`), for the pages' tags.
     pub duration: Option<u32>,
     pub speed: Option<String>,
+    /// A cooldown: what it is worth a day (one craft's profit over its
+    /// length), its length and whether that is the table's estimate (not
+    /// the game's own reading).
+    #[serde(default)]
+    pub per_day: Option<Copper>,
+    #[serde(default)]
+    pub cooldown_secs: Option<u32>,
+    #[serde(default)]
+    pub cooldown_estimated: bool,
+    /// A batch: where its units go (`auction`, `disenchant`, …).
+    #[serde(default)]
+    pub outlet: Option<String>,
     /// The reason in a sentence, in the app's language.
     pub why: String,
 }
@@ -85,7 +128,9 @@ pub struct TodayLeftOut {
     pub name: String,
     /// `value`, `cash`, `time`, `item_cap`, `slow` (it does not sell within
     /// the listings made), `behind` (it would wait past the longest wait
-    /// behind the units on sale).
+    /// behind the units on sale), `untimed` (its minutes are not measured
+    /// and time is what the plan runs into), `cooldown` (a cooldown not
+    /// ready yet, or sharing its cooldown with a better one).
     pub why_code: String,
     pub why: String,
 }
@@ -104,7 +149,7 @@ pub struct TodayPlan {
     /// prices, 412 past batches)"), or why there is no range yet ("the
     /// range comes after two weeks of saved prices").
     pub evidence_text: String,
-    /// Gold an hour of play, when the minutes are measured.
+    /// Gold an hour of play, when the minutes of every line are measured.
     pub per_hour: Option<Copper>,
     pub minutes: Option<f64>,
     pub minutes_measured: bool,
@@ -119,6 +164,13 @@ pub struct TodayPlan {
     pub gold: Copper,
     pub lines: Vec<TodayLine>,
     pub left_out: Vec<TodayLeftOut>,
+    /// The next step: the line that earns most (its median, else its
+    /// mean; the first of equals), the one every page and the game's guide
+    /// show first, and what to do, in words ("Craft 5× Elixir of …").
+    #[serde(default)]
+    pub next: Option<usize>,
+    #[serde(default)]
+    pub next_text: Option<String>,
     /// What 100 g more and an hour more would be worth today (copper),
     /// when that limit binds.
     pub gold_worth: Option<Copper>,
@@ -151,6 +203,44 @@ pub struct ActionMinutes {
     /// A purchase or an auction at the house, and a craft.
     pub at_house: f64,
     pub craft: f64,
+}
+
+/// How a line's days to cash are read ([`cash_days`]).
+#[derive(Clone, Debug, PartialEq)]
+enum Cash {
+    /// `per` units of `item` for each of the line's crafts or units; less
+    /// the units the line buys off the house when `bought`.
+    Units { item: ItemId, per: f64, bought: bool },
+    /// Gear to disenchant: the units of each result a piece gives; the
+    /// last of them to sell says when the gold is back.
+    Results(Vec<(ItemId, f64)>),
+    /// Worked out already by the same rule (a trade at the house it is
+    /// sold at, a sale from stock).
+    Days(Option<f64>),
+    /// A batch to disenchant: its results, not its units, are sold.
+    Disenchanted,
+}
+
+/// Why a kind of line has no measured minutes, whatever the player's own
+/// days: what it asks that the addon does not time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Untimed {
+    /// The trip between two houses.
+    Trip,
+    /// The trip to a merchant.
+    Merchant,
+    /// Disenchanting, away from any window the addon times.
+    Disenchanting,
+}
+
+impl Untimed {
+    fn words(self, settings: &Settings) -> String {
+        match self {
+            Untimed::Trip => tr(settings, "il viaggio tra le case d'aste", "the trip between auction houses"),
+            Untimed::Merchant => tr(settings, "il viaggio dal mercante", "the trip to the merchant"),
+            Untimed::Disenchanting => tr(settings, "il disincanto", "the disenchanting"),
+        }
+    }
 }
 
 impl Engine {
@@ -226,6 +316,18 @@ impl Engine {
         let price = bands.price_ok().cloned().unwrap_or_default();
         let draws = Draws::new(SCENARIOS, capital_core::outcome::SEED, price.rho);
         let point = |v: f64| Sample::constant(SCENARIOS, v);
+        // The house's prices, sales a day and units on sale: what every
+        // line's days to cash are read from.
+        let book = {
+            let db = self.db();
+            crate::analysis::book_for(&db, &settings, market)?.map(|(_, b)| b)
+        };
+        // The recipes, and how long their cooldowns last as the game said.
+        let (recipes, read) = {
+            let db = self.db();
+            let recipes: HashMap<u32, capital_core::recipe::Recipe> = crate::analysis::merged_recipes(&db)?.into_iter().map(|r| (r.spell_id, r)).collect();
+            (recipes, crate::terminal::cooldown_lengths(&db)?)
+        };
 
         let mut actions: Vec<Action> = Vec::new();
         // What each action is beyond its steps.
@@ -245,26 +347,68 @@ impl Engine {
             /// The line's kind when it is not the allocation's own: a
             /// purchase from a merchant to sell at auction (`resale`) or
             /// at auction to disenchant (`disenchant`), allotted as a
-            /// bargain is.
+            /// bargain is; a cooldown's craft (`cooldown`), as a batch.
             label: Option<&'static str>,
+            /// Why its minutes are not measured, whatever the player's.
+            untimed: Option<Untimed>,
+            /// How its days to cash are read.
+            cash: Cash,
+            /// A cooldown: its length and whether that is the table's.
+            cooldown: Option<Option<(u32, bool)>>,
+            outlet: Option<String>,
         }
         let mut extra: Vec<Extra> = Vec::new();
         // Minutes of `n` actions at the auction house (0 until measured).
         let at = |n: f64| minutes.map_or(0.0, |m| n * m.at_house);
+        // Where the sales a day come from, as the batches say it.
+        let source = crate::analysis::origin_words(&settings, &self.sales_origin(market, now)?);
+        let mut left_out_extra: Vec<TodayLeftOut> = Vec::new();
+
+        // The planning character's profession cooldowns.
+        let cooldowns: Vec<crate::terminal::CooldownView> = match &character {
+            Some(c) => self.cooldowns(market, now)?.into_iter().filter(|v| v.character_id == c.id).collect(),
+            None => Vec::new(),
+        };
 
         // 1. The crafts: the production plan, with everything the
-        // character owns or has on its way.
-        let plan = self.addon_plan(market, character.as_ref().map(|c| c.id.as_str())).ok();
+        // character owns or has on its way. A recipe on a cooldown that is
+        // ready is a `cooldown` line of its own (one craft, the plan's):
+        // the best of the cooldowns that share one, the others wait.
+        let plan = self.addon_plan_at(market, character.as_ref().map(|c| c.id.as_str()), now).ok();
         let mut slow = Vec::new();
         let mut behind = Vec::new();
-        // Where the sales a day the batches are set against come from.
-        let origin = self.sales_origin(market, now)?;
         if let Some(p) = &plan {
             slow = p.slow.clone();
             behind = p.behind.clone();
             let ranged = p.outcome.as_ref().is_some_and(|o| o.evidence.ranged());
             let cases = p.outcome.as_ref().map_or(0, |o| o.cases);
+            let cooldown_of = |spell: u32| recipes.get(&spell).filter(|r| r.has_cooldown()).map(|r| {
+                let length = crate::terminal::cooldown_length(r, &read);
+                (r, length, crate::terminal::cooldown_group(r, length.map_or(0, |l| l.0)))
+            });
+            // The best craft of each shared cooldown.
+            let mut best: HashMap<String, (u32, Copper, String)> = HashMap::new();
             for c in &p.crafts {
+                if let Some((_, _, group)) = cooldown_of(c.spell_id) {
+                    if best.get(&group).map_or(true, |b| c.expected_profit > b.1) {
+                        best.insert(group, (c.spell_id, c.expected_profit, c.product_name.clone()));
+                    }
+                }
+            }
+            for c in &p.crafts {
+                let cd = cooldown_of(c.spell_id);
+                if let Some((_, _, group)) = &cd {
+                    if let Some((_, _, name)) = best.get(group).filter(|b| b.0 != c.spell_id) {
+                        left_out_extra.push(TodayLeftOut {
+                            kind: "cooldown".into(),
+                            item_id: c.product_id,
+                            name: c.product_name.clone(),
+                            why_code: "cooldown".into(),
+                            why: t(&format!("Condivide il cooldown con {name}: uno al giorno."), &format!("It shares its cooldown with {name}: one a day.")),
+                        });
+                        continue;
+                    }
+                }
                 let n = c.crafts.max(1) as usize;
                 let sample = if c.sample.len() == SCENARIOS { Sample(c.sample.clone()) } else { point(c.expected_profit as f64) };
                 let reagents = p.shopping.iter().filter(|s| s.used_for.first() == Some(&c.name)).count() as f64;
@@ -273,56 +417,110 @@ impl Engine {
                 actions.push(Action {
                     kind: ActionKind::Craft,
                     item_id: c.product_id,
-                    key: format!("craft:{}", c.spell_id),
+                    key: format!("{}:{}", if cd.is_some() { "cooldown" } else { "craft" }, c.spell_id),
                     name: c.product_name.clone(),
                     steps: vec![step; n],
                     evidence: if ranged { Evidence::Market } else { Evidence::FirstEstimate },
                     cases,
                 });
                 let per_craft = c.units / f64::from(c.crafts.max(1));
-                extra.push(Extra { wanted: u64::from(c.crafts), limit: c.limit, share_cap: c.share_cap, next_sells: c.next_sells, spell_id: c.spell_id, posts: 1, buys: reagents as u32, speed: None, duration: None, sell: c.sell_time.map(|t| (t, per_craft)), label: None });
+                let cash = if c.outlet == capital_core::crafting::Outlet::Disenchant { Cash::Disenchanted } else { Cash::Units { item: c.product_id, per: per_craft, bought: false } };
+                extra.push(Extra {
+                    wanted: u64::from(c.crafts),
+                    limit: c.limit,
+                    share_cap: c.share_cap,
+                    next_sells: c.next_sells,
+                    spell_id: c.spell_id,
+                    posts: 1,
+                    buys: reagents as u32,
+                    speed: None,
+                    duration: None,
+                    sell: c.sell_time.map(|t| (t, per_craft)),
+                    label: cd.is_some().then_some("cooldown"),
+                    untimed: None,
+                    cash,
+                    cooldown: cd.map(|(_, length, _)| length),
+                    outlet: Some(c.outlet.as_str().to_string()),
+                });
             }
+        }
+        // The cooldowns not ready yet that a craft would pay: when.
+        for v in cooldowns.iter().filter(|v| !v.ready && v.profit.is_some_and(|p| p > 0)) {
+            let Some(at) = v.ready_at.filter(|a| *a > now) else { continue };
+            left_out_extra.push(TodayLeftOut {
+                kind: "cooldown".into(),
+                item_id: recipes.get(&v.spell_id).map_or(0, |r| r.product_id),
+                name: v.name.clone(),
+                why_code: "cooldown".into(),
+                why: ready_in(&settings, at - now),
+            });
         }
         // 2. The bargains of the house, unit by unit.
         if let Ok(tv) = self.trading(market, Some(wealth.max(1)), now) {
-            let db = self.db();
-            let book = crate::analysis::book_for(&db, &settings, market)?.map(|(_, b)| b);
-            drop(db);
-            if let Some(book) = book {
+            if let Some(book) = &book {
                 for f in tv.flips.iter().filter(|f| f.quantity > 0).take(MAX_FLIPS) {
-                    let (o, s) = capital_core::outcome::flip_outcome(&book, &price, f, &draws);
+                    let (o, s) = capital_core::outcome::flip_outcome(book, &price, f, &draws);
                     let q = f.quantity as usize;
                     let sample = s.unwrap_or_else(|| point(f.total_profit as f64));
                     let step = Step { gold: f.total_cost / q as Copper, minutes: at(2.0) / q as f64, value: Sample(sample.0.iter().map(|v| v / q as f64).collect()) };
                     actions.push(Action { kind: ActionKind::Flip, item_id: f.item_id, key: format!("flip:{}", f.item_id), name: f.name.clone(), steps: vec![step; q], evidence: o.evidence, cases: o.cases });
-                    extra.push(Extra { wanted: f.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: None });
+                    let cash = Cash::Units { item: f.item_id, per: 1.0, bought: true };
+                    extra.push(Extra { wanted: f.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: None, untimed: None, cash, cooldown: None, outlet: None });
                 }
                 // Goods from a merchant of the character's side, sold at
                 // auction: unit by unit as a bargain, the sale drawn the
-                // same way.
+                // same way, at the price the character saw itself when it
+                // saw that merchant.
                 let side = character.as_ref().map(|c| c.faction.clone());
                 let of_side = |r: &&capital_core::merchant::MerchantResale| match (&side, r.faction.as_deref()) {
                     (Some(want), Some(seen)) if !seen.is_empty() => seen.eq_ignore_ascii_case(want),
                     _ => true,
                 };
-                for r in tv.merchant_resales.iter().filter(of_side).filter(|r| r.quantity > 0).take(MAX_FLIPS) {
-                    let (o, s) = capital_core::outcome::flip_outcome(&book, &price, &resale_as_flip(r), &draws);
+                let own = match &character {
+                    Some(c) => self.db().merchant_offers_of(&c.id)?,
+                    None => Vec::new(),
+                };
+                let least = capital_core::trading::FlipParams::default().min_profit_per_unit;
+                let resales: Vec<capital_core::merchant::MerchantResale> = tv
+                    .merchant_resales
+                    .iter()
+                    .filter(of_side)
+                    .filter_map(|r| match own.iter().find(|o| o.npc_id == r.npc_id && o.item_id == r.item_id) {
+                        Some(o) => capital_core::merchant::priced_for(r, o, wealth.max(1), least),
+                        None => Some(r.clone()),
+                    })
+                    .filter(|r| r.quantity > 0)
+                    .take(MAX_FLIPS)
+                    .collect();
+                for r in &resales {
+                    let (o, s) = capital_core::outcome::flip_outcome(book, &price, &resale_as_flip(r), &draws);
                     let q = r.quantity as usize;
                     let sample = s.unwrap_or_else(|| point(r.profit as f64));
                     let step = Step { gold: r.cost / q as Copper, minutes: at(2.0) / q as f64, value: Sample(sample.0.iter().map(|v| v / q as f64).collect()) };
                     actions.push(Action { kind: ActionKind::Flip, item_id: r.item_id, key: format!("resale:{}:{}", r.item_id, r.npc_id), name: r.name.clone(), steps: vec![step; q], evidence: o.evidence, cases: o.cases });
-                    extra.push(Extra { wanted: r.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: Some("resale") });
+                    let cash = Cash::Units { item: r.item_id, per: 1.0, bought: false };
+                    extra.push(Extra { wanted: r.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: Some("resale"), untimed: Some(Untimed::Merchant), cash, cooldown: None, outlet: None });
                 }
                 // Gear to disenchant, for a character whose Enchanting can.
                 let skill = character.as_ref().and_then(crate::analysis::enchanting_skill);
-                for d in tv.disenchant_deals.iter().filter(|d| d.quantity > 0 && skill.is_some_and(|s| s >= d.skill)).take(MAX_FLIPS) {
-                    let (o, s) = disenchant_outcome(&book, &price, d, &draws);
+                // The plan's crafts to disenchant make dust and essences
+                // too: the deals share what is left of their sales.
+                let crafted: Vec<(ItemId, f64)> = plan
+                    .as_ref()
+                    .map(|p| p.crafts.iter().filter(|c| c.outlet == capital_core::crafting::Outlet::Disenchant).map(|c| (c.product_id, c.units)).collect())
+                    .unwrap_or_default();
+                let used = capital_core::disenchant::planned_results(book, crafted);
+                let deals: Vec<capital_core::disenchant::DisenchantDeal> = tv.disenchant_deals.iter().filter(|d| d.quantity > 0 && skill.is_some_and(|s| s >= d.skill)).take(MAX_FLIPS).cloned().collect();
+                let deals = capital_core::disenchant::share_results(deals, &used, |id| book.sold_per_day(id), crate::analysis::deal_share(&settings));
+                for d in deals.iter() {
+                    let (o, s) = disenchant_outcome(book, &price, d, &draws);
                     let q = d.quantity as usize;
                     let sample = s.unwrap_or_else(|| point(d.profit as f64));
                     let posts = d.results.len().max(1) as u32;
                     let step = Step { gold: d.cost / q as Copper, minutes: at(1.0 + f64::from(posts)) / q as f64, value: Sample(sample.0.iter().map(|v| v / q as f64).collect()) };
                     actions.push(Action { kind: ActionKind::Flip, item_id: d.item_id, key: format!("disenchant:{}", d.item_id), name: d.name.clone(), steps: vec![step; q], evidence: o.evidence, cases: o.cases });
-                    extra.push(Extra { wanted: d.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts, buys: 1, speed: None, duration: None, sell: None, label: Some("disenchant") });
+                    let cash = Cash::Results(d.results.iter().map(|r| (r.item_id, r.units)).collect());
+                    extra.push(Extra { wanted: d.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts, buys: 1, speed: None, duration: None, sell: None, label: Some("disenchant"), untimed: Some(Untimed::Disenchanting), cash, cooldown: None, outlet: None });
                 }
             }
         }
@@ -335,32 +533,31 @@ impl Engine {
             }
             let step = Step { gold: o.capital, minutes: at(2.0), value: sample.unwrap_or_else(|| point(o.net_profit as f64)) };
             actions.push(Action { kind: ActionKind::Carry, item_id: o.item_id, key: format!("carry:{}:{}:{}", o.item_id, o.buy.as_str(), o.sell.as_str()), name: o.name.clone(), steps: vec![step], evidence: outcome.evidence, cases: outcome.cases });
-            extra.push(Extra { wanted: o.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: None });
+            // The same rule at the house it is sold at.
+            let cash = Cash::Days(Some(o.days_to_sell));
+            extra.push(Extra { wanted: o.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: None, untimed: Some(Untimed::Trip), cash, cooldown: None, outlet: None });
         }
         // 4. The sales from stock: what each adds over a merchant's price.
         // The units the plan's crafts take from stock are the crafts': they
         // are not sold as well.
         let taken: std::collections::HashMap<u32, u64> = plan.as_ref().map(|p| p.from_stock.iter().copied().collect()).unwrap_or_default();
         let stock = self.stock_advice_except(market, now, &taken).unwrap_or_default();
-        {
-            let db = self.db();
-            let book = crate::analysis::book_for(&db, &settings, market)?.map(|(_, b)| b);
-            drop(db);
-            if let Some(book) = book {
-                for a in stock.iter().filter(|a| a.action == "sell") {
-                    // (The units the crafts take are left out of the advice.)
-                    let quantity = a.quantity;
-                    if quantity == 0 {
-                        continue;
-                    }
-                    let share = quantity as f64 / a.quantity.max(1) as f64;
-                    let vendor = a.vendor_value.unwrap_or(0) as f64 * share;
-                    let (o, s) = capital_core::outcome::sale_outcome(&book, &price, a.item_id, quantity, &draws);
-                    let sample = s.unwrap_or_else(|| point(a.sell_net.unwrap_or(0) as f64 * share));
-                    let step = Step { gold: 0, minutes: at(1.0), value: Sample(sample.0.iter().map(|v| v - vendor).collect()) };
-                    actions.push(Action { kind: ActionKind::Sell, item_id: a.item_id, key: format!("sell:{}", a.item_id), name: a.name.clone(), steps: vec![step], evidence: o.evidence, cases: o.cases });
-                    extra.push(Extra { wanted: quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 0, speed: a.speed.clone(), duration: a.duration, sell: None, label: None });
+        if let Some(book) = &book {
+            for a in stock.iter().filter(|a| a.action == "sell") {
+                // (The units the crafts take are left out of the advice.)
+                let quantity = a.quantity;
+                if quantity == 0 {
+                    continue;
                 }
+                let share = quantity as f64 / a.quantity.max(1) as f64;
+                let vendor = a.vendor_value.unwrap_or(0) as f64 * share;
+                let (o, s) = capital_core::outcome::sale_outcome(book, &price, a.item_id, quantity, &draws);
+                let sample = s.unwrap_or_else(|| point(a.sell_net.unwrap_or(0) as f64 * share));
+                let step = Step { gold: 0, minutes: at(1.0), value: Sample(sample.0.iter().map(|v| v - vendor).collect()) };
+                actions.push(Action { kind: ActionKind::Sell, item_id: a.item_id, key: format!("sell:{}", a.item_id), name: a.name.clone(), steps: vec![step], evidence: o.evidence, cases: o.cases });
+                // The stock advice's own days, by the same rule.
+                let cash = Cash::Days(a.days_to_sell);
+                extra.push(Extra { wanted: quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 0, speed: a.speed.clone(), duration: a.duration, sell: None, label: None, untimed: None, cash, cooldown: None, outlet: None });
             }
         }
 
@@ -375,7 +572,16 @@ impl Engine {
             .filter(|(d, _)| *d == day)
             .map(|(_, l)| l);
         let limits = Limits { cash, minutes: time_limit, wealth };
-        let a = allocate(&actions, &limits, risk, previous.as_deref());
+        let mut a = allocate(&actions, &limits, risk, previous.as_deref());
+        // Time is what the plan runs into: a line whose minutes are not
+        // measured cannot be weighed in gold a minute, it is left out.
+        let mut untimed_out: Vec<usize> = Vec::new();
+        if matches!(a.binding, Binding::Time | Binding::Both) && extra.iter().any(|x| x.untimed.is_some()) {
+            let keep: Vec<usize> = (0..actions.len()).filter(|i| extra[*i].untimed.is_none()).collect();
+            let sub: Vec<Action> = keep.iter().map(|i| actions[*i].clone()).collect();
+            a = remap(allocate(&sub, &limits, risk, previous.as_deref()), &keep);
+            untimed_out = (0..actions.len()).filter(|i| extra[*i].untimed.is_some()).collect();
+        }
         let lines_shown: Vec<(String, usize)> = a.lines.iter().map(|l| (actions[l.action].key.clone(), l.steps)).collect();
         if shown {
             if let Ok(j) = serde_json::to_string(&(day, &lines_shown)) {
@@ -391,6 +597,8 @@ impl Engine {
         let total_mean = outcome.mean as f64;
         let mut lines = Vec::new();
         let (mut buys, mut crafts, mut posts) = (0u32, 0u32, 0u32);
+        // The minutes of the lines that have them, and whether all do.
+        let (mut timed_minutes, mut all_timed) = (0.0f64, true);
         for l in &a.lines {
             let act = &actions[l.action];
             let x = &extra[l.action];
@@ -405,12 +613,25 @@ impl Engine {
             buys += x.buys;
             posts += x.posts;
             let stop = if l.steps < act.steps.len() { l.stop } else { Stop::Whole };
-            // How long the line's own crafts take to sell.
-            let sell = x.sell.map(|(t, per_craft)| crate::analysis::sell_time_words(&settings, &t, quantity as f64 * per_craft, &origin));
+            // A cooldown's craft: what the line adds (its median, else its
+            // mean) over the cooldown's length.
+            let per_craft = line_outcome.p50.unwrap_or(line_outcome.mean) / quantity.max(1) as Copper;
+            let per_day = x.cooldown.and_then(|length| length.map(|(secs, _)| crate::terminal::per_day(per_craft, secs)));
             let why_text = match (x.label, stop) {
+                (Some("cooldown"), _) => cooldown_why(&settings, x.cooldown.flatten(), per_day),
                 (Some(label), Stop::Whole) => deal_why(&settings, label, &line_outcome),
                 _ => why(&settings, act.kind, stop, x.limit, quantity, x.wanted, x.share_cap, x.next_sells, x.sell.as_ref().map(|s| &s.0), &line_outcome, x.speed.as_deref(), x.duration),
             };
+            let (line_minutes, minutes_why) = match (minutes, x.untimed) {
+                (Some(_), None) => (Some(l.minutes), None),
+                (_, Some(u)) => (None, Some(t(&format!("non misurato: {}", u.words(&settings)), &format!("not measured: {}", u.words(&settings))))),
+                (None, None) => (None, Some(t(&format!("non misurato: servono {MIN_TIMED} azioni di ogni tipo"), &format!("not measured: {MIN_TIMED} actions of each kind first")))),
+            };
+            match line_minutes {
+                Some(m) => timed_minutes += m,
+                None => all_timed = false,
+            }
+            let (sell_days, sell_text) = cash_of(&settings, book.as_ref(), &source, &x.cash, quantity);
             lines.push(TodayLine {
                 kind: x.label.unwrap_or(act.kind.as_str()).into(),
                 key: act.key.clone(),
@@ -420,17 +641,23 @@ impl Engine {
                 quantity,
                 wanted: x.wanted,
                 gold: l.gold,
-                minutes: minutes.map(|_| l.minutes),
+                minutes: line_minutes,
+                minutes_why,
                 why: why_text,
+                evidence_text: evidence_text(&settings, &line_outcome, bands.at.is_some()),
                 outcome: line_outcome,
                 stop: stop.as_str().into(),
                 limit: x.limit.map(|q| q.as_str().into()),
                 share_cap: x.share_cap,
                 next_sells: x.next_sells,
-                sell_days: sell.as_ref().map(|s| s.0).filter(|d| d.is_finite()),
-                sell_text: sell.map(|s| s.1),
+                sell_days: sell_days.filter(|d| d.is_finite()),
+                sell_text: Some(sell_text),
                 duration: x.duration,
                 speed: x.speed.clone(),
+                per_day,
+                cooldown_secs: x.cooldown.flatten().map(|l| l.0),
+                cooldown_estimated: x.cooldown.flatten().is_some_and(|l| l.1),
+                outlet: x.outlet.clone(),
             });
         }
         let mut left_out: Vec<TodayLeftOut> = a
@@ -442,6 +669,20 @@ impl Engine {
                 TodayLeftOut { kind: extra[*i].label.unwrap_or(act.kind.as_str()).into(), item_id: act.item_id, name: act.name.clone(), why_code: stop.as_str().into(), why: left_out_why(&settings, *stop, share) }
             })
             .collect();
+        for i in untimed_out {
+            let (act, u) = (&actions[i], extra[i].untimed.unwrap_or(Untimed::Trip));
+            left_out.push(TodayLeftOut {
+                kind: extra[i].label.unwrap_or(act.kind.as_str()).into(),
+                item_id: act.item_id,
+                name: act.name.clone(),
+                why_code: "untimed".into(),
+                why: t(
+                    &format!("Minuti non misurati ({}): con il tempo che stringe non si confronta in oro all'ora.", u.words(&settings)),
+                    &format!("Minutes not measured ({}): with time short it cannot be weighed in gold an hour.", u.words(&settings)),
+                ),
+            });
+        }
+        left_out.extend(left_out_extra);
         for name in behind {
             left_out.push(TodayLeftOut {
                 kind: "craft".into(),
@@ -469,11 +710,15 @@ impl Engine {
             .filter(|l| total_mean > 0.0 && l.outcome.mean as f64 >= 0.5 * total_mean)
             .max_by_key(|l| l.outcome.mean)
             .map(|l| t(&format!("Metà del guadagno di oggi dipende dal prezzo di {}.", l.name), &format!("Half of today's gain rests on the price of {}.", l.name)));
-        let plan_minutes = minutes.map(|_| a.minutes);
+        // The plan's minutes are its lines'; gold an hour only when every
+        // line's minutes are measured.
+        let plan_minutes = minutes.map(|_| timed_minutes);
         let per_hour = match (plan_minutes, outcome.p50) {
-            (Some(m), Some(mid)) if m > 0.0 => Some((mid as f64 * 60.0 / m).round() as Copper),
+            (Some(m), Some(mid)) if m > 0.0 && all_timed => Some((mid as f64 * 60.0 / m).round() as Copper),
             _ => None,
         };
+        let next = next_line(&lines);
+        let next_text = next.map(|i| move_words(&settings, &lines[i]));
         let headline = headline(&settings, &outcome, lines.len());
         let evidence_text = if lines.is_empty() {
             let prices = self.db().latest_snapshot_info(market)?.is_some_and(|i| i.quote_count > 0);
@@ -500,6 +745,8 @@ impl Engine {
             gold: a.gold,
             lines,
             left_out,
+            next,
+            next_text,
             gold_worth,
             hour_worth,
             shadow_gold: a.shadow_gold,
@@ -522,6 +769,148 @@ impl Engine {
             kept_previous: a.kept_previous,
             outcome,
         })
+    }
+}
+
+/// An allocation of some of the actions (`keep[i]` is the action its
+/// `i` stands for), told in the indices of all of them.
+fn remap(mut a: Allocation, keep: &[usize]) -> Allocation {
+    for l in a.lines.iter_mut() {
+        l.action = keep[l.action];
+    }
+    for (i, _) in a.left_out.iter_mut() {
+        *i = keep[*i];
+    }
+    a
+}
+
+/// The line that earns most (its median, else its mean), the first of
+/// equals: the next step every page and the game's guide show.
+pub fn next_line(lines: &[TodayLine]) -> Option<usize> {
+    let mut best: Option<(usize, Copper)> = None;
+    for (i, l) in lines.iter().enumerate() {
+        let v = l.outcome.p50.unwrap_or(l.outcome.mean);
+        if best.map_or(true, |(_, b)| v > b) {
+            best = Some((i, v));
+        }
+    }
+    best.map(|(i, _)| i)
+}
+
+/// What a line asks to do, in one sentence ("Compra i materiali e crea 5×
+/// Elixir of …"), as the apps' next move says it.
+pub fn move_words(settings: &Settings, l: &TodayLine) -> String {
+    let t = |it: &str, en: &str| tr(settings, it, en);
+    let n = format!("{}× {}", l.quantity, l.name);
+    match l.kind.as_str() {
+        "craft" if l.gold > 0 => t(&format!("Compra i materiali e crea {n}"), &format!("Buy the materials and craft {n}")),
+        "craft" => t(&format!("Crea {n}"), &format!("Craft {n}")),
+        "cooldown" if l.gold > 0 => t(&format!("Compra i materiali e crea {n} (cooldown pronto)"), &format!("Buy the materials and craft {n} (cooldown ready)")),
+        "cooldown" => t(&format!("Crea {n} (cooldown pronto)"), &format!("Craft {n} (cooldown ready)")),
+        "flip" => t(&format!("Compra {n} e rimettili all'asta"), &format!("Buy {n} and post them again")),
+        "resale" => t(&format!("Compra {n} dal mercante e rivendili all'asta"), &format!("Buy {n} from the merchant and sell them at auction")),
+        "disenchant" => t(&format!("Compra {n} all'asta e disincantali"), &format!("Buy {n} at auction and disenchant them")),
+        "carry" => t(&format!("Compra {n} e rivendili nell'altra casa d'aste"), &format!("Buy {n} and sell them at the other auction house")),
+        _ => t(&format!("Vendi {n}"), &format!("Sell {n}")),
+    }
+}
+
+/// The days until a line's gold is back for `n` of its crafts or units, and
+/// the sentence that says it, or why it is not known.
+fn cash_of(settings: &Settings, book: Option<&PriceBook>, source: &str, cash: &Cash, n: u64) -> (Option<f64>, String) {
+    let unknown = || tr(settings, "Incasso: vendite al giorno sconosciute.", "Cash back: sales a day unknown.");
+    match cash {
+        Cash::Units { item, per, bought } => cash_days(settings, book, *item, n as f64 * per, if *bought { n } else { 0 }, source),
+        Cash::Results(results) => {
+            let mut last: Option<(f64, String)> = None;
+            for (item, units) in results {
+                match cash_days(settings, book, *item, units * n as f64, 0, source) {
+                    (Some(d), text) if last.as_ref().map_or(true, |l| d > l.0) => last = Some((d, text)),
+                    (Some(_), _) => {}
+                    (None, _) => return (None, unknown()),
+                }
+            }
+            match last {
+                Some((d, text)) => (Some(d), text),
+                None => (None, unknown()),
+            }
+        }
+        Cash::Days(Some(d)) if d.is_finite() => (Some(*d), cash_words(settings, *d, None)),
+        Cash::Days(_) => (None, unknown()),
+        Cash::Disenchanted => (None, tr(settings, "Incasso: da disincantare, i giorni dipendono da polveri ed essenze.", "Cash back: to disenchant, the days depend on the dust and essences.")),
+    }
+}
+
+/// Days until `units` of `item` are sold and their gold is back: the
+/// house's sales a day, at the player's share of them or more when they
+/// are a larger part of what is on sale (less `bought`, the units the line
+/// takes off the house) — [`capital_core::liquidity::days_to_sell`], the
+/// rule of the stock advice and of the trades between houses. With the
+/// sentence that says it, or why it is not known.
+fn cash_days(settings: &Settings, book: Option<&PriceBook>, item: ItemId, units: f64, bought: u64, source: &str) -> (Option<f64>, String) {
+    let q = book.and_then(|b| b.quote(item));
+    let sold = q.and_then(|q| q.sold_per_day).filter(|s| s.is_finite() && *s > 0.0);
+    let listed = q.map_or(0, |q| q.quantity.saturating_sub(bought));
+    let units = if units.is_finite() { units.ceil().max(1.0) as u64 } else { 1 };
+    match (capital_core::liquidity::days_to_sell(units, sold, listed, settings.market_share), sold) {
+        (Some(d), Some(s)) => (Some(d), cash_words(settings, d, Some((s, listed, source)))),
+        _ => (None, tr(settings, "Incasso: vendite al giorno sconosciute.", "Cash back: sales a day unknown.")),
+    }
+}
+
+/// "Incassi in ~2 giorni: 319 in vendita, 198 al giorno (misurate qui),
+/// tua quota 25%." (the units on sale, the sales and where they come
+/// from, when known).
+fn cash_words(settings: &Settings, days: f64, sales: Option<(f64, u64, &str)>) -> String {
+    let when = if !days.is_finite() {
+        tr(settings, "chissà quando", "who knows when")
+    } else if days <= 1.0 / 24.0 {
+        tr(settings, "entro un'ora", "within the hour")
+    } else if days <= 1.0 {
+        tr(settings, "in giornata", "within the day")
+    } else if days < 1.5 {
+        tr(settings, "in poco più di un giorno", "in a little over a day")
+    } else {
+        let n = days.round();
+        tr(settings, &format!("in ~{n:.0} giorni"), &format!("in ~{n:.0} days"))
+    };
+    match sales {
+        Some((sold, listed, source)) => {
+            let sold = if sold >= 10.0 { format!("{sold:.0}") } else { format!("{sold:.1}") };
+            let share = (settings.market_share * 100.0).round();
+            tr(
+                settings,
+                &format!("Incassi {when}: {listed} in vendita, {sold} al giorno{source}, tua quota {share}%."),
+                &format!("Cash back {when}: {listed} on sale, {sold} a day{source}, your share {share}%."),
+            )
+        }
+        None => tr(settings, &format!("Incassi {when}."), &format!("Cash back {when}.")),
+    }
+}
+
+/// "Pronto tra 14 ore", "Pronto tra 3 giorni".
+fn ready_in(settings: &Settings, secs: i64) -> String {
+    let hours = (secs as f64 / 3_600.0).ceil().max(1.0) as i64;
+    if hours >= 48 {
+        let days = (secs as f64 / DAY as f64).round().max(2.0) as i64;
+        tr(settings, &format!("Cooldown pronto tra {days} giorni."), &format!("Cooldown ready in {days} days."))
+    } else if hours == 1 {
+        tr(settings, "Cooldown pronto tra un'ora.", "Cooldown ready in an hour.")
+    } else {
+        tr(settings, &format!("Cooldown pronto tra {hours} ore."), &format!("Cooldown ready in {hours} hours."))
+    }
+}
+
+/// A cooldown's line: "Cooldown pronto: una creazione ogni 95 h (durata
+/// stimata), circa 10g 80s al giorno."
+fn cooldown_why(settings: &Settings, length: Option<(u32, bool)>, per_day: Option<Copper>) -> String {
+    let t = |it: &str, en: &str| tr(settings, it, en);
+    let Some((secs, estimated)) = length else { return t("Cooldown pronto.", "Cooldown ready.") };
+    let every = if secs < 3_600 { format!("{} min", (f64::from(secs) / 60.0).round()) } else { format!("{} h", (f64::from(secs) / 3_600.0).round()) };
+    let how = if estimated { t("durata stimata", "estimated length") } else { t("durata letta dal gioco", "length read from the game") };
+    match per_day {
+        Some(d) => t(&format!("Cooldown pronto: una creazione ogni {every} ({how}), circa {} al giorno.", coins(d)), &format!("Cooldown ready: one craft every {every} ({how}), about {} a day.", coins(d))),
+        None => t(&format!("Cooldown pronto: una creazione ogni {every} ({how})."), &format!("Cooldown ready: one craft every {every} ({how}).")),
     }
 }
 

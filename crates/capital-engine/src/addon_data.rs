@@ -360,12 +360,49 @@ pub struct CharacterLists {
     /// band, its mean, the cases behind it, and its lines (none: nothing to
     /// do); `None` for the characters past the first few.
     pub today: Option<(capital_core::outcome::Outcome, usize)>,
+    /// The first step of today's plan ([`crate::TodayPlan::next`]): the
+    /// guide in game shows it first while the app's data is fresh.
+    pub next: Option<NextStep>,
     /// The path to 300 of each profession it has not finished.
     pub leveling: Vec<crate::LevelingView>,
     /// What to buy at one house and sell at another.
     pub carry: Vec<CarryLine>,
     /// What to buy from a merchant of its side and sell at auction.
     pub resales: Vec<ResaleLine>,
+}
+
+/// The first step of today's plan as the app shows it, for the guide in
+/// game ([`crate::today::next_line`], [`crate::today::move_words`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NextStep {
+    /// The line's kind: `craft`, `cooldown`, `flip`, `resale`,
+    /// `disenchant`, `carry` or `sell`.
+    pub kind: String,
+    pub item_id: u32,
+    pub spell_id: u32,
+    pub quantity: u64,
+    /// The gold it ties up, and what it is expected to add (its median,
+    /// else its mean).
+    pub gold: i64,
+    pub gain: i64,
+    /// What to do, in the app's language ("Crea 5× Elixir of …").
+    pub text: String,
+}
+
+impl NextStep {
+    /// The plan's next step, when it has lines.
+    pub fn of(plan: &crate::TodayPlan) -> Option<NextStep> {
+        let l = plan.lines.get(plan.next?)?;
+        Some(NextStep {
+            kind: l.kind.clone(),
+            item_id: l.item_id,
+            spell_id: l.spell_id,
+            quantity: l.quantity,
+            gold: l.gold,
+            gain: l.outcome.p50.unwrap_or(l.outcome.mean),
+            text: plan.next_text.clone().unwrap_or_default(),
+        })
+    }
 }
 
 /// What the in-game terminal shows beyond the lists: the market's move, its
@@ -768,6 +805,20 @@ pub fn render(p: &AddonPayload) -> String {
             if let Some(n) = o.loss_tenths() {
                 let _ = write!(s, ", loss = {n}");
             }
+            // Its first step, in the app's words.
+            if let Some(f) = &c.next {
+                let _ = write!(
+                    s,
+                    ", first = {{ k = {}, i = {}, s = {}, n = {}, g = {}, v = {}, t = {} }}",
+                    lua_string(&f.kind),
+                    f.item_id,
+                    f.spell_id,
+                    f.quantity,
+                    f.gold,
+                    f.gain,
+                    lua_string(&f.text)
+                );
+            }
             s.push_str(" },\n");
         }
         // Goods to buy at the house `at` and sell at the house `to`.
@@ -1070,12 +1121,12 @@ impl Engine {
     /// the character's bags, the craft queue, routes and notices.
     pub fn addon_payload(&self, market: &MarketKey, character_id: Option<&str>, zones: &[String], now: Timestamp) -> Result<AddonPayload> {
         let settings = self.settings()?;
-        let plan = self.addon_plan(market, character_id).ok();
+        let plan = self.addon_plan_at(market, character_id, now).ok();
         // Every character the addon has seen that trades here gets its own
         // plan (each locks the database on its own: computed before).
         let players: Vec<capital_core::character::Character> =
             self.db().characters()?.into_iter().filter(|c| !c.profile_only() && c.trades_in(market)).take(MAX_LIST_CHARACTERS).collect();
-        let plans: Vec<Option<ProductionPlan>> = players.iter().map(|c| self.addon_plan(market, Some(&c.id)).ok()).collect();
+        let plans: Vec<Option<ProductionPlan>> = players.iter().map(|c| self.addon_plan_at(market, Some(&c.id), now).ok()).collect();
         let sheets: Vec<Option<crate::sheet::CharacterSheet>> = players.iter().map(|c| self.character_sheet(market, Some(&c.id), None, None, now).ok().flatten()).collect();
         let mut paths: Vec<Vec<crate::LevelingView>> = players.iter().map(|c| self.leveling_paths(market, Some(&c.id)).unwrap_or_default()).collect();
         // Trades between houses, for the characters played last.
@@ -1106,8 +1157,18 @@ impl Engine {
             .collect();
         carries.resize(players.len(), Vec::new());
         // Today's plan as one number, for the characters played last.
-        let mut todays: Vec<Option<(capital_core::outcome::Outcome, usize)>> = carried.iter().map(|c| self.today(market, Some(&c.id), now).ok().map(|t| (t.outcome, t.lines.len()))).collect();
+        // and its first step.
+        let mut nexts: Vec<Option<NextStep>> = Vec::new();
+        let mut todays: Vec<Option<(capital_core::outcome::Outcome, usize)>> = carried
+            .iter()
+            .map(|c| {
+                let t = self.today(market, Some(&c.id), now).ok();
+                nexts.push(t.as_ref().and_then(NextStep::of));
+                t.map(|t| (t.outcome, t.lines.len()))
+            })
+            .collect();
         todays.resize(players.len(), None);
+        let mut nexts = nexts.into_iter();
         let events: Vec<EventLine> = self
             .upcoming_events(market, now)
             .unwrap_or_default()
@@ -1249,6 +1310,7 @@ impl Engine {
                 plan_reserve: p.as_ref().map(|p| p.reserve).unwrap_or(0.25),
                 plan_for: p.as_ref().and_then(|p| p.character_id.clone()),
                 today,
+                next: nexts.next().flatten(),
                 leveling,
                 carry,
                 resales: trading.as_ref().map(|t| resale_lines(t, &c.faction)).unwrap_or_default(),
@@ -1732,6 +1794,7 @@ mod tests {
                 plan_reserve: 0.25,
                 plan_for: Some("Player-1-A\"B".into()),
                 today: Some((capital_core::outcome::Outcome { p10: Some(205_000), p50: Some(375_000), p90: Some(524_999), mean: 380_000, p_loss: Some(0.04), evidence: capital_core::outcome::Evidence::Market, cases: 412, own: Default::default() }, 3)),
+                next: Some(NextStep { kind: "craft".into(), item_id: 13_444, spell_id: 17_580, quantity: 5, gold: 1_200, gain: 42_000, text: "Crea 5× \"Mana\"".into() }),
                 leveling: Vec::new(),
                 carry: vec![CarryLine { item_id: 9, name: "Carry\"me".into(), quantity: 4, max_unit: 450, sell_unit: 900, buy: "neutral".into(), sell: "alliance".into(), profit: 1_500, days: 1.5, advice: None }],
                 resales: vec![ResaleLine { item_id: 11, name: "R".into(), quantity: 5, buy_unit: 10, sell_unit: 30, net_unit: 25, npc_id: 8, merchant: "M".into(), available: None }],

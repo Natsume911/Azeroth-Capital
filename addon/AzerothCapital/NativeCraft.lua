@@ -137,11 +137,13 @@ function K.PathCost(step)
 end
 
 -- One craft's profit with where it sells: «+12s» green, «-1s 16c» grey,
--- «(mercante)» when a merchant pays more than the auction house nets.
+-- «(mercante)» when a merchant pays more than the auction house nets,
+-- «(disincanto ~1g 2s)» when disenchanting it gives more than selling it.
 function K.ProfitText(v)
 	if not (v and v.profit) then return nil end
 	local text = (v.profit > 0 and GREEN or GREY) .. ns.Signed(v.profit) .. "|r"
 	if v.outlet == "merchant" then text = text .. GREY .. T(" (mercante)", " (merchant)") .. "|r" end
+	if v.outlet == "disenchant" and v.disenchant then text = text .. GREY .. string.format(T(" (disincanto ~%s)", " (disenchant ~%s)"), ns.Coins(v.disenchant)) .. "|r" end
 	return text
 end
 
@@ -202,7 +204,7 @@ function K.Facts(v)
 	end
 	local text = string.format(T("Costo %s", "Cost %s"), ns.Coins(v.cost))
 	if v.revenue then
-		text = text .. " · " .. string.format(T("ricavo %s", "fetches %s"), ns.Coins(v.revenue)) .. (v.outlet == "merchant" and T(" (mercante)", " (merchant)") or "")
+		text = text .. " · " .. string.format(T("ricavo %s", "fetches %s"), ns.Coins(v.revenue)) .. (v.outlet == "merchant" and T(" (mercante)", " (merchant)") or (v.outlet == "disenchant" and T(" (da disincantare)", " (to disenchant)") or ""))
 	else
 		text = text .. " · " .. T("ricavo sconosciuto", "sale price unknown")
 	end

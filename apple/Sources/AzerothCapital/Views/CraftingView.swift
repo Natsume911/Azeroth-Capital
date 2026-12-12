@@ -95,8 +95,12 @@ struct CraftingView: View {
                         // Where the output fetches the most (the profit counts that).
                         TableColumn(L("Ricavo netto", "Net revenue")) { c in
                             HStack(spacing: 4) {
-                                Text(coins: c.outlet == "merchant" ? (c.merchantNet ?? c.revenueNet) : (c.outlet == "none" ? 0 : c.revenueNet)).numeric()
+                                Text(coins: craftRevenue(c)).numeric()
                                 if c.outlet == "merchant" { Text(L("(mercante)", "(merchant)")).font(.caption).foregroundStyle(.secondary) }
+                                if c.outlet == "disenchant" {
+                                    Text(L("(da disincantare)", "(to disenchant)")).font(.caption).foregroundStyle(.secondary)
+                                        .help(disenchantTitle(c.disenchanter, c.disenchantObserved))
+                                }
                             }
                         }
                         TableColumn(L("Profitto", "Profit")) { c in MoneyText(copper: c.profit, signed: true) }
@@ -158,12 +162,20 @@ struct CraftDetail: View {
                         .help(Fmt.glossary("deposito"))
                     row(L("Incassi all'asta (dopo il taglio della casa d'aste)", "Takings at auction (after the auction house cut)"), Fmt.coins(craft.revenueNet))
                     if let m = craft.merchantNet { row(L("Dal mercante", "From a merchant"), Fmt.coins(m)) }
+                    if let de = craft.disenchantNet {
+                        row(craft.disenchantObserved.map { L("Disincantato (in media, osservato su \($0))", "Disenchanted (on average, observed over \($0))") } ?? L("Disincantato (in media, stima)", "Disenchanted (on average, estimate)"), Fmt.coins(de))
+                            .help(disenchantTitle(craft.disenchanter, craft.disenchantObserved))
+                    }
                     row(L("Probabilità di vendita", "Sell-through"), Fmt.ratio(craft.sellThrough))
                     row(L("Venduti al giorno", "Sold per day"), Fmt.number(craft.soldPerDay))
                     Divider()
                     HStack {
                         Text(L("Profitto per creazione", "Profit per craft")).bold()
                         if craft.outlet == "merchant" { Text(L("· venduto al mercante", "· sold to a merchant")).font(.caption).foregroundStyle(.secondary) }
+                        if craft.outlet == "disenchant" {
+                            Text(craft.disenchanter.map { L("· da disincantare (\($0))", "· to disenchant (\($0))") } ?? L("· da disincantare", "· to disenchant"))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                         Spacer()
                         MoneyText(copper: craft.profit, signed: true).bold()
                     }
@@ -301,8 +313,13 @@ struct PlannerView: View {
     /// coins, its odds and the sentence on the units already on sale are
     /// the tooltip.
     private func craftRow(_ c: PlannedCraft, scale: RangeScale) -> some View {
-        let tags: [RowTag] = [Fmt.purpose("earn"), Fmt.limitTag(stop: "", limit: c.limit), Fmt.sellDaysTag(c.sellDays)].compactMap { $0 }
-        let tip = ([c.name] + Fmt.outcomeTip(c.outcome, fallback: c.expectedProfit) + [c.sellText].compactMap { $0 }).joined(separator: "\n")
+        let toDisenchant: RowTag? = c.outlet == "disenchant" ? RowTag(text: L("da disincantare", "to disenchant"), color: .purposeDeal) : nil
+        let tags: [RowTag] = [Fmt.purpose("earn"), toDisenchant, Fmt.limitTag(stop: "", limit: c.limit), Fmt.sellDaysTag(c.sellDays)].compactMap { $0 }
+        let who: String? = c.outlet == "disenchant"
+            ? (c.disenchanter.map { L("Lo disincanta \($0): rende in media più che venderlo. Polveri, essenze e frammenti si vendono all'asta.", "\($0) disenchants it: on average it gives more than selling it. The dust, essences and shards sell at auction.") }
+                ?? L("Disincantato rende in media più che venderlo.", "Disenchanted it gives more than selling it, on average."))
+            : nil
+        let tip = ([c.name] + Fmt.outcomeTip(c.outcome, fallback: c.expectedProfit) + [c.sellText, who].compactMap { $0 }).joined(separator: "\n")
         return HStack(spacing: 8) {
             Text(verbatim: "\(c.crafts)×").monospacedDigit().frame(width: 44, alignment: .trailing)
             Text(c.name).lineLimit(1).truncationMode(.tail).help(c.name)
@@ -732,8 +749,8 @@ struct RecipesToBuyView: View {
                         message: L("Servono le professioni dei personaggi.", "Your characters' professions are needed."),
                         action: fixAction,
                         help: L(
-                            "Qui compaiono le ricette, gli schemi e le formule in vendita in questa casa che un tuo personaggio può usare. Servono il catalogo delle ricette (si scarica da solo) e i tuoi personaggi con le loro professioni (dall'addon o da Battle.net).",
-                            "Here appear the recipes, patterns and formulas on sale in this house that a character of yours can use. It needs the recipe catalogue (downloaded by itself) and your characters with their professions (from the addon or Battle.net)."
+                            "Qui compaiono le ricette, gli schemi e le formule in vendita in questa casa, o dai mercanti che l'addon ha visto, che un tuo personaggio può usare. Servono il catalogo delle ricette (si scarica da solo) e i tuoi personaggi con le loro professioni (dall'addon o da Battle.net).",
+                            "Here appear the recipes, patterns and formulas on sale in this house, or at the merchants the addon saw, that a character of yours can use. It needs the recipe catalogue (downloaded by itself) and your characters with their professions (from the addon or Battle.net)."
                         ),
                         prominent: false
                     )
@@ -752,7 +769,18 @@ struct RecipesToBuyView: View {
                             }
                         }
                     }
-                    TableColumn(L("Prezzo", "Price")) { o in Text(coins: o.price).numeric() }.width(90)
+                    TableColumn(L("Prezzo", "Price")) { o in
+                        VStack(alignment: .trailing, spacing: 1) {
+                            if o.source == "favor" {
+                                Text("Favor \(o.favor ?? 0)").numeric()
+                            } else {
+                                Text(coins: o.price).numeric()
+                            }
+                            Text(Self.priceSource(o)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        .help(o.sources.joined(separator: "\n"))
+                    }
+                    .width(130)
                     TableColumn(L("Profitto a creazione", "Profit a craft")) { o in
                         if let p = o.profit { MoneyText(copper: p, signed: true).numeric() } else { Text("—").numeric() }
                     }
@@ -767,7 +795,7 @@ struct RecipesToBuyView: View {
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     TableColumn(L("Giudizio", "Verdict")) { o in
-                        Chip(text: verdict(o.verdict), color: color(o.verdict)).help(o.reason)
+                        Chip(text: verdict(o.verdict), color: color(o.verdict)).help(([o.reason] + o.sources).joined(separator: "\n"))
                     }
                     .width(110)
                 }
@@ -789,6 +817,17 @@ struct RecipesToBuyView: View {
             return (title: L("Importa dal gioco", "Import from the game"), run: { Task { await model.importFromGame() } })
         }
         return (title: L("Collega Battle.net", "Link Battle.net"), run: { model.openSettings(SettingsTab.battleNet) })
+    }
+
+    /// Where the price comes from, under it: the merchant (and how many it
+    /// had), the trainer, the auction house; for Favor, who asks it.
+    static func priceSource(_ o: RecipeOfferInfo) -> String {
+        switch o.source {
+        case "merchant": return o.merchant + (o.merchantLeft.map { L(" · ne aveva \($0)", " · \($0) left") } ?? "")
+        case "trainer": return L("dall'istruttore", "from the trainer")
+        case "favor": return o.favorMerchant
+        default: return L("all'asta · \(o.auctions) in vendita", "at auction · \(o.auctions) on sale")
+        }
     }
 
     private func verdict(_ v: String) -> String {
@@ -1052,4 +1091,20 @@ struct PathStepRow: View {
         default: return step.learn
         }
     }
+}
+
+/// What one craft's output fetches where it fetches the most (the profit
+/// counts that): at auction, from a merchant when it pays more, or
+/// disenchanted by a character of the account when that gives more still.
+private func craftRevenue(_ c: Craft) -> Int64 {
+    if c.outlet == "disenchant", let de = c.disenchantNet { return de }
+    if c.outlet == "merchant" { return c.merchantNet ?? c.revenueNet }
+    return c.outlet == "none" ? 0 : c.revenueNet
+}
+
+/// "Disenchanted by Liraen: on average, estimate" (or "observed over 34").
+private func disenchantTitle(_ who: String?, _ observed: UInt32?) -> String {
+    let basis = observed.map { L("in media, osservato su \($0) tuoi disincanti", "on average, observed over \($0) of your disenchants") }
+        ?? L("in media, stima dalle regole del gioco", "on average, an estimate from the game's rules")
+    return who.map { L("Lo disincanta \($0): \(basis).", "\($0) disenchants it: \(basis).") } ?? L("Da disincantare: \(basis).", "To disenchant: \(basis).")
 }

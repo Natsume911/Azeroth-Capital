@@ -241,7 +241,8 @@ do
 	-- Nothing held to sell: the amounts instead.
 	counts[WAND] = nil
 	cap = L.Capital(K.Info(WAND_SPELL).step.row, K.Info(WAND_SPELL).step.path)
-	check(cap.short and cap.text == "Capitale insufficiente: una creazione chiede 3s 21c, puoi spendere 1s 28c (riserva 43c)", "nothing to sell: what one craft asks and what can be spent: " .. tostring(cap.text))
+	check(cap.short and cap.text == "Capitale insufficiente: una creazione chiede 3s 21c, puoi spenderne 1s 28c (43c restano da parte): ne mancano 1s 93c", "nothing to sell: what one craft asks, what can be spent and what is missing: " .. tostring(cap.text))
+	check(cap.missing == 193 and cap.verdict == "short" and cap.to_have == 428, "the capital rule's figures: " .. tostring(cap.missing) .. " " .. tostring(cap.to_have))
 	-- Without the app (the addon alone): the same, from the character's
 	-- gold and the addon's own rule.
 	local saved = AzerothCapitalAppData

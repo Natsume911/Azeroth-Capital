@@ -360,5 +360,81 @@ do
 	prices(9000)
 end
 
+-- ------------------------------------------- gear crafted to disenchant
+do
+	prices(9000)
+	local saved = AzerothCapitalDB.disenchants
+	AzerothCapitalDB.disenchants = nil
+	local LEATHER, PATTERN, UPGRADE = 2318, 990201, 990202
+	mock.itemInfo[LEATHER] = { "Light Leather", 1, 10, 0, 20, 10, 7, 6, 0 }
+	mock.cachedItems[LEATHER] = true
+	AzerothCapitalAppData.prices[LEATHER] = { 300, 300, 2000 }
+	AzerothCapitalDB.schematics[PATTERN] = { name = "Demo Helm Pattern", prof = "Leatherworking", out = HELM, min = 1, max = 1, r = { { LEATHER, 4 } } }
+	local C, K, P = ns.CraftQueue, ns.NativeCraft, ns.Planner
+	local function listed() if P and P.Listed then P.Listed() end end
+	listed()
+	enchanting = nil
+	local v = C.Value(PATTERN)
+	check(v and v.outlet ~= "disenchant" and v.disenchant == nil, "no Enchanting: the helm is sold, as ever")
+	enchanting = 150
+	-- 94s a helm disenchanted; the Soul Dust's sales allow 8 a day (22 of
+	-- its 90 a day, 2.625 an item).
+	local offer = D.CraftOffer(HELM)
+	check(offer and offer.unit == 9400 and offer.cap == 8 and offer.observed == nil and offer.skill == 75, "an enchanter: 94s a helm disenchanted, 8 a day: " .. tostring(offer and offer.unit) .. " " .. tostring(offer and offer.cap))
+	v = C.Value(PATTERN)
+	check(v.outlet == "disenchant" and v.disenchant == 9400 and v.revenue == 9400 and v.cost == 1200 and v.profit == 8200, "it gives more disenchanted than sold: its one outlet: " .. tostring(v.outlet) .. " " .. tostring(v.profit))
+	check(v.auction and v.auction < 9400 and v.merchant == 8600, "the auction and the merchant still said, not counted")
+	local many = C.Value(PATTERN, nil, 9)
+	check(many.outlet ~= "disenchant" and many.disenchant == nil, "nine at once, more than the results' sales allow a day: sold")
+	check(C.Value(PATTERN, nil, 8).outlet == "disenchant", "eight: disenchanted")
+	-- The path to 300 values its crafts as the app's path does: sold, never
+	-- disenchanted; the memo it borrows keeps the third outlet for the rest.
+	local shared = {}
+	check(C.Value(PATTERN, ns.Leveling.PathMemo(shared)).outlet ~= "disenchant" and C.Value(PATTERN, shared).outlet == "disenchant",
+		"the path sells, the profession window still disenchants with the same prices")
+	check(has(K.ProfitText(v), "+82s") and has(K.ProfitText(v), "(disincanto ~94s)"), "the recipe's label: " .. tostring(K.ProfitText(v)))
+	check(has(K.Facts(v), "ricavo 94s (da disincantare)"), "its pane: " .. tostring(K.Facts(v)))
+	local why = joined(C.Explain(v))
+	check(has(why, "Disincantato rende ~") and has(why, "in media, stima") and has(why, "Conta il disincanto"), "the panel's tooltip says why: " .. why)
+	-- Too little Enchanting, a material of another recipe, a tool, worn: sold.
+	enchanting = 50
+	check(C.Value(PATTERN).outlet ~= "disenchant", "Enchanting 50, under the 75 it needs: sold")
+	enchanting = 150
+	AzerothCapitalDB.schematics[UPGRADE] = { name = "Demo Helm Upgrade", prof = "Leatherworking", out = SWORD, min = 1, max = 1, r = { { HELM, 1 }, { LEATHER, 2 } } }
+	listed()
+	check(D.CraftOffer(HELM) == nil and C.Value(PATTERN).outlet ~= "disenchant", "a recipe uses the helm as a material: never disenchanted")
+	AzerothCapitalDB.schematics[UPGRADE] = nil
+	listed()
+	C.TOOLS[HELM] = { en = "Demo Tool" }
+	check(D.CraftOffer(HELM) == nil, "a profession tool: never disenchanted")
+	C.TOOLS[HELM] = nil
+	local equipped = IsEquippedItem
+	IsEquippedItem = function(id) return id == HELM end
+	check(D.CraftOffer(HELM) == nil, "the character wears one: never disenchanted")
+	IsEquippedItem = equipped
+	-- A result nobody is known to buy: no outlet (no line on a missing figure).
+	AzerothCapitalAppData.prices[SMALL_GLOWING] = { 21052, 21052, -1 }
+	check(D.CraftOffer(HELM) == nil, "a result's sales unknown: no outlet")
+	prices(9000)
+	AzerothCapitalAppData.prices[LEATHER] = { 300, 300, 2000 }
+	-- From 20 of the player's own disenchants of its band, their average:
+	-- 70 Soul Dust and 6 Lesser Mystic in 20 = 3.5 × 20s + 0.3 × 1g 5s.
+	AzerothCapitalDB.disenchants = { bands = { ["2:armor:35"] = { n = 20, r = { [SOUL] = 70, [LESSER_MYSTIC] = 6 } } }, log = {} }
+	offer = D.CraftOffer(HELM)
+	check(offer and offer.unit == 10150 and offer.observed == 20, "observed over 20: their average counts: " .. tostring(offer and offer.unit))
+	v = C.Value(PATTERN)
+	check(v.disenchant == 10150 and has(joined(C.Explain(v)), "osservato su 20"), "and the panel says so")
+	AzerothCapitalDB.disenchants.bands["2:armor:35"].n = 19
+	check(D.CraftOffer(HELM).unit == 9400 and D.CraftOffer(HELM).observed == nil, "19 of them: the estimate still")
+	-- The product's worth for its tooltip carries the same outlet.
+	AzerothCapitalDB.disenchants = nil
+	local w = C.ProductWorth(HELM)
+	check(w and w.outlet == "disenchant" and w.disenchant == 9400 and w.offer and w.offer.cap == 8, "the product's worth: disenchanted, the same figure")
+	AzerothCapitalDB.schematics[PATTERN] = nil
+	AzerothCapitalDB.disenchants = saved
+	listed()
+	enchanting = nil
+end
+
 io.write(string.format("disenchant tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

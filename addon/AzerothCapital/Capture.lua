@@ -295,10 +295,19 @@ function ns.CaptureRecipes()
 				learned = learned + 1
 				-- Cooldowns (transmutes, Mooncloth…): when the recipe is
 				-- ready again. A recipe seen on cooldown and now at 0 is ready.
+				-- One seen starting again after it was ready: the time the
+				-- game gives is its length (`cdlen`, the longest kept, to the
+				-- minute), read instead of a table of names.
 				if T.GetRecipeCooldown then
 					local cd = T.GetRecipeCooldown(id)
 					if type(cd) == "number" and cd > 0 then
 						c.cooldowns = c.cooldowns or {}
+						local was = c.cooldowns[id]
+						if was and was <= now then
+							ns.db.cdlen = type(ns.db.cdlen) == "table" and ns.db.cdlen or {}
+							local length = math.ceil(cd / 60) * 60
+							if length > (tonumber(ns.db.cdlen[id]) or 0) then ns.db.cdlen[id] = length end
+						end
 						c.cooldowns[id] = now + math.floor(cd)
 					elseif c.cooldowns and c.cooldowns[id] and c.cooldowns[id] > now then
 						c.cooldowns[id] = now

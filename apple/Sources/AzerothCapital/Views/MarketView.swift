@@ -324,9 +324,12 @@ struct ItemDetailView: View {
             }
             .buttonStyle(.borderless)
             .help(d.watched ? L("Smetti di osservare", "Unwatch") : L("Osserva", "Watch"))
+            // The item's page on Umbral Market, as Umbral's terms ask of the
+            // data it gives (an item linked to its page).
             if let url = d.sourceUrl.flatMap(URL.init(string:)) {
-                Link(destination: url) { Image(systemName: "arrow.up.right.square") }
-                    .help(L("Scheda su Umbral Market", "Item page on Umbral Market"))
+                Link("Umbral Market \u{2197}", destination: url)
+                    .foregroundStyle(Color.gold)
+                    .help(L("Scheda dell'oggetto su Umbral Market", "The item's page on Umbral Market"))
             }
         }
     }
@@ -965,6 +968,18 @@ struct ItemDetailView: View {
         return Fmt.percent(c * 100, signed: false, digits: whole ? 0 : 1)
     }
 
+    /// The player's own disenchants of the item's band, as the addon's
+    /// tooltip says them: "Your disenchants of this band: 34, on average
+    /// 76s (it counts instead of the estimate)".
+    private func observedLine(_ d: DisenchantInfo) -> String {
+        let n = d.observedCount ?? 0
+        let avg = d.observedValue.map { L(", in media \(Fmt.coins($0))", ", on average \(Fmt.coins($0))") } ?? L(", a un risultato manca un prezzo", ", a result has no price")
+        let counts = n >= 20 && d.observedValue != nil
+            ? L(" (conta al posto della stima)", " (it counts instead of the estimate)")
+            : L(" (la media conta da 20)", " (the average counts from 20)")
+        return L("I tuoi disincanti di questa fascia: \(n)", "Your disenchants of this band: \(n)") + avg + counts
+    }
+
     /// Disenchant it, sell it to a merchant or at auction, as the addon's
     /// line in the item's tooltip: the three options, the better first, the
     /// best marked, and each result with its chance.
@@ -980,8 +995,8 @@ struct ItemDetailView: View {
             return "\(chance(r.chance)) \(qty)× \(r.name)"
         }.joined(separator: " · ")
         return Panel(title: L("Disincanto", "Disenchant"),
-                     help: L("Stima dalle regole del gioco classico: ogni risultato con la sua probabilità, al prezzo di questa casa meno il taglio della casa d'aste (o a quello del mercante, se paga di più). Nel gioco l'addon mostra anche la media dei tuoi disincanti.",
-                             "An estimate from the classic game's rules: each result with its chance, at this house's price less the cut (or a merchant's, when it pays more). In game the addon also shows the average of your own disenchants.")) {
+                     help: L("Stima dalle regole del gioco classico: ogni risultato con la sua probabilità, al prezzo di questa casa meno il taglio della casa d'aste (o a quello del mercante, se paga di più). L'addon registra i tuoi disincanti: da 20 della stessa fascia la loro media conta al posto della stima, qui e nel gioco.",
+                             "An estimate from the classic game's rules: each result with its chance, at this house's price less the cut (or a merchant's, when it pays more). The addon records your own disenchants: from 20 of the same band their average counts instead of the estimate, here and in game.")) {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(options) { o in
                     HStack(spacing: 6) {
@@ -994,6 +1009,7 @@ struct ItemDetailView: View {
                 }
                 Text(disenchantVerdict(d)).font(.caption).foregroundStyle(.secondary)
                 if !results.isEmpty { Text(results).font(.caption).foregroundStyle(.secondary) }
+                if d.observedCount != nil { Text(observedLine(d)).font(.caption).foregroundStyle(.secondary) }
             }
         }
     }

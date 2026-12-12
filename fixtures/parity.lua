@@ -272,6 +272,83 @@ Parity = {
 			-- A green weapon of 20: the essence binds; a shard sold once a day allows 20.
 			{ share = 0.25, r = { { item = 10940, p = 0.2, min = 2, max = 3, sold = 200 }, { item = 10939, p = 0.75, min = 1, max = 2, sold = 40 }, { item = 10978, p = 0.05, min = 1, max = 1, sold = 1 } }, expect = { units = 8 } },
 		},
+		-- Deals that make the same dust share its sales (disenchant.rs
+		-- `share_results`, Disenchant.lua `D.ShareResults`), best first,
+		-- less the units the plan's crafts to disenchant already make
+		-- (`used`). `r.units`: all the units of that result the deal gives.
+		-- The cost of the pieces kept is pro rata (rounded up).
+		share = {
+			-- 40 dust a day at 25 %: 10 units; the second deal gets 2 of them.
+			{ share = 0.25, deals = { { n = 4, cost = 2400, expected = 1000, r = { { item = 10940, units = 8, sold = 40 } } }, { n = 4, cost = 2400, expected = 1000, r = { { item = 10940, units = 8, sold = 40 } } } }, expect = { n = { 4, 1 }, cost = { 2400, 600 } } },
+			-- Crafts already make 9 of the 10: the first deal keeps none, the second neither.
+			{ share = 0.25, used = { { item = 10940, units = 9 } }, deals = { { n = 4, cost = 2400, expected = 1000, r = { { item = 10940, units = 8, sold = 40 } } }, { n = 4, cost = 2400, expected = 1000, r = { { item = 10940, units = 8, sold = 40 } } } }, expect = { n = {}, cost = {} } },
+			-- Two results: the essence binds (10 a day: 2 units; 0.5 an item).
+			{ share = 0.25, deals = { { n = 6, cost = 3000, expected = 900, r = { { item = 10940, units = 12, sold = 400 }, { item = 10938, units = 3, sold = 10 } } } }, expect = { n = { 4 }, cost = { 2000 } } },
+			-- Different dusts do not touch each other.
+			{ share = 0.25, deals = { { n = 3, cost = 300, expected = 200, r = { { item = 10940, units = 3, sold = 12 } } }, { n = 3, cost = 300, expected = 200, r = { { item = 11083, units = 3, sold = 12 } } } }, expect = { n = { 3, 3 }, cost = { 300, 300 } } },
+			-- A cut that leaves no profit drops the deal.
+			{ share = 0.25, deals = { { n = 2, cost = 1900, expected = 1000, r = { { item = 10940, units = 4, sold = 40 } } }, { n = 4, cost = 3999, expected = 1000, r = { { item = 10940, units = 8, sold = 40 } } } }, expect = { n = { 2 }, cost = { 1900 } } },
+			-- Cut to 3, the second keeps a profit: 3000 less 2850.
+			{ share = 0.25, deals = { { n = 2, cost = 1900, expected = 1000, r = { { item = 10940, units = 4, sold = 40 } } }, { n = 4, cost = 3800, expected = 1000, r = { { item = 10940, units = 8, sold = 40 } } } }, expect = { n = { 2, 3 }, cost = { 1900, 2850 } } },
+		},
+	},
+	-- Crafting to disenchant (crafting.rs `craft_value_with` and
+	-- disenchant.rs `expected_with_observed`; Crafting.lua `C.Worth` with
+	-- `de`, Disenchant.lua `D.ObservedValue` and `D.Counted`). `outlet`: a
+	-- craft valued as in `craft` with a third outlet, `de` what one unit
+	-- gives disenchanted (net, on average): the output disenchanted is
+	-- worth that times the yield (rounded, half up), and it is the outlet
+	-- only when it gives strictly more than selling (a tie sells) and the
+	-- sale is known (an auction price, or a house known to sell none); the
+	-- revenue and the profit count that one outlet alone. `observed`: the
+	-- player's own disenchants of a band (`n` of them, `r` the units of
+	-- each result in all, each result at the better of its price after the
+	-- cut and a merchant's): their average Σ units ⁄ n × value, rounded
+	-- once (`own`; nil when a result has no price), counts instead of the
+	-- `estimate` from 20 of them (`value`, and `observed` = n); else the
+	-- estimate (and no `observed`).
+	craft_de = {
+		outlet = {
+			-- Green bracers: disenchanted they give more than sold.
+			{ ask = 500, sold = 4, cut = 500, lost = 10, vendor = 120, yield = 1, de = 700, r = { { n = 2, ask = 150 } },
+				auction = 465, merchant = 120, disenchant = 700, revenue = 700, outlet = "disenchant", cost = 300, profit = 400 },
+			{ ask = 1000, sold = 5, cut = 500, lost = 0, vendor = 100, yield = 1, de = 800, r = { { n = 1, ask = 300 } },
+				auction = 950, merchant = 100, disenchant = 800, revenue = 950, outlet = "auction", cost = 300, profit = 650 },
+			-- A tie sells (842 less 42 of cut, 800 disenchanted).
+			{ ask = 842, sold = 2, cut = 500, lost = 0, yield = 1, de = 800, r = { { n = 1, buy = 100 } },
+				auction = 800, disenchant = 800, revenue = 800, outlet = "auction", cost = 100, profit = 700 },
+			-- No price at a house that may sell it: the sale is not known, the merchant counts.
+			{ cut = 500, lost = 0, vendor = 50, yield = 1, de = 600, r = { { n = 1, ask = 200 } },
+				merchant = 50, disenchant = 600, revenue = 50, outlet = "merchant", cost = 200, profit = -150 },
+			-- Known not to sell and no merchant buys it: disenchanted it is worth something.
+			{ ask = 400, sold = 0, cut = 500, lost = 0, yield = 1, de = 300, r = { { n = 1, ask = 100 } },
+				disenchant = 300, revenue = 300, outlet = "disenchant", cost = 100, profit = 200 },
+			-- A random yield: 333 × 1.5 = 499.5, rounded half up.
+			{ ask = 300, sold = 10, cut = 500, lost = 0, yield = 1.5, de = 333, r = { { n = 3, ask = 50 } },
+				auction = 428, disenchant = 500, revenue = 500, outlet = "disenchant", cost = 150, profit = 350 },
+			-- Nobody can disenchant it: the craft as ever (Blackwater's cut).
+			{ ask = 600, sold = 2, cut = 1500, lost = 30, vendor = 90, yield = 1, r = { { n = 1, ask = 200 } },
+				auction = 480, merchant = 90, revenue = 480, outlet = "auction", cost = 200, profit = 280 },
+			-- A reagent without a price: the outlet is known, the profit is not.
+			{ ask = 500, sold = 3, cut = 500, lost = 0, yield = 1, de = 900, r = { { n = 1 } },
+				auction = 475, disenchant = 900, revenue = 900, outlet = "disenchant" },
+			-- Blackwater: the auction still nets more; the reagents held count what selling them nets.
+			{ ask = 2000, sold = 1, cut = 1500, lost = 200, vendor = 400, yield = 1, de = 1450, r = { { n = 2, ask = 300, sell = 40, held = 2 } },
+				auction = 1500, merchant = 400, disenchant = 1450, revenue = 1500, outlet = "auction", cost = 510, profit = 990 },
+			-- Nothing to gain disenchanting it: no outlet.
+			{ ask = 100, sold = 1, cut = 500, lost = 0, yield = 1, de = 0, r = { { n = 1, ask = 50 } },
+				auction = 95, revenue = 95, outlet = "auction", cost = 50, profit = 45 },
+		},
+		observed = {
+			-- Strange Dust at 1s (95c net), a Lesser Astral at 4s (3s 80c).
+			{ n = 20, cut = 500, estimate = 499, r = { { item = 10940, units = 60, ask = 100 }, { item = 10998, units = 6, ask = 400 } }, own = 399, value = 399, observed = 20 },
+			{ n = 19, cut = 500, estimate = 499, r = { { item = 10940, units = 57, ask = 100 }, { item = 10998, units = 6, ask = 400 } }, own = 405, value = 499 }, -- one short of 20
+			{ n = 25, cut = 500, estimate = 499, r = { { item = 10940, units = 75, ask = 100 }, { item = 11138, units = 2 } }, value = 499 }, -- a shard without a price
+			{ n = 34, cut = 500, estimate = 310, r = { { item = 10940, units = 102, ask = 100, vendor = 97 } }, own = 291, value = 291, observed = 34 }, -- a merchant pays more
+			{ n = 0, cut = 500, r = {} }, -- nothing recorded, no estimate
+			{ n = 40, cut = 1500, estimate = 900, r = { { item = 11138, units = 40, ask = 1000 } }, own = 850, value = 850, observed = 40 }, -- Blackwater
+			{ n = 20, cut = 500, estimate = 12, r = { { item = 10940, units = 1, ask = 200 } }, own = 10, value = 10, observed = 20 }, -- 9.5 rounds up
+		},
 	},
 	duration = {
 		{ margin = 1000, vendor = 100, neutral = false, qty = 40, ahead = 0, sold = 400, sessions = 1, hour = 21, correction = 1, curve = "class", best = 24, reason = "best", p = { 0.172913386, 0.638673538, 0.780000000 }, net = { 423.828255, 942.045231, 972.609120 } },
@@ -297,5 +374,82 @@ Parity = {
 		{ y = 250, item = 235, trainer = 245, at = 245, est = false }, -- the window wins
 		{ y = 120, trainer = 0, at = 1, est = false }, -- a line that asks no skill
 		{ y = 0, at = 1, est = true },
+	},
+	-- The capital rule while levelling (leveling.rs `capital` and
+	-- `reserve_of`, read by crates/capital-engine/src/goal.rs tests;
+	-- Leveling.lua `L.CapitalRule` and Sets.lua `S.Reserve`, read by
+	-- addon/tests/test_leveling.lua). The reserve is `share` of the gold
+	-- the plan was made with (`base`, else `money`), rounded half up; a
+	-- share outside 0 ≤ share < 1 is 0.25. What can be spent: the gold less
+	-- the reserve, less what the plan's purchases take (`spent`), never
+	-- below 0. A purchase of `need` it does not pay is `short` by
+	-- `missing`; `below` when the gold pays it only under the reserve;
+	-- `to_have`: the least gold with which a plan made then pays it, its
+	-- reserve kept. The verdict: "ok", "below_reserve" (a `tool`), then
+	-- "sell_first" (something to `sell`), else "short". No `expect`:
+	-- nothing to buy.
+	capital = {
+		-- 3 g, Enchanting at 213: the stretch to 225 asks 12 g.
+		{ need = 120000, money = 30000, share = 0.25, expect = { reserve = 7500, spendable = 22500, short = true, below = false, missing = 97500, to_have = 160000, verdict = "short" } },
+		{ need = 50000, money = 1000000, share = 0.25, expect = { reserve = 250000, spendable = 750000, short = false, below = false, missing = 0, to_have = 66667, verdict = "ok" } },
+		-- The plan was made with 4 g and its purchases took 60s first.
+		{ need = 5000, money = 20000, base = 40000, spent = 6000, share = 0.25, sell = true, expect = { reserve = 10000, spendable = 4000, short = true, below = true, missing = 1000, to_have = 14667, verdict = "sell_first" } },
+		{ need = 5000, money = 20000, base = 40000, spent = 6000, share = 0.25, sell = true, tool = true, expect = { reserve = 10000, spendable = 4000, short = true, below = true, missing = 1000, to_have = 14667, verdict = "below_reserve" } },
+		-- A tool the gold does not pay even under the reserve.
+		{ need = 5000, money = 3000, share = 0.25, tool = true, expect = { reserve = 750, spendable = 2250, short = true, below = false, missing = 2750, to_have = 6667, verdict = "short" } },
+		{ need = 9000, money = 10001, share = 1.5, expect = { reserve = 2500, spendable = 7501, short = true, below = true, missing = 1499, to_have = 12000, verdict = "short" } }, -- the default share
+		{ need = 500, money = 500, share = 0, expect = { reserve = 0, spendable = 500, short = false, below = false, missing = 0, to_have = 500, verdict = "ok" } },
+		-- The plan's purchases took more than the gold less the reserve.
+		{ need = 1, money = 10000, spent = 9000, share = 0.25, expect = { reserve = 2500, spendable = 0, short = true, below = true, missing = 1, to_have = 12001, verdict = "short" } },
+		{ need = 0, money = 30000, share = 0.25 },
+	},
+	-- A merchant's offer holds while it was seen under the newest client
+	-- build (the client's own and the offers'; one seen before builds were
+	-- kept counts older than any known build): hotfixes change merchants'
+	-- prices. Of each merchant's item, a character (`me`) takes the price
+	-- it saw itself, else the latest seen. merchant.rs `compare_builds` and
+	-- `current_offers` (read by crates/capital-engine/src/tests.rs),
+	-- Resale.lua `R.CompareBuilds` and `R.Current`. `cmp`: -1, 0, 1. A row:
+	-- the merchant (`npc`), the item (`i`), the price (`p`), when (`at`),
+	-- under which build (`b`), by whom (`by`); `expect`: "npc:item" = price.
+	offers = {
+		builds = {
+			{ a = "1.60.1.71309", b = "1.60.1.71400", cmp = -1 },
+			{ a = "1.60.10", b = "1.60.9", cmp = 1 }, -- numbers, not text
+			{ a = "1.60.1", b = "1.60.1.71309", cmp = -1 }, -- the version before its builds
+			{ a = "1.60.1.71309", b = "1.60.1.71309", cmp = 0 },
+			{ a = "1.61", b = "1.60.99.99999", cmp = 1 },
+			{ a = "1.60.x.5", b = "1.60.0.5", cmp = 0 }, -- a part that is no number counts 0
+		},
+		pick = {
+			-- The 9 December build: merchant 7 seen before it, 8 after; 9 by
+			-- two characters (A with a discount); 10 before builds were kept.
+			{ client = "1.60.1", me = "A", rows = {
+				{ npc = 7, i = 20, p = 100000, at = 100, b = "1.60.1.71000", by = "A" },
+				{ npc = 8, i = 20, p = 20000, at = 200, b = "1.60.1.71309", by = "A" },
+				{ npc = 9, i = 30, p = 1000, at = 300, b = "1.60.1.71309", by = "B" },
+				{ npc = 9, i = 30, p = 900, at = 250, b = "1.60.1.71309", by = "A" },
+				{ npc = 10, i = 40, p = 500, at = 50 },
+			}, expect = { ["8:20"] = 20000, ["9:30"] = 900 } },
+			{ client = "1.60.1", me = "C", rows = {
+				{ npc = 9, i = 30, p = 1000, at = 300, b = "1.60.1.71309", by = "B" },
+				{ npc = 9, i = 30, p = 900, at = 250, b = "1.60.1.71309", by = "A" },
+			}, expect = { ["9:30"] = 1000 } },
+			{ rows = {
+				{ npc = 9, i = 30, p = 1000, at = 300, b = "1.60.1.71309", by = "B" },
+				{ npc = 9, i = 30, p = 900, at = 250, b = "1.60.1.71309", by = "A" },
+			}, expect = { ["9:30"] = 1000 } }, -- nobody asking: the latest
+			-- The client moved on: nothing seen before holds.
+			{ client = "1.60.2", me = "A", rows = {
+				{ npc = 8, i = 20, p = 20000, at = 200, b = "1.60.1.71309", by = "A" },
+			}, expect = {} },
+			-- No build known at all: every offer holds.
+			{ rows = { { npc = 10, i = 40, p = 500, at = 50 }, { npc = 11, i = 40, p = 450, at = 60, by = "A" } }, expect = { ["10:40"] = 500, ["11:40"] = 450 } },
+			-- A's own price of an older build: the latest seen instead.
+			{ me = "A", rows = {
+				{ npc = 9, i = 30, p = 900, at = 250, b = "1.60.1.71000", by = "A" },
+				{ npc = 9, i = 30, p = 1000, at = 300, b = "1.60.1.71309", by = "B" },
+			}, expect = { ["9:30"] = 1000 } },
+		},
 	},
 }

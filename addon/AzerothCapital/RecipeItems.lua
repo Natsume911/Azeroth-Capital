@@ -8,6 +8,12 @@
 -- which recipe (the public catalogue says) and values every recipe as its
 -- Production page does. Without the app, a recipe the profession window
 -- has listed is matched by its name and valued in game.
+--
+-- Where it can be bought: the house's cheapest auction and the merchants
+-- the addon saw (their visit still holding: Leveling.lua `L.MerchantOf`),
+-- the cheaper in gold counted; a merchant asking Merchant's Favor is said
+-- with its Favor cost, never as gold; and what the game client says of
+-- where the recipe comes from (Planner.lua `P.ReadSources`), as it says it.
 
 local _, ns = ...
 local R = {}
@@ -150,25 +156,47 @@ function R.ForMe(itemID)
 	return nil
 end
 
--- What the recipe costs to buy: a merchant's price when one sells it, else
--- the cheapest at the auction house.
-function R.Price(itemID)
-	for _, m in pairs(ns.db and ns.db.merchants or {}) do
-		for _, e in ipairs(type(m) == "table" and m.items or {}) do
-			if e.i == itemID and tonumber(e.p) and not e.f then return e.p / math.max(1, tonumber(e.n) or 1), "merchant" end
-		end
-	end
-	-- The app sends the recipe's own cheapest auction with its value (its
-	-- price list holds only the most traded items); a scan of yours is
-	-- fresher when there is one.
+-- The recipe's cheapest auction: a scan of yours when it is fresher, else
+-- the one the app sends with its value (its price list holds only the most
+-- traded items), else the price the addon knows.
+local function auctionPrice(itemID)
 	local min = ns.GetPrice(itemID)
-	if ns.PriceSource and ns.PriceSource(itemID) == "scan" and min then return min, "auction" end
+	if ns.PriceSource and ns.PriceSource(itemID) == "scan" and min then return min end
 	local d = ns.AppData()
 	local r = d and type(d.recipes) == "table" and d.recipes[itemID]
 	local sent = type(r) == "table" and tonumber(r.c)
-	if sent and sent > 0 then return sent, "auction" end
-	if min then return min, "auction" end
-	return nil
+	if sent and sent > 0 then return sent end
+	return min
+end
+
+-- What the recipe costs to buy in gold: the cheaper of the merchant the
+-- addon saw selling it for the least (a tie goes to the merchant: the same
+-- price tomorrow) and the house's cheapest auction. Second value: where
+-- ("merchant", "auction"); third: the merchant seen (L.MerchantOf), also
+-- when the house is cheaper. nil when no gold price is known.
+function R.Price(itemID)
+	local m = ns.Leveling and ns.Leveling.MerchantOf and ns.Leveling.MerchantOf(itemID) or nil
+	local auction = auctionPrice(itemID)
+	if m and (not auction or m.price <= auction) then return m.price, "merchant", m end
+	if auction then return auction, "auction", m end
+	return nil, nil, m
+end
+
+-- The spell of the recipe an entry teaches: its own (matched without the
+-- app), else the one recipe the profession window listed that makes its
+-- product.
+local function spellOf(r)
+	if r.spell then return r.spell end
+	local found
+	for _, set in ipairs({ ns.db.unlearned or {}, ns.db.schematics or {} }) do
+		for spell, sch in pairs(set) do
+			if type(sch) == "table" and r.o and sch.out == r.o then
+				if found and found ~= spell then return nil end
+				found = spell
+			end
+		end
+	end
+	return found
 end
 
 -- The advice on an item that teaches a recipe; nil for any other item.
@@ -215,21 +243,37 @@ function R.Advice(itemID)
 	end
 	if a.sold then line(ns.T("Se ne vendono", "Sold a day"), string.format(ns.T("%.1f al giorno", "%.1f"), a.sold)) end
 
+	-- Where it is sold: the merchant seen (the cheaper one is named), its
+	-- Favor cost at a merchant (never a gold value), the auction house.
+	local price, from, merchant = R.Price(itemID)
+	a.price, a.from, a.merchant = price, from, merchant
+	if merchant then
+		local left = merchant.left and string.format(ns.T(", ne aveva %d", ", %d left when seen"), merchant.left) or ""
+		line(from == "merchant" and ns.T("Dal mercante", "At a merchant") or ns.T("Anche dal mercante", "Also at a merchant"),
+			merchant.text .. " · " .. ns.Money(math.floor(merchant.price + 0.5)) .. left, from == "merchant" and "good" or nil)
+	end
+	local favor = ns.Leveling and ns.Leveling.FavorOf and ns.Leveling.FavorOf(itemID) or nil
+	a.favor = favor
+	if favor then line(ns.T("A Favor", "For Favor"), string.format("%d · %s", favor.favor, favor.text)) end
+	a.said = ns.Leveling and ns.Leveling.SourceText and ns.Leveling.SourceText(spellOf(r)) or nil
+
 	-- In how many crafts it pays for itself.
-	local price, from = R.Price(itemID)
-	a.price = price
 	a.crafts, a.days = R.Payback(price, a.profit, a.sold, r.cd)
 
 	if mine then
 		a.level, a.verdict = "known", ns.T("La conosci già.", "You already know it.")
 	elseif not a.profit then
 		a.verdict = ns.T("Non so dire se rende: il prodotto o un reagente non ha un prezzo qui.", "Cannot tell whether it pays: the product or a reagent has no price here.")
+		if not price and favor then a.verdict = string.format(ns.T("A Favor: %d (%s). ", "For Favor: %d (%s). "), favor.favor, favor.name) .. a.verdict end
 	elseif a.profit <= 0 then
 		a.level = "bad"
 		a.verdict = string.format(ns.T("Non rende: ogni creazione perde %s ai prezzi di oggi.", "It does not pay: every craft loses %s at today's prices."), ns.Money(-a.profit))
 	elseif not a.sold or a.sold < THIN then
 		a.level = "slow"
 		a.verdict = ns.T("Rende sulla carta, ma il prodotto si vende poco o non si sa quanto.", "It pays on paper, but the product hardly sells, or it is not known how much.")
+	elseif not price and favor then
+		a.level = "good"
+		a.verdict = string.format(ns.T("A Favor: %d (%s). Ogni creazione rende e il prodotto si vende.", "For Favor: %d (%s). Every craft pays and the product sells."), favor.favor, favor.name)
 	elseif not price then
 		a.level = "good"
 		a.verdict = ns.T("Ogni creazione rende; non conosco il prezzo della ricetta.", "Every craft pays; the recipe's price is not known.")
@@ -260,7 +304,9 @@ function R.Best(limit)
 	local d = ns.AppData()
 	local out = {}
 	for itemID, r in pairs(d and type(d.recipes) == "table" and d.recipes or {}) do
-		if type(r) == "table" and (tonumber(r.p) or 0) > 0 and tonumber(r.c) and not r.cd and (tonumber(r.d) or 0) >= THIN then
+		-- On sale: its own auction the app sent, or a merchant the addon saw.
+		local onSale = type(r) == "table" and (tonumber(r.c) or (ns.Leveling and ns.Leveling.MerchantOf and ns.Leveling.MerchantOf(itemID)))
+		if onSale and (tonumber(r.p) or 0) > 0 and not r.cd and (tonumber(r.d) or 0) >= THIN then
 			local have = ownSkill(r.f)
 			if have and (not tonumber(r.k) or have >= tonumber(r.k)) then
 				local a = R.Advice(itemID)
@@ -313,5 +359,7 @@ function R.Tooltip(tooltip, itemID)
 	end
 	local c = COLOR[a.level] or COLOR.unknown
 	tooltip:AddLine(a.verdict, c[1], c[2], c[3], true)
+	-- What the game itself says of where it comes from, as it says it.
+	if a.said then tooltip:AddLine(string.format(ns.T("Il gioco dice: %s", "The game says: %s"), a.said), 0.62, 0.62, 0.62, true) end
 	return true
 end

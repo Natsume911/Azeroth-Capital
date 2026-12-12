@@ -90,8 +90,10 @@ check(c.cooldowns and c.cooldowns[3170] == mock.now + 72000 and c.cooldowns[2330
 mock.cooldown3170 = 0
 mock.fire("TRADE_SKILL_LIST_UPDATE")
 check(c.cooldowns[3170] == mock.now, "cooldown over: ready now")
+check(AzerothCapitalDB.cdlen == nil, "no length from a cooldown first seen already running")
 mock.cooldown3170 = nil
 mock.fire("TRADE_SKILL_LIST_UPDATE")
+check(AzerothCapitalDB.cdlen and AzerothCapitalDB.cdlen[3170] == 72000, "a cooldown seen starting after it was ready: its length as the game gave it")
 
 -- Money log: one point per change, at most every 10 minutes.
 check(#c.moneyLog == 1 and c.moneyLog[1][2] == 312045, "money logged at login")
@@ -172,6 +174,7 @@ mock.npc = { guid = "Creature-0-1403-0-1-256389-0000ABCDEF", name = "Supply Offi
 mock.fire("MERCHANT_SHOW")
 local m = AzerothCapitalDB.merchants[256389]
 check(m and m.name == "Supply Officer Tamelyn Aldridge" and m.faction == "Alliance", "merchant recorded by NPC id")
+check(m.b == "1.60.1.71309" and m.c == UnitGUID("player") and m.own == nil, "with the client's version and build, and who saw it")
 check(m and #m.items == 4, "items for gold or Favor kept, other currencies skipped: " .. (m and #m.items or 0))
 check(m.items[1].i == 3371 and m.items[1].p == 20 and m.items[1].a == nil, "unlimited vendor item with its price")
 check(m.items[2].a == 2, "limited supply recorded")

@@ -38,6 +38,12 @@ pub struct ImportReport {
     /// save had none newer than those already known).
     #[serde(default)]
     pub calendar_events: u32,
+    /// Bands of the player's own disenchants whose count grew.
+    #[serde(default)]
+    pub disenchant_bands: u32,
+    /// Days of the addon's own price history added where the app had none.
+    #[serde(default)]
+    pub history_points: u32,
 }
 
 /// The in-game scan as a market snapshot of its house. One scan cannot tell
@@ -268,10 +274,17 @@ impl Engine {
             }
             db.upsert_ledger(&entries)?;
         }
+        // The newest client build seen: an offer of an older one is no
+        // longer used.
+        if let Some(build) = export.client.build.as_deref() {
+            db.note_client_build(build)?;
+        }
         // Item facts from the client, and what merchants sell: an item a
-        // merchant always has (unlimited supply, for gold) is a vendor item.
+        // merchant always has (unlimited supply, for gold) is a vendor item,
+        // at the price of the latest visit under the newest build.
         let mut items = export.items.clone();
-        for o in export.merchant_offers.iter().filter(|o| o.available.is_none() && o.favor.is_none()) {
+        let current = capital_core::merchant::current_offers(&export.merchant_offers, export.client.build.as_deref(), None);
+        for o in current.iter().filter(|o| o.available.is_none() && o.favor.is_none()) {
             if let Some(price) = o.price {
                 let mut i = capital_core::item::ItemInfo::named(o.item_id, "");
                 i.sold_by_vendor = true;
@@ -284,6 +297,10 @@ impl Engine {
         }
         if !export.merchant_offers.is_empty() {
             report.merchant_offers = db.upsert_merchant_offers(&export.merchant_offers)? as u32;
+        }
+        // How long the profession cooldowns last, as the game said it.
+        if !export.cooldown_lengths.is_empty() {
+            crate::terminal::keep_cooldown_lengths(&db, &export.cooldown_lengths)?;
         }
         if !export.trainer_lines.is_empty() {
             report.trainer_lines = db.upsert_trainer_lines(&export.trainer_lines)? as u32;
@@ -303,12 +320,43 @@ impl Engine {
         if !export.recipes.is_empty() {
             report.recipes = db.upsert_recipes("addon", &export.recipes, now)? as u32;
         }
+        // The player's own disenchants (quantities, never gold), the recipes
+        // that make no item each character knows (kept for later: nothing
+        // weighs them yet), and the addon's own price history of each house
+        // where the app has no point of that item and day.
+        if !export.disenchant_bands.is_empty() {
+            report.disenchant_bands = db.upsert_disenchant_bands(&export.disenchant_bands, now)? as u32;
+        }
+        let log: Vec<_> = export.disenchant_log.iter().filter(|e| e.at <= ahead).cloned().collect();
+        if !log.is_empty() {
+            db.insert_disenchant_log(&log)?;
+        }
+        if !export.effects.is_empty() {
+            for c in export.characters.iter().filter(|c| !c.known_recipes.is_empty()) {
+                let known = c.known_recipe_set();
+                let theirs: Vec<_> = export.effects.iter().filter(|e| known.contains(&e.spell_id)).cloned().collect();
+                db.put_known_effects(&c.id, &theirs, now)?;
+            }
+        }
+        let mut by_market: std::collections::BTreeMap<&str, Vec<(u32, capital_store::HistoryRow)>> = std::collections::BTreeMap::new();
+        let (today, oldest) = (now.div_euclid(capital_core::DAY), (now - capital_store::BLIZZARD_TTL_SECS).div_euclid(capital_core::DAY));
+        for h in export.history.iter().filter(|h| h.day <= today && h.day > oldest) {
+            let at = (h.day * capital_core::DAY + capital_core::DAY / 2).min(now);
+            by_market.entry(h.market.as_str()).or_default().push((h.item_id, capital_store::HistoryRow { at, min_buyout: h.min_buyout, market_value: h.market_value, quantity: h.quantity }));
+        }
+        for (market, rows) in by_market {
+            if let Ok(market) = market.parse::<MarketKey>() {
+                report.history_points += db.fill_history(&market, capital_store::ADDON_HISTORY_SOURCE, &rows, capital_core::DAY)? as u32;
+            }
+        }
         drop(db);
         // The game's own calendar, merged into the app's.
         if let Some(calendar) = &export.calendar {
             report.calendar_events = self.keep_game_calendar(calendar, export.client.region.as_deref(), now)?;
         }
         self.note_craft_expectations(&export.produced, now)?;
+        // Where the game says each recipe comes from (its own text).
+        self.keep_recipe_sources(&export.recipe_sources)?;
         // The player's own auctions and how they ended, the time played,
         // and what came of the app's advice.
         self.record_own_results(&export, now)?;
@@ -544,5 +592,59 @@ mod scan_tests {
             assert_eq!(snap.source, SourceKind::AddonScan);
             assert_eq!(snap.quotes.iter().filter(|q| q.quantity > 0).count(), items, "{id}");
         }
+    }
+}
+
+#[cfg(test)]
+mod own_observation_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    /// The player's own disenchants, the recipes that make no item each
+    /// character knows, and the addon's own price history of a house the
+    /// app has none of: read, kept, and the history said by its source.
+    #[test]
+    fn the_addons_own_observations_are_kept() {
+        let e = Engine::in_memory(Arc::new(capital_sources::http::MockClient::new())).unwrap();
+        let now = 1_796_400_000;
+        e.seed_demo(now).unwrap();
+        let today = now.div_euclid(capital_core::DAY);
+        let text = format!(
+            r#"AzerothCapitalDB = {{ schema = 2,
+              characters = {{ ["Player-1-0DE0A17"] = {{ guid = "Player-1-0DE0A17", name = "Liraen", surname = "Ashwood", faction = "Alliance", region = "eu", ruleset = "normal",
+                level = 30, money = 1000, updated = {now}, recipes = {{ [7418] = true, [2330] = true }}, professions = {{ {{ name = "Enchanting", rank = 150, max = 225 }} }} }} }},
+              disenchants = {{ bands = {{ ["2:armor:35"] = {{ n = 21, r = {{ [11083] = 74, [11134] = 4 }} }} }}, log = {{ {{ at = {at}, i = 990101, q = 2, l = 33, b = "2:armor:35", r = {{ [11083] = 3 }} }} }} }},
+              effects = {{ [7418] = {{ name = "Enchant Bracer - Minor Health", prof = "Enchanting", r = {{ {{ 10940, 1 }} }} }}, [7420] = {{ name = "Enchant Chest - Minor Health", prof = "Enchanting", r = {{ {{ 10940, 1 }} }} }} }},
+              history = {{ ["eu/normal/horde"] = {{ day = {today}, items = {{ [2447] = "{d2}:150:140:30:0;{d1}:155:150:28:4;{d0}:160:152:25:0;{future}:9:9:9:0" }} }} }} }}"#,
+            at = now - 600,
+            d2 = today - 2,
+            d1 = today - 1,
+            d0 = today,
+            future = today + 3,
+        );
+        let report = e.import_saved_variables(&text, now).unwrap();
+        assert_eq!(report.disenchant_bands, 1);
+        assert_eq!(e.db().disenchant_bands().unwrap()["2:armor:35"].n, 21);
+        assert_eq!(e.db().disenchant_log(0).unwrap().len(), 1);
+        // The enchantment the character knows, not the one it does not.
+        let effects = e.known_effects(Some("Player-1-0DE0A17")).unwrap();
+        assert_eq!(effects.iter().map(|(_, x)| x.spell_id).collect::<Vec<_>>(), vec![7418]);
+        // The house the app has no prices of: three days, none in the future.
+        assert_eq!(report.history_points, 3);
+        let horde: MarketKey = "eu/normal/horde".parse().unwrap();
+        let h = e.db().history(&horde, 2447, 0).unwrap();
+        assert_eq!(h.iter().map(|r| r.market_value).collect::<Vec<_>>(), vec![150, 155, 160]);
+        assert!(h.iter().all(|r| r.at <= now));
+        // Said by its source where the references use it.
+        let mut settings = e.settings().unwrap();
+        settings.language = "en".into();
+        let home = e.active_market().unwrap();
+        let db = e.db();
+        let words = crate::analysis::history_origin_words(&db, &settings, &horde, now).unwrap();
+        assert_eq!(words.as_deref(), Some("Usual prices: also from your in-game scans (3 days of 14)."));
+        assert_eq!(crate::analysis::history_origin_words(&db, &settings, &home, now).unwrap(), None, "the app's own house: its own sources");
+        drop(db);
+        // Read again: nothing twice.
+        assert_eq!(e.import_saved_variables(&text, now).unwrap().history_points, 0);
     }
 }

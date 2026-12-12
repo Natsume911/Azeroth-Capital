@@ -18,8 +18,13 @@
 -- a day). An item whose sales a day are unknown gets nothing: nothing is
 -- guessed. Without the app, the merchants already seen (Merchant.lua,
 -- ns.db.merchants) give the same list for the terminal's Today and the
--- guide's task. The rule is the engine's (merchant.rs `resale_unit`,
--- fixtures/parity.lua's `resale`). Buying stays the player's click.
+-- guide's task: only what was seen under the newest client build (prices
+-- change with hotfixes; a merchant seen before builds were kept is read
+-- again at the next visit), at the price this character saw itself where
+-- it saw that merchant (reputation discounts), else the latest seen. The
+-- rules are the engine's (merchant.rs `resale_unit`, `compare_builds`,
+-- `current_offers`; fixtures/parity.lua's `resale` and `offers`). Buying
+-- stays the player's click.
 
 local _, ns = ...
 local R = {}
@@ -118,9 +123,99 @@ end
 
 -- ------------------------------------------- the merchants already seen
 
-local function sameFaction(m)
+-- The order of two client builds ("1.60.1.71309"): -1, 0 or 1, number by
+-- number; a build that goes on past the other's numbers is the newer
+-- ("1.60.1.71309" after the version "1.60.1"); a part that is not a
+-- number counts 0 (merchant.rs `compare_builds`).
+function R.CompareBuilds(a, b)
+	local function parts(v)
+		local out = {}
+		v = tostring(v or ""):match("^%s*(.-)%s*$")
+		for part in (v .. "."):gmatch("([^.]*)%.") do
+			local n = tonumber(part:match("^%s*(%d+)%s*$"))
+			out[#out + 1] = n or 0
+		end
+		return out
+	end
+	local x, y = parts(a), parts(b)
+	for k = 1, math.min(#x, #y) do
+		if x[k] ~= y[k] then return x[k] < y[k] and -1 or 1 end
+	end
+	if #x == #y then return 0 end
+	return #x < #y and -1 or 1
+end
+
+local function known(b)
+	return type(b) == "string" and b:match("%S") ~= nil
+end
+
+-- The newer of two builds (either may be nil).
+function R.Newer(a, b)
+	if not known(a) then return known(b) and b or nil end
+	if not known(b) then return a end
+	return R.CompareBuilds(a, b) >= 0 and a or b
+end
+
+-- Whether an offer seen under `b` holds when `newest` is the newest build
+-- seen: not an older one; an unknown build is older than any known one.
+function R.Holds(b, newest)
+	if not known(newest) then return true end
+	if not known(b) then return false end
+	return R.CompareBuilds(b, newest) >= 0
+end
+
+-- The offers in use among `rows` ({ npc, i, p, at, b, by }): those seen
+-- under the newest build (`client`'s and the rows' own), one for each
+-- merchant and item, for the character `me` the price it saw itself,
+-- else the latest seen (merchant.rs `current_offers`). Keyed "npc:item".
+function R.Current(rows, client, me)
+	local newest = known(client) and client or nil
+	for _, r in ipairs(rows) do newest = R.Newer(newest, r.b) end
+	local best = {}
+	local function mine(r) return me ~= nil and r.by == me end
+	for _, r in ipairs(rows) do
+		if R.Holds(r.b, newest) then
+			local key = tostring(r.npc) .. ":" .. tostring(r.i)
+			local b = best[key]
+			if not b or (mine(r) and not mine(b)) or (mine(r) == mine(b) and (tonumber(r.at) or 0) > (tonumber(b.at) or 0)) then best[key] = r end
+		end
+	end
+	return best
+end
+
+-- Every gold price the merchants seen hold, as rows: the latest visit's
+-- (with its stack, supply left and faction) and the other characters'
+-- own prices at that merchant.
+local function offerRows(merchants)
+	local rows = {}
+	for npc, m in pairs(merchants) do
+		if type(m) == "table" and type(m.items) == "table" then
+			local name = type(m.name) == "string" and ns.Plain(m.name) or nil
+			local entries = {}
+			for _, e in ipairs(m.items) do
+				if type(e) == "table" and e.i and tonumber(e.p) and not e.f then
+					entries[e.i] = e
+					rows[#rows + 1] = { npc = tonumber(npc), i = e.i, p = tonumber(e.p), n = e.n, a = e.a, at = m.at, b = m.b, by = m.c, f = m.faction, m = name }
+				end
+			end
+			for g, o in pairs(type(m.own) == "table" and m.own or {}) do
+				if type(o) == "table" and type(o.p) == "table" then
+					for i, p in pairs(o.p) do
+						local e = entries[i]
+						if e and tonumber(p) then
+							rows[#rows + 1] = { npc = tonumber(npc), i = i, p = tonumber(p), n = e.n, a = e.a, at = o.at, b = o.b, by = g, f = o.f or m.faction, m = name }
+						end
+					end
+				end
+			end
+		end
+	end
+	return rows
+end
+
+local function sameFaction(faction)
 	local mine = UnitFactionGroup and UnitFactionGroup("player")
-	return type(m.faction) ~= "string" or not mine or m.faction == mine
+	return type(faction) ~= "string" or not mine or faction == mine
 end
 
 -- The goods of the merchants this character's faction has seen, worth
@@ -131,21 +226,18 @@ function R.OwnLines()
 	if type(merchants) ~= "table" then return {} end
 	local scan = ns.Scan and ns.Scan.Current and ns.Scan.Current()
 	local d = ns.AppData()
+	local me = UnitGUID and UnitGUID("player")
 	local key = table.concat({ tostring(merchants), tostring(ns.MerchantStamp and ns.MerchantStamp()), tostring(scan and scan.at), tostring(ns.Scan and ns.Scan.Market()),
-		tostring(ns.History and ns.History.Hours()), tostring(d and d.generated), tostring(UnitFactionGroup and UnitFactionGroup("player")) }, "|")
+		tostring(ns.History and ns.History.Hours()), tostring(d and d.generated), tostring(UnitFactionGroup and UnitFactionGroup("player")), tostring(me) }, "|")
 	if own.key == key then return own.list end
 	local best = {}
-	for npc, m in pairs(merchants) do
-		if type(m) == "table" and type(m.items) == "table" and sameFaction(m) then
-			for _, e in ipairs(m.items) do
-				if type(e) == "table" and e.i and tonumber(e.p) and not e.f then
-					local o = R.Value(e.i, e.p, e.n, e.a)
-					local b = best[e.i]
-					if o and o.profit >= least() and (not b or o.profit > b.profit or (o.profit == b.profit and (tonumber(npc) or 0) < (b.npc or 0))) then
-						o.npc, o.m = tonumber(npc), type(m.name) == "string" and ns.Plain(m.name) or nil
-						best[e.i] = o
-					end
-				end
+	for _, r in pairs(R.Current(offerRows(merchants), ns.ClientBuild and ns.ClientBuild(), me)) do
+		if sameFaction(r.f) then
+			local o = R.Value(r.i, r.p, r.n, r.a)
+			local b = best[r.i]
+			if o and o.profit >= least() and (not b or o.profit > b.profit or (o.profit == b.profit and (r.npc or 0) < (b.npc or 0))) then
+				o.npc, o.m = r.npc, r.m
+				best[r.i] = o
 			end
 		end
 	end

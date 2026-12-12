@@ -167,26 +167,67 @@ local function itemName(id)
 	return type(name) == "string" and ns.Plain(name) or nil
 end
 
--- The merchant the addon saw selling an item for gold, the cheapest a
--- unit: { name, zone (where the addon noted them, when it did), price,
--- text = "Name (Zone)", and, when the zone is for higher levels than the
--- character's, "Name (Zone: zona per i livelli 45–55, sei al 30)" }. nil
--- when none was seen.
-function L.MerchantOf(item)
-	item = num(item)
-	if item <= 0 or not ns.db then return nil end
-	local best
+-- The newest client build among the game's own and the merchants seen
+-- (Resale.lua's rule; nil when none is known).
+local function newestBuild()
+	local R = ns.Resale
+	if not (R and R.Newer) then return nil end
+	local newest = ns.ClientBuild and ns.ClientBuild() or nil
+	for _, m in pairs(ns.db and type(ns.db.merchants) == "table" and ns.db.merchants or {}) do
+		if type(m) == "table" then newest = R.Newer(newest, m.b) end
+	end
+	return newest
+end
+
+-- Whether what a merchant's visit said (`b`: the client build it was seen
+-- under) still holds: not seen under an older build than the newest one
+-- seen, since Blizzard changes merchants' prices with hotfixes (Resale.lua
+-- `R.Holds`; the engine's rule, merchant.rs). `newest`: worked out once
+-- by the caller, else here.
+function L.MerchantHolds(b, newest)
+	local R = ns.Resale
+	if not (R and R.Holds) then return true end
+	if newest == nil then newest = newestBuild() end
+	return R.Holds(b, newest)
+end
+
+-- The merchants this character's faction can buy from that the addon saw
+-- selling an item, their visit still holding: for gold (`p`, a unit, this
+-- character's own price where it saw the merchant itself; limited supply
+-- included, `left`) and for Merchant's Favor (`f`). Each { id, m, e, price
+-- or favor, left }.
+local function offersOf(item)
+	local out = {}
+	if not ns.db then return out end
+	local newest = newestBuild()
+	local me = UnitGUID and UnitGUID("player")
+	local side = UnitFactionGroup and UnitFactionGroup("player")
 	for id, m in pairs(type(ns.db.merchants) == "table" and ns.db.merchants or {}) do
-		for _, e in ipairs(type(m) == "table" and type(m.items) == "table" and m.items or {}) do
-			local unit = e.i == item and tonumber(e.p) and not e.f and e.p / math.max(1, num(e.n)) or nil
-			if unit and (not best or unit < best.price) then
-				local place = type(ns.db.places) == "table" and ns.db.places["npc:" .. tostring(id)] or nil
-				best = { name = ns.Plain(tostring(m.name or "?")), zone = type(place) == "table" and type(place.z) == "string" and place.z or nil, price = unit,
-					map = type(place) == "table" and tonumber(place.map) or nil }
+		local faction = type(m) == "table" and m.faction
+		if type(m) == "table" and type(m.items) == "table" and (type(faction) ~= "string" or not side or faction:lower() == side:lower()) then
+			for _, e in ipairs(m.items) do
+				if type(e) == "table" and e.i == item and not (tonumber(e.a) and num(e.a) <= 0) then
+					local mine = type(me) == "string" and type(m.own) == "table" and type(m.own[me]) == "table" and m.own[me] or nil
+					local own = mine and type(mine.p) == "table" and tonumber(mine.p[item]) and L.MerchantHolds(mine.b, newest) and tonumber(mine.p[item]) or nil
+					if tonumber(e.f) and num(e.f) > 0 then
+						if L.MerchantHolds(m.b, newest) then out[#out + 1] = { id = id, m = m, e = e, favor = num(e.f), left = tonumber(e.a) } end
+					elseif own or (tonumber(e.p) and L.MerchantHolds(m.b, newest)) then
+						out[#out + 1] = { id = id, m = m, e = e, price = (own or num(e.p)) / math.max(1, num(e.n)), left = tonumber(e.a) }
+					end
+				end
 			end
 		end
 	end
-	if not best then return nil end
+	return out
+end
+
+-- Who a merchant is, where the addon noted it standing: { name, zone,
+-- map, text = "Name (Zone)", and, when the zone is for higher levels than
+-- the character's, "Name (Zone: zona per i livelli 45–55, sei al 30)" }.
+local function whoIs(id, m)
+	local place = type(ns.db.places) == "table" and ns.db.places["npc:" .. tostring(id)] or nil
+	local best = { name = ns.Plain(tostring(m.name or "?")), zone = type(place) == "table" and type(place.z) == "string" and place.z or nil,
+		map = type(place) == "table" and tonumber(place.map) or nil }
 	local lo, hi
 	if best.map and C_Map and C_Map.GetMapLevels then lo, hi = C_Map.GetMapLevels(best.map) end
 	local level = UnitLevel and tonumber(UnitLevel("player")) or 0
@@ -198,6 +239,45 @@ function L.MerchantOf(item)
 		best.text = best.name
 	end
 	return best
+end
+
+-- The merchant the addon saw selling an item for gold, the cheapest a
+-- unit (its visit still holding, of this character's faction, a few at a
+-- time included): { name, zone, price, left (how many it had, nil: no
+-- limit), text = "Name (Zone)" (whoIs) }. nil when none was seen.
+function L.MerchantOf(item)
+	item = num(item)
+	if item <= 0 or not ns.db then return nil end
+	local best
+	for _, o in ipairs(offersOf(item)) do
+		if o.price and (not best or o.price < best.price) then best = o end
+	end
+	if not best then return nil end
+	local who = whoIs(best.id, best.m)
+	who.price, who.left = best.price, best.left
+	return who
+end
+
+-- The merchant the addon saw asking Merchant's Favor for an item, the
+-- cheapest: { name, zone, text, favor }; never a gold value. nil when none.
+function L.FavorOf(item)
+	item = num(item)
+	if item <= 0 or not ns.db then return nil end
+	local best
+	for _, o in ipairs(offersOf(item)) do
+		if o.favor and (not best or o.favor < best.favor) then best = o end
+	end
+	if not best then return nil end
+	local who = whoIs(best.id, best.m)
+	who.favor = best.favor
+	return who
+end
+
+-- What the game client said of where a recipe comes from (Planner.lua
+-- `P.ReadSources`), as it said it; nil when it was not read.
+function L.SourceText(spell)
+	local t = ns.db and type(ns.db.sources) == "table" and ns.db.sources[num(spell)]
+	return type(t) == "string" and t ~= "" and t or nil
 end
 
 -- How a step's recipe, not known yet, is learned: `how` ("auction",
@@ -312,6 +392,23 @@ end
 -- would net, less what the products fetch, the better of the auction house
 -- and a merchant), else by the path's own figures. { crafts, points, total
 -- (≤ 0: it levels at a profit), point (a skill point), live }. A tool's
+-- The path's crafts are valued as the app's path values them: sold, never
+-- disenchanted (Crafting.lua's third outlet is for the plan and the
+-- profession window's labels).
+-- A child of the caller's price memo: it reads the prices already found
+-- and never marks the caller's own table (the profession window's labels
+-- share it and keep their third outlet).
+local pathMemos = setmetatable({}, { __mode = "k" })
+function L.PathMemo(memo)
+	if memo == nil then return { noDisenchant = true } end
+	local child = pathMemos[memo]
+	if not child then
+		child = setmetatable({ noDisenchant = true }, { __index = memo })
+		pathMemos[memo] = child
+	end
+	return child
+end
+
 -- step: { total = its cost once, tool = true }.
 function L.RowCost(row, memo)
 	if row.kind == "t" then
@@ -322,7 +419,7 @@ function L.RowCost(row, memo)
 	if points <= 0 then return nil end
 	local crafts = row.crafts
 	local C = ns.CraftQueue
-	local v = crafts and crafts > 0 and C and C.Value and C.Value(num(row.step.id), memo, crafts)
+	local v = crafts and crafts > 0 and C and C.Value and C.Value(num(row.step.id), L.PathMemo(memo), crafts)
 	local total, live
 	if v and v.profit then
 		total, live = -v.profit, true
@@ -442,15 +539,58 @@ function L.AltLines(step)
 	return { line }
 end
 
+-- The capital rule while levelling: what can be spent is the gold less
+-- the reserve (Sets.lua `S.Reserve`: a share of the gold the plan was made
+-- with, `base`, else the gold of now) less what the plan's purchases take
+-- (`spent`); a purchase of `need` it does not pay is short by `missing`,
+-- and asks the gold to reach `to_have` for a plan made then to pay it.
+-- `verdict`: "ok", "below_reserve" (a `tool` the gold pays under the
+-- reserve), "sell_first" (something to `sell`), "short". nil when nothing
+-- is to buy. The engine's rule too (leveling.rs `capital`; the shared
+-- cases are fixtures/parity.lua's `capital`).
+function L.CapitalRule(t)
+	local need = num(t.need)
+	if need <= 0 then return nil end
+	local S = ns.Sets
+	local money, spent = math.max(0, num(t.money)), math.max(0, num(t.spent))
+	local share = tonumber(t.share)
+	if not (share and share == share and share >= 0 and share < 1) then share = S.RESERVE end
+	local base = num(t.base) > 0 and num(t.base) or money
+	local reserve = S.Reserve(base, share)
+	local spendable = math.max(0, math.max(0, money - reserve) - spent)
+	local short = need > spendable
+	local below = short and need <= money
+	-- The least gold G with G − reserve(G) − spent ≥ need: from the share
+	-- straight, then a copper at a time for the rounding.
+	local function pays(g) return g - S.Reserve(g, share) - spent >= need end
+	local toHave = math.ceil((need + spent) / (1 - share))
+	for _ = 1, 4 do
+		if pays(toHave) then break end
+		toHave = toHave + 1
+	end
+	for _ = 1, 4 do
+		if toHave > 0 and pays(toHave - 1) then toHave = toHave - 1 else break end
+	end
+	local verdict = "short"
+	if not short then
+		verdict = "ok"
+	elseif t.tool and below then
+		verdict = "below_reserve"
+	elseif t.sell then
+		verdict = "sell_first"
+	end
+	return { need = need, money = money, reserve = reserve, spendable = spendable, short = short, below = below,
+		missing = math.max(0, need - spendable), to_have = toHave, verdict = verdict }
+end
+
 -- What the next step of the path asks of the gold: one craft of its recipe
 -- (what the bags, bank and mail lack, priced at the cheaper of the
 -- auction's and a merchant's price), or the tool to have once, against
--- what can be spent now: the gold less the plan's reserve, after the
--- plan's complete sets (Sets.lua); without the app's plan, the addon's own
--- rule: a quarter of the gold the session started with is kept back.
--- { need, spendable, reserve, money, short (the gold less the reserve does
--- not pay it), below (it pays it only by going under the reserve), sell =
--- what to sell first, text }; nil when nothing is to buy.
+-- what can be spent now (L.CapitalRule): the gold less the plan's reserve,
+-- after the plan's complete sets (Sets.lua); without the app's plan, the
+-- addon's own rule: a quarter of the gold the session started with is
+-- kept back. The rule's fields, and `row`, `sell` (what to sell first)
+-- and `text`; nil when nothing is to buy.
 function L.Capital(row, path, memo, sets)
 	if not row then return nil end
 	local C = ns.CraftQueue
@@ -458,7 +598,7 @@ function L.Capital(row, path, memo, sets)
 	local need
 	if row.kind == "t" then
 		local maker = row.spell
-		local v = maker and C.Value(maker, memo)
+		local v = maker and C.Value(maker, L.PathMemo(memo))
 		if v and v.cost then
 			need = 0
 			for _, x in ipairs(v.reagents) do need = need + math.max(0, x.n - (x.held or 0)) * (x.unit or 0) end
@@ -466,7 +606,7 @@ function L.Capital(row, path, memo, sets)
 			need = row.cost
 		end
 	elseif row.kind == "c" then
-		local v = C.Value(num(row.step.id), memo, 1)
+		local v = C.Value(num(row.step.id), L.PathMemo(memo), 1)
 		if not v then return nil end
 		need = 0
 		for _, x in ipairs(v.reagents) do
@@ -479,28 +619,31 @@ function L.Capital(row, path, memo, sets)
 	end
 	if not need or need <= 0 then return nil end
 	sets = sets or (ns.Sets and ns.Sets.Compute()) or nil
-	local spendable, reserve, money
+	local input = { need = need, tool = row.kind == "t" }
 	if sets then
-		spendable, reserve, money = sets.left, sets.reserve, sets.money
+		input.money, input.base, input.share = sets.money, sets.base, sets.share
+		input.spent = math.max(0, num(sets.spendable) - num(sets.left))
 	else
-		money = (GetMoney and GetMoney()) or 0
-		spendable, reserve = money, 0
+		input.money = (GetMoney and GetMoney()) or 0
+		input.share = 0
 	end
-	local out = { need = need, spendable = spendable, reserve = reserve, money = money, row = row }
-	if need <= spendable then return out end
-	out.short = true
-	out.below = need <= money
+	local out = L.CapitalRule(input)
+	if not out then return nil end
+	out.row = row
+	if not out.short then return out end
 	out.sell = L.SellFirst(path, memo)
+	if out.sell and out.verdict == "short" then out.verdict = "sell_first" end
 	local sell = out.sell and L.SellText(out.sell)
-	if row.kind == "t" and out.below then
+	if out.verdict == "below_reserve" then
 		-- A tool: the player decides; what is left is said.
-		out.text = string.format(ns.T("%s costa %s, sotto la riserva: con %s ti restano %s", "%s costs %s, below the reserve: with %s you keep %s"), row.name, ns.Coins(need), ns.Coins(money), ns.Coins(money - need))
+		out.text = string.format(ns.T("%s costa %s, sotto la riserva: con %s ti restano %s", "%s costs %s, below the reserve: with %s you keep %s"), row.name, ns.Coins(need), ns.Coins(out.money), ns.Coins(out.money - need))
 			.. (sell and (". " .. string.format(ns.T("Oppure vendi prima %s", "Or sell first %s"), sell)) or "")
 	elseif sell then
 		out.text = string.format(ns.T("Capitale insufficiente: vendi prima %s", "Not enough capital: sell first %s"), sell)
 	else
-		out.text = string.format(ns.T("Capitale insufficiente: una creazione chiede %s, puoi spendere %s (riserva %s)", "Not enough capital: one craft asks %s, you can spend %s (reserve %s)"),
-			ns.Coins(need), ns.Coins(math.max(0, spendable)), ns.Coins(reserve))
+		out.text = string.format(ns.T("Capitale insufficiente: una creazione chiede %s, puoi spenderne %s (%s restano da parte): ne mancano %s",
+			"Not enough capital: one craft asks %s, you can spend %s (%s stay aside): %s short"),
+			ns.Coins(need), ns.Coins(out.spendable), ns.Coins(out.reserve), ns.Coins(out.missing))
 	end
 	return out
 end
@@ -634,7 +777,7 @@ function L.Shopping(path, rows, sure)
 			-- A tool made once: what one craft of its recipe lacks (the
 			-- recipe's set, whole); a tool no recipe makes, bought.
 			local C, G = ns.CraftQueue, ns.Guard
-			local v = r.spell and C and C.Value(r.spell)
+			local v = r.spell and C and C.Value(r.spell, L.PathMemo())
 			local list = v and v.reagents or { { i = r.tool, n = 1, held = 0 } }
 			for _, x in ipairs(list) do
 				local n = math.max(0, num(x.n) - num(x.held))
@@ -875,7 +1018,11 @@ function L.Explain(row, skill, path)
 	if row.kind == "t" then
 		return L.ToolLines(row)
 	end
-	if row.kind == "c" and row.learn then lines[#lines + 1] = L.LearnText(s, row.learn, path) end
+	if row.kind == "c" and row.learn then
+		lines[#lines + 1] = L.LearnText(s, row.learn, path)
+		local said = L.SourceText(s.id)
+		if said then lines[#lines + 1] = string.format(ns.T("Il gioco dice: %s", "The game says: %s"), said) end
+	end
 	if row.kind == "c" and row.current and row.from > num(s.a) then
 		lines[#lines + 1] = string.format(ns.T("Da dove sei (%d): circa %d creazioni fino a %d.", "From where you are (%d): about %d crafts to %d."), row.from, row.crafts or 0, row.to)
 		-- The average from here, and what makes it sure.

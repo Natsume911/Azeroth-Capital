@@ -453,6 +453,49 @@ mock.openMerchant()
 mock.closeMerchant()
 check(N.by["merchant:labels"].state == "attached" and N.by["merchant:tooltip"].state == "attached", "the merchant's hooks attach: " .. tostring(N.by["merchant:labels"].why) .. " " .. tostring(N.by["merchant:tooltip"].why))
 
+-- ------------------------------------------- one source for the next step
+-- With the app's data fresh, the guide's first task is the first step of
+-- the app's plan of the day, in its words; the addon's own list follows,
+-- as it was. Old data (over 12 hours) or no app: the addon's list alone.
+do
+	local saved, savedToday, savedAt = AzerothCapitalAppData, AzerothCapitalAppData.today, AzerothCapitalAppData.generated
+	local function keys(tasks)
+		local out = {}
+		for _, t in ipairs(tasks) do out[#out + 1] = t.key end
+		return table.concat(out, ",")
+	end
+	AzerothCapitalAppData.today = nil
+	local own = keys(S.Tasks())
+	check(not has(own, "plan"), "no plan step when the app sent none: " .. own)
+	AzerothCapitalAppData.today = { mean = 380000, ev = "first_estimate", n = 0, lines = 3,
+		first = { k = "craft", i = 118, s = 2330, n = 5, g = 0, v = 6000, t = "Crea 5× Minor Healing Potion" } }
+	local tasks = S.Tasks()
+	check(tasks[1] and tasks[1].key == "plan" and tasks[1].title == "Crea 5× Minor Healing Potion" and tasks[1].place == "craft", "fresh data: the plan's first step first, in the app's words: " .. keys(tasks))
+	check(has(tasks[1].detail, "Dal piano dell'app") and has(tasks[1].detail, "60s"), "it says where it comes from and what it adds: " .. tostring(tasks[1].detail))
+	local rest = {}
+	for k = 2, #tasks do rest[#rest + 1] = tasks[k].key end
+	check(table.concat(rest, ",") == own, "then the addon's own list, as it was: " .. table.concat(rest, ",") .. " / " .. own)
+	local card = S.Card()
+	check(card.title == "Crea 5× Minor Healing Potion", "the card shows it: " .. tostring(card.title))
+	-- What is bought at a merchant is done there: the merchant is its place.
+	AzerothCapitalAppData.today.first = { k = "resale", i = 4368, n = 2, g = 9000, v = 4000, t = "Compra 2× Flying Tiger Goggles dal mercante e rivendili all'asta" }
+	tasks = S.Tasks()
+	check(tasks[1].key == "plan" and tasks[1].place == "merchant" and tasks[1].item == 4368, "a resale at the merchant")
+	-- Already done since the app made its plan (two in the bags): the step goes.
+	counts[4368] = 2
+	check(S.Tasks()[1].key ~= "plan", "a step already done is not said again")
+	counts[4368] = nil
+	-- The app's data 13 hours old: the addon's own list alone.
+	AzerothCapitalAppData.generated = mock.now - 13 * 3600
+	check(not has(keys(S.Tasks()), "plan"), "old data: the addon's priority list as before")
+	AzerothCapitalAppData.generated = savedAt
+	-- No app at all: the same.
+	AzerothCapitalAppData = nil
+	check(not has(keys(S.Tasks()), "plan"), "no app: the addon's priority list")
+	AzerothCapitalAppData = saved
+	AzerothCapitalAppData.today = savedToday
+end
+
 -- /ac selftest, with the game's windows there.
 ns.Selftest(true)
 local attached = 0

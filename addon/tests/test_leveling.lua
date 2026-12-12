@@ -163,10 +163,25 @@ check(L.LearnFirst(rows[3]) == "To level: first learn Elixir of Lion's Strength 
 ns.SetLanguage("it")
 check(has(L.LearnFirst(rows[4]), "Per salire: prima compra l'oggetto che insegna Elixir of Wisdom all'asta (circa " .. ns.Money(500) .. "), poi"), "an item to buy first: " .. tostring(L.LearnFirst(rows[4])))
 -- A merchant the addon saw sells the item: who and where.
-AzerothCapitalDB.merchants = { [7001] = { name = "Mercante (demo)", items = { { i = 4567, p = 100, n = 1, a = 1 } } } }
+AzerothCapitalDB.merchants = { [7001] = { name = "Mercante (demo)", b = ns.ClientBuild(), items = { { i = 4567, p = 100, n = 1, a = 1 } } } }
 AzerothCapitalDB.places = { ["npc:7001"] = { k = "merchant", n = "Mercante (demo)", id = 7001, map = 1440, x = 30, y = 40, z = "Ashenvale" } }
 local m = L.MerchantOf(4567)
-check(m and m.price == 100 and m.text == "Mercante (demo) (Ashenvale)", "the merchant and where the addon noted them: " .. tostring(m and m.text))
+check(m and m.price == 100 and m.left == 1 and m.text == "Mercante (demo) (Ashenvale)", "the merchant and where the addon noted them, how many it had: " .. tostring(m and m.text))
+-- Seen under an older build (prices change with hotfixes), or before
+-- builds were kept: it no longer holds (Resale.lua's rule).
+AzerothCapitalDB.merchants[7001].b = "1.59.0.70000"
+check(L.MerchantOf(4567) == nil, "a visit under an older build does not hold")
+AzerothCapitalDB.merchants[7001].b = nil
+check(L.MerchantOf(4567) == nil, "nor one that says no build, once builds are known")
+-- This character's own price where it saw the merchant itself.
+AzerothCapitalDB.merchants[7001] = { name = "Mercante (demo)", b = ns.ClientBuild(), c = "Player-1-OTHER", items = { { i = 4567, p = 100, n = 1, a = 1 } },
+	own = { [UnitGUID("player")] = { at = mock.now, b = ns.ClientBuild(), p = { [4567] = 90 } } } }
+check(L.MerchantOf(4567).price == 90, "this character's own price at that merchant")
+AzerothCapitalDB.merchants[7001] = { name = "Mercante (demo)", b = ns.ClientBuild(), items = { { i = 4567, p = 100, n = 1, a = 1 }, { i = 4568, n = 1, f = 120 } } }
+local favor = L.FavorOf(4568)
+check(favor and favor.favor == 120 and favor.text == "Mercante (demo) (Ashenvale)" and L.MerchantOf(4568) == nil, "a Favor cost is no gold price")
+AzerothCapitalDB.merchants[7001].items[3] = { i = 4569, n = 1, p = 50, a = 0 }
+check(L.MerchantOf(4569) == nil, "sold out when seen")
 local bought = { k = "c", id = 3171, n = "Elixir of Wisdom", a = 110, b = 150, y = 90, g = 130, x = 10, c = 0, r = 100, v = 0, l = "vendor", ls = 0, li = 4567, p = 3383, made = 0, kept = 0, ah = 0, ve = 0, m = {}, t = {} }
 check(L.LearnText(bought, L.Learn(bought)) == "Prima compra «Recipe: Elixir of Wisdom» da Mercante (demo) (Ashenvale) (" .. ns.Money(100) .. ") e usalo: insegna Elixir of Wisdom.",
 	"the learn line names them: " .. L.LearnText(bought, L.Learn(bought)))
@@ -400,6 +415,28 @@ do
 	recipes[3170] = knew
 	c.professions = profs
 	skill, cap = 150, 150
+end
+
+-- ------------------------------------------- the capital rule, shared
+
+-- The cases the engine answers too (fixtures/parity.lua's `capital`;
+-- the engine's side: crates/capital-engine/src/goal.rs tests).
+do
+	dofile("../../fixtures/parity.lua")
+	local cases = Parity.capital
+	check(#cases >= 8, "capital cases")
+	for i, c in ipairs(cases) do
+		local got = L.CapitalRule(c)
+		local want = c.expect
+		if not want then
+			check(got == nil, string.format("capital %d: nothing to buy", i))
+		else
+			for _, k in ipairs({ "reserve", "spendable", "short", "below", "missing", "to_have", "verdict" }) do
+				check(got and got[k] == want[k], string.format("capital %d: %s = %s, not %s", i, k, tostring(got and got[k]), tostring(want[k])))
+			end
+		end
+	end
+	check(ns.Sets.Reserve(40000, 0.25) == 10000 and ns.Sets.Reserve(10001, 2) == 2500 and ns.Sets.Reserve(3, 0.5) == 2, "the reserve: a share rounded half up, the default share when out of range")
 end
 
 io.write(string.format("leveling tests: %d passed, %d failed\n", passed, failures))

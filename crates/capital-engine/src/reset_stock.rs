@@ -567,7 +567,8 @@ impl Engine {
         let mut today_gold: Copper = 0;
         if let Ok(today) = self.today_with(&settings, market, None, now, false) {
             for l in &today.lines {
-                if l.kind == "craft" && is_product(&l.item_id) {
+                // (A ready cooldown's craft is a craft too.)
+                if (l.kind == "craft" || l.kind == "cooldown") && is_product(&l.item_id) {
                     *today_units.entry(l.item_id).or_insert(0.0) += l.quantity as f64 * yield_of(l.spell_id);
                 } else {
                     today_gold += l.gold.max(0);

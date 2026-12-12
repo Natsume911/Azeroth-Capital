@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use capital_core::auctions::MarketSnapshot;
 use capital_core::character::{Character, Location};
-use capital_core::crafting::{evaluate_all, CraftEvaluation};
+use capital_core::crafting::{evaluate_all_with, CraftEvaluation, DisenchantOffer};
+use capital_core::disenchant::ObservedBand;
 use capital_core::forecast::{forecast, ForecastSpec};
 use capital_core::ledger::{pnl, EntryKind, LedgerEntry, PnlReport};
 use capital_core::market::MarketKey;
@@ -79,6 +80,11 @@ pub const RISK_PROFILES_IN_USE: bool = false;
 pub(crate) fn applied_risk(settings: &Settings) -> capital_core::allocate::Risk {
     if RISK_PROFILES_IN_USE { settings.risk().0 } else { capital_core::allocate::Risk::Bold }
 }
+/// The computer's clock, for the callers that give no `now`.
+pub(crate) fn wall_clock() -> Timestamp {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
 /// Days with a price an item needs in that window to have a reference.
 const REFERENCE_MIN_DAYS: usize = 5;
 
@@ -238,6 +244,22 @@ pub(crate) fn references(db: &Store, market: &MarketKey, now: Timestamp) -> Resu
         .collect())
 }
 
+/// Where a house's history over the references' window comes from, when
+/// the addon's own scans ([`capital_store::ADDON_HISTORY_SOURCE`]) filled
+/// days the app had none of: "Prezzi abituali: anche dalle tue scansioni
+/// in gioco (6 giorni su 14)". `None` when the app's own sources cover it.
+pub(crate) fn history_origin_words(db: &Store, settings: &Settings, market: &MarketKey, now: Timestamp) -> Result<Option<String>> {
+    let window = REFERENCE_WINDOW / DAY;
+    let (days, _) = db.history_days_of(market, capital_store::ADDON_HISTORY_SOURCE, now - REFERENCE_WINDOW)?;
+    Ok((days > 0).then(|| {
+        tr(
+            settings,
+            &format!("Prezzi abituali: anche dalle tue scansioni in gioco ({days} giorni su {window})."),
+            &format!("Usual prices: also from your in-game scans ({days} days of {window})."),
+        )
+    }))
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CraftingView {
     pub market: String,
@@ -276,6 +298,11 @@ pub struct TradingView {
     /// True when references come from local history (otherwise from the
     /// current order book only, which is much less reliable).
     pub history_backed: bool,
+    /// Where the history behind the references comes from, when the
+    /// addon's own scans filled days the app had none of ("Usual prices:
+    /// also from your in-game scans, 6 days of 14").
+    #[serde(default)]
+    pub history_origin: Option<String>,
 }
 
 /// Prices older than this make no deal to disenchant: the age past which
@@ -289,6 +316,78 @@ pub(crate) fn enchanting_skill(c: &Character) -> Option<u32> {
     c.professions.iter().find(|p| crate::leveling::profession_slug(&p.name) == Some("enchanting")).map(|p| p.rank)
 }
 
+/// The player's share of a result's sales a day that gear disenchanted may
+/// count on: the bargains' share (`FlipParams::max_share`), for the gear
+/// bought to disenchant and the gear crafted to disenchant alike.
+pub(crate) fn deal_share(settings: &Settings) -> f64 {
+    settings.market_share.max(0.05) * 2.5
+}
+
+/// Disenchanting as the third outlet of what the recipes make
+/// ([`capital_core::crafting::craft_value_with`]): who of the account can
+/// disenchant a product, at what value, and what is never disenchanted.
+///
+/// * Who: a character trading at the house whose Enchanting reaches the
+///   item ([`capital_core::disenchant::required_skill`]): the crafter
+///   first, else the highest skill (the gear goes to it by mail). A product
+///   bound when made stays with whoever makes it: only the crafter (or,
+///   when no crafter is given, an enchanter who knows the recipe).
+/// * The value: what one gives on average at the house's prices after the
+///   cut, from the game's rules or the player's own average from 20
+///   disenchants of its band ([`capital_core::disenchant::offer`]); none
+///   when a result has no price or no known sales (the results' cap at the
+///   bargains' share, [`deal_share`]).
+/// * Never: the profession tools ([`capital_core::crafting::TOOLS`]), what
+///   a character wears, anything a recipe uses as a material (the path to
+///   300 and the plan may need it).
+pub(crate) struct DisenchantOutlet {
+    /// (id, name, Enchanting skill, recipes known) of each enchanter.
+    enchanters: Vec<(String, String, u32, HashSet<u32>)>,
+    crafter: Option<String>,
+    kept: HashSet<ItemId>,
+    observed: HashMap<String, ObservedBand>,
+    share: f64,
+}
+
+impl DisenchantOutlet {
+    pub(crate) fn new(db: &Store, settings: &Settings, characters: &[Character], market: &MarketKey, recipes: &[Recipe], crafter: Option<&Character>) -> Result<Self> {
+        let enchanters: Vec<(String, String, u32, HashSet<u32>)> =
+            characters.iter().filter(|c| c.trades_in(market)).filter_map(|c| Some((c.id.clone(), c.name.clone(), enchanting_skill(c)?, c.known_recipe_set()))).collect();
+        let mut kept: HashSet<ItemId> = capital_core::crafting::TOOLS.into_iter().collect();
+        kept.extend(characters.iter().flat_map(|c| c.holdings.iter().filter(|h| h.location == Location::Equipped).map(|h| h.item_id)));
+        kept.extend(recipes.iter().flat_map(|r| r.reagents.iter().map(|g| g.item_id)));
+        let observed = if enchanters.is_empty() { HashMap::new() } else { db.disenchant_bands()? };
+        Ok(DisenchantOutlet { enchanters, crafter: crafter.map(|c| c.id.clone()), kept, observed, share: deal_share(settings) })
+    }
+
+    /// The offer for what `recipe` makes, and who disenchants it.
+    pub(crate) fn offer(&self, book: &PriceBook, recipe: &Recipe) -> Option<DisenchantOffer> {
+        if self.enchanters.is_empty() || self.kept.contains(&recipe.product_id) {
+            return None;
+        }
+        let info = book.item(recipe.product_id)?;
+        let mut offer = capital_core::disenchant::offer(book, info, &self.observed, self.share)?;
+        let tradeable = info.binding.map_or(true, |b| b.tradeable());
+        let who = self
+            .enchanters
+            .iter()
+            .filter(|(id, _, skill, known)| {
+                *skill >= offer.skill
+                    && (tradeable
+                        || match &self.crafter {
+                            Some(c) => c == id,
+                            None => recipe.is_known_by(known),
+                        })
+            })
+            .max_by(|a, b| {
+                let mine = |e: &(String, String, u32, HashSet<u32>)| self.crafter.as_ref() == Some(&e.0);
+                mine(a).cmp(&mine(b)).then(a.2.cmp(&b.2)).then(b.1.cmp(&a.1))
+            })?;
+        offer.by = Some(who.1.clone());
+        Some(offer)
+    }
+}
+
 /// Where the sales a day come from, as the batches say it: " (measured
 /// here by auctionhouse.tk.gg, at least)", " (measured here)", " (the
 /// region's estimate)".
@@ -299,6 +398,16 @@ pub(crate) fn origin_words(settings: &Settings, origin: &crate::tk::SalesOrigin)
         tr(settings, " (misurate qui)", " (measured here)")
     } else {
         tr(settings, " (stima della regione)", " (the region's estimate)")
+    }
+}
+
+/// What a disenchant's value rests on, after the sales' words: "; value:
+/// the average of your 34 disenchants of this band" when the player's own
+/// disenchants set it, nothing for the estimate from the game's rules.
+pub(crate) fn observed_words(settings: &Settings, observed: Option<u32>) -> String {
+    match observed {
+        Some(n) => tr(settings, &format!("; valore: media dei tuoi {n} disincanti di questa fascia"), &format!("; value: the average of your {n} disenchants of this band")),
+        None => String::new(),
     }
 }
 
@@ -534,7 +643,8 @@ impl Engine {
             None => known_in_market(&characters, market),
         };
         let recipes = merged_recipes(&db)?;
-        let evaluations = evaluate_all(&book, &recipes, &known, &settings.crafting);
+        let outlet = DisenchantOutlet::new(&db, &settings, &characters, market, &recipes, character)?;
+        let evaluations = evaluate_all_with(&book, &recipes, &known, &settings.crafting, |r| outlet.offer(&book, r));
         let mut professions: Vec<String> = evaluations.iter().map(|e| e.profession.clone()).collect();
         professions.sort();
         professions.dedup();
@@ -542,14 +652,21 @@ impl Engine {
     }
 
     /// Production plan for a character: how to spend `budget` (defaults to
-    /// the character's gold).
+    /// the character's gold), at this moment of the computer's clock.
     pub fn production_plan(&self, market: &MarketKey, character_id: Option<&str>, budget: Option<i64>, include_bank: bool) -> Result<ProductionPlan> {
+        self.production_plan_at(market, character_id, budget, include_bank, wall_clock())
+    }
+
+    /// [`Engine::production_plan`] at `now`: the cooldowns still running then
+    /// are left out, whatever the computer's clock says (the same input
+    /// gives the same plan).
+    pub fn production_plan_at(&self, market: &MarketKey, character_id: Option<&str>, budget: Option<i64>, include_bank: bool, now: Timestamp) -> Result<ProductionPlan> {
         // With the bank, the mail too (and purchases on their way): all the
         // character owns, as the export to the game counts it.
         if include_bank {
-            self.plan_with_stock(market, character_id, budget, |c| c.stock_with_deliveries())
+            self.plan_with_stock(market, character_id, budget, now, |c| c.stock_with_deliveries())
         } else {
-            self.plan_with_stock(market, character_id, budget, |c| c.stock(&[Location::Bags]))
+            self.plan_with_stock(market, character_id, budget, now, |c| c.stock(&[Location::Bags]))
         }
     }
 
@@ -559,6 +676,13 @@ impl Engine {
         let settings = self.settings()?;
         let origin = self.sales_origin(market, now)?;
         Ok(plan.crafts.iter().map(|c| c.sell_time.as_ref().map(|t| sell_time_words(&settings, t, c.units, &origin))).collect())
+    }
+
+    /// The recipes that make no item (enchantments) each character knows,
+    /// as the addon described them (by character id, then recipe): kept
+    /// for the services to come, weighed by nothing yet.
+    pub fn known_effects(&self, character_id: Option<&str>) -> Result<Vec<(String, capital_savedvars::export::KnownEffect)>> {
+        Ok(self.db().known_effects(character_id)?)
     }
 
     /// The catalogue's items and the recipes plans are made of: for the
@@ -591,7 +715,12 @@ impl Engine {
     /// its way counts (bags, bank, mail and purchases not yet collected), so
     /// the in-game shopping list never buys twice.
     pub fn addon_plan(&self, market: &MarketKey, character_id: Option<&str>) -> Result<ProductionPlan> {
-        self.plan_with_stock(market, character_id, None, |c| c.stock_with_deliveries())
+        self.addon_plan_at(market, character_id, wall_clock())
+    }
+
+    /// [`Engine::addon_plan`] at `now`.
+    pub fn addon_plan_at(&self, market: &MarketKey, character_id: Option<&str>, now: Timestamp) -> Result<ProductionPlan> {
+        self.plan_with_stock(market, character_id, None, now, |c| c.stock_with_deliveries())
     }
 
     fn plan_with_stock(
@@ -599,6 +728,7 @@ impl Engine {
         market: &MarketKey,
         character_id: Option<&str>,
         budget: Option<i64>,
+        now: Timestamp,
         stock_of: impl Fn(&Character) -> BTreeMap<u32, u64>,
     ) -> Result<ProductionPlan> {
         let settings = self.settings()?;
@@ -610,9 +740,11 @@ impl Engine {
         let character = pick_character(&characters, character_id, market);
         let known: HashSet<u32> = character.map(|c| c.known_recipe_set()).unwrap_or_default();
         let recipes = merged_recipes(&db)?;
-        let evaluations = evaluate_all(&book, &recipes, &known, &settings.crafting);
-        // A cooldown craft that is not ready yet is no plan for now.
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+        // Gear the character (or another of the account) can disenchant
+        // may go to that outlet when it gives more.
+        let outlet = DisenchantOutlet::new(&db, &settings, &characters, market, &recipes, character)?;
+        let evaluations = evaluate_all_with(&book, &recipes, &known, &settings.crafting, |r| outlet.offer(&book, r));
+        // A cooldown craft that is not ready yet at `now` is no plan for now.
         let waiting: HashSet<u32> = character.map(|c| c.cooldowns.iter().filter(|(_, ready)| **ready > now).map(|(id, _)| *id).collect()).unwrap_or_default();
         let evaluations: Vec<CraftEvaluation> = evaluations.into_iter().filter(|e| !waiting.contains(&e.spell_id)).collect();
         let stock = character.map(stock_of).unwrap_or_default();
@@ -689,9 +821,12 @@ impl Engine {
                 merchants_seen,
                 enchanting,
                 history_backed: false,
+                history_origin: None,
             });
         };
         let refs = references(&db, market, now)?;
+        let history_origin = history_origin_words(&db, &settings, market, now)?;
+        let observed = db.disenchant_bands()?;
         let budget = budget.unwrap_or_else(|| {
             db.characters().ok().map(|cs| cs.iter().filter(|c| c.trades_in(market)).map(|c| c.money).sum()).unwrap_or(0)
         });
@@ -699,7 +834,7 @@ impl Engine {
             budget: budget.max(0),
             min_discount: settings.flip_min_discount,
             min_sold_per_day: settings.flip_min_sold_per_day,
-            max_share: settings.market_share.max(0.05) * 2.5,
+            max_share: deal_share(&settings),
             ..Default::default()
         };
         let mut flips = find_flips(&book, &refs, &params);
@@ -732,17 +867,33 @@ impl Engine {
         let seen_since = now - i64::from(settings.history_days) * DAY;
         let mut merchant_resales = capital_core::merchant::merchant_resales(&book, &refs, &all_offers, &params, side, tradeable, seen_since);
         merchant_resales.truncate(200);
+        // Where the usual prices come from, when the addon's scans filled
+        // days of this house's history.
+        let history_note = history_origin.as_ref().map(|w| format!(" · {w}")).unwrap_or_default();
         for r in merchant_resales.iter_mut() {
-            r.evidence = sales_evidence(&settings, r.sold_per_day, None, &origin);
+            r.evidence = sales_evidence(&settings, r.sold_per_day, None, &origin) + &history_note;
         }
         // Gear below what disenchanting it gives, on prices that are current.
-        let mut disenchant_deals = capital_core::disenchant::disenchant_deals(&book, &params, now, DISENCHANT_PRICES_SECS);
+        // An item of a band with 20 of the player's own disenchants is
+        // valued at their average.
+        let mut disenchant_deals = capital_core::disenchant::disenchant_deals_with(&book, &params, now, DISENCHANT_PRICES_SECS, &observed);
         disenchant_deals.truncate(200);
         for d in disenchant_deals.iter_mut() {
             let sold = d.results.iter().find(|r| r.item_id == d.binding).map_or(0.0, |r| r.sold_per_day);
-            d.evidence = sales_evidence(&settings, sold, Some(&book.name(d.binding)), &origin);
+            d.evidence = sales_evidence(&settings, sold, Some(&book.name(d.binding)), &origin) + &observed_words(&settings, d.observed) + &history_note;
         }
-        Ok(TradingView { market: market.id(), flips, vendor_flips, favor_values, merchant_resales, disenchant_deals, merchants_seen, enchanting, history_backed: !refs.is_empty() })
+        Ok(TradingView {
+            market: market.id(),
+            flips,
+            vendor_flips,
+            favor_values,
+            merchant_resales,
+            disenchant_deals,
+            merchants_seen,
+            enchanting,
+            history_backed: !refs.is_empty(),
+            history_origin: history_origin.filter(|_| !refs.is_empty()),
+        })
     }
 
     /// Net worth of all characters, each valued in its own faction market.
@@ -1115,5 +1266,198 @@ pub fn way_command(p: &MapPoint) -> String {
     match p.map_id {
         Some(id) => format!("/way #{id} {:.2} {:.2} {title}", p.x, p.y),
         None => format!("/way {:.2} {:.2} {title}", p.x, p.y),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use capital_core::auctions::{PriceQuote, SourceKind};
+    use capital_core::character::{Holding, ProfessionSkill};
+    use capital_core::crafting::Outlet;
+    use capital_core::disenchant::{LESSER_MYSTIC, SMALL_GLOWING, SOUL_DUST};
+    use capital_core::item::{Binding, ItemInfo, Quality};
+    use capital_core::recipe::{Reagent, Recipe};
+    use capital_sources::http::MockClient;
+
+    use super::*;
+
+    const NOW: i64 = 1_796_400_000;
+    const HELM: ItemId = 990_501;
+    const LEATHER: ItemId = 990_502;
+    const PATTERN: u32 = 990_601;
+
+    fn quote(item: ItemId, price: i64, qty: u64, sold: Option<f64>) -> PriceQuote {
+        PriceQuote {
+            item_id: item,
+            variant: String::new(),
+            min_buyout: price,
+            market_value: price,
+            median: price,
+            quantity: qty,
+            auctions: 1,
+            sold_per_day: sold,
+            change_24h: None,
+            sale_rate: None,
+            avg_sale: None,
+            depth: vec![],
+        }
+    }
+
+    /// The demo, with a green helm of 33 a leatherworker of the account
+    /// knows (four leather at 3s each), its results at the house's prices:
+    /// Soul Dust 20s 50c, a Lesser Mystic Essence 1g 10s, the shard 2g.
+    /// The helm lists at 90s and a merchant pays 86s for it. `binding`: how
+    /// the helm binds; `enchanting`: the crafter's own Enchanting, and the
+    /// rest of the account's characters' at this house.
+    fn helm_engine(binding: Binding, crafter_enchanting: Option<u32>, others: Option<u32>) -> (Engine, MarketKey, Character) {
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        e.seed_demo(NOW).unwrap();
+        let m = e.active_market().unwrap();
+        let mut db = e.db();
+        let mut helm = ItemInfo::named(HELM, "Demo Scaled Helm");
+        helm.quality = Some(Quality::Uncommon);
+        helm.class_name = Some("Armor".into());
+        helm.item_level = Some(33);
+        helm.equip_slot = Some("INVTYPE_HEAD".into());
+        helm.vendor_sell = Some(8_600);
+        helm.binding = Some(binding);
+        db.upsert_items(&[helm, ItemInfo::named(LEATHER, "Demo Leather")], NOW).unwrap();
+        let mut snapshot = db.latest_snapshot(&m).unwrap().unwrap();
+        snapshot.quotes.retain(|q| ![HELM, LEATHER, SOUL_DUST, LESSER_MYSTIC, SMALL_GLOWING].contains(&q.item_id));
+        snapshot.quotes.extend([
+            quote(HELM, 9_000, 6, Some(10.0)),
+            quote(LEATHER, 300, 500, Some(200.0)),
+            quote(SOUL_DUST, 2_160, 400, Some(90.0)),
+            quote(LESSER_MYSTIC, 11_580, 100, Some(30.0)),
+            quote(SMALL_GLOWING, 21_060, 30, Some(5.0)),
+        ]);
+        snapshot.taken_at = NOW + 60;
+        snapshot.source = SourceKind::Demo;
+        db.insert_snapshot(&snapshot, NOW + 60).unwrap();
+        let recipe = Recipe {
+            spell_id: PATTERN,
+            name: "Demo Helm Pattern".into(),
+            profession: "leatherworking".into(),
+            product_id: HELM,
+            yield_min: 1,
+            yield_max: 1,
+            reagents: vec![Reagent { item_id: LEATHER, quantity: 4 }],
+            recipe_item_id: None,
+            taught_by: vec![],
+            skill_required: None,
+            cooldown_secs: None,
+            aliases: Vec::new(),
+        };
+        db.upsert_recipes("addon", &[recipe], NOW).unwrap();
+        let mut characters: Vec<Character> = db.characters().unwrap().into_iter().filter(|c| c.trades_in(&m)).collect();
+        // A second character of the account at the same house.
+        let mut alt = characters[0].clone();
+        alt.id = "Player-0000-0DE0A17".into();
+        alt.name = "Liraen Ashwood".into();
+        alt.known_recipes.clear();
+        alt.holdings.clear();
+        characters.push(alt);
+        for (k, c) in characters.iter_mut().enumerate() {
+            c.professions.retain(|p| crate::leveling::profession_slug(&p.name) != Some("enchanting"));
+            if let Some(rank) = if k == 0 { crafter_enchanting } else { others } {
+                c.professions.push(ProfessionSkill { name: "Enchanting".into(), rank, max_rank: 300 });
+            }
+            if k == 0 {
+                c.known_recipes.push(PATTERN);
+                c.money = 50_000_000;
+            }
+            db.upsert_character(c).unwrap();
+        }
+        drop(db);
+        (e, m, characters.remove(0))
+    }
+
+    fn helm_line(p: &ProductionPlan) -> Option<&capital_core::planner::PlannedCraft> {
+        p.crafts.iter().find(|c| c.spell_id == PATTERN)
+    }
+
+    #[test]
+    fn gear_the_account_can_disenchant_is_crafted_to_disenchant_and_says_who() {
+        let (e, m, crafter) = helm_engine(Binding::OnEquip, Some(150), None);
+        let p = e.production_plan_at(&m, Some(&crafter.id), Some(50_000_000), false, NOW + 120).unwrap();
+        let line = helm_line(&p).expect("the helm is planned");
+        assert_eq!((line.outlet, line.disenchanter.as_deref()), (Outlet::Disenchant, Some(crafter.name.as_str())));
+        assert!(line.sell_time.is_none());
+        // The crafting view says the same, with the value one gives.
+        let view = e.crafting(&m, Some(&crafter.id)).unwrap();
+        let v = view.evaluations.iter().find(|v| v.spell_id == PATTERN).unwrap();
+        assert_eq!(v.outlet, Outlet::Disenchant);
+        let offer = v.disenchant.as_ref().unwrap();
+        assert_eq!((offer.skill, offer.observed, v.disenchant_net), (75, None, Some(offer.unit)));
+        assert!(offer.unit > v.revenue_net && Some(offer.unit) > v.merchant_net, "{offer:?} {} {:?}", v.revenue_net, v.merchant_net);
+        assert_eq!(v.profit, offer.unit - v.cost);
+        // Another character of the account disenchants it: said by name.
+        let (e, m, crafter) = helm_engine(Binding::OnEquip, None, Some(150));
+        let p = e.production_plan_at(&m, Some(&crafter.id), Some(50_000_000), false, NOW + 120).unwrap();
+        let line = helm_line(&p).expect("the helm is planned");
+        assert_eq!(line.outlet, Outlet::Disenchant);
+        assert!(line.disenchanter.is_some() && line.disenchanter.as_deref() != Some(crafter.name.as_str()));
+        // Bound when made, it cannot go by mail: sold, never disenchanted by another.
+        let (e, m, crafter) = helm_engine(Binding::OnPickup, None, Some(150));
+        let p = e.production_plan_at(&m, Some(&crafter.id), Some(50_000_000), false, NOW + 120).unwrap();
+        assert!(helm_line(&p).map_or(true, |l| l.outlet == Outlet::Auction));
+        // Enchanting too low for it (75 needed): sold.
+        let (e, m, crafter) = helm_engine(Binding::OnEquip, Some(70), None);
+        let p = e.production_plan_at(&m, Some(&crafter.id), Some(50_000_000), false, NOW + 120).unwrap();
+        assert!(helm_line(&p).map_or(true, |l| l.outlet == Outlet::Auction));
+    }
+
+    #[test]
+    fn what_a_character_wears_or_a_recipe_needs_is_never_disenchanted() {
+        let (e, m, mut crafter) = helm_engine(Binding::OnEquip, Some(150), None);
+        crafter.holdings.push(Holding { item_id: HELM, variant: String::new(), quantity: 1, location: Location::Equipped, bound: true, listed_unit_price: None, expires_at: None, listed_house: None });
+        e.db().upsert_character(&crafter).unwrap();
+        let v = e.crafting(&m, Some(&crafter.id)).unwrap();
+        let v = v.evaluations.iter().find(|v| v.spell_id == PATTERN).unwrap();
+        assert!(v.outlet != Outlet::Disenchant && v.disenchant.is_none(), "worn: never");
+        let (e, m, crafter) = helm_engine(Binding::OnEquip, Some(150), None);
+        let mut upgrade = e.db().recipes().unwrap().into_iter().find(|r| r.spell_id == PATTERN).unwrap();
+        upgrade.spell_id = PATTERN + 1;
+        upgrade.name = "Demo Helm Upgrade".into();
+        upgrade.product_id = LEATHER;
+        upgrade.reagents = vec![Reagent { item_id: HELM, quantity: 1 }];
+        e.db().upsert_recipes("addon", &[upgrade], NOW).unwrap();
+        let v = e.crafting(&m, Some(&crafter.id)).unwrap();
+        assert!(v.evaluations.iter().find(|v| v.spell_id == PATTERN).is_some_and(|v| v.disenchant.is_none()), "a material of another recipe: never");
+    }
+
+    #[test]
+    fn twenty_of_the_players_own_disenchants_set_the_value() {
+        let (e, m, crafter) = helm_engine(Binding::OnEquip, Some(150), None);
+        let before = e.crafting(&m, Some(&crafter.id)).unwrap();
+        let estimate = before.evaluations.iter().find(|v| v.spell_id == PATTERN).and_then(|v| v.disenchant.clone()).unwrap();
+        // 20 helms of the band gave 80 Soul Dust and 6 essences: 4 dust each.
+        let band = capital_core::disenchant::ObservedBand { n: 20, results: vec![(SOUL_DUST, 80), (LESSER_MYSTIC, 6)] };
+        e.db().upsert_disenchant_bands(&[("2:armor:35".into(), band)], NOW).unwrap();
+        let after = e.crafting(&m, Some(&crafter.id)).unwrap();
+        let observed = after.evaluations.iter().find(|v| v.spell_id == PATTERN).and_then(|v| v.disenchant.clone()).unwrap();
+        assert_eq!(observed.observed, Some(20));
+        assert_ne!(observed.unit, estimate.unit);
+        // The item's page shows both, the counted one beside.
+        let d = e.item_detail(&m, HELM, NOW + 120).unwrap().disenchant.unwrap();
+        assert_eq!((d.observed.map(|o| o.1), d.counted), (Some(20), Some(observed.unit)));
+    }
+
+    /// P2: the plan leaves out a cooldown still running at the `now` it is
+    /// given, whatever the computer's clock says: the same input gives the
+    /// same plan.
+    #[test]
+    fn the_plan_reads_the_time_it_is_given_never_the_computers_clock() {
+        let (e, m, mut crafter) = helm_engine(Binding::OnEquip, Some(150), None);
+        // Ready a day after NOW (long past on the computer's clock).
+        crafter.cooldowns.insert(PATTERN, NOW + DAY);
+        e.db().upsert_character(&crafter).unwrap();
+        let at = |now| e.production_plan_at(&m, Some(&crafter.id), Some(50_000_000), false, now).unwrap();
+        let (a, b) = (at(NOW + 120), at(NOW + 120));
+        assert!(helm_line(&a).is_none(), "still on its cooldown at that time");
+        assert_eq!(a, b, "the same input, the same plan");
+        assert!(helm_line(&at(NOW + DAY + 1)).is_some(), "ready a day later");
     }
 }

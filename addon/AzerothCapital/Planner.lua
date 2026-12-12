@@ -161,9 +161,19 @@ local function recipeItems()
 			itemIndex[taught] = { item = id, price = price, vendor = vendor }
 		end
 	end
+	-- Merchants of this character's faction whose visit still holds (the
+	-- client build it was seen under: Leveling.lua `L.MerchantHolds`), for
+	-- gold, a few at a time included (a recipe is bought once), not sold
+	-- out when seen: the engine's rule too (leveling.rs `sellers`).
+	local L = ns.Leveling
+	local side = UnitFactionGroup and UnitFactionGroup("player")
 	for _, m in pairs(ns.db and ns.db.merchants or {}) do
-		for _, e in ipairs(type(m) == "table" and m.items or {}) do
-			if e.i and tonumber(e.p) and not e.f and not e.a then add(e.i, e.p / math.max(1, num(e.n)), true) end
+		local faction = type(m) == "table" and m.faction
+		local mine = type(faction) ~= "string" or not side or faction:lower() == side:lower()
+		if type(m) == "table" and mine and (not (L and L.MerchantHolds) or L.MerchantHolds(m.b)) then
+			for _, e in ipairs(type(m.items) == "table" and m.items or {}) do
+				if e.i and tonumber(e.p) and not e.f and not (tonumber(e.a) and num(e.a) <= 0) then add(e.i, e.p / math.max(1, num(e.n)), true) end
+			end
 		end
 	end
 	-- (A scan of another house says nothing of what is on sale here.)
@@ -1048,6 +1058,60 @@ end
 function P.Listed()
 	P.listed = (P.listed or 0) + 1
 end
+
+-- ------------------------------------------- where recipes come from
+
+-- What the game client says of where a recipe comes from
+-- (C_TradeSkillUI.GetRecipeSourceText: "Vendor: …", "Drop: …"), for the
+-- recipes the open profession window lists and the character has not
+-- learned: kept as the client says it (colours, icons and line breaks
+-- aside), each recipe read once, at most P.MAX_SOURCES of them. Shown as
+-- it is on the recipe item's tooltip (RecipeItems.lua) and on a step of
+-- the path still to learn (Leveling.lua); the desktop app decodes them
+-- (`sources`) for its Recipes to buy.
+-- No analysis: the text is the game's.
+P.MAX_SOURCES = 600
+
+-- The client's text, plain: colours, icons and links' brackets out, its
+-- lines joined by "; " (ns.Plain cuts it at 200 characters).
+function P.SourceText(text)
+	if type(text) ~= "string" or (ns.Secret and ns.Secret(text)) then return nil end
+	local s = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("|A.-|a", ""):gsub("|H.-|h(.-)|h", "%1"):gsub("|n", "\n")
+	local parts = {}
+	for line in s:gmatch("[^\r\n]+") do
+		line = line:gsub("^%s+", ""):gsub("%s+$", "")
+		if line ~= "" then parts[#parts + 1] = line end
+	end
+	if #parts == 0 then return nil end
+	return ns.Plain(table.concat(parts, "; "))
+end
+
+-- Reads the texts of the open window's recipes not learned yet; returns
+-- how many were new.
+function P.ReadSources()
+	local T = C_TradeSkillUI
+	if not (ns.db and T and T.GetAllRecipeIDs and T.GetRecipeInfo and T.GetRecipeSourceText) then return 0 end
+	if (T.IsTradeSkillLinked and T.IsTradeSkillLinked()) or (T.IsTradeSkillGuild and T.IsTradeSkillGuild()) or (T.IsNPCCrafting and T.IsNPCCrafting()) then return 0 end
+	local kept = type(ns.db.sources) == "table" and ns.db.sources or {}
+	local count, n = 0, 0
+	for _ in pairs(kept) do count = count + 1 end
+	for _, id in ipairs(T.GetAllRecipeIDs() or {}) do
+		if count >= P.MAX_SOURCES then break end
+		local info = kept[id] == nil and T.GetRecipeInfo(id)
+		if type(info) == "table" and not info.learned then
+			local ok, text = pcall(T.GetRecipeSourceText, id)
+			text = ok and P.SourceText(text) or nil
+			if text then
+				kept[id], count, n = text, count + 1, n + 1
+			end
+		end
+	end
+	if n > 0 then ns.db.sources = kept end
+	return n
+end
+
+ns.On("TRADE_SKILL_SHOW", function() ns.Debounce("sources", 1, P.ReadSources) end)
+ns.On("TRADE_SKILL_LIST_UPDATE", function() ns.Debounce("sources", 1, P.ReadSources) end)
 
 -- For /ac selftest: what the planner has to work with.
 function P.Status()

@@ -805,8 +805,17 @@ pub struct Craft {
     /// What a merchant pays for one craft's output.
     pub merchant_net: Option<i64>,
     /// Where the output fetches the most, which the profit counts:
-    /// `auction`, `merchant` or `none`.
+    /// `auction`, `merchant`, `none` or `disenchant` (a character of the
+    /// account disenchants it: `disenchanter`).
     pub outlet: String,
+    /// What one craft's output gives disenchanted, net, on average, when a
+    /// character of the account can disenchant it (whatever the outlet).
+    pub disenchant_net: Option<i64>,
+    /// Who would disenchant it (a character's name).
+    pub disenchanter: Option<String>,
+    /// The player's own disenchants of its band the value rests on (`None`:
+    /// the estimate from the game's rules).
+    pub disenchant_observed: Option<u32>,
     pub profit: i64,
     pub margin: f64,
     pub sold_per_day: Option<f64>,
@@ -868,6 +877,13 @@ pub struct DisenchantInfo {
     /// The Enchanting skill it needs.
     pub skill: u32,
     pub results: Vec<DisenchantResultInfo>,
+    /// The player's own disenchants of its band (recorded by the addon):
+    /// their average at today's prices and how many.
+    pub observed_value: Option<i64>,
+    pub observed_count: Option<u32>,
+    /// The value the deals and a craft's disenchant outlet count: the
+    /// player's average once the band has 20, else the estimate.
+    pub counted: Option<i64>,
 }
 
 /// One possible result of a disenchant: its chance, how many come out
@@ -904,6 +920,9 @@ impl From<&engine::DisenchantView> for DisenchantInfo {
                     unit: y.unit,
                 })
                 .collect(),
+            observed_value: d.observed.map(|o| o.0),
+            observed_count: d.observed.map(|o| o.1),
+            counted: d.counted,
         }
     }
 }
@@ -947,6 +966,11 @@ pub struct PlannedCraft {
     /// 319 on sale, 198 a day (…)").
     pub sell_days: Option<f64>,
     pub sell_text: Option<String>,
+    /// Where the batch's units go: `auction`, or `disenchant` (crafted to
+    /// disenchant: its results are sold, nothing of it is listed).
+    pub outlet: String,
+    /// Who disenchants them (a character's name), on that outlet.
+    pub disenchanter: Option<String>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
@@ -1034,6 +1058,10 @@ pub struct TradingView {
     /// The highest Enchanting skill of the characters trading here.
     pub enchanting: Option<u32>,
     pub history_backed: bool,
+    /// Where that history comes from when the addon's own scans filled
+    /// days the app had none of ("Usual prices: also from your in-game
+    /// scans (6 days of 14).").
+    pub history_origin: Option<String>,
 }
 
 /// Goods to buy from a merchant and sell at auction: a unit's price at
@@ -1096,8 +1124,12 @@ pub struct DisenchantDealInfo {
     pub results: Vec<DealResultInfo>,
     /// The result whose sales cap the quantity.
     pub binding: u32,
-    /// "Soul Dust sales: 120 a day (the region's estimate)".
+    /// "Soul Dust sales: 120 a day (the region's estimate)", and what the
+    /// value rests on when the player's own disenchants set it.
     pub evidence: String,
+    /// The player's own disenchants of its band `expected` rests on
+    /// (`None`: the estimate from the game's rules).
+    pub observed: Option<u32>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
@@ -1724,6 +1756,9 @@ impl From<&CraftEvaluation> for Craft {
             revenue_net: e.revenue_net,
             merchant_net: e.merchant_net,
             outlet: e.outlet.as_str().to_string(),
+            disenchant_net: e.disenchant.as_ref().map(|o| (o.unit as f64 * e.expected_yield).round() as i64),
+            disenchanter: e.disenchant.as_ref().and_then(|o| o.by.clone()),
+            disenchant_observed: e.disenchant.as_ref().and_then(|o| o.observed),
             profit: e.profit,
             margin: e.margin,
             sold_per_day: e.sold_per_day,
@@ -1768,6 +1803,8 @@ impl From<&ProductionPlan> for Plan {
                     next_sells_tenths: c.next_sells.map(capital_core::outcome::tenths),
                     sell_days: c.sell_time.filter(|t| t.sold_per_day > 0.0).map(|t| ((t.ahead + t.held) as f64 + c.units) / t.sold_per_day),
                     sell_text: None,
+                    outlet: c.outlet.as_str().into(),
+                    disenchanter: c.disenchanter.clone(),
                 })
                 .collect(),
             shopping: p
@@ -2987,6 +3024,36 @@ pub struct RecipeOfferInfo {
     /// too little history ("first estimate").
     pub payback_tenths: Option<u8>,
     pub payback_days_p50: Option<f64>,
+    /// Where `price` comes from: `auction`, `merchant`, `trainer`; `favor`
+    /// when only Merchant's Favor buys it (`price` 0: never a gold value).
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub auction_price: Option<i64>,
+    /// The cheapest merchant the addon saw selling it for gold: price of
+    /// one, who (and where), how many it had left (none: no limit).
+    #[serde(default)]
+    pub merchant_price: Option<i64>,
+    #[serde(default)]
+    pub merchant: String,
+    #[serde(default)]
+    pub merchant_left: Option<u32>,
+    /// Its cost in Merchant's Favor at a merchant the addon saw, and who.
+    #[serde(default)]
+    pub favor: Option<u32>,
+    #[serde(default)]
+    pub favor_merchant: String,
+    /// A trainer's window read in game lists it: skill and price.
+    #[serde(default)]
+    pub trainer_skill: Option<u32>,
+    #[serde(default)]
+    pub trainer_cost: Option<i64>,
+    /// The game client's own words on where the recipe comes from.
+    #[serde(default)]
+    pub source_text: Option<String>,
+    /// Every source in words, the price's first.
+    #[serde(default)]
+    pub sources: Vec<String>,
 }
 
 impl From<engine::recipe_offers::RecipeOffer> for RecipeOfferInfo {
@@ -3015,6 +3082,17 @@ impl From<engine::recipe_offers::RecipeOffer> for RecipeOfferInfo {
             reason: o.reason,
             payback_tenths: o.payback_tenths,
             payback_days_p50: o.payback_days_p50,
+            source: o.source,
+            auction_price: o.auction_price,
+            merchant_price: o.merchant_price,
+            merchant: o.merchant,
+            merchant_left: o.merchant_left,
+            favor: o.favor,
+            favor_merchant: o.favor_merchant,
+            trainer_skill: o.trainer_skill,
+            trainer_cost: o.trainer_cost,
+            source_text: o.source_text,
+            sources: o.sources,
         }
     }
 }
@@ -3414,12 +3492,153 @@ impl From<engine::terminal::GoldGoal> for GoldGoalInfo {
     }
 }
 
+/// A goal the player can pick (a choice, never a typed number): the gold
+/// goal, or a profession of a character at 300 with the gold its path
+/// derives at today's prices.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct GoalChoiceInfo {
+    /// `gold` or `profession`.
+    pub kind: String,
+    pub character_id: String,
+    pub character: String,
+    pub profession: String,
+    pub profession_name: String,
+    pub skill: u32,
+    pub target: u32,
+    /// The gold to have for the next stretch and the whole path (none
+    /// without prices).
+    pub next_gold: Option<i64>,
+    pub whole_gold: Option<i64>,
+    pub label: String,
+}
+
+impl From<engine::goal::GoalChoice> for GoalChoiceInfo {
+    fn from(c: engine::goal::GoalChoice) -> Self {
+        GoalChoiceInfo {
+            kind: c.kind,
+            character_id: c.character_id,
+            character: c.character,
+            profession: c.profession,
+            profession_name: c.profession_name,
+            skill: c.skill,
+            target: c.target,
+            next_gold: c.next_gold,
+            whole_gold: c.whole_gold,
+            label: c.label,
+        }
+    }
+}
+
+/// A phase of a goal: `sell`, `earn` (with its chance and dates), `buy`,
+/// `craft`, `rank`, `level` (a level the next rank asks), `rest`, `stop`.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct GoalPhaseInfo {
+    pub kind: String,
+    pub title: String,
+    pub detail: String,
+    pub gold: i64,
+    pub from: u32,
+    pub to: u32,
+    /// It can be done now (a purchase within what can be spent).
+    pub now: bool,
+    pub tenths: Option<u8>,
+    pub word: Option<String>,
+    pub eta_p10: Option<i64>,
+    pub eta_p50: Option<i64>,
+    pub eta_p90: Option<i64>,
+    /// What a rank's requirement rests on: `guides`, `original`, `game`.
+    pub basis: String,
+}
+
+impl From<engine::goal::GoalPhase> for GoalPhaseInfo {
+    fn from(p: engine::goal::GoalPhase) -> Self {
+        GoalPhaseInfo {
+            kind: p.kind,
+            title: p.title,
+            detail: p.detail,
+            gold: p.gold,
+            from: p.from,
+            to: p.to,
+            now: p.now,
+            tenths: p.tenths,
+            word: p.word,
+            eta_p10: p.eta_p10,
+            eta_p50: p.eta_p50,
+            eta_p90: p.eta_p90,
+            basis: p.basis,
+        }
+    }
+}
+
+/// A goal of a kind other than gold (a profession at 300), with the gold
+/// it derives, the capital rule on its next stretch and its phases.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct GoalPlanInfo {
+    pub kind: String,
+    pub character_id: String,
+    pub character: String,
+    pub profession: String,
+    pub profession_name: String,
+    pub skill: u32,
+    pub target: u32,
+    pub reach: u32,
+    pub deadline: i64,
+    /// The next stretch's gold (to keep aside) and the whole path's.
+    pub derived_gold: i64,
+    pub whole_gold: i64,
+    pub money: i64,
+    pub reserve: i64,
+    pub spendable: i64,
+    pub missing: i64,
+    pub to_have: i64,
+    /// `ok`, `sell_first`, `short`, `reached`, `no_path`.
+    pub verdict: String,
+    pub reserve_share: f64,
+    pub headline: String,
+    pub sentence: String,
+    pub phases: Vec<GoalPhaseInfo>,
+    pub notes: Vec<String>,
+    /// The earning phase as a gold goal with its odds.
+    pub earn: Option<GoldGoalInfo>,
+}
+
+impl From<engine::goal::GoalPlan> for GoalPlanInfo {
+    fn from(p: engine::goal::GoalPlan) -> Self {
+        GoalPlanInfo {
+            kind: p.kind,
+            character_id: p.character_id,
+            character: p.character,
+            profession: p.profession,
+            profession_name: p.profession_name,
+            skill: p.skill,
+            target: p.target,
+            reach: p.reach,
+            deadline: p.deadline,
+            derived_gold: p.derived_gold,
+            whole_gold: p.whole_gold,
+            money: p.money,
+            reserve: p.reserve,
+            spendable: p.spendable,
+            missing: p.missing,
+            to_have: p.to_have,
+            verdict: p.verdict,
+            reserve_share: p.reserve_share,
+            headline: p.headline,
+            sentence: p.sentence,
+            phases: p.phases.into_iter().map(GoalPhaseInfo::from).collect(),
+            notes: p.notes,
+            earn: p.earn.map(GoldGoalInfo::from),
+        }
+    }
+}
+
 // ---------------------------------------------------------- today's plan
 
 /// A line of today's plan.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct PlanLineInfo {
-    /// `craft`, `flip`, `carry` or `sell`.
+    /// `craft`, `flip`, `carry`, `sell`, `resale`, `disenchant` or
+    /// `cooldown` (a profession cooldown ready now: its one craft).
     pub kind: String,
     pub item_id: u32,
     pub spell_id: u32,
@@ -3428,13 +3647,22 @@ pub struct PlanLineInfo {
     pub quantity: u64,
     /// What it would have had without the plan's limits (the "40").
     pub wanted: u64,
+    /// The gold it ties up (none for a sale from stock).
     pub gold: i64,
-    /// Minutes, when the player's times are measured.
+    /// Minutes, when the player's times are measured for what the line
+    /// does; else why not, in words ("not measured: the trip to the
+    /// merchant").
     pub minutes: Option<f64>,
+    #[serde(default)]
+    pub minutes_why: Option<String>,
     /// What the line adds to the day: a batch, a bargain or a trade, its
     /// profit; a sale from stock, what it brings over a merchant's price
     /// (the goods are already yours).
     pub outcome: OutcomeInfo,
+    /// Where the outcome comes from, in words; it says why there is no
+    /// band nor chance of a loss when there is none.
+    #[serde(default)]
+    pub evidence_text: String,
     /// `whole`, `value`, `cash`, `time`, `item_cap`.
     pub stop: String,
     /// A batch: `share`, `liquidity`, `supply_ahead`, `cash`, `price`,
@@ -3442,8 +3670,9 @@ pub struct PlanLineInfo {
     pub limit: Option<String>,
     pub share_cap: u32,
     pub next_sells_tenths: Option<u8>,
-    /// A batch: days until its last unit sells behind the units on sale
-    /// and the player's own, and the sentence that says it.
+    /// Days until the line's gold comes back, by one rule for every kind
+    /// (its units at the house's sales a day, your share of them), and the
+    /// sentence that says it, or why it is not known.
     pub sell_days: Option<f64>,
     pub sell_text: Option<String>,
     /// Why it has this quantity, in the app's language ("12, not 40: the
@@ -3453,6 +3682,17 @@ pub struct PlanLineInfo {
     /// says the same in words.
     pub duration_hours: Option<u32>,
     pub speed: Option<String>,
+    /// A cooldown: what it is worth a day (a craft's profit over its
+    /// length), its length, and whether that is the table's estimate.
+    #[serde(default)]
+    pub per_day: Option<i64>,
+    #[serde(default)]
+    pub cooldown_secs: Option<u32>,
+    #[serde(default)]
+    pub cooldown_estimated: bool,
+    /// A batch: where its units go (`auction`, `disenchant`, …).
+    #[serde(default)]
+    pub outlet: Option<String>,
     pub why: String,
 }
 
@@ -3462,7 +3702,9 @@ pub struct LeftOutInfo {
     pub kind: String,
     pub item_id: u32,
     pub name: String,
-    /// `value`, `cash`, `time`, `item_cap`, `slow`, `behind`.
+    /// `value`, `cash`, `time`, `item_cap`, `slow`, `behind`, `untimed`
+    /// (minutes not measured while time binds), `cooldown` (not ready yet,
+    /// or sharing its cooldown with a better one).
     pub why_code: String,
     pub why: String,
 }
@@ -3500,6 +3742,12 @@ pub struct TodayPlanInfo {
     pub gold: i64,
     pub lines: Vec<PlanLineInfo>,
     pub left_out: Vec<LeftOutInfo>,
+    /// The next step: the index of the line that earns most (the one the
+    /// game's guide shows first), and what to do, in words.
+    #[serde(default)]
+    pub next: Option<u32>,
+    #[serde(default)]
+    pub next_text: Option<String>,
     /// What 100g more, and an hour more, would be worth today (copper),
     /// when that limit binds; behind the "?".
     pub gold_worth: Option<i64>,
@@ -3558,7 +3806,9 @@ impl From<engine::TodayPlan> for TodayPlanInfo {
                     wanted: l.wanted,
                     gold: l.gold,
                     minutes: l.minutes,
+                    minutes_why: l.minutes_why,
                     outcome: OutcomeInfo::from(&l.outcome),
+                    evidence_text: l.evidence_text,
                     stop: l.stop,
                     limit: l.limit,
                     share_cap: l.share_cap,
@@ -3567,10 +3817,16 @@ impl From<engine::TodayPlan> for TodayPlanInfo {
                     sell_text: l.sell_text,
                     duration_hours: l.duration,
                     speed: l.speed,
+                    per_day: l.per_day,
+                    cooldown_secs: l.cooldown_secs,
+                    cooldown_estimated: l.cooldown_estimated,
+                    outlet: l.outlet,
                     why: l.why,
                 })
                 .collect(),
             left_out: p.left_out.into_iter().map(|l| LeftOutInfo { kind: l.kind, item_id: l.item_id, name: l.name, why_code: l.why_code, why: l.why }).collect(),
+            next: p.next.map(|i| i as u32),
+            next_text: p.next_text,
             gold_worth: p.gold_worth,
             hour_worth: p.hour_worth,
             shadow_gold: p.shadow_gold,

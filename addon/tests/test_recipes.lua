@@ -53,11 +53,41 @@ local text = ""
 for _, l in ipairs(a.lines) do text = text .. l[1] .. " | " .. l[2] .. "\n" end
 check(has(text, "Richiede | Alchimia 55 (tu 180)") and has(text, "Profitto a creazione | +121c") and has(text, "Se ne vendono | 400.0 al giorno"), "skill needed next to yours, profit, sales: " .. text)
 
--- At a merchant its price there counts, limited supply included.
-AzerothCapitalDB.merchants = { [7] = { name = "Recipe Seller", at = mock.now, items = { { i = 13517, n = 1, p = 2000, a = 1 } } } }
+-- At a merchant its price there counts when it is the cheaper, limited
+-- supply included; the merchant is named, with how many it had.
+AzerothCapitalDB.merchants = { [7] = { name = "Recipe Seller", at = mock.now, b = ns.ClientBuild(), items = { { i = 13517, n = 1, p = 2000, a = 1 } } } }
 a = R.Advice(13517)
-check(a.price == 2000 and a.crafts == 17 and has(a.verdict, "A 2000c dal mercante si ripaga in 17 creazioni"), "the merchant's price when a merchant sells it")
+check(a.price == 2000 and a.from == "merchant" and a.crafts == 17 and has(a.verdict, "A 2000c dal mercante si ripaga in 17 creazioni"), "the merchant's price when a merchant sells it for less")
+local function lineOf(adv, left) for _, l in ipairs(adv.lines) do if l[1] == left then return l end end end
+local seller = lineOf(a, "Dal mercante")
+check(seller and seller[2] == "Recipe Seller · " .. ns.Money(2000) .. ", ne aveva 1" and seller[3] == "good", "the cheaper merchant named: " .. tostring(seller and seller[2]))
+-- Dearer than the house: the auction counts, the merchant is still said.
+AzerothCapitalDB.merchants[7].items[1].p = 9000
+a = R.Advice(13517)
+check(a.price == 5000 and a.from == "auction" and lineOf(a, "Anche dal mercante"), "the cheaper gold source wins")
+-- Seen under an older build: its price no longer holds.
+AzerothCapitalDB.merchants[7] = { name = "Recipe Seller", at = mock.now, b = "1.59.0.1", items = { { i = 13517, n = 1, p = 2000, a = 1 } } }
+check(R.Advice(13517).price == 5000, "a merchant's price from an older build does not count")
+-- Only for Merchant's Favor: its cost in Favor, no gold value.
+AzerothCapitalDB.merchants[7] = { name = "Quartiermastro", at = mock.now, b = ns.ClientBuild(), items = { { i = 50006, n = 1, f = 150 } } }
+a = R.Advice(50006)
+local fav = a and lineOf(a, "A Favor")
+check(a and fav and fav[2] == "150 · Quartiermastro" and a.price == nil and a.favor.favor == 150, "the Favor cost said: " .. tostring(fav and fav[2]))
+check(a.level == "good" and a.verdict == "A Favor: 150 (Quartiermastro). Ogni creazione rende e il prodotto si vende.", "for Favor only: " .. a.verdict)
 AzerothCapitalDB.merchants = {}
+-- What the game client says of where the recipe comes from, as it says it.
+AzerothCapitalDB.unlearned = AzerothCapitalDB.unlearned or {}
+local savedUnlearned = AzerothCapitalDB.unlearned[3171]
+AzerothCapitalDB.unlearned[3171] = { name = "Minor Healing Potion", prof = "Alchemy", out = 118, min = 1, max = 1, r = { { 2447, 1 } } }
+AzerothCapitalDB.sources = { [3171] = "Venditore: Alchimista Mallory; Zona: Elwynn" }
+a = R.Advice(13517)
+check(a.said == "Venditore: Alchimista Mallory; Zona: Elwynn", "the client's text, as it is: " .. tostring(a.said))
+local tip = { lines = {} }
+function tip:AddDoubleLine(l, r) self.lines[#self.lines + 1] = l .. " | " .. r end
+function tip:AddLine(t) self.lines[#self.lines + 1] = t end
+R.Tooltip(tip, 13517)
+check(tip.lines[#tip.lines] == "Il gioco dice: Venditore: Alchimista Mallory; Zona: Elwynn", "on the tooltip, last: " .. tostring(tip.lines[#tip.lines]))
+AzerothCapitalDB.unlearned[3171], AzerothCapitalDB.sources = savedUnlearned, nil
 
 -- A recipe whose craft loses money.
 a = R.Advice(13518)

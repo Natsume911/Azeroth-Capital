@@ -1,7 +1,7 @@
 //! The "terminal" read-outs of the home screen: profession cooldowns, gold
 //! earned today, the market's trend, and the price references of one item.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -9,6 +9,7 @@ use capital_core::crafting::evaluate;
 use capital_core::ledger::EntryKind;
 use capital_core::market::{House, MarketKey};
 use capital_core::money::Copper;
+use capital_core::recipe::Recipe;
 use capital_core::stats::PricePoint;
 use capital_core::{ItemId, Timestamp, DAY};
 
@@ -41,6 +42,61 @@ pub struct CooldownView {
     pub ready: bool,
     /// Expected profit of one craft in the active market.
     pub profit: Option<Copper>,
+    /// `cooldown_secs` is the table of known cooldowns' (an estimate), not
+    /// the game's own reading.
+    #[serde(default)]
+    pub estimated: bool,
+    /// What the cooldown is worth a day: one craft's profit over its
+    /// length ([`per_day`]).
+    #[serde(default)]
+    pub per_day: Option<Copper>,
+}
+
+/// The setting that keeps how long each profession cooldown lasts, as the
+/// game said it (`{ spell: seconds }`, from the addon's `cdlen`).
+const COOLDOWN_LENGTHS: &str = "cooldowns.length";
+
+/// Keeps the cooldowns' lengths the game gave (the latest reading of each).
+pub(crate) fn keep_cooldown_lengths(db: &capital_store::Store, lengths: &BTreeMap<u32, u32>) -> Result<()> {
+    let mut all = cooldown_lengths(db)?;
+    all.extend(lengths.iter().map(|(k, v)| (*k, *v)));
+    let json = serde_json::to_string(&all).map_err(|e| crate::EngineError::Invalid(e.to_string()))?;
+    Ok(db.set_setting(COOLDOWN_LENGTHS, &json)?)
+}
+
+/// The cooldowns' lengths the game gave, by spell.
+pub(crate) fn cooldown_lengths(db: &capital_store::Store) -> Result<BTreeMap<u32, u32>> {
+    Ok(db.setting(COOLDOWN_LENGTHS)?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default())
+}
+
+/// How long a recipe's cooldown lasts, and whether that is an estimate:
+/// the game's own reading when the addon caught one starting (`read`),
+/// else the recipe's, from the table of known cooldowns
+/// ([`capital_core::recipe::known_cooldown`]), an estimate. `None`: no
+/// length known.
+pub fn cooldown_length(recipe: &Recipe, read: &BTreeMap<u32, u32>) -> Option<(u32, bool)> {
+    if let Some(secs) = std::iter::once(recipe.spell_id).chain(recipe.aliases.iter().copied()).find_map(|id| read.get(&id)) {
+        return Some((*secs, false));
+    }
+    recipe.cooldown_secs.filter(|c| *c > 0).map(|c| (c, true))
+}
+
+/// What a cooldown is worth a day: one craft's profit over the cooldown's
+/// length, a day at least (a plan makes one craft of it a day).
+pub fn per_day(profit: Copper, secs: u32) -> Copper {
+    (profit as f64 * DAY as f64 / f64::from(secs).max(DAY as f64)).round() as Copper
+}
+
+/// The cooldowns that share one: an alchemist's transmutes of a day or
+/// more are counted as one (Arcanite and Legionite share theirs; whether
+/// the elemental ones share it too is not known, so the plan never
+/// counts two transmutes a day); any other recipe has its own.
+pub fn cooldown_group(recipe: &Recipe, secs: u32) -> String {
+    if recipe.name.to_ascii_lowercase().starts_with("transmute") && i64::from(secs) >= DAY / 2 {
+        "transmute".into()
+    } else {
+        format!("spell:{}", recipe.spell_id)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -137,6 +193,7 @@ impl Engine {
         let db = self.db();
         let recipes = merged_recipes(&db)?;
         let book = book_for(&db, &settings, market)?;
+        let read = cooldown_lengths(&db)?;
         let mut out = Vec::new();
         for c in db.characters()? {
             let known = c.known_recipe_set();
@@ -144,15 +201,20 @@ impl Engine {
             for r in recipes.iter().filter(|r| r.has_cooldown() && r.is_known_by(&known)) {
                 let ready_at = std::iter::once(r.spell_id).chain(r.aliases.iter().copied()).find_map(|id| c.cooldowns.get(&id).copied());
                 seen.extend(std::iter::once(r.spell_id).chain(r.aliases.iter().copied()));
+                let length = cooldown_length(r, &read);
+                // A craft whose materials all have a price, or no profit.
+                let profit = book.as_ref().and_then(|(_, b)| evaluate(b, r, true, &settings.crafting)).filter(|e| e.complete).map(|e| e.profit);
                 out.push(CooldownView {
                     character_id: c.id.clone(),
                     character: c.name.clone(),
                     spell_id: r.spell_id,
                     name: r.name.clone(),
-                    cooldown_secs: r.cooldown_secs,
+                    cooldown_secs: length.map(|l| l.0),
                     ready: ready_at.map(|t| t <= now).unwrap_or(true),
                     ready_at,
-                    profit: book.as_ref().and_then(|(_, b)| evaluate(b, r, true, &settings.crafting)).map(|e| e.profit),
+                    profit,
+                    estimated: length.is_some_and(|l| l.1),
+                    per_day: profit.zip(length).map(|(p, (secs, _))| per_day(p, secs)),
                 });
             }
             // Cooldowns the client reported for recipes missing from the
@@ -167,6 +229,8 @@ impl Engine {
                     ready_at: Some(*at),
                     ready: *at <= now,
                     profit: None,
+                    estimated: false,
+                    per_day: None,
                 });
             }
         }
@@ -333,6 +397,39 @@ mod tests {
             PricePoint { at: DAY + 60, price: 110 },
         ];
         assert!((change_from_series(&spiky, DAY + 70).unwrap() - 10.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_cooldowns_length_its_worth_a_day_and_the_ones_that_share_it() {
+        let recipe = |spell_id: u32, name: &str, cd: Option<u32>| Recipe {
+            spell_id,
+            name: name.into(),
+            profession: "alchemy".into(),
+            product_id: 1,
+            yield_min: 1,
+            yield_max: 1,
+            reagents: vec![],
+            recipe_item_id: None,
+            taught_by: vec![],
+            skill_required: None,
+            cooldown_secs: cd,
+            aliases: vec![],
+        };
+        let moon = recipe(18_560, "Mooncloth", capital_core::recipe::known_cooldown("Mooncloth"));
+        let none = BTreeMap::new();
+        assert_eq!(cooldown_length(&moon, &none), Some((342_000, true)), "the table's: an estimate");
+        let read: BTreeMap<u32, u32> = [(18_560, 345_600)].into_iter().collect();
+        assert_eq!(cooldown_length(&moon, &read), Some((345_600, false)), "the game's own reading");
+        assert_eq!(cooldown_length(&recipe(1, "Elixir", None), &none), None);
+        // 42g 76s a craft every 95 hours: about 10g 80s a day.
+        assert_eq!(per_day(427_600, 342_000), 108_025);
+        assert_eq!(per_day(10_000, 3_600), 10_000, "an hour's cooldown: one craft a day in a plan");
+        let arcanite = recipe(17_187, "Transmute: Arcanite", Some(169_200));
+        let water = recipe(17_562, "Transmute: Earth to Water", Some(82_800));
+        let gold = recipe(11_479, "Transmute: Iron to Gold", Some(3_600));
+        assert_eq!(cooldown_group(&arcanite, 169_200), cooldown_group(&water, 82_800), "an alchemist's transmutes of a day: one a day");
+        assert_ne!(cooldown_group(&gold, 3_600), cooldown_group(&arcanite, 169_200));
+        assert_ne!(cooldown_group(&moon, 342_000), cooldown_group(&arcanite, 169_200));
     }
 
     #[test]

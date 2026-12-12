@@ -66,8 +66,15 @@ pub const TK_SOURCE: &str = "tk";
 /// That source's daily candles, as history points (kept as long as the
 /// user's history setting says, like the other daily histories).
 pub const TK_DAILY_SOURCE: &str = "tk_daily";
+/// The addon's own price history of a house (`history` in its save: a
+/// point a day of its scans), added only where the app has no point of
+/// that item and day. Market prices: 30 days, like the scans.
+pub const ADDON_HISTORY_SOURCE: &str = "addon_history";
 /// Longest history the user may choose to keep (other sources).
 pub const MAX_HISTORY_SECS: i64 = 400 * DAY;
+/// The setting that keeps the newest game client build seen
+/// ([`Store::note_client_build`]).
+pub const CLIENT_BUILD: &str = "client.build";
 /// The odds said of a gold goal are kept this long after its deadline.
 pub const GOAL_LOG_AFTER_SECS: i64 = 30 * DAY;
 
@@ -723,6 +730,16 @@ impl Store {
         Ok(prices)
     }
 
+    /// The days from `since` on which a house's history has points of
+    /// `source` (the addon's own history, say), and the items they cover.
+    pub fn history_days_of(&self, market: &MarketKey, source: &str, since: Timestamp) -> Result<(i64, i64)> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(DISTINCT at / 86400), COUNT(DISTINCT item_id) FROM price_history WHERE market = ?1 AND source = ?2 AND at >= ?3",
+            params![market.id(), source, since],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?)
+    }
+
     pub fn history_span(&self, market: &MarketKey) -> Result<Option<(Timestamp, Timestamp, i64)>> {
         Ok(self.conn.query_row(
             "SELECT MIN(at), MAX(at), COUNT(DISTINCT at) FROM price_history WHERE market = ?1",
@@ -781,6 +798,10 @@ impl Store {
     /// * the sales and hourly prices measured per house by
     ///   auctionhouse.tk.gg: [`BLIZZARD_TTL_SECS`] (derived from Blizzard's
     ///   data); its daily candles as long as `keep_secs`;
+    /// * the addon's own price history ([`ADDON_HISTORY_SOURCE`], market
+    ///   prices): [`BLIZZARD_TTL_SECS`]; the player's own disenchants one
+    ///   by one as long as the rest of the record, their counts by band for
+    ///   good (quantities, never gold);
     /// * the lives of the auctions seen in the scans: raw 7 days
     ///   ([`capital_core::lives::RAW_DAYS`]), their curves, hours and scores
     ///   [`BLIZZARD_TTL_SECS`], what the scans saw of the player's own
@@ -793,7 +814,7 @@ impl Store {
         // The hourly prices of auctionhouse.tk.gg derive from Blizzard's
         // data like the scans: 30 days. Its daily candles follow the
         // setting, as the other daily histories do.
-        let mut n = tx.execute("DELETE FROM price_history WHERE source IN ('blizzard', 'tk') AND at < ?1", [ttl])?;
+        let mut n = tx.execute("DELETE FROM price_history WHERE source IN ('blizzard', 'tk', 'addon_history') AND at < ?1", [ttl])?;
         n += tx.execute("DELETE FROM price_history WHERE at < ?1", [now - keep])?;
         n += tx.execute("DELETE FROM tk_daily WHERE day < ?1", [now - keep])?;
         n += tx.execute("DELETE FROM tk_items WHERE COALESCE(history_at, daily_at, 0) < ?1", [ttl])?;
@@ -814,6 +835,9 @@ impl Store {
         n += tx.execute("DELETE FROM plan_value WHERE day < ?1", [own.div_euclid(DAY)])?;
         n += tx.execute("DELETE FROM play_time WHERE day < ?1", [own.div_euclid(DAY)])?;
         n += tx.execute("DELETE FROM goal_log WHERE deadline < ?1", [now - GOAL_LOG_AFTER_SECS])?;
+        // The player's own disenchants one by one: as long as the rest of
+        // the record (the bands' counts stay: quantities, no gold).
+        n += tx.execute("DELETE FROM disenchant_log WHERE at < ?1", [own])?;
         // The lives of the auctions (from Blizzard's data): raw 7 days, what
         // they add up to 30; what the scans saw of the player's own
         // auctions is forgotten after 30 days (the record stays).
@@ -1251,8 +1275,11 @@ impl Store {
     // ------------------------------------------------------ merchant offers
 
     /// Replaces the inventory of each merchant present in `offers` when the
-    /// observation is at least as recent as the stored one.
-    pub fn upsert_merchant_offers(&mut self, offers: &[capital_core::merchant::MerchantOffer]) -> Result<usize> {
+    /// observation is at least as recent as the stored one. An offer keeps
+    /// the client build it was seen under and the character who saw it
+    /// ([`capital_core::merchant::SeenOffer`]; a plain offer knows neither).
+    pub fn upsert_merchant_offers<O: Clone + Into<capital_core::merchant::SeenOffer>>(&mut self, offers: &[O]) -> Result<usize> {
+        let offers: Vec<capital_core::merchant::SeenOffer> = offers.iter().cloned().map(Into::into).collect();
         let tx = self.conn.transaction()?;
         let mut n = 0;
         {
@@ -1262,8 +1289,8 @@ impl Store {
             let mut newest = tx.prepare_cached("SELECT MAX(seen_at) FROM merchant_offers WHERE npc_id = ?1")?;
             let mut clear = tx.prepare_cached("DELETE FROM merchant_offers WHERE npc_id = ?1")?;
             let mut put = tx.prepare_cached(
-                "INSERT OR REPLACE INTO merchant_offers(npc_id, item_id, merchant, faction, price, stack, available, favor, seen_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                "INSERT OR REPLACE INTO merchant_offers(npc_id, item_id, seen_by, merchant, faction, price, stack, available, favor, seen_at, build)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             )?;
             for (npc, _) in npcs {
                 let seen = offers.iter().filter(|o| o.npc_id == npc).map(|o| o.seen_at).max().unwrap_or(0);
@@ -1273,7 +1300,8 @@ impl Store {
                 }
                 clear.execute([npc])?;
                 for o in offers.iter().filter(|o| o.npc_id == npc) {
-                    n += put.execute(params![o.npc_id, o.item_id, o.merchant, o.faction, o.price, o.stack, o.available, o.favor, o.seen_at])?;
+                    let by = o.character.as_deref().unwrap_or("");
+                    n += put.execute(params![o.npc_id, o.item_id, by, o.merchant, o.faction, o.price, o.stack, o.available, o.favor, o.seen_at, o.build])?;
                 }
             }
         }
@@ -1281,24 +1309,60 @@ impl Store {
         Ok(n)
     }
 
+    /// The offers in use ([`capital_core::merchant::current_offers`]): one
+    /// for each merchant and item, seen under the newest client build (the
+    /// offers' own and the client's, [`Store::note_client_build`]), the
+    /// latest seen.
     pub fn merchant_offers(&self) -> Result<Vec<capital_core::merchant::MerchantOffer>> {
+        let client = self.setting(CLIENT_BUILD)?;
+        Ok(capital_core::merchant::current_offers(&self.seen_merchant_offers()?, client.as_deref(), None))
+    }
+
+    /// [`Store::merchant_offers`] for a character: the price it saw itself
+    /// at a merchant it visited, else the latest seen.
+    pub fn merchant_offers_of(&self, character_id: &str) -> Result<Vec<capital_core::merchant::MerchantOffer>> {
+        let client = self.setting(CLIENT_BUILD)?;
+        Ok(capital_core::merchant::current_offers(&self.seen_merchant_offers()?, client.as_deref(), Some(character_id)))
+    }
+
+    /// Every offer stored, whoever saw it under whichever build.
+    pub fn seen_merchant_offers(&self) -> Result<Vec<capital_core::merchant::SeenOffer>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT npc_id, item_id, merchant, faction, price, stack, available, favor, seen_at FROM merchant_offers ORDER BY npc_id, item_id",
+            "SELECT npc_id, item_id, merchant, faction, price, stack, available, favor, seen_at, build, seen_by FROM merchant_offers ORDER BY npc_id, item_id, seen_by",
         )?;
         let rows = stmt.query_map([], |r| {
-            Ok(capital_core::merchant::MerchantOffer {
-                npc_id: r.get(0)?,
-                item_id: r.get(1)?,
-                merchant: r.get(2)?,
-                faction: r.get(3)?,
-                price: r.get(4)?,
-                stack: r.get(5)?,
-                available: r.get(6)?,
-                favor: r.get(7)?,
-                seen_at: r.get(8)?,
+            let by: String = r.get(10)?;
+            Ok(capital_core::merchant::SeenOffer {
+                offer: capital_core::merchant::MerchantOffer {
+                    npc_id: r.get(0)?,
+                    item_id: r.get(1)?,
+                    merchant: r.get(2)?,
+                    faction: r.get(3)?,
+                    price: r.get(4)?,
+                    stack: r.get(5)?,
+                    available: r.get(6)?,
+                    favor: r.get(7)?,
+                    seen_at: r.get(8)?,
+                },
+                build: r.get(9)?,
+                character: Some(by).filter(|b| !b.is_empty()),
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// The game client's build the last save came from: the newest one
+    /// is kept (an offer seen under an older build is no longer used).
+    pub fn note_client_build(&self, build: &str) -> Result<()> {
+        let build = build.trim();
+        if build.is_empty() || build.len() > 40 {
+            return Ok(());
+        }
+        let old = self.setting(CLIENT_BUILD)?;
+        if old.as_deref().is_some_and(|o| capital_core::merchant::compare_builds(o, build) != std::cmp::Ordering::Less) {
+            return Ok(());
+        }
+        self.set_setting(CLIENT_BUILD, build)
     }
 
     // ------------------------------------------------------- demand profile
@@ -1531,6 +1595,117 @@ impl Store {
         }
         tx.commit()?;
         Ok(n)
+    }
+
+    // ------------------------------------------------ the player's disenchants
+
+    /// Stores the addon's running totals of the player's own disenchants by
+    /// band. A band's count only grows: a save that holds fewer of a band
+    /// than the store (an older save) leaves it as it is. Quantities only,
+    /// never gold. Returns the bands written.
+    pub fn upsert_disenchant_bands(&mut self, bands: &[(String, capital_core::disenchant::ObservedBand)], at: Timestamp) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        {
+            let mut put = tx.prepare_cached(
+                "INSERT INTO disenchant_band(band, n, results, seen_at) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(band) DO UPDATE SET n = excluded.n, results = excluded.results, seen_at = excluded.seen_at
+                 WHERE excluded.n >= disenchant_band.n",
+            )?;
+            for (band, b) in bands.iter().filter(|(_, b)| b.n > 0) {
+                n += put.execute(params![band, b.n, serde_json::to_string(&b.results)?, at])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// The player's own disenchants by band (the key the addon writes).
+    pub fn disenchant_bands(&self) -> Result<HashMap<String, capital_core::disenchant::ObservedBand>> {
+        let mut stmt = self.conn.prepare_cached("SELECT band, n, results FROM disenchant_band")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?)))?;
+        let mut out = HashMap::new();
+        for row in rows {
+            let (band, n, results) = row?;
+            let results: Vec<(ItemId, u64)> = serde_json::from_str(&results).unwrap_or_default();
+            out.insert(band, capital_core::disenchant::ObservedBand { n: u32::try_from(n.max(0)).unwrap_or(u32::MAX), results });
+        }
+        Ok(out)
+    }
+
+    /// Stores the player's last disenchants one by one (when, the item,
+    /// its band, what came out): the same one read again is kept once.
+    pub fn insert_disenchant_log(&mut self, log: &[capital_savedvars::export::DisenchantRecord]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        {
+            let mut put = tx.prepare_cached(
+                "INSERT OR IGNORE INTO disenchant_log(at, item_id, band, quality, level, results) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?;
+            for e in log {
+                n += put.execute(params![e.at, e.item_id, e.band, e.quality, e.item_level, serde_json::to_string(&e.results)?])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// The player's disenchants from `since`, oldest first.
+    pub fn disenchant_log(&self, since: Timestamp) -> Result<Vec<capital_savedvars::export::DisenchantRecord>> {
+        let mut stmt = self.conn.prepare_cached("SELECT at, item_id, band, quality, level, results FROM disenchant_log WHERE at >= ?1 ORDER BY at, item_id")?;
+        let rows = stmt.query_map([since], |r| {
+            let results: String = r.get(5)?;
+            Ok(capital_savedvars::export::DisenchantRecord {
+                at: r.get(0)?,
+                item_id: r.get(1)?,
+                band: r.get(2)?,
+                quality: r.get(3)?,
+                item_level: r.get(4)?,
+                results: serde_json::from_str(&results).unwrap_or_default(),
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Replaces what a character is known to know among the recipes that
+    /// make no item (enchantments). Returns the recipes written.
+    pub fn put_known_effects(&mut self, character_id: &str, effects: &[capital_savedvars::export::KnownEffect], at: Timestamp) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        tx.execute("DELETE FROM known_effect WHERE character_id = ?1", [character_id])?;
+        {
+            let mut put = tx.prepare_cached(
+                "INSERT OR REPLACE INTO known_effect(character_id, spell_id, name, profession, reagents, seen_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?;
+            for e in effects {
+                let reagents: Vec<[u32; 2]> = e.reagents.iter().map(|g| [g.item_id, g.quantity]).collect();
+                n += put.execute(params![character_id, e.spell_id, e.name, e.profession, serde_json::to_string(&reagents)?, at])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// The recipes that make no item each character knows (all characters'
+    /// when `character_id` is `None`), by character then recipe.
+    pub fn known_effects(&self, character_id: Option<&str>) -> Result<Vec<(String, capital_savedvars::export::KnownEffect)>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT character_id, spell_id, name, profession, reagents FROM known_effect WHERE ?1 IS NULL OR character_id = ?1 ORDER BY character_id, spell_id",
+        )?;
+        let rows = stmt.query_map([character_id], |r| {
+            let reagents: String = r.get(4)?;
+            let pairs: Vec<[u32; 2]> = serde_json::from_str(&reagents).unwrap_or_default();
+            Ok((
+                r.get::<_, String>(0)?,
+                capital_savedvars::export::KnownEffect {
+                    spell_id: r.get(1)?,
+                    name: r.get(2)?,
+                    profession: r.get(3)?,
+                    reagents: pairs.into_iter().map(|[item_id, quantity]| Reagent { item_id, quantity }).collect(),
+                },
+            ))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     /// Stores the daily candles of an item from auctionhouse.tk.gg (a day

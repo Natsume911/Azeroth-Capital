@@ -7,11 +7,15 @@
 -- after; at the bottom, the key that does the same as the button, or a
 -- small button to choose one.
 --
--- The order: new data from the app > the mail at the mailbox > buy (the
--- plan, the path to 300) > merchant reagents > the bank > craft (the plan,
--- the stock for the reset, the path) > sell (the bags, the reset's lot of
--- today) > undercuts > all done. Every press of the button or the key is
--- one action of yours, as Blizzard's rules ask; nothing runs on its own.
+-- The order: new data from the app > the first step of the app's plan of
+-- the day (while its data is fresh: one source for the next step, the
+-- line the app ranks first, in its words) > the mail at the mailbox > buy
+-- (the plan, the path to 300) > merchant reagents > the bank > craft (the
+-- plan, the stock for the reset, the path) > sell (the bags, the reset's
+-- lot of today) > undercuts > all done. Without the app, or with its data
+-- older than STALE_HOURS, the addon's own order alone. Every press of the
+-- button or the key is one action of yours, as Blizzard's rules ask;
+-- nothing runs on its own.
 --
 -- The card is one of the optional panels: off by default, it opens from
 -- the minimap button (click) and /ac hud. Without it the day is said in
@@ -242,6 +246,62 @@ function S.Crafts()
 	return out
 end
 
+-- The first step of the app's plan of the day (its `today.first`: the
+-- line the app ranks first, { k, i, s, n, g, v, t }), while the app's data
+-- is fresh and the step is not done yet; nil without the app, with data
+-- older than STALE_HOURS, or with nothing to do.
+function S.PlanStep()
+	local d = ns.AppData()
+	local age = d and S.DataAgeHours()
+	if not age or age > STALE_HOURS then return nil end
+	local today = ns.Lists().today
+	local f = type(today) == "table" and type(today.first) == "table" and today.first or nil
+	if not (f and type(f.t) == "string" and f.t ~= "" and type(f.k) == "string") then return nil end
+	local n, item = tonumber(f.n) or 0, tonumber(f.i)
+	-- Done since the app made its plan: the crafts made, the units bought,
+	-- the goods sold.
+	if f.k == "craft" or f.k == "cooldown" then
+		local C = ns.CraftQueue
+		local spell = tonumber(f.s)
+		if n > 0 and spell and spell > 0 and C and C.Done and C.Done(spell) >= n then return nil end
+	elseif f.k == "flip" or f.k == "disenchant" or f.k == "carry" then
+		local bought = (ns.Queue and ns.Queue.Ledger and ns.Queue.Ledger().bought) or {}
+		if n > 0 and item and (bought[item] or 0) >= n then return nil end
+	elseif f.k == "resale" then
+		if n > 0 and item and bagCount(item) >= n then return nil end
+	elseif f.k == "sell" then
+		if item and bagCount(item) == 0 then return nil end
+	end
+	return f
+end
+
+-- The guide's task for the plan's first step: where it is done (the
+-- auction house for what is bought there first, the merchant, the
+-- profession window), what it is expected to add.
+function S.PlanTask(f)
+	local place
+	local sch = ns.db and ns.db.schematics and ns.db.schematics[tonumber(f.s) or 0]
+	if f.k == "resale" then
+		place = "merchant"
+	elseif (f.k == "craft" or f.k == "cooldown") and not positive(tonumber(f.g)) then
+		place = "craft"
+	else
+		place = "auction"
+	end
+	local gain = tonumber(f.v)
+	local detail
+	if gain and gain ~= 0 then
+		-- Under a gold in silver and copper, else in whole gold.
+		local amount = math.abs(gain) < 10000 and ns.Coins(gain) or S.GoldText(gain)
+		detail = f.k == "sell" and string.format(ns.T("Dal piano dell'app · in più rispetto al mercante: circa %s", "From the app's plan · over a merchant's price: about %s"), amount)
+			or string.format(ns.T("Dal piano dell'app · guadagno previsto circa %s", "From the app's plan · expected gain about %s"), amount)
+	else
+		detail = ns.T("Dal piano dell'app", "From the app's plan")
+	end
+	return { key = "plan", kind = f.k, place = place, item = tonumber(f.i), spell = tonumber(f.s), n = tonumber(f.n), prof = place == "craft" and sch and sch.prof or nil,
+		title = ns.Plain(f.t), detail = detail }
+end
+
 -- What there is to do, in the guide's order. Each task: { key, title,
 -- place (where it is done), and what its action needs }. Reads only.
 function S.Tasks()
@@ -261,6 +321,9 @@ function S.Tasks()
 			detail = ns.T("Nell'app passa al mercato di questo personaggio, poi Sincronizza nel terminale.", "In the app switch to this character's market, then Sync in the terminal.") })
 		return tasks
 	end
+	-- One source for the next step: the app's plan first, while fresh.
+	local step = S.PlanStep()
+	if step then table.insert(tasks, S.syncReady and 2 or 1, S.PlanTask(step)) end
 	local lists = ns.Lists()
 	local bought = (Q and Q.Ledger and Q.Ledger().bought) or {}
 
@@ -537,7 +600,7 @@ function S.ButtonFor(t)
 	if t.key == "other" or t.key == "capital" or t.key == "disenchant" then return { kind = "none" } end
 	-- At a merchant already: its goods' labels say what to buy, the click is
 	-- the player's.
-	if t.key == "resale" and S.at == "merchant" then return { kind = "none" } end
+	if (t.key == "resale" or (t.key == "plan" and t.kind == "resale")) and S.at == "merchant" then return { kind = "none" } end
 	local E, C = ns.Errands, ns.CraftQueue
 	if t.here then
 		if t.place == "auction" then

@@ -54,6 +54,16 @@ function S.Name(item, line)
 	return type(n) == "string" and ns.Plain(n) or ("#" .. tostring(item))
 end
 
+-- The reserve kept on `base`, the gold the plan was made with: `share` of
+-- it, rounded half up; a share outside 0 ≤ share < 1 is S.RESERVE. The
+-- engine's rule too (leveling.rs `reserve_of`; the shared cases are
+-- fixtures/parity.lua's `capital`).
+function S.Reserve(base, share)
+	share = tonumber(share)
+	if not (share and share == share and share >= 0 and share < 1) then share = S.RESERVE end
+	return math.floor(math.max(0, num(base)) * share + 0.5)
+end
+
 -- The gold there is to spend now (the gold of the moment less the plan's
 -- reserve), the reserve and the gold. The reserve is a share of the gold
 -- the plan was made with: it stays put as purchases spend the gold, so
@@ -63,8 +73,6 @@ function S.Budget(lists)
 	lists = lists or ns.Lists()
 	local plan = type(lists.plan) == "table" and lists.plan or {}
 	local money = (GetMoney and GetMoney()) or 0
-	local share = tonumber(plan.reserve)
-	if not (share and share >= 0 and share < 1) then share = S.RESERVE end
 	local guid = UnitGUID and UnitGUID("player")
 	local mine = not (type(plan.who) == "string" and plan.who ~= "" and guid ~= nil and plan.who ~= guid)
 	local base = mine and tonumber(plan.gold) or nil
@@ -72,8 +80,9 @@ function S.Budget(lists)
 		local session = ns.Session
 		base = (session and tonumber(session.startMoney)) or money
 	end
-	local reserve = math.floor(base * share + 0.5)
-	return math.max(0, money - reserve), reserve, money
+	local reserve = S.Reserve(base, plan.reserve)
+	-- (Also the base and the share, for the capital rule: Leveling.lua.)
+	return math.max(0, money - reserve), reserve, money, base, plan.reserve
 end
 
 -- What the character holds of an item: bags and bank, the mailbox as last
@@ -215,13 +224,15 @@ end
 --   batches  { spell, name, left, fit, limit, short, cost, reagents = {
 --            { i, name, per, vendor, held, buy, cost, missing } } }
 --   why      a line for each batch that fits no craft
---   spendable, reserve, money, left (the gold the plan's purchases leave)
+--   spendable, reserve, money, left (the gold the plan's purchases leave),
+--            base and share (the gold the reserve is a share of, and the share)
 function S.Compute(opts)
 	opts = opts or {}
 	local out = { lines = {}, loose = {}, batches = {}, why = {}, spent = 0 }
 	local lists = ns.Lists()
-	local spendable, reserve, money = S.Budget(lists)
+	local spendable, reserve, money, base, share = S.Budget(lists)
 	out.spendable, out.reserve, out.money, out.left = spendable, reserve, money, spendable
+	out.base, out.share = base, share
 	if not (ns.AppData and ns.AppData()) then return out end
 	local plan = type(lists.plan) == "table" and lists.plan or {}
 	out.planGold = tonumber(plan.gold)

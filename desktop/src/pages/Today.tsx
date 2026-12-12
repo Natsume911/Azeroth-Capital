@@ -7,7 +7,7 @@
 
 import "./Dashboard.css";
 import type { ComponentChildren } from "preact";
-import { ArrowLeftRight, Hammer, Repeat2, Sparkles, Store as StoreIcon, Swords, Tag, TriangleExclamationPoint } from "lucide-preact";
+import { ArrowLeftRight, Hammer, Hourglass, Repeat2, Sparkles, Store as StoreIcon, Swords, Tag, TriangleExclamationPoint } from "lucide-preact";
 import type { LucideIcon } from "lucide-preact";
 import { L } from "../i18n";
 import * as Fmt from "../format";
@@ -16,6 +16,7 @@ import { engine, type GameEventInfo, type GoalLogInfo, type GoldGoalInfo, type G
 import { Chip, Disclosure, EmptyLine, Money, MoneyField, OutcomeFigure, Panel, Segmented, Spinner, TipLines, rangeScale, useTip, type RangeScale } from "../components/ui";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { GoldLink, SetupStep, StockRow, chooseGameFolder, countdown, dayStart, installAddon, measured, refreshNow, howInGame, howInGameLabel } from "./DashboardParts";
+import { GoalPlanBody, ProfessionPicker, choiceKey, goalPlanHelp, saveProfessionGoal, type GoalKind } from "./GoalPlan";
 
 export function TodayPage() {
   const { app, nav } = useStore();
@@ -105,13 +106,15 @@ export function TodayPage() {
 // ----------------------------------------------------------- today's plan
 
 /** The kinds of a line, in the order the plan lists them. */
-const KINDS = ["craft", "flip", "resale", "disenchant", "carry", "sell"];
+const KINDS = ["cooldown", "craft", "flip", "resale", "disenchant", "carry", "sell"];
 
 /** The symbol of each kind of line. */
 function kindIcon(kind: string): LucideIcon {
   switch (kind) {
     case "craft":
       return Hammer;
+    case "cooldown":
+      return Hourglass;
     case "flip":
       return Repeat2;
     case "resale":
@@ -129,6 +132,8 @@ function kindName(kind: string): string {
   switch (kind) {
     case "craft":
       return L("Creazioni", "Crafts");
+    case "cooldown":
+      return L("Cooldown pronti", "Cooldowns ready");
     case "flip":
       return L("Compra e rivendi", "Buy and resell");
     case "resale":
@@ -155,8 +160,12 @@ function pace(t: TodayPlanInfo): string {
 function planHelp(t: TodayPlanInfo | null): string[] {
   const out = [
     L(
-      "Guadagno previsto oggi, netto: dopo il taglio della casa d'aste e i depositi delle aste che scadono. Creazioni, occasioni, scambi tra case e vendite dalle scorte insieme; una vendita dalle scorte conta quello che aggiunge al prezzo del mercante. La scorta per il reset è a parte e non si somma.",
-      "Today's expected gain, net: after the auction house cut and the deposits of listings that expire. Crafts, bargains, trades between houses and sales from stock together; a sale from stock counts what it adds over a merchant's price. The stock for the reset is apart and not added.",
+      "Guadagno previsto oggi, netto: dopo il taglio della casa d'aste e i depositi delle aste che scadono. Creazioni, cooldown pronti, occasioni, scambi tra case e vendite dalle scorte insieme; una vendita dalle scorte conta quello che aggiunge al prezzo del mercante. La scorta per il reset è a parte e non si somma.",
+      "Today's expected gain, net: after the auction house cut and the deposits of listings that expire. Crafts, ready cooldowns, bargains, trades between houses and sales from stock together; a sale from stock counts what it adds over a merchant's price. The stock for the reset is apart and not added.",
+    ),
+    L(
+      "Sotto ogni riga, per ogni tipo allo stesso modo: il capitale che impegna, i minuti misurati sulle tue sessioni (o perché non lo sono: il viaggio, il mercante), in quanti giorni rientra l'oro (le stesse regole delle tue scorte), quante volte su 10 perde e su che cosa si basa. Quando stringe il tempo, ciò che non ha minuti misurati resta fuori.",
+      "Under each line, the same way for every kind: the gold it ties up, the minutes measured on your sessions (or why they are not: the trip, the merchant), in how many days the gold is back (the same rule as your stock), how many times in 10 it loses and what it rests on. When time is short, what has no measured minutes is left out.",
     ),
   ];
   if (!t) return out;
@@ -335,13 +344,13 @@ function FoldedRows<T>(p: { rows: T[]; value: (r: T) => number; row: (r: T, i: n
 
 /** A plan line's own page: a craft its recipe in Production › Plan, anything else its item. */
 function openLine(l: { kind: string; item_id: number; spell_id: number; name: string }) {
-  if (l.kind === "craft" && l.spell_id > 0) store.openRecipe(l.spell_id);
+  if ((l.kind === "craft" || l.kind === "cooldown") && l.spell_id > 0) store.openRecipe(l.spell_id);
   else if (l.item_id > 0) store.openItem(l.item_id, l.name);
 }
 
-/** A purchase from a merchant to sell at auction, or at auction to disenchant, is a bargain too. */
+/** A purchase from a merchant to sell at auction, or at auction to disenchant, is a bargain too; a cooldown's craft is a craft. */
 function purposeOf(kind: string) {
-  return Fmt.purpose(kind === "resale" || kind === "disenchant" ? "flip" : kind);
+  return Fmt.purpose(kind === "resale" || kind === "disenchant" ? "flip" : kind === "cooldown" ? "craft" : kind);
 }
 
 /** What a line is for, as its coloured tag (the addon's words). */
@@ -350,13 +359,50 @@ function PurposeChip(p: { kind: string }) {
   return <Chip text={tag.text} color={tag.color} title={tag.title} />;
 }
 
+/** Days to cash in words: `in giornata`, `~2 giorni`; unknown, said so. */
+function cashWords(days: number | null): string {
+  if (days === null || !Number.isFinite(days)) return L("sconosciuto", "unknown");
+  if (days <= 1) return L("in giornata", "within the day");
+  const n = Math.max(2, Math.round(days));
+  return L(`~${n} giorni`, `~${n} days`);
+}
+
+/** The chance of a loss, with the band; without one, said so. */
+function lossWords(o: OutcomeInfo): string {
+  if (!Fmt.hasBand(o) || o.loss_tenths === null) return L("senza fascia", "no range");
+  const n = o.loss_tenths;
+  if (n <= 0) return L("meno di 1 volta su 10", "less than once in 10");
+  if (n >= 10) return L("più di 9 volte su 10", "more than 9 times in 10");
+  return n === 1 ? L("1 volta su 10", "1 time in 10") : L(`${n} volte su 10`, `${n} times in 10`);
+}
+
 /**
- * A line of the plan on one row: its symbol and `12× name`, what it is for,
+ * The figures every line carries, the same way whatever its kind: the gold
+ * it ties up, its minutes (or why they are not measured), the days until
+ * its gold is back, how often it loses, what the figures rest on; a
+ * cooldown's worth a day. One number each, with its label; the sentence
+ * behind each on hover.
+ */
+function lineFigures(l: PlanLineInfo): { label: string; value: string; title?: string }[] {
+  const minutes = l.minutes !== null && Number.isFinite(l.minutes) ? Fmt.int(Math.max(1, Math.round(l.minutes))) : L("non misurati", "not measured");
+  const out: { label: string; value: string; title?: string }[] = [
+    { label: L("Capitale", "Capital"), value: Fmt.coins(l.gold), title: l.kind === "sell" ? L("Merce già tua: nessun oro da spendere.", "Goods already yours: no gold to spend.") : undefined },
+    { label: L("Minuti", "Minutes"), value: minutes, title: l.minutes_why ?? undefined },
+    { label: L("Incasso", "Cash back"), value: cashWords(l.sell_days), title: l.sell_text ?? undefined },
+    { label: L("Perde", "Loses"), value: lossWords(l.outcome) },
+    { label: L("Prova", "Evidence"), value: l.evidence_text },
+  ];
+  if (l.per_day !== null) out.splice(1, 0, { label: L("Al giorno", "A day"), value: Fmt.coins(l.per_day), title: l.why });
+  return out;
+}
+
+/**
+ * A line of the plan: on one row its symbol and `12× name`, what it is for,
  * the tags of why it has that quantity (a sale's length and speed, the
- * limit that cut it, how long a batch takes to sell), the median and its
- * band as a bar; the band in words, the whole reason and the units already
- * on sale in its tooltip. A click opens the recipe in the plan (a craft)
- * or the item.
+ * limit that cut it), the median and its band as a bar; under it the
+ * figures every line carries ([`lineFigures`]); the band in words and the
+ * whole reason in its tooltip. A click opens the recipe in the plan (a
+ * craft, a cooldown) or the item.
  */
 function PlanLine(p: { l: PlanLineInfo; scale: RangeScale | null }) {
   const l = p.l;
@@ -364,28 +410,36 @@ function PlanLine(p: { l: PlanLineInfo; scale: RangeScale | null }) {
   const Icon = kindIcon(l.kind);
   const name = `${Fmt.int(l.quantity)}× ${l.name}`;
   const speed = Fmt.speedChip(l.speed);
-  const limit = Fmt.limitChip(l.stop, l.limit);
-  const sells = Fmt.sellDaysChip(l.sell_days);
+  const limit = l.kind === "cooldown" ? null : Fmt.limitChip(l.stop, l.limit);
   const inert = l.item_id === 0;
   // A sale's reason is its length and speed, already on the chips.
   const chipsSayWhy = l.kind === "sell" && l.stop === "whole";
   const over = l.kind === "sell" ? L("In più rispetto al mercante.", "Over a merchant's price.") : null;
   return (
-    <button type="button" class={`dx-line dx-plan-line ${inert ? "inert" : ""}`} aria-disabled={inert} onClick={() => !inert && openLine(l)} {...tip.anchor}>
-      <span class="dx-plan-icon" aria-hidden="true">
-        <Icon size={14} />
-      </span>
-      <span class="dx-plan-name dx-1line">{name}</span>
-      <span class="dx-plan-tags">
-        <PurposeChip kind={l.kind} />
-        {l.duration_hours !== null && <Chip text={`${l.duration_hours} h`} color="var(--secondary)" />}
-        {speed && <Chip text={speed} color={Fmt.sellSpeedColor(l.speed)} />}
-        {limit && <Chip text={limit.text} color={limit.color} />}
-        {sells && <Chip text={sells.text} color={sells.color} />}
-      </span>
-      <OutcomeFigure o={l.outcome} fallback={l.outcome.mean} loss scale={p.scale} tip={false} />
-      {tip.pop(<TipLines title={name} lines={[over, ...Fmt.outcomeTip(l.outcome, l.outcome.mean)]} note={[chipsSayWhy ? null : l.why || null, l.sell_text]} />)}
-    </button>
+    <div class="dx-plan-entry">
+      <button type="button" class={`dx-line dx-plan-line ${inert ? "inert" : ""}`} aria-disabled={inert} onClick={() => !inert && openLine(l)} {...tip.anchor}>
+        <span class="dx-plan-icon" aria-hidden="true">
+          <Icon size={14} />
+        </span>
+        <span class="dx-plan-name dx-1line">{name}</span>
+        <span class="dx-plan-tags">
+          <PurposeChip kind={l.kind} />
+          {l.outlet === "disenchant" && <Chip text={L("da disincantare", "to disenchant")} color="var(--secondary)" />}
+          {l.duration_hours !== null && <Chip text={`${l.duration_hours} h`} color="var(--secondary)" />}
+          {speed && <Chip text={speed} color={Fmt.sellSpeedColor(l.speed)} />}
+          {limit && <Chip text={limit.text} color={limit.color} />}
+        </span>
+        <OutcomeFigure o={l.outcome} fallback={l.outcome.mean} loss scale={p.scale} tip={false} />
+        {tip.pop(<TipLines title={name} lines={[over, ...Fmt.outcomeTip(l.outcome, l.outcome.mean)]} note={[chipsSayWhy ? null : l.why || null, l.sell_text]} />)}
+      </button>
+      <div class="dx-plan-figures caption">
+        {lineFigures(l).map((f) => (
+          <span key={f.label} class="dx-plan-figure" title={f.title}>
+            <span class="dx-plan-figure-label">{f.label}</span> <span class="selectable">{f.value}</span>
+          </span>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -516,12 +570,14 @@ function ResetLine(p: { l: ResetStockLineInfo; scale: RangeScale | null }) {
 
 // ------------------------------------------------------------ next move
 
-/** What a line asks to do, in one imperative sentence. */
+/** What a line asks to do, in one imperative sentence (the engine's words, `next_text`, for the line it ranks first). */
 function moveWhat(l: PlanLineInfo): string {
   const n = `${Fmt.int(l.quantity)}× ${l.name}`;
   switch (l.kind) {
     case "craft":
       return l.gold > 0 ? L(`Compra i materiali e crea ${n}`, `Buy the materials and craft ${n}`) : L(`Crea ${n}`, `Craft ${n}`);
+    case "cooldown":
+      return l.gold > 0 ? L(`Compra i materiali e crea ${n} (cooldown pronto)`, `Buy the materials and craft ${n} (cooldown ready)`) : L(`Crea ${n} (cooldown pronto)`, `Craft ${n} (cooldown ready)`);
     case "flip":
       return L(`Compra ${n} e rimettili all'asta`, `Buy ${n} and post them again`);
     case "resale":
@@ -540,6 +596,7 @@ function moveWhere(l: PlanLineInfo): string {
   const strip = L("casa d'aste, riga «Da comprare» sopra la ricerca (quantità già scritta)", "auction house, «To buy» row over the search (quantity written)");
   switch (l.kind) {
     case "craft":
+    case "cooldown":
       return l.gold > 0
         ? `${strip}; ${L("poi la finestra della professione, quantità già scritta", "then the profession window, quantity written")}`
         : L("finestra della professione: la ricetta è segnata in oro, la quantità già scritta", "the profession window: the recipe is marked in gold, the quantity written");
@@ -630,7 +687,10 @@ function NextMovePanel(p: { plan: TodayPlanInfo | null; loaded: boolean; ready: 
   if (!app) return null;
   const t = p.plan;
   const setup = !p.ready ? setupMove(app, p.quotes) : null;
-  const top = t && t.lines.length > 0 ? [...t.lines].sort((a, b) => lineValue(b) - lineValue(a))[0] : null;
+  // The engine's next step (the one the game's guide shows first), else
+  // the line that earns most.
+  const top = t && t.lines.length > 0 ? ((t.next !== null ? t.lines[t.next] : undefined) ?? [...t.lines].sort((a, b) => lineValue(b) - lineValue(a))[0]) : null;
+  const what = top && t && t.next !== null && t.lines[t.next] === top && t.next_text ? t.next_text : top ? moveWhat(top) : "";
   if (!setup && !top) return null;
   let body: ComponentChildren;
   if (setup) {
@@ -657,7 +717,7 @@ function NextMovePanel(p: { plan: TodayPlanInfo | null; loaded: boolean; ready: 
       <div class="dx-move-main">
         <div class="row dx-move-head">
           <button type="button" class="btn link dx-move-what" onClick={() => openLine(top)}>
-            {moveWhat(top)}
+            {what}
           </button>
           <PurposeChip kind={top.kind} />
         </div>
@@ -745,11 +805,11 @@ function listWords(names: string[], max = 3): string {
 
 /** What today's plan buys: the materials of its crafts, the bargains and the trades between houses, and the gold it spends. */
 function buyText(lines: PlanLineInfo[]): string {
-  const buys = lines.filter((l) => (l.kind === "craft" && l.gold > 0) || l.kind === "flip" || l.kind === "resale" || l.kind === "disenchant" || l.kind === "carry");
+  const buys = lines.filter((l) => ((l.kind === "craft" || l.kind === "cooldown") && l.gold > 0) || l.kind === "flip" || l.kind === "resale" || l.kind === "disenchant" || l.kind === "carry");
   if (buys.length === 0) return L("Niente da comprare: i materiali li hai già.", "Nothing to buy: you already have the materials.");
   const names = buys.map((l) => {
     const n = `${Fmt.int(l.quantity)}× ${l.name}`;
-    if (l.kind === "craft") return L(`i materiali per ${n}`, `the materials for ${n}`);
+    if (l.kind === "craft" || l.kind === "cooldown") return L(`i materiali per ${n}`, `the materials for ${n}`);
     return `${n} (${purposeOf(l.kind).text})`;
   });
   const spend = buys.reduce((n, l) => n + l.gold, 0);
@@ -758,7 +818,7 @@ function buyText(lines: PlanLineInfo[]): string {
 
 /** What today's plan crafts. */
 function craftText(lines: PlanLineInfo[]): string {
-  const crafts = lines.filter((l) => l.kind === "craft");
+  const crafts = lines.filter((l) => l.kind === "craft" || l.kind === "cooldown");
   if (crafts.length === 0) return L("Nessuna creazione oggi.", "No crafts today.");
   return listWords(crafts.map((l) => `${Fmt.int(l.quantity)}× ${l.name}`)) + ".";
 }
@@ -768,7 +828,7 @@ function sellText(lines: PlanLineInfo[]): string {
   const here = lines.filter((l) => l.kind !== "carry");
   const away = lines.filter((l) => l.kind === "carry");
   const names = here.map((l) =>
-    l.kind === "craft"
+    l.kind === "craft" || l.kind === "cooldown"
       ? L(`${l.name} (dalle creazioni)`, `${l.name} (from the crafts)`)
       : l.kind === "disenchant"
         ? L(`quello che danno ${Fmt.int(l.quantity)}× ${l.name} disincantati`, `what ${Fmt.int(l.quantity)}× ${l.name} give disenchanted`)
@@ -1050,32 +1110,40 @@ function RecordLine(p: { line: string }) {
 }
 
 /**
- * The gold goal kept in the engine's settings, with the chance of reaching
+ * The goal: gold kept in the engine's settings, with the chance of reaching
  * it by its deadline from the account's own days, what it needs a day,
- * what moves the odds most and when it comes; under it, the record's line.
- * A goal the first builds kept in the window's storage moves to the engine
- * once (never into the demo's database).
+ * what moves the odds most and when it comes; or a profession of a
+ * character at 300 (a choice: its gold derived from the path, funded in
+ * stages, GoalPlan.tsx). Under it, the record's line. A goal the first
+ * builds kept in the window's storage moves to the engine once (never
+ * into the demo's database).
  */
 function GoalPanel() {
   const { app } = useStore();
   const quiet = { quiet: true };
-  const g = useLoad(() => engine.goal(), [app?.settings?.goal_gold, app?.settings?.goal_deadline], quiet);
+  const [saved, setSaved] = useState(0);
+  const g = useLoad(() => engine.goal(), [app?.settings?.goal_gold, app?.settings?.goal_deadline, saved], quiet);
+  const planned = useLoad(() => engine.goalPlan(), [app?.settings?.goal_gold, app?.settings?.goal_deadline, saved], quiet);
   const log = useLoad(() => engine.goalLog(), [g.data], quiet);
   const record = useLoad(() => engine.trackRecord(), [], quiet);
   const [editing, setEditing] = useState(false);
+  const [kind, setKind] = useState<GoalKind>("gold");
+  const choices = useLoad(() => (editing ? engine.goalChoices() : Promise.resolve([])), [editing], quiet);
+  const [picked, setPicked] = useState("");
   const [amount, setAmount] = useState<number | null>(null);
   const [date, setDate] = useState("");
   const migrated = useRef(false);
   const loaded = g.data !== undefined && !g.loading;
   const goal = g.data ?? null;
+  const plan = planned.data ?? null;
 
   // The goal of the first builds, moved to the engine once.
   useEffect(() => {
-    if (migrated.current || !app || app.demo || !loaded) return;
+    if (migrated.current || !app || app.demo || !loaded || planned.loading) return;
     migrated.current = true;
     const local = oldGoal();
     if (!local) return;
-    if (goal) {
+    if (goal || plan) {
       localStorage.removeItem(OLD_GOAL_KEY);
       return;
     }
@@ -1083,49 +1151,94 @@ function GoalPanel() {
       if (ok) localStorage.removeItem(OLD_GOAL_KEY);
       else migrated.current = false;
     });
-  }, [loaded, goal, app?.demo]);
+  }, [loaded, goal, plan, planned.loading, app?.demo]);
 
   // The goal kept in the settings, also when its odds could not be worked out.
   const kept = goal ?? (app?.settings?.goal_gold != null && app.settings.goal_deadline != null ? { goal: app.settings.goal_gold, deadline: app.settings.goal_deadline } : null);
   const edit = () => {
+    setKind(plan ? "profession" : "gold");
+    setPicked(plan ? `${plan.character_id}|${plan.profession}` : "");
     setAmount(kept?.goal ?? null);
-    setDate(dateField(kept?.deadline ?? Date.now() / 1000 + 14 * 86_400));
+    setDate(dateField(plan?.deadline ?? kept?.deadline ?? Date.now() / 1000 + 14 * 86_400));
     setEditing(true);
   };
+  const professions = (choices.data ?? []).filter((c) => c.kind === "profession");
+  const choice = professions.find((c) => choiceKey(c) === picked) ?? professions[0] ?? null;
   const save = async () => {
     // The end of the chosen day, local time.
     const deadline = Math.floor(new Date(`${date}T23:59:00`).getTime() / 1000);
-    if (!amount || amount <= 0 || !(deadline > Date.now() / 1000)) return;
-    if (await saveGoal(amount, deadline)) setEditing(false);
+    if (!(deadline > Date.now() / 1000)) return;
+    if (kind === "profession") {
+      if (choice && (await saveProfessionGoal(choice, deadline))) {
+        setEditing(false);
+        setSaved((n) => n + 1);
+      }
+      return;
+    }
+    if (!amount || amount <= 0) return;
+    if (await saveGoal(amount, deadline)) {
+      setEditing(false);
+      setSaved((n) => n + 1);
+    }
   };
   const clear = async () => {
     if (await saveGoal(null, null)) {
       if (!app?.demo) localStorage.removeItem(OLD_GOAL_KEY);
       setEditing(false);
+      setSaved((n) => n + 1);
     }
   };
 
   let body;
   if (editing) {
     body = (
-      <div class="row wrap">
-        <span>{L("Voglio arrivare a", "I want to reach")}</span>
-        <MoneyField value={amount} onChange={setAmount} placeholder="1000g" width={130} label={L("Obiettivo", "Goal")} />
-        <span>{L("entro il", "by")}</span>
-        <input type="date" value={date} aria-label={L("Scadenza", "Deadline")} onInput={(e) => setDate((e.target as HTMLInputElement).value)} />
-        <button class="btn primary" disabled={!amount} onClick={() => void save()}>
-          {L("Imposta", "Set")}
-        </button>
-        <button class="btn" onClick={() => setEditing(false)}>
-          {L("Annulla", "Cancel")}
-        </button>
-        {kept && (
-          <button class="btn danger-text" onClick={() => void clear()}>
-            {L("Togli l'obiettivo", "Remove the goal")}
+      <div class="col" style={{ gap: "8px" }}>
+        <Segmented<GoalKind>
+          value={kind}
+          options={[
+            { value: "gold", label: L("Oro", "Gold") },
+            { value: "profession", label: L("Professione a 300", "Profession to 300") },
+          ]}
+          onChange={setKind}
+        />
+        <div class="row wrap">
+          {kind === "gold" ? (
+            <>
+              <span>{L("Voglio arrivare a", "I want to reach")}</span>
+              <MoneyField value={amount} onChange={setAmount} placeholder="1000g" width={130} label={L("Obiettivo", "Goal")} />
+            </>
+          ) : (
+            <>
+              <span>{L("Voglio portare a 300", "I want to take to 300")}</span>
+              <ProfessionPicker choices={choices.data ?? []} value={choice ? choiceKey(choice) : ""} onChange={setPicked} />
+            </>
+          )}
+          <span>{L("entro il", "by")}</span>
+          <input type="date" value={date} aria-label={L("Scadenza", "Deadline")} onInput={(e) => setDate((e.target as HTMLInputElement).value)} />
+          <button class="btn primary" disabled={kind === "gold" ? !amount : !choice} onClick={() => void save()}>
+            {L("Imposta", "Set")}
           </button>
+          <button class="btn" onClick={() => setEditing(false)}>
+            {L("Annulla", "Cancel")}
+          </button>
+          {(kept || plan) && (
+            <button class="btn danger-text" onClick={() => void clear()}>
+              {L("Togli l'obiettivo", "Remove the goal")}
+            </button>
+          )}
+        </div>
+        {kind === "profession" && (
+          <div class="caption">
+            {L(
+              "L'oro non si scrive: viene dal percorso a 300 ai prezzi di oggi, tratto per tratto.",
+              "The gold is not typed: it comes from the path to 300 at today's prices, one stretch at a time.",
+            )}
+          </div>
         )}
       </div>
     );
+  } else if (plan) {
+    body = <GoalPlanBody plan={plan} />;
   } else if (goal) {
     const when = arrival(goal);
     body = (
@@ -1159,12 +1272,18 @@ function GoalPanel() {
     <Panel
       class="dx-goal"
       title={L("Il tuo obiettivo", "Your goal")}
-      help={goalHelp(log.data ?? [])}
+      help={plan ? goalPlanHelp() : goalHelp(log.data ?? [])}
       helpLabel={L("Su cosa poggia", "What it rests on")}
       trailing={
-        goal && !editing ? (
+        (plan || goal) && !editing ? (
           <div class="dx-goal-trail">
-            <span class="caption">{L(`${Fmt.gold(goal.goal)} entro ${theDay(goal.deadline)}`, `${Fmt.gold(goal.goal)} by ${Fmt.day(goal.deadline)}`)}</span>
+            <span class="caption">
+              {plan
+                ? L(`${plan.profession_name} a ${plan.target} entro ${theDay(plan.deadline)}`, `${plan.profession_name} to ${plan.target} by ${Fmt.day(plan.deadline)}`)
+                : goal
+                  ? L(`${Fmt.gold(goal.goal)} entro ${theDay(goal.deadline)}`, `${Fmt.gold(goal.goal)} by ${Fmt.day(goal.deadline)}`)
+                  : ""}
+            </span>
             <button class="btn link" onClick={edit}>
               {L("Cambia", "Change")}
             </button>

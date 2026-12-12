@@ -3,8 +3,19 @@
 //! earns at today's prices, and in how many crafts and days it pays for
 //! itself selling your share of the product's sales. The same rule as the
 //! addon's tooltip on a recipe item (`RecipeItems.lua`).
+//!
+//! Each item's sources: the auction house, the merchants the addon saw
+//! selling it (for gold, a few at a time included, with who and how many
+//! were left; or for Merchant's Favor, whose cost is said in Favor and
+//! never as gold), a trainer whose window, read in game, lists the recipe,
+//! and what the game client says of where the recipe comes from (its own
+//! text, shown as it is). The cheapest gold source is the price the
+//! verdict counts. The merchants' offers are those that still hold: seen
+//! under the newest client build (the store's rule, `merchant.rs`).
 
-use capital_core::market::MarketKey;
+use std::collections::HashMap;
+
+use capital_core::market::{House, MarketKey};
 use serde::{Deserialize, Serialize};
 
 use crate::analysis::book_for;
@@ -65,8 +76,11 @@ pub struct RecipeOffer {
     pub skill: Option<u32>,
     pub product_id: u32,
     pub product_name: String,
-    /// The cheapest auction of the recipe item.
+    /// The cheapest gold price of the recipe: the cheapest auction, a
+    /// merchant's price or the trainer's (`source` says which); 0 when
+    /// only Merchant's Favor buys it.
     pub price: i64,
+    /// Auctions of the recipe item on sale now.
     pub auctions: u32,
     /// One craft's profit after the cut and expected deposits; `None`
     /// when a price is missing.
@@ -94,6 +108,65 @@ pub struct RecipeOffer {
     pub payback_tenths: Option<u8>,
     #[serde(default)]
     pub payback_days_p50: Option<f64>,
+    /// Where the price comes from: `auction`, `merchant`, `trainer`, or
+    /// `favor` when only Merchant's Favor buys it.
+    #[serde(default)]
+    pub source: String,
+    /// The cheapest auction (`None`: none on sale).
+    #[serde(default)]
+    pub auction_price: Option<i64>,
+    /// The cheapest merchant the addon saw selling it for gold: the price
+    /// of one, who (and where, when the addon noted it), and how many it
+    /// had left when seen (`None`: no limit).
+    #[serde(default)]
+    pub merchant_price: Option<i64>,
+    #[serde(default)]
+    pub merchant: String,
+    #[serde(default)]
+    pub merchant_left: Option<u32>,
+    /// What a merchant the addon saw asks in Merchant's Favor, and who:
+    /// never valued in gold.
+    #[serde(default)]
+    pub favor: Option<u32>,
+    #[serde(default)]
+    pub favor_merchant: String,
+    /// A trainer's window read in game lists the recipe: from which skill,
+    /// and its price when the window said it.
+    #[serde(default)]
+    pub trainer_skill: Option<u32>,
+    #[serde(default)]
+    pub trainer_cost: Option<i64>,
+    /// What the game client says of where the recipe comes from, as it
+    /// says it (captured by the addon; no analysis).
+    #[serde(default)]
+    pub source_text: Option<String>,
+    /// Every source in words, the one the price comes from first.
+    #[serde(default)]
+    pub sources: Vec<String>,
+}
+
+/// Where the client's texts of where recipes come from are kept, by the
+/// recipe's spell.
+const SOURCES_KEY: &str = "recipe_sources";
+/// The longest client text kept, and how many.
+const SOURCE_MAX_CHARS: usize = 300;
+const SOURCES_MAX: usize = 3_000;
+
+/// A merchant the addon saw selling a recipe item: for gold, the price of
+/// one; for Favor, its cost.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Seen {
+    price: Option<i64>,
+    favor: Option<u32>,
+    left: Option<u32>,
+    who: String,
+}
+
+/// The source a price comes from, in order of preference on a tie: a
+/// trainer (nothing to buy), a merchant (the same price tomorrow), the
+/// auction house.
+fn cheapest(auction: Option<i64>, merchant: Option<i64>, trainer: Option<i64>) -> Option<(&'static str, i64)> {
+    [("trainer", trainer), ("merchant", merchant), ("auction", auction)].into_iter().filter_map(|(k, p)| p.filter(|p| *p > 0).map(|p| (k, p))).min_by_key(|(_, p)| *p)
 }
 
 /// The days a recipe's payback is looked at.
@@ -104,15 +177,89 @@ fn tr(settings: &Settings, it: &str, en: &str) -> String {
 }
 
 impl Engine {
-    /// The recipe items on sale on `market` that a character of the
-    /// account could use, the best investments first.
+    /// Keeps what the game client says of where recipes come from, by the
+    /// recipe's spell (the addon reads it in the profession window): the
+    /// newest text of each, cut to a sensible length, the others kept.
+    pub fn keep_recipe_sources(&self, sources: &[(u32, String)]) -> Result<usize> {
+        if sources.is_empty() {
+            return Ok(0);
+        }
+        let mut all = self.recipe_sources()?;
+        let mut n = 0;
+        for (spell, text) in sources {
+            let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(SOURCE_MAX_CHARS).collect();
+            if *spell == 0 || text.is_empty() {
+                continue;
+            }
+            if all.len() >= SOURCES_MAX && !all.contains_key(spell) {
+                continue;
+            }
+            all.insert(*spell, text);
+            n += 1;
+        }
+        let json = serde_json::to_string(&all).map_err(|e| crate::EngineError::Invalid(e.to_string()))?;
+        self.db().set_setting(SOURCES_KEY, &json)?;
+        Ok(n)
+    }
+
+    /// What the game client said of where each recipe comes from.
+    pub fn recipe_sources(&self) -> Result<HashMap<u32, String>> {
+        Ok(self.db().setting(SOURCES_KEY)?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default())
+    }
+
+    /// The recipe items on sale on `market` (at the auction house, or at a
+    /// merchant the addon saw) that a character of the account could use,
+    /// the best investments first.
     pub fn recipe_offers(&self, market: &MarketKey) -> Result<Vec<RecipeOffer>> {
         let settings = self.settings()?;
         let db = self.db();
         let Some((_, book)) = book_for(&db, &settings, market)? else { return Ok(Vec::new()) };
         let characters: Vec<_> = db.characters()?.into_iter().filter(|c| c.trades_in(market)).collect();
         let recipes = crate::analysis::merged_recipes(&db)?;
+        // The merchants the addon saw selling a recipe item, for gold or for
+        // Favor, that this house's characters can buy from: the cheapest of
+        // each kind, with where the addon noted them.
+        let faction = match market.house {
+            House::Alliance => Some("alliance"),
+            House::Horde => Some("horde"),
+            House::Neutral => None,
+        };
+        let places = db.places(None)?;
+        let mut gold: HashMap<u32, Seen> = HashMap::new();
+        let mut favor: HashMap<u32, Seen> = HashMap::new();
+        for o in db.merchant_offers()? {
+            if o.available == Some(0) || faction.is_some_and(|f| o.faction.as_deref().is_some_and(|x| !x.is_empty() && !x.eq_ignore_ascii_case(f))) {
+                continue;
+            }
+            let who = match places.iter().find(|p| p.npc_id == Some(o.npc_id)).map(|p| p.zone.as_str()).filter(|z| !z.is_empty()) {
+                Some(zone) => format!("{} ({zone})", o.merchant),
+                None => o.merchant.clone(),
+            };
+            let left = o.available;
+            if let Some(cost) = o.favor.filter(|f| *f > 0) {
+                if favor.get(&o.item_id).and_then(|s| s.favor).map_or(true, |f| cost < f) {
+                    favor.insert(o.item_id, Seen { favor: Some(cost), left, who, ..Default::default() });
+                }
+            } else if let Some(price) = o.price.filter(|p| *p > 0) {
+                let unit = price / i64::from(o.stack.max(1));
+                if gold.get(&o.item_id).and_then(|s| s.price).map_or(true, |p| unit < p) {
+                    gold.insert(o.item_id, Seen { price: Some(unit), left, who, ..Default::default() });
+                }
+            }
+        }
+        // What trainers' windows read in game said of each profession's
+        // recipes: the skill and the price, by spell.
+        let mut trained: HashMap<String, HashMap<u32, capital_core::leveling::TrainerFact>> = HashMap::new();
+        for prof in recipes.iter().map(|r| r.profession.clone()).collect::<std::collections::BTreeSet<_>>() {
+            let lines = db.trainer_lines(&prof)?;
+            if lines.is_empty() {
+                continue;
+            }
+            let skill = db.skill_recipes(Some(&prof))?;
+            trained.insert(prof.clone(), capital_core::leveling::trainer_facts(&skill, &lines, &prof));
+        }
         drop(db);
+        let texts = self.recipe_sources()?;
         let bands = self.bands(market)?;
         let persistence = bands.persistence_ok().cloned();
         let money = |c: i64| capital_core::money::format_money(c);
@@ -122,7 +269,12 @@ impl Engine {
             teachers.sort_unstable();
             teachers.dedup();
             for item_id in teachers {
-                let Some(q) = book.quote(item_id).filter(|q| q.quantity > 0 && q.min_buyout > 0) else { continue };
+                let q = book.quote(item_id).filter(|q| q.quantity > 0 && q.min_buyout > 0);
+                let at_merchant = gold.get(&item_id);
+                let for_favor = favor.get(&item_id);
+                if q.is_none() && at_merchant.is_none() && for_favor.is_none() {
+                    continue; // on sale nowhere this house's characters can buy
+                }
                 let knows = |c: &capital_core::character::Character| {
                     let k = c.known_recipe_set();
                     k.contains(&r.spell_id) || r.aliases.iter().any(|a| k.contains(a))
@@ -138,9 +290,39 @@ impl Engine {
                 let profit = eval.as_ref().filter(|e| e.complete).map(|e| e.profit);
                 let sold = eval.as_ref().and_then(|e| e.sold_per_day).or_else(|| book.quote(r.product_id).and_then(|q| q.sold_per_day));
                 let cooldown = r.cooldown_secs.is_some();
-                let price = q.min_buyout;
-                let (crafts, days, level) = payback_at(settings.market_share, Some(price), profit, sold, cooldown);
-                let head = format!("{} {} {}", tr(&settings, "Si ripaga in", "It pays for itself in"), crafts.unwrap_or(0), tr(&settings, "creazioni", "crafts"));
+                let trainer = trained.get(&r.profession).and_then(|t| std::iter::once(&r.spell_id).chain(r.aliases.iter()).find_map(|id| t.get(id))).copied();
+                let auction_price = q.map(|q| q.min_buyout);
+                let best = cheapest(auction_price, at_merchant.and_then(|m| m.price), trainer.and_then(|t| t.cost));
+                let (source, price) = match best {
+                    Some((k, p)) => (k, Some(p)),
+                    None => ("favor", None),
+                };
+                if price.is_none() && for_favor.is_none() {
+                    continue;
+                }
+                let (crafts, days, level) = payback_at(settings.market_share, price, profit, sold, cooldown);
+                let money_of = |p: Option<i64>| p.map(crate::analysis::coins).unwrap_or_default();
+                let head = match source {
+                    "merchant" => format!(
+                        "{} {} {} {} {} {} {}",
+                        tr(&settings, "Da", "From"),
+                        at_merchant.map(|m| m.who.as_str()).unwrap_or_default(),
+                        tr(&settings, "a", "at"),
+                        money_of(price),
+                        tr(&settings, "si ripaga in", "it pays for itself in"),
+                        crafts.unwrap_or(0),
+                        tr(&settings, "creazioni", "crafts")
+                    ),
+                    "trainer" => format!(
+                        "{} {} {} {} {}",
+                        tr(&settings, "Dall'istruttore a", "From the trainer at"),
+                        money_of(price),
+                        tr(&settings, "si ripaga in", "it pays for itself in"),
+                        crafts.unwrap_or(0),
+                        tr(&settings, "creazioni", "crafts")
+                    ),
+                    _ => format!("{} {} {}", tr(&settings, "Si ripaga in", "It pays for itself in"), crafts.unwrap_or(0), tr(&settings, "creazioni", "crafts")),
+                };
                 let (verdict, reason) = if learners.is_empty() && !known_by.is_empty() && later.is_empty() {
                     ("known", tr(&settings, "La conoscete già.", "You already know it."))
                 } else {
@@ -149,6 +331,7 @@ impl Engine {
                         ("unknown", _) => tr(&settings, "Non so dire se rende: il prodotto o un reagente non ha un prezzo qui.", "Cannot tell whether it pays: the product or a reagent has no price here."),
                         ("slow", _) if sold.map_or(true, |s| s < THIN) => tr(&settings, "Rende sulla carta, ma il prodotto si vende poco o non si sa quanto.", "It pays on paper, but the product hardly sells, or it is not known how much."),
                         ("slow", _) if cooldown => format!("{head}{}", tr(&settings, ", uno per cooldown.", ", one per cooldown.")),
+                        ("good", _) if price.is_none() => tr(&settings, "Ogni creazione rende e il prodotto si vende.", "Every craft pays and the product sells."),
                         ("good", _) => format!("{head}: {} {} {}", tr(&settings, "circa", "about"), days.unwrap_or(1.0).ceil().max(1.0), tr(&settings, "giorni vendendo la tua parte.", "days selling your share.")),
                         ("slow", _) => format!("{head}: {} {} {}", tr(&settings, "circa", "about"), days.unwrap_or(0.0).ceil(), tr(&settings, "giorni, lenta.", "days, slow.")),
                         _ => format!("{head}: {}", tr(&settings, "più di un mese al ritmo di oggi.", "over a month at today's pace.")),
@@ -158,8 +341,8 @@ impl Engine {
                 // When it pays for itself, profits fading as they did here.
                 let demand = sold.unwrap_or(0.0) * settings.market_share.clamp(0.0, 1.0);
                 let per_day = if cooldown { r.cooldown_secs.map_or(0.0, |cd| 86_400.0 / f64::from(cd.max(1))).min(1.0).min(demand) } else { demand };
-                let odds = match (&persistence, profit) {
-                    (Some(m), Some(p)) => capital_core::calibration::payback_odds(price, p, per_day, PAYBACK_HORIZON, m, 400),
+                let odds = match (&persistence, profit, price) {
+                    (Some(m), Some(p), Some(price)) => capital_core::calibration::payback_odds(price, p, per_day, PAYBACK_HORIZON, m, 400),
                     _ => None,
                 };
                 let reason = match (odds, verdict) {
@@ -173,6 +356,40 @@ impl Engine {
                     }
                     _ => reason,
                 };
+                // Bought only with Favor: its cost in Favor, no gold value.
+                let reason = match (price, for_favor) {
+                    (None, Some(f)) => format!(
+                        "{} {} ({}). {reason}",
+                        tr(&settings, "Solo a Favor:", "For Favor only:"),
+                        f.favor.unwrap_or(0),
+                        f.who
+                    ),
+                    _ => reason,
+                };
+                // Every source in words, the one the price comes from first.
+                let mut sources: Vec<(u8, String)> = Vec::new();
+                if let Some(a) = auction_price {
+                    sources.push((u8::from(source != "auction"), format!("{} {} ({} {})", tr(&settings, "All'asta:", "At auction:"), crate::analysis::coins(a), q.map_or(0, |q| q.auctions), tr(&settings, "in vendita", "on sale"))));
+                }
+                if let Some(m) = at_merchant {
+                    let left = m.left.map(|n| format!(", {}", tr(&settings, &format!("ne aveva {n}"), &format!("{n} left when seen")))).unwrap_or_default();
+                    sources.push((u8::from(source != "merchant"), format!("{} {} {}{left}", tr(&settings, "Dal mercante:", "From a merchant:"), m.who, money_of(m.price))));
+                }
+                if let Some(f) = for_favor {
+                    sources.push((2, format!("{} {} ({})", tr(&settings, "A Favor:", "For Favor:"), f.favor.unwrap_or(0), f.who)));
+                }
+                if let Some(tf) = trainer {
+                    let cost = tf.cost.map(|c| format!(", {}", crate::analysis::coins(c))).unwrap_or_default();
+                    sources.push((
+                        u8::from(source != "trainer"),
+                        format!("{} {}{cost} {}", tr(&settings, "Dall'istruttore: da abilità", "From the trainer: from skill"), tf.skill, tr(&settings, "(letto nella sua finestra)", "(read in the trainer's window)")),
+                    ));
+                }
+                let text = std::iter::once(&r.spell_id).chain(r.aliases.iter()).find_map(|id| texts.get(id)).cloned();
+                if let Some(t) = &text {
+                    sources.push((3, format!("{} {t}", tr(&settings, "Il gioco dice:", "The game says:"))));
+                }
+                sources.sort_by_key(|s| s.0);
                 let item = book.item(item_id);
                 out.push(RecipeOffer {
                     item_id,
@@ -184,8 +401,8 @@ impl Engine {
                     skill: r.skill_required,
                     product_id: r.product_id,
                     product_name: book.name(r.product_id),
-                    price,
-                    auctions: q.auctions,
+                    price: price.unwrap_or(0),
+                    auctions: q.map_or(0, |q| q.auctions),
                     profit,
                     sold_per_day: sold,
                     cooldown,
@@ -198,6 +415,17 @@ impl Engine {
                     reason,
                     payback_tenths: odds.map(|o| capital_core::outcome::tenths(o.0)),
                     payback_days_p50: odds.and_then(|o| o.1),
+                    source: source.to_string(),
+                    auction_price,
+                    merchant_price: at_merchant.and_then(|m| m.price),
+                    merchant: at_merchant.map(|m| m.who.clone()).unwrap_or_default(),
+                    merchant_left: at_merchant.and_then(|m| m.left),
+                    favor: for_favor.and_then(|f| f.favor),
+                    favor_merchant: for_favor.map(|f| f.who.clone()).unwrap_or_default(),
+                    trainer_skill: trainer.map(|t| t.skill),
+                    trainer_cost: trainer.and_then(|t| t.cost),
+                    source_text: text,
+                    sources: sources.into_iter().map(|s| s.1).collect(),
                 });
             }
         }
@@ -216,5 +444,110 @@ impl Engine {
                 .then(a.item_id.cmp(&b.item_id))
         });
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use capital_core::leveling::{SkillRecipe, TrainerLine};
+    use capital_core::merchant::MerchantOffer;
+    use capital_core::recipe::{Reagent, Recipe};
+    use capital_core::routes::NotedPlace;
+    use capital_sources::http::MockClient;
+
+    use super::*;
+
+    const NOW: i64 = 1_796_400_000;
+
+    fn offer(npc_id: u32, item_id: u32, price: Option<i64>, favor: Option<u32>, available: Option<u32>, faction: &str) -> MerchantOffer {
+        MerchantOffer { npc_id, merchant: format!("Supplier {npc_id} (demo)"), faction: Some(faction.into()), item_id, price, stack: 1, available, favor, seen_at: NOW }
+    }
+
+    /// A recipe the demo's alchemist could learn, taught by `item` (each
+    /// with its own materials: one craft each).
+    fn recipe(spell_id: u32, item: u32, cloth: u32) -> Recipe {
+        Recipe {
+            spell_id,
+            name: format!("Alchemical Starsilk {spell_id} (test)"),
+            profession: "alchemy".into(),
+            product_id: 900_009,
+            yield_min: 1,
+            yield_max: 1,
+            reagents: vec![Reagent { item_id: 900_008, quantity: cloth }],
+            recipe_item_id: Some(item),
+            taught_by: vec![],
+            skill_required: Some(200),
+            cooldown_secs: None,
+            aliases: vec![],
+        }
+    }
+
+    #[test]
+    fn a_recipe_item_says_every_source_and_the_cheapest_gold_wins() {
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        e.seed_demo(NOW).unwrap();
+        let m = e.active_market().unwrap();
+        // 900_010 is on sale at the house; 900_013 and 900_014 are not.
+        e.db().upsert_recipes("addon", &[recipe(555_010, 900_010, 4), recipe(555_013, 900_013, 3), recipe(555_014, 900_014, 2)], NOW).unwrap();
+        let at_house = e.recipe_offers(&m).unwrap().into_iter().find(|o| o.item_id == 900_010).unwrap();
+        assert_eq!((at_house.source.as_str(), Some(at_house.price)), ("auction", at_house.auction_price));
+        assert!(e.recipe_offers(&m).unwrap().iter().all(|o| o.item_id != 900_013), "on sale nowhere");
+        // A merchant sells 900_013 (two left) and, for less than the house,
+        // 900_010; another asks Favor for 900_014; a Horde merchant is no
+        // help to this house's characters.
+        let cheap = at_house.price / 2;
+        e.db()
+            .upsert_merchant_offers(&[
+                offer(4242, 900_013, Some(10_000), None, Some(2), "Alliance"),
+                offer(4242, 900_010, Some(cheap), None, None, "Alliance"),
+                offer(4343, 900_014, None, Some(120), None, "Alliance"),
+                offer(4444, 900_014, Some(1), None, None, "Horde"),
+            ])
+            .unwrap();
+        let place = NotedPlace { key: "npc:4242".into(), kind: "merchant".into(), name: "Supplier 4242 (demo)".into(), npc_id: Some(4242), map_id: 1444, x: 30.0, y: 40.0, zone: "Feralas".into(), at: NOW, ..Default::default() };
+        e.db().upsert_places(&[place]).unwrap();
+        let offers = e.recipe_offers(&m).unwrap();
+        let merchant = offers.iter().find(|o| o.item_id == 900_013).expect("sold by a merchant the addon saw");
+        assert_eq!((merchant.source.as_str(), merchant.price, merchant.merchant.as_str(), merchant.merchant_left), ("merchant", 10_000, "Supplier 4242 (demo) (Feralas)", Some(2)));
+        assert_eq!(merchant.auction_price, None);
+        assert!(merchant.sources[0].starts_with("From a merchant: Supplier 4242 (demo) (Feralas) 1g, 2 left when seen"), "{:?}", merchant.sources);
+        assert!(merchant.reason.starts_with("From Supplier 4242 (demo) (Feralas) at 1g it pays for itself in ") || merchant.verdict == "unknown" || merchant.verdict == "bad", "{}", merchant.reason);
+        let both = offers.iter().find(|o| o.item_id == 900_010).unwrap();
+        assert_eq!((both.source.as_str(), both.price, both.auction_price), ("merchant", cheap, Some(at_house.price)), "the cheaper gold source wins");
+        assert!(both.sources.len() == 2 && both.sources[0].starts_with("From a merchant") && both.sources[1].starts_with("At auction"), "{:?}", both.sources);
+        let favor = offers.iter().find(|o| o.item_id == 900_014).expect("for Favor");
+        assert_eq!((favor.source.as_str(), favor.price, favor.favor, favor.merchant_price), ("favor", 0, Some(120), None), "no gold value for Favor");
+        assert!(favor.reason.starts_with("For Favor only: 120 (Supplier 4343 (demo))."), "{}", favor.reason);
+        assert!(favor.crafts_to_pay_back.is_none() && favor.payback_tenths.is_none());
+        // A trainer's window lists 555_010 for less: nothing to buy.
+        let mut skill = e.db().skill_recipes(None).unwrap();
+        skill.push(SkillRecipe {
+            spell_id: 555_010,
+            recipe_id: None,
+            name: "Alchemical Starsilk 555010 (test)".into(),
+            profession: "alchemy".into(),
+            product_id: 0,
+            yield_min: 1,
+            yield_max: 1,
+            reagents: vec![Reagent { item_id: 900_008, quantity: 4 }],
+            taught_by: vec![900_010],
+            learn: Some(200),
+            yellow: 210,
+            grey: 230,
+            cooldown_secs: None,
+        });
+        e.db().replace_skill_recipes(&skill, NOW).unwrap();
+        let line = TrainerLine { profession: "alchemy".into(), name: "Alchemical Starsilk 555010 (test)".into(), skill: 200, cost: Some(1), product_id: None, level: None, seen_at: NOW };
+        e.db().upsert_trainer_lines(&[line]).unwrap();
+        let trained = e.recipe_offers(&m).unwrap().into_iter().find(|o| o.item_id == 900_010).unwrap();
+        assert_eq!((trained.source.as_str(), trained.price, trained.trainer_skill, trained.trainer_cost), ("trainer", 1, Some(200), Some(1)));
+        assert!(trained.sources[0].starts_with("From the trainer: from skill 200, 1c"), "{:?}", trained.sources);
+        // What the game client says, as it says it.
+        assert_eq!(e.keep_recipe_sources(&[(555_013, "Vendor:  Supplier 4242\n Zone: Feralas".into()), (0, "x".into())]).unwrap(), 1);
+        let said = e.recipe_offers(&m).unwrap().into_iter().find(|o| o.item_id == 900_013).unwrap();
+        assert_eq!(said.source_text.as_deref(), Some("Vendor: Supplier 4242 Zone: Feralas"));
+        assert_eq!(said.sources.last().map(String::as_str), Some("The game says: Vendor: Supplier 4242 Zone: Feralas"));
     }
 }

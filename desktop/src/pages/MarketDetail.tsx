@@ -261,8 +261,10 @@ function Header(p: { d: ItemDetail; onClose: () => void }) {
         <Star size={16} fill={d.watched ? "currentColor" : "none"} />
       </button>
       {url && (
-        <button class="btn icon" title={L("Scheda su Umbral Market", "Item page on Umbral Market")} onClick={() => void act(() => call("app.open_url", { url }))}>
-          <ExternalLink size={16} />
+        // The item's page on Umbral Market, as Umbral's terms ask of the
+        // data it gives (an item linked to its page).
+        <button class="btn link" title={L("Scheda dell'oggetto su Umbral Market", "The item's page on Umbral Market")} onClick={() => void act(() => call("app.open_url", { url }))}>
+          Umbral Market <ExternalLink size={12} />
         </button>
       )}
       <button class="btn icon" onClick={p.onClose} title={L("Chiudi", "Close")}>
@@ -819,6 +821,19 @@ function disenchantVerdict(d: DisenchantInfo): string {
   }
 }
 
+/** The player's own disenchants of the item's band, as the addon's tooltip
+ * says them: "Your disenchants of this band: 34, on average 76s (it counts
+ * instead of the estimate)". */
+function observedLine(d: DisenchantInfo): string {
+  const n = d.observed_count ?? 0;
+  const avg = d.observed_value !== null ? L(`, in media ${Fmt.coins(d.observed_value)}`, `, on average ${Fmt.coins(d.observed_value)}`) : L(", a un risultato manca un prezzo", ", a result has no price");
+  const counts =
+    n >= 20 && d.observed_value !== null
+      ? L(" (conta al posto della stima)", " (it counts instead of the estimate)")
+      : L(" (la media conta da 20)", " (the average counts from 20)");
+  return L(`I tuoi disincanti di questa fascia: ${n}`, `Your disenchants of this band: ${n}`) + avg + counts;
+}
+
 /**
  * Disenchant it, sell it to a merchant or at auction, as the addon's line in
  * the item's tooltip: the three options, the better first, the best marked,
@@ -838,8 +853,8 @@ function Disenchant(p: { d: DisenchantInfo }) {
     <Panel
       title={L("Disincanto", "Disenchant")}
       help={L(
-        "Stima dalle regole del gioco classico: ogni risultato con la sua probabilità, al prezzo di questa casa meno il taglio della casa d'aste (o a quello del mercante, se paga di più). Nel gioco l'addon mostra anche la media dei tuoi disincanti.",
-        "An estimate from the classic game's rules: each result with its chance, at this house's price less the cut (or a merchant's, when it pays more). In game the addon also shows the average of your own disenchants.",
+        "Stima dalle regole del gioco classico: ogni risultato con la sua probabilità, al prezzo di questa casa meno il taglio della casa d'aste (o a quello del mercante, se paga di più). L'addon registra i tuoi disincanti: da 20 della stessa fascia la loro media conta al posto della stima, qui e nel gioco.",
+        "An estimate from the classic game's rules: each result with its chance, at this house's price less the cut (or a merchant's, when it pays more). The addon records your own disenchants: from 20 of the same band their average counts instead of the estimate, here and in game.",
       )}
     >
       <div class="col" style={{ gap: "4px" }}>
@@ -853,6 +868,7 @@ function Disenchant(p: { d: DisenchantInfo }) {
         ))}
         <div class="caption">{disenchantVerdict(d)}</div>
         {results && <div class="caption">{results}</div>}
+        {d.observed_count !== null && <div class="caption">{observedLine(d)}</div>}
       </div>
     </Panel>
   );

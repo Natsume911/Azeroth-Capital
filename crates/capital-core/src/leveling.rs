@@ -1279,6 +1279,131 @@ pub fn trainer_usual_lead(recipes: &[SkillRecipe], profession: &str) -> Option<u
     Some(leads[(leads.len() - 1) / 2])
 }
 
+// --------------------------------------------------------- the capital rule
+
+/// The share of the gold kept back when none is given: the planner's
+/// default reserve (Sets.lua `S.RESERVE`).
+pub const RESERVE: f64 = 0.25;
+
+/// The reserve kept on `base`, the gold the plan was made with: `share` of
+/// it, rounded half up. A share outside `0 ≤ share < 1` is the default
+/// ([`RESERVE`]). Sets.lua `S.Reserve` follows the same rule.
+pub fn reserve_of(base: Copper, share: f64) -> Copper {
+    let share = if share.is_finite() && (0.0..1.0).contains(&share) { share } else { RESERVE };
+    ((base.max(0) as f64) * share + 0.5).floor() as Copper
+}
+
+/// What a purchase on the path asks of the gold, as the capital rule sees
+/// it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CapitalInput {
+    /// What the purchase costs (one craft's missing materials, a tool, a
+    /// stretch of the path).
+    pub need: Copper,
+    /// The gold of the character now.
+    pub money: Copper,
+    /// The gold the plan was made with (`None`: the gold of now). The
+    /// reserve is a share of it and stays put as purchases spend the gold.
+    pub base: Option<Copper>,
+    /// What the plan's own purchases take first.
+    pub spent: Copper,
+    /// Something the character holds can be sold first.
+    pub sell: bool,
+    /// A tool, had once: the player may decide to go under the reserve.
+    pub tool: bool,
+}
+
+/// What the gold says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CapitalVerdict {
+    /// The gold less the reserve pays it.
+    Ok,
+    /// A tool the gold pays only by going under the reserve.
+    BelowReserve,
+    /// Short: sell something first.
+    SellFirst,
+    /// Short, and nothing to sell.
+    Short,
+}
+
+impl CapitalVerdict {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CapitalVerdict::Ok => "ok",
+            CapitalVerdict::BelowReserve => "below_reserve",
+            CapitalVerdict::SellFirst => "sell_first",
+            CapitalVerdict::Short => "short",
+        }
+    }
+}
+
+/// The capital rule while levelling: what can be spent is the gold less
+/// the reserve (a share of the gold the plan was made with) less what the
+/// plan's purchases take; a purchase it does not pay is short by
+/// `missing`, and asks the gold to reach `to_have` for a plan made then to
+/// pay it with its reserve kept. Leveling.lua `L.CapitalRule` follows the
+/// same rule; the shared cases are fixtures/parity.lua's `capital`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Capital {
+    pub need: Copper,
+    pub money: Copper,
+    pub reserve: Copper,
+    pub spendable: Copper,
+    /// The gold less the reserve does not pay it.
+    pub short: bool,
+    /// It pays it only by going under the reserve.
+    pub below: bool,
+    /// What the gold that can be spent lacks (0 when it pays).
+    pub missing: Copper,
+    /// The least gold with which a plan made then pays it, its reserve
+    /// kept and its purchases made.
+    pub to_have: Copper,
+    pub verdict: CapitalVerdict,
+}
+
+/// The capital rule ([`Capital`]) for a purchase at `share` of reserve;
+/// `None` when nothing is to buy.
+pub fn capital(input: &CapitalInput, share: f64) -> Option<Capital> {
+    if input.need <= 0 {
+        return None;
+    }
+    let money = input.money.max(0);
+    let spent = input.spent.max(0);
+    let reserve = reserve_of(input.base.filter(|b| *b > 0).unwrap_or(money), share);
+    let spendable = ((money - reserve).max(0) - spent).max(0);
+    let short = input.need > spendable;
+    let below = short && input.need <= money;
+    // The least gold G with G − reserve(G) − spent ≥ need: from the share
+    // straight, then a copper at a time for the rounding.
+    let kept = if share.is_finite() && (0.0..1.0).contains(&share) { share } else { RESERVE };
+    let pays = |g: Copper| g - reserve_of(g, share) - spent >= input.need;
+    let mut to_have = (((input.need + spent) as f64) / (1.0 - kept)).ceil() as Copper;
+    for _ in 0..4 {
+        if pays(to_have) {
+            break;
+        }
+        to_have += 1;
+    }
+    for _ in 0..4 {
+        if to_have > 0 && pays(to_have - 1) {
+            to_have -= 1;
+        } else {
+            break;
+        }
+    }
+    let verdict = if !short {
+        CapitalVerdict::Ok
+    } else if input.tool && below {
+        CapitalVerdict::BelowReserve
+    } else if input.sell {
+        CapitalVerdict::SellFirst
+    } else {
+        CapitalVerdict::Short
+    };
+    Some(Capital { need: input.need, money, reserve, spendable, short, below, missing: (input.need - spendable).max(0), to_have, verdict })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1895,5 +2020,32 @@ mod tests {
         assert_eq!(trainer_lead(&rs, "tailoring"), Some(5));
         assert_eq!(trainer_lead(&rs[..7], "tailoring"), None, "too few to judge");
         assert_eq!(trainer_lead(&rs, "alchemy"), None);
+    }
+
+    #[test]
+    fn the_capital_rule_keeps_the_reserve() {
+        let input = |need: Copper, money: Copper| CapitalInput { need, money, base: None, spent: 0, sell: false, tool: false };
+        // 3g, a quarter kept: 2g 25s to spend; a stretch of 12g is short by
+        // 9g 75s and asks 16g for a plan made then to pay it.
+        let c = capital(&input(120_000, 30_000), 0.25).unwrap();
+        assert_eq!((c.reserve, c.spendable, c.missing, c.to_have), (7_500, 22_500, 97_500, 160_000));
+        assert!(c.short && !c.below && c.verdict == CapitalVerdict::Short);
+        assert!(capital(&input(0, 30_000), 0.25).is_none(), "nothing to buy");
+        // Paid within the gold that can be spent.
+        assert_eq!(capital(&input(22_500, 30_000), 0.25).unwrap().verdict, CapitalVerdict::Ok);
+        // The reserve on the gold the plan was made with, what its
+        // purchases took first; a tool under the reserve is the player's
+        // call; something to sell comes first.
+        let c = capital(&CapitalInput { need: 5_000, money: 20_000, base: Some(40_000), spent: 6_000, sell: true, tool: true }, 0.25).unwrap();
+        assert_eq!((c.reserve, c.spendable, c.missing, c.verdict), (10_000, 4_000, 1_000, CapitalVerdict::BelowReserve));
+        let c = capital(&CapitalInput { need: 5_000, money: 20_000, base: Some(40_000), spent: 6_000, sell: true, tool: false }, 0.25).unwrap();
+        assert_eq!(c.verdict, CapitalVerdict::SellFirst);
+        // A share out of range is the default; the least gold that pays,
+        // to the copper.
+        assert_eq!(reserve_of(10_001, 7.0), 2_500);
+        for need in [1, 7, 333, 99_999] {
+            let c = capital(&input(need, 0), 0.3).unwrap();
+            assert!(c.to_have - reserve_of(c.to_have, 0.3) >= need && (c.to_have - 1) - reserve_of(c.to_have - 1, 0.3) < need, "{need} {c:?}");
+        }
     }
 }

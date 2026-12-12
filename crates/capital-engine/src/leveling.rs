@@ -282,6 +282,13 @@ pub struct LevelingView {
     pub keep_aside: i64,
     /// Why the path ends before the target, in words (empty when it does not).
     pub stop: String,
+    /// When it ends for the character's level: the rank that asks it
+    /// (`artisan` …), the level asked, and what that rests on (`guides`:
+    /// as Forever guides report it, not verified in game; `original`;
+    /// `game`). Empty and 0 otherwise.
+    pub stop_rank: String,
+    pub stop_level: u32,
+    pub stop_basis: String,
     pub notes: Vec<String>,
     pub market: String,
     pub priced_at: i64,
@@ -851,10 +858,18 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
         }
     }
 
+    // The rank a level stops the path at, and what its requirement rests on.
+    let (stop_rank, stop_level, stop_basis) = match &plan.stop {
+        Some(Stop::Level { rank, needs, .. }) => {
+            let basis = overrides.ranks.get(rank).map(|h| h.basis.clone()).filter(|b| !b.is_empty()).unwrap_or_else(|| g.requirements_basis.clone());
+            (rank.clone(), *needs, basis)
+        }
+        _ => (String::new(), 0, String::new()),
+    };
     let stop = match &plan.stop {
         None => String::new(),
         Some(Stop::Level { rank, needs, have, cap }) => format!(
-            "{} {}: {} {} {} {} ({} {}).",
+            "{} {}: {} {} {} {} ({} {}{}).",
             t("Il percorso si ferma a", "The path stops at"),
             cap,
             t("il rango", "the rank"),
@@ -862,7 +877,8 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
             t("chiede il livello", "needs level"),
             needs,
             t("sei al", "you are"),
-            have
+            have,
+            requirement_basis(settings, &stop_basis).map(|b| format!("; {b}")).unwrap_or_default()
         ),
         // Smelting only goes so far: the rest of Mining is mined.
         Some(Stop::NoRecipe { skill }) if profession == "mining" => format!(
@@ -1001,11 +1017,80 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
         total: plan.net() + rank_costs + rank_fees,
         keep_aside: plan.cost_materials + plan.cost_spare + plan.cost_recipes + rank_costs + rank_fees,
         stop,
+        stop_rank,
+        stop_level,
+        stop_basis,
         notes,
         market: market.id(),
         priced_at: book.taken_at,
         cost_outcome: None,
     }
+}
+
+/// What a rank's requirement rests on, in a few words for a sentence:
+/// "da guide, non verificato" for what Forever guides report and no one
+/// checked in game; the original game's rule; nothing for the game's own
+/// data.
+pub(crate) fn requirement_basis(settings: &Settings, basis: &str) -> Option<String> {
+    match basis {
+        "guides" => Some(tr(settings, "da guide, non verificato", "from guides, not verified")),
+        "original" => Some(tr(settings, "come nel gioco originale, non confermato su Forever", "as in the original game, not confirmed on Forever")),
+        _ => None,
+    }
+}
+
+/// A stretch of the path: the steps up to the next rank (that rank
+/// included when it comes first), what it asks of the gold and what it
+/// leaves.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Stretch {
+    /// The skill it starts and ends at.
+    pub from: u32,
+    pub to: u32,
+    /// Indices of its steps in [`LevelingView::steps`].
+    pub steps: Vec<usize>,
+    /// The gold to have for it: the materials of the crafts that make it
+    /// enough 19 times in 20, the recipes, the rank's book, quest and
+    /// known fee, before anything is sold back (the path's `keep_aside`,
+    /// for this stretch).
+    pub gold: i64,
+    /// Its net cost (less what its products fetch).
+    pub net: i64,
+    /// What its materials and recipes cost alone, and the crafts it takes.
+    pub buy: i64,
+    pub crafts: u64,
+    /// A rank in it whose trainer's fee is not known yet.
+    pub fee_unknown: bool,
+}
+
+/// The path cut at its ranks: each stretch ends where the next rank is to
+/// be learned (a rank due first opens the stretch after it). Their gold
+/// adds up to the path's `keep_aside`.
+pub fn stretches(v: &LevelingView) -> Vec<Stretch> {
+    let mut out: Vec<Stretch> = Vec::new();
+    let mut cur: Option<Stretch> = None;
+    for (i, st) in v.steps.iter().enumerate() {
+        if st.kind == "rank" {
+            // A rank ends the stretch of crafts before it and opens the next.
+            if let Some(c) = cur.take().filter(|c| c.crafts > 0 || !c.steps.is_empty()) {
+                out.push(c);
+            }
+            let fee = st.fee + st.extra_cost;
+            cur = Some(Stretch { from: st.from, to: st.from, steps: vec![i], gold: fee, net: fee, buy: fee, crafts: 0, fee_unknown: !st.fee_known });
+            continue;
+        }
+        let c = cur.get_or_insert_with(|| Stretch { from: st.from, to: st.from, ..Default::default() });
+        c.steps.push(i);
+        c.to = c.to.max(st.to);
+        c.gold += st.cost + st.spare_cost + st.recipe_cost;
+        c.buy += st.cost + st.recipe_cost;
+        c.net += st.net;
+        c.crafts += st.crafts;
+    }
+    if let Some(c) = cur {
+        out.push(c);
+    }
+    out
 }
 
 fn plural(settings: &Settings, n: u64, it_one: &str, it_many: &str, en_one: &str, en_many: &str) -> String {

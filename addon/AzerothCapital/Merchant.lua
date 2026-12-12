@@ -3,7 +3,11 @@
 --   items     : sell price, required level, class, binding of every item seen
 --               in the bags and bank (C_Item.GetItemInfo);
 --   merchants : what each merchant you open sells, for gold or for
---               Merchant's Favor (currency 3402).
+--               Merchant's Favor (currency 3402), with the client build it
+--               was seen under (`b`: prices change with hotfixes) and the
+--               character who saw it (`c`); the other characters who saw
+--               that merchant keep their own gold prices (`own`, by GUID:
+--               reputation discounts).
 --
 -- The desktop app uses them for vendor resale, the value of a Favor point,
 -- vendor-bought reagents and the demand forecast. Read-only.
@@ -13,6 +17,8 @@ local _, ns = ...
 local FAVOR = 3402
 local MAX_ITEMS = 20000
 local MAX_MERCHANTS = 300
+-- Other characters whose own prices a merchant keeps (the latest).
+local MAX_OWN = 4
 local REFRESH = 30 * 86400 -- item facts older than this are read again
 
 local pending = {}
@@ -88,6 +94,48 @@ local function favorCost(index)
 	return nil
 end
 
+-- The client's version and build number ("1.60.1.71309"): what an offer
+-- is seen under.
+function ns.ClientBuild()
+	if not GetBuildInfo then return nil end
+	local version, number = GetBuildInfo()
+	if type(version) ~= "string" or version == "" then return nil end
+	number = tostring(number or "")
+	if number:match("^%d+$") then return version .. "." .. number end
+	return version
+end
+
+-- The gold prices of a merchant's visit, by item.
+local function goldPrices(items)
+	local p = {}
+	for _, e in ipairs(type(items) == "table" and items or {}) do
+		if type(e) == "table" and e.i and tonumber(e.p) and not e.f then p[e.i] = e.p end
+	end
+	return p
+end
+
+-- The other characters' own prices at a merchant, the previous visitor's
+-- among them when another character comes now (`guid`): at most MAX_OWN,
+-- the latest.
+local function ownPrices(old, guid)
+	local own = {}
+	if type(old) ~= "table" then return nil end
+	for g, o in pairs(type(old.own) == "table" and old.own or {}) do
+		if g ~= guid and type(o) == "table" then own[g] = o end
+	end
+	if type(old.c) == "string" and old.c ~= guid then
+		local p = goldPrices(old.items)
+		if next(p) then own[old.c] = { at = old.at, b = old.b, f = old.faction, p = p } end
+	end
+	local list = {}
+	for g, o in pairs(own) do list[#list + 1] = { g, tonumber(o.at) or 0 } end
+	if #list > MAX_OWN then
+		table.sort(list, function(a, b) return a[2] > b[2] end)
+		for k = MAX_OWN + 1, #list do own[list[k][1]] = nil end
+	end
+	return next(own) and own or nil
+end
+
 function ns.CaptureMerchant()
 	if not merchantOpen or not (C_MerchantFrame and C_MerchantFrame.GetItemInfo and GetMerchantNumItems) then return end
 	local id = npcID()
@@ -109,7 +157,10 @@ function ns.CaptureMerchant()
 	if #list == 0 then return end
 	local name = UnitName and UnitName("npc")
 	local c = ns.Char()
-	ns.db.merchants[id] = { name = name, at = ns.Now(), faction = c and c.faction, items = list }
+	local guid = UnitGUID and UnitGUID("player")
+	if type(guid) ~= "string" or (ns.Secret and ns.Secret(guid)) then guid = nil end
+	local own = ownPrices(ns.db.merchants[id], guid)
+	ns.db.merchants[id] = { name = name, at = ns.Now(), faction = c and c.faction, b = ns.ClientBuild(), c = guid, items = list, own = own }
 	merchantStamp = merchantStamp + 1
 	-- Keep the most recently visited merchants.
 	local ids = {}

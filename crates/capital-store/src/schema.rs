@@ -563,6 +563,68 @@ CREATE TABLE tk_items (
     PRIMARY KEY (market, item_id)
 ) WITHOUT ROWID;
 "#,
+    // 15 — the player's own disenchants as the addon recorded them: each
+    // band's count and the units of each result that came out in all (the
+    // addon's running totals, `results` a JSON list of [item, units]), and
+    // its last disenchants one by one (when, the item, its quality and
+    // level, its band, what came out). Quantities and times only, never
+    // gold: the player's own observations, kept as long as the player's
+    // own record and valued at the prices of the day. And the recipes a
+    // character knows that make no item (enchantments), with their
+    // materials (`reagents`, a JSON list of [item, quantity]).
+    r#"
+CREATE TABLE disenchant_band (
+    band     TEXT    NOT NULL PRIMARY KEY,
+    n        INTEGER NOT NULL,
+    results  TEXT    NOT NULL,
+    seen_at  INTEGER NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE disenchant_log (
+    at       INTEGER NOT NULL,
+    item_id  INTEGER NOT NULL,
+    band     TEXT    NOT NULL,
+    quality  INTEGER,
+    level    INTEGER,
+    results  TEXT    NOT NULL,
+    PRIMARY KEY (at, item_id, band)
+) WITHOUT ROWID;
+
+CREATE TABLE known_effect (
+    character_id TEXT    NOT NULL,
+    spell_id     INTEGER NOT NULL,
+    name         TEXT    NOT NULL,
+    profession   TEXT,
+    reagents     TEXT    NOT NULL,
+    seen_at      INTEGER NOT NULL,
+    PRIMARY KEY (character_id, spell_id)
+) WITHOUT ROWID;
+"#,
+    // 16 — a merchant's offers keep the client build they were seen under
+    // (an older build's price is no longer used: hotfixes change them) and
+    // the character who saw them (`seen_by`, its id; '' when not known):
+    // a character keeps its own price (reputation discounts) beside the
+    // latest visitor's.
+    r#"
+CREATE TABLE merchant_offers_seen (
+    npc_id    INTEGER NOT NULL,
+    item_id   INTEGER NOT NULL,
+    seen_by   TEXT    NOT NULL DEFAULT '',
+    merchant  TEXT    NOT NULL,
+    faction   TEXT,
+    price     INTEGER,
+    stack     INTEGER NOT NULL,
+    available INTEGER,
+    favor     INTEGER,
+    seen_at   INTEGER NOT NULL,
+    build     TEXT,
+    PRIMARY KEY (npc_id, item_id, seen_by)
+) WITHOUT ROWID;
+INSERT INTO merchant_offers_seen(npc_id, item_id, seen_by, merchant, faction, price, stack, available, favor, seen_at, build)
+    SELECT npc_id, item_id, '', merchant, faction, price, stack, available, favor, seen_at, NULL FROM merchant_offers;
+DROP TABLE merchant_offers;
+ALTER TABLE merchant_offers_seen RENAME TO merchant_offers;
+"#,
 ];
 
 /// The migration (1-based) after which no name of another player is kept:

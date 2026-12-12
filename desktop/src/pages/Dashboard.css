@@ -639,3 +639,22 @@ button.dx-move-what:hover {
   flex: 0 1 auto;
   max-width: 360px;
 }
+
+/* Today's plan: under each line, the figures every line carries
+   (capital, minutes, days to cash, chance of a loss, evidence), one
+   number each with its label, aligned with the line's name. */
+.dx-plan-entry {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.dx-plan-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  padding: 0 0 4px 22px;
+  color: var(--secondary);
+}
+.dx-plan-figure-label {
+  color: var(--tertiary);
+}

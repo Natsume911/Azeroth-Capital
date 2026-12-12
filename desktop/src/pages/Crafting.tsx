@@ -16,9 +16,17 @@ import "./Crafting.css";
 
 /** Swift's `String.capitalized`: every word with a capital first letter. */
 /** What one craft's output fetches where it fetches the most (the profit
- * counts that): at auction, or from a merchant when it pays more. */
+ * counts that): at auction, from a merchant when it pays more, or
+ * disenchanted by a character of the account when that gives more still. */
 function craftRevenue(c: Craft): number {
+  if (c.outlet === "disenchant" && c.disenchant_net !== null) return c.disenchant_net;
   return c.outlet === "merchant" && c.merchant_net !== null ? c.merchant_net : c.outlet === "none" ? 0 : c.revenue_net;
+}
+
+/** "Disenchanted by Liraen: on average, estimate" (or "observed over 34"). */
+function disenchantTitle(who: string | null, observed: number | null): string {
+  const basis = observed !== null ? L(`in media, osservato su ${observed} tuoi disincanti`, `on average, observed over ${observed} of your disenchants`) : L("in media, stima dalle regole del gioco", "on average, an estimate from the game's rules");
+  return who ? L(`Lo disincanta ${who}: ${basis}.`, `${who} disenchants it: ${basis}.`) : L(`Da disincantare: ${basis}.`, `To disenchant: ${basis}.`);
 }
 
 function capitalized(s: string): string {
@@ -134,6 +142,12 @@ function Lab(p: { characterId: string | null }) {
         <span>
           <Coins copper={craftRevenue(c)} />
           {c.outlet === "merchant" && <span class="faint small"> {L("(mercante)", "(merchant)")}</span>}
+          {c.outlet === "disenchant" && (
+            <span class="faint small" title={disenchantTitle(c.disenchanter, c.disenchant_observed)}>
+              {" "}
+              {L("(da disincantare)", "(to disenchant)")}
+            </span>
+          )}
         </span>
       ),
     },
@@ -247,6 +261,16 @@ function CraftDetail(p: { craft: Craft }) {
           <span title={Fmt.GLOSSARY.deposito()}>{row(L("Deposito perso atteso", "Expected deposit loss"), <Coins copper={craft.expected_deposit_loss} />)}</span>
           {row(L("Incassi all'asta (dopo il taglio della casa d'aste)", "Takings at auction (after the auction house cut)"), <Coins copper={craft.revenue_net} />)}
           {craft.merchant_net !== null && row(L("Dal mercante", "From a merchant"), <Coins copper={craft.merchant_net} />)}
+          {craft.disenchant_net !== null && (
+            <span title={disenchantTitle(craft.disenchanter, craft.disenchant_observed)}>
+              {row(
+                craft.disenchant_observed !== null
+                  ? L(`Disincantato (in media, osservato su ${craft.disenchant_observed})`, `Disenchanted (on average, observed over ${craft.disenchant_observed})`)
+                  : L("Disincantato (in media, stima)", "Disenchanted (on average, estimate)"),
+                <Coins copper={craft.disenchant_net} />,
+              )}
+            </span>
+          )}
           {row(L("Probabilità di vendita", "Sell-through"), Fmt.ratio(craft.sell_through))}
           {row(L("Venduti al giorno", "Sold per day"), Fmt.number(craft.sold_per_day))}
         </div>
@@ -255,6 +279,12 @@ function CraftDetail(p: { craft: Craft }) {
           <span class="grow">
             {L("Profitto per creazione", "Profit per craft")}
             {craft.outlet === "merchant" && <span class="faint small"> {L("· venduto al mercante", "· sold to a merchant")}</span>}
+            {craft.outlet === "disenchant" && (
+              <span class="faint small">
+                {" "}
+                {craft.disenchanter ? L(`· da disincantare (${craft.disenchanter})`, `· to disenchant (${craft.disenchanter})`) : L("· da disincantare", "· to disenchant")}
+              </span>
+            )}
           </span>
           <Money copper={craft.profit} signed />
         </div>
@@ -353,6 +383,20 @@ function Planner(p: { characterId: string | null }) {
                       {c.name}
                     </span>
                     <Chip text={Fmt.purpose("earn").text} color={Fmt.purpose("earn").color} title={Fmt.purpose("earn").title} />
+                    {c.outlet === "disenchant" && (
+                      <Chip
+                        text={L("da disincantare", "to disenchant")}
+                        color="var(--purpose-deal)"
+                        title={
+                          c.disenchanter
+                            ? L(
+                                `Lo disincanta ${c.disenchanter}: rende in media più che venderlo. Polveri, essenze e frammenti si vendono all'asta.`,
+                                `${c.disenchanter} disenchants it: on average it gives more than selling it. The dust, essences and shards sell at auction.`,
+                              )
+                            : L("Disincantato rende in media più che venderlo.", "Disenchanted it gives more than selling it, on average.")
+                        }
+                      />
+                    )}
                     <LimitChip limit={c.limit} />
                     <SellDaysChip days={c.sell_days} text={c.sell_text} />
                     {c.event_note && <EventNote text={c.event_note} inline />}
@@ -683,9 +727,32 @@ function verdictLabel(v: string): string {
   }
 }
 
-/** Recipes as investments: every recipe item on sale here that a character
- *  of the account could learn, with what it costs and in how long it pays
- *  for itself. The same rule as the addon's tooltip on a recipe item. */
+/** Where a recipe's price comes from, under it: the merchant (and how many
+ *  it had), the trainer, the auction house; a Favor cost alone, never as
+ *  gold. Every source is in the cell's tooltip. */
+function RecipePrice(p: { o: RecipeOfferInfo }) {
+  const o = p.o;
+  const where =
+    o.source === "merchant"
+      ? `${o.merchant}${o.merchant_left !== null ? L(` · ne aveva ${o.merchant_left}`, ` · ${o.merchant_left} left`) : ""}`
+      : o.source === "trainer"
+        ? L("dall'istruttore", "from the trainer")
+        : o.source === "favor"
+          ? o.favor_merchant
+          : L(`all'asta · ${o.auctions} in vendita`, `at auction · ${o.auctions} on sale`);
+  return (
+    <div class="col" style={{ gap: "1px", alignItems: "flex-end" }} title={o.sources.join("\n")}>
+      {o.source === "favor" ? <span class="num">{L(`Favor ${o.favor ?? 0}`, `Favor ${o.favor ?? 0}`)}</span> : <Coins copper={o.price} />}
+      <span class="caption">{where}</span>
+    </div>
+  );
+}
+
+/** Recipes as investments: every recipe item on sale here (at the auction
+ *  house, or at a merchant the addon saw, for gold or Favor) that a
+ *  character of the account could learn, with what it costs and in how
+ *  long it pays for itself. The same rule as the addon's tooltip on a
+ *  recipe item. */
 function RecipesToBuy() {
   const { app } = useStore();
   const offers = useLoad(() => engine.recipeOffers(market()), []);
@@ -709,7 +776,17 @@ function RecipesToBuy() {
         </div>
       ),
     },
-    { key: "price", title: L("Prezzo", "Price"), num: true, sort: byNum((o) => o.price), render: (o) => <Coins copper={o.price} />, help: L("L'asta più economica della ricetta.", "The recipe's cheapest auction.") },
+    {
+      key: "price",
+      title: L("Prezzo", "Price"),
+      num: true,
+      sort: byNum((o) => (o.source === "favor" ? null : o.price)),
+      render: (o) => <RecipePrice o={o} />,
+      help: L(
+        "Il prezzo più basso in oro: all'asta, da un mercante visto dall'addon o dall'istruttore. Una ricetta che si compra solo a Favor dice il suo costo in Favor, mai in oro.",
+        "The lowest gold price: at auction, from a merchant the addon saw, or from the trainer. A recipe bought only with Favor says its cost in Favor, never in gold.",
+      ),
+    },
     { key: "profit", title: L("Profitto a creazione", "Profit a craft"), num: true, sort: byNum((o) => o.profit), render: (o) => (o.profit === null ? "—" : <Money copper={o.profit} signed />) },
     { key: "sold", title: L("Venduti/giorno", "Sold/day"), num: true, sort: byNum((o) => o.sold_per_day), render: (o) => Fmt.number(o.sold_per_day) },
     { key: "back", title: L("Si ripaga in", "Pays back in"), num: true, sort: byNum((o) => o.days_to_pay_back), render: (o) => (o.crafts_to_pay_back === null ? "—" : `${o.crafts_to_pay_back} ${o.crafts_to_pay_back === 1 ? L("creazione", "craft") : L("creazioni", "crafts")}${o.days_to_pay_back !== null ? ` · ${Fmt.days(o.days_to_pay_back)}` : ""}`) },
@@ -727,7 +804,7 @@ function RecipesToBuy() {
       title: L("Giudizio", "Verdict"),
       sort: byText((o) => o.verdict),
       render: (o) => (
-        <span title={o.reason}>
+        <span title={[o.reason, ...o.sources].join("\n")}>
           <Chip text={verdictLabel(o.verdict)} color={VERDICT_COLOR[o.verdict]} />
         </span>
       ),
@@ -747,8 +824,8 @@ function RecipesToBuy() {
           <div
             class="empty"
             title={L(
-              "Qui compaiono le ricette, gli schemi e le formule in vendita in questa casa che un tuo personaggio può usare. Servono il catalogo delle ricette (si scarica da solo) e i tuoi personaggi con le loro professioni (dall'addon o da Battle.net).",
-              "Here appear the recipes, patterns and formulas on sale in this house that a character of yours can use. It needs the recipe catalogue (downloaded by itself) and your characters with their professions (from the addon or Battle.net).",
+              "Qui compaiono le ricette, gli schemi e le formule in vendita in questa casa, o dai mercanti che l'addon ha visto, che un tuo personaggio può usare. Servono il catalogo delle ricette (si scarica da solo) e i tuoi personaggi con le loro professioni (dall'addon o da Battle.net).",
+              "Here appear the recipes, patterns and formulas on sale in this house, or at the merchants the addon saw, that a character of yours can use. It needs the recipe catalogue (downloaded by itself) and your characters with their professions (from the addon or Battle.net).",
             )}
           >
             <FlaskConical size={34} strokeWidth={1.5} />

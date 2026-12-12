@@ -12,7 +12,7 @@ use capital_core::character::{
 };
 use capital_core::item::{class_names, Binding, ItemInfo, Quality};
 use capital_core::ledger::{invoice_id, invoice_id_from_key, EntryKind, LedgerEntry};
-use capital_core::merchant::MerchantOffer;
+use capital_core::merchant::{MerchantOffer, SeenOffer};
 use capital_core::market::{ruleset, Region};
 use capital_core::recipe::{known_cooldown, Reagent, Recipe};
 use capital_core::Timestamp;
@@ -63,8 +63,10 @@ pub struct AddonExport {
     /// Item facts from the client (vendor sell price, required level,
     /// class, binding). Names are left empty: they come from the catalogue.
     pub items: Vec<ItemInfo>,
-    /// Merchant inventories the player opened.
-    pub merchant_offers: Vec<MerchantOffer>,
+    /// Merchant inventories the player opened: each offer with the client
+    /// build it was seen under and the character who saw it (the other
+    /// characters' own prices at that merchant too).
+    pub merchant_offers: Vec<SeenOffer>,
     /// What the profession trainers the player opened teach, at which skill.
     pub trainer_lines: Vec<capital_core::leveling::TrainerLine>,
     /// Item stats the game computed: `"<id>"` for the plain item,
@@ -102,7 +104,176 @@ pub struct AddonExport {
     pub purchase_advice: Vec<(String, Timestamp, u32, i64)>,
     /// The game's own calendar as the addon last read it in game.
     pub calendar: Option<GameCalendar>,
+    /// The player's own disenchants (`disenchants`): each band's running
+    /// totals (its key as the addon writes it, `"2:armor:25"`), and the
+    /// last ones one by one.
+    pub disenchant_bands: Vec<(String, capital_core::disenchant::ObservedBand)>,
+    pub disenchant_log: Vec<DisenchantRecord>,
+    /// Recipes that make no item (enchantments), as the profession window
+    /// described them (`effects`, the account's; a character knows those
+    /// among its recipes).
+    pub effects: Vec<KnownEffect>,
+    /// The addon's own price history of each house it scanned (`history`):
+    /// a point a day, the day's latest prices.
+    pub history: Vec<AddonHistoryDay>,
+    /// How long each profession cooldown lasts, as the client said it
+    /// (`cdlen`: the time left the game gave when one started), by spell.
+    pub cooldown_lengths: BTreeMap<u32, u32>,
+    /// What the game client says of where recipes not learned yet come
+    /// from (`sources`, `C_TradeSkillUI.GetRecipeSourceText`), by the
+    /// recipe's spell, as the client says it.
+    pub recipe_sources: Vec<(u32, String)>,
     pub warnings: Vec<String>,
+}
+
+/// One of the player's own disenchants, as the addon logged it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DisenchantRecord {
+    pub at: Timestamp,
+    pub item_id: u32,
+    pub band: String,
+    pub quality: Option<u8>,
+    pub item_level: Option<u32>,
+    /// (result, units that came out).
+    pub results: Vec<(u32, u64)>,
+}
+
+/// A recipe that makes no item (an enchantment): its name, profession and
+/// materials.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct KnownEffect {
+    pub spell_id: u32,
+    pub name: String,
+    pub profession: Option<String>,
+    pub reagents: Vec<Reagent>,
+}
+
+/// A day of an item at a house, as the addon's own scans saw it: the
+/// market value, the lowest price and the units on sale at the day's last
+/// scan. `day`: days since 1970-01-01 (UTC).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AddonHistoryDay {
+    pub market: String,
+    pub item_id: u32,
+    pub day: i64,
+    pub market_value: i64,
+    pub min_buyout: i64,
+    pub quantity: u64,
+}
+
+/// A band of the player's own disenchants as the addon keys it
+/// (`D.Facts`): `"<2|3|4>:<armor|weapon|any>:<top level|top>"`.
+fn valid_band(key: &str) -> bool {
+    let mut parts = key.split(':');
+    let (Some(q), Some(gear), Some(top), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else { return false };
+    matches!(q, "2" | "3" | "4") && matches!(gear, "armor" | "weapon" | "any") && (top == "top" || top.parse::<u32>().is_ok_and(|t| (1..=1_000).contains(&t)))
+}
+
+/// `{ [item] = units }`: what came out, at most `max` kinds.
+fn result_units(t: &LuaTable, max: usize) -> Vec<(u32, u64)> {
+    let mut out: Vec<(u32, u64)> = t
+        .entries
+        .iter()
+        .filter_map(|(k, v)| match k {
+            crate::lua::LuaKey::Int(id) => Some((u32::try_from(*id).ok().filter(|i| *i > 0)?, u64::try_from(v.as_i64()?).ok().filter(|u| *u <= 100_000_000)?)),
+            _ => None,
+        })
+        .take(max)
+        .collect();
+    out.sort_unstable();
+    out
+}
+
+/// `disenchants = { bands = { [band] = { n, r = { [item] = units } } }, log = { { at, i, q, l, b, r }, … } }`.
+fn disenchants(t: &LuaTable, out: &mut AddonExport) {
+    if let Some(bands) = t.get("bands").and_then(LuaValue::as_table) {
+        for (key, value) in bands.entries.iter().take(200) {
+            let (crate::lua::LuaKey::Str(key), Some(b)) = (key, value.as_table()) else { continue };
+            let Some(n) = int(b, "n").and_then(|v| u32::try_from(v).ok()).filter(|n| (1..=1_000_000).contains(n)) else { continue };
+            if !valid_band(key) {
+                continue;
+            }
+            let results = b.get("r").and_then(LuaValue::as_table).map(|r| result_units(r, 16)).unwrap_or_default();
+            out.disenchant_bands.push((key.clone(), capital_core::disenchant::ObservedBand { n, results }));
+        }
+        out.disenchant_bands.sort_by(|a, b| a.0.cmp(&b.0));
+    }
+    for e in list(t, "log").take(200) {
+        let (Some(at), Some(item), Some(band)) = (int(e, "at").filter(|a| *a > 0), int(e, "i").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0), string(e, "b")) else { continue };
+        if !valid_band(&band) {
+            continue;
+        }
+        let results = e.get("r").and_then(LuaValue::as_table).map(|r| result_units(r, 16)).unwrap_or_default();
+        if results.is_empty() {
+            continue;
+        }
+        out.disenchant_log.push(DisenchantRecord {
+            at,
+            item_id: item,
+            band,
+            quality: int(e, "q").and_then(|q| u8::try_from(q).ok()).filter(|q| (2..=4).contains(q)),
+            item_level: int(e, "l").and_then(|l| u32::try_from(l).ok()).filter(|l| (1..=1_000).contains(l)),
+            results,
+        });
+    }
+}
+
+/// `effects = { [recipeID] = { name, prof, r = { { itemID, qty }, … } } }`.
+fn known_effects(t: &LuaTable) -> Vec<KnownEffect> {
+    let mut out = Vec::new();
+    for (key, value) in t.entries.iter().take(1_000) {
+        let (crate::lua::LuaKey::Int(id), Some(e)) = (key, value.as_table()) else { continue };
+        let Some(spell_id) = u32::try_from(*id).ok().filter(|i| *i > 0) else { continue };
+        let Some(name) = string(e, "name").map(|n| n.chars().take(120).collect::<String>()) else { continue };
+        let reagents: Vec<Reagent> = e
+            .get("r")
+            .and_then(LuaValue::as_table)
+            .map(|r| {
+                r.entries
+                    .values()
+                    .filter_map(|v| {
+                        let pair = v.as_table()?;
+                        Some(Reagent { item_id: u32::try_from(pair.get_index(1)?.as_i64()?).ok()?, quantity: u32::try_from(pair.get_index(2)?.as_i64()?).ok()? })
+                    })
+                    .filter(|g| g.item_id > 0 && (1..=1_000).contains(&g.quantity))
+                    .take(12)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if reagents.is_empty() {
+            continue;
+        }
+        let profession = string(e, "prof").map(|p| p.chars().take(40).collect());
+        out.push(KnownEffect { spell_id, name, profession, reagents });
+    }
+    out.sort_by_key(|e| e.spell_id);
+    out
+}
+
+/// `history = { [market] = { day, hours, items = { [itemID] = "day:mv:min:qty:gone;…" } } }`.
+fn addon_history(t: &LuaTable) -> Vec<AddonHistoryDay> {
+    let mut out = Vec::new();
+    for (market, value) in t.entries.iter().take(8) {
+        let (crate::lua::LuaKey::Str(market), Some(h)) = (market, value.as_table()) else { continue };
+        if market.len() > 40 || market.split('/').count() != 3 {
+            continue;
+        }
+        let Some(items) = h.get("items").and_then(LuaValue::as_table) else { continue };
+        for (item, days) in items.entries.iter().take(20_000) {
+            let (crate::lua::LuaKey::Int(item), Some(days)) = (item, days.as_str()) else { continue };
+            let Some(item_id) = u32::try_from(*item).ok().filter(|i| *i > 0) else { continue };
+            for day in days.split(';').take(10) {
+                let f: Vec<Option<i64>> = day.split(':').map(|x| x.parse::<i64>().ok()).collect();
+                let (Some(Some(d)), Some(Some(mv)), Some(Some(min)), Some(Some(qty))) = (f.first(), f.get(1), f.get(2), f.get(3)) else { continue };
+                let ok = |v: i64| (0..1_000_000_000_000).contains(&v);
+                if !(1..1_000_000).contains(d) || !ok(*mv) || !ok(*min) || !(0..100_000_000).contains(qty) || (*mv == 0 && *min == 0) {
+                    continue;
+                }
+                out.push(AddonHistoryDay { market: market.clone(), item_id, day: *d, market_value: *mv, min_buyout: *min, quantity: *qty as u64 });
+            }
+        }
+    }
+    out
 }
 
 /// The game's own calendar, read in game by the addon (`calendar`): the
@@ -592,13 +763,22 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
         }
     }
 
+    // merchants = { [npc] = { name, at, faction, b = build, c = guid,
+    // items = { { i, n, p, a, f }, … }, own = { [guid] = { at, b, f,
+    // p = { [item] = price } } } }: the latest visit (`c` saw it under the
+    // client build `b`), and the gold prices the other characters who saw
+    // that merchant paid at their own visit.
     if let Some(merchants) = db.get("merchants").and_then(LuaValue::as_table) {
+        let build_of = |t: &LuaTable| string(t, "b").filter(|b| b.len() <= 40);
         for (key, value) in merchants.entries.iter().take(1_000) {
             let (crate::lua::LuaKey::Int(npc), Some(m)) = (key, value.as_table()) else { continue };
             let Some(npc_id) = u32::try_from(*npc).ok() else { continue };
             let merchant = string(m, "name").unwrap_or_else(|| format!("NPC {npc_id}"));
             let faction = string(m, "faction").map(|f| f.to_ascii_lowercase());
             let seen_at = int(m, "at").unwrap_or(0);
+            let build = build_of(m);
+            let visitor = string(m, "c").filter(|g| valid_guid(g));
+            let mut base: Vec<MerchantOffer> = Vec::new();
             for line in list(m, "items").take(500) {
                 let Some(item_id) = int(line, "i").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0) else { continue };
                 let price = int(line, "p").filter(|v| *v > 0);
@@ -606,7 +786,7 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
                 if price.is_none() && favor.is_none() {
                     continue;
                 }
-                out.merchant_offers.push(MerchantOffer {
+                base.push(MerchantOffer {
                     npc_id,
                     merchant: merchant.clone(),
                     faction: faction.clone(),
@@ -617,6 +797,62 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
                     favor,
                     seen_at,
                 });
+            }
+            if let Some(own) = m.get("own").and_then(LuaValue::as_table) {
+                for (who, v) in own.entries.iter().take(12) {
+                    let (crate::lua::LuaKey::Str(guid), Some(o)) = (who, v.as_table()) else { continue };
+                    if !valid_guid(guid) || visitor.as_deref() == Some(guid.as_str()) {
+                        continue;
+                    }
+                    let at = int(o, "at").unwrap_or(0).min(seen_at);
+                    let side = string(o, "f").map(|f| f.to_ascii_lowercase()).or_else(|| faction.clone());
+                    let Some(prices) = o.get("p").and_then(LuaValue::as_table) else { continue };
+                    for (k, v) in prices.entries.iter().take(500) {
+                        let (crate::lua::LuaKey::Int(item), Some(price)) = (k, v.as_i64().filter(|p| *p > 0)) else { continue };
+                        let Some(item_id) = u32::try_from(*item).ok().filter(|i| *i > 0) else { continue };
+                        let like = base.iter().find(|b| b.item_id == item_id);
+                        let offer = MerchantOffer {
+                            npc_id,
+                            merchant: merchant.clone(),
+                            faction: side.clone(),
+                            item_id,
+                            price: Some(price),
+                            stack: like.map_or(1, |b| b.stack),
+                            available: like.and_then(|b| b.available),
+                            favor: None,
+                            seen_at: at,
+                        };
+                        out.merchant_offers.push(SeenOffer { offer, build: build_of(o), character: Some(guid.clone()) });
+                    }
+                }
+            }
+            out.merchant_offers.extend(base.into_iter().map(|offer| SeenOffer { offer, build: build.clone(), character: visitor.clone() }));
+        }
+    }
+
+    // cdlen = { [spell] = seconds }: how long a profession cooldown lasts,
+    // read from the game (at most a month).
+    if let Some(cd) = db.get("cdlen").and_then(LuaValue::as_table) {
+        for (k, v) in cd.entries.iter().take(200) {
+            let (crate::lua::LuaKey::Int(spell), Some(secs)) = (k, v.as_i64()) else { continue };
+            if let (Ok(spell), Ok(secs)) = (u32::try_from(*spell), u32::try_from(secs)) {
+                if spell > 0 && (60..=31 * 86_400).contains(&secs) {
+                    out.cooldown_lengths.insert(spell, secs);
+                }
+            }
+        }
+    }
+
+    // sources = { [spell] = "Vendor: …; Zone: …" }: the client's own words
+    // on where a recipe comes from, cut to a sensible length.
+    if let Some(src) = db.get("sources").and_then(LuaValue::as_table) {
+        for (k, v) in src.entries.iter().take(1_000) {
+            let (crate::lua::LuaKey::Int(spell), Some(text)) = (k, v.as_str()) else { continue };
+            let text = text.trim();
+            if let Ok(spell) = u32::try_from(*spell) {
+                if spell > 0 && !text.is_empty() {
+                    out.recipe_sources.push((spell, text.chars().take(300).collect()));
+                }
             }
         }
     }
@@ -652,6 +888,18 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
 
     if let Some(calendar) = db.get("calendar").and_then(LuaValue::as_table) {
         out.calendar = game_calendar(calendar);
+    }
+
+    // The player's own disenchants, the recipes that make no item and the
+    // addon's own price history of each house.
+    if let Some(t) = db.get("disenchants").and_then(LuaValue::as_table) {
+        disenchants(t, &mut out);
+    }
+    if let Some(t) = db.get("effects").and_then(LuaValue::as_table) {
+        out.effects = known_effects(t);
+    }
+    if let Some(t) = db.get("history").and_then(LuaValue::as_table) {
+        out.history = addon_history(t);
     }
 
     if let Some(points) = db.get("points").and_then(LuaValue::as_table) {
@@ -1417,6 +1665,8 @@ mod tests {
         let vial = e.merchant_offers.iter().find(|o| o.item_id == 3371).unwrap();
         assert_eq!((vial.npc_id, vial.price, vial.available, vial.faction.as_deref()), (256_389, Some(20), None, Some("alliance")));
         assert_eq!(e.merchant_offers.iter().find(|o| o.item_id == 271_621).unwrap().favor, Some(1_000));
+        assert!(e.merchant_offers.iter().all(|o| o.build.as_deref() == Some("1.60.1.71309") && o.character.as_deref() == Some(c.id.as_str())), "the client build and who saw it");
+        assert_eq!(e.cooldown_lengths.get(&3170), Some(&72_000), "a cooldown's length as the game gave it");
         assert_eq!(e.recipes.len(), 2);
         // Two identical sales in the same hour stay two, with distinct ids.
         assert_eq!(e.ledger.iter().map(|l| l.amount).sum::<i64>(), 2 * 42_750 - 6_000);
@@ -1435,6 +1685,34 @@ mod tests {
         assert!(faire.detail.contains("Mulgore"));
         assert_eq!(cal.events[2].ends_at, None, "a raid opening is one moment");
         assert!(e.warnings.is_empty(), "{:?}", e.warnings);
+    }
+
+    #[test]
+    fn merchant_offers_keep_their_build_and_each_characters_own_price() {
+        let e = decode_file(
+            r#"AzerothCapitalDB = { schema = 2, merchants = { [4242] = { name = "Supplier (demo)", at = 300, faction = "Alliance", b = "1.60.1.71309", c = "Player-1-0000000B",
+                items = { { i = 10, n = 5, p = 1000, a = 3 }, { i = 11, n = 1, f = 15 } },
+                own = { ["Player-1-0000000A"] = { at = 250, b = "1.60.1.71309", f = "Alliance", p = { [10] = 900 } }, ["Player-1-0000000B"] = { at = 300, p = { [10] = 1 } }, ["bad guid!"] = { at = 1, p = { [10] = 1 } } } },
+              [4343] = { name = "Old", at = 100, items = { { i = 12, n = 1, p = 50 } } } },
+              cdlen = { [18560] = 342000, [3] = 5, [7] = 99999999 } }"#,
+        )
+        .unwrap();
+        let of = |npc: u32, who: Option<&str>| e.merchant_offers.iter().filter(|o| o.npc_id == npc && o.character.as_deref() == who).collect::<Vec<_>>();
+        let latest = of(4242, Some("Player-1-0000000B"));
+        assert_eq!(latest.len(), 2, "the latest visit, by its visitor");
+        assert!(latest.iter().all(|o| o.build.as_deref() == Some("1.60.1.71309") && o.seen_at == 300));
+        let a = of(4242, Some("Player-1-0000000A"));
+        assert_eq!(a.len(), 1, "another character's own gold price, never the latest visitor's twice nor a bad id");
+        assert_eq!((a[0].price, a[0].stack, a[0].available, a[0].seen_at, a[0].faction.as_deref()), (Some(900), 5, Some(3), 250, Some("alliance")));
+        let old = of(4343, None);
+        assert_eq!((old.len(), old[0].build.as_deref()), (1, None), "seen before builds were kept");
+        assert_eq!(e.cooldown_lengths.iter().map(|(k, v)| (*k, *v)).collect::<Vec<_>>(), vec![(18_560, 342_000)], "lengths out of bounds dropped");
+    }
+
+    #[test]
+    fn the_clients_words_on_where_a_recipe_comes_from() {
+        let e = decode_file(r#"AzerothCapitalDB = { schema = 2, sources = { [3171] = " Vendor: Mallory; Zone: Elwynn ", [0] = "x", [5] = "", [6] = 7 } }"#).unwrap();
+        assert_eq!(e.recipe_sources, vec![(3171, "Vendor: Mallory; Zone: Elwynn".to_string())]);
     }
 
     #[test]
@@ -1554,5 +1832,50 @@ mod nameless_twin_tests {
         drop_nameless_twins(&mut l);
         let ids: Vec<&str> = l.iter().map(|e| e.id.as_str()).collect();
         assert_eq!(ids, ["b", "c"], "the nameless twin goes; a nameless invoice with no named twin stays");
+    }
+}
+
+#[cfg(test)]
+mod own_observation_tests {
+    use super::*;
+
+    /// What the addon records and the app now reads: the player's own
+    /// disenchants (Disenchant.lua `D.Record`), the recipes that make no
+    /// item (Capture.lua `keepEffect`) and its own price history of each
+    /// house (History.lua `H.Record`), in the formats the addon writes.
+    #[test]
+    fn disenchants_effects_and_the_addons_history_are_read() {
+        let e = decode_file(
+            r#"AzerothCapitalDB = { schema = 2,
+              disenchants = {
+                bands = { ["2:armor:35"] = { n = 21, r = { [11083] = 74, [11134] = 4, [11138] = 1 } }, ["3:any:top"] = { n = 2, r = { [14344] = 2 } },
+                          ["9:armor:35"] = { n = 3, r = {} }, ["2:robe:35"] = { n = 3, r = {} }, ["2:armor:35:x"] = { n = 1, r = {} }, ["2:weapon:20"] = { n = 0, r = {} } },
+                log = { { at = 1765000000, i = 990101, q = 2, l = 33, b = "2:armor:35", r = { [11083] = 3 } },
+                        { at = 1765000100, i = 990102, q = 7, l = 33, b = "2:weapon:35", r = { [11134] = 2 } },
+                        { at = 1765000200, i = 990103, b = "bad", r = { [11083] = 1 } }, { at = 1765000300, i = 990104, b = "2:armor:35", r = {} } },
+              },
+              effects = { [7418] = { name = "Incantare bracciali - Salute inferiore", prof = "Incantamento", r = { { 10940, 1 } } },
+                          [7420] = { name = "Enchant Chest - Minor Health", prof = "Enchanting", r = { { 10940, 1 }, { 0, 2 } } }, [7421] = { name = "Runed Copper Rod", r = {} } },
+              history = { ["eu/normal/alliance"] = { day = 20428, hours = { [20428] = 5 }, items = { [2447] = "20426:150:140:30:0;20427:155:150:28:4;20428:0:0:0:6", [2449] = "bad" } },
+                          ["no-market"] = { items = { [2447] = "20428:1:1:1:0" } } },
+            }"#,
+        )
+        .unwrap();
+        // Bands: well formed keys only, with at least one disenchant.
+        assert_eq!(e.disenchant_bands.iter().map(|(k, b)| (k.as_str(), b.n)).collect::<Vec<_>>(), vec![("2:armor:35", 21), ("3:any:top", 2)]);
+        assert_eq!(e.disenchant_bands[0].1.results, vec![(11083, 74), (11134, 4), (11138, 1)]);
+        // The log: each with its band and something that came out.
+        assert_eq!(e.disenchant_log.len(), 2);
+        assert_eq!((e.disenchant_log[0].item_id, e.disenchant_log[0].quality, e.disenchant_log[0].item_level), (990_101, Some(2), Some(33)));
+        assert_eq!(e.disenchant_log[1].quality, None, "a quality out of range is unknown");
+        // Effects: a name and materials each.
+        assert_eq!(e.effects.iter().map(|x| x.spell_id).collect::<Vec<_>>(), vec![7418, 7420]);
+        assert_eq!(e.effects[1].reagents, vec![Reagent { item_id: 10940, quantity: 1 }]);
+        assert_eq!(e.effects[0].profession.as_deref(), Some("Incantamento"));
+        // History: a point a day; a day that saw only sales, a bad string, a market that is none: skipped.
+        let days: Vec<(i64, i64, i64, u64)> = e.history.iter().map(|h| (h.day, h.market_value, h.min_buyout, h.quantity)).collect();
+        assert_eq!(days, vec![(20_426, 150, 140, 30), (20_427, 155, 150, 28)]);
+        assert!(e.history.iter().all(|h| h.market == "eu/normal/alliance" && h.item_id == 2447));
+        assert!(e.warnings.is_empty(), "{:?}", e.warnings);
     }
 }

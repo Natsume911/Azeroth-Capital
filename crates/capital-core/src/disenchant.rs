@@ -23,10 +23,18 @@
 //!
 //! [`disenchant_deals`] looks over a whole house for gear on sale below
 //! what disenchanting it is expected to give, on average.
+//!
+//! The player's own disenchants, recorded by the addon by band
+//! ([`band`], [`ObservedBand`]), replace the estimate once a band has
+//! [`OBSERVED_MIN`] of them ([`expected_with_observed`]): in the deals to
+//! buy and disenchant and in the craft's disenchant outlet alike, in the
+//! engine and in the addon (`fixtures/parity.lua`'s `craft_de.observed`).
+
+use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::crafting::{craft_value, net_of_cut, ProductPrice};
+use crate::crafting::{craft_value, net_of_cut, DisenchantOffer, ProductPrice};
 use crate::item::{ItemInfo, Quality};
 use crate::money::Copper;
 use crate::pricing::PriceBook;
@@ -171,6 +179,63 @@ const RULES: &[Rule] = &[
     r(E, W, 80, &[y(NEXUS_CRYSTAL, 0.33, 1, 1), y(NEXUS_CRYSTAL, 0.67, 2, 2)]),
     r(E, None, ANY, &[y(NEXUS_CRYSTAL, 1.0, 1, 2)]),
 ];
+
+/// The key the addon keeps the player's own disenchants of a band under
+/// (`D.Facts`'s `band`): `"<quality>:<armor|weapon|any>:<the band's top
+/// item level|top>"`, the quality as the client numbers it (2 green, 3
+/// blue, 4 epic). `None` for an item that gives nothing.
+pub fn band(quality: Quality, gear: Gear, item_level: u32) -> Option<String> {
+    if item_level == 0 {
+        return None;
+    }
+    let r = RULES.iter().find(|r| r.quality == quality && r.gear.map_or(true, |g| g == gear) && item_level <= r.top)?;
+    let q = match quality {
+        Quality::Uncommon => 2,
+        Quality::Rare => 3,
+        Quality::Epic => 4,
+        _ => return None,
+    };
+    let top = if r.top == ANY { "top".to_string() } else { r.top.to_string() };
+    Some(format!("{q}:{}:{top}", r.gear.map_or("any", Gear::as_str)))
+}
+
+/// Disenchants of a band the player has made before its results count
+/// instead of the estimate.
+pub const OBSERVED_MIN: u32 = 20;
+
+/// The player's own disenchants of a band, as the addon recorded them: how
+/// many, and the units of each result that came out in all.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ObservedBand {
+    pub n: u32,
+    pub results: Vec<(ItemId, u64)>,
+}
+
+/// What one of the band's disenchants gave on average at today's prices:
+/// Σ units ⁄ n × a unit's value ([`result_unit`]), rounded once (`D.Observed`
+/// in the addon). `None` with no disenchant or when a result has no price.
+pub fn observed_value(band: &ObservedBand, unit: impl Fn(ItemId) -> Option<Copper>) -> Option<Copper> {
+    if band.n == 0 {
+        return None;
+    }
+    let mut sum = 0.0;
+    for (item, units) in &band.results {
+        sum += *units as f64 / f64::from(band.n) * unit(*item)? as f64;
+    }
+    Some(sum.round() as Copper)
+}
+
+/// The value a disenchant counts and the disenchants it rests on: the
+/// player's own average (`observed`, over `n`) once a band has
+/// [`OBSERVED_MIN`] of them and every result has a price, else the
+/// estimate from the game's rules (`None` beside it). The shared cases are
+/// `fixtures/parity.lua`'s `craft_de.observed`.
+pub fn expected_with_observed(estimate: Option<Copper>, observed: Option<Copper>, n: u32) -> (Option<Copper>, Option<u32>) {
+    match observed {
+        Some(o) if n >= OBSERVED_MIN => (Some(o), Some(n)),
+        _ => (estimate, None),
+    }
+}
 
 /// What disenchanting an item of `quality`, `gear` and `item_level` gives:
 /// its possible results. Empty for an item that gives nothing (white and
@@ -418,6 +483,41 @@ pub fn disenchant_in(book: &PriceBook, info: &ItemInfo) -> Option<(DisenchantVal
     Some((disenchant_value(&item, rules, &prices), required_skill(level)))
 }
 
+/// What a result's unit is worth at this house ([`result_unit`] of its
+/// price held to the usual one and what a merchant pays).
+pub fn unit_here(book: &PriceBook, id: ItemId) -> Option<Copper> {
+    result_unit(book.craft_sale_price(id), book.item(id).and_then(|i| i.vendor_sell).filter(|v| *v > 0), book.fees.cut_bps)
+}
+
+/// An item's disenchant value at this house as it counts
+/// ([`expected_with_observed`]: the player's own average from
+/// [`OBSERVED_MIN`] disenchants of its band, else the estimate), and the
+/// disenchants it rests on. `None` for an item that cannot be
+/// disenchanted.
+pub fn counted_in(book: &PriceBook, info: &ItemInfo, observed: &HashMap<String, ObservedBand>) -> Option<(DisenchantValue, u32, Option<Copper>, Option<u32>)> {
+    let (quality, gear, level) = gear_of(info)?;
+    let (value, skill) = disenchant_in(book, info)?;
+    let seen = band(quality, gear, level).and_then(|b| observed.get(&b));
+    let own = seen.and_then(|b| observed_value(b, |id| unit_here(book, id)));
+    let (expected, n) = expected_with_observed(value.expected, own, seen.map_or(0, |b| b.n));
+    Some((value, skill, expected, n))
+}
+
+/// Disenchanting a crafted unit of `info` at this house (the craft's third
+/// outlet, [`crate::crafting::craft_value_with`]): what a unit gives as it
+/// counts ([`counted_in`]) and the items the results' sales allow a day at
+/// the player's `share` of them ([`results_cap`]). `None` for an item that
+/// cannot be disenchanted, a result without a price or whose sales are
+/// unknown or none (no line rests on a missing price), or nothing to gain.
+/// Who disenchants it is the caller's to say.
+pub fn offer(book: &PriceBook, info: &ItemInfo, observed: &HashMap<String, ObservedBand>, share: f64) -> Option<DisenchantOffer> {
+    let (quality, gear, level) = gear_of(info)?;
+    let (_, skill, expected, n) = counted_in(book, info, observed)?;
+    let unit = expected.filter(|e| *e > 0)?;
+    let cap = results_cap(yields(quality, gear, level), |id| book.sold_per_day(id), share).filter(|c| *c > 0)?;
+    Some(DisenchantOffer { unit, cap, by: None, observed: n, skill })
+}
+
 /// The highest price worth paying for an item to disenchant, expected to
 /// give `expected` (net, on average): it still leaves the bargains' least
 /// profit (`min_profit`) and their discount (`min_discount`) below the
@@ -513,6 +613,10 @@ pub struct DisenchantDeal {
     /// Where the sales a day come from, in words (set by the engine).
     #[serde(default)]
     pub evidence: String,
+    /// The player's own disenchants of its band `expected` rests on
+    /// (`None`: the estimate from the game's rules).
+    #[serde(default)]
+    pub observed: Option<u32>,
 }
 
 /// Gear on sale at this house (`book`) for less than disenchanting it is
@@ -526,6 +630,13 @@ pub struct DisenchantDeal {
 /// merchant); so is every item when the house's prices are older than
 /// `max_age` at `now`. Best expected profit first.
 pub fn disenchant_deals(book: &PriceBook, params: &FlipParams, now: Timestamp, max_age: i64) -> Vec<DisenchantDeal> {
+    disenchant_deals_with(book, params, now, max_age, &HashMap::new())
+}
+
+/// [`disenchant_deals`] with the player's own disenchants: an item of a
+/// band with [`OBSERVED_MIN`] of them is valued at their average
+/// ([`counted_in`]), as the addon's `D.WorkCandidates` does.
+pub fn disenchant_deals_with(book: &PriceBook, params: &FlipParams, now: Timestamp, max_age: i64, observed: &HashMap<String, ObservedBand>) -> Vec<DisenchantDeal> {
     if now - book.taken_at > max_age {
         return Vec::new();
     }
@@ -533,8 +644,8 @@ pub fn disenchant_deals(book: &PriceBook, params: &FlipParams, now: Timestamp, m
     for q in book.quotes().filter(|q| q.is_base() && q.min_buyout > 0) {
         let Some(info) = book.item(q.item_id) else { continue };
         let Some((quality, gear, level)) = gear_of(info) else { continue };
-        let Some((value, skill)) = disenchant_in(book, info) else { continue };
-        let Some(expected) = value.expected.filter(|e| *e > 0) else { continue };
+        let Some((value, skill, expected, seen)) = counted_in(book, info, observed) else { continue };
+        let Some(expected) = expected.filter(|e| *e > 0) else { continue };
         if value.merchant.is_some_and(|m| m >= expected) {
             continue;
         }
@@ -590,15 +701,122 @@ pub fn disenchant_deals(book: &PriceBook, params: &FlipParams, now: Timestamp, m
             results,
             binding,
             evidence: String::new(),
+            observed: seen,
         });
     }
     out.sort_by(|a, b| b.profit.cmp(&a.profit).then(a.item_id.cmp(&b.item_id)));
+    // Two deals that make the same dust share its sales.
+    share_results(out, &HashMap::new(), |id| book.sold_per_day(id), params.max_share)
+}
+
+/// Deals that make the same dust, essence or shard share what the player
+/// can sell of it: each result's cap is the same as [`results_cap`]'s
+/// (`max(1, ⌊sold a day × share⌋)` units), less `used` (units already
+/// planned elsewhere, such as crafts to disenchant). Deals are served in
+/// the order given (best first); each keeps the pieces whose results still
+/// fit, and one left with none is dropped. The cost of the pieces kept is
+/// taken pro rata, which never understates it (the cheapest listings come
+/// first), so the profit kept is never overstated.
+pub fn share_results(deals: Vec<DisenchantDeal>, used: &HashMap<ItemId, f64>, sold_per_day: impl Fn(ItemId) -> Option<f64>, max_share: f64) -> Vec<DisenchantDeal> {
+    let share = max_share.clamp(0.0, 1.0);
+    let mut left: HashMap<ItemId, f64> = HashMap::new();
+    let mut out = Vec::with_capacity(deals.len());
+    for mut d in deals {
+        if d.quantity == 0 {
+            continue;
+        }
+        let mut keep = d.quantity;
+        for r in &d.results {
+            let per = r.units / d.quantity as f64;
+            if per <= 0.0 {
+                continue;
+            }
+            let room = *left.entry(r.item_id).or_insert_with(|| {
+                let cap = sold_per_day(r.item_id).filter(|s| s.is_finite() && *s > 0.0).map(|s| ((s * share).floor()).max(1.0)).unwrap_or(0.0);
+                (cap - used.get(&r.item_id).copied().unwrap_or(0.0)).max(0.0)
+            });
+            keep = keep.min((room / per + 1e-9).floor().max(0.0) as u64);
+        }
+        if keep == 0 {
+            continue;
+        }
+        if keep < d.quantity {
+            let ratio = keep as f64 / d.quantity as f64;
+            d.cost = ((d.cost as f64) * ratio).ceil() as Copper;
+            for r in d.results.iter_mut() {
+                r.units *= ratio;
+            }
+            d.quantity = keep;
+            d.profit = d.expected.saturating_mul(keep as Copper) - d.cost;
+            if d.profit <= 0 {
+                continue;
+            }
+            d.roi = d.profit as f64 / d.cost.max(1) as f64;
+        }
+        for r in &d.results {
+            if let Some(room) = left.get_mut(&r.item_id) {
+                *room = (*room - r.units).max(0.0);
+            }
+        }
+        out.push(d);
+    }
     out
+}
+
+/// The units of each result the plan's crafts to disenchant will make: for
+/// each product, its units times what one piece gives on average.
+pub fn planned_results(book: &PriceBook, crafts: impl IntoIterator<Item = (ItemId, f64)>) -> HashMap<ItemId, f64> {
+    let mut used: HashMap<ItemId, f64> = HashMap::new();
+    for (product, units) in crafts {
+        let Some(info) = book.item(product) else { continue };
+        let Some((quality, gear, level)) = gear_of(info) else { continue };
+        for (item, per) in units_per_item(yields(quality, gear, level)) {
+            *used.entry(item).or_insert(0.0) += per * units;
+        }
+    }
+    used
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn deal(item_id: ItemId, quantity: u64, per_item: f64, cost: Copper) -> DisenchantDeal {
+        DisenchantDeal {
+            item_id,
+            name: format!("#{item_id}"),
+            quality: Quality::Uncommon,
+            item_level: 20,
+            skill: 1,
+            expected: 1_000,
+            buy_unit: cost / quantity as Copper,
+            max_unit: 800,
+            quantity,
+            cost,
+            profit: 1_000 * quantity as Copper - cost,
+            roi: 0.0,
+            results: vec![DealResult { item_id: STRANGE_DUST, name: "Strange Dust".into(), units: per_item * quantity as f64, unit: 400, sold_per_day: 40.0 }],
+            binding: STRANGE_DUST,
+            evidence: String::new(),
+            observed: None,
+        }
+    }
+
+    #[test]
+    fn deals_and_crafts_share_the_same_dust() {
+        // 40 dust a day at a 25 % share: 10 units for everyone.
+        let sold = |id: ItemId| (id == STRANGE_DUST).then_some(40.0);
+        let first = deal(1, 4, 2.0, 2_400);
+        let second = deal(2, 4, 2.0, 2_400);
+        let kept = share_results(vec![first.clone(), second.clone()], &HashMap::new(), sold, 0.25);
+        assert_eq!(kept.iter().map(|d| d.quantity).collect::<Vec<_>>(), vec![4, 1], "the second deal gets what the first leaves: 2 dust, one piece");
+        assert_eq!(kept[1].cost, 600, "its cost pro rata");
+        assert!((kept[1].results[0].units - 2.0).abs() < 1e-9);
+        // Crafts to disenchant already make 9 of the 10: one deal is left with nothing.
+        let used = HashMap::from([(STRANGE_DUST, 9.0)]);
+        let kept = share_results(vec![first, second], &used, sold, 0.25);
+        assert!(kept.is_empty(), "no room left: {kept:?}");
+    }
     use crate::auctions::{MarketSnapshot, SourceKind};
     use crate::crafting::fixtures::quote;
     use crate::fees::FeeSchedule;
@@ -819,6 +1037,58 @@ mod tests {
         let s = MarketSnapshot { market: MarketKey::new(Region::Eu, "normal", House::Alliance), source: SourceKind::Demo, taken_at: 1_000, quotes: book.quotes().cloned().collect() };
         let book = PriceBook::new(&s, &[helm], FeeSchedule::FACTION);
         assert!(disenchant_deals(&book, &deal_params(1_000_000), 1_000, 2 * crate::DAY).is_empty());
+    }
+
+    #[test]
+    fn a_band_is_keyed_as_the_addon_keys_it() {
+        assert_eq!(band(Quality::Uncommon, Gear::Armor, 33).as_deref(), Some("2:armor:35"));
+        assert_eq!(band(Quality::Uncommon, Gear::Weapon, 70).as_deref(), Some("2:weapon:top"));
+        assert_eq!(band(Quality::Rare, Gear::Weapon, 23).as_deref(), Some("3:any:25"));
+        assert_eq!(band(Quality::Rare, Gear::Armor, 63).as_deref(), Some("3:any:top"));
+        assert_eq!(band(Quality::Epic, Gear::Weapon, 78).as_deref(), Some("4:weapon:80"));
+        assert_eq!(band(Quality::Epic, Gear::Armor, 78).as_deref(), Some("4:any:top"));
+        assert_eq!(band(Quality::Common, Gear::Armor, 33), None);
+        assert_eq!(band(Quality::Uncommon, Gear::Armor, 0), None);
+    }
+
+    #[test]
+    fn the_players_own_disenchants_count_from_twenty() {
+        let seen = ObservedBand { n: 20, results: vec![(SOUL_DUST, 70), (LESSER_MYSTIC, 6)] };
+        let unit = |id: ItemId| match id {
+            SOUL_DUST => Some(2_000),
+            LESSER_MYSTIC => Some(10_500),
+            _ => None,
+        };
+        assert_eq!(observed_value(&seen, unit), Some(10_150));
+        assert_eq!(expected_with_observed(Some(9_400), Some(10_150), 20), (Some(10_150), Some(20)));
+        assert_eq!(expected_with_observed(Some(9_400), Some(10_150), 19), (Some(9_400), None), "one short");
+        assert_eq!(expected_with_observed(Some(9_400), None, 40), (Some(9_400), None), "a result without a price");
+        let with_shard = ObservedBand { n: 20, results: vec![(SOUL_DUST, 70), (SMALL_GLOWING, 1)] };
+        assert_eq!(observed_value(&with_shard, unit), None);
+        assert_eq!(observed_value(&ObservedBand::default(), unit), None);
+    }
+
+    #[test]
+    fn the_deals_and_the_offer_count_the_players_average_from_twenty() {
+        let (book, helm) = deal_book(Some(20.0), true);
+        let estimate = disenchant_in(&book, &helm).unwrap().0.expected.unwrap();
+        // 20 disenchants of the blue helms of 31-35 gave 20 shards: the
+        // shard's own value, the same as the estimate; 24 shards from 20
+        // (no such luck in the rules) make it worth a fifth more.
+        let lucky: HashMap<String, ObservedBand> = [("3:any:35".to_string(), ObservedBand { n: 20, results: vec![(SMALL_GLOWING, 24)] })].into_iter().collect();
+        let (_, _, counted, n) = counted_in(&book, &helm, &lucky).unwrap();
+        assert_eq!((counted, n), (Some((estimate as f64 * 1.2).round() as Copper), Some(20)));
+        let d = &disenchant_deals_with(&book, &deal_params(1_000_000), 1_000, 2 * crate::DAY, &lucky)[0];
+        assert_eq!((d.expected, d.observed), (counted.unwrap(), Some(20)));
+        assert_eq!(disenchant_deals(&book, &deal_params(1_000_000), 1_000, 2 * crate::DAY)[0].observed, None);
+        // The craft's offer: the same value, the results' cap at the share.
+        let o = offer(&book, &helm, &lucky, 0.25).unwrap();
+        assert_eq!((o.unit, o.cap, o.observed, o.skill, o.by), (counted.unwrap(), 5, Some(20), 75, None));
+        let o = offer(&book, &helm, &HashMap::new(), 0.25).unwrap();
+        assert_eq!((o.unit, o.observed), (estimate, None));
+        // A result whose sales are unknown: no offer.
+        let (unsold, helm) = deal_book(None, true);
+        assert!(offer(&unsold, &helm, &HashMap::new(), 0.25).is_none());
     }
 
     #[test]

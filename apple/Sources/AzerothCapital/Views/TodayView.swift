@@ -166,12 +166,15 @@ struct TodayView: View {
         Fmt.median(l.outcome, fallback: l.outcome.mean)
     }
 
-    /// What a line asks to do, in one imperative sentence.
+    /// What a line asks to do, in one imperative sentence (the engine's
+    /// words, `nextText`, for the line it ranks first).
     static func moveWhat(_ l: PlanLineInfo) -> String {
         let n = "\(Fmt.int(l.quantity))× \(l.name)"
         switch l.kind {
         case "craft":
             return l.gold > 0 ? L("Compra i materiali e crea \(n)", "Buy the materials and craft \(n)") : L("Crea \(n)", "Craft \(n)")
+        case "cooldown":
+            return l.gold > 0 ? L("Compra i materiali e crea \(n) (cooldown pronto)", "Buy the materials and craft \(n) (cooldown ready)") : L("Crea \(n) (cooldown pronto)", "Craft \(n) (cooldown ready)")
         case "flip": return L("Compra \(n) e rimettili all'asta", "Buy \(n) and post them again")
         case "resale": return L("Compra \(n) dal mercante e rivendili all'asta", "Buy \(n) from the merchant and sell them at auction")
         case "disenchant": return L("Compra \(n) all'asta e disincantali", "Buy \(n) at auction and disenchant them")
@@ -185,7 +188,7 @@ struct TodayView: View {
     static func moveWhere(_ l: PlanLineInfo) -> String {
         let strip = L("casa d'aste, riga «Da comprare» sopra la ricerca (quantità già scritta)", "auction house, «To buy» row over the search (quantity written)")
         switch l.kind {
-        case "craft":
+        case "craft", "cooldown":
             return l.gold > 0
                 ? strip + "; " + L("poi la finestra della professione, quantità già scritta", "then the profession window, quantity written")
                 : L("finestra della professione: la ricetta è segnata in oro, la quantità già scritta", "the profession window: the recipe is marked in gold, the quantity written")
@@ -200,7 +203,7 @@ struct TodayView: View {
     /// A plan line's own page: a craft its recipe in Production › Plan,
     /// anything else its item.
     private func open(_ l: PlanLineInfo) {
-        if l.kind == "craft", l.spellId > 0 {
+        if l.kind == "craft" || l.kind == "cooldown", l.spellId > 0 {
             model.openRecipe(l.spellId)
         } else if l.itemId > 0 {
             model.openItem(l.itemId, name: l.name)
@@ -213,7 +216,12 @@ struct TodayView: View {
     @ViewBuilder
     private var nextMovePanel: some View {
         let setup = ready ? nil : setupMove
-        let top = (today?.lines ?? []).max { Self.lineValue($0) < Self.lineValue($1) }
+        // The engine's next step (the one the game's guide shows first),
+        // else the line that earns most.
+        let lines = today?.lines ?? []
+        let ranked = today?.next.map { Int($0) }.flatMap { $0 < lines.count ? $0 : nil }
+        let top = ranked.map { lines[$0] } ?? lines.max { Self.lineValue($0) < Self.lineValue($1) }
+        let what = ranked != nil ? (today?.nextText ?? top.map(Self.moveWhat) ?? "") : (top.map(Self.moveWhat) ?? "")
         if setup != nil || top != nil {
             Panel(title: L("Prossima mossa", "Next move"), help: GameHowTo.text, helpLabel: GameHowTo.title) {
                 HStack(alignment: .top, spacing: 28) {
@@ -229,7 +237,7 @@ struct TodayView: View {
                         } else if let l = top, let t = today {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Button { open(l) } label: {
-                                    Text(Self.moveWhat(l)).font(.title3.weight(.semibold)).multilineTextAlignment(.leading)
+                                    Text(what).font(.title3.weight(.semibold)).multilineTextAlignment(.leading)
                                 }
                                 .buttonStyle(.plain)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -411,17 +419,18 @@ struct TodayView: View {
     }
 
     /// The kinds of line, in the order of the day.
-    private static let kindOrder = ["craft", "flip", "resale", "disenchant", "carry", "sell"]
+    private static let kindOrder = ["cooldown", "craft", "flip", "resale", "disenchant", "carry", "sell"]
 
     /// A purchase from a merchant to sell at auction, or at auction to
-    /// disenchant, is a bargain too.
+    /// disenchant, is a bargain too; a cooldown's craft is a craft.
     static func purposeOf(_ kind: String) -> RowTag {
-        Fmt.purpose(kind == "resale" || kind == "disenchant" ? "flip" : kind)
+        Fmt.purpose(kind == "resale" || kind == "disenchant" ? "flip" : kind == "cooldown" ? "craft" : kind)
     }
 
     static func kindName(_ kind: String) -> String {
         switch kind {
         case "craft": return L("Creazioni", "Crafts")
+        case "cooldown": return L("Cooldown pronti", "Cooldowns ready")
         case "flip": return L("Compra e rivendi", "Buy and resell")
         case "resale": return L("Dal mercante all'asta", "Merchant to auction")
         case "disenchant": return L("Da disincantare", "To disenchant")
@@ -435,6 +444,7 @@ struct TodayView: View {
     static func kindSymbol(_ kind: String) -> String {
         switch kind {
         case "craft": return "hammer"
+        case "cooldown": return "hourglass"
         case "flip": return "repeat"
         case "resale": return "storefront"
         case "disenchant": return "sparkles"
@@ -529,11 +539,46 @@ struct TodayView: View {
         .accessibilityValue(open ? L("aperto", "open") : L("chiuso", "closed"))
     }
 
-    /// A line of the plan on one row: its kind's symbol, `12× Item`, its
-    /// reason as tags (a sale's length and speed, what cut it short, how
-    /// long a batch takes to sell), then the median and its range bar. Why
-    /// it has that quantity, the band in full coins, its odds and the units
-    /// already on sale are the tooltip. A row opens its item.
+    /// Days to cash in words: `in giornata`, `~2 giorni`; unknown, said so.
+    private static func cashWords(_ days: Double?) -> String {
+        guard let d = days, d.isFinite else { return L("sconosciuto", "unknown") }
+        if d <= 1 { return L("in giornata", "within the day") }
+        let n = max(2, Int(d.rounded()))
+        return L("~\(n) giorni", "~\(n) days")
+    }
+
+    /// The chance of a loss with the band; without one, said so.
+    private static func lossWords(_ o: OutcomeInfo) -> String {
+        guard Fmt.hasBand(o), let n = o.lossTenths else { return L("senza fascia", "no range") }
+        if n == 0 { return L("meno di 1 volta su 10", "less than once in 10") }
+        if n >= 10 { return L("più di 9 volte su 10", "more than 9 times in 10") }
+        return n == 1 ? L("1 volta su 10", "1 time in 10") : L("\(n) volte su 10", "\(n) times in 10")
+    }
+
+    /// The figures every line carries, the same way whatever its kind: the
+    /// gold it ties up, its minutes (or why they are not measured), the
+    /// days until its gold is back, how often it loses, what the figures
+    /// rest on; a cooldown's worth a day. One number each, with its label;
+    /// the sentence behind each on hover.
+    static func lineFigures(_ l: PlanLineInfo) -> [(label: String, value: String, help: String)] {
+        let minutes = l.minutes.flatMap { $0.isFinite ? Fmt.int(Int(max(1, $0.rounded()))) : nil } ?? L("non misurati", "not measured")
+        var out: [(label: String, value: String, help: String)] = [
+            (L("Capitale", "Capital"), Fmt.coins(l.gold), l.kind == "sell" ? L("Merce già tua: nessun oro da spendere.", "Goods already yours: no gold to spend.") : ""),
+            (L("Minuti", "Minutes"), minutes, l.minutesWhy ?? ""),
+            (L("Incasso", "Cash back"), cashWords(l.sellDays), l.sellText ?? ""),
+            (L("Perde", "Loses"), lossWords(l.outcome), ""),
+            (L("Prova", "Evidence"), l.evidenceText, ""),
+        ]
+        if let d = l.perDay { out.insert((L("Al giorno", "A day"), Fmt.coins(d), l.why), at: 1) }
+        return out
+    }
+
+    /// A line of the plan: on one row its kind's symbol, `12× Item`, its
+    /// reason as tags (a sale's length and speed, what cut it short), then
+    /// the median and its range bar; under it the figures every line
+    /// carries ([`lineFigures`]). Why it has that quantity, the band in
+    /// full coins, its odds and the days to cash are the tooltip. A row
+    /// opens its item (a craft or a cooldown, its recipe).
     private func planLine(_ l: PlanLineInfo, scale: RangeScale) -> some View {
         // A bargain bought whole already says in its reason how often it
         // loses: the tooltip does not say it twice. A sale's reason is its
@@ -542,30 +587,42 @@ struct TodayView: View {
         let tagsSayWhy = l.kind == "sell" && l.stop == "whole"
         // What the line is for first, then why it has that quantity.
         var tags: [RowTag] = [Self.purposeOf(l.kind)] + Fmt.saleTags(hours: l.durationHours, speed: l.speed)
-        if let cut = Fmt.limitTag(stop: l.stop, limit: l.limit) { tags.append(cut) }
-        if let sells = Fmt.sellDaysTag(l.sellDays) { tags.append(sells) }
+        if l.outlet == "disenchant" { tags.append(RowTag(text: L("da disincantare", "to disenchant"), color: .secondary)) }
+        if l.kind != "cooldown", let cut = Fmt.limitTag(stop: l.stop, limit: l.limit) { tags.append(cut) }
         let over = l.kind == "sell" ? L("In più rispetto al mercante.", "Over a merchant's price.") : ""
         let tip = ([l.name, over] + Fmt.outcomeTip(l.outcome, fallback: l.outcome.mean, loss: !flipWhole) + [tagsSayWhy ? "" : l.why, l.sellText ?? ""])
             .filter { !$0.isEmpty }
             .joined(separator: "\n")
         // A craft opens its recipe in the plan, anything else its item.
-        return Button { open(l) } label: {
-            HStack(spacing: 8) {
-                ItemIcon(icon: nil, size: 18, fallback: Self.kindSymbol(l.kind))
-                Text(verbatim: "\(Fmt.int(l.quantity))× \(l.name)")
-                    .font(.callout.weight(.medium))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                RowTags(tags: tags)
-                Spacer(minLength: 8)
-                OutcomeText(outcome: l.outcome, fallback: l.outcome.mean, loss: true, scale: scale, tip: tip)
-                    .font(.callout)
+        return VStack(alignment: .leading, spacing: 2) {
+            Button { open(l) } label: {
+                HStack(spacing: 8) {
+                    ItemIcon(icon: nil, size: 18, fallback: Self.kindSymbol(l.kind))
+                    Text(verbatim: "\(Fmt.int(l.quantity))× \(l.name)")
+                        .font(.callout.weight(.medium))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    RowTags(tags: tags)
+                    Spacer(minLength: 8)
+                    OutcomeText(outcome: l.outcome, fallback: l.outcome.mean, loss: true, scale: scale, tip: tip)
+                        .font(.callout)
+                }
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .disabled(l.itemId == 0)
+            .help(tip)
+            HStack(spacing: 12) {
+                ForEach(Array(Self.lineFigures(l).enumerated()), id: \.offset) { _, f in
+                    (Text(f.label).foregroundStyle(.tertiary) + Text(verbatim: " " + f.value))
+                        .lineLimit(1)
+                        .help(f.help)
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(.leading, 26)
         }
-        .buttonStyle(.plain)
-        .disabled(l.itemId == 0)
-        .help(tip)
     }
 
     /// What the plan left out and why, closed until asked for.
@@ -586,8 +643,10 @@ struct TodayView: View {
     /// what more gold or time would bring, the gold used, the words.
     private func todayHelp(_ info: TodayPlanInfo?) -> String {
         var parts: [String] = [
-            L("Guadagno previsto oggi, netto: dopo il taglio della casa d'aste e i depositi delle aste che scadono. Creazioni, occasioni, scambi tra case e vendite dalle scorte insieme; una vendita dalle scorte conta quello che aggiunge al prezzo del mercante. La scorta per il reset è a parte e non si somma.",
-              "Today's expected gain, net: after the auction house cut and the deposits of listings that expire. Crafts, bargains, trades between houses and sales from stock together; a sale from stock counts what it adds over a merchant's price. The stock for the reset is apart and not added."),
+            L("Guadagno previsto oggi, netto: dopo il taglio della casa d'aste e i depositi delle aste che scadono. Creazioni, cooldown pronti, occasioni, scambi tra case e vendite dalle scorte insieme; una vendita dalle scorte conta quello che aggiunge al prezzo del mercante. La scorta per il reset è a parte e non si somma.",
+              "Today's expected gain, net: after the auction house cut and the deposits of listings that expire. Crafts, ready cooldowns, bargains, trades between houses and sales from stock together; a sale from stock counts what it adds over a merchant's price. The stock for the reset is apart and not added."),
+            L("Sotto ogni riga, per ogni tipo allo stesso modo: il capitale che impegna, i minuti misurati sulle tue sessioni (o perché non lo sono: il viaggio, il mercante), in quanti giorni rientra l'oro (le stesse regole delle tue scorte), quante volte su 10 perde e su che cosa si basa. Quando stringe il tempo, ciò che non ha minuti misurati resta fuori.",
+              "Under each line, the same way for every kind: the gold it ties up, the minutes measured on your sessions (or why they are not: the trip, the merchant), in how many days the gold is back (the same rule as your stock), how many times in 10 it loses and what it rests on. When time is short, what has no measured minutes is left out."),
         ]
         guard let t = info else { return parts[0] }
         if Fmt.hasBand(t.outcome) {
@@ -987,17 +1046,25 @@ enum GameHowTo {
     }
 }
 
-/// The gold goal, kept in the engine's settings, as odds: the chance of
+/// The goal. Gold, kept in the engine's settings, as odds: the chance of
 /// reaching it by the deadline in tenths with its word, what it takes a
 /// day beside what was made so far and what today's plan is worth, what
-/// moves the odds most, when it is reached. Under the panel, one line of
-/// the record with its link. Behind the "?", what the odds rest on and
-/// what the app said of the goals of the last days.
+/// moves the odds most, when it is reached. Or a profession of a character
+/// at 300, a choice whose gold the path derives, funded in stages
+/// (GoalPlanView.swift). Under the panel, one line of the record with its
+/// link. Behind the "?", what the odds rest on and what the app said of
+/// the goals of the last days.
 struct GoalPanel: View {
     @EnvironmentObject var model: AppModel
     @State private var editing = false
     @State private var amount: Int64?
     @State private var date = Date().addingTimeInterval(14 * 86_400)
+    /// `gold` or `profession`, in the form; the profession picked.
+    @State private var kind = "gold"
+    @State private var choices: [GoalChoiceInfo] = []
+    @State private var picked = ""
+    /// A profession's goal with its phases (`goal_plan`), when it is one.
+    @State private var plan: GoalPlanInfo?
     /// The goal with its odds (`goal`), once loaded.
     @State private var info: GoldGoalInfo?
     @State private var loaded = false
@@ -1013,10 +1080,12 @@ struct GoalPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Panel(title: L("Il tuo obiettivo", "Your goal"), help: helpText, helpLabel: L("Su cosa poggia", "What it rests on"),
-                  trailing: hasGoal && !editing ? AnyView(Button(L("Cambia", "Change")) { startEditing() }.buttonStyle(GoldLink())) : nil) {
+            Panel(title: L("Il tuo obiettivo", "Your goal"), help: plan != nil ? GoalPlanBody.help : helpText, helpLabel: L("Su cosa poggia", "What it rests on"),
+                  trailing: (hasGoal || plan != nil) && !editing ? AnyView(Button(L("Cambia", "Change")) { startEditing() }.buttonStyle(GoldLink())) : nil) {
                 if editing {
                     form
+                } else if let p = plan {
+                    GoalPlanBody(plan: p)
                 } else if !hasGoal {
                     // No goal: one line, and the link that opens the form.
                     HStack(spacing: 8) {
@@ -1041,6 +1110,7 @@ struct GoalPanel: View {
     /// The goal with its odds (it also keeps today's odds for the goal's
     /// memory), then the memory.
     private func load() async {
+        plan = await model.quietCall { try $0.goalPlan() } ?? nil
         if hasGoal {
             // Another goal: its odds, not the last one's, once they are in.
             if info?.goal != goalCopper || info?.deadline != goalDeadline {
@@ -1057,37 +1127,75 @@ struct GoalPanel: View {
 
     // ---------------------------------------------------------------- form
 
-    /// The form: an amount (committed with Return) and a day.
+    /// The form: the kind of goal (a choice), then an amount (committed
+    /// with Return) or a profession of a character, and a day.
     private func startEditing() {
+        kind = plan != nil ? "profession" : "gold"
+        picked = plan.map { $0.characterId + "|" + $0.profession } ?? ""
+        if let p = plan { date = Date(timeIntervalSince1970: TimeInterval(p.deadline)) }
         editing = true
+        Task { choices = (await model.quietCall { try $0.goalChoices() } ?? []).filter { $0.kind == "profession" } }
     }
 
+    /// The profession picked, else the first one offered.
+    private var choice: GoalChoiceInfo? { choices.first { $0.key == picked } ?? choices.first }
+
     private var form: some View {
-        HStack {
-            Text(L("Voglio arrivare a", "I want to reach"))
-            MoneyField(title: "1000g", copper: $amount)
-            Text(L("entro il", "by"))
-            DatePicker("", selection: $date, in: Date()..., displayedComponents: .date).labelsHidden().fixedSize()
-            Button(L("Imposta", "Set")) {
-                guard let a = amount, a > 0 else { return }
-                // The end of the chosen day, local time.
-                let end = Calendar.current.date(bySettingHour: 23, minute: 59, second: 0, of: date) ?? date
-                let deadline = Int64(end.timeIntervalSince1970)
-                Task {
-                    if await model.setGoal(a, deadline: deadline) { editing = false }
-                }
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("", selection: $kind) {
+                Text(L("Oro", "Gold")).tag("gold")
+                Text(L("Professione a 300", "Profession to 300")).tag("profession")
             }
-            .buttonStyle(.borderedProminent)
-            .disabled((amount ?? 0) <= 0)
-            Button(L("Annulla", "Cancel")) { editing = false }
-            Spacer(minLength: 0)
-            if hasGoal {
-                Button(L("Togli l'obiettivo", "Remove the goal")) {
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            HStack {
+                if kind == "gold" {
+                    Text(L("Voglio arrivare a", "I want to reach"))
+                    MoneyField(title: "1000g", copper: $amount)
+                } else if choices.isEmpty {
+                    Text(L("Nessuna professione sotto 300 con un percorso: servono le professioni dei personaggi.", "No profession under 300 with a path: your characters' professions are needed."))
+                        .font(.callout).foregroundStyle(.secondary)
+                } else {
+                    Text(L("Voglio portare a 300", "I want to take to 300"))
+                    Picker("", selection: Binding(get: { choice?.key ?? "" }, set: { picked = $0 })) {
+                        ForEach(choices, id: \.key) { c in Text(c.pickerLabel).tag(c.key) }
+                    }
+                    .labelsHidden().fixedSize()
+                }
+                Text(L("entro il", "by"))
+                DatePicker("", selection: $date, in: Date()..., displayedComponents: .date).labelsHidden().fixedSize()
+                Button(L("Imposta", "Set")) {
+                    // The end of the chosen day, local time.
+                    let end = Calendar.current.date(bySettingHour: 23, minute: 59, second: 0, of: date) ?? date
+                    let deadline = Int64(end.timeIntervalSince1970)
+                    if kind == "profession" {
+                        guard let c = choice else { return }
+                        Task {
+                            if await model.setProfessionGoal(c, deadline: deadline) { editing = false }
+                        }
+                        return
+                    }
+                    guard let a = amount, a > 0 else { return }
                     Task {
-                        if await model.setGoal(nil, deadline: nil) { editing = false }
+                        if await model.setGoal(a, deadline: deadline) { editing = false }
                     }
                 }
-                .buttonStyle(DangerTextButtonStyle())
+                .buttonStyle(.borderedProminent)
+                .disabled(kind == "gold" ? (amount ?? 0) <= 0 : choice == nil)
+                Button(L("Annulla", "Cancel")) { editing = false }
+                Spacer(minLength: 0)
+                if hasGoal || plan != nil {
+                    Button(L("Togli l'obiettivo", "Remove the goal")) {
+                        Task {
+                            if await model.setGoal(nil, deadline: nil) { editing = false }
+                        }
+                    }
+                    .buttonStyle(DangerTextButtonStyle())
+                }
+            }
+            if kind == "profession" {
+                Text(L("L'oro non si scrive: viene dal percorso a 300 ai prezzi di oggi, tratto per tratto.",
+                       "The gold is not typed: it comes from the path to 300 at today's prices, one stretch at a time."))
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
     }

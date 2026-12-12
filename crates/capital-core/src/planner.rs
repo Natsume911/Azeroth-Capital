@@ -47,13 +47,23 @@
 //! first craft would already wait longer is left out ("319 on sale, 198
 //! sell a day"). Which rule plans, and the longest wait, are the supply
 //! test's to say (`capital backtest --source tk --supply`).
+//!
+//! **Crafted to disenchant** ([`crate::crafting::Outlet::Disenchant`]): a
+//! piece of gear whose one outlet is disenchanting it is planned on what it
+//! gives disenchanted ([`CraftEvaluation::plan_revenue`]), as many crafts as
+//! the results' sales allow (the offer's cap, at the share the bargains to
+//! disenchant use), its value falling with the batch as a listed product's
+//! price does; nothing of it is listed, so neither the units on sale nor
+//! the product's own sales stop it, and it has no time to sell. Its value
+//! is an average of the game's rules (or of the player's own disenchants):
+//! a point, never a range.
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
 use crate::allocate::Risk;
 use crate::calibration::PickBands;
-use crate::crafting::CraftEvaluation;
+use crate::crafting::{CraftEvaluation, Outlet};
 use crate::liquidity::FrontCurve;
 use crate::money::Copper;
 use crate::outcome::{Draws, Evidence, Outcome, Sample, WORST_SHARE};
@@ -312,6 +322,13 @@ pub struct PlannedCraft {
     /// How long the batch takes to sell behind the units on sale.
     #[serde(default)]
     pub sell_time: Option<SellTime>,
+    /// Where the batch's units go: `Auction` (listed), or `Disenchant`
+    /// (disenchanted, their results sold; [`CraftEvaluation::to_disenchant`]).
+    #[serde(default)]
+    pub outlet: Outlet,
+    /// Who disenchants them (a character's name), on that outlet.
+    #[serde(default)]
+    pub disenchanter: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -526,19 +543,65 @@ fn plan_once(
         supply_cap: u32,
         /// The cap the price's fall is reckoned on.
         impact_cap: u32,
+        /// Crafted to disenchant: valued on its results, never listed.
+        de: bool,
     }
 
     let mut candidates: Vec<Candidate> = Vec::new();
     for e in evaluations {
         // The plan lists its products at auction: what they net there counts,
-        // not a merchant's price (the profit every page shows).
-        if !e.complete || e.auction_profit() < params.min_profit {
+        // not a merchant's price (the profit every page shows); gear whose
+        // outlet is disenchanting counts what its results give.
+        if !e.complete || e.plan_profit() < params.min_profit {
             continue;
         }
         if params.known_only && !e.known {
             continue;
         }
         let Some(recipe) = recipes_by_spell.get(&e.spell_id) else { continue };
+        if e.to_disenchant() {
+            // The items the results' sales allow a day, at the share the
+            // bargains to disenchant use: the crafts they make.
+            let items = e.disenchant.as_ref().map_or(0, |o| o.cap);
+            let share_cap = (items as f64 / e.expected_yield.max(1e-9) + 1e-9).floor().min(f64::from(u32::MAX)) as u32;
+            let mut cap = share_cap;
+            if recipe.has_cooldown() {
+                cap = cap.min(1);
+            }
+            cap = cap.min(params.max_crafts_per_recipe);
+            if cap == 0 {
+                notes.push(format!("{}: its results' sales allow not even one craft to disenchant", e.name));
+                low_demand.push(e.name.clone());
+                continue;
+            }
+            let unit = e.plan_revenue() as f64 / e.expected_yield.max(1e-9);
+            candidates.push(Candidate {
+                eval: e,
+                recipe,
+                cap,
+                share_cap,
+                have: 0.0,
+                done: 0,
+                cash: 0,
+                profit: 0,
+                spent: 0,
+                sample: Sample::zeros(draws.as_ref().map_or(0, |d| d.scenarios)),
+                net: vec![unit],
+                net_mean: unit,
+                net_low: unit,
+                curve: FrontCurve::CLASS,
+                sold: items as f64,
+                vendor: 0.0,
+                deposit: 0.0,
+                next_sells: None,
+                ahead: 0.0,
+                basis: AheadBasis::Listed,
+                supply_cap: cap,
+                impact_cap: cap,
+                de: true,
+            });
+            continue;
+        }
         let Some(sold) = e.sold_per_day.filter(|s| *s > 0.0) else {
             notes.push(format!("{}: no sales volume data, excluded", e.name));
             no_volume.push(e.name.clone());
@@ -631,6 +694,7 @@ fn plan_once(
             basis,
             supply_cap,
             impact_cap,
+            de: false,
         });
     }
 
@@ -679,7 +743,7 @@ fn plan_once(
             if cash > cash_left {
                 continue;
             }
-            let (profit, value, step) = if liquidity {
+            let (profit, value, step) = if liquidity && !c.de {
                 // The craft's value is `a · net + b` in every scenario:
                 // its mean and its worst cases follow from the net price's.
                 let y = c.eval.expected_yield.max(1e-9);
@@ -697,7 +761,7 @@ fn plan_once(
                 // Price impact: the k-th craft sells at a price reduced linearly.
                 let progress = (c.done as f64 + 0.5) / c.impact_cap.max(1) as f64;
                 let impact = 1.0 - params.impact_at_cap.clamp(0.0, 0.9) * progress;
-                let revenue = (c.eval.revenue_net as f64 * impact).round() as Copper;
+                let revenue = (c.eval.plan_revenue() as f64 * impact).round() as Copper;
                 let profit = revenue - cash - opportunity;
                 (profit, profit as f64, None)
             };
@@ -755,7 +819,7 @@ fn plan_once(
     let mut limits: Vec<Option<QuantityLimit>> = vec![None; candidates.len()];
     for (idx, c) in candidates.iter_mut().enumerate() {
         let y = c.eval.expected_yield.max(1e-9);
-        if liquidity {
+        if liquidity && !c.de {
             c.next_sells = Some(unit_sells(c.have + f64::from(c.done) * y + y / 2.0, c.sold, &c.curve).0);
         }
         limits[idx] = Some(if c.done >= c.cap {
@@ -772,7 +836,7 @@ fn plan_once(
             match marginal(c, &stock, &bought) {
                 None => QuantityLimit::Materials,
                 Some((cash, _, _)) if cash > cash_left => QuantityLimit::Cash,
-                _ if liquidity => QuantityLimit::Liquidity,
+                _ if liquidity && !c.de => QuantityLimit::Liquidity,
                 _ => QuantityLimit::Price,
             }
         });
@@ -789,6 +853,11 @@ fn plan_once(
         .filter(|(_, c)| c.done > 0)
         .map(|(idx, c)| {
             let outcome = match (bands, &draws) {
+                // An average of the rules: a point, in the plan's sum as such.
+                (Some(_), Some(_)) if c.de => {
+                    total.add(&Sample(vec![c.profit as f64; total.len()]));
+                    (Outcome::point(c.profit, Evidence::FirstEstimate), Vec::new())
+                }
                 (Some(b), Some(_)) => {
                     let s = if liquidity && c.sample.len() == total.len() {
                         c.sample.clone()
@@ -807,14 +876,15 @@ fn plan_once(
             };
             let (outcome, sample) = outcome;
             let units = c.eval.expected_yield * f64::from(c.done);
-            let sell_time = SellTime {
+            // Nothing of a batch to disenchant is listed: no time to sell.
+            let sell_time = (!c.de).then(|| SellTime {
                 ahead: c.ahead.round() as u64,
                 basis: c.basis,
                 held: c.have.round() as u64,
                 sold_per_day: c.sold,
                 days: (c.ahead + c.have + units) / c.sold,
                 cap: c.supply_cap,
-            };
+            });
             PlannedCraft {
                 spell_id: c.eval.spell_id,
                 name: c.eval.name.clone(),
@@ -830,7 +900,9 @@ fn plan_once(
                 next_sells: c.next_sells,
                 sample,
                 paper: None,
-                sell_time: Some(sell_time),
+                sell_time,
+                outlet: if c.de { Outlet::Disenchant } else { Outlet::Auction },
+                disenchanter: c.eval.disenchant.as_ref().and_then(|o| o.by.clone()).filter(|_| c.de),
             }
         })
         .collect();
@@ -1126,6 +1198,42 @@ mod tests {
         let mut b = PickBands::fit(&picks.iter().collect::<Vec<_>>(), false);
         b.ships = true;
         b
+    }
+
+    /// The elixir crafted to disenchant: 12s a unit, the results' sales
+    /// allowing `cap` a day.
+    fn run_de(cap: u64, ctx: &PlanContext) -> ProductionPlan {
+        let book = demo_book();
+        let recipes = vec![elixir_recipe()];
+        let offer = crate::crafting::DisenchantOffer { unit: 1_200, cap, by: Some("Liraen Ashwood".into()), observed: None, skill: 75 };
+        let evals = vec![crate::crafting::evaluate_with(&book, &recipes[0], true, &CraftingParams::default(), Some(&offer)).unwrap()];
+        plan_with(&book, &recipes, &evals, &BTreeMap::new(), &PlannerParams { budget: 10_000_000, ..Default::default() }, ctx)
+    }
+
+    #[test]
+    fn gear_crafted_to_disenchant_is_planned_on_its_results_never_listed() {
+        let p = run_de(15, &PlanContext::default());
+        let c = &p.crafts[0];
+        assert_eq!((c.outlet, c.disenchanter.as_deref()), (Outlet::Disenchant, Some("Liraen Ashwood")));
+        // As many as the results' sales allow (the elixir's own 40 do not
+        // count), its value falling with the batch as a price does.
+        assert_eq!((c.crafts, c.share_cap, c.limit), (15, 15, Some(QuantityLimit::Share)));
+        let impact: f64 = (0..15).map(|k| 1.0 - 0.10 * (k as f64 + 0.5) / 15.0).map(|f| (1_200.0 * f).round() - 460.0).sum();
+        assert_eq!(c.expected_profit, impact as Copper);
+        assert!(c.sell_time.is_none(), "nothing listed: no time to sell");
+        // The same craft sold at auction is planned as ever.
+        assert_eq!(run(10_000_000, &[], |_| {}).crafts[0].outlet, Outlet::Auction);
+        // Nothing the results' sales allow is no offer: the craft is sold.
+        assert_eq!(run_de(0, &PlanContext::default()).crafts[0].outlet, Outlet::Auction);
+        // An average of the rules is a point, never a range; the plan's sum keeps it.
+        let b = bands();
+        let p = run_de(15, &PlanContext { bands: Some(&b), ..Default::default() });
+        let o = p.crafts[0].outcome.clone().unwrap();
+        assert_eq!((o.p50, o.evidence, o.mean), (None, Evidence::FirstEstimate, p.crafts[0].expected_profit));
+        assert_eq!(p.outcome.unwrap().mean, p.expected_profit);
+        // The liquidity rule leaves it to the results' cap too.
+        let p = run_de(15, &PlanContext { quantity: QuantityRule::Liquidity, within_share: true, ..Default::default() });
+        assert_eq!((p.crafts[0].crafts, p.crafts[0].next_sells), (15, None));
     }
 
     #[test]

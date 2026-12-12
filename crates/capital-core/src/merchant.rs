@@ -3,7 +3,17 @@
 //! goods a merchant sells for less than they net at auction (bought from
 //! the merchant, sold at auction), and the gold value of a Merchant's
 //! Favor point.
+//!
+//! An offer holds while the game is the one it was seen in: Blizzard
+//! changes merchants' prices with the client's builds (on 9 December six
+//! reagents went from 10 g to 2 g), so an offer seen under an older build
+//! than the newest one seen is not used ([`current_offers`]). And a price
+//! is the one the character who saw it pays (reputation discounts): a
+//! character keeps its own price where it saw the merchant itself. The
+//! addon applies the same rule (Resale.lua, `fixtures/parity.lua`'s
+//! `offers`).
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
@@ -29,6 +39,79 @@ pub struct MerchantOffer {
     /// Merchant's Favor cost of one purchase.
     pub favor: Option<u32>,
     pub seen_at: Timestamp,
+}
+
+/// An offer as it was seen: under which client build, and by which
+/// character (its id; the merchant's latest visitor for the offers of the
+/// latest visit). `None`: not known (seen before builds were kept).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SeenOffer {
+    pub offer: MerchantOffer,
+    pub build: Option<String>,
+    pub character: Option<String>,
+}
+
+impl From<MerchantOffer> for SeenOffer {
+    fn from(offer: MerchantOffer) -> Self {
+        SeenOffer { offer, build: None, character: None }
+    }
+}
+
+impl std::ops::Deref for SeenOffer {
+    type Target = MerchantOffer;
+    fn deref(&self) -> &MerchantOffer {
+        &self.offer
+    }
+}
+
+/// The order of two client builds ("1.60.1.71309"): number by number, a
+/// build that goes on past the other's numbers the newer ("1.60.1.71309"
+/// after the version "1.60.1"); a part that is not a number counts 0.
+pub fn compare_builds(a: &str, b: &str) -> Ordering {
+    let parts = |s: &str| s.trim().split('.').map(|p| p.trim().parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+    parts(a).cmp(&parts(b))
+}
+
+/// The newest of the builds given (`None` when none is known).
+pub fn newest_build<'a>(builds: impl IntoIterator<Item = Option<&'a str>>) -> Option<&'a str> {
+    builds.into_iter().flatten().filter(|b| !b.trim().is_empty()).fold(None, |best, b| match best {
+        Some(x) if compare_builds(x, b) != Ordering::Less => Some(x),
+        _ => Some(b),
+    })
+}
+
+/// Whether an offer seen under `build` still holds when `newest` is the
+/// newest build seen: not under an older one. An offer whose build is not
+/// known counts as older than any build that is (it was seen before
+/// builds were kept); with no build known at all, every offer holds.
+pub fn holds(build: Option<&str>, newest: Option<&str>) -> bool {
+    match (build.filter(|b| !b.trim().is_empty()), newest) {
+        (_, None) => true,
+        (None, Some(_)) => false,
+        (Some(b), Some(n)) => compare_builds(b, n) != Ordering::Less,
+    }
+}
+
+/// The offers in use, one for each merchant and item: those seen under
+/// the newest build (`newest`, else the newest of the offers' own); for
+/// `character`, the price it saw itself when it saw that merchant, else
+/// the latest one seen.
+pub fn current_offers(rows: &[SeenOffer], newest: Option<&str>, character: Option<&str>) -> Vec<MerchantOffer> {
+    let newest = newest_build(rows.iter().map(|r| r.build.as_deref()).chain(std::iter::once(newest)));
+    let mut best: HashMap<(u32, ItemId), &SeenOffer> = HashMap::new();
+    for r in rows.iter().filter(|r| holds(r.build.as_deref(), newest)) {
+        let own = |x: &SeenOffer| character.is_some() && x.character.as_deref() == character;
+        match best.get(&(r.npc_id, r.item_id)) {
+            Some(b) if own(b) && !own(r) => {}
+            Some(b) if own(b) == own(r) && b.seen_at >= r.seen_at => {}
+            _ => {
+                best.insert((r.npc_id, r.item_id), r);
+            }
+        }
+    }
+    let mut out: Vec<MerchantOffer> = best.into_values().map(|r| r.offer.clone()).collect();
+    out.sort_by_key(|o| (o.npc_id, o.item_id));
+    out
 }
 
 /// Auction listings cheaper than what a vendor pays for the item.
@@ -247,6 +330,34 @@ pub fn merchant_resales(
     out
 }
 
+/// A resale at the price `own` says the character pays at that merchant
+/// (the one it saw itself): the same units to sell and the same net a
+/// unit, the purchase at its price, as many whole purchases as before
+/// within `budget`. `None` when it no longer earns `min_profit` a unit.
+pub fn priced_for(r: &MerchantResale, own: &MerchantOffer, budget: Copper, min_profit: Copper) -> Option<MerchantResale> {
+    let price = own.price.filter(|p| *p > 0)?;
+    if own.npc_id != r.npc_id || own.item_id != r.item_id || own.favor.is_some() {
+        return None;
+    }
+    let stack = own.stack.max(1);
+    let buy_unit = resale_unit(price, stack, 0, 0, 0).buy_unit;
+    let profit_unit = r.net_unit - buy_unit;
+    if profit_unit < min_profit {
+        return None;
+    }
+    let mut purchases = r.quantity / u64::from(stack);
+    if let Some(left) = own.available.or(r.available) {
+        purchases = purchases.min(u64::from(left));
+    }
+    purchases = purchases.min((budget.max(0) / price) as u64);
+    let quantity = purchases * u64::from(stack);
+    let profit = profit_unit.saturating_mul(quantity as Copper);
+    if quantity == 0 || profit <= 0 {
+        return None;
+    }
+    Some(MerchantResale { stack, buy_unit, profit_unit, quantity, cost: price.saturating_mul(purchases as Copper), profit, ..r.clone() })
+}
+
 /// How much gold one Favor point is worth through each tradeable reward.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FavorValue {
@@ -412,6 +523,63 @@ mod tests {
         // Two merchants: the cheaper one.
         let two = [offer(7, None, 10, 4_000, 1, None, 100), offer(9, None, 10, 3_500, 1, None, 100)];
         assert_eq!(merchant_resales(&b, &none, &two, &p, None, |_| true, 0)[0].npc_id, 9);
+    }
+
+    fn seen(npc_id: u32, item_id: ItemId, price: Copper, seen_at: Timestamp, build: Option<&str>, character: Option<&str>) -> SeenOffer {
+        SeenOffer { offer: offer(npc_id, None, item_id, price, 1, None, seen_at), build: build.map(str::to_string), character: character.map(str::to_string) }
+    }
+
+    #[test]
+    fn builds_compare_number_by_number() {
+        assert_eq!(compare_builds("1.60.1.71309", "1.60.1.71400"), Ordering::Less);
+        assert_eq!(compare_builds("1.60.10", "1.60.9"), Ordering::Greater, "numbers, not text");
+        assert_eq!(compare_builds("1.60.1", "1.60.1.71309"), Ordering::Less, "the version before its builds");
+        assert_eq!(compare_builds(" 1.60.1.71309", "1.60.1.71309"), Ordering::Equal);
+        assert_eq!(newest_build([Some("1.60.1"), None, Some("1.60.1.71309"), Some("1.59.9.99999")]), Some("1.60.1.71309"));
+        assert_eq!(newest_build([None, Some(" ")]), None);
+        assert!(holds(Some("1.60.1.71309"), Some("1.60.1")));
+        assert!(!holds(Some("1.60.1.71309"), Some("1.60.2")), "a newer client: the price may have changed");
+        assert!(!holds(None, Some("1.60.1")), "seen before builds were kept");
+        assert!(holds(None, None), "no build known at all");
+    }
+
+    #[test]
+    fn an_offer_of_an_older_build_is_not_used_and_a_character_keeps_its_own_price() {
+        // The 9 December build: a reagent went from 10 g to 2 g. Merchant 7
+        // was seen before it, merchant 8 after; merchant 9 by two characters
+        // (the second with a discount), merchant 10 before builds were kept.
+        let rows = vec![
+            seen(7, 20, 100_000, 100, Some("1.60.1.71000"), Some("A")),
+            seen(8, 20, 20_000, 200, Some("1.60.1.71309"), Some("A")),
+            seen(9, 30, 1_000, 300, Some("1.60.1.71309"), Some("B")),
+            seen(9, 30, 900, 250, Some("1.60.1.71309"), Some("A")),
+            seen(10, 40, 500, 50, None, None),
+        ];
+        let any = current_offers(&rows, None, None);
+        assert_eq!(any.iter().map(|o| (o.npc_id, o.price)).collect::<Vec<_>>(), vec![(8, Some(20_000)), (9, Some(1_000))], "the older build and the unknown one are left out; the latest visit's price");
+        let a = current_offers(&rows, None, Some("A"));
+        assert_eq!(a.iter().find(|o| o.npc_id == 9).unwrap().price, Some(900), "A's own price");
+        assert_eq!(current_offers(&rows, None, Some("C")).iter().find(|o| o.npc_id == 9).unwrap().price, Some(1_000), "a character that never saw it: the latest");
+        // The client moved on to a newer build: nothing seen before holds.
+        assert!(current_offers(&rows, Some("1.60.2"), None).is_empty());
+        // No build known anywhere (offers kept before builds were): all hold.
+        let old = vec![seen(10, 40, 500, 50, None, None)];
+        assert_eq!(current_offers(&old, None, None).len(), 1);
+    }
+
+    #[test]
+    fn a_resale_at_the_characters_own_price() {
+        let b = resale_book();
+        let r = merchant_resales(&b, &HashMap::new(), &[offer(7, None, 10, 4_000, 1, None, 100)], &params(), None, |_| true, 0).remove(0);
+        let own = offer(7, None, 10, 3_600, 1, None, 100);
+        let p = priced_for(&r, &own, 10_000_000, 1).unwrap();
+        assert_eq!((p.buy_unit, p.net_unit, p.profit_unit, p.quantity, p.cost), (3_600, r.net_unit, r.net_unit - 3_600, r.quantity, 3_600 * r.quantity as Copper));
+        assert_eq!(p.profit, p.profit_unit * p.quantity as Copper);
+        // Dearer for it, so much it no longer pays; another merchant's offer.
+        assert!(priced_for(&r, &offer(7, None, 10, r.net_unit, 1, None, 100), 10_000_000, 1).is_none());
+        assert!(priced_for(&r, &offer(8, None, 10, 3_600, 1, None, 100), 10_000_000, 1).is_none());
+        // Its gold buys one.
+        assert_eq!(priced_for(&r, &own, 3_600, 1).map(|p| p.quantity), Some(1));
     }
 
     #[test]

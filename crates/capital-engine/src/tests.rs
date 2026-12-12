@@ -1842,6 +1842,131 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         let got = capital_core::disenchant::results_cap(&rules, sold, num(c, "share").unwrap());
         assert_eq!(got.map(|n| n as i64), c.get("expect").and_then(|v| v.as_table()).and_then(|w| int(w, "units")), "{c:?}");
     }
+    // Deals that make the same dust share its sales.
+    let shares = group("share");
+    assert!(shares.len() >= 5);
+    for c in &shares {
+        let deals: Vec<capital_core::disenchant::DisenchantDeal> = list(c, "deals")
+            .iter()
+            .enumerate()
+            .map(|(k, d)| {
+                let n = int(d, "n").unwrap() as u64;
+                let cost = int(d, "cost").unwrap();
+                let expected = int(d, "expected").unwrap();
+                let results: Vec<capital_core::disenchant::DealResult> = list(d, "r")
+                    .iter()
+                    .map(|r| capital_core::disenchant::DealResult { item_id: int(r, "item").unwrap() as u32, name: String::new(), units: num(r, "units").unwrap(), unit: 0, sold_per_day: num(r, "sold").unwrap_or(0.0) })
+                    .collect();
+                capital_core::disenchant::DisenchantDeal {
+                    item_id: k as u32 + 1,
+                    name: String::new(),
+                    quality: capital_core::item::Quality::Uncommon,
+                    item_level: 20,
+                    skill: 1,
+                    expected,
+                    buy_unit: cost / n as i64,
+                    max_unit: expected,
+                    quantity: n,
+                    cost,
+                    profit: expected * n as i64 - cost,
+                    roi: 0.0,
+                    binding: results[0].item_id,
+                    results,
+                    evidence: String::new(),
+                    observed: None,
+                }
+            })
+            .collect();
+        let sold: std::collections::HashMap<u32, f64> = deals.iter().flat_map(|d| d.results.iter().map(|r| (r.item_id, r.sold_per_day))).collect();
+        let used: std::collections::HashMap<u32, f64> = if c.get("used").is_some() { list(c, "used").iter().map(|u| (int(u, "item").unwrap() as u32, num(u, "units").unwrap())).collect() } else { Default::default() };
+        let kept = capital_core::disenchant::share_results(deals, &used, |id| sold.get(&id).copied(), num(c, "share").unwrap());
+        let want = c.get("expect").and_then(|v| v.as_table()).unwrap();
+        let ints = |k: &str| -> Vec<i64> {
+            let l = want.get(k).and_then(|v| v.as_table()).unwrap();
+            (1..=l.len() as i64).filter_map(|i| l.get_index(i).and_then(|v| v.as_i64())).collect()
+        };
+        assert_eq!(kept.iter().map(|d| d.quantity as i64).collect::<Vec<_>>(), ints("n"), "{c:?}");
+        assert_eq!(kept.iter().map(|d| d.cost).collect::<Vec<_>>(), ints("cost"), "{c:?}");
+    }
+    // Crafting to disenchant: the third outlet, and the player's own
+    // disenchants in place of the estimate from 20 of them.
+    let craft_de = parity.get("craft_de").and_then(|v| v.as_table()).unwrap();
+    let de_group = |k: &str| -> Vec<capital_savedvars::lua::LuaTable> {
+        let l = craft_de.get(k).and_then(|v| v.as_table()).unwrap();
+        (1..=l.len() as i64).filter_map(|i| l.get_index(i).and_then(|v| v.as_table()).cloned()).collect()
+    };
+    let outlets = de_group("outlet");
+    assert!(outlets.len() >= 8);
+    for c in &outlets {
+        let reagents: Vec<ReagentPrice> = list(c, "r")
+            .iter()
+            .map(|r| ReagentPrice { quantity: int(r, "n").unwrap_or(1) as u64, ask: int(r, "ask"), buy: int(r, "buy"), sell: int(r, "sell"), held: int(r, "held").unwrap_or(0) as u64 })
+            .collect();
+        let v = capital_core::crafting::craft_value_with(
+            &ProductPrice { ask: int(c, "ask"), sold_per_day: num(c, "sold"), cut_bps: int(c, "cut").unwrap() as u32, deposits_lost: int(c, "lost").unwrap_or(0), merchant: int(c, "vendor"), yield_: num(c, "yield").unwrap() },
+            &reagents,
+            int(c, "de"),
+        );
+        assert_eq!((v.auction, v.merchant, v.disenchant), (int(c, "auction"), int(c, "merchant"), int(c, "disenchant")), "outlets of {c:?}");
+        assert_eq!(v.outlet.map(|o| o.as_str()), c.get("outlet").and_then(|o| o.as_str()), "outlet of {c:?}");
+        assert_eq!((v.revenue, v.cost, v.profit), (int(c, "revenue"), int(c, "cost"), int(c, "profit")), "figures of {c:?}");
+    }
+    let observed = de_group("observed");
+    assert!(observed.len() >= 6);
+    for c in &observed {
+        let cut = int(c, "cut").unwrap() as u32;
+        let lines = list(c, "r");
+        let band = capital_core::disenchant::ObservedBand { n: int(c, "n").unwrap() as u32, results: lines.iter().map(|r| (int(r, "item").unwrap() as u32, int(r, "units").unwrap() as u64)).collect() };
+        let unit = |item: u32| lines.iter().find(|r| int(r, "item") == Some(i64::from(item))).and_then(|r| capital_core::disenchant::result_unit(int(r, "ask"), int(r, "vendor"), cut));
+        let own = capital_core::disenchant::observed_value(&band, unit);
+        assert_eq!(own, int(c, "own"), "average of {c:?}");
+        let (value, n) = capital_core::disenchant::expected_with_observed(int(c, "estimate"), own, band.n);
+        assert_eq!((value, n.map(i64::from)), (int(c, "value"), int(c, "observed")), "value of {c:?}");
+    }
+}
+
+/// `fixtures/parity.lua`'s `offers`: a merchant's offer of the newest
+/// build, at the character's own price (Resale.lua answers the same).
+#[test]
+fn merchant_offers_hold_by_build_and_character_as_in_the_addon() {
+    use capital_core::merchant::{compare_builds, current_offers, MerchantOffer, SeenOffer};
+    let file = capital_savedvars::lua::parse_file(include_str!("../../../fixtures/parity.lua")).unwrap();
+    let offers = file.get("Parity").and_then(|v| v.as_table()).and_then(|p| p.get("offers")).and_then(|v| v.as_table()).unwrap();
+    let list = |t: &capital_savedvars::lua::LuaTable, k: &str| t.get(k).and_then(|v| v.as_table()).map(|l| l.entries.values().filter_map(|v| v.as_table()).cloned().collect::<Vec<_>>()).unwrap_or_default();
+    let text = |t: &capital_savedvars::lua::LuaTable, k: &str| t.get(k).and_then(|v| v.as_str()).map(str::to_string);
+    let int = |t: &capital_savedvars::lua::LuaTable, k: &str| t.get(k).and_then(|v| v.as_i64());
+    let builds = list(offers, "builds");
+    assert!(builds.len() >= 5);
+    for c in &builds {
+        let want = match int(c, "cmp").unwrap() {
+            -1 => std::cmp::Ordering::Less,
+            0 => std::cmp::Ordering::Equal,
+            _ => std::cmp::Ordering::Greater,
+        };
+        assert_eq!(compare_builds(&text(c, "a").unwrap(), &text(c, "b").unwrap()), want, "{c:?}");
+    }
+    let picks = list(offers, "pick");
+    assert!(picks.len() >= 5);
+    for c in &picks {
+        let rows: Vec<SeenOffer> = list(c, "rows")
+            .iter()
+            .map(|r| SeenOffer {
+                offer: MerchantOffer { npc_id: int(r, "npc").unwrap() as u32, merchant: "Merchant (demo)".into(), faction: None, item_id: int(r, "i").unwrap() as u32, price: int(r, "p"), stack: 1, available: None, favor: None, seen_at: int(r, "at").unwrap() },
+                build: text(r, "b"),
+                character: text(r, "by"),
+            })
+            .collect();
+        let got: std::collections::BTreeMap<String, i64> = current_offers(&rows, text(c, "client").as_deref(), text(c, "me").as_deref()).into_iter().map(|o| (format!("{}:{}", o.npc_id, o.item_id), o.price.unwrap())).collect();
+        let want: std::collections::BTreeMap<String, i64> = c
+            .get("expect")
+            .and_then(|v| v.as_table())
+            .map(|t| t.entries.iter().filter_map(|(k, v)| match k {
+                capital_savedvars::lua::LuaKey::Str(k) => Some((k.clone(), v.as_i64()?)),
+                _ => None,
+            }).collect())
+            .unwrap_or_default();
+        assert_eq!(got, want, "{c:?}");
+    }
 }
 
 #[test]
@@ -3366,5 +3491,206 @@ fn todays_plan_names_the_resale_and_the_disenchant() {
     set_enchanting(&e, "demo-liraen", None);
     let t = e.today(&m, Some("demo-liraen"), NOW).unwrap();
     assert!(!t.lines.iter().any(|l| l.kind == "disenchant") && !t.left_out.iter().any(|l| l.kind == "disenchant"));
+}
+
+/// The demo's batch of Draught of Clarity made a recipe on a cooldown of
+/// `secs` (as a cooldown read from the table would be), for a character
+/// with 4g: one craft of it is no crumb for such a purse.
+fn draught_on_a_cooldown(e: &Engine, secs: u32) {
+    let mut r = e.db().recipes().unwrap().into_iter().find(|r| r.spell_id == 990_002).unwrap();
+    r.cooldown_secs = Some(secs);
+    e.db().upsert_recipes("demo", &[r], NOW).unwrap();
+    let mut c = e.characters().unwrap().into_iter().find(|c| c.id == "demo-liraen").unwrap();
+    c.money = 40_000;
+    c.updated_at += 1;
+    e.db().upsert_character(&c).unwrap();
+}
+
+/// Every line of today's plan, whatever its kind, carries the same
+/// figures: the gold it ties up, its net with a band and a chance of a
+/// loss or the evidence that says why not, its minutes or why they are
+/// not measured, its days to cash or why not, its evidence in words.
+#[test]
+fn every_kind_of_line_has_every_figure_or_says_why_not() {
+    // The resale and the gear to disenchant beside the demo's batch,
+    // bargains, trades and sales.
+    let (e, m, _) = arbitrage_demo();
+    set_enchanting(&e, "demo-liraen", Some(300));
+    let mut plans = vec![e.today(&m, Some("demo-liraen"), NOW).unwrap()];
+    // The batch on a cooldown: a line of its own.
+    draught_on_a_cooldown(&e, 342_000);
+    plans.push(e.today(&m, Some("demo-liraen"), NOW).unwrap());
+    // And with the player's minutes measured (a long session: time does
+    // not bind).
+    let days: Vec<capital_core::record::PlayDay> = (0..8)
+        .map(|i| capital_core::record::PlayDay { character_id: "demo-liraen".into(), day: NOW.div_euclid(capital_core::DAY) - i, seconds: 36_000, auction: 900, craft: 600, posts: 6, buys: 6, crafts: 20, hours: 1 << 21, ..Default::default() })
+        .collect();
+    e.db().upsert_play_time(&days).unwrap();
+    plans.push(e.today(&m, Some("demo-liraen"), NOW).unwrap());
+    let mut kinds = std::collections::BTreeSet::new();
+    for (n, t) in plans.iter().enumerate() {
+        for l in &t.lines {
+            kinds.insert(l.kind.clone());
+            let what = format!("plan {n}, {} {}: {l:?}", l.kind, l.name);
+            // The gold it ties up.
+            assert!(l.gold >= 0, "{what}");
+            // Its net: the band and the chance of a loss with it, else the
+            // mean and the evidence that says why there is none.
+            let o = &l.outcome;
+            if o.evidence.ranged() {
+                assert!(o.p10.is_some() && o.p50.is_some() && o.p90.is_some() && o.p_loss.is_some(), "{what}");
+            } else {
+                assert!(o.p10.is_none() && o.p50.is_none() && o.p_loss.is_none(), "{what}");
+            }
+            assert!(!l.evidence_text.is_empty(), "{what}");
+            // Its minutes, or the words that say why they are not measured.
+            assert!(l.minutes.is_some() != l.minutes_why.is_some(), "{what}");
+            if let Some(why) = &l.minutes_why {
+                assert!(why.starts_with("not measured"), "{what}");
+            }
+            if n < 2 {
+                assert!(l.minutes.is_none(), "no minutes measured yet: {what}");
+            }
+            // Its days to cash by the one rule, or why not.
+            let text = l.sell_text.as_deref().unwrap_or("");
+            assert!(text.starts_with("Cash back"), "{what}");
+            assert!(l.sell_days.is_some() || text.contains("unknown") || text.contains("depend"), "{what}");
+            // A cooldown: its value a day and its length, said an estimate.
+            if l.kind == "cooldown" {
+                assert!(l.per_day.is_some() && l.cooldown_secs == Some(342_000) && l.cooldown_estimated && l.why.starts_with("Cooldown ready: one craft every 95 h (estimated length), about "), "{what}");
+            }
+        }
+    }
+    // Where the minutes are measured, the trip and the merchant are not.
+    for l in &plans[2].lines {
+        assert_eq!(l.minutes.is_some(), !matches!(l.kind.as_str(), "carry" | "resale" | "disenchant"), "{} {:?}", l.kind, l.minutes_why);
+    }
+    for k in ["craft", "cooldown", "flip", "resale", "disenchant", "carry", "sell"] {
+        assert!(kinds.contains(k), "{k} in {kinds:?}");
+    }
+    // A sale's days are the stock advice's, a trade's the cross-market's:
+    // one rule.
+    let stock = e.stock_advice(&m, NOW).unwrap();
+    for l in plans[0].lines.iter().filter(|l| l.kind == "sell") {
+        let a = stock.iter().find(|a| a.item_id == l.item_id).unwrap();
+        assert_eq!(l.sell_days, a.days_to_sell);
+    }
+}
+
+#[test]
+fn a_ready_cooldown_is_an_action_of_its_own_and_one_on_its_way_says_when() {
+    let (e, m) = demo();
+    draught_on_a_cooldown(&e, 342_000);
+    let t = e.today(&m, None, NOW).unwrap();
+    let cd: Vec<_> = t.lines.iter().filter(|l| l.spell_id == 990_002).collect();
+    assert_eq!(cd.len(), 1, "never counted as a batch as well: {:?}", t.lines.iter().map(|l| (&l.kind, l.spell_id)).collect::<Vec<_>>());
+    let l = cd[0];
+    assert_eq!((l.kind.as_str(), l.quantity), ("cooldown", 1));
+    let profit = l.outcome.p50.unwrap_or(l.outcome.mean);
+    let per_day = l.per_day.unwrap();
+    assert!((per_day - (profit as f64 * 86_400.0 / 342_000.0).round() as i64).abs() <= 1, "a craft's profit over 95 hours: {per_day} of {profit}");
+    assert!(l.cooldown_estimated && l.why.contains("(estimated length)"), "{}", l.why);
+    // The length the game gave: no estimate.
+    crate::terminal::keep_cooldown_lengths(&e.db(), &[(990_002, 172_800)].into_iter().collect()).unwrap();
+    let t = e.today(&m, None, NOW).unwrap();
+    let l = t.lines.iter().find(|l| l.spell_id == 990_002).unwrap();
+    assert!(!l.cooldown_estimated && l.cooldown_secs == Some(172_800) && l.why.contains("one craft every 48 h (length read from the game)"), "{}", l.why);
+    let it = Settings { language: "it".into(), ..e.settings().unwrap() };
+    let t_it = e.today_with(&it, &m, None, NOW, false).unwrap();
+    let l = t_it.lines.iter().find(|l| l.spell_id == 990_002).unwrap();
+    assert!(l.why.starts_with("Cooldown pronto: una creazione ogni 48 h (durata letta dal gioco), circa "), "{}", l.why);
+    // On its way: not an action today, it says when.
+    let mut c = e.characters().unwrap().remove(0);
+    c.cooldowns.insert(990_002, NOW + 14 * 3_600 - 100);
+    c.updated_at += 1;
+    e.db().upsert_character(&c).unwrap();
+    let t = e.today(&m, None, NOW).unwrap();
+    assert!(!t.lines.iter().any(|l| l.spell_id == 990_002));
+    let out = t.left_out.iter().find(|o| o.kind == "cooldown" && o.name == "Draught of Clarity (demo)").expect("said when");
+    assert_eq!((out.why_code.as_str(), out.why.as_str()), ("cooldown", "Cooldown ready in 14 hours."));
+}
+
+#[test]
+fn when_time_binds_a_line_without_measured_minutes_is_left_out_and_said_so() {
+    let (e, m) = demo();
+    // Five minutes a session, the house's actions and the crafts timed.
+    let days: Vec<capital_core::record::PlayDay> = (0..8)
+        .map(|i| capital_core::record::PlayDay { character_id: "demo-liraen".into(), day: NOW.div_euclid(capital_core::DAY) - i, seconds: 300, auction: 900, craft: 600, posts: 6, buys: 6, crafts: 20, hours: 1 << 21, ..Default::default() })
+        .collect();
+    e.db().upsert_play_time(&days).unwrap();
+    let t = e.today(&m, None, NOW).unwrap();
+    assert!(t.binding == "time" || t.binding == "both", "{}", t.binding);
+    assert!(t.lines.iter().all(|l| l.minutes.is_some()), "{:?}", t.lines.iter().map(|l| (&l.kind, l.minutes)).collect::<Vec<_>>());
+    assert!(!t.lines.iter().any(|l| l.kind == "carry"));
+    let out = t.left_out.iter().find(|o| o.kind == "carry").expect("the trades between houses are left out");
+    assert_eq!(out.why_code, "untimed");
+    assert!(out.why.starts_with("Minutes not measured (the trip between auction houses): "), "{}", out.why);
+    assert!(t.per_hour.is_some(), "every line timed: gold an hour");
+    // With time to spare, the trades are in, and the plan gives no gold an hour.
+    let lots: Vec<capital_core::record::PlayDay> = days.into_iter().map(|d| capital_core::record::PlayDay { seconds: 36_000, ..d }).collect();
+    e.db().upsert_play_time(&lots).unwrap();
+    let t = e.today(&m, None, NOW).unwrap();
+    assert!(t.lines.iter().any(|l| l.kind == "carry" && l.minutes.is_none()), "{:?}", t.lines.iter().map(|l| (&l.kind, l.minutes)).collect::<Vec<_>>());
+    assert_eq!(t.per_hour, None, "a line whose minutes are not measured: no gold an hour");
+}
+
+#[test]
+fn the_next_step_is_the_line_that_earns_most_and_the_game_gets_its_words() {
+    let (e, m) = demo();
+    let t = e.today(&m, Some("demo-liraen"), NOW).unwrap();
+    let i = t.next.unwrap();
+    let value = |l: &crate::TodayLine| l.outcome.p50.unwrap_or(l.outcome.mean);
+    assert!(t.lines.iter().all(|l| value(l) <= value(&t.lines[i])));
+    assert!(t.lines[..i].iter().all(|l| value(l) < value(&t.lines[i])), "the first of equals");
+    let l = &t.lines[i];
+    let en = e.settings().unwrap();
+    assert_eq!(t.next_text.as_deref(), Some(crate::today::move_words(&en, l).as_str()));
+    if l.kind == "sell" {
+        assert_eq!(t.next_text.as_deref(), Some(format!("Sell {}× {}", l.quantity, l.name).as_str()));
+    }
+    let p = e.addon_payload(&m, Some("demo-liraen"), &[], NOW).unwrap();
+    let mine = p.characters.iter().find(|c| c.character_id == "demo-liraen").unwrap();
+    let step = mine.next.as_ref().unwrap();
+    assert_eq!((step.kind.as_str(), step.item_id, step.quantity, step.text.as_str()), (l.kind.as_str(), l.item_id, l.quantity, t.next_text.as_deref().unwrap()));
+    let text = crate::addon_data::render(&p);
+    assert!(text.contains(&format!("first = {{ k = \"{}\", i = {}, ", l.kind, l.item_id)), "{text}");
+    // In Italian, the app's words.
+    let it = Settings { language: "it".into(), ..e.settings().unwrap() };
+    let t = e.today_with(&it, &m, Some("demo-liraen"), NOW, false).unwrap();
+    assert_eq!(t.next_text.as_deref(), Some(crate::today::move_words(&it, &t.lines[t.next.unwrap()]).as_str()));
+    // Nothing to do: no step.
+    let empty = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+    let t = empty.today(&empty.settings().unwrap().market(), None, NOW).unwrap();
+    assert_eq!((t.next, t.next_text), (None, None));
+}
+
+#[test]
+fn a_merchants_offer_holds_under_the_newest_build_at_the_characters_own_price() {
+    use capital_core::merchant::{MerchantOffer, SeenOffer};
+    let (e, m, item) = arbitrage_demo();
+    let resale = |e: &Engine| e.today(&m, Some("demo-liraen"), NOW).unwrap().lines.into_iter().find(|l| l.kind == "resale");
+    let latest = resale(&e).expect("the resale");
+    // The demo character saw that merchant itself, earlier, for less
+    // (a reputation discount): its own price.
+    let base = e.db().merchant_offers().unwrap().into_iter().find(|o| o.npc_id == 4242).unwrap();
+    let own = SeenOffer { offer: MerchantOffer { price: Some(base.price.unwrap() - 500), seen_at: NOW - 7_200, ..base.clone() }, build: None, character: Some("demo-liraen".into()) };
+    e.db().upsert_merchant_offers(&[SeenOffer::from(base.clone()), own]).unwrap();
+    assert_eq!(e.db().merchant_offers().unwrap().iter().find(|o| o.npc_id == 4242).unwrap().price, base.price, "for nobody in particular: the latest");
+    assert_eq!(e.db().merchant_offers_of("demo-liraen").unwrap().iter().find(|o| o.npc_id == 4242).unwrap().price, Some(base.price.unwrap() - 500));
+    let mine = resale(&e).expect("the resale at its own price");
+    assert_eq!((mine.item_id, mine.quantity), (item, latest.quantity));
+    assert_eq!(mine.gold, latest.gold - 500 * latest.quantity as i64, "{} {}", mine.gold, latest.gold);
+    // A newer client build than the one the offers were seen under: the
+    // merchant's prices may have changed, nothing is used until seen again.
+    e.db().note_client_build("1.60.1").unwrap();
+    assert!(resale(&e).is_none(), "offers seen before builds were kept");
+    let again = SeenOffer { offer: MerchantOffer { seen_at: NOW - 60, ..base.clone() }, build: Some("1.60.1.71309".into()), character: Some("demo-liraen".into()) };
+    e.db().upsert_merchant_offers(&[again]).unwrap();
+    assert!(resale(&e).is_some(), "seen again under this build");
+    e.db().note_client_build("1.60.0").unwrap();
+    assert!(resale(&e).is_some(), "an older client noted later changes nothing");
+    e.db().note_client_build("1.60.2").unwrap();
+    assert!(resale(&e).is_none(), "the client moved on");
+    assert!(e.trading(&m, None, NOW).unwrap().merchant_resales.is_empty() && e.db().merchant_offers().unwrap().is_empty(), "nor on the Bargains page, nor for the path's recipes");
 }
 

@@ -190,6 +190,70 @@ do
 	ns.SetLanguage("it")
 end
 
+-- ------------- the build an offer was seen under, and a character's price
+-- Prices change with the client's builds (on 9 December six reagents went
+-- from 10g to 2g): what was seen under an older build, or before builds
+-- were kept, is not used until the merchant is seen again. A character
+-- keeps the price it saw itself (reputation discounts); another one the
+-- latest seen.
+do
+	local m = AzerothCapitalDB.merchants[NPC]
+	local me = UnitGUID("player")
+	check(m.b == "1.60.1.71309" and m.c == me, "the visit keeps the client's version and build and who saw it: " .. tostring(m.b) .. " " .. tostring(m.c))
+	check(R.CompareBuilds("1.60.1.71309", "1.60.1.71400") == -1 and R.CompareBuilds("1.60.10", "1.60.9") == 1 and R.CompareBuilds("1.60.1", "1.60.1.71309") == -1, "builds compare number by number")
+	local function recipe()
+		for _, o in ipairs(R.OwnLines()) do if o.i == RECIPE then return o end end
+		return nil
+	end
+	local function again() mock.now = mock.now + 1 scan(ITEMS) end
+	check(recipe() and recipe().buy == 4000, "seen under this build: in use")
+	-- A hotfix build: the prices seen before it are not used.
+	local build = GetBuildInfo
+	GetBuildInfo = function() return "1.60.1", "71400", "Dec 9 2026", 16001 end
+	again()
+	check(#R.OwnLines() == 0, "an older build's prices: nothing until the merchant is seen again")
+	-- Seen again under it: back.
+	mock.openMerchant()
+	mock.closeMerchant()
+	again()
+	check(recipe() and AzerothCapitalDB.merchants[NPC].b == "1.60.1.71400", "seen again under the new build: in use")
+	GetBuildInfo = build
+	mock.openMerchant()
+	mock.closeMerchant()
+	again()
+	-- Seen before builds were kept: the same.
+	m = AzerothCapitalDB.merchants[NPC]
+	m.b = nil
+	again()
+	check(#R.OwnLines() == 0, "a merchant seen before builds were kept: read again at the next visit")
+	m.b = "1.60.1.71309"
+	-- Another character comes (no discount: 50s), after this one saw it at
+	-- 40s: its price moves to `own`, and this character keeps it.
+	mock.merchant[1].price = 5000
+	mock.player.guid = "Player-1-0000A1B2"
+	mock.openMerchant()
+	mock.closeMerchant()
+	m = AzerothCapitalDB.merchants[NPC]
+	check(m.c == "Player-1-0000A1B2" and m.items[1].p == 5000 and m.own and m.own[me] and m.own[me].p[RECIPE] == 4000 and m.own[me].b == "1.60.1.71309", "the previous visitor's own prices are kept")
+	again()
+	check(recipe() and recipe().buy == 5000, "for the other character: the price it saw (50s)")
+	mock.player.guid = me
+	again()
+	check(recipe() and recipe().buy == 4000, "for this one: its own (40s)")
+	-- Its own price from an older build is not used: the latest seen.
+	m.own[me].b = "1.60.0.70000"
+	again()
+	check(recipe() and recipe().buy == 5000, "its own price of an older build: the latest seen instead")
+	-- This character comes back: its visit is the latest, no copy of it in `own`.
+	mock.merchant[1].price = 4000
+	mock.openMerchant()
+	mock.closeMerchant()
+	m = AzerothCapitalDB.merchants[NPC]
+	check(m.c == me and m.own and m.own[me] == nil and m.own["Player-1-0000A1B2"] and m.own["Player-1-0000A1B2"].p[RECIPE] == 5000, "back again: the other character's price kept, never this one's twice")
+	m.own = nil
+	again()
+end
+
 -- ----------------------------------------------- the app's resales
 local guid = UnitGUID("player")
 local function appData(extra)

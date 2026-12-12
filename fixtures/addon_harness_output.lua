@@ -39,6 +39,9 @@ AzerothCapitalDB = {
 		["to"] = 1772319600,
 		["tz"] = 3600,
 	},
+	["cdlen"] = {
+		[3170] = 72000,
+	},
 	["characters"] = {
 		["Player-1403-0A1B2C3D"] = {
 			["auctions"] = {
@@ -432,6 +435,8 @@ AzerothCapitalDB = {
 	["merchants"] = {
 		[256389] = {
 			["at"] = 1765000000,
+			["b"] = "1.60.1.71309",
+			["c"] = "Player-1403-0A1B2C3D",
 			["faction"] = "Alliance",
 			["items"] = {
 				[1] = {

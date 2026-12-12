@@ -275,21 +275,39 @@ function D.Rank()
 	return nil
 end
 
+-- What one of a band's disenchants gave on average (`seen` = { n, r = {
+-- [item] = units } }): Σ units ⁄ n × a unit's value (`unit(item)`), rounded
+-- once, and how many there were; nil (and the count) with none or when a
+-- result has no price. The engine's disenchant.rs `observed_value`.
+function D.ObservedValue(seen, unit)
+	local n = type(seen) == "table" and tonumber(seen.n) or 0
+	if n <= 0 then return nil, 0 end
+	local sum = 0
+	for id, units in pairs(type(seen.r) == "table" and seen.r or {}) do
+		local u = unit(id)
+		if not u then return nil, n end
+		sum = sum + (tonumber(units) or 0) / n * u
+	end
+	return math.floor(sum + 0.5), n
+end
+
 -- What the player's own disenchants of an item's band gave: the average
 -- value of one at today's prices and how many there were (nil and the
 -- count when a price is missing or there are none).
 D.OBSERVED = 20
 function D.Observed(facts, bps)
 	local seen = ns.db and type(ns.db.disenchants) == "table" and type(ns.db.disenchants.bands) == "table" and ns.db.disenchants.bands[facts.band]
-	local n = type(seen) == "table" and tonumber(seen.n) or 0
-	if n <= 0 then return nil, 0 end
-	local sum = 0
-	for id, units in pairs(type(seen.r) == "table" and seen.r or {}) do
-		local unit = unitHere(id, bps)
-		if not unit then return nil, n end
-		sum = sum + (tonumber(units) or 0) / n * unit
-	end
-	return math.floor(sum + 0.5), n
+	return D.ObservedValue(seen, function(id) return unitHere(id, bps) end)
+end
+
+-- The value a disenchant counts and the disenchants it rests on: the
+-- player's own average once its band has D.OBSERVED of them (and every
+-- result a price), else the estimate from the game's rules (and nil). The
+-- same in the gear to buy and disenchant and in a craft's disenchant
+-- outlet; the engine's disenchant.rs `expected_with_observed`.
+function D.Counted(estimate, observed, n)
+	if observed and (tonumber(n) or 0) >= D.OBSERVED then return observed, n end
+	return estimate, nil
 end
 
 -- An item's advice at this house: its facts, the valuation, the skill it
@@ -736,6 +754,48 @@ function D.Cap(results, share)
 	return units
 end
 
+-- Deals that make the same dust, essence or shard share what the player
+-- can sell of it (the engine's disenchant.rs `share_results`): each
+-- result's room is the same as D.Cap's (max(1, ⌊sold × share⌋) units)
+-- less `used` ({ [item] = units } already planned), deals served best
+-- first, each keeping the pieces whose results still fit; the cost of the
+-- pieces kept pro rata (rounded up), never understated. A deal: { n, cost,
+-- expected (or sell), r = { { item, units (all the deal's), sold } } }.
+function D.ShareResults(deals, used, share)
+	local room, kept = {}, {}
+	share = math.max(0, math.min(1, tonumber(share) or 0))
+	for _, d in ipairs(deals or {}) do
+		local n = tonumber(d.n) or 0
+		local keep = n
+		for _, r in ipairs(n > 0 and d.r or {}) do
+			local per = (tonumber(r.units) or 0) / n
+			if per > 0 then
+				if room[r.item] == nil then
+					local sold = tonumber(r.sold)
+					local cap = (sold and sold > 0) and math.max(1, math.floor(sold * share)) or 0
+					room[r.item] = math.max(0, cap - (used and tonumber(used[r.item]) or 0))
+				end
+				keep = math.min(keep, math.floor(room[r.item] / per + 1e-9))
+			end
+		end
+		local value = tonumber(d.expected or d.sell) or 0
+		if keep > 0 then
+			local cost, units = tonumber(d.cost) or 0, nil
+			if keep < n then cost = math.ceil(cost * keep / n) end
+			local profit = value * keep - cost
+			if profit > 0 then
+				for _, r in ipairs(d.r or {}) do
+					units = (tonumber(r.units) or 0) * keep / n
+					if room[r.item] then room[r.item] = math.max(0, room[r.item] - units) end
+				end
+				d.n, d.cost, d.p = keep, cost, profit
+				kept[#kept + 1] = d
+			end
+		end
+	end
+	return kept
+end
+
 local function dealRules()
 	local deal = ns.History and ns.History.DEAL or {}
 	return tonumber(deal.profit) or 1, tonumber(deal.discount) or 0.20, tonumber(deal.share) or 0.25
@@ -795,21 +855,84 @@ function D.WorkCandidates(market, scan, rank)
 					r[k] = { p = y[2], min = y[3], max = y[4], ask = u.ask, vendor = u.vendor }
 					yields[k] = { item = y[1], p = y[2], min = y[3], max = y[4], sold = sales[y[1]] }
 				end
-				local expected = D.Value({ cut = bps, r = r }).de
-				local observed, n = D.Observed(facts, bps)
-				if observed and n >= D.OBSERVED then expected = observed else n = nil end
+				local expected, n = D.Counted(D.Value({ cut = bps, r = r }).de, D.Observed(facts, bps))
 				local max = D.Ceiling(expected, minProfit, discount)
 				if max and price <= max then
 					local cap = D.Cap(yields, share)
 					if cap and cap > 0 then
 						out[#out + 1] = { i = id, max = max, sell = expected, cap = cap, flat = type(p[5]) == "table" and p[5] or {},
-							units = tonumber(p[2]) or 1, auctions = tonumber(p[3]) or 1, low = price, skill = facts.skill, observed = n }
+							units = tonumber(p[2]) or 1, auctions = tonumber(p[3]) or 1, low = price, skill = facts.skill, observed = n, yields = yields }
 					end
 				end
 			end
 		end
 	end
 	return out
+end
+
+-- ------------------------------------------- gear crafted to disenchant
+--
+-- A craft's third outlet (Crafting.lua's C.Value, the engine's
+-- crafting.rs `craft_value_with`): a piece of gear this character can
+-- disenchant goes to be disenchanted when that gives more than selling it.
+
+-- Whether a recipe the addon knows uses the item as a material (the path
+-- to 300 or a plan may need it: it is never disenchanted). Gathered again
+-- when the recipes listed change.
+local materials, materialsKey
+function D.IsMaterial(itemID)
+	local db = ns.db
+	if not db then return false end
+	local key = tostring(db.schematics) .. ":" .. tostring(db.unlearned) .. ":" .. tostring(db.effects) .. ":" .. tostring(ns.Planner and ns.Planner.listed or 0)
+	if materialsKey ~= key then
+		materials, materialsKey = {}, key
+		for _, set in ipairs({ db.schematics or {}, db.unlearned or {}, type(db.effects) == "table" and db.effects or {} }) do
+			for _, s in pairs(set) do
+				for _, r in ipairs(type(s) == "table" and type(s.r) == "table" and s.r or {}) do
+					if type(r) == "table" and tonumber(r[1]) then materials[tonumber(r[1])] = true end
+				end
+			end
+		end
+	end
+	return materials[itemID] == true
+end
+
+-- Whether the character wears the item.
+local function worn(itemID)
+	local equipped = (C_Item and C_Item.IsEquippedItem) or IsEquippedItem
+	if type(equipped) ~= "function" then return false end
+	local ok, yes = pcall(equipped, itemID)
+	return ok and yes == true
+end
+
+-- Disenchanting a crafted unit of `itemID` for this character: { unit
+-- (what one gives on average as it counts, D.Counted), cap (the items the
+-- results' sales allow a day, D.Cap at the bargains' share), observed (the
+-- disenchants it rests on, or nil), skill }; nil when the character's
+-- Enchanting does not reach it (or it has none), it is a profession tool,
+-- the character wears one, a recipe uses it as a material, a result has
+-- no price or no known sales, or it gives nothing. `memo`: what a pass
+-- over many recipes already asked. The engine's disenchant.rs `offer`.
+function D.CraftOffer(itemID, memo)
+	memo = memo or {}
+	if memo.deRank == nil then memo.deRank = D.Rank() or false end
+	local rank = memo.deRank
+	local C = ns.CraftQueue
+	if not (rank and itemID and ns.Guard) or (C and C.IsTool and C.IsTool(itemID)) then return nil end
+	local facts = D.Facts(itemID)
+	if not facts or facts.skill > rank or D.IsMaterial(itemID) or worn(itemID) then return nil end
+	local G, bps = ns.Guard, cutBps()
+	local r, yields = {}, {}
+	for k, y in ipairs(facts.yields) do
+		r[k] = { p = y[2], min = y[3], max = y[4], ask = (G.Ask(y[1])), vendor = G.VendorPrice(y[1]) }
+		yields[k] = { item = y[1], p = y[2], min = y[3], max = y[4], sold = ns.GetPrice and select(3, ns.GetPrice(y[1])) or nil }
+	end
+	local unit, n = D.Counted(D.Value({ cut = bps, r = r }).de, D.Observed(facts, bps))
+	if not (unit and unit > 0) then return nil end
+	local _, _, share = dealRules()
+	local cap = D.Cap(yields, share)
+	if not (cap and cap > 0) then return nil end
+	return { unit = unit, cap = cap, observed = n, skill = facts.skill }
 end
 
 -- Gear to buy at this house and disenchant, from its last scan (an hour
@@ -852,10 +975,22 @@ function D.Deals(limit)
 		end
 		local profit = c.sell * n - cost
 		if n > 0 and profit > 0 then
-			out[#out + 1] = { i = c.i, n = n, max = c.max, sell = c.sell, p = profit, cost = cost, name = dealName(c.i), de = true, skill = c.skill, observed = c.observed }
+			-- Each result's units for the pieces taken, to share its sales.
+			local per, r = {}, {}
+			for _, y in ipairs(c.yields or {}) do
+				if per[y.item] == nil then
+					per[y.item] = 0
+					r[#r + 1] = { item = y.item, sold = y.sold }
+				end
+				per[y.item] = per[y.item] + y.p * (y.min + y.max) / 2
+			end
+			for _, x in ipairs(r) do x.units = per[x.item] * n end
+			out[#out + 1] = { i = c.i, n = n, max = c.max, sell = c.sell, p = profit, cost = cost, name = dealName(c.i), de = true, skill = c.skill, observed = c.observed, r = r }
 		end
 	end
 	table.sort(out, function(a, b) if a.p ~= b.p then return a.p > b.p end return a.i < b.i end)
+	-- Two deals that make the same dust share its sales.
+	out = D.ShareResults(out, nil, select(3, dealRules()))
 	while limit and #out > limit do table.remove(out) end
 	return out
 end

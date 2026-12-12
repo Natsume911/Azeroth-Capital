@@ -143,6 +143,64 @@ for i, c in ipairs(deDeal.cap or {}) do
 	check(units == c.expect.units, string.format("de_deal cap %d: %s, not %s", i, tostring(units), tostring(c.expect.units)))
 end
 check(#(deDeal.cap or {}) >= 5, "de_deal cap cases")
+for i, c in ipairs(deDeal.share or {}) do
+	local deals, used = {}, nil
+	for k, d in ipairs(c.deals) do
+		local r = {}
+		for j, x in ipairs(d.r) do r[j] = { item = x.item, units = x.units, sold = x.sold } end
+		deals[k] = { n = d.n, cost = d.cost, expected = d.expected, r = r }
+	end
+	for _, u in ipairs(c.used or {}) do used = used or {}; used[u.item] = u.units end
+	local kept = De.ShareResults(deals, used, c.share)
+	local n, cost = {}, {}
+	for k, d in ipairs(kept) do n[k], cost[k] = d.n, d.cost end
+	check(table.concat(n, ",") == table.concat(c.expect.n, ",") and table.concat(cost, ",") == table.concat(c.expect.cost, ","),
+		string.format("de_deal share %d: %s / %s, not %s / %s", i, table.concat(n, ","), table.concat(cost, ","), table.concat(c.expect.n, ","), table.concat(c.expect.cost, ",")))
+end
+check(#(deDeal.share or {}) >= 5, "de_deal share cases")
+
+-- Crafting to disenchant: the third outlet, and the player's own
+-- disenchants in place of the estimate from 20 of them.
+local craftDe = Parity.craft_de or {}
+for i, c in ipairs(craftDe.outlet or {}) do
+	local w = ns.CraftQueue.Worth(c)
+	for _, k in ipairs({ "auction", "merchant", "disenchant", "revenue", "outlet", "cost", "profit" }) do
+		check(w[k] == c[k], string.format("craft_de outlet %d: %s %s, not %s", i, k, tostring(w[k]), tostring(c[k])))
+	end
+end
+check(#(craftDe.outlet or {}) >= 8, "craft_de outlet cases")
+for i, c in ipairs(craftDe.observed or {}) do
+	local seen, units = { n = c.n, r = {} }, {}
+	for _, r in ipairs(c.r) do
+		seen.r[r.item] = r.units
+		units[r.item] = De.Unit(r.ask, r.vendor, c.cut)
+	end
+	local own, n = De.ObservedValue(seen, function(id) return units[id] end)
+	check(own == c.own, string.format("craft_de observed %d: average %s, not %s", i, tostring(own), tostring(c.own)))
+	local value, observed = De.Counted(c.estimate, own, n)
+	check(value == c.value and observed == c.observed, string.format("craft_de observed %d: %s over %s, not %s over %s", i, tostring(value), tostring(observed), tostring(c.value), tostring(c.observed)))
+end
+check(#(craftDe.observed or {}) >= 6, "craft_de observed cases")
+
+-- A merchant's offer: the newest build's, the character's own price.
+local Re = ns.Resale
+for i, c in ipairs(Parity.offers.builds) do
+	local cmp = Re.CompareBuilds(c.a, c.b)
+	check(cmp == c.cmp, string.format("offers build %d: %s vs %s is %d, not %d", i, c.a, c.b, cmp, c.cmp))
+end
+check(#Parity.offers.builds >= 5, "offers build cases")
+for i, c in ipairs(Parity.offers.pick) do
+	local got = {}
+	for key, r in pairs(Re.Current(c.rows, c.client, c.me)) do got[key] = r.p end
+	local ok = true
+	for key, p in pairs(c.expect) do ok = ok and got[key] == p end
+	for key in pairs(got) do ok = ok and c.expect[key] ~= nil end
+	local seen = {}
+	for key, p in pairs(got) do seen[#seen + 1] = key .. "=" .. p end
+	table.sort(seen)
+	check(ok, string.format("offers pick %d: %s", i, table.concat(seen, ", ")))
+end
+check(#Parity.offers.pick >= 5, "offers pick cases")
 
 io.write(string.format("parity tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

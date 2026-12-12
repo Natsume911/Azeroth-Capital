@@ -134,6 +134,14 @@ pub struct DisenchantView {
     pub value: capital_core::disenchant::DisenchantValue,
     pub skill: u32,
     pub names: Vec<String>,
+    /// The player's own disenchants of its band: their average at today's
+    /// prices and how many (`None` until the addon recorded one).
+    #[serde(default)]
+    pub observed: Option<(i64, u32)>,
+    /// The value that counts in the deals and the craft's outlet: the
+    /// average once the band has 20, else the estimate.
+    #[serde(default)]
+    pub counted: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -315,10 +323,16 @@ impl Engine {
         let expected = |days: f64| book.as_ref().and_then(|(_, b)| b.expected_price(item_id, days));
         let (expected_price_1d, expected_price_3d) = (expected(1.0), expected(3.0));
         // Gear: disenchanted at the house's prices of its results.
+        let observed = db.disenchant_bands()?;
         let disenchant = book.as_ref().and_then(|(_, b)| {
-            let (value, skill) = capital_core::disenchant::disenchant_in(b, &item)?;
+            let (value, skill, counted, _) = capital_core::disenchant::counted_in(b, &item, &observed)?;
             let names = value.yields.iter().map(|y| b.name(y.item_id)).collect();
-            Some(DisenchantView { value, skill, names })
+            // The player's own, whatever their number (the page says it).
+            let (quality, gear, level) = capital_core::disenchant::gear_of(&item)?;
+            let own = capital_core::disenchant::band(quality, gear, level)
+                .and_then(|k| observed.get(&k))
+                .and_then(|band| Some((capital_core::disenchant::observed_value(band, |id| capital_core::disenchant::unit_here(b, id))?, band.n)));
+            Some(DisenchantView { value, skill, names, observed: own, counted })
         });
         // The house's check of the pull back toward the week, for the group
         // of its items by copper traded a day this one is in: where the pull
