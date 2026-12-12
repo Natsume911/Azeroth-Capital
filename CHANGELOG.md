@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.9.6
 
 ### Changed
 - **A bound or worn item gets no advice to sell it.** The tooltip now reads, from the game, where the copy under the mouse is: a piece you wear says only *You wear it* (no selling or disenchanting a worn item), and a soulbound copy is never sent to the auction house: its line weighs disenchanting against a merchant and says *auction: it is bound*. Before, a bound piece in the bags could read *Put it up for auction*, and a worn one *Disenchant it*. (The posting, the bag corners and the app's stock and net worth already left bound items out.)
