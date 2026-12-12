@@ -304,9 +304,14 @@ function UI.Build()
 		left:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -62 - (r - 1) * 18)
 		left:SetWidth(200)
 		left:SetJustifyH("LEFT")
+		-- One line each: a long name is cut short ("…") instead of running
+		-- onto the row below.
+		if left.SetWordWrap then left:SetWordWrap(false) end
+		if left.SetMaxLines then left:SetMaxLines(1) end
 		local right = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 		right:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, -62 - (r - 1) * 18)
 		right:SetJustifyH("RIGHT")
+		if right.SetWordWrap then right:SetWordWrap(false) end
 		f.rows[r] = { left = left, right = right }
 	end
 
