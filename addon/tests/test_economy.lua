@@ -317,5 +317,65 @@ do
 	AzerothCapitalAppData.update = nil
 end
 
+-- ------------------------------------------------ the trainer's window
+do
+	-- A trainer lists the wand (it makes an item), a bracer enchantment
+	-- (no item: matched by name), one already known and a line of no
+	-- recipe the profession window listed.
+	local services = {
+		{ "Greater Magic Wand", "available", 90, 2250, "|cffffffff|Hitem:" .. WAND .. "::::|h[Greater Magic Wand]|h|r" },
+		{ "Enchant Bracer - Lesser Strength", "available", 100, 2250, nil },
+		{ "Runed Silver Rod", "used", 85, 0, "|cffffffff|Hitem:" .. ROD .. "::::|h[Runed Silver Rod]|h|r" },
+		{ "Enchant Boots - Unknown", "unavailable", 160, 4000, nil },
+	}
+	GetNumTrainerServices = function() return #services end
+	GetTrainerServiceInfo = function(i) return services[i][1], services[i][2], nil, 0 end
+	GetTrainerServiceSkillReq = function(i) return "Enchanting", services[i][3], true end
+	GetTrainerServiceCost = function(i) return services[i][4], true end
+	GetTrainerServiceItemLink = function(i) return services[i][5] end
+	IsTradeskillTrainer = function() return true end
+	-- (The login above read the simulated client's professions again.)
+	local saved = ns.Char().professions
+	ns.Char().professions = { { name = "Enchanting", rank = 90, max = 150 } }
+	mock.fire("TRAINER_SHOW")
+	check(K.TrainerSpell(1) == WAND_SPELL and K.TrainerSpell(2) == BRACER, "a line is the recipe that makes its item, else the one of its name")
+	check(K.TrainerSpell(3) == nil and K.TrainerSpell(4) == nil, "nothing for a recipe known already, nor for one the profession window never listed")
+	-- The wand: the path's first stretch, and what one craft loses.
+	local wand = K.TrainerLabel(1)
+	check(has(wand, "nel percorso") and has(wand, "-1s 16c") and has(wand, "(mercante)"), "the wand's row: on the path, the loss and where it sells: " .. tostring(wand))
+	local lines = table.concat(K.TrainerLines(1), "\n")
+	check(has(lines, "Costo 3s 21c · ricavo 2s 5c (mercante) · -1s 16c a creazione"), "its tooltip: one craft's three facts: " .. lines)
+	check(has(lines, "1 Simple Wood 41c") and has(lines, "1 Greater Magic Essence 2s 80c"), "and each material with what it costs: " .. lines)
+	check(has(lines, "Nel tuo percorso: 10 creazioni da 90 a 100 · circa 1s 16c a punto"), "and where the path uses it: " .. lines)
+	-- The enchantment makes no item: what its materials cost.
+	local bracer = K.TrainerLabel(2)
+	check(has(bracer, "nel percorso") and has(bracer, "materiali 3s"), "an enchantment's row: on the path, what its materials cost: " .. tostring(bracer))
+	lines = table.concat(K.TrainerLines(2), "\n")
+	check(has(lines, "Materiali: 3s a creazione") and has(lines, "2 Strange Dust 3s") and has(lines, "Nel tuo percorso: 25 creazioni da 100 a 125"), "its tooltip: the materials and the path's stretch: " .. lines)
+	-- A recipe that earns, off the path: how many crafts pay for learning it.
+	AzerothCapitalAppData.prices[WAND] = { 900, 900, 30 }
+	K.Forget()
+	-- (No path at all: without the app's, the addon would plan its own.)
+	local pathOf = L.Path
+	L.Path = function() return nil end
+	mock.fire("TRAINER_SHOW")
+	lines = table.concat(K.TrainerLines(1), "\n")
+	check(not has(K.TrainerLabel(1), "nel percorso") and has(lines, "Impararla costa 22s 50c: si ripaga in"), "off the path, a recipe that earns says when learning it pays back: " .. lines)
+	AzerothCapitalAppData.prices[WAND] = { 190, 190, 30 }
+	L.Path = pathOf
+	mock.fire("TRAINER_SHOW")
+	-- The game's row gets the label; the tooltip gets the lines.
+	local row = mock.widget()
+	check(K.PaintTrainerRow(row, { data = { skillIndex = 2 } }) and K.Added(row).label:GetText() == K.TrainerLabel(2), "the label is written on the game's row")
+	check(K.PaintTrainerRow(row, { skillIndex = 3 }) == nil and not K.Added(row).label:IsShown(), "a reused row of a known recipe loses it")
+	local tt = mock.newTooltip()
+	check(K.TrainerTooltip(tt, 2) and has(table.concat(tt.lines, "\n"), "2 Strange Dust 3s"), "the tooltip gets the lines")
+	-- A class trainer: nothing.
+	IsTradeskillTrainer = function() return false end
+	check(K.TrainerLabel(1) == nil and K.TrainerLines(1) == nil, "a class trainer's window gets nothing")
+	IsTradeskillTrainer = nil
+	ns.Char().professions = saved
+end
+
 io.write(string.format("economy tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

@@ -527,7 +527,7 @@ AzerothCapitalDB = {
 			[11] = "client 1.60.1 (71309), interface 16001",
 			[12] = "locale itIT",
 		},
-		["ok"] = 16,
+		["ok"] = 17,
 		["r"] = {
 			[1] = {
 				["n"] = "File dell'addon",
@@ -631,12 +631,22 @@ AzerothCapitalDB = {
 				["x"] = "spento: manca ProfessionsFrame.CraftingPage",
 			},
 			[24] = {
+				["n"] = "Nel gioco: Istruttore: costo e profitto di ogni ricetta",
+				["ok"] = true,
+				["x"] = "in attesa: si aggancia quando apri un istruttore",
+			},
+			[25] = {
+				["n"] = "Nel gioco: Istruttore: materiali e resa nel tooltip",
+				["ok"] = false,
+				["x"] = "spento: manca GameTooltip",
+			},
+			[26] = {
 				["n"] = "Talenti",
 				["ok"] = true,
 				["x"] = "classic",
 			},
 		},
-		["total"] = 24,
+		["total"] = 26,
 		["v"] = "0.7.0",
 	},
 	["settings"] = {

@@ -755,6 +755,12 @@ function M.installBlizzardFrames()
 	end
 	prof.CraftingPage = page
 	ProfessionsFrame = prof
+	-- Blizzard_TrainerUI: the window and the global that sets up each of its
+	-- rows; the game's tooltip shows a line with SetTrainerService.
+	ClassTrainerFrame = M.widget()
+	function ClassTrainerFrame_InitServiceButton() end
+	GameTooltip = GameTooltip or M.newTooltip()
+	GameTooltip.SetTrainerService = function(self, index) self.trainerIndex = index end
 	return ah, prof
 end
 

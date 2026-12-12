@@ -38,6 +38,8 @@ local WAIT = { "si aggancia quando apri una professione", "attaches when a profe
 N.Define("craft:list", { "Professione: profitto nell'elenco delle ricette", "Profession: profit in the recipe list" }, WAIT)
 N.Define("craft:quantity", { "Professione: quantità del piano nel riquadro", "Profession: the plan's quantity in the box" }, WAIT)
 N.Define("craft:details", { "Professione: una riga nei dettagli", "Profession: one line in the details" }, WAIT)
+N.Define("trainer:list", { "Istruttore: costo e profitto di ogni ricetta", "Trainer: cost and profit of each recipe" }, { "si aggancia quando apri un istruttore", "attaches when a trainer opens" })
+N.Define("trainer:tooltip", { "Istruttore: materiali e resa nel tooltip", "Trainer: materials and return in the tooltip" }, { "si aggancia al login", "attaches at login" })
 
 local function page()
 	local f = ProfessionsFrame
@@ -409,6 +411,244 @@ function K.Next()
 	return "recipe"
 end
 
+-- ------------------------------------------------ the trainer's window
+--
+-- Each line of a profession trainer's window gets a short label (the
+-- profit of one craft, or what its materials cost for a recipe that makes
+-- no item, and «nel percorso» when the path to 300 uses it), and its
+-- tooltip what one craft takes and returns, how many crafts pay for
+-- learning it, or where the path uses it. Read only: learning stays the
+-- game's button.
+
+-- The recipes the profession window listed (learned or not, or making no
+-- item), by the item they make and by name; rebuilt every few seconds.
+local known, knownAt = nil, 0
+local function recipesBy()
+	if known and ns.Now() - knownAt <= 5 then return known end
+	known, knownAt = { out = {}, name = {} }, ns.Now()
+	local db = ns.db or {}
+	for _, set in ipairs({ db.schematics or {}, db.unlearned or {}, type(db.effects) == "table" and db.effects or {} }) do
+		for spell, rec in pairs(set) do
+			if type(rec) == "table" then
+				local out = tonumber(rec.out)
+				if out and known.out[out] == nil then known.out[out] = spell end
+				if type(rec.name) == "string" and known.name[rec.name] == nil then known.name[rec.name] = spell end
+			end
+		end
+	end
+	return known
+end
+
+-- The recipe a trainer's line teaches: by the item it makes, else by its
+-- name. nil for a line that is no recipe or one the profession window has
+-- not listed yet, and for what the character knows already.
+function K.TrainerSpell(index)
+	if not (index and GetTrainerServiceInfo) then return nil end
+	local name, kind = GetTrainerServiceInfo(index)
+	if kind == "used" or kind == "header" then return nil end
+	local link = GetTrainerServiceItemLink and GetTrainerServiceItemLink(index)
+	local item = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
+	local by = recipesBy()
+	return (item and by.out[item]) or (type(name) == "string" and by.name[name]) or nil
+end
+
+-- What one craft's reagents cost at today's prices, each at the cheaper of
+-- a merchant's price and its value at the auction house: { cost (nil when
+-- one has no price), parts = { "2 Strange Dust 3s" }, missing = { names } }.
+function K.Materials(spell)
+	local C, G = ns.CraftQueue, ns.Guard
+	local rec = C and C.Record and C.Record(spell)
+	if type(rec) ~= "table" or type(rec.r) ~= "table" or #rec.r == 0 or not (G and G.Ask) then return nil end
+	local memo = prices()
+	local out = { cost = 0, parts = {}, missing = {} }
+	for _, r in ipairs(rec.r) do
+		local id, n = tonumber(r[1]), tonumber(r[2]) or 1
+		if id then
+			local m = memo[id]
+			if not m then
+				m = { G.Ask(id, memo) }
+				m.vendor = ns.VendorBuyPrice and ns.VendorBuyPrice(id) or false
+				memo[id] = m
+			end
+			local value, vendor = m[2], m.vendor or nil
+			local unit = (value and vendor) and math.min(value, vendor) or value or vendor
+			local name = ns.Plain(ns.Items and ns.Items.Name and ns.Items.Name(id, "#" .. id) or ("#" .. id))
+			if unit then
+				out.parts[#out.parts + 1] = string.format("%d %s %s", n, name, ns.Coins(unit * n))
+				if out.cost then out.cost = out.cost + unit * n end
+			else
+				out.parts[#out.parts + 1] = string.format(T("%d %s (senza prezzo)", "%d %s (no price)"), n, name)
+				out.missing[#out.missing + 1] = name
+				out.cost = nil
+			end
+		end
+	end
+	return out
+end
+
+-- Where the character stands in the trainer's profession: skill, cap.
+local function rankOf(skillName)
+	local want = ns.ProfessionSlug and ns.ProfessionSlug(skillName)
+	local c = ns.Char and ns.Char()
+	if not want or type(c) ~= "table" then return nil end
+	for _, p in ipairs(type(c.professions) == "table" and c.professions or {}) do
+		if type(p) == "table" and ns.ProfessionSlug(p.name) == want then return tonumber(p.rank), tonumber(p.max) end
+	end
+	return nil
+end
+
+-- The path's stretches from where the character stands, a few seconds.
+local paths, pathsAt = {}, 0
+local function pathRows(skillName)
+	if ns.Now() - pathsAt > 5 then paths, pathsAt = {}, ns.Now() end
+	local hit = paths[skillName]
+	if hit ~= nil then return hit or nil end
+	local L = ns.Leveling
+	local rank, max = rankOf(skillName)
+	local path = rank and L and L.Path and L.Path(skillName)
+	local ok, rows = false, nil
+	if path then ok, rows = pcall(L.Rows, path, rank, max or 0) end
+	paths[skillName] = (ok and type(rows) == "table") and rows or false
+	return paths[skillName] or nil
+end
+
+-- Where the path to 300 uses a trainer's recipe: { from, to, crafts, cost }.
+function K.TrainerPath(index, spell)
+	local skillName = GetTrainerServiceSkillReq and GetTrainerServiceSkillReq(index)
+	if type(skillName) ~= "string" or not spell then return nil end
+	for _, r in ipairs(pathRows(skillName) or {}) do
+		if r.kind == "c" and type(r.step) == "table" and tonumber(r.step.id) == spell then
+			return { from = tonumber(r.from), to = tonumber(r.to), crafts = r.crafts, cost = K.PathCost({ row = r }) }
+		end
+	end
+	return nil
+end
+
+local function tradeskill()
+	return not IsTradeskillTrainer or IsTradeskillTrainer() == true
+end
+
+-- A trainer's line, in a few words: «nel percorso», then the profit of one
+-- craft (where it sells), a tool's «Strumento», or what the materials of a
+-- recipe that makes no item cost. nil when nothing is known.
+function K.TrainerLabel(index)
+	if not tradeskill() then return nil end
+	local spell = K.TrainerSpell(index)
+	if not spell then return nil end
+	local parts = {}
+	if K.TrainerPath(index, spell) then parts[#parts + 1] = GOLD .. T("nel percorso", "on the path") .. "|r" end
+	if toolOf(spell) then
+		parts[#parts + 1] = GOLD .. T("Strumento", "Tool") .. "|r"
+	else
+		local text = K.ProfitText(value(spell))
+		if not text then
+			local m = K.Materials(spell)
+			text = (m and m.cost) and (GREY .. string.format(T("materiali %s", "materials %s"), ns.Coins(m.cost)) .. "|r") or nil
+		end
+		parts[#parts + 1] = text
+	end
+	if #parts == 0 then return nil end
+	return table.concat(parts, " ")
+end
+
+-- The lines the trainer's tooltip gets: one craft's facts (or the
+-- materials and what each costs), how many crafts pay for learning it, or
+-- where the path uses it, and a tool it asks for that the character lacks.
+function K.TrainerLines(index)
+	if not tradeskill() then return nil end
+	local spell = K.TrainerSpell(index)
+	if not spell then return nil end
+	local C = ns.CraftQueue
+	local v = value(spell)
+	local out = {}
+	local tool = toolOf(spell)
+	if tool then
+		out[#out + 1] = K.ToolText(tool, v)
+	elseif v and v.cost then
+		out[#out + 1] = K.Facts(v)
+	end
+	local m = K.Materials(spell)
+	if m then
+		if not (v and v.cost) and not tool then
+			out[#out + 1] = m.cost and string.format(T("Materiali: %s a creazione", "Materials: %s a craft"), ns.Coins(m.cost))
+				or string.format(T("Manca il prezzo di: %s", "No price for: %s"), table.concat(m.missing, ", "))
+		end
+		out[#out + 1] = "  " .. table.concat(m.parts, ", ")
+	end
+	local learn = GetTrainerServiceCost and tonumber((GetTrainerServiceCost(index))) or 0
+	local p = K.TrainerPath(index, spell)
+	if p then
+		local head = (p.crafts and p.from and p.to) and string.format(T("Nel tuo percorso: %d creazioni da %d a %d", "On your path: %d crafts from %d to %d"), p.crafts, p.from, p.to)
+			or T("Nel tuo percorso verso 300", "On your path to 300")
+		if p.cost and p.cost.point then
+			head = head .. " · " .. (p.cost.point > 0 and string.format(T("circa %s a punto", "about %s a point"), ns.Coins(p.cost.point)) or T("si ripaga", "it pays for itself"))
+		end
+		out[#out + 1] = head
+	elseif v and v.profit and v.profit > 0 and learn > 0 then
+		out[#out + 1] = string.format(T("Impararla costa %s: si ripaga in %d creazioni.", "Learning it costs %s: it pays for itself in %d crafts."), ns.Coins(learn), math.ceil(learn / v.profit))
+	elseif v and v.profit and v.profit <= 0 and not tool then
+		out[#out + 1] = T("Per guadagnare non conviene: ogni creazione perde.", "Not worth it for gold: every craft loses.")
+	end
+	local missing = C and C.MissingTool and C.MissingTool(spell)
+	if missing then out[#out + 1] = string.format(T("Serve %s: non ce l'hai.", "Needs %s: you do not have it."), C.ToolName(missing)) end
+	return #out > 0 and out or nil
+end
+
+-- Writes a line's label on the game's own row (bottom right, beside what
+-- the row says it requires).
+function K.PaintTrainerRow(button, elementData)
+	if type(button) ~= "table" then return nil end
+	local data = type(elementData) == "table" and (elementData.data or elementData) or nil
+	local index = type(data) == "table" and tonumber(data.skillIndex) or nil
+	local text = index and K.TrainerLabel(index) or nil
+	local label = labels[button]
+	if text and not label then
+		label = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+		label:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -8, 7)
+		label:SetJustifyH("RIGHT")
+		labels[button] = label
+	end
+	if not label then return nil end
+	if not text then label:Hide() return nil end
+	label:SetText(text)
+	label:Show()
+	return text
+end
+
+-- Adds the lines under the game's own tooltip of a trainer's line.
+function K.TrainerTooltip(tt, index)
+	local list = K.TrainerLines(index)
+	if not (list and tt and tt.AddLine) then return false end
+	for k, line in ipairs(list) do
+		if k == 1 then tt:AddLine(line, 0.85, 0.72, 0.4, true) else tt:AddLine(line, 0.85, 0.85, 0.85, true) end
+	end
+	if tt.Show then tt:Show() end
+	return true
+end
+
+function K.AttachTrainer()
+	N.Try("trainer:tooltip", function()
+		local missing = N.Missing({ { "GameTooltip.SetTrainerService", "function" } })
+		if missing then return false, missing end
+		N.Hook(GameTooltip, "SetTrainerService", function(tt, index) K.TrainerTooltip(tt, index) end)
+		return true
+	end)
+	N.Try("trainer:list", function()
+		if type(ClassTrainerFrame) ~= "table" then return "wait", T("si aggancia quando apri un istruttore", "attaches when a trainer opens") end
+		local missing = N.Missing({ { "ClassTrainerFrame_InitServiceButton", "function" } })
+		if missing then return false, missing end
+		N.Hook(_G, "ClassTrainerFrame_InitServiceButton", function(button, elementData) K.PaintTrainerRow(button, elementData) end)
+		return true
+	end)
+end
+
+ns.On("PLAYER_LOGIN", function() K.AttachTrainer() end)
+ns.On("TRAINER_SHOW", function()
+	known, paths = nil, {}
+	K.Forget()
+	K.AttachTrainer()
+end)
+
 -- ---------------------------------------------------------------- attach
 
 function K.Attach()
@@ -445,6 +685,7 @@ end
 
 ns.On("ADDON_LOADED", function(_, name)
 	if name == "Blizzard_Professions" then K.Attach() end
+	if name == "Blizzard_TrainerUI" then K.AttachTrainer() end
 end)
 ns.On("TRADE_SKILL_SHOW", function()
 	K.Attach()

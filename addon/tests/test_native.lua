@@ -393,6 +393,15 @@ mock.fire("AUCTION_HOUSE_CLOSED")
 check(not A.Added(mock.bagFrames[1].buttons[3]).corner:IsShown(), "the corners go when the auction house closes")
 check(#(AzerothCapitalDB.errors or {}) == 0, "no error recorded: " .. joined((function() local t = {} for _, e in ipairs(AzerothCapitalDB.errors or {}) do t[#t + 1] = e.m end return t end)()))
 
+-- The trainer's window: its rows and the game's tooltip of a line.
+mock.fire("ADDON_LOADED", "Blizzard_TrainerUI")
+check(N.by["trainer:list"].state == "attached" and N.by["trainer:tooltip"].state == "attached", "the trainer hooks attach to the game's row set-up and tooltip")
+do
+	local row = mock.widget()
+	ClassTrainerFrame_InitServiceButton(row, { skillIndex = 1 })
+	check(ns.NativeCraft.Added(row).label == nil, "a row of a line the addon knows nothing of gets no label")
+end
+
 -- /ac selftest, with the game's windows there.
 ns.Selftest(true)
 local attached = 0
