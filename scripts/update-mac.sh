@@ -160,11 +160,18 @@ if [[ $CI == 0 ]]; then
     say "Looking for the latest version…"
     if ! curl -fsSL --retry 2 -o "$TMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt"; then
       # The latest release is out but its files are still being built (it
-      # takes about half an hour), or GitHub cannot be reached.
-      if curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null | grep -q '"tag_name"'; then
-        fail "the latest version has just been published and GitHub is still building its files: try again in half an hour."
-      fi
-      fail "cannot reach GitHub's releases: check the connection and try again."
+      # takes about half an hour): wait for them, up to an hour. Or GitHub
+      # cannot be reached.
+      curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null | grep -q '"tag_name"' \
+        || fail "cannot reach GitHub's releases: check the connection and try again."
+      say "The latest version has just been published and GitHub is still building its files (about half an hour): waiting for them. Ctrl+C stops."
+      WAITED=0
+      until curl -fsSL -o "$TMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt" 2>/dev/null; do
+        if [[ $WAITED -ge 60 ]]; then fail "the latest version's files are still not there after an hour: try again later."; fi
+        sleep 60
+        WAITED=$((WAITED + 1))
+        if [[ $((WAITED % 5)) -eq 0 ]]; then say "Still being built… ($WAITED minutes)"; fi
+      done
     fi
     LINE="$(grep -E '^[0-9a-f]{64}  AzerothCapital-[0-9]+\.[0-9]+\.[0-9]+\.dmg$' "$TMP/SHA256SUMS.txt" | head -1)"
     [[ -n "$LINE" ]] || fail "the latest release lists no disk image for the Mac."
