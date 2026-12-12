@@ -101,13 +101,15 @@ jobs:
       - name: Checksums
         shell: bash
         run: cd dist && sha256sum AzerothCapital-Windows-Setup.exe AzerothCapital-Windows.zip > SHA256SUMS-windows.txt
-      - name: Attach to the release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/release-upload.sh dist/AzerothCapital-Windows-Setup.exe dist/AzerothCapital-Windows.zip dist/SHA256SUMS-windows.txt
+      # The provenance statement first, as for the Mac files: nothing is
+      # attached without it.
       - uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
             dist/AzerothCapital-Windows-Setup.exe
             dist/AzerothCapital-Windows.zip
+      - name: Attach to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release-upload.sh dist/AzerothCapital-Windows-Setup.exe dist/AzerothCapital-Windows.zip dist/SHA256SUMS-windows.txt

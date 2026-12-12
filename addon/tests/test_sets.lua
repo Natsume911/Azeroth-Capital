@@ -159,6 +159,32 @@ do
 	check(batch(r, W.ELIXIR).fit == 2 and needs(r.lines)[W.FIRE_OIL] == 6 and needs(r.lines)[W.FIREBLOOM] == 6 + 20, "7 Fire Oil under the ceiling make 2 whole crafts: 6 of each, not 60 Firebloom")
 end
 
+-- ------------------------------- what is on sale: known now, by scan, or not
+W.state(mock, ns, {})
+do
+	local r = S.Compute()
+	check(lineOf(r, W.FIREBLOOM).avail == "scan" and lineOf(r, W.VIAL).avail == "merchant", "a recent scan estimates what is on sale; a merchant's reagent is sure")
+	check(not has(S.BuyText(lineOf(r, W.FIREBLOOM)), "cercalo per primo"), "nothing to say when the scan is recent")
+	-- No recent scan and no search: nothing says how many there are.
+	ns.db.scan.at = mock.now - 30 * 3600
+	r = S.Compute()
+	check(batch(r, W.ELIXIR).fit == 20 and lineOf(r, W.FIRE_OIL).avail == "unknown", "unknown: still offered at the ceiling, but known as unknown")
+	check(has(S.BuyText(lineOf(r, W.FIRE_OIL)), "cercalo per primo: nessuna scansione recente"), "and its line says to search it first: " .. S.BuyText(lineOf(r, W.FIRE_OIL)))
+	-- The game's search finds Firebloom: it is known now, Fire Oil is not,
+	-- and Fire Oil comes first in the craft's purchases.
+	mock.commodityResults[W.FIREBLOOM] = { { unitPrice = 100, quantity = 500, numOwnerItems = 0 } }
+	r = S.Compute()
+	local order = {}
+	for _, e in ipairs(r.lines) do order[#order + 1] = e.i end
+	check(lineOf(r, W.FIREBLOOM).avail == "now" and order[1] == W.FIRE_OIL and order[2] == W.FIREBLOOM,
+		"the reagent nothing says is on sale comes before the one the search found: " .. table.concat(order, ","))
+	-- Its search finds too few under the ceiling: the set shrinks before any Firebloom is bought.
+	mock.commodityResults[W.FIRE_OIL] = { { unitPrice = 280, quantity = 7, numOwnerItems = 0 } }
+	r = S.Compute()
+	check(batch(r, W.ELIXIR).fit == 2 and lineOf(r, W.FIRE_OIL).avail == "now" and needs(r.lines)[W.FIREBLOOM] == 6 + 20, "searched first, it sets how many whole crafts there are")
+	mock.commodityResults = {}
+end
+
 -- ----------------------------------------------- reagents held in the bags
 W.state(mock, ns, { bags = { [W.FIREBLOOM] = 60, [W.GROMSBLOOD] = 10 } })
 do

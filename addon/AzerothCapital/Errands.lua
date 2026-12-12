@@ -77,7 +77,7 @@ end
 -- For the self-test: one sentence per errand that ran by itself.
 function E.Status()
 	local out = {}
-	for _, kind in ipairs({ "mail", "bank", "merchant" }) do
+	for _, kind in ipairs({ "mail", "bank" }) do
 		local r = ns.db and type(ns.db.auto) == "table" and ns.db.auto[kind]
 		if type(r) == "table" and type(r.first) == "table" then
 			local first = r.first.ok and "worked the first time" or ("failed the first time (" .. tostring(r.first.x or "?") .. ")")
@@ -202,8 +202,6 @@ function E.BuyNext()
 	return true, log[#log]
 end
 
-E.merchantRunning = false
-
 local function refreshMerchant()
 	local f = E.merchantFrame
 	if not f then return end
@@ -220,10 +218,7 @@ local function refreshMerchant()
 	setLines(f, lines)
 	f.status:SetText(E.merchantStatus)
 	local e = list[1]
-	if E.merchantRunning then
-		f.button:SetText(ns.T("Sto comprando…", "Buying…"))
-		f.button:Disable()
-	elseif e then
+	if e then
 		local qty, cost = batch(e)
 		f.button:SetText(string.format(ns.T("Compra %d × %s (%s)", "Buy %d × %s (%s)"), qty, e.name, ns.Money(cost)))
 		if qty > 0 then f.button:Enable() else f.button:Disable() end
@@ -234,54 +229,6 @@ local function refreshMerchant()
 end
 E.RefreshMerchant = refreshMerchant
 
--- The option to buy on open: every line of the plan this merchant sells,
--- one purchase a step, each checked against the gold before the next.
-local function merchantStep(run)
-	if not (E.merchantRunning and E.atMerchant and run == E.merchantRun) then return end
-	if run.entry then
-		-- The last purchase: the gold moved, or it did nothing.
-		if (GetMoney() or 0) < run.money then
-			run.entry, run.waited, run.bought = nil, 0, run.bought + 1
-		elseif run.waited < 3 then
-			run.waited = run.waited + 1
-			return later(function() merchantStep(run) end)
-		else
-			local log = ns.Queue.Log().log
-			if log[#log] == run.entry then table.remove(log) end
-			E.merchantRunning = false
-			E.merchantStatus = ns.T("Il mercante non ha venduto: usa il pulsante.", "The merchant did not sell: use the button.")
-			E.Note("merchant", false, "nothing bought")
-			return refreshMerchant()
-		end
-	end
-	run.money = GetMoney() or 0
-	local ok, did, entry = pcall(E.BuyNext)
-	if not ok then
-		E.merchantRunning = false
-		E.merchantStatus = ns.T("Acquisto automatico non riuscito: usa il pulsante.", "Automatic purchase failed: use the button.")
-		E.Note("merchant", false, did)
-		return refreshMerchant()
-	end
-	if did and run.steps < MAX_STEPS then
-		run.entry, run.steps = entry, run.steps + 1
-		refreshMerchant()
-		return later(function() merchantStep(run) end)
-	end
-	E.merchantRunning = false
-	-- Full bags or too little gold are no fault of the client's: only a
-	-- run that bought is recorded here (one that did nothing is, above).
-	if run.bought > 0 then E.Note("merchant", true) end
-	refreshMerchant()
-end
-
-function E.AutoBuy()
-	if E.merchantRunning or #E.VendorList() == 0 then return false end
-	E.merchantRunning = true
-	E.merchantRun = { steps = 0, bought = 0, waited = 0 }
-	merchantStep(E.merchantRun)
-	return true
-end
-
 ns.On("MERCHANT_SHOW", function()
 	E.atMerchant = true
 	E.merchantStatus = ""
@@ -291,10 +238,9 @@ ns.On("MERCHANT_SHOW", function()
 		refreshMerchant()
 	end, "merchant")
 	refreshMerchant()
-	if E.AutoOn("merchant") then E.AutoBuy() end
 end)
 ns.On("MERCHANT_CLOSED", function()
-	E.atMerchant, E.merchantRunning = false, false
+	E.atMerchant = false
 	if E.merchantFrame then E.merchantFrame:Hide() end
 end)
 

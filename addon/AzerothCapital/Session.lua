@@ -496,7 +496,7 @@ function S.ButtonFor(t)
 		elseif t.place == "mail" then
 			return { kind = "action", at = "mail", label = E.mailRunning and ns.T("Sto ritirando…", "Collecting…") or ns.T("Ritira", "Collect"), enabled = not E.mailRunning }
 		elseif t.place == "merchant" then
-			return { kind = "action", at = "merchant", label = ns.T("Compra", "Buy"), enabled = not E.merchantRunning }
+			return { kind = "action", at = "merchant", label = ns.T("Compra", "Buy"), enabled = true }
 		elseif t.place == "bank" then
 			return { kind = "action", at = "bank", label = E.bankRunning and ns.T("Sto prendendo…", "Taking…") or ns.T("Prendi dalla banca", "Take from the bank"), enabled = not E.bankRunning }
 		end

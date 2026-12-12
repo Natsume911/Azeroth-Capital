@@ -78,7 +78,7 @@ The window is a web page in WebView2 (Tauri 2) that can only ask the app for thi
 ## Build and release pipeline
 
 - Workflows use only GitHub's own actions (`actions/*`); the Rust toolchain comes from `rustup`, already on the runners. Checkouts keep no credentials.
-- A release is built and attached only from a tag whose commit is on `main`, and without restoring any cache. Its files carry build-provenance statements (`gh attestation verify <file> -R Natsume911/Azeroth-Capital`).
+- A release is built and attached only from a tag whose commit is on `main`, and without restoring any cache. Its files carry build-provenance statements (`gh attestation verify <file> -R Natsume911/Azeroth-Capital`), made before any file is attached, for the Mac and the Windows files alike.
 - The CurseForge token is given only to the step that publishes, only from a commit on `main`, and reaches `curl` through standard input, never its command line.
 - The website's publishing permissions belong to its deploy job alone.
 - Pull requests from forks get no secrets. **Recommended repository setting:** require approval for workflow runs from every external contributor (Settings → Actions → General), so that no outside run ever appears among the project's builds.

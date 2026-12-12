@@ -12,6 +12,11 @@
 --             line's ceiling (the game's search the client holds, else the
 --             last scan of this house, else the ceiling itself), or at the
 --             merchant's price for what the plan buys from a merchant;
+--   sure      what is on sale is known three ways: the game's search now
+--             ("now"), the scan ("scan"), or not at all ("unknown": priced
+--             at the ceiling). A reagent not known at all comes first in
+--             its craft's purchases and says to search it first, so the
+--             rest of the set is never bought before it;
 --   fit       a batch gets the fewest of: the plan's crafts still to make,
 --             the whole sets the gold of the moment pays once the plan's
 --             reserve is kept (a share of the gold the plan was made
@@ -266,10 +271,11 @@ function S.Compute(opts)
 	local function onSale(g)
 		local s = sale[g.i]
 		if s == nil then
-			s = { levels = (S.OnSale(g.i, g.max, scan)) }
+			local levels, how = S.OnSale(g.i, g.max, scan)
+			s = { levels = levels, how = how }
 			sale[g.i] = s
 		end
-		return s.levels
+		return s.levels, s.how
 	end
 	for _, b in ipairs(out.batches) do
 		for _, g in ipairs(b.reagents) do g.held, g.buy, g.cost = 0, 0, 0 end
@@ -288,12 +294,15 @@ function S.Compute(opts)
 				if n > 0 then
 					if g.vendor then
 						c = n * (g.price or 0)
+						g.avail = "merchant"
 					elseif not g.max then
 						b.limit, b.short = "list", g
 						break
 					else
+						local levels, how = onSale(g)
+						g.avail = how == "search" and "now" or (how == "scan" and "scan" or "unknown")
 						local got
-						c, got = price(onSale(g), n, g.max)
+						c, got = price(levels, n, g.max)
 						if got < n then
 							b.limit, b.short = "scan", g
 							break
@@ -320,14 +329,18 @@ function S.Compute(opts)
 		end
 	end
 
-	-- A line per item, in the order of the first craft that buys it.
+	-- A line per item, in the order of the first craft that buys it; within
+	-- a craft, a reagent nothing says is on sale first.
 	local byItem = {}
 	for _, b in ipairs(out.batches) do
-		for _, g in ipairs(b.fit > 0 and b.reagents or {}) do
+		local ordered = {}
+		for _, g in ipairs(b.fit > 0 and b.reagents or {}) do if g.avail == "unknown" then ordered[#ordered + 1] = g end end
+		for _, g in ipairs(b.fit > 0 and b.reagents or {}) do if g.avail ~= "unknown" then ordered[#ordered + 1] = g end end
+		for _, g in ipairs(ordered) do
 			if g.buy > 0 then
 				local e = byItem[g.i]
 				if not e then
-					e = { kind = "shop", set = true, i = g.i, name = g.name, need = 0, cost = 0, vendor = g.vendor, uses = {},
+					e = { kind = "shop", set = true, i = g.i, name = g.name, need = 0, cost = 0, vendor = g.vendor, uses = {}, avail = g.avail,
 						max = g.vendor and (g.price or 0) or g.max, k = g.line and tonumber(g.line.k) or nil }
 					byItem[g.i] = e
 					out.lines[#out.lines + 1] = e
@@ -455,7 +468,14 @@ function S.BuyText(e, long)
 	local head = e.vendor and string.format(T("Compra %d da un mercante · %s", "Buy %d from a merchant · %s"), e.setNeed or e.need, S.For(e, long))
 		or string.format(T("Compra %d · %s", "Buy %d · %s"), e.setNeed or e.need, S.For(e, long))
 	if e.levelNeed and e.levelNeed > 0 then head = head .. string.format(T(", +%d per salire di professione", ", +%d to level the profession"), e.levelNeed) end
-	return head .. " (" .. S.Also(e, long) .. ")"
+	return head .. " (" .. S.Also(e, long) .. ")" .. (S.SureText(e) or "")
+end
+
+-- A reagent nothing says is on sale (no search now, no recent scan): to
+-- search before the rest of its set.
+function S.SureText(e)
+	if e.avail ~= "unknown" then return nil end
+	return T(" · cercalo per primo: nessuna scansione recente dice quanti ce ne sono", " · search it first: no recent scan says how many there are")
 end
 
 -- Why a batch fits no craft, in one line.
