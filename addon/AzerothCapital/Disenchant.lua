@@ -291,7 +291,10 @@ end
 -- An item's advice at this house: its facts, the valuation, the skill it
 -- needs against the character's, the observed average. nil for an item
 -- that cannot be disenchanted. `data`: the tooltip's data, when known.
-function D.Advice(itemID, link, data)
+-- `state`: where the copy under the mouse is (ns.ItemState): a worn one
+-- gets no advice; a bound one cannot go to the auction house.
+function D.Advice(itemID, link, data, state)
+	if state == "equipped" then return nil end
 	local facts = itemID and D.Facts(itemID, link)
 	if not facts or D.Flagged(data) then return nil end
 	local G = ns.Guard
@@ -299,7 +302,9 @@ function D.Advice(itemID, link, data)
 	local bps = cutBps()
 	-- The item at auction: today's price here, never another suffix's.
 	local ask, sold
-	if not link or ns.VariantFromLink(link) == "" then
+	if state == "bound" then
+		sold = 0
+	elseif not link or ns.VariantFromLink(link) == "" then
 		ask, _, sold = G.Ask(itemID)
 	end
 	local vendor = G.VendorPrice(itemID)
@@ -315,7 +320,7 @@ function D.Advice(itemID, link, data)
 	local v = D.Value({ ask = ask, sold = sold, cut = bps, lost = lost, vendor = vendor, r = r })
 	local rank = D.Rank()
 	local observed, n = D.Observed(facts, bps)
-	return { facts = facts, value = v, results = r, skill = facts.skill, rank = rank, can = rank ~= nil and rank >= facts.skill, observed = observed, n = n }
+	return { facts = facts, value = v, results = r, skill = facts.skill, rank = rank, can = rank ~= nil and rank >= facts.skill, observed = observed, n = n, bound = state == "bound" or nil }
 end
 
 -- ---------------------------------------------------------- the words
@@ -346,7 +351,9 @@ function D.Line(a)
 	end
 	options[#options + 1] = { v.de, de }
 	if v.merchant then options[#options + 1] = { v.merchant, string.format(T("mercante %s", "merchant %s"), coins(v.merchant)) } end
-	if v.auction then
+	if a.bound then
+		options[#options + 1] = { nil, T("asta: è vincolato", "auction: it is bound") }
+	elseif v.auction then
 		options[#options + 1] = { v.auction, string.format(T("asta %s", "auction %s"), coins(v.auction)) }
 	elseif v.sells then
 		options[#options + 1] = { nil, T("asta: nessun prezzo", "auction: no price") }

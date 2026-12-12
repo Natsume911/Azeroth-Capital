@@ -59,7 +59,7 @@ The app opens on **Today**: what to do now to make gold, in plain words. *Your c
   - the model is chosen with a backtest on your own history, each test knowing only what was known at the time;
   - a weekly rhythm (raid nights, reset day) is looked for from four weeks of history;
   - its reliability is stated.
-- **Events**: the next raid opening and weekly reset with a countdown, and the items they move (consumables, flask herbs, bars, cloth) with their price, and what the event did on your auction house, measured from the price two weeks before it (kept for two weeks after it starts). The addon reminds you at login.
+- **Events**: the next raid opening, holiday, Darkmoon Faire and weekly reset with a countdown, and the items they move (consumables, flask herbs, bars, cloth) with their price, and what the event did on your auction house, measured from the price two weeks before it (kept for two weeks after it starts). The addon reminds you at login. The calendar keeps itself up to date: the addon reads the game's own calendar (holidays, the Darkmoon Faire and other world events, this month and the next two) and its dates win; a date Blizzard announces in its WoW Forever news reaches the calendar file through a pull request a daily job opens, one tap to approve; and an event that lists no items to watch watches what the last event of its kind (the same holiday's last time) measurably moved on your auction house, and says so.
 - **Price references** for each item: minimum, market value, 24-hour and 7-day medians, the other auction houses, the vendor.
 - **Demand by level**:
   - where the players are, deduced from real sales;
@@ -68,7 +68,7 @@ The app opens on **Today**: what to do now to make gold, in plain words. *Your c
 
 ### Production
 - **Production → All recipes**: the real profit of every recipe, counting the auction house cut, the expected deposit, the chance of selling and cooldowns.
-- **Production → Plan**: uses your stock first, then builds the shopping list with the most to pay for each reagent; each line says which crafts it is for. The plan is laid out in three steps, *The cycle: buy, craft, sell*, with where each one happens in the game.
+- **Production → Plan**: uses your stock first, then builds the shopping list with the most to pay for each reagent; each line says which crafts it is for. Each batch says how long it takes to sell behind the units already on sale at your house and your own (*sells in ~2 days: 319 on sale, 198 a day*), on Today and Production and in the product's tooltip in game; it stops where its last unit would wait more than 3 days (three long auctions), and a recipe whose first craft would already wait longer is left out and named. The plan is laid out in three steps, *The cycle: buy, craft, sell*, with where each one happens in the game.
 - **Production → Your stock**: for every material in the bags, banks and mail of *all* your characters, it tells you what to do with it:
   - craft it, with which character and how much more it earns than selling it;
   - sell it;
@@ -256,6 +256,7 @@ scripts/test-all.sh
 The command runs:
 - the Rust tests (core, store, sources with recorded responses, engine, FFI) and clippy;
 - the addon tests in Lua 5.1, with the client's API simulated;
+- the tests of the reader of Blizzard's news (`scripts/test_calendar_news.py`, on saved pages);
 - two **contract tests** between Lua and Rust, in both directions;
 - the generation of the Swift bindings.
 

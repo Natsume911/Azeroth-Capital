@@ -5,7 +5,9 @@
 //!
 //! Only these few percentages are kept, so the measure outlives the price
 //! history it was made from, and the next event of the same kind has a
-//! "last time" to show.
+//! "last time" to show. Beside them, the items that moved apart from the
+//! whole market over the run-up (`EventMovers`): the next event of the kind
+//! that lists no items to watch watches these.
 
 use serde::{Deserialize, Serialize};
 
@@ -30,6 +32,18 @@ const UNIVERSE: u32 = 300;
 const MIN_GROUP: usize = 3;
 /// Changes under this many percent are not worth a sentence.
 const NOTABLE: f64 = 3.0;
+/// An item moved with an event when its price over the run-up changed this
+/// many percent, and as many apart from the whole market's.
+const MOVED: f64 = 10.0;
+/// Beyond this, a change is taken for a thin market's noise.
+const NOISE: f64 = 400.0;
+/// Items kept as having risen, and as having fallen.
+const MOVERS_UP: usize = 10;
+const MOVERS_DOWN: usize = 5;
+/// Earlier events of a kind looked at for items to watch (more for a
+/// holiday, which looks for its own last time among the others).
+const LOOK_BACK: usize = 12;
+const LOOK_BACK_SERIES: usize = 60;
 
 pub const EXPECTED_UP: &str = "expected_up";
 pub const EXPECTED_DOWN: &str = "expected_down";
@@ -60,6 +74,107 @@ pub struct EventStudy {
     /// The whole market: turnover-weighted median change, per day.
     pub index: Vec<Option<f64>>,
     pub groups: Vec<StudyGroup>,
+}
+
+/// An item that moved apart from the whole market over an event's run-up.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Mover {
+    pub item_id: ItemId,
+    pub name: String,
+    pub expect: Expect,
+    /// Percent change of its price from the start of the run-up (two weeks
+    /// before) to the event, and the whole market's over the same days.
+    pub change: f64,
+    pub market: Option<f64>,
+}
+
+/// What moved around one event, item by item, on one house (kept beside
+/// its study).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EventMovers {
+    pub event_id: String,
+    pub kind: String,
+    /// What ties it to the other occurrences of the same event (a
+    /// holiday's across the years).
+    #[serde(default)]
+    pub series: String,
+    pub title_it: String,
+    pub title_en: String,
+    pub event_at: Timestamp,
+    pub computed_at: Timestamp,
+    /// The last day of the run-up measured, relative to the event (0: all
+    /// of it).
+    pub last_day: i64,
+    pub items: Vec<Mover>,
+}
+
+/// The items that moved apart from the whole market (`index`, its change
+/// over the same days) from the start of an event's run-up to the event,
+/// or to `now` while it is still ahead: at most ten that rose and five that
+/// fell, the furthest apart first. Returns the last day measured too.
+pub fn movers(event_at: Timestamp, now: Timestamp, items: &[(ItemId, &str, &[HistoryRow])], index: Option<f64>) -> (i64, Vec<Mover>) {
+    let day = (now - event_at).div_euclid(DAY).clamp(FROM_DAY, TO_DAY).min(0);
+    let (mut up, mut down) = (Vec::new(), Vec::new());
+    for (item_id, name, history) in items {
+        if name.trim().is_empty() {
+            continue;
+        }
+        let (Some(base), Some(value)) = (value_over(history, event_at + FROM_DAY * DAY, 2 * DAY), value_over(history, (event_at + day * DAY).min(now), DAY)) else { continue };
+        let change = (value - base) / base * 100.0;
+        let apart = change - index.unwrap_or(0.0);
+        if !change.is_finite() || change.abs() > NOISE {
+            continue;
+        }
+        let mover = |expect| Mover { item_id: *item_id, name: name.to_string(), expect, change, market: index };
+        if change >= MOVED && apart >= MOVED {
+            up.push((apart, mover(Expect::Up)));
+        } else if change <= -MOVED && apart <= -MOVED {
+            down.push((apart, mover(Expect::Down)));
+        }
+    }
+    up.sort_by(|a, b| b.0.total_cmp(&a.0));
+    down.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out: Vec<Mover> = up.into_iter().take(MOVERS_UP).map(|(_, m)| m).collect();
+    out.extend(down.into_iter().take(MOVERS_DOWN).map(|(_, m)| m));
+    (day, out)
+}
+
+/// Why an item learned from the last event is watched, in a few words.
+pub(crate) fn learned_why(settings: &Settings, m: &Mover) -> String {
+    let change = signed(m.change);
+    match m.market {
+        Some(market) => tr(
+            settings,
+            &format!("{change} nelle due settimane prima, l'ultima volta (il mercato {})", signed(market)),
+            &format!("{change} over the two weeks before, last time (the market {})", signed(market)),
+        ),
+        None => tr(settings, &format!("{change} nelle due settimane prima, l'ultima volta"), &format!("{change} over the two weeks before, last time")),
+    }
+}
+
+/// Where the items of an event that lists none come from, as a sentence of
+/// its detail.
+pub(crate) fn learned_note(settings: &Settings, kind: &str, m: &EventMovers) -> String {
+    let title = tr(settings, &m.title_it, &m.title_en);
+    let (what_it, what_en) = match kind {
+        "raid" => ("l'ultima apertura dei raid", "the last raid opening"),
+        "faire" => ("l'ultima Fiera di Lunacupa", "the last Darkmoon Faire"),
+        "holiday" => ("questa festa l'ultima volta", "this holiday last time"),
+        "patch" => ("l'ultima patch", "the last patch"),
+        _ => ("l'ultima volta", "the last time"),
+    };
+    tr(
+        settings,
+        &format!("Oggetti da seguire: quelli che ha mosso {what_it} ({title}), misurati su questa casa d'aste."),
+        &format!("Items to watch: what {what_en} moved ({title}), measured on this auction house."),
+    )
+}
+
+/// Kinds whose events differ from one another: what one moved says
+/// something only about the same event's next time (Winter Veil's about
+/// next year's, not about another holiday's).
+fn by_series(kind: &str) -> bool {
+    kind == "holiday" || kind == "other"
 }
 
 /// One item's part in a study.
@@ -253,6 +368,10 @@ fn index_key(market: &MarketKey) -> String {
     format!("studies:{}", market.id())
 }
 
+fn movers_key(market: &MarketKey, event_id: &str) -> String {
+    format!("movers:{}:{event_id}", market.id())
+}
+
 /// The studies kept for a market: event id, kind, when.
 type StudyIndex = Vec<(String, String, Timestamp)>;
 
@@ -260,6 +379,34 @@ impl Engine {
     /// The study kept for an event on `market`.
     pub fn event_study(&self, market: &MarketKey, event_id: &str) -> Result<Option<EventStudy>> {
         Ok(self.db().setting(&study_key(market, event_id))?.and_then(|t| serde_json::from_str(&t).ok()))
+    }
+
+    /// What moved around an event on `market`, item by item.
+    pub fn event_movers(&self, market: &MarketKey, event_id: &str) -> Result<Option<EventMovers>> {
+        Ok(self.db().setting(&movers_key(market, event_id))?.and_then(|t| serde_json::from_str(&t).ok()))
+    }
+
+    /// Items to watch for an event of `kind` that lists none, learned on
+    /// `market`: what the latest earlier event of the kind measurably moved
+    /// over its whole run-up (for a holiday, the same holiday's last time).
+    /// None when no such event was measured here.
+    pub(crate) fn learned_watch(&self, market: &MarketKey, kind: &str, series: &str, before: Timestamp) -> Result<Option<EventMovers>> {
+        let index: StudyIndex = self.db().setting(&index_key(market))?.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let mut earlier: Vec<(String, Timestamp)> = index.into_iter().filter(|(_, k, at)| k == kind && *at < before).map(|(id, _, at)| (id, at)).collect();
+        earlier.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
+        for (id, _) in earlier.into_iter().take(if by_series(kind) { LOOK_BACK_SERIES } else { LOOK_BACK }) {
+            let Some(m) = self.event_movers(market, &id)? else { continue };
+            if m.last_day >= 0 && !m.items.is_empty() && (!by_series(kind) || m.series == series) {
+                return Ok(Some(m));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Keeps what moved around an event on `market`.
+    pub(crate) fn keep_movers(&self, market: &MarketKey, m: &EventMovers) -> Result<()> {
+        self.db().set_setting(&movers_key(market, &m.event_id), &serde_json::to_string(m).unwrap_or_default())?;
+        Ok(())
     }
 
     /// The study of the latest earlier event of `kind` on `market`.
@@ -292,15 +439,16 @@ impl Engine {
         // items it watches.
         let table = self.market_table_filtered(market, "", &MarketFilter::default(), MarketSort::Turnover, UNIVERSE, now)?;
         let earliest = due.iter().map(|e| e.starts_at).min().unwrap_or(now) + (FROM_DAY - 2) * DAY;
-        let mut universe: Vec<(ItemId, Option<String>, f64, Vec<HistoryRow>)> = Vec::new();
+        let mut universe: Vec<(ItemId, Option<String>, f64, Vec<HistoryRow>, String)> = Vec::new();
         for r in table.rows.iter().filter(|r| r.market_value > 0) {
             let history = self.db().history(market, r.item_id, earliest)?;
-            universe.push((r.item_id, r.category.as_ref().map(|c| c.to_ascii_lowercase()), r.market_value as f64 * r.sold_per_day.unwrap_or(0.0), history));
+            universe.push((r.item_id, r.category.as_ref().map(|c| c.to_ascii_lowercase()), r.market_value as f64 * r.sold_per_day.unwrap_or(0.0), history, r.name.clone()));
         }
+        let calendar = self.calendar();
         let mut made = 0;
         for e in due {
             let mut series: Vec<Series> = Vec::new();
-            for (id, class, weight, history) in &universe {
+            for (id, class, weight, history, _) in &universe {
                 let mut groups: Vec<String> = class.iter().cloned().collect();
                 if let Some(w) = e.items.iter().find(|i| i.item_id == Some(*id)) {
                     groups.push(if w.expect == Expect::Up { EXPECTED_UP } else { EXPECTED_DOWN }.to_string());
@@ -308,17 +456,37 @@ impl Engine {
                 series.push(Series { groups, weight: *weight, history: history.clone() });
             }
             // Watched items too thinly traded to be in the universe.
+            let mut thin: Vec<(ItemId, String, Vec<HistoryRow>)> = Vec::new();
             for w in e.items.iter().filter(|w| w.item_id.is_some_and(|id| universe.iter().all(|u| u.0 != id))) {
                 let Some(id) = w.item_id else { continue };
                 let history = self.db().history(market, id, earliest)?;
-                series.push(Series { groups: vec![if w.expect == Expect::Up { EXPECTED_UP } else { EXPECTED_DOWN }.to_string()], weight: 0.0, history });
+                series.push(Series { groups: vec![if w.expect == Expect::Up { EXPECTED_UP } else { EXPECTED_DOWN }.to_string()], weight: 0.0, history: history.clone() });
+                thin.push((id, w.name.clone(), history));
             }
-            let (title_it, title_en) = self.calendar().titles(&e.id).unwrap_or_else(|| (e.title.clone(), e.title.clone()));
+            let (title_it, title_en) = calendar.titles(&e.id).unwrap_or_else(|| (e.title.clone(), e.title.clone()));
             let s = study(&e.id, &e.kind, (&title_it, &title_en), &market.id(), e.starts_at, now, &series);
             if s.groups.is_empty() {
                 continue;
             }
             self.keep_study(market, &s)?;
+            // Item by item, for the next event of the kind.
+            let items: Vec<(ItemId, &str, &[HistoryRow])> =
+                universe.iter().map(|u| (u.0, u.4.as_str(), u.3.as_slice())).chain(thin.iter().map(|t| (t.0, t.1.as_str(), t.2.as_slice()))).collect();
+            let (last_day, moved) = movers(e.starts_at, now, &items, s.index_on(s.last_day.min(0)));
+            self.keep_movers(
+                market,
+                &EventMovers {
+                    event_id: e.id.clone(),
+                    kind: e.kind.clone(),
+                    series: calendar.series(&e.id).unwrap_or_default(),
+                    title_it,
+                    title_en,
+                    event_at: e.starts_at,
+                    computed_at: now,
+                    last_day,
+                    items: moved,
+                },
+            )?;
             made += 1;
         }
         Ok(made)
@@ -454,6 +622,43 @@ mod tests {
         assert!(last.starts_with("Last time (Raids open): the items expected to rise +200 % before and −33 % in the 14 days after; consumables +50 % before and −20 % in the 14 days after"), "{last}");
         assert!(last_time(&it, &sample(EVENT + 20 * DAY)).unwrap().starts_with("L'ultima volta (Aprono i raid): "));
         assert_eq!(last_time(&en, &sample(EVENT - 2 * DAY)), None, "nothing to say before it happened");
+    }
+
+    #[test]
+    fn the_items_that_moved_apart_from_the_market() {
+        let start = EVENT + FROM_DAY * DAY;
+        let (rise, flat, fall, wild) = (daily(start, &bump(100, 150, 120)), daily(start, &bump(100, 104, 100)), daily(start, &bump(100, 80, 90)), daily(start, &bump(10, 100, 50)));
+        let items: Vec<(ItemId, &str, &[HistoryRow])> = vec![(1, "Rise", &rise), (2, "Flat", &flat), (3, "Fall", &fall), (4, "Wild", &wild), (5, " ", &rise)];
+        let (day, m) = movers(EVENT, EVENT + 20 * DAY, &items, Some(4.0));
+        assert_eq!(day, 0, "the whole run-up");
+        assert_eq!(m.iter().map(|x| (x.name.as_str(), x.expect)).collect::<Vec<_>>(), vec![("Rise", Expect::Up), ("Fall", Expect::Down)], "with the market, noise and no name: left out");
+        assert_eq!((m[0].change, m[1].change, m[0].market), (50.0, -20.0, Some(4.0)));
+        // A market that rose as much: nothing moved apart from it.
+        assert!(movers(EVENT, EVENT + 20 * DAY, &items[..1], Some(45.0)).1.is_empty());
+        // Before the event: the run-up so far.
+        let (day, m) = movers(EVENT, EVENT - 2 * DAY, &items, Some(0.0));
+        assert_eq!(day, -2);
+        assert!(m[0].name == "Rise" && m[0].change > 40.0 && m[0].change < 50.0);
+        // At most ten that rose, the furthest apart first.
+        let many: Vec<Vec<HistoryRow>> = (0..12).map(|i| daily(start, &bump(100, 120 + i * 10, 100))).collect();
+        let names: Vec<String> = (0..12).map(|i| format!("Item {i}")).collect();
+        let list: Vec<(ItemId, &str, &[HistoryRow])> = many.iter().zip(&names).enumerate().map(|(i, (h, n))| (i as ItemId, n.as_str(), h.as_slice())).collect();
+        let (_, m) = movers(EVENT, EVENT + DAY, &list, None);
+        assert_eq!(m.len(), 10);
+        assert_eq!(m[0].name, "Item 11");
+    }
+
+    #[test]
+    fn says_where_learned_items_come_from() {
+        let en = Settings::default();
+        let it = Settings { language: "it".into(), ..Default::default() };
+        let mover = Mover { item_id: 1, name: "Major Mana Potion".into(), expect: Expect::Up, change: 34.4, market: Some(-2.0) };
+        assert_eq!(learned_why(&en, &mover), "+34 % over the two weeks before, last time (the market −2 %)");
+        assert_eq!(learned_why(&it, &Mover { market: None, ..mover.clone() }), "+34 % nelle due settimane prima, l'ultima volta");
+        let m = EventMovers { event_id: "raids".into(), kind: "raid".into(), series: "raids".into(), title_it: "Aprono i raid".into(), title_en: "Raids open".into(), event_at: EVENT, computed_at: EVENT, last_day: 0, items: vec![mover] };
+        assert_eq!(learned_note(&en, "raid", &m), "Items to watch: what the last raid opening moved (Raids open), measured on this auction house.");
+        assert_eq!(learned_note(&it, "faire", &m), "Oggetti da seguire: quelli che ha mosso l'ultima Fiera di Lunacupa (Aprono i raid), misurati su questa casa d'aste.");
+        assert!(by_series("holiday") && by_series("other") && !by_series("raid") && !by_series("faire"));
     }
 
     #[test]

@@ -175,6 +175,11 @@ pub struct CraftLine {
     /// What one craft takes: the addon checks the whole set is held, on
     /// sale within its ceiling and paid for before offering any of it.
     pub reagents: Vec<CraftReagent>,
+    /// How long the batch takes to sell: the days until its last unit
+    /// sells, the units on sale ahead of it (the player's own among them)
+    /// and the sales a day they are set against (` sells = { d, q, v },`;
+    /// the product's tooltip says it in one line).
+    pub sells: Option<(f64, u64, f64)>,
 }
 
 /// An item that teaches a recipe, valued before it is bought: what one
@@ -459,6 +464,15 @@ fn advice_field(advice: Option<i64>) -> String {
     advice.filter(|k| *k > 0).map(|k| format!(" k = {k},")).unwrap_or_default()
 }
 
+/// ` sells = { d = days, q = units on sale ahead, v = sold a day },` for a
+/// planned batch whose sales a day are known, nothing otherwise.
+fn sells_field(sells: Option<(f64, u64, f64)>) -> String {
+    match sells.filter(|(d, _, v)| d.is_finite() && *d >= 0.0 && v.is_finite() && *v > 0.0) {
+        Some((d, q, v)) => format!(" sells = {{ d = {:.1}, q = {q}, v = {:.1} }},", (d * 10.0).ceil() / 10.0, v),
+        None => String::new(),
+    }
+}
+
 /// ` u = { { s = spell, n = units }, … },` for a shopping line bought for
 /// planned crafts, nothing otherwise.
 fn uses_field(uses: &[(u32, u64)]) -> String {
@@ -609,7 +623,7 @@ pub fn render(p: &AddonPayload) -> String {
     }
     s.push_str("\t},\n\tcrafts = {\n");
     for c in &p.crafts {
-        let _ = writeln!(s, "\t\t{{ spell = {}, n = {}, profit = {},{}{} name = {} }},", c.spell_id, c.crafts, c.profit, advice_field(c.advice), reagents_field(&c.reagents), lua_string(&c.name));
+        let _ = writeln!(s, "\t\t{{ spell = {}, n = {}, profit = {},{}{}{} name = {} }},", c.spell_id, c.crafts, c.profit, advice_field(c.advice), reagents_field(&c.reagents), sells_field(c.sells), lua_string(&c.name));
     }
     s.push_str("\t},\n\tchars = {\n");
     for c in &p.characters {
@@ -645,7 +659,7 @@ pub fn render(p: &AddonPayload) -> String {
         }
         s.push_str("\t\t\t},\n\t\t\tcrafts = {\n");
         for k in &c.crafts {
-            let _ = writeln!(s, "\t\t\t\t{{ spell = {}, n = {}, profit = {},{}{} name = {} }},", k.spell_id, k.crafts, k.profit, advice_field(k.advice), reagents_field(&k.reagents), lua_string(&k.name));
+            let _ = writeln!(s, "\t\t\t\t{{ spell = {}, n = {}, profit = {},{}{}{} name = {} }},", k.spell_id, k.crafts, k.profit, advice_field(k.advice), reagents_field(&k.reagents), sells_field(k.sells), lua_string(&k.name));
         }
         s.push_str("\t\t\t},\n");
         if let Some(role) = &c.role {
@@ -1466,6 +1480,7 @@ fn craft_lines(p: &ProductionPlan, recipes: &std::collections::HashMap<u32, &cap
             cost: c.cash,
             units: c.units,
             paper: c.paper.as_ref().and_then(|o| Some((o.p10?, o.p50?, o.p90?))),
+            sells: c.sell_time.filter(|t| t.sold_per_day > 0.0).map(|t| (((t.ahead + t.held) as f64 + c.units) / t.sold_per_day, t.ahead + t.held, t.sold_per_day)),
         })
         .collect()
 }
@@ -1598,6 +1613,7 @@ mod tests {
                         CraftReagent { item_id: 1, per_craft: 2, vendor: false, vendor_price: None },
                         CraftReagent { item_id: 3371, per_craft: 1, vendor: true, vendor_price: Some(4) },
                     ],
+                    sells: Some((1.6123, 319, 198.0)),
                 }],
                 role: Some("agility".into()),
                 weights: vec![("AGILITY".into(), 1.0), ("STAMINA".into(), 0.6), ("bad key".into(), 9.0)],
@@ -1694,6 +1710,10 @@ mod tests {
         let vial = r.get_index(2).unwrap().as_table().unwrap();
         assert_eq!((herb.get("i").unwrap().as_i64(), herb.get("n").unwrap().as_i64(), herb.get("v")), (Some(1), Some(2), None));
         assert_eq!((vial.get("i").unwrap().as_i64(), vial.get("v").and_then(|v| v.as_bool()), vial.get("p").unwrap().as_i64()), (Some(3371), Some(true), Some(4)));
+        // How long the batch takes to sell: days (rounded up to a tenth),
+        // the units on sale ahead, the sales a day.
+        let sells = craft.get("sells").unwrap().as_table().unwrap();
+        assert_eq!((sells.get("d").unwrap().as_f64(), sells.get("q").unwrap().as_i64(), sells.get("v").unwrap().as_f64()), (Some(1.7), Some(319), Some(198.0)));
         let u = shop.get("u").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
         assert_eq!((u.get("s").unwrap().as_i64(), u.get("n").unwrap().as_i64()), (Some(7), Some(2)));
         assert!(t.get("shopping").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap().get("u").is_none(), "a line for no craft has no `u`");

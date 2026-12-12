@@ -716,6 +716,13 @@ impl AzerothEngine {
         for c in &mut plan.crafts {
             c.event_note = notes.get(&c.product_id).cloned();
         }
+        // How long each batch takes to sell, in words.
+        for (c, words) in plan.crafts.iter_mut().zip(self.inner.plan_sell_words(&key, &p, now())?) {
+            if let Some((days, text)) = words {
+                c.sell_days = days.is_finite().then_some(days);
+                c.sell_text = Some(text);
+            }
+        }
         for s in &mut plan.shopping {
             s.event_note = notes.get(&s.item_id).cloned();
         }

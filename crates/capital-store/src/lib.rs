@@ -1629,6 +1629,8 @@ impl Store {
         n += tx.execute("DELETE FROM price_history WHERE source IN (?1, ?2)", [TK_SOURCE, TK_DAILY_SOURCE])?;
         n += tx.execute("DELETE FROM tk_daily", [])?;
         n += tx.execute("DELETE FROM tk_items", [])?;
+        // Where the units on sale stood at each house's last overview.
+        n += tx.execute("DELETE FROM settings WHERE key LIKE 'tk.near:%'", [])?;
         tx.commit()?;
         Ok(n)
     }

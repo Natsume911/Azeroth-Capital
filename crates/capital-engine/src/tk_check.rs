@@ -17,10 +17,13 @@ use std::path::Path;
 use serde::Serialize;
 
 use capital_core::auctions::{MarketSnapshot, PriceQuote, SourceKind};
+use capital_core::backtest::supply::{self, Hour, HourlyHouse, SupplyReport, SupplySpec};
 use capital_core::backtest::{BacktestReport, BacktestSpec};
+use capital_core::item::ItemInfo;
 use capital_core::liquidity::sales::SalesOddsTest;
 use capital_core::liquidity::LiquidityBacktest;
 use capital_core::market::MarketKey;
+use capital_core::recipe::Recipe;
 use capital_core::weekly::{self, RhythmGate, SalesShares};
 use capital_core::{ItemId, Timestamp, DAY};
 use capital_sources::tk::{self, hour_of, ItemHistory, Overview, Tk};
@@ -29,6 +32,11 @@ use capital_store::{HistoryRow, TK_SOURCE};
 
 use crate::calibrate::CalibrationReport;
 use crate::{Engine, EngineError, Result};
+
+/// Units a product must have sold in the overview's 24 hours to be in the
+/// supply test's sample: at the player's share of the sales (10 %), fewer
+/// give no craft.
+pub const SUPPLY_MIN_SOLD: u64 = 10;
 
 /// A house's sample: its overview and the histories of its items.
 #[derive(Clone, Debug)]
@@ -163,10 +171,13 @@ fn ratios(pairs: &[(f64, f64)]) -> (usize, Option<f64>, Option<f64>, Option<f64>
 impl Engine {
     /// The sample of `market`: the overview and the `n` items with the most
     /// copper traded over its 24 hours (one unit sold at least), 720 hours
-    /// each. Read from `cache` when there (`markets.json`,
-    /// `<key>/overview.json`, `<key>/item-<id>.json`), else downloaded one
-    /// at a time, spaced, and kept there.
-    pub fn tk_sample(&self, market: &MarketKey, n: usize, cache: Option<&Path>) -> Result<TkSample> {
+    /// each; with `recipes`, also the products of those recipes that sold
+    /// [`SUPPLY_MIN_SOLD`] units or more in the 24 hours (fewer give no
+    /// craft at the player's share) and their materials listed at the
+    /// house (the supply test). Read from `cache` when there
+    /// (`markets.json`, `<key>/overview.json`, `<key>/item-<id>.json`),
+    /// else downloaded one at a time, spaced, and kept there.
+    pub fn tk_sample(&self, market: &MarketKey, n: usize, cache: Option<&Path>, recipes: &[Recipe]) -> Result<TkSample> {
         let settings = self.settings()?;
         let key = tk::market_key(market, &settings.house_map).ok_or_else(|| EngineError::Invalid(format!("auctionhouse.tk.gg has no house for {market}")))?;
         let source = Tk::new(self.http.as_ref());
@@ -195,6 +206,17 @@ impl Engine {
         let mut picks: Vec<&tk::OverviewItem> = overview.items.iter().filter(|i| i.sold_24h.unwrap_or(0) >= 1).collect();
         picks.sort_by(|a, b| b.value_24h.unwrap_or(0).cmp(&a.value_24h.unwrap_or(0)).then(a.id.cmp(&b.id)));
         picks.truncate(n);
+        // The plan's items: the products that sell, and their materials.
+        let by_id: HashMap<ItemId, &tk::OverviewItem> = overview.items.iter().map(|i| (i.id, i)).collect();
+        let mut wanted: HashSet<ItemId> = HashSet::new();
+        for r in recipes.iter().filter(|r| by_id.get(&r.product_id).is_some_and(|i| i.sold_24h.unwrap_or(0) >= SUPPLY_MIN_SOLD)) {
+            wanted.insert(r.product_id);
+            wanted.extend(r.reagents.iter().map(|g| g.item_id).filter(|m| by_id.get(m).is_some_and(|i| i.listed > 0 || i.sold_24h.unwrap_or(0) > 0)));
+        }
+        let chosen: HashSet<ItemId> = picks.iter().map(|i| i.id).collect();
+        let mut extra: Vec<&tk::OverviewItem> = wanted.iter().filter(|id| !chosen.contains(id)).filter_map(|id| by_id.get(id).copied()).collect();
+        extra.sort_by(|a, b| b.value_24h.unwrap_or(0).cmp(&a.value_24h.unwrap_or(0)).then(a.id.cmp(&b.id)));
+        picks.extend(extra);
         let mut sample = TkSample { market: market.clone(), key: key.clone(), overview: overview.clone(), histories: Vec::new(), asked: picks.len(), cached: 0, downloaded: 0, missing: 0 };
         for it in picks {
             let path = dir.as_ref().map(|d| d.join(format!("item-{}.json", it.id)));
@@ -421,4 +443,42 @@ impl Engine {
         (c.sample_both, c.sample_ratio_median, c.sample_within_two) = (n, median, within);
         Ok(v)
     }
+}
+
+/// A sample hour by hour, for the supply test: each item's ask, units
+/// listed, units within 5 % of the ask and units sold (and confirmed), the
+/// hours of the site's current rules counting as measured.
+pub fn hourly_house(sample: &TkSample) -> HourlyHouse {
+    let first = sample.histories.iter().filter_map(|h| h.hours.first().map(|p| hour_of(p.at))).min().unwrap_or(0);
+    let last = sample.histories.iter().filter_map(|h| h.hours.last().map(|p| hour_of(p.at))).max().unwrap_or(first);
+    let since = sample.histories.iter().filter_map(|h| h.method_since).min().unwrap_or(first);
+    let mut house = HourlyHouse::new(sample.market.house, first, ((last - first) / 3_600 + 1).max(0) as usize, since);
+    for h in &sample.histories {
+        let method = h.method_since.unwrap_or(since);
+        for p in &h.hours {
+            let Some(ask) = p.ask.filter(|a| *a > 0) else { continue };
+            let measured = p.at >= method;
+            house.put(
+                h.item_id,
+                p.at,
+                Hour { ask, listed: p.listed.unwrap_or(0), near: p.near.unwrap_or(0), sold: p.sold.filter(|_| measured), sure: p.sure.filter(|_| measured) },
+            );
+        }
+    }
+    house
+}
+
+/// The supply test on a sample ([`capital_core::backtest::supply`]): the
+/// plan of the crafts made again at the end of each day, by the rule in
+/// use and by the rules that weigh the units on sale, each batch sold
+/// through the hours that followed. `items` is the catalogue (what
+/// merchants sell and pay); the overview's descriptions fill the items it
+/// lacks.
+pub fn backtest_supply(sample: &TkSample, items: &[ItemInfo], recipes: &[Recipe], spec: &SupplySpec) -> SupplyReport {
+    let mut all: HashMap<ItemId, ItemInfo> = items.iter().map(|i| (i.id, i.clone())).collect();
+    for info in sample.overview.items.iter().filter_map(|i| i.info.as_ref()) {
+        all.entry(info.id).and_modify(|i| i.merge_from(info)).or_insert_with(|| info.clone());
+    }
+    let items: Vec<ItemInfo> = all.into_values().collect();
+    supply::supply(&hourly_house(sample), &items, recipes, spec)
 }

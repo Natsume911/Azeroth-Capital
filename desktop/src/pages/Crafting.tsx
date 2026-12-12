@@ -335,6 +335,7 @@ function Planner(p: { characterId: string | null }) {
                       {c.name}
                     </span>
                     <LimitChip limit={c.limit} />
+                    <SellDaysChip days={c.sell_days} text={c.sell_text} />
                     {c.event_note && <EventNote text={c.event_note} inline />}
                   </div>
                   <span class="caption cr-spend">
@@ -430,6 +431,12 @@ async function copyText(text: string) {
 function LimitChip(p: { limit: string | null }) {
   const chip = Fmt.limitChip("whole", p.limit);
   return chip ? <Chip text={chip.text} color={chip.color} /> : null;
+}
+
+/** How long the batch takes to sell behind the units on sale, the engine's sentence as its tooltip. */
+function SellDaysChip(p: { days: number | null; text: string | null }) {
+  const chip = Fmt.sellDaysChip(p.days);
+  return chip ? <Chip text={chip.text} color={chip.color} title={p.text ?? undefined} /> : null;
 }
 
 /** An event that moves the item's price; `inline` beside a name, cut to the room left. */

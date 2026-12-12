@@ -6,7 +6,7 @@
 import "./Dashboard.css";
 import type { ComponentChildren } from "preact";
 import type { LucideIcon } from "lucide-preact";
-import { Circle, CircleCheck, Gift, RotateCw, Swords, Ticket, Wrench } from "lucide-preact";
+import { CalendarDays, Circle, CircleCheck, Gift, RotateCw, Swords, Ticket, Wrench } from "lucide-preact";
 import { L, locale } from "../i18n";
 import * as Fmt from "../format";
 import { act, store } from "../store";
@@ -40,6 +40,8 @@ export function eventIcon(kind: string): LucideIcon {
       return Ticket;
     case "patch":
       return Wrench;
+    case "other":
+      return CalendarDays;
     default:
       return RotateCw;
   }

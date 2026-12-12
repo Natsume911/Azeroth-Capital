@@ -106,6 +106,13 @@ pub struct OverviewItem {
     pub flow_hours: Option<u32>,
     /// Mean units listed over the 24 hours.
     pub avg_listed: Option<u64>,
+    /// Units listed within 5 % of the ask (`depth5`): where a new listing
+    /// at the ask stands.
+    pub near: Option<u64>,
+    /// Units newly listed, and units that ran out of time, over the 24
+    /// hours.
+    pub added_24h: Option<u64>,
+    pub expired_24h: Option<u64>,
     /// The cheapest ask of each of the last 24 hours, oldest first.
     pub asks: Vec<Option<Copper>>,
     /// The units sold in each of the last 24 hours, oldest first (`None`:
@@ -169,6 +176,8 @@ pub struct HourPoint {
     pub sold: Option<u64>,
     pub value: Option<Copper>,
     pub sure: Option<u64>,
+    /// Units listed within 5 % of the ask (`depth5`).
+    pub near: Option<u64>,
 }
 
 /// `/api/m/{key}/item/{id}`: one item's hours and days.
@@ -309,6 +318,7 @@ pub fn parse_overview(body: &[u8], key: &str) -> Result<Overview> {
     let Some(c_ask) = col("ask") else { return Err(schema("overview: no `ask` field")) };
     let (c_listed, c_listings, c_median, c_vol, c_value, c_sure, c_flow, c_avg) =
         (col("listed"), col("listings"), col("median"), col("vol24"), col("value24"), col("sure24"), col("flowHours"), col("avgListed24"));
+    let (c_near, c_added, c_expired) = (col("depth5"), col("added24"), col("expired24"));
     let rows = doc.get("items").and_then(Value::as_array).ok_or_else(|| schema("overview: `items` missing"))?;
     let mut items = Vec::with_capacity(rows.len());
     for r in rows {
@@ -335,6 +345,9 @@ pub fn parse_overview(body: &[u8], key: &str) -> Result<Overview> {
             sure_24h: units(at(c_sure)),
             flow_hours: at(c_flow).and_then(Value::as_u64).and_then(|v| u32::try_from(v).ok()),
             avg_listed: units(at(c_avg)),
+            near: units(at(c_near)),
+            added_24h: units(at(c_added)),
+            expired_24h: units(at(c_expired)),
             asks: hourly("s").into_iter().map(|v| price(Some(v))).collect(),
             sold: hourly("v").into_iter().map(|v| units(Some(v))).collect(),
             info: item_info(id, r),
@@ -375,7 +388,7 @@ pub fn parse_item(body: &[u8], key: &str, id: ItemId) -> Result<ItemHistory> {
     let series = doc.get("series").ok_or_else(|| schema("item: `series` missing"))?;
     let column = |name: &str| series.get(name).and_then(Value::as_array);
     let times = column("t").ok_or_else(|| schema("item: `series.t` missing"))?;
-    let (ask, listed, sold, value, sure) = (column("ask"), column("listed"), column("sold"), column("value"), column("sure"));
+    let (ask, listed, sold, value, sure, near) = (column("ask"), column("listed"), column("sold"), column("value"), column("sure"), column("depth5"));
     fn cell(c: Option<&Vec<Value>>, i: usize) -> Option<&Value> {
         c.and_then(|c| c.get(i))
     }
@@ -390,6 +403,7 @@ pub fn parse_item(body: &[u8], key: &str, id: ItemId) -> Result<ItemHistory> {
                 sold: units(cell(sold, i)),
                 value: cell(value, i).and_then(Value::as_i64).filter(|v| *v >= 0),
                 sure: units(cell(sure, i)),
+                near: units(cell(near, i)),
             })
         })
         .collect();
@@ -466,6 +480,7 @@ mod tests {
         assert!(!cloth.estimate_only);
         assert_eq!((cloth.ask, cloth.listed, cloth.listings, cloth.median), (Some(500), 4_241, 148, Some(509)));
         assert_eq!((cloth.sold_24h, cloth.sure_24h, cloth.flow_hours, cloth.avg_listed), (Some(14_365), Some(3_988), Some(23), Some(3_667)));
+        assert_eq!((cloth.near, cloth.added_24h, cloth.expired_24h), (Some(3_051), Some(24_822), Some(7_360)), "where a new listing stands, and the day's flow");
         assert_eq!(cloth.asks.len(), 24);
         assert_eq!((cloth.asks[0], cloth.asks[9], cloth.asks[23]), (Some(511), None, Some(500)));
         assert_eq!((cloth.sold[0], cloth.sold[9], cloth.sold[23]), (Some(865), None, Some(402)));
@@ -492,7 +507,7 @@ mod tests {
         let h = parse_item(ITEM.as_bytes(), "eu-2-119", 14047).unwrap();
         assert_eq!(h.method_since, Some(1_794_737_930));
         assert_eq!(h.hours.len(), 6);
-        assert_eq!(h.hours[0], HourPoint { at: 1_794_683_932, ask: Some(1_130), listed: Some(1_323), sold: None, value: None, sure: None });
+        assert_eq!(h.hours[0], HourPoint { at: 1_794_683_932, ask: Some(1_130), listed: Some(1_323), sold: None, value: None, sure: None, near: Some(1_276) });
         assert_eq!((h.hours[1].sold, h.hours[1].value), (Some(165), Some(186_450)));
         assert_eq!((h.hours[5].sold, h.hours[5].sure), (Some(402), Some(201)));
         assert_eq!(h.daily.len(), 3);

@@ -1,5 +1,44 @@
 AzerothCapitalDB = {
 	["addon"] = "0.7.0",
+	["calendar"] = {
+		["at"] = 1765000000,
+		["ev"] = {
+			[1] = {
+				["d"] = "La Fiera di Lunacupa è arrivata a Mulgore.",
+				["e"] = 1765666740,
+				["id"] = 374,
+				["k"] = "faire",
+				["s"] = 1765062060,
+				["t"] = "Fiera di Lunacupa",
+			},
+			[2] = {
+				["d"] = "Grande Padre Inverno porta doni a Forgiardente e a Orgrimmar.",
+				["e"] = 1767330000,
+				["id"] = 141,
+				["k"] = "holiday",
+				["s"] = 1765861200,
+				["t"] = "Festa del Velo d'Inverno",
+			},
+			[3] = {
+				["id"] = 9001,
+				["k"] = "raid",
+				["s"] = 1768341600,
+				["t"] = "Apertura dell'incursione: Tana di Onyxia",
+			},
+			[4] = {
+				["e"] = 1768885200,
+				["id"] = 9002,
+				["k"] = "other",
+				["s"] = 1768518000,
+				["t"] = "Chiamata alle armi: Forra dei Cantaguerra",
+			},
+		},
+		["from"] = 1764543600,
+		["locale"] = "itIT",
+		["region"] = "eu",
+		["to"] = 1772319600,
+		["tz"] = 3600,
+	},
 	["characters"] = {
 		["Player-1403-0A1B2C3D"] = {
 			["auctions"] = {
@@ -524,10 +563,11 @@ AzerothCapitalDB = {
 			[8] = "trainer windows read: cooking 2; API present, item links",
 			[9] = "game windows: auction AuctionHouseFrame, bank ?, craft ProfessionsFrame, mail ?, merchant ?; visit state not readable",
 			[10] = "panel mail: closed, on screen, game window not on screen",
-			[11] = "client 1.60.1 (71309), interface 16001",
-			[12] = "locale itIT",
+			[11] = "game calendar: 4 events in 3 months (faire 1, holiday 1, other 1, raid 1), read 0 min ago",
+			[12] = "client 1.60.1 (71309), interface 16001",
+			[13] = "locale itIT",
 		},
-		["ok"] = 18,
+		["ok"] = 19,
 		["r"] = {
 			[1] = {
 				["n"] = "File dell'addon",
@@ -586,77 +626,81 @@ AzerothCapitalDB = {
 				["ok"] = true,
 			},
 			[15] = {
+				["n"] = "Calendario del gioco",
+				["ok"] = true,
+			},
+			[16] = {
 				["n"] = "Nel gioco: Tooltip: cosa fare con l'oggetto",
 				["ok"] = true,
 				["x"] = "agganciato",
 			},
-			[16] = {
+			[17] = {
 				["n"] = "Nel gioco: Asta: lista della spesa sopra la ricerca",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseFrame.SearchBar",
 			},
-			[17] = {
+			[18] = {
 				["n"] = "Nel gioco: Asta: quantità e tetto quando compri",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseFrame.CommoditiesBuyFrame",
 			},
-			[18] = {
+			[19] = {
 				["n"] = "Nel gioco: Asta: prezzo scritto quando vendi",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseFrame.CommoditiesSellFrame.PriceInput",
 			},
-			[19] = {
+			[20] = {
 				["n"] = "Nel gioco: Asta: angolo d'oro su cosa vendere",
 				["ok"] = false,
 				["x"] = "spento: manca ContainerFrameUtil_EnumerateContainerFrames",
 			},
-			[20] = {
+			[21] = {
 				["n"] = "Nel gioco: Asta: superate nella scheda Aste",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseFrame.AuctionsFrame",
 			},
-			[21] = {
+			[22] = {
 				["n"] = "Nel gioco: Professione: profitto nell'elenco delle ricette",
 				["ok"] = false,
 				["x"] = "spento: manca ProfessionsFrame.CraftingPage",
 			},
-			[22] = {
+			[23] = {
 				["n"] = "Nel gioco: Professione: quantità del piano nel riquadro",
 				["ok"] = false,
 				["x"] = "spento: manca ProfessionsFrame.CraftingPage",
 			},
-			[23] = {
+			[24] = {
 				["n"] = "Nel gioco: Professione: una riga nei dettagli",
 				["ok"] = false,
 				["x"] = "spento: manca ProfessionsFrame.CraftingPage",
 			},
-			[24] = {
+			[25] = {
 				["n"] = "Nel gioco: Istruttore: costo e profitto di ogni ricetta",
 				["ok"] = true,
 				["x"] = "in attesa: si aggancia quando apri un istruttore",
 			},
-			[25] = {
+			[26] = {
 				["n"] = "Nel gioco: Istruttore: materiali e resa nel tooltip",
 				["ok"] = false,
 				["x"] = "spento: manca GameTooltip",
 			},
-			[26] = {
+			[27] = {
 				["n"] = "Nel gioco: Disincanto: i tuoi risultati",
 				["ok"] = true,
 				["x"] = "agganciato",
 			},
-			[27] = {
+			[28] = {
 				["n"] = "Nel gioco: Asta: comprarlo per disincantare",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseUtil",
 			},
-			[28] = {
+			[29] = {
 				["n"] = "Talenti",
 				["ok"] = true,
 				["x"] = "classic",
 			},
 		},
-		["total"] = 28,
+		["total"] = 29,
 		["v"] = "0.7.0",
 	},
 	["settings"] = {

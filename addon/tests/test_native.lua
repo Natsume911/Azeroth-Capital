@@ -96,7 +96,7 @@ AzerothCapitalAppData = {
 	shopping = { { i = 2447, n = 30, cost = 3000, max = 110, vendor = false, name = "Peacebloom" } },
 	deals = {}, carry = {},
 	posts = { { i = 765, n = 7, min = 40, normal = 60, max = 90, name = "Silverleaf" } },
-	crafts = { { spell = 2330, n = 5, profit = 6000, name = "Minor Healing Potion" } },
+	crafts = { { spell = 2330, n = 5, profit = 6000, sells = { d = 1.7, q = 319, v = 198 }, name = "Minor Healing Potion" } },
 	plan = { profit = 380000, cash = 3300 },
 	terminal = { stock = { { i = 4368, n = 1, action = "keep", value = 4500, name = "Flying Tiger Goggles", text = "il prezzo sale dopo il reset" } } },
 	routes = {}, notices = {},
@@ -117,6 +117,25 @@ check(has(tip.lines[1], "Compra fino a 30 a ≤ 1s 10c"), "buy: the first line s
 check(#tip.lines == 3 and tip.lines[2] == "Prezzo | 95c  |cff888888valore 100c|r" and tip.lines[3] == "Venduti al giorno | 250.0", "then at most two lines, the price and the sales a day")
 tip = tooltip(118)
 check(has(tip.lines[1], "Crea 5 · +60s"), "craft: the plan's crafts left and what they earn: " .. joined(tip.lines))
+check(tip.lines[2] == "si vende in ~2 giorni: 319 in vendita, 198 al giorno", "then, one short line, how long the batch takes to sell behind the units on sale: " .. joined(tip.lines))
+do
+	-- The days, the units ahead and the sales a day, in both languages; the
+	-- crafts already made leave only theirs after the queue.
+	local S = N.SellsText
+	local text, slow = S({ d = 1.7, q = 319, v = 198 })
+	check(text == "si vende in ~2 giorni: 319 in vendita, 198 al giorno" and slow == true, "over a day: about how many: " .. tostring(text))
+	check(S({ d = 0.4, q = 35, v = 108 }) == "si vende in giornata: 35 in vendita, 108 al giorno" and select(2, S({ d = 0.4, q = 35, v = 108 })) == false, "within the day")
+	check(S({ d = 1.2, q = 200, v = 180 }) == "si vende in poco più di un giorno: 200 in vendita, 180 al giorno", "a little over a day")
+	check(S({ d = 0.01, q = 0, v = 4.5 }) == "si vende entro un'ora: 0 in vendita, 4.5 al giorno", "within the hour, a slow seller's sales with a decimal")
+	-- 5 crafts make 20 units behind 100 (1.2 days at 100 a day); 2 left: 108.
+	check(S({ d = 1.2, q = 100, v = 100 }, 2, 5) == "si vende in poco più di un giorno: 100 in vendita, 100 al giorno" and select(2, S({ d = 1.2, q = 100, v = 100 }, 1, 5)) == true, "the crafts left")
+	check(select(2, S({ d = 2, q = 100, v = 100 }, 0, 5)) == false, "none left: only the queue")
+	check(S(nil) == nil and S({ d = 1, q = 3 }) == nil and S({ d = 1, q = 3, v = 0 }) == nil, "no figures: nothing to say")
+	local was = ns.Language()
+	ns.SetLanguage("en")
+	check(S({ d = 1.7, q = 319, v = 198 }) == "sells in ~2 days: 319 on sale, 198 a day" and S({ d = 0.5, q = 35, v = 108 }) == "sells within the day: 35 on sale, 108 a day", "in English too")
+	ns.SetLanguage(was)
+end
 tip = tooltip(765)
 check(has(tip.lines[1], "Vendi a 60c (si vende in giornata)"), "sell: the price and how fast it sells: " .. joined(tip.lines))
 tip = tooltip(4368)

@@ -31,6 +31,22 @@
 //! batch, and the plan, carries its range ([`crate::outcome::Outcome`]),
 //! and the liquidity rule values each craft by the plan's prudent value
 //! ([`crate::allocate::Risk`]).
+//!
+//! **The supply already on sale** ([`SupplyRule`], [`SellTime`]): every
+//! batch says how long it takes to sell at this house. A new listing waits
+//! behind the units on sale at or under its price (and within 5 % above
+//! it, which the next undercut puts under it:
+//! [`PriceBook::supply_ahead`]) and behind the player's own units of the
+//! product; then come the batch's. `days = (ahead + held + batch) / sold a
+//! day`, with the sales a day the plan already counts (measured at the
+//! house by auctionhouse.tk.gg when the app reads it, a floor; the
+//! region's estimate otherwise). With [`SupplyRule::Bound`] the batch also
+//! stops where its last unit would wait longer than the longest wait
+//! ([`PlannerParams::wait_days`]: [`SUPPLY_WAIT_DAYS`] by default, three
+//! long auctions), the share's cap kept (the smaller wins), and a recipe whose
+//! first craft would already wait longer is left out ("319 on sale, 198
+//! sell a day"). Which rule plans, and the longest wait, are the supply
+//! test's to say (`capital backtest --source tk --supply`).
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -41,7 +57,7 @@ use crate::crafting::CraftEvaluation;
 use crate::liquidity::FrontCurve;
 use crate::money::Copper;
 use crate::outcome::{Draws, Evidence, Outcome, Sample, WORST_SHARE};
-use crate::pricing::PriceBook;
+use crate::pricing::{AheadBasis, PriceBook};
 use crate::recipe::Recipe;
 use crate::ItemId;
 
@@ -67,11 +83,77 @@ impl QuantityRule {
     }
 }
 
+/// What the units already on sale do to a batch ([module docs](self)).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SupplyRule {
+    /// Each batch says how long it takes to sell; the plan is made as
+    /// without it (the rule before).
+    Shown,
+    /// A batch stops where its last unit would wait longer than the
+    /// longest wait to sell behind the units on sale (the rule in use,
+    /// with [`SUPPLY_WAIT_DAYS`]).
+    #[default]
+    Bound,
+    /// [`SupplyRule::Bound`], and crafts ranked by profit per copper per
+    /// day the copper stays tied up, so that at equal return the sooner
+    /// sells first.
+    Ranked,
+}
+
+impl SupplyRule {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SupplyRule::Shown => "shown",
+            SupplyRule::Bound => "bound",
+            SupplyRule::Ranked => "ranked",
+        }
+    }
+
+    fn bounds(self) -> bool {
+        self != SupplyRule::Shown
+    }
+}
+
+/// The longest a batch's last unit waits to sell behind the units on sale
+/// and the player's own, under the rule in use: three long auctions (the
+/// listings the deposits are counted over, [`crate::fees::MAX_LISTINGS`]).
+/// Chosen by the supply test against one day and two: each day from a
+/// small budget it kept 98 % or more of the plan before's gold where one
+/// day kept 87 to 95 %, and left a sixth to a half as many units unsold on
+/// the Roleplay house (a sixth to three quarters on the Normal one).
+pub const SUPPLY_WAIT_DAYS: f64 = 3.0;
+
+/// The shortest time a craft's copper counts as tied up when crafts are
+/// ranked by return a day ([`SupplyRule::Ranked`]): an hour, so a product
+/// that sells within minutes does not outrank one that pays far more
+/// within the day by an absurd factor.
+pub const MIN_SELL_DAYS: f64 = 1.0 / 24.0;
+
+/// How long a batch takes to sell at this house ([module docs](self)).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SellTime {
+    /// Units on sale at or under the price counted (and within 5 % above
+    /// it), and how they were read.
+    pub ahead: u64,
+    pub basis: AheadBasis,
+    /// Units of the product the player already has to sell.
+    pub held: u64,
+    /// The sales a day they are set against.
+    pub sold_per_day: f64,
+    /// Days until the batch's last unit sells.
+    pub days: f64,
+    /// Crafts whose units sell within the longest wait.
+    pub cap: u32,
+}
+
 /// What the plan knows beyond the prices: the quantity rule, the
 /// products' liquidity, the profit bands and the risk profile.
 #[derive(Clone, Debug, Default)]
 pub struct PlanContext<'a> {
     pub quantity: QuantityRule,
+    /// What the units already on sale do to a batch.
+    pub supply: SupplyRule,
     /// With the liquidity rule, never more than the share's cap: on public
     /// prices the sale of a unit beyond it cannot be checked.
     pub within_share: bool,
@@ -110,6 +192,9 @@ pub enum QuantityLimit {
     Liquidity,
     /// A material could no longer be bought.
     Materials,
+    /// One more would wait longer than the longest wait to sell behind the
+    /// units already on sale and the player's own ([`SupplyRule::Bound`]).
+    SupplyAhead,
 }
 
 impl QuantityLimit {
@@ -122,6 +207,7 @@ impl QuantityLimit {
             QuantityLimit::Price => "price",
             QuantityLimit::Liquidity => "liquidity",
             QuantityLimit::Materials => "materials",
+            QuantityLimit::SupplyAhead => "supply_ahead",
         }
     }
 }
@@ -154,10 +240,19 @@ pub struct PlannerParams {
     /// mail, on auction): they take their share of the demand first.
     #[serde(default)]
     pub own_supply: BTreeMap<ItemId, u64>,
+    /// The longest a batch's last unit may wait to sell behind the units on
+    /// sale and the player's own ([`SupplyRule::Bound`]); `None`: the
+    /// horizon. [`SUPPLY_WAIT_DAYS`] by default.
+    #[serde(default = "default_wait_days")]
+    pub wait_days: Option<f64>,
 }
 
 fn default_min_batch_profit() -> Copper {
     5_000
+}
+
+fn default_wait_days() -> Option<f64> {
+    Some(SUPPLY_WAIT_DAYS)
 }
 
 impl Default for PlannerParams {
@@ -173,6 +268,7 @@ impl Default for PlannerParams {
             known_only: true,
             min_batch_profit: default_min_batch_profit(),
             own_supply: BTreeMap::new(),
+            wait_days: default_wait_days(),
         }
     }
 }
@@ -213,6 +309,9 @@ pub struct PlannedCraft {
     /// own results tuned the one above (what the tuning is scored against).
     #[serde(default)]
     pub paper: Option<Outcome>,
+    /// How long the batch takes to sell behind the units on sale.
+    #[serde(default)]
+    pub sell_time: Option<SellTime>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -266,6 +365,12 @@ pub struct ProductionPlan {
     /// units sell often enough within the listings made to pay.
     #[serde(default)]
     pub slow: Vec<String>,
+    /// Recipes left out by the supply on sale ([`SupplyRule::Bound`]): even
+    /// the first craft's units would wait longer than the longest wait.
+    #[serde(default)]
+    pub behind: Vec<String>,
+    #[serde(default)]
+    pub supply_rule: SupplyRule,
     /// The plan's range (the sum of its batches, scenario by scenario).
     #[serde(default)]
     pub outcome: Option<Outcome>,
@@ -381,7 +486,10 @@ fn plan_once(
     let mut saturated = Vec::new();
     let mut owned = Vec::new();
     let mut slow = Vec::new();
+    let mut behind = Vec::new();
     let liquidity = ctx.quantity == QuantityRule::Liquidity;
+    let bound = ctx.supply.bounds();
+    let ranked = ctx.supply == SupplyRule::Ranked;
     let bands = ctx.ranged();
     let draws = bands.map(|_| Draws::new(crate::outcome::SCENARIOS, ctx.seed ^ 0x9_1A_77, 0.0));
     let rho = ctx.risk.rho();
@@ -411,6 +519,13 @@ fn plan_once(
         vendor: f64,
         deposit: f64,
         next_sells: Option<f64>,
+        /// Units on sale ahead of the player's (and how they were read),
+        /// and the crafts whose units sell within the horizon behind them.
+        ahead: f64,
+        basis: AheadBasis,
+        supply_cap: u32,
+        /// The cap the price's fall is reckoned on.
+        impact_cap: u32,
     }
 
     let mut candidates: Vec<Candidate> = Vec::new();
@@ -461,6 +576,24 @@ fn plan_once(
             continue;
         }
         let counted = book.craft_sale_price(e.product_id).unwrap_or(e.sale_unit);
+        // The units a new listing at the counted price waits behind, then
+        // the player's own: what sells within the horizon is left.
+        let (ahead, basis) = book.supply_ahead(e.product_id, counted).unwrap_or((listed as u64, AheadBasis::Listed));
+        let ahead = ahead as f64;
+        let wait = params.wait_days.filter(|w| w.is_finite()).unwrap_or(params.horizon_days).max(0.0);
+        let supply_room = sold * wait - ahead - have;
+        let supply_cap = if supply_room > 0.0 { (supply_room / e.expected_yield.max(1e-9)).floor().min(f64::from(u32::MAX)) as u32 } else { 0 };
+        // The price falls with the player's share of the sales, whatever
+        // else stops the batch.
+        let impact_cap = cap;
+        if bound {
+            if supply_cap == 0 {
+                notes.push(format!("{}: {:.0} already on sale ahead and {:.0} sold a day, excluded", e.name, ahead + have, sold));
+                behind.push(e.name.clone());
+                continue;
+            }
+            cap = cap.min(supply_cap);
+        }
         let unit_net = book.fees.net_of_cut(counted) as f64;
         // The unit's net price per scenario under the bands (its size
         // class: a batch at the share's cap), else the counted one.
@@ -494,6 +627,10 @@ fn plan_once(
             vendor,
             deposit,
             next_sells: None,
+            ahead,
+            basis,
+            supply_cap,
+            impact_cap,
         });
     }
 
@@ -558,7 +695,7 @@ fn plan_once(
                 (mean.round() as Copper, value, (c.net.len() > 1).then_some((a, b)))
             } else {
                 // Price impact: the k-th craft sells at a price reduced linearly.
-                let progress = (c.done as f64 + 0.5) / c.cap as f64;
+                let progress = (c.done as f64 + 0.5) / c.impact_cap.max(1) as f64;
                 let impact = 1.0 - params.impact_at_cap.clamp(0.0, 0.9) * progress;
                 let revenue = (c.eval.revenue_net as f64 * impact).round() as Copper;
                 let profit = revenue - cash - opportunity;
@@ -570,7 +707,19 @@ fn plan_once(
             // Rank by profit per copper of total economic cost (cash +
             // opportunity), so stock-backed crafts are not treated as free.
             let cost = (cash + opportunity).max(1) as f64;
-            let ratio = value / cost;
+            let mut ratio = value / cost;
+            if ranked {
+                // ... per day that copper stays tied up: the days until
+                // this craft's units sell (at the middle of their place in
+                // the queue, behind the units on sale and those planned
+                // before), never under an hour. At equal return the sooner
+                // sells first; a slow product needs a return as many times
+                // higher as it is slower. Within the horizon every craft
+                // sells, so the order only moves the gold between them.
+                let y = c.eval.expected_yield.max(1e-9);
+                let days = (c.ahead + c.have + (f64::from(c.done) + 0.5) * y) / c.sold;
+                ratio /= days.max(MIN_SELL_DAYS);
+            }
             if best.as_ref().map(|b| ratio > b.1).unwrap_or(true) {
                 best = Some((idx, ratio, cash, profit, usage, step, opportunity));
             }
@@ -612,6 +761,8 @@ fn plan_once(
         limits[idx] = Some(if c.done >= c.cap {
             if c.recipe.has_cooldown() && c.cap <= 1 {
                 QuantityLimit::Cooldown
+            } else if bound && c.supply_cap == c.cap && c.cap < c.impact_cap {
+                QuantityLimit::SupplyAhead
             } else if c.cap >= params.max_crafts_per_recipe && (c.share_cap > c.cap || liquidity && !ctx.within_share) {
                 QuantityLimit::Max
             } else {
@@ -655,6 +806,15 @@ fn plan_once(
                 _ => (Outcome::point(c.profit, Evidence::FirstEstimate), Vec::new()),
             };
             let (outcome, sample) = outcome;
+            let units = c.eval.expected_yield * f64::from(c.done);
+            let sell_time = SellTime {
+                ahead: c.ahead.round() as u64,
+                basis: c.basis,
+                held: c.have.round() as u64,
+                sold_per_day: c.sold,
+                days: (c.ahead + c.have + units) / c.sold,
+                cap: c.supply_cap,
+            };
             PlannedCraft {
                 spell_id: c.eval.spell_id,
                 name: c.eval.name.clone(),
@@ -663,13 +823,14 @@ fn plan_once(
                 crafts: c.done,
                 cash: c.cash,
                 expected_profit: c.profit,
-                units: c.eval.expected_yield * c.done as f64,
+                units,
                 outcome: Some(outcome),
                 limit: limits[idx],
                 share_cap: c.share_cap,
                 next_sells: c.next_sells,
                 sample,
                 paper: None,
+                sell_time: Some(sell_time),
             }
         })
         .collect();
@@ -716,6 +877,8 @@ fn plan_once(
         crumbs: Vec::new(),
         crumbs_below: 0,
         slow,
+        behind,
+        supply_rule: ctx.supply,
         outcome: Some(outcome),
         quantity_rule: ctx.quantity,
         budget: params.budget.max(0),
@@ -1004,6 +1167,118 @@ mod tests {
         let bold_slow = run_with(10_000_000, &PlanContext { quantity: QuantityRule::Liquidity, within_share: true, bands: Some(&b), risk: Risk::Bold, curves: HashMap::from([(3, slow_curve())]), ..Default::default() });
         assert_eq!(bold.crafts[0].crafts, 40);
         assert!(prudent.crafts[0].crafts <= bold_slow.crafts[0].crafts, "{} {}", prudent.crafts[0].crafts, bold_slow.crafts[0].crafts);
+    }
+
+    /// The demo book with the elixir's units on sale set to `listed`, and a
+    /// second elixir (product 4, recipe 12) as good, `listed_4` on sale.
+    fn queue_book(listed: u64, listed_4: u64) -> (PriceBook, Vec<Recipe>) {
+        use crate::auctions::{MarketSnapshot, SourceKind};
+        use crate::fees::FeeSchedule;
+        use crate::item::ItemInfo;
+        use crate::market::{House, MarketKey, Region};
+        let s = MarketSnapshot {
+            market: MarketKey::new(Region::Eu, "normal", House::Alliance),
+            source: SourceKind::Demo,
+            taken_at: 1_000,
+            quotes: vec![quote(1, 200, 220, 5_000, Some(300.0)), quote(2, 20, 20, 5_000, Some(500.0)), quote(3, 900, 950, listed, Some(400.0)), quote(4, 900, 950, listed_4, Some(400.0))],
+        };
+        let items = vec![ItemInfo::named(1, "Demo Herb"), ItemInfo::named(2, "Demo Vial"), ItemInfo::named(3, "Demo Elixir"), ItemInfo::named(4, "Other Elixir")];
+        let other = Recipe { spell_id: 12, name: "Other Elixir".into(), product_id: 4, ..elixir_recipe() };
+        (PriceBook::new(&s, &items, FeeSchedule::FACTION), vec![elixir_recipe(), other])
+    }
+
+    fn run_queue(book: &PriceBook, recipes: &[Recipe], budget: Copper, supply: SupplyRule, tweak: impl Fn(&mut PlannerParams)) -> ProductionPlan {
+        let evals = evaluate_all(book, recipes, &recipes.iter().map(|r| r.spell_id).collect(), &CraftingParams::default());
+        let mut p = PlannerParams { budget, min_batch_profit: 0, ..Default::default() };
+        tweak(&mut p);
+        plan_with(book, recipes, &evals, &BTreeMap::new(), &p, &PlanContext { supply, ..Default::default() })
+    }
+
+    #[test]
+    fn every_batch_says_how_long_it_takes_to_sell_behind_the_units_on_sale() {
+        // 180 elixirs on sale, 400 sold a day: the 40 of the share's cap
+        // sell in (180 + 40) / 400 = 0.55 days; the plan is the same.
+        let p = run(10_000_000, &[], |_| {});
+        let t = p.crafts[0].sell_time.unwrap();
+        assert_eq!((t.ahead, t.basis, t.held, t.sold_per_day), (180, AheadBasis::Listed, 0, 400.0));
+        assert!((t.days - 0.55).abs() < 1e-9, "{t:?}");
+        assert_eq!(t.cap, 1_020, "three days of 400 less the 180 ahead sell within the wait");
+        assert_eq!(p.supply_rule, SupplyRule::Bound, "the rule in use");
+        // What the player holds waits ahead of the batch too.
+        let p = run(10_000_000, &[], |p| {
+            p.own_supply.insert(3, 30);
+            p.min_batch_profit = 0;
+        });
+        let t = p.crafts[0].sell_time.unwrap();
+        assert_eq!((t.held, p.crafts[0].crafts), (30, 10));
+        assert!((t.days - (180.0 + 30.0 + 10.0) / 400.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_product_with_a_long_queue_gets_fewer_crafts() {
+        // 1 180 elixirs on sale and 400 sold a day: twenty more sell within
+        // the three days of the wait in use, not the forty of the share.
+        // Shown only, the forty stay.
+        let (book, recipes) = queue_book(1_180, 0);
+        let recipes = &recipes[..1];
+        let shown = run_queue(&book, recipes, 10_000_000, SupplyRule::Shown, |_| {});
+        assert_eq!((shown.crafts[0].crafts, shown.crafts[0].limit), (40, Some(QuantityLimit::Share)));
+        assert!(shown.crafts[0].sell_time.unwrap().days > 3.0, "the forty would wait over three days");
+        let bound = run_queue(&book, recipes, 10_000_000, SupplyRule::Bound, |_| {});
+        let c = &bound.crafts[0];
+        assert_eq!((c.crafts, c.limit, c.share_cap), (20, Some(QuantityLimit::SupplyAhead), 40));
+        let t = c.sell_time.unwrap();
+        assert_eq!((t.ahead, t.cap), (1_180, 20));
+        assert!((t.days - SUPPLY_WAIT_DAYS).abs() < 1e-9, "the last one sells at the end of the wait");
+        // The price falls with the share of the sales, not with the queue:
+        // the twenty earn as the first twenty of the forty do.
+        let first_twenty: Copper = run_queue(&book, recipes, 10_000_000, SupplyRule::Shown, |p| p.max_crafts_per_recipe = 20).crafts[0].expected_profit;
+        assert!(c.expected_profit >= first_twenty, "{} {first_twenty}", c.expected_profit);
+        // Over three days' sales already on sale: not even one; said why.
+        let (book, recipes) = queue_book(1_250, 0);
+        let p = run_queue(&book, &recipes[..1], 10_000_000, SupplyRule::Bound, |_| {});
+        assert!(p.crafts.is_empty());
+        assert_eq!(p.behind, vec!["Demo Elixir".to_string()]);
+        assert!(p.notes.iter().any(|n| n.contains("1250 already on sale ahead and 400 sold a day")), "{:?}", p.notes);
+        // Without a wait of its own, the horizon is the wait: over four
+        // days the share binds again (at the most a recipe may have).
+        let p = run_queue(&book, &recipes[..1], 10_000_000, SupplyRule::Bound, |p| {
+            p.wait_days = None;
+            p.horizon_days = 4.0;
+        });
+        assert_eq!((p.crafts[0].crafts, p.crafts[0].limit), (50, Some(QuantityLimit::Max)));
+        // A wait of one day: behind 380, the twenty that sell within it;
+        // behind 450, none. The share stays a day's (40).
+        let (book, recipes) = queue_book(380, 0);
+        let p = run_queue(&book, &recipes[..1], 10_000_000, SupplyRule::Bound, |p| p.wait_days = Some(1.0));
+        assert_eq!((p.crafts[0].crafts, p.crafts[0].limit, p.crafts[0].share_cap), (20, Some(QuantityLimit::SupplyAhead), 40));
+        assert!((p.crafts[0].sell_time.unwrap().days - 1.0).abs() < 1e-9);
+        let (book, recipes) = queue_book(450, 0);
+        assert!(run_queue(&book, &recipes[..1], 10_000_000, SupplyRule::Bound, |p| p.wait_days = Some(1.0)).crafts.is_empty());
+        // A wait of two days: 800 − 450 sell within it, the share's 40 bind.
+        let p = run_queue(&book, &recipes[..1], 10_000_000, SupplyRule::Bound, |p| p.wait_days = Some(2.0));
+        assert_eq!((p.crafts[0].crafts, p.crafts[0].limit, p.crafts[0].sell_time.unwrap().cap), (40, Some(QuantityLimit::Share), 350));
+    }
+
+    #[test]
+    fn at_equal_return_the_sooner_sold_comes_first() {
+        // Two elixirs as good, one behind 50 units, the other behind 300;
+        // gold for about fifty crafts. Ranked by return alone the slower
+        // one (listed first) gets as many; by return a day the quicker
+        // one fills its share first.
+        let (book, recipes) = queue_book(300, 50);
+        let crafts = |p: &ProductionPlan, spell: u32| p.crafts.iter().find(|c| c.spell_id == spell).map_or(0, |c| c.crafts);
+        let bound = run_queue(&book, &recipes, 31_000, SupplyRule::Bound, |_| {});
+        let ranked = run_queue(&book, &recipes, 31_000, SupplyRule::Ranked, |_| {});
+        assert!(crafts(&bound, 11) >= crafts(&bound, 12), "{:?}", bound.crafts);
+        assert_eq!(crafts(&ranked, 12), 40, "{:?}", ranked.crafts);
+        assert!(crafts(&ranked, 11) < crafts(&bound, 11));
+        assert_eq!(crafts(&ranked, 11) + crafts(&ranked, 12), crafts(&bound, 11) + crafts(&bound, 12), "the same gold, spent sooner");
+        // An hour is the floor: two products that both sell within it rank
+        // by return alone.
+        let (book, recipes) = queue_book(0, 1);
+        let ranked = run_queue(&book, &recipes, 31_000, SupplyRule::Ranked, |p| p.max_market_share = 0.01);
+        assert_eq!((crafts(&ranked, 11), crafts(&ranked, 12)), (4, 4));
     }
 
     #[test]

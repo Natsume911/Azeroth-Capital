@@ -192,6 +192,35 @@ local function sellAt(itemID, price, qty)
 	return string.format(T("Vendi a %s", "Sell at %s"), coins(price)) .. (speed and (" (" .. speed .. ")") or "")
 end
 
+-- How long a planned batch takes to sell, in one short line: «si vende in
+-- ~2 giorni: 319 in vendita, 198 al giorno». `sells` is the app's { d =
+-- days for the whole batch, q = units on sale ahead of it (the player's
+-- own among them), v = sold a day }; with `left` of `n` crafts still to
+-- make, only their units are counted after the queue. Second value: the
+-- batch would wait over a day. nil without the app's figures.
+function N.SellsText(sells, left, n)
+	if type(sells) ~= "table" then return nil end
+	local d, q, v = tonumber(sells.d), tonumber(sells.q), tonumber(sells.v)
+	if not (d and q and positive(v)) or d ~= d or d < 0 or q < 0 then return nil end
+	n, left = tonumber(n), tonumber(left)
+	if n and left and n > 0 and left >= 0 and left < n then
+		d = (q + math.max(0, d * v - q) * left / n) / v
+	end
+	local when
+	if d <= 1 / 24 then
+		when = T("entro un'ora", "within the hour")
+	elseif d <= 1 then
+		when = T("in giornata", "within the day")
+	elseif d < 1.5 then
+		when = T("in poco più di un giorno", "in a little over a day")
+	else
+		when = string.format(T("in ~%d giorni", "in ~%d days"), math.floor(d + 0.5))
+	end
+	local sold = v >= 10 and string.format("%d", math.floor(v + 0.5)) or string.format("%.1f", v)
+	return string.format(T("si vende %s: %d in vendita, %s al giorno", "sells %s: %d on sale, %s a day"), when, math.floor(q + 0.5), sold), d > 1
+end
+ns.SellsText = N.SellsText
+
 -- What the planned crafts left make and use, for the verdict.
 local function plannedCrafts(lists)
 	local C = ns.CraftQueue
@@ -201,7 +230,7 @@ local function plannedCrafts(lists)
 		local n = tonumber(line.n) or 0
 		local left = n - (C and C.Done and C.Done(line.spell) or 0)
 		if sch and left > 0 then
-			out[#out + 1] = { spell = line.spell, sch = sch, left = left, name = ns.Plain(line.name or sch.name or ""),
+			out[#out + 1] = { spell = line.spell, sch = sch, left = left, n = n, sells = line.sells, name = ns.Plain(line.name or sch.name or ""),
 				profit = (tonumber(line.profit) and n > 0) and math.floor(line.profit * left / n + 0.5) or nil }
 		end
 	end
@@ -209,7 +238,9 @@ local function plannedCrafts(lists)
 end
 
 -- What to do with an item, in one line of plain words with the number:
--- { text, color, kind }, or nil when there is nothing to say. In order:
+-- { text, color, kind } (a planned craft also `sub`, how long its batch
+-- takes to sell, and `subColor`), or nil when there is nothing to say. In
+-- order:
 -- buy it (the plan's complete sets, saying which craft it is for and what
 -- else the set needs; a bargain; a trade between houses), a reagent of
 -- the plan you hold or one to wait for (its set cannot be completed),
@@ -218,9 +249,49 @@ end
 -- recipe worth learning, a piece of gear for you, a reagent to keep.
 -- `o`: { min = lowest price, gain = gear points, de = the disenchant
 -- advice (false: none) } when already known.
+-- Where the item under the mouse is, from the tooltip's own data:
+-- "equipped" (worn: nothing to sell or disenchant), "bound" (soulbound or
+-- otherwise not tradable: no auction for this copy), or nil.
+local NOT_TRADABLE = { [0] = true, [1] = true, [2] = true, [3] = true, [4] = true, [5] = true, [6] = true }
+local function boundText(t)
+	return type(t) == "string" and not ns.Secret(t) and (t == ITEM_SOULBOUND or t == ITEM_BIND_ON_PICKUP or t == ITEM_ACCOUNTBOUND
+		or t == ITEM_BNETACCOUNTBOUND or t == ITEM_BIND_QUEST)
+end
+function N.ItemState(data)
+	if type(data) ~= "table" then return nil end
+	local guid = data.guid
+	if type(guid) == "string" and not ns.Secret(guid) and C_Item and C_Item.GetItemLocation then
+		local ok, loc = pcall(C_Item.GetItemLocation, guid)
+		if ok and type(loc) == "table" and type(loc.IsEquipmentSlot) == "function" then
+			local ok2, worn = pcall(loc.IsEquipmentSlot, loc)
+			if ok2 and worn == true then return "equipped" end
+		end
+	end
+	local bindType = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.ItemBinding
+	for _, line in ipairs(type(data.lines) == "table" and data.lines or {}) do
+		if type(line) == "table" then
+			local bonding, text = line.bonding, line.leftText
+			-- Older tooltip data keeps its fields in `args`.
+			for _, a in ipairs(type(line.args) == "table" and line.args or {}) do
+				if type(a) == "table" and a.field == "bonding" then bonding = a.intVal end
+				if type(a) == "table" and a.field == "leftText" then text = a.stringVal end
+			end
+			if bindType and line.type == bindType and NOT_TRADABLE[bonding] then return "bound" end
+			if boundText(text) then return "bound" end
+		end
+	end
+	return nil
+end
+ns.ItemState = N.ItemState
+
 function N.Verdict(itemID, link, o)
 	if not itemID then return nil end
 	o = o or {}
+	-- What you wear: nothing to sell or disenchant.
+	if o.state == "equipped" then return { text = T("Lo indossi", "You wear it"), color = GREY, kind = "worn" } end
+	-- A bound copy cannot go to the auction house: a merchant or
+	-- disenchanting only.
+	local bound = o.state == "bound"
 	local d = ns.AppData()
 	local lists = ns.Lists()
 	local Q, G = ns.Queue, ns.Guard
@@ -282,7 +353,9 @@ function N.Verdict(itemID, link, o)
 	local planned = plannedCrafts(lists)
 	for _, k in ipairs(planned) do
 		if k.sch.out == itemID then
-			return { text = string.format(T("Crea %d", "Craft %d"), k.left) .. (k.profit and (" · " .. ns.Signed(k.profit)) or ""), color = GOLD, kind = "craft" }
+			-- Under it, how long the batch takes to sell behind the units on sale.
+			local sub, slow = N.SellsText(k.sells, k.left, k.n)
+			return { text = string.format(T("Crea %d", "Craft %d"), k.left) .. (k.profit and (" · " .. ns.Signed(k.profit)) or ""), color = GOLD, kind = "craft", sub = sub, subColor = slow and ORANGE or GREY }
 		end
 	end
 	local reset = d and type(d.reset) == "table" and type(d.reset.lines) == "table" and d.reset.lines or {}
@@ -295,12 +368,12 @@ function N.Verdict(itemID, link, o)
 	end
 
 	-- Sell.
-	for _, l in ipairs(lists.posts or {}) do
+	for _, l in ipairs(bound and {} or lists.posts or {}) do
 		if l.i == itemID and positive(l.normal) then
 			return { text = sellAt(itemID, l.normal, math.max(1, math.min(tonumber(l.n) or 1, math.max(1, bags(itemID))))), color = GREEN, kind = "sell" }
 		end
 	end
-	for _, l in ipairs(reset) do
+	for _, l in ipairs(bound and {} or reset) do
 		if l.i == itemID and (tonumber(l.lots) or 0) > 0 and bags(itemID) > 0 and G then
 			local c = ns.Char and ns.Char()
 			local posted = c and type(c.resetLots) == "table" and c.resetLots[itemID]
@@ -318,7 +391,7 @@ function N.Verdict(itemID, link, o)
 				return { text = T("Tienilo", "Keep it") .. (text and (": " .. text) or ""), color = GREY, kind = "keep" }
 			elseif l.action == "vendor" and G and G.VendorPrice(itemID) then
 				return { text = string.format(T("Al mercante: %s", "To a merchant: %s"), coins(G.VendorPrice(itemID))), color = ORANGE, kind = "vendor" }
-			elseif l.action == "sell" and positive(tonumber(l.value)) and positive(tonumber(l.n)) then
+			elseif l.action == "sell" and not bound and positive(tonumber(l.value)) and positive(tonumber(l.n)) then
 				return { text = sellAt(itemID, math.floor(l.value / l.n), l.n), color = GREEN, kind = "sell" }
 			elseif l.action == "craft" then
 				return { text = T("Crealo", "Craft with it") .. (text and (": " .. text) or ""), color = GOLD, kind = "craft" }
@@ -330,14 +403,14 @@ function N.Verdict(itemID, link, o)
 	-- disenchant it: neither selling it at auction nor to a merchant is
 	-- the word (the tooltip's disenchant line says so, Disenchant.lua).
 	local de = o.de
-	if de == nil and ns.Disenchant then de = ns.Disenchant.Advice(itemID, link) end
+	if de == nil and ns.Disenchant then de = ns.Disenchant.Advice(itemID, link, nil, o.state) end
 	local disenchant = de and de.value.best == "disenchant" and de.can
 
 	-- Without the app: what the bags hold that pays more at auction.
 	local min = o.min or (ns.GetPrice(itemID))
 	local cut = G and G.Cut() or 0.05
 	local vendor = G and G.VendorPrice(itemID)
-	if not disenchant and not d and G and bags(itemID) > 0 and (not link or ns.VariantFromLink(link) == "") then
+	if not disenchant and not bound and not d and G and bags(itemID) > 0 and (not link or ns.VariantFromLink(link) == "") then
 		local ask = G.Ask(itemID)
 		if ask and not (vendor and vendor >= math.floor(ask * (1 - cut))) then
 			return { text = sellAt(itemID, ask, bags(itemID)), color = GREEN, kind = "sell" }
@@ -345,7 +418,7 @@ function N.Verdict(itemID, link, o)
 	end
 
 	-- A merchant pays at once what the auction house would net at best.
-	if not disenchant and vendor and min and vendor >= math.floor(min * (1 - cut)) then
+	if not disenchant and vendor and (bound or (min and vendor >= math.floor(min * (1 - cut)))) then
 		return { text = string.format(T("Al mercante: %s", "To a merchant: %s"), coins(vendor)), color = ORANGE, kind = "vendor" }
 	end
 

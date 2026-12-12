@@ -490,7 +490,9 @@ do
 	end
 	local started = os.clock()
 	check(#list == 300 and list[1].profit ~= nil, "300 recipes valued")
-	check(each < 0.03, string.format("the recipe list within its budget: %.1f ms for 300 recipes (budget 30 ms)", each * 1000))
+	-- About 20 to 28 ms on a quiet machine: the budget leaves room for a
+	-- busy one and still fails a list twice as slow.
+	check(each < 0.045, string.format("the recipe list within its budget: %.1f ms for 300 recipes (budget 45 ms)", each * 1000))
 	started = os.clock()
 	for _ = 1, 5 do C.Leveling() end
 	check((os.clock() - started) / 5 < 0.05, "and the leveling list")

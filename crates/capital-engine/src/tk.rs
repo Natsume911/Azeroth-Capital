@@ -73,6 +73,31 @@ fn at_key(market: &MarketKey) -> String {
 const MARKETS_KEY: &str = "tk.markets";
 /// Setting: the items whose sales are estimates only (non-commodities).
 const ESTIMATES_KEY: &str = "tk.estimates";
+/// Setting: where the units on sale stood at the house's latest overview
+/// (`{at, items: [[id, ask, units within 5 % of it, units listed], …]}`),
+/// for the items that sold in its 24 hours.
+fn near_key(market: &MarketKey) -> String {
+    format!("{NEAR_PREFIX}{}", market.id())
+}
+pub(crate) const NEAR_PREFIX: &str = "tk.near:";
+/// The overview's band of the ask counts for a price book this close to
+/// it; older, every unit listed counts as before.
+const NEAR_FRESH: Timestamp = 3 * 3_600;
+
+/// Where the units on sale stood at the house's latest overview, when it is
+/// within [`NEAR_FRESH`] of `at` (the price book's snapshot).
+pub(crate) fn near_ask(db: &capital_store::Store, market: &MarketKey, at: Timestamp) -> Result<std::collections::HashMap<ItemId, capital_core::pricing::NearAsk>> {
+    #[derive(Deserialize)]
+    struct Stored {
+        at: Timestamp,
+        items: Vec<(ItemId, i64, u64, u64)>,
+    }
+    let Some(stored) = db.setting(&near_key(market))?.and_then(|v| serde_json::from_str::<Stored>(&v).ok()) else { return Ok(Default::default()) };
+    if (stored.at - at).abs() > NEAR_FRESH {
+        return Ok(Default::default());
+    }
+    Ok(stored.items.into_iter().filter(|(_, ask, _, _)| *ask > 0).map(|(id, ask, near, listed)| (id, capital_core::pricing::NearAsk { ask, near, listed })).collect())
+}
 /// Setting: item histories asked today (`day,count`).
 const DAY_COUNT_KEY: &str = "tk.items.day";
 
@@ -248,9 +273,16 @@ impl Engine {
         let mut sales = Vec::new();
         let mut prices = Vec::new();
         let mut estimates = Vec::new();
+        // Where the units on sale stand, for the items that sell.
+        let mut near: Vec<(ItemId, i64, u64, u64)> = Vec::new();
         for it in &overview.items {
             if it.estimate_only {
                 estimates.push(it.id);
+            }
+            if let (Some(ask), Some(n)) = (it.ask.filter(|a| *a > 0), it.near) {
+                if it.sold_24h.unwrap_or(0) > 0 && !it.estimate_only {
+                    near.push((it.id, ask, n, it.listed.max(n)));
+                }
             }
             let paid = it.price_paid().unwrap_or(0);
             for i in &slots {
@@ -274,6 +306,7 @@ impl Engine {
             db.mark_tk_daily_due(market)?;
         }
         db.set_setting(&at_key(market), &overview.taken_at.to_string())?;
+        db.set_setting(&near_key(market), &serde_json::json!({ "at": overview.taken_at, "items": near }).to_string())?;
         drop(db);
         if !estimates.is_empty() {
             let mut known = self.estimate_only_items()?;
@@ -510,6 +543,15 @@ mod tests {
         let words = e.item_liquidity(&market(), 14047, None, now).unwrap().unwrap();
         assert_eq!((words.sales_source.as_str(), words.sales_text.as_str()), ("house", "sales: measured here by auctionhouse.tk.gg, 24 h, at least"));
         assert!(e.tk_estimate_only(25).unwrap() && !e.tk_estimate_only(14047).unwrap());
+        // Where the units on sale stand: the price book reads the band of
+        // the ask (3 051 of 4 241 Runecloth within 5 % of 5s), not gear.
+        let near = near_ask(&e.db(), &market(), snap.taken_at).unwrap();
+        assert_eq!(near.get(&14047), Some(&capital_core::pricing::NearAsk { ask: 500, near: 3_051, listed: 4_241 }));
+        assert!(!near.contains_key(&25), "a non-commodity's units are not one queue");
+        let settings = e.settings().unwrap();
+        let book = crate::analysis::book_for(&e.db(), &settings, &market()).unwrap().unwrap().1;
+        assert_eq!(book.supply_ahead(14047, 499), Some((3_051, capital_core::pricing::AheadBasis::NearAsk)));
+        assert!(near_ask(&e.db(), &market(), snap.taken_at + 4 * 3_600).unwrap().is_empty(), "an overview hours older than the book is not used");
         let mut s = e.settings().unwrap();
         s.language = "it".into();
         e.save_settings(&s).unwrap();
@@ -536,6 +578,7 @@ mod tests {
         assert_eq!(tk_requests(&m).len(), before + 1);
         assert_eq!(e.sales_origin(&market(), now).unwrap(), SalesOrigin::default());
         assert!(e.db().history(&market(), 14047, 0).unwrap().iter().all(|r| r.at == T - 300));
+        assert!(near_ask(&e.db(), &market(), snap.taken_at).unwrap().is_empty(), "nor where the units stood");
     }
 
     #[test]

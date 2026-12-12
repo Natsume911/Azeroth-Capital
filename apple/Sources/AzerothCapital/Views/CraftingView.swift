@@ -272,13 +272,14 @@ struct PlannerView: View {
     }
 
     /// A batch of the plan on one row: `12×`, the recipe (a flag when an
-    /// event moves it, the event in its tooltip), what cut it short as a
-    /// tag, what it spends, then the profit's median and its range bar on
-    /// the plan's scale. The band in full coins and its odds are the
-    /// tooltip.
+    /// event moves it, the event in its tooltip), what cut it short and how
+    /// long it takes to sell as tags, what it spends, then the profit's
+    /// median and its range bar on the plan's scale. The band in full
+    /// coins, its odds and the sentence on the units already on sale are
+    /// the tooltip.
     private func craftRow(_ c: PlannedCraft, scale: RangeScale) -> some View {
-        let tags: [RowTag] = [Fmt.limitTag(stop: "", limit: c.limit)].compactMap { $0 }
-        let tip = ([c.name] + Fmt.outcomeTip(c.outcome, fallback: c.expectedProfit)).joined(separator: "\n")
+        let tags: [RowTag] = [Fmt.limitTag(stop: "", limit: c.limit), Fmt.sellDaysTag(c.sellDays)].compactMap { $0 }
+        let tip = ([c.name] + Fmt.outcomeTip(c.outcome, fallback: c.expectedProfit) + [c.sellText].compactMap { $0 }).joined(separator: "\n")
         return HStack(spacing: 8) {
             Text(verbatim: "\(c.crafts)×").monospacedDigit().frame(width: 44, alignment: .trailing)
             Text(c.name).lineLimit(1).truncationMode(.tail).help(c.name)

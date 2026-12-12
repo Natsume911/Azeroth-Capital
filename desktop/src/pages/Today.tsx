@@ -297,8 +297,9 @@ function FoldedRows<T>(p: { rows: T[]; value: (r: T) => number; row: (r: T, i: n
 /**
  * A line of the plan on one row: its symbol and `12× name`, the tags of
  * why it has that quantity (a sale's length and speed, the limit that cut
- * it), the median and its band as a bar; the band in words and the whole
- * reason in its tooltip. A click opens the item.
+ * it, how long a batch takes to sell), the median and its band as a bar;
+ * the band in words, the whole reason and the units already on sale in
+ * its tooltip. A click opens the item.
  */
 function PlanLine(p: { l: PlanLineInfo; scale: RangeScale | null }) {
   const l = p.l;
@@ -307,6 +308,7 @@ function PlanLine(p: { l: PlanLineInfo; scale: RangeScale | null }) {
   const name = `${Fmt.int(l.quantity)}× ${l.name}`;
   const speed = Fmt.speedChip(l.speed);
   const limit = Fmt.limitChip(l.stop, l.limit);
+  const sells = Fmt.sellDaysChip(l.sell_days);
   const inert = l.item_id === 0;
   // A sale's reason is its length and speed, already on the chips.
   const chipsSayWhy = l.kind === "sell" && l.stop === "whole";
@@ -320,9 +322,10 @@ function PlanLine(p: { l: PlanLineInfo; scale: RangeScale | null }) {
         {l.duration_hours !== null && <Chip text={`${l.duration_hours} h`} color="var(--secondary)" />}
         {speed && <Chip text={speed} color={Fmt.sellSpeedColor(l.speed)} />}
         {limit && <Chip text={limit.text} color={limit.color} />}
+        {sells && <Chip text={sells.text} color={sells.color} />}
       </span>
       <OutcomeFigure o={l.outcome} fallback={l.outcome.mean} loss scale={p.scale} tip={false} />
-      {tip.pop(<TipLines title={name} lines={Fmt.outcomeTip(l.outcome, l.outcome.mean)} note={chipsSayWhy ? null : l.why || null} />)}
+      {tip.pop(<TipLines title={name} lines={Fmt.outcomeTip(l.outcome, l.outcome.mean)} note={[chipsSayWhy ? null : l.why || null, l.sell_text]} />)}
     </button>
   );
 }

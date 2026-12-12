@@ -314,5 +314,38 @@ do
 	check(#(AzerothCapitalDB.errors or {}) == 0, "no error recorded: " .. joined((function() local t = {} for _, e in ipairs(AzerothCapitalDB.errors or {}) do t[#t + 1] = e.m end return t end)()))
 end
 
+-- ------------------------------------------------ a bound copy, a worn one
+do
+	-- At auction it nets the most (1g 1s): the usual word is to post it.
+	prices(10917)
+	local t = tooltip(HELM)
+	check(has(lineWith(t, "isincanto ~"), "Mettilo all'asta"), "an unbound copy: put it up for auction")
+	-- The same helm, soulbound in the bags (the tooltip's binding line):
+	-- no auction for it, so disenchanting is the word.
+	Enum.TooltipDataLineType = Enum.TooltipDataLineType or { ItemBinding = 20 }
+	local bound = { id = HELM, lines = { { type = Enum.TooltipDataLineType.ItemBinding, bonding = 3, leftText = "Soulbound" } } }
+	t = mock.newTooltip(mock.link(HELM))
+	mock.tooltipHooks[1](t, bound)
+	local line = lineWith(t, "isincanto ~")
+	check(line and has(line, "Disincantalo") and has(line, "asta: è vincolato") and not has(line, "Mettilo all'asta"), "a bound copy: never the auction house: " .. tostring(line))
+	check(not has(t.lines[1], "Vendi a"), "and the first line does not say to sell it at auction: " .. tostring(t.lines[1]))
+	-- The binding line read from older tooltip data (its fields in args).
+	local old = { id = HELM, lines = { { type = Enum.TooltipDataLineType.ItemBinding, args = { { field = "bonding", intVal = 3 } } } } }
+	check(ns.ItemState(old) == "bound", "the binding read from args too")
+	check(ns.ItemState({ id = HELM, lines = { { leftText = ITEM_SOULBOUND or "Soulbound" } } }) == (ITEM_SOULBOUND and "bound" or nil), "or from the client's own word for it")
+	check(ns.ItemState({ id = HELM, lines = { { type = Enum.TooltipDataLineType.ItemBinding, bonding = 7 } } }) == nil, "bind on equip, not yet bound: still tradable")
+	-- Worn: nothing to sell or disenchant.
+	local location = C_Item.GetItemLocation
+	C_Item.GetItemLocation = function(guid) return { IsEquipmentSlot = function() return guid == "Item-worn" end } end
+	t = mock.newTooltip(mock.link(HELM))
+	mock.tooltipHooks[1](t, { id = HELM, guid = "Item-worn" })
+	check(has(t.lines[1], "Lo indossi") and not lineWith(t, "isincanto ~"), "a worn piece: «Lo indossi», no disenchant line: " .. joined(t.lines))
+	t = mock.newTooltip(mock.link(HELM))
+	mock.tooltipHooks[1](t, { id = HELM, guid = "Item-in-bags" })
+	check(lineWith(t, "isincanto ~") ~= nil, "a copy in the bags still gets its advice")
+	C_Item.GetItemLocation = location
+	prices(9000)
+end
+
 io.write(string.format("disenchant tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

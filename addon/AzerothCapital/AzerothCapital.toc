@@ -46,6 +46,7 @@ Native.lua
 NativeAuction.lua
 NativeCraft.lua
 Disenchant.lua
+Calendar.lua
 Terminal.lua
 Minimap.lua
 Options.lua

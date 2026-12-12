@@ -243,6 +243,20 @@ enum Command {
         /// With --source tk: items of the sample (default 300).
         #[arg(long, default_value_t = 300)]
         items: usize,
+        /// With --source tk: the supply test instead. The sample adds the
+        /// products of the database's recipes that sold 10 or more in the
+        /// house's last 24 hours and their materials; the plan of the
+        /// crafts is made again at the end of each day by the rule before
+        /// (the share of the sales only) and by the rules that weigh the
+        /// units already on sale (bound and ranked with a longest wait of
+        /// 1, 2 and 3 days, bound alone with 1 and 3), and each batch is
+        /// sold through the hours that followed (the hour's sales taken
+        /// from the cheapest units first): gold realised, gold tied up,
+        /// units unsold, listings expired, each day from the same gold and
+        /// with one purse carried from day to day. Budgets as --budget
+        /// (default 300,5000).
+        #[arg(long)]
+        supply: bool,
         /// With --source tk: a folder for the downloaded data.
         #[arg(long)]
         cache: Option<PathBuf>,
@@ -981,6 +995,118 @@ fn print_calibration(r: &capital_engine::calibrate::CalibrationReport) {
     }
 }
 
+/// `capital backtest --source tk --supply`.
+fn print_supply(market: &MarketKey, r: &capital_core::backtest::supply::SupplyReport) {
+    let g = |c: f64| c / 10_000.0;
+    println!();
+    println!(
+        "Supply test of the plan of the crafts at {}: {} days of decisions{}; {} products sold hour by hour in the sample, {} recipes priced on some day.",
+        market.id(),
+        r.decision_days,
+        match (r.first_day, r.last_day) {
+            (Some(a), Some(b)) => format!(", {} to {}", show_day(a), show_day(b)),
+            _ => String::new(),
+        },
+        r.products,
+        r.recipes
+    );
+    if r.decision_days == 0 {
+        println!("Nothing to score: the sample needs a week of hours before a decision and three days after it.");
+        return;
+    }
+    println!("Each plan made at the end of its day, each batch put on sale at the next hour and sold through the hours that followed (three 24-hour listings, then a merchant).");
+    println!("Gold-days: copper of materials times the days until each unit sold (three days for what never did). Per gold-day: realised gold over gold-days tied up.");
+    for (budget, results) in &r.results {
+        println!();
+        println!("Budget {}g a day:", budget / 10_000);
+        println!("{:<52} | {:>7} {:>5} | {:>9} {:>9} {:>9} | {:>10} {:>8} | {:>8} {:>8} {:>8} {:>8} | {:>9}", "variant", "batches", "loss", "expected", "realised", "spent", "gold-days", "per g-d", "units", "unsold", "expired", "in a day", "deposits");
+        for x in results {
+            println!(
+                "{:<52} | {:>7} {:>4.0}% | {:>8.2}g {:>8.2}g {:>8.2}g | {:>9.1}g {:>8.4} | {:>8.0} {:>8.1} {:>8.1} {:>7.0}% | {:>8.2}g",
+                x.name,
+                x.batches,
+                if x.batches > 0 { x.losses as f64 * 100.0 / x.batches as f64 } else { 0.0 },
+                g(x.expected as f64),
+                g(x.realised),
+                g(x.spent as f64),
+                g(x.gold_days),
+                x.per_gold_day().unwrap_or(0.0),
+                x.units,
+                x.unsold,
+                x.expired,
+                if x.units > 0.0 { x.units_within_day * 100.0 / x.units } else { 0.0 },
+                g(x.deposits)
+            );
+        }
+    }
+    println!();
+    println!("Each variant against the first, the same days (95 % intervals resample the days):");
+    print_supply_comparisons(r);
+    println!();
+    println!("The purse carried from day to day: each day's plan made with the gold of that moment (its reserve kept), the units still on sale counted as yours; the materials paid at once, the gold of each sale back as it is made; after the last plan, its listings run out. Intervals (95 %) resample the purse's days: the first variant's profit, and each other's difference paired day by day.");
+    for (start, row) in &r.rolling {
+        println!();
+        println!("Starting with {}g:", start / 10_000);
+        println!("{:<52} | {:>7} | {:>10} {:>10} {:>10} | {:>10} {:>8} | {:>8} {:>8} {:>8} | {:>9}", "variant", "batches", "end", "profit", "spent", "gold-days", "per g-d", "units", "unsold", "expired", "deposits");
+        for x in row {
+            println!(
+                "{:<52} | {:>7} | {:>9.2}g {:>+9.2}g {:>9.2}g | {:>9.1}g {:>8.4} | {:>8.0} {:>8.1} {:>8.1} | {:>8.2}g",
+                x.name,
+                x.batches,
+                g(x.end),
+                g(x.profit()),
+                g(x.spent),
+                g(x.gold_days),
+                x.per_gold_day().unwrap_or(0.0),
+                x.units,
+                x.unsold,
+                x.expired,
+                g(x.deposits)
+            );
+        }
+    }
+    print_rolling_comparisons(r);
+}
+
+fn print_rolling_comparisons(r: &capital_core::backtest::supply::SupplyReport) {
+    let g = |c: f64| c / 10_000.0;
+    println!();
+    println!("Each purse against the first's:");
+    for (label, c) in &r.rolling_comparisons {
+        println!(
+            "  {:>5}g  {:<90}  first {:>+9.2}g [{:>+9.2}, {:>+9.2}]  this {:>+9.2}g  difference {:>+9.2}g [{:>+9.2}, {:>+9.2}]  {}",
+            c.start / 10_000,
+            label,
+            g(c.a_profit),
+            g(c.a_ci.0),
+            g(c.a_ci.1),
+            g(c.b_profit),
+            g(c.diff),
+            g(c.diff_ci.0),
+            g(c.diff_ci.1),
+            if c.within() { "within the first's interval" } else { "below the first's interval" }
+        );
+    }
+}
+
+fn print_supply_comparisons(r: &capital_core::backtest::supply::SupplyReport) {
+    let g = |c: f64| c / 10_000.0;
+    for (label, c) in &r.comparisons {
+        println!(
+            "  {}g  {:<90}  realised a day {:>+8.2}g [{:>+8.2}, {:>+8.2}]  per gold-day {:>+8.4} [{:>+8.4}, {:>+8.4}]  {}",
+            c.budget / 10_000,
+            label,
+            g(c.diff_per_day),
+            g(c.diff_ci.0),
+            g(c.diff_ci.1),
+            c.per_gold_day_diff,
+            c.per_gold_day_ci.0,
+            c.per_gold_day_ci.1,
+            if c.per_gold_day_holds() { "at least as good per gold-day" } else { "worse per gold-day" }
+        );
+    }
+}
+
 fn print_allocation(market: &MarketKey, r: &capital_core::backtest::decisions::AllocationReport) {
     use capital_core::backtest::decisions::TOLERANCE;
     let g = |c: f64| c / 10_000.0;
@@ -1560,8 +1686,12 @@ fn run(cli: Cli) -> Result<(), String> {
         Command::Plan { budget, bank } => {
             let p = engine.production_plan(&market, None, money_arg(&budget)?, bank).map_err(e)?;
             println!("Cash available {} — needed {} — expected profit {}", format_money(p.cash_available), format_money(p.cash_needed), format_money(p.expected_profit));
-            for c in &p.crafts {
+            let words = engine.plan_sell_words(&market, &p, t).map_err(e)?;
+            for (c, w) in p.crafts.iter().zip(words) {
                 println!("  {:>3} × {:<36} cash {:>14} profit {:>14}", c.crafts, c.name, format_money(c.cash), format_money(c.expected_profit));
+                if let Some((_, text)) = w {
+                    println!("        {text}");
+                }
             }
             println!("Shopping list:");
             for s in &p.shopping {
@@ -1835,6 +1965,30 @@ fn run(cli: Cli) -> Result<(), String> {
                 std::thread::sleep(std::time::Duration::from_secs(10));
             }
         }
+        Command::Backtest { source: Some(source), items, cache, supply: true, budget, .. } => {
+            if source != "tk" {
+                return Err(format!("unknown source `{source}` (expected tk)"));
+            }
+            // The recipes and the catalogue from the app's database; the
+            // prices and sales from the sample, in a database of its own.
+            let (catalogue, recipes) = engine.planning_inputs().map_err(e)?;
+            if recipes.is_empty() {
+                return Err("no recipes in the database: run `capital refresh --catalogue` first".into());
+            }
+            let check = Engine::in_memory(std::sync::Arc::new(capital_sources::http::UreqClient::new(capital_sources::USER_AGENT))).map_err(e)?;
+            println!("Reading the sample of {} from auctionhouse.tk.gg (one item at a time, about 3 s apart)…", market.id());
+            let sample = check.tk_sample(&market, items, cache.as_deref(), &recipes).map_err(e)?;
+            println!(
+                "Sample {}: {} items asked, {} read from the cache, {} downloaded, {} without a history.",
+                sample.key, sample.asked, sample.cached, sample.downloaded, sample.missing
+            );
+            let mut spec = capital_core::backtest::supply::SupplySpec::default();
+            if let Some(b) = budget.filter(|b| !b.is_empty()) {
+                spec.budgets = b.iter().map(|g| gold_arg(g)).collect::<Result<_, _>>()?;
+            }
+            let r = capital_engine::tk_check::backtest_supply(&sample, &catalogue, &recipes, &spec);
+            print_supply(&market, &r);
+        }
         Command::Backtest { source: Some(source), items, cache, .. } => {
             if source != "tk" {
                 return Err(format!("unknown source `{source}` (expected tk)"));
@@ -1843,7 +1997,7 @@ fn run(cli: Cli) -> Result<(), String> {
             // house in the app's.
             let check = Engine::in_memory(std::sync::Arc::new(capital_sources::http::UreqClient::new(capital_sources::USER_AGENT))).map_err(e)?;
             println!("Reading the sample of {} from auctionhouse.tk.gg (one item at a time, about 3 s apart)…", market.id());
-            let sample = check.tk_sample(&market, items, cache.as_deref()).map_err(e)?;
+            let sample = check.tk_sample(&market, items, cache.as_deref(), &[]).map_err(e)?;
             println!(
                 "Sample {}: {} items asked, {} read from the cache, {} downloaded, {} without a history.",
                 sample.key, sample.asked, sample.cached, sample.downloaded, sample.missing

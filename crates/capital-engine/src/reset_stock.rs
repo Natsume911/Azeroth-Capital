@@ -479,6 +479,7 @@ fn limit_text(settings: &Settings, limit: Option<QuantityLimit>) -> Option<Strin
         QuantityLimit::Cooldown => t("Uno solo: c'è un tempo di ricarica.", "Just one: it has a cooldown."),
         QuantityLimit::Price => t("Di più renderebbe meno: il prezzo scende con quante ne metti in vendita.", "More would earn less: the price falls with the units you list."),
         QuantityLimit::Liquidity => t("Di più non si venderebbe abbastanza spesso da ripagarsi.", "More would not sell often enough to pay for itself."),
+        QuantityLimit::SupplyAhead => t("Di più aspetterebbe troppo dietro quelli già in vendita.", "More would wait too long behind the units already on sale."),
     })
 }
 
@@ -587,7 +588,9 @@ impl Engine {
                 curves.entry(e.product_id).or_insert(self.front_curve(market, e.product_id)?);
             }
         }
-        let ctx = PlanContext { quantity: QUANTITY_RULE, within_share: true, curves, bands: None, risk: applied_risk(&settings), seed: SEED };
+        // Stock for the reset waits for the raid week on purpose: the
+        // units on sale today do not bound it.
+        let ctx = PlanContext { quantity: QUANTITY_RULE, supply: capital_core::planner::SupplyRule::Shown, within_share: true, curves, bands: None, risk: applied_risk(&settings), seed: SEED };
         let params = PlannerParams {
             budget: free,
             reserve: 0.0,

@@ -34,6 +34,10 @@ pub struct ImportReport {
     /// Items priced by a full auction house scan made in game (0 when the
     /// save had none newer than the prices already known).
     pub scanned_items: u32,
+    /// Events of the game's own calendar the addon read in game (0 when the
+    /// save had none newer than those already known).
+    #[serde(default)]
+    pub calendar_events: u32,
 }
 
 /// The in-game scan as a market snapshot of its house. One scan cannot tell
@@ -119,6 +123,11 @@ fn within_clock(export: &mut capital_savedvars::export::AddonExport, now: i64) {
         export.scan = None;
     }
     export.other_scans.retain(|s| s.at <= ahead);
+    // A reading of the game's calendar from the future would hide every
+    // later one.
+    if export.calendar.as_ref().is_some_and(|c| c.read_at > ahead) {
+        export.calendar = None;
+    }
 }
 
 /// What the app expected of one craft when a batch was reported.
@@ -295,6 +304,10 @@ impl Engine {
             report.recipes = db.upsert_recipes("addon", &export.recipes, now)? as u32;
         }
         drop(db);
+        // The game's own calendar, merged into the app's.
+        if let Some(calendar) = &export.calendar {
+            report.calendar_events = self.keep_game_calendar(calendar, export.client.region.as_deref(), now)?;
+        }
         self.note_craft_expectations(&export.produced, now)?;
         // The player's own auctions and how they ended, the time played,
         // and what came of the app's advice.
@@ -391,6 +404,7 @@ impl Engine {
             total.trainer_lines += r.trainer_lines;
             total.maps += r.maps;
             total.recipes += r.recipes;
+            total.calendar_events += r.calendar_events;
             total.items += r.items;
             total.merchant_offers += r.merchant_offers;
             total.warnings.extend(r.warnings);

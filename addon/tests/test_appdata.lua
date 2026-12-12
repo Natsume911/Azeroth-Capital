@@ -24,7 +24,7 @@ for _, n in ipairs(d.notices) do assert(type(n.text) == "string", "notice") end
 assert(type(d.paid) == "table", "prices paid")
 for id, p in pairs(d.paid) do assert(type(id) == "number" and p.c > 0 and p.n > 0, "a price paid") end
 assert(type(d.chars) == "table", "lists by character")
-local paths, carried, todays, sets
+local paths, carried, todays, sets, sells
 for guid, lists in pairs(d.chars) do
 	-- Complete sets: each craft's reagents for one craft, each purchase the
 	-- crafts it serves (the units for each add up to the line); the plan's
@@ -37,6 +37,11 @@ for guid, lists in pairs(d.chars) do
 		end
 		spells[k.spell] = true
 		sets = (sets or 0) + 1
+		-- How long the batch takes to sell: days, units on sale ahead, sales a day.
+		if k.sells ~= nil then
+			assert(type(k.sells) == "table" and k.sells.d >= 0 and k.sells.q >= 0 and k.sells.v > 0, "a batch's time to sell")
+			sells = (sells or 0) + 1
+		end
 	end
 	for _, l in ipairs(lists.shopping) do
 		assert(type(l.u) == "table" and #l.u > 0, "a purchase names the crafts it is for")
@@ -118,6 +123,7 @@ assert((paths or 0) > 0, "the demo character has a profession to level: its path
 assert((carried or 0) > 0, "Blackwater is cheaper in the demo: what to buy there must be in the file")
 assert((todays or 0) > 0, "the demo character's plan of the day must be in the file")
 assert((sets or 0) > 0, "the demo plans crafts: their sets must be in the file")
+assert((sells or 0) > 0, "the demo's products have sales a day: how long their batches take to sell must be in the file")
 local extra = 0
 for k in pairs(env) do if k ~= "AzerothCapitalAppData" then extra = extra + 1 end end
 assert(extra == 0, "AppData.lua defined unexpected globals")

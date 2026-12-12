@@ -37,6 +37,37 @@ const REFERENCE_WINDOW: i64 = 14 * DAY;
 /// houses in both readings (`capital backtest --allocation`); see the
 /// changelog for the figures.
 pub const QUANTITY_RULE: capital_core::planner::QuantityRule = capital_core::planner::QuantityRule::Share;
+/// What the units already on sale do to the plan's batches: each says how
+/// long it takes to sell behind them and stops where its last unit would
+/// wait past [`SUPPLY_WAIT_DAYS`]; the crafts are ranked by return on the
+/// copper, as before. Chosen by the supply test on real hourly data of two
+/// houses (`capital backtest --source tk --supply`, budgets of 3 g to
+/// 300 g): each day from a small budget that stays small, the owner's case,
+/// it kept 98 % or more of the plan before's gold and left a sixth to a
+/// half as many units unsold on the Roleplay house; with one purse carried
+/// from day to day its gold stayed within 1 % of the plan before on the
+/// Roleplay house and above it on the Normal one. Ranking by return a day
+/// (`SupplyRule::Ranked`) sold faster but cost a fifth to a third of the
+/// gold at small budgets on the Roleplay house (a tenth to a fifth on the
+/// Normal one); see the changelog for the figures.
+/// `SupplyRule::Shown` puts back the plan before it, the days to sell still
+/// shown.
+pub const SUPPLY_RULE: capital_core::planner::SupplyRule = capital_core::planner::SupplyRule::Bound;
+/// The longest a batch's last unit may wait to sell behind the units on
+/// sale and the player's own, under [`SUPPLY_RULE`]: three long auctions
+/// (`capital_core::planner::SUPPLY_WAIT_DAYS`). One day sold fastest but
+/// cost 10 to 13 % of the gold at small budgets on the Roleplay house (5
+/// to 8 % on the Normal one).
+pub const SUPPLY_WAIT_DAYS: f64 = capital_core::planner::SUPPLY_WAIT_DAYS;
+
+/// "over a day", "over 3 days": past the longest wait a batch may have.
+pub(crate) fn wait_words(settings: &Settings) -> String {
+    if SUPPLY_WAIT_DAYS <= 1.0 {
+        tr(settings, "oltre un giorno", "over a day")
+    } else {
+        tr(settings, &format!("oltre {SUPPLY_WAIT_DAYS:.0} giorni"), &format!("over {SUPPLY_WAIT_DAYS:.0} days"))
+    }
+}
 /// Whether the prudent and balanced profiles change the plan. They do once
 /// the prudent plan is shown, on the decision test, to lose less on the
 /// worst fifth of the days than the bold one; until then the choice is
@@ -58,9 +89,13 @@ pub(crate) fn book_for(db: &Store, settings: &Settings, market: &MarketKey) -> R
     // What each item sold for this past week here: no sale is expected far
     // above it (a lone auction at ten times the price is no market).
     let usual = db.usual_prices(market, snapshot.taken_at)?;
+    // Where the units on sale stand (the house's overview from
+    // auctionhouse.tk.gg), for the batches' time to sell.
+    let near = if settings.tk_sales { crate::tk::near_ask(db, market, snapshot.taken_at)? } else { HashMap::new() };
     let book = PriceBook::new(&snapshot, &items, settings.fees_for(market.house))
         .with_strategy(settings.sell_strategy)
-        .with_usual((*usual).clone());
+        .with_usual((*usual).clone())
+        .with_near_ask(near);
     Ok(Some((snapshot, book)))
 }
 
@@ -297,6 +332,41 @@ pub(crate) fn coins(copper: i64) -> String {
     }
 }
 
+/// When a batch sells, in words: within the hour, within the day, a little
+/// over a day, about N days.
+fn sell_when(settings: &Settings, days: f64) -> String {
+    if days <= 1.0 / 24.0 {
+        tr(settings, "entro un'ora", "within the hour")
+    } else if days <= 1.0 {
+        tr(settings, "in giornata", "within the day")
+    } else if days < 1.5 {
+        tr(settings, "in poco più di un giorno", "in a little over a day")
+    } else {
+        let n = days.round();
+        tr(settings, &format!("in ~{n:.0} giorni"), &format!("in ~{n:.0} days"))
+    }
+}
+
+/// How long a batch of `units` takes to sell behind the units on sale (the
+/// player's own among them) at the sales a day the plan counts, and the
+/// sentence that says it with where the sales come from: "Sells in ~2
+/// days: 319 on sale, 198 a day (measured here by auctionhouse.tk.gg, at
+/// least)."
+pub(crate) fn sell_time_words(settings: &Settings, t: &capital_core::planner::SellTime, units: f64, origin: &crate::tk::SalesOrigin) -> (f64, String) {
+    let on_sale = t.ahead + t.held;
+    let days = if t.sold_per_day > 0.0 { (on_sale as f64 + units) / t.sold_per_day } else { f64::INFINITY };
+    let sold = if t.sold_per_day >= 10.0 { format!("{:.0}", t.sold_per_day) } else { format!("{:.1}", t.sold_per_day) };
+    let source = if origin.by_tk() {
+        tr(settings, " (misurate qui da auctionhouse.tk.gg, almeno)", " (measured here by auctionhouse.tk.gg, at least)")
+    } else if origin.measured() {
+        tr(settings, " (misurate qui)", " (measured here)")
+    } else {
+        tr(settings, " (stima della regione)", " (the region's estimate)")
+    };
+    let when = sell_when(settings, days);
+    (days, tr(settings, &format!("Si vende {when}: {on_sale} in vendita, {sold} al giorno{source}."), &format!("Sells {when}: {on_sale} on sale, {sold} a day{source}.")))
+}
+
 pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String> {
     let list = |names: &[String]| {
         let shown = names.iter().take(4).map(String::as_str).collect::<Vec<_>>().join(", ");
@@ -362,6 +432,18 @@ pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String>
             list(&p.crumbs)
         ));
     }
+    if !p.behind.is_empty() {
+        let n = p.behind.len();
+        let wait = wait_words(settings);
+        notes.push(format!(
+            "{}: {}.",
+            match n {
+                1 => tr(settings, &format!("1 ricetta esclusa perché aspetterebbe {wait} dietro quelli già in vendita"), &format!("1 recipe left out: it would wait {wait} behind the units already on sale")),
+                _ => tr(settings, &format!("{n} ricette escluse perché aspetterebbero {wait} dietro quelli già in vendita"), &format!("{n} recipes left out: they would wait {wait} behind the units already on sale")),
+            },
+            list(&p.behind)
+        ));
+    }
     if !p.slow.is_empty() {
         let n = p.slow.len();
         notes.push(format!(
@@ -413,6 +495,22 @@ impl Engine {
         } else {
             self.plan_with_stock(market, character_id, budget, |c| c.stock(&[Location::Bags]))
         }
+    }
+
+    /// Each planned batch's days to sell and the sentence that says them
+    /// ([`sell_time_words`]), in the plan's order.
+    pub fn plan_sell_words(&self, market: &MarketKey, plan: &ProductionPlan, now: Timestamp) -> Result<Vec<Option<(f64, String)>>> {
+        let settings = self.settings()?;
+        let origin = self.sales_origin(market, now)?;
+        Ok(plan.crafts.iter().map(|c| c.sell_time.as_ref().map(|t| sell_time_words(&settings, t, c.units, &origin))).collect())
+    }
+
+    /// The catalogue's items and the recipes plans are made of: for the
+    /// tests that make plans on other data (`capital backtest --source tk
+    /// --supply`).
+    pub fn planning_inputs(&self) -> Result<(Vec<capital_core::item::ItemInfo>, Vec<capital_core::recipe::Recipe>)> {
+        let db = self.db();
+        Ok((db.items()?, merged_recipes(&db)?))
     }
 
     /// The character a plan of `market` is for (asked, or the market's
@@ -478,7 +576,7 @@ impl Engine {
         let tuning = self.tuning(now)?;
         let (psi, stretch) = tuning.band_tuning();
         let tuned = bands.picks_ok().filter(|_| psi != 0.0 || stretch != 1.0).map(|b| b.tuned(psi, stretch));
-        let ctx = PlanContext { quantity: QUANTITY_RULE, within_share: true, curves, bands: bands.picks_ok(), risk, seed: book.taken_at as u64 };
+        let ctx = PlanContext { quantity: QUANTITY_RULE, supply: SUPPLY_RULE, within_share: true, curves, bands: bands.picks_ok(), risk, seed: book.taken_at as u64 };
         let params = PlannerParams {
             budget: budget.unwrap_or_else(|| character.map(|c| c.money).unwrap_or(0)).max(0),
             reserve: settings.planner_reserve,
@@ -487,6 +585,7 @@ impl Engine {
             known_only: character.is_some(),
             // Products waiting to be sold, wherever they are.
             own_supply: character.map(|c| c.stock(&[Location::Bags, Location::Bank, Location::Mail, Location::Auctions])).unwrap_or_default(),
+            wait_days: Some(SUPPLY_WAIT_DAYS),
             ..Default::default()
         };
         let mut p = plan_with(&book, &recipes, &evaluations, &stock, &params, &ctx);

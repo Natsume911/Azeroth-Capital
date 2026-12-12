@@ -368,6 +368,55 @@ fn views_follow_the_markets_crafter_not_the_last_alt_played() {
 }
 
 #[test]
+fn every_planned_batch_says_how_long_it_takes_to_sell_behind_the_units_on_sale() {
+    let (e, m) = demo();
+    let plan = e.production_plan(&m, None, None, true).unwrap();
+    assert!(!plan.crafts.is_empty());
+    assert_eq!(plan.supply_rule, crate::analysis::SUPPLY_RULE);
+    let settings = e.settings().unwrap();
+    let book = crate::analysis::book_for(&e.db(), &settings, &m).unwrap().unwrap().1;
+    for c in &plan.crafts {
+        let t = c.sell_time.expect("every batch with sales a day has its time to sell");
+        // The units a listing at the counted price waits behind: the demo's
+        // snapshot keeps its order book, so those at or near that price.
+        let counted = book.craft_sale_price(c.product_id).unwrap();
+        assert_eq!(Some((t.ahead, t.basis)), book.supply_ahead(c.product_id, counted), "{}", c.name);
+        assert_eq!(t.basis, capital_core::pricing::AheadBasis::OrderBook);
+        assert!(t.ahead <= book.quote(c.product_id).unwrap().quantity);
+        assert!(t.sold_per_day > 0.0 && (t.days - (t.ahead as f64 + t.held as f64 + c.units) / t.sold_per_day).abs() < 1e-9, "{t:?}");
+        // The rule in use: no batch waits longer than the longest wait.
+        assert!(t.days <= crate::analysis::SUPPLY_WAIT_DAYS + 1e-9, "{} {t:?}", c.name);
+    }
+    assert_eq!(crate::analysis::wait_words(&crate::Settings { language: "en".into(), ..Default::default() }), "over 3 days");
+    assert_eq!(crate::analysis::wait_words(&crate::Settings { language: "it".into(), ..Default::default() }), "oltre 3 giorni");
+    // The sentence: when, the units on sale ahead, the sales a day and where
+    // they come from (the demo's are the region's estimate).
+    let words = e.plan_sell_words(&m, &plan, NOW).unwrap();
+    assert_eq!(words.len(), plan.crafts.len());
+    let (days, text) = words[0].clone().unwrap();
+    let t = plan.crafts[0].sell_time.unwrap();
+    assert!((days - t.days).abs() < 1e-9);
+    assert!(text.starts_with("Sells ") && text.contains(&format!(": {} on sale, ", t.ahead + t.held)) && text.ends_with(" a day (the region's estimate)."), "{text}");
+    // Today's lines of crafts carry it, for their own crafts.
+    let today = e.today(&m, None, NOW).unwrap();
+    let crafts: Vec<_> = today.lines.iter().filter(|l| l.kind == "craft").collect();
+    assert!(!crafts.is_empty());
+    for l in crafts {
+        assert!(l.sell_days.is_some_and(|d| d > 0.0) && l.sell_text.as_deref().is_some_and(|s| s.contains(" on sale, ")), "{l:?}");
+    }
+    // And the addon gets the days, the units ahead and the sales a day.
+    let lua = crate::addon_data::render(&e.addon_payload(&m, None, &[], NOW).unwrap());
+    assert!(lua.contains(" sells = { d = "), "{}", &lua[..lua.len().min(400)]);
+    // In Italian too.
+    let it = crate::Settings { language: "it".into(), ..Default::default() };
+    let (_, text) = crate::analysis::sell_time_words(&it, &capital_core::planner::SellTime { ahead: 289, basis: capital_core::pricing::AheadBasis::Listed, held: 30, sold_per_day: 198.0, days: 0.0, cap: 0 }, 27.0, &crate::tk::SalesOrigin { source: capital_store::TK_SOURCE.into(), hours: 23.0 });
+    assert_eq!(text, "Si vende in ~2 giorni: 319 in vendita, 198 al giorno (misurate qui da auctionhouse.tk.gg, almeno).");
+    let (days, text) = crate::analysis::sell_time_words(&crate::Settings { language: "en".into(), ..Default::default() }, &capital_core::planner::SellTime { ahead: 35, basis: capital_core::pricing::AheadBasis::NearAsk, held: 0, sold_per_day: 108.0, days: 0.0, cap: 0 }, 5.0, &Default::default());
+    assert!((days - 40.0 / 108.0).abs() < 1e-9);
+    assert_eq!(text, "Sells within the day: 35 on sale, 108 a day (the region's estimate).");
+}
+
+#[test]
 fn planner_notes_are_one_line_per_reason_in_the_users_language() {
     let mut p = capital_core::planner::ProductionPlan {
         crafts: vec![],
@@ -398,6 +447,9 @@ fn planner_notes_are_one_line_per_reason_in_the_users_language() {
     p.crumbs.clear();
     let en = crate::Settings { language: "en".into(), ..Default::default() };
     assert_eq!(crate::analysis::plan_notes(&en, &p), vec!["No profitable, known recipe fits the budget with the current prices.".to_string()]);
+    p.behind = vec!["Fish Bowl".into()];
+    assert_eq!(crate::analysis::plan_notes(&en, &p), vec!["1 recipe left out: it would wait over 3 days behind the units already on sale: Fish Bowl.".to_string()]);
+    assert_eq!(crate::analysis::plan_notes(&s, &p), vec!["1 ricetta esclusa perché aspetterebbe oltre 3 giorni dietro quelli già in vendita: Fish Bowl.".to_string()]);
 }
 
 #[test]

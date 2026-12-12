@@ -598,9 +598,10 @@ pub struct Variant {
 
 impl Variant {
     /// The rule in use: the share of the sales, the price falling 10 % at
-    /// its cap, no bands.
+    /// its cap, bounded by the supply on sale (the planner's default), no
+    /// bands.
     pub fn in_use() -> Variant {
-        Variant { name: "in use (share of the sales)".into(), quantity: crate::planner::QuantityRule::Share, within_share: true, risk: crate::allocate::Risk::Bold, bands: false }
+        Variant { name: "in use (share of the sales, supply on sale)".into(), quantity: crate::planner::QuantityRule::Share, within_share: true, risk: crate::allocate::Risk::Bold, bands: false }
     }
 
     /// The liquidity rule within the share's cap without the bands: each
@@ -756,7 +757,7 @@ pub fn allocation(house: &DailyHouse, items: &[ItemInfo], recipes: &[Recipe], sp
         with_bands += usize::from(bands.ships);
         let mut new_picks = Vec::new();
         for (vi, v) in spec.variants.iter().enumerate() {
-            let ctx = PlanContext { quantity: v.quantity, within_share: v.within_share, curves: HashMap::new(), bands: (v.bands && bands.ships).then_some(&bands), risk: v.risk, seed: t as u64 };
+            let ctx = PlanContext { quantity: v.quantity, supply: crate::planner::SupplyRule::default(), within_share: v.within_share, curves: HashMap::new(), bands: (v.bands && bands.ships).then_some(&bands), risk: v.risk, seed: t as u64 };
             for &budget in &spec.budgets {
                 let open: Vec<crate::crafting::CraftEvaluation> = evals.iter().filter(|e| !ready.get(&(vi, budget, e.spell_id)).is_some_and(|d| *d > t)).cloned().collect();
                 let p = plan_with(&book, recipes, &open, &no_stock, &PlannerParams { budget, known_only: false, ..PlannerParams::default() }, &ctx);

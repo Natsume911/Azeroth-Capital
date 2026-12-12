@@ -298,7 +298,8 @@ local function planLines(tooltip, itemID)
 end
 
 -- The addon's block in an item tooltip: first what to do with the item,
--- in plain words with the number (Native.lua's verdict), for an item held
+-- in plain words with the number (Native.lua's verdict; under a planned
+-- craft, how long its batch takes to sell), for an item held
 -- that was bought what it cost beside what it nets today, for a piece of
 -- gear whether to disenchant it (or for an essence whether to convert it),
 -- then at most two lines, the price and the sales a day with where they
@@ -316,10 +317,12 @@ local function addLines(tooltip, itemID, link, data)
 	if ns.EventFor then dir, event = ns.EventFor(itemID) end
 	-- A piece of gear: disenchant it, or sell it to a merchant or at
 	-- auction (Disenchant.lua); an essence worth converting first.
+	-- Where this copy is: worn (no advice to sell it), bound (no auction).
+	local state = ns.ItemState and ns.ItemState(data) or nil
 	local De = ns.Disenchant
-	local de = De and De.Advice(itemID, link, data) or nil
+	local de = De and De.Advice(itemID, link, data, state) or nil
 	local essence = De and De.EssenceLine(itemID) or nil
-	local verdict = ns.Verdict and ns.Verdict(itemID, link, { min = min, gain = gain, de = de or false })
+	local verdict = ns.Verdict and ns.Verdict(itemID, link, { min = min, gain = gain, de = de or false, state = state })
 	-- What the units held were bought for, beside what they net today.
 	local paid = (not link or ns.VariantFromLink(link) == "") and ns.PaidLine and ns.PaidLine(itemID) or nil
 	-- A craft's product: what it fetches at auction and from a merchant.
@@ -336,6 +339,11 @@ local function addLines(tooltip, itemID, link, data)
 	if verdict then
 		local c = verdict.color or { 0.85, 0.72, 0.4 }
 		tooltip:AddDoubleLine(verdict.text, right, c[1], c[2], c[3], 1, 1, 1)
+		-- A planned craft: how long its batch takes to sell, one short line.
+		if verdict.sub then
+			local s = verdict.subColor or { 0.62, 0.62, 0.62 }
+			tooltip:AddLine(verdict.sub, s[1], s[2], s[3])
+		end
 	else
 		tooltip:AddDoubleLine("|cffd9b866Azeroth Capital|r", right)
 	end

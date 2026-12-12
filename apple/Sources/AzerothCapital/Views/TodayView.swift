@@ -328,9 +328,10 @@ struct TodayView: View {
     }
 
     /// A line of the plan on one row: its kind's symbol, `12× Item`, its
-    /// reason as tags (a sale's length and speed, what cut it short), then
-    /// the median and its range bar. Why it has that quantity, the band in
-    /// full coins and its odds are the tooltip. A row opens its item.
+    /// reason as tags (a sale's length and speed, what cut it short, how
+    /// long a batch takes to sell), then the median and its range bar. Why
+    /// it has that quantity, the band in full coins, its odds and the units
+    /// already on sale are the tooltip. A row opens its item.
     private func planLine(_ l: PlanLineInfo, scale: RangeScale) -> some View {
         // A bargain bought whole already says in its reason how often it
         // loses: the tooltip does not say it twice. A sale's reason is its
@@ -339,7 +340,8 @@ struct TodayView: View {
         let tagsSayWhy = l.kind == "sell" && l.stop == "whole"
         var tags: [RowTag] = Fmt.saleTags(hours: l.durationHours, speed: l.speed)
         if let cut = Fmt.limitTag(stop: l.stop, limit: l.limit) { tags.append(cut) }
-        let tip = ([l.name] + Fmt.outcomeTip(l.outcome, fallback: l.outcome.mean, loss: !flipWhole) + [tagsSayWhy ? "" : l.why])
+        if let sells = Fmt.sellDaysTag(l.sellDays) { tags.append(sells) }
+        let tip = ([l.name] + Fmt.outcomeTip(l.outcome, fallback: l.outcome.mean, loss: !flipWhole) + [tagsSayWhy ? "" : l.why, l.sellText ?? ""])
             .filter { !$0.isEmpty }
             .joined(separator: "\n")
         return Button { model.openItem(l.itemId) } label: {

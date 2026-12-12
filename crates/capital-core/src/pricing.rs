@@ -142,10 +142,54 @@ pub struct Acquisition {
     pub source: PriceSource,
 }
 
+/// Units listed within this share above a price stand with it: the next
+/// undercut puts them under it, so they sell before a unit listed at that
+/// price as often as after. auctionhouse.tk.gg's depth of the ask
+/// (`depth5`, units within 5 % of the cheapest) is the same band.
+pub const NEAR_PRICE: f64 = 0.05;
+
+/// The units listed at the cheapest price and within [`NEAR_PRICE`] of it,
+/// and all the units listed, from a house's latest overview
+/// (auctionhouse.tk.gg): where the units on sale stand when the order book
+/// itself is not known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NearAsk {
+    pub ask: Copper,
+    pub near: u64,
+    pub listed: u64,
+}
+
+/// How the units on sale ahead of a new listing were read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AheadBasis {
+    /// The house's order book: the units at or under the price (within
+    /// [`NEAR_PRICE`]).
+    OrderBook,
+    /// The house's overview: the units within [`NEAR_PRICE`] of the
+    /// cheapest ask ([`NearAsk`]).
+    NearAsk,
+    /// Every unit listed: where they stand is not known (an upper bound).
+    Listed,
+}
+
+impl AheadBasis {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AheadBasis::OrderBook => "order_book",
+            AheadBasis::NearAsk => "near_ask",
+            AheadBasis::Listed => "listed",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct PriceBook {
     quotes: BTreeMap<ItemId, PriceQuote>,
     items: HashMap<ItemId, ItemInfo>,
+    /// Where the units on sale stand, from the house's overview, for the
+    /// items whose order book is not known.
+    near_ask: HashMap<ItemId, NearAsk>,
     pub fees: FeeSchedule,
     pub sell_strategy: SellStrategy,
     pub taken_at: i64,
@@ -165,6 +209,7 @@ impl PriceBook {
         PriceBook {
             quotes: snapshot.base_quotes().into_iter().map(|(k, v)| (k, v.clone())).collect(),
             items: items.iter().map(|i| (i.id, i.clone())).collect(),
+            near_ask: HashMap::new(),
             fees,
             sell_strategy: SellStrategy::default(),
             taken_at: snapshot.taken_at,
@@ -209,6 +254,44 @@ impl PriceBook {
     pub fn with_strategy(mut self, s: SellStrategy) -> PriceBook {
         self.sell_strategy = s;
         self
+    }
+
+    /// Where the units on sale stand, from the house's latest overview.
+    pub fn with_near_ask(mut self, near: HashMap<ItemId, NearAsk>) -> PriceBook {
+        self.near_ask = near;
+        self
+    }
+
+    /// The units on sale that a unit listed now at `price` waits behind:
+    /// those at or under it, and those within [`NEAR_PRICE`] above it (the
+    /// next undercut puts them under it). From the order book when it is
+    /// known (all the units listed when every level kept is still within
+    /// the band: the rest may be too); else from the house's overview, the
+    /// units within 5 % of the cheapest ask when the price stands among
+    /// them, none under them; else every unit listed, an upper bound.
+    /// `None` without a quote.
+    pub fn supply_ahead(&self, item: ItemId, price: Copper) -> Option<(u64, AheadBasis)> {
+        let q = self.quotes.get(&item)?;
+        let band = price.max(1) as f64 * (1.0 + NEAR_PRICE);
+        if !q.depth.is_empty() {
+            let within: u64 = q.depth.iter().filter(|l| l.price as f64 <= band).map(|l| l.quantity).sum();
+            let kept: u64 = q.depth.iter().map(|l| l.quantity).sum();
+            let all_within = q.depth.last().is_some_and(|l| l.price as f64 <= band);
+            return Some((if all_within && kept < q.quantity { q.quantity } else { within }, AheadBasis::OrderBook));
+        }
+        if let Some(n) = self.near_ask.get(&item).filter(|n| n.ask > 0) {
+            let ask = n.ask as f64;
+            return Some(if band < ask {
+                (0, AheadBasis::NearAsk)
+            } else if price as f64 <= ask * (1.0 + NEAR_PRICE) {
+                (n.near, AheadBasis::NearAsk)
+            } else {
+                // Above the band of the ask: how many stand between is not
+                // known.
+                (n.listed.max(n.near), AheadBasis::Listed)
+            });
+        }
+        Some((q.quantity, AheadBasis::Listed))
     }
 
     pub fn quote(&self, item: ItemId) -> Option<&PriceQuote> {
@@ -564,6 +647,31 @@ mod tests {
         assert_eq!(expected_sale(50, Some(100), 1.0), 50);
         assert_eq!(expected_sale(50, None, 1.0), 50);
         assert_eq!(expected_sale(0, Some(100), 1.0), 1);
+    }
+
+    #[test]
+    fn the_units_a_new_listing_waits_behind() {
+        // Every unit listed, without a book: where they stand is not known.
+        let b = book(vec![quote(1, 100, 100, 319)], vec![]);
+        assert_eq!(b.supply_ahead(1, 99), Some((319, AheadBasis::Listed)));
+        assert_eq!(b.supply_ahead(2, 99), None);
+        // With the order book: the units at or under the price, and within
+        // 5 % above it (105 for 100, so not the 120s).
+        let mut q = quote(1, 100, 100, 60);
+        q.depth = vec![PriceLevel { price: 100, quantity: 10 }, PriceLevel { price: 104, quantity: 5 }, PriceLevel { price: 120, quantity: 45 }];
+        let b = book(vec![q.clone()], vec![]);
+        assert_eq!(b.supply_ahead(1, 100), Some((15, AheadBasis::OrderBook)));
+        assert_eq!(b.supply_ahead(1, 80), Some((0, AheadBasis::OrderBook)));
+        // Every level kept still within the band: the rest may be too.
+        q.quantity = 500;
+        assert_eq!(book(vec![q], vec![]).supply_ahead(1, 200), Some((500, AheadBasis::OrderBook)));
+        // From the house's overview: the units within 5 % of the ask when
+        // the price stands among them, none under them, every unit above.
+        let b = book(vec![quote(1, 100, 100, 319)], vec![]).with_near_ask(HashMap::from([(1, NearAsk { ask: 100, near: 75, listed: 319 })]));
+        assert_eq!(b.supply_ahead(1, 99), Some((75, AheadBasis::NearAsk)));
+        assert_eq!(b.supply_ahead(1, 105), Some((75, AheadBasis::NearAsk)));
+        assert_eq!(b.supply_ahead(1, 90), Some((0, AheadBasis::NearAsk)));
+        assert_eq!(b.supply_ahead(1, 150), Some((319, AheadBasis::Listed)));
     }
 
     #[test]

@@ -783,6 +783,111 @@ function M.installBlizzardFrames()
 	return ah, prof
 end
 
+-- -------------------------------------------------------------- calendar
+
+-- The game's calendar (C_Calendar, C_DateAndTime), as the client's API
+-- documentation describes it: its times count in the server's time, here
+-- one hour ahead of UTC; each day of an entry's span lists it; the month
+-- offsets count from the month set with SetAbsMonth (the current one until
+-- then). The entries are synthetic.
+M.serverOffset = 3600
+M.calendarOpened, M.calendarSets, M.calendarReads = 0, {}, 0
+local function civil(epoch)
+	local t = os.date("!*t", epoch)
+	return { year = t.year, month = t.month, monthDay = t.day, weekday = t.wday, hour = t.hour, minute = t.min }
+end
+M.civil = civil
+local function cal(y, m, d, h, min) return { year = y, month = m, monthDay = d, hour = h or 0, minute = min or 0 } end
+M.cal = cal
+M.calendarEvents = {
+	{ eventID = 374, calendarType = "HOLIDAY", title = "Fiera di Lunacupa", s = cal(2025, 12, 7, 0, 1), e = cal(2025, 12, 13, 23, 59),
+		description = "La Fiera di Lunacupa è arrivata a Mulgore." },
+	{ eventID = 141, calendarType = "HOLIDAY", title = "Festa del Velo d'Inverno", s = cal(2025, 12, 16, 6), e = cal(2026, 1, 2, 6),
+		description = "Grande Padre Inverno porta doni a Forgiardente e a Orgrimmar." },
+	{ eventID = 9001, calendarType = "HOLIDAY", title = "Apertura dell'incursione: Tana di Onyxia", s = cal(2026, 1, 13, 23), e = cal(2026, 1, 13, 23) },
+	{ eventID = 9002, calendarType = "HOLIDAY", title = "Chiamata alle armi: Forra dei Cantaguerra", s = cal(2026, 1, 16, 0), e = cal(2026, 1, 20, 6) },
+	-- Two hours: no market moves from one day to the next for it.
+	{ eventID = 9003, calendarType = "HOLIDAY", title = "Gara di pesca", s = cal(2025, 12, 14, 14), e = cal(2025, 12, 14, 16) },
+	-- The player's own: never kept.
+	{ eventID = 777, calendarType = "PLAYER", title = "Serata di Liraen", s = cal(2025, 12, 10, 20), e = cal(2025, 12, 10, 23), invitedBy = "Someguildmate" },
+	{ eventID = 778, calendarType = "RAID_LOCKOUT", title = "Tana di Onyxia", s = cal(2025, 12, 17, 5), e = cal(2025, 12, 17, 5) },
+	{ eventID = 779, calendarType = "GUILD_EVENT", title = "Incursione della gilda", s = cal(2026, 1, 3, 21), e = cal(2026, 1, 3, 23), invitedBy = "Someofficer" },
+}
+local function ymd(t) return t.year * 10000 + t.month * 100 + t.monthDay end
+local function daysIn(month, year)
+	local n = ({ 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 })[month]
+	if month == 2 and (year % 4 == 0 and (year % 100 ~= 0 or year % 400 == 0)) then n = 29 end
+	return n
+end
+local function setMonth()
+	if not M.calendarMonth then
+		local now = civil(M.now + M.serverOffset)
+		M.calendarMonth = { month = now.month, year = now.year }
+	end
+	return M.calendarMonth
+end
+local function monthAt(offset)
+	local base = setMonth()
+	local m, y = base.month + offset, base.year
+	while m > 12 do m, y = m - 12, y + 1 end
+	while m < 1 do m, y = m + 12, y - 1 end
+	return m, y
+end
+local function dayEvents(offset, day)
+	local m, y = monthAt(offset)
+	local key, out = y * 10000 + m * 100 + day, {}
+	for _, e in ipairs(M.calendarEvents) do
+		if ymd(e.s) <= key and key <= ymd(e.e) then out[#out + 1] = e end
+	end
+	return out
+end
+local function copy(t)
+	local c = {}
+	for k, v in pairs(t) do c[k] = v end
+	return c
+end
+C_Calendar = {
+	OpenCalendar = function() M.calendarOpened = M.calendarOpened + 1 end,
+	SetAbsMonth = function(month, year)
+		M.calendarSets[#M.calendarSets + 1] = { month, year }
+		M.calendarMonth = { month = month, year = year }
+	end,
+	GetMonthInfo = function(offset)
+		local m, y = monthAt(offset or 0)
+		return { month = m, year = y, numDays = daysIn(m, y), firstWeekday = 1 }
+	end,
+	GetNumDayEvents = function(offset, day)
+		if M.calendarError then error(M.calendarError) end
+		return #dayEvents(offset, day)
+	end,
+	GetDayEvent = function(offset, day, index)
+		M.calendarReads = M.calendarReads + 1
+		local e = dayEvents(offset, day)[index]
+		if not e then return nil end
+		if M.calendarEntryError and e.eventID == M.calendarEntryError then error("entry " .. e.eventID) end
+		local m, y = monthAt(offset)
+		local here = y * 10000 + m * 100 + day
+		local startTime = copy(e.s)
+		-- A time the client keeps secret (`calendarSecret`: the entry, and the value).
+		if M.calendarSecret and M.calendarSecret[1] == e.eventID then startTime.year = M.calendarSecret[2] end
+		return {
+			eventID = e.eventID, title = e.title, isCustomTitle = false, startTime = startTime, endTime = copy(e.e),
+			calendarType = e.calendarType, sequenceType = (here == ymd(e.s)) and "START" or ((here == ymd(e.e)) and "END" or "ONGOING"),
+			eventType = 4, iconTexture = 0, modStatus = "", inviteStatus = 0, invitedBy = e.invitedBy or "", difficulty = 0, inviteType = 0,
+			sequenceIndex = 1, numSequenceDays = 1, difficultyName = "", dontDisplayBanner = false, dontDisplayEnd = false, clubID = 0, isLocked = false,
+		}
+	end,
+	GetHolidayInfo = function(offset, day, index)
+		local e = dayEvents(offset, day)[index]
+		if not e or e.calendarType ~= "HOLIDAY" then return nil end
+		return { name = e.title, description = e.description or "", texture = 0, startTime = copy(e.s), endTime = copy(e.e) }
+	end,
+}
+C_DateAndTime = {
+	GetCurrentCalendarTime = function() return civil(M.now + M.serverOffset) end,
+	GetServerTimeLocal = function() return M.now + M.serverOffset end,
+}
+
 -- ------------------------------------------------------- addon loading
 
 -- Loads the addon files listed in the .toc, in order, like the client.

@@ -27,6 +27,7 @@ use std::collections::{BTreeMap, HashMap};
 use serde::{Deserialize, Serialize};
 
 pub mod decisions;
+pub mod supply;
 
 use crate::forecast::{forecast, Confidence, ForecastSpec};
 use crate::money::Copper;

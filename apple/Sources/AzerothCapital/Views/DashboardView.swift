@@ -192,6 +192,7 @@ struct DashboardView: View {
         case "holiday": return "gift.fill"
         case "faire": return "ticket.fill"
         case "patch": return "wrench.and.screwdriver.fill"
+        case "other": return "calendar"
         default: return "arrow.clockwise"
         }
     }

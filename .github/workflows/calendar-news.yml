@@ -1,0 +1,116 @@
+name: Calendar from Blizzard news
+
+# Once a day, reads Blizzard's World of Warcraft news
+# (https://news.blizzard.com/en-us/feed/world-of-warcraft) and, for each new
+# WoW Forever article that announces a date (a raid opening, a phase, a
+# patch, an event), opens a pull request that adds it to the app's calendar
+# (crates/capital-engine/data/events.json), with the article's link and the
+# sentence each date comes from. Merging it is all it takes: the app reads
+# the calendar file from main once a day, and the addon gets it from the app.
+# The parser is scripts/calendar_news.py (its tests: test_calendar_news.py).
+#
+# ONE-TIME SETTING: Settings → Actions → General → Workflow permissions →
+# tick "Allow GitHub Actions to create and approve pull requests". GitHub
+# lets a workflow open pull requests only with it on; without it the last
+# step fails and says so (the branch stays, and the next run tries again).
+#
+# A pull request opened with the workflow's own token starts no other
+# workflow, so CI does not run on it by itself: this job runs the engine's
+# calendar tests on the change and says the result in the pull request
+# (push to its branch, or close and reopen it, to run CI too).
+#
+# State: an article whose pull request exists (open, merged or closed; its
+# branch is calendar/news-<article id>) is not read again, nor one the
+# calendar already names; the articles read with nothing to propose are
+# kept in a small file in the Actions cache, so they are not read twice.
+# Requests: the news page and at most six articles a run, with a generic
+# User-Agent.
+
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  # Run it on main.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: calendar-news
+  cancel-in-progress: false
+
+jobs:
+  news:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Articles already read
+        uses: actions/cache/restore@v4
+        with:
+          path: .calendar-news
+          key: calendar-news-${{ github.run_id }}
+          restore-keys: calendar-news-
+      - name: Pull requests already opened
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p .calendar-news
+          gh pr list --repo "$GITHUB_REPOSITORY" --state all --limit 500 --json headRefName --jq '.[].headRefName' \
+            | grep '^calendar/news-' > .calendar-news/opened.txt || true
+      - name: Read the news
+        run: |
+          python3 -I scripts/calendar_news.py propose \
+            --events crates/capital-engine/data/events.json \
+            --seen .calendar-news/seen.json \
+            --skip-file .calendar-news/opened.txt \
+            --out "$RUNNER_TEMP/proposals"
+          echo "COUNT=$(grep -c . "$RUNNER_TEMP/proposals/proposals.txt" || true)" >> "$GITHUB_ENV"
+      - name: Remember the articles read
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .calendar-news
+          key: calendar-news-${{ github.run_id }}
+      - name: Rust toolchain
+        if: env.COUNT != '0'
+        run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+      - name: Open a pull request for each
+        if: env.COUNT != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.repository.default_branch }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/proposals"
+          BASIC="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$BASIC"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          while read -r id; do
+            [ -n "$id" ] || continue
+            branch="calendar/news-$id"
+            if [ "$(gh pr list --repo "$GITHUB_REPOSITORY" --state all --head "$branch" --json number --jq length)" != "0" ]; then
+              echo "$branch: its pull request exists"
+              continue
+            fi
+            git checkout -q -B "$branch" "$GITHUB_SHA"
+            python3 -I scripts/calendar_news.py apply --events crates/capital-engine/data/events.json --proposal "$OUT/$id.json"
+            # The app's own reader on the new file.
+            if cargo test --quiet --locked -p capital-engine --lib -- events:: calendar_ > "$OUT/$id.tests.log" 2>&1; then
+              printf '\nThe engine'"'"'s calendar tests passed on this change.\n' >> "$OUT/$id.body.md"
+            else
+              tail -n 30 "$OUT/$id.tests.log"
+              printf '\nWarning: the engine'"'"'s calendar tests failed on this change (see %s): fix it before merging.\n' "$RUN" >> "$OUT/$id.body.md"
+            fi
+            git add crates/capital-engine/data/events.json
+            git commit -q -m "$(head -n 1 "$OUT/$id.title")"
+            git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $BASIC" push -q --force origin "HEAD:refs/heads/$branch"
+            if ! gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$branch" --title "$(head -n 1 "$OUT/$id.title")" --body-file "$OUT/$id.body.md"; then
+              echo "::error::The pull request for $branch was refused. Turn on Settings → Actions → General → Workflow permissions → Allow GitHub Actions to create and approve pull requests; the next run tries again."
+              exit 1
+            fi
+          done < "$OUT/proposals.txt"

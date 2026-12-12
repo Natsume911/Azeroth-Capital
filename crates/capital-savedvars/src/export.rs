@@ -100,7 +100,75 @@ pub struct AddonExport {
     /// Purchases made at the auction house from a line of the app's lists:
     /// (character, time, item, advice number).
     pub purchase_advice: Vec<(String, Timestamp, u32, i64)>,
+    /// The game's own calendar as the addon last read it in game.
+    pub calendar: Option<GameCalendar>,
     pub warnings: Vec<String>,
+}
+
+/// The game's own calendar, read in game by the addon (`calendar`): the
+/// holidays, the Darkmoon Faire and the other public events the client
+/// listed for this month and the next two, times in UTC.
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+pub struct GameCalendar {
+    /// When it was read.
+    pub read_at: Timestamp,
+    /// The client's region (`eu`) and language (`itIT`) at the time.
+    pub region: Option<String>,
+    pub locale: Option<String>,
+    /// How far the game's calendar time was ahead of UTC, in seconds.
+    pub offset: Option<i64>,
+    /// The span read: every event starting in it that the game listed is
+    /// here (the first day of the month to the end of the third).
+    pub from: Timestamp,
+    pub to: Timestamp,
+    pub events: Vec<GameCalendarEvent>,
+}
+
+/// One event of the game's calendar.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GameCalendarEvent {
+    /// The game's id of the event (the holiday's).
+    pub game_id: u32,
+    /// `holiday`, `faire`, `raid` or `other`.
+    pub kind: String,
+    /// In the client's language.
+    pub title: String,
+    /// The game's description, in the client's language (may be empty).
+    #[serde(default)]
+    pub detail: String,
+    pub starts_at: Timestamp,
+    pub ends_at: Option<Timestamp>,
+}
+
+/// Kinds of the game's calendar the app reads.
+pub const CALENDAR_KINDS: [&str; 4] = ["holiday", "faire", "raid", "other"];
+/// Events read from one save at most (the addon keeps 60).
+const MAX_CALENDAR: usize = 100;
+
+/// `calendar = { at, region, locale, tz, from, to, ev = { { id, k, t, d, s, e }, … } }`.
+fn game_calendar(t: &LuaTable) -> Option<GameCalendar> {
+    let read_at = int(t, "at").filter(|v| *v > 0)?;
+    let (from, to) = (int(t, "from").unwrap_or(0), int(t, "to").unwrap_or(0));
+    let region = string(t, "region").map(|r| r.to_ascii_lowercase()).filter(|r| r.len() == 2 && r.bytes().all(|b| b.is_ascii_lowercase()));
+    let locale = string(t, "locale").filter(|l| l.len() == 4 && l.bytes().all(|b| b.is_ascii_alphabetic()));
+    let mut events: Vec<GameCalendarEvent> = Vec::new();
+    for e in list(t, "ev").take(MAX_CALENDAR) {
+        let (Some(id), Some(kind), Some(title), Some(starts_at)) = (int(e, "id"), string(e, "k"), string(e, "t"), int(e, "s").filter(|s| *s > 0)) else { continue };
+        let Some(game_id) = u32::try_from(id).ok().filter(|i| *i > 0) else { continue };
+        if !CALENDAR_KINDS.contains(&kind.as_str()) || events.iter().any(|x| x.game_id == game_id && x.starts_at == starts_at) {
+            continue;
+        }
+        events.push(GameCalendarEvent {
+            game_id,
+            kind,
+            title: title.chars().take(120).collect(),
+            detail: string(e, "d").map(|d| d.chars().take(300).collect()).unwrap_or_default(),
+            starts_at,
+            ends_at: int(e, "e").filter(|end| *end > starts_at),
+        });
+    }
+    events.sort_by_key(|e| (e.starts_at, e.game_id));
+    Some(GameCalendar { read_at, region, locale, offset: int(t, "tz").filter(|o| o.abs() <= 14 * 3_600), from, to: if to > from { to } else { from }, events })
 }
 
 /// An auction a character posted, as the addon recorded it at the moment
@@ -580,6 +648,10 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
                 });
             }
         }
+    }
+
+    if let Some(calendar) = db.get("calendar").and_then(LuaValue::as_table) {
+        out.calendar = game_calendar(calendar);
     }
 
     if let Some(points) = db.get("points").and_then(LuaValue::as_table) {
@@ -1353,7 +1425,35 @@ mod tests {
         // One marked by hand, one herb node the addon recorded by itself.
         assert_eq!(e.points.len(), 2);
         assert!(e.points.iter().any(|p| p.name == "Peacebloom" && p.kind == "herb"), "{:?}", e.points);
+        // The game's calendar: the public events of three months, in UTC.
+        let cal = e.calendar.as_ref().expect("the game's calendar");
+        assert_eq!((cal.region.as_deref(), cal.locale.as_deref(), cal.offset), (Some("eu"), Some("itIT"), Some(3_600)));
+        assert_eq!((cal.from, cal.to), (1_764_543_600, 1_772_319_600));
+        assert_eq!(cal.events.iter().map(|e| (e.game_id, e.kind.as_str())).collect::<Vec<_>>(), vec![(374, "faire"), (141, "holiday"), (9001, "raid"), (9002, "other")]);
+        let faire = &cal.events[0];
+        assert_eq!((faire.title.as_str(), faire.starts_at, faire.ends_at), ("Fiera di Lunacupa", 1_765_062_060, Some(1_765_666_740)));
+        assert!(faire.detail.contains("Mulgore"));
+        assert_eq!(cal.events[2].ends_at, None, "a raid opening is one moment");
         assert!(e.warnings.is_empty(), "{:?}", e.warnings);
+    }
+
+    #[test]
+    fn the_game_calendar_is_read_within_bounds() {
+        let text = |events: &str| format!("AzerothCapitalDB = {{ schema = 2, calendar = {{ at = 1765000000, region = \"EU\", locale = \"enUS\", tz = 3600, from = 1764543600, to = 1772319600, ev = {{ {events} }} }} }}");
+        let ok = r#"{ id = 1, k = "holiday", t = "Feast", s = 1765000000, e = 1765100000 }"#;
+        let e = decode_file(&text(&format!(
+            "{ok}, {ok}, {{ id = 2, k = \"tournament\", t = \"X\", s = 1765000000 }}, {{ id = 0, k = \"raid\", t = \"X\", s = 1765000000 }}, {{ id = 3, k = \"raid\", s = 1765000000 }}, {{ id = 4, k = \"raid\", t = \"Late\", s = 1765000000, e = 1 }}, {{ id = 5, k = \"faire\", t = \"{}\", s = 1764000000 }}",
+            "x".repeat(400)
+        )))
+        .unwrap();
+        let cal = e.calendar.unwrap();
+        assert_eq!(cal.region.as_deref(), Some("eu"));
+        assert_eq!(cal.events.iter().map(|e| e.game_id).collect::<Vec<_>>(), vec![5, 1, 4], "a repeat, an unknown kind, no id and no title are left out; soonest first");
+        assert_eq!(cal.events[0].title.chars().count(), 120);
+        assert_eq!(cal.events[2].ends_at, None, "an end before the start is no end");
+        // No reading time: no calendar.
+        assert!(decode_file("AzerothCapitalDB = { schema = 2, calendar = { ev = {} } }").unwrap().calendar.is_none());
+        assert!(decode_file("AzerothCapitalDB = { schema = 2 }").unwrap().calendar.is_none());
     }
 
     #[test]

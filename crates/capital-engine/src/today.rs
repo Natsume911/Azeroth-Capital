@@ -19,7 +19,7 @@ use capital_core::allocate::{allocate, Action, ActionKind, Binding, Limits, Step
 use capital_core::market::MarketKey;
 use capital_core::money::Copper;
 use capital_core::outcome::{whole_gold, Draws, Evidence, Outcome, Sample, SCENARIOS};
-use capital_core::planner::QuantityLimit;
+use capital_core::planner::{QuantityLimit, SellTime};
 use capital_core::{Timestamp, DAY};
 
 use crate::analysis::tr;
@@ -63,6 +63,11 @@ pub struct TodayLine {
     pub limit: Option<String>,
     pub share_cap: u32,
     pub next_sells: Option<f64>,
+    /// A batch: the days until its last unit sells behind the units on
+    /// sale and the player's own, and the sentence that says it ("Sells in
+    /// ~2 days: 319 on sale, 198 a day (…)").
+    pub sell_days: Option<f64>,
+    pub sell_text: Option<String>,
     /// A sale from stock: the length to list it for and how fast it sells
     /// (`within_day`, `two_or_three`, `slow`), for the pages' tags.
     pub duration: Option<u32>,
@@ -78,7 +83,8 @@ pub struct TodayLeftOut {
     pub item_id: u32,
     pub name: String,
     /// `value`, `cash`, `time`, `item_cap`, `slow` (it does not sell within
-    /// the listings made).
+    /// the listings made), `behind` (it would wait past the longest wait
+    /// behind the units on sale).
     pub why_code: String,
     pub why: String,
 }
@@ -232,6 +238,9 @@ impl Engine {
             buys: u32,
             speed: Option<String>,
             duration: Option<u32>,
+            /// A batch: how long it takes to sell, and the units a craft
+            /// makes.
+            sell: Option<(SellTime, f64)>,
         }
         let mut extra: Vec<Extra> = Vec::new();
         // Minutes of `n` actions at the auction house (0 until measured).
@@ -241,8 +250,12 @@ impl Engine {
         // character owns or has on its way.
         let plan = self.addon_plan(market, character.as_ref().map(|c| c.id.as_str())).ok();
         let mut slow = Vec::new();
+        let mut behind = Vec::new();
+        // Where the sales a day the batches are set against come from.
+        let origin = self.sales_origin(market, now)?;
         if let Some(p) = &plan {
             slow = p.slow.clone();
+            behind = p.behind.clone();
             let ranged = p.outcome.as_ref().is_some_and(|o| o.evidence.ranged());
             let cases = p.outcome.as_ref().map_or(0, |o| o.cases);
             for c in &p.crafts {
@@ -260,7 +273,8 @@ impl Engine {
                     evidence: if ranged { Evidence::Market } else { Evidence::FirstEstimate },
                     cases,
                 });
-                extra.push(Extra { wanted: u64::from(c.crafts), limit: c.limit, share_cap: c.share_cap, next_sells: c.next_sells, spell_id: c.spell_id, posts: 1, buys: reagents as u32, speed: None, duration: None });
+                let per_craft = c.units / f64::from(c.crafts.max(1));
+                extra.push(Extra { wanted: u64::from(c.crafts), limit: c.limit, share_cap: c.share_cap, next_sells: c.next_sells, spell_id: c.spell_id, posts: 1, buys: reagents as u32, speed: None, duration: None, sell: c.sell_time.map(|t| (t, per_craft)) });
             }
         }
         // 2. The bargains of the house, unit by unit.
@@ -275,7 +289,7 @@ impl Engine {
                     let sample = s.unwrap_or_else(|| point(f.total_profit as f64));
                     let step = Step { gold: f.total_cost / q as Copper, minutes: at(2.0) / q as f64, value: Sample(sample.0.iter().map(|v| v / q as f64).collect()) };
                     actions.push(Action { kind: ActionKind::Flip, item_id: f.item_id, key: format!("flip:{}", f.item_id), name: f.name.clone(), steps: vec![step; q], evidence: o.evidence, cases: o.cases });
-                    extra.push(Extra { wanted: f.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None });
+                    extra.push(Extra { wanted: f.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None });
                 }
             }
         }
@@ -288,7 +302,7 @@ impl Engine {
             }
             let step = Step { gold: o.capital, minutes: at(2.0), value: sample.unwrap_or_else(|| point(o.net_profit as f64)) };
             actions.push(Action { kind: ActionKind::Carry, item_id: o.item_id, key: format!("carry:{}:{}:{}", o.item_id, o.buy.as_str(), o.sell.as_str()), name: o.name.clone(), steps: vec![step], evidence: outcome.evidence, cases: outcome.cases });
-            extra.push(Extra { wanted: o.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None });
+            extra.push(Extra { wanted: o.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None });
         }
         // 4. The sales from stock: what each adds over a merchant's price.
         // The units the plan's crafts take from stock are the crafts': they
@@ -312,7 +326,7 @@ impl Engine {
                     let sample = s.unwrap_or_else(|| point(a.sell_net.unwrap_or(0) as f64 * share));
                     let step = Step { gold: 0, minutes: at(1.0), value: Sample(sample.0.iter().map(|v| v - vendor).collect()) };
                     actions.push(Action { kind: ActionKind::Sell, item_id: a.item_id, key: format!("sell:{}", a.item_id), name: a.name.clone(), steps: vec![step], evidence: o.evidence, cases: o.cases });
-                    extra.push(Extra { wanted: quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 0, speed: a.speed.clone(), duration: a.duration });
+                    extra.push(Extra { wanted: quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 0, speed: a.speed.clone(), duration: a.duration, sell: None });
                 }
             }
         }
@@ -358,6 +372,8 @@ impl Engine {
             buys += x.buys;
             posts += x.posts;
             let stop = if l.steps < act.steps.len() { l.stop } else { Stop::Whole };
+            // How long the line's own crafts take to sell.
+            let sell = x.sell.map(|(t, per_craft)| crate::analysis::sell_time_words(&settings, &t, quantity as f64 * per_craft, &origin));
             lines.push(TodayLine {
                 kind: act.kind.as_str().into(),
                 key: act.key.clone(),
@@ -368,12 +384,14 @@ impl Engine {
                 wanted: x.wanted,
                 gold: l.gold,
                 minutes: minutes.map(|_| l.minutes),
-                why: why(&settings, act.kind, stop, x.limit, quantity, x.wanted, x.share_cap, x.next_sells, &line_outcome, x.speed.as_deref(), x.duration),
+                why: why(&settings, act.kind, stop, x.limit, quantity, x.wanted, x.share_cap, x.next_sells, x.sell.as_ref().map(|s| &s.0), &line_outcome, x.speed.as_deref(), x.duration),
                 outcome: line_outcome,
                 stop: stop.as_str().into(),
                 limit: x.limit.map(|q| q.as_str().into()),
                 share_cap: x.share_cap,
                 next_sells: x.next_sells,
+                sell_days: sell.as_ref().map(|s| s.0).filter(|d| d.is_finite()),
+                sell_text: sell.map(|s| s.1),
                 duration: x.duration,
                 speed: x.speed.clone(),
             });
@@ -387,6 +405,18 @@ impl Engine {
                 TodayLeftOut { kind: act.kind.as_str().into(), item_id: act.item_id, name: act.name.clone(), why_code: stop.as_str().into(), why: left_out_why(&settings, *stop, share) }
             })
             .collect();
+        for name in behind {
+            left_out.push(TodayLeftOut {
+                kind: "craft".into(),
+                item_id: 0,
+                name,
+                why_code: "behind".into(),
+                why: {
+                    let wait = crate::analysis::wait_words(&settings);
+                    t(&format!("Aspetterebbe {wait} dietro quelli già in vendita."), &format!("It would wait {wait} behind the units already on sale."))
+                },
+            });
+        }
         for name in slow {
             left_out.push(TodayLeftOut {
                 kind: "craft".into(),
@@ -516,7 +546,8 @@ fn left_out_why(settings: &Settings, stop: Stop, share: f64) -> String {
     }
 }
 
-fn why(settings: &Settings, kind: ActionKind, stop: Stop, limit: Option<QuantityLimit>, quantity: u64, wanted: u64, share_cap: u32, next_sells: Option<f64>, o: &Outcome, speed: Option<&str>, duration: Option<u32>) -> String {
+#[allow(clippy::too_many_arguments)]
+fn why(settings: &Settings, kind: ActionKind, stop: Stop, limit: Option<QuantityLimit>, quantity: u64, wanted: u64, share_cap: u32, next_sells: Option<f64>, sell: Option<&SellTime>, o: &Outcome, speed: Option<&str>, duration: Option<u32>) -> String {
     let t = |it: &str, en: &str| tr(settings, it, en);
     let share = (settings.market_share * 100.0).round();
     match (kind, stop) {
@@ -539,6 +570,19 @@ fn why(settings: &Settings, kind: ActionKind, stop: Stop, limit: Option<Quantity
             Some(QuantityLimit::Max) => t(&format!("{quantity}: il massimo di craft per ricetta."), &format!("{quantity}: the most crafts a recipe may have.")),
             Some(QuantityLimit::Cooldown) => t("1: c'è un tempo di ricarica.", "1: it has a cooldown."),
             Some(QuantityLimit::Materials) => t(&format!("{quantity}: non ci sono altri materiali in vendita."), &format!("{quantity}: no more materials on sale.")),
+            Some(QuantityLimit::SupplyAhead) => {
+                let wait = crate::analysis::wait_words(settings);
+                match sell {
+                    Some(s) => {
+                        let (on_sale, sold) = (s.ahead + s.held, s.sold_per_day.round());
+                        t(
+                            &format!("{quantity}: di più aspetterebbe {wait} dietro i {on_sale} già in vendita ({sold:.0} al giorno)."),
+                            &format!("{quantity}: more would wait {wait} behind the {on_sale} already on sale ({sold:.0} sold a day)."),
+                        )
+                    }
+                    None => t(&format!("{quantity}: di più aspetterebbe {wait} dietro quelli già in vendita."), &format!("{quantity}: more would wait {wait} behind the units already on sale.")),
+                }
+            }
             None => String::new(),
         },
         (ActionKind::Flip, Stop::Whole) => match o.loss_tenths() {
@@ -609,5 +653,18 @@ mod tests {
         let t = e.today(&m, None, now).unwrap();
         assert!(t.lines.iter().any(|l| l.kind == "craft"), "the batch is in today's plan");
         assert!(!t.lines.iter().any(|l| l.kind == "sell" && l.item_id == 900_001), "and the Moonpetal it takes are not sold as well: {:?}", t.lines.iter().map(|l| (&l.kind, l.item_id, l.quantity)).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_batch_cut_by_the_queue_says_the_wait_the_units_ahead_and_the_sales() {
+        let sell = SellTime { ahead: 380, basis: capital_core::pricing::AheadBasis::NearAsk, held: 0, sold_per_day: 400.0, days: 3.0, cap: 20 };
+        let o = Outcome::point(5_000, Evidence::FirstEstimate);
+        let say = |lang: &str, sell: Option<&SellTime>| {
+            let s = Settings { language: lang.into(), ..Default::default() };
+            why(&s, ActionKind::Craft, Stop::Whole, Some(QuantityLimit::SupplyAhead), 20, 20, 40, None, sell, &o, None, None)
+        };
+        assert_eq!(say("en", Some(&sell)), "20: more would wait over 3 days behind the 380 already on sale (400 sold a day).");
+        assert_eq!(say("it", Some(&sell)), "20: di più aspetterebbe oltre 3 giorni dietro i 380 già in vendita (400 al giorno).");
+        assert_eq!(say("en", None), "20: more would wait over 3 days behind the units already on sale.");
     }
 }

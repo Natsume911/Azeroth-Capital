@@ -1,7 +1,8 @@
 //! The game's calendar: dated events that move the market (raid openings,
 //! weekly resets) and the items each one tends to move, with their prices
-//! now. The facts come from Blizzard's announcements and the market's own
-//! history around them; an event lists only what was observed or announced.
+//! now. The facts come from Blizzard's announcements, the game's own
+//! calendar (read in game by the addon) and the market's own history around
+//! them; an event lists only what was observed or announced.
 
 use serde::{Deserialize, Serialize};
 
@@ -37,8 +38,11 @@ pub enum Expect {
 //
 // The events are data, not code: `data/events.json` is built into the app
 // and the same file on the project's repository replaces it when newer, so
-// a date Blizzard announces tomorrow needs no new version. The file holds
-// only public facts: no request carries anything about the player.
+// a date Blizzard announces tomorrow needs no new version (a daily job on
+// the repository proposes the dates of Blizzard's news as changes to it).
+// The file holds only public facts: no request carries anything about the
+// player. What the game's own calendar lists, read in game by the addon,
+// is merged in: its dates win (see `Calendar::with_game`).
 
 /// Format of the calendar file this build reads.
 const CALENDAR_VERSION: u32 = 1;
@@ -53,13 +57,34 @@ const MAX_WATCH: usize = 40;
 /// search of the market, so a file that lists many is cut, not obeyed.
 const MAX_LISTED: usize = 24;
 const MAX_WATCHED: usize = 120;
-/// Kinds this build shows; others in a newer file are left out.
-const KINDS: &[&str] = &["raid", "holiday", "faire", "patch"];
+/// Kinds this build shows; others in a newer file are left out. `other`:
+/// an event of the game's calendar that is none of these (a battleground
+/// weekend).
+const KINDS: &[&str] = &["raid", "holiday", "faire", "patch", "other"];
+/// Setting: what the game's calendar listed, by region (`GameReads`).
+const GAME_KEY: &str = "calendar.game";
+/// Regions the calendar knows.
+const REGIONS: [&str; 4] = ["eu", "us", "kr", "tw"];
+/// How far apart an event of the file and one of the game's calendar may
+/// start and still be the same.
+const SAME_EVENT: Timestamp = 3 * DAY;
+/// Events of the game's calendar kept a region (the newest), and how long
+/// past ones stay (the studies of the next ones look back at them).
+const MAX_GAME_EVENTS: usize = 150;
+const GAME_KEPT: Timestamp = 400 * DAY;
+/// Where a date of the game's calendar comes from, in the app's words.
+const GAME_SOURCE: &str = "the game's calendar, read in game";
 
 #[derive(Clone, Debug, Deserialize)]
 struct Text {
     it: String,
     en: String,
+}
+
+impl Text {
+    fn both(text: &str) -> Text {
+        Text { it: text.to_string(), en: text.to_string() }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -91,8 +116,14 @@ struct EventDef {
     source: String,
     title: Text,
     detail: Text,
+    /// Items to watch; when empty, the app lists what the last event of
+    /// the kind measurably moved (`event_study::Engine::learned_watch`).
     #[serde(default)]
     watch: Vec<WatchDef>,
+    /// The id the game's own calendar gives this event (a holiday's), when
+    /// known: the game's entry is matched to it by this id.
+    #[serde(default)]
+    game: Option<u32>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -107,7 +138,47 @@ struct Event {
     def: EventDef,
     at: Timestamp,
     ends: Option<Timestamp>,
+    /// Its dates come from the game's calendar.
+    from_game: bool,
 }
+
+impl Event {
+    /// What ties the occurrences of one recurring event together: the
+    /// game's id of a holiday, else its id without the date
+    /// (`winter-veil-2026` → `winter-veil`).
+    fn series(&self) -> String {
+        if let Some(game) = self.def.game {
+            return format!("game-{game}");
+        }
+        let mut parts: Vec<&str> = self.def.id.split('-').collect();
+        while parts.len() > 1 && parts.last().is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())) {
+            parts.pop();
+        }
+        parts.join("-")
+    }
+
+    fn in_region(&self, region: &str) -> bool {
+        self.def.regions.is_empty() || self.def.regions.iter().any(|r| r.eq_ignore_ascii_case(region))
+    }
+}
+
+/// What the game's calendar listed in one region, as last read in game.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct GameRead {
+    pub read_at: Timestamp,
+    /// The client's language when it was read: `it`, `en`, or empty for
+    /// another (its titles are in it).
+    #[serde(default)]
+    pub language: String,
+    /// The span read: every event starting in it that the game listed is
+    /// here.
+    pub from: Timestamp,
+    pub to: Timestamp,
+    pub events: Vec<capital_savedvars::export::GameCalendarEvent>,
+}
+
+/// By region (`eu`).
+type GameReads = std::collections::BTreeMap<String, GameRead>;
 
 /// The dated events known: the file built into the app, or a newer one
 /// downloaded since.
@@ -116,6 +187,21 @@ pub struct Calendar {
     /// The day the file was last edited (`2026-12-08`).
     pub updated: String,
     events: Vec<Event>,
+}
+
+/// `20261216`: the UTC day of a time.
+fn day_key(t: Timestamp) -> String {
+    // The civil date from days since the epoch (proleptic Gregorian).
+    let z = t.div_euclid(DAY) + 719_468;
+    let era = z.div_euclid(146_097);
+    let day_of_era = z - era * 146_097;
+    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let mp = (5 * day_of_year + 2) / 153;
+    let d = day_of_year - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = year_of_era + era * 400 + i64::from(m <= 2);
+    format!("{y:04}{m:02}{d:02}")
 }
 
 /// Seconds since the epoch of `YYYY-MM-DDTHH:MM:SSZ` (UTC only).
@@ -168,7 +254,7 @@ impl Calendar {
                 w.name = clip(&w.name, 80);
                 w.why = Text { it: clip(&w.why.it, 160), en: clip(&w.why.en, 160) };
             }
-            events.push(Event { def, at, ends });
+            events.push(Event { def, at, ends, from_game: false });
         }
         Some(Calendar { updated: file.updated, events })
     }
@@ -188,6 +274,102 @@ impl Calendar {
         self.events.iter().find(|e| e.def.id == id).map(|e| (e.def.title.it.clone(), e.def.title.en.clone()))
     }
 
+    /// What ties an event to the other occurrences of the same one (a
+    /// holiday's across the years); see `Event::series`.
+    pub(crate) fn series(&self, id: &str) -> Option<String> {
+        self.events.iter().find(|e| e.def.id == id).map(Event::series)
+    }
+
+    /// This calendar with what the game's own calendar listed in `region`
+    /// merged in. An event of the game that is one of the file's (the same
+    /// kind starting within three days, and the same game id when the file
+    /// gives one) takes the game's dates in that region, with the game's
+    /// title in the client's language and the file's other texts and items;
+    /// the file's entry stays as it is for the other regions. One the file
+    /// does not have is added with the game's title and description.
+    pub(crate) fn with_game(&self, region: &str, read: &GameRead) -> Calendar {
+        let region = region.to_ascii_lowercase();
+        let mut out = self.clone();
+        let mut taken = vec![false; out.events.len()];
+        // File events of this region only, now the game's.
+        let mut gone = vec![false; out.events.len()];
+        let mut added: Vec<Event> = Vec::new();
+        for g in &read.events {
+            if !KINDS.contains(&g.kind.as_str()) || g.starts_at <= 0 {
+                continue;
+            }
+            let ends = g.ends_at.filter(|e| *e > g.starts_at);
+            let best = out
+                .events
+                .iter()
+                .enumerate()
+                .filter(|(i, f)| !taken[*i] && !f.from_game && f.def.kind == g.kind && f.in_region(&region))
+                .filter(|(_, f)| f.def.game.map_or(true, |id| id == g.game_id) && (f.at - g.starts_at).abs() <= SAME_EVENT)
+                .min_by_key(|(_, f)| (f.def.game != Some(g.game_id), (f.at - g.starts_at).abs()))
+                .map(|(i, _)| i);
+            let title = clip(&g.title, 160);
+            if let Some(i) = best {
+                taken[i] = true;
+                let file = &mut out.events[i];
+                let mut merged = file.clone();
+                merged.at = g.starts_at;
+                merged.ends = ends;
+                merged.from_game = true;
+                merged.def.game = Some(g.game_id);
+                merged.def.regions = vec![region.clone()];
+                merged.def.announced = true;
+                merged.def.source = GAME_SOURCE.to_string();
+                match read.language.as_str() {
+                    "it" if !title.is_empty() => merged.def.title.it = title,
+                    "en" if !title.is_empty() => merged.def.title.en = title,
+                    _ => {}
+                }
+                // The file's entry, for the other regions.
+                if file.def.regions.is_empty() {
+                    file.def.regions = REGIONS.iter().filter(|r| **r != region).map(|r| r.to_string()).collect();
+                } else {
+                    file.def.regions.retain(|r| !r.eq_ignore_ascii_case(&region));
+                    gone[i] = file.def.regions.is_empty();
+                }
+                added.push(merged);
+                continue;
+            }
+            let id = format!("game-{}-{}", g.game_id, day_key(g.starts_at));
+            if title.is_empty() || added.iter().any(|e| e.def.id == id) {
+                continue;
+            }
+            let (generic_it, generic_en) = ("Dal calendario del gioco, letto dall'addon.", "From the game's own calendar, read by the addon.");
+            let said = clip(&g.detail, 800);
+            let detail = match read.language.as_str() {
+                "it" if !said.is_empty() => Text { it: said, en: generic_en.into() },
+                "en" if !said.is_empty() => Text { it: generic_it.into(), en: said },
+                _ => Text { it: generic_it.into(), en: generic_en.into() },
+            };
+            let def = EventDef {
+                id,
+                kind: g.kind.clone(),
+                at: String::new(),
+                ends: None,
+                regions: vec![region.clone()],
+                announced: true,
+                source: GAME_SOURCE.to_string(),
+                title: Text::both(&title),
+                detail,
+                watch: Vec::new(),
+                game: Some(g.game_id),
+            };
+            added.push(Event { def, at: g.starts_at, ends, from_game: true });
+        }
+        let mut i = 0;
+        out.events.retain(|_| {
+            i += 1;
+            !gone[i - 1]
+        });
+        out.events.extend(added);
+        out.events.sort_by_key(|e| e.at);
+        out
+    }
+
     pub fn is_empty(&self) -> bool {
         self.events.is_empty()
     }
@@ -199,7 +381,7 @@ impl Calendar {
         let mut out: Vec<DatedEvent> = self
             .events
             .iter()
-            .filter(|e| e.def.regions.is_empty() || e.def.regions.iter().any(|r| r.eq_ignore_ascii_case(here)))
+            .filter(|e| e.in_region(here))
             .map(|e| DatedEvent {
                 id: e.def.id.clone(),
                 kind: e.def.kind.clone(),
@@ -290,7 +472,8 @@ pub struct EventItem {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GameEvent {
     pub id: String,
-    /// `raid`, `holiday`, `faire`, `patch` or `reset`.
+    /// `raid`, `holiday`, `faire`, `patch`, `other` (from the game's
+    /// calendar) or `reset`.
     pub kind: String,
     pub starts_at: Timestamp,
     /// When it ends, for events that last (a holiday, a faire).
@@ -362,14 +545,60 @@ fn duration(settings: &crate::Settings, seconds: Timestamp) -> String {
 
 impl Engine {
     /// The calendar in use: the downloaded one when it is newer than the
-    /// one this build ships with.
+    /// one this build ships with, with what the game's own calendar listed
+    /// (read in game by the addon) merged in.
     pub fn calendar(&self) -> Calendar {
         let built_in = Calendar::built_in();
-        let stored = self.db().setting(CALENDAR_KEY).ok().flatten().and_then(|t| Calendar::parse(&t));
-        match stored {
+        let (stored, game) = {
+            let db = self.db();
+            (db.setting(CALENDAR_KEY).ok().flatten(), db.setting(GAME_KEY).ok().flatten())
+        };
+        let file = match stored.and_then(|t| Calendar::parse(&t)) {
             Some(c) if c.updated.as_str() > built_in.updated.as_str() => c,
             _ => built_in.clone(),
+        };
+        let reads: GameReads = game.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        reads.iter().fold(file, |c, (region, read)| c.with_game(region, read))
+    }
+
+    /// Keeps what the game's calendar listed, as the addon read it in game
+    /// (`region`: the save's when the reading names none). A newer reading
+    /// replaces what an older one said about its span; the events before it
+    /// stay a while, for the studies of the next ones. An older reading
+    /// than the one kept changes nothing. Returns the events it brought.
+    pub(crate) fn keep_game_calendar(&self, read: &capital_savedvars::export::GameCalendar, region: Option<&str>, now: Timestamp) -> Result<u32> {
+        let Some(region) = read.region.as_deref().or(region).map(str::to_ascii_lowercase).filter(|r| REGIONS.contains(&r.as_str())) else { return Ok(0) };
+        let db = self.db();
+        let mut reads: GameReads = db.setting(GAME_KEY)?.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let old = reads.remove(&region).unwrap_or_default();
+        if old.read_at > read.read_at {
+            reads.insert(region, old);
+            return Ok(0);
         }
+        let from = if read.to > read.from && read.from > 0 { read.from } else { read.read_at };
+        let fresh: Vec<_> = read
+            .events
+            .iter()
+            .filter(|e| KINDS.contains(&e.kind.as_str()) && e.starts_at <= read.read_at + 200 * DAY && e.ends_at.unwrap_or(e.starts_at) >= now - GAME_KEPT)
+            .cloned()
+            .collect();
+        let brought = fresh.len() as u32;
+        let mut events: Vec<_> = old
+            .events
+            .into_iter()
+            .filter(|e| e.starts_at < from && e.ends_at.unwrap_or(e.starts_at) >= now - GAME_KEPT && !fresh.iter().any(|f| f.game_id == e.game_id && f.starts_at == e.starts_at))
+            .collect();
+        events.extend(fresh);
+        events.sort_by_key(|e| (e.starts_at, e.game_id));
+        let excess = events.len().saturating_sub(MAX_GAME_EVENTS);
+        events.drain(..excess);
+        let language = match read.locale.as_deref().map(|l| l.get(..2).unwrap_or("").to_ascii_lowercase()) {
+            Some(l) if l == "it" || l == "en" => l,
+            _ => String::new(),
+        };
+        reads.insert(region, GameRead { read_at: read.read_at, language, from, to: read.to.max(from), events });
+        db.set_setting(GAME_KEY, &serde_json::to_string(&reads).unwrap_or_default())?;
+        Ok(brought)
     }
 
     /// Downloads the current calendar (at most once a day) and keeps it
@@ -451,20 +680,27 @@ impl Engine {
         let mut out = Vec::new();
         let calendar = self.calendar();
         let here = market.region.as_str();
-        let listed = |e: &&Event| e.ends.unwrap_or(e.at) >= now - SINCE && e.at <= now + AHEAD && (e.def.regions.is_empty() || e.def.regions.iter().any(|r| r.eq_ignore_ascii_case(here)));
+        let listed = |e: &&Event| e.ends.unwrap_or(e.at) >= now - SINCE && e.at <= now + AHEAD && e.in_region(here);
         let mut watched = 0usize;
         for event in calendar.events.iter().filter(listed).take(MAX_LISTED) {
             let e = &event.def;
             let run_up_from = event.at - RUN_UP;
             let market_change = if now > run_up_from { self.market_change_since(market, run_up_from, now)? } else { None };
+            // The items it watches: the file's, or, when it lists none, what
+            // the last event of its kind measurably moved on this house.
+            let learned = if e.watch.is_empty() { self.learned_watch(market, &e.kind, &event.series(), event.at)? } else { None };
+            let watch: Vec<(String, Expect, String)> = match &learned {
+                Some(l) => l.items.iter().map(|m| (m.name.clone(), m.expect, crate::event_study::learned_why(&settings, m))).collect(),
+                None => e.watch.iter().map(|w| (w.name.clone(), w.expect, tr(&settings, &w.why.it, &w.why.en))).collect(),
+            };
             let mut items = Vec::new();
-            for w in &e.watch {
+            for (name, expect, why) in watch {
                 if watched >= MAX_WATCHED {
                     break;
                 }
                 watched += 1;
-                let table = self.market_table_filtered(market, &w.name, &MarketFilter::default(), MarketSort::Turnover, 20, now)?;
-                let row = table.rows.into_iter().find(|r| r.name.eq_ignore_ascii_case(&w.name));
+                let table = self.market_table_filtered(market, &name, &MarketFilter::default(), MarketSort::Turnover, 20, now)?;
+                let row = table.rows.into_iter().find(|r| r.name.eq_ignore_ascii_case(&name));
                 let change_7d = row.as_ref().and_then(|r| {
                     let (first, last) = (*r.sparkline.first()?, *r.sparkline.last()?);
                     (r.sparkline.len() >= 4 && first > 0).then(|| (last - first) as f64 / first as f64 * 100.0)
@@ -484,9 +720,9 @@ impl Engine {
                 }
                 items.push(EventItem {
                     item_id: row.as_ref().map(|r| r.item_id),
-                    name: w.name.clone(),
-                    expect: w.expect,
-                    why: tr(&settings, &w.why.it, &w.why.en),
+                    name,
+                    expect,
+                    why,
                     market_value: row.as_ref().map(|r| r.market_value),
                     change_24h: row.as_ref().and_then(|r| r.change_24h),
                     change_7d,
@@ -495,6 +731,10 @@ impl Engine {
                 });
             }
             let measured = |expect: Expect| median(items.iter().filter(|i| i.expect == expect).filter_map(|i| i.change_run_up).collect());
+            let mut detail = tr(&settings, &e.detail.it, &e.detail.en);
+            if let Some(l) = &learned {
+                detail = format!("{detail} {}", crate::event_study::learned_note(&settings, &e.kind, l)).trim().to_string();
+            }
             out.push(GameEvent {
                 id: e.id.clone(),
                 kind: e.kind.clone(),
@@ -503,7 +743,7 @@ impl Engine {
                 announced: e.announced,
                 source: e.source.clone(),
                 title: tr(&settings, &e.title.it, &e.title.en),
-                detail: tr(&settings, &e.detail.it, &e.detail.en),
+                detail,
                 measured_up: measured(Expect::Up),
                 measured_down: measured(Expect::Down),
                 market_change,
@@ -519,7 +759,7 @@ impl Engine {
         // tier opens is when its second week of demand starts.
         let reset = next_reset(market.region, now);
         let (when_it, when_en) = reset_schedule(market.region);
-        let first_after_raid = calendar.events.iter().any(|e| e.def.kind == "raid" && e.at < reset && e.at > reset - WEEK);
+        let first_after_raid = calendar.events.iter().any(|e| e.def.kind == "raid" && e.in_region(here) && e.at < reset && e.at > reset - WEEK);
         let (first_it, first_en) = if first_after_raid { ("Il primo dopo l'apertura dei raid. ", "The first since the raids opened. ") } else { ("", "") };
         out.push(GameEvent {
             id: format!("reset-{reset}"),
@@ -642,6 +882,292 @@ mod tests {
         let c = Calendar::parse(&long).unwrap();
         assert_eq!(c.events[0].def.title.it.chars().count(), 160);
         assert_eq!(c.events[0].def.title.en, "ab");
+    }
+
+    fn game_event(game_id: u32, kind: &str, title: &str, starts_at: Timestamp, ends_at: Option<Timestamp>) -> capital_savedvars::export::GameCalendarEvent {
+        capital_savedvars::export::GameCalendarEvent { game_id, kind: kind.into(), title: title.into(), detail: String::new(), starts_at, ends_at }
+    }
+
+    /// What an Italian client listed for December 2026 to February 2027.
+    fn italian_read() -> GameRead {
+        let at = |s: &str| parse_utc(s).unwrap();
+        let mut veil = game_event(141, "holiday", "Festa del Velo d'Inverno", at("2026-12-15T05:00:00Z"), Some(at("2027-01-02T05:00:00Z")));
+        veil.detail = "Grande Padre Inverno porta doni.".into();
+        let mut onyxia = game_event(9001, "raid", "Apertura dell'incursione: Tana di Onyxia", at("2027-01-13T22:00:00Z"), None);
+        onyxia.detail = "Si apre l'incursione.".into();
+        GameRead {
+            read_at: at("2026-12-05T10:00:00Z"),
+            language: "it".into(),
+            from: at("2026-11-30T23:00:00Z"),
+            to: at("2027-02-28T23:00:00Z"),
+            events: vec![
+                game_event(374, "faire", "Fiera di Lunacupa", at("2026-12-06T23:01:00Z"), Some(at("2026-12-13T22:59:00Z"))),
+                veil,
+                onyxia,
+                game_event(9002, "other", "Chiamata alle armi: Forra dei Cantaguerra", at("2027-01-15T23:00:00Z"), Some(at("2027-01-20T05:00:00Z"))),
+                game_event(9003, "tournament", "Something new", at("2027-01-20T00:00:00Z"), None),
+            ],
+        }
+    }
+
+    #[test]
+    fn the_game_calendar_wins_on_its_dates_and_the_file_keeps_its_text() {
+        let file = Calendar::built_in();
+        let merged = file.with_game("eu", &italian_read());
+        let find = |region: Region, id: &str| merged.dated(region).into_iter().find(|e| e.id == id);
+        let event = |region: &str, id: &str| merged.events.iter().find(|e| e.def.id == id && e.in_region(region)).unwrap().clone();
+        // The faire: the game's dates in Europe, the file's elsewhere.
+        let faire = event("eu", "darkmoon-2026-12");
+        assert_eq!((faire.at, faire.ends), (parse_utc("2026-12-06T23:01:00Z").unwrap(), parse_utc("2026-12-13T22:59:00Z")));
+        assert_eq!(faire.def.title.it, "Fiera di Lunacupa", "the game's title in the client's language");
+        assert_eq!(faire.def.title.en, "Darkmoon Faire in Mulgore", "the file's in the other");
+        assert!(faire.def.detail.en.starts_with("One week."), "the file's detail");
+        assert!(faire.def.announced && faire.def.source == GAME_SOURCE && faire.def.game == Some(374), "a date of the game's is Blizzard's own");
+        assert_eq!(find(Region::Eu, "darkmoon-2026-12").unwrap().watch, vec![("Ace of Elementals".to_string(), Expect::Up)], "the file's items");
+        let us = event("us", "darkmoon-2026-12");
+        assert_eq!(us.at, parse_utc("2026-12-07T00:00:00Z").unwrap(), "another region keeps the file's date");
+        assert!(!us.def.announced && us.def.title.it == "Fiera di Lunacupa a Mulgore");
+        assert_eq!(merged.dated(Region::Eu).iter().filter(|e| e.id == "darkmoon-2026-12").count(), 1, "one entry a region");
+        // Winter Veil: the game's an hour earlier, matched a day apart.
+        let veil = event("eu", "winter-veil-2026");
+        assert_eq!((veil.at, veil.ends), (parse_utc("2026-12-15T05:00:00Z").unwrap(), parse_utc("2027-01-02T05:00:00Z")));
+        assert_eq!(veil.series(), "game-141", "next year's is the same holiday");
+        assert_eq!(event("kr", "winter-veil-2026").series(), "winter-veil");
+        // The raid opening the file does not have, and the call to arms.
+        let onyxia = event("eu", "game-9001-20270113");
+        assert_eq!((onyxia.def.kind.as_str(), onyxia.at, onyxia.ends), ("raid", parse_utc("2027-01-13T22:00:00Z").unwrap(), None));
+        assert_eq!((onyxia.def.title.it.as_str(), onyxia.def.title.en.as_str()), ("Apertura dell'incursione: Tana di Onyxia", "Apertura dell'incursione: Tana di Onyxia"));
+        assert_eq!(onyxia.def.detail.it, "Si apre l'incursione.");
+        assert_eq!(onyxia.def.detail.en, "From the game's own calendar, read by the addon.");
+        assert!(onyxia.def.watch.is_empty() && onyxia.def.regions == vec!["eu".to_string()]);
+        assert!(find(Region::Us, "game-9001-20270113").is_none(), "only where it was read");
+        assert_eq!(event("eu", "game-9002-20270115").def.kind, "other");
+        assert!(merged.events.iter().all(|e| e.def.kind != "tournament"), "a kind this build does not know is left out");
+        // The file's raid opening, not listed by the game, stays as it was.
+        assert_eq!(find(Region::Eu, "raids-2026-12").unwrap().at, 1_796_857_200);
+        assert!(merged.events.windows(2).all(|w| w[0].at <= w[1].at), "soonest first");
+        // An English client: the game's title goes in the English slot.
+        let mut english = italian_read();
+        english.language = "en".into();
+        english.events[0].title = "Darkmoon Faire".into();
+        let faire = file.with_game("eu", &english).events.into_iter().find(|e| e.def.id == "darkmoon-2026-12" && e.from_game).unwrap();
+        assert_eq!((faire.def.title.it.as_str(), faire.def.title.en.as_str()), ("Fiera di Lunacupa a Mulgore", "Darkmoon Faire"));
+        // Too far from the file's date: another event.
+        let mut late = italian_read();
+        late.events.truncate(1);
+        late.events[0].starts_at += 5 * DAY;
+        late.events[0].ends_at = None;
+        let merged = file.with_game("eu", &late);
+        assert_eq!(merged.dated(Region::Eu).iter().filter(|e| e.kind == "faire").count(), 2, "the file's and the game's, apart");
+    }
+
+    #[test]
+    fn a_game_id_in_the_file_matches_only_that_event() {
+        let text = r#"{"version":1,"updated":"2027-01-01","events":[
+            {"id":"veil-2026","kind":"holiday","at":"2026-12-15T06:00:00Z","game":141,"title":{"it":"Velo","en":"Veil"},"detail":{"it":"D","en":"D"}},
+            {"id":"other-holiday-2026","kind":"holiday","at":"2026-12-15T06:00:00Z","regions":["eu"],"title":{"it":"Altra","en":"Other"},"detail":{"it":"D","en":"D"}}]}"#;
+        let file = Calendar::parse(text).unwrap();
+        let mut read = italian_read();
+        read.events.retain(|e| e.game_id == 141);
+        let merged = file.with_game("eu", &read);
+        let eu: Vec<DatedEvent> = merged.dated(Region::Eu);
+        assert_eq!(eu.iter().find(|e| e.id == "veil-2026").unwrap().at, parse_utc("2026-12-15T05:00:00Z").unwrap(), "by its game id, though another starts as close");
+        assert_eq!(eu.iter().find(|e| e.id == "other-holiday-2026").unwrap().at, parse_utc("2026-12-15T06:00:00Z").unwrap());
+        assert_eq!(merged.series("veil-2026").as_deref(), Some("game-141"));
+        assert_eq!(merged.series("other-holiday-2026").as_deref(), Some("other-holiday"));
+        // A region-only file event the game matched is gone from the others.
+        let only_eu = Calendar::parse(r#"{"version":1,"updated":"2027-01-01","events":[{"id":"eu-faire","kind":"faire","at":"2026-12-07T00:00:00Z","regions":["eu"],"title":{"it":"F","en":"F"},"detail":{"it":"D","en":"D"}}]}"#).unwrap();
+        let mut read = italian_read();
+        read.events.truncate(1);
+        let merged = only_eu.with_game("eu", &read);
+        assert_eq!(merged.events.len(), 1);
+        assert!(merged.events[0].from_game);
+    }
+
+    mod with_engine {
+        use super::super::*;
+        use crate::event_study::{EventMovers, EventStudy, Mover};
+        use std::sync::Arc;
+
+        /// Monday 2026-12-07 12:00 UTC.
+        const MONDAY: Timestamp = 1_796_644_800;
+
+        fn engine(file: Option<String>) -> (Engine, MarketKey) {
+            let mock = Arc::new(capital_sources::http::MockClient::new());
+            if let Some(f) = file {
+                mock.route(CALENDAR_URL, 200, f);
+            }
+            let e = Engine::in_memory(mock).unwrap();
+            e.seed_demo(MONDAY).unwrap();
+            let market = e.active_market().unwrap();
+            assert_eq!(market.region, Region::Eu);
+            (e, market)
+        }
+
+        /// A save whose calendar was read at `at` for the span `from`–`to`.
+        fn save(at: Timestamp, from: Timestamp, to: Timestamp, events: &str) -> String {
+            format!("AzerothCapitalDB = {{ schema = 2, client = {{ region = \"eu\", locale = \"itIT\" }}, characters = {{}}, calendar = {{ at = {at}, locale = \"itIT\", tz = 3600, from = {from}, to = {to}, ev = {{ {events} }} }} }}")
+        }
+
+        #[test]
+        fn the_addons_reading_of_the_game_calendar_reaches_the_app() {
+            let (e, market) = engine(None);
+            let at = |s: &str| parse_utc(s).unwrap();
+            let faire = format!("{{ id = 374, k = \"faire\", t = \"Fiera di Lunacupa\", s = {}, e = {} }}", at("2026-12-06T23:01:00Z"), at("2026-12-13T22:59:00Z"));
+            let raid = format!("{{ id = 9001, k = \"raid\", t = \"Apertura dell'incursione: Tana di Onyxia\", s = {} }}", at("2026-12-20T22:00:00Z"));
+            let autumn = format!("{{ id = 500, k = \"holiday\", t = \"Fine dell'autunno\", s = {}, e = {} }}", at("2026-11-10T05:00:00Z"), at("2026-11-20T05:00:00Z"));
+            // Read on 25 November for November to January.
+            let first = save(at("2026-11-25T10:00:00Z"), at("2026-10-31T23:00:00Z"), at("2027-01-31T23:00:00Z"), &format!("{autumn}, {faire}, {raid}"));
+            let report = e.import_saved_variables(&first, MONDAY).unwrap();
+            assert_eq!(report.calendar_events, 3);
+            let events = e.upcoming_events(&market, MONDAY).unwrap();
+            let f = events.iter().find(|x| x.id == "darkmoon-2026-12").unwrap();
+            assert_eq!((f.starts_at, f.ends_at), (at("2026-12-06T23:01:00Z"), Some(at("2026-12-13T22:59:00Z"))), "the game's dates");
+            assert_eq!(f.title, "Darkmoon Faire in Mulgore", "the file's English title (the game's was Italian)");
+            assert!(f.announced, "a date of the game's own calendar is Blizzard's");
+            assert_eq!(f.items.len(), 1, "the file's items");
+            let r = events.iter().find(|x| x.id == "game-9001-20261220").expect("the raid opening only the game listed");
+            assert_eq!((r.kind.as_str(), r.title.as_str(), r.starts_at), ("raid", "Apertura dell'incursione: Tana di Onyxia", at("2026-12-20T22:00:00Z")));
+            assert_eq!(r.detail, "From the game's own calendar, read by the addon.");
+            // The rest of the app reads the same calendar.
+            assert!(e.calendar().dated(Region::Eu).iter().any(|x| x.id == "game-9001-20261220"));
+            assert!(e.calendar().dated(Region::Us).iter().all(|x| !x.id.starts_with("game-")), "only in the region it was read");
+
+            // An older save (another account's) changes nothing.
+            let older = save(at("2026-11-20T10:00:00Z"), at("2026-10-31T23:00:00Z"), at("2027-01-31T23:00:00Z"), &faire);
+            assert_eq!(e.import_saved_variables(&older, MONDAY).unwrap().calendar_events, 0);
+            assert!(e.calendar().dated(Region::Eu).iter().any(|x| x.id == "game-9001-20261220"));
+            // A newer one replaces what the older said of its span (the
+            // raid opening is no longer listed); what began before stays.
+            let newer = save(at("2026-12-05T10:00:00Z"), at("2026-11-30T23:00:00Z"), at("2027-02-28T23:00:00Z"), &faire);
+            assert_eq!(e.import_saved_variables(&newer, MONDAY).unwrap().calendar_events, 1);
+            let eu = e.calendar().dated(Region::Eu);
+            assert!(eu.iter().all(|x| x.id != "game-9001-20261220"), "gone from the game's calendar, gone from the app's");
+            assert!(eu.iter().any(|x| x.id == "game-500-20261110"), "the holiday before the span read stays, for the studies");
+            assert_eq!(eu.iter().filter(|x| x.kind == "faire").count(), 1);
+            // A reading dated in the future is not taken.
+            let future = save(MONDAY + 2 * DAY, at("2026-11-30T23:00:00Z"), at("2027-02-28T23:00:00Z"), &raid);
+            assert_eq!(e.import_saved_variables(&future, MONDAY).unwrap().calendar_events, 0);
+            assert!(e.calendar().dated(Region::Eu).iter().all(|x| x.id != "game-9001-20261220"));
+        }
+
+        #[test]
+        fn a_study_keeps_what_moved_item_by_item_for_the_next_one() {
+            // NOW is 2026-12-04 16:00 UTC; the demo's prices run up to it.
+            const NOW: Timestamp = 1_796_400_000;
+            let file = r#"{"version":1,"updated":"2030-01-01","events":[
+                {"id":"demo-raid","kind":"raid","at":"2026-12-02T16:00:00Z","title":{"it":"Raid demo","en":"Demo raid"},"detail":{"it":"D","en":"D"},
+                 "watch":[{"name":"Ember Essence (demo)","expect":"up","why":{"it":"p","en":"p"}}]},
+                {"id":"demo-raid-2","kind":"raid","at":"2026-12-20T16:00:00Z","title":{"it":"Raid demo 2","en":"Demo raid 2"},"detail":{"it":"D","en":"D"}}]}"#;
+            let mock = Arc::new(capital_sources::http::MockClient::new());
+            mock.route(CALENDAR_URL, 200, file);
+            let e = Engine::in_memory(mock).unwrap();
+            e.seed_demo(NOW).unwrap();
+            let market = e.active_market().unwrap();
+            e.refresh_calendar(NOW, true).unwrap();
+            assert_eq!(e.update_event_studies(&market, NOW).unwrap(), 1);
+            let kept = e.event_movers(&market, "demo-raid").unwrap().expect("kept beside the study");
+            assert_eq!((kept.kind.as_str(), kept.series.as_str(), kept.last_day, kept.title_en.as_str()), ("raid", "demo-raid", 0, "Demo raid"));
+            assert!(!kept.items.is_empty(), "the demo has an item that moved apart");
+            assert!(kept.items.iter().all(|m| (m.expect == Expect::Up) == (m.change > 0.0) && m.change.abs() >= 10.0 && !m.name.is_empty()), "{:?}", kept.items);
+            // The next raid, which lists nothing, watches exactly these.
+            let next = e.upcoming_events(&market, NOW).unwrap().into_iter().find(|x| x.id == "demo-raid-2").unwrap();
+            assert_eq!(next.items.iter().map(|i| (i.name.clone(), i.expect)).collect::<Vec<_>>(), kept.items.iter().map(|m| (m.name.clone(), m.expect)).collect::<Vec<_>>());
+            assert!(next.detail.ends_with("Items to watch: what the last raid opening moved (Demo raid), measured on this auction house."), "{}", next.detail);
+        }
+
+        fn study(id: &str, kind: &str, at: Timestamp) -> EventStudy {
+            EventStudy {
+                event_id: id.into(),
+                kind: kind.into(),
+                title_it: format!("{id} (it)"),
+                title_en: format!("{id} (en)"),
+                market: String::new(),
+                event_at: at,
+                computed_at: at + 15 * DAY,
+                from_day: -14,
+                last_day: 14,
+                index: Vec::new(),
+                groups: Vec::new(),
+            }
+        }
+
+        fn movers(id: &str, kind: &str, series: &str, at: Timestamp, last_day: i64, items: &[(&str, Expect, f64)]) -> EventMovers {
+            EventMovers {
+                event_id: id.into(),
+                kind: kind.into(),
+                series: series.into(),
+                title_it: format!("{id} (it)"),
+                title_en: format!("{id} (en)"),
+                event_at: at,
+                computed_at: at,
+                last_day,
+                items: items.iter().enumerate().map(|(i, (name, expect, change))| Mover { item_id: 900 + i as u32, name: name.to_string(), expect: *expect, change: *change, market: Some(2.0) }).collect(),
+            }
+        }
+
+        #[test]
+        fn an_event_without_items_watches_what_the_last_one_of_its_kind_moved() {
+            let file = r#"{"version":1,"updated":"2030-01-01","events":[
+                {"id":"tier-2","kind":"raid","at":"2026-12-20T23:00:00Z","title":{"it":"Secondo tier","en":"Second tier"},"detail":{"it":"Nuovi raid.","en":"New raids."}},
+                {"id":"tier-2-listed","kind":"raid","at":"2026-12-21T23:00:00Z","title":{"it":"T","en":"T"},"detail":{"it":"D","en":"D"},
+                 "watch":[{"name":"Black Lotus","expect":"up","why":{"it":"p","en":"flask reagent"}}]},
+                {"id":"veil-2026","kind":"holiday","at":"2026-12-15T06:00:00Z","title":{"it":"Velo","en":"Veil"},"detail":{"it":"D","en":"D"}},
+                {"id":"lunar-2027","kind":"holiday","at":"2026-12-16T06:00:00Z","title":{"it":"Luna","en":"Lunar"},"detail":{"it":"D","en":"D"}}]}"#;
+            let (e, market) = engine(Some(file.to_string()));
+            e.refresh_calendar(MONDAY, true).unwrap();
+            let before = MONDAY - 60 * DAY;
+            // The last raid opening, measured over its whole run-up; an older
+            // one; a more recent one measured only in part.
+            for (id, at, last_day, items) in [
+                ("raid-a", before, 0, vec![("Major Mana Potion", Expect::Up, 34.0), ("Arcanite Bar", Expect::Down, -15.0)]),
+                ("raid-old", before - 90 * DAY, 14, vec![("Mooncloth", Expect::Up, 20.0)]),
+                ("raid-partial", before + 20 * DAY, -3, vec![("Rune Thread", Expect::Up, 12.0)]),
+            ] {
+                e.keep_study(&market, &study(id, "raid", at)).unwrap();
+                e.keep_movers(&market, &movers(id, "raid", "raid", at, last_day, &items)).unwrap();
+            }
+            // Last year's Winter Veil, and another holiday.
+            e.keep_study(&market, &study("veil-2025", "holiday", before - 300 * DAY)).unwrap();
+            e.keep_movers(&market, &movers("veil-2025", "holiday", "veil", before - 300 * DAY, 14, &[("Snowball", Expect::Up, 50.0)])).unwrap();
+            e.keep_study(&market, &study("harvest-2026", "holiday", before)).unwrap();
+            e.keep_movers(&market, &movers("harvest-2026", "holiday", "harvest", before, 14, &[("Pumpkin", Expect::Up, 40.0)])).unwrap();
+
+            let events = e.upcoming_events(&market, MONDAY).unwrap();
+            let tier = events.iter().find(|x| x.id == "tier-2").unwrap();
+            assert_eq!(tier.items.iter().map(|i| (i.name.as_str(), i.expect)).collect::<Vec<_>>(), vec![("Major Mana Potion", Expect::Up), ("Arcanite Bar", Expect::Down)], "the last raid opening measured whole");
+            assert_eq!(tier.items[0].why, "+34 % over the two weeks before, last time (the market +2 %)");
+            assert_eq!(tier.detail, "New raids. Items to watch: what the last raid opening moved (raid-a (en)), measured on this auction house.");
+            let listed = events.iter().find(|x| x.id == "tier-2-listed").unwrap();
+            assert_eq!((listed.items.len(), listed.items[0].why.as_str(), listed.detail.as_str()), (1, "flask reagent", "D"), "a list written in the file stays");
+            // A holiday learns only from the same holiday's last time.
+            let veil = events.iter().find(|x| x.id == "veil-2026").unwrap();
+            assert_eq!(veil.items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), vec!["Snowball"]);
+            assert!(veil.detail.ends_with("what this holiday last time moved (veil-2025 (en)), measured on this auction house."), "{}", veil.detail);
+            let lunar = events.iter().find(|x| x.id == "lunar-2027").unwrap();
+            assert!(lunar.items.is_empty() && lunar.detail == "D", "nothing learned from another holiday");
+            // The planner's notes and the addon read the same items.
+            assert!(e.event_notes(&market, MONDAY).unwrap().is_empty(), "the demo market sells none of them");
+            // In Italian.
+            let mut settings = e.settings().unwrap();
+            settings.language = "it".into();
+            e.save_settings(&settings).unwrap();
+            let tier = e.upcoming_events(&market, MONDAY).unwrap().into_iter().find(|x| x.id == "tier-2").unwrap();
+            assert_eq!(tier.items[0].why, "+34 % nelle due settimane prima, l'ultima volta (il mercato +2 %)");
+            assert!(tier.detail.ends_with("Oggetti da seguire: quelli che ha mosso l'ultima apertura dei raid (raid-a (it)), misurati su questa casa d'aste."), "{}", tier.detail);
+            // Another house has learned nothing yet.
+            let mut horde = market.clone();
+            horde.house = capital_core::market::House::Horde;
+            assert!(e.upcoming_events(&horde, MONDAY).unwrap().iter().find(|x| x.id == "tier-2").unwrap().items.is_empty());
+        }
+    }
+
+    #[test]
+    fn utc_days_of_the_game_ids() {
+        assert_eq!(day_key(0), "19700101");
+        assert_eq!(day_key(1_796_857_200), "20261209");
+        assert_eq!(day_key(1_709_208_000), "20240229");
+        assert_eq!(day_key(parse_utc("2027-01-01T00:00:00Z").unwrap() - 1), "20261231");
     }
 
     #[test]

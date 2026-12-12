@@ -933,14 +933,20 @@ pub struct PlannedCraft {
     pub outcome: Option<OutcomeInfo>,
     /// Why it has the crafts it has: `share` (the player's share of a
     /// day's sales), `liquidity` (the next unit would not sell often
-    /// enough to pay: "12, not 40"), `cash`, `price`, `max`, `cooldown`,
-    /// `materials`.
+    /// enough to pay: "12, not 40"), `supply_ahead` (more would wait over
+    /// the horizon behind the units on sale), `cash`, `price`, `max`,
+    /// `cooldown`, `materials`.
     pub limit: Option<String>,
     /// The crafts the share of a day's sales allows (the "40").
     pub share_cap: u32,
     /// The liquidity rule: the chance the next unit sells within the
     /// listings made, in tenths.
     pub next_sells_tenths: Option<u8>,
+    /// Days until the batch's last unit sells behind the units on sale and
+    /// the player's own, and the sentence that says it ("Sells in ~2 days:
+    /// 319 on sale, 198 a day (…)").
+    pub sell_days: Option<f64>,
+    pub sell_text: Option<String>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
@@ -1688,6 +1694,8 @@ impl From<&ProductionPlan> for Plan {
                     limit: c.limit.map(|l| l.as_str().into()),
                     share_cap: c.share_cap,
                     next_sells_tenths: c.next_sells.map(capital_core::outcome::tenths),
+                    sell_days: c.sell_time.filter(|t| t.sold_per_day > 0.0).map(|t| ((t.ahead + t.held) as f64 + c.units) / t.sold_per_day),
+                    sell_text: None,
                 })
                 .collect(),
             shopping: p
@@ -2180,7 +2188,8 @@ pub struct EventItemInfo {
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct GameEventInfo {
     pub id: String,
-    /// `raid`, `holiday`, `faire`, `patch` or `reset`.
+    /// `raid`, `holiday`, `faire`, `patch`, `other` (an event of the
+    /// game's calendar that is none of those) or `reset`.
     pub kind: String,
     pub starts_at: i64,
     pub ends_at: Option<i64>,
@@ -3286,11 +3295,15 @@ pub struct PlanLineInfo {
     pub outcome: OutcomeInfo,
     /// `whole`, `value`, `cash`, `time`, `item_cap`.
     pub stop: String,
-    /// A batch: `share`, `liquidity`, `cash`, `price`, `max`, `cooldown`,
-    /// `materials`.
+    /// A batch: `share`, `liquidity`, `supply_ahead`, `cash`, `price`,
+    /// `max`, `cooldown`, `materials`.
     pub limit: Option<String>,
     pub share_cap: u32,
     pub next_sells_tenths: Option<u8>,
+    /// A batch: days until its last unit sells behind the units on sale
+    /// and the player's own, and the sentence that says it.
+    pub sell_days: Option<f64>,
+    pub sell_text: Option<String>,
     /// Why it has this quantity, in the app's language ("12, not 40: the
     /// next one sells 6 times in 10 and does not cover its materials").
     /// A sale from stock: the length to list it for and how fast it sells
@@ -3307,7 +3320,7 @@ pub struct LeftOutInfo {
     pub kind: String,
     pub item_id: u32,
     pub name: String,
-    /// `value`, `cash`, `time`, `item_cap`, `slow`.
+    /// `value`, `cash`, `time`, `item_cap`, `slow`, `behind`.
     pub why_code: String,
     pub why: String,
 }
@@ -3408,6 +3421,8 @@ impl From<engine::TodayPlan> for TodayPlanInfo {
                     limit: l.limit,
                     share_cap: l.share_cap,
                     next_sells_tenths: l.next_sells.map(capital_core::outcome::tenths),
+                    sell_days: l.sell_days,
+                    sell_text: l.sell_text,
                     duration_hours: l.duration,
                     speed: l.speed,
                     why: l.why,

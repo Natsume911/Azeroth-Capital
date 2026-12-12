@@ -733,14 +733,29 @@ enum Fmt {
         return tags
     }
 
+    /// How long a batch takes to sell behind the units on sale, as its
+    /// chip: `in giornata` within a day (neutral), `~2 giorni` beyond
+    /// (amber); nil when its sales are not known. The engine's sentence
+    /// says why, in the tooltip.
+    static func sellDaysTag(_ days: Double?) -> RowTag? {
+        guard let days, days.isFinite else { return nil }
+        if days <= 1 { return RowTag(text: L("in giornata", "within the day"), color: .secondary) }
+        let n = max(1, Int(days.rounded()))
+        return RowTag(text: n <= 1 ? L("oltre 1 giorno", "over 1 day") : L("~\(n) giorni", "~\(n) days"), color: .caution)
+    }
+
     /// What cut a line of the plan short, as its chip: `poco oro`, `poco
-    /// tempo`, `tetto per oggetto` in amber, a cooldown (`ricarica`) in
-    /// neutral; nil for any other reason (its sentence goes in the tooltip).
+    /// tempo`, `tetto per oggetto` in amber, a cooldown (`ricarica`) and the
+    /// units already on sale ahead (`coda di 3 giorni`: one more would wait
+    /// longer) in neutral; nil for any other reason (its sentence goes in
+    /// the tooltip).
     static func limitTag(stop: String, limit: String?) -> RowTag? {
         if stop == "cash" || limit == "cash" { return RowTag(text: L("poco oro", "low gold"), color: .caution) }
         if stop == "time" { return RowTag(text: L("poco tempo", "little time"), color: .caution) }
         if stop == "item_cap" { return RowTag(text: L("tetto per oggetto", "item cap"), color: .caution) }
         if limit == "cooldown" { return RowTag(text: L("ricarica", "cooldown"), color: .secondary) }
+        // The engine's longest wait (SUPPLY_WAIT_DAYS): one more would wait longer.
+        if limit == "supply_ahead" { return RowTag(text: L("coda di 3 giorni", "3-day queue"), color: .secondary) }
         return nil
     }
 

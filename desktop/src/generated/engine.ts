@@ -551,12 +551,15 @@ export interface PlannedCraft {
   event_note: string | null;
   /** The batch's range ("about 4g (1 to 6)"), or its point and "first estimate". */
   outcome: OutcomeInfo | null;
-  /** Why it has the crafts it has: `share` (the player's share of a day's sales), `liquidity` (the next unit would not sell often enough to pay: "12, not 40"), `cash`, `price`, `max`, `cooldown`, `materials`. */
+  /** Why it has the crafts it has: `share` (the player's share of a day's sales), `liquidity` (the next unit would not sell often enough to pay: "12, not 40"), `supply_ahead` (more would wait over the horizon behind the units on sale), `cash`, `price`, `max`, `cooldown`, `materials`. */
   limit: string | null;
   /** The crafts the share of a day's sales allows (the "40"). */
   share_cap: number;
   /** The liquidity rule: the chance the next unit sells within the listings made, in tenths. */
   next_sells_tenths: number | null;
+  /** Days until the batch's last unit sells behind the units on sale and the player's own, and the sentence that says it ("Sells in ~2 days: 319 on sale, 198 a day (…)"). */
+  sell_days: number | null;
+  sell_text: string | null;
 }
 
 export interface ShoppingLine {
@@ -1109,7 +1112,7 @@ export interface EventItemInfo {
 
 export interface GameEventInfo {
   id: string;
-  /** `raid`, `holiday`, `faire`, `patch` or `reset`. */
+  /** `raid`, `holiday`, `faire`, `patch`, `other` (an event of the game's calendar that is none of those) or `reset`. */
   kind: string;
   starts_at: number;
   ends_at: number | null;
@@ -1638,10 +1641,13 @@ export interface PlanLineInfo {
   outcome: OutcomeInfo;
   /** `whole`, `value`, `cash`, `time`, `item_cap`. */
   stop: string;
-  /** A batch: `share`, `liquidity`, `cash`, `price`, `max`, `cooldown`, `materials`. */
+  /** A batch: `share`, `liquidity`, `supply_ahead`, `cash`, `price`, `max`, `cooldown`, `materials`. */
   limit: string | null;
   share_cap: number;
   next_sells_tenths: number | null;
+  /** A batch: days until its last unit sells behind the units on sale and the player's own, and the sentence that says it. */
+  sell_days: number | null;
+  sell_text: string | null;
   /** Why it has this quantity, in the app's language ("12, not 40: the next one sells 6 times in 10 and does not cover its materials"). A sale from stock: the length to list it for and how fast it sells (`within_day`, `two_or_three`, `slow`), for a page's tags; `why` says the same in words. */
   duration_hours: number | null;
   speed: string | null;
@@ -1653,7 +1659,7 @@ export interface LeftOutInfo {
   kind: string;
   item_id: number;
   name: string;
-  /** `value`, `cash`, `time`, `item_cap`, `slow`. */
+  /** `value`, `cash`, `time`, `item_cap`, `slow`, `behind`. */
   why_code: string;
   why: string;
 }

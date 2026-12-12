@@ -900,15 +900,30 @@ export function sellSpeedColor(speed: string | null | undefined): string {
 }
 
 /**
+ * How long a batch takes to sell behind the units on sale, as its chip:
+ * `in giornata` within a day (neutral), `~2 giorni` beyond (caution); none
+ * when its sales are not known. The engine's sentence says why.
+ */
+export function sellDaysChip(days: number | null | undefined): { text: string; color: string } | null {
+  if (days === null || days === undefined || !isFinite(days)) return null;
+  if (days <= 1) return { text: L("in giornata", "within the day"), color: "var(--secondary)" };
+  const n = Math.max(1, Math.round(days));
+  return { text: n <= 1 ? L("oltre 1 giorno", "over 1 day") : L(`~${n} giorni`, `~${n} days`), color: "var(--caution)" };
+}
+
+/**
  * What cut a line of the plan short, as its chip: `poco oro`, `poco tempo`,
- * `tetto per oggetto` in amber, a cooldown in neutral; none for any other
- * reason (its sentence goes in the tooltip).
+ * `tetto per oggetto` in amber, a cooldown and the units already on sale
+ * ahead (`coda di 3 giorni`: one more would wait longer) in neutral; none
+ * for any other reason (its sentence goes in the tooltip).
  */
 export function limitChip(stop: string, limit: string | null): { text: string; color: string } | null {
   if (stop === "cash" || limit === "cash") return { text: L("poco oro", "low gold"), color: "var(--caution)" };
   if (stop === "time") return { text: L("poco tempo", "little time"), color: "var(--caution)" };
   if (stop === "item_cap") return { text: L("tetto per oggetto", "item cap"), color: "var(--caution)" };
   if (limit === "cooldown") return { text: L("ricarica", "cooldown"), color: "var(--secondary)" };
+  // The engine's longest wait (SUPPLY_WAIT_DAYS): one more would wait longer.
+  if (limit === "supply_ahead") return { text: L("coda di 3 giorni", "3-day queue"), color: "var(--secondary)" };
   return null;
 }
 
