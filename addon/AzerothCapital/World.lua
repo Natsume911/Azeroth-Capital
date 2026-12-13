@@ -333,9 +333,10 @@ function W.Reset()
 	W.cache = {}
 end
 
--- Why the catalogue is not there, in a sentence.
-function W.Why()
-	local s = W.state
+-- Why the catalogue is not there, in a sentence (`s`: the state, else the
+-- last load's).
+function W.Why(s)
+	s = s or W.state
 	if s == "combat" then return T("Il catalogo del mondo si carica fuori dal combattimento.", "The world catalogue loads out of combat.") end
 	if s == "disabled" then return T("Il catalogo del mondo (Azeroth Capital - World) è disattivato nell'elenco degli addon: attivalo e ricarica.", "The world catalogue (Azeroth Capital - World) is disabled in the addon list: enable it and reload.") end
 	-- The game lists the addon folders only when it starts: a folder added
@@ -973,7 +974,7 @@ function W.SelftestRow()
 	if state == "unreadable" then
 		return { n = label, ok = false, x = T("spento: manca C_AddOns.LoadAddOn", "off: missing C_AddOns.LoadAddOn") }
 	end
-	return { n = label, ok = false, x = W.Why() }
+	return { n = label, ok = false, x = W.Why(state) }
 end
 
 -- /ac about: what the addon is and where its data comes from.

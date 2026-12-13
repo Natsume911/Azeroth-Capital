@@ -391,6 +391,10 @@ do
 	check(has(mock.printed[1], "Manca il catalogo del mondo (la cartella AzerothCapital_World). Se l'addon è appena stato installato o aggiornato, chiudi e riapri WoW: il gioco vede le cartelle nuove solo all'avvio, /reload non basta."), "/ac farm says why, and that a new folder needs the game restarted: " .. tostring(mock.printed[1]))
 	local row = W.SelftestRow()
 	check(not row.ok and has(row.x, "Manca il catalogo del mondo"), "the self-test row: " .. tostring(row.x))
+	-- The self-test before anything asked for the catalogue says the same.
+	W.Reset()
+	row = W.SelftestRow()
+	check(not row.ok and has(row.x, "Manca il catalogo del mondo"), "the self-test row, first thing: " .. tostring(row.x))
 	check(unitTooltip("Creature-0-1-0-1-990701-0000") == "", "no creature line")
 	W.Reset()
 	packState = "disabled"
