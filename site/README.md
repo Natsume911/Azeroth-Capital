@@ -19,7 +19,7 @@ The address the site is served at is `SITE` in `build.py` (the GitHub Pages addr
 
 - English is served at the root, Italian under `it/`.
 - The texts live in `build.py` (the `T` dictionary). Styles and fonts are in `assets/` (Cinzel, SIL OFL 1.1).
-- The screenshots (`assets/shot-*.jpg`) come from the macOS CI, which captures the app on the fictional demo market.
+- The screenshots (`assets/shot-*.jpg`, the Italian pages' with `-it`) show the app's window on the fictional demo market, made with `scripts/screenshots-window.cjs` (it says how), in each language; the README's and CurseForge's are the English ones in `docs/screenshots/`.
 - **Publishing:** the `.github/workflows/site.yml` workflow builds the site on every change. It publishes it to GitHub Pages only after two steps:
   1. Settings → Pages → Source: *GitHub Actions*;
   2. the repository variable `PAGES_ENABLED` set to `true`.

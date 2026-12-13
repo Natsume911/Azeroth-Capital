@@ -44,7 +44,10 @@ house and bags.
 - **What a kill is worth**: in the open world a creature's tooltip says *Worth about 12s a kill (from 140
   kills)* at your auction house's prices (only where enough of its loot was seen), and `/ac farm` lists the
   five best spots for your level in your zone and the nearby ones, each with *Take me there* (TomTom or the
-  game's map pin). No gold an hour is guessed: that needs your own pace, not measured yet. Merchants you
+  game's map pin). No gold an hour is guessed: while you farm, the addon measures your own pace by itself
+  (nothing to start or stop; a session ends after 10 minutes without a kill, loot or gathering) and closes it
+  with one chat line: *Session in Elwynn Forest: 38 min, 51 kills, loot ~4g 20s at today's prices (~6g 38s an
+  hour)*. From then on `/ac farm` shows your pace beside each spot. Merchants you
   have not visited yet join the merchant-to-auction tips, marked *from the catalogue*. The world catalogue
   is a second folder in the same download, loaded only when one of these needs it.
 - **For an enchanter**, gear on sale below what disenchanting it gives on average joins the bargains:
@@ -96,7 +99,8 @@ l'equipaggiamento in vendita sotto quanto rende disincantato entra tra le occasi
 tooltip, *Dove trovarlo*: il mercante più economico della tua fazione e dove cade, con la probabilità o
 quante volte è stato visto cadere; sul tooltip di una creatura *Vale circa 12s a uccisione (su 140
 uccisioni)* ai prezzi della tua casa d'aste, e `/ac farm` ti dice dove farmare al tuo livello, con
-*Portami lì* (l'oro all'ora no: serve il tuo ritmo, non ancora misurato). Ogni
+*Portami lì*; mentre farmi l'addon misura da solo il tuo ritmo e a fine sessione ti scrive in chat l'oro
+all'ora. Ogni
 acquisto, vendita e creazione è un tuo clic. Gratuito, senza account; l'app desktop gratuita (facoltativa)
 per Mac e Windows prepara il piano del giorno: github.com/Natsume911/Azeroth-Capital.
 Dati del mondo: Efficient Games (CC BY 4.0), selezionati e uniti tra le build del gioco.
@@ -105,7 +109,12 @@ Dati del mondo: Efficient Games (CC BY 4.0), selezionati e uniti tra le build de
 
 ## Screenshots for the page
 
-Take them in game, in this order (they are the page's first impression), at the auction house or the
+**The app** (the gallery's second half): `docs/screenshots/` holds them in English, on the demo market:
+`today-dark.jpg`, `market-dark.jpg`, `path-to-300-dark.jpg`, `where-to-farm-dark.jpg`, `production-dark.jpg`,
+`cross-market-dark.jpg` (2000 × 1250). Caption each with what it shows and *demo market, made-up items and
+prices*.
+
+**The addon**: take them in game, in this order (they are the page's first impression), at the auction house or the
 profession window of a character whose name you do not mind showing, or hide names first (Options ›
 Interface › Names: untick your own name) and crop the chat:
 

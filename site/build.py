@@ -40,10 +40,8 @@ def release():
     out = {
         "tag": "",
         "mac": (DOWNLOAD, 0),
-        "win": (DOWNLOAD + "/download/AzerothCapital-Windows.zip", 0),
+        "win": (DOWNLOAD + "/download/AzerothCapital-Windows-Setup.exe", 0),
         "addon": (DOWNLOAD + "/download/AzerothCapital-addon.zip", 0),
-        # Whether the latest release has the Windows app (its installer).
-        "win_app": False,
     }
     try:
         with open(os.path.join(HERE, "release.json"), encoding="utf-8") as f:
@@ -59,17 +57,10 @@ def release():
             continue
         kind = "mac" if name.endswith(".dmg") else {
             "AzerothCapital-Windows-Setup.exe": "win",
-            "AzerothCapital-Windows.zip": "win_zip",
             "AzerothCapital-addon.zip": "addon",
         }.get(name)
         if kind:
             found[kind] = (url, round(float(a.get("size") or 0) / 1_048_576))
-    # Releases before 0.6.0 have the Windows companion only: its zip then
-    # stands for Windows, and the card says so (see `win_app`).
-    out["win_app"] = "win" in found
-    if "win" not in found and "win_zip" in found:
-        found["win"] = found["win_zip"]
-    found.pop("win_zip", None)
     # A release still being built has some files and not others: until it
     # has them all, every button goes to the releases page, where what
     # exists is listed.
@@ -103,67 +94,88 @@ T = {
         "nav_privacy": "Privacy",
         "nav_faq": "Domande",
         "other_lang": "English",
-        "hero_kicker": "Gratuito · WoW: Forever · addon in gioco, app per macOS, companion per Windows",
-        "hero_kicker_app": "Gratuito · WoW: Forever · addon in gioco, app per macOS e per Windows",
-        "hero_title": "L'addon per la casa d'aste<br>che ti dice se conviene.",
-        "hero_text": "Lavora dentro le finestre del gioco. Il tooltip dice cosa fare con ogni oggetto; la finestra di professione mostra il profitto di ogni ricetta e scrive la quantità del piano; alla casa d'aste la lista della spesa sta sopra la ricerca e, quando vendi, il prezzo giusto è già scritto, con un avviso se un prezzo copia un'esca o è sotto il tuo costo. I pulsanti del gioco li premi tu. L'app aggiunge il piano: cosa creare, quante, e cosa comprare, entro quello che il mercato compra davvero.",
-        "cta": "Scarica (macOS e Windows)",
-        "dl_title": "Scarica",
-        "dl_text": "Gratis, senza account.",
+        "nav_download": "Scarica",
+        "hero_kicker": "Gratuito · World of Warcraft: Forever · in gioco, su Mac e su Windows",
+        "hero_title": "Sai cosa conviene<br>prima di cliccare.",
+        "hero_text": "Azeroth Capital mette la risposta dentro le finestre del gioco: cosa fare con un oggetto, quanto rende ogni ricetta, il prezzo giusto quando vendi. L'app gratuita per computer trasforma il tuo mercato in un piano per il tuo personaggio.",
+        "cta": "Scarica gratis",
+        "cta2": "Come funziona",
+        "proof": ["Senza account, senza pubblicità", "Ogni azione è un tuo clic", "I tuoi dati restano sul tuo computer", "In italiano e in inglese"],
+        "how_title": "Compra, crea, vendi: un passo chiaro alla volta",
+        "how_sub": "L'addon consiglia nel momento in cui agisci, nelle finestre che usi già.",
+        "how": [
+            ("Compra", "La lista della spesa sta sopra la ricerca della casa d'aste: un clic cerca e scrive la quantità. Mai mezza ricetta, mai oltre il tuo oro."),
+            ("Crea", "La finestra di professione mostra il profitto di ogni ricetta e scrive la quantità del piano nella casella del gioco. Il pulsante Crea lo premi tu."),
+            ("Vendi", "Metti un oggetto nella finestra di vendita: il prezzo giusto è già scritto, esca saltata, con il netto dopo il taglio. Pubblica lo premi tu."),
+        ],
+        "showcase_title": "L'app per computer: il tuo mercato, pianificato",
+        "showcase_sub": "Le stesse pagine su Mac e Windows, in tema chiaro e scuro. Qui sul mercato demo, con oggetti e prezzi inventati.",
+        "showcase": [
+            ("production", "Il piano di oggi", "Cosa fare oggi, entro il tuo oro e il tuo tempo", "Il piano sceglie i craft, le occasioni e le vendite che rendono di più oggi, nella misura che la tua casa d'aste compra davvero e con l'oro che puoi spendere, tenendo da parte una riserva.", ("Ogni riga con il capitale, i giorni per incassare e quanto spesso perde", "Prima la mossa successiva, e dove farla nel gioco", "Inviato all'addon: la stessa lista nelle finestre del gioco")),
+            ("market", "Mercato e previsioni", "Prezzi, vendite reali e previsioni verificabili", "Ogni oggetto con il valore di mercato, le vendite al giorno misurate sulla tua casa e una previsione con bande all'80% e al 95%, il modello scelto con un backtest sul tuo storico.", ("Alleanza, Orda e Blackwater a confronto", "Vendite misurate ogni ora, senza chiavi", "L'ultima apertura dei raid disegnata sul grafico")),
+            ("path", "Professioni", "Ogni professione fino a 300, ai prezzi della tua asta", "La strada più economica dalla tua abilità a 300: quale ricetta da quale abilità, quanti craft circa, quali ricette e ranghi imparare e dove, e quanto costa una volta rivenduto ciò che hai creato.", ("Craft che bastano 19 volte su 20, non una speranza", "I prezzi dell'istruttore, appena l'addon li ha visti", "Anche in gioco, senza l'app")),
+            ("farm", "Il mondo", "Dove farmare, al tuo ritmo", "Le creature, le erbe e le vene del tuo livello, in ordine di quanto vale un'uccisione o un nodo ai prezzi della tua casa d'aste. Mentre farmi, l'addon misura da solo il tuo ritmo: l'oro all'ora viene dalle tue sessioni.", ("Mercanti, bottino e probabilità da un catalogo del mondo", "Le coordinate per TomTom con un clic", "Il tuo bottino confrontato con quello atteso")),
+            ("cross", "Tra le case d'aste", "Compra in una casa, vendi in un'altra", "Alleanza, Orda e Blackwater confrontate oggetto per oggetto: lo scambio migliore per l'oro del tuo personaggio, dopo il taglio di ogni casa, con la liquidità e il tempo per vendere.", ("Solo ciò che il tuo personaggio raggiunge", "Profitto dopo tagli e depositi", "Gli stessi scambi nella lista Compra dell'addon")),
+        ],
+        "features_title": "Tutto il resto, in gioco e nell'app",
+        "features": [
+            ("stock", "Cosa fare, nel tooltip", "Una riga su ogni oggetto: crealo, vendilo, tienilo o dallo al mercante, e perché. Maiusc per i dettagli."),
+            ("shield", "Guardia del venditore", "Esche e prezzi sotto il tuo costo segnalati prima di pubblicare, nella finestra di vendita del gioco o in quella di Auctionator."),
+            ("craft", "Il profitto di ogni ricetta", "Il profitto di un craft ai prezzi di oggi, sulla sua riga nella finestra di professione del gioco."),
+            ("auction", "Mai mezza ricetta", "I reagenti di un craft arrivano insieme, e solo quando l'oro che hai adesso li paga tutti."),
+            ("merchant", "Dal mercante all'asta", "La merce che un mercante vende a meno di quanto rende all'asta, segnata sui pulsanti del mercante."),
+            ("spark", "Equipaggiamento da disincantare", "Per chi incanta: l'equipaggiamento in vendita sotto quanto rende in media disincantato; ciò che compri per questo non ti viene mai proposto in vendita."),
+            ("bell", "Aste superate e avvisi", "Le aste superate segnate in rosso, ognuna col motivo per ripubblicare o lasciarla; avvisi nell'app, in gioco, su Discord o sul telefono."),
+            ("demand", "Domanda per livello", "Dove sono i giocatori, dalle vendite reali: quali materiali serviranno tra due settimane."),
+            ("compass", "Luoghi e TomTom", "Istruttori, mercanti, banche e cassette della posta segnati mentre li usi; un clic per la freccia."),
+            ("map", "Atlante e mappe", "Ogni zona con le mappe dipinte del gioco, lette dalla tua cartella del gioco, e i tuoi giri di raccolta."),
+            ("goal", "Obiettivi", "Una somma d'oro entro una data, o una professione a 300: finanziati a tappe, ogni passo uno che puoi pagare adesso."),
+            ("ledger", "Contabilità", "Ogni vendita e acquisto registrato, i tagli pagati, il profitto realizzato e com'è andato ogni consiglio passato."),
+        ],
+        "alone": [
+            ("Con il solo addon", ("Cosa fare con un oggetto, nel suo tooltip", "Il profitto di ogni ricetta nella finestra di professione", "Il prezzo giusto scritto quando vendi, esca saltata", "Il percorso di ogni professione fino a 300, ai prezzi della tua asta", "Le occasioni, e cosa vendere dalle borse", "Dove trovare un oggetto, quanto vale un'uccisione, i posti migliori vicino a te", "Il tuo ritmo di farming, misurato da solo", "Posta d'asta ritirata, aste superate segnate")),
+            ("Con l'app gratuita", ("Un piano per il tuo personaggio, entro il tuo oro e il tuo tempo", "Le vendite al giorno misurate sulla tua casa d'aste", "Previsioni con bande oneste, eventi e reset settimanale", "La spesa per set completi con prezzi massimi, inviata al gioco", "Gli scambi tra le tre case d'aste", "Le ricette che conviene comprare e i punti dell'equipaggiamento", "Dove farmare in ogni zona, col tuo oro all'ora", "Contabilità, obiettivi e avvisi «probabilmente venduta»")),
+        ],
+        "trust": [
+            ("Nessun server", "Tutto vive in un database sul tuo computer. Nessun account, nessuna telemetria."),
+            ("Segreti nella cassaforte del sistema", "Credenziali Battle.net e indirizzi delle notifiche solo nel Portachiavi di macOS o in Gestione credenziali di Windows."),
+            ("Nessun bot", "Ogni acquisto, vendita, annullamento e creazione è un tuo clic sul pulsante del gioco. Senza un tuo clic l'addon si limita a leggere i prezzi, scrivere nelle caselle del gioco, ritirare la posta delle aste e prendere i reagenti dalla banca."),
+            ("Gratuito", "Nessuna funzione a pagamento, nessun abbonamento, nessuna pubblicità."),
+        ],
+        "steps": [
+            ("Installa l'app", "Mac o Windows. Scegli regione, ruleset e casa d'aste: i prezzi arrivano subito, senza chiavi."),
+            ("Aggiungi l'addon", "Un clic dall'app, o da CurseForge. Se vuoi collega anche Battle.net: arrivano tutti i tuoi personaggi."),
+            ("Apri la casa d'aste", "L'addon legge tutti i prezzi in pochi secondi. Poi passa sopra un oggetto, apri la professione e segui il piano."),
+        ],
         "dl_items": [
             ("mac", "macOS", "App per Mac", "Apple silicon, macOS 14 o successivo", "Apri il .dmg e trascina l'app in Applicazioni. Al primo avvio macOS chiede conferma: Impostazioni di Sistema → Privacy e sicurezza → Apri comunque (l'app non è ancora autenticata da Apple). L'addon lo installa l'app."),
-            ("win", "Windows", "Companion per Windows", "Windows 10 o successivo", "Estrai lo zip e avvia install.cmd: installa l'addon e ne tiene aggiornati prezzi e liste in background."),
-            ("win_app", "Windows", "App per Windows", "Windows 10 o 11", "Avvia il programma d'installazione (Windows può chiedere conferma: Ulteriori informazioni → Esegui comunque, il programma non è ancora firmato). Le stesse pagine dell'app per Mac; installa e aggiorna l'addon, resta nell'area di notifica e si aggiorna da sola."),
-            ("addon", "Addon", "Solo l'addon", "Per chi non vuole installare altro", "È anche su CurseForge. A mano: copia la cartella AzerothCapital in World of Warcraft/_forever_/Interface/AddOns. Funziona da solo: prezzi dalla scansione in gioco."),
+            ("win", "Windows", "App per Windows", "Windows 10 o 11", "Avvia il programma d'installazione (Windows può chiedere conferma: Ulteriori informazioni → Esegui comunque, il programma non è ancora firmato). Le stesse pagine dell'app per Mac; installa e aggiorna l'addon, resta nell'area di notifica e si aggiorna da sola."),
+            ("addon", "Addon", "Solo l'addon", "Per chi non vuole installare altro", "È anche su CurseForge. A mano: copia le cartelle AzerothCapital e AzerothCapital_World in World of Warcraft/_forever_/Interface/AddOns. Funziona da solo: prezzi dalla scansione in gioco."),
         ],
+        "addon_intro": "Azeroth Capital è un addon gratuito per World of Warcraft: Forever (client 1.60, interfaccia 16001) che lavora dentro le finestre che conosci già: il tooltip, la finestra di professione, la casa d'aste, il mercante e le borse. Nessuna interfaccia nuova da imparare: aggiunge cosa fare, e perché, dove guardi già, e ogni acquisto, vendita, annullamento e creazione resta un tuo clic sul pulsante del gioco. Funziona da solo; l'app gratuita per macOS e Windows aggiunge un piano fatto per il tuo personaggio e i dati sulle vendite.",
+        "footer_world": "Dati del mondo: Efficient Games (CC BY 4.0), selezionati e uniti tra le build del gioco",
+        "privacy_updated": "Ultimo aggiornamento: 13 dicembre 2026",
+        "privacy": [
+            ("In breve", "Azeroth Capital non ha server, non raccoglie dati personali e non usa telemetria. Tutto ciò che l'app sa resta sul tuo computer."),
+            ("Cosa conserva l'app, sul tuo computer", "I prezzi del mercato e il loro storico (30 giorni per impostazione predefinita), i dati dei tuoi personaggi letti dall'addon (oro, borse, banca, posta, aste, professioni, cooldown, sessioni di farming) e dal profilo Battle.net se lo colleghi, e la tua contabilità d'asta. Su Mac il database si trova nel contenitore dell'app, protetto dalla sandbox di macOS; su Windows nella tua cartella utente (%APPDATA%\\AzerothCapital)."),
+            ("Credenziali e segreti", "Le credenziali API di Battle.net e gli indirizzi delle notifiche (Discord, ntfy) sono salvati solo nel Portachiavi di macOS o in Gestione credenziali di Windows, mai nel database né nei log. La password Battle.net non viene mai chiesta: il login avviene sul sito di Blizzard."),
+            ("Con chi parla l'app", "Solo con questi indirizzi, in HTTPS: oauth.battle.net e le API Blizzard della tua regione (prezzi e profili), umbralmarket.com (prezzi senza chiavi), auctionhouse.tk.gg (vendite e prezzi orari per casa: richieste anonime, con un User-Agent generico e solo la chiave della casa), raw.githubusercontent.com (file pubblici scaricati, senza inviare nulla di tuo: il calendario degli eventi del progetto e i dati del mondo di Efficient Games), github.com e i suoi indirizzi di download (gli aggiornamenti dell'app: l'ultima versione e i suoi file), e discord.com o ntfy.sh solo se configuri le notifiche. Ogni altro indirizzo è bloccato dall'app."),
+            ("Dati Blizzard", "Come richiedono i termini dell'API Blizzard, i dati ottenuti dall'API vengono aggiornati o cancellati entro 30 giorni. Lo stesso vale per lo storico di mercato delle fonti della comunità, che deriva dall'API di Blizzard: 30 giorni per impostazione predefinita; i dati orari di auctionhouse.tk.gg sempre 30 giorni."),
+            ("L'addon", "L'addon non comunica in rete. Scrive i dati nel file SavedVariables del gioco, sul tuo computer, che l'app legge."),
+            ("Cancellare tutto", "Su Mac: rimuovi l'app, la sua cartella nel contenitore (~/Library/Containers/com.natsume911.AzerothCapital) e le voci \"Azeroth Capital\" nel Portachiavi. Su Windows: disinstalla l'app, cancella %APPDATA%\\AzerothCapital e le voci \"Azeroth Capital\" in Gestione credenziali. Poi le cartelle dell'addon."),
+            ("Contatti", "Per domande apri una segnalazione sul repository del progetto."),
+        ],
+        "dl_title": "Scarica",
+        "dl_text": "Gratis, senza account.",
         "dl_button": "Scarica",
         "dl_all": "Tutte le versioni, le impronte dei file e il codice sono su GitHub",
-        "cta2": "Scopri le funzioni",
-        "cta_note": "App per macOS 14 o successivo · companion per Windows 10 e 11",
-        "cta_note_app": "App per macOS 14 o successivo e per Windows 10 e 11",
-        "features_title": "Tutto quello che serve per fare oro, senza fogli di calcolo",
-        "features": [
-            ("stock", "Cosa fare, nel tooltip", "Il tooltip di ogni oggetto comincia con una riga su cosa farne: creane 5 per +60s, vendi a 54c, comprane 60 per gli elisir del piano, tienilo o dallo al mercante. Su una ricetta in vendita, in quanti craft si ripaga. Tieni premuto Maiusc per i dettagli."),
-            ("craft", "Il profitto nella finestra di professione", "Ogni ricetta nell'elenco del gioco mostra il profitto per craft ai prezzi di oggi; le ricette del piano sono segnate e, quando ne scegli una, la quantità del piano è già scritta nella casella del gioco. Il pulsante per creare lo premi tu."),
-            ("auction", "La lista della spesa alla casa d'aste", "Piccoli pulsanti sopra la ricerca del gioco: un clic cerca e scrive la quantità. Mai mezza ricetta: i reagenti di un craft arrivano insieme, solo se l'oro che hai adesso li paga tutti; altrimenti dice perché."),
-            ("bell", "Guardia del venditore", "La finestra di vendita del gioco propone il prezzo più basso in vendita, esche comprese. La guardia scrive invece il prezzo giusto, saltando l'esca, con la durata consigliata e una riga sul perché; avvisa se sei sotto il tuo costo o se il mercante paga di più. Pubblicare resta un tuo clic."),
-            ("chart", "Mercato in tempo reale", "Aste ufficiali dall'API Blizzard con le tue credenziali, o prezzi orari di Umbral Market senza chiavi. Valore di mercato robusto, liquidità, giorni di offerta."),
-            ("forecast", "Previsioni oneste", "Modelli scelti con backtest sul tuo storico, bande all'80% e al 95%: sai quanto fidarti di ogni previsione."),
-            ("craft", "Crafting e pianificatore", "Profitto reale di ogni ricetta, con taglio d'asta e depositi. Il pianificatore usa prima le tue scorte e compra solo ciò che manca."),
-            ("stock", "Cosa fare con le tue scorte", "Per ogni materiale in borse, banche e posta di tutti i personaggi: craftalo, vendilo, dallo al mercante o tienilo, e perché."),
-            ("map", "Atlante e mappe vere", "Azeroth, i continenti e ogni zona con i dipinti delle mappe del gioco, letti dal gioco installato sul tuo Mac. Livelli, punti di volo, dungeon con le tavole e le descrizioni ufficiali della Guida dell'avventuriero, e i tuoi giri di raccolta sulla mappa vera."),
-            ("compass", "Luoghi e TomTom", "Istruttori, mercanti, case d'aste, banche e cassette della posta si segnano da soli quando li usi; gli istruttori di rango del percorso fino a 300 hanno già la loro posizione. Un clic e TomTom ti porta lì."),
-            ("auction", "Il piano del giorno, in gioco", "All'accesso una riga in chat dice il piano del giorno: cosa comprare, creare e vendere, e quanto rende all'incirca. Poi lo portano le finestre del gioco: la lista alla casa d'aste, le quantità nella finestra di professione, un angolo dorato su ciò che va venduto. Ogni acquisto, vendita e creazione è un tuo clic."),
-            ("bell", "Aste superate e notifiche", "Posizione in coda delle tue aste, probabilità di vendita, aste superate segnate in rosso nella scheda Aste del gioco, avvisi in app, in gioco, su Discord o sul telefono."),
-            ("demand", "Domanda per livello", "Dove sono i giocatori, dedotto dalle vendite reali: quali fasce crescono e quali materiali serviranno tra due settimane."),
-            ("merchant", "Mercanti e Merchant's Favor", "Aste sotto il prezzo del mercante e quanto oro vale un punto di Favor, dai dati che il gioco ti mostra."),
-        ],
-        "shots_title": "Pensato per il Mac",
-        "shots_text": "Nativa, veloce, in tema chiaro e scuro. Mai un browser travestito da app.",
-        "atlas_alt": "Azeroth Capital: l'Atlante con le tavole ufficiali di spedizioni e incursioni",
-        "atlas_caption": "L'Atlante: ogni spedizione e incursione con la tavola e la descrizione ufficiali della Guida alle avventure di Blizzard, e ogni zona con la mappa dipinta del tuo gioco. Immagini e descrizioni © Blizzard Entertainment, caricate dal suo servizio.",
         "cf_button": "Su CurseForge",
         "trust_title": "I tuoi dati restano tuoi",
-        "trust": [
-            ("Nessun server", "Tutto vive in un database sul tuo Mac. Nessun account, nessuna telemetria."),
-            ("Portachiavi", "Credenziali Battle.net e indirizzi delle notifiche solo nel Portachiavi di macOS."),
-            ("Nessun bot", "Ogni acquisto, vendita, annullamento e creazione è un tuo clic sul pulsante del gioco. Senza un tuo clic l'addon si limita a leggere i prezzi, scrivere nelle caselle del gioco, ritirare la posta delle aste e prendere i reagenti dalla banca."),
-            ("Gratuito", "Nessuna funzione a pagamento, nessuna pubblicità."),
-        ],
         "steps_title": "Come si inizia",
-        "steps": [
-            ("Installa l'app", "Scegli regione, ruleset e casa d'aste. I prezzi arrivano subito, anche senza chiavi."),
-            ("Collega l'account Battle.net", "Facoltativo: tutti i tuoi personaggi con livelli, professioni e ricette conosciute."),
-            ("Installa l'addon", "Un clic dall'app. Oro, borse, banca, aste e cooldown arrivano dopo un /reload."),
-        ],
         "faq_title": "Domande frequenti",
         "alone_title": "L'addon da solo, e cosa aggiunge l'app",
-        "alone": [
-            ("Con il solo addon", "Cosa fare con un oggetto nel tooltip, il profitto di ogni ricetta nella finestra di professione e il prezzo giusto già scritto quando vendi, dalla tua scansione della casa d'aste (o dai prezzi di Auctionator). Il percorso di ogni professione fino a 300 ai prezzi della tua asta, con le ricette da imparare e la lista della spesa. Le occasioni della tua casa d'aste, e cosa vendere dalle borse, all'asta o al mercante. Posta d'asta ritirata quando apri la cassetta, aste superate segnate in rosso."),
-            ("Con l'app (gratuita)", "Un piano fatto per il tuo personaggio: i craft, le occasioni e le vendite del giorno entro il tuo oro e il tuo tempo, con quanto dovrebbe rendere ognuno; la lista della spesa per set completi con i prezzi massimi, nelle finestre del gioco e in una riga in chat all'accesso. Quante se ne vendono al giorno nella tua casa d'aste. Le scorte da preparare per il reset settimanale. Le ricette che conviene comprare. Previsioni, eventi, punti dell'equipaggiamento. Gli avvisi «probabilmente venduta» a gioco chiuso."),
-        ],
         "faq": [
-            ("Che cos'è Azeroth Capital?", "Uno strumento gratuito per la casa d'aste e per fare oro su World of Warcraft: Forever: un addon in gioco, un'app per macOS e un piccolo companion per Windows. L'addon lavora dentro le finestre del gioco e consiglia nel momento in cui agisci (comprare, creare, vendere, comprare una ricetta); l'app analizza il mercato e pianifica cosa creare."),
+            ("Che cos'è Azeroth Capital?", "Uno strumento gratuito per la casa d'aste e per fare oro su World of Warcraft: Forever: un addon in gioco e un'app per computer, per macOS e Windows. L'addon lavora dentro le finestre del gioco e consiglia nel momento in cui agisci (comprare, creare, vendere, comprare una ricetta); l'app analizza il mercato e pianifica cosa creare."),
             ("L'addon funziona senza l'app?", "Sì. Da solo legge la casa d'aste quando la apri e tiene una settimana di prezzi per ogni casa: la riga su cosa fare nel tooltip, il profitto di ogni ricetta, il prezzo giusto già scritto quando vendi, le occasioni della tua casa d'aste e il percorso di ogni professione fino a 300 funzionano senza altro. L'app aggiunge ciò che richiede storia e vendite: un piano fatto per il tuo personaggio, le quantità che il mercato compra, le ricette che conviene comprare, le previsioni."),
             ("Dove sono le finestre dell'addon?", "L'addon lavora nelle finestre del gioco, perciò i suoi pannelli sono spenti di base: il terminale (Oggi, Mercato, Produzione, Vendi), il riquadro Prossimo passo, il Pannello asta e il Pannello professione. Clic sul pulsante della minimappa per Prossimo passo, clic destro per il terminale (o /ac); /ac panels, o «Pannelli di Azeroth Capital» nelle opzioni dell'addon, li fa di nuovo aprire da soli."),
             ("Funziona con Auctionator?", "Sì. Riempie le liste della spesa di Auctionator con i set completi del piano, con quantità e prezzi massimi, registra gli acquisti fatti nella sua finestra, mostra la guardia del venditore accanto alla sua scheda di vendita e usa i suoi prezzi quando non ne ha di più recenti. I pulsanti della lista della spesa restano anche sopra la finestra del gioco."),
@@ -171,18 +183,18 @@ T = {
             ("Come mi protegge dalle esche alla casa d'aste?", "Quando metti un oggetto nella finestra di vendita del gioco, la guardia scrive lei il prezzo giusto: un rame sotto il primo prezzo a cui c'è in vendita una quantità vera, saltando l'esca. Se un prezzo copia un'esca, la riga sotto il pulsante per pubblicare lo dice con i numeri («Sembra un'esca: solo 1 a 50s, poi 4.200 a 1g») e un clic rimette il prezzo giusto. Avvisa anche quando il mercante paga di più e quando sei sotto il tuo costo."),
             ("Come capisco se una ricetta conviene prima di comprarla?", "Sul tooltip della ricetta: profitto di un craft ai prezzi di oggi, vendite al giorno del prodotto e in quanti craft e giorni si ripaga al suo prezzo. Dice chiaramente quando non rende, quando il prodotto si vende poco e quando la conosci già."),
             ("Quanto costa salire di professione?", "La finestra di professione segna la prossima ricetta del tuo percorso fino a 300 («per salire») e scrive nella casella della quantità i craft del suo tratto. Il Pannello professione, facoltativo (/ac craft), mostra tutto il percorso ed elenca le ricette che danno ancora punti in ordine di costo per punto di abilità ai prezzi di oggi, contando ciò che recuperi dal prodotto."),
+            ("Mi dice dove farmare?", "Sì. In gioco, tieni premuto Maiusc sul tooltip di un oggetto per sapere dove trovarlo (il mercante più economico della tua fazione, dove cade e quanto spesso); il tooltip di una creatura dice quanto vale un'uccisione ai prezzi della tua casa d'aste, e /ac farm elenca i posti migliori per il tuo livello lì vicino, con TomTom. Mentre farmi, l'addon misura il tuo ritmo: l'oro all'ora viene dalle tue sessioni, non da una stima. Nell'app, l'Atlante mette in ordine ogni luogo del tuo livello."),
             ("Automatizza la casa d'aste? È permesso?", "No. Ogni acquisto, vendita, annullamento e creazione è un tuo clic sul pulsante del gioco (con i pannelli facoltativi, un tuo clic o tasto sul loro), un'azione per volta, come chiedono le regole di Blizzard sugli addon. Senza un tuo clic l'addon fa soltanto ciò che il gioco non limita: cerca e scansiona, scrive una quantità o un prezzo nelle caselle del gioco, ritira la posta della casa d'aste e prende dalla banca i reagenti del piano. Non compra mai nulla da solo, né all'asta né dal mercante. Non c'è acquisto rapido né sniper. L'addon è gratuito e con codice visibile."),
             ("È davvero gratuito?", "Sì. Nessuna funzione a pagamento, nessun abbonamento, nessuna pubblicità."),
             ("Rispetta i termini di Blizzard?", "L'app usa l'API ufficiale con le tue credenziali personali e conserva i dati per al massimo 30 giorni. L'addon è gratuito, con codice visibile, e ogni acquisto, vendita, annullamento e creazione è un tuo clic."),
-            ("Funziona su Windows?", "Sì: un piccolo companion tiene aggiornati in background prezzi, liste e punti dell'equipaggiamento dell'addon. Si installa con un doppio clic. L'app completa per Windows è in sviluppo sullo stesso motore."),
-            ("E su iPhone?", "Per ora no: il lavoro va all'addon, all'app per Mac e al companion per Windows."),
-            ("Da dove arrivano i prezzi?", "Dalla scansione in gioco della casa d'aste in cui sei, da Umbral Market (prezzi orari aggregati, volumi da TradeSkillMaster), dall'API di Blizzard con le tue credenziali, o dai prezzi che Auctionator ha già. Le vendite al giorno della tua casa sono misurate da auctionhouse.tk.gg, senza chiavi."),
-            ("Dove si scarica?", "Da questo sito, alla sezione Scarica: l'app per macOS (.dmg), il companion per Windows (.zip) o il solo addon (.zip). L'app e il companion installano l'addon da soli."),
+            ("Funziona su Windows?", "Sì. L'app per Windows ha le stesse pagine dell'app per Mac, dallo stesso motore: installa e aggiorna l'addon, resta nell'area di notifica, può partire con Windows e si aggiorna da sola. Windows 10 e 11."),
+            ("E su iPhone?", "Per ora no: il lavoro va all'addon e alle app per Mac e Windows."),
+            ("Da dove arrivano i prezzi?", "Dalla scansione in gioco della casa d'aste in cui sei, da Umbral Market (prezzi orari aggregati, volumi da TradeSkillMaster), dall'API di Blizzard con le tue credenziali, o dai prezzi che Auctionator ha già. Le vendite al giorno della tua casa sono misurate da auctionhouse.tk.gg, senza chiavi. Dove si trovano le cose (mercanti, bottino) viene dai dati del mondo di Efficient Games (CC BY 4.0)."),
+            ("Dove si scarica?", "Da questo sito, alla sezione Scarica: l'app per macOS (.dmg), l'app per Windows (programma d'installazione) o il solo addon (.zip, anche su CurseForge). Le app installano l'addon da sole."),
         ],
         "addon_title": "L'addon Azeroth Capital per WoW: Forever",
         "addon_h1": "Addon per la casa d'aste di WoW: Forever",
         "addon_description": "Addon gratuito per WoW: Forever nelle finestre del gioco: cosa fare nel tooltip, il profitto di ogni ricetta, la lista della spesa e il prezzo giusto all'asta.",
-        "addon_intro": "Azeroth Capital è un addon gratuito per World of Warcraft: Forever (client 1.60, interfaccia 16001) che lavora dentro le finestre che conosci già: il tooltip, la finestra di professione, la casa d'aste e le borse. Nessuna interfaccia nuova da imparare: aggiunge cosa fare, e perché, dove guardi già, e ogni acquisto, vendita, annullamento e creazione resta un tuo clic sul pulsante del gioco. Funziona da solo; l'app gratuita per macOS (o il companion per Windows) aggiunge un piano fatto per il tuo personaggio e i dati sulle vendite.",
         "addon_features_title": "Cosa fa in gioco",
         "addon_features": [
             ("Cosa fare, nel tooltip", "Il tooltip di ogni oggetto comincia con una riga su cosa farne: «Crea 5 · +60s», «Vendi a 54c (si vende in giornata)», «Compra 60 · per 20 Elisir di …» col resto del suo set, «Tienilo», «Al mercante: 3s». Un reagente che hai dice a cosa serve e cosa manca ancora. Per ciò che hai comprato, una seconda riga: quanto l'hai pagato accanto a quanto ne ricavi oggi. Poi il prezzo e le vendite al giorno; tieni premuto Maiusc per i dettagli."),
@@ -200,6 +212,11 @@ T = {
             ("Un tasto per il passo successivo", "Assegna il tasto del Prossimo passo e ogni pressione fa la prossima cosa dove ti trovi: alla casa d'aste cerca la riga successiva e scrive la quantità, o mette nella finestra di vendita la prossima cosa da vendere, col prezzo; alla finestra di professione sceglie la prossima ricetta del piano, quantità scritta; dal mercante compra un lotto dei reagenti del piano. Comprare, pubblicare e creare restano i pulsanti del gioco."),
             ("Luoghi e TomTom", "Istruttori, mercanti, case d'aste, banche e cassette della posta si segnano da soli quando ne apri la finestra. Un clic su un rango del percorso, su un punto della mappa del mondo, o /ac go banca: TomTom ti dà la freccia, o il segnalino della mappa del gioco."),
             ("Liste per Auctionator", "I set completi del piano diventano liste della spesa di Auctionator con quantità e prezzo massimo; gli acquisti fatti con qualunque finestra escono dalla lista."),
+            ("Dove trovarlo", "Tieni premuto Maiusc sul tooltip di un oggetto: il mercante più economico della tua fazione col prezzo (e se la merce è limitata), e dove cade, con la probabilità quando si sono viste abbastanza uccisioni, altrimenti quante volte è stato visto cadere."),
+            ("Quanto vale un'uccisione, e dove farmare", "Nel mondo aperto il tooltip di una creatura dice quanto vale un'uccisione ai prezzi della tua casa d'aste. /ac farm elenca i posti migliori per il tuo livello nella tua zona e in quelle vicine, ognuno con Portami lì (TomTom o il segnalino della mappa del gioco)."),
+            ("Il tuo ritmo di farming, misurato", "Niente da avviare o fermare: una sessione comincia con la prima uccisione, il primo bottino o la prima raccolta e finisce dopo 10 minuti senza. Si chiude con una riga in chat (tempo, uccisioni, bottino ai prezzi di oggi, oro all'ora), e /ac farm mostra il tuo ritmo accanto a ogni posto."),
+            ("Dal mercante", "La merce che all'asta rende più di quanto costa ha un'etichetta sul suo pulsante (+42s all'asta) e una riga nel tooltip, dopo il taglio e i depositi. La compri tu, col tuo clic."),
+            ("Equipaggiamento da disincantare", "Per chi incanta, l'equipaggiamento in vendita sotto quanto rende in media disincantato entra tra le occasioni; ciò che compri per questo non ti viene mai proposto in vendita."),
         ],
         "addon_rules_title": "Come gioca",
         "addon_rules": [
@@ -218,6 +235,7 @@ T = {
             ("/ac scan", "scansione completa della casa d'aste"),
             ("/ac recipes", "ricette in vendita che conviene comprare per le tue professioni"),
             ("/ac go banca", "ti porta al luogo con TomTom: banca, posta, asta, mercante, istruttore o un nome"),
+            ("/ac farm", "i posti migliori dove farmare per il tuo livello lì vicino, col tuo ritmo"),
             ("/ac guard", "guardia del venditore e prezzo scritto sì/no"),
             ("/ac hud", "riquadro Prossimo passo sì/no (anche: clic sul pulsante della minimappa)"),
             ("/ac options", "la pagina delle opzioni, con ogni interruttore e cosa fa"),
@@ -225,7 +243,7 @@ T = {
             ("/ac help", "tutti i comandi"),
         ],
         "addon_install_title": "Installazione",
-        "addon_install": "Da CurseForge: la pagina del progetto Azeroth Capital, con tutte le versioni. Dall'app: Impostazioni → World of Warcraft → Installa l'addon. A mano: scarica lo zip dell'addon dalla pagina delle versioni e copia la cartella AzerothCapital in World of Warcraft/_forever_/Interface/AddOns. Dopo un aggiornamento che aggiunge file, chiudi e riapri il gioco.",
+        "addon_install": "Da CurseForge: la pagina del progetto Azeroth Capital, con tutte le versioni. Dall'app: Impostazioni → World of Warcraft → Installa l'addon. A mano: scarica lo zip dell'addon dalla pagina delle versioni e copia le cartelle AzerothCapital e AzerothCapital_World in World of Warcraft/_forever_/Interface/AddOns. Dopo un aggiornamento che aggiunge file, chiudi e riapri il gioco.",
         "guide_title": "Esche alla casa d'aste di WoW Forever: come evitarle",
         "guide_h1": "Esche alla casa d'aste di WoW: Forever: come funzionano e come evitarle",
         "guide_description": "Un pezzo a metà prezzo e pubblichi tutto a quel prezzo. Come funziona l'esca alla casa d'aste di WoW: Forever e come controllare prima di pubblicare.",
@@ -240,17 +258,7 @@ T = {
         "footer_data": "Prezzi aggregati: Data by Umbral Market",
         "footer_tk": "Vendite e prezzi orari per casa: auctionhouse.tk.gg (dati derivati dall'API di Blizzard)",
         "privacy_title": "Informativa privacy",
-        "privacy_updated": "Ultimo aggiornamento: 10 dicembre 2026",
-        "privacy": [
-            ("In breve", "Azeroth Capital non ha server, non raccoglie dati personali e non usa telemetria. Tutto ciò che l'app sa resta sul tuo Mac."),
-            ("Cosa conserva l'app, sul tuo Mac", "I prezzi del mercato e il loro storico (30 giorni per impostazione predefinita), i dati dei tuoi personaggi letti dall'addon (oro, borse, banca, posta, aste, professioni, cooldown) e dal profilo Battle.net se lo colleghi, e la tua contabilità d'asta. Il database si trova nel contenitore dell'app, protetto dalla sandbox di macOS."),
-            ("Credenziali e segreti", "Le credenziali API di Battle.net e gli indirizzi delle notifiche (Discord, ntfy) sono salvati solo nel Portachiavi di macOS, non vengono mai scritti nel database né nei log. La password Battle.net non viene mai chiesta: il login avviene sul sito di Blizzard."),
-            ("Con chi parla l'app", "Solo con questi indirizzi, in HTTPS: oauth.battle.net e le API Blizzard della tua regione (prezzi e profili), umbralmarket.com (prezzi senza chiavi), auctionhouse.tk.gg (vendite e prezzi orari per casa: richieste anonime, con un User-Agent generico e solo la chiave della casa), raw.githubusercontent.com (il calendario degli eventi del progetto: un file pubblico scaricato, senza inviare nulla di tuo), e discord.com o ntfy.sh solo se configuri le notifiche. Ogni altro indirizzo è bloccato dall'app."),
-            ("Dati Blizzard", "Come richiedono i termini dell'API Blizzard, i dati ottenuti dall'API vengono aggiornati o cancellati entro 30 giorni. Lo stesso vale per lo storico di mercato delle fonti della comunità, che deriva dall'API di Blizzard: 30 giorni per impostazione predefinita; i dati orari di auctionhouse.tk.gg sempre 30 giorni."),
-            ("L'addon", "L'addon non comunica in rete. Scrive i dati nel file SavedVariables del gioco, sul tuo computer, che l'app legge."),
-            ("Cancellare tutto", "Rimuovi l'app e la sua cartella nel contenitore (~/Library/Containers/com.natsume911.AzerothCapital), le voci \"Azeroth Capital\" nel Portachiavi e la cartella dell'addon."),
-            ("Contatti", "Per domande apri una segnalazione sul repository del progetto."),
-        ],
+
     },
     "en": {
         "lang": "en",
@@ -262,67 +270,88 @@ T = {
         "nav_privacy": "Privacy",
         "nav_faq": "FAQ",
         "other_lang": "Italiano",
-        "hero_kicker": "Free · WoW: Forever · in-game addon, macOS app, Windows companion",
-        "hero_kicker_app": "Free · WoW: Forever · in-game addon, apps for macOS and Windows",
-        "hero_title": "The auction house addon<br>that tells you if it pays.",
-        "hero_text": "It works inside the game's own windows. The tooltip says what to do with each item; the profession window shows each recipe's profit and writes the plan's quantity; at the auction house the shopping list sits over the search and, when you sell, the right price is already written, with a warning when a price copies bait or is under your cost. You press the game's own buttons. The desktop app adds the plan: what to craft, how many, and what to buy, within what the market really buys.",
-        "cta": "Download (macOS and Windows)",
-        "dl_title": "Download",
-        "dl_text": "Free, no account.",
+        "nav_download": "Download",
+        "hero_kicker": "Free · World of Warcraft: Forever · in game, on Mac and on Windows",
+        "hero_title": "Know what pays<br>before you click.",
+        "hero_text": "Azeroth Capital puts the answer inside the game's own windows: what to do with an item, what each recipe earns, the right price when you sell. The free desktop app turns your market into a plan for your character.",
+        "cta": "Download free",
+        "cta2": "How it works",
+        "proof": ["No account, no ads", "Every action is your click", "Your data stays on your computer", "In English and Italian"],
+        "how_title": "Buy, craft, sell: one clear step at a time",
+        "how_sub": "The addon advises at the moment you act, in the windows you already use.",
+        "how": [
+            ("Buy", "The shopping list sits over the auction house's search: one click searches and writes the quantity. Never half a recipe, never past your gold."),
+            ("Craft", "The profession window shows each recipe's profit and writes the plan's quantity in the game's own box. You press Create."),
+            ("Sell", "Put an item in the sell window: the right price is already written, bait skipped, with the net after the cut. You press Post."),
+        ],
+        "showcase_title": "The desktop app: your market, planned",
+        "showcase_sub": "The same pages on Mac and Windows, in light and dark. Shown on the demo market, with made-up items and prices.",
+        "showcase": [
+            ("production", "Today's plan", "What to do today, within your gold and time", "The plan picks the crafts, bargains and sales that earn the most today, sized to what your house really buys and to the gold you can spend, with a reserve kept aside.", ("Every line with its capital, days to cash and how often it loses", "The next move first, and where in the game to do it", "Sent to the addon: the same list in the game's own windows")),
+            ("market", "Market and forecasts", "Prices, real sales and forecasts you can check", "Every item with its market value, the sales a day measured on your own house and a forecast with 80% and 95% bands, the model chosen by backtesting on your history.", ("Alliance, Horde and Blackwater side by side", "Sales measured every hour, no keys needed", "The last raid opening drawn on the chart")),
+            ("path", "Professions", "Any profession to 300, at your house's prices", "The cheapest path from your skill to 300: which recipe from which skill, about how many crafts, which recipes and ranks to learn and where, and what it costs once you sell back what you made.", ("Enough crafts 19 times in 20, not a hopeful guess", "Trainers' own prices once the addon has seen them", "In game without the app, too")),
+            ("farm", "World", "Where to farm, at your own pace", "The creatures, herbs and veins of your level, ranked by what a kill or a node is worth at your auction house's prices. While you farm, the addon measures your pace by itself: gold an hour comes from your own sessions.", ("Merchants, drops and chances from a world catalogue", "Coordinates for TomTom in one click", "Your loot compared with the expected")),
+            ("cross", "Between houses", "Buy at one house, sell at another", "Alliance, Horde and Blackwater compared item by item: the best trade for your character's gold, after each house's cut, with the liquidity and the time it takes to sell.", ("Only what your character can reach", "Profit after cuts and deposits", "The same trades on the addon's Buy list")),
+        ],
+        "features_title": "Everything else, in the game and in the app",
+        "features": [
+            ("stock", "What to do, in the tooltip", "One line on every item: craft it, sell it, keep it or vendor it, and why. Hold Shift for the details."),
+            ("shield", "Seller's guard", "Bait listings and prices under your cost caught before you post, in the game's sell window or Auctionator's."),
+            ("craft", "Profit on every recipe", "Each recipe's profit per craft at today's prices, on its row in the game's profession window."),
+            ("auction", "Never half a recipe", "A craft's reagents are offered together, and only when the gold you have now pays for all of them."),
+            ("merchant", "Merchant to auction", "Goods a merchant sells for less than they net at auction, labelled on the merchant's own buttons."),
+            ("spark", "Gear to disenchant", "For enchanters: gear on sale below what disenchanting it gives on average; what you bought for that is never offered for sale."),
+            ("bell", "Undercuts and alerts", "Undercut auctions marked in red, each with why to repost or leave it; alerts in the app, in game, on Discord or on your phone."),
+            ("demand", "Demand by level", "Where the players are, from real sales: which materials will be wanted in two weeks."),
+            ("compass", "Places and TomTom", "Trainers, merchants, banks and mailboxes noted as you use them; one click for the arrow."),
+            ("map", "Atlas and maps", "Every zone with the game's painted maps, read from your own game folder, and your gathering loops on them."),
+            ("goal", "Goals", "A gold amount by a date, or a profession at 300: funded in stages, each step one you can pay for now."),
+            ("ledger", "Accounting", "Every sale and purchase recorded, the cuts paid, the realised profit, and how past advice turned out."),
+        ],
+        "alone": [
+            ("With the addon alone", ("What to do with an item, in its tooltip", "Each recipe's profit in the profession window", "The right price written when you sell, bait skipped", "Each profession's path to 300 at your house's prices", "Bargains, and what to sell from your bags", "Where to find an item, what a kill is worth, the best spots nearby", "Your farming pace, measured by itself", "Auction mail collected, undercut auctions marked")),
+            ("With the free app", ("A plan for your character, within your gold and time", "Sales a day measured on your own auction house", "Forecasts with honest bands, events and the weekly reset", "Shopping in complete sets with price ceilings, sent to the game", "Trades between the three auction houses", "Recipes worth buying and gear upgrade points", "Where to farm in every zone, with your gold an hour", "Accounting, goals and \"probably sold\" alerts")),
+        ],
+        "trust": [
+            ("No servers", "Everything lives in a database on your computer. No account, no telemetry."),
+            ("Secrets in your system's vault", "Battle.net credentials and notification addresses only in the macOS Keychain or the Windows Credential Manager."),
+            ("No bot", "Every purchase, post, cancel and craft is your click on the game's own button. Without a click of yours the addon only reads prices, writes in the game's boxes, collects the auction mail and takes reagents from the bank."),
+            ("Free", "No paid features, no subscription, no ads."),
+        ],
+        "steps": [
+            ("Install the app", "Mac or Windows. Pick your region, ruleset and auction house: prices arrive at once, with no keys."),
+            ("Add the addon", "One click from the app, or from CurseForge. Link Battle.net too if you like: all your characters come in."),
+            ("Open the auction house", "The addon reads every price in a few seconds. Then hover an item, open your profession and follow the plan."),
+        ],
         "dl_items": [
             ("mac", "macOS", "Mac app", "Apple silicon, macOS 14 or later", "Open the .dmg and drag the app into Applications. On first launch macOS asks to confirm: System Settings → Privacy & Security → Open Anyway (the app is not notarized by Apple yet). The app installs the addon for you."),
-            ("win", "Windows", "Windows companion", "Windows 10 or later", "Extract the zip and run install.cmd: it installs the addon and keeps its prices and lists up to date in the background."),
-            ("win_app", "Windows", "Windows app", "Windows 10 or 11", "Run the installer (Windows may ask to confirm: More info → Run anyway, it is not signed yet). The same pages as the Mac app; it installs and updates the addon, stays in the notification area and updates itself."),
-            ("addon", "Addon", "Addon only", "If you want nothing else installed", "It is on CurseForge too. By hand: copy the AzerothCapital folder into World of Warcraft/_forever_/Interface/AddOns. It works on its own: prices from the in-game scan."),
+            ("win", "Windows", "Windows app", "Windows 10 or 11", "Run the installer (Windows may ask to confirm: More info → Run anyway, it is not signed yet). The same pages as the Mac app; it installs and updates the addon, stays in the notification area and updates itself."),
+            ("addon", "Addon", "Addon only", "If you want nothing else installed", "It is on CurseForge too. By hand: copy the AzerothCapital and AzerothCapital_World folders into World of Warcraft/_forever_/Interface/AddOns. It works on its own: prices from the in-game scan."),
         ],
+        "addon_intro": "Azeroth Capital is a free addon for World of Warcraft: Forever (client 1.60, interface 16001) that works inside the windows you already know: the tooltip, the profession window, the auction house, the merchant and your bags. No new interface to learn: it adds what to do, and why, where you already look, and every purchase, post, cancel and craft stays your click on the game's own button. It works on its own; the free desktop app for macOS and Windows adds a plan made for your character and sales data.",
+        "footer_world": "World data: Efficient Games (CC BY 4.0), selected and merged across game builds",
+        "privacy_updated": "Last updated: 13 December 2026",
+        "privacy": [
+            ("In short", "Azeroth Capital has no servers, collects no personal data and uses no telemetry. Everything the app knows stays on your computer."),
+            ("What the app keeps, on your computer", "Market prices and their history (30 days by default), your characters' data read by the addon (gold, bags, bank, mail, auctions, professions, cooldowns, farming sessions) and from the Battle.net profile if you link it, and your auction accounting. On a Mac the database lives in the app's container, protected by the macOS sandbox; on Windows in your user folder (%APPDATA%\\AzerothCapital)."),
+            ("Credentials and secrets", "Battle.net API credentials and notification addresses (Discord, ntfy) are stored only in the macOS Keychain or the Windows Credential Manager, never in the database or in logs. Your Battle.net password is never asked: you log in on Blizzard's site."),
+            ("Who the app talks to", "Only these addresses, over HTTPS: oauth.battle.net and your region's Blizzard APIs (prices and profiles), umbralmarket.com (prices without keys), auctionhouse.tk.gg (sales and hourly prices per house: anonymous requests, with a generic User-Agent and only the house's key), raw.githubusercontent.com (public files downloaded, sending nothing of yours: the project's event calendar and Efficient Games' world data), github.com and its download hosts (the app's own updates: the latest release and its files), and discord.com or ntfy.sh only if you set up notifications. Every other address is blocked by the app."),
+            ("Blizzard data", "As the Blizzard API terms require, data obtained from the API is refreshed or deleted within 30 days. The same goes for the market history of the community sources, which derives from Blizzard's API: 30 days by default; auctionhouse.tk.gg's hourly data always 30 days."),
+            ("The addon", "The addon never uses the network. It writes its data into the game's SavedVariables file on your computer, which the app reads."),
+            ("Deleting everything", "On a Mac: remove the app, its container folder (~/Library/Containers/com.natsume911.AzerothCapital) and the \"Azeroth Capital\" Keychain items. On Windows: uninstall the app, delete %APPDATA%\\AzerothCapital and the \"Azeroth Capital\" entries in the Credential Manager. Then the addon's folders."),
+            ("Contact", "For questions, open an issue on the project's repository."),
+        ],
+        "dl_title": "Download",
+        "dl_text": "Free, no account.",
         "dl_button": "Download",
         "dl_all": "All versions, file checksums and the source are on GitHub",
-        "cta2": "See the features",
-        "cta_note": "App for macOS 14 or later · companion for Windows 10 and 11",
-        "cta_note_app": "Apps for macOS 14 or later and for Windows 10 and 11",
-        "features_title": "Everything you need to make gold, without spreadsheets",
-        "features": [
-            ("stock", "What to do, in the tooltip", "Every item's tooltip starts with one line on what to do with it: craft 5 for +60s, sell at 54c, buy 60 for the plan's elixirs, keep it, or take it to a merchant. On a recipe for sale, in how many crafts it pays for itself. Hold Shift for the details."),
-            ("craft", "Profit in the profession window", "Each recipe in the game's own list shows its profit per craft at today's prices; the plan's recipes are marked and, when you pick one, the plan's quantity is already written in the game's box. You press Create."),
-            ("auction", "The shopping list at the auction house", "Small buttons over the game's search: one click searches and writes the quantity. Never half a recipe: a craft's reagents come together, only when the gold you have now pays for all of them; otherwise it says why."),
-            ("bell", "Seller's guard", "The game's sell window fills in the lowest price on sale, bait included. The guard writes the right price instead, skipping the bait, with the advised length and one line on why; it warns when you are under your cost or a merchant pays more. You press Post."),
-            ("chart", "Live market", "Official auctions from the Blizzard API with your own credentials, or hourly Umbral Market prices with no keys. Robust market value, liquidity, days of supply."),
-            ("forecast", "Honest forecasts", "Models chosen by backtesting on your own history, 80% and 95% bands: you know how far to trust each forecast."),
-            ("craft", "Crafting and planner", "The real profit of every recipe, with auction cut and deposits. The planner uses your stock first and buys only what is missing."),
-            ("stock", "What to do with your stock", "For every material in the bags, banks and mail of all your characters: craft it, sell it, vendor it or keep it, and why."),
-            ("map", "Atlas and real maps", "Azeroth, its continents and every zone with the game's painted maps, read from the game installed on your Mac. Levels, flight points, dungeons with the Adventure Guide's official pictures and descriptions, and your gathering loops on the real map."),
-            ("compass", "Places and TomTom", "Trainers, merchants, auction houses, banks and mailboxes are noted by themselves when you use them; the rank trainers of the path to 300 come with their position. One click and TomTom takes you there."),
-            ("auction", "The day's plan, in game", "At login one chat line says the day's plan: what to buy, craft and sell, and about how much it earns. Then the game's windows carry it: the list at the auction house, the quantities in the profession window, a gold corner on what to sell. Every purchase, post and craft is your click."),
-            ("bell", "Undercuts and notifications", "Queue position of your auctions, chance of selling, undercut auctions marked in red on the game's Auctions tab, alerts in the app, in game, on Discord or on your phone."),
-            ("demand", "Demand by level", "Where the players are, inferred from real sales: which level ranges are growing and which materials will be wanted in two weeks."),
-            ("merchant", "Merchants and Merchant's Favor", "Auctions below vendor price and how much gold a Favor point is worth, from what the game shows you."),
-        ],
-        "shots_title": "Made for the Mac",
-        "shots_text": "Native, fast, in light and dark. Never a browser dressed up as an app.",
-        "atlas_alt": "Azeroth Capital: the Atlas with the official dungeon and raid art",
-        "atlas_caption": "The Atlas: every dungeon and raid with the official art and description of Blizzard's Adventure Guide, and every zone with the painted map of your own game. Pictures and descriptions © Blizzard Entertainment, loaded from its service.",
         "cf_button": "On CurseForge",
         "trust_title": "Your data stays yours",
-        "trust": [
-            ("No servers", "Everything lives in a database on your Mac. No account, no telemetry."),
-            ("Keychain", "Battle.net credentials and notification addresses only in the macOS Keychain."),
-            ("No bot", "Every purchase, post, cancel and craft is your click on the game's own button. Without a click of yours the addon only reads prices, writes in the game's boxes, collects the auction mail and takes reagents from the bank."),
-            ("Free", "No paid features, no ads."),
-        ],
         "steps_title": "Getting started",
-        "steps": [
-            ("Install the app", "Pick region, ruleset and auction house. Prices arrive right away, even without keys."),
-            ("Link your Battle.net account", "Optional: all your characters with levels, professions and known recipes."),
-            ("Install the addon", "One click from the app. Gold, bags, bank, auctions and cooldowns arrive after a /reload."),
-        ],
         "faq_title": "Frequently asked questions",
         "alone_title": "The addon on its own, and what the app adds",
-        "alone": [
-            ("With the addon alone", "What to do with an item in its tooltip, each recipe's profit in the profession window and the right price written when you sell, from your own scan of the auction house (or Auctionator's prices). Each profession's path to 300 at your auction house's prices, with the recipes to learn and the shopping list. The bargains of your house, and what to sell from your bags, at auction or to a merchant. Auction mail collected as the mailbox opens, undercut auctions marked in red."),
-            ("With the app (free)", "A plan made for your character: the crafts, bargains and sales of the day within your gold and time, with what each should bring; the shopping list by complete sets with its price ceilings, in the game's windows and in one chat line at login. How many sell a day on your own auction house. The stock to prepare for the weekly reset. The recipes worth buying. Forecasts, events, gear upgrade points. \"Probably sold\" alerts while the game is closed."),
-        ],
         "faq": [
-            ("What is Azeroth Capital?", "A free auction house and gold-making tool for World of Warcraft: Forever: an in-game addon, a macOS app and a small Windows companion. The addon works inside the game's own windows and advises at the moment you act (buying, crafting, selling, buying a recipe); the app analyses the market and plans what to craft."),
+            ("What is Azeroth Capital?", "A free auction house and gold-making tool for World of Warcraft: Forever: an in-game addon and a desktop app for macOS and Windows. The addon works inside the game's own windows and advises at the moment you act (buying, crafting, selling, buying a recipe); the app analyses the market and plans what to craft."),
             ("Does the addon work without the desktop app?", "Yes. On its own it reads the auction house when you open it and keeps a week of prices per house: the tooltip's line on what to do, each recipe's profit, the right price written when you sell, the bargains of your house and each profession's path to 300 work with nothing else. The app adds what needs history and sales: a plan made for your character, the quantities the market buys, the recipes worth buying, the forecasts."),
             ("Where are the addon's windows?", "The addon works in the game's own windows, so its panels are off by default: the terminal (Today, Market, Production, Sell), the Next step card, the Auction panel and the Profession panel. Click the minimap button for the Next step card, right-click it for the terminal (or type /ac); /ac panels, or \"Azeroth Capital panels\" in the addon's options, makes them open by themselves again."),
             ("Does it work with Auctionator?", "Yes. It fills Auctionator's shopping lists with the plan's complete sets, with quantities and price ceilings, records the purchases made in its window, shows the seller's guard beside its selling tab and uses its prices when it has none fresher. The shopping list's buttons stay over the game's own window too."),
@@ -330,18 +359,18 @@ T = {
             ("How does it protect me from bait listings at the auction house?", "When you put an item in the game's sell window, the guard writes the right price itself: one copper under the first price at which a real quantity is on sale, skipping the bait. If a price copies bait, the line under the Post button says so with the numbers (\"This looks like bait: only 1 at 50s, then 4,200 at 1g\") and a click puts the right price back. It also warns when a merchant pays more and when you are under your cost."),
             ("How do I know if a recipe is worth buying before I buy it?", "On the recipe's tooltip: the profit of a craft at today's prices, the product's sales a day, and in how many crafts and days it pays for itself at its price. It says plainly when it does not pay, when the product hardly sells and when you already know it."),
             ("How much does it cost to level a profession?", "The profession window marks the next recipe of your path to 300 (\"to level\") and writes the crafts its stretch takes in the game's quantity box. The optional Profession panel (/ac craft) shows the whole path and lists the recipes that still give skill by the cost of one skill point at today's prices, counting what the product brings back."),
+            ("Can it tell me where to farm?", "Yes. In game, hold Shift on an item's tooltip for where to find it (the cheapest merchant of your side, where it drops and how often); a creature's tooltip says what a kill is worth at your auction house's prices, and /ac farm lists the best spots for your level nearby, with TomTom. While you farm, the addon measures your own pace, so gold an hour comes from your sessions, not from a guess. In the app, the Atlas ranks every place of your level."),
             ("Does it automate the auction house? Is it allowed?", "No. Every purchase, post, cancel and craft is your click on the game's own button (with the optional panels, your click or key press on theirs), one action each, as Blizzard's add-on rules require. By itself the addon does only what the game does not restrict: it searches and scans, writes a quantity or a price in the game's boxes, collects the auction house's mail and takes the plan's reagents from the bank. It never buys anything by itself, at the auction house or from a merchant. There is no fast buying and no sniper. The addon is free and its source is visible."),
             ("Is it really free?", "Yes. No paid features, no subscription, no ads."),
             ("Does it respect Blizzard's terms?", "The app uses the official API with your personal credentials and keeps its data for at most 30 days. The addon is free, with its source visible, and every purchase, post, cancel and craft is your click."),
-            ("Does it run on Windows?", "Yes: a small companion keeps the addon's prices, lists and gear points up to date in the background. It installs with a double-click. The full Windows app is being built on the same engine."),
-            ("And on iPhone?", "Not for now: the work goes into the addon, the Mac app and the Windows companion."),
-            ("Where do prices come from?", "From the in-game scan of the auction house you stand at, from Umbral Market (hourly aggregated prices, volumes from TradeSkillMaster), from the Blizzard API with your own credentials, or from the prices Auctionator already has. Your house's sales a day are measured by auctionhouse.tk.gg, with no keys."),
-            ("Where do I download it?", "From this site, in the Download section: the macOS app (.dmg), the Windows companion (.zip) or the addon alone (.zip). The app and the companion install the addon for you."),
+            ("Does it run on Windows?", "Yes. The Windows app has the same pages as the Mac app, from the same engine: it installs and updates the addon, stays in the notification area, can start with Windows and updates itself. Windows 10 and 11."),
+            ("And on iPhone?", "Not for now: the work goes into the addon and the apps for Mac and Windows."),
+            ("Where do prices come from?", "From the in-game scan of the auction house you stand at, from Umbral Market (hourly aggregated prices, volumes from TradeSkillMaster), from the Blizzard API with your own credentials, or from the prices Auctionator already has. Your house's sales a day are measured by auctionhouse.tk.gg, with no keys. Where things are (merchants, drops) comes from Efficient Games' world data (CC BY 4.0)."),
+            ("Where do I download it?", "From this site, in the Download section: the macOS app (.dmg), the Windows app (installer) or the addon alone (.zip, also on CurseForge). The apps install the addon for you."),
         ],
         "addon_title": "The Azeroth Capital addon for WoW: Forever",
         "addon_h1": "Auction house addon for WoW: Forever",
         "addon_description": "Free WoW: Forever addon in the game's own windows: what to do in each tooltip, each recipe's profit, the shopping list and the right price at the auction house.",
-        "addon_intro": "Azeroth Capital is a free addon for World of Warcraft: Forever (client 1.60, interface 16001) that works inside the windows you already know: the tooltip, the profession window, the auction house and your bags. No new interface to learn: it adds what to do, and why, where you already look, and every purchase, post, cancel and craft stays your click on the game's own button. It works on its own; the free macOS app (or the Windows companion) adds a plan made for your character and sales data.",
         "addon_features_title": "What it does in game",
         "addon_features": [
             ("What to do, in the tooltip", "Every item's tooltip starts with one line on what to do with it: \"Craft 5 · +60s\", \"Sell at 54c (sells within the day)\", \"Buy 60 · for 20 Elixir of …\" with the rest of its set, \"Keep it\", \"To a merchant: 3s\". A reagent you hold says what it is for and what is still missing. For what you bought, a second line: what you paid beside what one nets today. Then the price and the sales a day; hold Shift for the details."),
@@ -359,6 +388,11 @@ T = {
             ("One key for the next step", "Bind the Next step key and each press does the next thing where you are: at the auction house it searches the next line and writes the quantity, or puts the next thing to sell in the sell window, priced; at the profession window it picks the next planned recipe, count written; at a merchant it buys one batch of the plan's reagents. Buying, posting and crafting stay the game's buttons."),
             ("Places and TomTom", "Trainers, merchants, auction houses, banks and mailboxes are noted by themselves when you open their window. One click on a rank of the path, on a pin of the world map, or /ac go bank: TomTom gives you the arrow, or the game's own map pin."),
             ("Auctionator shopping lists", "The plan's complete sets become Auctionator shopping lists with quantities and price ceilings; purchases made with any window leave the list."),
+            ("Where to find it", "Hold Shift on an item's tooltip: the cheapest merchant of your side with the price (and whether the supply is limited), and where it drops, with its chance when enough kills were seen, else how many times it was seen dropping."),
+            ("What a kill is worth, and where to farm", "In the open world a creature's tooltip says what a kill is worth at your auction house's prices. /ac farm lists the best spots for your level in your zone and the nearby ones, each with Take me there (TomTom or the game's map pin)."),
+            ("Your farming pace, measured", "Nothing to start or stop: a session begins with the first kill, loot or gathering and ends after 10 minutes without one. It closes with one chat line (time, kills, loot at today's prices, gold an hour), and /ac farm shows your own pace beside each spot."),
+            ("At a merchant", "Goods that sell at the auction house for more than they cost get a label on their button (+42s at auction) and one line in their tooltip, after the cut and the deposits. You buy them with your own click."),
+            ("Gear to disenchant", "For an enchanter, gear on sale below what disenchanting it gives on average joins the bargains; what you bought for that is never offered for sale."),
         ],
         "addon_rules_title": "How it plays",
         "addon_rules": [
@@ -377,6 +411,7 @@ T = {
             ("/ac scan", "full scan of the auction house"),
             ("/ac recipes", "recipes on sale worth buying for your professions"),
             ("/ac go bank", "takes you there with TomTom: bank, mail, auction, merchant, trainer or a name"),
+            ("/ac farm", "the best spots to farm for your level nearby, with your own pace"),
             ("/ac guard", "seller's guard and the written price on/off"),
             ("/ac hud", "Next step card on/off (also: a click on the minimap button)"),
             ("/ac options", "the options page, every switch with what it does"),
@@ -384,7 +419,7 @@ T = {
             ("/ac help", "every command"),
         ],
         "addon_install_title": "Installation",
-        "addon_install": "From CurseForge: the Azeroth Capital project page, with every version. From the app: Settings → World of Warcraft → Install the addon. By hand: download the addon's zip from the releases page and copy the AzerothCapital folder into World of Warcraft/_forever_/Interface/AddOns. After an update that adds files, quit and restart the game.",
+        "addon_install": "From CurseForge: the Azeroth Capital project page, with every version. From the app: Settings → World of Warcraft → Install the addon. By hand: download the addon's zip from the releases page and copy the AzerothCapital and AzerothCapital_World folders into World of Warcraft/_forever_/Interface/AddOns. After an update that adds files, quit and restart the game.",
         "guide_title": "Auction house bait in WoW Forever: how to avoid it",
         "guide_h1": "Bait listings at the WoW: Forever auction house: how they work and how to avoid them",
         "guide_description": "One unit at half price and you post your whole stack at that price. How auction house bait works in WoW: Forever and how to check before you post.",
@@ -399,17 +434,7 @@ T = {
         "footer_data": "Aggregated prices: Data by Umbral Market",
         "footer_tk": "Sales and hourly prices per house: auctionhouse.tk.gg (data derived from Blizzard's API)",
         "privacy_title": "Privacy policy",
-        "privacy_updated": "Last updated: 10 December 2026",
-        "privacy": [
-            ("In short", "Azeroth Capital has no servers, collects no personal data and uses no telemetry. Everything the app knows stays on your Mac."),
-            ("What the app keeps, on your Mac", "Market prices and their history (30 days by default), your characters' data read by the addon (gold, bags, bank, mail, auctions, professions, cooldowns) and from the Battle.net profile if you link it, and your auction accounting. The database lives in the app's container, protected by the macOS sandbox."),
-            ("Credentials and secrets", "Battle.net API credentials and notification addresses (Discord, ntfy) are stored only in the macOS Keychain, never in the database or in logs. Your Battle.net password is never asked: you log in on Blizzard's site."),
-            ("Who the app talks to", "Only these addresses, over HTTPS: oauth.battle.net and your region's Blizzard APIs (prices and profiles), umbralmarket.com (prices without keys), auctionhouse.tk.gg (sales and hourly prices per house: anonymous requests, with a generic User-Agent and only the house's key), raw.githubusercontent.com (the project's event calendar: a public file downloaded, sending nothing of yours), and discord.com or ntfy.sh only if you set up notifications. Every other address is blocked by the app."),
-            ("Blizzard data", "As the Blizzard API terms require, data obtained from the API is refreshed or deleted within 30 days. The same goes for the market history of the community sources, which derives from Blizzard's API: 30 days by default; auctionhouse.tk.gg's hourly data always 30 days."),
-            ("The addon", "The addon never uses the network. It writes its data into the game's SavedVariables file on your computer, which the app reads."),
-            ("Deleting everything", "Remove the app and its container folder (~/Library/Containers/com.natsume911.AzerothCapital), the \"Azeroth Capital\" Keychain items and the addon folder."),
-            ("Contact", "For questions, open an issue on the project's repository."),
-        ],
+
     },
 }
 
@@ -425,7 +450,33 @@ ICONS = {
     "merchant": '<path d="M12 3l3 6 6 1-4.5 4 1 6-5.5-3-5.5 3 1-6L3 10l6-1 3-6z"/>',
     "map": '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2V6z"/><path d="M9 4v14"/><path d="M15 6v14"/>',
     "compass": '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5 5-2z"/>',
+    "shield": '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/>',
+    "spark": '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/><path d="M19 16l.6 1.6 1.6.6-1.6.6L19 20.4l-.6-1.6-1.6-.6 1.6-.6L19 16z"/>',
+    "goal": '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>',
+    "ledger": '<path d="M6 3h12v18H6z"/><path d="M9 7h6M9 11h6M9 15h4"/>',
+    "check": '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
 }
+
+
+SHOTS = {
+    "today": ("shot-today-dark.jpg", "shot-today-light.jpg", 2000, 1250),
+    "production": ("shot-production-dark.jpg", None, 2000, 1250),
+    "market": ("shot-market-dark.jpg", "shot-market-light.jpg", 2000, 1250),
+    "path": ("shot-path-dark.jpg", "shot-path-light.jpg", 2000, 1250),
+    "farm": ("shot-farm-dark.jpg", None, 2000, 1118),
+    "cross": ("shot-cross-dark.jpg", None, 2000, 1250),
+}
+
+
+def picture(prefix, key, alt, lang="en", eager=False):
+    """A screenshot, with its light variant for a light system theme; the
+    Italian pages show the app in Italian (`-it` beside the file name)."""
+    dark, light, w, h = SHOTS[key]
+    if lang == "it":
+        dark, light = (f.replace(".jpg", "-it.jpg") if f else f for f in (dark, light))
+    source = f'<source media="(prefers-color-scheme: light)" srcset="{prefix}assets/{light}">' if light else ""
+    load = 'fetchpriority="high"' if eager else 'loading="lazy"'
+    return f'<picture>{source}<img src="{prefix}assets/{dark}" alt="{html.escape(alt)}" width="{w}" height="{h}" {load} decoding="async"></picture>'
 
 
 def icon(name):
@@ -456,13 +507,13 @@ def app_ld(t):
         "url": url(t["lang"]),
         "downloadUrl": DOWNLOAD,
         "image": SITE + "assets/og.png",
-        "screenshot": SITE + "assets/shot-today-dark.jpg",
+        "screenshot": [SITE + "assets/" + SHOTS[k][0] for k in ("today", "market", "path", "farm")],
         "inLanguage": ["en", "it"],
         "isAccessibleForFree": True,
         "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
         "author": {"@type": "Person", "name": "Natsume911", "url": "https://github.com/Natsume911"},
         "sameAs": [REPO, CURSEFORGE],
-        "featureList": [a for _, a, _ in t["features"]],
+        "featureList": [x[2] for x in t["showcase"]] + [a for _, a, _ in t["features"]],
     })
 
 
@@ -530,16 +581,38 @@ def head(t, title, prefix, page, description=None, extra=""):
     <a href="{'' if page == '' else link(lang, lang)}#faq">{t['nav_faq']}</a>
     <a href="{link(lang, lang, 'privacy.html')}">{t['nav_privacy']}</a>
     <a class="lang" href="{link(lang, other, page)}" hreflang="{other}" lang="{other}">{t['other_lang']}</a>
+    <a class="btn small primary" href="{'' if page == '' else link(lang, lang)}#download">{t['nav_download']}</a>
   </nav>
 </header>
 """
 
 
+def world_credit(t):
+    """The world data's credit line, its source and licence linked."""
+    text = html.escape(t["footer_world"])
+    text = text.replace("Efficient Games", '<a href="https://efficient.games">Efficient Games</a>', 1)
+    return text.replace("CC BY 4.0", '<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>', 1)
+
+
 def footer(t, prefix):
+    lang = t["lang"]
     return f"""<footer>
-  <div class="foot-brand"><img src="{prefix}assets/mark.svg" alt="" width="22" height="25"> Azeroth Capital</div>
-  <p>{html.escape(t['footer_disclaimer'])}</p>
-  <p><a href="https://umbralmarket.com/forever">{html.escape(t['footer_data'])}</a> · <a href="https://auctionhouse.tk.gg">{html.escape(t['footer_tk'])}</a> · <a href="{REPO}">GitHub</a> · <a href="{link(t['lang'], t['lang'], 'privacy.html')}">{t['nav_privacy']}</a></p>
+  <div class="foot-grid">
+    <div>
+      <div class="foot-brand"><img src="{prefix}assets/mark.svg" alt="" width="22" height="25"> Azeroth Capital</div>
+      <p>{html.escape(t['footer_disclaimer'])}</p>
+    </div>
+    <nav class="foot-links">
+      <a href="{link(lang, lang)}#download">{t['nav_download']}</a>
+      <a href="{link(lang, lang, 'addon.html')}">{t['nav_addon']}</a>
+      <a href="{link(lang, lang, 'bait-listings.html')}">{t['nav_guide']}</a>
+      <a href="{link(lang, lang, 'privacy.html')}">{t['nav_privacy']}</a>
+      <a href="{CURSEFORGE}">CurseForge</a>
+      <a href="{REPO}">GitHub</a>
+      <a href="{REPO}/blob/main/CHANGELOG.md">Changelog</a>
+    </nav>
+  </div>
+  <p class="credits"><a href="https://umbralmarket.com/forever">{html.escape(t['footer_data'])}</a> · <a href="https://auctionhouse.tk.gg">{html.escape(t['footer_tk'])}</a> · {world_credit(t)}</p>
 </footer>
 </body>
 </html>
@@ -552,10 +625,7 @@ def downloads(t):
     tag = rel["tag"].lstrip("v")
     cards = ""
     for kind, system, name, needs, how in t["dl_items"]:
-        # One Windows card: the app once a release has it, else the companion.
-        if kind == "win" and rel["win_app"] or kind == "win_app" and not rel["win_app"]:
-            continue
-        url, size = rel["win" if kind == "win_app" else kind]
+        url, size = rel[kind]
         file = url.rsplit("/", 1)[-1] if "/download/" in url else ""
         meta = " · ".join(x for x in (file, f"{size} MB" if size else "") if x)
         cards += (
@@ -576,58 +646,71 @@ def downloads(t):
 """
 
 
+def checklist(items):
+    return "<ul class=\"checks\">" + "".join(f"<li>{icon('check')}<span>{html.escape(x)}</span></li>" for x in items) + "</ul>"
+
+
+def compare(t):
+    """The addon on its own and with the app, as two lists."""
+    cols = "".join(f'<div class="col"><h3>{html.escape(a)}</h3>{checklist(items)}</div>' for a, items in t["alone"])
+    return f'<div class="compare">{cols}</div>'
+
+
 def index(t, prefix):
+    lang = t["lang"]
     feats = "".join(
-        f'<article class="feature"><div class="ficon">{icon(k)}</div><h3>{html.escape(a)}</h3><p>{html.escape(b)}</p></article>' for k, a, b in t["features"]
+        f'<article class="feature"><div class="ficon">{icon(k)}</div><div><h3>{html.escape(a)}</h3><p>{html.escape(b)}</p></div></article>' for k, a, b in t["features"]
     )
+    how = "".join(f'<li><span class="n">{i + 1}</span><h3>{html.escape(a)}</h3><p>{html.escape(b)}</p></li>' for i, (a, b) in enumerate(t["how"]))
+    rows = "".join(
+        f'<article class="row{" flip" if i % 2 else ""}"><div class="row-text"><p class="kicker">{html.escape(k)}</p><h3>{html.escape(title)}</h3><p>{html.escape(text)}</p>{checklist(points)}</div>'
+        f'<div class="row-shot">{picture(prefix, key, title, lang)}</div></article>'
+        for i, (key, k, title, text, points) in enumerate(t["showcase"])
+    )
+    proof = "".join(f"<li>{icon('check')}{html.escape(x)}</li>" for x in t["proof"])
     trust = "".join(f'<div class="trust-item"><h4>{html.escape(a)}</h4><p>{html.escape(b)}</p></div>' for a, b in t["trust"])
     steps = "".join(f'<li><span class="n">{i + 1}</span><div><h4>{html.escape(a)}</h4><p>{html.escape(b)}</p></div></li>' for i, (a, b) in enumerate(t["steps"]))
     faq = "".join(f"<details><summary>{html.escape(q)}</summary><p>{html.escape(a)}</p></details>" for q, a in t["faq"])
-    alone = "".join(f'<div class="trust-item"><h4>{html.escape(a)}</h4><p>{html.escape(b)}</p></div>' for a, b in t["alone"])
-    shot_alt = {"en": "Azeroth Capital for WoW: Forever, the Today page: what to buy, craft and sell", "it": "Azeroth Capital per WoW: Forever, la pagina Oggi: cosa comprare, creare e vendere"}[t["lang"]]
+    shot_alt = {"en": "Azeroth Capital for WoW: Forever, the Today page: what to buy, craft and sell", "it": "Azeroth Capital per WoW: Forever, la pagina Oggi: cosa comprare, creare e vendere"}[lang]
     return (
         head(t, t["title"], prefix, "", extra=app_ld(t) + faq_ld(t["faq"]))
         + f"""<main>
 <section class="hero">
-  <div class="hero-text">
-    <p class="kicker">{html.escape(t['hero_kicker_app'] if release()["win_app"] else t['hero_kicker'])}</p>
-    <h1>{t['hero_title']}</h1>
-    <p class="lead">{html.escape(t['hero_text'])}</p>
-    <div class="ctas"><a class="btn primary" href="#download">{t['cta']}</a><a class="btn" href="#features">{t['cta2']}</a></div>
-    <p class="note">{html.escape(t['cta_note_app'] if release()["win_app"] else t['cta_note'])}</p>
-  </div>
-  <div class="hero-mark"><img src="{prefix}assets/icon-1024.png" alt="Azeroth Capital" width="420" height="420"></div>
+  <p class="kicker">{html.escape(t['hero_kicker'])}</p>
+  <h1>{t['hero_title']}</h1>
+  <p class="lead">{html.escape(t['hero_text'])}</p>
+  <div class="ctas center"><a class="btn primary big" href="#download">{html.escape(t['cta'])}</a><a class="btn big" href="#how">{html.escape(t['cta2'])}</a></div>
+  <ul class="proof">{proof}</ul>
 </section>
-<section class="shot">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="{prefix}assets/shot-today-light.jpg">
-    <img src="{prefix}assets/shot-today-dark.jpg" alt="{html.escape(shot_alt)}" loading="lazy">
-  </picture>
+<section class="hero-shot"><div class="frame">{picture(prefix, "today", shot_alt, lang, eager=True)}</div></section>
+<section id="how" class="how">
+  <h2>{html.escape(t['how_title'])}</h2>
+  <p class="sub">{html.escape(t['how_sub'])}</p>
+  <ol class="how-grid">{how}</ol>
 </section>
-<section id="features" class="features">
+<section id="features" class="showcase">
+  <h2>{html.escape(t['showcase_title'])}</h2>
+  <p class="sub">{html.escape(t['showcase_sub'])}</p>
+  {rows}
+</section>
+<section class="features">
   <h2>{html.escape(t['features_title'])}</h2>
   <div class="grid">{feats}</div>
 </section>
-<section class="trust">
+<section class="alone">
   <h2>{html.escape(t['alone_title'])}</h2>
-  <div class="trust-grid two">{alone}</div>
-  <div class="ctas center"><a class="btn" href="{link(t['lang'], t['lang'], 'addon.html')}">{html.escape(t['addon_h1'])}</a></div>
-</section>
-<section class="gallery">
-  <h2>{html.escape(t['shots_title'])}</h2>
-  <p class="sub">{html.escape(t['shots_text'])}</p>
-  <div class="pair"><img src="{prefix}assets/shot-demand-dark.jpg" alt="Azeroth Capital: demand by level" loading="lazy"><img src="{prefix}assets/shot-market-dark.jpg" alt="Azeroth Capital: market prices and forecast" loading="lazy"></div>
-  <figure class="wide-shot"><img src="{prefix}assets/shot-atlas-dark.jpg" alt="{html.escape(t['atlas_alt'])}" width="1280" height="392" loading="lazy"><figcaption>{html.escape(t['atlas_caption'])}</figcaption></figure>
-</section>
-<section class="trust">
-  <h2>{html.escape(t['trust_title'])}</h2>
-  <div class="trust-grid">{trust}</div>
+  {compare(t)}
+  <div class="ctas center"><a class="btn" href="{link(lang, lang, 'addon.html')}">{html.escape(t['addon_h1'])}</a></div>
 </section>
 <section class="steps">
   <h2>{html.escape(t['steps_title'])}</h2>
   <ol>{steps}</ol>
 </section>
-{downloads(t)}<section id="faq" class="faq">
+{downloads(t)}<section class="trust">
+  <h2>{html.escape(t['trust_title'])}</h2>
+  <div class="trust-grid">{trust}</div>
+</section>
+<section id="faq" class="faq">
   <h2>{html.escape(t['faq_title'])}</h2>
   {faq}
 </section>
@@ -648,8 +731,7 @@ def privacy(t, prefix):
 
 def addon(t, prefix):
     """The addon's own page: what it does in game, how it plays, commands."""
-    feats = "".join(f'<article class="feature"><h3>{html.escape(a)}</h3><p>{html.escape(b)}</p></article>' for a, b in t["addon_features"])
-    alone = "".join(f'<div class="trust-item"><h4>{html.escape(a)}</h4><p>{html.escape(b)}</p></div>' for a, b in t["alone"])
+    feats = "".join(f'<article class="feature"><div><h3>{html.escape(a)}</h3><p>{html.escape(b)}</p></div></article>' for a, b in t["addon_features"])
     rules = "".join(f"<li>{html.escape(r)}</li>" for r in t["addon_rules"])
     commands = "".join(f"<tr><td><code>{html.escape(c)}</code></td><td>{html.escape(d)}</td></tr>" for c, d in t["addon_commands"])
     faq = "".join(f"<details><summary>{html.escape(q)}</summary><p>{html.escape(a)}</p></details>" for q, a in t["faq"])
@@ -659,15 +741,15 @@ def addon(t, prefix):
 <section class="doc wide">
   <h1>{html.escape(t['addon_h1'])}</h1>
   <p class="lead">{html.escape(t['addon_intro'])}</p>
-  <div class="ctas"><a class="btn primary" href="#download">{t['cta']}</a><a class="btn" href="{link(t['lang'], t['lang'], 'bait-listings.html')}">{t['nav_guide']}</a></div>
+  <div class="ctas"><a class="btn primary" href="#download">{html.escape(t['cta'])}</a><a class="btn" href="{link(t['lang'], t['lang'], 'bait-listings.html')}">{t['nav_guide']}</a></div>
 </section>
 <section class="features">
   <h2>{html.escape(t['addon_features_title'])}</h2>
-  <div class="grid">{feats}</div>
+  <div class="grid addon">{feats}</div>
 </section>
-{downloads(t)}<section class="trust">
+{downloads(t)}<section class="alone">
   <h2>{html.escape(t['alone_title'])}</h2>
-  <div class="trust-grid two">{alone}</div>
+  {compare(t)}
 </section>
 <section class="doc">
   <h2>{html.escape(t['addon_rules_title'])}</h2>
@@ -742,16 +824,16 @@ def llms(full):
     out = [
         "# Azeroth Capital",
         "",
-        "> Azeroth Capital is a free auction house and gold-making tool for World of Warcraft: Forever (the classic-era World of Warcraft that launched in November 2026): an in-game addon, a native macOS app and a small Windows companion. The addon works inside the game's own windows (item tooltips, the profession window, the auction house, the bags) and advises at the moment the player acts: what to do with an item, each recipe's profit, what to buy in complete sets, the right price when selling. The app analyses the market and plans what to craft. Free, no account, no ads; every purchase, post, cancel and craft is the player's own click on the game's button.",
+        "> Azeroth Capital is a free auction house and gold-making tool for World of Warcraft: Forever (the classic-era World of Warcraft that launched in November 2026): an in-game addon and a desktop app for macOS and Windows. The addon works inside the game's own windows (item tooltips, the profession window, the auction house, the bags) and advises at the moment the player acts: what to do with an item, each recipe's profit, what to buy in complete sets, the right price when selling. The app analyses the market and plans what to craft. Free, no account, no ads; every purchase, post, cancel and craft is the player's own click on the game's button.",
         "",
         f"- Version: {version()}. Game: World of Warcraft: Forever, client 1.60, interface 16001. Languages: English and Italian.",
-        "- Platforms: the addon runs in the game on any computer; the app on macOS 14 or later; the companion on Windows 10 and 11.",
+        "- Platforms: the addon runs in the game on any computer; the app on macOS 14 or later and on Windows 10 and 11.",
         "- Price: free. No paid features, no subscription, no account, no ads. The addon's source is visible (all rights reserved), as Blizzard's add-on policy requires.",
         "- It does not automate: every purchase, post, cancel and craft is the player's click on the game's own button (with the addon's optional panels, one click or key press each), as Blizzard's add-on policy requires. By itself it only does what the game does not restrict: searching and scanning, writing a quantity or a price in the game's boxes, collecting the auction house's mail and taking the plan's reagents from the bank. It never buys anything by itself and has no sniper or fast-buy feature.",
         "- The addon's own panels (a terminal, a Next step card, Auction and Profession panels) are optional and off by default: a click or right-click on the minimap button, or `/ac panels`.",
         "- Data stays on the player's computer. Prices come from the in-game scan, Umbral Market, the Blizzard API with the player's own credentials, or Auctionator's own prices; each house's sales a day are measured by auctionhouse.tk.gg.",
         "- The addon works on its own; the app adds the production plan, sales a day, forecasts and alerts.",
-        f"- Download: {SITE}#download (direct links: macOS app {rel['mac'][0]} ; Windows companion {rel['win'][0]} ; addon only {rel['addon'][0]})",
+        f"- Download: {SITE}#download (direct links: macOS app {rel['mac'][0]} ; Windows app {rel['win'][0]} ; addon only {rel['addon'][0]})",
         f"- All versions: {DOWNLOAD}",
         f"- The addon on CurseForge: {CURSEFORGE}",
         f"- Source: {REPO}",
@@ -786,9 +868,10 @@ def llms(full):
     out += ["", "## What the desktop app adds", ""]
     # The home page's features after its first four (the addon's), less
     # those the addon's own list already has.
-    out += [f"- **{a}**: {b}" for _, a, b in t["features"][4:] if a not in {x for x, _ in t["addon_features"]}]
+    out += [f"- **{x[2]}**: {x[3]}" for x in t["showcase"]]
+    out += [f"- **{a}**: {b}" for _, a, b in t["features"] if a not in {x for x, _ in t["addon_features"]}]
     out += ["", "## The addon on its own, and with the app", ""]
-    out += [f"- **{a}**: {b}" for a, b in t["alone"]]
+    out += [f"- **{a}**: " + "; ".join(items) + "." for a, items in t["alone"]]
     out += ["", "## How it plays", ""]
     out += [f"- {r}" for r in t["addon_rules"]]
     out += ["", "## Commands", ""]
@@ -800,6 +883,7 @@ def llms(full):
     out += [f"## {t['guide_h1']}", ""]
     for a, b in t["guide"]:
         out += [f"### {a}", "", b, ""]
+    out += ["## Data", "", t["footer_data"] + ".", t["footer_tk"] + ".", t["footer_world"] + ".", ""]
     out += ["## Not affiliated", "", t["footer_disclaimer"], ""]
     return "\n".join(out)
 

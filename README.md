@@ -21,7 +21,7 @@
   </picture>
 </p>
 
-> Independent project, not affiliated with or endorsed by Blizzard Entertainment. No automation: the addon prepares purchases, posts and cancellations, but each one starts only from a click of yours (one game action per click, as the game requires). The screenshots show the demo market, with made-up items and prices.
+> Independent project, not affiliated with or endorsed by Blizzard Entertainment. No automation: the addon prepares purchases, posts and cancellations, but each one starts only from a click of yours (one game action per click, as the game requires). The screenshots show the demo market, with made-up items and prices, in the Windows app (the Mac app has the same pages).
 
 ---
 
@@ -144,11 +144,13 @@ The app opens on **Today**: what to do now to make gold, in plain words. On top,
 
 ## Screenshots
 
-| Market and forecasts | Demand by level |
+| Market and forecasts | A profession's path to 300 |
 |---|---|
-| ![Market](docs/screenshots/market-dark.jpg) | ![Demand](docs/screenshots/demand-light.jpg) |
-| **Your stock** | **Portfolio and auctions** |
-| ![Your stock](docs/screenshots/crafting-stock-dark.jpg) | ![Overview](docs/screenshots/dashboard-dark.jpg) |
+| ![Market: an item's prices, sales a day and forecast](docs/screenshots/market-dark.jpg) | ![Production: the path to 300, stretch by stretch](docs/screenshots/path-to-300-dark.jpg) |
+| **Production plan** | **Between auction houses** |
+| ![Production: the plan's crafts and shopping list](docs/screenshots/production-dark.jpg) | ![Cross-market: the best trade between houses](docs/screenshots/cross-market-dark.jpg) |
+| **Where to farm, at your measured pace** | **Overview** |
+| ![Atlas: where to farm and your farming sessions](docs/screenshots/where-to-farm-dark.jpg) | ![Overview: net worth, gold over time, events, alerts](docs/screenshots/dashboard-dark.jpg) |
 
 ## Layout
 
