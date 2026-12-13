@@ -5,6 +5,9 @@ import CapitalCore
 struct DemandView: View {
     @EnvironmentObject var model: AppModel
     @State private var demand: DemandInfo?
+    /// Column-header sorting of the two tables; empty keeps the engine's order.
+    @State private var materialsOrder: [KeyPathComparator<DemandItemInfo>] = []
+    @State private var risingOrder: [KeyPathComparator<DemandItemInfo>] = []
 
     var body: some View {
         ScrollView {
@@ -15,12 +18,14 @@ struct DemandView: View {
                     itemsPanel(
                         title: L("Materiali: domanda attesa tra \(Int(f.horizonDays)) giorni", "Materials: expected demand in \(Int(f.horizonDays)) days"),
                         note: L("Quanto ogni materiale viene consumato dalle creazioni di ciascuna fascia di livello, pesato su come le fasce stanno cambiando.", "How much each material is consumed by the crafts of each level range, weighted by how the ranges are moving."),
-                        rows: d.materials
+                        rows: d.materials,
+                        order: $materialsOrder
                     )
                     itemsPanel(
                         title: L("Oggetti delle fasce in crescita", "Items of the growing level ranges"),
                         note: L("Equipaggiamento e consumabili richiesti dalle fasce di livello che stanno guadagnando compratori.", "Gear and consumables wanted by the level ranges gaining buyers."),
-                        rows: d.risingItems
+                        rows: d.risingItems,
+                        order: $risingOrder
                     )
                     HStack(alignment: .top, spacing: 16) {
                         brackets(f)
@@ -167,20 +172,21 @@ struct DemandView: View {
         }
     }
 
-    private func itemsPanel(title: String, note: String, rows: [DemandItemInfo]) -> some View {
+    private func itemsPanel(title: String, note: String, rows: [DemandItemInfo], order: Binding<[KeyPathComparator<DemandItemInfo>]>) -> some View {
         Panel(title: title, help: note) {
             if rows.isEmpty {
                 EmptyLine(text: L("Niente da mostrare con i dati attuali.", "Nothing to show with the current data."))
             } else {
+                let shown = order.wrappedValue.isEmpty ? rows : rows.sorted(using: order.wrappedValue)
                 // Names as in every other table; a click opens the item in Market.
-                Table(rows, selection: Binding<UInt32?>(get: { nil }, set: { id in if let id { model.openItem(id) } })) {
-                    TableColumn(L("Oggetto", "Item")) { r in ItemName(name: r.name, quality: nil) }
+                Table(shown, selection: Binding<UInt32?>(get: { nil }, set: { id in if let id { model.openItem(id) } }), sortOrder: order) {
+                    TableColumn(L("Oggetto", "Item"), value: \.name) { r in ItemName(name: r.name, quality: nil) }
                         .width(min: 160, ideal: 220)
-                    TableColumn(L("Fascia", "Range")) { r in Text(r.mainBracket).numeric() }.width(60)
-                    TableColumn(L("Venduti/giorno", "Sold/day")) { r in Text(Fmt.number(r.soldPerDay)).numeric() }.width(90)
-                    TableColumn(L("Prezzo", "Price")) { r in Text(coins: r.marketValue).numeric() }
-                    TableColumn(L("Oro al giorno", "Gold a day")) { r in Text(coins: r.dailyFlow).numeric() }
-                    TableColumn(L("Domanda attesa", "Expected demand")) { r in
+                    TableColumn(L("Fascia", "Range"), value: \.demandRangeSortKey) { r in Text(r.mainBracket).numeric() }.width(60)
+                    TableColumn(L("Venduti/giorno", "Sold/day"), value: \.demandSoldSortKey) { r in Text(Fmt.number(r.soldPerDay)).numeric() }.width(90)
+                    TableColumn(L("Prezzo", "Price"), value: \.marketValue) { r in Text(coins: r.marketValue).numeric() }
+                    TableColumn(L("Oro al giorno", "Gold a day"), value: \.dailyFlow) { r in Text(coins: r.dailyFlow).numeric() }
+                    TableColumn(L("Domanda attesa", "Expected demand"), value: \.outlook) { r in
                         Text(Fmt.percent(r.outlook * 100, digits: 0)).monospacedDigit()
                             .foregroundStyle(abs(r.outlook) < 0.03 ? Color.secondary : (r.outlook > 0 ? Color.profit : Color.loss))
                     }

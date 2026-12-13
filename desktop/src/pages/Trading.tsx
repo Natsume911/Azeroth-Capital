@@ -11,7 +11,7 @@ import { L } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad } from "../store";
 import { engine, type DisenchantDealInfo, type FavorValueInfo, type Flip, type MerchantResaleInfo, type TradingView, type VendorFlipInfo } from "../generated/engine";
-import { Coins, EmptyState, Money, MoneyField, OutcomeFigure, Table, Tabs, rangeScale, type Column, type RangeScale } from "../components/ui";
+import { byNum, byText, Coins, EmptyState, Money, MoneyField, OutcomeFigure, Table, Tabs, rangeScale, type Column, type RangeScale } from "../components/ui";
 import "./Trading.css";
 
 type Tab = "vendor" | "flips" | "resale" | "disenchant" | "favor";
@@ -117,10 +117,11 @@ const itemLink = (id: number, text: string) => (
 /** Goods from a merchant to sell at auction. */
 function resaleColumns(): Column<MerchantResaleInfo>[] {
   return [
-    { key: "name", title: L("Oggetto", "Item"), render: (r) => itemLink(r.item_id, r.name) },
+    { key: "name", title: L("Oggetto", "Item"), sort: byText((r) => r.name), render: (r) => itemLink(r.item_id, r.name) },
     {
       key: "merchant",
       title: L("Mercante", "Merchant"),
+      sort: byText((r) => r.merchant),
       render: (r) => (
         <span class="muted tr-name" title={r.place || undefined}>
           {r.merchant}
@@ -136,14 +137,16 @@ function resaleColumns(): Column<MerchantResaleInfo>[] {
       key: "buy",
       title: L("Compri a (l'uno)", "Buy at (each)"),
       num: true,
+      sort: byNum((r) => r.buy_unit),
       render: (r) => <Coins copper={r.buy_unit} />,
       help: L("Il prezzo del mercante per un'unità (una confezione divisa per le unità che dà, arrotondato in su).", "The merchant's price for one unit (a purchase over the units it gives, rounded up)."),
     },
-    { key: "sell", title: L("Rivendi a (l'uno)", "Resell at (each)"), num: true, render: (r) => <Coins copper={r.sell_unit} /> },
+    { key: "sell", title: L("Rivendi a (l'uno)", "Resell at (each)"), num: true, sort: byNum((r) => r.sell_unit), render: (r) => <Coins copper={r.sell_unit} /> },
     {
       key: "net",
       title: L("Netto l'uno", "Net each"),
       num: true,
+      sort: byNum((r) => r.net_unit),
       render: (r) => <Coins copper={r.net_unit} />,
       help: L("Quanto ti resta all'asta per un'unità, tolti il taglio della casa d'aste e i depositi che probabilmente perderai.", "What a unit leaves you at auction after the cut and the deposits you will probably lose."),
     },
@@ -152,6 +155,8 @@ function resaleColumns(): Column<MerchantResaleInfo>[] {
       title: L("Disponibili", "In stock"),
       num: true,
       width: 90,
+      // A merchant with no limit has the most.
+      sort: byNum((r) => r.available ?? Number.MAX_VALUE),
       render: (r) =>
         r.available === null ? (
           <span class="muted" title={L("Il mercante non ha un limite.", "The merchant has no limit.")}>
@@ -166,10 +171,11 @@ function resaleColumns(): Column<MerchantResaleInfo>[] {
       title: L("Quantità", "Qty"),
       num: true,
       width: 80,
+      sort: byNum((r) => r.quantity),
       render: (r) => <span title={r.evidence}>{Fmt.int(r.quantity)}</span>,
       help: L("La tua quota delle vendite di un giorno, mai più di quante ne ha il mercante.", "Your share of a day's sales, never more than the merchant has."),
     },
-    { key: "profit", title: L("Profitto", "Profit"), num: true, render: (r) => <Money copper={r.profit} signed /> },
+    { key: "profit", title: L("Profitto", "Profit"), num: true, sort: byNum((r) => r.profit), render: (r) => <Money copper={r.profit} signed /> },
   ];
 }
 
@@ -181,12 +187,13 @@ function resultsText(d: DisenchantDealInfo): string {
 /** Gear to buy and disenchant; `skill`: the highest Enchanting of the characters here. */
 function disenchantColumns(skill: number | null): Column<DisenchantDealInfo>[] {
   return [
-    { key: "name", title: L("Oggetto", "Item"), render: (d) => itemLink(d.item_id, d.name) },
-    { key: "max", title: L("Prezzo massimo", "Price ceiling"), num: true, render: (d) => <Coins copper={d.max_unit} />, help: Fmt.GLOSSARY.prezzo_massimo() },
+    { key: "name", title: L("Oggetto", "Item"), sort: byText((d) => d.name), render: (d) => itemLink(d.item_id, d.name) },
+    { key: "max", title: L("Prezzo massimo", "Price ceiling"), num: true, sort: byNum((d) => d.max_unit), render: (d) => <Coins copper={d.max_unit} />, help: Fmt.GLOSSARY.prezzo_massimo() },
     {
       key: "expected",
       title: L("Rende in media (l'uno)", "Gives on average (each)"),
       num: true,
+      sort: byNum((d) => d.expected),
       render: (d) => <Coins copper={d.expected} />,
       help: L(
         "Quanto dà disincantarne uno, in media, al netto del taglio: il singolo disincanto può dare di più o di meno.",
@@ -198,6 +205,7 @@ function disenchantColumns(skill: number | null): Column<DisenchantDealInfo>[] {
       title: L("Incantamento", "Enchanting"),
       num: true,
       width: 110,
+      sort: byNum((d) => d.skill),
       render: (d) =>
         skill !== null && skill >= d.skill ? (
           <span title={L(`Serve Incantamento ${d.skill}: un tuo personaggio ce l'ha.`, `Needs Enchanting ${d.skill}: one of your characters has it.`)}>{Fmt.int(d.skill)}</span>
@@ -210,6 +218,7 @@ function disenchantColumns(skill: number | null): Column<DisenchantDealInfo>[] {
     {
       key: "results",
       title: L("Dà in media", "Gives on average"),
+      sort: byText(resultsText),
       render: (d) => (
         <span class="muted tr-name" title={resultsText(d)}>
           {resultsText(d)}
@@ -221,26 +230,28 @@ function disenchantColumns(skill: number | null): Column<DisenchantDealInfo>[] {
       title: L("Quantità", "Qty"),
       num: true,
       width: 80,
+      sort: byNum((d) => d.quantity),
       render: (d) => <span title={d.evidence}>{Fmt.int(d.quantity)}</span>,
       help: L(
         "I pezzi in vendita entro il prezzo massimo, non più di quanti polveri, essenze e frammenti che danno si vendono per te in un giorno.",
         "The pieces on sale within the price ceiling, no more than the dust, essences and shards they give sell for you in a day.",
       ),
     },
-    { key: "profit", title: L("Profitto in media", "Profit on average"), num: true, render: (d) => <Money copper={d.profit} signed /> },
+    { key: "profit", title: L("Profitto in media", "Profit on average"), num: true, sort: byNum((d) => d.profit), render: (d) => <Money copper={d.profit} signed /> },
   ];
 }
 
 /** The bargains to resell at auction; the profit's bars share `scale`, the table's. */
 function flipColumns(scale: RangeScale | null): Column<Flip>[] {
   return [
-    { key: "name", title: L("Oggetto", "Item"), render: (f) => name(f.name) },
-    { key: "buy", title: L("Prezzo l'uno", "Price each"), num: true, render: (f) => <Coins copper={f.buy_unit} />, help: L("Quanto paghi un'unità all'asta oggi.", "What one unit costs at auction today.") },
+    { key: "name", title: L("Oggetto", "Item"), sort: byText((f) => f.name), render: (f) => name(f.name) },
+    { key: "buy", title: L("Prezzo l'uno", "Price each"), num: true, sort: byNum((f) => f.buy_unit), render: (f) => <Coins copper={f.buy_unit} />, help: L("Quanto paghi un'unità all'asta oggi.", "What one unit costs at auction today.") },
     {
       key: "qty",
       title: L("Quantità", "Qty"),
       num: true,
       width: 80,
+      sort: byNum((f) => f.quantity),
       render: (f) => (
         <span
           title={
@@ -256,43 +267,44 @@ function flipColumns(scale: RangeScale | null): Column<Flip>[] {
         </span>
       ),
     },
-    { key: "usual", title: L("Prezzo normale", "Usual price"), num: true, render: (f) => <Coins copper={f.reference_price} /> },
-    { key: "discount", title: L("Sconto", "Discount"), num: true, width: 84, render: (f) => Fmt.ratio(f.discount) },
-    { key: "sell", title: L("Rivendi a (l'uno)", "Resell at (each)"), num: true, render: (f) => <Coins copper={f.sell_unit} /> },
-    { key: "profit", title: L("Profitto", "Profit"), num: true, render: (f) => <OutcomeFigure o={f.outcome} fallback={f.total_profit} loss scale={scale} /> },
-    { key: "roi", title: L("Resa", "Return"), num: true, width: 74, render: (f) => Fmt.ratio(f.roi) },
-    { key: "sold", title: L("Venduti/gg", "Sold/day"), num: true, width: 84, render: (f) => Fmt.number(f.sold_per_day) },
+    { key: "usual", title: L("Prezzo normale", "Usual price"), num: true, sort: byNum((f) => f.reference_price), render: (f) => <Coins copper={f.reference_price} /> },
+    { key: "discount", title: L("Sconto", "Discount"), num: true, width: 84, sort: byNum((f) => f.discount), render: (f) => Fmt.ratio(f.discount) },
+    { key: "sell", title: L("Rivendi a (l'uno)", "Resell at (each)"), num: true, sort: byNum((f) => f.sell_unit), render: (f) => <Coins copper={f.sell_unit} /> },
+    { key: "profit", title: L("Profitto", "Profit"), num: true, sort: byNum((f) => Fmt.median(f.outcome, f.total_profit)), render: (f) => <OutcomeFigure o={f.outcome} fallback={f.total_profit} loss scale={scale} /> },
+    { key: "roi", title: L("Resa", "Return"), num: true, width: 74, sort: byNum((f) => f.roi), render: (f) => Fmt.ratio(f.roi) },
+    { key: "sold", title: L("Venduti/gg", "Sold/day"), num: true, width: 84, sort: byNum((f) => f.sold_per_day), render: (f) => Fmt.number(f.sold_per_day) },
   ];
 }
 
 function vendorColumns(): Column<VendorFlipInfo>[] {
   return [
-    { key: "name", title: L("Oggetto", "Item"), render: (f) => name(f.name) },
-    { key: "vendor", title: L("Il mercante paga", "Vendor pays"), num: true, render: (f) => <Coins copper={f.vendor_sell} /> },
-    { key: "max", title: L("Prezzo massimo", "Price ceiling"), num: true, render: (f) => <Coins copper={f.max_unit} />, help: Fmt.GLOSSARY.prezzo_massimo() },
-    { key: "qty", title: L("Quantità", "Qty"), num: true, width: 80, render: (f) => Fmt.int(f.quantity) },
-    { key: "cost", title: L("Spendi", "You spend"), num: true, render: (f) => <Coins copper={f.cost} /> },
-    { key: "profit", title: L("Profitto", "Profit"), num: true, render: (f) => <Money copper={f.profit} signed /> },
+    { key: "name", title: L("Oggetto", "Item"), sort: byText((f) => f.name), render: (f) => name(f.name) },
+    { key: "vendor", title: L("Il mercante paga", "Vendor pays"), num: true, sort: byNum((f) => f.vendor_sell), render: (f) => <Coins copper={f.vendor_sell} /> },
+    { key: "max", title: L("Prezzo massimo", "Price ceiling"), num: true, sort: byNum((f) => f.max_unit), render: (f) => <Coins copper={f.max_unit} />, help: Fmt.GLOSSARY.prezzo_massimo() },
+    { key: "qty", title: L("Quantità", "Qty"), num: true, width: 80, sort: byNum((f) => f.quantity), render: (f) => Fmt.int(f.quantity) },
+    { key: "cost", title: L("Spendi", "You spend"), num: true, sort: byNum((f) => f.cost), render: (f) => <Coins copper={f.cost} /> },
+    { key: "profit", title: L("Profitto", "Profit"), num: true, sort: byNum((f) => f.profit), render: (f) => <Money copper={f.profit} signed /> },
   ];
 }
 
 function favorColumns(): Column<FavorValueInfo>[] {
   return [
-    { key: "name", title: L("Ricompensa", "Reward"), render: (v) => name(v.stack > 1 ? `${v.name} ×${v.stack}` : v.name) },
-    { key: "favor", title: L("Favore", "Favor"), num: true, width: 80, render: (v) => Fmt.int(v.favor) },
-    { key: "sale", title: L("Si vende per (netto)", "Sells for (net)"), num: true, render: (v) => <Coins copper={v.sale_value} /> },
+    { key: "name", title: L("Ricompensa", "Reward"), sort: byText((v) => v.name), render: (v) => name(v.stack > 1 ? `${v.name} ×${v.stack}` : v.name) },
+    { key: "favor", title: L("Favore", "Favor"), num: true, width: 80, sort: byNum((v) => v.favor), render: (v) => Fmt.int(v.favor) },
+    { key: "sale", title: L("Si vende per (netto)", "Sells for (net)"), num: true, sort: byNum((v) => v.sale_value), render: (v) => <Coins copper={v.sale_value} /> },
     {
       key: "gpf",
       title: L("Oro per Favore", "Gold per Favor"),
       num: true,
+      sort: byNum((v) => v.gold_per_favor),
       render: (v) => (
         <span class="gold">
           <Coins copper={v.gold_per_favor} />
         </span>
       ),
     },
-    { key: "sold", title: L("Venduti/gg", "Sold/day"), num: true, width: 84, render: (v) => Fmt.number(v.sold_per_day) },
-    { key: "from", title: L("Da", "From"), render: (v) => <span class="muted tr-name">{v.merchant}</span> },
+    { key: "sold", title: L("Venduti/gg", "Sold/day"), num: true, width: 84, sort: byNum((v) => v.sold_per_day), render: (v) => Fmt.number(v.sold_per_day) },
+    { key: "from", title: L("Da", "From"), sort: byText((v) => v.merchant), render: (v) => <span class="muted tr-name">{v.merchant}</span> },
   ];
 }
 

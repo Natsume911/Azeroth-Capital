@@ -17,6 +17,10 @@ struct MarketsView: View {
     @State private var loaded = false
     @State private var tab = "plan"
     @State private var selected: String?
+    /// Column-header sorting of the trades (both tabs) and of the stock;
+    /// empty keeps the engine's order.
+    @State private var tradeOrder: [KeyPathComparator<CrossTrade>] = []
+    @State private var stockOrder: [KeyPathComparator<CrossStock>] = []
     @State private var kind = "all"
     @State private var onlyMine = true
     @State private var item: CrossItem?
@@ -351,24 +355,25 @@ struct MarketsView: View {
                 EmptyState(icon: "arrow.triangle.swap", title: emptyTitle, message: emptyMessage)
             } else {
                 let scale = RangeScale(rows.map { $0.outcome })
-                Table(rows, selection: $selected) {
-                    TableColumn(L("Punti", "Score")) { o in ScoreBadge(score: o.score).help(L("Punteggio da 0 a 100: margine, resa, liquidità, dati, tempo, stabilità e spazio, pesati come in Impostazioni.", "Score from 0 to 100: margin, return, liquidity, data, time, stability and room, weighted as in Settings.")) }.width(42)
-                    TableColumn(L("Oggetto", "Item")) { o in Text(o.name).lineLimit(1) }.width(min: 130, ideal: 180)
-                    TableColumn(L("Percorso", "Route")) { o in Text(Self.route(o)).lineLimit(1) }.width(min: 110, ideal: 140)
-                    TableColumn(L("Q.tà", "Qty")) { o in Text(Fmt.int(o.quantity)).numeric() }.width(40)
-                    TableColumn(L("Profitto netto", "Net profit")) { o in
+                let shown = tradeOrder.isEmpty ? rows : rows.sorted(using: tradeOrder)
+                Table(shown, selection: $selected, sortOrder: $tradeOrder) {
+                    TableColumn(L("Punti", "Score"), value: \.score) { o in ScoreBadge(score: o.score).help(L("Punteggio da 0 a 100: margine, resa, liquidità, dati, tempo, stabilità e spazio, pesati come in Impostazioni.", "Score from 0 to 100: margin, return, liquidity, data, time, stability and room, weighted as in Settings.")) }.width(42)
+                    TableColumn(L("Oggetto", "Item"), value: \.name) { o in Text(o.name).lineLimit(1) }.width(min: 130, ideal: 180)
+                    TableColumn(L("Percorso", "Route"), value: \.tradeRouteSortKey) { o in Text(Self.route(o)).lineLimit(1) }.width(min: 110, ideal: 140)
+                    TableColumn(L("Q.tà", "Qty"), value: \.quantity) { o in Text(Fmt.int(o.quantity)).numeric() }.width(40)
+                    TableColumn(L("Profitto netto", "Net profit"), value: \.tradeProfitSortKey) { o in
                         OutcomeText(outcome: o.outcome, fallback: o.netProfit, loss: true, scale: scale).numeric()
                     }
                     .width(min: 110, ideal: 170)
-                    TableColumn(L("Capitale", "Capital")) { o in Text(coins: o.capital).numeric() }.width(min: 76, ideal: 88)
-                    TableColumn(L("Resa", "Return")) { o in
+                    TableColumn(L("Capitale", "Capital"), value: \.capital) { o in Text(coins: o.capital).numeric() }.width(min: 76, ideal: 88)
+                    TableColumn(L("Resa", "Return"), value: \.roi) { o in
                         Text(Fmt.ratio(o.roi)).numeric().help(L("Profitto netto sul capitale impegnato.", "Net profit over the capital tied up."))
                     }.width(46)
-                    TableColumn(L("Tempo", "Time")) { o in
+                    TableColumn(L("Tempo", "Time"), value: \.daysToSell) { o in
                         Text(Fmt.days(o.daysToSell)).numeric().help(L("Giorni stimati per vendere tutto al ritmo del mercato.", "Estimated days to sell it all at the market's pace."))
                     }.width(56)
-                    TableColumn(L("Tipo", "Kind")) { o in Chip(text: o.kindName, color: Self.kindColor(o.kind)) }.width(min: 96, ideal: 130)
-                    TableColumn(L("Dati", "Data")) { o in
+                    TableColumn(L("Tipo", "Kind"), value: \.kindName) { o in Chip(text: o.kindName, color: Self.kindColor(o.kind)) }.width(min: 96, ideal: 130)
+                    TableColumn(L("Dati", "Data"), value: \.confidence) { o in
                         Text("\(o.confidence)").numeric().help(L("Affidabilità dei dati da 0 a 100: freschezza, origine delle vendite, storico.", "Data confidence from 0 to 100: freshness, where the sales come from, history."))
                     }.width(36)
                 }
@@ -461,14 +466,15 @@ struct MarketsView: View {
                                    "Where to sell what you hold appears here: your own house, Blackwater or a merchant. It takes the addon, which reads bags, bank and mail."),
                            prominent: false)
             } else {
-                Table(d.stock) {
-                    TableColumn(L("Oggetto", "Item")) { l in Text(l.name).lineLimit(1) }.width(min: 130, ideal: 180)
-                    TableColumn(L("Q.tà", "Qty")) { l in Text(Fmt.int(l.quantity)).numeric() }.width(44)
-                    TableColumn(L("Vendi a", "Sell at")) { l in Text(Self.sellAt(l)).lineLimit(1) }.width(min: 80, ideal: 96)
-                    TableColumn(L("Netto", "Net")) { l in Text(coins: Self.bestNet(l)).numeric() }.width(min: 76, ideal: 90)
-                    TableColumn(L("A casa tua", "At home")) { l in Text(coins: l.homeNet).numeric() }.width(min: 76, ideal: 90)
-                    TableColumn(L("In più", "Gain")) { l in MoneyText(copper: l.gain, signed: true) }.width(min: 70, ideal: 84)
-                    TableColumn(L("Consiglio", "Advice")) { l in
+                let shown = stockOrder.isEmpty ? d.stock : d.stock.sorted(using: stockOrder)
+                Table(shown, sortOrder: $stockOrder) {
+                    TableColumn(L("Oggetto", "Item"), value: \.name) { l in Text(l.name).lineLimit(1) }.width(min: 130, ideal: 180)
+                    TableColumn(L("Q.tà", "Qty"), value: \.quantity) { l in Text(Fmt.int(l.quantity)).numeric() }.width(44)
+                    TableColumn(L("Vendi a", "Sell at"), value: \.stockSellAtSortKey) { l in Text(Self.sellAt(l)).lineLimit(1) }.width(min: 80, ideal: 96)
+                    TableColumn(L("Netto", "Net"), value: \.stockNetSortKey) { l in Text(coins: Self.bestNet(l)).numeric() }.width(min: 76, ideal: 90)
+                    TableColumn(L("A casa tua", "At home"), value: \.stockHomeSortKey) { l in Text(coins: l.homeNet).numeric() }.width(min: 76, ideal: 90)
+                    TableColumn(L("In più", "Gain"), value: \.gain) { l in MoneyText(copper: l.gain, signed: true) }.width(min: 70, ideal: 84)
+                    TableColumn(L("Consiglio", "Advice"), value: \.line) { l in
                         Text(l.line).font(.callout).foregroundStyle(.secondary).lineLimit(1).help(l.line)
                     }.width(min: 260, ideal: 440)
                 }

@@ -10,6 +10,8 @@ struct CraftingView: View {
     @State private var knownOnly = true
     @State private var selection: UInt32?
     @State private var tab = UserDefaults.standard.string(forKey: "AzerothCapitalCraftingTab") ?? "planner"
+    /// Column-header sorting of every recipe; empty keeps the engine's order.
+    @State private var recipeOrder: [KeyPathComparator<Craft>] = []
 
     var body: some View {
         VStack(spacing: 0) {
@@ -66,6 +68,10 @@ struct CraftingView: View {
         }
     }
 
+    private var recipeRows: [Craft] {
+        recipeOrder.isEmpty ? filtered : filtered.sorted(using: recipeOrder)
+    }
+
     private var lab: some View {
         VStack(spacing: 0) {
                 HStack {
@@ -83,17 +89,17 @@ struct CraftingView: View {
                     EmptyState(icon: "flask", title: L("Nessuna ricetta da mostrare", "No crafts to show"),
                                message: L("Servono prezzi del mercato e ricette: aggiorna il mercato e apri le professioni in gioco (poi /reload e importa).", "Market prices and recipes are needed: refresh the market and open your professions in game (then /reload and import)."))
                 } else {
-                    Table(filtered, selection: $selection) {
-                        TableColumn(L("Ricetta", "Recipe")) { c in
+                    Table(recipeRows, selection: $selection, sortOrder: $recipeOrder) {
+                        TableColumn(L("Ricetta", "Recipe"), value: \.name) { c in
                             HStack(spacing: 6) {
                                 if c.known { Image(systemName: "checkmark.seal.fill").foregroundStyle(Color.profit).font(.caption) }
                                 Text(c.name).lineLimit(1)
                             }
                         }
                         .width(min: 150, ideal: 220)
-                        TableColumn(L("Costo", "Cost")) { c in Text(coins: c.complete ? c.cost : nil).numeric() }
+                        TableColumn(L("Costo", "Cost"), value: \.recipeCostSortKey) { c in Text(coins: c.complete ? c.cost : nil).numeric() }
                         // Where the output fetches the most (the profit counts that).
-                        TableColumn(L("Ricavo netto", "Net revenue")) { c in
+                        TableColumn(L("Ricavo netto", "Net revenue"), value: \.recipeRevenueSortKey) { c in
                             HStack(spacing: 4) {
                                 Text(coins: craftRevenue(c)).numeric()
                                 if c.outlet == "merchant" { Text(L("(mercante)", "(merchant)")).font(.caption).foregroundStyle(.secondary) }
@@ -103,10 +109,10 @@ struct CraftingView: View {
                                 }
                             }
                         }
-                        TableColumn(L("Profitto", "Profit")) { c in MoneyText(copper: c.profit, signed: true) }
-                        TableColumn(L("Margine", "Margin")) { c in Text(Fmt.ratio(c.margin)).numeric() }.width(70)
-                        TableColumn(L("Al giorno", "Per day")) { c in Text(coins: c.dailyPotential).numeric() }
-                        TableColumn(L("Note", "Notes")) { c in WarningChips(codes: c.warnings) }
+                        TableColumn(L("Profitto", "Profit"), value: \.profit) { c in MoneyText(copper: c.profit, signed: true) }
+                        TableColumn(L("Margine", "Margin"), value: \.margin) { c in Text(Fmt.ratio(c.margin)).numeric() }.width(70)
+                        TableColumn(L("Al giorno", "Per day"), value: \.recipeDailySortKey) { c in Text(coins: c.dailyPotential).numeric() }
+                        TableColumn(L("Note", "Notes"), value: \.recipeWarningsSortKey) { c in WarningChips(codes: c.warnings) }
                     }
                 }
             }
@@ -460,6 +466,12 @@ struct StockAdviceView: View {
     @EnvironmentObject var model: AppModel
     @State private var advice: [StockAdviceInfo] = []
     @State private var loaded = false
+    /// Column-header sorting; empty keeps the engine's order.
+    @State private var adviceOrder: [KeyPathComparator<StockAdviceInfo>] = []
+
+    private var adviceRows: [StockAdviceInfo] {
+        adviceOrder.isEmpty ? advice : advice.sorted(using: adviceOrder)
+    }
 
     var body: some View {
         Group {
@@ -467,8 +479,8 @@ struct StockAdviceView: View {
                 // One line per row: who holds it, the whole advice and the
                 // sale's band in full coins are the tooltips.
                 let scale = Self.scale(advice)
-                Table(advice) {
-                    TableColumn(L("Materiale", "Material")) { a in
+                Table(adviceRows, sortOrder: $adviceOrder) {
+                    TableColumn(L("Materiale", "Material"), value: \.name) { a in
                         // The market value only in the tooltip: one figure
                         // per stack, its takings.
                         Text(a.name).lineLimit(1)
@@ -476,8 +488,8 @@ struct StockAdviceView: View {
                                 .filter { !$0.isEmpty }.joined(separator: "\n"))
                     }
                     .width(min: 140, ideal: 190, max: 260)
-                    TableColumn(L("Quantità", "Qty")) { a in Text("\(a.quantity)").numeric() }.width(56)
-                    TableColumn(L("Consiglio", "Advice")) { a in
+                    TableColumn(L("Quantità", "Qty"), value: \.quantity) { a in Text("\(a.quantity)").numeric() }.width(56)
+                    TableColumn(L("Consiglio", "Advice"), value: \.adviceActionSortKey) { a in
                         HStack(spacing: 4) {
                             Chip(text: Fmt.stockAction(a.action), color: Fmt.stockColor(a.action))
                             RowTags(tags: StockAdviceView.tags(a))
@@ -487,7 +499,7 @@ struct StockAdviceView: View {
                     .width(min: 80, ideal: 190)
                     // What the units held were bought for, beside what they
                     // net today, under the advice.
-                    TableColumn(L("Cosa fare", "What to do")) { a in
+                    TableColumn(L("Cosa fare", "What to do"), value: \.adviceActionSortKey) { a in
                         VStack(alignment: .leading, spacing: 1) {
                             Text(StockAdviceView.short(a)).font(.callout).lineLimit(1)
                             if let paid = StockAdviceView.paid(a) {
@@ -500,7 +512,7 @@ struct StockAdviceView: View {
                     // One figure per stack: what a sale takes in after the
                     // cut, its median and its range bar; for other advice
                     // what a sale would take in, in grey.
-                    TableColumn(L("Incassi (dopo il taglio)", "Takings (after the cut)")) { a in
+                    TableColumn(L("Incassi (dopo il taglio)", "Takings (after the cut)"), value: \.adviceTakingsSortKey) { a in
                         if a.action == "sell" {
                             StockAdviceView.figure(a, scale: scale).numeric()
                         } else {
@@ -730,8 +742,14 @@ struct RecipesToBuyView: View {
     @State private var offers: [RecipeOfferInfo] = []
     @State private var all = false
     @State private var loaded = false
+    /// Column-header sorting; empty keeps the engine's order.
+    @State private var offerOrder: [KeyPathComparator<RecipeOfferInfo>] = []
 
     private var rows: [RecipeOfferInfo] { offers.filter { all || $0.verdict == "good" || $0.verdict == "slow" } }
+
+    private var offerRows: [RecipeOfferInfo] {
+        offerOrder.isEmpty ? rows : rows.sorted(using: offerOrder)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -758,8 +776,8 @@ struct RecipesToBuyView: View {
                     EmptyState(icon: "book.closed", title: L("Cerco le ricette in vendita…", "Looking for recipes on sale…"), message: "")
                 }
             } else {
-                Table(rows) {
-                    TableColumn(L("Ricetta", "Recipe")) { o in
+                Table(offerRows, sortOrder: $offerOrder) {
+                    TableColumn(L("Ricetta", "Recipe"), value: \.recipe) { o in
                         HStack(spacing: 8) {
                             ItemIcon(icon: o.icon, quality: o.quality, size: 22)
                             VStack(alignment: .leading, spacing: 1) {
@@ -769,7 +787,7 @@ struct RecipesToBuyView: View {
                             }
                         }
                     }
-                    TableColumn(L("Prezzo", "Price")) { o in
+                    TableColumn(L("Prezzo", "Price"), value: \.offerPriceSortKey) { o in
                         VStack(alignment: .trailing, spacing: 1) {
                             if o.source == "favor" {
                                 Text("Favor \(o.favor ?? 0)").numeric()
@@ -781,20 +799,20 @@ struct RecipesToBuyView: View {
                         .help(o.sources.joined(separator: "\n"))
                     }
                     .width(130)
-                    TableColumn(L("Profitto a creazione", "Profit a craft")) { o in
+                    TableColumn(L("Profitto a creazione", "Profit a craft"), value: \.offerProfitSortKey) { o in
                         if let p = o.profit { MoneyText(copper: p, signed: true).numeric() } else { Text("—").numeric() }
                     }
                     .width(110)
-                    TableColumn(L("Venduti/giorno", "Sold/day")) { o in Text(Fmt.number(o.soldPerDay)).numeric() }.width(90)
-                    TableColumn(L("Si ripaga in", "Pays back in")) { o in
+                    TableColumn(L("Venduti/giorno", "Sold/day"), value: \.offerSoldSortKey) { o in Text(Fmt.number(o.soldPerDay)).numeric() }.width(90)
+                    TableColumn(L("Si ripaga in", "Pays back in"), value: \.offerPaybackSortKey) { o in
                         Text(o.craftsToPayBack.map { "\($0) " + ($0 == 1 ? L("creazione", "craft") : L("creazioni", "crafts")) + (o.daysToPayBack.map { " · " + Fmt.days($0) } ?? "") } ?? "—").numeric()
                     }
                     .width(120)
-                    TableColumn(L("Chi", "Who")) { o in
+                    TableColumn(L("Chi", "Who"), value: \.offerWhoSortKey) { o in
                         Text(!o.learners.isEmpty ? o.learners.joined(separator: ", ") : !o.later.isEmpty ? L("più avanti: ", "later: ") + o.later.joined(separator: ", ") : o.knownBy.joined(separator: ", "))
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
-                    TableColumn(L("Giudizio", "Verdict")) { o in
+                    TableColumn(L("Giudizio", "Verdict"), value: \.offerVerdictSortKey) { o in
                         Chip(text: verdict(o.verdict), color: color(o.verdict)).help(([o.reason] + o.sources).joined(separator: "\n"))
                     }
                     .width(110)

@@ -7,6 +7,12 @@ struct TradingView: View {
     @State private var budget: Int64?
     /// The tab the player chose; until then, the first one with rows.
     @State private var chosen: String?
+    /// Column-header sorting of each tab's table; empty keeps the engine's order.
+    @State private var flipOrder: [KeyPathComparator<Flip>] = []
+    @State private var resaleOrder: [KeyPathComparator<MerchantResaleInfo>] = []
+    @State private var disenchantOrder: [KeyPathComparator<DisenchantDealInfo>] = []
+    @State private var vendorOrder: [KeyPathComparator<VendorFlipInfo>] = []
+    @State private var favorOrder: [KeyPathComparator<FavorValueInfo>] = []
 
     /// The tab shown: the one chosen, else the first with rows in the tabs'
     /// order (the sure profit first): the page never opens on an empty
@@ -133,29 +139,30 @@ struct TradingView: View {
         Group {
             if let rows = data?.flips, !rows.isEmpty {
                 let scale = RangeScale(rows.map { $0.outcome })
-                Table(rows) {
-                    TableColumn(L("Oggetto", "Item")) { f in Text(f.name).lineLimit(1) }.width(min: 160, ideal: 220)
-                    TableColumn(L("Prezzo l'uno", "Price each")) { f in Text(coins: f.buyUnit).numeric() }
-                    TableColumn(L("Quantità", "Qty")) { f in
+                let shown = flipOrder.isEmpty ? rows : rows.sorted(using: flipOrder)
+                Table(shown, sortOrder: $flipOrder) {
+                    TableColumn(L("Oggetto", "Item"), value: \.name) { f in Text(f.name).lineLimit(1) }.width(min: 160, ideal: 220)
+                    TableColumn(L("Prezzo l'uno", "Price each"), value: \.buyUnit) { f in Text(coins: f.buyUnit).numeric() }
+                    TableColumn(L("Quantità", "Qty"), value: \.quantity) { f in
                         Text(f.quantityEstimated ? "≥ \(Fmt.int(f.quantity))" : Fmt.int(f.quantity)).numeric()
                             .help(f.quantityEstimated
                                   ? L("Dal riepilogo dei prezzi è certa solo l'asta al prezzo minimo: in gioco il prezzo massimo ne compra fino a \(f.maxQuantity).",
                                       "The price summary vouches only for the listing at the lowest price: in game the price ceiling buys up to \(f.maxQuantity).")
                                   : L("Unità contate sulle inserzioni sotto il prezzo massimo.", "Units counted on the listings under the price ceiling."))
                     }.width(60)
-                    TableColumn(L("Prezzo normale", "Usual price")) { f in Text(coins: f.referencePrice).numeric() }
-                    TableColumn(L("Sconto", "Discount")) { f in Text(Fmt.ratio(f.discount)).numeric() }.width(70)
-                    TableColumn(L("Rivendi a (l'uno)", "Resell at (each)")) { f in Text(coins: f.sellUnit).numeric() }
+                    TableColumn(L("Prezzo normale", "Usual price"), value: \.referencePrice) { f in Text(coins: f.referencePrice).numeric() }
+                    TableColumn(L("Sconto", "Discount"), value: \.discount) { f in Text(Fmt.ratio(f.discount)).numeric() }.width(70)
+                    TableColumn(L("Rivendi a (l'uno)", "Resell at (each)"), value: \.sellUnit) { f in Text(coins: f.sellUnit).numeric() }
                     // The profit's median and its range bar, how often it
                     // loses as a chip from 2 in 10; or the mean with why
                     // there is no range. The band in full coins is the
                     // tooltip.
-                    TableColumn(L("Profitto", "Profit")) { f in
+                    TableColumn(L("Profitto", "Profit"), value: \.flipProfitSortKey) { f in
                         OutcomeText(outcome: f.outcome, fallback: f.totalProfit, loss: true, scale: scale).numeric()
                     }
                     .width(min: 110, ideal: 180)
-                    TableColumn(L("Resa", "Return")) { f in Text(Fmt.ratio(f.roi)).numeric() }.width(60)
-                    TableColumn(L("Venduti/gg", "Sold/day")) { f in Text(Fmt.number(f.soldPerDay)).numeric() }.width(70)
+                    TableColumn(L("Resa", "Return"), value: \.roi) { f in Text(Fmt.ratio(f.roi)).numeric() }.width(60)
+                    TableColumn(L("Venduti/gg", "Sold/day"), value: \.soldPerDay) { f in Text(Fmt.number(f.soldPerDay)).numeric() }.width(70)
                 }
             } else {
                 EmptyState(icon: "tag", title: L("Nessuna occasione all'asta adesso", "No bargain at auction right now"),
@@ -177,24 +184,25 @@ struct TradingView: View {
     private var resale: some View {
         Group {
             if let rows = data?.merchantResales, !rows.isEmpty {
-                Table(rows) {
-                    TableColumn(L("Oggetto", "Item")) { r in itemLink(r.itemId, r.name) }.width(min: 150, ideal: 210)
-                    TableColumn(L("Mercante", "Merchant")) { r in
+                let shown = resaleOrder.isEmpty ? rows : rows.sorted(using: resaleOrder)
+                Table(shown, sortOrder: $resaleOrder) {
+                    TableColumn(L("Oggetto", "Item"), value: \.name) { r in itemLink(r.itemId, r.name) }.width(min: 150, ideal: 210)
+                    TableColumn(L("Mercante", "Merchant"), value: \.merchant) { r in
                         Text(r.merchant + " · " + (r.origin == "catalogue" ? L("dal catalogo", "from the catalogue") + (r.place.isEmpty ? "" : " (\(r.place))") : L("visto da te", "seen by you")))
                             .foregroundStyle(.secondary).lineLimit(1)
                             .help(L("«Visto da te»: un mercante aperto dai tuoi personaggi, al prezzo che hai visto. «Dal catalogo»: un mercante del catalogo del mondo (Efficient Games, CC BY 4.0), con dove si trova; il tuo prezzo vale sul suo appena lo apri.",
                                     "«Seen by you»: a merchant your characters opened, at the price you saw. «From the catalogue»: a merchant of the world catalogue (Efficient Games, CC BY 4.0), with where it stands; your price wins over its own once you open it."))
                     }.width(min: 120, ideal: 220)
-                    TableColumn(L("Compri a (l'uno)", "Buy at (each)")) { r in
+                    TableColumn(L("Compri a (l'uno)", "Buy at (each)"), value: \.buyUnit) { r in
                         Text(coins: r.buyUnit).numeric()
                             .help(L("Il prezzo del mercante per un'unità (una confezione divisa per le unità che dà, arrotondato in su).", "The merchant's price for one unit (a purchase over the units it gives, rounded up)."))
                     }
-                    TableColumn(L("Rivendi a (l'uno)", "Resell at (each)")) { r in Text(coins: r.sellUnit).numeric() }
-                    TableColumn(L("Netto l'uno", "Net each")) { r in
+                    TableColumn(L("Rivendi a (l'uno)", "Resell at (each)"), value: \.sellUnit) { r in Text(coins: r.sellUnit).numeric() }
+                    TableColumn(L("Netto l'uno", "Net each"), value: \.netUnit) { r in
                         Text(coins: r.netUnit).numeric()
                             .help(L("Quanto ti resta all'asta per un'unità, tolti il taglio della casa d'aste e i depositi che probabilmente perderai.", "What a unit leaves you at auction after the cut and the deposits you will probably lose."))
                     }
-                    TableColumn(L("Disponibili", "In stock")) { r in
+                    TableColumn(L("Disponibili", "In stock"), value: \.resaleStockSortKey) { r in
                         if let left = r.available {
                             Text(Fmt.int(left)).numeric()
                                 .help(L("Quante ne aveva il mercante quando l'hai visto: ne rimette altre col tempo.", "How many the merchant had when you saw it: it restocks over time."))
@@ -202,8 +210,8 @@ struct TradingView: View {
                             Text("—").foregroundStyle(.secondary).help(L("Il mercante non ha un limite.", "The merchant has no limit."))
                         }
                     }.width(80)
-                    TableColumn(L("Quantità", "Qty")) { r in Text(Fmt.int(r.quantity)).numeric().help(r.evidence) }.width(60)
-                    TableColumn(L("Profitto", "Profit")) { r in MoneyText(copper: r.profit, signed: true) }
+                    TableColumn(L("Quantità", "Qty"), value: \.quantity) { r in Text(Fmt.int(r.quantity)).numeric().help(r.evidence) }.width(60)
+                    TableColumn(L("Profitto", "Profit"), value: \.profit) { r in MoneyText(copper: r.profit, signed: true) }
                 }
             } else if (data?.merchantsSeen ?? 0) == 0 {
                 EmptyState(icon: "storefront", title: L("Nessun mercante da rivendere finora", "No merchant to resell from yet"),
@@ -226,15 +234,16 @@ struct TradingView: View {
         Group {
             if let rows = data?.disenchantDeals, !rows.isEmpty {
                 let skill = data?.enchanting
-                Table(rows) {
-                    TableColumn(L("Oggetto", "Item")) { d in itemLink(d.itemId, d.name) }.width(min: 150, ideal: 210)
-                    TableColumn(L("Prezzo massimo", "Price ceiling")) { d in Text(coins: d.maxUnit).numeric().help(Fmt.glossary("prezzo_massimo")) }
-                    TableColumn(L("Rende in media (l'uno)", "Gives on average (each)")) { d in
+                let shown = disenchantOrder.isEmpty ? rows : rows.sorted(using: disenchantOrder)
+                Table(shown, sortOrder: $disenchantOrder) {
+                    TableColumn(L("Oggetto", "Item"), value: \.name) { d in itemLink(d.itemId, d.name) }.width(min: 150, ideal: 210)
+                    TableColumn(L("Prezzo massimo", "Price ceiling"), value: \.maxUnit) { d in Text(coins: d.maxUnit).numeric().help(Fmt.glossary("prezzo_massimo")) }
+                    TableColumn(L("Rende in media (l'uno)", "Gives on average (each)"), value: \.expected) { d in
                         Text(coins: d.expected).numeric()
                             .help(L("Quanto dà disincantarne uno, in media, al netto del taglio: il singolo disincanto può dare di più o di meno.",
                                     "What disenchanting one gives on average, after the cut: a single disenchant may give more or less."))
                     }
-                    TableColumn(L("Incantamento", "Enchanting")) { d in
+                    TableColumn(L("Incantamento", "Enchanting"), value: \.skill) { d in
                         if let s = skill, s >= d.skill {
                             Text(Fmt.int(d.skill)).numeric()
                                 .help(L("Serve Incantamento \(d.skill): un tuo personaggio ce l'ha.", "Needs Enchanting \(d.skill): one of your characters has it."))
@@ -243,11 +252,11 @@ struct TradingView: View {
                                 .help(L("Nessun tuo personaggio arriva a questo livello di Incantamento.", "None of your characters reaches this Enchanting skill."))
                         }
                     }.width(90)
-                    TableColumn(L("Dà in media", "Gives on average")) { d in
+                    TableColumn(L("Dà in media", "Gives on average"), value: \.dealResultsSortKey) { d in
                         Text(Self.resultsText(d)).foregroundStyle(.secondary).lineLimit(1).help(Self.resultsText(d))
                     }.width(min: 120, ideal: 200)
-                    TableColumn(L("Quantità", "Qty")) { d in Text(Fmt.int(d.quantity)).numeric().help(d.evidence) }.width(60)
-                    TableColumn(L("Profitto in media", "Profit on average")) { d in MoneyText(copper: d.profit, signed: true) }
+                    TableColumn(L("Quantità", "Qty"), value: \.quantity) { d in Text(Fmt.int(d.quantity)).numeric().help(d.evidence) }.width(60)
+                    TableColumn(L("Profitto in media", "Profit on average"), value: \.profit) { d in MoneyText(copper: d.profit, signed: true) }
                 }
             } else {
                 EmptyState(icon: "sparkles", title: L("Niente da disincantare adesso", "Nothing to disenchant right now"),
@@ -260,13 +269,14 @@ struct TradingView: View {
     private var vendor: some View {
         Group {
             if let rows = data?.vendorFlips, !rows.isEmpty {
-                Table(rows) {
-                    TableColumn(L("Oggetto", "Item")) { f in Text(f.name).lineLimit(1) }.width(min: 160, ideal: 240)
-                    TableColumn(L("Il mercante paga", "Vendor pays")) { f in Text(coins: f.vendorSell).numeric() }
-                    TableColumn(L("Prezzo massimo", "Price ceiling")) { f in Text(coins: f.maxUnit).numeric().help(Fmt.glossary("prezzo_massimo")) }
-                    TableColumn(L("Quantità", "Qty")) { f in Text(Fmt.int(f.quantity)).numeric() }.width(70)
-                    TableColumn(L("Spendi", "You spend")) { f in Text(coins: f.cost).numeric() }
-                    TableColumn(L("Profitto", "Profit")) { f in MoneyText(copper: f.profit, signed: true) }
+                let shown = vendorOrder.isEmpty ? rows : rows.sorted(using: vendorOrder)
+                Table(shown, sortOrder: $vendorOrder) {
+                    TableColumn(L("Oggetto", "Item"), value: \.name) { f in Text(f.name).lineLimit(1) }.width(min: 160, ideal: 240)
+                    TableColumn(L("Il mercante paga", "Vendor pays"), value: \.vendorSell) { f in Text(coins: f.vendorSell).numeric() }
+                    TableColumn(L("Prezzo massimo", "Price ceiling"), value: \.maxUnit) { f in Text(coins: f.maxUnit).numeric().help(Fmt.glossary("prezzo_massimo")) }
+                    TableColumn(L("Quantità", "Qty"), value: \.quantity) { f in Text(Fmt.int(f.quantity)).numeric() }.width(70)
+                    TableColumn(L("Spendi", "You spend"), value: \.cost) { f in Text(coins: f.cost).numeric() }
+                    TableColumn(L("Profitto", "Profit"), value: \.profit) { f in MoneyText(copper: f.profit, signed: true) }
                 }
             } else {
                 EmptyState(icon: "cart", title: L("Nessuna asta sotto il prezzo del mercante adesso", "No auction below a merchant's price right now"),
@@ -281,13 +291,14 @@ struct TradingView: View {
     private var favor: some View {
         Group {
             if let rows = data?.favorValues, !rows.isEmpty {
-                Table(rows) {
-                    TableColumn(L("Ricompensa", "Reward")) { v in Text(v.stack > 1 ? "\(v.name) ×\(v.stack)" : v.name).lineLimit(1) }.width(min: 160, ideal: 240)
-                    TableColumn(L("Favore", "Favor")) { v in Text(Fmt.int(v.favor)).numeric() }.width(70)
-                    TableColumn(L("Si vende per (netto)", "Sells for (net)")) { v in Text(coins: v.saleValue).numeric() }
-                    TableColumn(L("Oro per Favore", "Gold per Favor")) { v in Text(coins: v.goldPerFavor).monospacedDigit().foregroundStyle(Color.gold) }
-                    TableColumn(L("Venduti/gg", "Sold/day")) { v in Text(Fmt.number(v.soldPerDay)).numeric() }.width(70)
-                    TableColumn(L("Da", "From")) { v in Text(v.merchant).foregroundStyle(.secondary).lineLimit(1) }
+                let shown = favorOrder.isEmpty ? rows : rows.sorted(using: favorOrder)
+                Table(shown, sortOrder: $favorOrder) {
+                    TableColumn(L("Ricompensa", "Reward"), value: \.name) { v in Text(v.stack > 1 ? "\(v.name) ×\(v.stack)" : v.name).lineLimit(1) }.width(min: 160, ideal: 240)
+                    TableColumn(L("Favore", "Favor"), value: \.favor) { v in Text(Fmt.int(v.favor)).numeric() }.width(70)
+                    TableColumn(L("Si vende per (netto)", "Sells for (net)"), value: \.saleValue) { v in Text(coins: v.saleValue).numeric() }
+                    TableColumn(L("Oro per Favore", "Gold per Favor"), value: \.goldPerFavor) { v in Text(coins: v.goldPerFavor).monospacedDigit().foregroundStyle(Color.gold) }
+                    TableColumn(L("Venduti/gg", "Sold/day"), value: \.favorSoldSortKey) { v in Text(Fmt.number(v.soldPerDay)).numeric() }.width(70)
+                    TableColumn(L("Da", "From"), value: \.merchant) { v in Text(v.merchant).foregroundStyle(.secondary).lineLimit(1) }
                 }
             } else {
                 EmptyState(icon: "seal", title: L("Valore del Favore sconosciuto", "Favor value unknown"),

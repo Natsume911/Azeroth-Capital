@@ -8,6 +8,13 @@ struct PortfolioView: View {
     @State private var auctions: [OwnAuctionInfo] = []
     /// The character whose removal is being confirmed.
     @State private var removing: CharacterSummary?
+    /// Column-header sorting of the two tables; empty keeps the engine's order.
+    @State private var positionOrder: [KeyPathComparator<Position>] = []
+    @State private var auctionOrder: [KeyPathComparator<OwnAuctionInfo>] = []
+
+    private var auctionRows: [OwnAuctionInfo] {
+        auctionOrder.isEmpty ? auctions : auctions.sorted(using: auctionOrder)
+    }
 
     var body: some View {
         ScrollView {
@@ -29,14 +36,15 @@ struct PortfolioView: View {
                             .font(.caption).foregroundStyle(.orange)
                     }
                     Panel(title: L("Posizioni", "Positions")) {
-                        Table(p.positions) {
-                            TableColumn(L("Oggetto", "Item")) { pos in Text(pos.name) }.width(min: 180, ideal: 240)
-                            TableColumn(L("Quantità", "Qty")) { pos in Text(Fmt.int(pos.quantity)).numeric() }.width(70)
-                            TableColumn(L("Dove", "Where")) { pos in Text(pos.locations.map(Fmt.location).joined(separator: ", ")).foregroundStyle(.secondary) }
-                            TableColumn(L("Unitario", "Unit")) { pos in Text(coins: pos.unitMarket).numeric() }
-                            TableColumn(L("Valore di mercato", "Market value")) { pos in Text(coins: pos.marketValue).numeric() }
-                            TableColumn(L("Se vendi tutto in 7 giorni", "If you sell it all in 7 days")) { pos in Text(coins: pos.liquidationValue).numeric() }
-                            TableColumn(L("Giorni per vendere", "Days to sell")) { pos in Text(Fmt.days(pos.daysToLiquidate)).numeric() }
+                        let positions = positionOrder.isEmpty ? p.positions : p.positions.sorted(using: positionOrder)
+                        Table(positions, sortOrder: $positionOrder) {
+                            TableColumn(L("Oggetto", "Item"), value: \.name) { pos in Text(pos.name) }.width(min: 180, ideal: 240)
+                            TableColumn(L("Quantità", "Qty"), value: \.quantity) { pos in Text(Fmt.int(pos.quantity)).numeric() }.width(70)
+                            TableColumn(L("Dove", "Where"), value: \.positionWhereSortKey) { pos in Text(pos.locations.map(Fmt.location).joined(separator: ", ")).foregroundStyle(.secondary) }
+                            TableColumn(L("Unitario", "Unit"), value: \.unitMarket) { pos in Text(coins: pos.unitMarket).numeric() }
+                            TableColumn(L("Valore di mercato", "Market value"), value: \.marketValue) { pos in Text(coins: pos.marketValue).numeric() }
+                            TableColumn(L("Se vendi tutto in 7 giorni", "If you sell it all in 7 days"), value: \.liquidationValue) { pos in Text(coins: pos.liquidationValue).numeric() }
+                            TableColumn(L("Giorni per vendere", "Days to sell"), value: \.positionDaysSortKey) { pos in Text(Fmt.days(pos.daysToLiquidate)).numeric() }
                         }
                         .frame(minHeight: 320)
                     }
@@ -61,8 +69,8 @@ struct PortfolioView: View {
                                 Button(L("Passa a \(Fmt.market(m))", "Switch to \(Fmt.market(m))")) { Task { await model.switchMarket(to: m) } }
                             }
                         }
-                        Table(auctions) {
-                            TableColumn(L("Oggetto", "Item")) { a in
+                        Table(auctionRows, sortOrder: $auctionOrder) {
+                            TableColumn(L("Oggetto", "Item"), value: \.name) { a in
                                 Button { model.openItem(a.itemId, name: a.name) } label: {
                                     HStack(spacing: 6) {
                                         ItemIcon(icon: a.icon, size: 20)
@@ -76,7 +84,7 @@ struct PortfolioView: View {
                                 .buttonStyle(.plain)
                                 .help(a.name + " — " + L("clic per il dettaglio di mercato", "click for the market detail"))
                             }.width(min: 170, ideal: 230)
-                            TableColumn(L("Stato", "State")) { a in
+                            TableColumn(L("Stato", "State"), value: \.auctionStateSortKey) { a in
                                 if a.priced {
                                     Chip(text: Fmt.queueState(a.state), color: Color.queue(a.state))
                                 } else {
@@ -84,23 +92,23 @@ struct PortfolioView: View {
                                         .help(L("Prezzi di questa casa d'aste non scaricati.", "This auction house's prices are not downloaded."))
                                 }
                             }.width(100)
-                            TableColumn(L("Prezzo", "Price")) { a in Text("\(Fmt.int(a.quantity))× \(Fmt.coins(a.unitPrice))").numeric() }
-                            TableColumn(L("Minimo mercato", "Market min")) { a in Text(coins: a.marketMin).numeric() }
-                            TableColumn(L("Davanti a te", "Ahead of you")) { a in
+                            TableColumn(L("Prezzo", "Price"), value: \.unitPrice) { a in Text("\(Fmt.int(a.quantity))× \(Fmt.coins(a.unitPrice))").numeric() }
+                            TableColumn(L("Minimo mercato", "Market min"), value: \.auctionMinSortKey) { a in Text(coins: a.marketMin).numeric() }
+                            TableColumn(L("Davanti a te", "Ahead of you"), value: \.auctionAheadSortKey) { a in
                                 Text(a.unitsAhead.map { Fmt.int($0) } ?? "—").numeric()
                                     .help(L("Unità più economiche della tua: chi compra le prende prima.", "Cheaper units than yours: buyers take them first."))
                             }.width(80)
-                            TableColumn(L("Arrivo stimato", "Reached in")) { a in
+                            TableColumn(L("Arrivo stimato", "Reached in"), value: \.auctionReachSortKey) { a in
                                 Text(Fmt.days(a.daysToReach)).numeric()
                                     .help(L("Quando, al ritmo di vendita di oggi, toccherà alla tua asta.", "When, at today's sales pace, your auction's turn comes."))
                             }.width(90)
-                            TableColumn(L("Prob. vendita", "Sell chance")) { a in
+                            TableColumn(L("Prob. vendita", "Sell chance"), value: \.auctionChanceSortKey) { a in
                                 Text(a.sellProbability.map { Fmt.ratio($0) } ?? "—").monospacedDigit()
                                     .foregroundStyle((a.sellProbability ?? 1) < 0.5 ? Color.loss : Color.primary)
                                     .help(L("Probabilità di vendere prima della scadenza (modello di Poisson sul ritmo giornaliero).", "Chance of selling before expiry (Poisson model on the daily pace)."))
                             }.width(90)
-                            TableColumn(L("Ripubblica a", "Repost at")) { a in Text(coins: a.suggestedPrice).numeric() }
-                            TableColumn(L("Scade", "Expires")) { a in Text(a.hoursLeft.map { Fmt.number($0, digits: 0) + " h" } ?? "—").foregroundStyle(.secondary) }.width(60)
+                            TableColumn(L("Ripubblica a", "Repost at"), value: \.auctionRepostSortKey) { a in Text(coins: a.suggestedPrice).numeric() }
+                            TableColumn(L("Scade", "Expires"), value: \.auctionExpiresSortKey) { a in Text(a.hoursLeft.map { Fmt.number($0, digits: 0) + " h" } ?? "—").foregroundStyle(.secondary) }.width(60)
                         }
                         .frame(minHeight: 160)
                     }

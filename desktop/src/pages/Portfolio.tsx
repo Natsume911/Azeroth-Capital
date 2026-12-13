@@ -9,34 +9,42 @@ import { L } from "../i18n";
 import * as Fmt from "../format";
 import { act, store, useLoad } from "../store";
 import { engine, type CharacterSummary, type OwnAuctionInfo, type Position } from "../generated/engine";
-import { Chip, Coins, Confirm, EmptyLine, ItemIcon, MetricTile, Panel, RowMenu, Table, TileGrid, type Column } from "../components/ui";
+import { byNum, byText, Chip, Coins, Confirm, EmptyLine, ItemIcon, MetricTile, Panel, RowMenu, Table, TileGrid, type Column } from "../components/ui";
 import "./Portfolio.css";
+
+/** Where a position is held: `Borse, Banca`. */
+const heldIn = (p: Position) => p.locations.map(Fmt.location).join(", ");
 
 function positionColumns(): Column<Position>[] {
   return [
     {
       key: "name",
       title: L("Oggetto", "Item"),
+      sort: byText((p) => p.name),
       render: (p) => (
         <span class="pf-name" title={p.name}>
           {p.name}
         </span>
       ),
     },
-    { key: "qty", title: L("Quantità", "Qty"), num: true, width: 80, render: (p) => Fmt.int(p.quantity) },
-    { key: "where", title: L("Dove", "Where"), render: (p) => <span class="muted">{p.locations.map(Fmt.location).join(", ")}</span> },
-    { key: "unit", title: L("Unitario", "Unit"), num: true, render: (p) => <Coins copper={p.unit_market} /> },
-    { key: "value", title: L("Valore di mercato", "Market value"), num: true, render: (p) => <Coins copper={p.market_value} /> },
-    { key: "liq", title: L("Se vendi tutto in 7 giorni", "If you sell it all in 7 days"), num: true, render: (p) => <Coins copper={p.liquidation_value} />, help: L("Quanto incassi, dopo il taglio della casa d'aste, vendendo quello che il mercato assorbe in una settimana.", "What you take in, after the auction house cut, selling what the market absorbs in a week.") },
-    { key: "days", title: L("Giorni per vendere", "Days to sell"), num: true, render: (p) => Fmt.number(p.days_to_liquidate) },
+    { key: "qty", title: L("Quantità", "Qty"), num: true, width: 80, sort: byNum((p) => p.quantity), render: (p) => Fmt.int(p.quantity) },
+    { key: "where", title: L("Dove", "Where"), sort: byText(heldIn), render: (p) => <span class="muted">{heldIn(p)}</span> },
+    { key: "unit", title: L("Unitario", "Unit"), num: true, sort: byNum((p) => p.unit_market), render: (p) => <Coins copper={p.unit_market} /> },
+    { key: "value", title: L("Valore di mercato", "Market value"), num: true, sort: byNum((p) => p.market_value), render: (p) => <Coins copper={p.market_value} /> },
+    { key: "liq", title: L("Se vendi tutto in 7 giorni", "If you sell it all in 7 days"), num: true, sort: byNum((p) => p.liquidation_value), render: (p) => <Coins copper={p.liquidation_value} />, help: L("Quanto incassi, dopo il taglio della casa d'aste, vendendo quello che il mercato assorbe in una settimana.", "What you take in, after the auction house cut, selling what the market absorbs in a week.") },
+    { key: "days", title: L("Giorni per vendere", "Days to sell"), num: true, sort: byNum((p) => p.days_to_liquidate), render: (p) => Fmt.number(p.days_to_liquidate) },
   ];
 }
+
+/** An auction's state as its chip says it. */
+const stateName = (a: OwnAuctionInfo) => (a.priced ? Fmt.queueState(a.state) : L("senza prezzi", "no prices"));
 
 function auctionColumns(): Column<OwnAuctionInfo>[] {
   return [
     {
       key: "item",
       title: L("Oggetto", "Item"),
+      sort: byText((a) => a.name),
       render: (a) => (
         <button class="pf-item" title={a.name + " — " + L("clic per il dettaglio di mercato", "click for the market detail")} onClick={() => store.openItem(a.item_id, a.name)}>
           <ItemIcon icon={a.icon} size={20} />
@@ -50,28 +58,31 @@ function auctionColumns(): Column<OwnAuctionInfo>[] {
     {
       key: "state",
       title: L("Stato", "State"),
+      sort: byText(stateName),
       render: (a) =>
         a.priced ? (
-          <Chip text={Fmt.queueState(a.state)} color={Fmt.queueColor(a.state)} />
+          <Chip text={stateName(a)} color={Fmt.queueColor(a.state)} />
         ) : (
-          <Chip text={L("senza prezzi", "no prices")} color="var(--secondary)" title={L("Prezzi di questa casa d'aste non scaricati.", "This auction house's prices are not downloaded.")} />
+          <Chip text={stateName(a)} color="var(--secondary)" title={L("Prezzi di questa casa d'aste non scaricati.", "This auction house's prices are not downloaded.")} />
         ),
     },
     {
       key: "price",
       title: L("Prezzo", "Price"),
       num: true,
+      sort: byNum((a) => a.unit_price),
       render: (a) => (
         <>
           {a.quantity}× <Coins copper={a.unit_price} />
         </>
       ),
     },
-    { key: "min", title: L("Minimo mercato", "Market min"), num: true, render: (a) => <Coins copper={a.market_min} /> },
+    { key: "min", title: L("Minimo mercato", "Market min"), num: true, sort: byNum((a) => a.market_min), render: (a) => <Coins copper={a.market_min} /> },
     {
       key: "ahead",
       title: L("Davanti a te", "Ahead of you"),
       num: true,
+      sort: byNum((a) => a.units_ahead),
       help: L("Unità più economiche della tua: chi compra le prende prima.", "Units cheaper than yours: buyers take them first."),
       render: (a) => (a.units_ahead !== null ? Fmt.int(a.units_ahead) : "—"),
     },
@@ -79,6 +90,7 @@ function auctionColumns(): Column<OwnAuctionInfo>[] {
       key: "reach",
       title: L("Arrivo stimato", "Reached in"),
       num: true,
+      sort: byNum((a) => a.days_to_reach),
       help: L("Quando, al ritmo di vendita, toccherà alla tua asta.", "When, at the sales pace, your auction's turn comes."),
       render: (a) => Fmt.days(a.days_to_reach),
     },
@@ -86,11 +98,12 @@ function auctionColumns(): Column<OwnAuctionInfo>[] {
       key: "chance",
       title: L("Prob. vendita", "Sell chance"),
       num: true,
+      sort: byNum((a) => a.sell_probability),
       help: L("Probabilità di vendere prima della scadenza (modello di Poisson sul ritmo giornaliero).", "Chance of selling before expiry (Poisson model on the daily pace)."),
       render: (a) => <span style={{ color: (a.sell_probability ?? 1) < 0.5 ? "var(--loss)" : undefined }}>{a.sell_probability !== null ? Fmt.ratio(a.sell_probability) : "—"}</span>,
     },
-    { key: "repost", title: L("Ripubblica a", "Repost at"), num: true, render: (a) => <Coins copper={a.suggested_price} /> },
-    { key: "expires", title: L("Scade", "Expires"), render: (a) => <span class="muted">{a.hours_left !== null ? `${Fmt.number(a.hours_left, 0)} h` : "—"}</span> },
+    { key: "repost", title: L("Ripubblica a", "Repost at"), num: true, sort: byNum((a) => a.suggested_price), render: (a) => <Coins copper={a.suggested_price} /> },
+    { key: "expires", title: L("Scade", "Expires"), sort: byNum((a) => a.hours_left), render: (a) => <span class="muted">{a.hours_left !== null ? `${Fmt.number(a.hours_left, 0)} h` : "—"}</span> },
   ];
 }
 

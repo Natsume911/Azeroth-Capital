@@ -14,6 +14,12 @@ struct AccountingView: View {
     @State private var showAdd = false
     /// The ledger entry whose deletion is being confirmed.
     @State private var deleting: LedgerLine?
+    /// Column-header sorting of the ledger; empty keeps the engine's order.
+    @State private var ledgerOrder: [KeyPathComparator<LedgerLine>] = []
+
+    private var ledgerRows: [LedgerLine] {
+        ledgerOrder.isEmpty ? entries : entries.sorted(using: ledgerOrder)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -87,14 +93,14 @@ struct AccountingView: View {
     /// The ledger. No other player's name is kept, so there is no column
     /// for who bought or sold.
     private var ledger: some View {
-        Table(entries) {
-            TableColumn(L("Data", "Date")) { e in Text(Fmt.date(e.at)) }.width(150)
-            TableColumn(L("Tipo", "Type")) { e in Text(kind(e.kind)) }.width(110)
-            TableColumn(L("Oggetto", "Item")) { e in Text(e.itemName) }
-            TableColumn(L("Qtà", "Qty")) { e in Text(Fmt.int(e.quantity)).numeric() }.width(50)
-            TableColumn(L("Importo", "Amount")) { e in MoneyText(copper: e.amount, signed: true) }
-            TableColumn(L("Taglio", "Cut")) { e in Text(coins: e.fee > 0 ? e.fee : nil).numeric() }
-            TableColumn("") { e in RowDeleteButton { deleting = e } }.width(30)
+        Table(ledgerRows, sortOrder: $ledgerOrder) {
+            TableColumn(L("Data", "Date"), value: \.at) { e in Text(Fmt.date(e.at)) }.width(150)
+            TableColumn(L("Tipo", "Type"), value: \.ledgerKindSortKey) { e in Text(kind(e.kind)) }.width(110)
+            TableColumn(L("Oggetto", "Item"), value: \.itemName) { e in Text(e.itemName) }
+            TableColumn(L("Qtà", "Qty"), value: \.quantity) { e in Text(Fmt.int(e.quantity)).numeric() }.width(50)
+            TableColumn(L("Importo", "Amount"), value: \.amount) { e in MoneyText(copper: e.amount, signed: true) }
+            TableColumn(L("Taglio", "Cut"), value: \.fee) { e in Text(coins: e.fee > 0 ? e.fee : nil).numeric() }
+            TableColumn("", value: \.at) { e in RowDeleteButton { deleting = e } }.width(30)
         }
     }
 
