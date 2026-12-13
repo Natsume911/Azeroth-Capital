@@ -51,7 +51,7 @@ local MODULES = {
 	{ "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
 	{ "Market.lua", "GetPrice" }, { "Items.lua", "Items" }, { "Routes.lua", "Mark" }, { "Places.lua", "Places" }, { "AuctionQueue.lua", "Queue" }, { "Auctions.lua", "Auctions" },
 	{ "Windows.lua", "Windows" }, { "Leveling.lua", "Leveling" }, { "Trainer.lua", "Trainer" }, { "SkillData.lua", "SkillData" }, { "RankGuide.lua", "RankGuide" }, { "Planner.lua", "Planner" }, { "MapArt.lua", "MapArt" }, { "MapPins.lua", "MapPins" }, { "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Scan.lua", "Scan" }, { "Guard.lua", "Guard" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
-	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Native.lua", "Native" }, { "NativeAuction.lua", "NativeAuction" }, { "NativeCraft.lua", "NativeCraft" }, { "Disenchant.lua", "Disenchant" }, { "Resale.lua", "Resale" }, { "World.lua", "World" }, { "Sessions.lua", "Farming" }, { "Calendar.lua", "Calendar" }, { "Terminal.lua", "Terminal" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
+	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Native.lua", "Native" }, { "NativeAuction.lua", "NativeAuction" }, { "NativeCraft.lua", "NativeCraft" }, { "Disenchant.lua", "Disenchant" }, { "Resale.lua", "Resale" }, { "World.lua", "World" }, { "Sessions.lua", "Farming" }, { "Services.lua", "Services" }, { "Calendar.lua", "Calendar" }, { "Terminal.lua", "Terminal" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
 }
 
 function ns.MissingFiles()
@@ -119,6 +119,14 @@ function ns.Selftest(quiet)
 		results[#results + 1] = r
 		if r.ok then passed = passed + 1 else failed[#failed + 1] = r.n end
 	end
+	-- The enchanting requests (Services.lua): reading the chat (its events,
+	-- the chat box, the game's lockdown now) and the trade window.
+	if ns.Services then
+		for _, r in ipairs(ns.Services.SelftestRows()) do
+			results[#results + 1] = r
+			if r.ok then passed = passed + 1 else failed[#failed + 1] = r.n end
+		end
+	end
 	local talents = talentSystem()
 	results[#results + 1] = { n = ns.T("Talenti", "Talents"), ok = talents ~= nil, x = talents }
 	if talents then passed = passed + 1 else failed[#failed + 1] = ns.T("Talenti", "Talents") end
@@ -178,6 +186,7 @@ function ns.Selftest(quiet)
 		notes[#notes + 1] = "World data: Efficient Games (CC BY 4.0), selected and merged across game builds"
 	end
 	if ns.Farming then notes[#notes + 1] = ns.Farming.Status() end
+	if ns.Services then notes[#notes + 1] = ns.Services.Status() end
 	-- The errands that ran by themselves (mail, bank, merchant): whether
 	-- they worked on this client the first time, and since.
 	for _, line in ipairs(ns.Errands and ns.Errands.Status and ns.Errands.Status() or {}) do notes[#notes + 1] = line end

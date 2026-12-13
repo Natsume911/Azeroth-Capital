@@ -70,6 +70,15 @@ O.ITEMS = {
 			"When a farming session ends, one chat line: minutes, kills, loot at today's prices and gold an hour. Sessions are recorded either way." },
 		flip = function() if ns.db.settings.farmLine == false then ns.db.settings.farmLine = nil else ns.db.settings.farmLine = false end end,
 		state = function() return settings().farmLine ~= false end },
+	{ key = "enchOpen", label = { "Richieste di incantamento", "Enchanting requests" },
+		help = { "Quando in chat qualcuno chiede un incantamento che sai fare, si apre il pannello con la risposta pronta (mai in combattimento). Di base acceso se hai Incantamento.",
+			"When someone in chat asks for an enchant you can do, the panel opens with a reply ready (never in combat). On by default if you have Enchanting." },
+		flip = function() if ns.Services then ns.Services.SetAutoOpen(not ns.Services.AutoOpen()) end end,
+		state = function() return ns.Services ~= nil and ns.Services.AutoOpen() end },
+	{ key = "enchSound", label = { "Suono delle richieste di incantamento", "Enchanting request sound" },
+		help = { "Un suono leggero quando arriva una richiesta che sai fare. Spento di base.", "A soft sound when a request you can do arrives. Off by default." },
+		flip = function() ns.db.settings.enchSound = not ns.db.settings.enchSound or nil end,
+		state = function() return settings().enchSound == true end },
 }
 
 local function item(key)

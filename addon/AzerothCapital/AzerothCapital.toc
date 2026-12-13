@@ -49,6 +49,7 @@ Disenchant.lua
 Resale.lua
 World.lua
 Sessions.lua
+Services.lua
 Calendar.lua
 Terminal.lua
 Minimap.lua

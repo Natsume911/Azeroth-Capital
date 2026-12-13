@@ -120,8 +120,10 @@ function UnitIsAFK() return M.player.afk == true end
 -- What repairing everything costs at a merchant now.
 M.repairCost = 0
 function GetRepairAllCost() return M.repairCost, M.repairCost > 0 end
+-- Unit tokens are case-insensitive, as the game's ("NPC" is the trade
+-- partner while the trade window is open).
 function UnitName(unit)
-	if unit == "npc" then return M.npc and M.npc.name end
+	if type(unit) == "string" and unit:lower() == "npc" then return M.npc and M.npc.name end
 	return M.player.name, M.player.surname
 end
 function strsplit(sep, s)
@@ -989,6 +991,71 @@ C_DateAndTime = {
 	GetCurrentCalendarTime = function() return civil(M.now + M.serverOffset) end,
 	GetServerTimeLocal = function() return M.now + M.serverOffset end,
 }
+
+-- ------------------------------------------------------------------ chat
+-- The chat box as Forever's UI source has it (ChatFrameUtil): a text or a
+-- whisper written in it waits for the player's Enter (M.chatOpened, each
+-- { text } or { text, whisper target }). The old global, which the client
+-- has only with its deprecation fallbacks on, is modelled too. A message
+-- sent (SendChatMessage, C_ChatInfo.SendChatMessage) is recorded in
+-- M.chatSent: no test expects one.
+M.chatOpened, M.chatSent = {}, {}
+ChatFrameUtil = {
+	OpenChat = function(text) M.chatOpened[#M.chatOpened + 1] = { text = text } end,
+	SendTellWithMessage = function(name, text) M.chatOpened[#M.chatOpened + 1] = { text = text, to = name } end,
+}
+function ChatFrame_OpenChat(text) M.chatOpened[#M.chatOpened + 1] = { text = text, old = true } end
+function SendChatMessage(...) M.chatSent[#M.chatSent + 1] = { ... } end
+-- The game locks chat for addons (M.chatLockdown); its channels, three
+-- values each (id, name, disabled).
+C_ChatInfo = {
+	InChatMessagingLockdown = function() return M.chatLockdown == true end,
+	SendChatMessage = function(...) M.chatSent[#M.chatSent + 1] = { ... } end,
+}
+function GetChannelList() return 1, "General", false, 2, "Trade", false, 4, "LookingForGroup", false end
+-- A chat message as the game sends it (CHAT_MSG_CHANNEL's payload; the
+-- other chat events take the same first values): `o` = { channel = zone
+-- channel id, index, base, guid }.
+function M.chat(event, text, sender, o)
+	o = o or {}
+	M.fire(event, text, sender, "Common", o.index and (o.index .. ". " .. tostring(o.base)) or "", sender, "", o.channel or 0, o.index or 0, o.base or "", 7, 1, o.guid or ("Player-1403-" .. tostring(sender)))
+end
+
+-- The spells' texts (M.spellText[id]): "" until the client has it, as
+-- C_Spell.GetSpellDescription answers before SPELL_TEXT_UPDATE.
+M.spellText = {}
+C_Spell = { GetSpellDescription = function(id) return M.spellText[id] or "" end }
+
+-- ----------------------------------------------------------------- trade
+-- The trade window (Mainline TradeFrame, which Forever loads): the other
+-- player's slots (M.trade.target[i] = { id, n, ench }; slot 7 is the one
+-- not traded, carrying the enchantment), the player's, the money.
+M.trade = { target = {}, player = {}, targetMoney = 0, playerMoney = 0 }
+TRADE_ENCHANT_SLOT = 7
+ERR_TRADE_COMPLETE = "Trade complete."
+ERR_TRADE_CANCELLED = "Trade cancelled."
+local function tradeName(e)
+	local d = e and M.itemInfo[e.id]
+	return d and d[1] or "Item"
+end
+-- name, texture, numItems, quality, isUsable, enchantment, itemID
+function GetTradeTargetItemInfo(i)
+	local e = M.trade.target[i]
+	if not e then return nil end
+	return tradeName(e), 0, e.n or 1, 1, true, e.ench, e.id
+end
+function GetTradeTargetItemLink(i)
+	local e = M.trade.target[i]
+	return e and M.link(e.id) or nil
+end
+-- name, texture, numItems, quality, enchantment, …
+function GetTradePlayerItemInfo(i)
+	local e = M.trade.player[i]
+	if not e then return nil end
+	return tradeName(e), 0, e.n or 1, 1, e.ench
+end
+function GetTargetTradeMoney() return M.trade.targetMoney end
+function GetPlayerTradeMoney() return M.trade.playerMoney end
 
 -- ------------------------------------------------------- addon loading
 

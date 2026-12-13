@@ -572,10 +572,11 @@ AzerothCapitalDB = {
 			[12] = "world pack: unreadable",
 			[13] = "World data: Efficient Games (CC BY 4.0), selected and merged across game builds",
 			[14] = "farm sessions: on; 0 kept, 0 sources; now none; loot source GUIDs read; slot taken event present; kills with secret GUIDs 0; loot windows under restrictions 0",
-			[15] = "client 1.60.1 (71309), interface 16001",
-			[16] = "locale itIT",
+			[15] = "enchanting requests: 0 this session, 0 listed now; chat skipped 0, secret 0; 0 enchants known; services logged 0; trade completion not seen yet; trade messages seen: none",
+			[16] = "client 1.60.1 (71309), interface 16001",
+			[17] = "locale itIT",
 		},
-		["ok"] = 22,
+		["ok"] = 24,
 		["r"] = {
 			[1] = {
 				["n"] = "File dell'addon",
@@ -732,12 +733,22 @@ AzerothCapitalDB = {
 				["x"] = "registra da sé: nessuna sessione ancora (uccidi, raccogli o pesca nel mondo aperto)",
 			},
 			[35] = {
+				["n"] = "Richieste di incantamento: la chat",
+				["ok"] = true,
+				["x"] = "pronto: legge la chat per chi ha Incantamento",
+			},
+			[36] = {
+				["n"] = "Scambio: servizi di incantamento",
+				["ok"] = true,
+				["x"] = "0 servizi registrati",
+			},
+			[37] = {
 				["n"] = "Talenti",
 				["ok"] = true,
 				["x"] = "classic",
 			},
 		},
-		["total"] = 35,
+		["total"] = 37,
 		["v"] = "0.7.0",
 	},
 	["settings"] = {
