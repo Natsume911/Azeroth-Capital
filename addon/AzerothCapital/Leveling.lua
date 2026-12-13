@@ -677,36 +677,57 @@ function L.Capital(row, path, memo, sets)
 	if not out then return nil end
 	out.row = row
 	if not out.short then return out end
-	out.sell = L.SellFirst(path, memo)
-	if out.sell and out.verdict == "short" then out.verdict = "sell_first" end
+	-- What holds the gold back: the reserve, and the plan's purchases.
+	out.spent = math.max(0, num(input.spent))
+	local hold
+	if out.spent > 0 then
+		hold = string.format(ns.T("%s di riserva, %s per la spesa del piano", "%s in reserve, %s for the plan's shopping"), ns.Coins(out.reserve), ns.Coins(out.spent))
+	else
+		hold = string.format(ns.T("%s restano da parte", "%s stay aside"), ns.Coins(out.reserve))
+	end
+	local asks = row.kind == "t" and ns.T("lo strumento chiede", "the tool asks") or ns.T("una creazione chiede", "one craft asks")
+	local why = string.format(ns.T("%s %s, puoi spenderne %s (%s): ne mancano %s", "%s %s, you can spend %s (%s): %s short"),
+		asks, ns.Coins(need), ns.Coins(out.spendable), hold, ns.Coins(out.missing))
+	out.sell = L.SellFirst(path, memo, out.missing)
 	local sell = out.sell and L.SellText(out.sell)
+	if out.sell and out.sell.covers and out.verdict == "short" then out.verdict = "sell_first" end
 	if out.verdict == "below_reserve" then
 		-- A tool: the player decides; what is left is said.
 		out.text = string.format(ns.T("%s costa %s, sotto la riserva: con %s ti restano %s", "%s costs %s, below the reserve: with %s you keep %s"), row.name, ns.Coins(need), ns.Coins(out.money), ns.Coins(out.money - need))
-			.. (sell and (". " .. string.format(ns.T("Oppure vendi prima %s", "Or sell first %s"), sell)) or "")
+			.. ((sell and out.sell.covers) and (". " .. string.format(ns.T("Oppure vendi prima %s", "Or sell first %s"), sell)) or "")
+	elseif sell and out.sell.covers then
+		out.text = ns.T("Capitale insufficiente: ", "Not enough capital: ") .. why .. ". " .. string.format(ns.T("Vendi prima %s", "Sell first %s"), sell)
 	elseif sell then
-		out.text = string.format(ns.T("Capitale insufficiente: vendi prima %s", "Not enough capital: sell first %s"), sell)
+		out.text = ns.T("Capitale insufficiente: ", "Not enough capital: ") .. why .. ". " .. string.format(ns.T("Vendere %s non basta", "Selling %s is not enough"), sell)
 	else
-		out.text = string.format(ns.T("Capitale insufficiente: una creazione chiede %s, puoi spenderne %s (%s restano da parte): ne mancano %s",
-			"Not enough capital: one craft asks %s, you can spend %s (%s stay aside): %s short"),
-			ns.Coins(need), ns.Coins(out.spendable), ns.Coins(out.reserve), ns.Coins(out.missing))
+		out.text = ns.T("Capitale insufficiente: ", "Not enough capital: ") .. why
 	end
 	return out
 end
 
--- What the character holds that the path made (its products), or that
--- its profession makes, worth selling: the one that fetches the most, with
--- what it fetches at auction and from a merchant. { i, name, n, auction,
--- merchant, best }.
-function L.SellFirst(path, memo)
+-- What the character can sell to pay a purchase short by `gap`: what the
+-- bags hold that sells (Terminal.lua T.LocalStock), what the path made and
+-- what the profession makes; never a tool, a material or recipe the
+-- professions still need (Native.lua N.Needs), nor what was bought to
+-- disenchant. Each at what it fetches at auction and from a merchant (the
+-- better one counts); the most first, as many as cover the gap, three at
+-- most. { lines = { { i, name, n, auction, merchant, best } }, total,
+-- covers }; nil when nothing held sells.
+L.SELL_LINES = 3
+function L.SellFirst(path, memo, gap)
 	local C, G = ns.CraftQueue, ns.Guard
 	if not (C and G) then return nil end
+	local N = ns.Native
+	local needed = N and N.Needed and N.Needed() or {}
+	local bought = ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {}
 	local items, seen = {}, {}
 	local function add(id)
 		id = num(id)
-		if id > 0 and not seen[id] and not C.IsTool(id) then
+		if id > 0 and not seen[id] then
 			seen[id] = true
-			items[#items + 1] = id
+			if not C.IsTool(id) and not bought[id] and not (N and N.Needs and N.Needs(id, needed)) then
+				items[#items + 1] = id
+			end
 		end
 	end
 	for _, s in ipairs(type(path) == "table" and type(path.steps) == "table" and path.steps or {}) do
@@ -717,7 +738,9 @@ function L.SellFirst(path, memo)
 		local sch = ns.db and ns.db.schematics and ns.db.schematics[spell]
 		if type(sch) == "table" then add(sch.out) end
 	end
-	local best
+	local T = ns.Terminal
+	for _, l in ipairs(T and T.LocalStock and T.LocalStock() or {}) do add(l.i) end
+	local found = {}
 	local cut = G.Cut()
 	for _, id in ipairs(items) do
 		local n = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id, false)) or 0
@@ -726,17 +749,30 @@ function L.SellFirst(path, memo)
 			local merchant = G.VendorPrice(id)
 			local lost = ask and G.ExpectedDepositLoss(merchant, n, G.SellThrough(sold, 0), cut > 0.05) or 0
 			local w = C.Worth({ ask = ask, sold = sold, cut = math.floor(cut * 10000 + 0.5), lost = lost, vendor = merchant, yield = n })
-			if w.revenue and w.revenue > 0 and (not best or w.revenue > best.best) then
-				best = { i = id, name = C.ToolName(id), n = n, auction = w.auction, merchant = w.merchant, best = w.revenue }
+			if w.revenue and w.revenue > 0 then
+				found[#found + 1] = { i = id, name = C.ToolName(id), n = n, auction = w.auction, merchant = w.merchant, best = w.revenue }
 			end
 		end
 	end
-	return best
+	if #found == 0 then return nil end
+	table.sort(found, function(a, b)
+		if a.best ~= b.best then return a.best > b.best end
+		return a.i < b.i
+	end)
+	gap = math.max(0, num(gap))
+	local out = { lines = {}, total = 0 }
+	for _, x in ipairs(found) do
+		if #out.lines >= L.SELL_LINES or (#out.lines > 0 and out.total >= gap) then break end
+		out.lines[#out.lines + 1] = x
+		out.total = out.total + x.best
+	end
+	out.covers = out.total >= gap
+	return out
 end
 
 -- «7 Greater Magic Wand (circa 14s 35c dal mercante, 12s 22c all'asta)»: where
--- it pays more first.
-function L.SellText(x)
+-- it pays more first. One line of L.SellFirst.
+function L.SellLineText(x)
 	local parts = {}
 	local auction = x.auction and x.auction > 0 and string.format(ns.T("%s all'asta", "%s at auction"), ns.Coins(x.auction)) or nil
 	local merchant = x.merchant and string.format(ns.T("%s dal mercante", "%s from a merchant"), ns.Coins(x.merchant)) or nil
@@ -748,6 +784,15 @@ function L.SellText(x)
 	local shown = {}
 	for _, p in ipairs(parts) do if p then shown[#shown + 1] = p end end
 	return string.format("%d %s (%s%s)", x.n, x.name, ns.T("circa ", "about "), table.concat(shown, ", "))
+end
+
+-- The lines of L.SellFirst, said one after the other.
+function L.SellText(sell)
+	local shown = {}
+	for _, x in ipairs(type(sell) == "table" and type(sell.lines) == "table" and sell.lines or {}) do shown[#shown + 1] = L.SellLineText(x) end
+	if #shown == 0 then return nil end
+	if #shown == 1 then return shown[1] end
+	return table.concat(shown, ", ", 1, #shown - 1) .. ns.T(" e ", " and ") .. shown[#shown]
 end
 
 -- The first step of a path still ahead (a tool to make, or a craft).

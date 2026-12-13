@@ -224,7 +224,32 @@ do
 	local pane = K.DetailText(WAND_SPELL)
 	-- Seven wands held: a merchant pays 14s 35c for them, the house nets
 	-- 12s 22c (12s 67c less 45c of deposits).
-	check(has(pane, "Capitale insufficiente: vendi prima 7 Greater Magic Wand (circa 14s 35c dal mercante, 12s 22c all'asta)."), "the pane says what to sell first, and where it pays more: " .. tostring(pane))
+	check(has(pane, "Capitale insufficiente: una creazione chiede 3s 21c, puoi spenderne 1s 28c (43c restano da parte): ne mancano 1s 93c. Vendi prima 7 Greater Magic Wand (circa 14s 35c dal mercante, 12s 22c all'asta)."),
+		"the pane says what is missing, then what to sell first, and where it pays more: " .. tostring(pane))
+	-- The plan's purchases take gold too: the line says how much.
+	local held = L.Capital(K.Info(WAND_SPELL).step.row, K.Info(WAND_SPELL).step.path, nil, { money = 171, base = 171, share = 0.25, spendable = 128, left = 28 })
+	check(held and held.spent == 100 and has(held.text, "puoi spenderne 28c (43c di riserva, 1s per la spesa del piano): ne mancano 2s 93c. Vendi prima 7 Greater Magic Wand"),
+		"the reserve and the plan's shopping, each said: " .. tostring(held and held.text))
+	-- Something in the bags fetches more than the wands: it comes first,
+	-- and alone, since it covers what is missing.
+	local SHARD = 11178
+	mock.itemInfo[SHARD] = { "Large Radiant Shard", 2, 45, 0, 20, 1000, 7, 12, 0 }
+	mock.cachedItems[SHARD] = true
+	AzerothCapitalAppData.prices[SHARD] = { 18950, 18950, 30 }
+	table.insert(mock.containers[0], { itemID = SHARD, stackCount = 2 })
+	counts[SHARD] = 2
+	local shard = L.Capital(K.Info(WAND_SPELL).step.row, K.Info(WAND_SPELL).step.path)
+	check(shard and shard.sell and #shard.sell.lines == 1 and shard.sell.lines[1].i == SHARD and shard.sell.covers and has(shard.text, "ne mancano 1s 93c. Vendi prima 2 Large Radiant Shard (circa "),
+		"what the bags hold that fetches the most, first: " .. tostring(shard and shard.text))
+	table.remove(mock.containers[0])
+	counts[SHARD], AzerothCapitalAppData.prices[SHARD] = nil, nil
+	-- One wand, and less gold: selling it does not pay the craft, and the
+	-- line says so.
+	counts[WAND], mock.player.money = 1, 50
+	local few = L.Capital(K.Info(WAND_SPELL).step.row, K.Info(WAND_SPELL).step.path)
+	check(few and few.verdict == "short" and few.sell and not few.sell.covers and has(few.text, "ne mancano 3s 14c. Vendere 1 Greater Magic Wand (circa 2s 5c dal mercante") and has(few.text, ") non basta"),
+		"a sale that does not cover what is missing: " .. tostring(few and few.text))
+	counts[WAND], mock.player.money = 7, 171
 	-- No quantity: the bags hold no reagents, nothing is offered to buy.
 	mock.craftable = mock.craftable or {}
 	local cap = L.Capital(K.Info(WAND_SPELL).step.row, K.Info(WAND_SPELL).step.path)
@@ -235,15 +260,15 @@ do
 	local list, _, _, status, built = Q.BuyList(true)
 	local essence = false
 	for _, e in ipairs(list) do if e.i == ESSENCE or e.i == DUST then essence = true end end
-	check(not essence and has(status, "Capitale insufficiente: vendi prima 7 Greater Magic Wand"), "no path purchase below the reserve, and the status says why: " .. tostring(status))
-	check(has(built.pathNote, "vendi prima"), "the chips' strip gets the same line")
+	check(not essence and has(status, "ne mancano 1s 93c. Vendi prima 7 Greater Magic Wand"), "no path purchase below the reserve, and the status says why: " .. tostring(status))
+	check(has(built.pathNote, "Vendi prima"), "the chips' strip gets the same line")
 	check(#ns.NativeAuction.Lines() == 0, "no chip to click")
 	-- The Next step: no materials to buy, the line instead.
 	local n, text = L.ShoppingLeft()
 	check(n == 0 and has(text, "Capitale insufficiente"), "the Next step counts no path purchase")
 	local capital
 	for _, t in ipairs(S.Tasks()) do if t.key == "capital" then capital = t end end
-	check(capital and has(capital.title, "vendi prima 7 Greater Magic Wand") and S.ButtonFor(capital).kind == "none", "the Next step card says it, with no button that buys")
+	check(capital and has(capital.title, "Vendi prima 7 Greater Magic Wand") and S.ButtonFor(capital).kind == "none", "the Next step card says it, with no button that buys")
 	-- Nothing held to sell: the amounts instead.
 	counts[WAND] = nil
 	cap = L.Capital(K.Info(WAND_SPELL).step.row, K.Info(WAND_SPELL).step.path)

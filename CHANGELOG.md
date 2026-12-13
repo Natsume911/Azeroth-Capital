@@ -3,6 +3,11 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## 0.11.1
+
+### Changed
+- **«Capitale insufficiente» says the gold that is missing, and a sale that covers it.** With 4g 38s, an Enchanting path to 300 said *Capitale insufficiente: vendi prima 3 Elixir of Minor Force (circa 2s 26c all'asta, 75c dal mercante)*: it did not say what one craft asks, what holds the gold back nor how much is missing, and a 2s sale could never pay for the craft. The line now always starts with the figures: *Capitale insufficiente: una creazione chiede 1g 60s, puoi spenderne 40s (1g 10s di riserva, 2g 88s per la spesa del piano): ne mancano 1g 20s* (*Not enough capital: one craft asks …, you can spend … (… in reserve, … for the plan's shopping): … short*); the plan's purchases are named only when there are some. What to sell first now also comes from what the bags hold that sells (the terminal's *Da vendere dalle borse*), beside what the path made and what your professions make, never a tool, a material or recipe your professions still need, or what was bought to disenchant: the most first, as many as cover what is missing, three at most (*Vendi prima 2 Large Radiant Shard (circa 3g 59s all'asta, 20s dal mercante)*). When even those do not cover it, the line says so: *Vendere 3 Elixir of Minor Force (circa 2s 26c all'asta, 75c dal mercante) non basta*. The same line shows in the recipe's pane, on the auction house's strip, on the Buy tab and on the Next step card.
+
 ## 0.11.0
 
 ### Changed
