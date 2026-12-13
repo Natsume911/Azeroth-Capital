@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use capital_core::leveling::SkillRecipe;
 use capital_core::market::{House, MarketKey};
-use capital_core::services::{self as core, DemandBucket, DemandKey, ServiceRecord};
+use capital_core::services::{self as core, DemandBucket, DemandKey, ServiceRecord, ServiceRemoval};
 use capital_core::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -37,6 +37,8 @@ pub struct ServiceCharacter {
 /// One service sold, as «I tuoi servizi» lists it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ServiceLine {
+    /// The addon's id of the service (with the character, its key).
+    pub id: String,
     pub at: Timestamp,
     pub character: String,
     pub spell_id: Option<u32>,
@@ -45,17 +47,24 @@ pub struct ServiceLine {
     pub enchant: String,
     /// Money received.
     pub money: i64,
+    /// What the items given as a tip are worth (the addon's valuation),
+    /// when any was given and has a value.
+    pub items_value: Option<i64>,
+    /// The money and the items' value less the own materials' value.
     pub tip: Option<i64>,
     /// The player's own materials used: what they were worth then (their
     /// market value) and what the player paid for them (their historical
     /// cost), each when known (none used, with the client's materials: 0).
     pub own_value: Option<i64>,
     pub own_cost: Option<i64>,
-    /// The money less the one and the other, when known.
+    /// The money and the items' value less the one and the other, when
+    /// known.
     pub profit_at_value: Option<i64>,
     pub profit_at_cost: Option<i64>,
     /// `client`, `own`, `mixed`, or empty when not said.
     pub mats: String,
+    /// The player corrected it in game (the materials were the client's).
+    pub fixed: bool,
 }
 
 /// From the requests heard to the services sold, in the last 30 days: the
@@ -134,13 +143,18 @@ pub struct ServicesView {
     /// client's materials and their share.
     pub services: u32,
     pub received: i64,
+    /// The items given as a tip: their value (the addon's), and the
+    /// services with one. The tips and the profits count it.
+    pub items_value: i64,
+    pub items_services: u32,
     pub tips_counted: u32,
     pub median_tip: Option<i64>,
     pub client_services: u32,
     pub client_share: Option<f64>,
     /// The player's own materials in those services: their value then and
     /// what was paid for them, each over the services where it is known
-    /// (and how many), and the money less each over the same services.
+    /// (and how many), and the money and the items' value less each over
+    /// the same services.
     pub own_value: i64,
     pub own_value_services: u32,
     pub own_cost: i64,
@@ -309,11 +323,16 @@ impl Engine {
             .unwrap_or_else(|| tr(settings, "Servizio di incantamento", "Enchanting service"))
     }
 
-    /// The services an import brought: kept once each, and each in the
-    /// ledger as income of its own kind. Returns the services new to the
-    /// app and the ledger entries new to it.
-    pub(crate) fn keep_services(&self, services: &[ServiceRecord], effects: &[capital_savedvars::export::KnownEffect]) -> Result<(u32, u32)> {
-        if services.is_empty() {
+    /// The services an import brought, by (character, the addon's id): a
+    /// new one added, one kept updated in place when the save says more of
+    /// it (the payment after, an item given as a tip, the player's
+    /// correction), never twice; each in the ledger as income of its own
+    /// kind, one line a service whose amount follows the money. The ones
+    /// the player took off the addon's log go, with their ledger lines.
+    /// Returns the services new to the app and the ledger entries new to
+    /// it.
+    pub(crate) fn keep_services(&self, services: &[ServiceRecord], removed: &[ServiceRemoval], effects: &[capital_savedvars::export::KnownEffect]) -> Result<(u32, u32)> {
+        if services.is_empty() && removed.is_empty() {
             return Ok((0, 0));
         }
         let settings = self.settings()?;
@@ -321,11 +340,10 @@ impl Engine {
         for e in effects {
             names.entry(e.spell_id).or_insert_with(|| e.name.clone());
         }
-        let ledger: Vec<_> = services.iter().map(|s| s.ledger_entry(&Self::service_name(&settings, &names, s))).collect();
         let mut db = self.db();
-        let new = db.insert_services(services)? as u32;
-        let entries = db.insert_ledger(&ledger)? as u32;
-        Ok((new, entries))
+        let written = db.upsert_services(services, |s| Self::service_name(&settings, &names, s))?;
+        db.remove_services(removed)?;
+        Ok((written.new as u32, written.ledger_new as u32))
     }
 
     /// The Services page for `character_id` (every character's with
@@ -364,13 +382,17 @@ impl Engine {
         // The own record.
         out.services = services.len() as u32;
         out.received = services.iter().map(|s| s.money).sum();
+        out.items_value = services.iter().filter_map(|s| s.items_value).sum();
+        out.items_services = services.iter().filter(|s| s.items_value.is_some()).count() as u32;
         let tips: Vec<i64> = services.iter().filter_map(|s| s.tip).collect();
         out.tips_counted = tips.len() as u32;
         out.median_tip = core::median_tip(&tips);
         out.client_services = services.iter().filter(|s| s.mats == "client").count() as u32;
         out.client_share = (!services.is_empty()).then(|| f64::from(out.client_services) / services.len() as f64);
-        let valued: Vec<(i64, i64)> = services.iter().filter_map(|s| Some((s.money, own_part(s.own_value, &s.mats)?))).collect();
-        let costed: Vec<(i64, i64)> = services.iter().filter_map(|s| Some((s.money, own_part(s.own_cost, &s.mats)?))).collect();
+        // What came in: the money and the items given as a tip.
+        let came = |s: &ServiceRecord| s.money + s.items_value.unwrap_or(0);
+        let valued: Vec<(i64, i64)> = services.iter().filter_map(|s| Some((came(s), own_part(s.own_value, &s.mats)?))).collect();
+        let costed: Vec<(i64, i64)> = services.iter().filter_map(|s| Some((came(s), own_part(s.own_cost, &s.mats)?))).collect();
         out.own_value = valued.iter().map(|x| x.1).sum();
         out.own_value_services = valued.len() as u32;
         out.own_cost = costed.iter().map(|x| x.1).sum();
@@ -382,6 +404,7 @@ impl Engine {
             .rev()
             .take(RECENT_SHOWN)
             .map(|s| ServiceLine {
+                id: s.id.clone(),
                 at: s.at,
                 character: name_of(&s.character_id),
                 spell_id: s.spell_id,
@@ -391,12 +414,14 @@ impl Engine {
                     _ => tr(&settings, "non letto", "not read"),
                 },
                 money: s.money,
+                items_value: s.items_value,
                 tip: s.tip,
                 own_value: own_part(s.own_value, &s.mats),
                 own_cost: own_part(s.own_cost, &s.mats),
-                profit_at_value: own_part(s.own_value, &s.mats).map(|v| s.money - v),
-                profit_at_cost: own_part(s.own_cost, &s.mats).map(|c| s.money - c),
+                profit_at_value: own_part(s.own_value, &s.mats).map(|v| came(s) - v),
+                profit_at_cost: own_part(s.own_cost, &s.mats).map(|c| came(s) - c),
                 mats: s.mats.clone(),
+                fixed: s.fixed,
             })
             .collect();
 
@@ -657,22 +682,22 @@ const DEMO_ASKS: [(&str, u64); 7] = [("k:990901", 34), ("k:990902", 9), ("spell:
 
 /// The demo character's services: days ago, spell, money, whose
 /// materials, what its own were worth then and what it paid for them (one
-/// not known), the tip.
-const DEMO_SERVICES: [(i64, u32, i64, &str, Option<i64>, Option<i64>, i64); 14] = [
-    (2, 990_901, 5_000, "client", None, None, 5_000),
-    (3, 990_902, 15_000, "own", Some(9_500), Some(7_800), 5_500),
-    (5, 990_901, 3_000, "client", None, None, 3_000),
-    (6, 990_901, 8_000, "client", None, None, 8_000),
-    (9, 990_902, 12_000, "mixed", Some(4_200), Some(3_600), 7_800),
-    (11, 990_901, 5_000, "client", None, None, 5_000),
-    (13, 990_902, 20_000, "own", Some(9_800), None, 10_200),
-    (16, 990_901, 2_000, "client", None, None, 2_000),
-    (19, 990_901, 6_000, "client", None, None, 6_000),
-    (23, 990_902, 10_000, "own", Some(9_900), Some(8_100), 100),
-    (27, 990_901, 5_000, "client", None, None, 5_000),
-    (33, 990_901, 4_000, "client", None, None, 4_000),
-    (40, 990_902, 15_000, "own", Some(9_000), Some(7_400), 6_000),
-    (52, 990_901, 0, "client", None, None, 0),
+/// not known), the value of an item given as a tip (one), the tip.
+const DEMO_SERVICES: [(i64, u32, i64, &str, Option<i64>, Option<i64>, Option<i64>, i64); 14] = [
+    (2, 990_901, 5_000, "client", None, None, None, 5_000),
+    (3, 990_902, 15_000, "own", Some(9_500), Some(7_800), None, 5_500),
+    (5, 990_901, 3_000, "client", None, None, None, 3_000),
+    (6, 990_901, 8_000, "client", None, None, None, 8_000),
+    (9, 990_902, 12_000, "mixed", Some(4_200), Some(3_600), None, 7_800),
+    (11, 990_901, 5_000, "client", None, None, None, 5_000),
+    (13, 990_902, 20_000, "own", Some(9_800), None, None, 10_200),
+    (16, 990_901, 2_000, "client", None, None, Some(1_500), 3_500),
+    (19, 990_901, 6_000, "client", None, None, None, 6_000),
+    (23, 990_902, 10_000, "own", Some(9_900), Some(8_100), None, 100),
+    (27, 990_901, 5_000, "client", None, None, None, 5_000),
+    (33, 990_901, 4_000, "client", None, None, None, 4_000),
+    (40, 990_902, 15_000, "own", Some(9_000), Some(7_400), None, 6_000),
+    (52, 990_901, 0, "client", None, None, None, 0),
 ];
 
 /// What came of the asks in those four weeks: replies prepared, sent,
@@ -729,20 +754,28 @@ impl Engine {
         }
         let services: Vec<ServiceRecord> = DEMO_SERVICES
             .iter()
-            .map(|(days, spell, money, mats, own, cost, tip)| ServiceRecord {
-                character_id: character_id.to_string(),
-                at: (now.div_euclid(DAY) - days) * DAY + 20 * HOUR + 600,
-                spell_id: Some(*spell),
-                enchant: None,
-                money: *money,
-                received: if *mats == "own" { Vec::new() } else { vec![(900_010, 1)] },
-                mats: mats.to_string(),
-                own_value: *own,
-                own_cost: *cost,
-                tip: Some(*tip),
+            .map(|(days, spell, money, mats, own, cost, items, tip)| {
+                let at = (now.div_euclid(DAY) - days) * DAY + 20 * HOUR + 600;
+                ServiceRecord {
+                    character_id: character_id.to_string(),
+                    id: core::derived_id(at, Some(*spell)),
+                    at,
+                    spell_id: Some(*spell),
+                    enchant: None,
+                    money: *money,
+                    received: if *mats == "own" { Vec::new() } else { vec![(900_010, 1)] },
+                    mats: mats.to_string(),
+                    own_value: *own,
+                    own_cost: *cost,
+                    tip: Some(*tip),
+                    tip_items: items.map(|_| vec![(900_011, 1)]).unwrap_or_default(),
+                    items_value: *items,
+                    updated: items.map(|_| at + 300),
+                    fixed: false,
+                }
             })
             .collect();
-        self.keep_services(&services, &[])?;
+        self.keep_services(&services, &[], &[])?;
         // Two evenings' hours a day for four weeks, one day in five away:
         // every ask spread over them.
         let mut hours: Vec<DemandBucket> = (1..=28i64)
@@ -874,14 +907,19 @@ mod tests {
         assert_eq!((v.services, v.received, v.tips_counted, v.median_tip), (14, DEMO_SERVICES.iter().map(|s| s.2).sum::<i64>(), 14, Some(5_000)));
         assert_eq!(v.client_services, 9);
         assert!((v.client_share.unwrap() - 9.0 / 14.0).abs() < 1e-9);
+        // One paid with an item too: its value apart from the money.
+        assert_eq!((v.items_value, v.items_services), (1_500, 1));
+        let tipped = v.recent.iter().find(|s| s.items_value.is_some()).unwrap();
+        assert_eq!((tipped.money, tipped.items_value, tipped.tip, tipped.profit_at_value), (2_000, Some(1_500), Some(3_500), Some(3_500)), "the tip and the profit with the item");
         // The own materials: their value then on every service (none used
         // with the client's), what was paid for them on 13 of 14 (one not
-        // known), and the money less each over the same services.
+        // known), and the money and the items less each over the same
+        // services.
         let value: i64 = DEMO_SERVICES.iter().filter_map(|s| s.4).sum();
         let cost: i64 = DEMO_SERVICES.iter().filter_map(|s| s.5).sum();
         assert_eq!((v.own_value, v.own_value_services, v.own_cost, v.own_cost_services), (value, 14, cost, 13));
-        assert_eq!(v.profit_at_value, Some(v.received - value));
-        assert_eq!(v.profit_at_cost, Some(v.received - 20_000 - cost), "the service whose cost is not known left out");
+        assert_eq!(v.profit_at_value, Some(v.received + 1_500 - value));
+        assert_eq!(v.profit_at_cost, Some(v.received + 1_500 - 20_000 - cost), "the service whose cost is not known left out");
         let own = v.recent.iter().find(|s| s.mats == "own").unwrap();
         assert_eq!((own.own_value, own.own_cost, own.profit_at_value, own.profit_at_cost), (Some(9_500), Some(7_800), Some(5_500), Some(7_200)));
         let unknown = v.recent.iter().find(|s| s.money == 20_000).unwrap();
@@ -1004,6 +1042,72 @@ mod tests {
         e.maintenance(NOW + 31 * DAY).unwrap();
         let later = e.services_view(&m, None, NOW + 31 * DAY).unwrap();
         assert_eq!((later.listen_hours, later.services), (0.0, 2));
+    }
+
+    /// A save of one character with `services` and `removed` written as
+    /// the addon writes them (synthetic text written for this test).
+    fn services_save(now: i64, services: &str, removed: &str) -> String {
+        format!(
+            r#"AzerothCapitalDB = {{ schema = 2, characters = {{ ["Player-1-0000000A"] = {{ guid = "Player-1-0000000A", name = "Mira", faction = "Alliance", region = "eu", ruleset = "normal",
+                level = 40, money = 1000, updated = {now}, services = {{ {services} }}, servicesRemoved = {{ {removed} }} }} }} }}"#
+        )
+    }
+
+    fn service_lines(e: &Engine) -> Vec<capital_core::ledger::LedgerEntry> {
+        e.ledger_entries(0, NOW).unwrap().into_iter().filter(|l| l.kind == EntryKind::Service).collect()
+    }
+
+    #[test]
+    fn a_service_said_again_is_updated_in_place_and_one_taken_off_goes() {
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        english(&e);
+        let m = e.active_market().unwrap();
+        let (a, b) = (NOW - 3 * DAY, NOW - DAY);
+        // The earlier test build: no id, the client's materials read as the
+        // player's, nothing received.
+        let legacy = format!(r#"{{ at = {a}, s = 13935, e = "Agility +7", m = 0, mats = "own", v = 5000, t = -5000 }}"#);
+        let r = e.import_saved_variables(&services_save(NOW, &legacy, ""), NOW).unwrap();
+        assert_eq!((r.services, r.ledger_new), (1, 1));
+        let v = e.services_view(&m, None, NOW).unwrap();
+        assert_eq!((v.services, v.received, v.recent[0].id.as_str(), v.recent[0].tip), (1, 0, format!("{a}-13935").as_str(), Some(-5_000)), "an id for the entry saved before ids");
+        let id = service_lines(&e)[0].id.clone();
+        assert_eq!(id, capital_core::services::service_ledger_id("Player-1-0000000A", &format!("{a}-13935")), "the ledger line keyed by the id, not the money");
+        // The addon now: the same service with its id, paid after (money
+        // and an item), corrected by the player; and a new one.
+        let now = format!(
+            r#"{{ id = "{a}-13935", at = {a}, s = 13935, e = "Agility +7", m = 5000, r = {{ [11176] = 2 }}, mats = "client", t = 6200, ti = {{ [12811] = 1 }}, tv = 1200, u = {u}, fix = true }},
+               {{ id = "{b}-0", at = {b}, e = "Fiery Weapon", m = 100, mats = "client", t = 100 }}"#,
+            u = a + 300
+        );
+        let r = e.import_saved_variables(&services_save(NOW, &now, ""), NOW).unwrap();
+        assert_eq!((r.services, r.ledger_new), (1, 1), "one new service, the other updated: no duplicate");
+        let v = e.services_view(&m, None, NOW).unwrap();
+        assert_eq!((v.services, v.received, v.items_value, v.items_services, v.client_services), (2, 5_100, 1_200, 1, 2));
+        let fixed = v.recent.iter().find(|s| s.id == format!("{a}-13935")).unwrap();
+        assert_eq!((fixed.money, fixed.items_value, fixed.tip, fixed.mats.as_str(), fixed.own_value, fixed.fixed), (5_000, Some(1_200), Some(6_200), "client", Some(0), true));
+        assert_eq!((fixed.profit_at_value, fixed.profit_at_cost), (Some(6_200), Some(6_200)), "the money and the item, no own materials");
+        assert_eq!((v.profit_at_value, v.tips_counted), (Some(6_300), 2), "the totals with the items' value");
+        let lines = service_lines(&e);
+        assert_eq!(lines.len(), 2, "one line a service: {lines:?}");
+        let line = lines.iter().find(|l| l.id == id).unwrap();
+        assert_eq!((line.amount, line.item_name.as_str()), (5_000, "Agility +7"), "the line's amount updated");
+        assert_eq!(e.profit_and_loss(0, NOW).unwrap().income, 5_100, "the money counted once");
+        // Read again: nothing new, nothing twice. An older save (the test
+        // build's) never takes the update back.
+        let again = e.import_saved_variables(&services_save(NOW, &now, ""), NOW).unwrap();
+        assert_eq!((again.services, again.ledger_new), (0, 0));
+        e.import_saved_variables(&services_save(NOW, &legacy, ""), NOW).unwrap();
+        let v = e.services_view(&m, None, NOW).unwrap();
+        assert_eq!((v.services, v.received, v.recent.iter().find(|s| s.id == format!("{a}-13935")).unwrap().mats.as_str()), (2, 5_100, "client"), "an older save: kept as it was");
+        assert_eq!(service_lines(&e).iter().find(|l| l.id == id).unwrap().amount, 5_000);
+        // Taken off the log in game: gone here too, with its ledger line.
+        let later = format!(r#"{{ id = "{b}-0", at = {b}, e = "Fiery Weapon", m = 100, mats = "client", t = 100 }}"#);
+        e.import_saved_variables(&services_save(NOW, &later, &format!(r#"["{a}-13935"] = {t}"#, t = NOW - 60)), NOW).unwrap();
+        let v = e.services_view(&m, None, NOW).unwrap();
+        assert_eq!((v.services, v.received, v.items_value, v.recent[0].id.clone()), (1, 100, 0, format!("{b}-0")));
+        let lines = service_lines(&e);
+        assert_eq!((lines.len(), lines[0].amount), (1, 100), "its ledger line gone");
+        assert_eq!(e.profit_and_loss(0, NOW).unwrap().income, 100);
     }
 
     #[test]

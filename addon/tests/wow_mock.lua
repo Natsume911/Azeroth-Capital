@@ -1063,6 +1063,10 @@ function GetTradePlayerItemInfo(i)
 	if not e then return nil end
 	return tradeName(e), 0, e.n or 1, 1, e.ench
 end
+function GetTradePlayerItemLink(i)
+	local e = M.trade.player[i]
+	return e and M.link(e.id) or nil
+end
 function GetTargetTradeMoney() return M.trade.targetMoney end
 function GetPlayerTradeMoney() return M.trade.playerMoney end
 

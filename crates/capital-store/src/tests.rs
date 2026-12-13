@@ -820,12 +820,13 @@ fn farming_sessions_are_kept_as_long_as_the_record_and_their_totals_for_good() {
 }
 
 #[test]
-fn enchanting_services_are_kept_once_and_as_long_as_the_record() {
-    use capital_core::services::ServiceRecord;
+fn enchanting_services_are_kept_by_id_updated_in_place_and_as_long_as_the_record() {
+    use capital_core::services::{derived_id, ServiceRecord, ServiceRemoval};
     let mut s = Store::open_in_memory().unwrap();
     let now = 1_800_000_000;
     let service = |at: i64, spell: Option<u32>, money: i64, tip: Option<i64>| ServiceRecord {
         character_id: "Player-1-0000000A".into(),
+        id: derived_id(at, spell),
         at,
         spell_id: spell,
         enchant: Some("Agility +7".into()),
@@ -835,24 +836,115 @@ fn enchanting_services_are_kept_once_and_as_long_as_the_record() {
         own_value: None,
         own_cost: None,
         tip,
+        ..Default::default()
     };
+    let name = |_: &ServiceRecord| "Agility +7".to_string();
     let old = service(now - 500 * DAY, Some(13_935), 50_000, Some(50_000));
     let recent = service(now - DAY, Some(13_935), 50_000, Some(50_000));
     let unread = ServiceRecord { mats: "own".into(), own_value: Some(4_000), own_cost: Some(2_500), ..service(now - DAY, None, 3_000, None) };
-    assert_eq!(s.insert_services(&[old.clone(), recent.clone(), unread.clone()]).unwrap(), 3);
-    // Read again (even with something else said of it): kept once, by
-    // character, time, enchant and money.
-    assert_eq!(s.insert_services(&[ServiceRecord { tip: Some(1), ..recent.clone() }, unread.clone()]).unwrap(), 0);
-    assert_eq!(s.insert_services(&[ServiceRecord { money: 50_001, ..recent.clone() }]).unwrap(), 1, "another sum: another service");
+    let w = s.upsert_services(&[old.clone(), recent.clone(), unread.clone()], name).unwrap();
+    assert_eq!((w.new, w.updated, w.ledger_new), (3, 0, 3));
+    // Read again: kept once, nothing written.
+    assert_eq!(s.upsert_services(&[recent.clone(), unread.clone()], name).unwrap(), crate::ServicesWritten::default());
+    // Paid after, with an item, at a later time: the same row and the same
+    // ledger line, updated.
+    let paid = ServiceRecord { money: 60_000, tip: Some(61_200), tip_items: vec![(12_811, 1)], items_value: Some(1_200), updated: Some(now - DAY + 300), fixed: true, ..recent.clone() };
+    let w = s.upsert_services(std::slice::from_ref(&paid), name).unwrap();
+    assert_eq!((w.new, w.updated, w.ledger_new), (0, 1, 0));
     let kept = s.services(Some("Player-1-0000000A"), 0).unwrap();
-    assert_eq!(kept.len(), 4);
+    assert_eq!(kept.len(), 3, "no duplicate");
     assert_eq!(kept[0], old);
+    assert!(kept.contains(&paid), "every field as the later save says: {kept:?}");
     assert!(kept.contains(&unread), "an enchant not told comes back as none, the value and cost of the own materials as they were");
+    let ledger = s.ledger(0, now).unwrap();
+    assert_eq!(ledger.len(), 3);
+    assert_eq!(ledger.iter().find(|l| l.id == paid.ledger_id()).unwrap().amount, 60_000, "the line's amount follows the money");
+    // An older save never takes it back.
+    assert_eq!(s.upsert_services(std::slice::from_ref(&recent), name).unwrap().updated, 0);
+    assert!(s.services(None, 0).unwrap().contains(&paid));
+    // A note written on the line stays when the amount changes.
+    s.conn.execute("UPDATE ledger SET note = 'mine' WHERE id = ?1", [paid.ledger_id()]).unwrap();
+    s.upsert_services(&[ServiceRecord { money: 61_000, updated: Some(now - DAY + 400), ..paid.clone() }], name).unwrap();
+    let line = s.ledger(0, now).unwrap().into_iter().find(|l| l.id == paid.ledger_id()).unwrap();
+    assert_eq!((line.amount, line.note.as_deref()), (61_000, Some("mine")));
     assert!(s.services(Some("Player-2"), 0).unwrap().is_empty());
+    // Taken off the log in game: the row and its ledger line go.
+    assert_eq!(s.remove_services(&[ServiceRemoval { character_id: "Player-1-0000000A".into(), id: unread.id.clone(), at: now }]).unwrap(), 1);
+    assert_eq!(s.services(None, 0).unwrap().len(), 2);
+    assert!(s.ledger(0, now).unwrap().iter().all(|l| l.id != unread.ledger_id()));
     // Past the player's record (400 days): gone; the rest stays.
     s.enforce_retention(now, 30 * DAY).unwrap();
-    assert_eq!(s.services(None, 0).unwrap().len(), 3);
+    assert_eq!(s.services(None, 0).unwrap().len(), 1);
 }
+
+/// A database a test build of 0.12.0 made, with the service table before
+/// ids: rebuilt when it opens, each service with the id the addon gives a
+/// service saved before ids, its ledger line keyed by that id.
+#[test]
+fn a_test_build_service_table_is_rebuilt_with_ids() {
+    use capital_core::services::{service_ledger_id, ServiceRecord};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v19-test-build.sqlite");
+    {
+        let mut conn = rusqlite::Connection::open(&path).unwrap();
+        for (i, sql) in schema::MIGRATIONS.iter().enumerate() {
+            let tx = conn.transaction().unwrap();
+            if i + 1 == schema::NO_NAMES {
+                rekey_named_invoices(&tx).unwrap();
+            }
+            let sql = if i + 1 == schema::SERVICES { sql.replace(schema::service_table_sql(), OLD_SERVICE_TABLE) } else { sql.to_string() };
+            tx.execute_batch(&sql).unwrap();
+            tx.pragma_update(None, "user_version", (i + 1) as i64).unwrap();
+            tx.commit().unwrap();
+        }
+        for (at, spell, money) in [(1_000, 13_935, 0), (1_000, 13_935, 500), (2_000, 0, 100)] {
+            conn.execute(
+                "INSERT INTO service(character_id, at, spell_id, money, received, mats, own_value, tip) VALUES ('Player-1-0000000A', ?1, ?2, ?3, '[]', 'own', 900, ?4)",
+                rusqlite::params![at, spell, money, money - 900],
+            )
+            .unwrap();
+            let old = format!("svc-{:016x}", capital_core::ledger::fnv1a(format!("Player-1-0000000A|{at}|{spell}|{money}").as_bytes()));
+            conn.execute(
+                "INSERT INTO ledger(id, at, character_id, kind, item_name, quantity, amount) VALUES (?1, ?2, 'Player-1-0000000A', 'service', 'Agility +7', 1, ?3)",
+                rusqlite::params![old, at, money],
+            )
+            .unwrap();
+        }
+    }
+    let mut s = Store::open(&path).unwrap();
+    assert_eq!(s.schema_version().unwrap(), schema::MIGRATIONS.len() as i64);
+    let kept = s.services(None, 0).unwrap();
+    let ids: Vec<&str> = kept.iter().map(|x| x.id.as_str()).collect();
+    assert_eq!(ids, vec!["1000-13935", "1000-13935-2", "2000-0"], "the ids the addon gives them");
+    assert_eq!((kept[1].money, kept[1].mats.as_str(), kept[1].own_value, kept[1].tip), (500, "own", Some(900), Some(-400)), "each kept as it was");
+    let mut ledger: Vec<String> = s.ledger(0, 3_000).unwrap().into_iter().map(|l| l.id).collect();
+    ledger.sort();
+    let mut want: Vec<String> = ids.iter().map(|id| service_ledger_id("Player-1-0000000A", id)).collect();
+    want.sort();
+    assert_eq!(ledger, want, "the ledger lines keyed by the ids, none twice");
+    // The addon's save then updates them in place.
+    let w = s.upsert_services(&[ServiceRecord { money: 5_000, mats: "client".into(), tip: Some(5_000), updated: Some(1_300), ..kept[0].clone() }], |_| "Agility +7".into()).unwrap();
+    assert_eq!((w.new, w.updated, w.ledger_new), (0, 1, 0));
+    drop(s);
+    // Opened again: nothing to rebuild.
+    let s = Store::open(&path).unwrap();
+    assert_eq!(s.services(None, 0).unwrap()[0].money, 5_000);
+}
+
+/// The service table as a test build of 0.12.0 made it.
+const OLD_SERVICE_TABLE: &str = "CREATE TABLE service (
+    character_id TEXT    NOT NULL,
+    at           INTEGER NOT NULL,
+    spell_id     INTEGER NOT NULL,
+    money        INTEGER NOT NULL,
+    enchant      TEXT,
+    received     TEXT    NOT NULL,
+    mats         TEXT    NOT NULL,
+    own_value    INTEGER,
+    own_cost     INTEGER,
+    tip          INTEGER,
+    PRIMARY KEY (character_id, at, spell_id, money)
+) WITHOUT ROWID;";
 
 #[test]
 fn listening_for_requests_is_replaced_by_start_and_kept_like_market_data() {
@@ -917,7 +1009,7 @@ fn a_database_with_farming_sessions_upgrades_to_the_services() {
     let mut s = Store::open(&path).unwrap();
     assert_eq!(s.schema_version().unwrap(), schema::MIGRATIONS.len() as i64);
     assert_eq!(s.farm_sessions(None, 0).unwrap().len(), 1, "the sessions stay");
-    let service = capital_core::services::ServiceRecord { character_id: "Player-1-0000000A".into(), at: 2_000, money: 100, ..Default::default() };
-    assert_eq!(s.insert_services(&[service]).unwrap(), 1);
+    let service = capital_core::services::ServiceRecord { character_id: "Player-1-0000000A".into(), id: "2000-0".into(), at: 2_000, money: 100, ..Default::default() };
+    assert_eq!(s.upsert_services(&[service], |_| "Service".into()).unwrap().new, 1);
     assert!(s.demand(None, false, 0).unwrap().is_empty());
 }

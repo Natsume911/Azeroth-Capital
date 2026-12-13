@@ -129,9 +129,11 @@ pub struct AddonExport {
     pub farm_sessions: Vec<capital_core::session::FarmSession>,
     pub farm_totals: Vec<capital_core::session::FarmTotal>,
     /// Each character's enchanting services (`services`, the last 200),
+    /// the ones the player took off the log (`servicesRemoved`, 30 days),
     /// and the hours and weeks of listening for enchanting requests
     /// (`demand.h`, `demand.w`), see [`capital_core::services`].
     pub services: Vec<capital_core::services::ServiceRecord>,
+    pub services_removed: Vec<capital_core::services::ServiceRemoval>,
     pub demand: Vec<capital_core::services::DemandBucket>,
     pub warnings: Vec<String>,
 }
@@ -580,9 +582,11 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
             if let Some(farm) = t.get("farm").and_then(LuaValue::as_table) {
                 farm_record(&id, farm, &mut out);
             }
+            let removed = t.get("servicesRemoved").and_then(LuaValue::as_table).map(|r| services_removed(&id, r)).unwrap_or_default();
             if let Some(services) = t.get("services").and_then(LuaValue::as_table) {
-                service_record(&id, services, &mut out);
+                service_record(&id, services, &removed, &mut out);
             }
+            out.services_removed.extend(removed);
             if let Some(demand) = t.get("demand").and_then(LuaValue::as_table) {
                 demand_record(&id, demand, &mut out);
             }
@@ -1411,19 +1415,64 @@ fn farm_record(character_id: &str, farm: &LuaTable, out: &mut AddonExport) {
     }
 }
 
-/// `services = { { at, s, e, m, r = { [item] = units }, mats, v, c, t }, … }`:
-/// a character's enchanting services (no other player's name). An entry
-/// without its time is left out; any other odd field is skipped.
-fn service_record(character_id: &str, list: &LuaTable, out: &mut AddonExport) {
-    use capital_core::services::{ServiceRecord, KEEP_SERVICES, MATS};
+/// The longest service id kept (the addon writes `<at>-<spell>` and a
+/// short suffix).
+const MAX_SERVICE_ID: usize = 40;
+
+/// A service id as the addon writes it: printable, short.
+fn service_id(e: &LuaTable) -> Option<String> {
+    let id = string(e, "id")?;
+    (id.chars().count() <= MAX_SERVICE_ID && id.chars().all(|c| c.is_ascii_graphic())).then_some(id)
+}
+
+/// `servicesRemoved = { [id] = time, … }`: the services the player took off
+/// the log (kept 30 days by the addon).
+fn services_removed(character_id: &str, t: &LuaTable) -> Vec<capital_core::services::ServiceRemoval> {
+    t.entries
+        .iter()
+        .filter_map(|(k, v)| match k {
+            crate::lua::LuaKey::Str(id) if !id.is_empty() && id.chars().count() <= MAX_SERVICE_ID && id.chars().all(|c| c.is_ascii_graphic()) => {
+                Some(capital_core::services::ServiceRemoval { character_id: character_id.to_string(), id: id.clone(), at: v.as_i64().filter(|a| *a > 0)? })
+            }
+            _ => None,
+        })
+        .take(500)
+        .collect()
+}
+
+/// `services = { { id, at, s, e, m, r = { [item] = units }, ti = { [item] =
+/// units }, tv, mats, v, c, t, u, fix }, … }`: a character's enchanting
+/// services (no other player's name). An entry without its time is left
+/// out; any other odd field is skipped. An entry saved before ids gets the
+/// one the addon gives it at login: `<at>-<spell or 0>`, with `-2`, `-3`
+/// when taken, in the log's order (an id in the log or taken off it is
+/// taken).
+fn service_record(character_id: &str, list: &LuaTable, removed: &[capital_core::services::ServiceRemoval], out: &mut AddonExport) {
+    use capital_core::services::{derived_id, ServiceRecord, KEEP_SERVICES, MATS};
     let money = |v: i64| (-1_000_000_000_000..1_000_000_000_000).contains(&v);
-    // The newest first, should a save hold more than the addon keeps.
-    for e in list.entries.values().rev().filter_map(LuaValue::as_table).take(KEEP_SERVICES * 2) {
+    let entries: Vec<&LuaTable> = list.entries.values().filter_map(LuaValue::as_table).collect();
+    let mut used: std::collections::HashSet<String> = entries.iter().filter_map(|e| service_id(e)).collect();
+    used.extend(removed.iter().map(|r| r.id.clone()));
+    let mut kept = Vec::new();
+    for e in entries {
         let Some(at) = int(e, "at").filter(|a| *a > 0) else { continue };
-        out.services.push(ServiceRecord {
+        let spell_id = int(e, "s").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0);
+        let id = service_id(e).unwrap_or_else(|| {
+            let base = derived_id(at, spell_id);
+            let mut id = base.clone();
+            let mut k = 1;
+            while used.contains(&id) {
+                k += 1;
+                id = format!("{base}-{k}");
+            }
+            used.insert(id.clone());
+            id
+        });
+        kept.push(ServiceRecord {
             character_id: character_id.to_string(),
+            id,
             at,
-            spell_id: int(e, "s").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0),
+            spell_id,
             enchant: string(e, "e").map(|n| n.chars().take(120).collect()),
             money: int(e, "m").filter(|m| *m >= 0 && money(*m)).unwrap_or(0),
             received: e.get("r").and_then(LuaValue::as_table).map(|r| result_units(r, 16)).unwrap_or_default(),
@@ -1431,8 +1480,14 @@ fn service_record(character_id: &str, list: &LuaTable, out: &mut AddonExport) {
             own_value: int(e, "v").filter(|v| *v >= 0 && money(*v)),
             own_cost: int(e, "c").filter(|c| *c >= 0 && money(*c)),
             tip: int(e, "t").filter(|t| money(*t)),
+            tip_items: e.get("ti").and_then(LuaValue::as_table).map(|r| result_units(r, 16)).unwrap_or_default(),
+            items_value: int(e, "tv").filter(|v| *v >= 0 && money(*v)),
+            updated: int(e, "u").filter(|u| *u >= at),
+            fixed: e.get("fix").and_then(LuaValue::as_bool) == Some(true),
         });
     }
+    // The newest first, should a save hold more than the addon keeps.
+    out.services.extend(kept.into_iter().rev().take(KEEP_SERVICES * 2));
 }
 
 /// `demand = { v = 1, h = { [hourStart] = bucket }, w = { [weekStart] = bucket } }`,
@@ -1980,6 +2035,43 @@ mod tests {
         .unwrap();
         assert!(none.services.is_empty() && none.demand.is_empty());
         assert_eq!(none.characters.len(), 1);
+    }
+
+    /// A service's id, the items given as a tip and their value, the time
+    /// of its last update and the player's correction; the services taken
+    /// off the log; ids for the entries saved before them, in the log's
+    /// order (synthetic text written for this test).
+    #[test]
+    fn services_keep_their_ids_the_items_tip_and_the_removals() {
+        let e = decode_file(
+            r#"AzerothCapitalDB = { schema = 2, characters = { ["Player-1-0000000A"] = { guid = "Player-1-0000000A", name = "Liraen",
+                services = {
+                  { at = 1765000000, s = 13935, m = 100, mats = "own", v = 900, t = -800 },
+                  { id = "1765000000-13935-2", at = 1765000000, s = 13935, m = 5000, mats = "client", t = 43000,
+                    ti = { [12811] = 1, [990911] = 2, [-3] = 1 }, tv = 38000, u = 1765000300, fix = true },
+                  { at = 1765000000, s = 13935, m = 200, mats = "client", t = 200 },
+                  { at = 1765003600, m = 1, mats = "own", u = 5, fix = "yes", tv = -4, ti = 7 },
+                  { id = "an id far too long for a service of the addon, really", at = 1765007200, s = 7, m = 1, mats = "own" } },
+                servicesRemoved = { ["1765000000-13935-3"] = 1765000400, ["bad id"] = 1765000400, ["1765000500-0"] = -1, [7] = 1765000400 } } } }"#,
+        )
+        .unwrap();
+        let mut s = e.services.clone();
+        assert_eq!(s.len(), 5, "{s:?}");
+        assert_eq!(s[0].id, "1765007200-7", "the newest first; an id that is not the addon's: derived");
+        s.reverse();
+        // Saved before ids: theirs in the log's order, skipping one taken in
+        // the log and one taken off it.
+        assert_eq!(s[0].id, "1765000000-13935");
+        assert_eq!(s[1].id, "1765000000-13935-2");
+        assert_eq!(s[2].id, "1765000000-13935-4", "-2 in the log, -3 taken off it");
+        assert_eq!(s[3].id, "1765003600-0", "no spell: 0");
+        let tipped = &s[1];
+        assert_eq!((tipped.money, tipped.tip, tipped.items_value, tipped.updated, tipped.fixed, tipped.mats.as_str()), (5_000, Some(43_000), Some(38_000), Some(1_765_000_300), true, "client"));
+        assert_eq!(tipped.tip_items, vec![(12_811, 1), (990_911, 2)], "an odd item left out");
+        let odd = &s[3];
+        assert_eq!((odd.items_value, odd.updated, odd.fixed, odd.tip_items.len()), (None, None, false, 0), "odd fields: none");
+        assert_eq!((s[0].items_value, s[0].updated, s[0].fixed), (None, None, false), "an entry of the earlier build: none of them");
+        assert_eq!(e.services_removed, vec![capital_core::services::ServiceRemoval { character_id: "Player-1-0000000A".into(), id: "1765000000-13935-3".into(), at: 1_765_000_400 }]);
     }
 
     #[test]

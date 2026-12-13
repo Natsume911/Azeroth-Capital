@@ -127,8 +127,8 @@ function Tiles(p: { v: ServicesDto }) {
           icon={HandCoins}
           detail={L(`su ${v.tips_counted} servizi con la mancia`, `from ${v.tips_counted} services with a tip`)}
           help={L(
-            `La mancia è quanto hai ricevuto meno quanto valevano i tuoi materiali. La mediana compare da ${v.min_tip_services} servizi: con meno non dice ancora nulla.`,
-            `The tip is what you received less what your own materials were worth. The median shows from ${v.min_tip_services} services: with fewer it says nothing yet.`,
+            `La mancia è quanto hai ricevuto, con il valore degli oggetti dati come mancia, meno quanto valevano i tuoi materiali. La mediana compare da ${v.min_tip_services} servizi: con meno non dice ancora nulla.`,
+            `The tip is what you received, with the value of the items given as a tip, less what your own materials were worth. The median shows from ${v.min_tip_services} services: with fewer it says nothing yet.`,
           )}
         />
         <MetricTile
@@ -248,6 +248,21 @@ function Funnel(p: { v: ServicesDto }) {
   );
 }
 
+/** The money received, and «+ oggetti 1g 20s» when items were given as a tip. */
+function Received(p: { s: ServiceLineDto }) {
+  const s = p.s;
+  if (s.items_value === null) return <Coins copper={s.money} />;
+  return (
+    <span class="sv-nowrap" title={L("Il denaro, più il valore degli oggetti dati come mancia.", "The money, plus the value of the items given as a tip.")}>
+      <Coins copper={s.money} />
+      <span class="caption muted">
+        {" + "}
+        {L("oggetti", "items")} <Coins copper={s.items_value} />
+      </span>
+    </span>
+  );
+}
+
 function Record(p: { v: ServicesDto }) {
   const v = p.v;
   const columns: Column<ServiceLineDto>[] = [
@@ -262,7 +277,17 @@ function Record(p: { v: ServicesDto }) {
         </span>
       ),
     },
-    { key: "money", title: L("Ricevuto", "Received"), num: true, sort: byNum((s) => s.money), render: (s) => <Coins copper={s.money} /> },
+    {
+      key: "money",
+      title: L("Ricevuto", "Received"),
+      num: true,
+      sort: byNum((s) => s.money),
+      render: (s) => <Received s={s} />,
+      help: L(
+        "Il denaro ricevuto dal cliente negli scambi del servizio: prima (i materiali, a volte il pagamento) e dopo (il pagamento). Con «+ oggetti», il valore degli oggetti dati come mancia.",
+        "The money the client gave in the service's trades: before (the materials, sometimes the payment) and after (the payment). With \"+ items\", the value of the items given as a tip.",
+      ),
+    },
     {
       key: "value",
       title: L("Valore tuoi materiali", "Value of your materials"),
@@ -285,7 +310,10 @@ function Record(p: { v: ServicesDto }) {
       num: true,
       sort: byNum((s) => s.tip),
       render: (s) => (s.tip !== null ? <Money copper={s.tip} signed={s.tip < 0} /> : "—"),
-      help: L("Ricevuto meno il valore dei tuoi materiali in quel momento: l'utile al valore di mercato.", "Received less what your own materials were worth at the time: the profit at market value."),
+      help: L(
+        "Ricevuto, con il valore degli oggetti dati come mancia, meno il valore dei tuoi materiali in quel momento: l'utile al valore di mercato.",
+        "Received, with the value of the items given as a tip, less what your own materials were worth at the time: the profit at market value.",
+      ),
     },
     {
       key: "profit",
@@ -293,12 +321,27 @@ function Record(p: { v: ServicesDto }) {
       num: true,
       sort: byNum((s) => s.profit_at_cost),
       render: (s) => (s.profit_at_cost !== null ? <Money copper={s.profit_at_cost} signed /> : "—"),
-      help: L("Ricevuto meno quanto avevi pagato i tuoi materiali, quando si sa.", "Received less what you paid for your own materials, when known."),
+      help: L(
+        "Ricevuto, con il valore degli oggetti dati come mancia, meno quanto avevi pagato i tuoi materiali, quando si sa.",
+        "Received, with the value of the items given as a tip, less what you paid for your own materials, when known.",
+      ),
     },
-    { key: "mats", title: L("Materiali", "Materials"), sort: byText((s) => matsLabel(s.mats)), render: (s) => matsLabel(s.mats) },
+    {
+      key: "mats",
+      title: L("Materiali", "Materials"),
+      sort: byText((s) => matsLabel(s.mats)),
+      render: (s) => (s.fixed ? <span title={L("Corretto da te in gioco: i materiali erano del cliente.", "Corrected by you in game: the materials were the client's.")}>{matsLabel(s.mats)} *</span> : matsLabel(s.mats)),
+    },
   ];
   const summary = [
     L(`Ricevuto ${Fmt.coins(v.received)}`, `Received ${Fmt.coins(v.received)}`),
+    ...(v.items_services > 0
+      ? [
+          v.items_services === 1
+            ? L(`mancia in oggetti ${Fmt.coins(v.items_value)} (1 servizio)`, `tip in items ${Fmt.coins(v.items_value)} (1 service)`)
+            : L(`mancia in oggetti ${Fmt.coins(v.items_value)} (${v.items_services} servizi)`, `tip in items ${Fmt.coins(v.items_value)} (${v.items_services} services)`),
+        ]
+      : []),
     v.profit_at_value !== null
       ? L(
           `valore dei tuoi materiali ${Fmt.coins(v.own_value)}, utile ${Fmt.signedCoins(v.profit_at_value)} (su ${v.own_value_services} servizi)`,
@@ -316,8 +359,8 @@ function Record(p: { v: ServicesDto }) {
     <Panel
       title={L("I tuoi servizi", "Your services")}
       help={L(
-        "Gli ultimi 20 servizi registrati allo scambio, i più recenti prima. Ognuno è anche in Contabilità, come «Servizio». Il riepilogo copre i 400 giorni: l'utile al valore e quello al costo contano solo i servizi dove quel valore o quel costo si sa.",
-        "The last 20 services logged at the trade window, newest first. Each is also in Accounting, as \"Service\". The summary covers 400 days: the profit at value and the profit at cost count only the services where that value or cost is known.",
+        "Gli ultimi 20 servizi registrati allo scambio, i più recenti prima. Un servizio riunisce gli scambi con lo stesso giocatore: i materiali nei 20 minuti prima, il pagamento (denaro o un oggetto) nei 10 dopo. Ognuno è anche in Contabilità, come «Servizio», con il denaro ricevuto. Un servizio corretto o tolto in gioco (clic destro nella scheda Servizi del terminale) lo è anche qui alla sincronizzazione. Il riepilogo copre i 400 giorni: l'utile al valore e quello al costo contano solo i servizi dove quel valore o quel costo si sa.",
+        "The last 20 services logged at the trade window, newest first. A service gathers the trades with the same player: the materials in the 20 minutes before, the payment (money or an item) in the 10 after. Each is also in Accounting, as \"Service\", with the money received. A service corrected or removed in game (right click in the terminal's Services tab) is so here too at the next sync. The summary covers 400 days: the profit at value and the profit at cost count only the services where that value or cost is known.",
       )}
     >
       {v.services > 0 && <div class="caption muted sv-summary">{summary}</div>}
@@ -325,7 +368,7 @@ function Record(p: { v: ServicesDto }) {
         <Table
           rows={v.recent}
           columns={columns}
-          rowKey={(s) => `${s.at}-${s.spell_id ?? 0}-${s.money}-${s.character}`}
+          rowKey={(s) => `${s.character}|${s.service_id}`}
           empty={<EmptyLine text={L("Nessun servizio ancora: il registro si riempie man mano che vendi.", "No service yet: the record fills as you sell.")} />}
         />
       </div>

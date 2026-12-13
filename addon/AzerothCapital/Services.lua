@@ -77,15 +77,24 @@
 --            service of the character (`services`): when, the enchant, the
 --            money, the materials received, whose materials they were, what
 --            the player's own were worth today and what they were bought
---            for (the addon's own purchase records), and the tip. Never the
---            other player's name.
+--            for (the addon's own purchase records), the items given as a
+--            tip and their value, and the tip. A customer trades several
+--            times with the same player: the materials before, the payment
+--            or an item after. The completed trades are kept per partner in
+--            this file's memory, and a service gathers its partner's trades
+--            of the 20 minutes before it; for 10 minutes after it, a later
+--            trade with that partner updates the service in place. A right
+--            click on a service in the terminal corrects it («the
+--            materials were the client's») or takes it off the log (and
+--            tells the app). Never the other player's name.
 --
 -- The addon never sends a chat message, never trades and never casts: each
 -- of those stays the player's own key press or click. The requests, the
--- sellers seen and the names of who wrote them live in this file's memory
--- only (a whisper needs the name), never in the saved variables; requests
--- go after 15 minutes, sellers after 30. A fee the player types is the
--- player's own price: never market data, never a statistic.
+-- sellers seen, the trades with each partner and the names of who wrote
+-- them live in this file's memory only (a whisper needs the name), never
+-- in the saved variables; requests go after 15 minutes, sellers after 30,
+-- trades after 60. A fee the player types is the player's own price: never
+-- market data, never a statistic.
 
 local _, ns = ...
 local S = { list = {}, offset = 0 }
@@ -2553,12 +2562,16 @@ end
 -- ------------------------------------------------- the footer's tooltip
 
 -- A logged service as the tooltip says it: «ricevuti 50s · tuoi materiali:
--- valore di mercato 24s, pagati 20s · mancia +26s»: what came in, what the
--- player's own materials were worth that day and what they were bought
--- for, apart.
+-- valore di mercato 24s, pagati 20s · mancia +26s»: what came in (the
+-- items given as a tip and their value apart), what the player's own
+-- materials were worth that day and what they were bought for, apart.
 function S.ServiceLine(e)
 	local parts = { string.format(T("ricevuti %s", "received %s"), ns.Coins(tonumber(e.m) or 0))
 		.. ((type(e.r) == "table" and next(e.r)) and T(" e materiali", " and materials") or "") }
+	if type(e.ti) == "table" and next(e.ti) then
+		parts[#parts + 1] = tonumber(e.tv) and string.format(T("oggetti in mancia: %s", "items as a tip: %s"), ns.Coins(tonumber(e.tv)))
+			or T("oggetti in mancia: valore non noto", "items as a tip: value not known")
+	end
 	if e.mats == "client" then
 		parts[#parts + 1] = T("materiali tutti del cliente", "all the client's materials")
 	else
@@ -2567,18 +2580,21 @@ function S.ServiceLine(e)
 			v and ns.Coins(v) or T("non noto", "unknown"), c and ns.Coins(c) or T("non noto", "unknown"))
 	end
 	if tonumber(e.t) then parts[#parts + 1] = string.format(T("mancia %s", "tip %s"), ns.Signed(e.t)) end
+	if e.fix then parts[#parts + 1] = T("corretto da te", "corrected by you") end
 	return table.concat(parts, " · ")
 end
 
 -- The services logged in all: { n, m (received), v (own materials' market
 -- value), c (what they were bought for), own (services with the player's
--- own materials), vn, cn (of those, the ones whose v, c is known) }.
+-- own materials), vn, cn (of those, the ones whose v, c is known), tv (the
+-- value of the items given as a tip), tvn (the services with one) }.
 function S.ServiceTotals()
-	local t = { n = 0, m = 0, v = 0, c = 0, own = 0, vn = 0, cn = 0 }
+	local t = { n = 0, m = 0, v = 0, c = 0, own = 0, vn = 0, cn = 0, tv = 0, tvn = 0 }
 	for _, e in ipairs(S.Services()) do
 		if type(e) == "table" then
 			t.n = t.n + 1
 			t.m = t.m + (tonumber(e.m) or 0)
+			if tonumber(e.tv) then t.tv, t.tvn = t.tv + tonumber(e.tv), t.tvn + 1 end
 			if e.mats ~= "client" then
 				t.own = t.own + 1
 				if tonumber(e.v) then t.v, t.vn = t.v + tonumber(e.v), t.vn + 1 end
@@ -2592,12 +2608,13 @@ end
 -- The services at a glance (the terminal's Services tab): { last = the
 -- last `n` logged, the newest first; week = how many since the demand's
 -- week began, weekM = what they brought; n, m = in all (S.ServiceTotals);
--- median = the median tip, S.TipMedian's: nil before three services }.
+-- tv, tvn = the items given as a tip, their value and the services with
+-- one; median = the median tip, S.TipMedian's: nil before three services }.
 function S.ServiceSummary(n, now)
 	now = now or ns.Now()
 	local _, start = S.Starts(now)
 	local t = S.ServiceTotals()
-	local out = { last = {}, week = 0, weekM = 0, n = t.n, m = t.m, median = S.TipMedian() }
+	local out = { last = {}, week = 0, weekM = 0, n = t.n, m = t.m, tv = t.tv, tvn = t.tvn, median = S.TipMedian() }
 	local list = S.Services()
 	for _, e in ipairs(list) do
 		if type(e) == "table" and (tonumber(e.at) or 0) >= start then
@@ -2627,6 +2644,7 @@ function S.FunnelTip()
 		tip[#tip + 1] = string.format(T("Servizi registrati: %d · ricevuti %s · tuoi materiali: valore di mercato %s%s, pagati %s%s",
 			"Services logged: %d · received %s · your materials: market value %s%s, paid %s%s"),
 			t.n, ns.Coins(t.m), ns.Coins(t.v), partial(t.vn), ns.Coins(t.c), partial(t.cn))
+			.. (t.tvn > 0 and string.format(T(" · mancia in oggetti %s", " · tip in items %s"), ns.Coins(t.tv)) or "")
 		for i = #list, math.max(1, #list - 4), -1 do
 			local e = list[i]
 			if type(e) == "table" then
@@ -2650,13 +2668,24 @@ end
 -- A row's right click: «Era per…» for a generic ask not told yet (the
 -- enchants known, then one it cannot make by slot and stat), the player's
 -- fee for an enchant, and taking the row away. S.pick = { row, mode =
--- "menu" | "known" | "slot" | "stat", slot, offset }.
+-- "menu" | "known" | "slot" | "stat", slot, offset }. The same menu
+-- corrects a logged service (S.OpenServiceMenu): { service, mode =
+-- "service" }.
 
 local PICK_ROWS, PICK_W, LIST_H = 12, 240, 18
 
 -- What the menu lists now: { text, run }.
 function S.PickEntries()
 	local p = S.pick
+	if p and p.mode == "service" then
+		local e = p.service
+		local out = {}
+		if e.mats ~= "client" then
+			out[1] = { text = T("I materiali erano del cliente", "The materials were the client's"), run = function() S.ClosePick() S.FixService(e) end }
+		end
+		out[#out + 1] = { text = T("Togli dal registro", "Remove from the log"), run = function() S.ClosePick() S.RemoveService(e) end }
+		return out
+	end
 	local row = p and p.row
 	if not row then return {} end
 	local out = {}
@@ -2732,6 +2761,8 @@ function S.RefreshPick()
 	p.offset = math.max(0, math.min(p.offset or 0, #list - PICK_ROWS))
 	if p.mode == "menu" then
 		f.title:SetText(clean(p.row.name))
+	elseif p.mode == "service" then
+		f.title:SetText(cut(S.ShortName(clean(p.service.e or "?")), 40))
 	elseif p.mode == "stat" then
 		f.title:SetText(T("Era per… ", "It was for… ") .. S.SlotLabel(p.slot))
 	else
@@ -3357,11 +3388,22 @@ end
 -- What the other player has put in the trade window now: { items = {
 -- [itemID] = count } (slots 1-6), money (theirs less the player's), item
 -- (an item in the slot that is not traded), ench (the enchantment it
--- carries, as the window says it) }.
+-- carries, as the window says it), got (their money), gave (the
+-- player's), mine = { [itemID] = count } (what the player put in, slots
+-- 1-6) }.
 function S.TradeRead()
 	if type(GetTradeTargetItemInfo) ~= "function" then return nil end
 	local slot = (type(TRADE_ENCHANT_SLOT) == "number" and TRADE_ENCHANT_SLOT) or ENCHANT_SLOT
-	local snap = { items = {}, money = 0 }
+	local snap = { items = {}, money = 0, mine = {} }
+	if type(GetTradePlayerItemInfo) == "function" and type(GetTradePlayerItemLink) == "function" then
+		for i = 1, slot - 1 do
+			local ok, _, _, n = pcall(GetTradePlayerItemInfo, i)
+			local ok2, link = pcall(GetTradePlayerItemLink, i)
+			local id = ok2 and itemOf(link) or nil
+			n = ok and num(n) or nil
+			if id and n and n > 0 then snap.mine[id] = (snap.mine[id] or 0) + n end
+		end
+	end
 	for i = 1, slot - 1 do
 		local ok, _, _, n, _, _, _, id = pcall(GetTradeTargetItemInfo, i)
 		if ok then
@@ -3379,7 +3421,8 @@ function S.TradeRead()
 	if ok and type(ench) == "string" and not ns.Secret(ench) and ench ~= "" then snap.ench = cut(clean(ench), 80) end
 	local got = type(GetTargetTradeMoney) == "function" and num(GetTargetTradeMoney()) or 0
 	local gave = type(GetPlayerTradeMoney) == "function" and num(GetPlayerTradeMoney()) or 0
-	snap.money = math.max(0, (got or 0) - (gave or 0))
+	snap.got, snap.gave = math.max(0, got or 0), math.max(0, gave or 0)
+	snap.money = math.max(0, snap.got - snap.gave)
 	return snap
 end
 
@@ -3540,87 +3583,393 @@ local function outcome(kind, msg)
 	return nil, name
 end
 
--- The trade's money, materials and enchant as one service (no name): {
--- at, s = spell (when known), e = the enchant as the window said it, m =
--- money received, r = { [itemID] = count received }, mats = "client" |
--- "own" | "mixed" (whose materials one cast used), v = what the player's
--- own were worth, c = what they were bought for, t = the tip }.
+-- What one unit of an item received as a tip is worth, by the addon's one
+-- valuation: what it nets at this auction house after the cut, or what a
+-- merchant pays when that is more (Disenchant.lua's D.Unit, the value of
+-- a result); for gear this character can disenchant, what disenchanting
+-- it gives when that is more (Disenchant.lua's offer, D.CraftOffer). nil
+-- when nothing tells a value.
+function S.ItemValue(id)
+	local G, D = ns.Guard, ns.Disenchant
+	if not (id and G and G.Ask) then return nil end
+	local bps = floor(((G.Cut and G.Cut()) or 0.05) * 10000 + 0.5)
+	local unit = D and D.Unit and D.Unit((G.Ask(id)), G.VendorPrice and G.VendorPrice(id), bps) or nil
+	local offer = D and D.CraftOffer and D.CraftOffer(id) or nil
+	local de = offer and tonumber(offer.unit)
+	if de and de > 0 and (not unit or de > unit) then unit = de end
+	return unit
+end
+
+-- The money, materials and items gathered for one service as a record (no
+-- name): { at, s = spell (when known), e = the enchant as the window said
+-- it, m = money received, r = { [itemID] = units } (the enchant's
+-- reagents the client handed over, one cast at most), ti = { [itemID] =
+-- units } (the other items received, and reagents beyond one cast: a tip
+-- in items), tv = what those are worth (S.ItemValue; absent when none has
+-- a value), mats = "client" | "own" | "mixed" (whose materials one cast
+-- used: every reagent the client's, none, or some), v = what the player's
+-- own were worth, c = what they were bought for, t = the tip }. `items`:
+-- every unit received for it, net of what the player gave back.
 --
--- The tip is the money less what the player's own materials were worth,
--- approximated with the recipe's reagents: what the client handed over
--- counts against what one cast takes, the rest came from the player's
--- bags, at today's value (S.Materials: the one valuation). What the client
--- gave beyond one cast is not counted. An enchant the addon cannot tell
--- (no recipe) counts its money whole only when the client brought
--- materials; otherwise its tip is unknown. The historical cost `c` is the
--- same units at the average price the player paid for each item (the
--- addon's own purchase records, S.PaidUnit); absent when one of them was
--- never bought (gathered, disenchanted, or bought before the records) or
--- the enchant is not known; 0 with the client's materials only. It is
--- kept apart: `v` and `t` stay as they are.
-function S.Service(spell, ench, money, items)
-	items = items or {}
-	local e = { at = ns.Now(), s = spell, e = ench, m = math.max(0, floor(tonumber(money) or 0)) }
-	local got = false
-	for id, n in pairs(items) do
-		e.r = e.r or {}
-		e.r[id] = n
-		got = true
+-- The tip is the money and the items' value less what the player's own
+-- materials were worth: what the client handed over counts against what
+-- one cast takes, the rest came from the player's bags, at today's value
+-- (S.Materials: the one valuation). An enchant the addon cannot tell (no
+-- recipe) keeps every item as materials and counts its money whole only
+-- when the client brought some; otherwise its tip is unknown, as it is
+-- when one of the player's own materials has no price. The historical cost
+-- `c` is the same units at the average price the player paid for each
+-- item (the addon's own purchase records, S.PaidUnit); absent when one of
+-- them was never bought (gathered, disenchanted, or bought before the
+-- records) or the enchant is not known; 0 with the client's materials
+-- only. It is kept apart: `v` and `t` stay as they are.
+function S.Service(spell, ench, money, items, at)
+	local e = { at = at or ns.Now(), s = spell, e = ench, m = math.max(0, floor(tonumber(money) or 0)) }
+	local rest = {}
+	for id, n in pairs(items or {}) do
+		n = floor(tonumber(n) or 0)
+		if n > 0 then rest[id] = n end
 	end
 	local r = spell and S.Recipe(spell)
-	if r and #r.r > 0 then
-		local m = S.Materials(spell)
-		local mine, full, value, paid = 0, 0, 0, 0
-		for k, x in ipairs(r.r) do
-			local id, need = tonumber(x[1]), tonumber(x[2]) or 1
-			local from = math.min(need, items[id] or 0)
-			if from >= need then full = full + 1 end
-			if from < need then
-				mine = mine + 1
-				local unit = m and m.parts[k] and m.parts[k].unit
-				value = (value and unit) and (value + unit * (need - from)) or nil
-				local cost = S.PaidUnit(id)
-				paid = (paid and cost) and (paid + cost * (need - from)) or nil
-			end
-		end
-		e.mats = (mine == 0 and "client") or ((full == 0 and not got) and "own") or "mixed"
-		e.v = value
-		e.c = paid and floor(paid + 0.5) or nil
-		e.t = value and (e.m - value) or nil
-	else
+	if not (r and #r.r > 0) then
+		local got = next(rest) ~= nil
+		if got then e.r = rest end
 		e.mats = got and "client" or "own"
 		e.t = got and e.m or nil
+		return e
 	end
+	local m = S.Materials(spell)
+	local mine, any, value, paid = 0, false, 0, 0
+	for k, x in ipairs(r.r) do
+		local id, need = tonumber(x[1]), tonumber(x[2]) or 1
+		local from = math.min(need, id and rest[id] or 0)
+		if from > 0 then
+			e.r = e.r or {}
+			e.r[id] = (e.r[id] or 0) + from
+			rest[id] = rest[id] - from
+			if rest[id] <= 0 then rest[id] = nil end
+			any = true
+		end
+		if from < need then
+			mine = mine + 1
+			local unit = m and m.parts[k] and m.parts[k].unit
+			value = (value and unit) and (value + unit * (need - from)) or nil
+			local cost = S.PaidUnit(id)
+			paid = (paid and cost) and (paid + cost * (need - from)) or nil
+		end
+	end
+	if next(rest) then
+		e.ti = rest
+		local tv
+		for id, n in pairs(rest) do
+			local unit = S.ItemValue(id)
+			if unit then tv = (tv or 0) + unit * n end
+		end
+		e.tv = tv and floor(tv + 0.5) or nil
+	end
+	e.mats = (mine == 0 and "client") or (not any and "own") or "mixed"
+	e.v = value
+	e.c = paid and floor(paid + 0.5) or nil
+	e.t = value and (e.m + (e.tv or 0) - value) or nil
 	return e
 end
 
--- Keeps a service in the character's saved data (the last S.LOG).
+-- A service's id, the app's key to update it rather than add it twice:
+-- «<at>-<spell or 0>», with «-2», «-3» when that one is taken (in the log
+-- or among the ones taken off it).
+function S.NewId(list, e, removed)
+	local base = string.format("%d-%d", floor(tonumber(e.at) or 0), floor(tonumber(e.s) or 0))
+	local used = {}
+	for _, x in ipairs(list or {}) do
+		if type(x) == "table" and x.id ~= nil then used[tostring(x.id)] = true end
+	end
+	for id in pairs(type(removed) == "table" and removed or {}) do used[tostring(id)] = true end
+	local id, k = base, 1
+	while used[id] do
+		k = k + 1
+		id = base .. "-" .. k
+	end
+	return id
+end
+
+-- Every service of the log with its id: those logged before ids get
+-- theirs in the log's order (the app derives the same ones for a save
+-- that has none). Returns how many were given one.
+function S.EnsureIds(list, removed)
+	local n = 0
+	for _, e in ipairs(type(list) == "table" and list or {}) do
+		if type(e) == "table" and e.id == nil then
+			e.id = S.NewId(list, e, removed)
+			n = n + 1
+		end
+	end
+	return n
+end
+
+-- Keeps a service in the character's saved data (the last S.LOG), with its
+-- id.
 function S.Log(e)
 	local c = ns.Char()
 	if not c then return nil end
 	c.services = type(c.services) == "table" and c.services or {}
+	S.EnsureIds(c.services, c.servicesRemoved)
+	if e.id == nil then e.id = S.NewId(c.services, e, c.servicesRemoved) end
 	c.services[#c.services + 1] = e
 	while #c.services > S.LOG do table.remove(c.services, 1) end
 	return e
 end
 
+-- ------------------------------------------- a service's several trades
+-- A customer often trades several times with the enchanter, usually in a
+-- party: the materials first, then the item in the slot not traded while
+-- the enchanter casts, then the payment (money, or an item given as a
+-- tip). Each completed trade is kept per partner in this file's memory
+-- only (never saved, the names included): when, the items and the money
+-- received, the items and the money the player gave, and for a service
+-- trade the id of its record. SESSION_TRADES trades a partner,
+-- SESSION_PARTNERS partners, SESSION_KEEP seconds.
+--
+-- A service gathers its partner's trades of the BEFORE seconds before it
+-- and of the AFTER seconds after it: one cast's reagents from its own
+-- trade first, then from the trades before it (the newest first), then
+-- from those after it (a client paying the materials back); the money and
+-- every other item of a trade go to the service that trade belongs to
+-- (one in its own trade; a trade AFTER seconds after a service belongs to
+-- it, the most recent one; else a trade BEFORE seconds before one belongs
+-- to the next). Each time a trade with a partner completes, their
+-- services are worked out again and rewritten in place: a record changed
+-- after it was logged gets `u`, the time of that change.
+S.SESSION_TRADES, S.SESSION_PARTNERS, S.SESSION_KEEP = 10, 20, 3600
+S.BEFORE, S.AFTER = 1200, 600
+-- partner → { last, cut (the newest trade let go), trades = { { at, got =
+-- { [itemID] = n }, money, gave = { [itemID] = n }, paid, svc, spell } } }
+S.sessions = {}
+
+local function copyCounts(t)
+	local out = {}
+	for id, n in pairs(type(t) == "table" and t or {}) do
+		n = tonumber(n)
+		if n and n > 0 then out[id] = n end
+	end
+	return out
+end
+
+-- What a trade's snapshot brought: the units received less those the
+-- player put in, by item, and the money (theirs less the player's).
+local function netOf(snap)
+	local items = copyCounts(snap.items)
+	for id, n in pairs(copyCounts(snap.mine)) do
+		if items[id] then
+			items[id] = items[id] - n
+			if items[id] <= 0 then items[id] = nil end
+		end
+	end
+	return items, math.max(0, tonumber(snap.money) or 0)
+end
+
+-- The trades kept: SESSION_KEEP seconds, SESSION_TRADES a partner,
+-- SESSION_PARTNERS partners (the one traded with longest ago goes).
+function S.PruneSessions(now)
+	now = now or ns.Now()
+	local n = 0
+	for name, p in pairs(S.sessions) do
+		while p.trades[1] and (now - p.trades[1].at > S.SESSION_KEEP or #p.trades > S.SESSION_TRADES) do
+			p.cut = math.max(p.cut or 0, p.trades[1].at)
+			table.remove(p.trades, 1)
+		end
+		if p.trades[1] then n = n + 1 else S.sessions[name] = nil end
+	end
+	while n > S.SESSION_PARTNERS do
+		local oldest, at
+		for name, p in pairs(S.sessions) do
+			if not at or p.last < at then oldest, at = name, p.last end
+		end
+		S.sessions[oldest] = nil
+		n = n - 1
+	end
+end
+
+-- A completed trade kept in memory for its partner (`partner`: the name
+-- the trade window gave). Returns the trade kept, or nil without a name.
+function S.NoteTrade(partner, snap, now)
+	if type(partner) ~= "string" or partner == "" or type(snap) ~= "table" then return nil end
+	now = now or ns.Now()
+	local p = S.sessions[partner] or { trades = {} }
+	S.sessions[partner] = p
+	local x = { at = now, got = copyCounts(snap.items), gave = copyCounts(snap.mine),
+		money = math.max(0, tonumber(snap.got or snap.money) or 0), paid = math.max(0, tonumber(snap.gave) or 0) }
+	p.trades[#p.trades + 1] = x
+	p.last = now
+	S.PruneSessions(now)
+	return x
+end
+
+-- The service trade a trade of the list belongs to: itself; else the most
+-- recent service AFTER seconds before it; else the next one BEFORE seconds
+-- after it; else none.
+local function ownerOf(trades, i)
+	local x = trades[i]
+	if x.svc then return i end
+	for j = i - 1, 1, -1 do
+		if trades[j].svc then
+			if x.at - trades[j].at <= S.AFTER then return j end
+			break
+		end
+	end
+	for j = i + 1, #trades do
+		if trades[j].svc then
+			if trades[j].at - x.at <= S.BEFORE then return j end
+			break
+		end
+	end
+	return nil
+end
+
+-- What each service of a partner's trades gathered: { [index of its
+-- trade] = { money, items = { [itemID] = units } } }, by the rule above.
+function S.Gather(p)
+	local trades = p.trades
+	local left = {}
+	for i, x in ipairs(trades) do left[i] = copyCounts(x.got) end
+	local out = {}
+	for j, s in ipairs(trades) do
+		if s.svc then
+			local items = {}
+			out[j] = { money = 0, items = items }
+			local order = { j }
+			for i = j - 1, 1, -1 do
+				if s.at - trades[i].at > S.BEFORE then break end
+				if not trades[i].svc then order[#order + 1] = i end
+			end
+			for i = j + 1, #trades do
+				if trades[i].at - s.at > S.AFTER then break end
+				if not trades[i].svc then order[#order + 1] = i end
+			end
+			local r = s.spell and S.Recipe(s.spell)
+			for _, x in ipairs(r and r.r or {}) do
+				local id, need = tonumber(x[1]), tonumber(x[2]) or 1
+				for _, i in ipairs(id and order or {}) do
+					if need <= 0 then break end
+					local n = math.min(need, left[i][id] or 0)
+					if n > 0 then
+						left[i][id] = left[i][id] - n
+						items[id] = (items[id] or 0) + n
+						need = need - n
+					end
+				end
+			end
+		end
+	end
+	for i, x in ipairs(trades) do
+		local j = ownerOf(trades, i)
+		local o = j and out[j]
+		if o then
+			o.money = o.money + x.money - x.paid
+			for id, n in pairs(left[i]) do
+				if n > 0 then o.items[id] = (o.items[id] or 0) + n end
+			end
+			for id, n in pairs(x.gave) do o.items[id] = (o.items[id] or 0) - n end
+		end
+	end
+	for _, o in pairs(out) do
+		o.money = math.max(0, o.money)
+		for id, n in pairs(o.items) do
+			if n <= 0 then o.items[id] = nil end
+		end
+	end
+	return out
+end
+
+-- The player's word that a service's materials were the client's: no own
+-- materials, the tip is all the money and the items' value.
+local function clientMats(e)
+	e.mats, e.v, e.c = "client", nil, nil
+	e.t = (tonumber(e.m) or 0) + (tonumber(e.tv) or 0)
+end
+
+local FIELDS = { "m", "r", "ti", "tv", "mats", "v", "c", "t" }
+local function same(a, b)
+	if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+	for k, v in pairs(a) do
+		if b[k] ~= v then return false end
+	end
+	for k in pairs(b) do
+		if a[k] == nil then return false end
+	end
+	return true
+end
+
+-- A logged service `e` takes the figures worked out again (`n`); one the
+-- player corrected keeps the client's materials. `now`: the time of the
+-- change, set as `u` when something changed. Returns true then.
+function S.Apply(e, n, now)
+	if e.fix then clientMats(n) end
+	local changed = false
+	for _, f in ipairs(FIELDS) do
+		if not same(e[f], n[f]) then
+			e[f] = n[f]
+			changed = true
+		end
+	end
+	if changed and now then e.u = now end
+	return changed
+end
+
+-- The services of a partner's trades worked out again and written in
+-- place. `fresh`: the id of the one just logged (not an update). A service
+-- taken off the log stays off; one whose earlier trades already left the
+-- memory is kept as it is. Returns how many were updated.
+function S.SettlePartner(partner, now, fresh)
+	local p = partner and S.sessions[partner]
+	if not p then return 0 end
+	now = now or ns.Now()
+	local byId = {}
+	for _, e in ipairs(S.Services()) do
+		if type(e) == "table" and e.id ~= nil then byId[e.id] = e end
+	end
+	local n = 0
+	for j, o in pairs(S.Gather(p)) do
+		local s = p.trades[j]
+		local e = byId[s.svc]
+		if e and not (p.cut and s.at - S.BEFORE <= p.cut) then
+			local x = S.Service(s.spell, e.e, o.money, o.items, e.at)
+			if S.Apply(e, x, e.id ~= fresh and now or nil) and e.id ~= fresh then n = n + 1 end
+		end
+	end
+	return n
+end
+
 -- A trade completed: a service when the item not traded carries an
 -- enchantment (or got the enchant the player cast during the trade). The
--- row of the player served (the enchant's, else the trade's) is marked
--- «servizio fatto» and stays until it expires or is taken away.
+-- trade is kept for its partner (memory only), and that partner's services
+-- are worked out again: a trade with the materials before, the payment
+-- after. The row of the player served (the enchant's, else the trade's)
+-- is marked «servizio fatto» and stays until it expires or is taken away.
 function S.Complete(t, how)
 	if t.done then return nil end
 	t.done = true
 	S.completion = how
 	local snap = t.snap
 	if not snap then return nil end
+	local now = ns.Now()
 	local known = S.Known()
 	local named = snap.ench and S.Named(snap.ench, known)
 	local spell = t.cast or (named and named.spell) or nil
 	local ench = snap.ench
 	if not ench and t.cast and snap.item then ench = S.Recipe(t.cast) and S.Recipe(t.cast).name end
-	if not ench then return nil end
-	local e = S.Log(S.Service(spell, ench, snap.money, snap.items))
+	local x = S.NoteTrade(t.partner, snap, now)
+	local e
+	if ench then
+		local items, money = netOf(snap)
+		e = S.Log(S.Service(spell, ench, money, items, now))
+		if x and e then x.svc, x.spell = e.id, spell end
+	end
+	local updated = x and S.SettlePartner(t.partner, now, e and e.id) or 0
+	if not e then
+		-- A payment after a service: its record changed.
+		if updated > 0 then S.Refresh() end
+		return nil
+	end
 	local row
 	if t.partner and spell then
 		local name = shortName(t.partner)
@@ -3636,6 +3985,80 @@ function S.Complete(t, how)
 	-- The panel's footer and the terminal's services show it.
 	S.Refresh()
 	return e
+end
+
+-- ------------------------------------------- correcting a logged service
+-- A right click on a service (the terminal's «I tuoi servizi»): «I
+-- materiali erano del cliente» sets the client's materials (no own
+-- materials: the tip is the money and the items' value; `fix`), «Togli dal
+-- registro» takes it off the log and keeps its id in `servicesRemoved =
+-- { [id] = time }` for REMOVED_KEEP seconds, so that the app takes it
+-- away too. No figure is typed.
+S.REMOVED_KEEP = 30 * 86400
+
+-- The ids taken off the log older than REMOVED_KEEP go (the table with
+-- its last one).
+function S.PruneRemoved(c, now)
+	if type(c) ~= "table" or type(c.servicesRemoved) ~= "table" then return 0 end
+	now = now or ns.Now()
+	local gone = 0
+	for id, at in pairs(c.servicesRemoved) do
+		if type(at) ~= "number" or now - at > S.REMOVED_KEEP then
+			c.servicesRemoved[id] = nil
+			gone = gone + 1
+		end
+	end
+	if next(c.servicesRemoved) == nil then c.servicesRemoved = nil end
+	return gone
+end
+
+-- «I materiali erano del cliente»: the service `e` of the log.
+function S.FixService(e, now)
+	local c = charRecord()
+	local list = c and type(c.services) == "table" and c.services or {}
+	for _, x in ipairs(list) do
+		if x == e then
+			S.EnsureIds(list, c.servicesRemoved)
+			clientMats(e)
+			e.fix = true
+			e.u = now or ns.Now()
+			S.Refresh()
+			return true
+		end
+	end
+	return false
+end
+
+-- «Togli dal registro»: the service `e` leaves the log; its id is kept for
+-- the app.
+function S.RemoveService(e, now)
+	local c = charRecord()
+	local list = c and type(c.services) == "table" and c.services or {}
+	now = now or ns.Now()
+	for i, x in ipairs(list) do
+		if x == e then
+			S.EnsureIds(list, c.servicesRemoved)
+			table.remove(list, i)
+			c.servicesRemoved = type(c.servicesRemoved) == "table" and c.servicesRemoved or {}
+			c.servicesRemoved[x.id] = now
+			S.PruneRemoved(c, now)
+			S.Refresh()
+			return true
+		end
+	end
+	return false
+end
+
+-- A logged service's menu beside `anchor` (the terminal's row).
+function S.OpenServiceMenu(e, anchor)
+	if type(e) ~= "table" then return nil end
+	local f = buildPick()
+	S.pick = { service = e, mode = "service", offset = 0, anchor = anchor }
+	f:ClearAllPoints()
+	f:SetPoint("TOPLEFT", anchor or S.frame or UIParent, anchor and "TOPRIGHT" or "CENTER", 4, 0)
+	f:Show()
+	S.RefreshPick()
+	return f
 end
 
 function S.OnTradeClosed()
@@ -3794,9 +4217,15 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID) S.OnCast(unit, s
 -- At login: the demand's old hours and weeks go; the ages in the panel
 -- and the terminal's Services tab move on and the old requests go (every
 -- 20 seconds: S.Tick); the listening is counted (a tick about every
--- minute, cheap: a few reads).
+-- minute, cheap: a few reads). The services logged before ids get theirs;
+-- the ids taken off the log older than 30 days go.
 function S.OnLogin()
 	S.Prune(nil, nil, true)
+	local c = charRecord()
+	if c then
+		if type(c.services) == "table" then S.EnsureIds(c.services, c.servicesRemoved) end
+		S.PruneRemoved(c)
+	end
 	if not (C_Timer and C_Timer.NewTicker) then return end
 	if not S.ticker then
 		S.ticker = C_Timer.NewTicker(20, function() ns.Safe(S.Tick) end)

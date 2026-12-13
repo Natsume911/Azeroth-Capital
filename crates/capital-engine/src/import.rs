@@ -381,9 +381,10 @@ impl Engine {
             self.db().upsert_farm_totals(&export.farm_totals)?;
         }
         // The enchanting services (each in the ledger as income of its own
-        // kind, once), and the listening for requests: the hours of the
-        // last 30 days, the weeks of the player's record.
-        let (services, entries) = self.keep_services(&export.services, &export.effects)?;
+        // kind, once, updated when a later save says more of it; those the
+        // player took off the log go), and the listening for requests: the
+        // hours of the last 30 days, the weeks of the player's record.
+        let (services, entries) = self.keep_services(&export.services, &export.services_removed, &export.effects)?;
         report.services = services;
         report.ledger_new += entries;
         let demand: Vec<_> = export

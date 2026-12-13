@@ -2,8 +2,11 @@
 //! record of the services sold, and the requests for enchants the addon
 //! heard in chat while it was listening, counted without any name.
 //!
-//! * [`ServiceRecord`]: one service, as the trade window showed it (when,
-//!   the enchant, the money received, whose materials, the tip);
+//! * [`ServiceRecord`]: one service, as the addon gathered it from the
+//!   trades with one player (when, the enchant, the money received, whose
+//!   materials, the items given as a tip, the tip), kept by its id and
+//!   updated in place when a later save says more of it;
+//! * [`ServiceRemoval`]: a service the player took off the addon's log;
 //! * [`DemandBucket`]: an hour (or a week) of listening: the seconds the
 //!   addon listened, the generic asks, the lines it could not read, and the
 //!   asks for each enchant ([`DemandKey`]);
@@ -75,10 +78,17 @@ pub const MIN_FUNNEL_REQUESTS: u64 = 10;
 pub const MATS: [&str; 3] = ["client", "own", "mixed"];
 
 /// One service, as the addon logged it (`services` of a character): never
-/// the other player's name.
+/// the other player's name. The addon gathers the trades with the same
+/// player (the materials before, the payment or an item after) and updates
+/// the record in place, so the app keys it by (character, [`Self::id`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServiceRecord {
     pub character_id: String,
+    /// The addon's id (`<at>-<spell or 0>`, with `-2`, `-3` when taken):
+    /// the key a later save updates the service by; [`derived_id`] for an
+    /// entry saved before ids.
+    #[serde(default)]
+    pub id: String,
     pub at: Timestamp,
     /// The enchant's spell, when the addon could tell it.
     pub spell_id: Option<u32>,
@@ -97,22 +107,54 @@ pub struct ServiceRecord {
     /// records, when known (their historical cost).
     #[serde(default)]
     pub own_cost: Option<Copper>,
-    /// The money less the player's own materials (negative when the
-    /// service cost more than it brought); `None` when not known.
+    /// The money and the items' value less the player's own materials
+    /// (negative when the service cost more than it brought); `None` when
+    /// not known.
     pub tip: Option<Copper>,
+    /// Items received as a tip (not the enchant's reagents, or beyond one
+    /// cast): (item, units).
+    #[serde(default)]
+    pub tip_items: Vec<(ItemId, u64)>,
+    /// What those items are worth, by the addon's valuation; `None` when
+    /// none has a value.
+    #[serde(default)]
+    pub items_value: Option<Copper>,
+    /// When a later trade, or the player's correction, last changed it.
+    #[serde(default)]
+    pub updated: Option<Timestamp>,
+    /// The player said the materials were the client's.
+    #[serde(default)]
+    pub fixed: bool,
+}
+
+/// The id of a service saved before ids: `<at>-<spell or 0>`, as the addon
+/// gives it at login (a suffix `-2`, `-3` when the same one is taken: the
+/// decoder adds it in the log's order).
+pub fn derived_id(at: Timestamp, spell_id: Option<u32>) -> String {
+    format!("{at}-{}", spell_id.unwrap_or(0))
+}
+
+/// A service the player took off the addon's log (`servicesRemoved =
+/// { [id] = time }` of a character, kept 30 days): the app removes it too.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceRemoval {
+    pub character_id: String,
+    pub id: String,
+    pub at: Timestamp,
 }
 
 impl ServiceRecord {
-    /// The ledger's id of the service: one per character, time, enchant
-    /// and money, so that the same service read again is kept once.
+    /// The ledger's id of the service: one per character and service id,
+    /// so that the same service read again, with more money or not, is
+    /// the same line.
     pub fn ledger_id(&self) -> String {
-        let raw = format!("{}|{}|{}|{}", self.character_id, self.at, self.spell_id.unwrap_or(0), self.money);
-        format!("svc-{:016x}", crate::ledger::fnv1a(raw.as_bytes()))
+        service_ledger_id(&self.character_id, &self.id)
     }
 
     /// The service in the ledger: income of its own kind
     /// ([`EntryKind::Service`]), the money received under the enchant's
-    /// name, no item and no other player. Read again, the same id.
+    /// name, no item and no other player. Read again, the same id (and
+    /// the amount a later save says).
     pub fn ledger_entry(&self, name: &str) -> LedgerEntry {
         LedgerEntry {
             id: self.ledger_id(),
@@ -128,6 +170,12 @@ impl ServiceRecord {
             note: None,
         }
     }
+}
+
+/// The ledger's id of a character's service `id`.
+pub fn service_ledger_id(character_id: &str, id: &str) -> String {
+    let raw = format!("{character_id}|{id}");
+    format!("svc-{:016x}", crate::ledger::fnv1a(raw.as_bytes()))
 }
 
 /// The equipment slots of an ask by slot and stat, as the addon keys them.
@@ -395,9 +443,13 @@ mod tests {
         assert_eq!(all[&DemandKey::Spell(13_935)], 3);
         assert_eq!(all[&DemandKey::Spell(20_034)], 5);
         assert_eq!(all.len(), 3, "an odd key is left out");
-        let s = ServiceRecord { character_id: "Player-1-0000000A".into(), at: 1_765_000_000, spell_id: Some(13_935), money: 5_000, ..Default::default() };
+        let s = ServiceRecord { character_id: "Player-1-0000000A".into(), id: derived_id(1_765_000_000, Some(13_935)), at: 1_765_000_000, spell_id: Some(13_935), money: 5_000, ..Default::default() };
+        assert_eq!(s.id, "1765000000-13935");
+        assert_eq!(derived_id(5, None), "5-0");
         assert_eq!(s.ledger_id(), ServiceRecord { tip: Some(5_000), ..s.clone() }.ledger_id(), "the same service whatever else it says");
-        assert_ne!(s.ledger_id(), ServiceRecord { money: 5_001, ..s.clone() }.ledger_id());
+        assert_eq!(s.ledger_id(), ServiceRecord { money: 5_001, items_value: Some(9), ..s.clone() }.ledger_id(), "more money later: the same line");
+        assert_ne!(s.ledger_id(), ServiceRecord { id: "1765000000-13935-2".into(), ..s.clone() }.ledger_id(), "another id: another line");
+        assert_ne!(s.ledger_id(), ServiceRecord { character_id: "Player-1-0000000B".into(), ..s.clone() }.ledger_id(), "another character's");
         assert!(s.ledger_id().starts_with("svc-"));
     }
 

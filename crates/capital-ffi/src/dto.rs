@@ -4727,6 +4727,8 @@ pub struct ServiceCharacterDto {
 /// One enchanting service sold («I tuoi servizi»).
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct ServiceLineDto {
+    /// The addon's id of the service (with the character, its key).
+    pub service_id: String,
     pub at: i64,
     pub character: String,
     pub spell_id: Option<u32>,
@@ -4734,19 +4736,25 @@ pub struct ServiceLineDto {
     pub enchant: String,
     /// Money received.
     pub money: i64,
-    /// The money less the player's own materials (below zero when they
-    /// cost more); none when not known.
+    /// What the items given as a tip are worth; none when no item was given
+    /// or none has a value.
+    pub items_value: Option<i64>,
+    /// The money and the items' value less the player's own materials
+    /// (below zero when they cost more); none when not known.
     pub tip: Option<i64>,
     /// The player's own materials used: their market value then, and what
     /// the player paid for them (historical cost); none when not known, 0
     /// with the client's materials.
     pub own_value: Option<i64>,
     pub own_cost: Option<i64>,
-    /// The money less the value, and less the cost, when known.
+    /// The money and the items' value less the value, and less the cost,
+    /// when known.
     pub profit_at_value: Option<i64>,
     pub profit_at_cost: Option<i64>,
     /// `client`, `own`, `mixed`, or empty when not said.
     pub mats: String,
+    /// The player corrected it in game: the materials were the client's.
+    pub fixed: bool,
 }
 
 /// The last 30 days from the requests heard to the services sold.
@@ -4817,13 +4825,16 @@ pub struct ServicesDto {
     /// their median (from `min_tip_services`), with the client's materials.
     pub services: u32,
     pub received: i64,
+    /// The items given as a tip: their value, and the services with one.
+    pub items_value: i64,
+    pub items_services: u32,
     pub tips_counted: u32,
     pub median_tip: Option<i64>,
     pub client_services: u32,
     pub client_share: Option<f64>,
     /// The own materials: their value then and their historical cost, each
     /// over the services where it is known (and how many), and the money
-    /// less each over the same services.
+    /// and the items' value less each over the same services.
     pub own_value: i64,
     pub own_value_services: u32,
     pub own_cost: i64,
@@ -4861,6 +4872,8 @@ impl From<engine::services::ServicesView> for ServicesDto {
             characters: v.characters.into_iter().map(|c| ServiceCharacterDto { id: c.id, name: c.name }).collect(),
             services: v.services,
             received: v.received,
+            items_value: v.items_value,
+            items_services: v.items_services,
             tips_counted: v.tips_counted,
             median_tip: v.median_tip,
             client_services: v.client_services,
@@ -4875,17 +4888,20 @@ impl From<engine::services::ServicesView> for ServicesDto {
                 .recent
                 .into_iter()
                 .map(|s| ServiceLineDto {
+                    service_id: s.id,
                     at: s.at,
                     character: s.character,
                     spell_id: s.spell_id,
                     enchant: s.enchant,
                     money: s.money,
+                    items_value: s.items_value,
                     tip: s.tip,
                     own_value: s.own_value,
                     own_cost: s.own_cost,
                     profit_at_value: s.profit_at_value,
                     profit_at_cost: s.profit_at_cost,
                     mats: s.mats,
+                    fixed: s.fixed,
                 })
                 .collect(),
             listen_hours: v.listen_hours,

@@ -764,12 +764,18 @@ CREATE TABLE farm_source (
 ) WITHOUT ROWID;
 "#,
     // 19 — enchanting services, as the addon logged them: the player's own
-    // record, kept as long as the rest of it (the enchant's spell, 0 when
-    // the addon could not tell it; the money received; the materials the
-    // client handed over, `received` a JSON list of [item, units]; whose
-    // materials one cast used, `client`, `own`, `mixed` or ''; what the
-    // player's own were worth then and what the player paid for them, when
-    // known; the tip), never the other player's name. And the listening
+    // record, kept as long as the rest of it, one row a character and the
+    // addon's id of the service (`<at>-<spell or 0>`: a later save that says
+    // more of it, the payment after or the player's correction, updates the
+    // row), never the other player's name: the enchant's spell, 0 when the
+    // addon could not tell it; the money received; the materials the client
+    // handed over, `received` a JSON list of [item, units]; whose materials
+    // one cast used, `client`, `own`, `mixed` or ''; what the player's own
+    // were worth then and what the player paid for them, when known; the
+    // tip; the items given as a tip, `tip_items` [item, units], and their
+    // value; when a later trade or the correction last changed it, and
+    // whether the player corrected it. (Changed in place before 0.12.0
+    // shipped: Store::migrate rebuilds a test build's table.) And the listening
     // for enchanting requests, an hour or a week a row (`span` 'h' or 'w'):
     // the seconds listened, the generic asks, the lines not read, the asks
     // for enchants the character knows (`known`, a JSON list of [spell,
@@ -780,6 +786,7 @@ CREATE TABLE farm_source (
     r#"
 CREATE TABLE service (
     character_id TEXT    NOT NULL,
+    id           TEXT    NOT NULL,
     at           INTEGER NOT NULL,
     spell_id     INTEGER NOT NULL,
     money        INTEGER NOT NULL,
@@ -789,7 +796,11 @@ CREATE TABLE service (
     own_value    INTEGER,
     own_cost     INTEGER,
     tip          INTEGER,
-    PRIMARY KEY (character_id, at, spell_id, money)
+    tip_items    TEXT    NOT NULL DEFAULT '[]',
+    items_value  INTEGER,
+    updated      INTEGER,
+    fixed        INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (character_id, id)
 ) WITHOUT ROWID;
 
 CREATE TABLE demand_bucket (
@@ -814,3 +825,17 @@ CREATE TABLE demand_bucket (
 /// before its SQL runs, the invoices keyed with those names get ids
 /// without them ([`crate::Store`]'s migration does it).
 pub const NO_NAMES: usize = 11;
+
+/// The migration (1-based) that made the `service` table. It changed in
+/// place before 0.12.0 shipped (the service's id, the items given as a
+/// tip): a database a test build made with the earlier table gets the
+/// table rebuilt when it opens ([`crate::Store`]'s migration does it).
+pub const SERVICES: usize = 19;
+
+/// The `service` table's statement, as migration [`SERVICES`] makes it.
+pub fn service_table_sql() -> &'static str {
+    let sql = MIGRATIONS[SERVICES - 1];
+    let start = sql.find("CREATE TABLE service (").expect("migration 19 makes the service table");
+    let end = start + sql[start..].find(") WITHOUT ROWID;").expect("the service table ends") + ") WITHOUT ROWID;".len();
+    &sql[start..end]
+}

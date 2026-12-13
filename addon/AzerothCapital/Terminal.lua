@@ -814,11 +814,16 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 		b.left:SetPoint("LEFT", b, "LEFT", 22, 0)
 		b.right = text(b, "GameFontHighlightSmall", rightWidth, "RIGHT")
 		b.right:SetPoint("RIGHT", b, "RIGHT", -2, 0)
-		-- A row's own action, else its item in the Market tab. An item's row
-		-- right-clicked opens it at the auction house (or copies its name);
-		-- shift-clicked, its link goes in the chat.
+		-- A row's own action, else its item in the Market tab. A row with a
+		-- menu of its own (a line's sixth field) opens it on a right click;
+		-- an item's row right-clicked opens it at the auction house (or
+		-- copies its name); shift-clicked, its link goes in the chat.
 		if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
 		b:SetScript("OnClick", function(self, button)
+			if button == "RightButton" and self.menu then
+				ns.Safe(self.menu, self)
+				return
+			end
 			if self.item and ns.Items and ns.Items.Click(self.item, nil, button) then return end
 			if self.click then ns.Safe(self.click) elseif self.item then ns.Safe(T.ShowItem, self.item) end
 		end)
@@ -873,14 +878,14 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 				b.left:SetText(l[1] or "")
 				b.right:SetText(l[2] or "")
 				-- (false, not nil: a field left unset is never read as set)
-				b.item, b.tip, b.click = l[3] or false, l[4] or false, l[5] or false
+				b.item, b.tip, b.click, b.menu = l[3] or false, l[4] or false, l[5] or false, l[6] or false
 				local icon = iconOf(l[3])
 				if icon then b.icon:SetTexture(icon) b.icon:Show() else b.icon:Hide() end
 				b:Show()
 			elseif r == 1 and empty then
 				b.left:SetText(GREY .. empty .. "|r")
 				b.right:SetText("")
-				b.item, b.tip, b.click = false, false, false
+				b.item, b.tip, b.click, b.menu = false, false, false, false
 				b.icon:Hide()
 				b:Show()
 			else
@@ -1466,14 +1471,18 @@ function T.WeekLines(w)
 end
 
 -- «I tuoi servizi»: the last ones, when, the enchant, what came in and the
--- tip. `s`: S.ServiceSummary.
+-- tip (the items given as a tip included). A right click corrects one or
+-- takes it off the log (Services.lua's menu). `s`: S.ServiceSummary.
 function T.ServiceLogLines(s)
 	local S = ns.Services
 	local lines = {}
 	for _, e in ipairs(s.last) do
 		local name = S.Readable(e.e or "?")
 		local tip = tonumber(e.t) and (" · " .. ns.T("mancia ", "tip ") .. ns.Signed(e.t)) or ""
-		lines[#lines + 1] = { S.Ago(e.at) .. " · " .. S.ShortName(name), ns.Coins(tonumber(e.m) or 0) .. tip, nil, { name, S.Ago(e.at), S.ServiceLine(e) } }
+		lines[#lines + 1] = { S.Ago(e.at) .. " · " .. S.ShortName(name), ns.Coins(tonumber(e.m) or 0) .. tip, nil,
+			{ name, S.Ago(e.at), S.ServiceLine(e), ns.T("Clic destro: «I materiali erano del cliente» o «Togli dal registro».",
+				"Right click: «The materials were the client's» or «Remove from the log».") },
+			nil, function(b) S.OpenServiceMenu(e, b) end }
 	end
 	return lines
 end
@@ -1486,13 +1495,17 @@ function T.ServiceSummaryText(s)
 	return string.format(ns.T("Servizi: %d questa settimana, %d in tutto · ricevuti %s · %s", "Services: %d this week, %d in all · received %s · %s"), s.week, s.n, ns.Coins(s.m), median)
 end
 function T.ServiceSummaryTip(s)
+	local tvn = tonumber(s.tvn) or 0
+	local items = (tvn == 1 and string.format(ns.T("Mancia in oggetti: %s (1 servizio).", "Tip in items: %s (1 service)."), ns.Coins(s.tv)))
+		or (tvn > 1 and string.format(ns.T("Mancia in oggetti: %s (%d servizi).", "Tip in items: %s (%d services)."), ns.Coins(s.tv), tvn)) or nil
 	return { ns.T("I tuoi servizi", "Your services"),
 		string.format(ns.T("Questa settimana: %d, ricevuti %s.", "This week: %d, received %s."), s.week, ns.Coins(s.weekM)),
 		string.format(ns.T("In tutto: %d, ricevuti %s.", "In all: %d, received %s."), s.n, ns.Coins(s.m)),
+		items or ns.T("Mancia in oggetti: nessuna.", "Tip in items: none."),
 		ns.T("Mancia mediana: metà delle tue mance sta sopra, metà sotto. Dai 3 servizi, quando è sopra zero, la risposta la dice «mancia (di solito …)».",
 			"Median tip: half your tips are above it, half below. From 3 services, when it is above zero, the reply says «tip (usually …)»."),
-		ns.T("Un servizio si registra da solo: uno scambio concluso con l'incantamento sull'oggetto. Mai il nome dell'altro giocatore.",
-			"A service is logged by itself: a trade completed with the enchant on the item. Never the other player's name.") }
+		ns.T("Un servizio si registra da solo: uno scambio concluso con l'incantamento sull'oggetto, con gli scambi con lo stesso giocatore dei 20 minuti prima (i materiali) e dei 10 dopo (il pagamento, anche un oggetto). Mai il nome dell'altro giocatore.",
+			"A service is logged by itself: a trade completed with the enchant on the item, with the trades with the same player of the 20 minutes before (the materials) and the 10 after (the payment, an item too). Never the other player's name.") }
 end
 
 local function buildServices(p)
@@ -1534,6 +1547,8 @@ local function buildServices(p)
 	-- Right: this week, your services.
 	p.week = column(p, ns.T("Questa settimana", "This week"), SV.rx, SV.weekTop, SV.rw, SV.weekRows, 150)
 	p.log = column(p, ns.T("I tuoi servizi", "Your services"), SV.rx, SV.logTop, SV.rw, SV.logRows, 110)
+	-- (the terminal closes a service's menu when it hides)
+	for _, b in ipairs(p.log.rows) do b.terminal = true end
 	p.summary = CreateFrame("Button", nil, p)
 	p.summary:SetSize(SV.rw, 28)
 	p.summary:SetPoint("TOPLEFT", p, "TOPLEFT", SV.rx, SV.summaryTop)

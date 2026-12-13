@@ -2385,6 +2385,8 @@ export interface ServiceCharacterDto {
 
 /** One enchanting service sold («I tuoi servizi»). */
 export interface ServiceLineDto {
+  /** The addon's id of the service (with the character, its key). */
+  service_id: string;
   at: number;
   character: string;
   spell_id: number | null;
@@ -2392,16 +2394,20 @@ export interface ServiceLineDto {
   enchant: string;
   /** Money received. */
   money: number;
-  /** The money less the player's own materials (below zero when they cost more); none when not known. */
+  /** What the items given as a tip are worth; none when no item was given or none has a value. */
+  items_value: number | null;
+  /** The money and the items' value less the player's own materials (below zero when they cost more); none when not known. */
   tip: number | null;
   /** The player's own materials used: their market value then, and what the player paid for them (historical cost); none when not known, 0 with the client's materials. */
   own_value: number | null;
   own_cost: number | null;
-  /** The money less the value, and less the cost, when known. */
+  /** The money and the items' value less the value, and less the cost, when known. */
   profit_at_value: number | null;
   profit_at_cost: number | null;
   /** `client`, `own`, `mixed`, or empty when not said. */
   mats: string;
+  /** The player corrected it in game: the materials were the client's. */
+  fixed: boolean;
 }
 
 /** The last 30 days from the requests heard to the services sold. */
@@ -2463,11 +2469,14 @@ export interface ServicesDto {
   /** The last 400 days: services, money received, those with a tip and their median (from `min_tip_services`), with the client's materials. */
   services: number;
   received: number;
+  /** The items given as a tip: their value, and the services with one. */
+  items_value: number;
+  items_services: number;
   tips_counted: number;
   median_tip: number | null;
   client_services: number;
   client_share: number | null;
-  /** The own materials: their value then and their historical cost, each over the services where it is known (and how many), and the money less each over the same services. */
+  /** The own materials: their value then and their historical cost, each over the services where it is known (and how many), and the money and the items' value less each over the same services. */
   own_value: number;
   own_value_services: number;
   own_cost: number;

@@ -93,8 +93,8 @@ struct ServicesView: View {
 
     private func tipHelp(_ v: ServicesDto) -> String {
         L(
-            "La mancia è quanto hai ricevuto meno quanto valevano i tuoi materiali. La mediana compare da \(v.minTipServices) servizi: con meno non dice ancora nulla.",
-            "The tip is what you received less what your own materials were worth. The median shows from \(v.minTipServices) services: with fewer it says nothing yet."
+            "La mancia è quanto hai ricevuto, con il valore degli oggetti dati come mancia, meno quanto valevano i tuoi materiali. La mediana compare da \(v.minTipServices) servizi: con meno non dice ancora nulla.",
+            "The tip is what you received, with the value of the items given as a tip, less what your own materials were worth. The median shows from \(v.minTipServices) services: with fewer it says nothing yet."
         )
     }
 
@@ -222,8 +222,8 @@ struct ServicesView: View {
         return Panel(
             title: L("I tuoi servizi", "Your services"),
             help: L(
-                "Gli ultimi 20 servizi registrati allo scambio, i più recenti prima. Ognuno è anche in Contabilità, come «Servizio». Il riepilogo copre i 400 giorni: l'utile al valore e quello al costo contano solo i servizi dove quel valore o quel costo si sa.",
-                "The last 20 services logged at the trade window, newest first. Each is also in Accounting, as \"Service\". The summary covers 400 days: the profit at value and the profit at cost count only the services where that value or cost is known."
+                "Gli ultimi 20 servizi registrati allo scambio, i più recenti prima. Un servizio riunisce gli scambi con lo stesso giocatore: i materiali nei 20 minuti prima, il pagamento (denaro o un oggetto) nei 10 dopo. Ognuno è anche in Contabilità, come «Servizio», con il denaro ricevuto. Un servizio corretto o tolto in gioco (clic destro nella scheda Servizi del terminale) lo è anche qui alla sincronizzazione. Il riepilogo copre i 400 giorni: l'utile al valore e quello al costo contano solo i servizi dove quel valore o quel costo si sa.",
+                "The last 20 services logged at the trade window, newest first. A service gathers the trades with the same player: the materials in the 20 minutes before, the payment (money or an item) in the 10 after. Each is also in Accounting, as \"Service\", with the money received. A service corrected or removed in game (right click in the terminal's Services tab) is so here too at the next sync. The summary covers 400 days: the profit at value and the profit at cost count only the services where that value or cost is known."
             )
         ) {
             if v.services > 0 { Text(summary(v)).font(.caption).foregroundStyle(.secondary) }
@@ -235,7 +235,7 @@ struct ServicesView: View {
                     TableColumn(L("Incantamento", "Enchant"), value: \.enchant) { s in
                         Text(s.enchant).lineLimit(1).help(v.characters.count > 1 ? "\(s.enchant) · \(s.character)" : s.enchant)
                     }
-                    TableColumn(L("Ricevuto", "Received"), value: \.money) { s in Text(coins: s.money).numeric() }.width(90)
+                    TableColumn(L("Ricevuto", "Received"), value: \.money) { s in received(s) }.width(min: 90, ideal: 150)
                     TableColumn(L("Valore tuoi materiali", "Value of your materials"), value: \.serviceValueSortKey) { s in
                         Text(coins: s.ownValue).numeric()
                             .help(L("Quanto valevano sul mercato, in quel momento, i materiali tuoi usati (0 con quelli del cliente).", "What your own materials used were worth on the market at the time (0 with the client's)."))
@@ -247,25 +247,56 @@ struct ServicesView: View {
                     }
                     .width(110)
                     TableColumn(L("Mancia", "Tip"), value: \.serviceTipSortKey) { s in
-                        if let tip = s.tip { MoneyText(copper: tip, signed: tip < 0).numeric() } else { Text("—").numeric() }
+                        Group {
+                            if let tip = s.tip { MoneyText(copper: tip, signed: tip < 0).numeric() } else { Text("—").numeric() }
+                        }
+                        .help(L("Ricevuto, con il valore degli oggetti dati come mancia, meno il valore dei tuoi materiali in quel momento.", "Received, with the value of the items given as a tip, less what your own materials were worth at the time."))
                     }
                     .width(90)
                     TableColumn(L("Utile al costo", "Profit at cost"), value: \.serviceProfitAtCostSortKey) { s in
                         if let profit = s.profitAtCost { MoneyText(copper: profit, signed: true).numeric() } else { Text("—").numeric() }
                     }
                     .width(100)
-                    TableColumn(L("Materiali", "Materials"), value: \.serviceMatsSortKey) { s in Text(Self.matsLabel(s.mats)) }
-                        .width(90)
+                    TableColumn(L("Materiali", "Materials"), value: \.serviceMatsSortKey) { s in
+                        if s.fixed {
+                            Text("\(Self.matsLabel(s.mats)) *")
+                                .help(L("Corretto da te in gioco: i materiali erano del cliente.", "Corrected by you in game: the materials were the client's."))
+                        } else {
+                            Text(Self.matsLabel(s.mats))
+                        }
+                    }
+                    .width(90)
                 }
                 .frame(minHeight: CGFloat(min(v.recent.count, 10)) * 26 + 34)
             }
         }
     }
 
-    /// Received, the own materials' value and cost, and the profit at each,
-    /// over the services where each is known.
+    /// The money received, and «+ oggetti 1g 20s» when items were given as
+    /// a tip.
+    @ViewBuilder
+    private func received(_ s: ServiceLineDto) -> some View {
+        if let items = s.itemsValue {
+            HStack(spacing: 4) {
+                Text(coins: s.money).numeric()
+                Text(L("+ oggetti \(Fmt.coins(items))", "+ items \(Fmt.coins(items))")).font(.caption).foregroundStyle(.secondary)
+            }
+            .help(L("Il denaro, più il valore degli oggetti dati come mancia.", "The money, plus the value of the items given as a tip."))
+        } else {
+            Text(coins: s.money).numeric()
+        }
+    }
+
+    /// Received, the items given as a tip, the own materials' value and
+    /// cost, and the profit at each (with the items' value), over the
+    /// services where each is known.
     private func summary(_ v: ServicesDto) -> String {
-        let received = L("Ricevuto \(Fmt.coins(v.received))", "Received \(Fmt.coins(v.received))")
+        var received = L("Ricevuto \(Fmt.coins(v.received))", "Received \(Fmt.coins(v.received))")
+        if v.itemsServices == 1 {
+            received += L(" · mancia in oggetti \(Fmt.coins(v.itemsValue)) (1 servizio)", " · tip in items \(Fmt.coins(v.itemsValue)) (1 service)")
+        } else if v.itemsServices > 1 {
+            received += L(" · mancia in oggetti \(Fmt.coins(v.itemsValue)) (\(v.itemsServices) servizi)", " · tip in items \(Fmt.coins(v.itemsValue)) (\(v.itemsServices) services)")
+        }
         let value = v.profitAtValue.map {
             L("valore dei tuoi materiali \(Fmt.coins(v.ownValue)), utile \(Fmt.signedCoins($0)) (su \(v.ownValueServices) servizi)",
               "value of your materials \(Fmt.coins(v.ownValue)), profit \(Fmt.signedCoins($0)) (over \(v.ownValueServices) services)")
@@ -294,4 +325,4 @@ struct ServicesView: View {
 }
 
 extension ServiceDemandDto: Identifiable { public var id: String { key } }
-extension ServiceLineDto: Identifiable { public var id: String { "\(at)-\(spellId ?? 0)-\(money)-\(character)" } }
+extension ServiceLineDto: Identifiable { public var id: String { "\(character)|\(serviceId)" } }

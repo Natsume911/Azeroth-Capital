@@ -52,7 +52,17 @@
 -- menu from the tab, the path's marks, the week's counts from the demand
 -- (an enchant not known marked; last week's while this one is nearly
 -- empty), the services logged with the median of S.TipMedian, the buyer's
--- button, Today's line and its click. No glyph the game's fonts lack.
+-- button, Today's line and its click. A service over several trades with
+-- the same player: the materials before, the money or an item after (one
+-- record updated in place, `u`), the money before, another player's trade
+-- and the trades outside the windows left out, part of the materials
+-- (mixed, then paid back), units beyond one cast and given back, two
+-- services for one player, the caps of the memory, no name saved; an
+-- item's value (merchant, auction after the cut, disenchanting); the ids
+-- (stable, legacy ones in the log's order, never one taken off); the right
+-- click on a logged service in the terminal («I materiali erano del
+-- cliente», «Togli dal registro» and `servicesRemoved`, kept 30 days). No
+-- glyph the game's fonts lack.
 
 package.path = "./?.lua;" .. package.path
 
@@ -536,14 +546,16 @@ do
 	mock.fire("UI_ERROR_MESSAGE", 41, "Their bags are full.")
 	waiting()
 	check(#services() == 2, "both accepted, then a failure: not logged")
-	-- A trade with nothing enchanted: nothing.
+	-- A trade with nothing enchanted, past the 10 minutes after Buyer's
+	-- service: nothing, and that service as it was.
+	mock.now = mock.now + S.AFTER + 1
 	openTrade("Buyer")
 	put(1, { id = DREAM, n = 8 })
 	mock.trade.targetMoney = 100
 	mock.fire("TRADE_MONEY_CHANGED")
 	mock.fire("UI_INFO_MESSAGE", 40, "Trade done (any text)")
 	mock.fire("TRADE_CLOSED")
-	check(#services() == 2, "no enchantment on the item not traded: no service")
+	check(#services() == 2 and services()[1].m == 5000 and services()[1].u == nil and services()[1].ti == nil, "no enchantment on the item not traded: no service, nothing attached")
 	C_Timer.After = after
 	-- Part of the materials, by the message's name; the enchant told by the
 	-- cast when the window does not name it.
@@ -1889,6 +1901,333 @@ do
 	resting = false
 	T.Select("today")
 	T.frame:Hide()
+	reset()
+end
+
+-- ------------------------------- a service over several trades
+-- The materials in one trade, the enchant in the next, the payment (money
+-- or an item) in a third: one service, worked out from the trades with
+-- the same player kept in memory (20 minutes before, 10 after), updated in
+-- place. Then the right click's corrections from the terminal.
+
+do
+	reset()
+	c.services, c.servicesRemoved, c.fees = nil, nil, nil
+	S.sessions = {}
+	bags[DREAM] = 10
+	S.funnel = { n = 0, p = 0, s = 0, o = 0, c = 0 }
+	-- An item given as a tip that only a merchant buys, and a piece of gear.
+	local GIFT, GEAR = 990911, 990912
+	mock.itemInfo[GIFT] = { "Dono del Cliente", 1, 20, 0, 1, 1234, 7, 0, 0 }
+	mock.itemInfo[GEAR] = { "Elmo del Cliente", 2, 40, 0, 1, 500, 4, 0, 0, "INVTYPE_HEAD" }
+	mock.cachedItems[GIFT], mock.cachedItems[GEAR] = true, true
+	local ORB_NET = ns.CraftQueue.NetOfCut(40000, 500)
+	local DREAM_NET = ns.CraftQueue.NetOfCut(3000, 500)
+	check(S.ItemValue(GIFT) == 1234 and S.ItemValue(ORB) == ORB_NET and ORB_NET == 38000 and S.ItemValue(GEAR) == 500,
+		"an item's value: a merchant's price, the auction's after the cut: " .. tostring(S.ItemValue(ORB)))
+	local offer = ns.Disenchant.CraftOffer
+	ns.Disenchant.CraftOffer = function(id) if id == GEAR then return { unit = 50000 } end return nil end
+	check(S.ItemValue(GEAR) == 50000 and S.ItemValue(GIFT) == 1234, "gear the enchanter can disenchant: what disenchanting it gives, when more")
+	ns.Disenchant.CraftOffer = function() return { unit = 10 } end
+	check(S.ItemValue(GIFT) == 1234, "and never less than its sale")
+	ns.Disenchant.CraftOffer = offer
+
+	local function done(money)
+		if money then mock.trade.targetMoney = money end
+		mock.fire("TRADE_MONEY_CHANGED")
+		mock.fire("UI_INFO_MESSAGE", 0, "Trade complete.")
+		mock.fire("TRADE_CLOSED")
+	end
+	local function enchant(name)
+		put(7, { id = BOOTS, n = 1, ench = name or "Enchant Boots - Greater Agility" })
+	end
+	local T0 = mock.now
+
+	-- 1. Three trades: the materials, the enchant, the money.
+	trade("LF +7 agi boots", "Tizio-Realm")
+	openTrade("Tizio")
+	put(1, { id = DREAM, n = 8 })
+	done()
+	check(#services() == 0, "the materials alone: no service yet")
+	mock.now = T0 + 120
+	openTrade("Tizio")
+	enchant()
+	done()
+	local e = services()[1]
+	check(#services() == 1 and e.mats == "client" and e.r and e.r[DREAM] == 8 and e.m == 0 and e.v == 0 and e.c == 0 and e.t == 0 and e.u == nil,
+		"the enchant's trade: the materials of the trade before are the client's: " .. tostring(e and e.mats))
+	check(e.id == string.format("%d-%d", T0 + 120, 20023), "a stable id from the time and the spell: " .. tostring(e.id))
+	check(rowOf("Tizio").served and S.funnel.c == 1, "the row served, one service in the funnel")
+	mock.now = T0 + 400
+	openTrade("Tizio")
+	done(5000)
+	check(#services() == 1 and services()[1] == e and e.m == 5000 and e.t == 5000 and e.mats == "client" and e.u == T0 + 400,
+		"the money after: the same record, updated in place, with u: " .. tostring(e.m) .. " " .. tostring(e.u))
+	check(S.funnel.c == 1 and e.id == string.format("%d-%d", T0 + 120, 20023), "still one service in the funnel, the same id")
+	check(saw(S.ServiceLine(e)) == "ricevuti 50s e materiali · materiali tutti del cliente · mancia +50s", "its line: " .. S.ServiceLine(e))
+
+	-- 2. An item as the tip, after: ti, tv, the tip with it.
+	mock.now = T0 + 4000
+	openTrade("Caio")
+	put(1, { id = DREAM, n = 8 })
+	done()
+	mock.now = mock.now + 60
+	openTrade("Caio")
+	enchant()
+	done()
+	mock.now = mock.now + 60
+	openTrade("Caio")
+	put(1, { id = GIFT, n = 2 })
+	put(2, { id = ORB, n = 1 })
+	done()
+	e = services()[2]
+	local tv = 2 * 1234 + ORB_NET
+	check(#services() == 2 and e.mats == "client" and e.m == 0 and e.ti and e.ti[GIFT] == 2 and e.ti[ORB] == 1 and e.tv == tv and e.t == tv and e.u == mock.now,
+		"an item given after: a tip in items, and its value in the tip: " .. tostring(e.tv))
+	check(has(saw(S.ServiceLine(e)), "oggetti in mancia: " .. ns.Coins(tv)), "said in its line: " .. S.ServiceLine(e))
+	check(has(saw(table.concat(S.FunnelTip(), "\n")), " · mancia in oggetti " .. ns.Coins(tv)), "and in the totals")
+	ns.SetLanguage("en")
+	check(has(saw(S.ServiceLine(e)), "items as a tip: " .. ns.Coins(tv)), "in English: " .. S.ServiceLine(e))
+	ns.SetLanguage("it")
+
+	-- 3. The money before the service counts; another player's trade is
+	-- not attached.
+	mock.now = T0 + 8000
+	openTrade("Sempronio")
+	put(1, { id = DREAM, n = 8 })
+	done(7000)
+	mock.now = mock.now + 90
+	openTrade("Sempronio")
+	enchant()
+	done(0)
+	e = services()[3]
+	check(e.m == 7000 and e.mats == "client" and e.t == 7000 and e.u == nil, "money in the trade before: counted: " .. tostring(e.m))
+	mock.now = mock.now + 30
+	openTrade("Mevio")
+	put(1, { id = DREAM, n = 3 })
+	done(3000)
+	check(#services() == 3 and e.m == 7000 and e.u == nil and e.r[DREAM] == 8, "another player's trade: not attached")
+
+	-- 4. Outside the windows: the materials 20 minutes and a second before,
+	-- the money 10 minutes and a second after.
+	mock.now = T0 + 12000
+	openTrade("Filano")
+	put(1, { id = DREAM, n = 8 })
+	done(2000)
+	mock.now = mock.now + S.BEFORE + 1
+	openTrade("Filano")
+	enchant()
+	done(30000)
+	e = services()[4]
+	check(e.mats == "own" and e.r == nil and e.m == 30000 and e.v == GREATER_AGI and e.t == 30000 - GREATER_AGI, "the materials too long before: not the client's: " .. tostring(e.mats))
+	mock.now = mock.now + S.AFTER + 1
+	openTrade("Filano")
+	done(5000)
+	check(#services() == 4 and e.m == 30000 and e.u == nil, "the money too long after: not attached")
+	-- Within them, to the second.
+	mock.now = T0 + 16000
+	openTrade("Filano")
+	put(1, { id = DREAM, n = 8 })
+	done()
+	mock.now = mock.now + S.BEFORE
+	openTrade("Filano")
+	enchant()
+	done(1000)
+	e = services()[5]
+	check(e.mats == "client" and e.m == 1000, "20 minutes before, to the second: counted")
+	mock.now = mock.now + S.AFTER
+	openTrade("Filano")
+	done(500)
+	check(e.m == 1500 and e.u == mock.now, "10 minutes after, to the second: attached")
+
+	-- 5. Part of the materials: mixed, own value only for the rest; the
+	-- rest paid back after: the client's.
+	mock.now = T0 + 20000
+	openTrade("Calpurnio")
+	put(1, { id = DREAM, n = 5 })
+	done()
+	mock.now = mock.now + 60
+	openTrade("Calpurnio")
+	enchant()
+	done(12000)
+	e = services()[6]
+	check(e.mats == "mixed" and e.r[DREAM] == 5 and e.v == 3 * 3000 and e.t == 12000 - 9000 and e.ti == nil, "part of the materials: mixed, your value for the 3 missing: " .. tostring(e.v))
+	mock.now = mock.now + 60
+	openTrade("Calpurnio")
+	put(1, { id = DREAM, n = 3 })
+	done()
+	check(e.mats == "client" and e.r[DREAM] == 8 and e.v == 0 and e.c == 0 and e.t == 12000 and e.ti == nil and e.u == mock.now, "the materials paid back after: the client's: " .. tostring(e.mats))
+	-- More than one cast: the rest is a tip in items; given back, nothing.
+	mock.now = T0 + 24000
+	openTrade("Gaio")
+	put(1, { id = DREAM, n = 10 })
+	done()
+	mock.now = mock.now + 60
+	openTrade("Gaio")
+	enchant()
+	done(1000)
+	e = services()[7]
+	check(e.r[DREAM] == 8 and e.ti and e.ti[DREAM] == 2 and e.tv == 2 * DREAM_NET and e.t == 1000 + 2 * DREAM_NET, "beyond one cast: a tip in items: " .. tostring(e.tv))
+	mock.now = mock.now + 60
+	openTrade("Gaio")
+	mock.trade.player[1] = { id = DREAM, n = 2 }
+	mock.fire("TRADE_PLAYER_ITEM_CHANGED")
+	done()
+	check(e.r[DREAM] == 8 and e.ti == nil and e.tv == nil and e.t == 1000 and e.u == mock.now, "the two given back: no tip in items")
+
+	-- 6. Two services for the same player: a later trade goes to the most
+	-- recent.
+	mock.now = T0 + 28000
+	openTrade("Lucio")
+	enchant()
+	done(5000)
+	mock.now = mock.now + 60
+	openTrade("Lucio")
+	enchant("Enchant Boots - Greater Stamina")
+	done(6000)
+	mock.now = mock.now + 60
+	openTrade("Lucio")
+	done(1000)
+	local a, b = services()[8], services()[9]
+	check(a.s == 20023 and a.m == 5000 and a.u == nil and b.s == 20020 and b.m == 7000 and b.u == mock.now, "the payment to the most recent service: " .. tostring(a.m) .. " " .. tostring(b.m))
+	-- The materials of the second, given after the first: the second's.
+	mock.now = T0 + 32000
+	openTrade("Tullio")
+	put(1, { id = DREAM, n = 8 })
+	done()
+	mock.now = mock.now + 60
+	openTrade("Tullio")
+	enchant()
+	done(2000)
+	mock.now = mock.now + 60
+	openTrade("Tullio")
+	put(1, { id = ILLUSION, n = 5 })
+	put(2, { id = SHARD, n = 2 })
+	done()
+	a = services()[10]
+	check(a.ti and a.ti[ILLUSION] == 5 and a.u == mock.now, "items the first enchant does not use: its tip, for now")
+	mock.now = mock.now + 60
+	openTrade("Tullio")
+	put(7, { id = BOOTS, n = 1, ench = "Enchant Chest - Greater Stats" })
+	done(3000)
+	b = services()[11]
+	check(b.s == 20025 and b.mats == "client" and b.r[ILLUSION] == 5 and b.r[SHARD] == 2 and b.m == 3000, "the second enchant's materials: its own: " .. tostring(b.mats))
+	check(a.ti == nil and a.tv == nil and a.t == 2000 and a.m == 2000, "and no longer the first one's tip")
+
+	-- Saved: no name; the session in memory only.
+	local saved = mock.serialize("AzerothCapitalDB", AzerothCapitalDB)
+	for _, word in ipairs({ "Tizio", "Caio", "Sempronio", "Mevio", "Filano", "Calpurnio", "Gaio", "Lucio", "Tullio", "Realm" }) do
+		check(not has(saved, word), "no partner's name in the saved variables: " .. word)
+	end
+	check(S.sessions.Tullio and #S.sessions.Tullio.trades == 4, "the trades kept in this file's memory")
+	-- Its caps: 10 trades a partner, 20 partners, 60 minutes.
+	for i = 1, 12 do S.NoteTrade("Cap", { items = {}, money = i }, mock.now) end
+	check(#S.sessions.Cap.trades == 10 and S.sessions.Cap.trades[1].money == 3, "10 trades a partner")
+	for i = 1, 25 do S.NoteTrade("P" .. i, { items = {}, money = 1 }, mock.now + i) end
+	local n = 0
+	for _ in pairs(S.sessions) do n = n + 1 end
+	check(n == 20 and S.sessions.P25 and not S.sessions.Cap, "20 partners, the oldest go")
+	S.PruneSessions(mock.now + 25 + 3601)
+	check(next(S.sessions) == nil, "and nothing after 60 minutes")
+
+	-- 7. A service corrected or taken off the log goes on so with the
+	-- trades after it.
+	mock.now = T0 + 40000
+	openTrade("Elio")
+	enchant()
+	done(30000)
+	e = services()[12]
+	check(e.mats == "own" and e.t == 30000 - GREATER_AGI, "own materials")
+	S.FixService(e)
+	check(e.mats == "client" and e.v == nil and e.c == nil and e.t == 30000 and e.fix == true and e.u == mock.now, "corrected: the client's materials, the tip all the money")
+	mock.now = mock.now + 60
+	openTrade("Elio")
+	done(1000)
+	check(e.mats == "client" and e.v == nil and e.t == 31000 and e.m == 31000 and e.fix, "a payment after: the correction stays: " .. tostring(e.t))
+	S.RemoveService(e)
+	check(#services() == 11 and c.servicesRemoved[e.id] == mock.now, "taken off the log, its id kept for the app")
+	mock.now = mock.now + 60
+	openTrade("Elio")
+	done(1000)
+	check(#services() == 11, "a trade after: nothing comes back")
+
+	check(#mock.chatSent == 0, "nothing sent")
+	c.services, c.servicesRemoved = nil, nil
+	S.sessions = {}
+	reset()
+end
+
+-- ------------------------------------ correcting a service in game
+
+do
+	reset()
+	local T = ns.Terminal
+	c.services = {
+		{ at = mock.now - 7200, s = 20023, e = "Enchant Boots - Greater Agility", m = 0, mats = "own", v = 24000, c = 20000, t = -24000 },
+		{ at = mock.now - 3600, s = 20023, e = "Enchant Boots - Greater Agility", m = 5000, ti = { [ORB] = 1 }, tv = 38000, mats = "own", v = 24000, t = 19000 },
+		{ at = mock.now - 3600, s = 20023, e = "Enchant Boots - Greater Agility", m = 100, mats = "client", v = 0, c = 0, t = 100 },
+	}
+	-- Saved before ids: theirs in the log's order, the same the app derives.
+	S.OnLogin()
+	local id1, id2 = string.format("%d-20023", mock.now - 3600), string.format("%d-20023-2", mock.now - 3600)
+	check(c.services[1].id == string.format("%d-20023", mock.now - 7200) and c.services[2].id == id1 and c.services[3].id == id2, "ids for the services logged before them: " .. tostring(c.services[3].id))
+	if T.frame then T.frame:Hide() end
+	ns.Command("servizi")
+	local p = T.panes.services
+	T.Refresh()
+	-- The newest first: the client's, the one with the item, the own one.
+	local b = p.log.rows[2]
+	check(has(saw(b.right:GetText()), "mancia +1g 90s") and has(saw(table.concat(b.tip, "\n")), "oggetti in mancia: 3g 80s") and has(table.concat(b.tip, "\n"), "Clic destro"),
+		"the tip with the item, said on hover: " .. tostring(b.right:GetText()))
+	check(has(saw(table.concat(p.summary.tip, "\n")), "Mancia in oggetti: 3g 80s (1 servizio)"), "the summary's tooltip: the tip in items")
+	b.OnClick(b, "RightButton")
+	check(S.pickFrame:IsShown() and S.pick.anchor == b and saw(S.pickFrame.items[1].text:GetText()) == "I materiali erano del cliente"
+		and saw(S.pickFrame.items[2].text:GetText()) == "Togli dal registro" and not S.pickFrame.items[3]:IsShown(), "its right click: two entries")
+	check(saw(S.pickFrame.title:GetText()) == "Boots Greater Agility", "titled with the enchant")
+	S.pickFrame.items[1]:Click()
+	local e = c.services[2]
+	check(not S.pickFrame:IsShown() and e.mats == "client" and e.v == nil and e.c == nil and e.t == 5000 + 38000 and e.fix == true and e.u == mock.now and e.id == id1,
+		"«I materiali erano del cliente»: no own materials, the tip all the money and the items: " .. tostring(e.t))
+	check(has(saw(S.ServiceLine(e)), "materiali tutti del cliente") and has(S.ServiceLine(e), "corretto da te"), "said: " .. S.ServiceLine(e))
+	check(has(p.log.rows[2].right:GetText(), "mancia +4g 30s"), "the tab drawn again: " .. tostring(p.log.rows[2].right:GetText()))
+	p.log.rows[2].OnClick(p.log.rows[2], "RightButton")
+	check(saw(S.pickFrame.items[1].text:GetText()) == "Togli dal registro" and not S.pickFrame.items[2]:IsShown(), "the client's already: only «Togli dal registro»")
+	ns.SetLanguage("en")
+	S.RefreshPick()
+	check(saw(S.pickFrame.items[1].text:GetText()) == "Remove from the log", "in English")
+	ns.SetLanguage("it")
+	S.pickFrame.items[1]:Click()
+	check(#c.services == 2 and c.services[1].id ~= id1 and c.services[2].id ~= id1 and c.servicesRemoved[id1] == mock.now, "«Togli dal registro»: gone, its id kept: " .. tostring(c.servicesRemoved and c.servicesRemoved[id1]))
+	-- The own one: the menu from the tab, then the correction in English.
+	ns.SetLanguage("en")
+	T.Refresh()
+	local last = p.log.rows[2]
+	last.OnClick(last, "RightButton")
+	check(saw(S.pickFrame.items[1].text:GetText()) == "The materials were the client's", "in English: " .. tostring(S.pickFrame.items[1].text:GetText()))
+	S.pickFrame.items[1]:Click()
+	check(c.services[1].mats == "client" and c.services[1].t == 0, "corrected")
+	ns.SetLanguage("it")
+	-- A new id never takes one taken off the log.
+	local again = S.Log({ at = mock.now - 3600, s = 20023, e = "x", m = 1, mats = "own" })
+	check(again.id ~= id1 and again.id == string.format("%d-20023-3", mock.now - 3600), "a new id never one taken off: " .. tostring(again.id))
+	-- servicesRemoved: kept 30 days, pruned at login.
+	c.servicesRemoved["1-0"] = mock.now - 30 * 86400 - 1
+	S.OnLogin()
+	check(c.servicesRemoved["1-0"] == nil and c.servicesRemoved[id1] == mock.now, "after 30 days an id taken off goes")
+	c.servicesRemoved[id1] = mock.now - 31 * 86400
+	S.OnLogin()
+	check(c.servicesRemoved == nil, "the table with its last one")
+	-- Saved: services with id, ti, tv, u, fix; servicesRemoved by id and time.
+	S.RemoveService(again)
+	local saved = mock.serialize("x", { services = c.services, servicesRemoved = c.servicesRemoved })
+	check(has(saved, '["fix"] = true') and has(saved, '["id"] = "') and has(saved, '["servicesRemoved"] = {'), "the saved fields:\n" .. saved)
+	-- The menu goes with the terminal.
+	p.log.rows[1].OnClick(p.log.rows[1], "RightButton")
+	T.frame.OnHide(T.frame)
+	check(not S.pickFrame:IsShown(), "the menu goes with the terminal")
+	T.Select("today")
+	T.frame:Hide()
+	c.services, c.servicesRemoved = nil, nil
 	reset()
 end
 

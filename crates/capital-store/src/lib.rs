@@ -192,6 +192,11 @@ impl Store {
         if version > supported {
             return Err(StoreError::TooNew { found: version, supported });
         }
+        if version >= schema::SERVICES as i64 {
+            let tx = self.conn.transaction()?;
+            rebuild_service_table(&tx)?;
+            tx.commit()?;
+        }
         for (i, sql) in schema::MIGRATIONS.iter().enumerate().skip(version as usize) {
             let tx = self.conn.transaction()?;
             if i + 1 == schema::NO_NAMES {
@@ -2032,18 +2037,85 @@ impl Store {
 
     // ------------------------------------------------ enchanting services
 
-    /// Stores enchanting services: one already kept (the same character,
-    /// time, enchant and money) is left as it is. Returns those new.
-    pub fn insert_services(&mut self, services: &[capital_core::services::ServiceRecord]) -> Result<usize> {
+    /// Stores enchanting services by (character, the addon's id), each with
+    /// its ledger line (`name`: the line's name for a service). A service
+    /// new to the app is added; one kept is updated when a save says
+    /// something else of it (the payment after, the materials paid back,
+    /// the player's correction) and is not older than what is kept (its
+    /// `updated`, else its time): never added twice. Its ledger line, keyed
+    /// by the character and the id, gets the money a later save says (a
+    /// note written on it stays). Returns the services new and updated,
+    /// and the ledger lines new.
+    pub fn upsert_services(&mut self, services: &[capital_core::services::ServiceRecord], name: impl Fn(&capital_core::services::ServiceRecord) -> String) -> Result<ServicesWritten> {
+        let tx = self.conn.transaction()?;
+        let mut out = ServicesWritten::default();
+        {
+            let mut get = tx.prepare_cached(&format!("SELECT {SERVICE_COLUMNS} FROM service WHERE character_id = ?1 AND id = ?2"))?;
+            let mut put = tx.prepare_cached(
+                "INSERT OR REPLACE INTO service(character_id, id, at, spell_id, money, enchant, received, mats, own_value, own_cost, tip, tip_items, items_value, updated, fixed)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+            )?;
+            let mut line = tx.prepare_cached(
+                "INSERT INTO ledger(id, at, character_id, kind, item_id, item_name, quantity, amount, fee, counterparty, note)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                 ON CONFLICT(id) DO UPDATE SET at = excluded.at, item_name = excluded.item_name, amount = excluded.amount
+                 WHERE (ledger.at, ledger.item_name, ledger.amount) IS NOT (excluded.at, excluded.item_name, excluded.amount)",
+            )?;
+            let mut has_line = tx.prepare_cached("SELECT COUNT(*) FROM ledger WHERE id = ?1")?;
+            for s in services {
+                if s.id.is_empty() {
+                    continue;
+                }
+                let kept = get.query_row(params![s.character_id, s.id], service_from_row).optional()?;
+                if let Some(k) = &kept {
+                    if s.updated.unwrap_or(s.at) < k.updated.unwrap_or(k.at) {
+                        continue;
+                    }
+                }
+                if kept.as_ref() != Some(s) {
+                    put.execute(params![
+                        s.character_id,
+                        s.id,
+                        s.at,
+                        s.spell_id.unwrap_or(0),
+                        s.money,
+                        s.enchant,
+                        serde_json::to_string(&s.received)?,
+                        s.mats,
+                        s.own_value,
+                        s.own_cost,
+                        s.tip,
+                        serde_json::to_string(&s.tip_items)?,
+                        s.items_value,
+                        s.updated,
+                        s.fixed
+                    ])?;
+                    if kept.is_some() {
+                        out.updated += 1;
+                    } else {
+                        out.new += 1;
+                    }
+                }
+                let e = s.ledger_entry(&name(s));
+                let had: i64 = has_line.query_row([&e.id], |r| r.get(0))?;
+                line.execute(params![e.id, e.at, e.character_id, e.kind.as_str(), e.item_id, e.item_name, e.quantity as i64, e.amount, e.fee, e.counterparty, e.note])?;
+                if had == 0 {
+                    out.ledger_new += 1;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(out)
+    }
+
+    /// Takes away the services the player took off the addon's log, and
+    /// their ledger lines. Returns the services taken away.
+    pub fn remove_services(&mut self, removed: &[capital_core::services::ServiceRemoval]) -> Result<usize> {
         let tx = self.conn.transaction()?;
         let mut n = 0;
-        {
-            let mut put = tx.prepare_cached(
-                "INSERT OR IGNORE INTO service(character_id, at, spell_id, money, enchant, received, mats, own_value, own_cost, tip) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            )?;
-            for s in services {
-                n += put.execute(params![s.character_id, s.at, s.spell_id.unwrap_or(0), s.money, s.enchant, serde_json::to_string(&s.received)?, s.mats, s.own_value, s.own_cost, s.tip])?;
-            }
+        for r in removed {
+            n += tx.execute("DELETE FROM service WHERE character_id = ?1 AND id = ?2", params![r.character_id, r.id])?;
+            tx.execute("DELETE FROM ledger WHERE id = ?1", [capital_core::services::service_ledger_id(&r.character_id, &r.id)])?;
         }
         tx.commit()?;
         Ok(n)
@@ -2052,25 +2124,10 @@ impl Store {
     /// A character's enchanting services (every character's with `None`)
     /// from `since`, oldest first.
     pub fn services(&self, character_id: Option<&str>, since: Timestamp) -> Result<Vec<capital_core::services::ServiceRecord>> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT character_id, at, spell_id, money, enchant, received, mats, own_value, own_cost, tip FROM service
-             WHERE (?1 IS NULL OR character_id = ?1) AND at >= ?2 ORDER BY at, character_id, spell_id, money",
-        )?;
-        let rows = stmt.query_map(params![character_id, since], |r| {
-            let received: String = r.get(5)?;
-            Ok(capital_core::services::ServiceRecord {
-                character_id: r.get(0)?,
-                at: r.get(1)?,
-                spell_id: r.get::<_, i64>(2).map(|s| u32::try_from(s).ok().filter(|s| *s > 0))?,
-                money: r.get(3)?,
-                enchant: r.get(4)?,
-                received: serde_json::from_str(&received).unwrap_or_default(),
-                mats: r.get(6)?,
-                own_value: r.get(7)?,
-                own_cost: r.get(8)?,
-                tip: r.get(9)?,
-            })
-        })?;
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {SERVICE_COLUMNS} FROM service WHERE (?1 IS NULL OR character_id = ?1) AND at >= ?2 ORDER BY at, character_id, id"
+        ))?;
+        let rows = stmt.query_map(params![character_id, since], service_from_row)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
@@ -2907,6 +2964,81 @@ impl Store {
 /// addon numbers them when it rewrites its own file and as the reader
 /// numbers a file it has not rewritten yet. Invoices with no name, or not
 /// keyed by the addon, keep their id.
+/// What storing enchanting services did: services new to the app, those
+/// updated, ledger lines new.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ServicesWritten {
+    pub new: usize,
+    pub updated: usize,
+    pub ledger_new: usize,
+}
+
+const SERVICE_COLUMNS: &str = "character_id, id, at, spell_id, money, enchant, received, mats, own_value, own_cost, tip, tip_items, items_value, updated, fixed";
+
+fn service_from_row(r: &rusqlite::Row) -> rusqlite::Result<capital_core::services::ServiceRecord> {
+    let (received, tip_items): (String, String) = (r.get(6)?, r.get(11)?);
+    Ok(capital_core::services::ServiceRecord {
+        character_id: r.get(0)?,
+        id: r.get(1)?,
+        at: r.get(2)?,
+        spell_id: u32::try_from(r.get::<_, i64>(3)?).ok().filter(|s| *s > 0),
+        money: r.get(4)?,
+        enchant: r.get(5)?,
+        received: serde_json::from_str(&received).unwrap_or_default(),
+        mats: r.get(7)?,
+        own_value: r.get(8)?,
+        own_cost: r.get(9)?,
+        tip: r.get(10)?,
+        tip_items: serde_json::from_str(&tip_items).unwrap_or_default(),
+        items_value: r.get(12)?,
+        updated: r.get(13)?,
+        fixed: r.get(14)?,
+    })
+}
+
+/// A `service` table a test build of 0.12.0 made (no id: one row a
+/// character, time, enchant and money) is made again as migration 19 makes
+/// it now: each service kept, with the id the addon gives a service saved
+/// before ids (`<at>-<spell or 0>`, `-2`, `-3` when taken), and its ledger
+/// line keyed by that id (it was keyed by its money). Nothing happens to a
+/// table that has the id.
+fn rebuild_service_table(tx: &rusqlite::Transaction) -> Result<()> {
+    use capital_core::services::{derived_id, service_ledger_id};
+    let exists: i64 = tx.query_row("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'service'", [], |r| r.get(0))?;
+    let has_id: i64 = tx.query_row("SELECT COUNT(*) FROM pragma_table_info('service') WHERE name = 'id'", [], |r| r.get(0))?;
+    if exists == 0 || has_id > 0 {
+        return Ok(());
+    }
+    type Old = (String, i64, i64, i64, Option<String>, String, String, Option<i64>, Option<i64>, Option<i64>);
+    let rows: Vec<Old> = {
+        let mut stmt = tx.prepare(
+            "SELECT character_id, at, spell_id, money, enchant, received, mats, own_value, own_cost, tip FROM service ORDER BY character_id, at, spell_id, money",
+        )?;
+        let it = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?)))?;
+        it.collect::<std::result::Result<_, _>>()?
+    };
+    tx.execute_batch("DROP TABLE service;")?;
+    tx.execute_batch(schema::service_table_sql())?;
+    let mut taken: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+    for (character, at, spell, money, enchant, received, mats, own_value, own_cost, tip) in rows {
+        let base = derived_id(at, u32::try_from(spell).ok().filter(|s| *s > 0));
+        let (mut id, mut k) = (base.clone(), 1);
+        while taken.contains(&(character.clone(), id.clone())) {
+            k += 1;
+            id = format!("{base}-{k}");
+        }
+        taken.insert((character.clone(), id.clone()));
+        tx.execute(
+            "INSERT INTO service(character_id, id, at, spell_id, money, enchant, received, mats, own_value, own_cost, tip) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![character, id, at, spell, money, enchant, received, mats, own_value, own_cost, tip],
+        )?;
+        let old = format!("svc-{:016x}", capital_core::ledger::fnv1a(format!("{character}|{at}|{spell}|{money}").as_bytes()));
+        tx.execute("UPDATE OR IGNORE ledger SET id = ?2 WHERE id = ?1", params![old, service_ledger_id(&character, &id)])?;
+        tx.execute("DELETE FROM ledger WHERE id = ?1", [old])?;
+    }
+    Ok(())
+}
+
 fn rekey_named_invoices(tx: &rusqlite::Transaction) -> Result<()> {
     use capital_core::ledger::{invoice_id_from_key, split_invoice_key};
     let rows: Vec<(String, String, String, String, i64, i64, i64, String)> = {
