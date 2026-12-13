@@ -178,10 +178,12 @@ pub fn service_ledger_id(character_id: &str, id: &str) -> String {
     format!("svc-{:016x}", crate::ledger::fnv1a(raw.as_bytes()))
 }
 
-/// The equipment slots of an ask by slot and stat, as the addon keys them.
-pub const SLOTS: [&str; 8] = ["boots", "bracer", "chest", "cloak", "gloves", "weapon", "2h", "shield"];
-/// The stats of an ask by slot and stat, as the addon keys them.
-pub const STATS: [&str; 11] = ["agi", "str", "stam", "int", "spi", "stats", "health", "mana", "def", "crusader", "fiery"];
+/// The equipment slots of an ask by slot and stat, as the addon keys them
+/// (`necklace`: WoW: Forever's own enchant slot).
+pub const SLOTS: [&str; 9] = ["boots", "bracer", "chest", "cloak", "gloves", "weapon", "2h", "shield", "necklace"];
+/// The stats of an ask by slot and stat, as the addon keys them (`sp`
+/// spell power, `heal` healing, `deflect` deflection).
+pub const STATS: [&str; 14] = ["agi", "str", "stam", "int", "spi", "stats", "health", "mana", "def", "crusader", "fiery", "sp", "heal", "deflect"];
 
 /// What an ask was for, by the key the addon writes: `spell:<id>`,
 /// `<slot>:<stat>:<number>` (0: no number) or `other:0:0`.
@@ -398,6 +400,17 @@ mod tests {
         assert_eq!(DemandKey::parse("2h:int:0").map(|k| k.as_key()).as_deref(), Some("2h:int:0"));
         assert_eq!(DemandKey::parse("other:0:0"), Some(DemandKey::Other));
         for odd in ["spell:0", "spell:x", "helm:agi:7", "boots:luck:7", "boots:agi", "boots:agi:-1", "boots:agi:99999", "other:1:0", "", "spell:1:2"] {
+            assert_eq!(DemandKey::parse(odd), None, "{odd}");
+        }
+    }
+
+    #[test]
+    fn forevers_necklace_and_its_stats_are_keys_too() {
+        for key in ["necklace:agi:5", "necklace:str:5", "necklace:sp:0", "necklace:heal:0", "necklace:heal:11", "necklace:deflect:5", "necklace:def:0", "weapon:sp:30", "bracer:heal:0"] {
+            assert_eq!(DemandKey::parse(key).map(|k| k.as_key()).as_deref(), Some(key), "{key}");
+        }
+        assert_eq!(DemandKey::parse("necklace:sp:6"), Some(DemandKey::Slot { slot: "necklace".into(), stat: "sp".into(), number: 6 }));
+        for odd in ["neck:agi:5", "amulet:agi:5", "necklace:spellpower:0", "necklace:healing:0", "necklace:deflection:5", "necklace:luck:0", "necklace:sp", "necklace:sp:1001"] {
             assert_eq!(DemandKey::parse(odd), None, "{odd}");
         }
     }

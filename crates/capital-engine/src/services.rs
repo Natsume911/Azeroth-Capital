@@ -205,9 +205,14 @@ fn slot_words(slot: &str) -> &'static [&'static str] {
         "weapon" => &["weapon", "arma"],
         "2h" => &["2h weapon", "two-hand", "two hand", "due mani"],
         "shield" => &["shield", "scudo"],
+        "necklace" => &["necklace", "collana"],
         _ => &[],
     }
 }
+
+/// Defense, by its name or by the Deflection that gives it: `def` on a
+/// necklace is *Enchant Necklace - Deflection* (as the addon matches it).
+const DEFENSE_WORDS: &[&str] = &["defense", "difesa", "deflect", "deviazione"];
 
 fn stat_words(stat: &str) -> &'static [&'static str] {
     match stat {
@@ -219,9 +224,11 @@ fn stat_words(stat: &str) -> &'static [&'static str] {
         "stats" => &["stats", "statistiche"],
         "health" => &["health", "salute", "vita"],
         "mana" => &["mana"],
-        "def" => &["defense", "difesa"],
+        "def" | "deflect" => DEFENSE_WORDS,
         "crusader" => &["crusader", "crociato"],
         "fiery" => &["fiery", "infuocat"],
+        "sp" => &["spell power", "potere magico"],
+        "heal" => &["healing", "guarigione", "curativ"],
         _ => &[],
     }
 }
@@ -246,6 +253,7 @@ fn slot_text(settings: &Settings, slot: &str, stat: &str, number: u32) -> String
         "gloves" => tr(settings, "Guanti", "Gloves"),
         "weapon" => tr(settings, "Arma", "Weapon"),
         "2h" => tr(settings, "Arma a due mani", "Two-hand weapon"),
+        "necklace" => tr(settings, "Collana", "Necklace"),
         _ => tr(settings, "Scudo", "Shield"),
     };
     let stat = match stat {
@@ -259,6 +267,9 @@ fn slot_text(settings: &Settings, slot: &str, stat: &str, number: u32) -> String
         "mana" => "Mana".to_string(),
         "def" => tr(settings, "Difesa", "Defense"),
         "crusader" => tr(settings, "Crociato", "Crusader"),
+        "sp" => tr(settings, "Potere magico", "Spell Power"),
+        "heal" => tr(settings, "Potere curativo", "Healing Power"),
+        "deflect" => tr(settings, "Deviazione", "Deflection"),
         _ => tr(settings, "Infuocato", "Fiery"),
     };
     if number > 0 {
@@ -1181,5 +1192,104 @@ mod tests {
         assert_eq!(slot_text(&s, "boots", "agi", 7), "Stivali · Agilità +7");
         s.language = "en".into();
         assert_eq!(slot_text(&s, "shield", "stam", 0), "Shield · Stamina");
+    }
+
+    /// WoW: Forever's five necklace enchants (the guides' names, to be
+    /// confirmed on the client).
+    const NECKLACES: [(u32, &str); 5] = [
+        (990_601, "Enchant Necklace - Strength"),
+        (990_602, "Enchant Necklace - Agility"),
+        (990_603, "Enchant Necklace - Spell Power"),
+        (990_604, "Enchant Necklace - Healing Power"),
+        (990_605, "Enchant Necklace - Deflection"),
+    ];
+
+    fn slot_stat(key: &str) -> (String, String) {
+        match DemandKey::parse(key) {
+            Some(DemandKey::Slot { slot, stat, .. }) => (slot, stat),
+            other => panic!("{key}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_necklace_ask_finds_its_enchant_in_the_effects_or_the_catalogue() {
+        assert!(name_matches("Enchant Necklace - Spell Power", "necklace", "sp"));
+        assert!(!name_matches("Enchant Necklace - Healing Power", "necklace", "sp"), "healing power is not spell power");
+        assert!(name_matches("Enchant Necklace - Healing Power", "necklace", "heal"));
+        assert!(!name_matches("Enchant Necklace - Spell Power", "necklace", "heal"));
+        assert!(name_matches("Enchant Necklace - Deflection", "necklace", "deflect"));
+        assert!(name_matches("Enchant Necklace - Deflection", "necklace", "def"), "def on a necklace: the Deflection that gives it");
+        assert!(name_matches("Incantare collana - Agilità", "necklace", "agi"));
+        assert!(!name_matches("Enchant Necklace - Agility", "boots", "agi") && !name_matches("Enchant Boots - Agility", "necklace", "agi"));
+        // By the names of the effects (a character's Enchanting window).
+        let mut names: HashMap<u32, String> = NECKLACES.iter().map(|(id, n)| (*id, n.to_string())).collect();
+        names.insert(13_935, "Enchant Boots - Agility".into());
+        let effects = Enchants { catalogue: HashMap::new(), names, known: HashMap::new() };
+        for (key, spell) in [
+            ("necklace:str:5", 990_601),
+            ("necklace:agi:5", 990_602),
+            ("necklace:sp:0", 990_603),
+            ("necklace:heal:11", 990_604),
+            ("necklace:deflect:5", 990_605),
+            ("necklace:def:0", 990_605),
+            ("boots:agi:5", 13_935),
+        ] {
+            let (slot, stat) = slot_stat(key);
+            assert_eq!(effects.by_slot(&slot, &stat), Some(spell), "{key}");
+        }
+        // By the catalogue's alone.
+        let recipe = |spell_id: u32, name: &str| SkillRecipe {
+            spell_id,
+            recipe_id: None,
+            name: name.into(),
+            profession: "enchanting".into(),
+            product_id: 0,
+            yield_min: 1,
+            yield_max: 1,
+            reagents: Vec::new(),
+            taught_by: Vec::new(),
+            learn: Some(210),
+            yellow: 0,
+            grey: 0,
+            cooldown_secs: None,
+        };
+        let catalogue = Enchants { catalogue: HashMap::from([(990_602, recipe(990_602, "Enchant Necklace - Agility"))]), names: HashMap::new(), known: HashMap::new() };
+        let (slot, stat) = slot_stat("necklace:agi:5");
+        assert_eq!(catalogue.by_slot(&slot, &stat), Some(990_602));
+        assert_eq!(catalogue.by_slot("necklace", "sp"), None, "not in the catalogue: said in words");
+    }
+
+    #[test]
+    fn a_necklace_ask_not_resolved_is_said_in_both_languages() {
+        let mut s = Settings { language: "it".into(), ..Default::default() };
+        assert_eq!(slot_text(&s, "necklace", "sp", 6), "Collana · Potere magico +6");
+        assert_eq!(slot_text(&s, "necklace", "agi", 5), "Collana · Agilità +5");
+        assert_eq!(slot_text(&s, "necklace", "heal", 0), "Collana · Potere curativo");
+        assert_eq!(slot_text(&s, "necklace", "deflect", 5), "Collana · Deviazione +5");
+        s.language = "en".into();
+        assert_eq!(slot_text(&s, "necklace", "sp", 6), "Necklace · Spell Power +6");
+        assert_eq!(slot_text(&s, "necklace", "str", 5), "Necklace · Strength +5");
+        assert_eq!(slot_text(&s, "necklace", "heal", 11), "Necklace · Healing Power +11");
+        assert_eq!(slot_text(&s, "necklace", "deflect", 0), "Necklace · Deflection");
+    }
+
+    #[test]
+    fn the_services_page_counts_a_necklace_ask_as_its_enchant() {
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        english(&e);
+        let hour = (NOW - 2 * 3_600).div_euclid(3_600) * 3_600;
+        let save = format!(
+            r#"AzerothCapitalDB = {{ schema = 2, characters = {{ ["Player-1-0000000A"] = {{ guid = "Player-1-0000000A", name = "Mira", faction = "Alliance", region = "eu", ruleset = "normal",
+                level = 40, money = 1000, updated = {NOW}, recipes = {{ [990602] = true }},
+                demand = {{ v = 1, h = {{ [{hour}] = {{ l = 1800, g = 0, u = 0, k = {{ }}, x = {{ ["necklace:agi:5"] = 2, ["necklace:sp:6"] = 1, ["necklace:deflect:0"] = 1 }} }} }} }} }} }},
+              effects = {{ [990602] = {{ name = "Enchant Necklace - Agility", prof = "Enchanting", r = {{ {{ 11137, 2 }} }} }} }} }}"#
+        );
+        e.import_saved_variables(&save, NOW).unwrap();
+        let v = e.services_view(&e.active_market().unwrap(), None, NOW).unwrap();
+        let agility = line(&v, "spell:990602");
+        assert_eq!((agility.name.as_str(), agility.requests, agility.resolved, agility.known_by.clone()), ("Enchant Necklace - Agility", 2, true, vec!["Mira".to_string()]));
+        let sp = line(&v, "necklace:sp:6");
+        assert_eq!((sp.name.as_str(), sp.requests, sp.resolved), ("Necklace · Spell Power +6", 1, false));
+        assert_eq!(line(&v, "necklace:deflect:0").name, "Necklace · Deflection");
     }
 }

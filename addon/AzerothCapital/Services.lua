@@ -7,12 +7,13 @@
 --            enchant link, or the recipe item that teaches it), a generic
 --            ask («LF enchanter», «cerco incantatore») or a slot and a stat
 --            with an optional number («+7 agi boots», «tempra sui
---            bracciali»). Other enchanters' advertisements are no request
---            (LFW, WTS, «offro», «vendo», a list of enchants): they are kept
---            in this file's memory only, for the buyer's tab (who offers
---            what, the last 30 minutes, 50 sellers at most). The player's
---            own messages are left out. A request is matched with the enchants
---            this character knows (`characters[guid].recipes` and
+--            bracciali»; Forever's necklace: «LF neck agi», «collana
+--            potere magico»). Other enchanters' advertisements are no
+--            request (LFW, WTS, «offro», «vendo», a list of enchants): they
+--            are kept in this file's memory only, for the buyer's tab (who
+--            offers what, the last 30 minutes, 50 sellers at most). The
+--            player's own messages are left out. A request is matched with
+--            the enchants this character knows (`characters[guid].recipes` and
 --            `effects`, which the profession window records): a number
 --            picks the rank whose description (C_Spell.GetSpellDescription)
 --            says it, no number the highest rank known (several ranks
@@ -216,7 +217,11 @@ S.SLOTS = {
 	weapon = { "weapon", "wep", "weap", "1h", "one hand", "arma", "armi" },
 	twohand = { "2h", "2 hand", "two hand", "twohand", "2 hander", "due mani" },
 	shield = { "shield", "scudo" },
+	-- Forever's own slot: five enchants, learned at 210 from a vendor's
+	-- formula (per guides, to be confirmed on the client).
+	necklace = { "neck", "necklace", "amulet", "collana", "collanina", "ciondolo", "amuleto" },
 }
+-- A stat's words of two or more («spell power», «potere magico») read as one.
 S.STATS = {
 	agility = { "agi", "agility", "agilita" },
 	strength = { "str", "strength", "forza" },
@@ -229,40 +234,72 @@ S.STATS = {
 	defense = { "defense", "def", "difesa" },
 	crusader = { "crusader", "crociato" },
 	fiery = { "fiery", "infuocata", "infuocato" },
+	spellpower = { "spell power", "spellpower", "sp", "potere magico", "danno magico", "spell dmg" },
+	healing = { "healing", "healing power", "heal", "cure", "guarigione", "potere curativo" },
+	deflection = { "deflection", "deflect", "deviazione" },
 }
 -- A stat that names its slot too.
 local IMPLIED = { crusader = "weapon", fiery = "weapon" }
+-- A stat whose enchants give another: Deflection gives Defense. «neck def»
+-- is Enchant Necklace - Deflection, and a Deflection whose name the words
+-- miss (read as Defense from its description) fits «deflection».
+local GIVES = { deflection = "defense" }
+-- Short words group chat uses too («need heal», «LF sp»): they ask for an
+-- enchant only beside the necklace, a word of enchanting or in a whisper
+-- (not «need heal, back in 5»).
+local WEAK = { heal = true, sp = true }
+local function sameStat(a, b)
+	return a ~= nil and (a == b or GIVES[a] == b or GIVES[b] == a)
+end
 
 local STAT_OF = {}
 for key, words in pairs(S.STATS) do
 	for _, w in ipairs(words) do STAT_OF[w] = key end
 end
+-- The stats' words of more than one word, each as its words, the longest
+-- first.
+local PHRASES = {}
+for w in pairs(STAT_OF) do
+	if w:find(" ", 1, true) then
+		local parts = {}
+		for part in w:gmatch("%S+") do parts[#parts + 1] = part end
+		PHRASES[#PHRASES + 1] = parts
+	end
+end
+table.sort(PHRASES, function(a, b)
+	if #a ~= #b then return #a > #b end
+	return table.concat(a, " ") < table.concat(b, " ")
+end)
 
 -- The slots and stats as the demand's keys write them ("boots:agi:7").
-S.X_SLOT = { boots = "boots", bracer = "bracer", chest = "chest", cloak = "cloak", gloves = "gloves", weapon = "weapon", twohand = "2h", shield = "shield" }
+S.X_SLOT = { boots = "boots", bracer = "bracer", chest = "chest", cloak = "cloak", gloves = "gloves", weapon = "weapon", twohand = "2h", shield = "shield",
+	necklace = "necklace" }
 S.X_STAT = { agility = "agi", strength = "str", stamina = "stam", intellect = "int", spirit = "spi", stats = "stats", health = "health", mana = "mana",
-	defense = "def", crusader = "crusader", fiery = "fiery" }
+	defense = "def", crusader = "crusader", fiery = "fiery", spellpower = "sp", healing = "heal", deflection = "deflect" }
 -- And as the player reads them.
 local SLOT_LABEL = {
 	boots = { "Stivali", "Boots" }, bracer = { "Bracciali", "Bracers" }, chest = { "Petto", "Chest" }, cloak = { "Mantello", "Cloak" },
 	gloves = { "Guanti", "Gloves" }, weapon = { "Arma", "Weapon" }, twohand = { "Arma a due mani", "Two-hander" }, shield = { "Scudo", "Shield" },
-	other = { "Altro", "Other" },
+	necklace = { "Collana", "Necklace" }, other = { "Altro", "Other" },
 }
 -- Short, for the buyer's slot buttons.
 local SLOT_SHORT = {
 	boots = { "Stivali", "Boots" }, bracer = { "Bracciali", "Bracers" }, chest = { "Petto", "Chest" }, cloak = { "Mantello", "Cloak" },
-	gloves = { "Guanti", "Gloves" }, weapon = { "Arma", "Weapon" }, twohand = { "2 mani", "2H" }, shield = { "Scudo", "Shield" }, other = { "Altro", "Other" },
+	gloves = { "Guanti", "Gloves" }, weapon = { "Arma", "Weapon" }, twohand = { "2 mani", "2H" }, shield = { "Scudo", "Shield" },
+	necklace = { "Collana", "Necklace" }, other = { "Altro", "Other" },
 }
 local STAT_LABEL = {
 	agility = { "Agilità", "Agility" }, strength = { "Forza", "Strength" }, stamina = { "Tempra", "Stamina" }, intellect = { "Intelletto", "Intellect" },
 	spirit = { "Spirito", "Spirit" }, stats = { "Statistiche", "Stats" }, health = { "Vita", "Health" }, mana = { "Mana", "Mana" },
 	defense = { "Difesa", "Defense" }, crusader = { "Crociato", "Crusader" }, fiery = { "Infuocata", "Fiery" },
+	spellpower = { "Potere magico", "Spell Power" }, healing = { "Potere curativo", "Healing Power" }, deflection = { "Deviazione", "Deflection" },
 }
-S.SLOT_ORDER = { "boots", "bracer", "chest", "cloak", "gloves", "weapon", "twohand", "shield", "other" }
+S.SLOT_ORDER = { "boots", "bracer", "chest", "cloak", "gloves", "necklace", "weapon", "twohand", "shield", "other" }
 local SLOT_RANK = {}
 for i, slot in ipairs(S.SLOT_ORDER) do SLOT_RANK[slot] = i end
 -- The stats as the classification offers them.
-S.STAT_ORDER = { "agility", "strength", "stamina", "intellect", "spirit", "stats", "health", "mana", "defense", "crusader", "fiery" }
+S.STAT_ORDER = { "agility", "strength", "stamina", "intellect", "spirit", "stats", "health", "mana", "spellpower", "healing", "defense", "deflection",
+	"crusader", "fiery" }
 local function label2(t, key)
 	local l = t[key or ""]
 	return l and ns.T(l[1], l[2]) or tostring(key or "?")
@@ -304,11 +341,12 @@ local ITALIAN, ENGLISH = {}, {}
 for _, w in ipairs({ "cerco", "serve", "servirebbe", "mi", "qualcuno", "qualche", "chi", "per", "favore", "ciao", "grazie", "incantatore", "incantamento",
 	"incantamenti", "incantare", "incanta", "stivali", "bracciali", "polsi", "petto", "torso", "mantello", "guanti", "arma", "scudo", "agilita", "forza",
 	"tempra", "vigore", "intelletto", "spirito", "statistiche", "vita", "salute", "difesa", "crociato", "sui", "sugli", "sul", "su", "un", "una", "il",
-	"lo", "gli", "con", "ho", "miei", "materiali", "c", "e", "puoi", "potresti", "fai", "mani", "due" }) do ITALIAN[w] = true end
+	"lo", "gli", "con", "ho", "miei", "materiali", "c", "e", "puoi", "potresti", "fai", "mani", "due", "collana", "ciondolo", "amuleto", "guarigione",
+	"deviazione" }) do ITALIAN[w] = true end
 for _, w in ipairs({ "lf", "lfm", "need", "needs", "wtb", "any", "anyone", "anybody", "someone", "who", "can", "pls", "plz", "please", "looking", "for",
 	"my", "the", "and", "on", "to", "enchanter", "enchant", "enchanting", "boots", "bracer", "bracers", "wrist", "chest", "cloak", "back", "gloves",
 	"hands", "weapon", "shield", "agility", "strength", "stamina", "intellect", "spirit", "stats", "health", "defense", "crusader", "fiery", "hi",
-	"hello", "thanks", "have", "mats", "i", "you", "is", "there" }) do ENGLISH[w] = true end
+	"hello", "thanks", "have", "mats", "i", "you", "is", "there", "neck", "necklace", "amulet", "healing", "deflection" }) do ENGLISH[w] = true end
 
 -- A recipe's rank in its name, where its description is not read yet:
 -- the game's order Minor < Lesser < (none) < Greater < Superior < Major.
@@ -323,7 +361,9 @@ for _, words in pairs(S.SLOTS) do
 		for part in w:gmatch("%S+") do VOCAB[part] = true end
 	end
 end
-for w in pairs(STAT_OF) do VOCAB[w] = true end
+for w in pairs(STAT_OF) do
+	for part in w:gmatch("%S+") do VOCAB[part] = true end
+end
 for _, w in ipairs({ "enchant", "enchanting", "incanta", "incantare", "incantamento", "weapon", "2h" }) do VOCAB[w] = true end
 
 local function any(s, list)
@@ -347,11 +387,35 @@ local function events(s)
 			end
 		end
 	end
-	local tokens = {}
-	for at, w in s:gmatch("()(%S+)") do tokens[#tokens + 1] = { at = at, w = w } end
+	-- The words, a stat's words of more than one as one («spell power»).
+	local words, tokens, at = {}, {}, 1
+	for pos, w in s:gmatch("()(%S+)") do words[#words + 1] = { at = pos, w = w } end
+	while at <= #words do
+		local phrase
+		for _, p in ipairs(PHRASES) do
+			local ok = true
+			for k = 1, #p do
+				if not words[at + k - 1] or words[at + k - 1].w ~= p[k] then
+					ok = false
+					break
+				end
+			end
+			if ok then
+				phrase = p
+				break
+			end
+		end
+		if phrase then
+			tokens[#tokens + 1] = { at = words[at].at, w = table.concat(phrase, " ") }
+			at = at + #phrase
+		else
+			tokens[#tokens + 1] = words[at]
+			at = at + 1
+		end
+	end
 	for i, t in ipairs(tokens) do
 		local stat = STAT_OF[t.w]
-		if stat then ev[#ev + 1] = { kind = "stat", key = stat, at = t.at } end
+		if stat then ev[#ev + 1] = { kind = "stat", key = stat, at = t.at, weak = WEAK[t.w] } end
 		-- A number right after a stat with no stat after it is that stat's
 		-- («agilità +7», «agi 7»); otherwise the next stat's («+7 agi»,
 		-- «crusader +7 agi»). A bare number counts only beside a stat.
@@ -372,12 +436,16 @@ end
 
 -- The slot and stat pairs a request names, each with its number: «+7 agi
 -- boots and crusader» is { boots, agility, 7 } and { weapon, crusader }.
+-- Second value: the pairs whose stat is a WEAK word, as keys.
 local function pairsOf(ev)
-	local out, slot, stat, n = {}, nil, nil, nil
+	local out, weak, slot, stat, n, soft = {}, {}, nil, nil, nil, nil
 	local function emit()
 		local sl = slot or (stat and IMPLIED[stat])
-		if sl and stat then out[#out + 1] = { slot = sl, stat = stat, n = n } end
-		slot, stat, n = nil, nil, nil
+		if sl and stat then
+			out[#out + 1] = { slot = sl, stat = stat, n = n }
+			if soft then weak[out[#out]] = true end
+		end
+		slot, stat, n, soft = nil, nil, nil, nil
 	end
 	for _, e in ipairs(ev) do
 		if e.kind == "slot" then
@@ -389,7 +457,7 @@ local function pairsOf(ev)
 			end
 		elseif e.kind == "stat" then
 			if stat and (slot or IMPLIED[stat]) then emit() end
-			stat = e.key
+			stat, soft = e.key, e.weak
 		elseif e.suffix and stat and n == nil then
 			n = e.n
 		else
@@ -398,7 +466,7 @@ local function pairsOf(ev)
 		end
 	end
 	emit()
-	return out
+	return out, weak
 end
 
 -- What a chat message asks, read alone: { seller, generic, ask, ench,
@@ -438,7 +506,7 @@ function S.Read(msg, whisper)
 	out.ask = out.generic or any(s, ASK)
 	out.ench = any(s, ENCH)
 	local ev = events(s)
-	local asks = pairsOf(ev)
+	local asks, weak = pairsOf(ev)
 	out.pairs = asks
 	out.hint = #ev > 0 and #asks == 0
 	out.seller = profession or any(s, SELLER) or named >= 3 or (not out.ask and (any(s, SOFT_SELLER) or #asks >= 3))
@@ -448,7 +516,10 @@ function S.Read(msg, whisper)
 	-- enchanting, or is a whisper («LF +7 agi boots», «+7 agi boots?»; not
 	-- «these boots have +7 agi»).
 	for _, a in ipairs(asks) do
-		if out.ask or out.ench or whisper or msg:find("?", 1, true) then out.asks[#out.asks + 1] = a end
+		if (out.ask or out.ench or whisper or msg:find("?", 1, true))
+			and not (weak[a] and a.slot ~= "necklace" and not out.ench and not whisper) then
+			out.asks[#out.asks + 1] = a
+		end
 	end
 	local it, en = 0, 0
 	for w in s:gmatch("%S+") do
@@ -576,7 +647,8 @@ end
 
 -- The known enchant an ask means ({ slot, stat, n }): the rank whose
 -- description says the number, without a number the highest known. A
--- weapon's enchant fits a two-hander when it has none of its own. Second
+-- weapon's enchant fits a two-hander when it has none of its own; a
+-- Deflection fits Defense («neck def»). Second
 -- value: true when the number could not be checked (descriptions not read
 -- yet: the highest rank known among them). Third: without a number and
 -- two ranks or more known, all of them, the lowest first (the row says
@@ -585,7 +657,7 @@ function S.Match(ask, known)
 	known = known or S.Known()
 	local exact, loose = {}, {}
 	for _, r in ipairs(known) do
-		if r.stat == ask.stat then
+		if sameStat(r.stat, ask.stat) then
 			if r.slot == ask.slot then
 				exact[#exact + 1] = r
 			elseif ask.slot == "twohand" and r.slot == "weapon" then
@@ -744,7 +816,7 @@ function S.Named(text, known)
 	if not (stat and n) then return nil end
 	local found
 	for _, r in ipairs(known) do
-		if r.stat == stat and r.nums[n] then
+		if sameStat(r.stat, stat) and r.nums[n] then
 			if found then return nil end
 			found = r
 		end
@@ -1816,7 +1888,7 @@ end
 local function fits(o, e)
 	if o.spell and o.spell == e.spell then return true end
 	if o.name and o.name == (e.r and e.r.key or fold(e.name)) then return true end
-	if o.slot and o.stat and o.slot == e.slot and o.stat == e.stat then
+	if o.slot and o.stat and o.slot == e.slot and sameStat(o.stat, e.stat) then
 		if not o.n or o.n == 0 then return true end
 		return e.r ~= nil and e.r.nums[o.n] == true
 	end
@@ -2672,7 +2744,8 @@ end
 -- corrects a logged service (S.OpenServiceMenu): { service, mode =
 -- "service" }.
 
-local PICK_ROWS, PICK_W, LIST_H = 12, 240, 18
+-- PICK_ROWS: every stat at once (S.STAT_ORDER).
+local PICK_ROWS, PICK_W, LIST_H = 14, 240, 18
 
 -- What the menu lists now: { text, run }.
 function S.PickEntries()
@@ -3009,9 +3082,14 @@ end
 -- the enchanters seen offering it.
 local function buildBuyer(f)
 	local w = { slots = {}, list = {}, cells = {} }
+	-- Every slot on one line, in the small font: ten fit the panel.
+	local step = (PW - 22) / #S.SLOT_ORDER
 	for i = 1, #S.SLOT_ORDER do
-		local b = button(f, "", 56)
-		b:SetPoint("TOPLEFT", f, "TOPLEFT", 12 + (i - 1) * 58, -TOP)
+		local b = button(f, "", step - 2)
+		b:SetNormalFontObject("GameFontNormalSmall")
+		b:SetHighlightFontObject("GameFontHighlightSmall")
+		b:SetDisabledFontObject("GameFontDisableSmall")
+		b:SetPoint("TOPLEFT", f, "TOPLEFT", 12 + (i - 1) * step, -TOP)
 		b:SetScript("OnClick", function(self) if self.slot then ns.Safe(S.BuyerSlot, self.slot) end end)
 		w.slots[i] = b
 	end

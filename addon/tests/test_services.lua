@@ -61,8 +61,11 @@
 -- item's value (merchant, auction after the cut, disenchanting); the ids
 -- (stable, legacy ones in the log's order, never one taken off); the right
 -- click on a logged service in the terminal («I materiali erano del
--- cliente», «Togli dal registro» and `servicesRemoved`, kept 30 days). No
--- glyph the game's fonts lack.
+-- cliente», «Togli dal registro» and `servicesRemoved`, kept 30 days).
+-- Forever's necklace: the slot's words and the new stats' (spell power,
+-- healing, deflection; a stat of two words, «neck def» as Deflection), its
+-- rows, its keys in the demand, an advert of it, its button in the buyer's
+-- tab. No glyph the game's fonts lack.
 
 package.path = "./?.lua;" .. package.path
 
@@ -857,6 +860,138 @@ do
 	reset()
 end
 
+-- ------------------------------------------------- Forever's necklaces
+
+do
+	reset()
+	S.unknownSeen = {}
+	-- Forever's own slot: five enchants, learned at 210 from a vendor's
+	-- formula. The names are the guides', to be confirmed on the client.
+	local NECK = {
+		[990501] = { "Enchant Necklace - Strength", { { VISION, 2 } }, "Permanently enchant a necklace to increase Strength by 5." },
+		[990502] = { "Enchant Necklace - Agility", { { VISION, 2 } }, "Permanently enchant a necklace to increase Agility by 5." },
+		[990503] = { "Enchant Necklace - Spell Power", { { VISION, 3 } },
+			"Permanently enchant a necklace to increase damage and healing done by magical spells and effects by up to 6." },
+		[990504] = { "Enchant Necklace - Healing Power", { { VISION, 3 } },
+			"Permanently enchant a necklace to increase healing done by spells and effects by up to 11 and damage done by up to 4." },
+		[990505] = { "Enchant Necklace - Deflection", { { SOUL, 4 } }, "Permanently enchant a necklace to increase Defense by 5." },
+	}
+	for spell, r in pairs(NECK) do
+		AzerothCapitalDB.effects[spell] = { name = r[1], prof = "Enchanting", r = r[2] }
+		mock.spellText[spell] = r[3]
+		c.recipes[spell] = true
+	end
+	local function ask(text)
+		local r = S.Read(text)
+		return r.asks[1], r
+	end
+	local function match(text)
+		local a = ask(text)
+		local m = a and S.Match(a)
+		return m and m.spell
+	end
+	-- The recipes, read from their names and descriptions.
+	local sp, heal, deflect = S.Recipe(990503), S.Recipe(990504), S.Recipe(990505)
+	check(sp.slot == "necklace" and sp.stat == "spellpower" and sp.bonus == 6 and heal.stat == "healing" and heal.bonus == 11 and deflect.stat == "deflection" and deflect.bonus == 5,
+		"the necklace's recipes: slot and stat by their names")
+	check(S.RankLabel(sp) == "base +6" and S.RankLabel(heal) == "base +11", "a stat of two words is no rank: " .. S.RankLabel(sp))
+	-- The asks, in English and Italian.
+	local a, r = ask("LF neck agi")
+	check(a and a.slot == "necklace" and a.stat == "agility" and a.n == nil and r.lang == "en" and match("LF neck agi") == 990502, "LF neck agi: Enchant Necklace - Agility")
+	a, r = ask("need sp neck")
+	check(a and a.slot == "necklace" and a.stat == "spellpower" and match("need sp neck") == 990503, "need sp neck: Spell Power")
+	a, r = ask("cerco collana per le cure")
+	check(a and a.slot == "necklace" and a.stat == "healing" and r.lang == "it" and match("cerco collana per le cure") == 990504, "cerco collana per le cure: Healing Power")
+	for _, text in ipairs({ "LF neck def", "LF neck deflection", "need deflect amulet", "LF +5 def neck", "cerco collana difesa", "cerco deviazione sulla collana" }) do
+		check(match(text) == 990505, "Deflection: " .. text)
+	end
+	check(S.Match({ slot = "bracer", stat = "defense" }) == nil and S.Match({ slot = "necklace", stat = "defense", n = 7 }) == nil, "Defense only on the necklace, and only its rank")
+	-- A stat of two words, with its number on either side.
+	a = ask("LF +6 spell power neck")
+	check(a and a.stat == "spellpower" and a.n == 6 and a.slot == "necklace" and match("LF +6 spell power neck") == 990503, "+6 spell power neck")
+	a = ask("cerco collana potere magico +6")
+	check(a and a.stat == "spellpower" and a.n == 6 and match("cerco collana potere magico +6") == 990503, "collana potere magico +6")
+	check(match("need healing power necklace") == 990504 and match("LF spell dmg amulet") == 990503 and match("serve ciondolo potere curativo") == 990504
+		and match("LF necklace strength") == 990501 and match("cerco collanina agilità +5") == 990502, "every word of the slot and the stats")
+	check(ask("LF +7 agi boots").slot == "boots" and #S.Read("need heal for SM").asks == 0, "the other slots as before; a stat alone is no ask")
+	-- «heal» and «sp» are group chat's words too: beside another slot they
+	-- ask only with a word of enchanting or in a whisper.
+	check(#S.Read("need heal, back in 5").asks == 0 and #S.Read("LF sp for ZG, need chest run").asks == 0, "need heal, back in 5: no ask")
+	a = ask("LF enchanter: healing gloves")
+	check(a and a.slot == "gloves" and a.stat == "healing" and #S.Read("heal gloves?", true).asks == 1
+		and S.Read("need healing power gloves").asks[1].stat == "healing", "heal with a word of enchanting, in a whisper, or the long word")
+	-- Through chat: a row.
+	trade("LF neck agi", "Collier")
+	trade("need sp neck", "Collier2")
+	trade("cerco collana per le cure", "Collier3")
+	trade("neck def pls", "Collier4")
+	check(rowOf("Collier").spell == 990502 and rowOf("Collier2").spell == 990503 and rowOf("Collier3").spell == 990504 and rowOf("Collier4").spell == 990505, "the rows")
+	-- The panel's words and the demand's keys.
+	check(saw(S.AskLabel({ slot = "necklace", stat = "agility", n = 5 })) == "Collana: Agilità +5" and saw(S.AskLabel({ slot = "necklace", stat = "spellpower" })) == "Collana: Potere magico",
+		"the panel's words: " .. S.AskLabel({ slot = "necklace", stat = "agility", n = 5 }))
+	ns.SetLanguage("en")
+	check(saw(S.AskLabel({ slot = "necklace", stat = "agility", n = 5 })) == "Necklace: Agility +5" and saw(S.AskLabel({ slot = "necklace", stat = "deflection" })) == "Necklace: Deflection",
+		"in English: " .. S.AskLabel({ slot = "necklace", stat = "agility", n = 5 }))
+	ns.SetLanguage("it")
+	check(S.AskKey({ slot = "necklace", stat = "agility", n = 5 }) == "necklace:agi:5" and S.AskKey({ slot = "necklace", stat = "spellpower" }) == "necklace:sp:0"
+		and S.AskKey({ slot = "necklace", stat = "healing" }) == "necklace:heal:0" and S.AskKey({ slot = "necklace", stat = "deflection", n = 5 }) == "necklace:deflect:5", "the keys")
+	local back = S.KeyAsk("necklace:heal:11")
+	check(back and back.slot == "necklace" and back.stat == "healing" and back.n == 11 and S.KeyAsk("necklace:deflect:0").stat == "deflection" and S.KeyAsk("neck:agi:5") == nil,
+		"and read back")
+	-- A necklace ask not known: in the demand as necklace:<stat>:<n>.
+	reset()
+	resting = true
+	local H, W = starts(mock.now)
+	c.recipes[990503], c.recipes[990505] = nil, nil
+	trade("need +9 agi neck", "NeckNine")
+	trade("LF sp neck", "NeckSp")
+	trade("LF neck deflection", "NeckDef")
+	trade("cerco collana difesa +5", "NeckDifesa")
+	local d = demand()
+	check(rowOf("NeckNine") == nil and rowOf("NeckSp") == nil and rowOf("NeckDef") == nil, "no row for a necklace enchant not known")
+	check(d.h[H].x["necklace:agi:9"] == 1 and d.h[H].x["necklace:sp:0"] == 1 and d.h[H].x["necklace:deflect:0"] == 1 and d.h[H].x["necklace:def:5"] == 1
+		and d.w[W].x["necklace:sp:0"] ~= nil, "x[\"necklace:<stat>:<n>\"]: " .. mock.serialize("x", d.h[H].x))
+	check(has(saw(S.UnknownText()), "Collana: Agilità +9") and has(S.UnknownText(), "Collana: Potere magico"), "the footer: " .. tostring(S.UnknownText()))
+	c.recipes[990503], c.recipes[990505] = true, true
+	resting = false
+	-- An advert: «neck def» offers Deflection.
+	S.sellers = {}
+	trade("WTS enchants: neck def, +5 agi neck, sp neck, your mats", "NeckSeller")
+	local entry = {}
+	for _, e in ipairs(S.Catalogue()) do
+		if e.spell and NECK[e.spell] then entry[e.spell] = e end
+	end
+	check(#S.SellersFor(entry[990505]) == 1 and #S.SellersFor(entry[990502]) == 1 and #S.SellersFor(entry[990503]) == 1 and #S.SellersFor(entry[990501]) == 0
+		and #S.SellersFor(entry[990504]) == 0, "who offers each necklace enchant")
+	S.sellers = {}
+	-- The buyer's tab: the necklace's slot, between gloves and weapon.
+	S.Show("buyer")
+	local w = S.frame.buyer
+	local v = S.BuyerView()
+	check(table.concat(v.slots, ",") == "boots,bracer,chest,necklace,weapon", "the slots with an enchant: " .. table.concat(v.slots, ","))
+	check(saw(w.slots[4]:GetText()) == "Collana" and w.slots[4]:IsShown() and saw(w.slots[5]:GetText()) == "Arma", "a button for the necklace")
+	w.slots[4]:Click()
+	local names = {}
+	for i = 1, 5 do names[i] = w.list[i]:IsShown() and w.list[i].text:GetText():gsub("|c.*$", "") or "-" end
+	check(table.concat(names, " / ") == "Enchant Necklace - Agility / Enchant Necklace - Deflection / Enchant Necklace - Strength / Enchant Necklace - Healing Power / "
+		.. "Enchant Necklace - Spell Power" and not w.list[6]:IsShown(), "its enchants: " .. table.concat(names, " / "))
+	check(saw(w.name:GetText()) == "Enchant Necklace - Agility" and has(saw(w.mats:GetText()), "2 Polvere di Visione"), "the first picked, its materials")
+	ns.SetLanguage("en")
+	S.Refresh()
+	check(saw(w.slots[4]:GetText()) == "Necklace", "in English")
+	ns.SetLanguage("it")
+	S.Show("buyer")
+	S.mode = nil
+	-- The necklaces go: the other blocks know the fixtures above.
+	for spell in pairs(NECK) do
+		AzerothCapitalDB.effects[spell] = nil
+		mock.spellText[spell] = nil
+		c.recipes[spell] = nil
+	end
+	S.buyer.slot, S.buyer.key, S.buyer.offset = nil, nil, 0
+	reset()
+end
+
 -- ------------------------------------------- reply prepared, a choice
 
 do
@@ -1114,7 +1249,7 @@ end
 do
 	local note = saw(S.Status())
 	check(has(note, "listening 5 min (resting, chat readable)"), "the minutes listened: " .. note)
-	check(has(note, "asks counted: known 4, unknown 6, generic 1, unread 3"), "the asks counted: " .. note)
+	check(has(note, "asks counted: known 4, unknown 10, generic 1, unread 3"), "the asks counted: " .. note)
 	check(has(note, "channels seen: 1=General, 2=Trade, 26=LookingForGroup"), "the channels by zone id: " .. note)
 	local f = S.funnel
 	local path = saw(S.PathStatus())
@@ -1289,7 +1424,7 @@ do
 	S.PickEntries()[1].run()
 	local list = S.PickEntries()
 	list[#list].run()
-	check(S.pick.mode == "slot" and saw(S.PickEntries()[4].text) == "Mantello" and #S.PickEntries() == 8, "the slots")
+	check(S.pick.mode == "slot" and saw(S.PickEntries()[4].text) == "Mantello" and saw(S.PickEntries()[6].text) == "Collana" and #S.PickEntries() == 9, "the slots")
 	S.PickEntries()[4].run()
 	check(S.pick.mode == "stat" and saw(S.pickFrame.title:GetText()) == "Era per… Mantello" and saw(S.PickEntries()[1].text) == "Agilità", "the stats")
 	S.PickEntries()[1].run()
