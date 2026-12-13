@@ -453,7 +453,7 @@ impl Desktop {
 
     fn addon_installed(&self) -> bool {
         let s = self.state();
-        s.wow_folder.is_some() && (s.addon_status == "current" || s.addon_status == "outdated")
+        s.wow_folder.is_some() && matches!(s.addon_status.as_str(), "current" | "outdated" | "world_missing")
     }
 
     /// Remembers the game's `_forever_` folder, when it is one.
@@ -498,6 +498,19 @@ impl Desktop {
         } else {
             format!("Imported {} characters, {} ledger entries, {} recipes.", r.characters_updated, r.ledger_new, r.recipes)
         };
+        // Farming sessions: the addon's new ones, and the Yield addon's
+        // imported the first time.
+        let mut text = text;
+        if r.farm_sessions > 0 || r.yield_sessions > 0 {
+            let mut parts = Vec::new();
+            if r.farm_sessions > 0 {
+                parts.push(self.t(&format!("{} sessioni di farming", r.farm_sessions), &format!("{} farming sessions", r.farm_sessions)));
+            }
+            if r.yield_sessions > 0 {
+                parts.push(self.t(&format!("{} sessioni da Yield", r.yield_sessions), &format!("{} sessions from Yield", r.yield_sessions)));
+            }
+            text = format!("{}, {}.", text.trim_end_matches('.'), parts.join(", "));
+        }
         self.status(text);
         if !r.warnings.is_empty() {
             self.fail(r.warnings.join("\n"));
@@ -591,7 +604,9 @@ impl Desktop {
             if let Some(source) = self.host.bundled_addon() {
                 let state = addon_state(source.to_string_lossy().into_owned(), folder.clone());
                 self.update(|s| s.addon_status = state.clone());
-                if state == "outdated" && self.install_addon(true).is_ok() {
+                // (An addon without the world catalogue the app carries is
+                // updated too: it gets the catalogue.)
+                if (state == "outdated" || state == "world_missing") && self.install_addon(true).is_ok() {
                     let _ = self.export_addon_data(None, true);
                 }
             } else {

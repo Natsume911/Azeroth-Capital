@@ -244,6 +244,7 @@ struct WhereToFarmPanel: View {
                     }
                 }
                 Text(L("Esclusi élite e rari.", "Elites and rares left out.")).font(.caption).foregroundStyle(.secondary).help(f.rules)
+                if !f.sessions.isEmpty { sessions(f) }
                 if f.hasCatalogue { Text(f.credit).font(.caption2).foregroundStyle(.secondary) }
             } else {
                 ProgressView().frame(maxWidth: .infinity, minHeight: 60)
@@ -269,7 +270,10 @@ struct WhereToFarmPanel: View {
         var text = f.pace
         if let name = f.character {
             let level = f.level.map { L(", livello \($0)", ", level \($0)") } ?? ""
-            text = L("\(name)\(level): valore a uccisione ai prezzi di questa casa d'aste · \(f.pace)", "\(name)\(level): worth a kill at this auction house's prices · \(f.pace)")
+            text = f.measured > 0
+                ? L("\(name)\(level): oro all'ora dal tuo ritmo dove l'hai misurato, altrove valore a uccisione, ai prezzi di questa casa d'aste",
+                    "\(name)\(level): gold an hour from your pace where you measured it, elsewhere worth a kill, at this auction house's prices")
+                : L("\(name)\(level): valore a uccisione ai prezzi di questa casa d'aste · \(f.pace)", "\(name)\(level): worth a kill at this auction house's prices · \(f.pace)")
         }
         if !f.priced && f.hasCatalogue {
             text += L(" · prezzi della casa d'aste non ancora scaricati: contano solo i mercanti", " · auction prices not downloaded yet: merchants only")
@@ -290,19 +294,37 @@ struct WhereToFarmPanel: View {
                     Chip(text: L("stima grezza", "rough"), color: .caution)
                         .help(L("Conta molto su oggetti visti poche volte.", "Much of it from items seen only a few times."))
                 }
+                if let r = s.ratio {
+                    Chip(text: L("bottino reale \(Fmt.ratio(r)) dell'atteso", "loot \(Fmt.ratio(r)) of the expected"), color: .secondary)
+                        .help(L("Quanto ha reso il bottino delle tue sessioni qui rispetto a quanto il catalogo si aspettava dalle stesse uccisioni, agli stessi prezzi.",
+                                "What the loot of your sessions here made against what the catalogue expected of the same kills, at the same prices."))
+                }
                 Spacer()
-                Text(Fmt.coins(s.perKill)).font(.callout.weight(.semibold)).monospacedDigit()
-                Text(WorldText.unit(s.kind)).font(.caption).foregroundStyle(.secondary)
+                // Gold an hour first where the character's own pace measured
+                // it; else what a kill is worth.
+                if let hour = s.perHour {
+                    Text(Fmt.coins(hour)).font(.callout.weight(.semibold)).monospacedDigit()
+                    Text(L("l'ora", "an hour")).font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text(Fmt.coins(s.perKill)).font(.callout.weight(.semibold)).monospacedDigit()
+                    Text(WorldText.unit(s.kind)).font(.caption).foregroundStyle(.secondary)
+                }
             }
             HStack(spacing: 6) {
                 WorldPlaceLine(place: s.place)
-                Text("· " + L("su \(s.windows) bottini", "from \(s.windows) loot windows")).font(.caption).foregroundStyle(.secondary)
+                if s.perHour != nil {
+                    Text("· " + measuredOver(s.paceSessions) + " · " + Fmt.coins(s.perKill) + " " + WorldText.unit(s.kind))
+                        .font(.caption).foregroundStyle(.secondary).help(s.paceWords)
+                } else {
+                    Text("· " + L("ritmo non misurato", "pace not measured") + " · " + L("su \(s.windows) bottini", "from \(s.windows) loot windows")).font(.caption).foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button(open == s.key ? L("Meno", "Less") : L("Dettagli", "Details")) { open = open == s.key ? nil : s.key }
                     .buttonStyle(.link).font(.caption)
             }
             if open == s.key {
                 VStack(alignment: .leading, spacing: 2) {
+                    if s.perHour != nil { Text(s.paceWords).font(.caption).fixedSize(horizontal: false, vertical: true) }
                     Text(s.words).font(.caption).fixedSize(horizontal: false, vertical: true)
                     ForEach(Array(s.top.enumerated()), id: \.offset) { _, t in
                         Text("\(Fmt.number(t.units, digits: 2)) × \(t.name)" + (t.unitValue.map { " · \(Fmt.coins($0)) " + L("l'uno", "each") } ?? " · " + L("senza prezzo", "no price")))
@@ -316,6 +338,57 @@ struct WhereToFarmPanel: View {
             }
         }
         .padding(.vertical, 3)
+    }
+
+    /// «misurato su 3 sessioni» / «measured over 3 sessions».
+    private func measuredOver(_ n: UInt32) -> String {
+        n == 1 ? L("misurato su 1 sessione", "measured over 1 session") : L("misurato su \(n) sessioni", "measured over \(n) sessions")
+    }
+
+    /// «Le tue sessioni»: zone, day, minutes, what it did, gold an hour,
+    /// against the catalogue; the evidence line under them.
+    private func sessions(_ f: FarmIndexDto) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Text(L("Le tue sessioni", "Your sessions")).font(.caption.weight(.semibold))
+                if f.sessionCount > UInt32(f.sessions.count) {
+                    Text(L("(le ultime \(f.sessions.count) di \(f.sessionCount))", "(the last \(f.sessions.count) of \(f.sessionCount))")).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .help(L("L'addon le registra da solo: una sessione comincia con la prima uccisione, raccolta o pesca nel mondo aperto e finisce dopo 10 minuti senza, cambiando zona o uscendo. Il tempo attivo esclude le pause oltre 3 minuti e l'assenza (AFK).",
+                    "The addon records them by itself: a session starts with the first kill, gathering or catch in the open world and ends after 10 minutes without one, on a change of zone or at logout. Active time leaves out breaks over 3 minutes and time away (AFK)."))
+            ForEach(Array(f.sessions.enumerated()), id: \.offset) { _, s in sessionRow(s) }
+            if let e = f.evidence {
+                Text(e).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.top, 6)
+    }
+
+    private func sessionRow(_ s: FarmSessionDto) -> some View {
+        var did: [String] = []
+        if s.kills > 0 { did.append(L("\(s.kills) uccisioni", "\(s.kills) kills")) }
+        if s.gatherings > 0 { did.append(L("\(s.gatherings) raccolte", "\(s.gatherings) gatherings")) }
+        if s.casts > 0 { did.append(L("\(s.casts) pescate", "\(s.casts) catches")) }
+        var tip = [s.dayPrices ? L("Bottino \(Fmt.coins(s.lootValue)) ai prezzi di quel giorno", "Loot \(Fmt.coins(s.lootValue)) at that day's prices")
+                               : L("Bottino \(Fmt.coins(s.lootValue)) ai prezzi di oggi", "Loot \(Fmt.coins(s.lootValue)) at today's prices")]
+        if let r = s.repairs { tip.append(L("riparazioni \(Fmt.coins(r)) (tolte dall'oro all'ora)", "repairs \(Fmt.coins(r)) (taken off gold an hour)")) }
+        if s.xp > 0 { tip.append(L("\(Fmt.int(s.xp)) PE", "\(Fmt.int(s.xp)) XP")) }
+        return HStack(spacing: 6) {
+            Text(s.zone).font(.caption).lineLimit(1)
+            Text(Fmt.day(s.startedAt)).font(.caption).foregroundStyle(.secondary)
+            Text("\(s.minutes) min").font(.caption).foregroundStyle(.secondary)
+            if !did.isEmpty { Text(did.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            if s.origin == "yield" { Chip(text: L("da Yield", "from Yield"), color: .secondary) }
+            Spacer()
+            if let r = s.ratio {
+                Text(L("reale/atteso \(Fmt.ratio(r))", "actual/expected \(Fmt.ratio(r))")).font(.caption).foregroundStyle(.secondary)
+            }
+            Text(s.perHour.map { Fmt.coins($0) } ?? "—").font(.caption.weight(.semibold)).monospacedDigit()
+            Text(L("l'ora", "an hour")).font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 1)
+        .help(tip.joined(separator: " · "))
     }
 
     private func load() async {

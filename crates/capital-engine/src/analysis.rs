@@ -505,7 +505,7 @@ pub(crate) fn coins(copper: i64) -> String {
 
 /// When a batch sells, in words: within the hour, within the day, a little
 /// over a day, about N days.
-fn sell_when(settings: &Settings, days: f64) -> String {
+pub(crate) fn sell_when(settings: &Settings, days: f64) -> String {
     if days <= 1.0 / 24.0 {
         tr(settings, "entro un'ora", "within the hour")
     } else if days <= 1.0 {
@@ -523,13 +523,24 @@ fn sell_when(settings: &Settings, days: f64) -> String {
 /// sentence that says it with where the sales come from: "Sells in ~2
 /// days: 319 on sale, 198 a day (measured here by auctionhouse.tk.gg, at
 /// least)."
+///
+/// The one figure of a batch's days to cash
+/// ([`capital_core::planner::SellTime::days_for`]): Production shows it,
+/// today's plan shows it for the same batch, the game's tooltip too.
 pub(crate) fn sell_time_words(settings: &Settings, t: &capital_core::planner::SellTime, units: f64, origin: &crate::tk::SalesOrigin) -> (f64, String) {
-    let on_sale = t.ahead + t.held;
-    let days = if t.sold_per_day > 0.0 { (on_sale as f64 + units) / t.sold_per_day } else { f64::INFINITY };
-    let sold = sold_words(t.sold_per_day);
-    let source = origin_words(settings, origin);
-    let when = sell_when(settings, days);
-    (days, tr(settings, &format!("Si vende {when}: {on_sale} in vendita, {sold} al giorno{source}."), &format!("Sells {when}: {on_sale} on sale, {sold} a day{source}.")))
+    let days = t.days_for(units).unwrap_or(f64::INFINITY);
+    (days, queue_words(settings, days, t.ahead + t.held, t.sold_per_day, &origin_words(settings, origin)))
+}
+
+/// "Si vende in ~2 giorni: 319 in vendita, 198 al giorno (stima della
+/// regione)." — the sentence of the days in the queue
+/// ([`capital_core::planner::queue_days`]): when, the units on sale ahead
+/// (the player's own among them), the sales a day and where they come from
+/// (`source`, [`origin_words`]).
+pub(crate) fn queue_words(settings: &Settings, days: f64, on_sale: u64, sold_per_day: f64, source: &str) -> String {
+    let sold = sold_words(sold_per_day);
+    let when = if days.is_finite() { sell_when(settings, days) } else { tr(settings, "chissà quando", "who knows when") };
+    tr(settings, &format!("Si vende {when}: {on_sale} in vendita, {sold} al giorno{source}."), &format!("Sells {when}: {on_sale} on sale, {sold} a day{source}."))
 }
 
 pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String> {
@@ -1395,6 +1406,14 @@ mod tests {
         let line = helm_line(&p).expect("the helm is planned");
         assert_eq!((line.outlet, line.disenchanter.as_deref()), (Outlet::Disenchant, Some(crafter.name.as_str())));
         assert!(line.sell_time.is_none());
+        // The game is told too, so its plan says «Crea 1 … (da disincantare)»;
+        // the crafter disenchants it: no name.
+        let helm_row = |e: &Engine, m: &MarketKey, id: &str| {
+            let lua = crate::addon_data::render(&e.addon_payload(m, Some(id), &[], NOW + 120).unwrap());
+            lua.lines().find(|l| l.contains(&format!("spell = {PATTERN},"))).map(str::to_string).expect("the helm's line in the game's plan")
+        };
+        let row = helm_row(&e, &m, &crafter.id);
+        assert!(row.contains(" outlet = \"disenchant\",") && !row.contains(" by = "), "{row}");
         // The crafting view says the same, with the value one gives.
         let view = e.crafting(&m, Some(&crafter.id)).unwrap();
         let v = view.evaluations.iter().find(|v| v.spell_id == PATTERN).unwrap();
@@ -1409,6 +1428,8 @@ mod tests {
         let line = helm_line(&p).expect("the helm is planned");
         assert_eq!(line.outlet, Outlet::Disenchant);
         assert!(line.disenchanter.is_some() && line.disenchanter.as_deref() != Some(crafter.name.as_str()));
+        let row = helm_row(&e, &m, &crafter.id);
+        assert!(row.contains(" outlet = \"disenchant\", by = \"Liraen Ashwood\","), "{row}");
         // Bound when made, it cannot go by mail: sold, never disenchanted by another.
         let (e, m, crafter) = helm_engine(Binding::OnPickup, None, Some(150));
         let p = e.production_plan_at(&m, Some(&crafter.id), Some(50_000_000), false, NOW + 120).unwrap();

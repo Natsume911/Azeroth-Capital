@@ -123,6 +123,11 @@ pub struct AddonExport {
     /// from (`sources`, `C_TradeSkillUI.GetRecipeSourceText`), by the
     /// recipe's spell, as the client says it.
     pub recipe_sources: Vec<(u32, String)>,
+    /// Each character's farming sessions as the addon measured them
+    /// (`farm.s`, the last 200) and each source's running totals
+    /// (`farm.t`), see [`capital_core::session`].
+    pub farm_sessions: Vec<capital_core::session::FarmSession>,
+    pub farm_totals: Vec<capital_core::session::FarmTotal>,
     pub warnings: Vec<String>,
 }
 
@@ -566,6 +571,9 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
                     sold: int(a, "s") == Some(1),
                     seen_at: seen,
                 });
+            }
+            if let Some(farm) = t.get("farm").and_then(LuaValue::as_table) {
+                farm_record(&id, farm, &mut out);
             }
             if let Some(play) = t.get("play").and_then(LuaValue::as_table) {
                 for (k, v) in play.entries.iter().take(40) {
@@ -1307,6 +1315,91 @@ fn invoice(character_id: &str, i: &LuaTable, copies: &mut BTreeMap<String, u32>)
 /// Records kept per character (posts, ends).
 const MAX_RECORDS: usize = 1_000;
 
+/// `"item:units,item:units"`: at most 24 kinds, each a sensible count.
+fn farm_items(text: &str) -> Vec<(u32, u64)> {
+    let mut out: Vec<(u32, u64)> = text
+        .split(',')
+        .filter_map(|p| {
+            let (item, units) = p.split_once(':')?;
+            Some((item.trim().parse::<u32>().ok().filter(|i| *i > 0)?, units.trim().parse::<u64>().ok().filter(|u| (1..=1_000_000).contains(u))?))
+        })
+        .take(24)
+        .collect();
+    out.sort_unstable();
+    out.dedup_by_key(|e| e.0);
+    out
+}
+
+/// A session's source: `"count;coins;items"`.
+fn farm_source(key: &str, text: &str) -> Option<capital_core::session::SessionSource> {
+    capital_core::session::SourceKey::parse(key)?;
+    let f: Vec<&str> = text.split(';').collect();
+    let count = f.first()?.parse::<u64>().ok().filter(|n| *n <= 100_000)?;
+    let coins = f.get(1).and_then(|c| c.parse::<i64>().ok()).filter(|c| (0..1_000_000_000_000).contains(c)).unwrap_or(0);
+    Some(capital_core::session::SessionSource { key: key.to_string(), count, coins, items: f.get(2).map(|i| farm_items(i)).unwrap_or_default() })
+}
+
+/// `farm = { s = { { m, at, e, s, k, c, x, r, src = { [key] = "n;c;items" } }, … },
+/// t = { [key] = "n;active;sessions;coins;at;items" } }`: a character's
+/// farming sessions and each source's totals (quantities and times).
+fn farm_record(character_id: &str, farm: &LuaTable, out: &mut AddonExport) {
+    use capital_core::session::{FarmSession, FarmTotal, SourceKey, KEEP_SESSIONS};
+    for s in list(farm, "s").take(KEEP_SESSIONS) {
+        let (Some(map_id), Some(started_at)) = (int(s, "m").and_then(|m| u32::try_from(m).ok()).filter(|m| (1..1_000_000).contains(m)), int(s, "at").filter(|a| *a > 0)) else { continue };
+        let ended_at = int(s, "e").filter(|e| *e >= started_at).unwrap_or(started_at);
+        let Some(active_secs) = int(s, "s").filter(|a| (1..=2 * 86_400).contains(a) && *a <= ended_at - started_at + 600) else { continue };
+        let mut sources: Vec<capital_core::session::SessionSource> = s
+            .get("src")
+            .and_then(LuaValue::as_table)
+            .map(|src| {
+                src.entries
+                    .iter()
+                    .take(200)
+                    .filter_map(|(k, v)| match (k, v.as_str()) {
+                        (crate::lua::LuaKey::Str(k), Some(text)) => farm_source(k, text),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        sources.sort_by(|a, b| a.key.cmp(&b.key));
+        let kills = sources.iter().filter(|x| matches!(SourceKey::parse(&x.key), Some(SourceKey::Creature(_)))).map(|x| x.count).sum();
+        out.farm_sessions.push(FarmSession {
+            character_id: character_id.to_string(),
+            started_at,
+            ended_at,
+            map_id,
+            active_secs,
+            kills,
+            coins: int(s, "c").filter(|c| (0..1_000_000_000_000).contains(c)).unwrap_or(0),
+            xp: int(s, "x").filter(|x| (0..100_000_000).contains(x)).unwrap_or(0),
+            repairs: int(s, "r").filter(|r| (1..1_000_000_000).contains(r)),
+            sources,
+        });
+    }
+    if let Some(totals) = farm.get("t").and_then(LuaValue::as_table) {
+        for (k, v) in totals.entries.iter().take(300) {
+            let (crate::lua::LuaKey::Str(key), Some(text)) = (k, v.as_str()) else { continue };
+            if SourceKey::parse(key).is_none() {
+                continue;
+            }
+            let f: Vec<&str> = text.split(';').collect();
+            let field = |i: usize| f.get(i).and_then(|x| x.parse::<i64>().ok()).filter(|x| *x >= 0);
+            let (Some(count), Some(active_secs), Some(sessions)) = (field(0).filter(|n| *n <= 100_000_000), field(1), field(2).and_then(|n| u32::try_from(n).ok())) else { continue };
+            out.farm_totals.push(FarmTotal {
+                character_id: character_id.to_string(),
+                key: key.clone(),
+                count: count as u64,
+                active_secs,
+                sessions,
+                coins: field(3).unwrap_or(0),
+                seen_at: field(4).unwrap_or(0),
+                items: f.get(5).map(|i| farm_items(i)).unwrap_or_default(),
+            });
+        }
+    }
+}
+
 /// The strings of a list (`{ "a:b:c", … }`), at most `max`, each at most
 /// 200 characters.
 fn strings<'a>(t: &'a LuaTable, key: &str, max: usize) -> impl Iterator<Item = &'a str> + 'a {
@@ -1685,6 +1778,41 @@ mod tests {
         assert!(faire.detail.contains("Mulgore"));
         assert_eq!(cal.events[2].ends_at, None, "a raid opening is one moment");
         assert!(e.warnings.is_empty(), "{:?}", e.warnings);
+    }
+
+    /// The farming sessions the addon's tests write
+    /// (`fixtures/farm_sessions.lua`, from addon/tests/test_sessions.lua):
+    /// the scripted session and its totals, as the addon saves them.
+    #[test]
+    fn farming_sessions_are_read_as_the_addon_saves_them() {
+        let e = decode_file(include_str!("../../../fixtures/farm_sessions.lua")).unwrap();
+        assert_eq!(e.farm_sessions.len(), 6);
+        let s = &e.farm_sessions[0];
+        assert_eq!((s.character_id.as_str(), s.map_id, s.started_at, s.ended_at, s.active_secs), ("Player-1403-0A1B2C3D", 1429, 1_765_000_000, 1_765_001_800, 1_392));
+        assert_eq!((s.kills, s.coins, s.xp, s.repairs), (23, 80, 1_200, Some(500)));
+        let keys: Vec<(&str, u64)> = s.sources.iter().map(|x| (x.key.as_str(), x.count)).collect();
+        assert_eq!(keys, vec![("c990701", 23), ("f1429", 1), ("h2447", 1)]);
+        assert_eq!(s.sources[0].items, vec![(990_502, 24)]);
+        assert_eq!((s.sources[0].coins, s.count_of("gathering"), s.count_of("fishing")), (80, 1, 1));
+        let area = &e.farm_sessions[4];
+        assert_eq!(area.kills, 3, "two wolves of one window and a creature not told");
+        assert_eq!(area.sources.iter().find(|x| x.key == "c990701").unwrap().items, vec![(990_502, 1), (990_505, 1)]);
+        let wolf = e.farm_totals.iter().find(|t| t.key == "c990701").unwrap();
+        assert_eq!((wolf.count, wolf.active_secs, wolf.sessions, wolf.coins, wolf.seen_at), (47, 2_862, 6, 110, 1_765_021_796));
+        assert_eq!(e.farm_totals.len(), 7);
+        // Out of bounds: left out, the rest kept.
+        let bad = decode_file(
+            r#"AzerothCapitalDB = { schema = 2, characters = { ["Player-1-0000000A"] = { guid = "Player-1-0000000A", name = "Liraen", farm = {
+                s = { { m = 1429, at = 100, e = 50, s = 60, src = { c1 = "1;0;" } }, { m = 0, at = 100, s = 60 }, { m = 1429, at = 100, e = 4000, s = 999999 },
+                      { m = 1429, at = 100, e = 700, s = 300, src = { c1 = "3;-5;5:2,x:1,6:0", q9 = "1;0;", o0 = "2;0;" } } },
+                t = { c1 = "3;300;1;0;700;5:2", bad = "1;1;1;0;0;", c2 = "x;1;1" } } } } }"#,
+        )
+        .unwrap();
+        assert_eq!(bad.farm_sessions.len(), 2, "{:?}", bad.farm_sessions);
+        let kept = &bad.farm_sessions[1];
+        assert_eq!((kept.kills, kept.sources.len(), kept.sources[0].coins, kept.sources[0].items.clone()), (3, 1, 0, vec![(5, 2)]));
+        assert_eq!(bad.farm_sessions[0].ended_at, 100, "an end before the start is the start");
+        assert_eq!(bad.farm_totals.len(), 1);
     }
 
     #[test]

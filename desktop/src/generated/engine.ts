@@ -98,6 +98,9 @@ export interface ImportResult {
   ledger_new: number;
   points: number;
   recipes: number;
+  /** Farming sessions the addon measured, new or changed; sessions of the Yield addon imported for the first time. */
+  farm_sessions: number;
+  yield_sessions: number;
   warnings: string[];
   addon_version: string | null;
   client_build: string | null;
@@ -2317,6 +2320,36 @@ export interface FarmSpotDto {
   top: FarmLootDto[];
   /** The line, in the app's language. */
   words: string;
+  /** The character's own pace here (kills, nodes, catches an active hour) and the sessions behind it; gold an hour at that pace (never without it), and the line that says so («il tuo ritmo: …», else «ritmo non misurato»). */
+  pace: number | null;
+  pace_sessions: number;
+  per_hour: number | null;
+  pace_words: string;
+  /** The loot of the sessions here against the catalogue's expectation (with 3 sessions or more). */
+  ratio: number | null;
+}
+
+/** One of the character's farming sessions («Le tue sessioni»). */
+export interface FarmSessionDto {
+  started_at: number;
+  zone: string;
+  map_id: number;
+  minutes: number;
+  kills: number;
+  gatherings: number;
+  casts: number;
+  coins: number;
+  /** The loot at the prices of its day (today's when not known). */
+  loot_value: number;
+  repairs: number | null;
+  /** The loot less the repair, an active hour. */
+  per_hour: number | null;
+  xp: number;
+  /** Against the catalogue's expectation (with 3 sessions or more). */
+  ratio: number | null;
+  /** `addon` or `yield` (imported from the Yield addon). */
+  origin: string;
+  day_prices: boolean;
 }
 
 /** Where a character makes the most a kill. */
@@ -2333,6 +2366,13 @@ export interface FarmIndexDto {
   credit: string;
   has_catalogue: boolean;
   priced: boolean;
+  /** The character's last sessions, newest first, and how many it has. */
+  sessions: FarmSessionDto[];
+  session_count: number;
+  /** Places with a measured pace. */
+  measured: number;
+  /** What the sessions' loot made against the catalogue's expectation. */
+  evidence: string | null;
 }
 
 /** What the world catalogue holds (Settings › data sources). */

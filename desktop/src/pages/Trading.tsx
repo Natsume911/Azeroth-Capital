@@ -6,7 +6,7 @@
 
 import { useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Badge, ShoppingCart, Sparkles, Store as StoreIcon, Tag, TriangleExclamationPoint } from "lucide-preact";
+import { Badge, History, ShoppingCart, Sparkles, Store as StoreIcon, Tag, TriangleExclamationPoint } from "lucide-preact";
 import { L } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad } from "../store";
@@ -474,6 +474,13 @@ export function TradingPage() {
               "Little local history yet: the reference is the current median, less reliable. Let the app refresh for a few days.",
             )}
           </span>
+        </div>
+      )}
+      {data?.history_origin && (
+        // Where the usual prices come from, as the pages show their evidence: one small line.
+        <div class="row muted small tr-warning" title={data.history_origin}>
+          <History size={14} style={{ flex: "none" }} />
+          <span class="tr-name">{data.history_origin}</span>
         </div>
       )}
       {content}

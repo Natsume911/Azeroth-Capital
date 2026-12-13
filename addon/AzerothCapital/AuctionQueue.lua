@@ -417,6 +417,31 @@ function Q.BuyList(all)
 	return list, budget, ledger.spent, status, sets
 end
 
+-- Each bargain of this house's list with the units the list over the
+-- search asks for now, so every place says the same number: { [itemID] =
+-- { n = the line's units still to buy, ask = what the list asks, the gold
+-- less the reserve paying for it after the plan's sets and the path's
+-- lines (0: none of it), short = the gold makes it fewer } }. Empty at a
+-- house the app's list is not for (its bargains are not asked there).
+function Q.DealAsks()
+	local out = {}
+	if ns.AppData() and not Q.HouseMatches() then return out end
+	local list = Q.BuyList(true)
+	local ask = {}
+	for _, e in ipairs(list or {}) do
+		if e.kind == "deal" then ask[e.i] = (ask[e.i] or 0) + (tonumber(e.need) or 0) end
+	end
+	local bought = Q.Ledger().bought
+	for _, l in ipairs(Q.Deals()) do
+		if positive(l.n) and positive(l.max) and not out[l.i] then
+			local want = math.max(0, l.n - (bought[l.i] or 0))
+			local n = math.min(want, ask[l.i] or 0)
+			out[l.i] = { n = want, ask = n, short = n < want }
+		end
+	end
+	return out
+end
+
 function Q.BuildBuy()
 	Q.mode, Q.postWarning, Q.skip = "buy", nil, nil
 	stopSearching()

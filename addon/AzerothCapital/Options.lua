@@ -65,6 +65,11 @@ O.ITEMS = {
 	{ key = "nodes", cmd = "nodes", label = { "Registra i nodi di raccolta", "Record gathering nodes" },
 		help = { "Segna erbe e vene che raccogli: punti sulla mappa e, con l'app, percorsi di raccolta.", "Notes the herbs and veins you gather: points on the map and, with the app, gathering routes." },
 		state = function() return settings().autoNodes ~= false end },
+	{ key = "farmLine", label = { "Riepilogo delle sessioni di farming", "Farming session summary" },
+		help = { "Quando una sessione di farming finisce, una riga in chat: minuti, uccisioni, bottino ai prezzi di oggi e oro all'ora. Le sessioni si registrano comunque.",
+			"When a farming session ends, one chat line: minutes, kills, loot at today's prices and gold an hour. Sessions are recorded either way." },
+		flip = function() if ns.db.settings.farmLine == false then ns.db.settings.farmLine = nil else ns.db.settings.farmLine = false end end,
+		state = function() return settings().farmLine ~= false end },
 }
 
 local function item(key)

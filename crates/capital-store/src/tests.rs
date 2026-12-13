@@ -785,3 +785,36 @@ fn the_world_catalogue_is_kept_and_replaced_whole() {
     let counts = db.world_counts().unwrap();
     assert_eq!((counts["world_merchant"], counts["world_source"], counts["world_file"]), (0, 0, 1));
 }
+
+#[test]
+fn farming_sessions_are_kept_as_long_as_the_record_and_their_totals_for_good() {
+    use capital_core::session::{FarmSession, FarmTotal, SessionSource};
+    let mut s = Store::open_in_memory().unwrap();
+    let now = 1_800_000_000;
+    let session = |at: i64, repairs: Option<i64>| FarmSession {
+        character_id: "Player-1-0000000A".into(),
+        started_at: at,
+        ended_at: at + 900,
+        map_id: 1429,
+        active_secs: 840,
+        kills: 12,
+        coins: 300,
+        xp: 0,
+        repairs,
+        sources: vec![SessionSource { key: "c990701".into(), count: 12, coins: 300, items: vec![(990_502, 9)] }],
+    };
+    assert_eq!(s.upsert_farm_sessions(&[session(now - 500 * DAY, None), session(now - DAY, None)], "addon").unwrap(), 2);
+    assert_eq!(s.upsert_farm_sessions(&[session(now - DAY, None)], "addon").unwrap(), 0, "the same session again: nothing");
+    assert_eq!(s.upsert_farm_sessions(&[session(now - DAY, Some(150))], "addon").unwrap(), 1, "a repair noted after it");
+    assert_eq!(s.upsert_farm_sessions(&[session(now - DAY, None)], "yield").unwrap(), 0, "another origin never replaces it");
+    let kept = s.farm_sessions(None, 0).unwrap();
+    assert_eq!(kept.len(), 2);
+    assert_eq!((kept[1].0.repairs, kept[1].0.sources[0].items.clone(), kept[1].1.as_str()), (Some(150), vec![(990_502, 9)], "addon"));
+    let total = |count| FarmTotal { character_id: "Player-1-0000000A".into(), key: "c990701".into(), count, active_secs: 1_680, sessions: 2, coins: 600, seen_at: now, items: vec![(990_502, 18)] };
+    s.upsert_farm_totals(&[total(24)]).unwrap();
+    s.upsert_farm_totals(&[total(10)]).unwrap();
+    assert_eq!(s.farm_totals("Player-1-0000000A").unwrap()[0].count, 24, "an older save never lowers a count");
+    s.enforce_retention(now, 30 * DAY).unwrap();
+    assert_eq!(s.farm_sessions(Some("Player-1-0000000A"), 0).unwrap().len(), 1, "past the player's record: gone");
+    assert_eq!(s.farm_totals("Player-1-0000000A").unwrap().len(), 1, "the totals stay");
+}

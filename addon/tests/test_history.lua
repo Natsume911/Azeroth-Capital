@@ -190,7 +190,7 @@ do
 	-- Today at home: three units far under the usual 10s.
 	mock.now = start + 3 * DAY
 	local home = scanOf(ALLIANCE, mock.now, {
-		[3000] = item({ { 700, 3 }, { 1000, 47 } }, 888),
+		[3000] = item({ { 650, 3 }, { 1000, 47 } }, 888),
 		[4000] = item({ { 6000, 5 } }),
 	})
 	H.Record(home, last[ALLIANCE])
@@ -198,8 +198,13 @@ do
 	AzerothCapitalDB.scan = home
 	local deals = H.Deals(ALLIANCE)
 	local d = deals[1]
-	check(#deals == 1 and d.i == 3000 and d.n == 3 and d.max == 710 and d.sell == 870, "a bargain: 20 % under the lower of the usual and today's value")
-	check(d and d.p == math.floor(3 * 870 * (1 - 0.05)) - 2100, "its profit, net of the cut")
+	-- 20 % under 8s 88c is 7s 10c, but a unit resold at 8s 70c nets 8s 26c
+	-- after the cut: 20 % of what it cost only up to 6s 88c.
+	check(#deals == 1 and d.i == 3000 and d.n == 3 and d.max == 688 and d.sell == 870, "a bargain: 20 % under the lower of the usual and today's value, netting 20 %: " .. tostring(d and d.max))
+	check(d and d.p == math.floor(3 * 870 * (1 - 0.05)) - 1950, "its profit, net of the cut")
+	-- At 7s a unit nets 18 % of its price: not the 20 % a bargain states.
+	local dear = scanOf(ALLIANCE, mock.now, { [3000] = item({ { 700, 3 }, { 1000, 47 } }, 888) })
+	check(#H.WorkDeals(ALLIANCE, dear) == 0, "under the discount but netting 18 %: no bargain")
 	mock.player.money = 1500
 	check(H.Deals(ALLIANCE)[1].n == 2, "no more than the gold there is")
 	-- An item merchants buy: its deposits, lost while it waits to sell,
@@ -223,7 +228,15 @@ do
 	Q.BuildBuy()
 	local lines = {}
 	for _, e in ipairs(Q.entries or {}) do lines[e.kind .. e.i] = e end
-	check(lines.deal3000 and lines.deal3000.need == 3 and lines.deal3000.max == 710, "the Buy tab lists the bargain")
+	check(lines.deal3000 and lines.deal3000.need == 3 and lines.deal3000.max == 688, "the Buy tab lists the bargain")
+	-- The list over the search asks the same number the bargain's line
+	-- says, or says why fewer (the gold less the reserve).
+	local asks = Q.DealAsks()
+	check(asks[3000] and asks[3000].n == 3 and asks[3000].ask == 3 and not asks[3000].short, "the bargain's units, as the list asks them")
+	local A = ns.NativeAuction
+	local chip
+	for _, e in ipairs(A.Lines()) do if e.kind == "deal" and e.i == 3000 then chip = e end end
+	check(chip and chip.need == asks[3000].ask, "the same number on the list over the search")
 	check(lines.carry4000 and lines.carry4000.to == "neutral" and lines.carry4000.need == 5, "and the trade to carry to Blackwater")
 	local buy
 	for _, t in ipairs(ns.Session.Tasks()) do if t.key == "buy" then buy = t end end

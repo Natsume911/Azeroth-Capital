@@ -105,13 +105,28 @@ end
 
 -- For /ac selftest: one result per integration ({ n, ok, x }); waiting
 -- is fine (the game loads those windows when they first open).
--- Each row a game list shows now. A list the game has not laid out yet
--- has no view (the Auctions tab's list gets one when the tab is first
--- shown): asking it for its rows then is an error inside the game's code.
+-- Each row a game list shows now, with its data. A list the game has not
+-- laid out yet has no view (the Auctions tab's list gets one when the tab
+-- is first shown): asking it for its rows then is an error inside the
+-- game's code («ScrollBox.lua:595: attempt to index a nil value», what
+-- 0.9.0 recorded), so such a list is left alone. A row can come without
+-- data (the game's own code finds some while its table builder fills
+-- them): `fn` still runs on it, so that a reused row loses a label it no
+-- longer earns, and reads what it can. An error in `fn` is caught for
+-- that row alone, and nothing is returned to the game's loop (a true
+-- value would stop it). False when there was nothing to go through.
 function N.EachRow(box, fn)
 	if type(box) ~= "table" or type(box.ForEachFrame) ~= "function" then return false end
 	if type(box.GetView) == "function" and box:GetView() == nil then return false end
-	box:ForEachFrame(fn)
+	local ok, err = pcall(box.ForEachFrame, box, function(frame, elementData)
+		if type(frame) ~= "table" then return end
+		local done, why = pcall(fn, frame, elementData)
+		if not done then ns.RecordError(why) end
+	end)
+	if not ok then
+		ns.RecordError(err)
+		return false
+	end
 	return true
 end
 
@@ -303,7 +318,7 @@ local function plannedCrafts(lists)
 		local left = n - (C and C.Done and C.Done(line.spell) or 0)
 		if sch and left > 0 then
 			out[#out + 1] = { spell = line.spell, sch = sch, left = left, n = n, sells = line.sells, name = ns.Plain(line.name or sch.name or ""),
-				profit = (tonumber(line.profit) and n > 0) and math.floor(line.profit * left / n + 0.5) or nil }
+				profit = (tonumber(line.profit) and n > 0) and math.floor(line.profit * left / n + 0.5) or nil, outlet = line.outlet, by = line.by }
 		end
 	end
 	return out
@@ -311,7 +326,9 @@ end
 
 -- What to do with an item, in one line of plain words with the number:
 -- { text, color, kind } (a planned craft also `sub`, how long its batch
--- takes to sell, and `subColor`), or nil when there is nothing to say. In
+-- takes to sell, and `subColor`; a sale also `price`, the unit price it
+-- says, and from the plan's posts `floor`, the least to take), or nil when
+-- there is nothing to say. In
 -- order:
 -- buy it (the plan's complete sets, saying which craft it is for and what
 -- else the set needs; a bargain; a trade between houses), a reagent of
@@ -434,7 +451,8 @@ function N.Verdict(itemID, link, o)
 		if k.sch.out == itemID then
 			-- Under it, how long the batch takes to sell behind the units on sale.
 			local sub, slow = N.SellsText(k.sells, k.left, k.n)
-			return { text = string.format(T("Crea %d", "Craft %d"), k.left) .. (k.profit and (" · " .. ns.Signed(k.profit)) or ""), color = GOLD, kind = "craft", sub = sub, subColor = slow and ORANGE or GREY }
+			local outlet = ns.CraftQueue and ns.CraftQueue.OutletText and ns.CraftQueue.OutletText(k) or ""
+			return { text = string.format(T("Crea %d", "Craft %d"), k.left) .. outlet .. (k.profit and (" · " .. ns.Signed(k.profit)) or ""), color = GOLD, kind = "craft", sub = sub, subColor = slow and ORANGE or GREY }
 		end
 	end
 	local reset = d and type(d.reset) == "table" and type(d.reset.lines) == "table" and d.reset.lines or {}
@@ -452,7 +470,7 @@ function N.Verdict(itemID, link, o)
 	local noSale = bound or toDisenchant
 	for _, l in ipairs(noSale and {} or lists.posts or {}) do
 		if l.i == itemID and positive(l.normal) then
-			return { text = sellAt(itemID, l.normal, math.max(1, math.min(tonumber(l.n) or 1, math.max(1, bags(itemID))))), color = GREEN, kind = "sell" }
+			return { text = sellAt(itemID, l.normal, math.max(1, math.min(tonumber(l.n) or 1, math.max(1, bags(itemID))))), color = GREEN, kind = "sell", price = l.normal, floor = positive(tonumber(l.min)) and tonumber(l.min) or nil }
 		end
 	end
 	for _, l in ipairs(noSale and {} or reset) do
@@ -460,7 +478,7 @@ function N.Verdict(itemID, link, o)
 			local c = ns.Char and ns.Char()
 			local posted = c and type(c.resetLots) == "table" and c.resetLots[itemID]
 			local ask = posted ~= math.floor(ns.Now() / 86400) and G.Ask(itemID)
-			if ask then return { text = string.format(T("Vendi un lotto oggi a %s (reset)", "Sell one lot today at %s (reset)"), coins(ask)), color = GREEN, kind = "sell" } end
+			if ask then return { text = string.format(T("Vendi un lotto oggi a %s (reset)", "Sell one lot today at %s (reset)"), coins(ask)), color = GREEN, kind = "sell", price = ask } end
 		end
 	end
 
@@ -474,7 +492,7 @@ function N.Verdict(itemID, link, o)
 			elseif l.action == "vendor" and G and G.VendorPrice(itemID) then
 				return { text = string.format(T("Al mercante: %s", "To a merchant: %s"), coins(G.VendorPrice(itemID))), color = ORANGE, kind = "vendor" }
 			elseif l.action == "sell" and not noSale and positive(tonumber(l.value)) and positive(tonumber(l.n)) then
-				return { text = sellAt(itemID, math.floor(l.value / l.n), l.n), color = GREEN, kind = "sell" }
+				return { text = sellAt(itemID, math.floor(l.value / l.n), l.n), color = GREEN, kind = "sell", price = math.floor(l.value / l.n) }
 			elseif l.action == "craft" then
 				-- «Usalo: crea 5× … con …»: the material goes into a craft.
 				local how = text and text:gsub("%.$", "")
@@ -509,7 +527,7 @@ function N.Verdict(itemID, link, o)
 	if not keep and not noSale and not d and G and bags(itemID) > 0 and (not link or ns.VariantFromLink(link) == "") then
 		local ask = G.Ask(itemID)
 		if ask and not (vendor and vendor >= math.floor(ask * (1 - cut))) then
-			return { text = sellAt(itemID, ask, bags(itemID)), color = GREEN, kind = "sell" }
+			return { text = sellAt(itemID, ask, bags(itemID)), color = GREEN, kind = "sell", price = ask }
 		end
 	end
 

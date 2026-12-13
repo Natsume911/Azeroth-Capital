@@ -539,12 +539,10 @@ struct TodayView: View {
         .accessibilityValue(open ? L("aperto", "open") : L("chiuso", "closed"))
     }
 
-    /// Days to cash in words: `in giornata`, `~2 giorni`; unknown, said so.
+    /// Days to cash in words, as Production's tag says the same batch's
+    /// days (`in giornata`, `oltre 1 giorno`, `~2 giorni`); unknown, said so.
     private static func cashWords(_ days: Double?) -> String {
-        guard let d = days, d.isFinite else { return L("sconosciuto", "unknown") }
-        if d <= 1 { return L("in giornata", "within the day") }
-        let n = max(2, Int(d.rounded()))
-        return L("~\(n) giorni", "~\(n) days")
+        Fmt.sellDaysTag(days)?.text ?? L("sconosciuto", "unknown")
     }
 
     /// The chance of a loss with the band; without one, said so.

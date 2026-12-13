@@ -582,7 +582,12 @@ local function rowInfo(frame, elementData)
 		local ok, v = pcall(frame.GetElementData, frame)
 		data = ok and v or nil
 	end
-	if type(data) == "number" and C_AuctionHouse and C_AuctionHouse.GetOwnedAuctionInfo then return C_AuctionHouse.GetOwnedAuctionInfo(data) end
+	-- The Auctions tab's rows hold an index into your auctions; one the
+	-- list has just dropped reads as nothing.
+	if type(data) == "number" and C_AuctionHouse and C_AuctionHouse.GetOwnedAuctionInfo then
+		local ok, info = pcall(C_AuctionHouse.GetOwnedAuctionInfo, data)
+		return ok and type(info) == "table" and info or nil
+	end
 	return type(data) == "table" and data or nil
 end
 
@@ -591,17 +596,23 @@ function A.PaintRow(frame, elementData)
 	local c = A.Undercut(rowInfo(frame, elementData))
 	local label = labels[frame]
 	if c and not label then
-		-- In the bid column, which buyout-only auctions leave empty.
+		-- In the bid column, which buyout-only auctions leave empty: as
+		-- wide as the column and on one line, so a long price is cut short
+		-- inside it rather than written over the item's name (0.10.0 ran
+		-- «c'è chi vende a 24s 75c» over a long name).
 		label = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 		local w = tonumber(PRICE_DISPLAY_WIDTH) or 120
 		label:SetPoint("RIGHT", frame, "RIGHT", -(50 + 10 + w + 10 + 4), 0)
+		label:SetWidth(w)
+		if label.SetWordWrap then label:SetWordWrap(false) end
+		if label.SetMaxLines then label:SetMaxLines(1) end
 		label:SetJustifyH("RIGHT")
 		label:SetTextColor(RED[1], RED[2], RED[3])
 		labels[frame] = label
 	end
 	if not label then return false end
 	if c then
-		label:SetText(string.format(T("c'è chi vende a %s", "undercut at %s"), ns.Coins(c)))
+		label:SetText(string.format(T("sotto: %s", "undercut: %s"), ns.Coins(c)))
 		label:Show()
 		return true
 	end

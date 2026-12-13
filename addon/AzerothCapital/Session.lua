@@ -191,7 +191,8 @@ function S.Crafts()
 		local left = math.max(0, (tonumber(line.n) or 0) - C.Done(line.spell))
 		local can = math.min(left, C.Craftable(line.spell) or 0)
 		if can > 0 and sch then
-			plan[#plan + 1] = { kind = "plan", spell = line.spell, n = can, name = ns.Plain(line.name or sch.name or ""), prof = sch.prof, profit = tonumber(line.profit) or 0 }
+			plan[#plan + 1] = { kind = "plan", spell = line.spell, n = can, name = ns.Plain(line.name or sch.name or ""), prof = sch.prof, profit = tonumber(line.profit) or 0,
+				outlet = line.outlet, by = line.by }
 		end
 	end
 	table.sort(plan, function(a, b) return a.profit > b.profit end)
@@ -412,7 +413,8 @@ function S.Tasks()
 		elseif k.kind == "learn" then
 			add({ key = "learn", place = k.place, item = k.item, prof = k.prof, title = k.title })
 		else
-			local what = k.kind == "reset" and ns.T(" per il reset", " for the reset") or (k.kind == "path" and ns.T(" (verso 300)", " (to 300)") or "")
+			-- «Crea 5 X (da disincantare)»: where the plan's batch goes when it is not the auction house.
+			local what = k.kind == "reset" and ns.T(" per il reset", " for the reset") or (k.kind == "path" and ns.T(" (verso 300)", " (to 300)") or ns.CraftQueue.OutletText(k))
 			add({ key = "craft", place = "craft", spell = k.spell, n = k.n, prof = k.prof, kind = k.kind, name = k.name,
 				title = string.format(ns.T("Crea %d %s%s", "Craft %d %s%s"), k.n, k.name, what) })
 		end
@@ -485,7 +487,7 @@ local function craftHere()
 	local C = ns.CraftQueue
 	if not (C and C.open) then return nil end
 	local e = plannedHere()
-	if e then return { kind = "plan", spell = e.spell, n = math.min(e.n, e.craftable), name = e.name } end
+	if e then return { kind = "plan", spell = e.spell, n = math.min(e.n, e.craftable), name = e.name, outlet = e.outlet, by = e.by } end
 	local openName = openProfession()
 	for _, k in ipairs(S.Crafts()) do
 		if k.kind ~= "plan" and k.kind ~= "rank" and k.kind ~= "learn" and (not k.prof or not openName or sameProfession(k.prof, openName)) then return k end
@@ -538,7 +540,7 @@ function S.Card()
 		local k = craftHere()
 		if k then
 			current = { key = "craft", place = "craft", spell = k.spell, n = k.n, kind = k.kind, here = true,
-				title = string.format(ns.T("Crea %d %s", "Craft %d %s"), k.n, k.name or "") }
+				title = string.format(ns.T("Crea %d %s%s", "Craft %d %s%s"), k.n, k.name or "", ns.CraftQueue.OutletText(k)) }
 		end
 	elseif not current and S.at then
 		for _, t in ipairs(tasks) do
@@ -1082,7 +1084,8 @@ function S.Today()
 		local left = math.max(0, (tonumber(line.n) or 0) - (C and C.Done and C.Done(line.spell) or 0))
 		if left > 0 and not seen[line.spell] then
 			seen[line.spell] = true
-			t.crafts[#t.crafts + 1] = { key = "craft", kind = "plan", spell = line.spell, n = left, name = ns.Plain(line.name or (sch and sch.name) or ""), prof = sch and sch.prof, profit = tonumber(line.profit) or 0 }
+			t.crafts[#t.crafts + 1] = { key = "craft", kind = "plan", spell = line.spell, n = left, name = ns.Plain(line.name or (sch and sch.name) or ""), prof = sch and sch.prof, profit = tonumber(line.profit) or 0,
+				outlet = line.outlet, by = line.by }
 		end
 	end
 	table.sort(t.crafts, function(a, b) return a.profit > b.profit end)
@@ -1131,7 +1134,8 @@ function S.StepWords(t)
 	end
 	local first = t.crafts[1]
 	if first then
-		craft = string.format(ns.T("crea %d %s", "craft %d %s"), first.n or 0, tostring(first.name or ""))
+		local outlet = ns.CraftQueue and ns.CraftQueue.OutletText and ns.CraftQueue.OutletText(first) or ""
+		craft = string.format(ns.T("crea %d %s%s", "craft %d %s%s"), first.n or 0, tostring(first.name or ""), outlet)
 		if #t.crafts > 1 then
 			craft = craft .. (#t.crafts == 2 and ns.T(" e un'altra ricetta", " and one more recipe")
 				or string.format(ns.T(" e altre %d ricette", " and %d more recipes"), #t.crafts - 1))

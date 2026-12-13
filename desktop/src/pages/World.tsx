@@ -12,7 +12,7 @@ import type { LucideIcon } from "lucide-preact";
 import { L } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad } from "../store";
-import { engine, type FarmIndexDto, type FarmSpotDto, type WorldDropDto, type WorldMerchantDto, type WorldPlaceDto, type WorldRecipeDto } from "../generated/engine";
+import { engine, type FarmIndexDto, type FarmSessionDto, type FarmSpotDto, type WorldDropDto, type WorldMerchantDto, type WorldPlaceDto, type WorldRecipeDto } from "../generated/engine";
 import { Chip, Coins, Disclosure, EmptyLine, HelpTip, Panel, Select, Spinner } from "../components/ui";
 
 /** Text to the clipboard; the older way when the web view refuses the new one. */
@@ -272,11 +272,19 @@ function Recipes(p: { list: WorldRecipeDto[] }) {
 
 // ---------------------------------------------------------------- the Atlas
 
+/** «misurato su 3 sessioni» / «measured over 3 sessions». */
+function measuredOver(n: number): string {
+  return n === 1 ? L("misurato su 1 sessione", "measured over 1 session") : L(`misurato su ${n} sessioni`, `measured over ${n} sessions`);
+}
+
 function FarmRow(p: { s: FarmSpotDto; open: boolean; toggle: () => void }) {
   const s = p.s;
   const Icon = kindIcon(s.kind);
   const lv = levels(s.level_min, s.level_max);
   const unit = s.kind === "herbalism" || s.kind === "mining" ? L("a nodo", "a node") : s.kind === "fishing" ? L("a pescata", "a catch") : L("a uccisione", "a kill");
+  // Gold an hour first when the character's own pace measured it; else
+  // what a kill is worth, the pace not measured.
+  const hour = s.per_hour;
   return (
     <div class="col" style={{ gap: "3px", padding: "6px 0", borderTop: "1px solid var(--hairline)" }}>
       <div class="row" style={{ gap: "6px" }}>
@@ -286,20 +294,47 @@ function FarmRow(p: { s: FarmSpotDto; open: boolean; toggle: () => void }) {
         {s.skinning && <Chip text={L("con la scuoiatura", "with skinning")} />}
         {s.skill_note && <Chip text={s.skill_note} color="var(--secondary)" />}
         {s.rough && <Chip text={L("stima grezza", "rough")} color="var(--caution)" title={L("Conta molto su oggetti visti poche volte.", "Much of it from items seen only a few times.")} />}
+        {s.ratio !== null && (
+          <Chip
+            text={L(`bottino reale ${Fmt.ratio(s.ratio)} dell'atteso`, `loot ${Fmt.ratio(s.ratio)} of the expected`)}
+            color="var(--secondary)"
+            title={L("Quanto ha reso il bottino delle tue sessioni qui rispetto a quanto il catalogo si aspettava dalle stesse uccisioni, agli stessi prezzi.", "What the loot of your sessions here made against what the catalogue expected of the same kills, at the same prices.")}
+          />
+        )}
         <div class="grow" />
-        <span class="num" style={{ fontWeight: 600 }}>
-          <Coins copper={s.per_kill} />
-        </span>
-        <span class="caption muted">{unit}</span>
+        {hour !== null ? (
+          <>
+            <span class="num" style={{ fontWeight: 600 }}>
+              <Coins copper={hour} />
+            </span>
+            <span class="caption muted">{L("l'ora", "an hour")}</span>
+          </>
+        ) : (
+          <>
+            <span class="num" style={{ fontWeight: 600 }}>
+              <Coins copper={s.per_kill} />
+            </span>
+            <span class="caption muted">{unit}</span>
+          </>
+        )}
       </div>
       <div class="row caption" style={{ gap: "6px" }}>
         <Place place={s.place} />
-        <span class="muted">· {L(`su ${s.windows} bottini`, `from ${s.windows} loot windows`)}</span>
+        {hour !== null ? (
+          <span class="muted" title={s.pace_words}>
+            · {measuredOver(s.pace_sessions)} · {Fmt.coins(s.per_kill)} {unit}
+          </span>
+        ) : (
+          <span class="muted">
+            · {L("ritmo non misurato", "pace not measured")} · {L(`su ${s.windows} bottini`, `from ${s.windows} loot windows`)}
+          </span>
+        )}
         <div class="grow" />
         <Disclosure inline title={p.open ? L("Meno", "Less") : L("Dettagli", "Details")} open={p.open} onToggle={p.toggle} />
       </div>
       {p.open && (
         <div class="col caption" style={{ gap: "2px", paddingLeft: "21px" }}>
+          {hour !== null && <span>{s.pace_words}</span>}
           <span>{s.words}</span>
           {s.top.map((t) => (
             <span key={t.item_id} class="muted">
@@ -310,6 +345,34 @@ function FarmRow(p: { s: FarmSpotDto; open: boolean; toggle: () => void }) {
           {s.coins > 0 && <span class="muted">{L(`monete: ${Fmt.coins(s.coins)} ${unit}`, `coins: ${Fmt.coins(s.coins)} ${unit}`)}</span>}
         </div>
       )}
+    </div>
+  );
+}
+
+/** One session of «Le tue sessioni»: zone, day, minutes, what it did, gold an hour, against the catalogue. */
+function SessionRow(p: { s: FarmSessionDto }) {
+  const s = p.s;
+  const did = [
+    s.kills > 0 ? L(`${s.kills} uccisioni`, `${s.kills} kills`) : null,
+    s.gatherings > 0 ? L(`${s.gatherings} raccolte`, `${s.gatherings} gatherings`) : null,
+    s.casts > 0 ? L(`${s.casts} pescate`, `${s.casts} catches`) : null,
+  ].filter(Boolean);
+  const tip = [
+    L(`Bottino ${Fmt.coins(s.loot_value)} ai prezzi ${s.day_prices ? "di quel giorno" : "di oggi"}`, `Loot ${Fmt.coins(s.loot_value)} at ${s.day_prices ? "that day's" : "today's"} prices`),
+    s.repairs !== null ? L(`riparazioni ${Fmt.coins(s.repairs)} (tolte dall'oro all'ora)`, `repairs ${Fmt.coins(s.repairs)} (taken off gold an hour)`) : null,
+    s.xp > 0 ? L(`${Fmt.int(s.xp)} PE`, `${Fmt.int(s.xp)} XP`) : null,
+  ].filter(Boolean).join(" · ");
+  return (
+    <div class="row caption" style={{ gap: "6px", padding: "3px 0", borderTop: "1px solid var(--hairline)" }} title={tip}>
+      <span style={NAME}>{s.zone}</span>
+      <span class="muted" style={{ whiteSpace: "nowrap" }}>{Fmt.day(s.started_at)}</span>
+      <span class="muted" style={{ whiteSpace: "nowrap" }}>{s.minutes} min</span>
+      {did.length > 0 && <span class="muted" style={{ whiteSpace: "nowrap" }}>{did.join(", ")}</span>}
+      {s.origin === "yield" && <Chip text={L("da Yield", "from Yield")} color="var(--secondary)" />}
+      <div class="grow" />
+      {s.ratio !== null && <span class="muted" style={{ whiteSpace: "nowrap" }}>{L(`reale/atteso ${Fmt.ratio(s.ratio)}`, `actual/expected ${Fmt.ratio(s.ratio)}`)}</span>}
+      <span class="num" style={{ fontWeight: 600, whiteSpace: "nowrap" }}>{s.per_hour !== null ? <Coins copper={s.per_hour} /> : "—"}</span>
+      <span class="muted">{L("l'ora", "an hour")}</span>
     </div>
   );
 }
@@ -337,7 +400,12 @@ export function WhereToFarm() {
         <>
           <div class="caption muted" style={{ marginBottom: "6px" }}>
             {f.character
-              ? L(`${f.character}${f.level ? `, livello ${f.level}` : ""}: valore a uccisione ai prezzi di questa casa d'aste · ${f.pace}`, `${f.character}${f.level ? `, level ${f.level}` : ""}: worth a kill at this auction house's prices · ${f.pace}`)
+              ? f.measured > 0
+                ? L(
+                    `${f.character}${f.level ? `, livello ${f.level}` : ""}: oro all'ora dal tuo ritmo dove l'hai misurato, altrove valore a uccisione, ai prezzi di questa casa d'aste`,
+                    `${f.character}${f.level ? `, level ${f.level}` : ""}: gold an hour from your pace where you measured it, elsewhere worth a kill, at this auction house's prices`,
+                  )
+                : L(`${f.character}${f.level ? `, livello ${f.level}` : ""}: valore a uccisione ai prezzi di questa casa d'aste · ${f.pace}`, `${f.character}${f.level ? `, level ${f.level}` : ""}: worth a kill at this auction house's prices · ${f.pace}`)
               : f.pace}
             {!f.priced && f.has_catalogue ? L(" · prezzi della casa d'aste non ancora scaricati: contano solo i mercanti", " · auction prices not downloaded yet: merchants only") : ""}
           </div>
@@ -354,6 +422,24 @@ export function WhereToFarm() {
             <span>{L("Esclusi élite e rari.", "Elites and rares left out.")}</span>
             <HelpTip>{f.rules}</HelpTip>
           </div>
+          {f.sessions.length > 0 && (
+            <div class="col" style={{ marginTop: "10px" }}>
+              <div class="row caption" style={{ gap: "4px", fontWeight: 600 }}>
+                <span>{L("Le tue sessioni", "Your sessions")}</span>
+                {f.session_count > f.sessions.length && <span class="muted" style={{ fontWeight: 400 }}>{L(`(le ultime ${f.sessions.length} di ${f.session_count})`, `(the last ${f.sessions.length} of ${f.session_count})`)}</span>}
+                <HelpTip>
+                  {L(
+                    "L'addon le registra da solo: una sessione comincia con la prima uccisione, raccolta o pesca nel mondo aperto e finisce dopo 10 minuti senza, cambiando zona o uscendo. Il tempo attivo esclude le pause oltre 3 minuti e l'assenza (AFK).",
+                    "The addon records them by itself: a session starts with the first kill, gathering or catch in the open world and ends after 10 minutes without one, on a change of zone or at logout. Active time leaves out breaks over 3 minutes and time away (AFK).",
+                  )}
+                </HelpTip>
+              </div>
+              {f.sessions.map((s) => (
+                <SessionRow key={`${s.started_at}-${s.origin}`} s={s} />
+              ))}
+              {f.evidence && <div class="caption muted" style={{ marginTop: "4px" }}>{f.evidence}</div>}
+            </div>
+          )}
           {f.has_catalogue && <Credit text={f.credit} />}
         </>
       )}

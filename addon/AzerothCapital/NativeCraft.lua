@@ -77,9 +77,11 @@ local function pathStep()
 end
 
 -- What the plan and the path say about a recipe: { plan = crafts left,
--- profit = what they earn (copper), path = crafts its stretch takes, to =
--- the skill it reaches, step = the path's step (PathStep), learn = the
--- path's step when this recipe is the next one and still to learn }.
+-- profit = what they earn (copper), outlet/by = where the plan's batch
+-- goes when it is not the auction house and who disenchants it, path =
+-- crafts its stretch takes, to = the skill it reaches, step = the path's
+-- step (PathStep), learn = the path's step when this recipe is the next
+-- one and still to learn }.
 function K.Info(spell)
 	local out = {}
 	if not spell then return out end
@@ -91,6 +93,7 @@ function K.Info(spell)
 			if left > 0 then
 				out.plan = left
 				out.profit = (tonumber(line.profit) and n > 0) and math.floor(line.profit * left / n + 0.5) or nil
+				out.outlet, out.by = line.outlet, line.by
 			end
 		end
 	end
@@ -160,6 +163,13 @@ function K.Label(spell)
 	if toolOf(spell) then
 		-- Short: the rods' names differ only at their end, which must show.
 		parts[#parts + 1] = GOLD .. T("Strumento", "Tool") .. "|r"
+	elseif info.plan and info.outlet == "disenchant" then
+		-- The plan disenchants the batch (maybe by another character, whose
+		-- Enchanting the game's own value here does not see): the plan's
+		-- profit of one craft.
+		parts[#parts + 1] = GOLD .. string.format(T("piano ×%d", "plan ×%d"), info.plan) .. "|r" .. GREY .. T(" da disincantare", " to disenchant") .. "|r"
+		local one = info.profit and math.floor(info.profit / info.plan + 0.5)
+		if one then parts[#parts + 1] = (one > 0 and GREEN or GREY) .. ns.Signed(one) .. "|r" end
 	elseif info.plan then
 		parts[#parts + 1] = GOLD .. string.format(T("piano ×%d", "plan ×%d"), info.plan) .. "|r"
 		parts[#parts + 1] = K.ProfitText(v)
@@ -240,8 +250,9 @@ function K.DetailText(spell)
 	local v = value(spell)
 	local out = {}
 	if info.plan then
-		out[#out + 1] = info.profit and string.format(T("Piano: %d · rende circa %s", "Plan: %d · earns about %s"), info.plan, ns.Coins(info.profit))
-			or string.format(T("Piano: %d", "Plan: %d"), info.plan)
+		local outlet = C and C.OutletText and C.OutletText(info) or ""
+		out[#out + 1] = info.profit and string.format(T("Piano: %d%s · rende circa %s", "Plan: %d%s · earns about %s"), info.plan, outlet, ns.Coins(info.profit))
+			or string.format(T("Piano: %d%s", "Plan: %d%s"), info.plan, outlet)
 	end
 	local tool = toolOf(spell)
 	if tool then
@@ -714,7 +725,9 @@ function K.Attach()
 		if wait then return "wait", wait end
 		local missing = N.Missing({ { "ProfessionsFrame.CraftingPage.RecipeList.ScrollBox.ForEachFrame", "function" }, { "ScrollUtil.AddInitializedFrameCallback", "function" } })
 		if missing then return false, missing end
-		ScrollUtil.AddInitializedFrameCallback(listBox(), function(_, frame, elementData) K.PaintRow(frame, elementData) end, K)
+		-- Called from inside the game's list as each row is set up: an
+		-- error here must never reach the game's code.
+		ScrollUtil.AddInitializedFrameCallback(listBox(), function(_, frame, elementData) ns.Safe(K.PaintRow, frame, elementData) end, K)
 		return true
 	end)
 	N.Try("craft:quantity", function()

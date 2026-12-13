@@ -167,13 +167,13 @@ do
 	local sold = function()
 		local t = mock.newTooltip()
 		mock.tooltipHooks[1](t, { id = 118 })
-		for _, l in ipairs(t.lines) do if has(l, "Venduti al giorno") then return l end end
+		for _, l in ipairs(t.lines) do if has(l, "al giorno") then return l end end
 	end
-	check(sold() == "Venduti al giorno | 400.0", "no note when the app does not say: " .. tostring(sold()))
+	check(sold() == "Se ne vendono circa 400 al giorno", "no note when the app does not say: " .. tostring(sold()))
 	AzerothCapitalAppData.sales = { from = "regional", hours = 0 }
-	check(has(sold(), "400.0") and has(sold(), "stima regionale"), "a regional estimate is said to be one")
+	check(sold() == "Se ne vendono circa 400 al giorno (stima regionale)", "a regional estimate is said to be one: " .. tostring(sold()))
 	AzerothCapitalAppData.sales = { from = "house", hours = 31 }
-	check(has(sold(), "misurati qui, 31 h"), "sales measured at this house, and for how long")
+	check(sold() == "Se ne vendono circa 400 al giorno (misurate qui)", "sales measured at this house: " .. tostring(sold()))
 	AzerothCapitalAppData.sales = nil
 end
 

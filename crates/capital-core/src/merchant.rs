@@ -151,11 +151,18 @@ pub struct VendorFlip {
 
 /// Finds listings to buy and sell straight to a vendor. `vendor_sell`
 /// gives the vendor price of an item; `min_profit` filters out crumbs.
+/// The bargains' rule holds here too ([`crate::trading::bargain_ceiling`]
+/// and [`crate::trading::bargain_worth`], at their default share): only
+/// listings at which a unit earns that share of its price, a line that
+/// earns that share of its capital (a ceiling one copper under the
+/// merchant's price made 75 units for 1g 55s earn 75c).
 pub fn vendor_flips(book: &PriceBook, vendor_sell: impl Fn(ItemId) -> Option<Copper>, min_profit: Copper) -> Vec<VendorFlip> {
+    let share = FlipParams::default().min_discount;
     let mut out = Vec::new();
     for q in book.quotes().filter(|q| q.is_base()) {
         let Some(vs) = vendor_sell(q.item_id).filter(|v| *v > 0) else { continue };
-        if q.min_buyout >= vs {
+        let Some(max_unit) = crate::trading::bargain_ceiling(vs, vs - 1, share) else { continue };
+        if q.min_buyout > max_unit {
             continue;
         }
         let (mut quantity, mut cost) = (0u64, 0i64);
@@ -165,16 +172,16 @@ pub fn vendor_flips(book: &PriceBook, vendor_sell: impl Fn(ItemId) -> Option<Cop
             quantity = units;
             cost = q.min_buyout.saturating_mul(units as i64);
         } else {
-            for level in q.depth.iter().filter(|l| l.price < vs) {
+            for level in q.depth.iter().filter(|l| l.price <= max_unit) {
                 quantity += level.quantity;
                 cost = cost.saturating_add(level.price.saturating_mul(level.quantity as i64));
             }
         }
         let profit = vs.saturating_mul(quantity as i64) - cost;
-        if quantity == 0 || profit < min_profit {
+        if quantity == 0 || profit < min_profit || !crate::trading::bargain_worth(profit, cost, share) {
             continue;
         }
-        out.push(VendorFlip { item_id: q.item_id, name: book.name(q.item_id), vendor_sell: vs, quantity, cost, profit, max_unit: vs - 1 });
+        out.push(VendorFlip { item_id: q.item_id, name: book.name(q.item_id), vendor_sell: vs, quantity, cost, profit, max_unit });
     }
     out.sort_by_key(|f| std::cmp::Reverse(f.profit));
     out
@@ -451,8 +458,29 @@ mod tests {
         let flips = vendor_flips(&b, |id| (id == 1).then_some(100).or((id == 2).then_some(1_000)), 1);
         assert_eq!(flips.len(), 1, "the goggles sell to the vendor for less than their price");
         let f = &flips[0];
-        assert_eq!((f.quantity, f.cost, f.profit, f.max_unit), (8, 5 * 80 + 3 * 95, 8 * 100 - (5 * 80 + 3 * 95), 99));
+        // The bargains' rule: a unit earns 20 % of its price, so the most
+        // worth paying for a 1s sale is 83c; the 95c listings (5 %) are no
+        // bargain.
+        assert_eq!((f.quantity, f.cost, f.profit, f.max_unit), (5, 5 * 80, 5 * 100 - 5 * 80, 83));
         assert!(vendor_flips(&b, |_| Some(100), 1_000).is_empty(), "crumbs filtered");
+    }
+
+    #[test]
+    fn a_vendor_resale_earning_crumbs_on_its_capital_is_no_bargain() {
+        // 75 hides under a merchant's 2s 8c, the dearest at 2s 7c: with a
+        // ceiling one copper under the merchant's price they made 75c on
+        // 1g 55s. Now the ceiling is 1s 73c: none of them is a bargain.
+        let l = |quantity, unit_buyout| Listing { item_id: 4, variant: String::new(), quantity, unit_buyout };
+        let listings = vec![l(40, 205), l(35, 207), l(20, 260)];
+        let snap = MarketSnapshot { market: MarketKey::new(Region::Eu, "normal", House::Alliance), source: SourceKind::Blizzard, taken_at: 0, quotes: aggregate(&listings) };
+        let b = PriceBook::new(&snap, &[ItemInfo::named(4, "Hide")], FeeSchedule::FACTION);
+        assert!(vendor_flips(&b, |_| Some(208), 1).is_empty());
+        // Ten of them at 1s 50c: 58c each, 39 % on 15s, a bargain.
+        let listings = vec![l(10, 150), l(35, 207)];
+        let snap = MarketSnapshot { quotes: aggregate(&listings), ..snap };
+        let b = PriceBook::new(&snap, &[ItemInfo::named(4, "Hide")], FeeSchedule::FACTION);
+        let f = &vendor_flips(&b, |_| Some(208), 1)[0];
+        assert_eq!((f.quantity, f.cost, f.profit, f.max_unit), (10, 1_500, 580, 173));
     }
 
     fn offer(npc_id: u32, faction: Option<&str>, item_id: ItemId, price: Copper, stack: u32, available: Option<u32>, seen_at: Timestamp) -> MerchantOffer {

@@ -15,7 +15,8 @@
 //!
 //! The rules shared with the addon are `fixtures/parity.lua`'s
 //! `world_chance` and `farm_value`. No kill rate is ever assumed: a value
-//! is per kill, never per hour.
+//! is per kill; an hour needs the player's own measured pace
+//! ([`crate::session`]).
 
 use serde::{Deserialize, Serialize};
 

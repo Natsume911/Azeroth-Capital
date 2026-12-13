@@ -94,6 +94,18 @@ const MIN_DAY_PCT: f64 = 1.0;
 /// Weeks of the scans' sales read for the share of each day (the scans
 /// are kept 30 days).
 const SALES_WEEKS: i64 = 5;
+/// The least a line of the stock must be expected to bring over the week:
+/// under a gold it is not worth stocking for the reset.
+const MIN_LINE_GAIN: Copper = 10_000;
+
+/// Whether a line of the stock is worth advising: its expected gain over
+/// the week a gold at least ([`MIN_LINE_GAIN`]) and, with a band, its lower
+/// end above nothing. A line whose gain is about zero («43× Basic Campfire
+/// Kit» for «circa 0 g (tra 0 e 1)») is no stock: neither said nor sent to
+/// the game, where it would make a bank or mail errand.
+fn worth_stocking(o: &Outcome) -> bool {
+    o.mean >= MIN_LINE_GAIN && !matches!(o.p10, Some(p) if p <= 0)
+}
 
 // ------------------------------------------------------------------ words
 
@@ -662,6 +674,8 @@ impl Engine {
         let keep = 1.0 - f64::from(book.fees.cut_bps) / 10_000.0;
         let share = settings.market_share.clamp(0.0, 1.0);
         let mut lines: Vec<(ResetLine, Option<Sample>)> = Vec::new();
+        // The materials of the batches left out, not the stock's gold.
+        let mut dropped_cash: Copper = 0;
         for &p in &products {
             let Some(sold) = book.sold_per_day(p).filter(|s| *s > 0.0) else { continue };
             let batches: Vec<&PlannedCraft> = plan.crafts.iter().filter(|c| c.product_id == p).collect();
@@ -720,10 +734,12 @@ impl Engine {
                 (Some(c), Err(e)) => (Outcome::point((units as f64 * book.fees.net_of_cut(c) as f64 - fixed).round() as Copper, e), None),
                 (None, _) => (Outcome::point(-(fixed.round() as Copper), Evidence::FirstEstimate), None),
             };
-            // A product only to sell that would bring under a gold over a
-            // merchant's price is no stock for the week: left out (it read
-            // "about 0g", one row per odd unit in the bags).
-            if to_make == 0 && outcome.mean < 10_000 {
+            // A line whose gain is about zero is no stock for the week,
+            // whether to make or only to sell: left out (it read "about
+            // 0g", one row per odd unit in the bags, and a craft of 43 kits
+            // for nothing sent the player to the bank).
+            if !worth_stocking(&outcome) {
+                dropped_cash += batches.iter().map(|c| c.cash).sum::<Copper>();
                 continue;
             }
             // What is at risk if prices go back to before the run-up.
@@ -841,6 +857,7 @@ impl Engine {
             ));
         }
         lines.sort_by(|a, b| b.0.outcome.mean.cmp(&a.0.outcome.mean).then(a.0.item_id.cmp(&b.0.item_id)));
+        out.gold = (out.gold - dropped_cash).max(0);
 
         // The plan: the sum of its lines, scenario by scenario.
         let ranged = !lines.is_empty() && lines.iter().all(|(_, s)| s.is_some());
@@ -1076,6 +1093,19 @@ mod tests {
         assert_eq!(headline_in("en", reset, &point, 1), "For the reset on Wednesday 16 December (04:00 UTC): about 46g (no range)");
         assert_eq!(headline_in("it", reset, &point, 0), "Per il reset: niente da preparare");
         assert_eq!(headline_in("en", reset, &point, 0), "For the reset: nothing to prepare");
+    }
+
+    #[test]
+    fn a_line_whose_gain_is_about_zero_is_no_stock() {
+        let band = |p10, mean, p90| Outcome { p10: Some(p10), p50: Some(mean), p90: Some(p90), mean, evidence: Evidence::Market, cases: 900, ..Default::default() };
+        // «43× Basic Campfire Kit … circa 0 g (tra 0 e 1)».
+        assert!(!worth_stocking(&band(0, 4_000, 12_000)));
+        assert!(!worth_stocking(&Outcome::point(0, Evidence::FirstEstimate)));
+        assert!(!worth_stocking(&Outcome::point(9_999, Evidence::FirstEstimate)), "under a gold");
+        // A gold on average but a loss one time in ten: not clearly positive.
+        assert!(!worth_stocking(&band(-2_000, 15_000, 30_000)));
+        assert!(worth_stocking(&band(5_000, 15_000, 30_000)));
+        assert!(worth_stocking(&Outcome::point(10_000, Evidence::FirstEstimate)), "a gold without a band");
     }
 
     #[test]

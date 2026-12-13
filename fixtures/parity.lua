@@ -292,6 +292,37 @@ Parity = {
 			{ share = 0.25, deals = { { n = 2, cost = 1900, expected = 1000, r = { { item = 10940, units = 4, sold = 40 } } }, { n = 4, cost = 3800, expected = 1000, r = { { item = 10940, units = 8, sold = 40 } } } }, expect = { n = { 2, 3 }, cost = { 1900, 2850 } } },
 		},
 	},
+	-- A bargain (trading.rs `bargain_ceiling` and `bargain_worth`,
+	-- History.lua `H.Ceiling` and `H.Worth`; the merchant resales to a
+	-- vendor keep it too). The most worth paying for a unit: the lower of
+	-- the discount's `threshold` and what still nets `share` of the price,
+	-- ⌊net ⁄ (1 + share) + 1e-9⌋ (`net`: what a unit brings once sold, after
+	-- the cut and the deposits expected to be lost); nil under 1c. A line is
+	-- offered when its net `profit` is positive, at least `share` of its
+	-- capital (`cost`) and at least ⌈500 × share⌉ (1s at 20 %).
+	bargain = {
+		ceiling = {
+			{ net = 931, threshold = 800, share = 0.2, max = 775 }, -- the share binds (a faction house's 5 % cut)
+			{ net = 833, threshold = 800, share = 0.2, max = 694 }, -- Blackwater's 15 % cut
+			{ net = 1200, threshold = 800, share = 0.2, max = 800 }, -- the discount binds
+			{ net = 208, threshold = 207, share = 0.2, max = 173 }, -- a merchant paying 2s 8c
+			{ net = 1200, threshold = 2000, share = 0.2, max = 1000 }, -- exactly
+			{ net = 1, threshold = 800, share = 0.2 }, -- nothing worth paying
+			{ net = -40, threshold = 800, share = 0.2 },
+			{ net = 931, threshold = 800, share = 0, max = 800 },
+		},
+		worth = {
+			{ profit = 75, cost = 15525, share = 0.2, ok = false }, -- 75 units for 1g 55s earning 75c
+			{ profit = 2000, cost = 10000, share = 0.2, ok = true },
+			{ profit = 1999, cost = 10000, share = 0.2, ok = false },
+			{ profit = 100, cost = 400, share = 0.2, ok = true }, -- the least a line earns: 1s
+			{ profit = 99, cost = 400, share = 0.2, ok = false },
+			{ profit = 43, cost = 50, share = 0.2, ok = false }, -- 86 %, but crumbs
+			{ profit = 1, cost = 1, share = 0, ok = true },
+			{ profit = 0, cost = 1, share = 0, ok = false },
+			{ profit = 150, cost = 500, share = 0.25, ok = true }, -- the least: 1s 25c
+		},
+	},
 	-- Crafting to disenchant (crafting.rs `craft_value_with` and
 	-- disenchant.rs `expected_with_observed`; Crafting.lua `C.Worth` with
 	-- `de`, Disenchant.lua `D.ObservedValue` and `D.Counted`). `outlet`: a
@@ -543,5 +574,69 @@ Parity = {
 		}, expect = { values = { 30 }, per_kill = 7, cap_kills = 50, after_cap = 1, unpriced = 0 } },
 		-- Coins only.
 		{ cut = 500, max_share = 0.1, windows = 5, copper = 100, expect = { values = {}, per_kill = 100, unpriced = 0 } },
+	},
+	-- Gold an hour (capital-core session.rs `pace`, `gold_per_hour`,
+	-- `loot_value`, `per_hour`; the addon's Sessions.lua F.Pace, F.PerHour
+	-- and World.lua W.SessionLoot). A source's pace: `n` kills (openings,
+	-- casts) over `seconds` of active time, n × 3600 / seconds, only with
+	-- 600 seconds or more and n > 0 (else none, and the source is left
+	-- out). Its hour: pace × `per_kill`; past `cap_kills` (the market's cap
+	-- a day, the hour being the day's only farming there) the kills beyond
+	-- are worth `after_cap`. `per_hour`: the sources' hours summed, rounded
+	-- once (half up); none measured: nil, never a guessed rate.
+	-- A session's loot (`loot`): each item's `units` at the one valuation of
+	-- `farm_value` (auction less the cut and `lost`, or a merchant, the
+	-- better, a merchant on a tie, never under 0; a quest item 0; no price:
+	-- not counted, `unpriced`); of an item valued at auction whose sales a
+	-- day are known, the units past max(1, ⌊sold × max_share⌋) at its
+	-- merchant's price (or 0); plus `coins`, rounded once (`value`); and
+	-- `per_hour` = ⌊value × 3600 / seconds + 0.5⌋.
+	farm_hour = {
+		-- 51 wolves in 38 minutes.
+		{ sources = { { n = 51, seconds = 2280, per_kill = 815, pace = 80.526315789474 } }, per_hour = 65629 },
+		-- 120 an hour, the market's cap at 16: 104 at the merchant's worth.
+		{ sources = { { n = 120, seconds = 3600, per_kill = 912, cap_kills = 16, after_cap = 815, pace = 120 } }, per_hour = 99352 },
+		-- A creature and a herb node, each over its own sessions.
+		{ sources = { { n = 46, seconds = 3600, per_kill = 1036, cap_kills = 50, after_cap = 74, pace = 46 }, { n = 20, seconds = 1800, per_kill = 259, cap_kills = 45, after_cap = 7, pace = 40 } }, per_hour = 58016 },
+		-- Under ten active minutes: no pace, nothing said.
+		{ sources = { { n = 10, seconds = 599, per_kill = 500 } } },
+		-- One source measured, the other not yet.
+		{ sources = { { n = 10, seconds = 540, per_kill = 500 }, { n = 30, seconds = 1800, per_kill = 200, pace = 60 } }, per_hour = 12000 },
+		-- At the cap exactly, and half a kill past it.
+		{ sources = { { n = 50, seconds = 3600, per_kill = 100, cap_kills = 50, after_cap = 10, pace = 50 } }, per_hour = 5000 },
+		{ sources = { { n = 101, seconds = 7200, per_kill = 100, cap_kills = 50, after_cap = 10, pace = 50.5 } }, per_hour = 5005 },
+		-- Nothing killed.
+		{ sources = { { n = 0, seconds = 3600, per_kill = 100 } } },
+		-- Ten minutes exactly.
+		{ sources = { { n = 7, seconds = 600, per_kill = 333, pace = 42 } }, per_hour = 13986 },
+		-- A session's loot: 10 fangs at auction (the share of 40 a day), 30 at
+		-- the merchant; a grey; a quest item; one item without a price.
+		{ cut = 500, max_share = 0.25, seconds = 2280, coins = 12000, loot = {
+			{ units = 40, ask = 200, sold = 40, vendor = 25, lost = 4 },
+			{ units = 3, vendor = 1000 },
+			{ units = 2, quest = true },
+			{ units = 1 },
+		}, value = 17610, unpriced = 1, per_hour = 27805 },
+		-- Blackwater: a bound item, sales unknown (no cap), known not to sell.
+		{ cut = 1500, max_share = 0.1, seconds = 600, coins = 0, loot = {
+			{ units = 5, ask = 9000, sold = 3, vendor = 700, bound = true },
+			{ units = 12, ask = 250, lost = 3, vendor = 10 },
+			{ units = 4, ask = 900, sold = 0, vendor = 50 },
+			{ units = 7, ask = 900, sold = 0 },
+		}, value = 6220, unpriced = 0, per_hour = 37320 },
+		-- A tie goes to the merchant (no cap); under the share, all at auction.
+		{ cut = 500, max_share = 0.25, seconds = 1800, coins = 250, loot = {
+			{ units = 8, ask = 211, sold = 5, vendor = 200, lost = 1 },
+			{ units = 3, ask = 1000, sold = 100, vendor = 10 },
+		}, value = 4700, unpriced = 0, per_hour = 9400 },
+		-- An auction under nothing is worth 0; a grey.
+		{ cut = 500, max_share = 0.25, seconds = 600, coins = 0, loot = {
+			{ units = 2, ask = 10, sold = 5, lost = 20 },
+			{ units = 6, vendor = 15 },
+		}, value = 90, unpriced = 0, per_hour = 540 },
+		-- Sales of 8 a day at a tenth: one unit at auction, the rest at 6c.
+		{ cut = 500, max_share = 0.1, seconds = 3000, coins = 4567, loot = {
+			{ units = 25, ask = 120, sold = 8, vendor = 6, lost = 2 },
+		}, value = 4823, unpriced = 0, per_hour = 5788 },
 	},
 }

@@ -131,12 +131,34 @@ pub fn install_addon(source: &Path, forever_root: &Path) -> Result<InstallReport
     // data): installed the same way. A new or changed addon folder is read
     // by the game only at start.
     let (mut files, mut restart_game) = (files, restart_game);
-    if let Some(world) = source.parent().map(|p| p.join(WORLD_NAME)).filter(|w| w.join(format!("{WORLD_NAME}.toc")).is_file() && w.join(WORLD_DATA).is_file()) {
+    if let Some(world) = bundled_world(source) {
         let (copied, changed) = install_world(&world, &addons)?;
         files += copied;
         restart_game = restart_game || changed;
     }
     Ok(InstallReport { path: target.display().to_string(), files, replaced_previous: replaced, restart_game })
+}
+
+/// The world catalogue the app carries beside the addon at `source`: its
+/// folder, when it holds the .toc and the data file (the data is generated
+/// at release: a folder without it is not a catalogue).
+fn bundled_world(source: &Path) -> Option<PathBuf> {
+    source.parent().map(|p| p.join(WORLD_NAME)).filter(|w| w.join(format!("{WORLD_NAME}.toc")).is_file() && w.join(WORLD_DATA).is_file())
+}
+
+/// The installed world catalogue against the bundled one at `bundled`,
+/// compared cheaply: its .toc byte for byte (it carries the version) and
+/// the size of its data file. `WorldMissing` when it is not installed (or
+/// lacks its data), `Outdated` when it differs, `None` when it matches.
+fn world_state(bundled: &Path, addons: &Path) -> Option<AddonState> {
+    let target = addons.join(WORLD_NAME);
+    let toc = format!("{WORLD_NAME}.toc");
+    if !target.join(&toc).is_file() || !target.join(WORLD_DATA).is_file() {
+        return Some(AddonState::WorldMissing);
+    }
+    let size = |dir: &Path| std::fs::metadata(dir.join(WORLD_DATA)).ok().map(|m| m.len());
+    let same = std::fs::read(target.join(&toc)).ok() == std::fs::read(bundled.join(&toc)).ok() && size(&target) == size(bundled);
+    (!same).then_some(AddonState::Outdated)
 }
 
 /// Swaps in the world catalogue folder; returns the files copied and
@@ -172,6 +194,9 @@ fn install_world(source: &Path, addons: &Path) -> Result<(u32, bool)> {
 pub enum AddonState {
     Missing,
     Outdated,
+    /// The addon is the app's, but the world catalogue the app carries
+    /// beside it is not installed: an update puts it in.
+    WorldMissing,
     Current,
 }
 
@@ -180,6 +205,7 @@ impl AddonState {
         match self {
             AddonState::Missing => "missing",
             AddonState::Outdated => "outdated",
+            AddonState::WorldMissing => "world_missing",
             AddonState::Current => "current",
         }
     }
@@ -196,9 +222,13 @@ fn toc_version(dir: &Path) -> Option<(u32, u32, u32)> {
 /// Compares the installed addon with `source`, file by file. The generated
 /// `Data/AppData.lua` is the app's export, not part of the addon. A newer
 /// version installed another way (an addon manager such as CurseForge) is
-/// current: the app never puts an older copy over it.
+/// current: the app never puts an older copy over it. When the app carries
+/// the world catalogue beside the addon, an addon current without it (or
+/// with another copy of it) is not: updated another way, or installed
+/// before the app carried one, it would never get it otherwise.
 pub fn addon_state(source: &Path, forever_root: &Path) -> AddonState {
-    let target = forever_root.join("Interface").join("AddOns").join(ADDON_NAME);
+    let addons = forever_root.join("Interface").join("AddOns");
+    let target = addons.join(ADDON_NAME);
     if !target.join("AzerothCapital.toc").is_file() {
         return AddonState::Missing;
     }
@@ -207,11 +237,10 @@ pub fn addon_state(source: &Path, forever_root: &Path) -> AddonState {
             return AddonState::Current;
         }
     }
-    if same_tree(source, &target, 0) {
-        AddonState::Current
-    } else {
-        AddonState::Outdated
+    if !same_tree(source, &target, 0) {
+        return AddonState::Outdated;
     }
+    bundled_world(source).and_then(|world| world_state(&world, &addons)).unwrap_or(AddonState::Current)
 }
 
 fn same_tree(from: &Path, to: &Path, depth: u32) -> bool {
@@ -360,6 +389,45 @@ mod tests {
         assert!(!r.restart_game, "the same catalogue again: /reload is enough");
         let leftovers: Vec<_> = std::fs::read_dir(root.join("Interface/AddOns")).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
         assert_eq!(leftovers.len(), 2, "{leftovers:?}");
+    }
+
+    #[test]
+    fn an_addon_without_the_world_catalogue_the_app_carries_is_not_current() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("_forever_");
+        fake_install(&root);
+        let src = dir.path().join("Addon").join(ADDON_NAME);
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("AzerothCapital.toc"), "## Interface: 16001\n## Version: 0.10.0").unwrap();
+        std::fs::write(src.join("Core.lua"), "-- core").unwrap();
+        // The addon installed before the app carried a catalogue.
+        install_addon(&src, &root).unwrap();
+        assert_eq!(addon_state(&src, &root), AddonState::Current);
+        // The app now carries one: the addon is the same, the catalogue
+        // is missing (what the 0.10.0 self-test found).
+        let world = dir.path().join("Addon").join(WORLD_NAME);
+        std::fs::create_dir_all(&world).unwrap();
+        std::fs::write(world.join("AzerothCapital_World.toc"), "## Interface: 16001\n## Version: 0.10.0\nWorldData.lua").unwrap();
+        std::fs::write(world.join(WORLD_DATA), "AzerothCapitalWorld = { merchants = {} }").unwrap();
+        assert_eq!(addon_state(&src, &root), AddonState::WorldMissing);
+        assert_eq!(AddonState::WorldMissing.as_str(), "world_missing");
+        // The update puts it in.
+        install_addon(&src, &root).unwrap();
+        assert_eq!(addon_state(&src, &root), AddonState::Current);
+        // A catalogue of another size, or another .toc: out of date.
+        let installed = root.join("Interface/AddOns").join(WORLD_NAME);
+        std::fs::write(installed.join(WORLD_DATA), "AzerothCapitalWorld = {}").unwrap();
+        assert_eq!(addon_state(&src, &root), AddonState::Outdated);
+        install_addon(&src, &root).unwrap();
+        std::fs::write(installed.join("AzerothCapital_World.toc"), "## Interface: 16001\n## Version: 0.9.9\nWorldData.lua").unwrap();
+        assert_eq!(addon_state(&src, &root), AddonState::Outdated);
+        // Its data file gone: missing again.
+        install_addon(&src, &root).unwrap();
+        std::fs::remove_file(installed.join(WORLD_DATA)).unwrap();
+        assert_eq!(addon_state(&src, &root), AddonState::WorldMissing);
+        // A newer addon from an addon manager is still never downgraded.
+        std::fs::write(addon_dir(&root).join("AzerothCapital.toc"), "## Interface: 16001\n## Version: 0.11.0").unwrap();
+        assert_eq!(addon_state(&src, &root), AddonState::Current);
     }
 
     #[test]

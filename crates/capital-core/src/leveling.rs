@@ -1527,6 +1527,18 @@ mod tests {
     }
 
     #[test]
+    fn a_recipe_of_another_profession_is_never_a_step() {
+        // An alchemy recipe in the list, cheaper over the same points, is
+        // not the tailoring path's (a path names only its own skill line's
+        // recipes; on Forever the healing potions are First Aid's).
+        let b = book(vec![quote(1, 10, 10, 100_000, Some(1_000.0))], vec![ItemInfo::named(1, "Cloth")]);
+        let mut potion = recipe(21, "Healing Potion", 0, &[(1, 1)], 1, 80);
+        potion.profession = "alchemy".into();
+        let p = Case::new(vec![recipe(11, "A", 0, &[(1, 3)], 1, 80), potion]).run(&b, 60);
+        assert!(!crafts(&p).is_empty() && crafts(&p).iter().all(|c| c.name == "A"), "{p:#?}");
+    }
+
+    #[test]
     fn a_recipe_to_buy_is_used_only_where_it_saves_more_than_it_costs() {
         let items = vec![ItemInfo::named(1, "Cloth"), ItemInfo::named(50, "Pattern")];
         let mut cheap = recipe(12, "Cheap", 0, &[(1, 1)], 100, 120);

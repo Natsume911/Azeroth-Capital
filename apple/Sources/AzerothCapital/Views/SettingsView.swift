@@ -200,7 +200,7 @@ struct SettingsView: View {
                 if !d.errors.isEmpty { return (.warn, L("\(d.errors.count) errori", "\(d.errors.count) errors")) }
             }
             return (.ok, L("Aggiornato", "Up to date"))
-        case "outdated": return (.warn, L("Da aggiornare", "Out of date"))
+        case "outdated", "world_missing": return (.warn, L("Da aggiornare", "Out of date"))
         case "missing": return (.err, L("Non installato", "Not installed"))
         default: return (.off, L("Da controllare", "Not checked"))
         }
@@ -349,6 +349,7 @@ struct SettingsView: View {
         switch model.addonStatus {
         case "current": return L("Si aggiorna da solo con l'app.", "Updates itself with the app.")
         case "outdated": return L("Più vecchio di quello dell'app: aggiornalo, poi /reload in gioco.", "Older than the app's: update it, then /reload in game.")
+        case "world_missing": return L("Manca il catalogo del mondo: aggiorna l'addon.", "The world catalogue is missing: update the addon.")
         default: return L("Poi attivalo in AddOns nella schermata dei personaggi.", "Then enable it under AddOns on the character screen.")
         }
     }
@@ -360,7 +361,7 @@ struct SettingsView: View {
         switch model.addonStatus {
         case "current":
             Button(L("Reinstalla", "Reinstall")) { Task { await model.installAddon() } }
-        case "outdated":
+        case "outdated", "world_missing":
             Button(L("Aggiorna", "Update")) { Task { await model.installAddon() } }
                 .buttonStyle(.borderedProminent)
         default:

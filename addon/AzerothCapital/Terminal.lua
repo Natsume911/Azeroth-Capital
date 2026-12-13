@@ -178,7 +178,7 @@ function T.Cycle()
 		local left = math.max(0, (tonumber(line.n) or 0) - (ns.CraftQueue and ns.CraftQueue.Done(line.spell) or 0))
 		if left > 0 then
 			c.crafts[#c.crafts + 1] = { name = ns.Plain(line.name or ""), n = left, profit = tonumber(line.profit) or 0, spell = line.spell,
-				ready = ns.CraftQueue and ns.CraftQueue.Craftable(line.spell) or 0 }
+				ready = ns.CraftQueue and ns.CraftQueue.Craftable(line.spell) or 0, outlet = line.outlet, by = line.by }
 		end
 	end
 	table.sort(c.crafts, function(a, b) return a.profit > b.profit end)
@@ -412,8 +412,14 @@ function T.DealLines(limit)
 	local rows = {}
 	local deals, cut, own = T.Deals()
 	local D = ns.Disenchant
+	-- What the list over the auction house's search asks of each bargain:
+	-- the same number here, and why when the gold makes it fewer.
+	local asks = ns.Queue and ns.Queue.DealAsks and ns.Queue.DealAsks() or {}
 	for k, l in ipairs(deals) do
 		local n, max, sell = tonumber(l.n) or 0, tonumber(l.max) or 0, tonumber(l.sell) or 0
+		local ask = asks[l.i]
+		local upTo = n
+		if ask and ask.short then n = ask.ask end
 		local name = ns.Plain(l.name or "")
 		if l.de then
 			-- What one gives disenchanted is already net, and an average.
@@ -435,6 +441,9 @@ function T.DealLines(limit)
 			local gain = (net - max) * n
 			local right = "max " .. money(max) .. (gain > 0 and ("  " .. GREEN .. "+" .. short(gain) .. "|r") or "")
 			local tip = { name, string.format(ns.T("Compra fino a %d, a non più di %s l'uno.", "Buy up to %d, at no more than %s each."), n, money(max)) }
+			if n < upTo then
+				tip[#tip + 1] = string.format(ns.T("Fino a %d: con l'oro che hai, tolta la riserva, la lista sopra la ricerca ne chiede %d.", "Up to %d: with your gold less the reserve, the list over the search asks %d."), upTo, n)
+			end
 			if l.vendor then
 				tip[#tip + 1] = string.format(ns.T("Rivendi a un mercante qualsiasi a %s l'uno: guadagno sicuro, senza taglio.", "Sell to any merchant at %s each: a sure profit, with no cut."), money(sell))
 			else
@@ -542,7 +551,8 @@ function T.PathLines(limit)
 					if first.kind ~= "c" then row = rows[2] or first end
 					left = left .. " · " .. (row.learn and (GOLD_TEXT .. ns.T("impara ", "learn ") .. "|r") or "") .. (row.kind == "c" and L.Name(row.step) or tostring(row.step.n))
 				end
-				right = string.format("×%d · %s", crafts, net <= 0 and GREEN .. ns.T("si ripaga", "pays") .. "|r" or short(math.floor(net + 0.5)))
+				-- The crafts of the whole rest of the path, not of the next recipe.
+				right = string.format(ns.T("fino a 300: %d creazioni · %s", "to 300: %d crafts · %s"), crafts, net <= 0 and GREEN .. ns.T("si ripaga", "pays") .. "|r" or short(math.floor(net + 0.5)))
 				for i, line in ipairs(L.Explain(row, skill, slug)) do
 					if i <= 5 then tip[#tip + 1] = line end
 				end
@@ -1244,7 +1254,9 @@ local function fillProduction(p)
 		local state, tip = T.CraftState(k, names)
 		-- The plan's profit, and what the bags allow now.
 		tip[#tip] = string.format(ns.T("Profitto atteso del piano: +%s.", "The plan's expected profit: +%s."), money(k.profit))
-		crafts[#crafts + 1] = { string.format("%d× %s", k.n, k.name), GREEN .. "+" .. short(k.profit) .. "|r  " .. state, nil, tip }
+		-- Where the batch goes when it is not the auction house: «5× X (da disincantare)».
+		local outlet = ns.CraftQueue and ns.CraftQueue.OutletText and ns.CraftQueue.OutletText(k) or ""
+		crafts[#crafts + 1] = { string.format("%d× %s%s", k.n, k.name, outlet), GREEN .. "+" .. short(k.profit) .. "|r  " .. state, nil, tip }
 	end
 	if data() then
 		p.crafts:SetTitle(ns.T("Da creare", "To craft"))

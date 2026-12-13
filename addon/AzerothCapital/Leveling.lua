@@ -112,8 +112,53 @@ end
 
 -- ---------------------------------------------------------------- the path
 
+-- The profession a recipe belongs to, as the game says it: the
+-- profession window that listed it (Capture.lua keeps that with the
+-- recipe), else the skill line whose thresholds hold it (SkillData.lua,
+-- the game's own table). nil when neither says.
+function L.RecipeProfession(spell)
+	spell = num(spell)
+	if spell <= 0 then return nil end
+	local db = ns.db or {}
+	for _, set in ipairs({ db.schematics, db.unlearned, db.effects }) do
+		local s = type(set) == "table" and set[spell]
+		local slug = type(s) == "table" and ns.ProfessionSlug(s.prof)
+		if slug then return slug end
+	end
+	local P = ns.Planner
+	for slug in pairs(ns.SkillData and type(ns.SkillData.lines) == "table" and ns.SkillData.lines or {}) do
+		if P and P.Thresholds and P.Thresholds(slug)[spell] then return slug end
+	end
+	return nil
+end
+
+-- A path keeps only its own profession's recipes: a step whose recipe the
+-- game lists under another profession is refused (a path to 300 of First
+-- Aid never asks for an Alchemy recipe). On Forever the healing potions
+-- are First Aid's own recipes (another spell than Alchemy's). The path
+-- itself is never changed; a copy without those steps is, once.
+local checked = setmetatable({}, { __mode = "k" })
+function L.OwnSteps(path, slug)
+	if type(path) ~= "table" or type(path.steps) ~= "table" or not slug then return path end
+	if checked[path] then return checked[path] end
+	local steps, refused = {}, 0
+	for _, s in ipairs(path.steps) do
+		local of = s.k ~= "r" and L.RecipeProfession(s.id) or nil
+		if of and of ~= slug then refused = refused + 1 else steps[#steps + 1] = s end
+	end
+	local out = path
+	if refused > 0 then
+		out = {}
+		for k, v in pairs(path) do out[k] = v end
+		out.steps, out.refused = steps, refused
+	end
+	checked[path] = out
+	return out
+end
+
 -- The path of a profession (by its name in the game) and its key: the
--- app's when it sent one, else the addon's own (`path.own`).
+-- app's when it sent one, else the addon's own (`path.own`); only the
+-- steps of its own profession's recipes (L.OwnSteps).
 function L.Path(professionName)
 	local slug = ns.ProfessionSlug(professionName)
 	local lists = ns.Lists and ns.Lists()
@@ -123,6 +168,7 @@ function L.Path(professionName)
 		local own = slug and ns.Planner and ns.Planner.For and ns.Planner.For(slug, professionName)
 		return own or nil, slug
 	end
+	path = L.OwnSteps(path, slug)
 	-- Once a session: ask the game for the facts of the path's items (what
 	-- a merchant pays for each), which the app has no other source for.
 	L.noted = L.noted or {}

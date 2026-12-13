@@ -20,13 +20,22 @@
 //! its evidence says why not); its minutes, measured on the player's own
 //! days for what it does (else why they are not: the trip to a merchant or
 //! to another house, the disenchanting); the days until its gold comes
-//! back, by one rule for every kind
-//! ([`capital_core::liquidity::days_to_sell`], the stock advice's and the
-//! trades'); and its evidence in words. When time is what the plan runs
+//! back; and its evidence in words. When time is what the plan runs
 //! into, a line whose minutes are not measured is left out, said so: it
 //! cannot be weighed in gold a minute.
+//!
+//! The days to cash are the figure the page that owns the line shows, so
+//! the same units take the same days wherever they are shown: a batch of
+//! crafts, the production plan's wait behind the units on sale
+//! ([`capital_core::planner::SellTime::days_for`], the same function and
+//! sentence as Production); what is bought here or from a merchant to sell
+//! here (a bargain, a resale, gear to disenchant and its results), the
+//! same queue at the price it is sold at
+//! ([`capital_core::planner::queue_days`]); a sale from stock, the stock
+//! advice's days and a trade the cross-market page's
+//! ([`capital_core::liquidity::days_to_sell`], said as theirs).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
@@ -92,12 +101,13 @@ pub struct TodayLine {
     pub limit: Option<String>,
     pub share_cap: u32,
     pub next_sells: Option<f64>,
-    /// The days until the line's gold comes back, for every kind by one
-    /// rule ([`capital_core::liquidity::days_to_sell`]: its units at the
-    /// house's sales a day, the player's share of them or more when they
-    /// are a larger part of what is on sale), and the sentence that says
-    /// it ("Cash back in ~2 days: 319 on sale, 198 a day (measured here),
-    /// your share 25%."), or why it is not known.
+    /// The days until the line's gold comes back, as the page that owns
+    /// the line says them ([module docs](self)): a batch, its wait behind
+    /// the units on sale, the production plan's ("Sells in ~2 days: 319 on
+    /// sale, 198 a day (measured here)."); a sale from stock or a trade,
+    /// the stock advice's and the cross-market page's ("Cash back in ~2
+    /// days, as in «Your stock»: at your share of the sales (10%) or
+    /// more."); or why it is not known.
     pub sell_days: Option<f64>,
     pub sell_text: Option<String>,
     /// A sale from stock: the length to list it for and how fast it sells
@@ -205,20 +215,33 @@ pub struct ActionMinutes {
     pub craft: f64,
 }
 
-/// How a line's days to cash are read ([`cash_days`]).
+/// How a line's days to cash are read ([`cash_of`]).
 #[derive(Clone, Debug, PartialEq)]
 enum Cash {
-    /// `per` units of `item` for each of the line's crafts or units; less
-    /// the units the line buys off the house when `bought`.
-    Units { item: ItemId, per: f64, bought: bool },
-    /// Gear to disenchant: the units of each result a piece gives; the
-    /// last of them to sell says when the gold is back.
-    Results(Vec<(ItemId, f64)>),
-    /// Worked out already by the same rule (a trade at the house it is
-    /// sold at, a sale from stock).
-    Days(Option<f64>),
+    /// A batch of crafts: the production plan's wait behind the units on
+    /// sale, for `per` units a craft.
+    Batch { sell: SellTime, per: f64 },
+    /// `per` units of `item` for each of the line's units, listed at
+    /// `price`: they wait behind the units on sale at or near it, less
+    /// the units the line buys off the house when `bought`, and behind the
+    /// player's own.
+    Units { item: ItemId, per: f64, price: Copper, bought: bool },
+    /// Gear to disenchant: the units of each result a piece gives and the
+    /// price it is counted at; the last of them to sell says when the
+    /// gold is back.
+    Results(Vec<(ItemId, f64, Copper)>),
+    /// Worked out by the page the line comes from: a sale from stock (the
+    /// stock advice's days), a trade (the cross-market page's).
+    Days(Option<f64>, Borrowed),
     /// A batch to disenchant: its results, not its units, are sold.
     Disenchanted,
+}
+
+/// The page whose days a line shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Borrowed {
+    Stock,
+    Trade,
 }
 
 /// Why a kind of line has no measured minutes, whatever the player's own
@@ -362,6 +385,15 @@ impl Engine {
         let at = |n: f64| minutes.map_or(0.0, |m| n * m.at_house);
         // Where the sales a day come from, as the batches say it.
         let source = crate::analysis::origin_words(&settings, &self.sales_origin(market, now)?);
+        // The player's own units to sell (bags, bank, mail, on auction): a
+        // listing waits behind them too, as a batch does in the plan.
+        let own: BTreeMap<ItemId, u64> = character
+            .as_ref()
+            .map(|c| {
+                use capital_core::character::Location;
+                c.stock(&[Location::Bags, Location::Bank, Location::Mail, Location::Auctions])
+            })
+            .unwrap_or_default();
         let mut left_out_extra: Vec<TodayLeftOut> = Vec::new();
 
         // The planning character's profession cooldowns.
@@ -424,7 +456,13 @@ impl Engine {
                     cases,
                 });
                 let per_craft = c.units / f64::from(c.crafts.max(1));
-                let cash = if c.outlet == capital_core::crafting::Outlet::Disenchant { Cash::Disenchanted } else { Cash::Units { item: c.product_id, per: per_craft, bought: false } };
+                // The production plan's days, by the same function.
+                let cash = match (c.outlet, c.sell_time) {
+                    (capital_core::crafting::Outlet::Disenchant, _) => Cash::Disenchanted,
+                    (_, Some(sell)) => Cash::Batch { sell, per: per_craft },
+                    // (Every listed batch has one: unknown otherwise.)
+                    (_, None) => Cash::Days(None, Borrowed::Stock),
+                };
                 extra.push(Extra {
                     wanted: u64::from(c.crafts),
                     limit: c.limit,
@@ -464,7 +502,7 @@ impl Engine {
                     let sample = s.unwrap_or_else(|| point(f.total_profit as f64));
                     let step = Step { gold: f.total_cost / q as Copper, minutes: at(2.0) / q as f64, value: Sample(sample.0.iter().map(|v| v / q as f64).collect()) };
                     actions.push(Action { kind: ActionKind::Flip, item_id: f.item_id, key: format!("flip:{}", f.item_id), name: f.name.clone(), steps: vec![step; q], evidence: o.evidence, cases: o.cases });
-                    let cash = Cash::Units { item: f.item_id, per: 1.0, bought: true };
+                    let cash = Cash::Units { item: f.item_id, per: 1.0, price: f.sell_unit, bought: true };
                     extra.push(Extra { wanted: f.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: None, untimed: None, cash, cooldown: None, outlet: None });
                 }
                 // Goods from a merchant of the character's side, sold at
@@ -498,7 +536,7 @@ impl Engine {
                     let sample = s.unwrap_or_else(|| point(r.profit as f64));
                     let step = Step { gold: r.cost / q as Copper, minutes: at(2.0) / q as f64, value: Sample(sample.0.iter().map(|v| v / q as f64).collect()) };
                     actions.push(Action { kind: ActionKind::Flip, item_id: r.item_id, key: format!("resale:{}:{}", r.item_id, r.npc_id), name: r.name.clone(), steps: vec![step; q], evidence: o.evidence, cases: o.cases });
-                    let cash = Cash::Units { item: r.item_id, per: 1.0, bought: false };
+                    let cash = Cash::Units { item: r.item_id, per: 1.0, price: r.sell_unit, bought: false };
                     extra.push(Extra { wanted: r.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: Some("resale"), untimed: Some(Untimed::Merchant), cash, cooldown: None, outlet: None });
                 }
                 // Gear to disenchant, for a character whose Enchanting can.
@@ -519,7 +557,7 @@ impl Engine {
                     let posts = d.results.len().max(1) as u32;
                     let step = Step { gold: d.cost / q as Copper, minutes: at(1.0 + f64::from(posts)) / q as f64, value: Sample(sample.0.iter().map(|v| v / q as f64).collect()) };
                     actions.push(Action { kind: ActionKind::Flip, item_id: d.item_id, key: format!("disenchant:{}", d.item_id), name: d.name.clone(), steps: vec![step; q], evidence: o.evidence, cases: o.cases });
-                    let cash = Cash::Results(d.results.iter().map(|r| (r.item_id, r.units)).collect());
+                    let cash = Cash::Results(d.results.iter().map(|r| (r.item_id, r.units, r.unit)).collect());
                     extra.push(Extra { wanted: d.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts, buys: 1, speed: None, duration: None, sell: None, label: Some("disenchant"), untimed: Some(Untimed::Disenchanting), cash, cooldown: None, outlet: None });
                 }
             }
@@ -533,8 +571,8 @@ impl Engine {
             }
             let step = Step { gold: o.capital, minutes: at(2.0), value: sample.unwrap_or_else(|| point(o.net_profit as f64)) };
             actions.push(Action { kind: ActionKind::Carry, item_id: o.item_id, key: format!("carry:{}:{}:{}", o.item_id, o.buy.as_str(), o.sell.as_str()), name: o.name.clone(), steps: vec![step], evidence: outcome.evidence, cases: outcome.cases });
-            // The same rule at the house it is sold at.
-            let cash = Cash::Days(Some(o.days_to_sell));
+            // The cross-market page's days, at the house it is sold at.
+            let cash = Cash::Days(Some(o.days_to_sell), Borrowed::Trade);
             extra.push(Extra { wanted: o.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: None, untimed: Some(Untimed::Trip), cash, cooldown: None, outlet: None });
         }
         // 4. The sales from stock: what each adds over a merchant's price.
@@ -555,8 +593,8 @@ impl Engine {
                 let sample = s.unwrap_or_else(|| point(a.sell_net.unwrap_or(0) as f64 * share));
                 let step = Step { gold: 0, minutes: at(1.0), value: Sample(sample.0.iter().map(|v| v - vendor).collect()) };
                 actions.push(Action { kind: ActionKind::Sell, item_id: a.item_id, key: format!("sell:{}", a.item_id), name: a.name.clone(), steps: vec![step], evidence: o.evidence, cases: o.cases });
-                // The stock advice's own days, by the same rule.
-                let cash = Cash::Days(a.days_to_sell);
+                // The stock advice's own days.
+                let cash = Cash::Days(a.days_to_sell, Borrowed::Stock);
                 extra.push(Extra { wanted: quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 0, speed: a.speed.clone(), duration: a.duration, sell: None, label: None, untimed: None, cash, cooldown: None, outlet: None });
             }
         }
@@ -631,7 +669,7 @@ impl Engine {
                 Some(m) => timed_minutes += m,
                 None => all_timed = false,
             }
-            let (sell_days, sell_text) = cash_of(&settings, book.as_ref(), &source, &x.cash, quantity);
+            let (sell_days, sell_text) = cash_of(&settings, book.as_ref(), &own, &source, &x.cash, quantity);
             lines.push(TodayLine {
                 kind: x.label.unwrap_or(act.kind.as_str()).into(),
                 key: act.key.clone(),
@@ -816,15 +854,19 @@ pub fn move_words(settings: &Settings, l: &TodayLine) -> String {
 }
 
 /// The days until a line's gold is back for `n` of its crafts or units, and
-/// the sentence that says it, or why it is not known.
-fn cash_of(settings: &Settings, book: Option<&PriceBook>, source: &str, cash: &Cash, n: u64) -> (Option<f64>, String) {
+/// the sentence that says it, or why it is not known ([module docs](self)).
+fn cash_of(settings: &Settings, book: Option<&PriceBook>, own: &BTreeMap<ItemId, u64>, source: &str, cash: &Cash, n: u64) -> (Option<f64>, String) {
     let unknown = || tr(settings, "Incasso: vendite al giorno sconosciute.", "Cash back: sales a day unknown.");
     match cash {
-        Cash::Units { item, per, bought } => cash_days(settings, book, *item, n as f64 * per, if *bought { n } else { 0 }, source),
+        Cash::Batch { sell, per } => match sell.days_for(n as f64 * per) {
+            Some(d) => (Some(d), crate::analysis::queue_words(settings, d, sell.ahead + sell.held, sell.sold_per_day, source)),
+            None => (None, unknown()),
+        },
+        Cash::Units { item, per, price, bought } => queue_of(settings, book, own, *item, n as f64 * per, *price, if *bought { n } else { 0 }, source),
         Cash::Results(results) => {
             let mut last: Option<(f64, String)> = None;
-            for (item, units) in results {
-                match cash_days(settings, book, *item, units * n as f64, 0, source) {
+            for (item, units, price) in results {
+                match queue_of(settings, book, own, *item, units * n as f64, *price, 0, source) {
                     (Some(d), text) if last.as_ref().map_or(true, |l| d > l.0) => last = Some((d, text)),
                     (Some(_), _) => {}
                     (None, _) => return (None, unknown()),
@@ -835,56 +877,46 @@ fn cash_of(settings: &Settings, book: Option<&PriceBook>, source: &str, cash: &C
                 None => (None, unknown()),
             }
         }
-        Cash::Days(Some(d)) if d.is_finite() => (Some(*d), cash_words(settings, *d, None)),
-        Cash::Days(_) => (None, unknown()),
+        Cash::Days(Some(d), from) if d.is_finite() => (Some(*d), borrowed_words(settings, *d, *from)),
+        Cash::Days(..) => (None, unknown()),
         Cash::Disenchanted => (None, tr(settings, "Incasso: da disincantare, i giorni dipendono da polveri ed essenze.", "Cash back: to disenchant, the days depend on the dust and essences.")),
     }
 }
 
-/// Days until `units` of `item` are sold and their gold is back: the
-/// house's sales a day, at the player's share of them or more when they
-/// are a larger part of what is on sale (less `bought`, the units the line
-/// takes off the house) — [`capital_core::liquidity::days_to_sell`], the
-/// rule of the stock advice and of the trades between houses. With the
+/// Days until `units` of `item` listed at `price` are sold and their gold
+/// is back: behind the units on sale at or near that price
+/// ([`PriceBook::supply_ahead`], less `bought`, the units the line takes
+/// off the house) and the player's own, at the house's sales a day
+/// ([`capital_core::planner::queue_days`], a batch's rule). With the
 /// sentence that says it, or why it is not known.
-fn cash_days(settings: &Settings, book: Option<&PriceBook>, item: ItemId, units: f64, bought: u64, source: &str) -> (Option<f64>, String) {
-    let q = book.and_then(|b| b.quote(item));
-    let sold = q.and_then(|q| q.sold_per_day).filter(|s| s.is_finite() && *s > 0.0);
-    let listed = q.map_or(0, |q| q.quantity.saturating_sub(bought));
-    let units = if units.is_finite() { units.ceil().max(1.0) as u64 } else { 1 };
-    match (capital_core::liquidity::days_to_sell(units, sold, listed, settings.market_share), sold) {
-        (Some(d), Some(s)) => (Some(d), cash_words(settings, d, Some((s, listed, source)))),
-        _ => (None, tr(settings, "Incasso: vendite al giorno sconosciute.", "Cash back: sales a day unknown.")),
+#[allow(clippy::too_many_arguments)]
+fn queue_of(settings: &Settings, book: Option<&PriceBook>, own: &BTreeMap<ItemId, u64>, item: ItemId, units: f64, price: Copper, bought: u64, source: &str) -> (Option<f64>, String) {
+    let sold = book.and_then(|b| b.sold_per_day(item)).filter(|s| s.is_finite() && *s > 0.0);
+    let ahead = book.and_then(|b| b.supply_ahead(item, price)).map_or(0, |(n, _)| n).saturating_sub(bought) + own.get(&item).copied().unwrap_or(0);
+    let units = if units.is_finite() { units.ceil().max(1.0) } else { 1.0 };
+    match sold.and_then(|s| capital_core::planner::queue_days(ahead as f64, units, s).map(|d| (d, s))) {
+        Some((d, s)) => (Some(d), crate::analysis::queue_words(settings, d, ahead, s, source)),
+        None => (None, tr(settings, "Incasso: vendite al giorno sconosciute.", "Cash back: sales a day unknown.")),
     }
 }
 
-/// "Incassi in ~2 giorni: 319 in vendita, 198 al giorno (misurate qui),
-/// tua quota 25%." (the units on sale, the sales and where they come
-/// from, when known).
-fn cash_words(settings: &Settings, days: f64, sales: Option<(f64, u64, &str)>) -> String {
-    let when = if !days.is_finite() {
-        tr(settings, "chissà quando", "who knows when")
-    } else if days <= 1.0 / 24.0 {
-        tr(settings, "entro un'ora", "within the hour")
-    } else if days <= 1.0 {
-        tr(settings, "in giornata", "within the day")
-    } else if days < 1.5 {
-        tr(settings, "in poco più di un giorno", "in a little over a day")
-    } else {
-        let n = days.round();
-        tr(settings, &format!("in ~{n:.0} giorni"), &format!("in ~{n:.0} days"))
-    };
-    match sales {
-        Some((sold, listed, source)) => {
-            let sold = if sold >= 10.0 { format!("{sold:.0}") } else { format!("{sold:.1}") };
-            let share = (settings.market_share * 100.0).round();
-            tr(
-                settings,
-                &format!("Incassi {when}: {listed} in vendita, {sold} al giorno{source}, tua quota {share}%."),
-                &format!("Cash back {when}: {listed} on sale, {sold} a day{source}, your share {share}%."),
-            )
-        }
-        None => tr(settings, &format!("Incassi {when}."), &format!("Cash back {when}.")),
+/// "Incassi in ~2 giorni, come in «Le tue scorte»: alla tua quota delle
+/// vendite (10%) o più." — the days of a line another page works out
+/// ([`capital_core::liquidity::days_to_sell`]), said as that page's.
+fn borrowed_words(settings: &Settings, days: f64, from: Borrowed) -> String {
+    let when = crate::analysis::sell_when(settings, days);
+    let share = (settings.market_share * 100.0).round();
+    match from {
+        Borrowed::Stock => tr(
+            settings,
+            &format!("Incassi {when}, come in «Le tue scorte»: alla tua quota delle vendite ({share}%) o più."),
+            &format!("Cash back {when}, as in «Your stock»: at your share of the sales ({share}%) or more."),
+        ),
+        Borrowed::Trade => tr(
+            settings,
+            &format!("Incassi {when}, come in «Tra mercati»: alla tua quota delle vendite ({share}%) o più."),
+            &format!("Cash back {when}, as in «Cross-market»: at your share of the sales ({share}%) or more."),
+        ),
     }
 }
 
@@ -1188,6 +1220,26 @@ mod tests {
         let t = e.today(&m, None, now).unwrap();
         assert!(t.lines.iter().any(|l| l.kind == "craft"), "the batch is in today's plan");
         assert!(!t.lines.iter().any(|l| l.kind == "sell" && l.item_id == 900_001), "and the Moonpetal it takes are not sold as well: {:?}", t.lines.iter().map(|l| (&l.kind, l.item_id, l.quantity)).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn the_days_to_cash_say_whose_figure_they_are_in_both_languages() {
+        let it = Settings { language: "it".into(), market_share: 0.10, ..Default::default() };
+        let en = Settings { language: "en".into(), market_share: 0.10, ..Default::default() };
+        // A batch: the production plan's wait, its sentence word for word.
+        let sell = SellTime { ahead: 289, basis: capital_core::pricing::AheadBasis::Listed, held: 30, sold_per_day: 198.0, days: 0.0, cap: 0 };
+        let own = BTreeMap::new();
+        let (d, text) = cash_of(&it, None, &own, " (misurate qui)", &Cash::Batch { sell, per: 1.0 }, 27);
+        assert!((d.unwrap() - 346.0 / 198.0).abs() < 1e-9);
+        assert_eq!(text, "Si vende in ~2 giorni: 319 in vendita, 198 al giorno (misurate qui).");
+        // A sale from stock and a trade: their pages' days, said as theirs.
+        let (_, text) = cash_of(&it, None, &own, "", &Cash::Days(Some(2.2), Borrowed::Stock), 5);
+        assert_eq!(text, "Incassi in ~2 giorni, come in «Le tue scorte»: alla tua quota delle vendite (10%) o più.");
+        let (_, text) = cash_of(&en, None, &own, "", &Cash::Days(Some(0.5), Borrowed::Trade), 5);
+        assert_eq!(text, "Cash back within the day, as in «Cross-market»: at your share of the sales (10%) or more.");
+        // Nobody seen buying: said so.
+        let none = SellTime { sold_per_day: 0.0, ..sell };
+        assert_eq!(cash_of(&en, None, &own, "", &Cash::Batch { sell: none, per: 1.0 }, 3), (None, "Cash back: sales a day unknown.".to_string()));
     }
 
     #[test]

@@ -326,7 +326,9 @@ AzerothCapitalDB = {
 
     let t = e.trading(&market, None, now).unwrap();
     let flip = t.vendor_flips.iter().find(|f| f.item_id == 900_003).expect("vials listed below what a vendor pays");
-    assert!(flip.profit > 0 && flip.max_unit == 9_999);
+    // The most worth paying: what still earns the bargains' 20 % on the
+    // merchant's 1g.
+    assert!(flip.profit > 0 && flip.max_unit == 8_333);
     let favor = t.favor_values.iter().find(|v| v.item_id == 900_011).expect("Favor reward valued");
     assert!(favor.gold_per_favor > 0 && favor.gold_per_favor < 41_000 * 2);
 
@@ -397,12 +399,23 @@ fn every_planned_batch_says_how_long_it_takes_to_sell_behind_the_units_on_sale()
     let t = plan.crafts[0].sell_time.unwrap();
     assert!((days - t.days).abs() < 1e-9);
     assert!(text.starts_with("Sells ") && text.contains(&format!(": {} on sale, ", t.ahead + t.held)) && text.ends_with(" a day (the region's estimate)."), "{text}");
-    // Today's lines of crafts carry it, for their own crafts.
+    // Today's lines of crafts carry the same figure and the same sentence,
+    // from the same function: one number of days for a batch on both pages.
     let today = e.today(&m, None, NOW).unwrap();
     let crafts: Vec<_> = today.lines.iter().filter(|l| l.kind == "craft").collect();
     assert!(!crafts.is_empty());
     for l in crafts {
         assert!(l.sell_days.is_some_and(|d| d > 0.0) && l.sell_text.as_deref().is_some_and(|s| s.contains(" on sale, ")), "{l:?}");
+        let (i, c) = plan.crafts.iter().enumerate().find(|(_, c)| c.spell_id == l.spell_id).expect("today's batch is the plan's");
+        let t = c.sell_time.unwrap();
+        let units = l.quantity as f64 * c.units / f64::from(c.crafts.max(1));
+        let (days, text) = crate::analysis::sell_time_words(&e.settings().unwrap(), &t, units, &e.sales_origin(&m, NOW).unwrap());
+        assert!((l.sell_days.unwrap() - days).abs() < 1e-9 && l.sell_text.as_deref() == Some(text.as_str()), "{l:?} against {days} {text}");
+        if u64::from(c.crafts) == l.quantity {
+            // The whole batch: Production's very figure and words.
+            let (pd, pt) = words[i].clone().unwrap();
+            assert!((l.sell_days.unwrap() - pd).abs() < 1e-9 && l.sell_text.as_deref() == Some(pt.as_str()), "{l:?} against {pd} {pt}");
+        }
     }
     // And the addon gets the days, the units ahead and the sales a day.
     let lua = crate::addon_data::render(&e.addon_payload(&m, None, &[], NOW).unwrap());
@@ -1922,6 +1935,34 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         assert_eq!(own, int(c, "own"), "average of {c:?}");
         let (value, n) = capital_core::disenchant::expected_with_observed(int(c, "estimate"), own, band.n);
         assert_eq!((value, n.map(i64::from)), (int(c, "value"), int(c, "observed")), "value of {c:?}");
+    }
+}
+
+/// `fixtures/parity.lua`'s `bargain`: the most worth paying for a unit of
+/// a bargain, and whether a line earns enough to be offered (History.lua
+/// answers the same).
+#[test]
+fn bargains_earn_their_share_as_in_the_addon() {
+    use capital_core::trading::{bargain_ceiling, bargain_worth};
+    use capital_savedvars::lua::LuaTable;
+    let file = capital_savedvars::lua::parse_file(include_str!("../../../fixtures/parity.lua")).unwrap();
+    let parity = file.get("Parity").and_then(|v| v.as_table()).unwrap();
+    let bargain = parity.get("bargain").and_then(|v| v.as_table()).unwrap();
+    let group = |k: &str| -> Vec<LuaTable> {
+        let l = bargain.get(k).and_then(|v| v.as_table()).unwrap();
+        (1..=l.len() as i64).filter_map(|i| l.get_index(i).and_then(|v| v.as_table()).cloned()).collect()
+    };
+    let int = |t: &LuaTable, k: &str| t.get(k).and_then(|v| v.as_i64());
+    let num = |t: &LuaTable, k: &str| t.get(k).and_then(|v| v.as_f64());
+    let ceilings = group("ceiling");
+    assert!(ceilings.len() >= 6);
+    for c in &ceilings {
+        assert_eq!(bargain_ceiling(int(c, "net").unwrap(), int(c, "threshold").unwrap(), num(c, "share").unwrap()), int(c, "max"), "{c:?}");
+    }
+    let worth = group("worth");
+    assert!(worth.len() >= 6);
+    for c in &worth {
+        assert_eq!(bargain_worth(int(c, "profit").unwrap(), int(c, "cost").unwrap(), num(c, "share").unwrap()), c.get("ok").and_then(|v| v.as_bool()).unwrap(), "{c:?}");
     }
 }
 
@@ -3613,9 +3654,16 @@ fn every_kind_of_line_has_every_figure_or_says_why_not() {
             if n < 2 {
                 assert!(l.minutes.is_none(), "no minutes measured yet: {what}");
             }
-            // Its days to cash by the one rule, or why not.
+            // Its days to cash, as the page that owns the line says them:
+            // the wait behind the units on sale for what is listed here, the
+            // stock advice's and the trades' days for theirs (said so), or
+            // why not.
             let text = l.sell_text.as_deref().unwrap_or("");
-            assert!(text.starts_with("Cash back"), "{what}");
+            match l.kind.as_str() {
+                "sell" => assert!(text.starts_with("Cash back") && text.contains("as in «Your stock»"), "{what}"),
+                "carry" => assert!(text.starts_with("Cash back") && text.contains("as in «Cross-market»"), "{what}"),
+                _ => assert!(text.starts_with("Sells ") || text.starts_with("Cash back: "), "{what}"),
+            }
             assert!(l.sell_days.is_some() || text.contains("unknown") || text.contains("depend"), "{what}");
             // A cooldown: its value a day and its length, said an estimate.
             if l.kind == "cooldown" {
@@ -3631,12 +3679,33 @@ fn every_kind_of_line_has_every_figure_or_says_why_not() {
         assert!(kinds.contains(k), "{k} in {kinds:?}");
     }
     // A sale's days are the stock advice's, a trade's the cross-market's:
-    // one rule.
+    // the figure of the page that owns the line.
     let stock = e.stock_advice(&m, NOW).unwrap();
     for l in plans[0].lines.iter().filter(|l| l.kind == "sell") {
         let a = stock.iter().find(|a| a.item_id == l.item_id).unwrap();
         assert_eq!(l.sell_days, a.days_to_sell);
     }
+    // A bargain bought here waits behind the units on sale at the price it
+    // is listed at, less those it buys, and the player's own: a batch's
+    // rule.
+    let settings = e.settings().unwrap();
+    let book = crate::analysis::book_for(&e.db(), &settings, &m).unwrap().unwrap().1;
+    let tv = e.trading(&m, None, NOW).unwrap();
+    let mut checked = 0;
+    for l in plans[0].lines.iter().filter(|l| l.kind == "flip") {
+        let f = tv.flips.iter().find(|f| f.item_id == l.item_id).unwrap();
+        let (ahead, _) = book.supply_ahead(l.item_id, f.sell_unit).unwrap();
+        let own = e.planning_character(&m, None).unwrap().map_or(0, |c| {
+            use capital_core::character::Location;
+            c.stock(&[Location::Bags, Location::Bank, Location::Mail, Location::Auctions]).get(&l.item_id).copied().unwrap_or(0)
+        });
+        let ahead = ahead.saturating_sub(l.quantity) + own;
+        let want = capital_core::planner::queue_days(ahead as f64, l.quantity as f64, book.sold_per_day(l.item_id).unwrap()).unwrap();
+        assert!((l.sell_days.unwrap() - want).abs() < 1e-9, "{l:?}: {want}");
+        assert!(l.sell_text.as_deref().unwrap().contains(&format!(": {ahead} on sale, ")), "{l:?}");
+        checked += 1;
+    }
+    assert!(checked > 0, "a bargain in the demo's plan");
 }
 
 #[test]
@@ -3756,3 +3825,53 @@ fn a_merchants_offer_holds_under_the_newest_build_at_the_characters_own_price() 
     assert!(e.trading(&m, None, NOW).unwrap().merchant_resales.is_empty() && e.db().merchant_offers().unwrap().is_empty(), "nor on the Bargains page, nor for the path's recipes");
 }
 
+
+/// `fixtures/parity.lua`'s `farm_hour`: a measured pace and the gold an
+/// hour it makes, and a session's loot at a house (the addon's
+/// Sessions.lua and World.lua answer the same).
+#[test]
+fn gold_an_hour_answers_as_in_the_addon() {
+    use capital_core::session::{gold_per_hour, loot_value, pace, per_hour, PacedSource};
+    use capital_core::world::FarmItem;
+    use capital_savedvars::lua::LuaTable;
+    let file = capital_savedvars::lua::parse_file(include_str!("../../../fixtures/parity.lua")).unwrap();
+    let parity = file.get("Parity").and_then(|v| v.as_table()).unwrap();
+    let cases: Vec<LuaTable> = parity.get("farm_hour").and_then(|v| v.as_table()).unwrap().entries.values().filter_map(|v| v.as_table()).cloned().collect();
+    assert!(cases.len() >= 10);
+    let int = |t: &LuaTable, k: &str| t.get(k).and_then(|v| v.as_i64());
+    let num = |t: &LuaTable, k: &str| t.get(k).and_then(|v| v.as_f64());
+    let rows = |t: &LuaTable, k: &str| -> Vec<LuaTable> { t.get(k).and_then(|v| v.as_table()).map(|l| (1..=l.len() as i64).filter_map(|i| l.get_index(i).and_then(|v| v.as_table()).cloned()).collect()).unwrap_or_default() };
+    for c in &cases {
+        if c.get("sources").is_some() {
+            let sources: Vec<PacedSource> = rows(c, "sources")
+                .iter()
+                .map(|s| {
+                    let p = pace(int(s, "n").unwrap() as u64, int(s, "seconds").unwrap());
+                    match (p, num(s, "pace")) {
+                        (Some(a), Some(b)) => assert!((a - b).abs() < 1e-9, "{c:?}: {a}"),
+                        (a, b) => assert_eq!(a, b, "{c:?}"),
+                    }
+                    PacedSource { count: int(s, "n").unwrap() as u64, active_secs: int(s, "seconds").unwrap(), per_kill: int(s, "per_kill").unwrap(), cap_kills: int(s, "cap_kills").map(|k| k as u64), after_cap: int(s, "after_cap") }
+                })
+                .collect();
+            assert_eq!(gold_per_hour(&sources), int(c, "per_hour"), "{c:?}");
+        } else {
+            let items: Vec<FarmItem> = rows(c, "loot")
+                .iter()
+                .map(|r| FarmItem {
+                    quantity: int(r, "units").unwrap() as u64,
+                    ask: int(r, "ask"),
+                    sold_per_day: num(r, "sold"),
+                    merchant: int(r, "vendor"),
+                    deposits_lost: int(r, "lost").unwrap_or(0),
+                    bound: r.get("bound").and_then(|v| v.as_bool()).unwrap_or(false),
+                    quest: r.get("quest").and_then(|v| v.as_bool()).unwrap_or(false),
+                    ..Default::default()
+                })
+                .collect();
+            let v = loot_value(&items, int(c, "coins").unwrap(), int(c, "cut").unwrap() as u32, num(c, "max_share").unwrap());
+            assert_eq!((v.value, i64::from(v.unpriced)), (int(c, "value").unwrap(), int(c, "unpriced").unwrap()), "{c:?}");
+            assert_eq!(per_hour(v.value, int(c, "seconds").unwrap()), int(c, "per_hour"), "{c:?}");
+        }
+    }
+}

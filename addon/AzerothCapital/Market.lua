@@ -91,23 +91,48 @@ function ns.PriceSource(itemID)
 	return nil
 end
 
--- A few grey words after a sales figure, on where it comes from: the
--- app's data says whether sales seen at this very auction house went into
--- it, or it is the source's estimate for the whole region (which can be
--- several times what one house sells).
+-- Where an item's sales a day come from, in a few words: the addon's own
+-- estimate, or the app's figure with sales seen at this very auction house
+-- in it, or the source's estimate for the whole region (which can be
+-- several times what one house sells). nil when nothing says.
 function ns.SalesNote(itemID)
-	local source, hours = ns.SalesSource(itemID)
-	if source == "scans" then
-		return "  |cff888888" .. string.format(ns.T("stima dalle tue scansioni, %d h", "estimate from your scans, %d h"), math.floor(hours + 0.5)) .. "|r"
-	end
+	if ns.SalesSource(itemID) == "scans" then return ns.T("stima dalle tue scansioni", "estimate from your scans") end
 	local d = appData()
 	local s = d and type(d.sales) == "table" and d.sales
-	if not s then return "" end
-	if s.from == "house" then
-		return "  |cff888888" .. string.format(ns.T("misurati qui, %d h", "measured here, %d h"), tonumber(s.hours) or 0) .. "|r"
+	if s and s.from == "house" then return ns.T("misurate qui", "measured here") end
+	if s and s.from == "regional" then return ns.T("stima regionale", "regional estimate") end
+	return nil
+end
+
+-- A count as a player reads it: to the unit under 100, to ten under a
+-- thousand, to fifty above; thousands grouped as the language writes them
+-- («3.150», «3,150»). Also the number it rounded to.
+function ns.Count(v)
+	local n
+	if v < 100 then
+		n = math.floor(v + 0.5)
+	elseif v < 1000 then
+		n = math.floor(v / 10 + 0.5) * 10
+	else
+		n = math.floor(v / 50 + 0.5) * 50
 	end
-	if s.from == "regional" then return "  |cff888888" .. ns.T("stima regionale", "regional estimate") .. "|r" end
-	return ""
+	local sep = ns.Language() == "it" and "." or ","
+	local text = tostring(n):reverse():gsub("(%d%d%d)", "%1" .. sep):reverse()
+	if text:sub(1, 1) == sep then text = text:sub(2) end
+	return text, n
+end
+
+-- The sales a day in one line, with where they come from: «Se ne vendono
+-- circa 3.150 al giorno (misurate qui)»; under one a day, «Se ne vende
+-- meno di uno al giorno». nil when unknown.
+function ns.SalesLine(itemID, sold)
+	if type(sold) ~= "number" or sold ~= sold or sold < 0 then return nil end
+	local note = ns.SalesNote(itemID)
+	local tail = note and (" (" .. note .. ")") or ""
+	if sold < 0.5 then return ns.T("Se ne vende meno di uno al giorno", "Fewer than one sells a day") .. tail end
+	local text, n = ns.Count(sold)
+	if n == 1 then return ns.T("Se ne vende circa uno al giorno", "About one sells a day") .. tail end
+	return string.format(ns.T("Se ne vendono circa %s al giorno", "About %s sell a day"), text) .. tail
 end
 
 -- What the units of an item this character holds were bought for, the
@@ -200,11 +225,23 @@ local function money(copper)
 end
 ns.Money = money
 
-local function ageText(generated)
-	if not generated then return "" end
+-- Where the prices of an item come from and how old they are, in one
+-- line: «Dati: la tua scansione di 6 h fa», «Dati: Auctionator, oggi»,
+-- or the app's source as it asks to be credited and when the app sent
+-- the figures («Data by Umbral Market · dall'app, 6 h fa»).
+local function sourceLine(itemID, source, d)
+	if source == "scan" then
+		local age = ns.Scan.AgeText()
+		return age and string.format(ns.T("Dati: la tua %s", "Data: your %s"), age) or ns.T("Dati: la tua scansione in gioco", "Data: your in-game scan")
+	elseif source == "auctionator" then
+		return ns.T("Dati: ", "Data: ") .. ns.Auctionator.AgeText(select(2, ns.Auctionator.Price(itemID)))
+	end
+	local credit = (d.attribution and d.attribution ~= "") and ns.Plain(tostring(d.attribution)) or nil
+	local generated = tonumber(d.generated)
+	if not generated then return credit or ns.T("Dati: dall'app", "Data: from the app") end
 	local hours = math.floor((ns.Now() - generated) / 3600)
-	if hours < 1 then return ns.T("aggiornato ora", "updated just now") end
-	return string.format(ns.T("%d h fa", "%d h ago"), hours)
+	local age = hours < 1 and ns.T("dall'app, adesso", "from the app, just now") or string.format(ns.T("dall'app, %d h fa", "from the app, %d h ago"), hours)
+	return credit and (credit .. " · " .. age) or (ns.T("Dati: ", "Data: ") .. age)
 end
 
 local STAT_NAMES = {
@@ -253,10 +290,11 @@ end
 -- The plan, where it matters: how many are still to buy (and the most to
 -- pay), with every craft it is for, the rest of each set and the gold
 -- behind it; or the price to sell at and the floor.
-local function planLines(tooltip, itemID)
+local function planLines(tooltip, itemID, posted)
 	local lists = ns.Lists and ns.Lists()
 	if type(lists) ~= "table" then return false end
-	for _, l in ipairs(lists.posts or {}) do
+	-- (The price to sell at and the floor already said by the first lines.)
+	for _, l in ipairs(posted and {} or lists.posts or {}) do
 		if l.i == itemID and tonumber(l.normal) and tonumber(l.min) then
 			tooltip:AddDoubleLine(ns.T("Vendi a", "Sell at"), money(l.normal) .. "  |cff888888" .. ns.T("non sotto ", "not below ") .. money(l.min) .. "|r", 1, 0.82, 0, 1, 1, 1)
 			return true
@@ -297,15 +335,18 @@ local function planLines(tooltip, itemID)
 	return false
 end
 
--- The addon's block in an item tooltip: first what to do with the item,
--- in plain words with the number (Native.lua's verdict; under a planned
--- craft, how long its batch takes to sell), for an item held
--- that was bought what it cost beside what it nets today, for a piece of
--- gear whether to disenchant it (or for an essence whether to convert it),
--- then at most two lines, the price and the sales a day with where they
--- come from. The rest (the gear's points, a disenchant's results, a
--- recipe's figures, the plan's details, a coming event, the references)
--- only while Shift is held.
+-- The addon's block in an item tooltip, each thing said once: first what
+-- to do with the item, in plain words with the number (Native.lua's
+-- verdict; under a planned craft, how long its batch takes to sell), for
+-- an item held that was bought what it cost beside what it nets today,
+-- for a piece of gear whether to disenchant it (or for an essence whether
+-- to convert it), the price only when no verdict says what to do, then one
+-- line with the sales a day and, for a sale of the plan, the least to take
+-- when it is not the price said, and last where the prices come from and
+-- how old they are. The rest (the price and what a product fetches beside
+-- a verdict, the gear's points, a disenchant's results, a recipe's
+-- figures, the plan's details, a coming event, where to find it, a
+-- merchant paying more) only while Shift is held.
 local function addLines(tooltip, itemID, link, data)
 	if not (ns.db and ns.db.settings.tooltip) or not itemID then return end
 	local min, market, sold = ns.GetPrice(itemID)
@@ -335,11 +376,14 @@ local function addLines(tooltip, itemID, link, data)
 	if not min and not gain and not teaches and not event and not verdict and not paid and not worth and not de and not essence and not world then return end
 	local d = appData() or {}
 	local source = ns.PriceSource(itemID)
-	local scanned = source == "scan"
-	local age = scanned and ns.Scan.AgeText() or ageText(d.generated)
-	if source == "auctionator" then age = ns.Auctionator.AgeText(select(2, ns.Auctionator.Price(itemID))) end
-	local more = gain ~= nil or teaches or event ~= nil or min ~= nil or de ~= nil or world ~= nil
-	local right = "|cff888888" .. (age or "") .. "|r" .. ((more and not shift) and ("  |cff666666" .. ns.T("Maiusc: dettagli", "Shift: details") .. "|r") or "")
+	-- A sale of the plan: the least to take, when it is not the price said.
+	local floor = verdict and verdict.kind == "sell" and tonumber(verdict.floor) or nil
+	if floor and floor == tonumber(verdict.price) then floor = nil end
+	-- The line that says what to do: the verdict, or for gear the
+	-- disenchant's line (both name a price).
+	local said = verdict ~= nil or de ~= nil
+	local more = gain ~= nil or teaches or event ~= nil or min ~= nil or worth ~= nil or de ~= nil or world ~= nil
+	local right = (more and not shift) and ("|cff666666" .. ns.T("Maiusc: dettagli", "Shift: details") .. "|r") or ""
 	if verdict then
 		local c = verdict.color or { 0.85, 0.72, 0.4 }
 		tooltip:AddDoubleLine(verdict.text, right, c[1], c[2], c[3], 1, 1, 1)
@@ -352,24 +396,28 @@ local function addLines(tooltip, itemID, link, data)
 		tooltip:AddDoubleLine("|cffd9b866Azeroth Capital|r", right)
 	end
 	if paid then tooltip:AddLine("|cffaaaaaa" .. paid .. "|r") end
-	if worth then tooltip:AddDoubleLine(ns.T("Ricavo", "Fetches"), worth, 1, 1, 1, 1, 1, 1) end
 	if de then De.Tooltip(tooltip, de) end
 	if essence then tooltip:AddLine("|cffd9b866" .. essence .. "|r", 1, 1, 1, true) end
-	if min then
+	local function priceLine()
 		tooltip:AddDoubleLine(ns.T("Prezzo", "Price"), money(min) .. ((market and market ~= min) and ("  |cff888888" .. ns.T("valore ", "value ") .. money(market) .. "|r") or ""), 1, 1, 1, 1, 1, 1)
-		if sold then
-			-- Where the figure comes from: sales seen at this house went
-			-- into it, or it is only the estimate for the whole region.
-			tooltip:AddDoubleLine(ns.T("Venduti al giorno", "Sold per day"), string.format("%.1f", sold) .. ns.SalesNote(itemID), 1, 1, 1, 1, 1, 1)
-		end
+	end
+	-- Nothing to do with it: the price is what there is to say.
+	if min and not said then priceLine() end
+	if min then
+		local sales = sold and ns.SalesLine(itemID, sold)
+		local least = floor and (ns.T("non sotto ", "not below ") .. ns.Coins(floor)) or nil
+		local line = (sales and least) and (sales .. " · " .. least) or sales or (least and (least:sub(1, 1):upper() .. least:sub(2)))
+		if line then tooltip:AddLine(line, 0.82, 0.82, 0.82) end
 	end
 	if shift then
+		if min and said then priceLine() end
+		if worth then tooltip:AddDoubleLine(ns.T("Ricavo", "Fetches"), worth, 1, 1, 1, 1, 1, 1) end
 		if gain then fitLines(tooltip, gain, changes or {}, role, effects) end
 		-- Each result of a disenchant, its chance and value; the skill.
 		if de then De.TooltipDetails(tooltip, de) end
 		-- An item that teaches a recipe: whether the recipe is worth buying.
 		if teaches then ns.RecipeItems.Tooltip(tooltip, itemID) end
-		planLines(tooltip, itemID)
+		planLines(tooltip, itemID, verdict ~= nil and verdict.kind == "sell")
 		-- A coming event that moves this item.
 		if dir and event then
 			local what = dir > 0 and ns.T("domanda in salita", "demand rising") or ns.T("prezzo in calo", "price falling")
@@ -380,23 +428,16 @@ local function addLines(tooltip, itemID, link, data)
 		if type(world) == "table" then
 			for _, line in ipairs(world) do tooltip:AddLine(line, 0.82, 0.82, 0.82, true) end
 		end
-		if min then
-			-- A merchant pays at once what the auction house would net at best.
-			if ns.Guard then
-				local vendor, net = ns.Guard.VendorPrice(itemID), math.floor(min * (1 - ns.Guard.Cut()))
-				if vendor and vendor >= net then
-					tooltip:AddDoubleLine(ns.T("Rende di più al mercante", "A merchant pays more"), money(vendor) .. "  |cff888888" .. ns.T("all'asta ", "at auction ") .. money(net) .. ns.T(" netti", " net") .. "|r", 1, 0.76, 0.3, 1, 1, 1)
-				end
-			end
-			if scanned then
-				tooltip:AddLine("|cff666666" .. ns.T("Dati: la tua scansione in gioco", "Data: your in-game scan") .. "|r")
-			elseif source == "auctionator" then
-				tooltip:AddLine("|cff666666" .. ns.T("Dati: i prezzi di Auctionator", "Data: Auctionator's prices") .. "|r")
-			elseif d.attribution and d.attribution ~= "" then
-				tooltip:AddLine("|cff666666" .. ns.Plain(tostring(d.attribution)) .. "|r")
+		-- A merchant pays at once what the auction house would net at best.
+		if min and ns.Guard then
+			local vendor, net = ns.Guard.VendorPrice(itemID), math.floor(min * (1 - ns.Guard.Cut()))
+			if vendor and vendor >= net then
+				tooltip:AddDoubleLine(ns.T("Rende di più al mercante", "A merchant pays more"), money(vendor) .. "  |cff888888" .. ns.T("all'asta ", "at auction ") .. money(net) .. ns.T(" netti", " net") .. "|r", 1, 0.76, 0.3, 1, 1, 1)
 			end
 		end
 	end
+	-- Last, where the prices come from and how old they are.
+	if min then tooltip:AddLine("|cff666666" .. sourceLine(itemID, source, d) .. "|r") end
 	tooltip:Show()
 end
 ns.TooltipLines = addLines

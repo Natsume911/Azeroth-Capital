@@ -22,7 +22,8 @@
 //!   `object_details.enUS`, the newest build first.
 //! * **Views**: [`Engine::where_to_find`] (an item's merchants, drops and
 //!   recipes), [`Engine::farm_index`] (where a character's level and
-//!   gathering skills make the most a kill at a house's prices), and the
+//!   gathering skills make the most a kill at a house's prices, and the
+//!   gold an hour its own measured pace makes there, with its sessions), and the
 //!   catalogue's merchants joined to the bargains' merchant resales
 //!   ([`catalogue_offers`]). Every view carries the credit line.
 //!
@@ -41,6 +42,7 @@ use capital_core::world::{
     chance_text, drop_chance, farm_value, gathering_of_spell, level_fits, node_skill, skinning_skill, CatalogueCreature, CatalogueDrop, CatalogueMerchant, CatalogueOffer, CatalogueSource, CatalogueTrainer,
     CatalogueTraining, FarmItem, FarmValue, WorldCatalogue, MIN_FARM_WINDOWS,
 };
+use capital_core::session::{self as session, FarmSession, PacedSource, SourceKey};
 use capital_core::{ItemId, Timestamp, DAY};
 use capital_sources::eglink::{self, CreatureDetailsFile, CreaturesFile, LootFile, NpcsFile, ObjectDetailsFile, TrainersFile, VendorsFile};
 use capital_store::{FetchLog, Store, WorldFile};
@@ -958,6 +960,52 @@ pub struct FarmSpot {
     pub top: Vec<FarmLoot>,
     /// The line the list shows: «circa 12s a uccisione (su 140 uccisioni)».
     pub words: String,
+    /// The character's own pace here (kills, nodes or catches an active
+    /// hour) and the sessions it comes from, once 10 active minutes back
+    /// it ([`capital_core::session::pace`]).
+    pub pace: Option<f64>,
+    pub pace_sessions: u32,
+    /// Gold an hour at that pace, at this house's prices with the market's
+    /// cap ([`capital_core::session::gold_per_hour`]); never without a pace.
+    pub per_hour: Option<i64>,
+    /// «il tuo ritmo: 46 uccisioni l'ora, su 2 sessioni», else «ritmo non
+    /// misurato».
+    pub pace_words: String,
+    /// What the loot of the character's sessions here made against what
+    /// the catalogue expected of the same kills, at the same prices (with
+    /// 3 sessions or more).
+    pub ratio: Option<f64>,
+}
+
+/// One of the character's farming sessions, as «Le tue sessioni» lists it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct FarmSessionRow {
+    pub started_at: i64,
+    pub zone: String,
+    pub map_id: u32,
+    pub minutes: u32,
+    pub kills: u64,
+    /// Nodes opened and creatures skinned.
+    pub gatherings: u64,
+    /// Fishing casts.
+    pub casts: u64,
+    pub coins: i64,
+    /// The loot (items and coins) at this house's prices of its day
+    /// (today's where that day's are not known), the units past the
+    /// market's share a day at the merchant's price.
+    pub loot_value: i64,
+    /// The repair paid during it or at the next merchant.
+    pub repairs: Option<i64>,
+    /// The loot less the repair, an active hour.
+    pub per_hour: Option<i64>,
+    pub xp: i64,
+    /// What the loot made against what the catalogue expected of the same
+    /// kills and openings, at the same prices (with 3 sessions or more).
+    pub ratio: Option<f64>,
+    /// `addon`, or `yield` for a session imported from the Yield addon.
+    pub origin: String,
+    /// Valued at its own day's prices (else today's).
+    pub day_prices: bool,
 }
 
 /// Where a character makes the most a kill at a house's prices.
@@ -979,6 +1027,52 @@ pub struct FarmIndex {
     /// Whether the house's prices are known (without them only merchants'
     /// prices count).
     pub priced: bool,
+    /// The character's last farming sessions, newest first
+    /// ([`FARM_SESSIONS_SHOWN`]), and how many it has.
+    pub sessions: Vec<FarmSessionRow>,
+    pub session_count: u32,
+    /// Places with a measured pace.
+    pub measured: u32,
+    /// With 3 sessions or more: what their loot made against what the
+    /// catalogue expected of the same kills, at the same prices.
+    pub evidence: Option<String>,
+}
+
+/// Sessions «Le tue sessioni» lists.
+pub const FARM_SESSIONS_SHOWN: usize = 10;
+/// Sessions of a character the farm index reads (the newest).
+const FARM_SESSIONS_READ: usize = 200;
+
+/// The addon's keys of a catalogue source (Sessions.lua): a creature's
+/// corpse `c<npc>`, its skinning `s<npc>`, a node `o<object>` (and the
+/// herb or vein by the item it gives most of, `h<item>` / `m<item>`, where
+/// the client did not name the node), a fishing spot `f<map>`.
+fn own_keys(s: &CatalogueSource, main_item: Option<ItemId>) -> Vec<String> {
+    match (s.kind.as_str(), s.spell.and_then(gathering_of_spell)) {
+        ("npc", None) => vec![format!("c{}", s.id)],
+        ("npc", Some("skinning")) => vec![format!("s{}", s.id)],
+        ("object", Some(g @ ("herbalism" | "mining"))) => {
+            let mut keys = vec![format!("o{}", s.id)];
+            if let Some(item) = main_item {
+                keys.push(format!("{}{item}", if g == "herbalism" { "h" } else { "m" }));
+            }
+            keys
+        }
+        ("fishing", _) => vec![format!("f{}", s.id)],
+        _ => Vec::new(),
+    }
+}
+
+/// The item a source gives most units of.
+fn main_item(drops: Option<&Vec<CatalogueDrop>>) -> Option<ItemId> {
+    drops?.iter().filter(|d| !d.quest).max_by(|a, b| a.quantity.cmp(&b.quantity).then(b.item_id.cmp(&a.item_id))).map(|d| d.item_id)
+}
+
+/// A Yield session that overlaps one of the addon's own of the same
+/// character is the same farming: the addon's counts.
+fn drop_overlaps(sessions: Vec<(FarmSession, String)>) -> Vec<(FarmSession, String)> {
+    let own: Vec<(i64, i64)> = sessions.iter().filter(|(_, o)| o == "addon").map(|(s, _)| (s.started_at, s.ended_at.max(s.started_at))).collect();
+    sessions.into_iter().filter(|(s, o)| o == "addon" || !own.iter().any(|(a, b)| s.started_at <= *b && s.ended_at.max(s.started_at) >= *a)).collect()
 }
 
 /// A character's rank in a gathering profession (`herbalism`, `mining`,
@@ -1033,9 +1127,12 @@ impl Engine {
     /// valued by [`capital_core::world::farm_value`] (the house's one
     /// valuation, the market's cap), with at least
     /// [`capital_core::world::MIN_FARM_WINDOWS`] windows; the best a kill
-    /// first, [`FARM_TOP`] of them. No gold an hour: the pace is not
-    /// measured.
-    pub fn farm_index(&self, market: &MarketKey, character_id: Option<&str>, _now: Timestamp) -> Result<FarmIndex> {
+    /// first, [`FARM_TOP`] of them, and every place the character's own
+    /// pace measured. Gold an hour only from that pace (the addon's
+    /// sessions and the Yield addon's, [`capital_core::session`]), never a
+    /// guessed rate; the character's sessions valued at their day's prices,
+    /// and against the catalogue with three of them or more.
+    pub fn farm_index(&self, market: &MarketKey, character_id: Option<&str>, now: Timestamp) -> Result<FarmIndex> {
         let settings = self.settings()?;
         let zones = self.zone_names()?;
         let db = self.db();
@@ -1063,14 +1160,8 @@ impl Engine {
             out.empty_note = Some(tr(&settings, "Nessun personaggio ancora: accedi al gioco con l'addon e sincronizza.", "No character yet: log in to the game with the addon and sync."));
             return Ok(out);
         };
-        if !has_catalogue {
-            out.empty_note = Some(tr(
-                &settings,
-                "Il catalogo del mondo non è ancora stato scaricato: arriva con il prossimo aggiornamento dei prezzi (serve la connessione).",
-                "The world catalogue has not been downloaded yet: it comes with the next price refresh (it needs the connection).",
-            ));
-            return Ok(out);
-        }
+        // Without the catalogue there is no place to list; the character's
+        // own sessions still are.
         let level = c.level.max(1);
         let book = book_for(&db, &settings, market)?.map(|(_, b)| b);
         out.priced = book.is_some();
@@ -1079,29 +1170,37 @@ impl Engine {
         let objects = db.world_objects()?;
         let sources = db.world_sources(None)?;
         let drops = db.world_drops()?;
+        // The character's farming sessions (the addon's, and the Yield
+        // addon's that do not overlap them), the newest, and each source's
+        // totals the addon keeps.
+        let mut farm_sessions = drop_overlaps(db.farm_sessions(Some(&c.id), 0)?);
+        let excess = farm_sessions.len().saturating_sub(FARM_SESSIONS_READ);
+        farm_sessions.drain(..excess);
+        let farm_totals: HashMap<String, session::FarmTotal> = db.farm_totals(&c.id)?.into_iter().map(|t| (t.key.clone(), t)).collect();
         drop(db);
         let cut = book.as_ref().map(|b| b.fees.cut_bps).unwrap_or_else(|| settings.fees_for(market.house).cut_bps);
         let share = settings.market_share;
+        // An item at this house's one valuation, `ask` the price it is
+        // valued at (today's, or a session's day's).
+        let item_at = |item_id: ItemId, quantity: u64, windows: u64, drops: u64, quest: bool, ask: Option<i64>| -> FarmItem {
+            let info = items.get(&item_id);
+            FarmItem {
+                item_id,
+                quantity,
+                windows,
+                drops,
+                ask,
+                sold_per_day: book.as_ref().and_then(|b| b.sold_per_day(item_id)),
+                merchant: info.and_then(|i| i.vendor_sell).filter(|v| *v > 0),
+                deposits_lost: book.as_ref().map(|b| b.expected_deposit_loss(item_id, 1)).unwrap_or(0),
+                bound: info.and_then(|i| i.binding) == Some(Binding::OnPickup),
+                quest: quest || info.and_then(|i| i.binding) == Some(Binding::Quest),
+            }
+        };
+        let today = |id: ItemId| book.as_ref().and_then(|b| b.craft_sale_price(id));
         let value = |s: &CatalogueSource| -> Option<(FarmValue, Vec<FarmLoot>)> {
             let list = drops.get(&s.key)?;
-            let farm: Vec<FarmItem> = list
-                .iter()
-                .map(|d| {
-                    let info = items.get(&d.item_id);
-                    FarmItem {
-                        item_id: d.item_id,
-                        quantity: d.quantity,
-                        windows: d.windows,
-                        drops: d.drops,
-                        ask: book.as_ref().and_then(|b| b.craft_sale_price(d.item_id)),
-                        sold_per_day: book.as_ref().and_then(|b| b.sold_per_day(d.item_id)),
-                        merchant: info.and_then(|i| i.vendor_sell).filter(|v| *v > 0),
-                        deposits_lost: book.as_ref().map(|b| b.expected_deposit_loss(d.item_id, 1)).unwrap_or(0),
-                        bound: info.and_then(|i| i.binding) == Some(Binding::OnPickup),
-                        quest: d.quest || info.and_then(|i| i.binding) == Some(Binding::Quest),
-                    }
-                })
-                .collect();
+            let farm: Vec<FarmItem> = list.iter().map(|d| item_at(d.item_id, d.quantity, d.windows, d.drops, d.quest, today(d.item_id))).collect();
             let v = farm_value(s.windows, s.looked, s.empty, s.copper_per_window(), &farm, cut, share);
             let mut top: Vec<FarmLoot> = farm
                 .iter()
@@ -1115,6 +1214,32 @@ impl Engine {
         };
         let skins: HashMap<u32, &CatalogueSource> = sources.iter().map(|(s, _)| s).filter(|s| s.kind == "npc" && s.spell.and_then(gathering_of_spell) == Some("skinning")).map(|s| (s.id, s)).collect();
         let skinning = gathering_rank(c, "skinning");
+        // The character's own count of a source's keys: the addon's totals
+        // (else its sessions here) and the Yield sessions'; (count, active
+        // seconds, sessions).
+        let measured = |keys: &[String]| -> (u64, i64, u32) {
+            let (mut n, mut t, mut k) = (0u64, 0i64, 0u32);
+            for key in keys {
+                let own = farm_totals.get(key);
+                if let Some(tot) = own {
+                    n += tot.count;
+                    t += tot.active_secs;
+                    k += tot.sessions;
+                }
+                for (fs, origin) in &farm_sessions {
+                    if own.is_some() && origin == "addon" {
+                        continue;
+                    }
+                    if let Some(x) = fs.sources.iter().find(|x| &x.key == key) {
+                        n += x.count;
+                        t += fs.active_secs;
+                        k += 1;
+                    }
+                }
+            }
+            (n, t, k)
+        };
+        let keys_of = |src: &CatalogueSource| own_keys(src, main_item(drops.get(&src.key)));
         let mut spots: Vec<FarmSpot> = Vec::new();
         for (s, _) in &sources {
             if s.windows < MIN_FARM_WINDOWS {
@@ -1151,12 +1276,15 @@ impl Engine {
                 _ => continue,
             };
             let Some((mut v, mut top)) = value(s) else { continue };
+            let kill_v = v.clone();
+            let mut skin_part: Option<(&CatalogueSource, FarmValue)> = None;
             // A corpse the character skins at its level: the skins too.
             let mut skinned = false;
             if kind == "creature" {
                 if let (Some(rank), Some(skin), Some(hi)) = (skinning, skins.get(&s.id), hi) {
                     if rank >= skinning_skill(hi) {
                         if let Some((sv, stop)) = value(skin) {
+                            skin_part = Some((*skin, sv.clone()));
                             skinned = true;
                             v.cap_kills = match (v.cap_kills, sv.cap_kills) {
                                 (Some(a), Some(b)) => Some(a.min(b)),
@@ -1200,13 +1328,52 @@ impl Engine {
                 skill_note,
                 top,
                 words: String::new(),
+                pace: None,
+                pace_sessions: 0,
+                per_hour: None,
+                pace_words: out.pace.clone(),
+                ratio: None,
             };
             f.words = spot_words(&settings, &f);
+            // The character's own pace here, and the gold an hour it makes
+            // (the skins apart, at their own pace).
+            let (n, t, k) = measured(&keys_of(s));
+            f.pace = session::pace(n, t);
+            if let Some(p) = f.pace {
+                let mut paced = vec![PacedSource { count: n, active_secs: t, per_kill: kill_v.per_kill, cap_kills: kill_v.cap_kills, after_cap: kill_v.after_cap }];
+                if let Some((skin, sv)) = &skin_part {
+                    let (sn, st, _) = measured(&keys_of(skin));
+                    paced.push(PacedSource { count: sn, active_secs: st, per_kill: sv.per_kill, cap_kills: sv.cap_kills, after_cap: sv.after_cap });
+                }
+                f.pace_sessions = k;
+                f.per_hour = session::gold_per_hour(&paced);
+                let (_, many) = unit_words(&settings, &f.kind);
+                let pace = (p + 0.5).floor() as i64;
+                let gold = coins(f.per_hour.unwrap_or(0));
+                f.pace_words = if k == 1 {
+                    tr(&settings, &format!("il tuo ritmo: {pace} {many} l'ora, su 1 sessione: circa {gold} l'ora"), &format!("your pace: {pace} {many} an hour, from 1 session: about {gold} an hour"))
+                } else {
+                    tr(&settings, &format!("il tuo ritmo: {pace} {many} l'ora, su {k} sessioni: circa {gold} l'ora"), &format!("your pace: {pace} {many} an hour, from {k} sessions: about {gold} an hour"))
+                };
+            }
             spots.push(f);
         }
+        self.farm_sessions_into(&mut out, &mut spots, &farm_sessions, &FarmPrices { market, now, cut, share, item_at: &item_at, today: &today, sources: &sources, drops: &drops, zones: &zones, settings: &settings })?;
         spots.sort_by(|a, b| b.per_kill.cmp(&a.per_kill).then(b.windows.cmp(&a.windows)).then(a.key.cmp(&b.key)));
-        spots.truncate(FARM_TOP);
-        if spots.is_empty() {
+        // The best FARM_TOP, and every place the character's pace measured.
+        let mut rank = 0;
+        spots.retain(|s| {
+            rank += 1;
+            rank <= FARM_TOP || s.per_hour.is_some()
+        });
+        out.measured = spots.iter().filter(|s| s.per_hour.is_some()).count() as u32;
+        if !has_catalogue {
+            out.empty_note = Some(tr(
+                &settings,
+                "Il catalogo del mondo non è ancora stato scaricato: arriva con il prossimo aggiornamento dei prezzi (serve la connessione).",
+                "The world catalogue has not been downloaded yet: it comes with the next price refresh (it needs the connection).",
+            ));
+        } else if spots.is_empty() {
             out.empty_note = Some(tr(
                 &settings,
                 &format!("Nessuna fonte del catalogo per il livello {level} con abbastanza bottini registrati: il catalogo cresce ogni giorno."),
@@ -1215,6 +1382,188 @@ impl Engine {
         }
         out.spots = spots;
         Ok(out)
+    }
+}
+
+/// What the farm index values sessions with: the house, its cut and the
+/// player's share of a day's sales, an item's valuation at a price, today's
+/// prices, and the catalogue.
+struct FarmPrices<'a> {
+    market: &'a MarketKey,
+    now: Timestamp,
+    cut: u32,
+    share: f64,
+    item_at: &'a dyn Fn(ItemId, u64, u64, u64, bool, Option<i64>) -> FarmItem,
+    today: &'a dyn Fn(ItemId) -> Option<i64>,
+    sources: &'a [(CatalogueSource, Option<CatalogueDrop>)],
+    drops: &'a HashMap<String, Vec<CatalogueDrop>>,
+    zones: &'a HashMap<u32, String>,
+    settings: &'a Settings,
+}
+
+/// The ratio as the player reads it: «92%».
+fn ratio_text(r: f64) -> String {
+    format!("{}%", (r * 100.0 + 0.5).floor() as i64)
+}
+
+impl Engine {
+    /// The character's sessions for «Le tue sessioni» (newest first), each
+    /// valued at its day's prices of this house (today's where the day's
+    /// are gone or were never known; the market's cap a day, the repair
+    /// taken off) and an hour of it; and, with
+    /// [`session::MIN_EVIDENCE_SESSIONS`] sessions or more, what their loot
+    /// made against what the catalogue expected of the same kills and
+    /// openings at the same prices: each session's, each place's and all
+    /// together.
+    fn farm_sessions_into(&self, out: &mut FarmIndex, spots: &mut [FarmSpot], sessions: &[(FarmSession, String)], p: &FarmPrices<'_>) -> Result<()> {
+        out.session_count = sessions.len() as u32;
+        if sessions.is_empty() {
+            return Ok(());
+        }
+        let settings = p.settings;
+        // The catalogue's source of each key the addon writes.
+        let mut by_key: HashMap<&str, &CatalogueSource> = HashMap::new();
+        let mut skins: HashMap<u32, &CatalogueSource> = HashMap::new();
+        let mut nodes: HashMap<u32, &CatalogueSource> = HashMap::new();
+        let mut by_main: HashMap<(char, ItemId), Vec<&CatalogueSource>> = HashMap::new();
+        for (s, _) in p.sources {
+            by_key.insert(s.key.as_str(), s);
+            match (s.kind.as_str(), s.spell.and_then(gathering_of_spell)) {
+                ("npc", Some("skinning")) => {
+                    skins.insert(s.id, s);
+                }
+                ("object", Some(g @ ("herbalism" | "mining"))) => {
+                    nodes.insert(s.id, s);
+                    if let Some(item) = main_item(p.drops.get(&s.key)) {
+                        by_main.entry((if g == "herbalism" { 'h' } else { 'm' }, item)).or_default().push(s);
+                    }
+                }
+                _ => {}
+            }
+        }
+        // A herb or vein the client did not name: the node of that item on
+        // the session's map, else the one seen most.
+        fn pick<'a>(list: Option<&Vec<&'a CatalogueSource>>, map: u32) -> Option<&'a CatalogueSource> {
+            let list = list?;
+            list.iter().find(|s| s.positions.iter().any(|(m, _, _)| *m == map)).or_else(|| list.iter().max_by_key(|s| (s.windows, std::cmp::Reverse(s.id)))).copied()
+        }
+        let catalogue_of = |key: &str, map: u32| -> Option<&CatalogueSource> {
+            match SourceKey::parse(key)? {
+                SourceKey::Creature(npc) if npc > 0 => by_key.get(format!("npc:{npc}").as_str()).copied(),
+                SourceKey::Skinning(npc) if npc > 0 => skins.get(&npc).copied(),
+                SourceKey::Object(o) => nodes.get(&o).copied(),
+                SourceKey::Herb(i) => pick(by_main.get(&('h', i)), map),
+                SourceKey::Ore(i) => pick(by_main.get(&('m', i)), map),
+                SourceKey::Fishing(m) => by_key.get(format!("fishing:{m}").as_str()).copied(),
+                _ => None,
+            }
+        };
+        // The prices of the sessions' days this house's history still has
+        // (30 days): the day's last market value, else one up to two days
+        // before.
+        let day = |t: i64| t.div_euclid(DAY);
+        let mut history: HashMap<ItemId, Vec<capital_store::HistoryRow>> = HashMap::new();
+        if let Some(since) = sessions.iter().map(|(s, _)| s.started_at).filter(|t| *t >= p.now - capital_store::BLIZZARD_TTL_SECS).min() {
+            let mut needed: std::collections::BTreeSet<ItemId> = std::collections::BTreeSet::new();
+            for (fs, _) in sessions {
+                needed.extend(fs.items().into_keys());
+                for src in &fs.sources {
+                    if let Some(list) = catalogue_of(&src.key, fs.map_id).and_then(|c| p.drops.get(&c.key)) {
+                        needed.extend(list.iter().map(|d| d.item_id));
+                    }
+                }
+            }
+            let db = self.db();
+            for id in needed {
+                history.insert(id, db.history(p.market, id, (day(since) - 2) * DAY)?);
+            }
+        }
+        let price_on = |item: ItemId, d: i64| -> Option<i64> {
+            history.get(&item)?.iter().rev().find(|r| r.at < (d + 1) * DAY && r.at >= (d - 2) * DAY && r.market_value > 0).map(|r| r.market_value)
+        };
+        let evidence = sessions.len() >= session::MIN_EVIDENCE_SESSIONS;
+        let (mut real_all, mut expected_all, mut compared) = (0.0f64, 0i64, 0usize);
+        let mut by_spot: HashMap<String, (f64, i64, usize)> = HashMap::new();
+        let mut rows = Vec::new();
+        for (fs, origin) in sessions {
+            let d = day(fs.started_at);
+            let from_day = std::cell::Cell::new(false);
+            let ask_of = |id: ItemId| -> Option<i64> {
+                match price_on(id, d) {
+                    Some(v) => {
+                        from_day.set(true);
+                        Some(v)
+                    }
+                    None => (p.today)(id),
+                }
+            };
+            let loot: Vec<FarmItem> = fs.items().into_iter().map(|(id, units)| (p.item_at)(id, units, 0, 0, false, ask_of(id))).collect();
+            let value = session::loot_value(&loot, fs.coins, p.cut, p.share);
+            // Against the catalogue: each source's loot (every unit at its
+            // value, coins included) and the catalogue's kill of it.
+            let (mut real, mut expected) = (0.0f64, 0i64);
+            for src in &fs.sources {
+                let Some(cat) = catalogue_of(&src.key, fs.map_id) else { continue };
+                let Some(list) = p.drops.get(&cat.key) else { continue };
+                let farm: Vec<FarmItem> = list.iter().map(|x| (p.item_at)(x.item_id, x.quantity, x.windows, x.drops, x.quest, ask_of(x.item_id))).collect();
+                let kill = farm_value(cat.windows, cat.looked, cat.empty, cat.copper_per_window(), &farm, p.cut, p.share).per_kill;
+                let r: f64 = src.items.iter().map(|(id, u)| capital_core::world::unit_value(&(p.item_at)(*id, *u, 0, 0, false, ask_of(*id)), p.cut).0.unwrap_or(0) as f64 * *u as f64).sum::<f64>() + src.coins.max(0) as f64;
+                let e = kill.saturating_mul(src.count as i64);
+                real += r;
+                expected += e;
+                let spot = by_spot.entry(cat.key.clone()).or_default();
+                spot.0 += r;
+                spot.1 += e;
+                spot.2 += 1;
+            }
+            if expected > 0 {
+                real_all += real;
+                expected_all += expected;
+                compared += 1;
+            }
+            rows.push(FarmSessionRow {
+                started_at: fs.started_at,
+                zone: zone_name(p.zones, fs.map_id),
+                map_id: fs.map_id,
+                minutes: ((fs.active_secs + 30) / 60).max(0) as u32,
+                kills: fs.kills,
+                gatherings: fs.count_of("gathering"),
+                casts: fs.count_of("fishing"),
+                coins: fs.coins,
+                loot_value: value.value,
+                repairs: fs.repairs,
+                per_hour: session::per_hour(value.value - fs.repairs.unwrap_or(0), fs.active_secs),
+                xp: fs.xp,
+                ratio: if evidence { session::realised_ratio((real + 0.5).floor() as i64, expected) } else { None },
+                origin: origin.clone(),
+                day_prices: from_day.get(),
+            });
+        }
+        rows.reverse();
+        rows.truncate(FARM_SESSIONS_SHOWN);
+        out.sessions = rows;
+        if compared >= session::MIN_EVIDENCE_SESSIONS {
+            if let Some(r) = session::realised_ratio((real_all + 0.5).floor() as i64, expected_all) {
+                let pct = ratio_text(r);
+                out.evidence = Some(tr(
+                    settings,
+                    &format!("Nelle tue {compared} sessioni il bottino ha reso il {pct} di quanto il catalogo si aspettava dalle stesse uccisioni e raccolte, agli stessi prezzi."),
+                    &format!("In your {compared} sessions the loot made {pct} of what the catalogue expected of the same kills and gatherings, at the same prices."),
+                ));
+            }
+        }
+        for spot in spots.iter_mut() {
+            let Some((r, e, k)) = by_spot.get(&spot.key) else { continue };
+            if *k >= session::MIN_EVIDENCE_SESSIONS {
+                if let Some(ratio) = session::realised_ratio((r + 0.5).floor() as i64, *e) {
+                    spot.ratio = Some(ratio);
+                    if spot.per_hour.is_some() {
+                        spot.pace_words += &tr(settings, &format!("; bottino reale {} dell'atteso", ratio_text(ratio)), &format!("; loot {} of the expected", ratio_text(ratio)));
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -1279,6 +1628,35 @@ impl Engine {
             trainings: vec![CatalogueTraining { npc_id: 990_401, spell_id: 990_001, level: Some(20), skill: Some(215), cost: Some(5_000) }],
         };
         self.db().replace_world(&c)?;
+        // The demo character's farming sessions, as the addon would have
+        // measured them (invented): three on the Thistle Stalkers, one on
+        // the Moonpetal bushes.
+        let liraen = self.db().characters()?.into_iter().find(|c| c.id == "demo-liraen");
+        if let Some(liraen) = liraen {
+            let now = liraen.updated_at + 3_600;
+            let session = |days: i64, map_id: u32, active_secs: i64, key: &str, count: u64, coins: i64, items: Vec<(u32, u64)>, repairs: Option<i64>| {
+                let started_at = (now.div_euclid(DAY) - days) * DAY + 19 * 3_600;
+                FarmSession {
+                    character_id: liraen.id.clone(),
+                    started_at,
+                    ended_at: started_at + active_secs + 240,
+                    map_id,
+                    active_secs,
+                    kills: if key.starts_with('c') { count } else { 0 },
+                    coins,
+                    xp: if key.starts_with('c') { count as i64 * 410 } else { count as i64 * 90 },
+                    repairs,
+                    sources: vec![session::SessionSource { key: key.into(), count, coins, items }],
+                }
+            };
+            let sessions = vec![
+                session(6, 1434, 3_120, "c990202", 61, 5_430, vec![(900_001, 7), (900_008, 46)], Some(1_850)),
+                session(4, 1434, 2_460, "c990202", 47, 4_120, vec![(900_001, 6), (900_008, 38)], None),
+                session(3, 1444, 1_500, "o990301", 38, 0, vec![(900_001, 92), (900_002, 8)], None),
+                session(1, 1434, 2_100, "c990202", 40, 3_610, vec![(900_001, 4), (900_008, 31)], Some(1_200)),
+            ];
+            self.db().upsert_farm_sessions(&sessions, "addon")?;
+        }
         Ok(())
     }
 }
@@ -1446,6 +1824,54 @@ mod tests {
         e.db().upsert_character(&c).unwrap();
         let f = e.farm_index(&m, Some(&c.id), NOW).unwrap();
         assert!(f.spots.is_empty() && f.empty_note.unwrap().contains("level 10"));
+    }
+
+    #[test]
+    fn the_characters_own_pace_gives_gold_an_hour_and_its_sessions() {
+        let (e, m) = demo();
+        let f = e.farm_index(&m, None, NOW).unwrap();
+        // The demo's sessions: three on the stalkers, one on the bushes.
+        assert_eq!((f.session_count, f.sessions.len()), (4, 4));
+        let stalker = f.spots.iter().find(|s| s.name == "Thistle Stalker (demo)").unwrap();
+        // 148 kills in 7,680 active seconds: 69 an hour.
+        let pace = stalker.pace.unwrap();
+        assert!((pace - 148.0 * 3_600.0 / 7_680.0).abs() < 1e-9, "{pace}");
+        let v = capital_core::session::hour_worth(pace, stalker.per_kill, stalker.cap_kills, stalker.after_cap);
+        assert_eq!(stalker.per_hour, Some((v + 0.5).floor() as i64));
+        assert_eq!(stalker.pace_sessions, 3);
+        assert!(stalker.pace_words.starts_with("your pace: 69 kills an hour, from 3 sessions: about "), "{}", stalker.pace_words);
+        assert!(stalker.ratio.is_some() && stalker.pace_words.contains("of the expected"), "three sessions: the evidence: {}", stalker.pace_words);
+        // The bush: 38 nodes in 25 minutes.
+        let bush = f.spots.iter().find(|s| s.kind == "herbalism").unwrap();
+        assert!((bush.pace.unwrap() - 38.0 * 3_600.0 / 1_500.0).abs() < 1e-9 && bush.pace_sessions == 1 && bush.ratio.is_none());
+        // The golem was never farmed: no gold an hour is said.
+        let golem = f.spots.iter().find(|s| s.name == "Ironstone Golem (demo)").unwrap();
+        assert_eq!((golem.pace, golem.per_hour, golem.pace_words.as_str()), (None, None, "pace not measured"));
+        assert_eq!(f.measured, 2);
+        // «Le tue sessioni»: newest first, an hour of loot less the repair.
+        let last = &f.sessions[0];
+        assert_eq!((last.zone.as_str(), last.minutes, last.kills, last.origin.as_str()), ("Stranglethorn Vale", 35, 40, "addon"));
+        assert_eq!(last.per_hour, capital_core::session::per_hour(last.loot_value - 1_200, 2_100));
+        assert!(last.loot_value > last.coins && last.ratio.is_some(), "{last:?}");
+        assert!(f.sessions.windows(2).all(|w| w[0].started_at > w[1].started_at));
+        let gathering = f.sessions.iter().find(|s| s.gatherings > 0).unwrap();
+        assert_eq!((gathering.kills, gathering.gatherings, gathering.zone.as_str()), (0, 38, "Feralas"));
+        let evidence = f.evidence.unwrap();
+        assert!(evidence.starts_with("In your 4 sessions the loot made ") && evidence.contains("% of what the catalogue expected"), "{evidence}");
+        // Fewer than three sessions (a twin of the character with two): no
+        // ratio anywhere.
+        let mut twin = e.db().characters().unwrap().into_iter().find(|c| c.id == "demo-liraen").unwrap();
+        twin.id = "demo-twin".into();
+        e.db().upsert_character(&twin).unwrap();
+        let two: Vec<_> = e.db().farm_sessions(Some("demo-liraen"), 0).unwrap().into_iter().take(2).map(|(mut s, _)| {
+            s.character_id = twin.id.clone();
+            s
+        }).collect();
+        e.db().upsert_farm_sessions(&two, "addon").unwrap();
+        let f = e.farm_index(&m, Some("demo-twin"), NOW).unwrap();
+        assert_eq!(f.session_count, 2);
+        assert!(f.evidence.is_none() && f.sessions.iter().all(|s| s.ratio.is_none()) && f.spots.iter().all(|s| s.ratio.is_none()));
+        assert!(f.spots.iter().any(|s| s.per_hour.is_some()), "a pace still");
     }
 
     #[test]

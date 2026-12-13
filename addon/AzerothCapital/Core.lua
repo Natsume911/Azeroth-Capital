@@ -85,8 +85,11 @@ function ns.RecordError(err)
 	local db = ns.db
 	if not db then return end
 	db.errors = db.errors or {}
+	-- The same error again under this version counts on its line; under
+	-- another version it is a line of its own (an older version's are set
+	-- apart by /ac selftest).
 	for _, e in ipairs(db.errors) do
-		if e.m == msg then
+		if type(e) == "table" and e.m == msg and e.v == ns.version then
 			e.n, e.at = (e.n or 1) + 1, ns.Now()
 			return
 		end

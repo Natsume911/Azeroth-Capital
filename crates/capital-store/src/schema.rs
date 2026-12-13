@@ -728,6 +728,41 @@ CREATE TABLE world_training (
 ) WITHOUT ROWID;
 CREATE INDEX world_training_spell ON world_training(spell_id);
 "#,
+    // 18 — the player's farming sessions, as the addon measured them (or
+    // the Yield addon's sessions, `origin` 'yield'): the zone, the active
+    // seconds, kills, coins, XP, the repair after it and each source's
+    // count, coins and items (`sources`, a JSON list of [key, count, coins,
+    // [[item, units], …]]); and each source's running totals the addon
+    // keeps beyond its last 200 sessions. Quantities and times only, kept
+    // as long as the player's own record (the totals for good).
+    r#"
+CREATE TABLE farm_session (
+    character_id TEXT    NOT NULL,
+    started_at   INTEGER NOT NULL,
+    ended_at     INTEGER NOT NULL,
+    map_id       INTEGER NOT NULL,
+    active       INTEGER NOT NULL,
+    kills        INTEGER NOT NULL,
+    coins        INTEGER NOT NULL,
+    xp           INTEGER NOT NULL DEFAULT 0,
+    repairs      INTEGER,
+    sources      TEXT    NOT NULL,
+    origin       TEXT    NOT NULL DEFAULT 'addon',
+    PRIMARY KEY (character_id, started_at)
+) WITHOUT ROWID;
+
+CREATE TABLE farm_source (
+    character_id TEXT    NOT NULL,
+    key          TEXT    NOT NULL,
+    count        INTEGER NOT NULL,
+    active       INTEGER NOT NULL,
+    sessions     INTEGER NOT NULL,
+    coins        INTEGER NOT NULL,
+    seen_at      INTEGER NOT NULL,
+    items        TEXT    NOT NULL,
+    PRIMARY KEY (character_id, key)
+) WITHOUT ROWID;
+"#,
 ];
 
 /// The migration (1-based) after which no name of another player is kept:

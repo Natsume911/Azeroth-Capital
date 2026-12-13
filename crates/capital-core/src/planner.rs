@@ -38,7 +38,9 @@
 //! it, which the next undercut puts under it:
 //! [`PriceBook::supply_ahead`]) and behind the player's own units of the
 //! product; then come the batch's. `days = (ahead + held + batch) / sold a
-//! day`, with the sales a day the plan already counts (measured at the
+//! day` ([`queue_days`]: the one figure of a batch's days to cash, on the
+//! production plan, today's plan and in the game), with the sales a day
+//! the plan already counts (measured at the
 //! house by auctionhouse.tk.gg when the app reads it, a floor; the
 //! region's estimate otherwise). With [`SupplyRule::Bound`] the batch also
 //! stops where its last unit would wait longer than the longest wait
@@ -151,10 +153,38 @@ pub struct SellTime {
     pub held: u64,
     /// The sales a day they are set against.
     pub sold_per_day: f64,
-    /// Days until the batch's last unit sells.
+    /// Days until the batch's last unit sells ([`SellTime::days_for`] of
+    /// the batch's units).
     pub days: f64,
     /// Crafts whose units sell within the longest wait.
     pub cap: u32,
+}
+
+impl SellTime {
+    /// Days until the last of `units` sells behind the units on sale and
+    /// the player's own ([`queue_days`]): a batch's days to cash, the one
+    /// figure the production plan, today's plan and the game say. `None`
+    /// when nobody is seen buying.
+    pub fn days_for(&self, units: f64) -> Option<f64> {
+        queue_days((self.ahead + self.held) as f64, units, self.sold_per_day)
+    }
+}
+
+/// Days until the last of `units` new units sells when `ahead` units stand
+/// before them in the queue and the house sells `sold_per_day` a day: the
+/// house's buyers take the cheapest units first, so a new listing waits
+/// behind the units on sale at or under its price (and within 5 % above
+/// it: [`PriceBook::supply_ahead`]) and behind the player's own, then its
+/// own units sell. `(ahead + units) / sold a day`. The rule of every
+/// batch's days to sell and of today's lines bought and sold at the house
+/// (`capital_engine::today`); `None` when nobody is seen buying.
+pub fn queue_days(ahead: f64, units: f64, sold_per_day: f64) -> Option<f64> {
+    if !(sold_per_day.is_finite() && sold_per_day > 0.0) {
+        return None;
+    }
+    let ahead = if ahead.is_finite() { ahead.max(0.0) } else { 0.0 };
+    let units = if units.is_finite() { units.max(0.0) } else { 0.0 };
+    Some((ahead + units) / sold_per_day)
 }
 
 /// What the plan knows beyond the prices: the quantity rule, the
@@ -882,7 +912,7 @@ fn plan_once(
                 basis: c.basis,
                 held: c.have.round() as u64,
                 sold_per_day: c.sold,
-                days: (c.ahead + c.have + units) / c.sold,
+                days: queue_days(c.ahead + c.have, units, c.sold).unwrap_or(f64::INFINITY),
                 cap: c.supply_cap,
             });
             PlannedCraft {
@@ -1320,6 +1350,13 @@ mod tests {
         let t = p.crafts[0].sell_time.unwrap();
         assert_eq!((t.held, p.crafts[0].crafts), (30, 10));
         assert!((t.days - (180.0 + 30.0 + 10.0) / 400.0).abs() < 1e-9);
+        // One function says the batch's days wherever they are shown, for
+        // the whole batch or part of it.
+        assert_eq!(t.days_for(p.crafts[0].units), Some(t.days));
+        assert_eq!(t.days_for(4.0), Some((180.0 + 30.0 + 4.0) / 400.0));
+        assert_eq!(queue_days(210.0, 10.0, 400.0), Some(0.55));
+        assert_eq!(queue_days(210.0, 10.0, 0.0), None, "nobody seen buying");
+        assert_eq!(queue_days(-5.0, f64::NAN, 100.0), Some(0.0));
     }
 
     #[test]

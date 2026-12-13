@@ -13,16 +13,22 @@
 --                 character's side and the best place it drops (its chance
 --                 by the shared rule, or the counts when they are few).
 --   Unit tooltip  a creature in the open world: «Vale circa 12s a
---                 uccisione (su 140 uccisioni)», at this house's prices.
+--                 uccisione (su 140 uccisioni)», at this house's prices,
+--                 and «(tu: 12 uccisioni)» when the player has its own.
 --   /ac farm      the best spots for the character's level in this zone
---                 and the nearby ones, with the way there (ns.Places).
+--                 and the nearby ones, with the way there (ns.Places), and
+--                 the player's own pace on each with the gold an hour it
+--                 makes («il tuo ritmo qui: 46 uccisioni l'ora, su 2
+--                 sessioni: circa 6g 38s l'ora»), else «ritmo non
+--                 misurato».
 --   Resale.lua    the catalogue's merchants join the merchants seen,
 --                 marked «dal catalogo».
 --
 -- The rules are the engine's (capital-core world.rs `drop_chance` and
--- `farm_value`), checked on the shared cases of fixtures/parity.lua
--- (`world_chance`, `farm_value`). No kill rate is ever guessed: gold an
--- hour needs the player's own measured pace, not measured yet.
+-- `farm_value`, session.rs `gold_per_hour` and `loot_value`), checked on
+-- the shared cases of fixtures/parity.lua (`world_chance`, `farm_value`,
+-- `farm_hour`). No kill rate is ever guessed: gold an hour comes only from
+-- the player's own pace, measured by Sessions.lua.
 
 local _, ns = ...
 local W = {}
@@ -147,6 +153,40 @@ function W.FarmValue(s)
 		out.after_cap = floor(after + coins + 0.5)
 	end
 	return out
+end
+
+-- What a session's loot is worth (capital-core session.rs `loot_value`):
+-- `s` = { cut, max_share, coins, loot = { { units, ask, sold, vendor,
+-- lost, bound, quest } } }. Each item's units at the one valuation of
+-- W.FarmValue; of an item valued at auction whose sales a day are known,
+-- the units past max(1, ⌊sold × max_share⌋) at its merchant's price (or
+-- nothing); plus the coins, rounded once. Returns the value and the items
+-- with no price (not counted).
+function W.SessionLoot(s)
+	local cut, share = num(s.cut), num(s.max_share)
+	local total, unpriced = 0, 0
+	for _, it in ipairs(s.loot or {}) do
+		local units = num(it.units)
+		local ask, vendor, sold = tonumber(it.ask), tonumber(it.vendor), tonumber(it.sold)
+		if it.quest then
+			-- A quest item is worth nothing.
+		elseif ask == nil and vendor == nil then
+			unpriced = unpriced + 1
+		else
+			local auction
+			if ask and not it.bound and sold ~= 0 then auction = ask - floor(ask * cut / 10000) - num(it.lost) end
+			local value, atAuction = vendor, false
+			if auction and auction > (vendor or -math.huge) then value, atAuction = auction, true end
+			value = math.max(0, value or 0)
+			if atAuction and sold ~= nil and sold > 0 and units > 0 then
+				local over = math.max(0, units - math.max(1, floor(sold * share)))
+				total = total + (units - over) * value + over * math.max(0, vendor or 0)
+			else
+				total = total + units * value
+			end
+		end
+	end
+	return floor(total + math.max(0, num(s.coins)) + 0.5), unpriced
 end
 
 -- ---------------------------------------------------------- the pack
@@ -508,6 +548,65 @@ function W.KillValue(key)
 	return v
 end
 
+-- What a session's loot (`items`: { [itemID] = units }) and `coins` are
+-- worth here: W.SessionLoot at this house's one valuation, as a kill's
+-- worth. Returns the value and the items with no price.
+function W.LootValue(items, coins)
+	local G = ns.Guard
+	local cut = G and G.Cut and G.Cut() or 0.05
+	local ctx = { neutral = cut > 0.05 }
+	local ids = {}
+	for id in pairs(items or {}) do ids[#ids + 1] = id end
+	table.sort(ids)
+	local loot = {}
+	for _, id in ipairs(ids) do
+		local it = itemInputs(id, ctx)
+		it.units = items[id]
+		loot[#loot + 1] = it
+	end
+	local deal = ns.History and ns.History.DEAL
+	return W.SessionLoot({ cut = floor(cut * 10000 + 0.5), max_share = deal and deal.share or 0.25, coins = coins, loot = loot })
+end
+
+-- The item a source gives most of (D's list: item, drops, units).
+local function mainItem(list)
+	local best, most
+	for k = 1, #(list or {}) - 2, 3 do
+		if not most or num(list[k + 2]) > most then best, most = list[k], num(list[k + 2]) end
+	end
+	return best
+end
+
+-- The player's own count on a source of the catalogue, over its kept
+-- sessions (Sessions.lua): { n, t (active seconds), k (sessions), pace }
+-- or nil; a node also counts the openings of the herb or vein it gives
+-- most of, where the client did not name the node.
+function W.OwnPace(key)
+	local F = ns.Farming
+	if not (F and F.Totals) then return nil end
+	local n, t, k = 0, 0, 0
+	local function add(x)
+		if x then n, t, k = n + x.n, t + x.t, k + x.k end
+	end
+	add(F.Totals(key))
+	if key:sub(1, 1) == "o" and data then
+		local s = data.W[key]
+		local prefix = s and ((num(s[15]) == 1 and "h") or (num(s[15]) == 2 and "m")) or nil
+		local main = mainItem(data.D[key])
+		if prefix and main then add(F.Totals(prefix .. main)) end
+	end
+	if n <= 0 then return nil end
+	return { n = n, t = t, k = k, pace = F.Pace(n, t) }
+end
+
+-- Gold an hour on a spot at the player's own pace (F.PerHour on the
+-- spot's W.KillValue), nil without a measured pace.
+function W.SpotHour(own, v)
+	local F = ns.Farming
+	if not (F and own and own.pace and v) then return nil end
+	return F.PerHour({ { n = own.n, seconds = own.t, per_kill = v.per_kill, cap_kills = v.cap_kills, after_cap = v.after_cap } })
+end
+
 -- ---------------------------------------------------------- unit tooltip
 
 -- Whether the game keeps the world from addons now: inside an instance,
@@ -555,7 +654,13 @@ function W.UnitLine(npcID)
 	if type(s) ~= "table" or num(s[7]) < W.MIN_TOOLTIP then return nil end
 	local v = W.KillValue(key)
 	if not v or v.per_kill <= 0 then return nil end
-	return string.format(T("Vale circa %s a uccisione (su %d uccisioni)", "Worth about %s a kill (from %d kills)"), ns.Coins(v.per_kill), v.kills)
+	local line = string.format(T("Vale circa %s a uccisione (su %d uccisioni)", "Worth about %s a kill (from %d kills)"), ns.Coins(v.per_kill), v.kills)
+	-- The player's own kills of it (Sessions.lua).
+	local own = ns.Farming and ns.Farming.Own and ns.Farming.Own(key) or 0
+	if own > 0 then
+		line = line .. " " .. (own == 1 and T("(tu: 1 uccisione)", "(you: 1 kill)") or string.format(T("(tu: %d uccisioni)", "(you: %d kills)"), own))
+	end
+	return line
 end
 
 function W.OnUnit(tooltip, d)
@@ -648,6 +753,22 @@ function W.FarmSpots(level, map)
 end
 
 local UNIT = { c = { "a uccisione", "a kill" }, o = { "a raccolta", "a gathering" }, f = { "a lancio", "a cast" } }
+local AN_HOUR = { c = { "%d uccisioni l'ora", "%d kills an hour" }, o = { "%d raccolte l'ora", "%d gatherings an hour" }, f = { "%d lanci l'ora", "%d casts an hour" } }
+local ONE_AN_HOUR = { c = { "1 uccisione l'ora", "1 kill an hour" }, o = { "1 raccolta l'ora", "1 gathering an hour" }, f = { "1 lancio l'ora", "1 cast an hour" } }
+
+-- «il tuo ritmo qui: 46 uccisioni l'ora, su 2 sessioni: circa 6g 38s
+-- l'ora», or «ritmo non misurato».
+function W.PaceText(spot)
+	local kind = spot.key:sub(1, 1)
+	local own = W.OwnPace(spot.key)
+	local hour = W.SpotHour(own, spot.v)
+	if not hour then return T("ritmo non misurato", "pace not measured"), false end
+	local pace = floor(own.pace + 0.5)
+	local each = (pace == 1 and ONE_AN_HOUR or AN_HOUR)[kind] or AN_HOUR.c
+	local sessions = own.k == 1 and T("1 sessione", "1 session") or string.format(T("%d sessioni", "%d sessions"), own.k)
+	return string.format(T("il tuo ritmo qui: %s, su %s: circa %s l'ora", "your pace here: %s, from %s: about %s an hour"),
+		string.format(T(each[1], each[2]), pace), sessions, ns.Coins(hour)), true
+end
 local SAMPLE = { c = { "su %d uccisioni", "from %d kills" }, o = { "su %d raccolte", "from %d gatherings" }, f = { "su %d lanci", "from %d casts" } }
 local PAST = { c = { " · oltre %d uccisioni al giorno: circa %s", " · past %d kills a day: about %s" },
 	o = { " · oltre %d raccolte al giorno: circa %s", " · past %d gatherings a day: about %s" }, f = { " · oltre %d lanci al giorno: circa %s", " · past %d casts a day: about %s" } }
@@ -700,6 +821,7 @@ function W.Farm(arg)
 			or T("Posizione non disponibile qui.", "Position not available here.")))
 	end
 	local links = attachLinks()
+	local measured = false
 	for k, spot in ipairs(W.last) do
 		local kind = spot.key:sub(1, 1)
 		local u, sample = UNIT[kind] or UNIT.c, SAMPLE[kind] or SAMPLE.c
@@ -709,7 +831,9 @@ function W.Farm(arg)
 			local past = PAST[kind] or PAST.c
 			line = line .. GREY .. string.format(T(past[1], past[2]), spot.v.cap_kills, ns.Coins(spot.v.after_cap or 0)) .. "|r"
 		end
-		line = line .. GREY .. T(" · ritmo non misurato", " · pace not measured") .. "|r"
+		local pace, mine = W.PaceText(spot)
+		measured = measured or mine
+		line = line .. (mine and GOLD or GREY) .. " · " .. pace .. "|r"
 		local go = T("Portami lì", "Take me there")
 		if links then
 			line = line .. " " .. BLUE .. "|Haddon:AzerothCapital:farm:" .. k .. "|h[" .. go .. "]|h|r"
@@ -721,7 +845,11 @@ function W.Farm(arg)
 	local notes = {}
 	if left and left.elite > 0 then notes[#notes + 1] = string.format(T("élite e rari esclusi (%d)", "elites and rares left out (%d)"), left.elite) end
 	if left and left.nodes > 0 then notes[#notes + 1] = T("nodi: l'abilità richiesta non è nota", "nodes: the skill needed is not known") end
-	notes[#notes + 1] = T("l'oro all'ora si dirà quando il tuo ritmo sarà misurato", "gold an hour comes once your own pace is measured")
+	if measured then
+		notes[#notes + 1] = T("l'oro all'ora viene dal tuo ritmo, misurato da solo nelle tue sessioni (almeno 10 minuti attivi)", "gold an hour comes from your own pace, measured by itself in your sessions (10 active minutes at least)")
+	else
+		notes[#notes + 1] = T("l'oro all'ora si dirà quando il tuo ritmo sarà misurato: uccidi, raccogli o pesca qui almeno 10 minuti e la sessione si registra da sola", "gold an hour comes once your own pace is measured: kill, gather or fish here for 10 minutes at least and the session records itself")
+	end
 	print("  " .. GREY .. table.concat(notes, "; ") .. ".|r")
 	print("  " .. GREY .. W.CreditLine() .. "|r")
 	return W.last

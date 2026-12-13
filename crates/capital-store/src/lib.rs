@@ -852,6 +852,9 @@ impl Store {
         // The player's own disenchants one by one: as long as the rest of
         // the record (the bands' counts stay: quantities, no gold).
         n += tx.execute("DELETE FROM disenchant_log WHERE at < ?1", [own])?;
+        // The player's farming sessions: as long as the rest of the record
+        // (each source's totals stay: quantities and times).
+        n += tx.execute("DELETE FROM farm_session WHERE started_at < ?1", [own])?;
         // The lives of the auctions (from Blizzard's data): raw 7 days, what
         // they add up to 30; what the scans saw of the player's own
         // auctions is forgotten after 30 days (the record stays).
@@ -1899,6 +1902,118 @@ impl Store {
                 quality: r.get(3)?,
                 item_level: r.get(4)?,
                 results: serde_json::from_str(&results).unwrap_or_default(),
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    // ------------------------------------------------ the farming sessions
+
+    /// Stores farming sessions (`origin`: `addon`, or `yield` for the Yield
+    /// addon's). The addon's own replace what is kept of the same session
+    /// when it changed (a repair noted after it); another origin never
+    /// replaces a session already kept. Returns the sessions written (new
+    /// or changed).
+    pub fn upsert_farm_sessions(&mut self, sessions: &[capital_core::session::FarmSession], origin: &str) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        {
+            let sql = if origin == "addon" {
+                "INSERT INTO farm_session(character_id, started_at, ended_at, map_id, active, kills, coins, xp, repairs, sources, origin)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                 ON CONFLICT(character_id, started_at) DO UPDATE SET ended_at = excluded.ended_at, map_id = excluded.map_id, active = excluded.active,
+                    kills = excluded.kills, coins = excluded.coins, xp = excluded.xp, repairs = excluded.repairs, sources = excluded.sources, origin = excluded.origin
+                 WHERE farm_session.origin <> excluded.origin OR farm_session.active <> excluded.active OR farm_session.repairs IS NOT excluded.repairs
+                    OR farm_session.sources <> excluded.sources OR farm_session.ended_at <> excluded.ended_at"
+            } else {
+                "INSERT OR IGNORE INTO farm_session(character_id, started_at, ended_at, map_id, active, kills, coins, xp, repairs, sources, origin)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"
+            };
+            let mut put = tx.prepare_cached(sql)?;
+            for s in sessions {
+                let sources: Vec<(&str, u64, i64, &Vec<(ItemId, u64)>)> = s.sources.iter().map(|x| (x.key.as_str(), x.count, x.coins, &x.items)).collect();
+                n += put.execute(params![
+                    s.character_id,
+                    s.started_at,
+                    s.ended_at,
+                    s.map_id,
+                    s.active_secs,
+                    s.kills as i64,
+                    s.coins,
+                    s.xp,
+                    s.repairs,
+                    serde_json::to_string(&sources)?,
+                    origin
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// A character's farming sessions (every character's with `None`) from
+    /// `since`, oldest first, each with its origin.
+    pub fn farm_sessions(&self, character_id: Option<&str>, since: Timestamp) -> Result<Vec<(capital_core::session::FarmSession, String)>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT character_id, started_at, ended_at, map_id, active, kills, coins, xp, repairs, sources, origin FROM farm_session
+             WHERE (?1 IS NULL OR character_id = ?1) AND started_at >= ?2 ORDER BY started_at, character_id",
+        )?;
+        let rows = stmt.query_map(params![character_id, since], |r| {
+            let sources: String = r.get(9)?;
+            let sources: Vec<(String, u64, i64, Vec<(ItemId, u64)>)> = serde_json::from_str(&sources).unwrap_or_default();
+            Ok((
+                capital_core::session::FarmSession {
+                    character_id: r.get(0)?,
+                    started_at: r.get(1)?,
+                    ended_at: r.get(2)?,
+                    map_id: r.get(3)?,
+                    active_secs: r.get(4)?,
+                    kills: r.get::<_, i64>(5)?.max(0) as u64,
+                    coins: r.get(6)?,
+                    xp: r.get(7)?,
+                    repairs: r.get(8)?,
+                    sources: sources.into_iter().map(|(key, count, coins, items)| capital_core::session::SessionSource { key, count, coins, items }).collect(),
+                },
+                r.get::<_, String>(10)?,
+            ))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Stores the addon's running totals of each source. A source's count
+    /// only grows: an older save leaves it as it is. Returns those written.
+    pub fn upsert_farm_totals(&mut self, totals: &[capital_core::session::FarmTotal]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        {
+            let mut put = tx.prepare_cached(
+                "INSERT INTO farm_source(character_id, key, count, active, sessions, coins, seen_at, items) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT(character_id, key) DO UPDATE SET count = excluded.count, active = excluded.active, sessions = excluded.sessions,
+                    coins = excluded.coins, seen_at = excluded.seen_at, items = excluded.items
+                 WHERE excluded.count >= farm_source.count",
+            )?;
+            for t in totals {
+                n += put.execute(params![t.character_id, t.key, t.count as i64, t.active_secs, t.sessions, t.coins, t.seen_at, serde_json::to_string(&t.items)?])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// A character's running totals of each source.
+    pub fn farm_totals(&self, character_id: &str) -> Result<Vec<capital_core::session::FarmTotal>> {
+        let mut stmt = self.conn.prepare_cached("SELECT key, count, active, sessions, coins, seen_at, items FROM farm_source WHERE character_id = ?1 ORDER BY key")?;
+        let rows = stmt.query_map([character_id], |r| {
+            let items: String = r.get(6)?;
+            Ok(capital_core::session::FarmTotal {
+                character_id: character_id.to_string(),
+                key: r.get(0)?,
+                count: r.get::<_, i64>(1)?.max(0) as u64,
+                active_secs: r.get(2)?,
+                sessions: r.get(3)?,
+                coins: r.get(4)?,
+                seen_at: r.get(5)?,
+                items: serde_json::from_str(&items).unwrap_or_default(),
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)

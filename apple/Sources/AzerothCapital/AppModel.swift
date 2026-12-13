@@ -131,7 +131,7 @@ final class AppModel: ObservableObject {
     @Published var gameRestartNeeded = UserDefaults.standard.bool(forKey: "gameRestartNeeded") {
         didSet { UserDefaults.standard.set(gameRestartNeeded, forKey: "gameRestartNeeded") }
     }
-    var addonInstalled: Bool { wowFolder != nil && (addonStatus == "current" || addonStatus == "outdated") }
+    var addonInstalled: Bool { wowFolder != nil && ["current", "outdated", "world_missing"].contains(addonStatus) }
 
     private(set) var client: EngineClient?
     private var timer: Timer?
@@ -680,6 +680,12 @@ final class AppModel: ObservableObject {
                 "Importati \(r.charactersUpdated) personaggi, \(r.ledgerNew) movimenti, \(r.recipes) ricette.",
                 "Imported \(r.charactersUpdated) characters, \(r.ledgerNew) ledger entries, \(r.recipes) recipes."
             )
+        // Farming sessions: the addon's new ones, and the Yield addon's
+        // imported the first time.
+        var farm: [String] = []
+        if r.farmSessions > 0 { farm.append(L("\(r.farmSessions) sessioni di farming", "\(r.farmSessions) farming sessions")) }
+        if r.yieldSessions > 0 { farm.append(L("\(r.yieldSessions) sessioni da Yield", "\(r.yieldSessions) sessions from Yield")) }
+        if !farm.isEmpty { status = String(status.dropLast()) + ", " + farm.joined(separator: ", ") + "." }
         if !r.warnings.isEmpty { errorMessage = r.warnings.joined(separator: "\n") }
         if gameRestartNeeded, let d = await call({ try $0.addonDiagnostics() }) ?? nil,
            d.addonBuild == AppInfo.addonBuild, !d.checks.contains(where: { !$0.ok && ($0.detail ?? "").contains(".lua") }) {
@@ -773,7 +779,9 @@ final class AppModel: ObservableObject {
             // app update brings the addon along.
             addonChecked = true
             addonStatus = GameFolder.withAccess(folder) { addonState(sourceDir: source.path, foreverRoot: $0.path) }
-            if addonStatus == "outdated" {
+            // An addon without the world catalogue the app carries is
+            // updated too: the update puts the catalogue in.
+            if addonStatus == "outdated" || addonStatus == "world_missing" {
                 await installAddon(quiet: true)
                 await exportAddonData(quiet: true)
             }

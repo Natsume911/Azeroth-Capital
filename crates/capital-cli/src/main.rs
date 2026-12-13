@@ -1569,8 +1569,8 @@ fn run(cli: Cli) -> Result<(), String> {
         Command::Import { path } => {
             let r = if path.is_dir() { engine.import_from_game_folder(&path, t) } else { engine.import_saved_variables_file(&path, t) }.map_err(e)?;
             println!(
-                "{} characters updated ({} older skipped), {} new ledger entries, {} map points, {} recipes.",
-                r.characters_updated, r.characters_skipped_older, r.ledger_new, r.points, r.recipes
+                "{} characters updated ({} older skipped), {} new ledger entries, {} map points, {} recipes, {} farming sessions, {} sessions from Yield.",
+                r.characters_updated, r.characters_skipped_older, r.ledger_new, r.points, r.recipes, r.farm_sessions, r.yield_sessions
             );
             for w in r.warnings {
                 println!("  ! {w}");
@@ -1957,7 +1957,11 @@ fn run(cli: Cli) -> Result<(), String> {
                         println!(
                             "[{}] addon {} ({} files){}",
                             stamp(),
-                            if state == capital_engine::wow::AddonState::Missing { "installed: enable it in game under AddOns" } else { "updated" },
+                            match state {
+                                capital_engine::wow::AddonState::Missing => "installed: enable it in game under AddOns",
+                                capital_engine::wow::AddonState::WorldMissing => "updated: the world catalogue was missing",
+                                _ => "updated",
+                            },
                             r.files,
                             if r.restart_game { ": quit and restart the game, /reload is not enough" } else { "" }
                         );

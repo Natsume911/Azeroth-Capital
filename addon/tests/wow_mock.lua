@@ -104,10 +104,22 @@ end
 
 M.player = { guid = "Player-1403-0A1B2C3D", name = "Liraen", surname = "Ashwood", faction = "Alliance", race = "Human", class = "PRIEST", level = 38, money = 312045 }
 M.npc = nil -- { guid, name } of the targeted NPC
+-- Other units the tests set: M.units[token] = { guid, dead } ("target",
+-- "mouseover", "pet").
+M.units = {}
 function UnitGUID(unit)
 	if unit == "npc" then return M.npc and M.npc.guid end
+	if M.units[unit] then return M.units[unit].guid end
 	return M.player.guid
 end
+function UnitIsDead(unit) return M.units[unit] ~= nil and M.units[unit].dead == true end
+-- Experience and the AFK flag (M.player.xp, xpMax, afk).
+function UnitXP() return M.player.xp or 0 end
+function UnitXPMax() return M.player.xpMax or 100000 end
+function UnitIsAFK() return M.player.afk == true end
+-- What repairing everything costs at a merchant now.
+M.repairCost = 0
+function GetRepairAllCost() return M.repairCost, M.repairCost > 0 end
 function UnitName(unit)
 	if unit == "npc" then return M.npc and M.npc.name end
 	return M.player.name, M.player.surname
@@ -376,8 +388,17 @@ C_MerchantFrame = {
 M.position = { map = 1429, x = 0.4125, y = 0.655, name = "Elwynn Forest" }
 -- ------------------------------------------------------------------ loot
 
+-- M.loot[i] = { link, quantity, source (GUID), sources = { GUID, … },
+-- money = true for a slot of coins }.
 M.loot = {}
 M.fishing = false
+Enum.LootSlotType = { None = 0, Item = 1, Money = 2, Currency = 3 }
+function GetLootSlotType(i)
+	local l = M.loot[i]
+	if not l then return 0 end
+	if l.money then return 2 end
+	return l.link and 1 or 0
+end
 function GetNumLootItems() return #M.loot end
 function GetLootSlotLink(i) return M.loot[i] and M.loot[i].link end
 -- texture, name, quantity, currencyID, quality, locked, …
@@ -386,7 +407,16 @@ function GetLootSlotInfo(i)
 	if not l then return nil end
 	return 0, "Item", l.quantity or 1, nil, 1, false, false, nil, true
 end
-function GetLootSourceInfo(i) return M.loot[i] and M.loot[i].source end
+function GetLootSourceInfo(i)
+	local l = M.loot[i]
+	if not l then return nil end
+	if l.sources then
+		local out = {}
+		for _, g in ipairs(l.sources) do out[#out + 1] = g; out[#out + 1] = 1 end
+		return unpack(out)
+	end
+	return l.source
+end
 function IsFishingLoot() return M.fishing end
 
 C_Map = {
@@ -562,7 +592,12 @@ function M.scrollBox()
 	function box:GetView() return rawget(self, "view") end
 	function box:ForEachFrame(fn)
 		if not rawget(self, "view") then error("ScrollBox.lua:595: attempt to index a nil value") end
-		for _, r in ipairs(self.rows) do fn(r.frame, r.data) end
+		-- The game's list view stops at the first true value its function
+		-- returns. A row can be without data (`data` nil).
+		for i = 1, #self.rows do
+			local r = self.rows[i]
+			if fn(r.frame, r.data) then return end
+		end
 	end
 	function box:SetRows(list, init)
 		for i, data in ipairs(list) do

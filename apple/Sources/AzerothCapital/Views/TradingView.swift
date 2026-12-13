@@ -49,6 +49,13 @@ struct TradingView: View {
                             "Little local history yet: the reference is the current median, less reliable. Let the app refresh for a few days."))
                     .padding(.horizontal, 12).padding(.vertical, 6)
             }
+            // Where the usual prices come from, as the pages show their evidence: one small line.
+            if let origin = data?.historyOrigin {
+                Label(origin, systemImage: "clock.arrow.circlepath")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .help(origin)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+            }
             if tab == "disenchant", let d = data, !d.disenchantDeals.isEmpty, d.enchanting == nil {
                 Label(L("Nessun tuo personaggio ha Incantamento: ogni riga dice il livello che serve per disincantarla.",
                         "None of your characters has Enchanting: each row says the skill it takes to disenchant it."),

@@ -1,12 +1,13 @@
 //! Importing the addon's SavedVariables.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 use capital_core::auctions::{MarketSnapshot, SourceKind};
 use capital_core::market::MarketKey;
+use capital_core::session::{FarmSession, SessionSource};
 
 use crate::{Engine, EngineError, Result};
 
@@ -44,6 +45,14 @@ pub struct ImportReport {
     /// Days of the addon's own price history added where the app had none.
     #[serde(default)]
     pub history_points: u32,
+    /// Farming sessions the addon measured, new or grown since the last
+    /// import.
+    #[serde(default)]
+    pub farm_sessions: u32,
+    /// Sessions of the Yield addon imported for the first time (its
+    /// `Yield.lua` beside the addon's save, read and never written).
+    #[serde(default)]
+    pub yield_sessions: u32,
 }
 
 /// The in-game scan as a market snapshot of its house. One scan cannot tell
@@ -129,6 +138,9 @@ fn within_clock(export: &mut capital_savedvars::export::AddonExport, now: i64) {
         export.scan = None;
     }
     export.other_scans.retain(|s| s.at <= ahead);
+    // A farming session from the future would never leave the list.
+    export.farm_sessions.retain(|s| s.started_at <= ahead);
+    export.farm_totals.iter_mut().for_each(|t| clamp(&mut t.seen_at));
     // A reading of the game's calendar from the future would hide every
     // later one.
     if export.calendar.as_ref().is_some_and(|c| c.read_at > ahead) {
@@ -354,6 +366,14 @@ impl Engine {
         if let Some(calendar) = &export.calendar {
             report.calendar_events = self.keep_game_calendar(calendar, export.client.region.as_deref(), now)?;
         }
+        // The farming sessions the addon measured, and each source's
+        // totals (quantities and times).
+        if !export.farm_sessions.is_empty() {
+            report.farm_sessions = self.db().upsert_farm_sessions(&export.farm_sessions, "addon")? as u32;
+        }
+        if !export.farm_totals.is_empty() {
+            self.db().upsert_farm_totals(&export.farm_totals)?;
+        }
         self.note_craft_expectations(&export.produced, now)?;
         // Where the game says each recipe comes from (its own text).
         self.keep_recipe_sources(&export.recipe_sources)?;
@@ -421,7 +441,44 @@ impl Engine {
         if bytes.len() as u64 > MAX_FILE {
             return Err(EngineError::Invalid(format!("{} is too large", path.display())));
         }
-        self.import_saved_variables(&String::from_utf8_lossy(&bytes), now)
+        let mut report = self.import_saved_variables(&String::from_utf8_lossy(&bytes), now)?;
+        // The Yield addon's sessions, when its save is beside this one.
+        if let Some(y) = path.parent().map(|d| d.join(YIELD_FILE)).filter(|p| p.is_file()) {
+            match self.import_yield_file(&y, now) {
+                Ok(n) => report.yield_sessions = n,
+                Err(e) => report.warnings.push(format!("{}: {e}", y.display())),
+            }
+        }
+        Ok(report)
+    }
+
+    /// Imports the farming sessions a Yield addon's save holds (`Yield.lua`,
+    /// [`yield_sessions`]), each once: a session already kept (the same
+    /// character and start) is left as it is. The file is only read.
+    /// Returns the sessions new to the app.
+    pub fn import_yield_file(&self, path: &Path, now: i64) -> Result<u32> {
+        let meta = std::fs::metadata(path).map_err(|e| EngineError::Io(format!("{}: {e}", path.display())))?;
+        if !meta.is_file() || meta.len() > MAX_FILE {
+            return Err(EngineError::Invalid(format!("{} is not a SavedVariables file or is too large", path.display())));
+        }
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)
+            .and_then(|f| std::io::Read::read_to_end(&mut std::io::Read::take(f, MAX_FILE + 1), &mut bytes))
+            .map_err(|e| EngineError::Io(format!("{}: {e}", path.display())))?;
+        if bytes.len() as u64 > MAX_FILE {
+            return Err(EngineError::Invalid(format!("{} is too large", path.display())));
+        }
+        self.import_yield(&String::from_utf8_lossy(&bytes), now)
+    }
+
+    /// [`Engine::import_yield_file`] on the text of the file.
+    pub fn import_yield(&self, text: &str, now: i64) -> Result<u32> {
+        let ahead = now.saturating_add(capital_store::MAX_CLOCK_AHEAD);
+        let sessions: Vec<FarmSession> = yield_sessions(text)?.into_iter().filter(|s| s.started_at <= ahead).collect();
+        if sessions.is_empty() {
+            return Ok(0);
+        }
+        Ok(self.db().upsert_farm_sessions(&sessions, YIELD_ORIGIN)? as u32)
     }
 
     /// Imports every Azeroth Capital SavedVariables file found under the
@@ -455,6 +512,8 @@ impl Engine {
             total.calendar_events += r.calendar_events;
             total.items += r.items;
             total.merchant_offers += r.merchant_offers;
+            total.farm_sessions += r.farm_sessions;
+            total.yield_sessions += r.yield_sessions;
             total.warnings.extend(r.warnings);
             total.addon_version = total.addon_version.or(r.addon_version);
             total.client_build = total.client_build.or(r.client_build);
@@ -465,6 +524,182 @@ impl Engine {
         total.warnings.extend(failures);
         Ok(total)
     }
+}
+
+// ------------------------------------------- the Yield addon's sessions
+
+/// The Yield addon's save, beside the addon's own in the account's
+/// SavedVariables folder.
+pub const YIELD_FILE: &str = "Yield.lua";
+/// The origin its sessions are kept under («da Yield»).
+pub const YIELD_ORIGIN: &str = "yield";
+
+/// `{ [id] = n }` or `"id:n;id:n"`: an item's counts as Yield keeps them.
+fn yield_counts(v: Option<&capital_savedvars::lua::LuaValue>, into: &mut BTreeMap<u32, u64>) {
+    use capital_savedvars::lua::{LuaKey, LuaValue};
+    let mut add = |id: i64, n: i64| {
+        if let (Ok(id), Ok(n)) = (u32::try_from(id), u64::try_from(n)) {
+            if id > 0 && (1..=1_000_000).contains(&n) && (into.len() < 200 || into.contains_key(&id)) {
+                *into.entry(id).or_insert(0) += n;
+            }
+        }
+    };
+    match v {
+        Some(LuaValue::Table(t)) => {
+            for (k, v) in t.entries.iter().take(500) {
+                if let (LuaKey::Int(id), Some(n)) = (k, v.as_i64()) {
+                    add(*id, n);
+                }
+            }
+        }
+        Some(LuaValue::String(text)) => {
+            for pair in text.split(';').take(500) {
+                if let Some((id, n)) = pair.split_once(':') {
+                    if let (Ok(id), Ok(n)) = (id.trim().parse::<i64>(), n.trim().trim_end_matches('!').parse::<i64>()) {
+                        add(id, n);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+#[derive(Default)]
+struct YieldTally {
+    count: u64,
+    skins: u64,
+    coins: i64,
+    items: BTreeMap<u32, u64>,
+    skin_items: BTreeMap<u32, u64>,
+}
+
+/// A Yield source summed over its places in the open world (positive
+/// map ids; an instance is keyed by a negative one) and its solo and group
+/// buckets: { kills (gathers for a gathering kind), skins, money, items,
+/// skinItems }.
+fn yield_tally(src: &capital_savedvars::lua::LuaTable) -> YieldTally {
+    use capital_savedvars::lua::{LuaKey, LuaValue};
+    let mut t = YieldTally::default();
+    let Some(locations) = src.get("locations").and_then(LuaValue::as_table) else { return t };
+    for (map, spots) in locations.entries.iter().take(200) {
+        let (LuaKey::Int(map), Some(spots)) = (map, spots.as_table()) else { continue };
+        if *map <= 0 {
+            continue;
+        }
+        for spot in spots.entries.values().take(200).filter_map(LuaValue::as_table) {
+            for mode in ["solo", "group"] {
+                let Some(b) = spot.get(mode).and_then(LuaValue::as_table) else { continue };
+                let n = |k: &str| b.get(k).and_then(LuaValue::as_i64).filter(|v| (0..1_000_000_000_000).contains(v)).unwrap_or(0);
+                t.count += n("kills") as u64;
+                t.skins += n("skins") as u64;
+                t.coins += n("money");
+                yield_counts(b.get("items"), &mut t.items);
+                yield_counts(b.get("skinItems"), &mut t.skin_items);
+            }
+        }
+    }
+    t
+}
+
+/// The farming sessions of a Yield addon's save (`YieldDB`), as the app's
+/// own: `characters[guid].sessions`, each stored session (not the legacy
+/// «Before sessions» sum) with its start, tracked seconds and XP; its zone
+/// the map with the most tracked time (`time[map][subzone]`), a session
+/// mostly inside an instance left out; its sources (`sources[key] = { kind,
+/// locations[map][subzone].solo|group }`): a creature's (`c:<npc>`) kills,
+/// coins and items, and its skins apart; a herb's or a vein's node
+/// (`o:<object>`, kind `herbalism` or `mining`) by its gathers; fishing by
+/// the session's zone; another object opened and the coin shares of a
+/// group as `x0`. Containers, rewards, purchases and crafts are not
+/// farming and are left out. At most 1,000 sessions a character.
+pub fn yield_sessions(text: &str) -> Result<Vec<FarmSession>> {
+    use capital_savedvars::lua::{LuaKey, LuaValue};
+    let vars = capital_savedvars::lua::parse_file(text).map_err(|e| EngineError::Invalid(format!("Yield.lua: {e}")))?;
+    let Some(db) = vars.get("YieldDB").and_then(LuaValue::as_table) else { return Ok(Vec::new()) };
+    let Some(characters) = db.get("characters").and_then(LuaValue::as_table) else { return Ok(Vec::new()) };
+    let mut out = Vec::new();
+    for (guid, c) in characters.entries.iter().take(200) {
+        let (LuaKey::Str(guid), Some(c)) = (guid, c.as_table()) else { continue };
+        if guid.is_empty() || guid.len() > 64 || !guid.chars().all(|x| x.is_ascii_alphanumeric() || x == '-') {
+            continue;
+        }
+        let Some(sessions) = c.get("sessions").and_then(LuaValue::as_table) else { continue };
+        for ds in sessions.entries.values().take(1_000).filter_map(LuaValue::as_table) {
+            if ds.get("legacy").and_then(LuaValue::as_bool).unwrap_or(false) {
+                continue;
+            }
+            let int = |k: &str| ds.get(k).and_then(LuaValue::as_f64).filter(|v| v.is_finite()).map(|v| v.floor() as i64);
+            let (Some(started_at), Some(active_secs)) = (int("startTime").filter(|t| *t > 0), int("seconds").filter(|s| (capital_core::session::MIN_ACTIVE_SECS..=7 * 86_400).contains(s))) else { continue };
+            // The zone with the most tracked time.
+            let mut by_map: BTreeMap<i64, f64> = BTreeMap::new();
+            if let Some(time) = ds.get("time").and_then(LuaValue::as_table) {
+                for (map, spots) in time.entries.iter().take(200) {
+                    let (LuaKey::Int(map), Some(spots)) = (map, spots.as_table()) else { continue };
+                    let secs: f64 = spots.entries.values().filter_map(LuaValue::as_f64).filter(|v| v.is_finite() && *v > 0.0).sum();
+                    *by_map.entry(*map).or_insert(0.0) += secs;
+                }
+            }
+            let Some((&zone, _)) = by_map.iter().max_by(|a, b| a.1.total_cmp(b.1).then(b.0.cmp(a.0))) else { continue };
+            let Ok(map_id) = u32::try_from(zone) else { continue };
+            if map_id == 0 {
+                continue;
+            }
+            let mut sources: BTreeMap<String, SessionSource> = BTreeMap::new();
+            let mut put = |key: String, count: u64, coins: i64, items: &BTreeMap<u32, u64>| {
+                if count == 0 && coins == 0 && items.is_empty() {
+                    return;
+                }
+                let s = sources.entry(key.clone()).or_insert_with(|| SessionSource { key, ..Default::default() });
+                s.count += count;
+                s.coins += coins;
+                let mut merged: BTreeMap<u32, u64> = s.items.iter().copied().collect();
+                for (id, n) in items {
+                    *merged.entry(*id).or_insert(0) += n;
+                }
+                s.items = merged.into_iter().collect();
+            };
+            if let Some(list) = ds.get("sources").and_then(LuaValue::as_table) {
+                for (key, src) in list.entries.iter().take(2_000) {
+                    let (LuaKey::Str(key), Some(src)) = (key, src.as_table()) else { continue };
+                    let kind = src.get("kind").and_then(LuaValue::as_str).unwrap_or("").to_ascii_lowercase();
+                    let t = yield_tally(src);
+                    let id = key.split_once(':').and_then(|(_, id)| id.parse::<u32>().ok()).filter(|i| *i > 0);
+                    match (key.split_once(':').map(|(k, _)| k).unwrap_or(key.as_str()), id) {
+                        ("c", Some(npc)) => {
+                            put(format!("c{npc}"), t.count, t.coins, &t.items);
+                            put(format!("s{npc}"), t.skins, 0, &t.skin_items);
+                        }
+                        ("o", Some(object)) if kind == "herbalism" || kind == "mining" => put(format!("o{object}"), t.count, t.coins, &t.items),
+                        ("o", Some(_)) => put("x0".into(), t.count, t.coins, &t.items),
+                        ("fishing", _) => put(format!("f{map_id}"), t.count, t.coins, &t.items),
+                        ("party-coin", _) => put("x0".into(), 0, t.coins, &BTreeMap::new()),
+                        _ => {}
+                    }
+                }
+            }
+            if sources.is_empty() {
+                continue;
+            }
+            let sources: Vec<SessionSource> = sources.into_values().collect();
+            let kills = sources.iter().filter(|s| s.key.starts_with('c')).map(|s| s.count).sum();
+            let coins = sources.iter().map(|s| s.coins).sum();
+            let ended_at = int("endTime").or_else(|| int("lastActive")).filter(|e| *e >= started_at).unwrap_or(started_at + active_secs);
+            out.push(FarmSession {
+                character_id: guid.clone(),
+                started_at,
+                ended_at,
+                map_id,
+                active_secs,
+                kills,
+                coins,
+                xp: int("xp").filter(|x| (0..100_000_000).contains(x)).unwrap_or(0),
+                repairs: None,
+                sources,
+            });
+        }
+    }
+    Ok(out)
 }
 
 /// Gathering professions, by their names in the languages the app reads:
@@ -646,5 +881,84 @@ mod own_observation_tests {
         drop(db);
         // Read again: nothing twice.
         assert_eq!(e.import_saved_variables(&text, now).unwrap().history_points, 0);
+    }
+}
+
+#[cfg(test)]
+mod farm_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    const NOW: i64 = 1_765_500_000;
+    const LIRAEN: &str = "Player-1403-0A1B2C3D";
+
+    /// A Yield save (synthetic, `fixtures/yield_sessions.lua`) read as the
+    /// app's own sessions.
+    #[test]
+    fn yields_sessions_are_read_as_the_apps_own() {
+        let sessions = yield_sessions(include_str!("../../../fixtures/yield_sessions.lua")).unwrap();
+        assert_eq!(sessions.len(), 2, "the legacy sum, the instance and the half minute left out: {sessions:?}");
+        let s = &sessions[0];
+        assert_eq!((s.character_id.as_str(), s.started_at, s.ended_at, s.map_id, s.active_secs, s.xp), (LIRAEN, 1_765_100_000, 1_765_101_800, 1429, 1_800, 4_200));
+        let keys: Vec<(&str, u64, i64, Vec<(u32, u64)>)> = s.sources.iter().map(|x| (x.key.as_str(), x.count, x.coins, x.items.clone())).collect();
+        assert_eq!(
+            keys,
+            vec![
+                ("c990701", 35, 2_700, vec![(990_502, 20)]),
+                ("f1429", 6, 0, vec![(765, 6)]),
+                ("o990801", 12, 0, vec![(2447, 30)]),
+                ("s990701", 10, 0, vec![(990_505, 12)]),
+                ("x0", 1, 620, vec![(3371, 1)]),
+            ],
+            "solo and group added, skins apart, the container and the instance left out"
+        );
+        assert_eq!((s.kills, s.coins), (35, 3_320));
+        let packed = &sessions[1];
+        assert_eq!((packed.map_id, packed.ended_at, packed.kills), (1436, 1_765_201_000, 9));
+        assert_eq!(packed.sources[0].items, vec![(990_502, 1), (990_506, 2)], "items packed as text");
+        assert!(yield_sessions("YieldDB = { characters = { [\"bad guid!\"] = { sessions = { { startTime = 1, seconds = 600 } } } } }").unwrap().is_empty());
+        assert!(yield_sessions("SomethingElse = {}").unwrap().is_empty());
+    }
+
+    /// The addon's sessions and the Yield addon's beside them: each kept
+    /// once, Yield's file only read, a Yield session that overlaps one of
+    /// the addon's left out of the pace.
+    #[test]
+    fn the_addons_and_yields_sessions_are_imported_once() {
+        let e = Engine::in_memory(Arc::new(capital_sources::http::MockClient::new())).unwrap();
+        e.seed_demo(NOW).unwrap();
+        let dir = std::env::temp_dir().join(format!("capital-farm-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let own = dir.join("AzerothCapital.lua");
+        let yield_file = dir.join(YIELD_FILE);
+        std::fs::write(&own, include_str!("../../../fixtures/farm_sessions.lua")).unwrap();
+        std::fs::write(&yield_file, include_str!("../../../fixtures/yield_sessions.lua")).unwrap();
+        let before = std::fs::read(&yield_file).unwrap();
+        let r = e.import_saved_variables_file(&own, NOW).unwrap();
+        assert_eq!((r.farm_sessions, r.yield_sessions), (6, 2), "{r:?}");
+        assert_eq!(std::fs::read(&yield_file).unwrap(), before, "Yield's file is never written");
+        let again = e.import_saved_variables_file(&own, NOW).unwrap();
+        assert_eq!((again.farm_sessions, again.yield_sessions), (0, 0), "nothing twice");
+        let kept = e.db().farm_sessions(Some(LIRAEN), 0).unwrap();
+        assert_eq!(kept.iter().filter(|(_, o)| o == "yield").count(), 2);
+        assert_eq!(e.db().farm_totals(LIRAEN).unwrap().iter().find(|t| t.key == "c990701").map(|t| t.count), Some(47));
+        // The farm index: the addon's six and Yield's two.
+        let m = e.active_market().unwrap();
+        let f = e.farm_index(&m, Some(LIRAEN), NOW).unwrap();
+        assert_eq!(f.session_count, 8);
+        assert!(f.sessions.iter().any(|s| s.origin == "yield" && s.zone == "Elwynn Forest" && s.kills == 35 && s.gatherings == 22 && s.casts == 6));
+        // One of the addon's own during Yield's first: Yield's is left out.
+        let mut overlap = kept[0].0.clone();
+        overlap.started_at = 1_765_100_500;
+        overlap.ended_at = 1_765_101_000;
+        e.db().upsert_farm_sessions(&[overlap], "addon").unwrap();
+        let f = e.farm_index(&m, Some(LIRAEN), NOW).unwrap();
+        assert_eq!(f.session_count, 8);
+        assert_eq!(f.sessions.iter().filter(|s| s.origin == "yield").count(), 1);
+        // A file that is no Lua: said, the rest imported.
+        std::fs::write(&yield_file, "YieldDB = {").unwrap();
+        let r = e.import_saved_variables_file(&own, NOW).unwrap();
+        assert!(r.warnings.iter().any(|w| w.contains("Yield.lua")), "{:?}", r.warnings);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

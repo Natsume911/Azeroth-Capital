@@ -571,10 +571,11 @@ AzerothCapitalDB = {
 			[11] = "game calendar: 4 events in 3 months (faire 1, holiday 1, other 1, raid 1), read 0 min ago",
 			[12] = "world pack: unreadable",
 			[13] = "World data: Efficient Games (CC BY 4.0), selected and merged across game builds",
-			[14] = "client 1.60.1 (71309), interface 16001",
-			[15] = "locale itIT",
+			[14] = "farm sessions: on; 0 kept, 0 sources; now none; loot source GUIDs read; slot taken event present; kills with secret GUIDs 0; loot windows under restrictions 0",
+			[15] = "client 1.60.1 (71309), interface 16001",
+			[16] = "locale itIT",
 		},
-		["ok"] = 21,
+		["ok"] = 22,
 		["r"] = {
 			[1] = {
 				["n"] = "File dell'addon",
@@ -726,12 +727,17 @@ AzerothCapitalDB = {
 				["x"] = "spento: manca C_AddOns.LoadAddOn",
 			},
 			[34] = {
+				["n"] = "Sessioni di farming: il tuo ritmo",
+				["ok"] = true,
+				["x"] = "registra da sé: nessuna sessione ancora (uccidi, raccogli o pesca nel mondo aperto)",
+			},
+			[35] = {
 				["n"] = "Talenti",
 				["ok"] = true,
 				["x"] = "classic",
 			},
 		},
-		["total"] = 34,
+		["total"] = 35,
 		["v"] = "0.7.0",
 	},
 	["settings"] = {

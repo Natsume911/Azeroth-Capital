@@ -56,6 +56,37 @@ impl Default for FlipParams {
     }
 }
 
+/// The capital whose share (`min_discount`) is the least a bargain line
+/// must earn, whatever it costs: 1s at the default 20 %. Under it a line
+/// is not worth the search, the purchase and the listing (the least a
+/// purchase to sell to a merchant earns, 1s, is the same figure).
+pub const LEAST_LINE_CAPITAL: Copper = 500;
+
+/// The highest price a unit of a bargain is worth paying, by the rule the
+/// bargains state: no more than the discount's `threshold`, and low enough
+/// that the unit nets `min_return` of what it cost (20 % under the usual
+/// price must mean about 20 % earned, not 0.5 %). `net_unit` is what one
+/// unit brings once sold: after the house's cut and the deposits expected
+/// to be lost, or what a merchant pays for it. `None` when nothing is
+/// worth paying. The addon's own bargains use the same rule (History.lua
+/// `H.Ceiling`; shared cases: fixtures/parity.lua `bargain`).
+pub fn bargain_ceiling(net_unit: Copper, threshold: Copper, min_return: f64) -> Option<Copper> {
+    let r = if min_return.is_finite() { min_return.max(0.0) } else { 0.0 };
+    let by_return = ((net_unit as f64) / (1.0 + r) + 1e-9).floor() as Copper;
+    let ceiling = threshold.min(by_return);
+    (ceiling >= 1).then_some(ceiling)
+}
+
+/// Whether a bargain line earns enough to be offered: its expected net
+/// profit (after the cut and the deposits expected to be lost) at least
+/// `min_return` of the capital it takes (`cost`), and at least that share
+/// of [`LEAST_LINE_CAPITAL`]. History.lua `H.Worth` is the same rule.
+pub fn bargain_worth(profit: Copper, cost: Copper, min_return: f64) -> bool {
+    let r = if min_return.is_finite() { min_return.max(0.0) } else { 0.0 };
+    let least = ((LEAST_LINE_CAPITAL as f64) * r - 1e-9).ceil() as Copper;
+    profit > 0 && profit >= least && (profit as f64) >= r * cost.max(0) as f64 - 1e-9
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FlipOpportunity {
     pub item_id: ItemId,
@@ -119,10 +150,18 @@ pub fn find_flips(
         }
         // Resell slightly under it.
         let sell_unit = ((base as f64) * 0.98).floor() as Copper;
-        let threshold = ((base as f64) * (1.0 - params.min_discount)).floor() as Copper;
         let vendor_sell = book.item(q.item_id).and_then(|i| i.vendor_sell);
         let deposit_loss_unit = book.fees.expected_deposit_loss(vendor_sell, 1, params.duration, book.sell_through(q.item_id));
-        let net_per_unit = book.fees.net_of_cut(sell_unit) - deposit_loss_unit - q.min_buyout;
+        let net_unit = book.fees.net_of_cut(sell_unit) - deposit_loss_unit;
+        // The highest price worth paying: under the discount, and still
+        // netting the same share of what a unit cost (at a 15 % cut, 20 %
+        // under the price nets only 4 %).
+        let discounted = ((base as f64) * (1.0 - params.min_discount)).floor() as Copper;
+        let Some(threshold) = bargain_ceiling(net_unit, discounted, params.min_discount) else { continue };
+        if q.min_buyout > threshold {
+            continue;
+        }
+        let net_per_unit = net_unit - q.min_buyout;
         if net_per_unit < params.min_profit_per_unit {
             continue;
         }
@@ -151,7 +190,9 @@ pub fn find_flips(
         }
         let total_profit = net_per_unit.saturating_mul(quantity as Copper)
             - (total_cost - q.min_buyout.saturating_mul(quantity as Copper));
-        if total_profit <= 0 {
+        // The line as a whole: its share of the capital, and a least
+        // amount (75 units for 1g 55s earning 75c are no bargain).
+        if !bargain_worth(total_profit, total_cost, params.min_discount) {
             continue;
         }
         out.push(FlipOpportunity {
@@ -246,7 +287,44 @@ mod tests {
         let b = book(House::Alliance, vec![q]).with_usual(HashMap::from([(1, 640)]));
         let flips = find_flips(&b, &refs, &FlipParams { budget: 1_000_000, ..Default::default() });
         assert_eq!(flips[0].sell_unit, 784, "{flips:?}");
-        assert_eq!(flips[0].max_buy, 640, "the bargain threshold moves with it");
+        // The threshold moves with it: 20 % under 8s is 6s 40c, but a unit
+        // resold at 7s 84c nets 7s 45c after the cut, and 20 % of what it
+        // cost only up to 6s 20c.
+        assert_eq!(flips[0].max_buy, 620, "the bargain threshold moves with it");
+    }
+
+    #[test]
+    fn a_bargain_earns_the_share_it_states_or_is_none() {
+        // At Blackwater (15 % cut) 21 % under the price nets about 5 %:
+        // no bargain. The most worth paying is what still nets 20 %.
+        let mut q = quote(1, 790, 1_000, 100, Some(40.0));
+        q.depth = vec![PriceLevel { price: 790, quantity: 6 }, PriceLevel { price: 1_000, quantity: 94 }];
+        let refs: HashMap<ItemId, Reference> = [(1, Reference { price: 1_000, kind: ReferenceKind::HistoryMedian })].into_iter().collect();
+        let neutral = book(House::Neutral, vec![q.clone()]);
+        assert!(find_flips(&neutral, &refs, &FlipParams { budget: 1_000_000, ..Default::default() }).is_empty());
+        // At 6s 50c it nets 28 %: a bargain, its ceiling 6s 94c (833 / 1.2).
+        q.min_buyout = 650;
+        q.depth[0].price = 650;
+        let f = &find_flips(&book(House::Neutral, vec![q]), &refs, &FlipParams { budget: 1_000_000, ..Default::default() })[0];
+        assert_eq!((f.max_buy, f.quantity, f.net_per_unit), (694, 6, 833 - 650));
+        assert!(f.total_profit as f64 >= 0.2 * f.total_cost as f64);
+        // A line far under the price that earns crumbs: one 50c unit
+        // netting 43c (86 %) is under the least a line must earn (1s).
+        let small = book(House::Alliance, vec![quote(2, 50, 100, 10, Some(40.0))]);
+        let refs: HashMap<ItemId, Reference> = [(2, Reference { price: 100, kind: ReferenceKind::HistoryMedian })].into_iter().collect();
+        assert!(find_flips(&small, &refs, &FlipParams { budget: 1_000_000, ..Default::default() }).is_empty());
+    }
+
+    #[test]
+    fn the_bargains_floor() {
+        assert_eq!(bargain_ceiling(931, 800, 0.2), Some(775), "the share binds");
+        assert_eq!(bargain_ceiling(1_200, 800, 0.2), Some(800), "the discount binds");
+        assert_eq!(bargain_ceiling(1, 800, 0.2), None);
+        assert_eq!(bargain_ceiling(208, 207, 0.2), Some(173));
+        assert!(bargain_worth(100, 400, 0.2) && !bargain_worth(99, 400, 0.2), "the least a line earns: 1s");
+        assert!(bargain_worth(2_000, 10_000, 0.2) && !bargain_worth(1_999, 10_000, 0.2), "a fifth of the capital");
+        assert!(!bargain_worth(75, 15_525, 0.2), "75 units for 1g 55s earning 75c");
+        assert!(bargain_worth(1, 1, 0.0) && !bargain_worth(0, 1, 0.0), "without a share, a profit");
     }
 
     #[test]

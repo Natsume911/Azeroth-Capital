@@ -359,12 +359,12 @@ function PurposeChip(p: { kind: string }) {
   return <Chip text={tag.text} color={tag.color} title={tag.title} />;
 }
 
-/** Days to cash in words: `in giornata`, `~2 giorni`; unknown, said so. */
+/**
+ * Days to cash in words, as Production's chip says the same batch's days
+ * (`in giornata`, `oltre 1 giorno`, `~2 giorni`); unknown, said so.
+ */
 function cashWords(days: number | null): string {
-  if (days === null || !Number.isFinite(days)) return L("sconosciuto", "unknown");
-  if (days <= 1) return L("in giornata", "within the day");
-  const n = Math.max(2, Math.round(days));
-  return L(`~${n} giorni`, `~${n} days`);
+  return Fmt.sellDaysChip(days)?.text ?? L("sconosciuto", "unknown");
 }
 
 /** The chance of a loss, with the band; without one, said so. */

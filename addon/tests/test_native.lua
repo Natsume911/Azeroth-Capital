@@ -114,7 +114,8 @@ local function tooltip(id, link)
 end
 local tip = tooltip(2447)
 check(has(tip.lines[1], "Compra fino a 30, max 1s 10c"), "buy: the first line says how many and up to what: " .. joined(tip.lines))
-check(#tip.lines == 3 and tip.lines[2] == "Prezzo | 95c  |cff888888valore 100c|r" and tip.lines[3] == "Venduti al giorno | 250.0", "then at most two lines, the price and the sales a day")
+check(#tip.lines == 3 and tip.lines[2] == "Se ne vendono circa 250 al giorno" and has(tip.lines[3], "Data by Umbral Market · dall'app, "),
+	"then two lines, the sales a day in words and where the prices come from (the price waits for Shift): " .. joined(tip.lines))
 tip = tooltip(118)
 check(has(tip.lines[1], "Crea 5 · +60s"), "craft: the plan's crafts left and what they earn: " .. joined(tip.lines))
 check(tip.lines[2] == "si vende in ~2 giorni: 319 in vendita, 198 al giorno", "then, one short line, how long the batch takes to sell behind the units on sale: " .. joined(tip.lines))
@@ -152,11 +153,27 @@ end
 tip = tooltip(12360)
 check(has(tip.lines[1], "Al mercante: 20s"), "a merchant pays more than the auction nets: " .. joined(tip.lines))
 tip = tooltip(2449)
-check(has(tip.lines[1], "Azeroth Capital") and #tip.lines == 3, "nothing to do with it: the name, the price, the sales: " .. joined(tip.lines))
-check(not has(joined(tooltip(4368).lines), "Umbral"), "the references wait for Shift")
+check(has(tip.lines[1], "Azeroth Capital") and #tip.lines == 4 and has(tip.lines[2], "Prezzo"), "nothing to do with it: the name, the price, the sales, the source: " .. joined(tip.lines))
+check(not has(joined(tooltip(4368).lines), "Prezzo"), "beside a verdict the price waits for Shift")
 IsShiftKeyDown = function() return true end
-check(has(joined(tooltip(4368).lines), "Umbral"), "with Shift they are there")
+check(has(joined(tooltip(4368).lines), "Prezzo"), "with Shift it is there")
 IsShiftKeyDown = function() return false end
+do
+	-- Sales a day as a player reads them: rounded, the thousands grouped
+	-- as the language writes them, where they come from.
+	check(ns.Count(3146.7) == "3.150" and ns.Count(12.4) == "12" and ns.Count(247) == "250" and ns.Count(12345) == "12.350", "rounded: " .. ns.Count(3146.7))
+	local sales = AzerothCapitalAppData.sales
+	AzerothCapitalAppData.sales = { from = "house", hours = 62 }
+	check(ns.SalesLine(2447, 3146.7) == "Se ne vendono circa 3.150 al giorno (misurate qui)", "measured here: " .. tostring(ns.SalesLine(2447, 3146.7)))
+	check(ns.SalesLine(2447, 0.2) == "Se ne vende meno di uno al giorno (misurate qui)" and ns.SalesLine(2447, 1.2) == "Se ne vende circa uno al giorno (misurate qui)", "under one, about one")
+	AzerothCapitalAppData.sales = { from = "regional" }
+	check(ns.SalesLine(2447, 40) == "Se ne vendono circa 40 al giorno (stima regionale)", "a regional estimate")
+	local was = ns.Language()
+	ns.SetLanguage("en")
+	check(ns.Count(3146.7) == "3,150" and ns.SalesLine(2447, 3146.7) == "About 3,150 sell a day (regional estimate)", "in English: " .. tostring(ns.SalesLine(2447, 3146.7)))
+	ns.SetLanguage(was)
+	AzerothCapitalAppData.sales = sales
+end
 -- A reagent the plan needs, with nothing else to say about it.
 AzerothCapitalAppData.prices[3371] = { 20, 20, 900 }
 check(N.Verdict(3371) and N.Verdict(3371).text == "Tienilo: serve per Minor Healing Potion", "keep: a reagent the plan still needs: " .. tostring(N.Verdict(3371) and N.Verdict(3371).text))
@@ -229,6 +246,25 @@ do
 	local path = K.Added(rows[2].frame).label
 	check(path and has(path:GetText(), "per salire") and not has(path:GetText(), "+"), "the path's next recipe: «per salire» (no price known, no profit): " .. tostring(path and path:GetText()))
 	check(K.Added(rows[3].frame).label == nil, "a recipe with nothing known: no label")
+	-- A row without data (the game's table builder fills it later) loses
+	-- its label, so does one whose data the game refuses; an error while the
+	-- game sets a row up is caught and never reaches the game's list.
+	AzerothCapitalDB.errors = nil
+	rows[1].data = nil
+	K.PaintList()
+	check(not K.Added(rows[1].frame).label:IsShown() and K.Added(rows[2].frame).label:IsShown(), "a row without data loses its label, the others keep theirs")
+	rows[1].frame.GetElementData = function() error("no data") end
+	K.PaintList()
+	check(not K.Added(rows[1].frame).label:IsShown() and #(AzerothCapitalDB.errors or {}) == 0, "a row whose data the game refuses: no label, no error")
+	rows[1].frame.GetElementData = nil
+	local bad = mock.widget()
+	bad.CreateFontString = function() error("font") end
+	local listBox = page.RecipeList.ScrollBox
+	local raised = not pcall(listBox.TriggerEvent, listBox, ScrollBoxListMixin.Event.OnInitializedFrame, bad, mock.recipeNode(2330))
+	check(not raised and #(AzerothCapitalDB.errors or {}) == 1, "an error setting a row up is recorded, never raised inside the game's list")
+	AzerothCapitalDB.errors = nil
+	listBox:SetRows({ mock.recipeNode(2330), mock.recipeNode(3170), mock.recipeNode(2332) })
+	check(K.Added(rows[1].frame).label:IsShown() and has(K.Added(rows[1].frame).label:GetText(), "piano ×5"), "its data back: the label again")
 	-- A recipe that loses money: grey.
 	AzerothCapitalAppData.prices[118] = { 100, 100, 400 }
 	K.Forget()
@@ -268,6 +304,49 @@ do
 	check(#mock.crafted == 0, "nothing crafted: the game's Create button does that")
 	prof:Hide()
 	mock.fire("TRADE_SKILL_CLOSE")
+end
+
+-- ------------------------------------- a batch the plan disenchants
+do
+	-- The app plans the batch to disenchant (and says who, when another
+	-- character does it): every place that shows the plan's crafts says so.
+	local line = AzerothCapitalAppData.crafts[1]
+	line.outlet = "disenchant"
+	K.Forget()
+	check(has(K.Label(2330), "piano ×5|r|cff9e9e9e da disincantare|r") and has(K.Label(2330), ns.Signed(1200)), "the profession row: the plan's mark, the outlet, the plan's profit of one craft: " .. tostring(K.Label(2330)))
+	check(has(K.DetailText(2330), "Piano: 5 (da disincantare) · rende circa 60s"), "the recipe's pane: " .. tostring(K.DetailText(2330)))
+	check(has(N.Verdict(118).text, "Crea 5 (da disincantare) · +60s"), "the product's tooltip: " .. tostring(N.Verdict(118).text))
+	check(has(S.LoginLine(), "crea 5 Minor Healing Potion (da disincantare)"), "the login line: " .. tostring(S.LoginLine()))
+	local task
+	for _, t in ipairs(S.Tasks()) do if t.key == "craft" and t.spell == 2330 then task = t end end
+	check(task and task.title == "Crea 5 Minor Healing Potion (da disincantare)", "the guide's craft task: " .. tostring(task and task.title))
+	ns.Terminal.Show()
+	ns.Terminal.Select("production")
+	local row = ns.Terminal.panes.production.crafts.rows[1]
+	check(row.left:GetText() == "5× Minor Healing Potion (da disincantare)", "the terminal's Production: " .. tostring(row.left:GetText()))
+	-- Another character of the account disenchants it: named.
+	line.by = "Liraen Ashwood"
+	check(has(K.DetailText(2330), "Piano: 5 (da disincantare: lo fa Liraen Ashwood) · rende circa 60s"), "who disenchants it, when another: " .. tostring(K.DetailText(2330)))
+	task = nil
+	for _, t in ipairs(S.Tasks()) do if t.key == "craft" and t.spell == 2330 then task = t end end
+	check(task and task.title == "Crea 5 Minor Healing Potion (da disincantare: lo fa Liraen Ashwood)", "and in the guide: " .. tostring(task and task.title))
+	ns.SetLanguage("en")
+	task = nil
+	for _, t in ipairs(S.Tasks()) do if t.key == "craft" and t.spell == 2330 then task = t end end
+	check(task and task.title == "Craft 5 Minor Healing Potion (to disenchant: Liraen Ashwood does it)", "in English: " .. tostring(task and task.title))
+	line.by = nil
+	task = nil
+	for _, t in ipairs(S.Tasks()) do if t.key == "craft" and t.spell == 2330 then task = t end end
+	check(task and task.title == "Craft 5 Minor Healing Potion (to disenchant)", "in English, by the crafter: " .. tostring(task and task.title))
+	check(has(K.Label(2330), "plan ×5|r|cff9e9e9e to disenchant|r"), "the row in English: " .. tostring(K.Label(2330)))
+	ns.SetLanguage("it")
+	-- A batch that is listed says nothing of it.
+	line.outlet = nil
+	check(not has(K.Label(2330), "disincant") and not has(S.LoginLine(), "disincant") and ns.CraftQueue.OutletText(line) == "", "a listed batch: no word of it")
+	-- A name from the app's file cannot carry the game's escape codes.
+	check(ns.CraftQueue.OutletText({ outlet = "disenchant", by = "|cffff0000X|r" }) == " (da disincantare: lo fa ||cffff0000X||r)", "the name is plain text (its escape codes shown, not run)")
+	ns.Terminal.frame:Hide()
+	K.Forget()
 end
 
 -- ------------------------------------------------------ the auction house
@@ -412,8 +491,44 @@ do
 	local box = ah.AuctionsFrame.AllAuctionsList.ScrollBox
 	box:SetRows({ 1, 2 }, function(frame, data) frame.rowData = mock.owned[data] end)
 	local label = A.Added(box.rows[1].frame).label
-	check(label and label:IsShown() and label:GetText() == "c'è chi vende a 40s", "the undercut auction gets a red label with the price under it: " .. tostring(label and label:GetText()))
+	check(label and label:IsShown() and label:GetText() == "sotto: 40s", "the undercut auction gets a red label with the price under it: " .. tostring(label and label:GetText()))
 	check(A.Added(box.rows[2].frame).label == nil, "a sold one does not")
+	-- A row the game has not filled yet (no row data, no element data), or
+	-- whose auction the list has just dropped (an index with nothing behind
+	-- it, or one the game refuses): no label, nothing recorded.
+	AzerothCapitalDB.errors = nil
+	local first = box.rows[1]
+	first.frame.rowData, first.data = nil, nil
+	A.PaintAuctions()
+	check(not label:IsShown(), "a row without data loses its label")
+	C_AuctionHouse.GetOwnedAuctionInfo = function(i) return mock.owned[i] end
+	first.data = 99
+	A.PaintAuctions()
+	check(not label:IsShown(), "an index the list no longer has: no label")
+	C_AuctionHouse.GetOwnedAuctionInfo = function() error("bad index") end
+	A.PaintAuctions()
+	check(not label:IsShown() and #(AzerothCapitalDB.errors or {}) == 0, "an index the game refuses: no label, no error")
+	C_AuctionHouse.GetOwnedAuctionInfo = function(i) return mock.owned[i] end
+	first.data = 1
+	A.PaintAuctions()
+	check(label:IsShown() and label:GetText() == "sotto: 40s", "its data back (an index into your auctions): the label again")
+	-- The label keeps to the bid column: its width, on one line, to the
+	-- right (a long price is cut short there, never over the item's name).
+	local row = mock.widget()
+	local made
+	rawset(row, "CreateFontString", function()
+		made = mock.widget()
+		for _, k in ipairs({ "SetWidth", "SetWordWrap", "SetMaxLines", "SetJustifyH" }) do
+			rawset(made, k, function(self, v) rawset(self, k, v) end)
+		end
+		return made
+	end)
+	row.rowData = mock.owned[1]
+	check(A.PaintRow(row) and made and made:GetText() == "sotto: 40s", "a new row's label: " .. tostring(made and made:GetText()))
+	check(made and made.SetWidth == (PRICE_DISPLAY_WIDTH or 120) and made.SetWordWrap == false and made.SetMaxLines == 1 and made.SetJustifyH == "RIGHT",
+		"as wide as the bid column, one line, to the right")
+	C_AuctionHouse.GetOwnedAuctionInfo = nil
+	box:SetRows({ 1, 2 }, function(frame, data) frame.rowData = mock.owned[data] end)
 	check(A.HasUndercut(), "the key knows there is one")
 	check(#mock.violations == 0 and #mock.calls == 4, "nothing cancelled: the game's button does it")
 end

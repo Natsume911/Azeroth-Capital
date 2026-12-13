@@ -106,6 +106,7 @@ function addonState(app: AppState, d: AddonDiagnosticsInfo | null): { tone: Tone
       return { tone: "ok", text: L("Aggiornato", "Up to date") };
     }
     case "outdated":
+    case "world_missing":
       return { tone: "warn", text: L("Da aggiornare", "Out of date") };
     case "missing":
       return { tone: "err", text: L("Non installato", "Not installed") };
@@ -251,14 +252,19 @@ function GameTab(p: { app: AppState; diagnostics: AddonDiagnosticsInfo | null })
   const [details, setDetails] = useState(false);
   const folder = app.wow_folder;
   const addon = addonState(app, null);
-  const install = app.addon_status === "current" ? { label: L("Reinstalla", "Reinstall"), primary: false } : app.addon_status === "outdated" ? { label: L("Aggiorna", "Update"), primary: true } : { label: L("Installa", "Install"), primary: true };
+  // The addon without the world catalogue the app carries beside it is
+  // updated like an older one: the update puts the catalogue in.
+  const outdated = app.addon_status === "outdated" || app.addon_status === "world_missing";
+  const install = app.addon_status === "current" ? { label: L("Reinstalla", "Reinstall"), primary: false } : outdated ? { label: L("Aggiorna", "Update"), primary: true } : { label: L("Installa", "Install"), primary: true };
   const addonHelper = !folder
     ? NEEDS_FOLDER()
     : app.addon_status === "current"
       ? L("Si aggiorna da solo con l'app.", "Updates itself with the app.")
-      : app.addon_status === "outdated"
-        ? L("Più vecchio di quello dell'app: aggiornalo, poi /reload in gioco.", "Older than the app's: update it, then /reload in game.")
-        : L("Poi attivalo in AddOns nella schermata dei personaggi.", "Then enable it under AddOns on the character screen.");
+      : app.addon_status === "world_missing"
+        ? L("Manca il catalogo del mondo: aggiorna l'addon.", "The world catalogue is missing: update the addon.")
+        : app.addon_status === "outdated"
+          ? L("Più vecchio di quello dell'app: aggiornalo, poi /reload in gioco.", "Older than the app's: update it, then /reload in game.")
+          : L("Poi attivalo in AddOns nella schermata dei personaggi.", "Then enable it under AddOns on the character screen.");
 
   const d = p.diagnostics;
   const hasReport = !!d && (d.total > 0 || d.errors.length > 0);

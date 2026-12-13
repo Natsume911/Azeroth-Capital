@@ -257,9 +257,11 @@ check(min == 95 and market == 100 and sold == 250, "public API prices")
 check(select(3, AzerothCapitalAPI.GetPrice(118)) == nil, "unknown volume is nil")
 local tip = mock.newTooltip()
 mock.tooltipHooks[1](tip, { id = 2447 })
-check(tip.shown and #tip.lines == 3, "tooltip block: a first line and at most two more: " .. table.concat(tip.lines, " / "))
-check(tip.lines[1]:find("Azeroth Capital", 1, true) and tip.lines[1]:find("Maiusc: dettagli", 1, true) and tip.lines[2] == "Prezzo | 95c  |cff888888valore 100c|r" and tip.lines[3] == "Venduti al giorno | 250.0",
-	"nothing to do with it: the name, then the price and the sales a day (Shift shows more)")
+check(tip.shown and #tip.lines == 4, "tooltip block: a first line and three more: " .. table.concat(tip.lines, " / "))
+check(tip.lines[1]:find("Azeroth Capital", 1, true) and tip.lines[1]:find("Maiusc: dettagli", 1, true) and tip.lines[2] == "Prezzo | 95c  |cff888888valore 100c|r" and tip.lines[3] == "Se ne vendono circa 250 al giorno"
+	and tip.lines[4] == "|cff666666Data by Umbral Market · dall'app, 2 h fa|r",
+	"nothing to do with it: the name, the price, the sales a day in words, where the prices come from and how old (Shift shows more): " .. table.concat(tip.lines, " / "))
+check(not tip.lines[1]:find(" h fa", 1, true), "no bare age beside the first line: the last line says what it is the age of")
 IsShiftKeyDown = function() return true end
 tip = mock.newTooltip()
 mock.tooltipHooks[1](tip, { id = 2447 })
@@ -279,7 +281,7 @@ check(ns.NextEvent() == nil, "nothing beyond four days")
 AzerothCapitalAppData.events = { { at = mock.now + 2 * 86400 + 11 * 3600 + 60, title = "Raids open", items = { [2447] = 1 } } }
 local ev = mock.newTooltip()
 mock.tooltipHooks[1](ev, { id = 2447 })
-check(table.concat(ev.lines, "\n"):find("Evento", 1, true) == nil and #ev.lines == 3, "the event waits for Shift")
+check(table.concat(ev.lines, "\n"):find("Evento", 1, true) == nil and #ev.lines == 4, "the event waits for Shift")
 IsShiftKeyDown = function() return true end
 ev = mock.newTooltip()
 mock.tooltipHooks[1](ev, { id = 2447 })
@@ -295,10 +297,14 @@ check(planned.lines[1]:find("Compra fino a 12, max 1s 10c", 1, true) == 1, "stil
 local selling = mock.newTooltip()
 mock.tooltipHooks[1](selling, { id = 4368 })
 check(selling.lines[1]:find("Vendi a 44s", 1, true) == 1, "the price to sell at, the tooltip's first line: " .. table.concat(selling.lines, " / "))
+check(table.concat(selling.lines, "\n"):find("· non sotto 35s", 1, true) ~= nil and table.concat(selling.lines, "\n"):find("Prezzo", 1, true) == nil,
+	"the plan's floor on the sales line, said once; the price waits for Shift: " .. table.concat(selling.lines, " / "))
 IsShiftKeyDown = function() return true end
 selling = mock.newTooltip()
 mock.tooltipHooks[1](selling, { id = 4368 })
-check(table.concat(selling.lines, "\n"):find("Vendi a | 4400c", 1, true) ~= nil, "with Shift the plan's band too: " .. table.concat(selling.lines, " / "))
+local sold = table.concat(selling.lines, "\n")
+check(sold:find("Prezzo | 4000c", 1, true) ~= nil and sold:find("Vendi a |", 1, true) == nil and select(2, sold:gsub("non sotto", "")) == 1,
+	"with Shift the price, and the sale and its floor not again: " .. table.concat(selling.lines, " / "))
 IsShiftKeyDown = function() return false end
 AzerothCapitalAppData.posts = nil
 table.remove(AzerothCapitalAppData.shopping)
@@ -475,6 +481,31 @@ do
 	check(ns.Native.EachRow(box, function() seen = seen + 1 end) and seen == 2, "rows of a list laid out")
 	box.view = nil
 	check(ns.Native.EachRow(box, function() seen = seen + 1 end) == false and seen == 2, "a list with no view yet is left alone")
+	-- A row without data (the game's table builder has not filled it yet):
+	-- the painter still runs on it, so a reused row loses its label; a
+	-- painter's true value never stops the game's loop; an error on one row
+	-- leaves the others and is recorded once, under this version.
+	box.view = {}
+	box:SetRows({ { a = 1 }, { a = 2 }, { a = 3 } })
+	box.rows[2].data = nil
+	local got = {}
+	check(ns.Native.EachRow(box, function(_, data)
+		got[#got + 1] = data and tostring(data.a) or "none"
+		return true
+	end) and table.concat(got, ",") == "1,none,3", "every row, the one without data too, whatever the painter returns: " .. table.concat(got, ","))
+	local savedErrors = AzerothCapitalDB.errors
+	AzerothCapitalDB.errors = {}
+	local n = 0
+	check(ns.Native.EachRow(box, function()
+		n = n + 1
+		if n == 2 then error("row painter") end
+	end) and n == 3, "an error on one row leaves the others: " .. n)
+	check(#AzerothCapitalDB.errors == 1 and AzerothCapitalDB.errors[1].m:find("row painter", 1, true) ~= nil and AzerothCapitalDB.errors[1].v == ns.version, "and is recorded, with this version")
+	-- The game's own loop failing (a list mid-change): caught, said false.
+	local broken = mock.scrollBox()
+	broken.ForEachFrame = function() error("ScrollBox.lua:612: attempt to index a nil value") end
+	check(ns.Native.EachRow(broken, function() end) == false and #AzerothCapitalDB.errors == 2, "the game's loop failing is caught and recorded, never raised")
+	AzerothCapitalDB.errors = savedErrors
 end
 
 -- Self-test and the error log.
@@ -520,6 +551,40 @@ do
 	local saved = AzerothCapitalDB.errors
 	w.clear:Click()
 	check(#AzerothCapitalDB.errors == 0 and w.text:find("nessuno", 1, true) ~= nil and not w.clear:IsEnabled(), "the errors can be cleared from the window")
+	AzerothCapitalDB.errors = saved
+end
+do
+	-- Errors an older version recorded (its causes may be fixed): one line,
+	-- not listed; this version's are. The same error again under this
+	-- version is a line of its own, never counted on the old one.
+	local saved = AzerothCapitalDB.errors
+	local old = "ScrollBox.lua:595: attempt to index a nil value"
+	AzerothCapitalDB.errors = {
+		{ at = mock.now - 86400, m = old, n = 543, v = "0.9.0" },
+		{ at = mock.now - 3600, m = "Old.lua:1: gone", n = 2, v = "0.9.8" },
+	}
+	ns.RecordError(old)
+	local e = AzerothCapitalDB.errors
+	check(#e == 3 and e[1].n == 543 and e[3].m == old and e[3].v == ns.version and e[3].n == 1, "this version's error is its own line: " .. #e)
+	local current, older = ns.CurrentErrors()
+	check(#current == 1 and older == 2, "one of this version, two older")
+	local w = ns.SelftestWindow()
+	check(w.text:find("Errori registrati: 1", 1, true) ~= nil and w.text:find("2 errori di versioni precedenti (non elencati; «Svuota gli errori» li cancella).", 1, true) ~= nil,
+		"the window lists this version's and counts the older ones in one line: " .. w.text:sub(-300))
+	check(w.text:find("543 volte", 1, true) == nil and w.text:find("Old.lua", 1, true) == nil and w.text:find("addon 0.9.0", 1, true) == nil, "the older ones are not listed")
+	-- Only older ones: none of this version, the line, the button clears them.
+	AzerothCapitalDB.errors = { { at = mock.now - 86400, m = old, n = 543, v = "0.9.0" } }
+	mock.printed = {}
+	ns.Selftest()
+	check(mock.printed[1] and mock.printed[1]:find("errori registrati", 1, true) == nil, "the chat line counts this version's errors only: " .. tostring(mock.printed[1]))
+	w = AzerothCapitalSelftestWindow
+	check(w.text:find("Errori registrati: nessuno.", 1, true) ~= nil and w.text:find("1 errore di una versione precedente (non elencato; «Svuota gli errori» lo cancella).", 1, true) ~= nil and w.clear:IsEnabled(),
+		"none of this version, the older one counted, and it can be cleared: " .. w.text:sub(-200))
+	ns.SetLanguage("en")
+	check(ns.SelftestReport()[#ns.SelftestReport()] == "1 error from an earlier version (not listed; «Clear the errors» removes it).", "in English: " .. ns.SelftestReport()[#ns.SelftestReport()])
+	ns.SetLanguage("it")
+	w.clear:Click()
+	check(#AzerothCapitalDB.errors == 0 and w.text:find("versione precedente", 1, true) == nil, "«Svuota gli errori» clears them with the rest")
 	AzerothCapitalDB.errors = saved
 end
 for _, e in ipairs(AzerothCapitalDB.errors) do if e ~= boom then io.stderr:write("recorded error: " .. e.m .. "\n") end end

@@ -63,7 +63,28 @@ pub const TREND_IN_USE: bool = false;
 /// drift, crafts drawn with the game's chance of a point, days of play
 /// that hold the crafting time; a Brier score below the date of arrival's,
 /// and every class with 300 cases within 4 points, as the gold goal's.
+/// That test is not built yet (it needs simulated players who level, not
+/// only earn: a path made again from drifting prices, each craft's point
+/// drawn, the crafting time out of their days), so the goal card says
+/// plainly that the chance is not validated, and gives the earning
+/// phase's most likely date when there is one ([`path_odds_words`]).
 pub const PATH_ODDS_IN_USE: bool = false;
+
+/// What a profession goal says of its chance while [`PATH_ODDS_IN_USE`] is
+/// off: "La probabilità di arrivare a 300 per la data non è ancora
+/// validata: c'è la data più probabile della fase di guadagno." (the second
+/// half only when the earning phase has that date).
+fn path_odds_words(settings: &Settings, target: u32, earn_date: bool) -> String {
+    if earn_date {
+        tr(
+            settings,
+            &format!("La probabilità di arrivare a {target} per la data non è ancora validata: c'è la data più probabile della fase di guadagno."),
+            &format!("The chance of reaching {target} by the date is not validated yet: there is the earning phase's most likely date."),
+        )
+    } else {
+        tr(settings, &format!("La probabilità di arrivare a {target} per la data non è ancora validata."), &format!("The chance of reaching {target} by the date is not validated yet."))
+    }
+}
 /// The kinds of goal the player picks from. Riding is not among them: the
 /// cost of the training and the mount on Forever comes from guides, not
 /// from the game's data or a window the addon reads.
@@ -927,11 +948,12 @@ impl Engine {
             "L'obiettivo in oro viene dal percorso ai prezzi di oggi: si ricalcola a ogni sincronizzazione.",
             "The gold target comes from the path at today's prices: it is worked out again at every sync.",
         ));
-        if !PATH_ODDS_IN_USE && short {
-            plan.notes.push(t(
-                &format!("La probabilità è quella della fase di guadagno; quella di arrivare a {max} entro la data non è ancora misurata."),
-                &format!("The chance is the earning phase's; the chance of reaching {max} by the date is not measured yet."),
-            ));
+        // No chance of the whole goal yet: said plainly where the card
+        // speaks, with the earning phase's date when there is one.
+        if !PATH_ODDS_IN_USE {
+            let earn_date = plan.phases.iter().any(|ph| ph.kind == "earn" && ph.eta_p50.is_some());
+            plan.sentence.push(' ');
+            plan.sentence.push_str(&path_odds_words(&settings, max, earn_date));
         }
         Ok(Some(plan))
     }
@@ -1200,7 +1222,10 @@ mod tests {
         let level = p.phases.iter().find(|ph| ph.kind == "level").expect("the level");
         assert!(level.title.contains("Artigiano") && level.title.contains("35") && level.basis == "guides", "{level:?}");
         assert!(level.detail.contains("da guide, non verificato"), "{}", level.detail);
-        assert!(p.notes.iter().any(|n| n.contains("non è ancora misurata")), "{:?}", p.notes);
+        // Its chance of 300 by the date: not validated yet, said plainly on
+        // the card, with the earning phase's date beside it.
+        assert!(p.sentence.ends_with(" La probabilità di arrivare a 300 per la data non è ancora validata: c'è la data più probabile della fase di guadagno."), "{}", p.sentence);
+        assert!(earn.detail.contains("La data più probabile: "), "{}", earn.detail);
         // Rich enough: the stretch is paid now, no earning phase.
         let mut c = e.db().characters().unwrap().into_iter().find(|c| c.id == "demo-liraen").unwrap();
         c.money = 10_000_000;
@@ -1208,6 +1233,10 @@ mod tests {
         let rich = e.goal_plan(NOW).unwrap().unwrap();
         assert_eq!(rich.verdict, "ok");
         assert!(rich.phases.iter().all(|ph| ph.kind != "earn") && rich.phases.iter().any(|ph| ph.kind == "buy" && ph.now), "{:?}", rich.phases);
+        // No earning phase: no date to point to, the chance still not given.
+        assert!(rich.sentence.ends_with("si paga ora. La probabilità di arrivare a 300 per la data non è ancora validata."), "{}", rich.sentence);
+        let en = Settings { language: "en".into(), ..Default::default() };
+        assert_eq!(path_odds_words(&en, 300, true), "The chance of reaching 300 by the date is not validated yet: there is the earning phase's most likely date.");
         // A gold goal set ends it.
         e.set_goal(Some(20_000_000), Some(NOW + 10 * DAY)).unwrap();
         assert!(e.goal_plan(NOW).unwrap().is_none() && e.goal_target().unwrap().is_none());

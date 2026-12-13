@@ -1410,7 +1410,7 @@ do
 			},
 		} }
 		local paths = T.PathLines(3)
-		check(#paths == 1 and paths[1][1]:find("Alchimia 62 · Minor Healing Potion", 1, true) ~= nil and paths[1][2]:find("×", 1, true) ~= nil, "a profession with a path: where it stands and the next recipe: " .. tostring(paths[1] and paths[1][1]))
+		check(#paths == 1 and paths[1][1]:find("Alchimia 62 · Minor Healing Potion", 1, true) ~= nil and paths[1][2]:find("fino a 300: ", 1, true) ~= nil, "a profession with a path: where it stands and the next recipe: " .. tostring(paths[1] and paths[1][1]))
 		check(tip(paths[1]):find("Alchimia 62 → 150", 1, true) ~= nil and tip(paths[1]):find("Abilità 62 di 75", 1, true) ~= nil and type(paths[1][5]) == "function", "with the path's status in its tooltip: " .. tip(paths[1]))
 		char.professions[1].rank = 75
 		check(T.PathLines(3)[1][1]:find("impara Lavorante", 1, true) ~= nil, "at the cap the rank to learn comes first: " .. tostring(T.PathLines(3)[1][1]))

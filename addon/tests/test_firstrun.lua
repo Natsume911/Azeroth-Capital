@@ -279,7 +279,7 @@ do
 	local line = lineWith(t, "netti")
 	check(line and line:find("Mettilo all'asta | Asta ~", 1, true) == 1 and has(line, "mercante 9s") and not lineWith(t, "isincant") and not lineWith(t, "Vendi a"),
 		"the gear: one verdict, the auction's net beside the merchant: " .. joined(t.lines))
-	check(has(t.lines[1], "Maiusc: dettagli") and has(t.lines[1], "scansione di adesso"), "the first line: the scan of just now and Shift for the details: " .. t.lines[1])
+	check(has(t.lines[1], "Maiusc: dettagli") and has(t.lines[#t.lines], "Dati: la tua scansione di adesso"), "Shift for the details on the first line, the scan of just now on the last: " .. joined(t.lines))
 	t = shifted(15210)
 	check(lineWith(t, "Un incantatore ne ricaverebbe ~") ~= nil, "under Shift: what an enchanter would get: " .. joined(t.lines))
 end
@@ -379,7 +379,7 @@ do
 	box:SetRows({ 1 }, function(frame, data) frame.rowData = mock.owned[data] end)
 	A.PaintAuctions()
 	local label = A.Added(box.rows[1].frame).label
-	check(label and label:GetText() == "c'è chi vende a 18c", "the undercut label: " .. tostring(label and label:GetText()))
+	check(label and label:GetText() == "sotto: 18c", "the undercut label: " .. tostring(label and label:GetText()))
 	mock.owned = {}
 end
 ah:Hide()

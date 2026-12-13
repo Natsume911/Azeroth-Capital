@@ -247,6 +247,14 @@ pub struct CraftLine {
     /// and the sales a day they are set against (` sells = { d, q, v },`;
     /// the product's tooltip says it in one line).
     pub sells: Option<(f64, u64, f64)>,
+    /// Where the batch's units go when it is not the auction house
+    /// (`disenchant`: disenchanted, the dust and essences sold), and who
+    /// disenchants them when it is another character of the account (its
+    /// name: the gear goes to it by mail): ` outlet = "disenchant", by =
+    /// "…",`. The addon says it wherever it shows the plan's crafts («Crea
+    /// 5 X (da disincantare)»).
+    pub outlet: Option<String>,
+    pub by: Option<String>,
 }
 
 /// An item that teaches a recipe, valued before it is bought: what one
@@ -586,6 +594,16 @@ fn sells_field(sells: Option<(f64, u64, f64)>) -> String {
     }
 }
 
+/// ` outlet = "disenchant", by = "Name",` for a planned batch that is not
+/// listed (`by` only when another character disenchants it), nothing
+/// otherwise.
+fn outlet_field(outlet: Option<&str>, by: Option<&str>) -> String {
+    match outlet.filter(|o| !o.is_empty() && *o != "auction") {
+        Some(o) => format!(" outlet = {},{}", lua_string(o), by.filter(|b| !b.is_empty()).map(|b| format!(" by = {},", lua_string(b))).unwrap_or_default()),
+        None => String::new(),
+    }
+}
+
 /// ` u = { { s = spell, n = units }, … },` for a shopping line bought for
 /// planned crafts, nothing otherwise.
 fn uses_field(uses: &[(u32, u64)]) -> String {
@@ -745,7 +763,18 @@ pub fn render(p: &AddonPayload) -> String {
     }
     s.push_str("\t},\n\tcrafts = {\n");
     for c in &p.crafts {
-        let _ = writeln!(s, "\t\t{{ spell = {}, n = {}, profit = {},{}{}{} name = {} }},", c.spell_id, c.crafts, c.profit, advice_field(c.advice), reagents_field(&c.reagents), sells_field(c.sells), lua_string(&c.name));
+        let _ = writeln!(
+            s,
+            "\t\t{{ spell = {}, n = {}, profit = {},{}{}{}{} name = {} }},",
+            c.spell_id,
+            c.crafts,
+            c.profit,
+            advice_field(c.advice),
+            reagents_field(&c.reagents),
+            sells_field(c.sells),
+            outlet_field(c.outlet.as_deref(), c.by.as_deref()),
+            lua_string(&c.name)
+        );
     }
     s.push_str("\t},\n\tchars = {\n");
     for c in &p.characters {
@@ -781,7 +810,18 @@ pub fn render(p: &AddonPayload) -> String {
         }
         s.push_str("\t\t\t},\n\t\t\tcrafts = {\n");
         for k in &c.crafts {
-            let _ = writeln!(s, "\t\t\t\t{{ spell = {}, n = {}, profit = {},{}{}{} name = {} }},", k.spell_id, k.crafts, k.profit, advice_field(k.advice), reagents_field(&k.reagents), sells_field(k.sells), lua_string(&k.name));
+            let _ = writeln!(
+                s,
+                "\t\t\t\t{{ spell = {}, n = {}, profit = {},{}{}{}{} name = {} }},",
+                k.spell_id,
+                k.crafts,
+                k.profit,
+                advice_field(k.advice),
+                reagents_field(&k.reagents),
+                sells_field(k.sells),
+                outlet_field(k.outlet.as_deref(), k.by.as_deref()),
+                lua_string(&k.name)
+            );
         }
         s.push_str("\t\t\t},\n");
         if let Some(role) = &c.role {
@@ -1306,14 +1346,17 @@ impl Engine {
         // What each planned craft takes, for the addon's complete sets.
         let recipes = crate::analysis::merged_recipes(&db).unwrap_or_default();
         let by_spell: std::collections::HashMap<u32, &capital_core::recipe::Recipe> = recipes.iter().map(|r| (r.spell_id, r)).collect();
-        let crafts = plan.as_ref().map(|p| craft_lines(p, &by_spell, &book)).unwrap_or_default();
+        // Who the plan is for, so a batch says who disenchants it only when
+        // that is another character.
+        let crafter_of = |p: &ProductionPlan| p.character_id.as_ref().and_then(|id| characters.iter().find(|c| &c.id == id)).map(|c| c.name.clone());
+        let crafts = plan.as_ref().map(|p| craft_lines(p, &by_spell, &book, crafter_of(p).as_deref())).unwrap_or_default();
         let mut lists: Vec<CharacterLists> = Vec::with_capacity(players.len());
         for (((((c, p), sheet), leveling), carry), today) in players.iter().zip(&plans).zip(sheets).zip(paths.drain(..)).zip(carries.drain(..)).zip(todays.drain(..)) {
             lists.push(CharacterLists {
                 character_id: c.id.clone(),
                 shopping: p.as_ref().map(shop_lines).unwrap_or_default(),
                 posts: post_lines(c, &book, p.as_ref()),
-                crafts: p.as_ref().map(|p| craft_lines(p, &by_spell, &book)).unwrap_or_default(),
+                crafts: p.as_ref().map(|p| craft_lines(p, &by_spell, &book, Some(c.name.as_str()))).unwrap_or_default(),
                 role: sheet.as_ref().and_then(|s| s.role.clone()),
                 weights: sheet.as_ref().map(|s| s.weights.iter().map(|w| (w.key.clone(), w.value)).collect()).unwrap_or_default(),
                 want: sheet.map(|s| s.wanted).unwrap_or_default(),
@@ -1625,8 +1668,9 @@ fn shop_lines(p: &ProductionPlan) -> Vec<ShopLine> {
 
 /// The plan's crafts, each with what one craft takes: a reagent the plan
 /// buys from a merchant (or that a merchant sells for less than the auction
-/// house asks) is marked, with the merchant's price.
-fn craft_lines(p: &ProductionPlan, recipes: &std::collections::HashMap<u32, &capital_core::recipe::Recipe>, book: &capital_core::pricing::PriceBook) -> Vec<CraftLine> {
+/// house asks) is marked, with the merchant's price; a batch to disenchant
+/// says so, and who disenchants it when it is not `crafter`.
+fn craft_lines(p: &ProductionPlan, recipes: &std::collections::HashMap<u32, &capital_core::recipe::Recipe>, book: &capital_core::pricing::PriceBook, crafter: Option<&str>) -> Vec<CraftLine> {
     let reagents = |spell: u32, crafts: u32| -> Vec<CraftReagent> {
         let Some(r) = recipes.get(&spell) else { return Vec::new() };
         r.normalized_reagents()
@@ -1660,7 +1704,10 @@ fn craft_lines(p: &ProductionPlan, recipes: &std::collections::HashMap<u32, &cap
             cost: c.cash,
             units: c.units,
             paper: c.paper.as_ref().and_then(|o| Some((o.p10?, o.p50?, o.p90?))),
-            sells: c.sell_time.filter(|t| t.sold_per_day > 0.0).map(|t| (((t.ahead + t.held) as f64 + c.units) / t.sold_per_day, t.ahead + t.held, t.sold_per_day)),
+            // The days Production and today's plan say for the batch.
+            sells: c.sell_time.and_then(|t| Some((t.days_for(c.units)?, t.ahead + t.held, t.sold_per_day))),
+            outlet: (c.outlet != capital_core::crafting::Outlet::Auction).then(|| c.outlet.as_str().to_string()),
+            by: c.disenchanter.clone().filter(|who| c.outlet == capital_core::crafting::Outlet::Disenchant && Some(who.as_str()) != crafter),
         })
         .collect()
 }
@@ -1798,6 +1845,8 @@ mod tests {
                         CraftReagent { item_id: 3371, per_craft: 1, vendor: true, vendor_price: Some(4) },
                     ],
                     sells: Some((1.6123, 319, 198.0)),
+                    outlet: Some("disenchant".into()),
+                    by: Some("Liraen Ashwood".into()),
                 }],
                 role: Some("agility".into()),
                 weights: vec![("AGILITY".into(), 1.0), ("STAMINA".into(), 0.6), ("bad key".into(), 9.0)],
@@ -1905,6 +1954,8 @@ mod tests {
         // the units on sale ahead, the sales a day.
         let sells = craft.get("sells").unwrap().as_table().unwrap();
         assert_eq!((sells.get("d").unwrap().as_f64(), sells.get("q").unwrap().as_i64(), sells.get("v").unwrap().as_f64()), (Some(1.7), Some(319), Some(198.0)));
+        // Where the batch goes when it is not listed, and who disenchants it.
+        assert_eq!((craft.get("outlet").unwrap().as_str(), craft.get("by").unwrap().as_str()), (Some("disenchant"), Some("Liraen Ashwood")));
         let u = shop.get("u").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
         assert_eq!((u.get("s").unwrap().as_i64(), u.get("n").unwrap().as_i64()), (Some(7), Some(2)));
         assert!(t.get("shopping").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap().get("u").is_none(), "a line for no craft has no `u`");

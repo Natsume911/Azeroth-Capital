@@ -177,6 +177,10 @@ pub struct ImportResult {
     pub ledger_new: u32,
     pub points: u32,
     pub recipes: u32,
+    /// Farming sessions the addon measured, new or changed; sessions of the
+    /// Yield addon imported for the first time.
+    pub farm_sessions: u32,
+    pub yield_sessions: u32,
     pub warnings: Vec<String>,
     pub addon_version: Option<String>,
     pub client_build: Option<String>,
@@ -1807,7 +1811,7 @@ impl From<&ProductionPlan> for Plan {
                     limit: c.limit.map(|l| l.as_str().into()),
                     share_cap: c.share_cap,
                     next_sells_tenths: c.next_sells.map(capital_core::outcome::tenths),
-                    sell_days: c.sell_time.filter(|t| t.sold_per_day > 0.0).map(|t| ((t.ahead + t.held) as f64 + c.units) / t.sold_per_day),
+                    sell_days: c.sell_time.and_then(|t| t.days_for(c.units)),
                     sell_text: None,
                     outlet: c.outlet.as_str().into(),
                     disenchanter: c.disenchanter.clone(),
@@ -4580,6 +4584,41 @@ pub struct FarmSpotDto {
     pub top: Vec<FarmLootDto>,
     /// The line, in the app's language.
     pub words: String,
+    /// The character's own pace here (kills, nodes, catches an active
+    /// hour) and the sessions behind it; gold an hour at that pace (never
+    /// without it), and the line that says so («il tuo ritmo: …», else
+    /// «ritmo non misurato»).
+    pub pace: Option<f64>,
+    pub pace_sessions: u32,
+    pub per_hour: Option<i64>,
+    pub pace_words: String,
+    /// The loot of the sessions here against the catalogue's expectation
+    /// (with 3 sessions or more).
+    pub ratio: Option<f64>,
+}
+
+/// One of the character's farming sessions («Le tue sessioni»).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct FarmSessionDto {
+    pub started_at: i64,
+    pub zone: String,
+    pub map_id: u32,
+    pub minutes: u32,
+    pub kills: u64,
+    pub gatherings: u64,
+    pub casts: u64,
+    pub coins: i64,
+    /// The loot at the prices of its day (today's when not known).
+    pub loot_value: i64,
+    pub repairs: Option<i64>,
+    /// The loot less the repair, an active hour.
+    pub per_hour: Option<i64>,
+    pub xp: i64,
+    /// Against the catalogue's expectation (with 3 sessions or more).
+    pub ratio: Option<f64>,
+    /// `addon` or `yield` (imported from the Yield addon).
+    pub origin: String,
+    pub day_prices: bool,
 }
 
 /// Where a character makes the most a kill.
@@ -4597,6 +4636,13 @@ pub struct FarmIndexDto {
     pub credit: String,
     pub has_catalogue: bool,
     pub priced: bool,
+    /// The character's last sessions, newest first, and how many it has.
+    pub sessions: Vec<FarmSessionDto>,
+    pub session_count: u32,
+    /// Places with a measured pace.
+    pub measured: u32,
+    /// What the sessions' loot made against the catalogue's expectation.
+    pub evidence: Option<String>,
 }
 
 impl From<engine::world::FarmIndex> for FarmIndexDto {
@@ -4628,6 +4674,11 @@ impl From<engine::world::FarmIndex> for FarmIndexDto {
                     skill_note: s.skill_note,
                     top: s.top.into_iter().map(|t| FarmLootDto { item_id: t.item_id, name: t.name, units: t.units, unit_value: t.unit_value }).collect(),
                     words: s.words,
+                    pace: s.pace,
+                    pace_sessions: s.pace_sessions,
+                    per_hour: s.per_hour,
+                    pace_words: s.pace_words,
+                    ratio: s.ratio,
                 })
                 .collect(),
             empty_note: f.empty_note,
@@ -4636,6 +4687,30 @@ impl From<engine::world::FarmIndex> for FarmIndexDto {
             credit: f.credit,
             has_catalogue: f.has_catalogue,
             priced: f.priced,
+            sessions: f
+                .sessions
+                .into_iter()
+                .map(|s| FarmSessionDto {
+                    started_at: s.started_at,
+                    zone: s.zone,
+                    map_id: s.map_id,
+                    minutes: s.minutes,
+                    kills: s.kills,
+                    gatherings: s.gatherings,
+                    casts: s.casts,
+                    coins: s.coins,
+                    loot_value: s.loot_value,
+                    repairs: s.repairs,
+                    per_hour: s.per_hour,
+                    xp: s.xp,
+                    ratio: s.ratio,
+                    origin: s.origin,
+                    day_prices: s.day_prices,
+                })
+                .collect(),
+            session_count: f.session_count,
+            measured: f.measured,
+            evidence: f.evidence,
         }
     }
 }

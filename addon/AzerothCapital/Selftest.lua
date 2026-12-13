@@ -51,7 +51,7 @@ local MODULES = {
 	{ "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
 	{ "Market.lua", "GetPrice" }, { "Items.lua", "Items" }, { "Routes.lua", "Mark" }, { "Places.lua", "Places" }, { "AuctionQueue.lua", "Queue" }, { "Auctions.lua", "Auctions" },
 	{ "Windows.lua", "Windows" }, { "Leveling.lua", "Leveling" }, { "Trainer.lua", "Trainer" }, { "SkillData.lua", "SkillData" }, { "RankGuide.lua", "RankGuide" }, { "Planner.lua", "Planner" }, { "MapArt.lua", "MapArt" }, { "MapPins.lua", "MapPins" }, { "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Scan.lua", "Scan" }, { "Guard.lua", "Guard" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
-	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Native.lua", "Native" }, { "NativeAuction.lua", "NativeAuction" }, { "NativeCraft.lua", "NativeCraft" }, { "Disenchant.lua", "Disenchant" }, { "Resale.lua", "Resale" }, { "World.lua", "World" }, { "Calendar.lua", "Calendar" }, { "Terminal.lua", "Terminal" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
+	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Native.lua", "Native" }, { "NativeAuction.lua", "NativeAuction" }, { "NativeCraft.lua", "NativeCraft" }, { "Disenchant.lua", "Disenchant" }, { "Resale.lua", "Resale" }, { "World.lua", "World" }, { "Sessions.lua", "Farming" }, { "Calendar.lua", "Calendar" }, { "Terminal.lua", "Terminal" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
 }
 
 function ns.MissingFiles()
@@ -109,6 +109,13 @@ function ns.Selftest(quiet)
 	-- why not.
 	if ns.World then
 		local r = ns.World.SelftestRow()
+		results[#results + 1] = r
+		if r.ok then passed = passed + 1 else failed[#failed + 1] = r.n end
+	end
+	-- The farming sessions (Sessions.lua): recording, paused under the
+	-- game's restrictions, or off and why.
+	if ns.Farming then
+		local r = ns.Farming.SelftestRow()
 		results[#results + 1] = r
 		if r.ok then passed = passed + 1 else failed[#failed + 1] = r.n end
 	end
@@ -170,6 +177,7 @@ function ns.Selftest(quiet)
 		notes[#notes + 1] = ns.World.Status()
 		notes[#notes + 1] = "World data: Efficient Games (CC BY 4.0), selected and merged across game builds"
 	end
+	if ns.Farming then notes[#notes + 1] = ns.Farming.Status() end
 	-- The errands that ran by themselves (mail, bank, merchant): whether
 	-- they worked on this client the first time, and since.
 	for _, line in ipairs(ns.Errands and ns.Errands.Status and ns.Errands.Status() or {}) do notes[#notes + 1] = line end
@@ -183,7 +191,8 @@ function ns.Selftest(quiet)
 	if quiet then return passed, #results end
 
 	-- One line in chat; the report in its own window, to read and copy.
-	local errors = ns.db.errors and #ns.db.errors or 0
+	-- Only this version's errors count: an older version's are its own.
+	local errors = #(ns.CurrentErrors())
 	ns.Print(string.format(ns.T("autodiagnosi: %d su %d a posto%s.", "self-test: %d of %d fine%s."), passed, #results,
 		errors > 0 and string.format(ns.T(" · %d errori registrati", " · %d errors recorded"), errors) or ""))
 	if not pcall(ns.SelftestWindow) then
@@ -207,6 +216,19 @@ local function when(at)
 	return ok and text or nil
 end
 
+-- The errors recorded by this version of the addon, in the order they
+-- were first seen, and how many were recorded by older versions (their
+-- causes may be fixed already: they stay until «Svuota gli errori»).
+function ns.CurrentErrors()
+	local current, older = {}, 0
+	for _, e in ipairs(ns.db and type(ns.db.errors) == "table" and ns.db.errors or {}) do
+		if type(e) == "table" then
+			if e.v == ns.version then current[#current + 1] = e else older = older + 1 end
+		end
+	end
+	return current, older
+end
+
 -- The last report and the errors recorded, newest first, as lines.
 function ns.SelftestReport()
 	local st, out = ns.db and ns.db.selftest, {}
@@ -225,7 +247,7 @@ function ns.SelftestReport()
 	out[#out + 1] = ns.T("Note tecniche (in inglese, per una segnalazione)", "Technical notes (for a bug report)")
 	for _, n in ipairs(st.notes or {}) do out[#out + 1] = "  · " .. plain(n) end
 	out[#out + 1] = ""
-	local errors = ns.db.errors or {}
+	local errors, older = ns.CurrentErrors()
 	if #errors == 0 then
 		out[#out + 1] = ns.T("Errori registrati: nessuno.", "Errors recorded: none.")
 	else
@@ -239,6 +261,12 @@ function ns.SelftestReport()
 			out[#out + 1] = "  " .. table.concat(head, " · ")
 			out[#out + 1] = "    " .. plain(e.m)
 		end
+	end
+	-- An older version's errors: one line, not listed (what caused them may
+	-- be fixed); «Svuota gli errori» clears them with the rest.
+	if older > 0 then
+		out[#out + 1] = older == 1 and ns.T("1 errore di una versione precedente (non elencato; «Svuota gli errori» lo cancella).", "1 error from an earlier version (not listed; «Clear the errors» removes it).")
+			or string.format(ns.T("%d errori di versioni precedenti (non elencati; «Svuota gli errori» li cancella).", "%d errors from earlier versions (not listed; «Clear the errors» removes them)."), older)
 	end
 	return out
 end

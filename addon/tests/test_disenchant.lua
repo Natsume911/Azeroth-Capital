@@ -140,8 +140,9 @@ do
 	t = tooltip(HELM)
 	check(lineWith(t, "Disincanto ~") == "Disincantalo | Disincanto ~94s (stima) · mercante 86s · asta ~82s 78c netti", "an enchanter: disenchant it, the better first: " .. joined(t.lines))
 	check(not lineWith(t, "Al mercante") and not lineWith(t, "Vendi a"), "and the first line does not say to sell it: " .. joined(t.lines))
-	-- One line more than the block had: the first line, this one, the price and the sales a day.
-	check(#t.lines == 4 and has(t.lines[3], "Prezzo") and has(t.lines[4], "Venduti al giorno"), "one line added by default: " .. joined(t.lines))
+	-- The first line, this one (it names the prices: the price waits for
+	-- Shift), the sales a day and where the prices come from.
+	check(#t.lines == 4 and has(t.lines[3], "Se ne vendono circa") and has(t.lines[4], "Dati: ") and not lineWith(t, "Prezzo"), "one line for the disenchant by default: " .. joined(t.lines))
 	local before = #t.lines
 	-- The details only under Shift: each result, its chance and value.
 	local shift = IsShiftKeyDown

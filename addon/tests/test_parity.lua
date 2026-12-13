@@ -159,6 +159,21 @@ for i, c in ipairs(deDeal.share or {}) do
 end
 check(#(deDeal.share or {}) >= 5, "de_deal share cases")
 
+-- A bargain: the most worth paying for a unit, and whether a line earns
+-- enough to be offered.
+local bargain = Parity.bargain or {}
+local H = ns.History
+for i, c in ipairs(bargain.ceiling or {}) do
+	local max = H.Ceiling(c.net, c.threshold, c.share)
+	check(max == c.max, string.format("bargain ceiling %d: %s, not %s", i, tostring(max), tostring(c.max)))
+end
+check(#(bargain.ceiling or {}) >= 6, "bargain ceiling cases")
+for i, c in ipairs(bargain.worth or {}) do
+	local ok = H.Worth(c.profit, c.cost, c.share)
+	check(ok == c.ok, string.format("bargain worth %d: %s, not %s", i, tostring(ok), tostring(c.ok)))
+end
+check(#(bargain.worth or {}) >= 6, "bargain worth cases")
+
 -- Crafting to disenchant: the third outlet, and the player's own
 -- disenchants in place of the estimate from 20 of them.
 local craftDe = Parity.craft_de or {}
@@ -224,6 +239,25 @@ for i, c in ipairs(Parity.farm_value or {}) do
 	end
 end
 check(#(Parity.farm_value or {}) >= 6, "farm_value cases")
+
+-- Gold an hour: a measured pace, and a session's loot.
+local Fa = ns.Farming
+for i, c in ipairs(Parity.farm_hour or {}) do
+	if c.sources then
+		for j, src in ipairs(c.sources) do
+			local p = Fa.Pace(src.n, src.seconds)
+			check(near(p, src.pace) or (p and src.pace and math.abs(p - src.pace) < 1e-9), string.format("farm_hour %d.%d: pace %s, not %s", i, j, tostring(p), tostring(src.pace)))
+		end
+		local got = Fa.PerHour(c.sources)
+		check(got == c.per_hour, string.format("farm_hour %d: per_hour %s, not %s", i, tostring(got), tostring(c.per_hour)))
+	else
+		local value, unpriced = Wo.SessionLoot(c)
+		check(value == c.value and unpriced == c.unpriced, string.format("farm_hour %d: value %s (%s unpriced), not %s (%s)", i, tostring(value), tostring(unpriced), tostring(c.value), tostring(c.unpriced)))
+		local hour = math.floor(value * 3600 / c.seconds + 0.5)
+		check(hour == c.per_hour, string.format("farm_hour %d: per_hour %s, not %s", i, tostring(hour), tostring(c.per_hour)))
+	end
+end
+check(#(Parity.farm_hour or {}) >= 10, "farm_hour cases")
 
 io.write(string.format("parity tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

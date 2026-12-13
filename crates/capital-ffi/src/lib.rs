@@ -135,8 +135,9 @@ pub fn install_addon(source_dir: String, forever_root: String) -> Result<AddonIn
     Ok(AddonInstallResult { path: r.path, files: r.files, replaced_previous: r.replaced_previous, restart_game: r.restart_game })
 }
 
-/// The installed addon against the bundled one: `missing`, `outdated` or
-/// `current`.
+/// The installed addon against the bundled one: `missing`, `outdated`,
+/// `world_missing` (the addon is the app's, the world catalogue the app
+/// carries beside it is not installed: an update puts it in) or `current`.
 #[uniffi::export]
 pub fn addon_state(source_dir: String, forever_root: String) -> String {
     capital_engine::wow::addon_state(Path::new(&source_dir), Path::new(&forever_root)).as_str().to_string()
@@ -1103,6 +1104,8 @@ fn import_result(r: capital_engine::ImportReport) -> ImportResult {
         ledger_new: r.ledger_new,
         points: r.points,
         recipes: r.recipes,
+        farm_sessions: r.farm_sessions,
+        yield_sessions: r.yield_sessions,
         warnings: r.warnings,
         addon_version: r.addon_version,
         client_build: r.client_build,

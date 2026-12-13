@@ -117,7 +117,13 @@ do
 	check(ns.WorthLine(WAND) == "2s 5c dal mercante · 1s 75c all'asta", "the product's tooltip, the merchant first: " .. tostring(ns.WorthLine(WAND)))
 	local tt = mock.newTooltip()
 	ns.TooltipLines(tt, WAND)
-	check(has(table.concat(tt.lines, "\n"), "Ricavo | 2s 5c dal mercante · 1s 75c all'asta"), "and the tooltip shows it: " .. table.concat(tt.lines, " / "))
+	check(not has(table.concat(tt.lines, "\n"), "Ricavo"), "beside the verdict, the figures wait for Shift: " .. table.concat(tt.lines, " / "))
+	local shift = IsShiftKeyDown
+	IsShiftKeyDown = function() return true end
+	tt = mock.newTooltip()
+	ns.TooltipLines(tt, WAND)
+	IsShiftKeyDown = shift
+	check(has(table.concat(tt.lines, "\n"), "Ricavo | 2s 5c dal mercante · 1s 75c all'asta"), "and with Shift the tooltip shows it: " .. table.concat(tt.lines, " / "))
 	check(ns.WorthLine(ESSENCE) == nil, "an item no known recipe makes: no such line")
 	-- Held, the essence counts at what selling it would net (2s 80c less
 	-- 14c of cut), and the tooltip says so.

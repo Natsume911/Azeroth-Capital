@@ -439,5 +439,29 @@ do
 	check(ns.Sets.Reserve(40000, 0.25) == 10000 and ns.Sets.Reserve(10001, 2) == 2500 and ns.Sets.Reserve(3, 0.5) == 2, "the reserve: a share rounded half up, the default share when out of range")
 end
 
+-- A path keeps its own profession's recipes: a step of a recipe the game
+-- lists under another profession (its window, or its skill line's table)
+-- is refused. On Forever the healing potions are First Aid's own recipes
+-- (Healing Potion: spell 1244433), not Alchemy's (spell 3447).
+do
+	local lv = AzerothCapitalAppData.chars[guid].leveling
+	local function step(id, n, a, b) return { k = "c", id = id, n = n, a = a, b = b, y = a, g = b + 40, x = 10, c = 100, r = 0, v = 0, l = "trainer_estimated", ls = 0, li = 0, p = 0, m = {}, t = {} } end
+	lv["first-aid"] = { name = "First Aid", from = 141, to = 300, target = 300, steps = {
+		step(3447, "Healing Potion", 141, 165), step(1244433, "Healing Potion", 141, 165), step(990777, "Elixir", 165, 180), step(990778, "Bandage", 180, 210),
+	} }
+	ns.db.schematics[990777] = { prof = "Alchimia", name = "Elixir", out = 1, min = 1, max = 1, r = { { 2447, 1 } } }
+	ns.db.unlearned = ns.db.unlearned or {}
+	ns.db.unlearned[990778] = { prof = "Primo soccorso", name = "Bandage", out = 2, min = 1, max = 1, r = { { 2589, 1 } } }
+	check(L.RecipeProfession(3447) == "alchemy" and L.RecipeProfession(1244433) == "first-aid" and L.RecipeProfession(990777) == "alchemy" and L.RecipeProfession(990778) == "first-aid",
+		"a recipe's profession: the window that listed it, else its skill line: " .. table.concat({ tostring(L.RecipeProfession(3447)), tostring(L.RecipeProfession(1244433)), tostring(L.RecipeProfession(990777)), tostring(L.RecipeProfession(990778)) }, ","))
+	local p = L.Path("First Aid")
+	local ids = {}
+	for _, s in ipairs(p.steps) do ids[#ids + 1] = s.id end
+	check(table.concat(ids, ",") == "1244433,990778" and p.refused == 2, "First Aid's path: never an Alchemy recipe, its own Healing Potion kept: " .. table.concat(ids, ","))
+	check(#lv["first-aid"].steps == 4 and L.Path("First Aid") == p, "the app's path itself unchanged, the copy made once")
+	check(L.Path("Alchimia").refused == nil, "a path of its own recipes is the app's own")
+	lv["first-aid"], ns.db.schematics[990777], ns.db.unlearned[990778] = nil, nil, nil
+end
+
 io.write(string.format("leveling tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

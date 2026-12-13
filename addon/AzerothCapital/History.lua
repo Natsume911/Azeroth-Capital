@@ -25,8 +25,9 @@ H.FLAT = 0.03         -- a move within ±3 % is flat
 -- The app's own rules (capital-core trading.rs and cross.rs), so both
 -- say the same. `profit`: the least a unit must earn (the bargains'
 -- `min_profit_per_unit`; the merchant resales and the gear to
--- disenchant keep it too).
-H.DEAL = { discount = 0.20, sold = 5, share = 0.25, keep = 0.98, profit = 1 }
+-- disenchant keep it too). `least`: the capital whose share (`discount`)
+-- a bargain line earns at the least (trading.rs `LEAST_LINE_CAPITAL`).
+H.DEAL = { discount = 0.20, sold = 5, share = 0.25, keep = 0.98, profit = 1, least = 500 }
 H.CARRY = { margin = 0.10, sold = 0.5, share = 0.10, days = 3, profit = 5000, age = DAY }
 
 local function now() return ns.Now() end
@@ -393,11 +394,38 @@ local function walk(p, limit)
 	return units, cost
 end
 
+-- The highest price a unit of a bargain is worth paying: no more than the
+-- discount's `threshold`, and low enough that the unit nets `share` of
+-- what it cost (`net`: what it brings once sold, after the cut and the
+-- deposits expected to be lost). nil when nothing is worth paying. The
+-- app's rule (trading.rs `bargain_ceiling`; fixtures/parity.lua
+-- `bargain`).
+function H.Ceiling(net, threshold, share)
+	net, threshold = tonumber(net), tonumber(threshold)
+	if not (net and threshold) then return nil end
+	share = math.max(0, tonumber(share) or 0)
+	local ceiling = math.min(threshold, math.floor(net / (1 + share) + 1e-9))
+	if ceiling >= 1 then return ceiling end
+	return nil
+end
+
+-- Whether a bargain line earns enough to be offered: its net profit at
+-- least `share` of the capital it takes, and at least that share of
+-- H.DEAL.least. The app's rule (trading.rs `bargain_worth`).
+function H.Worth(profit, cost, share)
+	profit, cost = tonumber(profit) or 0, math.max(0, tonumber(cost) or 0)
+	share = math.max(0, tonumber(share) or 0)
+	local least = math.ceil(H.DEAL.least * share - 1e-9)
+	return profit > 0 and profit >= least and profit >= share * cost - 1e-9
+end
+
 -- The bargains at a house from its last scan (an hour old at most): items
 -- on sale at least 20 % under the lower of their usual price and today's
--- market value, that sell five a day or more, bought up to a quarter of a
--- day's sales and resold just under that price. The app's rule, on the
--- addon's own figures. { { i, n, max, sell, p = profit, name }, … }.
+-- market value, and low enough that a unit nets 20 % of its price, that
+-- sell five a day or more, bought up to a quarter of a day's sales and
+-- resold just under that price; a line kept when it earns 20 % of its
+-- capital and 1s at least. The app's rule, on the addon's own figures.
+-- { { i, n, max, sell, p = profit, name }, … }.
 local cache = {}
 local function cached(key, f)
 	if cache.key ~= key then cache.key, cache.value = key, f() end
@@ -423,9 +451,12 @@ function H.WorkDeals(market, scan)
 		local sold = usual and H.Sold(id, market)
 		if sold and sold >= H.DEAL.sold then
 			local base = math.min(usual, tonumber(p[4]) or usual)
-			local max = math.floor(base * (1 - H.DEAL.discount))
 			local sell = math.floor(base * H.DEAL.keep)
-			if p[1] <= max then
+			local through = G().SellThrough(sold, p[2])
+			-- What a unit nets once sold, and the most worth paying for it.
+			local net = math.floor(sell * (1 - cut)) - deposit(id, 1, through, market)
+			local max = H.Ceiling(net, math.floor(base * (1 - H.DEAL.discount)), H.DEAL.discount)
+			if max and p[1] <= max then
 				local units = walk(p, max)
 				local n = math.min(units, math.max(1, math.floor(sold * H.DEAL.share)))
 				-- Cheapest first, within the gold there is.
@@ -440,9 +471,9 @@ function H.WorkDeals(market, scan)
 					end
 				end
 				-- Deposits expected to be lost while the units wait to sell.
-				local deposits = deposit(id, bought, G().SellThrough(sold, p[2]), market)
+				local deposits = deposit(id, bought, through, market)
 				local profit = math.floor(bought * sell * (1 - cut)) - cost - deposits
-				if bought > 0 and profit > 0 then
+				if bought > 0 and H.Worth(profit, cost, H.DEAL.discount) then
 					out[#out + 1] = { i = id, n = bought, max = max, sell = sell, p = profit, cost = cost, name = name(id), sold = sold, deposits = deposits }
 				end
 			end

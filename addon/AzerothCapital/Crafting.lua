@@ -130,6 +130,17 @@ local function currentProfession()
 	return nil
 end
 
+-- Where a planned batch goes when it is not the auction house, as the
+-- plan's lines say it after the name (the app's `outlet`, and `by` when
+-- another character of the account disenchants it): « (da disincantare)»,
+-- « (da disincantare: lo fa Liraen)». "" for a batch that is listed.
+function C.OutletText(line)
+	if type(line) ~= "table" or line.outlet ~= "disenchant" then return "" end
+	local by = type(line.by) == "string" and ns.Plain(line.by) or ""
+	if by ~= "" then return string.format(ns.T(" (da disincantare: lo fa %s)", " (to disenchant: %s does it)"), by) end
+	return ns.T(" (da disincantare)", " (to disenchant)")
+end
+
 -- The plan's crafts that belong to the open profession.
 function C.Entries()
 	local d = ns.AppData()
@@ -142,7 +153,8 @@ function C.Entries()
 			if left > 0 then
 				-- `now`: one craft at the prices known this minute (nil when one is missing).
 				local v = C.Value and C.Value(line.spell)
-				out[#out + 1] = { spell = line.spell, name = ns.Plain(line.name or s.name), n = left, profit = tonumber(line.profit) or 0, craftable = C.Craftable(line.spell) or 0, now = v and v.profit or nil }
+				out[#out + 1] = { spell = line.spell, name = ns.Plain(line.name or s.name), n = left, profit = tonumber(line.profit) or 0, craftable = C.Craftable(line.spell) or 0, now = v and v.profit or nil,
+					outlet = line.outlet, by = line.by }
 			end
 		end
 	end
@@ -1057,7 +1069,7 @@ local function refresh()
 		local row, e = f.rows[r], entries[r]
 		row.value = false
 		if e then
-			row.left:SetText(string.format("%s ×%d", e.name, e.n))
+			row.left:SetText(string.format("%s ×%d%s", e.name, e.n, C.OutletText(e)))
 			-- A planned craft that would lose money at the prices of now says so.
 			local profit = (e.now and e.now < 0) and ("|cffff5c54" .. ns.T("ora in perdita", "at a loss now") .. "|r") or ns.Money(e.profit)
 			row.right:SetText(string.format("%s · %d %s", profit, e.craftable, ns.T("pronti", "ready")))
