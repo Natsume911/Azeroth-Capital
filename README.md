@@ -25,11 +25,32 @@
 
 ---
 
+## New in 0.12: sell your enchants without staring at the chat
+
+Enchanters on WoW: Forever spend hours watching a tiny Trade chat for someone who needs *+7 agility on boots*. Customers have the opposite problem: they don't know who has the formula or what it should cost. Azeroth Capital now does the watching for you.
+
+- **Never miss a customer.** The addon reads Trade, General, whispers, say and yell, in English and Italian, links included. When someone asks for an enchant *you* can make, an alert appears in the middle of your screen with a sound: *Crusader: Name is looking for it · you have the mats*. Other enchanters' adverts are left out.
+- **Answer in one click.** The request shows the enchant, whether you hold the materials, and the price: your own fee if you set one, otherwise the materials at today's prices plus a tip. *Reply* writes the whisper for you, and you press Enter. Nothing is ever sent by itself.
+- **Trade with confidence.** At the trade window one line reminds you what they asked and which materials they put in, and warns you when the gold offered is below what your own materials are worth.
+- **Know what pays.** Every service is logged with what you received, the value and the cost of your own materials, and the tip. The app's new *Services* page counts the requests seen per hour you listened, and for every enchant you can't make yet it gives a verdict: *asked for and you can't make it*, *rarely asked for* or *not enough listening*. It also tells you the formula's price and where to get it. Learn the formulas people actually ask for.
+- **Looking for an enchant?** Pick it in the addon. You see what the materials cost today and which enchanters offered it in chat in the last half hour, and one click prepares the whisper to them.
+- **Private by design.** No other player's name is ever saved, and no message text is kept. The addon only reads your own chat (your layer, your city, while you play) and talks to no server.
+
+In game: the terminal's new *Services* tab (`/ac servizi`), or the requests panel (`/ac ench`).
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/services-light.jpg">
+    <img src="docs/screenshots/services-dark.jpg" width="900" alt="Azeroth Capital: the Services page, requests seen per enchant with the verdict, and your services">
+  </picture>
+</p>
+
 ## In short
 
 - **What it is**: a free auction house and gold-making tool for World of Warcraft: Forever (the classic-era game launched in November 2026): an in-game addon and a desktop app for macOS and Windows.
 - **What the addon does**: it works inside the game's own windows and advises at the moment you act. An item's tooltip starts with what to do with it (*Craft 5 · +60s*, *Sell at 54c*, *Buy up to 20, max 12s*); the profession window shows each recipe's profit and writes the plan's quantity in its own box; at the auction house the shopping list sits over the search and the right price is already written when you sell, with a warning when a price is bait or under your cost. You press the game's own buttons; no window of the addon's own is needed.
 - **Does the addon need the app?** No. On its own it guards your posts, scans the auction house for prices (or reads Auctionator's), values your recipes and your bags, and works out each profession's path to 300. The app adds what needs history and sales: the production plan, the quantities the market buys, the recipes worth buying, forecasts and alerts.
+- **Selling services**: for enchanters, the requests you can fulfil come to you, with an alert, the price and a reply ready to send; the app tells you which formulas are asked for (see *New in 0.12* above).
 - **Does it automate?** No: one click or key press per action, as Blizzard's add-on policy requires; no sniper, no fast buying.
 - **Works with** Auctionator (shopping lists, prices, selling tab). No TradeSkillMaster account, groups or operations needed.
 - **Cost**: free, no account, no ads; your data stays on your computer.

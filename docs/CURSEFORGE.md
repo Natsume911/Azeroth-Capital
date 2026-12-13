@@ -6,9 +6,9 @@ summary field. Update it with every release that changes what the player sees.
 
 **Summary** (one line):
 
-> Gold-making companion for WoW Forever, inside the game's own windows: what to do with an item in its
-> tooltip, each recipe's profit in the profession window, the shopping list over the auction house's
-> search and the right price already written when you sell. Free, no account, every purchase is your click.
+> Gold-making companion for WoW Forever. Enchanters: never miss a customer again, requests you can make pop up
+> with the price and a reply ready. Plus each item's verdict in its tooltip, each recipe's profit and the right
+> price written when you sell. Free, no account, every action is your click.
 
 ---
 
@@ -17,6 +17,28 @@ summary field. Update it with every release that changes what the player sees.
 **A gold-making companion for World of Warcraft: Forever that works inside the windows you already know.**
 No new interface to learn: it adds what to do, and why, to the game's tooltip, profession window, auction
 house and bags.
+
+## New: sell your enchants without staring at the chat
+
+Watching a tiny Trade chat for hours, hoping someone needs *+7 agility on boots*? Azeroth Capital watches it
+for you.
+
+- **Never miss a customer.** When someone asks in Trade, General, a whisper, /say or /yell for an enchant
+  *you* can make (English or Italian, links included), an alert pops up in the middle of your screen with a
+  sound: *Crusader: Name is looking for it · you have the mats*. Other enchanters' adverts are left out.
+- **One click to answer.** The request shows the enchant, whether you hold the materials, and the price: your
+  own fee if you set one, otherwise the materials at today's prices plus a tip. *Reply* writes the whisper and
+  you press Enter. Nothing is ever sent by itself, no auto-invites.
+- **Safe trades.** At the trade window one line reminds you what they asked and which materials they put in,
+  and warns you when the gold offered is below what your own materials are worth.
+- **Know which formulas pay.** Every service is logged with what you earned. The terminal's new *Services* tab
+  (`/ac servizi`) shows this week's requests, including the ones *you can't make yet*. The free desktop app adds
+  the requests per hour you listened, the formula's price and where to get it, and a verdict: *asked for and you
+  can't make it*.
+- **Looking for an enchant?** Pick it: the materials' cost today, the enchanters who offered it in chat in the
+  last half hour, and a whisper ready for them.
+- **Private by design:** no other player's name or message is ever saved. It reads only your own chat (your
+  layer, your city, while you play).
 
 ## What you see in game
 
@@ -89,6 +111,17 @@ Azeroth Capital is an independent project, not affiliated with or endorsed by Bl
 
 ## In italiano
 
+**Novità: vendi i tuoi incantamenti senza fissare la chat.** Quando qualcuno chiede in Trade, in un sussurro, in
+/say o /yell un incantamento che *tu* sai fare, compare un avviso al centro dello schermo con un suono:
+*Crociato: Nome lo cerca · hai i materiali*. La richiesta ti dice se hai i materiali e il prezzo (la tua tariffa,
+o i materiali ai prezzi di oggi più la mancia); *Rispondi* scrive il sussurro e tu premi Invio. Nello scambio una
+riga ti ricorda cosa ha chiesto e ti avvisa se ti offre meno di quanto valgono i tuoi materiali. Ogni servizio
+viene registrato: la nuova scheda *Servizi* del terminale (`/ac servizi`) mostra le richieste della settimana,
+anche quelle che non sai ancora fare, e l'app gratuita ti dice quali formule conviene imparare. Cerchi un
+incantamento? Lo scegli e vedi quanto costano i materiali e chi lo ha offerto in chat nell'ultima mezz'ora.
+Nessun nome di altri giocatori viene salvato.
+
+
 Azeroth Capital ti aiuta a fare oro dentro le finestre del gioco: nel tooltip cosa fare con un oggetto,
 nella finestra della professione il profitto di ogni ricetta e la quantità del piano, alla casa d'aste la
 lista della spesa (sempre ricette complete, nei limiti dell'oro che hai) e il prezzo giusto già scritto
@@ -110,7 +143,7 @@ Dati del mondo: Efficient Games (CC BY 4.0), selezionati e uniti tra le build de
 ## Screenshots for the page
 
 **The app** (the gallery's second half): `docs/screenshots/` holds them in English, on the demo market:
-`today-dark.jpg`, `market-dark.jpg`, `path-to-300-dark.jpg`, `where-to-farm-dark.jpg`, `production-dark.jpg`,
+`services-dark.jpg` (first: the enchanting services), `today-dark.jpg`, `market-dark.jpg`, `path-to-300-dark.jpg`, `where-to-farm-dark.jpg`, `production-dark.jpg`,
 `cross-market-dark.jpg` (2000 × 1250). Caption each with what it shows and *demo market, made-up items and
 prices*.
 
