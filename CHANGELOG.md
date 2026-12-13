@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.11.2
 
 ### Fixed
 - **Every table sorts by its columns.** On the Mac only the Market's table sorted when a column's header was clicked; now every table does (Production's recipes, your stock and the recipes to buy, Demand, Accounting, Cross-market, Portfolio and Bargains), by the value its column shows: an empty cell sorts after the others, and where less is better (days to sell, days to pay back) the unknown ones come last. A second click turns the order round; until a header is clicked the table keeps its own order. On Windows, Portfolio's and Bargains' tables now sort too.
