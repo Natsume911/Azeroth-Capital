@@ -19,6 +19,7 @@ extension LedgerLine {
         case "vendor_purchase": return L("Acquisto mercante", "Vendor purchase")
         case "vendor_sale": return L("Vendita mercante", "Vendor sale")
         case "crafted": return L("Creato", "Crafted")
+        case "service": return L("Servizio", "Service")
         default: return L("Altro", "Other")
         }
     }
@@ -93,6 +94,56 @@ extension DemandItemInfo {
     var demandRangeSortKey: Int { Int(String(mainBracket.prefix(while: { $0.isNumber }))) ?? -1 }
 
     var demandSoldSortKey: Double { soldPerDay ?? -Double.greatestFiniteMagnitude }
+}
+
+// MARK: - Services
+
+extension ServiceDemandDto {
+    /// The requests a listening hour; under 30 requests there is none.
+    var requestRateSortKey: Double { perHour ?? -Double.greatestFiniteMagnitude }
+
+    /// Who can make it, as the column says it.
+    var requestWhoSortKey: String { knownBy.isEmpty ? "—" : knownBy.joined(separator: ", ") }
+
+    /// The formula's gold price; one known by a character (nothing to buy)
+    /// or with no price sorts below every price.
+    var requestFormulaSortKey: Double {
+        guard knownBy.isEmpty, let price = formula?.price else { return -Double.greatestFiniteMagnitude }
+        return Double(price)
+    }
+
+    /// The verdict in words, as its chip says it.
+    var requestVerdictSortKey: String {
+        switch verdict {
+        case "asked_unknown": return L("Chiesto e non lo sai fare", "Asked for and you can't make it")
+        case "rarely": return L("Chiesto poco", "Rarely asked for")
+        case "not_enough": return L("Ascolto insufficiente", "Not enough listening")
+        default: return "—"
+        }
+    }
+}
+
+extension ServiceLineDto {
+    /// The tip; one not known sorts below every tip.
+    var serviceTipSortKey: Double { tip.map { Double($0) } ?? -Double.greatestFiniteMagnitude }
+
+    /// The own materials' value then, their cost, and the profit at cost;
+    /// one not known sorts below every amount.
+    var serviceValueSortKey: Double { ownValue.map { Double($0) } ?? -Double.greatestFiniteMagnitude }
+
+    var serviceCostSortKey: Double { ownCost.map { Double($0) } ?? -Double.greatestFiniteMagnitude }
+
+    var serviceProfitAtCostSortKey: Double { profitAtCost.map { Double($0) } ?? -Double.greatestFiniteMagnitude }
+
+    /// Whose materials, as the column says it.
+    var serviceMatsSortKey: String {
+        switch mats {
+        case "client": return L("del cliente", "client's")
+        case "own": return L("tuoi", "yours")
+        case "mixed": return L("misti", "mixed")
+        default: return "—"
+        }
+    }
 }
 
 // MARK: - Cross-market

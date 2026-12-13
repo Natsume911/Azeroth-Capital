@@ -46,6 +46,7 @@ pub mod paper;
 pub mod recipe_offers;
 mod refresh;
 pub mod reset_stock;
+pub mod services;
 mod settings;
 pub mod sheet;
 pub mod stock;

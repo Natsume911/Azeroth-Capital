@@ -42,6 +42,7 @@ pub mod pricing;
 pub mod recipe;
 pub mod record;
 pub mod routes;
+pub mod services;
 pub mod session;
 pub mod stats;
 pub mod track;

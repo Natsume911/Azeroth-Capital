@@ -7,39 +7,80 @@
 --            enchant link, or the recipe item that teaches it), a generic
 --            ask («LF enchanter», «cerco incantatore») or a slot and a stat
 --            with an optional number («+7 agi boots», «tempra sui
---            bracciali»). Other enchanters' advertisements are left out
---            (LFW, WTS, «offro», «vendo», a list of enchants), and so are the
---            player's own messages. A request is matched with the enchants
+--            bracciali»). Other enchanters' advertisements are no request
+--            (LFW, WTS, «offro», «vendo», a list of enchants): they are kept
+--            in this file's memory only, for the buyer's tab (who offers
+--            what, the last 30 minutes, 50 sellers at most). The player's
+--            own messages are left out. A request is matched with the enchants
 --            this character knows (`characters[guid].recipes` and
 --            `effects`, which the profession window records): a number
 --            picks the rank whose description (C_Spell.GetSpellDescription)
---            says it, no number the highest rank known; a generic ask is
---            kept as it is. Nothing is read while the game locks chat for
---            addons (C_ChatInfo.InChatMessagingLockdown) or one of its addon
+--            says it, no number the highest rank known (several ranks
+--            known and no number: the row says the choice instead of
+--            guessing); a generic ask is kept as it is. Nothing is read
+--            while the game locks chat for addons
+--            (C_ChatInfo.InChatMessagingLockdown) or one of its addon
 --            restrictions other than combat's is on (C_RestrictedActions,
 --            as Sessions.lua); a value the game keeps secret is left out.
---   Panel    «Richieste di incantamento»: who asks and how long ago, the
---            request, the enchant matched, the materials (held or missing,
---            at today's prices: Crafting.lua's one valuation) and the price
---            by the project's rule, never a typed figure: with the client's
---            materials a tip, with the player's at least what they are
---            worth plus the tip; the tip is the median of the player's own
---            past tips from three services on. «Rispondi» writes a short
---            whisper in the chat box and «Prepara annuncio» a line for the
---            Trade channel: the player presses Enter. It opens by itself
---            for a new request when the option is on (by default for a
---            character with Enchanting), never in combat (after it).
+--            Chat text is a stranger's: read up to MAX_READ bytes, shown
+--            only without the game's escape sequences, never a pattern or
+--            a format.
+--   Demand   while the character rests (a city, an inn: where services
+--            are sold) and chat is readable, the minutes listened and the
+--            asks seen are counted by hour and by week in the character's
+--            record (`demand`): the asks for an enchant it knows (by
+--            spell), for one it does not (by link or by slot, stat and
+--            number), the generic ones and those it could not read; and,
+--            for the asks counted, how far they went (a reply prepared, a
+--            reply sent, a trade opened, a service done), each once. Counts
+--            only: never a name, a GUID or a message's text.
+--   Panel    «Richieste di incantamento»: a row a request in two lines,
+--            who and what, then whether the materials are held and the
+--            price by the project's rule, never a typed figure: with the
+--            client's materials a tip, with the player's at least what they
+--            are worth plus the tip; the tip is the median of the player's
+--            own past tips from three services on; the player's own fee for
+--            that enchant (`fees`) when one is set. One button, «Rispondi»,
+--            writes a short whisper in the chat box (the row is marked
+--            «risposta preparata»; «risposta inviata» once the game says the
+--            player whispered that player, then «scambio aperto» and
+--            «servizio fatto»); «×» takes the row away; a right click opens
+--            the rest (what a generic ask was for, the fee). «Prepara
+--            annuncio» writes a line for the Trade channel: the player
+--            presses Enter. Its footer counts the last hour's asks for
+--            enchants the character does not know and, in one grey line,
+--            the session's requests, replies sent, trades and services (the
+--            services logged in its tooltip). It opens by itself for a new
+--            request when the option is on (by default for a character with
+--            Enchanting), never in combat (after it); a request the
+--            character can fulfil brings a short message in the middle of
+--            the screen and a soft sound (both on by default with
+--            Enchanting), at most once in 20 seconds, never in combat (after
+--            it) and not while the panel shows the requests.
+--   Buyer    the panel's second tab, «Cerco un incantamento», for anyone:
+--            an enchant picked by slot among those the account's
+--            characters recorded (`effects`) and the app's, what one cast's
+--            materials cost today and what the player holds, the price by
+--            the same rule, the enchanters seen offering it this session
+--            (a whisper to each written in the chat box) and a request for
+--            the Trade channel written in the chat box.
 --   Trade    with a player who asked, one line under the trade window: what
---            they asked and the materials they put in against the recipe's.
---            A completed trade whose enchant slot carries an enchantment is
---            logged as a service of the character (`services`): when, the
---            enchant, the money, the materials received, whose materials
---            they were and the tip. Never the other player's name.
+--            they asked and the materials they put in against the recipe's,
+--            and a warning when the money offered is below what the
+--            player's own materials still needed are worth. A completed
+--            trade whose enchant slot carries an enchantment is logged as a
+--            service of the character (`services`): when, the enchant, the
+--            money, the materials received, whose materials they were, what
+--            the player's own were worth today and what they were bought
+--            for (the addon's own purchase records), and the tip. Never the
+--            other player's name.
 --
 -- The addon never sends a chat message, never trades and never casts: each
--- of those stays the player's own key press or click. The requests and the
--- names of who sent them live in this file's memory only (the reply needs
--- the name), never in the saved variables; they go after 15 minutes.
+-- of those stays the player's own key press or click. The requests, the
+-- sellers seen and the names of who wrote them live in this file's memory
+-- only (a whisper needs the name), never in the saved variables; requests
+-- go after 15 minutes, sellers after 30. A fee the player types is the
+-- player's own price: never market data, never a statistic.
 
 local _, ns = ...
 local S = { list = {}, offset = 0 }
@@ -53,18 +94,50 @@ local function TL(lang, it, en)
 	return ns.T(it, en)
 end
 local floor = math.floor
+-- The colours the panel and the trade line write with.
+local GREEN, ORANGE, GREY = "|cff3fbf7f", "|cffff9933", "|cff9d9d9d"
+-- The app's gold (the panel's titles, the alert).
+local GOLD = { 0.85, 0.72, 0.4 }
 
 -- The same ask of the same player within DEDUPE seconds is one request; a
 -- request goes EXPIRE seconds after it was last seen; KEEP requests at
 -- most in memory; LOG services kept per character (the player's own
 -- record, kept beyond 30 days); ROWS shown at once.
-S.DEDUPE, S.EXPIRE, S.KEEP, S.LOG, S.ROWS = 300, 900, 30, 200, 5
+S.DEDUPE, S.EXPIRE, S.KEEP, S.LOG, S.ROWS = 300, 900, 30, 200, 8
+-- A chat message is read up to MAX_READ bytes and MAX_LINKS links: what a
+-- stranger writes costs the addon a bounded time.
+S.MAX_READ, S.MAX_LINKS = 512, 6
+-- The demand (`demand` in the character's record): a listening tick of
+-- about TICK seconds; buckets by HOUR and by WEEK (UTC epoch seconds),
+-- kept KEEP_H and KEEP_W; at most KEYS keys in a bucket's tables, the rest
+-- counted under OTHER.
+S.TICK, S.HOUR, S.WEEK = 60, 3600, 604800
+S.KEEP_H, S.KEEP_W = 30 * 86400, 400 * 86400
+S.KEYS, S.OTHER = 60, "other:0:0"
+
+-- Other enchanters' adverts: kept SELLER_KEEP seconds after they were last
+-- seen, SELLER_MAX sellers and SELLER_OFFERS enchants each at most; the
+-- buyer's tab shows SELLER_SHOW. An alert at most once in ALERT_GAP
+-- seconds.
+S.SELLER_KEEP, S.SELLER_MAX, S.SELLER_OFFERS, S.SELLER_SHOW = 1800, 50, 24, 5
+S.ALERT_GAP = 20
 
 -- What this session saw, for the self-test's note: requests recognised,
 -- chat messages skipped under the game's lockdown or restrictions (and
--- why, last), messages with a secret value, the trade's info messages.
+-- why, last), messages with a secret value, the trade's info messages, the
+-- seconds listened, the asks counted in the demand, the channels by the
+-- game's zone channel id, the whispers the game said the player sent.
 S.seen, S.skipped, S.secret = 0, 0, 0
 S.infoNames = {}
+S.listened = 0
+S.counted = { k = 0, x = 0, g = 0, u = 0 }
+S.channels = {}
+S.informs = 0
+-- The session's path of a request (each row once): n requests listed, p
+-- replies prepared, s replies sent, o trades opened, c services done.
+S.funnel = { n = 0, p = 0, s = 0, o = 0, c = 0 }
+-- The sellers seen (memory only): { name, who, at, last, lang, offers }.
+S.sellers = {}
 
 -- ------------------------------------------------------------ the text
 
@@ -83,17 +156,18 @@ end
 S.Cut = cut
 
 -- A text to show or to put in the chat box: no escape sequence, no
--- control character.
+-- control character. Every "|" goes: what is left can open no link, show
+-- no picture and change no colour.
 local function clean(s)
 	return (tostring(s or ""):gsub("|", ""):gsub("%c", " "))
 end
 
--- A chat message as it reads: links as their shown text, no colours or
--- pictures.
+-- A chat message as it reads: links as their shown text, no colours,
+-- pictures, name tokens or line breaks, read up to MAX_READ bytes.
 function S.Readable(msg)
-	local s = tostring(msg or "")
-	s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-	s = s:gsub("|H.-|h(.-)|h", "%1"):gsub("|T.-|t", " "):gsub("|A.-|a", " ")
+	local s = cut(tostring(msg or ""), S.MAX_READ)
+	s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|n", " ")
+	s = s:gsub("|H.-|h(.-)|h", "%1"):gsub("|T.-|t", " "):gsub("|A.-|a", " "):gsub("|K.-|k", " ")
 	s = clean(s):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
 	return cut(s, 255)
 end
@@ -150,6 +224,38 @@ for key, words in pairs(S.STATS) do
 	for _, w in ipairs(words) do STAT_OF[w] = key end
 end
 
+-- The slots and stats as the demand's keys write them ("boots:agi:7").
+S.X_SLOT = { boots = "boots", bracer = "bracer", chest = "chest", cloak = "cloak", gloves = "gloves", weapon = "weapon", twohand = "2h", shield = "shield" }
+S.X_STAT = { agility = "agi", strength = "str", stamina = "stam", intellect = "int", spirit = "spi", stats = "stats", health = "health", mana = "mana",
+	defense = "def", crusader = "crusader", fiery = "fiery" }
+-- And as the player reads them.
+local SLOT_LABEL = {
+	boots = { "Stivali", "Boots" }, bracer = { "Bracciali", "Bracers" }, chest = { "Petto", "Chest" }, cloak = { "Mantello", "Cloak" },
+	gloves = { "Guanti", "Gloves" }, weapon = { "Arma", "Weapon" }, twohand = { "Arma a due mani", "Two-hander" }, shield = { "Scudo", "Shield" },
+	other = { "Altro", "Other" },
+}
+-- Short, for the buyer's slot buttons.
+local SLOT_SHORT = {
+	boots = { "Stivali", "Boots" }, bracer = { "Bracciali", "Bracers" }, chest = { "Petto", "Chest" }, cloak = { "Mantello", "Cloak" },
+	gloves = { "Guanti", "Gloves" }, weapon = { "Arma", "Weapon" }, twohand = { "2 mani", "2H" }, shield = { "Scudo", "Shield" }, other = { "Altro", "Other" },
+}
+local STAT_LABEL = {
+	agility = { "Agilità", "Agility" }, strength = { "Forza", "Strength" }, stamina = { "Tempra", "Stamina" }, intellect = { "Intelletto", "Intellect" },
+	spirit = { "Spirito", "Spirit" }, stats = { "Statistiche", "Stats" }, health = { "Vita", "Health" }, mana = { "Mana", "Mana" },
+	defense = { "Difesa", "Defense" }, crusader = { "Crociato", "Crusader" }, fiery = { "Infuocata", "Fiery" },
+}
+S.SLOT_ORDER = { "boots", "bracer", "chest", "cloak", "gloves", "weapon", "twohand", "shield", "other" }
+local SLOT_RANK = {}
+for i, slot in ipairs(S.SLOT_ORDER) do SLOT_RANK[slot] = i end
+-- The stats as the classification offers them.
+S.STAT_ORDER = { "agility", "strength", "stamina", "intellect", "spirit", "stats", "health", "mana", "defense", "crusader", "fiery" }
+local function label2(t, key)
+	local l = t[key or ""]
+	return l and ns.T(l[1], l[2]) or tostring(key or "?")
+end
+S.SlotLabel = function(slot) return label2(SLOT_LABEL, slot) end
+S.StatLabel = function(stat) return label2(STAT_LABEL, stat) end
+
 -- Asking for an enchanter (a request with no enchant named).
 local GENERIC = {
 	" lf ench", " lfm ench", " lf an ench", " lf a ench", " looking for ench", " looking for an ench", " looking for a ench",
@@ -194,6 +300,17 @@ for _, w in ipairs({ "lf", "lfm", "need", "needs", "wtb", "any", "anyone", "anyb
 -- the game's order Minor < Lesser < (none) < Greater < Superior < Major.
 -- The Italian words are a guess, not read on the client.
 local RANKS = { minor = 1, minore = 1, lesser = 2, inferiore = 2, greater = 4, superiore = 4, superior = 5, eccellente = 5, major = 6, maggiore = 6 }
+
+-- The words of a recipe's name that are not its rank: the slots', the
+-- stats' and enchanting's.
+local VOCAB = {}
+for _, words in pairs(S.SLOTS) do
+	for _, w in ipairs(words) do
+		for part in w:gmatch("%S+") do VOCAB[part] = true end
+	end
+end
+for w in pairs(STAT_OF) do VOCAB[w] = true end
+for _, w in ipairs({ "enchant", "enchanting", "incanta", "incantare", "incantamento", "weapon", "2h" }) do VOCAB[w] = true end
 
 local function any(s, list)
 	for _, p in ipairs(list) do
@@ -272,14 +389,22 @@ end
 
 -- What a chat message asks, read alone: { seller, generic, ask, ench,
 -- lang ("it", "en" or nil), links = { { spell | item, name } }, asks = {
--- { slot, stat, n } } }. `whisper`: it was written to the player.
+-- { slot, stat, n } }, pairs (every slot and stat it names, asked or not:
+-- an advert's), hint (a slot, a stat or a number that made no ask),
+-- question, whisper }. `whisper`: it was written to the player. The
+-- first MAX_READ bytes and MAX_LINKS links are read; a link's name is
+-- plain text.
 function S.Read(msg, whisper)
 	if type(msg) ~= "string" then return nil end
-	local out = { links = {}, asks = {} }
-	local named, profession = 0, false
+	msg = cut(msg, S.MAX_READ)
+	local out = { links = {}, asks = {}, whisper = whisper and true or nil, question = msg:find("?", 1, true) ~= nil }
+	local named, profession, seen = 0, false, 0
 	for kind, data, shown in msg:gmatch("|H(%a+):([^|]*)|h(.-)|h") do
+		seen = seen + 1
+		if seen > S.MAX_LINKS then break end
 		local id = tonumber(data:match("^(%d+)"))
-		shown = shown:gsub("^%[", ""):gsub("%]$", "")
+		if id and (id < 1 or id > 2147483647) then id = nil end
+		shown = S.Readable(shown):gsub("^%[", ""):gsub("%]$", ""):gsub("^%s+", ""):gsub("%s+$", "")
 		local taught = shown:match("^[^:]+:%s*(.+)$")
 		if kind == "trade" or kind == "tradeskill" then
 			-- Only its owner can link a profession: an enchanter showing theirs.
@@ -298,7 +423,10 @@ function S.Read(msg, whisper)
 	out.generic = any(s, GENERIC)
 	out.ask = out.generic or any(s, ASK)
 	out.ench = any(s, ENCH)
-	local asks = pairsOf(events(s))
+	local ev = events(s)
+	local asks = pairsOf(ev)
+	out.pairs = asks
+	out.hint = #ev > 0 and #asks == 0
 	out.seller = profession or any(s, SELLER) or named >= 3 or (not out.ask and (any(s, SOFT_SELLER) or #asks >= 3))
 	-- A whisper that names enchanting asks the player.
 	if whisper and out.ench and not out.seller then out.generic = true end
@@ -381,6 +509,8 @@ end
 -- The description came: the recipe is read again.
 function S.SpellText(spell)
 	if spell then recipes[spell] = nil else recipes = {} end
+	-- The buyer's list is made again when it holds that spell.
+	if not spell or (ns.db and type(ns.db.effects) == "table" and ns.db.effects[spell]) then S.catalogue = nil end
 	if S.frame and S.frame:IsShown() and ns.Debounce then ns.Debounce("services", 0.5, S.Refresh) end
 end
 
@@ -413,11 +543,12 @@ function S.Known()
 	return out
 end
 
--- Whether this character enchants: the profession, or an enchant known.
-function S.Enchanter()
+-- Whether this character enchants: the profession, or an enchant known
+-- (`known`: S.Known(), when the caller has it).
+function S.Enchanter(known)
 	local D = ns.Disenchant
 	if D and D.Rank and D.Rank() ~= nil then return true end
-	return #S.Known() > 0
+	return #(known or S.Known()) > 0
 end
 
 -- Whether `a` is a higher rank than `b`: the figure its description says,
@@ -433,7 +564,9 @@ end
 -- description says the number, without a number the highest known. A
 -- weapon's enchant fits a two-hander when it has none of its own. Second
 -- value: true when the number could not be checked (descriptions not read
--- yet: the highest rank known among them). nil when none fits.
+-- yet: the highest rank known among them). Third: without a number and
+-- two ranks or more known, all of them, the lowest first (the row says
+-- the choice rather than guess it). nil when none fits.
 function S.Match(ask, known)
 	known = known or S.Known()
 	local exact, loose = {}, {}
@@ -468,7 +601,104 @@ function S.Match(ask, known)
 			if not pick or higher(r, pick) then pick = r end
 		end
 	end
-	return pick, unsure
+	local alts
+	if not ask.n and #list >= 2 then
+		alts = {}
+		for i, r in ipairs(list) do alts[i] = r end
+		table.sort(alts, function(a, b) return higher(b, a) end)
+	end
+	return pick, unsure, alts
+end
+
+-- A rank as its recipe's name says it, the words that are not the slot's
+-- or the stat's («Enchant Boots - Minor Agility»: «minor»; none: «base»),
+-- with the figure its description gives: «minor +1».
+function S.RankLabel(r)
+	local right = tostring(r.name or ""):match("%s%-%s(.+)$") or tostring(r.name or "")
+	local words = {}
+	for w in right:gmatch("%S+") do
+		local keep = false
+		for part in fold(w):gmatch("%S+") do
+			if not VOCAB[part] then keep = true end
+		end
+		if keep then words[#words + 1] = w end
+	end
+	local text = #words > 0 and clean(table.concat(words, " ")):lower() or T("base", "base")
+	if r.bonus then text = text .. " +" .. r.bonus end
+	return text
+end
+
+-- «a», «a o b», «a, b o c» / «a or b».
+local function orList(list)
+	if #list <= 1 then return list[1] or "" end
+	return table.concat(list, ", ", 1, #list - 1) .. T(" o ", " or ") .. list[#list]
+end
+
+-- The choice an ask with no number leaves: «Stivali: Agilità (minor +1 o
+-- greater +7?)».
+function S.AltText(alts)
+	local top = alts[#alts]
+	local labels = {}
+	for i, r in ipairs(alts) do labels[i] = S.RankLabel(r) end
+	return string.format("%s: %s (%s?)", S.SlotLabel(top.slot), S.StatLabel(top.stat), orList(labels))
+end
+
+-- The slot and the stat a folded name says: its first slot (a two-hander
+-- first), its first stat, the slot a stat names by itself.
+local function slotStat(key)
+	local slot, stat
+	for _, e in ipairs(events(key)) do
+		if e.kind == "slot" and (slot == nil or e.key == "twohand") then slot = e.key end
+		if e.kind == "stat" and stat == nil then stat = e.key end
+	end
+	return slot or (stat and IMPLIED[stat]), stat
+end
+
+-- An ask's key in the demand: «boots:agi:7», «weapon:crusader:0» (a
+-- number past 1000 is no rank: 0).
+function S.AskKey(a)
+	local slot, stat = S.X_SLOT[a.slot or ""], S.X_STAT[a.stat or ""]
+	if not (slot and stat) then return S.OTHER end
+	local n = tonumber(a.n)
+	n = (n and n >= 0 and n <= 1000) and floor(n) or 0
+	return string.format("%s:%s:%d", slot, stat, n)
+end
+
+-- And as the player reads it: «Stivali: Agilità +9», «Crociato».
+function S.AskLabel(a)
+	local text = (IMPLIED[a.stat] == a.slot) and S.StatLabel(a.stat) or (S.SlotLabel(a.slot) .. ": " .. S.StatLabel(a.stat))
+	local n = tonumber(a.n)
+	if n and n > 0 and n <= 1000 then text = text .. " +" .. floor(n) end
+	return text
+end
+
+-- The enchant a recipe's name (as the client writes it) is, among those
+-- the account's characters recorded: its spell, or nil.
+local function effectByName(name)
+	local key = fold(name)
+	local effects = ns.db and type(ns.db.effects) == "table" and ns.db.effects or {}
+	for spell, rec in pairs(effects) do
+		if type(rec) == "table" and type(spell) == "number" and fold(clean(rec.name)) == key then return spell end
+	end
+	return nil
+end
+
+-- A link to an enchant the character does not know: its key in the
+-- demand («spell:20011»; a recipe item's enchant by its spell when an
+-- account's character recorded it, else by its slot and stat,
+-- «bracer:stam:0»), its label and, for the latter, the ask it makes. nil
+-- when nothing in it can be read.
+function S.LinkKey(l)
+	local spell = l.spell or (l.name and effectByName(l.name))
+	if spell then
+		local rec = ns.db and type(ns.db.effects) == "table" and ns.db.effects[spell]
+		local name = type(rec) == "table" and rec.name or l.name or ("#" .. spell)
+		return "spell:" .. floor(spell), cut(S.ShortName(clean(name)), 40)
+	end
+	local slot, stat = slotStat(fold(l.name))
+	if not (slot and stat) then return nil end
+	local a = { slot = slot, stat = stat }
+	return S.AskKey(a), S.AskLabel(a), a
 end
 
 -- The known enchant a text names (a link's, the trade window's): by its
@@ -508,18 +738,29 @@ function S.Named(text, known)
 	return found
 end
 
--- The requests a read message makes this character able to answer: {
--- spell, unsure } for each enchant it asks for and is known, or one {
--- generic = true } for an ask with no enchant named. A message naming an
--- enchant not known gives none.
-function S.Resolve(read, known)
-	local out, seen = {}, {}
+-- What a read message asks of this character: { rows = { { spell, unsure,
+-- alts } for each enchant it asks for and is known, or one { generic =
+-- true } for an ask with no enchant named }, unknown = { { key, label }
+-- for each enchant asked that is not known }, kind = "specific" (an
+-- enchant named, known or not) | "generic" | "unread" (it asks for an
+-- enchanter, by the generic words or by naming enchanting, but its
+-- enchant could not be read: a slot, a stat or a link with no enchant
+-- made of it) | nil (no ask; an advertisement) }.
+function S.Classify(read, known)
+	local out = { rows = {}, unknown = {} }
 	if not read or read.seller then return out end
 	known = known or S.Known()
-	local function add(r, unsure)
+	local seen, missed, unread = {}, {}, false
+	local function add(r, unsure, alts)
 		if r and not seen[r.spell] then
 			seen[r.spell] = true
-			out[#out + 1] = { spell = r.spell, unsure = unsure or nil }
+			out.rows[#out.rows + 1] = { spell = r.spell, unsure = unsure or nil, alts = alts }
+		end
+	end
+	local function miss(key, label, ask)
+		if key and not missed[key] then
+			missed[key] = true
+			out.unknown[#out.unknown + 1] = { key = key, label = label, ask = ask }
 		end
 	end
 	for _, l in ipairs(read.links) do
@@ -527,11 +768,35 @@ function S.Resolve(read, known)
 		for _, k in ipairs(known) do
 			if l.spell and k.spell == l.spell then r = k end
 		end
-		add(r or S.Named(l.name, known))
+		r = r or S.Named(l.name, known)
+		if r then
+			add(r)
+		else
+			local key, label, ask = S.LinkKey(l)
+			if key then miss(key, label, ask) else unread = true end
+		end
 	end
-	for _, a in ipairs(read.asks) do add(S.Match(a, known)) end
-	if #out == 0 and read.generic and #read.links == 0 and #read.asks == 0 then out[1] = { generic = true } end
+	for _, a in ipairs(read.asks) do
+		local r, unsure, alts = S.Match(a, known)
+		if r then add(r, unsure, alts) else miss(S.AskKey(a), S.AskLabel(a), a) end
+	end
+	if #out.rows > 0 or #out.unknown > 0 then
+		out.kind = "specific"
+	elseif read.generic and #read.links == 0 and #read.asks == 0 then
+		out.rows[1] = { generic = true }
+		-- «LF enchanter for boots»: a generic ask in the panel, an ask not
+		-- read in the demand.
+		out.kind = read.hint and "unread" or "generic"
+	elseif unread or read.generic or (read.ench and (read.ask or read.question or read.whisper)) then
+		out.kind = "unread"
+	end
 	return out
+end
+
+-- The requests a read message makes this character able to answer (the
+-- rows of S.Classify).
+function S.Resolve(read, known)
+	return S.Classify(read, known).rows
 end
 
 -- -------------------------------------------------- materials and price
@@ -646,10 +911,73 @@ function S.TipText(lang)
 	return TL(lang, "mancia libera", "tip as you like")
 end
 
+-- ------------------------------------------------------ the player's fee
+-- `fees = { [spellID] = copper }` in the character's record: the price the
+-- player chose for an enchant it knows. It is the player's own: shown as
+-- theirs, never a market figure or a statistic (the tips and their median
+-- come from the services' money only).
+
+-- The fee set for an enchant, in copper; nil when none.
+function S.Fee(spell)
+	local c = charRecord()
+	local v = spell and c and type(c.fees) == "table" and tonumber(c.fees[spell]) or nil
+	if not v or v ~= v or v <= 0 then return nil end
+	return floor(v)
+end
+
+-- Sets the fee of an enchant (copper); 0 or nil clears it. Returns true
+-- when the table changed.
+function S.SetFee(spell, copper)
+	spell = tonumber(spell)
+	if not spell or spell <= 0 then return false end
+	copper = floor(tonumber(copper) or 0)
+	if copper <= 0 then
+		local c = charRecord()
+		if not (c and type(c.fees) == "table" and c.fees[spell]) then return false end
+		c.fees[spell] = nil
+		if next(c.fees) == nil then c.fees = nil end
+	else
+		local c = ns.Char()
+		if not c then return false end
+		c.fees = type(c.fees) == "table" and c.fees or {}
+		c.fees[spell] = copper
+	end
+	S.Refresh()
+	return true
+end
+
+-- An amount as the player types it: «3g», «2g 50s», «75s», «1g50s20c», a
+-- bare number of gold («3», «2,5»). "" and «0» are 0 (no fee); nil when it
+-- cannot be read or passes a million gold.
+function S.ParseMoney(text)
+	local s = tostring(text or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+	if s == "" then return 0 end
+	local bare = s:match("^(%d+[%.,]?%d*)$")
+	if bare then
+		local v = tonumber((bare:gsub(",", ".")))
+		if not v or v > 1000000 then return nil end
+		return floor(v * 10000 + 0.5)
+	end
+	local total, units = 0, { g = 10000, s = 100, c = 1 }
+	local left = s:gsub("(%d+)%s*([gsc])", function(n, u)
+		total = total + tonumber(n) * units[u]
+		return " "
+	end)
+	if left:find("%S") or total > 1000000 * 10000 then return nil end
+	return total
+end
+
 -- The price by the project's rule, never a typed figure: with the client's
 -- materials a tip; with the player's, at least what they are worth plus
 -- the tip. `m`: S.Materials (nil for a generic ask: the first line only).
-function S.PriceLines(m, lang)
+-- With the player's own fee for the enchant (`fee`, copper): that fee,
+-- said as theirs, and what their materials are worth.
+function S.PriceLines(m, lang, fee)
+	if fee then
+		local out = { string.format(TL(lang, "La mia tariffa: %s (+ materiali se sono miei)", "My fee: %s (+ materials if mine)"), ns.Coins(fee)) }
+		if m and m.cost then out[2] = string.format(TL(lang, "I miei materiali valgono %s", "My materials are worth %s"), ns.Coins(m.cost)) end
+		return out
+	end
 	local out = { TL(lang, "Con i tuoi materiali: ", "With your materials: ") .. S.TipText(lang) }
 	if m then
 		if m.cost then
@@ -661,10 +989,28 @@ function S.PriceLines(m, lang)
 	return out
 end
 
+-- The row's warning when the player's fee is below what their materials
+-- for one cast are worth today; nil otherwise.
+function S.FeeWarning(fee, m)
+	if not (fee and m and m.cost and fee < m.cost) then return nil end
+	return string.format(T("sotto il valore dei tuoi materiali (%s)", "below your materials' value (%s)"), ns.Coins(m.cost))
+end
+
+-- What the player paid for a unit of an item, on average: the addon's own
+-- purchase records of this character (Queue.Record, the same ns.Paid that
+-- the tooltips' «Pagate …» line reads) and the app's figure for older
+-- units; nil when no purchase is known.
+function S.PaidUnit(id)
+	if not (id and ns.Paid) then return nil end
+	local ok, p = pcall(ns.Paid, id, 1e9)
+	local unit = ok and type(p) == "table" and tonumber(p.unit) or nil
+	return (unit and unit > 0) and unit or nil
+end
+
 -- ------------------------------------------------------------- requests
 
 local function shortName(who)
-	return (tostring(who or ""):match("^([^%-]+)")) or tostring(who or "")
+	return clean((tostring(who or ""):match("^([^%-]+)")) or tostring(who or ""))
 end
 
 local function own(sender, guid)
@@ -767,6 +1113,8 @@ function S.Add(row, now)
 				return r, false
 			elseif not row.generic and r.generic then
 				table.remove(S.list, i)
+				-- The same player's ask, now told: not one more request.
+				row.replaced = true
 			end
 		end
 	end
@@ -784,15 +1132,6 @@ function S.Dismiss(row)
 	S.Refresh()
 end
 
--- A player served: their requests leave the panel.
-function S.Forget(name)
-	name = shortName(name)
-	for i = #S.list, 1, -1 do
-		if S.list[i].name == name then table.remove(S.list, i) end
-	end
-	S.Refresh()
-end
-
 -- The newest request of a player (their specific ask before a generic one).
 function S.RowOf(name)
 	name = shortName(name)
@@ -803,16 +1142,607 @@ function S.RowOf(name)
 	return best
 end
 
+-- --------------------------------------------------- a request's path
+-- Each row goes, at most once each: "p" a reply prepared (Rispondi wrote
+-- it in the chat box: the Enter is the player's, never counted as sent),
+-- "s" a reply sent (the game's CHAT_MSG_WHISPER_INFORM: the player
+-- whispered that player), "o" a trade opened with them, "c" a service
+-- done for them. The session counts each row once; the demand counts an
+-- ask once, in the hour and the week the ask was counted in, and only an
+-- ask that was counted (`row.ask`, from S.Tally).
+S.STEP = { p = "prepared", s = "sent", o = "traded", c = "served" }
+
+function S.Mark(row, step, now)
+	local flag = S.STEP[step]
+	if not (row and flag) or row[flag] then return false end
+	row[flag] = true
+	S.funnel[step] = S.funnel[step] + 1
+	local a = row.ask
+	if type(a) == "table" and not a.gone and not a[step] and a.h and a.w then
+		a[step] = true
+		S.Demand(step, nil, 1, now or ns.Now(), a.h, a.w)
+	end
+	return true
+end
+
+-- The furthest step of a row, as the row says it; nil before a reply.
+local STEP_TEXT = {
+	{ "served", "servizio fatto", "service done" }, { "traded", "scambio aperto", "trade opened" },
+	{ "sent", "risposta inviata", "reply sent" }, { "prepared", "risposta preparata", "reply prepared" },
+}
+function S.StepText(row)
+	for _, s in ipairs(STEP_TEXT) do
+		if row[s[1]] then return T(s[2], s[3]) end
+	end
+	return nil
+end
+
+-- The game says the player whispered `target` (CHAT_MSG_WHISPER_INFORM:
+-- text, then the player whispered): the rows of that player, with or
+-- without their realm as the rows' dedupe compares names, are marked
+-- «risposta inviata». The text is not read. Returns the rows marked.
+function S.OnWhisperSent(_, target)
+	S.informs = S.informs + 1
+	if S.Blocked() or ns.Secret(target) or type(target) ~= "string" or target == "" then return 0 end
+	local name, n, now = shortName(target), 0, ns.Now()
+	for _, r in ipairs(S.Active()) do
+		if r.name == name and S.Mark(r, "s", now) then n = n + 1 end
+	end
+	if n > 0 then S.Refresh() end
+	return n
+end
+
+-- The footer's line: «Questa sessione: 12 richieste > 5 risposte inviate >
+-- 2 scambi > 2 servizi»; nil before the first request or service.
+function S.FunnelText()
+	local f = S.funnel
+	if f.n == 0 and f.c == 0 then return nil end
+	local function part(n, it1, itn, en1, enn)
+		if n == 1 then return "1 " .. T(it1, en1) end
+		return n .. " " .. T(itn, enn)
+	end
+	return T("Questa sessione: ", "This session: ") .. table.concat({
+		part(f.n, "richiesta", "richieste", "request", "requests"),
+		part(f.s, "risposta inviata", "risposte inviate", "reply sent", "replies sent"),
+		part(f.o, "scambio", "scambi", "trade", "trades"),
+		part(f.c, "servizio", "servizi", "service", "services"),
+	}, " > ")
+end
+
+-- ------------------------------------------------------------ the demand
+-- In the character's record, counts only (docs/ADDON.md, «demand»):
+--   demand = { v = 1, h = { [hourStart] = bucket }, w = { [weekStart] = bucket } }
+--   bucket = { l = seconds listened, g = generic asks, u = asks not read,
+--              k = { [spellID] = asks for an enchant the character knows },
+--              x = { [key] = asks for one it does not know },
+--              p, s, o, c = of the asks counted in this bucket, those whose
+--              reply was prepared, sent, a trade opened, a service done
+--              (each ask once; absent while 0) }
+-- hourStart = floor(t / 3600) * 3600, weekStart = floor(t / 604800) *
+-- 604800, t the game's UTC epoch seconds (ns.Now); hours kept 30 days,
+-- weeks 400. x's keys: "spell:<id>" for a link, else "<slot>:<stat>:<n>"
+-- (S.X_SLOT, S.X_STAT, the number or 0); past KEYS keys, "other:0:0".
+
+-- The demand table of the character, created when `create`; nil for a
+-- table of another version of the schema, which is left as it is.
+function S.DemandTable(create)
+	local c = charRecord() or (create and ns.Char()) or nil
+	if not c then return nil end
+	local d = c.demand
+	if type(d) ~= "table" then
+		if not create then return nil end
+		d = { v = 1, h = {}, w = {} }
+		c.demand = d
+	end
+	if d.v == nil then d.v = 1 end
+	if d.v ~= 1 then return nil end
+	if type(d.h) ~= "table" then d.h = {} end
+	if type(d.w) ~= "table" then d.w = {} end
+	return d
+end
+
+-- The hour and the week `now` falls in.
+function S.Starts(now)
+	return floor(now / S.HOUR) * S.HOUR, floor(now / S.WEEK) * S.WEEK
+end
+
+-- Removes the hours older than 30 days and the weeks older than 400: at
+-- login, and when writing (once an hour). Returns how many went.
+function S.Prune(now, d, force)
+	d = d or S.DemandTable(false)
+	if not d then return 0 end
+	now = now or ns.Now()
+	local hour, week = S.Starts(now)
+	if not force and S.prunedAt == hour and S.prunedFor == d then return 0 end
+	S.prunedAt, S.prunedFor = hour, d
+	local gone = 0
+	for start in pairs(d.h) do
+		if type(start) ~= "number" or start < hour - S.KEEP_H then
+			d.h[start] = nil
+			gone = gone + 1
+		end
+	end
+	for start in pairs(d.w) do
+		if type(start) ~= "number" or start < week - S.KEEP_W then
+			d.w[start] = nil
+			gone = gone + 1
+		end
+	end
+	return gone
+end
+
+local function bucketAt(set, start, create)
+	local b = set[start]
+	if type(b) ~= "table" then
+		if not create then return nil end
+		b = {}
+		set[start] = b
+	end
+	b.l, b.g, b.u = floor(tonumber(b.l) or 0), floor(tonumber(b.g) or 0), floor(tonumber(b.u) or 0)
+	if type(b.k) ~= "table" then b.k = {} end
+	if type(b.x) ~= "table" then b.x = {} end
+	for f in pairs(S.STEP) do
+		local v = floor(tonumber(b[f]) or 0)
+		b[f] = v > 0 and v or nil
+	end
+	return b
+end
+
+local function keys(t, skip)
+	local n = 0
+	for k in pairs(t) do
+		if k ~= skip then n = n + 1 end
+	end
+	return n
+end
+
+-- One more ask in a bucket's k or x: a new key past KEYS goes to OTHER
+-- (x keeps a place for it).
+local function addKey(b, field, key)
+	local t = b[field]
+	if t[key] == nil then
+		local room = field == "x" and (S.KEYS - 1) or S.KEYS
+		if keys(t, field == "x" and S.OTHER or nil) >= room then t, key = b.x, S.OTHER end
+	end
+	t[key] = floor(tonumber(t[key]) or 0) + 1
+end
+
+-- Adds to the buckets of `now` (or of the hour and week given): `field`
+-- "l" (`n` seconds), "g" or "u" (`n` asks, negative to take one back),
+-- "k" or "x" (one ask for `key`), "p", "s", "o" or "c" (a step of an ask
+-- counted, absent while 0). Returns the hour and the week written.
+function S.Demand(field, key, n, now, hour, week)
+	now = now or ns.Now()
+	local h0, w0 = S.Starts(now)
+	hour, week = hour or h0, week or w0
+	local d = S.DemandTable(n > 0)
+	if not d then return hour, week end
+	S.Prune(now, d)
+	for _, pair in ipairs({ { d.h, hour }, { d.w, week } }) do
+		local b = bucketAt(pair[1], pair[2], n > 0)
+		if b then
+			if field == "k" or field == "x" then
+				addKey(b, field, key)
+			else
+				local v = math.max(0, floor(tonumber(b[field]) or 0) + floor(n))
+				if S.STEP[field] and v == 0 then v = nil end
+				b[field] = v
+			end
+		end
+	end
+	return hour, week
+end
+
+-- Whether the player rests (a city, an inn), as the game says it.
+local function resting()
+	if type(IsResting) ~= "function" then return false end
+	local ok, r = pcall(IsResting)
+	return ok and not ns.Secret(r) and r == true
+end
+
+-- Whether the asks heard now count: resting, chat readable.
+function S.Listening()
+	return resting() and S.Blocked() == nil
+end
+
+-- A listening tick (about every TICK seconds): the seconds since the last
+-- one, while an enchanter rests and chat is readable. Returns them.
+function S.ListenTick(now)
+	now = now or ns.Now()
+	local last = S.lastTick
+	S.lastTick = now
+	local dt = last and (now - last) or S.TICK
+	-- A tick held up (a loading screen) counts one tick and one more.
+	dt = floor(math.min(dt, S.TICK * 2))
+	if dt <= 0 or not S.Listening() or not S.Enchanter() then return 0 end
+	S.listened = S.listened + dt
+	S.Demand("l", nil, dt, now)
+	return dt
+end
+
+-- Each player's asks counted lately (memory only): their last message,
+-- each specific ask's record by key ("k:<spell>", "x:<key>"), the generic
+-- and the unread ask counted, the last specific. A record { seen | at, h, w
+-- (the hour and week it was counted in), field, key, p, s, o, c } is what a
+-- row's path is counted against (`row.ask`).
+local senders = {}
+
+local function counted(field, n)
+	S.counted[field] = math.max(0, S.counted[field] + n)
+end
+
+-- Counts a classified message in the demand, once per ask: the same
+-- player's same ask within DEDUPE seconds of the last counts once, as the
+-- panel's row; a specific ask takes the place of the same player's
+-- generic or unread one (taken back), and a generic or unread ask beside
+-- their specific one adds nothing. Returns the fields counted and the
+-- asks' records by row ("k:<spell>", or "generic").
+function S.Tally(name, cls, now)
+	if not (cls and cls.kind) then return nil end
+	-- A table of another version of the schema: nothing is counted.
+	if not S.DemandTable(true) then return nil end
+	now = now or ns.Now()
+	for n, p in pairs(senders) do
+		if now - p.last > S.DEDUPE then senders[n] = nil end
+	end
+	local p = senders[name]
+	if not p then
+		p = { asks = {} }
+		senders[name] = p
+	end
+	p.last = now
+	local out, recs = {}, {}
+	-- An ask's record: a new one unless the same was seen within DEDUPE.
+	local function once(key)
+		local rec = p.asks[key]
+		if rec and now - rec.seen <= S.DEDUPE then
+			rec.seen = now
+			return false, rec
+		end
+		rec = { seen = now }
+		p.asks[key] = rec
+		return true, rec
+	end
+	if cls.kind == "specific" then
+		local before
+		for _, field in ipairs({ "g", "u" }) do
+			local e = p[field]
+			if e and not e.gone and not e.moved and now - e.at <= S.DEDUPE then
+				S.Demand(field, nil, -1, now, e.h, e.w)
+				counted(field, -1)
+				e.gone = true
+				before = before or e
+			end
+		end
+		for _, f in ipairs(cls.rows) do
+			if f.spell then
+				local new, rec = once("k:" .. f.spell)
+				if new then
+					rec.field, rec.key = "k", f.spell
+					rec.h, rec.w = S.Demand("k", f.spell, 1, now)
+					counted("k", 1)
+					out[#out + 1] = "k"
+					-- The steps of the generic ask it replaces stay where they
+					-- were counted, and are not counted again.
+					for step in pairs(before and S.STEP or {}) do rec[step] = before[step] end
+				end
+				recs["k:" .. f.spell] = rec
+			end
+		end
+		for _, u in ipairs(cls.unknown) do
+			local new, rec = once("x:" .. u.key)
+			if new then
+				rec.field, rec.key = "x", u.key
+				rec.h, rec.w = S.Demand("x", u.key, 1, now)
+				counted("x", 1)
+				out[#out + 1] = "x"
+			end
+		end
+		p.specific = now
+		return out, recs
+	end
+	local field = cls.kind == "generic" and "g" or "u"
+	if p.specific and now - p.specific <= S.DEDUPE then return out, recs end
+	local e = p[field]
+	if e and now - e.at <= S.DEDUPE then
+		e.at = now
+		recs.generic = e
+		return out, recs
+	end
+	local h, w = S.Demand(field, nil, 1, now)
+	e = { at = now, h = h, w = w, field = field }
+	p[field] = e
+	counted(field, 1)
+	out[1] = field
+	recs.generic = e
+	return out, recs
+end
+
+-- The asks for enchants not known seen in the last hour (memory only, for
+-- the panel's footer): { at, who, key, label, ask }, the same player's
+-- same ask once within DEDUPE seconds.
+S.unknownSeen = {}
+
+local function noteUnknown(name, list, now)
+	local log = S.unknownSeen
+	for i = #log, 1, -1 do
+		if now - log[i].at > 3600 then table.remove(log, i) end
+	end
+	for _, u in ipairs(list) do
+		local same
+		for _, e in ipairs(log) do
+			if e.who == name and e.key == u.key and now - e.last <= S.DEDUPE then same = e end
+		end
+		if same then
+			same.last = now
+		elseif #log < 200 then
+			log[#log + 1] = { at = now, last = now, who = name, key = u.key, label = clean(u.label), ask = u.ask }
+		end
+	end
+end
+
+-- The footer: «Ultima ora: 4 richieste che non sai fare (Crociato ×2,
+-- Stivali: Agilità +9, …)»; nil when none.
+function S.UnknownText(now)
+	now = now or ns.Now()
+	local groups, order, n = {}, {}, 0
+	for _, e in ipairs(S.unknownSeen) do
+		if now - e.at <= 3600 then
+			n = n + 1
+			local g = groups[e.key]
+			if not g then
+				-- Said in the addon's language of now when it is words.
+				g = { label = e.ask and S.AskLabel(e.ask) or e.label, n = 0, first = #order }
+				groups[e.key] = g
+				order[#order + 1] = g
+			end
+			g.n = g.n + 1
+		end
+	end
+	if n == 0 then return nil end
+	table.sort(order, function(a, b)
+		if a.n ~= b.n then return a.n > b.n end
+		return a.first < b.first
+	end)
+	local parts = {}
+	for i, g in ipairs(order) do
+		if i > 3 then
+			parts[#parts + 1] = "…"
+			break
+		end
+		parts[#parts + 1] = g.n > 1 and (g.label .. " ×" .. g.n) or g.label
+	end
+	local list = table.concat(parts, ", ")
+	if n == 1 then return string.format(T("Ultima ora: 1 richiesta che non sai fare (%s)", "Last hour: 1 request you cannot do (%s)"), list) end
+	return string.format(T("Ultima ora: %d richieste che non sai fare (%s)", "Last hour: %d requests you cannot do (%s)"), n, list)
+end
+
+-- -------------------------------------------- a generic ask, told after
+-- Once the player has talked to them, a generic row («cerca un
+-- incantatore») can say what it was for: an enchant the character knows,
+-- or one it cannot make (a slot and a stat). Once per row: the row shows
+-- it, and the ask's count moves, in the hour and the week it was counted
+-- in, from g (or u, an ask not read) to k[spellID] (or x["slot:stat:0"]).
+-- An ask that was not counted (not resting) moves nothing.
+
+-- The enchants known, to choose from: by slot and stat, the highest rank
+-- first.
+function S.KnownChoices()
+	local list = S.Known()
+	table.sort(list, function(a, b)
+		local ra, rb = SLOT_RANK[a.slot or "other"] or 99, SLOT_RANK[b.slot or "other"] or 99
+		if ra ~= rb then return ra < rb end
+		local sa, sb = a.stat and S.StatLabel(a.stat) or "~", b.stat and S.StatLabel(b.stat) or "~"
+		if sa ~= sb then return sa < sb end
+		return a.spell ~= b.spell and higher(a, b)
+	end)
+	return list
+end
+
+-- `choice`: { spell } (an enchant known) or { slot, stat } (one not
+-- known). Returns true when the row was told now.
+function S.ClassifyRow(row, choice, now)
+	if not (row and row.generic) or row.classified or type(choice) ~= "table" then return false end
+	now = now or ns.Now()
+	local field, key, ask
+	if choice.spell then
+		local known
+		for _, r in ipairs(S.Known()) do
+			if r.spell == choice.spell then known = r end
+		end
+		if not known then return false end
+		field, key = "k", choice.spell
+	else
+		if not (S.X_SLOT[choice.slot or ""] and S.X_STAT[choice.stat or ""]) then return false end
+		ask = { slot = choice.slot, stat = choice.stat }
+		field, key = "x", S.AskKey(ask)
+	end
+	local a = row.ask
+	if type(a) == "table" and not a.gone and not a.moved and a.h and a.w and (a.field == "g" or a.field == "u") then
+		S.Demand(a.field, nil, -1, now, a.h, a.w)
+		counted(a.field, -1)
+		S.Demand(field, key, 1, now, a.h, a.w)
+		counted(field, 1)
+		a.field, a.key, a.moved, a.seen = field, key, true, now
+		-- The same ask from them a moment later is this one.
+		local p = senders[row.name]
+		if p then p.asks[field .. ":" .. key] = a end
+	end
+	row.classified = true
+	if field == "k" then
+		row.spell, row.generic, row.unsure, row.alts = key, nil, nil, nil
+		row.key = row.name .. "|" .. key
+	else
+		row.unknownAsk = ask
+		noteUnknown(row.name, { { key = key, label = S.AskLabel(ask), ask = ask } }, now)
+	end
+	S.Refresh()
+	return true
+end
+
 -- The index of the Trade channel the game numbers for this character, as
 -- its own messages say (zone channel 2); nil until one was seen.
 S.tradeIndex = nil
 
--- A chat message: a request this character can answer is listed. Returns
--- the requests added or refreshed (for the tests).
-function S.OnChat(event, msg, sender, _, _, _, _, zoneChannelID, channelIndex, channelBase, _, _, guid)
-	if event == "CHAT_MSG_CHANNEL" and not ns.Secret(zoneChannelID) and tonumber(zoneChannelID) == 2 and not ns.Secret(channelIndex) and tonumber(channelIndex) then
-		S.tradeIndex = tonumber(channelIndex)
+-- A channel message: its zone channel id and base name, never secret (the
+-- self-test's note lists them: which ids Forever's channels have).
+function S.NoteChannel(zoneChannelID, channelBase, channelIndex)
+	local z = not ns.Secret(zoneChannelID) and tonumber(zoneChannelID)
+	if not z then return end
+	if z == 2 and not ns.Secret(channelIndex) and tonumber(channelIndex) then S.tradeIndex = tonumber(channelIndex) end
+	if z <= 0 or S.channels[z] then return end
+	local n = 0
+	for _ in pairs(S.channels) do n = n + 1 end
+	if n >= 12 then return end
+	S.channels[z] = (type(channelBase) == "string" and not ns.Secret(channelBase) and channelBase ~= "") and cut(clean(channelBase), 24) or "?"
+end
+
+-- ---------------------------------------------------- other enchanters
+-- Their adverts are no request; the buyer's tab shows who offers what. In
+-- this file's memory only, never saved: the seller's name (a whisper needs
+-- it), when, the language and the enchants the advert names.
+
+-- An advert's enchants: { key, spell, name (folded), slot, stat, n }: a
+-- link's spell (a recipe item's by the spell your characters recorded under
+-- the name it teaches, else that name), and each slot and stat it names,
+-- with its number. SELLER_OFFERS at most.
+function S.Offers(read)
+	local out, seen = {}, {}
+	local function add(o)
+		if o.key and not seen[o.key] and #out < S.SELLER_OFFERS then
+			seen[o.key] = true
+			out[#out + 1] = o
+		end
 	end
+	for _, l in ipairs(read and read.links or {}) do
+		local name = (type(l.name) == "string" and l.name ~= "") and cut(fold(l.name), 80) or nil
+		local spell = l.spell or (l.name and effectByName(l.name))
+		if spell then
+			add({ key = "spell:" .. floor(spell), spell = spell, name = name })
+		elseif name then
+			add({ key = "name:" .. name, name = name })
+		end
+	end
+	for _, a in ipairs(read and read.pairs or {}) do
+		add({ key = S.AskKey(a), slot = a.slot, stat = a.stat, n = a.n })
+	end
+	return out
+end
+
+-- The sellers not seen for SELLER_KEEP seconds go.
+function S.ExpireSellers(now)
+	now = now or ns.Now()
+	for i = #S.sellers, 1, -1 do
+		if now - S.sellers[i].last > S.SELLER_KEEP then table.remove(S.sellers, i) end
+	end
+end
+
+-- An advert: its seller kept with the enchants it names (a seller already
+-- kept is refreshed and adds them; a new one naming none is not kept).
+-- SELLER_MAX sellers at most, the one seen longest ago leaves.
+function S.NoteSeller(sender, read, now)
+	now = now or ns.Now()
+	S.ExpireSellers(now)
+	local name = shortName(sender)
+	if name == "" then return nil end
+	local offers = S.Offers(read)
+	local s
+	for _, x in ipairs(S.sellers) do
+		if x.name == name then s = x end
+	end
+	if not s then
+		if #offers == 0 then return nil end
+		s = { name = name, at = now, offers = {} }
+		S.sellers[#S.sellers + 1] = s
+		while #S.sellers > S.SELLER_MAX do
+			local old = 1
+			for i, x in ipairs(S.sellers) do
+				if x.last and x.last < (S.sellers[old].last or now) then old = i end
+			end
+			table.remove(S.sellers, old)
+		end
+	end
+	s.who, s.last, s.lang = clean(sender), now, read.lang or s.lang
+	local have = {}
+	for _, o in ipairs(s.offers) do have[o.key] = true end
+	for _, o in ipairs(offers) do
+		if not have[o.key] and #s.offers < S.SELLER_OFFERS then
+			have[o.key] = true
+			s.offers[#s.offers + 1] = o
+		end
+	end
+	if S.frame and S.frame:IsShown() and S.Mode() == "buyer" then S.Refresh() end
+	return s
+end
+
+-- Whether an advert's enchant is the catalogue's entry `e`: the same
+-- spell, the same name, or the same slot and stat (its number, when the
+-- advert gives one, among those the entry's description says).
+local function fits(o, e)
+	if o.spell and o.spell == e.spell then return true end
+	if o.name and o.name == (e.r and e.r.key or fold(e.name)) then return true end
+	if o.slot and o.stat and o.slot == e.slot and o.stat == e.stat then
+		if not o.n or o.n == 0 then return true end
+		return e.r ~= nil and e.r.nums[o.n] == true
+	end
+	return false
+end
+
+-- The sellers seen offering `e` this session, the last seen first.
+function S.SellersFor(e, now)
+	now = now or ns.Now()
+	S.ExpireSellers(now)
+	local out = {}
+	if not e then return out end
+	for _, s in ipairs(S.sellers) do
+		for _, o in ipairs(s.offers) do
+			if fits(o, e) then
+				out[#out + 1] = s
+				break
+			end
+		end
+	end
+	table.sort(out, function(a, b)
+		if a.last ~= b.last then return a.last > b.last end
+		return a.name < b.name
+	end)
+	return out
+end
+
+-- «Offerto da 3 incantatori in questa sessione: Aldo (5 minuti fa), …»;
+-- none: «Offerto da: nessuno in questa sessione».
+function S.OfferText(e, list)
+	list = list or S.SellersFor(e)
+	if #list == 0 then return T("Offerto da: nessuno in questa sessione", "Offered by: no one this session") end
+	local names = {}
+	for i, s in ipairs(list) do
+		if i > S.SELLER_SHOW then
+			names[#names + 1] = "…"
+			break
+		end
+		names[i] = string.format("%s (%s)", clean(s.name), S.Age(s.last))
+	end
+	local head = #list == 1 and T("Offerto da 1 incantatore in questa sessione: ", "Offered by 1 enchanter this session: ")
+		or string.format(T("Offerto da %d incantatori in questa sessione: ", "Offered by %d enchanters this session: "), #list)
+	return head .. table.concat(names, ", ")
+end
+
+-- ------------------------------------------------------------- the chat
+
+-- A cheap look before reading, for a character without Enchanting (only
+-- adverts are kept for it): a link, or enchanting named.
+local function mayAdvertise(msg)
+	if msg:find("|H", 1, true) then return true end
+	local low = msg:lower()
+	return low:find("nch", 1, true) ~= nil or low:find("ncant", 1, true) ~= nil
+end
+
+-- A chat message: a request this character can answer is listed, and the
+-- ask counted in the demand while it rests; an advert is kept for the
+-- buyer's tab (any character). Returns the requests added or refreshed
+-- (for the tests).
+function S.OnChat(event, msg, sender, _, _, _, _, zoneChannelID, channelIndex, channelBase, _, _, guid)
+	if event == "CHAT_MSG_CHANNEL" then S.NoteChannel(zoneChannelID, channelBase, channelIndex) end
 	local why = S.Blocked()
 	if why then
 		S.skipped, S.skipWhy = S.skipped + 1, why
@@ -823,20 +1753,44 @@ function S.OnChat(event, msg, sender, _, _, _, _, zoneChannelID, channelIndex, c
 		return nil
 	end
 	if type(msg) ~= "string" or type(sender) ~= "string" or sender == "" or own(sender, guid) then return nil end
-	if not S.Enchanter() then return nil end
+	local known = S.Known()
+	local enchanter = S.Enchanter(known)
+	msg = cut(msg, S.MAX_READ)
+	if not enchanter and not mayAdvertise(msg) then return nil end
+	local now = ns.Now()
 	local read = S.Read(msg, event == "CHAT_MSG_WHISPER")
-	local found = S.Resolve(read)
-	if #found == 0 then return nil end
-	local name, text, at = shortName(sender), S.Readable(msg), where(event, zoneChannelID, channelBase, channelIndex)
-	local rows, fresh = {}, false
+	if read.seller then
+		S.NoteSeller(sender, read, now)
+		return nil
+	end
+	if not enchanter then return nil end
+	local cls = S.Classify(read, known)
+	local name = shortName(sender)
+	local recs
+	if cls.kind and S.Listening() then recs = select(2, S.Tally(name, cls, now)) end
+	if #cls.unknown > 0 then noteUnknown(name, cls.unknown, now) end
+	local found = cls.rows
+	if #found == 0 then
+		if #cls.unknown > 0 then S.Refresh() end
+		return nil
+	end
+	local text, at = S.Readable(msg), where(event, zoneChannelID, channelBase, channelIndex)
+	local rows, fresh = {}, {}
 	for _, f in ipairs(found) do
 		local row, new = S.Add({ who = clean(sender), name = name, key = name .. "|" .. tostring(f.spell or "generic"), text = text, spell = f.spell,
-			generic = f.generic or nil, unsure = f.unsure, lang = read.lang, where = at })
+			generic = f.generic or nil, unsure = f.unsure, alts = f.alts, lang = read.lang, where = at })
+		if not new and row.spell == f.spell then row.alts = f.alts end
+		-- The ask counted for this row: its path is counted against it.
+		local rec = recs and ((row.spell and recs["k:" .. row.spell]) or (row.generic and not row.classified and recs.generic)) or nil
+		if rec then row.ask = rec end
 		rows[#rows + 1] = row
-		if new then fresh = true end
+		if new then
+			fresh[#fresh + 1] = row
+			if not row.replaced then S.funnel.n = S.funnel.n + 1 end
+		end
 	end
 	S.seen = S.seen + #rows
-	if fresh then S.Notify() else S.Refresh() end
+	if #fresh > 0 then S.Notify(fresh) else S.Refresh() end
 	return rows
 end
 
@@ -864,14 +1818,20 @@ function S.OpenWhisper(who, text)
 end
 
 -- The whisper that answers a request, in its language: the enchant and
--- the two prices, or for a generic ask what they need.
+-- the two prices (or the player's own fee for it), or for a generic ask
+-- what they need. An ask that left the rank open names the highest known
+-- and says so.
 function S.ReplyText(row, lang)
 	lang = lang or row.lang
 	local r = row.spell and S.Recipe(row.spell)
 	local parts
 	if r then
-		parts = { string.format(TL(lang, "Ciao! Posso farti %s.", "Hi! I can do %s."), r.name) }
-		for _, l in ipairs(S.PriceLines(S.Materials(row.spell), lang)) do parts[#parts + 1] = l .. "." end
+		if row.alts then
+			parts = { string.format(TL(lang, "Ciao! Posso farti %s (o un grado più basso: dimmi quale).", "Hi! I can do %s (or a lower rank: tell me which)."), r.name) }
+		else
+			parts = { string.format(TL(lang, "Ciao! Posso farti %s.", "Hi! I can do %s."), r.name) }
+		end
+		for _, l in ipairs(S.PriceLines(S.Materials(row.spell), lang, S.Fee(row.spell))) do parts[#parts + 1] = l .. "." end
 		parts[#parts + 1] = TL(lang, "Aprimi lo scambio quando vuoi.", "Open a trade whenever you like.")
 	else
 		parts = { TL(lang, "Ciao! Sono un incantatore: cosa ti serve?", "Hi! I am an enchanter: what do you need?"), S.PriceLines(nil, lang)[1] .. "." }
@@ -879,9 +1839,15 @@ function S.ReplyText(row, lang)
 	return cut(clean(table.concat(parts, " ")), 240)
 end
 
+-- Writes the reply in the chat box; the row is marked «risposta
+-- preparata» (the click that wrote it: whether the player pressed Enter
+-- only the game's CHAT_MSG_WHISPER_INFORM says, S.OnWhisperSent).
 function S.Reply(row)
 	if not row then return false end
-	return S.OpenWhisper(row.who, S.ReplyText(row))
+	local ok = S.OpenWhisper(row.who, S.ReplyText(row))
+	if ok then S.Mark(row, "p") end
+	S.Refresh()
+	return ok
 end
 
 -- «Enchant Boots - Greater Agility» → «Boots Greater Agility».
@@ -893,7 +1859,8 @@ end
 
 -- The enchants for the ad: the highest rank of each slot and stat known,
 -- the ones whose materials are worth most today first (the enchants
--- players pay most for; an enchant with a material of no price after).
+-- players pay most for; an enchant with a material of no price after),
+-- each with the player's fee when one is set.
 function S.AdEntries()
 	local best = {}
 	for _, r in ipairs(S.Known()) do
@@ -903,7 +1870,7 @@ function S.AdEntries()
 	local memo, out = {}, {}
 	for _, r in pairs(best) do
 		local m = S.Materials(r.spell, memo)
-		out[#out + 1] = { r = r, cost = m and m.cost or nil }
+		out[#out + 1] = { r = r, cost = m and m.cost or nil, fee = S.Fee(r.spell) }
 	end
 	table.sort(out, function(a, b)
 		if (a.cost ~= nil) ~= (b.cost ~= nil) then return a.cost ~= nil end
@@ -913,19 +1880,29 @@ function S.AdEntries()
 	return out
 end
 
--- The ad's line: six enchants at most, short.
+-- The ad's line: six enchants at most, short; an enchant with the
+-- player's fee says it («Weapon Crusader (tariffa 3g)») and the end says
+-- whose fees they are.
 function S.AdText()
 	local head = T("Incantatore disponibile: ", "Enchanter available: ")
-	local tail = T(". Con i tuoi materiali: mancia. Sussurrami!", ". With your materials: a tip. Whisper me!")
-	local room, names, used = 200 - #head - #tail, {}, 0
+	local tails = {
+		none = T(". Con i tuoi materiali: mancia. Sussurrami!", ". With your materials: a tip. Whisper me!"),
+		all = T(". Tariffe mie + materiali se sono miei. Sussurrami!", ". My fees + materials if mine. Whisper me!"),
+		some = T(". Tariffe mie + materiali se sono miei; altre: mancia. Sussurrami!", ". My fees + materials if mine; others: a tip. Whisper me!"),
+	}
+	local function tail(n, fees) return (fees == 0 and tails.none) or (fees == n and tails.all) or tails.some end
+	local names, fees = {}, 0
 	for _, e in ipairs(S.AdEntries()) do
-		local n = clean(S.ShortName(e.r.name))
-		if #names >= 6 or used + #n + 2 > room then break end
+		if #names >= 6 then break end
+		local n = clean(S.ShortName(e.r.name)) .. (e.fee and string.format(T(" (tariffa %s)", " (fee %s)"), ns.Coins(e.fee)) or "")
+		local f = fees + (e.fee and 1 or 0)
+		local list = table.concat(names, ", ") .. (#names > 0 and ", " or "") .. n
+		if #head + #list + #tail(#names + 1, f) > 200 then break end
 		names[#names + 1] = n
-		used = used + #n + 2
+		fees = f
 	end
 	if #names == 0 then return T("Incantatore disponibile. Con i tuoi materiali: mancia. Sussurrami!", "Enchanter available. With your materials: a tip. Whisper me!") end
-	return head .. table.concat(names, ", ") .. tail
+	return head .. table.concat(names, ", ") .. tail(#names, fees)
 end
 
 -- The Trade channel's number: as the game numbered it in a message seen,
@@ -951,35 +1928,341 @@ function S.PrepareAd()
 	return S.OpenChat("/" .. S.TradeChannel() .. " " .. S.AdText())
 end
 
+-- ------------------------------------------------------------- the buyer
+-- «Cerco un incantamento»: for any character, an enchant to ask for.
+
+local NONE = {}
+
+-- The enchants to pick from: those the account's characters recorded in
+-- the Enchanting window (`effects`, learned or not, with one cast's
+-- materials) and the enchanting recipes of the app's export (AppData's
+-- `recipes`, by the item that teaches them: a name, no materials), each
+-- name once. { key, spell | item, name, slot ("other" when its name says
+-- none), stat, r (S.Recipe, for an effect), app, known (this character
+-- knows it) }, by slot (S.SLOT_ORDER), the recorded ones first, then by
+-- stat, the highest rank first. The world catalogue lists no enchant's
+-- materials: it adds none.
+function S.Catalogue()
+	local db = ns.db
+	local effects = db and type(db.effects) == "table" and db.effects or NONE
+	local d = ns.AppData and ns.AppData()
+	local recipes = type(d) == "table" and type(d.recipes) == "table" and d.recipes or NONE
+	local c = charRecord()
+	local mine = c and type(c.recipes) == "table" and c.recipes or {}
+	local n, m = 0, 0
+	for _ in pairs(effects) do n = n + 1 end
+	for _ in pairs(mine) do m = m + 1 end
+	local stamp = table.concat({ tostring(effects), n, tostring(recipes), m, ns.Language() }, ":")
+	if S.catalogue and S.catalogueStamp == stamp then return S.catalogue end
+	local out, names = {}, {}
+	for spell, rec in pairs(effects) do
+		if type(spell) == "number" and type(rec) == "table" and enchanting(rec.prof) then
+			local r = S.Recipe(spell)
+			if r and #r.r > 0 and not names[r.key] then
+				names[r.key] = true
+				out[#out + 1] = { key = "spell:" .. spell, spell = spell, name = r.name, slot = r.slot or "other", stat = r.stat, r = r, known = mine[spell] == true }
+			end
+		end
+	end
+	for item, a in pairs(recipes) do
+		if type(item) == "number" and type(a) == "table" and a.f == "enchanting" and (tonumber(a.o) or 0) == 0 and type(a.n) == "string" then
+			local name = cut(clean(a.n), 80)
+			local key = fold(name)
+			if not names[key] then
+				names[key] = true
+				local slot, stat = slotStat(key)
+				out[#out + 1] = { key = "item:" .. item, item = item, name = name, slot = slot or "other", stat = stat, app = true }
+			end
+		end
+	end
+	table.sort(out, function(a, b)
+		if a.slot ~= b.slot then return (SLOT_RANK[a.slot] or 99) < (SLOT_RANK[b.slot] or 99) end
+		if (a.app or false) ~= (b.app or false) then return not a.app end
+		local sa, sb = a.stat and S.StatLabel(a.stat) or "~", b.stat and S.StatLabel(b.stat) or "~"
+		if sa ~= sb then return sa < sb end
+		if a.r and b.r then return a.r.spell ~= b.r.spell and higher(a.r, b.r) end
+		return a.name < b.name
+	end)
+	S.catalogue, S.catalogueStamp = out, stamp
+	return out
+end
+
+-- What the buyer's tab holds: the slot picked and the enchant picked.
+S.buyer = { offset = 0 }
+
+-- What the tab shows: { slots (those with an enchant, in order), slot,
+-- entries (that slot's), sel (the enchant picked, else the first) }.
+function S.BuyerView()
+	local b = S.buyer
+	local cat = S.Catalogue()
+	local present, slots = {}, {}
+	for _, e in ipairs(cat) do present[e.slot] = true end
+	for _, s in ipairs(S.SLOT_ORDER) do
+		if present[s] then slots[#slots + 1] = s end
+	end
+	if not present[b.slot or ""] then b.slot, b.offset = slots[1], 0 end
+	local entries, sel = {}, nil
+	for _, e in ipairs(cat) do
+		if e.slot == b.slot then
+			entries[#entries + 1] = e
+			if e.key == b.key then sel = e end
+		end
+	end
+	sel = sel or entries[1]
+	b.key = sel and sel.key or nil
+	return { slots = slots, slot = b.slot, entries = entries, sel = sel }
+end
+
+function S.BuyerSlot(slot)
+	S.buyer.slot, S.buyer.key, S.buyer.offset = slot, nil, 0
+	S.Refresh()
+end
+
+function S.BuyerPick(key)
+	S.buyer.key = key
+	S.Refresh()
+end
+
+-- The request for the Trade channel, in Italian on an Italian client and
+-- in English otherwise: «LF enchanter: <enchant>, I have the mats, tip»;
+-- without all the materials, «…, can pay mats + tip»; materials not known,
+-- «…, tip».
+function S.RequestText(e, m)
+	local lang = (GetLocale and GetLocale() == "itIT") and "it" or "en"
+	local name = cut(clean(e and e.name or ""), 120)
+	local fmt
+	if m and m.all then
+		fmt = TL(lang, "Cerco incantatore: %s, ho i materiali, mancia", "LF enchanter: %s, I have the mats, tip")
+	elseif m then
+		fmt = TL(lang, "Cerco incantatore: %s, pago materiali + mancia", "LF enchanter: %s, can pay mats + tip")
+	else
+		fmt = TL(lang, "Cerco incantatore: %s, mancia", "LF enchanter: %s, tip")
+	end
+	return string.format(fmt, name)
+end
+
+-- What the tab says of an enchant: { name, mats (one cast's materials and
+-- what they are worth today, the one valuation), have (what the player
+-- holds, or misses), tip («Con i tuoi materiali: mancia», with the median
+-- of the player's own services when there is one), theirs (with the
+-- enchanter's materials: at least what they are worth + the tip), request,
+-- m (S.Materials) }.
+function S.BuyerLines(e, memo)
+	local out = { name = e.name }
+	local m = e.spell and S.Materials(e.spell, memo) or nil
+	out.m = m
+	if m then
+		local parts = {}
+		for _, x in ipairs(m.parts) do parts[#parts + 1] = string.format(T("%d %s (ne hai %d)", "%d %s (you have %d)"), x.n, x.name, x.have) end
+		out.mats = T("Materiali: ", "Materials: ") .. table.concat(parts, ", ") .. (m.cost and string.format(T(" · valore %s", " · worth %s"), ns.Coins(m.cost)) or "")
+		if m.all then
+			out.have = GREEN .. (m.away and T("Hai tutti i materiali (in parte in banca o nella posta)", "You have all the materials (some in the bank or the mail)")
+				or T("Hai tutti i materiali", "You have all the materials")) .. "|r"
+		else
+			out.have = ORANGE .. S.MaterialsText(m) .. "|r"
+		end
+		if m.cost then
+			out.theirs = string.format(T("Con i materiali dell'incantatore: almeno %s + mancia", "With the enchanter's materials: at least %s + tip"), ns.Coins(m.cost))
+		else
+			out.theirs = string.format(T("Con i materiali dell'incantatore: prezzo non noto di %s", "With the enchanter's materials: no price for %s"), table.concat(m.noPrice, ", "))
+		end
+	else
+		out.mats = GREY .. T("Materiali non noti: la ricetta viene dall'app; un tuo incantatore la registra aprendo la finestra di Incantamento.",
+			"Materials not known: the recipe comes from the app; an enchanter of yours records it by opening the Enchanting window.") .. "|r"
+		out.have = ""
+	end
+	local median = S.TipMedian()
+	out.tip = T("Con i tuoi materiali: mancia", "With your materials: a tip") .. ((median and median > 0) and string.format(T(" (di solito %s)", " (usually %s)"), ns.Coins(median)) or "")
+	out.request = S.RequestText(e, m)
+	return out
+end
+
+-- «Prepara richiesta»: the request written in the chat box on the Trade
+-- channel (as the ad), never sent.
+function S.PrepareRequest(e)
+	e = e or S.BuyerView().sel
+	if not e then return false end
+	local m = e.spell and S.Materials(e.spell) or nil
+	return S.OpenChat("/" .. S.TradeChannel() .. " " .. S.RequestText(e, m))
+end
+
+-- The whisper to an enchanter seen offering the enchant, in the language
+-- of their advert (else the client's), as polite as the Trade request:
+-- «Ciao! Mi faresti <enchant>? Ho i materiali, mancia.»; without all the
+-- materials «… Pago materiali + mancia.», materials not known «… Mancia.».
+function S.SellerText(e, m, lang)
+	lang = lang or ((GetLocale and GetLocale() == "itIT") and "it" or "en")
+	local name = cut(clean(e and e.name or ""), 120)
+	local fmt
+	if m and m.all then
+		fmt = TL(lang, "Ciao! Mi faresti %s? Ho i materiali, mancia.", "Hi! Could you do %s? I have the mats, tip.")
+	elseif m then
+		fmt = TL(lang, "Ciao! Mi faresti %s? Pago materiali + mancia.", "Hi! Could you do %s? I can pay mats + tip.")
+	else
+		fmt = TL(lang, "Ciao! Mi faresti %s? Mancia.", "Hi! Could you do %s? Tip.")
+	end
+	return string.format(fmt, name)
+end
+
+-- «Scrivigli»: the whisper to the i-th seller shown for the enchant picked,
+-- written in the chat box (ChatFrameUtil.SendTellWithMessage), never sent.
+function S.WriteSeller(i)
+	local e = S.BuyerView().sel
+	local s = e and S.SellersFor(e)[tonumber(i) or 0]
+	if not s then return false end
+	local m = e.spell and S.Materials(e.spell) or nil
+	return S.OpenWhisper(s.who, S.SellerText(e, m, s.lang))
+end
+
+-- «Dove trovare i materiali»: the first material missing (else the first)
+-- in the addon's item view: its page at the open auction house, else its
+-- name to copy (Items.lua).
+function S.FindMaterials(e)
+	e = e or S.BuyerView().sel
+	local m = e and e.spell and S.Materials(e.spell)
+	local x = m and (m.missing[1] or m.parts[1])
+	if not (x and x.i and ns.Items and ns.Items.Click) then return false end
+	return ns.Items.Click(x.i, x.name, "RightButton")
+end
+
+-- The button's tooltip: each material, what is held, and where the world
+-- catalogue says it is sold or drops (when it is there).
+function S.WhereLines(e)
+	local lines = { T("Dove trovare i materiali", "Where to find the materials") }
+	local m = e and e.spell and S.Materials(e.spell)
+	if not m then
+		lines[2] = T("Materiali non noti.", "Materials not known.")
+		return lines
+	end
+	local W = ns.World
+	for _, x in ipairs(m.parts) do
+		lines[#lines + 1] = string.format(T("%d %s: ne hai %d%s", "%d %s: you have %d%s"), x.n, x.name, x.have, x.unit and (" · " .. ns.Coins(x.unit * x.n)) or "")
+		local ok, more = false, nil
+		if W and W.ItemLines then ok, more = pcall(W.ItemLines, x.i) end
+		for i = 2, #(ok and type(more) == "table" and more or {}) do lines[#lines + 1] = "  " .. tostring(more[i]) end
+	end
+	lines[#lines + 1] = T("Clic: il primo che ti manca all'asta aperta, o il suo nome da copiare.", "Click: the first one you lack at the open auction house, or its name to copy.")
+	return lines
+end
+
 -- ------------------------------------------------------------ settings
 
 local function settings() return ns.db and ns.db.settings or {} end
 
--- The panel opens by itself for a new request: the option, by default on
--- for a character with Enchanting.
-function S.AutoOpen()
-	local v = settings().enchOpen
+-- A switch that is automatic until the player sets it: nil follows the
+-- character (on with Enchanting); set to the automatic choice, it goes
+-- back to nil.
+local function auto(key)
+	local v = settings()[key]
 	if v ~= nil then return v == true end
 	return S.Enchanter()
 end
-
--- Set to the automatic choice, the setting goes back to automatic.
-function S.SetAutoOpen(on)
+local function setAuto(key, on)
 	if not ns.db then return end
 	on = on and true or false
-	if on == S.Enchanter() then ns.db.settings.enchOpen = nil else ns.db.settings.enchOpen = on end
+	if on == S.Enchanter() then ns.db.settings[key] = nil else ns.db.settings[key] = on end
 end
 
-function S.SoundOn()
-	return settings().enchSound == true
+-- The panel opens by itself for a new request (`enchOpen`), the message in
+-- the middle of the screen (`enchAlert`) and the sound (`enchSound`): each
+-- on by default for a character with Enchanting, off otherwise.
+function S.AutoOpen() return auto("enchOpen") end
+function S.SetAutoOpen(on) setAuto("enchOpen", on) end
+function S.AlertOn() return auto("enchAlert") end
+function S.SetAlert(on) setAuto("enchAlert", on) end
+function S.SoundOn() return auto("enchSound") end
+function S.SetSound(on) setAuto("enchSound", on) end
+
+-- Whether the panel shows the requests now: a new one is in front of the
+-- player, no alert needed.
+function S.Focused()
+	return S.frame ~= nil and S.frame:IsShown() and S.Mode() == "requests"
 end
 
--- A new request: the soft sound when chosen, the panel when the option
--- says (after combat, when it comes in one).
-function S.Notify()
-	if S.SoundOn() and PlaySound and SOUNDKIT then
+-- The alert's text, the whole thing at a glance: «Crociato: Buyer lo cerca
+-- · hai i materiali» / «Crusader: Buyer is looking for it · you have the
+-- mats»; nil for a row with no enchant known.
+function S.AlertText(row)
+	local r = row and row.spell and S.Recipe(row.spell)
+	if not r then return nil end
+	-- An enchant its stat names alone by that word («Crociato»), else its
+	-- recipe's name, short («Boots Greater Agility»).
+	local what = (r.stat and IMPLIED[r.stat] == r.slot) and S.StatLabel(r.stat) or clean(S.ShortName(r.name))
+	local text = string.format(T("%s: %s lo cerca", "%s: %s is looking for it"), what, clean(row.name))
+	local m = S.Materials(row.spell)
+	if m and m.all then
+		text = text .. T(" · hai i materiali", " · you have the mats")
+	elseif m then
+		text = text .. T(" · ti mancano materiali", " · you lack some mats")
+	end
+	return text
+end
+
+-- Shows the alert in the middle of the screen: the game's raid-warning
+-- frame (RaidNotice_AddMessage on RaidWarningFrame) when the client has
+-- it, else its error line (UIErrorsFrame), else a small frame of the
+-- addon's own that fades. Returns which.
+function S.ShowAlert(text)
+	if type(RaidNotice_AddMessage) == "function" and type(RaidWarningFrame) == "table" then
+		if pcall(RaidNotice_AddMessage, RaidWarningFrame, text, { r = GOLD[1], g = GOLD[2], b = GOLD[3] }) then return "raid" end
+	end
+	local E = UIErrorsFrame
+	if type(E) == "table" and type(E.AddMessage) == "function" then
+		if pcall(E.AddMessage, E, text, GOLD[1], GOLD[2], GOLD[3]) then return "errors" end
+	end
+	local f = S.alertFrame
+	if not f then
+		f = CreateFrame("Frame", "AzerothCapitalEnchantingAlert", UIParent)
+		f:SetSize(640, 40)
+		f:SetPoint("TOP", UIParent, "TOP", 0, -180)
+		f:SetFrameStrata("HIGH")
+		f.text = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+		f.text:SetAllPoints(f)
+		S.alertFrame = f
+	end
+	f.text:SetText(text)
+	f:SetAlpha(1)
+	f:Show()
+	if type(UIFrameFadeOut) == "function" then pcall(UIFrameFadeOut, f, 4, 1, 0) end
+	if C_Timer and C_Timer.After then C_Timer.After(5, function() if S.alertFrame then S.alertFrame:Hide() end end) end
+	return "own"
+end
+
+-- A new request the character can fulfil (an enchant it knows): the
+-- message and the sound, as chosen, at most once in ALERT_GAP seconds,
+-- never in combat (as it ends) and not while the panel shows the requests
+-- (`focused`). Returns what it did.
+function S.Alert(row, focused, now)
+	if not (row and row.spell) then return "none" end
+	local alert, sound = S.AlertOn(), S.SoundOn()
+	if not (alert or sound) then return "off" end
+	if focused then return "focus" end
+	if ns.InCombat() then
+		S.pendingAlert = row
+		return "later"
+	end
+	now = now or ns.Now()
+	if S.alertAt and now - S.alertAt < S.ALERT_GAP then return "soon" end
+	S.alertAt = now
+	if sound and PlaySound and SOUNDKIT then
 		local id = SOUNDKIT.UI_BNET_TOAST or SOUNDKIT.TELL_MESSAGE
 		if id then pcall(PlaySound, id) end
+	end
+	local text = alert and S.AlertText(row)
+	if text then S.alertWay = S.ShowAlert(text) end
+	return "shown"
+end
+
+-- New requests (`rows`): the alert for the first one the character can
+-- fulfil, then the panel when the option says (after combat, when it
+-- comes in one).
+function S.Notify(rows)
+	local focused = S.Focused()
+	for _, r in ipairs(rows or {}) do
+		if r.spell then
+			S.Alert(r, focused)
+			break
+		end
 	end
 	if not S.AutoOpen() then
 		S.Refresh()
@@ -989,27 +2272,43 @@ function S.Notify()
 		S.pendingOpen = true
 		return "later"
 	end
-	S.Show()
+	S.Show("requests")
 	return "open"
+end
+
+-- Combat ended: the alert held back (for a request still listed), then the
+-- panel.
+function S.AfterCombat()
+	local row = S.pendingAlert
+	S.pendingAlert = nil
+	if row then
+		for _, r in ipairs(S.Active()) do
+			if r == row then S.Alert(row, S.Focused()) end
+		end
+	end
+	if not S.pendingOpen then return end
+	S.pendingOpen = nil
+	if S.Count() > 0 then S.Show("requests") end
 end
 
 -- ------------------------------------------------------------- the panel
 
 -- The app's look, as the terminal's (Terminal.lua).
-local GOLD = { 0.85, 0.72, 0.4 }
 local CANVAS = { 0.055, 0.047, 0.039, 0.96 }
 local EDGE = { 0.85, 0.72, 0.4, 0.45 }
 local HAIRLINE = { 0.85, 0.72, 0.4, 0.18 }
 local WHITE8 = "Interface\\Buttons\\WHITE8X8"
 local BACKDROP = BackdropTemplateMixin and "BackdropTemplate" or nil
-local GREEN, ORANGE, GREY = "|cff3fbf7f", "|cffff9933", "|cff9d9d9d"
-local PW, ROW_H = 480, 66
+-- A request is a row of two lines.
+local PW, ROW_H = 560, 36
 
-local function label(parent, template, width, justify)
+local function label(parent, template, width, justify, lines)
 	local fs = parent:CreateFontString(nil, "OVERLAY", template or "GameFontHighlightSmall")
 	if width then fs:SetWidth(width) end
 	fs:SetJustifyH(justify or "LEFT")
-	if fs.SetWordWrap then fs:SetWordWrap(false) end
+	-- One line, or up to `lines` wrapped.
+	if fs.SetWordWrap then fs:SetWordWrap((lines or 1) > 1) end
+	if lines and lines > 1 and fs.SetMaxLines then fs:SetMaxLines(lines) end
 	return fs
 end
 
@@ -1043,74 +2342,538 @@ function S.Age(at)
 	return string.format(T("%d minuti fa", "%d min ago"), m)
 end
 
--- What a request's row says: { head, ask, mats, price, tip = tooltip
--- lines }. `memo`: prices asked once for the whole list.
+-- An age over hours and days, for the services logged: «3 ore fa», «2
+-- giorni fa».
+function S.Ago(at)
+	local s = math.max(0, ns.Now() - (tonumber(at) or ns.Now()))
+	if s < 3600 then return S.Age(at) end
+	local h = floor(s / 3600)
+	if h < 48 then return h == 1 and T("1 ora fa", "1 hour ago") or string.format(T("%d ore fa", "%d hours ago"), h) end
+	return string.format(T("%d giorni fa", "%d days ago"), floor(h / 24))
+end
+
+-- What a request's row says, in two lines: { head = who · what · when ·
+-- where (· how far it went), info = the materials · the price, price,
+-- tip = tooltip lines }. `memo`: prices asked once for the whole list.
+-- Every text that came from the chat is shown without the game's escape
+-- sequences.
 function S.Lines(row, memo)
 	local r = row.spell and S.Recipe(row.spell)
 	local m = r and S.Materials(row.spell, memo) or nil
-	local out = { head = string.format("%s · %s · %s", row.name, S.Age(row.last), row.where) }
-	local asked = cut(row.text, 56)
-	if #asked < #row.text then asked = asked .. "…" end
-	local enchant = r and (r.name .. (row.unsure and T(" (grado da verificare)", " (rank to check)") or "")) or T("generico", "generic")
-	out.ask = string.format("«%s» · %s%s|r", asked, r and GREEN or GREY, enchant)
-	if r then
-		out.mats = (m and m.all and GREEN or ORANGE) .. T("Materiali: ", "Materials: ") .. "|r" .. S.MaterialsText(m)
+	local fee = r and S.Fee(row.spell) or nil
+	local what
+	if r and row.alts then
+		what = ORANGE .. S.AltText(row.alts) .. "|r"
+	elseif r then
+		what = GREEN .. r.name .. "|r" .. (row.unsure and (ORANGE .. T(" (grado da verificare)", " (rank to check)") .. "|r") or "")
+	elseif row.unknownAsk then
+		what = GREY .. S.AskLabel(row.unknownAsk) .. T(" (non la sai fare)", " (you cannot make it)") .. "|r"
 	else
-		out.mats = GREY .. T("Materiali: dipendono da cosa gli serve", "Materials: depend on what they need") .. "|r"
+		what = GREY .. T("generico", "generic") .. "|r"
 	end
-	out.price = table.concat(S.PriceLines(m), " · ")
-	local tip = { row.name .. " · " .. row.where, row.text }
+	local step = S.StepText(row)
+	local out = { head = string.format("%s · %s · %s · %s", clean(row.name), what, S.Age(row.last), clean(row.where)) .. (step and (" · " .. GREEN .. step .. "|r") or "") }
+	local have
+	if r and not m then
+		have = GREY .. T("materiali non noti", "materials not known") .. "|r"
+	elseif r and m.all then
+		have = GREEN .. T("hai i materiali", "you have the mats") .. (m.cost and (" (" .. ns.Coins(m.cost) .. ")") or "") .. "|r"
+	elseif r then
+		have = ORANGE .. T("mancano materiali", "missing mats") .. (m.missingCost and (" (" .. ns.Coins(m.missingCost) .. ")") or "") .. "|r"
+	elseif row.unknownAsk then
+		have = GREY .. T("contata tra le richieste che non sai fare", "counted among the requests you cannot do") .. "|r"
+	else
+		have = GREY .. T("materiali: dipendono da cosa gli serve", "materials: depend on what they need") .. "|r"
+	end
+	local prices = S.PriceLines(m, nil, fee)
+	-- With a fee, the row's own figure is the materials' value said before.
+	out.price = fee and prices[1] or table.concat(prices, " · ")
+	local warn = S.FeeWarning(fee, m)
+	out.info = have .. (row.unknownAsk and "" or (" · " .. out.price)) .. (warn and (" · " .. ORANGE .. warn .. "|r") or "")
+	local text = clean(row.text)
+	local tip = { clean(row.name) .. " · " .. clean(row.where), "«" .. text .. "»" }
 	if r then
 		tip[#tip + 1] = r.name
+		if row.alts then
+			tip[#tip + 1] = T("Più gradi possibili: materiali e prezzo del più alto che conosci; la risposta lo dice.",
+				"Several ranks possible: the materials and price of the highest you know; the reply says so.")
+		end
+		tip[#tip + 1] = T("Materiali: ", "Materials: ") .. S.MaterialsText(m)
 		for _, x in ipairs(m and m.parts or {}) do
 			tip[#tip + 1] = string.format(T("%d %s: ne hai %d%s", "%d %s: you have %d%s"), x.n, x.name, x.have, x.unit and (" · " .. ns.Coins(x.unit * x.n)) or "")
 		end
 	end
-	for _, l in ipairs(S.PriceLines(m)) do tip[#tip + 1] = l end
+	for _, l in ipairs(prices) do tip[#tip + 1] = l end
+	if warn then tip[#tip + 1] = T("La tua tariffa è ", "Your fee is ") .. warn .. "." end
+	if row.served then
+		tip[#tip + 1] = T("Servizio fatto: lo scambio con l'incantamento è andato a buon fine.", "Service done: the trade with the enchant went through.")
+	elseif row.traded then
+		tip[#tip + 1] = T("Scambio aperto con questo giocatore.", "Trade opened with this player.")
+	elseif row.sent then
+		tip[#tip + 1] = T("Risposta inviata: il gioco dice che gli hai scritto.", "Reply sent: the game says you whispered them.")
+	elseif row.prepared then
+		tip[#tip + 1] = T("Risposta preparata: è nella chat, la mandi tu con Invio.", "Reply prepared: it is in the chat box, you send it with Enter.")
+	end
 	tip[#tip + 1] = T("Rispondi: scrive la risposta nella chat; la mandi tu con Invio.", "Reply: writes the answer in the chat box; you send it with Enter.")
+	tip[#tip + 1] = (row.generic and not row.classified) and T("Clic destro: «Era per…» quando sai cosa voleva, o togli la richiesta.", "Right click: «It was for…» once you know what they wanted, or remove it.")
+		or (r and T("Clic destro: la tua tariffa per questo incantamento, o togli la richiesta.", "Right click: your fee for this enchant, or remove it."))
+		or T("Clic destro: togli la richiesta.", "Right click: remove it.")
 	out.tip = tip
 	return out
 end
 
+-- ------------------------------------------------- the footer's tooltip
+
+-- A logged service as the tooltip says it: «ricevuti 50s · tuoi materiali:
+-- valore di mercato 24s, pagati 20s · mancia +26s»: what came in, what the
+-- player's own materials were worth that day and what they were bought
+-- for, apart.
+function S.ServiceLine(e)
+	local parts = { string.format(T("ricevuti %s", "received %s"), ns.Coins(tonumber(e.m) or 0))
+		.. ((type(e.r) == "table" and next(e.r)) and T(" e materiali", " and materials") or "") }
+	if e.mats == "client" then
+		parts[#parts + 1] = T("materiali tutti del cliente", "all the client's materials")
+	else
+		local v, c = tonumber(e.v), tonumber(e.c)
+		parts[#parts + 1] = string.format(T("tuoi materiali: valore di mercato %s, pagati %s", "your materials: market value %s, paid %s"),
+			v and ns.Coins(v) or T("non noto", "unknown"), c and ns.Coins(c) or T("non noto", "unknown"))
+	end
+	if tonumber(e.t) then parts[#parts + 1] = string.format(T("mancia %s", "tip %s"), ns.Signed(e.t)) end
+	return table.concat(parts, " · ")
+end
+
+-- The services logged in all: { n, m (received), v (own materials' market
+-- value), c (what they were bought for), own (services with the player's
+-- own materials), vn, cn (of those, the ones whose v, c is known) }.
+function S.ServiceTotals()
+	local t = { n = 0, m = 0, v = 0, c = 0, own = 0, vn = 0, cn = 0 }
+	for _, e in ipairs(S.Services()) do
+		if type(e) == "table" then
+			t.n = t.n + 1
+			t.m = t.m + (tonumber(e.m) or 0)
+			if e.mats ~= "client" then
+				t.own = t.own + 1
+				if tonumber(e.v) then t.v, t.vn = t.v + tonumber(e.v), t.vn + 1 end
+				if tonumber(e.c) then t.c, t.cn = t.c + tonumber(e.c), t.cn + 1 end
+			end
+		end
+	end
+	return t
+end
+
+-- The footer line's tooltip: the session's path in numbers, then the
+-- services logged (in all, and the last five), received, own materials'
+-- value and historical cost apart.
+function S.FunnelTip()
+	local f = S.funnel
+	local tip = { T("Questa sessione", "This session"),
+		string.format(T("Richieste: %d · risposte preparate: %d · inviate: %d", "Requests: %d · replies prepared: %d · sent: %d"), f.n, f.p, f.s),
+		string.format(T("Scambi con chi ha chiesto: %d · servizi fatti: %d", "Trades with a requester: %d · services done: %d"), f.o, f.c),
+		T("Preparata: scritta nella chat da Rispondi. Inviata: il gioco dice che gli hai scritto.", "Prepared: written in the chat box by Reply. Sent: the game says you whispered them.") }
+	local list = S.Services()
+	if #list > 0 then
+		local t = S.ServiceTotals()
+		local function partial(n) return n < t.own and string.format(T(" (noto per %d di %d)", " (known for %d of %d)"), n, t.own) or "" end
+		tip[#tip + 1] = string.format(T("Servizi registrati: %d · ricevuti %s · tuoi materiali: valore di mercato %s%s, pagati %s%s",
+			"Services logged: %d · received %s · your materials: market value %s%s, paid %s%s"),
+			t.n, ns.Coins(t.m), ns.Coins(t.v), partial(t.vn), ns.Coins(t.c), partial(t.cn))
+		for i = #list, math.max(1, #list - 4), -1 do
+			local e = list[i]
+			if type(e) == "table" then
+				tip[#tip + 1] = string.format("%s · %s: %s", cut(clean(e.e or "?"), 60), S.Ago(e.at), S.ServiceLine(e))
+			end
+		end
+	end
+	return tip
+end
+
+-- The footer's one grey line: the session's path, or the services logged.
+function S.FooterText()
+	local text = S.FunnelText()
+	if text then return text end
+	local n = #S.Services()
+	if n > 0 then return string.format(T("Servizi registrati: %d", "Services logged: %d"), n) end
+	return nil
+end
+
+-- ------------------------------------------------- the right-click menu
+-- A row's right click: «Era per…» for a generic ask not told yet (the
+-- enchants known, then one it cannot make by slot and stat), the player's
+-- fee for an enchant, and taking the row away. S.pick = { row, mode =
+-- "menu" | "known" | "slot" | "stat", slot, offset }.
+
+local PICK_ROWS, PICK_W, LIST_H = 12, 240, 18
+
+-- What the menu lists now: { text, run }.
+function S.PickEntries()
+	local p = S.pick
+	local row = p and p.row
+	if not row then return {} end
+	local out = {}
+	if p.mode == "menu" then
+		if row.generic and not row.classified then
+			out[#out + 1] = { text = T("Era per…", "It was for…"), run = function() S.PickMode("known") end }
+		end
+		if row.spell then
+			local fee = S.Fee(row.spell)
+			out[#out + 1] = { text = fee and string.format(T("La tua tariffa: %s…", "Your fee: %s…"), ns.Coins(fee)) or T("La tua tariffa…", "Your fee…"),
+				run = function() S.ClosePick() S.OpenFee(row.spell) end }
+		end
+		out[#out + 1] = { text = T("Togli dalla lista", "Remove from the list"), run = function() S.ClosePick() S.Dismiss(row) end }
+	elseif p.mode == "known" then
+		for _, r in ipairs(S.KnownChoices()) do
+			out[#out + 1] = { text = clean(S.ShortName(r.name)), run = function() S.ClosePick() S.ClassifyRow(row, { spell = r.spell }) end }
+		end
+		out[#out + 1] = { text = T("un incantamento che non so fare", "one I can't make"), run = function() S.PickMode("slot") end }
+	elseif p.mode == "slot" then
+		for _, slot in ipairs(S.SLOT_ORDER) do
+			if S.X_SLOT[slot] then out[#out + 1] = { text = S.SlotLabel(slot), run = function() S.PickMode("stat", slot) end } end
+		end
+	elseif p.mode == "stat" then
+		for _, stat in ipairs(S.STAT_ORDER) do
+			out[#out + 1] = { text = S.StatLabel(stat), run = function() S.ClosePick() S.ClassifyRow(row, { slot = p.slot, stat = stat }) end }
+		end
+	end
+	return out
+end
+
+local function buildPick()
+	if S.pickFrame then return S.pickFrame end
+	local f = CreateFrame("Frame", "AzerothCapitalEnchantingMenu", UIParent, BACKDROP)
+	f:SetSize(PICK_W, 32 + PICK_ROWS * LIST_H)
+	f:SetFrameStrata("DIALOG")
+	surface(f)
+	f:Hide()
+	if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "AzerothCapitalEnchantingMenu") end
+	f.title = label(f, "GameFontNormalSmall", PICK_W - 40)
+	f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -8)
+	f.title:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+	f.close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+	f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 2, 2)
+	f.close:SetScript("OnClick", function() ns.Safe(S.ClosePick) end)
+	f.items = {}
+	for i = 1, PICK_ROWS do
+		local b = CreateFrame("Button", nil, f)
+		b:SetSize(PICK_W - 12, LIST_H)
+		b:SetPoint("TOPLEFT", f, "TOPLEFT", 6, -26 - (i - 1) * LIST_H)
+		local hl = b:CreateTexture(nil, "HIGHLIGHT")
+		hl:SetAllPoints(b)
+		hl:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.10)
+		b.text = label(b, "GameFontHighlightSmall", PICK_W - 24)
+		b.text:SetPoint("LEFT", b, "LEFT", 4, 0)
+		b:SetScript("OnClick", function(self) if self.entry then ns.Safe(self.entry.run) end end)
+		f.items[i] = b
+	end
+	if f.EnableMouseWheel then f:EnableMouseWheel(true) end
+	f:SetScript("OnMouseWheel", function(_, delta)
+		if S.pick then
+			S.pick.offset = (S.pick.offset or 0) - (tonumber(delta) or 0)
+			ns.Safe(S.RefreshPick)
+		end
+	end)
+	S.pickFrame = f
+	return f
+end
+
+function S.RefreshPick()
+	local f, p = S.pickFrame, S.pick
+	if not (f and p) then return end
+	local list = S.PickEntries()
+	p.offset = math.max(0, math.min(p.offset or 0, #list - PICK_ROWS))
+	if p.mode == "menu" then
+		f.title:SetText(clean(p.row.name))
+	elseif p.mode == "stat" then
+		f.title:SetText(T("Era per… ", "It was for… ") .. S.SlotLabel(p.slot))
+	else
+		f.title:SetText(T("Era per…", "It was for…"))
+	end
+	for i, b in ipairs(f.items) do
+		local e = list[p.offset + i]
+		b.entry = e
+		if e then
+			b.text:SetText(e.text)
+			b:Show()
+		else
+			b:Hide()
+		end
+	end
+end
+
+-- Opens the row's menu beside `anchor` (the row).
+function S.OpenMenu(row, anchor)
+	if not row then return nil end
+	local f = buildPick()
+	S.pick = { row = row, mode = "menu", offset = 0 }
+	f:ClearAllPoints()
+	f:SetPoint("TOPLEFT", anchor or S.frame or UIParent, anchor and "TOPRIGHT" or "CENTER", 4, 0)
+	f:Show()
+	S.RefreshPick()
+	return f
+end
+
+function S.PickMode(mode, slot)
+	if not S.pick then return end
+	S.pick.mode, S.pick.slot, S.pick.offset = mode, slot, 0
+	S.RefreshPick()
+end
+
+function S.ClosePick()
+	S.pick = nil
+	if S.pickFrame then S.pickFrame:Hide() end
+end
+
+-- ------------------------------------------------------- the fee's box
+-- «La tua tariffa»: a small box with the amount to type («3g», «2g 50s»);
+-- Enter keeps it, empty or 0 clears it, Esc closes.
+
+local function buildFee()
+	if S.feeFrame then return S.feeFrame end
+	local f = CreateFrame("Frame", "AzerothCapitalEnchantingFee", UIParent, BACKDROP)
+	f:SetSize(300, 104)
+	f:SetFrameStrata("DIALOG")
+	surface(f)
+	f:Hide()
+	if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "AzerothCapitalEnchantingFee") end
+	f.title = label(f, "GameFontNormalSmall", 270)
+	f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -10)
+	f.title:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+	f.edit = CreateFrame("EditBox", "AzerothCapitalEnchantingFeeEdit", f, "InputBoxTemplate")
+	f.edit:SetSize(120, 20)
+	f.edit:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -30)
+	if f.edit.SetAutoFocus then f.edit:SetAutoFocus(false) end
+	f.edit:SetScript("OnEnterPressed", function() ns.Safe(S.SaveFee) end)
+	f.edit:SetScript("OnEscapePressed", function() f:Hide() end)
+	f.save = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	f.save:SetSize(70, 20)
+	f.save:SetPoint("LEFT", f.edit, "RIGHT", 8, 0)
+	f.save:SetText(T("Salva", "Save"))
+	f.save:SetScript("OnClick", function() ns.Safe(S.SaveFee) end)
+	f.cancel = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	f.cancel:SetSize(70, 20)
+	f.cancel:SetPoint("LEFT", f.save, "RIGHT", 4, 0)
+	f.cancel:SetText(T("Annulla", "Cancel"))
+	f.cancel:SetScript("OnClick", function() f:Hide() end)
+	f.note = label(f, "GameFontDisableSmall", 280, "LEFT", 3)
+	f.note:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -56)
+	-- Closed, it gives the keyboard back.
+	f:SetScript("OnHide", function() if f.edit.ClearFocus then f.edit:ClearFocus() end end)
+	S.feeFrame = f
+	return f
+end
+
+-- Opens the box for an enchant the character knows.
+function S.OpenFee(spell)
+	local r = spell and S.Recipe(spell)
+	if not r then return nil end
+	local f = buildFee()
+	f.spell = spell
+	f.title:SetText(string.format(T("La tua tariffa: %s", "Your fee: %s"), r.name))
+	local fee = S.Fee(spell)
+	f.edit:SetText(fee and ns.Coins(fee) or "")
+	f.note:SetText(T("Es. 3g o 2g 50s: la risposta e l'annuncio la dicono tua (+ materiali se sono tuoi). Vuoto o 0: nessuna tariffa.",
+		"E.g. 3g or 2g 50s: the reply and the ad say it is yours (+ materials if yours). Empty or 0: no fee."))
+	f:ClearAllPoints()
+	f:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
+	f:Show()
+	if f.edit.SetFocus then f.edit:SetFocus() end
+	if f.edit.HighlightText then f.edit:HighlightText() end
+	return f
+end
+
+-- The amount typed: kept (or cleared); one that cannot be read is said.
+function S.SaveFee()
+	local f = S.feeFrame
+	if not (f and f.spell) then return false end
+	local v = S.ParseMoney(f.edit:GetText())
+	if not v then
+		f.note:SetText(ORANGE .. T("Non leggo l'importo: scrivi per esempio 3g o 2g 50s.", "Cannot read the amount: write for example 3g or 2g 50s.") .. "|r")
+		return false
+	end
+	S.SetFee(f.spell, v)
+	f:Hide()
+	return true
+end
+
+-- `/ac ench fee <enchant link or name> <amount>`: the amount is the money
+-- at the end («3g», «2g 50s»; none or 0 clears the fee), the enchant one
+-- the character knows (a link, its name or part of it, «+7 agi boots»).
+-- Returns what to print.
+function S.FeeCommand(text)
+	local target, amount = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", ""), ""
+	while true do
+		local head, last = target:match("^(.-)%s*(%S+)$")
+		if not last or head == "" or not last:lower():match("^[%d%.,gsc]+$") or not last:find("%d") then break end
+		amount = last .. (amount ~= "" and (" " .. amount) or "")
+		target = head
+	end
+	local usage = T("Uso: /ac ench fee <incantamento o suo link> <importo>, es. /ac ench fee crusader 3g (senza importo o 0: nessuna tariffa).",
+		"Usage: /ac ench fee <enchant or its link> <amount>, e.g. /ac ench fee crusader 3g (no amount or 0: no fee).")
+	if target == "" then return usage end
+	local known = S.Known()
+	local r
+	local kind, id = target:match("|H(%a+):(%d+)")
+	for _, k in ipairs((kind == "spell" or kind == "enchant") and known or {}) do
+		if k.spell == tonumber(id) then r = k end
+	end
+	local read = S.Read(target, true)
+	for _, l in ipairs(r and {} or read.links) do r = r or S.Named(l.name, known) end
+	r = r or S.Named(S.Readable(target), known)
+	-- Words read as an ask («crusader», «+7 agi boots») only to set a fee:
+	-- clearing one asks for the enchant's name or link.
+	if not r and read.asks[1] then
+		local m, _, alts = S.Match(read.asks[1], known)
+		if alts then
+			return string.format(T("Più gradi per «%s»: scrivi il numero (+7) o il nome intero.", "Several ranks for «%s»: write the number (+7) or the whole name."), S.Readable(target))
+		end
+		if amount ~= "" then r = m end
+	end
+	if not r then return T("Non trovo l'incantamento tra quelli che conosci. ", "That enchant is not among those you know. ") .. usage end
+	local v = S.ParseMoney(amount)
+	if not v then return T("Non leggo l'importo. ", "Cannot read the amount. ") .. usage end
+	S.SetFee(r.spell, v)
+	if v > 0 then return string.format(T("La tua tariffa per %s: %s (+ materiali se sono tuoi).", "Your fee for %s: %s (+ materials if yours)."), r.name, ns.Coins(v)) end
+	return string.format(T("Nessuna tariffa per %s: torna la regola di sempre (materiali + mancia).", "No fee for %s: back to the usual rule (materials + tip)."), r.name)
+end
+
+-- ------------------------------------------------------- the panel's look
+
+-- Where the tabs' content starts; the buyer's list.
+local TOP, LIST_ROWS = 76, 7
+
+local function hide() if GameTooltip then GameTooltip:Hide() end end
+local function shown(w, on)
+	if on then w:Show() else w:Hide() end
+end
+
+local function button(parent, text, width, height)
+	local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+	b:SetSize(width, height or 20)
+	b:SetText(text)
+	return b
+end
+
+-- A request's row: two lines, «Rispondi», «×»; a right click opens the
+-- rest.
 local function buildRow(f, i)
 	local b = CreateFrame("Button", nil, f)
 	b:SetSize(PW - 24, ROW_H - 4)
-	b:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -52 - (i - 1) * ROW_H)
+	b:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -TOP - (i - 1) * ROW_H)
+	if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
 	local hl = b:CreateTexture(nil, "HIGHLIGHT")
 	hl:SetAllPoints(b)
 	hl:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.06)
-	b.head = label(b, "GameFontNormalSmall", PW - 150)
+	b.head = label(b, "GameFontNormalSmall", PW - 140)
 	b.head:SetPoint("TOPLEFT", b, "TOPLEFT", 4, -2)
-	b.ask = label(b, "GameFontHighlightSmall", PW - 40)
-	b.ask:SetPoint("TOPLEFT", b, "TOPLEFT", 4, -17)
-	b.mats = label(b, "GameFontHighlightSmall", PW - 40)
-	b.mats:SetPoint("TOPLEFT", b, "TOPLEFT", 4, -31)
-	b.price = label(b, "GameFontDisableSmall", PW - 40)
-	b.price:SetPoint("TOPLEFT", b, "TOPLEFT", 4, -45)
-	b.reply = CreateFrame("Button", nil, b, "UIPanelButtonTemplate")
-	b.reply:SetSize(84, 20)
-	b.reply:SetPoint("TOPRIGHT", b, "TOPRIGHT", -26, 0)
-	b.reply:SetText(T("Rispondi", "Reply"))
+	b.info = label(b, "GameFontHighlightSmall", PW - 32)
+	b.info:SetPoint("TOPLEFT", b, "TOPLEFT", 4, -18)
+	b.reply = button(b, T("Rispondi", "Reply"), 76, 18)
+	b.reply:SetPoint("TOPRIGHT", b, "TOPRIGHT", -24, 0)
 	b.reply:SetScript("OnClick", function() ns.Safe(S.Reply, b.row) end)
 	b.reply:SetScript("OnEnter", function(self)
-		tooltip(self, { T("Rispondi", "Reply"), T("Scrive nella chat un sussurro con l'incantamento e i due prezzi. Non parte nulla: lo mandi tu con Invio.",
-			"Writes a whisper in the chat box with the enchant and the two prices. Nothing is sent: you send it with Enter.") })
+		tooltip(self, { T("Rispondi", "Reply"), T("Scrive nella chat un sussurro con l'incantamento e il prezzo. Non parte nulla: lo mandi tu con Invio.",
+			"Writes a whisper in the chat box with the enchant and the price. Nothing is sent: you send it with Enter.") })
 	end)
-	b.reply:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-	b.dismiss = CreateFrame("Button", nil, b, "UIPanelButtonTemplate")
-	b.dismiss:SetSize(22, 20)
+	b.reply:SetScript("OnLeave", hide)
+	b.dismiss = button(b, "×", 20, 18)
 	b.dismiss:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0)
-	b.dismiss:SetText("×")
 	b.dismiss:SetScript("OnClick", function() if b.row then ns.Safe(S.Dismiss, b.row) end end)
+	b:SetScript("OnClick", function(self, mouse)
+		if mouse == "RightButton" and self.row then ns.Safe(S.OpenMenu, self.row, self) end
+	end)
 	b:SetScript("OnEnter", function(self) tooltip(self, self.tip) end)
-	b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	b:SetScript("OnLeave", hide)
 	return b
+end
+
+-- The buyer's tab: a button per slot, the slot's enchants, the one picked,
+-- the enchanters seen offering it.
+local function buildBuyer(f)
+	local w = { slots = {}, list = {}, cells = {} }
+	for i = 1, #S.SLOT_ORDER do
+		local b = button(f, "", 56)
+		b:SetPoint("TOPLEFT", f, "TOPLEFT", 12 + (i - 1) * 58, -TOP)
+		b:SetScript("OnClick", function(self) if self.slot then ns.Safe(S.BuyerSlot, self.slot) end end)
+		w.slots[i] = b
+	end
+	for i = 1, LIST_ROWS do
+		local b = CreateFrame("Button", nil, f)
+		b:SetSize(PW - 24, LIST_H)
+		b:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -TOP - 26 - (i - 1) * LIST_H)
+		local hl = b:CreateTexture(nil, "HIGHLIGHT")
+		hl:SetAllPoints(b)
+		hl:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.06)
+		b.sel = b:CreateTexture(nil, "BACKGROUND")
+		b.sel:SetAllPoints(b)
+		b.sel:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.14)
+		b.text = label(b, "GameFontHighlightSmall", PW - 150)
+		b.text:SetPoint("LEFT", b, "LEFT", 4, 0)
+		b.cost = label(b, "GameFontDisableSmall", 110, "RIGHT")
+		b.cost:SetPoint("RIGHT", b, "RIGHT", -4, 0)
+		b:SetScript("OnClick", function(self) if self.entry then ns.Safe(S.BuyerPick, self.entry.key) end end)
+		b:SetScript("OnEnter", function(self) tooltip(self, self.tip) end)
+		b:SetScript("OnLeave", hide)
+		w.list[i] = b
+	end
+	local y = -TOP - 26 - LIST_ROWS * LIST_H - 6
+	w.hair = f:CreateTexture(nil, "ARTWORK")
+	w.hair:SetColorTexture(HAIRLINE[1], HAIRLINE[2], HAIRLINE[3], HAIRLINE[4])
+	w.hair:SetSize(PW - 24, 1)
+	w.hair:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+	-- Name, materials (two lines), what is held, the two prices, the
+	-- request, who offers it (two lines).
+	local lines = { { "name", "GameFontNormal", 8, 1 }, { "mats", "GameFontHighlightSmall", 26, 2 }, { "have", "GameFontHighlightSmall", 52, 1 },
+		{ "tip", "GameFontHighlightSmall", 68, 1 }, { "theirs", "GameFontHighlightSmall", 82, 1 }, { "request", "GameFontDisableSmall", 98, 1 },
+		{ "offers", "GameFontHighlightSmall", 116, 2 } }
+	for _, l in ipairs(lines) do
+		w[l[1]] = label(f, l[2], PW - 28, "LEFT", l[4])
+		w[l[1]]:SetPoint("TOPLEFT", f, "TOPLEFT", 14, y - l[3])
+	end
+	-- One «Scrivigli» per seller, two columns.
+	local half = floor((PW - 28) / 2)
+	for i = 1, S.SELLER_SHOW do
+		local col, row = (i - 1) % 2, floor((i - 1) / 2)
+		local x, cy = 14 + col * half, y - 146 - row * 22
+		local c = {}
+		c.name = label(f, "GameFontHighlightSmall", half - 100)
+		c.name:SetPoint("TOPLEFT", f, "TOPLEFT", x, cy - 3)
+		c.write = button(f, T("Scrivigli", "Whisper them"), 90, 18)
+		c.write:SetPoint("TOPLEFT", f, "TOPLEFT", x + half - 96, cy)
+		c.write:SetScript("OnClick", function() ns.Safe(S.WriteSeller, i) end)
+		c.write:SetScript("OnEnter", function(self)
+			local s, e = S.buyer.shown and S.buyer.shown[i], S.BuyerView().sel
+			if not (s and e) then return end
+			local m = e.spell and S.Materials(e.spell) or nil
+			tooltip(self, { T("Scrivigli", "Whisper them"), string.format(T("Scrive nella chat un sussurro a %s per questo incantamento. Non parte nulla: lo mandi tu con Invio.",
+				"Writes a whisper to %s in the chat box for this enchant. Nothing is sent: you send it with Enter."), clean(s.name)), S.SellerText(e, m, s.lang) })
+		end)
+		c.write:SetScript("OnLeave", hide)
+		w.cells[i] = c
+	end
+	w.prep = button(f, T("Prepara richiesta", "Prepare request"), 160, 22)
+	w.prep:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 10)
+	w.prep:SetScript("OnClick", function() ns.Safe(S.PrepareRequest) end)
+	w.prep:SetScript("OnEnter", function(self)
+		local e = S.BuyerView().sel
+		tooltip(self, { T("Prepara richiesta", "Prepare request"), T("Scrive nella chat, per il canale Commercio, la richiesta per questo incantamento. Non parte nulla: la mandi tu con Invio.",
+			"Writes in the chat box, for the Trade channel, the request for this enchant. Nothing is sent: you send it with Enter."), e and S.BuyerLines(e).request or nil })
+	end)
+	w.prep:SetScript("OnLeave", hide)
+	w.where = button(f, T("Dove trovare i materiali", "Where to find the materials"), 190, 22)
+	w.where:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 178, 10)
+	w.where:SetScript("OnClick", function() ns.Safe(S.FindMaterials) end)
+	w.where:SetScript("OnEnter", function(self)
+		ns.Safe(function() tooltip(self, S.WhereLines(S.BuyerView().sel)) end)
+	end)
+	w.where:SetScript("OnLeave", hide)
+	w.more = label(f, "GameFontDisableSmall", 90, "RIGHT")
+	w.more:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -14, 16)
+	f.buyer = w
 end
 
 function S.Build()
 	if S.frame then return S.frame end
 	local f = CreateFrame("Frame", "AzerothCapitalEnchanting", UIParent, BACKDROP)
-	f:SetSize(PW, 96 + S.ROWS * ROW_H)
+	f:SetSize(PW, TOP + S.ROWS * ROW_H + 116)
 	f:SetFrameStrata("HIGH")
 	surface(f)
 	f:Hide()
@@ -1124,48 +2887,88 @@ function S.Build()
 	f.title:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
 	local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
 	close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 2, 2)
+	-- The two tabs: the requests in chat, an enchant to ask for.
+	f.tabs = {}
+	local x = 12
+	for _, t in ipairs({ { "requests", T("Richieste", "Requests"), 120 }, { "buyer", T("Cerco un incantamento", "Looking for an enchant"), 180 } }) do
+		local b = button(f, t[2], t[3])
+		b:SetPoint("TOPLEFT", f, "TOPLEFT", x, -30)
+		b.mode = t[1]
+		b:SetScript("OnClick", function(self) ns.Safe(S.SetMode, self.mode) end)
+		f.tabs[t[1]] = b
+		x = x + t[3] + 4
+	end
 	f.sub = label(f, "GameFontDisableSmall", PW - 28)
-	f.sub:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -28)
+	f.sub:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -56)
 	local hair = f:CreateTexture(nil, "ARTWORK")
 	hair:SetColorTexture(HAIRLINE[1], HAIRLINE[2], HAIRLINE[3], HAIRLINE[4])
 	hair:SetSize(PW - 24, 1)
-	hair:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -44)
+	hair:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -70)
 	f.rows = {}
 	for i = 1, S.ROWS do f.rows[i] = buildRow(f, i) end
-	f.ad = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-	f.ad:SetSize(180, 22)
+	-- The session's path in one grey line (the services in its tooltip).
+	f.funnel = CreateFrame("Button", nil, f)
+	f.funnel:SetSize(PW - 24, 14)
+	f.funnel:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 64)
+	f.funnel.text = label(f.funnel, "GameFontDisableSmall", PW - 28)
+	f.funnel.text:SetPoint("LEFT", f.funnel, "LEFT", 2, 0)
+	f.funnel:SetScript("OnEnter", function(self) ns.Safe(function() tooltip(self, S.FunnelTip()) end) end)
+	f.funnel:SetScript("OnLeave", hide)
+	-- The last hour's asks for enchants not known.
+	f.unknown = label(f, "GameFontDisableSmall", PW - 28, "LEFT", 2)
+	f.unknown:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 38)
+	f.ad = button(f, T("Prepara annuncio", "Prepare an ad"), 180, 22)
 	f.ad:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 10)
-	f.ad:SetText(T("Prepara annuncio", "Prepare an ad"))
 	f.ad:SetScript("OnClick", function() ns.Safe(S.PrepareAd) end)
 	f.ad:SetScript("OnEnter", function(self)
 		tooltip(self, { T("Prepara annuncio", "Prepare an ad"), T("Scrive nella chat, per il canale Commercio, i tuoi incantamenti migliori (quelli con i materiali che valgono di più). Lo mandi tu con Invio.",
 			"Writes in the chat box, for the Trade channel, your best enchants (those whose materials are worth most). You send it with Enter."), S.AdText() })
 	end)
-	f.ad:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	f.ad:SetScript("OnLeave", hide)
 	f.more = label(f, "GameFontDisableSmall", PW - 220, "RIGHT")
 	f.more:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -14, 16)
+	buildBuyer(f)
 	if f.EnableMouseWheel then f:EnableMouseWheel(true) end
 	f:SetScript("OnMouseWheel", function(_, delta) ns.Safe(S.Scroll, delta) end)
 	f:SetScript("OnShow", function() ns.Safe(S.Refresh) end)
+	-- The menu and the fee's box go with the panel.
+	f:SetScript("OnHide", function()
+		S.ClosePick()
+		if S.feeFrame then S.feeFrame:Hide() end
+	end)
 	S.frame = f
 	return f
 end
 
-function S.Scroll(delta)
-	S.offset = S.offset - (tonumber(delta) or 0)
+-- The tab shown: the one chosen, else the requests for an enchanter and
+-- the buyer's for anyone else.
+function S.Mode()
+	if S.mode == "requests" or S.mode == "buyer" then return S.mode end
+	return S.Enchanter() and "requests" or "buyer"
+end
+
+function S.SetMode(mode)
+	S.mode = mode
 	S.Refresh()
 end
 
-function S.Refresh()
-	local f = S.frame
-	if not (f and f:IsShown()) then return end
+function S.Scroll(delta)
+	if S.Mode() == "buyer" then
+		S.buyer.offset = (S.buyer.offset or 0) - (tonumber(delta) or 0)
+	else
+		S.offset = S.offset - (tonumber(delta) or 0)
+	end
+	S.Refresh()
+end
+
+local function refreshRequests(f)
 	local rows = S.Active()
 	S.offset = math.max(0, math.min(S.offset, #rows - S.ROWS))
 	local memo = {}
 	if #rows == 0 then
 		f.sub:SetText(T("Nessuna richiesta negli ultimi 15 minuti.", "No requests in the last 15 minutes."))
 	else
-		f.sub:SetText(string.format(T("%d richieste negli ultimi 15 minuti · la risposta la mandi tu", "%d requests in the last 15 minutes · you send the reply"), #rows))
+		f.sub:SetText(string.format(T("%d richieste negli ultimi 15 minuti · la risposta la mandi tu · clic destro su una riga: il resto", "%d requests in the last 15 minutes · you send the reply · right-click a row: the rest"), #rows))
 	end
 	for i, b in ipairs(f.rows) do
 		local row = rows[S.offset + i]
@@ -1173,19 +2976,15 @@ function S.Refresh()
 			local l = S.Lines(row, memo)
 			b.row, b.tip = row, l.tip
 			b.head:SetText(l.head)
-			b.ask:SetText(l.ask)
-			b.mats:SetText(l.mats)
-			b.price:SetText(l.price)
+			b.info:SetText(l.info)
 			b.reply:Show()
 			b.dismiss:Show()
 			b:Show()
 		elseif i == 1 then
 			b.row, b.tip = nil, nil
 			b.head:SetText("")
-			b.ask:SetText(GREY .. (S.Enchanter() and T("Quando qualcuno in chat chiede un incantamento che sai fare, compare qui.", "When someone in chat asks for an enchant you can do, it shows here.")
+			b.info:SetText(GREY .. (S.Enchanter() and T("Quando qualcuno in chat chiede un incantamento che sai fare, compare qui.", "When someone in chat asks for an enchant you can do, it shows here.")
 				or T("Serve Incantamento: apri una volta la sua finestra e i tuoi incantamenti si registrano.", "Needs Enchanting: open its window once and your enchants are recorded.")) .. "|r")
-			b.mats:SetText("")
-			b.price:SetText("")
 			b.reply:Hide()
 			b.dismiss:Hide()
 			b:Show()
@@ -1194,6 +2993,10 @@ function S.Refresh()
 			b:Hide()
 		end
 	end
+	f.unknown:SetText(S.UnknownText() or "")
+	local foot = S.FooterText()
+	f.funnel.text:SetText(foot or "")
+	shown(f.funnel, foot ~= nil)
 	if #rows > S.ROWS then
 		f.more:SetText(string.format(T("%d-%d di %d · rotellina per scorrere", "%d-%d of %d · scroll with the wheel"), S.offset + 1, math.min(#rows, S.offset + S.ROWS), #rows))
 	else
@@ -1201,7 +3004,114 @@ function S.Refresh()
 	end
 end
 
-function S.Show()
+local function refreshBuyer(f)
+	local w = f.buyer
+	local v = S.BuyerView()
+	local any = #v.slots > 0
+	for _, k in ipairs({ "hair", "name", "mats", "have", "tip", "theirs", "request", "offers", "prep", "where" }) do shown(w[k], any and v.sel ~= nil) end
+	if not any then
+		f.sub:SetText(T("Nessun incantamento registrato: apri una volta la finestra di Incantamento con un tuo incantatore, o carica i dati dell'app.",
+			"No enchant recorded yet: open the Enchanting window once with an enchanter of yours, or load the app's data."))
+		for _, b in ipairs(w.slots) do b:Hide() end
+		for _, b in ipairs(w.list) do b:Hide() end
+		for _, c in ipairs(w.cells) do
+			c.name:Hide()
+			c.write:Hide()
+		end
+		w.more:SetText("")
+		return
+	end
+	f.sub:SetText(T("Scegli un incantamento: i materiali ai prezzi di oggi, chi lo offre e la richiesta pronta per Commercio, la mandi tu.",
+		"Pick an enchant: its materials at today's prices, who offers it and a request ready for Trade; you send it."))
+	for i, b in ipairs(w.slots) do
+		local slot = v.slots[i]
+		b.slot = slot
+		if slot then
+			b:SetText(label2(SLOT_SHORT, slot))
+			if slot == v.slot then b:Disable() else b:Enable() end
+			b:Show()
+		else
+			b:Hide()
+		end
+	end
+	local memo, now = {}, ns.Now()
+	S.buyer.offset = math.max(0, math.min(S.buyer.offset or 0, #v.entries - LIST_ROWS))
+	for i, b in ipairs(w.list) do
+		local e = v.entries[S.buyer.offset + i]
+		b.entry = e
+		if e then
+			local m = e.spell and S.Materials(e.spell, memo) or nil
+			local sellers = #S.SellersFor(e, now)
+			b.text:SetText(e.name .. (e.known and (GREY .. T(" · la sai fare", " · you know it") .. "|r") or "")
+				.. (sellers > 0 and (GREEN .. string.format(T(" · offerto da %d", " · offered by %d"), sellers) .. "|r") or ""))
+			b.cost:SetText(m and m.cost and ns.Coins(m.cost) or (e.app and T("dall'app", "from the app") or T("senza prezzo", "no price")))
+			shown(b.sel, v.sel ~= nil and e.key == v.sel.key)
+			b.tip = { e.name, m and m.cost and string.format(T("Materiali di oggi: %s", "Materials today: %s"), ns.Coins(m.cost)) or nil }
+			b:Show()
+		else
+			b.tip = nil
+			b:Hide()
+		end
+	end
+	if #v.entries > LIST_ROWS then
+		w.more:SetText(string.format(T("%d-%d di %d", "%d-%d of %d"), S.buyer.offset + 1, math.min(#v.entries, S.buyer.offset + LIST_ROWS), #v.entries))
+	else
+		w.more:SetText("")
+	end
+	local e = v.sel
+	local list = e and S.SellersFor(e, now) or {}
+	S.buyer.shown = list
+	for i, c in ipairs(w.cells) do
+		local s = list[i]
+		if s then c.name:SetText(clean(s.name)) end
+		shown(c.name, s ~= nil)
+		shown(c.write, s ~= nil)
+	end
+	if not e then return end
+	local l = S.BuyerLines(e, memo)
+	w.name:SetText(e.name)
+	w.mats:SetText(l.mats)
+	w.have:SetText(l.have)
+	w.tip:SetText(l.tip)
+	w.theirs:SetText(l.theirs or "")
+	w.request:SetText(string.format(T("Richiesta: «%s»", "Request: «%s»"), l.request))
+	w.offers:SetText(S.OfferText(e, list))
+	shown(w.where, e.spell ~= nil)
+end
+
+function S.Refresh()
+	local f = S.frame
+	if not (f and f:IsShown()) then return end
+	local mode = S.Mode()
+	for key, b in pairs(f.tabs) do
+		if key == mode then b:Disable() else b:Enable() end
+	end
+	local req = mode == "requests"
+	for _, b in ipairs(f.rows) do
+		if not req then b:Hide() end
+	end
+	for _, k in ipairs({ "unknown", "ad", "more", "funnel" }) do shown(f[k], req) end
+	local w = f.buyer
+	for _, k in ipairs({ "hair", "name", "mats", "have", "tip", "theirs", "request", "offers", "prep", "where", "more" }) do shown(w[k], not req) end
+	for _, b in ipairs(w.slots) do
+		if req then b:Hide() end
+	end
+	for _, b in ipairs(w.list) do
+		if req then b:Hide() end
+	end
+	for _, c in ipairs(w.cells) do
+		if req then
+			c.name:Hide()
+			c.write:Hide()
+		end
+	end
+	if req then refreshRequests(f) else refreshBuyer(f) end
+	S.RefreshPick()
+end
+
+-- Opens the panel (on the tab `mode` when given).
+function S.Show(mode)
+	if mode then S.mode = mode end
 	local f = S.Build()
 	if not f:IsShown() then ns.Windows.Place("enchanting") end
 	f:Show()
@@ -1209,12 +3119,14 @@ function S.Show()
 	return f
 end
 
-function S.Toggle()
-	if S.frame and S.frame:IsShown() then
+-- Opens or closes it; with `mode`, a panel open on the other tab moves to
+-- that one.
+function S.Toggle(mode)
+	if S.frame and S.frame:IsShown() and (mode == nil or mode == S.Mode()) then
 		S.frame:Hide()
 		return false
 	end
-	S.Show()
+	S.Show(mode)
 	return true
 end
 
@@ -1265,15 +3177,39 @@ function S.TradeRead()
 	return snap
 end
 
+-- What the player's own materials still needed for one cast are worth
+-- (what the other player has not put in, at today's value: S.Materials);
+-- nil when one has no price.
+function S.OwnValue(spell, got)
+	local r = spell and S.Recipe(spell)
+	if not r then return nil end
+	local m = S.Materials(spell)
+	local value = 0
+	for k, x in ipairs(r.r) do
+		local id, need = tonumber(x[1]), tonumber(x[2]) or 1
+		local short = need - math.min(need, (got or {})[id] or 0)
+		if short > 0 then
+			local unit = m and m.parts[k] and m.parts[k].unit
+			if not unit then return nil end
+			value = value + unit * short
+		end
+	end
+	return value
+end
+
 -- The line under the trade window, when the other player asked: what they
--- asked, the enchant, the materials they put in against the recipe's.
+-- asked, the enchant, the materials they put in against the recipe's; and,
+-- once they have put in money or accepted, a warning when the money is
+-- below what the player's own materials still needed are worth. It never
+-- stops the trade.
 function S.TradeText()
 	local t = S.trade
 	local row = t and t.partner and S.RowOf(t.partner)
 	if not row then return nil end
-	local asked = cut(row.text, 60)
-	if #asked < #row.text then asked = asked .. "…" end
-	local parts = { string.format(T("%s ha chiesto: «%s»", "%s asked: «%s»"), row.name, asked) }
+	local text = clean(row.text)
+	local asked = cut(text, 60)
+	if #asked < #text then asked = asked .. "…" end
+	local parts = { string.format(T("%s ha chiesto: «%s»", "%s asked: «%s»"), clean(row.name), asked) }
 	local spell = t.cast or row.spell
 	local r = spell and S.Recipe(spell)
 	if not r then
@@ -1295,6 +3231,12 @@ function S.TradeText()
 		parts[#parts + 1] = string.format(T("materiali: ricevuti %s; mancano %s", "materials: received %s; still missing %s"),
 			#recv > 0 and table.concat(recv, ", ") or T("nessuno", "none"), table.concat(miss, ", "))
 	end
+	local money = t.snap and tonumber(t.snap.money) or 0
+	local own = S.OwnValue(spell, got)
+	if own and own > 0 and money < own and (money > 0 or (t.accept and t.accept[2] == 1)) then
+		parts[#parts + 1] = ORANGE .. string.format(T("Attenzione: ti offre %s, i tuoi materiali valgono %s", "Careful: they offer %s, your materials are worth %s"),
+			ns.Coins(money), ns.Coins(own)) .. "|r"
+	end
 	return table.concat(parts, " · ")
 end
 
@@ -1307,7 +3249,7 @@ function S.TradeRefresh()
 	end
 	if not f then
 		f = CreateFrame("Frame", "AzerothCapitalTradeLine", UIParent, BACKDROP)
-		f:SetSize(340, 40)
+		f:SetSize(340, 52)
 		f:SetFrameStrata("HIGH")
 		surface(f)
 		f.text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -1339,6 +3281,12 @@ function S.OnTradeShow()
 	end
 	S.trade = { partner = partner, accept = { 0, 0 } }
 	S.closed = nil
+	-- A trade with a player who asked: their request's row is marked.
+	local row = partner and S.RowOf(partner)
+	if row then
+		S.trade.row = row
+		if S.Mark(row, "o") then S.Refresh() end
+	end
 	S.trade.snap = S.TradeRead()
 	S.TradeRefresh()
 end
@@ -1390,7 +3338,7 @@ end
 -- at, s = spell (when known), e = the enchant as the window said it, m =
 -- money received, r = { [itemID] = count received }, mats = "client" |
 -- "own" | "mixed" (whose materials one cast used), v = what the player's
--- own were worth, t = the tip }.
+-- own were worth, c = what they were bought for, t = the tip }.
 --
 -- The tip is the money less what the player's own materials were worth,
 -- approximated with the recipe's reagents: what the client handed over
@@ -1398,7 +3346,12 @@ end
 -- bags, at today's value (S.Materials: the one valuation). What the client
 -- gave beyond one cast is not counted. An enchant the addon cannot tell
 -- (no recipe) counts its money whole only when the client brought
--- materials; otherwise its tip is unknown.
+-- materials; otherwise its tip is unknown. The historical cost `c` is the
+-- same units at the average price the player paid for each item (the
+-- addon's own purchase records, S.PaidUnit); absent when one of them was
+-- never bought (gathered, disenchanted, or bought before the records) or
+-- the enchant is not known; 0 with the client's materials only. It is
+-- kept apart: `v` and `t` stay as they are.
 function S.Service(spell, ench, money, items)
 	items = items or {}
 	local e = { at = ns.Now(), s = spell, e = ench, m = math.max(0, floor(tonumber(money) or 0)) }
@@ -1411,7 +3364,7 @@ function S.Service(spell, ench, money, items)
 	local r = spell and S.Recipe(spell)
 	if r and #r.r > 0 then
 		local m = S.Materials(spell)
-		local mine, full, value = 0, 0, 0
+		local mine, full, value, paid = 0, 0, 0, 0
 		for k, x in ipairs(r.r) do
 			local id, need = tonumber(x[1]), tonumber(x[2]) or 1
 			local from = math.min(need, items[id] or 0)
@@ -1420,10 +3373,13 @@ function S.Service(spell, ench, money, items)
 				mine = mine + 1
 				local unit = m and m.parts[k] and m.parts[k].unit
 				value = (value and unit) and (value + unit * (need - from)) or nil
+				local cost = S.PaidUnit(id)
+				paid = (paid and cost) and (paid + cost * (need - from)) or nil
 			end
 		end
 		e.mats = (mine == 0 and "client") or ((full == 0 and not got) and "own") or "mixed"
 		e.v = value
+		e.c = paid and floor(paid + 0.5) or nil
 		e.t = value and (e.m - value) or nil
 	else
 		e.mats = got and "client" or "own"
@@ -1443,7 +3399,9 @@ function S.Log(e)
 end
 
 -- A trade completed: a service when the item not traded carries an
--- enchantment (or got the enchant the player cast during the trade).
+-- enchantment (or got the enchant the player cast during the trade). The
+-- row of the player served (the enchant's, else the trade's) is marked
+-- «servizio fatto» and stays until it expires or is taken away.
 function S.Complete(t, how)
 	if t.done then return nil end
 	t.done = true
@@ -1457,7 +3415,19 @@ function S.Complete(t, how)
 	if not ench and t.cast and snap.item then ench = S.Recipe(t.cast) and S.Recipe(t.cast).name end
 	if not ench then return nil end
 	local e = S.Log(S.Service(spell, ench, snap.money, snap.items))
-	if t.partner then S.Forget(t.partner) end
+	local row
+	if t.partner and spell then
+		local name = shortName(t.partner)
+		for _, r in ipairs(S.list) do
+			if r.name == name and r.spell == spell then row = r end
+		end
+	end
+	row = row or t.row or (t.partner and S.RowOf(t.partner))
+	if row then
+		S.Mark(row, "o")
+		S.Mark(row, "c")
+		S.Refresh()
+	end
 	return e
 end
 
@@ -1508,6 +3478,8 @@ end
 -- ----------------------------------------------------------- self-test
 
 S.CHAT_EVENTS = { "CHAT_MSG_CHANNEL", "CHAT_MSG_WHISPER", "CHAT_MSG_SAY", "CHAT_MSG_YELL" }
+-- The game's word that the player sent a whisper (its text, then whom to).
+S.SENT_EVENT = "CHAT_MSG_WHISPER_INFORM"
 S.TRADE_EVENTS = { "TRADE_SHOW", "TRADE_CLOSED", "TRADE_ACCEPT_UPDATE", "TRADE_TARGET_ITEM_CHANGED", "TRADE_MONEY_CHANGED" }
 
 local function invalid(list)
@@ -1536,6 +3508,9 @@ function S.SelftestRows()
 			x = string.format(T("in pausa ora: il gioco limita la chat agli addon (%s)", "paused now: the game restricts chat for addons (%s)"), why)
 		elseif S.Enchanter() then
 			x = string.format(T("legge canali, sussurri, vicino e urla; %d incantamenti che conosci", "reads channels, whispers, say and yell; %d enchants you know"), #S.Known())
+			if invalid({ S.SENT_EVENT }) then
+				x = x .. T("; le risposte inviate non si vedono (manca ", "; replies sent are not seen (missing ") .. S.SENT_EVENT .. ")"
+			end
 		else
 			x = T("pronto: legge la chat per chi ha Incantamento", "ready: reads the chat for a character with Enchanting")
 		end
@@ -1556,15 +3531,39 @@ function S.SelftestRows()
 	return out
 end
 
--- The self-test's technical note.
+-- The self-test's technical note: what this session read and counted,
+-- the channels by the game's zone channel id («2=Trade»), the trade's
+-- message names.
 function S.Status()
 	local names = {}
 	for name in pairs(S.infoNames) do names[#names + 1] = name end
 	table.sort(names)
+	local ids = {}
+	for z in pairs(S.channels) do ids[#ids + 1] = z end
+	table.sort(ids)
+	for i, z in ipairs(ids) do ids[i] = z .. "=" .. S.channels[z] end
 	local median = S.TipMedian()
-	return string.format("enchanting requests: %d this session, %d listed now; chat skipped %d%s, secret %d; %d enchants known; services logged %d%s; trade completion %s; trade messages seen: %s",
-		S.seen, S.Count(), S.skipped, S.skipWhy and (" (" .. tostring(S.skipWhy) .. ")") or "", S.secret, #S.Known(), #S.Services(),
-		median and (", median tip " .. ns.Coins(median)) or "", S.completion and ("read from " .. S.completion) or "not seen yet", #names > 0 and table.concat(names, ", ") or "none")
+	local c = S.counted
+	return string.format("enchanting requests: %d this session, %d listed now; chat skipped %d%s, secret %d; %d enchants known; "
+		.. "listening %d min (resting, chat readable); asks counted: known %d, unknown %d, generic %d, unread %d; channels seen: %s; "
+		.. "services logged %d%s; trade completion %s; trade messages seen: %s",
+		S.seen, S.Count(), S.skipped, S.skipWhy and (" (" .. tostring(S.skipWhy) .. ")") or "", S.secret, #S.Known(),
+		floor(S.listened / 60), c.k, c.x, c.g, c.u, #ids > 0 and table.concat(ids, ", ") or "none",
+		#S.Services(), median and (", median tip " .. ns.Coins(median)) or "", S.completion and ("read from " .. S.completion) or "not seen yet", #names > 0 and table.concat(names, ", ") or "none")
+end
+
+-- The second note: the requests' path this session (the whispers the game
+-- said were sent, CHAT_MSG_WHISPER_INFORM, are still to be confirmed on
+-- Forever), the sellers kept in memory, the fees set, how the last alert
+-- was shown (the raid notice, the error line or the addon's own frame).
+function S.PathStatus()
+	local f = S.funnel
+	S.ExpireSellers()
+	local c = charRecord()
+	local fees = 0
+	for _ in pairs(c and type(c.fees) == "table" and c.fees or {}) do fees = fees + 1 end
+	return string.format("enchanting path: %d requests, %d replies prepared, %d sent (whispers sent seen %d), %d trades, %d services; sellers seen %d (memory only); fees set %d; alert %s",
+		f.n, f.p, f.s, S.informs, f.o, f.c, #S.sellers, fees, S.alertWay and ("shown by " .. S.alertWay) or "not shown yet")
 end
 
 -- ---------------------------------------------------------------- events
@@ -1572,11 +3571,8 @@ end
 for _, event in ipairs(S.CHAT_EVENTS) do
 	ns.On(event, function(e, ...) S.OnChat(e, ...) end)
 end
-ns.On("PLAYER_REGEN_ENABLED", function()
-	if not S.pendingOpen then return end
-	S.pendingOpen = nil
-	if S.Count() > 0 then S.Show() end
-end)
+ns.On(S.SENT_EVENT, function(_, msg, target) S.OnWhisperSent(msg, target) end)
+ns.On("PLAYER_REGEN_ENABLED", function() S.AfterCombat() end)
 ns.On("SPELL_TEXT_UPDATE", function(_, spellID) S.SpellText(tonumber(spellID)) end)
 ns.On("TRADE_SHOW", function() S.OnTradeShow() end)
 for _, event in ipairs({ "TRADE_UPDATE", "TRADE_TARGET_ITEM_CHANGED", "TRADE_PLAYER_ITEM_CHANGED", "TRADE_MONEY_CHANGED" }) do
@@ -1587,12 +3583,21 @@ ns.On("TRADE_CLOSED", function() S.OnTradeClosed() end)
 ns.On("UI_INFO_MESSAGE", function(_, kind, msg) S.OnInfo(kind, msg) end)
 ns.On("UI_ERROR_MESSAGE", function(_, kind, msg) S.OnInfo(kind, msg) end)
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID) S.OnCast(unit, spellID) end)
--- The ages in the panel move on, the old requests go: every 20 seconds
--- while it is open.
-ns.On("PLAYER_LOGIN", function()
-	if not S.ticker and C_Timer and C_Timer.NewTicker then
+
+-- At login: the demand's old hours and weeks go; the ages in the panel
+-- move on and the old requests go (every 20 seconds while it is open); the
+-- listening is counted (a tick about every minute, cheap: a few reads).
+function S.OnLogin()
+	S.Prune(nil, nil, true)
+	if not (C_Timer and C_Timer.NewTicker) then return end
+	if not S.ticker then
 		S.ticker = C_Timer.NewTicker(20, function()
 			if S.frame and S.frame:IsShown() then ns.Safe(S.Refresh) end
 		end)
 	end
-end)
+	if not S.listenTicker then
+		S.lastTick = ns.Now()
+		S.listenTicker = C_Timer.NewTicker(S.TICK, function() ns.Safe(S.ListenTick) end)
+	end
+end
+ns.On("PLAYER_LOGIN", function() S.OnLogin() end)

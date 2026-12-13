@@ -52,6 +52,7 @@ export type Page =
   | "accounting"
   | "maps"
   | "atlas"
+  | "services"
   | "settings";
 
 export interface Nav {

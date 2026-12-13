@@ -510,7 +510,7 @@ pub struct WorldPlace {
 
 /// A map's name, else «mappa 2521» / «map 2521» (a map neither the Atlas
 /// nor the addon has named yet).
-fn zone_name(zones: &HashMap<u32, String>, map: u32) -> String {
+pub(crate) fn zone_name(zones: &HashMap<u32, String>, map: u32) -> String {
     zones.get(&map).cloned().unwrap_or_else(|| {
         let it = zones.get(&0).is_some_and(|l| l == "it");
         if it {
@@ -1602,6 +1602,9 @@ impl Engine {
                 CatalogueOffer { npc_id: 990_101, item_id: 900_003, costs: vec![(4, 26), (5, 25)], stack: 1, stock: None, build: String::new() },
                 CatalogueOffer { npc_id: 990_102, item_id: 900_003, costs: vec![(5, 30)], stack: 1, stock: None, build: String::new() },
                 CatalogueOffer { npc_id: 990_102, item_id: 900_001, costs: vec![(5, 400)], stack: 1, stock: Some(5), build: String::new() },
+                // The formula of an enchant the demo's services page asks
+                // for (crate::services' demo).
+                CatalogueOffer { npc_id: 990_101, item_id: 900_031, costs: vec![(4, 47_500), (5, 45_000)], stack: 1, stock: None, build: String::new() },
             ],
             sources: vec![
                 source("npc:990201", "npc", 990_201, None, 64, 70, 6, (40, 4_000, 38), Some((41, 43)), spots(1434, 38.0, 25.0, 14)),
@@ -1624,8 +1627,14 @@ impl Engine {
                 CatalogueCreature { npc_id: 990_203, name: "Ironstone Warden (demo)".into(), level_min: Some(42), level_max: Some(42), classification: Some(1) },
             ],
             objects: vec![(990_301, "Moonpetal Bush (demo)".into())],
-            trainers: vec![CatalogueTrainer { npc_id: 990_401, name: "Alchemist Rowan (demo)".into(), side: Some("alliance".into()), map_id: Some(1453), x: Some(55.4), y: Some(85.6), kind: Some(2), build: String::new() }],
-            trainings: vec![CatalogueTraining { npc_id: 990_401, spell_id: 990_001, level: Some(20), skill: Some(215), cost: Some(5_000) }],
+            trainers: vec![
+                CatalogueTrainer { npc_id: 990_401, name: "Alchemist Rowan (demo)".into(), side: Some("alliance".into()), map_id: Some(1453), x: Some(55.4), y: Some(85.6), kind: Some(2), build: String::new() },
+                CatalogueTrainer { npc_id: 990_402, name: "Enchanter Maeve (demo)".into(), side: Some("alliance".into()), map_id: Some(1453), x: Some(52.1), y: Some(74.3), kind: Some(2), build: String::new() },
+            ],
+            trainings: vec![
+                CatalogueTraining { npc_id: 990_401, spell_id: 990_001, level: Some(20), skill: Some(215), cost: Some(5_000) },
+                CatalogueTraining { npc_id: 990_402, spell_id: 990_903, level: Some(20), skill: Some(170), cost: Some(12_000) },
+            ],
         };
         self.db().replace_world(&c)?;
         // The demo character's farming sessions, as the addon would have

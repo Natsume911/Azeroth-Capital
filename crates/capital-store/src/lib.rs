@@ -816,6 +816,10 @@ impl Store {
     ///   prices): [`BLIZZARD_TTL_SECS`]; the player's own disenchants one
     ///   by one as long as the rest of the record, their counts by band for
     ///   good (quantities, never gold);
+    /// * the player's enchanting services: as long as the record; the hours
+    ///   of listening for requests like market data ([`BLIZZARD_TTL_SECS`],
+    ///   or `keep_secs` when shorter), their weekly totals as long as the
+    ///   record;
     /// * the lives of the auctions seen in the scans: raw 7 days
     ///   ([`capital_core::lives::RAW_DAYS`]), their curves, hours and scores
     ///   [`BLIZZARD_TTL_SECS`], what the scans saw of the player's own
@@ -855,6 +859,13 @@ impl Store {
         // The player's farming sessions: as long as the rest of the record
         // (each source's totals stay: quantities and times).
         n += tx.execute("DELETE FROM farm_session WHERE started_at < ?1", [own])?;
+        // The player's enchanting services: as long as the rest of the
+        // record. The listening for requests (counts of public chat): its
+        // hours like market data (30 days, or the history setting when
+        // shorter), its weekly totals as long as the record.
+        n += tx.execute("DELETE FROM service WHERE at < ?1", [own])?;
+        n += tx.execute("DELETE FROM demand_bucket WHERE span = 'h' AND start < ?1", [ttl.max(now - keep)])?;
+        n += tx.execute("DELETE FROM demand_bucket WHERE span = 'w' AND start < ?1", [own])?;
         // The lives of the auctions (from Blizzard's data): raw 7 days, what
         // they add up to 30; what the scans saw of the player's own
         // auctions is forgotten after 30 days (the record stays).
@@ -2014,6 +2025,120 @@ impl Store {
                 coins: r.get(4)?,
                 seen_at: r.get(5)?,
                 items: serde_json::from_str(&items).unwrap_or_default(),
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    // ------------------------------------------------ enchanting services
+
+    /// Stores enchanting services: one already kept (the same character,
+    /// time, enchant and money) is left as it is. Returns those new.
+    pub fn insert_services(&mut self, services: &[capital_core::services::ServiceRecord]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        {
+            let mut put = tx.prepare_cached(
+                "INSERT OR IGNORE INTO service(character_id, at, spell_id, money, enchant, received, mats, own_value, own_cost, tip) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            )?;
+            for s in services {
+                n += put.execute(params![s.character_id, s.at, s.spell_id.unwrap_or(0), s.money, s.enchant, serde_json::to_string(&s.received)?, s.mats, s.own_value, s.own_cost, s.tip])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// A character's enchanting services (every character's with `None`)
+    /// from `since`, oldest first.
+    pub fn services(&self, character_id: Option<&str>, since: Timestamp) -> Result<Vec<capital_core::services::ServiceRecord>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT character_id, at, spell_id, money, enchant, received, mats, own_value, own_cost, tip FROM service
+             WHERE (?1 IS NULL OR character_id = ?1) AND at >= ?2 ORDER BY at, character_id, spell_id, money",
+        )?;
+        let rows = stmt.query_map(params![character_id, since], |r| {
+            let received: String = r.get(5)?;
+            Ok(capital_core::services::ServiceRecord {
+                character_id: r.get(0)?,
+                at: r.get(1)?,
+                spell_id: r.get::<_, i64>(2).map(|s| u32::try_from(s).ok().filter(|s| *s > 0))?,
+                money: r.get(3)?,
+                enchant: r.get(4)?,
+                received: serde_json::from_str(&received).unwrap_or_default(),
+                mats: r.get(6)?,
+                own_value: r.get(7)?,
+                own_cost: r.get(8)?,
+                tip: r.get(9)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Stores hours and weeks of listening for enchanting requests: a
+    /// bucket replaces the one kept of the same character and start,
+    /// unless that one listened longer (an older save never lowers it).
+    /// Returns those written.
+    pub fn put_demand(&mut self, buckets: &[capital_core::services::DemandBucket]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        {
+            let mut put = tx.prepare_cached(
+                "INSERT INTO demand_bucket(character_id, span, start, listen, generic, unread, known, unknown, prepared, sent, opened, completed)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                 ON CONFLICT(character_id, span, start) DO UPDATE SET listen = excluded.listen, generic = excluded.generic, unread = excluded.unread,
+                    known = excluded.known, unknown = excluded.unknown, prepared = excluded.prepared, sent = excluded.sent, opened = excluded.opened,
+                    completed = excluded.completed
+                 WHERE excluded.listen >= demand_bucket.listen
+                   AND (demand_bucket.listen, demand_bucket.generic, demand_bucket.unread, demand_bucket.known, demand_bucket.unknown,
+                        demand_bucket.prepared, demand_bucket.sent, demand_bucket.opened, demand_bucket.completed)
+                       IS NOT (excluded.listen, excluded.generic, excluded.unread, excluded.known, excluded.unknown,
+                        excluded.prepared, excluded.sent, excluded.opened, excluded.completed)",
+            )?;
+            for b in buckets {
+                let span = if b.weekly { "w" } else { "h" };
+                n += put.execute(params![
+                    b.character_id,
+                    span,
+                    b.start,
+                    b.listen_secs,
+                    b.generic as i64,
+                    b.unread as i64,
+                    serde_json::to_string(&b.known)?,
+                    serde_json::to_string(&b.unknown)?,
+                    b.prepared as i64,
+                    b.sent as i64,
+                    b.opened as i64,
+                    b.completed as i64
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// The hours (or, `weekly`, the weeks) of listening of a character
+    /// (every character's with `None`) starting from `since`, oldest first.
+    pub fn demand(&self, character_id: Option<&str>, weekly: bool, since: Timestamp) -> Result<Vec<capital_core::services::DemandBucket>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT character_id, start, listen, generic, unread, known, unknown, prepared, sent, opened, completed FROM demand_bucket
+             WHERE (?1 IS NULL OR character_id = ?1) AND span = ?2 AND start >= ?3 ORDER BY start, character_id",
+        )?;
+        let span = if weekly { "w" } else { "h" };
+        let rows = stmt.query_map(params![character_id, span, since], |r| {
+            let (known, unknown): (String, String) = (r.get(5)?, r.get(6)?);
+            Ok(capital_core::services::DemandBucket {
+                character_id: r.get(0)?,
+                weekly,
+                start: r.get(1)?,
+                listen_secs: r.get(2)?,
+                generic: r.get::<_, i64>(3)?.max(0) as u64,
+                unread: r.get::<_, i64>(4)?.max(0) as u64,
+                known: serde_json::from_str(&known).unwrap_or_default(),
+                unknown: serde_json::from_str(&unknown).unwrap_or_default(),
+                prepared: r.get::<_, i64>(7)?.max(0) as u64,
+                sent: r.get::<_, i64>(8)?.max(0) as u64,
+                opened: r.get::<_, i64>(9)?.max(0) as u64,
+                completed: r.get::<_, i64>(10)?.max(0) as u64,
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)

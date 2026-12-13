@@ -101,6 +101,8 @@ export interface ImportResult {
   /** Farming sessions the addon measured, new or changed; sessions of the Yield addon imported for the first time. */
   farm_sessions: number;
   yield_sessions: number;
+  /** Enchanting services new to the app (each also a ledger entry). */
+  services: number;
   warnings: string[];
   addon_version: string | null;
   client_build: string | null;
@@ -2375,6 +2377,125 @@ export interface FarmIndexDto {
   evidence: string | null;
 }
 
+/** A character with enchanting services or listening of its own. */
+export interface ServiceCharacterDto {
+  id: string;
+  name: string;
+}
+
+/** One enchanting service sold («I tuoi servizi»). */
+export interface ServiceLineDto {
+  at: number;
+  character: string;
+  spell_id: number | null;
+  /** The enchant's name, else what the trade window said, else «non letto». */
+  enchant: string;
+  /** Money received. */
+  money: number;
+  /** The money less the player's own materials (below zero when they cost more); none when not known. */
+  tip: number | null;
+  /** The player's own materials used: their market value then, and what the player paid for them (historical cost); none when not known, 0 with the client's materials. */
+  own_value: number | null;
+  own_cost: number | null;
+  /** The money less the value, and less the cost, when known. */
+  profit_at_value: number | null;
+  profit_at_cost: number | null;
+  /** `client`, `own`, `mixed`, or empty when not said. */
+  mats: string;
+}
+
+/** The last 30 days from the requests heard to the services sold. */
+export interface ServiceFunnelDto {
+  /** Requests for an enchant or generic. */
+  requests: number;
+  /** Replies written in the chat box: not necessarily sent. */
+  prepared: number;
+  /** Replies the game saw sent, trades opened, services completed for a requester; each as a share of the requests from `min_funnel_requests`. */
+  sent: number;
+  opened: number;
+  completed: number;
+  sent_share: number | null;
+  opened_share: number | null;
+  completed_share: number | null;
+}
+
+/** Where an enchant's formula is found, and its cheapest gold price. */
+export interface FormulaSourceDto {
+  /** The item that teaches it; none when a trainer teaches it. */
+  item_id: number | null;
+  item_name: string | null;
+  price: number | null;
+  /** `auction`, `merchant`, `trainer`, `favor`, `game`, `none`. */
+  source: string;
+  /** Where, in words, in the app's language. */
+  place: string;
+  /** Every source known, in words, the one the price comes from first. */
+  sources: string[];
+}
+
+/** An enchant asked for in chat («Richieste viste»). */
+export interface ServiceDemandDto {
+  /** The addon's key: `spell:<id>`, `<slot>:<stat>:<number>`, `other:0:0`. */
+  key: string;
+  spell_id: number | null;
+  /** The enchant's name, or the slot and stat in words. */
+  name: string;
+  resolved: boolean;
+  /** Requests in the last 30 days, and in the weekly totals of 400 days. */
+  requests: number;
+  requests_weeks: number;
+  /** Requests a listening hour (a floor) with its 95 % interval: from 30 requests only. */
+  per_hour: number | null;
+  rate_low: number | null;
+  rate_high: number | null;
+  /** The player's characters who can make it. */
+  known_by: string[];
+  formula: FormulaSourceDto | null;
+  /** `asked_unknown`, `rarely`, `not_enough`; none when a character can make it or the ask named no enchant. */
+  verdict: string | null;
+}
+
+/** The Services page: the own record of enchanting services and the requests heard in chat. */
+export interface ServicesDto {
+  /** The character shown; none: every character. */
+  character_id: string | null;
+  characters: ServiceCharacterDto[];
+  /** The last 400 days: services, money received, those with a tip and their median (from `min_tip_services`), with the client's materials. */
+  services: number;
+  received: number;
+  tips_counted: number;
+  median_tip: number | null;
+  client_services: number;
+  client_share: number | null;
+  /** The own materials: their value then and their historical cost, each over the services where it is known (and how many), and the money less each over the same services. */
+  own_value: number;
+  own_value_services: number;
+  own_cost: number;
+  own_cost_services: number;
+  profit_at_value: number | null;
+  profit_at_cost: number | null;
+  /** The last 20 services, newest first. */
+  recent: ServiceLineDto[];
+  /** Hours listened in the last 30 days, and in the weekly totals. */
+  listen_hours: number;
+  listen_hours_weeks: number;
+  requests: ServiceDemandDto[];
+  /** Asks naming no enchant and lines not read: 30 days, and weekly totals. */
+  generic: number;
+  unread: number;
+  generic_weeks: number;
+  unread_weeks: number;
+  funnel: ServiceFunnelDto;
+  has_data: boolean;
+  /** The thresholds: services for a median tip, requests for a rate, requests for «asked for», at most for «rarely», hours for «rarely», requests for the funnel's shares. */
+  min_tip_services: number;
+  min_rate_requests: number;
+  asked_min: number;
+  rarely_max: number;
+  rarely_hours: number;
+  min_funnel_requests: number;
+}
+
 /** What the world catalogue holds (Settings › data sources). */
 export interface WorldStatusDto {
   /** The newest game build merged, and the newest day collected. */
@@ -2413,6 +2534,7 @@ export const engine = {
   worldStatus: () => call<WorldStatusDto>("world_status", {}),
   whereToFind: (market: MarketId, itemId: number) => call<WhereToFindDto>("where_to_find", { market: market, item_id: itemId }),
   farmIndex: (market: MarketId, characterId: string | null) => call<FarmIndexDto>("farm_index", { market: market, character_id: characterId }),
+  servicesView: (market: MarketId, characterId: string | null) => call<ServicesDto>("services_view", { market: market, character_id: characterId }),
   backfillHistory: (market: MarketId, force: boolean) => call<number>("backfill_history", { market: market, force: force }),
   databaseStats: () => call<TableCount[]>("database_stats", {}),
   cooldowns: (market: MarketId) => call<CooldownInfo[]>("cooldowns", { market: market }),

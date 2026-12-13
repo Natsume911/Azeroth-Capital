@@ -818,3 +818,106 @@ fn farming_sessions_are_kept_as_long_as_the_record_and_their_totals_for_good() {
     assert_eq!(s.farm_sessions(Some("Player-1-0000000A"), 0).unwrap().len(), 1, "past the player's record: gone");
     assert_eq!(s.farm_totals("Player-1-0000000A").unwrap().len(), 1, "the totals stay");
 }
+
+#[test]
+fn enchanting_services_are_kept_once_and_as_long_as_the_record() {
+    use capital_core::services::ServiceRecord;
+    let mut s = Store::open_in_memory().unwrap();
+    let now = 1_800_000_000;
+    let service = |at: i64, spell: Option<u32>, money: i64, tip: Option<i64>| ServiceRecord {
+        character_id: "Player-1-0000000A".into(),
+        at,
+        spell_id: spell,
+        enchant: Some("Agility +7".into()),
+        money,
+        received: vec![(11_176, 2)],
+        mats: "client".into(),
+        own_value: None,
+        own_cost: None,
+        tip,
+    };
+    let old = service(now - 500 * DAY, Some(13_935), 50_000, Some(50_000));
+    let recent = service(now - DAY, Some(13_935), 50_000, Some(50_000));
+    let unread = ServiceRecord { mats: "own".into(), own_value: Some(4_000), own_cost: Some(2_500), ..service(now - DAY, None, 3_000, None) };
+    assert_eq!(s.insert_services(&[old.clone(), recent.clone(), unread.clone()]).unwrap(), 3);
+    // Read again (even with something else said of it): kept once, by
+    // character, time, enchant and money.
+    assert_eq!(s.insert_services(&[ServiceRecord { tip: Some(1), ..recent.clone() }, unread.clone()]).unwrap(), 0);
+    assert_eq!(s.insert_services(&[ServiceRecord { money: 50_001, ..recent.clone() }]).unwrap(), 1, "another sum: another service");
+    let kept = s.services(Some("Player-1-0000000A"), 0).unwrap();
+    assert_eq!(kept.len(), 4);
+    assert_eq!(kept[0], old);
+    assert!(kept.contains(&unread), "an enchant not told comes back as none, the value and cost of the own materials as they were");
+    assert!(s.services(Some("Player-2"), 0).unwrap().is_empty());
+    // Past the player's record (400 days): gone; the rest stays.
+    s.enforce_retention(now, 30 * DAY).unwrap();
+    assert_eq!(s.services(None, 0).unwrap().len(), 3);
+}
+
+#[test]
+fn listening_for_requests_is_replaced_by_start_and_kept_like_market_data() {
+    use capital_core::services::{DemandBucket, HOUR, WEEK};
+    let mut s = Store::open_in_memory().unwrap();
+    let now = 1_800_000_000 - 1_800_000_000 % WEEK;
+    let hour = |start: i64, listen: i64, asks: u64| DemandBucket {
+        character_id: "Player-1-0000000A".into(),
+        weekly: false,
+        start,
+        listen_secs: listen,
+        generic: 1,
+        unread: 2,
+        known: vec![(13_935, asks)],
+        unknown: vec![("boots:agi:7".into(), 1)],
+        prepared: asks,
+        sent: asks / 2,
+        opened: 1,
+        completed: 1,
+    };
+    let week = |start: i64| DemandBucket { weekly: true, start, listen_secs: 9_000, ..hour(start, 0, 5) };
+    let recent = now - 2 * HOUR;
+    assert_eq!(s.put_demand(&[hour(recent, 1_200, 2), hour(now - 40 * DAY, 600, 1), week(now - 10 * WEEK), week(now - 60 * WEEK)]).unwrap(), 4);
+    assert_eq!(s.put_demand(&[hour(recent, 1_200, 2)]).unwrap(), 0, "the same hour again: nothing");
+    assert_eq!(s.put_demand(&[hour(recent, 1_800, 3)]).unwrap(), 1, "the hour grew: replaced");
+    assert_eq!(s.put_demand(&[hour(recent, 900, 1)]).unwrap(), 0, "an older save never lowers it");
+    let h = s.demand(None, false, recent).unwrap();
+    assert_eq!((h.len(), h[0].listen_secs, h[0].known.clone(), h[0].unknown.clone()), (1, 1_800, vec![(13_935, 3)], vec![("boots:agi:7".to_string(), 1)]));
+    assert_eq!((h[0].prepared, h[0].sent, h[0].opened, h[0].completed), (3, 1, 1, 1));
+    assert_eq!(s.demand(Some("Player-1-0000000A"), true, 0).unwrap().len(), 2);
+    // Hours: 30 days, or the history setting when shorter; weeks: the
+    // player's record.
+    s.enforce_retention(now, 400 * DAY).unwrap();
+    assert_eq!(s.demand(None, false, 0).unwrap().len(), 1, "an hour older than 30 days: gone");
+    assert_eq!(s.demand(None, true, 0).unwrap().iter().map(|b| b.start).collect::<Vec<_>>(), vec![now - 10 * WEEK]);
+    s.put_demand(&[hour(now - 10 * DAY, 600, 1)]).unwrap();
+    s.enforce_retention(now, 7 * DAY).unwrap();
+    assert_eq!(s.demand(None, false, 0).unwrap().iter().map(|b| b.start).collect::<Vec<_>>(), vec![recent], "a shorter history: shorter hours");
+}
+
+#[test]
+fn a_database_with_farming_sessions_upgrades_to_the_services() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v18.sqlite");
+    {
+        let mut conn = rusqlite::Connection::open(&path).unwrap();
+        for (i, sql) in schema::MIGRATIONS.iter().enumerate().take(18) {
+            let tx = conn.transaction().unwrap();
+            if i + 1 == schema::NO_NAMES {
+                rekey_named_invoices(&tx).unwrap();
+            }
+            tx.execute_batch(sql).unwrap();
+            tx.pragma_update(None, "user_version", (i + 1) as i64).unwrap();
+            tx.commit().unwrap();
+        }
+        conn.execute(
+            "INSERT INTO farm_session(character_id, started_at, ended_at, map_id, active, kills, coins, sources) VALUES ('Player-1-0000000A', 1000, 1900, 1429, 840, 12, 300, '[]')",
+            [],
+        )
+        .unwrap();
+    }
+    let mut s = Store::open(&path).unwrap();
+    assert_eq!(s.schema_version().unwrap(), schema::MIGRATIONS.len() as i64);
+    assert_eq!(s.farm_sessions(None, 0).unwrap().len(), 1, "the sessions stay");
+    let service = capital_core::services::ServiceRecord { character_id: "Player-1-0000000A".into(), at: 2_000, money: 100, ..Default::default() };
+    assert_eq!(s.insert_services(&[service]).unwrap(), 1);
+    assert!(s.demand(None, false, 0).unwrap().is_empty());
+}

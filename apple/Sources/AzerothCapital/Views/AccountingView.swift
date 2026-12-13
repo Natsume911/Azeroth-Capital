@@ -118,6 +118,7 @@ struct AccountingView: View {
         case "vendor_purchase": return L("Acquisto mercante", "Vendor purchase")
         case "vendor_sale": return L("Vendita mercante", "Vendor sale")
         case "crafted": return L("Creato", "Crafted")
+        case "service": return L("Servizio", "Service")
         default: return L("Altro", "Other")
         }
     }

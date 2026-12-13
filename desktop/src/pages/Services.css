@@ -1,0 +1,54 @@
+/* The Services page. Every class starts with `sv-`: page styles are global. */
+
+/* The four figures share the width instead of leaving an empty column. */
+.sv-tiles .tiles {
+  grid-template-columns: repeat(auto-fit, minmax(var(--tile-min, 176px), 1fr));
+}
+
+/* Tables reach the panel's edges, as the portfolio's. */
+.sv-table {
+  margin: 0 -16px;
+  border-top: 1px solid var(--hairline);
+}
+.sv-table table.data th:first-child,
+.sv-table table.data td:first-child {
+  padding-left: 16px;
+}
+.sv-table table.data th:last-child,
+.sv-table table.data td:last-child {
+  padding-right: 16px;
+}
+.sv-table table.data tr:last-child td {
+  border-bottom: none;
+}
+/* A narrow window: headings wrap before the table scrolls sideways. */
+.sv-table table.data th {
+  white-space: normal;
+  vertical-align: bottom;
+}
+.sv-table .empty-line {
+  padding: 10px 16px;
+}
+
+/* Long names are cut, never the numbers. */
+.sv-cut {
+  display: block;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sv-nowrap {
+  white-space: nowrap;
+}
+.sv-formula {
+  gap: 1px;
+  align-items: flex-end;
+}
+.sv-formula .sv-cut {
+  max-width: 260px;
+}
+.sv-funnel,
+.sv-summary {
+  margin-bottom: 8px;
+}

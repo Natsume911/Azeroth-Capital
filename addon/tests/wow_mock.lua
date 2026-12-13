@@ -1000,9 +1000,18 @@ C_DateAndTime = {
 -- sent (SendChatMessage, C_ChatInfo.SendChatMessage) is recorded in
 -- M.chatSent: no test expects one.
 M.chatOpened, M.chatSent = {}, {}
+-- InsertLink (Blizzard_ChatFrameBase, ChatFrameUtilOverrides.lua): the
+-- link goes in the chat box being typed and the call says true; with no
+-- box open (M.chatActive unset) it says false. M.chatInserted: the links.
+M.chatInserted = {}
 ChatFrameUtil = {
 	OpenChat = function(text) M.chatOpened[#M.chatOpened + 1] = { text = text } end,
 	SendTellWithMessage = function(name, text) M.chatOpened[#M.chatOpened + 1] = { text = text, to = name } end,
+	InsertLink = function(text)
+		if not text or not M.chatActive then return false end
+		M.chatInserted[#M.chatInserted + 1] = text
+		return true
+	end,
 }
 function ChatFrame_OpenChat(text) M.chatOpened[#M.chatOpened + 1] = { text = text, old = true } end
 function SendChatMessage(...) M.chatSent[#M.chatSent + 1] = { ... } end

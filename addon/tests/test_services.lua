@@ -10,14 +10,42 @@
 -- by the number its description says, the highest without one, a
 -- description the client has not given yet (then given); the same ask
 -- once, a request gone after 15 minutes, thirty at most; the panel's rows
--- (materials held or missing at today's prices, the price lines without a
--- tip history and with the median of three services), the reply and the
--- ad written in the chat box and never sent, the panel opening by itself
--- but never in combat (after it), the option and the sound; the line under
--- the trade window, services logged on completion (the game's message, or
--- both accepts then the window closing), none for a cancelled trade, no
--- other player's name or message kept; the self-test, /ac ench, the
--- minimap's line, English; no glyph the game's fonts lack.
+-- in two lines (who and what; the materials held or missing at today's
+-- prices and the price lines without a tip history and with the median of
+-- three services), the reply and the ad written in the chat box and never
+-- sent, the panel opening by itself but never in combat (after it), the
+-- option, the sound and the visual alert on by default with Enchanting;
+-- the line under the trade window, services logged on completion (the
+-- game's message, or both accepts then the window closing), none for a
+-- cancelled trade, no other player's name or message kept; the self-test,
+-- /ac ench, the minimap's line, English. Then the demand: the asks for
+-- enchants not known counted and shown in the footer, the asks not read
+-- counted, the generic ones, each once (a specific ask taking a generic
+-- one's place), sellers and the player's own left out, only while resting
+-- with chat readable; the listening ticks (resting, not in lockdown or
+-- under a restriction, an enchanter, a late tick); the saved schema key by
+-- key, its pruning at login and when writing, its caps, and no name or
+-- text in it; «risposta preparata»; a choice of ranks shown instead of a
+-- guess; the game's escape sequences neutralised, the length read capped,
+-- a "%" kept as text; the trade line's warning when the money offered is
+-- below the player's own materials; the buyer's tab (the list by slot from
+-- the recorded enchants and the app's, the cost, what is held, the median
+-- tip, the request in the client's language written for Trade and never
+-- sent, the materials' item view); Shift-click links through
+-- ChatFrameUtil.InsertLink; the self-test's note. Then a request's path:
+-- prepared and sent told apart (CHAT_MSG_WHISPER_INFORM, a whisper to
+-- someone else marking nothing), trades opened and services done marked,
+-- the session's funnel line, p/s/o/c in the demand's buckets once per row
+-- and only for asks counted, never a name; a generic ask told after
+-- (g to k or x, once, from the row's right-click menu); other enchanters'
+-- adverts kept in memory only (never saved, gone after 30 minutes, fifty
+-- at most), the buyer's «offerto da», «Scrivigli» written and never sent;
+-- the alert (the raid notice, the error line, a frame of its own; once in
+-- 20 seconds, held back in combat, not while the panel shows the
+-- requests); the historical cost `c` of a service from the purchase
+-- records; the player's fee (set, cleared, in the row, the reply and the
+-- ad, the warning below the materials, never in the demand, the services
+-- or the median tip). No glyph the game's fonts lack.
 
 package.path = "./?.lua;" .. package.path
 
@@ -299,11 +327,15 @@ do
 	local f = S.frame
 	check(f:IsShown() and AzerothCapitalEnchanting == f, "the panel")
 	local b = f.rows[1]
-	check(has(saw(b.head:GetText()), "Buyer · adesso · Commercio"), "who asks, when, where: " .. tostring(b.head:GetText()))
-	check(has(saw(b.ask:GetText()), "«LF +7 agi boots»") and has(b.ask:GetText(), "Enchant Boots - Greater Agility"), "the request and the enchant: " .. tostring(b.ask:GetText()))
-	check(has(saw(b.mats:GetText()), "hai tutto · valore 2g 40s"), "the materials: " .. tostring(b.mats:GetText()))
-	check(saw(b.price:GetText()) == "Con i tuoi materiali: mancia libera · Con i miei: almeno 2g 40s + mancia", "the price: " .. tostring(b.price:GetText()))
-	check(b.tip and has(table.concat(b.tip, "\n"), "8 Polvere di Sogno: ne hai 10"), "the tooltip: the full text and each material")
+	-- Two lines: who · what · when · where, then the materials · the price.
+	check(saw(b.head:GetText()) == "Buyer · |cff3fbf7fEnchant Boots - Greater Agility|r · adesso · Commercio", "who asks, what, when, where: " .. tostring(b.head:GetText()))
+	check(saw(b.info:GetText()) == "|cff3fbf7fhai i materiali (2g 40s)|r · Con i tuoi materiali: mancia libera · Con i miei: almeno 2g 40s + mancia",
+		"the materials held and the price, one line: " .. tostring(b.info:GetText()))
+	check(rawget(b, "ask") == nil and rawget(b, "mats") == nil and rawget(b, "price") == nil, "nothing else on the row")
+	local tipText = table.concat(b.tip, "\n")
+	check(has(tipText, "«LF +7 agi boots»") and has(tipText, "8 Polvere di Sogno: ne hai 10") and has(tipText, "Materiali: hai tutto · valore 2g 40s"),
+		"the tooltip: the full text, the materials, each one")
+	check(has(tipText, "Clic destro: la tua tariffa per questo incantamento, o togli la richiesta."), "and what the right click does")
 	for _, l in ipairs(b.tip) do saw(l) end
 	-- The reply: in the chat box, in the request's language, never sent.
 	mock.chatOpened = {}
@@ -314,8 +346,9 @@ do
 	check(#mock.chatSent == 0, "nothing sent")
 	mock.now = mock.now + 130
 	trade("cerco incantatore", "Cliente")
-	check(f.rows[1].row.name == "Cliente" and has(saw(f.rows[1].ask:GetText()), "generico"), "the newest first; a generic ask: " .. tostring(f.rows[1].ask:GetText()))
-	check(has(saw(f.rows[2].head:GetText()), "Buyer · 2 minuti fa"), "the age moves on: " .. tostring(f.rows[2].head:GetText()))
+	check(f.rows[1].row.name == "Cliente" and has(saw(f.rows[1].head:GetText()), "Cliente · |cff9d9d9dgenerico|r · adesso")
+		and has(saw(f.rows[1].info:GetText()), "materiali: dipendono da cosa gli serve"), "the newest first; a generic ask: " .. tostring(f.rows[1].head:GetText()))
+	check(has(saw(f.rows[2].head:GetText()), "· 2 minuti fa · Commercio"), "the age moves on: " .. tostring(f.rows[2].head:GetText()))
 	f.rows[1].reply:Click()
 	check(saw(mock.chatOpened[2].text) == "Ciao! Sono un incantatore: cosa ti serve? Con i tuoi materiali: mancia libera.", "in Italian for an Italian ask: " .. tostring(mock.chatOpened[2].text))
 	-- The old global where the client lacks ChatFrameUtil.
@@ -340,11 +373,11 @@ do
 	check(mock.chatOpened[2] and mock.chatOpened[2].text:sub(1, 3) == "/5 ", "/ac ench ad, on the Trade channel's number: " .. tostring(mock.chatOpened[2] and mock.chatOpened[2].text))
 	S.tradeIndex = nil
 	check(#mock.chatSent == 0, "nothing ever sent")
-	-- The wheel scrolls past five.
-	for i = 1, 7 do trade("LF enchanter", "Many" .. i) end
-	check(has(saw(f.more:GetText()), "1-5 di 8"), "more than five: " .. tostring(f.more:GetText()))
+	-- The wheel scrolls past eight.
+	for i = 1, 9 do trade("LF enchanter", "Many" .. i) end
+	check(has(saw(f.more:GetText()), "1-8 di 10"), "more than eight: " .. tostring(f.more:GetText()))
 	f.OnMouseWheel(f, -1)
-	check(S.offset == 1 and has(f.more:GetText(), "2-6 di 8"), "the wheel scrolls")
+	check(S.offset == 1 and has(f.more:GetText(), "2-9 di 10"), "the wheel scrolls")
 	reset()
 end
 
@@ -352,15 +385,17 @@ end
 
 do
 	reset()
+	S.alertAt = nil
 	check(S.AutoOpen() and AzerothCapitalDB.settings.enchOpen == nil, "on by default for an enchanter")
 	combat = true
 	local sounds = mock.sounds
 	trade("LF +7 agi boots", "Fighter")
 	check(not S.frame:IsShown() and S.pendingOpen, "never in combat")
-	check(mock.sounds == sounds, "no sound by default")
+	check(mock.sounds == sounds and S.pendingAlert and S.pendingAlert.name == "Fighter", "no sound in combat: held back")
 	combat = false
 	mock.fire("PLAYER_REGEN_ENABLED")
-	check(S.frame:IsShown() and not S.pendingOpen, "after combat it opens")
+	check(S.frame:IsShown() and not S.pendingOpen and not S.pendingAlert, "after combat it opens")
+	check(mock.sounds == sounds + 1, "and the sound held back plays, before the panel takes the focus")
 	-- The option.
 	S.frame:Hide()
 	ns.Options.Toggle("enchOpen")
@@ -369,19 +404,24 @@ do
 	check(not S.frame:IsShown() and rowOf("Quiet"), "listed, not opened")
 	ns.Options.Toggle("enchOpen")
 	check(AzerothCapitalDB.settings.enchOpen == nil and S.AutoOpen(), "back to automatic")
-	-- The sound, off by default.
-	check(not ns.Options.State("enchSound"), "the sound is off by default")
+	-- The sound and the visual alert: on by default with Enchanting.
+	check(ns.Options.State("enchSound") and AzerothCapitalDB.settings.enchSound == nil, "the sound is on by default for an enchanter")
+	check(ns.Options.State("enchAlert") and AzerothCapitalDB.settings.enchAlert == nil, "and so is the visual alert")
 	ns.Options.Toggle("enchSound")
-	trade("LF enchanter", "Loud")
-	check(mock.sounds == sounds + 1, "on: a sound with a new request")
+	check(AzerothCapitalDB.settings.enchSound == false and not S.SoundOn(), "the sound turned off")
 	ns.Options.Toggle("enchSound")
-	check(AzerothCapitalDB.settings.enchSound == nil, "and off again")
+	check(AzerothCapitalDB.settings.enchSound == nil and S.SoundOn(), "and back to automatic")
 	-- A character without Enchanting: off by default, nothing read.
 	local profs = GetProfessions
 	local known = c.recipes
 	GetProfessions = function() return nil end
 	c.recipes = {}
-	check(not S.Enchanter() and not S.AutoOpen(), "off for a character without Enchanting")
+	check(not S.Enchanter() and not S.AutoOpen() and not S.SoundOn() and not S.AlertOn(), "off for a character without Enchanting: the panel, the sound, the alert")
+	check(not ns.Options.State("enchSound") and not ns.Options.State("enchAlert"), "as the options say")
+	ns.Options.Toggle("enchSound")
+	check(AzerothCapitalDB.settings.enchSound == true and S.SoundOn(), "turned on by hand: kept")
+	ns.Options.Toggle("enchSound")
+	check(AzerothCapitalDB.settings.enchSound == nil, "and off again: automatic")
 	trade("LF enchanter", "Nobody")
 	check(rowOf("Nobody") == nil, "nothing listed without Enchanting")
 	GetProfessions, c.recipes = profs, known
@@ -396,7 +436,7 @@ do
 	local row = rowOf("Early")
 	check(row and row.spell == 13648 and row.unsure, "no description yet: the highest rank known, to check")
 	S.Show()
-	check(has(S.frame.rows[1].ask:GetText(), "(grado da verificare)"), "said on the row: " .. tostring(S.frame.rows[1].ask:GetText()))
+	check(has(S.frame.rows[1].head:GetText(), "(grado da verificare)"), "said on the row: " .. tostring(S.frame.rows[1].head:GetText()))
 	mock.spellText[13501] = "Permanently enchant bracers to increase Stamina by 3."
 	mock.spellText[13648] = "Permanently enchant bracers to increase Stamina by 5."
 	mock.fire("SPELL_TEXT_UPDATE", 13648)
@@ -444,7 +484,10 @@ do
 	local e = services()[1]
 	check(#services() == 1 and e.s == 20023 and e.e == "Enchant Boots - Greater Agility" and e.m == 5000 and e.r[DREAM] == 8 and e.mats == "client" and e.t == 5000,
 		"a service logged: " .. tostring(e and e.mats) .. " " .. tostring(e and e.t))
-	check(not S.tradeFrame:IsShown() and rowOf("Buyer") == nil, "the line goes; the player served leaves the panel")
+	check(e.c == 0, "the client's materials only: nothing of yours, a historical cost of 0")
+	check(not S.tradeFrame:IsShown() and rowOf("Buyer") and rowOf("Buyer").served and rowOf("Buyer").traded, "the line goes; the row of the player served is marked")
+	S.Show("requests")
+	check(has(saw(S.frame.rows[1].head:GetText()), "servizio fatto"), "«servizio fatto» on the row: " .. tostring(S.frame.rows[1].head:GetText()))
 	check(S.completion == "accepts", "completion by the accepts (not verified on the client)")
 	-- No services before: a tip «libera»; the game's message after the
 	-- accepts adds nothing.
@@ -463,6 +506,7 @@ do
 	mock.fire("TRADE_CLOSED")
 	e = services()[2]
 	check(#services() == 2 and e.mats == "own" and e.v == GREATER_AGI and e.t == 30000 - GREATER_AGI and e.r == nil, "own materials: tip = money less their value: " .. tostring(e and e.t))
+	check(e.c == nil, "never bought: no historical cost")
 	check(S.completion == "message", "completion by the game's message")
 
 	-- Cancelled: nothing.
@@ -591,9 +635,9 @@ do
 	trade("cerco incantamento stivali agilità +7", "Cliente")
 	S.Show()
 	local b = S.frame.rows[1]
-	check(has(saw(b.head:GetText()), "Cliente · just now · Trade"), "English head: " .. tostring(b.head:GetText()))
-	check(has(saw(b.mats:GetText()), "missing: 6 Polvere di Sogno (1g 80s)"), "English materials: " .. tostring(b.mats:GetText()))
-	check(saw(b.price:GetText()) == "With your materials: tip as you like · With mine: at least 2g 40s + tip", "English price: " .. tostring(b.price:GetText()))
+	check(saw(b.head:GetText()) == "Cliente · |cff3fbf7fEnchant Boots - Greater Agility|r · just now · Trade", "English head: " .. tostring(b.head:GetText()))
+	check(saw(b.info:GetText()) == "|cffff9933missing mats (1g 80s)|r · With your materials: tip as you like · With mine: at least 2g 40s + tip", "English materials and price: " .. tostring(b.info:GetText()))
+	check(has(saw(table.concat(b.tip, "\n")), "Materials: missing: 6 Polvere di Sogno (1g 80s)"), "the missing materials in the tooltip")
 	check(saw(S.ReplyText(rowOf("Cliente"))) == "Ciao! Posso farti Enchant Boots - Greater Agility. Con i tuoi materiali: mancia libera. Con i miei: almeno 2g 40s + mancia. Aprimi lo scambio quando vuoi.",
 		"an Italian request is answered in Italian: " .. S.ReplyText(rowOf("Cliente")))
 	check(saw(S.ReplyText(rowOf("Cliente"), "en")):sub(1, 3) == "Hi!", "and can be in English")
@@ -603,6 +647,984 @@ do
 	check(S.Age(mock.now - 61) == "1 min ago" and S.Age(mock.now - 600) == "10 min ago", "ages in English")
 	ns.SetLanguage("it")
 	check(S.Age(mock.now - 61) == "1 minuto fa" and S.Age(mock.now - 600) == "10 minuti fa", "and in Italian")
+	reset()
+end
+
+-- ---------------------------------------------------------- the demand
+
+local function demand() return AzerothCapitalDB.characters[ME].demand end
+local resting = false
+function IsResting() return resting end
+local HOUR, WEEK = 3600, 604800
+local function starts(t) return math.floor(t / HOUR) * HOUR, math.floor(t / WEEK) * WEEK end
+local function keyCount(t)
+	local n = 0
+	for _ in pairs(t or {}) do n = n + 1 end
+	return n
+end
+
+do
+	reset()
+	S.unknownSeen = {}
+	-- A fresh hour, well inside its week.
+	mock.now = math.floor(mock.now / WEEK) * WEEK + 2 * 86400 + 60
+	local H, W = starts(mock.now)
+	-- Not resting: listed, never counted.
+	trade("LF +7 agi boots", "Outside")
+	check(rowOf("Outside") and demand() == nil and S.counted.k == 0, "not resting: the request is listed, nothing is counted")
+	resting = true
+	local T0 = mock.now
+	trade("LF +7 agi boots", "Buyer1")
+	mock.now = T0 + 60
+	trade("LF +7 agi boots!!", "Buyer1")
+	local d = demand()
+	check(d and d.v == 1 and d.h[H] and d.h[H].k[20023] == 1 and d.w[W] and d.w[W].k[20023] == 1, "resting: an ask for an enchant known, by its spell, in the hour and the week, once")
+	-- Enchants not known: a spell link, words (implied slot, a rank not
+	-- known), a recipe item by its slot and stat, or by the spell an
+	-- account's character recorded.
+	trade("LF |Hspell:20011|h[Enchant Bracer - Superior Stamina]|h", "Asker")
+	trade("LF fiery weapon", "Fire1")
+	trade("anyone fiery weapon?", "Fire2", { channel = 1, index = 1, base = "General" })
+	trade("need +9 agi boots", "Nine")
+	trade("|Hitem:16217::::|h[Formula: Enchant Shield - Greater Stamina]|h anyone?", "Formula2")
+	trade("|cff1eff00|Hitem:16246::::::::60:::::|h[Formula: Enchant Bracer - Superior Stamina]|h|r pls", "Formula3")
+	check(rowOf("Asker") == nil and rowOf("Fire1") == nil and rowOf("Nine") == nil and rowOf("Formula2") == nil, "no row for an enchant not known")
+	-- A generic ask, then the same player's specific one: one ask, the specific.
+	trade("LF enchanter", "Gen1")
+	check(d.h[H].g == 1, "a generic ask counted")
+	trade("LF +4 stats chest", "Gen1")
+	check(d.h[H].g == 0 and d.w[W].g == 0 and d.h[H].k[20025] == 1, "the same player's specific ask takes its place")
+	trade("LF enchanter", "Gen1")
+	check(d.h[H].g == 0, "and a generic ask beside it adds nothing")
+	trade("any enchanter?", "Gen2")
+	trade("any enchanter??", "Gen2")
+	-- Asks not read: a slot with no stat, enchanting named in a question, a
+	-- whisper naming a slot.
+	trade("LF enchanter for boots", "Un1")
+	trade("enchanting anyone?", "Un2")
+	mock.chat("CHAT_MSG_WHISPER", "hey, enchant my gloves pls", "Un3")
+	check(rowOf("Un1") and rowOf("Un1").generic and rowOf("Un3") and rowOf("Un3").generic and rowOf("Un2") == nil, "listed as generic asks (a bare question is not)")
+	-- Left out: a seller, the player's own, a remark.
+	trade("WTS enchants: crusader, +7 agi boots, +5 stats chest", "Seller")
+	trade("Enchanter LFW pst, your mats + tip", "Seller2")
+	trade("LF enchanter", "Liraen")
+	trade("LF enchanter", "Somealt", { guid = ME })
+	trade("these boots have +7 agi", "Remark")
+	local b = d.h[H]
+	check(b.l == 0 and b.g == 1 and b.u == 3, "generic 1, not read 3: " .. b.g .. " " .. b.u)
+	check(b.k[20023] == 1 and b.k[20025] == 1 and keyCount(b.k) == 2, "k: the enchants known, each ask once")
+	check(b.x["spell:20011"] == 2 and b.x["weapon:fiery:0"] == 2 and b.x["boots:agi:9"] == 1 and b.x["shield:stam:0"] == 1 and keyCount(b.x) == 4,
+		"x: by spell (a link, a recipe item recorded) or slot:stat:number: " .. mock.serialize("x", b.x))
+	local wb = d.w[W]
+	check(wb.g == b.g and wb.u == b.u and wb.k[20023] == 1 and wb.x["spell:20011"] == 2 and keyCount(wb.x) == 4, "the week has the same")
+	check(S.AskKey({ slot = "twohand", stat = "agility", n = 15 }) == "2h:agi:15" and S.AskKey({ slot = "bracer", stat = "defense" }) == "bracer:def:0"
+		and S.AskKey({ slot = "boots", stat = "agility", n = 5000 }) == "boots:agi:0" and S.AskKey({ slot = "helm", stat = "luck" }) == "other:0:0", "the keys' words")
+	-- The same ask after five minutes counts again.
+	mock.now = T0 + 60 + 301
+	trade("LF +7 agi boots", "Buyer1")
+	check(b.k[20023] == 2, "the same ask five minutes later counts again")
+	-- The footer: the last hour's asks not known.
+	local foot = S.UnknownText()
+	check(saw(foot) == "Ultima ora: 6 richieste che non sai fare (Bracer Superior Stamina ×2, Infuocata ×2, Stivali: Agilità +9, …)", "the footer: " .. tostring(foot))
+	S.Show("requests")
+	check(S.frame.unknown:GetText() == foot and S.frame.unknown:IsShown(), "under the requests")
+	ns.SetLanguage("en")
+	check(saw(S.UnknownText()) == "Last hour: 6 requests you cannot do (Bracer Superior Stamina ×2, Fiery ×2, Boots: Agility +9, …)", "in English: " .. tostring(S.UnknownText()))
+	ns.SetLanguage("it")
+	check(S.UnknownText(mock.now + 3601) == nil, "an hour later: none")
+
+	-- Listening: about a minute a tick, while resting with chat readable.
+	S.lastTick = nil
+	local L0 = S.listened
+	check(S.ListenTick(mock.now) == 60, "a tick while resting: a minute")
+	mock.now = mock.now + 60
+	check(S.ListenTick(mock.now) == 60 and b.l == 120 and wb.l == 120, "two ticks: " .. b.l)
+	resting = false
+	mock.now = mock.now + 60
+	check(S.ListenTick(mock.now) == 0, "not resting: nothing")
+	resting = true
+	mock.chatLockdown = true
+	mock.now = mock.now + 60
+	check(S.ListenTick(mock.now) == 0, "chat locked for addons: nothing")
+	mock.chatLockdown = false
+	restrictions[1] = true
+	mock.now = mock.now + 60
+	check(S.ListenTick(mock.now) == 0, "under an addon restriction: nothing")
+	restrictions[1] = nil
+	local profs, known = GetProfessions, c.recipes
+	GetProfessions = function() return nil end
+	c.recipes = {}
+	mock.now = mock.now + 60
+	check(S.ListenTick(mock.now) == 0, "a character without Enchanting: nothing")
+	GetProfessions, c.recipes = profs, known
+	mock.now = mock.now + 600
+	check(S.ListenTick(mock.now) == 120, "a tick held up: two at most")
+	-- Combat's own restriction does not stop it.
+	restrictions[0] = true
+	mock.now = mock.now + 60
+	check(S.ListenTick(mock.now) == 60, "combat's restriction: still listening")
+	restrictions[0] = nil
+	check(b.l == 300 and wb.l == 300 and S.listened - L0 == 300, "listened: " .. b.l)
+
+	-- The saved schema, key by key.
+	local saved = demand()
+	local top = {}
+	for k in pairs(saved) do top[#top + 1] = tostring(k) end
+	table.sort(top)
+	check(table.concat(top, ",") == "h,v,w" and saved.v == 1, "demand = { v = 1, h, w }: " .. table.concat(top, ","))
+	local shape, buckets = true, 0
+	for _, set in ipairs({ { saved.h, HOUR }, { saved.w, WEEK } }) do
+		for start, bk in pairs(set[1]) do
+			buckets = buckets + 1
+			if type(start) ~= "number" or start % set[2] ~= 0 then shape = false end
+			local fields = {}
+			for k in pairs(bk) do fields[#fields + 1] = tostring(k) end
+			table.sort(fields)
+			if table.concat(fields, ",") ~= "g,k,l,u,x" then shape = false end
+			for _, f in ipairs({ "l", "g", "u" }) do
+				if type(bk[f]) ~= "number" or bk[f] ~= math.floor(bk[f]) or bk[f] < 0 then shape = false end
+			end
+			for k, n in pairs(bk.k) do
+				if type(k) ~= "number" or type(n) ~= "number" then shape = false end
+			end
+			for k, n in pairs(bk.x) do
+				if type(k) ~= "string" or not (k:match("^spell:%d+$") or k:match("^%w+:%w+:%d+$")) or type(n) ~= "number" then shape = false end
+			end
+		end
+	end
+	check(shape and buckets == 2 and saved.h[H] and saved.w[W], "each bucket { l, g, u, k = { [spellID] = n }, x = { [key] = n } }, at an hour's and a week's start")
+	-- Pruned at login: hours older than 30 days, weeks older than 400.
+	local Hn, Wn = starts(mock.now)
+	local function empty() return { l = 60, g = 0, u = 0, k = {}, x = {} } end
+	saved.h[Hn - 31 * 86400], saved.h[Hn - 30 * 86400] = empty(), empty()
+	saved.w[Wn - 58 * WEEK], saved.w[Wn - 57 * WEEK] = empty(), empty()
+	S.OnLogin()
+	check(saved.h[Hn - 31 * 86400] == nil and saved.h[Hn - 30 * 86400] ~= nil and saved.w[Wn - 58 * WEEK] == nil and saved.w[Wn - 57 * WEEK] ~= nil,
+		"at login the hours older than 30 days and the weeks older than 400 go")
+	-- And when writing, in a new hour.
+	saved.h[Hn - 31 * 86400] = empty()
+	mock.now = mock.now + HOUR
+	trade("LF +5 agi boots", "Writer")
+	local H2 = starts(mock.now)
+	check(saved.h[Hn - 31 * 86400] == nil and saved.h[H2] and saved.h[H2].k[13935] == 1, "when writing in a new hour too")
+	-- The caps: 60 keys a table, the rest under other:0:0.
+	mock.now = mock.now + HOUR
+	local H3 = starts(mock.now)
+	for i = 1, 65 do S.Demand("x", "boots:agi:" .. i, 1, mock.now) end
+	for i = 1, 61 do S.Demand("k", 900000 + i, 1, mock.now) end
+	local bc = saved.h[H3]
+	check(keyCount(bc.x) == 60 and bc.x["other:0:0"] == 7 and keyCount(bc.k) == 60 and bc.k[900061] == nil, "60 keys at most: " .. keyCount(bc.x) .. " " .. tostring(bc.x["other:0:0"]))
+	check(keyCount(saved.w[W].x) <= 60 and keyCount(saved.w[W].k) <= 60 and saved.w[W].x["other:0:0"] > 0, "the week's too")
+	saved.h[H3] = nil
+	for k in pairs(saved.w[W].x) do if k:match("^boots:agi:%d+$") and k ~= "boots:agi:9" then saved.w[W].x[k] = nil end end
+	saved.w[W].x["other:0:0"] = nil
+	for k in pairs(saved.w[W].k) do if k > 900000 then saved.w[W].k[k] = nil end end
+	-- A table of another version is left alone.
+	AzerothCapitalDB.characters[ME].demand = { v = 2, z = true }
+	trade("LF +3 agi boots", "Later")
+	check(AzerothCapitalDB.characters[ME].demand.v == 2 and AzerothCapitalDB.characters[ME].demand.h == nil, "another version's table: untouched")
+	AzerothCapitalDB.characters[ME].demand = saved
+	-- No name, GUID or text, ever.
+	local text = mock.serialize("demand", saved)
+	for _, word in ipairs({ "Buyer1", "Asker", "Fire1", "Fire2", "Nine", "Formula", "Gen1", "Gen2", "Un1", "Un2", "Un3", "Writer", "Outside", "Later", "Player-",
+		"LF", "enchanter", "anyone", "Superior", "Enchant", "agi boots", "fiery weapon", "Infuocata", "Stivali", "gloves" }) do
+		check(not has(text, word), "no name, GUID or text in the demand: " .. word)
+	end
+	local all = mock.serialize("AzerothCapitalDB", AzerothCapitalDB)
+	for _, word in ipairs({ "Buyer1", "Asker", "Fire1", "Nine", "Gen1", "Un3", "Writer", "Outside", "fiery weapon", "enchant my gloves", "any enchanter" }) do
+		check(not has(all, word), "no other player's name or message in the saved variables: " .. word)
+	end
+	resting = false
+	reset()
+end
+
+-- ------------------------------------------- reply prepared, a choice
+
+do
+	reset()
+	trade("LF +7 agi boots", "Answer-Realm")
+	S.Show("requests")
+	local f = S.frame
+	check(not has(f.rows[1].head:GetText(), "risposta"), "no reply yet")
+	local n0 = S.funnel.p
+	mock.chatOpened = {}
+	f.rows[1].reply:Click()
+	check(rowOf("Answer").prepared and not rowOf("Answer").sent and has(saw(f.rows[1].head:GetText()), "Answer · ") and has(f.rows[1].head:GetText(), "· |cff3fbf7frisposta preparata|r")
+		and S.funnel.p == n0 + 1, "Reply marks the row «risposta preparata», never sent: " .. tostring(f.rows[1].head:GetText()))
+	check(has(saw(table.concat(f.rows[1].tip, "\n")), "Risposta preparata: è nella chat, la mandi tu con Invio."), "and its tooltip says it")
+	f.rows[1].reply:Click()
+	check(S.funnel.p == n0 + 1 and S.funnel.s == 0 and #mock.chatOpened == 2, "a second click writes it again, counted once")
+	-- No number, several ranks known: the choice, not a guess.
+	trade("cerco agilità per gli stivali", "Ambi")
+	local row = rowOf("Ambi")
+	check(row and row.spell == 20023 and row.alts and #row.alts == 4, "no number, four ranks: all of them, the highest picked")
+	S.Refresh()
+	check(has(saw(f.rows[1].head:GetText()), "Stivali: Agilità (minor +1, lesser +3, base +5 o greater +7?)"), "the row says the choice: " .. tostring(f.rows[1].head:GetText()))
+	check(has(table.concat(f.rows[1].tip, "\n"), "Più gradi possibili"), "and its tooltip")
+	check(saw(S.ReplyText(row)) == "Ciao! Posso farti Enchant Boots - Greater Agility (o un grado più basso: dimmi quale). Con i tuoi materiali: mancia libera. Con i miei: almeno 2g 40s + mancia. Aprimi lo scambio quando vuoi.",
+		"the reply names the highest and says so: " .. S.ReplyText(row))
+	check(saw(S.ReplyText(row, "en")):sub(1, 72) == "Hi! I can do Enchant Boots - Greater Agility (or a lower rank: tell me w", "in English: " .. S.ReplyText(row, "en"))
+	trade("mi serve tempra sui bracciali", "Bracers")
+	check(saw(S.AltText(rowOf("Bracers").alts)) == "Bracciali: Tempra (lesser +3 o base +5?)", "a rank with no word of its own: " .. S.AltText(rowOf("Bracers").alts))
+	ns.SetLanguage("en")
+	check(saw(S.AltText(row.alts)) == "Boots: Agility (minor +1, lesser +3, base +5 or greater +7?)", "in English: " .. S.AltText(row.alts))
+	ns.SetLanguage("it")
+	trade("LF +5 agi boots", "Five")
+	check(rowOf("Five").spell == 13935 and rowOf("Five").alts == nil, "a number picks one: no choice")
+	trade("LF crusader", "Crusader")
+	check(rowOf("Crusader").alts == nil, "one rank known: no choice")
+	check(#mock.chatSent == 0, "nothing sent")
+	reset()
+end
+
+-- --------------------------------------------- chat text is a stranger's
+
+do
+	reset()
+	S.unknownSeen = {}
+	local evil = "LF |TInterface\\Icons\\INV_Misc_Bag_08:64|t enchanter |cffff0000+7 agi boots|r |Hgarrmission:1|h[click me]|h |Kq123|k |A:raceicon:16:16|a ||T x"
+	trade(evil, "Evil")
+	local row = rowOf("Evil")
+	check(row and row.spell == 20023 and not has(row.text, "|"), "a crafted message: read, kept without any escape sequence: " .. tostring(row and row.text))
+	S.Show("requests")
+	local b = S.frame.rows[1]
+	local shownText = table.concat({ b.head:GetText(), b.info:GetText() }, "\n")
+	for _, code in ipairs({ "|T", "|t", "|H", "|h", "|K", "|A", "|a", "|cffff0000" }) do
+		check(not has(shownText, code), "no " .. code .. " in the row")
+	end
+	for _, l in ipairs(b.tip) do
+		check(not has(l, "|"), "nor in its tooltip: " .. l)
+	end
+	-- A link's name with a picture in it, for an enchant not known.
+	trade("LF |Hspell:99999|h[|TInterface\\evil:0|t Evil Enchant]|h", "Evil2")
+	check(S.UnknownText() and not has(S.UnknownText(), "|") and has(S.UnknownText(), "(Evil Enchant)"), "the footer: plain text: " .. tostring(S.UnknownText()))
+	-- The trade line: the request as plain text.
+	openTrade("Evil")
+	check(S.tradeFrame:IsShown() and not has(S.tradeFrame.text:GetText(), "|T") and not has(S.tradeFrame.text:GetText(), "|H"), "the trade line: " .. tostring(S.tradeFrame.text:GetText()))
+	mock.fire("TRADE_CLOSED")
+	-- Past the bytes read: not read.
+	trade(string.rep("a", 600) .. " LF enchanter", "Long")
+	check(rowOf("Long") == nil, "an ask past the first 512 bytes is not read")
+	check(#S.Readable(string.rep("é", 400)) <= 255, "a text shown is cut")
+	-- "%" is text, never a format.
+	trade("LF +7 agi boots %s %d %% %n", "Percent")
+	check(rowOf("Percent") and rowOf("Percent").text == "LF +7 agi boots %s %d %% %n", "a % is kept as text: " .. tostring(rowOf("Percent") and rowOf("Percent").text))
+	S.Refresh()
+	openTrade("Percent")
+	check(has(S.tradeFrame.text:GetText(), "«LF +7 agi boots %s %d %% %n»"), "and shown as it is")
+	mock.fire("TRADE_CLOSED")
+	local src = assert(io.open("../AzerothCapital/Services.lua")):read("*a")
+	check(not src:find("loadstring", 1, true) and not src:find("RunScript", 1, true) and not src:find("SendChatMessage", 1, true), "Services.lua never runs a text and never sends one")
+	check(#(AzerothCapitalDB.errors or {}) == 0, "no error")
+	reset()
+end
+
+-- ------------------------------------------ the trade line's warning
+
+do
+	reset()
+	bags[DREAM], bank[DREAM] = 0, nil
+	trade("LF +7 agi boots", "Payer")
+	openTrade("Payer")
+	put(1, { id = DREAM, n = 2 })
+	check(not has(S.tradeFrame.text:GetText(), "Attenzione"), "no money and no accept yet: no warning")
+	mock.trade.targetMoney = 12000
+	mock.fire("TRADE_MONEY_CHANGED")
+	local line = S.tradeFrame.text:GetText()
+	check(has(saw(line), "Attenzione: ti offre 1g 20s, i tuoi materiali valgono 1g 80s"), "less than the player's own materials: said: " .. tostring(line))
+	ns.SetLanguage("en")
+	check(has(saw(S.TradeText()), "Careful: they offer 1g 20s, your materials are worth 1g 80s"), "in English: " .. S.TradeText())
+	ns.SetLanguage("it")
+	mock.trade.targetMoney = 0
+	mock.fire("TRADE_MONEY_CHANGED")
+	check(not has(S.tradeFrame.text:GetText(), "Attenzione"), "the money taken back: nothing")
+	mock.fire("TRADE_ACCEPT_UPDATE", 0, 1)
+	check(has(saw(S.tradeFrame.text:GetText()), "Attenzione: ti offre 0c, i tuoi materiali valgono 1g 80s"), "they accept with nothing: said")
+	mock.trade.targetMoney = 18000
+	mock.fire("TRADE_MONEY_CHANGED")
+	check(not has(S.tradeFrame.text:GetText(), "Attenzione"), "enough money: nothing")
+	mock.trade.targetMoney = 5000
+	put(2, { id = DREAM, n = 6 })
+	check(not has(S.tradeFrame.text:GetText(), "Attenzione") and has(S.tradeFrame.text:GetText(), "tutti ricevuti"), "all the materials theirs: nothing to cover")
+	mock.fire("TRADE_ACCEPT_UPDATE", 0, 0)
+	mock.fire("TRADE_CLOSED")
+	mock.fire("UI_INFO_MESSAGE", 0, "Trade cancelled.")
+	check(#services() == 0, "it never stops nor logs a trade by itself")
+	bags[DREAM] = 10
+	reset()
+end
+
+-- ------------------------------------------------- «Cerco un incantamento»
+
+do
+	reset()
+	S.mode = nil
+	AzerothCapitalAppData = { prices = {}, recipes = {
+		[16217] = { o = 0, n = "Enchant Shield - Greater Stamina", f = "enchanting", k = 265 },
+		[11111] = { o = 0, n = "Enchant Boots - Greater Agility", f = "enchanting" },
+		[6218] = { o = 6218, n = "Runed Copper Rod", f = "enchanting" },
+		[2222] = { o = 0, n = "Elixir of Something", f = "alchemy" },
+	} }
+	local cat = S.Catalogue()
+	local names = {}
+	for i, e in ipairs(cat) do names[i] = e.name end
+	check(table.concat(names, " / ") == "Enchant Boots - Greater Agility / Enchant Boots - Agility / Enchant Boots - Lesser Agility / Enchant Boots - Minor Agility / "
+		.. "Enchant Boots - Greater Stamina / Enchant Bracer - Superior Stamina / Enchant Bracer - Stamina / Enchant Bracer - Lesser Stamina / Enchant Chest - Greater Stats / "
+		.. "Enchant Weapon - Crusader / Enchant Shield - Greater Stamina", "the list: the recorded enchants by slot, the highest first, then the app's: " .. table.concat(names, " / "))
+	check(cat[1].known and not cat[6].known and cat[11].app and cat[11].slot == "shield", "known by this character, recorded only, from the app")
+	-- A character without Enchanting: the panel opens on this tab.
+	local profs, known = GetProfessions, c.recipes
+	GetProfessions = function() return nil end
+	c.recipes = {}
+	check(S.Mode() == "buyer", "without Enchanting: the buyer's tab")
+	mock.printed = {}
+	ns.Command("ench")
+	local f = S.frame
+	check(f:IsShown() and not f.tabs.buyer:IsEnabled() and f.tabs.requests:IsEnabled() and not f.rows[1]:IsShown() and not f.ad:IsShown(), "/ac ench opens it on «Cerco un incantamento»")
+	check(has(saw(mock.printed[#mock.printed]), "Cerco un incantamento"), "and says so: " .. tostring(mock.printed[#mock.printed]))
+	local w = f.buyer
+	check(w.slots[1]:GetText() == "Stivali" and not w.slots[1]:IsEnabled() and w.slots[2]:GetText() == "Bracciali" and w.slots[3]:GetText() == "Petto"
+		and w.slots[4]:GetText() == "Arma" and w.slots[5]:GetText() == "Scudo" and w.slots[5]:IsShown() and not w.slots[6]:IsShown(), "a button for each slot with an enchant")
+	check(saw(w.list[1].text:GetText()) == "Enchant Boots - Greater Agility" and w.list[5].text:GetText() == "Enchant Boots - Greater Stamina" and not w.list[6]:IsShown(),
+		"the slot's enchants: " .. tostring(w.list[1].text:GetText()))
+	check(w.list[1].cost:GetText() == "2g 40s" and w.list[1].sel:IsShown() and not w.list[2].sel:IsShown(), "each with its materials' value; the first picked")
+	bags[DREAM] = 3
+	S.Refresh()
+	check(saw(w.name:GetText()) == "Enchant Boots - Greater Agility", "the enchant picked")
+	check(saw(w.mats:GetText()) == "Materiali: 8 Polvere di Sogno (ne hai 3) · valore 2g 40s", "its materials at today's prices: " .. tostring(w.mats:GetText()))
+	check(has(saw(w.have:GetText()), "mancano: 5 Polvere di Sogno (1g 50s)"), "what is missing: " .. tostring(w.have:GetText()))
+	check(saw(w.tip:GetText()) == "Con i tuoi materiali: mancia", "with your materials, a tip: " .. tostring(w.tip:GetText()))
+	check(saw(w.theirs:GetText()) == "Con i materiali dell'incantatore: almeno 2g 40s + mancia", "with the enchanter's: " .. tostring(w.theirs:GetText()))
+	check(saw(w.request:GetText()) == "Richiesta: «Cerco incantatore: Enchant Boots - Greater Agility, pago materiali + mancia»", "the request: " .. tostring(w.request:GetText()))
+	-- «Prepara richiesta»: on the Trade channel, in the chat box, never sent.
+	mock.chatOpened = {}
+	w.prep:Click()
+	check(mock.chatOpened[1] and saw(mock.chatOpened[1].text) == "/2 Cerco incantatore: Enchant Boots - Greater Agility, pago materiali + mancia", "written for Trade: " .. tostring(mock.chatOpened[1] and mock.chatOpened[1].text))
+	bags[DREAM] = 8
+	S.Refresh()
+	check(has(saw(w.have:GetText()), "Hai tutti i materiali"), "all held: " .. tostring(w.have:GetText()))
+	w.prep:Click()
+	check(mock.chatOpened[2].text == "/2 Cerco incantatore: Enchant Boots - Greater Agility, ho i materiali, mancia", "with the materials: " .. mock.chatOpened[2].text)
+	local locale = GetLocale
+	GetLocale = function() return "enUS" end
+	w.prep:Click()
+	check(saw(mock.chatOpened[3].text) == "/2 LF enchanter: Enchant Boots - Greater Agility, I have the mats, tip", "an English client: in English: " .. mock.chatOpened[3].text)
+	GetLocale = locale
+	check(#mock.chatSent == 0, "nothing sent")
+	-- The player's own services: their median tip.
+	c.services = { { t = 5000 }, { t = 6000 }, { t = 3000 } }
+	S.Refresh()
+	check(saw(w.tip:GetText()) == "Con i tuoi materiali: mancia (di solito 50s)", "with services of your own: " .. tostring(w.tip:GetText()))
+	c.services = nil
+	-- Another slot, another enchant.
+	w.slots[2]:Click()
+	check(w.list[1].text:GetText() == "Enchant Bracer - Superior Stamina" and w.name:GetText() == "Enchant Bracer - Superior Stamina" and has(w.mats:GetText(), "15 Polvere Illusoria (ne hai 0) · valore 7g 50s"),
+		"the bracers, an enchant recorded but not learned: " .. tostring(w.mats:GetText()))
+	w.list[2]:Click()
+	check(w.name:GetText() == "Enchant Bracer - Stamina" and w.list[2].sel:IsShown(), "a click picks another")
+	-- Where to find the materials: the first missing, as the addon's item
+	-- views do (the house closed: its name to copy).
+	check(has(table.concat(S.WhereLines(S.BuyerView().sel), "\n"), "6 Polvere d'Anima: ne hai 0"), "its tooltip lists them")
+	local ahShown = AuctionHouseFrame and AuctionHouseFrame:IsShown()
+	if AuctionHouseFrame then AuctionHouseFrame:Hide() end
+	w.where:Click()
+	if ahShown then AuctionHouseFrame:Show() end
+	check(ns.Items.Box() and ns.Items.Box():IsShown() and AzerothCapitalCopyEdit:GetText() == "Polvere d'Anima", "the first missing material's name to copy")
+	ns.Items.Box():Hide()
+	-- The app's enchant: no materials known.
+	w.slots[5]:Click()
+	check(w.name:GetText() == "Enchant Shield - Greater Stamina" and has(saw(w.mats:GetText()), "Materiali non noti") and not w.where:IsShown()
+		and w.request:GetText() == "Richiesta: «Cerco incantatore: Enchant Shield - Greater Stamina, mancia»", "an enchant from the app: " .. tostring(w.request:GetText()))
+	-- The tabs.
+	f.tabs.requests:Click()
+	check(S.Mode() == "requests" and not w.slots[1]:IsShown() and not w.name:IsShown() and f.rows[1]:IsShown() and f.ad:IsShown(), "the requests' tab")
+	ns.Command("ench buy")
+	check(S.Mode() == "buyer" and f:IsShown() and w.slots[1]:IsShown() and not f.rows[1]:IsShown(), "/ac ench buy: the buyer's tab")
+	ns.Command("ench cerco")
+	check(not f:IsShown(), "and again closes it")
+	GetProfessions, c.recipes = profs, known
+	-- For an enchanter, the enchants known are marked.
+	S.Show("buyer")
+	w.slots[1]:Click()
+	check(has(saw(w.list[1].text:GetText()), " · la sai fare"), "an enchant you know: " .. tostring(w.list[1].text:GetText()))
+	ns.SetLanguage("en")
+	S.Refresh()
+	check(saw(w.tip:GetText()) == "With your materials: a tip" and saw(w.theirs:GetText()) == "With the enchanter's materials: at least 2g 40s + tip" and w.slots[1]:GetText() == "Boots", "in English")
+	ns.SetLanguage("it")
+	-- Nothing recorded: said.
+	local effects = AzerothCapitalDB.effects
+	AzerothCapitalDB.effects = {}
+	AzerothCapitalAppData = nil
+	S.Refresh()
+	check(has(saw(f.sub:GetText()), "Nessun incantamento registrato") and not w.slots[1]:IsShown() and not w.prep:IsShown() and not w.list[1]:IsShown(), "no enchant known anywhere: said")
+	AzerothCapitalDB.effects = effects
+	S.mode = nil
+	check(#mock.chatSent == 0, "nothing ever sent")
+	reset()
+end
+
+-- ------------------------------------- Shift-click: the client's way
+
+do
+	local I = ns.Items
+	IsShiftKeyDown = function() return true end
+	mock.chatActive = true
+	mock.chatInserted = {}
+	check(I.InsertLinkFunction() == ChatFrameUtil.InsertLink and I.Click(DUST, nil, "LeftButton") and mock.chatInserted[1] == "|Hitem:" .. DUST .. "|h",
+		"Shift-click: the link through ChatFrameUtil.InsertLink")
+	mock.chatActive = nil
+	check(I.Click(DUST, nil, "LeftButton") and I.Box():IsShown() and AzerothCapitalCopyEdit:GetText() == "Polvere Strana", "no chat box open: the name to copy")
+	I.Box():Hide()
+	local insert = ChatFrameUtil.InsertLink
+	ChatFrameUtil.InsertLink = nil
+	local got
+	ChatEdit_InsertLink = function(link) got = link return true end
+	check(I.InsertLinkFunction() == ChatEdit_InsertLink and I.Click(DUST, nil, "LeftButton") and got == "|Hitem:" .. DUST .. "|h", "the old global only without it")
+	ChatEdit_InsertLink = nil
+	check(I.InsertLinkFunction() == nil and I.Click(DUST, nil, "LeftButton") and I.Box():IsShown(), "neither: the name to copy")
+	I.Box():Hide()
+	ChatFrameUtil.InsertLink = function() error("broken") end
+	check(I.Click(DUST, nil, "LeftButton") and I.Box():IsShown(), "a broken one: the name to copy, no error")
+	I.Box():Hide()
+	ChatFrameUtil.InsertLink = insert
+	IsShiftKeyDown = function() return false end
+end
+
+-- ------------------------------------------------ the self-test's note
+
+do
+	local note = saw(S.Status())
+	check(has(note, "listening 5 min (resting, chat readable)"), "the minutes listened: " .. note)
+	check(has(note, "asks counted: known 4, unknown 6, generic 1, unread 3"), "the asks counted: " .. note)
+	check(has(note, "channels seen: 1=General, 2=Trade, 26=LookingForGroup"), "the channels by zone id: " .. note)
+	local f = S.funnel
+	local path = saw(S.PathStatus())
+	check(path == string.format("enchanting path: %d requests, %d replies prepared, %d sent (whispers sent seen 0), %d trades, %d services; sellers seen 0 (memory only); fees set 0; alert shown by errors",
+		f.n, f.p, f.s, f.o, f.c) and f.p >= 3 and f.n > 50, "the second note, the path of the requests: " .. path)
+	ns.Selftest(true)
+	local both = table.concat(AzerothCapitalDB.selftest.notes, "\n")
+	check(has(both, "enchanting requests: ") and has(both, "enchanting path: "), "both in the self-test's notes")
+	check(has(note, "trade messages seen: ERR_TRADE_COMPLETE, ERR_TRADE_TARGET_BAG_FULL"), "the trade's message names")
+end
+
+-- ------------------------------------------- the request's path, counted
+
+-- The game says the player sent a whisper (CHAT_MSG_WHISPER_INFORM: the
+-- text, then whom to).
+local function whisperSent(to, text)
+	mock.fire("CHAT_MSG_WHISPER_INFORM", text or "ciao", to, "Common", "", to, "", 0, 0, "", 7, 1, "Player-1403-" .. tostring(to))
+end
+local function headOf(name)
+	S.Refresh()
+	for _, b in ipairs(S.frame.rows) do
+		local r = rawget(b, "row")
+		if r and r.name == name then return saw(b.head:GetText()) end
+	end
+end
+
+do
+	reset()
+	resting = true
+	S.funnel = { n = 0, p = 0, s = 0, o = 0, c = 0 }
+	-- A fresh hour.
+	mock.now = math.floor(mock.now / HOUR) * HOUR + HOUR + 30
+	local H, W = starts(mock.now)
+	trade("LF +7 agi boots", "Path-Realm")
+	trade("LF crusader", "Other")
+	local row = rowOf("Path")
+	check(row and row.ask and row.ask.h == H and row.ask.w == W, "a counted ask: its row knows the hour and the week it was counted in")
+	check(saw(S.FunnelText()) == "Questa sessione: 2 richieste > 0 risposte inviate > 0 scambi > 0 servizi", "the funnel: " .. tostring(S.FunnelText()))
+	local d = demand()
+	-- Prepared: Reply writes it in the chat box; the Enter is the player's.
+	S.Show("requests")
+	S.Reply(row)
+	check(row.prepared and not row.sent and d.h[H].p == 1 and d.w[W].p == 1 and d.h[H].s == nil, "Reply: «risposta preparata», p counted, never s")
+	check(has(headOf("Path"), "risposta preparata"), "said on the row")
+	-- A whisper to someone else marks nothing.
+	whisperSent("Stranger-Realm", "hello there")
+	check(not row.sent and d.h[H].s == nil and S.funnel.s == 0, "a whisper to someone else marks nothing")
+	-- The whisper to them (with their realm): sent.
+	whisperSent("Path-Realm")
+	check(row.sent and d.h[H].s == 1 and d.w[W].s == 1 and S.funnel.s == 1, "the game says it was sent: «risposta inviata», s counted")
+	check(has(headOf("Path"), "risposta inviata") and not has(headOf("Path"), "preparata"), "the row says the furthest step: " .. tostring(headOf("Path")))
+	-- Without the realm, again: the same row, once.
+	whisperSent("Path")
+	check(d.h[H].s == 1 and S.funnel.s == 1, "a second whisper: once per row")
+	-- A whisper written by hand, without Reply: sent, never prepared.
+	whisperSent("Other-OtherRealm")
+	check(rowOf("Other").sent and not rowOf("Other").prepared and d.h[H].p == 1 and d.h[H].s == 2, "sent by hand: s, and no p")
+	-- Under the game's chat lockdown, or a name it keeps secret: nothing.
+	trade("LF +4 stats chest", "Third")
+	mock.chatLockdown = true
+	whisperSent("Third")
+	mock.chatLockdown = false
+	issecretvalue = function(v) return v == "Third" end
+	whisperSent("Third")
+	issecretvalue = nil
+	check(not rowOf("Third").sent and d.h[H].s == 2, "chat locked, or a secret name: nothing marked")
+	-- A trade opened with them: «scambio aperto», once.
+	openTrade("Path")
+	check(row.traded and d.h[H].o == 1 and d.w[W].o == 1 and S.funnel.o == 1, "a trade opened with a requester: o counted")
+	check(has(headOf("Path"), "scambio aperto"), "said on the row")
+	mock.fire("TRADE_CLOSED")
+	openTrade("Path")
+	check(d.h[H].o == 1 and S.funnel.o == 1, "a second trade: once per row")
+	-- The service done.
+	put(7, { id = BOOTS, n = 1, ench = "Enchant Boots - Greater Agility" })
+	mock.trade.targetMoney = 30000
+	mock.fire("TRADE_MONEY_CHANGED")
+	mock.fire("UI_INFO_MESSAGE", 0, "Trade complete.")
+	mock.fire("TRADE_CLOSED")
+	check(row.served and d.h[H].c == 1 and d.w[W].c == 1 and S.funnel.c == 1, "a service done for a requester: c counted")
+	check(has(headOf("Path"), "servizio fatto") and rowOf("Path") == row, "the row stays, «servizio fatto»")
+	-- A trade with a player who asked nothing marks nothing.
+	openTrade("Nobody2")
+	mock.fire("TRADE_CLOSED")
+	check(S.funnel.o == 1 and d.h[H].o == 1, "a trade with someone who asked nothing: nothing")
+	check(saw(S.FunnelText()) == "Questa sessione: 3 richieste > 2 risposte inviate > 1 scambio > 1 servizio", "the funnel: " .. tostring(S.FunnelText()))
+	S.Refresh()
+	check(S.frame.funnel:IsShown() and S.frame.funnel.text:GetText() == S.FunnelText(), "one grey line under the requests")
+	local tip = table.concat(S.FunnelTip(), "\n")
+	check(has(saw(tip), "Richieste: 3 · risposte preparate: 1 · inviate: 2") and has(tip, "Scambi con chi ha chiesto: 1 · servizi fatti: 1"), "its tooltip: " .. tip)
+	ns.SetLanguage("en")
+	check(saw(S.FunnelText()) == "This session: 3 requests > 2 replies sent > 1 trade > 1 service", "in English: " .. tostring(S.FunnelText()))
+	ns.SetLanguage("it")
+	-- A generic ask replied to, then the same player's specific one: the
+	-- reply is not counted twice for one ask.
+	trade("LF enchanter", "Twice")
+	S.Reply(rowOf("Twice"))
+	check(d.h[H].p == 2, "a generic ask prepared: p")
+	trade("LF +7 agi boots", "Twice")
+	S.Reply(rowOf("Twice"))
+	check(rowOf("Twice").spell == 20023 and rowOf("Twice").prepared and d.h[H].p == 2 and S.funnel.n == 4, "its specific ask replied to again: not counted twice in the demand, nor as one more request")
+	-- Not resting: the session's path, nothing in the demand.
+	resting = false
+	trade("LF +5 agi boots", "NotCounted")
+	S.Reply(rowOf("NotCounted"))
+	whisperSent("NotCounted")
+	check(rowOf("NotCounted").sent and rowOf("NotCounted").ask == nil and d.h[H].p == 2 and d.h[H].s == 2, "an ask not counted: its path counts nothing in the demand")
+	resting = true
+	-- The saved schema: integers, no names, no text.
+	local okShape = true
+	for _, set in ipairs({ d.h, d.w }) do
+		for _, bk in pairs(set) do
+			for k, v in pairs(bk) do
+				local known = ({ l = true, g = true, u = true, k = true, x = true, p = true, s = true, o = true, c = true })[k]
+				if not known then okShape = false end
+				if ({ p = true, s = true, o = true, c = true })[k] and (type(v) ~= "number" or v ~= math.floor(v) or v <= 0) then okShape = false end
+			end
+		end
+	end
+	check(okShape and d.h[H].p == 2 and d.h[H].s == 2 and d.h[H].o == 1 and d.h[H].c == 1, "the bucket's p, s, o, c: positive integers, nothing else added")
+	local text = mock.serialize("demand", d)
+	for _, word in ipairs({ "Path", "Other", "Stranger", "Third", "Twice", "NotCounted", "Realm", "ciao", "hello" }) do
+		check(not has(text, word), "no name or text in the demand: " .. word)
+	end
+	check(#mock.chatSent == 0, "nothing sent")
+	resting = false
+	reset()
+end
+
+-- ------------------------------------------- a generic ask, told after
+
+do
+	reset()
+	resting = true
+	local d = demand()
+	local H, W = starts(mock.now)
+	local g0, gw0, k0 = d.h[H].g, d.w[W].g, d.h[H].k[20034] or 0
+	trade("LF enchanter", "Vague")
+	local row = rowOf("Vague")
+	check(row.generic and d.h[H].g == g0 + 1 and d.w[W].g == gw0 + 1, "a generic ask counted")
+	S.Show("requests")
+	local b = S.frame.rows[1]
+	check(b.row == row and rawget(b, "classify") == nil, "no button for it on the row: one action, Rispondi")
+	-- The right click: the menu.
+	b.OnClick(b, "RightButton")
+	local menu = S.pickFrame
+	check(menu and menu:IsShown() and saw(menu.items[1].text:GetText()) == "Era per…" and saw(menu.items[2].text:GetText()) == "Togli dalla lista" and not menu.items[3]:IsShown(),
+		"a generic row's menu: «Era per…», «Togli dalla lista»")
+	menu.items[1]:Click()
+	local entries = S.PickEntries()
+	check(saw(menu.title:GetText()) == "Era per…" and saw(entries[#entries].text) == "un incantamento che non so fare" and #entries == 10, "the enchants known, then one it cannot make: " .. #entries)
+	local crusader
+	for i, e in ipairs(entries) do
+		if e.text == "Weapon Crusader" then crusader = i end
+	end
+	check(crusader ~= nil and crusader <= 12, "listed by slot")
+	menu.items[crusader]:Click()
+	check(not menu:IsShown() and row.spell == 20034 and not row.generic and row.classified, "the row is told")
+	check(d.h[H].g == g0 and d.w[W].g == gw0 and d.h[H].k[20034] == k0 + 1 and d.w[W].k[20034] ~= nil, "the count moves from g to k[spellID], the hour and the week")
+	check(has(saw(headOf("Vague")), "Enchant Weapon - Crusader"), "the row says the enchant")
+	local k23 = d.h[H].k[20023]
+	check(not S.ClassifyRow(row, { spell = 20023 }) and row.spell == 20034 and d.h[H].k[20023] == k23 and d.h[H].k[20034] == k0 + 1, "once per row")
+	S.OpenMenu(row)
+	check(saw(S.PickEntries()[1].text) == "La tua tariffa…" and #S.PickEntries() == 2, "its menu now: the fee, remove")
+	S.ClosePick()
+	-- Their specific ask a moment later is the same ask: not counted again.
+	trade("LF crusader", "Vague")
+	check(d.h[H].k[20034] == k0 + 1 and #rows() == 1, "the same ask, said again: not counted again, one row")
+	-- One it cannot make: a slot, a stat.
+	trade("cerco incantatore", "Vague2")
+	S.OpenMenu(rowOf("Vague2"))
+	S.PickEntries()[1].run()
+	local list = S.PickEntries()
+	list[#list].run()
+	check(S.pick.mode == "slot" and saw(S.PickEntries()[4].text) == "Mantello" and #S.PickEntries() == 8, "the slots")
+	S.PickEntries()[4].run()
+	check(S.pick.mode == "stat" and saw(S.pickFrame.title:GetText()) == "Era per… Mantello" and saw(S.PickEntries()[1].text) == "Agilità", "the stats")
+	S.PickEntries()[1].run()
+	local v2 = rowOf("Vague2")
+	check(v2.classified and v2.unknownAsk and d.h[H].g == g0 and d.h[H].x["cloak:agi:0"] == 1 and d.w[W].x["cloak:agi:0"] ~= nil, "g to x[\"cloak:agi:0\"]")
+	check(has(saw(headOf("Vague2")), "Mantello: Agilità (non la sai fare)") and has(S.UnknownText(), "Mantello: Agilità"), "the row and the footer say it")
+	check(not S.ClassifyRow(v2, { slot = "boots", stat = "agility" }) and d.h[H].x["boots:agi:0"] == nil, "once")
+	-- An ask that was not counted (not resting) moves nothing.
+	resting = false
+	trade("LF enchanter", "Vague3")
+	local before = mock.serialize("d", d)
+	check(S.ClassifyRow(rowOf("Vague3"), { spell = 20023 }) and rowOf("Vague3").spell == 20023 and mock.serialize("d", d) == before, "not counted: the row is told, the demand untouched")
+	-- In English.
+	ns.SetLanguage("en")
+	trade("LF enchanter", "Vague4")
+	S.OpenMenu(rowOf("Vague4"))
+	check(saw(S.PickEntries()[1].text) == "It was for…", "in English")
+	S.PickEntries()[1].run()
+	local en = S.PickEntries()
+	check(saw(en[#en].text) == "one I can't make", "one I can't make")
+	S.ClosePick()
+	ns.SetLanguage("it")
+	reset()
+end
+
+-- --------------------------------------------- other enchanters seen
+
+do
+	reset()
+	S.sellers = {}
+	bags[DREAM] = 10
+	local T0 = mock.now
+	trade("WTS enchants: crusader, +7 agi boots, +5 stats chest", "Seller-Realm")
+	mock.now = T0 + 60
+	trade("|Hspell:20023|h[A]|h |Hspell:20034|h[B]|h |Hspell:20025|h[C]|h", "Linker2")
+	mock.now = T0 + 120
+	mock.chat("CHAT_MSG_WHISPER", "vendo incantamenti: stivali agilità +7, con i tuoi materiali", "Venditore")
+	trade("Enchanter LFW, your mats + tips", "Vague5")
+	check(#S.sellers == 3 and #rows() == 0, "the adverts: three sellers kept, no request (one naming no enchant is not kept)")
+	-- The buyer's tab.
+	S.Show("buyer")
+	local w = S.frame.buyer
+	w.slots[1]:Click()
+	local e = S.BuyerView().sel
+	check(e.spell == 20023, "Greater Agility picked")
+	check(saw(w.offers:GetText()) == "Offerto da 3 incantatori in questa sessione: Venditore (adesso), Linker2 (1 minuto fa), Seller (2 minuti fa)", "who offers it: " .. tostring(w.offers:GetText()))
+	check(w.cells[1].name:GetText() == "Venditore" and w.cells[1].write:IsShown() and w.cells[3].write:IsShown() and not w.cells[4].write:IsShown(), "one «Scrivigli» per seller")
+	check(saw(w.cells[1].write:GetText()) == "Scrivigli", "named «Scrivigli»")
+	check(has(saw(w.list[1].text:GetText()), " · offerto da 3"), "the list says how many offer it: " .. tostring(w.list[1].text:GetText()))
+	-- «Scrivigli»: a whisper written in the chat box, never sent.
+	mock.chatOpened = {}
+	w.cells[1].write:Click()
+	check(mock.chatOpened[1] and mock.chatOpened[1].to == "Venditore" and saw(mock.chatOpened[1].text) == "Ciao! Mi faresti Enchant Boots - Greater Agility? Ho i materiali, mancia.",
+		"in the language of their advert: " .. tostring(mock.chatOpened[1] and mock.chatOpened[1].text))
+	w.cells[3].write:Click()
+	check(mock.chatOpened[2].to == "Seller-Realm" and saw(mock.chatOpened[2].text) == "Hi! Could you do Enchant Boots - Greater Agility? I have the mats, tip.", "an English advert: " .. tostring(mock.chatOpened[2].text))
+	bags[DREAM] = 2
+	check(saw(S.SellerText(e, S.Materials(20023), "it")) == "Ciao! Mi faresti Enchant Boots - Greater Agility? Pago materiali + mancia." and saw(S.SellerText(e, nil, "en")) == "Hi! Could you do Enchant Boots - Greater Agility? Tip.",
+		"without all the materials, or materials not known")
+	bags[DREAM] = 10
+	check(#mock.chatSent == 0, "nothing sent")
+	-- A rank the advert does not name is not offered; a link is.
+	local function offerOf(spell)
+		for _, x in ipairs(S.Catalogue()) do
+			if x.spell == spell then return S.OfferText(x) end
+		end
+	end
+	check(saw(offerOf(20025)) == "Offerto da 1 incantatore in questa sessione: Linker2 (1 minuto fa)", "Greater Stats (+4): only the link, not «+5 stats»: " .. tostring(offerOf(20025)))
+	check(offerOf(20034) == "Offerto da 2 incantatori in questa sessione: Linker2 (1 minuto fa), Seller (2 minuti fa)", "Crusader: " .. tostring(offerOf(20034)))
+	check(saw(offerOf(20011)) == "Offerto da: nessuno in questa sessione", "none: said")
+	ns.SetLanguage("en")
+	check(saw(offerOf(20011)) == "Offered by: no one this session" and saw(offerOf(20025)) == "Offered by 1 enchanter this session: Linker2 (1 min ago)", "in English")
+	ns.SetLanguage("it")
+	-- Memory only: no seller's name in the saved variables.
+	local saved = mock.serialize("AzerothCapitalDB", AzerothCapitalDB)
+	for _, word in ipairs({ "Seller", "Linker2", "Venditore", "Vague5", "WTS", "vendo" }) do
+		check(not has(saved, word), "no seller in the saved variables: " .. word)
+	end
+	-- They go after 30 minutes.
+	mock.now = T0 + 1801
+	check(#S.SellersFor(e) == 2 and not has(S.OfferText(e), "Seller ("), "30 minutes later the first is gone")
+	mock.now = T0 + 120 + 1801
+	S.Refresh()
+	check(#S.SellersFor(e) == 0 and saw(w.offers:GetText()) == "Offerto da: nessuno in questa sessione" and not w.cells[1].write:IsShown(), "then all: " .. tostring(w.offers:GetText()))
+	check(not has(w.list[1].text:GetText(), "offerto da"), "and the list says none")
+	-- Fifty at most, the one seen longest ago leaves.
+	for i = 1, 55 do
+		mock.now = mock.now + 1
+		trade("WTS crusader enchant", "Many" .. i)
+	end
+	check(#S.sellers == 50 and #S.SellersFor(e) == 0, "fifty sellers at most: " .. #S.sellers)
+	local names = {}
+	for _, s in ipairs(S.sellers) do names[s.name] = true end
+	check(names.Many55 and not names.Many5 and names.Many6, "the oldest left")
+	-- A character without Enchanting keeps them too (the buyer's tab is
+	-- for anyone), and still lists no request.
+	local profs, known = GetProfessions, c.recipes
+	GetProfessions = function() return nil end
+	c.recipes = {}
+	S.sellers = {}
+	trade("WTS +7 agi boots enchant, your mats", "ForBuyer")
+	trade("LF enchanter", "NotForBuyer")
+	check(#S.sellers == 1 and S.sellers[1].name == "ForBuyer" and #rows() == 0, "without Enchanting: the sellers, no request")
+	trade("hello there", "Chatter")
+	check(#S.sellers == 1, "and an ordinary message is not even read")
+	GetProfessions, c.recipes = profs, known
+	S.mode = nil
+	S.sellers = {}
+	reset()
+end
+
+-- ------------------------------------------------------ the alerts
+
+do
+	reset()
+	S.alertAt = nil
+	bags[DREAM] = 10
+	local raid = {}
+	RaidWarningFrame = mock.widget()
+	RaidNotice_AddMessage = function(frame, text, color) raid[#raid + 1] = { frame = frame, text = text, color = color } end
+	local sounds = mock.sounds
+	S.frame:Hide()
+	trade("LF +7 agi boots", "Alerted")
+	check(#raid == 1 and raid[1].frame == RaidWarningFrame and saw(raid[1].text) == "Boots Greater Agility: Alerted lo cerca · hai i materiali" and raid[1].color.r,
+		"the raid notice: the whole thing at a glance: " .. tostring(raid[1] and raid[1].text))
+	check(mock.sounds == sounds + 1 and S.alertWay == "raid", "and the sound")
+	-- At most once in 20 seconds.
+	S.frame:Hide()
+	mock.now = mock.now + 10
+	trade("LF crusader", "Second")
+	check(#raid == 1 and mock.sounds == sounds + 1, "a second one 10 seconds later: nothing")
+	-- Not while the panel shows the requests.
+	S.Show("requests")
+	mock.now = mock.now + 30
+	trade("LF +4 stats chest", "Focused")
+	check(#raid == 1 and mock.sounds == sounds + 1, "the panel already shows the requests: nothing")
+	-- A generic ask: nothing to fulfil yet.
+	S.frame:Hide()
+	mock.now = mock.now + 30
+	trade("LF enchanter", "GenericOne")
+	check(#raid == 1, "a generic ask: no alert")
+	-- Crusader, the materials missing.
+	S.frame:Hide()
+	mock.now = mock.now + 30
+	trade("LF crusader", "Third2")
+	check(#raid == 2 and saw(raid[2].text) == "Crociato: Third2 lo cerca · ti mancano materiali", "the enchant by its word, the materials missing: " .. tostring(raid[2] and raid[2].text))
+	-- In combat: held back, shown as it ends (before the panel opens).
+	S.frame:Hide()
+	combat = true
+	mock.now = mock.now + 30
+	trade("LF +7 agi boots", "Combat1")
+	check(#raid == 2 and S.pendingAlert and S.pendingAlert.name == "Combat1", "in combat: held back")
+	combat = false
+	mock.fire("PLAYER_REGEN_ENABLED")
+	check(#raid == 3 and has(raid[3].text, "Combat1") and S.frame:IsShown(), "shown as combat ends, then the panel opens")
+	-- Without the raid notice: the game's error line.
+	RaidNotice_AddMessage = nil
+	mock.onScreen = {}
+	S.frame:Hide()
+	mock.now = mock.now + 30
+	trade("LF +7 agi boots", "Fallback")
+	check(saw(mock.onScreen[1]) == "Boots Greater Agility: Fallback lo cerca · hai i materiali" and S.alertWay == "errors", "UIErrorsFrame without the raid notice")
+	-- Neither: a small frame of the addon's own.
+	local errs = UIErrorsFrame
+	UIErrorsFrame = nil
+	S.frame:Hide()
+	mock.now = mock.now + 30
+	trade("LF +7 agi boots", "Own")
+	check(S.alertWay == "own" and S.alertFrame and S.alertFrame.text:GetText() == "Boots Greater Agility: Own lo cerca · hai i materiali", "its own frame without either")
+	UIErrorsFrame = errs
+	-- In English.
+	ns.SetLanguage("en")
+	check(saw(S.AlertText(rowOf("Third2"))) == "Crusader: Third2 is looking for it · you lack some mats", "in English: " .. tostring(S.AlertText(rowOf("Third2"))))
+	bags[SHARD], bags[ORB] = 4, 2
+	check(saw(S.AlertText(rowOf("Third2"))) == "Crusader: Third2 is looking for it · you have the mats", "with the mats")
+	bags[SHARD], bags[ORB] = nil, nil
+	ns.SetLanguage("it")
+	-- The visual alert off: the sound alone.
+	ns.Options.Toggle("enchAlert")
+	check(AzerothCapitalDB.settings.enchAlert == false and not S.AlertOn(), "the visual alert turned off")
+	mock.onScreen = {}
+	local s0 = mock.sounds
+	S.frame:Hide()
+	mock.now = mock.now + 30
+	trade("LF +7 agi boots", "SoundOnly")
+	check(#mock.onScreen == 0 and mock.sounds == s0 + 1, "off: no message, the sound still")
+	ns.Options.Toggle("enchSound")
+	S.frame:Hide()
+	mock.now = mock.now + 30
+	trade("LF +7 agi boots", "Silent")
+	check(mock.sounds == s0 + 1 and #mock.onScreen == 0, "both off: nothing")
+	ns.Options.Toggle("enchAlert")
+	ns.Options.Toggle("enchSound")
+	check(AzerothCapitalDB.settings.enchAlert == nil and AzerothCapitalDB.settings.enchSound == nil, "back to automatic")
+	RaidWarningFrame = nil
+	reset()
+end
+
+-- ------------------------------------- what the player paid, apart
+
+do
+	reset()
+	AzerothCapitalDB.characters[ME].services = nil
+	-- Bought at a merchant: 10 Polvere di Sogno for 2g, 10 for 3g.
+	ns.Queue.Record(DREAM, 10, 20000, true)
+	ns.Queue.Record(DREAM, 10, 30000, true)
+	check(S.PaidUnit(DREAM) == 2500, "the average paid: " .. tostring(S.PaidUnit(DREAM)))
+	check(S.PaidUnit(ORB) == nil, "never bought: unknown")
+	local e = S.Service(20023, "Enchant Boots - Greater Agility", 30000, {})
+	check(e.mats == "own" and e.v == GREATER_AGI and e.c == 8 * 2500 and e.t == 30000 - GREATER_AGI, "own materials: c = what they were bought for; v and t as before: " .. tostring(e.c))
+	local mixed = S.Service(20023, "Enchant Boots - Greater Agility", 12000, { [DREAM] = 5 })
+	check(mixed.mats == "mixed" and mixed.c == 3 * 2500 and mixed.v == 3 * 3000, "only the units that were yours: " .. tostring(mixed.c))
+	local client = S.Service(20023, "Enchant Boots - Greater Agility", 5000, { [DREAM] = 8 })
+	check(client.c == 0 and client.v == 0, "the client's materials only: 0")
+	ns.Queue.Record(SHARD, 4, 40000, true)
+	local crus = S.Service(20034, "Enchant Weapon - Crusader", 200000, {})
+	check(crus.c == nil and crus.v == 4 * 12000 + 2 * 40000, "one material never bought: c absent, v kept")
+	check(S.Service(nil, "Something", 100, {}).c == nil, "an enchant not known: no c")
+	-- The footer's tooltip: received, the market value and what was paid, apart.
+	S.Log(e)
+	S.Log(client)
+	local tip = table.concat(S.FunnelTip(), "\n")
+	check(has(saw(tip), "Servizi registrati: 2 · ricevuti 3g 50s · tuoi materiali: valore di mercato 2g 40s, pagati 2g"), "the totals: " .. tip)
+	check(has(tip, "Enchant Boots - Greater Agility · adesso: ricevuti 3g · tuoi materiali: valore di mercato 2g 40s, pagati 2g · mancia +60s"), "a service: " .. tip)
+	check(has(tip, "ricevuti 50s e materiali · materiali tutti del cliente · mancia +50s"), "the client's materials: " .. tip)
+	S.Log(crus)
+	check(has(saw(table.concat(S.FunnelTip(), "\n")), "pagati 2g (noto per 1 di 2)"), "a cost not known: said")
+	check(saw(S.ServiceLine(crus)) == "ricevuti 20g · tuoi materiali: valore di mercato 12g 80s, pagati non noto · mancia +7g 20s", "unknown said: " .. S.ServiceLine(crus))
+	ns.SetLanguage("en")
+	check(saw(S.ServiceLine(e)) == "received 3g · your materials: market value 2g 40s, paid 2g · tip +60s", "in English: " .. S.ServiceLine(e))
+	ns.SetLanguage("it")
+	S.Show("requests")
+	check(S.frame.funnel:IsShown(), "the footer line, with services logged")
+	AzerothCapitalDB.characters[ME].services = nil
+	AzerothCapitalDB.purchases.log = {}
+	reset()
+end
+
+-- ----------------------------------------------------- the player's fee
+
+do
+	reset()
+	bags[DREAM] = 10
+	check(S.ParseMoney("3g") == 30000 and S.ParseMoney("2g 50s") == 25000 and S.ParseMoney("1g50s20c") == 15020 and S.ParseMoney("75s") == 7500
+		and S.ParseMoney("3") == 30000 and S.ParseMoney("2,5") == 25000 and S.ParseMoney(" ") == 0 and S.ParseMoney("0") == 0 and S.ParseMoney("tre") == nil
+		and S.ParseMoney("3g gold") == nil, "amounts as the player types them")
+	-- The tips before: three services.
+	c.services = { { at = 1, t = 5000 }, { at = 2, t = 6000 }, { at = 3, t = 3000 } }
+	local median = S.TipMedian()
+	-- /ac ench fee <enchant> <amount>.
+	mock.printed = {}
+	ns.Command("ench fee crusader 3g")
+	check(S.Fee(20034) == 30000 and c.fees and c.fees[20034] == 30000, "set by name")
+	check(saw(mock.printed[#mock.printed]) and has(mock.printed[#mock.printed], "La tua tariffa per Enchant Weapon - Crusader: 3g"), "and said: " .. tostring(mock.printed[#mock.printed]))
+	ns.Command("ench tariffa |cff71d5ff|Hspell:20023|h[Enchant Boots - Greater Agility]|h|r 1g")
+	check(S.Fee(20023) == 10000, "by its link, in Italian")
+	ns.Command("ench fee agi boots 2g")
+	check(has(saw(mock.printed[#mock.printed]), "Più gradi") and S.Fee(13935) == nil, "several ranks: said, nothing set")
+	ns.Command("ench fee +5 agi boots 2g 50s")
+	check(S.Fee(13935) == 25000, "a rank by its number")
+	ns.Command("ench fee +5 agi boots")
+	check(S.Fee(13935) == nil and c.fees[13935] == nil, "no amount: cleared")
+	ns.Command("ench fee superior stamina 2g")
+	check(has(saw(mock.printed[#mock.printed]), "Non trovo") and S.Fee(20011) == nil, "an enchant not known: said")
+	ns.Command("ench fee crusader tre")
+	check(has(saw(mock.printed[#mock.printed]), "Non trovo"), "an amount not read is a name not found: said, nothing cleared")
+	check(S.Fee(20034) == 30000, "and the fee kept")
+	-- The row: the fee as the player's own; below the materials, a warning.
+	trade("LF crusader", "FeeBuyer")
+	trade("LF +7 agi boots", "FeeBuyer2")
+	S.Show("requests")
+	local info = {}
+	for _, b in ipairs(S.frame.rows) do
+		local r = rawget(b, "row")
+		if r then info[r.name] = saw(b.info:GetText()) end
+	end
+	check(info.FeeBuyer == "|cffff9933mancano materiali (12g 80s)|r · La mia tariffa: 3g (+ materiali se sono miei) · |cffff9933sotto il valore dei tuoi materiali (12g 80s)|r", "the row with a fee below the materials: " .. tostring(info.FeeBuyer))
+	check(info.FeeBuyer2 == "|cff3fbf7fhai i materiali (2g 40s)|r · La mia tariffa: 1g (+ materiali se sono miei) · |cffff9933sotto il valore dei tuoi materiali (2g 40s)|r", "and another: " .. tostring(info.FeeBuyer2))
+	S.SetFee(20023, 50000)
+	S.Refresh()
+	for _, b in ipairs(S.frame.rows) do
+		local r = rawget(b, "row")
+		if r and r.name == "FeeBuyer2" then info.FeeBuyer2 = b.info:GetText() end
+	end
+	check(info.FeeBuyer2 == "|cff3fbf7fhai i materiali (2g 40s)|r · La mia tariffa: 5g (+ materiali se sono miei)", "a fee above them: no warning: " .. tostring(info.FeeBuyer2))
+	-- The reply.
+	check(saw(S.ReplyText(rowOf("FeeBuyer"))) == "Hi! I can do Enchant Weapon - Crusader. My fee: 3g (+ materials if mine). My materials are worth 12g 80s. Open a trade whenever you like.",
+		"the reply: " .. S.ReplyText(rowOf("FeeBuyer")))
+	check(saw(S.ReplyText(rowOf("FeeBuyer"), "it")) == "Ciao! Posso farti Enchant Weapon - Crusader. La mia tariffa: 3g (+ materiali se sono miei). I miei materiali valgono 12g 80s. Aprimi lo scambio quando vuoi.",
+		"in Italian: " .. S.ReplyText(rowOf("FeeBuyer"), "it"))
+	-- The ad.
+	local ad = saw(S.AdText())
+	check(ad == "Incantatore disponibile: Weapon Crusader (tariffa 3g), Chest Greater Stats, Boots Greater Stamina, Boots Greater Agility (tariffa 5g). Tariffe mie + materiali se sono miei; altre: mancia. Sussurrami!",
+		"the ad: " .. ad)
+	check(#ad <= 200, "and short")
+	ns.SetLanguage("en")
+	check(has(saw(S.AdText()), "Weapon Crusader (fee 3g)") and has(S.AdText(), ". My fees + materials if mine; others: a tip. Whisper me!"), "in English: " .. S.AdText())
+	S.SetFee(20025, 20000)
+	S.SetFee(20020, 20000)
+	S.SetFee(13648, 10000)
+	check(has(saw(S.AdText()), ". My fees + materials if mine. Whisper me!") and #S.AdText() <= 200, "every enchant with a fee: " .. S.AdText())
+	S.SetFee(20025, 0)
+	S.SetFee(20020, 0)
+	S.SetFee(13648, 0)
+	ns.SetLanguage("it")
+	-- The right click on the row: the fee's box.
+	local rowB
+	for _, b in ipairs(S.frame.rows) do
+		local r = rawget(b, "row")
+		if r and r.name == "FeeBuyer" then rowB = b end
+	end
+	rowB.OnClick(rowB, "RightButton")
+	check(saw(S.pickFrame.items[1].text:GetText()) == "La tua tariffa: 3g…", "the menu says the fee: " .. tostring(S.pickFrame.items[1].text:GetText()))
+	S.pickFrame.items[1]:Click()
+	local box = S.feeFrame
+	check(box:IsShown() and box.edit:GetText() == "3g" and saw(box.title:GetText()) == "La tua tariffa: Enchant Weapon - Crusader" and not S.pickFrame:IsShown(), "the box, with the fee")
+	saw(box.note:GetText())
+	box.edit:SetText("abc")
+	box.edit.OnEnterPressed(box.edit)
+	check(box:IsShown() and has(saw(box.note:GetText()), "Non leggo") and S.Fee(20034) == 30000, "an amount not read: said, kept")
+	box.edit:SetText("4g 20s")
+	box.edit.OnEnterPressed(box.edit)
+	check(not box:IsShown() and S.Fee(20034) == 42000, "Enter keeps it")
+	S.OpenFee(20034)
+	box.edit:SetText("")
+	box.save:Click()
+	check(S.Fee(20034) == nil and c.fees[20034] == nil, "empty clears it")
+	S.SetFee(20023, 0)
+	check(c.fees == nil, "the last cleared: no table left")
+	-- Never market data: the services, their median, the demand.
+	S.SetFee(20034, 30000)
+	check(S.TipMedian() == median, "the median tip is the services' alone")
+	trade("LF crusader", "FeeBuyer3")
+	openTrade("FeeBuyer3")
+	put(7, { id = BOOTS, n = 1, ench = "Enchant Weapon - Crusader" })
+	mock.trade.targetMoney = 30000
+	mock.fire("TRADE_MONEY_CHANGED")
+	mock.fire("UI_INFO_MESSAGE", 0, "Trade complete.")
+	mock.fire("TRADE_CLOSED")
+	local last = c.services[#c.services]
+	check(last.m == 30000 and last.t == 30000 - (4 * 12000 + 2 * 40000) and last.fee == nil, "a service logs the money received, never the fee")
+	local saved = mock.serialize("x", { services = c.services, demand = demand() })
+	check(not has(saved, "fee") and not has(saved, "[20034] = 30000"), "no fee in the services or the demand")
+	local inDemand = false
+	for _, set in ipairs({ demand().h, demand().w }) do
+		for _, bk in pairs(set) do
+			for k in pairs(bk) do
+				if k == "fee" or k == "fees" then inDemand = true end
+			end
+		end
+	end
+	check(not inDemand and demand().fees == nil and c.fees[20034] == 30000, "fees = { [spellID] = copper } in the character's record, never in demand or services")
+	c.fees, c.services = nil, nil
+	check(#mock.chatSent == 0, "nothing sent")
 	reset()
 end
 

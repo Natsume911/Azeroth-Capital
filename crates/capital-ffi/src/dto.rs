@@ -181,6 +181,8 @@ pub struct ImportResult {
     /// Yield addon imported for the first time.
     pub farm_sessions: u32,
     pub yield_sessions: u32,
+    /// Enchanting services new to the app (each also a ledger entry).
+    pub services: u32,
     pub warnings: Vec<String>,
     pub addon_version: Option<String>,
     pub client_build: Option<String>,
@@ -4711,6 +4713,222 @@ impl From<engine::world::FarmIndex> for FarmIndexDto {
             session_count: f.session_count,
             measured: f.measured,
             evidence: f.evidence,
+        }
+    }
+}
+
+/// A character with enchanting services or listening of its own.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct ServiceCharacterDto {
+    pub id: String,
+    pub name: String,
+}
+
+/// One enchanting service sold («I tuoi servizi»).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct ServiceLineDto {
+    pub at: i64,
+    pub character: String,
+    pub spell_id: Option<u32>,
+    /// The enchant's name, else what the trade window said, else «non letto».
+    pub enchant: String,
+    /// Money received.
+    pub money: i64,
+    /// The money less the player's own materials (below zero when they
+    /// cost more); none when not known.
+    pub tip: Option<i64>,
+    /// The player's own materials used: their market value then, and what
+    /// the player paid for them (historical cost); none when not known, 0
+    /// with the client's materials.
+    pub own_value: Option<i64>,
+    pub own_cost: Option<i64>,
+    /// The money less the value, and less the cost, when known.
+    pub profit_at_value: Option<i64>,
+    pub profit_at_cost: Option<i64>,
+    /// `client`, `own`, `mixed`, or empty when not said.
+    pub mats: String,
+}
+
+/// The last 30 days from the requests heard to the services sold.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct ServiceFunnelDto {
+    /// Requests for an enchant or generic.
+    pub requests: u64,
+    /// Replies written in the chat box: not necessarily sent.
+    pub prepared: u64,
+    /// Replies the game saw sent, trades opened, services completed for a
+    /// requester; each as a share of the requests from `min_funnel_requests`.
+    pub sent: u64,
+    pub opened: u64,
+    pub completed: u64,
+    pub sent_share: Option<f64>,
+    pub opened_share: Option<f64>,
+    pub completed_share: Option<f64>,
+}
+
+/// Where an enchant's formula is found, and its cheapest gold price.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct FormulaSourceDto {
+    /// The item that teaches it; none when a trainer teaches it.
+    pub item_id: Option<u32>,
+    pub item_name: Option<String>,
+    pub price: Option<i64>,
+    /// `auction`, `merchant`, `trainer`, `favor`, `game`, `none`.
+    pub source: String,
+    /// Where, in words, in the app's language.
+    pub place: String,
+    /// Every source known, in words, the one the price comes from first.
+    pub sources: Vec<String>,
+}
+
+/// An enchant asked for in chat («Richieste viste»).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct ServiceDemandDto {
+    /// The addon's key: `spell:<id>`, `<slot>:<stat>:<number>`, `other:0:0`.
+    pub key: String,
+    pub spell_id: Option<u32>,
+    /// The enchant's name, or the slot and stat in words.
+    pub name: String,
+    pub resolved: bool,
+    /// Requests in the last 30 days, and in the weekly totals of 400 days.
+    pub requests: u64,
+    pub requests_weeks: u64,
+    /// Requests a listening hour (a floor) with its 95 % interval: from 30
+    /// requests only.
+    pub per_hour: Option<f64>,
+    pub rate_low: Option<f64>,
+    pub rate_high: Option<f64>,
+    /// The player's characters who can make it.
+    pub known_by: Vec<String>,
+    pub formula: Option<FormulaSourceDto>,
+    /// `asked_unknown`, `rarely`, `not_enough`; none when a character can
+    /// make it or the ask named no enchant.
+    pub verdict: Option<String>,
+}
+
+/// The Services page: the own record of enchanting services and the
+/// requests heard in chat.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct ServicesDto {
+    /// The character shown; none: every character.
+    pub character_id: Option<String>,
+    pub characters: Vec<ServiceCharacterDto>,
+    /// The last 400 days: services, money received, those with a tip and
+    /// their median (from `min_tip_services`), with the client's materials.
+    pub services: u32,
+    pub received: i64,
+    pub tips_counted: u32,
+    pub median_tip: Option<i64>,
+    pub client_services: u32,
+    pub client_share: Option<f64>,
+    /// The own materials: their value then and their historical cost, each
+    /// over the services where it is known (and how many), and the money
+    /// less each over the same services.
+    pub own_value: i64,
+    pub own_value_services: u32,
+    pub own_cost: i64,
+    pub own_cost_services: u32,
+    pub profit_at_value: Option<i64>,
+    pub profit_at_cost: Option<i64>,
+    /// The last 20 services, newest first.
+    pub recent: Vec<ServiceLineDto>,
+    /// Hours listened in the last 30 days, and in the weekly totals.
+    pub listen_hours: f64,
+    pub listen_hours_weeks: f64,
+    pub requests: Vec<ServiceDemandDto>,
+    /// Asks naming no enchant and lines not read: 30 days, and weekly totals.
+    pub generic: u64,
+    pub unread: u64,
+    pub generic_weeks: u64,
+    pub unread_weeks: u64,
+    pub funnel: ServiceFunnelDto,
+    pub has_data: bool,
+    /// The thresholds: services for a median tip, requests for a rate,
+    /// requests for «asked for», at most for «rarely», hours for «rarely»,
+    /// requests for the funnel's shares.
+    pub min_tip_services: u32,
+    pub min_rate_requests: u32,
+    pub asked_min: u32,
+    pub rarely_max: u32,
+    pub rarely_hours: u32,
+    pub min_funnel_requests: u32,
+}
+
+impl From<engine::services::ServicesView> for ServicesDto {
+    fn from(v: engine::services::ServicesView) -> Self {
+        ServicesDto {
+            character_id: v.character_id,
+            characters: v.characters.into_iter().map(|c| ServiceCharacterDto { id: c.id, name: c.name }).collect(),
+            services: v.services,
+            received: v.received,
+            tips_counted: v.tips_counted,
+            median_tip: v.median_tip,
+            client_services: v.client_services,
+            client_share: v.client_share,
+            own_value: v.own_value,
+            own_value_services: v.own_value_services,
+            own_cost: v.own_cost,
+            own_cost_services: v.own_cost_services,
+            profit_at_value: v.profit_at_value,
+            profit_at_cost: v.profit_at_cost,
+            recent: v
+                .recent
+                .into_iter()
+                .map(|s| ServiceLineDto {
+                    at: s.at,
+                    character: s.character,
+                    spell_id: s.spell_id,
+                    enchant: s.enchant,
+                    money: s.money,
+                    tip: s.tip,
+                    own_value: s.own_value,
+                    own_cost: s.own_cost,
+                    profit_at_value: s.profit_at_value,
+                    profit_at_cost: s.profit_at_cost,
+                    mats: s.mats,
+                })
+                .collect(),
+            listen_hours: v.listen_hours,
+            listen_hours_weeks: v.listen_hours_weeks,
+            requests: v
+                .requests
+                .into_iter()
+                .map(|r| ServiceDemandDto {
+                    key: r.key,
+                    spell_id: r.spell_id,
+                    name: r.name,
+                    resolved: r.resolved,
+                    requests: r.requests,
+                    requests_weeks: r.requests_weeks,
+                    per_hour: r.per_hour,
+                    rate_low: r.rate_low,
+                    rate_high: r.rate_high,
+                    known_by: r.known_by,
+                    formula: r.formula.map(|f| FormulaSourceDto { item_id: f.item_id, item_name: f.item_name, price: f.price, source: f.source, place: f.place, sources: f.sources }),
+                    verdict: r.verdict,
+                })
+                .collect(),
+            generic: v.generic,
+            unread: v.unread,
+            generic_weeks: v.generic_weeks,
+            unread_weeks: v.unread_weeks,
+            funnel: ServiceFunnelDto {
+                requests: v.funnel.requests,
+                prepared: v.funnel.prepared,
+                sent: v.funnel.sent,
+                opened: v.funnel.opened,
+                completed: v.funnel.completed,
+                sent_share: v.funnel.sent_share,
+                opened_share: v.funnel.opened_share,
+                completed_share: v.funnel.completed_share,
+            },
+            has_data: v.has_data,
+            min_tip_services: v.min_tip_services,
+            min_rate_requests: v.min_rate_requests,
+            asked_min: v.asked_min,
+            rarely_max: v.rarely_max,
+            rarely_hours: v.rarely_hours,
+            min_funnel_requests: v.min_funnel_requests,
         }
     }
 }

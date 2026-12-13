@@ -6,7 +6,8 @@
 -- it in the game's results would: buying stays the game's own button.
 -- Elsewhere the item's name is shown selected in a small box, ready for
 -- Ctrl+C (Cmd+C on a Mac): the game cannot write the clipboard itself.
--- Shift-click puts its link in the chat being typed. The name is the
+-- Shift-click puts its link in the chat being typed (ChatFrameUtil, the
+-- client's own way, as its windows do). The name is the
 -- client's own (an Italian client searches "Sanguesacro", not
 -- "Kingsblood").
 
@@ -111,12 +112,26 @@ I.Box = function() return box end
 
 -- ---------------------------------------------------------- what a click does
 
+-- The client's way to put a link in the chat being typed:
+-- ChatFrameUtil.InsertLink (Forever's own UI source, as its windows call
+-- it); the old global ChatEdit_InsertLink only where the client still has
+-- it (with its deprecation fallbacks on). nil when neither is there.
+function I.InsertLinkFunction()
+	local U = ChatFrameUtil
+	if type(U) == "table" and type(U.InsertLink) == "function" then return U.InsertLink end
+	if type(ChatEdit_InsertLink) == "function" then return ChatEdit_InsertLink end
+	return nil
+end
+
 -- The link in the chat being typed, when one is.
 local function toChat(itemID)
-	if not (ChatEdit_InsertLink and itemID) then return false end
+	local insert = I.InsertLinkFunction()
+	if not (insert and itemID) then return false end
 	local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 	local link = info and select(2, info(itemID))
-	return type(link) == "string" and ChatEdit_InsertLink(link) and true or false
+	if type(link) ~= "string" then return false end
+	local ok, done = pcall(insert, link)
+	return ok and done and true or false
 end
 
 -- A modified click on an item: Shift puts it in the chat (or copies its

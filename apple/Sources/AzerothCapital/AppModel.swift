@@ -32,7 +32,7 @@ final class EngineClient: @unchecked Sendable {
 }
 
 enum Page: String, CaseIterable, Identifiable, Hashable {
-    case today, dashboard, market, markets, demand, crafting, trading, character, portfolio, accounting, maps, atlas, settings
+    case today, dashboard, market, markets, demand, crafting, trading, character, portfolio, accounting, maps, atlas, services, settings
     /// The page itself, so list rows are tagged with the same type as the
     /// sidebar selection.
     var id: Page { self }
@@ -51,6 +51,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .accounting: return L("Contabilità", "Accounting")
         case .maps: return L("Mappe", "Maps")
         case .atlas: return L("Atlante", "Atlas")
+        case .services: return L("Servizi", "Services")
         case .settings: return L("Impostazioni", "Settings")
         }
     }
@@ -69,6 +70,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .accounting: return "list.bullet.rectangle"
         case .maps: return "map"
         case .atlas: return "globe.europe.africa"
+        case .services: return "wand.and.stars"
         case .settings: return "gearshape"
         }
     }
@@ -681,10 +683,11 @@ final class AppModel: ObservableObject {
                 "Imported \(r.charactersUpdated) characters, \(r.ledgerNew) ledger entries, \(r.recipes) recipes."
             )
         // Farming sessions: the addon's new ones, and the Yield addon's
-        // imported the first time.
+        // imported the first time; the enchanting services new to the app.
         var farm: [String] = []
         if r.farmSessions > 0 { farm.append(L("\(r.farmSessions) sessioni di farming", "\(r.farmSessions) farming sessions")) }
         if r.yieldSessions > 0 { farm.append(L("\(r.yieldSessions) sessioni da Yield", "\(r.yieldSessions) sessions from Yield")) }
+        if r.services > 0 { farm.append(L("\(r.services) servizi di incantamento", "\(r.services) enchanting services")) }
         if !farm.isEmpty { status = String(status.dropLast()) + ", " + farm.joined(separator: ", ") + "." }
         if !r.warnings.isEmpty { errorMessage = r.warnings.joined(separator: "\n") }
         if gameRestartNeeded, let d = await call({ try $0.addonDiagnostics() }) ?? nil,

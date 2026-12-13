@@ -499,15 +499,18 @@ impl Desktop {
             format!("Imported {} characters, {} ledger entries, {} recipes.", r.characters_updated, r.ledger_new, r.recipes)
         };
         // Farming sessions: the addon's new ones, and the Yield addon's
-        // imported the first time.
+        // imported the first time; the enchanting services new to the app.
         let mut text = text;
-        if r.farm_sessions > 0 || r.yield_sessions > 0 {
+        if r.farm_sessions > 0 || r.yield_sessions > 0 || r.services > 0 {
             let mut parts = Vec::new();
             if r.farm_sessions > 0 {
                 parts.push(self.t(&format!("{} sessioni di farming", r.farm_sessions), &format!("{} farming sessions", r.farm_sessions)));
             }
             if r.yield_sessions > 0 {
                 parts.push(self.t(&format!("{} sessioni da Yield", r.yield_sessions), &format!("{} sessions from Yield", r.yield_sessions)));
+            }
+            if r.services > 0 {
+                parts.push(self.t(&format!("{} servizi di incantamento", r.services), &format!("{} enchanting services", r.services)));
             }
             text = format!("{}, {}.", text.trim_end_matches('.'), parts.join(", "));
         }

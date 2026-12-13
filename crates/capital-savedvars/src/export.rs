@@ -128,6 +128,11 @@ pub struct AddonExport {
     /// (`farm.t`), see [`capital_core::session`].
     pub farm_sessions: Vec<capital_core::session::FarmSession>,
     pub farm_totals: Vec<capital_core::session::FarmTotal>,
+    /// Each character's enchanting services (`services`, the last 200),
+    /// and the hours and weeks of listening for enchanting requests
+    /// (`demand.h`, `demand.w`), see [`capital_core::services`].
+    pub services: Vec<capital_core::services::ServiceRecord>,
+    pub demand: Vec<capital_core::services::DemandBucket>,
     pub warnings: Vec<String>,
 }
 
@@ -574,6 +579,12 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
             }
             if let Some(farm) = t.get("farm").and_then(LuaValue::as_table) {
                 farm_record(&id, farm, &mut out);
+            }
+            if let Some(services) = t.get("services").and_then(LuaValue::as_table) {
+                service_record(&id, services, &mut out);
+            }
+            if let Some(demand) = t.get("demand").and_then(LuaValue::as_table) {
+                demand_record(&id, demand, &mut out);
             }
             if let Some(play) = t.get("play").and_then(LuaValue::as_table) {
                 for (k, v) in play.entries.iter().take(40) {
@@ -1400,6 +1411,101 @@ fn farm_record(character_id: &str, farm: &LuaTable, out: &mut AddonExport) {
     }
 }
 
+/// `services = { { at, s, e, m, r = { [item] = units }, mats, v, c, t }, … }`:
+/// a character's enchanting services (no other player's name). An entry
+/// without its time is left out; any other odd field is skipped.
+fn service_record(character_id: &str, list: &LuaTable, out: &mut AddonExport) {
+    use capital_core::services::{ServiceRecord, KEEP_SERVICES, MATS};
+    let money = |v: i64| (-1_000_000_000_000..1_000_000_000_000).contains(&v);
+    // The newest first, should a save hold more than the addon keeps.
+    for e in list.entries.values().rev().filter_map(LuaValue::as_table).take(KEEP_SERVICES * 2) {
+        let Some(at) = int(e, "at").filter(|a| *a > 0) else { continue };
+        out.services.push(ServiceRecord {
+            character_id: character_id.to_string(),
+            at,
+            spell_id: int(e, "s").and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0),
+            enchant: string(e, "e").map(|n| n.chars().take(120).collect()),
+            money: int(e, "m").filter(|m| *m >= 0 && money(*m)).unwrap_or(0),
+            received: e.get("r").and_then(LuaValue::as_table).map(|r| result_units(r, 16)).unwrap_or_default(),
+            mats: string(e, "mats").filter(|m| MATS.contains(&m.as_str())).unwrap_or_default(),
+            own_value: int(e, "v").filter(|v| *v >= 0 && money(*v)),
+            own_cost: int(e, "c").filter(|c| *c >= 0 && money(*c)),
+            tip: int(e, "t").filter(|t| money(*t)),
+        });
+    }
+}
+
+/// `demand = { v = 1, h = { [hourStart] = bucket }, w = { [weekStart] = bucket } }`,
+/// `bucket = { l = seconds listened, g = generic asks, u = unread lines,
+/// k = { [spell] = asks }, x = { [key] = asks }, p = replies prepared,
+/// s = replies sent, o = trades opened, c = services completed }` (the last
+/// four may be missing: none): a character's listening
+/// for enchanting requests. A start that is not one of its span's, an odd
+/// count or an unknown key is skipped.
+fn demand_record(character_id: &str, demand: &LuaTable, out: &mut AddonExport) {
+    use capital_core::services::{DemandBucket, DemandKey, HOUR, WEEK};
+    let count = |v: &LuaValue| v.as_i64().filter(|n| (1..=1_000_000).contains(n)).map(|n| n as u64);
+    for (field, weekly, span, max) in [("h", false, HOUR, 31 * 24), ("w", true, WEEK, 60)] {
+        let Some(buckets) = demand.get(field).and_then(LuaValue::as_table) else { continue };
+        let mut kept = Vec::new();
+        for (key, value) in buckets.entries.iter().take(5_000) {
+            let (crate::lua::LuaKey::Int(start), Some(b)) = (key, value.as_table()) else { continue };
+            if *start <= 0 || start % span != 0 {
+                continue;
+            }
+            let mut known: Vec<(u32, u64)> = b
+                .get("k")
+                .and_then(LuaValue::as_table)
+                .map(|k| {
+                    k.entries
+                        .iter()
+                        .filter_map(|(id, n)| match id {
+                            crate::lua::LuaKey::Int(id) => Some((u32::try_from(*id).ok().filter(|i| *i > 0)?, count(n)?)),
+                            _ => None,
+                        })
+                        .take(200)
+                        .collect()
+                })
+                .unwrap_or_default();
+            known.sort_unstable();
+            let mut unknown: Vec<(String, u64)> = b
+                .get("x")
+                .and_then(LuaValue::as_table)
+                .map(|x| {
+                    x.entries
+                        .iter()
+                        .filter_map(|(k, n)| match k {
+                            crate::lua::LuaKey::Str(k) => Some((DemandKey::parse(k)?.as_key(), count(n)?)),
+                            _ => None,
+                        })
+                        .take(200)
+                        .collect()
+                })
+                .unwrap_or_default();
+            unknown.sort();
+            let tally = |k: &str| int(b, k).filter(|n| (0..=1_000_000).contains(n)).unwrap_or(0) as u64;
+            kept.push(DemandBucket {
+                character_id: character_id.to_string(),
+                weekly,
+                start: *start,
+                listen_secs: int(b, "l").unwrap_or(0).clamp(0, span),
+                generic: tally("g"),
+                unread: tally("u"),
+                known,
+                unknown,
+                prepared: tally("p"),
+                sent: tally("s"),
+                opened: tally("o"),
+                completed: tally("c"),
+            });
+        }
+        // The newest first when a save holds more than the addon keeps.
+        kept.sort_by_key(|b| std::cmp::Reverse(b.start));
+        kept.truncate(max as usize);
+        out.demand.extend(kept);
+    }
+}
+
 /// The strings of a list (`{ "a:b:c", … }`), at most `max`, each at most
 /// 200 characters.
 fn strings<'a>(t: &'a LuaTable, key: &str, max: usize) -> impl Iterator<Item = &'a str> + 'a {
@@ -1813,6 +1919,67 @@ mod tests {
         assert_eq!((kept.kills, kept.sources.len(), kept.sources[0].coins, kept.sources[0].items.clone()), (3, 1, 0, vec![(5, 2)]));
         assert_eq!(bad.farm_sessions[0].ended_at, 100, "an end before the start is the start");
         assert_eq!(bad.farm_totals.len(), 1);
+    }
+
+    /// Enchanting services and the listening for requests, as the addon
+    /// saves them (synthetic text written for this test).
+    #[test]
+    fn enchanting_services_and_demand_are_read_as_the_addon_saves_them() {
+        let e = decode_file(
+            r#"AzerothCapitalDB = { schema = 2, characters = { ["Player-1-0000000A"] = { guid = "Player-1-0000000A", name = "Liraen",
+                services = {
+                  { at = 1765000000, s = 13935, e = "Agility +7", m = 50000, r = { [11176] = 2, [11082] = 1 }, mats = "client", t = 50000 },
+                  { at = 1765003600, s = 20034, m = 120000, mats = "own", v = 98000, c = 81000, t = 22000 },
+                  { at = 1765007200, e = "Something", m = 3000, mats = "mixed", v = 5000, t = -2000 },
+                  { s = 7418, m = 100 },
+                  { at = 1765010800, s = -4, e = 7, m = -5, r = "x", mats = "theirs", v = -1, c = "cheap", t = "a lot" },
+                  "not a service" },
+                demand = { v = 1,
+                  h = { [1765000800] = { l = 1800, g = 3, u = 2, k = { [13935] = 2, [0] = 4, [20034] = -1 }, x = { ["spell:20034"] = 1, ["boots:agi:7"] = 2, ["other:0:0"] = 1, ["helm:luck:3"] = 5 },
+                                         p = 4, s = 3, o = 2, c = 1 },
+                        [1765004400] = { l = 9999, g = "two", p = -1, s = "x" },
+                        [1765004401] = { l = 60, g = 1 },
+                        [-3600] = { l = 60 },
+                        ["x"] = { l = 60 } },
+                  w = { [1764806400] = { l = 7200, g = 5, u = 4, k = { [13935] = 6 }, x = { ["2h:int:0"] = 3 } },
+                        [1765000800] = { l = 60 } } } } } }"#,
+        )
+        .unwrap();
+        // The services: by their time; odd fields left out, the entry kept;
+        // one without its time gone.
+        let mut s = e.services.clone();
+        s.sort_by_key(|x| x.at);
+        assert_eq!(s.len(), 4, "{s:?}");
+        assert_eq!((s[0].spell_id, s[0].enchant.as_deref(), s[0].money, s[0].mats.as_str(), s[0].tip, s[0].own_value), (Some(13_935), Some("Agility +7"), 50_000, "client", Some(50_000), None));
+        assert_eq!(s[0].received, vec![(11_082, 1), (11_176, 2)]);
+        assert_eq!((s[1].mats.as_str(), s[1].own_value, s[1].own_cost, s[1].tip), ("own", Some(98_000), Some(81_000), Some(22_000)));
+        assert_eq!(s[0].own_cost, None, "no historical cost said: none");
+        assert_eq!((s[2].spell_id, s[2].tip), (None, Some(-2_000)), "a service below its materials' worth");
+        let odd = &s[3];
+        assert_eq!((odd.spell_id, odd.enchant.as_deref(), odd.money, odd.mats.as_str(), odd.own_value, odd.own_cost, odd.tip), (None, Some("7"), 0, "", None, None, None));
+        assert!(odd.received.is_empty() && odd.character_id == "Player-1-0000000A");
+        // The hours: a start of its span, odd counts and keys left out.
+        let hours: Vec<_> = e.demand.iter().filter(|b| !b.weekly).collect();
+        assert_eq!(hours.len(), 2, "{hours:?}");
+        let h = hours.iter().find(|b| b.start == 1_765_000_800).unwrap();
+        assert_eq!((h.listen_secs, h.generic, h.unread), (1_800, 3, 2));
+        assert_eq!((h.prepared, h.sent, h.opened, h.completed), (4, 3, 2, 1));
+        assert_eq!(h.known, vec![(13_935, 2)]);
+        assert_eq!(h.unknown, vec![("boots:agi:7".to_string(), 2), ("other:0:0".to_string(), 1), ("spell:20034".to_string(), 1)]);
+        let long = hours.iter().find(|b| b.start == 1_765_004_400).unwrap();
+        assert_eq!((long.listen_secs, long.generic), (3_600, 0), "an hour holds an hour at most");
+        assert_eq!((long.prepared, long.sent, long.opened, long.completed), (0, 0, 0, 0), "missing or odd: none");
+        // The weeks.
+        let weeks: Vec<_> = e.demand.iter().filter(|b| b.weekly).collect();
+        assert_eq!(weeks.len(), 1, "a start that is not a week's left out");
+        assert_eq!((weeks[0].start, weeks[0].listen_secs, weeks[0].known.clone(), weeks[0].unknown.clone()), (1_764_806_400, 7_200, vec![(13_935, 6)], vec![("2h:int:0".to_string(), 3)]));
+        // Missing or odd tables: nothing, never a failure.
+        let none = decode_file(
+            r#"AzerothCapitalDB = { schema = 2, characters = { ["Player-1-0000000A"] = { guid = "Player-1-0000000A", name = "Liraen", services = 5, demand = { v = 2, h = 7, w = { [1764806400] = 3 } } } } }"#,
+        )
+        .unwrap();
+        assert!(none.services.is_empty() && none.demand.is_empty());
+        assert_eq!(none.characters.len(), 1);
     }
 
     #[test]

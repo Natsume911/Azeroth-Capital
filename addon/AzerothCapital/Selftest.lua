@@ -186,7 +186,10 @@ function ns.Selftest(quiet)
 		notes[#notes + 1] = "World data: Efficient Games (CC BY 4.0), selected and merged across game builds"
 	end
 	if ns.Farming then notes[#notes + 1] = ns.Farming.Status() end
-	if ns.Services then notes[#notes + 1] = ns.Services.Status() end
+	if ns.Services then
+		notes[#notes + 1] = ns.Services.Status()
+		notes[#notes + 1] = ns.Services.PathStatus()
+	end
 	-- The errands that ran by themselves (mail, bank, merchant): whether
 	-- they worked on this client the first time, and since.
 	for _, line in ipairs(ns.Errands and ns.Errands.Status and ns.Errands.Status() or {}) do notes[#notes + 1] = line end

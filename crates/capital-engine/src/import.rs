@@ -53,6 +53,9 @@ pub struct ImportReport {
     /// `Yield.lua` beside the addon's save, read and never written).
     #[serde(default)]
     pub yield_sessions: u32,
+    /// Enchanting services new to the app (each also in the ledger).
+    #[serde(default)]
+    pub services: u32,
 }
 
 /// The in-game scan as a market snapshot of its house. One scan cannot tell
@@ -141,6 +144,9 @@ fn within_clock(export: &mut capital_savedvars::export::AddonExport, now: i64) {
     // A farming session from the future would never leave the list.
     export.farm_sessions.retain(|s| s.started_at <= ahead);
     export.farm_totals.iter_mut().for_each(|t| clamp(&mut t.seen_at));
+    // Nor would a service or an hour of listening from the future.
+    export.services.retain(|s| s.at <= ahead);
+    export.demand.retain(|b| b.start <= ahead);
     // A reading of the game's calendar from the future would hide every
     // later one.
     if export.calendar.as_ref().is_some_and(|c| c.read_at > ahead) {
@@ -374,6 +380,21 @@ impl Engine {
         if !export.farm_totals.is_empty() {
             self.db().upsert_farm_totals(&export.farm_totals)?;
         }
+        // The enchanting services (each in the ledger as income of its own
+        // kind, once), and the listening for requests: the hours of the
+        // last 30 days, the weeks of the player's record.
+        let (services, entries) = self.keep_services(&export.services, &export.effects)?;
+        report.services = services;
+        report.ledger_new += entries;
+        let demand: Vec<_> = export
+            .demand
+            .iter()
+            .filter(|b| b.start + b.span() > now - if b.weekly { capital_core::services::RECORD_SECS } else { capital_core::services::RECENT_SECS })
+            .cloned()
+            .collect();
+        if !demand.is_empty() {
+            self.db().put_demand(&demand)?;
+        }
         self.note_craft_expectations(&export.produced, now)?;
         // Where the game says each recipe comes from (its own text).
         self.keep_recipe_sources(&export.recipe_sources)?;
@@ -514,6 +535,7 @@ impl Engine {
             total.merchant_offers += r.merchant_offers;
             total.farm_sessions += r.farm_sessions;
             total.yield_sessions += r.yield_sessions;
+            total.services += r.services;
             total.warnings.extend(r.warnings);
             total.addon_version = total.addon_version.or(r.addon_version);
             total.client_build = total.client_build.or(r.client_build);

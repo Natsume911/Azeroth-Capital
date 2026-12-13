@@ -368,8 +368,9 @@ impl Engine {
     /// market history for the Alliance, Horde and Blackwater houses of the
     /// active ruleset, a demo character, ledger and farming points, the
     /// character's own auctions with the advice they answered, its batches
-    /// of crafts, a gold goal and the study of a previous raid opening. No
-    /// tables for the ranges: every page says "first estimate".
+    /// of crafts, its enchanting services and the requests it heard, a gold
+    /// goal and the study of a previous raid opening. No tables for the
+    /// ranges: every page says "first estimate".
     pub(crate) fn seed_demo_data(&self, now: Timestamp) -> Result<()> {
         let settings = self.settings()?;
         let alliance = MarketKey::new(settings.region, &settings.ruleset, House::Alliance);
@@ -574,6 +575,9 @@ impl Engine {
         self.keep_study(&alliance, &previous_raid_study(&alliance, now))?;
         // A small invented world catalogue: where the demo's goods are.
         self.seed_demo_world()?;
+        // The demo character's enchanting services and the requests it
+        // heard (after the catalogue: a trainer and a formula are there).
+        self.seed_demo_services(&character.id, now)?;
 
         let mut s = settings;
         s.house = House::Alliance;

@@ -394,6 +394,13 @@ impl AzerothEngine {
         Ok(self.inner.farm_index(&market_key(&market)?, character_id.as_deref(), now())?.into())
     }
 
+    /// The Services page: the enchanting services of a character (every
+    /// character's with none) and the requests the addon heard in chat,
+    /// with each formula's price at the market's house.
+    pub fn services_view(&self, market: MarketId, character_id: Option<String>) -> Result<ServicesDto> {
+        Ok(self.inner.services_view(&market_key(&market)?, character_id.as_deref(), now())?.into())
+    }
+
     /// Daily price history backfill for charts and forecasts (daily).
     pub fn backfill_history(&self, market: MarketId, force: bool) -> Result<u32> {
         Ok(self.inner.backfill_history(&market_key(&market)?, now(), force)?)
@@ -992,7 +999,8 @@ impl AzerothEngine {
     }
 
     /// `kind`: `sale`, `purchase`, `deposit_lost`, `vendor_purchase`,
-    /// `vendor_sale`, `manual`. Positive amount = income.
+    /// `vendor_sale`, `manual` (also `service`, an enchanting service, as
+    /// the addon's import writes it). Positive amount = income.
     pub fn add_ledger_entry(&self, character_id: String, kind: String, item_name: String, item_id: Option<u32>, quantity: u64, amount: i64, note: Option<String>) -> Result<String> {
         let kind = EntryKind::parse(&kind).ok_or_else(|| invalid("unknown entry kind"))?;
         Ok(self.inner.add_ledger_entry(&character_id, kind, &item_name, item_id, quantity, amount, now(), note)?)
@@ -1106,6 +1114,7 @@ fn import_result(r: capital_engine::ImportReport) -> ImportResult {
         recipes: r.recipes,
         farm_sessions: r.farm_sessions,
         yield_sessions: r.yield_sessions,
+        services: r.services,
         warnings: r.warnings,
         addon_version: r.addon_version,
         client_build: r.client_build,
@@ -1152,6 +1161,10 @@ mod tests {
         if let Some(path) = e.last_time_path(m.clone(), 900_004).unwrap() {
             assert!(path.points.len() >= 2 && !path.label.is_empty());
         }
+        // The Services page of the demo: a record, requests and verdicts.
+        let services = e.services_view(m.clone(), None).unwrap();
+        assert!(services.has_data && services.services > 0 && !services.requests.is_empty() && services.median_tip.is_some());
+        assert!(services.requests.iter().any(|r| r.verdict.as_deref() == Some("asked_unknown")));
         assert_eq!(format_money(123_456), "12g 34s 56c");
         assert_eq!(parse_money("1,5g".into()), Some(15_000));
         let _ = std::fs::remove_dir_all(dir);

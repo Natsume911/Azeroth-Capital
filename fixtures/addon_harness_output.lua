@@ -572,9 +572,10 @@ AzerothCapitalDB = {
 			[12] = "world pack: unreadable",
 			[13] = "World data: Efficient Games (CC BY 4.0), selected and merged across game builds",
 			[14] = "farm sessions: on; 0 kept, 0 sources; now none; loot source GUIDs read; slot taken event present; kills with secret GUIDs 0; loot windows under restrictions 0",
-			[15] = "enchanting requests: 0 this session, 0 listed now; chat skipped 0, secret 0; 0 enchants known; services logged 0; trade completion not seen yet; trade messages seen: none",
-			[16] = "client 1.60.1 (71309), interface 16001",
-			[17] = "locale itIT",
+			[15] = "enchanting requests: 0 this session, 0 listed now; chat skipped 0, secret 0; 0 enchants known; listening 0 min (resting, chat readable); asks counted: known 0, unknown 0, generic 0, unread 0; channels seen: none; services logged 0; trade completion not seen yet; trade messages seen: none",
+			[16] = "enchanting path: 0 requests, 0 replies prepared, 0 sent (whispers sent seen 0), 0 trades, 0 services; sellers seen 0 (memory only); fees set 0; alert not shown yet",
+			[17] = "client 1.60.1 (71309), interface 16001",
+			[18] = "locale itIT",
 		},
 		["ok"] = 24,
 		["r"] = {

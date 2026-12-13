@@ -29,6 +29,9 @@ pub enum EntryKind {
     /// Reagents a craft used up (no money moves), with the same `note` as
     /// the batch's `Crafted` entry.
     Consumed,
+    /// Money received for an enchanting service (the addon's `services`):
+    /// income, with no item and no other player's name.
+    Service,
 }
 
 impl EntryKind {
@@ -42,6 +45,7 @@ impl EntryKind {
             EntryKind::Manual => "manual",
             EntryKind::Crafted => "crafted",
             EntryKind::Consumed => "consumed",
+            EntryKind::Service => "service",
         }
     }
 
@@ -55,6 +59,7 @@ impl EntryKind {
             "manual" => EntryKind::Manual,
             "crafted" => EntryKind::Crafted,
             "consumed" => EntryKind::Consumed,
+            "service" => EntryKind::Service,
             _ => return None,
         })
     }

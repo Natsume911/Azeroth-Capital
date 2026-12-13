@@ -40,7 +40,8 @@ local function help(all)
 	print("  /ac mark <" .. ns.T("nome", "name") .. "> [" .. ns.T("tipo", "type") .. "] — " .. ns.T("segna la tua posizione sulla mappa", "marks your position on the map"))
 	print("  /ac pins — " .. ns.T("punti e percorsi sulla mappa del mondo on/off", "points and routes on the world map on/off"))
 	print("  /ac nodes — " .. ns.T("segna da sola i nodi di raccolta on/off", "records gathering nodes by itself on/off"))
-	print("  /ac ench — " .. ns.T("le richieste di incantamento dalla chat: chi chiede, materiali, prezzo e risposta pronta; /ac ench ad: l'annuncio per Commercio", "enchanting requests from chat: who asks, materials, price and a reply ready; /ac ench ad: the ad for Trade"))
+	print("  /ac ench — " .. ns.T("le richieste di incantamento dalla chat: chi chiede, materiali, prezzo e risposta pronta; /ac ench ad: l'annuncio per Commercio; /ac ench cerco: cerchi un incantamento, il costo, chi lo offre e la richiesta pronta; /ac ench tariffa <incantamento> <importo>: la tua tariffa (vuoto o 0 la toglie)",
+		"enchanting requests from chat: who asks, materials, price and a reply ready; /ac ench ad: the ad for Trade; /ac ench buy: looking for an enchant, its cost, who offers it and a request ready; /ac ench fee <enchant> <amount>: your fee (empty or 0 clears it)"))
 	print("  /ac sound — " .. ns.T("suono degli avvisi on/off", "alert sound on/off"))
 	print("  /ac lang <it|en|auto> — " .. ns.T("lingua dell'addon (automatica: quella dell'app se c'è, se no quella del gioco)", "addon language (automatic: the app's if there is one, else the game's)"))
 	print("  /ac ruleset <auto|normal|pvp|rp|rp-pvp> — " .. ns.T("il tipo di reame, se non riconosciuto", "the realm type, if not detected"))
@@ -289,13 +290,25 @@ local function handler(msg)
 		local S = ns.Services
 		if not S then return end
 		local arg = (rest or ""):lower()
+		-- The player's own fee for an enchant: /ac ench fee <enchant> <amount>.
+		local sub, more = (rest or ""):match("^(%S*)%s*(.-)$")
+		sub = (sub or ""):lower()
+		if sub == "fee" or sub == "tariffa" then
+			ns.Print(S.FeeCommand(more))
+			return
+		end
 		if arg == "ad" or arg == "annuncio" then
 			S.PrepareAd()
 			return
 		end
+		-- The buyer's tab: an enchant to ask for, for any character.
+		if arg == "buy" or arg == "cerco" then
+			S.Toggle("buyer")
+			return
+		end
 		if S.Toggle() and not S.Enchanter() then
-			ns.Print(ns.T("Questo personaggio non ha Incantamento, o non hai ancora aperto la sua finestra: le richieste compaiono per gli incantamenti che conosci.",
-				"This character has no Enchanting, or its window was never opened: requests show for the enchants you know."))
+			ns.Print(ns.T("Questo personaggio non ha Incantamento, o non hai ancora aperto la sua finestra: il pannello apre «Cerco un incantamento», il costo di un incantamento e la richiesta pronta per Commercio.",
+				"This character has no Enchanting, or its window was never opened: the panel opens on «Looking for an enchant», what an enchant costs and a request ready for Trade."))
 		end
 	elseif cmd == "debug" then
 		ns.debug = not ns.debug

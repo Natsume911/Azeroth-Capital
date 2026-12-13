@@ -763,6 +763,51 @@ CREATE TABLE farm_source (
     PRIMARY KEY (character_id, key)
 ) WITHOUT ROWID;
 "#,
+    // 19 — enchanting services, as the addon logged them: the player's own
+    // record, kept as long as the rest of it (the enchant's spell, 0 when
+    // the addon could not tell it; the money received; the materials the
+    // client handed over, `received` a JSON list of [item, units]; whose
+    // materials one cast used, `client`, `own`, `mixed` or ''; what the
+    // player's own were worth then and what the player paid for them, when
+    // known; the tip), never the other player's name. And the listening
+    // for enchanting requests, an hour or a week a row (`span` 'h' or 'w'):
+    // the seconds listened, the generic asks, the lines not read, the asks
+    // for enchants the character knows (`known`, a JSON list of [spell,
+    // asks]) and for those it does not (`unknown`, [key, asks]), and what
+    // came of them (replies prepared, replies sent, trades opened, services
+    // completed). Counts of public chat, no text and no name: the hours
+    // kept like market data, the weeks as long as the player's record.
+    r#"
+CREATE TABLE service (
+    character_id TEXT    NOT NULL,
+    at           INTEGER NOT NULL,
+    spell_id     INTEGER NOT NULL,
+    money        INTEGER NOT NULL,
+    enchant      TEXT,
+    received     TEXT    NOT NULL,
+    mats         TEXT    NOT NULL,
+    own_value    INTEGER,
+    own_cost     INTEGER,
+    tip          INTEGER,
+    PRIMARY KEY (character_id, at, spell_id, money)
+) WITHOUT ROWID;
+
+CREATE TABLE demand_bucket (
+    character_id TEXT    NOT NULL,
+    span         TEXT    NOT NULL,
+    start        INTEGER NOT NULL,
+    listen       INTEGER NOT NULL,
+    generic      INTEGER NOT NULL,
+    unread       INTEGER NOT NULL,
+    known        TEXT    NOT NULL,
+    unknown      TEXT    NOT NULL,
+    prepared     INTEGER NOT NULL DEFAULT 0,
+    sent         INTEGER NOT NULL DEFAULT 0,
+    opened       INTEGER NOT NULL DEFAULT 0,
+    completed    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (character_id, span, start)
+) WITHOUT ROWID;
+"#,
 ];
 
 /// The migration (1-based) after which no name of another player is kept:

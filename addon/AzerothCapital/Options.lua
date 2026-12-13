@@ -75,10 +75,16 @@ O.ITEMS = {
 			"When someone in chat asks for an enchant you can do, the panel opens with a reply ready (never in combat). On by default if you have Enchanting." },
 		flip = function() if ns.Services then ns.Services.SetAutoOpen(not ns.Services.AutoOpen()) end end,
 		state = function() return ns.Services ~= nil and ns.Services.AutoOpen() end },
+	{ key = "enchAlert", label = { "Avviso visivo delle richieste", "Visual alert for requests" },
+		help = { "Un breve messaggio in mezzo allo schermo quando qualcuno chiede un incantamento che sai fare (al massimo ogni 20 secondi, mai in combattimento). Di base acceso se hai Incantamento.",
+			"A short message in the middle of the screen when someone asks for an enchant you can do (at most every 20 seconds, never in combat). On by default if you have Enchanting." },
+		flip = function() if ns.Services then ns.Services.SetAlert(not ns.Services.AlertOn()) end end,
+		state = function() return ns.Services ~= nil and ns.Services.AlertOn() end },
 	{ key = "enchSound", label = { "Suono delle richieste di incantamento", "Enchanting request sound" },
-		help = { "Un suono leggero quando arriva una richiesta che sai fare. Spento di base.", "A soft sound when a request you can do arrives. Off by default." },
-		flip = function() ns.db.settings.enchSound = not ns.db.settings.enchSound or nil end,
-		state = function() return settings().enchSound == true end },
+		help = { "Un suono leggero quando arriva una richiesta che sai fare, insieme all'avviso. Di base acceso se hai Incantamento.",
+			"A soft sound when a request you can do arrives, with the alert. On by default if you have Enchanting." },
+		flip = function() if ns.Services then ns.Services.SetSound(not ns.Services.SoundOn()) end end,
+		state = function() return ns.Services ~= nil and ns.Services.SoundOn() end },
 }
 
 local function item(key)

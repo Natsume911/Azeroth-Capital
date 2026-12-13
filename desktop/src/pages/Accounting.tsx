@@ -27,6 +27,8 @@ function kindName(k: string): string {
       return L("Vendita mercante", "Vendor sale");
     case "crafted":
       return L("Creato", "Crafted");
+    case "service":
+      return L("Servizio", "Service");
     default:
       return L("Altro", "Other");
   }

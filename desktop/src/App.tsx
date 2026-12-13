@@ -3,7 +3,7 @@
 
 import { useEffect } from "preact/hooks";
 import type { LucideIcon } from "lucide-preact";
-import { ArrowLeftRight, ChartColumn, ChartLine, ChevronLeft, Download, Earth, FlaskConical, Gauge, ListChecks, Map as MapIcon, Package, Repeat, RotateCw, ScrollText, Settings, SquareUser, TriangleExclamationPoint } from "lucide-preact";
+import { ArrowLeftRight, ChartColumn, ChartLine, ChevronLeft, Download, Earth, FlaskConical, Gauge, ListChecks, Map as MapIcon, Package, Repeat, RotateCw, ScrollText, Settings, SquareUser, TriangleExclamationPoint, WandSparkles } from "lucide-preact";
 import { call } from "./bridge";
 import { L } from "./i18n";
 import * as Fmt from "./format";
@@ -22,6 +22,7 @@ import { PortfolioPage } from "./pages/Portfolio";
 import { AccountingPage } from "./pages/Accounting";
 import { MapsPage } from "./pages/Maps";
 import { AtlasPage } from "./pages/Atlas";
+import { ServicesPage } from "./pages/Services";
 import { SettingsPage } from "./pages/Settings";
 import { Onboarding } from "./pages/Onboarding";
 
@@ -38,6 +39,7 @@ export const PAGES: Record<Page, { title: () => string; icon: LucideIcon; view: 
   accounting: { title: () => L("Contabilità", "Accounting"), icon: ScrollText, view: AccountingPage },
   maps: { title: () => L("Mappe", "Maps"), icon: MapIcon, view: MapsPage },
   atlas: { title: () => L("Atlante", "Atlas"), icon: Earth, view: AtlasPage },
+  services: { title: () => L("Servizi", "Services"), icon: WandSparkles, view: ServicesPage },
   settings: { title: () => L("Impostazioni", "Settings"), icon: Settings, view: SettingsPage },
 };
 
@@ -69,7 +71,7 @@ function Sidebar(p: { page: Page; dashboard?: Dashboard }) {
   // What a player uses every session first (the bargains before the trades
   // between houses); analysis below.
   const main: Page[] = ["today", "crafting", "market", "trading", "markets", "character"];
-  const more: Page[] = ["dashboard", "demand", "portfolio", "accounting", "maps", "atlas"];
+  const more: Page[] = ["dashboard", "demand", "portfolio", "accounting", "maps", "atlas", "services"];
   return (
     <aside class="sidebar">
       <div class="lockup" aria-label="Azeroth Capital">

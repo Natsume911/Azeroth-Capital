@@ -177,14 +177,22 @@ AzerothCapitalCopyEdit.OnEscapePressed(AzerothCapitalCopyEdit)
 check(not box:IsShown(), "Esc closes it")
 check(I.Click(3356, nil, "LeftButton") == false, "a plain click is the row's own")
 
--- Shift-click: the link in the chat being typed.
-local inserted
-ChatEdit_InsertLink = function(link) inserted = link return true end
+-- Shift-click: the link in the chat being typed, by the client's
+-- ChatFrameUtil.InsertLink; the old global only without it.
 IsShiftKeyDown = function() return true end
 mock.cachedItems[2447] = true
-check(I.Click(2447, nil, "LeftButton") and inserted == "|Hitem:2447|h", "shift-click: the link in the chat")
+mock.chatActive = true
+check(I.Click(2447, nil, "LeftButton") and mock.chatInserted[#mock.chatInserted] == "|Hitem:2447|h", "shift-click: the link in the chat")
+mock.chatActive = nil
+local inserted
+local insertLink = ChatFrameUtil.InsertLink
+ChatFrameUtil.InsertLink = nil
+ChatEdit_InsertLink = function(link) inserted = link return true end
+check(I.Click(2447, nil, "LeftButton") and inserted == "|Hitem:2447|h", "without it, the old global")
 ChatEdit_InsertLink = function() return false end
 check(I.Click(2447, nil, "LeftButton") and I.Box():IsShown() and AzerothCapitalCopyEdit:GetText() == "Peacebloom", "no chat open: the name to copy instead")
+ChatEdit_InsertLink = nil
+ChatFrameUtil.InsertLink = insertLink
 IsShiftKeyDown = function() return false end
 I.Box():Hide()
 
