@@ -388,13 +388,43 @@ do
 	check(W.ItemLines(2447) == nil and W.state == "absent", "no pack: no lines")
 	mock.printed = {}
 	ns.Command("farm")
-	check(has(mock.printed[1], "Manca il catalogo del mondo (la cartella AzerothCapital_World): reinstalla l'addon."), "/ac farm says why: " .. tostring(mock.printed[1]))
+	check(has(mock.printed[1], "Manca il catalogo del mondo (la cartella AzerothCapital_World). Se l'addon è appena stato installato o aggiornato, chiudi e riapri WoW: il gioco vede le cartelle nuove solo all'avvio, /reload non basta."), "/ac farm says why, and that a new folder needs the game restarted: " .. tostring(mock.printed[1]))
 	local row = W.SelftestRow()
 	check(not row.ok and has(row.x, "Manca il catalogo del mondo"), "the self-test row: " .. tostring(row.x))
 	check(unitTooltip("Creature-0-1-0-1-990701-0000") == "", "no creature line")
 	W.Reset()
 	packState = "disabled"
 	check(W.Ensure() == nil and has(W.Why(), "disattivato nell'elenco degli addon"), "disabled: " .. W.Why())
+	-- A client that answers only by index: found in the list, loaded by it.
+	W.Reset()
+	AzerothCapitalWorldData = nil
+	packState = "installed"
+	local byName, byIndex = C_AddOns.GetAddOnInfo, C_AddOns.LoadAddOn
+	local list = { "AzerothCapital", "AzerothCapital_World" }
+	C_AddOns.GetNumAddOns = function() return #list end
+	C_AddOns.GetAddOnInfo = function(k)
+		if type(k) == "number" then
+			if list[k] == "AzerothCapital_World" then return list[k], "Azeroth Capital - World", "", true, "DEMAND_LOADED" end
+			return list[k], list[k], "", true, nil
+		end
+		return nil, nil, nil, false, "MISSING"
+	end
+	C_AddOns.LoadAddOn = function(k)
+		if k == 2 then return byIndex("AzerothCapital_World") end
+		return false, "MISSING"
+	end
+	check(W.Installed() == "installed" and W.Lookup().index == 2, "found going through the list by index")
+	check(W.Ensure() ~= nil and W.state == "loaded", "loaded by its index: " .. tostring(W.state))
+	-- Not in the list at all: absent, and the notes say what the game answered.
+	W.Reset()
+	AzerothCapitalWorldData = nil
+	list = { "AzerothCapital" }
+	check(W.Installed() == "absent", "not in the list: absent")
+	W.Ensure()
+	local notes = W.Status()
+	check(has(notes, "world pack: absent; by name: nil") and has(notes, "list: 1 addons, 1 AzerothCapital") and has(notes, "last load:") == false,
+		"the notes say what the game answered: " .. notes)
+	C_AddOns.GetAddOnInfo, C_AddOns.LoadAddOn, C_AddOns.GetNumAddOns = byName, byIndex, nil
 	W.Reset()
 	packState = "installed"
 	check(W.Ensure() ~= nil, "back")

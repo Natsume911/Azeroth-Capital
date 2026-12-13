@@ -203,6 +203,31 @@ function W.Valid(d)
 	return true
 end
 
+-- The pack's addon in the game's own list: { name, index, loadable,
+-- reason, by } (asked by its name, else found going through the list by
+-- index, as a client may answer only that way), nil when the list does
+-- not hold it. The name is compared without case.
+function W.Lookup()
+	local A = C_AddOns
+	local get = (A and A.GetAddOnInfo) or GetAddOnInfo
+	if type(get) ~= "function" then return nil end
+	local ok, name, _, _, loadable, reason = pcall(get, W.ADDON)
+	if ok and type(name) == "string" and reason ~= "MISSING" then
+		return { name = name, loadable = loadable, reason = reason, by = "name" }
+	end
+	local num = (A and A.GetNumAddOns) or GetNumAddOns
+	local okn, n = false, 0
+	if type(num) == "function" then okn, n = pcall(num) end
+	local want = string.lower(W.ADDON)
+	for i = 1, math.min(okn and tonumber(n) or 0, 2000) do
+		local oki, nm, _, _, ld, rs = pcall(get, i)
+		if oki and type(nm) == "string" and string.lower(nm) == want then
+			return { name = nm, index = i, loadable = ld, reason = rs, by = "index" }
+		end
+	end
+	return nil
+end
+
 -- Whether the pack's addon is installed and enabled: "installed",
 -- "absent", "disabled" or "unreadable" (this client cannot load one).
 function W.Installed()
@@ -210,12 +235,41 @@ function W.Installed()
 	local load = (A and A.LoadAddOn) or LoadAddOn
 	if type(load) ~= "function" then return "unreadable" end
 	local get = (A and A.GetAddOnInfo) or GetAddOnInfo
-	if type(get) == "function" then
-		local ok, name, _, _, _, reason = pcall(get, W.ADDON)
-		if not ok or name == nil or reason == "MISSING" then return "absent" end
-		if reason == "DISABLED" then return "disabled" end
-	end
+	if type(get) ~= "function" then return "installed" end
+	local found = W.Lookup()
+	if not found then return "absent" end
+	if found.reason == "DISABLED" then return "disabled" end
 	return "installed"
+end
+
+-- What the game answered about the pack, for the self-test's notes: the
+-- answer by name, the addons of the list whose name holds "azeroth", and
+-- the last load.
+function W.Probe()
+	local A = C_AddOns
+	local get = (A and A.GetAddOnInfo) or GetAddOnInfo
+	local num = (A and A.GetNumAddOns) or GetNumAddOns
+	local parts = {}
+	if type(get) == "function" then
+		local ok, name, _, _, loadable, reason = pcall(get, W.ADDON)
+		parts[#parts + 1] = string.format("by name: %s", ok and string.format("%s, loadable %s, reason %s", tostring(name), tostring(loadable), tostring(reason)) or "error")
+	end
+	if type(get) == "function" and type(num) == "function" then
+		local okn, n = pcall(num)
+		local names = {}
+		for i = 1, math.min(okn and tonumber(n) or 0, 2000) do
+			local oki, nm, _, _, _, rs = pcall(get, i)
+			if oki and type(nm) == "string" and string.find(string.lower(nm), "azeroth", 1, true) then
+				names[#names + 1] = string.format("%d %s%s", i, nm, rs and (" (" .. tostring(rs) .. ")") or "")
+			end
+		end
+		parts[#parts + 1] = string.format("list: %s addons, %s", okn and tostring(n) or "?", #names > 0 and table.concat(names, ", ") or "none named azeroth")
+	end
+	local last = W.lastLoad
+	if last then
+		parts[#parts + 1] = string.format("last load: %s %s %s", tostring(last.ok), tostring(last.loaded), tostring(last.reason))
+	end
+	return table.concat(parts, "; ")
 end
 
 local function indexOf(d)
@@ -251,6 +305,12 @@ function W.Ensure()
 		local load = (C_AddOns and C_AddOns.LoadAddOn) or LoadAddOn
 		local ok, loaded, reason = pcall(load, W.ADDON)
 		if not (ok and loaded) then
+			-- Found in the list by its index: loaded by it.
+			local found = W.Lookup()
+			if found and found.index then ok, loaded, reason = pcall(load, found.index) end
+		end
+		W.lastLoad = { ok = ok, loaded = loaded, reason = reason }
+		if not (ok and loaded) then
 			W.state = ok and string.lower(tostring(reason or "absent")) or "error"
 			return nil
 		end
@@ -269,7 +329,7 @@ function W.Loaded() return data ~= nil end
 
 -- For the tests: forget the pack (the next use loads it again).
 function W.Reset()
-	data, index, W.state = nil, nil, nil
+	data, index, W.state, W.lastLoad = nil, nil, nil, nil
 	W.cache = {}
 end
 
@@ -278,7 +338,9 @@ function W.Why()
 	local s = W.state
 	if s == "combat" then return T("Il catalogo del mondo si carica fuori dal combattimento.", "The world catalogue loads out of combat.") end
 	if s == "disabled" then return T("Il catalogo del mondo (Azeroth Capital - World) è disattivato nell'elenco degli addon: attivalo e ricarica.", "The world catalogue (Azeroth Capital - World) is disabled in the addon list: enable it and reload.") end
-	if s == "absent" or s == "missing" then return T("Manca il catalogo del mondo (la cartella AzerothCapital_World): reinstalla l'addon.", "The world catalogue is missing (the AzerothCapital_World folder): reinstall the addon.") end
+	-- The game lists the addon folders only when it starts: a folder added
+	-- while it runs reads as missing until then.
+	if s == "absent" or s == "missing" then return T("Manca il catalogo del mondo (la cartella AzerothCapital_World). Se l'addon è appena stato installato o aggiornato, chiudi e riapri WoW: il gioco vede le cartelle nuove solo all'avvio, /reload non basta. Se manca ancora, reinstalla l'addon con la cartella AzerothCapital_World.", "The world catalogue is missing (the AzerothCapital_World folder). If the addon was just installed or updated, quit and restart WoW: the game sees new folders only when it starts, /reload is not enough. If it is still missing, reinstall the addon with the AzerothCapital_World folder.") end
 	if s == "invalid" then return T("Il catalogo del mondo non si legge: reinstalla l'addon.", "The world catalogue cannot be read: reinstall the addon.") end
 	return T("Il catalogo del mondo non si è caricato su questo client.", "The world catalogue did not load on this client.")
 end
@@ -875,7 +937,9 @@ function W.Status()
 			tostring(data.build), tostring(data.builds), tostring(data.oldest), tostring(data.collected), count(data.V), count(data.S), count(data.F))
 	end
 	local state = W.state or W.Installed()
-	return "world pack: " .. state .. (state == "installed" and ", loads at first use" or "")
+	if state == "installed" then return "world pack: installed, loads at first use" end
+	local probe = state ~= "unreadable" and W.Probe() or ""
+	return "world pack: " .. state .. (probe ~= "" and ("; " .. probe) or "")
 end
 
 -- The app's world catalogue (AppData's `world`: { v = build, at = day })
