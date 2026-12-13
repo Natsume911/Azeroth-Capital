@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.11.0
 
 ### Changed
 - **The terminal's path row says what its number is.** «First Aid 141 · impara Healing Potion ×427» read as 427 potions; it is the crafts of the whole rest of the path. The row now reads «fino a 300: 427 creazioni · 1g 27s» / «to 300: 427 crafts · 1g 27s». (On Forever, Healing Potion is a First Aid recipe.) A bargain's row in the terminal shows the same number the list over the auction house's search asks, and its tooltip says why when your gold makes it fewer.
