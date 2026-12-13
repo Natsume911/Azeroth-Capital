@@ -57,6 +57,11 @@
 --            the screen and a soft sound (both on by default with
 --            Enchanting), at most once in 20 seconds, never in combat (after
 --            it) and not while the panel shows the requests.
+--   Terminal the terminal's Services tab (Terminal.lua) shows the same rows
+--            (S.NewRow, S.FillRow: one drawing, one Reply, one menu), the
+--            week's counts from the demand (S.Week) and the services logged
+--            (S.ServiceSummary); it is told when the requests change
+--            (S.OnChange) and every 20 seconds.
 --   Buyer    the panel's second tab, «Cerco un incantamento», for anyone:
 --            an enchant picked by slot among those the account's
 --            characters recorded (`effects`) and the app's, what one cast's
@@ -1142,6 +1147,16 @@ function S.RowOf(name)
 	return best
 end
 
+-- The requests the character can fulfil now (an enchant it knows, the
+-- service not done yet), the newest first: the terminal's Today line.
+function S.ToFulfil()
+	local out = {}
+	for _, r in ipairs(S.Active()) do
+		if r.spell and not r.served then out[#out + 1] = r end
+	end
+	return out
+end
+
 -- --------------------------------------------------- a request's path
 -- Each row goes, at most once each: "p" a reply prepared (Rispondi wrote
 -- it in the chat box: the Enter is the player's, never counted as sent),
@@ -1515,6 +1530,117 @@ function S.UnknownText(now)
 	local list = table.concat(parts, ", ")
 	if n == 1 then return string.format(T("Ultima ora: 1 richiesta che non sai fare (%s)", "Last hour: 1 request you cannot do (%s)"), list) end
 	return string.format(T("Ultima ora: %d richieste che non sai fare (%s)", "Last hour: %d requests you cannot do (%s)"), n, list)
+end
+
+-- ---------------------------------------------------- the week, counted
+-- The terminal's Services tab reads the week's bucket (`demand.w`) as it
+-- is: the time listened, the asks counted and the enchants asked most,
+-- counts only, no verdict (the app gives one). The current week, or the
+-- previous one while the current is nearly empty (fewer than WEEK_FEW asks
+-- and under an hour listened) and the previous counted more; TOP enchants.
+S.TOP, S.WEEK_FEW = 5, 5
+
+-- «6 h 20 min», «2 h», «45 min».
+function S.Duration(seconds)
+	local m = floor(math.max(0, tonumber(seconds) or 0) / 60)
+	if m < 60 then return m .. " min" end
+	if m % 60 == 0 then return floor(m / 60) .. " h" end
+	return string.format("%d h %d min", floor(m / 60), m % 60)
+end
+
+-- A demand key of `x` as an ask: «boots:agi:7» is { slot = "boots", stat =
+-- "agility", n = 7 }; nil for a link's key or OTHER.
+local X_SLOT_OF, X_STAT_OF = {}, {}
+for k, v in pairs(S.X_SLOT) do X_SLOT_OF[v] = k end
+for k, v in pairs(S.X_STAT) do X_STAT_OF[v] = k end
+function S.KeyAsk(key)
+	local slot, stat, n = tostring(key or ""):match("^(%w+):(%w+):(%d+)$")
+	slot, stat = X_SLOT_OF[slot or ""], X_STAT_OF[stat or ""]
+	if not (slot and stat) then return nil end
+	n = tonumber(n)
+	return { slot = slot, stat = stat, n = (n and n > 0) and n or nil }
+end
+
+-- An enchant by its spell, short («Boots Greater Agility»), as an
+-- account's character recorded it; «#20011» otherwise.
+local function spellLabel(spell)
+	local rec = ns.db and type(ns.db.effects) == "table" and ns.db.effects[spell]
+	local name = type(rec) == "table" and type(rec.name) == "string" and rec.name ~= "" and rec.name or nil
+	return name and cut(S.ShortName(clean(name)), 40) or ("#" .. tostring(spell))
+end
+
+-- A week's bucket as saved, read without writing: { l, g, u, k = {}, x =
+-- {} } with 0 for what is absent or not a count.
+local function readBucket(b)
+	local out = { l = 0, g = 0, u = 0, k = {}, x = {} }
+	if type(b) ~= "table" then return out end
+	for _, f in ipairs({ "l", "g", "u" }) do
+		local v = tonumber(b[f])
+		out[f] = (v and v > 0) and floor(v) or 0
+	end
+	for _, f in ipairs({ "k", "x" }) do
+		for key, v in pairs(type(b[f]) == "table" and b[f] or {}) do
+			v = tonumber(v)
+			if v and v > 0 then out[f][key] = floor(v) end
+		end
+	end
+	return out
+end
+
+-- One week: { start, l (seconds listened), n (asks counted), k (for
+-- enchants the character knows), x (for those it does not), g (generic), u
+-- (not read), top = { { label, n, known } } the TOP enchants asked most:
+-- `known` is whether the character knows it now (a link's spell among its
+-- enchants, words by the rank they name, as a request is matched) }.
+local function weekAt(d, start, known)
+	local b = readBucket(d and d.w[start])
+	local w = { start = start, l = b.l, g = b.g, u = b.u, k = 0, x = 0, top = {} }
+	local mine = {}
+	for _, r in ipairs(known) do mine[r.spell] = true end
+	local list = {}
+	for spell, n in pairs(b.k) do
+		w.k = w.k + n
+		if tonumber(spell) then list[#list + 1] = { key = "k:" .. spell, label = spellLabel(tonumber(spell)), n = n, known = true } end
+	end
+	for key, n in pairs(b.x) do
+		w.x = w.x + n
+		local id = tonumber(tostring(key):match("^spell:(%d+)$"))
+		local a = not id and S.KeyAsk(key)
+		if id then
+			list[#list + 1] = { key = "x:" .. key, label = spellLabel(id), n = n, known = mine[id] == true }
+		elseif a then
+			local r, unsure = S.Match(a, known)
+			list[#list + 1] = { key = "x:" .. key, label = S.AskLabel(a), n = n, known = r ~= nil and not unsure }
+		end
+	end
+	w.n = w.k + w.x + w.g + w.u
+	table.sort(list, function(p, q)
+		if p.n ~= q.n then return p.n > q.n end
+		if p.known ~= q.known then return p.known end
+		if p.label ~= q.label then return p.label < q.label end
+		return p.key < q.key
+	end)
+	for i = 1, math.min(#list, S.TOP) do w.top[i] = list[i] end
+	return w
+end
+
+-- The week the tab shows: the current one, or the previous while the
+-- current is nearly empty (`previous` = true; `current` = the current
+-- week's, to say why). It counts nothing and creates no demand table.
+function S.Week(now)
+	now = now or ns.Now()
+	local d = S.DemandTable(false)
+	local known = S.Known()
+	local _, start = S.Starts(now)
+	local cur = weekAt(d, start, known)
+	if cur.n < S.WEEK_FEW and cur.l < S.HOUR then
+		local prev = weekAt(d, start - S.WEEK, known)
+		if prev.n > cur.n then
+			prev.previous, prev.current = true, cur
+			return prev
+		end
+	end
+	return cur
 end
 
 -- -------------------------------------------- a generic ask, told after
@@ -2354,9 +2480,10 @@ end
 
 -- What a request's row says, in two lines: { head = who · what · when ·
 -- where (· how far it went), info = the materials · the price, price,
--- tip = tooltip lines }. `memo`: prices asked once for the whole list.
--- Every text that came from the chat is shown without the game's escape
--- sequences.
+-- tip = tooltip lines; short = who · what and step = how far it went, for
+-- a narrower row (the terminal's) }. `memo`: prices asked once for the
+-- whole list. Every text that came from the chat is shown without the
+-- game's escape sequences.
 function S.Lines(row, memo)
 	local r = row.spell and S.Recipe(row.spell)
 	local m = r and S.Materials(row.spell, memo) or nil
@@ -2372,7 +2499,8 @@ function S.Lines(row, memo)
 		what = GREY .. T("generico", "generic") .. "|r"
 	end
 	local step = S.StepText(row)
-	local out = { head = string.format("%s · %s · %s · %s", clean(row.name), what, S.Age(row.last), clean(row.where)) .. (step and (" · " .. GREEN .. step .. "|r") or "") }
+	local out = { head = string.format("%s · %s · %s · %s", clean(row.name), what, S.Age(row.last), clean(row.where)) .. (step and (" · " .. GREEN .. step .. "|r") or ""),
+		short = string.format("%s · %s", clean(row.name), what), step = step }
 	local have
 	if r and not m then
 		have = GREY .. T("materiali non noti", "materials not known") .. "|r"
@@ -2391,7 +2519,7 @@ function S.Lines(row, memo)
 	local warn = S.FeeWarning(fee, m)
 	out.info = have .. (row.unknownAsk and "" or (" · " .. out.price)) .. (warn and (" · " .. ORANGE .. warn .. "|r") or "")
 	local text = clean(row.text)
-	local tip = { clean(row.name) .. " · " .. clean(row.where), "«" .. text .. "»" }
+	local tip = { clean(row.name) .. " · " .. S.Age(row.last) .. " · " .. clean(row.where), "«" .. text .. "»" }
 	if r then
 		tip[#tip + 1] = r.name
 		if row.alts then
@@ -2459,6 +2587,28 @@ function S.ServiceTotals()
 		end
 	end
 	return t
+end
+
+-- The services at a glance (the terminal's Services tab): { last = the
+-- last `n` logged, the newest first; week = how many since the demand's
+-- week began, weekM = what they brought; n, m = in all (S.ServiceTotals);
+-- median = the median tip, S.TipMedian's: nil before three services }.
+function S.ServiceSummary(n, now)
+	now = now or ns.Now()
+	local _, start = S.Starts(now)
+	local t = S.ServiceTotals()
+	local out = { last = {}, week = 0, weekM = 0, n = t.n, m = t.m, median = S.TipMedian() }
+	local list = S.Services()
+	for _, e in ipairs(list) do
+		if type(e) == "table" and (tonumber(e.at) or 0) >= start then
+			out.week, out.weekM = out.week + 1, out.weekM + (tonumber(e.m) or 0)
+		end
+	end
+	for i = #list, 1, -1 do
+		if #out.last >= (n or 5) then break end
+		if type(list[i]) == "table" then out.last[#out.last + 1] = list[i] end
+	end
+	return out
 end
 
 -- The footer line's tooltip: the session's path in numbers, then the
@@ -2599,11 +2749,12 @@ function S.RefreshPick()
 	end
 end
 
--- Opens the row's menu beside `anchor` (the row).
+-- Opens the row's menu beside `anchor` (the row: the panel's or the
+-- terminal's, which closes it when it hides).
 function S.OpenMenu(row, anchor)
 	if not row then return nil end
 	local f = buildPick()
-	S.pick = { row = row, mode = "menu", offset = 0 }
+	S.pick = { row = row, mode = "menu", offset = 0, anchor = anchor }
 	f:ClearAllPoints()
 	f:SetPoint("TOPLEFT", anchor or S.frame or UIParent, anchor and "TOPRIGHT" or "CENTER", 4, 0)
 	f:Show()
@@ -2752,36 +2903,74 @@ local function button(parent, text, width, height)
 	return b
 end
 
--- A request's row: two lines, «Rispondi», «×»; a right click opens the
--- rest.
-local function buildRow(f, i)
-	local b = CreateFrame("Button", nil, f)
-	b:SetSize(PW - 24, ROW_H - 4)
-	b:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -TOP - (i - 1) * ROW_H)
+-- A request's row, the panel's and the terminal's Services tab's (one
+-- drawing, one Reply, one menu): two lines, «Rispondi», and a right click
+-- for the rest. `width`: the row's; `o.dismiss`: a «×» beside «Rispondi»
+-- (the panel's; the tab takes a row away from its menu); `o.compact`: who
+-- and what on the first line, then how far it went, the materials and the
+-- price (a narrower row: the tooltip has the rest). The caller places it;
+-- S.FillRow shows a request on it.
+function S.NewRow(parent, width, o)
+	o = o or {}
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(width, ROW_H - 4)
+	-- (false, not nil: a field left unset is never read as set)
+	b.compact, b.dismiss, b.row, b.tip = o.compact == true, false, false, false
 	if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
 	local hl = b:CreateTexture(nil, "HIGHLIGHT")
 	hl:SetAllPoints(b)
 	hl:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.06)
-	b.head = label(b, "GameFontNormalSmall", PW - 140)
+	b.head = label(b, "GameFontNormalSmall", width - (o.dismiss and 116 or 92))
 	b.head:SetPoint("TOPLEFT", b, "TOPLEFT", 4, -2)
-	b.info = label(b, "GameFontHighlightSmall", PW - 32)
+	b.info = label(b, "GameFontHighlightSmall", width - 8)
 	b.info:SetPoint("TOPLEFT", b, "TOPLEFT", 4, -18)
 	b.reply = button(b, T("Rispondi", "Reply"), 76, 18)
-	b.reply:SetPoint("TOPRIGHT", b, "TOPRIGHT", -24, 0)
-	b.reply:SetScript("OnClick", function() ns.Safe(S.Reply, b.row) end)
+	b.reply:SetPoint("TOPRIGHT", b, "TOPRIGHT", o.dismiss and -24 or 0, 0)
+	b.reply:SetScript("OnClick", function() if b.row then ns.Safe(S.Reply, b.row) end end)
 	b.reply:SetScript("OnEnter", function(self)
 		tooltip(self, { T("Rispondi", "Reply"), T("Scrive nella chat un sussurro con l'incantamento e il prezzo. Non parte nulla: lo mandi tu con Invio.",
 			"Writes a whisper in the chat box with the enchant and the price. Nothing is sent: you send it with Enter.") })
 	end)
 	b.reply:SetScript("OnLeave", hide)
-	b.dismiss = button(b, "×", 20, 18)
-	b.dismiss:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0)
-	b.dismiss:SetScript("OnClick", function() if b.row then ns.Safe(S.Dismiss, b.row) end end)
+	if o.dismiss then
+		b.dismiss = button(b, "×", 20, 18)
+		b.dismiss:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0)
+		b.dismiss:SetScript("OnClick", function() if b.row then ns.Safe(S.Dismiss, b.row) end end)
+	end
 	b:SetScript("OnClick", function(self, mouse)
 		if mouse == "RightButton" and self.row then ns.Safe(S.OpenMenu, self.row, self) end
 	end)
-	b:SetScript("OnEnter", function(self) tooltip(self, self.tip) end)
+	b:SetScript("OnEnter", function(self) if self.tip then tooltip(self, self.tip) end end)
 	b:SetScript("OnLeave", hide)
+	return b
+end
+
+-- Shows `row` on a row of S.NewRow, or hides it (no row). `memo`: prices
+-- asked once for the whole list.
+function S.FillRow(b, row, memo)
+	if not row then
+		b.row, b.tip = false, false
+		b:Hide()
+		return
+	end
+	local l = S.Lines(row, memo)
+	b.row, b.tip = row, l.tip
+	if b.compact then
+		b.head:SetText(l.short)
+		b.info:SetText((l.step and (GREEN .. l.step .. "|r · ") or "") .. l.info)
+	else
+		b.head:SetText(l.head)
+		b.info:SetText(l.info)
+	end
+	b.reply:Show()
+	if b.dismiss then b.dismiss:Show() end
+	b:Show()
+end
+
+-- The panel's row `i`.
+local function buildRow(f, i)
+	local b = S.NewRow(f, PW - 24, { dismiss = true })
+	b:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -TOP - (i - 1) * ROW_H)
 	return b
 end
 
@@ -2972,25 +3161,16 @@ local function refreshRequests(f)
 	end
 	for i, b in ipairs(f.rows) do
 		local row = rows[S.offset + i]
-		if row then
-			local l = S.Lines(row, memo)
-			b.row, b.tip = row, l.tip
-			b.head:SetText(l.head)
-			b.info:SetText(l.info)
-			b.reply:Show()
-			b.dismiss:Show()
-			b:Show()
-		elseif i == 1 then
-			b.row, b.tip = nil, nil
+		if row or i > 1 then
+			S.FillRow(b, row, memo)
+		else
+			b.row, b.tip = false, false
 			b.head:SetText("")
 			b.info:SetText(GREY .. (S.Enchanter() and T("Quando qualcuno in chat chiede un incantamento che sai fare, compare qui.", "When someone in chat asks for an enchant you can do, it shows here.")
 				or T("Serve Incantamento: apri una volta la sua finestra e i tuoi incantamenti si registrano.", "Needs Enchanting: open its window once and your enchants are recorded.")) .. "|r")
 			b.reply:Hide()
 			b.dismiss:Hide()
 			b:Show()
-		else
-			b.row, b.tip = nil, nil
-			b:Hide()
 		end
 	end
 	f.unknown:SetText(S.UnknownText() or "")
@@ -3079,7 +3259,33 @@ local function refreshBuyer(f)
 	shown(w.where, e.spell ~= nil)
 end
 
+-- Who else shows the requests (the terminal's Services tab, its Today
+-- line): told when they change (a request listed, marked, told, taken
+-- away, a service logged; the panel drawn again) and every 20 seconds
+-- (`why` = "tick": the ages move on, the old requests go). A listener only
+-- reads: it never calls S.Refresh.
+S.listeners = {}
+function S.OnChange(fn)
+	if type(fn) == "function" then S.listeners[#S.listeners + 1] = fn end
+end
+local function changed(why)
+	for _, fn in ipairs(S.listeners) do ns.Safe(fn, why) end
+end
+
+-- Something changed: the listeners are told, the panel drawn again.
 function S.Refresh()
+	changed()
+	S.RefreshPanel()
+end
+
+-- Every 20 seconds (S.OnLogin's ticker).
+function S.Tick()
+	changed("tick")
+	S.RefreshPanel()
+end
+
+-- The panel drawn again, while it is open.
+function S.RefreshPanel()
 	local f = S.frame
 	if not (f and f:IsShown()) then return end
 	local mode = S.Mode()
@@ -3426,8 +3632,9 @@ function S.Complete(t, how)
 	if row then
 		S.Mark(row, "o")
 		S.Mark(row, "c")
-		S.Refresh()
 	end
+	-- The panel's footer and the terminal's services show it.
+	S.Refresh()
 	return e
 end
 
@@ -3585,15 +3792,14 @@ ns.On("UI_ERROR_MESSAGE", function(_, kind, msg) S.OnInfo(kind, msg) end)
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID) S.OnCast(unit, spellID) end)
 
 -- At login: the demand's old hours and weeks go; the ages in the panel
--- move on and the old requests go (every 20 seconds while it is open); the
--- listening is counted (a tick about every minute, cheap: a few reads).
+-- and the terminal's Services tab move on and the old requests go (every
+-- 20 seconds: S.Tick); the listening is counted (a tick about every
+-- minute, cheap: a few reads).
 function S.OnLogin()
 	S.Prune(nil, nil, true)
 	if not (C_Timer and C_Timer.NewTicker) then return end
 	if not S.ticker then
-		S.ticker = C_Timer.NewTicker(20, function()
-			if S.frame and S.frame:IsShown() then ns.Safe(S.Refresh) end
-		end)
+		S.ticker = C_Timer.NewTicker(20, function() ns.Safe(S.Tick) end)
 	end
 	if not S.listenTicker then
 		S.lastTick = ns.Now()

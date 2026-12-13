@@ -9,7 +9,7 @@ local RULESETS = { auto = true, normal = true, pvp = true, rp = true, ["rp-pvp"]
 local function help(all)
 	if not all then
 		ns.Print(ns.T("comandi (il resto è nelle finestre del gioco: tooltip, professione, casa d'aste):", "commands (the rest is in the game's own windows: tooltips, the profession window, the auction house):"))
-		print("  /ac — " .. ns.T("il terminale: Oggi, Mercato, Produzione, Vendi", "the terminal: Today, Market, Production, Sell"))
+		print("  /ac — " .. ns.T("il terminale: Oggi, Mercato, Produzione, Vendi, Servizi", "the terminal: Today, Market, Production, Sell, Services"))
 		print("  /ac options — " .. ns.T("le opzioni, ognuna con la sua spiegazione", "the options, each with what it does"))
 		print("  /ac scan — " .. ns.T("legge tutti i prezzi della casa d'aste (alla casa d'aste)", "reads every price of the auction house (at the auction house)"))
 		print("  /ac price <" .. ns.T("oggetto", "item") .. "> — " .. ns.T("prezzo dalla tua scansione", "price from your scan"))
@@ -20,7 +20,7 @@ local function help(all)
 	end
 	local APP = " " .. ns.T("(app)", "(app)")
 	ns.Print(ns.T("tutti i comandi; (app): serve l'app desktop gratuita, ", "every command; (app): needs the free desktop app, ") .. ns.APP_URL)
-	print("  /ac — " .. ns.T("apre o chiude il terminale (Oggi, Mercato, Produzione, Vendi)", "opens or closes the terminal (Today, Market, Production, Sell)"))
+	print("  /ac — " .. ns.T("apre o chiude il terminale (Oggi, Mercato, Produzione, Vendi, Servizi)", "opens or closes the terminal (Today, Market, Production, Sell, Services)"))
 	print("  /ac help — " .. ns.T("i comandi principali; /ac help all: questo elenco", "the main commands; /ac help all: this list"))
 	print("  /ac options — " .. ns.T("la pagina delle opzioni: ogni interruttore con la sua spiegazione", "the options page: every switch with what it does"))
 	print("  /ac panels — " .. ns.T("i pannelli dell'addon si aprono da soli on/off (spenti di base)", "the addon's panels open by themselves on/off (off by default)"))
@@ -42,6 +42,8 @@ local function help(all)
 	print("  /ac nodes — " .. ns.T("segna da sola i nodi di raccolta on/off", "records gathering nodes by itself on/off"))
 	print("  /ac ench — " .. ns.T("le richieste di incantamento dalla chat: chi chiede, materiali, prezzo e risposta pronta; /ac ench ad: l'annuncio per Commercio; /ac ench cerco: cerchi un incantamento, il costo, chi lo offre e la richiesta pronta; /ac ench tariffa <incantamento> <importo>: la tua tariffa (vuoto o 0 la toglie)",
 		"enchanting requests from chat: who asks, materials, price and a reply ready; /ac ench ad: the ad for Trade; /ac ench buy: looking for an enchant, its cost, who offers it and a request ready; /ac ench fee <enchant> <amount>: your fee (empty or 0 clears it)"))
+	print("  /ac " .. ns.T("servizi", "services") .. " — " .. ns.T("il terminale sulla scheda Servizi: le richieste di incantamento adesso, la settimana contata, i tuoi servizi",
+		"the terminal on its Services tab: the enchanting requests now, the week counted, your services"))
 	print("  /ac sound — " .. ns.T("suono degli avvisi on/off", "alert sound on/off"))
 	print("  /ac lang <it|en|auto> — " .. ns.T("lingua dell'addon (automatica: quella dell'app se c'è, se no quella del gioco)", "addon language (automatic: the app's if there is one, else the game's)"))
 	print("  /ac ruleset <auto|normal|pvp|rp|rp-pvp> — " .. ns.T("il tipo di reame, se non riconosciuto", "the realm type, if not detected"))
@@ -310,6 +312,10 @@ local function handler(msg)
 			ns.Print(ns.T("Questo personaggio non ha Incantamento, o non hai ancora aperto la sua finestra: il pannello apre «Cerco un incantamento», il costo di un incantamento e la richiesta pronta per Commercio.",
 				"This character has no Enchanting, or its window was never opened: the panel opens on «Looking for an enchant», what an enchant costs and a request ready for Trade."))
 		end
+	elseif cmd == "servizi" or cmd == "services" then
+		-- The terminal on its Services tab: the requests now, the week, your
+		-- services (/ac ench keeps the panel).
+		ns.Terminal.ShowTab("services")
 	elseif cmd == "debug" then
 		ns.debug = not ns.debug
 		ns.Print("debug " .. tostring(ns.debug))

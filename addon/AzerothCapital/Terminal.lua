@@ -11,7 +11,9 @@
 --          prices as a chart, and what your plan says about it; the market's
 --          move today and its most traded items;
 --   Production: the planned crafts and the shopping list, with what is done;
---   Sell: what your bags can post and at what price, undercut auctions.
+--   Sell: what your bags can post and at what price, undercut auctions;
+--   Services: the enchanting requests now (the panel's rows, Reply and
+--          menu: Services.lua), this week's counts and your services.
 -- It only shows: every action stays one click or key press of yours.
 
 local _, ns = ...
@@ -236,6 +238,29 @@ end
 -- a click does (without one, a row with an item opens it in Market).
 
 local function toProduction() T.Select("production") end
+local function toServices() T.Select("services") end
+
+-- Today's line for the enchanting requests the character can fulfil now
+-- (an enchant it knows, not served yet): «Richieste di incantamento · 2
+-- adesso», each request at a glance on hover; a click opens the Services
+-- tab. nil without any. The number shown is kept (T.todayRequests): Today
+-- is drawn again only when it changes.
+function T.RequestLine()
+	local S = ns.Services
+	local rows = S and S.ToFulfil and S.ToFulfil() or {}
+	T.todayRequests = #rows
+	if #rows == 0 then return nil end
+	local tip = { ns.T("Richieste di incantamento", "Enchanting requests") }
+	for i, r in ipairs(rows) do
+		if i > 5 then
+			tip[#tip + 1] = "…"
+			break
+		end
+		tip[#tip + 1] = S.AlertText(r) or ""
+	end
+	tip[#tip + 1] = ns.T("Clic: la scheda Servizi, con Rispondi su ogni richiesta.", "Click: the Services tab, with Reply on each request.")
+	return { ns.T("Richieste di incantamento", "Enchanting requests"), GREEN .. string.format(ns.T("%d adesso", "%d now"), #rows) .. "|r", nil, tip, toServices }
+end
 
 -- A planned craft at a glance, and in sentences: how many the bags allow,
 -- or which materials are short and where the rest is. `names`: a table
@@ -315,6 +340,9 @@ function T.CycleLines()
 	if c.cash and c.cash > 0 then lines[#lines + 1] = { ns.T("Oro che il piano spende", "Gold the plan spends"), money(c.cash) } end
 	local gold = ns.Session and ns.Session.SessionGold and ns.Session.SessionGold()
 	if gold then lines[#lines + 1] = { ns.T("Oro in questa sessione", "Gold this session"), gold } end
+	-- Enchanting requests the character can fulfil now.
+	local asks = T.RequestLine()
+	if asks then lines[#lines + 1] = asks end
 	-- What to buy, craft and post is the guide's step, at the top of the
 	-- tab: no second list of it here.
 	return lines
@@ -943,6 +971,9 @@ local function fillTodayAlone(p)
 	local lines = {}
 	local gold = ns.Session and ns.Session.SessionGold and ns.Session.SessionGold()
 	if gold then lines[#lines + 1] = { ns.T("Oro in questa sessione", "Gold this session"), gold } end
+	-- Enchanting requests the character can fulfil now.
+	local asks = T.RequestLine()
+	if asks then lines[#lines + 1] = asks end
 	-- The bargains the addon finds on its own, from its scans of this house.
 	local deals = T.DealLines(3)
 	if #deals > 0 then
@@ -1349,12 +1380,247 @@ local function fillSell(p)
 		or ns.T("Alla casa d'aste, scheda Aste: un'etichetta rossa dice chi vende sotto di te.", "At the auction house, Auctions tab: a red label says who sells below you."))
 end
 
+-- ---------------------------------------------------------------- services
+-- The enchanting business at a glance. Left, the requests now: the panel's
+-- rows (Services.lua's S.NewRow and S.FillRow: the same data, Rispondi and
+-- right-click menu), what the addon is doing when there is none, the
+-- session's path under them. Right, this week's counts from the demand
+-- (no verdict: the app gives one), then your last services, one summary
+-- line and the panel's «Cerco un incantamento».
+
+local ORANGE = "|cffff9933"
+
+-- Where it sits in the pane (T.SERVICES: the tests check it fits the pane
+-- at the terminal's size): the requests' column at x, w; the right one at
+-- rx, rw; eight rows of two lines; the week's seven rows, the services'
+-- five, the summary (two lines at most) and the buyer's button.
+local SV = { x = 16, w = 392, rx = 424, rw = 320, rowTop = -44, rowH = 36, rows = 8, weekTop = -8, weekRows = 7, logTop = -176, logRows = 5 }
+SV.funnelTop = SV.rowTop - SV.rows * SV.rowH - 2
+SV.summaryTop = SV.logTop - 20 - SV.logRows * 20 - 4
+SV.buyerTop = SV.summaryTop - 30
+SV.bottom = math.min(SV.funnelTop - 14, SV.buyerTop - 22)
+SV.paneW, SV.paneH = W - 20, PANE_H
+T.SERVICES = SV
+
+-- Sentences on hover, the first as the title.
+local function showTip(owner, lines)
+	if not (GameTooltip and type(lines) == "table" and lines[1]) then return end
+	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+	for i, line in ipairs(lines) do
+		if i == 1 then GameTooltip:AddLine(tostring(line), GOLD[1], GOLD[2], GOLD[3]) else GameTooltip:AddLine(tostring(line), 1, 1, 1, true) end
+	end
+	GameTooltip:Show()
+end
+local function hideTip() if GameTooltip then GameTooltip:Hide() end end
+
+-- The line over the requests: how many, else what the addon is doing.
+function T.ServicesStatus(n)
+	local S = ns.Services
+	if n == 1 then return ns.T("1 richiesta negli ultimi 15 minuti · clic destro: il resto", "1 request in the last 15 minutes · right-click: the rest") end
+	if n > 1 then return string.format(ns.T("%d richieste negli ultimi 15 minuti · clic destro: il resto", "%d requests in the last 15 minutes · right-click: the rest"), n) end
+	if not S.Enchanter() then
+		return ns.T("Questo personaggio non incanta: usa «Cerco un incantamento».", "This character doesn't enchant: use «Looking for an enchant».")
+	end
+	if S.Listening() then
+		return ns.T("In ascolto: Trade e sussurri. Ti avviso quando qualcuno chiede un incantamento che sai fare.",
+			"Listening: Trade and whispers. I'll let you know when someone asks for an enchant you can make.")
+	end
+	return ns.T("Non in ascolto: in città le richieste arrivano qui.", "Not listening: in a city, requests show up here.")
+end
+
+-- «Questa settimana»: the listening hours, the requests counted, the
+-- enchants asked most (those the character cannot make marked). `w`:
+-- S.Week. Nothing when nothing was counted.
+function T.WeekLines(w)
+	local S = ns.Services
+	local lines = {}
+	if w.l == 0 and w.n == 0 then return lines end
+	local when = w.previous and ns.T("la settimana scorsa", "last week") or ns.T("questa settimana", "this week")
+	local listen = { ns.T("Ore di ascolto", "Listening hours"),
+		ns.T("Il tempo in cui questo personaggio era in città o in una locanda con la chat leggibile: solo allora le richieste si contano.",
+			"The time this character rested in a city or an inn with chat readable: only then are requests counted.") }
+	if w.previous then
+		local n = w.current.n
+		local asks = n == 1 and ns.T("1 richiesta contata", "1 request counted") or string.format(ns.T("%d richieste contate", "%d requests counted"), n)
+		listen[#listen + 1] = string.format(ns.T("Questa settimana è quasi vuota (%s, %s): qui c'è la scorsa.", "This week is nearly empty (%s, %s): this is last week's."),
+			S.Duration(w.current.l), asks)
+	end
+	lines[1] = { ns.T("Ore di ascolto", "Listening hours"), S.Duration(w.l), nil, listen }
+	lines[2] = { string.format(ns.T("Richieste contate: %d", "Requests counted: %d"), w.n), string.format(ns.T("le sai fare %d · generiche %d", "you can make %d · generic %d"), w.k, w.g), nil, {
+		string.format(ns.T("Richieste contate: %d", "Requests counted: %d"), w.n),
+		string.format(ns.T("Per incantamenti che sai fare: %d", "For enchants you can make: %d"), w.k),
+		string.format(ns.T("Per incantamenti che non sai fare: %d", "For enchants you can't make: %d"), w.x),
+		string.format(ns.T("Generiche (cercano un incantatore): %d", "Generic (looking for an enchanter): %d"), w.g),
+		string.format(ns.T("Non lette (un incantamento senza nome, una domanda): %d", "Not read (an enchant with no name, a question): %d"), w.u),
+		ns.T("La stessa richiesta dello stesso giocatore conta una volta in 5 minuti; nessun nome è tenuto.", "The same player's same request counts once in 5 minutes; no name is kept."),
+	} }
+	for _, e in ipairs(w.top) do
+		local times = e.n == 1 and ns.T("1 volta", "once") or string.format(ns.T("%d volte", "%d times"), e.n)
+		lines[#lines + 1] = { e.label, "×" .. e.n .. (e.known and "" or (" · " .. ORANGE .. ns.T("non la sai fare", "you can't make it") .. "|r")), nil, {
+			e.label, string.format(ns.T("Chiesta %s %s.", "Asked %s %s."), times, when),
+			e.known and ns.T("La sai fare: chi la chiede compare tra le richieste, con Rispondi.", "You can make it: who asks for it shows among the requests, with Reply.")
+				or ns.T("Non la sai fare: chi la chiede non compare tra le richieste.", "You can't make it: who asks for it does not show among the requests."),
+		} }
+	end
+	return lines
+end
+
+-- «I tuoi servizi»: the last ones, when, the enchant, what came in and the
+-- tip. `s`: S.ServiceSummary.
+function T.ServiceLogLines(s)
+	local S = ns.Services
+	local lines = {}
+	for _, e in ipairs(s.last) do
+		local name = S.Readable(e.e or "?")
+		local tip = tonumber(e.t) and (" · " .. ns.T("mancia ", "tip ") .. ns.Signed(e.t)) or ""
+		lines[#lines + 1] = { S.Ago(e.at) .. " · " .. S.ShortName(name), ns.Coins(tonumber(e.m) or 0) .. tip, nil, { name, S.Ago(e.at), S.ServiceLine(e) } }
+	end
+	return lines
+end
+
+-- The summary line: «Servizi: 2 questa settimana, 12 in tutto · ricevuti
+-- 24g · mancia mediana +50s» (the median from three services, S.TipMedian:
+-- the reply's rule), and its tooltip.
+function T.ServiceSummaryText(s)
+	local median = s.median and string.format(ns.T("mancia mediana %s", "median tip %s"), ns.Signed(s.median)) or ns.T("mancia mediana: da 3 servizi", "median tip: from 3 services")
+	return string.format(ns.T("Servizi: %d questa settimana, %d in tutto · ricevuti %s · %s", "Services: %d this week, %d in all · received %s · %s"), s.week, s.n, ns.Coins(s.m), median)
+end
+function T.ServiceSummaryTip(s)
+	return { ns.T("I tuoi servizi", "Your services"),
+		string.format(ns.T("Questa settimana: %d, ricevuti %s.", "This week: %d, received %s."), s.week, ns.Coins(s.weekM)),
+		string.format(ns.T("In tutto: %d, ricevuti %s.", "In all: %d, received %s."), s.n, ns.Coins(s.m)),
+		ns.T("Mancia mediana: metà delle tue mance sta sopra, metà sotto. Dai 3 servizi, quando è sopra zero, la risposta la dice «mancia (di solito …)».",
+			"Median tip: half your tips are above it, half below. From 3 services, when it is above zero, the reply says «tip (usually …)»."),
+		ns.T("Un servizio si registra da solo: uno scambio concluso con l'incantamento sull'oggetto. Mai il nome dell'altro giocatore.",
+			"A service is logged by itself: a trade completed with the enchant on the item. Never the other player's name.") }
+end
+
+local function buildServices(p)
+	local S = ns.Services
+	if not S then return end
+	-- Left: the requests now.
+	p.title = text(p, "GameFontNormalSmall", SV.w - 110)
+	p.title:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x, -8)
+	p.title:SetText(ns.Upper(ns.T("Richieste adesso", "Requests now")))
+	p.title:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+	p.more = text(p, "GameFontDisableSmall", 100, "RIGHT")
+	p.more:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x + SV.w - 100, -8)
+	hairline(p, SV.x, -22, SV.w)
+	-- What the addon is doing while there is no request: up to three lines.
+	p.status = text(p, "GameFontDisableSmall", SV.w)
+	p.status:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x, -28)
+	if p.status.SetWordWrap then p.status:SetWordWrap(true) end
+	if p.status.SetMaxLines then p.status:SetMaxLines(3) end
+	p.rows = {}
+	for i = 1, SV.rows do
+		local b = S.NewRow(p, SV.w, { compact = true })
+		b:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x, SV.rowTop - (i - 1) * SV.rowH)
+		-- (the terminal closes the row's menu when it hides)
+		b.terminal = true
+		b:Hide()
+		p.rows[i] = b
+	end
+	-- The session's path, as under the panel's rows.
+	p.funnel = CreateFrame("Button", nil, p)
+	p.funnel:SetSize(SV.w, 14)
+	p.funnel:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x, SV.funnelTop)
+	p.funnel.text = text(p.funnel, "GameFontDisableSmall", SV.w - 4)
+	p.funnel.text:SetPoint("LEFT", p.funnel, "LEFT", 2, 0)
+	p.funnel:SetScript("OnEnter", function(self) ns.Safe(function() showTip(self, S.FunnelTip()) end) end)
+	p.funnel:SetScript("OnLeave", hideTip)
+	-- The wheel scrolls past eight requests.
+	if p.EnableMouseWheel then p:EnableMouseWheel(true) end
+	p:SetScript("OnMouseWheel", function(_, delta) ns.Safe(T.ScrollServices, delta) end)
+	-- Right: this week, your services.
+	p.week = column(p, ns.T("Questa settimana", "This week"), SV.rx, SV.weekTop, SV.rw, SV.weekRows, 150)
+	p.log = column(p, ns.T("I tuoi servizi", "Your services"), SV.rx, SV.logTop, SV.rw, SV.logRows, 110)
+	p.summary = CreateFrame("Button", nil, p)
+	p.summary:SetSize(SV.rw, 28)
+	p.summary:SetPoint("TOPLEFT", p, "TOPLEFT", SV.rx, SV.summaryTop)
+	p.summary.text = text(p.summary, "GameFontHighlightSmall", SV.rw - 4)
+	p.summary.text:SetPoint("TOPLEFT", p.summary, "TOPLEFT", 2, 0)
+	if p.summary.text.SetWordWrap then p.summary.text:SetWordWrap(true) end
+	if p.summary.text.SetMaxLines then p.summary.text:SetMaxLines(2) end
+	p.summary.tip = false
+	p.summary:SetScript("OnEnter", function(self) if self.tip then showTip(self, self.tip) end end)
+	p.summary:SetScript("OnLeave", hideTip)
+	-- The panel's buyer's tab: an enchant to ask for, for any character.
+	p.buyer = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+	p.buyer:SetSize(200, 22)
+	p.buyer:SetPoint("TOPLEFT", p, "TOPLEFT", SV.rx, SV.buyerTop)
+	p.buyer:SetText(ns.T("Cerco un incantamento", "Looking for an enchant"))
+	p.buyer:SetScript("OnClick", function() ns.Safe(S.Show, "buyer") end)
+	p.buyer:SetScript("OnEnter", function(self)
+		showTip(self, { ns.T("Cerco un incantamento", "Looking for an enchant"),
+			ns.T("Apre il pannello delle richieste sulla scheda «Cerco un incantamento»: cosa costa un incantamento oggi, chi lo offre e la richiesta pronta per Commercio.",
+				"Opens the requests panel on its «Looking for an enchant» tab: what an enchant costs today, who offers it and a request ready for Trade.") })
+	end)
+	p.buyer:SetScript("OnLeave", hideTip)
+end
+
+local function fillServices(p)
+	local S = ns.Services
+	if not (S and p.rows) then return end
+	local rows = S.Active()
+	T.servicesOffset = math.max(0, math.min(T.servicesOffset or 0, #rows - SV.rows))
+	p.status:SetText(T.ServicesStatus(#rows))
+	local memo = {}
+	for i, b in ipairs(p.rows) do S.FillRow(b, rows[T.servicesOffset + i], memo) end
+	p.more:SetText(#rows > SV.rows and string.format(ns.T("%d-%d di %d", "%d-%d of %d"), T.servicesOffset + 1, math.min(#rows, T.servicesOffset + SV.rows), #rows) or "")
+	local foot = S.FooterText()
+	p.funnel.text:SetText(foot or "")
+	if foot then p.funnel:Show() else p.funnel:Hide() end
+	p.title:SetText(ns.Upper(ns.T("Richieste adesso", "Requests now")))
+	-- An empty block: a short grey line, the whole sentence on hover.
+	local function empty(short, tip) return { { GREY .. short .. "|r", "", nil, tip } } end
+	local week = S.Week()
+	local lines = T.WeekLines(week)
+	p.week:SetTitle(week.previous and ns.T("La settimana scorsa", "Last week") or ns.T("Questa settimana", "This week"))
+	p.week:Fill(#lines > 0 and lines or empty(ns.T("Niente contato ancora", "Nothing counted yet"), { ns.T("Niente contato ancora", "Nothing counted yet"),
+		ns.T("Le richieste si contano mentre questo personaggio è in città o in una locanda con la chat leggibile.",
+			"Requests are counted while this character rests in a city or an inn with chat readable.") }))
+	local s = S.ServiceSummary(SV.logRows)
+	lines = T.ServiceLogLines(s)
+	p.log:SetTitle(ns.T("I tuoi servizi", "Your services"))
+	p.log:Fill(#lines > 0 and lines or empty(ns.T("Nessun servizio ancora", "No service yet"), { ns.T("Nessun servizio ancora", "No service yet"),
+		ns.T("Uno scambio concluso con l'incantamento sull'oggetto si registra da solo.", "A trade completed with the enchant on the item is logged by itself.") }))
+	p.summary.text:SetText(T.ServiceSummaryText(s))
+	p.summary.tip = T.ServiceSummaryTip(s)
+end
+
+-- The wheel over the Services tab.
+function T.ScrollServices(delta)
+	T.servicesOffset = (T.servicesOffset or 0) - (tonumber(delta) or 0)
+	T.Refresh()
+end
+
+-- The requests' menu (Services.lua's) goes with the terminal when it was
+-- opened from one of its rows.
+function T.CloseMenu()
+	local S = ns.Services
+	local p = S and S.pick
+	if p and type(p.anchor) == "table" and rawget(p.anchor, "terminal") then S.ClosePick() end
+end
+
+-- The requests changed, or 20 seconds went by (S.OnChange): the Services
+-- tab is drawn again; Today only when its line's number changed.
+function T.OnServices()
+	local f = T.frame
+	if not (f and f:IsShown()) or T.IsMini() then return end
+	local S = ns.Services
+	if T.tab == "services" or (T.tab == "today" and #S.ToFulfil() ~= (T.todayRequests or 0)) then
+		if ns.Debounce then ns.Debounce("terminal", 0.5, T.Refresh) else T.Refresh() end
+	end
+end
+
 local TABS = {
 	{ id = "today", label = { "Oggi", "Today" }, build = buildToday, fill = fillToday },
 	{ id = "market", label = { "Mercato", "Market" }, build = buildMarket, fill = fillMarket },
 	{ id = "production", label = { "Produzione", "Production" }, build = buildProduction, fill = fillProduction },
 	{ id = "sell", label = { "Vendi", "Sell" }, build = buildSell, fill = fillSell },
+	{ id = "services", label = { "Servizi", "Services" }, build = buildServices, fill = fillServices },
 }
+T.TABS = TABS
 
 -- ------------------------------------------------------------------ window
 
@@ -1411,6 +1677,8 @@ local function build()
 	end)
 	surface(f, CANVAS, EDGE)
 	f:Hide()
+	-- The requests' menu opened from the Services tab goes with it.
+	f:SetScript("OnHide", function() ns.Safe(T.CloseMenu) end)
 	-- Escape closes it, as the game's own windows.
 	if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "AzerothCapitalTerminal") end
 	-- Header: the name in gold, the market and the close button.
@@ -1510,6 +1778,7 @@ function T.SetMini(on)
 	f:SetSize(on and MINI_W or W, on and MINI_H or H)
 	for _, w in ipairs(f.full) do if on then w:Hide() else w:Show() end end
 	if on then
+		T.CloseMenu()
 		for _, p in pairs(T.panes) do p:Hide() end
 		f.miniText:Show()
 	else
@@ -1588,7 +1857,18 @@ end
 
 function T.Select(id)
 	T.tab = id
+	if id ~= "services" then T.CloseMenu() end
 	T.Refresh()
+end
+
+-- The terminal open on one tab, unfolded (`/ac servizi`). False when it
+-- cannot open (in combat).
+function T.ShowTab(id)
+	T.Show()
+	if not (T.frame and T.frame:IsShown()) then return false end
+	T.tab = id
+	if T.IsMini() then T.SetMini(false) else T.Refresh() end
+	return true
 end
 
 -- The Market tab on one item.
@@ -1627,3 +1907,7 @@ ns.On("PLAYER_REGEN_DISABLED", function() if T.frame and T.frame:IsShown() then 
 for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "AUCTION_HOUSE_CLOSED", "TRADE_SKILL_ITEM_CRAFTED_RESULT" }) do
 	ns.On(event, function() if ns.Debounce then ns.Debounce("terminal", 0.5, T.Refresh) else T.Refresh() end end)
 end
+
+-- The enchanting requests changed (Services.lua): the Services tab, and
+-- Today's line.
+if ns.Services and ns.Services.OnChange then ns.Services.OnChange(function() T.OnServices() end) end

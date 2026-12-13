@@ -45,7 +45,14 @@
 -- requests); the historical cost `c` of a service from the purchase
 -- records; the player's fee (set, cleared, in the row, the reply and the
 -- ad, the warning below the materials, never in the demand, the services
--- or the median tip). No glyph the game's fonts lack.
+-- or the median tip). The terminal's Services tab: its label in both
+-- languages and its room in the terminal, /ac servizi and /ac services,
+-- the status line (listening, not, no Enchanting), the panel's rows drawn
+-- as a request arrives, Rispondi (written, never sent) and the right-click
+-- menu from the tab, the path's marks, the week's counts from the demand
+-- (an enchant not known marked; last week's while this one is nearly
+-- empty), the services logged with the median of S.TipMedian, the buyer's
+-- button, Today's line and its click. No glyph the game's fonts lack.
 
 package.path = "./?.lua;" .. package.path
 
@@ -1625,6 +1632,263 @@ do
 	check(not inDemand and demand().fees == nil and c.fees[20034] == 30000, "fees = { [spellID] = copper } in the character's record, never in demand or services")
 	c.fees, c.services = nil, nil
 	check(#mock.chatSent == 0, "nothing sent")
+	reset()
+end
+
+-- ------------------------------------------ the terminal's Services tab
+
+-- The rows of a terminal column, by their left text.
+local function columnRow(col, left)
+	for _, b in ipairs(col.rows) do
+		if b:IsShown() and b.left:GetText() == left then return b end
+	end
+end
+local function columnText(col)
+	local out = {}
+	for _, b in ipairs(col.rows) do
+		if b:IsShown() then out[#out + 1] = saw(b.left:GetText()) .. " | " .. saw(b.right:GetText()) end
+	end
+	return table.concat(out, "\n")
+end
+
+do
+	reset()
+	local T = ns.Terminal
+	local WK = 604800
+	-- A fresh week, two days in; a demand table of this block's own.
+	mock.now = (math.floor(mock.now / WK) + 1) * WK + 2 * 86400 + 30
+	local weekStart = math.floor(mock.now / WK) * WK
+	local savedDemand = AzerothCapitalDB.characters[ME].demand
+	AzerothCapitalDB.characters[ME].demand = { v = 1, h = {}, w = {} }
+	c.services, c.fees = nil, nil
+	bags[DREAM] = 10
+	S.alertAt = mock.now
+	S.funnel = { n = 0, p = 0, s = 0, o = 0, c = 0 }
+
+	-- A fifth tab, «Servizi» / «Services», and the room for it.
+	local tab = T.TABS[5]
+	check(#T.TABS == 5 and tab.id == "services" and tab.label[1] == "Servizi" and tab.label[2] == "Services", "a fifth tab: Servizi / Services")
+	ns.SetLanguage("en")
+	check(ns.T(tab.label[1], tab.label[2]) == "Services", "in English: Services")
+	ns.SetLanguage("it")
+	local SV = T.SERVICES
+	check(SV.bottom >= -SV.paneH and SV.x + SV.w < SV.rx and SV.rx + SV.rw <= SV.paneW - 16 and 14 + (#T.TABS - 1) * 122 + 118 <= SV.paneW + 20 - 14 - 96,
+		"the tab fits the terminal at its size: the pane, the columns, the tab buttons before Options: " .. SV.bottom)
+
+	-- /ac servizi: the terminal on the tab.
+	if T.frame then T.frame:Hide() end
+	ns.Command("servizi")
+	local p = T.panes.services
+	check(T.frame:IsShown() and T.tab == "services" and p:IsShown() and not T.panes.today:IsShown(), "/ac servizi opens the terminal on Services")
+	check(saw(T.frame.tabs.services.label:GetText()) == "Servizi" and T.frame.tabs.services.underline:IsShown(), "its tab, chosen")
+	check(saw(p.title:GetText()) == "RICHIESTE ADESSO" and saw(p.week.title:GetText()) == "QUESTA SETTIMANA" and saw(p.log.title:GetText()) == "I TUOI SERVIZI", "the three blocks")
+
+	-- No request: the status line says what the addon is doing.
+	resting = false
+	T.Refresh()
+	check(saw(p.status:GetText()) == "Non in ascolto: in città le richieste arrivano qui." and not p.rows[1]:IsShown(), "not resting: " .. tostring(p.status:GetText()))
+	resting = true
+	T.Refresh()
+	check(saw(p.status:GetText()) == "In ascolto: Trade e sussurri. Ti avviso quando qualcuno chiede un incantamento che sai fare.", "resting: " .. tostring(p.status:GetText()))
+	mock.chatLockdown = true
+	T.Refresh()
+	check(has(p.status:GetText(), "Non in ascolto"), "chat locked for addons: not listening")
+	mock.chatLockdown = false
+	local profs, known = GetProfessions, c.recipes
+	GetProfessions = function() return nil end
+	c.recipes = {}
+	T.Refresh()
+	check(saw(p.status:GetText()) == "Questo personaggio non incanta: usa «Cerco un incantamento».", "no Enchanting: " .. tostring(p.status:GetText()))
+	ns.SetLanguage("en")
+	T.Refresh()
+	check(saw(p.status:GetText()) == "This character doesn't enchant: use «Looking for an enchant».", "in English: " .. tostring(p.status:GetText()))
+	GetProfessions, c.recipes = profs, known
+	T.Refresh()
+	check(saw(p.status:GetText()) == "Listening: Trade and whispers. I'll let you know when someone asks for an enchant you can make.", "listening, in English: " .. tostring(p.status:GetText()))
+	resting = false
+	T.Refresh()
+	check(saw(p.status:GetText()) == "Not listening: in a city, requests show up here.", "not listening, in English")
+	ns.SetLanguage("it")
+	resting = true
+
+	-- A request arrives: the tab shows it by itself, the panel's data.
+	trade("LF +7 agi boots", "Tabby-Realm")
+	S.frame:Hide()
+	local b = p.rows[1]
+	check(b:IsShown() and rawget(b, "row") == rowOf("Tabby") and not p.rows[2]:IsShown(), "the request on the tab, as it arrives")
+	check(saw(p.status:GetText()) == "1 richiesta negli ultimi 15 minuti · clic destro: il resto", "the status: " .. tostring(p.status:GetText()))
+	check(saw(b.head:GetText()) == "Tabby · |cff3fbf7fEnchant Boots - Greater Agility|r", "who · what: " .. tostring(b.head:GetText()))
+	check(saw(b.info:GetText()) == "|cff3fbf7fhai i materiali (2g 40s)|r · Con i tuoi materiali: mancia libera · Con i miei: almeno 2g 40s + mancia",
+		"can you make it, the materials, the price: " .. tostring(b.info:GetText()))
+	check(rawget(b, "dismiss") == false and b.reply:IsShown() and saw(b.reply:GetText()) == "Rispondi", "one button, Rispondi")
+	local tipText = saw(table.concat(b.tip, "\n"))
+	check(has(tipText, "Tabby · adesso · Commercio") and has(tipText, "«LF +7 agi boots»") and has(tipText, "Con i miei: almeno 2g 40s + mancia"), "the whole of it on hover: " .. tipText)
+	-- Rispondi: the whisper written in the chat box, never sent.
+	mock.chatOpened = {}
+	check(b.reply:Click(), "Rispondi from the tab")
+	local w = mock.chatOpened[1]
+	check(w and w.to == "Tabby-Realm" and saw(w.text) == "Hi! I can do Enchant Boots - Greater Agility. With your materials: tip as you like. With mine: at least 2g 40s + tip. Open a trade whenever you like.",
+		"the same reply as the panel's: " .. tostring(w and w.text))
+	check(#mock.chatSent == 0, "nothing sent: SendChatMessage never called")
+	check(rowOf("Tabby").prepared and S.funnel.p == 1 and has(saw(p.rows[1].info:GetText()), "|cff3fbf7frisposta preparata|r · |cff3fbf7fhai i materiali"),
+		"the row marked, first on its second line: " .. tostring(p.rows[1].info:GetText()))
+	S.Show("requests")
+	check(has(headOf("Tabby"), "risposta preparata"), "the panel says the same: one row")
+	S.frame:Hide()
+	-- The path's marks: sent, a trade, a service.
+	whisperSent("Tabby")
+	check(has(saw(p.rows[1].info:GetText()), "|cff3fbf7frisposta inviata|r · "), "sent: " .. tostring(p.rows[1].info:GetText()))
+	openTrade("Tabby")
+	check(has(saw(p.rows[1].info:GetText()), "|cff3fbf7fscambio aperto|r · "), "a trade opened: " .. tostring(p.rows[1].info:GetText()))
+	put(7, { id = BOOTS, n = 1, ench = "Enchant Boots - Greater Agility" })
+	mock.trade.targetMoney = 30000
+	mock.fire("TRADE_MONEY_CHANGED")
+	mock.fire("UI_INFO_MESSAGE", 0, "Trade complete.")
+	mock.fire("TRADE_CLOSED")
+	check(has(saw(p.rows[1].info:GetText()), "|cff3fbf7fservizio fatto|r · "), "a service done: " .. tostring(p.rows[1].info:GetText()))
+	check(p.log.rows[1]:IsShown() and has(saw(p.log.rows[1].left:GetText()), "Boots Greater Agility"), "and the service logged shows under «I tuoi servizi» at once")
+	-- The session's path under the rows, as in the panel's footer.
+	check(p.funnel:IsShown() and saw(p.funnel.text:GetText()) == "Questa sessione: 1 richiesta > 1 risposta inviata > 1 scambio > 1 servizio", "the funnel line: " .. tostring(p.funnel.text:GetText()))
+
+	-- A generic ask: the right click, the panel's menu.
+	trade("LF enchanter", "Vago")
+	S.frame:Hide()
+	b = p.rows[1]
+	check(rawget(b, "row") == rowOf("Vago") and saw(b.head:GetText()) == "Vago · |cff9d9d9dgenerico|r", "the newest first: " .. tostring(b.head:GetText()))
+	b.OnClick(b, "RightButton")
+	check(S.pickFrame:IsShown() and S.pick.anchor == b and saw(S.pickFrame.items[1].text:GetText()) == "Era per…" and saw(S.pickFrame.items[2].text:GetText()) == "Togli dalla lista",
+		"its menu: «Era per…», «Togli dalla lista»")
+	T.Select("today")
+	check(not S.pickFrame:IsShown(), "another tab closes the menu")
+	T.Select("services")
+	b.OnClick(b, "RightButton")
+	S.pickFrame.items[2]:Click()
+	check(rowOf("Vago") == nil and rawget(p.rows[1], "row") == rowOf("Tabby"), "«Togli dalla lista» from the tab")
+	p.rows[1].OnClick(p.rows[1], "RightButton")
+	check(saw(S.pickFrame.items[1].text:GetText()) == "La tua tariffa…", "an enchant's menu: the fee")
+	T.frame.OnHide(T.frame)
+	check(not S.pickFrame:IsShown(), "and it goes with the terminal")
+
+	-- Today: one line while there are requests the character can fulfil.
+	T.Select("today")
+	local today = T.panes.today.cycle
+	check(columnRow(today, "Richieste di incantamento") == nil, "the request served: no line on Today")
+	trade("LF crusader", "Crux")
+	S.frame:Hide()
+	T.Select("today")
+	local line = columnRow(today, "Richieste di incantamento")
+	check(line and saw(line.right:GetText()) == "|cff3fbf7f1 adesso|r", "Today's line: " .. tostring(line and line.right:GetText()))
+	trade("need +4 stats chest", "Petto")
+	S.frame:Hide()
+	line = columnRow(today, "Richieste di incantamento")
+	check(line and line.right:GetText() == "|cff3fbf7f2 adesso|r", "a request more, while Today is shown: " .. tostring(line and line.right:GetText()))
+	local tip = saw(table.concat(line.tip, "\n"))
+	check(has(tip, "Crociato: Crux lo cerca · ti mancano materiali") and has(tip, "Clic: la scheda Servizi"), "each one at a glance on hover: " .. tip)
+	check(line:Click() and T.tab == "services" and p:IsShown(), "a click: the Services tab")
+	-- With the app's data, among the plan's figures.
+	AzerothCapitalAppData = { prices = {} }
+	local withApp
+	for _, l in ipairs(T.CycleLines()) do if l[1] == "Richieste di incantamento" then withApp = l end end
+	check(withApp and withApp[2] == "|cff3fbf7f2 adesso|r" and type(withApp[5]) == "function", "with the app's data too: " .. tostring(withApp and withApp[2]))
+	AzerothCapitalAppData = nil
+	ns.SetLanguage("en")
+	check(saw(T.RequestLine()[1]) == "Enchanting requests" and saw(T.RequestLine()[2]) == "|cff3fbf7f2 now|r", "in English: Enchanting requests · 2 now")
+	ns.SetLanguage("it")
+	check(saw(p.status:GetText()) == "3 richieste negli ultimi 15 minuti · clic destro: il resto", "three on the tab: " .. tostring(p.status:GetText()))
+	-- Past eight: the wheel.
+	for i = 1, 7 do trade("LF enchanter", "Ruota" .. i) end
+	S.frame:Hide()
+	check(saw(p.more:GetText()) == "1-8 di 10" and p.rows[8]:IsShown(), "more than eight: " .. tostring(p.more:GetText()))
+	p.OnMouseWheel(p, -1)
+	check(T.servicesOffset == 1 and p.more:GetText() == "2-9 di 10", "the wheel scrolls: " .. tostring(p.more:GetText()))
+	p.OnMouseWheel(p, 5)
+	check(T.servicesOffset == 0, "and back")
+
+	-- «Questa settimana», from the demand's week bucket.
+	local d = AzerothCapitalDB.characters[ME].demand
+	d.w = { [weekStart] = { l = 6 * 3600 + 20 * 60, g = 3, u = 1, k = { [20023] = 4, [20034] = 2 },
+		x = { ["spell:20011"] = 3, ["boots:agi:9"] = 2, ["weapon:fiery:0"] = 1, ["other:0:0"] = 2 } } }
+	T.Refresh()
+	check(columnText(p.week) == "Ore di ascolto | 6 h 20 min\nRichieste contate: 18 | le sai fare 6 · generiche 3\nBoots Greater Agility | ×4\n"
+		.. "Bracer Superior Stamina | ×3 · |cffff9933non la sai fare|r\nWeapon Crusader | ×2\nStivali: Agilità +9 | ×2 · |cffff9933non la sai fare|r\nInfuocata | ×1 · |cffff9933non la sai fare|r",
+		"the week: the hours, the requests, the five asked most, the unknown marked:\n" .. columnText(p.week))
+	local wtip = saw(table.concat(columnRow(p.week, "Richieste contate: 18").tip, "\n"))
+	check(has(wtip, "Per incantamenti che non sai fare: 8") and has(wtip, "Non lette (un incantamento senza nome, una domanda): 1"), "the counts in full on hover: " .. wtip)
+	check(not has(columnText(p.week), "other") and not has(columnText(p.week), "chiesto e non"), "no overflow key, no verdict")
+	check(S.Week().start == weekStart and AzerothCapitalDB.characters[ME].demand.w[weekStart].l == 6 * 3600 + 20 * 60, "read, not written")
+	ns.SetLanguage("en")
+	T.Refresh()
+	check(has(columnText(p.week), "Requests counted: 18 | you can make 6 · generic 3") and has(columnText(p.week), "Boots: Agility +9 | ×2 · |cffff9933you can't make it|r")
+		and has(columnText(p.week), "Fiery | ×1"), "in English:\n" .. columnText(p.week))
+	ns.SetLanguage("it")
+	-- Nearly empty: last week's.
+	d.w = { [weekStart] = { l = 600, g = 0, u = 0, k = { [20023] = 1 }, x = {} }, [weekStart - WK] = { l = 7200, g = 2, u = 0, k = { [20034] = 5 }, x = {} } }
+	T.Refresh()
+	check(saw(p.week.title:GetText()) == "LA SETTIMANA SCORSA" and columnRow(p.week, "Ore di ascolto").right:GetText() == "2 h" and columnRow(p.week, "Weapon Crusader"),
+		"a week nearly empty: last week's: " .. columnText(p.week))
+	check(has(saw(table.concat(columnRow(p.week, "Ore di ascolto").tip, "\n")), "Questa settimana è quasi vuota (10 min, 1 richiesta contata): qui c'è la scorsa."), "and why, on hover")
+	d.w = {}
+	T.Refresh()
+	check(saw(p.week.title:GetText()) == "QUESTA SETTIMANA" and saw(p.week.rows[1].left:GetText()) == "|cff9d9d9dNiente contato ancora|r" and not p.week.rows[2]:IsShown()
+		and has(saw(table.concat(p.week.rows[1].tip, "\n")), "in città o in una locanda con la chat leggibile"), "nothing counted: said, the whole sentence on hover")
+
+	-- «I tuoi servizi», from the service log; the median from S.TipMedian.
+	c.services = {
+		{ at = weekStart - 86400, s = 20034, e = "Enchant Weapon - Crusader", m = 150000, mats = "own", v = 128000, t = 22000 },
+		{ at = mock.now - 7200, s = 20023, e = "Enchant Boots - Greater Agility", m = 30000, mats = "own", v = 24000, c = 20000, t = 6000 },
+		{ at = mock.now - 60, s = 20023, e = "Enchant Boots - Greater Agility", m = 5000, r = { [DREAM] = 8 }, mats = "client", v = 0, c = 0, t = 5000 },
+	}
+	T.Refresh()
+	check(columnText(p.log) == "1 minuto fa · Boots Greater Agility | 50s · mancia +50s\n2 ore fa · Boots Greater Agility | 3g · mancia +60s\n3 giorni fa · Weapon Crusader | 15g · mancia +2g 20s",
+		"the last services: when, the enchant, received, the tip:\n" .. columnText(p.log))
+	check(S.TipMedian() == 6000 and saw(p.summary.text:GetText()) == "Servizi: 2 questa settimana, 3 in tutto · ricevuti 18g 50s · mancia mediana " .. ns.Signed(S.TipMedian()),
+		"one summary line, the median the reply's: " .. tostring(p.summary.text:GetText()))
+	check(has(saw(table.concat(p.summary.tip, "\n")), "Questa settimana: 2, ricevuti 3g 50s."), "its tooltip")
+	check(has(saw(table.concat(p.log.rows[2].tip, "\n")), "ricevuti 3g · tuoi materiali: valore di mercato 2g 40s, pagati 2g · mancia +60s"), "a service in full on hover")
+	c.services[3] = nil
+	T.Refresh()
+	check(S.TipMedian() == nil and saw(p.summary.text:GetText()) == "Servizi: 1 questa settimana, 2 in tutto · ricevuti 18g · mancia mediana: da 3 servizi", "before three services: " .. tostring(p.summary.text:GetText()))
+	ns.SetLanguage("en")
+	T.Refresh()
+	check(saw(p.summary.text:GetText()) == "Services: 1 this week, 2 in all · received 18g · median tip: from 3 services" and has(saw(p.log.rows[1].left:GetText()), "2 hours ago · Boots Greater Agility"),
+		"in English: " .. tostring(p.summary.text:GetText()))
+	ns.SetLanguage("it")
+	c.services = nil
+	T.Refresh()
+	check(saw(p.log.rows[1].left:GetText()) == "|cff9d9d9dNessun servizio ancora|r" and saw(p.summary.text:GetText()) == "Servizi: 0 questa settimana, 0 in tutto · ricevuti 0c · mancia mediana: da 3 servizi", "none yet: said")
+	-- «Cerco un incantamento»: the panel on its buyer's tab.
+	check(saw(p.buyer:GetText()) == "Cerco un incantamento", "the buyer's button")
+	p.buyer:Click()
+	check(S.frame:IsShown() and S.Mode() == "buyer", "it opens the panel on «Cerco un incantamento»")
+	S.mode = nil
+	S.frame:Hide()
+
+	-- /ac services, /ac help all, /ac ench, combat.
+	T.Select("today")
+	T.frame:Hide()
+	ns.Command("services")
+	check(T.frame:IsShown() and T.tab == "services", "/ac services too")
+	ns.Command("ench")
+	check(S.frame:IsShown() and T.tab == "services", "/ac ench still opens the panel")
+	S.frame:Hide()
+	mock.printed = {}
+	ns.Command("help all")
+	local helpLine
+	for _, l in ipairs(mock.printed) do if has(l, "/ac servizi") then helpLine = saw(l) end end
+	check(helpLine == "  /ac servizi — il terminale sulla scheda Servizi: le richieste di incantamento adesso, la settimana contata, i tuoi servizi", "/ac help all lists it: " .. tostring(helpLine))
+	check(has(mock.printed[2], "Oggi, Mercato, Produzione, Vendi, Servizi"), "and the terminal's tabs: " .. tostring(mock.printed[2]))
+	T.frame:Hide()
+	combat = true
+	mock.printed = {}
+	check(not T.ShowTab("services") and not T.frame:IsShown() and has(mock.printed[1], "fuori dal combattimento"), "in combat it does not open")
+	combat = false
+	check(#mock.chatSent == 0, "nothing sent")
+
+	-- Back as it was.
+	AzerothCapitalDB.characters[ME].demand = savedDemand
+	resting = false
+	T.Select("today")
+	T.frame:Hide()
 	reset()
 end
 
