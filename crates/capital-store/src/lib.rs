@@ -2996,7 +2996,7 @@ fn service_from_row(r: &rusqlite::Row) -> rusqlite::Result<capital_core::service
     })
 }
 
-/// A `service` table a test build of 0.12.0 made (no id: one row a
+/// A `service` table 0.12.0 made (no id: one row a
 /// character, time, enchant and money) is made again as migration 19 makes
 /// it now: each service kept, with the id the addon gives a service saved
 /// before ids (`<at>-<spell or 0>`, `-2`, `-3` when taken), and its ledger

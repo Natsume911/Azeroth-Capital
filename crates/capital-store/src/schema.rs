@@ -774,8 +774,8 @@ CREATE TABLE farm_source (
     // were worth then and what the player paid for them, when known; the
     // tip; the items given as a tip, `tip_items` [item, units], and their
     // value; when a later trade or the correction last changed it, and
-    // whether the player corrected it. (Changed in place before 0.12.0
-    // shipped: Store::migrate rebuilds a test build's table.) And the listening
+    // whether the player corrected it. (Changed in place in 0.12.1:
+    // Store::migrate rebuilds the table 0.12.0 made.) And the listening
     // for enchanting requests, an hour or a week a row (`span` 'h' or 'w'):
     // the seconds listened, the generic asks, the lines not read, the asks
     // for enchants the character knows (`known`, a JSON list of [spell,
@@ -827,9 +827,9 @@ CREATE TABLE demand_bucket (
 pub const NO_NAMES: usize = 11;
 
 /// The migration (1-based) that made the `service` table. It changed in
-/// place before 0.12.0 shipped (the service's id, the items given as a
-/// tip): a database a test build made with the earlier table gets the
-/// table rebuilt when it opens ([`crate::Store`]'s migration does it).
+/// place in 0.12.1 (the service's id, the items given as a tip): a
+/// database 0.12.0 made with the earlier table gets the table rebuilt
+/// when it opens ([`crate::Store`]'s migration does it).
 pub const SERVICES: usize = 19;
 
 /// The `service` table's statement, as migration [`SERVICES`] makes it.

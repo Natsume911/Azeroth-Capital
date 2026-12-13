@@ -877,7 +877,7 @@ fn enchanting_services_are_kept_by_id_updated_in_place_and_as_long_as_the_record
     assert_eq!(s.services(None, 0).unwrap().len(), 1);
 }
 
-/// A database a test build of 0.12.0 made, with the service table before
+/// A database 0.12.0 made, with the service table before
 /// ids: rebuilt when it opens, each service with the id the addon gives a
 /// service saved before ids, its ledger line keyed by that id.
 #[test]
@@ -931,7 +931,7 @@ fn a_test_build_service_table_is_rebuilt_with_ids() {
     assert_eq!(s.services(None, 0).unwrap()[0].money, 5_000);
 }
 
-/// The service table as a test build of 0.12.0 made it.
+/// The service table as 0.12.0 made it.
 const OLD_SERVICE_TABLE: &str = "CREATE TABLE service (
     character_id TEXT    NOT NULL,
     at           INTEGER NOT NULL,
