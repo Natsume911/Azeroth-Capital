@@ -115,6 +115,11 @@ jobs:
             desktop/src-tauri/target
           key: tauri-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'desktop/src-tauri/Cargo.lock') }}
           restore-keys: tauri-${{ runner.os }}-
+      # The world catalogue the app installs beside the addon, as in a
+      # release: a test build installs the same addon (update-mac.sh --ci).
+      - name: World catalogue
+        shell: bash
+        run: $(command -v python || command -v python3) -I scripts/build-world-pack.py --cache "$RUNNER_TEMP/eg-link"
       - name: Build the app and its installer
         shell: bash
         run: scripts/build-windows-app.sh
@@ -158,6 +163,11 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-
       - name: Xcode version
         run: xcodebuild -version && swift --version
+      # The world catalogue the app installs beside the addon, as in a
+      # release: update-mac.sh --ci installs this build, and its addon must
+      # not come without the catalogue.
+      - name: World catalogue
+        run: python3 -I scripts/build-world-pack.py --cache "$RUNNER_TEMP/eg-link"
       - name: Build Azeroth Capital.app
         run: scripts/build-macos.sh
       - name: Smoke test (bundle, signature, entitlements)
@@ -165,6 +175,7 @@ jobs:
           APP="dist/Azeroth Capital.app"
           test -x "$APP/Contents/MacOS/AzerothCapital"
           test -f "$APP/Contents/Resources/Addon/AzerothCapital/AzerothCapital.toc"
+          test -s "$APP/Contents/Resources/Addon/AzerothCapital_World/WorldData.lua"
           test -x "$APP/Contents/Resources/update-mac.sh"
           /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Contents/Info.plist" | grep -qx "$GITHUB_RUN_NUMBER"
           codesign --display --entitlements - "$APP" | grep -q app-sandbox

@@ -6,6 +6,7 @@ The addon's section is also its release notes on CurseForge.
 ## 0.11.3
 
 ### Fixed
+- **Test builds carry the world catalogue.** The builds of every change on main (the ones `update-mac.sh --ci` installs) were made without the world catalogue, which only a release generated: such an app installed the addon without its *AzerothCapital_World* folder, and the self-test said *Manca il catalogo del mondo*. They now generate it as a release does, and a Mac build without it fails.
 - **The world catalogue is looked for in the game's whole addon list.** The addon asked the game for *AzerothCapital_World* by its name only; when the answer was empty it said the catalogue was missing. It now also goes through the game's list of addons and loads the catalogue from there, and the self-test's technical notes say what the game answered (*world pack: absent; by name: …; list: 42 addons, 3 AzerothCapital, 4 AzerothCapital_World (DEMAND_LOADED); last load: …*), so a missing catalogue can be told apart from one the game does not report by name. When it is really missing, the line says what to do: quit and restart WoW after installing or updating (the game sees new folders only when it starts, `/reload` is not enough), else reinstall the addon with its *AzerothCapital_World* folder.
 
 ## 0.11.2
