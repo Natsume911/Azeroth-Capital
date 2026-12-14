@@ -12,7 +12,10 @@
 --    functions, and the addon never works around it. What the game allows
 --    without a click (searching, reading and taking mail, moving bank
 --    items, writing in the game's own boxes) the addon does by itself.
---  * No network and no hidden data. Everything recorded is visible in
+--  * No internet (the game gives an addon none) and no hidden data. On the
+--    game's hidden addon channel it says only its version number to the
+--    guild and the group (Updates.lua; off in the options). Everything
+--    recorded is visible in
 --    WTF/Account/<ACCOUNT>/SavedVariables/AzerothCapital.lua, which the
 --    desktop app reads after a logout or /reload.
 --  * Cheap: work happens on events, batched with a short timer, never in
@@ -27,6 +30,9 @@ ns.version = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetada
 -- The app build this copy came with, stamped when the app is packaged
 -- ("<build> · <commit>"): the self-test tells which code the game runs.
 ns.build = "dev"
+-- When this release was packaged (unix time), stamped by the packaging
+-- script: a release weeks old reminds to look for a newer one (Updates.lua).
+ns.released = nil
 ns.SCHEMA = 2
 
 local L = {}

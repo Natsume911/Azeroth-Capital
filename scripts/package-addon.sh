@@ -46,6 +46,11 @@ LUA
 sed -i.bak -e "s/^ns.build = \"dev\"\$/ns.build = \"release-$VERSION\"/" "$WORK/AzerothCapital/Core.lua"
 rm -f "$WORK/AzerothCapital/Core.lua.bak"
 grep -q "^ns.build = \"release-$VERSION\"\$" "$WORK/AzerothCapital/Core.lua" || { echo "Error: build stamp failed" >&2; exit 1; }
+# When it was packaged, for the reminder of an old release.
+RELEASED="${SOURCE_DATE_EPOCH:-$(date -u +%s)}"
+sed -i.bak -e "s/^ns.released = nil\$/ns.released = $RELEASED/" "$WORK/AzerothCapital/Core.lua"
+rm -f "$WORK/AzerothCapital/Core.lua.bak"
+grep -q "^ns.released = $RELEASED\$" "$WORK/AzerothCapital/Core.lua" || { echo "Error: release time stamp failed" >&2; exit 1; }
 
 ZIP="$OUT/AzerothCapital-$VERSION.zip"
 rm -f "$ZIP"

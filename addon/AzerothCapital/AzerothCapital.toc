@@ -43,6 +43,7 @@ Planner.lua
 RecipeItems.lua
 Errands.lua
 Session.lua
+Updates.lua
 Native.lua
 NativeAuction.lua
 NativeCraft.lua

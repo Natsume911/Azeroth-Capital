@@ -60,7 +60,7 @@ The window is a web page in WebView2 (Tauri 2) that can only ask the app for thi
 - No automation:
   - auction actions (buying, posting, cancelling) start only from the player's click on the panel's button, one per click, as the game requires;
   - no synthetic clicks, no loops or timers that call protected functions;
-  - no network communication.
+  - no internet (the game gives addons none); the only message it sends is its version number on the game's hidden addon channel, to the guild and the group (`Updates.lua`, the options' "New versions" switch turns it off): no name, no data about the player; a version heard back is believed only if it is a plausible next one, and only the version and the time are kept.
 - Every event handler is isolated with `pcall`: an API that changes in a client build does not break the rest.
 - Events unknown to the client are ignored.
 - The namespace stays private; the public API, `AzerothCapitalAPI`, is read-only. Other addons share the game's Lua environment, so they can still read and change the addon's saved table and data file: the desktop app treats the save as hostile input (see the table above), and the only spell a profession button can cast is a profession the game reports for the character.

@@ -6,6 +6,7 @@ The addon's section is also its release notes on CurseForge.
 ## Unreleased
 
 ### Added
+- **The addon knows when a new version is out, without the app.** The game gives an addon no internet, so it learns of one from the app when there is one (the newest release the app knows, also for an addon installed from CurseForge), from other players using it in your guild and group (only the version number, on the game's hidden addon channel; nothing in chat, no name kept; a made-up version is not believed), and from its own age (a release five weeks old reminds you once a week, unless the app checked lately). One line in chat, never in combat; `/ac version` says what is known; the options' *New versions* switch turns it all off.
 - **Vendor flipping (*Arbitraggio NPC*).** Auction listings that cost less than what a merchant pays for the same units, bought and sold to any merchant for an immediate profit, with no price history, sales a day or forecast involved.
   - **Found by the full scan in the same pass** (no second scan). Each item's merchant price is the game client's own (`sellPrice`). Items the client has not loaded are requested a few at a time; an unknown price is never zero. A price read under another game build is read again, and a price Blizzard changed is replaced and counted.
   - **Profit in whole copper on the units really on sale:** a commodity's price levels, an item's auction bought whole. No minimum of liquidity, volume or anything else: one listing is an opportunity.

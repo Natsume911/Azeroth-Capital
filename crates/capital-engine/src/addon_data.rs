@@ -538,6 +538,9 @@ pub struct AddonPayload {
     /// A newer release of the app its last check found: (the latest
     /// version, the running one). The addon says it at login.
     pub update: Option<(String, String)>,
+    /// The newest release the app knows (its own, or a newer one its check
+    /// found): an addon installed some other way can tell it is behind.
+    pub latest: Option<String>,
     /// The world catalogue the app holds: (the newest game build merged,
     /// the newest day collected), so the addon can say how old its own
     /// pack is beside it.
@@ -704,6 +707,10 @@ pub fn render(p: &AddonPayload) -> String {
     // A newer app: { v = latest, cur = running } (only while there is one).
     if let Some((latest, current)) = &p.update {
         let _ = writeln!(s, "\tupdate = {{ v = {}, cur = {} }},", lua_string(latest), lua_string(current));
+    }
+    // The newest release the app knows (Updates.lua compares the addon's).
+    if let Some(v) = &p.latest {
+        let _ = writeln!(s, "\tlatest = {},", lua_string(v));
     }
     // The world catalogue: { v = newest build merged, at = newest day collected }.
     if let Some((build, at)) = &p.world {
@@ -1261,6 +1268,7 @@ impl Engine {
         });
         // A newer app the last check found: the game says so at login.
         let update = self.known_update().ok().flatten().map(|u| (u.latest, u.current));
+        let latest = Some(update.as_ref().map_or_else(|| env!("CARGO_PKG_VERSION").to_string(), |(l, _)| l.clone()));
         let db = self.db();
         // The world catalogue's age, beside the addon's own pack.
         let world = match (db.setting(crate::world::BUILD_KEY)?, db.setting(crate::world::AT_KEY)?) {
@@ -1268,7 +1276,7 @@ impl Engine {
             _ => None,
         };
         let Some((snapshot, book)) = book_for(&db, &settings, market)? else {
-            return Ok(AddonPayload { market: market.id(), generated: now, basis, language: settings.language.clone(), routes, notices, events, terminal, paid, update, world, ..Default::default() });
+            return Ok(AddonPayload { market: market.id(), generated: now, basis, language: settings.language.clone(), routes, notices, events, terminal, paid, update, latest, world, ..Default::default() });
         };
         let recipe_items = recipe_item_lines(&db, &book, &settings).unwrap_or_default();
         // Sales seen at this house in the last week (own hourly scans of
@@ -1406,6 +1414,7 @@ impl Engine {
             hours: Vec::new(),
             reset,
             update,
+            latest,
             world,
         };
         drop(db);
@@ -1902,6 +1911,7 @@ mod tests {
                 lines: vec![ResetRow { item_id: 900_004, spell_id: 990_001, name: "Elixir \"x\"".into(), make: 40, held: 15, lots: 7, why: "Why\n]]".into(), risk: "R".into() }],
             }),
             update: Some(("0.9.2".into(), "0.9.1".into())),
+            latest: Some("0.9.2".into()),
             world: Some(("1.60.1.71346".into(), "2026-12-12".into())),
         };
         let text = render(&payload);
@@ -1932,6 +1942,7 @@ mod tests {
         // A newer app: the latest version and the running one.
         let update = t.get("update").unwrap().as_table().unwrap();
         assert_eq!((update.get("v").and_then(|v| v.as_str()), update.get("cur").and_then(|v| v.as_str())), (Some("0.9.2"), Some("0.9.1")));
+        assert_eq!(t.get("latest").and_then(|v| v.as_str()), Some("0.9.2"), "the newest release the app knows");
         assert!(!render(&AddonPayload { update: None, ..payload.clone() }).contains("update ="), "nothing when the app is the latest");
         // The world catalogue's build and day.
         let world = t.get("world").unwrap().as_table().unwrap();

@@ -1236,8 +1236,9 @@ ns.On("PLAYER_LOGIN", function()
 		end
 		local line, undercut = S.LoginLine()
 		if line then ns.Print(line) end
-		-- A new version of the app: one more line, only then.
-		local update = S.UpdateLine()
+		-- A new version of the app: one more line, only then; else a newer
+		-- addon heard of, or the reminder of an old release (Updates.lua).
+		local update = S.UpdateLine() or (ns.Updates and ns.Updates.LoginLine())
 		if update then ns.Print(update) end
 		-- Undercuts also in the middle of the screen, with the alert's sound.
 		if undercut > 0 then

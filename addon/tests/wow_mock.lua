@@ -1025,7 +1025,23 @@ function SendChatMessage(...) M.chatSent[#M.chatSent + 1] = { ... } end
 C_ChatInfo = {
 	InChatMessagingLockdown = function() return M.chatLockdown == true end,
 	SendChatMessage = function(...) M.chatSent[#M.chatSent + 1] = { ... } end,
+	-- The hidden addon channel: messages sent (M.addonSent, each { prefix,
+	-- text, channel }) and prefixes registered (M.addonPrefixes).
+	SendAddonMessage = function(prefix, text, channel) M.addonSent[#M.addonSent + 1] = { prefix = prefix, text = text, channel = channel } return true end,
+	RegisterAddonMessagePrefix = function(prefix) M.addonPrefixes[prefix] = true return true end,
 }
+M.addonSent, M.addonPrefixes = {}, {}
+-- The guild and the group (M.guild, M.group = nil | "party" | "raid" |
+-- "instance", M.groupSize).
+LE_PARTY_CATEGORY_HOME, LE_PARTY_CATEGORY_INSTANCE = 1, 2
+function IsInGuild() return M.guild == true end
+function IsInRaid() return M.group == "raid" end
+function IsInGroup(category)
+	if category == LE_PARTY_CATEGORY_INSTANCE then return M.group == "instance" end
+	return M.group ~= nil
+end
+function GetNumGroupMembers() return M.group and (M.groupSize or 2) or 0 end
+function Ambiguate(name) return (tostring(name):gsub("%-.*$", "")) end
 function GetChannelList() return 1, "General", false, 2, "Trade", false, 4, "LookingForGroup", false end
 -- A chat message as the game sends it (CHAT_MSG_CHANNEL's payload; the
 -- other chat events take the same first values): `o` = { channel = zone

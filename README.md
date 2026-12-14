@@ -62,7 +62,7 @@ In game: the terminal's new *Services* tab (`/ac servizi`), or the requests pane
 - **It advises, you decide.** The seller's guard, the margins check and the plan say what they see and why; the game's own buttons stay yours.
 - **No fast buying.** There is no sniper: purchases stay within the price ceiling and the spending limit of your plan.
 - **Free, no account.** No subscription, no paid features, no ads, no sign-up.
-- **Your data stays on your computer.** The addon has no network access (no addon does); nothing is shared with a guild or anyone else.
+- **Your data stays on your computer.** The addon has no internet access (no addon does). The only thing it says to anyone is its version number, on the game's hidden addon channel to your guild and group, so it can tell you when a new version is out; one switch in its options turns that off.
 
 ## Features
 

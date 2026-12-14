@@ -54,6 +54,7 @@ local function help(all)
 	print("  /ac feedback — " .. ns.T("un problema o un'idea: il link della pagina per scrivercelo (con versione e client) e il Discord, da copiare", "a problem or an idea: the link of the page to tell us (with version and client) and the Discord, to copy"))
 	print("  /ac discord — " .. ns.T("il link d'invito al Discord di Azeroth Capital, da copiare", "the invite to the Azeroth Capital Discord, to copy"))
 	print("  /ac about — " .. ns.T("versione e da dove vengono i dati", "version and where the data comes from"))
+	print("  /ac version — " .. ns.T("questa versione e se ne è uscita una nuova (dall'app o da chi usa l'addon in gilda e nel gruppo)", "this version and whether a newer one is out (from the app or from players using the addon in the guild and the group)"))
 	print("  /ac sync — " .. ns.T("scambia i dati con l'app (salva e ricarica)", "exchanges data with the app (saves and reloads)") .. APP)
 	print("  /ac shop — " .. ns.T("lista della spesa del piano", "the plan's shopping list") .. APP)
 	print("  /ac recipes — " .. ns.T("ricette in vendita che si ripagano per le tue professioni", "recipes on sale that pay for themselves for your professions") .. APP)
@@ -196,6 +197,8 @@ local function handler(msg)
 		if ns.World then ns.World.Farm(rest) end
 	elseif cmd == "about" or cmd == "info" then
 		if ns.World then ns.World.About() end
+	elseif cmd == "version" or cmd == "versione" then
+		if ns.Updates then ns.Updates.Report() end
 	elseif cmd == "route" then
 		local arg = rest:lower()
 		if arg == "clear" then
