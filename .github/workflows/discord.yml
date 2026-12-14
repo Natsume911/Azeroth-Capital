@@ -1,0 +1,140 @@
+name: Discord
+
+# Posts to the project's Discord server through two webhooks (repository
+# secrets; nothing is posted while they are missing):
+#
+# - DISCORD_WEBHOOK_RELEASES (the announcements channel): a release once
+#   its files are attached, and a new guide on the website.
+# - DISCORD_WEBHOOK_FEEDBACK (the feedback forum): every new issue.
+#
+# Text written by others (issue titles and bodies) reaches the scripts only
+# through environment variables and jq, never through the workflow's own
+# expressions, and every message is sent with mentions turned off.
+on:
+  # The Release workflow runs twice for one release (the published release
+  # and its tag): only the run started by the release announces it.
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+  push:
+    branches: [main]
+    paths: ["site/content/guides/en/*.md"]
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: discord-${{ github.event_name }}-${{ github.event.issue.number || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'release' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_RELEASES }}
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.workflow_run.head_branch }}
+    steps:
+      - name: Webhook set up?
+        id: ready
+        run: |
+          if [ -n "$WEBHOOK" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "::notice::DISCORD_WEBHOOK_RELEASES is missing: nothing posted."; echo "ok=false" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.ready.outputs.ok == 'true'
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Announce the release
+        if: steps.ready.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          case "$TAG" in v[0-9]*) ;; *) TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name) ;; esac
+          VERSION="${TAG#v}"
+          # The bold title of each bullet of this version's CHANGELOG section.
+          POINTS=$(awk -v v="## $VERSION" '
+            $0 == v { on = 1; next }
+            on && /^## / { exit }
+            on && /^- \*\*/ { line = $0; sub(/^- \*\*/, "", line); sub(/\*\*.*/, "", line); sub(/[.:]$/, "", line); print "• " line }
+          ' CHANGELOG.md | head -n 8)
+          [ -n "$POINTS" ] || POINTS="• See what changed: https://azerothcapital.com/changelog/"
+          jq -n --arg v "$VERSION" --arg points "$POINTS" '{
+            username: "Azeroth Capital",
+            allowed_mentions: { parse: [] },
+            embeds: [{
+              title: ("Azeroth Capital " + $v + " is out"),
+              url: "https://azerothcapital.com/download/",
+              color: 13145663,
+              description: ($points + "\n\n**Download:** https://azerothcapital.com/download/\n**What changed:** https://azerothcapital.com/changelog/\nThe Mac and Windows apps update themselves; the addon is on CurseForge too.")
+            }]
+          }' > payload.json
+          curl -fsS -H "Content-Type: application/json" --data @payload.json "$WEBHOOK" > /dev/null
+          echo "Announced $VERSION."
+
+  guide:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    env:
+      WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_RELEASES }}
+      BEFORE: ${{ github.event.before }}
+    steps:
+      - name: Webhook set up?
+        id: ready
+        run: |
+          if [ -n "$WEBHOOK" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "::notice::DISCORD_WEBHOOK_RELEASES is missing: nothing posted."; echo "ok=false" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.ready.outputs.ok == 'true'
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Only guides that are new in this push are announced (an edit is not).
+      - name: Announce new guides
+        if: steps.ready.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then echo "No earlier commit to compare with."; exit 0; fi
+          git diff --name-only --diff-filter=A "$BEFORE" HEAD -- 'site/content/guides/en/*.md' | while read -r file; do
+            slug=$(basename "$file" .md)
+            title=$(awk -F': ' '/^title: / { sub(/^title: /, ""); print; exit }' "$file")
+            description=$(awk -F': ' '/^description: / { sub(/^description: /, ""); print; exit }' "$file")
+            jq -n --arg t "$title" --arg d "$description" --arg u "https://azerothcapital.com/guides/$slug/" '{
+              username: "Azeroth Capital",
+              allowed_mentions: { parse: [] },
+              embeds: [{ title: ("New guide: " + $t), url: $u, color: 13145663, description: ($d + "\n\n" + $u) }]
+            }' > payload.json
+            curl -fsS -H "Content-Type: application/json" --data @payload.json "$WEBHOOK" > /dev/null
+            echo "Announced $slug."
+          done
+
+  issue:
+    if: github.event_name == 'issues'
+    runs-on: ubuntu-latest
+    env:
+      WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_FEEDBACK }}
+      TITLE: ${{ github.event.issue.title }}
+      BODY: ${{ github.event.issue.body }}
+      URL: ${{ github.event.issue.html_url }}
+      LABELS: ${{ join(github.event.issue.labels.*.name, ', ') }}
+    steps:
+      - name: Post the issue to the feedback forum
+        run: |
+          set -euo pipefail
+          if [ -z "$WEBHOOK" ]; then echo "::notice::DISCORD_WEBHOOK_FEEDBACK is missing: nothing posted."; exit 0; fi
+          jq -n --arg title "$TITLE" --arg body "$BODY" --arg url "$URL" --arg labels "$LABELS" '
+            def clean: gsub("[\u0000-\u0008\u000b\u000c\u000e-\u001f]"; "") | gsub("@"; "@​");
+            ($title | clean) as $t
+            | ($body | clean) as $b
+            | {
+                username: "Azeroth Capital Feedback",
+                allowed_mentions: { parse: [] },
+                thread_name: ("[GitHub] " + $t)[0:100],
+                content: (("**From GitHub" + (if $labels != "" then " (" + $labels + ")" else "" end) + "**: " + $url + "\n\n" + $b)[0:1900])
+              }' > payload.json
+          curl -fsS -H "Content-Type: application/json" --data @payload.json "$WEBHOOK?wait=true" > /dev/null
+          echo "Posted."
