@@ -100,6 +100,10 @@ Tooltips and the terminal use the scan's prices at once when they are newer than
 
 A watchdog gives up a scan that hears nothing for a minute (no answer, or a read that broke half-way); it looks again every minute while a scan runs, and before any new one.
 
+## Vendor flipping
+
+The terminal's *Arbitraggio* / *Vendor flip* tab (`/ac vendor`, the *Vendor* button on the auction house's window, a click on an alert) lists the listings that cost less than what a merchant pays for the same units, found by the full scan in the same pass: the merchant's price is the game client's own (`sellPrice`), loaded for items the client lacks and never guessed; the profit is whole copper on the listing's real units (a commodity's price levels, an item's auction whole), with no minimum of anything. Above the table, how many, the capital, the profit, the best one and what your gold less the reserve earns (exact, or the best found when the search stops); a click on a header sorts, a right click cycles its filter. At the auction house a click on a row searches it again and says what earns now; **Buy** (and **Confirm** for a commodity, after the server's final price) stays your click, and a line that no longer earns is withdrawn. New opportunities after a scan are alerted (a chat line and a notice, a sound if you want; thresholds on the tab); the minimap button counts them. What you bought for a merchant and what merchants paid is recorded for the app's accounts. Details, decisions and limits: [VENDOR_FLIPPING.md](VENDOR_FLIPPING.md).
+
 ## On its own, without the app
 
 The addon keeps, for each house it scans, a record a day of every item: its market value, lowest price, units on sale and the units that went between two scans of that house a few hours apart (six at most). From that week:
@@ -437,6 +441,7 @@ The addon's panels are off by default (see [In the game's own windows](#in-the-g
 | `/ac tooltip` | the tooltip's block (what to do, price, sales a day) on/off |
 | `/ac ah` | the Auction panel on/off (turning it on turns the panels on) |
 | `/ac notices` | notices from the app's last export (undercut auctions…) (app) |
+| `/ac vendor` · `/ac vendor diag` · `alerts` · `sound` · `reserve` · `bags` | the terminal on its *Arbitraggio* / *Vendor flip* tab; `diag`: the last scan's numbers (listings, items, merchant prices known and missing, coverage, requests pending, errors, prices changed by Blizzard, time); `alerts`, `sound`: its alerts and their sound on/off; `reserve`: the gold kept (0, 10, 25, 50 %); `bags`: fit the plan in the free bag slots on/off ([Vendor flipping](#vendor-flipping)) |
 | `/ac servizi` · `/ac services` | the terminal on its *Servizi* / *Services* tab: the enchanting requests now, this week's counts, your services ([The terminal](#the-terminal)) |
 | `/ac sound` | alert sound on/off |
 | `/ac craft` | the Profession panel on/off (turning it on turns the panels on) |
@@ -494,7 +499,14 @@ AzerothCapitalDB = {
   },
   schematics = { [recipeID] = { name, prof, out = itemID, min, max, r = { { itemID, qty }, … } } },
   points = { { id, zone, map = uiMapID, x, y (0–100), name, kind, at, by = guid }, … },  -- max 2000
-  items = { [itemID] = { s = vendor sell price, r = required level, c = class, u = subclass, q, st = stack size, b = binding, t }, … },  -- max 20 000
+  items = { [itemID] = { s = vendor sell price (0: no merchant buys it), v = client build number it was read under, n = name (client's language),
+                         r = required level, c = class, u = subclass, q, st = stack size, b = binding, t }, … },  -- max 20 000
+  flips = { last = { at, m = market, b = build, gold, reserve, pct, slots, l = { { item, variant or nil, units, buyout }, … },  -- vendor flipping
+                     p = { ["item|variant"] = merchant price }, s = { ["item|variant"] = "live"|"cache"|"checked" },
+                     st = { [item] = stack }, cm = { [item] = 1 commodity | 0 }, diag = { listings, items, priced, unsellable, missing, … } },
+            log = { { at, g = character GUID, e = "d" found|"x" withdrawn|"b" bought|"s" sold to a merchant, i, k = variant,
+                      n = units, c = cost, p = profit, r = money received, d = when found, m = market, why = "gone"|"changed"|"none" }, … },  -- 500, 30 days
+            open = { [key] = { d, i, k, n, c, p, m } }, hold = { [item] = { n, c, at } }, seen = { [key] = at } },
   merchants = { [npcID] = { name, at, faction, b = "1.60.1.71309" (the client's version and build it was seen under), c = guid (who saw it),
                 items = { { i, n = stack, p = price in copper, a = available, f = Favor }, … },
                 own = { [guid] = { at, b, f = faction, p = { [itemID] = price } }, … } }, … },  -- max 300; `own`: the gold prices other characters paid at their own visit (reputation discounts), at most 4

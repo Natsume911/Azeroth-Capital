@@ -244,6 +244,9 @@ function Q.Record(itemID, quantity, copper, vendor)
 		if e and e.i == itemID and e.k then entry.k = e.k end
 		local ok, de = pcall(toDisenchant, itemID)
 		if ok and de then entry.de = true end
+		-- Bought to sell to a merchant (Vendor.lua): `vf`.
+		local okv, vf = pcall(function() return ns.Vendor and ns.Vendor.TagPurchase(itemID, quantity, copper) end)
+		if okv and vf then entry.vf = true end
 		if ns.Play then ns.Play.Count("buys") end
 	end
 	p.log[#p.log + 1] = entry
@@ -1116,7 +1119,7 @@ function Q.ItemRows(itemKey)
 		local r = C_AuctionHouse.GetItemSearchResultInfo(itemKey, idx)
 		if r and r.buyoutAmount and r.buyoutAmount > 0 then
 			local qty = r.quantity or 1
-			rows[#rows + 1] = { unit = math.floor(r.buyoutAmount / qty), qty = qty, own = r.containsOwnerItem == true, auctionID = r.auctionID, buyout = r.buyoutAmount }
+			rows[#rows + 1] = { unit = math.floor(r.buyoutAmount / qty), qty = qty, own = r.containsOwnerItem == true, auctionID = r.auctionID, buyout = r.buyoutAmount, link = r.itemLink }
 		end
 	end
 	return rows
@@ -1160,7 +1163,7 @@ end
 
 function Q.BuyCurrent()
 	local e = Q.Current()
-	if not e or Q.pending then return false end
+	if not e or Q.pending or (ns.Vendor and ns.Vendor.Busy()) then return false end
 	-- A line of the plan's sets buys only while its whole set still fits.
 	if e.set then
 		Q.RefreshSets()

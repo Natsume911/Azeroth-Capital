@@ -30,12 +30,21 @@ local function countItems()
 	return n
 end
 
+-- The client's build number: facts read under another build are read
+-- again (a patch can change a merchant's price).
+local function buildNumber()
+	if not GetBuildInfo then return nil end
+	local _, number = GetBuildInfo()
+	return tonumber(number)
+end
+
 -- Records the facts of one item, now or when the client has loaded it.
-function ns.NoteItem(itemID)
+-- `force`: read again even if recent (Vendor.lua, a price that changed).
+function ns.NoteItem(itemID, force)
 	if not (ns.db and itemID and C_Item and C_Item.GetItemInfo) then return end
 	ns.db.items = ns.db.items or {}
 	local known = ns.db.items[itemID]
-	if known and ns.Now() - (known.t or 0) < REFRESH then return end
+	if not force and known and known.v == buildNumber() and ns.Now() - (known.t or 0) < REFRESH then return end
 	itemCount = itemCount or countItems()
 	if not known and itemCount >= MAX_ITEMS then return end
 	local name, _, quality, level, minLevel, _, _, stack, equipLoc, _, sellPrice, classID, subclassID, bindType = C_Item.GetItemInfo(itemID)
@@ -50,7 +59,11 @@ function ns.NoteItem(itemID)
 	pending[itemID] = nil
 	if not known then itemCount = itemCount + 1 end
 	ns.db.items[itemID] = {
+		-- What a merchant pays for one unit (the client's sellPrice; 0: no
+		-- merchant buys it), read under client build `v`, at `t`.
 		s = sellPrice or 0,
+		v = buildNumber(),
+		n = type(name) == "string" and ns.Plain(name):sub(1, 80) or nil,
 		r = minLevel or 0,
 		c = classID,
 		u = subclassID,

@@ -37,6 +37,9 @@ local CHECKS = {
 	-- (Resale.lua): without these the labels and the tooltip line are off.
 	{ { "Mercante: cosa rivendere all'asta", "Merchant: what to resell at auction" }, { "GetMerchantNumItems", "GetMerchantItemID", "C_MerchantFrame.GetItemInfo" } },
 	{ { "Oggetti", "Items" }, { "C_Item.GetItemInfo", "C_Item.GetItemInfoInstant", "C_Item.GetDetailedItemLevelInfo" } },
+	-- Vendor flipping: the full scan's listings with their links, the
+	-- merchant's price from the client (loaded on demand), the purchase.
+	{ { "Arbitraggio NPC", "Vendor flipping" }, { "C_AuctionHouse.GetReplicateItemInfo", "C_AuctionHouse.GetReplicateItemLink", "C_Item.GetItemInfo", "C_Item.RequestLoadItemDataByID", "C_AuctionHouse.StartCommoditiesPurchase", "C_AuctionHouse.PlaceBid" } },
 	{ { "Equipaggiamento", "Gear" }, { "GetInventoryItemLink" } },
 	{ { "Statistiche", "Stats" }, { "UnitStat", "UnitArmor" } },
 	-- The game's own calendar (holidays, the Darkmoon Faire, other world
@@ -50,8 +53,8 @@ local CHECKS = {
 local MODULES = {
 	{ "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
 	{ "Market.lua", "GetPrice" }, { "Items.lua", "Items" }, { "Routes.lua", "Mark" }, { "Places.lua", "Places" }, { "AuctionQueue.lua", "Queue" }, { "Auctions.lua", "Auctions" },
-	{ "Windows.lua", "Windows" }, { "Leveling.lua", "Leveling" }, { "Trainer.lua", "Trainer" }, { "SkillData.lua", "SkillData" }, { "RankGuide.lua", "RankGuide" }, { "Planner.lua", "Planner" }, { "MapArt.lua", "MapArt" }, { "MapPins.lua", "MapPins" }, { "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Scan.lua", "Scan" }, { "Guard.lua", "Guard" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
-	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Native.lua", "Native" }, { "NativeAuction.lua", "NativeAuction" }, { "NativeCraft.lua", "NativeCraft" }, { "Disenchant.lua", "Disenchant" }, { "Resale.lua", "Resale" }, { "World.lua", "World" }, { "Sessions.lua", "Farming" }, { "Services.lua", "Services" }, { "Calendar.lua", "Calendar" }, { "Terminal.lua", "Terminal" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
+	{ "Windows.lua", "Windows" }, { "Leveling.lua", "Leveling" }, { "Trainer.lua", "Trainer" }, { "SkillData.lua", "SkillData" }, { "RankGuide.lua", "RankGuide" }, { "Planner.lua", "Planner" }, { "MapArt.lua", "MapArt" }, { "MapPins.lua", "MapPins" }, { "AuctionUI.lua", "AuctionUI" }, { "Auctionator.lua", "Auctionator" }, { "Scan.lua", "Scan" }, { "Vendor.lua", "Vendor" }, { "Guard.lua", "Guard" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
+	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Native.lua", "Native" }, { "NativeAuction.lua", "NativeAuction" }, { "NativeCraft.lua", "NativeCraft" }, { "Disenchant.lua", "Disenchant" }, { "Resale.lua", "Resale" }, { "World.lua", "World" }, { "Sessions.lua", "Farming" }, { "Services.lua", "Services" }, { "Calendar.lua", "Calendar" }, { "Terminal.lua", "Terminal" }, { "VendorUI.lua", "VendorUI" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
 }
 
 function ns.MissingFiles()

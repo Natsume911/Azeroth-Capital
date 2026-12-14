@@ -56,6 +56,10 @@ pub struct ImportReport {
     /// Enchanting services new to the app (each also in the ledger).
     #[serde(default)]
     pub services: u32,
+    /// Lines of the vendor flipping record new to the app (each sale to a
+    /// merchant also in the ledger).
+    #[serde(default)]
+    pub flips: u32,
 }
 
 /// The in-game scan as a market snapshot of its house. One scan cannot tell
@@ -386,6 +390,11 @@ impl Engine {
         // hours of the last 30 days, the weeks of the player's record.
         let (services, entries) = self.keep_services(&export.services, &export.services_removed, &export.effects)?;
         report.services = services;
+        report.ledger_new += entries;
+        // Vendor flipping: the last scan's listings under the merchant's
+        // price, the record, each sale to a merchant in the ledger once.
+        let (flips, entries) = self.keep_flips(&export, now)?;
+        report.flips = flips;
         report.ledger_new += entries;
         let demand: Vec<_> = export
             .demand

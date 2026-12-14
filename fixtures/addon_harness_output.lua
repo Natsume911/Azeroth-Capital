@@ -306,6 +306,16 @@ AzerothCapitalDB = {
 		["locale"] = "itIT",
 		["region"] = "eu",
 	},
+	["flips"] = {
+		["hold"] = {
+		},
+		["log"] = {
+		},
+		["open"] = {
+		},
+		["seen"] = {
+		},
+	},
 	["itemStats"] = {
 		["15210|of the Monkey"] = {
 			["at"] = 1765000000,
@@ -335,101 +345,119 @@ AzerothCapitalDB = {
 			["b"] = 0,
 			["c"] = 7,
 			["l"] = 5,
+			["n"] = "Silverleaf",
 			["q"] = 1,
 			["r"] = 0,
 			["s"] = 4,
 			["st"] = 20,
 			["t"] = 1765000000,
 			["u"] = 9,
+			["v"] = 71309,
 		},
 		[2447] = {
 			["b"] = 0,
 			["c"] = 7,
 			["l"] = 5,
+			["n"] = "Peacebloom",
 			["q"] = 1,
 			["r"] = 0,
 			["s"] = 5,
 			["st"] = 20,
 			["t"] = 1765000000,
 			["u"] = 9,
+			["v"] = 71309,
 		},
 		[3371] = {
 			["b"] = 0,
 			["c"] = 7,
 			["l"] = 1,
+			["n"] = "Empty Vial",
 			["q"] = 1,
 			["r"] = 0,
 			["s"] = 1,
 			["st"] = 20,
 			["t"] = 1765000000,
 			["u"] = 11,
+			["v"] = 71309,
 		},
 		[4368] = {
 			["b"] = 2,
 			["c"] = 4,
 			["e"] = "INVTYPE_HEAD",
 			["l"] = 28,
+			["n"] = "Flying Tiger Goggles",
 			["q"] = 2,
 			["r"] = 23,
 			["s"] = 1012,
 			["st"] = 1,
 			["t"] = 1765000000,
 			["u"] = 2,
+			["v"] = 71309,
 		},
 		[6948] = {
 			["b"] = 1,
 			["c"] = 15,
 			["l"] = 1,
+			["n"] = "Hearthstone",
 			["q"] = 1,
 			["r"] = 0,
 			["s"] = 0,
 			["st"] = 1,
 			["t"] = 1765000000,
 			["u"] = 0,
+			["v"] = 71309,
 		},
 		[7909] = {
 			["b"] = 0,
 			["c"] = 7,
 			["l"] = 30,
+			["n"] = "Aquamarine",
 			["q"] = 2,
 			["r"] = 0,
 			["s"] = 500,
 			["st"] = 20,
 			["t"] = 1765000000,
 			["u"] = 4,
+			["v"] = 71309,
 		},
 		[12360] = {
 			["b"] = 0,
 			["c"] = 7,
 			["l"] = 55,
+			["n"] = "Arcanite Bar",
 			["q"] = 2,
 			["r"] = 0,
 			["s"] = 2000,
 			["st"] = 20,
 			["t"] = 1765000000,
 			["u"] = 7,
+			["v"] = 71309,
 		},
 		[262902] = {
 			["b"] = 0,
 			["c"] = 15,
 			["l"] = 1,
+			["n"] = "Forged Delivery Receipt",
 			["q"] = 1,
 			["r"] = 0,
 			["s"] = 0,
 			["st"] = 20,
 			["t"] = 1765000000,
 			["u"] = 0,
+			["v"] = 71309,
 		},
 		[271621] = {
 			["b"] = 1,
 			["c"] = 15,
 			["l"] = 1,
+			["n"] = "Alchemy Certification",
 			["q"] = 3,
 			["r"] = 0,
 			["s"] = 0,
 			["st"] = 1,
 			["t"] = 1765000000,
 			["u"] = 0,
+			["v"] = 71309,
 		},
 	},
 	["merchants"] = {
@@ -577,7 +605,7 @@ AzerothCapitalDB = {
 			[17] = "client 1.60.1 (71309), interface 16001",
 			[18] = "locale itIT",
 		},
-		["ok"] = 24,
+		["ok"] = 25,
 		["r"] = {
 			[1] = {
 				["n"] = "File dell'addon",
@@ -632,124 +660,128 @@ AzerothCapitalDB = {
 				["ok"] = true,
 			},
 			[14] = {
-				["n"] = "Equipaggiamento",
+				["n"] = "Arbitraggio NPC",
 				["ok"] = true,
 			},
 			[15] = {
-				["n"] = "Statistiche",
+				["n"] = "Equipaggiamento",
 				["ok"] = true,
 			},
 			[16] = {
-				["n"] = "Calendario del gioco",
+				["n"] = "Statistiche",
 				["ok"] = true,
 			},
 			[17] = {
+				["n"] = "Calendario del gioco",
+				["ok"] = true,
+			},
+			[18] = {
 				["n"] = "Nel gioco: Tooltip: cosa fare con l'oggetto",
 				["ok"] = true,
 				["x"] = "agganciato",
 			},
-			[18] = {
+			[19] = {
 				["n"] = "Nel gioco: Asta: lista della spesa sopra la ricerca",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseFrame.SearchBar",
 			},
-			[19] = {
+			[20] = {
 				["n"] = "Nel gioco: Asta: quantità e prezzo massimo quando compri",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseFrame.CommoditiesBuyFrame",
 			},
-			[20] = {
+			[21] = {
 				["n"] = "Nel gioco: Asta: prezzo scritto quando vendi",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseFrame.CommoditiesSellFrame.PriceInput",
 			},
-			[21] = {
+			[22] = {
 				["n"] = "Nel gioco: Asta: angolo d'oro su cosa vendere",
 				["ok"] = false,
 				["x"] = "spento: manca ContainerFrameUtil_EnumerateContainerFrames",
 			},
-			[22] = {
+			[23] = {
 				["n"] = "Nel gioco: Asta: chi vende sotto di te, nella scheda Aste",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseFrame.AuctionsFrame",
 			},
-			[23] = {
+			[24] = {
 				["n"] = "Nel gioco: Professione: profitto nell'elenco delle ricette",
 				["ok"] = false,
 				["x"] = "spento: manca ProfessionsFrame.CraftingPage",
 			},
-			[24] = {
+			[25] = {
 				["n"] = "Nel gioco: Professione: quantità del piano nel riquadro",
 				["ok"] = false,
 				["x"] = "spento: manca ProfessionsFrame.CraftingPage",
 			},
-			[25] = {
+			[26] = {
 				["n"] = "Nel gioco: Professione: una riga nei dettagli",
 				["ok"] = false,
 				["x"] = "spento: manca ProfessionsFrame.CraftingPage",
 			},
-			[26] = {
+			[27] = {
 				["n"] = "Nel gioco: Istruttore: costo e profitto di ogni ricetta",
 				["ok"] = true,
 				["x"] = "in attesa: si aggancia quando apri un istruttore",
 			},
-			[27] = {
+			[28] = {
 				["n"] = "Nel gioco: Istruttore: materiali e resa nel tooltip",
 				["ok"] = false,
 				["x"] = "spento: manca GameTooltip",
 			},
-			[28] = {
+			[29] = {
 				["n"] = "Nel gioco: Disincanto: i tuoi risultati",
 				["ok"] = true,
 				["x"] = "agganciato",
 			},
-			[29] = {
+			[30] = {
 				["n"] = "Nel gioco: Asta: comprarlo per disincantare",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseUtil",
 			},
-			[30] = {
+			[31] = {
 				["n"] = "Nel gioco: Mercante: guadagno all'asta sulla merce",
 				["ok"] = false,
 				["x"] = "spento: manca MerchantFrame",
 			},
-			[31] = {
+			[32] = {
 				["n"] = "Nel gioco: Mercante: una riga nel tooltip della merce",
 				["ok"] = false,
 				["x"] = "spento: manca GameTooltip",
 			},
-			[32] = {
+			[33] = {
 				["n"] = "Nel gioco: Tooltip delle creature: quanto vale un'uccisione",
 				["ok"] = true,
 				["x"] = "agganciato",
 			},
-			[33] = {
+			[34] = {
 				["n"] = "Catalogo del mondo (Efficient Games)",
 				["ok"] = false,
 				["x"] = "spento: manca C_AddOns.LoadAddOn",
 			},
-			[34] = {
+			[35] = {
 				["n"] = "Sessioni di farming: il tuo ritmo",
 				["ok"] = true,
 				["x"] = "registra da sé: nessuna sessione ancora (uccidi, raccogli o pesca nel mondo aperto)",
 			},
-			[35] = {
+			[36] = {
 				["n"] = "Richieste di incantamento: la chat",
 				["ok"] = true,
 				["x"] = "pronto: legge la chat per chi ha Incantamento",
 			},
-			[36] = {
+			[37] = {
 				["n"] = "Scambio: servizi di incantamento",
 				["ok"] = true,
 				["x"] = "0 servizi registrati",
 			},
-			[37] = {
+			[38] = {
 				["n"] = "Talenti",
 				["ok"] = true,
 				["x"] = "classic",
 			},
 		},
-		["total"] = 37,
+		["total"] = 38,
 		["v"] = "0.7.0",
 	},
 	["settings"] = {

@@ -9,7 +9,7 @@ local RULESETS = { auto = true, normal = true, pvp = true, rp = true, ["rp-pvp"]
 local function help(all)
 	if not all then
 		ns.Print(ns.T("comandi (il resto è nelle finestre del gioco: tooltip, professione, casa d'aste):", "commands (the rest is in the game's own windows: tooltips, the profession window, the auction house):"))
-		print("  /ac — " .. ns.T("il terminale: Oggi, Mercato, Produzione, Vendi, Servizi", "the terminal: Today, Market, Production, Sell, Services"))
+		print("  /ac — " .. ns.T("il terminale: Oggi, Mercato, Produzione, Vendi, Arbitraggio (/ac vendor), Servizi", "the terminal: Today, Market, Production, Sell, Vendor flip (/ac vendor), Services"))
 		print("  /ac options — " .. ns.T("le opzioni, ognuna con la sua spiegazione", "the options, each with what it does"))
 		print("  /ac scan — " .. ns.T("legge tutti i prezzi della casa d'aste (alla casa d'aste)", "reads every price of the auction house (at the auction house)"))
 		print("  /ac price <" .. ns.T("oggetto", "item") .. "> — " .. ns.T("prezzo dalla tua scansione", "price from your scan"))
@@ -21,11 +21,13 @@ local function help(all)
 	end
 	local APP = " " .. ns.T("(app)", "(app)")
 	ns.Print(ns.T("tutti i comandi; (app): serve l'app desktop gratuita, ", "every command; (app): needs the free desktop app, ") .. ns.APP_URL)
-	print("  /ac — " .. ns.T("apre o chiude il terminale (Oggi, Mercato, Produzione, Vendi, Servizi)", "opens or closes the terminal (Today, Market, Production, Sell, Services)"))
+	print("  /ac — " .. ns.T("apre o chiude il terminale (Oggi, Mercato, Produzione, Vendi, Arbitraggio, Servizi)", "opens or closes the terminal (Today, Market, Production, Sell, Vendor flip, Services)"))
 	print("  /ac help — " .. ns.T("i comandi principali; /ac help all: questo elenco", "the main commands; /ac help all: this list"))
 	print("  /ac options — " .. ns.T("la pagina delle opzioni: ogni interruttore con la sua spiegazione", "the options page: every switch with what it does"))
 	print("  /ac panels — " .. ns.T("i pannelli dell'addon si aprono da soli on/off (spenti di base)", "the addon's panels open by themselves on/off (off by default)"))
 	print("  /ac scan — " .. ns.T("scansione completa della casa d'aste (alla casa d'aste, una ogni 15 min)", "full auction house scan (at the auction house, one every 15 min)"))
+	print("  /ac vendor [diag|alerts|sound|reserve|bags] — " .. ns.T("arbitraggio NPC: la lista, i numeri dell'ultima scansione, avvisi on/off, suono on/off, riserva di oro, limite alle borse",
+		"vendor flipping: the list, the last scan's numbers, alerts on/off, sound on/off, gold reserve, bag limit"))
 	print("  /ac autoscan — " .. ns.T("scansione da sola quando apri la casa d'aste on/off", "scan by itself when the auction house opens on/off"))
 	print("  /ac price <" .. ns.T("oggetto", "item") .. "> — " .. ns.T("prezzo dalla tua scansione", "price from your scan"))
 	print("  /ac status — " .. ns.T("cosa è stato registrato", "what has been recorded"))
@@ -318,6 +320,22 @@ local function handler(msg)
 		if S.Toggle() and not S.Enchanter() then
 			ns.Print(ns.T("Questo personaggio non ha Incantamento, o non hai ancora aperto la sua finestra: il pannello apre «Cerco un incantamento», il costo di un incantamento e la richiesta pronta per Commercio.",
 				"This character has no Enchanting, or its window was never opened: the panel opens on «Looking for an enchant», what an enchant costs and a request ready for Trade."))
+		end
+	elseif cmd == "vendor" or cmd == "npc" or cmd == "arbitraggio" then
+		local V = ns.Vendor
+		local arg = (rest or ""):lower()
+		if arg == "diag" then
+			for _, line in ipairs(V.DiagLines()) do ns.Print(line) end
+		elseif arg == "alerts" or arg == "avvisi" then
+			ns.Print(V.ToggleAlerts() and ns.T("Avvisi dell'arbitraggio NPC attivi.", "Vendor flipping alerts on.") or ns.T("Avvisi dell'arbitraggio NPC spenti.", "Vendor flipping alerts off."))
+		elseif arg == "sound" or arg == "suono" then
+			ns.Print(V.ToggleSound() and ns.T("Suono degli avvisi dell'arbitraggio NPC attivo.", "Vendor flipping alert sound on.") or ns.T("Suono degli avvisi dell'arbitraggio NPC spento.", "Vendor flipping alert sound off."))
+		elseif arg == "reserve" or arg == "riserva" then
+			ns.Print(string.format(ns.T("Riserva di oro: %d%% (non si spende per l'arbitraggio).", "Gold reserve: %d%% (not spent on vendor flips)."), V.CycleReserve()))
+		elseif arg == "bags" or arg == "borse" then
+			ns.Print(V.ToggleBags() and ns.T("Il piano sta nelle borse libere.", "The plan fits in the free bag slots.") or ns.T("Il piano non guarda le borse (gli acquisti arrivano per posta).", "The plan ignores the bags (purchases arrive by mail)."))
+		elseif not ns.Terminal.ShowTab("vendor") then
+			return
 		end
 	elseif cmd == "servizi" or cmd == "services" then
 		-- The terminal on its Services tab: the requests now, the week, your

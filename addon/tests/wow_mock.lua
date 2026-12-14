@@ -310,7 +310,12 @@ C_AuctionHouse = {
 	GetReplicateItemInfo = function(i)
 		local r = M.replicate[i + 1]
 		if not r then return nil end
-		return "Item", 0, r.count, 1, true, 1, 0, 0, 0, r.buyout, 0, false, nil, "Seller", nil, 0, r.itemID, true
+		return "Item", 0, r.count, 1, true, 1, 0, 0, 0, r.buyout, 0, false, nil, r.owner or "Seller", nil, 0, r.itemID, true
+	end,
+	GetReplicateItemLink = function(i)
+		local r = M.replicate[i + 1]
+		if not r then return nil end
+		return r.link or M.link(r.itemID, r.bonus, r.suffix)
 	end,
 	QueryOwnedAuctions = function() M.ownedQueried = M.ownedQueried + 1 end,
 	GetOwnedAuctions = function() return M.owned end,

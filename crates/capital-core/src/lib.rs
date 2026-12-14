@@ -48,6 +48,7 @@ pub mod stats;
 pub mod track;
 pub mod trading;
 pub mod velocity;
+pub mod vendor_flip;
 pub mod weekly;
 pub mod world;
 

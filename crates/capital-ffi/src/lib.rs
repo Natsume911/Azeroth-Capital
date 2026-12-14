@@ -394,6 +394,13 @@ impl AzerothEngine {
         Ok(self.inner.farm_index(&market_key(&market)?, character_id.as_deref(), now())?.into())
     }
 
+    /// The Vendor Flipping page: the last in-game scan's listings under
+    /// the merchant's price (worked out again with the addon's rules), the
+    /// plan with the character's gold, the record and its numbers.
+    pub fn vendor_flip_view(&self) -> Result<VendorFlipDto> {
+        Ok(self.inner.vendor_flip_view(now())?.into())
+    }
+
     /// The Services page: the enchanting services of a character (every
     /// character's with none) and the requests the addon heard in chat,
     /// with each formula's price at the market's house.
@@ -1115,6 +1122,7 @@ fn import_result(r: capital_engine::ImportReport) -> ImportResult {
         farm_sessions: r.farm_sessions,
         yield_sessions: r.yield_sessions,
         services: r.services,
+        flips: r.flips,
         warnings: r.warnings,
         addon_version: r.addon_version,
         client_build: r.client_build,

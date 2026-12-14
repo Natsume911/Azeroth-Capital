@@ -2813,6 +2813,69 @@ impl Store {
         Ok(n)
     }
 
+    /// The vendor flipping record, new lines added and those the addon
+    /// says more of (a sale a buyback shrank) replaced. Returns how many
+    /// lines were new.
+    pub fn upsert_flip_events(&mut self, events: &[capital_core::vendor_flip::FlipEvent]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut new = 0;
+        {
+            let mut exists = tx.prepare_cached("SELECT 1 FROM flip_event WHERE character_id = ?1 AND at = ?2 AND kind = ?3 AND item_id = ?4 AND variant = ?5")?;
+            let mut put = tx.prepare_cached(
+                "INSERT OR REPLACE INTO flip_event(character_id, at, kind, item_id, variant, units, cost, profit, revenue, found_at, market, why)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            )?;
+            for e in events {
+                let who = e.character_id.clone().unwrap_or_default();
+                let key = params![who, e.at, e.kind.code(), e.item_id, e.variant];
+                if !exists.exists(key)? {
+                    new += 1;
+                }
+                put.execute(params![who, e.at, e.kind.code(), e.item_id, e.variant, e.units as i64, e.cost, e.profit, e.revenue, e.found_at, e.market, e.why])?;
+            }
+        }
+        tx.commit()?;
+        Ok(new)
+    }
+
+    /// The vendor flipping record since `since`, oldest first.
+    pub fn flip_events(&self, since: Timestamp) -> Result<Vec<capital_core::vendor_flip::FlipEvent>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT character_id, at, kind, item_id, variant, units, cost, profit, revenue, found_at, market, why
+             FROM flip_event WHERE at >= ?1 ORDER BY at, kind, item_id, variant",
+        )?;
+        let rows = stmt.query_map(params![since], |r| {
+            let who: String = r.get(0)?;
+            let kind: String = r.get(2)?;
+            Ok((who, kind, r.get::<_, Timestamp>(1)?, r.get::<_, u32>(3)?, r.get::<_, String>(4)?, r.get::<_, i64>(5)?, r.get::<_, i64>(6)?, r.get::<_, i64>(7)?, r.get::<_, Option<i64>>(8)?, r.get::<_, Option<i64>>(9)?, r.get::<_, Option<String>>(10)?, r.get::<_, Option<String>>(11)?))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (who, kind, at, item_id, variant, units, cost, profit, revenue, found_at, market, why) = row?;
+            let Some(kind) = capital_core::vendor_flip::EventKind::from_code(&kind) else { continue };
+            out.push(capital_core::vendor_flip::FlipEvent {
+                at,
+                character_id: (!who.is_empty()).then_some(who),
+                kind,
+                item_id,
+                variant,
+                units: units.max(0) as u64,
+                cost,
+                profit,
+                revenue,
+                found_at,
+                market,
+                why,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Drops the vendor flipping record older than `before`.
+    pub fn prune_flip_events(&self, before: Timestamp) -> Result<usize> {
+        Ok(self.conn.execute("DELETE FROM flip_event WHERE at < ?1", params![before])?)
+    }
+
     pub fn ledger(&self, from: Timestamp, to: Timestamp) -> Result<Vec<LedgerEntry>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT id, at, character_id, kind, item_id, item_name, quantity, amount, fee, counterparty, note

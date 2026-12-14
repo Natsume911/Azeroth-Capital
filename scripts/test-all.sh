@@ -16,7 +16,7 @@ LUAC="${LUAC:-luac5.1}"
 echo "==> Addon syntax (Lua 5.1)"
 for f in addon/AzerothCapital/*.lua addon/AzerothCapital/Data/*.lua addon/tests/world_fixture.lua; do "$LUAC" -p "$f"; done
 echo "==> Addon tests"
-(cd addon/tests && "$LUA" test_addon.lua && "$LUA" test_auction.lua && "$LUA" test_guard.lua && "$LUA" test_crafting.lua && "$LUA" test_recipes.lua && "$LUA" test_leveling.lua && "$LUA" test_planner.lua && "$LUA" test_security.lua && "$LUA" test_maps.lua && "$LUA" test_places.lua && "$LUA" test_windows.lua && "$LUA" test_parity.lua && "$LUA" test_history.lua && "$LUA" test_auctions.lua && "$LUA" test_native.lua && "$LUA" test_sets.lua && "$LUA" test_never_half_recipe.lua && "$LUA" test_economy.lua && "$LUA" test_disenchant.lua && "$LUA" test_resale.lua && "$LUA" test_calendar.lua && "$LUA" test_firstrun.lua && "$LUA" test_world.lua && "$LUA" test_sessions.lua && "$LUA" test_services.lua)
+(cd addon/tests && "$LUA" test_addon.lua && "$LUA" test_auction.lua && "$LUA" test_guard.lua && "$LUA" test_crafting.lua && "$LUA" test_recipes.lua && "$LUA" test_leveling.lua && "$LUA" test_planner.lua && "$LUA" test_security.lua && "$LUA" test_maps.lua && "$LUA" test_places.lua && "$LUA" test_windows.lua && "$LUA" test_parity.lua && "$LUA" test_history.lua && "$LUA" test_auctions.lua && "$LUA" test_native.lua && "$LUA" test_sets.lua && "$LUA" test_never_half_recipe.lua && "$LUA" test_economy.lua && "$LUA" test_disenchant.lua && "$LUA" test_resale.lua && "$LUA" test_calendar.lua && "$LUA" test_firstrun.lua && "$LUA" test_world.lua && "$LUA" test_sessions.lua && "$LUA" test_services.lua && "$LUA" test_vendor.lua)
 
 echo "==> Calendar from Blizzard's news: the parser on saved pages"
 python3 -I scripts/test_calendar_news.py
@@ -32,6 +32,7 @@ python3 scripts/gen-skill-data.py --check
 
 echo "==> Contract: addon output = golden file read by the engine tests"
 diff -u fixtures/addon_harness_output.lua addon/tests/out/AzerothCapital.lua
+diff -u fixtures/vendor_harness_output.lua addon/tests/out/Vendor.lua
 
 echo "==> Contract: engine-generated AppData.lua loads in Lua 5.1"
 TMP="$(mktemp -d)"

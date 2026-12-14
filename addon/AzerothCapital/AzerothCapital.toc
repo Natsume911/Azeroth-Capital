@@ -31,6 +31,7 @@ Auctions.lua
 AuctionUI.lua
 Auctionator.lua
 Scan.lua
+Vendor.lua
 History.lua
 Guard.lua
 Crafting.lua
@@ -52,6 +53,7 @@ Sessions.lua
 Services.lua
 Calendar.lua
 Terminal.lua
+VendorUI.lua
 Minimap.lua
 Options.lua
 Selftest.lua

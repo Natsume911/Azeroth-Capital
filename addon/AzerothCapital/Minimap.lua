@@ -71,6 +71,10 @@ function B.Tooltip(tt)
 	-- A new version of the desktop app, as the app found it.
 	local update = S and S.UpdateLine and S.UpdateLine()
 	if update then tt:AddLine(update, 1, 0.56, 0.19, true) end
+	-- Listings under the merchant's price at this house, from a fresh scan.
+	local flips, flipProfit = 0, 0
+	if ns.Vendor then flips, flipProfit = ns.Vendor.FreshCount() end
+	if flips > 0 then tt:AddLine(string.format(ns.T("Arbitraggio NPC: %d, +%s · /ac vendor", "Vendor flips: %d, +%s · /ac vendor"), flips, ns.Coins(flipProfit)), 0.25, 0.75, 0.5) end
 	-- Requests for an enchant this character can do, in the last 15 minutes.
 	local asks = ns.Services and ns.Services.Count and ns.Services.Count() or 0
 	if asks > 0 then tt:AddLine(string.format(ns.T("Richieste di incantamento: %d · /ac ench", "Enchanting requests: %d · /ac ench"), asks), 0.25, 0.75, 0.5) end
@@ -102,6 +106,11 @@ local function build()
 	border:SetSize(53, 53)
 	border:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
 	if b.SetHighlightTexture then b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight") end
+	-- The vendor flips found at this house: a green count on the edge.
+	b.badge = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	b.badge:SetPoint("TOPRIGHT", b, "TOPRIGHT", 2, 0)
+	b.badge:SetTextColor(0.4, 0.86, 0.5)
+	b.badge:Hide()
 	b:SetScript("OnClick", function(_, button)
 		if button == "RightButton" then
 			if ns.Terminal then ns.Safe(ns.Terminal.Toggle) end
@@ -129,6 +138,20 @@ local function build()
 	B.button = b
 	return b
 end
+
+-- The badge: how many vendor flips a fresh scan of this house found.
+function B.PaintBadge()
+	local b = B.button
+	if not (b and b.badge) then return end
+	local n = ns.Vendor and ns.Vendor.FreshCount() or 0
+	if n > 0 then
+		b.badge:SetText(n > 99 and "99+" or tostring(n))
+		b.badge:Show()
+	else
+		b.badge:Hide()
+	end
+end
+if ns.Vendor then ns.Vendor.OnChange(function() ns.Safe(B.PaintBadge) end) end
 
 function B.Show()
 	B.button = B.button or build()

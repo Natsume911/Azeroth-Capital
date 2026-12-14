@@ -56,6 +56,7 @@ pub mod tk_check;
 pub mod today;
 pub mod tuning;
 pub mod updates;
+pub mod vendor_flip;
 mod views;
 pub mod world;
 pub mod wow;

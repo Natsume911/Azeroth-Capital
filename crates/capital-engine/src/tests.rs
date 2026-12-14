@@ -3875,3 +3875,58 @@ fn gold_an_hour_answers_as_in_the_addon() {
         }
     }
 }
+
+/// Vendor flipping (capital-core vendor_flip.rs) answers the cases of
+/// `fixtures/parity.lua`'s `vendor_flip` as the addon's Vendor.lua does
+/// (addon/tests/test_parity.lua): the opportunities, their order, the
+/// purchases the gold pays for, whether the search finished.
+#[test]
+fn vendor_flipping_answers_the_shared_cases_as_the_addon_does() {
+    use capital_core::vendor_flip::{optimize, opportunities, Kind, Listing};
+    use capital_savedvars::lua::{LuaTable, LuaValue};
+    let text = include_str!("../../../fixtures/parity.lua");
+    let file = capital_savedvars::lua::parse_file(text).unwrap();
+    let parity = file.get("Parity").and_then(|v| v.as_table()).unwrap();
+    let cases: Vec<LuaTable> = parity.get("vendor_flip").and_then(|v| v.as_table()).unwrap().entries.values().filter_map(|v| v.as_table()).cloned().collect();
+    assert!(cases.len() >= 8);
+    let at = |t: &LuaTable, i: i64| t.get_index(i).and_then(LuaValue::as_i64);
+    let text_at = |t: &LuaTable, i: i64| t.get_index(i).and_then(LuaValue::as_str).unwrap_or("").to_string();
+    let list = |t: &LuaTable, k: &str| t.get(k).and_then(|v| v.as_table()).map(|t| t.entries.values().filter_map(|v| v.as_table()).cloned().collect::<Vec<_>>()).unwrap_or_default();
+    for (n, c) in cases.iter().enumerate() {
+        let listings: Vec<Listing> = list(c, "listings")
+            .iter()
+            .map(|l| Listing { item_id: at(l, 1).unwrap() as u32, variant: text_at(l, 2), units: at(l, 3).unwrap() as u64, buyout: at(l, 4).unwrap() })
+            .collect();
+        let prices = c.get("prices").and_then(|v| v.as_table()).unwrap();
+        let commodity = c.get("commodity").and_then(|v| v.as_table()).unwrap();
+        let stack = c.get("stack").and_then(|v| v.as_table()).unwrap();
+        let groups = opportunities(
+            &listings,
+            |i, k| prices.get(&format!("{i}|{k}")).and_then(LuaValue::as_i64),
+            |i, k| k.is_empty() && commodity.get_index(i64::from(i)).and_then(LuaValue::as_bool) == Some(true),
+        );
+        let expect = c.get("expect").and_then(|v| v.as_table()).unwrap();
+        let want = list(expect, "groups");
+        assert_eq!(groups.len(), want.len(), "case {n}: groups");
+        for (g, w) in groups.iter().zip(&want) {
+            let kind = if g.kind == Kind::Commodity { "commodity" } else { "item" };
+            assert_eq!(
+                (i64::from(g.item_id), g.variant.clone(), kind.to_string(), g.units as i64, g.cost, g.profit, g.roi_bps, g.cheapest),
+                (at(w, 1).unwrap(), text_at(w, 2), text_at(w, 3), at(w, 4).unwrap(), at(w, 5).unwrap(), at(w, 6).unwrap(), at(w, 7).unwrap(), at(w, 8).unwrap()),
+                "case {n}"
+            );
+        }
+        let budget = c.get("budget").and_then(LuaValue::as_i64).unwrap();
+        let slots = c.get("slots").and_then(LuaValue::as_i64).map(|s| s as u64);
+        let nodes = c.get("nodes").and_then(LuaValue::as_i64).map(|s| s as u32);
+        let plan = optimize(&groups, budget, slots, |i| stack.get_index(i64::from(i)).and_then(LuaValue::as_i64).unwrap_or(1) as u64, nodes);
+        let ep = expect.get("plan").and_then(|v| v.as_table()).unwrap();
+        let b = |k: &str| ep.get(k).and_then(LuaValue::as_bool).unwrap();
+        let i = |k: &str| ep.get(k).and_then(LuaValue::as_i64).unwrap();
+        assert_eq!((plan.units as i64, plan.cost, plan.profit, plan.optimal, plan.all), (i("n"), i("c"), i("p"), b("optimal"), b("all")), "case {n}: plan");
+        let picks: Vec<(i64, String, i64, i64, i64)> = plan.picks.iter().map(|(gi, pk)| (i64::from(groups[*gi].item_id), groups[*gi].variant.clone(), pk.units as i64, pk.cost, pk.profit)).collect();
+        let want: Vec<(i64, String, i64, i64, i64)> = list(ep, "picks").iter().map(|w| (at(w, 1).unwrap(), text_at(w, 2), at(w, 3).unwrap(), at(w, 4).unwrap(), at(w, 5).unwrap())).collect();
+        assert_eq!(picks, want, "case {n}: purchases");
+        assert!(plan.cost <= budget.max(0) && plan.profit >= 0);
+    }
+}

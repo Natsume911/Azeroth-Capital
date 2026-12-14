@@ -896,6 +896,10 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 	return col
 end
 
+-- What another file's tab is drawn with (VendorUI.lua).
+T.W = { text = text, surface = surface, hairline = hairline, iconOf = iconOf, money = money, short = short,
+	GOLD = GOLD, GREEN = GREEN, RED = RED, GREY = GREY, GOLD_TEXT = GOLD_TEXT, SURFACE = SURFACE, HAIRLINE = HAIRLINE }
+
 -- -------------------------------------------------------------------- tabs
 
 -- The guide's step at the top of Today: the same card, the same button
@@ -1639,17 +1643,20 @@ T.TABS = TABS
 
 -- ------------------------------------------------------------------ window
 
--- A tab: its label, gold and underlined when chosen.
+-- A tab: its label, gold and underlined when chosen. Six of them fit
+-- left of the Options button.
+local TAB_W, TAB_STEP = 104, 108
+T.TAB_W, T.TAB_STEP = TAB_W, TAB_STEP
 local function tabButton(f, label, x)
 	local b = CreateFrame("Button", nil, f)
-	b:SetSize(118, 26)
+	b:SetSize(TAB_W, 26)
 	b:SetPoint("TOPLEFT", f, "TOPLEFT", x, -34)
-	b.label = text(b, "GameFontNormal", 118, "CENTER")
+	b.label = text(b, "GameFontNormal", TAB_W, "CENTER")
 	b.label:SetPoint("CENTER", b, "CENTER", 0, 1)
 	b.label:SetText(label)
 	b.underline = b:CreateTexture(nil, "ARTWORK")
 	b.underline:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1)
-	b.underline:SetSize(118, 2)
+	b.underline:SetSize(TAB_W, 2)
 	b.underline:SetPoint("BOTTOM", b, "BOTTOM", 0, 0)
 	local hl = b:CreateTexture(nil, "HIGHLIGHT")
 	hl:SetAllPoints(b)
@@ -1730,7 +1737,7 @@ local function build()
 	f.options:SetScript("OnClick", function() if ns.Options then ns.Safe(ns.Options.Open) end end)
 	f.tabs, T.panes = {}, {}
 	for i, tab in ipairs(TABS) do
-		local b = tabButton(f, ns.T(tab.label[1], tab.label[2]), 14 + (i - 1) * 122)
+		local b = tabButton(f, ns.T(tab.label[1], tab.label[2]), 14 + (i - 1) * TAB_STEP)
 		b:SetScript("OnClick", function() ns.Safe(T.Select, tab.id) end)
 		f.tabs[tab.id] = b
 		local pane = CreateFrame("Frame", nil, f)

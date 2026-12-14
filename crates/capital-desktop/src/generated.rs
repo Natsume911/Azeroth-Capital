@@ -23,6 +23,7 @@ pub fn engine_call(engine: &AzerothEngine, method: &str, args: &Value) -> Option
         "world_status" => (|| -> Result<Value, ApiError> { ok(engine.world_status()?) })(),
         "where_to_find" => (|| -> Result<Value, ApiError> { let market: MarketId = arg(args, "market")?; let item_id: u32 = arg(args, "item_id")?; ok(engine.where_to_find(market, item_id)?) })(),
         "farm_index" => (|| -> Result<Value, ApiError> { let market: MarketId = arg(args, "market")?; let character_id: Option<String> = arg(args, "character_id")?; ok(engine.farm_index(market, character_id)?) })(),
+        "vendor_flip_view" => (|| -> Result<Value, ApiError> { ok(engine.vendor_flip_view()?) })(),
         "services_view" => (|| -> Result<Value, ApiError> { let market: MarketId = arg(args, "market")?; let character_id: Option<String> = arg(args, "character_id")?; ok(engine.services_view(market, character_id)?) })(),
         "backfill_history" => (|| -> Result<Value, ApiError> { let market: MarketId = arg(args, "market")?; let force: bool = arg(args, "force")?; ok(engine.backfill_history(market, force)?) })(),
         "database_stats" => (|| -> Result<Value, ApiError> { ok(engine.database_stats()?) })(),

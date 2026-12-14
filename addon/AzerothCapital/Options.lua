@@ -70,6 +70,15 @@ O.ITEMS = {
 			"When a farming session ends, one chat line: minutes, kills, loot at today's prices and gold an hour. Sessions are recorded either way." },
 		flip = function() if ns.db.settings.farmLine == false then ns.db.settings.farmLine = nil else ns.db.settings.farmLine = false end end,
 		state = function() return settings().farmLine ~= false end },
+	{ key = "vendorAlerts", label = { "Avvisi dell'arbitraggio NPC", "Vendor flipping alerts" },
+		help = { "Dopo una scansione, una riga e un avviso in alto per le inserzioni nuove sotto il prezzo del mercante (soglie nella scheda Arbitraggio del terminale).",
+			"After a scan, a line and a notice at the top for new listings under the merchant's price (thresholds in the terminal's Vendor flip tab)." },
+		flip = function() if ns.Vendor then ns.Vendor.ToggleAlerts() end end,
+		state = function() return ns.Vendor ~= nil and ns.Vendor.AlertsOn() end },
+	{ key = "vendorSound", label = { "Suono dell'arbitraggio NPC", "Vendor flipping sound" },
+		help = { "Un suono con l'avviso di una nuova opportunità di arbitraggio NPC. Spento di base.", "A sound with the alert of a new vendor flip. Off by default." },
+		flip = function() if ns.Vendor then ns.Vendor.ToggleSound() end end,
+		state = function() return ns.Vendor ~= nil and ns.Vendor.SoundOn() end },
 	{ key = "enchOpen", label = { "Richieste di incantamento", "Enchanting requests" },
 		help = { "Quando in chat qualcuno chiede un incantamento che sai fare, si apre il pannello con la risposta pronta (mai in combattimento). Di base acceso se hai Incantamento.",
 			"When someone in chat asks for an enchant you can do, the panel opens with a reply ready (never in combat). On by default if you have Enchanting." },
@@ -161,7 +170,7 @@ end
 
 local function build()
 	local f = CreateFrame("Frame", "AzerothCapitalOptions", UIParent)
-	f:SetSize(620, 560)
+	f:SetSize(620, 620)
 	f:Hide()
 	local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 	title:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -16)

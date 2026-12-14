@@ -195,6 +195,7 @@ local function finish()
 	end
 	db.scan = scan
 	if ns.History then ns.Safe(ns.History.Record, scan, previous) end
+	if ns.Vendor then ns.Safe(ns.Vendor.EndScan, scan.at) end
 	S.running, S.acc, S.auctions = false, nil, nil
 	say(string.format(ns.T("Prezzi aggiornati: %d inserzioni, %d oggetti.", "Prices updated: %d listings, %d items."), S.read, count))
 	firstEnd(count)
@@ -206,9 +207,10 @@ end
 -- Reads one slice of the listings, then the next on the next frame.
 local function readSlice()
 	if not S.running then return end
+	local V = ns.Vendor
 	local last = math.min(S.total, S.index + SLICE) - 1
 	for i = S.index, last do
-		local _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemID = C_AuctionHouse.GetReplicateItemInfo(i)
+		local _, _, count, _, _, _, _, _, _, buyout, _, _, _, owner, _, _, itemID = C_AuctionHouse.GetReplicateItemInfo(i)
 		if itemID and type(buyout) == "number" and buyout > 0 and type(count) == "number" and count > 0 then
 			local unit = math.floor(buyout / count)
 			local byPrice = S.acc[itemID]
@@ -216,6 +218,8 @@ local function readSlice()
 			byPrice[unit] = (byPrice[unit] or 0) + count
 			S.auctions[itemID] = (S.auctions[itemID] or 0) + 1
 			S.read = S.read + 1
+			-- The same listing, for the merchant's price (Vendor.lua).
+			if V then V.Collect(i, itemID, count, buyout, owner) end
 		end
 	end
 	S.index = last + 1
@@ -243,6 +247,7 @@ function S.OnReplicate()
 	end
 	S.total = C_AuctionHouse.GetNumReplicateItems() or 0
 	S.index, S.read, S.acc, S.auctions = 0, 0, {}, {}
+	if ns.Vendor then ns.Vendor.BeginScan(S.market) end
 	watch()
 	if S.total == 0 then
 		S.running, S.acc = false, nil

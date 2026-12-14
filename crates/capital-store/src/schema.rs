@@ -819,6 +819,31 @@ CREATE TABLE demand_bucket (
     PRIMARY KEY (character_id, span, start)
 ) WITHOUT ROWID;
 "#,
+    // 20 — vendor flipping, as the addon recorded it: what a scan found
+    // under the merchant's price (`d`), what went or was withdrawn when
+    // checked (`x`, `why`), what was bought to sell to a merchant (`b`,
+    // `found_at` when it was found) and what a merchant paid (`s`, the
+    // money in `revenue`, the units' cost in `cost`; each also a
+    // `vendor_sale` line of the ledger). The player's own record: no other
+    // player, kept as long as the rest of it. `character_id` is '' when
+    // the addon could not tell it.
+    r#"
+CREATE TABLE flip_event (
+    character_id TEXT    NOT NULL DEFAULT '',
+    at           INTEGER NOT NULL,
+    kind         TEXT    NOT NULL,
+    item_id      INTEGER NOT NULL,
+    variant      TEXT    NOT NULL DEFAULT '',
+    units        INTEGER NOT NULL,
+    cost         INTEGER NOT NULL,
+    profit       INTEGER NOT NULL,
+    revenue      INTEGER,
+    found_at     INTEGER,
+    market       TEXT,
+    why          TEXT,
+    PRIMARY KEY (character_id, at, kind, item_id, variant)
+) WITHOUT ROWID;
+"#,
 ];
 
 /// The migration (1-based) after which no name of another player is kept:

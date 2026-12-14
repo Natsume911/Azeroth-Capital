@@ -34,3 +34,6 @@ site/release.json
 
 # Python bytecode of the scripts
 __pycache__/
+
+# Lua bytecode from a stray luac run
+luac.out

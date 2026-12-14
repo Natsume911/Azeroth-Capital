@@ -259,5 +259,37 @@ for i, c in ipairs(Parity.farm_hour or {}) do
 end
 check(#(Parity.farm_hour or {}) >= 10, "farm_hour cases")
 
+-- Vendor flipping: the opportunities and the purchases the gold pays for.
+local Vf = ns.Vendor
+for i, c in ipairs(Parity.vendor_flip or {}) do
+	local listings = {}
+	for _, l in ipairs(c.listings) do listings[#listings + 1] = { i = l[1], k = l[2] or "", n = l[3], b = l[4] } end
+	local groups = Vf.Opportunities(listings, function(item, k) return c.prices[item .. "|" .. k] end, function(item, k) return k == "" and c.commodity[item] == true end)
+	local e = c.expect
+	check(#groups == #e.groups, string.format("vendor_flip %d: %d groups, not %d", i, #groups, #e.groups))
+	for j, g in ipairs(groups) do
+		local x = e.groups[j] or {}
+		local same = g.i == x[1] and g.k == (x[2] or "") and g.kind == x[3] and g.n == x[4] and g.c == x[5] and g.p == x[6] and g.roi == x[7] and g.low == x[8]
+		check(same, string.format("vendor_flip %d group %d: %s %s %s %s %s %s %s %s", i, j, g.i, g.k, g.kind, g.n, g.c, g.p, g.roi, g.low))
+	end
+	local plan = Vf.Optimize(groups, c.budget, c.slots, function(item) return c.stack[item] or 1 end, c.nodes)
+	local ep = e.plan
+	check(plan.n == ep.n and plan.c == ep.c and plan.p == ep.p and plan.optimal == ep.optimal and plan.all == ep.all,
+		string.format("vendor_flip %d plan: %d %d %d %s %s, not %d %d %d %s %s", i, plan.n, plan.c, plan.p, tostring(plan.optimal), tostring(plan.all), ep.n, ep.c, ep.p, tostring(ep.optimal), tostring(ep.all)))
+	local picks = {}
+	for gi, g in ipairs(groups) do
+		local pk = plan.picks[gi]
+		if pk then picks[#picks + 1] = { g.i, g.k, pk.n, pk.c, pk.p } end
+	end
+	check(#picks == #ep.picks, string.format("vendor_flip %d: %d purchases, not %d", i, #picks, #ep.picks))
+	for j, pk in ipairs(picks) do
+		local x = ep.picks[j] or {}
+		check(pk[1] == x[1] and pk[2] == (x[2] or "") and pk[3] == x[3] and pk[4] == x[4] and pk[5] == x[5], string.format("vendor_flip %d purchase %d: %s %s %s %s %s", i, j, pk[1], pk[2], pk[3], pk[4], pk[5]))
+	end
+	-- Never more than the gold, never a loss.
+	check(plan.c <= math.max(0, c.budget) and plan.p >= 0, "vendor_flip " .. i .. ": within the gold")
+end
+check(#(Parity.vendor_flip or {}) >= 8, "vendor_flip cases")
+
 io.write(string.format("parity tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

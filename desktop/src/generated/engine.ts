@@ -103,6 +103,8 @@ export interface ImportResult {
   yield_sessions: number;
   /** Enchanting services new to the app (each also a ledger entry). */
   services: number;
+  /** Lines of the vendor flipping record new to the app (each sale to a merchant also a ledger entry). */
+  flips: number;
   warnings: string[];
   addon_version: string | null;
   client_build: string | null;
@@ -2523,6 +2525,120 @@ export interface WorldStatusDto {
   credit: string;
 }
 
+/** One price level of a commodity, or one auction of an item. */
+export interface FlipLevelDto {
+  unit: number;
+  units: number;
+}
+
+/** One opportunity of the last in-game scan: listings that cost less than what a merchant pays (the client's price). */
+export interface FlipLineDto {
+  item_id: number;
+  name: string;
+  variant: string;
+  /** `commodity` (bought by the unit) or `item` (each auction whole). */
+  kind: string;
+  buy_unit: number;
+  vendor_unit: number;
+  units: number;
+  cost: number;
+  revenue: number;
+  profit: number;
+  roi_bps: number;
+  /** `live`, `cache` or `checked`: how the merchant's price was read. */
+  price_state: string;
+  planned_units: number;
+  planned_cost: number;
+  planned_profit: number;
+  levels: FlipLevelDto[];
+}
+
+/** A line of the record: found, withdrawn, bought, sold to a merchant. */
+export interface FlipHistoryDto {
+  at: number;
+  kind: string;
+  item_id: number;
+  name: string;
+  units: number;
+  cost: number;
+  profit: number;
+  revenue: number | null;
+  why: string | null;
+  secs_to_buy: number | null;
+}
+
+/** How much of the house the merchants' prices covered at the last scan. */
+export interface FlipCoverageDto {
+  listings: number;
+  items: number;
+  priced: number;
+  unsellable: number;
+  missing: number;
+  pending: number;
+  errors: number;
+  changed: number;
+  found: number;
+  withdrawn: number;
+  seconds: number;
+  coverage_bps: number;
+}
+
+/** The record in numbers: theoretical (what purchases were to earn) apart from realised (what merchants paid). */
+export interface FlipStatsDto {
+  found: number;
+  withdrawn: number;
+  missed_profit: number;
+  bought: number;
+  units_bought: number;
+  invested: number;
+  expected_profit: number;
+  units_sold: number;
+  revenue: number;
+  sold_cost: number;
+  realised_profit: number;
+  realised_roi_bps: number;
+  units_held: number;
+  median_secs_to_buy: number | null;
+}
+
+/** Units bought to sell to a merchant, not sold yet. */
+export interface FlipHeldDto {
+  item_id: number;
+  name: string;
+  units: number;
+  cost: number;
+}
+
+/** The Vendor Flipping page. */
+export interface VendorFlipDto {
+  has_data: boolean;
+  scanned_at: number | null;
+  age_secs: number | null;
+  /** Older than 30 minutes: listings may have sold since. */
+  stale: boolean;
+  market: string | null;
+  build: number | null;
+  gold: number;
+  reserve: number;
+  reserve_pct: number;
+  budget: number;
+  opportunities: FlipLineDto[];
+  capital: number;
+  potential_profit: number;
+  best_item: number | null;
+  best_name: string | null;
+  best_profit: number;
+  plan_units: number;
+  plan_cost: number;
+  plan_profit: number;
+  plan_optimal: boolean;
+  plan_all: boolean;
+  coverage: FlipCoverageDto;
+  history: FlipHistoryDto[];
+  stats: FlipStatsDto;
+  held: FlipHeldDto[];
+}
+
 /** Every engine call the window may make. */
 export const engine = {
   formatMoney: (copper: number) => call<string>("format_money", { copper: copper }),
@@ -2543,6 +2659,7 @@ export const engine = {
   worldStatus: () => call<WorldStatusDto>("world_status", {}),
   whereToFind: (market: MarketId, itemId: number) => call<WhereToFindDto>("where_to_find", { market: market, item_id: itemId }),
   farmIndex: (market: MarketId, characterId: string | null) => call<FarmIndexDto>("farm_index", { market: market, character_id: characterId }),
+  vendorFlipView: () => call<VendorFlipDto>("vendor_flip_view", {}),
   servicesView: (market: MarketId, characterId: string | null) => call<ServicesDto>("services_view", { market: market, character_id: characterId }),
   backfillHistory: (market: MarketId, force: boolean) => call<number>("backfill_history", { market: market, force: force }),
   databaseStats: () => call<TableCount[]>("database_stats", {}),

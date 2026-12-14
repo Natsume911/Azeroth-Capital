@@ -6,6 +6,18 @@ The addon's section is also its release notes on CurseForge.
 ## Unreleased
 
 ### Added
+- **Vendor flipping (*Arbitraggio NPC*).** Auction listings that cost less than what a merchant pays for the same units, bought and sold to any merchant for an immediate profit, with no price history, sales a day or forecast involved.
+  - **Found by the full scan in the same pass** (no second scan). Each item's merchant price is the game client's own (`sellPrice`). Items the client has not loaded are requested a few at a time; an unknown price is never zero. A price read under another game build is read again, and a price Blizzard changed is replaced and counted.
+  - **Profit in whole copper on the units really on sale:** a commodity's price levels, an item's auction bought whole. No minimum of liquidity, volume or anything else: one listing is an opportunity.
+  - **The purchases your gold pays for, less a reserve (0–50 %).** The search is exact when it finishes and says *best found* when it stops early. It weighs total profit, not only return.
+  - **In game:** a new terminal tab, *Arbitraggio* / *Vendor flip* (`/ac vendor`), sortable and filterable by every column. It shows the count, capital, profit, the best one and what your gold earns.
+  - **Checked again before every purchase.** At the auction house a click checks the line live: units, prices, the merchant's price. A line that no longer earns is withdrawn. **Buy**, and **Confirm** after the server's final price, stay your clicks; a commodity whose final price leaves no profit is cancelled.
+  - **Alerts** for new ones: a chat line and a notice that opens the line, an optional sound, profit and return thresholds, never twice for the same, at most one every 30 s.
+  - A *Vendor* button on the auction house's window, a count on the minimap button, and `/ac vendor diag` for the scan's coverage.
+  - **Without the app:** all of it works.
+  - **In the app (Mac and Windows):** a *Vendor flipping* page with the last scan's opportunities, worked out again by the shared engine (checked against the addon on shared cases). It shows the plan, the record (found, withdrawn, bought, sold), invested, realised and not exploited, the time from finding to buying, and the coverage.
+  - **In the accounts:** sales to a merchant enter the ledger once, as money from a merchant, never counted twice.
+  - Details and limits: [docs/VENDOR_FLIPPING.md](docs/VENDOR_FLIPPING.md).
 - **Feedback and Discord, one step away.** In game, `/ac feedback` (or `/ac bug`) shows the link of the feedback page in your language, with the addon's version and the game client's filled in, to copy into your browser, and the [Azeroth Capital Discord](https://discord.gg/Mbw7CKqhy) invite under it; `/ac discord` shows the invite alone. The options page has a *Feedback e Discord* / *Feedback and Discord* button, `/ac help` lists it, and the self-test ends with *Problemi? /ac feedback* / *Problems? /ac feedback*. The game opens no link and the addon sends nothing: you copy it. On the Mac, the Help menu has *Invia feedback…* / *Send feedback…*, the Discord and the website; on Mac and Windows, Settings › About has *Send feedback…*, which opens the page with the app's version filled in, and *Join the Discord*. On GitHub, new issues start from a bug or an idea form.
 
 ## 0.12.1

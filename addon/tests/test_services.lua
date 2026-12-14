@@ -1813,13 +1813,14 @@ do
 	S.funnel = { n = 0, p = 0, s = 0, o = 0, c = 0 }
 
 	-- A fifth tab, «Servizi» / «Services», and the room for it.
-	local tab = T.TABS[5]
-	check(#T.TABS == 5 and tab.id == "services" and tab.label[1] == "Servizi" and tab.label[2] == "Services", "a fifth tab: Servizi / Services")
+	local tab
+	for _, t in ipairs(T.TABS) do if t.id == "services" then tab = t end end
+	check(#T.TABS == 6 and T.TABS[#T.TABS] == tab and tab.label[1] == "Servizi" and tab.label[2] == "Services", "the last tab: Servizi / Services")
 	ns.SetLanguage("en")
 	check(ns.T(tab.label[1], tab.label[2]) == "Services", "in English: Services")
 	ns.SetLanguage("it")
 	local SV = T.SERVICES
-	check(SV.bottom >= -SV.paneH and SV.x + SV.w < SV.rx and SV.rx + SV.rw <= SV.paneW - 16 and 14 + (#T.TABS - 1) * 122 + 118 <= SV.paneW + 20 - 14 - 96,
+	check(SV.bottom >= -SV.paneH and SV.x + SV.w < SV.rx and SV.rx + SV.rw <= SV.paneW - 16 and 14 + (#T.TABS - 1) * T.TAB_STEP + T.TAB_W <= SV.paneW + 20 - 14 - 96,
 		"the tab fits the terminal at its size: the pane, the columns, the tab buttons before Options: " .. SV.bottom)
 
 	-- /ac servizi: the terminal on the tab.
@@ -2023,7 +2024,7 @@ do
 	local helpLine
 	for _, l in ipairs(mock.printed) do if has(l, "/ac servizi") then helpLine = saw(l) end end
 	check(helpLine == "  /ac servizi — il terminale sulla scheda Servizi: le richieste di incantamento adesso, la settimana contata, i tuoi servizi", "/ac help all lists it: " .. tostring(helpLine))
-	check(has(mock.printed[2], "Oggi, Mercato, Produzione, Vendi, Servizi"), "and the terminal's tabs: " .. tostring(mock.printed[2]))
+	check(has(mock.printed[2], "Oggi, Mercato, Produzione, Vendi, Arbitraggio, Servizi"), "and the terminal's tabs: " .. tostring(mock.printed[2]))
 	T.frame:Hide()
 	combat = true
 	mock.printed = {}

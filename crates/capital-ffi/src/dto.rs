@@ -183,6 +183,9 @@ pub struct ImportResult {
     pub yield_sessions: u32,
     /// Enchanting services new to the app (each also a ledger entry).
     pub services: u32,
+    /// Lines of the vendor flipping record new to the app (each sale to a
+    /// merchant also a ledger entry).
+    pub flips: u32,
     pub warnings: Vec<String>,
     pub addon_version: Option<String>,
     pub client_build: Option<String>,
@@ -4984,6 +4987,218 @@ impl From<engine::world::WorldStatus> for WorldStatusDto {
             last_success: w.last_success,
             last_error: w.last_error,
             credit: w.credit,
+        }
+    }
+}
+
+// ----------------------------------------------------------- vendor flipping
+
+/// One price level of a commodity, or one auction of an item.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct FlipLevelDto {
+    pub unit: i64,
+    pub units: u64,
+}
+
+/// One opportunity of the last in-game scan: listings that cost less than
+/// what a merchant pays (the client's price).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct FlipLineDto {
+    pub item_id: u32,
+    pub name: String,
+    pub variant: String,
+    /// `commodity` (bought by the unit) or `item` (each auction whole).
+    pub kind: String,
+    pub buy_unit: i64,
+    pub vendor_unit: i64,
+    pub units: u64,
+    pub cost: i64,
+    pub revenue: i64,
+    pub profit: i64,
+    pub roi_bps: i64,
+    /// `live`, `cache` or `checked`: how the merchant's price was read.
+    pub price_state: String,
+    pub planned_units: u64,
+    pub planned_cost: i64,
+    pub planned_profit: i64,
+    pub levels: Vec<FlipLevelDto>,
+}
+
+/// A line of the record: found, withdrawn, bought, sold to a merchant.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct FlipHistoryDto {
+    pub at: i64,
+    pub kind: String,
+    pub item_id: u32,
+    pub name: String,
+    pub units: u64,
+    pub cost: i64,
+    pub profit: i64,
+    pub revenue: Option<i64>,
+    pub why: Option<String>,
+    pub secs_to_buy: Option<i64>,
+}
+
+/// How much of the house the merchants' prices covered at the last scan.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct FlipCoverageDto {
+    pub listings: i64,
+    pub items: i64,
+    pub priced: i64,
+    pub unsellable: i64,
+    pub missing: i64,
+    pub pending: i64,
+    pub errors: i64,
+    pub changed: i64,
+    pub found: i64,
+    pub withdrawn: i64,
+    pub seconds: i64,
+    pub coverage_bps: i64,
+}
+
+/// The record in numbers: theoretical (what purchases were to earn) apart
+/// from realised (what merchants paid).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct FlipStatsDto {
+    pub found: u32,
+    pub withdrawn: u32,
+    pub missed_profit: i64,
+    pub bought: u32,
+    pub units_bought: u64,
+    pub invested: i64,
+    pub expected_profit: i64,
+    pub units_sold: u64,
+    pub revenue: i64,
+    pub sold_cost: i64,
+    pub realised_profit: i64,
+    pub realised_roi_bps: i64,
+    pub units_held: u64,
+    pub median_secs_to_buy: Option<i64>,
+}
+
+/// Units bought to sell to a merchant, not sold yet.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct FlipHeldDto {
+    pub item_id: u32,
+    pub name: String,
+    pub units: u64,
+    pub cost: i64,
+}
+
+/// The Vendor Flipping page.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct VendorFlipDto {
+    pub has_data: bool,
+    pub scanned_at: Option<i64>,
+    pub age_secs: Option<i64>,
+    /// Older than 30 minutes: listings may have sold since.
+    pub stale: bool,
+    pub market: Option<String>,
+    pub build: Option<i64>,
+    pub gold: i64,
+    pub reserve: i64,
+    pub reserve_pct: u32,
+    pub budget: i64,
+    pub opportunities: Vec<FlipLineDto>,
+    pub capital: i64,
+    pub potential_profit: i64,
+    pub best_item: Option<u32>,
+    pub best_name: Option<String>,
+    pub best_profit: i64,
+    pub plan_units: u64,
+    pub plan_cost: i64,
+    pub plan_profit: i64,
+    pub plan_optimal: bool,
+    pub plan_all: bool,
+    pub coverage: FlipCoverageDto,
+    pub history: Vec<FlipHistoryDto>,
+    pub stats: FlipStatsDto,
+    pub held: Vec<FlipHeldDto>,
+}
+
+impl From<engine::vendor_flip::VendorFlipView> for VendorFlipDto {
+    fn from(v: engine::vendor_flip::VendorFlipView) -> Self {
+        let c = v.coverage;
+        let s = v.stats;
+        VendorFlipDto {
+            has_data: v.has_data,
+            scanned_at: v.scanned_at,
+            age_secs: v.age_secs,
+            stale: v.stale,
+            market: v.market,
+            build: v.build,
+            gold: v.gold,
+            reserve: v.reserve,
+            reserve_pct: v.reserve_pct,
+            budget: v.budget,
+            opportunities: v
+                .opportunities
+                .into_iter()
+                .map(|o| FlipLineDto {
+                    item_id: o.item_id,
+                    name: o.name,
+                    variant: o.variant,
+                    kind: o.kind,
+                    buy_unit: o.buy_unit,
+                    vendor_unit: o.vendor_unit,
+                    units: o.units,
+                    cost: o.cost,
+                    revenue: o.revenue,
+                    profit: o.profit,
+                    roi_bps: o.roi_bps,
+                    price_state: o.price_state,
+                    planned_units: o.planned_units,
+                    planned_cost: o.planned_cost,
+                    planned_profit: o.planned_profit,
+                    levels: o.levels.into_iter().map(|(unit, units)| FlipLevelDto { unit, units }).collect(),
+                })
+                .collect(),
+            capital: v.capital,
+            potential_profit: v.potential_profit,
+            best_item: v.best_item,
+            best_name: v.best_name,
+            best_profit: v.best_profit,
+            plan_units: v.plan_units,
+            plan_cost: v.plan_cost,
+            plan_profit: v.plan_profit,
+            plan_optimal: v.plan_optimal,
+            plan_all: v.plan_all,
+            coverage: FlipCoverageDto {
+                listings: c.listings,
+                items: c.items,
+                priced: c.priced,
+                unsellable: c.unsellable,
+                missing: c.missing,
+                pending: c.pending,
+                errors: c.errors,
+                changed: c.changed,
+                found: c.found,
+                withdrawn: c.withdrawn,
+                seconds: c.seconds,
+                coverage_bps: c.coverage_bps,
+            },
+            history: v
+                .history
+                .into_iter()
+                .map(|h| FlipHistoryDto { at: h.at, kind: h.kind, item_id: h.item_id, name: h.name, units: h.units, cost: h.cost, profit: h.profit, revenue: h.revenue, why: h.why, secs_to_buy: h.secs_to_buy })
+                .collect(),
+            stats: FlipStatsDto {
+                found: s.found,
+                withdrawn: s.withdrawn,
+                missed_profit: s.missed_profit,
+                bought: s.bought,
+                units_bought: s.units_bought,
+                invested: s.invested,
+                expected_profit: s.expected_profit,
+                units_sold: s.units_sold,
+                revenue: s.revenue,
+                sold_cost: s.sold_cost,
+                realised_profit: s.realised_profit,
+                realised_roi_bps: s.realised_roi_bps,
+                units_held: s.units_held,
+                median_secs_to_buy: s.median_secs_to_buy,
+            },
+            held: v.held.into_iter().map(|(item_id, name, units, cost)| FlipHeldDto { item_id, name, units, cost }).collect(),
         }
     }
 }

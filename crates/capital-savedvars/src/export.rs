@@ -50,6 +50,48 @@ pub struct ClientInfo {
     pub addon_version: Option<String>,
 }
 
+/// Vendor flipping (`flips.last`): the last scan's listings under the
+/// merchant's price, with the prices they were kept at, the gold and the
+/// reserve of the character who scanned. The app works the opportunities
+/// and the plan out again from them with the addon's rules
+/// (capital-core's vendor_flip.rs).
+#[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct FlipSnapshot {
+    pub at: Timestamp,
+    pub market: String,
+    /// The client build the prices were read under.
+    pub build: Option<i64>,
+    pub gold: i64,
+    pub reserve: i64,
+    pub reserve_pct: u32,
+    /// The free bag slots the plan was fitted in, when it was.
+    pub slots: Option<u64>,
+    pub listings: Vec<capital_core::vendor_flip::Listing>,
+    /// `"item|variant"` → what a merchant pays for one unit (the client's).
+    pub prices: BTreeMap<String, i64>,
+    /// `"item|variant"` → `live`, `cache`, `checked`.
+    pub states: BTreeMap<String, String>,
+    pub stacks: BTreeMap<u32, u64>,
+    pub commodities: BTreeMap<u32, bool>,
+    pub diag: FlipDiag,
+}
+
+/// The numbers of the scan the snapshot comes from.
+#[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct FlipDiag {
+    pub listings: i64,
+    pub items: i64,
+    pub priced: i64,
+    pub unsellable: i64,
+    pub missing: i64,
+    pub pending: i64,
+    pub errors: i64,
+    pub changed: i64,
+    pub found: i64,
+    pub withdrawn: i64,
+    pub seconds: i64,
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct AddonExport {
     pub schema: i64,
@@ -135,6 +177,13 @@ pub struct AddonExport {
     pub services: Vec<capital_core::services::ServiceRecord>,
     pub services_removed: Vec<capital_core::services::ServiceRemoval>,
     pub demand: Vec<capital_core::services::DemandBucket>,
+    /// Vendor flipping (`flips`): the last scan's listings under the
+    /// merchant's price, the record of what was found, withdrawn, bought
+    /// and sold to a merchant, and the units bought for a merchant not
+    /// sold yet (item, units, their cost).
+    pub flip_snapshot: Option<FlipSnapshot>,
+    pub flip_events: Vec<capital_core::vendor_flip::FlipEvent>,
+    pub flip_hold: Vec<(u32, u64, i64)>,
     pub warnings: Vec<String>,
 }
 
@@ -667,6 +716,19 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
         }
         for c in &mut out.characters {
             c.purchases.sort_by_key(|p| p.at);
+        }
+    }
+
+    // Vendor flipping: { last = {…}, log = { {…}, … }, hold = { [item] = { n, c, at } } }.
+    if let Some(f) = db.get("flips").and_then(LuaValue::as_table) {
+        out.flip_snapshot = f.get("last").and_then(LuaValue::as_table).and_then(parse_flip_snapshot);
+        out.flip_events = list(f, "log").take(1_000).filter_map(parse_flip_event).collect();
+        if let Some(hold) = f.get("hold").and_then(LuaValue::as_table) {
+            for (key, value) in hold.entries.iter().take(1_000) {
+                let (crate::lua::LuaKey::Int(id), Some(h)) = (key, value.as_table()) else { continue };
+                let (Some(item), Some(n)) = (u32::try_from(*id).ok().filter(|i| *i > 0), int(h, "n").filter(|n| *n > 0 && *n <= 1_000_000)) else { continue };
+                out.flip_hold.push((item, n as u64, int(h, "c").unwrap_or(0).clamp(0, MAX_COPPER)));
+            }
         }
     }
 
@@ -1778,6 +1840,122 @@ fn list<'a>(t: &'a LuaTable, key: &str) -> impl Iterator<Item = &'a LuaTable> + 
         .flat_map(|l| l.entries.values())
         .filter_map(LuaValue::as_table)
         .take(MAX_LIST)
+}
+
+/// The most copper an amount of the vendor flipping record may be.
+const MAX_COPPER: i64 = 1_000_000_000_000;
+
+/// A variant's key as the addon writes it (`b:1,2`, `s:5`), or "".
+fn valid_variant(k: &str) -> bool {
+    k.is_empty() || (k.len() <= 64 && (k.starts_with("b:") || k.starts_with("s:")) && k[2..].bytes().all(|b| b.is_ascii_digit() || b == b',' || b == b'-'))
+}
+
+fn valid_market(m: &str) -> bool {
+    m.split('/').count() == 3 && m.len() <= 64 && m.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'/' || b == b'-')
+}
+
+/// `flips.last`: { at, m, b, gold, reserve, pct, slots, l = { { i, k, n, b }, … },
+/// p = { ["i|k"] = price }, s = { ["i|k"] = state }, st = { [i] = stack },
+/// cm = { [i] = 1 | 0 }, diag = { … } }.
+fn parse_flip_snapshot(t: &LuaTable) -> Option<FlipSnapshot> {
+    let at = int(t, "at").filter(|a| *a > 0)?;
+    let market = string(t, "m").filter(|m| valid_market(m))?;
+    let mut s = FlipSnapshot {
+        at,
+        market,
+        build: int(t, "b").filter(|b| *b > 0),
+        gold: int(t, "gold").unwrap_or(0).clamp(0, MAX_COPPER),
+        reserve: int(t, "reserve").unwrap_or(0).clamp(0, MAX_COPPER),
+        reserve_pct: int(t, "pct").and_then(|p| u32::try_from(p).ok()).filter(|p| *p <= 100).unwrap_or(0),
+        slots: int(t, "slots").filter(|s| (0..=1_000).contains(s)).map(|s| s as u64),
+        ..FlipSnapshot::default()
+    };
+    for l in list(t, "l").take(2_000) {
+        let at_i = |i: i64| l.get_index(i).and_then(LuaValue::as_i64);
+        let variant = l.get_index(2).and_then(LuaValue::as_str).unwrap_or("").to_string();
+        let (Some(item), Some(units), Some(buyout)) = (at_i(1).and_then(|i| u32::try_from(i).ok()).filter(|i| *i > 0), at_i(3).filter(|n| (1..=1_000_000).contains(n)), at_i(4).filter(|b| *b > 0 && *b < MAX_COPPER)) else { continue };
+        if !valid_variant(&variant) {
+            continue;
+        }
+        s.listings.push(capital_core::vendor_flip::Listing { item_id: item, variant, units: units as u64, buyout });
+    }
+    let key_ok = |k: &str| k.split_once('|').is_some_and(|(i, v)| i.parse::<u32>().is_ok_and(|i| i > 0) && valid_variant(v));
+    if let Some(p) = t.get("p").and_then(LuaValue::as_table) {
+        for (key, value) in p.entries.iter().take(4_000) {
+            let (crate::lua::LuaKey::Str(key), Some(price)) = (key, value.as_i64()) else { continue };
+            if key_ok(key) && price > 0 && price < MAX_COPPER {
+                s.prices.insert(key.clone(), price);
+            }
+        }
+    }
+    if let Some(st) = t.get("s").and_then(LuaValue::as_table) {
+        for (key, value) in st.entries.iter().take(4_000) {
+            let (crate::lua::LuaKey::Str(key), Some(state)) = (key, value.as_str()) else { continue };
+            if key_ok(key) && matches!(state, "live" | "cache" | "checked" | "unknown") {
+                s.states.insert(key.clone(), state.to_string());
+            }
+        }
+    }
+    let by_item = |name: &str, max: i64| -> BTreeMap<u32, i64> {
+        let mut out = BTreeMap::new();
+        if let Some(m) = t.get(name).and_then(LuaValue::as_table) {
+            for (key, value) in m.entries.iter().take(4_000) {
+                let (crate::lua::LuaKey::Int(id), Some(v)) = (key, value.as_i64()) else { continue };
+                if let Some(id) = u32::try_from(*id).ok().filter(|i| *i > 0) {
+                    if (0..=max).contains(&v) {
+                        out.insert(id, v);
+                    }
+                }
+            }
+        }
+        out
+    };
+    s.stacks = by_item("st", 10_000).into_iter().filter(|(_, v)| *v > 0).map(|(k, v)| (k, v as u64)).collect();
+    s.commodities = by_item("cm", 1).into_iter().map(|(k, v)| (k, v == 1)).collect();
+    if let Some(d) = t.get("diag").and_then(LuaValue::as_table) {
+        let n = |k: &str| int(d, k).unwrap_or(0).clamp(0, 100_000_000);
+        s.diag = FlipDiag {
+            listings: n("listings"),
+            items: n("items"),
+            priced: n("priced"),
+            unsellable: n("unsellable"),
+            missing: n("missing"),
+            pending: n("pending"),
+            errors: n("errors"),
+            changed: n("changed"),
+            found: n("found"),
+            withdrawn: n("withdrawn"),
+            seconds: n("seconds"),
+        };
+    }
+    Some(s)
+}
+
+/// One line of `flips.log`: { at, g, e, i, k, n, c, p, r, d, m, why }.
+fn parse_flip_event(e: &LuaTable) -> Option<capital_core::vendor_flip::FlipEvent> {
+    use capital_core::vendor_flip::{EventKind, FlipEvent};
+    let at = int(e, "at").filter(|a| *a > 0)?;
+    let kind = EventKind::from_code(&string(e, "e")?)?;
+    let item_id = int(e, "i").and_then(|i| u32::try_from(i).ok()).filter(|i| *i > 0)?;
+    let variant = string(e, "k").unwrap_or_default();
+    if !valid_variant(&variant) {
+        return None;
+    }
+    let money = |k: &str| int(e, k).map(|v| v.clamp(-MAX_COPPER, MAX_COPPER));
+    Some(FlipEvent {
+        at,
+        character_id: string(e, "g").filter(|g| valid_guid(g)),
+        kind,
+        item_id,
+        variant,
+        units: int(e, "n").filter(|n| (0..=1_000_000).contains(n)).unwrap_or(0) as u64,
+        cost: money("c").unwrap_or(0).max(0),
+        profit: money("p").unwrap_or(0),
+        revenue: money("r").map(|r| r.max(0)),
+        found_at: int(e, "d").filter(|d| *d > 0 && *d <= at),
+        market: string(e, "m").filter(|m| valid_market(m)),
+        why: string(e, "why").filter(|w| matches!(w.as_str(), "gone" | "changed" | "none")),
+    })
 }
 
 /// One full auction house scan made in game:
