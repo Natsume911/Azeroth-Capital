@@ -21,6 +21,12 @@ The addon's section is also its release notes on CurseForge.
   - Details and limits: [docs/VENDOR_FLIPPING.md](docs/VENDOR_FLIPPING.md).
 - **Feedback and Discord, one step away.** In game, `/ac feedback` (or `/ac bug`) shows the link of the feedback page in your language, with the addon's version and the game client's filled in, to copy into your browser, and the [Azeroth Capital Discord](https://discord.gg/Mbw7CKqhy) invite under it; `/ac discord` shows the invite alone. The options page has a *Feedback e Discord* / *Feedback and Discord* button, `/ac help` lists it, and the self-test ends with *Problemi? /ac feedback* / *Problems? /ac feedback*. The game opens no link and the addon sends nothing: you copy it. On the Mac, the Help menu has *Invia feedback…* / *Send feedback…*, the Discord and the website; on Mac and Windows, Settings › About has *Send feedback…*, which opens the page with the app's version filled in, and *Join the Discord*. On GitHub, new issues start from a bug or an idea form.
 
+### Performance
+- **No more freezes at the end of a scan.** The end of a full scan (prices, history, bargains, vendor flips) is spread over frames at about 3 ms each: the worst frame of a 200,000-listing scan went from about one second to about 10 ms, with a third of the memory churn.
+- **Gold changes cost nothing.** Bargains and the trades between houses are no longer worked out again at each gold change (0.6–1.8 s at the auction house after a purchase, without the app, before); the vendor flipping plan is worked out when it is looked at.
+- **Lighter tooltips, chat and terminal.** A tooltip redrawn on the same item is about 100 times cheaper; a Trade chat message costs a tenth; the terminal's Market tab refreshes in a millisecond instead of seconds; other players' spells in raids and cities no longer reach the addon; no script runs every frame while no panel is open.
+- **The desktop apps' own work runs at low priority** on Mac and Windows, so an import after a logout or a price refresh never competes with the game.
+
 ## 0.12.1
 
 ### Fixed
