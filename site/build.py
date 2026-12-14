@@ -544,12 +544,19 @@ def video_ld(lang):
     }
 
 
+def video_src(p, name):
+    """A video's address with its content's hash, so a browser that kept
+    an earlier cut asks for the new one."""
+    with open(os.path.join(HERE, "assets", "video", name), "rb") as f:
+        return p.asset("video/" + name) + "?v=" + hashlib.sha256(f.read()).hexdigest()[:10]
+
+
 def video_html(p, lang):
     t = T[lang]
     return (f'<section class="section video-band"><div class="wrap"><div data-reveal>{section_head(t["video_title"], t["video_sub"])}</div>'
             f'<div class="promo-stage" data-scroll="video"><div class="frame glow promo"><video controls muted playsinline loop preload="metadata" width="1920" height="1080" '
             f'poster="{p.asset(f"video/promo-{lang}-poster.webp")}" aria-label="{esc(t["video_title"])}">'
-            f'<source src="{p.asset(f"video/promo-{lang}.mp4")}" type="video/mp4"></video>'
+            f'<source src="{video_src(p, f"promo-{lang}.mp4")}" type="video/mp4"></video>'
             + (f'<button class="sound" type="button" hidden aria-pressed="false">{icon("sound")}<span>{esc(t["video_sound"])}</span></button>' if VIDEO_SOUND else "")
             + '</div></div></div></section>')
 

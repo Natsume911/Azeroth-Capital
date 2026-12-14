@@ -79,14 +79,21 @@
   // ---------------------------------------------------------- the video
   var video = document.querySelector(".promo video");
   if (video && "IntersectionObserver" in window) {
-    var paused = false;
+    var paused = false, auto = false;
     video.addEventListener("pause", function () { if (!video.dataset.auto) paused = true; });
-    video.addEventListener("play", function () { paused = false; });
+    // Started by the visitor (the player's own button), not by the page
+    // while it is in view: with its sound.
+    video.addEventListener("play", function () {
+      if (!auto && video.muted) video.muted = false;
+      paused = false;
+    });
     var vo = new IntersectionObserver(function (entries) {
       entries.forEach(function (e) {
         if (e.isIntersecting && e.intersectionRatio >= 0.55 && !paused && !still) {
+          auto = true;
           var p = video.play();
-          if (p && p.catch) p.catch(function () {});
+          if (p && p.then) p.then(function () { auto = false; }, function () { auto = false; });
+          else auto = false;
         } else if (!e.isIntersecting || e.intersectionRatio < 0.3) {
           video.dataset.auto = "1";
           video.pause();
