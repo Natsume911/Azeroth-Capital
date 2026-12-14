@@ -347,7 +347,49 @@
     if (chosen() !== cfg.def) show(chosen());
   }
 
+  // ------------------------------------------------------------ a guide
+  // A guide has a page for each of the main houses: the house chosen (here
+  // or on any price page) opens its page, or the closest one, said so.
+  function guide() {
+    if (cfg.page !== "guide" || !cfg.guide) return;
+    var pages = cfg.guide, here = cfg.here;
+    function nearest(key) {
+      if (pages[key]) return key;
+      var h = houses[key], best = null;
+      if (!h) return null;
+      Object.keys(pages).forEach(function (k) {
+        var x = houses[k];
+        if (!x) return;
+        var score = (x.region === h.region ? 4 : 0) + (x.ruleset === h.ruleset ? 2 : 0) + (x.faction === h.faction ? 1 : 0);
+        if (!best || score > best[0]) best = [score, k];
+      });
+      return best && best[1];
+    }
+    function go(key) {
+      var k = nearest(key);
+      if (k && k !== here) location.replace(pages[k] + location.hash);
+    }
+    var saved = null;
+    try { saved = localStorage.getItem(STORE); } catch (e) {}
+    if (saved && houses[saved]) {
+      var k = nearest(saved);
+      var note = document.querySelector(".guide-note");
+      if (k === here && k !== saved && note) {
+        note.textContent = note.getAttribute("data-text").replace("{house}", label(k));
+        note.hidden = false;
+      }
+      go(saved);
+    }
+    listeners.push(go);
+    document.querySelectorAll(".hchips a[data-house]").forEach(function (a) {
+      a.addEventListener("click", function () {
+        try { localStorage.setItem(STORE, a.getAttribute("data-house")); } catch (e) {}
+      });
+    });
+  }
+
   document.querySelectorAll(".house-picker").forEach(initPicker);
+  guide();
   document.querySelectorAll(".price-search").forEach(initSearch);
   hub();
   item();

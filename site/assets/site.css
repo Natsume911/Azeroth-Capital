@@ -415,6 +415,9 @@ table.houses td { font-variant-numeric: tabular-nums; white-space: nowrap; }
 table.houses tr.current { background: rgba(217, 184, 102, .08); }
 table.houses tr.current th { box-shadow: inset 3px 0 0 var(--gold); }
 .related { columns: 2 300px; column-gap: 36px; }
+/* A row never splits between the two columns (its price apart from its name). */
+.related li { break-inside: avoid; page-break-inside: avoid; }
+.guide-note { margin: 12px 0 0; color: var(--muted); font-size: 14.5px; }
 .prices-band .plist { background: var(--surface); }
 .prices-band .plist .hint { margin-top: 12px; }
 .dim { color: var(--dim); font-size: 14px; }

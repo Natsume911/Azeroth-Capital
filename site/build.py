@@ -1411,8 +1411,9 @@ def updated_text():
     return MT["updated"].format(time=f"{day(m.group(1), 'en')}, {m.group(2)}") if m else ""
 
 
-def market_cfg(p, page):
-    """The script's settings (houses, names, texts) and the script itself."""
+def market_cfg(p, page, extra=None):
+    """The script's settings (houses, names, texts) and the script itself;
+    `extra`: more settings for the page (a guide's pages by house)."""
     names = {"regions": market.REGIONS, "rulesets": market.RULESETS, "factions": market.FACTIONS}
     texts = {
         "noHistory": MT["no_history"], "chartLabel": MT["chart_label"], "perDay": MT["per_day"], "vsMerchant": MT["vs_merchant"],
@@ -1431,6 +1432,7 @@ def market_cfg(p, page):
     }
     cfg = {"root": p.up, "page": page, "def": MARKET.default, "names": names, "texts": texts, "months": MONTHS["en"], "icons": ICON_HOST,
            "houses": [[h["key"], h["region"], h["ruleset"], h["faction"]] for h in MARKET.houses]}
+    cfg.update(extra or {})
     data = json.dumps(cfg, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     return f'<script type="application/json" id="ac-market">{data}</script>\n<script src="{p.asset(MJS)}" defer></script>'
 
@@ -2233,15 +2235,25 @@ def guide_updated(doc):
 def house_chips(p, base, doc, current, anchor=""):
     """Links to the same guide at every house of the guide."""
     chips = "".join(
-        f'<a class="hchip{" on" if h == current else ""}" href="{p.href("en", guide_key(base, doc, h), anchor)}"'
+        f'<a class="hchip{" on" if h == current else ""}" data-house="{esc(h)}" href="{p.href("en", guide_key(base, doc, h), anchor)}"'
         f'{" aria-current=\"page\"" if h == current else ""}>{esc(MARKET.label(h))}</a>' for h in doc["houses"])
     return f'<nav class="hchips" aria-label="{esc(MT["live_houses"])}">{chips}</nav>'
+
+
+def guide_picker(p, base, doc, current):
+    """The house picker on a guide's page (region, ruleset, faction,
+    remembered as on the price pages): the script opens the guide at the
+    chosen house, or at the closest house it covers, and says so. Without
+    the script the chips do it."""
+    pages = {h: p.href("en", guide_key(base, doc, h)) for h in doc["houses"]}
+    note = f'<p class="guide-note" hidden data-text="{esc(MT["guide_nearest"])}"></p>'
+    return picker_html() + note + market_cfg(p, "guide", {"guide": pages, "here": current})
 
 
 def guide_hero(p, h1, lead, doc, base, house):
     return (f'<section class="page-hero prices-hero"><div class="wrap">{breadcrumbs(p)}<p class="kicker">{esc(MT["live_kicker"])}</p>'
             f'<h1>{esc(h1)}</h1><p class="lead">{esc(lead)}</p><p class="updated">{esc(guide_updated(doc))} {esc(MT["live_moves"])}</p>'
-            f'{house_chips(p, base, doc, house)}</div></section>')
+            f'{guide_picker(p, base, doc, house)}{house_chips(p, base, doc, house)}</div></section>')
 
 
 def name_ref(p, item, fallback=""):
@@ -2421,30 +2433,41 @@ def leveling_pages():
                 pages.append(leveling_page(slug, prof, doc, house))
     if not LEVELING_PAGES:
         return []
-    house = guide_default(doc)
+    hubs = [leveling_hub(doc, house) for house in doc["houses"] if any(house in profs[s]["houses"] for s in LEVELING_PAGES)]
+    return hubs + pages
+
+
+def leveling_hub(doc, house):
+    """/professions/leveling/ (the default house) and its twin at every
+    other house: what each profession's path 1-300 costs there."""
+    profs = doc["professions"]
     label = MARKET.label(house)
-    hub = Page("en", LEVELING_HUB, MT["lv_hub_title"], MT["lv_hub_description"].format(house=label),
-               crumbs=[(T["en"]["nav_prices"], "prices/"), (MT["lv_hub_h1"], LEVELING_HUB)], nav="prices/", og_name="en-prices.png",
-               lastmod=(doc.get("updated") or MARKET.today)[:10])
+    key = guide_key(LEVELING_HUB, doc, house)
+    hub = Page("en", key, MT["lv_hub_title"] if house == guide_default(doc) else MT["lv_hub_title_house"].format(house=label),
+               MT["lv_hub_description"].format(house=label),
+               crumbs=[(T["en"]["nav_prices"], "prices/"), (MT["lv_hub_h1"], LEVELING_HUB)] + ([] if key == LEVELING_HUB else [(label, key)]),
+               nav="prices/", og_name="en-prices.png", lastmod=(doc.get("updated") or MARKET.today)[:10])
     cards = []
-    for slug, key in sorted(LEVELING_PAGES.items(), key=lambda kv: profs[kv[0]]["name"]):
-        path = profs[slug]["houses"][house]
+    for slug, page in sorted(LEVELING_PAGES.items(), key=lambda kv: profs[kv[0]]["name"]):
+        path = profs[slug]["houses"].get(house)
+        if not path:
+            continue
         total = _int0(path.get("total"))
         to = _int0(path.get("to"))
-        cards.append(f'<li><a href="{hub.href("en", key)}">{esc(profs[slug]["name"])}{f" 1–{to}" if to else ""}</a>'
+        href = hub.href("en", guide_key(f"professions/{slug}/leveling/", doc, house))
+        cards.append(f'<li><a href="{href}">{esc(profs[slug]["name"])}{f" 1–{to}" if to else ""}</a>'
                      f'<span class="val">{money(total) if total >= 0 else "+" + money(-total)}</span></li>')
-    hub.body = f"""<section class="page-hero prices-hero"><div class="wrap">{breadcrumbs(hub)}<p class="kicker">{esc(MT["live_kicker"])}</p>
-  <h1>{esc(MT['lv_hub_h1'])}</h1><p class="lead">{esc(MT['lv_hub_lead'])}</p><p class="updated">{esc(guide_updated(doc))} {esc(MT['live_moves'])}</p>
-</div></section>
+    hub.body = f"""{guide_hero(hub, MT['lv_hub_h1'], MT['lv_hub_lead'], doc, LEVELING_HUB, house)}
 <section class="section tight"><div class="wrap narrow">
   <h2 class="lists-title">{esc(MT['lv_hub_cost'].format(house=label))}</h2>
   <ul class="related live-list">{"".join(cards)}</ul>
-  <p class="table-note">{esc(MT['lv_total_sub'])}. {esc(MT['lv_live'])}</p>
+  <p class="table-note">{esc(MT['lv_total_lead'])}. {esc(MT['lv_live'])}</p>
   {umbral_credit()}{attribution()}
 </div></section>"""
     hub.md = "\n\n".join([f"# {MT['lv_hub_h1']}", MT["lv_hub_lead"], guide_updated(doc), f"## {MT['lv_hub_cost'].format(house=label)}"]
-                         + [f"- [{profs[s]['name']}]({twin('en', k)}): {money_text(_int0(profs[s]['houses'][house].get('total')))}" for s, k in sorted(LEVELING_PAGES.items())])
-    return [hub] + pages
+                         + [f"- [{profs[s]['name']}]({twin('en', guide_key(f'professions/{s}/leveling/', doc, house))}): {money_text(_int0(profs[s]['houses'][house].get('total')))}"
+                            for s in sorted(LEVELING_PAGES) if house in profs[s]["houses"]])
+    return hub
 
 
 # ---- dungeons
