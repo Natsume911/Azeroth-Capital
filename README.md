@@ -7,7 +7,8 @@
 
 <p align="center">
   <b>Auction house addon and gold-making terminal for World of Warcraft: Forever.</b><br>
-  In-game addon · desktop app for macOS and Windows · free · your data stays on your computer
+  In-game addon · desktop app for macOS and Windows · free · your data stays on your computer<br>
+  <a href="https://azerothcapital.com/"><b>azerothcapital.com</b></a> · <a href="https://azerothcapital.com/download/">Download</a> · <a href="https://azerothcapital.com/guides/">Guides</a> · <a href="https://azerothcapital.com/it/">Italiano</a>
 </p>
 
 <p align="center">

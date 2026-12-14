@@ -9,7 +9,7 @@
 ## IconTexture: Interface\AddOns\AzerothCapital\Media\Logo
 ## Category-enUS: Auctions
 ## Category-itIT: Aste
-## X-Website: https://github.com/Natsume911/Azeroth-Capital
+## X-Website: https://azerothcapital.com/
 ## X-License: Data from Efficient Games (https://efficient.games), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); selected and merged across game builds. Game content belongs to Blizzard Entertainment.
 
 WorldData.lua

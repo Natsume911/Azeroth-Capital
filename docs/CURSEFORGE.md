@@ -94,7 +94,7 @@ Sell; a *Next step* card) are still there for who wants them: right-click the mi
 tooltips, each recipe's profit, the seller's guard, bargains and the path to 300 work without anything
 else.
 
-**With the free desktop app** (macOS and Windows; github.com/Natsume911/Azeroth-Capital, optional) the addon receives a plan made
+**With the free desktop app** (macOS and Windows; [azerothcapital.com](https://azerothcapital.com/download/), optional) the addon receives a plan made
 for your character: the crafts, bargains and sales of the day within your gold and time, with what each
 should bring as a measured range; the stock to prepare for the weekly raid reset; sales a day measured on
 your own auction house; your accounts and the record of how past advice turned out.
@@ -135,7 +135,7 @@ uccisioni)* ai prezzi della tua casa d'aste, e `/ac farm` ti dice dove farmare a
 *Portami lì*; mentre farmi l'addon misura da solo il tuo ritmo e a fine sessione ti scrive in chat l'oro
 all'ora. Ogni
 acquisto, vendita e creazione è un tuo clic. Gratuito, senza account; l'app desktop gratuita (facoltativa)
-per Mac e Windows prepara il piano del giorno: github.com/Natsume911/Azeroth-Capital.
+per Mac e Windows prepara il piano del giorno: [azerothcapital.com](https://azerothcapital.com/it/download/).
 Dati del mondo: Efficient Games (CC BY 4.0), selezionati e uniti tra le build del gioco.
 
 ---

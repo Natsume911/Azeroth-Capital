@@ -9,7 +9,7 @@
 ## OptionalDeps: TomTom, Auctionator
 ## Category-enUS: Auctions
 ## Category-itIT: Aste
-## X-Website: https://github.com/Natsume911/Azeroth-Capital
+## X-Website: https://azerothcapital.com/
 ## X-Curse-Project-ID: 1861498
 ## X-License: All rights reserved. Source visible as required by the UI Add-On Development Policy.
 
