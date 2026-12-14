@@ -81,6 +81,80 @@ local function join(days, oldest)
 	return #parts > 0 and table.concat(parts, ";") or nil
 end
 
+-- A scan touches every item it saw: reading each string whole into
+-- tables, sorting and writing it again made garbage by the tens of
+-- megabytes. A string as join writes it (each day once, oldest first)
+-- changes only at its ends: the days older than a week go from the
+-- front, today's is replaced or added at the back. shape() walks it once
+-- without building its days: where the first day on or after `oldest`
+-- starts (nil when none is), where the last day starts, and that day.
+-- nil for any other string (days out of order, a stray character): the
+-- full parse and join decide it, as they always did. Every string is
+-- written with %d: a number left as it stands reads as the same number.
+local function shape(s, oldest)
+	if type(s) ~= "string" then return nil end
+	local pos, len, prev, keep = 1, #s, nil, nil
+	while true do
+		local _, stop, d = s:find("^(%d+):%d+:%d+:%d+:%d+", pos)
+		if not stop then return nil end
+		d = tonumber(d)
+		if prev and d <= prev then return nil end
+		if not keep and d >= oldest then keep = pos end
+		if stop == len then return keep, pos, d end
+		if s:byte(stop + 1) ~= 59 then return nil end -- ";"
+		prev, pos = d, stop + 2
+	end
+end
+
+local ENTRY = "%d:%d:%d:%d:%d"
+local AFTER, BEHIND = "%s" .. ENTRY, "%s;" .. ENTRY
+
+-- The item's string with today's figures: the day's latest prices, what
+-- went added up (no prices: an item sold out since the previous scan).
+-- The same string parse, sort and join give, without them when it can.
+local function withDay(s, day, oldest, mv, min, qty, gone)
+	if s == nil then return string.format(ENTRY, day, mv or 0, min or 0, qty or 0, gone) end
+	local keep, at, last = shape(s, oldest)
+	if at then
+		if last == day then
+			local lgone
+			if qty then
+				lgone = s:match("^%d+:%d+:%d+:%d+:(%d+)$", at)
+			else
+				local _, lmv, lmin, lqty
+				_, lmv, lmin, lqty, lgone = s:match("^(%d+):(%d+):(%d+):(%d+):(%d+)$", at)
+				mv, min, qty = tonumber(lmv), tonumber(lmin), tonumber(lqty)
+			end
+			return string.format(AFTER, s:sub(keep, at - 1), day, mv, min, qty, tonumber(lgone) + gone)
+		end
+		if not keep then return string.format(ENTRY, day, mv or 0, min or 0, qty or 0, gone) end
+		return string.format(BEHIND, keep == 1 and s or s:sub(keep), day, mv or 0, min or 0, qty or 0, gone)
+	end
+	local days = parse(s)
+	local e = days[#days]
+	if e and e[1] == day then
+		if qty then e[2], e[3], e[4] = mv, min, qty end
+		e[5] = e[5] + gone
+	else
+		days[#days + 1] = { day, mv or 0, min or 0, qty or 0, gone }
+	end
+	return join(days, oldest)
+end
+
+-- The item's string once the days older than a week go: the same string
+-- when nothing goes, false when every day goes.
+local function pruned(s, oldest)
+	local keep, at, last = shape(s, oldest)
+	if at then
+		if last < oldest then return false end
+		return keep > 1 and s:sub(keep) or s
+	end
+	local days = parse(s)
+	if #days == 0 or days[#days][1] < oldest then return false end
+	if days[1][1] < oldest then return join(days, oldest) or false end
+	return s
+end
+
 -- ------------------------------------------------------- sales between scans
 
 -- Units of a scanned item at prices up to `limit`, and the highest price
@@ -108,8 +182,9 @@ end
 -- is on sale there now. A seller who takes his units down and puts them
 -- back cheaper moves nothing; new cheap units make it count less, never
 -- more. { [itemID] = units }.
-function H.Gone(before, after)
-	local out = {}
+-- `pause`, when given, is called now and then (H.Prepare).
+function H.Gone(before, after, pause)
+	local out, n = {}, 0
 	for id, a in pairs(type(before) == "table" and before or {}) do
 		local b = after and after[id]
 		local limit = math.min(top(a), b and top(b) or math.huge)
@@ -117,70 +192,103 @@ function H.Gone(before, after)
 			local gone = unitsUpTo(a, limit) - (b and unitsUpTo(b, limit) or 0)
 			if gone > 0 then out[id] = gone end
 		end
+		n = n + 1
+		if pause and n % 32 == 0 then pause() end
 	end
 	return out
 end
 
 -- ------------------------------------------------------------- recording
 
--- Records a finished scan; `previous` is the last scan of the same house
--- before it, if any.
-function H.Record(scan, previous)
-	if type(scan) ~= "table" or type(scan.items) ~= "table" then return end
-	local h = house(scan.market, true)
-	if not h then return end
+-- How many times this session each house's record was written: what is
+-- worked out from a record is kept until it is written again.
+local stamps = setmetatable({}, { __mode = "k" })
+
+-- A finished scan in its house's record, worked out without writing it:
+-- Scan.lua spreads this over frames (`pause`, when given, is called now
+-- and then and may wait for the next frame), then H.Commit writes it
+-- all in one go, so the record is never seen, or left, half written.
+-- `previous` is the last scan of the same house before it, if any.
+function H.Prepare(scan, previous, pause)
+	if type(scan) ~= "table" or type(scan.items) ~= "table" then return nil end
+	local market = scan.market
+	if not ns.db or type(market) ~= "string" then return nil end
+	local h = house(market)
+	local items = h and h.items or {}
 	local day = today(scan.at)
 	local oldest = day - H.KEEP_DAYS + 1
-	local gone = {}
-	local gap = previous and previous.market == scan.market and ((tonumber(scan.at) or 0) - (tonumber(previous.at) or 0)) / 3600
-	if gap and gap > 0 and gap <= H.PAIR_HOURS then
-		gone = H.Gone(previous.items, scan.items)
-		h.hours[day] = (h.hours[day] or 0) + gap
-		H.CountUndercuts(scan.market, previous.items, scan.items)
-	end
-	local function put(id, mv, min, qty)
-		local days = parse(h.items[id])
-		local last = days[#days]
-		if last and last[1] == day then
-			-- The day's latest prices; what went adds up.
-			if qty then last[2], last[3], last[4] = mv, min, qty end
-			last[5] = last[5] + (gone[id] or 0)
-		else
-			days[#days + 1] = { day, mv or 0, min or 0, qty or 0, gone[id] or 0 }
-		end
-		h.items[id] = join(days, oldest)
-	end
+	local gap = previous and previous.market == market and ((tonumber(scan.at) or 0) - (tonumber(previous.at) or 0)) / 3600
+	local pair = gap and gap > 0 and gap <= H.PAIR_HOURS or false
+	local gone = pair and H.Gone(previous.items, scan.items, pause) or {}
+	-- { [itemID] = its new string, or false when it goes }.
+	local out, n = {}, 0
 	for id, p in pairs(scan.items) do
 		if type(p) == "table" and tonumber(p[1]) then
-			put(id, math.floor(tonumber(p[4]) or p[1]), math.floor(p[1]), math.floor(tonumber(p[2]) or 0))
+			out[id] = withDay(items[id], day, oldest, math.floor(tonumber(p[4]) or p[1]), math.floor(p[1]), math.floor(tonumber(p[2]) or 0), gone[id] or 0)
 		end
+		n = n + 1
+		if pause and n % 16 == 0 then pause() end
 	end
 	-- Sold out since the previous scan: the units went, the prices are
 	-- not known today.
-	for id in pairs(gone) do
-		if not scan.items[id] then put(id) end
+	for id, units in pairs(gone) do
+		if not scan.items[id] then out[id] = withDay(items[id], day, oldest, nil, nil, nil, units) end
+		n = n + 1
+		if pause and n % 16 == 0 then pause() end
 	end
-	-- Once a day, what is older than a week goes.
+	-- Once a day, what is older than a week goes (today's strings already
+	-- start within the week).
+	if h and h.day ~= day then
+		for id, s in pairs(items) do
+			if out[id] == nil then
+				local kept = pruned(s, oldest)
+				if kept ~= s then out[id] = kept end
+			end
+			n = n + 1
+			if pause and n % 32 == 0 then pause() end
+		end
+	end
+	return {
+		scan = scan, previous = previous, market = market, today = day, oldest = oldest, pair = pair, gap = gap, out = out,
+		-- The record as it was read, to tell whether it changed since.
+		h = h, items = h and h.items, day = h and h.day, stamp = h and stamps[h],
+	}
+end
+
+-- Writes what H.Prepare worked out. A record written meanwhile by
+-- another way (H.Record) is worked out again first, in one go.
+function H.Commit(c)
+	local h = house(c.market)
+	if h ~= c.h or (h and (h.items ~= c.items or h.day ~= c.day or stamps[h] ~= c.stamp)) then
+		return H.Record(c.scan, c.previous)
+	end
+	h = h or house(c.market, true)
+	if not h then return end
+	local day, oldest = c.today, c.oldest
+	if c.pair then h.hours[day] = (h.hours[day] or 0) + c.gap end
+	local items = h.items
+	for id, s in pairs(c.out) do items[id] = s or nil end
 	if h.day ~= day then
 		h.day = day
-		for id, s in pairs(h.items) do
-			local days = parse(s)
-			if #days == 0 or days[#days][1] < oldest then
-				h.items[id] = nil
-			elseif days[1][1] < oldest then
-				h.items[id] = join(days, oldest)
-			end
-		end
 		for d in pairs(h.hours) do
 			if d < oldest then h.hours[d] = nil end
 		end
 	end
 	-- A house not scanned for a week is forgotten.
 	for m, other in pairs(ns.db.history) do
-		if m ~= scan.market and (type(other) ~= "table" or (tonumber(other.day) or 0) < oldest) then
+		if m ~= c.market and (type(other) ~= "table" or (tonumber(other.day) or 0) < oldest) then
 			ns.db.history[m] = nil
 		end
 	end
+	stamps[h] = (stamps[h] or 0) + 1
+	if c.pair then H.CountUndercuts(c.market, c.previous.items, c.scan.items) end
+end
+
+-- Records a finished scan at once; `previous` is the last scan of the
+-- same house before it, if any.
+function H.Record(scan, previous)
+	local c = H.Prepare(scan, previous)
+	if c then H.Commit(c) end
 end
 
 -- ------------------------------------------------------------ undercuts
@@ -310,48 +418,202 @@ function H.Hours(market)
 	return hours
 end
 
+-- The same sum for a record in hand, added in the same order (H.Sold's
+-- figures stay the same to the last digit).
+local function hoursOf(h)
+	local hours = 0
+	for _, v in pairs(h and h.hours or {}) do hours = hours + v end
+	return hours
+end
+
+-- ------------------------------------------------- passes over a house
+-- The bargains, the trades to carry and the market's move read every
+-- item of a house. H.Usual and H.Sold per item parse its string twice
+-- into tables, and the hours again: seconds and hundreds of megabytes
+-- over 25 000 items. read() takes an item's string in one pass instead:
+-- how many days, the usual price (H.Usual's), the units gone (H.Sold's
+-- sum), and its last two days in the string's order (day, value, units
+-- on sale), with whether that order is the days' own (each after the one
+-- before, as join writes them). The values and the units on sale are read
+-- from their digits where they stand: a string for each made a quarter of
+-- a million strings of garbage a pass (the days and the units gone are a
+-- few numbers seen again and again, and the game keeps one string of each).
+local byte = string.byte
+local function number(s, from, to)
+	local v = 0
+	for k = from, to do v = v * 10 + byte(s, k) - 48 end
+	return v
+end
+local values, valuesN = {}, 0
+local function read(s)
+	local days, n, gone, ordered = 0, 0, 0, true
+	local d1, m1, a1, b1, d0, m0, a0, b0
+	if type(s) == "string" then
+		for d, from, to, qFrom, qTo, g in s:gmatch("(%d+):()%d+():%d+:()%d+():(%d+)") do
+			d = tonumber(d)
+			local mv = number(s, from, to - 1)
+			if d1 and d <= d1 then ordered = false end
+			d0, m0, a0, b0, d1, m1, a1, b1 = d1, m1, a1, b1, d, mv, qFrom, qTo
+			days = days + 1
+			if mv > 0 then n = n + 1 values[n] = mv end
+			gone = gone + tonumber(g)
+		end
+	end
+	for k = n + 1, valuesN do values[k] = nil end
+	valuesN = n
+	local usual = n >= H.MIN_DAYS and median(values) or nil
+	return days, usual, gone, ordered, d1, m1, a1 and number(s, a1, b1 - 1), d0, m0, a0 and number(s, a0, b0 - 1)
+end
+
+-- The k-th smallest of a list of numbers (the list is reordered): what
+-- sorting it and taking its k-th gives, in a third of the time.
+local function kth(list, k)
+	local lo, hi = 1, #list
+	while lo < hi do
+		local pivot = list[math.floor((lo + hi) / 2)]
+		local i, j = lo, hi
+		while i <= j do
+			while list[i] < pivot do i = i + 1 end
+			while pivot < list[j] do j = j - 1 end
+			if i <= j then
+				list[i], list[j] = list[j], list[i]
+				i, j = i + 1, j - 1
+			end
+		end
+		-- Up to j: none above the pivot; from i: none below; between: the pivot.
+		if k <= j then hi = j elseif k >= i then lo = i else return list[k] end
+	end
+	return list[k]
+end
+
+-- The first `size` of a list ranked by a score, highest first, then by
+-- item ID: kept while the list is built, so the rest never becomes a
+-- table. `a` and `b` are what an entry carries. Past 200 kept, every
+-- entry is kept and sorted at the end.
+local function ranking(size)
+	return { size = size, n = 0, all = size > 200, score = {}, id = {}, a = {}, b = {} }
+end
+local function ahead(score, id, other, otherID)
+	if score ~= other then return score > other end
+	return id < otherID
+end
+local function rank(r, score, id, a, b)
+	local n = r.n
+	if r.all then
+		n = n + 1
+		r.score[n], r.id[n], r.a[n], r.b[n], r.n = score, id, a, b, n
+		return
+	end
+	if n >= r.size then
+		if n == 0 or not ahead(score, id, r.score[n], r.id[n]) then return end
+		n = n - 1
+	end
+	local k = n
+	while k >= 1 and ahead(score, id, r.score[k], r.id[k]) do
+		r.score[k + 1], r.id[k + 1], r.a[k + 1], r.b[k + 1] = r.score[k], r.id[k], r.a[k], r.b[k]
+		k = k - 1
+	end
+	r.score[k + 1], r.id[k + 1], r.a[k + 1], r.b[k + 1] = score, id, a, b
+	r.n = n + 1
+end
+local function ranked(r)
+	if not r.all then return r end
+	local order = {}
+	for k = 1, r.n do order[k] = k end
+	table.sort(order, function(x, y) return ahead(r.score[x], r.id[x], r.score[y], r.id[y]) end)
+	local out = ranking(r.size)
+	for k = 1, math.min(r.n, r.size) do
+		local j = order[k]
+		out.score[k], out.id[k], out.a[k], out.b[k] = r.score[j], r.id[j], r.a[j], r.b[j]
+	end
+	out.n, out.all = math.min(r.n, r.size), true
+	return out
+end
+
+-- The terminal's Market tab asks for the market's move, the movers and
+-- the most traded on every refresh (a bag update, a coin): the three are
+-- worked out together in one pass over the house's items and kept until
+-- its record is written again (a scan, a new day). `size`: how many of
+-- each list to keep (a call asking for more works them out again).
+-- `pause`, when given, is called now and then (H.Warm); pause(true) waits
+-- for the next frame whatever is left of this one.
+local figures = {}
+local function marketFigures(market, size, pause)
+	local h = house(market)
+	if not h then return nil end
+	local hours = hoursOf(h)
+	local f = figures
+	size = math.max(size, 10)
+	if f.h == h and f.market == market and f.items == h.items and f.day == h.day and f.stamp == stamps[h] and f.hours == hours and f.size >= size then
+		return f
+	end
+	size = math.max(size, f.h == h and f.size or 0)
+	local items, day, stamp = h.items, h.day, stamps[h]
+	local up, down, flat, changes, n = 0, 0, 0, {}, 0
+	local movers, best = ranking(size), ranking(size)
+	for id, s in pairs(items) do
+		local days, usual, gone, ordered, d1, m1, q1, d0, m0, q0 = read(s)
+		if days > 0 then
+			if not ordered then
+				-- Days out of order (a scan dated before the last one): the
+				-- last two as the full parse sorts them.
+				local list = parse(s)
+				local last, before = list[#list], list[#list - 1]
+				d1, m1, q1 = last[1], last[2], last[4]
+				d0, m0, q0 = before and before[1], before and before[2], before and before[4]
+			end
+			-- The market's move: items on sale both days, five units at least.
+			if d0 and d1 == d0 + 1 and m1 > 0 and m0 > 0 and q1 >= 5 and q0 >= 5 then
+				local c = (m1 - m0) / m0
+				changes[#changes + 1] = c
+				if c > H.FLAT then up = up + 1 elseif c < -H.FLAT then down = down + 1 else flat = flat + 1 end
+			end
+			local sold = hours >= H.MIN_HOURS and gone / hours * 24 or nil
+			if d0 and m1 > 0 and m0 > 0 and ((sold and sold >= 1) or q1 >= 20) then
+				local pct = (m1 - m0) / m0 * 100
+				rank(movers, math.abs(pct), id, pct, m1)
+			end
+			local price = sold and sold > 0 and (usual or (m1 > 0 and m1) or nil)
+			if price then
+				local gold = math.floor(sold * price)
+				rank(best, gold, id, gold)
+			end
+		end
+		n = n + 1
+		if pause and n % 32 == 0 then pause() end
+	end
+	local trend
+	if #changes >= 10 then
+		-- The median of 25 000 changes wants a frame of its own.
+		if pause then pause(true) end
+		trend = { up = up, down = down, flat = flat, index = kth(changes, math.floor((#changes + 1) / 2)) * 100 }
+	end
+	-- Kept under the record as it was when the pass began.
+	f = { market = market, h = h, items = items, day = day, stamp = stamp, hours = hours, size = size,
+		trend = trend, movers = ranked(movers), best = ranked(best) }
+	figures = f
+	return f
+end
+
 -- The market's move at a house between its last two days: items up, down
 -- and flat, and the median change in per cent. Items with a handful of
 -- units on sale are left out: their price is one seller's.
 function H.Trend(market)
-	local h = house(marketOf(market))
-	if not h then return nil end
-	local up, down, flat, changes = 0, 0, 0, {}
-	for _, s in pairs(h.items) do
-		local days = parse(s)
-		local last, before = days[#days], days[#days - 1]
-		if last and before and last[1] == before[1] + 1 and last[2] > 0 and before[2] > 0 and last[4] >= 5 and before[4] >= 5 then
-			local c = (last[2] - before[2]) / before[2]
-			changes[#changes + 1] = c
-			if c > H.FLAT then up = up + 1 elseif c < -H.FLAT then down = down + 1 else flat = flat + 1 end
-		end
-	end
-	if #changes < 10 then return nil end
-	table.sort(changes)
-	local m = changes[math.floor((#changes + 1) / 2)]
-	return { up = up, down = down, flat = flat, index = m * 100 }
+	local f = marketFigures(marketOf(market), 0)
+	local t = f and f.trend
+	if not t then return nil end
+	return { up = t.up, down = t.down, flat = t.flat, index = t.index }
 end
 
 -- The items that moved most since the day before, among those that sell
 -- (an estimate of a sale a day at least, or twenty units on sale).
 function H.Movers(market, limit)
-	local h = house(marketOf(market))
-	local out = {}
-	for id, s in pairs(h and h.items or {}) do
-		local days = parse(s)
-		local last, before = days[#days], days[#days - 1]
-		if last and before and last[2] > 0 and before[2] > 0 then
-			local sold = H.Sold(id, market)
-			if (sold and sold >= 1) or last[4] >= 20 then
-				out[#out + 1] = { i = id, pct = (last[2] - before[2]) / before[2] * 100, mv = last[2] }
-			end
-		end
+	limit = limit or 10
+	local f = marketFigures(marketOf(market), limit)
+	local out, r = {}, f and f.movers
+	for k = 1, r and math.min(r.n, limit) or 0 do
+		out[k] = { i = r.id[k], pct = r.a[k], mv = r.b[k] }
 	end
-	table.sort(out, function(a, b)
-		if math.abs(a.pct) ~= math.abs(b.pct) then return math.abs(a.pct) > math.abs(b.pct) end
-		return a.i < b.i
-	end)
-	while #out > (limit or 10) do table.remove(out) end
 	return out
 end
 
@@ -437,50 +699,97 @@ local function trim(list, limit)
 	return out
 end
 
-function H.Deals(market, limit)
-	market = marketOf(market)
-	local scan = ns.Scan and ns.Scan.ForHouse and ns.Scan.ForHouse(market)
-	if not scan or now() - (tonumber(scan.at) or 0) > 3600 then return {} end
-	return trim(cached(table.concat({ "deals", tostring(market), tostring(scan.at), tostring(purse()), tostring(H.Hours(market)) }, "|"), function() return H.WorkDeals(market, scan) end), limit)
+-- Every coin changes the gold a bargain may cost: working the rule out
+-- again over every scanned item took seconds after each purchase. Most of
+-- it does not depend on the gold: which items sell enough, at what price
+-- they resell, and whether any of their units is on sale under the most
+-- worth paying even before the deposits (which only lower it). Those few
+-- candidates are kept per house, scan and record; the deposits (an item's
+-- merchant price can load later), the gold and the lines are worked out
+-- on them as H.WorkDeals always did, when the lines are asked again.
+local function dealCandidates(market, scan, pause)
+	local out, n = {}, 0
+	local h = house(marketOf(market))
+	local hours = hoursOf(h)
+	-- Below four hours of scan pairs no item has sales a day.
+	if not h or hours < H.MIN_HOURS then return out end
+	local items, cut, deal = h.items, cutAt(market), H.DEAL
+	for id, p in pairs(scan.items) do
+		n = n + 1
+		if pause and n % 32 == 0 then pause() end
+		local _, usual, gone = read(items[id])
+		local sold = usual and gone / hours * 24
+		if sold and sold >= deal.sold then
+			local base = math.min(usual, tonumber(p[4]) or usual)
+			local sell = math.floor(base * deal.keep)
+			local net = math.floor(sell * (1 - cut))
+			local threshold = math.floor(base * (1 - deal.discount))
+			local most = H.Ceiling(net, threshold, deal.discount)
+			if most and p[1] <= most then
+				out[#out + 1] = { i = id, p = p, sold = sold, sell = sell, net = net, threshold = threshold, through = G().SellThrough(sold, p[2]) }
+			end
+		end
+	end
+	return out
 end
 
-function H.WorkDeals(market, scan)
+local function applyDeals(market, candidates)
 	local cut, budget, out = cutAt(market), purse(), {}
-	for id, p in pairs(scan.items) do
-		local usual = H.Usual(id, market)
-		local sold = usual and H.Sold(id, market)
-		if sold and sold >= H.DEAL.sold then
-			local base = math.min(usual, tonumber(p[4]) or usual)
-			local sell = math.floor(base * H.DEAL.keep)
-			local through = G().SellThrough(sold, p[2])
-			-- What a unit nets once sold, and the most worth paying for it.
-			local net = math.floor(sell * (1 - cut)) - deposit(id, 1, through, market)
-			local max = H.Ceiling(net, math.floor(base * (1 - H.DEAL.discount)), H.DEAL.discount)
-			if max and p[1] <= max then
-				local units = walk(p, max)
-				local n = math.min(units, math.max(1, math.floor(sold * H.DEAL.share)))
-				-- Cheapest first, within the gold there is.
-				local cost, bought = 0, 0
-				local flat = p[5] or {}
-				for k = 1, #flat - 1, 2 do
-					if flat[k] <= max and bought < n then
-						local take = math.min(n - bought, flat[k + 1])
-						if cost + take * flat[k] > budget then take = math.floor((budget - cost) / flat[k]) end
-						if take <= 0 then break end
-						bought, cost = bought + take, cost + take * flat[k]
-					end
+	for _, c in ipairs(candidates) do
+		local id, p, sold, sell, through = c.i, c.p, c.sold, c.sell, c.through
+		-- What a unit nets once sold, and the most worth paying for it.
+		local net = c.net - deposit(id, 1, through, market)
+		local max = H.Ceiling(net, c.threshold, H.DEAL.discount)
+		if max and p[1] <= max then
+			local units = walk(p, max)
+			local n = math.min(units, math.max(1, math.floor(sold * H.DEAL.share)))
+			-- Cheapest first, within the gold there is.
+			local cost, bought = 0, 0
+			local flat = p[5] or {}
+			for k = 1, #flat - 1, 2 do
+				if flat[k] <= max and bought < n then
+					local take = math.min(n - bought, flat[k + 1])
+					if cost + take * flat[k] > budget then take = math.floor((budget - cost) / flat[k]) end
+					if take <= 0 then break end
+					bought, cost = bought + take, cost + take * flat[k]
 				end
-				-- Deposits expected to be lost while the units wait to sell.
-				local deposits = deposit(id, bought, through, market)
-				local profit = math.floor(bought * sell * (1 - cut)) - cost - deposits
-				if bought > 0 and H.Worth(profit, cost, H.DEAL.discount) then
-					out[#out + 1] = { i = id, n = bought, max = max, sell = sell, p = profit, cost = cost, name = name(id), sold = sold, deposits = deposits }
-				end
+			end
+			-- Deposits expected to be lost while the units wait to sell.
+			local deposits = deposit(id, bought, through, market)
+			local profit = math.floor(bought * sell * (1 - cut)) - cost - deposits
+			if bought > 0 and H.Worth(profit, cost, H.DEAL.discount) then
+				out[#out + 1] = { i = id, n = bought, max = max, sell = sell, p = profit, cost = cost, name = name(id), sold = sold, deposits = deposits }
 			end
 		end
 	end
 	table.sort(out, function(a, b) if a.p ~= b.p then return a.p > b.p end return a.i < b.i end)
 	return out
+end
+
+-- The candidates of the house's scan, kept until the scan, the record or
+-- its hours change (under them as they were when the pass began).
+local dealsKept = {}
+local function dealsOf(market, scan, pause)
+	local h = house(marketOf(market))
+	local k, hours = dealsKept, hoursOf(h)
+	if not (k.market == market and k.scan == scan and k.at == scan.at and k.h == h and k.hours == hours
+		and (not h or (k.items == h.items and k.day == h.day and k.stamp == stamps[h]))) then
+		k = { market = market, scan = scan, at = scan.at, h = h, hours = hours, items = h and h.items, day = h and h.day, stamp = h and stamps[h] }
+		k.list = dealCandidates(market, scan, pause)
+		dealsKept = k
+	end
+	return k.list
+end
+
+function H.Deals(market, limit)
+	market = marketOf(market)
+	local scan = ns.Scan and ns.Scan.ForHouse and ns.Scan.ForHouse(market)
+	if not scan or now() - (tonumber(scan.at) or 0) > 3600 then return {} end
+	return trim(cached(table.concat({ "deals", tostring(market), tostring(scan.at), tostring(purse()), tostring(H.Hours(market)) }, "|"), function() return applyDeals(market, dealsOf(market, scan)) end), limit)
+end
+
+function H.WorkDeals(market, scan)
+	return applyDeals(market, dealCandidates(market, scan))
 end
 
 -- The other house of the player's economy: Blackwater from the faction's
@@ -503,72 +812,121 @@ end
 -- and its last scan (a day old at most): a tenth of its sales over three
 -- days, a margin of 10 % after its cut, 50 silver of profit at least.
 -- The lines the app sends for the same trade: { i, n, max, sell, at, to,
--- p, d, name, age }.
-local carryCache = {}
-function H.Carry(limit)
-	local here = marketOf()
-	local there = H.OtherHouse(here)
-	local scan = ns.Scan and ns.Scan.ForHouse and ns.Scan.ForHouse(here)
-	local dest = there and ns.Scan.ForHouse(there)
-	if not (scan and dest) or now() - (tonumber(scan.at) or 0) > 3600 or now() - (tonumber(dest.at) or 0) > H.CARRY.age then return {} end
-	local key = table.concat({ tostring(here), tostring(scan.at), tostring(dest.at), tostring(purse()), tostring(H.Hours(there)) }, "|")
-	if carryCache.key ~= key then carryCache.key, carryCache.value = key, H.WorkCarry(here, there, scan, dest) end
-	return trim(carryCache.value, limit)
-end
-
-function H.WorkCarry(here, there, scan, dest)
-	local cut, budget, out = cutAt(there), purse(), {}
+-- p, d, name, age }. As for the bargains, what does not depend on the
+-- gold is kept per pair of scans and the other house's record.
+local function carryCandidates(there, scan, dest, pause)
+	local out, n = {}, 0
+	local h = house(marketOf(there))
+	local hours = hoursOf(h)
+	if not h or hours < H.MIN_HOURS then return out end
+	local items, cut = h.items, cutAt(there)
 	for id, p in pairs(scan.items) do
-		local usual = H.Usual(id, there)
-		local sold = usual and H.Sold(id, there)
+		n = n + 1
+		if pause and n % 32 == 0 then pause() end
+		local _, usual, gone = read(items[id])
+		local sold = usual and gone / hours * 24
 		if sold and sold >= H.CARRY.sold then
 			local q = dest.items[id]
 			local base = math.min(usual, q and tonumber(q[4]) or usual)
 			local sell = math.floor(base * H.DEAL.keep)
 			local net = sell * (1 - cut)
 			local max = math.floor(net / (1 + H.CARRY.margin))
-			if p[1] <= max then
-				local want = math.max(1, math.floor(sold * H.CARRY.share * H.CARRY.days))
-				local bought, cost = 0, 0
-				local flat = p[5] or {}
-				for k = 1, #flat - 1, 2 do
-					if flat[k] <= max and bought < want then
-						local take = math.min(want - bought, flat[k + 1])
-						if cost + take * flat[k] > budget then take = math.floor((budget - cost) / flat[k]) end
-						if take <= 0 then break end
-						bought, cost = bought + take, cost + take * flat[k]
-					end
-				end
-				local deposits = deposit(id, bought, G().SellThrough(sold, q and q[2] or 0), there)
-				local profit = math.floor(bought * net) - cost - deposits
-				if bought > 0 and profit >= H.CARRY.profit then
-					out[#out + 1] = {
-						i = id, n = bought, max = max, sell = sell, p = profit, cost = cost,
-						at = here:match("(%a+)$"), to = there:match("(%a+)$"),
-						d = math.max(1, math.ceil(bought / sold)), name = name(id), age = now() - (tonumber(dest.at) or 0),
-					}
-				end
+			if p[1] <= max then out[#out + 1] = { i = id, p = p, q = q, sold = sold, sell = sell, net = net, max = max } end
+		end
+	end
+	return out
+end
+
+local function applyCarry(here, there, dest, candidates)
+	local budget, out = purse(), {}
+	for _, c in ipairs(candidates) do
+		local id, p, q, sold, net, max = c.i, c.p, c.q, c.sold, c.net, c.max
+		local want = math.max(1, math.floor(sold * H.CARRY.share * H.CARRY.days))
+		local bought, cost = 0, 0
+		local flat = p[5] or {}
+		for k = 1, #flat - 1, 2 do
+			if flat[k] <= max and bought < want then
+				local take = math.min(want - bought, flat[k + 1])
+				if cost + take * flat[k] > budget then take = math.floor((budget - cost) / flat[k]) end
+				if take <= 0 then break end
+				bought, cost = bought + take, cost + take * flat[k]
 			end
+		end
+		local deposits = deposit(id, bought, G().SellThrough(sold, q and q[2] or 0), there)
+		local profit = math.floor(bought * net) - cost - deposits
+		if bought > 0 and profit >= H.CARRY.profit then
+			out[#out + 1] = {
+				i = id, n = bought, max = max, sell = c.sell, p = profit, cost = cost,
+				at = here:match("(%a+)$"), to = there:match("(%a+)$"),
+				d = math.max(1, math.ceil(bought / sold)), name = name(id), age = now() - (tonumber(dest.at) or 0),
+			}
 		end
 	end
 	table.sort(out, function(a, b) if a.p ~= b.p then return a.p > b.p end return a.i < b.i end)
 	return out
 end
 
+local carryKept = {}
+local function carryOf(here, there, scan, dest, pause)
+	local h = house(marketOf(there))
+	local k, hours = carryKept, hoursOf(h)
+	if not (k.here == here and k.there == there and k.scan == scan and k.at == scan.at and k.dest == dest and k.destAt == dest.at
+		and k.h == h and k.hours == hours and (not h or (k.items == h.items and k.day == h.day and k.stamp == stamps[h]))) then
+		k = { here = here, there = there, scan = scan, at = scan.at, dest = dest, destAt = dest.at, h = h, hours = hours,
+			items = h and h.items, day = h and h.day, stamp = h and stamps[h] }
+		k.list = carryCandidates(there, scan, dest, pause)
+		carryKept = k
+	end
+	return k.list
+end
+
+-- The pair of scans a trade to carry is worked out from: this house's (an
+-- hour old at most) and the other one's (a day old at most).
+local function carryScans()
+	local here = marketOf()
+	local there = H.OtherHouse(here)
+	local scan = ns.Scan and ns.Scan.ForHouse and ns.Scan.ForHouse(here)
+	local dest = there and ns.Scan.ForHouse(there)
+	if not (scan and dest) or now() - (tonumber(scan.at) or 0) > 3600 or now() - (tonumber(dest.at) or 0) > H.CARRY.age then return nil end
+	return here, there, scan, dest
+end
+
+local carryCache = {}
+function H.Carry(limit)
+	local here, there, scan, dest = carryScans()
+	if not here then return {} end
+	local key = table.concat({ tostring(here), tostring(scan.at), tostring(dest.at), tostring(purse()), tostring(H.Hours(there)) }, "|")
+	if carryCache.key ~= key then carryCache.key, carryCache.value = key, applyCarry(here, there, dest, carryOf(here, there, scan, dest)) end
+	return trim(carryCache.value, limit)
+end
+
+function H.WorkCarry(here, there, scan, dest)
+	return applyCarry(here, there, dest, carryCandidates(there, scan, dest))
+end
+
 -- The most traded items at a house: estimated gold a day changing hands
 -- (sales a day times the usual price, or today's value).
 function H.Best(market, limit)
-	market = marketOf(market)
-	local h = house(market)
-	local out = {}
-	for id, s in pairs(h and h.items or {}) do
-		local days = parse(s)
-		local last = days[#days]
-		local sold = last and H.Sold(id, market)
-		local price = sold and sold > 0 and (H.Usual(id, market) or (last[2] > 0 and last[2]) or nil)
-		if price then out[#out + 1] = { i = id, day = math.floor(sold * price) } end
+	limit = limit or 10
+	local f = marketFigures(marketOf(market), limit)
+	local out, r = {}, f and f.best
+	for k = 1, r and math.min(r.n, limit) or 0 do
+		out[k] = { i = r.id[k], day = r.a[k] }
 	end
-	table.sort(out, function(a, b) if a.day ~= b.day then return a.day > b.day end return a.i < b.i end)
-	while #out > (limit or 10) do table.remove(out) end
 	return out
+end
+
+-- After a scan (Scan.lua, before it says its prices are ready): what is
+-- asked first of the new prices, the bargains, the trades to carry and
+-- the market's move, worked out over a few frames (`pause`) instead of in
+-- the one frame that shows them. Without the app's data only: with it,
+-- those figures are the app's.
+function H.Warm(pause)
+	if ns.AppData and ns.AppData() then return end
+	local market = marketOf()
+	local scan = ns.Scan and ns.Scan.ForHouse and ns.Scan.ForHouse(market)
+	if scan and now() - (tonumber(scan.at) or 0) <= 3600 then dealsOf(market, scan, pause) end
+	local here, there, from, dest = carryScans()
+	if here then carryOf(here, there, from, dest, pause) end
+	marketFigures(market, 10, pause)
 end
