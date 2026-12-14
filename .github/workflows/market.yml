@@ -22,10 +22,6 @@ permissions:
   # Only to start the website's workflow after a collection.
   actions: write
 
-concurrency:
-  group: market
-  cancel-in-progress: false
-
 env:
   TAG: market-data
 
@@ -34,6 +30,11 @@ jobs:
     if: github.repository == 'Natsume911/Azeroth-Capital'
     runs-on: ubuntu-latest
     timeout-minutes: 55
+    # One collection at a time (on the job, not the run: the next job's
+    # wait must not hold back a collection started by hand).
+    concurrency:
+      group: market
+      cancel-in-progress: false
     env:
       MARKET_ID: ${{ secrets.BLIZZARD_MARKET_CLIENT_ID }}
       MARKET_SECRET: ${{ secrets.BLIZZARD_MARKET_CLIENT_SECRET }}
@@ -182,3 +183,37 @@ jobs:
       - if: steps.ready.outputs.ok == 'true' && success()
         name: Refresh the website
         run: gh workflow run site.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+  # GitHub's hourly schedule above seldom fires for this repository (days
+  # without one), so each run starts the next: it waits for the next
+  # hour's :23 and dispatches this workflow, unless a newer run already
+  # exists (a run started by hand, or the schedule after all), which then
+  # carries on. Cancelling a run stops the chain; a dispatch by hand
+  # starts it again.
+  next:
+    needs: collect
+    if: ${{ !cancelled() && github.repository == 'Natsume911/Azeroth-Capital' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Wait for the next hour
+        run: |
+          m=$(date -u +%-M); s=$(date -u +%-S)
+          wait=$(( ((83 - m) % 60) * 60 - s ))
+          # Never two collections less than ten minutes apart.
+          if [ "$wait" -lt 600 ]; then wait=$((wait + 3600)); fi
+          echo "next collection in $((wait / 60)) min"
+          sleep "$wait"
+      - name: Start the next collection
+        run: |
+          mine=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          newer=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/market.yml/runs?per_page=20" \
+            --jq "[.workflow_runs[] | select(.created_at > \"$mine\")] | length")
+          if [ "$newer" = "0" ]; then
+            gh workflow run market.yml --repo "$GITHUB_REPOSITORY" --ref main
+            echo "started"
+          else
+            echo "a newer run carries on ($newer)"
+          fi
