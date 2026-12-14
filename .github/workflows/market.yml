@@ -123,8 +123,8 @@ jobs:
           path: eg-cache
           key: eg-link-${{ github.run_id }}
           restore-keys: eg-link-
-      # The Adventure Guide's dungeon pictures, read once a week: a cache of
-      # its own, keyed by the week.
+      # The Adventure Guide's dungeon pictures, read and checked once a week:
+      # a cache of its own, keyed by the week (v2: pictures checked).
       - if: steps.ready.outputs.ok == 'true'
         id: week
         run: echo "w=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
@@ -132,7 +132,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: guide-cache
-          key: adventure-guide-${{ steps.week.outputs.w }}
+          key: adventure-guide-v2-${{ steps.week.outputs.w }}
       - if: steps.ready.outputs.ok == 'true' && steps.relations.outputs.due == 'true'
         name: Relations
         continue-on-error: true
