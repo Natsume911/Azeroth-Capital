@@ -62,7 +62,7 @@ struct RootView: View {
                 // What a player uses every session first (the bargains
                 // before the trades between houses); analysis below.
                 Section {
-                    row(.today); row(.crafting); row(.market); row(.trading); row(.markets); row(.character)
+                    row(.today); row(.crafting); row(.market); row(.trading); row(.vendor); row(.markets); row(.character)
                 }
                 Section(L("Altro", "More")) {
                     row(.dashboard); row(.demand); row(.portfolio); row(.accounting); row(.maps); row(.atlas); row(.services)
@@ -96,6 +96,7 @@ struct RootView: View {
                     case .demand: DemandView()
                     case .crafting: CraftingView()
                     case .trading: TradingView()
+                    case .vendor: VendorFlipView()
                     case .character: CharacterView()
                     case .portfolio: PortfolioView()
                     case .accounting: AccountingView()

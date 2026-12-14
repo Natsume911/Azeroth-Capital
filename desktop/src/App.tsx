@@ -3,7 +3,7 @@
 
 import { useEffect } from "preact/hooks";
 import type { LucideIcon } from "lucide-preact";
-import { ArrowLeftRight, ChartColumn, ChartLine, ChevronLeft, Download, Earth, FlaskConical, Gauge, ListChecks, Map as MapIcon, Package, Repeat, RotateCw, ScrollText, Settings, SquareUser, TriangleExclamationPoint, WandSparkles } from "lucide-preact";
+import { ArrowLeftRight, ChartColumn, ChartLine, ChevronLeft, Download, Earth, FlaskConical, Gauge, ListChecks, Map as MapIcon, Package, Repeat, RotateCw, ScrollText, Settings, SquareUser, Store as StoreIcon, TriangleExclamationPoint, WandSparkles } from "lucide-preact";
 import { call } from "./bridge";
 import { L } from "./i18n";
 import * as Fmt from "./format";
@@ -17,6 +17,7 @@ import { MarketsPage } from "./pages/Markets";
 import { DemandPage } from "./pages/Demand";
 import { CraftingPage } from "./pages/Crafting";
 import { TradingPage } from "./pages/Trading";
+import { VendorFlipPage } from "./pages/VendorFlip";
 import { CharacterPage } from "./pages/Character";
 import { PortfolioPage } from "./pages/Portfolio";
 import { AccountingPage } from "./pages/Accounting";
@@ -34,6 +35,7 @@ export const PAGES: Record<Page, { title: () => string; icon: LucideIcon; view: 
   demand: { title: () => L("Domanda", "Demand"), icon: ChartColumn, view: DemandPage },
   crafting: { title: () => L("Produzione", "Production"), icon: FlaskConical, view: CraftingPage },
   trading: { title: () => L("Occasioni", "Bargains"), icon: Repeat, view: TradingPage },
+  vendor: { title: () => L("Arbitraggio NPC", "Vendor flipping"), icon: StoreIcon, view: VendorFlipPage },
   character: { title: () => L("Personaggio", "Character"), icon: SquareUser, view: CharacterPage },
   portfolio: { title: () => L("Patrimonio", "Portfolio"), icon: Package, view: PortfolioPage },
   accounting: { title: () => L("Contabilità", "Accounting"), icon: ScrollText, view: AccountingPage },
@@ -68,9 +70,9 @@ function NavItem(p: { page: Page; active: boolean }) {
 }
 
 function Sidebar(p: { page: Page; dashboard?: Dashboard }) {
-  // What a player uses every session first (the bargains before the trades
-  // between houses); analysis below.
-  const main: Page[] = ["today", "crafting", "market", "trading", "markets", "character"];
+  // What a player uses every session first (the bargains and the vendor
+  // flips before the trades between houses); analysis below.
+  const main: Page[] = ["today", "crafting", "market", "trading", "vendor", "markets", "character"];
   const more: Page[] = ["dashboard", "demand", "portfolio", "accounting", "maps", "atlas", "services"];
   return (
     <aside class="sidebar">

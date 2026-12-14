@@ -146,6 +146,46 @@ extension ServiceLineDto {
     }
 }
 
+// MARK: - Vendor flipping
+
+extension FlipLineDto {
+    /// How the merchant's price was read, as its chip says it.
+    var flipStateSortKey: String {
+        switch priceState {
+        case "live": return L("verificato", "verified")
+        case "checked": return L("controllato ora", "checked now")
+        default: return L("in memoria", "remembered")
+        }
+    }
+}
+
+extension FlipHistoryDto {
+    /// The event in words, as its chip says it.
+    var flipEventSortKey: String {
+        switch kind {
+        case "found": return L("Trovata", "Found")
+        case "withdrawn": return L("Tolta dalla lista", "Taken off the list")
+        case "bought": return L("Comprata", "Bought")
+        case "sold": return L("Venduta al mercante", "Sold to a merchant")
+        default: return "—"
+        }
+    }
+
+    /// Why it was taken off the list, as the column says it.
+    var flipWhySortKey: String {
+        switch why {
+        case "gone": return L("non più in vendita", "no longer on sale")
+        case "changed": return L("non più sotto il prezzo del mercante", "no longer under the merchant's price")
+        case "none": return L("nessun mercante lo compra", "no merchant buys it")
+        default: return "—"
+        }
+    }
+
+    /// From finding to buying, the soonest first; a line that is no
+    /// purchase sorts after every wait.
+    var flipWaitSortKey: Double { secsToBuy.map { Double($0) } ?? .greatestFiniteMagnitude }
+}
+
 // MARK: - Cross-market
 
 extension CrossTrade {

@@ -47,6 +47,7 @@ export type Page =
   | "demand"
   | "crafting"
   | "trading"
+  | "vendor"
   | "character"
   | "portfolio"
   | "accounting"

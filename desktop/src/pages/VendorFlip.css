@@ -1,0 +1,65 @@
+/* The Vendor Flipping page. Every class starts with `vf-`: page styles are global. */
+
+/* The figures share the width instead of leaving an empty column. */
+.vf-tiles .tiles {
+  grid-template-columns: repeat(auto-fit, minmax(var(--tile-min, 176px), 1fr));
+}
+
+.vf-warning {
+  flex: none;
+  gap: 6px;
+}
+
+/* Tables reach the panel's edges, as the services'. */
+.vf-table {
+  margin: 0 -16px;
+  border-top: 1px solid var(--hairline);
+}
+.vf-table table.data th:first-child,
+.vf-table table.data td:first-child {
+  padding-left: 16px;
+}
+.vf-table table.data th:last-child,
+.vf-table table.data td:last-child {
+  padding-right: 16px;
+}
+.vf-table table.data tr:last-child td {
+  border-bottom: none;
+}
+/* A narrow window: headings wrap before the table scrolls sideways. */
+.vf-table table.data th {
+  white-space: normal;
+  vertical-align: bottom;
+}
+.vf-table .empty-line {
+  padding: 10px 16px;
+}
+
+/* Long names are cut, never the numbers. */
+.vf-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.vf-cut {
+  display: block;
+  min-width: 0;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vf-nowrap {
+  white-space: nowrap;
+}
+.vf-caption {
+  margin-bottom: 8px;
+}
+.vf-foot {
+  gap: 6px;
+  padding: 0 4px;
+}
+.vf-foot svg {
+  margin-top: 2px;
+}
