@@ -581,7 +581,9 @@ do
 	check(w.text:find("Errori registrati: nessuno.", 1, true) ~= nil and w.text:find("1 errore di una versione precedente (non elencato; «Svuota gli errori» lo cancella).", 1, true) ~= nil and w.clear:IsEnabled(),
 		"none of this version, the older one counted, and it can be cleared: " .. w.text:sub(-200))
 	ns.SetLanguage("en")
-	check(ns.SelftestReport()[#ns.SelftestReport()] == "1 error from an earlier version (not listed; «Clear the errors» removes it).", "in English: " .. ns.SelftestReport()[#ns.SelftestReport()])
+	local report = ns.SelftestReport()
+	check(report[#report - 2] == "1 error from an earlier version (not listed; «Clear the errors» removes it).", "in English: " .. tostring(report[#report - 2]))
+	check(report[#report] == "Problems? /ac feedback · Discord: https://discord.gg/Mbw7CKqhy", "the report ends with where to send it: " .. report[#report])
 	ns.SetLanguage("it")
 	w.clear:Click()
 	check(#AzerothCapitalDB.errors == 0 and w.text:find("versione precedente", 1, true) == nil, "«Svuota gli errori» clears them with the rest")

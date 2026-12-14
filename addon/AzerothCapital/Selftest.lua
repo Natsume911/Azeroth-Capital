@@ -206,7 +206,7 @@ function ns.Selftest(quiet)
 	-- Only this version's errors count: an older version's are its own.
 	local errors = #(ns.CurrentErrors())
 	ns.Print(string.format(ns.T("autodiagnosi: %d su %d a posto%s.", "self-test: %d of %d fine%s."), passed, #results,
-		errors > 0 and string.format(ns.T(" · %d errori registrati", " · %d errors recorded"), errors) or ""))
+		errors > 0 and string.format(ns.T(" · %d errori registrati", " · %d errors recorded"), errors) or "") .. " " .. ns.T("Problemi? /ac feedback", "Problems? /ac feedback"))
 	if not pcall(ns.SelftestWindow) then
 		for _, line in ipairs(ns.SelftestReport()) do print("  " .. line) end
 	end
@@ -280,6 +280,9 @@ function ns.SelftestReport()
 		out[#out + 1] = older == 1 and ns.T("1 errore di una versione precedente (non elencato; «Svuota gli errori» lo cancella).", "1 error from an earlier version (not listed; «Clear the errors» removes it).")
 			or string.format(ns.T("%d errori di versioni precedenti (non elencati; «Svuota gli errori» li cancella).", "%d errors from earlier versions (not listed; «Clear the errors» removes them)."), older)
 	end
+	-- Where to send it.
+	out[#out + 1] = ""
+	out[#out + 1] = ns.T("Problemi? /ac feedback · Discord: ", "Problems? /ac feedback · Discord: ") .. ns.DISCORD_URL
 	return out
 end
 

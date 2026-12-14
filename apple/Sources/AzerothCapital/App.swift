@@ -32,6 +32,16 @@ struct AzerothCapitalApp: App {
                 Button(L("Esporta all'addon", "Export to the addon")) { Task { await model.exportAddonData() } }
                     .keyboardShortcut("e", modifiers: [.command, .shift])
             }
+            // Help: where to report a problem or an idea, opened in the
+            // browser (the app sends nothing by itself).
+            CommandGroup(replacing: .help) {
+                Button(L("Invia feedback…", "Send feedback…")) { NSWorkspace.shared.open(AppInfo.feedbackURL) }
+                Button(L("Discord di Azeroth Capital", "Azeroth Capital Discord")) { NSWorkspace.shared.open(AppInfo.discordURL) }
+                Divider()
+                Button(L("Sito e guide", "Website and guides")) {
+                    if let site = URL(string: L("https://azerothcapital.com/it/", "https://azerothcapital.com/")) { NSWorkspace.shared.open(site) }
+                }
+            }
         }
 
         MenuBarExtra {

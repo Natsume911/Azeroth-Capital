@@ -1263,6 +1263,16 @@ struct SettingsView: View {
                 .background(Color.well, in: RoundedRectangle(cornerRadius: 8))
             }
         }
+        SettingsGroup(L("Feedback e community", "Feedback and community")) {
+            SettingRow(L("Un problema o un'idea?", "A problem or an idea?"),
+                       helper: L("La pagina si apre nel browser con la versione dell'app già scritta; il messaggio arriva sul Discord del progetto.",
+                                 "The page opens in your browser with the app's version filled in; the message reaches the project's Discord.")) {
+                Button(L("Invia feedback…", "Send feedback…")) { NSWorkspace.shared.open(AppInfo.feedbackURL) }
+            }
+            SettingRow("Discord", helper: L("Le novità di ogni versione, aiuto e idee.", "News of each version, help and ideas.")) {
+                Link(L("Entra nel Discord", "Join the Discord"), destination: AppInfo.discordURL)
+            }
+        }
         SettingsGroup("Privacy") {
             SettingRow(L("Dati solo su questo Mac", "Data only on this Mac"), help: privacyText) {
                 StatusChip(tone: .ok, text: L("Nessuna telemetria", "No telemetry"))

@@ -1,1 +1,11 @@
-blank_issues_enabled: true
+blank_issues_enabled: false
+contact_links:
+  - name: Discord
+    url: https://discord.gg/Mbw7CKqhy
+    about: Questions, help and release news on the Azeroth Capital Discord.
+  - name: Feedback page
+    url: https://azerothcapital.com/feedback/
+    about: Tell us what works and what does not, without a GitHub account.
+  - name: Website and guides
+    url: https://azerothcapital.com/
+    about: Downloads, guides and answers to common questions.

@@ -208,6 +208,7 @@ local function build()
 	f.terminal = button(214, 312, ns.T("Apri il terminale", "Open the terminal"), function() if ns.Terminal then ns.Terminal.Show() end end)
 	y = y - 32
 	f.selftest = button(280, 16, ns.T("Autodiagnosi ed errori", "Self-test and errors"), function() ns.Selftest() end)
+	f.feedback = button(214, 312, ns.T("Feedback e Discord", "Feedback and Discord"), function() ns.ShowFeedback() end)
 	f:SetScript("OnShow", function() ns.Safe(O.Refresh) end)
 	O.frame = f
 	-- In the game's options, under AddOns.

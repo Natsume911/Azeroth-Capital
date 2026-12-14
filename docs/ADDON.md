@@ -414,7 +414,7 @@ The addon's panels are off by default (see [In the game's own windows](#in-the-g
 | Command | Effect |
 |---|---|
 | `/ac` | the terminal on/off |
-| `/ac help` | the main commands, in eight lines |
+| `/ac help` | the main commands, in nine lines |
 | `/ac help all` | every command; those that need the app tagged *(app)*, its link once |
 | `/ac panels` | the addon's panels open by themselves on/off (off by default: everything is in the game's own windows) |
 | `/ac options` | the options page |
@@ -447,6 +447,8 @@ The addon's panels are off by default (see [In the game's own windows](#in-the-g
 | `/ac farm` · `/ac farm <n>` | the five best spots to farm for your level here and in the nearby zones, what a kill is worth at this house's prices; with a number, the way to that spot ([the world catalogue](#the-world-catalogue)) |
 | `/ac ench` · `/ac ench ad` · `/ac ench buy` · `/ac ench fee <enchant> <amount>` | the enchanting requests panel on/off (on its *Cerco un incantamento* / *Looking for an enchant* tab for a character without Enchanting); `ad`: the Trade channel's ad written in the chat box, for you to send; `buy` (or `cerco`): the panel on its *Looking for an enchant* tab, an enchant's cost, who offers it and a request for Trade; `fee` (or `tariffa`): your fee for an enchant you know, by its name, part of it or its link (*crusader 3g*, *+7 agi boots 2g 50s*), no amount or 0 clears it ([Enchanting requests](#enchanting-requests)) |
 | `/ac about` | the addon's version and where its data comes from, the world catalogue's credit (CC BY 4.0) and build |
+| `/ac feedback` (or `/ac bug`) | a problem or an idea: the feedback page's link to copy, in your language, with the addon's version and the game client's filled in (`?v=…&p=addon&c=…`), and the Discord invite under it; the options page has the same button (*Feedback and Discord*), and the self-test ends with it. The game opens no link and the addon sends nothing: you copy it into your browser |
+| `/ac discord` | the Azeroth Capital Discord invite, to copy |
 | `/ac selftest` (or `/ac log`) | checks the game functions the addon uses, which hooks into the game's windows attached (or why not), and what the errands did on this client, and opens a window with the report and the errors this version of the addon recorded, to read and copy (an older version's are counted in one line, *2 errors from earlier versions (not listed; «Clear the errors» removes them)* / *2 errori di versioni precedenti (non elencati; «Svuota gli errori» li cancella)*, and cleared with the rest); after the next sync both also appear in the app's Settings |
 
 Alias: `/azerothcapital`.

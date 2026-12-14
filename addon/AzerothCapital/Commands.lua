@@ -4,7 +4,7 @@ local _, ns = ...
 
 local RULESETS = { auto = true, normal = true, pvp = true, rp = true, ["rp-pvp"] = true, hardcore = true }
 
--- /ac help: the few commands a player needs, in eight lines; /ac help all
+-- /ac help: the few commands a player needs, in nine lines; /ac help all
 -- for the rest. Those that work only with the free desktop app say so.
 local function help(all)
 	if not all then
@@ -15,6 +15,7 @@ local function help(all)
 		print("  /ac price <" .. ns.T("oggetto", "item") .. "> — " .. ns.T("prezzo dalla tua scansione", "price from your scan"))
 		print("  /ac go <" .. ns.T("asta|banca|posta|mercante|istruttore", "auction|bank|mail|merchant|trainer") .. "> — " .. ns.T("ti porta al luogo", "takes you to the place"))
 		print("  /ac selftest — " .. ns.T("verifica l'addon, in una finestra da copiare", "checks the addon, in a window to copy"))
+		print("  /ac feedback — " .. ns.T("un problema o un'idea? Il link per scrivercelo e il Discord", "a problem or an idea? The link to tell us, and the Discord"))
 		print("  /ac help all — " .. ns.T("tutti i comandi", "every command"))
 		return
 	end
@@ -48,6 +49,8 @@ local function help(all)
 	print("  /ac lang <it|en|auto> — " .. ns.T("lingua dell'addon (automatica: quella dell'app se c'è, se no quella del gioco)", "addon language (automatic: the app's if there is one, else the game's)"))
 	print("  /ac ruleset <auto|normal|pvp|rp|rp-pvp> — " .. ns.T("il tipo di reame, se non riconosciuto", "the realm type, if not detected"))
 	print("  /ac selftest — " .. ns.T("verifica l'addon e mostra gli errori registrati, in una finestra da copiare", "checks the addon and shows the errors recorded, in a window to copy"))
+	print("  /ac feedback — " .. ns.T("un problema o un'idea: il link della pagina per scrivercelo (con versione e client) e il Discord, da copiare", "a problem or an idea: the link of the page to tell us (with version and client) and the Discord, to copy"))
+	print("  /ac discord — " .. ns.T("il link d'invito al Discord di Azeroth Capital, da copiare", "the invite to the Azeroth Capital Discord, to copy"))
 	print("  /ac about — " .. ns.T("versione e da dove vengono i dati", "version and where the data comes from"))
 	print("  /ac sync — " .. ns.T("scambia i dati con l'app (salva e ricarica)", "exchanges data with the app (saves and reloads)") .. APP)
 	print("  /ac shop — " .. ns.T("lista della spesa del piano", "the plan's shopping list") .. APP)
@@ -271,6 +274,10 @@ local function handler(msg)
 		ns.Print(ns.db.settings.autoNodes and ns.T("Registrazione automatica dei nodi di raccolta attiva.", "Automatic gathering node recording on.") or ns.T("Registrazione automatica dei nodi disattivata.", "Automatic node recording off."))
 	elseif cmd == "selftest" or cmd == "log" or cmd == "errors" then
 		ns.Selftest()
+	elseif cmd == "feedback" or cmd == "bug" or cmd == "segnala" then
+		ns.ShowFeedback()
+	elseif cmd == "discord" then
+		ns.ShowDiscord()
 	elseif cmd == "lang" then
 		local want = (rest or ""):lower()
 		if want == "it" or want == "en" then

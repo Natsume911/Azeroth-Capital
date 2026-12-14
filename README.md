@@ -8,7 +8,7 @@
 <p align="center">
   <b>Auction house addon and gold-making terminal for World of Warcraft: Forever.</b><br>
   In-game addon · desktop app for macOS and Windows · free · your data stays on your computer<br>
-  <a href="https://azerothcapital.com/"><b>azerothcapital.com</b></a> · <a href="https://azerothcapital.com/download/">Download</a> · <a href="https://azerothcapital.com/guides/">Guides</a> · <a href="https://azerothcapital.com/it/">Italiano</a>
+  <a href="https://azerothcapital.com/"><b>azerothcapital.com</b></a> · <a href="https://azerothcapital.com/download/">Download</a> · <a href="https://azerothcapital.com/guides/">Guides</a> · <a href="https://discord.gg/Mbw7CKqhy">Discord</a> · <a href="https://azerothcapital.com/it/">Italiano</a>
 </p>
 
 <p align="center">
@@ -315,6 +315,12 @@ Details, threat model and the latest audit (with fixes) in [`docs/SECURITY.md`](
 - World data (the world catalogue of the app and of the addon: merchants, trainers, loot): **World data: Efficient Games (CC BY 4.0), selected and merged across game builds**: data from [Efficient Games](https://efficient.games), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (the [EG Link output data set](https://github.com/JIVESCORP/eg-link-output-wowf)), selected and merged across the game's builds; game content belongs to Blizzard Entertainment. The app downloads its index at most once a day and only the files that changed.
 - Combat numbers behind the gear points (rating conversions, attack power to weapon damage, Strength to attack power) were checked against the game tables published with the open-source **[WoWSims Forever](https://github.com/wowsims/forever)** simulator (MIT); no code of it is used.
 - World of Warcraft and Blizzard are trademarks of Blizzard Entertainment, Inc.
+
+## Community and feedback
+
+- **Discord:** [discord.gg/Mbw7CKqhy](https://discord.gg/Mbw7CKqhy): release news, help and ideas.
+- **Feedback:** [azerothcapital.com/feedback](https://azerothcapital.com/feedback/), or `/ac feedback` in game and *Send feedback…* in the app (Help menu on the Mac, Settings › About on both), which fill in your version. Messages reach the project's Discord.
+- **Bugs and ideas on GitHub:** [open an issue](https://github.com/Natsume911/Azeroth-Capital/issues/new/choose); for a bug, paste the report of `/ac selftest`.
 
 ## Documentation
 

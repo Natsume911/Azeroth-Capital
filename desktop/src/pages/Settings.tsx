@@ -10,7 +10,7 @@ import "./Settings.css";
 import { useEffect, useState } from "preact/hooks";
 import { CircleCheck, Copy, ExternalLink, FolderOpen, Lock, OctagonX } from "lucide-preact";
 import { call } from "../bridge";
-import { L } from "../i18n";
+import { L, lang } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore, type AppState } from "../store";
 import { engine, type AddonDiagnosticsInfo, type AppSettings, type BacktestReport, type CalibrationInfo, type CharacterSummary, type Dashboard, type LivesHorizonInfo, type MarketId, type UpdateInfo } from "../generated/engine";
@@ -1398,6 +1398,17 @@ function NotificationsTab(p: { s: AppSettings }) {
 
 // ------------------------------------------------------------------- about
 
+/** Where to say what works and what does not: the site's feedback page (it
+ *  posts to the project's Discord) and the Discord itself. */
+const DISCORD_URL = "https://discord.gg/Mbw7CKqhy";
+
+/** The feedback page in the app's language, told this version:
+ *  ".../feedback/?v=0.12.1&p=windows". */
+function feedbackUrl(version: string): string {
+  const base = lang() === "it" ? "https://azerothcapital.com/it/feedback/" : "https://azerothcapital.com/feedback/";
+  return `${base}?v=${encodeURIComponent(version || "")}&p=windows`;
+}
+
 function AboutTab(p: { app: AppState }) {
   const { app } = p;
   return (
@@ -1409,6 +1420,25 @@ function AboutTab(p: { app: AppState }) {
           </span>
         </SettingRow>
         <UpdateRow />
+      </SettingsGroup>
+
+      <SettingsGroup title={L("Feedback e community", "Feedback and community")}>
+        <SettingRow
+          label={L("Un problema o un'idea?", "A problem or an idea?")}
+          helper={L(
+            "La pagina si apre nel browser con la versione dell'app già scritta; il messaggio arriva sul Discord del progetto.",
+            "The page opens in your browser with the app's version filled in; the message reaches the project's Discord.",
+          )}
+        >
+          <button class="btn" onClick={() => void act(() => call("app.open_url", { url: feedbackUrl(app.app_version) }))}>
+            {L("Invia feedback…", "Send feedback…")}
+          </button>
+        </SettingRow>
+        <SettingRow label="Discord" helper={L("Le novità di ogni versione, aiuto e idee.", "News of each version, help and ideas.")}>
+          <a onClick={() => void act(() => call("app.open_url", { url: DISCORD_URL }))}>
+            {L("Entra nel Discord", "Join the Discord")} <ExternalLink size={12} />
+          </a>
+        </SettingRow>
       </SettingsGroup>
 
       <SettingsGroup title="Privacy">

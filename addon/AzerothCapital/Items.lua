@@ -87,6 +87,25 @@ local function build()
 	end)
 	f.edit:SetScript("OnEscapePressed", function() f:Hide() end)
 	f.edit:SetScript("OnEnterPressed", function() f:Hide() end)
+	-- A second text to copy, under its own title (/ac feedback: the
+	-- Discord invite under the feedback page); hidden otherwise.
+	f.title2 = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	f.title2:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -58)
+	f.title2:SetWidth(296)
+	f.title2:SetJustifyH("LEFT")
+	f.edit2 = CreateFrame("EditBox", "AzerothCapitalCopyEdit2", f, "InputBoxTemplate")
+	f.edit2:SetSize(290, 22)
+	f.edit2:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -76)
+	f.edit2:SetAutoFocus(false)
+	f.edit2:SetScript("OnTextChanged", function(self, user)
+		if user and self:GetText() ~= f.second then
+			self:SetText(f.second or "")
+			self:HighlightText()
+		end
+	end)
+	f.edit2:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+	f.edit2:SetScript("OnEscapePressed", function() f:Hide() end)
+	f.edit2:SetScript("OnEnterPressed", function() f:Hide() end)
 	f.hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 	f.hint:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -56)
 	f.hint:SetWidth(296)
@@ -95,13 +114,32 @@ local function build()
 	return f
 end
 
--- Shows `text` selected, ready to copy.
-function I.Copy(text, title)
+-- Shows `text` selected, ready to copy. `more` (optional): { hint, second,
+-- secondTitle }: the line under the box in place of the usual one, and a
+-- second text to copy under its own title.
+function I.Copy(text, title, more)
 	if type(text) ~= "string" or text == "" then return false end
 	box = box or build()
 	box.text = text
 	box.title:SetText(title or ns.T("Copia il nome", "Copy the name"))
-	box.hint:SetText(IsMacClient and IsMacClient() and ns.T("Cmd+C per copiare, poi Esc.", "Cmd+C to copy, then Esc.") or ns.T("Ctrl+C per copiare (Cmd+C su Mac), poi Esc.", "Ctrl+C to copy (Cmd+C on a Mac), then Esc."))
+	local second = type(more) == "table" and type(more.second) == "string" and more.second ~= "" and more.second or nil
+	box.second = second
+	box.hint:ClearAllPoints()
+	if second then
+		box:SetSize(320, 122)
+		box.title2:SetText(more.secondTitle or "")
+		box.edit2:SetText(second)
+		box.title2:Show()
+		box.edit2:Show()
+		box.hint:SetPoint("TOPLEFT", box, "TOPLEFT", 12, -104)
+	else
+		box:SetSize(320, 74)
+		box.title2:Hide()
+		box.edit2:Hide()
+		box.hint:SetPoint("TOPLEFT", box, "TOPLEFT", 12, -56)
+	end
+	box.hint:SetText(type(more) == "table" and more.hint or IsMacClient and IsMacClient() and ns.T("Cmd+C per copiare, poi Esc.", "Cmd+C to copy, then Esc.")
+		or ns.T("Ctrl+C per copiare (Cmd+C su Mac), poi Esc.", "Ctrl+C to copy (Cmd+C on a Mac), then Esc."))
 	box.edit:SetText(text)
 	box:Show()
 	box.edit:SetFocus()

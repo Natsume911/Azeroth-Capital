@@ -3,6 +3,11 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Added
+- **Feedback and Discord, one step away.** In game, `/ac feedback` (or `/ac bug`) shows the link of the feedback page in your language, with the addon's version and the game client's filled in, to copy into your browser, and the [Azeroth Capital Discord](https://discord.gg/Mbw7CKqhy) invite under it; `/ac discord` shows the invite alone. The options page has a *Feedback e Discord* / *Feedback and Discord* button, `/ac help` lists it, and the self-test ends with *Problemi? /ac feedback* / *Problems? /ac feedback*. The game opens no link and the addon sends nothing: you copy it. On the Mac, the Help menu has *Invia feedback…* / *Send feedback…*, the Discord and the website; on Mac and Windows, Settings › About has *Send feedback…*, which opens the page with the app's version filled in, and *Join the Discord*. On GitHub, new issues start from a bug or an idea form.
+
 ## 0.12.1
 
 ### Fixed

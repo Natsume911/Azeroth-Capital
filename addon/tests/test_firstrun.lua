@@ -168,12 +168,12 @@ do
 	f:Hide()
 end
 
--- /ac help: eight lines; the rest with /ac help all, the app's commands tagged.
+-- /ac help: nine lines; the rest with /ac help all, the app's commands tagged.
 do
 	mock.printed = {}
 	ns.Command("help")
 	local lines = chat()
-	check(#lines == 8 and has(lines[8], "/ac help all") and has(joined(lines), "/ac price <oggetto> — prezzo dalla tua scansione"), "/ac help in eight lines, help all for the rest: " .. joined(lines))
+	check(#lines == 9 and has(lines[9], "/ac help all") and has(lines[8], "/ac feedback — un problema o un'idea?") and has(joined(lines), "/ac price <oggetto> — prezzo dalla tua scansione"), "/ac help in nine lines, feedback and help all last: " .. joined(lines))
 	check(not has(joined(lines), "/ac sync") and not has(joined(lines), "/ac shop"), "no command of the app's in the short list")
 	ns.Command("help all")
 	lines = chat()
@@ -203,6 +203,44 @@ do
 	ns.Command("shop")
 	l = chat()
 	check(#l == 1 and has(l[1], "github.com/Natsume911/Azeroth-Capital") and has(l[1], "In gioco: apri la tua professione"), "/ac shop with nothing to buy: where the plan comes from, and the path instead: " .. joined(l))
+end
+
+-- /ac feedback and /ac discord: the links to copy (the game opens none).
+do
+	ns.SetLanguage("it")
+	check(ns.UrlValue("1.60.1") == "1.60.1" and ns.UrlValue("0.12.1&x=<b> y") == "0.12.1xby" and ns.UrlValue(string.rep("9", 40)) == string.rep("9", 24) and ns.UrlValue(nil) == "",
+		"an address's value: letters, digits, dot, dash, underscore, 24 at most")
+	local v = ns.UrlValue(ns.version)
+	check(v ~= "" and ns.FeedbackURL() == "https://azerothcapital.com/it/feedback/?v=" .. v .. "&p=addon&c=1.60.1", "the feedback page in Italian, version and client: " .. ns.FeedbackURL())
+	local build = GetBuildInfo
+	GetBuildInfo = nil
+	check(ns.FeedbackURL() == "https://azerothcapital.com/it/feedback/?v=" .. v .. "&p=addon", "no client version to read: left out: " .. ns.FeedbackURL())
+	GetBuildInfo = function() error("broken") end
+	check(ns.FeedbackURL() == "https://azerothcapital.com/it/feedback/?v=" .. v .. "&p=addon", "a broken one: left out, no error")
+	GetBuildInfo = build
+	ns.Command("feedback")
+	local box = ns.Items.Box()
+	check(box:IsShown() and box.edit:GetText() == ns.FeedbackURL() and box.edit2:IsShown() and box.edit2:GetText() == "https://discord.gg/Mbw7CKqhy",
+		"/ac feedback: the page to copy, the Discord under it")
+	check(has(box.title:GetText(), "Un problema o un'idea?") and has(box.title2:GetText(), "Discord") and has(box.hint:GetText(), "aprilo nel browser"), "its words: " .. box.hint:GetText())
+	ns.Command("discord")
+	check(box.edit:GetText() == "https://discord.gg/Mbw7CKqhy" and not box.edit2:IsShown() and has(box.title:GetText(), "Discord"), "/ac discord: the invite alone")
+	ns.Items.Copy("Peacebloom")
+	check(box.edit:GetText() == "Peacebloom" and not box.edit2:IsShown() and has(box.hint:GetText(), "poi Esc"), "a name to copy afterwards: one box, the usual line")
+	ns.SetLanguage("en")
+	ns.Command("bug")
+	check(box.edit:GetText() == "https://azerothcapital.com/feedback/?v=" .. v .. "&p=addon&c=1.60.1" and has(box.hint:GetText(), "open it in your browser") and has(box.title:GetText(), "A problem or an idea?"),
+		"in English (and /ac bug): " .. box.edit:GetText())
+	mock.printed = {}
+	ns.Command("help all")
+	local all = joined(chat())
+	check(has(all, "/ac feedback — a problem or an idea") and has(all, "/ac discord — the invite"), "/ac help all lists both")
+	mock.printed = {}
+	ns.Selftest()
+	check(mock.printed[1] and has(mock.printed[1], "Problems? /ac feedback"), "the self-test's chat line says where to send a problem: " .. tostring(mock.printed[1]))
+	if AzerothCapitalSelftestWindow then AzerothCapitalSelftestWindow:Hide() end
+	box:Hide()
+	ns.SetLanguage("it")
 end
 
 -- Sync without the app: no reload; the link to copy; a second press (the
@@ -407,7 +445,7 @@ do
 	mock.printed = {}
 	ns.Command("help")
 	l = chat()
-	check(#l == 8 and has(l[5], "/ac price <item> — price from your scan"), "/ac help in English: " .. joined(l))
+	check(#l == 9 and has(l[5], "/ac price <item> — price from your scan") and has(l[8], "/ac feedback — a problem or an idea?"), "/ac help in English: " .. joined(l))
 	AzerothCapitalDB.scan, AzerothCapitalDB.scans = nil, nil
 	local card = S.Card()
 	check(card.first and has(card.after[2], "Choose a key for the Next step (optional)") and has(card.after[3], "Free desktop app (optional): github.com/Natsume911/Azeroth-Capital"), "the first card in English: " .. joined(card.after))

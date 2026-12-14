@@ -302,6 +302,52 @@ function ns.CopyAppLink()
 	return ns.Items.Copy(ns.APP_DOWNLOAD, ns.T("App desktop gratuita (facoltativa): copia il link", "Free desktop app (optional): copy the link"))
 end
 
+-- Where to say what works and what does not: the site's feedback page
+-- (it posts to the project's Discord) and the Discord itself. The game
+-- cannot open a link: both are shown to copy (/ac feedback, /ac discord).
+ns.FEEDBACK_URL = "https://azerothcapital.com/feedback/"
+ns.FEEDBACK_URL_IT = "https://azerothcapital.com/it/feedback/"
+ns.DISCORD_URL = "https://discord.gg/Mbw7CKqhy"
+
+-- A value for an address: letters, digits, dot, dash and underscore, at
+-- most 24 of them (a version, a build); anything else is left out.
+function ns.UrlValue(value)
+	local s = tostring(value or ""):gsub("[^%w%._%-]", "")
+	return s:sub(1, 24)
+end
+
+-- The feedback page in the player's language, told the addon's version
+-- and the game client's: ".../feedback/?v=0.12.1&p=addon&c=1.60.1".
+function ns.FeedbackURL()
+	local q = "?v=" .. ns.UrlValue(ns.version) .. "&p=addon"
+	local client
+	if GetBuildInfo then
+		local ok, v = pcall(GetBuildInfo)
+		if ok then client = ns.UrlValue(v) end
+	end
+	if client and client ~= "" then q = q .. "&c=" .. client end
+	return ns.T(ns.FEEDBACK_URL_IT, ns.FEEDBACK_URL) .. q
+end
+
+-- The line under the copy box for a link: copy it, open it in a browser.
+local function browserHint()
+	return IsMacClient and IsMacClient() and ns.T("Cmd+C per copiare, poi aprilo nel browser.", "Cmd+C to copy, then open it in your browser.")
+		or ns.T("Ctrl+C per copiare (Cmd+C su Mac), poi aprilo nel browser.", "Copy (Ctrl+C, Cmd+C on a Mac) and open it in your browser.")
+end
+
+-- /ac feedback: the feedback page to copy, the Discord invite under it.
+function ns.ShowFeedback()
+	if not (ns.Items and ns.Items.Copy) then return false end
+	return ns.Items.Copy(ns.FeedbackURL(), ns.T("Un problema o un'idea? La pagina per scrivercelo:", "A problem or an idea? The page to tell us:"),
+		{ second = ns.DISCORD_URL, secondTitle = ns.T("O sul Discord di Azeroth Capital:", "Or on the Azeroth Capital Discord:"), hint = browserHint() })
+end
+
+-- /ac discord: the invite to copy.
+function ns.ShowDiscord()
+	if not (ns.Items and ns.Items.Copy) then return false end
+	return ns.Items.Copy(ns.DISCORD_URL, ns.T("Il Discord di Azeroth Capital:", "The Azeroth Capital Discord:"), { hint = browserHint() })
+end
+
 -- What the app adds to a feature that needs it, said once: the link and
 -- what to do in game instead. `what`: the feature ({ it, en }); `alt`:
 -- the in-game alternative ({ it, en }).

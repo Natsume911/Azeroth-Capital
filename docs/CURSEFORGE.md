@@ -109,6 +109,13 @@ World data: Efficient Games (CC BY 4.0), selected and merged across game builds:
 and merges it across the game's builds). Game content belongs to Blizzard Entertainment.
 Azeroth Capital is an independent project, not affiliated with or endorsed by Blizzard Entertainment.
 
+## Feedback and Discord
+
+A problem or an idea? Type `/ac feedback` in game: it shows the feedback page's link, with your version
+filled in, to copy, and the Discord invite. Or join the
+[Azeroth Capital Discord](https://discord.gg/Mbw7CKqhy) for release news, help and ideas, or write on
+[azerothcapital.com/feedback](https://azerothcapital.com/feedback/).
+
 ## In italiano
 
 **Novità: vendi i tuoi incantamenti senza fissare la chat.** Quando qualcuno chiede in Trade, in un sussurro, in
@@ -136,6 +143,8 @@ uccisioni)* ai prezzi della tua casa d'aste, e `/ac farm` ti dice dove farmare a
 all'ora. Ogni
 acquisto, vendita e creazione è un tuo clic. Gratuito, senza account; l'app desktop gratuita (facoltativa)
 per Mac e Windows prepara il piano del giorno: [azerothcapital.com](https://azerothcapital.com/it/download/).
+Un problema o un'idea? `/ac feedback` in gioco, il [Discord](https://discord.gg/Mbw7CKqhy) o
+[azerothcapital.com/it/feedback](https://azerothcapital.com/it/feedback/).
 Dati del mondo: Efficient Games (CC BY 4.0), selezionati e uniti tra le build del gioco.
 
 ---

@@ -16,6 +16,19 @@ enum AppInfo {
     /// ("<build>-<commit>"); nil in development builds.
     static var addonBuild: String? { commit.map { "\(build)-\($0)" } }
 
+    /// Where to say what works and what does not: the site's feedback page
+    /// (it posts to the project's Discord) and the Discord itself.
+    static let discordURL = URL(string: "https://discord.gg/Mbw7CKqhy")!
+
+    /// The feedback page in the app's language, told this version:
+    /// ".../feedback/?v=0.12.1&p=mac".
+    static var feedbackURL: URL {
+        let base = Lang.current == "it" ? "https://azerothcapital.com/it/feedback/" : "https://azerothcapital.com/feedback/"
+        var c = URLComponents(string: base)!
+        c.queryItems = [URLQueryItem(name: "v", value: version), URLQueryItem(name: "p", value: "mac")]
+        return c.url ?? URL(string: base)!
+    }
+
     static var versionLine: String {
         var line = "\(version) (build \(build))"
         if let commit { line += " · \(commit)" }
