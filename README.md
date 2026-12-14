@@ -35,7 +35,7 @@ Enchanters on WoW: Forever spend hours watching a tiny Trade chat for someone wh
 - **Trade with confidence.** At the trade window one line reminds you what they asked and which materials they put in, and warns you when the gold offered is below what your own materials are worth.
 - **Know what pays.** Every service is logged with what you received, the value and the cost of your own materials, and the tip. The app's new *Services* page counts the requests seen per hour you listened, and for every enchant you can't make yet it gives a verdict: *asked for and you can't make it*, *rarely asked for* or *not enough listening*. It also tells you the formula's price and where to get it. Learn the formulas people actually ask for.
 - **Looking for an enchant?** Pick it in the addon. You see what the materials cost today and which enchanters offered it in chat in the last half hour, and one click prepares the whisper to them.
-- **Private by design.** No other player's name is ever saved, and no message text is kept. The addon only reads your own chat (your layer, your city, while you play) and talks to no server.
+- **Private by design.** No name or message from chat is ever saved. The addon only reads your own chat (your layer, your city, while you play) and talks to no server.
 
 In game: the terminal's new *Services* tab (`/ac servizi`), or the requests panel (`/ac ench`).
 
@@ -62,7 +62,7 @@ In game: the terminal's new *Services* tab (`/ac servizi`), or the requests pane
 - **It advises, you decide.** The seller's guard, the margins check and the plan say what they see and why; the game's own buttons stay yours.
 - **No fast buying.** There is no sniper: purchases stay within the price ceiling and the spending limit of your plan.
 - **Free, no account.** No subscription, no paid features, no ads, no sign-up.
-- **Your data stays on your computer.** The addon has no internet access (no addon does). The only thing it says to anyone is its version number, on the game's hidden addon channel to your guild and group, so it can tell you when a new version is out; one switch in its options turns that off.
+- **Your data stays on your computer.** The addon has no internet access (no addon does). The only thing it says to anyone is its version number, on the game's hidden addon channel to your guild and group, so it can tell you when a new version is out; one switch in its options turns that off. The sellers' names the auction house shows (public in the game) are kept on your computer for 30 days, to tell you who undercuts you; another switch turns that off and clears them.
 
 ## Features
 
