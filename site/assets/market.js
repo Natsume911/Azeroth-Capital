@@ -15,6 +15,12 @@
   function esc(s) {
     return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; });
   }
+  // An item's icon from Blizzard's image service (its file name only, as
+  // build.py's icon_img()), or nothing.
+  function ic(name) {
+    if (!name || !/^[a-z0-9_-]{1,96}$/.test(name) || !cfg.icons) return "";
+    return '<img class="ic" src="' + cfg.icons + name + '.jpg" width="18" height="18" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">';
+  }
   // Copper as the game writes it; the same as build.py's money().
   function money(c) {
     c = Math.round(c);
@@ -89,7 +95,7 @@
     if (index) return Promise.resolve(index);
     if (!loading) {
       loading = fetch(root + "prices/search.json").then(function (r) { return r.json(); }).then(function (d) {
-        index = d.map(function (x) { return { id: x[0], name: x[1], slug: x[2], q: x[3], it: x[4] || "", key: (x[1] + " " + (x[4] || "")).toLowerCase() }; });
+        index = d.map(function (x) { return { id: x[0], name: x[1], slug: x[2], q: x[3], it: x[4] || "", ic: x[5] || "", key: (x[1] + " " + (x[4] || "")).toLowerCase() }; });
         return index;
       });
     }
@@ -99,7 +105,7 @@
     var input = box.querySelector("input"), list = box.querySelector("ul"), active = -1, hits = [];
     function render() {
       list.innerHTML = hits.map(function (h, i) {
-        return '<li role="option" id="ps-' + i + '"' + (i === active ? ' aria-selected="true"' : "") + '><a class="q' + h.q + '" href="' + root + "items/" + h.slug + '/">' + esc(h.name) +
+        return '<li role="option" id="ps-' + i + '"' + (i === active ? ' aria-selected="true"' : "") + '><a class="q' + h.q + '" href="' + root + "items/" + h.slug + '/">' + ic(h.ic) + esc(h.name) +
           (h.it && h.it !== h.name ? ' <span class="it">' + esc(h.it) + "</span>" : "") + "</a></li>";
       }).join("");
       list.hidden = !hits.length;
@@ -176,7 +182,7 @@
     function row(kind, r, names, key) {
       var n = names[r[0]];
       if (!n) return "";
-      var a = '<a class="q' + n[2] + '" href="' + root + "items/" + n[1] + '/">' + esc(n[0]) + "</a>", v;
+      var a = '<a class="q' + n[2] + '" href="' + root + "items/" + n[1] + '/">' + ic(n[3]) + esc(n[0]) + "</a>", v;
       if (kind === "traded") v = r[1].toFixed(1) + " " + esc(cfg.texts.perDay) + " · " + money(r[2]);
       else if (kind === "listed") v = r[1].toLocaleString("en-US") + " " + esc(cfg.texts.unitsOnSale) + " · " + money(r[2]);
       else if (kind === "risers" || kind === "fallers") v = '<b class="' + (r[1] >= 0 ? "up" : "down") + '">' + pct(r[1]) + "</b> · " + money(r[2]);
@@ -208,7 +214,7 @@
           best.hidden = !n;
           if (n) {
             var T = cfg.texts;
-            best.querySelector(".best-body").innerHTML = '<h2><a class="q' + n[2] + '" href="' + root + "items/" + n[1] + '/">' + esc(n[0]) + "</a></h2>" +
+            best.querySelector(".best-body").innerHTML = '<h2><a class="q' + n[2] + '" href="' + root + "items/" + n[1] + '/">' + ic(n[3]) + esc(n[0]) + "</a></h2>" +
               '<p class="best-line">' + T.bestLine.replace("{buy}", esc(T.buy.charAt(0).toUpperCase() + T.buy.slice(1))).replace("{low}", money(b[1]))
                 .replace("{to}", esc(T.merchantPays)).replace("{v}", money(b[3])).replace("{gain}", '<b class="up">+' + money(b[3] - b[1]) + "</b>")
                 .replace("{roi}", '<b class="up">' + pct((b[3] - b[1]) / b[1] * 100) + "</b>") + "</p>" +
@@ -277,7 +283,7 @@
       if (!r) {
         glance.innerHTML = '<p class="none">' + esc(T.notHere) + "</p>";
         sum.textContent = T.notHere; verdict.innerHTML = ""; spread.innerHTML = ""; spread.hidden = true;
-        document.getElementById("ip-chart").innerHTML = '<p class="chart-empty">' + esc(T.noHistory) + "</p>";
+        bars(key, []);
         return;
       }
       var market = r[0], low = r[1], qty = r[2], sales = r[4], median = r[5], ch = r[6], now = r[7], seen = shortDay(d.d0, r[8]);
@@ -285,7 +291,8 @@
         [T.soldDay, sales === null ? '<span class="pending">' + esc(T.salesPending) + "</span>" : sales.toFixed(1)]]
         : [[T.market, '<span class="no-auc">' + esc(T.noAuctions) + '</span> <span class="pending">' + T.lastPrice.replace("{price}", money(market)).replace("{date}", esc(seen)) + "</span>"],
           [T.lowest, "—"], [T.onSale, "—"], [T.soldDay, "—"]];
-      cells.push([T.change7, ch === null ? "—" : '<b class="' + (ch >= 0 ? "up" : "down") + '">' + pct(ch) + "</b>"], [T.median30, median === null ? "—" : money(median)]);
+      cells.push([T.change7, ch === null ? pendingOrDash(T.from7) : '<b class="' + (ch >= 0 ? "up" : "down") + '">' + pct(ch) + "</b>"],
+        [T.median30, median === null ? pendingOrDash(T.fromMed) : money(median)]);
       glance.innerHTML = cells.map(function (c) { return "<div><dt>" + esc(c[0]) + "</dt><dd>" + c[1] + "</dd></div>"; }).join("");
       var s = T.sellsFor.replace("{price}", money(market).replace(/<[^>]+>/g, "")).replace("{house}", label(key));
       s += sales === null ? T.salesUnknown : T.salesPerDay.replace("{n}", sales.toFixed(1));
@@ -303,8 +310,18 @@
       var sp = d.spread[key];
       spread.hidden = !sp;
       if (sp) spread.innerHTML = T.spread.replace("{buy}", esc(label(sp[0]))).replace("{sell}", esc(label(sp[1]))).replace("{gain}", money(sp[2]));
-      document.getElementById("ip-chart").innerHTML = chart(unpack(d.series[key]), d.last, d.first, d.d0);
+      // Under two days of prices on this house: the bars of every house now
+      // (drawn by build.py, the same for every house), this one highlighted.
+      bars(key, unpack(d.series[key]));
     }
+    function bars(key, pts) {
+      var card = document.querySelector(".chart-card"), on = pts.length < 2 && !!document.getElementById("ip-bars");
+      if (card) card.classList.toggle("bars-mode", on);
+      document.querySelectorAll(".bars .b").forEach(function (g) { g.classList.toggle("on", g.getAttribute("data-house") === key); });
+      document.getElementById("ip-chart").innerHTML = on ? "" : pts.length ? chart(pts, d.last, d.first, d.d0)
+        : '<p class="chart-empty">' + esc(T.noHistory) + "</p>";
+    }
+    function pendingOrDash(t) { return t ? '<span class="pending">' + esc(t) + "</span>" : "—"; }
     listeners.push(show);
     if (chosen() !== cfg.def) show(chosen());
   }
@@ -321,7 +338,7 @@
       var rows = d.h[key] || [];
       body.innerHTML = rows.map(function (x) {
         var r = d.r[x[0]], gain = x[2] - x[1];
-        return '<tr><th scope="row"><a class="q' + r[2] + '" href="' + root + "items/" + r[1] + '/">' + esc(r[0]) + "</a></th><td>" + money(x[1]) + "</td><td>" + money(x[2]) +
+        return '<tr><th scope="row"><a class="q' + r[2] + '" href="' + root + "items/" + r[1] + '/">' + ic(r[3]) + esc(r[0]) + "</a></th><td>" + money(x[1]) + "</td><td>" + money(x[2]) +
           '</td><td><b class="up">+' + money(gain) + '</b></td><td><b class="up">' + (x[1] ? pct(gain / x[1] * 100) : "—") + "</b></td></tr>";
       }).join("");
       none.hidden = rows.length > 0;

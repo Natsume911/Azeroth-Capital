@@ -87,6 +87,12 @@ jobs:
             # it when it is missing.
             gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
               --pattern relations.json.gz 2>/dev/null || echo "::notice::No relations yet: item pages without recipes and sources."
+            # The live guides (professions 1-300, dungeons, farming), each
+            # optional: a guide whose file is missing has no pages.
+            for g in leveling dungeons farming; do
+              gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
+                --pattern "$g.json.gz" 2>/dev/null || echo "::notice::No $g.json.gz yet: no $g guide pages."
+            done
             if gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
                  --pattern slugs.json.gz 2>/dev/null && [ -s market/slugs.json.gz ]; then
               echo "Slug registry from the release."

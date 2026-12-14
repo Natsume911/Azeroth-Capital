@@ -46,6 +46,9 @@ pub enum MarketData {
         /// New item names asked at most per run.
         #[arg(long, default_value_t = 3_000)]
         max_lookups: usize,
+        /// New item icons asked at most per run.
+        #[arg(long, default_value_t = 3_000)]
+        max_icons: usize,
         /// Seconds after which no more item names are asked this run.
         #[arg(long, default_value_t = 2_700)]
         time_budget: u64,
@@ -74,6 +77,31 @@ pub enum MarketData {
         /// every region).
         #[arg(long, default_value = "eu")]
         region: String,
+    },
+    /// The website's living guides (leveling, dungeons, farming .json.gz in
+    /// --out) for the main houses at the prices in --items-from: each
+    /// profession's cheapest path to 300 (the engine's planner on Umbral
+    /// Market's recipe catalogue), each dungeon's bosses' loot a clear, and
+    /// the places worth the most a kill or a node (Efficient Games' world
+    /// data, CC BY 4.0, its files kept in --cache).
+    Guides {
+        #[arg(long)]
+        out: PathBuf,
+        /// The market data folder (index, current and history .json.gz).
+        #[arg(long = "items-from")]
+        items_from: PathBuf,
+        /// Folder the world data's files are kept in between runs (the
+        /// relations' own).
+        #[arg(long)]
+        cache: PathBuf,
+        /// Umbral Market's recipe catalogue as a file (its /recipes
+        /// document); without it the catalogue is downloaded.
+        #[arg(long)]
+        recipes: Option<PathBuf>,
+        /// Houses to work the guides out for (default: Normal and PvP of
+        /// Europe and the US, both sides).
+        #[arg(long, value_delimiter = ',')]
+        houses: Vec<String>,
     },
     /// Fictional data in the same files, to build the website without the
     /// API: invented items over six houses in two regions.
@@ -107,14 +135,14 @@ impl Clock for RealClock {
 
 pub fn run(cmd: &MarketData) -> Result<(), String> {
     match cmd {
-        MarketData::Collect { out, regions, previous, max_lookups, time_budget } => {
+        MarketData::Collect { out, regions, previous, max_lookups, max_icons, time_budget } => {
             let creds = super::credentials().ok_or("set BLIZZARD_CLIENT_ID and BLIZZARD_CLIENT_SECRET (the project's own Battle.net API client)")?;
             let regions = regions.iter().map(|r| r.parse::<Region>().map_err(|e| e.to_string())).collect::<Result<Vec<_>, _>>()?;
             let before = match previous {
                 Some(dir) => read_previous(dir),
                 None => Previous::default(),
             };
-            let opts = CollectOptions { regions, max_lookups: *max_lookups, ..CollectOptions::default() };
+            let opts = CollectOptions { regions, max_lookups: *max_lookups, max_icons: *max_icons, ..CollectOptions::default() };
             let clock = RealClock { started: Instant::now(), budget: Duration::from_secs(*time_budget) };
             let http = UreqClient::new(USER_AGENT);
             let output = collect(&http, &creds, before, &opts, &clock).map_err(|e| e.to_string())?;
@@ -182,6 +210,48 @@ pub fn run(cmd: &MarketData) -> Result<(), String> {
                 rel.drops.len(),
                 rel.farm.len()
             );
+        }
+        MarketData::Guides { out, items_from, cache, recipes, houses } => {
+            let index: capital_sources::marketdata::Index = read_gz(&items_from.join(FILES[0])).ok_or_else(|| format!("{}: no readable {}", items_from.display(), FILES[0]))?;
+            let current: capital_sources::marketdata::Current = read_gz(&items_from.join(FILES[1])).ok_or_else(|| format!("{}: no readable {}", items_from.display(), FILES[1]))?;
+            let history: Option<capital_sources::marketdata::History> = read_gz(&items_from.join(FILES[2]));
+            let m = crate::guides::Market { index: &index, current: &current, history: history.as_ref() };
+            let houses: Vec<&str> = if houses.is_empty() { crate::guides::MAIN_HOUSES.to_vec() } else { houses.iter().map(String::as_str).collect() };
+            let world_http = UreqClient::new(capital_sources::eglink::USER_AGENT);
+            let datasets: Vec<&str> = capital_sources::eglink::DATASETS.iter().copied().chain([capital_sources::eglink::ENCOUNTERS]).collect();
+            let (files, fetched) = crate::relations::world_files_of(&world_http, cache, &datasets)?;
+            println!("world data: {} files, {fetched} downloaded now", files.len());
+            let (world, _) = capital_engine::world::merge(&files);
+            let zones = capital_engine::atlas::english_names();
+            let settings = capital_engine::Settings::default();
+            let now = super::now();
+            let updated = capital_sources::marketdata::rfc3339(now);
+            std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+            // The recipe catalogue: a file, or Umbral Market's own only when
+            // LEVELING_SOURCE=umbral says the site may publish paths worked
+            // out on it; without it there is no path to work out (the last
+            // file is kept).
+            let catalogue = match recipes {
+                Some(path) => std::fs::read(path).map_err(|e| format!("{}: {e}", path.display())).and_then(|b| capital_sources::umbral::parse_recipes(&b).map_err(|e| e.to_string())),
+                None if std::env::var("LEVELING_SOURCE").as_deref() == Ok("umbral") => {
+                    capital_sources::umbral::Umbral::new(&UreqClient::new(USER_AGENT)).fetch_recipes().map_err(|e| e.to_string())
+                }
+                None => Err("no recipe catalogue allowed for the site (set LEVELING_SOURCE=umbral to use Umbral Market's)".to_string()),
+            };
+            match catalogue {
+                Ok(c) => {
+                    let lv = crate::guides::leveling(&settings, &m, &houses, &c.skills, &world, &zones, updated.clone(), now);
+                    let size = write_gz(&out.join(crate::guides::LEVELING), &lv)?;
+                    println!("{}: {} ({} professions at {} houses, {} recipes in the catalogue)", crate::guides::LEVELING, kib(size), lv.professions.len(), lv.houses.len(), c.skills.len());
+                }
+                Err(e) => println!("{}: not written, the recipe catalogue could not be read ({e})", crate::guides::LEVELING),
+            }
+            let d = crate::guides::dungeons(&settings, &m, &houses, &world, &files, &zones, updated.clone(), now);
+            let size = write_gz(&out.join(crate::guides::DUNGEONS), &d)?;
+            println!("{}: {} ({} dungeons and raids, {} with a boss counted)", crate::guides::DUNGEONS, kib(size), d.dungeons.len(), d.dungeons.iter().filter(|x| !x.bosses.is_empty()).count());
+            let f = crate::guides::farming(&settings, &m, &houses, &world, &zones, updated, now);
+            let size = write_gz(&out.join(crate::guides::FARMING), &f)?;
+            println!("{}: {} ({} houses, {} places)", crate::guides::FARMING, kib(size), f.houses.len(), f.houses_bands.values().map(|b| b.values().map(Vec::len).sum::<usize>()).sum::<usize>());
         }
         MarketData::Synthetic { out, items, days } => {
             let (index, current, history) = synthetic(*items, *days, super::now());

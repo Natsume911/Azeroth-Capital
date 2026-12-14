@@ -38,7 +38,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-from content import ICONS, MARKET_TEXT, T  # noqa: E402
+from content import DUNGEON_LORE, ICONS, MARKET_TEXT, T  # noqa: E402
 import market  # noqa: E402
 
 DIST = os.environ.get("SITE_DIST") or os.path.join(HERE, "dist")
@@ -637,7 +637,8 @@ def footer(p):
 
     cols = (
         col(t["foot_product"], [(t["nav_addon"], p.href(L, "addon/")), (t["nav_app"], p.href(L, "app/")), (t["nav_enchanting"], p.href(L, "enchanting/")), (t["nav_download"], p.href(L, "download/"))])
-        + col(t["foot_resources"], ([(t["nav_prices"], p.href("en", "prices/")), (t["nav_reports"], p.href("en", "reports/"))] if MARKET else []) + [(t["nav_guides"], p.href(L, "guides/")), (t["nav_faq"], p.href(L, "faq/")), (t["nav_changelog"], p.href(L, "changelog/")), (t["foot_llms"], p.up + "llms.txt")])
+        + col(t["foot_resources"], ([(t["nav_prices"], p.href("en", "prices/")), (t["nav_reports"], p.href("en", "reports/"))] if MARKET else [])
+              + ([(MT["live_title"], p.href(L, "guides/", "#live"))] if MARKET and live_hubs() else []) + [(t["nav_guides"], p.href(L, "guides/")), (t["nav_faq"], p.href(L, "faq/")), (t["nav_changelog"], p.href(L, "changelog/")), (t["foot_llms"], p.up + "llms.txt")])
         + col(t["foot_project"], [(t["nav_about"], p.href(L, "about/")), ("Discord", DISCORD), (t["nav_feedback"], p.href(L, "feedback/")), (t["nav_press"], p.href(L, "press/")), ("GitHub", REPO), ("CurseForge", CURSEFORGE)])
         + col(t["foot_legal"], [(t["nav_privacy"], p.href(L, "privacy/"))])
     )
@@ -649,7 +650,7 @@ def footer(p):
       {cols}
     </div>
     <div class="foot-base">
-      <p>{esc(t['footer_disclaimer'])}</p>
+      <p>{esc(t['footer_disclaimer'])}{(" " + esc(t["footer_icons"])) if ICON_HOST in p.body else ""}</p>
       <p class="credits"><a href="https://umbralmarket.com/forever">{esc(t['footer_data'])}</a> · <a href="https://auctionhouse.tk.gg">{esc(t['footer_tk'])}</a> · {world_credit(t)}</p>
     </div>
   </div>
@@ -1026,8 +1027,14 @@ def guides_page(lang, guides):
     p = Page(lang, key, title, description, crumbs=[(t["nav_guides"], key)], nav=key)
     g = guides[lang]
     p.ld = [{"@type": "ItemList", "itemListElement": [{"@type": "ListItem", "position": i + 1, "url": url(lang, "guides/" + x["slug"] + "/"), "name": x["title"]} for i, x in enumerate(g)]}] if g else []
-    p.body = page_hero(p, "", t["guides_h1"], t["guides_lead"]) + f'<section class="section tight"><div class="wrap">{guide_cards(p, g)}</div></section>' + cta_band(p)
-    p.md = f"# {t['guides_h1']}\n\n{t['guides_lead']}\n\n" + "\n".join(f"- [{x['title']}]({twin(lang, 'guides/' + x['slug'] + '/')}): {x['description']}" for x in g)
+    hubs = live_hubs() if MARKET else []
+    live = ""
+    if hubs:
+        hl = "" if lang == "en" else ' hreflang="en"'
+        cards = "".join(f'<a class="guide-card live-card" href="{p.href("en", k)}"{hl}><p class="kicker">{esc(MT["live_kicker"])}</p><h3>{esc(a)}</h3><p>{esc(b)}</p></a>' for a, k, b in hubs)
+        live = f'<section class="section tight" id="live"><div class="wrap">{section_head(MT["live_title"], MT["live_sub"])}<div class="guide-grid">{cards}</div></div></section>'
+    p.body = page_hero(p, "", t["guides_h1"], t["guides_lead"]) + live + f'<section class="section tight"><div class="wrap">{guide_cards(p, g)}</div></section>' + cta_band(p)
+    p.md = f"# {t['guides_h1']}\n\n{t['guides_lead']}\n\n" + "".join(f"- [{a}]({twin('en', k)}): {b}\n" for a, k, b in hubs) + "\n".join(f"- [{x['title']}]({twin(lang, 'guides/' + x['slug'] + '/')}): {x['description']}" for x in g)
     return p
 
 
@@ -1357,6 +1364,12 @@ def plural(n, one, many):
     return f"{n:,} {one if n == 1 else many}"
 
 
+# The first day after the history's first that a 7-day change (a point 7
+# days earlier: market.stats) and a 30-day median (3 days) can exist.
+FROM_CHANGE7 = 7
+FROM_MEDIAN = 2
+
+
 def history_start():
     return day(MARKET.days[0], "en")
 
@@ -1410,12 +1423,13 @@ def market_cfg(p, page):
         "vendorNone": MT["vendor_none"], "vendorAuction": MT["vendor_auction"], "vendorAuctionText": esc(MT["vendor_auction_text"]),
         "vendorMerchant": MT["vendor_merchant"], "vendorMerchantText": esc(MT["vendor_merchant_text"]), "spread": esc(MT["spread"]),
         "historyStarts": MT["history_starts"].format(date=history_start()), "salesPending": MT["sales_pending"],
+        "from7": from_date(FROM_CHANGE7), "fromMed": from_date(FROM_MEDIAN),
         "listTraded": MT["list_traded"], "listTradedSub": MT["list_traded_sub"], "listListed": MT["list_listed"], "listListedSub": MT["list_listed_sub"],
         "unitsOnSale": MT["units_on_sale"], "noAuctions": MT["no_auctions"], "lastPrice": esc(MT["last_price"]),
         "vendorNoAuctions": esc(MT["vendor_no_auctions"]), "buy": MT["buy"], "auction": MT["auction"],
         "bestLine": esc(MT["best_line"]), "bestVolume": esc(MT["best_volume"]), "profNone": MT["prof_none"],
     }
-    cfg = {"root": p.up, "page": page, "def": MARKET.default, "names": names, "texts": texts, "months": MONTHS["en"],
+    cfg = {"root": p.up, "page": page, "def": MARKET.default, "names": names, "texts": texts, "months": MONTHS["en"], "icons": ICON_HOST,
            "houses": [[h["key"], h["region"], h["ruleset"], h["faction"]] for h in MARKET.houses]}
     data = json.dumps(cfg, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     return f'<script type="application/json" id="ac-market">{data}</script>\n<script src="{p.asset(MJS)}" defer></script>'
@@ -1440,9 +1454,24 @@ def search_html(p, big=False, from_url=False, label=None, placeholder=None):
             f'<ul id="ps-list-{"big" if big else "s"}" role="listbox" hidden></ul></form>')
 
 
+# Item icons: shown from Blizzard's image service (never copied here), by
+# the file name the market data gives (index.json's "icon").
+ICON_HOST = "https://render.worldofwarcraft.com/us/icons/56/"
+
+
+def icon_img(item, size=18):
+    """An item's icon, or "" when it has none (no broken image)."""
+    name = (MARKET.items.get(item) or {}).get("icon") if MARKET else None
+    if not name:
+        return ""
+    cls = "ic" if size <= 24 else "ic big"
+    return (f'<img class="{cls}" src="{ICON_HOST}{name}.jpg" width="{size}" height="{size}" alt="" '
+            f'loading="lazy" decoding="async" referrerpolicy="no-referrer">')
+
+
 def item_link(p, item):
     meta = MARKET.items[item]
-    return f'<a class="q{meta["quality"]}" href="{p.href("en", "items/" + MARKET.slugs[item] + "/")}">{esc(meta["name"])}</a>'
+    return f'<a class="q{meta["quality"]}" href="{p.href("en", "items/" + MARKET.slugs[item] + "/")}">{icon_img(item)}{esc(meta["name"])}</a>'
 
 
 def item_ref(p, item):
@@ -1451,7 +1480,7 @@ def item_ref(p, item):
         return item_link(p, item)
     meta = MARKET.items.get(item)
     if meta:
-        return f'<span class="q{meta["quality"]}">{esc(meta["name"])}</span>'
+        return f'<span class="q{meta["quality"]}">{icon_img(item)}{esc(meta["name"])}</span>'
     name = MARKET.relations.item.get(item) if MARKET.relations else None
     return esc(name) if name else f"Item #{item}"
 
@@ -1708,6 +1737,85 @@ def chart_svg(points, last, first, d0):
             f'<text class="xlab" x="{L}" y="{H - 8}">{date(x0)}</text><text class="xlab end" x="{W - R}" y="{H - 8}">{date(last)}</text></svg>')
 
 
+def bars_rows(item):
+    """The houses that list `item` now, by region in the site's order:
+    [(region, [(house key, market value), …]), …]."""
+    groups = {}
+    for h in MARKET.houses:
+        s = MARKET.stats(h["key"], item)
+        if s and s["now"] and s["market"] > 0:
+            groups.setdefault(h["region"], []).append((h["key"], s["market"]))
+    return [(r, groups[r]) for r in market.ORDER_REGION if r in groups]
+
+
+def bars_svg(item, key):
+    """The item's market value now at every house that lists it, one bar a
+    house, grouped by region in two columns (EU and Korea, US and Taiwan
+    when all four are there); the chosen house's row is highlighted, the
+    cheapest and the dearest coloured. market.js only moves the highlight
+    (the bars are the same for every house)."""
+    groups = bars_rows(item)
+    rows = [r for _g, rs in groups for r in rs]
+    if not rows:
+        return ""
+    lo_key = min(rows, key=lambda r: (r[1], r[0]))[0]
+    hi_key = max(rows, key=lambda r: (r[1], r[0]))[0]
+    top = max(v for _k, v in rows)
+    two = len(rows) + len(groups) > 12 and len(groups) > 1
+    cols = [[], []] if two else [[]]
+    if two:
+        # The bigger regions first, each into the shorter column.
+        size = [0, 0]
+        for g in sorted(groups, key=lambda g: (-len(g[1]), market.ORDER_REGION.index(g[0]))):
+            c = 0 if size[0] <= size[1] else 1
+            cols[c].append(g)
+            size[c] += len(g[1]) + 1
+        for c in cols:
+            c.sort(key=lambda g: market.ORDER_REGION.index(g[0]))
+    # One SVG a column, side by side on a wide screen and one under the
+    # other on a narrow one (the stylesheet), so the labels stay readable.
+    W, GAP, ROW, HEAD, LABEL, VALUE = 720, 28, 17, 22, 136, 70
+    col_w = round((W - GAP * (len(cols) - 1)) / len(cols))
+    bar_w = col_w - LABEL - VALUE
+    svgs = []
+    for col in cols:
+        parts, y = [], 0
+        for region, rs in col:
+            y += HEAD
+            parts.append(f'<text class="rh" y="{y - 7}">{esc(market.REGIONS.get(region, region.upper()))}</text>')
+            for hk, v in rs:
+                h = MARKET.house[hk]
+                name = f'{market.RULESETS.get(h["ruleset"], h["ruleset"])} · {market.FACTIONS.get(h["faction"], h["faction"])}'
+                w = max(2, round(bar_w * v / top))
+                cls = "b" + (" on" if hk == key else "") + (" lo" if hk == lo_key else "") + (" hi" if hk == hi_key else "")
+                # Lean markup (the page has a 40 KB budget): the label and the
+                # bar's look come from the stylesheet (.bars text, .bars rect).
+                parts.append(f'<g class="{cls}" data-house="{hk}"><text y="{y + 12}">{esc(name)}</text>'
+                             f'<rect x="{LABEL}" y="{y + 3}" width="{w}" height="10"/>'
+                             f'<text class="v" x="{LABEL + w + 6}" y="{y + 12}">{esc(money_text(v))}</text></g>')
+                y += ROW
+        svgs.append(f'<svg viewBox="0 0 {col_w} {y + 4}" role="img" aria-label="{esc(MT["bars_label"])}">{"".join(parts)}</svg>')
+    lo_v = dict(rows)[lo_key]
+    hi_v = dict(rows)[hi_key]
+    legend = (f'<p class="bars-legend"><span class="lo-key">{esc(MT["bars_cheapest"])}: {esc(MARKET.label(lo_key))} {money(lo_v)}</span>'
+              + (f' <span class="vs">·</span> <span class="hi-key">{esc(MT["bars_dearest"])}: {esc(MARKET.label(hi_key))} {money(hi_v)}</span>' if hi_key != lo_key else "")
+              + "</p>")
+    return f'<div class="bars{" two" if two else ""}">{"".join(svgs)}</div>' + legend
+
+
+def from_date(days_after):
+    """The first day a figure that needs `days_after` days of history after
+    the first can exist ("from 21 Dec 2026"), or "" once it can."""
+    if len(MARKET.days) > days_after:
+        return ""
+    first = datetime.date.fromisoformat(MARKET.days[0])
+    return MT["from_date"].format(date=short_day((first + datetime.timedelta(days=days_after)).isoformat()))
+
+
+def pending_or_dash(text):
+    return f'<span class="pending">{esc(text)}</span>' if text else "—"
+
+
 def summary(item, key):
     """The sentence under an item's name for one house; the same as
     market.js's."""
@@ -1731,13 +1839,15 @@ def glance(item, key):
     s = MARKET.stats(key, item)
     if not s:
         return f'<p class="none">{esc(MT["not_here"])}</p>'
-    ch = "—" if s["change7"] is None else f'<b class="{"up" if s["change7"] >= 0 else "down"}">{pct(s["change7"])}</b>'
+    ch = (pending_or_dash(from_date(FROM_CHANGE7)) if s["change7"] is None
+          else f'<b class="{"up" if s["change7"] >= 0 else "down"}">{pct(s["change7"])}</b>')
     if s["now"]:
         sold = f'<span class="pending">{esc(MT["sales_pending"])}</span>' if s["sales"] is None else f'{s["sales"]:.1f}'
         cells = [(MT["market"], money(s["market"])), (MT["lowest"], money(s["low"])), (MT["on_sale"], f'{s["qty"]:,}'), (MT["sold_day"], sold)]
     else:
         cells = [(MT["market"], last_html(s).replace('"last"', '"pending"', 1)), (MT["lowest"], "—"), (MT["on_sale"], "—"), (MT["sold_day"], "—")]
-    cells += [(MT["change7"], ch), (MT["median30"], "—" if s["median"] is None else money(s["median"]))]
+    med = pending_or_dash(from_date(FROM_MEDIAN)) if s["median"] is None else money(s["median"])
+    cells += [(MT["change7"], ch), (MT["median30"], med)]
     return "".join(f"<div><dt>{esc(a)}</dt><dd>{b}</dd></div>" for a, b in cells)
 
 
@@ -2045,7 +2155,7 @@ def profession_pages():
                  crumbs=[(T["en"]["nav_prices"], "prices/"), (name, key)], nav="prices/", og_name="en-prices.png", lastmod=m.today)
         rows = per_house[m.default]
         body = "".join(prof_row_html(p, recipes[n], c, v) for n, c, v in rows)
-        names = {n: [recipes[n]["name"], m.slugs[recipes[n]["item"]], m.items[recipes[n]["item"]]["quality"]] for n in used}
+        names = {n: [recipes[n]["name"], m.slugs[recipes[n]["item"]], m.items[recipes[n]["item"]]["quality"], m.items[recipes[n]["item"]].get("icon") or ""] for n in used}
         data = json.dumps({"r": names, "h": {k: [[n, c, v] for n, c, v in rows_] for k, rows_ in per_house.items() if rows_}},
                           ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
         head = (f'<thead><tr><th scope="col">{esc(MT["prof_recipe"])}</th><th scope="col">{esc(MT["prof_cost"])}</th><th scope="col">{esc(MT["prof_value"])}</th>'
@@ -2060,6 +2170,7 @@ def profession_pages():
   <div class="table-wrap"><table class="houses prof">{head}<tbody id="prof-rows">{body}</tbody></table></div>
   <p class="none" id="prof-none"{" hidden" if rows else ""}>{esc(MT['prof_none'])}</p>
   <p class="table-note">{esc(MT['prof_note'])}</p>
+  {f'<p class="live-link"><a href="{p.href("en", LEVELING_PAGES[market.slug_of(name)])}">{esc(MT["lv_link"].format(profession=name))}</a></p>' if market.slug_of(name) in LEVELING_PAGES else ''}
   {'<nav class="house-others"><h3>' + esc(MT['professions_title']) + '</h3><ul>' + others + '</ul></nav>' if others else ''}
   {attribution()}{f'<p class="note attribution">{esc(rel.credit)}</p>' if rel.credit else ''}
 </div></section>
@@ -2073,6 +2184,495 @@ def profession_pages():
         p.md = "\n\n".join(md)
         pages.append(p)
     return pages
+
+
+# ------------------------------------------------------------ live guides
+# The living guides (capital market-data guides: leveling, dungeons,
+# farming), worked out again from each collection's prices for the main
+# houses. Each guide has a page for the default house and one for each
+# other house; numbers and names come from the files and are escaped here.
+
+LEVELING_PAGES = {}  # profession slug -> the default house's leveling page key
+LEVELING_HUB = "professions/leveling/"
+DUNGEONS_KEY = "dungeons/"
+FARMING_KEY = "farming/"
+UMBRAL_HOME = "https://umbralmarket.com/forever"
+
+
+def _int0(v):
+    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
+
+
+def level_range(lv):
+    """[12, 15] as 12–15, [16, 16] as 16; "" when not two numbers."""
+    if not (isinstance(lv, list) and len(lv) == 2):
+        return ""
+    a, b = _int0(lv[0]), _int0(lv[1])
+    return str(a) if a == b else f"{a}–{b}"
+
+
+def guide_doc(name):
+    return MARKET.guides.get(name) if MARKET else None
+
+
+def guide_default(doc):
+    """The house a guide's main page shows: the site's default when the
+    guide has it, else its first."""
+    return MARKET.default if MARKET.default in doc["houses"] else doc["houses"][0]
+
+
+def guide_key(base, doc, house):
+    return base if house == guide_default(doc) else f"{base}{house}/"
+
+
+def guide_updated(doc):
+    m = re.match(r"(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})", doc.get("updated") or "")
+    return MT["live_updated"].format(time=f"{day(m.group(1), 'en')}, {m.group(2)}") if m else ""
+
+
+def house_chips(p, base, doc, current, anchor=""):
+    """Links to the same guide at every house of the guide."""
+    chips = "".join(
+        f'<a class="hchip{" on" if h == current else ""}" href="{p.href("en", guide_key(base, doc, h), anchor)}"'
+        f'{" aria-current=\"page\"" if h == current else ""}>{esc(MARKET.label(h))}</a>' for h in doc["houses"])
+    return f'<nav class="hchips" aria-label="{esc(MT["live_houses"])}">{chips}</nav>'
+
+
+def guide_hero(p, h1, lead, doc, base, house):
+    return (f'<section class="page-hero prices-hero"><div class="wrap">{breadcrumbs(p)}<p class="kicker">{esc(MT["live_kicker"])}</p>'
+            f'<h1>{esc(h1)}</h1><p class="lead">{esc(lead)}</p><p class="updated">{esc(guide_updated(doc))} {esc(MT["live_moves"])}</p>'
+            f'{house_chips(p, base, doc, house)}</div></section>')
+
+
+def name_ref(p, item, fallback=""):
+    """An item by its id: its page when it has one, else its name."""
+    item = _int0(item)
+    if MARKET and item in MARKET.items:
+        return item_ref(p, item)
+    return esc(fallback) if fallback else f"Item #{item}"
+
+
+def umbral_credit():
+    return f'<p class="note attribution">{esc(MT["lv_credit"])}: <a href="{UMBRAL_HOME}">Data by Umbral Market</a></p>'
+
+
+def world_note(doc):
+    credit = doc.get("world_credit") or doc.get("credit") or ""
+    return f'<p class="note attribution">{esc(credit)}</p>' if isinstance(credit, str) and credit else ""
+
+
+# ---- professions 1-300
+
+def leveling_learn(p, st):
+    learn = st.get("learn") or ""
+    if learn == "known":
+        return esc(MT["lv_learn_known"])
+    if learn == "trainer":
+        return esc(MT["lv_learn_trainer"])
+    if learn == "trainer_estimated":
+        return esc(MT["lv_learn_trainer_est"])
+    if learn == "vendor":
+        where = st.get("learn_where") or ""
+        return esc(MT["lv_learn_vendor"]) + (f'<br><span class="dim">{esc(where)}</span>' if isinstance(where, str) and where else "")
+    if learn == "auction":
+        item = _int0(st.get("learn_item"))
+        return esc(MT["lv_learn_auction"]) + (f"<br>{name_ref(p, item)}" if item else "")
+    return "—"
+
+
+def leveling_mats(p, st):
+    out = []
+    for m_ in st.get("mats") or []:
+        if not isinstance(m_, list) or len(m_) < 5:
+            continue
+        item, units, _cost, source, made = _int0(m_[0]), _int0(m_[1]), m_[2], m_[3], m_[4]
+        tail = ""
+        if source == "vendor":
+            tail = f' <span class="dim">({esc(MT["lv_merchant"])})</span>'
+        elif source == "craft" and isinstance(made, str) and made:
+            tail = f' <span class="dim">({esc(MT["lv_made"].format(recipe=made))})</span>'
+        out.append(f'<span class="mat">{units:,} × {name_ref(p, item)}{tail}</span>')
+    return "<br>".join(out) or "—"
+
+
+def leveling_rows(p, path):
+    rows = []
+    for st in path.get("steps") or []:
+        if not isinstance(st, dict):
+            continue
+        a, b = _int0(st.get("from")), _int0(st.get("to"))
+        if st.get("k") == "rank":
+            lines = [x for x in st.get("lines") or [] if isinstance(x, str)] or [st.get("title") or ""]
+            rows.append(f'<tr class="rank-row"><th scope="row">{a}</th><td colspan="5"><b>{esc(lines[0])}</b> <span class="dim">{" ".join(esc(x) for x in lines[1:])}</span></td></tr>')
+            continue
+        product = _int0(st.get("product"))
+        title = esc(st.get("title") or "")
+        recipe = (f'<a class="q{MARKET.items[product]["quality"]}" href="{p.href("en", "items/" + MARKET.slugs[product] + "/")}">{icon_img(product)}{title}</a>'
+                  if product in MARKET.slugs else title)
+        crafts = _int0(st.get("crafts"))
+        sure = _int0(st.get("crafts_95"))
+        crafts_cell = f'{crafts:,}' + (f'<br><span class="dim">{esc(MT["lv_sure"].format(n=f"{sure:,}"))}</span>' if sure > crafts else "")
+        net = _int0(st.get("net"))
+        rows.append(f'<tr><th scope="row">{a}–{b}</th><td>{recipe}</td><td>{crafts_cell}</td><td class="mats">{leveling_mats(p, st)}</td>'
+                    f'<td>{money(net) if net > 0 else ("+" + money(-net) if net < 0 else "—")}</td><td>{leveling_learn(p, st)}</td></tr>')
+    return "".join(rows)
+
+
+def leveling_page(slug, prof, doc, house):
+    m = MARKET
+    path = prof["houses"][house]
+    name = prof["name"]
+    label = m.label(house)
+    key = guide_key(f"professions/{slug}/leveling/", doc, house)
+    total = _int0(path.get("total"))
+    cost = money_text(total) if total >= 0 else "+" + money_text(-total)
+    p = Page("en", key, MT["lv_title"].format(profession=name, house=label), MT["lv_description"].format(profession=name, house=label, cost=cost),
+             crumbs=[(T["en"]["nav_prices"], "prices/"), (MT["lv_hub_h1"], LEVELING_HUB), (name, key)], nav="prices/", og_name="en-prices.png",
+             lastmod=(doc.get("updated") or m.today)[:10])
+    h1 = MT["lv_h1"].format(profession=name, house=label)
+    to = _int0(path.get("to"))
+    cells = [(MT["lv_total"], money(total) if total >= 0 else "+" + money(-total), MT["lv_total_sub"]),
+             (MT["lv_materials"], money(_int0(path.get("materials"))), ""),
+             (MT["lv_recipes"], money(_int0(path.get("recipes"))), ""),
+             (MT["lv_back"], money(_int0(path.get("recovered"))), ""),
+             (MT["lv_keep"], money(_int0(path.get("keep_aside"))), MT["lv_keep_sub"]),
+             (MT["lv_crafts"], f'{_int0(path.get("crafts")):,}', "")]
+    if _int0(path.get("ranks")):
+        cells.append((MT["lv_ranks"], money(_int0(path.get("ranks"))), ""))
+    glance_html = "".join(f'<div><dt>{esc(a)}</dt><dd>{b}</dd>{f"<p class=\"hint\">{esc(c)}</p>" if c else ""}</div>' for a, b, c in cells)
+    head_row = "".join(f'<th scope="col">{esc(MT[k])}</th>' for k in ("lv_skill", "lv_recipe", "lv_crafts", "lv_mats", "lv_net", "lv_learn"))
+    shop = []
+    for row in path.get("shopping") or []:
+        if not isinstance(row, list) or len(row) < 5:
+            continue
+        item, units, tot, vendor, short = _int0(row[0]), _int0(row[1]), _int0(row[2]), _int0(row[3]), _int0(row[4])
+        where = esc(MT["lv_from_merchant"] if vendor else MT["lv_from_auction"])
+        if short:
+            where += f'<br><span class="dim">{esc(MT["lv_short"].format(n=f"{short:,}"))}</span>'
+        shop.append(f'<tr><td>{units:,}</td><th scope="row">{name_ref(p, item)}</th><td>{money(tot)}</td><td>{where}</td></tr>')
+    notes = "".join(f"<li>{esc(n)}</li>" for n in path.get("notes") or [] if isinstance(n, str))
+    stop = path.get("stop") if isinstance(path.get("stop"), str) else ""
+    prof_link = next((k for n, k in PROFESSION_PAGES.items() if market.slug_of(n) == slug), None)
+    others = "".join(f'<li><a href="{p.href("en", LEVELING_PAGES[s])}">{esc(x["name"])}</a></li>'
+                     for s, x in sorted(doc["professions"].items(), key=lambda kv: kv[1]["name"]) if s != slug and s in LEVELING_PAGES)
+    p.body = f"""{guide_hero(p, h1, MT['lv_lead'], doc, f"professions/{slug}/leveling/", house)}
+<section class="section tight"><div class="wrap">
+  <dl class="glance live-glance">{glance_html}</dl>
+  {f'<p class="note live-stop"><b>{esc(MT["lv_stop"])}:</b> {esc(stop)}</p>' if stop else ''}
+  <h2 class="lists-title">{esc(MT['lv_steps'])}{f' <span class="dim">1–{to}</span>' if to else ''}</h2>
+  <div class="table-wrap"><table class="houses live-steps"><thead><tr>{head_row}</tr></thead><tbody>{leveling_rows(p, path)}</tbody></table></div>
+  <h2 class="lists-title">{esc(MT['lv_shopping'])}</h2>
+  <div class="table-wrap"><table class="houses live-shop"><thead><tr><th scope="col">{esc(MT['lv_units'])}</th><th scope="col">{esc(MT['lv_item'])}</th><th scope="col">{esc(MT['lv_materials'])}</th><th scope="col">{esc(MT['lv_where'])}</th></tr></thead><tbody>{"".join(shop)}</tbody></table></div>
+  <h2 class="lists-title">{esc(MT['lv_notes'])}</h2>
+  <ul class="live-notes">{notes}</ul>
+  <p class="table-note">{esc(MT['lv_live'])} <a href="{p.href('en', 'addon/')}">{esc(T['en']['nav_addon'])}</a></p>
+  {f'<p><a href="{p.href("en", prof_link)}">{esc(MT["lv_recipes_link"].format(profession=name))}</a></p>' if prof_link else ''}
+  {f'<nav class="house-others"><h3>{esc(MT["lv_other"])}</h3><ul>{others}</ul></nav>' if others else ''}
+  {umbral_credit()}{world_note(doc)}{attribution()}
+</div></section>
+<section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>"""
+    md = [f"# {h1}", MT["lv_lead"], guide_updated(doc),
+          f"- {MT['lv_total']}: {cost} ({MT['lv_total_sub']})", f"- {MT['lv_keep']}: {money_text(_int0(path.get('keep_aside')))}",
+          f"## {MT['lv_steps']}"]
+    for st in path.get("steps") or []:
+        if isinstance(st, dict) and st.get("k") == "craft":
+            md.append(f"- {_int0(st.get('from'))}–{_int0(st.get('to'))}: {st.get('title')} × {_int0(st.get('crafts'))}, {money_text(_int0(st.get('net')))} net")
+        elif isinstance(st, dict):
+            md.append(f"- {st.get('title')} ({_int0(st.get('from'))}): " + " ".join(x for x in st.get("lines") or [] if isinstance(x, str)))
+    md += [MT["lv_live"], f"{MT['lv_credit']}: Data by Umbral Market ({UMBRAL_HOME})"]
+    p.md = "\n\n".join(md)
+    return p
+
+
+def leveling_prepare():
+    """Checks leveling.json's professions and notes each one's page
+    (LEVELING_PAGES), for the profession pages' links."""
+    doc = guide_doc("leveling")
+    LEVELING_PAGES.clear()
+    if not doc or not isinstance(doc.get("professions"), dict):
+        return
+    profs = {}
+    for slug, prof in doc["professions"].items():
+        if not (isinstance(slug, str) and market.KEY_RE.match(slug) and isinstance(prof, dict) and isinstance(prof.get("houses"), dict)):
+            continue
+        houses = {h: x for h, x in prof["houses"].items() if h in doc["houses"] and isinstance(x, dict)}
+        if not houses or not isinstance(prof.get("name"), str):
+            continue
+        profs[slug] = {"name": market.clean_text(prof["name"], 40), "houses": houses}
+    doc["professions"] = profs
+    for slug, prof in sorted(profs.items()):
+        if guide_default(doc) in prof["houses"]:
+            LEVELING_PAGES[slug] = f"professions/{slug}/leveling/"
+
+
+def leveling_pages():
+    """/professions/leveling/ and each profession's 1-300 path at every
+    house of leveling.json (after leveling_prepare)."""
+    doc = guide_doc("leveling")
+    if not LEVELING_PAGES:
+        return []
+    profs = doc["professions"]
+    pages = []
+    for slug, prof in sorted(profs.items()):
+        if slug not in LEVELING_PAGES:
+            continue
+        for house in doc["houses"]:
+            if house in prof["houses"]:
+                pages.append(leveling_page(slug, prof, doc, house))
+    if not LEVELING_PAGES:
+        return []
+    house = guide_default(doc)
+    label = MARKET.label(house)
+    hub = Page("en", LEVELING_HUB, MT["lv_hub_title"], MT["lv_hub_description"].format(house=label),
+               crumbs=[(T["en"]["nav_prices"], "prices/"), (MT["lv_hub_h1"], LEVELING_HUB)], nav="prices/", og_name="en-prices.png",
+               lastmod=(doc.get("updated") or MARKET.today)[:10])
+    cards = []
+    for slug, key in sorted(LEVELING_PAGES.items(), key=lambda kv: profs[kv[0]]["name"]):
+        path = profs[slug]["houses"][house]
+        total = _int0(path.get("total"))
+        to = _int0(path.get("to"))
+        cards.append(f'<li><a href="{hub.href("en", key)}">{esc(profs[slug]["name"])}{f" 1–{to}" if to else ""}</a>'
+                     f'<span class="val">{money(total) if total >= 0 else "+" + money(-total)}</span></li>')
+    hub.body = f"""<section class="page-hero prices-hero"><div class="wrap">{breadcrumbs(hub)}<p class="kicker">{esc(MT["live_kicker"])}</p>
+  <h1>{esc(MT['lv_hub_h1'])}</h1><p class="lead">{esc(MT['lv_hub_lead'])}</p><p class="updated">{esc(guide_updated(doc))} {esc(MT['live_moves'])}</p>
+</div></section>
+<section class="section tight"><div class="wrap narrow">
+  <h2 class="lists-title">{esc(MT['lv_hub_cost'].format(house=label))}</h2>
+  <ul class="related live-list">{"".join(cards)}</ul>
+  <p class="table-note">{esc(MT['lv_total_sub'])}. {esc(MT['lv_live'])}</p>
+  {umbral_credit()}{attribution()}
+</div></section>"""
+    hub.md = "\n\n".join([f"# {MT['lv_hub_h1']}", MT["lv_hub_lead"], guide_updated(doc), f"## {MT['lv_hub_cost'].format(house=label)}"]
+                         + [f"- [{profs[s]['name']}]({twin('en', k)}): {money_text(_int0(profs[s]['houses'][house].get('total')))}" for s, k in sorted(LEVELING_PAGES.items())])
+    return [hub] + pages
+
+
+# ---- dungeons
+
+def dungeon_slug(d):
+    return market.slug_of(d.get("name") or "")
+
+
+def dungeon_rows(p, doc, house, raid):
+    rows, n = [], 0
+    for d in sorted(doc["dungeons"], key=lambda d: -_int0((d["houses"].get(house) or {}).get("value"))):
+        c = d["houses"].get(house)
+        if bool(d.get("raid")) != raid or not d.get("bosses") or not c:
+            continue
+        n += 1
+        top = c.get("top") or []
+        worth = name_ref(p, top[0][0]) if top and isinstance(top[0], list) else "—"
+        levels = level_range(d.get("levels")) or "—"
+        value = _int0(c.get("value"))
+        rows.append(f'<tr><td>{n}</td><th scope="row"><a href="{p.href("en", DUNGEONS_KEY + dungeon_slug(d) + "/")}">{esc(d["name"])}</a></th>'
+                    f'<td>{levels}</td><td>{len(d["bosses"])}</td><td><b>{money(value) if value > 0 else "—"}</b></td><td>{worth}</td></tr>')
+    return "".join(rows)
+
+
+def dungeons_table(p, doc, house, raid):
+    rows = dungeon_rows(p, doc, house, raid)
+    if not rows:
+        return ""
+    head = "".join(f'<th scope="col">{esc(MT[k])}</th>' for k in ("dg_rank", "dg_dungeon", "dg_levels", "dg_bosses", "dg_value", "dg_top"))
+    return f'<div class="table-wrap"><table class="houses live-dungeons"><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>'
+
+
+def dungeons_page(doc, house):
+    m = MARKET
+    label = m.label(house)
+    key = guide_key(DUNGEONS_KEY, doc, house)
+    p = Page("en", key, MT["dg_title"].format(house=label), MT["dg_description"].format(house=label),
+             crumbs=[(T["en"]["nav_prices"], "prices/"), (MT["dg_h1"].format(house=label), key)], nav="prices/", og_name="en-prices.png",
+             lastmod=(doc.get("updated") or m.today)[:10])
+    few = [d for d in doc["dungeons"] if not d.get("bosses")]
+    few_html = ", ".join(f'<a href="{p.href("en", DUNGEONS_KEY + dungeon_slug(d) + "/")}">{esc(d["name"])}</a>' for d in few)
+    raids = dungeons_table(p, doc, house, True)
+    mw = _int0(doc.get("min_windows"))
+    p.body = f"""{guide_hero(p, MT['dg_h1'].format(house=label), MT['dg_lead'], doc, DUNGEONS_KEY, house)}
+<section class="section tight"><div class="wrap">
+  <p class="note live-warn">{esc(MT['dg_expected'])}</p>
+  {dungeons_table(p, doc, house, False)}
+  {f'<h2 class="lists-title">{esc(MT["dg_raids"])}</h2>' + raids if raids else ''}
+  {f'<h2 class="lists-title">{esc(MT["dg_too_few"])}</h2><p>{few_html}</p><p class="hint">{esc(MT["dg_too_few_sub"].format(n=mw))}</p>' if few else ''}
+  <p class="table-note">{esc(MT['dg_rules'].format(n=mw))}</p>
+  {world_note(doc)}{attribution()}
+</div></section>
+<section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>"""
+    md = [f"# {MT['dg_h1'].format(house=label)}", MT["dg_lead"], guide_updated(doc), MT["dg_expected"]]
+    for d in sorted(doc["dungeons"], key=lambda d: -_int0((d["houses"].get(house) or {}).get("value"))):
+        c = d["houses"].get(house)
+        if d.get("bosses") and c:
+            md.append(f"- [{d['name']}]({url('en', DUNGEONS_KEY + dungeon_slug(d) + '/')}){' (raid)' if d.get('raid') else ''}: {money_text(_int0(c.get('value')))} a clear")
+    md.append(MT["dg_rules"].format(n=mw))
+    p.md = "\n\n".join(md)
+    return p
+
+
+def dungeon_page(doc, d):
+    m = MARKET
+    house = guide_default(doc)
+    label = m.label(house)
+    slug = dungeon_slug(d)
+    key = DUNGEONS_KEY + slug + "/"
+    c = d["houses"].get(house) or {}
+    value = money_text(_int0(c.get("value")))
+    p = Page("en", key, MT["dg_page_title"].format(dungeon=d["name"]), MT["dg_page_description"].format(dungeon=d["name"], value=value, house=label),
+             crumbs=[(T["en"]["nav_prices"], "prices/"), (MT["dg_all"], DUNGEONS_KEY), (d["name"], key)], nav="prices/", og_name="en-prices.png",
+             lastmod=(doc.get("updated") or m.today)[:10])
+    lore = DUNGEON_LORE.get(_int0(d.get("map")), "")
+    levels = level_range(d.get("levels"))
+    house_rows = "".join(
+        f'<tr{" class=\"current\"" if h == house else ""}><th scope="row"><a href="{p.href("en", guide_key(DUNGEONS_KEY, doc, h))}">{esc(m.label(h))}</a></th>'
+        f'<td><b>{money(_int0((d["houses"].get(h) or {}).get("value")))}</b></td>'
+        f'<td>{name_ref(p, ((d["houses"].get(h) or {}).get("top") or [[0]])[0][0]) if (d["houses"].get(h) or {}).get("top") else "—"}</td></tr>'
+        for h in doc["houses"] if d["houses"].get(h)) if d.get("bosses") else ""
+    items = []
+    for t_ in c.get("top") or []:
+        if not isinstance(t_, list) or len(t_) < 4:
+            continue
+        item, units, each, auction = _int0(t_[0]), float(t_[1]) if isinstance(t_[1], (int, float)) else 0.0, _int0(t_[2]), _int0(t_[3])
+        items.append(f'<tr><th scope="row">{name_ref(p, item)}</th><td>{units:.2f}</td><td>{money(each)}{"" if auction else f" <span class=\"dim\">({esc(MT["dg_at_merchant"])})</span>"}</td>'
+                     f'<td>{money(round(units * each))}</td></tr>')
+    bosses = "".join(f'<li>{esc(b[1])}<span class="val">{esc(MT["dg_windows"].format(n=f"{_int0(b[2]):,}"))}</span></li>'
+                     for b in d.get("bosses") or [] if isinstance(b, list) and len(b) >= 3)
+    bosses += "".join(f'<li class="dim">{esc(b[1])}<span class="val">{esc(MT["dg_not_counted"].format(n=f"{_int0(b[2]):,}"))}</span></li>'
+                      for b in d.get("too_few") or [] if isinstance(b, list) and len(b) >= 3)
+    mw = _int0(doc.get("min_windows"))
+    unpriced = _int0(c.get("unpriced"))
+    p.body = f"""<section class="page-hero prices-hero"><div class="wrap">{breadcrumbs(p)}<p class="kicker">{esc(MT["dg_raid"] if d.get("raid") else MT["dg_dungeon"])}{f" · {esc(MT['dg_levels'])} {levels}" if levels else ""}</p>
+  <h1>{esc(MT['dg_page_h1'].format(dungeon=d['name']))}</h1><p class="lead">{esc(lore)} {esc(MT['dg_page_lead'])}</p>
+  <p class="updated">{esc(guide_updated(doc))} {esc(MT['live_moves'])}</p>
+</div></section>
+<section class="section tight"><div class="wrap">
+  <p class="note live-warn">{esc(MT['dg_expected'])}</p>
+  {f'<h2 class="lists-title">{esc(MT["dg_page_houses"])}</h2><div class="table-wrap"><table class="houses"><thead><tr><th scope="col">{esc(MT["dg_house"])}</th><th scope="col">{esc(MT["dg_value"])}</th><th scope="col">{esc(MT["dg_top"])}</th></tr></thead><tbody>{house_rows}</tbody></table></div>' if house_rows else f'<p>{esc(MT["dg_too_few_sub"].format(n=mw))}</p>'}
+  {f'<h2 class="lists-title">{esc(MT["dg_page_items"].format(house=label))}</h2><div class="table-wrap"><table class="houses"><thead><tr><th scope="col">{esc(MT["lv_item"])}</th><th scope="col">{esc(MT["dg_units"])}</th><th scope="col">{esc(MT["dg_unit_value"])}</th><th scope="col">{esc(MT["dg_item_value"])}</th></tr></thead><tbody>{"".join(items)}</tbody></table></div>' if items else ''}
+  {f'<p class="hint">{esc(MT["dg_unpriced"].format(n=unpriced))}</p>' if unpriced else ''}
+  <h2 class="lists-title">{esc(MT['dg_bosses_title'])}</h2><ul class="related">{bosses}</ul>
+  <p class="table-note">{esc(MT['dg_rules'].format(n=mw))}</p>
+  <p><a href="{p.href('en', DUNGEONS_KEY)}">{esc(MT['dg_all'])}</a></p>
+  {world_note(doc)}{attribution()}
+</div></section>"""
+    md = [f"# {MT['dg_page_h1'].format(dungeon=d['name'])}", lore, guide_updated(doc), MT["dg_expected"]]
+    md += [f"- {m.label(h)}: {money_text(_int0((d['houses'].get(h) or {}).get('value')))} a clear" for h in doc["houses"] if d.get("bosses") and d["houses"].get(h)]
+    md.append(MT["dg_rules"].format(n=mw))
+    p.md = "\n\n".join(x for x in md if x)
+    return p
+
+
+def dungeons_prepare():
+    """Checks dungeons.json's entries (names, slugs, houses)."""
+    doc = guide_doc("dungeons")
+    if not doc or not isinstance(doc.get("dungeons"), list):
+        return
+    kept, seen = [], set()
+    for d in doc["dungeons"]:
+        if not isinstance(d, dict) or not isinstance(d.get("name"), str) or not isinstance(d.get("houses"), dict):
+            continue
+        d["name"] = market.clean_text(d["name"], 60)
+        slug = dungeon_slug(d)
+        if not slug or slug in seen or KEY_HOUSE_RE.match(slug):
+            continue
+        seen.add(slug)
+        d["houses"] = {h: c for h, c in d["houses"].items() if h in doc["houses"] and isinstance(c, dict)}
+        d["bosses"] = [b for b in d.get("bosses") or [] if isinstance(b, list) and len(b) >= 3 and isinstance(b[1], str)]
+        d["too_few"] = [b for b in d.get("too_few") or [] if isinstance(b, list) and len(b) >= 3 and isinstance(b[1], str)]
+        kept.append(d)
+    doc["dungeons"] = kept
+
+
+def dungeon_pages():
+    doc = guide_doc("dungeons")
+    if not doc or not doc.get("dungeons"):
+        return []
+    return [dungeons_page(doc, h) for h in doc["houses"]] + [dungeon_page(doc, d) for d in doc["dungeons"]]
+
+
+KEY_HOUSE_RE = re.compile(r"^(us|eu|kr|tw)-")
+
+
+# ---- farming
+
+def farming_band(p, kind, band, spots, levels):
+    rows = []
+    for s in spots:
+        if not isinstance(s, dict):
+            continue
+        level = (level_range(s.get("levels")) or "—") if levels else str(_int0(s.get("skill")))
+        top = "<br>".join(name_ref(p, t_[0]) for t_ in s.get("top") or [] if isinstance(t_, list) and t_)
+        cap = _int0(s.get("cap"))
+        value = money(_int0(s.get("value"))) + (f'<br><span class="dim">{esc(MT["fm_cap"].format(n=f"{cap:,}"))}</span>' if cap else "")
+        if s.get("rough"):
+            value += f' <span class="dim">({esc(MT["fm_rough"])})</span>'
+        rows.append(f'<tr><th scope="row">{esc(s.get("name") or "")}</th><td>{esc(s.get("zone") or "")}</td><td>{level}</td><td>{value}</td>'
+                    f'<td>{top or "—"}</td><td>{_int0(s.get("windows")):,}</td></tr>')
+    head = "".join(f'<th scope="col">{esc(MT[k])}</th>' for k in ("fm_place", "fm_zone", "fm_lv" if levels else "fm_skill", "fm_kill" if levels else "fm_node", "fm_loot", "fm_windows"))
+    body = "".join(rows) if rows else f'<tr><td colspan="6" class="none">{esc(MT["fm_none"])}</td></tr>'
+    return f'<div class="table-wrap"><table class="houses live-farm"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
+
+
+def farming_page(doc, house):
+    m = MARKET
+    label = m.label(house)
+    key = guide_key(FARMING_KEY, doc, house)
+    p = Page("en", key, MT["fm_title"].format(house=label), MT["fm_description"].format(house=label),
+             crumbs=[(T["en"]["nav_prices"], "prices/"), (MT["fm_h1"].format(house=label), key)], nav="prices/", og_name="en-prices.png",
+             lastmod=(doc.get("updated") or m.today)[:10])
+    bands = (doc.get("houses_bands") or {}).get(house) or {}
+    sections, jumps, md = [], [], [f"# {MT['fm_h1'].format(house=label)}", MT["fm_lead"], guide_updated(doc)]
+    groups = [("combat", MT["fm_combat"], doc.get("level_bands") or [], True),
+              ("herbalism", MT["fm_herbalism"], doc.get("skill_bands") or [], False),
+              ("mining", MT["fm_mining"], doc.get("skill_bands") or [], False)]
+    for kind, title, ranges, levels in groups:
+        parts = []
+        for r in ranges:
+            if not isinstance(r, list) or len(r) != 2:
+                continue
+            a, b = _int0(r[0]), _int0(r[1])
+            band = f"{kind}-{a}-{b}"
+            spots = bands.get(band) if isinstance(bands.get(band), list) else []
+            if not spots and kind != "combat":
+                continue
+            name = MT["fm_levels_band" if levels else "fm_skill_band"].format(a=a, b=b)
+            jumps.append(f'<a class="hchip" href="#{band}">{esc(MT[f"fm_{kind}"].split(" ")[0])} {a}–{b}</a>')
+            parts.append(f'<h3 id="{band}">{esc(name)}</h3>{farming_band(p, kind, band, spots, levels)}')
+            md.append(f"## {title}: {name}")
+            md += [f"- {s.get('name')} ({s.get('zone')}): {money_text(_int0(s.get('value')))}" for s in spots if isinstance(s, dict)]
+        if parts:
+            sections.append(f'<h2 class="lists-title">{esc(title)}</h2>' + "".join(parts))
+    mw = _int0(doc.get("min_windows"))
+    p.body = f"""{guide_hero(p, MT['fm_h1'].format(house=label), MT['fm_lead'], doc, FARMING_KEY, house)}
+<section class="section tight"><div class="wrap">
+  <nav class="hchips jumps" aria-label="{esc(MT['fm_jump'])}">{"".join(jumps)}</nav>
+  {"".join(sections)}
+  <p class="table-note">{esc(MT['fm_rules'].format(n=mw))} {esc(MT['fm_pace'])} <a href="{p.href('en', 'addon/')}">{esc(T['en']['nav_addon'])}</a></p>
+  {world_note(doc)}{attribution()}
+</div></section>
+<section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>"""
+    md.append(MT["fm_rules"].format(n=mw))
+    p.md = "\n\n".join(md)
+    return p
+
+
+def farming_pages():
+    doc = guide_doc("farming")
+    if not doc or not isinstance(doc.get("houses_bands"), dict):
+        return []
+    return [farming_page(doc, h) for h in doc["houses"] if isinstance(doc["houses_bands"].get(h), dict)]
+
+
+def live_hubs():
+    """The guides' main pages that exist: [(title, key, sub)]."""
+    out = []
+    if LEVELING_PAGES:
+        out.append((MT["lv_hub_h1"], LEVELING_HUB, MT["lv_hub_lead"]))
+    d = guide_doc("dungeons")
+    if d and isinstance(d.get("dungeons"), list) and d["dungeons"]:
+        out.append((MT["dg_h1"].format(house=MARKET.label(guide_default(d))), DUNGEONS_KEY, MT["dg_lead"]))
+    f = guide_doc("farming")
+    if f and isinstance(f.get("houses_bands"), dict) and any(isinstance(f["houses_bands"].get(h), dict) for h in f["houses"]):
+        out.append((MT["fm_h1"].format(house=MARKET.label(guide_default(f))), FARMING_KEY, MT["fm_lead"]))
+    return out
 
 
 # ------------------------------------------------------------ daily reports
@@ -2357,12 +2957,12 @@ def item_page(item):
     chart_title = MT["chart_title_one"] if chart_days == 1 else MT["chart_title"].format(days=chart_days)
     body_head = f"""<section class="page-hero item-hero"><div class="wrap">{breadcrumbs(p)}
   <p class="kicker">{esc(kicker)}</p>
-  <h1 class="q{meta['quality']}">{esc(meta['name'])}</h1>
+  <h1 class="q{meta['quality']}">{icon_img(item, 48)}{esc(meta['name'])}</h1>
   <p class="lead" id="ip-summary">{esc(summary(item, m.default))}</p>{vendor}{f'<p class="gone-note">{esc(MT["gone_note"].format(date=day(gone, "en")))}</p>' if gone else ""}
   <div class="house-line"><p class="updated">{esc(updated_text())}</p>{picker_html()}</div>
 </div></section>
 <section class="section tight"><div class="wrap item-grid">
-  <div class="card chart-card"><h2>{esc(chart_title)} <span data-house-label>{esc(m.label(m.default))}</span></h2><div id="ip-chart">{chart_svg(m.series(m.default, item), m.last, max(0, m.last - 89), m.days[0])}</div></div>
+  __CHART_CARD__
   <div class="card glance-card"><h2>{esc(MT['glance_title'])} <span data-house-label>{esc(m.label(m.default))}</span></h2><dl class="glance" id="glance">{glance(item, m.default)}</dl>
     <h3>{esc(MT['vendor_title'])}</h3><p id="ip-verdict">{verdict(item, m.default)}</p>
     <p id="ip-spread" class="spread"{"" if sp else " hidden"}>{spread_text(sp) if sp else ""}</p></div>
@@ -2376,13 +2976,36 @@ def item_page(item):
     body_tail = f"""{related_html}
 <section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>
 """
-    for lv in RELATION_LEVELS:
+    # The chart card: the line over time once the default house has two
+    # days of prices, else the bars of every house now; with the line, the
+    # bars come under it only while the page keeps its budget.
+    pts = m.series(m.default, item)
+    bars_mode = len(pts) < 2
+    bars = bars_svg(item, m.default)
+
+    def chart_card(with_bars):
+        note = ""
+        if bars_mode and len(m.days) < 2:
+            first = datetime.date.fromisoformat(m.days[0])
+            note = f'<p class="bars-note">{esc(MT["bars_note"].format(date=short_day((first + datetime.timedelta(days=1)).isoformat())))}</p>'
+        block = (f'<div class="bars-block" id="ip-bars"><h3 class="bars-head">{esc(MT["bars_title"])}</h3>{bars}{note}</div>'
+                 if bars and with_bars else "")
+        time_chart = "" if bars_mode and block else chart_svg(pts, m.last, max(0, m.last - 89), m.days[0])
+        return (f'<div class="card chart-card{" bars-mode" if bars_mode and block else ""}"><h2><span class="ct-time">{esc(chart_title)} '
+                f'<span data-house-label>{esc(m.label(m.default))}</span></span><span class="ct-bars">{esc(MT["bars_title"])}</span></h2>'
+                f'<div id="ip-chart">{time_chart}</div>{block}</div>')
+
+    # The bars replace an empty chart before any other part gives way; under
+    # a line they come only with everything else whole.
+    plain = [(False, lv, w) for lv in RELATION_LEVELS for w in (90, 60, 30, 14, 0)]
+    attempts = ([(True, lv, w) for lv in RELATION_LEVELS for w in (90, 0)] if bars_mode else [(True, RELATION_LEVELS[0], 90)]) + plain
+    for with_bars, lv, window in attempts:
         links = f"{craft_block(p, item, lv)}{used_block(p, item, lv)}{get_block(p, item, lv)}\n" if lv else ""
-        for window in (90, 60, 30, 14, 0):
-            payload = item_payload(item, window, lv)
-            p.body = body_head + links + body_tail + f'<script type="application/json" id="item-data">{payload}</script>\n' + market_cfg(p, "item")
-            if len(render(p).encode("utf-8")) <= ITEM_PAGE_BUDGET:
-                return p
+        payload = item_payload(item, window, lv)
+        p.body = (body_head.replace("__CHART_CARD__", chart_card(with_bars)) + links + body_tail
+                  + f'<script type="application/json" id="item-data">{payload}</script>\n' + market_cfg(p, "item"))
+        if len(render(p).encode("utf-8")) <= ITEM_PAGE_BUDGET:
+            return p
     return p
 
 
@@ -2407,7 +3030,7 @@ def retired_page(p, item, entry):
     vendor = f'<p class="vendor-line">{esc(MT["vendor_price"])}: {money(meta["vendor"])}</p>' if meta["vendor"] else ""
     head = f"""<section class="page-hero item-hero"><div class="wrap">{breadcrumbs(p)}
   <p class="kicker">{esc(kicker)}</p>
-  <h1 class="q{meta['quality']}">{esc(meta['name'])}</h1>
+  <h1 class="q{meta['quality']}">{icon_img(item, 48)}{esc(meta['name'])}</h1>
   <p class="lead gone-lead">{esc(lead)}</p>{vendor}
   <p class="updated">{esc(updated_text())}</p>
 </div></section>
@@ -2453,11 +3076,11 @@ def market_files():
         lists[h["key"]] = {k: [[i, a, b] for i, a, b in v] for k, v in ls.items()}
         for rows in ls.values():
             for i, _a, _b in rows:
-                names[i] = [m.items[i]["name"], m.slugs[i], m.items[i]["quality"]]
+                names[i] = [m.items[i]["name"], m.slugs[i], m.items[i]["quality"], m.items[i].get("icon") or ""]
         b = m.best_flip(h["key"])
         if b:
             lists[h["key"]]["best"] = list(b)
-            names[b[0]] = [m.items[b[0]]["name"], m.slugs[b[0]], m.items[b[0]]["quality"]]
+            names[b[0]] = [m.items[b[0]]["name"], m.slugs[b[0]], m.items[b[0]]["quality"], m.items[b[0]].get("icon") or ""]
     write("prices/search.json", json.dumps(m.search_index(), ensure_ascii=False, separators=(",", ":")))
     write("prices/data.json", json.dumps({"updated": m.updated, "names": names, "lists": lists}, ensure_ascii=False, separators=(",", ":")))
     # The slug registry as published with these pages: if the release ever
@@ -2556,6 +3179,12 @@ def llms(pages, guides, full):
                 f"- [{MT['arb_h1']}]({twin('en', ARB_KEY)}): {MT['arb_description']}",
                 f"- [{MT['reports_h1']}]({twin('en', 'reports/')}): {MT['reports_description']} One page a day at {SITE}reports/<YYYY-MM-DD>/."]
         out += [f"- [{MT['prof_h1'].format(profession=name)}]({twin('en', k)})" for name, k in sorted(PROFESSION_PAGES.items())]
+        hubs = live_hubs()
+        if hubs:
+            out += ["", "## Live guides", "", MT["live_sub"], ""]
+            out += [f"- [{a}]({twin('en', k)}): {b}" for a, k, b in hubs]
+            out += [f"- [{MT['lv_h1'].format(profession=MARKET.guides['leveling']['professions'][s]['name'], house=MARKET.label(guide_default(MARKET.guides['leveling'])))}]({twin('en', k)})"
+                    for s, k in sorted(LEVELING_PAGES.items())]
     out += ["", "## Guides", ""]
     out += [f"- [{g['title']}]({twin('en', 'guides/' + g['slug'] + '/')}): {g['description']}" for g in guides["en"]]
     out += [
@@ -2792,6 +3421,10 @@ def main():
         return
     global MARKET
     MARKET = market.load(os.environ.get("MARKET_DATA"), os.environ.get("SLUG_REGISTRY"))
+    if MARKET:
+        # The live guides' entries, checked before any page links to them.
+        leveling_prepare()
+        dungeons_prepare()
     if os.path.isdir(DIST):
         shutil.rmtree(DIST)
     os.makedirs(DIST)
@@ -2799,13 +3432,17 @@ def main():
     pages = all_pages(guides)
     market_pages = []
     if MARKET:
-        # The profession pages first: the hub and the item pages link to them.
+        # The profession pages first: the hub and the item pages link to them
+        # (and they to the leveling guides).
         professions = profession_pages()
+        live = leveling_pages() + dungeon_pages() + farming_pages()
+        live_main = {LEVELING_HUB, DUNGEONS_KEY, FARMING_KEY}
+        pages += [x for x in live if x.key in live_main]
         pages.append(prices_page())
         reports_index, reports = report_pages()
         pages.append(reports_index)
         market_pages = (letter_pages() + reports + [house_page(h["key"]) for h in MARKET.houses] + [arbitrage_page()] + professions
-                        + [item_page(i) for i in MARKET.published])
+                        + [x for x in live if x.key not in live_main] + [item_page(i) for i in MARKET.published])
     published = release().get("published", "")
     for p in pages + market_pages:
         if p.key == "download/" and published:

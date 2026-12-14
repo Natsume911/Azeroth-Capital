@@ -86,6 +86,10 @@ REGISTRY_VERSION = 1
 KEY_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$")
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+# An icon's file name on Blizzard's image service.
+ICON_RE = re.compile(r"^[a-z0-9_-]{1,96}$")
+# The living guides' files (capital market-data guides).
+GUIDES = ("leveling", "dungeons", "farming")
 
 
 class DataError(Exception):
@@ -170,6 +174,13 @@ def load(folder, registry=None):
             m.set_relations(_read(rel))
         except DataError as e:
             print(f"relations.json.gz left out: {e}", file=sys.stderr)
+    for name in GUIDES:
+        path = os.path.join(folder, name + ".json.gz")
+        if os.path.isfile(path):
+            try:
+                m.set_guide(name, _read(path))
+            except DataError as e:
+                print(f"{name}.json.gz left out: {e}", file=sys.stderr)
     return m
 
 
@@ -393,6 +404,9 @@ class Market:
                 "subclass": clean_text(meta.get("subclass"), 60),
                 "vendor": _int(meta.get("vendor")) or None,
                 "stack": _int(meta.get("stack"), 1),
+                # The icon's file name on Blizzard's image service, only as
+                # a plain name (it goes into an address).
+                "icon": meta.get("icon") if isinstance(meta.get("icon"), str) and ICON_RE.match(meta.get("icon")) else None,
             }
 
         days = history.get("days") if isinstance(history, dict) else None
@@ -441,6 +455,8 @@ class Market:
 
         self._stats = {}
         self.relations = None
+        # The living guides (leveling, dungeons, farming), when given.
+        self.guides = {}
         # The data's day (UTC): the day a price seen now is dated.
         self.today = self.updated[:10] if self.updated else self.days[-1]
         self.listed = sorted(i for i in self.items if self._listed(i))
@@ -449,7 +465,7 @@ class Market:
         # history): their page keeps the name the registry kept.
         for item, e in self.registry.items():
             if item not in self.items and e["name"]:
-                self.items[item] = {"name": e["name"], "name_it": None, "quality": e["quality"], "class": "", "subclass": "", "vendor": None, "stack": None}
+                self.items[item] = {"name": e["name"], "name_it": None, "quality": e["quality"], "class": "", "subclass": "", "vendor": None, "stack": None, "icon": None}
         self.slugs = {i: e["slug"] for i, e in self.registry.items() if i in self.items}
         # Every item with a page: the ones listed now and every one before.
         self.published = sorted(self.slugs)
@@ -458,6 +474,19 @@ class Market:
 
     def set_relations(self, doc):
         self.relations = Relations(doc)
+
+    def set_guide(self, name, doc):
+        """A guide file (docs/MARKET-DATA.md): kept with only the houses
+        this market has; its texts and numbers are checked as the pages use
+        them."""
+        if not isinstance(doc, dict) or doc.get("version") != 1:
+            raise DataError(f"{name}.json: unknown version")
+        houses = [h for h in doc.get("houses") or [] if isinstance(h, str) and h in self.house]
+        if not houses:
+            raise DataError(f"{name}.json: no house of this market")
+        doc["houses"] = houses
+        doc["updated"] = doc.get("updated") if ISO_RE.match(str(doc.get("updated", ""))) else ""
+        self.guides[name] = doc
 
     # ---------------------------------------------------------- items
 
@@ -867,9 +896,9 @@ class Market:
         return s + "."
 
     def search_index(self):
-        """[[id, name, slug, quality, Italian name or ""], …], for
+        """[[id, name, slug, quality, Italian name or "", icon or ""], …], for
         /prices/search.json: every item with a page."""
-        return [[i, self.items[i]["name"], self.slugs[i], self.items[i]["quality"], self.items[i]["name_it"] or ""] for i in self.published]
+        return [[i, self.items[i]["name"], self.slugs[i], self.items[i]["quality"], self.items[i]["name_it"] or "", self.items[i].get("icon") or ""] for i in self.published]
 
 
 if __name__ == "__main__":

@@ -240,14 +240,20 @@ struct Kept {
 /// (or whose count or day changed), kept there trimmed. Returns every
 /// file's (build, dataset, body) and how many were downloaded.
 pub fn world_files(http: &dyn HttpClient, cache: &Path) -> Result<(Vec<WorldFile>, usize), String> {
+    world_files_of(http, cache, &eglink::DATASETS)
+}
+
+/// [`world_files`] of `datasets` (the guides add
+/// [`eglink::ENCOUNTERS`]).
+pub fn world_files_of(http: &dyn HttpClient, cache: &Path, datasets: &[&str]) -> Result<(Vec<WorldFile>, usize), String> {
     std::fs::create_dir_all(cache).map_err(|e| format!("{}: {e}", cache.display()))?;
     let manifest_path = cache.join("manifest.json");
     let mut manifest: BTreeMap<String, Kept> = std::fs::read(&manifest_path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    let index = eglink::fetch_index(http).map_err(|e| format!("world data index: {e}"))?;
+    let index = eglink::fetch_index_of(http, datasets).map_err(|e| format!("world data index: {e}"))?;
     let mut files = Vec::new();
     let mut fetched = 0;
     for f in &index {
-        if !eglink::is_build(&f.build) || !eglink::DATASETS.contains(&f.dataset.as_str()) {
+        if !eglink::is_build(&f.build) || !datasets.contains(&f.dataset.as_str()) {
             continue;
         }
         let key = format!("{}/{}", f.build, f.dataset);

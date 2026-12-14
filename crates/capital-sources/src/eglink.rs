@@ -49,6 +49,10 @@ pub const CREDIT_EN: &str = "World data: Efficient Games (CC BY 4.0), selected a
 pub const USER_AGENT: &str = "Mozilla/5.0 (compatible)";
 /// The datasets read, as the index names them.
 pub const DATASETS: [&str; 7] = ["vendors", "trainers", "loot", "creatures", "npcs", "creature_details.enUS", "object_details.enUS"];
+/// The dungeon and raid bosses (the instance each was killed in): read
+/// only by the website's guides (`capital market-data guides`), not by
+/// the app.
+pub const ENCOUNTERS: &str = "encounters";
 /// The largest index accepted.
 const INDEX_MAX_BODY: usize = 4 * 1024 * 1024;
 /// The largest dataset file accepted (the biggest is a few MB).
@@ -74,7 +78,7 @@ pub fn is_build(build: &str) -> bool {
 
 /// The address of one file.
 pub fn file_url(build: &str, dataset: &str) -> Option<String> {
-    (is_build(build) && DATASETS.contains(&dataset)).then(|| format!("{BASE}/{PRODUCT}/{build}/{dataset}.json"))
+    (is_build(build) && (DATASETS.contains(&dataset) || dataset == ENCOUNTERS)).then(|| format!("{BASE}/{PRODUCT}/{build}/{dataset}.json"))
 }
 
 fn get(http: &dyn HttpClient, url: &str, max_body: usize, what: &str) -> Result<Vec<u8>> {
@@ -92,6 +96,11 @@ fn schema(detail: impl Into<String>) -> SourceError {
 
 /// Reads `data/index.json`: the files of [`PRODUCT`] this app reads.
 pub fn parse_index(body: &[u8]) -> Result<Vec<IndexFile>> {
+    parse_index_of(body, &DATASETS)
+}
+
+/// Reads `data/index.json`: the files of [`PRODUCT`] of `datasets`.
+pub fn parse_index_of(body: &[u8], datasets: &[&str]) -> Result<Vec<IndexFile>> {
     #[derive(Deserialize)]
     struct Entry {
         #[serde(default)]
@@ -115,8 +124,8 @@ pub fn parse_index(body: &[u8]) -> Result<Vec<IndexFile>> {
         if !is_build(build) {
             continue;
         }
-        for dataset in DATASETS {
-            let Some(e) = files.get(dataset).and_then(|v| serde_json::from_value::<Entry>(v.clone()).ok()) else { continue };
+        for dataset in datasets {
+            let Some(e) = files.get(*dataset).and_then(|v| serde_json::from_value::<Entry>(v.clone()).ok()) else { continue };
             out.push(IndexFile { build: build.clone(), dataset: dataset.to_string(), records: e.records, collected: e.last.filter(|d| d.len() == 10) });
         }
     }
@@ -126,6 +135,12 @@ pub fn parse_index(body: &[u8]) -> Result<Vec<IndexFile>> {
 /// Downloads the index.
 pub fn fetch_index(http: &dyn HttpClient) -> Result<Vec<IndexFile>> {
     parse_index(&get(http, &format!("{BASE}/index.json"), INDEX_MAX_BODY, "index.json")?)
+}
+
+/// Downloads the index: the files of `datasets` ([`DATASETS`] and
+/// [`ENCOUNTERS`] at most).
+pub fn fetch_index_of(http: &dyn HttpClient, datasets: &[&str]) -> Result<Vec<IndexFile>> {
+    parse_index_of(&get(http, &format!("{BASE}/index.json"), INDEX_MAX_BODY, "index.json")?, datasets)
 }
 
 /// Downloads one file of one build (its JSON as it is).
@@ -294,6 +309,17 @@ pub struct Creature {
     pub levels: BTreeMap<String, u64>,
     /// normal, elite, rare, rareelite, worldboss…
     pub classifications: Vec<String>,
+    /// What the combat logs saw of it: a creature seen only there (a
+    /// dungeon's boss) has its levels there. Read, never kept: its levels
+    /// move to `levels` ([`Trim`]).
+    #[serde(default, rename = "combatLog", skip_serializing)]
+    pub combat_log: Option<CombatLog>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct CombatLog {
+    pub levels: BTreeMap<String, u64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -319,6 +345,25 @@ pub struct CreatureDetailsFile {
 #[serde(default, rename_all = "camelCase")]
 pub struct ObjectDetailsFile {
     pub objects: BTreeMap<String, Detail>,
+}
+
+/// `encounters.json`: the bosses of dungeons and raids, by encounter.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct EncountersFile {
+    pub encounters: BTreeMap<String, Encounter>,
+}
+
+/// One boss encounter: its name, the instance's map (the game's map id,
+/// e.g. 36 for The Deadmines), the creatures that are the boss and how
+/// many kills were recorded.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Encounter {
+    pub name: Option<String>,
+    pub map: Option<u32>,
+    pub bosses: Vec<u32>,
+    pub kills: u64,
 }
 
 /// A creature's or an object's description, in English.
@@ -368,7 +413,25 @@ impl Trim for LootFile {
 }
 
 impl Trim for CreaturesFile {
-    fn trim(&mut self) {}
+    fn trim(&mut self) {
+        for c in self.creatures.values_mut() {
+            if let Some(log) = c.combat_log.take() {
+                if c.levels.is_empty() {
+                    c.levels = log.levels;
+                }
+            }
+        }
+    }
+}
+
+impl Trim for EncountersFile {
+    fn trim(&mut self) {
+        self.encounters.retain(|_, e| e.map.is_some_and(|m| m > 0) && !e.bosses.is_empty());
+        for e in self.encounters.values_mut() {
+            e.bosses.retain(|b| *b > 0);
+            e.bosses.truncate(8);
+        }
+    }
 }
 
 impl Trim for NpcsFile {
@@ -433,6 +496,7 @@ pub fn trimmed(body: &[u8], dataset: &str) -> Result<String> {
         "npcs" => serde_json::to_string(&parse::<NpcsFile>(body, dataset)?),
         "creature_details.enUS" => serde_json::to_string(&parse::<CreatureDetailsFile>(body, dataset)?),
         "object_details.enUS" => serde_json::to_string(&parse::<ObjectDetailsFile>(body, dataset)?),
+        ENCOUNTERS => serde_json::to_string(&parse::<EncountersFile>(body, dataset)?),
         _ => return Err(schema(format!("not a dataset this app reads: {dataset}"))),
     };
     text.map_err(|e| schema(e.to_string()))
@@ -481,6 +545,31 @@ mod tests {
         let http = Recorded(Mutex::new(vec![]), INDEX);
         assert_eq!(fetch_index(&http).unwrap().len(), 3);
         assert_eq!(http.0.lock().unwrap()[0], "https://raw.githubusercontent.com/JIVESCORP/eg-link-output-wowf/main/data/index.json");
+    }
+
+    #[test]
+    fn encounters_are_read_only_when_asked() {
+        let index = r#"{"schemaVersion":1,"products":{"wowf":{"1.60.1.71346":{"loot":{"records":2},"encounters":{"lastCollectedOn":"2026-12-14","records":71}}}}}"#;
+        assert!(parse_index(index.as_bytes()).unwrap().iter().all(|f| f.dataset != ENCOUNTERS), "the app does not read them");
+        let both: Vec<&str> = DATASETS.iter().copied().chain([ENCOUNTERS]).collect();
+        let files = parse_index_of(index.as_bytes(), &both).unwrap();
+        assert_eq!(files.iter().map(|f| f.dataset.as_str()).collect::<Vec<_>>(), vec!["loot", "encounters"]);
+        assert!(file_url("1.60.1.71346", ENCOUNTERS).is_some());
+        let body = r#"{"meta":{"dataset":"encounters","schemaVersion":1},"encounters":{
+          "232":{"bosses":[9017],"kills":3,"map":230,"name":"Lord Incendius","positions":[{"map":230,"uiMap":0,"x":893.95,"y":-272.64}]},
+          "1":{"bosses":[],"map":36,"name":"Nobody"},"2":{"bosses":[5],"name":"Nowhere"}}}"#;
+        let kept: EncountersFile = parse_kept(&trimmed(body.as_bytes(), ENCOUNTERS).unwrap()).unwrap();
+        assert_eq!(kept.encounters.len(), 1, "an encounter without a boss or a map is left out");
+        let e = &kept.encounters["232"];
+        assert_eq!((e.name.as_deref(), e.map, e.bosses.as_slice(), e.kills), (Some("Lord Incendius"), Some(230), &[9017][..], 3));
+        // A boss seen only in combat logs has its levels there.
+        let creatures = r#"{"meta":{"dataset":"creatures","schemaVersion":1},"creatures":{
+          "10363":{"combatLog":{"deaths":6,"levels":{"62":12}}},"30":{"levels":{"5":3},"classifications":["normal"],"combatLog":{"levels":{"9":1}}}}}"#;
+        let text = trimmed(creatures.as_bytes(), "creatures").unwrap();
+        assert!(!text.contains("combatLog"), "{text}");
+        let kept: CreaturesFile = parse_kept(&text).unwrap();
+        assert_eq!(kept.creatures["10363"].levels.keys().collect::<Vec<_>>(), vec!["62"]);
+        assert_eq!(kept.creatures["30"].levels.keys().collect::<Vec<_>>(), vec!["5"], "its own levels first");
     }
 
     #[test]

@@ -26,6 +26,7 @@ import urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
 DIST = os.environ.get("SITE_DIST") or os.path.join(HERE, "dist")
 SITE = (os.environ.get("SITE_URL") or "https://azerothcapital.com/").rstrip("/") + "/"
+ICON_HOST = "https://render.worldofwarcraft.com/"
 errors = []
 FILE_BUDGET = 19_000
 # Pages without a Markdown twin, for the file budget: an item's page and the
@@ -38,6 +39,7 @@ class Parsed(html.parser.HTMLParser):
         super().__init__(convert_charrefs=True)
         self.refs, self.ids, self.ld, self.canonical, self.alternates, self.markdown, self.images = [], set(), [], [], [], [], []
         self.title, self.description, self.noindex = "", "", False
+        self.imgs = []
         self._in_title, self._in_ld = False, False
 
     def handle_starttag(self, tag, attrs):
@@ -62,6 +64,7 @@ class Parsed(html.parser.HTMLParser):
         elif tag == "img":
             if a.get("src"):
                 self.refs.append(a["src"])
+                self.imgs.append(a["src"])
             for part in (a.get("srcset") or "").split(","):
                 if part.strip():
                     self.refs.append(part.split()[0])
@@ -127,6 +130,10 @@ for full, p in sorted(pages.items()):
         if len(p.canonical) != 1:
             errors.append(f"{rel}: {len(p.canonical)} canonical links")
         continue
+    # The one outside host images come from: Blizzard's, for item icons.
+    for src in p.imgs:
+        if to_file(src, base) is None and not src.startswith(ICON_HOST):
+            errors.append(f"{rel}: image from outside the site and Blizzard's icon host: {src}")
     for ref in p.refs:
         if ref.startswith(("mailto:", "javascript:")):
             continue

@@ -1146,6 +1146,48 @@ fn subject(c: &Character, profession: &str) -> Subject {
     }
 }
 
+/// A merchant that sells an item teaching a recipe, for
+/// [`path_for_anyone`]: the price of one unit, its name and its zone.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RecipeMerchant {
+    pub price: i64,
+    pub name: String,
+    pub zone: Option<String>,
+}
+
+/// The path of `profession` from skill 0 for a new character of `faction`
+/// (`alliance`, `horde`, or empty for either) at level 60 that knows no
+/// recipe yet, at the prices of `book`: what [`Engine::leveling`] works out
+/// with `start` 0, from what is known without the game (no trainer's
+/// window read; the merchants of recipe items from `merchants`, by the item
+/// that teaches). The website's guides use it. `None` when the catalogue
+/// has no recipe of the profession.
+pub fn path_for_anyone(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[SkillRecipe], profession: &str, faction: &str, merchants: &HashMap<u32, RecipeMerchant>) -> Option<LevelingView> {
+    let slug = profession_slug(profession)?;
+    let recipes: Vec<SkillRecipe> = recipes.iter().filter(|r| r.profession == slug).cloned().collect();
+    if recipes.is_empty() {
+        return None;
+    }
+    let who = Subject {
+        character_id: String::new(),
+        name: String::new(),
+        faction: faction.to_lowercase(),
+        skill: 0,
+        cap: 0,
+        level: 60,
+        known: HashSet::new(),
+        known_recipes: HashSet::new(),
+        stock: HashMap::new(),
+    };
+    let teaching: HashSet<u32> = recipes.iter().flat_map(|r| r.taught_by.iter().copied()).collect();
+    let sellers: HashMap<u32, Seller> = merchants
+        .iter()
+        .filter(|(item, m)| teaching.contains(item) && m.price > 0)
+        .map(|(item, m)| (*item, Seller { price: m.price, name: m.name.clone(), zone: m.zone.clone(), levels: None }))
+        .collect();
+    Some(build(settings, book, market, &recipes, &[], None, slug, &who, &sellers))
+}
+
 impl Engine {
     /// The path of `profession` for a character (the one asked for, or the
     /// market's crafter). `start` replaces the character with a new one at
@@ -1263,6 +1305,34 @@ mod tests {
 
     fn crafts(v: &LevelingView) -> Vec<&LevelingStep> {
         v.steps.iter().filter(|s| s.kind == "craft").collect()
+    }
+
+    #[test]
+    fn a_path_for_anyone_starts_at_zero_on_the_prices_given() {
+        let (e, m) = demo();
+        let settings = Settings::default();
+        let (book, recipes) = {
+            let db = e.db();
+            (book_for(&db, &settings, &m).unwrap().unwrap().1, db.skill_recipes(None).unwrap())
+        };
+        assert!(path_for_anyone(&settings, &book, &m, &recipes, "nothing", "horde", &HashMap::new()).is_none(), "no such profession");
+        assert!(path_for_anyone(&settings, &book, &m, &[], "alchemy", "horde", &HashMap::new()).is_none(), "no recipe");
+        let v = path_for_anyone(&settings, &book, &m, &recipes, "Alchemy", "horde", &HashMap::new()).unwrap();
+        assert_eq!((v.profession.as_str(), v.skill, v.level, v.character.as_str()), ("alchemy", 0, 60, ""), "a new character, whoever plays");
+        assert_eq!(v.steps.first().map(|s| s.kind.as_str()), Some("rank"), "the profession is learned first");
+        let alchemy: HashSet<u32> = recipes.iter().filter(|r| r.profession == "alchemy").map(|r| r.spell_id).collect();
+        assert!(crafts(&v).iter().all(|s| alchemy.contains(&s.spell_id)), "only the profession's own recipes");
+        // The same path as the engine's for anyone from 0, when the game
+        // told the app nothing more (no trainer window, no merchant).
+        let engine = e.leveling(&m, None, "alchemy", Some(0)).unwrap().unwrap();
+        assert_eq!(v.steps.iter().map(|s| (s.kind.as_str(), s.spell_id, s.from, s.to, s.crafts)).collect::<Vec<_>>(), engine.steps.iter().map(|s| (s.kind.as_str(), s.spell_id, s.from, s.to, s.crafts)).collect::<Vec<_>>());
+        assert_eq!((v.to, v.stop.as_str()), (engine.to, engine.stop.as_str()));
+        // A merchant of a recipe item is said where the recipe is bought.
+        if let Some(step) = crafts(&v).into_iter().find(|s| s.learn_item > 0) {
+            let merchants: HashMap<u32, RecipeMerchant> = [(step.learn_item, RecipeMerchant { price: 1, name: "Vendor".into(), zone: Some("Desolace".into()) })].into_iter().collect();
+            let w = path_for_anyone(&settings, &book, &m, &recipes, "alchemy", "horde", &merchants).unwrap();
+            assert!(w.steps.iter().any(|s| s.learn_where == "Vendor (Desolace)"), "{:?}", w.steps.iter().map(|s| &s.learn_where).collect::<Vec<_>>());
+        }
     }
 
     #[test]

@@ -26,7 +26,7 @@ fn creds() -> Credentials {
 }
 
 fn opts() -> CollectOptions {
-    CollectOptions { regions: vec![Region::Eu, Region::Us], max_lookups: 10, retries: 1, backoff_ms: 0, workers: 3 }
+    CollectOptions { regions: vec![Region::Eu, Region::Us], max_lookups: 10, max_icons: 10, retries: 1, backoff_ms: 0, workers: 3 }
 }
 
 /// An `auctions` document: (id, item, total buyout, quantity, band).
@@ -121,6 +121,40 @@ fn a_run_reads_every_house_and_writes_the_three_files() {
     assert_eq!(out.state.misses.get(&4500), Some(&(t9 + 600)));
     assert_eq!(out.index.version, VERSION);
     assert_eq!(out.index.updated, "2026-12-14T09:10:00Z");
+}
+
+#[test]
+fn icons_are_asked_once_for_named_items_and_kept_as_a_file_name() {
+    let t9 = parse_http_date(AT_9).unwrap();
+    let http = mock("first", AT_9);
+    // Linen has media; Copper Ore has none in either catalogue (asked
+    // again in a week); item 4500 has no name, so no icon is asked for it.
+    http.route(&format!("{EU}/data/wow/media/item/2589"), 200, r#"{"assets":[{"key":"icon","value":"https://render.worldofwarcraft.com/classic1x-eu/icons/56/INV_Fabric_Linen_01.jpg","file_data_id":132889}],"id":2589}"#);
+    http.route(&format!("{EU}/data/wow/media/item/2770"), 404, "{}");
+    let out = collect(&http, &creds(), Previous::default(), &opts(), &at(t9)).unwrap();
+    assert_eq!(out.index.items[&2589].icon.as_deref(), Some("inv_fabric_linen_01"));
+    assert_eq!(out.index.items[&2770].icon, None);
+    assert_eq!(out.state.icon_misses.get(&2770), Some(&t9));
+    assert_eq!(out.index.items[&4500].icon, None);
+    let media: Vec<String> = http.requests.lock().unwrap().iter().map(|r| r.url.clone()).filter(|u| u.contains("/media/item/")).collect();
+    assert_eq!(media.len(), 3, "Linen once, Copper Ore in both catalogues: {media:?}");
+    assert!(out.report.iter().any(|l| l.starts_with("item icons: 2 asked, 1 found, 1 without one")), "{:?}", out.report);
+    let index = serde_json::to_value(&out.index).unwrap();
+    assert_eq!(index["items"]["2589"]["icon"], "inv_fabric_linen_01");
+    // The next run asks no icon again.
+    let previous = Previous { index: Some(out.index), current: Some(out.current), history: Some(out.history), state: Some(out.state) };
+    let again = mock("first", AT_9);
+    collect(&again, &creds(), previous, &opts(), &at(t9 + 3_600)).unwrap();
+    assert!(!again.requests.lock().unwrap().iter().any(|r| r.url.contains("/media/item/")));
+    // Only Blizzard's image service, only a plain file name.
+    for bad in [
+        r#"{"assets":[{"key":"icon","value":"https://evil.test/icons/56/x.jpg"}]}"#,
+        r#"{"assets":[{"key":"icon","value":"https://render.worldofwarcraft.com/us/icons/56/x%2F..jpg"}]}"#,
+        r#"{"assets":[{"key":"icon","value":"https://render.worldofwarcraft.com/us/icons/56/.jpg"}]}"#,
+        r#"{"assets":[{"key":"tile","value":"https://render.worldofwarcraft.com/us/icons/56/x.jpg"}]}"#,
+    ] {
+        assert_eq!(parse_icon(bad.as_bytes()), None, "{bad}");
+    }
 }
 
 #[test]

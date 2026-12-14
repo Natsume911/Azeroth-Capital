@@ -1,8 +1,9 @@
 """Writes the synthetic market fixture in site/tests/fixtures/market/: the
 three files the hourly collector publishes (index.json.gz, current.json.gz,
 history.json.gz), with a few dozen items, six houses in two regions and 30
-days, and the daily relations.json.gz, so the market pages can be built and
-checked without real data.
+days, the daily relations.json.gz and small live guides (leveling,
+dungeons, farming .json.gz), so the market pages can be built and checked
+without real data.
 
     python3 site/tests/make_market_fixture.py
 
@@ -126,6 +127,52 @@ RELATIONS = {
 }
 
 
+# Icons (file names on Blizzard's image service) for a few items; the
+# others have none, as items the collector has not asked yet.
+ICONS = {2589: "inv_fabric_linen_01", 765: "inv_misc_herb_10", 2770: "inv_ore_copper_01"}
+
+# The live guides (capital market-data guides), invented and small: one
+# profession, one dungeon, one farming band, on two of the houses.
+GUIDE_HOUSES = ["eu-normal-alliance", "us-pvp-horde"]
+LEVELING = {
+    "version": 1, "updated": "2026-12-14T08:05:00Z", "credit": "Data by Umbral Market",
+    "world_credit": "World data: Efficient Games (CC BY 4.0), selected and merged across game builds",
+    "houses": GUIDE_HOUSES,
+    "professions": {"first-aid": {"name": "First Aid", "houses": {h: {
+        "to": 300, "total": 41000 + n * 900, "materials": 52000 + n * 900, "recipes": 0, "recovered": 11000, "ranks": 0,
+        "keep_aside": 60000 + n * 900, "crafts": 320, "stop": "",
+        "steps": [
+            {"k": "rank", "from": 1, "to": 75, "title": "Apprentice", "rank": "apprentice", "level": 1, "how": "trainer",
+             "lines": ["Apprentice (up to 75).", "From a trainer of the profession."]},
+            {"k": "craft", "from": 1, "to": 40, "title": "Linen Bandage", "spell": 3275, "crafts": 45, "crafts_95": 52, "cost": 1800, "net": 1800,
+             "learn": "known", "mats": [[2589, 45, 1800, "auction", ""]]},
+            {"k": "craft", "from": 40, "to": 300, "title": "Heavy Runecloth Bandage", "spell": 18630, "product": 14530, "crafts": 275, "crafts_95": 290,
+             "cost": 50200 + n * 900, "recovered": 11000, "net": 39200 + n * 900, "learn": "trainer_estimated", "mats": [[14047, 550, 50200 + n * 900, "auction", ""]]},
+        ],
+        "shopping": [[2589, 45, 1800, 0, 0], [14047, 550, 50200 + n * 900, 0, 0]],
+        "notes": ["The crafts are expected, not sure."]} for n, h in enumerate(GUIDE_HOUSES)}}},
+}
+DUNGEONS = {
+    "version": 1, "updated": "2026-12-14T08:05:00Z", "credit": "World data: Efficient Games (CC BY 4.0), selected and merged across game builds",
+    "houses": GUIDE_HOUSES, "min_windows": 5,
+    "dungeons": [
+        {"map": 289, "name": "Scholomance", "raid": False, "levels": [58, 61], "bosses": [[10508, "Ras Frostwhisper", 12]], "too_few": [[10505, "Instructor Malicia", 2]],
+         "houses": {h: {"value": 52000 + n * 4000, "coins": 900, "unpriced": 3, "rough": 0, "top": [[12808, 1.5, 8500 + n * 300, 1], [14047, 4.2, 1500, 1]]} for n, h in enumerate(GUIDE_HOUSES)}},
+        {"map": 36, "name": "The Deadmines", "raid": False, "levels": [19, 21], "bosses": [], "too_few": [[639, "Edwin VanCleef", 3]], "houses": {}},
+    ],
+}
+FARMING = {
+    "version": 1, "updated": "2026-12-14T08:05:00Z", "credit": "World data: Efficient Games (CC BY 4.0), selected and merged across game builds",
+    "houses": GUIDE_HOUSES, "min_windows": 10, "level_bands": [[1, 20], [21, 30]], "skill_bands": [[1, 75]],
+    "houses_bands": {h: {
+        "combat-1-20": [{"name": "Forest Spider", "zone": "Elwynn Forest", "levels": [5, 6], "skill": None, "value": 420 + n * 20, "coins": 60, "cap": 140,
+                         "after_cap": 70, "rough": False, "windows": 340, "unpriced": 0, "top": [[2589, 0.6, 600]]}],
+        "herbalism-1-75": [{"name": "Peacebloom", "zone": "Elwynn Forest", "levels": None, "skill": 1, "value": 160, "coins": 0, "cap": None,
+                            "after_cap": None, "rough": False, "windows": 220, "unpriced": 0, "top": [[2447, 2.2, 70]]}],
+    } for n, h in enumerate(GUIDE_HOUSES)},
+}
+
+
 def day_list():
     import datetime
     end = datetime.date.fromisoformat(LAST)
@@ -140,7 +187,7 @@ def main():
         "updated": LAST + "T08:00:00Z",
         "houses": [{"key": k, "region": r, "ruleset": rs, "faction": f, "updated": LAST + "T08:00:00Z"} for k, r, rs, f, _ in HOUSES],
         "items": {
-            str(i): {"name": n, "name_it": it, "quality": q, "class": c, "subclass": s, "vendor": v, "stack": st}
+            str(i): dict({"name": n, "name_it": it, "quality": q, "class": c, "subclass": s, "vendor": v, "stack": st}, **({"icon": ICONS[i]} if i in ICONS else {}))
             for i, n, it, q, c, s, v, st, _ in ITEMS
         },
     }
@@ -176,7 +223,8 @@ def main():
                     low = vendor - 20  # below what a merchant pays
                 current["houses"][key][str(i)] = [market, low, qty, auctions, sales]
     os.makedirs(OUT, exist_ok=True)
-    for name, data in (("index.json.gz", index), ("current.json.gz", current), ("history.json.gz", history), ("relations.json.gz", RELATIONS)):
+    for name, data in (("index.json.gz", index), ("current.json.gz", current), ("history.json.gz", history), ("relations.json.gz", RELATIONS),
+                       ("leveling.json.gz", LEVELING), ("dungeons.json.gz", DUNGEONS), ("farming.json.gz", FARMING)):
         raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         with open(os.path.join(OUT, name), "wb") as f:
             f.write(gzip.compress(raw, compresslevel=9, mtime=0))

@@ -96,6 +96,11 @@ pub struct ItemMeta {
     pub vendor: Option<i64>,
     /// Units per stack, when the API says (1 for items that do not stack).
     pub stack: Option<u32>,
+    /// The file name of the item's icon on Blizzard's image service
+    /// (`inv_misc_herb_blacklotus`), from the item's media document; the
+    /// website builds the image's address from it and shows it from there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -126,6 +131,10 @@ pub struct State {
     /// Items the API does not know, with when they were last asked.
     #[serde(default)]
     pub misses: BTreeMap<ItemId, Timestamp>,
+    /// Items whose media document gave no icon, with when they were last
+    /// asked.
+    #[serde(default)]
+    pub icon_misses: BTreeMap<ItemId, Timestamp>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -177,6 +186,8 @@ pub struct CollectOptions {
     pub regions: Vec<Region>,
     /// New item names asked per run at most.
     pub max_lookups: usize,
+    /// Item icons asked per run at most.
+    pub max_icons: usize,
     /// Tries after a transient failure (network, 5xx, rate limit).
     pub retries: u32,
     /// First wait after a failure, doubled each time (ms).
@@ -187,7 +198,7 @@ pub struct CollectOptions {
 
 impl Default for CollectOptions {
     fn default() -> Self {
-        CollectOptions { regions: Region::ALL.to_vec(), max_lookups: 3_000, retries: 3, backoff_ms: 2_000, workers: 4 }
+        CollectOptions { regions: Region::ALL.to_vec(), max_lookups: 3_000, max_icons: 3_000, retries: 3, backoff_ms: 2_000, workers: 4 }
     }
 }
 
@@ -225,7 +236,7 @@ pub fn collect(http: &dyn HttpClient, creds: &Credentials, previous: Previous, o
     let houses = HouseMap::default();
 
     let prev_state = previous.state.unwrap_or_default();
-    let mut state = State { version: VERSION, houses: BTreeMap::new(), misses: prev_state.misses.clone() };
+    let mut state = State { version: VERSION, houses: BTreeMap::new(), misses: prev_state.misses.clone(), icon_misses: prev_state.icon_misses.clone() };
     let mut current = previous.current.unwrap_or_default();
     let mut index = previous.index.unwrap_or_default();
     let mut history_points = history_map(previous.history.unwrap_or_default());
@@ -340,6 +351,9 @@ pub fn collect(http: &dyn HttpClient, creds: &Credentials, previous: Previous, o
         }
     }
     report.push(format!("item names: {asked} asked, {named} named, {missing} unknown to the API, {} still to ask", wanted.len().saturating_sub(named + missing)));
+    if let Some(region) = meta_region {
+        report.push(fetch_icons(http, region, &token, &listed, &mut index, &mut state, opts, clock, start));
+    }
 
     let now = clock.now();
     let history = history_from(history_points, now);
@@ -354,6 +368,7 @@ pub fn collect(http: &dyn HttpClient, creds: &Credentials, previous: Previous, o
         index.items.entry(*id).or_default();
     }
     state.misses.retain(|id, _| kept.contains(id));
+    state.icon_misses.retain(|id, _| kept.contains(id));
     index.version = VERSION;
     index.updated = rfc3339(now);
     index.houses = current
@@ -441,6 +456,89 @@ pub(crate) fn parallel<T: Sync, R: Send>(items: &[T], workers: usize, f: impl Fn
     out.into_inner().unwrap_or_else(|e| e.into_inner()).into_iter().map(|r| r.expect("every item was run")).collect()
 }
 
+/// Item icons: the named items without one, most widely listed first, at
+/// most [`CollectOptions::max_icons`] a run; an item whose media gave none
+/// is asked again after a week. Returns the report's line.
+#[allow(clippy::too_many_arguments)]
+fn fetch_icons(http: &dyn HttpClient, region: Region, token: &AccessToken, listed: &BTreeMap<ItemId, usize>, index: &mut Index, state: &mut State, opts: &CollectOptions, clock: &dyn Clock, start: Timestamp) -> String {
+    let mut wanted: Vec<(usize, ItemId)> = index
+        .items
+        .iter()
+        .filter(|(id, m)| m.name.is_some() && m.icon.is_none() && state.icon_misses.get(id).map_or(true, |t| start - t >= META_RETRY))
+        .map(|(id, _)| (listed.get(id).copied().unwrap_or(0), *id))
+        .collect();
+    wanted.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    let ids: Vec<ItemId> = wanted.iter().take(opts.max_icons).map(|w| w.1).collect();
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let found = parallel(&ids, opts.workers, |id| {
+        if stop.load(std::sync::atomic::Ordering::Relaxed) || clock.out_of_time() {
+            return None;
+        }
+        let r = retry(opts, clock, || item_icon(&Blizzard::new(http, region), token, *id));
+        if r.is_err() {
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        Some(r)
+    });
+    let (mut asked, mut got, mut none) = (0, 0, 0);
+    let mut stopped = None;
+    for (id, r) in ids.iter().zip(found) {
+        match r {
+            None => {}
+            Some(Ok(Some(icon))) => {
+                asked += 1;
+                got += 1;
+                state.icon_misses.remove(id);
+                if let Some(m) = index.items.get_mut(id) {
+                    m.icon = Some(icon);
+                }
+            }
+            Some(Ok(None)) => {
+                asked += 1;
+                none += 1;
+                state.icon_misses.insert(*id, start);
+            }
+            Some(Err(e)) => {
+                asked += 1;
+                stopped.get_or_insert(format!(" (stopped at item {id}: {e})"));
+            }
+        }
+    }
+    format!("item icons: {asked} asked, {got} found, {none} without one, {} still to ask{}", wanted.len().saturating_sub(got + none), stopped.unwrap_or_default())
+}
+
+/// An item's icon from its media document, in Forever's own catalogue or
+/// the classic era's: the image's file name only. `None` when neither has
+/// one.
+fn item_icon(b: &Blizzard, token: &AccessToken, id: ItemId) -> Result<Option<String>> {
+    for namespace in [b.static_namespace(), format!("static-classic1x-{}", b.region)] {
+        let resp = b.get(token, &format!("/data/wow/media/item/{id}"), &namespace, &[], None)?;
+        if resp.status == 404 {
+            continue;
+        }
+        if resp.status != 200 {
+            return Err(SourceError::Status { service: "Blizzard API", status: resp.status, what: format!("item media {id}") });
+        }
+        if let Some(icon) = parse_icon(&resp.body) {
+            return Ok(Some(icon));
+        }
+    }
+    Ok(None)
+}
+
+/// The icon's file name in an item media document (`assets`, key `icon`,
+/// an address on Blizzard's image service ending in `/<name>.jpg`): only
+/// lowercase letters, digits, `_` and `-`, at most 96 characters, so that
+/// nothing else ever goes into an address.
+pub fn parse_icon(body: &[u8]) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_slice(body).ok()?;
+    let url = v["assets"].as_array()?.iter().find(|a| a["key"].as_str() == Some("icon"))?["value"].as_str()?;
+    let rest = url.strip_prefix("https://render.worldofwarcraft.com/")?;
+    let file = rest.rsplit('/').next()?;
+    let name = file.strip_suffix(".jpg").or_else(|| file.strip_suffix(".png"))?.to_ascii_lowercase();
+    (!name.is_empty() && name.len() <= 96 && name.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_' || c == b'-')).then_some(name)
+}
+
 /// An item's name and kind, from Forever's own catalogue or, for the items
 /// it does not know, the classic era's (the same ids). `None` when neither
 /// knows it.
@@ -483,6 +581,7 @@ pub fn parse_meta(body: &[u8]) -> Result<ItemMeta> {
         subclass: english(&v["item_subclass"]["name"], 64),
         vendor: v["sell_price"].as_i64().filter(|p| *p >= 0),
         stack: (v["is_stackable"].as_bool() == Some(false)).then_some(1),
+        icon: None,
     })
 }
 
@@ -751,6 +850,7 @@ pub fn synthetic(items: usize, days: usize, now: Timestamp) -> (Index, Current, 
                 subclass: Some(subclass.into()),
                 vendor: Some((next() % 2_000) as i64),
                 stack: Some([1, 5, 10, 20][(next() % 4) as usize]),
+                icon: None,
             },
         );
         let base = 50 + (next() % 50_000) as i64;

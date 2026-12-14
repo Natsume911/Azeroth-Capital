@@ -372,6 +372,35 @@ a.q1:hover, a.q2:hover, a.q3:hover, a.q4:hover, a.q5:hover { text-decoration: un
 .chart .area { fill: rgba(217, 184, 102, .10); }
 .chart .dot { fill: var(--gold-hi); stroke: var(--bg); stroke-width: 2; }
 .chart-empty { color: var(--dim); padding: 40px 0; text-align: center; }
+/* Item icons (Blizzard's image service): 18 px beside a name, 48 px in an
+   item page's title. */
+.ic { display: inline-block; width: 18px; height: 18px; margin-right: 7px; vertical-align: -3px; border-radius: 4px; border: 1px solid rgba(0, 0, 0, .55); background: var(--well); }
+.ic.big { width: 48px; height: 48px; margin-right: 14px; vertical-align: -6px; border-radius: 8px; border: 1px solid var(--line-2); }
+@media (max-width: 640px) { .ic.big { width: 36px; height: 36px; margin-right: 10px; } }
+/* Under two days of prices: the market value now at every house, one bar a
+   house (build.py's bars_svg); the chosen house highlighted. */
+.item-grid .card h2 .ct-time, .item-grid .card h2 .ct-bars { color: var(--muted); }
+.item-grid .card h2 .ct-time span { color: var(--text); }
+.chart-card .ct-bars, .chart-card.bars-mode .ct-time, .chart-card.bars-mode #ip-chart, .chart-card.bars-mode .bars-head { display: none; }
+.chart-card.bars-mode .ct-bars { display: inline; }
+.bars-block { margin-top: 12px; }
+.chart-card:not(.bars-mode) .bars-block { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
+.bars-head { font: 600 15px/1.4 var(--sans); color: var(--muted); margin-bottom: 8px; }
+.bars svg { width: 100%; height: auto; display: block; }
+.bars.two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; align-items: start; }
+@media (max-width: 640px) { .bars.two { grid-template-columns: 1fr; } }
+.bars .rh { fill: var(--dim); font: 600 11.5px var(--sans); letter-spacing: .06em; text-transform: uppercase; }
+.bars text { fill: var(--muted); font: 12.5px var(--sans); }
+.bars .v { font-size: 12px; font-variant-numeric: tabular-nums; }
+.bars rect { fill: rgba(217, 184, 102, .34); rx: 2px; }
+.bars .lo rect { fill: var(--emerald); }
+.bars .hi rect { fill: var(--gold); }
+.bars .on text { fill: var(--text); font-weight: 600; }
+.bars .on rect { stroke: var(--gold-hi); stroke-width: 1.5; }
+.bars-legend { margin-top: 10px; font-size: 14px; color: var(--muted); }
+.bars-legend .lo-key::before, .bars-legend .hi-key::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; background: var(--emerald); }
+.bars-legend .hi-key::before { background: var(--gold); }
+.bars-note { margin-top: 6px; font-size: 13.5px; color: var(--dim); }
 .glance { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; margin: 14px 0 0; }
 .glance div { min-width: 0; }
 .glance dt { color: var(--dim); font-size: 13.5px; }
@@ -491,3 +520,32 @@ table.arb td .dim { margin-left: 4px; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* Live guides (professions 1-300, dungeons, farming). */
+.hchips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.hchip { display: inline-block; padding: 6px 13px; border: 1px solid var(--line-2); border-radius: 999px; color: var(--muted); font-size: 14px; }
+.hchip:hover { color: var(--text); border-color: var(--gold); }
+.hchip.on { color: var(--bg); background: var(--gold); border-color: var(--gold); font-weight: 600; }
+.hchips.jumps { margin: 0 0 8px; }
+.live-glance { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin: 0 0 26px; padding: 22px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); }
+.live-glance .hint { margin-top: 2px; font-size: 13px; }
+.live-steps td, .live-steps th { vertical-align: top; }
+table.houses.live-steps td, table.houses.live-farm td, table.houses.live-dungeons td { white-space: normal; }
+.live-steps td:nth-child(2) { min-width: 170px; }
+.live-steps td.mats { min-width: 230px; }
+.live-steps td:last-child { min-width: 130px; }
+.live-steps .rank-row td { white-space: normal; line-height: 1.55; }
+table.houses.live-farm td:nth-child(5) { min-width: 200px; }
+.live-steps .mats { font-size: 14px; line-height: 1.55; }
+.live-steps .rank-row th, .live-steps .rank-row td { background: rgba(217, 184, 102, .06); }
+.dim { color: var(--dim); font-weight: 400; }
+.live-warn { padding: 12px 16px; border-left: 3px solid var(--gold); background: rgba(217, 184, 102, .06); border-radius: 6px; margin-bottom: 20px; color: var(--muted); }
+.live-stop { margin-bottom: 18px; }
+.live-notes { color: var(--muted); font-size: 15px; padding-left: 20px; }
+.live-notes li { margin: 6px 0; }
+.live-list li a { white-space: normal; }
+.live-farm + h3, .lists-title + h3 { margin-top: 18px; }
+.live-farm th { font-weight: 600; }
+.section h3[id] { scroll-margin-top: 90px; margin: 22px 0 10px; font-size: 17px; }
+.live-link { margin-top: 14px; }
+.live-card .kicker { margin-bottom: 8px; }

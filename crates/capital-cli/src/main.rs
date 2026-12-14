@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+mod guides;
 mod market_data;
 mod relations;
 

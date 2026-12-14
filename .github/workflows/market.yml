@@ -115,8 +115,10 @@ jobs:
           else
             echo "due=false" >> "$GITHUB_OUTPUT"
           fi
-      - if: steps.ready.outputs.ok == 'true' && steps.relations.outputs.due == 'true'
-        uses: actions/cache@v4
+      # The world data's files, kept between runs: restored every hour (the
+      # guides read them too), saved when the relations were due.
+      - if: steps.ready.outputs.ok == 'true'
+        uses: actions/cache/restore@v4
         with:
           path: eg-cache
           key: eg-link-${{ github.run_id }}
@@ -130,6 +132,31 @@ jobs:
           export BLIZZARD_CLIENT_ID BLIZZARD_CLIENT_SECRET
           ./target/release/capital market-data relations --out out --items-from out --cache eg-cache --previous previous
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber out/relations.json.gz
+      # The live guides, worked out again with every collection's prices for
+      # the main houses: professions 1-300 (the engine's planner on Umbral
+      # Market's recipe catalogue), dungeons and farming (the world data). A
+      # failure leaves the last guides in place; a guide not written (the
+      # recipe catalogue unreachable) keeps its last file.
+      - if: steps.ready.outputs.ok == 'true'
+        name: Live guides
+        continue-on-error: true
+        env:
+          # Professions 1-300 need a recipe catalogue with skill levels; the
+          # only one is Umbral Market's, used only when this says so.
+          LEVELING_SOURCE: ${{ vars.LEVELING_SOURCE }}
+        run: |
+          mkdir -p guides
+          ./target/release/capital market-data guides --out guides --items-from out --cache eg-cache
+          files=$(ls guides/*.json.gz 2>/dev/null || true)
+          if [ -n "$files" ]; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber $files
+          fi
+          ls -l guides
+      - if: steps.ready.outputs.ok == 'true' && steps.relations.outputs.due == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: eg-cache
+          key: eg-link-${{ github.run_id }}
       # The price pages, refreshed with what was just published: the
       # website's workflow, started on main (a workflow_dispatch event, which
       # a GITHUB_TOKEN may start). Only after a run whose files went up.

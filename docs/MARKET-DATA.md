@@ -28,6 +28,13 @@ what is in them, where it comes from and what it cannot tell.
   know), in English and Italian. An item neither knows keeps a `null` name
   and is asked again after a week. At most 3,000 new names are asked per
   run.
+- **Item icons:** for each named item without one, the item's media
+  document (`/data/wow/media/item/{id}`, the same two namespaces); only the
+  icon's file name is kept (`inv_misc_herb_blacklotus`: lowercase letters,
+  digits, `_` and `-`). An item with none is asked again after a week; at
+  most 3,000 a run (`--max-icons`). The website shows the image from
+  Blizzard's own image service (`https://render.worldofwarcraft.com/us/icons/56/<icon>.jpg`),
+  never a copy of it.
 
 Game content (item names) belongs to Blizzard Entertainment. Azeroth
 Capital is not affiliated with Blizzard.
@@ -72,7 +79,7 @@ House keys are `{region}-{ruleset}-{faction}`, e.g. `eu-normal-alliance`,
 ```json
 {"version":1,"updated":"2026-12-14T09:23:00Z",
  "houses":[{"key":"eu-normal-alliance","region":"eu","ruleset":"normal","faction":"alliance","updated":"2026-12-14T09:00:00Z"}],
- "items":{"2589":{"name":"Linen Cloth","name_it":"Stoffa di Lino","quality":1,"class":"Trade Goods","subclass":"Cloth","vendor":13,"stack":null}}}
+ "items":{"2589":{"name":"Linen Cloth","name_it":"Stoffa di Lino","quality":1,"class":"Trade Goods","subclass":"Cloth","vendor":13,"stack":null,"icon":"inv_fabric_linen_01"}}}
 ```
 
 - `houses[].updated`: when that house's listings were taken (Blizzard's
@@ -81,7 +88,8 @@ House keys are `{region}-{ruleset}-{faction}`, e.g. `eu-normal-alliance`,
   fields are `null` when the API does not know them; `name_it` is `null`
   when no Italian name was given; `quality` 0 poor, 1 common, 2 uncommon,
   3 rare, 4 epic, 5 legendary; `vendor` what a merchant pays for one, in
-  copper; `stack` is `1` for items that do not stack, otherwise `null`.
+  copper; `stack` is `1` for items that do not stack, otherwise `null`;
+  `icon` the icon's file name, absent until known.
 
 ### `current.json.gz`
 
@@ -146,6 +154,57 @@ built without it when it is missing.
   `farm`: per item, up to 3 zones where it was seen dropping most.
 - `names`: the English names of the creatures, merchants, objects, zones
   and recipe items the file refers to.
+
+### The live guides (`leveling`, `dungeons`, `farming` .json.gz; optional)
+
+Worked out again after every collection, for the main houses (Normal and
+PvP of Europe and the US, Alliance and Horde), by `capital market-data
+guides --out <dir> --items-from <market dir> --cache <world data cache>`
+from the hour's `index`, `current` and `history`. The website builds each
+guide's pages only when its file is there.
+
+- **`leveling.json.gz`**: each profession from 1 to 300 for the least
+  gold, the engine's own path planner (`capital leveling`, the addon's path
+  tab) for a new character of the house's side who knows no recipe yet. The
+  recipes and the skill each turns yellow and grey at come from Umbral
+  Market's recipe catalogue (`https://umbralmarket.com/api/forever/v1/recipes`,
+  shown with its required credit "Data by Umbral Market"; Blizzard's API
+  does not give those skills); what merchants sell (vendor materials and
+  recipes) from Efficient Games' world data. Per profession and house:
+  `total` (materials and recipes less what the products sell back for),
+  `materials`, `recipes`, `recovered`, `ranks` (books, quest items),
+  `keep_aside` (the gold to have before anything is sold back, safe 19 times
+  in 20), `crafts`, `stop` (why it ends before 300, if it does), `steps`
+  (`k` `craft`: skill range, recipe, crafts and the crafts that are enough 19
+  times in 20, cost, net, how the recipe is learned and where, materials
+  `[item, units, cost, source, made with]`; `k` `rank`: the rank, its level
+  and the engine's sentences on where to learn it), `shopping` (`[item,
+  units, total, merchant 1/0, units not on sale now]`) and the engine's
+  `notes`. If the catalogue cannot be read the file is not written and the
+  last one stays.
+- **`dungeons.json.gz`**: per dungeon or raid (by the game's instance map
+  id), the bosses the world data's `encounters` place there, and the value
+  of their loot a clear at each house: each boss seen in at least 5 loot
+  windows (like the relations) is valued like a place to farm
+  (`capital_core::world::farm_value`): each item's expected units a kill
+  times its value (an item with a price at the house at it after the 5% cut
+  and the deposits expected to be lost; one with none at what a merchant
+  pays, most soulbound gear; quest items nothing), plus coins. `top`: the 10
+  items most of the value comes from, `[item, units a clear, unit value,
+  at auction 1/0]`. **Limits:** only bosses count: the data does not place
+  the creatures between them (they are looted inside instances, which
+  record no position); an expected value from recorded drop rates, not a
+  guarantee.
+- **`farming.json.gz`**: per house and band, the 10 places worth the most a
+  kill or a node, by the farming index's valuation and rules (sources with
+  10 loot windows or more; elites, rares and bosses left out): creatures by
+  their highest level (`combat-1-20` … `combat-51-60`), herbs and veins by
+  the skill they need (`herbalism-1-75` … `mining-226-300`). Each: name,
+  zone, levels or skill, `value` a kill (items and coins while the house
+  takes every unit), `cap` (kills a day before the first item sells no more
+  at the house) and `after_cap`, `rough` (most of the value from items seen
+  a few times), `windows`, and the 3 items worth most `[item, units, unit
+  value]`.
 
 ### `state.json.gz` (not published on the site)
 
