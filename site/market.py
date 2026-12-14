@@ -29,6 +29,12 @@ ORDER_FACTION = list(FACTIONS)
 CUT = {"blackwater": 0.15}
 FACTION_CUT = 0.05
 LIST_SIZE = 15
+# An item enters the hub's lists only with this many auctions and units on
+# sale (one high ask is no market); its own page shows it whatever.
+LIST_MIN_AUCTIONS = 3
+LIST_MIN_QUANTITY = 3
+# Goods traded like commodities when the data has no stack size.
+COMMODITY_CLASSES = {"Trade Goods", "Consumable", "Reagent", "Projectile"}
 # An item counts as listed when it was on sale at some house in this many
 # last days.
 LISTED_DAYS = 30
@@ -176,7 +182,8 @@ class Market:
         self._stats = {}
         self.listed = sorted(i for i in self.items if self._listed(i))
         self.slugs = self._make_slugs()
-        self.default = max(self.houses, key=lambda h: (len(self.current.get(h["key"], {})), -self.houses.index(h)))["key"]
+        # The default house: the largest market (units on sale).
+        self.default = max(self.houses, key=lambda h: (sum(r[2] for r in self.current.get(h["key"], {}).values()), -self.houses.index(h)))["key"]
 
     # ---------------------------------------------------------- items
 
@@ -251,18 +258,25 @@ class Market:
     # ---------------------------------------------------------- the hub's lists
 
     def lists(self, key):
-        """The hub's lists for one house: {name: [(item, a, b), …]}."""
+        """The hub's lists for one house: {name: [(item, a, b), …]}; "traded"
+        (by sales a day) is empty while sales are not measured, and "listed"
+        (by units on sale) stands in for it."""
         house = self.house[key]
         rows = []
         for item in self.current.get(key, {}):
             if item in self.slugs:
-                rows.append((item, self.stats(key, item)))
+                s = self.stats(key, item)
+                if s["auctions"] >= LIST_MIN_AUCTIONS and s["qty"] >= LIST_MIN_QUANTITY:
+                    rows.append((item, s))
         net = 1 - cut(house["faction"])
 
         def liquid(s):
             return (s["sales"] or 0) >= 1 or s["qty"] >= 10
 
         traded = sorted((r for r in rows if r[1]["sales"]), key=lambda r: (-r[1]["sales"], -r[1]["market"], r[0]))
+        # The most auctions, then units: counted in units, ammunition and
+        # stacks of junk bury the goods players actually trade.
+        listed = sorted(rows, key=lambda r: (-r[1]["auctions"], -r[1]["qty"], r[0]))
         moving = [r for r in rows if r[1]["change7"] is not None and r[1]["median"] and liquid(r[1]) and r[1]["market"] >= 10]
         risers = sorted((r for r in moving if r[1]["change7"] >= 5), key=lambda r: (-r[1]["change7"], r[0]))
         fallers = sorted((r for r in moving if r[1]["change7"] <= -5), key=lambda r: (r[1]["change7"], r[0]))
@@ -274,16 +288,23 @@ class Market:
                 continue
             gain = s["market"] * net - v
             if gain > 0 and liquid(s):
-                vendor.append((item, s, gain))
-            if s["low"] < v:
+                # Goods that stack first (one high ask on a rare piece of gear
+                # is no lesson), then the gain a unit weighted by the units on
+                # sale, up to 50: what can really be sold so.
+                meta = self.items[item]
+                stacks = (meta["stack"] or 1) > 1 or meta["class"] in COMMODITY_CLASSES
+                vendor.append((item, s, (1 if stacks else 0, gain * min(s["qty"], 50))))
+            # Worth the trip to a merchant: at least 10c and 5% a unit.
+            if v - s["low"] >= max(10, v * 0.05):
                 under.append((item, s, v - s["low"]))
-        vendor.sort(key=lambda r: (-r[2], r[0]))
+        vendor.sort(key=lambda r: (-r[2][0], -r[2][1], r[0]))
         under.sort(key=lambda r: (-r[2], r[0]))
         cheap = sorted(
             (r for r in rows if r[1]["median"] and liquid(r[1]) and r[1]["low"] < r[1]["median"] * 0.85),
             key=lambda r: (r[1]["low"] / r[1]["median"], r[0]))
         return {
             "traded": [(i, s["sales"], s["market"]) for i, s in traded[:LIST_SIZE]],
+            "listed": [(i, s["auctions"], s["market"]) for i, s in listed[:LIST_SIZE]],
             "risers": [(i, s["change7"], s["market"]) for i, s in risers[:LIST_SIZE]],
             "fallers": [(i, s["change7"], s["market"]) for i, s in fallers[:LIST_SIZE]],
             "vendor": [(i, s["market"], self.items[i]["vendor"]) for i, s, _g in vendor[:LIST_SIZE]],

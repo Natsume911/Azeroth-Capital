@@ -1345,6 +1345,19 @@ def pct(v):
     return ("+" if v > 0 else "−" if v < 0 else "") + f"{abs(v):.1f}%"
 
 
+def plural(n, one, many):
+    return f"{n:,} {one if n == 1 else many}"
+
+
+def history_start():
+    return day(MARKET.days[0], "en")
+
+
+def trends_pending():
+    """Fewer than 8 days of history: no 7-day change, no usual price yet."""
+    return len(MARKET.days) < 8
+
+
 def updated_text():
     m = re.match(r"(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})", MARKET.updated or "")
     return MT["updated"].format(time=f"{day(m.group(1), 'en')}, {m.group(2)}") if m else ""
@@ -1361,6 +1374,9 @@ def market_cfg(p, page):
         "atMedian": MT["at_median"], "vsMedian": MT["vs_median"], "above": MT["above"], "below": MT["below"], "notNow": MT["not_now"],
         "vendorNone": MT["vendor_none"], "vendorAuction": MT["vendor_auction"], "vendorAuctionText": esc(MT["vendor_auction_text"]),
         "vendorMerchant": MT["vendor_merchant"], "vendorMerchantText": esc(MT["vendor_merchant_text"]), "spread": esc(MT["spread"]),
+        "historyStarts": MT["history_starts"].format(date=history_start()), "salesPending": MT["sales_pending"],
+        "listTraded": MT["list_traded"], "listTradedSub": MT["list_traded_sub"], "listListed": MT["list_listed"], "listListedSub": MT["list_listed_sub"],
+        "unitsOnSale": MT["units_on_sale"],
     }
     cfg = {"root": p.up, "page": page, "def": MARKET.default, "names": names, "texts": texts,
            "houses": [[h["key"], h["region"], h["ruleset"], h["faction"]] for h in MARKET.houses]}
@@ -1398,6 +1414,8 @@ def list_rows(p, kind, rows):
     for item, a, b in rows:
         if kind == "traded":
             v = f'{a:.1f} {esc(MT["per_day"])} · {money(b)}'
+        elif kind == "listed":
+            v = f'{a:,} {esc(MT["units_on_sale"])} · {money(b)}'
         elif kind in ("risers", "fallers"):
             v = f'<b class="{"up" if a >= 0 else "down"}">{pct(a)}</b> · {money(b)}'
         elif kind == "vendor":
@@ -1415,7 +1433,7 @@ def chart_svg(points, last, first, d0):
     chart()."""
     W, H, L, R, T_, B = 720, 240, 12, 88, 16, 30
     if len(points) < 2:
-        return f'<p class="chart-empty">{esc(MT["no_history"])}</p>'
+        return f'<p class="chart-empty">{esc(MT["no_history"])}<br>{esc(MT["history_starts"].format(date=history_start()))}</p>'
     lo = min(v for _d, v in points)
     hi = max(v for _d, v in points)
     span = max(hi - lo, hi * 0.04, 1)
@@ -1476,7 +1494,7 @@ def glance(item, key):
         return f'<p class="none">{esc(MT["not_here"])}</p>'
     ch = "—" if s["change7"] is None else f'<b class="{"up" if s["change7"] >= 0 else "down"}">{pct(s["change7"])}</b>'
     cells = [(MT["market"], money(s["market"])), (MT["lowest"], money(s["low"])), (MT["on_sale"], f'{s["qty"]:,}' if s["now"] else "—"),
-             (MT["sold_day"], "—" if s["sales"] is None else f'{s["sales"]:.1f}'), (MT["change7"], ch),
+             (MT["sold_day"], f'<span class="pending">{esc(MT["sales_pending"])}</span>' if s["sales"] is None else f'{s["sales"]:.1f}'), (MT["change7"], ch),
              (MT["median30"], "—" if s["median"] is None else money(s["median"]))]
     return "".join(f"<div><dt>{esc(a)}</dt><dd>{b}</dd></div>" for a, b in cells)
 
@@ -1518,9 +1536,18 @@ def prices_page():
     p = Page("en", key, MT["hub_title"], MT["hub_description"], crumbs=[(T["en"]["nav_prices"], key)], nav=key,
              lastmod=(m.updated or "")[:10], og_title=MT["hub_h1"])
     lists = m.lists(m.default)
-    cards = "".join(
-        f'<article class="plist"><h3>{esc(MT["list_" + kind])}</h3><p class="hint">{esc(MT["list_" + kind + "_sub"])}</p>'
-        f'<ol data-list="{kind}">{list_rows(p, kind, lists[kind])}</ol></article>' for kind in LIST_KINDS)
+    has_sales = bool(lists["traded"])
+    cards = ""
+    for kind in LIST_KINDS:
+        # Most traded, or most listed while sales a day are not measured.
+        shown = kind if kind != "traded" or has_sales else "listed"
+        rows = lists[shown]
+        cards += (f'<article class="plist" data-card="{kind}"{"" if rows else " hidden"}><h3>{esc(MT["list_" + shown])}</h3><p class="hint">{esc(MT["list_" + shown + "_sub"])}</p>'
+                  f'<ol data-list="{kind}">{list_rows(p, shown, rows) if rows else ""}</ol></article>')
+    notes = ""
+    if trends_pending():
+        notes += f'<p class="list-note">{esc(MT["note_trends"].format(date=history_start()))}</p>'
+    notes += f'<p class="list-note" data-note="sales"{" hidden" if has_sales else ""}>{esc(MT["note_sales"])}</p>'
     letters = sorted({letter_of(m.items[i]["name"]) for i in m.listed}, key=lambda x: (x == "0", x))
     az = "".join(f'<a href="{p.href("en", "prices/" + letter_key(x) + "/")}">{"0–9" if x == "0" else x}</a>' for x in letters)
     how = "".join(f'<div class="trust-item"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for a, b in MT["how"])
@@ -1531,7 +1558,7 @@ def prices_page():
 </div></section>
 <section class="section tight"><div class="wrap">
   <h2 class="lists-title">{esc(MT['lists_title']).replace('{house}', f'<span data-house-label>{esc(m.label(m.default))}</span>')}</h2>
-  <div class="plist-grid">{cards}</div>
+  {notes}<div class="plist-grid">{cards}</div>
 </div></section>
 <section class="section alt"><div class="wrap">{section_head(MT['browse_title'])}<nav class="az" aria-label="{esc(MT['browse_title'])}">{az}</nav></div></section>
 <section class="section"><div class="wrap">{section_head(MT['how_title'])}<div class="trust-grid three">{how}</div>{attribution()}</div></section>
@@ -1632,10 +1659,12 @@ def item_page(item):
     houses = [h for h in m.houses if m.stats(h["key"], item)]
     d = m.stats(m.default, item)
     days = len(m.days)
+    houses_text = plural(len(houses), "house", "houses")
+    history_text = plural(days, "day", "days")
     if d and d["now"]:
-        desc = MT["item_description"].format(name=name, price=money_text(d["market"]), house=m.label(m.default), count=len(houses), days=days)
+        desc = MT["item_description"].format(name=name, price=money_text(d["market"]), house=m.label(m.default), houses=houses_text, history=history_text)
     else:
-        desc = MT["item_description_gone"].format(name=name, count=len(houses), days=days)
+        desc = MT["item_description_gone"].format(name=name, houses=houses_text, history=history_text)
     p = Page("en", key, MT["item_title"].format(name=name), desc, crumbs=[(T["en"]["nav_prices"], "prices/"), (meta["name"], key)],
              nav="prices/", twin=False, og_name="en-prices.png", lastmod=(m.updated or "")[:10])
     kicker = MT["item_kicker"].format(cls=meta["class"] or "Item", sub=meta["subclass"] or QUALITY_NAMES[meta["quality"]]) if meta["class"] else QUALITY_NAMES[meta["quality"]]
@@ -1655,6 +1684,7 @@ def item_page(item):
                     + "".join(f'<li>{item_link(p, i)}<span class="val">{money(m.stats(m.default, i)["market"]) if m.stats(m.default, i) else "—"}</span></li>' for i in related)
                     + "</ul></div></section>") if related else ""
     chart_days = min(90, days)
+    chart_title = MT["chart_title_one"] if chart_days == 1 else MT["chart_title"].format(days=chart_days)
     body_head = f"""<section class="page-hero item-hero"><div class="wrap">{breadcrumbs(p)}
   <p class="kicker">{esc(kicker)}</p>
   <h1 class="q{meta['quality']}">{esc(meta['name'])}</h1>
@@ -1662,7 +1692,7 @@ def item_page(item):
   <div class="house-line"><p class="updated">{esc(updated_text())}</p>{picker_html()}</div>
 </div></section>
 <section class="section tight"><div class="wrap item-grid">
-  <div class="card chart-card"><h2>{esc(MT['chart_title'].format(days=chart_days))} <span data-house-label>{esc(m.label(m.default))}</span></h2><div id="ip-chart">{chart_svg(m.series(m.default, item), m.last, max(0, m.last - 89), m.days[0])}</div></div>
+  <div class="card chart-card"><h2>{esc(chart_title)} <span data-house-label>{esc(m.label(m.default))}</span></h2><div id="ip-chart">{chart_svg(m.series(m.default, item), m.last, max(0, m.last - 89), m.days[0])}</div></div>
   <div class="card glance-card"><h2>{esc(MT['glance_title'])} <span data-house-label>{esc(m.label(m.default))}</span></h2><dl class="glance" id="glance">{glance(item, m.default)}</dl>
     <h3>{esc(MT['vendor_title'])}</h3><p id="ip-verdict">{verdict(item, m.default)}</p>
     <p id="ip-spread" class="spread"{"" if sp else " hidden"}>{spread_text(sp) if sp else ""}</p></div>
@@ -1689,12 +1719,17 @@ def prices_band(p):
     m = MARKET
     lists = m.lists(m.default)
     movers = lists["risers"][:3] + lists["fallers"][:3]
-    rows = list_rows(p, "risers", movers) if movers else ""
+    if movers:
+        title, rows = t["prices_band_movers"], list_rows(p, "risers", movers)
+    elif lists["traded"]:
+        title, rows = t["prices_band_traded"], list_rows(p, "traded", lists["traded"][:6])
+    else:
+        title, rows = t["prices_band_listed"], list_rows(p, "listed", lists["listed"][:6])
     return f"""<section class="band prices-band"><div class="wrap split">
   <div class="split-text"><p class="kicker">{esc(t['prices_band_kicker'])}</p><h2>{esc(t['prices_band_title'])}</h2><p>{esc(t['prices_band_text'])}</p>
     {search_html(p, big=True, label=t['prices_search_label'], placeholder=t['prices_search_ph'])}
     {ctas(("primary", p.href("en", "prices/"), t["prices_band_all"]))}</div>
-  <div class="plist movers"><h3>{esc(t['prices_band_movers'].format(house=m.label(m.default)))}</h3><ol>{rows}</ol><p class="hint">{esc(updated_text())}</p></div>
+  <div class="plist movers"><h3>{esc(title.format(house=m.label(m.default)))}</h3><ol>{rows}</ol><p class="hint">{esc(updated_text())}</p></div>
 </div></section>
 {market_cfg(p, "home")}"""
 

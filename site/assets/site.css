@@ -329,6 +329,10 @@ a.q1:hover, a.q2:hover, a.q3:hover, a.q4:hover, a.q5:hover { text-decoration: un
   background-position: calc(100% - 15px) 52%, calc(100% - 10px) 52%; background-size: 5px 5px; background-repeat: no-repeat; }
 .house-picker select:focus { outline: none; border-color: var(--gold); }
 .lists-title { font-size: clamp(24px, 2.6vw, 32px); margin-bottom: 26px; }
+.list-note { margin: -12px 0 18px; color: var(--muted); font-size: 15px; }
+.list-note + .list-note { margin-top: -10px; }
+.plist[hidden] { display: none; }
+.glance .pending { display: block; font-size: 13.5px; font-weight: 400; line-height: 1.4; color: var(--dim); }
 .plist-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
 .plist { padding: 22px 22px 18px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); min-width: 0; }
 .plist h3 { font-size: 17.5px; }
@@ -336,7 +340,8 @@ a.q1:hover, a.q2:hover, a.q3:hover, a.q4:hover, a.q5:hover { text-decoration: un
 .plist ol, .az-list, .related { list-style: none; padding: 0; margin: 14px 0 0; }
 .plist li, .az-list li, .related li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 15px; }
 .plist li:first-child { border-top: 0; }
-.plist li a, .az-list li a, .related li a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plist li a { min-width: 0; overflow-wrap: anywhere; }
+.az-list li a, .related li a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .val { flex: none; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14.5px; }
 .val b { font-weight: 600; }
 .vs { color: var(--dim); }

@@ -131,7 +131,7 @@
   // The same drawing as build.py's chart_svg().
   function chart(points, last, first, d0) {
     var W = 720, H = 240, L = 12, R = 88, T = 16, B = 30;
-    if (points.length < 2) return '<p class="chart-empty">' + esc(cfg.texts.noHistory) + "</p>";
+    if (points.length < 2) return '<p class="chart-empty">' + esc(cfg.texts.noHistory) + "<br>" + esc(cfg.texts.historyStarts) + "</p>";
     var lo = Infinity, hi = -Infinity;
     points.forEach(function (p) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); });
     var span = Math.max(hi - lo, hi * 0.04, 1);
@@ -159,13 +159,15 @@
   // ------------------------------------------------------------ the hub
   var data = null;
   function hub() {
-    var lists = document.querySelectorAll("[data-list]");
-    if (!lists.length) return;
+    var cards = document.querySelectorAll("[data-card]");
+    if (!cards.length) return;
+    var salesNote = document.querySelector('[data-note="sales"]');
     function row(kind, r, names) {
       var n = names[r[0]];
       if (!n) return "";
       var a = '<a class="q' + n[2] + '" href="' + root + "items/" + n[1] + '/">' + esc(n[0]) + "</a>", v;
       if (kind === "traded") v = r[1].toFixed(1) + " " + esc(cfg.texts.perDay) + " · " + money(r[2]);
+      else if (kind === "listed") v = r[1].toLocaleString("en-US") + " " + esc(cfg.texts.unitsOnSale) + " · " + money(r[2]);
       else if (kind === "risers" || kind === "fallers") v = '<b class="' + (r[1] >= 0 ? "up" : "down") + '">' + pct(r[1]) + "</b> · " + money(r[2]);
       else if (kind === "vendor") v = money(r[1]) + ' <span class="vs">' + esc(cfg.texts.vsMerchant) + " " + money(r[2]) + "</span>";
       else if (kind === "under") v = money(r[1]) + ' <span class="vs">' + esc(cfg.texts.merchantPays) + " " + money(r[2]) + "</span>";
@@ -175,10 +177,18 @@
     function show(key) {
       document.querySelectorAll("[data-house-label]").forEach(function (el) { el.textContent = label(key); });
       var go = function (d) {
-        lists.forEach(function (ul) {
-          var kind = ul.getAttribute("data-list"), items = (d.lists[key] || {})[kind] || [];
-          ul.innerHTML = items.map(function (r) { return row(kind, r, d.names); }).join("") || '<li class="none">' + esc(cfg.texts.none) + "</li>";
+        var L = d.lists[key] || {}, sales = (L.traded || []).length > 0;
+        cards.forEach(function (card) {
+          // Most traded, or most listed while sales a day are not measured.
+          var kind = card.getAttribute("data-card"), shown = kind === "traded" && !sales ? "listed" : kind, items = L[shown] || [];
+          if (kind === "traded") {
+            card.querySelector("h3").textContent = sales ? cfg.texts.listTraded : cfg.texts.listListed;
+            card.querySelector(".hint").textContent = sales ? cfg.texts.listTradedSub : cfg.texts.listListedSub;
+          }
+          card.querySelector("ol").innerHTML = items.map(function (r) { return row(shown, r, d.names); }).join("");
+          card.hidden = !items.length;
         });
+        if (salesNote) salesNote.hidden = sales;
       };
       if (key === cfg.def && !data) return;  // the HTML already shows it
       if (data) go(data);
@@ -217,7 +227,7 @@
       }
       var market = r[0], low = r[1], qty = r[2], sales = r[4], median = r[5], ch = r[6], now = r[7];
       var cells = [[T.market, money(market)], [T.lowest, money(low)], [T.onSale, now ? qty.toLocaleString("en-US") : "—"],
-        [T.soldDay, sales === null ? "—" : sales.toFixed(1)], [T.change7, ch === null ? "—" : '<b class="' + (ch >= 0 ? "up" : "down") + '">' + pct(ch) + "</b>"],
+        [T.soldDay, sales === null ? '<span class="pending">' + esc(T.salesPending) + "</span>" : sales.toFixed(1)], [T.change7, ch === null ? "—" : '<b class="' + (ch >= 0 ? "up" : "down") + '">' + pct(ch) + "</b>"],
         [T.median30, median === null ? "—" : money(median)]];
       glance.innerHTML = cells.map(function (c) { return "<div><dt>" + esc(c[0]) + "</dt><dd>" + c[1] + "</dd></div>"; }).join("");
       var s = T.sellsFor.replace("{price}", money(market).replace(/<[^>]+>/g, "")).replace("{house}", label(key));
