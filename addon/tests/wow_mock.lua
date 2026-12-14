@@ -52,7 +52,21 @@ C_EventUtils = { IsEventValid = function(e) return e ~= "EVENT_NOT_IN_THIS_CLIEN
 -- Widgets accept any method (layout calls are no-ops) and model what the
 -- tests look at: events, scripts, text, visibility, enabled state, clicks.
 local Widget = {}
-function Widget:RegisterEvent(e) self.registered[e] = true end
+function Widget:RegisterEvent(e)
+	self.registered[e] = true
+	local units = rawget(self, "units")
+	if units then units[e] = nil end
+end
+-- A unit event registered for some units: the others' never arrive (the
+-- unit is the event's first argument).
+function Widget:RegisterUnitEvent(e, ...)
+	self.registered[e] = true
+	local units = rawget(self, "units")
+	if not units then units = {} rawset(self, "units", units) end
+	local only = {}
+	for i = 1, select("#", ...) do only[(select(i, ...))] = true end
+	units[e] = only
+end
 function Widget:SetScript(name, fn) self[name] = fn end
 function Widget:Show() self.shown = true end
 function Widget:Hide() self.shown = false end
@@ -94,9 +108,12 @@ M.reloads = 0
 function ReloadUI() M.reloads = M.reloads + 1 end
 
 function M.fire(event, ...)
+	local unit = ...
 	for _, f in ipairs(M.frames) do
 		local handler = rawget(f, "OnEvent")
-		if f.registered[event] and handler then handler(f, event, ...) end
+		local units = rawget(f, "units")
+		local only = units and units[event]
+		if f.registered[event] and handler and (not only or only[unit]) then handler(f, event, ...) end
 	end
 end
 

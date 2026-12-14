@@ -225,14 +225,20 @@ function V.Optimize(groups, budget, slots, stack, limit)
 			end
 			return b
 		end
-		-- First answer: the densest lots that fit.
-		local bestP, best, cost = 0, {}, 0
+		-- First answer: the densest lots that fit. An answer is the
+		-- positions taken, in order (`best`, its first `bestN`): a better
+		-- one found by the search is copied over it from the search's
+		-- path, in place, rather than into a new table each time (the
+		-- search can improve hundreds of times).
+		local bestP, best, bestN, cost = 0, {}, 0, 0
 		for j = 1, n do
 			if cost + s[j].c <= budget then
-				cost, bestP, best[j] = cost + s[j].c, bestP + s[j].p, true
+				cost, bestP = cost + s[j].c, bestP + s[j].p
+				bestN = bestN + 1
+				best[bestN] = j
 			end
 		end
-		local take, nodes, stopped = {}, 0, false
+		local path, depth, nodes, stopped = {}, 0, 0, false
 		local function search(j, c, p)
 			nodes = nodes + 1
 			if nodes > limit then
@@ -240,15 +246,16 @@ function V.Optimize(groups, budget, slots, stack, limit)
 				return
 			end
 			if p > bestP then
-				bestP, best = p, {}
-				for x = 1, j - 1 do best[x] = take[x] end
+				bestP, bestN = p, depth
+				for x = 1, depth do best[x] = path[x] end
 			end
 			if j > n then return end
 			if p + bound(j, budget - c) < bestP + 0.5 then return end
 			if c + s[j].c <= budget then
-				take[j] = true
+				depth = depth + 1
+				path[depth] = j
 				search(j + 1, c + s[j].c, p + s[j].p)
-				take[j] = nil
+				depth = depth - 1
 				if stopped then return end
 			end
 			search(j + 1, c, p)
@@ -256,11 +263,10 @@ function V.Optimize(groups, budget, slots, stack, limit)
 		search(1, 0, 0)
 		if stopped then optimal = false end
 		cost = 0
-		for j = 1, n do
-			if best[j] then
-				chosen[s[j].x] = true
-				cost = cost + s[j].c
-			end
+		for x = 1, bestN do
+			local lot = s[best[x]]
+			chosen[lot.x] = true
+			cost = cost + lot.c
 		end
 		-- The lots left out of the search, the most profitable first,
 		-- where the gold left pays for them.
@@ -388,7 +394,7 @@ local function cycle(list, now)
 	end
 	return list[1]
 end
-function V.CycleReserve() ns.db.settings.flipReserve = cycle(V.RESERVES, V.ReservePct()) V.Replan() return V.ReservePct() end
+function V.CycleReserve() ns.db.settings.flipReserve = cycle(V.RESERVES, V.ReservePct()) V.Stale() return V.ReservePct() end
 function V.CycleAlertProfit() ns.db.settings.flipAlertProfit = cycle(V.ALERT_PROFITS, V.AlertProfit()) return V.AlertProfit() end
 function V.CycleAlertRoi() ns.db.settings.flipAlertRoi = cycle(V.ALERT_ROIS, V.AlertRoi()) return V.AlertRoi() end
 function V.ToggleAlerts()
@@ -396,7 +402,7 @@ function V.ToggleAlerts()
 	return V.AlertsOn()
 end
 function V.ToggleSound() ns.db.settings.flipSound = not V.SoundOn() or nil return V.SoundOn() end
-function V.ToggleBags() ns.db.settings.flipBags = not V.BagsOn() or nil V.Replan() return V.BagsOn() end
+function V.ToggleBags() ns.db.settings.flipBags = not V.BagsOn() or nil V.Stale() return V.BagsOn() end
 
 -- ------------------------------------------------------- merchant prices
 
@@ -482,16 +488,37 @@ end
 -- most V.LOAD_TRIES times, answered by GET_ITEM_INFO_RECEIVED or
 -- ITEM_DATA_LOAD_RESULT. An item the client cannot load is missing.
 
+-- The queue runs from queue[head] to queue[tail]: taking the first is a
+-- step of `head`, not a shift of the whole list (a scan can queue tens of
+-- thousands of items, a batch takes a hundred of them).
 local queue, queued, inflight, tries, failed = {}, {}, {}, {}, {}
+local head, tail = 1, 0
 local pumping = false
 V.loader = { queue = queue, inflight = inflight, failed = failed }
+
+local function queueSize() return tail - head + 1 end
+local function push(id)
+	tail = tail + 1
+	queue[tail] = id
+end
+local function pushFirst(id)
+	head = head - 1
+	queue[head] = id
+end
+local function shift()
+	local id = queue[head]
+	queue[head] = nil
+	head = head + 1
+	if head > tail then head, tail = 1, 0 end
+	return id
+end
 
 local function inflightCount()
 	local n = 0
 	for _ in pairs(inflight) do n = n + 1 end
 	return n
 end
-V.Pending = function() return #queue + inflightCount() end
+V.Pending = function() return queueSize() + inflightCount() end
 
 local pump
 local function schedule()
@@ -510,13 +537,13 @@ pump = function()
 				failed[id] = true
 				V.Resolved(id, false)
 			else
-				queue[#queue + 1] = id
+				push(id)
 			end
 		end
 	end
 	local room = V.LOAD_BATCH - inflightCount()
-	while room > 0 and #queue > 0 do
-		local id = table.remove(queue, 1)
+	while room > 0 and queueSize() > 0 do
+		local id = shift()
 		queued[id] = nil
 		if itemInfo(id) then
 			-- Loaded meanwhile: read now.
@@ -538,7 +565,7 @@ pump = function()
 			V.Resolved(id, false)
 		end
 	end
-	if #queue > 0 or next(inflight) then schedule() end
+	if queueSize() > 0 or next(inflight) then schedule() end
 	V.CheckDone()
 end
 
@@ -547,7 +574,7 @@ end
 function V.Want(itemID, first)
 	if not itemID or queued[itemID] or inflight[itemID] or failed[itemID] then return end
 	queued[itemID] = true
-	if first then table.insert(queue, 1, itemID) else queue[#queue + 1] = itemID end
+	if first then pushFirst(itemID) else push(itemID) end
 	schedule()
 end
 
@@ -812,10 +839,15 @@ function V.Rebuild(mode)
 		if at and now - at <= 300 then g.state, g.checked = "checked", at end
 	end
 	V.diag.found = #st.groups
-	V.Replan()
+	-- A scan's final list is planned at once, and saved with the gold it
+	-- was planned with; the lists shown while prices load, and those a
+	-- check or a reload change, are planned when something reads the plan.
 	if mode == "final" then
+		V.Replan()
 		V.Track(st)
 		V.Snapshot()
+	else
+		V.Stale()
 	end
 	if mode then V.AlertNew(st) end
 	V.Changed()
@@ -839,13 +871,54 @@ function V.FreeSlots()
 	return free
 end
 
+-- The capital search costs up to tens of milliseconds, and gold changes
+-- anywhere in the world (loot, repairs, the mail): a change only marks the
+-- plan stale (V.Stale), and the plan is worked out when something reads
+-- `V.state.plan` (the Vendor tab and its summary). What it is worked out
+-- from (the gold less the reserve, the free bag slots) is read when it
+-- goes stale, as a plan worked out at that moment would read it: the plan
+-- read later is that one.
+
+-- Reads the budget and the bags into `st`; returns the budget.
+local function planInputs(st)
+	local budget, gold, reserve = V.Budget()
+	st.gold, st.reserve, st.slots = gold, reserve, V.BagsOn() and V.FreeSlots() or nil
+	return budget
+end
+
+-- `st.plan`, when it is stale, is worked out on the first read.
+local STATE = {
+	__index = function(st, key)
+		if key ~= "plan" then return nil end
+		local budget, groups = rawget(st, "due"), rawget(st, "groups")
+		if not (budget and groups) then return nil end
+		local plan = V.Optimize(groups, budget, rawget(st, "slots"), stackOf)
+		st.due, st.plan = nil, plan
+		return plan
+	end,
+}
+
+-- Works the plan out now.
 function V.Replan()
 	local st = V.state
 	if not (st and st.groups) then return end
-	local budget, gold, reserve = V.Budget()
-	local slots = V.BagsOn() and V.FreeSlots() or nil
-	st.gold, st.reserve, st.slots = gold, reserve, slots
-	st.plan = V.Optimize(st.groups, budget, slots, stackOf)
+	local budget = planInputs(st)
+	st.due, st.plan = nil, V.Optimize(st.groups, budget, st.slots, stackOf)
+end
+
+-- The plan is out of date: its budget and bags are read now, the search
+-- waits for the first read of `V.state.plan` (V.Plan).
+function V.Stale()
+	local st = V.state
+	if not (st and st.groups) then return end
+	if getmetatable(st) ~= STATE then setmetatable(st, STATE) end
+	st.due, st.plan = planInputs(st), nil
+end
+
+-- The plan of the opportunities shown (nil without any).
+function V.Plan()
+	local st = V.state
+	return st and st.plan or nil
 end
 
 -- -------------------------------------------------------------- reading
@@ -1397,7 +1470,7 @@ function V.OnPurchased(ok, auctionID)
 		say(ns.T("Acquisto non riuscito: qualcuno è stato più veloce. Controllo di nuovo.", "Purchase failed: someone was faster. Checking again."))
 		if V.check and V.check.i == p.i then V.Verify(p.i) end
 	end
-	V.Replan()
+	V.Stale()
 	V.Changed()
 end
 
@@ -1459,7 +1532,9 @@ function V.CancelPending()
 	V.status = nil
 end
 ns.On("AUCTION_HOUSE_CLOSED", function() ns.Safe(V.OnClosed) V.Changed() end)
-ns.On("PLAYER_MONEY", function() if V.state then ns.Debounce("vendorplan", 0.5, function() V.Replan() V.Changed() end) end end)
+-- Gold changes anywhere (loot, repairs, the mail): the plan goes stale,
+-- worked out again only when the Vendor tab reads it.
+ns.On("PLAYER_MONEY", function() if V.state then ns.Debounce("vendorplan", 0.5, function() V.Stale() V.Changed() end) end end)
 
 -- ------------------------------------------------------ sold to a merchant
 -- With a merchant open, units of `hold` that leave the bags while the

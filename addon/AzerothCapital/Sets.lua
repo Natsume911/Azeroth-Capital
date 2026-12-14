@@ -85,11 +85,12 @@ function S.Budget(lists)
 	return math.max(0, money - reserve), reserve, money, base, plan.reserve
 end
 
--- What the character holds of an item: bags and bank, the mailbox as last
--- seen, and what was bought at auction since (it waits in the mailbox).
--- Returns a function, each item read once (`direct`: read each time, for
--- a caller that asks for each item once anyway).
-function S.Holdings(direct)
+-- What waits in the mailbox, by item: the mail as last seen and what was
+-- bought at auction since. Reading it walks the purchase record (up to
+-- 500 lines), and a tooltip asks for it several times a draw: it is kept
+-- under the stamp (ns.Memo: the mail, the record and the character are
+-- among what moves it). Read only.
+local function waiting()
 	local c = ns.Char and ns.Char() or {}
 	local mail = {}
 	for _, h in ipairs(type(c.mail) == "table" and c.mail or {}) do
@@ -98,6 +99,15 @@ function S.Holdings(direct)
 	local seen = type(c.seen) == "table" and tonumber(c.seen.mail) or 0
 	local Q = ns.Queue
 	for id, n in pairs(Q and Q.BoughtSince and Q.BoughtSince(seen) or {}) do mail[id] = (mail[id] or 0) + n end
+	return mail
+end
+
+-- What the character holds of an item: bags and bank, the mailbox as last
+-- seen, and what was bought at auction since (it waits in the mailbox).
+-- Returns a function, each item read once (`direct`: read each time, for
+-- a caller that asks for each item once anyway).
+function S.Holdings(direct)
+	local mail = ns.Memo and ns.Memo("sets:mail", waiting) or waiting()
 	if direct then
 		return function(item)
 			return ((C_Item and C_Item.GetItemCount and C_Item.GetItemCount(item, true)) or 0) + (mail[item] or 0)
@@ -382,6 +392,16 @@ function S.Compute(opts)
 	end
 	out.spent = spendable - out.left
 	return out
+end
+
+-- S.Compute() as it stands, kept under the stamp (ns.Memo) for the readers
+-- that ask for it again and again with nothing changed in between (an
+-- item's tooltip, drawn several times a second). Shared and read only: a
+-- caller that adjusts the lines (the buy list, the queue as it buys) works
+-- on a S.Compute() of its own.
+function S.Current()
+	if not ns.Memo then return S.Compute() end
+	return ns.Memo("sets:plan", S.Compute)
 end
 
 -- Everything the plan suggests buying now: the sets' lines, then an older

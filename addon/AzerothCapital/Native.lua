@@ -380,6 +380,18 @@ function N.DealText(need, max, de)
 	return string.format(T("Compra fino a %d, max %s (occasione)", "Buy up to %d, max %s (a bargain)"), need, coins(max))
 end
 
+-- What the verdict reads of the plan is the same for every item and
+-- changes only with what moves the stamp: worked out once per stamp
+-- (ns.Memo) rather than at each tooltip, and only read here.
+local function kept(key, fn)
+	if ns.Memo then return ns.Memo(key, fn) end
+	return fn()
+end
+local function readHouse() return (ns.Queue.HouseMatches()) end
+local function readCrafts() return plannedCrafts(ns.Lists()) end
+local function readDeals() return ns.Queue.Deals() end
+local function readHeld() return ns.Disenchant.Held() end
+
 function N.Verdict(itemID, link, o)
 	if not itemID then return nil end
 	o = o or {}
@@ -391,15 +403,15 @@ function N.Verdict(itemID, link, o)
 	local d = ns.AppData()
 	local lists = ns.Lists()
 	local Q, G = ns.Queue, ns.Guard
-	local bought = (d and Q and Q.Ledger and Q.Ledger().bought) or {}
+	local bought = (d and Q and Q.KeptLedger and Q.KeptLedger().bought) or {}
 
 	-- Buy: the plan's complete sets (an older app's lines one by one), then
 	-- the bargains and the trades between houses, all within the gold less
 	-- the plan's reserve: the quantities of the auction house's list here
 	-- (AuctionQueue.lua), the merchant's for the plan's merchant reagents.
-	local sets = d and ns.Sets and ns.Sets.Compute() or nil
+	local sets = d and ns.Sets and ns.Sets.Current() or nil
 	local entry
-	for _, e in ipairs(Q and Q.BuyList and (Q.BuyList(true)) or {}) do
+	for _, e in ipairs(Q and Q.KeptBuyList and Q.KeptBuyList() or {}) do
 		if e.i == itemID and (tonumber(e.need) or 0) > 0 and not (e.level and not e.set) then entry = e break end
 	end
 	if entry and entry.kind == "deal" then
@@ -420,8 +432,8 @@ function N.Verdict(itemID, link, o)
 		if left == nil then return need end
 		return math.min(need, math.floor(math.max(0, left) / math.max(1, max)))
 	end
-	local deals = Q and Q.Deals and Q.Deals() or {}
-	for _, l in ipairs(Q and Q.HouseMatches and (Q.HouseMatches()) and {} or deals) do
+	local deals = Q and Q.Deals and kept("native:deals", readDeals) or {}
+	for _, l in ipairs(Q and Q.HouseMatches and kept("native:house", readHouse) and {} or deals) do
 		if l.i == itemID and positive(l.n) and positive(l.max) then
 			local need = within(l.n - (bought[itemID] or 0), l.max)
 			if need > 0 then
@@ -446,7 +458,7 @@ function N.Verdict(itemID, link, o)
 	if reagent then return { text = reagent, color = how == "wait" and ORANGE or GREY, kind = how == "wait" and "wait" or "keep" } end
 
 	-- Craft.
-	local planned = plannedCrafts(lists)
+	local planned = kept("native:crafts", readCrafts)
 	for _, k in ipairs(planned) do
 		if k.sch.out == itemID then
 			-- Under it, how long the batch takes to sell behind the units on sale.
@@ -466,7 +478,7 @@ function N.Verdict(itemID, link, o)
 
 	-- Sell. Not what was bought to disenchant: its word is the disenchant
 	-- line's (Disenchant.lua).
-	local toDisenchant = (ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {})[itemID] ~= nil
+	local toDisenchant = (ns.Disenchant and ns.Disenchant.Held and kept("native:held", readHeld) or {})[itemID] ~= nil
 	local noSale = bound or toDisenchant
 	for _, l in ipairs(noSale and {} or lists.posts or {}) do
 		if l.i == itemID and positive(l.normal) then
@@ -504,7 +516,7 @@ function N.Verdict(itemID, link, o)
 
 	-- What your professions still need: a material of the path to 300, the
 	-- recipe it learns, a recipe of yours not known yet. Never to sell.
-	local need = N.Needs(itemID)
+	local need = N.Needs(itemID, kept("native:needed", N.Needed))
 	if need and need.kind ~= "recipe" then
 		local held = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, true)) or 0
 		return { text = neededText(need, held), color = need.kind == "learn" and GOLD or GREY, kind = need.kind == "learn" and "recipe" or "keep" }

@@ -141,6 +141,27 @@ end
 -- ledger's lots still open, `paid`). { units, unit, total, held } or nil
 -- when no price paid is known.
 local function positiveNumber(v) return type(v) == "number" and v == v and v > 0 and v < 1e15 end
+
+-- The purchase record's lines by item ({ [item] = { line numbers, oldest
+-- first } }): what an item was bought for is read from its own lines, not
+-- from a walk of the whole record (up to 500 lines) at each tooltip. Kept
+-- under the stamp (ns.Memo: the record is among what moves it).
+local function linesByItem()
+	local log = ns.Queue and ns.Queue.Log and ns.db and ns.Queue.Log().log or {}
+	local out = {}
+	for k = 1, #log do
+		local e = log[k]
+		local i = type(e) == "table" and e.i
+		if i ~= nil then
+			local list = out[i]
+			if not list then list = {} out[i] = list end
+			list[#list + 1] = k
+		end
+	end
+	return { log = log, lines = out }
+end
+local NO_LINES = {}
+
 function ns.Paid(itemID, held)
 	if not itemID then return nil end
 	held = held or (ns.Sets and ns.Sets.Holdings()(itemID)) or ((C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, true)) or 0)
@@ -148,11 +169,12 @@ function ns.Paid(itemID, held)
 	local d = appData()
 	local basis = d and (tonumber(d.basis) or tonumber(d.generated)) or 0
 	local units, cost = 0, 0
-	local log = ns.Queue and ns.Queue.Log and ns.db and ns.Queue.Log().log or {}
+	local index = ns.Memo and ns.Memo("market:paid", linesByItem) or linesByItem()
+	local log, lines = index.log, index.lines[itemID] or NO_LINES
 	local guid = UnitGUID and UnitGUID("player")
-	for k = #log, 1, -1 do
+	for x = #lines, 1, -1 do
 		if units >= held then break end
-		local e = log[k]
+		local e = log[lines[x]]
 		local n, spent = type(e) == "table" and tonumber(e.n) or 0, type(e) == "table" and tonumber(e.s) or 0
 		if n > 0 and spent > 0 and e.i == itemID and (tonumber(e.at) or 0) > basis and (not e.c or not guid or e.c == guid) then
 			local take = math.min(n, held - units)
@@ -309,7 +331,7 @@ local function planLines(tooltip, itemID, posted)
 			return true
 		end
 	end
-	local sets = ns.Sets and appData() and ns.Sets.Compute()
+	local sets = ns.Sets and appData() and ns.Sets.Current()
 	local e = sets and ns.Sets.LineFor(sets, itemID)
 	if e and not e.vendor then
 		tooltip:AddDoubleLine(ns.T("Da comprare", "To buy"), string.format("%d  |cff888888%s %s|r", e.need, ns.T("al massimo", "at most"), money(tonumber(e.max) or 0)), 1, 0.82, 0, 1, 1, 1)
@@ -347,8 +369,7 @@ end
 -- a verdict, the gear's points, a disenchant's results, a recipe's
 -- figures, the plan's details, a coming event, where to find it, a
 -- merchant paying more) only while Shift is held.
-local function addLines(tooltip, itemID, link, data)
-	if not (ns.db and ns.db.settings.tooltip) or not itemID then return end
+local function build(tooltip, itemID, link, data, state, shift)
 	local min, market, sold = ns.GetPrice(itemID)
 	if link and ns.LearnStats then ns.LearnStats(link) end
 	local gain, changes, role, effects
@@ -358,8 +379,8 @@ local function addLines(tooltip, itemID, link, data)
 	if ns.EventFor then dir, event = ns.EventFor(itemID) end
 	-- A piece of gear: disenchant it, or sell it to a merchant or at
 	-- auction (Disenchant.lua); an essence worth converting first.
-	-- Where this copy is: worn (no advice to sell it), bound (no auction).
-	local state = ns.ItemState and ns.ItemState(data) or nil
+	-- Where this copy is (`state`): worn (no advice to sell it), bound (no
+	-- auction).
 	local De = ns.Disenchant
 	local de = De and De.Advice(itemID, link, data, state) or nil
 	local essence = De and De.EssenceLine(itemID) or nil
@@ -368,7 +389,6 @@ local function addLines(tooltip, itemID, link, data)
 	local paid = (not link or ns.VariantFromLink(link) == "") and ns.PaidLine and ns.PaidLine(itemID) or nil
 	-- A craft's product: what it fetches at auction and from a merchant.
 	local worth = (not link or ns.VariantFromLink(link) == "") and ns.WorthLine and ns.WorthLine(itemID) or nil
-	local shift = IsShiftKeyDown and IsShiftKeyDown() and true or false
 	-- Where to find it (World.lua): the world catalogue, loaded the first
 	-- time Shift asks for it.
 	local W = ns.World
@@ -439,6 +459,57 @@ local function addLines(tooltip, itemID, link, data)
 	-- Last, where the prices come from and how old they are.
 	if min then tooltip:AddLine("|cff666666" .. sourceLine(itemID, source, d) .. "|r") end
 	tooltip:Show()
+end
+
+-- While the mouse rests on an item the game draws its tooltip again
+-- several times a second: the same tooltip, the same item. The block each
+-- tooltip got last is kept with what it was for (the item, its link,
+-- Shift, the copy: worn, bound, not to disenchant) and given again to that
+-- tooltip drawing that item, until the stamp moves (ns.Stamp: the bags,
+-- the gold, the mail, a search, a scan, a purchase, …) and at most
+-- ns.MEMO_TTL seconds. Another item, or another tooltip, is worked out.
+local said = setmetatable({}, { __mode = "k" })
+local REPEATABLE = { AddLine = true, AddDoubleLine = true, Show = true }
+
+-- A stand-in for the tooltip: every call goes on to it, and the lines are
+-- noted in `calls` ({ method, count, arguments… }). A call that cannot
+-- simply be made again (anything but adding a line and showing) marks the
+-- block as one not to keep.
+local function recorder(tooltip, calls)
+	return setmetatable({}, { __index = function(_, method)
+		local v = tooltip[method]
+		if type(v) ~= "function" then return v end
+		return function(_, ...)
+			if REPEATABLE[method] then
+				calls[#calls + 1] = { method, select("#", ...), ... }
+			else
+				calls.other = true
+			end
+			return v(tooltip, ...)
+		end
+	end })
+end
+
+local function addLines(tooltip, itemID, link, data)
+	if not (ns.db and ns.db.settings.tooltip) or not itemID then return end
+	local state = ns.ItemState and ns.ItemState(data) or nil
+	local shift = IsShiftKeyDown and IsShiftKeyDown() and true or false
+	if not ns.Stamp then return build(tooltip, itemID, link, data, state, shift) end
+	local De = ns.Disenchant
+	local flagged = De and De.Flagged and De.Flagged(data) or false
+	local key = string.format("%s|%s|%s|%s|%s", tostring(itemID), link or "", shift and "1" or "0", state or "", flagged and "1" or "0")
+	local e = said[tooltip]
+	if e and e.key == key and ns.Fresh(e.stamp, e.at) then
+		-- (The stats of a piece seen are noted as on any showing.)
+		if link and ns.LearnStats then ns.LearnStats(link) end
+		for _, c in ipairs(e.calls) do tooltip[c[1]](tooltip, unpack(c, 3, c[2] + 2)) end
+		return
+	end
+	said[tooltip] = nil
+	local s, t = ns.Stamp(), ns.Clock()
+	local calls = {}
+	build(recorder(tooltip, calls), itemID, link, data, state, shift)
+	if not calls.other then said[tooltip] = { key = key, stamp = s, at = t, calls = calls } end
 end
 ns.TooltipLines = addLines
 

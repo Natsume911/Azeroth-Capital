@@ -251,6 +251,9 @@ function Q.Record(itemID, quantity, copper, vendor)
 	end
 	p.log[#p.log + 1] = entry
 	if #p.log > LOG_MAX then p.log = prune(p.log) end
+	-- What is held and still to buy changed: what was kept under the stamp
+	-- (the tooltip's plan) is worked out again.
+	if ns.Touch then ns.Touch() end
 end
 
 local function positive(v)
@@ -418,6 +421,20 @@ function Q.BuyList(all)
 	if why then status = status .. " " .. why .. "." end
 	if pathNote then status = status .. " " .. pathNote .. "." end
 	return list, budget, ledger.spent, status, sets
+end
+
+-- Q.BuyList(true)'s list and Q.Ledger() as they stand, kept under the
+-- stamp (ns.Memo) for the readers that ask again and again with nothing
+-- changed in between (an item's tooltip, drawn several times a second).
+-- Shared and read only: the queue and the chips build lists of their own.
+local function buyList() return (Q.BuyList(true)) end
+function Q.KeptBuyList()
+	if not ns.Memo then return buyList() end
+	return ns.Memo("queue:buy", buyList)
+end
+function Q.KeptLedger()
+	if not ns.Memo then return Q.Ledger() end
+	return ns.Memo("queue:ledger", Q.Ledger)
 end
 
 -- Each bargain of this house's list with the units the list over the

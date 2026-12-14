@@ -415,6 +415,18 @@ local frame = CreateFrame("Frame")
 ns.frame = frame
 local handlers = {}
 
+-- Events about a unit that the addon reads for the player alone: the
+-- casts (a disenchant, a craft, a farm's gathering, an enchant in a
+-- trade). Registered for "player" only, so the casts of every unit around
+-- (a raid, a capital's crowd) never reach the addon; on a client without
+-- RegisterUnitEvent they are registered whole and the others' are dropped
+-- before any handler runs.
+local PLAYER_ONLY = {
+	UNIT_SPELLCAST_START = true, UNIT_SPELLCAST_SUCCEEDED = true,
+	UNIT_SPELLCAST_FAILED = true, UNIT_SPELLCAST_INTERRUPTED = true,
+}
+ns.PLAYER_ONLY = PLAYER_ONLY
+
 -- Registers `fn` for `event`. Events this client does not know are
 -- skipped instead of raising an error.
 function ns.On(event, fn)
@@ -424,7 +436,11 @@ function ns.On(event, fn)
 		if C_EventUtils and C_EventUtils.IsEventValid then
 			valid = C_EventUtils.IsEventValid(event)
 		end
-		if valid then pcall(frame.RegisterEvent, frame, event) end
+		if valid then
+			local unitOnly = PLAYER_ONLY[event] and type(frame.RegisterUnitEvent) == "function"
+				and pcall(frame.RegisterUnitEvent, frame, event, "player")
+			if not unitOnly then pcall(frame.RegisterEvent, frame, event) end
+		end
 	end
 	table.insert(handlers[event], fn)
 end
@@ -432,10 +448,139 @@ end
 frame:SetScript("OnEvent", function(_, event, ...)
 	local list = handlers[event]
 	if not list then return end
+	-- Another unit's cast (a client that registered the event whole): no
+	-- handler wants it. A unit the client keeps secret goes to the
+	-- handlers, which leave it alone themselves.
+	if PLAYER_ONLY[event] then
+		local unit = ...
+		if not ns.Secret(unit) and unit ~= "player" then return end
+	end
 	for _, fn in ipairs(list) do
 		ns.Safe(fn, event, ...)
 	end
 end)
+
+-- ------------------------------------------------------------ the stamp
+-- An item's tooltip reads the plan (the sets to buy, the buy list, what is
+-- held, what the professions need) and the prices: worked out on every
+-- call, while the mouse rests on an item (the game draws its tooltip
+-- several times a second), that is milliseconds each time. What they come
+-- from changes far less often: the bags, the gold, the mail, the auction
+-- house's answers, a merchant, a trade, the gear, the professions, the
+-- app's data, a scan, a purchase, a setting. A result is kept under a
+-- stamp (ns.Memo) that moves whenever one of them may have changed:
+--   * an event that says so (STAMP_EVENTS);
+--   * ns.Touch(), from the code that changes one (a purchase recorded);
+--   * a change of what is cheap to look at on each read (`look`): the
+--     app's data and its lists, the gold, the character and its mail,
+--     bags, bank and professions, the saved data, its purchases, scans and
+--     settings, the language.
+-- Kept at most ns.MEMO_TTL seconds whatever happens, for a change nothing
+-- announced.
+ns.MEMO_TTL = 1
+local stamp = 0
+
+function ns.Touch()
+	stamp = stamp + 1
+end
+
+local STAMP_EVENTS = {
+	"BAG_UPDATE_DELAYED", "PLAYER_MONEY", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP",
+	"BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED",
+	"MAIL_SHOW", "MAIL_INBOX_UPDATE", "MAIL_CLOSED", "UPDATE_PENDING_MAIL",
+	"AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "OWNED_AUCTIONS_UPDATED",
+	"COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_ADDED",
+	"COMMODITY_PURCHASE_SUCCEEDED", "AUCTION_HOUSE_PURCHASE_COMPLETED",
+	"MERCHANT_SHOW", "MERCHANT_UPDATE", "MERCHANT_CLOSED",
+	"TRADE_SHOW", "TRADE_CLOSED", "TRADE_ACCEPT_UPDATE",
+	"TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_CLOSE", "TRADE_SKILL_ITEM_CRAFTED_RESULT",
+	"NEW_RECIPE_LEARNED", "SKILL_LINES_CHANGED", "UNIT_SPELLCAST_SUCCEEDED", "LOOT_CLOSED", "ZONE_CHANGED_NEW_AREA",
+	"GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT",
+}
+ns.STAMP_EVENTS = STAMP_EVENTS
+
+-- What is cheap to look at, as last seen: a change of any moves the stamp.
+-- The app's lists are looked at by their tables and their lengths; of the
+-- settings (changed in place by the options and /ac), those the plan is
+-- worked out with.
+local LISTS = { "shopping", "posts", "crafts", "deals", "carry", "plan" }
+local SETTINGS = { "levelSure", "ruleset", "lang" }
+local seen, looking = {}, {}
+local function look()
+	local db = ns.db
+	local guid = UnitGUID and UnitGUID("player")
+	local c = db and guid and type(db.characters) == "table" and db.characters[guid] or nil
+	if type(c) ~= "table" then c = nil end
+	local p = db and db.purchases
+	local log = type(p) == "table" and p.log or nil
+	local mail = c and c.mail
+	local d = type(AzerothCapitalAppData) == "table" and AzerothCapitalAppData or nil
+	local now = looking
+	now[1], now[2], now[3], now[4] = AzerothCapitalAppData, (GetMoney and GetMoney()) or 0, guid, db
+	now[5], now[6], now[7] = p, log, type(log) == "table" and #log or 0
+	now[8], now[9] = db and db.scan, db and db.scans
+	now[10] = db and type(db.scan) == "table" and db.scan.at or nil
+	now[11], now[12], now[13] = c, mail, type(mail) == "table" and #mail or 0
+	now[14] = c and type(c.seen) == "table" and c.seen.mail or nil
+	now[15], now[16], now[17] = c and c.bags, c and c.bank, c and c.professions
+	now[18], now[19] = db and db.settings, db and db.schematics
+	now[20] = ns.Session and ns.Session.startMoney
+	now[21] = isItalian
+	now[22], now[23], now[24], now[25] = d and d.generated, d and d.basis, d and d.market, d and d.chars
+	local lists = d and ns.Lists() or nil
+	local n = 25
+	for _, field in ipairs(LISTS) do
+		local l = lists and lists[field]
+		now[n + 1], now[n + 2] = l, type(l) == "table" and #l or 0
+		n = n + 2
+	end
+	local settings = db and type(db.settings) == "table" and db.settings or nil
+	for _, key in ipairs(SETTINGS) do
+		n = n + 1
+		now[n] = settings and settings[key]
+	end
+	local changed = false
+	for i = 1, n do
+		if seen[i] ~= now[i] then
+			seen[i] = now[i]
+			changed = true
+		end
+	end
+	if changed then stamp = stamp + 1 end
+end
+
+-- The stamp now: it moved since a result was kept, the result is stale.
+function ns.Stamp()
+	look()
+	return stamp
+end
+
+-- The game's clock (seconds, with fractions); the server's whole seconds
+-- where there is none.
+function ns.Clock()
+	return (GetTime and GetTime()) or ns.Now()
+end
+
+-- Whether a result kept at stamp `s`, clock `at`, still holds.
+function ns.Fresh(s, at)
+	local t = ns.Clock()
+	return s == ns.Stamp() and t >= at and t - at < ns.MEMO_TTL
+end
+
+-- `fn()`, worked out once per stamp (and at most ns.MEMO_TTL seconds old)
+-- and kept under `key`. The value is shared: whoever gets it reads it and
+-- never changes it.
+local memos = {}
+function ns.Memo(key, fn)
+	local m = memos[key]
+	if m and ns.Fresh(m.stamp, m.at) then return m.value end
+	local s, t = ns.Stamp(), ns.Clock()
+	local value = fn()
+	memos[key] = { stamp = s, at = t, value = value }
+	return value
+end
+
+for _, event in ipairs(STAMP_EVENTS) do ns.On(event, ns.Touch) end
 
 ns.On("ADDON_LOADED", function(_, name)
 	if name ~= ns.name then return end

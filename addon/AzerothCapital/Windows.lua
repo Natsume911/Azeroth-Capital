@@ -82,6 +82,7 @@ function W.Place(key)
 	-- starts from this moment.
 	e.host = e.station and W.Host(e.station) and true or nil
 	e.talking = e.station and W.Interacting(e.station) or nil
+	if e.station then W.Wake() end
 end
 
 -- Registers a panel: `key` names it (and its saved position), `station`
@@ -112,6 +113,8 @@ function W.Attach(f, key, station, default)
 	handle:SetScript("OnDragStart", start)
 	handle:SetScript("OnDragStop", stop)
 	f.dragHandle = handle
+	-- Shown by any way at all: its checks start (see the ticker below).
+	if station and f.HookScript then f:HookScript("OnShow", function() W.Wake() end) end
 	return f
 end
 
@@ -187,11 +190,38 @@ ns.On("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", function(_, kind)
 end)
 
 -- A few times a second, each open panel is checked against its game window.
+-- Only while a panel that belongs to a game window is open: with none open
+-- the frame has no OnUpdate script at all (the game calls a frame's script
+-- every frame drawn). A panel waking it: shown (its OnShow), or placed
+-- (W.Place, called before every Show of the addon's own).
 local ticker = CreateFrame("Frame")
-local since = 0
-ticker:SetScript("OnUpdate", function(_, elapsed)
+W.ticker = ticker
+local since, ticking = 0, false
+
+-- Whether a panel that follows a game window is open.
+local function watching()
+	for _, e in pairs(W.all) do
+		if e.station and e.frame:IsShown() then return true end
+	end
+	return false
+end
+
+local function tick(_, elapsed)
 	since = since + (tonumber(elapsed) or 0)
 	if since < 0.2 then return end
 	since = 0
 	for key in pairs(W.all) do ns.Safe(W.Check, key) end
-end)
+	-- Every panel closed (W.Check has forgotten what each saw): the checks
+	-- stop until one opens again.
+	if not watching() then
+		ticker:SetScript("OnUpdate", nil)
+		ticking = false
+	end
+end
+
+-- Starts the checks (nothing when they run already).
+function W.Wake()
+	if ticking then return end
+	ticking = true
+	ticker:SetScript("OnUpdate", tick)
+end

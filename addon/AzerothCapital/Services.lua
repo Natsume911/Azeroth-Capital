@@ -548,6 +548,11 @@ local function description(spell)
 end
 
 local recipes = {}
+-- Recipes read before the client gave their description, by spell ({ rec,
+-- r }: the catalogue's record read, the recipe): read again they would
+-- say the same, so they are kept too, until a spell's text comes (the
+-- client loads several at once: any of them drops them all).
+local unread = {}
 
 -- The enchant a recipe makes, read from its name and description:
 -- { spell, name, key (folded name), slot, stat, nums (every number its
@@ -559,6 +564,8 @@ function S.Recipe(spell)
 	if r then return r end
 	local rec = ns.db and type(ns.db.effects) == "table" and ns.db.effects[spell]
 	if type(rec) ~= "table" then return nil end
+	local u = unread[spell]
+	if u and u.rec == rec then return u.r end
 	local name = clean(rec.name or ("#" .. tostring(spell)))
 	local desc = description(spell)
 	local key = fold(name)
@@ -586,14 +593,17 @@ function S.Recipe(spell)
 		if RANKS[w] then rank = RANKS[w] end
 	end
 	r = { spell = spell, name = name, key = key, slot = slot, stat = stat, nums = nums, bonus = bonus, rank = rank, desc = desc ~= nil, r = type(rec.r) == "table" and rec.r or {} }
-	-- Kept once its description is read; read again until then.
-	if desc then recipes[spell] = r end
+	-- Kept for good once its description is read; until then, until a
+	-- spell's text comes.
+	if desc then recipes[spell] = r else unread[spell] = { rec = rec, r = r } end
 	return r
 end
 
 -- The description came: the recipe is read again.
 function S.SpellText(spell)
 	if spell then recipes[spell] = nil else recipes = {} end
+	unread = {}
+	S.ForgetKnown()
 	-- The buyer's list is made again when it holds that spell.
 	if not spell or (ns.db and type(ns.db.effects) == "table" and ns.db.effects[spell]) then S.catalogue = nil end
 	if S.frame and S.frame:IsShown() and ns.Debounce then ns.Debounce("services", 0.5, S.Refresh) end
@@ -612,28 +622,74 @@ local function enchanting(prof)
 	return ns.ProfessionSlug ~= nil and ns.ProfessionSlug(prof) == "enchanting"
 end
 
--- The enchants this character knows.
-function S.Known()
+-- The enchants known and whether the character enchants are asked for
+-- every chat message, and working them out reads every recipe the
+-- character knows: they are kept (`kept`) until what they come from
+-- changes. The events that announce a change drop them (a profession
+-- window read, a recipe learned, a skill line, a spell's text: see the
+-- events at the end), and so does any change of the tables they are read
+-- from: another character, another recipe list or catalogue, a recipe
+-- more or less.
+local kept -- { list, enchanter, c, recipes, effects, n }
+
+-- Drops what is kept: worked out again when next asked.
+function S.ForgetKnown()
+	kept = nil
+end
+
+local function count(t)
+	local n = 0
+	for _ in pairs(t) do n = n + 1 end
+	return n
+end
+
+-- What is kept, worked out again when it no longer holds.
+local function current()
 	local c = charRecord()
-	local effects = ns.db and type(ns.db.effects) == "table" and ns.db.effects or {}
-	local out = {}
-	for spell in pairs(c and type(c.recipes) == "table" and c.recipes or {}) do
-		local rec = effects[spell]
+	local recipes = c and type(c.recipes) == "table" and c.recipes or nil
+	local effects = ns.db and type(ns.db.effects) == "table" and ns.db.effects or nil
+	local n = recipes and count(recipes) or 0
+	local k = kept
+	if k and k.c == c and k.recipes == recipes and k.effects == effects and k.n == n then return k end
+	local list, catalogue = {}, effects or {}
+	for spell in pairs(recipes or {}) do
+		local rec = catalogue[spell]
 		if type(rec) == "table" and enchanting(rec.prof) then
 			local r = S.Recipe(spell)
-			if r then out[#out + 1] = r end
+			if r then list[#list + 1] = r end
 		end
 	end
-	table.sort(out, function(a, b) return a.spell < b.spell end)
-	return out
+	table.sort(list, function(a, b) return a.spell < b.spell end)
+	k = { list = list, c = c, recipes = recipes, effects = effects, n = n }
+	kept = k
+	return k
+end
+
+-- The enchants this character knows, by spell. The list is shared: a
+-- caller that reorders or changes it makes its own copy.
+function S.Known()
+	return current().list
+end
+
+-- Whether the character of what is kept (`k`) enchants: the profession,
+-- or an enchant known. Kept with it.
+local function enchants(k)
+	if k.enchanter == nil then
+		local D = ns.Disenchant
+		k.enchanter = (D and D.Rank and D.Rank() ~= nil) or #k.list > 0
+	end
+	return k.enchanter
 end
 
 -- Whether this character enchants: the profession, or an enchant known
--- (`known`: S.Known(), when the caller has it).
-function S.Enchanter(known)
-	local D = ns.Disenchant
-	if D and D.Rank and D.Rank() ~= nil then return true end
-	return #(known or S.Known()) > 0
+-- (`list`: the enchants known, when the caller worked them out).
+function S.Enchanter(list)
+	if list then
+		local D = ns.Disenchant
+		if D and D.Rank and D.Rank() ~= nil then return true end
+		return #list > 0
+	end
+	return enchants(current())
 end
 
 -- Whether `a` is a higher rank than `b`: the figure its description says,
@@ -1735,7 +1791,8 @@ end
 -- The enchants known, to choose from: by slot and stat, the highest rank
 -- first.
 function S.KnownChoices()
-	local list = S.Known()
+	local list = {}
+	for i, r in ipairs(S.Known()) do list[i] = r end
 	table.sort(list, function(a, b)
 		local ra, rb = SLOT_RANK[a.slot or "other"] or 99, SLOT_RANK[b.slot or "other"] or 99
 		if ra ~= rb then return ra < rb end
@@ -1960,10 +2017,14 @@ function S.OnChat(event, msg, sender, _, _, _, _, zoneChannelID, channelIndex, c
 		return nil
 	end
 	if type(msg) ~= "string" or type(sender) ~= "string" or sender == "" or own(sender, guid) then return nil end
-	local known = S.Known()
-	local enchanter = S.Enchanter(known)
 	msg = cut(msg, S.MAX_READ)
+	-- The cheap tests first (the flag is kept with the enchants known, see
+	-- S.Known): a character without Enchanting reads only what may be an
+	-- advert, and never needs the enchants.
+	local k = current()
+	local enchanter = enchants(k)
 	if not enchanter and not mayAdvertise(msg) then return nil end
+	local known = enchanter and k.list or {}
 	local now = ns.Now()
 	local read = S.Read(msg, event == "CHAT_MSG_WHISPER")
 	if read.seller then
@@ -4282,6 +4343,20 @@ end
 ns.On(S.SENT_EVENT, function(_, msg, target) S.OnWhisperSent(msg, target) end)
 ns.On("PLAYER_REGEN_ENABLED", function() S.AfterCombat() end)
 ns.On("SPELL_TEXT_UPDATE", function(_, spellID) S.SpellText(tonumber(spellID)) end)
+-- What the enchants known come from changes: a profession window read, a
+-- recipe or a spell learned, a profession learned or left. Dropped at
+-- once, and again once Capture.lua wrote what it read (a moment after the
+-- last of these events: it waits up to 2 s for the burst to end).
+local settled = 0
+for _, event in ipairs({ "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_CLOSE", "NEW_RECIPE_LEARNED", "SKILL_LINES_CHANGED", "LEARNED_SPELL_IN_TAB" }) do
+	ns.On(event, function()
+		S.ForgetKnown()
+		if not (C_Timer and C_Timer.After) then return end
+		settled = settled + 1
+		local mine = settled
+		C_Timer.After(2.5, function() if settled == mine then S.ForgetKnown() end end)
+	end)
+end
 ns.On("TRADE_SHOW", function() S.OnTradeShow() end)
 for _, event in ipairs({ "TRADE_UPDATE", "TRADE_TARGET_ITEM_CHANGED", "TRADE_PLAYER_ITEM_CHANGED", "TRADE_MONEY_CHANGED" }) do
 	ns.On(event, function() S.OnTradeChanged() end)
