@@ -58,6 +58,10 @@ jobs:
       # sitemap entry without its page.
       - name: Build the site
         run: python3 site/build.py && python3 site/check.py
+      # The feedback form's function (Cloudflare Pages Functions), tested
+      # without any network call.
+      - name: Feedback function
+        run: node site/test_feedback.mjs
         env:
           SITE_DIST: site/dist
           # Optional repository variables: the ownership codes of Google
@@ -94,6 +98,11 @@ jobs:
           path: site/dist
           include-hidden-files: true
           retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site-functions
+          path: site/functions
+          retention-days: 3
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site/dist-gh
@@ -104,6 +113,7 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      FEEDBACK_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_FEEDBACK }}
       PROJECT: ${{ vars.CLOUDFLARE_PROJECT || 'azeroth-capital' }}
       WRANGLER: wrangler@4.173.1
     steps:
@@ -121,6 +131,12 @@ jobs:
         with:
           name: site-cloudflare
           path: site
+      # Wrangler builds the functions in ./functions next to the site.
+      - if: steps.ready.outputs.ok == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: site-functions
+          path: functions
       - if: steps.ready.outputs.ok == 'true'
         uses: actions/setup-node@v4
         with:
@@ -132,6 +148,16 @@ jobs:
             echo "Project $PROJECT exists."
           else
             npx --yes "$WRANGLER" pages project create "$PROJECT" --production-branch main
+          fi
+      # The feedback form posts to the Discord feedback forum: its webhook
+      # is the function's secret (never in the site's files).
+      - name: Feedback webhook for the function
+        if: steps.ready.outputs.ok == 'true'
+        run: |
+          if [ -n "$FEEDBACK_WEBHOOK" ]; then
+            printf '%s' "$FEEDBACK_WEBHOOK" | npx --yes "$WRANGLER" pages secret put DISCORD_WEBHOOK_FEEDBACK --project-name "$PROJECT"
+          else
+            echo "::notice::DISCORD_WEBHOOK_FEEDBACK is missing: the feedback form answers that it is not available."
           fi
       - name: Publish
         if: steps.ready.outputs.ok == 'true'

@@ -4,7 +4,9 @@ The site at [azerothcapital.com](https://azerothcapital.com/): static HTML and C
 
 ```bash
 python3 site/build.py      # → site/dist
-python3 site/check.py      # links, anchors, canonical and hreflang, titles, JSON-LD, sitemap, llms.txt
+python3 site/check.py      # links, anchors, canonical and hreflang, titles, JSON-LD, share images, sitemap, llms.txt
+node site/test_feedback.mjs  # the feedback function, with Discord replaced by a fake
+node site/og.js            # the share images, after adding or renaming a page or a guide (Playwright)
 ```
 
 ## Pages
@@ -20,6 +22,8 @@ Each page is a folder (`/addon/`, `/it/addon/`):
 | `/download/` | the three downloads, requirements, install steps, checksums |
 | `/guides/`, `/guides/<slug>/` | the guides, from `content/guides/<lang>/<slug>.md` |
 | `/faq/`, `/changelog/`, `/about/`, `/privacy/` | questions and answers, the latest six versions of `CHANGELOG.md`, the project, privacy |
+| `/feedback/` | the feedback form (bug, idea or question), sent to the Discord server's #feedback forum |
+| `/press/` | the press kit: descriptions, key facts, logos and screenshots to download |
 | `/404.html` | the page for any missing address, both languages |
 
 ## Where things live
@@ -27,6 +31,9 @@ Each page is a folder (`/addon/`, `/it/addon/`):
 - **Texts:** `content.py`, in English and Italian (`T`, with the pages' own texts in `PAGES`). Every text says what the product does today; no testimonials, no made-up numbers.
 - **Guides:** `content/guides/en/<slug>.md` and `content/guides/it/<slug>.md`, the same slug in both languages. Each opens with `title`, `description`, `date`, `updated` and `order` between `---` lines (one `key: value` per line, the value is everything after the first colon). The body uses `##`/`###` headings, paragraphs, `-` and `1.` lists (one level of sub-items), `**bold**`, `*italic*`, `` `code` ``, `[links](/guides/…/)` and `>` quotes. A guide missing in one language is left out of that language.
 - **Styles and fonts:** `assets/site.css` (dark only, the app's Obsidian and gold), published under a name that changes with its content (`assets/build/site-<hash>.css`); Cinzel in `assets/fonts` (SIL OFL 1.1).
+- **Share images:** `assets/og/<lang>-<page>.png` (1200×630, `en-home.png`, `it-guides-sell-enchants.png`), drawn by `node site/og.js` from the list `python3 site/build.py --og-manifest` prints: the page's title in Cinzel, a line from its description, and a screenshot beside them on the home, app, enchanting and download pages. A page without its own image uses `assets/og.png`. Run it after adding or renaming a page or a guide and commit the images (it needs Playwright; Pillow, when present, brings each image down to 256 colours, 70 to 115 KB).
+- **Press kit files:** `assets/press/`: the logos for dark and light backgrounds (PNG and SVG) and the icon's SVG from `docs/brand/`, and four English screenshots (JPEG) from `docs/screenshots/`.
+- **Feedback function:** `functions/api/feedback.js`, a Cloudflare Pages Function at `/api/feedback` (deployed from a `functions/` folder beside the built site). It forwards the form to the Discord webhook in the secret `DISCORD_WEBHOOK_FEEDBACK` as a new post of the #feedback forum (its title `[Bug] …`), and stores nothing. It refuses a body over 8 KB, a message outside 10 to 2000 characters, a contact over 100, and a form sent less than 3 seconds after its page loaded; a filled honeypot gets an "ok" and nothing is sent; mentions cannot ping and links show no preview. The form fills the version, platform and client from the link that opened it (`/feedback/?v=0.12.1&p=addon&c=1.60`; `p` is `addon`, `mac`, `windows` or `site`). Its tests are `test_feedback.mjs`, outside `functions/`, which Pages would turn into routes.
 - **Screenshots:** `assets/shot-<name>[-it]-<2000|1000>.webp`, the app's window on the fictional demo market in the dark theme, made with `scripts/screenshots-window.cjs` and converted with `python3 site/webp.py <file> <name>` (Pillow). The README's and CurseForge's English screenshots are in `docs/screenshots/`.
 
 ## For search engines and language models
@@ -38,7 +45,8 @@ The build writes, besides the pages:
 - `sitemap.xml` with the alternates of each page and the dates of the guides, the changelog and the latest release;
 - `robots.txt`, open to every crawler, with `Content-Signal: search=yes, ai-input=yes, ai-train=yes`;
 - `llms.txt` (facts and links) and `llms-full.txt` (every English page in one file), and a Markdown twin of every page at its address plus `index.html.md` (`/addon/index.html.md`), linked from the page's head;
-- for Cloudflare Pages: `_headers` (security headers, caching for fonts and the stylesheet, the Markdown and text types, no indexing on `*.pages.dev`) and `_redirects` (the old `.html` addresses to the new ones).
+- a share image per page and language (`og:image`, `twitter:image`), and the Discord server in the `Organization`'s `sameAs`;
+- for Cloudflare Pages: `_headers` (security headers, caching for fonts and the stylesheet, the Markdown and text types, no caching of `/api/*`, no indexing on `*.pages.dev`) and `_redirects` (the old `.html` addresses to the new ones).
 
 ## Settings
 

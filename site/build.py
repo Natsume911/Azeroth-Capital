@@ -41,6 +41,7 @@ RAW = "https://raw.githubusercontent.com/Natsume911/Azeroth-Capital/main"
 DOWNLOAD = REPO + "/releases/latest"
 ISSUES = REPO + "/issues"
 CURSEFORGE = "https://www.curseforge.com/wow/addons/azeroth-capital"
+DISCORD = "https://discord.gg/Mbw7CKqhy"
 # Ownership codes from Google Search Console and Bing Webmaster Tools, when
 # set (repository variables of the same names): they go in every page.
 VERIFY = [("google-site-verification", os.environ.get("GOOGLE_SITE_VERIFICATION", "")), ("msvalidate.01", os.environ.get("BING_SITE_VERIFICATION", ""))]
@@ -342,6 +343,10 @@ class Page:
         self.preload = kw.get("preload", "")
         self.nav = kw.get("nav", "")
         self.script = kw.get("script", "")
+        # Its share image (site/og.js draws it): a title, a line under it,
+        # and the screenshot beside them, if any.
+        self.og_title = kw.get("og_title", "")
+        self.og_shot = kw.get("og_shot", "")
 
     @property
     def up(self):
@@ -361,6 +366,18 @@ class Page:
 
 
 EXISTS = set()  # (lang, key) of every page built
+OG_DIR = os.path.join(HERE, "assets", "og")
+
+
+def og_file(lang, key):
+    """The share image's file name for page `key` in `lang` (site/og.js)."""
+    return f"{lang}-{key.strip('/').replace('/', '-') or 'home'}.png"
+
+
+def og_image(p):
+    """The absolute address of a page's share image: its own when drawn."""
+    name = og_file(p.lang, p.key)
+    return SITE + "assets/og/" + name if not p.noindex and os.path.isfile(os.path.join(OG_DIR, name)) else SITE + "assets/og.png"
 CSS = ""  # the stylesheet's file name under assets/, with its hash
 
 
@@ -428,6 +445,14 @@ def cta_band(p):
             + ctas(("primary big", p.href(p.lang, "download/"), t["cta"]), ("big", CURSEFORGE, t["cf_button"])) + "</div></section>")
 
 
+def community_band(p):
+    """Discord and the feedback page, side by side."""
+    t = T[p.lang]
+    return (f'<section class="section community"><div class="wrap narrow center"><div class="ficon big">{icon("chat")}</div>'
+            f'<p class="kicker">{esc(t["community_kicker"])}</p><h2>{esc(t["community_title"])}</h2><p class="lead">{esc(t["community_text"])}</p>'
+            + ctas(("primary", DISCORD, t["community_discord"]), ("", p.href(p.lang, "feedback/"), t["community_feedback"])) + "</div></section>")
+
+
 def breadcrumbs(p):
     if not p.crumbs:
         return ""
@@ -467,7 +492,7 @@ def org():
     return {
         "@type": "Organization", "@id": SITE + "#organization", "name": "Azeroth Capital", "url": SITE,
         "logo": {"@type": "ImageObject", "url": SITE + "assets/icon-1024.png", "width": 1024, "height": 1024},
-        "sameAs": [REPO, CURSEFORGE],
+        "sameAs": [REPO, CURSEFORGE, DISCORD],
     }
 
 
@@ -541,13 +566,14 @@ def head(p):
 <meta property="og:url" content="{canonical}">
 <meta property="og:title" content="{esc(p.title)}">
 <meta property="og:description" content="{esc(p.description)}">
-<meta property="og:image" content="{SITE}assets/og.png">
+<meta property="og:image" content="{og_image(p)}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{esc(p.title)}">
 <meta name="twitter:description" content="{esc(p.description)}">
-<meta name="twitter:image" content="{SITE}assets/og.png">
+<meta name="twitter:image" content="{og_image(p)}">
+<meta property="og:image:alt" content="{esc(p.og_title or p.title)}">
 {verify}<link rel="icon" type="image/png" href="{p.asset('favicon.png')}">
 <link rel="apple-touch-icon" href="{p.asset('apple-touch-icon.png')}">
 {canon}{alternates}<link rel="preload" href="{p.asset('fonts/cinzel-latin-600-normal.woff2')}" as="font" type="font/woff2" crossorigin>
@@ -564,6 +590,7 @@ def header(p):
         f'<a href="{p.href(p.lang, key)}"{" aria-current=\"page\"" if p.nav == key else ""}>{esc(t[label])}</a>' for key, label in NAV
     )
     lang_link = f'<a class="lang" href="{p.href(other, switch_key)}" hreflang="{other}" lang="{other}">{esc(t["other_lang"])}</a>'
+    discord = f'<a class="lang discord" href="{DISCORD}" title="{esc(t["discord_label"])}">{icon("chat")}<span>Discord</span></a>'
     download = f'<a class="btn primary small" href="{p.href(p.lang, "download/")}">{esc(t["nav_download"])}</a>'
     return f"""<body>
 <a class="skip" href="#main">{esc(t['skip'])}</a>
@@ -571,9 +598,9 @@ def header(p):
   <div class="top-in">
     <a class="brand" href="{p.href(p.lang, '')}"><img src="{p.asset('mark.svg')}" alt="" width="28" height="29"><span>AZEROTH <em>CAPITAL</em></span></a>
     <nav class="nav" aria-label="{esc(t['menu'])}">{links}</nav>
-    <div class="top-actions">{lang_link}{download}
+    <div class="top-actions">{discord}{lang_link}{download}
       <details class="mnav"><summary aria-label="{esc(t['menu'])}">{icon('menu')}</summary>
-        <nav aria-label="{esc(t['menu'])}">{links}<a href="{p.href(p.lang, 'download/')}">{esc(t['nav_download'])}</a>{lang_link}</nav>
+        <nav aria-label="{esc(t['menu'])}">{links}<a href="{p.href(p.lang, 'download/')}">{esc(t['nav_download'])}</a><a href="{DISCORD}">Discord</a>{lang_link}</nav>
       </details>
     </div>
   </div>
@@ -591,7 +618,7 @@ def footer(p):
     cols = (
         col(t["foot_product"], [(t["nav_addon"], p.href(L, "addon/")), (t["nav_app"], p.href(L, "app/")), (t["nav_enchanting"], p.href(L, "enchanting/")), (t["nav_download"], p.href(L, "download/"))])
         + col(t["foot_resources"], [(t["nav_guides"], p.href(L, "guides/")), (t["nav_faq"], p.href(L, "faq/")), (t["nav_changelog"], p.href(L, "changelog/")), (t["foot_llms"], p.up + "llms.txt")])
-        + col(t["foot_project"], [(t["nav_about"], p.href(L, "about/")), ("GitHub", REPO), ("CurseForge", CURSEFORGE), (t["about_issues"], ISSUES)])
+        + col(t["foot_project"], [(t["nav_about"], p.href(L, "about/")), ("Discord", DISCORD), (t["nav_feedback"], p.href(L, "feedback/")), (t["nav_press"], p.href(L, "press/")), ("GitHub", REPO), ("CurseForge", CURSEFORGE)])
         + col(t["foot_legal"], [(t["nav_privacy"], p.href(L, "privacy/"))])
     )
     script = f"<script>{p.script}</script>\n" if p.script else ""
@@ -733,6 +760,7 @@ def home(lang, guides):
     {ctas(("", p.href(lang, "faq/"), t["more_faq"]))}
   </div>
 </section>
+{community_band(p)}
 {cta_band(p)}"""
     p.md = "\n\n".join([
         f"# Azeroth Capital\n\n> {t['description']}",
@@ -745,6 +773,7 @@ def home(lang, guides):
         f"## {t['alone_title']}\n\n" + "\n\n".join(f"### {a}\n\n{md_list(items)}" for a, items in t["alone"]),
         f"## {t['trust_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in t["trust"]),
         f"## {t['dl_title']}\n\n{url(lang, 'download/')}",
+        f"## {t['community_title']}\n\n{t['community_text']}\n\n- Discord: {DISCORD}\n- {t['nav_feedback']}: {url(lang, 'feedback/')}",
     ])
     return p
 
@@ -945,6 +974,7 @@ def download_page(lang):
   <div class="wrap">
     {section_head(t['dl_after_title'])}
     <ol class="steps-grid">{steps}</ol>
+    <p class="note center">{esc(t['dl_help'])} <a href="{DISCORD}">Discord</a> · <a href="{p.href(lang, 'feedback/')}">{esc(t['nav_feedback'])}</a></p>
   </div>
 </section>
 <section class="section">
@@ -961,7 +991,7 @@ Get-FileHash .\\AzerothCapital-Windows-Setup.exe -Algorithm SHA256</code></pre>
     cards_md = "\n\n".join(f"### {name} ({system})\n\n{needs}. {how}\n\n- {rel[kind][0]}" for kind, system, name, needs, how in t["dl_items"])
     p.md = "\n\n".join([
         f"# {t['dl_h1']}", lead, cards_md, f"- CurseForge: {CURSEFORGE}\n- {t['dl_all']}: {DOWNLOAD}",
-        f"## {t['dl_after_title']}\n\n" + "\n".join(f"{i + 1}. **{a}**: {b}" for i, (a, b) in enumerate(t["steps"])),
+        f"## {t['dl_after_title']}\n\n" + "\n".join(f"{i + 1}. **{a}**: {b}" for i, (a, b) in enumerate(t["steps"])) + f"\n\n{t['dl_help']} Discord: {DISCORD} · {t['nav_feedback']}: {url(lang, 'feedback/')}",
         f"## {t['dl_req_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in t["dl_req"]),
         f"## {t['dl_verify_title']}\n\n{t['dl_verify_text']}\n\n- macOS: `shasum -a 256 AzerothCapital-*.dmg`\n- Windows: `Get-FileHash .\\AzerothCapital-Windows-Setup.exe -Algorithm SHA256`",
     ])
@@ -988,7 +1018,7 @@ def guide_page(lang, guide, guides):
     p.ld = [{
         "@type": "Article", "@id": url(lang, key) + "#article", "headline": guide["title"], "description": guide["description"], "inLanguage": lang,
         "datePublished": guide["date"], "dateModified": guide["updated"], "mainEntityOfPage": {"@id": url(lang, key) + "#webpage"},
-        "image": SITE + "assets/og.png", "author": {"@id": SITE + "#organization"}, "publisher": {"@id": SITE + "#organization"},
+        "image": og_image(p), "author": {"@id": SITE + "#organization"}, "publisher": {"@id": SITE + "#organization"},
         "about": "World of Warcraft: Forever",
     }]
     others = [g for g in guides[lang] if g["slug"] != guide["slug"]]
@@ -1064,16 +1094,177 @@ def about_page(lang):
     <h2>{esc(t['about_data_title'])}</h2>
     <ul>{data}</ul>
     <p>{esc(t['footer_disclaimer'])}</p>
+    <h2>{esc(t['about_community_title'])}</h2>
+    <p>{esc(t['about_community'])}</p>
     <h2>{esc(t['about_contact_title'])}</h2>
     <p>{esc(t['about_contact'])}</p>
-    {ctas(("primary", ISSUES, t["about_issues"]), ("", CURSEFORGE, "CurseForge"), ("", REPO, "GitHub"))}
+    {ctas(("primary", DISCORD, "Discord"), ("", p.href(lang, "feedback/"), t["nav_feedback"]), ("", ISSUES, t["about_issues"]), ("", CURSEFORGE, "CurseForge"))}
   </div>
 </section>"""
     p.md = "\n\n".join([
         f"# {t['about_h1']}", t["about_lead"], "\n\n".join(f"## {a}\n\n{b}" for a, b in t["about_sections"]),
         f"## {t['about_rules_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in t["about_rules"]),
         f"## {t['about_data_title']}\n\n" + "\n".join(f"- [{a}]({h}): {b}" for a, h, b in t["about_data"]) + f"\n\n{t['footer_disclaimer']}",
-        f"## {t['about_contact_title']}\n\n{t['about_contact']}\n\n- GitHub: {ISSUES}\n- CurseForge: {CURSEFORGE}",
+        f"## {t['about_community_title']}\n\n{t['about_community']}\n\n- Discord: {DISCORD}",
+        f"## {t['about_contact_title']}\n\n{t['about_contact']}\n\n- Discord: {DISCORD}\n- {t['nav_feedback']}: {url(lang, 'feedback/')}\n- GitHub: {ISSUES}\n- CurseForge: {CURSEFORGE}",
+    ])
+    return p
+
+
+# The feedback form: fills the version, platform and client from the link
+# that opened the page (?v=0.12.1&p=addon&c=1.60), stamps the time the page
+# loaded, and sends without leaving the page. Without JavaScript the form
+# posts as it is and the function answers with a page.
+FEEDBACK_SCRIPT = (
+    "(function(){var f=document.getElementById('fb-form');if(!f)return;"
+    "var q=new URLSearchParams(location.search),k=function(x,n){return (x||'').replace(/[^A-Za-z0-9 ._()+-]/g,'').slice(0,n)};"
+    "var v=k(q.get('v'),40),c=k(q.get('c'),40),p=(q.get('p')||'').toLowerCase();"
+    "if(['addon','mac','windows','site'].indexOf(p)<0)p='site';"
+    "f.elements.v.value=v;f.elements.c.value=c;f.elements.p.value=p;f.elements.t.value=String(Date.now());"
+    "var parts=[p];if(v)parts.push('v'+v.replace(/^v/i,''));if(c)parts.push(f.dataset.client+' '+c);"
+    "document.getElementById('fb-meta-value').textContent=parts.join(' · ');"
+    "f.addEventListener('submit',function(e){e.preventDefault();"
+    "var s=document.getElementById('fb-status'),b=f.querySelector('button[type=submit]'),label=b.textContent;"
+    "b.disabled=true;b.textContent=f.dataset.sending;s.className='fb-status';s.textContent='';"
+    "fetch(f.action,{method:'POST',headers:{'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(new FormData(f)).toString()})"
+    ".then(function(r){return r.json().catch(function(){return {};}).then(function(j){return {ok:r.ok&&j.ok,j:j};});})"
+    ".then(function(x){if(x.ok){s.className='fb-status ok';s.textContent=f.dataset.ok;f.elements.message.value='';f.elements.contact.value='';f.elements.t.value=String(Date.now());}"
+    "else{s.className='fb-status err';s.textContent=x.j.error||f.dataset.error;}})"
+    ".catch(function(){s.className='fb-status err';s.textContent=f.dataset.error;})"
+    ".then(function(){b.disabled=false;b.textContent=label;});});})();"
+)
+
+
+def feedback_page(lang):
+    t = T[lang]
+    key = "feedback/"
+    title, description = t["page"][key]
+    p = Page(lang, key, title, description, crumbs=[(t["nav_feedback"], key)], script=FEEDBACK_SCRIPT)
+    types = "".join(
+        f'<label class="chip"><input type="radio" name="type" value="{v}"{" checked" if i == 0 else ""}><span>{esc(name)}</span></label>'
+        for i, (v, name) in enumerate(t["fb_types"])
+    )
+    other_links = {"discord": DISCORD, "issues": ISSUES, "curseforge": CURSEFORGE}
+    other = "".join(f'<a class="guide-card" href="{other_links[k]}"><h3>{esc(a)}</h3><p>{esc(b)}</p><span class="more">{esc(a)} {icon("arrow")}</span></a>' for a, b, k in t["fb_other"])
+    client = {"en": "client", "it": "client"}[lang]
+    p.body = page_hero(p, "", t["fb_h1"], t["fb_lead"], narrow=True) + f"""
+<section class="section tight">
+  <div class="wrap narrow">
+    <form id="fb-form" class="fb-form" method="post" action="/api/feedback" data-ok="{esc(t['fb_ok'])}" data-error="{esc(t['fb_error'])}" data-sending="{esc(t['fb_sending'])}" data-client="{client}">
+      <fieldset class="fb-types"><legend>{esc(t['fb_type'])}</legend>{types}</fieldset>
+      <div class="field">
+        <label for="fb-message">{esc(t['fb_message'])}</label>
+        <textarea id="fb-message" name="message" rows="7" minlength="10" maxlength="2000" required aria-describedby="fb-message-hint"></textarea>
+        <p class="hint" id="fb-message-hint">{esc(t['fb_message_hint'])}</p>
+      </div>
+      <div class="field">
+        <label for="fb-contact">{esc(t['fb_contact'])}</label>
+        <input id="fb-contact" name="contact" type="text" maxlength="100" autocomplete="nickname" aria-describedby="fb-contact-hint">
+        <p class="hint" id="fb-contact-hint">{esc(t['fb_contact_hint'])}</p>
+      </div>
+      <div class="hp" aria-hidden="true"><label for="fb-website">{esc(t['fb_hp'])}</label><input id="fb-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
+      <input type="hidden" name="v" value=""><input type="hidden" name="p" value="site"><input type="hidden" name="c" value=""><input type="hidden" name="t" value=""><input type="hidden" name="lang" value="{lang}">
+      <p class="fb-meta">{esc(t['fb_sent_with'])}: <span id="fb-meta-value">site</span></p>
+      <p class="hint">{esc(t['fb_public'])}</p>
+      <div class="fb-actions"><button class="btn primary" type="submit">{icon('send')}{esc(t['fb_send'])}</button></div>
+      <p id="fb-status" class="fb-status" role="status" aria-live="polite"></p>
+    </form>
+    <p class="note">{esc(t['fb_tip'])}</p>
+  </div>
+</section>
+<section class="section alt">
+  <div class="wrap">
+    {section_head(t['fb_other_title'])}
+    <div class="guide-grid">{other}</div>
+  </div>
+</section>"""
+    p.md = "\n\n".join([
+        f"# {t['fb_h1']}", t["fb_lead"],
+        f"- {t['fb_h1']}: {url(lang, key)} ({', '.join(n for _v, n in t['fb_types'])})",
+        t["fb_public"], t["fb_tip"],
+        f"## {t['fb_other_title']}\n\n" + "\n".join(f"- **{a}**: {b} {other_links[k]}" for a, b, k in t["fb_other"]),
+    ])
+    return p
+
+
+def png_size(path):
+    """(width, height) of a PNG file, from its header."""
+    with open(path, "rb") as f:
+        head = f.read(24)
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+
+
+PRESS_DIR = os.path.join(HERE, "assets", "press")
+
+
+def press_page(lang):
+    t = T[lang]
+    key = "press/"
+    title, description = t["page"][key]
+    p = Page(lang, key, title, description, crumbs=[(t["nav_press"], key)])
+    facts = list(t["press_facts"]) + [(t["press_version"], version())]
+    facts_html = "".join(f'<tr><th scope="row">{esc(a)}</th><td>{esc(b)}</td></tr>' for a, b in facts)
+    links = [(t["home"], url(lang)), (t["nav_download"], url(lang, "download/")), ("Discord", DISCORD), ("GitHub", REPO), ("CurseForge", CURSEFORGE), ("llms.txt", SITE + "llms.txt")]
+    links_html = "".join(f'<li><a href="{esc(h)}">{esc(a)}</a></li>' for a, h in links)
+
+    def logo(name, label, tone):
+        w, h = png_size(os.path.join(PRESS_DIR, name + ".png"))
+        files = f'<a href="{p.asset("press/" + name + ".png")}" download>PNG</a> · <a href="{p.asset("press/" + name + ".svg")}" download>SVG</a>'
+        return (f'<article class="asset"><div class="asset-preview {tone}"><img src="{p.asset("press/" + name + ".png")}" width="{w}" height="{h}" alt="{esc(label)}" loading="lazy" decoding="async"></div>'
+                f'<h3>{esc(label)}</h3><p class="files">{files}</p></article>')
+
+    icon_card = (f'<article class="asset"><div class="asset-preview dark"><img class="icon" src="{p.asset("icon-1024.png")}" width="1024" height="1024" alt="{esc(t["press_icon"])}" loading="lazy" decoding="async"></div>'
+                 f'<h3>{esc(t["press_icon"])}</h3><p class="files"><a href="{p.asset("icon-1024.png")}" download>PNG 1024</a> · <a href="{p.asset("press/icon.svg")}" download>SVG</a></p></article>')
+    shots = ""
+    for k, label in t["press_shots"]:
+        extra = f' · <a href="{p.asset("shot-" + k + "-it-2000.webp")}" download>WebP (italiano)</a>' if lang == "it" else ""
+        shots += (f'<article class="asset wide"><div class="asset-preview shot">{shot(p, k, label)}</div><h3>{esc(label)}</h3>'
+                  f'<p class="files"><a href="{p.asset("press/" + k + ".jpg")}" download>JPEG</a> · <a href="{p.asset("shot-" + k + "-2000.webp")}" download>WebP</a>{extra}</p></article>')
+    long_html = "".join(f"<p>{esc(x)}</p>" for x in t["press_long"])
+    p.body = page_hero(p, "", t["press_h1"], t["press_lead"], [("primary", "#assets", t["press_assets_title"]), ("", DISCORD, "Discord")], narrow=True) + f"""
+<section class="section tight">
+  <div class="wrap narrow prose">
+    <h2>{esc(t['press_oneliner_title'])}</h2>
+    <blockquote><p>{esc(t['press_oneliner'])}</p></blockquote>
+    <h2>{esc(t['press_short_title'])}</h2>
+    <p>{esc(t['press_short'])}</p>
+    <h2>{esc(t['press_long_title'])}</h2>
+    {long_html}
+    <h2>{esc(t['press_facts_title'])}</h2>
+    <div class="table-wrap"><table class="req">{facts_html}</table></div>
+    <h2>{esc(t['press_links_title'])}</h2>
+    <ul>{links_html}</ul>
+  </div>
+</section>
+<section class="section alt" id="assets">
+  <div class="wrap">
+    {section_head(t['press_assets_title'], t['press_assets_text'])}
+    <div class="asset-grid">{logo("logo-dark", t["press_logo_dark"], "dark")}{logo("logo-light", t["press_logo_light"], "light")}{icon_card}</div>
+    <div class="asset-grid shots">{shots}</div>
+  </div>
+</section>
+<section class="section">
+  <div class="wrap narrow prose">
+    <h2>{esc(t['press_contact_title'])}</h2>
+    <p>{esc(t['press_contact'])}</p>
+    {ctas(("primary", DISCORD, "Discord"), ("", ISSUES, t["about_issues"]))}
+    <p class="note">{esc(t['footer_disclaimer'])}</p>
+  </div>
+</section>"""
+    assets_md = "\n".join([
+        f"- {t['press_logo_dark']}: {SITE}assets/press/logo-dark.png ({SITE}assets/press/logo-dark.svg)",
+        f"- {t['press_logo_light']}: {SITE}assets/press/logo-light.png ({SITE}assets/press/logo-light.svg)",
+        f"- {t['press_icon']}: {SITE}assets/icon-1024.png ({SITE}assets/press/icon.svg)",
+    ] + [f"- {label}: {SITE}assets/press/{k}.jpg" for k, label in t["press_shots"]])
+    p.md = "\n\n".join([
+        f"# {t['press_h1']}", t["press_lead"],
+        f"## {t['press_oneliner_title']}\n\n> {t['press_oneliner']}",
+        f"## {t['press_short_title']}\n\n{t['press_short']}",
+        f"## {t['press_long_title']}\n\n" + "\n\n".join(t["press_long"]),
+        f"## {t['press_facts_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in facts),
+        f"## {t['press_links_title']}\n\n" + "\n".join(f"- {a}: {h}" for a, h in links),
+        f"## {t['press_assets_title']}\n\n{t['press_assets_text']}\n\n{assets_md}",
+        f"## {t['press_contact_title']}\n\n{t['press_contact']}\n\n- Discord: {DISCORD}\n- GitHub: {ISSUES}\n\n{t['footer_disclaimer']}",
     ])
     return p
 
@@ -1160,6 +1351,7 @@ def llms(pages, guides, full):
         f"- Website: {SITE} (Italian: {url('it')})",
         f"- Download: {url('en', 'download/')} (direct links: macOS app {rel['mac'][0]} ; Windows app {rel['win'][0]} ; addon only {rel['addon'][0]})",
         f"- The addon on CurseForge: {CURSEFORGE}",
+        f"- Community (Discord): {DISCORD}; feedback: {url('en', 'feedback/')}",
         f"- Source and releases: {REPO}",
         "",
     ]
@@ -1189,6 +1381,8 @@ def llms(pages, guides, full):
         "", "## Optional", "",
         f"- [Everything on one page]({SITE}llms-full.txt)",
         f"- [About the project]({twin('en', 'about/')})",
+        f"- [Press kit: descriptions, facts, logos and screenshots]({twin('en', 'press/')})",
+        f"- [Send feedback]({twin('en', 'feedback/')})",
         f"- [Privacy]({twin('en', 'privacy/')})",
         f"- [Changelog, latest versions]({twin('en', 'changelog/')})",
         f"- [Security notes]({RAW}/docs/SECURITY.md)",
@@ -1213,6 +1407,8 @@ def headers(pages):
         "  Cache-Control: public, max-age=31536000, immutable",
         "/assets/build/*",
         "  Cache-Control: public, max-age=31536000, immutable",
+        "/api/*",
+        "  Cache-Control: no-store",
         "/llms.txt",
         "  Content-Type: text/plain; charset=utf-8",
         "/llms-full.txt",
@@ -1315,6 +1511,9 @@ def copy_assets():
     for name in sorted(os.listdir(src)):
         if name.endswith((".webp", ".svg")) or name in ("favicon.png", "apple-touch-icon.png", "icon-1024.png", "og.png"):
             shutil.copy2(os.path.join(src, name), os.path.join(dst, name))
+    for folder in ("og", "press"):
+        if os.path.isdir(os.path.join(src, folder)):
+            shutil.copytree(os.path.join(src, folder), os.path.join(dst, folder))
     with open(os.path.join(src, "site.css"), "rb") as f:
         css = f.read()
     # The stylesheet lives one folder down: its fonts are one folder up.
@@ -1331,8 +1530,59 @@ def write(rel_path, text):
         f.write(text)
 
 
+# The screenshot beside a page's title on its share image.
+OG_SHOT = {"": "today", "app/": "production", "enchanting/": "services", "download/": "today"}
+OG_KICKER = {"addon/": "nav_addon", "app/": "nav_app", "enchanting/": "nav_enchanting", "download/": "nav_download", "guides/": "nav_guides",
+             "faq/": "nav_faq", "changelog/": "nav_changelog", "about/": "nav_about", "privacy/": "nav_privacy", "feedback/": "nav_feedback", "press/": "nav_press"}
+
+
+def all_pages(guides):
+    versions = changelog()
+    chg_date = git_date("CHANGELOG.md")
+    pages = []
+    for lang in LANGS:
+        pages += [home(lang, guides), addon_page(lang, guides), app_page(lang), enchanting_page(lang), download_page(lang),
+                  guides_page(lang, guides), faq_page(lang), changelog_page(lang, versions, chg_date), about_page(lang), privacy_page(lang),
+                  feedback_page(lang), press_page(lang)]
+        pages += [guide_page(lang, g, guides) for g in guides[lang]]
+    for p in pages:
+        if not p.og_title:
+            p.og_title = re.sub(r"<[^>]+>", " ", T[p.lang]["hero_title"]).replace("  ", " ").strip() if p.key == "" else p.title.split(" · ")[0]
+        p.og_shot = p.og_shot or OG_SHOT.get(p.key, "")
+    return pages
+
+
+def og_line(text, limit=150):
+    """A page's description as one line under its share image's title."""
+    first = re.split(r"(?<=[.!?])\s", text.strip(), maxsplit=1)[0]
+    if len(first) <= limit:
+        return first
+    # Cut at the last comma, semicolon or colon that keeps most of it, else
+    # at a word.
+    cut = max(first.rfind(sep, 0, limit) for sep in (", ", "; ", ": "))
+    if cut < limit * 0.6:
+        cut = first.rfind(" ", 0, limit - 1)
+    return first[:cut].rstrip(",;: ") + "…"
+
+
+def og_manifest(guides):
+    """What site/og.js draws: one image per page and language."""
+    out = []
+    for p in all_pages(guides):
+        t = T[p.lang]
+        kicker = t["nav_guides"] if p.key.startswith("guides/") else (t[OG_KICKER[p.key]] if p.key in OG_KICKER else "World of Warcraft: Forever")
+        shot_name = f"shot-{p.og_shot}{'-it' if p.lang == 'it' else ''}-2000.webp" if p.og_shot else ""
+        out.append({"file": og_file(p.lang, p.key), "lang": p.lang, "key": p.key, "title": p.og_title, "sub": og_line(p.description, 118 if shot_name else 150),
+                    "kicker": kicker, "shot": shot_name,
+                    "foot": {"en": "Free · Mac · Windows · in game", "it": "Gratis · Mac · Windows · in gioco"}[p.lang]})
+    return out
+
+
 def main():
     guides = load_guides()
+    if "--og-manifest" in sys.argv:
+        print(json.dumps(og_manifest(guides), ensure_ascii=False, indent=1))
+        return
     if REDIRECT_TO:
         build_redirects(REDIRECT_TO, guides)
         return
@@ -1340,13 +1590,7 @@ def main():
         shutil.rmtree(DIST)
     os.makedirs(DIST)
     copy_assets()
-    versions = changelog()
-    chg_date = git_date("CHANGELOG.md")
-    pages = []
-    for lang in LANGS:
-        pages += [home(lang, guides), addon_page(lang, guides), app_page(lang), enchanting_page(lang), download_page(lang),
-                  guides_page(lang, guides), faq_page(lang), changelog_page(lang, versions, chg_date), about_page(lang), privacy_page(lang)]
-        pages += [guide_page(lang, g, guides) for g in guides[lang]]
+    pages = all_pages(guides)
     published = release().get("published", "")
     for p in pages:
         if p.key == "download/" and published:

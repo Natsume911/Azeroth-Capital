@@ -7,6 +7,7 @@ it, and exits with 1 on any problem:
   alternates and Markdown twin exist;
 - no two pages share a title or a description;
 - every JSON-LD block parses;
+- every page's share image (og:image, twitter:image) is a file of the site;
 - every sitemap address, llms.txt link and _redirects target exists.
 
     python3 site/check.py
@@ -28,7 +29,7 @@ errors = []
 class Parsed(html.parser.HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.refs, self.ids, self.ld, self.canonical, self.alternates, self.markdown = [], set(), [], [], [], []
+        self.refs, self.ids, self.ld, self.canonical, self.alternates, self.markdown, self.images = [], set(), [], [], [], [], []
         self.title, self.description, self.noindex = "", "", False
         self._in_title, self._in_ld = False, False
 
@@ -66,6 +67,8 @@ class Parsed(html.parser.HTMLParser):
             self.description = a.get("content", "")
         elif tag == "meta" and a.get("name") == "robots" and "noindex" in a.get("content", ""):
             self.noindex = True
+        elif tag == "meta" and (a.get("property") == "og:image" or a.get("name") == "twitter:image"):
+            self.images.append(a.get("content", ""))
 
     def handle_endtag(self, tag):
         if tag == "title":
@@ -128,6 +131,12 @@ for full, p in sorted(pages.items()):
             errors.append(f"{rel}: broken link {ref}")
         elif fragment and file.endswith(".html") and fragment not in pages[file].ids:
             errors.append(f"{rel}: no #{fragment} in {os.path.relpath(file, DIST)}")
+    if not p.images:
+        errors.append(f"{rel}: no share image")
+    for image in p.images:
+        target = to_file(image, base)
+        if target is None or not os.path.isfile(target[0]):
+            errors.append(f"{rel}: share image {image} has no file")
     for i, block in enumerate(p.ld):
         try:
             json.loads(block)
