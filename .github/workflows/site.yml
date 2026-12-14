@@ -76,6 +76,10 @@ jobs:
                --pattern index.json.gz --pattern current.json.gz --pattern history.json.gz 2>/dev/null \
              && [ -s market/index.json.gz ] && [ -s market/current.json.gz ] && [ -s market/history.json.gz ]; then
             echo "dir=$PWD/market" >> "$GITHUB_OUTPUT"
+            # What links the items (made daily): the pages are built without
+            # it when it is missing.
+            gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
+              --pattern relations.json.gz 2>/dev/null || echo "::notice::No relations yet: item pages without recipes and sources."
             ls -la market
           elif curl -fsS --max-time 20 -o /dev/null "${SITE_URL}sitemap-items.xml"; then
             echo "::error::The market data could not be downloaded: the site is not published without its price pages."
@@ -92,6 +96,9 @@ jobs:
         run: |
           MARKET_DATA=site/tests/fixtures/market SITE_DIST=/tmp/site-fixture python3 site/build.py
           SITE_DIST=/tmp/site-fixture python3 site/check.py
+          # The daily report's Discord post on the same data (printed, not sent).
+          MARKET_DATA=site/tests/fixtures/market python3 site/report_discord.py --today 2026-12-14 \
+            | jq -e '.embeds[0].fields | length == 6' > /dev/null
       # The feedback form's function (Cloudflare Pages Functions), tested
       # without any network call.
       - name: Feedback function

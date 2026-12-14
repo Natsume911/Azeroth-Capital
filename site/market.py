@@ -8,14 +8,21 @@ works out what the pages show: per item and house the market value, the
 lowest price, the quantity, sales a day, the 30-day median and the change
 over 7 days; per house the lists of the hub page; the items' addresses.
 
+It also reads the optional relations.json.gz (recipes, merchants, drops)
+and works out the daily reports (/reports/<day>/): each complete day
+against the one before.
+
 Without MARKET_DATA nothing here runs and the site has no market pages.
 Python's standard library only.
 """
+import datetime
 import gzip
+import heapq
 import json
 import os
 import re
 import statistics
+import sys
 import unicodedata
 
 REGIONS = {"us": "US", "eu": "EU", "kr": "Korea", "tw": "Taiwan"}
@@ -35,6 +42,22 @@ LIST_MIN_AUCTIONS = 3
 LIST_MIN_QUANTITY = 3
 # Goods traded like commodities when the data has no stack size.
 COMMODITY_CLASSES = {"Trade Goods", "Consumable", "Reagent", "Projectile"}
+# The daily report: the houses it covers (regions and rulesets, every
+# faction and Blackwater); an item ranks among the risers and fallers only
+# with this many units listed on both days and both days' market values at
+# least the floor (20 silver: below it, a few copper are a big percentage),
+# and moved by 1% at least;
+# a new high or low needs this many earlier points in the last 30 days.
+REPORT_REGIONS = ("eu", "us")
+REPORT_RULESETS = ("normal", "pvp")
+REPORT_MIN_UNITS = 3
+REPORT_FLOOR = 2000
+REPORT_MIN_MOVE = 1.0
+REPORT_TOP = 10
+REPORT_EXTREMES = 5
+REPORT_WINDOW = 30
+REPORT_MIN_POINTS = 7
+REPORT_ARCHIVE = 90
 # An item counts as listed when it was on sale at some house in this many
 # last days.
 LISTED_DAYS = 30
@@ -67,6 +90,29 @@ def slug_of(name):
     return re.sub(r"[^a-z0-9]+", "-", text).strip("-") or "item"
 
 
+def money_text(c):
+    """Copper as the game writes it, as plain text (1g 20s, 35s 4c, 1,240g):
+    the same as the site's money()."""
+    g, rest = divmod(int(round(c)), 10000)
+    s, k = divmod(rest, 100)
+    if g >= 100:
+        return f"{g:,}g"
+    if g:
+        return f"{g}g" + (f" {s}s" if s else "")
+    if s:
+        return f"{s}s" + (f" {k}c" if k else "")
+    return f"{k}c"
+
+
+def pct_text(v):
+    """+3.5% / −2.0%."""
+    return ("+" if v > 0 else "−" if v < 0 else "") + f"{abs(v):.1f}%"
+
+
+def _next_day(day):
+    return (datetime.date.fromisoformat(day) + datetime.timedelta(days=1)).isoformat()
+
+
 def _int(v, lo=0):
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         return None
@@ -83,7 +129,8 @@ def _read(path):
 
 
 def load(folder):
-    """The market in `folder`, or None when there is no folder to read."""
+    """The market in `folder`, or None when there is no folder to read.
+    relations.json.gz (recipes, merchants, drops) is optional."""
     if not folder:
         return None
     folder = os.path.abspath(folder)
@@ -91,7 +138,104 @@ def load(folder):
     missing = [p for p in paths.values() if not os.path.isfile(p)]
     if missing:
         raise DataError("MARKET_DATA: missing " + ", ".join(missing))
-    return Market(_read(paths["index"]), _read(paths["current"]), _read(paths["history"]))
+    m = Market(_read(paths["index"]), _read(paths["current"]), _read(paths["history"]))
+    rel = os.path.join(folder, "relations.json.gz")
+    if os.path.isfile(rel):
+        try:
+            m.set_relations(_read(rel))
+        except DataError as e:
+            print(f"relations.json.gz left out: {e}", file=sys.stderr)
+    return m
+
+
+class Relations:
+    """relations.json (docs/MARKET-DATA.md): recipes from Blizzard's API;
+    merchants, drops and farming zones from Efficient Games' world data
+    (CC BY 4.0). Read leniently: a malformed entry is skipped."""
+
+    def __init__(self, doc):
+        if not isinstance(doc, dict) or doc.get("version") != 1:
+            raise DataError("relations.json: unknown version")
+        self.credit = clean_text(doc.get("credit"), 200)
+        names = doc.get("names") if isinstance(doc.get("names"), dict) else {}
+
+        def table(key):
+            t = names.get(key) if isinstance(names.get(key), dict) else {}
+            return {int(k): clean_text(v) for k, v in t.items() if str(k).isdigit() and clean_text(v)}
+
+        self.npc, self.object, self.zone, self.item = table("npc"), table("object"), table("zone"), table("item")
+        self.recipes = {}
+        for rid, r in (doc.get("recipes") or {}).items():
+            if not str(rid).isdigit() or not isinstance(r, dict):
+                continue
+            reagents = [(int(x[0]), int(x[1])) for x in r.get("r") or [] if isinstance(x, list) and len(x) == 2 and _int(x[0], 1) and _int(x[1], 1)]
+            made = r.get("q") if isinstance(r.get("q"), list) and len(r.get("q")) == 2 else [1, 1]
+            lo, hi = _int(made[0], 1) or 1, _int(made[1], 1) or 1
+            if not reagents or not clean_text(r.get("n")):
+                continue
+            self.recipes[int(rid)] = {"id": int(rid), "name": clean_text(r.get("n")), "profession": clean_text(r.get("p"), 40),
+                                      "category": clean_text(r.get("c"), 60), "item": _int(r.get("i"), 1), "made": (lo, max(lo, hi)), "reagents": reagents}
+        self.made_by, self.used_in = {}, {}
+        for r in sorted(self.recipes.values(), key=lambda r: r["id"]):
+            if r["item"]:
+                self.made_by.setdefault(r["item"], []).append(r)
+            for item, _n in r["reagents"]:
+                self.used_in.setdefault(item, []).append(r)
+
+        def per_item(key):
+            t = doc.get(key) if isinstance(doc.get(key), dict) else {}
+            return {int(k): v for k, v in t.items() if str(k).isdigit() and isinstance(v, list)}
+
+        self.sold, self.drops, self.farm = per_item("sold"), per_item("drops"), per_item("farm")
+
+    def zone_name(self, m):
+        return self.zone.get(m) if isinstance(m, int) else None
+
+    def merchants(self, item):
+        """[(name, zone or None, side or None, price, units)], cheapest a unit first."""
+        out = []
+        for e in self.sold.get(item, ()):
+            if not isinstance(e, list) or len(e) < 5:
+                continue
+            npc, price, units = _int(e[0], 1), _int(e[1], 1), _int(e[2], 1) or 1
+            name = self.npc.get(npc) if npc else None
+            if not name or not price:
+                continue
+            side = e[4] if e[4] in ("alliance", "horde") else None
+            out.append((name, self.zone_name(_int(e[3], 1)), side, price, units))
+        return out
+
+    def merchant_unit_price(self, item):
+        """The cheapest a merchant sells one unit for, or None."""
+        prices = [price / units for _n, _z, _s, price, units in self.merchants(item)]
+        return round(min(prices)) if prices else None
+
+    def sources(self, item):
+        """[(kind, name, zone or None, chance or None, drops, windows, gathering)], likeliest first."""
+        out = []
+        for e in self.drops.get(item, ()):
+            if not isinstance(e, list) or len(e) < 7 or e[0] not in ("npc", "object", "fishing", "item"):
+                continue
+            kind, sid = e[0], _int(e[1], 1)
+            zone = self.zone_name(_int(e[2], 1))
+            if kind == "npc":
+                name = self.npc.get(sid)
+            elif kind == "object":
+                name = self.object.get(sid)
+            elif kind == "fishing":
+                name, zone = self.zone_name(sid), None
+            else:
+                name = None
+            if not name and kind != "item":
+                continue
+            chance = e[3] if isinstance(e[3], (int, float)) and not isinstance(e[3], bool) and 0 < e[3] <= 50 else None
+            drops, windows = _int(e[4]) or 0, _int(e[5]) or 0
+            gathering = e[6] if e[6] in ("herbalism", "mining", "skinning") else None
+            out.append((kind, name, zone, chance, drops, windows, gathering, sid))
+        return out
+
+    def zones(self, item):
+        return [z for z in (self.zone_name(m) for m in self.farm.get(item, ()) if isinstance(m, int)) if z]
 
 
 class Market:
@@ -180,10 +324,14 @@ class Market:
             self.history[key] = out
 
         self._stats = {}
+        self.relations = None
         self.listed = sorted(i for i in self.items if self._listed(i))
         self.slugs = self._make_slugs()
         # The default house: the largest market (units on sale).
         self.default = max(self.houses, key=lambda h: (sum(r[2] for r in self.current.get(h["key"], {}).values()), -self.houses.index(h)))["key"]
+
+    def set_relations(self, doc):
+        self.relations = Relations(doc)
 
     # ---------------------------------------------------------- items
 
@@ -335,6 +483,121 @@ class Market:
                 if gain >= sb["low"] * 0.10 and (best is None or gain > best[2]):
                     best = (buy["key"], sell["key"], round(gain))
         return best
+
+    # ---------------------------------------------------------- daily reports
+
+    def report_houses(self):
+        """The houses the daily report covers, in the site's order."""
+        return [h["key"] for h in self.houses if h["region"] in REPORT_REGIONS and h["ruleset"] in REPORT_RULESETS]
+
+    def complete_days(self):
+        """Indices of the days that are over: every day before the one the
+        data was last updated on (today's point changes until midnight UTC)."""
+        today = (self.updated or "")[:10]
+        return [d for d, day in enumerate(self.days) if not today or day < today]
+
+    def report_days(self):
+        """The days a report can be written for, newest first: complete, and
+        the calendar day before them in the history too."""
+        out = []
+        for d in self.complete_days():
+            if d >= 1 and _next_day(self.days[d - 1]) == self.days[d]:
+                out.append(d)
+        return sorted(out, reverse=True)[:REPORT_ARCHIVE]
+
+    def first_report(self):
+        """(the first report's day, the day it is published) while there is
+        none yet."""
+        first = _next_day(self.days[0])
+        return first, _next_day(first)
+
+    def reports(self, days=None):
+        """{day index: {house: report}} for `days` (default: every report
+        day). A report: {"risers"/"fallers": [(item, before, now, change %)],
+        "listed": [(item, units, market)], "highs"/"lows": [(item, now, the
+        30-day high or low before)], "moved": items compared, "median": the
+        median change % of those, "count": items listed, "count_before"}."""
+        days = set(self.report_days() if days is None else days)
+        out = {d: {} for d in days}
+        for key in self.report_houses():
+            per_day = {d: {"risers": [], "fallers": [], "listed": [], "highs": [], "lows": [], "changes": [], "count": 0, "count_before": 0} for d in days}
+            for item, series in self.history.get(key, {}).items():
+                if item not in self.slugs:
+                    continue
+                markets = [m for _d, m, _l, _q in series]
+                lo = 0
+                for n, (d, market, _low, qty) in enumerate(series):
+                    if d + 1 in per_day and qty > 0:
+                        per_day[d + 1]["count_before"] += 1
+                    if d not in per_day:
+                        continue
+                    r = per_day[d]
+                    if qty > 0:
+                        r["count"] += 1
+                        r["listed"].append((qty, market, item))
+                    if qty < REPORT_MIN_UNITS or market < REPORT_FLOOR:
+                        continue
+                    while series[lo][0] < d - REPORT_WINDOW:
+                        lo += 1
+                    if n >= 1 and series[n - 1][0] == d - 1:
+                        _pd, before, _pl, pqty = series[n - 1]
+                        if pqty >= REPORT_MIN_UNITS and before >= REPORT_FLOOR:
+                            change = (market / before - 1) * 100
+                            r["changes"].append(change)
+                            if change >= REPORT_MIN_MOVE:
+                                r["risers"].append((change, item, before, market))
+                            elif change <= -REPORT_MIN_MOVE:
+                                r["fallers"].append((-change, item, before, market))
+                    if n - lo >= REPORT_MIN_POINTS:
+                        high, low = max(markets[lo:n]), min(markets[lo:n])
+                        if market > high:
+                            r["highs"].append((market / high, item, market, high))
+                        elif market < low:
+                            r["lows"].append((low / market, item, market, low))
+            for d, r in per_day.items():
+                if not r["count"]:
+                    continue
+
+                def top(rows, n):
+                    return heapq.nlargest(n, rows, key=lambda x: (x[0], -x[1]))
+
+                out[d][key] = {
+                    "risers": [(i, b, m, round(c, 1)) for c, i, b, m in top(r["risers"], REPORT_TOP)],
+                    "fallers": [(i, b, m, round(-c, 1)) for c, i, b, m in top(r["fallers"], REPORT_TOP)],
+                    "listed": [(i, q, m) for q, m, i in heapq.nlargest(REPORT_TOP, r["listed"], key=lambda x: (x[0], -x[2]))],
+                    "highs": [(i, m, h) for _x, i, m, h in top(r["highs"], REPORT_EXTREMES)],
+                    "lows": [(i, m, h) for _x, i, m, h in top(r["lows"], REPORT_EXTREMES)],
+                    "moved": len(r["changes"]),
+                    "median": round(statistics.median(r["changes"]), 1) if r["changes"] else None,
+                    "count": r["count"], "count_before": r["count_before"],
+                }
+        return out
+
+    def report_featured(self, rep):
+        """The houses a day's report leads with: EU and US Normal Alliance
+        when they are in it, otherwise its first two."""
+        keys = [k for k in ("eu-normal-alliance", "us-normal-alliance") if k in rep]
+        return keys or list(rep)[:2]
+
+    def report_sentence(self, r, key):
+        """One house's day in one sentence (the pages and the Discord post)."""
+        head = "On " + self.label(key)
+        up, down = r["risers"][:1], r["fallers"][:1]
+
+        def name(i):
+            return self.items[i]["name"]
+
+        if up and down:
+            s = f"{head}, {name(up[0][0])} rose the most ({pct_text(up[0][3])}) and {name(down[0][0])} fell the most ({pct_text(down[0][3])})"
+        elif up:
+            s = f"{head}, {name(up[0][0])} rose the most ({pct_text(up[0][3])})"
+        elif down:
+            s = f"{head}, {name(down[0][0])} fell the most ({pct_text(down[0][3])})"
+        else:
+            return f"{head}, no item listed in quantity moved in price."
+        if r["median"] is not None and r["moved"] >= 10:
+            s += f"; the median change over {r['moved']:,} items was {pct_text(r['median'])}"
+        return s + "."
 
     def search_index(self):
         """[[id, name, slug, quality, Italian name or ""], …], for /prices/search.json."""

@@ -106,12 +106,65 @@ measured.
   `[day_index, market, min, quantity]` (`day_index` into `days`). Items with
   no point in the 90 days are dropped.
 
+### `relations.json.gz` (daily; optional)
+
+What links the items, for the item pages' "How to make it", "Used to make"
+and "Where to get it". Written once a day (and whenever it is missing) by
+`capital market-data relations --out <dir> --items-from <dir with
+index.json.gz> --cache <dir> --previous <last run's dir>`; the website is
+built without it when it is missing.
+
+```json
+{"version":1,"updated":"2026-12-14T04:10:00Z",
+ "credit":"World data: Efficient Games (CC BY 4.0), selected and merged across game builds",
+ "build":"1.60.1.71346",
+ "recipes":{"2330":{"n":"Minor Healing Potion","p":"Alchemy","c":"Potions","i":118,"q":[1,1],"r":[[2447,1],[765,1],[3371,1]]}},
+ "names":{"npc":{"1":"Alchemy Supplies"},"object":{"1617":"Peacebloom"},"zone":{"1429":"Elwynn Forest"},"item":{"3371":"Empty Vial"}},
+ "sold":{"3371":[[1,18,5,1453,"alliance"]]},
+ "drops":{"2447":[["object",1617,1429,1.0,390,400,"herbalism"],["npc",30,1429,null,6,300,null]]},
+ "farm":{"2447":[1429,1411]}}
+```
+
+- `recipes`: from Blizzard's API (the professions' skill tiers and each
+  recipe, in English); only those that make or use an item of the site.
+  `n` name, `p` profession, `c` category (optional), `i` the item made
+  (absent for an enchant), `q` units made `[least, most]`, `r` reagents
+  `[[item, units], …]`. Without API credentials the recipes of the last
+  run are kept; a recipe already known is not asked again.
+- `sold`, `drops`, `farm`: from Efficient Games' world data (CC BY 4.0,
+  credited wherever it is shown as `credit` says), downloaded file by file
+  into `--cache` and only again when a file changed. `sold`: per item, up
+  to 5 merchants `[npc, price in copper, units for that price, zone or
+  null, "alliance"/"horde" or null]`, the cheapest a unit first. `drops`:
+  per item, up to 8 sources `[kind, id, zone or null, chance or null,
+  drops, windows, gathering profession or null]`, the likeliest first;
+  `kind` is `npc`, `object`, `fishing` (its `id` is the zone) or `item` (a
+  container the site knows); `chance` (0–1, at most 4 decimals) only when
+  the counts allow a percentage, otherwise the page says "seen N times in
+  M"; quest drops and sources seen in fewer than 5 loot windows are left
+  out, and spawns of one node or creature in one zone are one line.
+  `farm`: per item, up to 3 zones where it was seen dropping most.
+- `names`: the English names of the creatures, merchants, objects, zones
+  and recipe items the file refers to.
+
 ### `state.json.gz` (not published on the site)
 
 What the next run continues from: each house's last scan (auction ids,
 items, quantities, prices, time-left bands), the sales inferred over the
 last 36 hours, the day's hourly samples, the HTTP validators, and the items
 the API does not know with when they were last asked.
+
+## Daily reports
+
+The website's `/reports/<day>/` pages (and `/reports/`) and the Discord post
+of `.github/workflows/market-report.yml` (`site/report_discord.py`) are
+worked out from `history.json.gz` by `site/market.py`: each complete UTC day
+against the day before, for the EU and US Normal and PvP houses (Alliance,
+Horde, Blackwater). Risers and fallers need 3 units listed on both days,
+both days' market values at least 20 silver and a move of 1% or more; most
+listed is by the day's median units; a new 30-day high or low needs 7
+earlier points in the 30 days before. The first report needs two complete
+days of history; the archive keeps the last 90.
 
 ## For development
 

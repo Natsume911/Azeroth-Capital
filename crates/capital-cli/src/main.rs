@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 mod market_data;
+mod relations;
 
 use capital_core::market::MarketKey;
 use capital_core::money::{format_money, parse_money};

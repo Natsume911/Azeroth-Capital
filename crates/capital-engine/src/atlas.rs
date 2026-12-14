@@ -51,7 +51,7 @@ fn entries() -> HashMap<u32, AtlasEntry> {
 }
 
 /// The English names of the Atlas's maps, by id.
-pub(crate) fn english_names() -> HashMap<u32, String> {
+pub fn english_names() -> HashMap<u32, String> {
     entries().into_iter().map(|(id, e)| (id, e.name)).collect()
 }
 

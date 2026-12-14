@@ -24,6 +24,8 @@ const USER_AGENT: &str = concat!("AzerothCapital/", env!("CARGO_PKG_VERSION"), "
 
 /// The files, in the order they are written.
 pub const FILES: [&str; 4] = ["index.json.gz", "current.json.gz", "history.json.gz", "state.json.gz"];
+/// What links the items (`market-data relations`).
+pub const RELATIONS: &str = "relations.json.gz";
 
 #[derive(Subcommand)]
 pub enum MarketData {
@@ -47,6 +49,31 @@ pub enum MarketData {
         /// Seconds after which no more item names are asked this run.
         #[arg(long, default_value_t = 2_700)]
         time_budget: u64,
+    },
+    /// What links the website's items (relations.json.gz in --out): the
+    /// recipes from Blizzard's API (with the client in BLIZZARD_CLIENT_ID /
+    /// BLIZZARD_CLIENT_SECRET; without it the last run's recipes are kept)
+    /// and the world catalogue of Efficient Games' EG Link data (merchants,
+    /// drops, farming zones; CC BY 4.0), its files kept in --cache.
+    Relations {
+        /// Folder relations.json.gz is written to.
+        #[arg(long)]
+        out: PathBuf,
+        /// The market data folder (index.json.gz): only what touches its
+        /// items is kept.
+        #[arg(long = "items-from")]
+        items_from: Option<PathBuf>,
+        /// Folder the world data's files are kept in between runs.
+        #[arg(long)]
+        cache: PathBuf,
+        /// The last run's folder: its relations.json.gz's recipes are not
+        /// asked again.
+        #[arg(long)]
+        previous: Option<PathBuf>,
+        /// Region whose catalogue gives the recipes (they are the same in
+        /// every region).
+        #[arg(long, default_value = "eu")]
+        region: String,
     },
     /// Fictional data in the same files, to build the website without the
     /// API: invented items over six houses in two regions.
@@ -108,6 +135,53 @@ pub fn run(cmd: &MarketData) -> Result<(), String> {
                 println!("{name}: {}", kib(size));
             }
             println!("{} houses, {} items named of {}", output.index.houses.len(), output.index.items.values().filter(|m| m.name.is_some()).count(), output.index.items.len());
+        }
+        MarketData::Relations { out, items_from, cache, previous, region } => {
+            let region = region.parse::<Region>().map_err(|e| e.to_string())?;
+            let http = UreqClient::new(USER_AGENT);
+            let before: Option<crate::relations::Relations> = previous.as_ref().and_then(|d| read_gz(&d.join(RELATIONS)));
+            let known = before.as_ref().map(|r| r.known_recipes()).unwrap_or_default();
+            let recipes = match super::credentials() {
+                Some(creds) => {
+                    let clock = RealClock { started: Instant::now(), budget: Duration::from_secs(3_600) };
+                    match capital_sources::recipes::fetch(&http, &creds, region, &known, &CollectOptions::default(), &clock) {
+                        Ok(f) => {
+                            for line in &f.report {
+                                println!("{line}");
+                            }
+                            f.recipes
+                        }
+                        Err(e) => {
+                            println!("recipes could not be read ({e}); the {} kept from the last run are used", known.len());
+                            known
+                        }
+                    }
+                }
+                None => {
+                    println!("no API client: the {} recipes kept from the last run are used", known.len());
+                    known
+                }
+            };
+            let world_http = UreqClient::new(capital_sources::eglink::USER_AGENT);
+            let (files, fetched) = crate::relations::world_files(&world_http, cache)?;
+            println!("world data: {} files, {fetched} downloaded now", files.len());
+            let (world, build) = capital_engine::world::merge(&files);
+            let items = match items_from {
+                Some(dir) => Some(read_gz::<capital_sources::marketdata::Index>(&dir.join(FILES[0])).ok_or_else(|| format!("{}: no readable {}", dir.display(), FILES[0]))?.items.keys().copied().collect()),
+                None => None,
+            };
+            let zones = capital_engine::atlas::english_names();
+            let rel = crate::relations::build(&world, build, &recipes, &zones, items.as_ref(), capital_sources::marketdata::rfc3339(super::now()));
+            std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+            let size = write_gz(&out.join(RELATIONS), &rel)?;
+            println!(
+                "{RELATIONS}: {} ({} recipes, {} items sold by merchants, {} with drops, {} with farming zones)",
+                kib(size),
+                rel.recipes.len(),
+                rel.sold.len(),
+                rel.drops.len(),
+                rel.farm.len()
+            );
         }
         MarketData::Synthetic { out, items, days } => {
             let (index, current, history) = synthetic(*items, *days, super::now());

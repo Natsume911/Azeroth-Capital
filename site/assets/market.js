@@ -210,8 +210,32 @@
     var el = document.getElementById("item-data");
     if (!el) return;
     var d = JSON.parse(el.textContent), T = cfg.texts;
+    // "How to make it": each material at the cheaper of its market value on
+    // the house (on sale now) and a merchant's price; the same as build.py.
+    function craft(key, r) {
+      (d.craft || []).forEach(function (c, n) {
+        var units = c[0], mats = c[1], prices = c[2][key] || [], total = 0, missing = false;
+        mats.forEach(function (m, j) {
+          var opts = [prices[j], m[2]].filter(function (v) { return v > 0; }), each = opts.length ? Math.min.apply(null, opts) : 0;
+          var e = document.querySelector('[data-craft="' + n + "-e-" + m[0] + '"]'), t = document.querySelector('[data-craft="' + n + "-c-" + m[0] + '"]');
+          if (e) e.innerHTML = each ? money(each) : "—";
+          if (t) t.innerHTML = each ? money(each * m[1]) : "—";
+          if (each) total += each * m[1]; else missing = true;
+        });
+        var tot = document.querySelector('[data-craft="' + n + '-total"]'), res = document.querySelector('[data-craft="' + n + '-result"]');
+        if (tot) tot.innerHTML = missing ? "—" : money(total);
+        if (!res) return;
+        if (missing) { res.textContent = d.ct.unpriced; return; }
+        if (!r || !r[7]) { res.innerHTML = ""; return; }
+        var value = Math.round(r[0] * units * (1 - cut(key))), gain = value - Math.round(total);
+        var what = units === 1 ? d.ct.one : d.ct.many.replace("{n}", String(units));
+        res.innerHTML = d.ct.value.replace("{units}", esc(what)).replace("{value}", money(value)).replace("{cut}", Math.round(cut(key) * 100)) +
+          '<br><strong class="' + (gain >= 0 ? "up" : "down") + '">' + esc(gain >= 0 ? d.ct.profit : d.ct.loss) + ": " + money(Math.abs(gain)) + "</strong>";
+      });
+    }
     function show(key) {
       var r = d.rows[key];
+      craft(key, r);
       document.querySelectorAll("tr[data-house]").forEach(function (tr) {
         var on = tr.getAttribute("data-house") === key;
         tr.classList.toggle("current", on);

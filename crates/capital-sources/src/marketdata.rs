@@ -369,7 +369,7 @@ pub fn collect(http: &dyn HttpClient, creds: &Credentials, previous: Previous, o
     Ok(Output { index, current, history, state, report })
 }
 
-fn retry<T>(opts: &CollectOptions, clock: &dyn Clock, mut f: impl FnMut() -> Result<T>) -> Result<T> {
+pub(crate) fn retry<T>(opts: &CollectOptions, clock: &dyn Clock, mut f: impl FnMut() -> Result<T>) -> Result<T> {
     let mut attempt = 0;
     loop {
         match f() {
@@ -424,7 +424,7 @@ enum HouseResult {
 
 /// `f` on every item with `workers` threads; the results in the items'
 /// order.
-fn parallel<T: Sync, R: Send>(items: &[T], workers: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub(crate) fn parallel<T: Sync, R: Send>(items: &[T], workers: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let next = AtomicUsize::new(0);
     let out: std::sync::Mutex<Vec<Option<R>>> = std::sync::Mutex::new((0..items.len()).map(|_| None).collect());

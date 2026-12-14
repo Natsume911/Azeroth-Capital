@@ -384,6 +384,31 @@ table.houses tr.current th { box-shadow: inset 3px 0 0 var(--gold); }
 .related { columns: 2 300px; column-gap: 36px; }
 .prices-band .plist { background: var(--surface); }
 .prices-band .plist .hint { margin-top: 12px; }
+.dim { color: var(--dim); font-size: 14px; }
+.craft-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 18px; }
+.craft h3 { font-size: 18px; }
+.craft .kicker { margin: 6px 0 0; }
+.craft .table-wrap { margin-top: 14px; }
+.craft-table tfoot th, .craft-table tfoot td { font-weight: 600; color: var(--text); }
+.craft-result { margin-top: 14px; color: var(--muted); font-size: 15px; }
+.craft-result strong { display: inline-block; margin-top: 4px; font-size: 16.5px; }
+.get-grid .plist li span:first-child { min-width: 0; }
+.report-compared { margin-top: 16px; max-width: 820px; }
+.report-house { margin: 0 0 18px; padding: 20px 22px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); }
+.report-house summary { cursor: pointer; list-style: none; }
+.report-house summary::-webkit-details-marker { display: none; }
+.report-house summary h2 { display: inline; font-size: clamp(20px, 2.2vw, 26px); }
+.report-house summary h2::after { content: "+"; margin-left: 10px; color: var(--gold); font-weight: 400; }
+.report-house[open] summary h2::after { content: "−"; }
+.report-house summary p { margin-top: 8px; color: var(--muted); }
+.report-house > .list-note { margin: 14px 0 16px; }
+.report-house .plist { background: var(--well); }
+.report-extremes { margin-top: 18px; grid-template-columns: repeat(2, 1fr); }
+.report-nav { margin-top: 28px; justify-content: center; }
+.report-list { list-style: none; padding: 0; margin: 0; }
+.report-list li { padding: 16px 0; border-top: 1px solid var(--line); }
+.report-list li:first-child { border-top: 0; }
+.report-list p { margin-top: 4px; color: var(--muted); font-size: 15.5px; }
 
 /* Smaller screens */
 @media (max-width: 1080px) {

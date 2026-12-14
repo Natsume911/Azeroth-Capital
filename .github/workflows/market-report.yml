@@ -1,0 +1,108 @@
+name: Market report
+
+# Posts the daily market report to the Discord announcements channel
+# (repository secret DISCORD_WEBHOOK_RELEASES): one embed with yesterday's
+# top risers and fallers (UTC) on EU and US Normal Alliance and a link to the
+# report's page on the website (/reports/<day>/, built by site.yml from the
+# same data). site/report_discord.py writes the post; it says nothing when
+# the price history does not reach today or has fewer than two complete days.
+#
+# Once a day at most: the day posted is noted on the market-data draft
+# release (discord-report.txt) before the post goes out, and a day already
+# noted is never posted again, whichever run (scheduled or by hand) comes
+# first. Nothing is posted while the secret is missing. Mentions are off.
+on:
+  schedule:
+    - cron: "13 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: market-report
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    # The market data lives on a draft release, which only a token that can
+    # write sees; the job also notes the day posted there.
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_RELEASES }}
+      TAG: market-data
+    steps:
+      - name: Webhook set up?
+        id: ready
+        run: |
+          if [ -n "$(printf '%s' "$WEBHOOK" | tr -d '[:space:]')" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::DISCORD_WEBHOOK_RELEASES is missing: nothing posted."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.ready.outputs.ok == 'true'
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - if: steps.ready.outputs.ok == 'true'
+        name: Already posted?
+        id: due
+        run: |
+          day=$(date -u -d yesterday +%F)
+          echo "day=$day" >> "$GITHUB_OUTPUT"
+          mkdir -p posted
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir posted --clobber \
+            --pattern discord-report.txt 2>/dev/null || true
+          if [ "$(cat posted/discord-report.txt 2>/dev/null | tr -d '[:space:]')" = "$day" ]; then
+            echo "::notice::The report for $day was already posted."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      # The same files as the website (site.yml).
+      - if: steps.ready.outputs.ok == 'true' && steps.due.outputs.ok == 'true'
+        name: Market data
+        id: market
+        run: |
+          mkdir -p market
+          if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir market --clobber \
+               --pattern index.json.gz --pattern current.json.gz --pattern history.json.gz 2>/dev/null \
+             && [ -s market/index.json.gz ] && [ -s market/current.json.gz ] && [ -s market/history.json.gz ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No market data yet: nothing posted."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.ready.outputs.ok == 'true' && steps.due.outputs.ok == 'true' && steps.market.outputs.ok == 'true'
+        name: Write the post
+        id: post
+        run: |
+          MARKET_DATA="$PWD/market" python3 site/report_discord.py > payload.json
+          if [ -s payload.json ]; then
+            jq -e '.embeds[0].title' payload.json
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+      # The day is noted first, so a second run never posts it again; if the
+      # post fails the note is taken back, so a later run can try.
+      - if: steps.post.outputs.ok == 'true'
+        name: Post to Discord
+        env:
+          DAY: ${{ steps.due.outputs.day }}
+        run: |
+          set -euo pipefail
+          HOOK=$(printf '%s' "$WEBHOOK" | tr -d '[:space:]')
+          printf '%s\n' "$DAY" > discord-report.txt
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber discord-report.txt
+          if curl -fsS -H "Content-Type: application/json" --data @payload.json "$HOOK" > /dev/null; then
+            echo "Posted the report for $DAY."
+          else
+            gh release delete-asset "$TAG" discord-report.txt --repo "$GITHUB_REPOSITORY" --yes || true
+            echo "::error::Discord refused the post for $DAY."
+            exit 1
+          fi

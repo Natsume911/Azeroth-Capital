@@ -33,6 +33,7 @@ pub mod journal;
 pub mod marketdata;
 pub mod notify;
 pub mod profile;
+pub mod recipes;
 pub mod tk;
 pub mod umbral;
 pub mod updates;

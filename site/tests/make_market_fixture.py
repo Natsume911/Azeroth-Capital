@@ -1,7 +1,8 @@
 """Writes the synthetic market fixture in site/tests/fixtures/market/: the
 three files the hourly collector publishes (index.json.gz, current.json.gz,
 history.json.gz), with a few dozen items, six houses in two regions and 30
-days, so the market pages can be built and checked without real data.
+days, and the daily relations.json.gz, so the market pages can be built and
+checked without real data.
 
     python3 site/tests/make_market_fixture.py
 
@@ -78,6 +79,52 @@ HOUSES = [
 DAYS = 30
 LAST = "2026-12-14"
 
+# relations.json (docs/MARKET-DATA.md) for a few of the items above: recipes,
+# merchants, drops and farming zones. Invented for the tests, like the prices.
+RELATIONS = {
+    "version": 1,
+    "updated": LAST + "T04:10:00Z",
+    "credit": "World data: Efficient Games (CC BY 4.0), selected and merged across game builds",
+    "build": "1.60.1.71346",
+    "recipes": {
+        "2657": {"n": "Smelt Copper", "p": "Mining", "c": "Smelting", "i": 2840, "q": [1, 1], "r": [[2770, 1]]},
+        "3307": {"n": "Smelt Iron", "p": "Mining", "c": "Smelting", "i": 3575, "q": [1, 1], "r": [[2772, 1]]},
+        "16153": {"n": "Smelt Thorium", "p": "Mining", "c": "Smelting", "i": 12359, "q": [1, 1], "r": [[10620, 1]]},
+        "18630": {"n": "Heavy Runecloth Bandage", "p": "First Aid", "i": 14530, "q": [1, 1], "r": [[14047, 2]]},
+        "3276": {"n": "Heavy Linen Bandage", "p": "First Aid", "i": 2581, "q": [1, 1], "r": [[2589, 2]]},
+        "18455": {"n": "Runecloth Bag", "p": "Tailoring", "c": "Bags", "i": 14046, "q": [1, 1], "r": [[14047, 5], [8170, 2], [14341, 1]]},
+        "17580": {"n": "Major Mana Potion", "p": "Alchemy", "c": "Potions", "i": 13444, "q": [1, 1], "r": [[13463, 3], [8831, 2], [8925, 1]]},
+        "17556": {"n": "Major Healing Potion", "p": "Alchemy", "c": "Potions", "i": 13446, "q": [1, 1], "r": [[13463, 2], [3356, 1], [8925, 1]]},
+        "11457": {"n": "Superior Healing Potion", "p": "Alchemy", "c": "Potions", "i": 3928, "q": [1, 2], "r": [[3356, 1], [785, 1], [3372, 1]]},
+        "17187": {"n": "Transmute: Arcanite", "p": "Alchemy", "c": "Transmutes", "i": 12360, "q": [1, 1], "r": [[12359, 1], [12363, 1]]},
+        "7782": {"n": "Enchant Cloak - Minor Resistance", "p": "Enchanting", "r": [[10940, 1], [10938, 2]]},
+    },
+    "names": {
+        "npc": {"6": "Kobold Vermin", "1817": "Diseased Wolf", "7438": "Winterfall Ursa", "7458": "Ice Thistle Yeti",
+                "4878": "Alchemy Supplies", "1313": "Reagent Merchant", "3005": "Trade Supplies"},
+        "object": {"1617": "Peacebloom", "176584": "Dreamfoil", "1731": "Copper Vein"},
+        "zone": {"1429": "Elwynn Forest", "1411": "Durotar", "1420": "Tirisfal Glades", "1452": "Winterspring", "1423": "Eastern Plaguelands",
+                 "1448": "Felwood", "1453": "Stormwind City", "1637": "Orgrimmar"},
+        "item": {"14341": "Rune Thread", "8925": "Crystal Vial", "3372": "Leaded Vial", "2581": "Heavy Linen Bandage", "12360": "Arcanite Bar",
+                 "4632": "Ornate Bronze Lockbox"},
+    },
+    "sold": {
+        "14341": [[3005, 5000, 1, 1453, "alliance"]],
+        "8925": [[4878, 400, 1, 1637, "horde"], [1313, 400, 1, 1453, "alliance"]],
+        "3372": [[4878, 800, 5, 1637, "horde"]],
+        "2589": [[3005, 900, 20, None, None]],
+    },
+    "drops": {
+        "2447": [["object", 1617, 1429, 1.0, 840, 840, "herbalism"], ["object", 1617, 1411, 0.98, 400, 410, "herbalism"]],
+        "13463": [["object", 176584, 1448, 1.0, 120, 120, "herbalism"]],
+        "2770": [["object", 1731, 1429, 1.0, 500, 500, "mining"]],
+        "14047": [["npc", 7438, 1452, 0.31, 310, 1000, None], ["npc", 1817, 1423, None, 2, 7, None]],
+        "8170": [["npc", 7458, 1452, 0.62, 300, 480, "skinning"]],
+        "2589": [["npc", 6, 1429, 0.18, 180, 1000, None], ["item", 4632, None, 0.35, 35, 100, None]],
+    },
+    "farm": {"2447": [1429, 1411, 1420], "14047": [1452, 1423], "2589": [1429, 9999], "13463": [1448], "8170": [1452]},
+}
+
 
 def day_list():
     import datetime
@@ -129,7 +176,7 @@ def main():
                     low = vendor - 20  # below what a merchant pays
                 current["houses"][key][str(i)] = [market, low, qty, auctions, sales]
     os.makedirs(OUT, exist_ok=True)
-    for name, data in (("index.json.gz", index), ("current.json.gz", current), ("history.json.gz", history)):
+    for name, data in (("index.json.gz", index), ("current.json.gz", current), ("history.json.gz", history), ("relations.json.gz", RELATIONS)):
         raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         with open(os.path.join(OUT, name), "wb") as f:
             f.write(gzip.compress(raw, compresslevel=9, mtime=0))

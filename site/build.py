@@ -629,7 +629,7 @@ def footer(p):
 
     cols = (
         col(t["foot_product"], [(t["nav_addon"], p.href(L, "addon/")), (t["nav_app"], p.href(L, "app/")), (t["nav_enchanting"], p.href(L, "enchanting/")), (t["nav_download"], p.href(L, "download/"))])
-        + col(t["foot_resources"], ([(t["nav_prices"], p.href("en", "prices/"))] if MARKET else []) + [(t["nav_guides"], p.href(L, "guides/")), (t["nav_faq"], p.href(L, "faq/")), (t["nav_changelog"], p.href(L, "changelog/")), (t["foot_llms"], p.up + "llms.txt")])
+        + col(t["foot_resources"], ([(t["nav_prices"], p.href("en", "prices/")), (t["nav_reports"], p.href("en", "reports/"))] if MARKET else []) + [(t["nav_guides"], p.href(L, "guides/")), (t["nav_faq"], p.href(L, "faq/")), (t["nav_changelog"], p.href(L, "changelog/")), (t["foot_llms"], p.up + "llms.txt")])
         + col(t["foot_project"], [(t["nav_about"], p.href(L, "about/")), ("Discord", DISCORD), (t["nav_feedback"], p.href(L, "feedback/")), (t["nav_press"], p.href(L, "press/")), ("GitHub", REPO), ("CurseForge", CURSEFORGE)])
         + col(t["foot_legal"], [(t["nav_privacy"], p.href(L, "privacy/"))])
     )
@@ -1408,6 +1408,203 @@ def item_link(p, item):
     return f'<a class="q{meta["quality"]}" href="{p.href("en", "items/" + MARKET.slugs[item] + "/")}">{esc(meta["name"])}</a>'
 
 
+def item_ref(p, item):
+    """An item's link when it has a page, else its name (or its number)."""
+    if item in MARKET.slugs:
+        return item_link(p, item)
+    meta = MARKET.items.get(item)
+    if meta:
+        return f'<span class="q{meta["quality"]}">{esc(meta["name"])}</span>'
+    name = MARKET.relations.item.get(item) if MARKET.relations else None
+    return esc(name) if name else f"Item #{item}"
+
+
+# ------------------------------------------------- what links the items
+
+# How much of them an item page shows: the first level that keeps the page
+# within its budget (with the other houses' charts cut first). "live": the
+# house picker works the recipes out again; without it they are said to be
+# for the default house. The last level leaves them out.
+RELATION_LEVELS = (
+    {"made": 2, "used": 10, "drops": 8, "sold": 5, "live": True},
+    {"made": 1, "used": 5, "drops": 5, "sold": 3, "live": True},
+    {"made": 1, "used": 3, "drops": 3, "sold": 2, "live": False},
+    None,
+)
+
+
+def reagent_unit(key, item):
+    """What one unit of a material costs on house `key`: the cheaper of its
+    market value there (on sale now) and a merchant's price; None unpriced."""
+    s = MARKET.stats(key, item)
+    prices = [s["market"]] if s and s["now"] else []
+    v = MARKET.relations.merchant_unit_price(item)
+    if v:
+        prices.append(v)
+    return min(prices) if prices else None
+
+
+def craft_numbers(key, item, r):
+    """(cost a craft or None, value after the cut or None, units made)."""
+    costs = [reagent_unit(key, i) for i, _n in r["reagents"]]
+    cost = None if any(c is None for c in costs) else sum(c * n for c, (_i, n) in zip(costs, r["reagents"]))
+    units = (r["made"][0] + r["made"][1]) / 2
+    s = MARKET.stats(key, item)
+    value = round(s["market"] * units * (1 - market.cut(MARKET.house[key]["faction"]))) if s and s["now"] else None
+    return cost, value, units
+
+
+def units_text(units):
+    if units == 1:
+        return MT["make_units_one"]
+    return MT["make_units_many"].format(n=f"{units:g}")
+
+
+def craft_block(p, item, lv):
+    rel = MARKET.relations
+    recipes = (rel.made_by.get(item) or [])[:lv["made"]] if rel else []
+    if not recipes:
+        return ""
+    key = MARKET.default
+    cut = round(market.cut(MARKET.house[key]["faction"]) * 100)
+    cards = []
+    for n, r in enumerate(recipes):
+        rows = []
+        for i, units in r["reagents"]:
+            each = reagent_unit(key, i)
+            rows.append(f'<tr><th scope="row">{item_ref(p, i)}</th><td>{units}</td><td data-craft="{n}-e-{i}">{money(each) if each else "—"}</td>'
+                        f'<td data-craft="{n}-c-{i}">{money(each * units) if each else "—"}</td></tr>')
+        cost, value, made = craft_numbers(key, item, r)
+        prof = esc(r["profession"]) + (f' · {esc(r["category"])}' if r["category"] else "")
+        if cost is None:
+            result = f'<p class="craft-result" data-craft="{n}-result">{esc(MT["make_unpriced"])}</p>'
+        else:
+            gain = (value or 0) - cost
+            word = MT["make_profit"] if gain >= 0 else MT["make_loss"]
+            value_line = esc(MT["make_value"]).replace("{units}", esc(units_text(made))).replace("{value}", money(value)).replace("{cut}", str(cut)) if value else ""
+            result = (f'<p class="craft-result" data-craft="{n}-result">{value_line}{"<br>" if value_line else ""}'
+                      f'<strong class="{"up" if gain >= 0 else "down"}">{esc(word)}: {money(abs(gain))}</strong></p>') if value else f'<p class="craft-result" data-craft="{n}-result"></p>'
+        cards.append(f"""<article class="card craft"><h3>{esc(r['name'])}</h3><p class="kicker">{prof}</p>
+  <div class="table-wrap"><table class="houses craft-table"><thead><tr><th scope="col">{esc(MT['make_reagent'])}</th><th scope="col">{esc(MT['make_units'])}</th><th scope="col">{esc(MT['make_each'])}</th><th scope="col">{esc(MT['make_cost'])}</th></tr></thead>
+  <tbody>{"".join(rows)}</tbody><tfoot><tr><th scope="row" colspan="3">{esc(MT['make_total'])}</th><td data-craft="{n}-total">{money(cost) if cost is not None else "—"}</td></tr></tfoot></table></div>
+  {result}</article>""")
+    more = len(rel.made_by.get(item) or []) - len(recipes)
+    more_html = f'<p class="note">{esc(MT["make_more"].format(n=more))}</p>' if more > 0 else ""
+    sub = MT["make_sub"] if lv["live"] else MT["make_sub_fixed"].format(house=MARKET.label(key))
+    return (f'<section class="section tight"><div class="wrap">{section_head(MT["make_title"], sub)}'
+            f'<div class="craft-grid">{"".join(cards)}</div>{more_html}</div></section>')
+
+
+def craft_payload(item, lv):
+    """What market.js needs to work a recipe out on another house:
+    [[units made, [[material, units, merchant price or 0], …], {house: [market or 0, …]}], …]."""
+    rel = MARKET.relations
+    out = []
+    for r in ((rel.made_by.get(item) or [])[:lv["made"]] if rel else []):
+        mats = [[i, n, rel.merchant_unit_price(i) or 0] for i, n in r["reagents"]]
+        prices = {}
+        for h in MARKET.houses:
+            row = []
+            for i, _n in r["reagents"]:
+                st = MARKET.stats(h["key"], i)
+                row.append(st["market"] if st and st["now"] else 0)
+            if any(row):
+                prices[h["key"]] = row
+        out.append([(r["made"][0] + r["made"][1]) / 2, mats, prices])
+    return out
+
+
+def used_block(p, item, lv):
+    rel = MARKET.relations
+    recipes = rel.used_in.get(item) if rel else None
+    if not recipes:
+        return ""
+
+    def weight(r):
+        st = MARKET.stats(MARKET.default, r["item"]) if r["item"] else None
+        return (0 if r["item"] in MARKET.slugs else 1, -(st["market"] if st else 0), r["name"])
+
+    shown = sorted(recipes, key=weight)[:lv["used"]]
+    rows = []
+    for r in shown:
+        units = next(n for i, n in r["reagents"] if i == item)
+        what = item_link(p, r["item"]) if r["item"] in MARKET.slugs else esc(r["name"])
+        st = MARKET.stats(MARKET.default, r["item"]) if r["item"] else None
+        val = money(st["market"]) if st and st["now"] else ""
+        rows.append(f'<li><span>{what} <span class="dim">· {esc(r["profession"])} · {esc(MT["used_per"].format(n=units))}</span></span><span class="val">{val}</span></li>')
+    more = len(recipes) - len(shown)
+    more_html = f'<p class="note">{esc(MT["used_more"].format(n=more))}</p>' if more > 0 else ""
+    return (f'<section class="section tight"><div class="wrap">{section_head(MT["used_title"], MT["used_sub"])}'
+            f'<ul class="related used">{"".join(rows)}</ul>{more_html}</div></section>')
+
+
+def chance_text(chance, drops, windows):
+    if chance is not None:
+        p = chance * 100
+        return "<1%" if p < 0.5 else f"{min(p, 100):.0f}%"
+    return (MT["seen_once"] if drops == 1 else MT["seen"]).format(n=drops, m=windows)
+
+
+def get_block(p, item, lv):
+    rel = MARKET.relations
+    if not rel:
+        return ""
+    sold = rel.merchants(item)[:lv["sold"]]
+    sources = rel.sources(item)[:lv["drops"]]
+    zones = rel.zones(item)
+    if not (sold or sources or zones):
+        return ""
+    cols = []
+    if sold:
+        rows = []
+        for name, zone, side, price, units in sold:
+            where = " · ".join(x for x in (zone, MT["side_" + side] if side else None) if x)
+            each = money(price) + (f' <span class="dim">/ {units}</span>' if units > 1 else "")
+            where = f' <span class="dim">· {esc(where)}</span>' if where else ""
+            rows.append(f'<li><span>{esc(name)}{where}</span><span class="val">{each}</span></li>')
+        cols.append(f'<div class="plist"><h3>{esc(MT["sold_title"])}</h3><ol>{"".join(rows)}</ol></div>')
+    if sources:
+        rows = []
+        for kind, name, zone, chance, drops, windows, gathering, sid in sources:
+            if kind == "item":
+                label = esc(MT["container"]) + ": " + item_ref(p, sid)
+            elif kind == "fishing":
+                label = esc(MT["fishing"]) + ": " + esc(name)
+            elif gathering:
+                label = esc(MT["gather_" + gathering]) + ": " + esc(name)
+            else:
+                label = esc(name)
+            where = f' <span class="dim">· {esc(zone)}</span>' if zone else ""
+            rows.append(f'<li><span>{label}{where}</span><span class="val">{esc(chance_text(chance, drops, windows))}</span></li>')
+        cols.append(f'<div class="plist"><h3>{esc(MT["drops_title"])}</h3><ol>{"".join(rows)}</ol></div>')
+    if zones:
+        rows = "".join(f"<li><span>{esc(z)}</span></li>" for z in zones)
+        cols.append(f'<div class="plist"><h3>{esc(MT["farm_title"])}</h3><p class="hint">{esc(MT["farm_sub"])}</p><ol>{rows}</ol></div>')
+    credit = f'<p class="note attribution">{esc(rel.credit)}</p>' if rel.credit and (sold or sources or zones) else ""
+    return (f'<section class="section tight"><div class="wrap">{section_head(MT["get_title"])}'
+            f'<div class="plist-grid get-grid">{"".join(cols)}</div>{credit}</div></section>')
+
+
+def relation_fact(item):
+    """One fact for the meta description, the most telling first."""
+    rel = MARKET.relations
+    if not rel:
+        return ""
+    made = rel.made_by.get(item)
+    if made:
+        return MT["desc_made"].format(profession=made[0]["profession"])
+    sources = rel.sources(item)
+    gathered = next((g for _k, _n, _z, _c, _d, _w, g, _s in sources if g), None)
+    if gathered:
+        return MT["desc_gathered"].format(profession=MT["gather_" + gathered])
+    npc = next((n for k, n, *_rest in sources if k == "npc" and n), None)
+    if npc:
+        return MT["desc_drops"].format(name=npc)
+    if rel.merchants(item):
+        return MT["desc_sold"]
+    return ""
+
+
 def list_rows(p, kind, rows):
     """One of the hub's lists, as market.js writes it for another house."""
     out = []
@@ -1560,6 +1757,7 @@ def prices_page():
   <h2 class="lists-title">{esc(MT['lists_title']).replace('{house}', f'<span data-house-label>{esc(m.label(m.default))}</span>')}</h2>
   {notes}<div class="plist-grid">{cards}</div>
 </div></section>
+{reports_band(p)}
 <section class="section alt"><div class="wrap">{section_head(MT['browse_title'])}<nav class="az" aria-label="{esc(MT['browse_title'])}">{az}</nav></div></section>
 <section class="section"><div class="wrap">{section_head(MT['how_title'])}<div class="trust-grid three">{how}</div>{attribution()}</div></section>
 <section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>
@@ -1572,6 +1770,159 @@ def prices_page():
         MT["attribution"],
     ])
     return p
+
+
+# ------------------------------------------------------------ daily reports
+
+REPORT_CARDS = (("risers", "report_risers", "report_moves_sub"), ("fallers", "report_fallers", "report_moves_sub"), ("listed", "report_listed", "report_listed_sub"))
+REPORT_EXTREME_CARDS = (("highs", "report_highs", "report_extremes_sub"), ("lows", "report_lows", "report_extremes_sub"))
+
+
+def report_rows(p, kind, rows):
+    out = []
+    for row in rows:
+        if kind in ("risers", "fallers"):
+            i, _before, now, ch = row
+            val = f'<b class="{"up" if ch > 0 else "down"}">{market.pct_text(ch)}</b> <span class="vs">·</span> {money(now)}'
+        elif kind == "listed":
+            i, qty, now = row
+            val = f'{qty:,} {esc(MT["report_units"])} <span class="vs">·</span> {money(now)}'
+        else:
+            i, now, ref = row
+            val = f'{money(now)} <span class="vs">{esc(MT["report_vs"])} {money(ref)}</span>'
+        out.append(f'<li>{item_link(p, i)}<span class="val">{val}</span></li>')
+    return "".join(out)
+
+
+def report_md_rows(kind, rows):
+    out = []
+    for row in rows:
+        name = MARKET.items[row[0]]["name"]
+        if kind in ("risers", "fallers"):
+            out.append(f"- {name}: {market.pct_text(row[3])} ({money_text(row[1])} → {money_text(row[2])})")
+        elif kind == "listed":
+            out.append(f"- {name}: {row[1]:,} units, {money_text(row[2])}")
+        else:
+            out.append(f"- {name}: {money_text(row[1])} ({MT['report_vs']} {money_text(row[2])})")
+    return "\n".join(out)
+
+
+def report_house(p, key, r, open_):
+    def card(kind, title, sub):
+        rows = r[kind]
+        inner = f"<ol>{report_rows(p, kind, rows)}</ol>" if rows else f'<p class="none">{esc(MT["none"])}</p>'
+        return f'<article class="plist"><h3>{esc(MT[title])}</h3><p class="hint">{esc(MT[sub])}</p>{inner}</article>'
+
+    cards = "".join(card(*c) for c in REPORT_CARDS)
+    extremes = "".join(card(*c) for c in REPORT_EXTREME_CARDS if r[c[0]])
+    extremes = f'<div class="plist-grid report-extremes">{extremes}</div>' if extremes else ""
+    count = MT["report_items"].format(n=f'{r["count"]:,}', before=f'{r["count_before"]:,}')
+    return (f'<details class="report-house" id="{key}"{" open" if open_ else ""}><summary><h2>{esc(MARKET.label(key))}</h2>'
+            f'<p>{esc(MARKET.report_sentence(r, key))}</p></summary>'
+            f'<p class="list-note">{esc(count)}</p><div class="plist-grid">{cards}</div>{extremes}</details>')
+
+
+def report_page(d, rep, newer, older):
+    """/reports/<day>/: the day `d` against the day before, house by house."""
+    m = MARKET
+    date = m.days[d]
+    key = "reports/" + date + "/"
+    shown = day(date, "en")
+    featured = m.report_featured(rep)
+    lead = " ".join(m.report_sentence(rep[k], k) for k in featured)
+    houses = plural(len(rep), "house", "houses")
+    r0 = rep[featured[0]]
+    moves = [f'{m.items[x[0]]["name"]} {market.pct_text(x[3])}' for x in (r0["risers"][:1] + r0["fallers"][:1])]
+    short = (" and ".join(moves) + f" on {m.label(featured[0])}.") if moves else MT["report_none_moved"]
+    p = Page("en", key, MT["report_title"].format(date=shown), MT["report_description"].format(date=shown, lead=short, houses=houses),
+             crumbs=[(T["en"]["nav_prices"], "prices/"), (MT["reports_archive"], "reports/"), (shown, key)], nav="prices/",
+             og_type="article", og_name="en-prices.png", lastmod=market._next_day(date))
+    p.ld = [{
+        "@type": "Article", "@id": url("en", key) + "#article", "headline": MT["report_h1"].format(date=shown), "description": p.description,
+        "inLanguage": "en", "datePublished": market._next_day(date), "dateModified": market._next_day(date),
+        "mainEntityOfPage": {"@id": url("en", key) + "#webpage"}, "image": og_image(p),
+        "author": {"@id": SITE + "#organization"}, "publisher": {"@id": SITE + "#organization"},
+        "about": "World of Warcraft: Forever auction house prices",
+    }]
+    compared = MT["report_compared"].format(date=shown, before=day(m.days[d - 1], "en"), units=market.REPORT_MIN_UNITS, floor=money_text(market.REPORT_FLOOR))
+    order = featured + [k for k in rep if k not in featured]
+    sections = "".join(report_house(p, k, rep[k], k in featured) for k in order)
+    nav = []
+    if older is not None:
+        nav.append(f'<a class="btn" href="{p.href("en", "reports/" + m.days[older] + "/")}" rel="prev">← {esc(MT["report_prev"])}: {esc(day(m.days[older], "en"))}</a>')
+    nav.append(f'<a class="btn" href="{p.href("en", "reports/")}">{esc(MT["report_all"])}</a>')
+    if newer is not None:
+        nav.append(f'<a class="btn" href="{p.href("en", "reports/" + m.days[newer] + "/")}" rel="next">{esc(MT["report_next"])}: {esc(day(m.days[newer], "en"))} →</a>')
+    p.body = f"""<section class="page-hero"><div class="wrap">{breadcrumbs(p)}<p class="kicker">{esc(MT['reports_kicker'])}</p>
+  <h1>{esc(MT['report_h1'].format(date=shown))}</h1><p class="lead">{esc(lead)}</p><p class="updated report-compared">{esc(compared)}</p>
+</div></section>
+<section class="section tight"><div class="wrap report">{sections}{attribution()}
+  <div class="ctas report-nav">{"".join(nav)}</div>
+</div></section>
+<section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>"""
+    md = [f"# {MT['report_h1'].format(date=shown)}", lead, compared]
+    for k in order:
+        r = rep[k]
+        count = MT["report_items"].format(n=f'{r["count"]:,}', before=f'{r["count_before"]:,}')
+        md.append(f"## {m.label(k)}\n\n{m.report_sentence(r, k)} {count}")
+        for kind, title, _sub in REPORT_CARDS + REPORT_EXTREME_CARDS:
+            if r[kind]:
+                md.append(f"### {MT[title]}\n\n{report_md_rows(kind, r[kind])}")
+    md.append(MT["attribution"])
+    p.md = "\n\n".join(md)
+    return p
+
+
+def report_pages():
+    """/reports/ and one page a report day (newest first, at most 90)."""
+    m = MARKET
+    days = m.report_days()
+    reps = m.reports(days)
+    key = "reports/"
+    p = Page("en", key, MT["reports_title"], MT["reports_description"], crumbs=[(T["en"]["nav_prices"], "prices/"), (MT["reports_archive"], key)],
+             nav="prices/", og_name="en-prices.png", lastmod=market._next_day(m.days[days[0]]) if days else (m.updated or "")[:10])
+    pages = []
+    rows, md_rows = [], []
+    for n, d in enumerate(days):
+        rep = reps[d]
+        if not rep:
+            continue
+        newer = days[n - 1] if n > 0 else None
+        older = days[n + 1] if n + 1 < len(days) else None
+        page = report_page(d, rep, newer, older)
+        pages.append(page)
+        lead = " ".join(m.report_sentence(rep[k], k) for k in m.report_featured(rep))
+        rows.append(f'<li><a href="{p.href("en", page.key)}"><strong>{esc(day(m.days[d], "en"))}</strong></a><p>{esc(lead)}</p></li>')
+        md_rows.append(f"- [{day(m.days[d], 'en')}]({url('en', page.key)}): {lead}")
+    if rows:
+        p.ld = [{"@type": "ItemList", "itemListElement": [{"@type": "ListItem", "position": i + 1, "url": url("en", x.key), "name": x.title} for i, x in enumerate(pages)]}]
+        body = f'<h2 class="lists-title">{esc(MT["reports_archive"])}</h2><ol class="report-list">{"".join(rows)}</ol>'
+    else:
+        first, published = m.first_report()
+        none = MT["reports_none"].format(day=day(first, "en"), published=day(published, "en"), start=day(m.days[0], "en"))
+        body = f'<p class="list-note">{esc(none)}</p>'
+        md_rows = [none]
+    p.body = f"""<section class="page-hero"><div class="wrap">{breadcrumbs(p)}<p class="kicker">{esc(MT['reports_kicker'])}</p>
+  <h1>{esc(MT['reports_h1'])}</h1><p class="lead">{esc(MT['reports_lead'])}</p>
+</div></section>
+<section class="section tight"><div class="wrap">{body}{attribution()}</div></section>
+<section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>"""
+    p.md = "\n\n".join([f"# {MT['reports_h1']}", MT["reports_lead"], "\n".join(md_rows), MT["attribution"]])
+    return p, pages
+
+
+def reports_band(p):
+    """The price hub's pointer to the latest daily report."""
+    m = MARKET
+    days = m.report_days()
+    if days:
+        text = MT["reports_hub"].format(day=day(m.days[days[0]], "en"))
+        link = ctas(("primary", p.href("en", "reports/" + m.days[days[0]] + "/"), MT["reports_read"]), ("", p.href("en", "reports/"), MT["report_all"]))
+    else:
+        text = MT["reports_hub_none"].format(published=day(m.first_report()[1], "en"))
+        link = ctas(("", p.href("en", "reports/"), MT["reports_h1"]))
+    return (f'<section class="section tight"><div class="wrap narrow"><aside class="callout"><h2>{esc(MT["reports_h1"])}</h2>'
+            f'<p>{esc(text)}</p>{link}</aside></div></section>')
 
 
 def letter_of(name):
@@ -1629,7 +1980,7 @@ def pack_series(points):
     return b36(first) + "|" + ",".join(b36(by_day[d]) if d in by_day else "" for d in range(first, last + 1))
 
 
-def item_payload(item, days):
+def item_payload(item, days, lv=None):
     """What market.js needs to show an item at another house; `days`: how
     many days of the other houses' charts (0: none, the page grows too big)."""
     m = MARKET
@@ -1647,6 +1998,11 @@ def item_payload(item, days):
         if sp:
             spread[h["key"]] = [sp[0], sp[1], sp[2]]
     data = {"v": m.items[item]["vendor"] or 0, "d0": m.days[0], "last": m.last, "first": first, "rows": rows, "series": series, "spread": spread}
+    craft = craft_payload(item, lv) if lv and lv["live"] else None
+    if craft:
+        data["craft"] = craft
+        data["ct"] = {"value": esc(MT["make_value"]), "profit": MT["make_profit"], "loss": MT["make_loss"], "unpriced": MT["make_unpriced"],
+                      "one": MT["make_units_one"], "many": MT["make_units_many"]}
     return json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
 
 
@@ -1665,6 +2021,7 @@ def item_page(item):
         desc = MT["item_description"].format(name=name, price=money_text(d["market"]), house=m.label(m.default), houses=houses_text, history=history_text)
     else:
         desc = MT["item_description_gone"].format(name=name, houses=houses_text, history=history_text)
+    desc += relation_fact(item)
     p = Page("en", key, MT["item_title"].format(name=name), desc, crumbs=[(T["en"]["nav_prices"], "prices/"), (meta["name"], key)],
              nav="prices/", twin=False, og_name="en-prices.png", lastmod=(m.updated or "")[:10])
     kicker = MT["item_kicker"].format(cls=meta["class"] or "Item", sub=meta["subclass"] or QUALITY_NAMES[meta["quality"]]) if meta["class"] else QUALITY_NAMES[meta["quality"]]
@@ -1702,14 +2059,17 @@ def item_page(item):
   <thead><tr><th scope="col">{esc(MT['col_house'])}</th><th scope="col">{esc(MT['col_market'])}</th><th scope="col">{esc(MT['col_low'])}</th><th scope="col">{esc(MT['col_qty'])}</th><th scope="col">{esc(MT['col_sales'])}</th><th scope="col">{esc(MT['col_change'])}</th></tr></thead>
   <tbody>{"".join(rows)}</tbody></table></div>{attribution()}
 </div></section>
-{related_html}
+"""
+    body_tail = f"""{related_html}
 <section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>
 """
-    for window in (90, 60, 30, 14, 0):
-        payload = item_payload(item, window)
-        p.body = body_head + f'<script type="application/json" id="item-data">{payload}</script>\n' + market_cfg(p, "item")
-        if len(render(p).encode("utf-8")) <= ITEM_PAGE_BUDGET:
-            break
+    for lv in RELATION_LEVELS:
+        links = f"{craft_block(p, item, lv)}{used_block(p, item, lv)}{get_block(p, item, lv)}\n" if lv else ""
+        for window in (90, 60, 30, 14, 0):
+            payload = item_payload(item, window, lv)
+            p.body = body_head + links + body_tail + f'<script type="application/json" id="item-data">{payload}</script>\n' + market_cfg(p, "item")
+            if len(render(p).encode("utf-8")) <= ITEM_PAGE_BUDGET:
+                return p
     return p
 
 
@@ -1835,7 +2195,8 @@ def llms(pages, guides, full):
         out += ["", "## Prices", "",
                 f"- [{MT['hub_h1']}]({twin('en', 'prices/')}): {MT['hub_description']} Each item has an HTML page at {SITE}items/<name>/ "
                 f"(market value, lowest price, quantity, sales a day and 7-day change at every house, and up to 90 days of history); "
-                f"all items A to Z from {url('en', 'prices/a/')}."]
+                f"all items A to Z from {url('en', 'prices/a/')}.",
+                f"- [{MT['reports_h1']}]({twin('en', 'reports/')}): {MT['reports_description']} One page a day at {SITE}reports/<YYYY-MM-DD>/."]
     out += ["", "## Guides", ""]
     out += [f"- [{g['title']}]({twin('en', 'guides/' + g['slug'] + '/')}): {g['description']}" for g in guides["en"]]
     out += [
@@ -2074,7 +2435,9 @@ def main():
     market_pages = []
     if MARKET:
         pages.append(prices_page())
-        market_pages = letter_pages() + [item_page(i) for i in MARKET.listed]
+        reports_index, reports = report_pages()
+        pages.append(reports_index)
+        market_pages = letter_pages() + reports + [item_page(i) for i in MARKET.listed]
     published = release().get("published", "")
     for p in pages + market_pages:
         if p.key == "download/" and published:
@@ -2101,7 +2464,7 @@ def main():
     # GitHub Pages serves the folder as it is (no Jekyll).
     open(os.path.join(DIST, ".nojekyll"), "w").close()
     files = sum(len(names) for _d, _s, names in os.walk(DIST))
-    extra = f" and {len(market_pages)} price pages ({len(MARKET.listed)} items, {len(MARKET.houses)} houses)" if MARKET else ""
+    extra = f" and {len(market_pages)} price pages ({len(MARKET.listed)} items, {len(MARKET.houses)} houses, {len(reports)} daily reports)" if MARKET else ""
     print(f"site built in {DIST}: {len(pages)} pages{extra} for {SITE}, {files} files")
     if files >= FILE_BUDGET:
         raise SystemExit(f"{files} files: over the budget of {FILE_BUDGET} (Cloudflare Pages takes 20,000)")
