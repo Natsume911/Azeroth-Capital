@@ -527,6 +527,28 @@ def app_ld(lang):
     }
 
 
+# The promotional video (site/assets/video): one cut per language, its
+# poster, its length.
+VIDEO_SECONDS = {"en": 44, "it": 44}
+
+
+def video_ld(lang):
+    t = T[lang]
+    return {
+        "@type": "VideoObject", "@id": url(lang) + "#video", "name": t["video_title"], "description": t["video_sub"],
+        "thumbnailUrl": SITE + f"assets/video/promo-{lang}-poster.webp", "contentUrl": SITE + f"assets/video/promo-{lang}.mp4",
+        "uploadDate": "2026-12-14", "duration": f"PT{VIDEO_SECONDS[lang]}S", "inLanguage": lang, "publisher": {"@id": SITE + "#organization"},
+    }
+
+
+def video_html(p, lang):
+    t = T[lang]
+    return (f'<section class="section video-band"><div class="wrap">{section_head(t["video_title"], t["video_sub"])}'
+            f'<div class="frame glow promo"><video controls muted playsinline preload="none" width="1920" height="1080" '
+            f'poster="{p.asset(f"video/promo-{lang}-poster.webp")}" aria-label="{esc(t["video_title"])}">'
+            f'<source src="{p.asset(f"video/promo-{lang}.mp4")}" type="video/mp4"></video></div></div></section>')
+
+
 def faq_ld(pairs):
     return {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in pairs]}
 
@@ -704,7 +726,7 @@ def showcase_md(items):
 
 def home(lang, guides):
     t = T[lang]
-    p = Page(lang, "", t["title"], t["description"], ld=[app_ld(lang)], nav="")
+    p = Page(lang, "", t["title"], t["description"], ld=[app_ld(lang), video_ld(lang)], nav="")
     p.preload = (f'<link rel="preload" as="image" href="{p.asset("shot-today" + ("-it" if lang == "it" else "") + "-2000.webp")}" '
                  f'imagesrcset="{p.asset("shot-today" + ("-it" if lang == "it" else "") + "-1000.webp")} 1000w, {p.asset("shot-today" + ("-it" if lang == "it" else "") + "-2000.webp")} 2000w" imagesizes="(max-width: 980px) 94vw, 1100px" fetchpriority="high">\n')
     proof = "".join(f"<li>{icon('check')}{esc(x)}</li>" for x in t["proof"])
@@ -728,6 +750,7 @@ def home(lang, guides):
   </div>
   <div class="hero-shot"><div class="frame glow">{shot(p, "today", shot_alt, eager=True)}</div></div>
 </section>
+{video_html(p, lang)}
 {prices_band(p) if MARKET else ""}
 <section id="how" class="section">
   <div class="wrap">
@@ -1248,6 +1271,14 @@ def press_page(lang):
         extra = f' · <a href="{p.asset("shot-" + k + "-it-2000.webp")}" download>WebP (italiano)</a>' if lang == "it" else ""
         shots += (f'<article class="asset wide"><div class="asset-preview shot">{shot(p, k, label)}</div><h3>{esc(label)}</h3>'
                   f'<p class="files"><a href="{p.asset("press/" + k + ".jpg")}" download>JPEG</a> · <a href="{p.asset("shot-" + k + "-2000.webp")}" download>WebP</a>{extra}</p></article>')
+    # The promotional video: the wide cut and the vertical one (Shorts,
+    # Reels, TikTok), in both languages.
+    video_card = (f'<article class="asset wide"><div class="asset-preview shot"><img src="{p.asset(f"video/promo-{lang}-poster.webp")}" width="1920" height="1080" '
+                  f'alt="{esc(t["video_title"])}" loading="lazy" decoding="async"></div><h3>{esc(t["video_title"])}</h3><p class="files">'
+                  + " · ".join(f'<a href="{p.asset("video/" + f)}" download>{esc(label)}</a>' for f, label in (
+                      ("promo-en.mp4", "MP4 16:9 (English)"), ("promo-it.mp4", "MP4 16:9 (italiano)"),
+                      ("promo-vertical-en.mp4", "MP4 9:16 (English)"), ("promo-vertical-it.mp4", "MP4 9:16 (italiano)")))
+                  + '</p></article>')
     long_html = "".join(f"<p>{esc(x)}</p>" for x in t["press_long"])
     p.body = page_hero(p, "", t["press_h1"], t["press_lead"], [("primary", "#assets", t["press_assets_title"]), ("", DISCORD, "Discord")], narrow=True) + f"""
 <section class="section tight">
@@ -1268,7 +1299,7 @@ def press_page(lang):
   <div class="wrap">
     {section_head(t['press_assets_title'], t['press_assets_text'])}
     <div class="asset-grid">{logo("logo-dark", t["press_logo_dark"], "dark")}{logo("logo-light", t["press_logo_light"], "light")}{icon_card}</div>
-    <div class="asset-grid shots">{shots}</div>
+    <div class="asset-grid shots">{video_card}{shots}</div>
   </div>
 </section>
 <section class="section">
@@ -3393,7 +3424,7 @@ def copy_assets():
     for name in sorted(os.listdir(src)):
         if name.endswith((".webp", ".svg")) or name in ("favicon.png", "apple-touch-icon.png", "icon-1024.png", "og.png"):
             shutil.copy2(os.path.join(src, name), os.path.join(dst, name))
-    for folder in ("og", "press"):
+    for folder in ("og", "press", "video"):
         if os.path.isdir(os.path.join(src, folder)):
             shutil.copytree(os.path.join(src, folder), os.path.join(dst, folder))
     with open(os.path.join(src, "site.css"), "rb") as f:
