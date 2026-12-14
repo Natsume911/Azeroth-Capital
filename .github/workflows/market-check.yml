@@ -27,6 +27,10 @@ jobs:
             echo "::error::BLIZZARD_MARKET_CLIENT_ID or BLIZZARD_MARKET_CLIENT_SECRET is missing."
             exit 1
           fi
+          # Battle.net credentials never contain spaces: one pasted with the
+          # value (a trailing line break) is dropped.
+          CLIENT_ID=$(printf '%s' "$CLIENT_ID" | tr -d '[:space:]')
+          CLIENT_SECRET=$(printf '%s' "$CLIENT_SECRET" | tr -d '[:space:]')
           # Lengths and stray spaces only: a client id is usually 32 characters.
           ws() { case "$1" in *[[:space:]]*) echo "contains a space or line break";; *) echo "no spaces";; esac; }
           echo "Client id: ${#CLIENT_ID} characters, $(ws "$CLIENT_ID"); client secret: ${#CLIENT_SECRET} characters, $(ws "$CLIENT_SECRET")"
