@@ -40,6 +40,9 @@ pub struct JournalInstance {
     pub min_level: Option<u32>,
     /// Its picture on Blizzard's image service.
     pub tile: Option<String>,
+    /// The game's map of the instance (the world catalogue's dungeon map).
+    #[serde(default)]
+    pub map: Option<u32>,
     /// The namespace it came from: Forever's own guide, or the main game's.
     pub namespace: String,
 }
@@ -83,6 +86,8 @@ struct Instance {
     minimum_level: Option<u32>,
     #[serde(default)]
     category: Option<Category>,
+    #[serde(default)]
+    map: Option<Named>,
 }
 
 #[derive(Deserialize)]
@@ -136,6 +141,7 @@ pub fn parse_instance(body: &[u8]) -> Result<JournalInstance> {
         raid: i.category.is_some_and(|c| c.kind == "RAID"),
         min_level: i.minimum_level.filter(|l| (1..=100).contains(l)),
         tile: None,
+        map: i.map.map(|m| m.id).filter(|id| *id > 0),
         namespace: String::new(),
     })
 }
@@ -219,8 +225,9 @@ mod tests {
         .unwrap();
         assert_eq!((i.id, i.name.as_str(), i.location.as_deref(), i.min_level, i.raid), (63, "Miniere della Morte", Some("Marche Occidentali"), Some(10), false));
         assert!(!i.description.contains('\n') && !i.description.contains('|') && !i.description.chars().any(char::is_control), "{:?}", i.description);
-        let raid = parse_instance(br#"{"id":741,"name":"Molten Core","category":{"type":"RAID"},"minimum_level":500}"#).unwrap();
+        let raid = parse_instance(br#"{"id":741,"name":"Molten Core","category":{"type":"RAID"},"minimum_level":500,"map":{"name":"Molten Core","id":409}}"#).unwrap();
         assert!(raid.raid && raid.min_level.is_none() && raid.location.is_none());
+        assert_eq!(raid.map, Some(409), "the instance's map");
         assert_eq!(parse_media(br#"{"assets":[{"key":"tile","value":"https://render.worldofwarcraft.com/us/zones/deadmines-small.jpg"}],"id":63}"#).unwrap().as_deref(), Some("https://render.worldofwarcraft.com/us/zones/deadmines-small.jpg"));
         for bad in ["http://render.worldofwarcraft.com/us/zones/a.jpg", "https://evil.test/a.jpg", "https://render.worldofwarcraft.com/../x.jpg", "https://render.worldofwarcraft.com/us/a.svg", "https://render.worldofwarcraft.com@evil.test/a.jpg"] {
             assert_eq!(blizzard_picture(bad), None, "{bad}");

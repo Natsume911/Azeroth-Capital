@@ -123,6 +123,16 @@ jobs:
           path: eg-cache
           key: eg-link-${{ github.run_id }}
           restore-keys: eg-link-
+      # The Adventure Guide's dungeon pictures, read once a week: a cache of
+      # its own, keyed by the week.
+      - if: steps.ready.outputs.ok == 'true'
+        id: week
+        run: echo "w=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - if: steps.ready.outputs.ok == 'true'
+        uses: actions/cache@v4
+        with:
+          path: guide-cache
+          key: adventure-guide-${{ steps.week.outputs.w }}
       - if: steps.ready.outputs.ok == 'true' && steps.relations.outputs.due == 'true'
         name: Relations
         continue-on-error: true
@@ -147,8 +157,15 @@ jobs:
           # set to anything else (e.g. "off") turns these guides off.
           LEVELING_SOURCE: ${{ vars.LEVELING_SOURCE || 'umbral' }}
         run: |
-          mkdir -p guides
+          # The project's API client reads the Adventure Guide's dungeon
+          # pictures (kept a week in guide-cache).
+          BLIZZARD_CLIENT_ID=$(printf '%s' "$MARKET_ID" | tr -d '[:space:]')
+          BLIZZARD_CLIENT_SECRET=$(printf '%s' "$MARKET_SECRET" | tr -d '[:space:]')
+          export BLIZZARD_CLIENT_ID BLIZZARD_CLIENT_SECRET
+          mkdir -p guides guide-cache
+          [ -f guide-cache/adventure-guide.json ] && cp guide-cache/adventure-guide.json eg-cache/ || true
           ./target/release/capital market-data guides --out guides --items-from out --cache eg-cache
+          [ -f eg-cache/adventure-guide.json ] && cp eg-cache/adventure-guide.json guide-cache/ || true
           files=$(ls guides/*.json.gz 2>/dev/null || true)
           if [ -n "$files" ]; then
             gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber $files

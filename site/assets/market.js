@@ -51,7 +51,8 @@
   function chosen() {
     var k = null;
     try { k = localStorage.getItem(STORE); } catch (e) {}
-    return k && houses[k] ? k : cfg.def;
+    // Nothing chosen yet: a guide's page shows its own house.
+    return k && houses[k] ? k : (cfg.here && houses[cfg.here] ? cfg.here : cfg.def);
   }
   var listeners = [];
   function setHouse(key) {

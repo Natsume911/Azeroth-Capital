@@ -157,8 +157,13 @@ DUNGEONS = {
     "houses": GUIDE_HOUSES, "min_windows": 5,
     "dungeons": [
         {"map": 289, "name": "Scholomance", "raid": False, "levels": [58, 61], "bosses": [[10508, "Ras Frostwhisper", 12]], "too_few": [[10505, "Instructor Malicia", 2]],
-         "houses": {h: {"value": 52000 + n * 4000, "coins": 900, "unpriced": 3, "rough": 0, "top": [[12808, 1.5, 8500 + n * 300, 1], [14047, 4.2, 1500, 1]]} for n, h in enumerate(GUIDE_HOUSES)}},
-        {"map": 36, "name": "The Deadmines", "raid": False, "levels": [19, 21], "bosses": [], "too_few": [[639, "Edwin VanCleef", 3]], "houses": {}},
+         "houses": {h: {"value": 52000 + n * 4000, "coins": 900, "unpriced": 3, "rough": 0, "top": [[12808, 1.5, 8500 + n * 300, 1], [14047, 4.2, 1500, 1]]} for n, h in enumerate(GUIDE_HOUSES)},
+         "art": "https://render.worldofwarcraft.com/eu/zones/scholomance-small.jpg"},
+        {"map": 329, "name": "Stratholme", "raid": False, "levels": [58, 60], "bosses": [[10440, "Baron Rivendare", 20]], "too_few": [],
+         "houses": {h: {"value": 41000 + n * 3000, "coins": 1200, "unpriced": 1, "rough": 0, "top": [[12808, 1.1, 8500 + n * 300, 1]]} for n, h in enumerate(GUIDE_HOUSES)},
+         "art": "https://render.worldofwarcraft.com/eu/zones/stratholme-small.jpg"},
+        {"map": 36, "name": "The Deadmines", "raid": False, "levels": [19, 21], "bosses": [], "too_few": [[639, "Edwin VanCleef", 3]], "houses": {},
+         "art": "https://evil.test/deadmines.jpg"},
     ],
 }
 FARMING = {

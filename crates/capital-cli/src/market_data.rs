@@ -246,9 +246,20 @@ pub fn run(cmd: &MarketData) -> Result<(), String> {
                 }
                 Err(e) => println!("{}: not written, the recipe catalogue could not be read ({e})", crate::guides::LEVELING),
             }
-            let d = crate::guides::dungeons(&settings, &m, &houses, &world, &files, &zones, updated.clone(), now);
+            let mut d = crate::guides::dungeons(&settings, &m, &houses, &world, &files, &zones, updated.clone(), now);
+            // The Adventure Guide's pictures, with the project's API client
+            // when there is one (kept a week in the cache).
+            let guide = adventure_guide(cache, now);
+            let pictured = crate::guides::attach_art(&mut d, &guide);
             let size = write_gz(&out.join(crate::guides::DUNGEONS), &d)?;
-            println!("{}: {} ({} dungeons and raids, {} with a boss counted)", crate::guides::DUNGEONS, kib(size), d.dungeons.len(), d.dungeons.iter().filter(|x| !x.bosses.is_empty()).count());
+            println!(
+                "{}: {} ({} dungeons and raids, {} with a boss counted, {} with the guide's picture)",
+                crate::guides::DUNGEONS,
+                kib(size),
+                d.dungeons.len(),
+                d.dungeons.iter().filter(|x| !x.bosses.is_empty()).count(),
+                pictured
+            );
             let f = crate::guides::farming(&settings, &m, &houses, &world, &zones, updated, now);
             let size = write_gz(&out.join(crate::guides::FARMING), &f)?;
             println!("{}: {} ({} houses, {} places)", crate::guides::FARMING, kib(size), f.houses.len(), f.houses_bands.values().map(|b| b.values().map(Vec::len).sum::<usize>()).sum::<usize>());
@@ -263,6 +274,41 @@ pub fn run(cmd: &MarketData) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// How long the Adventure Guide read from Blizzard's API is kept.
+const GUIDE_DAYS: i64 = 7;
+
+/// The game's Adventure Guide (dungeons and raids, with their pictures),
+/// from the cache when read within [`GUIDE_DAYS`], else from Blizzard's API
+/// with the project's client (BLIZZARD_CLIENT_ID / BLIZZARD_CLIENT_SECRET);
+/// empty without one, or when the API does not answer (the last copy is
+/// used then).
+fn adventure_guide(cache: &Path, now: i64) -> Vec<capital_sources::journal::JournalInstance> {
+    let path = cache.join("adventure-guide.json");
+    let kept: Option<(i64, Vec<capital_sources::journal::JournalInstance>)> = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok());
+    if let Some((at, guide)) = &kept {
+        if now - at < GUIDE_DAYS * 86_400 && !guide.is_empty() {
+            return guide.clone();
+        }
+    }
+    let fresh = super::credentials().and_then(|creds| {
+        let http = UreqClient::new(USER_AGENT);
+        let api = capital_sources::blizzard::Blizzard::new(&http, Region::Eu);
+        let token = api.request_token(&creds, now).map_err(|e| println!("adventure guide: no token ({e})")).ok()?;
+        api.journal(&token, "en_US").map_err(|e| println!("adventure guide: not read ({e})")).ok()
+    });
+    match fresh {
+        Some(guide) if !guide.is_empty() => {
+            if std::fs::create_dir_all(cache).is_ok() {
+                if let Ok(json) = serde_json::to_vec(&(now, &guide)) {
+                    let _ = std::fs::write(&path, json);
+                }
+            }
+            guide
+        }
+        _ => kept.map(|(_, g)| g).unwrap_or_default(),
+    }
 }
 
 /// The last run's files; a missing or unreadable one starts afresh (and

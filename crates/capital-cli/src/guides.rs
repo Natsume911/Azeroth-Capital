@@ -226,6 +226,26 @@ pub struct Dungeon {
     pub too_few: Vec<(u32, String, u64)>,
     /// Per house: the value a clear.
     pub houses: BTreeMap<String, Clear>,
+    /// Its picture in the game's Adventure Guide, on Blizzard's image
+    /// service (the site shows it from there, never a copy).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art: Option<String>,
+}
+
+/// Each dungeon's Adventure Guide picture: the guide's instance of the same
+/// map, else of the same name. Pictures come only from Blizzard's image
+/// service (journal.rs keeps no other).
+pub fn attach_art(d: &mut Dungeons, guide: &[capital_sources::journal::JournalInstance]) -> usize {
+    let mut n = 0;
+    for dungeon in &mut d.dungeons {
+        let found = guide
+            .iter()
+            .find(|g| g.map == Some(dungeon.map))
+            .or_else(|| guide.iter().find(|g| g.name.eq_ignore_ascii_case(&dungeon.name)));
+        dungeon.art = found.and_then(|g| g.tile.clone());
+        n += usize::from(dungeon.art.is_some());
+    }
+    n
 }
 
 /// What a clear of the bosses is worth at a house, copper.
@@ -670,6 +690,32 @@ pub fn farming(settings: &Settings, m: &Market, houses: &[&str], world: &WorldCa
 
 #[cfg(test)]
 mod tests {
+
+    /// A dungeon's picture: the guide's instance of the same map, else of
+    /// the same name; none when the guide has neither.
+    #[test]
+    fn dungeons_get_the_adventure_guides_picture() {
+        use capital_sources::journal::JournalInstance;
+        let mut d = Dungeons {
+            dungeons: vec![
+                Dungeon { map: 36, name: "The Deadmines".into(), ..Default::default() },
+                Dungeon { map: 409, name: "Molten Core".into(), raid: true, ..Default::default() },
+                Dungeon { map: 1, name: "Nowhere".into(), ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        let guide = vec![
+            JournalInstance { id: 63, name: "Deadmines".into(), map: Some(36), tile: Some("https://render.worldofwarcraft.com/eu/zones/deadmines-small.jpg".into()), ..Default::default() },
+            JournalInstance { id: 741, name: "molten core".into(), map: None, tile: Some("https://render.worldofwarcraft.com/eu/zones/molten-core-small.jpg".into()), ..Default::default() },
+        ];
+        assert_eq!(attach_art(&mut d, &guide), 2);
+        assert!(d.dungeons[0].art.as_deref().unwrap().ends_with("deadmines-small.jpg"), "by map");
+        assert!(d.dungeons[1].art.as_deref().unwrap().ends_with("molten-core-small.jpg"), "by name");
+        assert_eq!(d.dungeons[2].art, None);
+        let json = serde_json::to_string(&d.dungeons[2]).unwrap();
+        assert!(!json.contains("art"), "no picture, no field: {json}");
+    }
+
     use super::*;
     use capital_core::world::{CatalogueCreature, CatalogueMerchant, CatalogueOffer};
     use capital_sources::marketdata::ItemMeta;

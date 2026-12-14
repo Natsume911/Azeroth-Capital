@@ -650,7 +650,7 @@ def footer(p):
       {cols}
     </div>
     <div class="foot-base">
-      <p>{esc(t['footer_disclaimer'])}{(" " + esc(t["footer_icons"])) if ICON_HOST in p.body else ""}</p>
+      <p>{esc(t['footer_disclaimer'])}{(" " + esc(t["footer_icons"])) if "https://render.worldofwarcraft.com/" in p.body else ""}</p>
       <p class="credits"><a href="https://umbralmarket.com/forever">{esc(t['footer_data'])}</a> · <a href="https://auctionhouse.tk.gg">{esc(t['footer_tk'])}</a> · {world_credit(t)}</p>
     </div>
   </div>
@@ -2476,6 +2476,39 @@ def dungeon_slug(d):
     return market.slug_of(d.get("name") or "")
 
 
+# A dungeon's picture from the game's Adventure Guide, as Blizzard's image
+# service serves it (the collector keeps no other): never copied here.
+ART_RE = re.compile(r"^https://render\.worldofwarcraft\.com/[a-z0-9-]{2,24}/zones/[a-z0-9_-]{1,80}\.jpg$")
+
+
+def dungeon_art(d):
+    art = d.get("art")
+    return art if isinstance(art, str) and ART_RE.match(art) else None
+
+
+def art_img(url, cls, width, height):
+    return (f'<img class="{cls}" src="{esc(url)}" width="{width}" height="{height}" alt="" loading="lazy" decoding="async" '
+            f'referrerpolicy="no-referrer">')
+
+
+def dungeon_gallery(p, doc, house, limit=6):
+    """The dungeons and raids worth most at a house, each with its picture."""
+    cards = []
+    for d in sorted(doc["dungeons"], key=lambda d: -_int0((d["houses"].get(house) or {}).get("value"))):
+        c = d["houses"].get(house)
+        art = dungeon_art(d)
+        value = _int0((c or {}).get("value"))
+        if not (art and d.get("bosses") and value > 0):
+            continue
+        kind = MT["dg_raid"] if d.get("raid") else MT["dg_dungeon"]
+        cards.append(f'<a class="dg-card" href="{p.href("en", DUNGEONS_KEY + dungeon_slug(d) + "/")}">{art_img(art, "dg-art", 400, 200)}'
+                     f'<span class="dg-shade"></span><span class="dg-kind">{esc(kind)}</span><span class="dg-name">{esc(d["name"])}</span>'
+                     f'<span class="dg-val">{money(value)} <span class="dim">{esc(MT["dg_a_clear"])}</span></span></a>')
+        if len(cards) >= limit:
+            break
+    return f'<div class="dg-gallery">{"".join(cards)}</div>' if len(cards) >= 2 else ""
+
+
 def dungeon_rows(p, doc, house, raid):
     rows, n = [], 0
     for d in sorted(doc["dungeons"], key=lambda d: -_int0((d["houses"].get(house) or {}).get("value"))):
@@ -2513,6 +2546,7 @@ def dungeons_page(doc, house):
     mw = _int0(doc.get("min_windows"))
     p.body = f"""{guide_hero(p, MT['dg_h1'].format(house=label), MT['dg_lead'], doc, DUNGEONS_KEY, house)}
 <section class="section tight"><div class="wrap">
+  {dungeon_gallery(p, doc, house)}
   <p class="note live-warn">{esc(MT['dg_expected'])}</p>
   {dungeons_table(p, doc, house, False)}
   {f'<h2 class="lists-title">{esc(MT["dg_raids"])}</h2>' + raids if raids else ''}
@@ -2562,7 +2596,9 @@ def dungeon_page(doc, d):
                       for b in d.get("too_few") or [] if isinstance(b, list) and len(b) >= 3)
     mw = _int0(doc.get("min_windows"))
     unpriced = _int0(c.get("unpriced"))
-    p.body = f"""<section class="page-hero prices-hero"><div class="wrap">{breadcrumbs(p)}<p class="kicker">{esc(MT["dg_raid"] if d.get("raid") else MT["dg_dungeon"])}{f" · {esc(MT['dg_levels'])} {levels}" if levels else ""}</p>
+    art = dungeon_art(d)
+    banner = f'<figure class="dg-banner">{art_img(art, "dg-banner-img", 800, 400)}<span class="dg-shade"></span></figure>' if art else ""
+    p.body = f"""<section class="page-hero prices-hero{" with-art" if art else ""}">{banner}<div class="wrap">{breadcrumbs(p)}<p class="kicker">{esc(MT["dg_raid"] if d.get("raid") else MT["dg_dungeon"])}{f" · {esc(MT['dg_levels'])} {levels}" if levels else ""}</p>
   <h1>{esc(MT['dg_page_h1'].format(dungeon=d['name']))}</h1><p class="lead">{esc(lore)} {esc(MT['dg_page_lead'])}</p>
   <p class="updated">{esc(guide_updated(doc))} {esc(MT['live_moves'])}</p>
 </div></section>
