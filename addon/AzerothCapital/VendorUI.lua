@@ -181,7 +181,8 @@ function U.Summary()
 	end
 	local capital, profit, best = 0, 0, groups[1]
 	for _, g in ipairs(groups) do capital, profit = capital + g.c, profit + g.p end
-	local first = string.format(ns.T("%d opportunità · investi %s · guadagni %s", "%d opportunities · invest %s · earn %s"), #groups, ns.Coins(capital), ns.Coins(profit))
+	local first = string.format(#groups == 1 and ns.T("%d opportunità · investi %s · guadagni %s", "%d opportunity · invest %s · earn %s")
+		or ns.T("%d opportunità · investi %s · guadagni %s", "%d opportunities · invest %s · earn %s"), #groups, ns.Coins(capital), ns.Coins(profit))
 	if st.partial then first = first .. ns.T(" (prezzi ancora in arrivo)", " (prices still coming)") end
 	local plan = st.plan
 	local planText = ""
@@ -196,8 +197,11 @@ function U.Summary()
 	end
 	local second = string.format(ns.T("Migliore: %s +%s · %s", "Best: %s +%s · %s"), V.Name(best.i), ns.Coins(best.p), planText)
 	-- Never said to be all there is when some prices were missing.
-	if (st.missing or 0) > 0 or st.incomplete then
-		second = second .. string.format(ns.T(" · incompleta: %d oggetti senza prezzo", " · incomplete: %d items without a price"), st.missing or 0)
+	if (st.missing or 0) > 0 then
+		second = second .. (st.missing == 1 and ns.T(" · incompleta: 1 oggetto senza prezzo", " · incomplete: 1 item without a price")
+			or string.format(ns.T(" · incompleta: %d oggetti senza prezzo", " · incomplete: %d items without a price"), st.missing))
+	elseif st.incomplete then
+		second = second .. ns.T(" · scansione incompleta", " · scan incomplete")
 	end
 	if not here then
 		second = string.format(ns.T("Della casa %s, %s fa: scansiona questa per comprare.", "Of the %s house, %s ago: scan this one to buy."), ns.Scan.HouseLabel(st.market) or tostring(st.market), ageText(V.Age()))

@@ -3332,7 +3332,8 @@ local function refreshRequests(f)
 	if #rows == 0 then
 		f.sub:SetText(T("Nessuna richiesta negli ultimi 15 minuti.", "No requests in the last 15 minutes."))
 	else
-		f.sub:SetText(string.format(T("%d richieste negli ultimi 15 minuti · la risposta la mandi tu · clic destro su una riga: il resto", "%d requests in the last 15 minutes · you send the reply · right-click a row: the rest"), #rows))
+		f.sub:SetText(string.format(#rows == 1 and T("%d richiesta negli ultimi 15 minuti · la risposta la mandi tu · clic destro su una riga: il resto", "%d request in the last 15 minutes · you send the reply · right-click a row: the rest")
+			or T("%d richieste negli ultimi 15 minuti · la risposta la mandi tu · clic destro su una riga: il resto", "%d requests in the last 15 minutes · you send the reply · right-click a row: the rest"), #rows))
 	end
 	for i, b in ipairs(f.rows) do
 		local row = rows[S.offset + i]

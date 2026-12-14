@@ -232,7 +232,18 @@ function S.Crafts()
 		if step and step.rank then
 			out[#out + 1] = { kind = "rank", name = tostring(step.rank.step.n), prof = p.name, places = step.rank.step.places }
 		elseif step and step.known and not step.enchant and step.n > 0 then
-			out[#out + 1] = { kind = "path", spell = step.spell, n = step.n, name = step.name, prof = p.name }
+			-- The same recipe already on the list (it pays and it levels):
+			-- one line, as many as the larger of the two asks.
+			local twin
+			for _, e in ipairs(out) do
+				if e.spell and e.spell == step.spell then twin = e break end
+			end
+			if twin then
+				twin.n = math.max(tonumber(twin.n) or 0, step.n)
+				twin.levels = true
+			else
+				out[#out + 1] = { kind = "path", spell = step.spell, n = step.n, name = step.name, prof = p.name }
+			end
 		elseif step and not step.known and step.learn and ns.Leveling and ns.Leveling.LearnTitle then
 			-- The path's next recipe is still to learn: that comes first.
 			local learn = step.learn
@@ -1175,7 +1186,11 @@ function S.LoginLine()
 		line = t.other.title .. ". " .. (t.other.detail or "")
 	else
 		local parts = {}
-		for _, w in ipairs({ S.StepWords(t) }) do if w then parts[#parts + 1] = w end end
+		-- Buy, craft, sell in this order, any of them missing (ipairs over
+		-- the three values stopped at the first missing one: a day with
+		-- nothing to buy said nothing at all).
+		local buy, craft, sell = S.StepWords(t)
+		for _, w in ipairs({ buy or false, craft or false, sell or false }) do if w then parts[#parts + 1] = w end end
 		if #parts > 0 then
 			local gain = S.GainText(t)
 			line = ns.T("oggi ", "today ") .. table.concat(parts, ", ") .. "." .. (gain and (" " .. gain .. ".") or "")

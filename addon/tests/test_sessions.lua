@@ -455,5 +455,17 @@ end
 
 check(#(AzerothCapitalDB.errors or {}) == 0, "no error recorded: " .. joined((function() local t = {} for _, e in ipairs(AzerothCapitalDB.errors or {}) do t[#t + 1] = e.m end return t end)()))
 
+-- The login line of a day with nothing to buy still says the rest (the
+-- three steps were read with ipairs, which stopped at the first missing).
+do
+	local S = ns.Session
+	local today = S.Today
+	S.Today = function() return { crafts = { { n = 5, name = "Minor Mana Potion" } }, sell = { count = 2 } } end
+	local line = S.LoginLine()
+	S.Today = today
+	check(line ~= nil and line:find("Minor Mana Potion", 1, true) ~= nil and (line:find("sell 2 items", 1, true) or line:find("vendi 2 oggetti", 1, true)) ~= nil,
+		"nothing to buy: the day still says craft and sell: " .. tostring(line))
+end
+
 io.write(string.format("session tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end
