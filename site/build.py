@@ -396,7 +396,7 @@ CSS = ""  # the stylesheet's file name under assets/, with its hash
 MJS = ""  # the price pages' script, the same way
 HJS = ""  # the home page's motion (home.js), the same way
 # Whether the promo videos carry sound (the home video's sound button).
-VIDEO_SOUND = False
+VIDEO_SOUND = True
 MARKET = None  # the market data (market.Market) when MARKET_DATA is set
 
 
