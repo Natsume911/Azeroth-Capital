@@ -142,8 +142,10 @@ jobs:
         continue-on-error: true
         env:
           # Professions 1-300 need a recipe catalogue with skill levels; the
-          # only one is Umbral Market's, used only when this says so.
-          LEVELING_SOURCE: ${{ vars.LEVELING_SOURCE }}
+          # only one is Umbral Market's, published with its credit on every
+          # page (owner's decision). A repository variable LEVELING_SOURCE
+          # set to anything else (e.g. "off") turns these guides off.
+          LEVELING_SOURCE: ${{ vars.LEVELING_SOURCE || 'umbral' }}
         run: |
           mkdir -p guides
           ./target/release/capital market-data guides --out guides --items-from out --cache eg-cache
