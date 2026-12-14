@@ -514,5 +514,45 @@ do
 	check(#(AzerothCapitalDB.errors or {}) == 0, "no error recorded: " .. joined((function() local t = {} for _, e in ipairs(AzerothCapitalDB.errors or {}) do t[#t + 1] = e.m end return t end)()))
 end
 
+-- Restocks of a limited good, from this player's own visits: the count
+-- going back up marks a restock; two seen in narrow windows give the
+-- timer and when the next is due.
+do
+	local t0 = mock.now
+	AzerothCapitalDB.stock = nil
+	AzerothCapitalDB.merchants = AzerothCapitalDB.merchants or {}
+	AzerothCapitalDB.merchants[7775] = { name = "Nergal", at = t0, items = {} }
+	ns.NoteStock(7775, 15741, 1, t0)
+	ns.NoteStock(7775, 15741, 0, t0 + 60)            -- bought
+	ns.NoteStock(7775, 15741, 0, t0 + 100)           -- the same, too soon: not noted
+	check(#AzerothCapitalDB.stock["7775:15741"].o == 4, "an unchanged count is not noted again within 5 minutes")
+	ns.NoteStock(7775, 15741, 0, t0 + 7000)
+	ns.NoteStock(7775, 15741, 1, t0 + 7600)          -- back: restock between 7000 and 7600
+	check(ns.StockEstimate(7775, 15741).period == nil, "one restock seen: no timer yet")
+	check(ns.RestockLine(15741) == nil, "and nothing said")
+	ns.NoteStock(7775, 15741, 0, t0 + 7700)          -- bought again
+	ns.NoteStock(7775, 15741, 0, t0 + 14800)
+	ns.NoteStock(7775, 15741, 1, t0 + 15100)         -- back: between 14800 and 15100
+	local e = ns.StockEstimate(7775, 15741)
+	check(e.seen == 2 and e.period and math.abs(e.period - 7650) <= 1, "two restocks: the timer is their distance: " .. tostring(e.period))
+	ns.NoteStock(7775, 15741, 0, t0 + 15200)
+	mock.now = t0 + 15300
+	e = ns.StockEstimate(7775, 15741)
+	check(e.next and e.next > mock.now, "sold out now: the next restock is ahead")
+	local line = ns.RestockLine(15741)
+	check(line and line:find("Nergal", 1, true) and (line:find("back in about", 1, true) or line:find("di nuovo tra circa", 1, true)), "the tooltip line: " .. tostring(line))
+	mock.now = e.next + 60
+	line = ns.RestockLine(15741)
+	check(line and (line:find("should be back", 1, true) or line:find("dovrebbe essere", 1, true)), "past the time: it should be back: " .. tostring(line))
+	-- A restock seen in a wide window does not make a timer.
+	AzerothCapitalDB.stock = nil
+	ns.NoteStock(1, 2, 0, t0)
+	ns.NoteStock(1, 2, 1, t0 + 5 * 3600)
+	ns.NoteStock(1, 2, 0, t0 + 5 * 3600 + 10)
+	ns.NoteStock(1, 2, 1, t0 + 10 * 3600)
+	check(ns.StockEstimate(1, 2).period == nil, "restocks seen hours apart from the visit before: no timer")
+	mock.now = t0
+end
+
 io.write(string.format("resale tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

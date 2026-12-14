@@ -507,6 +507,9 @@ function W.ItemLines(itemID)
 		if not m.holds or m.older then text = text .. T(" · prezzo di una build precedente", " · price from an earlier build") end
 		lines[#lines + 1] = text
 	end
+	-- When a limited good comes back, from this player's own visits.
+	local restock = ns.RestockLine and ns.RestockLine(itemID)
+	if restock then lines[#lines + 1] = restock end
 	local s = W.BestSource(itemID)
 	if s then
 		local src = data.W[s.key]

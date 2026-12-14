@@ -484,6 +484,7 @@ AzerothCapitalDB = {
                enchOpen = nil (automatic: on with Enchanting)|true|false,
                enchAlert = nil (automatic: on with Enchanting)|true|false, enchSound = nil (automatic: on with Enchanting)|true|false,
                versionCheck = nil|false (new versions: off stops sending and listening) },
+  stock = { ["<npc>:<item>"] = { o = { time, count, … } (the latest 24 visits of a good in limited supply), r = { earliest, latest, … } (the windows of the restocks seen, at most 8), at = <unix> } },  -- 30 days
   updates = { peer = { v = "0.13.0", at = <unix> } (the newest version heard from another copy, no name), nag = <unix: the last age reminder> },
   sync = { at = <unix: the first click>, loads = n, terminal = tab to open again },  -- while a sync is pending
   auto = { mail|bank|merchant = { first = { at, ok, x = why }, last = { … }, n = runs, off = true when it waits for its button } },

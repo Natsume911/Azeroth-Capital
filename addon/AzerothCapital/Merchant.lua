@@ -172,6 +172,9 @@ function ns.CaptureMerchant()
 	local c = ns.Char()
 	local guid = UnitGUID and UnitGUID("player")
 	if type(guid) ~= "string" or (ns.Secret and ns.Secret(guid)) then guid = nil end
+	for _, e in ipairs(list) do
+		if e.a then ns.NoteStock(id, e.i, e.a) end
+	end
 	local own = ownPrices(ns.db.merchants[id], guid)
 	ns.db.merchants[id] = { name = name, at = ns.Now(), faction = c and c.faction, b = ns.ClientBuild(), c = guid, items = list, own = own }
 	merchantStamp = merchantStamp + 1
@@ -182,6 +185,111 @@ function ns.CaptureMerchant()
 		table.sort(ids, function(a, b) return a[2] < b[2] end)
 		for k = 1, #ids - MAX_MERCHANTS do ns.db.merchants[ids[k][1]] = nil end
 	end
+end
+
+-- ----------------------------------------------------------- restocks
+-- Goods in limited supply (a recipe a merchant sells one at a time) come
+-- back on a timer of their own. Each visit notes how many the merchant has
+-- (`ns.db.stock["<npc>:<item>"]`): `o` = the latest observations as flat
+-- time, count pairs (at most STOCK_OBS); `r` = the restocks seen, each as
+-- the window it happened in (flat earliest, latest; at most STOCK_EVENTS).
+-- From two restocks seen in narrow windows the interval is estimated, and
+-- with it when the next is due. No data of other projects: only what this
+-- player's own visits saw.
+local STOCK_OBS, STOCK_EVENTS = 24, 8
+local STOCK_EVERY = 300       -- an unchanged count is noted again after 5 min
+local STOCK_NARROW = 30 * 60  -- a restock window this narrow is usable
+local STOCK_GAP = 8 * 3600    -- intervals longer than this are not trusted
+local STOCK_KEEP = 30 * 86400 -- histories untouched this long are dropped
+
+function ns.NoteStock(npc, item, count, at)
+	if not (npc and item and tonumber(count)) then return end
+	local db = ns.db
+	if type(db.stock) ~= "table" then db.stock = {} end
+	at = at or ns.Now()
+	local key = tostring(npc) .. ":" .. tostring(item)
+	local h = db.stock[key]
+	if type(h) ~= "table" then h = { o = {}, r = {} } db.stock[key] = h end
+	local o, r = h.o, h.r
+	local n = #o
+	local lastT, lastN = tonumber(o[n - 1]), tonumber(o[n])
+	if lastT and lastN == count and at - lastT < STOCK_EVERY then return end
+	if lastT and lastN and count > lastN and at > lastT then
+		r[#r + 1], r[#r + 2] = lastT, at
+		while #r > STOCK_EVENTS * 2 do table.remove(r, 1) table.remove(r, 1) end
+	end
+	o[n + 1], o[n + 2] = at, count
+	while #o > STOCK_OBS * 2 do table.remove(o, 1) table.remove(o, 1) end
+	h.at = at
+	-- Old histories go (a merchant not visited for a month).
+	for k, v in pairs(db.stock) do
+		if type(v) ~= "table" or at - (tonumber(v.at) or 0) > STOCK_KEEP then db.stock[k] = nil end
+	end
+end
+
+-- What the visits tell of an item's restocks at a merchant: { period
+-- (seconds, nil until two usable restocks), seen (restocks seen), count
+-- (the last count seen), at (when), next (the next restock's expected
+-- time, when the period is known and the merchant had none) }.
+function ns.StockEstimate(npc, item)
+	local h = ns.db and type(ns.db.stock) == "table" and ns.db.stock[tostring(npc) .. ":" .. tostring(item)]
+	if type(h) ~= "table" then return nil end
+	local o, r = h.o or {}, h.r or {}
+	local out = { seen = #r / 2, count = tonumber(o[#o]), at = tonumber(o[#o - 1]) }
+	-- Intervals between consecutive restocks seen in narrow windows: the
+	-- shortest is the timer (a longer one is several restocks missed).
+	local best
+	for k = 1, #r - 3, 2 do
+		local lo1, hi1, lo2, hi2 = r[k], r[k + 1], r[k + 2], r[k + 3]
+		if hi1 - lo1 <= STOCK_NARROW and hi2 - lo2 <= STOCK_NARROW then
+			local gap = (lo2 + hi2) / 2 - (lo1 + hi1) / 2
+			if gap > 0 and gap <= STOCK_GAP and (not best or gap < best) then best = gap end
+		end
+	end
+	out.period = best and math.floor(best + 0.5) or nil
+	if out.period and out.count == 0 and #r >= 2 then
+		local last = (r[#r - 1] + r[#r]) / 2
+		local due = last + out.period
+		while due < (out.at or 0) do due = due + out.period end
+		out.next = math.floor(due + 0.5)
+	end
+	return out
+end
+
+-- The tooltip's line on an item's restocks at the merchants this player
+-- visited: «Nergal: di nuovo tra circa 35 min (ogni ~2 h, 3 volte viste)»;
+-- nil when the visits tell nothing yet.
+function ns.RestockLine(itemID)
+	local stock = ns.db and ns.db.stock
+	if type(stock) ~= "table" or not itemID then return nil end
+	local suffix = ":" .. tostring(itemID)
+	local best, bestName
+	for key in pairs(stock) do
+		if key:sub(-#suffix) == suffix then
+			local npc = key:sub(1, #key - #suffix)
+			local e = ns.StockEstimate(npc, itemID)
+			if e and e.period and (not best or (e.next or math.huge) < (best.next or math.huge)) then
+				best = e
+				local m = ns.db.merchants and ns.db.merchants[tonumber(npc) or npc]
+				bestName = m and m.name or nil
+			end
+		end
+	end
+	if not best then return nil end
+	local function span(s)
+		if s >= 5400 then return (string.format("%.1f h", s / 3600):gsub("%.0 h", " h")) end
+		return string.format("%d min", math.max(1, math.floor(s / 60 + 0.5)))
+	end
+	local who = bestName and (bestName .. ": ") or ""
+	local every = string.format(ns.T("ogni ~%s, %d volte viste", "every ~%s, seen %d times"), span(best.period), best.seen)
+	if best.next then
+		local wait = best.next - ns.Now()
+		if wait > 0 then
+			return who .. string.format(ns.T("di nuovo tra circa %s (%s)", "back in about %s (%s)"), span(wait), every)
+		end
+		return who .. string.format(ns.T("dovrebbe essere di nuovo disponibile (%s)", "should be back now (%s)"), every)
+	end
+	return who .. string.format(ns.T("si rifornisce %s", "restocks %s"), every)
 end
 
 -- What a merchant charges for one unit of an item, from the merchants
