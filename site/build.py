@@ -336,6 +336,11 @@ def twin(lang, key=""):
     return url(lang, key) + "index.html.md"
 
 
+# The motion's hidden starting states apply only when the script runs.
+MOTION_HEAD = '<script>document.documentElement.classList.add("js")</script>\n'
+MOTION_KEYS = {"", "addon/", "app/", "enchanting/", "download/", "guides/", "faq/", "changelog/", "about/", "feedback/", "press/", "privacy/"}
+
+
 class Page:
     """One page: where it is, what it says, and what goes in its head."""
 
@@ -352,6 +357,9 @@ class Page:
         self.preload = kw.get("preload", "")
         self.nav = kw.get("nav", "")
         self.script = kw.get("script", "")
+        # The presentation pages move (motion.js); the price, market and
+        # live-guide pages stay still, numbers first.
+        self.motion = kw.get("motion", key in MOTION_KEYS or key.startswith("guides/"))
         # Its share image (site/og.js draws it): a title, a line under it,
         # and the screenshot beside them, if any.
         self.og_title = kw.get("og_title", "")
@@ -394,7 +402,7 @@ def og_image(p):
     return SITE + "assets/og/" + name if not p.noindex and os.path.isfile(os.path.join(OG_DIR, name)) else SITE + "assets/og.png"
 CSS = ""  # the stylesheet's file name under assets/, with its hash
 MJS = ""  # the price pages' script, the same way
-HJS = ""  # the home page's motion (home.js), the same way
+HJS = ""  # the motion of the presentation pages (motion.js), the same way
 # Whether the promo videos carry sound (the home video's sound button).
 VIDEO_SOUND = True
 MARKET = None  # the market data (market.Market) when MARKET_DATA is set
@@ -435,7 +443,7 @@ def md_list(items):
 def section_head(title, sub="", kicker="", tag="h2"):
     k = f'<p class="kicker">{esc(kicker)}</p>' if kicker else ""
     s = f'<p class="sub">{esc(sub)}</p>' if sub else ""
-    return f'<header class="section-head">{k}<{tag}>{esc(title)}</{tag}>{s}</header>'
+    return f'<header class="section-head" data-reveal>{k}<{tag}>{esc(title)}</{tag}>{s}</header>'
 
 
 def faq_html(pairs):
@@ -486,9 +494,16 @@ def breadcrumbs(p):
 
 
 def page_hero(p, kicker, h1, lead, buttons=(), extra="", narrow=False):
-    k = f'<p class="kicker">{esc(kicker)}</p>' if kicker else ""
-    return (f'<section class="page-hero"><div class="wrap{" narrow" if narrow else ""}">{breadcrumbs(p)}{k}<h1>{esc(h1)}</h1>'
-            f'<p class="lead">{esc(lead)}</p>{ctas(*buttons) if buttons else ""}{extra}</div></section>')
+    if not p.motion:
+        k = f'<p class="kicker">{esc(kicker)}</p>' if kicker else ""
+        return (f'<section class="page-hero"><div class="wrap{" narrow" if narrow else ""}">{breadcrumbs(p)}{k}<h1>{esc(h1)}</h1>'
+                f'<p class="lead">{esc(lead)}</p>{ctas(*buttons) if buttons else ""}{extra}</div></section>')
+    # The title word by word, then the lines under it (motion.js's CSS).
+    n = len(h1.split())
+    k = f'<p class="kicker rise" style="--i:0">{esc(kicker)}</p>' if kicker else ""
+    b = f'<div class="rise" style="--i:{n + 2}">{ctas(*buttons)}</div>' if buttons else ""
+    return (f'<section class="page-hero"><div class="wrap{" narrow" if narrow else ""}">{breadcrumbs(p)}{k}<h1>{words_html(h1, "pw", 1)}</h1>'
+            f'<p class="lead rise" style="--i:{n + 1}">{esc(lead)}</p>{b}{extra}</div></section>')
 
 
 MONTHS = {
@@ -553,7 +568,7 @@ def video_src(p, name):
 
 def video_html(p, lang):
     t = T[lang]
-    return (f'<section class="section video-band"><div class="wrap"><div data-reveal>{section_head(t["video_title"], t["video_sub"])}</div>'
+    return (f'<section class="section video-band"><div class="wrap">{section_head(t["video_title"], t["video_sub"])}'
             f'<div class="promo-stage" data-scroll="video"><div class="frame glow promo"><video controls muted playsinline loop preload="metadata" width="1920" height="1080" '
             f'poster="{p.asset(f"video/promo-{lang}-poster.webp")}" aria-label="{esc(t["video_title"])}">'
             f'<source src="{video_src(p, f"promo-{lang}.mp4")}" type="video/mp4"></video>'
@@ -627,7 +642,7 @@ def head(p):
 {verify}<link rel="icon" type="image/png" href="{p.asset('favicon.png')}">
 <link rel="apple-touch-icon" href="{p.asset('apple-touch-icon.png')}">
 {canon}{alternates}<link rel="preload" href="{p.asset('fonts/cinzel-latin-600-normal.woff2')}" as="font" type="font/woff2" crossorigin>
-{p.preload}<link rel="stylesheet" href="{p.asset(CSS)}">
+{p.preload}{MOTION_HEAD if p.motion else ""}<link rel="stylesheet" href="{p.asset(CSS)}">
 {"" if p.noindex else graph(p)}</head>
 """
 
@@ -677,6 +692,8 @@ def footer(p):
         + col(t["foot_legal"], [(t["nav_privacy"], p.href(L, "privacy/"))])
     )
     script = f"<script>{p.script}</script>\n" if p.script else ""
+    if p.motion:
+        script += f'<script src="{p.asset(HJS)}" defer></script>\n'
     if 'class="dg-' in p.body:
         # A dungeon picture Blizzard's image service does not serve is taken
         # away, leaving the card or banner plain, never a broken image.
@@ -710,12 +727,12 @@ def download_cards(p, compact=False):
     t = T[p.lang]
     rel = release()
     cards = ""
-    for kind, system, name, needs, how in t["dl_items"]:
+    for i, (kind, system, name, needs, how) in enumerate(t["dl_items"]):
         link, size = rel[kind]
         file = link.rsplit("/", 1)[-1] if "/download/" in link else ""
         meta = " · ".join(x for x in (file, f"{size} MB" if size else "") if x)
         extra = f'<a class="btn" href="{CURSEFORGE}">CurseForge</a>' if kind == "addon" else ""
-        cards += (f'<article class="dl" id="dl-{kind}"><p class="badge">{esc(t["dl_for_you"])}</p><p class="kicker">{esc(system)}</p><h2>{esc(name)}</h2>'
+        cards += (f'<article class="dl" id="dl-{kind}" data-reveal style="--d:{i}"><p class="badge">{esc(t["dl_for_you"])}</p><p class="kicker">{esc(system)}</p><h2>{esc(name)}</h2>'
                   f'<p class="needs">{esc(needs)}</p><div class="btns"><a class="btn primary" href="{esc(link)}">{esc(t["dl_button"])}</a>{extra}</div>'
                   + (f'<p class="file">{esc(meta)}</p>' if meta else "")
                   + ("" if compact else f'<p class="how">{esc(how)}</p>') + "</article>")
@@ -726,15 +743,9 @@ def guide_cards(p, guides, limit=None):
     t = T[p.lang]
     items = guides[:limit] if limit else guides
     return '<div class="guide-grid">' + "".join(
-        f'<a class="guide-card" href="{p.href(p.lang, "guides/" + g["slug"] + "/")}"><h3>{esc(g["title"])}</h3><p>{esc(g["description"])}</p>'
-        f'<span class="more">{esc(t["read_guide"])} {icon("arrow")}</span></a>' for g in items
+        f'<a class="guide-card" href="{p.href(p.lang, "guides/" + g["slug"] + "/")}" data-reveal style="--d:{i % 3}"><h3>{esc(g["title"])}</h3><p>{esc(g["description"])}</p>'
+        f'<span class="more">{esc(t["read_guide"])} {icon("arrow")}</span></a>' for i, g in enumerate(items)
     ) + "</div>"
-
-
-def showcase_row(p, i, item):
-    key, kicker, title, text, points = item
-    return (f'<article class="row{" flip" if i % 2 else ""}"><div class="row-text"><p class="kicker">{esc(kicker)}</p><h3>{esc(title)}</h3><p>{esc(text)}</p>{checklist(points)}</div>'
-            f'<div class="row-shot"><div class="frame">{shot(p, key, title)}</div></div></article>')
 
 
 def showcase_md(items):
@@ -764,7 +775,7 @@ def home_numbers(p, t):
     return f'<section class="numbers"><div class="wrap"><div class="num-grid">{nums}</div></div></section>'
 
 
-def story_html(p, t, items, links=None):
+def story_html(p, t, items, links=None, head=None, cta=None):
     """The steps on the left, the picture on the right that stays while
     they scroll and changes with the one being read (inline on phones)."""
     steps, pics = [], []
@@ -773,19 +784,19 @@ def story_html(p, t, items, links=None):
                      f'<p>{esc(text)}</p>{checklist(points)}{ctas(("", *links[key])) if links and key in links else ""}'
                      f'<div class="story-inline frame">{shot(p, key, title)}</div></article>')
         pics.append(f'<div class="story-pic{" on" if i == 0 else ""}" data-i="{i}">{shot(p, key, title)}</div>')
-    return (f'<section id="features" class="section story"><div class="wrap"><div data-reveal>{section_head(t["story_title"], t["story_sub"])}</div>'
+    title, sub = head or (t["story_title"], t["story_sub"])
+    href, label = cta or (p.href(p.lang, "app/"), t["see_app"])
+    return (f'<section id="features" class="section story"><div class="wrap">{section_head(title, sub)}'
             f'<div class="story-grid"><div class="story-steps">{"".join(steps)}</div>'
             f'<div class="story-stage" aria-hidden="true"><div class="story-sticky"><div class="frame glow story-frame">{"".join(pics)}</div></div></div></div>'
-            f'{ctas(("", p.href(p.lang, "app/"), t["see_app"]))}</div></section>')
+            f'{ctas(("", href, label))}</div></section>')
 
 
 def home(lang, guides):
     t = T[lang]
     p = Page(lang, "", t["title"], t["description"], ld=[app_ld(lang), video_ld(lang)], nav="")
     p.preload = (f'<link rel="preload" as="image" href="{p.asset("shot-today" + ("-it" if lang == "it" else "") + "-2000.webp")}" '
-                 f'imagesrcset="{p.asset("shot-today" + ("-it" if lang == "it" else "") + "-1000.webp")} 1000w, {p.asset("shot-today" + ("-it" if lang == "it" else "") + "-2000.webp")} 2000w" imagesizes="(max-width: 980px) 94vw, 1100px" fetchpriority="high">\n'
-                 # The motion's hidden states apply only when the script runs.
-                 '<script>document.documentElement.classList.add("js")</script>\n')
+                 f'imagesrcset="{p.asset("shot-today" + ("-it" if lang == "it" else "") + "-1000.webp")} 1000w, {p.asset("shot-today" + ("-it" if lang == "it" else "") + "-2000.webp")} 2000w" imagesizes="(max-width: 980px) 94vw, 1100px" fetchpriority="high">\n')
     proof = "".join(f"<li>{icon('check')}{esc(x)}</li>" for x in t["proof"])
     how = "".join(f'<li data-reveal style="--d:{i}"><span class="n">{i + 1}</span><h3>{esc(a)}</h3><p>{esc(b)}</p></li>' for i, (a, b) in enumerate(t["how"]))
     rows = [x for x in t["showcase"] if x[0] in ("production", "market", "path")]
@@ -795,7 +806,7 @@ def home(lang, guides):
     trust = "".join(f'<div class="trust-item" data-reveal style="--d:{i % 3}"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for i, (a, b) in enumerate(t["trust"]))
     shot_alt = {"en": "Azeroth Capital for WoW: Forever, the Today page: what to buy, craft and sell", "it": "Azeroth Capital per WoW: Forever, la pagina Oggi: cosa comprare, creare e vendere"}[lang]
     g = guides[lang]
-    guides_html = (f'<section class="section"><div class="wrap"><div data-reveal>{section_head(t["guides_home_title"], t["guides_home_sub"])}</div>{guide_cards(p, g, 3)}'
+    guides_html = (f'<section class="section"><div class="wrap">{section_head(t["guides_home_title"], t["guides_home_sub"])}{guide_cards(p, g, 3)}'
                    f'{ctas(("", p.href(lang, "guides/"), t["see_guides"]))}</div></section>') if g else ""
     p.body = f"""<section class="hero hero-x">
   <div class="hero-aura" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -815,27 +826,27 @@ def home(lang, guides):
 {story_html(p, t, rows + [services], {"services": (p.href(lang, "enchanting/"), t["see_enchanting"])})}
 <section id="how" class="section alt">
   <div class="wrap">
-    <div data-reveal>{section_head(t['how_title'], t['how_sub'])}</div>
+    {section_head(t['how_title'], t['how_sub'])}
     <ol class="steps-grid">{how}</ol>
     <p class="note center">{esc(t['how_more'])}</p>
   </div>
 </section>
 <section class="section">
   <div class="wrap">
-    <div data-reveal>{section_head(t['features_title'])}</div>
+    {section_head(t['features_title'])}
     <div class="card-grid">{feats}</div>
   </div>
 </section>
 <section class="section alt">
   <div class="wrap">
-    <div data-reveal>{section_head(t['alone_title'])}</div>
+    {section_head(t['alone_title'])}
     <div class="compare">{compare}</div>
     {ctas(("", p.href(lang, "addon/"), t["see_addon"]))}
   </div>
 </section>
 <section class="section">
   <div class="wrap">
-    <div data-reveal>{section_head(t['trust_title'])}</div>
+    {section_head(t['trust_title'])}
     <div class="trust-grid">{trust}</div>
   </div>
 </section>
@@ -848,8 +859,7 @@ def home(lang, guides):
   </div>
 </section>
 {community_band(p)}
-{cta_band(p)}
-<script src="{p.asset(HJS)}" defer></script>"""
+{cta_band(p)}"""
     p.md = "\n\n".join([
         f"# Azeroth Capital\n\n> {t['description']}",
         t["hero_text"],
@@ -871,10 +881,10 @@ def addon_page(lang, guides):
     key = "addon/"
     title, _ = t["page"][key]
     p = Page(lang, key, title, t["addon_description"], crumbs=[(t["nav_addon"], key)], nav=key)
-    feats = "".join(f'<article class="card"><h3>{esc(a)}</h3><p>{esc(b)}</p></article>' for a, b in t["addon_features"])
+    feats = "".join(f'<article class="card" data-reveal style="--d:{i % 2}"><h3>{esc(a)}</h3><p>{esc(b)}</p></article>' for i, (a, b) in enumerate(t["addon_features"]))
     rules = checklist(t["addon_rules"])
     commands = "".join(f"<tr><td><code>{esc(c)}</code></td><td>{esc(d)}</td></tr>" for c, d in t["addon_commands"])
-    compare = "".join(f'<div class="col"><h3>{esc(a)}</h3>{checklist(items)}</div>' for a, items in t["alone"])
+    compare = "".join(f'<div class="col" data-reveal style="--d:{i}"><h3>{esc(a)}</h3>{checklist(items)}</div>' for i, (a, items) in enumerate(t["alone"]))
     bait = any(g["slug"] == "bait-listings" for g in guides[lang])
     buttons = [("primary big", p.href(lang, "download/"), t["cta"]), ("big", p.href(lang, "enchanting/"), t["nav_enchanting"])]
     if bait:
@@ -923,15 +933,16 @@ def app_page(lang):
     order = ("production", "market", "path", "farm", "cross", "services")
     items = sorted(t["showcase"], key=lambda x: order.index(x[0]))
     more = [x for x in t["features"] if x[0] in t["app_more"]]
-    feats = "".join(f'<article class="card"><div class="ficon">{icon(k)}</div><h3>{esc(a)}</h3><p>{esc(b)}</p></article>' for k, a, b in more)
-    plats = "".join(f'<div class="trust-item"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for a, b in t["platforms"])
-    trust = "".join(f'<div class="trust-item"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for a, b in t["trust"])
-    p.body = page_hero(p, "macOS · Windows", t["app_h1"], t["app_lead"], [("primary big", p.href(lang, "download/"), t["cta"]), ("big", "#features", t["cta2"])]) + f"""
-<section id="features" class="section">
-  <div class="wrap">
-    {"".join(showcase_row(p, i, x) for i, x in enumerate(items))}
-  </div>
-</section>
+    feats = "".join(f'<article class="card" data-reveal style="--d:{i % 3}"><div class="ficon">{icon(k)}</div><h3>{esc(a)}</h3><p>{esc(b)}</p></article>' for i, (k, a, b) in enumerate(more))
+    plats = "".join(f'<div class="trust-item" data-reveal style="--d:{i % 2}"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for i, (a, b) in enumerate(t["platforms"]))
+    trust = "".join(f'<div class="trust-item" data-reveal style="--d:{i % 3}"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for i, (a, b) in enumerate(t["trust"]))
+    story = story_html(p, t, items, {"services": (p.href(lang, "enchanting/"), t["see_enchanting"])},
+                       head=(t["story_title"], t["showcase_sub"]), cta=(p.href(lang, "download/"), t["cta"]))
+    today = {"en": "Azeroth Capital's Today page: what to buy, craft and sell", "it": "La pagina Oggi di Azeroth Capital: cosa comprare, creare e vendere"}[lang]
+    stage = (f'<div class="hero-stage inline" data-scroll="hero"><div class="hero-tilt"><div class="frame glow">{shot(p, "today", today, eager=True)}</div>'
+             '<div class="hero-floor" aria-hidden="true"></div></div></div>')
+    p.body = page_hero(p, "macOS · Windows", t["app_h1"], t["app_lead"], [("primary big", p.href(lang, "download/"), t["cta"]), ("big", "#features", t["cta2"])], extra=stage) + f"""
+{story}
 <section class="section alt">
   <div class="wrap">
     {section_head(t['app_more_title'])}
@@ -966,13 +977,14 @@ def enchanting_page(lang):
     key = "enchanting/"
     title, description = t["page"][key]
     p = Page(lang, key, title, description, crumbs=[(t["nav_enchanting"], key)], nav=key)
-    steps = "".join(f'<li><span class="n">{i + 1}</span><h3>{esc(a)}</h3><p>{esc(b)}</p></li>' for i, (a, b) in enumerate(t["ench_steps"]))
-    reads = "".join(f'<article class="card"><h3>{esc(a)}</h3><p>{esc(b)}</p></article>' for a, b in t["ench_reads"])
-    never = "".join(f'<div class="trust-item"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for a, b in t["ench_never"])
+    steps = "".join(f'<li data-reveal style="--d:{i}"><span class="n">{i + 1}</span><h3>{esc(a)}</h3><p>{esc(b)}</p></li>' for i, (a, b) in enumerate(t["ench_steps"]))
+    reads = "".join(f'<article class="card" data-reveal style="--d:{i % 3}"><h3>{esc(a)}</h3><p>{esc(b)}</p></article>' for i, (a, b) in enumerate(t["ench_reads"]))
+    never = "".join(f'<div class="trust-item" data-reveal style="--d:{i % 3}"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for i, (a, b) in enumerate(t["ench_never"]))
     cmds = "".join(f"<tr><td><code>{esc(c)}</code></td><td>{esc(d)}</td></tr>" for c, d in t["ench_cmds"])
     services = next(x for x in t["showcase"] if x[0] == "services")
     p.body = page_hero(p, t["ench_kicker"], t["ench_h1"], t["ench_lead"], [("primary big", p.href(lang, "download/"), t["cta"]), ("big", "#how", t["cta2"])],
-                       extra=f'<div class="hero-shot inline"><div class="frame glow">{shot(p, "services", services[2], eager=True)}</div></div>') + f"""
+                       extra=f'<div class="hero-stage inline" data-scroll="hero"><div class="hero-tilt"><div class="frame glow">{shot(p, "services", services[2], eager=True)}</div>'
+                             '<div class="hero-floor" aria-hidden="true"></div></div></div>') + f"""
 <section id="how" class="section">
   <div class="wrap">
     {section_head(t['ench_steps_title'])}
@@ -1049,7 +1061,7 @@ def download_page(lang):
     rel = release()
     tag = rel["tag"].lstrip("v") or version()
     req = "".join(f"<tr><th scope=\"row\">{esc(a)}</th><td>{esc(b)}</td></tr>" for a, b in t["dl_req"])
-    steps = "".join(f'<li><span class="n">{i + 1}</span><h3>{esc(a)}</h3><p>{esc(b)}</p></li>' for i, (a, b) in enumerate(t["steps"]))
+    steps = "".join(f'<li data-reveal style="--d:{i}"><span class="n">{i + 1}</span><h3>{esc(a)}</h3><p>{esc(b)}</p></li>' for i, (a, b) in enumerate(t["steps"]))
     lead = t["dl_lead"] + (f" {t['dl_version']} {tag}." if tag else "")
     p.body = page_hero(p, "", t["dl_h1"], lead) + f"""
 <section class="section tight">
@@ -1171,7 +1183,7 @@ def about_page(lang):
     title, description = t["page"][key]
     p = Page(lang, key, title, description, crumbs=[(t["nav_about"], key)])
     sections = "".join(f"<h2>{esc(a)}</h2><p>{esc(b)}</p>" for a, b in t["about_sections"])
-    rules = "".join(f'<div class="trust-item"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for a, b in t["about_rules"])
+    rules = "".join(f'<div class="trust-item" data-reveal style="--d:{i % 3}"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for i, (a, b) in enumerate(t["about_rules"]))
     data = "".join(f'<li><a href="{esc(h)}">{esc(a)}</a>: {esc(b)}</li>' for a, h, b in t["about_data"])
     p.body = page_hero(p, "", t["about_h1"], t["about_lead"], narrow=True) + f"""
 <section class="section tight">
@@ -1304,19 +1316,19 @@ def press_page(lang):
     def logo(name, label, tone):
         w, h = png_size(os.path.join(PRESS_DIR, name + ".png"))
         files = f'<a href="{p.asset("press/" + name + ".png")}" download>PNG</a> · <a href="{p.asset("press/" + name + ".svg")}" download>SVG</a>'
-        return (f'<article class="asset"><div class="asset-preview {tone}"><img src="{p.asset("press/" + name + ".png")}" width="{w}" height="{h}" alt="{esc(label)}" loading="lazy" decoding="async"></div>'
+        return (f'<article data-reveal class="asset"><div class="asset-preview {tone}"><img src="{p.asset("press/" + name + ".png")}" width="{w}" height="{h}" alt="{esc(label)}" loading="lazy" decoding="async"></div>'
                 f'<h3>{esc(label)}</h3><p class="files">{files}</p></article>')
 
-    icon_card = (f'<article class="asset"><div class="asset-preview dark"><img class="icon" src="{p.asset("icon-1024.png")}" width="1024" height="1024" alt="{esc(t["press_icon"])}" loading="lazy" decoding="async"></div>'
+    icon_card = (f'<article data-reveal class="asset"><div class="asset-preview dark"><img class="icon" src="{p.asset("icon-1024.png")}" width="1024" height="1024" alt="{esc(t["press_icon"])}" loading="lazy" decoding="async"></div>'
                  f'<h3>{esc(t["press_icon"])}</h3><p class="files"><a href="{p.asset("icon-1024.png")}" download>PNG 1024</a> · <a href="{p.asset("press/icon.svg")}" download>SVG</a></p></article>')
     shots = ""
     for k, label in t["press_shots"]:
         extra = f' · <a href="{p.asset("shot-" + k + "-it-2000.webp")}" download>WebP (italiano)</a>' if lang == "it" else ""
-        shots += (f'<article class="asset wide"><div class="asset-preview shot">{shot(p, k, label)}</div><h3>{esc(label)}</h3>'
+        shots += (f'<article data-reveal class="asset wide"><div class="asset-preview shot">{shot(p, k, label)}</div><h3>{esc(label)}</h3>'
                   f'<p class="files"><a href="{p.asset("press/" + k + ".jpg")}" download>JPEG</a> · <a href="{p.asset("shot-" + k + "-2000.webp")}" download>WebP</a>{extra}</p></article>')
     # The promotional video: the wide cut and the vertical one (Shorts,
     # Reels, TikTok), in both languages.
-    video_card = (f'<article class="asset wide"><div class="asset-preview shot"><img src="{p.asset(f"video/promo-{lang}-poster.webp")}" width="1920" height="1080" '
+    video_card = (f'<article data-reveal class="asset wide"><div class="asset-preview shot"><img src="{p.asset(f"video/promo-{lang}-poster.webp")}" width="1920" height="1080" '
                   f'alt="{esc(t["video_title"])}" loading="lazy" decoding="async"></div><h3>{esc(t["video_title"])}</h3><p class="files">'
                   + " · ".join(f'<a href="{p.asset("video/" + f)}" download>{esc(label)}</a>' for f, label in (
                       ("promo-en.mp4", "MP4 16:9 (English)"), ("promo-it.mp4", "MP4 16:9 (italiano)"),
@@ -3478,9 +3490,9 @@ def copy_assets():
     with open(os.path.join(dst, CSS), "wb") as f:
         f.write(css)
     global HJS
-    with open(os.path.join(src, "home.js"), "rb") as f:
+    with open(os.path.join(src, "motion.js"), "rb") as f:
         js = f.read()
-    HJS = "build/home-" + hashlib.sha256(js).hexdigest()[:12] + ".js"
+    HJS = "build/motion-" + hashlib.sha256(js).hexdigest()[:12] + ".js"
     with open(os.path.join(dst, HJS), "wb") as f:
         f.write(js)
     global MJS

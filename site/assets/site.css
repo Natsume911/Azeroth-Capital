@@ -120,12 +120,6 @@ code { font: .88em/1.5 var(--mono); background: var(--well); border: 1px solid v
 .checks svg { width: 18px; height: 18px; color: var(--emerald); margin-top: 4px; }
 
 /* Showcase rows */
-.row { display: grid; grid-template-columns: 1fr 1.25fr; gap: 56px; align-items: center; padding: 44px 0; }
-.row + .row { border-top: 1px solid var(--line); }
-.row.flip { grid-template-columns: 1.25fr 1fr; }
-.row.flip .row-text { order: 2; }
-.row-text h3 { font: 600 clamp(23px, 2.3vw, 30px)/1.22 var(--display); margin-bottom: 14px; }
-.row-text > p { color: var(--muted); }
 
 /* Cards */
 .card-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
@@ -490,8 +484,7 @@ table.arb td .dim { margin-left: 4px; }
 @media (max-width: 900px) {
   body { font-size: 16.5px; }
   .section, .band { padding: 72px 0; }
-  .row, .split, .section .split, .compare, .changelog { grid-template-columns: 1fr; gap: 28px; }
-  .row.flip .row-text { order: 0; }
+  .split, .section .split, .compare, .changelog { grid-template-columns: 1fr; gap: 28px; }
   .card-grid, .guide-grid, .dl-grid, .steps-grid, .asset-grid, .plist-grid, .trust-grid.three { grid-template-columns: 1fr 1fr; }
   .item-grid { grid-template-columns: 1fr; }
   .toc { position: static; }
@@ -653,8 +646,15 @@ table.houses.live-farm td:nth-child(5) { min-width: 200px; }
   .statement { padding: 96px 0 40px; }
   .hero-tilt { transform: rotateX(calc((1 - var(--p)) * 16deg)) scale(calc(.92 + var(--p) * .08)); }
 }
+.hero-stage.inline { padding: 0; margin-top: 48px; }
+
+/* The other presentation pages: the title word by word, the lines under it. */
+.page-hero .pw { display: inline-block; }
+.js .page-hero .pw, .js .page-hero .rise { opacity: 0; animation: rise .9s cubic-bezier(.2, .7, .2, 1) forwards; animation-delay: calc(.05s + var(--i, 0) * 55ms); }
+.js .page-hero .pw { transform: translateY(.45em); filter: blur(8px); }
+.js .page-hero .rise { transform: translateY(16px); }
 .still .hero-aura span { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  .js [data-reveal], .js .hero-h1 .hw, .js .hero .rise, .js .hero-stage { opacity: 1; transform: none; filter: none; }
+  .js [data-reveal], .js .hero-h1 .hw, .js .hero .rise, .js .hero-stage, .js .page-hero .pw, .js .page-hero .rise { opacity: 1; transform: none; filter: none; }
   .js .statement .sw { color: var(--text); }
 }

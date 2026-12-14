@@ -1,4 +1,5 @@
-/* Azeroth Capital — the home page's motion: blocks that rise into view, the
+/* Azeroth Capital — the motion of the presentation pages (the price pages
+   stay still): blocks that rise into view, the
    hero screenshot that straightens as you scroll, a sentence lit word by
    word, counters, the video that plays while it is seen, and the story
    whose picture changes with the step you read. Plain JavaScript, nothing
@@ -15,7 +16,13 @@
   if ("IntersectionObserver" in window && !still) {
     var io = new IntersectionObserver(function (entries) {
       entries.forEach(function (e) {
-        if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
+        if (!e.isIntersecting) return;
+        var el = e.target;
+        el.classList.add("in");
+        io.unobserve(el);
+        // Once in place, the block is itself again (its own hover).
+        var d = parseFloat(el.style.getPropertyValue("--d")) || 0;
+        window.setTimeout(function () { el.removeAttribute("data-reveal"); el.classList.remove("in"); }, 1300 + d * 90);
       });
     }, { rootMargin: "0px 0px -8% 0px", threshold: 0.12 });
     reveal.forEach(function (el) { io.observe(el); });
