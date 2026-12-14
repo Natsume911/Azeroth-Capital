@@ -58,3 +58,13 @@ jobs:
               fi
             done
           done
+      # The live sitemaps, fetched as Google's crawler announces itself:
+      # status, type, size and the first address of each.
+      - name: Live sitemaps
+        run: |
+          ua="Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+          for path in sitemap.xml sitemap-pages.xml sitemap-items.xml robots.txt; do
+            curl -sS -A "$ua" -o body -D headers -w '%{http_code} %{content_type} %{size_download} bytes\n' "https://azerothcapital.com/$path" | sed "s#^#$path: #"
+            grep -i -E '^(cf-cache-status|content-encoding|x-robots-tag|location):' headers | sed "s#^#  #" || true
+            grep -o -m 2 '<loc>[^<]*</loc>' body | sed 's#^#  #' || true
+          done
