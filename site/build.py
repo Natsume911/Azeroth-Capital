@@ -628,7 +628,7 @@ def download_cards(p, compact=False):
         file = link.rsplit("/", 1)[-1] if "/download/" in link else ""
         meta = " · ".join(x for x in (file, f"{size} MB" if size else "") if x)
         extra = f'<a class="btn" href="{CURSEFORGE}">CurseForge</a>' if kind == "addon" else ""
-        cards += (f'<article class="dl" id="dl-{kind}"><p class="badge">{esc(t["dl_for_you"])}</p><p class="kicker">{esc(system)}</p><h3>{esc(name)}</h3>'
+        cards += (f'<article class="dl" id="dl-{kind}"><p class="badge">{esc(t["dl_for_you"])}</p><p class="kicker">{esc(system)}</p><h2>{esc(name)}</h2>'
                   f'<p class="needs">{esc(needs)}</p><div class="btns"><a class="btn primary" href="{esc(link)}">{esc(t["dl_button"])}</a>{extra}</div>'
                   + (f'<p class="file">{esc(meta)}</p>' if meta else "")
                   + ("" if compact else f'<p class="how">{esc(how)}</p>') + "</article>")
@@ -1204,6 +1204,7 @@ def headers(pages):
     lines = [
         "/*",
         "  X-Content-Type-Options: nosniff",
+        "  Strict-Transport-Security: max-age=31536000; includeSubDomains",
         "  Referrer-Policy: strict-origin-when-cross-origin",
         "  X-Frame-Options: DENY",
         "  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()",

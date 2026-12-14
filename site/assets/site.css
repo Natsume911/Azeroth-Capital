@@ -213,7 +213,7 @@ th { color: var(--muted); font-weight: 600; width: 34%; }
 /* Download */
 .dl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
 .dl { position: relative; display: flex; flex-direction: column; padding: 30px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); }
-.dl h3 { font: 600 24px/1.2 var(--display); }
+.dl h2 { font: 600 24px/1.2 var(--display); }
 .dl .kicker { margin-bottom: 8px; }
 .dl .needs { color: var(--muted); font-size: 15px; margin-top: 6px; }
 .dl .btns { display: flex; gap: 10px; flex-wrap: wrap; margin: 22px 0 12px; }
