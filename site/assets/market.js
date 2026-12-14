@@ -1,6 +1,6 @@
 /* Azeroth Capital — the price pages' script: the house picker (remembered),
-   the item search, the hub's lists for the chosen house and an item page's
-   numbers and chart for it. Plain JavaScript, no requests to other sites;
+   the item search, the hub's lists and best flip for the chosen house, an
+   item page's numbers and chart for it, and a profession page's recipes. Plain JavaScript, no requests to other sites;
    every page works without it (the default house is in the HTML). */
 (function () {
   "use strict";
@@ -30,6 +30,16 @@
     return (n.regions[h.region] || h.region.toUpperCase()) + " " + (n.rulesets[h.ruleset] || h.ruleset) + " " + n.factions[h.faction];
   }
   function cut(key) { return houses[key].faction === "blackwater" ? 0.15 : 0.05; }
+  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  // Day `d` of the history as "14 Dec 2026"; the same as build.py's short_day().
+  function shortDay(d0, d) {
+    var t = new Date(Date.parse(d0 + "T00:00:00Z") + d * 864e5);
+    return t.getUTCDate() + " " + MONTHS[t.getUTCMonth()] + " " + t.getUTCFullYear();
+  }
+  // +66s · +29.7%: a gain a unit and its return; the same as build.py's roi_html().
+  function roi(gain, base) {
+    return '<b class="up">+' + money(gain) + '</b> <span class="vs">·</span> <b class="up">' + pct(gain / base * 100) + "</b>";
+  }
 
   // ------------------------------------------------------------ the house
   function chosen() {
@@ -148,7 +158,7 @@
     }
     function date(d) {
       var t = new Date(Date.parse(d0 + "T00:00:00Z") + d * 864e5);
-      return t.getUTCDate() + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][t.getUTCMonth()];
+      return t.getUTCDate() + " " + MONTHS[t.getUTCMonth()];
     }
     var lp = points[points.length - 1];
     return '<svg class="chart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + esc(cfg.texts.chartLabel) + '">' + grid +
@@ -162,15 +172,18 @@
     var cards = document.querySelectorAll("[data-card]");
     if (!cards.length) return;
     var salesNote = document.querySelector('[data-note="sales"]');
-    function row(kind, r, names) {
+    var best = document.querySelector("[data-best]");
+    function row(kind, r, names, key) {
       var n = names[r[0]];
       if (!n) return "";
       var a = '<a class="q' + n[2] + '" href="' + root + "items/" + n[1] + '/">' + esc(n[0]) + "</a>", v;
       if (kind === "traded") v = r[1].toFixed(1) + " " + esc(cfg.texts.perDay) + " · " + money(r[2]);
       else if (kind === "listed") v = r[1].toLocaleString("en-US") + " " + esc(cfg.texts.unitsOnSale) + " · " + money(r[2]);
       else if (kind === "risers" || kind === "fallers") v = '<b class="' + (r[1] >= 0 ? "up" : "down") + '">' + pct(r[1]) + "</b> · " + money(r[2]);
-      else if (kind === "vendor") v = money(r[1]) + ' <span class="vs">' + esc(cfg.texts.vsMerchant) + " " + money(r[2]) + "</span>";
-      else if (kind === "under") v = money(r[1]) + ' <span class="vs">' + esc(cfg.texts.merchantPays) + " " + money(r[2]) + "</span>";
+      else if (kind === "vendor") v = '<span class="vs">' + esc(cfg.texts.auction) + "</span> " + money(r[1]) + ' <span class="vs">' + esc(cfg.texts.vsMerchant) + "</span> " + money(r[2]) +
+        ' <span class="vs">·</span> <b class="up">+' + money(r[1] * (1 - cut(key)) - r[2]) + "</b>";
+      else if (kind === "under") v = '<span class="vs">' + esc(cfg.texts.buy) + "</span> " + money(r[1]) + ' <span class="vs">' + esc(cfg.texts.merchantPays) + "</span> " + money(r[2]) +
+        ' <span class="vs">·</span> ' + roi(r[2] - r[1], r[1]);
       else v = money(r[1]) + ' <span class="vs">' + esc(cfg.texts.usual) + " " + money(r[2]) + "</span>";
       return "<li>" + a + '<span class="val">' + v + "</span></li>";
     }
@@ -185,10 +198,23 @@
             card.querySelector("h3").textContent = sales ? cfg.texts.listTraded : cfg.texts.listListed;
             card.querySelector(".hint").textContent = sales ? cfg.texts.listTradedSub : cfg.texts.listListedSub;
           }
-          card.querySelector("ol").innerHTML = items.map(function (r) { return row(shown, r, d.names); }).join("");
+          card.querySelector("ol").innerHTML = items.map(function (r) { return row(shown, r, d.names, key); }).join("");
           card.hidden = !items.length;
         });
         if (salesNote) salesNote.hidden = sales;
+        // The best flip: [item, lowest, market value, merchant price, units, auctions].
+        if (best) {
+          var b = L.best, n = b && d.names[b[0]];
+          best.hidden = !n;
+          if (n) {
+            var T = cfg.texts;
+            best.querySelector(".best-body").innerHTML = '<h2><a class="q' + n[2] + '" href="' + root + "items/" + n[1] + '/">' + esc(n[0]) + "</a></h2>" +
+              '<p class="best-line">' + T.bestLine.replace("{buy}", esc(T.buy.charAt(0).toUpperCase() + T.buy.slice(1))).replace("{low}", money(b[1]))
+                .replace("{to}", esc(T.merchantPays)).replace("{v}", money(b[3])).replace("{gain}", '<b class="up">+' + money(b[3] - b[1]) + "</b>")
+                .replace("{roi}", '<b class="up">' + pct((b[3] - b[1]) / b[1] * 100) + "</b>") + "</p>" +
+              '<p class="hint">' + T.bestVolume.replace("{qty}", b[4].toLocaleString("en-US")).replace("{auctions}", b[5].toLocaleString("en-US")).replace("{market}", money(b[2])) + "</p>";
+          }
+        }
       };
       if (key === cfg.def && !data) return;  // the HTML already shows it
       if (data) go(data);
@@ -205,6 +231,11 @@
     var parts = packed.split("|"), d = parseInt(parts[0], 36), out = [];
     parts[1].split(",").forEach(function (v, i) { if (v) out.push([d + i, parseInt(v, 36)]); });
     return out;
+  }
+  // "14 December 2026", for the sentence under an item's name (build.py's day()).
+  function longDay(d0, d) {
+    var t = new Date(Date.parse(d0 + "T00:00:00Z") + d * 864e5);
+    return t.getUTCDate() + " " + cfg.months[t.getUTCMonth()] + " " + t.getUTCFullYear();
   }
   function item() {
     var el = document.getElementById("item-data");
@@ -249,10 +280,12 @@
         document.getElementById("ip-chart").innerHTML = '<p class="chart-empty">' + esc(T.noHistory) + "</p>";
         return;
       }
-      var market = r[0], low = r[1], qty = r[2], sales = r[4], median = r[5], ch = r[6], now = r[7];
-      var cells = [[T.market, money(market)], [T.lowest, money(low)], [T.onSale, now ? qty.toLocaleString("en-US") : "—"],
-        [T.soldDay, sales === null ? '<span class="pending">' + esc(T.salesPending) + "</span>" : sales.toFixed(1)], [T.change7, ch === null ? "—" : '<b class="' + (ch >= 0 ? "up" : "down") + '">' + pct(ch) + "</b>"],
-        [T.median30, median === null ? "—" : money(median)]];
+      var market = r[0], low = r[1], qty = r[2], sales = r[4], median = r[5], ch = r[6], now = r[7], seen = shortDay(d.d0, r[8]);
+      var cells = now ? [[T.market, money(market)], [T.lowest, money(low)], [T.onSale, qty.toLocaleString("en-US")],
+        [T.soldDay, sales === null ? '<span class="pending">' + esc(T.salesPending) + "</span>" : sales.toFixed(1)]]
+        : [[T.market, '<span class="no-auc">' + esc(T.noAuctions) + '</span> <span class="pending">' + T.lastPrice.replace("{price}", money(market)).replace("{date}", esc(seen)) + "</span>"],
+          [T.lowest, "—"], [T.onSale, "—"], [T.soldDay, "—"]];
+      cells.push([T.change7, ch === null ? "—" : '<b class="' + (ch >= 0 ? "up" : "down") + '">' + pct(ch) + "</b>"], [T.median30, median === null ? "—" : money(median)]);
       glance.innerHTML = cells.map(function (c) { return "<div><dt>" + esc(c[0]) + "</dt><dd>" + c[1] + "</dd></div>"; }).join("");
       var s = T.sellsFor.replace("{price}", money(market).replace(/<[^>]+>/g, "")).replace("{house}", label(key));
       s += sales === null ? T.salesUnknown : T.salesPerDay.replace("{n}", sales.toFixed(1));
@@ -260,10 +293,11 @@
         var p = (market / median - 1) * 100;
         s += Math.abs(p) < 0.5 ? T.atMedian : T.vsMedian.replace("{pct}", Math.abs(p).toFixed(0)).replace("{dir}", p > 0 ? T.above : T.below);
       } else s += ".";
-      if (!now) s = T.notNow.replace("{house}", label(key));
+      if (!now) s = T.notNow.replace("{house}", label(key)).replace("{price}", money(market).replace(/<[^>]+>/g, "")).replace("{date}", longDay(d.d0, r[8]));
       sum.textContent = s;
       var net = market * (1 - cut(key));
       if (!d.v) verdict.innerHTML = "<strong>" + esc(T.vendorNone) + "</strong>";
+      else if (!now) verdict.innerHTML = T.vendorNoAuctions.replace("{v}", money(d.v));
       else if (net > d.v) verdict.innerHTML = "<strong>" + esc(T.vendorAuction) + "</strong> " + T.vendorAuctionText.replace("{net}", money(net)).replace("{v}", money(d.v)).replace("{cut}", Math.round(cut(key) * 100));
       else verdict.innerHTML = "<strong>" + esc(T.vendorMerchant) + "</strong> " + T.vendorMerchantText.replace("{net}", money(net)).replace("{v}", money(d.v)).replace("{cut}", Math.round(cut(key) * 100));
       var sp = d.spread[key];
@@ -275,8 +309,30 @@
     if (chosen() !== cfg.def) show(chosen());
   }
 
+  // ------------------------------------------------------------ a profession
+  // The most profitable recipes, worked out for every house by build.py:
+  // {"r": {index: [recipe, item slug, quality]}, "h": {house: [[index, materials, value after the cut], …]}}.
+  function profession() {
+    var el = document.getElementById("prof-data");
+    if (!el) return;
+    var d = JSON.parse(el.textContent), body = document.getElementById("prof-rows"), none = document.getElementById("prof-none");
+    function show(key) {
+      document.querySelectorAll("[data-house-label]").forEach(function (x) { x.textContent = label(key); });
+      var rows = d.h[key] || [];
+      body.innerHTML = rows.map(function (x) {
+        var r = d.r[x[0]], gain = x[2] - x[1];
+        return '<tr><th scope="row"><a class="q' + r[2] + '" href="' + root + "items/" + r[1] + '/">' + esc(r[0]) + "</a></th><td>" + money(x[1]) + "</td><td>" + money(x[2]) +
+          '</td><td><b class="up">+' + money(gain) + '</b></td><td><b class="up">' + (x[1] ? pct(gain / x[1] * 100) : "—") + "</b></td></tr>";
+      }).join("");
+      none.hidden = rows.length > 0;
+    }
+    listeners.push(show);
+    if (chosen() !== cfg.def) show(chosen());
+  }
+
   document.querySelectorAll(".house-picker").forEach(initPicker);
   document.querySelectorAll(".price-search").forEach(initSearch);
   hub();
   item();
+  profession();
 })();

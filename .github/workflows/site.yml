@@ -19,9 +19,11 @@ on:
   workflow_run:
     workflows: ["Release"]
     types: [completed]
-  # The price pages follow the hourly market data: rebuilt every 3 hours.
+  # The price pages follow the hourly market data: the Market data workflow
+  # starts this one after each collection (workflow_dispatch); every 6
+  # hours as well, in case one is missed.
   schedule:
-    - cron: "47 */3 * * *"
+    - cron: "47 */6 * * *"
   workflow_dispatch:
 
 permissions:
@@ -43,7 +45,8 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     # The market data lives on a draft release, which only a token that can
-    # write sees; this job only downloads from it.
+    # write sees; this job downloads from it and puts back only the slug
+    # registry (slugs.json.gz).
     permissions:
       contents: write
     steps:
@@ -60,12 +63,16 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/releases/latest" \
             --jq '{tag: .tag_name, published: .published_at, assets: [.assets[] | {name, url: .browser_download_url, size}]}' > site/release.json \
             || rm -f site/release.json
-      # The checker fails on a broken link or asset, a missing canonical or
-      # alternate page, a duplicate title, invalid structured data or a
-      # sitemap entry without its page.
       # The collector's files (draft release market-data, see market.yml).
       # Once the live site has price pages it is never published without
       # them: a missing download fails the run instead.
+      #
+      # The slug registry (slugs.json.gz, on the same release) keeps every
+      # item page's address for good. Before the first price pages there is
+      # none. Afterwards, if the release has lost it, the copy published with
+      # the site (/prices/slugs.json) stands in, or, for pages published
+      # before the registry, their search index (/prices/search.json); with
+      # none of them, the run stops rather than give any page a new address.
       - name: Market data
         id: market
         env:
@@ -80,6 +87,24 @@ jobs:
             # it when it is missing.
             gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
               --pattern relations.json.gz 2>/dev/null || echo "::notice::No relations yet: item pages without recipes and sources."
+            if gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
+                 --pattern slugs.json.gz 2>/dev/null && [ -s market/slugs.json.gz ]; then
+              echo "Slug registry from the release."
+            elif curl -fsS --max-time 60 -o market/slugs.json "${SITE_URL}prices/slugs.json"; then
+              gzip -9 -f market/slugs.json
+              echo "::warning::The release has no slug registry: the copy published with the site is used."
+            # Item pages published before the registry existed: their search
+            # index lists every live address, which the first registry keeps.
+            elif curl -fsS --max-time 60 -o market/search.json "${SITE_URL}prices/search.json"; then
+              python3 site/market.py seed market/search.json market/slugs.json.gz
+              echo "::notice::First slug registry, seeded from the live search index."
+            elif curl -fsS --max-time 20 -o /dev/null "${SITE_URL}sitemap-items.xml"; then
+              echo "::error::No slug registry (release or site) while item pages are live: not built, so no address changes."
+              exit 1
+            else
+              echo "::notice::No slug registry yet: the first one is made from the items listed now."
+            fi
+            echo "registry=$PWD/market/slugs.json.gz" >> "$GITHUB_OUTPUT"
             ls -la market
           elif curl -fsS --max-time 20 -o /dev/null "${SITE_URL}sitemap-items.xml"; then
             echo "::error::The market data could not be downloaded: the site is not published without its price pages."
@@ -87,13 +112,24 @@ jobs:
           else
             echo "::notice::No market data yet: the site is built without price pages."
           fi
+      # The checker fails on a broken link or asset, a missing canonical or
+      # alternate page, a duplicate title, invalid structured data or a
+      # sitemap entry without its page.
       - name: Build the site
         env:
           MARKET_DATA: ${{ steps.market.outputs.dir }}
+          # The registry is read from and written back to this file.
+          SLUG_REGISTRY: ${{ steps.market.outputs.registry }}
+          SITE_DIST: site/dist
+          # Optional repository variables: the ownership codes of Google
+          # Search Console and Bing Webmaster Tools.
+          GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
+          BING_SITE_VERIFICATION: ${{ vars.BING_SITE_VERIFICATION }}
         run: python3 site/build.py && python3 site/check.py
-      # The price pages' own test set, built apart.
+      # The price pages' own test set, built apart, and the slug rules.
       - name: Price pages on the test data
         run: |
+          python3 site/tests/test_slugs.py
           MARKET_DATA=site/tests/fixtures/market SITE_DIST=/tmp/site-fixture python3 site/build.py
           SITE_DIST=/tmp/site-fixture python3 site/check.py
           # The daily report's Discord post on the same data (printed, not sent).
@@ -103,12 +139,6 @@ jobs:
       # without any network call.
       - name: Feedback function
         run: node site/test_feedback.mjs
-        env:
-          SITE_DIST: site/dist
-          # Optional repository variables: the ownership codes of Google
-          # Search Console and Bing Webmaster Tools.
-          GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
-          BING_SITE_VERIFICATION: ${{ vars.BING_SITE_VERIFICATION }}
       # The old address sends its visitors on only once the new one serves
       # this site (its robots.txt names its own sitemap), and never to
       # itself.
@@ -147,6 +177,22 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site/dist-gh
+      # The registry goes back before any deploy, once the build and every
+      # check above have passed. It only ever grows (a slug, once given, is
+      # kept) and the same data always gives the same slugs, so a run that is
+      # cancelled after this step leaves at worst slugs reserved for pages
+      # never published, which the next run keeps; uploading after the
+      # deploy could instead lose the registry of pages already live, and
+      # the next run might give an item listed meanwhile a different
+      # address. The concurrency group runs one build at a time, so no two
+      # uploads cross. If the upload itself is cut between its delete and
+      # its write, the next run takes the copy the site published.
+      - name: Slug registry back to the release
+        if: steps.market.outputs.registry != '' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY: ${{ steps.market.outputs.registry }}
+        run: gh release upload market-data "$REGISTRY" --repo "$GITHUB_REPOSITORY" --clobber
 
   cloudflare:
     needs: build

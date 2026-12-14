@@ -9,7 +9,9 @@ name: Market data
 # from). The website reads the first three; see docs/MARKET-DATA.md.
 #
 # The release is a draft: drafts trigger no release event, are not public
-# and do not appear as the latest release.
+# and do not appear as the latest release. After a successful run the
+# website is rebuilt with the new prices (site.yml); the website keeps its
+# own file there too, slugs.json.gz, the item pages' addresses.
 on:
   schedule:
     - cron: "23 * * * *"
@@ -17,6 +19,8 @@ on:
 
 permissions:
   contents: write
+  # Only to start the website's workflow after a collection.
+  actions: write
 
 concurrency:
   group: market
@@ -126,3 +130,9 @@ jobs:
           export BLIZZARD_CLIENT_ID BLIZZARD_CLIENT_SECRET
           ./target/release/capital market-data relations --out out --items-from out --cache eg-cache --previous previous
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber out/relations.json.gz
+      # The price pages, refreshed with what was just published: the
+      # website's workflow, started on main (a workflow_dispatch event, which
+      # a GITHUB_TOKEN may start). Only after a run whose files went up.
+      - if: steps.ready.outputs.ok == 'true' && success()
+        name: Refresh the website
+        run: gh workflow run site.yml --repo "$GITHUB_REPOSITORY" --ref main

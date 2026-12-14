@@ -171,3 +171,7 @@ days of history; the archive keeps the last 90.
 `capital market-data synthetic --out <dir> [--items 300] [--days 30]` writes
 fictional data in the same three files (invented items over six houses in
 two regions), to build the pages without the API.
+
+## Permanent item addresses (slugs.json.gz)
+
+The website build keeps `slugs.json.gz` on the same `market-data` draft release: every item that ever had a page keeps its address for good (`/items/<slug>/`, with `-<id>` only for a name already taken), with the day it was last on sale and its last price. A page is never removed: an item no longer listed says since when and at what price it was last seen. The build uploads the registry after its checks pass and before deploying; when the copy on the release is missing it falls back to the copy deployed with the site (`/prices/slugs.json`), then to the live search index, and stops rather than change a live address.

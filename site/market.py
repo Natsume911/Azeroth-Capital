@@ -12,6 +12,11 @@ It also reads the optional relations.json.gz (recipes, merchants, drops)
 and works out the daily reports (/reports/<day>/): each complete day
 against the one before.
 
+The items' addresses are permanent: the slug registry (slugs.json.gz,
+SLUG_REGISTRY, kept on the market-data release) gives every item that ever
+had a page its slug for good, with the last price it was seen at, so its
+page stays when it is no longer on sale. See assign_slugs().
+
 Without MARKET_DATA nothing here runs and the site has no market pages.
 Python's standard library only.
 """
@@ -61,6 +66,23 @@ REPORT_ARCHIVE = 90
 # An item counts as listed when it was on sale at some house in this many
 # last days.
 LISTED_DAYS = 30
+# The Blackwater arbitrage page: auctions needed on both sides, the least
+# net gain a unit (a share of the buying price, and in copper), and the rows
+# per region and ruleset.
+ARB_MIN_AUCTIONS = 3
+ARB_MIN_GAIN = 0.10
+ARB_FLOOR = 100
+ARB_TOP = 12
+# A gap is left out when the selling price is more than ARB_MAX_REF times the
+# item's median market value across the houses that list it (ARB_REF_HOUSES
+# at least), or the return over ARB_MAX_RETURN %: almost always a few high
+# asks nobody buys, not a market.
+ARB_MAX_REF = 2.0
+ARB_REF_HOUSES = 3
+ARB_MAX_RETURN = 300
+# The best flip (buy below what a merchant pays) counts up to this many units.
+FLIP_UNITS = 50
+REGISTRY_VERSION = 1
 KEY_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$")
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -128,9 +150,11 @@ def _read(path):
         raise DataError(f"{path}: {e}") from e
 
 
-def load(folder):
+def load(folder, registry=None):
     """The market in `folder`, or None when there is no folder to read.
-    relations.json.gz (recipes, merchants, drops) is optional."""
+    relations.json.gz (recipes, merchants, drops) is optional; `registry`:
+    the slug registry's path (a missing file: the first run, the slugs of
+    the items listed now)."""
     if not folder:
         return None
     folder = os.path.abspath(folder)
@@ -138,7 +162,8 @@ def load(folder):
     missing = [p for p in paths.values() if not os.path.isfile(p)]
     if missing:
         raise DataError("MARKET_DATA: missing " + ", ".join(missing))
-    m = Market(_read(paths["index"]), _read(paths["current"]), _read(paths["history"]))
+    reg = read_registry(registry) if registry else None
+    m = Market(_read(paths["index"]), _read(paths["current"]), _read(paths["history"]), reg)
     rel = os.path.join(folder, "relations.json.gz")
     if os.path.isfile(rel):
         try:
@@ -146,6 +171,97 @@ def load(folder):
         except DataError as e:
             print(f"relations.json.gz left out: {e}", file=sys.stderr)
     return m
+
+
+def assign_slugs(held, candidates, names):
+    """Every item's address. `held`: {id: slug} from the registry, kept as
+    they are for good; each id of `candidates` without one, the lowest id
+    first, gets its name's slug ("Traveler's Backpack" →
+    "travelers-backpack") when no other id holds it, else the slug with its
+    id ("linen-cloth-2589000"). On the first run (`held` empty) this is the
+    rule the pages had before the registry: among the items listed, the
+    lowest id keeps the plain slug."""
+    out = dict(held)
+    taken = set(out.values())
+    for item in sorted(candidates):
+        if item in out:
+            continue
+        base = slug_of(names[item])
+        slug = base
+        if slug in taken:
+            slug = f"{base}-{item}"
+            while slug in taken:
+                slug = f"{slug}-{item}"
+        out[item] = slug
+        taken.add(slug)
+    return out
+
+
+def _last_ok(v):
+    return (isinstance(v, dict) and _int(v.get("market"), 1) and _int(v.get("min"), 1) and isinstance(v.get("house"), str)
+            and KEY_RE.match(v["house"]) and DAY_RE.match(str(v.get("date", ""))))
+
+
+def read_registry(path):
+    """The slug registry at `path` as {id: entry}, or None when there is no
+    file (the first run). A registry that does not read whole stops the
+    build: dropping an entry would change or drop a published address.
+
+    slugs.json: {"version": 1, "items": {"<id>": {"slug", "name", "quality",
+    "first": day first listed, "last_seen": the last day on sale, null while
+    on sale, "last": {"market", "min", "house", "date"} the last price seen,
+    or null}}}"""
+    if not os.path.isfile(path):
+        return None
+    doc = _read(path)
+    if not isinstance(doc, dict) or doc.get("version") != REGISTRY_VERSION or not isinstance(doc.get("items"), dict):
+        raise DataError(f"{path}: not a slug registry of version {REGISTRY_VERSION}")
+    out, seen = {}, {}
+    for sid, e in doc["items"].items():
+        if not str(sid).isdigit() or not isinstance(e, dict):
+            raise DataError(f"{path}: bad entry {sid!r}")
+        slug = e.get("slug")
+        if not isinstance(slug, str) or not KEY_RE.match(slug):
+            raise DataError(f"{path}: item {sid}: bad slug {slug!r}")
+        if slug in seen:
+            raise DataError(f"{path}: items {seen[slug]} and {sid} share the slug {slug}")
+        seen[slug] = sid
+        if not DAY_RE.match(str(e.get("first", ""))) or not (e.get("last_seen") is None or DAY_RE.match(str(e["last_seen"]))):
+            raise DataError(f"{path}: item {sid}: bad dates")
+        if e.get("last") is not None and not _last_ok(e["last"]):
+            raise DataError(f"{path}: item {sid}: bad last price")
+        entry = {"slug": slug, "name": clean_text(e.get("name")) or None, "quality": min(max(_int(e.get("quality")) or 0, 0), 5),
+                 "first": e["first"], "last_seen": e.get("last_seen"), "last": None}
+        if e.get("last") is not None:
+            entry["last"] = {"market": _int(e["last"]["market"]), "min": _int(e["last"]["min"]), "house": e["last"]["house"], "date": e["last"]["date"]}
+        out[int(sid)] = entry
+    return out
+
+
+def registry_from_search(doc, day):
+    """A first registry from a published /prices/search.json ([[id, name,
+    slug, quality, Italian name], …]: every item page live before the
+    registry), so the addresses already live are kept as they are."""
+    if not isinstance(doc, list):
+        raise DataError("search.json: not a list")
+    items = {}
+    for row in doc:
+        if not isinstance(row, list) or len(row) < 4 or not _int(row[0], 1) or not isinstance(row[2], str) or not KEY_RE.match(row[2]):
+            raise DataError(f"search.json: bad row {row!r:.80}")
+        items[str(_int(row[0], 1))] = {"slug": row[2], "name": clean_text(row[1]) or None, "quality": min(max(_int(row[3]) or 0, 0), 5),
+                                       "first": day, "last_seen": None, "last": None}
+    return {"version": REGISTRY_VERSION, "items": items}
+
+
+def write_registry(path, doc):
+    """Writes the registry (gzip, the same bytes for the same content) in
+    place, through a temporary file."""
+    raw = json.dumps(doc, ensure_ascii=False, separators=(",", ":"), sort_keys=False).encode("utf-8")
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(gzip.compress(raw, compresslevel=9, mtime=0))
+    os.replace(tmp, path)
 
 
 class Relations:
@@ -239,7 +355,7 @@ class Relations:
 
 
 class Market:
-    def __init__(self, index, current, history):
+    def __init__(self, index, current, history, registry=None):
         if not isinstance(index, dict) or index.get("version") != 1:
             raise DataError("index.json: unknown version")
         self.updated = index.get("updated") if ISO_RE.match(str(index.get("updated", ""))) else ""
@@ -325,8 +441,18 @@ class Market:
 
         self._stats = {}
         self.relations = None
+        # The data's day (UTC): the day a price seen now is dated.
+        self.today = self.updated[:10] if self.updated else self.days[-1]
         self.listed = sorted(i for i in self.items if self._listed(i))
-        self.slugs = self._make_slugs()
+        self.registry = self._update_registry(registry)
+        # Items the index no longer names (not on sale for longer than the
+        # history): their page keeps the name the registry kept.
+        for item, e in self.registry.items():
+            if item not in self.items and e["name"]:
+                self.items[item] = {"name": e["name"], "name_it": None, "quality": e["quality"], "class": "", "subclass": "", "vendor": None, "stack": None}
+        self.slugs = {i: e["slug"] for i, e in self.registry.items() if i in self.items}
+        # Every item with a page: the ones listed now and every one before.
+        self.published = sorted(self.slugs)
         # The default house: the largest market (units on sale).
         self.default = max(self.houses, key=lambda h: (sum(r[2] for r in self.current.get(h["key"], {}).values()), -self.houses.index(h)))["key"]
 
@@ -344,17 +470,79 @@ class Market:
                 return True
         return False
 
-    def _make_slugs(self):
-        """Each listed item's address: its English name; when names collide
-        the lowest id keeps the plain form and the others add their id."""
-        groups = {}
-        for item in self.listed:
-            groups.setdefault(slug_of(self.items[item]["name"]), []).append(item)
+    def on_sale(self, item):
+        """On sale at some house in the last snapshot."""
+        return any(item in self.current.get(h["key"], {}) for h in self.houses)
+
+    def _observed(self, item):
+        """(first day listed in the history, last day listed in it, the last
+        price seen: {market, min, house, date} or None). A price on sale now
+        is the house with the most units; else the last day listed, the
+        house with the most units that day."""
+        first = last_day = None
+        last = None
+        best = None
+        for h in self.houses:
+            row = self.current.get(h["key"], {}).get(item)
+            if row and (best is None or row[2] > best[0][2]):
+                best = (row, h["key"])
+        if best:
+            last = {"market": best[0][0], "min": best[0][1], "house": best[1], "date": self.today}
+        top = None
+        for h in self.houses:
+            for d, m, low, q in self.history.get(h["key"], {}).get(item, ()):
+                if q <= 0:
+                    continue
+                first = d if first is None else min(first, d)
+                last_day = d if last_day is None else max(last_day, d)
+                if top is None or (d, q) > (top[0], top[3]):
+                    top = (d, m, low, q, h["key"])
+        if last is None and top:
+            last = {"market": top[1], "min": top[2], "house": top[4], "date": self.days[top[0]]}
+        return (self.days[first] if first is not None else None, self.days[last_day] if last_day is not None else None, last)
+
+    def _update_registry(self, prev):
+        """The registry after this data: every id it had (slug unchanged,
+        dates and last price brought up to date) and the items listed now
+        that it did not have (assign_slugs)."""
+        prev = prev or {}
+        slugs = assign_slugs({i: e["slug"] for i, e in prev.items()}, [i for i in self.listed if i not in prev],
+                             {i: self.items[i]["name"] for i in self.listed})
         out = {}
-        for base, ids in groups.items():
-            for n, item in enumerate(sorted(ids)):
-                out[item] = base if n == 0 else f"{base}-{item}"
+        for item in sorted(slugs):
+            old = prev.get(item) or {}
+            meta = self.items.get(item)
+            first, last_day, last = self._observed(item) if meta else (None, None, None)
+            now = bool(meta) and self.on_sale(item)
+            old_last = old.get("last")
+            if last is None or (old_last and not now and old_last["date"] > last["date"]):
+                last = old_last
+            firsts = [x for x in (old.get("first"), first, self.today if now else None) if x]
+            seen = [x for x in (old.get("last_seen"), last_day, (old_last or {}).get("date")) if x]
+            out[item] = {
+                "slug": slugs[item],
+                "name": meta["name"] if meta else old.get("name"),
+                "quality": meta["quality"] if meta else old.get("quality", 0),
+                "first": min(firsts) if firsts else self.today,
+                "last_seen": None if now else (max(seen) if seen else self.today),
+                "last": last,
+            }
         return out
+
+    def registry_doc(self):
+        """The registry as slugs.json (ids in order)."""
+        return {"version": REGISTRY_VERSION, "items": {str(i): e for i, e in sorted(self.registry.items())}}
+
+    def gone_since(self, item):
+        """The last day an item not on sale anywhere now was on sale, or None
+        while it is on sale."""
+        e = self.registry.get(item)
+        return e["last_seen"] if e else None
+
+    def lastmod(self, item):
+        """An item page's last change: the data's day while it is on sale,
+        else the last day it was."""
+        return self.today if self.on_sale(item) else (self.gone_since(item) or self.today)
 
     def collides(self, item):
         return self.slugs[item] != slug_of(self.items[item]["name"])
@@ -365,7 +553,9 @@ class Market:
 
     def stats(self, key, item):
         """One item at one house: {market, low, qty, auctions, sales, median,
-        change7, now (on sale now), seen (last day with a listing)}, or None."""
+        change7, now (on sale now), seen (the day of market and low)}, or
+        None. Not on sale there now: market and low are the last day's it
+        was, with no quantity, sales or 7-day change."""
         cache = self._stats.get((key, item), False)
         if cache is not False:
             return cache
@@ -376,15 +566,19 @@ class Market:
             return None
         if cur:
             market, low, qty, auctions, sales = cur
+            seen = self.last
         else:
-            _d, market, low, qty = series[-1]
+            # Not on sale there now: the last day it was (a past price, which
+            # the pages say is one).
+            listed = [p for p in series if p[3] > 0] or list(series)
+            seen, market, low, qty = listed[-1]
             auctions, sales = 0, None
         recent = [m for d, m, _l, _q in series if d >= self.last - 29]
         median = round(statistics.median(recent)) if len(recent) >= 3 else None
         then = [m for d, m, _l, _q in series if self.last - 9 <= d <= self.last - 7]
-        change7 = round((market / then[-1] - 1) * 100, 1) if then and then[-1] else None
+        change7 = round((market / then[-1] - 1) * 100, 1) if cur and then and then[-1] else None
         out = {"market": market, "low": low, "qty": qty, "auctions": auctions, "sales": sales, "median": median, "change7": change7,
-               "now": bool(cur), "seen": series[-1][0] if series else self.last}
+               "now": bool(cur), "seen": seen}
         self._stats[(key, item)] = out
         return out
 
@@ -410,12 +604,7 @@ class Market:
         (by sales a day) is empty while sales are not measured, and "listed"
         (by units on sale) stands in for it."""
         house = self.house[key]
-        rows = []
-        for item in self.current.get(key, {}):
-            if item in self.slugs:
-                s = self.stats(key, item)
-                if s["auctions"] >= LIST_MIN_AUCTIONS and s["qty"] >= LIST_MIN_QUANTITY:
-                    rows.append((item, s))
+        rows = self._list_rows(key)
         net = 1 - cut(house["faction"])
 
         def liquid(s):
@@ -459,6 +648,84 @@ class Market:
             "under": [(i, s["low"], self.items[i]["vendor"]) for i, s, _g in under[:LIST_SIZE]],
             "cheap": [(i, s["low"], s["median"]) for i, s in cheap[:LIST_SIZE]],
         }
+
+    def _list_rows(self, key):
+        """(item, stats) of the items the lists may show on house `key`: on
+        sale now with enough auctions and units."""
+        rows = []
+        for item in self.current.get(key, {}):
+            if item in self.slugs:
+                s = self.stats(key, item)
+                if s["auctions"] >= LIST_MIN_AUCTIONS and s["qty"] >= LIST_MIN_QUANTITY:
+                    rows.append((item, s))
+        return rows
+
+    def best_flip(self, key):
+        """The best opportunity on house `key`: an item on sale below what a
+        merchant pays, with its market value (the cheapest 15 to 30% of the
+        units) below it too, so it is more than one cheap listing; the most
+        to gain at the market value counting up to FLIP_UNITS units.
+        (item, lowest, market value, merchant price, units, auctions) or None."""
+        best = None
+        for item, s in self._list_rows(key):
+            v = self.items[item]["vendor"]
+            if not v or s["market"] >= v or v - s["low"] < max(10, v * 0.05):
+                continue
+            score = (v - s["market"]) * min(s["qty"], FLIP_UNITS)
+            if best is None or (score, -item) > (best[0], -best[1][0]):
+                best = (score, (item, s["low"], s["market"], v, s["qty"], s["auctions"]))
+        return best[1] if best else None
+
+    def arbitrage(self):
+        """Blackwater against each faction house of the same region and
+        ruleset, both ways: [(region, ruleset, rows, count)], rows (the most
+        gained a unit counting up to 10 auctions first, ARB_TOP of `count`): (item, buy house, sell
+        house, buy price, sell price, net gain a unit, gain %, buy auctions,
+        sell auctions). Bought at the market value (the cheapest 15 to 30% of
+        the units); sold at the lower of the market value and its 30-day
+        median, less the selling house's cut; ARB_MIN_AUCTIONS auctions on
+        both sides; no selling price far above the item's usual value
+        across houses (ARB_MAX_REF, ARB_MAX_RETURN)."""
+        groups = {}
+        for h in self.houses:
+            groups.setdefault((h["region"], h["ruleset"]), []).append(h)
+        refs = {}
+
+        def ref(item):
+            if item not in refs:
+                values = [self.current[h["key"]][item][0] for h in self.houses
+                          if item in self.current.get(h["key"], {}) and self.current[h["key"]][item][3] >= ARB_MIN_AUCTIONS]
+                refs[item] = statistics.median(values) if len(values) >= ARB_REF_HOUSES else None
+            return refs[item]
+
+        out = []
+        for (region, ruleset), hs in groups.items():
+            bw = next((h for h in hs if h["faction"] == "blackwater"), None)
+            if not bw:
+                continue
+            rows = []
+            for f in hs:
+                if f is bw:
+                    continue
+                for buy, sell in ((f, bw), (bw, f)):
+                    at_sell = self.current.get(sell["key"], {})
+                    for item, rb in self.current.get(buy["key"], {}).items():
+                        rs = at_sell.get(item)
+                        if not rs or item not in self.slugs or rb[3] < ARB_MIN_AUCTIONS or rs[3] < ARB_MIN_AUCTIONS:
+                            continue
+                        median = self.stats(sell["key"], item)["median"]
+                        price = min(rs[0], median) if median else rs[0]
+                        gain = price * (1 - cut(sell["faction"])) - rb[0]
+                        if gain < max(ARB_FLOOR, rb[0] * ARB_MIN_GAIN) or gain > rb[0] * ARB_MAX_RETURN / 100:
+                            continue
+                        r = ref(item)
+                        if r is None or price <= r * ARB_MAX_REF:
+                            rows.append((item, buy["key"], sell["key"], rb[0], price, round(gain), round(gain / rb[0] * 100, 1), rb[3], rs[3]))
+            # The most to gain counting up to 10 auctions on the thinner side:
+            # a gap on a traded good before one on a single rare piece.
+            rows.sort(key=lambda r: (-r[5] * min(r[7], r[8], 10), r[0], r[1]))
+            out.append((region, ruleset, rows[:ARB_TOP], len(rows)))
+        return out
 
     def spread(self, key, item):
         """Blackwater against the two faction houses of the same region and
@@ -600,5 +867,19 @@ class Market:
         return s + "."
 
     def search_index(self):
-        """[[id, name, slug, quality, Italian name or ""], …], for /prices/search.json."""
-        return [[i, self.items[i]["name"], self.slugs[i], self.items[i]["quality"], self.items[i]["name_it"] or ""] for i in self.listed]
+        """[[id, name, slug, quality, Italian name or ""], …], for
+        /prices/search.json: every item with a page."""
+        return [[i, self.items[i]["name"], self.slugs[i], self.items[i]["quality"], self.items[i]["name_it"] or ""] for i in self.published]
+
+
+if __name__ == "__main__":
+    # python3 site/market.py seed <search.json> <slugs.json.gz>: the first
+    # registry, from the search index of the pages already live (site.yml).
+    if len(sys.argv) == 4 and sys.argv[1] == "seed":
+        with open(sys.argv[2], encoding="utf-8") as f:
+            seeded = registry_from_search(json.load(f), datetime.datetime.now(datetime.timezone.utc).date().isoformat())
+        write_registry(sys.argv[3], seeded)
+        read_registry(sys.argv[3])  # the same checks as a build's
+        print(f"slug registry seeded with {len(seeded['items'])} items in {sys.argv[3]}")
+    else:
+        sys.exit("usage: python3 site/market.py seed <search.json> <slugs.json.gz>")
