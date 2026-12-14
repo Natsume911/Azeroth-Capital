@@ -1,13 +1,19 @@
 name: Website
 
-# Builds the static site (site/build.py) on every change. Publishing to
-# GitHub Pages happens only once Pages is enabled (Settings → Pages →
-# Source: GitHub Actions) and the repository variable PAGES_ENABLED is
-# "true". GitHub Pages needs a public repository on the free plan.
+# Builds the static site (site/build.py) on every change and publishes it:
+#
+# - azerothcapital.com, on Cloudflare Pages, once the repository secrets
+#   CLOUDFLARE_API_TOKEN (a token with Account · Cloudflare Pages · Edit)
+#   and CLOUDFLARE_ACCOUNT_ID exist. The Pages project (repository variable
+#   CLOUDFLARE_PROJECT, default "azeroth-capital") is made on the first run.
+# - The old GitHub Pages address, when Pages is enabled (Settings → Pages →
+#   Source: GitHub Actions) and the repository variable PAGES_ENABLED is
+#   "true": the whole site until the new address answers with it, then only
+#   pages that send each old link to the same page at the new address.
 on:
   push:
     branches: [main]
-    paths: ["site/**", "docs/brand/**", "Cargo.toml", ".github/workflows/site.yml"]
+    paths: ["site/**", "docs/brand/**", "Cargo.toml", "CHANGELOG.md", ".github/workflows/site.yml"]
   # A release gets its files from the Release workflow, minutes after it is
   # published: build again then, so the download buttons point at them.
   workflow_run:
@@ -21,6 +27,11 @@ permissions:
 concurrency:
   group: pages
   cancel-in-progress: true
+
+env:
+  # Where the site lives; a repository variable of the same name overrides it.
+  SITE_URL: ${{ vars.SITE_URL || 'https://azerothcapital.com/' }}
+  OLD_URL: https://natsume911.github.io/Azeroth-Capital/
 
 jobs:
   build:
@@ -40,19 +51,93 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/releases/latest" \
-            --jq '{tag: .tag_name, assets: [.assets[] | {name, url: .browser_download_url, size}]}' > site/release.json \
+            --jq '{tag: .tag_name, published: .published_at, assets: [.assets[] | {name, url: .browser_download_url, size}]}' > site/release.json \
             || rm -f site/release.json
-      - name: Build
-        run: python3 site/build.py
+      # The checker fails on a broken link or asset, a missing canonical or
+      # alternate page, a duplicate title, invalid structured data or a
+      # sitemap entry without its page.
+      - name: Build the site
+        run: python3 site/build.py && python3 site/check.py
         env:
-          # Optional repository variables: a custom address, and the
-          # ownership codes of Google Search Console and Bing Webmaster Tools.
-          SITE_URL: ${{ vars.SITE_URL || 'https://natsume911.github.io/Azeroth-Capital/' }}
+          SITE_DIST: site/dist
+          # Optional repository variables: the ownership codes of Google
+          # Search Console and Bing Webmaster Tools.
           GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
           BING_SITE_VERIFICATION: ${{ vars.BING_SITE_VERIFICATION }}
+      # The old address sends its visitors on only once the new one serves
+      # this site (its robots.txt names its own sitemap), and never to
+      # itself.
+      - name: Does the new address answer?
+        id: live
+        run: |
+          moved=false
+          case "$SITE_URL" in
+            *github.io*) ;;
+            *) if curl -fsS --max-time 20 "${SITE_URL}robots.txt" | grep -qF "Sitemap: ${SITE_URL}sitemap.xml"; then moved=true; fi ;;
+          esac
+          echo "moved=$moved" >> "$GITHUB_OUTPUT"
+          echo "New address serving the site: $moved"
+      - name: Build the copy for the old address
+        env:
+          MOVED: ${{ steps.live.outputs.moved }}
+        run: |
+          if [ "$MOVED" = true ]; then
+            REDIRECT_TO="$SITE_URL" SITE_DIST=site/dist-gh python3 site/build.py
+            SITE_DIST=site/dist-gh python3 site/check.py --stubs
+          else
+            SITE_URL="$OLD_URL" SITE_DIST=site/dist-gh python3 site/build.py
+            SITE_URL="$OLD_URL" SITE_DIST=site/dist-gh python3 site/check.py
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site-cloudflare
+          path: site/dist
+          include-hidden-files: true
+          retention-days: 3
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site/dist
+          path: site/dist-gh
+
+  cloudflare:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      PROJECT: ${{ vars.CLOUDFLARE_PROJECT || 'azeroth-capital' }}
+      WRANGLER: wrangler@4.173.1
+    steps:
+      - name: Cloudflare set up?
+        id: ready
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Not published to Cloudflare Pages: the secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are missing."
+          fi
+      - if: steps.ready.outputs.ok == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: site-cloudflare
+          path: site
+      - if: steps.ready.outputs.ok == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Pages project
+        if: steps.ready.outputs.ok == 'true'
+        run: |
+          if npx --yes "$WRANGLER" pages project list | grep -qw -- "$PROJECT"; then
+            echo "Project $PROJECT exists."
+          else
+            npx --yes "$WRANGLER" pages project create "$PROJECT" --production-branch main
+          fi
+      - name: Publish
+        if: steps.ready.outputs.ok == 'true'
+        run: |
+          npx --yes "$WRANGLER" pages deploy site --project-name "$PROJECT" --branch main \
+            --commit-hash "$GITHUB_SHA" --commit-message "Website ${GITHUB_SHA::7}" --commit-dirty=true
 
   deploy:
     if: vars.PAGES_ENABLED == 'true'
