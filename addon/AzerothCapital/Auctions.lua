@@ -4,7 +4,9 @@
 -- The app sets it beside what it forecast: how fast your auctions really
 -- sell, and at which length. Only facts the game shows you are kept, in
 -- one short string per auction; nothing here starts an action, and no
--- other player's name is ever recorded.
+-- other player's name goes in this record. Who sells under your auctions
+-- (a name the auction house shows anyone) is kept apart, by Rivals.lua,
+-- while its option is on.
 --
 --   posts = { "id:item:qty:price:at:hours:deposit:ahead:lowest:advice:house", … }
 --   ends  = { "id:item:qty:outcome:at:source", … }

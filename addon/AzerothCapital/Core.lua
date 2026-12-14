@@ -391,6 +391,11 @@ function ns.Char()
 	local name, surname = UnitName("player")
 	c.name = name or c.name
 	if type(surname) == "string" and surname ~= "" then c.surname = surname end
+	-- The realm, where the client says it: a seller's name at the auction
+	-- house is "Name-Realm" off the player's own realm, and the account's
+	-- characters are told from others by both (Rivals.lua).
+	local realm = (GetNormalizedRealmName and GetNormalizedRealmName()) or (GetRealmName and GetRealmName())
+	if type(realm) == "string" and realm ~= "" then c.realm = realm end
 	c.faction = (UnitFactionGroup and UnitFactionGroup("player")) or c.faction
 	local _, race = UnitRace("player")
 	c.race = race or c.race

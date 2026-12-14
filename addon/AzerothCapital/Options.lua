@@ -56,6 +56,11 @@ O.ITEMS = {
 	{ key = "sound", cmd = "sound", label = { "Suono degli avvisi", "Alert sound" },
 		help = { "Un suono quando qualcuno vende sotto le tue aste.", "A sound with the undercut auctions alert." },
 		state = function() return settings().alertSound ~= false end },
+	{ key = "rivals", label = { "Ricorda chi ti batte", "Remember who undercuts you" },
+		help = { "Quando qualcuno vende sotto una tua asta, ricorda il suo nome, quante volte e su cosa, per 30 giorni (/ac rivals). Spento, non ricorda nessuno e dimentica chi ricordava.",
+			"When someone sells under one of your auctions, remembers their name, how often and on what, for 30 days (/ac rivals). Off, it remembers nobody and forgets who it remembered." },
+		flip = function() if ns.Rivals then ns.Rivals.SetOn(not ns.Rivals.On()) end end,
+		state = function() return ns.Rivals ~= nil and ns.Rivals.On() end },
 	{ key = "minimap", cmd = "minimap", label = { "Pulsante sulla minimappa", "Minimap button" },
 		help = { "Il tooltip dice il piano di oggi. Clic: il prossimo passo. Clic destro: il terminale.", "Its tooltip says today's plan. Click: the next step. Right click: the terminal." },
 		state = function() return settings().minimap ~= false end },
@@ -175,6 +180,7 @@ end
 
 local function build()
 	local f = CreateFrame("Frame", "AzerothCapitalOptions", UIParent)
+	-- As tall as its rows of switches and the buttons under them (below).
 	f:SetSize(620, 620)
 	f:Hide()
 	local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -223,6 +229,9 @@ local function build()
 	y = y - 32
 	f.selftest = button(280, 16, ns.T("Autodiagnosi ed errori", "Self-test and errors"), function() ns.Selftest() end)
 	f.feedback = button(214, 312, ns.T("Feedback e Discord", "Feedback and Discord"), function() ns.ShowFeedback() end)
+	-- Ten rows of switches push the last buttons past 620: the page grows
+	-- with them, so nothing hangs below its frame.
+	f:SetHeight(math.max(620, 16 - y + 24))
 	f:SetScript("OnShow", function() ns.Safe(O.Refresh) end)
 	O.frame = f
 	-- In the game's options, under AddOns.

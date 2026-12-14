@@ -32,6 +32,7 @@ local function help(all)
 	print("  /ac price <" .. ns.T("oggetto", "item") .. "> — " .. ns.T("prezzo dalla tua scansione", "price from your scan"))
 	print("  /ac status — " .. ns.T("cosa è stato registrato", "what has been recorded"))
 	print("  /ac guard — " .. ns.T("guardia del venditore (il prezzo giusto quando vendi) on/off", "seller's guard (the right price when you post) on/off"))
+	print("  /ac rivals [" .. ns.T("nome", "name") .. "] — " .. ns.T("chi vende sotto le tue aste: quante volte, su cosa, quando; con un nome, un sussurro pronto nella chat (lo mandi tu)", "who sells under your auctions: how often, on what, when; with a name, a whisper ready in the chat box (you send it)"))
 	print("  /ac tooltip — " .. ns.T("cosa fare nei tooltip on/off", "what to do in tooltips on/off"))
 	print("  /ac minimap — " .. ns.T("pulsante sulla minimappa on/off", "minimap button on/off"))
 	print("  /ac hud — " .. ns.T("mostra/nascondi Prossimo passo (anche: clic sul pulsante della minimappa)", "show/hide Next step (also: a click on the minimap button)"))
@@ -177,6 +178,10 @@ local function handler(msg)
 		local on = ns.Guard and ns.Guard.Toggle()
 		ns.Print(on and ns.T("Guardia del venditore attiva: quando pubblichi, ti avviso se il prezzo sembra un'esca, è sotto il mercante o troppo basso.", "Seller's guard on: when you post, I warn you if the price looks like bait, is under the merchant's or too low.")
 			or ns.T("Guardia del venditore spenta (le opzioni la riaccendono).", "Seller's guard off (the options turn it back on)."))
+	elseif cmd == "rivals" or cmd == "rivali" then
+		-- Who sold under your auctions; with a name, a whisper to them in
+		-- the chat box, never sent by the addon.
+		if ns.Rivals then ns.Rivals.Command(rest) end
 	elseif cmd == "autoscan" then
 		ns.db.settings.autoScan = ns.db.settings.autoScan == false
 		ns.Print(ns.db.settings.autoScan and ns.T("Scansione automatica all'apertura dell'asta attiva.", "Automatic scan when opening the auction house on.") or ns.T("Scansione automatica disattivata: il terminale (Mercato) la fa a mano.", "Automatic scan off: the terminal (Market) scans by hand."))

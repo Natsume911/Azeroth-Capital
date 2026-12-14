@@ -46,17 +46,20 @@ end
 -- ------------------------------------------------------------------ book
 
 -- Other sellers' units by price, cheapest first, from normalised search
--- rows ({ unit, qty, own }).
+-- rows ({ unit, qty, own, alt, seller }): { unit, qty, seller's name or
+-- nil }. The player's other characters' units (`alt`) are no competition,
+-- as the player's own: never under them.
 function G.Levels(rows)
-	local byPrice, total = {}, 0
+	local byPrice, sellers, total = {}, {}, 0
 	for _, r in ipairs(rows or {}) do
-		if not r.own and type(r.unit) == "number" and r.unit > 0 and (tonumber(r.qty) or 0) > 0 then
+		if not r.own and not r.alt and type(r.unit) == "number" and r.unit > 0 and (tonumber(r.qty) or 0) > 0 then
 			byPrice[r.unit] = (byPrice[r.unit] or 0) + r.qty
+			if r.seller and not sellers[r.unit] then sellers[r.unit] = r.seller end
 			total = total + r.qty
 		end
 	end
 	local levels = {}
-	for unit, qty in pairs(byPrice) do levels[#levels + 1] = { unit, qty } end
+	for unit, qty in pairs(byPrice) do levels[#levels + 1] = { unit, qty, sellers[unit] } end
 	table.sort(levels, function(a, b) return a[1] < b[1] end)
 	return levels, total
 end
@@ -235,12 +238,21 @@ function G.BookFor(itemID, sold, commodity)
 	local s = ns.Scan and ns.Scan.Last()
 	local p = s and s.items[itemID]
 	if type(p) == "table" and s.market == ns.Scan.Market() and ns.Now() - (tonumber(s.at) or 0) <= SCAN_MAX_AGE then
-		local levels, flat = {}, type(p[5]) == "table" and p[5] or {}
+		-- A level only the player's own characters sell at (the scan says
+		-- who sells at its levels) is left out, as a search's own rows are.
+		local who = ns.Scan.Sellers and ns.Scan.Sellers(s, itemID)
+		local levels, flat, total = {}, type(p[5]) == "table" and p[5] or {}, p[2]
 		for i = 1, #flat - 1, 2 do
-			if tonumber(flat[i]) and tonumber(flat[i + 1]) then levels[#levels + 1] = { flat[i], flat[i + 1] } end
+			if tonumber(flat[i]) and tonumber(flat[i + 1]) then
+				if who and who.levels[(i + 1) / 2] == false then
+					total = (tonumber(total) or 0) - flat[i + 1]
+				else
+					levels[#levels + 1] = { flat[i], flat[i + 1] }
+				end
+			end
 		end
-		if #levels == 0 and tonumber(p[1]) then levels[1] = { p[1], 1 } end
-		return G.Book(levels, p[2], { commodity = commodity, sold = sold, mv = p[4] }), "scan"
+		if #levels == 0 and tonumber(p[1]) and not who then levels[1] = { p[1], 1 } end
+		return G.Book(levels, total, { commodity = commodity, sold = sold, mv = p[4] }), "scan"
 	end
 	return nil, nil
 end

@@ -431,6 +431,11 @@ local function build(tooltip, itemID, link, data, state, shift)
 	end
 	if shift then
 		if min and said then priceLine() end
+		-- Who sells it, from the scan of this house: how many, and the one
+		-- holding at least half the units (the scan is part of the stamp,
+		-- so a new one redraws it).
+		local sellers = ns.Scan and ns.Scan.SellersText and ns.Scan.SellersText(itemID)
+		if sellers then tooltip:AddLine(sellers, 0.82, 0.82, 0.82) end
 		if worth then tooltip:AddDoubleLine(ns.T("Ricavo", "Fetches"), worth, 1, 1, 1, 1, 1, 1) end
 		if gain then fitLines(tooltip, gain, changes or {}, role, effects) end
 		-- Each result of a disenchant, its chance and value; the skill.

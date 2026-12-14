@@ -37,7 +37,7 @@ for you.
   can't make it*.
 - **Looking for an enchant?** Pick it: the materials' cost today, the enchanters who offered it in chat in the
   last half hour, and a whisper ready for them.
-- **Private by design:** no other player's name or message is ever saved. It reads only your own chat (your
+- **Private by design:** no name or message from chat is ever saved. It reads only your own chat (your
   layer, your city, while you play).
 
 ## What you see in game

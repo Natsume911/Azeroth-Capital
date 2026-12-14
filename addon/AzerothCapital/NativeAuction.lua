@@ -19,7 +19,10 @@
 --          the stock for the reset says to sell today get a gold corner;
 --          the game's right-click puts them in the sell window.
 --   Undercut  on the game's Auctions tab, your undercut auctions get a red
---          label; cancelling is the game's button.
+--          label with the price under yours and who asks it (the game's
+--          own window names every seller); your other characters are
+--          never counted as undercutting you. Cancelling is the game's
+--          button.
 --
 -- Searching is a normal query; nothing here buys, posts or cancels.
 
@@ -553,25 +556,71 @@ local function paintBagsSoon() soon("bagcorners", A.PaintBags, 0.1) end
 
 -- --------------------------------------------------------------- undercut
 
+-- Who sold under your auctions of an item, as last seen this session:
+-- [itemID] = { name, at }, for the terminal's lines.
+A.under = {}
+
 -- The cheapest price others ask for the item of one of your auctions, when
--- it is under yours: from a search a moment ago (the game's or the
--- addon's), else your scan of this house under two hours old. nil when it
--- is not undercut or nothing tells.
+-- it is under yours, and who asks it (nil when nothing names them): from a
+-- search a moment ago (the game's or the addon's), else your scan of this
+-- house under two hours old. Your other characters' listings are left out
+-- (the search's rows and the scan both tell them). nil when it is not
+-- undercut or nothing tells. An undercut with a name is remembered
+-- (Rivals.lua).
 function A.Undercut(info)
 	if type(info) ~= "table" or info.status == 1 or not info.buyoutAmount or not info.itemKey then return nil end
 	local id = info.itemKey.itemID
 	local mine = ns.OwnUnitPrice(info.buyoutAmount, info.quantity or 1)
-	local cheapest
+	local cheapest, seller
 	local live = ns.Guard and ns.Guard.live and ns.Guard.live[id]
 	if live and ns.Now() - (tonumber(live.at) or 0) <= 180 then
-		cheapest = live.levels and live.levels[1] and live.levels[1][1]
+		local l = live.levels and live.levels[1]
+		if l then cheapest, seller = l[1], l[3] end
 	else
-		local s = ns.Scan and ns.Scan.Last()
+		local S = ns.Scan
+		local s = S and S.Last()
 		local p = s and s.items and s.items[id]
-		if type(p) == "table" and s.market == ns.Scan.Market() and ns.Now() - (tonumber(s.at) or 0) <= 2 * 3600 then cheapest = tonumber(p[1]) end
+		if type(p) == "table" and s.market == S.Market() and ns.Now() - (tonumber(s.at) or 0) <= 2 * 3600 then cheapest, seller = S.Under(s, id, mine) end
 	end
-	if cheapest and cheapest < mine then return cheapest end
-	return nil
+	if not (cheapest and cheapest < mine) then return nil end
+	if seller then
+		A.under[id] = { name = seller, at = ns.Now() }
+		if ns.Rivals then ns.Rivals.Saw(seller, id) end
+	end
+	return cheapest, seller
+end
+
+-- Whether the auction house's own answers about an item are at hand: a
+-- search a moment ago, or your scan of this house under two hours old
+-- that noted who sells it.
+local function knows(id)
+	local live = ns.Guard and ns.Guard.live and ns.Guard.live[id]
+	if live and ns.Now() - (tonumber(live.at) or 0) <= 180 then return true end
+	local S = ns.Scan
+	local s = S and S.Last()
+	return s ~= nil and s.market == S.Market() and ns.Now() - (tonumber(s.at) or 0) <= 2 * 3600 and S.Sellers(s, id) ~= nil
+end
+
+-- Who sells under your auctions of an item, for the app's undercut
+-- notices: from your auctions the client lists, else who did lately (this
+-- session, six hours; else the record, a day). nil when nothing names
+-- them; false when the auction house's answers at hand say none of your
+-- auctions of it the client lists is under anyone but your own
+-- characters (the app, which knows no names, counts them as undercut).
+function A.UndercutBy(itemID)
+	if not itemID then return nil end
+	local listed = false
+	for _, a in ipairs(C_AuctionHouse and C_AuctionHouse.GetOwnedAuctions and C_AuctionHouse.GetOwnedAuctions() or {}) do
+		if type(a) == "table" and a.itemKey and a.itemKey.itemID == itemID and a.status ~= 1 then
+			listed = true
+			local c, who = A.Undercut(a)
+			if c then return who end
+		end
+	end
+	if listed and knows(itemID) then return false end
+	local seen = A.under[itemID]
+	if seen and ns.Now() - seen.at <= 6 * 3600 then return seen.name end
+	return ns.Rivals and ns.Rivals.LastOn(itemID, 86400) or nil
 end
 
 local function rowInfo(frame, elementData)
@@ -593,7 +642,7 @@ end
 
 function A.PaintRow(frame, elementData)
 	if type(frame) ~= "table" then return false end
-	local c = A.Undercut(rowInfo(frame, elementData))
+	local c, seller = A.Undercut(rowInfo(frame, elementData))
 	local label = labels[frame]
 	if c and not label then
 		-- In the bid column, which buyout-only auctions leave empty: as
@@ -612,7 +661,10 @@ function A.PaintRow(frame, elementData)
 	end
 	if not label then return false end
 	if c then
-		label:SetText(string.format(T("sotto: %s", "undercut: %s"), ns.Coins(c)))
+		-- «sotto: 24s 75c · Nome»: the name without its realm, cut short
+		-- by the column as a long price is.
+		local who = ns.Rivals and ns.Rivals.Short(seller) or seller
+		label:SetText(string.format(T("sotto: %s", "undercut: %s"), ns.Coins(c)) .. (who and (" · " .. who) or ""))
 		label:Show()
 		return true
 	end

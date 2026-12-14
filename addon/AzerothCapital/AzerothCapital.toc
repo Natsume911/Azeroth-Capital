@@ -46,6 +46,7 @@ Session.lua
 Updates.lua
 Native.lua
 NativeAuction.lua
+Rivals.lua
 NativeCraft.lua
 Disenchant.lua
 Resale.lua

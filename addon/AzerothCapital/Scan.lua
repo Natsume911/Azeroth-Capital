@@ -1,9 +1,12 @@
 -- Azeroth Capital — the full auction house scan: every listing of the house
 -- you stand at, in one request (the server allows one about every 15
 -- minutes), summed up per item: the lowest unit price, the units and
--- auctions on sale, a market value and the cheapest price levels. Tooltips
--- and the terminal use it at once when it is newer than the app's data; the
--- app imports it at the next save as a price source of its own.
+-- auctions on sale, a market value, the cheapest price levels and who
+-- sells it (how many sellers, the one with the most units, who sells at
+-- the cheapest levels: the game's own window shows every seller's name).
+-- Tooltips and the terminal use it at once when it is newer than the
+-- app's data; the app imports it at the next save as a price source of its
+-- own (it reads the prices, not the names).
 --
 -- Reading 80 000 listings at once would freeze the game for a moment, and
 -- so would summing them up and adding them to the record of the house:
@@ -17,6 +20,7 @@ ns.Scan = S
 local COOLDOWN = 15 * 60
 local LEVELS = 5     -- cheapest price levels kept per item
 local CHEAPEST = 0.15 -- share of the cheapest units the market value is made of
+local KEEP = 8       -- other players' cheapest listings an item keeps while read, for who sells at its levels
 
 local STALL = 60     -- seconds with no answer and no slice read: the scan is given up
 
@@ -75,7 +79,7 @@ end
 -- Checked every minute while a scan runs, and again before any new one.
 function S.Watchdog()
 	if S.running and now() - (S.progressAt or 0) > STALL then
-		S.running, S.acc, S.job = false, nil, nil
+		S.running, S.acc, S.job, S.who = false, nil, nil, nil
 		say(ns.T("La scansione si è fermata: il server non ha risposto. Riprova tra qualche minuto.", "The scan stalled: the server did not answer. Try again in a few minutes."))
 		return true
 	end
@@ -186,20 +190,63 @@ local function pause(fresh)
 	if fresh or spent() then coroutine.yield() end
 end
 
+-- Who sells at a price level, from an item's cheapest listings of other
+-- players (`low`, below): the number of a name there in the scan's
+-- `names`; "?" when only listings without a name are there; 0 when none
+-- of them is, so only the player's own characters sell at it; nil past
+-- what those few listings can tell.
+local function levelMark(low, price, nameIndex)
+	if not low then return 0 end
+	local n, unnamed = #low, false
+	for k = 1, n - 1, 2 do
+		local unit = low[k]
+		if unit > price then break end
+		if unit == price then
+			if low[k + 1] ~= "" then return nameIndex(low[k + 1]) end
+			unnamed = true
+		end
+	end
+	if unnamed then return "?" end
+	if n < 2 * KEEP or price < low[n - 1] then return 0 end
+	return nil
+end
+
 -- Sums up the listings read: { [itemID] = { [unitPrice] = units,
--- auctions = listings } }. The prices of an item are sorted as plain
--- numbers in one list used again for every item: a table per price level
--- made tens of megabytes of garbage.
+-- [seller] = units, auctions = listings, low = { unit, seller, … } } }.
+-- The prices of an item are sorted as plain numbers in one list used
+-- again for every item: a table per price level made tens of megabytes of
+-- garbage.
+--
+-- Who sells it goes in one short string, the sixth field: "sellers top
+-- share level…", the number of sellers named, the one with the most units
+-- and their share of the units in %, then who sells at each of the
+-- cheapest levels (levelMark), as far as known. A name is a number in the
+-- scan's `names`, each name once however many items it sells: the saved
+-- file grows by one line an item, not by a name 25 000 times. An item
+-- whose listings carry no name has no sixth field.
 local function summarise(acc)
 	local items, count = {}, 0
 	local prices, size = {}, 0
+	local names, index, parts = {}, {}, {}
+	local function nameIndex(name)
+		local k = index[name]
+		if not k then
+			k = #names + 1
+			names[k], index[name] = name, k
+		end
+		return k
+	end
 	for id, byPrice in pairs(acc) do
 		local n, total = 0, 0
-		for price, units in pairs(byPrice) do
-			if price ~= "auctions" then
+		local sellers, top, most = 0, nil, 0
+		for key, units in pairs(byPrice) do
+			if type(key) == "number" then
 				n = n + 1
-				prices[n] = price
+				prices[n] = key
 				total = total + units
+			elseif key ~= "auctions" and key ~= "low" then
+				sellers = sellers + 1
+				if units > most or (units == most and key < top) then top, most = key, units end
 			end
 		end
 		for k = n + 1, size do prices[k] = nil end
@@ -210,11 +257,23 @@ local function summarise(acc)
 			flat[#flat + 1] = prices[i]
 			flat[#flat + 1] = byPrice[prices[i]]
 		end
-		items[id] = { prices[1], total, byPrice.auctions, S.MarketValue(prices, byPrice, total), flat }
+		local row = { prices[1], total, byPrice.auctions, S.MarketValue(prices, byPrice, total), flat }
+		if top then
+			local m = 3
+			parts[1], parts[2], parts[3] = sellers, nameIndex(top), math.floor(most * 100 / total + 0.5)
+			for i = 1, math.min(LEVELS, n) do
+				local mark = levelMark(byPrice.low, prices[i], nameIndex)
+				if mark == nil then break end
+				m = m + 1
+				parts[m] = mark
+			end
+			row[6] = table.concat(parts, " ", 1, m)
+		end
+		items[id] = row
 		count = count + 1
 		if count % 16 == 0 then pause() end
 	end
-	return items, count
+	return items, count, #names > 0 and names or nil
 end
 
 -- Runs f(...) as a part of the job: an error in it is recorded and ends
@@ -231,13 +290,51 @@ local function part(f, ...)
 	return ok, res
 end
 
+-- A seller's name, once a scan: another player (OTHER), one of the
+-- player's own characters (MINE, Rivals.lua), or no name to use (NONE: an
+-- empty one, or one that could be taken for an item's own fields).
+local NONE, OTHER, MINE = 0, 1, 2
+local function ownerKind(owner)
+	local R = ns.Rivals
+	if owner == "auctions" or owner == "low" or not (R and R.Clean(owner)) then return NONE end
+	return R.Mine(owner) and MINE or OTHER
+end
+
+-- An item's cheapest listings that are not the player's own characters'
+-- (KEEP of them, cheapest first, a name or "" for none), in one flat list
+-- { unit, seller, unit, seller, … }: most listings cost one comparison.
+local function keepCheap(byPrice, unit, seller)
+	local low = byPrice.low
+	if not low then
+		byPrice.low = { unit, seller }
+		return
+	end
+	local n = #low
+	if n >= 2 * KEEP and unit >= low[n - 1] then return end
+	local at = n + 1
+	while at > 1 and low[at - 2] > unit do
+		low[at], low[at + 1] = low[at - 2], low[at - 1]
+		at = at - 2
+	end
+	low[at], low[at + 1] = unit, seller
+	if #low > 2 * KEEP then
+		low[2 * KEEP + 2], low[2 * KEEP + 1] = nil, nil
+	end
+end
+
 -- The listings, read until the frame's share of work is used (the
 -- clock is looked at every 32 listings). The auctions of an item are
 -- counted in its own table: a second table as large as the house grew
--- (and was rebuilt) in the same frames.
+-- (and was rebuilt) in the same frames. So are its sellers' units, under
+-- their names, and its cheapest listings of other players (keepCheap).
 local function read()
 	local V = ns.Vendor
-	local acc, total = S.acc, S.total
+	local acc, total, who = S.acc, S.total, S.who
+	if not who then
+		who = {}
+		S.who = who
+	end
+	local secret = issecretvalue
 	while S.index < total do
 		local first = S.index
 		local last = math.min(total, first + 32) - 1
@@ -249,6 +346,17 @@ local function read()
 				if not byPrice then byPrice = { auctions = 0 } acc[itemID] = byPrice end
 				byPrice[unit] = (byPrice[unit] or 0) + count
 				byPrice.auctions = byPrice.auctions + 1
+				if owner ~= nil and not (secret and secret(owner)) then
+					local kind = who[owner]
+					if not kind then
+						kind = ownerKind(owner)
+						who[owner] = kind
+					end
+					if kind ~= NONE then byPrice[owner] = (byPrice[owner] or 0) + count end
+					if kind ~= MINE then keepCheap(byPrice, unit, kind == OTHER and owner or "") end
+				else
+					keepCheap(byPrice, unit, "")
+				end
 				S.read = S.read + 1
 				-- The same listing, for the merchant's price (Vendor.lua).
 				if V then V.Collect(i, itemID, count, buyout, owner) end
@@ -274,8 +382,9 @@ local function work()
 	local at, market = now(), S.market
 	local previous = S.ForHouse(market)
 	say(ns.T("Scansione: preparo i prezzi…", "Scan: working out the prices…"))
-	local items, count = summarise(S.acc)
-	local scan = { at = at, market = market, listings = S.read, items = items }
+	local items, count, names = summarise(S.acc)
+	S.who = nil
+	local scan = { at = at, market = market, listings = S.read, items = items, names = names }
 	-- The record of the house, worked out without being written yet.
 	local H, change = ns.History, nil
 	if H then
@@ -349,7 +458,7 @@ function S.OnReplicate()
 		firstStart()
 	end
 	S.total = C_AuctionHouse.GetNumReplicateItems() or 0
-	S.index, S.read, S.acc = 0, 0, {}
+	S.index, S.read, S.acc, S.who = 0, 0, {}, {}
 	if ns.Vendor then ns.Vendor.BeginScan(S.market) end
 	watch()
 	if S.total == 0 then
@@ -381,6 +490,69 @@ function S.Price(itemID)
 	local p = s and itemID and s.items[itemID]
 	if type(p) ~= "table" then return nil end
 	return p[1], p[4] or p[1], p[2]
+end
+
+-- Who sells an item, as a scan noted it (its sixth field, summarise):
+-- { n = sellers, top = the name with the most units, share = their % of
+-- the units, levels = { who sells at each cheapest price level, as far as
+-- known: a name, false for the player's own characters only, true for
+-- listings without a name } }. nil when the scan named nobody for it.
+function S.Sellers(scan, itemID)
+	local p = type(scan) == "table" and type(scan.items) == "table" and scan.items[itemID]
+	local text = type(p) == "table" and p[6]
+	if type(text) ~= "string" then return nil end
+	local n, top, share, rest = text:match("^(%d+) (%d+) (%d+)(.*)$")
+	if not n then return nil end
+	local names = type(scan.names) == "table" and scan.names or {}
+	local levels = {}
+	for mark in rest:gmatch("%S+") do
+		if mark == "0" then
+			levels[#levels + 1] = false
+		else
+			local name = names[tonumber(mark)]
+			levels[#levels + 1] = type(name) == "string" and name or true
+		end
+	end
+	local name = names[tonumber(top)]
+	return { n = tonumber(n), top = type(name) == "string" and name or nil, share = tonumber(share), levels = levels }
+end
+
+-- The cheapest price of an item in a scan that is under `price` and sold
+-- by someone other than the player's own characters, and who sells at it
+-- (nil when the scan has no name for it). nil when nothing the scan knows
+-- is under it. A scan from before sellers were noted gives its cheapest,
+-- whoever sells it.
+function S.Under(scan, itemID, price)
+	local p = type(scan) == "table" and type(scan.items) == "table" and scan.items[itemID]
+	local first = type(p) == "table" and tonumber(p[1])
+	if not (first and tonumber(price)) then return nil end
+	local who = S.Sellers(scan, itemID)
+	if not who then
+		if first < price then return first end
+		return nil
+	end
+	local flat = type(p[5]) == "table" and p[5] or {}
+	for i, seller in ipairs(who.levels) do
+		local at = tonumber(flat[2 * i - 1])
+		if not at or at >= price then return nil end
+		if seller then return at, type(seller) == "string" and seller or nil end
+	end
+	-- The levels it can tell about are all the player's own: past them
+	-- the scan does not say.
+	return nil
+end
+
+-- One line for an item's tooltip (with Shift), from the scan of this
+-- house: how many sellers it has, and the one holding at least half the
+-- units («3 venditori · Nome ha il 70%»). nil when the scan named none.
+function S.SellersText(itemID)
+	local who = S.Sellers(S.ForHouse(S.Market()), itemID)
+	if not (who and who.n and who.n > 0) then return nil end
+	local text = who.n == 1 and ns.T("1 venditore", "1 seller") or string.format(ns.T("%d venditori", "%d sellers"), who.n)
+	if who.top and who.share and who.share >= 50 then
+		text = text .. " · " .. string.format(ns.T("%s ha il %d%%", "%s holds %d%%"), ns.Plain(who.top), who.share)
+	end
+	return text
 end
 
 local function houseLabel(market)

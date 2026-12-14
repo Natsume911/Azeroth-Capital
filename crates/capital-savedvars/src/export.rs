@@ -1972,6 +1972,9 @@ fn parse_flip_event(e: &LuaTable) -> Option<capital_core::vendor_flip::FlipEvent
 
 /// One full auction house scan made in game:
 /// `{ at, market, listings, items = { [id] = { min, qty, auctions, mv, { p1, q1, p2, q2, … } } } }`.
+/// A newer addon also notes who sells each item (`names`, and a sixth
+/// field per item, "sellers top share level…"): the app reads the prices
+/// and leaves the names alone.
 fn parse_scan(t: &crate::lua::LuaTable) -> Option<AuctionScan> {
     let at = t.get("at").and_then(LuaValue::as_i64).unwrap_or(0);
     let market = t.get("market").and_then(LuaValue::as_str).unwrap_or("").to_string();
@@ -2065,6 +2068,46 @@ mod tests {
         let alt = e.characters.iter().find(|c| c.name == "Gorvash").unwrap();
         assert_eq!(alt.ruleset, "rp-pvp");
         assert_eq!(alt.faction, "horde");
+    }
+
+    /// A scan that notes who sells each item, as the addon writes it since
+    /// it names sellers: the names once (`names`), and per item a sixth
+    /// field after the price levels. The prices are read as before; the
+    /// names are not the app's to read.
+    #[test]
+    fn reads_a_scan_that_names_its_sellers() {
+        let text = r#"AzerothCapitalDB = {
+            ["schema"] = 2,
+            ["characters"] = {},
+            ["scan"] = {
+                ["at"] = 1765003876, ["market"] = "eu/normal/alliance", ["listings"] = 9,
+                ["names"] = { [1] = "Varek", [2] = "Thalia-Stormrage" },
+                ["items"] = {
+                    [2447] = { [1] = 20, [2] = 55, [3] = 6, [4] = 21, [5] = { [1] = 18, [2] = 5, [3] = 20, [4] = 30, [5] = 22, [6] = 7 }, [6] = "4 1 64 0 1 1" },
+                    [4368] = { 5000, 1, 1, 5000, { 5000, 1 }, "1 2 100 2", },
+                    [765] = { 3, 6, 2, 3, { 3, 6 } },
+                },
+            },
+            ["scans"] = {
+                ["eu/normal/neutral"] = {
+                    at = 1765000000, market = "eu/normal/neutral", listings = 1, names = { "Ama" },
+                    items = { [2447] = { 30, 2, 1, 30, { 30, 2 }, "1 1 100 1" } },
+                },
+            },
+        }"#;
+        let e = decode_file(text).unwrap();
+        assert!(e.warnings.is_empty(), "{:?}", e.warnings);
+        let scan = e.scan.expect("the newest scan");
+        assert_eq!((scan.market.as_str(), scan.listings, scan.items.len()), ("eu/normal/alliance", 9, 3));
+        let peacebloom = scan.items.iter().find(|i| i.item_id == 2447).unwrap();
+        assert_eq!((peacebloom.min_unit, peacebloom.quantity, peacebloom.auctions, peacebloom.market_value), (20, 55, 6, 21));
+        assert_eq!(peacebloom.levels, vec![(18, 5), (20, 30), (22, 7)]);
+        let goggles = scan.items.iter().find(|i| i.item_id == 4368).unwrap();
+        assert_eq!(goggles.min_unit, 5000);
+        assert_eq!(goggles.levels, vec![(5000, 1)]);
+        assert_eq!(scan.items.iter().find(|i| i.item_id == 765).unwrap().levels, vec![(3, 6)], "an item no seller was named for");
+        assert_eq!(e.other_scans.len(), 1);
+        assert_eq!((e.other_scans[0].market.as_str(), e.other_scans[0].items[0].min_unit), ("eu/normal/neutral", 30));
     }
 
     /// Output of the addon's own test harness (addon/tests), regenerated in

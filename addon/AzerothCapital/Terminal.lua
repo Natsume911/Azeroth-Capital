@@ -11,7 +11,9 @@
 --          prices as a chart, and what your plan says about it; the market's
 --          move today and its most traded items;
 --   Production: the planned crafts and the shopping list, with what is done;
---   Sell: what your bags can post and at what price, undercut auctions;
+--   Sell: what your bags can post and at what price, undercut auctions
+--          and who sells under them (a click: a whisper to them in the chat
+--          box, written and sent by you);
 --   Services: the enchanting requests now (the panel's rows, Reply and
 --          menu: Services.lua), this week's counts and your services.
 -- It only shows: every action stays one click or key press of yours.
@@ -1357,6 +1359,28 @@ local function fillProduction(p)
 	end
 end
 
+-- An undercut auction of the app's notices, with who sells under it when
+-- the auction house named them (NativeAuction.lua): their name on the
+-- right, and a click opens the chat box with a whisper to them, nothing
+-- written: the player writes and sends it, the addon never does. nil when
+-- what the auction house shows now says only your own characters are
+-- under it: your alts are no competition. The house the player is at
+-- tells nothing of a notice for another house (the app's plan is for
+-- one): the line is then as the app wrote it.
+function T.UndercutLine(n, colour)
+	local text = ns.Plain(n.text or "")
+	local left = colour and (colour .. text .. "|r") or text
+	local A, R, d = ns.NativeAuction, ns.Rivals, data()
+	local here = not (d and type(d.market) == "string" and ns.Scan and d.market ~= ns.Scan.Market())
+	local who
+	if here and A and A.UndercutBy then who = A.UndercutBy(n.i) end
+	if who == false then return nil end
+	if not (who and R) then return { left, "", n.i } end
+	local tip = { text, string.format(ns.T("Sotto di te: %s.", "Under you: %s."), ns.Plain(who)),
+		string.format(ns.T("Clic: un sussurro a %s nella chat, da scrivere e mandare tu.", "Click: a whisper to %s in the chat box, for you to write and send."), ns.Plain(who)) }
+	return { left, GOLD_TEXT .. ns.Plain(who) .. "|r", n.i, tip, function() R.Whisper(who) end }
+end
+
 local function buildSell(p)
 	p.posts = column(p, ns.T("Da mettere all'asta", "To post"), 16, -8, 340, 18)
 	p.notices = column(p, ns.T("Le tue aste", "Your auctions"), 384, -8, 340, 18)
@@ -1380,9 +1404,9 @@ local function fillSell(p)
 	local notices, hold = {}, {}
 	for _, n in ipairs((data() or {}).notices or {}) do
 		if n.kind == "sold" then table.insert(notices, 1, { GREEN .. ns.Plain(n.text or "") .. "|r", "", n.i }) end
-		if n.kind == "undercut" then notices[#notices + 1] = { ns.Plain(n.text or ""), "", n.i } end
+		if n.kind == "undercut" then notices[#notices + 1] = T.UndercutLine(n) end
 		-- Undercut but not worth chasing: after the rest, in grey, with why.
-		if n.kind == "undercut_hold" then hold[#hold + 1] = { GREY .. ns.Plain(n.text or "") .. "|r", "", n.i } end
+		if n.kind == "undercut_hold" then hold[#hold + 1] = T.UndercutLine(n, GREY) end
 	end
 	for _, l in ipairs(hold) do notices[#notices + 1] = l end
 	p.notices:Fill(notices, data() and ns.T("Nessuno vende sotto le tue aste.", "No auction of yours is undercut.")

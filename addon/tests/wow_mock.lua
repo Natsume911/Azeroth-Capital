@@ -319,7 +319,11 @@ local function itemAt(location)
 	return c and c[location.slot] and c[location.slot].itemID
 end
 
--- The full scan: the listings the server would replicate.
+-- The full scan: the listings the server would replicate. A listing has
+-- a seller's name only when a test gives it one (`owner`), as the game
+-- gives none for a listing whose seller it has not loaded: the scan sums
+-- up who sells each item, and a name every listing shared would be one
+-- seller of everything.
 M.replicate, M.replicateRequests = {}, 0
 C_AuctionHouse = {
 	ReplicateItems = function() M.replicateRequests = M.replicateRequests + 1 end,
@@ -327,7 +331,7 @@ C_AuctionHouse = {
 	GetReplicateItemInfo = function(i)
 		local r = M.replicate[i + 1]
 		if not r then return nil end
-		return "Item", 0, r.count, 1, true, 1, 0, 0, 0, r.buyout, 0, false, nil, r.owner or "Seller", nil, 0, r.itemID, true
+		return "Item", 0, r.count, 1, true, 1, 0, 0, 0, r.buyout, 0, false, nil, r.owner, nil, 0, r.itemID, true
 	end,
 	GetReplicateItemLink = function(i)
 		local r = M.replicate[i + 1]

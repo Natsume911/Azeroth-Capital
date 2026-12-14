@@ -982,15 +982,19 @@ function Q.CheckAll()
 	return ok
 end
 
--- Normalised result rows: { unit, qty, own, auctionID, buyout }
+-- Normalised result rows: { unit, qty, own, alt, seller, auctionID, buyout }
 local function analyse(e, rows)
 	table.sort(rows, function(a, b) return a.unit < b.unit end)
 	e.results = rows
-	local competitor
+	-- The cheapest listing that is not yours. To post or to check your
+	-- auctions, your other characters' listings (`alt`) are no competition
+	-- either: never under them, never undercut by them.
+	local selling = e.kind == "post" or e.kind == "cancel"
+	local competitor, seller
 	for _, r in ipairs(rows) do
-		if not r.own then competitor = r.unit break end
+		if not r.own and not (selling and r.alt) then competitor, seller = r.unit, r.seller break end
 	end
-	e.competitor = competitor
+	e.competitor, e.seller = competitor, seller
 	if e.kind == "shop" or e.kind == "deal" or e.kind == "carry" then
 		local units = 0
 		for _, r in ipairs(rows) do
@@ -1078,12 +1082,14 @@ local function analyse(e, rows)
 			end
 		end
 		e.undercut = competitor ~= nil and competitor < e.mine
+		-- Who sells under you, when the search names them (Rivals.lua).
+		if e.undercut and seller and ns.Rivals then ns.Rivals.Saw(seller, e.i) end
 		-- Cancelling loses the deposit: worth it only when the repost stays
 		-- above the floor and the cheaper units are not about to sell anyway.
 		e.hold, e.ahead = nil, 0
 		if e.undercut then
 			for _, r in ipairs(rows) do
-				if not r.own and r.unit < e.mine then e.ahead = e.ahead + r.qty end
+				if not r.own and not r.alt and r.unit < e.mine then e.ahead = e.ahead + r.qty end
 			end
 			local market, _, sold = ns.GetPrice(e.i)
 			local floor = market and math.floor(market * 0.75) or nil
@@ -1115,6 +1121,17 @@ local function analyse(e, rows)
 end
 Q.Analyse = analyse
 
+-- The sellers of a search result that is not all this character's: the
+-- first name it lists that is not one of the player's characters
+-- (`seller`), and `alt` when the rest is the player's other characters'
+-- (Rivals.lua); both nil when nothing tells.
+local function sellers(r)
+	local R = ns.Rivals
+	if not R then return nil, nil end
+	local seller, alt = R.Sellers(r)
+	return seller, alt or nil
+end
+
 -- The search results the client holds for an item, as rows.
 function Q.CommodityRows(itemID)
 	local rows = {}
@@ -1123,7 +1140,10 @@ function Q.CommodityRows(itemID)
 		if r and r.unitPrice then
 			local mine = r.numOwnerItems or 0
 			local others = (r.quantity or 0) - mine
-			if others > 0 then rows[#rows + 1] = { unit = r.unitPrice, qty = others, own = false } end
+			if others > 0 then
+				local seller, alt = sellers(r)
+				rows[#rows + 1] = { unit = r.unitPrice, qty = others, own = false, alt = alt, seller = seller }
+			end
 			if mine > 0 then rows[#rows + 1] = { unit = r.unitPrice, qty = mine, own = true } end
 		end
 	end
@@ -1136,7 +1156,10 @@ function Q.ItemRows(itemKey)
 		local r = C_AuctionHouse.GetItemSearchResultInfo(itemKey, idx)
 		if r and r.buyoutAmount and r.buyoutAmount > 0 then
 			local qty = r.quantity or 1
-			rows[#rows + 1] = { unit = math.floor(r.buyoutAmount / qty), qty = qty, own = r.containsOwnerItem == true, auctionID = r.auctionID, buyout = r.buyoutAmount, link = r.itemLink }
+			local own = r.containsOwnerItem == true
+			local seller, alt
+			if not own then seller, alt = sellers(r) end
+			rows[#rows + 1] = { unit = math.floor(r.buyoutAmount / qty), qty = qty, own = own, alt = alt, seller = seller, auctionID = r.auctionID, buyout = r.buyoutAmount, link = r.itemLink }
 		end
 	end
 	return rows
