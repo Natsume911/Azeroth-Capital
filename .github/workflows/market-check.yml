@@ -1,0 +1,49 @@
+name: Market API check
+
+# Checks the site collector's Battle.net client (repository secrets
+# BLIZZARD_MARKET_CLIENT_ID and BLIZZARD_MARKET_CLIENT_SECRET): for each
+# region, a token, the Forever rulesets and one auction house's size. Prints
+# counts only, never a credential or a token.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/market-check.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      CLIENT_ID: ${{ secrets.BLIZZARD_MARKET_CLIENT_ID }}
+      CLIENT_SECRET: ${{ secrets.BLIZZARD_MARKET_CLIENT_SECRET }}
+    steps:
+      - name: Token, rulesets and one house per region
+        run: |
+          set -uo pipefail
+          if [ -z "$CLIENT_ID" ] || [ -z "$CLIENT_SECRET" ]; then
+            echo "::error::BLIZZARD_MARKET_CLIENT_ID or BLIZZARD_MARKET_CLIENT_SECRET is missing."
+            exit 1
+          fi
+          token=$(curl -fsS -u "$CLIENT_ID:$CLIENT_SECRET" -d grant_type=client_credentials https://oauth.battle.net/token | jq -r '.access_token // empty') || true
+          if [ -z "$token" ]; then echo "::error::The token request failed: check the client id and secret."; exit 1; fi
+          echo "::add-mask::$token"
+          echo "Token: OK"
+          for region in us eu kr tw; do
+            base="https://$region.api.blizzard.com"
+            code=$(curl -sS -o rulesets.json -w '%{http_code}' -H "Authorization: Bearer $token" -H "Battlenet-Namespace: dynamic-forever-$region" "$base/data/wow/ruleset/index")
+            if [ "$code" != 200 ]; then echo "$region: ruleset index HTTP $code"; continue; fi
+            ids=$(jq -r '[.rulesets[]? | .id] | map(tostring) | join(",")' rulesets.json)
+            echo "$region: rulesets $ids"
+            # Normal ruleset (id 2) and its Alliance house (111), as the app maps them.
+            for path in "/data/wow/ruleset/2/auctions/111" "/data/wow/ruleset/2/auctions/111/commodities"; do
+              code=$(curl -sS -o house.json -w '%{http_code}' -H "Authorization: Bearer $token" -H "Battlenet-Namespace: dynamic-forever-$region" "$base$path")
+              if [ "$code" = 200 ]; then
+                echo "$region $path: $(jq '.auctions | length' house.json) auctions, $(wc -c < house.json) bytes"
+              else
+                echo "$region $path: HTTP $code"
+              fi
+            done
+          done
