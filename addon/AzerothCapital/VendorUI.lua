@@ -175,6 +175,7 @@ function U.Summary()
 	if #groups == 0 then
 		local covered = d.items > 0 and math.floor((d.priced + d.unsellable) * 1000 / d.items + 0.5) / 10 or 0
 		local first = st.partial and string.format(ns.T("Leggo i prezzi dei mercanti: %d richieste in corso…", "Reading the merchants' prices: %d requests pending…"), V.Pending())
+			or ((st.missing or 0) > 0 or st.incomplete) and string.format(ns.T("Nessuna inserzione sotto il prezzo del mercante tra gli oggetti con un prezzo; %d senza prezzo non controllati.", "No listing under the merchant's price among the items with a price; %d without a price not checked."), st.missing or 0)
 			or ns.T("Nessuna inserzione sotto il prezzo del mercante in questa scansione.", "No listing under the merchant's price in this scan.")
 		return first, d.items > 0 and string.format(ns.T("%d oggetti controllati · copertura dei prezzi %.1f%% · %s", "%d items checked · price coverage %.1f%% · %s"), d.items, covered, ageText(V.Age())) or ""
 	end
@@ -194,6 +195,10 @@ function U.Summary()
 		if V.ReservePct() > 0 then planText = planText .. string.format(ns.T(", riserva %d%%", ", reserve %d%%"), V.ReservePct()) end
 	end
 	local second = string.format(ns.T("Migliore: %s +%s · %s", "Best: %s +%s · %s"), V.Name(best.i), ns.Coins(best.p), planText)
+	-- Never said to be all there is when some prices were missing.
+	if (st.missing or 0) > 0 or st.incomplete then
+		second = second .. string.format(ns.T(" · incompleta: %d oggetti senza prezzo", " · incomplete: %d items without a price"), st.missing or 0)
+	end
 	if not here then
 		second = string.format(ns.T("Della casa %s, %s fa: scansiona questa per comprare.", "Of the %s house, %s ago: scan this one to buy."), ns.Scan.HouseLabel(st.market) or tostring(st.market), ageText(V.Age()))
 	end

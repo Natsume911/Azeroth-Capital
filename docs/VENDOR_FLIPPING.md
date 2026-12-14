@@ -25,8 +25,12 @@ The section is called *Arbitraggio NPC* / *Vendor flip* in the terminal
    every half second. Its listings wait (at most 150,000), and the answer
    comes with `GET_ITEM_INFO_RECEIVED` or `ITEM_DATA_LOAD_RESULT`. A request
    with no answer after 8 seconds is sent once more; an item the client
-   cannot load after two tries is *missing*. It is never counted as zero
-   and never priced from elsewhere. While prices load, the list shows what
+   cannot load after two tries is *missing* for that scan (it is asked
+   again at the next one). It is never counted as zero and never priced
+   from elsewhere. A scan with missing prices says so on the list
+   (*incomplete: N items without a price*), and an opportunity of an item
+   not priced this time, or of a scan cut short, is never recorded as
+   gone. While prices load, the list shows what
    is known so far and says so. It is final once every price has come, or
    after 120 seconds.
 4. **The opportunities.** These come from `V.Opportunities` and
@@ -77,13 +81,18 @@ The section is called *Arbitraggio NPC* / *Vendor flip* in the terminal
      merchant pays for those units. If it does not, the purchase is
      cancelled and the line withdrawn. A higher but still profitable total
      is said, with the new profit, before **Confirm** (your second click).
+     At that click the merchant's price and your gold less the reserve are
+     read once more; if either no longer allows it, the purchase is
+     cancelled.
    - **Profit is called theoretical until a merchant pays it.**
 7. **The record and the accounts.**
    - **One record of each purchase.** The ledger (AuctionQueue.lua's
      `Q.Record`) records every purchase once, whichever window made it. A
      purchase of an opportunity, ours or made in the game's own window
      under the merchant's price, is marked `vf` and its units go to `hold`.
-   - **Sales to a merchant.** With a merchant open, units of `hold` that
+   - **Sales to a merchant.** Each character holds its own units (its
+     bags are its own). With a merchant open, units of that character's
+     `hold` that
      leave your bags while your gold grows by at least what the merchant
      pays are a sale. The record notes the money and the units' cost. A
      buyback in the same visit takes the sale back.
@@ -169,7 +178,7 @@ The addon works fully without the desktop app.
   - `log`: found, withdrawn, bought and sold, at most 500 lines and 30
     days;
   - `open`: opportunities seen and not yet bought or gone;
-  - `hold`: units to sell to a merchant;
+  - `hold`: units to sell to a merchant, by character (`{ [GUID] = { [item] = { n, c, at } } }`);
   - `seen`: alerts given.
 
   No seller's name is ever saved. Your own listings are left out by

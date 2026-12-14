@@ -308,6 +308,8 @@ AzerothCapitalDB = {
 	},
 	["flips"] = {
 		["hold"] = {
+			["Player-1403-0A1B2C3D"] = {
+			},
 		},
 		["log"] = {
 		},

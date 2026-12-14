@@ -316,6 +316,7 @@ mod tests {
         assert!(!snap.listings.is_empty() && !snap.prices.is_empty(), "{snap:?}");
         assert!(export.flip_events.iter().any(|e| e.kind == EventKind::Sold), "a sale to a merchant");
         assert!(export.flip_events.iter().all(|e| e.character_id.as_deref() == Some("Player-1403-0A1B2C3D")), "each line says whose");
+        assert!(export.flip_hold.iter().any(|(item, units, cost)| (*item, *units, *cost) == (2447, 5, 23)), "the units still to sell: {:?}", export.flip_hold);
         let e = Engine::in_memory(std::sync::Arc::new(capital_sources::http::MockClient::new())).unwrap();
         let now = snap.at + 60;
         let report = e.import_saved_variables(text, now).unwrap();

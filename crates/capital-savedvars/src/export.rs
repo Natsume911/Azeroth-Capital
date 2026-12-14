@@ -723,12 +723,24 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
     if let Some(f) = db.get("flips").and_then(LuaValue::as_table) {
         out.flip_snapshot = f.get("last").and_then(LuaValue::as_table).and_then(parse_flip_snapshot);
         out.flip_events = list(f, "log").take(1_000).filter_map(parse_flip_event).collect();
+        // hold = { [character GUID] = { [item] = { n, c, at } } }: each
+        // character's own units, summed by item.
         if let Some(hold) = f.get("hold").and_then(LuaValue::as_table) {
-            for (key, value) in hold.entries.iter().take(1_000) {
-                let (crate::lua::LuaKey::Int(id), Some(h)) = (key, value.as_table()) else { continue };
-                let (Some(item), Some(n)) = (u32::try_from(*id).ok().filter(|i| *i > 0), int(h, "n").filter(|n| *n > 0 && *n <= 1_000_000)) else { continue };
-                out.flip_hold.push((item, n as u64, int(h, "c").unwrap_or(0).clamp(0, MAX_COPPER)));
+            let mut by_item: BTreeMap<u32, (u64, i64)> = BTreeMap::new();
+            for (guid, items) in hold.entries.iter().take(100) {
+                let (crate::lua::LuaKey::Str(guid), Some(items)) = (guid, items.as_table()) else { continue };
+                if !valid_guid(guid) {
+                    continue;
+                }
+                for (key, value) in items.entries.iter().take(1_000) {
+                    let (crate::lua::LuaKey::Int(id), Some(h)) = (key, value.as_table()) else { continue };
+                    let (Some(item), Some(n)) = (u32::try_from(*id).ok().filter(|i| *i > 0), int(h, "n").filter(|n| *n > 0 && *n <= 1_000_000)) else { continue };
+                    let e = by_item.entry(item).or_default();
+                    e.0 += n as u64;
+                    e.1 += int(h, "c").unwrap_or(0).clamp(0, MAX_COPPER);
+                }
             }
+            out.flip_hold = by_item.into_iter().map(|(item, (n, c))| (item, n, c)).collect();
         }
     }
 

@@ -213,7 +213,8 @@ mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
 run(0.5)
 local log = AzerothCapitalDB.purchases.log
 check(#log == before + 1 and log[#log].i == 2447 and log[#log].s == 90 and log[#log].vf == true, "one purchase in the ledger, marked as a vendor flip")
-check(db.hold[2447] and db.hold[2447].n == 20 and db.hold[2447].c == 90, "20 units to sell to a merchant, at their cost")
+local function held() return db.hold[mock.player.guid] or {} end
+check(held()[2447] and held()[2447].n == 20 and held()[2447].c == 90, "20 units to sell to a merchant, this character's, at their cost")
 local bought
 for _, e in ipairs(db.log) do if e.e == "b" and e.i == 2447 then bought = e end end
 check(bought and bought.d and bought.p == 10, "the record: bought, when it was found, the profit expected")
@@ -233,6 +234,48 @@ check(not groupOf(2447), "and the line withdrawn")
 local withdrawn
 for _, e in ipairs(db.log) do if e.e == "x" and e.i == 2447 and e.why == "changed" then withdrawn = e end end
 check(withdrawn, "the record says why")
+
+-- The last click checks again: the merchant's price changed between the
+-- server's price and Confirm (a hotfix), or the gold went meanwhile.
+do
+	local st = V.state
+	st.listings[#st.listings + 1] = { i = 765, k = "", n = 4, b = 8, vs = 4 }
+	st.prices["765|"], st.states["765|"] = 4, "live"
+	V.Rebuild(nil)
+	mock.calls = {}
+	mock.commodityResults[765] = { { unitPrice = 2, quantity = 4, numOwnerItems = 0 } }
+	V.Verify(765)
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
+	run(1)
+	ns.Terminal.Refresh()
+	pane.buy:Click()
+	mock.fire("COMMODITY_PRICE_UPDATED", 2, 8)
+	mock.itemInfo[765][6] = 2 -- the merchant now pays 2c: 8c for 4 earns nothing
+	V.live[765] = nil
+	ns.Terminal.Refresh()
+	pane.confirm:Click()
+	check(mock.calls[2] and mock.calls[2][1] == "CancelCommoditiesPurchase" and not V.pending and not groupOf(765), "a merchant price that fell before Confirm: cancelled, withdrawn")
+	mock.itemInfo[765][6] = 4
+	V.live[765] = nil
+	-- The gold spent elsewhere before Confirm.
+	st.listings[#st.listings + 1] = { i = 765, k = "", n = 4, b = 8, vs = 4 }
+	V.Rebuild(nil)
+	mock.calls = {}
+	V.Verify(765)
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
+	run(1)
+	ns.Terminal.Refresh()
+	pane.buy:Click()
+	mock.fire("COMMODITY_PRICE_UPDATED", 2, 8)
+	local money = mock.player.money
+	mock.player.money = 5
+	ns.Terminal.Refresh()
+	pane.confirm:Click()
+	check(mock.calls[2] and mock.calls[2][1] == "CancelCommoditiesPurchase" and not V.pending and has(V.status, "oro"), "not enough gold at Confirm: cancelled, said: " .. tostring(V.status))
+	mock.player.money = money
+	for j = #st.listings, 1, -1 do if st.listings[j].i == 765 then table.remove(st.listings, j) end end
+	V.Rebuild(nil)
+end
 
 -- An item's auction: the search's row, its link, one bid.
 mock.calls = {}
@@ -305,21 +348,37 @@ run(1)
 local sale
 for _, e in ipairs(db.log) do if e.e == "s" and e.i == 2447 then sale = e end end
 check(sale and sale.n == 20 and sale.r == 100 and sale.c == 90 and sale.p == 10, "20 sold for 1s: 10c earned on their cost")
-check(not db.hold[2447], "nothing left to sell of them")
+check(not held()[2447], "nothing left to sell of them")
 -- Bought back in the same visit: the sale shrinks.
 counts[2447] = 5
 mock.player.money = mock.player.money - 25
 mock.fire("BAG_UPDATE_DELAYED")
 run(1)
-check(sale.n == 15 and sale.r == 75 and db.hold[2447] and db.hold[2447].n == 5, "a buyback takes the sale back")
+check(sale.n == 15 and sale.r == 75 and held()[2447] and held()[2447].n == 5, "a buyback takes the sale back")
 -- Gone from the bags without the gold: not a sale.
 counts[4368] = 0
 mock.fire("BAG_UPDATE_DELAYED")
 run(1)
 local goggles
 for _, e in ipairs(db.log) do if e.e == "s" and e.i == 4368 then goggles = e end end
-check(not goggles and db.hold[4368], "no gold, no sale")
+check(not goggles and held()[4368], "no gold, no sale")
 mock.fire("MERCHANT_CLOSED")
+-- Another character selling the same item: not this one's units.
+do
+	local guid = mock.player.guid
+	mock.player.guid = "Player-1403-0B0B0B0B"
+	counts[4368] = 1
+	mock.fire("MERCHANT_SHOW")
+	counts[4368] = 0
+	mock.player.money = mock.player.money + 1012
+	mock.fire("BAG_UPDATE_DELAYED")
+	run(1)
+	mock.fire("MERCHANT_CLOSED")
+	local sold
+	for _, e in ipairs(db.log) do if e.e == "s" and e.i == 4368 then sold = e end end
+	check(not sold, "another character's sale is not this one's flip")
+	mock.player.guid = guid
+end
 
 -- ---------------------------------------------------------- the next scan
 -- 15 minutes later: the goggles are gone, a new listing came; the old
@@ -343,6 +402,33 @@ check(finds == 1, "the same listing is the same opportunity: found once")
 check(gone == 0, "the goggles were bought, not gone")
 check(groupOf(765) and groupOf(765).p == 8, "the new one")
 check(V.lastAlert ~= alerted and has(V.lastAlert.text, "Silverleaf") or false, "alerted for the new one only")
+
+-- A scan where an item's price does not load: its opportunity is not
+-- called gone (it was not checked), and the list says it is incomplete.
+do
+	mock.now = mock.now + 16 * 60
+	local opened
+	for key, o in pairs(db.open) do if o.i == 90001 then opened = key end end
+	check(opened ~= nil, "the bar is an open opportunity")
+	mock.cachedItems[90001] = nil
+	V.live[90001] = nil
+	AzerothCapitalDB.items[90001].v = 1 -- read under another build: unknown now
+	mock.replicate = { listing(90001, 10, 2000) }
+	S.Start()
+	mock.fire("REPLICATE_ITEM_LIST_UPDATE")
+	run(1)
+	mock.fire("GET_ITEM_INFO_RECEIVED", 90001, false)
+	run(1)
+	mock.fire("GET_ITEM_INFO_RECEIVED", 90001, false)
+	run(5)
+	check(db.open[opened] ~= nil, "not priced this time: still open, not gone")
+	local gone = false
+	for _, e in ipairs(db.log) do if e.e == "x" and e.i == 90001 then gone = true end end
+	check(not gone, "and not recorded as gone")
+	check(V.state.missing == 1 and has(U.Summary(), "senza prezzo"), "the list says some were not checked: " .. tostring(U.Summary()))
+	mock.cachedItems[90001] = true
+	AzerothCapitalDB.items[90001].v = 71309
+end
 
 -- An alert threshold over it: no alert.
 AzerothCapitalDB.settings.flipAlertProfit = 50000

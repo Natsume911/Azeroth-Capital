@@ -603,6 +603,8 @@ function V.BeginScan(market)
 		valid = true,
 	}
 	V.diag.withdrawn, V.diag.errors, V.diag.changed = 0, 0, 0
+	-- An item the client could not load is asked again at the next scan.
+	for id in pairs(failed) do failed[id], tries[id] = nil, nil end
 end
 
 -- One listing read: kept when it costs less than the merchant pays, held
@@ -769,9 +771,18 @@ function V.Publish(final, late)
 			prices[key], states[key] = vs, state
 		end
 	end
+	-- Items whose price is not known, and whether the scan saw all it
+	-- read: an opportunity of an item not priced this time, or of a scan
+	-- cut short, is not called gone.
+	local unsure = {}
+	for id, vs in pairs(s.memo) do
+		if vs == -1 or vs == false then unsure[id] = true end
+	end
+	local incomplete = (s.dropped or 0) > 0 or #s.found >= V.MAX_FOUND or late or not s.valid and next(s.waiting) ~= nil
 	V.state = {
 		at = s.at, market = s.market, build = s.build, listings = listings,
 		prices = prices, states = states, partial = not final or nil,
+		unsure = unsure, incomplete = incomplete or nil, missing = missing + (final and waiting or 0),
 	}
 	V.Rebuild(final and "final" or "partial")
 end
@@ -892,13 +903,33 @@ function V.DB()
 	return v
 end
 
+-- The units a character bought for a merchant and has not sold yet
+-- ({ [item] = { n, c, at } }): each character's own, as its bags are.
+function V.Hold(guid)
+	local v = V.DB()
+	if not guid then
+		local c = ns.Char and ns.Char()
+		guid = c and c.guid
+	end
+	if not guid then return {} end
+	if type(v.hold[guid]) ~= "table" then v.hold[guid] = {} end
+	return v.hold[guid]
+end
+
 -- Units bought for a merchant and never sold within the record's days are
 -- no longer followed.
 function V.PruneHold()
 	local v = V.DB()
 	local oldest = ns.Now() - V.LOG_DAYS * 86400
-	for id, h in pairs(v.hold) do
-		if type(h) ~= "table" or (tonumber(h.at) or 0) < oldest or (tonumber(h.n) or 0) <= 0 then v.hold[id] = nil end
+	for guid, items in pairs(v.hold) do
+		if type(guid) ~= "string" or type(items) ~= "table" then
+			v.hold[guid] = nil
+		else
+			for id, h in pairs(items) do
+				if type(h) ~= "table" or (tonumber(h.at) or 0) < oldest or (tonumber(h.n) or 0) <= 0 then items[id] = nil end
+			end
+			if not next(items) then v.hold[guid] = nil end
+		end
 	end
 end
 
@@ -945,7 +976,8 @@ function V.Track(st)
 		end
 	end
 	for key, o in pairs(v.open) do
-		if not present[key] and (o.m == st.market or now - (tonumber(o.d) or 0) > V.LOG_DAYS * 86400) then
+		local sure = not st.incomplete and not (st.unsure and st.unsure[o.i])
+		if not present[key] and ((o.m == st.market and sure) or now - (tonumber(o.d) or 0) > V.LOG_DAYS * 86400) then
 			v.open[key] = nil
 			V.Log({ at = now, e = "x", i = o.i, k = o.k ~= "" and o.k or nil, n = o.n, c = o.c, p = o.p, d = o.d, m = o.m, why = "gone" })
 		end
@@ -1330,6 +1362,21 @@ function V.Confirm()
 	local p = V.pending
 	if not (p and p.awaiting) then return false end
 	p.awaiting = false
+	-- Once more, at the last click: the merchant's price as the client
+	-- says it now, and the gold less the reserve.
+	local vs = V.PriceOf(p.i)
+	local budget = V.Budget()
+	if not vs or p.total >= vs * p.qty or p.total > budget then
+		if C_AuctionHouse.CancelCommoditiesPurchase then C_AuctionHouse.CancelCommoditiesPurchase() end
+		V.pending = nil
+		if not vs or p.total >= vs * p.qty then
+			V.Withdraw(p.i, vs and "changed" or "none")
+		else
+			say(string.format(ns.T("Non hai più oro a sufficienza (al netto della riserva) per %s: acquisto annullato.", "No longer enough gold (after the reserve) for %s: purchase cancelled."), ns.Coins(p.total)))
+		end
+		V.Changed()
+		return false
+	end
 	C_AuctionHouse.ConfirmCommoditiesPurchase(p.i, p.qty)
 	say(ns.T("Confermato: attendo il server…", "Confirmed: waiting for the server…"))
 	return true
@@ -1368,9 +1415,10 @@ function V.TagPurchase(itemID, quantity, copper)
 	vs = vs or V.PriceOf(itemID)
 	if not vs then return false end
 	local v = V.DB()
-	local h = v.hold[itemID] or { n = 0, c = 0 }
+	local hold = V.Hold()
+	local h = hold[itemID] or { n = 0, c = 0 }
 	h.n, h.c, h.at = h.n + quantity, h.c + (copper or 0), ns.Now()
-	v.hold[itemID] = h
+	hold[itemID] = h
 	-- The opportunity bought: when it was found, what it was to earn.
 	local found
 	for key, o in pairs(v.open) do
@@ -1430,24 +1478,24 @@ local function heldCounts(ids)
 end
 
 function V.OnMerchantShow()
-	local v = V.DB()
-	if not next(v.hold) then visit = nil return end
-	-- The items followed during the visit: those held when it began (a
-	-- sold one stays followed, for a buyback).
+	local hold = V.Hold()
+	if not next(hold) then visit = nil return end
+	-- The items followed during the visit: those this character held when
+	-- it began (a sold one stays followed, for a buyback).
 	local ids = {}
-	for id in pairs(v.hold) do ids[id] = true end
+	for id in pairs(hold) do ids[id] = true end
 	visit = { ids = ids, counts = heldCounts(ids), money = GetMoney and GetMoney() or 0, sold = {} }
 end
 
 function V.OnMerchantBags()
 	if not visit then return end
-	local v = V.DB()
+	local hold = V.Hold()
 	local now = heldCounts(visit.ids)
 	local money = GetMoney and GetMoney() or 0
 	local gained = money - visit.money
 	for id, before in pairs(visit.counts) do
 		local after = now[id] or 0
-		local h = v.hold[id]
+		local h = hold[id]
 		if h and after < before then
 			local sold = math.min(before - after, h.n)
 			local vs = V.PriceOf(id)
@@ -1458,7 +1506,7 @@ function V.OnMerchantBags()
 				h.n, h.c = h.n - sold, h.c - basis
 				gained = gained - sold * vs
 				visit.sold[id] = entry
-				if h.n <= 0 then v.hold[id] = nil end
+				if h.n <= 0 then hold[id] = nil end
 			end
 		elseif after > before and visit.sold[id] then
 			-- Bought back: the sale is taken back, as far as it goes.
@@ -1467,9 +1515,9 @@ function V.OnMerchantBags()
 			-- Back at what they were sold for and what they cost, each.
 			local money = e.n > 0 and math.floor(e.r * back / e.n + 0.5) or 0
 			local cost = e.n > 0 and math.floor(e.c * back / e.n + 0.5) or 0
-			local hh = v.hold[id] or { n = 0, c = 0 }
+			local hh = hold[id] or { n = 0, c = 0 }
 			hh.n, hh.c, hh.at = hh.n + back, hh.c + cost, hh.at or ns.Now()
-			v.hold[id] = hh
+			hold[id] = hh
 			e.n, e.r, e.c = e.n - back, e.r - money, e.c - cost
 			e.p = e.r - e.c
 		end

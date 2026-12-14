@@ -506,7 +506,7 @@ AzerothCapitalDB = {
                      st = { [item] = stack }, cm = { [item] = 1 commodity | 0 }, diag = { listings, items, priced, unsellable, missing, … } },
             log = { { at, g = character GUID, e = "d" found|"x" withdrawn|"b" bought|"s" sold to a merchant, i, k = variant,
                       n = units, c = cost, p = profit, r = money received, d = when found, m = market, why = "gone"|"changed"|"none" }, … },  -- 500, 30 days
-            open = { [key] = { d, i, k, n, c, p, m } }, hold = { [item] = { n, c, at } }, seen = { [key] = at } },
+            open = { [key] = { d, i, k, n, c, p, m } }, hold = { [character GUID] = { [item] = { n, c, at } } }, seen = { [key] = at } },
   merchants = { [npcID] = { name, at, faction, b = "1.60.1.71309" (the client's version and build it was seen under), c = guid (who saw it),
                 items = { { i, n = stack, p = price in copper, a = available, f = Favor }, … },
                 own = { [guid] = { at, b, f = faction, p = { [itemID] = price } }, … } }, … },  -- max 300; `own`: the gold prices other characters paid at their own visit (reputation discounts), at most 4
