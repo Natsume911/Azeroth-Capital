@@ -711,7 +711,7 @@ struct MarketsView: View {
             }
         }
         let scale = ItemDetailView.yScale(points.map(\.value))
-        return Group {
+        return VStack(alignment: .leading, spacing: 6) {
             if points.count >= 2 {
                 Chart(points) { p in
                     LineMark(x: .value("d", p.day), y: .value("g", p.value), series: .value("h", p.house))
@@ -719,8 +719,14 @@ struct MarketsView: View {
                         .interpolationMethod(.monotone)
                 }
                 .chartYScale(domain: scale.domain)
+                // Spikes left off the scale stay inside the plot.
+                .chartPlotStyle { plot in plot.clipped() }
                 .chartXAxisLabel(L("giorni fa", "days ago"))
                 .frame(height: 220)
+                if scale.clipped {
+                    Text(L("Picchi isolati fuori scala: un singolo giorno anomalo non schiaccia il grafico.", "Isolated spikes off the scale: one odd day does not flatten the chart."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             } else {
                 Text(L("Lo storico arriva con i prossimi aggiornamenti.", "The history comes with the next refreshes."))
                     .font(.callout).foregroundStyle(.secondary)

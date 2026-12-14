@@ -840,17 +840,22 @@ function Comparison(p: { item: CrossItem | null; loading: boolean }) {
 // ------------------------------------------------------------------ chart
 
 /** The price axis as the Mac's: a spike above twice the 90th percentile is clipped. */
-function yScale(values: number[]): [number, number] {
+/** The value axis; third: isolated spikes were left off it. */
+function yScale(values: number[]): [number, number, boolean] {
   const finite = values.filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
-  if (!finite.length) return [0, 1];
+  if (!finite.length) return [0, 1, false];
   const lo = finite[0];
   let hi = finite[finite.length - 1];
+  let clipped = false;
   if (finite.length >= 8) {
     const p90 = finite[Math.floor((finite.length - 1) * 0.9)];
-    if (hi > p90 * 2) hi = p90 * 1.3;
+    if (hi > p90 * 2) {
+      hi = p90 * 1.3;
+      clipped = true;
+    }
   }
   const pad = Math.max((hi - lo) * 0.08, hi * 0.05, 0.0001);
-  return [Math.max(0, lo - pad), hi + pad];
+  return [Math.max(0, lo - pad), hi + pad, clipped];
 }
 
 function niceTicks(lo: number, hi: number, count: number): number[] {
@@ -937,7 +942,7 @@ function SpreadChart(p: { item: CrossItem }) {
   const pad = { l: 56, r: 14, t: 10, b: 40 };
   const W = Math.max(40, width - pad.l - pad.r);
   const H = height - pad.t - pad.b;
-  const [y0, y1] = yScale(all.map((q) => q.value));
+  const [y0, y1, clipped] = yScale(all.map((q) => q.value));
   let x0 = Math.min(...all.map((q) => q.day));
   const x1 = Math.max(0, ...all.map((q) => q.day));
   if (x0 === x1) x0 = x1 - 1;
@@ -1024,6 +1029,11 @@ function SpreadChart(p: { item: CrossItem }) {
           </span>
         ))}
       </div>
+      {clipped && (
+        <div class="caption muted">
+          {L("Picchi isolati fuori scala: un singolo giorno anomalo non schiaccia il grafico.", "Isolated spikes off the scale: one odd day does not flatten the chart.")}
+        </div>
+      )}
     </div>
   );
 }
