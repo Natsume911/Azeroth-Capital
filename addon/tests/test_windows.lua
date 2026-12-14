@@ -202,5 +202,30 @@ do
 	check(#ns.MissingFiles() == 0, "every file loaded, the options' included")
 end
 
+-- One key closes every window of the addon; pressed again, the terminal
+-- and the cards it closed come back. Esc closes the panels too.
+do
+	UISpecialFrames = UISpecialFrames or {}
+	local W = ns.Windows
+	ns.Terminal.Show()
+	local term = _G.AzerothCapitalTerminal
+	check(term and term:IsShown(), "the terminal is open")
+	ns.Items.Copy("Large Radiant Shard")
+	local copy = _G.AzerothCapitalCopyBox
+	local esc = {}
+	for _, n in ipairs(UISpecialFrames) do esc[n] = true end
+	check(esc.AzerothCapitalTerminal and esc.AzerothCapitalCopyBox, "Esc closes the terminal and the copy box")
+	check(not esc.AzerothCapitalNextStep, "Esc leaves the Next step card alone")
+	local closed = W.CloseAll()
+	check(closed >= 2 and not term:IsShown() and not (copy and copy:IsShown()), "one key closes them all: " .. tostring(closed))
+	check(W.CloseAll() < 0 and term:IsShown(), "pressed again, the terminal comes back")
+	check(not (copy and copy:IsShown()), "the copy box does not")
+	check(W.CloseAll() > 0 and not term:IsShown(), "and closes again")
+	AzerothCapital_CloseAll()
+	check(term:IsShown(), "the key binding's function does the same")
+	ns.Command("close")
+	check(not term:IsShown(), "/ac close too")
+end
+
 io.write(string.format("window tests: %d passed, %d failed\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

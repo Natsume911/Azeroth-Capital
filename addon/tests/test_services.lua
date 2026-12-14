@@ -385,7 +385,7 @@ do
 	mock.chatOpened = {}
 	f.ad:Click()
 	local ad = mock.chatOpened[1]
-	check(ad and saw(ad.text) == "/2 Incantatore disponibile: Weapon Crusader, Chest Greater Stats, Boots Greater Stamina, Boots Greater Agility, Bracer Stamina. Con i tuoi materiali: mancia. Sussurrami!",
+	check(ad and saw(ad.text) == "/2 Enchanter available: Weapon Crusader, Chest Greater Stats, Boots Greater Stamina, Boots Greater Agility, Bracer Stamina. With your materials: a tip. Whisper me!",
 		"the ad for Trade: " .. tostring(ad and ad.text))
 	-- The Trade channel's number, as the game numbered it in a message.
 	trade("hello", "Someone", { index = 5 })
@@ -1149,16 +1149,16 @@ do
 	check(has(saw(w.have:GetText()), "mancano: 5 Polvere di Sogno (1g 50s)"), "what is missing: " .. tostring(w.have:GetText()))
 	check(saw(w.tip:GetText()) == "Con i tuoi materiali: mancia", "with your materials, a tip: " .. tostring(w.tip:GetText()))
 	check(saw(w.theirs:GetText()) == "Con i materiali dell'incantatore: almeno 2g 40s + mancia", "with the enchanter's: " .. tostring(w.theirs:GetText()))
-	check(saw(w.request:GetText()) == "Richiesta: «Cerco incantatore: Enchant Boots - Greater Agility, pago materiali + mancia»", "the request: " .. tostring(w.request:GetText()))
+	check(saw(w.request:GetText()) == "Richiesta: «LF enchanter: Enchant Boots - Greater Agility, can pay mats + tip»", "the request: " .. tostring(w.request:GetText()))
 	-- «Prepara richiesta»: on the Trade channel, in the chat box, never sent.
 	mock.chatOpened = {}
 	w.prep:Click()
-	check(mock.chatOpened[1] and saw(mock.chatOpened[1].text) == "/2 Cerco incantatore: Enchant Boots - Greater Agility, pago materiali + mancia", "written for Trade: " .. tostring(mock.chatOpened[1] and mock.chatOpened[1].text))
+	check(mock.chatOpened[1] and saw(mock.chatOpened[1].text) == "/2 LF enchanter: Enchant Boots - Greater Agility, can pay mats + tip", "written for Trade: " .. tostring(mock.chatOpened[1] and mock.chatOpened[1].text))
 	bags[DREAM] = 8
 	S.Refresh()
 	check(has(saw(w.have:GetText()), "Hai tutti i materiali"), "all held: " .. tostring(w.have:GetText()))
 	w.prep:Click()
-	check(mock.chatOpened[2].text == "/2 Cerco incantatore: Enchant Boots - Greater Agility, ho i materiali, mancia", "with the materials: " .. mock.chatOpened[2].text)
+	check(mock.chatOpened[2].text == "/2 LF enchanter: Enchant Boots - Greater Agility, I have the mats, tip", "with the materials: " .. mock.chatOpened[2].text)
 	local locale = GetLocale
 	GetLocale = function() return "enUS" end
 	w.prep:Click()
@@ -1188,7 +1188,7 @@ do
 	-- The app's enchant: no materials known.
 	w.slots[5]:Click()
 	check(w.name:GetText() == "Enchant Shield - Greater Stamina" and has(saw(w.mats:GetText()), "Materiali non noti") and not w.where:IsShown()
-		and w.request:GetText() == "Richiesta: «Cerco incantatore: Enchant Shield - Greater Stamina, mancia»", "an enchant from the app: " .. tostring(w.request:GetText()))
+		and w.request:GetText() == "Richiesta: «LF enchanter: Enchant Shield - Greater Stamina, tip»", "an enchant from the app: " .. tostring(w.request:GetText()))
 	-- The tabs.
 	f.tabs.requests:Click()
 	check(S.Mode() == "requests" and not w.slots[1]:IsShown() and not w.name:IsShown() and f.rows[1]:IsShown() and f.ad:IsShown(), "the requests' tab")
@@ -1717,7 +1717,7 @@ do
 		"in Italian: " .. S.ReplyText(rowOf("FeeBuyer"), "it"))
 	-- The ad.
 	local ad = saw(S.AdText())
-	check(ad == "Incantatore disponibile: Weapon Crusader (tariffa 3g), Chest Greater Stats, Boots Greater Stamina, Boots Greater Agility (tariffa 5g). Tariffe mie + materiali se sono miei; altre: mancia. Sussurrami!",
+	check(ad == "Enchanter available: Weapon Crusader (fee 3g), Chest Greater Stats, Boots Greater Stamina, Boots Greater Agility (fee 5g), Bracer Stamina. My fees + materials if mine; others: a tip. Whisper me!",
 		"the ad: " .. ad)
 	check(#ad <= 200, "and short")
 	ns.SetLanguage("en")

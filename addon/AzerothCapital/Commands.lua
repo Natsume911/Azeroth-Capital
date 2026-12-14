@@ -38,6 +38,7 @@ local function help(all)
 	print("  /ac ah — " .. ns.T("Pannello asta on/off", "Auction panel on/off"))
 	print("  /ac craft — " .. ns.T("Pannello professione on/off", "Profession panel on/off"))
 	print("  /ac windows — " .. ns.T("rimette al loro posto le finestre spostate", "puts the windows you moved back in their places"))
+	print("  /ac close — " .. ns.T("chiude tutte le finestre dell'addon, di nuovo le riapre (anche un tasto: Opzioni del gioco › Tasti rapidi › AddOn)", "closes every window of the addon, again reopens them (a key too: the game's Options › Keybindings › AddOns)"))
 	print("  /ac go <" .. ns.T("nome|zona|banca|posta|asta|mercante|istruttore", "name|zone|bank|mail|auction|merchant|trainer") .. "> — " .. ns.T("ti porta al luogo con TomTom (o il segnalino della mappa)", "takes you to the place with TomTom (or the map pin)"))
 	print("  /ac farm [n] — " .. ns.T("i 5 posti migliori dove farmare al tuo livello qui e nelle zone vicine; con n ti porta al posto n", "the 5 best spots to farm at your level here and in the nearby zones; with n takes you to spot n"))
 	print("  /ac mark <" .. ns.T("nome", "name") .. "> [" .. ns.T("tipo", "type") .. "] — " .. ns.T("segna la tua posizione sulla mappa", "marks your position on the map"))
@@ -197,6 +198,8 @@ local function handler(msg)
 		if ns.World then ns.World.Farm(rest) end
 	elseif cmd == "about" or cmd == "info" then
 		if ns.World then ns.World.About() end
+	elseif cmd == "close" or cmd == "chiudi" then
+		if ns.Windows then ns.Windows.CloseAll() end
 	elseif cmd == "version" or cmd == "versione" then
 		if ns.Updates then ns.Updates.Report() end
 	elseif cmd == "route" then

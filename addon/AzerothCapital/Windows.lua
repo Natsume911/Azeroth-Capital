@@ -225,3 +225,71 @@ function W.Wake()
 	ticking = true
 	ticker:SetScript("OnUpdate", tick)
 end
+
+-- ------------------------------------------------------------- one key
+-- Like the game's bag key: one key closes every window of the addon, and
+-- pressed again opens those it closed. Esc closes them too (they are in
+-- the game's list of windows Esc closes), except the Next step card,
+-- which is meant to stay on screen.
+W.NAMED = {
+	"AzerothCapitalTerminal", "AzerothCapitalEnchanting", "AzerothCapitalEnchantingMenu", "AzerothCapitalEnchantingFee",
+	"AzerothCapitalSelftestWindow", "AzerothCapitalCopyBox", "AzerothCapitalNextStep", "AzerothCapitalEnchantingAlert",
+	"AzerothCapitalVendorToast", "AzerothCapitalAuctionPanel", "AzerothCapitalCraftPanel",
+}
+-- Opened again by the key: the windows that do not belong to a game window.
+local AGAIN = { AzerothCapitalTerminal = true, AzerothCapitalEnchanting = true, AzerothCapitalNextStep = true }
+local closedLast
+
+local function shownFrames()
+	local out, seen = {}, {}
+	local function add(f, name)
+		if type(f) == "table" and not seen[f] and f.IsShown and f:IsShown() and f.Hide then
+			seen[f] = true
+			out[#out + 1] = { frame = f, name = name }
+		end
+	end
+	for _, name in ipairs(W.NAMED) do add(_G[name], name) end
+	for key, e in pairs(W.all) do add(e.frame, key) end
+	-- The options page as a window of its own (not inside the game's options).
+	local o = _G.AzerothCapitalOptions
+	if type(o) == "table" and o.GetParent and o:GetParent() == UIParent then add(o, "AzerothCapitalOptions") end
+	return out
+end
+
+-- Closes every window of the addon; with none open, opens again those the
+-- last press closed. Returns how many it closed (negative: opened).
+function W.CloseAll()
+	local open = shownFrames()
+	if #open > 0 then
+		closedLast = {}
+		for _, e in ipairs(open) do
+			e.frame:Hide()
+			if AGAIN[e.name] then closedLast[#closedLast + 1] = e.name end
+		end
+		return #open
+	end
+	local again = closedLast or {}
+	closedLast = nil
+	for _, name in ipairs(again) do
+		if name == "AzerothCapitalTerminal" and ns.Terminal and ns.Terminal.Show then
+			ns.Terminal.Show()
+		else
+			local f = _G[name]
+			if type(f) == "table" and f.Show then f:Show() end
+		end
+	end
+	return -#again
+end
+
+BINDING_NAME_AZEROTHCAPITAL_CLOSE = ns.T("Chiudi (o riapri) tutte le finestre di Azeroth Capital", "Close (or reopen) every Azeroth Capital window")
+function AzerothCapital_CloseAll() ns.Safe(W.CloseAll) end
+
+-- Windows Esc closes: added to the game's list as each is made.
+function W.Escape(name)
+	if type(UISpecialFrames) ~= "table" or type(name) ~= "string" then return end
+	for _, n in ipairs(UISpecialFrames) do
+		if n == name then return end
+	end
+	table.insert(UISpecialFrames, name)
+end
+

@@ -6,6 +6,7 @@ The addon's section is also its release notes on CurseForge.
 ## Unreleased
 
 ### Added
+- **One key closes every window of the addon,** like the game's bag key: pressed again, it opens the terminal and the cards it closed (the game's Options › Keybindings › AddOns, or `/ac close`). Esc now closes every window of the addon too (the Auction and Profession panels and the copy box were missing), except the Next step card.
 - **The addon knows when a new version is out, without the app.** The game gives an addon no internet, so it learns of one from the app when there is one (the newest release the app knows, also for an addon installed from CurseForge), from other players using it in your guild and group (only the version number, on the game's hidden addon channel; nothing in chat, no name kept; a made-up version is not believed), and from its own age (a release five weeks old reminds you once a week, unless the app checked lately). One line in chat, never in combat; `/ac version` says what is known; the options' *New versions* switch turns it all off.
 - **Vendor flipping (*Arbitraggio NPC*).** Auction listings that cost less than what a merchant pays for the same units, bought and sold to any merchant for an immediate profit, with no price history, sales a day or forecast involved.
   - **Found by the full scan in the same pass** (no second scan). Each item's merchant price is the game client's own (`sellPrice`). Items the client has not loaded are requested a few at a time; an unknown price is never zero. A price read under another game build is read again, and a price Blizzard changed is replaced and counted.
@@ -20,6 +21,9 @@ The addon's section is also its release notes on CurseForge.
   - **In the accounts:** sales to a merchant enter the ledger once, as money from a merchant, never counted twice.
   - Details and limits: [docs/VENDOR_FLIPPING.md](docs/VENDOR_FLIPPING.md).
 - **Feedback and Discord, one step away.** In game, `/ac feedback` (or `/ac bug`) shows the link of the feedback page in your language, with the addon's version and the game client's filled in, to copy into your browser, and the [Azeroth Capital Discord](https://discord.gg/Mbw7CKqhy) invite under it; `/ac discord` shows the invite alone. The options page has a *Feedback e Discord* / *Feedback and Discord* button, `/ac help` lists it, and the self-test ends with *Problemi? /ac feedback* / *Problems? /ac feedback*. The game opens no link and the addon sends nothing: you copy it. On the Mac, the Help menu has *Invia feedback…* / *Send feedback…*, the Discord and the website; on Mac and Windows, Settings › About has *Send feedback…*, which opens the page with the app's version filled in, and *Join the Discord*. On GitHub, new issues start from a bug or an idea form.
+
+### Changed
+- **What other players read is in English,** whatever the addon's language: the reply to an enchanting request (in Italian only to someone who wrote in Italian), the Trade advert, the request for an enchanter and the whisper to one. Forever's channels and item names are English; the addon's own windows stay in your language.
 
 ### Performance
 - **No more freezes at the end of a scan.** The end of a full scan (prices, history, bargains, vendor flips) is spread over frames at about 3 ms each: the worst frame of a 200,000-listing scan went from about one second to about 10 ms, with a third of the memory churn.

@@ -1096,6 +1096,7 @@ function C.Build()
 	if C.frame then return C.frame end
 	local parent = ProfessionsFrame or TradeSkillFrame or UIParent
 	local f = CreateFrame("Frame", "AzerothCapitalCraftPanel", parent, "BasicFrameTemplateWithInset")
+	ns.Windows.Escape("AzerothCapitalCraftPanel")
 	-- (Room under the eight rows for three lines of status.)
 	f:SetSize(340, 344)
 	-- Beside the profession window, clear of the tabs the game draws along

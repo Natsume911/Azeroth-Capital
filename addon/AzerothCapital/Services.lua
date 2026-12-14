@@ -108,6 +108,11 @@ local function TL(lang, it, en)
 	if lang == "en" then return en end
 	return ns.T(it, en)
 end
+-- What other players read (a reply, the Trade advert, a request, a
+-- whisper) is in English, the language of Forever's channels and item
+-- names, whatever the addon's own language; in Italian only to someone
+-- who wrote in Italian.
+local function OUT(lang) return lang == "it" and "it" or "en" end
 local floor = math.floor
 -- The colours the panel and the trade line write with.
 local GREEN, ORANGE, GREY = "|cff3fbf7f", "|cffff9933", "|cff9d9d9d"
@@ -2090,7 +2095,7 @@ end
 -- what they need. An ask that left the rank open names the highest known
 -- and says so.
 function S.ReplyText(row, lang)
-	lang = lang or row.lang
+	lang = OUT(lang or row.lang)
 	local r = row.spell and S.Recipe(row.spell)
 	local parts
 	if r then
@@ -2152,24 +2157,24 @@ end
 -- player's fee says it («Weapon Crusader (tariffa 3g)») and the end says
 -- whose fees they are.
 function S.AdText()
-	local head = T("Incantatore disponibile: ", "Enchanter available: ")
+	local head = "Enchanter available: "
 	local tails = {
-		none = T(". Con i tuoi materiali: mancia. Sussurrami!", ". With your materials: a tip. Whisper me!"),
-		all = T(". Tariffe mie + materiali se sono miei. Sussurrami!", ". My fees + materials if mine. Whisper me!"),
-		some = T(". Tariffe mie + materiali se sono miei; altre: mancia. Sussurrami!", ". My fees + materials if mine; others: a tip. Whisper me!"),
+		none = ". With your materials: a tip. Whisper me!",
+		all = ". My fees + materials if mine. Whisper me!",
+		some = ". My fees + materials if mine; others: a tip. Whisper me!",
 	}
 	local function tail(n, fees) return (fees == 0 and tails.none) or (fees == n and tails.all) or tails.some end
 	local names, fees = {}, 0
 	for _, e in ipairs(S.AdEntries()) do
 		if #names >= 6 then break end
-		local n = clean(S.ShortName(e.r.name)) .. (e.fee and string.format(T(" (tariffa %s)", " (fee %s)"), ns.Coins(e.fee)) or "")
+		local n = clean(S.ShortName(e.r.name)) .. (e.fee and string.format(" (fee %s)", ns.Coins(e.fee)) or "")
 		local f = fees + (e.fee and 1 or 0)
 		local list = table.concat(names, ", ") .. (#names > 0 and ", " or "") .. n
 		if #head + #list + #tail(#names + 1, f) > 200 then break end
 		names[#names + 1] = n
 		fees = f
 	end
-	if #names == 0 then return T("Incantatore disponibile. Con i tuoi materiali: mancia. Sussurrami!", "Enchanter available. With your materials: a tip. Whisper me!") end
+	if #names == 0 then return "Enchanter available. With your materials: a tip. Whisper me!" end
 	return head .. table.concat(names, ", ") .. tail(#names, fees)
 end
 
@@ -2296,7 +2301,7 @@ end
 -- without all the materials, «…, can pay mats + tip»; materials not known,
 -- «…, tip».
 function S.RequestText(e, m)
-	local lang = (GetLocale and GetLocale() == "itIT") and "it" or "en"
+	local lang = "en"
 	local name = cut(clean(e and e.name or ""), 120)
 	local fmt
 	if m and m.all then
@@ -2359,7 +2364,7 @@ end
 -- «Ciao! Mi faresti <enchant>? Ho i materiali, mancia.»; without all the
 -- materials «… Pago materiali + mancia.», materials not known «… Mancia.».
 function S.SellerText(e, m, lang)
-	lang = lang or ((GetLocale and GetLocale() == "itIT") and "it" or "en")
+	lang = OUT(lang)
 	local name = cut(clean(e and e.name or ""), 120)
 	local fmt
 	if m and m.all then

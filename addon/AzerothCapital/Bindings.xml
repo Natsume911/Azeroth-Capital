@@ -5,4 +5,7 @@
 	<Binding name="AZEROTHCAPITAL_TERMINAL" category="ADDONS">
 		AzerothCapital_Terminal()
 	</Binding>
+	<Binding name="AZEROTHCAPITAL_CLOSE" category="ADDONS">
+		AzerothCapital_CloseAll()
+	</Binding>
 </Bindings>

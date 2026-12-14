@@ -62,6 +62,7 @@ local box
 
 local function build()
 	local f = CreateFrame("Frame", "AzerothCapitalCopyBox", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	ns.Windows.Escape("AzerothCapitalCopyBox")
 	f:SetSize(320, 74)
 	f:SetPoint("CENTER", UIParent, "CENTER", 0, 160)
 	f:SetFrameStrata("DIALOG")

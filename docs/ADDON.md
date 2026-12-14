@@ -433,6 +433,7 @@ The addon's panels are off by default (see [In the game's own windows](#in-the-g
 | `/ac panels` | the addon's panels open by themselves on/off (off by default: everything is in the game's own windows) |
 | `/ac options` | the options page |
 | `/ac windows` | puts every window you moved back in its place |
+| `/ac close` (or `/ac chiudi`) | closes every window of the addon at once; again, opens the terminal and the cards it closed (like the game's bag key). The same as the key *Close (or reopen) every Azeroth Capital window* (the game's Options › Keybindings › AddOns); Esc also closes every window but the Next step card |
 | `/ac level average` · `95` · `99` | how sure the path's shopping list is to be enough for each stretch: the average number of crafts, or what is enough 95 (the default) or 99 times in 100 |
 | `/ac sync` | save and reload to exchange data with the app: once to send; the Next step card's **Load** receives. When no data of the app was ever loaded, it reloads nothing: it says where the free app is (the link, shown to copy) and that a second press within two minutes reloads, for an app just installed |
 | `/ac scan` | full scan of the auction house you stand at (one about every 15 minutes) |

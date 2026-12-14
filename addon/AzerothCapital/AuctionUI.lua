@@ -280,6 +280,7 @@ function UI.Build()
 	if UI.frame then return UI.frame end
 	local parent = AuctionHouseFrame or UIParent
 	local f = CreateFrame("Frame", "AzerothCapitalAuctionPanel", parent, "BasicFrameTemplateWithInset")
+	ns.Windows.Escape("AzerothCapitalAuctionPanel")
 	f:SetSize(330, 446)
 	-- Beside the auction window; on the screen when another addon shows
 	-- its own instead. Dragged, it stays where it is put.
