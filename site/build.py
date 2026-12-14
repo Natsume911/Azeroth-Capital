@@ -394,6 +394,9 @@ def og_image(p):
     return SITE + "assets/og/" + name if not p.noindex and os.path.isfile(os.path.join(OG_DIR, name)) else SITE + "assets/og.png"
 CSS = ""  # the stylesheet's file name under assets/, with its hash
 MJS = ""  # the price pages' script, the same way
+HJS = ""  # the home page's motion (home.js), the same way
+# Whether the promo videos carry sound (the home video's sound button).
+VIDEO_SOUND = False
 MARKET = None  # the market data (market.Market) when MARKET_DATA is set
 
 
@@ -543,10 +546,12 @@ def video_ld(lang):
 
 def video_html(p, lang):
     t = T[lang]
-    return (f'<section class="section video-band"><div class="wrap">{section_head(t["video_title"], t["video_sub"])}'
-            f'<div class="frame glow promo"><video controls muted playsinline preload="none" width="1920" height="1080" '
+    return (f'<section class="section video-band"><div class="wrap"><div data-reveal>{section_head(t["video_title"], t["video_sub"])}</div>'
+            f'<div class="promo-stage" data-scroll="video"><div class="frame glow promo"><video controls muted playsinline loop preload="metadata" width="1920" height="1080" '
             f'poster="{p.asset(f"video/promo-{lang}-poster.webp")}" aria-label="{esc(t["video_title"])}">'
-            f'<source src="{p.asset(f"video/promo-{lang}.mp4")}" type="video/mp4"></video></div></div></section>')
+            f'<source src="{p.asset(f"video/promo-{lang}.mp4")}" type="video/mp4"></video>'
+            + (f'<button class="sound" type="button" hidden aria-pressed="false">{icon("sound")}<span>{esc(t["video_sound"])}</span></button>' if VIDEO_SOUND else "")
+            + '</div></div></div></section>')
 
 
 def faq_ld(pairs):
@@ -665,6 +670,11 @@ def footer(p):
         + col(t["foot_legal"], [(t["nav_privacy"], p.href(L, "privacy/"))])
     )
     script = f"<script>{p.script}</script>\n" if p.script else ""
+    if 'class="dg-' in p.body:
+        # A dungeon picture Blizzard's image service does not serve is taken
+        # away, leaving the card or banner plain, never a broken image.
+        script += ("<script>document.querySelectorAll('img.dg-art,img.dg-banner-img').forEach(function(i){"
+                   "function gone(){i.remove()}if(i.complete&&!i.naturalWidth)gone();else i.addEventListener('error',gone)})</script>\n")
     return f"""<footer class="foot">
   <div class="wrap">
     <div class="foot-grid">
@@ -724,76 +734,101 @@ def showcase_md(items):
     return "\n\n".join(f"### {title}\n\n{text}\n\n{md_list(points)}" for _key, _k, title, text, points in items)
 
 
+def words_html(text, cls, start=0):
+    """A sentence as one span a word (`--i` its place), lines kept (<br>)."""
+    out, i = [], start
+    for n, line in enumerate(text.split("<br>")):
+        if n:
+            out.append("<br>")
+        for w in line.split():
+            out.append(f'<span class="{cls}" style="--i:{i}">{esc(w)}</span>')
+            i += 1
+    return " ".join(out).replace(" <br> ", "<br>")
+
+
+def home_numbers(p, t):
+    """The band of figures under the statement (with the price data)."""
+    if not MARKET:
+        return ""
+    cells = [(len(MARKET.houses), t["num_houses"]), (len(MARKET.items), t["num_items"])]
+    sep = "." if p.lang == "it" else ","
+    nums = "".join(f'<div class="num" data-reveal style="--d:{i}"><b data-count="{n}">{f"{n:,}".replace(",", sep)}</b><span>{esc(label)}</span></div>' for i, (n, label) in enumerate(cells))
+    nums += f'<div class="num" data-reveal style="--d:2"><b>{esc(t["num_free"])}</b><span>{esc(t["num_free_sub"])}</span></div>'
+    return f'<section class="numbers"><div class="wrap"><div class="num-grid">{nums}</div></div></section>'
+
+
+def story_html(p, t, items, links=None):
+    """The steps on the left, the picture on the right that stays while
+    they scroll and changes with the one being read (inline on phones)."""
+    steps, pics = [], []
+    for i, (key, kicker, title, text, points) in enumerate(items):
+        steps.append(f'<article class="story-step{" on" if i == 0 else ""}" data-step="{i}"><p class="kicker">{esc(kicker)}</p><h3>{esc(title)}</h3>'
+                     f'<p>{esc(text)}</p>{checklist(points)}{ctas(("", *links[key])) if links and key in links else ""}'
+                     f'<div class="story-inline frame">{shot(p, key, title)}</div></article>')
+        pics.append(f'<div class="story-pic{" on" if i == 0 else ""}" data-i="{i}">{shot(p, key, title)}</div>')
+    return (f'<section id="features" class="section story"><div class="wrap"><div data-reveal>{section_head(t["story_title"], t["story_sub"])}</div>'
+            f'<div class="story-grid"><div class="story-steps">{"".join(steps)}</div>'
+            f'<div class="story-stage" aria-hidden="true"><div class="story-sticky"><div class="frame glow story-frame">{"".join(pics)}</div></div></div></div>'
+            f'{ctas(("", p.href(p.lang, "app/"), t["see_app"]))}</div></section>')
+
+
 def home(lang, guides):
     t = T[lang]
     p = Page(lang, "", t["title"], t["description"], ld=[app_ld(lang), video_ld(lang)], nav="")
     p.preload = (f'<link rel="preload" as="image" href="{p.asset("shot-today" + ("-it" if lang == "it" else "") + "-2000.webp")}" '
-                 f'imagesrcset="{p.asset("shot-today" + ("-it" if lang == "it" else "") + "-1000.webp")} 1000w, {p.asset("shot-today" + ("-it" if lang == "it" else "") + "-2000.webp")} 2000w" imagesizes="(max-width: 980px) 94vw, 1100px" fetchpriority="high">\n')
+                 f'imagesrcset="{p.asset("shot-today" + ("-it" if lang == "it" else "") + "-1000.webp")} 1000w, {p.asset("shot-today" + ("-it" if lang == "it" else "") + "-2000.webp")} 2000w" imagesizes="(max-width: 980px) 94vw, 1100px" fetchpriority="high">\n'
+                 # The motion's hidden states apply only when the script runs.
+                 '<script>document.documentElement.classList.add("js")</script>\n')
     proof = "".join(f"<li>{icon('check')}{esc(x)}</li>" for x in t["proof"])
-    how = "".join(f'<li><span class="n">{i + 1}</span><h3>{esc(a)}</h3><p>{esc(b)}</p></li>' for i, (a, b) in enumerate(t["how"]))
-    services = next(x for x in t["showcase"] if x[0] == "services")
+    how = "".join(f'<li data-reveal style="--d:{i}"><span class="n">{i + 1}</span><h3>{esc(a)}</h3><p>{esc(b)}</p></li>' for i, (a, b) in enumerate(t["how"]))
     rows = [x for x in t["showcase"] if x[0] in ("production", "market", "path")]
-    feats = "".join(f'<article class="card"><div class="ficon">{icon(k)}</div><h3>{esc(a)}</h3><p>{esc(b)}</p></article>' for k, a, b in t["features"])
-    compare = "".join(f'<div class="col"><h3>{esc(a)}</h3>{checklist(items)}</div>' for a, items in t["alone"])
-    trust = "".join(f'<div class="trust-item"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for a, b in t["trust"])
+    services = next(x for x in t["showcase"] if x[0] == "services")
+    feats = "".join(f'<article class="card" data-reveal style="--d:{i % 3}"><div class="ficon">{icon(k)}</div><h3>{esc(a)}</h3><p>{esc(b)}</p></article>' for i, (k, a, b) in enumerate(t["features"]))
+    compare = "".join(f'<div class="col" data-reveal style="--d:{i}"><h3>{esc(a)}</h3>{checklist(items)}</div>' for i, (a, items) in enumerate(t["alone"]))
+    trust = "".join(f'<div class="trust-item" data-reveal style="--d:{i % 3}"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for i, (a, b) in enumerate(t["trust"]))
     shot_alt = {"en": "Azeroth Capital for WoW: Forever, the Today page: what to buy, craft and sell", "it": "Azeroth Capital per WoW: Forever, la pagina Oggi: cosa comprare, creare e vendere"}[lang]
     g = guides[lang]
-    guides_html = (f'<section class="section"><div class="wrap">{section_head(t["guides_home_title"], t["guides_home_sub"])}{guide_cards(p, g, 3)}'
+    guides_html = (f'<section class="section"><div class="wrap"><div data-reveal>{section_head(t["guides_home_title"], t["guides_home_sub"])}</div>{guide_cards(p, g, 3)}'
                    f'{ctas(("", p.href(lang, "guides/"), t["see_guides"]))}</div></section>') if g else ""
-    p.body = f"""<section class="hero">
+    p.body = f"""<section class="hero hero-x">
+  <div class="hero-aura" aria-hidden="true"><span></span><span></span><span></span></div>
   <div class="wrap center">
-    <p class="kicker pill">{esc(t['hero_kicker'])}</p>
-    <h1>{t['hero_title']}</h1>
-    <p class="lead">{esc(t['hero_text'])}</p>
-    {ctas(("primary big", p.href(lang, "download/"), t["cta"]), ("big", "#how", t["cta2"]))}
-    <ul class="proof">{proof}</ul>
+    <p class="kicker pill rise" style="--i:0">{esc(t['hero_kicker'])}</p>
+    <h1 class="hero-h1">{words_html(t['hero_title'], "hw", 1)}</h1>
+    <p class="lead rise" style="--i:8">{esc(t['hero_text'])}</p>
+    <div class="rise" style="--i:9">{ctas(("primary big", p.href(lang, "download/"), t["cta"]), ("big", "#how", t["cta2"]))}</div>
+    <ul class="proof rise" style="--i:10">{proof}</ul>
   </div>
-  <div class="hero-shot"><div class="frame glow">{shot(p, "today", shot_alt, eager=True)}</div></div>
+  <div class="hero-stage" data-scroll="hero"><div class="hero-tilt"><div class="frame glow">{shot(p, "today", shot_alt, eager=True)}</div><div class="hero-floor" aria-hidden="true"></div></div></div>
 </section>
+<section class="statement"><div class="wrap"><p class="statement-text">{words_html(t['statement'], "sw")}</p></div></section>
+{home_numbers(p, t)}
 {video_html(p, lang)}
 {prices_band(p) if MARKET else ""}
-<section id="how" class="section">
+{story_html(p, t, rows + [services], {"services": (p.href(lang, "enchanting/"), t["see_enchanting"])})}
+<section id="how" class="section alt">
   <div class="wrap">
-    {section_head(t['how_title'], t['how_sub'])}
+    <div data-reveal>{section_head(t['how_title'], t['how_sub'])}</div>
     <ol class="steps-grid">{how}</ol>
     <p class="note center">{esc(t['how_more'])}</p>
   </div>
 </section>
-<section class="band ench-band">
-  <div class="wrap split">
-    <div class="split-text">
-      <p class="kicker">{esc(t['home_new_kicker'])}</p>
-      <h2>{esc(services[2])}</h2>
-      <p>{esc(services[3])}</p>
-      {checklist(t['home_new_points'])}
-      {ctas(("primary", p.href(lang, "enchanting/"), t["see_enchanting"]))}
-    </div>
-    <div class="split-shot"><div class="frame">{shot(p, "services", services[2])}</div></div>
-  </div>
-</section>
-<section id="features" class="section">
+<section class="section">
   <div class="wrap">
-    {section_head(t['showcase_title'], t['showcase_sub'])}
-    {"".join(showcase_row(p, i, x) for i, x in enumerate(rows))}
-    {ctas(("", p.href(lang, "app/"), t["see_app"]))}
+    <div data-reveal>{section_head(t['features_title'])}</div>
+    <div class="card-grid">{feats}</div>
   </div>
 </section>
 <section class="section alt">
   <div class="wrap">
-    {section_head(t['features_title'])}
-    <div class="card-grid">{feats}</div>
-  </div>
-</section>
-<section class="section">
-  <div class="wrap">
-    {section_head(t['alone_title'])}
+    <div data-reveal>{section_head(t['alone_title'])}</div>
     <div class="compare">{compare}</div>
     {ctas(("", p.href(lang, "addon/"), t["see_addon"]))}
   </div>
 </section>
-<section class="section alt">
+<section class="section">
   <div class="wrap">
-    {section_head(t['trust_title'])}
+    <div data-reveal>{section_head(t['trust_title'])}</div>
     <div class="trust-grid">{trust}</div>
   </div>
 </section>
@@ -806,14 +841,15 @@ def home(lang, guides):
   </div>
 </section>
 {community_band(p)}
-{cta_band(p)}"""
+{cta_band(p)}
+<script src="{p.asset(HJS)}" defer></script>"""
     p.md = "\n\n".join([
         f"# Azeroth Capital\n\n> {t['description']}",
         t["hero_text"],
         md_list(t["proof"]),
         f"## {t['how_title']}\n\n{t['how_sub']}\n\n" + "\n".join(f"{i + 1}. **{a}**: {b}" for i, (a, b) in enumerate(t["how"])) + f"\n\n{t['how_more']}",
         f"## {services[2]}\n\n{services[3]}\n\n{md_list(t['home_new_points'])}\n\nMore: {url(lang, 'enchanting/')}",
-        f"## {t['showcase_title']}\n\n{t['showcase_sub']}\n\n{showcase_md(rows)}\n\nMore: {url(lang, 'app/')}",
+        f"## {t['story_title']}\n\n{t['story_sub']}\n\n{showcase_md(rows)}\n\nMore: {url(lang, 'app/')}",
         f"## {t['features_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for _k, a, b in t["features"]),
         f"## {t['alone_title']}\n\n" + "\n\n".join(f"### {a}\n\n{md_list(items)}" for a, items in t["alone"]),
         f"## {t['trust_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in t["trust"]),
@@ -3434,6 +3470,12 @@ def copy_assets():
     CSS = "build/site-" + hashlib.sha256(css).hexdigest()[:12] + ".css"
     with open(os.path.join(dst, CSS), "wb") as f:
         f.write(css)
+    global HJS
+    with open(os.path.join(src, "home.js"), "rb") as f:
+        js = f.read()
+    HJS = "build/home-" + hashlib.sha256(js).hexdigest()[:12] + ".js"
+    with open(os.path.join(dst, HJS), "wb") as f:
+        f.write(js)
     global MJS
     if MARKET:
         with open(os.path.join(src, "market.js"), "rb") as f:

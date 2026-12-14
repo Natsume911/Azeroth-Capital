@@ -18,6 +18,14 @@ T = {
         "nav_download": "Scarica",
         "hero_kicker": "Gratuito · World of Warcraft: Forever · in gioco, su Mac e su Windows",
         "video_title": "Azeroth Capital in 45 secondi",
+        "video_sound": "Audio",
+        "statement": "Ogni ora, ogni casa d'aste. Ogni ricetta con il suo profitto. Un piano per oggi, entro il tuo oro.",
+        "num_houses": "case d'aste lette ogni ora",
+        "num_items": "oggetti con il prezzo e la storia",
+        "num_free": "Gratis",
+        "num_free_sub": "addon, app per Mac e per Windows",
+        "story_title": "Dal prezzo al piano, in un solo posto",
+        "story_sub": "Quattro cose che l'app fa per te, una dopo l'altra.",
         "video_sub": "Il piano del giorno, i prezzi di ogni casa d'aste ogni ora, il profitto di ogni ricetta, la via più economica a 300 e l'arbitraggio NPC: in gioco, su Mac e su Windows.",
         "hero_title": "Sai cosa conviene<br>prima di cliccare.",
         "hero_text": "Azeroth Capital mette la risposta dentro le finestre del gioco: cosa fare con un oggetto, quanto rende ogni ricetta, il prezzo giusto quando vendi. L'app gratuita per computer trasforma il tuo mercato in un piano per il tuo personaggio.",
@@ -193,6 +201,14 @@ T = {
         "nav_download": "Download",
         "hero_kicker": "Free · World of Warcraft: Forever · in game, on Mac and on Windows",
         "video_title": "Azeroth Capital in 45 seconds",
+        "video_sound": "Sound",
+        "statement": "Every hour, every auction house. Every recipe with its profit. A plan for today, within your gold.",
+        "num_houses": "auction houses read every hour",
+        "num_items": "items with a price and a history",
+        "num_free": "Free",
+        "num_free_sub": "addon, Mac app and Windows app",
+        "story_title": "From price to plan, in one place",
+        "story_sub": "Four things the app does for you, one after another.",
         "video_sub": "The day's plan, every auction house's prices every hour, the profit of every recipe, the cheapest path to 300 and vendor flipping: in game, on Mac and on Windows.",
         "hero_title": "Know what pays<br>before you click.",
         "hero_text": "Azeroth Capital puts the answer inside the game's own windows: what to do with an item, what each recipe earns, the right price when you sell. The free desktop app turns your market into a plan for your character.",
@@ -359,6 +375,7 @@ T = {
 }
 
 ICONS = {
+    "sound": '<path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18 6.5a7.5 7.5 0 0 1 0 11"/>',
     # Simple line icons (24×24, stroke = currentColor).
     "chart": '<path d="M3 17l5-5 4 3 6-7 3 3"/><path d="M3 21h18"/>',
     "forecast": '<path d="M3 16c3-6 6-6 9-3s6 2 9-5"/><path d="M14 8l7 0 0 7" opacity=".5"/>',

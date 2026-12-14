@@ -238,14 +238,55 @@ pub struct Dungeon {
 pub fn attach_art(d: &mut Dungeons, guide: &[capital_sources::journal::JournalInstance]) -> usize {
     let mut n = 0;
     for dungeon in &mut d.dungeons {
+        // A map can have several of the guide's instances (Stratholme's two
+        // gates): the first with a picture.
         let found = guide
             .iter()
-            .find(|g| g.map == Some(dungeon.map))
-            .or_else(|| guide.iter().find(|g| g.name.eq_ignore_ascii_case(&dungeon.name)));
+            .find(|g| g.map == Some(dungeon.map) && g.tile.is_some())
+            .or_else(|| guide.iter().find(|g| g.name.eq_ignore_ascii_case(&dungeon.name) && g.tile.is_some()));
         dungeon.art = found.and_then(|g| g.tile.clone());
         n += usize::from(dungeon.art.is_some());
     }
     n
+}
+
+/// Keeps only the pictures Blizzard's image service really serves (`served`
+/// fetches one): the API names a few that are not there. For an instance
+/// split in parts (`stratholme---main-gate-small.jpg`), the whole place's
+/// picture (`stratholme-small.jpg`) is tried in its stead. When not one
+/// picture is served, the check itself failed (no network, the service
+/// answering otherwise) and the pictures are left as they were. Returns how
+/// many were dropped.
+pub fn check_pictures(guide: &mut [capital_sources::journal::JournalInstance], mut served: impl FnMut(&str) -> bool) -> usize {
+    let mut seen: BTreeMap<String, bool> = BTreeMap::new();
+    let mut ok = |url: &str| *seen.entry(url.to_string()).or_insert_with(|| served(url));
+    let checked: Vec<Option<String>> = guide
+        .iter()
+        .map(|g| {
+            let tile = g.tile.as_deref()?;
+            if ok(tile) {
+                return Some(tile.to_string());
+            }
+            whole_place(tile).filter(|u| ok(u))
+        })
+        .collect();
+    if checked.iter().all(Option::is_none) {
+        return 0;
+    }
+    let mut dropped = 0;
+    for (g, tile) in guide.iter_mut().zip(checked) {
+        dropped += usize::from(g.tile.is_some() && tile.is_none());
+        g.tile = tile;
+    }
+    dropped
+}
+
+/// `…/zones/stratholme---main-gate-small.jpg` → `…/zones/stratholme-small.jpg`.
+fn whole_place(url: &str) -> Option<String> {
+    let (dir, file) = url.rsplit_once('/')?;
+    let (place, _part) = file.split_once("---")?;
+    let size = file.rsplit_once('-').map(|(_, s)| s)?;
+    capital_sources::journal::blizzard_picture(&format!("{dir}/{place}-{size}"))
 }
 
 /// What a clear of the bosses is worth at a house, copper.
@@ -714,6 +755,38 @@ mod tests {
         assert_eq!(d.dungeons[2].art, None);
         let json = serde_json::to_string(&d.dungeons[2]).unwrap();
         assert!(!json.contains("art"), "no picture, no field: {json}");
+    }
+
+    #[test]
+    fn pictures_the_image_service_does_not_serve_are_dropped_or_replaced() {
+        use capital_sources::journal::JournalInstance;
+        let z = |f: &str| Some(format!("https://render.worldofwarcraft.com/eu/zones/{f}"));
+        let mut guide = vec![
+            JournalInstance { id: 1, name: "Stratholme - Main Gate".into(), map: Some(329), tile: z("stratholme---main-gate-small.jpg"), ..Default::default() },
+            JournalInstance { id: 2, name: "Scholomance".into(), map: Some(289), tile: z("scholomance-small.jpg"), ..Default::default() },
+            JournalInstance { id: 3, name: "Dire Maul - Capital Gardens".into(), map: Some(429), tile: z("dire-maul---capital-gardens-small.jpg"), ..Default::default() },
+            JournalInstance { id: 4, name: "Dire Maul - Warpwood Quarter".into(), map: Some(429), tile: z("dire-maul---warpwood-quarter-small.jpg"), ..Default::default() },
+        ];
+        let there = ["stratholme-small.jpg", "scholomance-small.jpg", "dire-maul---warpwood-quarter-small.jpg"];
+        let mut asked = Vec::new();
+        let dropped = check_pictures(&mut guide, |u| {
+            asked.push(u.to_string());
+            there.iter().any(|f| u.ends_with(&format!("/{f}")))
+        });
+        assert_eq!(dropped, 1, "only the gardens have no picture at all");
+        assert_eq!(guide[0].tile, z("stratholme-small.jpg"), "the whole place's picture");
+        assert_eq!(guide[1].tile, z("scholomance-small.jpg"));
+        assert_eq!(guide[2].tile, None);
+        assert_eq!(guide[3].tile, z("dire-maul---warpwood-quarter-small.jpg"));
+        assert_eq!(asked.iter().filter(|u| u.ends_with("/dire-maul-small.jpg")).count(), 1, "each address asked once");
+        // The map's first instance with a picture.
+        let mut d = Dungeons { dungeons: vec![Dungeon { map: 429, name: "Dire Maul".into(), ..Default::default() }], ..Default::default() };
+        assert_eq!(attach_art(&mut d, &guide), 1);
+        assert_eq!(d.dungeons[0].art, z("dire-maul---warpwood-quarter-small.jpg"));
+        // Nothing served: the check failed, the pictures stay.
+        let before = guide.clone();
+        assert_eq!(check_pictures(&mut guide, |_| false), 0);
+        assert_eq!(guide, before);
     }
 
     use super::*;

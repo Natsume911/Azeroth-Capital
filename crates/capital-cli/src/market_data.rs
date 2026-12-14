@@ -286,28 +286,42 @@ const GUIDE_DAYS: i64 = 7;
 /// used then).
 fn adventure_guide(cache: &Path, now: i64) -> Vec<capital_sources::journal::JournalInstance> {
     let path = cache.join("adventure-guide.json");
-    let kept: Option<(i64, Vec<capital_sources::journal::JournalInstance>)> = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok());
-    if let Some((at, guide)) = &kept {
-        if now - at < GUIDE_DAYS * 86_400 && !guide.is_empty() {
-            return guide.clone();
+    // The guide with its pictures checked (a copy kept before the check had
+    // no `checked` and is read again).
+    #[derive(serde::Deserialize)]
+    struct Kept {
+        at: i64,
+        checked: bool,
+        guide: Vec<capital_sources::journal::JournalInstance>,
+    }
+    let kept: Option<Kept> = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).filter(|k: &Kept| k.checked);
+    if let Some(k) = &kept {
+        if now - k.at < GUIDE_DAYS * 86_400 && !k.guide.is_empty() {
+            return k.guide.clone();
         }
     }
+    let http = UreqClient::new(USER_AGENT);
     let fresh = super::credentials().and_then(|creds| {
-        let http = UreqClient::new(USER_AGENT);
         let api = capital_sources::blizzard::Blizzard::new(&http, Region::Eu);
         let token = api.request_token(&creds, now).map_err(|e| println!("adventure guide: no token ({e})")).ok()?;
         api.journal(&token, "en_US").map_err(|e| println!("adventure guide: not read ({e})")).ok()
     });
     match fresh {
-        Some(guide) if !guide.is_empty() => {
+        Some(mut guide) if !guide.is_empty() => {
+            use capital_sources::http::{HttpClient, HttpRequest, SMALL_BODY};
+            let dropped = crate::guides::check_pictures(&mut guide, |url| {
+                let answer = http.send(&HttpRequest::get(url).max_body(SMALL_BODY));
+                answer.is_ok_and(|r| r.status == 200 && r.header("content-type").is_some_and(|c| c.starts_with("image/")))
+            });
+            println!("adventure guide: {} instances, {dropped} pictures not served by the image service", guide.len());
             if std::fs::create_dir_all(cache).is_ok() {
-                if let Ok(json) = serde_json::to_vec(&(now, &guide)) {
+                if let Ok(json) = serde_json::to_vec(&serde_json::json!({ "at": now, "checked": true, "guide": &guide })) {
                     let _ = std::fs::write(&path, json);
                 }
             }
             guide
         }
-        _ => kept.map(|(_, g)| g).unwrap_or_default(),
+        _ => kept.map(|k| k.guide).unwrap_or_default(),
     }
 }
 
