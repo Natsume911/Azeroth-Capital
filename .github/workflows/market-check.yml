@@ -27,8 +27,15 @@ jobs:
             echo "::error::BLIZZARD_MARKET_CLIENT_ID or BLIZZARD_MARKET_CLIENT_SECRET is missing."
             exit 1
           fi
-          token=$(curl -fsS -u "$CLIENT_ID:$CLIENT_SECRET" -d grant_type=client_credentials https://oauth.battle.net/token | jq -r '.access_token // empty') || true
-          if [ -z "$token" ]; then echo "::error::The token request failed: check the client id and secret."; exit 1; fi
+          # Lengths and stray spaces only: a client id is usually 32 characters.
+          ws() { case "$1" in *[[:space:]]*) echo "contains a space or line break";; *) echo "no spaces";; esac; }
+          echo "Client id: ${#CLIENT_ID} characters, $(ws "$CLIENT_ID"); client secret: ${#CLIENT_SECRET} characters, $(ws "$CLIENT_SECRET")"
+          code=$(curl -sS -o token.json -w '%{http_code}' -u "$CLIENT_ID:$CLIENT_SECRET" -d grant_type=client_credentials https://oauth.battle.net/token)
+          token=$(jq -r '.access_token // empty' token.json 2>/dev/null || true)
+          if [ -z "$token" ]; then
+            echo "::error::The token request answered HTTP $code: $(jq -r '[.error // empty, .error_description // empty] | join(" — ")' token.json 2>/dev/null)"
+            exit 1
+          fi
           echo "::add-mask::$token"
           echo "Token: OK"
           for region in us eu kr tw; do
