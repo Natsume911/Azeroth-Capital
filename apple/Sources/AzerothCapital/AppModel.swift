@@ -9,7 +9,12 @@ import CapitalCore
 final class EngineClient: @unchecked Sendable {
     let engine: AzerothEngine
     let databaseURL: URL
-    private let queue = DispatchQueue(label: "com.natsume911.AzerothCapital.engine", qos: .userInitiated, attributes: .concurrent)
+    /// Work the app starts by itself (its timers: the game every ten
+    /// seconds, prices on their interval) runs at utility priority, so an
+    /// import after a logout or a price refresh never competes with the
+    /// game; work a click starts stays user-initiated.
+    @TaskLocal static var background: Bool = false
+    private let queue = DispatchQueue(label: "com.natsume911.AzerothCapital.engine", qos: .utility, attributes: .concurrent)
 
     init(databaseURL: URL) throws {
         self.databaseURL = databaseURL
@@ -19,8 +24,9 @@ final class EngineClient: @unchecked Sendable {
 
     func run<T>(_ work: @escaping (AzerothEngine) throws -> T) async throws -> T {
         let engine = self.engine
+        let qos: DispatchQoS = EngineClient.background ? .utility : .userInitiated
         return try await withCheckedThrowingContinuation { continuation in
-            queue.async {
+            queue.async(qos: qos) {
                 do {
                     continuation.resume(returning: try work(engine))
                 } catch {
@@ -338,7 +344,9 @@ final class AppModel: ObservableObject {
         timer?.invalidate()
         let minutes = Double(settings?.refreshIntervalMinutes ?? 60)
         timer = Timer.scheduledTimer(withTimeInterval: max(15, minutes) * 60, repeats: true) { [weak self] _ in
-            Task { @MainActor in await self?.refresh(force: false) }
+            Task { @MainActor in
+                await EngineClient.$background.withValue(true) { await self?.refresh(force: false) }
+            }
         }
     }
 
@@ -760,7 +768,9 @@ final class AppModel: ObservableObject {
         guard !demoMode else { return }
         if autoSync {
             gameWatch = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
-                Task { @MainActor in await self?.checkGame() }
+                Task { @MainActor in
+                    await EngineClient.$background.withValue(true) { await self?.checkGame() }
+                }
             }
         }
         Task { await checkGame() }

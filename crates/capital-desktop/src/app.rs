@@ -221,6 +221,7 @@ impl Desktop {
         std::thread::Builder::new()
             .name("azeroth-capital".into())
             .spawn(move || {
+                lower_priority();
                 if demo {
                     me.set_demo(true);
                     return;
@@ -1128,6 +1129,21 @@ fn base64(bytes: &[u8]) -> String {
         out.push(if chunk.len() > 2 { T[n as usize & 63] as char } else { '=' });
     }
     out
+}
+
+/// The timers' thread (the game every ten seconds, prices on their interval)
+/// runs below normal priority: its bursts, an import after a logout or a
+/// price refresh, never take time from the game. The window's own calls
+/// keep their priority.
+fn lower_priority() {
+    #[cfg(windows)]
+    // SAFETY: GetCurrentThread returns a pseudo-handle for the calling
+    // thread, valid for this call; SetThreadPriority only changes its
+    // scheduling priority.
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    }
 }
 
 #[cfg(test)]
