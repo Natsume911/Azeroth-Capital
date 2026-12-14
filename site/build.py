@@ -30,7 +30,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-from content import ICONS, T  # noqa: E402
+from content import ICONS, MARKET_TEXT, T  # noqa: E402
+import market  # noqa: E402
 
 DIST = os.environ.get("SITE_DIST") or os.path.join(HERE, "dist")
 # Where the site is served (absolute links need it).
@@ -347,6 +348,11 @@ class Page:
         # and the screenshot beside them, if any.
         self.og_title = kw.get("og_title", "")
         self.og_shot = kw.get("og_shot", "")
+        # A Markdown twin (pages that have none: the item and A-to-Z price
+        # pages, for the file budget), and a share image shared by a kind of
+        # page (the price pages').
+        self.twin = kw.get("twin", True)
+        self.og_name = kw.get("og_name", "")
 
     @property
     def up(self):
@@ -376,9 +382,11 @@ def og_file(lang, key):
 
 def og_image(p):
     """The absolute address of a page's share image: its own when drawn."""
-    name = og_file(p.lang, p.key)
+    name = p.og_name or og_file(p.lang, p.key)
     return SITE + "assets/og/" + name if not p.noindex and os.path.isfile(os.path.join(OG_DIR, name)) else SITE + "assets/og.png"
 CSS = ""  # the stylesheet's file name under assets/, with its hash
+MJS = ""  # the price pages' script, the same way
+MARKET = None  # the market data (market.Market) when MARKET_DATA is set
 
 
 
@@ -549,7 +557,7 @@ def head(p):
     locale = {"en": "en_US", "it": "it_IT"}[p.lang]
     verify = "".join(f'<meta name="{name}" content="{esc(code)}">\n' for name, code in VERIFY if re.fullmatch(r"[A-Za-z0-9_-]{8,128}", code or ""))
     robots = "noindex, follow" if p.noindex else "index, follow, max-image-preview:large, max-snippet:-1"
-    canon = "" if p.noindex else f'<link rel="canonical" href="{canonical}">\n<link rel="alternate" type="text/markdown" href="{twin(p.lang, p.key)}">\n'
+    canon = "" if p.noindex else f'<link rel="canonical" href="{canonical}">\n' + (f'<link rel="alternate" type="text/markdown" href="{twin(p.lang, p.key)}">\n' if p.twin else "")
     return f"""<!doctype html>
 <html lang="{p.lang}">
 <head>
@@ -589,6 +597,10 @@ def header(p):
     links = "".join(
         f'<a href="{p.href(p.lang, key)}"{" aria-current=\"page\"" if p.nav == key else ""}>{esc(t[label])}</a>' for key, label in NAV
     )
+    if MARKET:
+        # The price pages are in English: the Italian pages link to them.
+        links = (f'<a href="{p.href("en", "prices/")}"{" aria-current=\"page\"" if p.nav == "prices/" else ""}'
+                 f'{"" if p.lang == "en" else " hreflang=\"en\""}>{esc(t["nav_prices"])}</a>') + links
     lang_link = f'<a class="lang" href="{p.href(other, switch_key)}" hreflang="{other}" lang="{other}">{esc(t["other_lang"])}</a>'
     discord = f'<a class="lang discord" href="{DISCORD}" title="{esc(t["discord_label"])}">{icon("chat")}<span>Discord</span></a>'
     download = f'<a class="btn primary small" href="{p.href(p.lang, "download/")}">{esc(t["nav_download"])}</a>'
@@ -617,7 +629,7 @@ def footer(p):
 
     cols = (
         col(t["foot_product"], [(t["nav_addon"], p.href(L, "addon/")), (t["nav_app"], p.href(L, "app/")), (t["nav_enchanting"], p.href(L, "enchanting/")), (t["nav_download"], p.href(L, "download/"))])
-        + col(t["foot_resources"], [(t["nav_guides"], p.href(L, "guides/")), (t["nav_faq"], p.href(L, "faq/")), (t["nav_changelog"], p.href(L, "changelog/")), (t["foot_llms"], p.up + "llms.txt")])
+        + col(t["foot_resources"], ([(t["nav_prices"], p.href("en", "prices/"))] if MARKET else []) + [(t["nav_guides"], p.href(L, "guides/")), (t["nav_faq"], p.href(L, "faq/")), (t["nav_changelog"], p.href(L, "changelog/")), (t["foot_llms"], p.up + "llms.txt")])
         + col(t["foot_project"], [(t["nav_about"], p.href(L, "about/")), ("Discord", DISCORD), (t["nav_feedback"], p.href(L, "feedback/")), (t["nav_press"], p.href(L, "press/")), ("GitHub", REPO), ("CurseForge", CURSEFORGE)])
         + col(t["foot_legal"], [(t["nav_privacy"], p.href(L, "privacy/"))])
     )
@@ -707,6 +719,7 @@ def home(lang, guides):
   </div>
   <div class="hero-shot"><div class="frame glow">{shot(p, "today", shot_alt, eager=True)}</div></div>
 </section>
+{prices_band(p) if MARKET else ""}
 <section id="how" class="section">
   <div class="wrap">
     {section_head(t['how_title'], t['how_sub'])}
@@ -1299,7 +1312,420 @@ def not_found():
 
 
 
+# ------------------------------------------------------------ price pages
+
+MT = MARKET_TEXT
+QUALITY_NAMES = ("Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary")
+# An item page's HTML stays under this; the other houses' charts lose their
+# oldest days first.
+ITEM_PAGE_BUDGET = 40_000
+FILE_BUDGET = 19_000
+
+
+def money(c):
+    """Copper as the game writes it (1g 20s, 35s 4c, 1,240g), coloured; the
+    same as market.js's money()."""
+    c = int(round(c))
+    g, rest = divmod(c, 10000)
+    s, k = divmod(rest, 100)
+    if g >= 100:
+        return f'<span class="mg">{g:,}g</span>'
+    if g:
+        return f'<span class="mg">{g}g</span>' + (f' <span class="ms">{s}s</span>' if s else "")
+    if s:
+        return f'<span class="ms">{s}s</span>' + (f' <span class="mc">{k}c</span>' if k else "")
+    return f'<span class="mc">{k}c</span>'
+
+
+def money_text(c):
+    return re.sub(r"<[^>]+>", "", money(c))
+
+
+def pct(v):
+    return ("+" if v > 0 else "−" if v < 0 else "") + f"{abs(v):.1f}%"
+
+
+def updated_text():
+    m = re.match(r"(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})", MARKET.updated or "")
+    return MT["updated"].format(time=f"{day(m.group(1), 'en')}, {m.group(2)}") if m else ""
+
+
+def market_cfg(p, page):
+    """The script's settings (houses, names, texts) and the script itself."""
+    names = {"regions": market.REGIONS, "rulesets": market.RULESETS, "factions": market.FACTIONS}
+    texts = {
+        "noHistory": MT["no_history"], "chartLabel": MT["chart_label"], "perDay": MT["per_day"], "vsMerchant": MT["vs_merchant"],
+        "merchantPays": MT["merchant_pays"], "usual": MT["usual"], "none": MT["none"], "notHere": MT["not_here"], "market": MT["market"],
+        "lowest": MT["lowest"], "onSale": MT["on_sale"], "soldDay": MT["sold_day"], "change7": MT["change7"], "median30": MT["median30"],
+        "sellsFor": MT["sells_for"].replace("{price}", "{price}"), "salesUnknown": MT["sales_unknown"], "salesPerDay": MT["sales_per_day"],
+        "atMedian": MT["at_median"], "vsMedian": MT["vs_median"], "above": MT["above"], "below": MT["below"], "notNow": MT["not_now"],
+        "vendorNone": MT["vendor_none"], "vendorAuction": MT["vendor_auction"], "vendorAuctionText": esc(MT["vendor_auction_text"]),
+        "vendorMerchant": MT["vendor_merchant"], "vendorMerchantText": esc(MT["vendor_merchant_text"]), "spread": esc(MT["spread"]),
+    }
+    cfg = {"root": p.up, "page": page, "def": MARKET.default, "names": names, "texts": texts,
+           "houses": [[h["key"], h["region"], h["ruleset"], h["faction"]] for h in MARKET.houses]}
+    data = json.dumps(cfg, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    return f'<script type="application/json" id="ac-market">{data}</script>\n<script src="{p.asset(MJS)}" defer></script>'
+
+
+def picker_html():
+    """The house picker: filled and shown by the script (without it the page
+    shows the default house, named beside it)."""
+    return (f'<form class="house-picker" hidden aria-label="{esc(MT["picker_label"])}">'
+            f'<label><span>{esc(MT["region"])}</span><select name="region"></select></label>'
+            f'<label><span>{esc(MT["ruleset"])}</span><select name="ruleset"></select></label>'
+            f'<label><span>{esc(MT["faction"])}</span><select name="faction"></select></label></form>')
+
+
+def search_html(p, big=False, from_url=False, label=None, placeholder=None):
+    label = label or MT["search_label"]
+    placeholder = placeholder or MT["search_ph"]
+    return (f'<form class="price-search{" big" if big else ""}" role="search" action="{p.href("en", "prices/")}"{" data-from-url" if from_url else ""}>'
+            f'<label class="sr" for="ps-{"big" if big else "s"}">{esc(label)}</label>'
+            f'{icon("search")}<input id="ps-{"big" if big else "s"}" name="q" type="search" autocomplete="off" spellcheck="false" placeholder="{esc(placeholder)}" '
+            f'role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ps-list-{"big" if big else "s"}">'
+            f'<ul id="ps-list-{"big" if big else "s"}" role="listbox" hidden></ul></form>')
+
+
+def item_link(p, item):
+    meta = MARKET.items[item]
+    return f'<a class="q{meta["quality"]}" href="{p.href("en", "items/" + MARKET.slugs[item] + "/")}">{esc(meta["name"])}</a>'
+
+
+def list_rows(p, kind, rows):
+    """One of the hub's lists, as market.js writes it for another house."""
+    out = []
+    for item, a, b in rows:
+        if kind == "traded":
+            v = f'{a:.1f} {esc(MT["per_day"])} · {money(b)}'
+        elif kind in ("risers", "fallers"):
+            v = f'<b class="{"up" if a >= 0 else "down"}">{pct(a)}</b> · {money(b)}'
+        elif kind == "vendor":
+            v = f'{money(a)} <span class="vs">{esc(MT["vs_merchant"])} {money(b)}</span>'
+        elif kind == "under":
+            v = f'{money(a)} <span class="vs">{esc(MT["merchant_pays"])} {money(b)}</span>'
+        else:
+            v = f'{money(a)} <span class="vs">{esc(MT["usual"])} {money(b)}</span>'
+        out.append(f'<li>{item_link(p, item)}<span class="val">{v}</span></li>')
+    return "".join(out) or f'<li class="none">{esc(MT["none"])}</li>'
+
+
+def chart_svg(points, last, first, d0):
+    """Market value a day as an SVG line; the same drawing as market.js's
+    chart()."""
+    W, H, L, R, T_, B = 720, 240, 12, 88, 16, 30
+    if len(points) < 2:
+        return f'<p class="chart-empty">{esc(MT["no_history"])}</p>'
+    lo = min(v for _d, v in points)
+    hi = max(v for _d, v in points)
+    span = max(hi - lo, hi * 0.04, 1)
+    lo, hi = max(0, lo - span * 0.12), hi + span * 0.12
+    x0 = min(first, points[0][0])
+
+    def x(d):
+        return L + (W - L - R) * (1 if last == x0 else (d - x0) / (last - x0))
+
+    def y(v):
+        return T_ + (H - T_ - B) * (1 - (v - lo) / (hi - lo))
+
+    def f(v):
+        return f"{v:.1f}"
+
+    line = " ".join(("L" if i else "M") + f(x(d)) + " " + f(y(v)) for i, (d, v) in enumerate(points))
+    area = line + f" L{f(x(points[-1][0]))} {H - B} L{f(x(points[0][0]))} {H - B} Z"
+    grid = ""
+    for i in range(3):
+        v = lo + (hi - lo) * (i + 0.5) / 3
+        yy = f(y(v))
+        grid += f'<line class="grid" x1="{L}" x2="{W - R}" y1="{yy}" y2="{yy}"/><text class="ylab" x="{W - R + 8}" y="{float(yy) + 4:g}">{money_text(v)}</text>'
+    import datetime
+    start = datetime.date.fromisoformat(d0)
+
+    def date(d):
+        t = start + datetime.timedelta(days=d)
+        return f"{t.day} {MONTHS['en'][t.month - 1][:3]}"
+
+    ld, lv = points[-1]
+    return (f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="{esc(MT["chart_label"])}">{grid}'
+            f'<path class="area" d="{area}"/><path class="line" d="{line}"/><circle class="dot" cx="{f(x(ld))}" cy="{f(y(lv))}" r="4"/>'
+            f'<text class="xlab" x="{L}" y="{H - 8}">{date(x0)}</text><text class="xlab end" x="{W - R}" y="{H - 8}">{date(last)}</text></svg>')
+
+
+def summary(item, key):
+    """The sentence under an item's name for one house; the same as
+    market.js's."""
+    s = MARKET.stats(key, item)
+    label = MARKET.label(key)
+    if not s:
+        return MT["not_here"]
+    if not s["now"]:
+        return MT["not_now"].format(house=label)
+    text = MT["sells_for"].format(price=money_text(s["market"]), house=label)
+    text += MT["sales_unknown"] if s["sales"] is None else MT["sales_per_day"].format(n=f'{s["sales"]:.1f}')
+    if s["median"]:
+        d = (s["market"] / s["median"] - 1) * 100
+        text += MT["at_median"] if abs(d) < 0.5 else MT["vs_median"].format(pct=f"{abs(d):.0f}", dir=MT["above"] if d > 0 else MT["below"])
+    else:
+        text += "."
+    return text
+
+
+def glance(item, key):
+    s = MARKET.stats(key, item)
+    if not s:
+        return f'<p class="none">{esc(MT["not_here"])}</p>'
+    ch = "—" if s["change7"] is None else f'<b class="{"up" if s["change7"] >= 0 else "down"}">{pct(s["change7"])}</b>'
+    cells = [(MT["market"], money(s["market"])), (MT["lowest"], money(s["low"])), (MT["on_sale"], f'{s["qty"]:,}' if s["now"] else "—"),
+             (MT["sold_day"], "—" if s["sales"] is None else f'{s["sales"]:.1f}'), (MT["change7"], ch),
+             (MT["median30"], "—" if s["median"] is None else money(s["median"]))]
+    return "".join(f"<div><dt>{esc(a)}</dt><dd>{b}</dd></div>" for a, b in cells)
+
+
+def verdict(item, key):
+    s = MARKET.stats(key, item)
+    v = MARKET.items[item]["vendor"]
+    if not s:
+        return ""
+    if not v:
+        return f'<strong>{esc(MT["vendor_none"])}</strong>'
+    c = market.cut(MARKET.house[key]["faction"])
+    net = s["market"] * (1 - c)
+    if net > v:
+        return f'<strong>{esc(MT["vendor_auction"])}</strong> ' + esc(MT["vendor_auction_text"]).replace("{net}", money(net)).replace("{v}", money(v)).replace("{cut}", str(round(c * 100)))
+    return f'<strong>{esc(MT["vendor_merchant"])}</strong> ' + esc(MT["vendor_merchant_text"]).replace("{net}", money(net)).replace("{v}", money(v)).replace("{cut}", str(round(c * 100)))
+
+
+def spread_text(sp):
+    buy, sell, gain = sp
+    return esc(MT["spread"]).replace("{buy}", esc(MARKET.label(buy))).replace("{sell}", esc(MARKET.label(sell))).replace("{gain}", money(gain))
+
+
+def attribution():
+    return f'<p class="note attribution">{esc(MT["attribution"])}</p>'
+
+
+def market_cta(p):
+    return (f'<aside class="callout"><h2>{esc(MT["cta_title"])}</h2><p>{esc(MT["cta_text"])}</p>'
+            + ctas(("primary", p.href("en", "download/"), MT["cta_button"]), ("", p.href("en", "addon/"), T["en"]["see_addon"])) + "</aside>")
+
+
+LIST_KINDS = ("traded", "risers", "fallers", "cheap", "vendor", "under")
+
+
+def prices_page():
+    key = "prices/"
+    m = MARKET
+    p = Page("en", key, MT["hub_title"], MT["hub_description"], crumbs=[(T["en"]["nav_prices"], key)], nav=key,
+             lastmod=(m.updated or "")[:10], og_title=MT["hub_h1"])
+    lists = m.lists(m.default)
+    cards = "".join(
+        f'<article class="plist"><h3>{esc(MT["list_" + kind])}</h3><p class="hint">{esc(MT["list_" + kind + "_sub"])}</p>'
+        f'<ol data-list="{kind}">{list_rows(p, kind, lists[kind])}</ol></article>' for kind in LIST_KINDS)
+    letters = sorted({letter_of(m.items[i]["name"]) for i in m.listed}, key=lambda x: (x == "0", x))
+    az = "".join(f'<a href="{p.href("en", "prices/" + letter_key(x) + "/")}">{"0–9" if x == "0" else x}</a>' for x in letters)
+    how = "".join(f'<div class="trust-item"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for a, b in MT["how"])
+    p.body = f"""<section class="page-hero prices-hero"><div class="wrap">{breadcrumbs(p)}<p class="kicker">{esc(MT['hub_kicker'])}</p>
+  <h1>{esc(MT['hub_h1'])}</h1><p class="lead">{esc(MT['hub_lead'])}</p>
+  {search_html(p, big=True, from_url=True)}
+  <div class="house-line"><p class="updated">{esc(updated_text())}</p>{picker_html()}</div>
+</div></section>
+<section class="section tight"><div class="wrap">
+  <h2 class="lists-title">{esc(MT['lists_title']).replace('{house}', f'<span data-house-label>{esc(m.label(m.default))}</span>')}</h2>
+  <div class="plist-grid">{cards}</div>
+</div></section>
+<section class="section alt"><div class="wrap">{section_head(MT['browse_title'])}<nav class="az" aria-label="{esc(MT['browse_title'])}">{az}</nav></div></section>
+<section class="section"><div class="wrap">{section_head(MT['how_title'])}<div class="trust-grid three">{how}</div>{attribution()}</div></section>
+<section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>
+{market_cfg(p, "hub")}"""
+    p.md = "\n\n".join([
+        f"# {MT['hub_h1']}", MT["hub_lead"], updated_text(),
+        f"Each item has a page at {SITE}items/<name>/ with its market value, lowest price, quantity, sales a day and 7-day change at every house, and a chart of up to 90 days. "
+        f"All items, A to Z: {url('en', 'prices/a/')} (and the other letters).",
+        f"## {MT['how_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in MT["how"]),
+        MT["attribution"],
+    ])
+    return p
+
+
+def letter_of(name):
+    c = name[:1].upper()
+    return c if "A" <= c <= "Z" else "0"
+
+
+def letter_key(letter):
+    return "0-9" if letter == "0" else letter.lower()
+
+
+def letter_pages():
+    m = MARKET
+    groups = {}
+    for i in m.listed:
+        groups.setdefault(letter_of(m.items[i]["name"]), []).append(i)
+    pages = []
+    for letter, ids in sorted(groups.items()):
+        key = "prices/" + letter_key(letter) + "/"
+        shown = "0–9" if letter == "0" else letter
+        title = MT["letter_title_other"] if letter == "0" else MT["letter_title"].format(letter=letter)
+        desc = (MT["letter_description_other"] if letter == "0" else MT["letter_description"]).format(letter=letter, house=m.label(m.default))
+        p = Page("en", key, title, desc, crumbs=[(T["en"]["nav_prices"], "prices/"), (shown, key)], nav="prices/", twin=False,
+                 og_name="en-prices.png", lastmod=(m.updated or "")[:10])
+        rows = []
+        for i in sorted(ids, key=lambda i: (m.items[i]["name"].lower(), i)):
+            s = m.stats(m.default, i)
+            price = money(s["market"]) if s else "—"
+            rows.append(f'<li>{item_link(p, i)}<span class="val">{price}</span></li>')
+        p.body = (f'<section class="page-hero"><div class="wrap">{breadcrumbs(p)}<p class="kicker">{esc(MT["hub_kicker"])}</p><h1>{esc(MT["letter_h1"].format(letter=shown))}</h1>'
+                  f'<p class="lead">{esc(desc)}</p></div></section>'
+                  f'<section class="section tight"><div class="wrap"><ol class="az-list">{"".join(rows)}</ol>{attribution()}</div></section>')
+        pages.append(p)
+    return pages
+
+
+def b36(n):
+    digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+    out = ""
+    while True:
+        n, r = divmod(n, 36)
+        out = digits[r] + out
+        if not n:
+            return out
+
+
+def pack_series(points):
+    """A chart's points as "<first day>|<value>,<value>,,<value>": base 36,
+    one a day from the first, empty for a day without listings (market.js
+    unpacks it); about half the size of [[day, value], …]."""
+    if not points:
+        return ""
+    by_day = dict(points)
+    first, last = points[0][0], points[-1][0]
+    return b36(first) + "|" + ",".join(b36(by_day[d]) if d in by_day else "" for d in range(first, last + 1))
+
+
+def item_payload(item, days):
+    """What market.js needs to show an item at another house; `days`: how
+    many days of the other houses' charts (0: none, the page grows too big)."""
+    m = MARKET
+    rows, series, spread = {}, {}, {}
+    first = max(0, m.last - 89)
+    for h in m.houses:
+        s = m.stats(h["key"], item)
+        if not s:
+            continue
+        rows[h["key"]] = [s["market"], s["low"], s["qty"], s["auctions"], s["sales"], s["median"], s["change7"], 1 if s["now"] else 0]
+        pts = m.series(h["key"], item, days if h["key"] != m.default else 90)
+        if pts:
+            series[h["key"]] = pack_series(pts)
+        sp = m.spread(h["key"], item)
+        if sp:
+            spread[h["key"]] = [sp[0], sp[1], sp[2]]
+    data = {"v": m.items[item]["vendor"] or 0, "d0": m.days[0], "last": m.last, "first": first, "rows": rows, "series": series, "spread": spread}
+    return json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
+
+
+def item_page(item):
+    m = MARKET
+    meta = m.items[item]
+    slug = m.slugs[item]
+    key = "items/" + slug + "/"
+    name = meta["name"] + (f" (#{item})" if m.collides(item) else "")
+    houses = [h for h in m.houses if m.stats(h["key"], item)]
+    d = m.stats(m.default, item)
+    days = len(m.days)
+    if d and d["now"]:
+        desc = MT["item_description"].format(name=name, price=money_text(d["market"]), house=m.label(m.default), count=len(houses), days=days)
+    else:
+        desc = MT["item_description_gone"].format(name=name, count=len(houses), days=days)
+    p = Page("en", key, MT["item_title"].format(name=name), desc, crumbs=[(T["en"]["nav_prices"], "prices/"), (meta["name"], key)],
+             nav="prices/", twin=False, og_name="en-prices.png", lastmod=(m.updated or "")[:10])
+    kicker = MT["item_kicker"].format(cls=meta["class"] or "Item", sub=meta["subclass"] or QUALITY_NAMES[meta["quality"]]) if meta["class"] else QUALITY_NAMES[meta["quality"]]
+    vendor = f'<p class="vendor-line">{esc(MT["vendor_price"])}: {money(meta["vendor"])}</p>' if meta["vendor"] else ""
+    rows = []
+    for h in houses:
+        s = m.stats(h["key"], item)
+        ch = "—" if s["change7"] is None else f'<span class="{"up" if s["change7"] >= 0 else "down"}">{pct(s["change7"])}</span>'
+        cur = ' class="current" aria-current="true"' if h["key"] == m.default else ""
+        qty = f'{s["qty"]:,}' if s["now"] else "—"
+        sales = "—" if s["sales"] is None else f'{s["sales"]:.1f}'
+        rows.append(f'<tr data-house="{h["key"]}"{cur}><th scope="row">{esc(m.label(h["key"]))}</th><td>{money(s["market"])}</td><td>{money(s["low"])}</td>'
+                    f'<td>{qty}</td><td>{sales}</td><td>{ch}</td></tr>')
+    sp = m.spread(m.default, item)
+    related = m.related(item)
+    related_html = (f'<section class="section tight"><div class="wrap">{section_head(MT["related_title"])}<ul class="related">'
+                    + "".join(f'<li>{item_link(p, i)}<span class="val">{money(m.stats(m.default, i)["market"]) if m.stats(m.default, i) else "—"}</span></li>' for i in related)
+                    + "</ul></div></section>") if related else ""
+    chart_days = min(90, days)
+    body_head = f"""<section class="page-hero item-hero"><div class="wrap">{breadcrumbs(p)}
+  <p class="kicker">{esc(kicker)}</p>
+  <h1 class="q{meta['quality']}">{esc(meta['name'])}</h1>
+  <p class="lead" id="ip-summary">{esc(summary(item, m.default))}</p>{vendor}
+  <div class="house-line"><p class="updated">{esc(updated_text())}</p>{picker_html()}</div>
+</div></section>
+<section class="section tight"><div class="wrap item-grid">
+  <div class="card chart-card"><h2>{esc(MT['chart_title'].format(days=chart_days))} <span data-house-label>{esc(m.label(m.default))}</span></h2><div id="ip-chart">{chart_svg(m.series(m.default, item), m.last, max(0, m.last - 89), m.days[0])}</div></div>
+  <div class="card glance-card"><h2>{esc(MT['glance_title'])} <span data-house-label>{esc(m.label(m.default))}</span></h2><dl class="glance" id="glance">{glance(item, m.default)}</dl>
+    <h3>{esc(MT['vendor_title'])}</h3><p id="ip-verdict">{verdict(item, m.default)}</p>
+    <p id="ip-spread" class="spread"{"" if sp else " hidden"}>{spread_text(sp) if sp else ""}</p></div>
+</div></section>
+<section class="section tight"><div class="wrap">{section_head(MT['table_title'])}
+  <div class="table-wrap"><table class="houses"><caption class="sr">{esc(MT['table_caption'].format(name=meta['name']))}</caption>
+  <thead><tr><th scope="col">{esc(MT['col_house'])}</th><th scope="col">{esc(MT['col_market'])}</th><th scope="col">{esc(MT['col_low'])}</th><th scope="col">{esc(MT['col_qty'])}</th><th scope="col">{esc(MT['col_sales'])}</th><th scope="col">{esc(MT['col_change'])}</th></tr></thead>
+  <tbody>{"".join(rows)}</tbody></table></div>{attribution()}
+</div></section>
+{related_html}
+<section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>
+"""
+    for window in (90, 60, 30, 14, 0):
+        payload = item_payload(item, window)
+        p.body = body_head + f'<script type="application/json" id="item-data">{payload}</script>\n' + market_cfg(p, "item")
+        if len(render(p).encode("utf-8")) <= ITEM_PAGE_BUDGET:
+            break
+    return p
+
+
+def prices_band(p):
+    """The home page's band: search any item, and what moves this week."""
+    t = T[p.lang]
+    m = MARKET
+    lists = m.lists(m.default)
+    movers = lists["risers"][:3] + lists["fallers"][:3]
+    rows = list_rows(p, "risers", movers) if movers else ""
+    return f"""<section class="band prices-band"><div class="wrap split">
+  <div class="split-text"><p class="kicker">{esc(t['prices_band_kicker'])}</p><h2>{esc(t['prices_band_title'])}</h2><p>{esc(t['prices_band_text'])}</p>
+    {search_html(p, big=True, label=t['prices_search_label'], placeholder=t['prices_search_ph'])}
+    {ctas(("primary", p.href("en", "prices/"), t["prices_band_all"]))}</div>
+  <div class="plist movers"><h3>{esc(t['prices_band_movers'].format(house=m.label(m.default)))}</h3><ol>{rows}</ol><p class="hint">{esc(updated_text())}</p></div>
+</div></section>
+{market_cfg(p, "home")}"""
+
+
+def market_files():
+    """/prices/search.json (the search's index) and /prices/data.json (the
+    hub's lists for every house)."""
+    m = MARKET
+    names = {}
+    lists = {}
+    for h in m.houses:
+        ls = m.lists(h["key"])
+        lists[h["key"]] = {k: [[i, a, b] for i, a, b in v] for k, v in ls.items()}
+        for rows in ls.values():
+            for i, _a, _b in rows:
+                names[i] = [m.items[i]["name"], m.slugs[i], m.items[i]["quality"]]
+    write("prices/search.json", json.dumps(m.search_index(), ensure_ascii=False, separators=(",", ":")))
+    write("prices/data.json", json.dumps({"updated": m.updated, "names": names, "lists": lists}, ensure_ascii=False, separators=(",", ":")))
+
+
 # ------------------------------------------------------------ files for crawlers
+
+def sitemap_index(parts):
+    """sitemap.xml: the index of the sitemaps (the pages; the item pages,
+    when there are prices)."""
+    out = ['<?xml version="1.0" encoding="UTF-8"?>', '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+    for name, lastmod in parts:
+        out.append(f"  <sitemap><loc>{SITE}{name}</loc>" + (f"<lastmod>{lastmod}</lastmod>" if lastmod else "") + "</sitemap>")
+    out.append("</sitemapindex>")
+    return "\n".join(out) + "\n"
+
 
 def sitemap(pages):
     """Every page in every language, each with its alternates."""
@@ -1370,6 +1796,11 @@ def llms(pages, guides, full):
         if key in by_key:
             p = by_key[key]
             out.append(f"- [{p.title}]({twin('en', key)}): {p.description}")
+    if MARKET and "prices/" in by_key:
+        out += ["", "## Prices", "",
+                f"- [{MT['hub_h1']}]({twin('en', 'prices/')}): {MT['hub_description']} Each item has an HTML page at {SITE}items/<name>/ "
+                f"(market value, lowest price, quantity, sales a day and 7-day change at every house, and up to 90 days of history); "
+                f"all items A to Z from {url('en', 'prices/a/')}."]
     out += ["", "## Guides", ""]
     out += [f"- [{g['title']}]({twin('en', 'guides/' + g['slug'] + '/')}): {g['description']}" for g in guides["en"]]
     out += [
@@ -1414,8 +1845,10 @@ def headers(pages):
         "/llms-full.txt",
         "  Content-Type: text/plain; charset=utf-8",
     ]
+    if MARKET:
+        lines += ["/prices/*.json", "  Cache-Control: public, max-age=600"]
     for p in pages:
-        if not p.noindex:
+        if not p.noindex and p.twin:
             lines += [f"/{DIRS[p.lang]}{p.key}index.html.md", "  Content-Type: text/markdown; charset=utf-8"]
     lines += [
         "https://:project.pages.dev/*",
@@ -1521,6 +1954,13 @@ def copy_assets():
     CSS = "build/site-" + hashlib.sha256(css).hexdigest()[:12] + ".css"
     with open(os.path.join(dst, CSS), "wb") as f:
         f.write(css)
+    global MJS
+    if MARKET:
+        with open(os.path.join(src, "market.js"), "rb") as f:
+            js = f.read()
+        MJS = "build/market-" + hashlib.sha256(js).hexdigest()[:12] + ".js"
+        with open(os.path.join(dst, MJS), "wb") as f:
+            f.write(js)
 
 
 def write(rel_path, text):
@@ -1566,8 +2006,11 @@ def og_line(text, limit=150):
 
 
 def og_manifest(guides):
-    """What site/og.js draws: one image per page and language."""
-    out = []
+    """What site/og.js draws: one image per page and language, and the one
+    the price pages share."""
+    out = [{"file": "en-prices.png", "lang": "en", "key": "prices/", "title": MT["hub_h1"],
+            "sub": "Market value, lowest price and sales a day for every item at every house, refreshed hourly.",
+            "kicker": "Live prices", "shot": "", "foot": "Alliance · Horde · Blackwater · US · EU · KR · TW"}]
     for p in all_pages(guides):
         t = T[p.lang]
         kicker = t["nav_guides"] if p.key.startswith("guides/") else (t[OG_KICKER[p.key]] if p.key in OG_KICKER else "World of Warcraft: Forever")
@@ -1586,21 +2029,35 @@ def main():
     if REDIRECT_TO:
         build_redirects(REDIRECT_TO, guides)
         return
+    global MARKET
+    MARKET = market.load(os.environ.get("MARKET_DATA"))
     if os.path.isdir(DIST):
         shutil.rmtree(DIST)
     os.makedirs(DIST)
     copy_assets()
     pages = all_pages(guides)
+    market_pages = []
+    if MARKET:
+        pages.append(prices_page())
+        market_pages = letter_pages() + [item_page(i) for i in MARKET.listed]
     published = release().get("published", "")
-    for p in pages:
+    for p in pages + market_pages:
         if p.key == "download/" and published:
             p.lastmod = published
         EXISTS.add((p.lang, p.key))
-    for p in pages:
+    for p in pages + market_pages:
         write(os.path.join(DIRS[p.lang] + p.key, "index.html"), render(p))
-        write(os.path.join(DIRS[p.lang] + p.key, "index.html.md"), p.md.strip() + "\n")
+        if p.twin:
+            write(os.path.join(DIRS[p.lang] + p.key, "index.html.md"), p.md.strip() + "\n")
     write("404.html", render(not_found()))
-    write("sitemap.xml", sitemap(pages))
+    write("sitemap-pages.xml", sitemap(pages + [p for p in market_pages if not p.key.startswith("items/")]))
+    parts = [("sitemap-pages.xml", "")]
+    if MARKET:
+        items = [p for p in market_pages if p.key.startswith("items/")]
+        write("sitemap-items.xml", sitemap(items))
+        parts.append(("sitemap-items.xml", (MARKET.updated or "")[:10]))
+        market_files()
+    write("sitemap.xml", sitemap_index(parts))
     write("robots.txt", robots())
     write("llms.txt", llms(pages, guides, False))
     write("llms-full.txt", llms(pages, guides, True))
@@ -1608,7 +2065,11 @@ def main():
     write("_redirects", redirects())
     # GitHub Pages serves the folder as it is (no Jekyll).
     open(os.path.join(DIST, ".nojekyll"), "w").close()
-    print(f"site built in {DIST}: {len(pages)} pages for {SITE}")
+    files = sum(len(names) for _d, _s, names in os.walk(DIST))
+    extra = f" and {len(market_pages)} price pages ({len(MARKET.listed)} items, {len(MARKET.houses)} houses)" if MARKET else ""
+    print(f"site built in {DIST}: {len(pages)} pages{extra} for {SITE}, {files} files")
+    if files >= FILE_BUDGET:
+        raise SystemExit(f"{files} files: over the budget of {FILE_BUDGET} (Cloudflare Pages takes 20,000)")
 
 
 if __name__ == "__main__":

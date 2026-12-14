@@ -19,6 +19,9 @@ on:
   workflow_run:
     workflows: ["Release"]
     types: [completed]
+  # The price pages follow the hourly market data: rebuilt every 3 hours.
+  schedule:
+    - cron: "47 */3 * * *"
   workflow_dispatch:
 
 permissions:
@@ -39,6 +42,10 @@ jobs:
     # adds a workflow of that name) starts nothing here.
     if: github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
+    # The market data lives on a draft release, which only a token that can
+    # write sees; this job only downloads from it.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
         with:
@@ -56,8 +63,35 @@ jobs:
       # The checker fails on a broken link or asset, a missing canonical or
       # alternate page, a duplicate title, invalid structured data or a
       # sitemap entry without its page.
+      # The collector's files (draft release market-data, see market.yml).
+      # Once the live site has price pages it is never published without
+      # them: a missing download fails the run instead.
+      - name: Market data
+        id: market
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p market
+          if gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
+               --pattern index.json.gz --pattern current.json.gz --pattern history.json.gz 2>/dev/null \
+             && [ -s market/index.json.gz ] && [ -s market/current.json.gz ] && [ -s market/history.json.gz ]; then
+            echo "dir=$PWD/market" >> "$GITHUB_OUTPUT"
+            ls -la market
+          elif curl -fsS --max-time 20 -o /dev/null "${SITE_URL}sitemap-items.xml"; then
+            echo "::error::The market data could not be downloaded: the site is not published without its price pages."
+            exit 1
+          else
+            echo "::notice::No market data yet: the site is built without price pages."
+          fi
       - name: Build the site
+        env:
+          MARKET_DATA: ${{ steps.market.outputs.dir }}
         run: python3 site/build.py && python3 site/check.py
+      # The price pages' own test set, built apart.
+      - name: Price pages on the test data
+        run: |
+          MARKET_DATA=site/tests/fixtures/market SITE_DIST=/tmp/site-fixture python3 site/build.py
+          SITE_DIST=/tmp/site-fixture python3 site/check.py
       # The feedback form's function (Cloudflare Pages Functions), tested
       # without any network call.
       - name: Feedback function

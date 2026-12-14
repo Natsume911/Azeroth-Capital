@@ -24,6 +24,9 @@ Each page is a folder (`/addon/`, `/it/addon/`):
 | `/faq/`, `/changelog/`, `/about/`, `/privacy/` | questions and answers, the latest six versions of `CHANGELOG.md`, the project, privacy |
 | `/feedback/` | the feedback form (bug, idea or question), sent to the Discord server's #feedback forum |
 | `/press/` | the press kit: descriptions, key facts, logos and screenshots to download |
+| `/prices/` | (with `MARKET_DATA`, English) the price hub: search, the house picker, each house's lists (most traded, risers, fallers, cheaper than usual, worth more at auction than at a merchant, below what a merchant pays), how prices are worked out |
+| `/prices/<letter>/` | (with `MARKET_DATA`) every item listed in the last 30 days, A to Z, with its market value on the default house |
+| `/items/<slug>/` | (with `MARKET_DATA`) one page per item listed in the last 30 days: summary, market value chart, at-a-glance numbers, merchant or auction, the Blackwater spread, every house in a table, related items |
 | `/404.html` | the page for any missing address, both languages |
 
 ## Where things live
@@ -42,7 +45,7 @@ The build writes, besides the pages:
 
 - absolute canonical and `hreflang` links (English, Italian, `x-default`), Open Graph and Twitter tags, a unique title and description on every page;
 - schema.org data as one `@graph` per page: `Organization` and `WebSite` everywhere, `SoftwareApplication` (free) on the home, app and download pages, `FAQPage` on `/faq/`, `BreadcrumbList` on inner pages, `Article` on guides;
-- `sitemap.xml` with the alternates of each page and the dates of the guides, the changelog and the latest release;
+- `sitemap.xml`, an index of `sitemap-pages.xml` (every page with its alternates and the dates of the guides, the changelog, the latest release and the prices) and, with market data, `sitemap-items.xml` (the item pages);
 - `robots.txt`, open to every crawler, with `Content-Signal: search=yes, ai-input=yes, ai-train=yes`;
 - `llms.txt` (facts and links) and `llms-full.txt` (every English page in one file), and a Markdown twin of every page at its address plus `index.html.md` (`/addon/index.html.md`), linked from the page's head;
 - a share image per page and language (`og:image`, `twitter:image`), and the Discord server in the `Organization`'s `sameAs`;
@@ -56,6 +59,21 @@ The build writes, besides the pages:
 | `SITE_DIST` | the output folder (default `site/dist`) |
 | `REDIRECT_TO` | builds only small pages that send every old address (`addon.html`, `bait-listings.html`, `privacy.html`, the new folders) to the same page at that address: for the old GitHub Pages site |
 | `GOOGLE_SITE_VERIFICATION`, `BING_SITE_VERIFICATION` | ownership codes of Google Search Console and Bing Webmaster Tools, put in every page |
+| `MARKET_DATA` | a folder with the hourly collector's `index.json.gz`, `current.json.gz` and `history.json.gz`: builds the price pages. Without it there are none (and the build fails if the folder is given but a file is missing or does not parse) |
+
+## Price pages
+
+`market.py` reads the collector's three files and works out each item's numbers at each house (market value, lowest price, quantity, sales a day, 30-day median, 7-day change), the hub's lists, the Blackwater spread and the items' addresses (the English name; when two names collide, the lowest id keeps it and the others add `-<id>`). `build.py` renders them; `assets/market.js` (published under a hashed name) remembers the chosen house in the browser, redraws an item's numbers and chart for it, fills the hub's lists from `/prices/data.json` and searches `/prices/search.json` (English and Italian names). Every page works without the script, showing the default house (the one with the most items).
+
+The file budget: Cloudflare Pages takes 20,000 files; the item pages have no Markdown twin, and `build.py` and `check.py` stop above 19,000 files. An item page stays under 40 KB: the other houses' daily values are packed (base 36) and lose their oldest days first.
+
+Test data: `site/tests/fixtures/market/` (invented, written by `python3 site/tests/make_market_fixture.py`):
+
+```bash
+MARKET_DATA=site/tests/fixtures/market python3 site/build.py && python3 site/check.py
+```
+
+The price pages share one share image, `assets/og/en-prices.png` (`node site/og.js en-prices`).
 
 ## Download buttons
 

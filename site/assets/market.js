@@ -1,0 +1,248 @@
+/* Azeroth Capital — the price pages' script: the house picker (remembered),
+   the item search, the hub's lists for the chosen house and an item page's
+   numbers and chart for it. Plain JavaScript, no requests to other sites;
+   every page works without it (the default house is in the HTML). */
+(function () {
+  "use strict";
+  var cfgEl = document.getElementById("ac-market");
+  if (!cfgEl) return;
+  var cfg = JSON.parse(cfgEl.textContent);
+  var root = cfg.root || "/";
+  var STORE = "ac-house";
+  var houses = {};
+  cfg.houses.forEach(function (h) { houses[h[0]] = { key: h[0], region: h[1], ruleset: h[2], faction: h[3] }; });
+
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; });
+  }
+  // Copper as the game writes it; the same as build.py's money().
+  function money(c) {
+    c = Math.round(c);
+    var g = Math.floor(c / 10000), s = Math.floor((c % 10000) / 100), k = c % 100;
+    if (g >= 100) return '<span class="mg">' + g.toLocaleString("en-US") + "g</span>";
+    if (g) return '<span class="mg">' + g + "g</span>" + (s ? ' <span class="ms">' + s + "s</span>" : "");
+    if (s) return '<span class="ms">' + s + "s</span>" + (k ? ' <span class="mc">' + k + "c</span>" : "");
+    return '<span class="mc">' + k + "c</span>";
+  }
+  function pct(v) { return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1) + "%"; }
+  function label(key) {
+    var h = houses[key], n = cfg.names;
+    return (n.regions[h.region] || h.region.toUpperCase()) + " " + (n.rulesets[h.ruleset] || h.ruleset) + " " + n.factions[h.faction];
+  }
+  function cut(key) { return houses[key].faction === "blackwater" ? 0.15 : 0.05; }
+
+  // ------------------------------------------------------------ the house
+  function chosen() {
+    var k = null;
+    try { k = localStorage.getItem(STORE); } catch (e) {}
+    return k && houses[k] ? k : cfg.def;
+  }
+  var listeners = [];
+  function setHouse(key) {
+    try { localStorage.setItem(STORE, key); } catch (e) {}
+    listeners.forEach(function (f) { f(key); });
+  }
+  function initPicker(box) {
+    var sel = { region: box.querySelector('[name="region"]'), ruleset: box.querySelector('[name="ruleset"]'), faction: box.querySelector('[name="faction"]') };
+    function options(field, values, current) {
+      sel[field].innerHTML = values.map(function (v) {
+        var name = field === "region" ? cfg.names.regions[v] || v.toUpperCase() : field === "ruleset" ? cfg.names.rulesets[v] || v : cfg.names.factions[v];
+        return '<option value="' + esc(v) + '"' + (v === current ? " selected" : "") + ">" + esc(name) + "</option>";
+      }).join("");
+    }
+    function uniq(list) { return list.filter(function (v, i) { return list.indexOf(v) === i; }); }
+    function fill(key) {
+      var h = houses[key], all = cfg.houses.map(function (x) { return houses[x[0]]; });
+      options("region", uniq(all.map(function (x) { return x.region; })), h.region);
+      options("ruleset", uniq(all.filter(function (x) { return x.region === h.region; }).map(function (x) { return x.ruleset; })), h.ruleset);
+      options("faction", uniq(all.filter(function (x) { return x.region === h.region && x.ruleset === h.ruleset; }).map(function (x) { return x.faction; })), h.faction);
+    }
+    function pick() {
+      var r = sel.region.value, rs = sel.ruleset.value, f = sel.faction.value, best = null;
+      cfg.houses.forEach(function (x) {
+        var h = houses[x[0]];
+        if (h.region !== r) return;
+        var score = (h.ruleset === rs ? 2 : 0) + (h.faction === f ? 1 : 0);
+        if (!best || score > best[0]) best = [score, h.key];
+      });
+      if (best) { fill(best[1]); setHouse(best[1]); }
+    }
+    ["region", "ruleset", "faction"].forEach(function (f) { sel[f].addEventListener("change", pick); });
+    fill(chosen());
+    listeners.push(fill);
+    box.hidden = false;
+  }
+
+  // ------------------------------------------------------------ search
+  var index = null, loading = null;
+  function loadIndex() {
+    if (index) return Promise.resolve(index);
+    if (!loading) {
+      loading = fetch(root + "prices/search.json").then(function (r) { return r.json(); }).then(function (d) {
+        index = d.map(function (x) { return { id: x[0], name: x[1], slug: x[2], q: x[3], it: x[4] || "", key: (x[1] + " " + (x[4] || "")).toLowerCase() }; });
+        return index;
+      });
+    }
+    return loading;
+  }
+  function initSearch(box) {
+    var input = box.querySelector("input"), list = box.querySelector("ul"), active = -1, hits = [];
+    function render() {
+      list.innerHTML = hits.map(function (h, i) {
+        return '<li role="option" id="ps-' + i + '"' + (i === active ? ' aria-selected="true"' : "") + '><a class="q' + h.q + '" href="' + root + "items/" + h.slug + '/">' + esc(h.name) +
+          (h.it && h.it !== h.name ? ' <span class="it">' + esc(h.it) + "</span>" : "") + "</a></li>";
+      }).join("");
+      list.hidden = !hits.length;
+      input.setAttribute("aria-expanded", hits.length ? "true" : "false");
+      if (active >= 0) input.setAttribute("aria-activedescendant", "ps-" + active); else input.removeAttribute("aria-activedescendant");
+    }
+    function update() {
+      var q = input.value.trim().toLowerCase();
+      if (q.length < 2) { hits = []; active = -1; render(); return; }
+      loadIndex().then(function (idx) {
+        var words = q.split(/\s+/), out = [];
+        for (var i = 0; i < idx.length && out.length < 200; i++) {
+          var it = idx[i], ok = true;
+          for (var w = 0; w < words.length; w++) if (it.key.indexOf(words[w]) < 0) { ok = false; break; }
+          if (ok) out.push(it);
+        }
+        out.sort(function (a, b) {
+          var sa = a.key.indexOf(q) === 0 ? 0 : 1, sb = b.key.indexOf(q) === 0 ? 0 : 1;
+          return sa - sb || a.name.length - b.name.length || (a.name < b.name ? -1 : 1);
+        });
+        hits = out.slice(0, 8); active = hits.length ? 0 : -1; render();
+      });
+    }
+    input.addEventListener("input", update);
+    input.addEventListener("focus", function () { loadIndex(); if (input.value) update(); });
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowDown" && hits.length) { active = (active + 1) % hits.length; render(); e.preventDefault(); }
+      else if (e.key === "ArrowUp" && hits.length) { active = (active - 1 + hits.length) % hits.length; render(); e.preventDefault(); }
+      else if (e.key === "Enter" && hits[active]) { location.href = root + "items/" + hits[active].slug + "/"; e.preventDefault(); }
+      else if (e.key === "Escape") { hits = []; render(); }
+    });
+    box.addEventListener("submit", function (e) { e.preventDefault(); if (hits[active]) location.href = root + "items/" + hits[active].slug + "/"; });
+    document.addEventListener("click", function (e) { if (!box.contains(e.target)) { hits = []; render(); } });
+    var q = new URLSearchParams(location.search).get("q");
+    if (q && box.hasAttribute("data-from-url")) { input.value = q; update(); }
+  }
+
+  // ------------------------------------------------------------ chart
+  // The same drawing as build.py's chart_svg().
+  function chart(points, last, first, d0) {
+    var W = 720, H = 240, L = 12, R = 88, T = 16, B = 30;
+    if (points.length < 2) return '<p class="chart-empty">' + esc(cfg.texts.noHistory) + "</p>";
+    var lo = Infinity, hi = -Infinity;
+    points.forEach(function (p) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); });
+    var span = Math.max(hi - lo, hi * 0.04, 1);
+    lo = Math.max(0, lo - span * 0.12); hi = hi + span * 0.12;
+    var x0 = Math.min(first, points[0][0]);
+    function x(d) { return L + (W - L - R) * (last === x0 ? 1 : (d - x0) / (last - x0)); }
+    function y(v) { return T + (H - T - B) * (1 - (v - lo) / (hi - lo)); }
+    var line = points.map(function (p, i) { return (i ? "L" : "M") + x(p[0]).toFixed(1) + " " + y(p[1]).toFixed(1); }).join(" ");
+    var area = line + " L" + x(points[points.length - 1][0]).toFixed(1) + " " + (H - B) + " L" + x(points[0][0]).toFixed(1) + " " + (H - B) + " Z";
+    var grid = "";
+    for (var i = 0; i < 3; i++) {
+      var v = lo + (hi - lo) * (i + 0.5) / 3, yy = y(v).toFixed(1);
+      grid += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy + '" y2="' + yy + '"/><text class="ylab" x="' + (W - R + 8) + '" y="' + (+yy + 4) + '">' + money(v).replace(/<[^>]+>/g, "") + "</text>";
+    }
+    function date(d) {
+      var t = new Date(Date.parse(d0 + "T00:00:00Z") + d * 864e5);
+      return t.getUTCDate() + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][t.getUTCMonth()];
+    }
+    var lp = points[points.length - 1];
+    return '<svg class="chart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + esc(cfg.texts.chartLabel) + '">' + grid +
+      '<path class="area" d="' + area + '"/><path class="line" d="' + line + '"/><circle class="dot" cx="' + x(lp[0]).toFixed(1) + '" cy="' + y(lp[1]).toFixed(1) + '" r="4"/>' +
+      '<text class="xlab" x="' + L + '" y="' + (H - 8) + '">' + date(x0) + '</text><text class="xlab end" x="' + (W - R) + '" y="' + (H - 8) + '">' + date(last) + "</text></svg>";
+  }
+
+  // ------------------------------------------------------------ the hub
+  var data = null;
+  function hub() {
+    var lists = document.querySelectorAll("[data-list]");
+    if (!lists.length) return;
+    function row(kind, r, names) {
+      var n = names[r[0]];
+      if (!n) return "";
+      var a = '<a class="q' + n[2] + '" href="' + root + "items/" + n[1] + '/">' + esc(n[0]) + "</a>", v;
+      if (kind === "traded") v = r[1].toFixed(1) + " " + esc(cfg.texts.perDay) + " · " + money(r[2]);
+      else if (kind === "risers" || kind === "fallers") v = '<b class="' + (r[1] >= 0 ? "up" : "down") + '">' + pct(r[1]) + "</b> · " + money(r[2]);
+      else if (kind === "vendor") v = money(r[1]) + ' <span class="vs">' + esc(cfg.texts.vsMerchant) + " " + money(r[2]) + "</span>";
+      else if (kind === "under") v = money(r[1]) + ' <span class="vs">' + esc(cfg.texts.merchantPays) + " " + money(r[2]) + "</span>";
+      else v = money(r[1]) + ' <span class="vs">' + esc(cfg.texts.usual) + " " + money(r[2]) + "</span>";
+      return "<li>" + a + '<span class="val">' + v + "</span></li>";
+    }
+    function show(key) {
+      document.querySelectorAll("[data-house-label]").forEach(function (el) { el.textContent = label(key); });
+      var go = function (d) {
+        lists.forEach(function (ul) {
+          var kind = ul.getAttribute("data-list"), items = (d.lists[key] || {})[kind] || [];
+          ul.innerHTML = items.map(function (r) { return row(kind, r, d.names); }).join("") || '<li class="none">' + esc(cfg.texts.none) + "</li>";
+        });
+      };
+      if (key === cfg.def && !data) return;  // the HTML already shows it
+      if (data) go(data);
+      else fetch(root + "prices/data.json").then(function (r) { return r.json(); }).then(function (d) { data = d; go(d); });
+    }
+    listeners.push(show);
+    show(chosen());
+  }
+
+  // ------------------------------------------------------------ an item
+  // build.py's pack_series(): "<first day>|<value>,<value>,,<value>", base 36.
+  function unpack(packed) {
+    if (!packed) return [];
+    var parts = packed.split("|"), d = parseInt(parts[0], 36), out = [];
+    parts[1].split(",").forEach(function (v, i) { if (v) out.push([d + i, parseInt(v, 36)]); });
+    return out;
+  }
+  function item() {
+    var el = document.getElementById("item-data");
+    if (!el) return;
+    var d = JSON.parse(el.textContent), T = cfg.texts;
+    function show(key) {
+      var r = d.rows[key];
+      document.querySelectorAll("tr[data-house]").forEach(function (tr) {
+        var on = tr.getAttribute("data-house") === key;
+        tr.classList.toggle("current", on);
+        if (on) tr.setAttribute("aria-current", "true"); else tr.removeAttribute("aria-current");
+      });
+      document.querySelectorAll("[data-house-label]").forEach(function (x) { x.textContent = label(key); });
+      var glance = document.getElementById("glance"), sum = document.getElementById("ip-summary"), verdict = document.getElementById("ip-verdict"), spread = document.getElementById("ip-spread");
+      if (!r) {
+        glance.innerHTML = '<p class="none">' + esc(T.notHere) + "</p>";
+        sum.textContent = T.notHere; verdict.innerHTML = ""; spread.innerHTML = ""; spread.hidden = true;
+        document.getElementById("ip-chart").innerHTML = '<p class="chart-empty">' + esc(T.noHistory) + "</p>";
+        return;
+      }
+      var market = r[0], low = r[1], qty = r[2], sales = r[4], median = r[5], ch = r[6], now = r[7];
+      var cells = [[T.market, money(market)], [T.lowest, money(low)], [T.onSale, now ? qty.toLocaleString("en-US") : "—"],
+        [T.soldDay, sales === null ? "—" : sales.toFixed(1)], [T.change7, ch === null ? "—" : '<b class="' + (ch >= 0 ? "up" : "down") + '">' + pct(ch) + "</b>"],
+        [T.median30, median === null ? "—" : money(median)]];
+      glance.innerHTML = cells.map(function (c) { return "<div><dt>" + esc(c[0]) + "</dt><dd>" + c[1] + "</dd></div>"; }).join("");
+      var s = T.sellsFor.replace("{price}", money(market).replace(/<[^>]+>/g, "")).replace("{house}", label(key));
+      s += sales === null ? T.salesUnknown : T.salesPerDay.replace("{n}", sales.toFixed(1));
+      if (median) {
+        var p = (market / median - 1) * 100;
+        s += Math.abs(p) < 0.5 ? T.atMedian : T.vsMedian.replace("{pct}", Math.abs(p).toFixed(0)).replace("{dir}", p > 0 ? T.above : T.below);
+      } else s += ".";
+      if (!now) s = T.notNow.replace("{house}", label(key));
+      sum.textContent = s;
+      var net = market * (1 - cut(key));
+      if (!d.v) verdict.innerHTML = "<strong>" + esc(T.vendorNone) + "</strong>";
+      else if (net > d.v) verdict.innerHTML = "<strong>" + esc(T.vendorAuction) + "</strong> " + T.vendorAuctionText.replace("{net}", money(net)).replace("{v}", money(d.v)).replace("{cut}", Math.round(cut(key) * 100));
+      else verdict.innerHTML = "<strong>" + esc(T.vendorMerchant) + "</strong> " + T.vendorMerchantText.replace("{net}", money(net)).replace("{v}", money(d.v)).replace("{cut}", Math.round(cut(key) * 100));
+      var sp = d.spread[key];
+      spread.hidden = !sp;
+      if (sp) spread.innerHTML = T.spread.replace("{buy}", esc(label(sp[0]))).replace("{sell}", esc(label(sp[1]))).replace("{gain}", money(sp[2]));
+      document.getElementById("ip-chart").innerHTML = chart(unpack(d.series[key]), d.last, d.first, d.d0);
+    }
+    listeners.push(show);
+    if (chosen() !== cfg.def) show(chosen());
+  }
+
+  document.querySelectorAll(".house-picker").forEach(initPicker);
+  document.querySelectorAll(".price-search").forEach(initSearch);
+  hub();
+  item();
+})();

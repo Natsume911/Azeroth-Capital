@@ -8,7 +8,10 @@ it, and exits with 1 on any problem:
 - no two pages share a title or a description;
 - every JSON-LD block parses;
 - every page's share image (og:image, twitter:image) is a file of the site;
-- every sitemap address, llms.txt link and _redirects target exists.
+- every sitemap address (sitemap.xml is an index of sitemaps), llms.txt
+  link and _redirects target exists;
+- the price pages' JSON files parse, and the site stays under the file
+  budget (Cloudflare Pages takes 20,000 files).
 
     python3 site/check.py
     SITE_DIST=/tmp/old python3 site/check.py --stubs   # the redirect pages
@@ -24,6 +27,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DIST = os.environ.get("SITE_DIST") or os.path.join(HERE, "dist")
 SITE = (os.environ.get("SITE_URL") or "https://azerothcapital.com/").rstrip("/") + "/"
 errors = []
+FILE_BUDGET = 19_000
+# Pages without a Markdown twin, for the file budget: an item's page and the
+# A-to-Z lists of the price pages.
+NO_TWIN = re.compile(r"^(?:items/[^/]+|prices/[^/]+)/index\.html$")
 
 
 class Parsed(html.parser.HTMLParser):
@@ -150,7 +157,7 @@ for full, p in sorted(pages.items()):
         target = to_file(alt, base)
         if target is None or not os.path.isfile(target[0]):
             errors.append(f"{rel}: alternate {alt} has no file")
-    if not p.markdown:
+    if not p.markdown and not NO_TWIN.match(rel.replace(os.sep, "/")):
         errors.append(f"{rel}: no Markdown twin")
     for seen, value, what in ((titles, p.title.strip(), "title"), (descriptions, p.description.strip(), "description")):
         if not value:
@@ -163,6 +170,23 @@ for full, p in sorted(pages.items()):
 if not stubs:
     with open(os.path.join(DIST, "sitemap.xml"), encoding="utf-8") as f:
         sitemap = f.read()
+    if "<sitemapindex" in sitemap:
+        parts = re.findall(r"<loc>([^<]+)</loc>", sitemap)
+        if not parts:
+            errors.append("sitemap.xml: an index with no sitemap")
+        sitemap = ""
+        for loc in parts:
+            target = to_file(loc, SITE)
+            if target is None or not os.path.isfile(target[0]):
+                errors.append(f"sitemap.xml: {loc} has no file")
+                continue
+            with open(target[0], encoding="utf-8") as f:
+                part = f.read()
+            if "<urlset" not in part:
+                errors.append(f"sitemap.xml: {loc} is not a urlset")
+            if part.count("<url>") > 50_000:
+                errors.append(f"sitemap.xml: {loc} has more than 50,000 addresses")
+            sitemap += part
     locs = re.findall(r"<loc>([^<]+)</loc>", sitemap) + re.findall(r'hreflang="[^"]+" href="([^"]+)"', sitemap)
     for loc in locs:
         target = to_file(loc, SITE)
@@ -184,9 +208,27 @@ if not stubs:
                 if not os.path.isfile(os.path.join(DIST, dst.lstrip("/"), "index.html")):
                     errors.append(f"_redirects: {dst} has no page")
 
+ITEM_PAGE_BUDGET = 40_000
+for folder, _dirs, names in os.walk(os.path.join(DIST, "items")):
+    if "index.html" in names and os.path.getsize(os.path.join(folder, "index.html")) > ITEM_PAGE_BUDGET:
+        errors.append(f"{os.path.relpath(folder, DIST)}/index.html: over {ITEM_PAGE_BUDGET} bytes")
+files = sum(len(names) for _d, _s, names in os.walk(DIST))
+if files >= FILE_BUDGET:
+    errors.append(f"{files} files: over the budget of {FILE_BUDGET}")
+for name in ("prices/search.json", "prices/data.json"):
+    path = os.path.join(DIST, name)
+    if os.path.isfile(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                json.load(f)
+        except ValueError as e:
+            errors.append(f"{name}: does not parse: {e}")
+    elif not stubs and os.path.isdir(os.path.join(DIST, "items")):
+        errors.append(f"{name}: missing")
+
 checked = len(pages)
 if errors:
     print("\n".join(errors))
     print(f"{len(errors)} problems in {checked} pages")
     sys.exit(1)
-print(f"site check: {checked} pages, no problems")
+print(f"site check: {checked} pages, {files} files, no problems")
