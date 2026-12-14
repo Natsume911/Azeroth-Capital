@@ -35,6 +35,7 @@ jobs:
       github.event_name == 'workflow_run' &&
       github.event.workflow_run.event == 'release' &&
       github.event.workflow_run.conclusion == 'success' &&
+      startsWith(github.event.workflow_run.head_branch, 'v') &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     env:
@@ -55,7 +56,8 @@ jobs:
         if: steps.ready.outputs.ok == 'true'
         run: |
           set -euo pipefail
-          case "$TAG" in v[0-9]*) ;; *) TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name) ;; esac
+          # Only version tags are announced (never the market data's release).
+          case "$TAG" in v[0-9]*) ;; *) echo "Not a version tag ($TAG): nothing announced."; exit 0 ;; esac
           VERSION="${TAG#v}"
           # The bold title of each bullet of this version's CHANGELOG section.
           POINTS=$(awk -v v="## $VERSION" '

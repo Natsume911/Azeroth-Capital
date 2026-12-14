@@ -28,7 +28,10 @@ env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
 jobs:
+  # Only version tags (v0.13.0) are built: other tags, such as the market
+  # data's draft release, never start a build.
   release:
+    if: startsWith(github.event.inputs.tag || github.ref_name, 'v')
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
@@ -75,6 +78,7 @@ jobs:
 
   # The Windows companion, attached to the same release.
   windows:
+    if: startsWith(github.event.inputs.tag || github.ref_name, 'v')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5

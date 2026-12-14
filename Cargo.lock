@@ -216,6 +216,9 @@ dependencies = [
  "capital-engine",
  "capital-sources",
  "clap",
+ "flate2",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

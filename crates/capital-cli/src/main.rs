@@ -7,6 +7,8 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+mod market_data;
+
 use capital_core::market::MarketKey;
 use capital_core::money::{format_money, parse_money};
 use capital_engine::{Engine, MarketSort, RefreshOutcome};
@@ -316,6 +318,10 @@ enum Command {
         #[arg(long)]
         language: Option<String>,
     },
+    /// The website's public market data, for the project's hourly job:
+    /// every Forever house read with the project's own API client.
+    #[command(name = "market-data", subcommand)]
+    MarketData(market_data::MarketData),
     /// Keep the game in sync, in the background: install or update the addon,
     /// download prices every hour, and each time the game saves (/reload,
     /// logout) import its data and write the addon's prices and lists.
@@ -438,9 +444,18 @@ fn now() -> i64 {
 }
 
 fn credentials() -> Option<Credentials> {
-    let id = std::env::var("BLIZZARD_CLIENT_ID").ok()?;
-    let secret = std::env::var("BLIZZARD_CLIENT_SECRET").ok()?;
-    Some(Credentials { client_id: id, client_secret: secret })
+    credentials_from(std::env::var("BLIZZARD_CLIENT_ID").ok(), std::env::var("BLIZZARD_CLIENT_SECRET").ok())
+}
+
+/// The client ID and secret without any whitespace (a value pasted with a
+/// line break or a space is refused by Battle.net); `None` when either is
+/// missing or empty.
+fn credentials_from(id: Option<String>, secret: Option<String>) -> Option<Credentials> {
+    let clean = |s: String| -> Option<String> {
+        let s: String = s.chars().filter(|c| !c.is_whitespace()).collect();
+        (!s.is_empty()).then_some(s)
+    };
+    Some(Credentials { client_id: clean(id?)?, client_secret: clean(secret?)? })
 }
 
 /// An amount of gold: a plain number is gold (`300`), else as `money_arg`.
@@ -1553,6 +1568,10 @@ fn pct(v: Option<f64>) -> String {
 }
 
 fn run(cli: Cli) -> Result<(), String> {
+    // Needs no database (it runs on a build machine).
+    if let Command::MarketData(cmd) = &cli.command {
+        return market_data::run(cmd);
+    }
     let db = cli.db.clone().unwrap_or_else(default_db);
     let engine = Engine::open(&db).map_err(|e| e.to_string())?;
     let market: MarketKey = match &cli.market {
@@ -1947,6 +1966,7 @@ fn run(cli: Cli) -> Result<(), String> {
             println!("Market {}, game folder {}, language {}.", s.market().id(), folder.display(), s.language);
             println!("Prices: Data by Umbral Market (https://umbralmarket.com/forever). Now run: capital sync");
         }
+        Command::MarketData(_) => unreachable!("handled before the database opens"),
         Command::Sync { game, once } => {
             let game = game_folder(&engine, game)?;
             if let Some(source) = bundled_addon() {
@@ -2233,6 +2253,14 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn credentials_lose_their_whitespace() {
+        let c = credentials_from(Some(" abc123 ".into()), Some("s3cret\n".into())).unwrap();
+        assert_eq!((c.client_id.as_str(), c.client_secret.as_str()), ("abc123", "s3cret"));
+        assert!(credentials_from(Some("abc".into()), Some("\r\n".into())).is_none());
+        assert!(credentials_from(None, Some("s".into())).is_none());
+    }
 
     #[test]
     fn days_are_read_and_shown_in_utc() {

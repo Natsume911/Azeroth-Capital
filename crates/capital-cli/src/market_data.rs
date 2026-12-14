@@ -1,0 +1,191 @@
+//! `capital market-data`: the website's public market data, written as
+//! gzip-compressed JSON (`index`, `current`, `history` and the private
+//! `state`) for the project's hourly job (`.github/workflows/market.yml`).
+//! The format is in `docs/MARKET-DATA.md`.
+
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use clap::Subcommand;
+use flate2::read::GzDecoder;
+use flate2::write::GzEncoder;
+use flate2::Compression;
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+
+use capital_core::market::Region;
+use capital_core::Timestamp;
+use capital_sources::http::UreqClient;
+use capital_sources::marketdata::{collect, synthetic, Clock, CollectOptions, Previous};
+
+/// Requests name the project and its site; never a player.
+const USER_AGENT: &str = concat!("AzerothCapital/", env!("CARGO_PKG_VERSION"), " (market data; +https://azerothcapital.com)");
+
+/// The files, in the order they are written.
+pub const FILES: [&str; 4] = ["index.json.gz", "current.json.gz", "history.json.gz", "state.json.gz"];
+
+#[derive(Subcommand)]
+pub enum MarketData {
+    /// Read every WoW Forever auction house of the regions with the API
+    /// client in BLIZZARD_CLIENT_ID / BLIZZARD_CLIENT_SECRET (the project's
+    /// own, never a player's) and write index, current, history and state
+    /// (.json.gz) into --out.
+    Collect {
+        /// Folder the four files are written to (created if missing).
+        #[arg(long)]
+        out: PathBuf,
+        /// Regions to read; those that do not serve Forever are skipped.
+        #[arg(long, value_delimiter = ',', default_value = "us,eu,kr,tw")]
+        regions: Vec<String>,
+        /// The last run's folder: history, sales and names continue from it.
+        #[arg(long)]
+        previous: Option<PathBuf>,
+        /// New item names asked at most per run.
+        #[arg(long, default_value_t = 3_000)]
+        max_lookups: usize,
+        /// Seconds after which no more item names are asked this run.
+        #[arg(long, default_value_t = 2_700)]
+        time_budget: u64,
+    },
+    /// Fictional data in the same files, to build the website without the
+    /// API: invented items over six houses in two regions.
+    #[command(hide = true)]
+    Synthetic {
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long, default_value_t = 300)]
+        items: usize,
+        #[arg(long, default_value_t = 30)]
+        days: usize,
+    },
+}
+
+struct RealClock {
+    started: Instant,
+    budget: Duration,
+}
+
+impl Clock for RealClock {
+    fn now(&self) -> Timestamp {
+        super::now()
+    }
+    fn sleep_ms(&self, ms: u64) {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+    fn out_of_time(&self) -> bool {
+        self.started.elapsed() >= self.budget
+    }
+}
+
+pub fn run(cmd: &MarketData) -> Result<(), String> {
+    match cmd {
+        MarketData::Collect { out, regions, previous, max_lookups, time_budget } => {
+            let creds = super::credentials().ok_or("set BLIZZARD_CLIENT_ID and BLIZZARD_CLIENT_SECRET (the project's own Battle.net API client)")?;
+            let regions = regions.iter().map(|r| r.parse::<Region>().map_err(|e| e.to_string())).collect::<Result<Vec<_>, _>>()?;
+            let before = match previous {
+                Some(dir) => read_previous(dir),
+                None => Previous::default(),
+            };
+            let opts = CollectOptions { regions, max_lookups: *max_lookups, ..CollectOptions::default() };
+            let clock = RealClock { started: Instant::now(), budget: Duration::from_secs(*time_budget) };
+            let http = UreqClient::new(USER_AGENT);
+            let output = collect(&http, &creds, before, &opts, &clock).map_err(|e| e.to_string())?;
+            for line in &output.report {
+                println!("{line}");
+            }
+            if output.current.houses.is_empty() {
+                return Err("no auction house could be read, and none was kept from an earlier run".into());
+            }
+            std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+            let sizes = [
+                write_gz(&out.join(FILES[0]), &output.index)?,
+                write_gz(&out.join(FILES[1]), &output.current)?,
+                write_gz(&out.join(FILES[2]), &output.history)?,
+                write_gz(&out.join(FILES[3]), &output.state)?,
+            ];
+            for (name, size) in FILES.iter().zip(sizes) {
+                println!("{name}: {}", kib(size));
+            }
+            println!("{} houses, {} items named of {}", output.index.houses.len(), output.index.items.values().filter(|m| m.name.is_some()).count(), output.index.items.len());
+        }
+        MarketData::Synthetic { out, items, days } => {
+            let (index, current, history) = synthetic(*items, *days, super::now());
+            std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+            let sizes = [write_gz(&out.join(FILES[0]), &index)?, write_gz(&out.join(FILES[1]), &current)?, write_gz(&out.join(FILES[2]), &history)?];
+            for (name, size) in FILES.iter().zip(sizes) {
+                println!("{name}: {}", kib(size));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The last run's files; a missing or unreadable one starts afresh (and
+/// says so).
+fn read_previous(dir: &Path) -> Previous {
+    fn read<T: DeserializeOwned>(path: PathBuf) -> Option<T> {
+        let value = read_gz(&path);
+        if value.is_none() && path.exists() {
+            eprintln!("warning: {} could not be read; starting it afresh", path.display());
+        }
+        value
+    }
+    Previous { index: read(dir.join(FILES[0])), current: read(dir.join(FILES[1])), history: read(dir.join(FILES[2])), state: read(dir.join(FILES[3])) }
+}
+
+/// Writes `value` as compact gzip-compressed JSON, through a temporary file
+/// so a reader never sees half a file. Returns the size written.
+pub fn write_gz<T: Serialize>(path: &Path, value: &T) -> Result<u64, String> {
+    let json = serde_json::to_vec(value).map_err(|e| e.to_string())?;
+    let mut gz = GzEncoder::new(Vec::new(), Compression::best());
+    gz.write_all(&json).map_err(|e| e.to_string())?;
+    let bytes = gz.finish().map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("gz.tmp");
+    std::fs::write(&tmp, &bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(bytes.len() as u64)
+}
+
+/// Reads a file written by [`write_gz`]; `None` when it is missing or not
+/// readable.
+pub fn read_gz<T: DeserializeOwned>(path: &Path) -> Option<T> {
+    let file = std::fs::File::open(path).ok()?;
+    let mut json = Vec::new();
+    GzDecoder::new(file).read_to_end(&mut json).ok()?;
+    serde_json::from_slice(&json).ok()
+}
+
+fn kib(bytes: u64) -> String {
+    format!("{:.1} KiB", bytes as f64 / 1024.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use capital_sources::marketdata::{Current, History, Index, State};
+
+    #[test]
+    fn files_round_trip_compressed() {
+        let dir = std::env::temp_dir().join(format!("capital-market-data-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (index, current, history) = synthetic(20, 5, 1_796_688_000);
+        write_gz(&dir.join(FILES[0]), &index).unwrap();
+        write_gz(&dir.join(FILES[1]), &current).unwrap();
+        let size = write_gz(&dir.join(FILES[2]), &history).unwrap();
+        assert!(size > 0);
+        // Gzip, not plain JSON.
+        assert_eq!(&std::fs::read(dir.join(FILES[1])).unwrap()[..2], &[0x1f, 0x8b]);
+        let back = read_previous(&dir);
+        assert_eq!(back.index, Some(index));
+        assert_eq!(back.current, Some(current));
+        assert_eq!(back.history, Some(history));
+        assert_eq!(back.state, None, "no state file: started afresh");
+        assert!(read_gz::<Index>(&dir.join("missing.json.gz")).is_none());
+        std::fs::write(dir.join("broken.json.gz"), b"not gzip").unwrap();
+        assert!(read_gz::<State>(&dir.join("broken.json.gz")).is_none());
+        assert!(read_gz::<Current>(&dir.join(FILES[2])).is_none(), "a history is not a current");
+        let _: Option<History> = read_gz(&dir.join(FILES[2]));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

@@ -1,0 +1,99 @@
+name: Market data
+
+# Every hour: every WoW Forever auction house of every region read from
+# Blizzard's Game Data API with the project's own API client (repository
+# secrets BLIZZARD_MARKET_CLIENT_ID and BLIZZARD_MARKET_CLIENT_SECRET, a
+# client of its own, never a player's), aggregated with the engine's
+# statistics and kept as four files on the draft release `market-data`
+# (index, current, history and the private state the next run continues
+# from). The website reads the first three; see docs/MARKET-DATA.md.
+#
+# The release is a draft: drafts trigger no release event, are not public
+# and do not appear as the latest release.
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: market
+  cancel-in-progress: false
+
+env:
+  TAG: market-data
+
+jobs:
+  collect:
+    if: github.repository == 'Natsume911/Azeroth-Capital'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      MARKET_ID: ${{ secrets.BLIZZARD_MARKET_CLIENT_ID }}
+      MARKET_SECRET: ${{ secrets.BLIZZARD_MARKET_CLIENT_SECRET }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: API client set up?
+        id: ready
+        run: |
+          if [ -n "$MARKET_ID" ] && [ -n "$MARKET_SECRET" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No market data collected: the secrets BLIZZARD_MARKET_CLIENT_ID and BLIZZARD_MARKET_CLIENT_SECRET are missing."
+          fi
+      - if: steps.ready.outputs.ok == 'true'
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - if: steps.ready.outputs.ok == 'true'
+        name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+      - if: steps.ready.outputs.ok == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: market-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: market-${{ runner.os }}-
+      - if: steps.ready.outputs.ok == 'true'
+        name: Build the collector
+        run: cargo build --release --locked -p capital-cli
+      # The last run's files (none on the very first run): the draft
+      # release is made the first time. It is looked up through the API, so
+      # it is never made twice; if its files cannot be downloaded the run
+      # stops (starting afresh would wipe the history).
+      - if: steps.ready.outputs.ok == 'true'
+        name: Last run's files
+        run: |
+          mkdir -p previous
+          assets=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '[.[] | select(.tag_name == env.TAG)][0] | if . == null then "none" else (.assets | length | tostring) end')
+          case "$assets" in
+            none)
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --title "Market data (automatic)" \
+                --notes "Hourly market data for azerothcapital.com; not a software release." ;;
+            0) echo "The release has no files yet: starting afresh." ;;
+            *) gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.json.gz' --dir previous --clobber ;;
+          esac
+          ls -l previous
+      # The secrets are passed without any whitespace (a value pasted with
+      # a line break would be refused by Battle.net).
+      - if: steps.ready.outputs.ok == 'true'
+        name: Collect
+        run: |
+          BLIZZARD_CLIENT_ID=$(printf '%s' "$MARKET_ID" | tr -d '[:space:]')
+          BLIZZARD_CLIENT_SECRET=$(printf '%s' "$MARKET_SECRET" | tr -d '[:space:]')
+          export BLIZZARD_CLIENT_ID BLIZZARD_CLIENT_SECRET
+          ./target/release/capital market-data collect --out out --previous previous --time-budget 2400
+      - if: steps.ready.outputs.ok == 'true'
+        name: Publish the files
+        run: |
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            out/index.json.gz out/current.json.gz out/history.json.gz out/state.json.gz
+          ls -l out

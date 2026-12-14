@@ -17,6 +17,9 @@
 //!   API: the sales of every hour measured at each house, the cheapest ask
 //!   of every hour, item histories of 30 days and daily candles. Polled at
 //!   most once an hour per house; item histories one at a time.
+//! * [`marketdata`]: the website's public market data: every Forever house
+//!   of every region read hourly with the project's own Battle.net client
+//!   (never a user's), aggregated with the engine's statistics.
 //!
 //! Providers never persist anything: they return domain values and the
 //! engine decides what to store. All requests go to a fixed allowlist of
@@ -27,6 +30,7 @@ pub mod eglink;
 pub mod http;
 pub mod houses;
 pub mod journal;
+pub mod marketdata;
 pub mod notify;
 pub mod profile;
 pub mod tk;

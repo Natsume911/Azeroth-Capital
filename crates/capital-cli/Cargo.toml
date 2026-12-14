@@ -17,3 +17,7 @@ capital-core.workspace = true
 capital-engine.workspace = true
 capital-sources.workspace = true
 clap.workspace = true
+# The market data files are written and read gzip-compressed.
+flate2 = "1"
+serde.workspace = true
+serde_json.workspace = true

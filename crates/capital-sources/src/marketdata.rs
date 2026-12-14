@@ -1,0 +1,787 @@
+//! The website's public market data (azerothcapital.com).
+//!
+//! Every hour every WoW Forever auction house of every region that serves
+//! Forever (four rulesets × Alliance, Horde and Blackwater) is read from
+//! Blizzard's Game Data API with the **project's own** API client, never a
+//! player's. The listings are aggregated with the engine's own statistics
+//! ([`capital_core::auctions::aggregate`], the market value the app shows)
+//! and written as three compact files the website reads, plus a private
+//! state the next run continues from:
+//!
+//! * [`Index`] (`index.json`): the houses and the items' names and kinds;
+//! * [`Current`] (`current.json`): each item at each house now, as
+//!   `[market, min, quantity, auctions, sales_per_day]`;
+//! * [`History`] (`history.json`): one point a day per item and house for
+//!   90 days, `[day_index, market, min, quantity]`: the day's median of the
+//!   hourly market values, its lowest price and its median quantity;
+//! * [`State`] (`state.json`): the last scan of each house (to infer the
+//!   hour's sales), the hours of sales of the last day and a half, the
+//!   day's hourly samples, the HTTP validators and the items whose name the
+//!   API does not know (asked again after a week).
+//!
+//! Sales a day come from consecutive scans with the engine's own inference
+//! ([`capital_core::velocity::infer_sales`]): an auction that disappears
+//! before it could expire was bought, unless the book shows it was
+//! withdrawn or posted again. They are `null` until 12 hours of
+//! comparable scans exist within the last 24, and scaled to a day from the
+//! hours observed. Scans that look partial or reset (weekly maintenance)
+//! are not compared. Random-suffix variants ("of the Bear") are left out:
+//! they are not priced as their base item.
+//!
+//! The format is documented in `docs/MARKET-DATA.md`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+use capital_core::auctions::PriceQuote;
+use capital_core::item::{clean_text, Quality, MAX_NAME};
+use capital_core::market::{House, MarketKey, Region};
+use capital_core::velocity::{infer_sales, scan_anomaly, RawAuction, TimeLeft};
+use capital_core::{ItemId, Timestamp};
+
+use crate::blizzard::{days_from_civil, AccessToken, Blizzard, Credentials};
+use crate::houses::HouseMap;
+use crate::http::HttpClient;
+use crate::{FetchedMarket, MarketFetch, Result, SourceError};
+
+/// The files' format version.
+pub const VERSION: u32 = 1;
+/// Days of history kept.
+pub const HISTORY_DAYS: i64 = 90;
+/// Sales a day are measured over the last day…
+pub const SALES_WINDOW: i64 = 86_400;
+/// …from at least this many hours of comparable scans.
+pub const SALES_MIN_OBSERVED: i64 = 12 * 3_600;
+/// Hours of sales kept in the state.
+pub const SALES_KEEP: i64 = 36 * 3_600;
+/// Two scans further apart than this are not compared (no auction band
+/// guarantees more).
+pub const MAX_GAP: i64 = 12 * 3_600;
+/// An item whose name the API does not know is asked again after a week.
+pub const META_RETRY: i64 = 7 * 86_400;
+const DAY: i64 = 86_400;
+
+/// An item at a house now: market value, lowest price, units listed,
+/// auctions, units sold a day (`None` until measured).
+pub type Row = (i64, i64, u64, u32, Option<f64>);
+/// One day of an item at a house: index into [`History::days`], the day's
+/// median market value, its lowest price and its median quantity.
+pub type Point = (u32, i64, i64, u64);
+
+/// A house in [`Index::houses`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HouseInfo {
+    /// `eu-normal-alliance`.
+    pub key: String,
+    pub region: String,
+    pub ruleset: String,
+    /// `alliance`, `horde` or `blackwater`.
+    pub faction: String,
+    /// When the house's listings were taken (RFC 3339, UTC).
+    pub updated: String,
+}
+
+/// An item's name and kind in [`Index::items`]. `name` is `None` while the
+/// API does not know the item.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ItemMeta {
+    pub name: Option<String>,
+    pub name_it: Option<String>,
+    /// 0 poor … 5 legendary (6 artifact).
+    pub quality: Option<u8>,
+    pub class: Option<String>,
+    pub subclass: Option<String>,
+    /// What a merchant pays for one, copper.
+    pub vendor: Option<i64>,
+    /// Units per stack, when the API says (1 for items that do not stack).
+    pub stack: Option<u32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Index {
+    pub version: u32,
+    pub updated: String,
+    pub houses: Vec<HouseInfo>,
+    pub items: BTreeMap<ItemId, ItemMeta>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Current {
+    pub updated: String,
+    pub houses: BTreeMap<String, BTreeMap<ItemId, Row>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct History {
+    pub days: Vec<String>,
+    pub houses: BTreeMap<String, BTreeMap<ItemId, Vec<Point>>>,
+}
+
+/// What the next run continues from (not published).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct State {
+    pub version: u32,
+    pub houses: BTreeMap<String, HouseState>,
+    /// Items the API does not know, with when they were last asked.
+    #[serde(default)]
+    pub misses: BTreeMap<ItemId, Timestamp>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct HouseState {
+    /// When the last scan was taken.
+    pub taken_at: Timestamp,
+    /// `Last-Modified` of the two documents, for `If-Modified-Since`.
+    #[serde(default)]
+    pub validators: Vec<(String, String)>,
+    /// The last scan's base-item auctions: id, item, quantity, unit price,
+    /// time-left band (0 short … 3 very long).
+    #[serde(default)]
+    pub auctions: Vec<(u64, ItemId, u64, i64, u8)>,
+    /// Sales between scans: (end, seconds, units by item).
+    #[serde(default)]
+    pub sales: Vec<(Timestamp, i64, BTreeMap<ItemId, u64>)>,
+    /// The UTC day the samples belong to.
+    #[serde(default)]
+    pub day: String,
+    /// The day's hourly samples: (market value, quantity).
+    #[serde(default)]
+    pub samples: BTreeMap<ItemId, Vec<(i64, u64)>>,
+    /// The day's lowest price.
+    #[serde(default)]
+    pub day_min: BTreeMap<ItemId, i64>,
+}
+
+/// The last run's files.
+#[derive(Clone, Debug, Default)]
+pub struct Previous {
+    pub index: Option<Index>,
+    pub current: Option<Current>,
+    pub history: Option<History>,
+    pub state: Option<State>,
+}
+
+/// A run's files and what happened, line by line.
+#[derive(Clone, Debug, Default)]
+pub struct Output {
+    pub index: Index,
+    pub current: Current,
+    pub history: History,
+    pub state: State,
+    pub report: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct CollectOptions {
+    pub regions: Vec<Region>,
+    /// New item names asked per run at most.
+    pub max_lookups: usize,
+    /// Tries after a transient failure (network, 5xx, rate limit).
+    pub retries: u32,
+    /// First wait after a failure, doubled each time (ms).
+    pub backoff_ms: u64,
+    /// Houses (and item names) read at the same time.
+    pub workers: usize,
+}
+
+impl Default for CollectOptions {
+    fn default() -> Self {
+        CollectOptions { regions: Region::ALL.to_vec(), max_lookups: 3_000, retries: 3, backoff_ms: 2_000, workers: 4 }
+    }
+}
+
+/// The time and the waits of a run, so tests run without sleeping.
+pub trait Clock: Sync {
+    fn now(&self) -> Timestamp;
+    fn sleep_ms(&self, ms: u64);
+    /// Whether item lookups must stop (the run's time budget is spent).
+    fn out_of_time(&self) -> bool {
+        false
+    }
+}
+
+/// `eu-normal-alliance`.
+pub fn house_key(region: Region, ruleset: &str, house: House) -> String {
+    format!("{region}-{ruleset}-{}", faction(house))
+}
+
+/// The website's name of a house's side: Blackwater for the neutral one.
+pub fn faction(house: House) -> &'static str {
+    match house {
+        House::Alliance => "alliance",
+        House::Horde => "horde",
+        House::Neutral => "blackwater",
+    }
+}
+
+/// Reads every house and writes the files. Fails only when no token can be
+/// had; a region or house that fails is reported and keeps its last data.
+pub fn collect(http: &dyn HttpClient, creds: &Credentials, previous: Previous, opts: &CollectOptions, clock: &dyn Clock) -> Result<Output> {
+    let start = clock.now();
+    let mut report = Vec::new();
+    let first = *opts.regions.first().ok_or_else(|| SourceError::Unsupported("no region to read".into()))?;
+    let token = retry(opts, clock, || Blizzard::new(http, first).request_token(creds, start))?;
+    let houses = HouseMap::default();
+
+    let prev_state = previous.state.unwrap_or_default();
+    let mut state = State { version: VERSION, houses: BTreeMap::new(), misses: prev_state.misses.clone() };
+    let mut current = previous.current.unwrap_or_default();
+    let mut index = previous.index.unwrap_or_default();
+    let mut history_points = history_map(previous.history.unwrap_or_default());
+    // Houses kept from earlier runs keep their state.
+    for (key, hs) in &prev_state.houses {
+        state.houses.insert(key.clone(), hs.clone());
+    }
+    let mut served: Vec<Region> = Vec::new();
+
+    // The houses to read: the rulesets each region serves (Korea and
+    // Taiwan have no RP rulesets).
+    let mut tasks: Vec<(Region, &crate::houses::RulesetHouses, House, String)> = Vec::new();
+    for &region in &opts.regions {
+        let b = Blizzard::new(http, region);
+        match retry(opts, clock, || rulesets_served(&b, &token)) {
+            Ok(Some(ids)) => {
+                served.push(region);
+                let known: Vec<_> = houses.rulesets.iter().filter(|rs| ids.contains(&rs.blizzard_ruleset_id)).collect();
+                report.push(format!("{region}: rulesets {}", known.iter().map(|rs| rs.ruleset.as_str()).collect::<Vec<_>>().join(", ")));
+                for rs in known {
+                    for house in House::ALL {
+                        tasks.push((region, rs, house, house_key(region, &rs.ruleset, house)));
+                    }
+                }
+            }
+            Ok(None) => report.push(format!("{region}: does not serve WoW Forever (skipped)")),
+            Err(e) => report.push(format!("{region}: unavailable ({e}); its last data are kept")),
+        }
+    }
+
+    // A few houses at a time; each is aggregated as soon as it arrives and
+    // its raw listings dropped, so memory holds only a few at once.
+    let results = parallel(&tasks, opts.workers, |(region, rs, house, key)| {
+        let started = std::time::Instant::now();
+        let b = Blizzard::new(http, *region);
+        let market = MarketKey::new(*region, &rs.ruleset, *house);
+        let before = prev_state.houses.get(key);
+        let validators = before.map(|h| h.validators.clone()).unwrap_or_default();
+        let fetched = retry(opts, clock, || b.fetch_market(&token, &market, &houses, &validators));
+        let secs = started.elapsed().as_secs_f64();
+        match fetched {
+            Ok(MarketFetch::NotModified) => HouseResult::NotModified,
+            Ok(MarketFetch::Fetched(f)) => {
+                let (rows, hs, note) = process_house(&f, before);
+                HouseResult::Read { rows, state: hs, note, secs }
+            }
+            Err(e) => HouseResult::Failed(e.to_string()),
+        }
+    });
+    for ((_, _, _, key), result) in tasks.iter().zip(results) {
+        match result {
+            HouseResult::NotModified => report.push(format!("{key}: not modified since the last run")),
+            HouseResult::Read { rows, state: hs, note, secs } => {
+                report.push(format!("{key}: {} auctions, {} items in {secs:.1} s{note}", hs.auctions.len(), rows.len()));
+                update_history(&mut history_points, key, &hs);
+                current.houses.insert(key.clone(), rows);
+                state.houses.insert(key.clone(), hs);
+            }
+            HouseResult::Failed(e) => report.push(format!("{key}: failed ({e}); its last data are kept")),
+        }
+    }
+
+    // Item names: the ones not known yet, most widely listed first.
+    let listed = listed_items(&current);
+    let mut wanted: Vec<(usize, ItemId)> = listed
+        .iter()
+        .filter(|(id, _)| index.items.get(id).map_or(true, |m| m.name.is_none()))
+        .filter(|(id, _)| state.misses.get(id).map_or(true, |t| start - t >= META_RETRY))
+        .map(|(id, n)| (*n, *id))
+        .collect();
+    wanted.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    let ids: Vec<ItemId> = wanted.iter().take(opts.max_lookups).map(|w| w.1).collect();
+    let meta_region = served.iter().copied().find(|r| *r == Region::Eu).or_else(|| served.first().copied());
+    let (mut named, mut missing, mut asked) = (0, 0, 0);
+    if let Some(region) = meta_region {
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let found = parallel(&ids, opts.workers, |id| {
+            if stop.load(std::sync::atomic::Ordering::Relaxed) || clock.out_of_time() {
+                return None;
+            }
+            let r = retry(opts, clock, || item_meta(&Blizzard::new(http, region), &token, *id));
+            if r.is_err() {
+                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            Some(r)
+        });
+        let mut stopped = None;
+        for (id, r) in ids.iter().zip(found) {
+            match r {
+                None => {}
+                Some(Ok(Some(meta))) => {
+                    asked += 1;
+                    index.items.insert(*id, meta);
+                    state.misses.remove(id);
+                    named += 1;
+                }
+                Some(Ok(None)) => {
+                    asked += 1;
+                    state.misses.insert(*id, start);
+                    missing += 1;
+                }
+                Some(Err(e)) => {
+                    asked += 1;
+                    stopped.get_or_insert(format!("item names: stopped at item {id} ({e}), the rest next run"));
+                }
+            }
+        }
+        if let Some(line) = stopped {
+            report.push(line);
+        } else if asked < ids.len() {
+            report.push("item names: out of time, the rest next run".into());
+        }
+    }
+    report.push(format!("item names: {asked} asked, {named} named, {missing} unknown to the API, {} still to ask", wanted.len().saturating_sub(named + missing)));
+
+    let now = clock.now();
+    let history = history_from(history_points, now);
+    // Items no longer listed nor in the history leave the index; unknown
+    // items listed now stay in it without a name.
+    let mut kept: BTreeSet<ItemId> = listed.keys().copied().collect();
+    for items in history.houses.values() {
+        kept.extend(items.keys().copied());
+    }
+    index.items.retain(|id, _| kept.contains(id));
+    for id in &kept {
+        index.items.entry(*id).or_default();
+    }
+    state.misses.retain(|id, _| kept.contains(id));
+    index.version = VERSION;
+    index.updated = rfc3339(now);
+    index.houses = current
+        .houses
+        .keys()
+        .filter_map(|key| {
+            let updated = state.houses.get(key).map(|h| rfc3339(h.taken_at)).or_else(|| index.houses.iter().find(|h| &h.key == key).map(|h| h.updated.clone()))?;
+            house_info(key, updated)
+        })
+        .collect();
+    current.updated = rfc3339(now);
+    state.version = VERSION;
+    Ok(Output { index, current, history, state, report })
+}
+
+fn retry<T>(opts: &CollectOptions, clock: &dyn Clock, mut f: impl FnMut() -> Result<T>) -> Result<T> {
+    let mut attempt = 0;
+    loop {
+        match f() {
+            Ok(v) => return Ok(v),
+            Err(e) if attempt < opts.retries && transient(&e) => {
+                let wait = match &e {
+                    SourceError::RateLimited { retry_after_secs, .. } => (*retry_after_secs).clamp(1, 30) * 1_000,
+                    _ => opts.backoff_ms.saturating_mul(1 << attempt),
+                };
+                clock.sleep_ms(wait);
+                attempt += 1;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+fn transient(e: &SourceError) -> bool {
+    match e {
+        SourceError::Http(_) | SourceError::RateLimited { .. } => true,
+        SourceError::Status { status, .. } => *status >= 500,
+        _ => false,
+    }
+}
+
+/// The rulesets a region serves for WoW Forever (its ruleset index);
+/// `None` when the region does not serve Forever.
+fn rulesets_served(b: &Blizzard, token: &AccessToken) -> Result<Option<Vec<u32>>> {
+    let resp = b.get(token, "/data/wow/ruleset/index", &b.dynamic_namespace(), &[], None)?;
+    if resp.status != 200 {
+        return Ok(None);
+    }
+    #[derive(Deserialize)]
+    struct Index {
+        #[serde(default)]
+        rulesets: Vec<Entry>,
+    }
+    #[derive(Deserialize)]
+    struct Entry {
+        id: u32,
+    }
+    let idx: Index = serde_json::from_slice(&resp.body).map_err(|e| crate::blizzard::schema(format!("ruleset index: {e}")))?;
+    Ok(Some(idx.rulesets.into_iter().map(|e| e.id).collect()))
+}
+
+/// What reading one house gave.
+enum HouseResult {
+    NotModified,
+    Read { rows: BTreeMap<ItemId, Row>, state: HouseState, note: String, secs: f64 },
+    Failed(String),
+}
+
+/// `f` on every item with `workers` threads; the results in the items'
+/// order.
+fn parallel<T: Sync, R: Send>(items: &[T], workers: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let next = AtomicUsize::new(0);
+    let out: std::sync::Mutex<Vec<Option<R>>> = std::sync::Mutex::new((0..items.len()).map(|_| None).collect());
+    std::thread::scope(|scope| {
+        for _ in 0..workers.clamp(1, items.len().max(1)) {
+            scope.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                let Some(item) = items.get(i) else { break };
+                let r = f(item);
+                out.lock().unwrap_or_else(|e| e.into_inner())[i] = Some(r);
+            });
+        }
+    });
+    out.into_inner().unwrap_or_else(|e| e.into_inner()).into_iter().map(|r| r.expect("every item was run")).collect()
+}
+
+/// An item's name and kind, from Forever's own catalogue or, for the items
+/// it does not know, the classic era's (the same ids). `None` when neither
+/// knows it.
+fn item_meta(b: &Blizzard, token: &AccessToken, id: ItemId) -> Result<Option<ItemMeta>> {
+    for namespace in [b.static_namespace(), format!("static-classic1x-{}", b.region)] {
+        let resp = b.get(token, &format!("/data/wow/item/{id}"), &namespace, &[], None)?;
+        if resp.status == 404 {
+            continue;
+        }
+        return parse_meta(&resp.body).map(Some);
+    }
+    Ok(None)
+}
+
+/// An item document asked without a locale: its texts are objects keyed by
+/// locale (`en_US`, `it_IT`…), or plain strings when a locale was asked.
+pub fn parse_meta(body: &[u8]) -> Result<ItemMeta> {
+    let v: serde_json::Value = serde_json::from_slice(body).map_err(|e| crate::blizzard::schema(format!("item: {e}")))?;
+    if v["id"].as_u64().is_none() {
+        return Err(crate::blizzard::schema("item without id".into()));
+    }
+    let english = |x: &serde_json::Value, max: usize| -> Option<String> {
+        let s = match x {
+            serde_json::Value::String(s) => Some(s.as_str()),
+            serde_json::Value::Object(m) => ["en_US", "en_GB"].iter().find_map(|l| m.get(*l).and_then(|s| s.as_str())),
+            _ => None,
+        }?;
+        let s = clean_text(s, max);
+        (!s.is_empty()).then_some(s)
+    };
+    let italian = match &v["name"] {
+        serde_json::Value::Object(m) => m.get("it_IT").and_then(|s| s.as_str()).map(|s| clean_text(s, MAX_NAME)).filter(|s| !s.is_empty()),
+        _ => None,
+    };
+    Ok(ItemMeta {
+        name: english(&v["name"], MAX_NAME),
+        name_it: italian,
+        quality: v["quality"]["type"].as_str().and_then(Quality::parse).map(Quality::index),
+        class: english(&v["item_class"]["name"], 64),
+        subclass: english(&v["item_subclass"]["name"], 64),
+        vendor: v["sell_price"].as_i64().filter(|p| *p >= 0),
+        stack: (v["is_stackable"].as_bool() == Some(false)).then_some(1),
+    })
+}
+
+fn band(t: TimeLeft) -> u8 {
+    match t {
+        TimeLeft::Short => 0,
+        TimeLeft::Medium => 1,
+        TimeLeft::Long => 2,
+        TimeLeft::VeryLong => 3,
+    }
+}
+
+fn from_band(b: u8) -> TimeLeft {
+    match b {
+        0 => TimeLeft::Short,
+        1 => TimeLeft::Medium,
+        2 => TimeLeft::Long,
+        _ => TimeLeft::VeryLong,
+    }
+}
+
+fn unpack(auctions: &[(u64, ItemId, u64, i64, u8)]) -> Vec<RawAuction> {
+    auctions
+        .iter()
+        .map(|&(id, item_id, quantity, unit_price, tl)| RawAuction { id, item_id, variant: String::new(), quantity, unit_price, time_left: from_band(tl) })
+        .collect()
+}
+
+/// One house's new scan: its rows, its next state and a note for the
+/// report.
+fn process_house(f: &FetchedMarket, before: Option<&HouseState>) -> (BTreeMap<ItemId, Row>, HouseState, String) {
+    let taken_at = f.snapshot.taken_at;
+    let raw: Vec<&RawAuction> = f.raw.as_deref().unwrap_or_default().iter().filter(|a| a.variant.is_empty()).collect();
+    let packed: Vec<(u64, ItemId, u64, i64, u8)> = raw.iter().map(|a| (a.id, a.item_id, a.quantity, a.unit_price, band(a.time_left))).collect();
+    let quotes: Vec<&PriceQuote> = f.snapshot.quotes.iter().filter(|q| q.is_base()).collect();
+    let new_scan = before.map_or(true, |b| taken_at > b.taken_at);
+
+    let mut sales: Vec<(Timestamp, i64, BTreeMap<ItemId, u64>)> =
+        before.map(|b| b.sales.iter().filter(|s| s.0 > taken_at - SALES_KEEP).cloned().collect()).unwrap_or_default();
+    let mut note = String::new();
+    if let Some(b) = before.filter(|_| new_scan) {
+        let elapsed = taken_at - b.taken_at;
+        let previous = unpack(&b.auctions);
+        let current: Vec<RawAuction> = unpack(&packed);
+        if elapsed > MAX_GAP {
+            note = format!(", {} h since the last scan: no sales compared", elapsed / 3_600);
+        } else if let Some(why) = scan_anomaly(&previous, &current) {
+            note = format!(", scan {why}: no sales compared");
+        } else {
+            let units: BTreeMap<ItemId, u64> = infer_sales(&previous, &current, elapsed).into_iter().map(|s| (s.item_id, s.units)).collect();
+            sales.push((taken_at, elapsed, units));
+        }
+    }
+    let per_day = sales_per_day(&sales, taken_at);
+    if per_day.is_none() {
+        note.push_str(", sales not measured yet");
+    }
+
+    let day = utc_day(taken_at);
+    let same_day = before.is_some_and(|b| b.day == day);
+    let mut samples = if same_day { before.map(|b| b.samples.clone()).unwrap_or_default() } else { BTreeMap::new() };
+    let mut day_min = if same_day { before.map(|b| b.day_min.clone()).unwrap_or_default() } else { BTreeMap::new() };
+    if new_scan {
+        for q in &quotes {
+            samples.entry(q.item_id).or_default().push((q.market_value, q.quantity));
+            let m = day_min.entry(q.item_id).or_insert(q.min_buyout);
+            *m = (*m).min(q.min_buyout);
+        }
+    }
+
+    let rows = quotes
+        .iter()
+        .map(|q| {
+            let sold = per_day.as_ref().map(|(units, observed)| round1(units.get(&q.item_id).copied().unwrap_or(0) as f64 * DAY as f64 / *observed as f64));
+            (q.item_id, (q.market_value, q.min_buyout, q.quantity, q.auctions, sold))
+        })
+        .collect();
+    let state = HouseState { taken_at, validators: f.validators.clone(), auctions: packed, sales, day, samples, day_min };
+    (rows, state, note)
+}
+
+/// Units sold by item over the last day and the seconds observed, when at
+/// least [`SALES_MIN_OBSERVED`] of comparable scans exist.
+fn sales_per_day(sales: &[(Timestamp, i64, BTreeMap<ItemId, u64>)], now: Timestamp) -> Option<(BTreeMap<ItemId, u64>, i64)> {
+    let recent: Vec<_> = sales.iter().filter(|s| s.0 > now - SALES_WINDOW).collect();
+    let observed: i64 = recent.iter().map(|s| s.1).sum();
+    if observed < SALES_MIN_OBSERVED {
+        return None;
+    }
+    let mut units: BTreeMap<ItemId, u64> = BTreeMap::new();
+    for s in recent {
+        for (id, n) in &s.2 {
+            *units.entry(*id).or_default() += n;
+        }
+    }
+    Some((units, observed))
+}
+
+fn round1(x: f64) -> f64 {
+    (x * 10.0).round() / 10.0
+}
+
+/// The middle value (the lower of the two middle ones for an even count).
+fn median<T: Copy + Ord>(mut v: Vec<T>) -> Option<T> {
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_unstable();
+    Some(v[(v.len() - 1) / 2])
+}
+
+type Points = BTreeMap<String, BTreeMap<ItemId, BTreeMap<String, (i64, i64, u64)>>>;
+
+fn history_map(h: History) -> Points {
+    let mut out: Points = BTreeMap::new();
+    for (house, items) in h.houses {
+        for (id, points) in items {
+            for (i, market, min, qty) in points {
+                if let Some(day) = h.days.get(i as usize) {
+                    out.entry(house.clone()).or_default().entry(id).or_default().insert(day.clone(), (market, min, qty));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Today's point of every item the house listed today.
+fn update_history(points: &mut Points, key: &str, hs: &HouseState) {
+    let house = points.entry(key.to_string()).or_default();
+    for (id, samples) in &hs.samples {
+        let (Some(market), Some(qty), Some(min)) =
+            (median(samples.iter().map(|s| s.0).collect()), median(samples.iter().map(|s| s.1).collect()), hs.day_min.get(id))
+        else {
+            continue;
+        };
+        house.entry(*id).or_default().insert(hs.day.clone(), (market, *min, qty));
+    }
+}
+
+/// The history file: the days from 89 days before `now`'s to `now`'s (or
+/// from the first day with a point), and the points within them.
+fn history_from(points: Points, now: Timestamp) -> History {
+    let today = now.div_euclid(DAY);
+    let first_kept = today - (HISTORY_DAYS - 1);
+    let earliest = points
+        .values()
+        .flat_map(|items| items.values())
+        .flat_map(|p| p.keys())
+        .filter_map(|d| day_number(d))
+        .filter(|d| *d >= first_kept && *d <= today)
+        .min()
+        .unwrap_or(today);
+    let days: Vec<String> = (earliest..=today).map(|d| utc_day(d * DAY)).collect();
+    let mut houses: BTreeMap<String, BTreeMap<ItemId, Vec<Point>>> = BTreeMap::new();
+    for (house, items) in points {
+        let mut out: BTreeMap<ItemId, Vec<Point>> = BTreeMap::new();
+        for (id, by_day) in items {
+            let kept: Vec<Point> = by_day
+                .into_iter()
+                .filter_map(|(day, (m, lo, q))| {
+                    let n = day_number(&day)?;
+                    (n >= earliest && n <= today).then(|| ((n - earliest) as u32, m, lo, q))
+                })
+                .collect();
+            if !kept.is_empty() {
+                out.insert(id, kept);
+            }
+        }
+        if !out.is_empty() {
+            houses.insert(house, out);
+        }
+    }
+    History { days, houses }
+}
+
+/// Items listed now, with in how many houses.
+fn listed_items(current: &Current) -> BTreeMap<ItemId, usize> {
+    let mut out: BTreeMap<ItemId, usize> = BTreeMap::new();
+    for items in current.houses.values() {
+        for id in items.keys() {
+            *out.entry(*id).or_default() += 1;
+        }
+    }
+    out
+}
+
+fn house_info(key: &str, updated: String) -> Option<HouseInfo> {
+    let (region, rest) = key.split_once('-')?;
+    let (ruleset, faction) = rest.rsplit_once('-')?;
+    Some(HouseInfo { key: key.to_string(), region: region.to_string(), ruleset: ruleset.to_string(), faction: faction.to_string(), updated })
+}
+
+/// `YYYY-MM-DD` (UTC) of a timestamp.
+pub fn utc_day(t: Timestamp) -> String {
+    let (y, m, d) = civil(t.div_euclid(DAY));
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// RFC 3339 (UTC, whole seconds) of a timestamp.
+pub fn rfc3339(t: Timestamp) -> String {
+    let s = t.rem_euclid(DAY);
+    format!("{}T{:02}:{:02}:{:02}Z", utc_day(t), s / 3_600, s / 60 % 60, s % 60)
+}
+
+/// Days since 1970-01-01 of a `YYYY-MM-DD` day.
+fn day_number(s: &str) -> Option<i64> {
+    let mut parts = s.splitn(3, '-');
+    let y: i64 = parts.next()?.parse().ok()?;
+    let m: i64 = parts.next()?.parse().ok()?;
+    let d: i64 = parts.next()?.parse().ok()?;
+    ((1..=12).contains(&m) && (1..=31).contains(&d)).then(|| days_from_civil(y, m, d))
+}
+
+/// (year, month, day) of a day number (H. Hinnant).
+fn civil(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+/// Fictional data in the files' shape, for building and testing the website
+/// without the API: `items` invented items over six houses in two regions
+/// and `days` days ending on `now`'s. Deterministic.
+pub fn synthetic(items: usize, days: usize, now: Timestamp) -> (Index, Current, History) {
+    let mut rng = 0x2545_f491_4f6c_dd1d_u64;
+    let mut next = move || {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        rng
+    };
+    const FIRST: [&str; 12] = ["Ember", "Frost", "Gloam", "Sun", "Moon", "Storm", "Thorn", "Ash", "Brine", "Dusk", "Iron", "Silk"];
+    const SECOND: [&str; 12] = ["Essence", "Dust", "Bloom", "Ore", "Bar", "Cloth", "Hide", "Oil", "Draught", "Shard", "Leaf", "Scale"];
+    const CLASSES: [(&str, &str); 6] =
+        [("Trade Goods", "Herb"), ("Trade Goods", "Metal & Stone"), ("Trade Goods", "Cloth"), ("Consumable", "Potion"), ("Trade Goods", "Enchanting"), ("Recipe", "Alchemy")];
+    let houses: Vec<String> = ["eu", "us"]
+        .iter()
+        .flat_map(|r| ["normal-alliance", "normal-horde", "normal-blackwater"].iter().map(move |h| format!("{r}-{h}")))
+        .collect();
+    let today = now.div_euclid(DAY);
+    let first_day = today - days.max(1) as i64 + 1;
+    let mut index = Index { version: VERSION, updated: rfc3339(now), houses: Vec::new(), items: BTreeMap::new() };
+    let mut current = Current { updated: rfc3339(now), houses: BTreeMap::new() };
+    let mut history = History { days: (first_day..=today).map(|d| utc_day(d * DAY)).collect(), houses: BTreeMap::new() };
+    for k in &houses {
+        index.houses.extend(house_info(k, rfc3339(now - (next() % 3_000) as i64)));
+    }
+    for i in 0..items {
+        let id = 900_001 + i as ItemId;
+        let (class, subclass) = CLASSES[i % CLASSES.len()];
+        let name = format!("{} {} (demo)", FIRST[i % FIRST.len()], SECOND[(i / FIRST.len()) % SECOND.len()]);
+        index.items.insert(
+            id,
+            ItemMeta {
+                name: Some(name),
+                name_it: None,
+                quality: Some((next() % 4) as u8),
+                class: Some(class.into()),
+                subclass: Some(subclass.into()),
+                vendor: Some((next() % 2_000) as i64),
+                stack: Some([1, 5, 10, 20][(next() % 4) as usize]),
+            },
+        );
+        let base = 50 + (next() % 50_000) as i64;
+        for (h, key) in houses.iter().enumerate() {
+            if next() % 5 == 0 {
+                continue; // not every item is listed at every house
+            }
+            let factor = if key.ends_with("blackwater") { 1.15 } else { 1.0 + h as f64 * 0.02 };
+            let mut price = base as f64 * factor;
+            let mut points = Vec::new();
+            for d in 0..days.max(1) {
+                price *= 1.0 + ((next() % 1_001) as f64 / 1_000.0 - 0.5) * 0.12;
+                price = price.max(1.0);
+                if next() % 9 == 0 {
+                    continue; // a day without listings
+                }
+                let market = price.round() as i64;
+                let min = (price * 0.9).round().max(1.0) as i64;
+                points.push((d as u32, market, min, 1 + next() % 400));
+            }
+            if let Some(&(_, market, min, qty)) = points.last() {
+                let sold = (next() % 3 != 0).then(|| round1((next() % 2_000) as f64 / 10.0));
+                current.houses.entry(key.clone()).or_default().insert(id, (market, min, qty, 1 + (qty / 7) as u32, sold));
+            }
+            if !points.is_empty() {
+                history.houses.entry(key.clone()).or_default().insert(id, points);
+            }
+        }
+    }
+    (index, current, history)
+}
+
+#[cfg(test)]
+mod tests;
