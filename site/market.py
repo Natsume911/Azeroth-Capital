@@ -305,6 +305,30 @@ def read_flip_memory(path):
     return out
 
 
+def read_flip_samples(path):
+    """The day's hourly market values of each item at each house, from the
+    collector's state.json.gz ({"houses": {house: {"samples": {"<item>":
+    [[market value, units], ...]}}}): {house: {item: [market value, ...]}},
+    oldest first. {} when there is no file or it does not read (the flip
+    memory alone counts then)."""
+    if not path or not os.path.isfile(path):
+        return {}
+    try:
+        doc = _read(path)
+    except (DataError, OSError, ValueError):
+        return {}
+    out = {}
+    houses = doc.get("houses") if isinstance(doc, dict) else None
+    for key, h in (houses if isinstance(houses, dict) else {}).items():
+        samples = h.get("samples") if isinstance(h, dict) else None
+        for sid, rows in (samples if isinstance(samples, dict) else {}).items():
+            if str(sid).isdigit() and isinstance(rows, list):
+                values = [r[0] for r in rows if isinstance(r, list) and r and isinstance(r[0], int) and not isinstance(r[0], bool)]
+                if values:
+                    out.setdefault(key, {})[int(sid)] = values
+    return out
+
+
 def write_registry(path, doc):
     """Writes the registry (gzip, the same bytes for the same content) in
     place, through a temporary file."""
@@ -735,14 +759,22 @@ class Market:
         self.flip_memory = memory or {}
         self.flip_seen = {}
 
+    def use_flip_samples(self, samples):
+        """The day's hourly market values (read_flip_samples): a flip under
+        the merchant's price at each of the day's latest collections counts
+        from the first of them, even when the memory started later."""
+        self.flip_samples = samples or {}
+
     def flip_memory_doc(self):
         """What the next build remembers: the flips worked out now."""
         return {"version": 1, "houses": {k: {str(i): list(v) for i, v in sorted(rows.items())} for k, rows in sorted(self.flip_seen.items())}}
 
-    def _flip_hours(self, key, item, s):
-        """How many hours an item has been a flip at every build (0 when
-        first seen now, or with no memory), and the note for the next build
-        (its lowest price, units and auctions now, for the record)."""
+    def _flip_hours(self, key, item, s, vendor=None):
+        """How many hours an item has been a flip at every build: from the
+        memory of the builds before, or from the day's hourly values when
+        they go back further (0 when first seen now and unknown before);
+        and the note for the next build (its lowest price, units and
+        auctions now, for the record). `vendor`: what the merchant pays."""
         h = self.house.get(key) or {}
         now = _epoch(h.get("updated") or self.updated)
         if now is None:
@@ -750,6 +782,18 @@ class Market:
         mine = (s["low"], s["qty"], s["auctions"])
         before = getattr(self, "flip_memory", {}).get(key, {}).get(item)
         since = before[3] if before and before[3] <= now else now
+        # The day's collections, newest last: under the merchant's price at
+        # each of the latest n, it has been a flip for at least n - 1 hours
+        # (a collection missed makes it longer, never shorter).
+        values = getattr(self, "flip_samples", {}).get(key, {}).get(item) or []
+        if vendor:
+            n = 0
+            for value in reversed(values):
+                if value >= vendor:
+                    break
+                n += 1
+            if n >= 2:
+                since = min(since, now - (n - 1) * 3600)
         getattr(self, "flip_seen", {}).setdefault(key, {})[item] = mine + (since,)
         return round((now - since) / 3600, 1)
 
@@ -768,7 +812,7 @@ class Market:
             v = self.items[item]["vendor"]
             if not v or s["market"] >= v or v - s["low"] < max(10, v * 0.05):
                 continue
-            hours = self._flip_hours(key, item, s)
+            hours = self._flip_hours(key, item, s, v)
             if hours >= FLIP_STALE:
                 continue
             score = (v - s["market"]) * min(s["qty"], FLIP_UNITS)

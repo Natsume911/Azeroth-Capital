@@ -3581,6 +3581,8 @@ def main():
         # When each flip was first seen standing still (FLIP_MEMORY, kept on
         # the market-data release between builds).
         MARKET.use_flip_memory(market.read_flip_memory(os.environ.get("FLIP_MEMORY")))
+        # And the day's hourly values (the collector's state, optional).
+        MARKET.use_flip_samples(market.read_flip_samples(os.path.join(os.environ.get("MARKET_DATA") or "", "state.json.gz")))
     if MARKET:
         # The live guides' entries, checked before any page links to them.
         leveling_prepare()

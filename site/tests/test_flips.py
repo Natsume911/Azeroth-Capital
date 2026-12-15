@@ -105,6 +105,35 @@ class Flips(unittest.TestCase):
         b = m.best_flip(HOUSE)
         self.assertEqual((b[0], b[6]), (3, 0.0))
 
+    def test_the_days_hourly_values_count_from_the_first(self):
+        # No memory (the rule changed, or the file was lost), but the day's
+        # collections saw the talisman under the merchant's 2g 88s at each
+        # of the last eight: eight hours a flip, passed over.
+        m = make(ROWS, "2026-12-15T08:25:00Z")
+        m.use_flip_memory({})
+        m.use_flip_samples({HOUSE: {1: [30000, 22200, 22200, 20733, 20000, 20000, 20000, 19950, 19900],
+                                    2: [5000, 5000]}})
+        b = m.best_flip(HOUSE)
+        self.assertEqual((b[0], b[6]), (2, 1.0), "the talisman gives way; item 2 a flip for an hour")
+        # The memory carries what the values said.
+        m2 = make(ROWS, "2026-12-15T09:25:00Z")
+        m2.use_flip_memory(carry(m))
+        b = m2.best_flip(HOUSE)
+        self.assertEqual((b[0], b[6]), (2, 2.0))
+
+    def test_a_value_over_the_merchant_breaks_the_run(self):
+        m = make(ROWS, "2026-12-15T08:25:00Z")
+        m.use_flip_samples({HOUSE: {1: [20000, 20000, 20000, 20000, 20000, 20000, 30000, 20000, 20000]}})
+        b = m.best_flip(HOUSE)
+        self.assertEqual((b[0], b[6]), (1, 1.0), "only the two values after the one over the merchant count")
+
+    def test_samples_read_from_the_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "state.json.gz")
+            market.write_registry(path, {"version": 1, "houses": {HOUSE: {"day": "2026-12-15", "samples": {"18340": [[20000, 20], [19900, 12]], "x": [[1, 1]]}}}})
+            self.assertEqual(market.read_flip_samples(path), {HOUSE: {18340: [20000, 19900]}})
+            self.assertEqual(market.read_flip_samples(os.path.join(tmp, "missing.json.gz")), {})
+
     def test_without_memory_nothing_changes(self):
         m = make(ROWS, "2026-12-15T09:25:00Z")
         b = m.best_flip(HOUSE)

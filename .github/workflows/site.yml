@@ -111,6 +111,10 @@ jobs:
               echo "::notice::No slug registry yet: the first one is made from the items listed now."
             fi
             echo "registry=$PWD/market/slugs.json.gz" >> "$GITHUB_OUTPUT"
+            # The collector's state: the day's hourly values of each item,
+            # which say how long a flip has been there (optional).
+            gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
+              --pattern state.json.gz 2>/dev/null || echo "::notice::No market state: flips counted from the memory alone."
             # When each flip was first seen standing still (optional: a
             # missing file starts the memory again).
             gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
