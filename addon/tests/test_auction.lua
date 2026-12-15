@@ -46,10 +46,14 @@ AzerothCapitalAppData = {
 mock.printed, mock.onScreen, mock.sounds = {}, {}, 0
 mock.fire("PLAYER_LOGIN")
 check(#mock.onScreen == 1 and mock.onScreen[1]:find("1 tua asta ha qualcuno sotto di te", 1, true) ~= nil, "undercut alert on screen at login")
-check(#mock.printed == 1 and mock.printed[1]:find("1 tua asta ha qualcuno sotto di te, secondo l'app", 1, true) ~= nil and not mock.printed[1]:find("superat", 1, true) and mock.printed[1]:find("scheda Aste", 1, true) ~= nil,
-	"in the day's one chat line, pointing to the game's Auctions tab: " .. table.concat(mock.printed, " / "))
+-- The undercut sentence is in the news feed now, pointing to the game's
+-- Auctions tab; the chat gets the one short line that there is news.
+local undercutNews
+for _, e in ipairs(ns.News.Items()) do if e.kind == "undercut" then undercutNews = e end end
+check(undercutNews and undercutNews.text:find("1 tua asta ha qualcuno sotto di te, secondo l'app", 1, true) ~= nil and not undercutNews.text:find("superat", 1, true)
+	and undercutNews.text:find("scheda Aste", 1, true) ~= nil, "in the news, pointing to the game's Auctions tab: " .. tostring(undercutNews and undercutNews.text))
 check(mock.sounds == 1, "alert sound")
-check(#mock.printed == 1, "one chat line at login, no more: " .. table.concat(mock.printed, " / "))
+check(#mock.printed == 1 and mock.printed[1]:find("novità — clic sul pulsante della minimappa", 1, true) ~= nil, "one short chat line at login, no more: " .. table.concat(mock.printed, " / "))
 
 -- What probably sold while away comes first, in green; undercuts in orange.
 do
@@ -1136,7 +1140,8 @@ do
 	check(mock.reloads == reloads + 2 and AzerothCapitalDB.sync.at == first and AzerothCapitalDB.sync.loads == 1, "the second press reloads and keeps the first press's time")
 	mock.printed = {}
 	mock.fire("PLAYER_LOGIN")
-	check(AzerothCapitalDB.sync == nil and S.syncReady == nil and S.Card().note:find("aggiornati", 1, true) ~= nil and #mock.printed == 0, "loaded: the sync is over, no loop; the card says so, not the chat")
+	check(AzerothCapitalDB.sync == nil and S.syncReady == nil and S.Card().note:find("aggiornati", 1, true) ~= nil and not table.concat(mock.printed, " "):find("aggiornat", 1, true),
+		"loaded: the sync is over, no loop; the card says so, not the chat")
 	check(S.Card().title ~= "Dati nuovi dall'app", "and the guide moves on")
 	-- An app that writes nothing: after two loads the guide stops asking,
 	-- and says why.
@@ -1161,9 +1166,13 @@ do
 	check(AzerothCapitalTerminal and AzerothCapitalTerminal:IsShown(), "a right click opens the terminal")
 	button.OnClick(button, "RightButton")
 	check(not AzerothCapitalTerminal:IsShown(), "another closes it")
+	-- A click: the home, the terminal on Today (the card stays /ac hud's).
+	ns.Terminal.tab = "sell"
 	local panel = AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown()
 	button.OnClick(button, "LeftButton")
-	check((AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown()) ~= panel, "a click shows or hides the Next step panel")
+	check(AzerothCapitalTerminal:IsShown() and ns.Terminal.tab == "today" and (AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown()) == panel, "a click opens the terminal on Today")
+	button.OnClick(button, "LeftButton")
+	check(not AzerothCapitalTerminal:IsShown(), "another closes it")
 	ns.Command("minimap")
 	check(not button:IsShown() and ns.db.settings.minimap == false, "/ac minimap hides it, remembered")
 	ns.Command("minimap")
@@ -1239,7 +1248,9 @@ do
 		local card = ns.Session.Card()
 		check(today.guideTitle:GetText():find(card.title, 1, true) ~= nil and card.title == "Compra 1 materiale alla casa d'aste", "Today opens with the guide's step: " .. tostring(today.guideTitle:GetText()))
 		check(today.guideButton:IsShown() and today.guideButton:GetText() == card.button.label, "and the same button")
-		check(today.guideLines[1]:GetText():find(card.after[1], 1, true) ~= nil, "and what comes after")
+		-- One line under it: the card's note when it has one (here: the app
+		-- wrote nothing new), else what comes after.
+		check(today.guideLines[1]:GetText():find(card.note or card.after[1], 1, true) ~= nil, "and the line under it: " .. tostring(today.guideLines[1]:GetText()))
 		-- A planned craft the bags cannot make: what is short and where it is
 		-- (the Production tab's rows, on hover).
 		local k = T.Cycle().crafts[1]
@@ -1339,30 +1350,30 @@ do
 		reset[3][5]()
 		check(searchedFor ~= nil and T.tab == "today", "the house open: searched there (" .. tostring(searchedFor) .. ")")
 		AuctionHouseFrame = savedHouse
-		-- On the tab: after the plan's rows, the trades between houses below.
+		-- On the Production tab, after the plan's crafts: Today is the home
+		-- now (the Next line, the news, the opportunities).
 		local pane = T.panes.today
-		local cycleRows = #T.CycleLines()
-		local top, rows, carryTop, carryRows = T.TodayLayout(cycleRows, 3)
-		check(pane.reset.title:IsShown() and pane.reset.y == top and pane.reset.max == rows and pane.carry.y == carryTop and pane.carry.max == carryRows, "the block sits after the plan's rows: " .. tostring(pane.reset.y) .. " " .. tostring(top))
-		check(strip(pane.reset.title:GetText()) == "SCORTE PER IL RESET · MER 16 DIC, 04:00 UTC" and pane.reset.rows[2].left:GetText() == "40× Minor Healing Potion" and pane.reset.rows[2].tip and pane.reset.rows[2].item == 118,
-			"the tab shows it, titled with the reset: " .. tostring(pane.reset.title:GetText()))
-		check(T.CYCLE_TOP == -84 and top == T.CYCLE_TOP - 20 - cycleRows * 20 - 8 and top - 20 - rows * 20 - 8 == carryTop, "one block after the other, under the guide's step")
-		local a, b, c, d = T.TodayLayout(3, 3)
-		check(a == -172 and b == 3 and c == -260 and d == 4, "today's three figures: the stock's three rows and four of trades fit: " .. tostring(a) .. " " .. tostring(b) .. " " .. tostring(c) .. " " .. tostring(d))
-		a, b, c, d = T.TodayLayout(3, 9)
-		check(a == -172 and b == 6 and c == -320 and d == 2, "a long stock: six rows, two of trades, within the pane")
-		a, b, c, d = T.TodayLayout(5, 0)
-		check(a == nil and b == 0 and c == -262 and d == 4, "no stock: the trades where they always were")
+		local function resetRows()
+			T.Select("production")
+			local head, row
+			for _, b in ipairs(T.panes.production.crafts.rows) do
+				if b:IsShown() and strip(b.left:GetText()) == "Circa 120 g (tra 80 e 160)" then head = b end
+				if b:IsShown() and b.left:GetText() == "40× Minor Healing Potion" and b.item == 118 then row = b end
+			end
+			return head, row
+		end
+		local head, row = resetRows()
+		check(head and strip(head.right:GetText()) == "scorte per il reset · mer 16 dic, 04:00 UTC" and row and row.tip, "Production shows it after the plan's crafts, titled with the reset: " .. tostring(head and head.right:GetText()))
 		-- Folded, the bar is as before: today's number only.
 		T.SetMini(true)
 		check(not tostring(T.frame.miniText:GetText()):find("reset", 1, true) and not pane:IsShown(), "the folded terminal is unchanged")
 		T.SetMini(false)
-		-- Nothing to prepare: no block, the trades back in their place.
+		-- Nothing to prepare: no rows.
 		AzerothCapitalAppData.reset = { head = "Per il reset: niente da preparare", lines = {} }
 		check(#T.ResetLines() == 0, "nothing to prepare: no rows")
 		AzerothCapitalAppData.reset = nil
+		check(resetRows() == nil, "hidden when there is nothing")
 		T.Select("today")
-		check(not pane.reset.title:IsShown() and not pane.reset.rows[1]:IsShown() and pane.carry.y == -262 and pane.carry.max == 4 and pane.carry.title:IsShown(), "hidden when there is nothing")
 
 		-- Bargains say what they earn: 1 × at most 10s, sold again at 18s
 		-- less the 5 % cut.
@@ -1423,18 +1434,27 @@ do
 		check(#buttons == 2 and buttons[2].name == "Alchemy" and buttons[2].path == true and buttons[2].crafts == 0, "a profession with a path can be opened from Production too: " .. #buttons .. " " .. tostring(buttons[1] and buttons[1].name))
 		GetProfessionInfo = professionInfo
 		char.professions[1].name = "Alchimia"
+		-- Today, the home, has the trade among its opportunities, with the
+		-- sum behind it on hover and a click.
 		T.Select("today")
 		local pane = T.panes.today
-		check(pane.carry.rows[1].item == 8831 and pane.carry.rows[1].tip ~= nil and pane.paths.rows[1].click ~= nil and pane.cycle.rows[1].tip ~= nil, "the Today tab shows them, with their tooltips and clicks")
-		pane.paths.rows[1]:Click()
+		local function carryRow()
+			for _, b in ipairs(pane.opps.rows) do
+				if b:IsShown() and b.o and b.o.kind == "carry" then return b end
+			end
+		end
+		local carryOn = carryRow()
+		check(carryOn and carryOn.o.item == 8831 and type(carryOn.tip) == "table" and carryOn.click and pane.cycle.rows[1].tip ~= nil, "Today's opportunities: the trade, with its tooltip and click")
+		paths[1][5]()
 		check(T.tab == "production", "a click on a path leads to Production")
 		AzerothCapitalAppData.carry, AzerothCapitalAppData.leveling, char.professions = nil, nil, professions
 		T.Select("today")
-		check(not pane.carry.rows[1].item and not pane.carry.rows[1].tip and not pane.carry.rows[1].click, "an empty block says so and does nothing")
+		ns.Touch()
+		T.Refresh()
+		check(carryRow() == nil, "no trade: no row")
 	end
 	AzerothCapitalAppData = nil
 	T.Select("today")
-	check(T.panes.today.carry.rows[1].left:GetText():find("Blackwater", 1, true) ~= nil, "without the app Today says how its own trades between houses come")
 	check(T.Footer():find("Nessun dato", 1, true) ~= nil or T.Footer():find("Senza app: prezzi dalla tua scansione", 1, true) ~= nil, "without the app: how to get data, or where the prices come from")
 	AzerothCapitalAppData = saved
 	check(not T.Toggle() and not AzerothCapitalTerminal:IsShown(), "toggled closed")

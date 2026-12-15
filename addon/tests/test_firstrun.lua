@@ -138,17 +138,27 @@ check(AzerothCapitalAppData == nil, "no data from the app")
 mock.fire("ADDON_LOADED", "AzerothCapital")
 local S, A, T, Q, N = ns.Session, ns.NativeAuction, ns.Terminal, ns.Queue, ns.Native
 
--- The first login: one line that says what to do, and what comes after.
+-- The news feed, newest first, as text.
+local function feed()
+	local out = {}
+	for _, e in ipairs(ns.News.Items()) do out[#out + 1] = e.text end
+	return out
+end
+
+-- The first login: what to do goes in the news; the chat gets one short
+-- line that there is news, and where.
 mock.printed = {}
 mock.fire("PLAYER_LOGIN")
 local said = chat()
-check(#said == 1 and has(said[1], "prima volta? Apri la casa d'aste: leggo tutti i prezzi in pochi secondi. Poi il tooltip di ogni oggetto ti dice cosa farne."),
-	"the first login: one line, what to do and what comes after: " .. joined(said))
+check(#said == 1 and has(said[1], "1 novità — clic sul pulsante della minimappa"), "the first login: one short line: " .. joined(said))
+check(has(feed()[1], "Prima volta? Apri la casa d'aste: leggo tutti i prezzi in pochi secondi. Poi il tooltip di ogni oggetto ti dice cosa farne."),
+	"the news: what to do and what comes after: " .. joined(feed()))
 do
 	local tt = mock.newTooltip()
 	ns.MinimapButton.Tooltip(tt)
 	saw(tt.lines)
-	check(has(joined(tt.lines), "Prima volta? Apri la casa d'aste: leggo tutti i prezzi in pochi secondi.") and has(joined(tt.lines), "Clic: il prossimo passo"), "the minimap button says the same: " .. joined(tt.lines))
+	check(has(joined(tt.lines), "Per cominciare (1 di 3): Apri la tua professione una volta") and has(joined(tt.lines), "Prima volta? Apri la casa d'aste: leggo tutti i prezzi in pochi secondi.")
+		and has(joined(tt.lines), "Clic: Oggi"), "the minimap button: the guide's first step and the news: " .. joined(tt.lines))
 end
 
 -- The first card: three steps, the key explained, the app's link to copy.
@@ -158,7 +168,14 @@ do
 	check(card.first and card.title == "Per cominciare" and has(card.after[1], "Apri la casa d'aste: leggo tutti i prezzi in pochi secondi")
 		and has(card.after[2], "Scegli un tasto per il Prossimo passo (facoltativo)") and has(card.after[3], "App desktop gratuita (facoltativa): github.com/Natsume911/Azeroth-Capital"),
 		"the first card: three steps, the third the free app with its link: " .. joined(card.after))
+	-- The panels off: no card, the terminal on Today, its guide.
 	S.Show()
+	check(not AzerothCapitalNextStep and T.frame:IsShown() and T.tab == "today" and T.panes.today.steps[1].text:IsShown(), "no card with the panels off: Today and its three steps")
+	T.frame:Hide()
+	-- The card is the panels': with them on, it has the app's link to copy.
+	AzerothCapitalDB.settings.panels = true
+	S.Show()
+	AzerothCapitalDB.settings.panels = nil
 	local f = AzerothCapitalNextStep
 	check(card.link and f.link:IsShown() and f.link:GetText() == "Copia il link dell'app gratuita", "a button to copy the app's link")
 	f.link:Click()
@@ -276,22 +293,26 @@ end
 local ah, prof = mock.installBlizzardFrames()
 ah:Show()
 mock.fire("ADDON_LOADED", "Blizzard_AuctionHouseUI")
-mock.printed = {}
+mock.printed, mock.onScreen = {}, {}
 mock.fire("AUCTION_HOUSE_SHOW")
 local l = chat()
-check(#l == 1 and has(l[1], "leggo i prezzi della casa d'aste (pochi secondi, tieni aperta la finestra)…"), "the first scan says it starts, the panel being off: " .. joined(l))
+-- In the middle of the screen and in the news, not in the busy chat.
+check(#l == 0 and has(mock.onScreen[1], "Leggo i prezzi della casa d'aste (pochi secondi, tieni aperta la finestra)…") and has(feed()[1], "Leggo i prezzi"),
+	"the first scan says it starts, the panel being off: " .. joined(mock.onScreen))
+local before = #ns.News.Items()
 mock.fire("REPLICATE_ITEM_LIST_UPDATE")
 l = chat()
-check(#l == 1 and has(l[1], "prezzi letti: 18 oggetti. Passa il mouse su un oggetto: il tooltip dice cosa farne. Poi apri la tua professione: ogni ricetta mostra quanto rende."),
-	"and when it is done, with what to do next: " .. joined(l))
+check(#l == 0 and has(feed()[1], "Prezzi letti: 18 oggetti. Passa il mouse su un oggetto: il tooltip dice cosa farne. Poi apri la tua professione: ogni ricetta mostra quanto rende.")
+	and #ns.News.Items() == before and mock.onScreen[2] == "Prezzi letti: passa il mouse su un oggetto", "and when it is done, with what to do next, in the same item: " .. joined(feed()))
 ah:Hide()
 mock.fire("AUCTION_HOUSE_CLOSED")
 -- A later scan is silent.
 mock.now = mock.now + 31 * 60
 ah:Show()
 mock.fire("AUCTION_HOUSE_SHOW")
+local news = #ns.News.session
 mock.fire("REPLICATE_ITEM_LIST_UPDATE")
-check(#chat() == 0 and ns.Scan.Last().at == mock.now, "a later scan says nothing in chat")
+check(#chat() == 0 and ns.Scan.Last().at == mock.now and #ns.News.session == news, "a later scan says nothing, not even in the news")
 ah:Hide()
 mock.fire("AUCTION_HOUSE_CLOSED")
 -- With the Auction panel on screen, it shows the progress itself.
@@ -381,7 +402,7 @@ mock.now = mock.now + 20 * 3600
 mock.printed = {}
 mock.fire("PLAYER_LOGIN")
 l = chat()
-check(#l == 1 and has(l[1], "oggi compra") and has(l[1], "Clic sul pulsante della minimappa: il prossimo passo.") and not has(l[1], "circa"), "the login: the steps and where the next one is: " .. joined(l))
+check(#l == 1 and has(l[1], "novità — clic sul pulsante della minimappa") and has(feed()[1], "Oggi compra") and not has(feed()[1], "circa"), "the login: the steps in the news, the chat says where: " .. joined(l) .. " / " .. tostring(feed()[1]))
 ah:Show()
 mock.fire("AUCTION_HOUSE_SHOW")
 mock.fire("REPLICATE_ITEM_LIST_UPDATE")

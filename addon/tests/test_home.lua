@@ -1,0 +1,513 @@
+-- Tests of the home (News.lua, Home.lua, the terminal's Today tab, the
+-- minimap button) against the simulated client, with Lua 5.1:
+--
+--   cd addon/tests && lua5.1 test_home.lua
+--
+-- The news feed (storing, caps, the login's one line, the badge, urgent
+-- items), the ranking of the opportunities on hand-made cases, the
+-- first-run guide, the tabs shown and hidden, and one count of what to
+-- sell for the guide, the minimap and the app's first step.
+
+package.path = "./?.lua;" .. package.path
+local mock = dofile("wow_mock.lua")
+
+local failures, passed = 0, 0
+local function check(cond, msg)
+	if cond then
+		passed = passed + 1
+	else
+		failures = failures + 1
+		io.stderr:write("FAIL: " .. msg .. "\n")
+	end
+end
+local function has(s, part) return type(s) == "string" and s:find(part, 1, true) ~= nil end
+local function strip(s) return ((tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", "")):gsub("|r", "")) end
+local function joined(t) return table.concat(t or {}, " / ") end
+
+AzerothCapitalDB = nil
+AzerothCapitalAppData = nil
+local ns = mock.loadAddon("../AzerothCapital")
+mock.fire("ADDON_LOADED", "AzerothCapital")
+mock.fire("PLAYER_LOGIN")
+local N, H, S, T, B = ns.News, ns.Home, ns.Session, ns.Terminal, ns.MinimapButton
+check(N and H and ns.Notify and #ns.MissingFiles() == 0, "the feed and the home load, every file with them")
+
+-- ------------------------------------------------------------------ feed
+do
+	AzerothCapitalDB.news = {}
+	N.session = {}
+	mock.onScreen, mock.sounds, mock.printed = {}, 0, {}
+	local item = ns.Notify("scan", "Prezzi letti: 18 oggetti.", { action = "today" })
+	check(item and item.kind == "scan" and item.text == "Prezzi letti: 18 oggetti." and item.action == "today" and item.at == mock.now and not item.seen and not item.urgent,
+		"an item: its time, kind, text, action, unread, not urgent")
+	check(#AzerothCapitalDB.news == 1 and AzerothCapitalDB.news[1] == item and N.session[#N.session] == item, "kept in the saved list and the session's")
+	check(#mock.onScreen == 0 and mock.sounds == 0 and #mock.printed == 0, "not urgent: no line on screen, no sound, nothing in chat")
+	check(N.Unseen() == 1, "one unread")
+
+	-- Urgent: one short line in the middle of the screen; the sound only
+	-- when the feature's own rule asks for it.
+	local long = string.rep("Molto lungo ", 20)
+	ns.Notify("alert", long, { urgent = true })
+	check(#mock.onScreen == 1 and #mock.onScreen[1] <= N.SHORT + 2 and mock.sounds == 0, "urgent: one short line on screen, no sound unasked: " .. tostring(#mock.onScreen[1]))
+	ns.Notify("undercut", "2 tue aste hanno qualcuno sotto di te", { urgent = true, short = "2 aste sotto", sound = true })
+	check(mock.onScreen[2] == "2 aste sotto" and mock.sounds == 1, "the short text on screen, the sound when asked")
+	-- The same line again within a minute: the same item, no second alert.
+	ns.Notify("undercut", "2 tue aste hanno qualcuno sotto di te", { urgent = true, sound = true })
+	check(#mock.onScreen == 2 and mock.sounds == 1 and N.Unseen() == 3, "said again at once: one item, no second alert")
+
+	-- Cut on screen, never inside a letter; the game's escapes neutralised.
+	check(N.Cut("aà", 2) == "a…" and N.Cut("abc", 3) == "abc", "a cut keeps whole letters")
+	check(N.Text({ text = "|cffff0000x|r |Hitem:1|h" }) == "||cffff0000x||r ||Hitem:1||h", "colours and links from saved data are shown as text")
+
+	-- Newest first.
+	local items = N.Items()
+	check(items[1].kind == "undercut" and items[3].kind == "scan", "newest first")
+
+	-- A key: the later item replaces the earlier; the same words stay read.
+	local a = ns.Notify("plan", "Oggi crea 5 pozioni.", { key = "plan" })
+	N.Open(a)
+	mock.now = mock.now + 3600
+	local b = ns.Notify("plan", "Oggi crea 5 pozioni.", { key = "plan" })
+	local count = 0
+	for _, e in ipairs(AzerothCapitalDB.news) do if e.key == "plan" then count = count + 1 end end
+	check(count == 1 and b.seen == true, "the same plan at the next login: one item, still read")
+	local c = ns.Notify("plan", "Oggi crea 7 pozioni.", { key = "plan" })
+	check(not c.seen and N.Items(1)[1] == c, "a different plan: new, unread")
+
+	-- What a click does: a key of the list, never code from the saved data.
+	check(ns.Notify("x", "y", { action = "vendor:12345" }).action == "vendor:12345", "an action with its item")
+	check(ns.Notify("x", "z", { action = "loadstring:1" }).action == nil and ns.Notify("x", "w", { action = function() end }).action == nil,
+		"an action the list does not know, or a function: dropped")
+	AzerothCapitalDB.news[#AzerothCapitalDB.news].action = "RunScript"
+	check(N.Run("RunScript") == false and N.Run("CastSpellByName:1") == false, "a name changed in the saved data does nothing")
+	local sell = ns.Notify("sold", "Venduto.", { action = "sell" })
+	check(N.Open(sell) and sell.seen and T.frame:IsShown() and T.tab == "sell", "a click: read, and its action (the Sell tab)")
+	T.frame:Hide()
+
+	-- Mark all read.
+	N.MarkAllRead()
+	check(N.Unseen() == 0, "mark all read")
+
+	-- Caps: 50 items, 3 days.
+	AzerothCapitalDB.news = {}
+	local start = mock.now
+	for i = 1, 60 do
+		mock.now = start + i * 120
+		ns.Notify("info", "riga " .. i)
+	end
+	check(#AzerothCapitalDB.news == N.MAX and AzerothCapitalDB.news[1].text == "riga 11" and N.Items(1)[1].text == "riga 60", "at most 50, the oldest go: " .. #AzerothCapitalDB.news)
+	mock.now = start + 60 * 120 + 3 * 86400 - 1000
+	ns.Notify("info", "nuova")
+	local kept = 0
+	for _, e in ipairs(AzerothCapitalDB.news) do if e.at > start + 60 * 120 + 3 * 86400 - 1000 - 3 * 86400 then kept = kept + 1 end end
+	check(#AzerothCapitalDB.news == kept and #AzerothCapitalDB.news < N.MAX, "older than three days: gone (" .. #AzerothCapitalDB.news .. " left)")
+	AzerothCapitalDB.news[#AzerothCapitalDB.news + 1] = "not an item"
+	AzerothCapitalDB.news[#AzerothCapitalDB.news + 1] = { at = mock.now, kind = "x" }
+	N.Prune()
+	local bad = 0
+	for _, e in ipairs(AzerothCapitalDB.news) do if type(e) ~= "table" or type(e.text) ~= "string" then bad = bad + 1 end end
+	check(bad == 0, "what is not an item is dropped")
+end
+
+-- ---------------------------------------------------------- the login line
+do
+	AzerothCapitalDB.news = {}
+	check(N.LoginLine() == nil, "nothing new: no line")
+	ns.Notify("a", "uno")
+	ns.Notify("b", "due")
+	ns.Notify("c", "tre")
+	check(N.LoginLine() == "3 novità — clic sul pulsante della minimappa", "the line: " .. tostring(N.LoginLine()))
+	ns.SetLanguage("en")
+	check(N.LoginLine() == "3 new — click the minimap button", "in English: " .. tostring(N.LoginLine()))
+	ns.SetLanguage("it")
+	AzerothCapitalDB.settings.minimap = false
+	check(N.LoginLine() == "3 novità — scrivi /ac", "the minimap button hidden: where else: " .. tostring(N.LoginLine()))
+	AzerothCapitalDB.settings.minimap = nil
+	AzerothCapitalDB.settings.newsLine = false
+	check(N.LoginLine() == nil, "the option off: no line")
+	AzerothCapitalDB.settings.newsLine = nil
+
+	-- At login: the day's plan and the undercuts go to the feed, the chat
+	-- gets at most the one short line.
+	AzerothCapitalDB.news = {}
+	AzerothCapitalAppData = {
+		version = 2, generated = mock.now - 3600, market = "eu/normal/alliance",
+		prices = { [765] = { 50, 60, 120 } },
+		posts = { { i = 765, n = 7, min = 40, normal = 60, max = 90, name = "Silverleaf" } },
+		notices = { { kind = "undercut", i = 118, text = "Minor Healing Potion: superata da 40s" } },
+		crafts = {}, shopping = {},
+	}
+	local count = C_Item.GetItemCount
+	C_Item.GetItemCount = function(id) if id == 765 then return 7 end return 0 end
+	mock.printed, mock.onScreen, mock.sounds = {}, {}, 0
+	mock.fire("PLAYER_LOGIN")
+	check(#mock.printed == 1 and has(mock.printed[1], "Azeroth Capital|r: 2 novità — clic sul pulsante della minimappa"), "one short chat line at login: " .. joined(mock.printed))
+	local kinds = {}
+	for _, e in ipairs(N.Items()) do kinds[e.kind] = e end
+	check(kinds.plan and has(kinds.plan.text, "Oggi vendi 1 oggetto") and kinds.plan.action == "today", "the day's plan in the feed: " .. tostring(kinds.plan and kinds.plan.text))
+	check(kinds.undercut and kinds.undercut.urgent and has(kinds.undercut.text, "1 tua asta ha qualcuno sotto di te, secondo l'app") and kinds.undercut.action == "sell",
+		"the undercut in the feed, urgent, to the Sell tab")
+	check(#mock.onScreen == 1 and mock.onScreen[1] == "1 tua asta ha qualcuno sotto di te" and mock.sounds == 1, "and on screen, with the alert's sound, as before")
+	N.MarkAllRead()
+	mock.printed, mock.onScreen = {}, {}
+	mock.now = mock.now + 120
+	mock.fire("PLAYER_LOGIN")
+	check(#mock.printed == 0, "the next login, nothing new: nothing in chat: " .. joined(mock.printed))
+	check(#mock.onScreen == 1, "the undercut still on screen at each login")
+	AzerothCapitalDB.settings.alertSound = false
+	mock.sounds = 0
+	mock.now = mock.now + 120
+	mock.fire("PLAYER_LOGIN")
+	check(mock.sounds == 0, "the alert's sound option still rules")
+	AzerothCapitalDB.settings.alertSound = true
+	C_Item.GetItemCount = count
+	AzerothCapitalAppData = nil
+end
+
+-- ------------------------------------------------------- the minimap badge
+do
+	AzerothCapitalDB.news = {}
+	local button = AzerothCapitalMinimapButton
+	B.PaintBadge()
+	check(not button.badge:IsShown(), "nothing to read, no flip: no badge")
+	ns.Notify("a", "uno")
+	ns.Notify("b", "due")
+	ns.Notify("c", "tre")
+	check(button.badge:IsShown() and button.badge:GetText() == "3", "the badge counts the news not read: " .. tostring(button.badge:GetText()))
+	local fresh = ns.Vendor.FreshCount
+	ns.Vendor.FreshCount = function() return 2, 5000 end
+	B.PaintBadge()
+	check(button.badge:GetText() == "5", "plus the vendor flips: " .. tostring(button.badge:GetText()))
+	N.MarkAllRead()
+	check(button.badge:GetText() == "2", "read: the flips are left")
+	ns.Vendor.FreshCount = function() return 120, 5000 end
+	B.PaintBadge()
+	check(button.badge:GetText() == "99+", "kept short: 99+")
+	ns.Vendor.FreshCount = fresh
+	B.PaintBadge()
+	check(not button.badge:IsShown(), "and gone when there is nothing")
+	-- The tooltip: the three latest news.
+	ns.Notify("d", "quattro")
+	local tt = mock.newTooltip()
+	B.Tooltip(tt)
+	local text = joined(tt.lines)
+	check(has(text, "· quattro") and has(text, "· tre") and has(text, "· due") and not has(text, "· uno"), "the tooltip: the three latest news: " .. text)
+	check(has(text, "Novità (1 da leggere)") and has(text, "Clic: Oggi"), "how many to read, and what a click does")
+end
+
+-- ----------------------------------------------------------- the ranking
+do
+	-- The sale chance from the sales a day.
+	check(H.SaleChance(10, 5) == 1 and H.SaleChance(1, 10) == 0.2 and H.SaleChance(0, 3) == 0 and H.SaleChance(nil, 3) == nil,
+		"sale chance: a day's sales over two days against the units")
+	check(math.abs(H.SaleChance(1, 10, 5) - 0.5) < 1e-9, "over another horizon")
+
+	-- The minutes: an action's own, plus the way to each place.
+	local A, W = H.ACTION, H.TRAVEL
+	local far = function() return "far" end
+	local near = function() return "near" end
+	check(H.Minutes({ { at = "auction", work = A.buy } }, "auction") == A.buy, "at the auction house already: the purchase alone")
+	check(H.Minutes({ { at = "auction", work = A.buy } }, nil, nil, far) == W.far + A.buy, "far from it: the way there too")
+	check(H.Minutes({ { at = "auction", work = A.buy } }, nil, nil, near) == W.near + A.buy, "one known on this map: a short way")
+	check(H.Minutes({ { at = "auction", work = A.buy }, { at = "merchant", work = A.merchantSell } }, "auction") == A.buy + W.between + A.merchantSell,
+		"the next place of the trip: in the same city")
+	check(H.Minutes({ { at = "auction", work = A.buy }, { at = "house", work = A.post } }, "auction") == A.buy + W.house + A.post, "the other auction house: the long way")
+	check(H.Minutes({ { at = "craft", work = 1 } }, nil, nil, far) == 1, "a profession window opens anywhere")
+	check(H.Minutes({ { at = "auction", work = A.buy }, { at = "craft", work = 2 }, { at = "auction", work = A.post } }, "auction") == A.buy + 2 + A.post,
+		"bought, crafted and posted without leaving the auction house")
+	check(H.Minutes({ { at = "craft", work = 2 }, { at = "auction", work = A.post } }, nil, nil, far) == 2 + W.far + A.post, "crafted anywhere, then the way to the auction house")
+	check(H.Minutes({ { at = "merchant", work = 1, wait = 10 } }, nil, nil, far) == 10 + 1 and H.Minutes({ { at = "merchant", work = 1, wait = 2 } }, nil, nil, far) == W.far + 1,
+		"a wait counts where the way does not cover it")
+	check(H.Minutes({}, nil) == H.MIN_MINUTES, "never less than a minute")
+
+	-- The formula: gold × sale × confidence × 60 / minutes.
+	local rate, expected, minutes = H.Rate({ gold = 10000, minutes = 10 })
+	check(rate == 60000 and expected == 10000 and minutes == 10, "a gold in ten minutes: six gold an hour")
+	check(H.Rate({ gold = 10000, minutes = 10, sale = 0.5 }) == 30000, "half the chance to sell: half")
+	check(H.Rate({ gold = 10000, minutes = 10, sale = 0.5, conf = 0.5 }) == 15000, "and half as sure: a quarter")
+	check(H.Rate({ gold = 10000, minutes = 0 }) == 600000, "no time at all counts as a minute")
+	check(H.Rate({ gold = -5000, minutes = 30 }) < 0, "what costs gold ranks below what earns")
+	check(H.Rate({ gold = 10000, minutes = 10, sale = 3 }) == 60000, "a chance over one is one")
+
+	-- Hand-made cases: a quick small flip beats a big slow craft; a sure
+	-- merchant beats a slow sale; the most gold breaks a tie.
+	local list = {
+		{ what = "big craft", gold = 50000, legs = { { at = "auction", work = A.buy }, { at = "craft", work = A.craft + A.craftEach * 1000 }, { at = "auction", work = A.post } } },
+		{ what = "flip", gold = 8000, sale = 1, legs = { { at = "auction", work = A.buy }, { at = "merchant", work = A.merchantSell } } },
+		{ what = "slow bargain", gold = 20000, sale = 0.1, legs = { { at = "auction", work = A.buy }, { at = "auction", work = A.post } } },
+		{ what = "path", gold = -3000, legs = { { at = "craft", work = 1 } } },
+		{ what = "carry", gold = 40000, conf = 0.5, legs = { { at = "auction", work = A.buy }, { at = "house", work = A.post } } },
+	}
+	-- At the auction house, every other place far.
+	H.Rank(list, "auction", nil, function(kind) return kind == "auction" and "here" or "far" end)
+	local order = {}
+	for _, o in ipairs(list) do order[#order + 1] = o.what end
+	check(joined(order) == "flip / carry / big craft / slow bargain / path", "ranked by gold an hour: " .. joined(order))
+	check(list[1].minutes == A.buy + W.between + A.merchantSell and math.abs(list[1].rate - 8000 * 60 / list[1].minutes) < 1e-6, "the flip's minutes and rate")
+	local tie = { { what = "b", gold = 2000, minutes = 2 }, { what = "a", gold = 1000, minutes = 1 }, { what = "c", gold = 1000, minutes = 1 } }
+	H.Rank(tie)
+	check(tie[1].what == "b" and tie[2].what == "a" and tie[3].what == "c", "a tie: the most gold, then the name")
+	-- Its words.
+	check(H.MinutesText(4.4) == "~4 min" and H.MinutesText(75) == "~1 h 15", "the minutes in words")
+	local tip = joined(H.Tip({ what = "x", where = "y", why = "perché sì", gold = 10000, minutes = 10, rate = 60000, sale = 0.5, conf = 0.9 }))
+	check(has(tip, "Perché ora: perché sì") and has(tip, "Circa +6g l'ora") and has(tip, "Contata al 50%") and has(tip, "al 90%"), "the sum behind it on hover: " .. tip)
+end
+
+-- ------------------------------------------------------- the opportunities
+do
+	AzerothCapitalAppData = {
+		version = 2, generated = mock.now - 3600, market = "eu/normal/alliance",
+		prices = { [2447] = { 95, 100, 2500 }, [4368] = { 1000, 1100, 3 }, [8831] = { 400, 500, 10 } },
+		deals = { { i = 4368, n = 1, max = 1000, sell = 1800, name = "Flying Tiger Goggles" } },
+		carry = { { i = 8831, n = 4, max = 450, sell = 900, at = "neutral", to = "alliance", p = 1500, d = 4, name = "Purple Lotus" } },
+		crafts = {}, shopping = {}, posts = {}, notices = {},
+	}
+	local fresh = ns.Vendor.FreshCount
+	ns.Vendor.FreshCount = function() return 3, 6000 end
+	mock.now = mock.now + 5
+	local opps = H.Opportunities()
+	local by = {}
+	for _, o in ipairs(opps) do by[o.kind] = o end
+	check(by.deal and by.deal.gold == 710 and by.deal.item == 4368 and has(by.deal.where, "casa d'aste"), "a bargain: its gold after the cut: " .. tostring(by.deal and by.deal.gold))
+	check(by.carry and by.carry.gold == 1500 and by.carry.sale == 0.5 and has(by.carry.where, "Blackwater → Alleanza"), "a trade to carry: four days to sell, half counted")
+	check(by.vendor and by.vendor.gold == 6000 and by.vendor.sale == 1, "the vendor flips, the merchant's price sure")
+	check(opps[1].kind == "vendor", "the flips first: sure and quick: " .. tostring(opps[1].kind))
+	for i = 2, #opps do check(opps[i - 1].rate >= opps[i].rate, "ranked by gold an hour (" .. i .. ")") end
+	-- On the tab: what, the gold and minutes, where and why, the rate.
+	T.ShowTab("today")
+	local row = T.panes.today.opps.rows[1]
+	check(row:IsShown() and has(row.left:GetText(), "Arbitraggio NPC: 3") and has(strip(row.right:GetText()), "+" .. ns.Money(6000)) and has(row.right:GetText(), "min")
+		and has(row.sub:GetText(), "casa d'aste → mercante") and has(row.rate:GetText(), "/ora"), "the row: " .. strip(row.left:GetText()) .. " | " .. strip(row.right:GetText()) .. " | " .. strip(row.sub:GetText()))
+	check(type(row.tip) == "table" and has(joined(row.tip), "l'ora del tuo tempo"), "the sum on hover")
+	ns.Vendor.FreshCount = fresh
+	T.frame:Hide()
+	AzerothCapitalAppData = nil
+
+	-- A merchant's limited good due back within the hour, worth reselling:
+	-- the wait counts where the way does not cover it, and its confidence
+	-- with the restocks seen.
+	local estimate, value = ns.StockEstimate, ns.Resale.Value
+	AzerothCapitalDB.stock = { ["4321:2447"] = { o = { mock.now - 7200, 1, mock.now - 3600, 0 }, r = {}, at = mock.now - 3600 } }
+	AzerothCapitalDB.merchants = AzerothCapitalDB.merchants or {}
+	AzerothCapitalDB.merchants[4321] = { name = "Nergal", items = { { i = 2447, n = 1, p = 10, a = 0 } } }
+	ns.StockEstimate = function() return { next = mock.now + 20 * 60, seen = 2, period = 3600 } end
+	ns.Resale.Value = function(item, price, stack, available) return { i = item, profit = 50, n = available, sold = 30 } end
+	mock.now = mock.now + 5
+	local restock
+	for _, o in ipairs(H.Opportunities(20)) do if o.kind == "restock" then restock = o end end
+	check(restock and restock.gold == 50 and restock.conf == 0.7 and has(restock.why, "di nuovo tra circa 20 min") and restock.where == "Nergal",
+		"a limited good due back: " .. tostring(restock and restock.why))
+	check(restock and restock.minutes == 20 + H.ACTION.merchantBuy + H.TRAVEL.between + H.ACTION.post, "its minutes: the wait, longer than the way, then the purchase and the post: " .. tostring(restock and restock.minutes))
+	ns.StockEstimate, ns.Resale.Value = estimate, value
+	AzerothCapitalDB.stock, AzerothCapitalDB.merchants[4321] = nil, nil
+end
+
+-- ------------------------------------------------------------ the guide
+do
+	-- A new account: no app, no scan, no profession window read.
+	local db = AzerothCapitalDB
+	local saved = { db.schematics, db.scan, db.guide }
+	db.schematics, db.scan, db.guide = {}, nil, nil
+	local c = ns.Char()
+	local savedSeen, savedProfs = c.seen.recipes, c.professions
+	c.seen.recipes = nil
+	c.professions = { { name = "Alchimia", rank = 1, max = 75 }, { name = "Erbalismo", rank = 1, max = 75 } }
+	local steps, active = H.Guide()
+	check(active and #steps == 3 and steps[1].key == "profession" and steps[2].key == "auction" and steps[3].key == "hover", "the guide: three steps, in order")
+	check(not steps[1].done and not steps[2].done and not steps[3].done, "none done yet")
+	T.ShowTab("today")
+	local p = T.panes.today
+	check(p.steps[1].text:IsShown() and has(p.steps[1].text:GetText(), "Apri la tua professione una volta") and has(p.steps[3].text:GetText(), "Maiusc per i dettagli"),
+		"Today shows the three steps: " .. tostring(p.steps[1].text:GetText()))
+	check(not p.guideTitle:IsShown() and not p.guideButton:IsShown() and not p.opps.title:IsShown() and not p.news.title:IsShown() and not p.cycle.title:IsShown(),
+		"and only them")
+	-- A hover before any price: not yet.
+	for _, hook in ipairs(mock.tooltipHooks) do hook(mock.newTooltip(mock.link(2447)), { id = 2447 }) end
+	check(not H.Guide()[3].done, "a hover with no price to show is not the step")
+	-- 1. the profession.
+	db.schematics[2330] = { name = "Minor Healing Potion", r = { { 2447, 1 } }, prof = "Alchimia" }
+	check(H.Guide()[1].done and not H.Guide()[2].done, "the profession read: ticked")
+	-- 2. the auction house (a scan).
+	db.scan = { at = mock.now, market = ns.Scan.Market(), listings = 10, items = { [2447] = { 95, 20, 1, 100 } } }
+	check(H.Guide()[2].done, "a scan: ticked")
+	T.Refresh()
+	check(p.steps[2].text:IsShown() and has(p.steps[2].text:GetText(), "|cff9d9d9d"), "a step done is greyed, with its tick")
+	-- 3. the hover, with prices there.
+	for _, hook in ipairs(mock.tooltipHooks) do hook(mock.newTooltip(mock.link(2447)), { id = 2447 }) end
+	steps, active = H.Guide()
+	check(steps[3].done and not active and db.guide.done, "the hover: the guide is done, for good")
+	T.Refresh()
+	check(not p.steps[1].text:IsShown() and p.guideTitle:IsShown(), "Today is the home now")
+	-- Empty blocks are hidden, not a "not yet".
+	db.news = {}
+	T.Refresh()
+	check(not p.news.title:IsShown() and not p.markRead:IsShown(), "no news: no block")
+	local opps = ns.Home.Opportunities
+	ns.Home.Opportunities = function() return {} end
+	T.Refresh()
+	check(not p.opps.title:IsShown() and not p.opps.rows[1]:IsShown(), "no opportunity: no block")
+	ns.Home.Opportunities = opps
+	ns.Notify("info", "una novità")
+	T.Refresh()
+	check(p.news.title:IsShown() and p.news.rows[1]:IsShown() and has(p.news.rows[1].left:GetText(), "una novità") and p.markRead:IsShown(), "a news item: the block, with Mark all read")
+	p.markRead:Click()
+	check(N.Unseen() == 0 and has(p.news.rows[1].left:GetText(), "|cff9d9d9d"), "marked read: greyed")
+	-- No profession with recipes: the first step has nothing to do.
+	db.schematics, db.guide = {}, nil
+	c.professions = { { name = "Erbalismo", rank = 1, max = 75 } }
+	steps = H.Guide()
+	check(steps[1].done and has(steps[1].note, "nessuna professione"), "only gathering: the first step is ticked, and says why")
+	-- With the app's data there are prices: no guide.
+	db.scan, db.guide = nil, nil
+	AzerothCapitalAppData = { version = 2, generated = mock.now, prices = {}, crafts = {}, shopping = {}, posts = {} }
+	check(select(2, H.Guide()) == false, "the app's data: no guide")
+	AzerothCapitalAppData = nil
+	-- A player from before the guide is past it.
+	db.guide = nil
+	db.scan = { at = mock.now - 86400, market = ns.Scan.Market(), listings = 1, items = {} }
+	mock.fire("ADDON_LOADED", "AzerothCapital")
+	check(type(AzerothCapitalDB.guide) == "table" and AzerothCapitalDB.guide.done ~= nil and select(2, H.Guide()) == false, "scans from before: no guide")
+	c.seen.recipes, c.professions = savedSeen, savedProfs
+	db = AzerothCapitalDB
+	db.schematics = saved[1] or db.schematics
+	T.frame:Hide()
+end
+
+-- ---------------------------------------------------------------- the tabs
+do
+	local Svc = ns.Services
+	local enchanter = Svc.Enchanter
+	Svc.Enchanter = function() return false end
+	T.ShowTab("today")
+	local tabs = T.frame.tabs
+	check(tabs.today:IsShown() and tabs.market:IsShown() and tabs.production:IsShown() and tabs.sell:IsShown(), "the four tabs for everyone")
+	check(not tabs.services:IsShown(), "no Enchanting: no Services tab")
+	check(not tabs.vendor:IsShown(), "no vendor flip found yet: no Vendor flip tab")
+	-- The commands open them all the same, and their button shows while open.
+	ns.Command("services")
+	check(T.tab == "services" and T.panes.services:IsShown() and tabs.services:IsShown(), "/ac services opens it anyway")
+	ns.Command("vendor")
+	check(T.tab == "vendor" and T.panes.vendor:IsShown() and tabs.vendor:IsShown() and not tabs.services:IsShown(), "/ac vendor too")
+	T.Select("today")
+	check(not tabs.vendor:IsShown() and not tabs.services:IsShown(), "back on Today: hidden again")
+	-- An enchanter: Services; a scan that found a flip: Vendor flip.
+	Svc.Enchanter = function() return true end
+	ns.Vendor.state = ns.Vendor.state or {}
+	local groups = ns.Vendor.state.groups
+	ns.Vendor.state.groups = { { i = 2447, k = "", n = 1, c = 10, p = 5, roi = 5000 } }
+	T.Refresh()
+	check(tabs.services:IsShown() and tabs.vendor:IsShown(), "an enchanter, a flip found: both tabs")
+	ns.Vendor.state.groups = groups
+	AzerothCapitalDB.flips = { open = {}, log = { { at = mock.now, e = "d", i = 2447 } } }
+	check(ns.VendorUI.Found(), "a flip found before, in the record: the tab stays")
+	AzerothCapitalDB.flips = nil
+	Svc.Enchanter = enchanter
+	T.frame:Hide()
+end
+
+-- --------------------------------------------- what to sell: one count
+do
+	AzerothCapitalAppData = {
+		version = 2, generated = mock.now - 3600, market = "eu/normal/alliance",
+		prices = { [765] = { 50, 60, 120 }, [2447] = { 95, 100, 2500 }, [118] = { 20, 25, 300 } },
+		posts = {
+			{ i = 765, n = 7, min = 40, normal = 60, max = 90, name = "Silverleaf" },
+			{ i = 2447, n = 20, min = 80, normal = 100, max = 120, name = "Peacebloom" },
+			{ i = 118, n = 5, min = 20, normal = 25, max = 30, name = "Minor Healing Potion" },
+		},
+		crafts = {}, shopping = {}, notices = {},
+	}
+	local count = C_Item.GetItemCount
+	-- Silverleaf in the bags, Peacebloom in the bank only, the potions sold.
+	C_Item.GetItemCount = function(id, bank)
+		if id == 765 then return 7 end
+		if id == 2447 then return bank and 20 or 0 end
+		return 0
+	end
+	local sell = S.ToSell()
+	check(sell.n == 2 and sell.bags == 1 and sell.bank == 1, "two to sell: one in the bags, one in the bank: " .. sell.n .. " " .. sell.bags .. " " .. sell.bank)
+	local task
+	for _, t in ipairs(S.Tasks()) do if t.key == "sell" then task = t end end
+	check(task and task.count == 2 and has(task.title, "Metti all'asta 2 oggetti (1 da prendere in banca)"), "the guide: the same two, the bank said: " .. tostring(task and task.title))
+	check(S.Today().sell and S.Today().sell.count == 2, "the minimap and the login: the same two")
+	check(has(S.DayLine(false), "vendi 2 oggetti"), "the login's plan: " .. tostring(S.DayLine(false)))
+	-- The app's first step sells the Peacebloom of the bank: kept, from the bank.
+	AzerothCapitalAppData.today = { mean = 1000, n = 1, lines = 1, first = { k = "sell", i = 2447, s = 0, n = 20, g = 0, v = 500, t = "Vendi 20× Peacebloom" } }
+	local f = S.PlanStep()
+	check(f and f.i == 2447, "the app's sell step, its goods in the bank: still to do")
+	local planTask = S.PlanTask(f)
+	check(planTask.place == "bank" and has(planTask.title, "Vendi 20× Peacebloom · prima prendilo dalla banca"), "said to come from the bank: " .. planTask.title)
+	C_Item.GetItemCount = function() return 0 end
+	check(S.PlanStep() == nil, "sold everywhere: done")
+	C_Item.GetItemCount = count
+	AzerothCapitalAppData = nil
+end
+
+-- ------------------------------------------------- what each click does
+do
+	AzerothCapitalDB.guide = { done = mock.now }
+	local button = AzerothCapitalMinimapButton
+	if T.frame then T.frame:Hide() end
+	T.tab = "market"
+	button.OnClick(button, "LeftButton")
+	check(T.frame:IsShown() and T.tab == "today", "a click: the terminal on Today")
+	button.OnClick(button, "LeftButton")
+	check(not T.frame:IsShown(), "again: closed")
+	T.tab = "sell"
+	button.OnClick(button, "RightButton")
+	check(T.frame:IsShown() and T.tab == "sell", "a right click: the terminal on the tab last used")
+	button.OnClick(button, "LeftButton")
+	check(T.frame:IsShown() and T.tab == "today", "a click from another tab: Today")
+	button.OnClick(button, "RightButton")
+	check(not T.frame:IsShown(), "a right click closes it")
+	-- /ac hud: Today with the panels off, the card with them on.
+	check(S.Toggle() == true and T.frame:IsShown() and T.tab == "today" and not (AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown()), "/ac hud: Today, no card")
+	check(S.Toggle() == false and not T.frame:IsShown(), "/ac hud again: closed")
+	S.Show()
+	check(T.frame:IsShown() and T.tab == "today" and not (AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown()), "the card asked for, panels off: Today instead")
+	T.frame:Hide()
+	AzerothCapitalDB.settings.panels = true
+	check(S.Toggle() == true and AzerothCapitalNextStep:IsShown() and not T.frame:IsShown(), "panels on: /ac hud shows the card")
+	check(S.Toggle() == false and not AzerothCapitalNextStep:IsShown(), "and hides it")
+	AzerothCapitalDB.settings.panels = nil
+	-- The Next line at the auction house, panels off: the key's own action.
+	S.at = "auction"
+	local tasks = S.Tasks
+	S.Tasks = function() return { { key = "sell", place = "auction", count = 1, title = "Metti all'asta 1 oggetto" }, { key = "bank", place = "bank", title = "Prendi 1 oggetto dalla banca" } } end
+	local n = S.Next()
+	check(n.title == "Metti all'asta 1 oggetto" and n.button.kind == "key" and n.button.label == "Avanti alla casa d'aste", "at the auction house: its step, and the key's button")
+	T.ShowTab("today")
+	local p = T.panes.today
+	check(p.guideTitle:IsShown() and has(p.guideTitle:GetText(), "Metti all'asta 1 oggetto") and p.guideButton:IsShown() and p.guideButton:GetText() == "Avanti alla casa d'aste" and p.guideButton.key,
+		"on Today: the Next line and its button")
+	S.at = nil
+	n = S.Next()
+	check(n.title == "Metti all'asta 1 oggetto" and n.button.kind ~= "key", "away from it: the card's button")
+	S.Tasks = tasks
+	T.frame:Hide()
+end
+
+-- ---------------------------------------------- lines that left the chat
+do
+	AzerothCapitalDB.news = {}
+	mock.printed, mock.onScreen = {}, {}
+	ns.Alert("Peacebloom: prezzo esca")
+	check(#mock.printed == 0 and #mock.onScreen == 1 and N.Items(1)[1].kind == "alert" and N.Items(1)[1].urgent, "an alert: on screen and in the feed, not in chat")
+	ns.Notify("farm", "Sessione a Elwynn Forest: 23 min")
+	check(#mock.printed == 0, "nothing else in chat either")
+	-- A vendor flip: the feed and the badge; a big one on screen too.
+	local V = ns.Vendor
+	mock.now = mock.now + 3600
+	mock.onScreen = {}
+	V.AlertNew({ market = V.Here(), groups = { { i = 2447, k = "", n = 5, c = 100, p = 20000, roi = 20000, key = "2447|big" } } })
+	local item = N.Items(1)[1]
+	check(item.kind == "vendor" and item.urgent and item.action == "vendor:2447" and #mock.onScreen == 1 and has(mock.onScreen[1], "Vendor flip"), "a flip of two gold: in the feed and on screen")
+	check(AzerothCapitalVendorToast == nil and #mock.printed == 0, "no toast, no chat line")
+	mock.now = mock.now + 60
+	V.AlertNew({ market = V.Here(), groups = { { i = 765, k = "", n = 5, c = 100, p = 2000, roi = 20000, key = "765|small" } } })
+	item = N.Items(1)[1]
+	check(item.kind == "vendor" and not item.urgent and #mock.onScreen == 1, "a small one: the feed and the badge only")
+end
+
+io.write(string.format("home tests: %d passed, %d failed\n", passed, failures))
+if failures > 0 then os.exit(1) end

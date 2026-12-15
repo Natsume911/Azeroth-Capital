@@ -53,9 +53,11 @@ local function say(text)
 	if ns.AuctionUI and ns.AuctionUI.Refresh then ns.Safe(ns.AuctionUI.Refresh) end
 end
 
--- The very first scan (none was ever completed) says in chat when it
--- starts and when it ends, with what to do next: the auction panel that
--- shows its progress is off by default. Later scans are silent.
+-- The very first scan (none was ever completed) says when it starts and
+-- when it ends, with what to do next, in the news feed and in the middle
+-- of the screen (the auction panel that shows its progress is off by
+-- default; the chat is busy at an auction house). One item, the start
+-- replaced by the end. Later scans are silent.
 local function panelShown()
 	local UI = ns.AuctionUI
 	return UI and UI.frame and UI.frame.IsShown and UI.frame:IsShown() and true or false
@@ -63,15 +65,17 @@ end
 local function firstStart()
 	S.first = S.Last() == nil
 	if S.first and not panelShown() then
-		ns.Print(ns.T("leggo i prezzi della casa d'aste (pochi secondi, tieni aperta la finestra)…", "reading the auction house's prices (a few seconds, keep the window open)…"))
+		ns.Notify("scan", ns.T("Leggo i prezzi della casa d'aste (pochi secondi, tieni aperta la finestra)…", "Reading the auction house's prices (a few seconds, keep the window open)…"),
+			{ key = "scan", urgent = true })
 	end
 end
 local function firstEnd(count)
 	if not S.first then return end
 	S.first = nil
 	if panelShown() then return end
-	ns.Print(string.format(ns.T("prezzi letti: %d oggetti. Passa il mouse su un oggetto: il tooltip dice cosa farne. Poi apri la tua professione: ogni ricetta mostra quanto rende.",
-		"prices read: %d items. Hover over an item: the tooltip says what to do with it. Then open your profession: each recipe shows what it earns."), count))
+	ns.Notify("scan", string.format(ns.T("Prezzi letti: %d oggetti. Passa il mouse su un oggetto: il tooltip dice cosa farne. Poi apri la tua professione: ogni ricetta mostra quanto rende.",
+		"Prices read: %d items. Hover over an item: the tooltip says what to do with it. Then open your profession: each recipe shows what it earns."), count),
+		{ key = "scan", action = "today", urgent = true, short = ns.T("Prezzi letti: passa il mouse su un oggetto", "Prices read: hover over an item") })
 end
 
 -- A scan that hears nothing for a minute (no answer from the server, or a

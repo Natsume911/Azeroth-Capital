@@ -738,6 +738,28 @@ AzerothCapitalDB = {
 	},
 	["merchants"] = {
 	},
+	["news"] = {
+		[1] = {
+			["action"] = "today",
+			["at"] = 1765000000,
+			["key"] = "scan",
+			["kind"] = "scan",
+			["text"] = "Prezzi letti: 7 oggetti. Passa il mouse su un oggetto: il tooltip dice cosa farne. Poi apri la tua professione: ogni ricetta mostra quanto rende.",
+			["urgent"] = true,
+		},
+		[2] = {
+			["action"] = "vendor:90001",
+			["at"] = 1765000003,
+			["kind"] = "vendor",
+			["text"] = "Vendor flip: Thorium Test Bar ×10, investi 20s, guadagni 10s dal mercante",
+		},
+		[3] = {
+			["action"] = "vendor:765",
+			["at"] = 1765000979,
+			["kind"] = "vendor",
+			["text"] = "Vendor flip: Silverleaf ×4, investi 8c, guadagni 8c dal mercante",
+		},
+	},
 	["noNames"] = true,
 	["places"] = {
 	},

@@ -419,13 +419,10 @@ ns.On("AUCTION_HOUSE_AUCTION_CREATED", function() ns.Safe(advance) end)
 
 -- ----------------------------------------------------------------- alerts
 
--- An alert in chat, in the middle of the screen and with a short sound.
+-- An alert in the middle of the screen, with a short sound (the option's),
+-- kept in the news feed (no longer in the chat, where it was lost).
 function ns.Alert(text)
-	ns.Print("|cffff9030" .. text .. "|r")
-	if UIErrorsFrame and UIErrorsFrame.AddMessage then UIErrorsFrame:AddMessage(text, 1, 0.6, 0.2) end
-	if ns.db and ns.db.settings.alertSound ~= false and PlaySound and SOUNDKIT and SOUNDKIT.TELL_MESSAGE then
-		PlaySound(SOUNDKIT.TELL_MESSAGE)
-	end
+	ns.Notify("alert", text, { urgent = true, sound = ns.db and ns.db.settings.alertSound ~= false })
 end
 
 -- Notices the app wrote at its last export (undercut auctions, …), in chat

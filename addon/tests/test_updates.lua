@@ -54,6 +54,14 @@ local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
 AzerothCapitalAppData = nil
 local U = ns.Updates
+-- What the addon said since `mark()`: in chat (a command's answer) and in
+-- the news feed (a version heard while playing goes there, not in chat).
+local function mark() return { #mock.printed, #ns.News.session } end
+local function saidSince(m)
+	local out = printedSince(m[1])
+	for i = m[2] + 1, #ns.News.session do out[#out + 1] = ns.News.session[i].text end
+	return out
+end
 check(U ~= nil and ns.MissingFiles and #ns.MissingFiles() == 0, "the files load")
 check(U.On(), "on by default")
 check(ns.Options and ns.Options.State("versionCheck"), "the options' New versions switch is on")
@@ -74,10 +82,10 @@ check(not U.Plausible(mine) and not U.Plausible(older), "the same or an older on
 
 -- Login, a copy from the source (no release time), no app, nobody heard:
 -- nothing said; 20 seconds later the version goes to the guild.
-local n = #mock.printed
+local n = mark()
 mock.fire("PLAYER_LOGIN")
 run(10)
-check(not anyHas(printedSince(n), "è uscita") and not anyHas(printedSince(n), "is out") and not anyHas(printedSince(n), "weeks old") and not anyHas(printedSince(n), "settimane"), "nothing to say at login")
+check(not anyHas(saidSince(n), "è uscita") and not anyHas(saidSince(n), "is out") and not anyHas(saidSince(n), "weeks old") and not anyHas(saidSince(n), "settimane"), "nothing to say at login")
 check(mock.addonPrefixes[U.PREFIX] == true, "the prefix is registered")
 check(#mock.addonSent == 0, "nothing sent before the guild roster is there")
 run(15)
@@ -86,26 +94,26 @@ check(#mock.addonSent == 1 and mock.addonSent[1].channel == "GUILD" and mock.add
 check(#mock.chatSent == 0, "no chat message, ever")
 
 -- Another copy, newer: one line, kept as a version and a time.
-n = #mock.printed
+n = mark()
 mock.fire("CHAT_MSG_ADDON", "AzerothCapital", "v1:" .. nextMinor, "GUILD", "Thalor-Silvermoon")
-local said = printedSince(n)
+local said = saidSince(n)
 check(#said == 1 and has(said[1], nextMinor) and has(said[1], mine), "a newer version heard: one line with both versions")
 check(AzerothCapitalDB.updates.peer.v == nextMinor and AzerothCapitalDB.updates.peer.at == mock.now, "kept: the version and when")
 local kept = ""
 for k, v in pairs(AzerothCapitalDB.updates) do kept = kept .. tostring(k) .. "=" .. (type(v) == "table" and (tostring(v.v) .. "@" .. tostring(v.at)) or tostring(v)) .. ";" end
 check(not has(kept, "Thalor") and not has(kept, "Silvermoon"), "no name kept: " .. kept)
-n = #mock.printed
+n = mark()
 mock.fire("CHAT_MSG_ADDON", "AzerothCapital", "v1:" .. nextMinor, "PARTY", "Brenna")
-check(#printedSince(n) == 0, "the same version again: nothing more this session")
+check(#saidSince(n) == 0, "the same version again: nothing more this session")
 mock.fire("CHAT_MSG_ADDON", "AzerothCapital", "v1:" .. nextPatch, "GUILD", "Brenna")
 check(AzerothCapitalDB.updates.peer.v == nextMinor, "an older one heard after does not replace the newest")
 
 -- Not believed, not ours, not for us.
-n = #mock.printed
+n = mark()
 mock.fire("CHAT_MSG_ADDON", "AzerothCapital", "v1:99.0.0", "GUILD", "Prank")
 mock.fire("CHAT_MSG_ADDON", "AzerothCapital", "v1:" .. nextMinor .. "; rm", "GUILD", "Prank")
 mock.fire("CHAT_MSG_ADDON", "OtherAddon", "v1:" .. string.format("%d.%d.0", p[1], p[2] + 2), "GUILD", "Someone")
-check(#printedSince(n) == 0 and AzerothCapitalDB.updates.peer.v == nextMinor, "a made-up version, a broken message, another addon's prefix: ignored")
+check(#saidSince(n) == 0 and AzerothCapitalDB.updates.peer.v == nextMinor, "a made-up version, a broken message, another addon's prefix: ignored")
 local sends = #mock.addonSent
 mock.fire("CHAT_MSG_ADDON", "AzerothCapital", "v1:" .. older, "GUILD", mock.player.name .. "-Silvermoon")
 check(#mock.addonSent == sends, "its own message is not answered")
@@ -139,12 +147,12 @@ check(#mock.addonSent == sends + 1, "someone leaving: nothing sent")
 local inCombat = true
 InCombatLockdown = function() return inCombat end
 local twoAhead = string.format("%d.%d.0", p[1], p[2] + 2)
-n = #mock.printed
+n = mark()
 mock.fire("CHAT_MSG_ADDON", "AzerothCapital", "v1:" .. twoAhead, "RAID", "Healer")
-check(#printedSince(n) == 0, "nothing said in combat")
+check(#saidSince(n) == 0, "nothing said in combat")
 inCombat = false
 mock.fire("PLAYER_REGEN_ENABLED")
-check(#printedSince(n) == 1 and has(printedSince(n)[1], twoAhead), "said after the fight")
+check(#saidSince(n) == 1 and has(saidSince(n)[1], twoAhead), "said after the fight")
 InCombatLockdown = function() return false end
 
 -- The next login: the newest heard lately is said with the others.
@@ -185,13 +193,13 @@ ns.released = nil
 -- Off: nothing sent, nothing listened to, nothing said.
 check(ns.Options.Toggle("versionCheck") == false and AzerothCapitalDB.settings.versionCheck == false, "the switch turns it off")
 sends = #mock.addonSent
-n = #mock.printed
+n = mark()
 mock.fire("CHAT_MSG_ADDON", "AzerothCapital", "v1:" .. string.format("%d.%d.0", p[1], p[2] + 3), "GUILD", "Someone")
 U.Announce()
 run(200)
 mock.fire("GROUP_ROSTER_UPDATE")
 run(10)
-check(#mock.addonSent == sends and #printedSince(n) == 0, "off: nothing sent, nothing said")
+check(#mock.addonSent == sends and #saidSince(n) == 0, "off: nothing sent, nothing said")
 check(U.LoginLine() == nil, "off: no login line")
 ns.Command("version")
 check(has(mock.printed[#mock.printed], "off") or has(mock.printed[#mock.printed], "spenti"), "/ac version says the notices are off")

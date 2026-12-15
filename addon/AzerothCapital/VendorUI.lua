@@ -486,11 +486,29 @@ function U.Refresh()
 	if T and T.frame and T.frame:IsShown() and T.tab == "vendor" then T.Refresh() end
 end
 
--- The tab, after Sell (before Services).
+-- Whether a scan ever found a listing under a merchant's price: the
+-- scan of this session, else the record (db.flips) of those found before.
+function U.Found()
+	local groups = V.state and V.state.groups
+	if type(groups) == "table" and #groups > 0 then return true end
+	local v = ns.db and ns.db.flips
+	if type(v) ~= "table" then return false end
+	if type(v.open) == "table" and next(v.open) ~= nil then return true end
+	for _, e in ipairs(type(v.log) == "table" and v.log or {}) do
+		if type(e) == "table" and e.e == "d" then return true end
+	end
+	return false
+end
+
+-- The tab, after Sell (before Services); its button once a scan found
+-- something (/ac vendor opens it anyway).
 if T and T.TABS then
 	table.insert(T.TABS, 5, { id = "vendor", label = { "Arbitraggio", "Vendor flip" }, build = U.Build, fill = U.Fill })
+	if T.SHOWN then T.SHOWN.vendor = U.Found end
 end
 V.OnChange(function() ns.Debounce("vendorui", 0.2, U.Refresh) end)
+-- A scan's first find brings the tab's button.
+V.OnChange(function() if T and T.LayoutTabs then ns.Safe(T.LayoutTabs) end end)
 
 -- -------------------------------------------------- the auction house's link
 -- A small button on the game's auction window: the opportunities found

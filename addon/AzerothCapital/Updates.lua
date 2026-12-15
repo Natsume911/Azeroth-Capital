@@ -147,7 +147,8 @@ function U.Report()
 	end
 end
 
--- A newer version heard while playing: said once, after combat.
+-- A newer version heard while playing: once, in the news feed, after
+-- combat.
 local pending
 local function say(v)
 	if told[v] or not U.On() then return end
@@ -156,7 +157,7 @@ local function say(v)
 		return
 	end
 	told[v] = true
-	ns.Print(outLine(v))
+	ns.Notify("update", outLine(v), { key = "update" })
 end
 
 ns.On("PLAYER_REGEN_ENABLED", function()

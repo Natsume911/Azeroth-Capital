@@ -17,10 +17,12 @@
 -- button or the key is one action of yours, as Blizzard's rules ask;
 -- nothing runs on its own.
 --
--- The card is one of the optional panels: off by default, it opens from
--- the minimap button (click) and /ac hud. Without it the day is said in
--- one chat line at login (S.LoginLine) and in the minimap button's
--- tooltip, and the key acts on the game's own windows (ns.NextAction).
+-- The card is one of the optional panels: off by default, and then its
+-- step is the Next line at the top of the terminal's Today tab (S.Next),
+-- which the minimap button's click and /ac hud open. The card itself
+-- shows only with the panels on. The day's plan goes in the news feed at
+-- login (News.lua), and the key acts on the game's own windows
+-- (ns.NextAction).
 
 local _, ns = ...
 local S = {}
@@ -40,6 +42,11 @@ end
 
 local function bagCount(itemID)
 	return (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, false)) or 0
+end
+
+-- The bags and the bank together (the game's own count).
+local function heldCount(itemID)
+	return (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, true)) or bagCount(itemID)
 end
 
 local function inCombat()
@@ -282,7 +289,8 @@ function S.PlanStep()
 	elseif f.k == "resale" then
 		if n > 0 and item and bagCount(item) >= n then return nil end
 	elseif f.k == "sell" then
-		if item and bagCount(item) == 0 then return nil end
+		-- Held in the bank still counts: the step says to take it first.
+		if item and heldCount(item) == 0 then return nil end
 	end
 	return f
 end
@@ -293,7 +301,12 @@ end
 function S.PlanTask(f)
 	local place
 	local sch = ns.db and ns.db.schematics and ns.db.schematics[tonumber(f.s) or 0]
-	if f.k == "resale" then
+	local item = tonumber(f.i)
+	-- What to sell is in the bank only: the bank comes first.
+	local fromBank = f.k == "sell" and item and bagCount(item) == 0 and heldCount(item) > 0
+	if fromBank then
+		place = "bank"
+	elseif f.k == "resale" then
 		place = "merchant"
 	elseif (f.k == "craft" or f.k == "cooldown") and not positive(tonumber(f.g)) then
 		place = "craft"
@@ -310,8 +323,43 @@ function S.PlanTask(f)
 	else
 		detail = ns.T("Dal piano dell'app", "From the app's plan")
 	end
-	return { key = "plan", kind = f.k, place = place, item = tonumber(f.i), spell = tonumber(f.s), n = tonumber(f.n), prof = place == "craft" and sch and sch.prof or nil,
-		title = ns.Plain(f.t), detail = detail }
+	local title = ns.Plain(f.t)
+	if fromBank then title = title .. ns.T(" · prima prendilo dalla banca", " · take it from the bank first") end
+	return { key = "plan", kind = f.k, place = place, item = item, spell = tonumber(f.s), n = tonumber(f.n), prof = place == "craft" and sch and sch.prof or nil,
+		title = title, detail = detail, bank = fromBank or nil }
+end
+
+-- What there is to sell, by one rule for the guide, the minimap, the login
+-- and the home: with the app's data, each product of its post list and
+-- today's lot of the stock for the reset, held in the bags or the bank
+-- (what was bought to disenchant is never for sale); without it, what the
+-- bags hold that the addon's own prices say to post. { n = items, bags =
+-- of them in the bags, bank = of them in the bank only }.
+function S.ToSell()
+	local out = { n = 0, bags = 0, bank = 0 }
+	local Q = ns.Queue
+	if not ns.AppData() then
+		out.n = #(Q and Q.OwnPosts and Q.OwnPosts() or {})
+		out.bags = out.n
+		return out
+	end
+	local keep = ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {}
+	local seen = {}
+	local function add(i)
+		if not i or seen[i] or keep[i] then return end
+		seen[i] = true
+		if bagCount(i) > 0 then
+			out.bags = out.bags + 1
+		elseif heldCount(i) > 0 then
+			out.bank = out.bank + 1
+		else
+			return
+		end
+		out.n = out.n + 1
+	end
+	for _, l in ipairs(ns.Lists().posts or {}) do add(l.i) end
+	for _, l in ipairs(Q and Q.ResetLots and Q.ResetLots() or {}) do add(l.i) end
+	return out
 end
 
 -- What there is to do, in the guide's order. Each task: { key, title,
@@ -438,22 +486,14 @@ function S.Tasks()
 		add({ key = "disenchant", count = disenchant, title = string.format(ns.T("Disincanta %s", "Disenchant %s"), count(disenchant, "oggetto", "oggetti", "item", "items")) })
 	end
 
-	-- Sell: the plan's products in the bags and the reset's lot of today.
-	-- (Never what was bought to disenchant.)
-	local post, seen = 0, {}
-	if d then
-		local keep = ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {}
-		for _, l in ipairs(lists.posts or {}) do
-			if bagCount(l.i) > 0 and not keep[l.i] then post, seen[l.i] = post + 1, true end
-		end
-		for _, l in ipairs(Q and Q.ResetLots and Q.ResetLots() or {}) do
-			if not seen[l.i] and not keep[l.i] and bagCount(l.i) > 0 then post = post + 1 end
-		end
-	else
-		post = #(Q and Q.OwnPosts and Q.OwnPosts() or {})
-	end
-	if post > 0 then
-		add({ key = "sell", place = "auction", count = post, title = string.format(ns.T("Metti all'asta %s", "Post %s"), count(post, "oggetto", "oggetti", "item", "items")) })
+	-- Sell: the plan's products and the reset's lot of today, in the bags
+	-- or the bank (S.ToSell: the one count). What is in the bank is said to
+	-- be there; the bank's step above takes it.
+	local sell = S.ToSell()
+	if sell.n > 0 then
+		local title = string.format(ns.T("Metti all'asta %s", "Post %s"), count(sell.n, "oggetto", "oggetti", "item", "items"))
+		if sell.bank > 0 then title = title .. string.format(ns.T(" (%d da prendere in banca)", " (%d to take from the bank)"), sell.bank) end
+		add({ key = "sell", place = "auction", count = sell.n, bank = sell.bank, title = title })
 	end
 
 	-- Undercuts the app saw, until the Undercut tab has checked them.
@@ -552,6 +592,15 @@ function S.Card()
 		if k then
 			current = { key = "craft", place = "craft", spell = k.spell, n = k.n, kind = k.kind, here = true,
 				title = string.format(ns.T("Crea %d %s%s", "Craft %d %s%s"), k.n, k.name or "", ns.CraftQueue.OutletText(k)) }
+		end
+	elseif not current and S.at == "auction" then
+		-- At the auction house without the panel: its own step (buy, sell,
+		-- the undercuts) before one elsewhere.
+		for _, t in ipairs(tasks) do
+			if t.place == "auction" then
+				current = t
+				break
+			end
 		end
 	elseif not current and S.at then
 		for _, t in ipairs(tasks) do
@@ -652,6 +701,34 @@ function S.ButtonFor(t)
 		return { kind = "go", label = ns.T("Portami lì", "Take me there"), place = place }
 	end
 	return { kind = "none" }
+end
+
+-- The home's Next line (the terminal's Today tab): the card's step and
+-- its one button. With the panels off, at the auction house the button
+-- does what the key does there (the next search, the quantity, the next
+-- thing to sell put in the game's sell window), never the optional Auction
+-- panel; elsewhere it is the card's: the errand where the player stands
+-- (mail, bank, merchant), the craft at the profession window, the way
+-- there, the profession opened (a secure button), the app's new data.
+-- { title, detail, button = { kind, label, enabled, prof, place }, first,
+-- done, task }; `kind` "key" for the key's own action.
+function S.Next()
+	local card = S.Card()
+	local out = { title = card.title, first = card.first, done = card.done, task = card.task, button = card.button or { kind = "none" } }
+	if card.note then
+		out.detail = card.note
+	elseif card.detail then
+		out.detail = GREY .. card.detail .. "|r"
+	elseif card.done or card.first then
+		out.detail = card.after[1]
+	elseif card.after[1] then
+		out.detail = GREY .. ns.T("Poi: ", "Then: ") .. "|r" .. card.after[1]
+	end
+	local t = card.task
+	if not ns.PanelsOn() and S.at == "auction" and t and t.place == "auction" then
+		out.button = { kind = "key", label = ns.T("Avanti alla casa d'aste", "Next at the auction house"), enabled = true }
+	end
+	return out
 end
 
 -- ------------------------------------------------------------ the action
@@ -1056,15 +1133,32 @@ function S.Refresh()
 end
 
 -- Shows the card (`remember`: the key or the minimap brought it back).
+-- With the panels off there is no card: the terminal opens on Today, whose
+-- Next line is the card's step.
 function S.Show(remember)
+	if not ns.PanelsOn() and not (S.frame and S.frame:IsShown()) then
+		if ns.Terminal and ns.Terminal.ShowTab then ns.Terminal.ShowTab("today") end
+		return
+	end
 	S.frame = S.frame or build()
 	if remember then ns.db.settings.hud = nil end
 	S.frame:Show()
 	S.Refresh()
 end
 
--- The minimap's right click (and /ac hud): shows or hides it, remembered.
+-- /ac hud: with the panels on, the card shown or hidden, remembered; with
+-- them off (the default), the terminal on Today opened or closed: its
+-- Next line is the card's step. Returns whether it is shown now.
 function S.Toggle()
+	if not ns.PanelsOn() then
+		local T = ns.Terminal
+		if not T then return false end
+		if T.frame and T.frame:IsShown() and T.tab == "today" and not T.IsMini() then
+			T.frame:Hide()
+			return false
+		end
+		return T.ShowTab("today") and true or false
+	end
 	local on = not (S.frame and S.frame:IsShown())
 	ns.db.settings.hud = on
 	if on then S.Show() elseif S.frame then S.frame:Hide() end
@@ -1107,19 +1201,8 @@ function S.Today()
 		elseif task.key == "undercut" then t.undercut = task
 		elseif task.key == "other" then t.other = task end
 	end
-	-- What the plan sells: its products wherever they are (the app counted
-	-- bags, bank and mail), and today's lot for the reset in the bags.
-	if d then
-		local n, products = 0, {}
-		local keep = ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {}
-		for _, l in ipairs(lists.posts or {}) do
-			if positive(l.n) and not products[l.i] and not keep[l.i] then products[l.i], n = true, n + 1 end
-		end
-		for _, l in ipairs(ns.Queue and ns.Queue.ResetLots and ns.Queue.ResetLots() or {}) do
-			if not products[l.i] and bagCount(l.i) > 0 then products[l.i], n = true, n + 1 end
-		end
-		if n > (t.sell and t.sell.count or 0) then t.sell = { key = "sell", place = "auction", count = n } end
-	end
+	-- What the plan sells is the guide's sell step: the same count (S.ToSell)
+	-- in the minimap, the login's news and the home.
 	local today = type(lists.today) == "table" and lists.today or nil
 	local gold
 	if today and tonumber(today.lines) ~= 0 then gold = tonumber(today.p50) or tonumber(today.mean) end
@@ -1164,14 +1247,40 @@ function S.GainText(t)
 	return string.format(ns.T("Guadagno previsto circa %s", "Expected profit about %s"), S.GoldText(t.gold))
 end
 
--- The login's one chat line (nil when there is nothing to say):
+-- The day in one sentence (nil when there is nothing to say):
 --   "oggi compra 6 materiali, crea 5 Elixir, vendi 4 oggetti. Guadagno
---   previsto circa 38 g. Clic sul pulsante della minimappa: il prossimo
---   passo."
--- the first time "prima volta? Apri la casa d'aste: …", and the undercut
--- auctions the app found at the end of it.
-function S.LoginLine()
+--   previsto circa 38 g."
+-- the first time "prima volta? Apri la casa d'aste: …". `hint`: with where
+-- the next step is ("Clic sul pulsante della minimappa: il prossimo
+-- passo.").
+function S.DayLine(hint)
 	local t = S.Today()
+	if t.first then
+		return ns.T("prima volta? Apri la casa d'aste: leggo tutti i prezzi in pochi secondi. Poi il tooltip di ogni oggetto ti dice cosa farne.",
+			"first time? Open the auction house: I read all its prices in a few seconds. Then every item's tooltip tells you what to do with it.")
+	end
+	if t.other then return t.other.title .. ". " .. (t.other.detail or "") end
+	local parts = {}
+	-- Buy, craft, sell in this order, any of them missing (ipairs over
+	-- the three values stopped at the first missing one: a day with
+	-- nothing to buy said nothing at all).
+	local buy, craft, sell = S.StepWords(t)
+	for _, w in ipairs({ buy or false, craft or false, sell or false }) do if w then parts[#parts + 1] = w end end
+	if #parts == 0 then return nil end
+	local gain = S.GainText(t)
+	local line = ns.T("oggi ", "today ") .. table.concat(parts, ", ") .. "." .. (gain and (" " .. gain .. ".") or "")
+	-- Where the steps are, one click away.
+	if hint and ns.db and ns.db.settings.minimap ~= false then
+		line = line .. " " .. ns.T("Clic sul pulsante della minimappa: il prossimo passo.", "Click the minimap button: the next step.")
+	end
+	return line
+end
+
+-- The undercut auctions the app found, in a sentence (nil for none), and
+-- how many are worth chasing. Those not worth it (worth little, or the
+-- cheaper ones sell far below the usual) are counted too, so the number
+-- matches what the auction house shows, with where the reasons are.
+function S.UndercutSentence()
 	local d = ns.AppData()
 	local undercut, hold = 0, 0
 	for _, n in ipairs(d and d.notices or {}) do
@@ -1179,35 +1288,10 @@ function S.LoginLine()
 		if n.kind == "undercut_hold" then hold = hold + 1 end
 	end
 	local line
-	if t.first then
-		line = ns.T("prima volta? Apri la casa d'aste: leggo tutti i prezzi in pochi secondi. Poi il tooltip di ogni oggetto ti dice cosa farne.",
-			"first time? Open the auction house: I read all its prices in a few seconds. Then every item's tooltip tells you what to do with it.")
-	elseif t.other then
-		line = t.other.title .. ". " .. (t.other.detail or "")
-	else
-		local parts = {}
-		-- Buy, craft, sell in this order, any of them missing (ipairs over
-		-- the three values stopped at the first missing one: a day with
-		-- nothing to buy said nothing at all).
-		local buy, craft, sell = S.StepWords(t)
-		for _, w in ipairs({ buy or false, craft or false, sell or false }) do if w then parts[#parts + 1] = w end end
-		if #parts > 0 then
-			local gain = S.GainText(t)
-			line = ns.T("oggi ", "today ") .. table.concat(parts, ", ") .. "." .. (gain and (" " .. gain .. ".") or "")
-			-- Where the steps are, one click away.
-			if ns.db and ns.db.settings.minimap ~= false then
-				line = line .. " " .. ns.T("Clic sul pulsante della minimappa: il prossimo passo.", "Click the minimap button: the next step.")
-			end
-		end
-	end
 	if undercut > 0 then
-		local said = string.format(ns.T("%s, secondo l'app: guardale nella scheda Aste della casa d'aste.", "%s, according to the app: see the auction house's Auctions tab."),
+		line = string.format(ns.T("%s, secondo l'app: guardale nella scheda Aste della casa d'aste.", "%s, according to the app: see the auction house's Auctions tab."),
 			S.UndercutWords(undercut))
-		line = line and (line .. " " .. said) or said
 	end
-	-- Undercut too, but not worth chasing (worth little, or the cheaper ones
-	-- sell far below the usual): counted, so the number matches what the
-	-- auction house shows, with where the reasons are.
 	if hold > 0 then
 		local said = hold == 1 and ns.T("Un'altra tua asta ha qualcuno sotto, ma non conviene inseguirlo (/ac notices).", "One more auction of yours is undercut, but not worth chasing (/ac notices).")
 			or string.format(ns.T("Altre %d tue aste hanno qualcuno sotto, ma non conviene inseguirlo (/ac notices).", "%d more auctions of yours are undercut, but not worth chasing (/ac notices)."), hold)
@@ -1217,12 +1301,62 @@ function S.LoginLine()
 		end
 		line = line and (line .. " " .. said) or said
 	end
+	return line, undercut
+end
+
+-- What probably sold while away, when the app said so (nil otherwise).
+function S.SoldLine()
+	local d = ns.AppData()
+	for _, n in ipairs(d and d.notices or {}) do
+		if n.kind == "sold" then return ns.Plain(n.text) end
+	end
+	return nil
+end
+
+-- The day and the undercuts in one sentence, as the login used to say
+-- them in chat (the news at login is made of the same parts):
+--   "oggi compra 6 materiali, crea 5 Elixir, vendi 4 oggetti. Guadagno
+--   previsto circa 38 g. Clic sul pulsante della minimappa: il prossimo
+--   passo."
+-- the undercut auctions the app found at the end of it; with nothing else
+-- to say, what probably sold while away. Returns it and the undercuts.
+function S.LoginLine()
+	local line = S.DayLine(true)
+	local said, undercut = S.UndercutSentence()
+	if said then line = line and (line .. " " .. said) or said end
 	if not line then
-		-- Nothing to do: what probably sold while away, when the app said so.
+		local d = ns.AppData()
 		local first = d and d.notices and d.notices[1]
 		if first and first.kind == "sold" then line = ns.Plain(first.text) end
 	end
 	return line, undercut
+end
+
+-- Upper case for the first letter of a line in the feed.
+local function capital(s)
+	return (tostring(s):gsub("^%l", string.upper))
+end
+
+-- The login's news (News.lua), where the long chat line of before went:
+-- the day's plan, the undercut auctions the app found (in the middle of
+-- the screen too, with the alert's sound, as before), what sold while
+-- away, a newer version. Each replaces the one of the last login (its
+-- key): read once, it stays read while it says the same.
+function S.LoginNews()
+	if not ns.Notify then return end
+	local day = S.DayLine(false)
+	if day then ns.Notify("plan", capital(day), { key = "plan", action = "today" }) end
+	local said, undercut = S.UndercutSentence()
+	if said then
+		ns.Notify("undercut", said, { key = "undercut", action = "sell", urgent = undercut > 0 or nil, short = undercut > 0 and S.UndercutWords(undercut) or nil,
+			sound = undercut > 0 and ns.db.settings.alertSound ~= false })
+	end
+	local sold = S.SoldLine()
+	if sold then ns.Notify("sold", sold, { key = "sold", action = "sell" }) end
+	-- A new version of the app, else a newer addon heard of, or the
+	-- reminder of an old release (Updates.lua).
+	local update = S.UpdateLine() or (ns.Updates and ns.Updates.LoginLine())
+	if update then ns.Notify("update", update, { key = "update" }) end
 end
 
 -- A newer desktop app the app's own check found (AppData `update`): the
@@ -1247,20 +1381,12 @@ ns.On("PLAYER_LOGIN", function()
 	local function say()
 		if ns.panelsMoved then
 			ns.panelsMoved = nil
-			ns.Print(S.MovedLine())
+			ns.Notify("info", "Azeroth Capital " .. S.MovedLine(), { key = "moved", action = "options" })
 		end
-		local line, undercut = S.LoginLine()
+		S.LoginNews()
+		-- In chat, at most one short line: that there is news, and where.
+		local line = ns.News and ns.News.LoginLine()
 		if line then ns.Print(line) end
-		-- A new version of the app: one more line, only then; else a newer
-		-- addon heard of, or the reminder of an old release (Updates.lua).
-		local update = S.UpdateLine() or (ns.Updates and ns.Updates.LoginLine())
-		if update then ns.Print(update) end
-		-- Undercuts also in the middle of the screen, with the alert's sound.
-		if undercut > 0 then
-			local text = S.UndercutWords(undercut)
-			if UIErrorsFrame and UIErrorsFrame.AddMessage then UIErrorsFrame:AddMessage(text, 1, 0.6, 0.2) end
-			if ns.db.settings.alertSound ~= false and PlaySound and SOUNDKIT and SOUNDKIT.TELL_MESSAGE then PlaySound(SOUNDKIT.TELL_MESSAGE) end
-		end
 	end
 	if C_Timer and C_Timer.After then C_Timer.After(6, function() ns.Safe(say) end) else ns.Safe(say) end
 end)

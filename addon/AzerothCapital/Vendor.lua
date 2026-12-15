@@ -1107,8 +1107,11 @@ function V.AlertNew(st)
 	V.FlushAlerts()
 end
 
--- The alerts waiting: one line for the best of them, at most every
--- V.ALERT_GAP seconds, never in combat.
+-- The alerts waiting: one item of the news feed for the best of them, at
+-- most every V.ALERT_GAP seconds, never in combat (News.lua: the minimap
+-- button's badge counts it). A flip of V.URGENT or more also shows one
+-- line in the middle of the screen. The sound as the option says.
+V.URGENT = 10000 -- copper: a gold of profit
 function V.FlushAlerts()
 	if #waitingAlerts == 0 or ns.InCombat() then return end
 	local now = ns.Now()
@@ -1130,46 +1133,10 @@ function V.FlushAlerts()
 	local text = string.format(ns.T("Vendor flip: %s ×%d, investi %s, guadagni %s dal mercante", "Vendor flip: %s ×%d, invest %s, earn %s at a merchant"),
 		name, best.n, ns.Coins(best.c), ns.Coins(best.p))
 	if more > 0 then text = text .. string.format(ns.T(" (e altre %d)", " (and %d more)"), more) end
-	ns.Print("|cff66db80" .. text .. "|r · /ac vendor")
-	V.Toast(text, best)
-	if V.SoundOn() and PlaySound and SOUNDKIT and SOUNDKIT.TELL_MESSAGE then PlaySound(SOUNDKIT.TELL_MESSAGE) end
+	ns.Notify("vendor", text, { action = "vendor:" .. tostring(best.i), urgent = best.p >= V.URGENT or nil, sound = V.SoundOn() })
 	V.lastAlert = { text = text, i = best.i, at = now }
 end
 ns.On("PLAYER_REGEN_ENABLED", function() ns.Safe(V.FlushAlerts) end)
-
--- A small notice at the top of the screen: a click opens the item's line
--- in the Vendor tab (and searches it at the auction house).
-function V.Toast(text, g)
-	if not CreateFrame then return end
-	local f = V.toast
-	if not f then
-		f = CreateFrame("Button", "AzerothCapitalVendorToast", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-		f:SetSize(420, 36)
-		f:SetPoint("TOP", UIParent, "TOP", 0, -120)
-		f:SetFrameStrata("HIGH")
-		if f.SetBackdrop then
-			f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-			f:SetBackdropColor(0.055, 0.047, 0.039, 0.94)
-			f:SetBackdropBorderColor(0.25, 0.75, 0.5, 0.8)
-		end
-		f.text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-		f.text:SetPoint("CENTER", f, "CENTER", 0, 0)
-		f.text:SetWidth(400)
-		f:SetScript("OnClick", function(self)
-			self:Hide()
-			if self.item then ns.Safe(V.Open, self.item) end
-		end)
-		V.toast = f
-	end
-	f.item = g and g.i
-	f.text:SetText(text .. ns.T("  · clic: apri", "  · click: open"))
-	f:Show()
-	local shown = ns.Now()
-	f.shownAt = shown
-	if C_Timer and C_Timer.After then
-		C_Timer.After(12, function() if V.toast and V.toast.shownAt == shown then V.toast:Hide() end end)
-	end
-end
 
 -- ------------------------------------------------------------------ names
 
@@ -1182,7 +1149,7 @@ function V.Name(itemID)
 	return ns.Plain(name or ("#" .. tostring(itemID)))
 end
 
--- The Vendor tab on an item (the toast, /ac vendor, the auction button).
+-- The Vendor tab on an item (the news feed, /ac vendor, the auction button).
 function V.Open(itemID)
 	V.selected = itemID
 	if ns.Terminal and ns.Terminal.ShowTab then ns.Terminal.ShowTab("vendor") end

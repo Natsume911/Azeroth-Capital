@@ -409,6 +409,8 @@ do
 	local pay = T.Recipes()
 	check(#pay == 1 and pay[1].spell == 2330 and pay[1].profit > 0, "only recipes with a profit, those with a missing price left out")
 
+	-- (The first-run guide that Today shows before it is test_home.lua's.)
+	AzerothCapitalDB.guide = { done = mock.now }
 	T.Show()
 	T.Select("today")
 	local today = T.panes.today
@@ -417,10 +419,13 @@ do
 	check(has(today.guideTitle:GetText(), "Crea 3 Minor Healing Potion") and today.guideOpen:IsShown() and today.guideOpen:GetText() == "Apri Alchimia" and not today.guideButton:IsShown(),
 		"Today starts with the guide's step and its button: " .. tostring(today.guideTitle:GetText()))
 	check(has(today.guideLines[1]:GetText(), "Metti all'asta"), "and what comes after: " .. tostring(today.guideLines[1]:GetText()))
-	check(today.cycle.title:GetText() == "OCCASIONI DALLE TUE SCANSIONI", "then the bargains of the scans, not a second list of steps")
-	check(today.deals.title:GetText() == "DA CREARE CON PROFITTO" and today.deals.rows[1].left:GetText() == "Minor Healing Potion" and has(today.deals.rows[1].right:GetText(), "+"), "what is worth crafting")
-	check(today.stock.title:GetText() == "DA VENDERE DALLE BORSE" and today.stock.rows[1].left:GetText() == "40× Peacebloom" and has(today.stock.rows[1].right:GetText(), "all'asta · 95c"), "what to sell from the bags")
-	check(has(today.stock.rows[3].right:GetText(), "al mercante · 1c"), "and where")
+	-- Then, ranked by gold an hour, the opportunities: the recipe that pays
+	-- at the scan's prices among them (what to sell is the Sell tab's).
+	local recipe
+	for _, b in ipairs(today.opps.rows) do
+		if b:IsShown() and has(b.left:GetText(), "Minor Healing Potion") and b.o.kind == "craft" then recipe = b end
+	end
+	check(today.opps.title:IsShown() and recipe and has(recipe.right:GetText(), "+") and has(recipe.sub:GetText(), "ai prezzi della tua scansione"), "what is worth crafting, among the opportunities")
 	check(has(T.Footer(), "Senza app: prezzi dalla tua scansione di 5 min fa"), "the footer says where the prices come from")
 
 	-- The search finds what the bags hold; the item says what is on sale.
@@ -444,18 +449,20 @@ do
 	check(#profs == 1 and profs[1].name == "Alchemy" and profs[1].crafts == 2, "the professions of the recipes known, to open from the terminal")
 	GetProfessionInfo = professionInfo
 	T.Select("sell")
-	check(has(T.panes.sell.posts.title:GetText(), "DALLE BORSE") and T.panes.sell.posts.rows[1].left:GetText() == "40× Peacebloom", "Sell lists the bags at today's prices")
+	check(has(T.panes.sell.posts.title:GetText(), "DALLE BORSE") and T.panes.sell.posts.rows[1].left:GetText() == "40× Peacebloom" and has(T.panes.sell.posts.rows[1].right:GetText(), "all'asta · 95c"),
+		"Sell lists the bags at today's prices")
+	check(has(T.panes.sell.posts.rows[3].right:GetText(), "al mercante · 1c"), "and where")
 
 	-- No scan either: it says how to get prices.
 	AzerothCapitalDB.scan = nil
 	T.Select("today")
-	check(has(today.guideTitle:GetText(), "Per cominciare") and has(today.guideLines[1]:GetText(), "Apri la casa d'aste") and has(today.stock.rows[1].left:GetText(), "Servono i prezzi"), "with no prices it says what to do")
+	check(has(today.guideTitle:GetText(), "Per cominciare") and has(today.guideLines[1]:GetText(), "Apri la casa d'aste"), "with no prices it says what to do")
 	check(has(T.Footer(), "Ancora nessun prezzo: apri la casa d'aste") and has(T.Footer(), "App gratuita (facoltativa): github.com/Natsume911/Azeroth-Capital"), "and so does the footer, with the free app's link: " .. T.Footer())
 
 	-- With the app back, the lists are the plan's again.
 	AzerothCapitalAppData = saved
 	T.Select("today")
-	check(today.cycle.title:GetText() == "OGGI" and today.deals.title:GetText() == "OCCASIONI DI OGGI", "with the app, Today is the plan again")
+	check(not has(today.guideTitle:GetText(), "Per cominciare") and has(T.Footer(), "Dati dall'app"), "with the app, Today is the plan again: " .. tostring(today.guideTitle:GetText()))
 	T.Toggle()
 end
 

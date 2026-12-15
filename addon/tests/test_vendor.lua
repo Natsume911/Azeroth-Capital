@@ -168,7 +168,11 @@ check(not has(saved, "Seller"), "no seller's name saved")
 
 -- Alerts: once, and never twice for the same.
 check(V.lastAlert and has(V.lastAlert.text, "Thorium Test Bar"), "an alert for the best new one")
-check(V.toast and V.toast.shown, "a notice on screen")
+-- The notice is an item of the news feed now (the minimap button's badge
+-- counts it; a click opens its line), no longer a toast on screen.
+local flip = ns.News.Items(1)[1]
+check(flip and flip.kind == "vendor" and has(flip.text, "Thorium Test Bar") and flip.action == "vendor:90001" and V.toast == nil, "a notice in the news feed: " .. tostring(flip and flip.text))
+check(not flip.urgent, "under a gold of profit: not in the middle of the screen")
 local sounds = mock.sounds
 check(not V.SoundOn(), "the sound is off by default")
 

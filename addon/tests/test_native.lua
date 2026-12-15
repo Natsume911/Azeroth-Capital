@@ -31,9 +31,16 @@ local N, A, K, S, Q, G = ns.Native, ns.NativeAuction, ns.NativeCraft, ns.Session
 -- --------------------------------------------- the new default, and the old
 check(AzerothCapitalDB.settings.native == 1 and AzerothCapitalDB.settings.panels == nil and not ns.PanelsOn(), "a new player starts with the panels off")
 check(ns.panelsMoved == nil, "and has nothing to be told about where they went")
+-- What the login has to say goes in the news feed; the chat gets one
+-- short line that there is news.
+local function news(kind)
+	for _, e in ipairs(ns.News.Items()) do if e.kind == kind then return e end end
+end
 mock.printed = {}
 mock.fire("PLAYER_LOGIN")
-check(#mock.printed == 1 and has(mock.printed[1], "Azeroth Capital|r: prima volta? Apri la casa d'aste: leggo tutti i prezzi in pochi secondi. Poi il tooltip di ogni oggetto ti dice cosa farne."), "the first time, one line without prices: " .. joined(mock.printed))
+check(#mock.printed == 1 and has(mock.printed[1], "Azeroth Capital|r: 1 novità — clic sul pulsante della minimappa"), "the first time, one short chat line: " .. joined(mock.printed))
+check(news("plan") and news("plan").text == "Prima volta? Apri la casa d'aste: leggo tutti i prezzi in pochi secondi. Poi il tooltip di ogni oggetto ti dice cosa farne.",
+	"and the news says what to do without prices: " .. tostring(news("plan") and news("plan").text))
 check(not (AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown()) and not (AzerothCapitalTerminal and AzerothCapitalTerminal:IsShown()), "no window of the addon's own opens at login")
 
 -- A save from before: the new default once, and one line on where the panels went.
@@ -43,13 +50,17 @@ check(ns.db.settings.native == 1 and ns.db.settings.panels == nil and ns.panelsM
 check(not ns.AuctionUI.Enabled(), "its Auction panel no longer opens by itself, though it was on")
 mock.printed = {}
 mock.fire("PLAYER_LOGIN")
-check(#mock.printed == 2 and has(mock.printed[1], "ora lavora dentro le finestre del gioco") and has(mock.printed[1], "Pannelli di Azeroth Capital") and has(mock.printed[1], "clic destro della minimappa"),
-	"the first login after says where the panels went, then the day's line: " .. joined(mock.printed))
+local moved = news("info")
+check(#mock.printed == 1 and moved and has(moved.text, "ora lavora dentro le finestre del gioco") and has(moved.text, "Pannelli di Azeroth Capital") and has(moved.text, "clic destro della minimappa"),
+	"the first login after says where the panels went, in the news, then the day's: " .. joined(mock.printed))
 check(not (AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown()), "the card stays closed")
 ns.InitDB()
 mock.printed = {}
+local before = #ns.News.session
 mock.fire("PLAYER_LOGIN")
-check(not has(joined(mock.printed), "ora lavora dentro"), "said once only")
+local again = false
+for i = before + 1, #ns.News.session do if has(ns.News.session[i].text, "ora lavora dentro") then again = true end end
+check(not again and not has(joined(mock.printed), "ora lavora dentro"), "said once only")
 ns.Command("panels")
 check(ns.PanelsOn() and AzerothCapitalNextStep and AzerothCapitalNextStep:IsShown(), "/ac panels turns them back on (the card shows)")
 ns.InitDB()
@@ -185,7 +196,9 @@ do
 	check(line == "oggi compra 1 materiale, crea 5 Minor Healing Potion, vendi 1 oggetto. Guadagno previsto circa 38 g. Clic sul pulsante della minimappa: il prossimo passo.", "the day's plan in one sentence, the number labelled and where the next step is: " .. tostring(line))
 	mock.printed = {}
 	mock.fire("PLAYER_LOGIN")
-	check(#mock.printed == 1 and has(mock.printed[1], "Azeroth Capital|r: oggi compra 1 materiale"), "said once at login, in one chat line: " .. joined(mock.printed))
+	check(#mock.printed == 1 and has(mock.printed[1], "Azeroth Capital|r: ") and has(mock.printed[1], "novità — clic sul pulsante della minimappa"), "at login one short chat line: " .. joined(mock.printed))
+	check(news("plan") and news("plan").text == "Oggi compra 1 materiale, crea 5 Minor Healing Potion, vendi 1 oggetto. Guadagno previsto circa 38 g.",
+		"the day's plan in the news, without the hint (it is already there): " .. tostring(news("plan") and news("plan").text))
 	AzerothCapitalAppData.notices = { { kind = "undercut", i = 118, text = "Minor Healing Potion: superata" } }
 	line = S.LoginLine()
 	check(has(line, "il prossimo passo. 1 tua asta ha qualcuno sotto di te, secondo l'app: guardale nella scheda Aste"), "undercuts close the same line: " .. tostring(line))
@@ -209,13 +222,14 @@ do
 	AzerothCapitalAppData.shopping, AzerothCapitalAppData.posts, AzerothCapitalAppData.crafts, AzerothCapitalAppData.plan = {}, {}, {}, nil
 	check(S.LoginLine() == nil, "nothing to do: no line at all")
 	AzerothCapitalAppData.shopping, AzerothCapitalAppData.posts, AzerothCapitalAppData.crafts, AzerothCapitalAppData.plan = saved[1], saved[2], saved[3], saved[4]
-	-- The minimap button's tooltip: the same steps, and where.
+	-- The minimap button's tooltip: the next step (one, the guide's), the
+	-- day's number, then the latest news, the day's plan among them.
 	local tt = mock.newTooltip()
 	ns.MinimapButton.Tooltip(tt)
 	local text = joined(tt.lines)
-	check(has(text, "Compra 1 materiale | casa d'aste · lista sopra la ricerca") and has(text, "Crea 5 Minor Healing Potion | Alchimia · quantità già scritta")
-		and has(text, "Vendi 1 oggetto | casa d'aste · angolo d'oro nelle borse") and has(text, "Guadagno previsto circa 38 g"), "the minimap tooltip lists the three steps and where: " .. text)
-	check(has(text, "Clic: il prossimo passo · Clic destro: terminale"), "and what its clicks do")
+	check(has(text, "Prossimo: Compra 1 materiale alla casa d'aste") and has(text, "Guadagno previsto circa 38 g")
+		and has(text, "Oggi compra 1 materiale, crea 5 Minor Healing Potion, vendi 1 oggetto."), "the minimap tooltip: the next step and the news: " .. text)
+	check(has(text, "Clic: Oggi (prossimo passo, novità, opportunità) · Clic destro: terminale"), "and what its clicks do")
 end
 
 -- ------------------------------------------------------- the game's frames

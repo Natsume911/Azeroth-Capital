@@ -424,7 +424,8 @@ end
 
 -- Ends the session going on (`why`: "idle", "zone", "logout"): kept when
 -- it had F.MIN_ACTIVE active seconds or more, its sources added to their
--- totals, and its line said in chat (not at logout). Returns the record.
+-- totals, and its line put in the news feed (not at logout). Returns the
+-- record.
 function F.Close(why)
 	local cur = F.cur
 	F.cur = nil
@@ -448,7 +449,7 @@ function F.Close(why)
 	while #f.s > F.KEEP do table.remove(f.s, 1) end
 	trimTotals(f.t)
 	if why ~= "logout" and ns.db.settings.farmLine ~= false and active >= F.MIN_LINE then
-		ns.Safe(function() ns.Print(F.LineText(rec)) end)
+		ns.Safe(function() ns.Notify("farm", F.LineText(rec)) end)
 	end
 	return rec
 end

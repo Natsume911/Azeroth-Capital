@@ -172,7 +172,8 @@ end
 
 -- The window fills a moment after it opens, and again when its filters
 -- change: each time it is read; the player is told once a visit, and only
--- when something new was learned.
+-- when something new was learned (in the news feed: the trainer's window
+-- is what the player looks at).
 local told = false
 local function read()
 	local total, changed, names = 0, 0, {}
@@ -184,8 +185,8 @@ local function read()
 	if changed > 0 and not told then
 		told = true
 		table.sort(names)
-		ns.Print(string.format(ns.T("Istruttore di %s letto: %d righe. Il percorso verso 300 ne tiene già conto.", "%s trainer read: %d lines. The path to 300 already uses them."),
-			table.concat(names, ", "), total))
+		ns.Notify("trainer", string.format(ns.T("Istruttore di %s letto: %d righe. Il percorso verso 300 ne tiene già conto.", "%s trainer read: %d lines. The path to 300 already uses them."),
+			table.concat(names, ", "), total), { action = "production" })
 	end
 end
 

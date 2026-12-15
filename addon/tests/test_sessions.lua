@@ -65,6 +65,16 @@ mock.fire("ADDON_LOADED", "AzerothCapital")
 mock.fire("PLAYER_LOGIN")
 AzerothCapitalDB.settings.autoScan = false
 local F, W = ns.Farming, ns.World
+-- The end of a session is said in the news feed: the lines said since
+-- `farmSaid` (the feed's session list).
+local farmSaid = 0
+local function farmLines()
+	local out = {}
+	for i = farmSaid + 1, #ns.News.session do
+		if ns.News.session[i].kind == "farm" then out[#out + 1] = ns.News.session[i].text end
+	end
+	return out
+end
 
 local FANG, PEACEBLOOM, FISH, HIDE = 990502, 2447, 765, 990505
 mock.itemInfo[FANG] = { "Demo Fang", 0, 5, 0, 20, 25, 15, 0, 0 }
@@ -192,8 +202,9 @@ do
 	check(F.SpellKind(133) == nil and F.SpellKind(2366) == "herb" and F.SpellKind(2368) == "herb" and F.SpellKind(999999) == nil, "the gathering spells")
 	SPELLS[424242] = "Scuoiatura"
 	check(F.SpellKind(424242) == "skin", "a rank the table lacks, by its name")
-	-- The zone changes: the session ends, its line said.
+	-- The zone changes: the session ends, its line said (in the news feed).
 	mock.printed = {}
+	farmSaid = #ns.News.session
 	mock.position = { map = 1436, x = 0.5, y = 0.5, name = "Westfall" }
 	mock.fire("ZONE_CHANGED_NEW_AREA")
 	check(F.cur == nil, "a change of zone ends it")
@@ -212,11 +223,12 @@ do
 	check(t and t.n == 23 and t.t == 1392 and t.k == 1 and t.c == 80 and t.at == T0 + 1800 and t.i[FANG] == 24, "the wolf's totals")
 	-- The line: merchants' prices (no scan): 24 fangs at 25c, 3 Peacebloom
 	-- at 5c, a Silverleaf at 4c, 80c of coins.
-	local text = table.concat(mock.printed, "\n")
+	local lines = farmLines()
+	local text = table.concat(lines, "\n")
 	local value = 24 * 25 + 3 * 5 + 4 + 80
 	local hour = math.floor(value * 3600 / 1392 + 0.5)
 	check(has(text, string.format("Sessione a Elwynn Forest: 23 min, 23 uccisioni, 1 raccolta, 1 lancio, bottino ~%s ai prezzi dei mercanti (~%s l'ora)", ns.Coins(value), ns.Coins(hour))), "the line: " .. text)
-	check(#mock.printed == 1, "said once")
+	check(#lines == 1 and #mock.printed == 0, "said once, in the news, not in chat")
 	check(F.LineText(rec, "en") == string.format("Session in Elwynn Forest: 23 min, 23 kills, 1 gathering, 1 cast, loot ~%s at merchants' prices (~%s an hour)", ns.Coins(value), ns.Coins(hour)), "in English: " .. F.LineText(rec, "en"))
 	-- At this house's prices: a scan sells the fang at 2s, 40 a day: 10 at
 	-- auction (1s 86c each), 14 at the merchant.
@@ -292,8 +304,9 @@ do
 	check(F.cur.src.c990701.n == 1 and not F.cur.src.c0, "a container: nothing")
 	-- Too short to keep.
 	mock.printed = {}
+	farmSaid = #ns.News.session
 	F.Close("idle")
-	check(#farm().s == before and #mock.printed == 0, "a session under a minute is not kept")
+	check(#farm().s == before and #mock.printed == 0 and #farmLines() == 0, "a session under a minute is not kept")
 	-- Ten minutes without an event: over (the ticker asks).
 	at(mock.now + 10)
 	units(wolf(603))
@@ -307,9 +320,10 @@ do
 	check(F.Tick() == nil and F.cur ~= nil, "ten minutes: not yet")
 	at(mock.now + 1)
 	mock.printed = {}
+	farmSaid = #ns.News.session
 	local r = F.Tick()
 	check(r and F.cur == nil and #farm().s == before + 1 and r.k == 4 and r.s == 240, "past ten minutes it ends: " .. tostring(r and r.k))
-	check(#mock.printed == 0, "under five active minutes: no line")
+	check(#mock.printed == 0 and #farmLines() == 0, "under five active minutes: no line")
 	-- The repair at the next merchant after it.
 	mock.repairCost = 300
 	mock.fire("MERCHANT_SHOW")
@@ -329,8 +343,9 @@ do
 		loot({ { item = FANG } })
 	end
 	mock.printed = {}
+	farmSaid = #ns.News.session
 	mock.fire("PLAYER_LOGOUT")
-	check(F.cur == nil and #farm().s == before + 2 and #mock.printed == 0, "logout ends it, quietly")
+	check(F.cur == nil and #farm().s == before + 2 and #mock.printed == 0 and #farmLines() == 0, "logout ends it, quietly")
 	-- The line can be turned off (Options).
 	check(ns.Options.State("farmLine") == true, "the line is on by default")
 	ns.Options.Toggle("farmLine")
@@ -342,9 +357,10 @@ do
 		loot({ { item = FANG } })
 	end
 	mock.printed = {}
+	farmSaid = #ns.News.session
 	mock.position = { map = 1436, x = 0.5, y = 0.5, name = "Westfall" }
 	mock.fire("ZONE_CHANGED_NEW_AREA")
-	check(#farm().s == before + 3 and #mock.printed == 0, "off: the session is kept, nothing said")
+	check(#farm().s == before + 3 and #mock.printed == 0 and #farmLines() == 0, "off: the session is kept, nothing said")
 	ns.Options.Toggle("farmLine")
 	check(AzerothCapitalDB.settings.farmLine == nil, "and on again")
 	mock.position = { map = 1429, x = 0.4125, y = 0.655, name = "Elwynn Forest" }

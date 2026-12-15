@@ -494,6 +494,28 @@ AzerothCapitalDB = {
 			["name"] = "Supply Officer Tamelyn Aldridge",
 		},
 	},
+	["news"] = {
+		[1] = {
+			["action"] = "today",
+			["at"] = 1765000000,
+			["key"] = "plan",
+			["kind"] = "plan",
+			["text"] = "Prima volta? Apri la casa d'aste: leggo tutti i prezzi in pochi secondi. Poi il tooltip di ogni oggetto ti dice cosa farne.",
+		},
+		[2] = {
+			["at"] = 1765000000,
+			["key"] = "scan",
+			["kind"] = "scan",
+			["text"] = "Leggo i prezzi della casa d'aste (pochi secondi, tieni aperta la finestra)…",
+			["urgent"] = true,
+		},
+		[3] = {
+			["action"] = "production",
+			["at"] = 1765000000,
+			["kind"] = "trainer",
+			["text"] = "Istruttore di Cooking letto: 2 righe. Il percorso verso 300 ne tiene già conto.",
+		},
+	},
 	["noNames"] = true,
 	["places"] = {
 		["mail:1429:41:65"] = {

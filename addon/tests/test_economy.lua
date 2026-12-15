@@ -383,10 +383,15 @@ end
 -- ----------------------------------------------- a new version of the app
 do
 	check(S.UpdateLine() == nil, "no update known: no line")
+	local function feed()
+		local out = {}
+		for _, e in ipairs(ns.News.Items()) do out[#out + 1] = e.text end
+		return table.concat(out, "\n")
+	end
 	mock.printed = {}
 	mock.fire("PLAYER_LOGIN")
 	local said = table.concat(mock.printed, "\n")
-	check(not has(said, "È uscita"), "nothing at login when there is no update")
+	check(not has(said, "È uscita") and not has(feed(), "È uscita"), "nothing at login when there is no update")
 	local tt = mock.newTooltip()
 	ns.MinimapButton.Tooltip(tt)
 	check(not has(table.concat(tt.lines, "\n"), "È uscita"), "nor in the minimap button's tooltip")
@@ -396,7 +401,8 @@ do
 	mock.printed = {}
 	mock.fire("PLAYER_LOGIN")
 	said = table.concat(mock.printed, "\n")
-	check(has(said, "È uscita Azeroth Capital 0.9.2 (hai la 0.9.1): aggiornala dall'app."), "one more chat line at login: " .. said)
+	-- In the news feed now; the chat says only that there is news.
+	check(has(feed(), "È uscita Azeroth Capital 0.9.2 (hai la 0.9.1): aggiornala dall'app.") and not has(said, "È uscita") and #mock.printed == 1, "one more item in the news at login: " .. said)
 	tt = mock.newTooltip()
 	ns.MinimapButton.Tooltip(tt)
 	check(has(table.concat(tt.lines, "\n"), "È uscita Azeroth Capital 0.9.2 (hai la 0.9.1): aggiornala dall'app."), "the same line in the minimap button's tooltip")

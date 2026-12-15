@@ -1,8 +1,10 @@
--- Azeroth Capital — the button on the minimap's edge, with the logo. Its
--- tooltip says today's plan in three steps and where each is done, with no
--- window of its own; a click opens the Next step card, a right click the
--- terminal (both are optional panels, off by default); drag it along the
--- edge to move it (the place is remembered). /ac minimap hides or shows it.
+-- Azeroth Capital — the button on the minimap's edge, with the logo: the
+-- way home. A click opens the terminal on Today (the Next line, the news,
+-- the opportunities) and a second click closes it; a right click opens or
+-- closes the terminal on the tab last used. Its badge counts the news not
+-- read yet and the vendor flips found; its tooltip says the next step and
+-- the three latest news. Drag it along the edge to move it (the place is
+-- remembered). /ac minimap hides or shows it.
 
 local _, ns = ...
 local B = {}
@@ -35,42 +37,40 @@ local function cursorAngle()
 	return math.deg(math.atan2(cy / scale - my, cx / scale - mx))
 end
 
-local function upper(s)
-	return (tostring(s or ""):gsub("^%l", string.upper))
-end
-
--- The tooltip: today's three steps and where each happens, the day's
--- number, then what the clicks do.
+-- The tooltip: the next step (or, the first time, the guide's), the day's
+-- number, the three latest news (not read yet in white), the vendor flips
+-- and enchanting requests now, then what the clicks do.
 function B.Tooltip(tt)
 	tt:AddLine("Azeroth Capital", 0.85, 0.72, 0.4)
-	local S = ns.Session
-	local t = S and S.Today and S.Today() or { crafts = {} }
-	if t.first then
-		tt:AddLine(ns.T("Prima volta? Apri la casa d'aste: leggo tutti i prezzi in pochi secondi. Poi il tooltip di ogni oggetto ti dice cosa farne.",
-			"First time? Open the auction house: I read all its prices in a few seconds. Then every item's tooltip tells you what to do with it."), 1, 1, 1, true)
-	elseif t.other then
-		tt:AddLine(t.other.title, 1, 0.56, 0.19, true)
-	else
-		local buy, craft, sell = S.StepWords(t)
-		local any = false
-		local function step(text, where)
-			tt:AddDoubleLine(upper(text), where, 1, 1, 1, 0.6, 0.6, 0.6)
-			any = true
+	local S, H, N = ns.Session, ns.Home, ns.News
+	local steps, guide
+	if H and H.Guide then steps, guide = H.Guide() end
+	if guide then
+		for i, step in ipairs(steps) do
+			if not step.done then
+				tt:AddLine(string.format(ns.T("Per cominciare (%d di 3): %s", "To start (%d of 3): %s"), i, step.text), 1, 1, 1, true)
+				break
+			end
 		end
-		if buy then step(buy, ns.T("casa d'aste · lista sopra la ricerca", "auction house · list over the search")) end
-		if craft then
-			local prof = t.crafts[1].prof and S.ProfessionName(t.crafts[1].prof) or t.crafts[1].prof
-			step(craft, (prof and (tostring(prof) .. " · ") or "") .. ns.T("quantità già scritta", "quantity written"))
-		end
-		if sell then step(sell, ns.T("casa d'aste · angolo d'oro nelle borse", "auction house · gold corner in the bags")) end
-		if t.undercut then step(t.undercut.title, ns.T("casa d'aste · scheda Aste", "auction house · Auctions tab")) end
-		if not any then tt:AddLine(ns.T("Niente da fare per oggi.", "Nothing to do today."), 0.6, 0.6, 0.6) end
-		local gain = S.GainText and S.GainText(t)
+	elseif S and S.Next then
+		local n = S.Next()
+		if n.title then tt:AddLine(ns.T("Prossimo: ", "Next: ") .. n.title, 1, 1, 1, true) end
+		local t = S.Today and S.Today()
+		local gain = t and S.GainText and S.GainText(t)
 		if gain then tt:AddLine(gain, 0.25, 0.75, 0.5) end
 	end
-	-- A new version of the desktop app, as the app found it.
-	local update = S and S.UpdateLine and S.UpdateLine()
-	if update then tt:AddLine(update, 1, 0.56, 0.19, true) end
+	-- The news, newest first.
+	local items = N and N.Items(3) or {}
+	if #items > 0 then
+		tt:AddLine(" ")
+		local unseen = N.Unseen()
+		tt:AddLine(unseen > 0 and string.format(ns.T("Novità (%d da leggere)", "News (%d unread)"), unseen) or ns.T("Novità", "News"), 0.85, 0.72, 0.4)
+		-- Wrapped: a long line keeps the tooltip narrow.
+		for _, e in ipairs(items) do
+			local shade = e.seen and 0.6 or 1
+			tt:AddLine(N.Age(e.at) .. " · " .. N.Text(e), shade, shade, shade, true)
+		end
+	end
 	-- Listings under the merchant's price at this house, from a fresh scan.
 	local flips, flipProfit = 0, 0
 	if ns.Vendor then flips, flipProfit = ns.Vendor.FreshCount() end
@@ -79,8 +79,23 @@ function B.Tooltip(tt)
 	local asks = ns.Services and ns.Services.Count and ns.Services.Count() or 0
 	if asks > 0 then tt:AddLine(string.format(ns.T("Richieste di incantamento: %d · /ac ench", "Enchanting requests: %d · /ac ench"), asks), 0.25, 0.75, 0.5) end
 	tt:AddLine(" ")
-	tt:AddLine(ns.T("Clic: il prossimo passo · Clic destro: terminale", "Click: the next step · Right click: terminal"), 0.6, 0.6, 0.6)
+	tt:AddLine(ns.T("Clic: Oggi (prossimo passo, novità, opportunità) · Clic destro: terminale", "Click: Today (next step, news, opportunities) · Right click: terminal"), 0.6, 0.6, 0.6)
 	tt:AddLine(ns.T("Trascina: sposta il pulsante", "Drag: move the button"), 0.6, 0.6, 0.6)
+end
+
+-- A click: the terminal on Today, the home; on Today already, it closes.
+function B.Click(button)
+	local T = ns.Terminal
+	if not T then return end
+	if button == "RightButton" then
+		T.Toggle()
+		return
+	end
+	if T.frame and T.frame:IsShown() and T.tab == "today" and not T.IsMini() then
+		T.frame:Hide()
+	else
+		T.ShowTab("today")
+	end
 end
 
 local function build()
@@ -106,18 +121,18 @@ local function build()
 	border:SetSize(53, 53)
 	border:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
 	if b.SetHighlightTexture then b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight") end
-	-- The vendor flips found at this house: a green count on the edge.
-	b.badge = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	b.badge:SetPoint("TOPRIGHT", b, "TOPRIGHT", 2, 0)
+	-- The news not read yet and the vendor flips found: a count on the
+	-- edge, over a dark disc so it reads on any minimap.
+	b.badgeBg = b:CreateTexture(nil, "OVERLAY")
+	b.badgeBg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+	b.badgeBg:SetSize(16, 16)
+	b.badgeBg:SetPoint("CENTER", b, "TOPRIGHT", -4, -4)
+	b.badgeBg:Hide()
+	b.badge = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	b.badge:SetPoint("CENTER", b, "TOPRIGHT", -4, -4)
 	b.badge:SetTextColor(0.4, 0.86, 0.5)
 	b.badge:Hide()
-	b:SetScript("OnClick", function(_, button)
-		if button == "RightButton" then
-			if ns.Terminal then ns.Safe(ns.Terminal.Toggle) end
-		elseif ns.Session then
-			ns.Safe(ns.Session.Toggle)
-		end
-	end)
+	b:SetScript("OnClick", function(_, button) ns.Safe(B.Click, button) end)
 	b:SetScript("OnDragStart", function(self)
 		self:SetScript("OnUpdate", function()
 			local a = cursorAngle()
@@ -139,25 +154,34 @@ local function build()
 	return b
 end
 
--- The badge: how many vendor flips a fresh scan of this house found.
+-- The badge: the news not read yet plus the vendor flips a fresh scan of
+-- this house found (News.lua N.BadgeCount); gold while there is news,
+-- green for flips alone.
 function B.PaintBadge()
 	local b = B.button
 	if not (b and b.badge) then return end
-	local n = ns.Vendor and ns.Vendor.FreshCount() or 0
+	local n, news = 0, false
+	if ns.News then n, news = ns.News.BadgeCount() end
 	if n > 0 then
 		b.badge:SetText(n > 99 and "99+" or tostring(n))
+		if news then b.badge:SetTextColor(1, 0.82, 0.35) else b.badge:SetTextColor(0.4, 0.86, 0.5) end
 		b.badge:Show()
+		if b.badgeBg then b.badgeBg:Show() end
 	else
 		b.badge:Hide()
+		if b.badgeBg then b.badgeBg:Hide() end
 	end
+	B.badgeCount = n
 end
 if ns.Vendor then ns.Vendor.OnChange(function() ns.Safe(B.PaintBadge) end) end
+if ns.News then ns.News.OnChange(function() ns.Safe(B.PaintBadge) end) end
 
 function B.Show()
 	B.button = B.button or build()
 	if not B.button then return end
 	B.Place(ns.db.settings.minimapAngle)
 	B.button:Show()
+	B.PaintBadge()
 end
 
 -- /ac minimap: shows or hides it, remembered.

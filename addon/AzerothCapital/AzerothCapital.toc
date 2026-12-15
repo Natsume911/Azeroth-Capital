@@ -15,6 +15,7 @@
 
 Data\AppData.lua
 Core.lua
+News.lua
 Windows.lua
 Capture.lua
 Character.lua
@@ -54,6 +55,7 @@ World.lua
 Sessions.lua
 Services.lua
 Calendar.lua
+Home.lua
 Terminal.lua
 VendorUI.lua
 Minimap.lua

@@ -1917,7 +1917,9 @@ do
 	T.frame.OnHide(T.frame)
 	check(not S.pickFrame:IsShown(), "and it goes with the terminal")
 
-	-- Today: one line while there are requests the character can fulfil.
+	-- Today: one line while there are requests the character can fulfil
+	-- (among today's figures, past the first-run guide: test_home.lua's).
+	AzerothCapitalDB.guide = { done = mock.now }
 	T.Select("today")
 	local today = T.panes.today.cycle
 	check(columnRow(today, "Richieste di incantamento") == nil, "the request served: no line on Today")
