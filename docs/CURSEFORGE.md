@@ -91,7 +91,7 @@ Sell; a *Next step* card) are still there for who wants them: right-click the mi
 ## On its own, or with the free desktop app
 
 **On its own** the addon reads the auction house when you open it and keeps a week of prices per house:
-tooltips, each recipe's profit, the seller's guard, bargains and the path to 300 work without anything
+tooltips, each recipe's profit, the price check when you sell, bargains and the path to 300 work without anything
 else.
 
 **With the free desktop app** (macOS and Windows; [azerothcapital.com](https://azerothcapital.com/download/), optional) the addon receives a plan made

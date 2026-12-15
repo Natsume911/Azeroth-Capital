@@ -787,10 +787,10 @@ function G.Enabled()
 end
 
 local function title(level)
-	if level == "bad" then return T("Guardia · attenzione al prezzo", "Guard · mind the price") end
-	if level == "warn" then return T("Guardia · controlla", "Guard · check this") end
-	if level == "ok" then return T("Guardia · prezzo in linea", "Guard · the price is in line") end
-	return T("Guardia del venditore", "Seller's guard")
+	if level == "bad" then return T("Prezzo giusto · attenzione", "Price check · mind the price") end
+	if level == "warn" then return T("Prezzo giusto · controlla", "Price check · check this") end
+	if level == "ok" then return T("Prezzo giusto · in linea", "Price check · in line") end
+	return T("Prezzo giusto quando vendi", "Price check when you sell")
 end
 
 local function place(box)

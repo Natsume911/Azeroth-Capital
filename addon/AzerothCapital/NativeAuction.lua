@@ -856,7 +856,7 @@ function A.Next()
 	-- A planned craft held back (no complete set) says why; the path, its
 	-- next step or what the gold lacks.
 	local why = sets and ((ns.Sets and ns.Sets.WhyLine(sets)) or (A.PathLine(sets)))
-	ns.Print(why or T("niente da comprare, vendere o annullare qui.", "nothing to buy, sell or cancel here."))
+	ns.Flash(why or T("Niente da comprare, vendere o annullare qui.", "Nothing to buy, sell or cancel here."))
 	return "idle"
 end
 

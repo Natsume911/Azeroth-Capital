@@ -291,7 +291,7 @@ check(has(P.Status(), "alchemy 3") and has(P.Status(), "thresholds of"), "the se
 -- The terminal's Today, without the app: the path's line for the
 -- profession, not just its skill.
 local pathLines = ns.Terminal.PathLines(3)
-check(#pathLines == 1 and has(pathLines[1][1], "Alchemy 30") and (has(pathLines[1][2], "to 300: ") or has(pathLines[1][2], "fino a 300: ")), "the terminal shows the own path: " .. tostring(pathLines[1] and pathLines[1][1]))
+check(#pathLines == 1 and has(pathLines[1][1], "Alchemy 30") and (has(pathLines[1][2], " to ") or has(pathLines[1][2], "fino a ")), "the terminal shows the own path: " .. tostring(pathLines[1] and pathLines[1][1]))
 check(has(table.concat(pathLines[1][4], "\n"), "Apri la professione: la ricetta del percorso è segnata «per salire»"), "and its tooltip says where to go: " .. table.concat(pathLines[1][4], " / "))
 
 -- The rows, the shopping and the status read it as they read the app's.

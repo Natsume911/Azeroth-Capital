@@ -470,13 +470,13 @@ function K.Next()
 		-- the list when the window lists it.
 		local first = step and not step.known and step.learn and ns.Leveling and ns.Leveling.LearnFirst and ns.Leveling.LearnFirst(step.row, step.slug)
 		if first then
-			ns.Print(first)
+			ns.Flash(first)
 			local info = step.spell and C_TradeSkillUI and C_TradeSkillUI.GetRecipeInfo and C_TradeSkillUI.GetRecipeInfo(step.spell)
 			if type(info) == "table" then pcall(p.SelectRecipe, p, info) end
 			K.Sync()
 			return "learn"
 		end
-		ns.Print(T("niente da creare qui con quello che hai nelle borse.", "nothing to craft here with what your bags hold."))
+		ns.Flash(T("Niente da creare qui con quello che hai nelle borse.", "Nothing to craft here with what your bags hold."))
 		return "idle"
 	end
 	local now = current(p)

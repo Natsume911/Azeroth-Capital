@@ -344,9 +344,12 @@ function S.ToSell()
 		return out
 	end
 	local keep = ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {}
+	local N2 = ns.Native
 	local seen = {}
 	local function add(i)
-		if not i or seen[i] or keep[i] then return end
+		-- (A trade good of a profession not read yet gets no sell advice:
+		-- the count says what the key and the corners say.)
+		if not i or seen[i] or keep[i] or (N2 and N2.UnreadFor and N2.UnreadFor(i)) then return end
 		seen[i] = true
 		if bagCount(i) > 0 then
 			out.bags = out.bags + 1
@@ -473,7 +476,7 @@ function S.Tasks()
 			add({ key = "learn", place = k.place, item = k.item, prof = k.prof, title = k.title })
 		else
 			-- «Crea 5 X (da disincantare)»: where the plan's batch goes when it is not the auction house.
-			local what = k.kind == "reset" and ns.T(" per il reset", " for the reset") or (k.kind == "path" and ns.T(" (verso 300)", " (to 300)") or ns.CraftQueue.OutletText(k))
+			local what = k.kind == "reset" and ns.T(" per il reset", " for the reset") or (k.kind == "path" and ns.T(" (per salire)", " (to level)") or ns.CraftQueue.OutletText(k))
 			add({ key = "craft", place = "craft", spell = k.spell, n = k.n, prof = k.prof, kind = k.kind, name = k.name,
 				title = string.format(ns.T("Crea %d %s%s", "Craft %d %s%s"), k.n, k.name, what) })
 		end
@@ -1373,8 +1376,8 @@ end
 
 -- The panels of before are off now: said once, at the first login after.
 function S.MovedLine()
-	return ns.T("ora lavora dentro le finestre del gioco: il tooltip dice cosa fare, la professione mostra il profitto e scrive la quantità, la casa d'aste ha la lista sopra la ricerca e il prezzo già scritto. I pannelli sono spenti: riaccendili in Opzioni (Pannelli di Azeroth Capital); il terminale è sul clic destro della minimappa e in /ac.",
-		"now works inside the game's own windows: the tooltip says what to do, the profession window shows the profit and writes the quantity, the auction house has the list over its search and the price already written. The panels are off: turn them back on in Options (Azeroth Capital panels); the terminal is on the minimap button's right click and /ac.")
+	return ns.T("ora lavora dentro le finestre del gioco: il tooltip dice cosa fare, la professione mostra il profitto e scrive la quantità, la casa d'aste ha la lista sopra la ricerca e il prezzo già scritto. I pannelli sono spenti: riaccendili in Opzioni › Avanzate (Pannelli di Azeroth Capital); il terminale è sul clic destro della minimappa e in /ac.",
+		"now works inside the game's own windows: the tooltip says what to do, the profession window shows the profit and writes the quantity, the auction house has the list over its search and the price already written. The panels are off: turn them back on in Options › Advanced (Azeroth Capital panels); the terminal is on the minimap button's right click and /ac.")
 end
 
 ns.On("PLAYER_LOGIN", function()

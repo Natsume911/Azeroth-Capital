@@ -404,7 +404,7 @@ function R.NewViewer(parent, name)
 	end
 	v.back = small("‹", 22, R.Back, ns.T("Risultato precedente", "Previous result"))
 	v.forward = small("›", 22, R.Forward, ns.T("Risultato successivo", "Next result"))
-	v.smaller = small("A−", 28, function() R.SetSize(-1) end, ns.T("Testo più piccolo", "Smaller text"), ns.T("Ricordato per tutti i personaggi.", "Remembered for every character."))
+	v.smaller = small("A-", 28, function() R.SetSize(-1) end, ns.T("Testo più piccolo", "Smaller text"), ns.T("Ricordato per tutti i personaggi.", "Remembered for every character."))
 	v.larger = small("A+", 28, function() R.SetSize(1) end, ns.T("Testo più grande", "Larger text"), ns.T("Ricordato per tutti i personaggi.", "Remembered for every character."))
 	v.copy = small(ns.T("Copia", "Copy"), 54, function() R.CopyCurrent() end, ns.T("Copia", "Copy"),
 		ns.T("Il risultato come testo semplice, senza i codici dei colori, da copiare (Ctrl+C).", "The result as plain text, without the colour codes, to copy (Ctrl+C)."))

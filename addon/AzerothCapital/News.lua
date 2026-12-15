@@ -127,6 +127,17 @@ local function centre(text)
 	if UIErrorsFrame and UIErrorsFrame.AddMessage then UIErrorsFrame:AddMessage(text, 1, 0.6, 0.2) end
 end
 
+-- A short answer where the player looks, instead of the chat: the middle
+-- of the screen, fading by itself (a key pressed where it had nothing to
+-- do). Colours and links are dropped; a line too long for it goes whole
+-- to the chat as well.
+function ns.Flash(text)
+	if type(text) ~= "string" or text == "" then return end
+	local plain = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h(.-)|h", "%1"):gsub("|T.-|t", "")
+	centre(plain)
+	if #plain > N.SHORT then ns.Print(text) end
+end
+
 -- Adds an item (see the top of the file). Returns it.
 function ns.Notify(kind, text, opts)
 	opts = type(opts) == "table" and opts or {}

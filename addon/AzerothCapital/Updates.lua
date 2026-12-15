@@ -136,8 +136,8 @@ end
 function U.Report()
 	local v, from = U.Latest()
 	if not U.On() then
-		ns.Print(string.format(ns.T("questa è la versione %s; gli avvisi delle nuove versioni sono spenti (Opzioni: Nuove versioni).",
-			"this is version %s; new version notices are off (Options: New versions)."), ns.version))
+		ns.Print(string.format(ns.T("questa è la versione %s; gli avvisi delle nuove versioni sono spenti (Opzioni › Avanzate › Nuove versioni).",
+			"this is version %s; new version notices are off (Options › Advanced › New versions)."), ns.version))
 	elseif v then
 		local where = from == "app" and ns.T("lo dice l'app", "the app says so") or ns.T("l'ha chi usa l'addon in gilda o nel gruppo", "players using the addon in the guild or the group have it")
 		ns.Print(outLine(v) .. " (" .. where .. ")")

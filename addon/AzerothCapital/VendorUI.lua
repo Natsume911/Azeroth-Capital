@@ -336,7 +336,7 @@ function U.Build(p)
 		if not GameTooltip then return end
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		GameTooltip:AddLine(ns.T("Avvisi delle nuove opportunità", "Alerts of new opportunities"), 0.85, 0.72, 0.4)
-		GameTooltip:AddLine(ns.T("Clic: profitto minimo (o spenti) · Clic destro: ROI minimo. Il suono si accende nelle opzioni.", "Click: least profit (or off) · Right click: least ROI. The sound is in the options."), 1, 1, 1, true)
+		GameTooltip:AddLine(ns.T("Clic: profitto minimo (o spenti) · Clic destro: ROI minimo. Il suono si accende in Opzioni › Avanzate.", "Click: least profit (or off) · Right click: least ROI. The sound is in Options › Advanced."), 1, 1, 1, true)
 		GameTooltip:Show()
 	end)
 	p.alerts:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)

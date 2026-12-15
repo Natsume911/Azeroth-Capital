@@ -556,7 +556,6 @@ function T.PathLines(limit)
 		if path and #out < (limit or 3) then
 			local skill, max = tonumber(p.rank) or 0, tonumber(p.max) or 0
 			local rows = L.Rows(path, skill, max)
-			local crafts, net = L.Remaining(rows)
 			local first = rows[1]
 			local left, right = string.format("%s %d", tostring(p.name), skill), ""
 			local tip = { string.format("%s %d → %d", tostring(p.name), skill, tonumber(path.to) or skill), L.Status(path, rows, skill, max, slug) }
@@ -577,11 +576,17 @@ function T.PathLines(limit)
 					if first.kind ~= "c" then row = rows[2] or first end
 					left = left .. " · " .. (row.learn and (GOLD_TEXT .. ns.T("impara ", "learn ") .. "|r") or "") .. (row.kind == "c" and L.Name(row.step) or tostring(row.step.n))
 				end
-				-- The crafts of the whole rest of the path, not of the next recipe.
-				right = string.format(ns.T("fino a 300: %d creazioni · %s", "to 300: %d crafts · %s"), crafts, net <= 0 and GREEN .. ns.T("si ripaga", "pays") .. "|r" or short(math.floor(net + 0.5)))
+				-- One horizon, the profession window's: the next step (the rank's
+				-- cost and the rest of the path to 300 on hover).
+				if row.kind == "c" and row.crafts then
+					right = string.format(ns.T("%d creazioni fino a %d", "%d crafts to %d"), row.crafts, tonumber(row.to) or skill)
+				elseif row.kind == "c" and row.to then
+					right = string.format(ns.T("fino a %d", "to %d"), tonumber(row.to) or skill)
+				end
 				for i, line in ipairs(L.Explain(row, skill, slug)) do
 					if i <= 5 then tip[#tip + 1] = line end
 				end
+				for _, line in ipairs(L.HorizonLines and L.HorizonLines(rows, skill) or {}) do tip[#tip + 1] = line end
 			end
 			tip[#tip + 1] = ns.T("Apri la professione: la ricetta del percorso è segnata «per salire» e la finestra scrive quante creazioni fare.", "Open the profession: the path's recipe is marked “to level” and the window writes how many crafts to make.")
 			out[#out + 1] = { left, right, nil, tip, toProduction }

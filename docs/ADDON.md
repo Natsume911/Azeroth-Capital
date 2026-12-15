@@ -147,7 +147,7 @@ What the addon notices by itself no longer goes to the chat, where a busy Trade 
 - **Kept**: the last 50, three days (`news`), and this session's in memory.
 - **Read**: a click on an item (its action runs), or *Mark all read*. The login says, at most, one short line while something is unread (*3 new — click the minimap button*).
 
-What stays in the chat: the answer to a command you typed (or to the Next step key), and the errors you must see (the game did not load the addon's new files).
+What stays in the chat: the short answer to a command you typed, and the errors you must see (the game did not load the addon's new files). When the Next step key has nothing to do at the auction house or the profession window, it says so in the middle of the screen (`ns.Flash`; a line too long for it goes to the chat as well).
 
 ## Full auction house scan
 
@@ -222,7 +222,7 @@ The engine has the same rules and valuation (the app's item page shows them as i
 
 ## Seller's guard
 
-The game's sell window fills in the lowest price on sale by itself. One unit listed at half price is then enough to make the next seller post a whole stack at that price, and whoever listed it buys the stack back. The guard works in the game's own sell window: when an item goes in, it **writes its price there** (one copper under the first real price on sale, bait skipped, never above the plan's maximum nor under its floor, whole silver where the client takes no copper) and the length the rule below picks, and keeps **one line under the Post button** while you sell: *Right price · earns 3g 20s* when nothing is wrong, else the first thing that is. It reads the price in the window (yours or the one it wrote):
+Shown in game as *Prezzo giusto quando vendi* / *Price check when you sell* (its box's title and the options' switch). The game's sell window fills in the lowest price on sale by itself. One unit listed at half price is then enough to make the next seller post a whole stack at that price, and whoever listed it buys the stack back. The guard works in the game's own sell window: when an item goes in, it **writes its price there** (one copper under the first real price on sale, bait skipped, never above the plan's maximum nor under its floor, whole silver where the client takes no copper) and the length the rule below picks, and keeps **one line under the Post button** while you sell: *Right price · earns 3g 20s* when nothing is wrong, else the first thing that is. It reads the price in the window (yours or the one it wrote):
 
 | It says | When |
 |---|---|

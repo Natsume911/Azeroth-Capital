@@ -268,7 +268,7 @@ end
 -- The lines /ac rivals prints: a title, one line a seller, how to whisper.
 function R.Lines()
 	if not R.On() then
-		return { T("Ricorda chi ti batte è spento: nessun nome ricordato (le opzioni lo riaccendono).", "Remember who undercuts you is off: no name kept (the options turn it back on).") }
+		return { T("Ricorda chi ti batte è spento: nessun nome ricordato (lo riaccendi in Opzioni › Avanzate).", "Remember who undercuts you is off: no name kept (turn it back on in Options › Advanced).") }
 	end
 	local top = R.Top(R.TOP)
 	if #top == 0 then

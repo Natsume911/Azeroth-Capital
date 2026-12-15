@@ -137,9 +137,10 @@ do
 	check(S.WhyLine(r) == "Elixir of Greater Firepower: l'oro non basta per tutti i materiali di una creazione (+1)", "one line, and how many more: " .. tostring(S.WhyLine(r)))
 	A.RefreshChips()
 	check(A.bar:IsShown() and not A.bar.chips[1]:IsShown() and has(A.bar.why:GetText(), "l'oro non basta"), "the strip stays, with the reason and no chip")
-	mock.printed = {}
+	mock.printed, mock.onScreen = {}, {}
 	AzerothCapital_Next()
-	check(has(table.concat(mock.printed, " "), "Elixir of Greater Firepower: l'oro non basta per tutti i materiali di una creazione"), "the key says why instead of searching: " .. table.concat(mock.printed, " "))
+	check(has(table.concat(mock.onScreen, " "), "Elixir of Greater Firepower: l'oro non basta per tutti i materiali di una creazione"), "the key says why instead of searching, in the middle of the screen: " .. table.concat(mock.onScreen, " "))
+	check(#mock.printed == 0, "and not in the chat: " .. table.concat(mock.printed, " "))
 end
 
 -- ---------------------------------- a reagent of the set absent from the scan

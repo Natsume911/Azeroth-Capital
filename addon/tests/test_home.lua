@@ -139,8 +139,12 @@ do
 	}
 	local count = C_Item.GetItemCount
 	C_Item.GetItemCount = function(id) if id == 765 then return 7 end return 0 end
+	-- (The professions read: their herbs may be sold.)
+	local unreadFor = ns.Native.UnreadFor
+	ns.Native.UnreadFor = function() return nil end
 	mock.printed, mock.onScreen, mock.sounds = {}, {}, 0
 	mock.fire("PLAYER_LOGIN")
+	ns.Native.UnreadFor = unreadFor
 	check(#mock.printed == 1 and has(mock.printed[1], "Azeroth Capital|r: 2 novità — clic sul pulsante della minimappa"), "one short chat line at login: " .. joined(mock.printed))
 	local kinds = {}
 	for _, e in ipairs(N.Items()) do kinds[e.kind] = e end
@@ -424,8 +428,16 @@ do
 		if id == 2447 then return bank and 20 or 0 end
 		return 0
 	end
+	-- The professions read (a profession not read yet keeps its trade
+	-- goods: below).
+	local unreadFor = ns.Native.UnreadFor
+	ns.Native.UnreadFor = function() return nil end
 	local sell = S.ToSell()
 	check(sell.n == 2 and sell.bags == 1 and sell.bank == 1, "two to sell: one in the bags, one in the bank: " .. sell.n .. " " .. sell.bags .. " " .. sell.bank)
+	ns.Native.UnreadFor = function(id) return id == 2447 and { "Alchimia" } or nil end
+	sell = S.ToSell()
+	check(sell.n == 1 and sell.bank == 0, "a trade good of a profession not read yet is not counted, as the key and the corners leave it: " .. sell.n)
+	ns.Native.UnreadFor = function() return nil end
 	local task
 	for _, t in ipairs(S.Tasks()) do if t.key == "sell" then task = t end end
 	check(task and task.count == 2 and has(task.title, "Metti all'asta 2 oggetti (1 da prendere in banca)"), "the guide: the same two, the bank said: " .. tostring(task and task.title))
@@ -437,6 +449,7 @@ do
 	check(f and f.i == 2447, "the app's sell step, its goods in the bank: still to do")
 	local planTask = S.PlanTask(f)
 	check(planTask.place == "bank" and has(planTask.title, "Vendi 20× Peacebloom · prima prendilo dalla banca"), "said to come from the bank: " .. planTask.title)
+	ns.Native.UnreadFor = unreadFor
 	C_Item.GetItemCount = function() return 0 end
 	check(S.PlanStep() == nil, "sold everywhere: done")
 	C_Item.GetItemCount = count
