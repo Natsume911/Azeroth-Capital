@@ -82,13 +82,15 @@ ARB_REF_HOUSES = 3
 ARB_MAX_RETURN = 300
 # The best flip (buy below what a merchant pays) counts up to this many units.
 FLIP_UNITS = 50
-# A flip whose listings have not moved (same lowest price, units and
-# auctions) for this many hours is said so on its card; from FLIP_STALE
-# hours on it is left out of the best spot: nobody buying a sure profit for
-# that long hints that the merchant does not pay it in game, or that the
-# listings cannot be bought. The memory of when each was first seen so is
-# kept between builds (FLIP_MEMORY, flips.json.gz on the market-data
-# release).
+# A flip whose lowest price has not moved for this many hours is said so on
+# its card; from FLIP_STALE hours on it is left out of the best spot. A real
+# flip is bought out at once (every unit under the merchant's price pays):
+# the cheapest units still there after hours hint that the merchant does
+# not pay that in game, or that the listings cannot be bought. Units may
+# still come and go meanwhile (bought by players who want the item,
+# cancelled, listed again) without making it a flip anyone takes. The
+# memory of when each was first seen at that price is kept between builds
+# (FLIP_MEMORY, flips.json.gz on the market-data release).
 FLIP_NOTE = 2
 FLIP_STALE = 6
 REGISTRY_VERSION = 1
@@ -737,16 +739,16 @@ class Market:
         return {"version": 1, "houses": {k: {str(i): list(v) for i, v in sorted(rows.items())} for k, rows in sorted(self.flip_seen.items())}}
 
     def _flip_hours(self, key, item, s):
-        """How many hours the listings of a flip have stood unchanged (0
-        when first seen now, or with no memory), and the note for the next
-        build."""
+        """How many hours a flip's lowest price has stood unchanged (0 when
+        first seen now, or with no memory), and the note for the next build
+        (its units and auctions are kept too, for the record)."""
         h = self.house.get(key) or {}
         now = _epoch(h.get("updated") or self.updated)
         if now is None:
             return 0.0
         mine = (s["low"], s["qty"], s["auctions"])
         before = getattr(self, "flip_memory", {}).get(key, {}).get(item)
-        since = before[3] if before and tuple(before[:3]) == mine and before[3] <= now else now
+        since = before[3] if before and before[0] == s["low"] and before[3] <= now else now
         getattr(self, "flip_seen", {}).setdefault(key, {})[item] = mine + (since,)
         return round((now - since) / 3600, 1)
 
@@ -755,8 +757,8 @@ class Market:
         merchant pays, with its market value (the cheapest 15 to 30% of the
         units) below it too, so it is more than one cheap listing; the most
         to gain at the market value counting up to FLIP_UNITS units. One
-        whose listings have stood unchanged for FLIP_STALE hours or more is
-        passed over. (item, lowest, market value, merchant price, units,
+        whose lowest price has stood unchanged for FLIP_STALE hours or more
+        is passed over. (item, lowest, market value, merchant price, units,
         auctions, hours unchanged) or None."""
         if not hasattr(self, "flip_seen"):
             self.use_flip_memory({})

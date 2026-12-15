@@ -1,7 +1,8 @@
 """The best flip of a house (market.best_flip) and its memory between
-builds: a flip whose listings stand still is said so after FLIP_NOTE hours
-and passed over after FLIP_STALE hours, for the next best; a flip whose
-listings moved starts counting again.
+builds: a flip whose lowest price stands still is said so after FLIP_NOTE
+hours and passed over after FLIP_STALE hours, for the next best, even when
+some units came and went meanwhile; a flip whose lowest price moved starts
+counting again.
 
     python3 site/tests/test_flips.py
 
@@ -69,13 +70,33 @@ class Flips(unittest.TestCase):
             memory = carry(m)
         # Six hours still: both are stale now, nothing is the best.
         self.assertIsNone(b)
-        # Item 2 moves (one bought): it is fresh again and takes the spot.
+        # Item 2's cheapest units bought: its lowest price moved, it is fresh
+        # again and takes the spot.
         moved = dict(ROWS)
-        moved[2] = (5000, 5000, 9, 9, 6500)
+        moved[2] = (5100, 5100, 9, 9, 6500)
         m = make(moved, "2026-12-15T07:25:00Z")
         m.use_flip_memory(memory)
         b = m.best_flip(HOUSE)
         self.assertEqual((b[0], b[6]), (2, 0.0))
+
+    def test_units_coming_and_going_at_the_same_price_still_count(self):
+        # 20 units at 2g, then 10 at 2g hours later (some bought by players
+        # who wanted the item, or cancelled): nobody bought it out, the
+        # price stood still.
+        first = make(ROWS, "2026-12-15T00:25:00Z")
+        first.best_flip(HOUSE)
+        fewer = dict(ROWS)
+        fewer[1] = (20000, 20000, 10, 10, 28853)
+        fewer[2] = (5100, 5100, 9, 9, 6500)  # item 2's price moved: fresh
+        m = make(fewer, "2026-12-15T07:25:00Z")
+        m.use_flip_memory(carry(first))
+        b = m.best_flip(HOUSE)
+        self.assertEqual(b[0], 2, "the talisman at the same price for 7 hours gives way")
+        # Two hours in, it is still shown, with the note.
+        m = make(fewer, "2026-12-15T02:25:00Z")
+        m.use_flip_memory(carry(first))
+        b = m.best_flip(HOUSE)
+        self.assertEqual((b[0], b[6]), (1, 2.0))
 
     def test_without_memory_nothing_changes(self):
         m = make(ROWS, "2026-12-15T09:25:00Z")

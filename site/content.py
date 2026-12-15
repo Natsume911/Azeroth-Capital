@@ -1124,7 +1124,7 @@ MARKET_TEXT = {
     "best_title": "Best flip right now on",
     "best_line": "{buy} {low} {to} {v} · {gain} a unit · {roi}",
     "best_volume": "{qty} units on sale in {auctions} auctions, and the market value ({market}) is below the merchant's price too: more than one cheap listing. Prices move every hour.",
-    "best_stale": "Listed like this for {hours} h and nobody has bought it: check in game what the merchant pays before buying.",
+    "best_stale": "On sale at this price for {hours} h and nobody has bought it out: check in game what the merchant pays before buying.",
     # One page per house (/markets/<house>/).
     "house_title": "{house} auction house prices · WoW Forever",
     "house_h1": "{house} auction house prices",
