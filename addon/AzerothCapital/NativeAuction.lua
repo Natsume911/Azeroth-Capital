@@ -15,9 +15,11 @@
 --          price and the length the duration advice picks, with one line
 --          under the Post button saying why (Guard.lua). The game's Post
 --          button posts.
---   Bags   while the house is open, the bag slots holding what the plan or
---          the stock for the reset says to sell today get a gold corner;
---          the game's right-click puts them in the sell window.
+--   Bags   while the house is open, the bag slots holding the five items
+--          worth the most gold of what the plan or the stock for the reset
+--          says to sell today get a gold corner (never a material or
+--          recipe of a profession never read); the game's right-click puts
+--          them in the sell window.
 --   Undercut  on the game's Auctions tab, your undercut auctions get a red
 --          label with the price under yours and who asks it (the game's
 --          own window names every seller); your other characters are
@@ -79,8 +81,8 @@ function A.Lines()
 end
 
 -- The lines to buy as the list over the search has them; away from the
--- auction house, before the path to 300 has put its shopping there (it
--- does when the house opens), what it will put: the same count as the
+-- auction house, before the path's next step has put its shopping there
+-- (it does when the house opens), what it will put: the same count as the
 -- Next step's.
 function A.ToBuy()
 	local lines = A.Lines()
@@ -88,7 +90,7 @@ function A.ToBuy()
 	if #lines > 0 or not (L and L.ShoppingLeft and L.NextShopping and L.Shopping and L.Sure) then return lines end
 	if (L.ShoppingLeft()) <= 0 then return lines end
 	local s = L.NextShopping()
-	for _, e in ipairs(s and (L.Shopping(s.path, s.rows, L.Sure())) or {}) do
+	for _, e in ipairs(s and (L.Shopping(s.path, s.step, L.Sure())) or {}) do
 		if (tonumber(e.max) or 0) > 0 and (tonumber(e.n) or 0) > 0 then
 			lines[#lines + 1] = { kind = "shop", level = true, i = e.i, need = e.n, max = e.max, recipe = e.recipe or nil,
 				name = ns.Plain(e.name or "") .. (e.recipe and T(" (da imparare)", " (to learn)") or "") }
@@ -198,6 +200,14 @@ local function chipTooltip(self)
 			or (e.level and T("Per salire di professione.", "To level the profession."))
 			or T("Per il piano di oggi.", "For today's plan.")
 		GameTooltip:AddLine(why, 0.75, 0.75, 0.75, true)
+		-- A line of the path: the step it is for; with Shift the longer
+		-- horizons (the rank's cost, the rest of the path to 300).
+		if e.level and A.horizon then
+			GameTooltip:AddLine(tostring(A.why), 0.85, 0.72, 0.4, true)
+			if IsShiftKeyDown and IsShiftKeyDown() then
+				for _, l in ipairs(A.horizon) do GameTooltip:AddLine(l, 0.6, 0.6, 0.6, true) end
+			end
+		end
 		GameTooltip:AddLine(T("Clic: la cerca. Sulla pagina del gioco la quantità è già scritta; compri col pulsante Compra.", "Click: searches it. On the game's page the quantity is already written; you buy with its Buy button."), 0.6, 0.6, 0.6, true)
 	end
 	GameTooltip:Show()
@@ -237,8 +247,45 @@ function A.BuildStrip()
 	bar.why = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	bar.why:SetTextColor(1, 0.76, 0.3)
 	bar.why:Hide()
+	-- Over the line, for its hover: the path's longer horizons (the rank's
+	-- cost, the rest of the path to 300), said only there.
+	bar.whyHover = CreateFrame("Button", nil, bar)
+	bar.whyHover:SetAllPoints(bar.why)
+	bar.whyHover:SetScript("OnEnter", function(self) ns.Safe(A.WhyTooltip, self) end)
+	bar.whyHover:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	bar.whyHover:Hide()
 	A.bar = bar
 	return bar
+end
+
+-- The path's line over the strip: what the gold lacks when it does not pay
+-- the next step (it decides what can be bought: Leveling.lua L.Capital),
+-- else the next step alone («Prossimo: 42 × Pozione di Mana Minore, da 62
+-- a 90»). Second value: the longer horizons for its hover. `sets`: the
+-- buy list's (AuctionQueue.lua), whose `pathNote` says there is a path's
+-- shopping on the list.
+function A.PathLine(sets)
+	local L = ns.Leveling
+	local note = sets and sets.pathNote
+	local slug = L and L.Sent and L.Sent()
+	if not (note and slug and L.Current and L.NextText) then return note, nil end
+	local cap = L.PathCapital and L.PathCapital(slug, sets)
+	if cap and cap.short then return note, nil end
+	local path, rows, skill = L.Current(slug)
+	if not path then return note, nil end
+	local text = L.NextText(L.NextRow(rows))
+	if not text then return note, nil end
+	return text, L.HorizonLines(rows, skill)
+end
+
+-- The hover of the path's line.
+function A.WhyTooltip(owner)
+	local lines = A.horizon
+	if not (GameTooltip and type(lines) == "table" and #lines > 0) then return end
+	GameTooltip:SetOwner(owner, "ANCHOR_BOTTOM")
+	GameTooltip:AddLine(tostring(A.why or ""), 0.85, 0.72, 0.4, true)
+	for _, l in ipairs(lines) do GameTooltip:AddLine(l, 1, 1, 1, true) end
+	GameTooltip:Show()
 end
 
 local function width(fs, text)
@@ -295,10 +342,12 @@ function A.RefreshChips()
 	end
 	local Q = ns.Queue
 	local why = sets and ns.Sets and Q and Q.HouseMatches and Q.HouseMatches() and ns.Sets.WhyLine(sets) or nil
-	-- The path's line: the rest of the rank's cost before the first
-	-- purchase, or what to sell first when the gold does not pay a step.
-	if not why and sets and sets.pathNote then why = sets.pathNote end
-	A.why = why
+	-- The path's line: the next step alone (the rank's cost and the path to
+	-- 300 on its hover), or what to sell first when the gold does not pay
+	-- a step.
+	local horizon
+	if not why and sets and sets.pathNote then why, horizon = A.PathLine(sets) end
+	A.why, A.horizon = why, horizon
 	if bar.why then
 		bar.why:ClearAllPoints()
 		if why and #lines == 0 then
@@ -308,6 +357,9 @@ function A.RefreshChips()
 		end
 		bar.why:SetText(why or "")
 		if why then bar.why:Show() else bar.why:Hide() end
+	end
+	if bar.whyHover then
+		if horizon and #horizon > 0 then bar.whyHover:Show() else bar.whyHover:Hide() end
 	end
 	if #lines == 0 and not why then bar:Hide() else bar:Show() end
 	A.used = used
@@ -504,12 +556,46 @@ end
 
 -- ------------------------------------------------------------------- bags
 
--- What the plan and the stock for the reset say to sell today (the items
--- in the bags), as a set of item ids.
+-- What there is to post from the bags, the most gold first: the plan's
+-- posts and today's lot of the stock for the reset (AuctionQueue.lua's
+-- list), each with `net`, what its units are expected to bring after the
+-- cut and the deposits expected to be lost (Guard.lua G.Outlet, at the
+-- price the list posts at). Never a material or recipe a profession
+-- never read may need (Native.lua N.UnreadFor); without the app, only
+-- what the one valuation sends to the auction house, as the tooltip says.
+function A.Posts()
+	local Q, G, N2 = ns.Queue, ns.Guard, ns.Native
+	local out = {}
+	local alone = not ns.AppData()
+	for _, e in ipairs(Q and Q.PostList and (Q.PostList()) or {}) do
+		if not (N2 and N2.UnreadFor and N2.UnreadFor(e.i)) then
+			local n = math.max(1, tonumber(e.need) or 1)
+			local v = G and G.Outlet and G.Outlet(e.i, { qty = n, ask = tonumber(e.normal) })
+			if not (alone and v and v.outlet ~= "auction") then
+				e.net = (v and v.auction) or 0
+				out[#out + 1] = e
+			end
+		end
+	end
+	table.sort(out, function(a, b)
+		if a.net ~= b.net then return a.net > b.net end
+		return a.i < b.i
+	end)
+	return out
+end
+
+-- The gold corners mark this many items at most: the ones worth selling
+-- most. Marking all that could sell covered the bags (9 slots of 10).
+A.CORNERS = 5
+
+-- The items to mark in the bags: the first A.CORNERS of A.Posts, as a set
+-- of item ids.
 function A.SellNow()
 	local set = {}
-	local Q = ns.Queue
-	for _, e in ipairs(Q and Q.PostList and (Q.PostList()) or {}) do set[e.i] = true end
+	for k, e in ipairs(A.Posts()) do
+		if k > A.CORNERS then break end
+		set[e.i] = true
+	end
 	return set
 end
 
@@ -746,9 +832,11 @@ function A.Next()
 		A.Search(pick)
 		return "search"
 	end
+	-- The posts as the gold corners have them: the most gold first, none a
+	-- profession never read may need.
 	local Q = ns.Queue
-	local posts = Q and Q.PostList and (Q.PostList()) or {}
-	if #posts > 0 and type(ah.SetPostItem) == "function" and ItemLocation then
+	local posts = A.Posts()
+	if #posts > 0 and Q and type(ah.SetPostItem) == "function" and ItemLocation then
 		local now = sellItem()
 		local pick = posts[1]
 		for i, e in ipairs(posts) do
@@ -765,8 +853,9 @@ function A.Next()
 		pcall(ah.SetDisplayMode, ah, AuctionHouseFrameDisplayMode.Auctions)
 		return "auctions"
 	end
-	-- A planned craft held back (no complete set) says why.
-	local why = sets and ((ns.Sets and ns.Sets.WhyLine(sets)) or sets.pathNote)
+	-- A planned craft held back (no complete set) says why; the path, its
+	-- next step or what the gold lacks.
+	local why = sets and ((ns.Sets and ns.Sets.WhyLine(sets)) or (A.PathLine(sets)))
 	ns.Print(why or T("niente da comprare, vendere o annullare qui.", "nothing to buy, sell or cancel here."))
 	return "idle"
 end

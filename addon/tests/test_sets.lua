@@ -276,18 +276,19 @@ do
 	AzerothCapitalAppData.paid = { [W.FIREBLOOM] = { c = 1400, n = 100 } }
 	local G = ns.Guard
 	local ask, vendor = G.Ask, G.VendorPrice
-	-- 13s 69c asked: 13s once the house's 5 % is taken.
+	-- 13s 69c asked: 13s 1c once the house's 5 % is taken (68c: the cut
+	-- rounded down, as the one valuation takes it, Guard.lua G.Outlet).
 	G.Ask = function(id) if id == W.FIREBLOOM then return 1369 end return ask(id) end
 	local p = ns.Paid(W.FIREBLOOM)
 	check(p and p.units == 100 and p.unit == 1400, "the app's price paid for the units held")
-	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 14s l'una · oggi ne ricavi 13s: -1g in tutto", "the line: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
+	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 14s l'una · oggi ne ricavi 13s 1c: -99s in tutto", "the line: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
 	ns.SetLanguage("en")
-	check(ns.PaidLine(W.FIREBLOOM) == "Paid 14s each · today they net 13s: -1g in all", "in English: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
+	check(ns.PaidLine(W.FIREBLOOM) == "Paid 14s each · today they net 13s 1c: -99s in all", "in English: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
 	ns.SetLanguage("it")
 	-- The tooltip: the verdict first, the price paid second.
 	local t = mock.newTooltip()
 	mock.tooltipHooks[1](t, { id = W.FIREBLOOM })
-	check(t.lines[1]:find("Hai 100 · per 20 Elixir of Greater Firepower", 1, true) == 1 and t.lines[2] == "|cffaaaaaaPagate 14s l'una · oggi ne ricavi 13s: -1g in tutto|r", "the tooltip: " .. table.concat(t.lines, " / "))
+	check(t.lines[1]:find("Hai 100 · per 20 Elixir of Greater Firepower", 1, true) == 1 and t.lines[2] == "|cffaaaaaaPagate 14s l'una · oggi ne ricavi 13s 1c: -99s in tutto|r", "the tooltip: " .. table.concat(t.lines, " / "))
 	-- Bought since the export, by the addon (20 more, on their way by
 	-- mail): the newest units first (FIFO sells the oldest first), the
 	-- app's lots for the rest.
@@ -295,11 +296,11 @@ do
 	Q.Record(W.FIREBLOOM, 20, 20000)
 	p = ns.Paid(W.FIREBLOOM)
 	check(p.units == 120 and p.unit == math.floor((20 * 1000 + 100 * 1400) / 120 + 0.5), "20 bought at 10s since, the app's 100 at 14s: " .. p.unit)
-	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 13s 33c l'una · oggi ne ricavi 13s: -39s 60c in tutto", "and the line follows: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
+	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 13s 33c l'una · oggi ne ricavi 13s 1c: -38s 40c in tutto", "and the line follows: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
 	-- More held than any purchase explains: the line says how many it is for.
 	ns.db.purchases.log = {}
 	C_Item.GetItemCount = function(id) if id == W.FIREBLOOM then return 150 end return 0 end
-	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 14s l'una (100 di 150) · oggi ne ricavi 13s: -1g in tutto", "part of them: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
+	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 14s l'una (100 di 150) · oggi ne ricavi 13s 1c: -99s in tutto", "part of them: " .. tostring(ns.PaidLine(W.FIREBLOOM)))
 	-- A gain says so; no price today, the price paid alone.
 	G.Ask = function(id) if id == W.FIREBLOOM then return 2000 end return ask(id) end
 	check(ns.PaidLine(W.FIREBLOOM) == "Pagate 14s l'una (100 di 150) · oggi ne ricavi 19s: +5g in tutto", "a gain: " .. tostring(ns.PaidLine(W.FIREBLOOM)))

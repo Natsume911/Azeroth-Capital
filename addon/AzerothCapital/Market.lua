@@ -190,20 +190,19 @@ function ns.Paid(itemID, held)
 	return { units = units, unit = math.floor(cost / units + 0.5), total = math.floor(cost + 0.5), held = held }
 end
 
--- What the units held were bought for beside what one nets today (at
--- auction after the cut, or a merchant's price when that is more), in one
--- short line: «Pagate 14s l'una · oggi ne ricavi 13s: −1g in tutto». nil
--- when the price paid is unknown. It informs only: what was paid is sunk,
--- what to do weighs today's options alone.
+-- What the units held were bought for beside what one nets today, by the
+-- one valuation (Guard.lua G.Outlet: at auction after the cut and the
+-- deposits expected to be lost, or a merchant's price when that is more),
+-- in one short line: «Pagate 14s l'una · oggi ne ricavi 13s: −1g in
+-- tutto». nil when the price paid is unknown. It informs only: what was
+-- paid is sunk, what to do weighs today's options alone.
 function ns.PaidLine(itemID, held)
 	local p = ns.Paid(itemID, held)
 	if not p then return nil end
 	local G = ns.Guard
-	local net
-	local ask = G and G.Ask and G.Ask(itemID)
-	if positiveNumber(ask) then net = math.floor(ask * (1 - G.Cut())) end
-	local vendor = G and G.VendorPrice and G.VendorPrice(itemID)
-	if positiveNumber(vendor) and (not net or vendor > net) then net = vendor end
+	local v = G and G.Outlet and G.Outlet(itemID)
+	local net = v and v.outlet ~= "unknown" and v.revenue or nil
+	if net and net <= 0 and not positiveNumber(v.merchant) then net = nil end
 	local part = p.units < p.held and string.format(ns.T(" (%d di %d)", " (%d of %d)"), p.units, p.held) or ""
 	local text = string.format(ns.T("Pagate %s l'una%s", "Paid %s each%s"), ns.Coins(p.unit), part)
 	if not net then return text end
@@ -264,6 +263,24 @@ local function sourceLine(itemID, source, d)
 	local hours = math.floor((ns.Now() - generated) / 3600)
 	local age = hours < 1 and ns.T("dall'app, adesso", "from the app, just now") or string.format(ns.T("dall'app, %d h fa", "from the app, %d h ago"), hours)
 	return credit and (credit .. " · " .. age) or (ns.T("Dati: ", "Data: ") .. age)
+end
+
+-- How old the prices of an item are, in seconds (nil when unknown): the
+-- scan's, the app's export, Auctionator's (by the day: today counts as
+-- fresh). Past STALE the tooltip says where they come from without Shift,
+-- in amber: an old price is worth a look before acting on it.
+local STALE = 2 * 3600
+local function priceAge(itemID, source, d)
+	if source == "scan" then
+		local s = ns.Scan.Current and ns.Scan.Current()
+		local at = s and tonumber(s.at)
+		return at and math.max(0, ns.Now() - at) or nil
+	elseif source == "auctionator" then
+		local days = select(2, ns.Auctionator.Price(itemID))
+		return days and days >= 1 and math.floor(days) * 86400 or 0
+	end
+	local generated = tonumber(d.generated)
+	return generated and math.max(0, ns.Now() - generated) or nil
 end
 
 local STAT_NAMES = {
@@ -357,18 +374,21 @@ local function planLines(tooltip, itemID, posted)
 	return false
 end
 
--- The addon's block in an item tooltip, each thing said once: first what
--- to do with the item, in plain words with the number (Native.lua's
--- verdict; under a planned craft, how long its batch takes to sell), for
--- an item held that was bought what it cost beside what it nets today,
--- for a piece of gear whether to disenchant it (or for an essence whether
--- to convert it), the price only when no verdict says what to do, then one
--- line with the sales a day and, for a sale of the plan, the least to take
--- when it is not the price said, and last where the prices come from and
--- how old they are. The rest (the price and what a product fetches beside
--- a verdict, the gear's points, a disenchant's results, a recipe's
--- figures, the plan's details, a coming event, where to find it, a
--- merchant paying more) only while Shift is held.
+-- The addon's block in an item tooltip, each thing said once and in
+-- one to three lines: first what to do with the item, in plain words with
+-- the number (Native.lua's verdict; under a planned craft, how long its
+-- batch takes to sell; a bargain with where it sells again on the same
+-- line), for an item held that was bought what it cost beside what it
+-- nets today, for a piece of gear whether to disenchant it (or for an
+-- essence whether to convert it), the price only when no verdict says what
+-- to do, then one line with the sales a day and, for a sale of the plan,
+-- the least to take when it is not the price said. No title line: with no
+-- verdict the price says it all. The rest (the price and what a product
+-- fetches beside a verdict, the gear's points, a disenchant's results, a
+-- recipe's figures, the plan's details, a coming event, where to find it,
+-- a merchant paying more, where the prices come from) only while Shift is
+-- held; where the prices come from also without Shift, in amber, once
+-- they are over two hours old.
 local function build(tooltip, itemID, link, data, state, shift)
 	local min, market, sold = ns.GetPrice(itemID)
 	if link and ns.LearnStats then ns.LearnStats(link) end
@@ -384,11 +404,12 @@ local function build(tooltip, itemID, link, data, state, shift)
 	local De = ns.Disenchant
 	local de = De and De.Advice(itemID, link, data, state) or nil
 	local essence = De and De.EssenceLine(itemID) or nil
-	local verdict = ns.Verdict and ns.Verdict(itemID, link, { min = min, gain = gain, de = de or false, state = state })
+	local verdict = ns.Verdict and ns.Verdict(itemID, link, { gain = gain, de = de or false, state = state })
+	local plain = not link or ns.VariantFromLink(link) == ""
 	-- What the units held were bought for, beside what they net today.
-	local paid = (not link or ns.VariantFromLink(link) == "") and ns.PaidLine and ns.PaidLine(itemID) or nil
+	local paid = plain and ns.PaidLine and ns.PaidLine(itemID) or nil
 	-- A craft's product: what it fetches at auction and from a merchant.
-	local worth = (not link or ns.VariantFromLink(link) == "") and ns.WorthLine and ns.WorthLine(itemID) or nil
+	local worth = plain and ns.WorthLine and ns.WorthLine(itemID) or nil
 	-- Where to find it (World.lua): the world catalogue, loaded the first
 	-- time Shift asks for it.
 	local W = ns.World
@@ -403,31 +424,71 @@ local function build(tooltip, itemID, link, data, state, shift)
 	-- disenchant's line (both name a price).
 	local said = verdict ~= nil or de ~= nil
 	local more = gain ~= nil or teaches or event ~= nil or min ~= nil or worth ~= nil or de ~= nil or world ~= nil
-	local right = (more and not shift) and ("|cff666666" .. ns.T("Maiusc: dettagli", "Shift: details") .. "|r") or ""
+	local hint = (more and not shift) and ("|cff666666" .. ns.T("Maiusc: dettagli", "Shift: details") .. "|r") or nil
+	-- A profession never read may need it: nothing about selling it.
+	local unread = verdict ~= nil and verdict.kind == "unread"
+	-- A merchant paying more than the auction house nets, by the one
+	-- valuation (Guard.lua G.Outlet, the verdict's own when it has one):
+	-- «Mercante 9s · asta ~5s 70c netti». The gear's disenchant line
+	-- already weighs both.
+	local versus
+	if min and not de and not unread and plain and ns.Guard and ns.Guard.Outlet and (shift or (verdict and verdict.kind == "buy")) then
+		local v = verdict and verdict.value or ns.Guard.Outlet(itemID, { bound = state == "bound" })
+		if v and v.outlet == "merchant" and v.merchant and v.auction then versus = v end
+	end
+	local function versusText(v)
+		return string.format(ns.T("Mercante %s · asta ~%s netti", "Merchant %s · auction ~%s net"), ns.Coins(v.merchant), ns.Coins(v.auction))
+	end
+	-- Whether anything shows without Shift, and whether the disenchant
+	-- line went on the verdict's.
+	local first, deMerged = false, false
 	if verdict then
 		local c = verdict.color or { 0.85, 0.72, 0.4 }
-		tooltip:AddDoubleLine(verdict.text, right, c[1], c[2], c[3], 1, 1, 1)
+		-- A bargain and where it sells again, one line: the disenchant
+		-- line's options for gear, else a merchant paying more.
+		local merged
+		if verdict.kind == "buy" and de then
+			merged, deMerged = select(2, De.Line(de)), true
+		elseif verdict.kind == "buy" and versus then
+			merged, versus = versusText(versus), nil
+		end
+		tooltip:AddDoubleLine(verdict.text, merged or hint or "", c[1], c[2], c[3], 1, 1, 1)
+		first = true
 		-- A planned craft: how long its batch takes to sell, one short line.
 		if verdict.sub then
 			local s = verdict.subColor or { 0.62, 0.62, 0.62 }
 			tooltip:AddLine(verdict.sub, s[1], s[2], s[3])
 		end
-	else
-		tooltip:AddDoubleLine("|cffd9b866Azeroth Capital|r", right)
 	end
-	if paid then tooltip:AddLine("|cffaaaaaa" .. paid .. "|r") end
-	if de then De.Tooltip(tooltip, de) end
-	if essence then tooltip:AddLine("|cffd9b866" .. essence .. "|r", 1, 1, 1, true) end
+	if paid then tooltip:AddLine("|cffaaaaaa" .. paid .. "|r") first = true end
+	if de and not deMerged then De.Tooltip(tooltip, de) first = true end
+	if essence then tooltip:AddLine("|cffd9b866" .. essence .. "|r", 1, 1, 1, true) first = true end
+	-- The value beside the cheapest listing: the scan's market value, or,
+	-- when the one valuation skipped a lone cheap listing of this scan as
+	-- bait (Guard.lua G.Ask), the price it reads past it, so that «Prezzo
+	-- 6s» never stands alone beside a verdict that counted 80s.
+	local value = market
+	if min and source == "scan" and ns.Guard and ns.Guard.Ask then
+		local ask = ns.Guard.Ask(itemID)
+		if ask and ask > min and ask > (market or 0) then value = ask end
+	end
 	local function priceLine()
-		tooltip:AddDoubleLine(ns.T("Prezzo", "Price"), money(min) .. ((market and market ~= min) and ("  |cff888888" .. ns.T("valore ", "value ") .. money(market) .. "|r") or ""), 1, 1, 1, 1, 1, 1)
+		tooltip:AddDoubleLine(ns.T("Prezzo", "Price"), money(min) .. ((value and value ~= min) and ("  |cff888888" .. ns.T("valore ", "value ") .. money(value) .. "|r") or ""), 1, 1, 1, 1, 1, 1)
 	end
 	-- Nothing to do with it: the price is what there is to say.
-	if min and not said then priceLine() end
+	if min and not said then priceLine() first = true end
 	if min then
 		local sales = sold and ns.SalesLine(itemID, sold)
 		local least = floor and (ns.T("non sotto ", "not below ") .. ns.Coins(floor)) or nil
 		local line = (sales and least) and (sales .. " · " .. least) or sales or (least and (least:sub(1, 1):upper() .. least:sub(2)))
-		if line then tooltip:AddLine(line, 0.82, 0.82, 0.82) end
+		if line and hint and not said then
+			-- No verdict to carry it: the sales line says there is more.
+			tooltip:AddDoubleLine(line, hint, 0.82, 0.82, 0.82, 1, 1, 1)
+			hint = nil
+		elseif line then
+			tooltip:AddLine(line, 0.82, 0.82, 0.82)
+		end
+		if line then first = true end
 	end
 	if shift then
 		if min and said then priceLine() end
@@ -442,7 +503,7 @@ local function build(tooltip, itemID, link, data, state, shift)
 		if de then De.TooltipDetails(tooltip, de) end
 		-- An item that teaches a recipe: whether the recipe is worth buying.
 		if teaches then ns.RecipeItems.Tooltip(tooltip, itemID) end
-		planLines(tooltip, itemID, verdict ~= nil and verdict.kind == "sell")
+		planLines(tooltip, itemID, verdict ~= nil and (verdict.kind == "sell" or unread))
 		-- A coming event that moves this item.
 		if dir and event then
 			local what = dir > 0 and ns.T("domanda in salita", "demand rising") or ns.T("prezzo in calo", "price falling")
@@ -453,16 +514,24 @@ local function build(tooltip, itemID, link, data, state, shift)
 		if type(world) == "table" then
 			for _, line in ipairs(world) do tooltip:AddLine(line, 0.82, 0.82, 0.82, true) end
 		end
-		-- A merchant pays at once what the auction house would net at best.
-		if min and ns.Guard then
-			local vendor, net = ns.Guard.VendorPrice(itemID), math.floor(min * (1 - ns.Guard.Cut()))
-			if vendor and vendor >= net then
-				tooltip:AddDoubleLine(ns.T("Rende di più al mercante", "A merchant pays more"), money(vendor) .. "  |cff888888" .. ns.T("all'asta ", "at auction ") .. money(net) .. ns.T(" netti", " net") .. "|r", 1, 0.76, 0.3, 1, 1, 1)
-			end
+		-- A merchant pays at once what the auction house would net at best
+		-- (the same figures the verdict weighed).
+		if versus then
+			tooltip:AddDoubleLine(ns.T("Rende di più al mercante", "A merchant pays more"), money(versus.merchant) .. "  |cff888888" .. ns.T("all'asta ", "at auction ") .. money(versus.auction) .. ns.T(" netti", " net") .. "|r", 1, 0.76, 0.3, 1, 1, 1)
 		end
 	end
-	-- Last, where the prices come from and how old they are.
-	if min then tooltip:AddLine("|cff666666" .. sourceLine(itemID, source, d) .. "|r") end
+	-- Where the prices come from and how old they are: under Shift, or in
+	-- amber once they are old.
+	if min then
+		local age = priceAge(itemID, source, d)
+		local stale = age ~= nil and age > STALE
+		if shift or stale then
+			tooltip:AddLine((stale and "|cffffc24d" or "|cff666666") .. sourceLine(itemID, source, d) .. "|r")
+			first = true
+		end
+	end
+	-- Nothing to show without Shift but what Shift shows: the hint alone.
+	if not first and hint then tooltip:AddLine(hint) end
 	tooltip:Show()
 end
 

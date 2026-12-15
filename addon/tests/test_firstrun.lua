@@ -318,9 +318,9 @@ do
 	local line = lineWith(t, "netti")
 	check(line and line:find("Mettilo all'asta | Asta ~", 1, true) == 1 and has(line, "mercante 9s") and not lineWith(t, "isincant") and not lineWith(t, "Vendi a"),
 		"the gear: one verdict, the auction's net beside the merchant: " .. joined(t.lines))
-	check(has(t.lines[1], "Maiusc: dettagli") and has(t.lines[#t.lines], "Dati: la tua scansione di adesso"), "Shift for the details on the first line, the scan of just now on the last: " .. joined(t.lines))
+	check(t.lines[1] == line and #t.lines == 1, "the verdict is the first line, no title above it, and the only one: a scan of just now needs no word: " .. joined(t.lines))
 	t = shifted(15210)
-	check(lineWith(t, "Un incantatore ne ricaverebbe ~") ~= nil, "under Shift: what an enchanter would get: " .. joined(t.lines))
+	check(lineWith(t, "Un incantatore ne ricaverebbe ~") ~= nil and has(t.lines[#t.lines], "Dati: la tua scansione di adesso"), "under Shift: what an enchanter would get, and the scan of just now on the last line: " .. joined(t.lines))
 end
 
 -- ------------------------------------------- the profession window: the path

@@ -144,11 +144,16 @@ do
 	check(has(label, "per salire · 1s 16c a punto") and not has(label, "-"), "the path's row: the net cost of a skill point, never a bare negative number: " .. tostring(label))
 	local pane = K.DetailText(WAND_SPELL)
 	check(has(pane, "Costo 3s 21c · ricavo 2s 5c (mercante) · -1s 16c a creazione"), "the pane keeps one craft's three facts: " .. tostring(pane))
-	check(has(pane, "Per salire: 10 creazioni, fino a 100 · circa 1s 16c a punto, 11s 60c in tutto"), "and the stretch, its cost a point and in all: " .. tostring(pane))
-	-- The rest of the rank before the first purchase: the wand's 11s 60c
-	-- and the bracers' 75s each (the path's own figures: no prices for an
-	-- enchantment's product), against the gold.
-	check(has(pane, "Da 90 a 150 servono circa 1g 61s; hai 31g 20s."), "the cost to the rank's cap and the gold, before buying: " .. tostring(pane))
+	check(has(pane, "Prossimo: 10 × Greater Magic Wand, da 90 a 100 · circa 1s 16c a punto, 11s 60c in tutto"), "and the next step alone, its cost a point and in all: " .. tostring(pane))
+	-- The rest of the rank before the first purchase (the wand's 11s 60c
+	-- and the bracers' 75s each: the path's own figures, no prices for an
+	-- enchantment's product) against the gold, and the rest of the path:
+	-- one horizon at a time, the longer ones with Shift.
+	check(not has(pane, "servono circa") and not has(pane, "Fino a 300"), "without Shift, neither the rank's cost nor the path to 300: " .. tostring(pane))
+	IsShiftKeyDown = function() return true end
+	local deeper = K.DetailText(WAND_SPELL)
+	IsShiftKeyDown = function() return false end
+	check(has(deeper, "Da 90 a 150 servono circa 1g 61s; hai 31g 20s.") and has(deeper, "Fino a 300: 60 creazioni · circa 1g 61s."), "with Shift, the cost to the rank's cap and the gold, and to 300: " .. tostring(deeper))
 	-- The cost a point agrees with one craft's loss (orange: a point a craft).
 	local step = K.Info(WAND_SPELL).step
 	local c = K.PathCost(step)
@@ -174,7 +179,10 @@ do
 	-- In English.
 	ns.SetLanguage("en")
 	local pane = K.DetailText(WAND_SPELL)
-	check(has(pane, "To level: 10 crafts, up to 100 · about 1s 16c a point, 11s 60c in all") and has(pane, "90 to 150 needs about 1g 61s; you have 31g 20s."), "the pane in English: " .. tostring(pane))
+	IsShiftKeyDown = function() return true end
+	local deeper = K.DetailText(WAND_SPELL)
+	IsShiftKeyDown = function() return false end
+	check(has(pane, "Next: 10 × Greater Magic Wand, 90 to 100 · about 1s 16c a point, 11s 60c in all") and has(deeper, "90 to 150 needs about 1g 61s; you have 31g 20s."), "the pane in English: " .. tostring(pane))
 	ns.SetLanguage("it")
 end
 
@@ -193,7 +201,10 @@ do
 	check(has(K.Label(BOOTS), "per salire · impara"), "the recipe's row: to level, learn it: " .. tostring(K.Label(BOOTS)))
 	local first = "Per salire: prima impara Enchant Boots - Minor Agility dall'istruttore (da abilità 100, da confermare), poi 10 creazioni fino a 100."
 	check(has(K.DetailText(BOOTS), first), "its pane: " .. tostring(K.DetailText(BOOTS)))
-	check(has(K.DetailText(WAND_SPELL), first) and has(K.DetailText(WAND_SPELL), "Da 90 a 150 servono circa"), "and any recipe's pane, with the rest of the rank: " .. tostring(K.DetailText(WAND_SPELL)))
+	check(has(K.DetailText(WAND_SPELL), first) and not has(K.DetailText(WAND_SPELL), "Da 90 a 150 servono circa"), "and any recipe's pane, the rank's cost waiting for Shift: " .. tostring(K.DetailText(WAND_SPELL)))
+	IsShiftKeyDown = function() return true end
+	check(has(K.DetailText(WAND_SPELL), "Da 90 a 150 servono circa"), "with Shift, the rest of the rank: " .. tostring(K.DetailText(WAND_SPELL)))
+	IsShiftKeyDown = function() return false end
 	check(K.Want(BOOTS) == nil, "no count is written for a recipe still to learn")
 	-- The Next step key at the profession window says it, and picks it.
 	local picked
@@ -450,9 +461,15 @@ do
 	mock.fire("AUCTION_HOUSE_SHOW")
 	check(L.Sent() == "enchanting", "opening the auction house sends the path's purchases: " .. tostring(L.Sent()))
 	local lines = ns.NativeAuction.Lines()
-	local dust
-	for _, e in ipairs(lines) do if e.i == DUST then dust = e end end
-	check(dust ~= nil and dust.need > 0, "and the strip lists the path's Strange Dust")
+	local dust, essence
+	for _, e in ipairs(lines) do
+		if e.i == DUST then dust = e end
+		if e.i == ESSENCE then essence = e end
+	end
+	-- The next step alone (the wand, 90 to 100): its essences, ten; the
+	-- later bracers' Strange Dust waits for its own step.
+	check(essence ~= nil and essence.need == 10 and dust == nil, "and the strip lists the next step's Greater Magic Essence, not the later steps' Strange Dust")
+	check(ns.NativeAuction.why == "Prossimo: 10 × Greater Magic Wand, da 90 a 100", "the strip's line: the next step alone: " .. tostring(ns.NativeAuction.why))
 	ah:Hide()
 	mock.fire("AUCTION_HOUSE_CLOSED")
 	L.ClearBuy()

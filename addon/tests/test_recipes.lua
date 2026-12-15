@@ -23,6 +23,10 @@ mock.fire("PLAYER_LOGIN")
 local R = ns.RecipeItems
 AzerothCapitalDB.settings.autoScan = false
 ns.Char().professions = { { name = "Alchemy", rank = 180, max = 225 } }
+-- Its Alchemy has been read (a recipe of it known, one no item here
+-- teaches): a profession never read has its recipe items say to open it
+-- first (test_firstsession.lua).
+ns.Char().recipes = { [3170] = true }
 
 AzerothCapitalAppData = {
 	version = 2, generated = mock.now - 3600, market = "eu/normal/alliance", attribution = "Data by Umbral Market",

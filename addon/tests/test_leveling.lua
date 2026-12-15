@@ -269,14 +269,24 @@ do
 	check(L.Sent() == nil, "so it is not sent by itself")
 	mock.fire("AUCTION_HOUSE_CLOSED")
 	L.SetAuto(true)
+	-- By itself, the next step alone (Minor Healing Potion, 62 to 75): its
+	-- Peacebloom and Silverleaf; the later steps' Earthroot, Briarthorn and
+	-- the recipe they learn wait for their turn (the panel's button sends
+	-- the whole path, as above).
 	local n = L.ShoppingLeft()
-	check(n == 5, "the guide counts the path's lines to buy: " .. n)
+	check(n == 2, "the guide counts the next step's lines to buy: " .. n)
 	local task
 	for _, t in ipairs(ns.Session.Tasks()) do if t.key == "buy" then task = t end end
-	check(task and task.title == "Compra 5 materiali alla casa d'aste", "and says to buy them: " .. tostring(task and task.title))
+	check(task and task.title == "Compra 2 materiali alla casa d'aste", "and says to buy them: " .. tostring(task and task.title))
 	mock.fire("AUCTION_HOUSE_SHOW")
-	check(L.Sent() == "alchemy" and Q.mode == "buy" and #Q.entries == 5 and Q.entries[1].recipe and Q.Searching(), "the path is what is left: its shopping on the Buy tab by itself, searched")
+	local queued = {}
+	for _, e in ipairs(Q.entries) do queued[e.i] = e end
+	check(L.Sent() == "alchemy" and L.SentStep() == 75 and Q.mode == "buy" and #Q.entries == 2 and queued[2447] and queued[765] and not queued[2450] and not queued[4567] and Q.Searching(),
+		"the path is what is left: its next step's shopping on the Buy tab by itself, searched")
 	mock.fire("AUCTION_HOUSE_CLOSED")
+	-- The panel's button still sends the whole path in its place.
+	cp.shop:Click()
+	check(L.Sent() == "alchemy" and L.SentStep() == nil and #L.BuyLines(Q.BoughtSince) == 5, "the panel's button: the whole path, chosen")
 	L.ClearBuy()
 	c.professions = profs
 end

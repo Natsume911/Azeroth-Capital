@@ -914,7 +914,9 @@ local function refreshPath(f, path, slug, skill, max)
 		end
 	end
 	layoutButtons(f, true)
-	f.shop:SetText(L.Sent() == slug and ns.T("Togli spesa", "Clear list") or ns.T("Spesa all'asta", "Shopping"))
+	-- (The next step's shopping, sent by itself, is not the whole path: the
+	-- button still offers that.)
+	f.shop:SetText((L.Sent() == slug and not L.SentStep()) and ns.T("Togli spesa", "Clear list") or ns.T("Spesa all'asta", "Shopping"))
 	local ready = current and current.known and C.Craftable(current.step.id) or nil
 	C.pathCurrent = current
 	if current and not current.known then
@@ -1225,7 +1227,9 @@ end
 function C.ToggleShopping()
 	local L, p = ns.Leveling, C.path
 	if not (L and p) then return end
-	if L.Sent() == p.slug then
+	-- What the auction house put there by itself is the next step alone:
+	-- the button sends the whole path in its place.
+	if L.Sent() == p.slug and not L.SentStep() then
 		L.ClearBuy()
 		-- Taken back by hand: not sent again by itself.
 		L.SetAuto(false)

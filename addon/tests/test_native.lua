@@ -114,8 +114,8 @@ local function tooltip(id, link)
 end
 local tip = tooltip(2447)
 check(has(tip.lines[1], "Compra fino a 30, max 1s 10c"), "buy: the first line says how many and up to what: " .. joined(tip.lines))
-check(#tip.lines == 3 and tip.lines[2] == "Se ne vendono circa 250 al giorno" and has(tip.lines[3], "Data by Umbral Market · dall'app, "),
-	"then two lines, the sales a day in words and where the prices come from (the price waits for Shift): " .. joined(tip.lines))
+check(#tip.lines == 2 and tip.lines[2] == "Se ne vendono circa 250 al giorno",
+	"then one line, the sales a day in words (the price, and where the prices come from, wait for Shift: they are an hour old): " .. joined(tip.lines))
 tip = tooltip(118)
 check(has(tip.lines[1], "Crea 5 · +60s"), "craft: the plan's crafts left and what they earn: " .. joined(tip.lines))
 check(tip.lines[2] == "si vende in ~2 giorni: 319 in vendita, 198 al giorno", "then, one short line, how long the batch takes to sell behind the units on sale: " .. joined(tip.lines))
@@ -153,7 +153,7 @@ end
 tip = tooltip(12360)
 check(has(tip.lines[1], "Al mercante: 20s"), "a merchant pays more than the auction nets: " .. joined(tip.lines))
 tip = tooltip(2449)
-check(has(tip.lines[1], "Azeroth Capital") and #tip.lines == 4 and has(tip.lines[2], "Prezzo"), "nothing to do with it: the name, the price, the sales, the source: " .. joined(tip.lines))
+check(not has(joined(tip.lines), "Azeroth Capital") and #tip.lines == 2 and has(tip.lines[1], "Prezzo") and has(tip.lines[2], "Maiusc: dettagli"), "nothing to do with it: no title line, the price, the sales with the hint: " .. joined(tip.lines))
 check(not has(joined(tooltip(4368).lines), "Prezzo"), "beside a verdict the price waits for Shift")
 IsShiftKeyDown = function() return true end
 check(has(joined(tooltip(4368).lines), "Prezzo"), "with Shift it is there")
@@ -294,7 +294,7 @@ do
 	mock.recasts = 0
 	-- The path's next recipe: its stretch.
 	page:SelectRecipe({ recipeID = 3170 })
-	check(box.value == 3 and has(K.Added(form).line:GetText(), "\nPer salire: 3 creazioni, fino a 125"), "the path's recipe: its 3 crafts and «Per salire: 3 creazioni, fino a 125»: " .. tostring(box.value) .. " " .. tostring(K.Added(form).line:GetText()))
+	check(box.value == 3 and has(K.Added(form).line:GetText(), "\nProssimo: 3 × Elixir of Lion's Strength, fino a 125"), "the path's recipe: its next step, «Prossimo: 3 × Elixir of Lion's Strength, fino a 125»: " .. tostring(box.value) .. " " .. tostring(K.Added(form).line:GetText()))
 	mock.craftable[2332] = 2
 	page:SelectRecipe({ recipeID = 2332 })
 	check(box.value == 1 and not K.Added(form).line:IsShown(), "any other recipe: the game's count, no line")

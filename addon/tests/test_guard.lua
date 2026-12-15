@@ -306,6 +306,10 @@ do
 	AzerothCapitalDB.scan = nil
 	G.live = {}
 	check(ns.GetPrice(2447) == nil and ns.PriceSource(2447) == nil, "no scan, no app, no Auctionator: no price")
+	-- The character's Alchemy has been read (a recipe of it known): its
+	-- herbs and vials get the usual advice, not «open Alchemy once».
+	local recipes = ns.Char().recipes
+	ns.Char().recipes = { [3170] = true }
 	local ages = { [2447] = 0, [765] = 5, [3371] = 1 }
 	local asked = {}
 	Auctionator = { API = { v1 = {
@@ -324,7 +328,7 @@ do
 	local tip = mock.newTooltip()
 	mock.tooltipHooks[1](tip, { id = 2447 })
 	local text = table.concat(tip.lines, "\n")
-	check(has(tip.lines[#tip.lines], "Dati: Auctionator, oggi") and has(text, "Prezzo | 100c"), "prices in the tooltip from Auctionator, said on the last line with their age: " .. text)
+	check(not has(text, "Dati: ") and has(text, "Prezzo | 100c"), "prices in the tooltip from Auctionator; today's: where they come from waits for Shift: " .. text)
 	IsShiftKeyDown = function() return true end
 	tip = mock.newTooltip()
 	mock.tooltipHooks[1](tip, { id = 2447 })
@@ -334,7 +338,11 @@ do
 	tip = mock.newTooltip()
 	mock.tooltipHooks[1](tip, { id = 3371 })
 	text = table.concat(tip.lines, "\n")
-	check(has(tip.lines[1], "Al mercante: 1c") and has(text, "Rende di più al mercante | 1c") and has(text, "all'asta 0c netti") and has(text, "Auctionator, 1 g fa"), "a merchant pays more than the auction nets, said first: " .. text)
+	-- (The auction's side by the one valuation: after the cut and the
+	-- deposits expected to be lost, as the verdict weighed it.)
+	local v = G.Outlet(3371)
+	check(has(tip.lines[1], "Al mercante: 1c") and v.outlet == "merchant" and has(text, "Rende di più al mercante | 1c") and has(text, "all'asta " .. ns.Money(v.auction) .. " netti") and has(text, "Auctionator, 1 g fa"),
+		"a merchant pays more than the auction nets, said first: " .. text)
 	IsShiftKeyDown = function() return false end
 	-- A version of Auctionator without these functions, or one that fails, breaks nothing.
 	Auctionator.API.v1.GetAuctionPriceByItemID = function() error("changed") end
@@ -346,6 +354,7 @@ do
 	AzerothCapitalAppData = saved
 	check(ns.GetPrice(2447) == 95 and ns.PriceSource(2447) == "app", "the app's price wins over Auctionator's")
 	Auctionator = nil
+	ns.Char().recipes = recipes
 end
 
 check(#ns.MissingFiles() == 0, "every file loaded, the guard's included")

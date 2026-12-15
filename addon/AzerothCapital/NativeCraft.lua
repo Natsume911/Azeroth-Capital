@@ -15,13 +15,16 @@
 --   Details  the recipe's pane gets its lines: «Piano: 5 · rende circa
 --            60s», one craft's three facts («Costo 3s 21c · ricavo 2s 5c
 --            (mercante) · -1s 16c a creazione»), and on the path's recipe
---            «Per salire: 10 creazioni, fino a 100 · circa 1s 16c a punto,
---            11s 60c in tutto», the rest of the rank against the gold («Da
---            90 a 150 servono circa 1g 61s; hai 1s 71c.»), and what the
---            gold cannot pay; with Shift, the other recipes the path
---            weighed for the stretch. When the path's next recipe is still
---            to learn: «Per salire: prima impara … dall'istruttore (…), poi
---            10 creazioni fino a 100.», on whatever recipe is picked.
+--            its next step alone, «Prossimo: 10 × Greater Magic Wand, da
+--            90 a 100 · circa 1s 16c a punto, 11s 60c in tutto», and what
+--            the gold cannot pay; with Shift, the other recipes the path
+--            weighed for the stretch, the rest of the rank against the
+--            gold («Da 90 a 150 servono circa 1g 61s; hai 1s 71c.») and
+--            the rest of the path («Fino a 300: 214 creazioni · circa 5g
+--            21s.»): one horizon at a time. When the path's next recipe is
+--            still to learn: «Per salire: prima impara … dall'istruttore
+--            (…), poi 10 creazioni fino a 100.», on whatever recipe is
+--            picked.
 --
 -- Nothing here crafts: the count is written, the click is yours.
 
@@ -269,13 +272,17 @@ function K.DetailText(spell)
 	local cur = not step and pathStep() or nil
 	local first = cur and not cur.known and cur.learn and L and L.LearnFirst and L.LearnFirst(cur.row, cur.slug)
 	if first then out[#out + 1] = first end
+	local shift = IsShiftKeyDown and IsShiftKeyDown() and true or false
 	if step then
 		if step.tool then
 			out[#out + 1] = string.format(T("Per salire: prima %s, una volta sola.", "To level: first %s, once."), step.name)
 		else
+			-- The next step alone, with its own cost: «Prossimo: 42 × Pozione
+			-- di Mana Minore, da 62 a 90 · si ripaga».
 			local c = K.PathCost(step)
-			local head = info.to and string.format(T("Per salire: %d creazioni, fino a %d", "To level: %d crafts, up to %d"), info.path, info.to)
-				or string.format(T("Per salire: %d creazioni", "To level: %d crafts"), info.path)
+			local head = L and L.NextText and step.row and step.row.kind and L.NextText(step.row)
+				or (info.to and string.format(T("Prossimo: %d × %s, fino a %d", "Next: %d × %s, up to %d"), info.path, tostring(step.name), info.to))
+				or string.format(T("Prossimo: %d × %s", "Next: %d × %s"), info.path, tostring(step.name))
 			if c and c.point > 0 then
 				head = head .. " · " .. string.format(T("circa %s a punto, %s in tutto", "about %s a point, %s in all"), ns.Coins(c.point), ns.Coins(c.total))
 			elseif c then
@@ -283,16 +290,21 @@ function K.DetailText(spell)
 			end
 			out[#out + 1] = head
 			-- With Shift: what else the path weighed for the stretch.
-			local alt = IsShiftKeyDown and IsShiftKeyDown() and L and L.AltLines and step.row and L.AltLines(step.row.step)
+			local alt = shift and L and L.AltLines and step.row and L.AltLines(step.row.step)
 			for _, line in ipairs(alt or {}) do out[#out + 1] = GREY .. line .. "|r" end
 		end
 	end
 	local at = step or (first and cur) or nil
 	if at then
-		local total = L and at.rows and L.ToNextText(at.rows, at.skill, prices())
-		if total then out[#out + 1] = (total:gsub("^%l", string.upper)) .. "." end
+		-- What the gold cannot pay of the next step: it decides what can be
+		-- bought now, so it stays.
 		local cap = step and L and L.Capital(step.row, step.path, prices())
 		if cap and cap.text then out[#out + 1] = cap.text .. "." end
+		-- The longer horizons (the rest of the rank against the gold, the
+		-- rest of the path to 300) with Shift: one horizon at a time.
+		if shift and L and L.HorizonLines and at.rows then
+			for _, line in ipairs(L.HorizonLines(at.rows, at.skill, prices())) do out[#out + 1] = GREY .. line .. "|r" end
+		end
 	end
 	if #out == 0 then return nil end
 	return table.concat(out, "\n")

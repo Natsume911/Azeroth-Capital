@@ -653,6 +653,47 @@ function G.Ask(itemID, ctx)
 	return heldToUsual(itemID, value, ctx), value, sold, source
 end
 
+-- Where selling an item pays at this house, by the one valuation: G.Ask's
+-- price after the cut and the deposits expected to be lost, against what a
+-- merchant pays (a merchant on a tie: it pays at once); no auction for a
+-- bound copy, nor where the house is known to sell none. The same sum as
+-- the disenchant line's and a craft's product (Crafting.lua C.Worth), so
+-- that a tooltip's verdict, its Shift details and the lists of things to
+-- sell never weigh one item two ways: a lone cheap listing moves none of
+-- them, since G.Ask skips the bait. `o`: { qty (units, 1 by default),
+-- ask (a price already chosen, e.g. the plan's), bound, ctx }.
+-- { ask, sold, auction, merchant, outlet, sells } for the whole `qty`;
+-- outlet "auction", "merchant", "none" (nothing pays), or "unknown" when
+-- the house may sell it and its price here is not known (a merchant's
+-- price alone says nothing then, as the disenchant line has it). nil
+-- without Crafting.lua.
+function G.Outlet(itemID, o)
+	o = o or {}
+	local C = ns.CraftQueue
+	if not (itemID and C and C.Worth) then return nil end
+	local qty = math.max(1, math.floor(tonumber(o.qty) or 1))
+	local ask, sold
+	if o.bound then
+		sold = 0
+	else
+		local a, _, s = G.Ask(itemID, o.ctx)
+		ask, sold = tonumber(o.ask) or a, s
+	end
+	local vendor = G.VendorPrice(itemID)
+	local cut = G.Cut()
+	local lost = 0
+	if ask then
+		local onSale
+		if ns.Scan and ns.Scan.Price then onSale = select(3, ns.Scan.Price(itemID)) end
+		lost = G.ExpectedDepositLoss(vendor, qty, G.SellThrough(sold, onSale), cut > 0.05)
+	end
+	local w = C.Worth({ ask = ask, sold = sold, cut = math.floor(cut * 10000 + 0.5), lost = lost, vendor = vendor, yield = qty })
+	local sells = not (tonumber(sold) and tonumber(sold) <= 0)
+	local outlet = w.outlet
+	if not ask and sells then outlet = "unknown" end
+	return { ask = ask, sold = sold, auction = w.auction, merchant = w.merchant, outlet = outlet or "none", revenue = w.revenue, sells = sells }
+end
+
 -- The price to write in the game's sell window for `qty` of an item: the
 -- guard's price (the first real price on sale, bait skipped, held to what
 -- the item usually sells for) one copper under it, inside the plan's band

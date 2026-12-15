@@ -804,6 +804,55 @@ function L.NextRow(rows)
 	return nil
 end
 
+-- The rows of the next step alone: a tool it asks for made first, and the
+-- craft stretch. None when a rank is due before it (the trainer first).
+-- What is bought by itself covers these: the whole path to 300 is bought
+-- only when the player sends it from the profession panel.
+function L.StepRows(rows)
+	local out = {}
+	for _, r in ipairs(type(rows) == "table" and rows or {}) do
+		if r.kind == "r" and r.due then break end
+		if r.kind == "t" then out[#out + 1] = r end
+		if r.kind == "c" then
+			out[#out + 1] = r
+			break
+		end
+	end
+	return out
+end
+
+-- «Prossimo: 42 × Pozione di Mana Minore, da 62 a 90»: the path's next
+-- step, the one horizon said by default (the rank's cost and the rest of
+-- the path to 300 wait for Shift or a hover: L.HorizonLines). A tool:
+-- «Prossimo: Verga Runica di Rame, una volta sola». nil without a step.
+function L.NextText(row)
+	if not row then return nil end
+	if row.kind == "t" then
+		return string.format(ns.T("Prossimo: %s, una volta sola", "Next: %s, once"), tostring(row.name))
+	end
+	if row.kind ~= "c" then return nil end
+	local name = L.Name(row.step) .. (row.learn and ns.T(" (da imparare)", " (to learn)") or "")
+	local span = string.format(ns.T("da %d a %d", "%d to %d"), num(row.from), num(row.to))
+	if row.crafts then return string.format(ns.T("Prossimo: %d × %s, %s", "Next: %d × %s, %s"), row.crafts, name, span) end
+	return string.format(ns.T("Prossimo: %s, %s", "Next: %s, %s"), name, span)
+end
+
+-- The longer horizons, for Shift or a hover: the rest of the rank against
+-- the gold («Da 62 a 130 servono circa 2g 26s; hai 8g 50s.») and the rest
+-- of the path («Fino a 300: 214 creazioni · circa 5g 21s.»). `memo`: the
+-- caller's prices.
+function L.HorizonLines(rows, skill, memo)
+	local out = {}
+	local rank = L.ToNextText(rows, skill, memo)
+	if rank then out[#out + 1] = (rank:gsub("^%l", string.upper)) .. "." end
+	local crafts, net, steps = L.Remaining(rows)
+	if steps > 0 then
+		out[#out + 1] = string.format(ns.T("Fino a 300: %d creazioni · %s.", "To 300: %d crafts · %s."), crafts,
+			net <= 0 and ns.T("si ripaga", "it pays for itself") or string.format(ns.T("circa %s", "about %s"), ns.Coins(math.floor(net + 0.5))))
+	end
+	return out
+end
+
 -- The path of one of the character's professions by its key, where it
 -- stands now (the open window's skill when it is that profession).
 function L.Current(slug)
@@ -931,7 +980,9 @@ end
 -- house to the Buy tab, in the quantities that are enough as often as
 -- `L.Sure()` says. Returns how many items went, the merchant ones, the
 -- crafts counted over the average, and how many of the items are recipes.
-function L.SendToBuy(path, slug, rows)
+-- `step`: the rows are the next step's alone (L.StepRows), sent by
+-- itself; the stretch's end is kept, so the next one replaces it.
+function L.SendToBuy(path, slug, rows, step)
 	local c = ns.Char and ns.Char()
 	if type(c) ~= "table" then return 0, {}, 0, 0 end
 	local auction, vendor, spare, recipes = L.Shopping(path, rows, L.Sure())
@@ -945,8 +996,20 @@ function L.SendToBuy(path, slug, rows)
 	local d = ns.AppData and ns.AppData()
 	if not path.own and d then since = tonumber(d.basis) or tonumber(d.generated) or since end
 	-- An own path's prices are those of one house: its lines are for there.
-	c.levelBuy = #auction > 0 and { at = since, prof = slug, items = items, own = path.own or nil, market = path.own and path.market or nil } or nil
+	local upTo
+	if step then
+		local last = rows[#rows]
+		upTo = last and num(last.to) or 0
+	end
+	c.levelBuy = #auction > 0 and { at = since, prof = slug, items = items, own = path.own or nil, market = path.own and path.market or nil, step = upTo } or nil
 	return #auction, vendor, spare, recipes
+end
+
+-- Whether what is on the Buy tab is the next step's alone, sent by itself
+-- (the skill it ends at), rather than the path the player sent.
+function L.SentStep()
+	local s = sent()
+	return type(s) == "table" and tonumber(s.step) or nil
 end
 
 function L.ClearBuy()
@@ -1012,8 +1075,11 @@ function L.PlanDone()
 	return true
 end
 
--- The first profession of this character whose path still has something
--- to buy at the auction house (the skill as the game last reported it).
+-- The first profession of this character whose path's next step still has
+-- something to buy at the auction house (the skill as the game last
+-- reported it): { path, slug, rows (all of them), step (the next step's:
+-- L.StepRows), n (lines to buy for it), prof }. The next step only: the
+-- shopping made by itself never buys the whole path to 300 at once.
 function L.NextShopping()
 	local c = ns.Char and ns.Char()
 	if not (type(c) == "table" and type(c.professions) == "table") then return nil end
@@ -1021,8 +1087,9 @@ function L.NextShopping()
 		local path, slug = L.Path(p.name)
 		if path and slug and type(path.steps) == "table" then
 			local rows = L.Rows(path, num(p.rank), num(p.max))
-			local auction = L.Shopping(path, rows, L.Sure())
-			if #auction > 0 then return { path = path, slug = slug, rows = rows, n = #auction, prof = p.name } end
+			local step = L.StepRows(rows)
+			local auction = L.Shopping(path, step, L.Sure())
+			if #auction > 0 then return { path = path, slug = slug, rows = rows, step = step, n = #auction, prof = p.name } end
 		end
 	end
 	return nil
@@ -1060,16 +1127,27 @@ function L.ShoppingLeft()
 	return n
 end
 
--- At the auction house, when the path is what is left to do: its shopping
--- goes on the Buy list by itself, as the profession panel's Shopping button
--- sends it.
+-- At the auction house, when the path is what is left to do: the next
+-- step's shopping goes on the Buy list by itself (the profession panel's
+-- Shopping button sends the whole path, when the player chooses it). A
+-- step sent earlier and left behind by the skill makes room for the next.
 function L.AutoSend()
 	local c = ns.Char and ns.Char()
 	if type(c) ~= "table" or c.levelAuto == false or not L.PlanDone() then return false end
-	if L.Sent() and #L.BuyLines(ns.Queue and ns.Queue.BoughtSince, nil) > 0 then return false end
 	local s = L.NextShopping()
+	if L.Sent() and #L.BuyLines(ns.Queue and ns.Queue.BoughtSince, nil) > 0 then
+		-- The player's own list stays; so does a step still ahead.
+		local upTo = L.SentStep()
+		if not upTo then return false end
+		local last = s and s.slug == L.Sent() and s.step[#s.step]
+		if last and num(last.to) == upTo then return false end
+		if not s then
+			L.ClearBuy()
+			return false
+		end
+	end
 	if not s then return false end
-	L.SendToBuy(s.path, s.slug, s.rows)
+	L.SendToBuy(s.path, s.slug, s.step, true)
 	return true
 end
 

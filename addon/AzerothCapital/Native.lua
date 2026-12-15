@@ -279,14 +279,135 @@ function N.Needed()
 	return out
 end
 
+-- ------------------------------------------- a profession never read
+
+-- A profession whose recipes the addon has never read for this character
+-- (its window never opened: no recipe of it among the character's, and no
+-- path from the app or of the addon's own) cannot say what it needs: before
+-- the first read, every material of an Alchemy path looked like something
+-- to sell. Until then its trade goods and recipe items get no word to sell
+-- them, at auction or to a merchant, and no gold corner; the line says to
+-- open it once. Gathering professions (no recipes) are never unread.
+
+-- The professions that have recipes: the game's own table of them
+-- (SkillData.lua), by key.
+local function crafting(slug)
+	local lines = ns.SkillData and ns.SkillData.lines
+	return slug ~= nil and type(lines) == "table" and lines[slug] ~= nil
+end
+
+-- The character's professions never read: { [slug] = its name in the game }.
+local function readUnread()
+	local out = {}
+	local c = ns.Char and ns.Char()
+	if not (type(c) == "table" and type(c.professions) == "table") then return out end
+	local L = ns.Leveling
+	local todo, any = {}, false
+	for _, p in ipairs(c.professions) do
+		local slug = ns.ProfessionSlug and ns.ProfessionSlug(p.name)
+		if crafting(slug) then
+			todo[slug] = p.name
+			any = true
+		end
+	end
+	if not any then return out end
+	-- A recipe of it the character knows: read.
+	for spell in pairs(type(c.recipes) == "table" and c.recipes or {}) do
+		local slug = L and L.RecipeProfession and L.RecipeProfession(spell)
+		if slug and todo[slug] then
+			todo[slug] = nil
+			if next(todo) == nil then return out end
+		end
+	end
+	-- A path that knows its needs (the app's, or one worked out from what
+	-- another character of the account read): not unread either.
+	for slug, name in pairs(todo) do
+		local ok, path = pcall(function() return L and L.Path and L.Path(name) end)
+		if not (ok and path) then out[slug] = name end
+	end
+	return out
+end
+
+-- Kept per stamp: the tooltip and the lists ask for every item.
+function N.UnreadProfessions()
+	if ns.Memo then return ns.Memo("native:unread", readUnread) end
+	return readUnread()
+end
+
+-- Which professions may use a trade good, by the game's kind of it
+-- (GetItemInfoInstant's subclass of Trade Goods, class 7), on the wide
+-- side: a profession left out here would see its materials offered for
+-- sale before it is read. A kind not listed may go into any of them.
+local TRADE_GOODS = {
+	[1] = { engineering = true }, -- parts
+	[2] = { engineering = true }, -- explosives
+	[3] = { engineering = true }, -- devices
+	[5] = { tailoring = true, ["first-aid"] = true, leatherworking = true, engineering = true, blacksmithing = true }, -- cloth
+	[6] = { leatherworking = true, tailoring = true, blacksmithing = true, engineering = true }, -- leather
+	[7] = { blacksmithing = true, engineering = true, mining = true, alchemy = true, enchanting = true, leatherworking = true, tailoring = true }, -- metal and stone
+	[8] = { cooking = true }, -- meat
+	[9] = { alchemy = true, enchanting = true, engineering = true }, -- herbs
+	[10] = { alchemy = true, blacksmithing = true, enchanting = true, engineering = true, leatherworking = true, tailoring = true }, -- elemental
+	-- Vials, thread, dyes, flux, salt, spices, wood.
+	[11] = { alchemy = true, blacksmithing = true, cooking = true, enchanting = true, engineering = true, leatherworking = true, tailoring = true }, -- other
+	[12] = { enchanting = true, blacksmithing = true, leatherworking = true, tailoring = true, engineering = true }, -- enchanting
+}
+-- The profession a recipe item teaches for, by its subclass of Recipe
+-- (class 9); a book (0) teaches none of them.
+local RECIPE_ITEMS = {
+	[1] = "leatherworking", [2] = "tailoring", [3] = "engineering", [4] = "blacksmithing", [5] = "cooking",
+	[6] = "alchemy", [7] = "first-aid", [8] = "enchanting",
+}
+
+-- The names of the unread professions that may need an item (a trade good
+-- or a recipe item), in the character's order; nil when none (gear, junk,
+-- a potion, or no profession unread).
+function N.UnreadFor(itemID)
+	if not itemID then return nil end
+	local unread = N.UnreadProfessions()
+	if next(unread) == nil then return nil end
+	local info = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+	if not info then return nil end
+	local ok, _, _, _, _, _, class, subclass = pcall(info, itemID)
+	if not ok then return nil end
+	local may
+	if class == 7 then
+		may = TRADE_GOODS[subclass]
+	elseif class == 9 then
+		local slug = RECIPE_ITEMS[subclass]
+		if not slug then return nil end
+		may = { [slug] = true }
+	else
+		return nil
+	end
+	local c = ns.Char and ns.Char()
+	local names = {}
+	for _, p in ipairs(type(c) == "table" and type(c.professions) == "table" and c.professions or {}) do
+		local slug = ns.ProfessionSlug and ns.ProfessionSlug(p.name)
+		if slug and unread[slug] and (may == nil or may[slug]) then names[#names + 1] = unread[slug] end
+	end
+	return #names > 0 and names or nil
+end
+
+-- «Apri Alchimia una volta: potrebbe servirti»: honest, since nothing is
+-- known yet of what the profession needs.
+function N.UnreadText(names)
+	local list = type(names) == "table" and names or { tostring(names) }
+	local who = #list > 1 and (table.concat(list, ", ", 1, #list - 1) .. T(" o ", " or ") .. list[#list]) or tostring(list[1])
+	return string.format(T("Apri %s una volta: potrebbe servirti", "Open %s once: you may need it"), who)
+end
+
 -- What the character's professions need of one item: the path's (above),
--- else an item that teaches a recipe of one of its professions it does not
--- know yet ({ kind = "recipe", prof }). nil when nothing. `needed`:
--- N.Needed() when already worked out.
+-- else, while a profession that may use it has never been read, that
+-- ({ kind = "unread", prof, names }), else an item that teaches a recipe
+-- of one of its professions it does not know yet ({ kind = "recipe",
+-- prof }). nil when nothing. `needed`: N.Needed() when already worked out.
 function N.Needs(itemID, needed)
 	if not itemID then return nil end
 	local e = (needed or N.Needed())[itemID]
 	if e then return e end
+	local names = N.UnreadFor(itemID)
+	if names then return { kind = "unread", prof = names[1], names = names } end
 	local R = ns.RecipeItems
 	local prof = R and R.ForMe and R.ForMe(itemID)
 	if prof then return { kind = "recipe", prof = prof } end
@@ -327,17 +448,20 @@ end
 -- What to do with an item, in one line of plain words with the number:
 -- { text, color, kind } (a planned craft also `sub`, how long its batch
 -- takes to sell, and `subColor`; a sale also `price`, the unit price it
--- says, and from the plan's posts `floor`, the least to take), or nil when
--- there is nothing to say. In
--- order:
+-- says, and from the plan's posts `floor`, the least to take; a sale or a
+-- merchant from your bags `value`, the one valuation it rests on:
+-- G.Outlet), or nil when there is nothing to say. In order:
 -- buy it (the plan's complete sets, saying which craft it is for and what
 -- else the set needs; a bargain; a trade between houses), a reagent of
 -- the plan you hold or one to wait for (its set cannot be completed),
 -- craft it (the plan, the stock for the reset), sell it (the plan, today's
--- lot, your bags), the app's word on your stock, a merchant paying more, a
--- recipe worth learning, a piece of gear for you, a reagent to keep.
--- `o`: { min = lowest price, gain = gear points, de = the disenchant
--- advice (false: none) } when already known.
+-- lot; never a material or recipe of a profession never read), the app's
+-- word on your stock, what your professions need (a profession never
+-- read: open it once), sell it from your bags or to a merchant (the one
+-- valuation), a recipe worth learning, a piece of gear for you, a reagent
+-- to keep.
+-- `o`: { gain = gear points, de = the disenchant advice (false: none),
+-- state } when already known.
 -- Where the item under the mouse is, from the tooltip's own data:
 -- "equipped" (worn: nothing to sell or disenchant), "bound" (soulbound or
 -- otherwise not tradable: no auction for this copy), or nil.
@@ -477,9 +601,11 @@ function N.Verdict(itemID, link, o)
 	end
 
 	-- Sell. Not what was bought to disenchant: its word is the disenchant
-	-- line's (Disenchant.lua).
+	-- line's (Disenchant.lua). Nor a material or recipe a profession never
+	-- read may need (N.UnreadFor): its line comes below, with the needs.
 	local toDisenchant = (ns.Disenchant and ns.Disenchant.Held and kept("native:held", readHeld) or {})[itemID] ~= nil
-	local noSale = bound or toDisenchant
+	local unread = N.UnreadFor(itemID)
+	local noSale = bound or toDisenchant or unread ~= nil
 	for _, l in ipairs(noSale and {} or lists.posts or {}) do
 		if l.i == itemID and positive(l.normal) then
 			return { text = sellAt(itemID, l.normal, math.max(1, math.min(tonumber(l.n) or 1, math.max(1, bags(itemID))))), color = GREEN, kind = "sell", price = l.normal, floor = positive(tonumber(l.min)) and tonumber(l.min) or nil }
@@ -501,7 +627,7 @@ function N.Verdict(itemID, link, o)
 			local text = type(l.text) == "string" and l.text ~= "" and ns.Plain(l.text) or nil
 			if l.action == "keep" then
 				return { text = T("Tienilo", "Keep it") .. (text and (": " .. text) or ""), color = GREY, kind = "keep" }
-			elseif l.action == "vendor" and G and G.VendorPrice(itemID) then
+			elseif l.action == "vendor" and not unread and G and G.VendorPrice(itemID) then
 				return { text = string.format(T("Al mercante: %s", "To a merchant: %s"), coins(G.VendorPrice(itemID))), color = ORANGE, kind = "vendor" }
 			elseif l.action == "sell" and not noSale and positive(tonumber(l.value)) and positive(tonumber(l.n)) then
 				return { text = sellAt(itemID, math.floor(l.value / l.n), l.n), color = GREEN, kind = "sell", price = math.floor(l.value / l.n) }
@@ -517,6 +643,11 @@ function N.Verdict(itemID, link, o)
 	-- What your professions still need: a material of the path to 300, the
 	-- recipe it learns, a recipe of yours not known yet. Never to sell.
 	local need = N.Needs(itemID, kept("native:needed", N.Needed))
+	-- A profession never read may need it: open it once, then the advice
+	-- is the real one.
+	if need and need.kind == "unread" then
+		return { text = N.UnreadText(need.names), color = GOLD, kind = "unread" }
+	end
 	if need and need.kind ~= "recipe" then
 		local held = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, true)) or 0
 		return { text = neededText(need, held), color = need.kind == "learn" and GOLD or GREY, kind = need.kind == "learn" and "recipe" or "keep" }
@@ -532,20 +663,21 @@ function N.Verdict(itemID, link, o)
 	-- A recipe of your professions not known yet is not sold either.
 	local keep = valued or need ~= nil
 
+	-- Where selling it pays, by the one valuation (Guard.lua G.Outlet): the
+	-- same sum the Shift details, the disenchant line and the lists of
+	-- things to sell use. Never another suffix's price.
+	local variant = link and ns.VariantFromLink(link) ~= ""
+	local value = (not keep and G and G.Outlet and not (variant and not bound)) and G.Outlet(itemID, { bound = bound }) or nil
+
 	-- Without the app: what the bags hold that pays more at auction.
-	local min = o.min or (ns.GetPrice(itemID))
-	local cut = G and G.Cut() or 0.05
-	local vendor = G and G.VendorPrice(itemID)
-	if not keep and not noSale and not d and G and bags(itemID) > 0 and (not link or ns.VariantFromLink(link) == "") then
-		local ask = G.Ask(itemID)
-		if ask and not (vendor and vendor >= math.floor(ask * (1 - cut))) then
-			return { text = sellAt(itemID, ask, bags(itemID)), color = GREEN, kind = "sell", price = ask }
-		end
+	if value and not noSale and not d and bags(itemID) > 0 and value.outlet == "auction" and value.ask then
+		return { text = sellAt(itemID, value.ask, bags(itemID)), color = GREEN, kind = "sell", price = value.ask, value = value }
 	end
 
-	-- A merchant pays at once what the auction house would net at best.
-	if not keep and vendor and (bound or (min and vendor >= math.floor(min * (1 - cut)))) then
-		return { text = string.format(T("Al mercante: %s", "To a merchant: %s"), coins(vendor)), color = ORANGE, kind = "vendor" }
+	-- A merchant pays at once what the auction house would net at best (a
+	-- bound copy: only a merchant).
+	if value and value.outlet == "merchant" and value.merchant then
+		return { text = string.format(T("Al mercante: %s", "To a merchant: %s"), coins(value.merchant)), color = ORANGE, kind = "vendor", value = value }
 	end
 
 	-- An item that teaches a recipe.

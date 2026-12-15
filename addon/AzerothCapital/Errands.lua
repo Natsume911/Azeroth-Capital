@@ -3,8 +3,8 @@
 -- what the plan still needs and what is to be sold now, and (only when the
 -- player turned it on, since it spends gold) a merchant sells the plan's
 -- reagents. Each has an option and a small panel beside the game's window
--- that shows while it works or when something is left; its button does the
--- same by hand.
+-- that shows when something is left for the player (the mail's: only then,
+-- never while a run simply works); its button does the same by hand.
 --
 -- Taking mail, moving bank items and buying from a merchant are allowed
 -- outside a click, but this client has not been checked yet: every call is
@@ -333,15 +333,19 @@ end
 E.mailRunning = false
 local mailSteps = 0
 
--- The panel shows while collecting, or when something is left that the
--- automatic run could not take (bags full, a letter that stays, a run that
--- did nothing); with the option off, whenever there is mail to collect.
+-- The panel shows only when there is something for the player to do: mail
+-- left that the automatic run could not take (bags full, a letter that
+-- stays, a run that did nothing), a run that went wrong, or, with the
+-- option off, mail to collect. A run that simply works stays out of sight
+-- (a 260×190 panel flashing up at every mailbox was noise); one started
+-- from the panel's button keeps it, for its Stop.
 local function refreshMail()
 	local f = E.mailFrame
 	if not f then return end
 	local n = E.MailCount()
-	local want = E.atMail and (E.mailRunning or (n > 0 and (not E.AutoOn("mail") or E.mailLeft ~= nil)))
-	showPanel(f, "mail", want)
+	local left = E.mailLeft ~= nil and (n > 0 or E.mailFailed)
+	local want = E.atMail and ((E.mailRunning and f:IsShown()) or left or (not E.mailRunning and n > 0 and not E.AutoOn("mail")))
+	showPanel(f, "mail", want and true or false)
 	if not f:IsShown() then return end
 	local players = E.PlayerLetters()
 	setLines(f, { string.format(ns.T("%d lettere delle aste", "%d auction house letters"), n),
@@ -370,6 +374,8 @@ local function endMail(why, failed)
 	local nothing = (run.things or 0) > 0 and taken == 0
 	if failed or nothing then stuck = {} end
 	E.mailLeft = (E.MailCount() > 0 or failed) and (why or ns.T("Non tutto è stato ritirato: premi Ritira tutto.", "Not everything was collected: press Collect all.")) or nil
+	-- (A run that went wrong shows the panel even with nothing left.)
+	E.mailFailed = failed and true or nil
 	-- A known reason (bags full) is no fault of the client's.
 	if run.auto then
 		if failed then
@@ -403,7 +409,7 @@ function E.StartCollect(auto)
 	if E.mailRunning then return false end
 	-- Read the invoices first: once the gold is taken, the letter is gone.
 	if ns.CaptureMail then ns.CaptureMail() end
-	E.mailRunning, mailSteps, E.mailLeft = true, 0, nil
+	E.mailRunning, mailSteps, E.mailLeft, E.mailFailed = true, 0, nil, nil
 	E.mailRun = { auto = auto or nil, things = mailThings(), money = GetMoney and GetMoney() or 0 }
 	refreshMail()
 	mailStep()
@@ -431,7 +437,7 @@ end
 
 ns.On("MAIL_SHOW", function()
 	E.mailFrame = E.mailFrame or panel("AzerothCapitalMailPanel", ns.T("Posta delle aste", "Auction mail"), E.ToggleCollect, "mail")
-	E.atMail, E.mailAuto, E.mailLeft, E.mailResult = true, true, nil, nil
+	E.atMail, E.mailAuto, E.mailLeft, E.mailResult, E.mailFailed = true, true, nil, nil, nil
 	stuck = {}
 	refreshMail()
 	autoMail()
