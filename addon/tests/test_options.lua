@@ -235,7 +235,8 @@ do
 	check(S.Alert({ spell = 1 }, false, mock.now) == "shown" and mock.sounds == n, "a request comes: its alert, no sound")
 	check(not O.State("sound") and not O.State("vendorSound") and not O.State("enchSound"), "Advanced shows each off")
 	check(O.Toggle("sounds") == true and s.alertSound == true and s.flipSound == true and s.enchSound == nil and s.restore == nil, "Sounds on: each back as it was, the enchanting sound automatic again")
-	ns.Alert("test")
+	-- Another alert: the news feed sounds the same one only once in a while.
+	ns.Alert("test, again")
 	check(mock.sounds == n + 1, "the alerts sound again")
 	S.alertAt = nil
 	S.Alert({ spell = 1 }, false, mock.now + 60)
