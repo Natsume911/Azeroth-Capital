@@ -502,6 +502,8 @@ local function itemID(x)
 	return x
 end
 C_Item = {
+	-- What using an item casts (M.itemSpells: a Hearthstone's teleport).
+	GetItemSpell = function(x) local id = itemID(x) local sp = M.itemSpells and M.itemSpells[id] if sp then return "Spell", sp end return nil end,
 	GetItemInfo = function(x)
 		local id = itemID(x)
 		local d = M.itemInfo[id]

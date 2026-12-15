@@ -505,15 +505,44 @@ function E.InBank()
 	return out
 end
 
+-- Whether an item does something when used (a Hearthstone, a potion, a
+-- recipe): "using" its slot could cast it, which only the game's own
+-- interface may do. The bank errand never touches one.
+local function usable(itemID)
+	if C_Item and C_Item.GetItemSpell then
+		local ok, spell = pcall(C_Item.GetItemSpell, itemID)
+		if ok and spell then return true end
+	end
+	if GetItemSpell then
+		local ok, spell = pcall(GetItemSpell, itemID)
+		if ok and spell then return true end
+	end
+	return false
+end
+E.Usable = usable
+
+-- The bank's own containers (never the bags: using a slot there would use
+-- the item).
+local function isBank(bag)
+	for _, id in ipairs(ns.BankIDs and ns.BankIDs() or {}) do
+		if id == bag then return true end
+	end
+	return false
+end
+
 -- The first bank slot holding something still missing from the bags.
 local function nextBankSlot()
 	local missing = {}
 	for _, e in ipairs(E.BankNeeds()) do missing[e.i] = true end
 	if not (C_Container and C_Container.GetContainerNumSlots) then return nil end
+	local bags = {}
+	for _, id in ipairs(ns.BagIDs and ns.BagIDs() or { 0, 1, 2, 3, 4 }) do bags[id] = true end
 	for _, bag in ipairs(ns.BankIDs and ns.BankIDs() or {}) do
-		for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
-			local info = C_Container.GetContainerItemInfo(bag, slot)
-			if info and info.itemID and missing[info.itemID] and not info.isLocked then return bag, slot end
+		if not bags[bag] then
+			for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
+				local info = C_Container.GetContainerItemInfo(bag, slot)
+				if info and info.itemID and missing[info.itemID] and not info.isLocked and not usable(info.itemID) then return bag, slot end
+			end
 		end
 	end
 	return nil
@@ -586,6 +615,11 @@ local function bankStep()
 	-- The stack used a moment ago is still there: the move did nothing.
 	if info and run.bag == bag and run.slot == slot and run.item == info.itemID and run.count == info.stackCount then
 		return endBank(ns.T("Non si è spostato nulla: premi Prendi dalla banca.", "Nothing moved: press Take from the bank."), run.auto and "nothing moved" or nil)
+	end
+	-- Only with the bank's window open, only a slot of the bank, never an
+	-- item that does something when used.
+	if bag and not (E.atBank and isBank(bag) and not (info and usable(info.itemID))) then
+		return endBank(nil, "not a bank slot")
 	end
 	if bag and freeSlots() > 0 and bankSteps < MAX_STEPS then
 		-- With the bank open, using a bank slot moves its stack to the bags.

@@ -168,6 +168,22 @@ local resent = entry(2447)
 check(not resent or resent.need == 0, "sent again after buying them, the materials are not asked for again: " .. tostring(resent and resent.need))
 mock.fire("AUCTION_HOUSE_CLOSED")
 
+-- An action the game kept for its own interface and refused to the addon
+-- (a Hearthstone used from the bags, say): recorded with what was open,
+-- said once in the news, so that a report names what to fix.
+do
+	AzerothCapitalDB.errors = {}
+	mock.fire("ADDON_ACTION_BLOCKED", "SomeOtherAddon", "UseContainerItem()")
+	check(#AzerothCapitalDB.errors == 0, "another addon's blocked action: not ours")
+	mock.fire("ADDON_ACTION_FORBIDDEN", "AzerothCapital", "UseContainerItem()")
+	local e = AzerothCapitalDB.errors[1]
+	check(e and e.m:find("blocked: UseContainerItem()", 1, true) ~= nil, "ours: kept with the errors: " .. tostring(e and e.m))
+	local item = ns.News and ns.News.Items(1)[1]
+	check(item and item.kind == "alert" and item.text:find("UseContainerItem", 1, true) ~= nil and item.text:find("/ac feedback", 1, true) ~= nil,
+		"and said in the news, with how to tell us: " .. tostring(item and item.text))
+	AzerothCapitalDB.errors = {}
+end
+
 check(#mock.violations == 0, "restricted calls only in clicks, one per click: " .. table.concat(mock.violations, "; "))
 io.write(string.format("security tests: %d passed, %d failed\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

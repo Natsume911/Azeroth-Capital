@@ -434,6 +434,23 @@ ns.PLAYER_ONLY = PLAYER_ONLY
 
 -- Registers `fn` for `event`. Events this client does not know are
 -- skipped instead of raising an error.
+-- An action the game kept for its own interface and refused to this addon
+-- (ADDON_ACTION_BLOCKED, ADDON_ACTION_FORBIDDEN: the game names the
+-- function). Kept with the errors (/ac selftest, the app's diagnostics) and
+-- said once in the news, so that a report can name what to fix. `what`:
+-- the addon's state at that moment (which window, which errand).
+function ns.Blocked(addon, fn, what)
+	if addon ~= ns.name then return false end
+	local where = {}
+	for _, w in ipairs(type(what) == "table" and what or {}) do where[#where + 1] = tostring(w) end
+	ns.RecordError(string.format("blocked: %s%s", tostring(fn or "?"), #where > 0 and (" (" .. table.concat(where, ", ") .. ")") or ""))
+	if ns.Notify then
+		ns.Notify("alert", string.format(ns.T("Il gioco ha bloccato un'azione di Azeroth Capital (%s). Scrivicelo con /ac feedback: ci serve per correggerlo.",
+			"The game blocked an action of Azeroth Capital (%s). Tell us with /ac feedback: it helps us fix it."), tostring(fn or "?")), { key = "blocked:" .. tostring(fn), action = "options" })
+	end
+	return true
+end
+
 function ns.On(event, fn)
 	if not handlers[event] then
 		handlers[event] = {}
@@ -586,6 +603,28 @@ function ns.Memo(key, fn)
 end
 
 for _, event in ipairs(STAMP_EVENTS) do ns.On(event, ns.Touch) end
+
+-- What the addon was doing when the game blocked one of its actions: the
+-- game's windows open, its own errands, combat.
+local function shown(f) return type(f) == "table" and type(f.IsShown) == "function" and f:IsShown() and true or false end
+function ns.BlockedContext()
+	local what = {}
+	if InCombatLockdown and InCombatLockdown() then what[#what + 1] = "combat" end
+	local windows = { auction = AuctionHouseFrame, merchant = MerchantFrame, bank = BankFrame, mail = MailFrame,
+		profession = ProfessionsFrame or TradeSkillFrame, trade = TradeFrame }
+	for name, f in pairs(windows) do
+		if shown(f) then what[#what + 1] = name end
+	end
+	local E = ns.Errands
+	if E and E.bankRunning then what[#what + 1] = "bank errand" end
+	if E and E.mailRunning then what[#what + 1] = "mail errand" end
+	if ns.Terminal and shown(ns.Terminal.frame) then what[#what + 1] = "terminal" end
+	table.sort(what)
+	return what
+end
+for _, event in ipairs({ "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }) do
+	ns.On(event, function(_, addon, fn) ns.Safe(ns.Blocked, addon, fn, ns.BlockedContext()) end)
+end
 
 ns.On("ADDON_LOADED", function(_, name)
 	if name ~= ns.name then return end

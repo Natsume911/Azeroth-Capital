@@ -617,6 +617,20 @@ do
 	check(bp:IsShown() and #mock.used == 2, "next visit: the button, not the automatic run")
 	mock.fire("BANKFRAME_CLOSED")
 	check(not bp:IsShown(), "hidden with the bank")
+	-- Never an item that does something when used (only the game's own
+	-- interface may cast one: a Hearthstone), never with the bank closed.
+	local used = {}
+	C_Container.UseContainerItem = function(bag, slot) used[#used + 1] = { bag, slot } end
+	mock.itemSpells = { [2449] = 8690 }
+	check(E.Usable(2449) and not E.Usable(765), "an item that casts something when used is told apart")
+	mock.fire("BANKFRAME_OPENED")
+	E.StartBank(false)
+	check(#used == 0 and not E.bankRunning, "the bank holds only an item that casts when used: nothing is used: " .. #used)
+	mock.fire("BANKFRAME_CLOSED")
+	mock.itemSpells = nil
+	E.StartBank(false)
+	check(#used == 0, "the bank closed: nothing is used, even when asked: " .. #used)
+	E.bankRunning = false
 	-- The self-test says what happened the first time and since.
 	ns.Selftest(true)
 	local notes = table.concat(AzerothCapitalDB.selftest.notes, "\n")
