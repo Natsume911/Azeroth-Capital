@@ -82,6 +82,15 @@ ARB_REF_HOUSES = 3
 ARB_MAX_RETURN = 300
 # The best flip (buy below what a merchant pays) counts up to this many units.
 FLIP_UNITS = 50
+# A flip whose listings have not moved (same lowest price, units and
+# auctions) for this many hours is said so on its card; from FLIP_STALE
+# hours on it is left out of the best spot: nobody buying a sure profit for
+# that long hints that the merchant does not pay it in game, or that the
+# listings cannot be bought. The memory of when each was first seen so is
+# kept between builds (FLIP_MEMORY, flips.json.gz on the market-data
+# release).
+FLIP_NOTE = 2
+FLIP_STALE = 6
 REGISTRY_VERSION = 1
 KEY_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$")
@@ -262,6 +271,35 @@ def registry_from_search(doc, day):
         items[str(_int(row[0], 1))] = {"slug": row[2], "name": clean_text(row[1]) or None, "quality": min(max(_int(row[3]) or 0, 0), 5),
                                        "first": day, "last_seen": None, "last": None}
     return {"version": REGISTRY_VERSION, "items": items}
+
+
+def _epoch(iso):
+    """An ISO time (…Z) as unix seconds, or None."""
+    try:
+        return int(datetime.datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        return None
+
+
+def read_flip_memory(path):
+    """flips.json.gz: {"version": 1, "houses": {house: {"<item>": [lowest,
+    units, auctions, first seen so (unix)]}}}; {} when there is no file or
+    it does not read (the memory starts again: no page depends on it)."""
+    if not path or not os.path.isfile(path):
+        return {}
+    try:
+        doc = _read(path)
+    except (DataError, OSError, ValueError):
+        return {}
+    out = {}
+    houses = doc.get("houses") if isinstance(doc, dict) and doc.get("version") == 1 else None
+    for key, rows in (houses if isinstance(houses, dict) else {}).items():
+        if not isinstance(rows, dict):
+            continue
+        for sid, row in rows.items():
+            if str(sid).isdigit() and isinstance(row, list) and len(row) == 4 and all(isinstance(x, int) and not isinstance(x, bool) for x in row):
+                out.setdefault(key, {})[int(sid)] = tuple(row)
+    return out
 
 
 def write_registry(path, doc):
@@ -689,20 +727,50 @@ class Market:
                     rows.append((item, s))
         return rows
 
+    def use_flip_memory(self, memory):
+        """The memory of the flips seen at earlier builds (read_flip_memory)."""
+        self.flip_memory = memory or {}
+        self.flip_seen = {}
+
+    def flip_memory_doc(self):
+        """What the next build remembers: the flips worked out now."""
+        return {"version": 1, "houses": {k: {str(i): list(v) for i, v in sorted(rows.items())} for k, rows in sorted(self.flip_seen.items())}}
+
+    def _flip_hours(self, key, item, s):
+        """How many hours the listings of a flip have stood unchanged (0
+        when first seen now, or with no memory), and the note for the next
+        build."""
+        h = self.house.get(key) or {}
+        now = _epoch(h.get("updated") or self.updated)
+        if now is None:
+            return 0.0
+        mine = (s["low"], s["qty"], s["auctions"])
+        before = getattr(self, "flip_memory", {}).get(key, {}).get(item)
+        since = before[3] if before and tuple(before[:3]) == mine and before[3] <= now else now
+        getattr(self, "flip_seen", {}).setdefault(key, {})[item] = mine + (since,)
+        return round((now - since) / 3600, 1)
+
     def best_flip(self, key):
         """The best opportunity on house `key`: an item on sale below what a
         merchant pays, with its market value (the cheapest 15 to 30% of the
         units) below it too, so it is more than one cheap listing; the most
-        to gain at the market value counting up to FLIP_UNITS units.
-        (item, lowest, market value, merchant price, units, auctions) or None."""
+        to gain at the market value counting up to FLIP_UNITS units. One
+        whose listings have stood unchanged for FLIP_STALE hours or more is
+        passed over. (item, lowest, market value, merchant price, units,
+        auctions, hours unchanged) or None."""
+        if not hasattr(self, "flip_seen"):
+            self.use_flip_memory({})
         best = None
         for item, s in self._list_rows(key):
             v = self.items[item]["vendor"]
             if not v or s["market"] >= v or v - s["low"] < max(10, v * 0.05):
                 continue
+            hours = self._flip_hours(key, item, s)
+            if hours >= FLIP_STALE:
+                continue
             score = (v - s["market"]) * min(s["qty"], FLIP_UNITS)
             if best is None or (score, -item) > (best[0], -best[1][0]):
-                best = (score, (item, s["low"], s["market"], v, s["qty"], s["auctions"]))
+                best = (score, (item, s["low"], s["market"], v, s["qty"], s["auctions"], hours))
         return best[1] if best else None
 
     def arbitrage(self):

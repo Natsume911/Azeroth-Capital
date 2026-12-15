@@ -1514,7 +1514,7 @@ def market_cfg(p, page, extra=None):
         "listTraded": MT["list_traded"], "listTradedSub": MT["list_traded_sub"], "listListed": MT["list_listed"], "listListedSub": MT["list_listed_sub"],
         "unitsOnSale": MT["units_on_sale"], "noAuctions": MT["no_auctions"], "lastPrice": esc(MT["last_price"]),
         "vendorNoAuctions": esc(MT["vendor_no_auctions"]), "buy": MT["buy"], "auction": MT["auction"],
-        "bestLine": esc(MT["best_line"]), "bestVolume": esc(MT["best_volume"]), "profNone": MT["prof_none"],
+        "bestLine": esc(MT["best_line"]), "bestVolume": esc(MT["best_volume"]), "bestStale": esc(MT["best_stale"]), "bestNote": market.FLIP_NOTE, "profNone": MT["prof_none"],
     }
     cfg = {"root": p.up, "page": page, "def": MARKET.default, "names": names, "texts": texts, "months": MONTHS["en"], "icons": ICON_HOST,
            "houses": [[h["key"], h["region"], h["ruleset"], h["faction"]] for h in MARKET.houses]}
@@ -2033,20 +2033,22 @@ def best_card(p, key, live=False):
 
 
 def best_inner(p, b):
-    item, low, mkt, v, qty, auctions = b
+    item, low, mkt, v, qty, auctions, hours = b
     line = (esc(MT["best_line"]).replace("{buy}", esc(MT["buy"].capitalize())).replace("{low}", money(low)).replace("{to}", esc(MT["merchant_pays"]))
             .replace("{v}", money(v)).replace("{gain}", f'<b class="up">+{money(v - low)}</b>').replace("{roi}", f'<b class="up">{pct((v - low) / low * 100)}</b>'))
     volume = esc(MT["best_volume"]).replace("{qty}", f"{qty:,}").replace("{auctions}", f"{auctions:,}").replace("{market}", money(mkt))
-    return f'<h2>{item_link(p, item)}</h2><p class="best-line">{line}</p><p class="hint">{volume}</p>'
+    stale = f'<p class="hint stale">{esc(MT["best_stale"]).replace("{hours}", str(int(hours)))}</p>' if hours >= market.FLIP_NOTE else ""
+    return f'<h2>{item_link(p, item)}</h2><p class="best-line">{line}</p><p class="hint">{volume}</p>{stale}'
 
 
 def best_md(key):
     b = MARKET.best_flip(key)
     if not b:
         return ""
-    item, low, mkt, v, qty, auctions = b
+    item, low, mkt, v, qty, auctions, hours = b
+    stale = (" " + MT["best_stale"].replace("{hours}", str(int(hours)))) if hours >= market.FLIP_NOTE else ""
     return (f"**{MT['best_title']} {MARKET.label(key)}:** {MARKET.items[item]['name']}: buy {money_text(low)} → merchant {money_text(v)}, "
-            f"+{money_text(v - low)} a unit ({pct((v - low) / low * 100)}); {qty:,} units in {auctions:,} auctions, market value {money_text(mkt)}.")
+            f"+{money_text(v - low)} a unit ({pct((v - low) / low * 100)}); {qty:,} units in {auctions:,} auctions, market value {money_text(mkt)}.{stale}")
 
 
 def house_groups():
@@ -3573,6 +3575,10 @@ def main():
     global MARKET
     MARKET = market.load(os.environ.get("MARKET_DATA"), os.environ.get("SLUG_REGISTRY"))
     if MARKET:
+        # When each flip was first seen standing still (FLIP_MEMORY, kept on
+        # the market-data release between builds).
+        MARKET.use_flip_memory(market.read_flip_memory(os.environ.get("FLIP_MEMORY")))
+    if MARKET:
         # The live guides' entries, checked before any page links to them.
         leveling_prepare()
         dungeons_prepare()
@@ -3630,6 +3636,9 @@ def main():
         raise SystemExit(f"{files} files: over the budget of {FILE_BUDGET} (Cloudflare Pages takes 20,000)")
     # The slug registry, brought up to date, where the workflow uploads it
     # from (SLUG_REGISTRY_OUT, else in place of SLUG_REGISTRY).
+    flips = os.environ.get("FLIP_MEMORY_OUT") or os.environ.get("FLIP_MEMORY")
+    if MARKET and flips:
+        market.write_registry(flips, MARKET.flip_memory_doc())
     out = os.environ.get("SLUG_REGISTRY_OUT") or os.environ.get("SLUG_REGISTRY")
     if MARKET and out:
         market.write_registry(out, MARKET.registry_doc())

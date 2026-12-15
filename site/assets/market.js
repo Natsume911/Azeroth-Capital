@@ -209,7 +209,8 @@
           card.hidden = !items.length;
         });
         if (salesNote) salesNote.hidden = sales;
-        // The best flip: [item, lowest, market value, merchant price, units, auctions].
+        // The best flip: [item, lowest, market value, merchant price, units,
+        // auctions, hours its listings have stood unchanged].
         if (best) {
           var b = L.best, n = b && d.names[b[0]];
           best.hidden = !n;
@@ -219,7 +220,8 @@
               '<p class="best-line">' + T.bestLine.replace("{buy}", esc(T.buy.charAt(0).toUpperCase() + T.buy.slice(1))).replace("{low}", money(b[1]))
                 .replace("{to}", esc(T.merchantPays)).replace("{v}", money(b[3])).replace("{gain}", '<b class="up">+' + money(b[3] - b[1]) + "</b>")
                 .replace("{roi}", '<b class="up">' + pct((b[3] - b[1]) / b[1] * 100) + "</b>") + "</p>" +
-              '<p class="hint">' + T.bestVolume.replace("{qty}", b[4].toLocaleString("en-US")).replace("{auctions}", b[5].toLocaleString("en-US")).replace("{market}", money(b[2])) + "</p>";
+              '<p class="hint">' + T.bestVolume.replace("{qty}", b[4].toLocaleString("en-US")).replace("{auctions}", b[5].toLocaleString("en-US")).replace("{market}", money(b[2])) + "</p>" +
+              ((b[6] || 0) >= (T.bestNote || 2) ? '<p class="hint stale">' + T.bestStale.replace("{hours}", String(Math.floor(b[6]))) + "</p>" : "");
           }
         }
       };

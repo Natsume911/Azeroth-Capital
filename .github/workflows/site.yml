@@ -111,6 +111,11 @@ jobs:
               echo "::notice::No slug registry yet: the first one is made from the items listed now."
             fi
             echo "registry=$PWD/market/slugs.json.gz" >> "$GITHUB_OUTPUT"
+            # When each flip was first seen standing still (optional: a
+            # missing file starts the memory again).
+            gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
+              --pattern flips.json.gz 2>/dev/null || echo "::notice::No flip memory yet."
+            echo "flips=$PWD/market/flips.json.gz" >> "$GITHUB_OUTPUT"
             ls -la market
           elif curl -fsS --max-time 20 -o /dev/null "${SITE_URL}sitemap-items.xml"; then
             echo "::error::The market data could not be downloaded: the site is not published without its price pages."
@@ -126,6 +131,8 @@ jobs:
           MARKET_DATA: ${{ steps.market.outputs.dir }}
           # The registry is read from and written back to this file.
           SLUG_REGISTRY: ${{ steps.market.outputs.registry }}
+          # The same for the memory of the flips standing still.
+          FLIP_MEMORY: ${{ steps.market.outputs.flips }}
           SITE_DIST: site/dist
           # Optional repository variables: the ownership codes of Google
           # Search Console and Bing Webmaster Tools.
@@ -136,6 +143,7 @@ jobs:
       - name: Price pages on the test data
         run: |
           python3 site/tests/test_slugs.py
+          python3 site/tests/test_flips.py
           MARKET_DATA=site/tests/fixtures/market SITE_DIST=/tmp/site-fixture python3 site/build.py
           SITE_DIST=/tmp/site-fixture python3 site/check.py
           # The daily report's Discord post on the same data (printed, not sent).
@@ -199,6 +207,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REGISTRY: ${{ steps.market.outputs.registry }}
         run: gh release upload market-data "$REGISTRY" --repo "$GITHUB_REPOSITORY" --clobber
+      - name: Flip memory back to the release
+        if: steps.market.outputs.flips != '' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FLIPS: ${{ steps.market.outputs.flips }}
+        run: |
+          if [ -s "$FLIPS" ]; then gh release upload market-data "$FLIPS" --repo "$GITHUB_REPOSITORY" --clobber; fi
 
   cloudflare:
     needs: build
