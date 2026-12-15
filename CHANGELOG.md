@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.13.0
 
 ### Added
 - **Every command a button, its answer in a window, a terminal that fits your screen.** Results read among a hundred thousand chat lines are hard to find; now they are not in the chat.
