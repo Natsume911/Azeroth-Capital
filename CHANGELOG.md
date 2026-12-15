@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.13.1
 
 ### Fixed
 - **When the game blocks an action of the addon, it says which.** Some actions are kept for the game's own interface (a Hearthstone used from the bags, say), and the game refuses them to an addon whose code was involved. The addon now notes each such refusal with the function the game named and what was open at the moment (auction house, bank, mail, a profession, combat, its own errands), keeps it with its errors (`/ac selftest`, the app's diagnostics) and says it once in the news, with how to tell us: so that a report names what to fix.
