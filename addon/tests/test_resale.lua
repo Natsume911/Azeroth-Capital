@@ -515,35 +515,55 @@ do
 end
 
 -- Restocks of a limited good, from this player's own visits: the count
--- going back up marks a restock; two seen in narrow windows give the
--- timer and when the next is due.
+-- going back up marks a restock; how long after a purchase from a full
+-- stock it came back says when the next is due; two restocks seen in
+-- narrow windows give the timer when no purchase was seen; the counts of
+-- two layers are never compared.
 do
 	local t0 = mock.now
 	AzerothCapitalDB.stock = nil
 	AzerothCapitalDB.merchants = AzerothCapitalDB.merchants or {}
 	AzerothCapitalDB.merchants[7775] = { name = "Nergal", at = t0, items = {} }
 	ns.NoteStock(7775, 15741, 1, t0)
-	ns.NoteStock(7775, 15741, 0, t0 + 60)            -- bought
-	ns.NoteStock(7775, 15741, 0, t0 + 100)           -- the same, too soon: not noted
-	check(#AzerothCapitalDB.stock["7775:15741"].o == 4, "an unchanged count is not noted again within 5 minutes")
+	ns.NoteStock(7775, 15741, 0, t0 + 60, nil, true)     -- bought by the player
+	ns.NoteStock(7775, 15741, 0, t0 + 100)               -- the same, too soon: not noted
+	local y = AzerothCapitalDB.stock["7775:15741"].L["?"]
+	check(y.t == t0 + 60 and y.n == 0 and y.s == t0 + 60, "an unchanged count is not noted again within 5 minutes; the purchase is when the timer may start")
 	ns.NoteStock(7775, 15741, 0, t0 + 7000)
-	ns.NoteStock(7775, 15741, 1, t0 + 7600)          -- back: restock between 7000 and 7600
-	check(ns.StockEstimate(7775, 15741).period == nil, "one restock seen: no timer yet")
-	check(ns.RestockLine(15741) == nil, "and nothing said")
-	ns.NoteStock(7775, 15741, 0, t0 + 7700)          -- bought again
-	ns.NoteStock(7775, 15741, 0, t0 + 14800)
-	ns.NoteStock(7775, 15741, 1, t0 + 15100)         -- back: between 14800 and 15100
+	ns.NoteStock(7775, 15741, 1, t0 + 7600)              -- back: between 7000 and 7600
 	local e = ns.StockEstimate(7775, 15741)
+	check(e.period == nil and e.delay and math.abs(e.delay - 7240) <= 1 and e.measured == 1, "one restock after a purchase: the delay, not yet a timer: " .. tostring(e.delay))
+	local line = ns.RestockLine(15741)
+	check(line and line:find("Nergal", 1, true) and (line:find("after a purchase, measured once", 1, true) or line:find("dopo un acquisto, misurato 1 volta", 1, true)), "the tooltip says the delay measured once: " .. tostring(line))
+	ns.NoteStock(7775, 15741, 0, t0 + 7700, nil, true)   -- bought again
+	ns.NoteStock(7775, 15741, 0, t0 + 14800)
+	ns.NoteStock(7775, 15741, 1, t0 + 15100)             -- back: between 14800 and 15100
+	e = ns.StockEstimate(7775, 15741)
 	check(e.seen == 2 and e.period and math.abs(e.period - 7650) <= 1, "two restocks: the timer is their distance: " .. tostring(e.period))
-	ns.NoteStock(7775, 15741, 0, t0 + 15200)
+	check(e.measured == 2 and math.abs(e.delay - 7250) <= 1, "two delays: narrowed to what both say: " .. tostring(e.delay))
+	ns.NoteStock(7775, 15741, 0, t0 + 15200, nil, true)
 	mock.now = t0 + 15300
 	e = ns.StockEstimate(7775, 15741)
-	check(e.next and e.next > mock.now, "sold out now: the next restock is ahead")
-	local line = ns.RestockLine(15741)
-	check(line and line:find("Nergal", 1, true) and (line:find("back in about", 1, true) or line:find("di nuovo tra circa", 1, true)), "the tooltip line: " .. tostring(line))
+	check(e.next == t0 + 15200 + 7250, "sold out now: due the delay after the purchase: " .. tostring(e.next and e.next - t0))
+	line = ns.RestockLine(15741)
+	check(line and (line:find("back in about", 1, true) or line:find("di nuovo tra circa", 1, true)), "the tooltip line: " .. tostring(line))
 	mock.now = e.next + 60
 	line = ns.RestockLine(15741)
 	check(line and (line:find("should be back", 1, true) or line:find("dovrebbe essere", 1, true)), "past the time: it should be back: " .. tostring(line))
+	-- Seen still sold out well past it: the delay is not trusted this time.
+	ns.NoteStock(7775, 15741, 0, t0 + 15200 + 7250 + 1200)
+	e = ns.StockEstimate(7775, 15741)
+	check(e.next ~= t0 + 15200 + 7250, "still none long after: not due then any more")
+	-- Another layer: its own stock, never compared with this one's.
+	AzerothCapitalDB.stock = nil
+	ns.NoteStock(5, 6, 0, t0, "1-10")
+	ns.NoteStock(5, 6, 1, t0 + 600, "1-20")
+	check(ns.StockEstimate(5, 6).seen == 0, "a count on another layer is no restock")
+	ns.NoteStock(5, 6, 1, t0 + 900, "1-10")
+	e = ns.StockEstimate(5, 6, "1-10")
+	check(e.seen == 1 and e.layer == "1-10", "back on the first layer: a restock there")
+	check(ns.LayerOf("Creature-0-4372-0-21-7775-000012AB34") == "4372-21", "the layer from the merchant's GUID")
+	check(ns.LayerOf("Player-1-0000A1B2") == nil, "no layer from a player")
 	-- A restock seen in a wide window does not make a timer.
 	AzerothCapitalDB.stock = nil
 	ns.NoteStock(1, 2, 0, t0)
@@ -551,6 +571,39 @@ do
 	ns.NoteStock(1, 2, 0, t0 + 5 * 3600 + 10)
 	ns.NoteStock(1, 2, 1, t0 + 10 * 3600)
 	check(ns.StockEstimate(1, 2).period == nil, "restocks seen hours apart from the visit before: no timer")
+	AzerothCapitalDB.stock = nil
+	mock.now = t0
+end
+
+-- Bound when picked up: never resold, whatever a price says; and the news
+-- of a good worth reselling due back at a merchant of this zone.
+do
+	local t0 = mock.now
+	check(R.Value(RECIPE, 4000, 1, 1) ~= nil, "the recipe is worth reselling")
+	mock.itemInfo[RECIPE][9] = 1
+	check(R.Value(RECIPE, 4000, 1, 1) == nil, "bound when picked up: not worth anything at the auction house")
+	mock.itemInfo[RECIPE][9] = 0
+	AzerothCapitalDB.merchants[7776] = { name = "Nergal", at = t0, items = { { i = RECIPE, p = 4000, n = 1, a = 0 } } }
+	AzerothCapitalDB.places = AzerothCapitalDB.places or {}
+	AzerothCapitalDB.places["npc:7776"] = { k = "merchant", id = 7776, n = "Nergal", map = 9999, x = 50, y = 50, at = t0 }
+	ns.NoteStock(7776, RECIPE, 1, t0)
+	ns.NoteStock(7776, RECIPE, 0, t0 + 60, nil, true)
+	ns.NoteStock(7776, RECIPE, 0, t0 + 3000)
+	ns.NoteStock(7776, RECIPE, 1, t0 + 3600)
+	ns.NoteStock(7776, RECIPE, 0, t0 + 3700, nil, true)  -- due at 3700 + 3240
+	local before = #ns.News.Items()
+	check(ns.RestockNews(t0 + 6000) == 0, "due in a quarter of an hour: not yet")
+	check(ns.RestockNews(t0 + 6500) == 0, "due soon, but the merchant is in another zone")
+	AzerothCapitalDB.places["npc:7776"].map = mock.position.map
+	mock.itemInfo[RECIPE][9] = 1
+	check(ns.RestockNews(t0 + 6500) == 0, "bound: no news")
+	mock.itemInfo[RECIPE][9] = 0
+	check(ns.RestockNews(t0 + 6500) == 1, "due in a few minutes, here, worth reselling: in the news")
+	local item = ns.News.Items(1)[1]
+	check(#ns.News.Items() == before + 1 and item.kind == "restock" and item.text:find("Nergal", 1, true) and item.text:find("Formula: Demo Enchant", 1, true)
+		and (item.text:find("in about 7 min", 1, true) or item.text:find("tra circa 7 min", 1, true)), "the news: " .. tostring(item and item.text))
+	check(ns.RestockNews(t0 + 6600) == 0, "told once")
+	AzerothCapitalDB.stock, AzerothCapitalDB.places["npc:7776"], AzerothCapitalDB.merchants[7776] = nil, nil, nil
 	mock.now = t0
 end
 

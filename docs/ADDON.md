@@ -109,7 +109,7 @@ A block with nothing to show is not drawn (no "not yet" lines).
 
 - **gold**: the net profit as its source works it out (after the cut, the deposits, what is paid); negative for what costs.
 - **sale**: the chance the goods sell within two days (`H.HORIZON`): a day's sales × 2 over the units (at most 1); 1 for a merchant's price (sure) or where the source has no sales a day. A trade to carry: two days over the days it takes to sell.
-- **confidence**: where the source says how sure it is: a trade from your scans of the other house, 1 down to ½ as that scan ages over two days; a restock seen three times or more 0.9, fewer 0.7; else 1.
+- **confidence**: where the source says how sure it is: a trade from your scans of the other house, 1 down to ½ as that scan ages over two days; a restock measured twice after a purchase, or seen three times or more, 0.9, else 0.7; else 1.
 - **minutes**: a fixed time for each action (`H.ACTION`: a purchase at the auction house 1.5, each further line 0.25, a post 1, a merchant's purchase 1, a sale to a merchant 0.5, a profession window 0.5 plus 0.05 a craft, a disenchant 0.05) plus the way to each place (`H.TRAVEL`: 0 with its window open, 1.5 when one of its kind is known on the map you stand on (`ns.Places`), 6 when it is known elsewhere or never seen, 1 to the next place of the same trip, 8 to the other auction house; a profession window opens anywhere); a wait (a restock not back yet) counts where the way there does not cover it; never under a minute.
 
 No weights to tune: every source in the same unit. Worked out once per change of what it reads (`ns.Memo`).
@@ -592,7 +592,7 @@ AzerothCapitalDB = {
              action = nil|"today"|"sell"|"production"|"market:<item>"|"vendor:<item>"|"services"|"options"|"app",
              seen = nil|true, urgent = nil|true, key = nil|"plan"|"undercut"|"scan"|… (a later item with it replaces this one) }, … },  -- oldest first; the last 50, 3 days
   guide = { hover = <unix: an item hovered with prices to show>, done = <unix: the first-run guide's three steps done, or a save that had scans already> },
-  stock = { ["<npc>:<item>"] = { o = { time, count, … } (the latest 24 visits of a good in limited supply), r = { earliest, latest, … } (the windows of the restocks seen, at most 8), at = <unix> } },  -- 30 days
+  stock = { ["<npc>:<item>"] = { L = { ["<server>-<zone>"] = { t = <unix>, n = <count> (the last visit on that layer), s, sh = <unix> (a sale from a full stock not yet followed by a restock), r = { earliest, latest, … } (the restocks seen there, at most 8) } } (3 layers at most), m = <most units seen>, d = { shortest, longest, … } (how long after a sale from a full stock the goods came back, at most 8), told = <unix> (the restock already in the news), at = <unix> } },  -- 30 days
   updates = { peer = { v = "0.13.0", at = <unix> } (the newest version heard from another copy, no name), nag = <unix: the last age reminder> },
   sync = { at = <unix: the first click>, loads = n, terminal = tab to open again },  -- while a sync is pending
   auto = { mail|bank|merchant = { first = { at, ok, x = why }, last = { … }, n = runs, off = true when it waits for its button } },

@@ -76,6 +76,21 @@ function ns.NoteItem(itemID, force)
 	}
 end
 
+-- Whether an item can never go to the auction house: bound when picked up,
+-- or a quest item (the client's bindType, read now or noted before); nil
+-- when not known yet.
+function ns.Bound(itemID)
+	if not itemID then return nil end
+	local bind
+	if C_Item and C_Item.GetItemInfo then bind = select(14, C_Item.GetItemInfo(itemID)) end
+	if bind == nil then
+		local known = ns.db and type(ns.db.items) == "table" and ns.db.items[itemID]
+		bind = type(known) == "table" and known.b or nil
+	end
+	if bind == nil then return nil end
+	return bind == 1 or bind == 4
+end
+
 ns.On("GET_ITEM_INFO_RECEIVED", function(_, itemID, success)
 	if success and pending[itemID] then
 		pending[itemID] = nil
@@ -86,6 +101,8 @@ end)
 -- ------------------------------------------------------------- merchants
 
 local merchantOpen = false
+-- The counts of goods in limited supply seen since this window opened.
+local visitCounts = {}
 -- Raised each time a merchant is recorded (see ns.VendorBuyPrice).
 local merchantStamp = 0
 
@@ -172,8 +189,16 @@ function ns.CaptureMerchant()
 	local c = ns.Char()
 	local guid = UnitGUID and UnitGUID("player")
 	if type(guid) ~= "string" or (ns.Secret and ns.Secret(guid)) then guid = nil end
+	-- Goods in limited supply: their counts, on this merchant's layer; a
+	-- count lower than this visit's own earlier one is the player's
+	-- purchase.
+	local layer = ns.LayerOf(UnitGUID and UnitGUID("npc"))
 	for _, e in ipairs(list) do
-		if e.a then ns.NoteStock(id, e.i, e.a) end
+		if e.a then
+			local before = visitCounts[e.i]
+			visitCounts[e.i] = e.a
+			ns.NoteStock(id, e.i, e.a, nil, layer, before ~= nil and e.a < before)
+		end
 	end
 	local own = ownPrices(ns.db.merchants[id], guid)
 	ns.db.merchants[id] = { name = name, at = ns.Now(), faction = c and c.faction, b = ns.ClientBuild(), c = guid, items = list, own = own }
@@ -190,75 +215,182 @@ end
 -- ----------------------------------------------------------- restocks
 -- Goods in limited supply (a recipe a merchant sells one at a time) come
 -- back on a timer of their own. Each visit notes how many the merchant has
--- (`ns.db.stock["<npc>:<item>"]`): `o` = the latest observations as flat
--- time, count pairs (at most STOCK_OBS); `r` = the restocks seen, each as
--- the window it happened in (flat earliest, latest; at most STOCK_EVENTS).
--- From two restocks seen in narrow windows the interval is estimated, and
--- with it when the next is due. No data of other projects: only what this
--- player's own visits saw.
-local STOCK_OBS, STOCK_EVENTS = 24, 8
-local STOCK_EVERY = 300       -- an unchanged count is noted again after 5 min
-local STOCK_NARROW = 30 * 60  -- a restock window this narrow is usable
-local STOCK_GAP = 8 * 3600    -- intervals longer than this are not trusted
-local STOCK_KEEP = 30 * 86400 -- histories untouched this long are dropped
+-- (`ns.db.stock["<npc>:<item>"]`) on the layer the merchant stands on: each
+-- layer of a realm is a copy of the world with a stock of its own, so the
+-- counts of two layers are never compared. Per layer (`L[tag]`): the last
+-- count `n`, seen at `t`; `s`, `sh` = the window of a sale from a full
+-- stock not yet followed by a restock (where the timer may start); `r` =
+-- the restocks seen, each as the window it happened in (flat earliest,
+-- latest). Over the layers: `m` = the most units seen; `d` = how long after
+-- a sale from a full stock the goods came back (flat shortest, longest);
+-- `at` = the last visit; `told` = the restock already in the news. The
+-- delay after a sale, once measured, says when the next is due; else the
+-- distance between two restocks seen in narrow windows. No data of other
+-- projects: only what this player's own visits saw.
+local STOCK_EVENTS = 8         -- restocks and delays kept
+local STOCK_LAYERS = 3         -- layers kept per good
+local STOCK_EVERY = 300        -- an unchanged count is noted again after 5 min
+local STOCK_NARROW = 30 * 60   -- a window this narrow is usable
+local STOCK_GAP = 8 * 3600     -- intervals longer than this are not trusted
+local STOCK_KEEP = 30 * 86400  -- histories untouched this long are dropped
 
-function ns.NoteStock(npc, item, count, at)
-	if not (npc and item and tonumber(count)) then return end
+-- The layer an NPC stands on: the server and zone parts of its GUID
+-- (Creature-0-<server>-<instance>-<zone>-<id>-<spawn>), which differ from
+-- one layer to another (and after a restart, when the stocks are full
+-- again anyway); nil when unreadable.
+function ns.LayerOf(guid)
+	if type(guid) ~= "string" or (ns.Secret and ns.Secret(guid)) then return nil end
+	local kind, _, server, _, zone = strsplit("-", guid)
+	if (kind ~= "Creature" and kind ~= "Vehicle") or not (server and zone) or server == "" or zone == "" then return nil end
+	return server .. "-" .. zone
+end
+
+local function trim(list)
+	while #list > STOCK_EVENTS * 2 do table.remove(list, 1) table.remove(list, 1) end
+end
+
+-- Notes `count` units of `item` at merchant `npc` (at `at`, on `layer`);
+-- `bought`: the count fell while the player's window was open (the
+-- player's own purchase, this very moment).
+function ns.NoteStock(npc, item, count, at, layer, bought)
+	count = tonumber(count)
+	if not (npc and item and count) then return end
 	local db = ns.db
 	if type(db.stock) ~= "table" then db.stock = {} end
 	at = at or ns.Now()
 	local key = tostring(npc) .. ":" .. tostring(item)
 	local h = db.stock[key]
-	if type(h) ~= "table" then h = { o = {}, r = {} } db.stock[key] = h end
-	local o, r = h.o, h.r
-	local n = #o
-	local lastT, lastN = tonumber(o[n - 1]), tonumber(o[n])
-	if lastT and lastN == count and at - lastT < STOCK_EVERY then return end
-	if lastT and lastN and count > lastN and at > lastT then
-		r[#r + 1], r[#r + 2] = lastT, at
-		while #r > STOCK_EVENTS * 2 do table.remove(r, 1) table.remove(r, 1) end
+	-- (A history of an earlier test build, without layers, starts again.)
+	if type(h) ~= "table" or type(h.L) ~= "table" then h = { L = {} } db.stock[key] = h end
+	if type(h.d) ~= "table" then h.d = {} end
+	local tag = type(layer) == "string" and layer or "?"
+	local y = h.L[tag]
+	if type(y) == "table" and tonumber(y.t) and tonumber(y.n) then
+		if y.n == count and at - y.t < STOCK_EVERY then return end
+		if count > y.n and at > y.t then
+			-- Back: a restock between the last visit and now.
+			y.r = type(y.r) == "table" and y.r or {}
+			y.r[#y.r + 1], y.r[#y.r + 2] = y.t, at
+			trim(y.r)
+			if tonumber(y.s) then
+				h.d[#h.d + 1], h.d[#h.d + 2] = math.max(0, y.t - (tonumber(y.sh) or y.s)), at - y.s
+				trim(h.d)
+			end
+			y.s, y.sh = nil, nil
+		elseif count < y.n and y.n >= (tonumber(h.m) or 0) and not y.s then
+			-- Sold from a full stock: the moment the timer may start (the
+			-- player's purchase: now; else since the last visit, if recent).
+			if bought then
+				y.s, y.sh = at, at
+			elseif at - y.t <= STOCK_NARROW then
+				y.s, y.sh = y.t, at
+			end
+		end
+		y.t, y.n = at, count
+	else
+		h.L[tag] = { t = at, n = count }
 	end
-	o[n + 1], o[n + 2] = at, count
-	while #o > STOCK_OBS * 2 do table.remove(o, 1) table.remove(o, 1) end
+	h.m = math.max(tonumber(h.m) or 0, count)
 	h.at = at
+	-- The layers seen last are kept.
+	local tags = {}
+	for k, v in pairs(h.L) do tags[#tags + 1] = { k, type(v) == "table" and tonumber(v.t) or 0 } end
+	if #tags > STOCK_LAYERS then
+		table.sort(tags, function(a, b) return a[2] > b[2] end)
+		for i = STOCK_LAYERS + 1, #tags do h.L[tags[i][1]] = nil end
+	end
 	-- Old histories go (a merchant not visited for a month).
 	for k, v in pairs(db.stock) do
 		if type(v) ~= "table" or at - (tonumber(v.at) or 0) > STOCK_KEEP then db.stock[k] = nil end
 	end
 end
 
--- What the visits tell of an item's restocks at a merchant: { period
--- (seconds, nil until two usable restocks), seen (restocks seen), count
--- (the last count seen), at (when), next (the next restock's expected
--- time, when the period is known and the merchant had none) }.
-function ns.StockEstimate(npc, item)
-	local h = ns.db and type(ns.db.stock) == "table" and ns.db.stock[tostring(npc) .. ":" .. tostring(item)]
-	if type(h) ~= "table" then return nil end
-	local o, r = h.o or {}, h.r or {}
-	local out = { seen = #r / 2, count = tonumber(o[#o]), at = tonumber(o[#o - 1]) }
-	-- Intervals between consecutive restocks seen in narrow windows: the
-	-- shortest is the timer (a longer one is several restocks missed).
-	local best
-	for k = 1, #r - 3, 2 do
-		local lo1, hi1, lo2, hi2 = r[k], r[k + 1], r[k + 2], r[k + 3]
-		if hi1 - lo1 <= STOCK_NARROW and hi2 - lo2 <= STOCK_NARROW then
-			local gap = (lo2 + hi2) / 2 - (lo1 + hi1) / 2
-			if gap > 0 and gap <= STOCK_GAP and (not best or gap < best) then best = gap end
+-- How long after a sale from a full stock the goods come back: the
+-- windows measured, newest first, narrowed to what they agree on (one that
+-- agrees with none of the newer ones ends it: the timer may have changed).
+-- The middle and how many windows agree; nil while still too wide.
+local function saleDelay(d)
+	local lo, hi, n = nil, nil, 0
+	for k = #d - 1, 1, -2 do
+		local a, b = tonumber(d[k]), tonumber(d[k + 1])
+		if a and b and b >= a and b <= STOCK_GAP then
+			local nlo, nhi = math.max(lo or a, a), math.min(hi or b, b)
+			if nlo > nhi then break end
+			lo, hi, n = nlo, nhi, n + 1
 		end
 	end
+	if not lo or hi - lo > STOCK_NARROW then return nil end
+	return math.floor((lo + hi) / 2 + 0.5), n
+end
+
+-- What the visits tell of an item's restocks at a merchant, on `layer`
+-- (by default the one seen last): { seen (restocks seen), count (the last
+-- count seen), at (when), most (the most units seen), layer, delay
+-- (seconds from a sale from a full stock to the goods back, with
+-- `measured` times), period (seconds between restocks, nil until two
+-- usable ones), next (the next restock's expected time, when the merchant
+-- had none and the delay or the period is known) }.
+function ns.StockEstimate(npc, item, layer)
+	local h = ns.db and type(ns.db.stock) == "table" and ns.db.stock[tostring(npc) .. ":" .. tostring(item)]
+	if type(h) ~= "table" or type(h.L) ~= "table" then return nil end
+	local tag = (layer and type(h.L[layer]) == "table") and layer or nil
+	if not tag then
+		local newest
+		for k, v in pairs(h.L) do
+			local t = type(v) == "table" and tonumber(v.t)
+			if t and (not newest or t > newest) then tag, newest = k, t end
+		end
+	end
+	local y = tag and h.L[tag]
+	if type(y) ~= "table" then return nil end
+	-- Intervals between consecutive restocks seen in narrow windows on one
+	-- layer: the shortest is the timer (a longer one is restocks missed).
+	local seen, best = 0, nil
+	for _, l in pairs(h.L) do
+		local r = type(l) == "table" and type(l.r) == "table" and l.r or {}
+		seen = seen + math.floor(#r / 2)
+		for k = 1, #r - 3, 2 do
+			local lo1, hi1, lo2, hi2 = r[k], r[k + 1], r[k + 2], r[k + 3]
+			if hi1 - lo1 <= STOCK_NARROW and hi2 - lo2 <= STOCK_NARROW then
+				local gap = (lo2 + hi2) / 2 - (lo1 + hi1) / 2
+				if gap > 0 and gap <= STOCK_GAP and (not best or gap < best) then best = gap end
+			end
+		end
+	end
+	local out = { seen = seen, count = tonumber(y.n), at = tonumber(y.t), most = tonumber(h.m), layer = tag }
 	out.period = best and math.floor(best + 0.5) or nil
-	if out.period and out.count == 0 and #r >= 2 then
-		local last = (r[#r - 1] + r[#r]) / 2
-		local due = last + out.period
-		while due < (out.at or 0) do due = due + out.period end
-		out.next = math.floor(due + 0.5)
+	out.delay, out.measured = saleDelay(type(h.d) == "table" and h.d or {})
+	if out.count == 0 then
+		local s = tonumber(y.s)
+		if s and out.delay then
+			local due = (s + (tonumber(y.sh) or s)) / 2 + out.delay
+			-- Seen still sold out well past it: not this time.
+			if (out.at or 0) <= due + STOCK_NARROW / 2 then out.next = math.floor(due + 0.5) end
+		end
+		local r = type(y.r) == "table" and y.r or {}
+		if not out.next and out.period and #r >= 2 then
+			local due = (r[#r - 1] + r[#r]) / 2 + out.period
+			while due < (out.at or 0) do due = due + out.period end
+			out.next = math.floor(due + 0.5)
+		end
 	end
 	return out
 end
 
+local function span(s)
+	if s >= 5400 then return (string.format("%.1f h", s / 3600):gsub("%.0 h", " h")) end
+	return string.format("%d min", math.max(1, math.floor(s / 60 + 0.5)))
+end
+
+local function times(n)
+	if n == 1 then return ns.T("1 volta", "once") end
+	if n == 2 and ns.Language and ns.Language() ~= "it" then return "twice" end
+	return string.format(ns.T("%d volte", "%d times"), n)
+end
+
 -- The tooltip's line on an item's restocks at the merchants this player
--- visited: «Nergal: di nuovo tra circa 35 min (ogni ~2 h, 3 volte viste)»;
--- nil when the visits tell nothing yet.
+-- visited: «Nergal: di nuovo tra circa 35 min (~2 h dopo un acquisto,
+-- misurato 2 volte)»; nil when the visits tell nothing yet.
 function ns.RestockLine(itemID)
 	local stock = ns.db and ns.db.stock
 	if type(stock) ~= "table" or not itemID then return nil end
@@ -268,7 +400,7 @@ function ns.RestockLine(itemID)
 		if key:sub(-#suffix) == suffix then
 			local npc = key:sub(1, #key - #suffix)
 			local e = ns.StockEstimate(npc, itemID)
-			if e and e.period and (not best or (e.next or math.huge) < (best.next or math.huge)) then
+			if e and (e.delay or e.period) and (not best or (e.next or math.huge) < (best.next or math.huge)) then
 				best = e
 				local m = ns.db.merchants and ns.db.merchants[tonumber(npc) or npc]
 				bestName = m and m.name or nil
@@ -276,20 +408,75 @@ function ns.RestockLine(itemID)
 		end
 	end
 	if not best then return nil end
-	local function span(s)
-		if s >= 5400 then return (string.format("%.1f h", s / 3600):gsub("%.0 h", " h")) end
-		return string.format("%d min", math.max(1, math.floor(s / 60 + 0.5)))
+	local who = bestName and (ns.Plain(bestName) .. ": ") or ""
+	local how
+	if best.delay then
+		how = string.format(ns.T("~%s dopo un acquisto, misurato %s", "~%s after a purchase, measured %s"), span(best.delay), times(best.measured or 1))
+	else
+		how = string.format(ns.T("ogni ~%s, visto %s", "every ~%s, seen %s"), span(best.period), times(best.seen))
 	end
-	local who = bestName and (bestName .. ": ") or ""
-	local every = string.format(ns.T("ogni ~%s, %d volte viste", "every ~%s, seen %d times"), span(best.period), best.seen)
 	if best.next then
 		local wait = best.next - ns.Now()
 		if wait > 0 then
-			return who .. string.format(ns.T("di nuovo tra circa %s (%s)", "back in about %s (%s)"), span(wait), every)
+			return who .. string.format(ns.T("di nuovo tra circa %s (%s)", "back in about %s (%s)"), span(wait), how)
 		end
-		return who .. string.format(ns.T("dovrebbe essere di nuovo disponibile (%s)", "should be back now (%s)"), every)
+		return who .. string.format(ns.T("dovrebbe essere di nuovo disponibile (%s)", "should be back now (%s)"), how)
 	end
-	return who .. string.format(ns.T("si rifornisce %s", "restocks %s"), every)
+	if best.delay then return who .. string.format(ns.T("torna %s", "comes back %s"), how) end
+	return who .. string.format(ns.T("si rifornisce %s", "restocks %s"), how)
+end
+
+-- The news of a good worth reselling due back at a merchant of the zone
+-- the player is in, once a restock: «Nergal: Formula: X dovrebbe tornare
+-- tra circa 5 min, +1g 20s all'asta». Returns how many were told.
+local function goodName(id)
+	local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+	if not name and C_Item and C_Item.GetItemInfo then name = C_Item.GetItemInfo(id) end
+	local known = ns.db and type(ns.db.items) == "table" and ns.db.items[id]
+	return name or (type(known) == "table" and known.n) or ("#" .. tostring(id))
+end
+
+local NEWS_AHEAD = 10 * 60   -- told this long before it is due
+local NEWS_LATE = 2 * 3600   -- and not this long after
+function ns.RestockNews(now)
+	local db = ns.db
+	local R = ns.Resale
+	if not (db and type(db.stock) == "table" and ns.Notify and R and R.Value and ns.PlayerPosition) then return 0 end
+	if InCombatLockdown and InCombatLockdown() then return 0 end
+	local map = ns.PlayerPosition()
+	if not map then return 0 end
+	now = now or ns.Now()
+	local told = 0
+	for key, h in pairs(db.stock) do
+		local npc, item = tostring(key):match("^(.-):(%d+)$")
+		item = tonumber(item)
+		local place = item and type(db.places) == "table" and db.places["npc:" .. npc]
+		if type(place) == "table" and place.map == map and type(h) == "table" then
+			local e = ns.StockEstimate(npc, item)
+			local due = e and e.next
+			if due and due - now <= NEWS_AHEAD and now - due <= NEWS_LATE and tonumber(h.told) ~= due then
+				local m = type(db.merchants) == "table" and db.merchants[tonumber(npc) or npc]
+				local entry
+				for _, it in ipairs(type(m) == "table" and type(m.items) == "table" and m.items or {}) do
+					if it.i == item and tonumber(it.p) then entry = it end
+				end
+				local v = entry and R.Value(item, entry.p, entry.n, math.max(1, tonumber(h.m) or 1))
+				if v and (tonumber(v.profit) or 0) > 0 then
+					h.told = due
+					local who = ns.Plain((type(m) == "table" and m.name) or place.n or ns.T("Un mercante", "A merchant"))
+					local wait = due - now
+					local when = wait >= 60
+						and string.format(ns.T("dovrebbe tornare tra circa %d min", "should be back in about %d min"), math.floor(wait / 60 + 0.5))
+						or ns.T("dovrebbe essere di nuovo disponibile", "should be back now")
+					local text = string.format(ns.T("%s: %s %s, %s all'asta", "%s: %s %s, %s at the auction house"),
+						who, ns.Plain(goodName(item)), when, ns.Signed(v.profit * v.n))
+					ns.Notify("restock", text, { action = "today", key = "restock:" .. key, urgent = true })
+					told = told + 1
+				end
+			end
+		end
+	end
+	return told
 end
 
 -- What a merchant charges for one unit of an item, from the merchants
@@ -331,7 +518,15 @@ end
 
 ns.On("MERCHANT_SHOW", function()
 	merchantOpen = true
+	visitCounts = {}
 	ns.Debounce("merchant", 0.5, ns.CaptureMerchant)
 end)
 ns.On("MERCHANT_UPDATE", function() ns.Debounce("merchant", 0.5, ns.CaptureMerchant) end)
-ns.On("MERCHANT_CLOSED", function() merchantOpen = false end)
+ns.On("MERCHANT_CLOSED", function() merchantOpen = false visitCounts = {} end)
+
+-- Goods worth reselling due back at a merchant nearby: a look each
+-- minute and on entering a zone (ns.RestockNews; cheap: a few histories).
+ns.On("PLAYER_LOGIN", function()
+	if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(60, function() ns.Safe(ns.RestockNews) end) end
+end)
+ns.On("ZONE_CHANGED_NEW_AREA", function() ns.Debounce("restock-news", 3, ns.RestockNews) end)

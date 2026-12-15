@@ -16,7 +16,7 @@
 -- at that merchant; any other item by the addon's one valuation (Guard.lua
 -- G.Ask: the app's price, else the last scan of this house, with its sales
 -- a day). An item whose sales a day are unknown gets nothing: nothing is
--- guessed. Without the app, the merchants already seen (Merchant.lua,
+-- guessed; nor does one bound when picked up (it can never be listed). Without the app, the merchants already seen (Merchant.lua,
 -- ns.db.merchants) give the same list for the terminal's Today and the
 -- guide's task: only what was seen under the newest client build (prices
 -- change with hotfixes; a merchant seen before builds were kept is read
@@ -72,6 +72,8 @@ function R.Value(itemID, price, stack, available)
 	local G = ns.Guard
 	price, available = tonumber(price), tonumber(available)
 	if not (G and ns.CraftQueue and itemID and price and price > 0) or available == 0 then return nil end
+	-- Bound when picked up: it can never be listed, whatever a price says.
+	if ns.Bound and ns.Bound(itemID) then return nil end
 	if available and available < 0 then available = nil end
 	local ask, _, sold = G.Ask(itemID)
 	sold = tonumber(sold)
@@ -109,7 +111,7 @@ function R.AppLines()
 	if not ns.AppData() then return out end
 	local list = ns.Lists().resales
 	for _, l in ipairs(type(list) == "table" and list or {}) do
-		if type(l) == "table" and tonumber(l.i) and positive(l.buy) and tonumber(l.net) and positive(l.n) then out[#out + 1] = fromApp(l) end
+		if type(l) == "table" and tonumber(l.i) and positive(l.buy) and tonumber(l.net) and positive(l.n) and not ns.Bound(tonumber(l.i)) then out[#out + 1] = fromApp(l) end
 	end
 	return out
 end

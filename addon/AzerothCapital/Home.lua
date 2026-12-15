@@ -391,9 +391,7 @@ local function restocks(out, seen)
 				if it.i == item and tonumber(it.p) then entry = it end
 			end
 			-- The most the merchant was seen holding: what comes back.
-			local most = 1
-			local o = type(h) == "table" and type(h.o) == "table" and h.o or {}
-			for i = 2, #o, 2 do most = math.max(most, num(o[i])) end
+			local most = math.max(1, num(e.most))
 			local v = entry and R.Value(item, entry.p, entry.n, most)
 			if v and num(v.profit) > 0 then
 				local spot = type(db.places) == "table" and db.places["npc:" .. tostring(npc)] or nil
@@ -404,7 +402,7 @@ local function restocks(out, seen)
 					where = ns.Plain(type(m) == "table" and m.name or ns.T("un mercante", "a merchant")),
 					why = wait >= 1 and string.format(ns.T("di nuovo tra circa %d min", "back in about %d min"), math.floor(wait + 0.5))
 						or ns.T("dovrebbe essere di nuovo disponibile", "should be back now"),
-					gold = v.profit * v.n, sale = H.SaleChance(v.sold, v.n), conf = num(e.seen) >= 3 and 0.9 or 0.7,
+					gold = v.profit * v.n, sale = H.SaleChance(v.sold, v.n), conf = (num(e.measured) >= 2 or num(e.seen) >= 3) and 0.9 or 0.7,
 					legs = { { at = "merchant", spot = type(spot) == "table" and spot or nil, work = A.merchantBuy, wait = wait }, { at = "auction", work = A.post } },
 					item = item, click = showItem(item),
 				}
