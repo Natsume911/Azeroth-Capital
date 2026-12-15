@@ -309,7 +309,10 @@ def changelog(count=6):
         name = parts[k].strip()
         if name.lower() == "unreleased":
             continue
-        versions.append((name, parts[k + 1].strip()))
+        # A link to a file of the repository (docs/VENDOR_FLIPPING.md) is
+        # relative to CHANGELOG.md on GitHub: on the site it points there.
+        body = re.sub(r"\]\((?!https?://|/|#|mailto:)([^)\s]+)\)", lambda m: f"]({REPO}/blob/main/{m.group(1)})", parts[k + 1].strip())
+        versions.append((name, body))
         if len(versions) == count:
             break
     return versions

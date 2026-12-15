@@ -63,5 +63,11 @@ if command -v npm >/dev/null 2>&1; then
   (cd desktop && npm ci --no-audit --no-fund --silent && npx tsc --noEmit && npx vite build --logLevel warn --outDir "$TMP/desktop-dist")
 fi
 
+echo "==> Website on the test data: built and checked (links, pages, the changelog's notes)"
+python3 site/tests/test_slugs.py >/dev/null
+python3 site/tests/test_flips.py >/dev/null
+MARKET_DATA=site/tests/fixtures/market SITE_DIST="$TMP/site" python3 site/build.py >/dev/null
+SITE_DIST="$TMP/site" python3 site/check.py
+
 echo
 echo "All checks passed."
